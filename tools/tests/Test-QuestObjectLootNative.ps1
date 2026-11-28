@@ -7,7 +7,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BlackrockPrisoners,[switch]$BlackrockPrisonersBaseline,[switch]$WanderingFirstLesson,
       [switch]$IlgalarWard,[switch]$IlgalarWardBaseline,[switch]$AdericRepose,[switch]$KeelHarbor,[switch]$KeelHarborObserve,[switch]$EndgameGunship,[switch]$EndgameGunshipObserve,
       [switch]$ChallengerFires,[switch]$ChallengerFiresBaseline,[switch]$SkitteringSpiderling,[switch]$SkitteringSpiderlingBaseline,
-      [switch]$Recruitment,[switch]$RecruitmentBaseline,[switch]$RitualMaterials,[switch]$RitualMaterialsBaseline,[switch]$Greymist,[switch]$Verog,[switch]$Ataeric,[switch]$AxisOfAwful,[switch]$RunawayShredder,
+      [switch]$Recruitment,[switch]$RecruitmentBaseline,[switch]$RitualMaterials,[switch]$RitualMaterialsBaseline,[switch]$Greymist,[switch]$Verog,[switch]$Ataeric,[switch]$AxisOfAwful,[switch]$RunawayShredder,[switch]$SurrenderOrElse,
       [switch]$HuoOfferings,[switch]$HuoOfferingsBaseline,[switch]$SingingPools,[switch]$SingingPoolsBaseline,[switch]$SingingPoolsWaterBaseline,
       [switch]$SingingPoolsReedsBaseline,[switch]$SingingPoolsRockBaseline,[switch]$SingingPoolsPearlBaseline,[switch]$SingingPoolsShuAdmissionBaseline,[switch]$SingingPoolsReflectionBaseline,[switch]$SingingPoolsCoaxBaseline,[switch]$SingingPoolsSpoutBaseline,[switch]$SingingPoolsCartBaseline,[switch]$SingingPoolsFarmBaseline,[switch]$SingingPoolsMalletBaseline,[switch]$SingingPoolsGongBaseline,[switch]$SingingPoolsWugouBaseline,[switch]$SingingPoolsScrollBaseline,[switch]$SingingPoolsBreezeSuppliesBaseline,[switch]$SingingPoolsFeFengBaseline,[switch]$SingingPoolsRuffianBaseline,[switch]$SingingPoolsWindEscortBaseline,[switch]$SingingPoolsZhaoBaseline,
       [switch]$ForestEttin,[switch]$ForestEttinBaseline,
@@ -55,6 +55,7 @@ if($Verog){++$scopedProbes}
 if($Ataeric){++$scopedProbes}
 if($AxisOfAwful){++$scopedProbes}
 if($RunawayShredder){++$scopedProbes}
+if($SurrenderOrElse){++$scopedProbes}
 if($RitualMaterials -and $RitualMaterialsBaseline){throw 'Select either the working Ritual Materials pickup or its original fixture'}
 if($HighestQuestPOI -or $VisionQuestPOI -or $LegacyQuestPOI -or $OslowQuestPOI -or $MoonkinQuestPOI -or $CameraQuestPOI){++$scopedProbes}
 if($EtchedNote){++$scopedProbes}
@@ -615,6 +616,10 @@ if($AxisOfAwful){
 if($RunawayShredder){
  $probeSource = "$PSScriptRoot/RunawayShredderNative.cpp"
  [IO.File]::WriteAllText("$out/NativeRunawayShredder.inc",$query+' " WHERE ID IN(14129,14134)"')
+}
+if($SurrenderOrElse){
+ $probeSource = "$PSScriptRoot/SurrenderOrElseNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeSurrenderOrElse.inc",$query+' " WHERE ID=24868"')
 }
 if($SwiftDiscipline -or $SwiftDisciplineBaseline){
  $probeSource = "$PSScriptRoot/SwiftDisciplineNative.cpp"

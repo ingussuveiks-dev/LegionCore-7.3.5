@@ -45,6 +45,7 @@
 #include "InstanceScript.h"
 #include "LFGMgr.h"
 #include "Map.h"
+#include "SurrenderOrElse.h"
 #include "GameObjectModel.h"
 #include "MapDefines.h"
 #include "MapInstanced.h"
@@ -4367,6 +4368,44 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* surrenderOwner = nullptr;
+    if (spellId == SurrenderOrElse::SummonAce || spellId == SurrenderOrElse::SummonHatchlings)
+    {
+        using namespace SurrenderOrElse;
+        bool const summoningAce = spellId == SummonAce;
+        surrenderOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!surrenderOwner || GetId() != MapId || surrenderOwner->GetQuestStatus(SurrenderOrElse::Quest) != QUEST_STATUS_INCOMPLETE ||
+            !surrenderOwner->IsAlive() || surrenderOwner->IsMounted() || surrenderOwner->GetVehicle() ||
+            entry != (summoningAce ? Ace : Hatchling) || !properties ||
+            properties->ID != (summoningAce ? AceProperties : HatchlingProperties))
+            return nullptr;
+
+        auto countOwned = [this, surrenderOwner](uint32 actorEntry, uint32 summonSpell)
+        {
+            uint32 count = 0;
+            for (ObjectGuid const& guid : *surrenderOwner->GetSummonList(actorEntry))
+                if (auto const* actor = GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+                    actor->HasQuestObjectScope() && !actor->IsQuestObjectExpired() &&
+                    actor->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == summonSpell)
+                    ++count;
+            return count;
+        };
+        if ((summoningAce && countOwned(Ace, SummonAce)) ||
+            (!summoningAce && (!countOwned(Ace, SummonAce) || countOwned(Hatchling, SummonHatchlings) >= HatchlingCount)))
+            return nullptr;
+
+        if (summoningAce)
+        {
+            // A retry without Ace must not reuse hatchlings still following the old summon.
+            GuidList const oldHatchlings = *surrenderOwner->GetSummonList(Hatchling);
+            for (ObjectGuid const& guid : oldHatchlings)
+                if (auto* actor = GetCreature(guid); actor && actor->ToTempSummon() && actor->HasQuestObjectScope() &&
+                    actor->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SummonHatchlings &&
+                    actor->ToTempSummon()->GetSummonerGUID() == surrenderOwner->GetGUID())
+                    actor->ToTempSummon()->UnSummon();
+        }
+        duration = EscortLifetime;
+    }
     Player* visionRider = nullptr;
     if (entry == WestfallVision::Camera && spellId == WestfallVision::Summon)
     {
@@ -4932,6 +4971,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (gilneasBatRider)
         gilneasBatRider->BindQuestObject(GilneasBatFlight::Quest, summon, false);
+
+    if (surrenderOwner)
+        surrenderOwner->BindQuestObject(SurrenderOrElse::Quest, summon);
 
     if (wildlifeRider)
         wildlifeRider->BindQuestObject(DarkshoreWildlifeFlight::QuestId, summon, false);

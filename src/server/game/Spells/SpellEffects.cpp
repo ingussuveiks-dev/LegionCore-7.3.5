@@ -91,6 +91,7 @@
 #include "Vehicle.h"
 #include "GilneasBatFlight.h"
 #include "RunawayShredder.h"
+#include "SurrenderOrElse.h"
 #include "WaypointMovementGenerator.h"
 #include "WestfallVision.h"
 #include "World.h"
@@ -4257,6 +4258,10 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
             numSummons = 1;
             break;
     }
+
+    if (m_spellInfo->Id == SurrenderOrElse::SummonHatchlings && entry == SurrenderOrElse::Hatchling &&
+        properties->ID == SurrenderOrElse::HatchlingProperties)
+        numSummons = SurrenderOrElse::HatchlingCount;
 
     switch (entry)
     {

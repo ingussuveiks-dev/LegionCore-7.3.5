@@ -8,9 +8,9 @@
 - **Fourth and Goal (24503 un 28414). Salabots.** Mērķim 37203 bija divi SPELLHIT 70052 notikumi ar ID 0. Pirmais derīgais trāpījums pēc atiestatīšanas divreiz izsauca CALL_KILLEDMONSTER 37203. Tagad katrs derīgais trāpījums izsauc kredītu vienreiz. Pirmais trāpījums atsevišķi izsauc to pašu ainas tēlu 423070. [Labojums un pārbaudes](#fourth-and-goal-labojums)
 - **Bad Science! Bad! (14322). Salabots.** Static-Charged Hippogryph 36147 esošajai 8599 sadusmošanās ķēdei atjaunota teksta grupa 0.
 - **The Terrible Tinkers of the Ruined Reaches (14383). Salabots.** Zapper Gnome 36384 un Netgun Gnome 36385 tagad izmanto atjaunotās grupas 0 pie esošajām 68664 un 68658 darbībām.
-- **Ace (38441). Atvērts.** Pāreja 1 → 2 un vēl septiņas teksta atsauces izmanto tēlu 38441. Kvesta 24868 pieņemšanas notikums sūta `DATA 1,1` tuvākajam 38441 un vada 20 punktu maršrutu. 38441 vienlaikus pilda citus uzdevumus, tostarp ir 25122 kredīta mērķis. Dzīvajā datubāzē daļa 24868 runu jau ir pie atsevišķa Ace 38455. Nav atrasts šī tēla pastāvīgs novietojums vai izsaukums no pašreizējās kvesta pieņemšanas ķēdes. Pirms dialogu atjaunošanas jāpārbauda, kā tieši pavadonis saņem mazuļus, iziet maršrutu un sasniedz Faceless 38448.
+- **Ace (38441). Salabota kvesta 24868 pavadoņa ķēde.** Megs tagad izsauc personīgo Ace 38455 ar 26972 pieņemšanas burvestību. Tas ieņem vecā kopīgā Ace vietu šajā maršrutā un izmanto atbilstošās dialoga grupas. Esošais Ace 38441 saglabā 25122 mērķi. [Labojums un pārbaudes](surrender-or-else-2026-11-28.md)
 
-Trīs no četrām sākotnēji trūkstošajām dialoga grupām ir atjaunotas. Ace ķēde un atsevišķā aizkavētā Ice Cold kredīta pārbaude paliek atvērtas.
+Azshara dialogi un Ace kvesta pavadoņa ķēde atjaunoti. Ice Cold aizkavētā kredīta pārbaude paliek atvērta.
 
 ## Azshara kaujas dialogu labojums
 
@@ -162,7 +162,7 @@ Spēles klientā vēl jāpārbauda pats Footbomb sitiens no transportlīdzekļa,
 | 38035 Chemical Wagon | 0:10,1:14,1:15,1:5034 | 24638, 24645, 24658, 24659, 44546, 44558 | 0 → 1 → 2 | Saite derīga |
 | 38035 Chemical Wagon | 0:10,1:14,1:15,1:5034 | 24638, 24645, 24658, 24659, 44546, 44558 | 1 → 2 | Saite derīga |
 | 38306 Zar'jira | 1:6453 | 24814 | 0 → 1 | Saite derīga |
-| 38441 Ace | 648:4720 | 25122 | 1 → 2 | Trūkst teksta grupas 1 |
+| 38441 Ace | 648:4720 | 25122 | 1 → 2 | Salabota saistītā 24868 ķēde. To tagad vada personīgais Ace 38455. |
 | 38560 Spitescale Flag Bunny | 1:6453 | 24813 | 0 → 1 | Saite derīga |
 | 38895 Lilian Voss | 0:6454 | 24960 | 0 → 1 | Saite derīga |
 | 38910 Lilian Voss | 0:6454 | 24961 | 1 → 2 → 5 | Saite derīga |

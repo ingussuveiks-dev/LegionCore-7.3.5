@@ -13,6 +13,9 @@ Cosmetic toDo:
 #include "OldFriendsFlight.h"
 #include "ScriptedEscortAI.h"
 #include "QuestData.h"
+#include "SmartAI.h"
+#include "SurrenderOrElse.h"
+#include "TemporarySummon.h"
 
 enum isle_quests
 {
@@ -1794,6 +1797,146 @@ enum Phases
     PHASE_COMBAT,
 };
 
+namespace SurrenderOrElse
+{
+    static Player* EscortOwner(Creature* actor, uint32 spell)
+    {
+        auto* summon = actor->ToTempSummon();
+        auto scope = actor->GetQuestObjectScope().lock();
+        if (!summon || !scope || scope->Cancelled || actor->GetMapId() != MapId ||
+            actor->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != spell || summon->GetSummonerGUID() != scope->Owner)
+            return nullptr;
+
+        auto* owner = ObjectAccessor::GetPlayer(*actor, scope->Owner);
+        return owner && owner->IsAlive() && owner->GetQuestStatus(SurrenderOrElse::Quest) == QUEST_STATUS_INCOMPLETE
+            ? owner : nullptr;
+    }
+
+    static Creature* FindAce(Player& owner)
+    {
+        for (ObjectGuid const& guid : *owner.GetSummonList(Ace))
+            if (auto* ace = owner.GetMap()->GetCreature(guid); ace && ace->IsAlive() && !ace->IsDespawn() &&
+                EscortOwner(ace, SummonAce) == &owner)
+                return ace;
+        return nullptr;
+    }
+
+    struct npc_surrender_ace : SmartAI
+    {
+        explicit npc_surrender_ace(Creature* creature) : SmartAI(creature) { }
+
+        void IsSummonedBy(Unit*) override
+        {
+            me->SetReactState(REACT_PASSIVE);
+            _events.ScheduleEvent(Opening, 1000);
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            auto* owner = EscortOwner(me, SummonAce);
+            if (!owner || !owner->IsInWorld())
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+
+            SmartAI::UpdateAI(diff);
+            _events.Update(diff);
+            switch (_events.ExecuteEvent())
+            {
+                case Opening:
+                    Speak(0, *owner);
+                    _events.ScheduleEvent(Ready, 8000);
+                    break;
+                case Ready:
+                    Speak(1, *owner);
+                    _events.ScheduleEvent(Start, 6000);
+                    break;
+                case Start:
+                    if (!StartPath(true, Path, false, owner))
+                    {
+                        TC_LOG_WARN("scripts", "Surrender or Else: Ace could not start waypoint path %u", Path);
+                        me->DespawnOrUnsummon();
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        void MovementInform(uint32 type, uint32 point) override
+        {
+            SmartAI::MovementInform(type, point);
+            auto* owner = EscortOwner(me, SummonAce);
+            if (type != POINT_MOTION_TYPE || !owner || _leaving || point <= _lastSpokenPoint)
+                return;
+
+            switch (point)
+            {
+                case 5: Speak(2, *owner); break;
+                case 8: Speak(6, *owner); break;
+                case 11: Speak(3, *owner); break;
+                case 17: Speak(7, *owner); break;
+                case 19: Speak(4, *owner); break;
+                default: return;
+            }
+            _lastSpokenPoint = point;
+            if (point == 19 && _threatened)
+                Leave(*owner);
+        }
+
+        void DoAction(int32 action) override
+        {
+            if (action != FacelessThreatened || _threatened)
+                return;
+            _threatened = true;
+            if (_lastSpokenPoint == 19)
+                if (auto* owner = EscortOwner(me, SummonAce))
+                    Leave(*owner);
+        }
+
+    private:
+        enum Event : uint32 { Opening = 1, Ready, Start };
+        EventMap _events;
+        uint32 _lastSpokenPoint = 0;
+        bool _threatened = false;
+        bool _leaving = false;
+
+        void Speak(uint8 group, Player const& owner)
+        {
+            sCreatureTextMgr->SendChat(me, group, owner.GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+        }
+
+        void Leave(Player& owner)
+        {
+            _leaving = true;
+            Speak(5, owner);
+            for (ObjectGuid const& guid : *owner.GetSummonList(Hatchling))
+                if (auto* hatchling = owner.GetMap()->GetCreature(guid); hatchling && EscortOwner(hatchling, SummonHatchlings) == &owner)
+                    hatchling->DespawnOrUnsummon(4000);
+            me->DespawnOrUnsummon(4000);
+        }
+    };
+
+    struct npc_surrender_hatchling : ScriptedAI
+    {
+        explicit npc_surrender_hatchling(Creature* creature) : ScriptedAI(creature) { }
+
+        void IsSummonedBy(Unit*) override
+        {
+            me->SetReactState(REACT_PASSIVE);
+            auto* owner = EscortOwner(me, SummonHatchlings);
+            auto* ace = owner ? FindAce(*owner) : nullptr;
+            if (!ace)
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+            me->GetMotionMaster()->MoveFollow(ace, 2.0f + float(me->GetGUIDLow() % 4),
+                float(M_PI) * (0.75f + float(me->GetGUIDLow() % 5) * 0.125f));
+        }
+    };
+}
 
 class npc_faceless_of_the_deep : public CreatureScript
 {
@@ -1830,11 +1973,10 @@ class npc_faceless_of_the_deep : public CreatureScript
             if (!player || events.IsInPhase(PHASE_INTRO) || events.IsInPhase(PHASE_COMBAT))
                 return;
 
-            me->CastSpell(me, SPELL_SOE_ABSORPTION_SHIELD, true);
-            
             if (player->GetQuestStatus(QUEST_SURRENDER_OR_ELSE) != QUEST_STATUS_INCOMPLETE)
                 return;
 
+            me->CastSpell(me, SPELL_SOE_ABSORPTION_SHIELD, true);
             playerGUID = who->GetGUID();
             events.SetPhase(PHASE_INTRO);
             events.ScheduleEvent(EVENT_GENERIC_1, 300, 0, PHASE_INTRO);
@@ -1883,6 +2025,9 @@ class npc_faceless_of_the_deep : public CreatureScript
                         break;
                     case EVENT_GENERIC_4:
                         sCreatureTextMgr->SendChat(me, TEXT_GENERIC_2);
+                        if (auto* owner = ObjectAccessor::GetPlayer(*me, playerGUID))
+                            if (auto* ace = SurrenderOrElse::FindAce(*owner); ace && ace->AI() && ace->IsWithinDistInMap(me, 65.0f))
+                                ace->AI()->DoAction(SurrenderOrElse::FacelessThreatened);
                         events.ScheduleEvent(EVENT_GENERIC_5, 6000);
                         break;
                     case EVENT_GENERIC_5:
@@ -2611,6 +2756,10 @@ void AddSC_lost_isle()
     new npc_hobart_grapplehammer();
     new npc_vashjelan_siren();
     new npc_naga_hatchling();
+    using SurrenderOrElse::npc_surrender_ace;
+    using SurrenderOrElse::npc_surrender_hatchling;
+    RegisterCreatureAI(npc_surrender_ace);
+    RegisterCreatureAI(npc_surrender_hatchling);
     new condition_pool_pony_hatchling_owner();
     new npc_faceless_of_the_deep();
     new npc_omlot_warrior();
