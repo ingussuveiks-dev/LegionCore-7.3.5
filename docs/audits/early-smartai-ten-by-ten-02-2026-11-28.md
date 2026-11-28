@@ -10,7 +10,7 @@
 - **The Terrible Tinkers of the Ruined Reaches (14383). Salabots.** Zapper Gnome 36384 un Netgun Gnome 36385 tagad izmanto atjaunotās grupas 0 pie esošajām 68664 un 68658 darbībām.
 - **Ace (38441). Salabota kvesta 24868 pavadoņa ķēde.** Megs tagad izsauc personīgo Ace 38455 ar 26972 pieņemšanas burvestību. Tas ieņem vecā kopīgā Ace vietu šajā maršrutā un izmanto atbilstošās dialoga grupas. Esošais Ace 38441 saglabā 25122 mērķi. [Labojums un pārbaudes](surrender-or-else-2026-11-28.md)
 
-Azshara dialogi un Ace kvesta pavadoņa ķēde atjaunoti. Ice Cold aizkavētā kredīta pārbaude paliek atvērta.
+Visas šajā partijā konstatētās servera atradnes ir apstrādātas. Spēles klienta pārbaudes norādītas pie katra labojuma.
 
 ## Azshara kaujas dialogu labojums
 
@@ -32,7 +32,7 @@ Spēles klientā vēl jāpārbauda pats Footbomb sitiens no transportlīdzekļa,
 
 ## Papildu pārbaudes
 
-- **Ice Cold (14261).** Burvestība 69230 ierobežota uz Sable Drake 36640. Darbību saraksts 3664000 vada septiņu sekunžu aizkavi līdz draka pašnāvei, kam seko atsevišķs kredīta izsaukums. Kvesta aprakstā prasīta sasaldēšana un nogalināšana. Jāpārbauda, kurš saņem aizkavēto kredītu pie atkārtota trāpījuma, nāves pirms taimera un divu spēlētāju darbībām.
+- **Ice Cold (14261). Salabots.** Septiņu sekunžu nāve saglabāta. Ja drakam nav parastās kaujas atzīmes, ieskaite pēc nāves izmanto pirmo derīgo Cryomatic trāpījumu un paša draka atrašanās vietu. Pārbaudīta arī agrāka pavadoņa nogalināšana un kvesta atkārtota pieņemšana. [Labojums un pārbaudes](ice-cold-2026-11-28.md)
 - **The Proving Pit.** Izvēlnes 10974 opcija 1 dod sarunas mērķi 39062. Pēc četrām sekundēm atsevišķa darbība izsauc 38142. Visos deviņos dzīvajos kvesta variantos abi mērķi ir nodalīti.
 - **Kezan Partygoer (35175).** Piecas 66909–66913 trāpījumu rindas pāriet uz kopīgo auru 66916. Trāpījumu nosacījumi nepieņem mērķi ar šo auru. Atsevišķais taimeris to noņem. Pārbaudīti abu kvestu 14113 un 14153 mērķu ieraksti.
 - **Archaeologist Hollee (33232) un Lilian Voss (38910).** Pārbaudīti 3323200, 3891000, 3891001 darbību saraksti un trīs SmartAI maršruti ar 11, 8 un 9 punktiem.
@@ -132,8 +132,8 @@ Spēles klientā vēl jāpārbauda pats Footbomb sitiens no transportlīdzekļa,
 | 36147 Static-Charged Hippogryph | 1:16 | 14322 | 3 → 4 | Salabota. Atjaunota grupas 0 kaujas emocija. |
 | 36384 Zapper Gnome | 1:16 | 14383 | 0 → 1 | Salabota. Atjaunoti trīs grupas 0 dialogi. |
 | 36385 Netgun Gnome | 1:16 | 14383 | 0 → 1 | Salabota. Atjaunoti trīs grupas 0 dialogi. |
-| 36640 Sable Drake | 1:16 | 14261 | 1 → 2 → 3 | Kredīta saņēmējs jāpārbauda pēc aizkaves |
-| 36640 Sable Drake | 1:16 | 14261 | 2 → 3 | Turpina aizkavēto draka ķēdi |
+| 36640 Sable Drake | 1:16 | 14261 | 1 → 2 → 3 | Salabota. Pirmais derīgais trāpījums saglabā ieskaites saņēmēju. |
+| 36640 Sable Drake | 1:16 | 14261 | 2 → 3 | Salabota. Taimeris un faktiskā nāve vada ieskaiti. |
 | 36722 Bilgewater Laborer | 1:16 | 14297 | 0 → 1 → 2 | Saite derīga |
 | 36722 Bilgewater Laborer | 1:16 | 14297 | 1 → 2 | Saite derīga |
 | 36914 Talrendis Sentinel | 1:16 | 24433 | 0 → 1 → 2 → 3 | Saite derīga |
