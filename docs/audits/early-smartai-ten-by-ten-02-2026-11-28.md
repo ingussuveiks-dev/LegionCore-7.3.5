@@ -4,7 +4,7 @@
 
 ## Konstatētās problēmas
 
-- **Runaway Shredder! (14129).** Tēla 35111 veselības notikums pie 0–10% pārslēdz to uz draudzīgu frakciju un pa 1 → 2 → 3 → 7 izsauc sagūstīšanas kredītu. ProcessAction saglabā agresijas izraisītāju, un SMART_TARGET_ACTION_INVOKER to izmanto, ja veselības taimeris nav saņēmis savu izraisītāju. Tādējādi kredīta ceļš var sasniegt spēlētāju pirms iekāpšanas. Klikšķim ir sava ķēde 4 → 5 ar burvestību 66778 un tēla pazušanu pēc vienas sekundes. Pirms remonta jāpārbauda faktiskais iekāpšanas vai burvestības saņemšanas apliecinājums. Jāpārbauda arī vairāku spēlētāju, mājdzīvnieka un neveiksmīga klikšķa gadījumi.
+- **Runaway Shredder! (14129). Salabots.** Agrāk padošanās ķēde varēja ieskaitīt sagūstīšanu pirms iekāpšanas. Tagad padošanās sagatavo klikšķi, `66778` izsauc transportlīdzekli, un kredītu dod tikai apstiprināta īpašnieka iekāpšana vadītāja sēdvietā. [Labojums un pārbaudes](runaway-shredder-2026-11-28.md)
 - **Fourth and Goal (24503 un 28414). Salabots.** Mērķim 37203 bija divi SPELLHIT 70052 notikumi ar ID 0. Pirmais derīgais trāpījums pēc atiestatīšanas divreiz izsauca CALL_KILLEDMONSTER 37203. Tagad katrs derīgais trāpījums izsauc kredītu vienreiz. Pirmais trāpījums atsevišķi izsauc to pašu ainas tēlu 423070. [Labojums un pārbaudes](#fourth-and-goal-labojums)
 - **Bad Science! Bad! (14322).** Static-Charged Hippogryph 36147 pēc burvestības 8599 pie 0–30% veselības izsauc teksta grupu 0, kuras datubāzē nav.
 - **The Terrible Tinkers of the Ruined Reaches (14383).** Zapper Gnome 36384 un Netgun Gnome 36385 pēc burvestībām 68664 un 68658 katrs izsauc savu teksta grupu 0. Trūkst abu grupu. Burvestības ir atrodamas 26972 DB2 datos.
@@ -63,10 +63,10 @@ Spēles klientā vēl jāpārbauda pats Footbomb sitiens no transportlīdzekļa,
 | 34830 Defiant Troll | 648:4737 | 14069 | 0 → 1 → 2 → 3 | Saite derīga |
 | 34830 Defiant Troll | 648:4737 | 14069 | 1 → 2 → 3 | Saite derīga |
 | 34830 Defiant Troll | 648:4737 | 14069 | 2 → 3 | Saite derīga |
-| 35111 Runaway Shredder | 1:16 | 14129 | 1 → 2 → 3 → 7 | Kredīta ceļš pirms klikšķa |
-| 35111 Runaway Shredder | 1:16 | 14129 | 2 → 3 → 7 | Turpina 14129 kredīta ceļu pirms klikšķa |
-| 35111 Runaway Shredder | 1:16 | 14129 | 3 → 7 | Turpina 14129 kredīta ceļu pirms klikšķa |
-| 35111 Runaway Shredder | 1:16 | 14129 | 4 → 5 | Atsevišķa klikšķa ķēde |
+| 35111 Runaway Shredder | 1:16 | 14129 | 1 → 2 → 3 → 7 | Salabota. Padošanās ķēde beidzas ar 30 sekunžu taimeri. |
+| 35111 Runaway Shredder | 1:16 | 14129 | 2 → 3 → 7 | Salabota. Dialogs un tīrīšana saglabāti. |
+| 35111 Runaway Shredder | 1:16 | 14129 | 3 → 7 | Salabota. Kredītu vada faktiskā sēdvieta. |
+| 35111 Runaway Shredder | 1:16 | 14129 | 4 → 5 | Salabota. Klikšķi vada oriģinālā burvestība un native sēdvieta. |
 | 35175 Kezan Partygoer | 648:4737 | 14113, 14153 | 0 → 6 | Saite derīga |
 | 35175 Kezan Partygoer | 648:4737 | 14113, 14153 | 1 → 6 | Saite derīga |
 

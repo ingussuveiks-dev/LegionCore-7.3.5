@@ -40,6 +40,7 @@
 #include "Dozercism.h"
 #include "OldFriendsFlight.h"
 #include "GilneasBatFlight.h"
+#include "RunawayShredder.h"
 #include "DarkshoreWildlifeFlight.h"
 #include "BrazieBotany.h"
 #include "Formulas.h"
@@ -24411,6 +24412,10 @@ void Unit::JumpTo(WorldObject* obj, float speedZ)
 
 bool Unit::HandleSpellClick(Unit* clicker, int8 seatId)
 {
+    if (GetEntry() == RunawayShredder::Source && GetMapId() == RunawayShredder::Map && GetZoneId() == RunawayShredder::Zone &&
+        (seatId >= 0 || !RunawayShredder::CanReprogram(clicker->ToPlayer(), ToCreature())))
+        return false;
+
     if (GetEntry() == Dozercism::Dozer && Dozercism::IsEncounterActor(ToCreature()))
         return false;
 
@@ -24552,6 +24557,12 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
             base->RemoveAura(const_cast<AuraApplication*>(aurApp));
             return;
         }
+    }
+
+    if (RunawayShredder::IsReprogrammed(*base) && !RunawayShredder::CanBoard(this, base->ToTempSummon(), seatId))
+    {
+        base->RemoveAura(const_cast<AuraApplication*>(aurApp));
+        return;
     }
 
     if (base->GetEntry() == DarkshoreWildlifeFlight::Hippogryph && base->GetMapId() == DarkshoreWildlifeFlight::Map)

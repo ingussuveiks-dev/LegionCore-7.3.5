@@ -30,10 +30,113 @@
 #include "ObjectAccessor.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
+#include "RunawayShredder.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellMgr.h"
+#include "TemporarySummon.h"
+#include "Vehicle.h"
 #include <algorithm>
+
+namespace RunawayShredder
+{
+    static bool HasWork(Player const& player)
+    {
+        for (uint32 quest : {Quest, 14134u, 14135u, 14146u, 14155u})
+        {
+            QuestStatus status = player.GetQuestStatus(quest);
+            if (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE)
+                return true;
+        }
+        return false;
+    }
+
+    bool IsReprogrammed(Unit const& unit)
+    {
+        return unit.GetEntry() == Vehicle && unit.GetMapId() == Map &&
+            unit.GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Reprogram;
+    }
+
+    bool CanReprogram(Player* player, Creature* source)
+    {
+        if (!player || !source || !player->IsAlive() || !source->IsAlive() || source->IsDespawn() ||
+            source->GetEntry() != Source || !source->GetDBTableGUIDLow() || source->GetMapId() != Map ||
+            source->GetZoneId() != Zone || source->getFaction() != 35 || static_cast<uint32>(source->GetHealthPct()) > 10 ||
+            !source->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) ||
+            player->GetVehicle() || player->isInFlight() || !HasWork(*player) ||
+            !player->InSamePhase(source) || !player->IsWithinDistInMap(source, INTERACTION_DISTANCE) ||
+            !player->IsWithinLOSInMap(source))
+            return false;
+
+        // The source holds the native summon GUID while boarding is pending.
+        if (Creature* pending = source->GetMap()->GetCreature(source->GetTargetGUID());
+            pending && IsReprogrammed(*pending) && pending->IsAlive() && !pending->IsDespawn() &&
+            pending->GetTargetGUID() == source->GetGUID())
+            return false;
+
+        for (ObjectGuid const& guid : *player->GetSummonList(Vehicle))
+            if (Creature* existing = player->GetMap()->GetCreature(guid); existing && IsReprogrammed(*existing) &&
+                existing->GetTargetGUID() && existing->IsAlive() && !existing->IsDespawn())
+                return false;
+        return true;
+    }
+
+    bool CanBoard(Unit* passenger, TempSummon* vehicle, int8 seat)
+    {
+        auto player = passenger ? passenger->ToPlayer() : nullptr;
+        if (!player || !vehicle || !vehicle->IsAlive() || !player->IsAlive() || player->isInFlight() ||
+            vehicle->GetSummonerGUID() != player->GetGUID() || (seat >= 0 && seat != Driver) ||
+            !player->IsWithinDistInMap(vehicle, INTERACTION_DISTANCE))
+            return false;
+
+        // An empty target means this player already took control. Allow reboarding.
+        if (!vehicle->GetTargetGUID())
+            return true;
+
+        auto* source = vehicle->GetMap()->GetCreature(vehicle->GetTargetGUID());
+        return source && source->IsAlive() && !source->IsDespawn() && source->GetTargetGUID() == vehicle->GetGUID() &&
+            player->IsWithinDistInMap(source, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(source) && HasWork(*player);
+    }
+
+    void Board(Player& player, Creature& source, TempSummon& vehicle)
+    {
+        source.SetTargetGUID(vehicle.GetGUID());
+        // Keep the original source available if publication was followed by a failed seat change.
+        vehicle.AddDelayedEvent(5000, [&vehicle]()
+        {
+            if (vehicle.GetTargetGUID())
+                vehicle.UnSummon();
+        });
+        player.CastSpell(&vehicle, VEHICLE_SPELL_RIDE_HARDCODED, true);
+    }
+
+    void AcknowledgeBoarding(Unit* passenger, TempSummon* vehicle, int8 seat)
+    {
+        auto* player = passenger ? passenger->ToPlayer() : nullptr;
+        if (!player || !vehicle || seat != Driver || !vehicle->GetTargetGUID() ||
+            vehicle->GetSummonerGUID() != player->GetGUID() || player->GetVehicleBase() != vehicle ||
+            !vehicle->GetVehicleKit() || vehicle->GetVehicleKit()->GetPassenger(Driver) != player || !HasWork(*player))
+            return;
+
+        Creature* source = vehicle->GetMap()->GetCreature(vehicle->GetTargetGUID());
+        if (!source || source->IsDespawn() || source->GetTargetGUID() != vehicle->GetGUID())
+            return;
+
+        vehicle->SetTargetGUID(ObjectGuid::Empty);
+        source->SetTargetGUID(ObjectGuid::Empty);
+        source->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        source->DespawnOrUnsummon(1000);
+        if (player->GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(Quest, Source))
+            player->KilledMonsterCredit(Source);
+
+        // An abandoned, parked vehicle must not block a new capture for the lumber quest.
+        GuidList const previousVehicles = *player->GetSummonList(Vehicle);
+        for (ObjectGuid const& guid : previousVehicles)
+            if (Creature* previous = player->GetMap()->GetCreature(guid); previous && previous != vehicle &&
+                IsReprogrammed(*previous) && previous->isSummon() && !previous->GetTargetGUID())
+                previous->ToTempSummon()->UnSummon();
+    }
+}
 
 bool Dozercism::IsEncounterActor(Creature const* actor)
 {
@@ -1025,6 +1128,8 @@ void SmartAI::CorpseRemoved(uint32& respawnDelay)
 
 void SmartAI::PassengerBoarded(Unit* who, int8 seatId, bool apply)
 {
+    if (apply && RunawayShredder::IsReprogrammed(*me))
+        RunawayShredder::AcknowledgeBoarding(who, me->ToTempSummon(), seatId);
     GetScript()->ProcessEventsFor(apply ? SMART_EVENT_PASSENGER_BOARDED : SMART_EVENT_PASSENGER_REMOVED, who, static_cast<uint32>(seatId), 0, apply);
 }
 

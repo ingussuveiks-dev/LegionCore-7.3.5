@@ -90,6 +90,7 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "GilneasBatFlight.h"
+#include "RunawayShredder.h"
 #include "WaypointMovementGenerator.h"
 #include "WestfallVision.h"
 #include "World.h"
@@ -4297,7 +4298,22 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
                 case SUMMON_TYPE_VEHICLE2:
                 case SUMMON_TYPE_GATE:
                 case SUMMON_TYPE_STATUE:
-                    summon = m_caster->GetMap()->SummonCreature(entry, *destTarget, properties, duration, m_originalCaster, targetGUID, m_spellInfo->Id);
+                    if (m_spellInfo->Id == RunawayShredder::Reprogram && entry == RunawayShredder::Vehicle)
+                    {
+                        Player* driver = m_originalCaster->ToPlayer();
+                        Creature* source = m_caster->GetMap()->GetCreature(m_originalTargetGUID);
+                        if (!destTarget || properties->ID != RunawayShredder::Properties || !RunawayShredder::CanReprogram(driver, source))
+                            return;
+
+                        summon = driver->GetMap()->SummonCreature(entry, *destTarget, properties, duration, driver,
+                            source->GetGUID(), m_spellInfo->Id, 0, driver->GetGUID());
+                        if (summon && summon->GetVehicleKit())
+                            RunawayShredder::Board(*driver, *source, *summon);
+                        else if (summon)
+                            summon->UnSummon();
+                    }
+                    else
+                        summon = m_caster->GetMap()->SummonCreature(entry, *destTarget, properties, duration, m_originalCaster, targetGUID, m_spellInfo->Id);
                     break;
                 case SUMMON_TYPE_TOTEM:
                 case SUMMON_TYPE_BANNER:
