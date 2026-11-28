@@ -6,11 +6,19 @@
 
 - **Runaway Shredder! (14129). Salabots.** Agrāk padošanās ķēde varēja ieskaitīt sagūstīšanu pirms iekāpšanas. Tagad padošanās sagatavo klikšķi, `66778` izsauc transportlīdzekli, un kredītu dod tikai apstiprināta īpašnieka iekāpšana vadītāja sēdvietā. [Labojums un pārbaudes](runaway-shredder-2026-11-28.md)
 - **Fourth and Goal (24503 un 28414). Salabots.** Mērķim 37203 bija divi SPELLHIT 70052 notikumi ar ID 0. Pirmais derīgais trāpījums pēc atiestatīšanas divreiz izsauca CALL_KILLEDMONSTER 37203. Tagad katrs derīgais trāpījums izsauc kredītu vienreiz. Pirmais trāpījums atsevišķi izsauc to pašu ainas tēlu 423070. [Labojums un pārbaudes](#fourth-and-goal-labojums)
-- **Bad Science! Bad! (14322).** Static-Charged Hippogryph 36147 pēc burvestības 8599 pie 0–30% veselības izsauc teksta grupu 0, kuras datubāzē nav.
-- **The Terrible Tinkers of the Ruined Reaches (14383).** Zapper Gnome 36384 un Netgun Gnome 36385 pēc burvestībām 68664 un 68658 katrs izsauc savu teksta grupu 0. Trūkst abu grupu. Burvestības ir atrodamas 26972 DB2 datos.
-- **Ace (38441).** Atlasītā pāreja 1 → 2 mēģina atskaņot teksta grupu 1. Trūkst arī pārējo septiņu grupu, uz kurām atsaucas tā paša tēla pilnā secība. Sākuma signālu DATA 1,1 dod tēls 38432, pieņemot kvestu 24868. Ace ir arī kvesta 25122 mērķis. Maršrutam 38441 ir 20 punkti. Serveris iestata dialoga taimeri pirms teksta meklēšanas un pēc termiņa izsauc TEXT_OVER arī bez teksta. Jāatgūst teksta rindas un jāpārbauda to parādīšanās kopā ar secības sākumu un beigām.
+- **Bad Science! Bad! (14322). Salabots.** Static-Charged Hippogryph 36147 esošajai 8599 sadusmošanās ķēdei atjaunota teksta grupa 0.
+- **The Terrible Tinkers of the Ruined Reaches (14383). Salabots.** Zapper Gnome 36384 un Netgun Gnome 36385 tagad izmanto atjaunotās grupas 0 pie esošajām 68664 un 68658 darbībām.
+- **Ace (38441). Atvērts.** Pāreja 1 → 2 un vēl septiņas teksta atsauces izmanto tēlu 38441. Kvesta 24868 pieņemšanas notikums sūta `DATA 1,1` tuvākajam 38441 un vada 20 punktu maršrutu. 38441 vienlaikus pilda citus uzdevumus, tostarp ir 25122 kredīta mērķis. Dzīvajā datubāzē daļa 24868 runu jau ir pie atsevišķa Ace 38455. Nav atrasts šī tēla pastāvīgs novietojums vai izsaukums no pašreizējās kvesta pieņemšanas ķēdes. Pirms dialogu atjaunošanas jāpārbauda, kā tieši pavadonis saņem mazuļus, iziet maršrutu un sasniedz Faceless 38448.
 
-Četras trūkstošā teksta atsauces attiecas uz atlasītajām pārejām. Ace pilnajā secībā konstatētas vēl septiņas. Dialogu un pārējo kvestu problēmas paliek atvērtas remontam.
+Trīs no četrām sākotnēji trūkstošajām dialoga grupām ir atjaunotas. Ace ķēde un atsevišķā aizkavētā Ice Cold kredīta pārbaude paliek atvērtas.
+
+## Azshara kaujas dialogu labojums
+
+Atjaunotas septiņas `creature_text` rindas, kas izmanto četrus esošus `BroadcastTextID`. Hippogryph izmanto kaujas emociju `10677`. Abiem gnomiem atjaunoti trīs grupas 0 varianti `60200`, `36367` un `36368`. Atsauces, ziņas tipi un svari salīdzināti ar vēsturisko TrinityCore labojumu un 26972 datiem. Migrācija pievieno tikai tukšu grupu ar atbilstošu `CAST → LINK → TALK` ķēdi. Kaujas burvestības, veselības slieksnis, notikumu tipi un atkārtojumu laiks saglabāti. [TrinityCore Azshara dati](https://github.com/TrinityCore/TrinityCore/commit/fef62e1dd7)
+
+`Test-AzsharaCombatDialogue.ps1` pārbaudīja tukšās sākotnējās grupas, visas septiņas atjaunotās rindas, divas migrācijas izpildes, pielāgotas grupas aizsardzību un gadījumu, kad saite atšķiras. Pirmais kataloga mēģinājums lasīja tikai izvilkto DB2 failu. LegionCore DB2 lasītājs ar hotfix datiem apstiprināja, ka visi četri ieraksti ir pieejami ar angļu tekstu. Pirmajā dzīvo datu testā diagnostikas palīgskripts aizēnoja migrācijas nosaukuma mainīgo. Pēc nosaukuma precizēšanas pārbaude apstiprināja rindas, esošos kaujas notikumus un migrācijas identitāti.
+
+Kanoniskais serveris ielādēja migrāciju `2026_11_28_20_azshara_combat_dialogue.sql` ar statusu `RELEASED` un SHA-1 `63135F18CAD7FC4B4EF415AACFF6C03CCD05EEDF`. Tas sasniedza gatavību un korekti izslēdzās ar kodu 0 bez jauniem avāriju ierakstiem, servera brīdinājumiem vai `DBErrors.log` papildinājumiem. Diagnostika ar pārbaudītām SHA-256 kontrolsummām saglabāta vietējā `build-extractors/bin/Release/fixed/2026-11-28-azshara-combat-dialogue/`. Pēc pārbaudes izdzēsti pagaidu `EarlySpellCatalog.exe` un `EarlySpellCatalog.obj`, atbrīvojot 917 009 baitus. Katras replikas parādīšanās dzīvajā kaujā jāpārbauda spēles klientā.
 
 ## Fourth and Goal labojums
 
@@ -28,6 +36,7 @@ Spēles klientā vēl jāpārbauda pats Footbomb sitiens no transportlīdzekļa,
 - **The Proving Pit.** Izvēlnes 10974 opcija 1 dod sarunas mērķi 39062. Pēc četrām sekundēm atsevišķa darbība izsauc 38142. Visos deviņos dzīvajos kvesta variantos abi mērķi ir nodalīti.
 - **Kezan Partygoer (35175).** Piecas 66909–66913 trāpījumu rindas pāriet uz kopīgo auru 66916. Trāpījumu nosacījumi nepieņem mērķi ar šo auru. Atsevišķais taimeris to noņem. Pārbaudīti abu kvestu 14113 un 14153 mērķu ieraksti.
 - **Archaeologist Hollee (33232) un Lilian Voss (38910).** Pārbaudīti 3323200, 3891000, 3891001 darbību saraksti un trīs SmartAI maršruti ar 11, 8 un 9 punktiem.
+- **Surrender or Else! (24868).** Abi spēles ieraksti pārskatīti visā garumā piecu sekunžu kadros. Aptuveni 2:23 ierakstā redzams brauciens tieši pie Faceless un kvesta pabeigšana. Aptuveni 3:35 ierakstā redzama Ace saruna un mazuļi pie pieņemšanas, pārvietošanās līdz drupām, Faceless parādīšanās un atgriešanās pie Megs. Ieraksti rāda divus iespējamos ceļus. Precīza repliku un maršruta punktu atbilstība vēl jāpārbauda. [Brauciena ieraksts](https://www.youtube.com/watch?v=eh75O9PvOD0), [Ace un mazuļu ieraksts](https://www.youtube.com/watch?v=7R13SpIk3mU)
 
 ## Pārbaudes tvērums
 
@@ -120,9 +129,9 @@ Spēles klientā vēl jāpārbauda pats Footbomb sitiens no transportlīdzekļa,
 | Tēls | Karte un zona | Tiešie kvestu mērķi | Notikumu ID | Rezultāts |
 | --- | --- | --- | --- | --- |
 | 36061 Research Intern | 1:16 | 14308 | 3 → 4 | Saite derīga |
-| 36147 Static-Charged Hippogryph | 1:16 | 14322 | 3 → 4 | Trūkst teksta grupas 0 |
-| 36384 Zapper Gnome | 1:16 | 14383 | 0 → 1 | Trūkst teksta grupas 0 |
-| 36385 Netgun Gnome | 1:16 | 14383 | 0 → 1 | Trūkst teksta grupas 0 |
+| 36147 Static-Charged Hippogryph | 1:16 | 14322 | 3 → 4 | Salabota. Atjaunota grupas 0 kaujas emocija. |
+| 36384 Zapper Gnome | 1:16 | 14383 | 0 → 1 | Salabota. Atjaunoti trīs grupas 0 dialogi. |
+| 36385 Netgun Gnome | 1:16 | 14383 | 0 → 1 | Salabota. Atjaunoti trīs grupas 0 dialogi. |
 | 36640 Sable Drake | 1:16 | 14261 | 1 → 2 → 3 | Kredīta saņēmējs jāpārbauda pēc aizkaves |
 | 36640 Sable Drake | 1:16 | 14261 | 2 → 3 | Turpina aizkavēto draka ķēdi |
 | 36722 Bilgewater Laborer | 1:16 | 14297 | 0 → 1 → 2 | Saite derīga |
