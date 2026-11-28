@@ -10,6 +10,8 @@ namespace
 {
 constexpr uint32 Shipment = 309;
 constexpr uint32 HuldarSpawn = 96065;
+constexpr uint32 Miran = 1379;
+constexpr uint32 MiranSpawn = 96066;
 constexpr uint32 Saean = 1380;
 constexpr uint32 Ambusher = 1981;
 
@@ -94,6 +96,9 @@ void CheckShipment(Quest const* quest)
     map.LoadGrid(spawn->posX, spawn->posY);
     Defender huldar;
     Require(huldar.LoadCreatureFromDB(HuldarSpawn, &map, true) && huldar.AI(), "Could not load Huldar");
+    Creature* miran = huldar.FindNearestCreature(Miran, INTERACTION_DISTANCE);
+    Require(miran && miran->GetDBTableGUIDLow() == MiranSpawn && miran->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER),
+        "Missing original Miran questgiver");
     auto const session = [] { return new WorldSession(0, "Shipment native probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {}); };
     Position const start = huldar.GetNearPosition(2.0f, 0.0f);
     LootPlayer owner(session(), map, 30901, start), member(session(), map, 30902, start),
@@ -144,6 +149,38 @@ void CheckShipment(Quest const* quest)
     }
 
     auto first = begin();
+    auto miranActors = LivingAttackers(huldar, Miran);
+    Require(miranActors.size() == 1, "The legitimate acceptance did not publish the departing Miran");
+    Creature* departing = miranActors.front();
+    Require(owner.canSeeOrDetect(departing) && member.canSeeOrDetect(departing) && !bystander.canSeeOrDetect(departing) &&
+        !owner.canSeeOrDetect(miran) && !member.canSeeOrDetect(miran) && bystander.canSeeOrDetect(miran) &&
+        bystander.GetNPCIfCanInteractWith(miran->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) == miran &&
+        !departing->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER),
+        "Departure did not preserve the shared giver or exact viewer list");
+
+    member.RemoveActiveQuest(Shipment);
+    advance(1);
+    Require(!member.canSeeOrDetect(departing) && member.canSeeOrDetect(miran) && owner.canSeeOrDetect(departing),
+        "A group member canceling the quest did not restore their Miran");
+    member.AddQuestAndCheckCompletion(quest, nullptr);
+
+    ObjectGuid const departureGuid = departing->GetGUID();
+    float distanceRun = 0.0f;
+    for (uint32 time = 0; time < 15000; time += 100)
+    {
+        Creature* actor = map.GetCreature(departureGuid);
+        if (!actor)
+            break;
+        actor->Update(100);
+        map.MoveAllCreaturesInMoveList();
+        distanceRun = std::max(distanceRun, actor->GetExactDist2d(miran));
+        advance(100);
+        map.RemoveAllObjectsInRemoveList();
+    }
+    Require(distanceRun > 35.0f && LivingAttackers(huldar, Miran).empty() &&
+        !owner.canSeeOrDetect(miran) && bystander.canSeeOrDetect(miran),
+        "Miran did not run along the route or the original returned early");
+
     ai->SummonedCreatureDies(first[0], &owner);
     ai->EnterEvadeMode();
     advance(35000);
@@ -153,9 +190,16 @@ void CheckShipment(Quest const* quest)
     map.RemoveAllObjectsInRemoveList();
     Require(LivingAttackers(huldar, Ambusher).empty() && incomplete(owner),
         "Lost attacker did not abort the attempt");
+    Require(owner.canSeeOrDetect(miran), "Canceled combat kept the original questgiver hidden");
     huldar.CombatStop(true);
 
     first = begin();
+    miranActors = LivingAttackers(huldar, Miran);
+    Require(miranActors.size() == 1, "Retry failed to recreate departing Miran");
+    miranActors.front()->DespawnOrUnsummon();
+    map.RemoveAllObjectsInRemoveList();
+    Require(owner.canSeeOrDetect(miran) && LivingAttackers(huldar, Ambusher).size() == 2,
+        "A missing departure actor blocked the defense or left the original hidden");
     owner.Kill(first[0]);
     advance(35000);
     Require(LivingAttackers(huldar, Saean).empty() && incomplete(owner),
@@ -191,6 +235,8 @@ void CheckShipment(Quest const* quest)
     Require(owner.GetQuestStatus(Shipment) == QUEST_STATUS_COMPLETE && owner.CanRewardQuest(quest, false) &&
         member.GetQuestStatus(Shipment) == QUEST_STATUS_COMPLETE && incomplete(bystander) && incomplete(distant),
         "Native pet kill or eligible group completion was wrong");
+    Require(owner.canSeeOrDetect(miran) && member.canSeeOrDetect(miran) && LivingAttackers(huldar, Miran).empty(),
+        "Completed defense did not restore the original Miran");
     ai->SummonedCreatureDies(second[0], &pet);
     advance(35000);
     Require(LivingAttackers(huldar, Ambusher).empty() && LivingAttackers(huldar, Saean).empty() &&
@@ -200,6 +246,7 @@ void CheckShipment(Quest const* quest)
         player->SetGroup(nullptr);
     sGroupMgr->RemoveGroup(&party);
     std::cout << "PASS native Huldar start, Evade/despawn and abandon/retry, both waves, pet kill, eligible group, unrelated/distant exclusion and reward admission.\n";
+    std::cout << "PASS native Miran movement, party visibility, shared questgiver, viewer cancellation, missing actor recovery and successful cleanup.\n";
 }
 }
 

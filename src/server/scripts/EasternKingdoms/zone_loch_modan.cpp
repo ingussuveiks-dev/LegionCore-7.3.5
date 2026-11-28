@@ -42,6 +42,8 @@ namespace
 constexpr uint32 ProtectingTheShipment = 309;
 constexpr uint32 HuldarSpawn = 96065;
 constexpr uint32 Miran = 1379;
+constexpr uint32 MiranSpawn = 96066;
+constexpr uint32 MiranDeparturePoint = 1;
 constexpr uint32 Saean = 1380;
 constexpr uint32 DarkIronAmbusher = 1981;
 constexpr uint32 DarkIronFaction = 54;
@@ -50,6 +52,8 @@ Position const AttackApproaches[] = {
     {-5718.39f, -3567.68f, 309.99f, 0.0f},
     {-5719.45f, -3560.61f, 308.28f, 0.0f}
 };
+// Use the road east of the camp. The defense still takes place at the cart.
+Position const MiranDeparture{-5678.61f, -3587.17f, 310.607f};
 
 struct npc_huldar_shipment_defense : SmartAI
 {
@@ -97,6 +101,12 @@ struct npc_huldar_shipment_defense : SmartAI
     void SummonedCreatureDespawn(Creature* attacker) override
     {
         SmartAI::SummonedCreatureDespawn(attacker);
+        if (attacker->GetGUID() == _departingMiran)
+        {
+            _departingMiran.Clear();
+            RestoreMiran();
+            return;
+        }
         for (ObjectGuid& guid : _attackers)
             if (guid == attacker->GetGUID())
             {
@@ -115,6 +125,8 @@ struct npc_huldar_shipment_defense : SmartAI
         if (!owner || _timeLeft <= diff)
             return StopAttempt();
         _timeLeft -= diff;
+
+        UpdateMiranDeparture(*owner);
 
         if (_delay > diff)
         {
@@ -201,8 +213,105 @@ private:
         _stage = Stage::Introduction;
         _delay = 5000;
         _timeLeft = 180000;
-        if (Creature* miran = me->FindNearestCreature(Miran, INTERACTION_DISTANCE))
-            miran->Talk(33534, CHAT_MSG_MONSTER_SAY, 25.0f, &player);
+        StartMiranDeparture(player);
+    }
+
+    void StartMiranDeparture(Player& owner)
+    {
+        Creature* miran = me->FindNearestCreature(Miran, INTERACTION_DISTANCE);
+        if (!miran || miran->GetDBTableGUIDLow() != MiranSpawn)
+            return;
+
+        miran->Talk(33534, CHAT_MSG_MONSTER_SAY, 25.0f, &owner);
+        GuidUnorderedSet viewers;
+        for (auto const& participant : _participants)
+            if (!miran->ShouldHideFor(participant.first))
+                if (Player* player = ObjectAccessor::GetPlayer(*me, participant.first); player && IsSameAttempt(*player))
+                    viewers.insert(player->GetGUID());
+
+        if (viewers.empty())
+            return;
+        TempSummon* departure = me->SummonCreature(Miran, miran->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 15000,
+            0, ObjectGuid::Empty, &viewers);
+        if (!departure)
+            return;
+
+        departure->SetUInt32Value(UNIT_FIELD_NPC_FLAGS, 0);
+        departure->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+        departure->SetReactState(REACT_PASSIVE);
+        departure->SetWalk(false);
+        _departingMiran = departure->GetGUID();
+        _originalMiran = miran->GetGUID();
+        _miranViewers = std::move(viewers);
+        for (ObjectGuid const& guid : _miranViewers)
+        {
+            miran->AddToHideList(guid);
+            if (Player* player = ObjectAccessor::GetPlayer(*me, guid))
+                player->UpdateVisibilityOf(miran);
+        }
+        departure->GetMotionMaster()->MovePoint(MiranDeparturePoint, MiranDeparture);
+    }
+
+    void UpdateMiranDeparture(Player& owner)
+    {
+        if (_originalMiran.IsEmpty())
+            return;
+
+        Creature* departure = _departingMiran.IsEmpty() ? nullptr : ObjectAccessor::GetCreature(*me, _departingMiran);
+        Creature* miran = ObjectAccessor::GetCreature(*me, _originalMiran);
+        for (auto viewer = _miranViewers.begin(); viewer != _miranViewers.end();)
+        {
+            Player* player = ObjectAccessor::GetPlayer(*me, *viewer);
+            if (player && IsSameAttempt(*player) && (player == &owner || owner.IsInSameGroupWith(player)))
+            {
+                ++viewer;
+                continue;
+            }
+            if (departure)
+            {
+                // An empty visibility list means public. Despawn before removing its last viewer.
+                if (_miranViewers.size() == 1)
+                    return RestoreMiran();
+                departure->RemovePlayerFromPersonnalVisibilityList(*viewer);
+                if (player)
+                    player->UpdateVisibilityOf(departure);
+            }
+            if (miran)
+            {
+                miran->RemoveFromHideList(*viewer);
+                if (player)
+                    player->UpdateVisibilityOf(miran);
+            }
+            viewer = _miranViewers.erase(viewer);
+        }
+
+        if (!_departingMiran.IsEmpty() && !departure)
+            return RestoreMiran();
+        if (departure && departure->GetExactDist(&MiranDeparture) <= 2.0f)
+        {
+            _departingMiran.Clear();
+            departure->DespawnOrUnsummon();
+        }
+    }
+
+    void RestoreMiran()
+    {
+        ObjectGuid const departure = _departingMiran;
+        _departingMiran.Clear();
+        if (!departure.IsEmpty())
+            if (Creature* actor = ObjectAccessor::GetCreature(*me, departure); actor && !actor->IsDespawn())
+                actor->DespawnOrUnsummon();
+
+        if (!_originalMiran.IsEmpty())
+            if (Creature* miran = ObjectAccessor::GetCreature(*me, _originalMiran))
+                for (ObjectGuid const& guid : _miranViewers)
+                {
+                    miran->RemoveFromHideList(guid);
+                    if (Player* player = ObjectAccessor::GetPlayer(*me, guid))
+                        player->UpdateVisibilityOf(miran);
+                }
+        _originalMiran.Clear();
+        _miranViewers.clear();
     }
 
     void SpawnWave(uint32 lead)
@@ -247,6 +356,7 @@ private:
 
     void StopAttempt()
     {
+        RestoreMiran();
         auto const remaining = _attackers;
         _attackers = {};
         _owner.Clear();
@@ -261,6 +371,9 @@ private:
     std::map<ObjectGuid, std::weak_ptr<QuestCancellationReceipt const>> _participants;
     std::array<ObjectGuid, 2> _attackers{};
     ObjectGuid _owner;
+    ObjectGuid _originalMiran;
+    ObjectGuid _departingMiran;
+    GuidUnorderedSet _miranViewers;
     Stage _stage = Stage::Idle;
     uint32 _delay = 0;
     uint32 _timeLeft = 0;
