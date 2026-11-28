@@ -5983,6 +5983,13 @@ void SpellMgr::LoadSpellCustomAttr()
         spellInfo->Effects[EFFECT_0]->TargetA = TARGET_UNIT_PASSENGER_0;
     });
 
+    // The Wolf and The Kodo uses an unsupported target selector for Hunting.
+    // The tracking aura belongs to the driver of the native wolf vehicle.
+    ApplySpellFix({73841}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_0]->TargetA = TARGET_UNIT_PASSENGER_0;
+    });
+
     // Teleport outside (Isle of Conquest)
     ApplySpellFix({66550}, [](SpellInfo* spellInfo)
     {

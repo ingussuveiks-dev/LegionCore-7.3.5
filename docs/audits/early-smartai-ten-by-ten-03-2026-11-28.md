@@ -10,6 +10,9 @@
 
 ## Papildu pārbaudes
 
+- **Kodo labojums uzstādīts.** Ieskaite un pārcelšana izpildās tikai īstajam vilkā iekāpušajam spēlētājam. Pārbaudīta atkārtota izkāpšana un startēšana, cita spēlētāja klātbūtne un vietējā teleporta apstiprinājums. [Labojums un pārbaudes](wolf-kodo-fable-2026-11-28.md)
+- **Huldar ķēde paliek atvērta.** Salīdzinājumam pārskatīts viss 1:46 jaunāka klienta ieraksts ik pēc piecām sekundēm. Tajā redzama Miran aiziešana, pirmais divu uzbrucēju vilnis, otrais vilnis ar Saean un uzvaras replika pēc pēdējās cīņas. Dzīvais skripts izsauc tikai pirmos divus uzbrucējus. Kaitīgās `EVADE` ieskaites nomaiņai jāņem vērā arī trūkstošais otrais vilnis. Jaunāka klienta ieraksts viens pats neapstiprina 26972 laika parametrus vai mērķu ID. [Huldar spēles ieraksts](https://www.youtube.com/watch?v=PlAPDu9A3iM)
+
 - **Forced to Watch from Afar (313).** Sarunu izvēlnes `11455/11456/11457` rāda opciju `0` ar aktīvu `313`. Katrs no trim kalniešiem runā, dod savu atšķirīgo mērķi sarunas dalībniekam un aizver viņa izvēlni. Visiem trim mērķiem vajadzīgs viens punkts.
 - **Loss Reduction (25179) un Do the Right Thing (28189).** Pārbaudītas klikšķa burvestības `73705` un `89095`, kā arī SmartAI notikumu aktīvā kvesta nosacījumi. Pirmajā ķēdē grunts pieceļas, dod ieskaiti un seko izraisītājam. Otrajā ķēdē NPC sāk kustību pie klikšķinātāja, dod ieskaiti un pēc 3,5 sekundēm pazūd.
 - **Pushing Forward (25792) un The Public Servant (433).** `77314` mērķa nosacījums norāda uz totemu `41202`, kura trāpījuma ķēde dod ieskaiti un izsauc paša totema nāvi. `77819` mērķa nosacījums norāda uz iesprūdušo kalnraci `41671`. Ieskaitei seko runa, `77820` un pazušana pēc divām sekundēm. Vienlaicīgs trāpījums un parastās nāves ieskaite atsevišķi netika vingrināti.

@@ -46,6 +46,7 @@
 #include "LFGMgr.h"
 #include "Map.h"
 #include "SurrenderOrElse.h"
+#include "WolfKodoFable.h"
 #include "GameObjectModel.h"
 #include "MapDefines.h"
 #include "MapInstanced.h"
@@ -4368,6 +4369,26 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* fableRider = nullptr;
+    if (spellId == WolfKodoFable::SummonWolf)
+    {
+        using namespace WolfKodoFable;
+        fableRider = summoner ? summoner->ToPlayer() : nullptr;
+        if (entry != Wolf || !properties || properties->ID != WolfProperties || GetId() != MapId ||
+            !fableRider || !fableRider->IsAlive() || fableRider->GetVehicle() || fableRider->isInFlight() ||
+            fableRider->GetQuestStatus(WolfKodoFable::Quest) != QUEST_STATUS_INCOMPLETE)
+            return nullptr;
+
+        Creature* guide = fableRider->FindNearestCreature(Guide, INTERACTION_DISTANCE);
+        if (!guide || !fableRider->IsWithinLOSInMap(guide))
+            return nullptr;
+
+        for (ObjectGuid const& guid : *fableRider->GetSummonList(Wolf))
+            if (Creature const* wolf = GetCreature(guid); wolf && wolf->IsAlive() && !wolf->IsDespawn() &&
+                wolf->HasQuestObjectScope() && !wolf->IsQuestObjectExpired())
+                return nullptr;
+    }
+
     Player* surrenderOwner = nullptr;
     if (spellId == SurrenderOrElse::SummonAce || spellId == SurrenderOrElse::SummonHatchlings)
     {
@@ -4974,6 +4995,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (surrenderOwner)
         surrenderOwner->BindQuestObject(SurrenderOrElse::Quest, summon);
+
+    if (fableRider)
+        fableRider->BindQuestObject(WolfKodoFable::Quest, summon);
 
     if (wildlifeRider)
         wildlifeRider->BindQuestObject(DarkshoreWildlifeFlight::QuestId, summon, false);

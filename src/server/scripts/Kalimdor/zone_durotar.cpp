@@ -21,10 +21,14 @@
 #include "ScorpidVenom.h"
 #include "SpellScript.h"
 #include "Item.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
+#include "PassiveAI.h"
 #include "Player.h"
 #include "SmartAI.h"
+#include "TemporarySummon.h"
 #include "Vehicle.h"
+#include "WolfKodoFable.h"
 
 /*######
 ## Quest 25134: Lazy Peons
@@ -551,6 +555,169 @@ class spell_clattering_scorpid_envenom : public SpellScript
 };
 }
 
+namespace
+{
+namespace Fable = WolfKodoFable;
+constexpr uint32 FableKodoSpawns[] = {146730818, 146730816};
+Position const FableKodos[] = {
+    {1337.27f, -4787.48f, 23.6356f, 0.536606f},
+    {1343.04f, -4784.32f, 24.3145f, 3.63893f}
+};
+Position const FableReturn{1289.54f, -4337.85f, 34.032f, 3.752f};
+
+struct npc_wolf_kodo_actors : PassiveAI
+{
+    explicit npc_wolf_kodo_actors(Creature* creature) : PassiveAI(creature) { }
+
+    void InitializeAI() override
+    {
+        PassiveAI::InitializeAI();
+        uint32 const spawn = me->GetDBTableGUIDLow();
+        if (spawn == FableKodoSpawns[0] || spawn == FableKodoSpawns[1])
+            me->SetVisible(false);
+    }
+};
+
+struct npc_wolf_kodo_vehicle : PassiveAI
+{
+    explicit npc_wolf_kodo_vehicle(Creature* creature) : PassiveAI(creature), _actors(me) { }
+
+    void OnCharmed(bool) override { } // Keep the scene controller while the rider drives.
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        auto const* wolf = me->ToTempSummon();
+        if (seat != 0 || !wolf || passenger->GetGUID() != wolf->GetSummonerGUID())
+            return;
+
+        if (apply)
+            _rider = passenger->GetGUID();
+        else
+            passenger->RemoveAurasDueToSpell(Fable::Hunting, me->GetGUID());
+    }
+
+    void JustSummoned(Creature* actor) override { _actors.Summon(actor); }
+    void SummonedCreatureDespawn(Creature* actor) override { _actors.Despawn(actor); }
+    void JustDied(Unit*) override { _actors.DespawnAll(); }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_finished)
+            return;
+
+        if (!_rideStarted)
+        {
+            if (_boardTimeout <= diff)
+                return Stop();
+            _boardTimeout -= diff;
+        }
+
+        Vehicle* vehicle = me->GetVehicleKit();
+        Unit* passenger = vehicle ? vehicle->GetPassenger(0) : nullptr;
+        Player* rider = passenger && passenger->GetGUID() == _rider ? passenger->ToPlayer() : nullptr;
+        if (!rider || !rider->IsAlive() || rider->GetQuestStatus(Fable::Quest) != QUEST_STATUS_INCOMPLETE ||
+            !me->HasQuestObjectScope() || me->IsQuestObjectExpired())
+        {
+            if (_rideStarted)
+                Stop();
+            return;
+        }
+
+        if (!_rideStarted)
+        {
+            _rideStarted = true;
+            me->CastSpell(me, Fable::Hunting, true);
+        }
+
+        if (_remaining > diff)
+        {
+            _remaining -= diff;
+            if (_finale)
+                return;
+        }
+        else if (!_finale && _wolfLine < 9)
+        {
+            Talk(_wolfLine++, _rider);
+            _remaining = _wolfLine == 1 ? 10000 : 6000;
+        }
+
+        if (!_finale)
+        {
+            if (me->GetExactDist(&FableKodos[0]) <= 10.0f && _wolfLine)
+                StartFinale();
+            return;
+        }
+
+        Creature* standing = me->GetMap()->GetCreature(_standing);
+        Creature* fallen = me->GetMap()->GetCreature(_fallen);
+        if (!standing || !fallen || !standing->IsAlive() || !fallen->IsAlive() ||
+            me->GetExactDist(&FableKodos[0]) > 20.0f)
+            return Stop();
+
+        if (_kodoLine == 5)
+        {
+            // Native exit restores the player's mover. Progress follows only this rider's
+            // complete narration and accepted transfer.
+            rider->ExitVehicle();
+            if (rider->TeleportTo(Fable::MapId, &FableReturn))
+                rider->KilledMonsterCredit(Fable::Kodo, standing->GetGUID());
+            return Stop();
+        }
+
+        standing->AI()->Talk(_kodoLine, _rider);
+        if (_kodoLine == 1)
+        {
+            standing->HandleEmoteCommand(567);
+            fallen->HandleEmoteCommand(567);
+        }
+        else if (_kodoLine == 2)
+            fallen->CastSpell(fallen, Fable::FeignDeath, true);
+        else if (_kodoLine == 4)
+        {
+            standing->HandleEmoteCommand(EMOTE_ONESHOT_ATTACK_UNARMED);
+            me->CastSpell(me, Fable::FeignDeath, true);
+        }
+        _remaining = ++_kodoLine == 5 ? 5000 : 6000;
+    }
+
+private:
+    void StartFinale()
+    {
+        TempSummon* standing = me->SummonCreature(Fable::Kodo, FableKodos[0], TEMPSUMMON_TIMED_DESPAWN, 35000);
+        TempSummon* fallen = standing ? me->SummonCreature(Fable::Kodo, FableKodos[1], TEMPSUMMON_TIMED_DESPAWN, 35000) : nullptr;
+        if (!fallen)
+            return Stop();
+
+        _standing = standing->GetGUID();
+        _fallen = fallen->GetGUID();
+        _finale = true;
+        _remaining = 1;
+        me->StopMoving();
+        me->SetControlled(true, UNIT_STATE_ROOT);
+    }
+
+    void Stop()
+    {
+        _finished = true;
+        _actors.DespawnAll();
+        if (TempSummon* wolf = me->ToTempSummon())
+            wolf->UnSummon();
+    }
+
+    SummonList _actors;
+    ObjectGuid _rider;
+    ObjectGuid _standing;
+    ObjectGuid _fallen;
+    uint32 _boardTimeout = 5000;
+    uint32 _remaining = 0;
+    uint8 _wolfLine = 0;
+    uint8 _kodoLine = 0;
+    bool _rideStarted = false;
+    bool _finale = false;
+    bool _finished = false;
+};
+}
+
 void AddSC_durotar()
 {
     new npc_lazy_peon();
@@ -561,4 +728,6 @@ void AddSC_durotar()
     new npc_clattering_scorpid_venom();
     RegisterSpellScript(spell_poison_extraction_totem);
     RegisterSpellScript(spell_clattering_scorpid_envenom);
+    RegisterCreatureAI(npc_wolf_kodo_vehicle);
+    RegisterCreatureAI(npc_wolf_kodo_actors);
 }
