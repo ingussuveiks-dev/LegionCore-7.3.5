@@ -556,6 +556,8 @@ void SmartAI::EndPath(bool fail)
     mCurrentWPID = 0;
     mWPPauseTimer = 0;
     mLastWP = nullptr;
+    mLastWPIDReached = 0;
+    mWPReached = false;
 
     if (mCanRepeatPath)
         StartPath(mRun, GetScript()->GetPathId(), mCanRepeatPath);

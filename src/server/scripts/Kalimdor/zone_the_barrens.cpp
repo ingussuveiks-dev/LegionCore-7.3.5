@@ -29,6 +29,8 @@ EndContentData */
 
 #include "ConditionMgr.h"
 #include "ObjectAccessor.h"
+#include "QuestData.h"
+#include "QuestObjectScope.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -442,11 +444,177 @@ class spell_barrens_delivery_sweeper : public SpellScript
     }
 };
 
+namespace
+{
+constexpr uint32 CentaurDefenseQuest = 13995;
+constexpr uint32 GorgalSpawn = 87547;
+constexpr uint32 KolkarWrangler = 3272;
+constexpr uint32 Kurak = 34635;
+
+class npc_gorgal_centaur_defense : public SmartAI
+{
+public:
+    explicit npc_gorgal_centaur_defense(Creature* creature) : SmartAI(creature), _attackers(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() != CentaurDefenseQuest || BeginDefense(player))
+            SmartAI::sQuestAccept(player, quest);
+    }
+
+    void sGossipHello(Player* player) override
+    {
+        SmartAI::sGossipHello(player);
+        // Talking to the returned questgiver can retry an existing attempt.
+        if (BeginDefense(player))
+            SmartAI::sQuestAccept(player, sQuestDataStore->GetQuestTemplate(CentaurDefenseQuest));
+    }
+
+    void JustSummoned(Creature* creature) override
+    {
+        SmartAI::JustSummoned(creature);
+        if (creature->GetEntry() != KolkarWrangler && creature->GetEntry() != Kurak)
+            return;
+
+        if (!_attempt || _victory || (creature->GetEntry() == Kurak && !_boss.IsEmpty()))
+        {
+            creature->DespawnOrUnsummon();
+            return;
+        }
+
+        _attackers.Summon(creature);
+        if (creature->GetEntry() == Kurak)
+            _boss = creature->GetGUID();
+    }
+
+    void SummonedCreatureDies(Creature* creature, Unit* /*killer*/) override
+    {
+        if (creature->IsAlive())
+            return;
+
+        // Leave the corpses and native player, pet and group credit alone.
+        _attackers.Despawn(creature);
+        if (_attempt && !_victory && creature->GetGUID() == _boss)
+        {
+            _victory = true;
+            _remaining = 2000;
+        }
+    }
+
+    void SummonedCreatureDespawn(Creature* creature) override
+    {
+        SmartAI::SummonedCreatureDespawn(creature);
+        _attackers.Despawn(creature);
+        if (!_victory && creature->GetGUID() == _boss)
+            _remaining = 0;
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        if (_attempt)
+        {
+            Player* owner = _victory ? nullptr : GetActiveOwner();
+            EndDefense();
+            if (owner)
+                owner->FailQuest(CentaurDefenseQuest);
+        }
+        SmartAI::JustDied(killer);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_attempt)
+        {
+            if (_victory && _remaining <= diff)
+            {
+                FinishDefense();
+                return;
+            }
+            if (!_victory && (_remaining <= diff || !GetActiveOwner()))
+            {
+                AbortDefense();
+                return;
+            }
+            _remaining -= diff;
+        }
+        SmartAI::UpdateAI(diff);
+    }
+
+private:
+    bool BeginDefense(Player* player)
+    {
+        if (_attempt || me->GetDBTableGUIDLow() != GorgalSpawn || me->GetMapId() != 1 ||
+            !me->IsAlive() || me->IsDespawn() || me->isInCombat() ||
+            !me->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER) ||
+            !player || !player->IsAlive() || !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) ||
+            player->GetQuestStatus(CentaurDefenseQuest) != QUEST_STATUS_INCOMPLETE)
+            return false;
+
+        _attempt = player->GetQuestCancellationReceipt(CentaurDefenseQuest);
+        if (!_attempt)
+            return false;
+        _owner = player->GetGUID();
+        _home = me->GetHomePosition();
+        _remaining = 240000;
+        return true;
+    }
+
+    Player* GetActiveOwner() const
+    {
+        if (_attempt->load())
+            return nullptr;
+
+        Player* player = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!player || !player->IsAlive() || !me->IsWithinDistInMap(player, 60.0f) ||
+            player->GetQuestStatus(CentaurDefenseQuest) != QUEST_STATUS_INCOMPLETE)
+            return nullptr;
+
+        return player;
+    }
+
+    void EndDefense()
+    {
+        _attempt.reset();
+        _owner.Clear();
+        _boss.Clear();
+        _victory = false;
+        // StopPath also dispatches WAYPOINT_ENDED on failure. Clear the path
+        // ID first so that a canceled final segment cannot start the waves.
+        GetScript()->SetPathId(0);
+        StopPath(0, 0, true);
+        GetScript()->CancelPendingActions();
+        me->SetHomePosition(_home);
+        _attackers.DespawnAll();
+    }
+
+    void FinishDefense()
+    {
+        EndDefense();
+        me->DespawnOrUnsummon();
+    }
+
+    void AbortDefense()
+    {
+        EndDefense();
+        me->DespawnOrUnsummon(0, Seconds(1));
+    }
+
+    SummonList _attackers;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    ObjectGuid _owner;
+    ObjectGuid _boss;
+    Position _home;
+    uint32 _remaining = 0;
+    bool _victory = false;
+};
+}
+
 void AddSC_the_barrens()
 {
     new npc_wizzlecrank_shredder();
     RegisterCreatureAI(npc_barrens_rocco_delivery);
     RegisterCreatureAI(npc_barrens_delivery_kodo);
+    RegisterCreatureAI(npc_gorgal_centaur_defense);
     new condition_barrens_delivery_rider();
     new player_barrens_delivery_recovery();
     RegisterSpellScript(spell_barrens_delivery_sweeper);
