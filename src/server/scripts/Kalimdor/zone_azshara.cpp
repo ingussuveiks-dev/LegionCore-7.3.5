@@ -29,7 +29,9 @@ EndContentData */
 #include "ScriptMgr.h"
 #include "Creature.h"
 #include "CreatureTextMgr.h"
+#include "ConditionMgr.h"
 #include "GameObject.h"
+#include "GossipDef.h"
 #include "Group.h"
 #include "Item.h"
 #include "Map.h"
@@ -44,6 +46,129 @@ EndContentData */
 
 namespace
 {
+constexpr uint32 RatExperiment = 14388;
+constexpr uint32 GormunganSpawn = 250495;
+constexpr uint32 GormunganMenu = 10780;
+constexpr uint32 SqueakOption = 2;
+constexpr uint32 RocketwayRat = 36437;
+constexpr uint32 RatVehicle = 519;
+constexpr uint32 Shrunkified = 68710;
+constexpr uint32 ScareStun = 68749;
+constexpr uint32 ScaredCredit = 36438;
+
+bool HasRatExperiment(Player const& player)
+{
+    return player.IsAlive() && player.HasAura(Shrunkified) &&
+        player.GetQuestStatus(RatExperiment) == QUEST_STATUS_INCOMPLETE &&
+        player.FindQuestSlot(RatExperiment) < MAX_QUEST_LOG_SIZE;
+}
+
+struct npc_azsharite_rocketway_rat : SmartAI
+{
+    explicit npc_azsharite_rocketway_rat(Creature* creature) : SmartAI(creature) { }
+
+    bool HasExperimentRider(Player const& player) const
+    {
+        Vehicle const* vehicle = me->GetVehicleKit();
+        return _attempt && !_attempt->load() && _driver == player.GetGUID() &&
+            HasRatExperiment(player) && me->IsAlive() && !me->IsDespawn() &&
+            vehicle && vehicle->GetVehicleInfo()->ID == RatVehicle &&
+            player.GetVehicle() == vehicle && vehicle->GetPassenger(0) == &player;
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        SmartAI::PassengerBoarded(passenger, seat, apply);
+        if (seat != 0)
+            return;
+
+        _driver.Clear();
+        _attempt.reset();
+        if (Player* player = apply && passenger ? passenger->ToPlayer() : nullptr)
+            if (me->GetMapId() == 1 && me->GetDBTableGUIDLow() && HasRatExperiment(*player))
+            {
+                _driver = player->GetGUID();
+                _attempt = player->GetQuestCancellationReceipt(RatExperiment);
+            }
+    }
+
+    void UpdateLifecycle(uint32 /*diff*/) override
+    {
+        // A controlled vehicle can temporarily run PossessedAI. Its original
+        // AI still receives lifecycle updates from Creature::Update.
+        if (Vehicle* vehicle = me->GetVehicleKit())
+            if (Unit* passenger = vehicle->GetPassenger(0))
+            {
+                Player* player = passenger->ToPlayer();
+                if (!player || !HasExperimentRider(*player))
+                    passenger->ExitVehicle();
+            }
+    }
+
+private:
+    ObjectGuid _driver;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+
+Creature* GetRiddenExperimentRat(Player* player)
+{
+    Creature* rat = player ? player->GetVehicleCreatureBase() : nullptr;
+    if (!rat || rat->GetEntry() != RocketwayRat)
+        return nullptr;
+
+    auto* ai = CAST_AI(npc_azsharite_rocketway_rat, rat->GetDisabledAI() ? rat->GetDisabledAI() : rat->AI());
+    return ai && ai->HasExperimentRider(*player) ? rat : nullptr;
+}
+
+class condition_azsharite_rider : public ConditionScript
+{
+public:
+    condition_azsharite_rider() : ConditionScript("condition_azsharite_rider") { }
+
+    bool OnConditionCheck(Condition*, ConditionSourceInfo& source) override
+    {
+        WorldObject* player = source.mConditionTargets[0];
+        return player && GetRiddenExperimentRat(player->ToPlayer());
+    }
+};
+
+struct npc_azsharite_gormungan : SmartAI
+{
+    explicit npc_azsharite_gormungan(Creature* creature) : SmartAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        if (menu != GormunganMenu || option != SqueakOption)
+        {
+            SmartAI::sGossipSelect(player, menu, option);
+            return;
+        }
+
+        Creature* rat = GetRiddenExperimentRat(player);
+        if (!rat || !me->IsAlive() || me->GetDBTableGUIDLow() != GormunganSpawn || me->GetMapId() != 1 ||
+            player->GetNPCIfCanInteractWith(me->GetGUID(), UNIT_NPC_FLAG_GOSSIP) != me ||
+            !me->IsWithinDistInMap(rat, INTERACTION_DISTANCE) || player->GetQuestObjectiveData(RatExperiment, ScaredCredit))
+            return;
+
+        GossipMenu const& shown = player->PlayerTalkClass->GetGossipMenu();
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(RatExperiment);
+        Group const* group = player->GetGroup();
+        if (shown.GetMenuId() != menu || !shown.GetItem(option) || !quest ||
+            (group && group->isRaidGroup() && !quest->IsAllowedInRaid(me->GetMap()->GetDifficultyID())))
+            return;
+
+        // The native stun targets seat zero of its caster. Cast it while the
+        // player still occupies the seat and let the real death eject the rider.
+        if (rat->CastSpell(rat, ScareStun, true) != SPELL_CAST_OK ||
+            !player->HasAura(ScareStun, rat->GetGUID()) || GetRiddenExperimentRat(player) != rat)
+            return;
+
+        rat->Kill(rat);
+        if (!rat->IsAlive())
+            SmartAI::sGossipSelect(player, menu, option);
+    }
+};
+
 constexpr uint32 StoneCold = 14165;
 constexpr uint32 Miner = 35257;
 constexpr uint32 Horzak = 35091;
@@ -482,7 +607,10 @@ public:
 void AddSC_azshara()
 {
     new go_azshara_goblin_detonator();
+    new condition_azsharite_rider();
     new player_stone_cold_recovery();
+    RegisterCreatureAI(npc_azsharite_gormungan);
+    RegisterCreatureAI(npc_azsharite_rocketway_rat);
     RegisterCreatureAI(npc_stone_cold_miner);
     RegisterCreatureAI(npc_ice_cold_sable_drake);
     RegisterSpellScript(spell_stone_cold_lugging);
