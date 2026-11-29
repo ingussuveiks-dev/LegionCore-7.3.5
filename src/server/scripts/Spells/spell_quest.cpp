@@ -878,23 +878,56 @@ class spell_symbol_of_life_dummy : public SpellScriptLoader
         {
             PrepareSpellScript(spell_symbol_of_life_dummy_SpellScript);
 
+            static uint32 GetTomeQuest(Unit const* target)
+            {
+                switch (target ? target->GetEntry() : 0)
+                {
+                    case 6172: return 1786;
+                    case 6177: return 1783;
+                    default: return 0;
+                }
+            }
+
+            bool CanRaise(Unit const* target)
+            {
+                uint32 const quest = GetTomeQuest(target);
+                if (!quest)
+                    return true;
+
+                Player* player = GetCaster()->ToPlayer();
+                return player && player->FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE;
+            }
+
+            void SelectCasualty(WorldObject*& target)
+            {
+                if (target && !CanRaise(target->ToUnit()))
+                    target = nullptr;
+            }
+
             void HandleDummy(SpellEffIndex /*effIndex*/)
             {
                 if (Creature* target = GetHitCreature())
                 {
-                    if (target->HasAura(SPELL_PERMANENT_FEIGN_DEATH))
+                    if (CanRaise(target) && target->HasAura(SPELL_PERMANENT_FEIGN_DEATH))
                     {
                         target->RemoveAurasDueToSpell(SPELL_PERMANENT_FEIGN_DEATH);
-                        target->SetUInt32Value(OBJECT_FIELD_DYNAMIC_FLAGS, 0);
-                        target->SetUInt32Value(UNIT_FIELD_FLAGS_2, 0);
+                        if (!GetTomeQuest(target))
+                        {
+                            target->SetUInt32Value(OBJECT_FIELD_DYNAMIC_FLAGS, 0);
+                            target->SetUInt32Value(UNIT_FIELD_FLAGS_2, 0);
+                        }
                         target->SetHealth(target->GetMaxHealth() / 2);
                         target->SetPower(POWER_MANA, target->GetMaxPower(POWER_MANA) * 0.75f);
+                        if (uint32 quest = GetTomeQuest(target))
+                            if (Player* player = GetCaster()->ToPlayer(); player && player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE)
+                                player->CompleteQuest(quest);
                     }
                 }
             }
 
             void Register() override
             {
+                OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_symbol_of_life_dummy_SpellScript::SelectCasualty, EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
                 OnEffectHitTarget += SpellEffectFn(spell_symbol_of_life_dummy_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
             }
         };
