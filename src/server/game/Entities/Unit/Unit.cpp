@@ -24524,6 +24524,19 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
         return;
 
     Unit* base = vehicle->GetBase();
+    if (base->GetMapId() == 0 && base->HasQuestObjectScope() &&
+        (base->GetEntry() == 42870 || base->GetEntry() == 42930 || base->GetEntry() == 42931 || base->GetEntry() == 42932))
+    {
+        auto scope = base->GetQuestObjectScope().lock();
+        bool owner = scope && IsPlayer() && GetGUID() == scope->Owner && seatId == 0;
+        bool endingActor = scope && IsCreature() && GetQuestObjectScope().lock() == scope &&
+            ((GetEntry() == 42884 && seatId == 1) || (GetEntry() == 42941 && seatId == 2));
+        if (base->IsQuestObjectExpired() || (!owner && !endingActor))
+        {
+            base->RemoveAura(const_cast<AuraApplication*>(aurApp));
+            return;
+        }
+    }
     if (base->GetMapId() == 654 && base->HasQuestObjectScope() &&
         (base->GetEntry() == 38331 || base->GetEntry() == 38377 || base->GetEntry() == 38424))
     {

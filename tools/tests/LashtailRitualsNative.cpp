@@ -1,13 +1,17 @@
 #define LOST_ARMY_NATIVE_SUPPORT_ONLY
 #include "LostArmyLootNative.cpp"
 #include "CreatureTextMgr.h"
+#include "GameObjectModel.h"
+#include "GameObjectPackets.h"
 #include "GossipData.h"
 #include "GossipDef.h"
 #include "MovementPackets.h"
 #include "NPCPackets.h"
 #include "PathGenerator.h"
 #include "QuestPackets.h"
+#include "SpellPackets.h"
 #include "Vehicle.h"
+#include "WaypointManager.h"
 
 void AddSC_stranglethorn_vale();
 
@@ -27,15 +31,16 @@ struct Branch
     uint32 SeeRaptor;
     uint32 MindControl;
     uint32 BeRaptor;
+    uint32 Next;
     Races Race;
 };
 
 constexpr Branch Branches[] = {
-    {42812, 144979, 42752, 26351, 26359, 26360, 26362, RACE_ORC},
-    {44017, 343678, 50738, 26772, 26773, 26774, 26775, RACE_HUMAN}
+    {42812, 144979, 42752, 26351, 26359, 26360, 26362, 26386, RACE_ORC},
+    {44017, 343678, 50738, 26772, 26773, 26774, 26775, 26776, RACE_HUMAN}
 };
 
-void LoadInputs(bool baseline)
+void LoadInputs(bool baseline, bool escape)
 {
     auto rows = WorldDatabase.Query(
 #include "NativeLashtailRituals.inc"
@@ -71,15 +76,28 @@ void LoadInputs(bool baseline)
         quests[branch.SeeRaptor]->prevQuests.push_back(branch.MindVision);
         quests[branch.MindControl]->prevQuests.push_back(branch.SeeRaptor);
         quests[branch.BeRaptor]->prevQuests.push_back(branch.MindControl);
+        quests[branch.Next]->prevQuests.push_back(branch.BeRaptor);
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(144979,343678)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(26359,26360,26362,26386,26773,26774,26775,26776)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(26359,26362,26773,26775)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(42752,50738)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup IN(42752,50738)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id IN(79834,79845)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=42842");
+    WorldDatabase.DirectExecute(escape ?
+        "CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(42752,50738,42789,42791,42794)" :
+        "CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(42752,50738)");
+    WorldDatabase.DirectExecute(escape ?
+        "CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup IN(42752,50738,42789,42791,42794)" :
+        "CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup IN(42752,50738)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id IN(79834,79845,80119,80120,80121,80122)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(42842,42871,42872,42881,42882,42883,42884,42941)");
+    if (escape)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(42752,50738,42789,42791,42794,42863)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text WHERE ID IN(16311,16312,16313,16322,16324)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_summon_groups AS SELECT * FROM legion_world.creature_summon_groups WHERE summonerId=42870 AND summonerType=0");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(204111,204112,204113,204114)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id BETWEEN 7316969 AND 7317046");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -91,11 +109,324 @@ void LoadInputs(bool baseline)
     sQuestDataStore->LoadCreatureInvolvedRelations();
     if (!baseline)
     {
+        if (escape)
+        {
+            sObjectMgr->LoadGameObjectTemplate();
+            sObjectMgr->LoadNPCText();
+            sGossipDataStore->LoadGossipMenu();
+            sObjectMgr->LoadTempSummons();
+            sWaypointMgr->Load();
+        }
         sGossipDataStore->LoadGossipMenuItems();
         sConditionMgr->LoadConditions();
         sSpellMgr->LoadSpellTargetPositions();
         sCreatureTextMgr->LoadCreatureTexts();
     }
+}
+
+void MoveVisions(LootPlayer& player, uint32 ms, bool acknowledge);
+
+void MoveEscape(LootPlayer& player, uint32 ms, bool acknowledge = true)
+{
+    auto& map = *player.GetMap();
+    for (uint32 now = 0; now < ms; now += 50)
+    {
+        MoveVisions(player, 50, acknowledge);
+        for (uint32 entry : {42870u, 42930u, 42931u, 42932u, 42871u, 42872u, 42881u, 42882u, 42883u, 42884u, 42888u, 42922u, 42927u, 42941u})
+        {
+            auto owned = *player.GetSummonList(entry);
+            for (auto guid : owned)
+                if (auto actor = map.GetCreature(guid))
+                    actor->Update(50);
+        }
+        map.MoveAllCreaturesInMoveList();
+        map.RemoveAllObjectsInRemoveList();
+        if (auto body = player.GetVehicleCreatureBase())
+            body->GetVehicleKit()->RelocatePassengers();
+    }
+}
+
+void CheckEscape(Branch const& branch)
+{
+    auto spawn = sObjectMgr->GetCreatureData(branch.Spawn);
+    Require(spawn && spawn->mapid == 0 && spawn->id == branch.Priestess, "The original escape priestess is unavailable");
+    Map map(0, 300, 0, DIFFICULTY_NONE);
+    auto session = new WorldSession(0, "Lashtail escape probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    LootPlayer player(session, map, branch.Spawn, {spawn->posX, spawn->posY, spawn->posZ, spawn->orientation});
+    player.SetLevel(28);
+    player.SetRace(branch.Race);
+    player.setFactionForRace(branch.Race);
+    player.InitDisplayIds();
+    player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+    player.GetReputationMgr().LoadFromDB({});
+    player.UpdateZone(player.GetZoneId(), player.GetAreaId());
+    auto priestess = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, branch.Priestess, branch.Spawn));
+    Require(priestess && priestess->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP), "The escape priestess has no gossip");
+    auto accept = [&]
+    {
+        WorldPackets::Quest::QuestGiverAcceptQuest packet{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+        packet.QuestID = branch.BeRaptor;
+        packet.QuestGiverGUID = priestess->GetGUID();
+        session->HandleQuestGiverAcceptQuest(packet);
+    };
+    auto hello = [&](Creature const& actor)
+    {
+        WorldPackets::NPC::Hello packet{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+        packet.Unit = actor.GetGUID();
+        session->HandleGossipHelloOpcode(packet);
+    };
+    auto select = [&](Creature const& actor, uint32 menu, uint32 option)
+    {
+        WorldPackets::NPC::GossipSelectOption packet{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+        packet.GossipUnit = actor.GetGUID();
+        packet.GossipID = menu;
+        packet.GossipIndex = option;
+        session->HandleGossipSelectOption(packet);
+    };
+    auto start = [&]
+    {
+        hello(*priestess);
+        Require(player.PlayerTalkClass->GetGossipMenu().GetItem(1) && !player.PlayerTalkClass->GetGossipMenu().GetItem(0),
+            "Mind Control ritual option was missing or leaked the earlier vision");
+        select(*priestess, branch.Menu, 1);
+        Require(player.IsBeingTeleportedNear(), "The Mind Control ritual did not issue a real teleport");
+        MoveEscape(player, 500, false);
+        Require(!player.GetVehicle(), "The hatchling boarded before the teleport was acknowledged");
+        MoveEscape(player, 1000);
+        Require(player.GetVehicle() && player.HasPhaseId(235) && player.HasAura(79975),
+            "Acknowledged Mind Control did not board the hatchling at its native phase");
+    };
+    auto find = [&](uint32 entry, uint8 requiredStand = UNIT_STAND_STATE_STAND)
+    {
+        for (auto guid : *player.GetSummonList(entry))
+            if (auto actor = map.GetCreature(guid); actor && actor->getStandState() == requiredStand)
+                return actor;
+        throw std::runtime_error("Could not find owned creature " + std::to_string(entry));
+    };
+    auto move = [&](Position const& pos)
+    {
+        auto body = player.GetVehicleCreatureBase();
+        Require(body && !body->HasUnitState(UNIT_STATE_ROOT), "The owned hatchling was missing or rooted");
+        map.LoadGrid(pos.GetPositionX(), pos.GetPositionY());
+        auto height = map.GetHeight(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ() + 2.0f, true, 12.0f);
+        Require(height > INVALID_HEIGHT && std::abs(height - pos.GetPositionZ()) < 4.0f, "Checkpoint is off the extracted map");
+        map.CreatureRelocation(body, pos.GetPositionX(), pos.GetPositionY(), height, pos.GetOrientation());
+        map.MoveAllCreaturesInMoveList();
+        body->GetVehicleKit()->RelocatePassengers();
+    };
+    auto talk = [&](uint32 entry, uint32 option)
+    {
+        auto actor = find(entry);
+        move(actor->GetPosition());
+        hello(*actor);
+        if (!player.PlayerTalkClass->GetGossipMenu().GetItem(option))
+            throw std::runtime_error("Required option not rendered for " + std::to_string(entry));
+        std::cout << "TALK actor=" << entry << " owner-distance=" << player.GetExactDist(actor)
+            << " body-distance=" << player.GetVehicleCreatureBase()->GetExactDist(actor)
+            << " los=" << player.GetVehicleCreatureBase()->IsWithinLOSInMap(actor)
+            << " phase=" << player.GetVehicleCreatureBase()->InSamePhase(actor) << " menu="
+            << player.PlayerTalkClass->GetGossipMenu().GetMenuId() << " script="
+            << actor->GetCreatureTemplate()->ScriptID << '/' << actor->LastUsedScriptID << '\n';
+        select(*actor, actor->GetCreatureTemplate()->GossipMenuId, option);
+        MoveEscape(player, 500);
+        std::cout << "CHECKPOINT credited=" << player.GetQuestObjectiveData(branch.BeRaptor, entry) << " body="
+            << (player.GetVehicleCreatureBase() ? player.GetVehicleCreatureBase()->GetEntry() : 0)
+            << " phase=" << player.HasPhaseId(235) << " teleport=" << player.IsBeingTeleported() << '\n';
+    };
+    auto cast = [&](uint32 spell, uint32 duration = 3000)
+    {
+        WorldPackets::Spells::CastSpell packet{WorldPacket(CMSG_CAST_SPELL)};
+        packet.Cast.SpellID = spell;
+        packet.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(player.GetMapId(), spell, 100 + spell, SPELL_CAST_TYPE_NORMAL);
+        session->HandleCastSpellOpcode(packet);
+        auto body = player.GetVehicleCreatureBase();
+        auto pending = body->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        std::cout << "CAST " << spell << " mover=" << player.GetUnitBeingMoved()->GetEntry() << " possessing="
+            << player.isPossessing() << " pending=" << (pending ? pending->GetSpellInfo()->Id : 0)
+            << " position=" << body->GetPositionX() << ',' << body->GetPositionY() << ',' << body->GetPositionZ() << '\n';
+        MoveEscape(player, duration);
+    };
+    auto useSupply = [&](uint32 entry, Position const& source, bool report)
+    {
+        move(source);
+        auto object = player.GetVehicleCreatureBase()->FindNearestGameObject(entry, 7.0f);
+        Require(object && object->HasQuestObjectScope() && !object->IsNeverVisible(&player), "Private supply is missing");
+        Require(player.GetVehicleCreatureBase()->GetExactDist(object) <= object->GetInteractionDistance(),
+            "The test approach is outside the original supply's interaction radius");
+        if (report)
+        {
+            WorldPackets::GameObject::GameObjReportUse packet{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
+            packet.Guid = object->GetGUID();
+            session->HandleGameobjectReportUse(packet);
+        }
+        else
+        {
+            WorldPackets::GameObject::GameObjectUse packet{WorldPacket(CMSG_GAME_OBJ_USE)};
+            packet.Guid = object->GetGUID();
+            session->HandleGameObjectUse(packet);
+        }
+    };
+    auto approachGuard = [&]
+    {
+        auto body = player.GetVehicleCreatureBase();
+        for (auto guid : *player.GetSummonList(42871))
+        {
+            auto guard = map.GetCreature(guid);
+            if (!guard || guard->getStandState() != UNIT_STAND_STATE_STAND ||
+                guard->GetPositionX() < -12227.0f || guard->GetPositionX() > -12190.0f ||
+                guard->GetPositionY() > -1935.0f || guard->GetPositionZ() > 134.0f)
+                continue;
+            float angle = guard->GetOrientation();
+            move({guard->GetPositionX() + std::cos(angle) * 4.0f, guard->GetPositionY() + std::sin(angle) * 4.0f,
+                guard->GetPositionZ(), angle});
+            if (!body->IsWithinLOSInMap(guard))
+                continue;
+            MoveEscape(player, 300);
+            if (body->HasAura(80074))
+                return;
+        }
+        throw std::runtime_error("No owned soldier applied the native Ironweave Net");
+    };
+
+    accept();
+    hello(*priestess);
+    Require(player.GetQuestStatus(branch.BeRaptor) == QUEST_STATUS_NONE && !player.PlayerTalkClass->GetGossipMenu().GetItem(1),
+        "Escape was offered before Mind Control");
+    player.SetRewardedQuest(branch.MindControl);
+    accept();
+    Require(player.GetQuestStatus(branch.BeRaptor) == QUEST_STATUS_INCOMPLETE, "The original escape quest did not accept");
+    start();
+    Require(player.GetVehicleCreatureBase()->GetEntry() == EscapeHatchling && !player.GetVehicleCreatureBase()->HasSpell(80022),
+        "The first body was wrong or could already bite through nets");
+    approachGuard();
+    Require(player.GetVehicleCreatureBase()->HasUnitState(UNIT_STATE_ROOT), "The native net did not root the hatchling");
+    MoveEscape(player, 6000);
+    Require(player.GetVehicleCreatureBase() && !player.GetVehicleCreatureBase()->HasAura(80074) &&
+        player.GetVehicleCreatureBase()->GetEntry() == EscapeHatchling && !player.GetQuestObjectiveData(branch.BeRaptor, 42881),
+        "Capture before Tan'shang did not restart the actual first checkpoint");
+    auto abandonedBody = player.GetVehicleCreatureBase()->GetGUID();
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = player.FindQuestSlot(branch.BeRaptor);
+    session->HandleQuestLogRemoveQuest(abandon);
+    MoveEscape(player, 500);
+    Require(!player.GetVehicle() && !player.HasPhaseId(235) && !map.GetCreature(abandonedBody) &&
+        player.GetQuestStatus(branch.BeRaptor) == QUEST_STATUS_NONE && player.GetExactDist(priestess) < INTERACTION_DISTANCE,
+        "Abandoning the escape did not remove the old course and restore the actual origin");
+    accept();
+    start();
+    {
+        auto outsideSession = new WorldSession(0, "Lashtail privacy probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+        LootPlayer spectator(outsideSession, map, branch.Spawn + 400000, player.GetPosition());
+        spectator.SetPhaseId({235}, true);
+        Require(!spectator.canSeeOrDetect(player.GetVehicleCreatureBase()) && !spectator.canSeeOrDetect(find(42881)),
+            "An unrelated player could see an owned body or checkpoint");
+        spectator.EnterVehicle(player.GetVehicleCreatureBase(), 1, true);
+        Tick(spectator, 250);
+        Require(!spectator.GetVehicle() && !player.GetVehicle()->GetPassenger(1),
+            "An unrelated player occupied a private finale seat");
+    }
+    talk(42881, 0);
+    Require(player.GetQuestObjectiveData(branch.BeRaptor, 42881) == 1 && player.GetVehicleCreatureBase()->GetEntry() == 42930 &&
+        player.GetVehicleCreatureBase()->HasSpell(80022) && !player.GetVehicleCreatureBase()->HasSpell(80046),
+        "Tan'shang did not acknowledge the real change of vehicle");
+    player.ExitVehicle();
+    MoveEscape(player, 500);
+    Require(!player.GetVehicle() && !player.HasPhaseId(235) && player.GetExactDist(priestess) < INTERACTION_DISTANCE,
+        "Exiting the driver's seat did not return to the real priestess");
+    start();
+    Require(player.GetVehicleCreatureBase()->GetEntry() == 42930 && player.GetQuestObjectiveData(branch.BeRaptor, 42881) == 1,
+        "A retry did not recover the earned checkpoint exactly once");
+    approachGuard();
+    auto captured = player.GetVehicleCreatureBase()->GetGUID();
+    cast(80022, 700);
+    Require(player.GetVehicleCreatureBase() && player.GetVehicleCreatureBase()->GetGUID() == captured &&
+        !player.GetVehicleCreatureBase()->HasAura(80074), "The earned Eat Through Net button did not free the same hatchling");
+    talk(42882, 0);
+    Require(!player.GetQuestObjectiveData(branch.BeRaptor, 42882), "Tenjiyu advanced without stolen food");
+    auto sleeping = find(42871, UNIT_STAND_STATE_SLEEP);
+    move(sleeping->GetPosition());
+    for (uint16 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    {
+        ItemPosCountVec filler{{uint16(INVENTORY_SLOT_BAG_0 << 8 | slot), 1}};
+        Require(player.StoreNewItem(filler, 2589, true), "Could not fill the private test player's backpack");
+    }
+    hello(*sleeping);
+    Require(!player.HasItemCount(58249, 1), "A full backpack received food");
+    player.DestroyItemCount(2589, INVENTORY_SLOT_ITEM_END - INVENTORY_SLOT_ITEM_START, true);
+    hello(*sleeping);
+    Require(player.GetItemCount(58249) == 1, "The sleeping soldier did not yield native raptor food");
+    hello(*sleeping);
+    Require(player.GetItemCount(58249) == 1, "A repeated interaction duplicated the raptor food");
+    talk(42882, 1);
+    Require(!player.HasItemCount(58249, 1) && player.GetQuestObjectiveData(branch.BeRaptor, 42882) == 1 &&
+        player.GetVehicleCreatureBase()->GetEntry() == 42931 && player.GetVehicleCreatureBase()->HasSpell(80046),
+        "Tenjiyu did not exchange real food for the lighting ability");
+    sScriptMgr->OnPlayerBeforeLogout(&player);
+    Require(player.IsBeingTeleportedNear() && !player.GetVehicle() && !player.HasAura(79975) && !player.HasAura(80533) &&
+        player.GetTeleportDest().GetExactDist(priestess) < INTERACTION_DISTANCE,
+        "Logout did not restore the real priestess destination before saving");
+    MoveEscape(player, 500);
+    Require(!player.HasPhaseId(235), "The world update retained the removed ritual phase after logout cleanup");
+    start();
+    Require(player.GetVehicleCreatureBase() && player.GetVehicleCreatureBase()->GetEntry() == 42931,
+        "Restart after logout did not recover the earned Tenjiyu checkpoint");
+    useSupply(204111, {-12143.2f, -1818.82f, 85.4113f}, false);
+    Require(player.GetItemCount(58250) == 1, "The braziers did not support ordinary GO Use while driving");
+    useSupply(204111, {-12143.2f, -1818.82f, 85.4113f}, true);
+    Require(player.GetItemCount(58250) == 1, "Repeating the report-use packet duplicated the burning twig");
+    move({-12128.2f, -1818.3f, 80.5f});
+    for (auto guid : *player.GetSummonList(42922))
+        if (auto tiki = map.GetCreature(guid); tiki && player.GetExactDist(tiki) < 20.0f)
+            std::cout << "TIKI distance=" << player.GetExactDist(tiki) << " los=" << player.GetVehicleCreatureBase()->IsWithinLOSInMap(tiki)
+                << " phase=" << player.GetVehicleCreatureBase()->InSamePhase(tiki) << '\n';
+    cast(80046);
+    bool lit = false;
+    for (auto guid : *player.GetSummonList(42922))
+        if (auto tiki = map.GetCreature(guid); tiki && tiki->HasAura(80046))
+            lit = true;
+    Require(!player.HasItemCount(58250, 1) && lit, "The native fire button did not spend the collected twig and light a real tiki");
+    talk(42883, 0);
+    Require(player.GetQuestObjectiveData(branch.BeRaptor, 42883) == 1 && player.GetVehicleCreatureBase()->GetEntry() == 42932 &&
+        player.GetVehicleCreatureBase()->HasSpell(80049), "Chiyu did not teach the actual skull ability");
+    useSupply(204113, {-11942.77f, -1641.04f, 42.5345f}, true);
+    Require(player.GetItemCount(58251) == 1, "Report-use did not pick up the skull while driving");
+    cast(80049);
+    Require(!player.HasItemCount(58251, 1) && player.GetVehicleCreatureBase()->FindNearestGameObject(204114, 4.0f),
+        "The native skull button did not place the collected skull");
+
+    auto hexxer = find(42884);
+    move(hexxer->GetPosition());
+    MoveEscape(player, 1000, false);
+    Require(player.GetVehicle() && player.GetVehicle()->GetPassenger(1) == hexxer &&
+        player.GetVehicle()->GetPassenger(2) == find(42941) && !player.GetQuestObjectiveData(branch.BeRaptor, 42884),
+        "The ending did not board both original actors, or credited before speaking");
+    MoveEscape(player, 33500, false);
+    Require(player.IsBeingTeleportedNear() && !player.GetVehicle() && !player.GetQuestObjectiveData(branch.BeRaptor, 42884),
+        "The native ending did not issue its return, or credited before acknowledgement");
+    MoveEscape(player, 500);
+    Require(player.GetQuestStatus(branch.BeRaptor) == QUEST_STATUS_COMPLETE && !player.HasPhaseId(235) &&
+        player.GetQuestObjectiveData(branch.BeRaptor, 42884) == 1 && player.GetExactDist(priestess) < INTERACTION_DISTANCE,
+        "A real return did not complete the escape exactly once");
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = branch.BeRaptor;
+    reward.QuestGiverGUID = priestess->GetGUID();
+    auto quest = sQuestDataStore->GetQuestTemplate(branch.BeRaptor);
+    if (auto items = sDB2Manager.GetQuestPackageItems(quest->PackageID))
+        for (auto item : *items)
+            if (player.CanSelectQuestPackageItem(item))
+            {
+                reward.ItemChoiceID = item->ItemID;
+                break;
+            }
+    if (!reward.ItemChoiceID)
+        if (auto fallback = sDB2Manager.GetQuestPackageItemsFallback(quest->PackageID); fallback && !fallback->empty())
+            reward.ItemChoiceID = fallback->front()->ItemID;
+    Require(reward.ItemChoiceID, "The native class reward package did not have a selectable item");
+    session->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(branch.BeRaptor) && player.HasItemCount(reward.ItemChoiceID, 1) &&
+        player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(branch.Next), false),
+        "The original priestess did not award the selected item and unlock the next quest");
+    std::cout << "PASS real native ritual, checkpoint dialogue, phase, retry, inventory, actor seating, return and turn-in for " << branch.BeRaptor << '\n';
 }
 
 void MoveVisions(LootPlayer& player, uint32 ms, bool acknowledge)
@@ -352,9 +683,15 @@ int main(int argc, char** argv)
             sSpellMgr->GetSpellInfo(EscapeSummon)->GetEffect(EFFECT_0)->MiscValue == EscapeHatchling,
             "The matching Legion raptor summons changed");
         bool baseline = sConfigMgr->GetBoolDefault("NativeLashtailRituals.Baseline", false);
-        LoadInputs(baseline);
+        bool escape = sConfigMgr->GetBoolDefault("NativeLashtailRituals.Escape", false);
+        if (escape)
+            LoadGameObjectModelList(argv[2]);
+        LoadInputs(baseline, escape);
         if (sConfigMgr->GetBoolDefault("NativeLashtailRituals.TerrainOnly", false))
             ShowTerrain();
+        else if (escape)
+            for (auto branch : Branches)
+                CheckEscape(branch);
         else
             for (auto branch : Branches)
                 Check(branch, baseline);

@@ -32,6 +32,24 @@
 #include "Chat.h"
 #include "Timer.h"
 
+namespace
+{
+bool UseLashtailSupplyFromVehicle(Player& player, ObjectGuid guid)
+{
+    if (player.GetMapId() != 0 || !player.IsAlive() || !player.CanContact() || player.IsSpectator() ||
+        !player.HasPhaseId(235) || !player.GetVehicleBase() || player.GetVehicleBase() != player.GetUnitBeingMoved() ||
+        (guid.GetEntry() != 204111 && guid.GetEntry() != 204113))
+        return false;
+
+    auto object = player.GetMap()->GetGameObject(guid);
+    if (!object || !object->HasQuestObjectScope() || object->IsNeverVisible(&player))
+        return false;
+    if (object->IsWithinDistInMap(&player, object->GetInteractionDistance()))
+        object->Use(&player);
+    return true;
+}
+}
+
 void WorldSession::HandleUseItemOpcode(WorldPackets::Spells::ItemUse& cast)
 {
     // TODO: add targets.read() check
@@ -155,6 +173,8 @@ void WorldSession::HandleUseItemOpcode(WorldPackets::Spells::ItemUse& cast)
 
 void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& packet)
 {
+    if (UseLashtailSupplyFromVehicle(*_player, packet.Guid))
+        return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameObjectUse packet: mover_self=%u contact=%u spectator=%u instance=%u",
             uint32(_player->GetUnitBeingMoved() == _player), uint32(_player->CanContact()), uint32(_player->IsSpectator()), _player->GetInstanceId());
@@ -179,6 +199,8 @@ void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& 
 
 void WorldSession::HandleGameobjectReportUse(WorldPackets::GameObject::GameObjReportUse& packet)
 {
+    if (UseLashtailSupplyFromVehicle(*_player, packet.Guid))
+        return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameobjectReportUse packet: mover_self=%u contact=%u spectator=%u instance=%u",
             uint32(_player->GetUnitBeingMoved() == _player), uint32(_player->CanContact()), uint32(_player->IsSpectator()), _player->GetInstanceId());
