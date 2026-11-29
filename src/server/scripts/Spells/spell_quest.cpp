@@ -938,6 +938,26 @@ class spell_symbol_of_life_dummy : public SpellScriptLoader
         };
 };
 
+class spell_q14046_break_manacles : public SpellScript
+{
+    PrepareSpellScript(spell_q14046_break_manacles);
+
+    void FinishDeal(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        Player* player = GetCaster()->ToPlayer();
+        Unit* baron = GetExplTargetUnit();
+        if (player && GetHitUnit() == player && baron && baron->GetEntry() == 3467 &&
+            player->GetQuestStatus(14046) == QUEST_STATUS_INCOMPLETE && player->GetQuestObjectiveData(14046, 34769) == 1)
+            player->CompleteQuest(14046);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_q14046_break_manacles::FinishDeal, EFFECT_1, SPELL_EFFECT_QUEST_COMPLETE);
+    }
+};
+
 class spell_wolpertinger_net_capture : public SpellScript
 {
     PrepareSpellScript(spell_wolpertinger_net_capture);
@@ -1925,6 +1945,7 @@ void AddSC_quest_spell_scripts()
     new spell_q12937_relief_for_the_fallen();
     new spell_q10041_q10040_who_are_they();
     new spell_symbol_of_life_dummy();
+    RegisterSpellScript(spell_q14046_break_manacles);
     RegisterSpellScript(spell_wolpertinger_net_capture);
     new spell_q12659_ahunaes_knife();
     new spell_q9874_liquid_fire();
