@@ -34,12 +34,15 @@ EndContentData */
 #include "ChatTextBuilder.h"
 #include "ConditionMgr.h"
 #include "DarkshoreWildlifeFlight.h"
+#include "Group.h"
+#include "Item.h"
 #include "Map.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "QuestObjectScope.h"
+#include "SmartAI.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
@@ -660,6 +663,182 @@ class spell_darkshore_greymist_detonation : public SpellScript
 };
 }
 
+namespace
+{
+constexpr uint32 CleansingQuest = 13545;
+constexpr uint32 HerbBundle = 44889;
+constexpr uint32 HerbSpell = 62092;
+constexpr uint32 SpiritOfCorruption = 33000;
+constexpr uint32 CleansingAura = 116219;
+
+bool NeedsCleansing(Player const& player)
+{
+    return player.IsInWorld() && player.IsAlive() && player.GetQuestStatus(CleansingQuest) == QUEST_STATUS_INCOMPLETE;
+}
+
+struct npc_darkshore_afflicted_blackwood : SmartAI
+{
+    explicit npc_darkshore_afflicted_blackwood(Creature* creature) : SmartAI(creature) { }
+
+    bool CanCleanse() const { return me->IsAlive() && !_cleansed && _spirit.IsEmpty(); }
+
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        if (id == CleansingQuest && CanCleanse())
+        {
+            _spirit = guid;
+            me->CastSpell(me, CleansingAura, true);
+        }
+    }
+
+    void SpiritDied(ObjectGuid const& spirit)
+    {
+        if (_spirit != spirit || _cleansed || !me->IsAlive())
+            return;
+
+        _cleansed = true;
+        SmartAI::SetData(0, 1);
+    }
+
+    void JustRespawned() override
+    {
+        _spirit.Clear();
+        _cleansed = false;
+        SmartAI::JustRespawned();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_cleansed && !_spirit.IsEmpty())
+        {
+            Creature* spirit = me->GetMap()->GetCreature(_spirit);
+            if (!spirit || !spirit->IsAlive() || spirit->IsQuestObjectExpired())
+            {
+                _spirit.Clear();
+                me->RemoveAurasDueToSpell(CleansingAura);
+            }
+        }
+        SmartAI::UpdateAI(diff);
+    }
+
+private:
+    ObjectGuid _spirit;
+    bool _cleansed = false;
+};
+
+struct npc_darkshore_spirit_of_corruption : ScriptedAI
+{
+    explicit npc_darkshore_spirit_of_corruption(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        if (me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == HerbSpell && summoner &&
+            (summoner->GetEntry() == 33043 || summoner->GetEntry() == 33044))
+            _host = summoner->GetGUID();
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        if (id == CleansingQuest && !_host.IsEmpty())
+            _owner = guid;
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType) override
+    {
+        if (_host.IsEmpty())
+            return;
+
+        Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        Player* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!owner || !NeedsCleansing(*owner) || !player || !NeedsCleansing(*player) ||
+            !me->IsInPersonnalVisibilityList(player->GetGUID()) ||
+            (player != owner && (!owner->GetGroup() || player->GetGroup() != owner->GetGroup())))
+            damage = 0;
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        if (Creature* host = me->GetMap()->GetCreature(_host))
+            if (auto* ai = CAST_AI(npc_darkshore_afflicted_blackwood, host->AI()))
+                ai->SpiritDied(me->GetGUID());
+    }
+
+private:
+    ObjectGuid _host;
+    ObjectGuid _owner;
+};
+
+class spell_darkshore_blessed_herb_bundle : public SpellScript
+{
+    PrepareSpellScript(spell_darkshore_blessed_herb_bundle);
+
+    bool Validate(SpellInfo const* info) override
+    {
+        SpellEffectInfo const* effect = info->GetEffect(EFFECT_1);
+        return effect && effect->Effect == SPELL_EFFECT_SUMMON && effect->MiscValue == SpiritOfCorruption &&
+            sSummonPropertiesStore.LookupEntry(effect->MiscValueB) && ValidateSpellInfo({CleansingAura});
+    }
+
+    bool CanCleanse(Unit* target)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Item* item = GetCastItem();
+        Creature* host = target ? target->ToCreature() : nullptr;
+        if (!player || !NeedsCleansing(*player) || !item || item->GetEntry() != HerbBundle ||
+            !host || host->GetMapId() != 1 || host->GetZoneId() != 148 ||
+            (host->GetEntry() != 33043 && host->GetEntry() != 33044))
+            return false;
+
+        auto* ai = CAST_AI(npc_darkshore_afflicted_blackwood, host->AI());
+        return ai && ai->CanCleanse();
+    }
+
+    SpellCastResult CheckCast() { return CanCleanse(GetExplTargetUnit()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS; }
+
+    void SuppressDestinationSummon(SpellEffIndex index) { PreventHitDefaultEffect(index); }
+
+    void SummonOnHost(SpellEffIndex /*index*/)
+    {
+        Creature* host = GetHitCreature();
+        if (!CanCleanse(host))
+            return;
+
+        Player* player = GetCaster()->ToPlayer();
+        GuidUnorderedSet viewers;
+        if (Group* group = player->GetGroup())
+            group->BroadcastWorker([&](Player* member)
+            {
+                if (member && NeedsCleansing(*member) && host->IsInMap(member) && host->InSamePhase(member) &&
+                    member->IsAtGroupRewardDistance(host))
+                    viewers.insert(member->GetGUID());
+            });
+
+        auto* properties = sSummonPropertiesStore.LookupEntry(GetSpellInfo()->GetEffect(EFFECT_1)->MiscValueB);
+        // This is a hostile spirit leaving the furbolg. A player-owned
+        // summon is treated as a PvP kill and cannot grant normal quest kills.
+        TempSummon* spirit = host->GetMap()->SummonCreature(SpiritOfCorruption, host->GetPosition(), properties,
+            GetSpellInfo()->GetDuration(), host, ObjectGuid::Empty, HerbSpell, 0, player->GetGUID(), &viewers);
+        if (!spirit)
+            return;
+
+        player->BindQuestObject(CleansingQuest, spirit, false);
+        host->AI()->SetGUID(spirit->GetGUID(), CleansingQuest);
+        if (spirit->AI())
+        {
+            spirit->AI()->SetGUID(player->GetGUID(), CleansingQuest);
+            spirit->AI()->AttackStart(player);
+        }
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_darkshore_blessed_herb_bundle::CheckCast);
+        OnEffectHit += SpellEffectFn(spell_darkshore_blessed_herb_bundle::SuppressDestinationSummon, EFFECT_1, SPELL_EFFECT_SUMMON);
+        OnEffectHitTarget += SpellEffectFn(spell_darkshore_blessed_herb_bundle::SummonOnHost, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+}
+
 void AddSC_darkshore()
 {
     RegisterCreatureAI(npc_darkshore_orseus);
@@ -670,5 +849,8 @@ void AddSC_darkshore()
     RegisterSpellScript(spell_darkshore_gather_ritual_material);
     RegisterSpellScript(spell_darkshore_greymist_countdown);
     RegisterSpellScript(spell_darkshore_greymist_detonation);
+    RegisterSpellScript(spell_darkshore_blessed_herb_bundle);
+    RegisterCreatureAI(npc_darkshore_afflicted_blackwood);
+    RegisterCreatureAI(npc_darkshore_spirit_of_corruption);
     new condition_darkshore_ritual_material();
 }
