@@ -905,6 +905,48 @@ class spell_symbol_of_life_dummy : public SpellScriptLoader
         };
 };
 
+class spell_wolpertinger_net_capture : public SpellScript
+{
+    PrepareSpellScript(spell_wolpertinger_net_capture);
+
+    static constexpr uint32 Net = 32907;
+    static constexpr uint32 Catch = 32906;
+
+    bool Validate(SpellInfo const* /*info*/) override { return ValidateSpellInfo({41622}); }
+
+    void Capture()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Creature* target = GetHitCreature();
+        if (!player || !target || target->GetEntry() != 23487 || !target->HasAura(41621, player->GetGUID()))
+            return;
+
+        if (Item* net = GetCastItem(); net && net->GetEntry() == Net && player->IsAlive() &&
+            target->IsAlive() && !target->IsDespawn() && player->HasQuestForItem(Catch) &&
+            (player->GetQuestStatus(11117) == QUEST_STATUS_INCOMPLETE || player->GetQuestStatus(11431) == QUEST_STATUS_INCOMPLETE))
+        {
+            ItemPosCountVec destination;
+            InventoryResult const result = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, Catch, 1);
+            if (result == EQUIP_ERR_OK)
+            {
+                uint32 const before = player->GetItemCount(Catch);
+                target->CastSpell(player, 41622, true);
+                if (player->GetItemCount(Catch) > before)
+                {
+                    target->DespawnOrUnsummon();
+                    return;
+                }
+            }
+            else
+                player->SendEquipError(result, nullptr, nullptr, Catch);
+        }
+
+        target->RemoveAurasDueToSpell(41621, player->GetGUID());
+    }
+
+    void Register() override { AfterHit += SpellHitFn(spell_wolpertinger_net_capture::Capture); }
+};
+
 // http://www.wowhead.com/quest=12659 Scalps!
 // 52090 Ahunae's Knife
 enum Quest12659Data
@@ -1850,6 +1892,7 @@ void AddSC_quest_spell_scripts()
     new spell_q12937_relief_for_the_fallen();
     new spell_q10041_q10040_who_are_they();
     new spell_symbol_of_life_dummy();
+    RegisterSpellScript(spell_wolpertinger_net_capture);
     new spell_q12659_ahunaes_knife();
     new spell_q9874_liquid_fire();
     new spell_q12805_lifeblood_dummy();
