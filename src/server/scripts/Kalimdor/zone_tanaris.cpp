@@ -29,11 +29,16 @@ npc_steward_of_time
 npc_OOX17
 EndContentData */
 
+#include "CombatAI.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedFollowerAI.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
+#include "TemporarySummon.h"
+#include "Vehicle.h"
 
 /*######
 ## npc_custodian_of_time
@@ -305,9 +310,159 @@ public:
     };
 };
 
+namespace
+{
+constexpr uint32 HiveQuest = 24953;
+constexpr uint32 HiveCredit = 38996;
+constexpr uint32 SwarmerControl = 72976;
+constexpr uint32 SwarmerDetonate = 73211;
+constexpr uint32 HiveDetonationEvent = 23829;
+constexpr uint32 RomosStandardBunny = 37522;
+constexpr uint32 MindControlledSwarmer = 38748;
+constexpr uint32 Kalimdor = 1;
+constexpr uint32 GapingChasm = 981;
+Position const HiveChamber{-9230.0f, -4004.0f, -35.0f, 0.0f};
+Position const BootleggerOutpost{-8666.0f, -4052.0f, 44.0f, 1.9f};
+
+struct npc_tanaris_mind_controlled_swarmer : VehicleAI
+{
+    explicit npc_tanaris_mind_controlled_swarmer(Creature* creature) : VehicleAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        if (Player* player = summoner ? summoner->ToPlayer() : nullptr)
+            if (me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SwarmerControl &&
+                player->GetQuestStatus(HiveQuest) == QUEST_STATUS_INCOMPLETE)
+                _attempt = player->GetQuestCancellationReceipt(HiveQuest);
+    }
+
+    Player* GetPilot() const
+    {
+        if (!_attempt || _attempt->load(std::memory_order_acquire) || !me->IsAlive() || !me->IsInWorld() ||
+            !me->GetVehicleKit())
+            return nullptr;
+
+        Unit* passenger = me->GetVehicleKit()->GetPassenger(0);
+        Player* player = passenger ? passenger->ToPlayer() : nullptr;
+        if (!player || !player->IsAlive() || !player->IsInWorld() || player->GetVehicleBase() != me ||
+            player->GetGUID() != me->ToTempSummon()->GetSummonerGUID() || !player->HasAura(SwarmerControl) ||
+            !player->InSamePhase(me) || player->HasPendingTeleport())
+            return nullptr;
+
+        return player;
+    }
+
+    SpellCastResult CheckDetonation() const
+    {
+        Player* player = GetPilot();
+        if (!player || player->GetQuestStatus(HiveQuest) != QUEST_STATUS_INCOMPLETE)
+            return SPELL_FAILED_BAD_TARGETS;
+        // The four native event 23829 summons mark the underground chamber.
+        if (me->GetMapId() != Kalimdor || me->GetAreaId() != GapingChasm ||
+            me->GetExactDist(&HiveChamber) > 30.0f)
+            return SPELL_FAILED_INCORRECT_AREA;
+        return SPELL_CAST_OK;
+    }
+
+    void BeginDetonation() { _detonating = true; }
+
+    void JustSummoned(Creature* summon) override
+    {
+        if (!_detonating || summon->GetEntry() != RomosStandardBunny || CheckDetonation() != SPELL_CAST_OK)
+            return;
+
+        _detonating = false;
+        Player* pilot = GetPilot();
+        // The visual actor and the quest credit entry are different creatures.
+        pilot->KilledMonsterCredit(HiveCredit);
+        if (pilot->GetQuestStatus(HiveQuest) != QUEST_STATUS_COMPLETE)
+            return;
+
+        ObjectGuid const swarmerGuid = me->GetGUID();
+        pilot->AddQuestDelayedEvent(HiveQuest, 1000, [pilot, swarmerGuid]()
+        {
+            if (!pilot->IsInWorld() || !pilot->IsAlive() || !pilot->HasAura(SwarmerControl) || pilot->HasPendingTeleport() ||
+                pilot->GetMapId() != Kalimdor || pilot->GetQuestStatus(HiveQuest) != QUEST_STATUS_COMPLETE)
+                return;
+
+            Creature* swarmer = pilot->GetVehicleCreatureBase();
+            if (!swarmer || !swarmer->IsAlive() || swarmer->GetGUID() != swarmerGuid || !pilot->InSamePhase(swarmer))
+                return;
+
+            pilot->TeleportTo(Kalimdor, &BootleggerOutpost);
+        });
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        if (!apply && _attempt && seat == 0 && passenger->GetGUID() == me->ToTempSummon()->GetSummonerGUID())
+        {
+            passenger->RemoveAurasDueToSpell(SwarmerControl);
+            me->DespawnOrUnsummon(100);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_attempt && _attempt->load(std::memory_order_acquire))
+            me->DespawnOrUnsummon();
+        else
+            VehicleAI::UpdateAI(diff);
+    }
+
+private:
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    bool _detonating = false;
+};
+
+class spell_tanaris_detonate_silithid : public SpellScript
+{
+    PrepareSpellScript(spell_tanaris_detonate_silithid);
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        SpellEffectInfo const* effect = spellInfo->GetEffect(EFFECT_0);
+        return spellInfo->Id == SwarmerDetonate && effect &&
+            effect->Effect == SPELL_EFFECT_SEND_EVENT && effect->MiscValue == HiveDetonationEvent;
+    }
+
+    npc_tanaris_mind_controlled_swarmer* GetSwarmer() const
+    {
+        Creature* caster = GetCaster()->ToCreature();
+        if (!caster || caster->GetEntry() != MindControlledSwarmer)
+            return nullptr;
+        return CAST_AI(npc_tanaris_mind_controlled_swarmer, caster->AI());
+    }
+
+    SpellCastResult CheckCast()
+    {
+        if (auto* swarmer = GetSwarmer())
+            return swarmer->CheckDetonation();
+        return SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void StartEvent(SpellEffIndex index)
+    {
+        auto* swarmer = GetSwarmer();
+        if (swarmer && swarmer->CheckDetonation() == SPELL_CAST_OK)
+            swarmer->BeginDetonation();
+        else
+            PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_tanaris_detonate_silithid::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_tanaris_detonate_silithid::StartEvent, EFFECT_0, SPELL_EFFECT_SEND_EVENT);
+    }
+};
+}
+
 void AddSC_tanaris()
 {
     new npc_custodian_of_time();
     new npc_steward_of_time();
     new npc_OOX17();
+    RegisterCreatureAI(npc_tanaris_mind_controlled_swarmer);
+    RegisterSpellScript(spell_tanaris_detonate_silithid);
 }
