@@ -589,8 +589,10 @@ class Audit:
                 detail["credit_aliases"] = [[a, self.spawn_info("npc", a)] for a in aliases]
                 detail["credit_effects"] = self.credit.get(entry, []) if kind == 0 else []
                 detail["smart_credit"] = self.smart_credit.get(entry, []) if kind in (0, 2) else []
+                placed_or_summoned_alias = any(source["spawn_count"] or source["summon_references"]
+                                               for _, source in detail["credit_aliases"])
                 if not (actor["spawn_count"] or actor["summon_references"] or detail["credit_effects"] or
-                        detail["smart_credit"] or any(self.spawns["npc"].get(a) for a in aliases)):
+                        detail["smart_credit"] or placed_or_summoned_alias):
                     findings.add("objective_actor_or_credit_route_untraced")
                 if kind == 2:
                     if actor["static_unphased_ungated_count"]:
