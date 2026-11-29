@@ -34,6 +34,7 @@ EndContentData */
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
+#include "Containers.h"
 #include "Group.h"
 #include "Item.h"
 #include "Map.h"
@@ -49,6 +50,214 @@ EndContentData */
 
 namespace
 {
+constexpr uint32 TrialOfFire = 14300;
+constexpr uint32 TrialOfFireObjective = 266688;
+constexpr uint32 TrialOfFireCredit = 34773;
+constexpr uint32 TrialFireRune = 34774;
+constexpr uint32 TrialFireController = 146770988;
+constexpr uint32 FireWarning = 66189;
+constexpr uint32 FlameStrike = 66190;
+constexpr uint32 FireDancing = 66212;
+constexpr uint32 FireFizzle = 66222;
+constexpr uint32 FirePuzzleCredit = 68648;
+constexpr float FireRuneRadius = 5.0f;
+
+void ResetFireTrialProgress(Player& player)
+{
+    if (player.GetQuestStatus(TrialOfFire) != QUEST_STATUS_INCOMPLETE)
+        return;
+
+    Quest const* quest = sQuestDataStore->GetQuestTemplate(TrialOfFire);
+    if (!quest)
+        return;
+
+    for (QuestObjective const& objective : quest->GetObjectives())
+        if (objective.ID == TrialOfFireObjective && player.GetQuestObjectiveData(quest, objective.StorageIndex))
+        {
+            player.SetQuestObjectiveData(quest, &objective, 0);
+            player.SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, objective, 0);
+            return;
+        }
+}
+
+bool IsFireTrialRune(Creature const& rune)
+{
+    return rune.GetEntry() == TrialFireRune && rune.GetMapId() == 1 && rune.GetCreatureData();
+}
+
+struct npc_azshara_trial_of_fire : ScriptedAI
+{
+    explicit npc_azshara_trial_of_fire(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _runes.clear();
+        _timer = 2000;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (me->GetDBTableGUIDLow() != TrialFireController || !IsFireTrialRune(*me))
+            return;
+
+        if (diff < _timer)
+        {
+            _timer -= diff;
+            return;
+        }
+
+        if (_runes.empty())
+            Warn();
+        else
+            ResolveBurst();
+    }
+
+private:
+    std::vector<Creature*> FindRunes()
+    {
+        std::list<Creature*> nearby;
+        GetCreatureListWithEntryInGrid(nearby, me, TrialFireRune, 55.0f);
+        std::vector<Creature*> runes;
+        for (Creature* rune : nearby)
+            if (IsFireTrialRune(*rune) && rune->IsAlive() && rune->InSamePhase(me))
+                runes.push_back(rune);
+        if (std::find(runes.begin(), runes.end(), me) == runes.end())
+            runes.push_back(me);
+        return runes;
+    }
+
+    void Warn()
+    {
+        auto runes = FindRunes();
+        // Wait until the original rune field is loaded so none can be
+        // misclassified as safe while its actual warning is missing.
+        if (runes.size() != 13)
+        {
+            _timer = 2000;
+            return;
+        }
+
+        Trinity::Containers::RandomShuffle(runes);
+        for (Creature* rune : runes)
+        {
+            if (_runes.size() < BurningRunes)
+                rune->CastSpell(rune, FireWarning, true);
+            _runes.push_back(rune->GetGUID());
+        }
+        _timer = 4000;
+    }
+
+    void ResolveBurst()
+    {
+        auto nearby = FindRunes();
+        std::vector<Creature*> runes;
+        for (ObjectGuid guid : _runes)
+        {
+            auto rune = std::find_if(nearby.begin(), nearby.end(), [guid](Creature const* candidate) { return candidate->GetGUID() == guid; });
+            if (rune == nearby.end())
+            {
+                _runes.clear();
+                _timer = 2000;
+                return;
+            }
+            runes.push_back(*rune);
+        }
+
+        for (size_t i = 0; i < runes.size(); ++i)
+        {
+            Creature* rune = runes[i];
+            if (i < BurningRunes)
+                rune->CastSpell(rune->GetPositionX(), rune->GetPositionY(), rune->GetPositionZ(), FlameStrike, true);
+            else
+                rune->CastSpell(rune, FireFizzle, true);
+        }
+
+        std::list<Player*> players;
+        me->GetPlayerListInGrid(players, 55.0f);
+        for (Player* player : players)
+        {
+            if (player->GetQuestStatus(TrialOfFire) != QUEST_STATUS_INCOMPLETE)
+                continue;
+
+            bool inFlame = false;
+            bool inSafeRune = false;
+            for (size_t i = 0; i < runes.size(); ++i)
+            {
+                Creature const* rune = runes[i];
+                if (!rune->InSamePhase(player) || player->GetExactDist(rune) > FireRuneRadius)
+                    continue;
+                if (i < BurningRunes)
+                    inFlame = true;
+                else
+                    inSafeRune = true;
+            }
+
+            // Check the whole burst before credit so overlapping runes never
+            // grant stacks for standing inside a flame, or two for one pulse.
+            if (!player->IsAlive() || player->IsFlying() || player->GetVehicle() || inFlame || !inSafeRune)
+            {
+                player->RemoveAurasDueToSpell(FireDancing);
+                ResetFireTrialProgress(*player);
+                continue;
+            }
+
+            Aura* dancing = player->GetAura(FireDancing, player->GetGUID());
+            if (dancing && dancing->GetStackAmount() == player->GetQuestObjectiveData(TrialOfFire, TrialOfFireCredit))
+                dancing->ModStackAmount(1);
+            else
+            {
+                player->RemoveAurasDueToSpell(FireDancing, player->GetGUID());
+                ResetFireTrialProgress(*player);
+                if (!player->AddAura(FireDancing, player))
+                    continue;
+            }
+            player->CastSpell(player, FirePuzzleCredit, true);
+        }
+
+        _runes.clear();
+        _timer = 2000;
+    }
+
+    static constexpr size_t BurningRunes = 8;
+    std::vector<ObjectGuid> _runes;
+    uint32 _timer = 2000;
+};
+
+class spell_azshara_trial_fire_fizzle : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_trial_fire_fizzle);
+
+    void PreventDuplicateDancing(SpellEffIndex effIndex)
+    {
+        if (Creature* rune = GetCaster()->ToCreature())
+            if (IsFireTrialRune(*rune))
+                PreventHitDefaultEffect(effIndex);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunch += SpellEffectFn(spell_azshara_trial_fire_fizzle::PreventDuplicateDancing, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+        OnEffectLaunchTarget += SpellEffectFn(spell_azshara_trial_fire_fizzle::PreventDuplicateDancing, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+
+class spell_azshara_trial_fire_dancing : public AuraScript
+{
+    PrepareAuraScript(spell_azshara_trial_fire_dancing);
+
+    void ResetStreak(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (Player* player = GetTarget()->ToPlayer())
+            if (GetCasterGUID() == player->GetGUID())
+                ResetFireTrialProgress(*player);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_azshara_trial_fire_dancing::ResetStreak, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 constexpr uint32 CoreDelivery = 14310;
 constexpr uint32 CoreDeliveryCredit = 36096;
 constexpr uint32 ReactorConsoleSpawn = 34713;
@@ -1414,6 +1623,9 @@ void AddSC_azshara()
     RegisterGameObjectAI(go_azsharite_reactor_console);
     RegisterCreatureAI(npc_stone_cold_miner);
     RegisterCreatureAI(npc_ice_cold_sable_drake);
+    RegisterCreatureAI(npc_azshara_trial_of_fire);
+    RegisterSpellScript(spell_azshara_trial_fire_fizzle);
+    RegisterAuraScript(spell_azshara_trial_fire_dancing);
     RegisterSpellScript(spell_stone_cold_lugging);
     RegisterSpellScript(spell_hacking_construct_arcane_chaos);
     RegisterSpellScript(spell_hand_me_downs_supplies);

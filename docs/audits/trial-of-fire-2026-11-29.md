@@ -1,0 +1,11 @@
+# The Trial of Fire (14300)
+
+Iepriekšējais `3477400` saraksts atskaņoja kosmētisko liesmu `43541` un atsevišķi piešķīra `34773` ieskaiti. Šai liesmai nav trāpījuma efekta. Kvests un Legion `Fire Dancing` apraksts prasa desmit secīgus drošus viļņus. [Agrīnais SmartAI audits](early-smartai-ten-by-ten-05-2026-11-28.md#papildu-pārbaudes) · [Kvesta un rūnu apraksts](https://warcraft.wiki.gg/wiki/Trial_of_Fire)
+
+Pārbaudītas 13 oriģinālās `34774` rūnas, `66189` 4 sekunžu brīdinājums, `66190` Flame Strike un tā `71233` atzīme, `66222` Fizzle, `66212` Fire Dancing ar 12 sekunžu ilgumu un desmit steku robežu, kā arī `68648` personīgā ieskaite. `66190` un `66212` izmanto 5 jardu rādiusu. Viļņiem izmantotas šīs rūnas un Legion burvestības. Astoņu degošu un piecu drošu rūnu izvēle ir rekonstrukcija. Blizzard precīza rūnu ķēdes animācija un Darwin kustība vēl nav apstiprināta.
+
+Viena rūna koordinē brīdinājumu un vilni. Katrs faktiskais spēlētājs saņem vienu steku un vienu native ieskaiti par drošu vilni. Rūnu pārklājumā liesmas ceļš liedz papildu steku. Trāpījums, iziešana no rūnām, steka izbeigšanās un atmešana ar atkārtotu pieņemšanu pārtrauc nepabeigtu sēriju. Vecs nepabeigts skaitītājs bez atbilstošas auras nepaātrina pabeigšanu. Pabeigtais kvests saglabā parasto nodošanu.
+
+Native zonde izmantoja 13 oriģinālos novietojumus un reālas rūnu burvestības. Tā pārbaudīja īstu liesmas trāpījumu, neatkarīgu otra spēlētāja skaitītāju, sveša skatītāja atteikumu, steka izbeigšanos, atmešanu un atkārtotu pieņemšanu, desmit tīrus viļņus un gatavību nodot kvestu. Agrīnajās zondēs trūka pilnas tēlu ielādes un login un burvestību statistikas sākotnējo iestatījumu. Gala zondē nav jaunu avāriju failu, DBErrors vai servera brīdinājumu. Spēles klienta attēls un precīza teleportēšanās secība vēl jāpārbauda. [Native zonde](../../tools/tests/TrialOfFireNative.cpp)
+
+Darba serveris ielādēja migrāciju ar SHA-1 `C9A9EDB818F0B40F24F5FB44A5E156196821EB1F` un statusu `RELEASED`. Pārbaudīti faktiskie saišu bibliotēku ievades faili, trīs skriptu simboli un uzliktā Release EXE SHA-256 `7E1B8CDF943DF405DB547DE80C276FEE4F85FC2C59650408D805A956914F34E1`. Kanoniskais serveris sasniedza gatavību un korekti apstājās bez jauniem brīdinājumiem, kļūdām vai avārijām.
