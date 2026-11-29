@@ -408,6 +408,245 @@ private:
     }
 };
 
+constexpr uint32 HackingTheConstruct = 14430;
+constexpr uint32 ArcaneConstruct = 36599;
+constexpr uint32 ArcaneConstructSpawn = 99403;
+constexpr uint32 ArcaneChaos = 68998;
+constexpr uint32 ConstructVolley = 1;
+
+struct npc_hacking_arcane_construct : SmartAI
+{
+    explicit npc_hacking_arcane_construct(Creature* creature) : SmartAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        if (menu != ArcaneConstruct || option != 0)
+        {
+            SmartAI::sGossipSelect(player, menu, option);
+            return;
+        }
+
+        if (!player || _attempt || !IsQuestConstruct() || !me->IsAlive() || me->isInCombat() ||
+            HasEscortState(SMART_ESCORT_ESCORTING) || !CanParticipate(*player) ||
+            player->GetNPCIfCanInteractWith(me->GetGUID(), UNIT_NPC_FLAG_GOSSIP) != me)
+            return;
+
+        GossipMenu const& shown = player->PlayerTalkClass->GetGossipMenu();
+        auto attempt = player->GetQuestCancellationReceipt(HackingTheConstruct);
+        if (shown.GetMenuId() != menu || !shown.GetItem(option) || !attempt || attempt->load())
+            return;
+
+        _attempt = std::move(attempt);
+        _owner = player->GetGUID();
+        _startWindow = 10000;
+        _routeWindow = 150000;
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        player->PlayerTalkClass->SendCloseGossip();
+        SmartAI::sGossipSelect(player, menu, option);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (_attempt && type == POINT_MOTION_TYPE && GetScript()->GetPathId() == ArcaneConstruct &&
+            id == _reachedPoint + 1 && id <= 4)
+            _reachedPoint = id;
+        SmartAI::MovementInform(type, id);
+    }
+
+    void SetData(uint32 id, uint32 point) override
+    {
+        if (id != ConstructVolley)
+        {
+            SmartAI::SetData(id, point);
+            return;
+        }
+
+        if (!FindOwner() || !me->IsAlive() || GetScript()->GetPathId() != ArcaneConstruct ||
+            !HasEscortState(SMART_ESCORT_PAUSED) || (point != 2 && point != 4) ||
+            point != _reachedPoint || point != _lastVolley + 2 || _pendingVolley)
+            return;
+
+        _pendingVolley = point;
+        _castWindow = 2000;
+        if (me->CastSpell(me, ArcaneChaos, true) != SPELL_CAST_OK)
+            _castWindow = 0;
+    }
+
+    bool HasPendingVolley() const { return _pendingVolley && FindOwner() && me->IsAlive(); }
+
+    void AcknowledgeVolley()
+    {
+        if (HasPendingVolley())
+        {
+            _lastVolley = _pendingVolley;
+            _pendingVolley = 0;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_attempt && (!FindOwner() || _routeWindow <= diff || (_pendingVolley && _castWindow <= diff)))
+        {
+            CancelRoute();
+            return;
+        }
+
+        if (_attempt)
+        {
+            _routeWindow -= diff;
+            if (_pendingVolley)
+                _castWindow -= diff;
+        }
+
+        SmartAI::UpdateAI(diff);
+        if (!_attempt)
+            return;
+
+        if (GetScript()->GetPathId() == ArcaneConstruct)
+        {
+            _startWindow = 0;
+            return;
+        }
+
+        if (_startWindow > diff)
+        {
+            _startWindow -= diff;
+            return;
+        }
+
+        Player* owner = FindOwner();
+        if (owner && _reachedPoint == 4 && _lastVolley == 4)
+            FinishRoute(*owner);
+        else if (!owner || _pendingVolley != 4)
+            CancelRoute();
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        if (_attempt)
+            ClearRoute();
+        SmartAI::JustDied(killer);
+    }
+
+    bool IsQuestConstruct() const
+    {
+        return me->GetEntry() == ArcaneConstruct && me->GetDBTableGUIDLow() == ArcaneConstructSpawn && me->GetMapId() == 1;
+    }
+
+private:
+    bool CanParticipate(Player const& player) const
+    {
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(HackingTheConstruct);
+        Group const* group = player.GetGroup();
+        return quest && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT) && quest->GetObjectives().empty() &&
+            player.IsAlive() && player.GetQuestStatus(HackingTheConstruct) == QUEST_STATUS_INCOMPLETE &&
+            player.FindQuestSlot(HackingTheConstruct) < MAX_QUEST_LOG_SIZE &&
+            (!group || !group->isRaidGroup() || quest->IsAllowedInRaid(me->GetMap()->GetDifficultyID()));
+    }
+
+    Player* FindOwner() const
+    {
+        Player* player = _attempt && !_attempt->load() ? ObjectAccessor::GetPlayer(*me, _owner) : nullptr;
+        return player && CanParticipate(*player) && me->IsWithinDistInMap(player, 100.0f) ? player : nullptr;
+    }
+
+    void FinishRoute(Player& owner)
+    {
+        ClearRoute();
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(HackingTheConstruct);
+        auto complete = [quest](Player& player)
+        {
+            player.CompleteQuest(HackingTheConstruct);
+            if (player.GetQuestStatus(HackingTheConstruct) == QUEST_STATUS_COMPLETE)
+                player.SendQuestComplete(quest);
+        };
+        if (Group* group = owner.GetGroup())
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            if (Player* member = ref->getSource())
+                    if (member != &owner && member->GetMap() == me->GetMap() && me->InSamePhase(member) &&
+                        member->IsAtGroupRewardDistance(me) && CanParticipate(*member))
+                        complete(*member);
+
+        complete(owner);
+        me->Kill(me);
+    }
+
+    void ClearRoute()
+    {
+        _attempt.reset();
+        _owner.Clear();
+        _reachedPoint = 0;
+        _lastVolley = 0;
+        _pendingVolley = 0;
+        GetScript()->CancelPendingActions();
+        GetScript()->SetPathId(0);
+        StopPath(0, 0, true);
+    }
+
+    void CancelRoute()
+    {
+        ClearRoute();
+        me->DespawnOrUnsummon(0, Seconds(1));
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    ObjectGuid _owner;
+    uint32 _startWindow = 0;
+    uint32 _routeWindow = 0;
+    uint32 _castWindow = 0;
+    uint32 _reachedPoint = 0;
+    uint32 _lastVolley = 0;
+    uint32 _pendingVolley = 0;
+};
+
+class spell_hacking_construct_arcane_chaos : public SpellScript
+{
+    PrepareSpellScript(spell_hacking_construct_arcane_chaos);
+
+    npc_hacking_arcane_construct* GetConstruct()
+    {
+        Creature* construct = GetCaster()->ToCreature();
+        return construct && construct->IsAIEnabled ? CAST_AI(npc_hacking_arcane_construct, construct->AI()) : nullptr;
+    }
+
+    bool Load() override
+    {
+        auto* construct = GetConstruct();
+        return construct && construct->IsQuestConstruct();
+    }
+
+    SpellCastResult CheckCast()
+    {
+        auto* construct = GetConstruct();
+        return construct && construct->HasPendingVolley() ? SPELL_CAST_OK : SPELL_FAILED_NOT_READY;
+    }
+
+    void SelectInvestigators(std::list<WorldObject*>& targets)
+    {
+        // Arcane Chaos searches around its caster regardless of its explicit target.
+        // Keep the two original investigator types in the native area selection.
+        targets.remove_if([](WorldObject* target)
+        {
+            Creature* creature = target->ToCreature();
+            return !creature || !creature->IsAlive() || (creature->GetEntry() != 36592 && creature->GetEntry() != 36593);
+        });
+    }
+
+    void AfterVolley()
+    {
+        if (auto* construct = GetConstruct())
+            construct->AcknowledgeVolley();
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_hacking_construct_arcane_chaos::CheckCast);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_hacking_construct_arcane_chaos::SelectInvestigators, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+        AfterCast += SpellCastFn(spell_hacking_construct_arcane_chaos::AfterVolley);
+    }
+
+};
+
 constexpr uint32 PushTheButton = 14477;
 constexpr uint32 GoblinDetonator = 196870;
 constexpr uint64 DetonatorSpawn = 181401;
@@ -611,8 +850,10 @@ void AddSC_azshara()
     new player_stone_cold_recovery();
     RegisterCreatureAI(npc_azsharite_gormungan);
     RegisterCreatureAI(npc_azsharite_rocketway_rat);
+    RegisterCreatureAI(npc_hacking_arcane_construct);
     RegisterCreatureAI(npc_stone_cold_miner);
     RegisterCreatureAI(npc_ice_cold_sable_drake);
     RegisterSpellScript(spell_stone_cold_lugging);
+    RegisterSpellScript(spell_hacking_construct_arcane_chaos);
     RegisterSpellScript(spell_ice_cold_cryomatic);
 }
