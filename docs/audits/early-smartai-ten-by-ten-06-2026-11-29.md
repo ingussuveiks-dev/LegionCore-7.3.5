@@ -6,7 +6,7 @@
 
 - **Hand-me-downs (14469).** Vecais Dead Soldier `36756` klikšķa skripts uzsāka pazušanu, kamēr pakas burvestība `69261` vēl gaidīja izpildi. Labojums pārbauda aktīvo kvestu un atļauj tam pašam avotam mēģināt vēlreiz pēc pilnas somas atteikuma. [Labojuma pārbaude](hand-me-downs-2026-11-29.md)
 - **Segmentation Fault: Core Dumped (14310).** Azsharite Core `393410` pēc izsaukšanas iedarbina tuvumā esošo Hulking Labgoblin `36958`. Pirmajā maršruta punktā Core atkal izvēlas pēc tuvuma. Labgoblin 17. punktā piešķir `36096` ieskaiti atlasītajiem spēlētājiem 30 jardos. Core savā maršruta 16. punktā pazūd bez piegādes signāla. Noslēgumā pietiek ar Labgoblin pienākšanu un spēlētāja blakusesamību, tostarp, ja attiecīgais Core jau pazudis. Kvesta priekšmeta mērķis `49132` paliek atsevišķs.
-- **Wings of Steel (37139).** 17. maršruta punktā `12438` Slow Fall mērķis ir `OWNER_OR_SUMMONER`, un nākamā rinda izsauc `68576`, kas izsēdina pasažierus. Desmit pārbaudītie objekti ir statiski novietojumi. Legion transportlīdzeklim `490` ir tikai sēdvieta `5466` bez `CAN_CONTROL` karoga. Iesēšanās pati nepiešķir īpašnieka vai vadītāja identitāti, ko izmanto `GetAnyOwner`. Slow Fall darbībai trūkst pasažiera mērķa, un izsēdināšana turpinās. Nosēšanās un tās augstums jāpārbauda klientā.
+- **Wings of Steel (37139).** Vecajā secībā Slow Fall meklēja transportlīdzekļa īpašnieku. Sēdvietai `5466` nav vadības karoga, tāpēc īstais pasažieris tika izsēdināts bez auras. Labojums uzliek Slow Fall pasažierim no faktiskās sēdvietas un tikai pēc tam izsauc native izsēdināšanu. [Labojuma pārbaude](wings-of-steel-2026-11-29.md)
 - **Just Trying to Kill Some Bugs (24953).** Romo's Standard Bunny `37522` native izsaukšana ir sasaistīta ar `87739`. Ķēde `0→1→2→3` spēlētājiem 30 jardos piešķir `38996` un noņem `72976`. Pēc vienas sekundes `3752200` no jauna atlasa spēlētājus 30 jardos un teleportē uz karti `1`, koordinātēm **−8666, −4052, 44**, nepārbaudot kvesta statusu vai saikni ar Mind-Controlled Swarmer. Teleporta atlase var skart blakusstāvētāju bez kvesta. Paša kvesta minimālais līmenis ir 45, un tā ceļš iekļauts atlasītā kopīgā tēla dēļ.
 - **Carried on the Waves (24686).** Bloodpetal Seed `38202` pēc `71349` trāpījuma izsauc `71353`, kas ar efektu 24 izveido `50253`. Burvestību uz spēlētāju izsauc NPC, tādēļ spēlētāja somu pārbaude nenotiek `CheckItems` posmā. Ja `DoCreateItem` atsaka priekšmeta ievietošanu, `CAST` saite joprojām var noņemt avotu. Pārbaudīts, ka kvesta mērķis prasa četras šīs sēklas. Kvests saistīts ar atlasīto tēlu un sākas no 49. līmeņa.
 - **Alliance Paratrooper (39069).** Notikums `1` pārbauda attālumu 30–50 jardi līdz faktiskajam kaujas upurim. Saistītā `FOLLOW` darbība atlasa pirmo vienību no atsevišķā saraksta `PLAYER_RANGE(30,50)`. Sarakstu neierobežo kaujas upuris vai frakcija, tādēļ vairāku spēlētāju klātbūtnē paratrooper var sekot citam spēlētājam.
@@ -143,8 +143,8 @@
 | 36976 Ticker | 1:16 | — | 14 → 15 | Saite derīga |
 | 36976 Ticker | 1:16 | — | 18 → 19 | Saite derīga |
 | 37080 Wounded Coldridge Mountaineer | 0:6176 | — | 1 → 3 | Saite derīga |
-| 37139 Wings of Steel | 1:16 | — | 1 → 2 → 3 | Slow Fall atlasa īpašnieku, bet sēdvietai nav vadības |
-| 37139 Wings of Steel | 1:16 | — | 2 → 3 | Saite derīga |
+| 37139 Wings of Steel | 1:16 | — | 1 → 2 → 3 | Labots, Slow Fall pasažierim pirms izsēdināšanas |
+| 37139 Wings of Steel | 1:16 | — | 2 → 3 | Labojums izsauc izsēdināšanu pēc auras pārbaudes |
 | 37145 Military Gyrocopter | 1:16 | — | 1 → 2 | Saite derīga |
 | 37522 Romo's Standard Bunny | 0:10,0:11,0:47,1:357,1:361,1:440,1:4709,1:6452 | — | 0 → 1 → 2 → 3 | Ieskaite, auras noņemšana un teleports pēc tuvuma |
 

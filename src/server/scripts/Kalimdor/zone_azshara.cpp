@@ -713,6 +713,152 @@ class spell_hand_me_downs_supplies : public SpellScript
     }
 };
 
+constexpr uint32 WingsOfSteel = 37139;
+constexpr uint32 WingsOfSteelVehicle = 490;
+constexpr uint32 WingsLandingPoint = 17;
+constexpr uint32 WingsSlowFall = 12438;
+constexpr uint32 WingsEject = 68576;
+constexpr uint8 MaxWingsLandingAttempts = 4;
+
+struct npc_wings_of_steel : SmartAI
+{
+    explicit npc_wings_of_steel(Creature* creature) : SmartAI(creature) { }
+
+    bool CanBoard() const
+    {
+        Vehicle const* vehicle = GetWingsVehicle();
+        return vehicle && !_arrived && me->IsAlive() && !me->IsDespawn() && !vehicle->GetPassenger(0);
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        if (_arrived && seat == 0 && apply)
+        {
+            // A native join queued before arrival may complete after it.
+            // Let the join finish before running the protected exit again.
+            SetDespawnTime(0);
+            _returnScheduled = false;
+            _landingAttempts = 0;
+            _retryDelay = 1;
+            return;
+        }
+
+        SmartAI::PassengerBoarded(passenger, seat, apply);
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        bool const landing = !_arrived && type == POINT_MOTION_TYPE && point == WingsLandingPoint &&
+            HasEscortState(SMART_ESCORT_ESCORTING) && GetScript()->GetPathId() == WingsOfSteel && GetWingsVehicle();
+        SmartAI::MovementInform(type, point);
+        if (landing)
+        {
+            _arrived = true;
+            LandPassenger();
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SmartAI::UpdateAI(diff);
+        if (!_arrived || _returnScheduled || me->IsDespawn())
+            return;
+
+        Vehicle const* vehicle = GetWingsVehicle();
+        if (vehicle && !vehicle->GetPassenger(0))
+            ScheduleReturn();
+        else if (_retryDelay)
+        {
+            if (_retryDelay > diff)
+                _retryDelay -= diff;
+            else
+                LandPassenger();
+        }
+    }
+
+    void JustRespawned() override
+    {
+        _arrived = false;
+        _returnScheduled = false;
+        _landingAttempts = 0;
+        _retryDelay = 0;
+        SmartAI::JustRespawned();
+    }
+
+private:
+    Vehicle* GetWingsVehicle() const
+    {
+        Vehicle* vehicle = me->GetVehicleKit();
+        return me->GetEntry() == WingsOfSteel && me->GetMapId() == 1 && me->GetDBTableGUIDLow() && vehicle &&
+            vehicle->GetVehicleInfo()->ID == WingsOfSteelVehicle ? vehicle : nullptr;
+    }
+
+    void LandPassenger()
+    {
+        _retryDelay = 0;
+        Vehicle* vehicle = GetWingsVehicle();
+        if (!vehicle)
+            return;
+
+        Unit* occupant = vehicle->GetPassenger(0);
+        if (!occupant)
+        {
+            ScheduleReturn();
+            return;
+        }
+
+        ++_landingAttempts;
+        if (Player* rider = occupant->ToPlayer(); rider && rider->IsAlive() && rider->GetVehicle() == vehicle)
+        {
+            if (_landingAttempts == 1 || !rider->HasAura(WingsSlowFall, rider->GetGUID()))
+                rider->CastSpell(rider, WingsSlowFall, true);
+
+            if (rider->HasAura(WingsSlowFall, rider->GetGUID()) && vehicle->GetPassenger(0) == rider)
+            {
+                me->CastSpell(me, WingsEject, true);
+                if (!vehicle->GetPassenger(0) && rider->GetVehicle() != vehicle)
+                {
+                    ScheduleReturn();
+                    return;
+                }
+            }
+        }
+
+        if (_landingAttempts < MaxWingsLandingAttempts)
+            _retryDelay = 250;
+        else
+            TC_LOG_WARN("scripts", "Wings of Steel: landing could not safely detach the passenger of spawn " UI64FMTD ".", me->GetDBTableGUIDLow());
+    }
+
+    void ScheduleReturn()
+    {
+        _returnScheduled = true;
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        SetDespawnTime(2001);
+        StartDespawn();
+    }
+
+    uint32 _retryDelay = 0;
+    uint8 _landingAttempts = 0;
+    bool _arrived = false;
+    bool _returnScheduled = false;
+};
+
+class condition_wings_of_steel_boarding : public ConditionScript
+{
+public:
+    condition_wings_of_steel_boarding() : ConditionScript("condition_wings_of_steel_boarding") { }
+
+    bool OnConditionCheck(Condition*, ConditionSourceInfo& source) override
+    {
+        WorldObject* clicker = source.mConditionTargets[0];
+        WorldObject* clicked = source.mConditionTargets[1];
+        Creature* wings = clicked ? clicked->ToCreature() : nullptr;
+        auto* ai = wings && wings->IsAIEnabled ? CAST_AI(npc_wings_of_steel, wings->AI()) : nullptr;
+        return clicker && clicker->IsPlayer() && ai && ai->CanBoard();
+    }
+};
+
 constexpr uint32 PushTheButton = 14477;
 constexpr uint32 GoblinDetonator = 196870;
 constexpr uint64 DetonatorSpawn = 181401;
@@ -913,10 +1059,12 @@ void AddSC_azshara()
 {
     new go_azshara_goblin_detonator();
     new condition_azsharite_rider();
+    new condition_wings_of_steel_boarding();
     new player_stone_cold_recovery();
     RegisterCreatureAI(npc_azsharite_gormungan);
     RegisterCreatureAI(npc_azsharite_rocketway_rat);
     RegisterCreatureAI(npc_hacking_arcane_construct);
+    RegisterCreatureAI(npc_wings_of_steel);
     RegisterCreatureAI(npc_stone_cold_miner);
     RegisterCreatureAI(npc_ice_cold_sable_drake);
     RegisterSpellScript(spell_stone_cold_lugging);
