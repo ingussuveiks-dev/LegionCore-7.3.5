@@ -3503,8 +3503,9 @@ void GameObject::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* t
                             dynFlags |= GO_DYNFLAG_LO_SPARKLE;
                         break;
                     case GAMEOBJECT_TYPE_GATHERING_NODE:
-                        // Serpentbloom and Blood Nettle use quest-only gathering loot.
-                        if ((GetEntry() == 13891 || GetEntry() == 209059) && ActivateToQuest(target))
+                        // Serpentbloom, Blood Nettle and Budding Flowers use quest-only gathering loot.
+                        if ((GetEntry() == 13891 || GetEntry() == 209059 || GetEntry() == 201737 || GetEntry() == 201738) &&
+                            ActivateToQuest(target))
                             dynFlags |= GO_DYNFLAG_LO_ACTIVATE | GO_DYNFLAG_LO_SPARKLE;
                         break;
                     case GAMEOBJECT_TYPE_TRANSPORT:

@@ -31,6 +31,7 @@ EndContentData */
 #include "GossipDef.h"
 #include "ObjectAccessor.h"
 #include "QuestData.h"
+#include "QuestItemChestAI.h"
 #include "QuestObjectScope.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -688,6 +689,11 @@ private:
 };
 }
 
+struct go_barrens_budding_flower : QuestItemChestAI
+{
+    explicit go_barrens_budding_flower(GameObject* object) : QuestItemChestAI(object, 24542, 49815, 25028) { }
+};
+
 void AddSC_the_barrens()
 {
     new npc_wizzlecrank_shredder();
@@ -695,6 +701,7 @@ void AddSC_the_barrens()
     RegisterCreatureAI(npc_barrens_delivery_kodo);
     RegisterCreatureAI(npc_club_foote);
     RegisterCreatureAI(npc_gorgal_centaur_defense);
+    RegisterGameObjectAI(go_barrens_budding_flower);
     new condition_barrens_delivery_rider();
     new player_barrens_delivery_recovery();
     RegisterSpellScript(spell_barrens_delivery_sweeper);
