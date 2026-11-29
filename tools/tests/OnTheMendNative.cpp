@@ -1,5 +1,6 @@
 #define LOST_ARMY_NATIVE_SUPPORT_ONLY
 #include "LostArmyLootNative.cpp"
+#include "ConditionMgr.h"
 #include "GossipData.h"
 #include "GossipDef.h"
 #include "NPCPackets.h"
@@ -48,14 +49,14 @@ constexpr Route Routes[] =
     {  0, RACE_HUMAN,    {11069, 265750, 9821, 2}, {63596, 265722, 14991, 1}, 31591, 31592, 65214, 31821 }
 };
 
-void LoadInputs()
+void LoadInputs(bool customOffers)
 {
     auto rows = WorldDatabase.Query(
 #include "NativeOnTheMend.inc"
     );
-    Require(rows && rows->GetRowCount() == 39, "The original battle pet tutorial quests are required");
+    Require(rows && rows->GetRowCount() == 40, "The battle pet tutorial quests are required");
     auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
-    quests.resize(31833);
+    quests.resize(37475);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
     do
     {
@@ -76,8 +77,8 @@ void LoadInputs()
         "RewardMailTemplateID,RewardMailDelay,RequiredSkillID,RequiredSkillPoints,RequiredMinRepFaction,RequiredMaxRepFaction,"
         "RequiredMinRepValue,RequiredMaxRepValue,ProvidedItemCount,SpecialFlags,RewardMailTitle FROM quest_template_addon WHERE ID IN"
         "(31308,31309,31548,31549,31551,31552,31553,31554,31556,31568,31571,31572,31573,31574,31576,31577,31579,31580,31582,31583,31585,"
-        "31586,31587,31588,31589,31591,31592,31785,31821,31822,31823,31824,31825,31826,31827,31828,31830,31831,31832)");
-    Require(addons && addons->GetRowCount() == 39, "The original tutorial prerequisites are missing");
+        "31586,31587,31588,31589,31591,31592,31785,31821,31822,31823,31824,31825,31826,31827,31828,31830,31831,31832,37474)");
+    Require(addons && addons->GetRowCount() == 40, "The tutorial prerequisites are missing");
     do
     {
         auto quest = quests[addons->Fetch()[0].GetUInt32()];
@@ -86,6 +87,11 @@ void LoadInputs()
         // LoadQuests also resolves each persisted prerequisite after loading the addon fields.
         if (int32 previous = addons->Fetch()[4].GetInt32())
             quest->prevQuests.push_back(previous);
+        if (int32 next = quest->NextQuestID)
+            if (size_t nextId = std::abs(next); nextId < quests.size() && quests[nextId])
+                quests[nextId]->prevQuests.push_back(next < 0 ? -int32(quest->Id) : int32(quest->Id));
+        if (quest->ExclusiveGroup)
+            sQuestDataStore->mExclusiveQuestGroups.emplace(quest->ExclusiveGroup, quest->Id);
     } while (addons->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -93,17 +99,20 @@ void LoadInputs()
         "(102181,83382,77531,35780,79601,93438,135434,10742,120778,14208043,265003,265750,189102,262550,262560,262556,262554,262552,"
         "262548,262546,262558,14208069,264193,265722)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
-        "WHERE id IN(63014,63061,63067,63070,63073,63075,63077,63080,63083,63086,63596,63626) AND quest IN"
-        "(31308,31309,31548,31549,31551,31552,31553,31556,31568,31571,31572,31573,31574,31576,31577,31579,31580,31582,31583,31585,31586,"
-        "31587,31588,31589,31591,31592,31785,31821,31822,31823,31824,31825,31826,31827,31828,31830,31831,31832)");
+        "WHERE id IN(10051,63014,63061,63067,63070,63073,63075,63077,63080,63083,63086,63596,63626) AND quest IN"
+        "(31308,31309,31548,31549,31551,31552,31553,31554,31556,31568,31571,31572,31573,31574,31576,31577,31579,31580,31582,31583,31585,31586,"
+        "31587,31588,31589,31591,31592,31785,31821,31822,31823,31824,31825,31826,31827,31828,31830,31831,31832,37474)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
-        "WHERE quest IN(31309,31549,31551,31553,31554,31568,31572,31574,31577,31580,31583,31586,31587,31589,31592,31822,31828)");
+        "WHERE quest IN(31309,31549,31551,31553,31554,31568,31572,31574,31577,31580,31583,31586,31587,31589,31592,31822,31828,37474)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 "
         "AND entryorguid IN(6749,9980,9987,10050,10051,10055,10085,11069,16185,17485,45789,47764,63014,63061,63067,63070,63073,63075,"
         "63077,63080,63083,63086,63596,63626)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text WHERE ID IN(13584,16996,16997,20326)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(9821,12106,14991,66420,100550)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(9821,12106,14991,66420,100550)");
+    if (customOffers)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
+            "WHERE SourceTypeOrReferenceId=19 AND SourceEntry IN(31554,37474)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -114,6 +123,8 @@ void LoadInputs()
         sSmartScriptMgr->LoadSmartAIFromDB();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    if (customOffers)
+        sConditionMgr->LoadConditions();
     sObjectMgr->LoadCreatures();
 }
 
@@ -130,20 +141,31 @@ Creature* FindActor(Map& map, Actor const& expected)
 void Visit(Map& map, Creature& actor, Creature& trainer, Route const& route, bool baseline, bool missingCaptureOffer)
 {
     bool const stable = actor.GetEntry() == route.Master.Entry;
+    bool const seriadneOffer = route.Mend == 31554;
+    Creature& questGiver = seriadneOffer ? actor : trainer;
     Actor const& expected = stable ? route.Master : route.Trainer;
     std::cout << "CASE quest=" << route.Mend << " entry=" << expected.Entry << std::endl;
     auto session = new WorldSession(0, std::string("Native stable observer"), {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     LootPlayer player(session, map, 100 + actor.GetEntry(), trainer.GetPosition());
     player.SetRace(route.Race);
     player.setFactionForRace(player.getRace());
-    player.SetLevel(1);
+    player.SetLevel(seriadneOffer ? 5 : 1);
     player.learnSpell(119467, false);
 
+    auto approach = [&](Creature& receiver)
+    {
+        player.RemoveFromGrid();
+        player.Relocate(receiver.GetPosition());
+        map.AddToGrid(static_cast<Player*>(&player), Cell(Trinity::ComputeCellCoord(player.GetPositionX(), player.GetPositionY())));
+    };
     WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
-    accept.QuestGiverGUID = trainer.GetGUID();
+    approach(questGiver);
+    accept.QuestGiverGUID = questGiver.GetGUID();
     accept.QuestID = route.Mend;
     session->HandleQuestGiverAcceptQuest(accept);
     Require(player.GetQuestStatus(route.Mend) == QUEST_STATUS_NONE, "The healing quest requires Learning the Ropes");
+    approach(trainer);
+    accept.QuestGiverGUID = trainer.GetGUID();
     accept.QuestID = route.Learning;
     session->HandleQuestGiverAcceptQuest(accept);
     Require(player.GetQuestStatus(route.Learning) != QUEST_STATUS_NONE, "The actual trainer must offer Learning the Ropes");
@@ -152,15 +174,38 @@ void Visit(Map& map, Creature& actor, Creature& trainer, Route const& route, boo
     abandon.Entry = player.FindQuestSlot(route.Learning);
     session->HandleQuestLogRemoveQuest(abandon);
     player.SetRewardedQuest(route.Learning);
+    if (seriadneOffer)
+    {
+        accept.QuestID = 31553;
+        session->HandleQuestGiverAcceptQuest(accept);
+        Require(player.GetQuestStatus(31553) == QUEST_STATUS_INCOMPLETE, "Valeena's original offer must remain");
+        approach(actor);
+        accept.QuestGiverGUID = actor.GetGUID();
+        accept.QuestID = 31554;
+        session->HandleQuestGiverAcceptQuest(accept);
+        Require(player.GetQuestStatus(31554) == QUEST_STATUS_NONE, "The two healing variants must be mutually exclusive");
+        abandon.Entry = player.FindQuestSlot(31553);
+        session->HandleQuestLogRemoveQuest(abandon);
+        player.SetLevel(4);
+        session->HandleQuestGiverAcceptQuest(accept);
+        Require(player.GetQuestStatus(31554) == QUEST_STATUS_NONE, "Seriadne retains the original level 5 minimum");
+        player.SetLevel(5);
+        WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+        hello.Unit = actor.GetGUID();
+        session->HandleGossipHelloOpcode(hello);
+        Require(player.PlayerTalkClass->GetQuestMenu().HasItem(31554), "Seriadne must list her new offer in gossip");
+    }
     accept.QuestID = route.Mend;
     session->HandleQuestGiverAcceptQuest(accept);
-    Require(player.GetQuestStatus(route.Mend) == QUEST_STATUS_INCOMPLETE, "The actual trainer must offer the healing quest after Learning the Ropes");
-    auto approach = [&](Creature& receiver)
+    Require(player.GetQuestStatus(route.Mend) == QUEST_STATUS_INCOMPLETE, "The actual giver must offer the healing quest after Learning the Ropes");
+    if (seriadneOffer)
     {
-        player.RemoveFromGrid();
-        player.Relocate(receiver.GetPosition());
-        map.AddToGrid(static_cast<Player*>(&player), Cell(Trinity::ComputeCellCoord(player.GetPositionX(), player.GetPositionY())));
-    };
+        approach(trainer);
+        accept.QuestGiverGUID = trainer.GetGUID();
+        accept.QuestID = route.LevelUp;
+        session->HandleQuestGiverAcceptQuest(accept);
+        Require(player.GetQuestStatus(route.LevelUp) == QUEST_STATUS_NONE, "The next quest still requires the healing reward");
+    }
     approach(actor);
 
     auto pet = std::make_shared<BattlePet>();
@@ -235,14 +280,22 @@ void Visit(Map& map, Creature& actor, Creature& trainer, Route const& route, boo
     if (stable)
     {
         Require(player.GetQuestStatus(route.Mend) == QUEST_STATUS_COMPLETE, "The stable credit must finish the actual quest");
-        approach(trainer);
+        approach(questGiver);
         WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
-        reward.QuestGiverGUID = trainer.GetGUID();
+        reward.QuestGiverGUID = questGiver.GetGUID();
         reward.QuestID = route.Mend;
         session->HandleQuestGiverChooseReward(reward);
         auto paid = player.GetMoney();
         session->HandleQuestGiverChooseReward(reward);
-        Require(player.IsQuestRewarded(route.Mend) && player.GetMoney() == paid, "The trainer must accept one turn-in");
+        Require(player.IsQuestRewarded(route.Mend) && player.GetMoney() == paid, "The giver must accept one turn-in");
+        approach(trainer);
+        accept.QuestGiverGUID = trainer.GetGUID();
+        if (seriadneOffer)
+        {
+            accept.QuestID = 31553;
+            session->HandleQuestGiverAcceptQuest(accept);
+            Require(player.GetQuestStatus(31553) == QUEST_STATUS_NONE, "The original alternative cannot be claimed after Seriadne's reward");
+        }
         accept.QuestID = route.LevelUp;
         session->HandleQuestGiverAcceptQuest(accept);
         Require(player.GetQuestStatus(route.LevelUp) == QUEST_STATUS_INCOMPLETE, "The next original tutorial quest must be available after reward");
@@ -279,6 +332,41 @@ void Visit(Map& map, Creature& actor, Creature& trainer, Route const& route, boo
     }
     std::cout << "PASS paid native pet healing, blocked attempts and replay for " << actor.GetEntry() << '\n';
 }
+
+void VisitAudrey(Map& map, Creature& audrey, uint8 race, uint32 knownTraining)
+{
+    auto session = new WorldSession(0, std::string("Native Audrey observer"), {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    LootPlayer player(session, map, 37474 + race + knownTraining, audrey.GetPosition());
+    player.SetRace(race);
+    player.setFactionForRace(race);
+    player.SetLevel(5);
+    if (knownTraining)
+        player.learnSpell(knownTraining, false);
+
+    bool const eligible = race == RACE_HUMAN && !knownTraining;
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = audrey.GetGUID();
+    session->HandleGossipHelloOpcode(hello);
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(37474) == eligible, "Audrey's introductory offer must match eligibility");
+    WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    accept.QuestGiverGUID = audrey.GetGUID();
+    accept.QuestID = 37474;
+    session->HandleQuestGiverAcceptQuest(accept);
+    Require(player.GetQuestStatus(37474) == (eligible ? QUEST_STATUS_COMPLETE : QUEST_STATUS_NONE), "Basics First must use its native dialogue objective");
+    if (eligible)
+    {
+        WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+        reward.QuestGiverGUID = audrey.GetGUID();
+        reward.QuestID = 37474;
+        session->HandleQuestGiverChooseReward(reward);
+        auto const money = player.GetMoney();
+        session->HandleQuestGiverChooseReward(reward);
+        Require(player.IsQuestRewarded(37474) && player.GetMoney() == money, "Audrey must accept the turn-in exactly once");
+        accept.QuestID = 31591;
+        session->HandleQuestGiverAcceptQuest(accept);
+        Require(player.GetQuestStatus(31591) == QUEST_STATUS_INCOMPLETE, "The established tutorial must still be available");
+    }
+}
 }
 
 int main(int argc, char** argv)
@@ -303,7 +391,8 @@ int main(int argc, char** argv)
         Require(characters.substr(characters.find_last_of(';') + 1) == "fixture_char", "Rewards require private characters");
         CharacterDatabase.SetConnectionInfo(characters, 1, 1);
         Require(!CharacterDatabase.Open() && CharacterDatabase.PrepareStatements(), "Private character pool failed");
-        LoadInputs();
+        bool const customOffers = sConfigMgr->GetBoolDefault("NativeOnTheMend.VerifyCustomOffers", false);
+        LoadInputs(customOffers);
         bool baseline = sConfigMgr->GetBoolDefault("NativeOnTheMend.ExpectBrokenPayment", false);
         bool missingCaptureOffer = sConfigMgr->GetBoolDefault("NativeOnTheMend.ExpectMissingCaptureOffer", false);
         for (Route const& route : Routes)
@@ -318,6 +407,20 @@ int main(int argc, char** argv)
             Visit(map, *FindActor(map, route.Master), *trainer, route, baseline, missingCaptureOffer);
             if (!baseline && !missingCaptureOffer)
                 Visit(map, *trainer, *trainer, route, false, false);
+        }
+        if (customOffers)
+        {
+            Map stormwind(0, 300, 0, DIFFICULTY_NONE);
+            auto* audrey = FindActor(stormwind, {63596, 265722, 14991, 1});
+            VisitAudrey(stormwind, *audrey, RACE_HUMAN, 0);
+            VisitAudrey(stormwind, *audrey, RACE_HUMAN, 119467);
+            VisitAudrey(stormwind, *audrey, RACE_HUMAN, 125610);
+            VisitAudrey(stormwind, *audrey, RACE_ORC, 0);
+            std::cout << "PASS Audrey offer, both training variants, faction, and one reward\n";
+            Map dolanaar(1, 300, 0, DIFFICULTY_NONE);
+            Route const seriadne = {1, RACE_NIGHTELF, {10051, 77531, 9821, 2}, {63070, 262560, 66420, 0}, 31552, 31554, 65041, 31826};
+            Visit(dolanaar, *FindActor(dolanaar, seriadne.Master), *FindActor(dolanaar, seriadne.Trainer), seriadne, false, false);
+            std::cout << "PASS Seriadne offer, minimum level, exclusive alternatives, and Level Up! handoff\n";
         }
         CharacterDatabase.Close();
         LoginDatabase.Close();

@@ -1,0 +1,12 @@
+# Basics First un Seriadne apmācības piedāvājumi
+
+Pēc lietotāja apstiprinājuma pievienoti divi pielāgoti piedāvājumi esošajiem Legion 7.3.5 kvesta ierakstiem. Vēsturiskie dati pamato nodošanas NPC un mērķus. Servera izvēlētie sākumi aprakstīti zemāk. [Avotu audits](low-level-quest-source-review-2026-11-26.md)
+
+- **Basics First (37474)** piedāvā Audrey Burnhep Stormwindā Alliance tēlam pirms `Learning the Ropes (31591)`, kamēr tēls vēl nezina nevienu no abām `Battle Pet Training` burvestībām. Kvestu pieņem un nodod parastajā sarunā pie Audrey. Apstiprinātā `31591` ķēde neiegūst papildu priekšnoteikumu.
+- **On The Mend (31554)** piedāvā Seriadne Dolanaarā no 5. līmeņa pēc Valeena `Learning the Ropes (31552)` nodošanas. Parastais Valeena `31553` paliek pieejams no 1. līmeņa. Abas versijas ir savstarpēji izslēdzošas. Apmaksātās dziedināšanas ieskaite un nodošana izmanto esošo Seriadne ceļu. Pēc jebkuras versijas atlīdzības Valeena piedāvā `Level Up! (31826)`.
+
+MariaDB izolētās kopijas pirmais mēģinājums atklāja, ka šajā shēmā nav kolonnas `ErrorType`. Migrācija lieto tikai nepieciešamās esošās kolonnas un vienu transakciju. Divas gala migrācijas izpildes deva identiskus datus. NPC karoga izmaiņa saglabā Seriadne staļļmeistares un dziedināšanas dialoga iespējas. [Migrācija](../../sql/updates/world/2026_11_29_19_custom_pet_tutorial_offers.sql)
+
+Native zonde izgāja visus 24 iepriekšējos staļļmeistaru un treneru gadījumus. Jaunie gadījumi izmantoja servera sarunas, pieņemšanas un atlīdzības apstrādātājus. Pārbaudīta Audrey piedāvājuma redzamība, abas apgūtās burvestības, frakcija un vienreizēja nodošana. Seriadne gadījumā pārbaudīts priekšnoteikums, 5. līmeņa slieksnis, atteikums paņemt otru variantu, pieņemšana pēc pirmās izvēles atmešanas, esošā dziedināšanas maksa un ieskaite, vienreizējā atlīdzība un `31826` pieņemšana. Pirmās petu kaujas atlīdzība zondē bija kontrolēta ievade. Izolētā MariaDB izslēdzās ar kodu 0. [Native pārbaude](../../tools/tests/OnTheMendNative.cpp)
+
+Darba worldserver ielādēja migrāciju ar SHA-1 `7178E0BF1EE541F334B8FE809AB403AAA40EA654` un statusu `RELEASED`. Tas sasniedza gatavību un korekti izslēdzās. Darba MariaDB rindas atbilda pārbaudītajai kopijai. Servera un zondes pārbaudēs netika atrasta jauna avārija, brīdinājums vai `DBErrors.log` papildinājums. Kvestu faktiskā izspēle klientā vēl ir atsevišķa pārbaude. [Diagnostikas un tīrīšanas arhīvs](../../build-extractors/bin/Release/fixed/2026-11-29-custom-pet-tutorial-offers/manifest.json)
