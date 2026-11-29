@@ -2,6 +2,8 @@
 
 2026. gada 28. novembrī pārbaudītas 100 pārejas 28 tēliem 1.–20. līmeņa zonās. No atlases izslēgti 105 tēli, kas jau bija trijās iepriekšējās partijās. Visiem 454 atlikušajiem kandidātiem atrasts strukturāli derīgs turpinājums. [Pirmais audits](early-smartai-ten-by-ten-2026-11-28.md), [otrais audits](early-smartai-ten-by-ten-02-2026-11-28.md), [trešais audits](early-smartai-ten-by-ten-03-2026-11-28.md)
 
+Seši kvesta gaitas atradumi no šī audita ir salaboti, pārbaudīti serverī un uzlikti. Mosshoof Courser kaujas dialoga atradums paliek atsevišķs. Zemāk saglabāts sākotnējais audita stāvoklis. [Sešu labojumu pārbaude](early-quest-repairs-2026-11-29.md)
+
 ## Atradnes
 
 - **Cleansing the Afflicted (13545).** Legion `62092` otrajam efektam ir native `SUMMON` ar tēlu `33000` un īpašībām `64`. Gan Maddened Blackwood `33043`, gan Corrupted Blackwood `33044` ir derīgi burvestības mērķi. Pie `33044` SpellHit skripts papildus izsauc to pašu Spirit of Corruption no sava SmartAI notikuma `1`. Tādējādi vienam derīgam lietojumam ir divi izsaukšanas ceļi. Gara abi nāves notikumi sūta `SET_DATA(0, 1)` pēc attāluma. Mērķa izvēlei trūkst sākotnējā furbolga GUID. Kodols šim mērķa tipam savāc visus atbilstošā ieraksta tēlus diapazonā. `33043` diapazons ir divi jardi un `33044` pieci. Vairākiem tuviem furbolgiem vienas nāves paziņojums var iedarbināt cita tēla attīrīšanas pāreju. Pārbaudītā iepriekšējā migrācija atdalīja priekšlaicīgu pabeigšanu pie `33044`, un atstāja papildu izsaukumu un tuvuma izvēli. [Iepriekšējā migrācija](../../sql/updates/world/2026_09_18_83_fix_corrupted_blackwood_cleanse_chain.sql)
