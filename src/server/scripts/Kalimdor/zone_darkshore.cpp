@@ -768,6 +768,109 @@ private:
     ObjectGuid _owner;
 };
 
+struct npc_darkshore_warlord_wrathspine : SmartAI
+{
+    explicit npc_darkshore_warlord_wrathspine(Creature* creature) : SmartAI(creature) { }
+
+    void Reset() override
+    {
+        _defeated = 0;
+        _challenger.Clear();
+        _attempt.reset();
+        me->RestoreFaction();
+        me->SetStandState(UNIT_STAND_STATE_STAND);
+        SmartAI::Reset();
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/, DamageEffectType /*type*/) override
+    {
+        // The old SmartAI health floor runs before effective damage scaling.
+        // Evaluate the surrender in the native post-scaling hook instead.
+    }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType /*type*/) override
+    {
+        Player* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (_defeated)
+        {
+            damage = 0;
+            return;
+        }
+
+        Player* challenger = ObjectAccessor::GetPlayer(*me, _challenger);
+        if (!IsCandidate(challenger) || !_attempt || _attempt->load(std::memory_order_acquire))
+        {
+            challenger = IsCandidate(player) ? player : nullptr;
+            _challenger = challenger ? challenger->GetGUID() : ObjectGuid::Empty;
+            _attempt = challenger ? challenger->GetQuestCancellationReceipt(QuestId) : nullptr;
+        }
+
+        Group* group = challenger ? challenger->GetGroup() : nullptr;
+        if (challenger && player != challenger && (!player || !group || player->GetGroup() != group))
+        {
+            damage = 0;
+            return;
+        }
+
+        if (damage < me->GetHealth(attacker) - 1)
+            return;
+
+        damage = 0;
+        if (!challenger)
+            return;
+        _defeated = 60000;
+        me->SetHealth(1);
+        me->CombatStop(true);
+        me->DeleteThreatList();
+        me->setFaction(35);
+        me->SetStandState(UNIT_STAND_STATE_DEAD);
+        Talk(0, challenger->GetGUID());
+
+        auto const reward = [this](Player* recipient)
+        {
+            if (!IsCandidate(recipient))
+                return;
+
+            if (recipient->GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE)
+                recipient->IncompleteQuest(QuestId);
+            recipient->KilledMonsterCredit(me->GetEntry());
+        };
+        if (group)
+            group->BroadcastWorker(reward);
+        else
+            reward(challenger);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_defeated)
+            SmartAI::UpdateAI(diff);
+        else if (diff < _defeated)
+            _defeated -= diff;
+        else
+        {
+            EnterEvadeMode();
+            Reset();
+            me->SetFullHealth();
+        }
+    }
+
+private:
+    bool IsCandidate(Player const* player) const
+    {
+        return player && player->IsInWorld() && !player->GetCorpse() && player->IsInMap(me) &&
+            player->InSamePhase(me) && player->IsAtGroupRewardDistance(me) &&
+            player->FindQuestSlot(QuestId) < MAX_QUEST_LOG_SIZE && player->GetQuestObjectiveData(QuestId, 34423) < 1 &&
+            (player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE ||
+             player->GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE);
+    }
+
+    static constexpr uint32 QuestId = 13899;
+    uint32 _defeated = 0;
+    ObjectGuid _challenger;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+
 class spell_darkshore_blessed_herb_bundle : public SpellScript
 {
     PrepareSpellScript(spell_darkshore_blessed_herb_bundle);
@@ -852,5 +955,6 @@ void AddSC_darkshore()
     RegisterSpellScript(spell_darkshore_blessed_herb_bundle);
     RegisterCreatureAI(npc_darkshore_afflicted_blackwood);
     RegisterCreatureAI(npc_darkshore_spirit_of_corruption);
+    RegisterCreatureAI(npc_darkshore_warlord_wrathspine);
     new condition_darkshore_ritual_material();
 }
