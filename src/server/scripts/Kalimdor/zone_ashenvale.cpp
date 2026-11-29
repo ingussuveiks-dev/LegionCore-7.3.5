@@ -851,6 +851,182 @@ struct npc_ashenvale_sentinel_avana : SmartAI
 };
 }
 
+namespace
+{
+constexpr uint32 DefendTheTree = 13935;
+constexpr uint32 HalanniaEntry = 34377;
+constexpr uint32 HalanniaSpawn = 112277;
+constexpr uint32 ShadumbraMenu = 10506;
+constexpr uint32 ShadeOfShadumbra = 3831;
+constexpr uint32 SummonShadumbra = 61872;
+constexpr uint32 ShadumbraProperties = 1821;
+constexpr uint32 RideShadumbra = 65396;
+constexpr uint32 ShadumbraPhase = 170;
+constexpr uint32 ShadumbraDefeatReturn = 65405;
+
+bool CanInvokeShadumbra(Player const& player, Creature const& halannia)
+{
+    return player.IsAlive() && player.GetQuestStatus(DefendTheTree) == QUEST_STATUS_INCOMPLETE &&
+        !player.GetVehicle() && !player.IsMounted() && !player.isInFlight() &&
+        halannia.GetEntry() == HalanniaEntry && halannia.GetDBTableGUIDLow() == HalanniaSpawn &&
+        halannia.GetMapId() == 1 && player.IsWithinDistInMap(&halannia, INTERACTION_DISTANCE) &&
+        player.InSamePhase(&halannia) && player.IsWithinLOSInMap(&halannia);
+}
+
+struct npc_ashenvale_halannia : ScriptedAI
+{
+    explicit npc_ashenvale_halannia(Creature* creature) : ScriptedAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        if (!player || menu != ShadumbraMenu || option != 0 || !CanInvokeShadumbra(*player, *me) ||
+            player->PlayerTalkClass->GetGossipMenu().GetMenuId() != menu ||
+            !player->PlayerTalkClass->GetGossipMenu().GetItem(option))
+            return;
+
+        if (player->CastSpell(me, SummonShadumbra, true) == SPELL_CAST_OK)
+            player->CLOSE_GOSSIP_MENU();
+    }
+};
+
+struct npc_ashenvale_shadumbra : ScriptedAI
+{
+    explicit npc_ashenvale_shadumbra(Creature* creature) : ScriptedAI(creature) { }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        auto summon = me->ToTempSummon();
+        auto vehicle = me->GetVehicleKit();
+        if (!summon || !vehicle || !me->HasQuestObjectScope())
+            return;
+
+        // The native possessed AI can be active during a boarding callback.
+        // Read the real driver from the kit on the original AI's lifecycle.
+        auto driver = vehicle->GetPassenger(0);
+        if (me->IsAlive() && driver && driver->GetGUID() == summon->GetSummonerGUID())
+        {
+            if (!_boarded)
+            {
+                _boarded = true;
+                me->SetPhaseMask(2, false);
+                me->SetPhaseId({ShadumbraPhase}, true);
+                Talk(0, driver->GetGUID());
+            }
+            return;
+        }
+
+        if (!_boarded && _boardingGrace > diff)
+        {
+            _boardingGrace -= diff;
+            return;
+        }
+
+        auto summoner = summon->GetSummoner();
+        if (auto owner = summoner ? summoner->ToPlayer() : nullptr)
+        {
+            if (_boarded && !me->IsAlive() && owner->IsAlive() && owner->GetQuestStatus(DefendTheTree) == QUEST_STATUS_INCOMPLETE)
+            {
+                if (owner->GetVehicleBase() == me)
+                    owner->ExitVehicle();
+                me->CastSpell(owner, ShadumbraDefeatReturn, true);
+            }
+            owner->RemoveAurasDueToSpell(RideShadumbra);
+        }
+        summon->UnSummon();
+    }
+
+    void DamageTakenAfterScaling(Unit* /*attacker*/, uint32& damage, DamageEffectType /*type*/) override
+    {
+        if (!_warned && me->HealthBelowPctDamaged(25, damage))
+        {
+            _warned = true;
+            Talk(1, me->GetOwnerGUID());
+        }
+        else if (_warned && me->HealthAbovePct(50))
+            _warned = false;
+    }
+
+private:
+    uint32 _boardingGrace = 1000;
+    bool _boarded = false;
+    bool _warned = false;
+};
+
+class spell_ashenvale_invoke_shadumbra : public SpellScript
+{
+    PrepareSpellScript(spell_ashenvale_invoke_shadumbra);
+
+    bool Validate(SpellInfo const* info) override
+    {
+        auto effect = info->GetEffect(EFFECT_0);
+        return effect && effect->MiscValue == ShadeOfShadumbra && effect->MiscValueB == ShadumbraProperties &&
+            uint32(effect->CalcValue()) == RideShadumbra && ValidateSpellInfo({RideShadumbra, ShadumbraDefeatReturn});
+    }
+
+    void Summon(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        auto player = GetCaster()->ToPlayer();
+        auto halannia = player ? player->FindNearestCreature(HalanniaEntry, INTERACTION_DISTANCE) : nullptr;
+        auto destination = GetHitDest();
+        if (!halannia || !destination || !CanInvokeShadumbra(*player, *halannia))
+            return;
+
+        for (auto guid : *player->GetSummonList(ShadeOfShadumbra))
+            if (auto shade = player->GetMap()->GetCreature(guid); shade && shade->IsAlive() && !shade->IsDespawn() &&
+                shade->HasQuestObjectScope() && !shade->IsQuestObjectExpired())
+                return;
+
+        auto properties = sSummonPropertiesStore.LookupEntry(ShadumbraProperties);
+        if (!properties || properties->Control != SUMMON_CATEGORY_VEHICLE)
+            return;
+        TempSummon* shade = player->GetMap()->SummonCreature(ShadeOfShadumbra, *destination, properties, 15 * MINUTE * IN_MILLISECONDS,
+            player, halannia->GetGUID(), SummonShadumbra, 0, player->GetGUID());
+        if (!shade)
+            return;
+        if (!shade->GetVehicleKit())
+        {
+            shade->UnSummon();
+            return;
+        }
+
+        player->BindQuestObject(DefendTheTree, shade, false);
+        shade->SetOwnerGUID(player->GetGUID());
+        shade->SetCreatorGUID(player->GetGUID());
+        shade->setFaction(player->getFaction());
+        if (player->CastSpell(shade, RideShadumbra, true) != SPELL_CAST_OK)
+            shade->UnSummon();
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_ashenvale_invoke_shadumbra::Summon, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
+class spell_ashenvale_exit_shadumbra : public SpellScript
+{
+    PrepareSpellScript(spell_ashenvale_exit_shadumbra);
+
+    void Leave(SpellEffIndex /*index*/)
+    {
+        auto player = GetHitPlayer();
+        if (!player)
+            return;
+
+        auto shade = player->GetVehicleCreatureBase();
+        if (shade && shade->GetEntry() == ShadeOfShadumbra && shade->GetOwnerGUID() == player->GetGUID() &&
+            shade->HasQuestObjectScope())
+            player->ExitVehicle();
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_ashenvale_exit_shadumbra::Leave, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+}
+
 void AddSC_ashenvale()
 {
     new npc_torek();
@@ -862,4 +1038,8 @@ void AddSC_ashenvale()
     RegisterAuraScript(spell_ashenvale_siphon_felfire);
     RegisterCreatureAI(npc_ashenvale_sentinel_avana);
     new script_ashenvale_avana_nightsaber();
+    RegisterCreatureAI(npc_ashenvale_halannia);
+    RegisterCreatureAI(npc_ashenvale_shadumbra);
+    RegisterSpellScript(spell_ashenvale_invoke_shadumbra);
+    RegisterSpellScript(spell_ashenvale_exit_shadumbra);
 }
