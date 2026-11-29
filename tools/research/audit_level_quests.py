@@ -157,14 +157,16 @@ def cpp_evidence(quest_ids, script_names, binary):
 
 
 class Audit:
-    def __init__(self, evidence):
+    def __init__(self, evidence, min_level, max_level, include_zero_minimum_offers):
         self.e = e = evidence
+        self.max_level = max_level
         self.quests = {number(r, "ID"): r for r in e.rows("quests")}
         self.addons = {number(r, "ID"): r for r in e.rows("addons")}
         self.primary_scope = {q for q, r in self.quests.items()
-                              if any(1 <= number(r, k) <= 20 for k in ("QuestLevel", "MinLevel"))}
-        self.zero_minimum = {q for q, r in self.quests.items() if number(r, "MinLevel") == 0} - self.primary_scope
-        self.scope = self.primary_scope | self.zero_minimum
+                              if any(min_level <= number(r, k) <= max_level for k in ("QuestLevel", "MinLevel"))}
+        self.scope = self.primary_scope.copy()
+        if include_zero_minimum_offers:
+            self.scope.update(q for q, r in self.quests.items() if number(r, "MinLevel") == 0)
         self.disabled = {number(r, "entry"): r["comment"] for r in e.rows("disabled")}
         self.objectives = group((r for r in e.rows("objectives") if number(r, "QuestID") in self.scope),
                                 lambda r: number(r, "QuestID"))
@@ -548,7 +550,7 @@ class Audit:
         # Client conditions carry additional eligibility predicates. A level
         # match only identifies a possible offer in the audit's level range.
         adventure_level_candidate = any(offer["condition_levels"] is None or
-                                        offer["condition_levels"][0] <= 20
+                                        offer["condition_levels"][0] <= self.max_level
                                         for offer in result["adventure_offers"])
         result["offer_reference"] = bool(any(kind.endswith("_start") for kind, _ in relations) or starter_items or
                 adventure_level_candidate or
@@ -644,10 +646,19 @@ def main():
     parser.add_argument("--exports", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--release", type=Path, default=ROOT / "build-extractors/bin/Release")
+    parser.add_argument("--min-level", type=int, default=1)
+    parser.add_argument("--max-level", type=int, default=20)
+    parser.add_argument("--include-zero-minimum-offers", action=argparse.BooleanOptionalAction,
+                        help="Include unlevelled offer candidates. Enabled by default for audits starting at level 1.")
     args = parser.parse_args()
+    if not 1 <= args.min_level <= args.max_level:
+        parser.error("expected 1 <= min-level <= max-level")
+    include_zero_minimum_offers = args.include_zero_minimum_offers
+    if include_zero_minimum_offers is None:
+        include_zero_minimum_offers = args.min_level == 1
     args.output.mkdir(parents=True, exist_ok=True)
     evidence = Evidence(args.exports, args.release / "dbc/enUS", args.release / "worldserver.exe")
-    audit = Audit(evidence)
+    audit = Audit(evidence, args.min_level, args.max_level, include_zero_minimum_offers)
     all_records = [audit.quest(q) for q in sorted(audit.scope)]
     records = []
     without_offer = []
@@ -696,6 +707,7 @@ def main():
     findings_with_placed_offer = Counter()
     types = Counter()
     evidence_sets = Counter()
+    level_range = f"{args.min_level}_{args.max_level}"
     with (args.output / "quests.jsonl").open("w", encoding="utf-8") as stream:
         for record in records:
             record["cpp_quest_id_candidates"] = cpp.get(record["id"], [])
@@ -706,8 +718,8 @@ def main():
                 if record["has_placed_offer_actor"]:
                     findings_with_placed_offer.update(record["findings"])
                 types.update(o["type"] for o in record["objectives"])
-            evidence_sets["authored_level_1_20"] += 1 <= record["level"] <= 20
-            evidence_sets["minimum_level_1_20"] += 1 <= record["minimum"] <= 20
+            evidence_sets[f"authored_level_{level_range}"] += args.min_level <= record["level"] <= args.max_level
+            evidence_sets[f"minimum_level_{level_range}"] += args.min_level <= record["minimum"] <= args.max_level
             evidence_sets["scaling_level_minus_one"] += record["level"] == -1
             evidence_sets["zero_minimum_with_offer_reference"] += record["scope"] == "zero_minimum_with_offer_reference"
             evidence_sets["enabled_with_item"] += bool(record["items"]) and not record["disabled"]
@@ -722,7 +734,10 @@ def main():
                              r["sort"], ", ".join(r["findings"])))
     for path in sorted(args.exports.glob("*.tsv")):
         evidence.hashes.setdefault(f"sql/{path.name}", file_hash(path))
-    summary = {"scope": "1 <= QuestLevel <= 20 OR 1 <= MinLevel <= 20; MinLevel=0 with a traced offer reference",
+    scope = f"{args.min_level} <= QuestLevel <= {args.max_level} OR {args.min_level} <= MinLevel <= {args.max_level}"
+    if include_zero_minimum_offers:
+        scope += "; MinLevel=0 with a traced offer reference"
+    summary = {"scope": scope,
                "database_quests": len(audit.quests), "scoped": len(records),
                "enabled": len(records) - evidence_sets["disabled"], "coverage": evidence_sets,
                "zero_minimum_without_offer_reference": len(without_offer),
