@@ -647,6 +647,72 @@ class spell_hacking_construct_arcane_chaos : public SpellScript
 
 };
 
+class spell_hand_me_downs_supplies : public SpellScript
+{
+    PrepareSpellScript(spell_hand_me_downs_supplies);
+
+    static constexpr uint32 Quest = 14469;
+    static constexpr uint32 DeadSoldier = 36756;
+    static constexpr uint32 CreatePack = 69261;
+    static constexpr uint32 Pack = 49599;
+
+    bool Validate(SpellInfo const*) override
+    {
+        if (!ValidateSpellInfo({CreatePack}))
+            return false;
+        SpellEffectInfo const* effect = sSpellMgr->GetSpellInfo(CreatePack)->GetEffect(EFFECT_0);
+        return effect && effect->Effect == SPELL_EFFECT_CREATE_ITEM && effect->ItemType == Pack;
+    }
+
+    static bool CanCollect(Player const& player, Creature const& source)
+    {
+        return source.GetDBTableGUIDLow() && source.GetMapId() == 1 && source.GetZoneId() == 16 &&
+            source.IsInWorld() && !source.IsDespawn() && source.HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) &&
+            player.IsAlive() && player.IsWithinDistInMap(&source, INTERACTION_DISTANCE) && player.IsWithinLOSInMap(&source) &&
+            player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && player.FindQuestSlot(Quest) < MAX_QUEST_LOG_SIZE &&
+            player.HasQuestForItem(Pack);
+    }
+
+    SpellCastResult CheckCast()
+    {
+        Unit* target = GetExplTargetUnit();
+        if (!target || target->GetEntry() != DeadSoldier)
+            return SPELL_CAST_OK;
+
+        Creature* source = target->ToCreature();
+        Player* player = GetCaster()->ToPlayer();
+        return source && player && CanCollect(*player, *source) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Collect()
+    {
+        Creature* source = GetHitCreature();
+        Player* player = GetCaster()->ToPlayer();
+        if (!source || source->GetEntry() != DeadSoldier || !player || !CanCollect(*player, *source))
+            return;
+
+        ItemPosCountVec destination;
+        InventoryResult result = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, Pack, 1);
+        if (result != EQUIP_ERR_OK)
+        {
+            player->SendEquipError(result, nullptr, nullptr, Pack);
+            return;
+        }
+
+        // The cover spell is still executing. Run the instant item effect now
+        // and acknowledge only the pack actually stored by the native spell.
+        uint32 const before = player->GetItemCount(Pack);
+        if (player->CastSpell(player, CreatePack, true) == SPELL_CAST_OK && player->GetItemCount(Pack) > before)
+            source->DespawnOrUnsummon();
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_hand_me_downs_supplies::CheckCast);
+        AfterHit += SpellHitFn(spell_hand_me_downs_supplies::Collect);
+    }
+};
+
 constexpr uint32 PushTheButton = 14477;
 constexpr uint32 GoblinDetonator = 196870;
 constexpr uint64 DetonatorSpawn = 181401;
@@ -855,5 +921,6 @@ void AddSC_azshara()
     RegisterCreatureAI(npc_ice_cold_sable_drake);
     RegisterSpellScript(spell_stone_cold_lugging);
     RegisterSpellScript(spell_hacking_construct_arcane_chaos);
+    RegisterSpellScript(spell_hand_me_downs_supplies);
     RegisterSpellScript(spell_ice_cold_cryomatic);
 }

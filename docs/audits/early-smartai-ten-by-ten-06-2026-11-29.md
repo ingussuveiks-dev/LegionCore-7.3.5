@@ -4,7 +4,7 @@
 
 ## Atradnes
 
-- **Hand-me-downs (14469).** Dead Soldier `36756` klikšķis `69262` ir sākuma darbība. Paku izveido atsevišķā `69261` burvestība, kuras Legion efekts 24 izveido `49599`. `INVOKER_CAST` ieliek spēlētāja burvestību 200 ms rindā un tūlīt turpina uz `FORCE_DESPAWN`. Klikšķa notikumam un SpellClick ierakstam trūkst aktīvā kvesta nosacījuma. `CheckItems` var vēlāk atteikt pakas izveidi, kad tā somā neietilpst. Avota pazušana no priekšmeta saņemšanas rezultāta nav atkarīga.
+- **Hand-me-downs (14469).** Vecais Dead Soldier `36756` klikšķa skripts uzsāka pazušanu, kamēr pakas burvestība `69261` vēl gaidīja izpildi. Labojums pārbauda aktīvo kvestu un atļauj tam pašam avotam mēģināt vēlreiz pēc pilnas somas atteikuma. [Labojuma pārbaude](hand-me-downs-2026-11-29.md)
 - **Segmentation Fault: Core Dumped (14310).** Azsharite Core `393410` pēc izsaukšanas iedarbina tuvumā esošo Hulking Labgoblin `36958`. Pirmajā maršruta punktā Core atkal izvēlas pēc tuvuma. Labgoblin 17. punktā piešķir `36096` ieskaiti atlasītajiem spēlētājiem 30 jardos. Core savā maršruta 16. punktā pazūd bez piegādes signāla. Noslēgumā pietiek ar Labgoblin pienākšanu un spēlētāja blakusesamību, tostarp, ja attiecīgais Core jau pazudis. Kvesta priekšmeta mērķis `49132` paliek atsevišķs.
 - **Wings of Steel (37139).** 17. maršruta punktā `12438` Slow Fall mērķis ir `OWNER_OR_SUMMONER`, un nākamā rinda izsauc `68576`, kas izsēdina pasažierus. Desmit pārbaudītie objekti ir statiski novietojumi. Legion transportlīdzeklim `490` ir tikai sēdvieta `5466` bez `CAN_CONTROL` karoga. Iesēšanās pati nepiešķir īpašnieka vai vadītāja identitāti, ko izmanto `GetAnyOwner`. Slow Fall darbībai trūkst pasažiera mērķa, un izsēdināšana turpinās. Nosēšanās un tās augstums jāpārbauda klientā.
 - **Just Trying to Kill Some Bugs (24953).** Romo's Standard Bunny `37522` native izsaukšana ir sasaistīta ar `87739`. Ķēde `0→1→2→3` spēlētājiem 30 jardos piešķir `38996` un noņem `72976`. Pēc vienas sekundes `3752200` no jauna atlasa spēlētājus 30 jardos un teleportē uz karti `1`, koordinātēm **−8666, −4052, 44**, nepārbaudot kvesta statusu vai saikni ar Mind-Controlled Swarmer. Teleporta atlase var skart blakusstāvētāju bez kvesta. Paša kvesta minimālais līmenis ir 45, un tā ceļš iekļauts atlasītā kopīgā tēla dēļ.
@@ -68,7 +68,7 @@
 | 36708 Bristleback Gun Thief | 1:6452 | — | 12 → 13 | Saite derīga |
 | 36708 Bristleback Gun Thief | 1:6452 | — | 14 → 15 | Saite derīga |
 | 36708 Bristleback Gun Thief | 1:6452 | — | 16 → 5 | Saite derīga |
-| 36756 Dead Soldier | 1:16 | — | 0 → 1 | Pazūd pirms priekšmeta saņemšanas |
+| 36756 Dead Soldier | 1:16 | — | 0 → 1 | Labots, pazušana pēc pakas saņemšanas |
 | 36845 Agitated Earth Spirit | 1:215 | — | 0 → 1 → 2 | Saite derīga |
 | 36845 Agitated Earth Spirit | 1:215 | — | 1 → 2 | Saite derīga |
 | 36925 Bilgewater Soldier | 1:16 | — | 0 → 1 → 2 → 3 | Saite derīga |
