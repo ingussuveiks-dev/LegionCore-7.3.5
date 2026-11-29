@@ -30,13 +30,22 @@ EndContentData */
 
 #include "../QuestItemChestAI.h"
 #include "Item.h"
+#include "CombatAI.h"
+#include "Map.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "QuestObjectScope.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
+#include "ScriptedGossip.h"
+#include "SmartAI.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
+#include "Vehicle.h"
 
 /*####
 # npc_torek
@@ -678,6 +687,170 @@ class spell_ashenvale_siphon_felfire : public AuraScript
     std::shared_ptr<QuestCancellationReceipt const> _attempt;
 };
 
+namespace
+{
+constexpr uint32 AstranaarQuest = 13646;
+constexpr uint32 Avana = 33445;
+constexpr uint32 Nightsaber = 33451;
+constexpr uint32 RideNightsaber = 63151;
+constexpr uint64 AvanaNightsaberSpawn = 146731858;
+constexpr uint32 NightsaberVehicle = 349;
+
+bool CanRequestNightsaber(Player const& player)
+{
+    if (!player.IsAlive() || player.GetVehicle() || player.HasPendingTeleport())
+        return false;
+
+    // Avana can carry players who are taking another authored route to
+    // Astranaar, or who have already delivered Avana's message to Luara.
+    for (uint32 quest : {AstranaarQuest, 13645u, 1020u, 26474u})
+        if (player.FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE)
+            return true;
+
+    return player.GetQuestRewardStatus(AstranaarQuest);
+}
+
+struct npc_ashenvale_avana_nightsaber : VehicleAI
+{
+    explicit npc_ashenvale_avana_nightsaber(Creature* creature) : VehicleAI(creature) { }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        TempSummon* summon = me->ToTempSummon();
+        if (!summon || seat != 0 || summon->GetSummonerGUID() != passenger->GetGUID())
+            return;
+
+        if (!apply)
+        {
+            me->DespawnOrUnsummon(100);
+            return;
+        }
+
+        auto* player = passenger->ToPlayer();
+        WPPath const* path = sSmartWaypointMgr->GetPath(Nightsaber);
+        if (!player || !path || path->size() != 17)
+        {
+            me->DespawnOrUnsummon(100);
+            return;
+        }
+
+        Movement::PointsArray points;
+        points.emplace_back(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
+        for (uint32 index = 1; index <= path->size(); ++index)
+        {
+            auto waypoint = path->find(index);
+            if (waypoint == path->end())
+            {
+                me->DespawnOrUnsummon(100);
+                return;
+            }
+            points.emplace_back(waypoint->second->x, waypoint->second->y, waypoint->second->z);
+        }
+        Movement::MoveSplineInit movement(*me);
+        movement.MovebyPath(points);
+        movement.SetWalk(false);
+        if (movement.Launch() <= 0)
+        {
+            me->DespawnOrUnsummon(100);
+            return;
+        }
+        _spline = me->movespline->GetId();
+        player->SetClientControl(me, false);
+    }
+
+    void SetGUID(ObjectGuid const& /*guid*/, int32 quest) override { _quest = quest; }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_spline)
+        {
+            VehicleAI::UpdateAI(diff);
+            return;
+        }
+
+        TempSummon* summon = me->ToTempSummon();
+        Player* owner = summon && summon->GetSummoner() ? summon->GetSummoner()->ToPlayer() : nullptr;
+        if (!owner || !owner->IsAlive() || owner->GetVehicleBase() != me ||
+            (_quest && owner->FindQuestSlot(_quest) >= MAX_QUEST_LOG_SIZE && !owner->GetQuestRewardStatus(_quest)) ||
+            me->movespline->GetId() != _spline || me->movespline->Finalized())
+        {
+            if (owner && owner->GetVehicleBase() == me)
+                owner->ExitVehicle();
+            me->DespawnOrUnsummon(100);
+        }
+    }
+
+private:
+    uint32 _spline = 0;
+    uint32 _quest = 0;
+};
+
+class script_ashenvale_avana_nightsaber : public CreatureScript
+{
+public:
+    script_ashenvale_avana_nightsaber() : CreatureScript("npc_ashenvale_avana_nightsaber") { }
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        if (creature->ToTempSummon() && creature->GetVehicleKit())
+            return new npc_ashenvale_avana_nightsaber(creature);
+        return new SmartAI(creature);
+    }
+};
+
+struct npc_ashenvale_sentinel_avana : SmartAI
+{
+    explicit npc_ashenvale_sentinel_avana(Creature* creature) : SmartAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        if (menu != 10339 || option != 0)
+        {
+            SmartAI::sGossipSelect(player, menu, option);
+            return;
+        }
+
+        if (!player || me->GetEntry() != Avana || !CanRequestNightsaber(*player) ||
+            player->PlayerTalkClass->GetGossipMenu().GetMenuId() != menu ||
+            !player->PlayerTalkClass->GetGossipMenu().GetItem(option) ||
+            !player->IsWithinDistInMap(me, INTERACTION_DISTANCE) || !player->InSamePhase(me))
+            return;
+
+        CreatureData const* spawn = sObjectMgr->GetCreatureData(AvanaNightsaberSpawn);
+        if (!spawn || spawn->id != Nightsaber || spawn->mapid != me->GetMapId())
+            return;
+
+        std::list<Creature*> nearby;
+        me->GetCreatureListWithEntryInGrid(nearby, Nightsaber, 30.0f);
+        for (Creature* actor : nearby)
+            if (TempSummon* summon = actor->ToTempSummon(); summon && summon->GetSummonerGUID() == player->GetGUID())
+                return;
+
+        Position const start{spawn->posX, spawn->posY, spawn->posZ, spawn->orientation};
+        TempSummon* saber = me->GetMap()->SummonCreature(Nightsaber, start, nullptr, 180000, player,
+            ObjectGuid::Empty, 0, NightsaberVehicle, player->GetGUID());
+        if (!saber || !saber->GetVehicleKit())
+        {
+            if (saber)
+                saber->DespawnOrUnsummon();
+            return;
+        }
+
+        for (uint32 quest : {AstranaarQuest, 13645u, 1020u, 26474u})
+            if (player->FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE)
+            {
+                player->BindQuestObject(quest, saber);
+                saber->AI()->SetGUID(player->GetGUID(), quest);
+                break;
+            }
+
+        player->CLOSE_GOSSIP_MENU();
+        if (player->CastSpell(saber, RideNightsaber, true) != SPELL_CAST_OK)
+            saber->DespawnOrUnsummon();
+    }
+};
+}
+
 void AddSC_ashenvale()
 {
     new npc_torek();
@@ -687,4 +860,6 @@ void AddSC_ashenvale()
     RegisterGameObjectAI(go_ashenvale_satyrnaar_fel_wood);
     RegisterCreatureAI(npc_ashenvale_durak);
     RegisterAuraScript(spell_ashenvale_siphon_felfire);
+    RegisterCreatureAI(npc_ashenvale_sentinel_avana);
+    new script_ashenvale_avana_nightsaber();
 }
