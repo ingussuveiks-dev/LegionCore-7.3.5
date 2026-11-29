@@ -2,7 +2,15 @@
 
 2026. gada 28. novembrī pārbaudītas 100 pārejas 28 tēliem 1.–20. līmeņa zonās. No atlases izslēgti 105 tēli, kas jau bija trijās iepriekšējās partijās. Visiem 454 atlikušajiem kandidātiem atrasts strukturāli derīgs turpinājums. [Pirmais audits](early-smartai-ten-by-ten-2026-11-28.md), [otrais audits](early-smartai-ten-by-ten-02-2026-11-28.md), [trešais audits](early-smartai-ten-by-ten-03-2026-11-28.md)
 
-Seši kvesta gaitas atradumi no šī audita ir salaboti, pārbaudīti serverī un uzlikti. Mosshoof Courser kaujas dialoga atradums paliek atsevišķs. Zemāk saglabāts sākotnējais audita stāvoklis. [Sešu labojumu pārbaude](early-quest-repairs-2026-11-29.md)
+Seši kvesta gaitas atradumi un Mosshoof Courser kaujas dialogs ir salaboti, pārbaudīti serverī un uzlikti. Zemāk saglabāts sākotnējais audita stāvoklis. [Sešu labojumu pārbaude](early-quest-repairs-2026-11-29.md) · [Kaujas dialoga labojums](#mosshoof-courser-kaujas-dialogs)
+
+## Mosshoof Courser kaujas dialogs
+
+TrinityCore TDB `1210.26091` ierakstā NPC `8761` grupas `0` rindai `0` ir kaujas emocijas tips `16` un `BroadcastTextID 10677`. Vietējie Legion hotfix dati apstiprina tekstu abām variācijām. Vecais Cataclysm konversijas fails tai pašai rindai secīgi piešķir trīs dažādus ID ar vienu un to pašu angļu pamattekstu. Izvēle balstās uz jaunākās pilnās TDB izdrukas precīzo NPC rindu un vietējo Legion ierakstu. [Vēsturiskā konversija](https://github.com/TrinityCore/TrinityCore/blob/12d9b544ef90ae196e2d14e139e5dcae0322bb33/sql/old/4.3.4/TDB5_to_TDB6_updates/world/094_2014_04_13_00_world_broadcast_text_conversion.sql#L4025)
+
+Migrācija pievieno repliku tikai tad, ja grupas `0` nav un saglabāta esošā `8599 → LINK 1 → TALK 0` ķēde. Paliek esošais `0–60` veselības slieksnis, vienreizējais notikums, Charge un Knockdown. MariaDB atkārtojuma tests apstiprināja tukšo sākuma grupu, vienu rindu pēc divām migrācijas izpildēm, esošas pielāgotas grupas aizsardzību un gadījumu ar atvienotu SmartAI saiti. [Migrācija](../../sql/updates/world/2026_11_29_18_mosshoof_courser_text.sql) · [Tests](../../tools/tests/Test-MosshoofCourserText.ps1)
+
+Kanoniskais worldserver ielādēja migrāciju ar statusu `RELEASED` un SHA-1 `610BCA10A540B8745AACBF2473F4F65E265803F2`. Serveris sasniedza gatavību un pēc izslēgšanas komandas beidza darbu ar kodu 0. Dzīvajā DB apstiprināta atjaunotā replika un četras sākotnējās kaujas rindas. Nav jaunu avāriju, brīdinājumu vai `DBErrors.log` papildinājumu. Diagnostika saglabāta vietējā `build-extractors/bin/Release/fixed/2026-11-29-mosshoof-courser/` ar pārbaudītām SHA-256 kontrolsummām. Izmaiņa prasīja tikai SQL. Spēles klients vēl vajadzīgs, lai apstiprinātu replikas parādīšanos kaujā.
 
 ## Atradnes
 
