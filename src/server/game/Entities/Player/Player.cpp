@@ -19294,6 +19294,10 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
     if (quest->GetQuestId() == 13975 && GetQuestObjectiveData(13975, 65892) < 1)
         return false;
 
+    // Old Stone Cold logs could be completed by a nearby miner without a delivery.
+    if (quest->GetQuestId() == 14165 && !GetQuestObjectiveData(quest, 0))
+        return false;
+
     // Old Push the Button logs could complete on acceptance without using the detonator.
     if (quest->GetQuestId() == 14477 && GetQuestObjectiveData(14477, 196870) < 1)
         return false;

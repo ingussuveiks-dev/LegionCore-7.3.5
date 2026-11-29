@@ -35,11 +35,254 @@ EndContentData */
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "QuestData.h"
+#include "QuestObjectScope.h"
 #include "SmartAI.h"
+#include "SpellAuras.h"
 #include "SpellScript.h"
+#include "Vehicle.h"
 
 namespace
 {
+constexpr uint32 StoneCold = 14165;
+constexpr uint32 Miner = 35257;
+constexpr uint32 Horzak = 35091;
+constexpr uint32 Stonified = 67023;
+constexpr uint32 Lugging = 67032;
+constexpr uint32 Refleshification = 67362;
+constexpr uint32 RideVehicle = 46598;
+constexpr uint32 CarryVehicle = 464;
+constexpr uint32 DeliveryObjective = 267630;
+
+QuestObjective const* StoneColdDelivery(Quest const* quest)
+{
+    if (!quest || quest->GetObjectives().size() != 1)
+        return nullptr;
+    QuestObjective const& objective = quest->GetObjectives().front();
+    return objective.ID == DeliveryObjective && objective.Type == QUEST_OBJECTIVE_AREATRIGGER && objective.StorageIndex == 0
+        ? &objective : nullptr;
+}
+
+bool NeedsStoneColdDelivery(Player const& player)
+{
+    Quest const* quest = sQuestDataStore->GetQuestTemplate(StoneCold);
+    QuestObjective const* objective = StoneColdDelivery(quest);
+    QuestStatus status = player.GetQuestStatus(StoneCold);
+    return objective && (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE) &&
+        !player.GetQuestRewardStatus(StoneCold) && player.FindQuestSlot(StoneCold) < MAX_QUEST_LOG_SIZE &&
+        !player.GetQuestObjectiveData(quest, objective->StorageIndex);
+}
+
+bool HasMinerVehicle(Vehicle const* vehicle)
+{
+    return vehicle && vehicle->GetVehicleInfo()->ID == CarryVehicle;
+}
+
+struct npc_stone_cold_miner : SmartAI
+{
+    explicit npc_stone_cold_miner(Creature* creature) : SmartAI(creature) { }
+
+    bool CanStartCarry(Player const& player) const
+    {
+        return CanUseMiner(player) && !player.GetVehicleKit() && !player.HasAura(Lugging);
+    }
+
+    bool BeginCarry(Player& player, Aura* aura)
+    {
+        if (!CanUseMiner(player) || !HasMinerVehicle(player.GetVehicleKit()) || !aura)
+            return false;
+        _attempt = player.GetQuestCancellationReceipt(StoneCold);
+        if (!_attempt || _attempt->load())
+        {
+            _attempt.reset();
+            return false;
+        }
+
+        _carrier = player.GetGUID();
+        _carryAura = aura;
+        _auraApplied = aura->GetApplyMSTime();
+        _boardWindow = 2000;
+        if (me->CastSpell(&player, RideVehicle, true) != SPELL_CAST_OK)
+            EndCarry(&player, false);
+        return true;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_attempt)
+        {
+            Player* player = ObjectAccessor::GetPlayer(*me, _carrier);
+            if (!player || !player->IsAlive() || _attempt->load() || !NeedsStoneColdDelivery(*player) ||
+                !FindCarryAura(*player) || !HasMinerVehicle(player->GetVehicleKit()))
+                EndCarry(player, false);
+            else if (IsCarriedBy(*player))
+            {
+                if (!_boarded)
+                {
+                    _boarded = true;
+                    me->RemoveAurasDueToSpell(Stonified);
+                }
+            }
+            else if (_boarded || _boardWindow <= diff)
+                EndCarry(player, false);
+            else
+                _boardWindow -= diff;
+        }
+        if (me->IsAlive() && !me->IsDespawn())
+            SmartAI::UpdateAI(diff);
+    }
+
+    void SetData(uint32 id, uint32 value) override
+    {
+        if (id != 0 || value != 1)
+        {
+            SmartAI::SetData(id, value);
+            return;
+        }
+
+        Player* player = _attempt && !_attempt->load() ? ObjectAccessor::GetPlayer(*me, _carrier) : nullptr;
+        if (!player || !player->IsAlive() || !me->IsAlive() || !NeedsStoneColdDelivery(*player) ||
+            !FindCarryAura(*player) || !IsCarriedBy(*player))
+            return;
+
+        Creature* horzak = me->FindNearestCreature(Horzak, 6.0f);
+        if (!horzak || (horzak->GetDBTableGUIDLow() != 201881 && horzak->GetDBTableGUIDLow() != 250493) ||
+            !horzak->IsWithinDistInMap(player, 6.0f))
+            return;
+
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(StoneCold);
+        player->SetQuestObjectiveData(quest, StoneColdDelivery(quest), 1);
+        // The native event flag represents this explicit delivery. CanCompleteQuest
+        // requires event quests to have received CompleteQuest already.
+        player->CompleteQuest(StoneCold);
+        EndCarry(player, true);
+    }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        if (!_attempt || !spell || spell->Id != Refleshification)
+            SmartAI::SpellHit(caster, spell);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        if (_attempt)
+            EndCarry(ObjectAccessor::GetPlayer(*me, _carrier), false);
+        SmartAI::JustDied(killer);
+    }
+
+private:
+    bool CanUseMiner(Player const& player) const
+    {
+        return !_attempt && me->GetEntry() == Miner && me->GetDBTableGUIDLow() && me->GetMapId() == 1 &&
+            me->GetZoneId() == 16 && me->IsAlive() && !me->IsDespawn() && !me->GetVehicle() && me->HasAura(Stonified) &&
+            player.IsAlive() && !player.GetVehicle() && NeedsStoneColdDelivery(player) &&
+            me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) && me->IsWithinLOSInMap(&player);
+    }
+
+    bool IsCarriedBy(Player const& player) const
+    {
+        Vehicle const* vehicle = player.GetVehicleKit();
+        return HasMinerVehicle(vehicle) && me->GetVehicle() == vehicle && vehicle->GetPassenger(0) == me;
+    }
+
+    Aura* FindCarryAura(Player& player) const
+    {
+        Aura* aura = player.GetAura(Lugging, player.GetGUID());
+        return aura && aura == _carryAura && aura->GetApplyMSTime() == _auraApplied ? aura : nullptr;
+    }
+
+    void EndCarry(Player* player, bool delivered)
+    {
+        bool const wasCarried = _boarded || (player && IsCarriedBy(*player));
+        Aura* aura = player ? FindCarryAura(*player) : nullptr;
+        _attempt.reset();
+        _carrier.Clear();
+        _carryAura = nullptr;
+        _boarded = false;
+
+        if (aura)
+        {
+            Vehicle const* vehicle = player->GetVehicleKit();
+            if (!vehicle || (HasMinerVehicle(vehicle) && (!vehicle->GetPassenger(0) || vehicle->GetPassenger(0) == me)))
+                player->RemoveAura(aura);
+        }
+        if (me->IsAlive() && (delivered || wasCarried))
+            me->DespawnOrUnsummon(0, delivered ? Seconds::zero() : Seconds(1));
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    ObjectGuid _carrier;
+    Aura const* _carryAura = nullptr;
+    uint32 _auraApplied = 0;
+    uint32 _boardWindow = 0;
+    bool _boarded = false;
+};
+
+class spell_stone_cold_lugging : public SpellScript
+{
+    PrepareSpellScript(spell_stone_cold_lugging);
+
+    npc_stone_cold_miner* GetMiner() const
+    {
+        Creature* miner = ObjectAccessor::GetCreature(*GetCaster(), GetOriginalTargetGUID());
+        return miner && miner->IsAIEnabled ? CAST_AI(npc_stone_cold_miner, miner->AI()) : nullptr;
+    }
+
+    SpellCastResult CheckCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        auto* miner = GetMiner();
+        return player && miner && miner->CanStartCarry(*player) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void BoardMiner()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (!player)
+            return;
+        auto* miner = GetMiner();
+        Aura* aura = player->GetAura(Lugging, player->GetGUID());
+        if (aura && (!miner || !miner->BeginCarry(*player, aura)) &&
+            (!player->GetVehicleKit() || HasMinerVehicle(player->GetVehicleKit())))
+            player->RemoveAura(aura);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_stone_cold_lugging::CheckCast);
+        AfterCast += SpellCastFn(spell_stone_cold_lugging::BoardMiner);
+    }
+};
+
+class player_stone_cold_recovery : public PlayerScript
+{
+public:
+    player_stone_cold_recovery() : PlayerScript("player_stone_cold_recovery") { }
+
+    void OnLogin(Player* player) override
+    {
+        RemoveCarryAura(*player);
+        if (player->GetQuestStatus(StoneCold) == QUEST_STATUS_COMPLETE && NeedsStoneColdDelivery(*player))
+            player->IncompleteQuest(StoneCold);
+    }
+
+    void OnBeforeLogout(Player* player) override { RemoveCarryAura(*player); }
+
+    void OnMapChanged(Player* player) override
+    {
+        if (player->GetMapId() != 1)
+            RemoveCarryAura(*player);
+    }
+
+private:
+    static void RemoveCarryAura(Player& player)
+    {
+        if (!player.GetVehicleKit() || HasMinerVehicle(player.GetVehicleKit()))
+            player.RemoveAurasDueToSpell(Lugging, player.GetGUID());
+    }
+};
+
 constexpr uint32 PushTheButton = 14477;
 constexpr uint32 GoblinDetonator = 196870;
 constexpr uint64 DetonatorSpawn = 181401;
@@ -239,6 +482,9 @@ public:
 void AddSC_azshara()
 {
     new go_azshara_goblin_detonator();
+    new player_stone_cold_recovery();
+    RegisterCreatureAI(npc_stone_cold_miner);
     RegisterCreatureAI(npc_ice_cold_sable_drake);
+    RegisterSpellScript(spell_stone_cold_lugging);
     RegisterSpellScript(spell_ice_cold_cryomatic);
 }

@@ -7,7 +7,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BlackrockPrisoners,[switch]$BlackrockPrisonersBaseline,[switch]$WanderingFirstLesson,
       [switch]$IlgalarWard,[switch]$IlgalarWardBaseline,[switch]$AdericRepose,[switch]$KeelHarbor,[switch]$KeelHarborObserve,[switch]$EndgameGunship,[switch]$EndgameGunshipObserve,
       [switch]$ChallengerFires,[switch]$ChallengerFiresBaseline,[switch]$SkitteringSpiderling,[switch]$SkitteringSpiderlingBaseline,
-      [switch]$Recruitment,[switch]$RecruitmentBaseline,[switch]$RitualMaterials,[switch]$RitualMaterialsBaseline,[switch]$Greymist,[switch]$Verog,[switch]$Ataeric,[switch]$AxisOfAwful,[switch]$RunawayShredder,[switch]$SurrenderOrElse,[switch]$IceCold,[switch]$WolfKodoFable,[switch]$ProtectingTheShipment,[switch]$CentaurDefense,[switch]$ClubFoote,
+      [switch]$Recruitment,[switch]$RecruitmentBaseline,[switch]$RitualMaterials,[switch]$RitualMaterialsBaseline,[switch]$Greymist,[switch]$Verog,[switch]$Ataeric,[switch]$AxisOfAwful,[switch]$RunawayShredder,[switch]$SurrenderOrElse,[switch]$IceCold,[switch]$WolfKodoFable,[switch]$ProtectingTheShipment,[switch]$CentaurDefense,[switch]$ClubFoote,[switch]$StoneCold,
       [switch]$HuoOfferings,[switch]$HuoOfferingsBaseline,[switch]$SingingPools,[switch]$SingingPoolsBaseline,[switch]$SingingPoolsWaterBaseline,
       [switch]$SingingPoolsReedsBaseline,[switch]$SingingPoolsRockBaseline,[switch]$SingingPoolsPearlBaseline,[switch]$SingingPoolsShuAdmissionBaseline,[switch]$SingingPoolsReflectionBaseline,[switch]$SingingPoolsCoaxBaseline,[switch]$SingingPoolsSpoutBaseline,[switch]$SingingPoolsCartBaseline,[switch]$SingingPoolsFarmBaseline,[switch]$SingingPoolsMalletBaseline,[switch]$SingingPoolsGongBaseline,[switch]$SingingPoolsWugouBaseline,[switch]$SingingPoolsScrollBaseline,[switch]$SingingPoolsBreezeSuppliesBaseline,[switch]$SingingPoolsFeFengBaseline,[switch]$SingingPoolsRuffianBaseline,[switch]$SingingPoolsWindEscortBaseline,[switch]$SingingPoolsZhaoBaseline,
       [switch]$ForestEttin,[switch]$ForestEttinBaseline,
@@ -61,6 +61,7 @@ if($WolfKodoFable){++$scopedProbes}
 if($ProtectingTheShipment){++$scopedProbes}
 if($CentaurDefense){++$scopedProbes}
 if($ClubFoote){++$scopedProbes}
+if($StoneCold){++$scopedProbes}
 if($RitualMaterials -and $RitualMaterialsBaseline){throw 'Select either the working Ritual Materials pickup or its original fixture'}
 if($HighestQuestPOI -or $VisionQuestPOI -or $LegacyQuestPOI -or $OslowQuestPOI -or $MoonkinQuestPOI -or $CameraQuestPOI){++$scopedProbes}
 if($EtchedNote){++$scopedProbes}
@@ -645,6 +646,10 @@ if($CentaurDefense){
 if($ClubFoote){
  $probeSource = "$PSScriptRoot/ClubFooteNative.cpp"
  [IO.File]::WriteAllText("$out/NativeClubFoote.inc",$query+' " WHERE ID IN(14034,40880)"')
+}
+if($StoneCold){
+ $probeSource = "$PSScriptRoot/StoneColdNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeStoneCold.inc",$query+' " WHERE ID IN(14165,14194)"')
 }
 if($SwiftDiscipline -or $SwiftDisciplineBaseline){
  $probeSource = "$PSScriptRoot/SwiftDisciplineNative.cpp"
