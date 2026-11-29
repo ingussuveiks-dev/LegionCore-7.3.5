@@ -1414,6 +1414,87 @@ public:
 
 constexpr uint32 PushTheButton = 14477;
 constexpr uint32 GoblinDetonator = 196870;
+constexpr uint32 RiggedToBlow = 14476;
+constexpr uint32 TalrendisMarksman = 36660;
+constexpr uint32 TalrendisLookout = 98074;
+constexpr uint32 TalrendisRunner = 98058;
+constexpr uint32 TalrendisExplosionBunny = 36654;
+constexpr uint32 TalrendisWarningText = 4;
+constexpr std::array<std::pair<uint32, uint32>, 5> TowerExplosions{{
+    {98078, 69118}, {98079, 69122}, {98081, 69119}, {98083, 69120}, {98085, 69120}
+}};
+constexpr std::array<uint32, 3> TalrendisCharges{197344, 197345, 197346};
+constexpr std::array<uint32, 3> TalrendisChargeSpawns{34634, 34635, 34637};
+
+uint32 TalrendisArmedCharges(Player const& player)
+{
+    return std::count_if(TalrendisCharges.begin(), TalrendisCharges.end(),
+        [&player](uint32 charge) { return player.GetQuestObjectiveData(RiggedToBlow, charge) > 0; });
+}
+
+struct go_azshara_talrendis_charge : GameObjectAI
+{
+    explicit go_azshara_talrendis_charge(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipUse(Player* player) override
+    {
+        _armingPlayer.Clear();
+        auto charge = std::find(TalrendisCharges.begin(), TalrendisCharges.end(), go->GetEntry());
+        if (charge != TalrendisCharges.end() && go->GetMapId() == 1 &&
+            go->GetDBTableGUIDLow() == TalrendisChargeSpawns[charge - TalrendisCharges.begin()] &&
+            player->IsAlive() && player->GetQuestStatus(RiggedToBlow) == QUEST_STATUS_INCOMPLETE &&
+            !player->GetQuestObjectiveData(RiggedToBlow, *charge) && TalrendisArmedCharges(*player) == 1)
+            _armingPlayer = player->GetGUID();
+
+        return false;
+    }
+
+    void OnStateChanged(uint32 state, Unit* unit) override
+    {
+        Player* player = unit ? unit->ToPlayer() : nullptr;
+        if (state != GO_ACTIVATED || !player || player->GetGUID() != _armingPlayer)
+            return;
+        _armingPlayer.Clear();
+        if (!player->GetQuestObjectiveData(RiggedToBlow, go->GetEntry()) || TalrendisArmedCharges(*player) != 2)
+            return;
+
+        std::list<Creature*> guards;
+        GetCreatureListWithEntryInGrid(guards, go, TalrendisMarksman, 65.0f);
+        for (Creature* guard : guards)
+        {
+            if (!guard->IsAlive() || !guard->InSamePhase(player))
+                continue;
+            if (guard->GetDBTableGUIDLow() == TalrendisLookout)
+                sCreatureTextMgr->SendChat(guard, TalrendisWarningText, player->GetGUID(), CHAT_MSG_MONSTER_YELL, LANG_UNIVERSAL);
+            else if (guard->GetDBTableGUIDLow() == TalrendisRunner && !guard->isInCombat())
+            {
+                guard->SetWalk(false);
+                guard->GetMotionMaster()->MovePoint(RiggedToBlow, 2642.44f, -4240.83f, 162.304f);
+                guard->AddDelayedEvent(9000, [guard]
+                {
+                    if (guard->IsAlive() && !guard->isInCombat())
+                        guard->GetMotionMaster()->MoveTargetedHome();
+                });
+            }
+        }
+    }
+
+private:
+    ObjectGuid _armingPlayer;
+};
+
+void ShowTalrendisTowerBlast(GameObject& button, Player const& player)
+{
+    std::list<Creature*> effects;
+    GetCreatureListWithEntryInGrid(effects, &button, TalrendisExplosionBunny, 115.0f);
+    for (Creature* actor : effects)
+    {
+        auto blast = std::find_if(TowerExplosions.begin(), TowerExplosions.end(),
+            [actor](auto const& entry) { return entry.first == actor->GetDBTableGUIDLow(); });
+        if (blast != TowerExplosions.end() && actor->IsAlive() && actor->InSamePhase(&player))
+            actor->CastSpell(actor, blast->second, true);
+    }
+}
 constexpr uint64 DetonatorSpawn = 181401;
 constexpr uint32 Gorek = 36662;
 constexpr uint64 GorekSpawn = 3101072;
@@ -1586,6 +1667,8 @@ public:
 
         button->UseDoorOrButton(0, false, player);
         player->KillCreditGO(GoblinDetonator, button->GetGUID());
+        if (player->GetQuestObjectiveData(PushTheButton, GoblinDetonator))
+            ShowTalrendisTowerBlast(*button, *player);
 
         ObjectGuid const speaker = ObjectGuid::Create<HighGuid::Creature>(1, Gorek, GorekSpawn);
         if (Creature* gorek = button->GetMap()->GetCreature(speaker))
@@ -1621,6 +1704,7 @@ void AddSC_azshara()
     RegisterCreatureAI(npc_azsharite_core_worker);
     RegisterCreatureAI(npc_azsharite_core_cart);
     RegisterGameObjectAI(go_azsharite_reactor_console);
+    RegisterGameObjectAI(go_azshara_talrendis_charge);
     RegisterCreatureAI(npc_stone_cold_miner);
     RegisterCreatureAI(npc_ice_cold_sable_drake);
     RegisterCreatureAI(npc_azshara_trial_of_fire);

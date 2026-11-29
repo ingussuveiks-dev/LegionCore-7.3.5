@@ -1,0 +1,9 @@
+# Rigged to Blow (14476) un Push the Button! (14477)
+
+Trīs sākotnējiem lādiņiem `197344/197345/197346` Legion datos nav event skriptu `22494/22497/22498`. Sākotnējais Talrendis Marksman brīdinājums ir `BroadcastText` 36656. Iepriekš pārskatītajā Legion ierakstā redzams brīdinājums, torņa sprādziens pēc pogas nospiešanas un abas Gorek replikas. Brīdinājuma precīzais brīdis un sarga maršruts ir rekonstruēti no kvesta apraksta un sākotnējiem sargu novietojumiem. [Iepriekšējais Legion video audits](azshara-goblin-detonator-2026-11-27.md) · [Kvests un sarga reakcija](https://warcraft.wiki.gg/wiki/Rigged_to_Blow)
+
+Pēc otrā atšķirīgā lādiņa parastās ieskaites skatu torņa sargs izsauc brīdinājumu un zemes sargs pārvietojas uz aizmugurējo posteni. Lādiņus pieņem un uzskaita parastais Goober ceļš. Pēc detonatora ieskaites pieci sākotnējie torņa tēli izpilda Legion sprādzienu vizuālās burvestības `69118`, `69122`, `69119` un `69120`. Poga saglabā esošo slēdzeni, ieskaiti un Gorek repliku secību.
+
+Izolētajā native pārbaudē ielādējās pieci torņa tēli un brīdinājums. Trīs parastās lādiņu lietošanas pabeidza mērķi, zonde apstiprināja sarga kustību tieši pēc otrā un nekādu kustību bez kvesta. Detonatora paketes, vecs pabeigts ieraksts bez ieskaites, divu spēlētāju lietošana pēc slēdzenes atjaunošanas un viena reāla atlīdzības izvēle arī izdevās. Klientā vēl jāapstiprina sarga maršruta un brīdinājuma attēlojums, torņa efekta secība un dūmu ilgums. [Native zonde](../../tools/tests/AzsharaDetonatorNative.cpp)
+
+Kanoniskais serveris ar `E433181FCB8828A4BEA29CFDA7D10D3F28BAEE14EDF56439996E3AFDEB320AC9` sasniedza gatavību un korekti apstājās. Migrācija `CECCA140E2EA712DF936DEAF42F85457EC0CDC7D` ir `RELEASED`. Pārbaudīti trīs objektu skripti, 36656 un faktisko saišu ievades bibliotēka. Native un kanoniskajās pārbaudēs nav jaunu avāriju, DBErrors vai servera brīdinājumu.

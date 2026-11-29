@@ -18,7 +18,7 @@ constexpr uint64 DetonatorSpawn = 181401;
 constexpr uint32 Box = 184856;
 constexpr uint64 BoxSpawn = 181402;
 
-void LoadInputs()
+void LoadInputs(bool towerScene)
 {
     auto rows = WorldDatabase.Query(
 #include "NativeAzsharaDetonator.inc"
@@ -51,14 +51,26 @@ void LoadInputs()
         quest->LoadQuestObjective(objectives->Fetch());
         quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
     }
+    if (towerScene)
+    {
+        auto charges = WorldDatabase.Query("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+            "FROM quest_objectives WHERE QuestID=14476 ORDER BY StorageIndex");
+        Require(charges && charges->GetRowCount() == 3, "The three original arming objectives are required");
+        auto* arming = quests[ArmingQuest];
+        do
+            arming->LoadQuestObjective(charges->Fetch());
+        while (charges->NextRow());
+        arming->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
+    }
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(250498,98559) OR id=36662");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(181401,181402,34634)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(184856,196870,197344)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
+        "WHERE guid IN(250498,98559,98074,98058,98078,98079,98081,98083,98085) OR id=36662");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(181401,181402,34634,34635,34637)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(184856,196870,197344,197345,197346)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest=14477");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=14477");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36662,36785)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36660,36662,36785)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
@@ -109,7 +121,45 @@ void Use(LootPlayer& player, GameObject& object)
     player.GetSession()->HandleGameObjectUse(packet);
 }
 
-void Run(bool baseline)
+void CheckTowerScene(Map& map, LootPlayer& player)
+{
+    using Actors = std::array<std::pair<uint32, uint32>, 5>;
+    constexpr Actors bunnies{{{98078, 69118}, {98079, 69122}, {98081, 69119}, {98083, 69120}, {98085, 69120}}};
+    for (auto const& actor : bunnies)
+        Require(LoadCreature(map, 36654, actor.first).InSamePhase(&player) && sSpellMgr->GetSpellInfo(actor.second),
+            "An original tower visual actor or spell is unavailable");
+
+    auto& runner = LoadCreature(map, 36660, 98058);
+    Require(LoadCreature(map, 36660, 98074).InSamePhase(&player) && sCreatureTextMgr->TextExist(36660, 4),
+        "The lookout must have the recovered warning");
+    auto& first = LoadObject(map, 197344, 34634);
+    auto& second = LoadObject(map, 197345, 34635);
+    auto& third = LoadObject(map, 197346, 34637);
+    auto arm = [&](GameObject& charge)
+    {
+        Move(player, charge.GetPosition());
+        charge.Use(&player);
+    };
+    arm(first);
+    Require(runner.GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE,
+        "A player without the quest triggered a shared guard response");
+    auto quest = sQuestDataStore->GetQuestTemplate(ArmingQuest);
+    player.AddQuestAndCheckCompletion(quest, nullptr);
+    arm(first);
+    Require(player.GetQuestObjectiveData(ArmingQuest, 197344) == 1 &&
+        runner.GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE,
+        "The first charge needs a native receipt before a warning is possible");
+    arm(second);
+    Require(player.GetQuestObjectiveData(ArmingQuest, 197345) == 1 &&
+        runner.GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE,
+        "Arming the second distinct charge did not dispatch the real runner");
+    arm(third);
+    Require(player.GetQuestStatus(ArmingQuest) == QUEST_STATUS_COMPLETE && player.GetQuestObjectiveData(ArmingQuest, 197346) == 1,
+        "The three built-in object credits no longer complete Rigged to Blow");
+    std::cout << "PASS three native goober uses, second-charge runner, original lookout and tower spell actors\n";
+}
+
+void Run(bool baseline, bool towerScene)
 {
     GameTime::UpdateGameTimers();
     Map map(1, 300, 0, DIFFICULTY_NONE);
@@ -125,6 +175,11 @@ void Run(bool baseline)
     accept.QuestID = DetonationQuest;
     session->HandleQuestGiverAcceptQuest(accept);
     Require(player.GetQuestStatus(DetonationQuest) == QUEST_STATUS_NONE, "Smooks bypassed Rigged to Blow");
+    if (towerScene)
+    {
+        CheckTowerScene(map, player);
+        Move(player, smooks.GetPosition());
+    }
     player.SetRewardedQuest(ArmingQuest);
     session->HandleQuestGiverAcceptQuest(accept);
     if (baseline)
@@ -256,8 +311,9 @@ int main(int argc, char** argv)
         Require(!CharacterDatabase.Open() && CharacterDatabase.PrepareStatements(), "Private character pool failed");
         HashMapHolder<Player>::SetSize(128);
         HashMapHolder<GameObject>::SetSize(128);
-        LoadInputs();
-        Run(sConfigMgr->GetBoolDefault("NativeAzsharaDetonator.ExpectBroken", false));
+        bool towerScene = sConfigMgr->GetBoolDefault("NativeAzsharaDetonator.TowerScene", false);
+        LoadInputs(towerScene);
+        Run(sConfigMgr->GetBoolDefault("NativeAzsharaDetonator.ExpectBroken", false), towerScene);
         CharacterDatabase.Close();
         LoginDatabase.Close();
         HotfixDatabase.Close();
