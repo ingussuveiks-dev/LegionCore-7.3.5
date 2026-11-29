@@ -28,6 +28,7 @@ npc_wizzlecrank_shredder
 EndContentData */
 
 #include "ConditionMgr.h"
+#include "GossipDef.h"
 #include "ObjectAccessor.h"
 #include "QuestData.h"
 #include "QuestObjectScope.h"
@@ -446,6 +447,84 @@ class spell_barrens_delivery_sweeper : public SpellScript
 
 namespace
 {
+constexpr uint32 ClubFooteQuest = 14034;
+constexpr uint32 FooteMenu = 10556;
+constexpr uint32 FooteSpawn = 87316;
+constexpr uint32 FooteKnockout = 58951;
+constexpr uint32 ShipSchematics = 46827;
+constexpr int32 FooteKnockoutDuration = 60000;
+
+class npc_club_foote : public SmartAI
+{
+public:
+    explicit npc_club_foote(Creature* creature) : SmartAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        if (menu != FooteMenu || option > 1)
+        {
+            SmartAI::sGossipSelect(player, menu, option);
+            return;
+        }
+
+        if (!player || !player->IsAlive() || !me->IsAlive() ||
+            me->GetDBTableGUIDLow() != FooteSpawn || me->GetMapId() != 1 ||
+            player->GetNPCIfCanInteractWith(me->GetGUID(), UNIT_NPC_FLAG_GOSSIP) != me ||
+            player->GetQuestStatus(ClubFooteQuest) != QUEST_STATUS_INCOMPLETE ||
+            player->HasItemCount(ShipSchematics, 1, true))
+            return;
+
+        GossipMenu const& shown = player->PlayerTalkClass->GetGossipMenu();
+        if (shown.GetMenuId() != menu || !shown.GetItem(option))
+            return;
+
+        if (option == 0)
+        {
+            RestoreStanceAfterKnockout();
+            if (me->HasAura(FooteKnockout) ||
+                !me->AddAura(FooteKnockout, me, nullptr, 1, FooteKnockoutDuration, FooteKnockoutDuration))
+                return;
+
+            _standState = me->getStandState();
+            _knockedOut = true;
+            me->SetStandState(UNIT_STAND_STATE_DEAD);
+            // The original SmartAI rows play the player's emote and notify Sashya.
+            SmartAI::sGossipSelect(player, menu, option);
+        }
+        else if (!_knockedOut || !me->HasAura(FooteKnockout, me->GetGUID()) || !player->AddItem(ShipSchematics, 1))
+            return;
+
+        player->PlayerTalkClass->ClearMenus();
+        player->PlayerTalkClass->SendCloseGossip();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        RestoreStanceAfterKnockout();
+        SmartAI::UpdateAI(diff);
+    }
+
+    void JustRespawned() override
+    {
+        RestoreStanceAfterKnockout();
+        SmartAI::JustRespawned();
+    }
+
+private:
+    void RestoreStanceAfterKnockout()
+    {
+        if (!_knockedOut || me->HasAura(FooteKnockout))
+            return;
+
+        _knockedOut = false;
+        if (me->getStandState() == UNIT_STAND_STATE_DEAD)
+            me->SetStandState(_standState);
+    }
+
+    uint8 _standState = UNIT_STAND_STATE_STAND;
+    bool _knockedOut = false;
+};
+
 constexpr uint32 CentaurDefenseQuest = 13995;
 constexpr uint32 GorgalSpawn = 87547;
 constexpr uint32 KolkarWrangler = 3272;
@@ -614,6 +693,7 @@ void AddSC_the_barrens()
     new npc_wizzlecrank_shredder();
     RegisterCreatureAI(npc_barrens_rocco_delivery);
     RegisterCreatureAI(npc_barrens_delivery_kodo);
+    RegisterCreatureAI(npc_club_foote);
     RegisterCreatureAI(npc_gorgal_centaur_defense);
     new condition_barrens_delivery_rider();
     new player_barrens_delivery_recovery();
