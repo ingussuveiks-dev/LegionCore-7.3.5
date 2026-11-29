@@ -698,7 +698,7 @@ if($KodoRoundup){
 }
 if($QuestArrival){
  $probeSource = "$PSScriptRoot/QuestArrivalNative.cpp"
- [IO.File]::WriteAllText("$out/NativeQuestArrival.inc",$query+' " WHERE ID IN(25621,25622,28635,28636) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeQuestArrival.inc",$query+' " WHERE ID IN(25621,25622,25925,25930,25931,28635,28636) ORDER BY ID"')
 }
 if($OrgrimmarGatekeeper){$probeSource = "$PSScriptRoot/OrgrimmarGatekeeperNative.cpp"}
 if($HandMeDowns){

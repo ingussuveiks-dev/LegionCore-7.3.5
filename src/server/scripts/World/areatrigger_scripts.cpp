@@ -605,6 +605,7 @@ public:
         switch (trigger->ID)
         {
             case 5881: questId = 25621; break; // Field Test: Gnomecorder
+            case 5940: questId = 25930; break; // Ascending the Vale
             case 6571: questId = 28635; break; // A Haunting in Hillsbrad
             default: return false;
         }
