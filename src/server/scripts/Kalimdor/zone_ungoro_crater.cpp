@@ -27,10 +27,66 @@ EndScriptData */
 EndContentData */
 
 #include "ScriptMgr.h"
-#include "ScriptedCreature.h"
-#include "ScriptedEscortAI.h"
-#include "ScriptedFollowerAI.h"
+#include "Creature.h"
+#include "Item.h"
+#include "Player.h"
+#include "SpellScript.h"
+
+namespace
+{
+constexpr uint32 CarriedOnTheWaves = 24686;
+constexpr uint32 GarlsNet = 50441;
+constexpr uint32 BloodpetalSeedCreature = 38202;
+constexpr uint32 BloodpetalSeed = 50253;
+constexpr uint32 CreateSeed = 71353;
+
+class spell_garls_net : public SpellScript
+{
+    PrepareSpellScript(spell_garls_net);
+
+    bool Validate(SpellInfo const* spell) override
+    {
+        SpellEffectInfo const* capture = spell->GetEffect(EFFECT_0);
+        if (!capture || capture->Effect != SPELL_EFFECT_DUMMY || !ValidateSpellInfo({CreateSeed}))
+            return false;
+        SpellEffectInfo const* creation = sSpellMgr->GetSpellInfo(CreateSeed)->GetEffect(EFFECT_0);
+        return creation && creation->Effect == SPELL_EFFECT_CREATE_ITEM && creation->ItemType == BloodpetalSeed;
+    }
+
+    void CollectSeed(SpellEffIndex /*effect*/)
+    {
+        Item* net = GetCastItem();
+        Player* player = GetCaster()->ToPlayer();
+        Creature* seed = GetHitCreature();
+        if (!net || net->GetEntry() != GarlsNet || !player || !player->IsAlive() ||
+            !seed || seed->GetEntry() != BloodpetalSeedCreature || !seed->GetDBTableGUIDLow() ||
+            seed->GetMapId() != 1 || seed->GetZoneId() != 490 || !seed->IsInWorld() || !seed->IsAlive() ||
+            seed->IsDespawn() || !seed->IsInMap(player) || !seed->InSamePhase(player) ||
+            player->GetQuestStatus(CarriedOnTheWaves) != QUEST_STATUS_INCOMPLETE ||
+            player->FindQuestSlot(CarriedOnTheWaves) >= MAX_QUEST_LOG_SIZE || !player->HasQuestForItem(BloodpetalSeed))
+            return;
+
+        ItemPosCountVec destination;
+        InventoryResult const result = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, BloodpetalSeed, 1);
+        if (result != EQUIP_ERR_OK)
+        {
+            player->SendEquipError(result, nullptr, nullptr, BloodpetalSeed);
+            return;
+        }
+
+        uint32 const before = player->GetItemCount(BloodpetalSeed);
+        if (seed->CastSpell(player, CreateSeed, true) == SPELL_CAST_OK && player->GetItemCount(BloodpetalSeed) > before)
+            seed->DespawnOrUnsummon();
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_garls_net::CollectSeed, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+}
 
 void AddSC_ungoro_crater()
 {
+    RegisterSpellScript(spell_garls_net);
 }
