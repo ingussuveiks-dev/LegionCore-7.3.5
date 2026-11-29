@@ -29,6 +29,8 @@ go_demon_portal
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "ObjectAccessor.h"
+#include "QuestObjectScope.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
@@ -38,8 +40,10 @@ enum DyingKodo
     SAY_SMEED_HOME                  = 0,
 
     QUEST_KODO                      = 5561,
+    ITEM_KODO_KOMBOBULATOR          = 13892,
 
     NPC_SMEED                       = 11596,
+    SPAWN_SMEED                     = 173285,
     NPC_AGED_KODO                   = 4700,
     NPC_DYING_KODO                  = 4701,
     NPC_ANCIENT_KODO                = 4702,
@@ -57,55 +61,151 @@ class npc_aged_dying_ancient_kodo : public CreatureScript
 public:
     npc_aged_dying_ancient_kodo() : CreatureScript("npc_aged_dying_ancient_kodo") { }
 
-    bool OnGossipHello(Player* player, Creature* creature)
-    {
-        if (player->HasAura(SPELL_KODO_KOMBO_PLAYER_BUFF) && creature->HasAura(SPELL_KODO_KOMBO_DESPAWN_BUFF))
-        {
-            player->TalkedToCreature(creature->GetEntry(), ObjectGuid::Empty);
-            player->RemoveAurasDueToSpell(SPELL_KODO_KOMBO_PLAYER_BUFF);
-        }
-
-        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
-        return true;
-    }
-
     struct npc_aged_dying_ancient_kodoAI : public ScriptedAI
     {
         npc_aged_dying_ancient_kodoAI(Creature* creature) : ScriptedAI(creature) {}
 
-        void MoveInLineOfSight(Unit* who)
+        void Reset() override
         {
-            if (who->GetEntry() == NPC_SMEED && me->IsWithinDistInMap(who, 10.0f) && !me->HasAura(SPELL_KODO_KOMBO_GOSSIP))
-            {
-                me->GetMotionMaster()->Clear();
-                DoCast(me, SPELL_KODO_KOMBO_GOSSIP, true);
-                if (Creature* smeed = who->ToCreature())
-                    smeed->AI()->Talk(SAY_SMEED_HOME);
-            }
+            if (_attempt && !_delivered)
+                RestoreWildKodo();
+            else if (me->GetEntry() != NPC_TAMED_KODO)
+                ClearEscort();
         }
 
-        void SpellHit(Unit* caster, SpellInfo const* spell)
+        void UpdateAI(uint32 diff) override
         {
-            if (spell->Id == SPELL_KODO_KOMBO_ITEM)
-            {
-                if (!(caster->HasAura(SPELL_KODO_KOMBO_PLAYER_BUFF) || me->HasAura(SPELL_KODO_KOMBO_DESPAWN_BUFF))
-                    && (me->GetEntry() == NPC_AGED_KODO || me->GetEntry() == NPC_DYING_KODO || me->GetEntry() == NPC_ANCIENT_KODO))
-                {
-                    caster->CastSpell(caster, SPELL_KODO_KOMBO_PLAYER_BUFF, true);
-                    DoCast(me, SPELL_KODO_KOMBO_DESPAWN_BUFF, true);
-
-                    me->UpdateEntry(NPC_TAMED_KODO);
-                    me->GetMotionMaster()->MoveFollow(caster, PET_FOLLOW_DIST, me->GetFollowAngle());
-                }
-            }
-            else if (spell->Id == SPELL_KODO_KOMBO_GOSSIP)
-            {
-                me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                me->DespawnOrUnsummon(60000);
-            }
+            if (!_attempt)
+                ScriptedAI::UpdateAI(diff);
+            else if (!_delivered && !FindTamer())
+                RestoreWildKodo();
         }
+
+        void JustDied(Unit*) override { ClearEscort(); }
+
+        void MoveInLineOfSight(Unit* who) override
+        {
+            auto smeed = who->ToCreature();
+            if (_smeed || !smeed || smeed->GetEntry() != NPC_SMEED || smeed->GetDBTableGUIDLow() != SPAWN_SMEED ||
+                !smeed->IsAlive() || !me->IsWithinDistInMap(smeed, 10.0f) || !FindTamer())
+                return;
+
+            DoCast(me, SPELL_KODO_KOMBO_GOSSIP, true);
+            if (!me->HasAura(SPELL_KODO_KOMBO_GOSSIP))
+                return;
+
+            _smeed = smeed->GetGUID();
+            me->GetMotionMaster()->Clear();
+            me->GetMotionMaster()->MoveIdle();
+            me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+            smeed->AI()->Talk(SAY_SMEED_HOME, _tamer);
+        }
+
+        void SpellHit(Unit* caster, SpellInfo const* spell) override
+        {
+            Player* player = caster ? caster->ToPlayer() : nullptr;
+            uint32 entry = me->GetEntry();
+            if (spell->Id != SPELL_KODO_KOMBO_ITEM || !player || !me->IsAlive() || !player->IsAlive() ||
+                me->GetMapId() != 1 || me->GetZoneId() != 405 ||
+                (entry != NPC_AGED_KODO && entry != NPC_DYING_KODO && entry != NPC_ANCIENT_KODO) ||
+                player->GetQuestStatus(QUEST_KODO) != QUEST_STATUS_INCOMPLETE ||
+                player->GetQuestObjectiveData(QUEST_KODO, NPC_TAMED_KODO) >= 3 ||
+                !player->HasItemCount(ITEM_KODO_KOMBOBULATOR, 1, false) ||
+                player->HasAura(SPELL_KODO_KOMBO_PLAYER_BUFF) || me->HasAura(SPELL_KODO_KOMBO_DESPAWN_BUFF))
+                return;
+
+            auto attempt = player->GetQuestCancellationReceipt(QUEST_KODO);
+            if (!attempt || !me->UpdateEntry(NPC_TAMED_KODO))
+                return;
+
+            _wildEntry = entry;
+            _tamer = player->GetGUID();
+            _attempt = std::move(attempt);
+            me->CombatStop(true);
+            me->DeleteThreatList();
+            DoCast(me, SPELL_KODO_KOMBO_DESPAWN_BUFF, true);
+            DoCast(player, SPELL_KODO_KOMBO_PLAYER_BUFF, true);
+            if (!FindTamer())
+            {
+                RestoreWildKodo();
+                return;
+            }
+            me->setActive(true);
+            me->GetMotionMaster()->MoveFollow(player, PET_FOLLOW_DIST, me->GetFollowAngle());
+        }
+
+        bool Inspect(Player& player)
+        {
+            if (_delivered || FindTamer() != &player || !me->HasAura(SPELL_KODO_KOMBO_GOSSIP) ||
+                !me->IsWithinDistInMap(&player, INTERACTION_DISTANCE))
+                return false;
+            auto smeed = ObjectAccessor::GetCreature(*me, _smeed);
+            if (!smeed || !smeed->IsAlive() || !me->IsWithinDistInMap(smeed, 10.0f))
+                return false;
+
+            int32 const before = player.GetQuestObjectiveData(QUEST_KODO, NPC_TAMED_KODO);
+            player.TalkedToCreature(NPC_TAMED_KODO, me->GetGUID());
+            if (player.GetQuestObjectiveData(QUEST_KODO, NPC_TAMED_KODO) <= before)
+                return false;
+
+            _delivered = true;
+            player.RemoveAurasDueToSpell(SPELL_KODO_KOMBO_PLAYER_BUFF, me->GetGUID());
+            me->DespawnOrUnsummon(60000);
+            return true;
+        }
+
+    private:
+        Player* FindTamer() const
+        {
+            if (!_attempt || _attempt->load(std::memory_order_acquire) ||
+                me->GetEntry() != NPC_TAMED_KODO || !me->HasAura(SPELL_KODO_KOMBO_DESPAWN_BUFF))
+                return nullptr;
+            auto player = ObjectAccessor::GetPlayer(*me, _tamer);
+            if (!player || !player->IsAlive() || !me->InSamePhase(player) ||
+                player->GetQuestStatus(QUEST_KODO) != QUEST_STATUS_INCOMPLETE ||
+                !player->GetAura(SPELL_KODO_KOMBO_PLAYER_BUFF, me->GetGUID()))
+                return nullptr;
+            return player;
+        }
+
+        void ClearEscort()
+        {
+            if (Player* player = ObjectAccessor::GetPlayer(*me, _tamer))
+                player->RemoveAurasDueToSpell(SPELL_KODO_KOMBO_PLAYER_BUFF, me->GetGUID());
+            _attempt.reset();
+            _tamer.Clear();
+            _smeed.Clear();
+            _wildEntry = 0;
+            _delivered = false;
+        }
+
+        void RestoreWildKodo()
+        {
+            uint32 const entry = _wildEntry;
+            ClearEscort();
+            me->RemoveAurasDueToSpell(SPELL_KODO_KOMBO_GOSSIP);
+            me->RemoveAurasDueToSpell(SPELL_KODO_KOMBO_DESPAWN_BUFF);
+            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+            me->setActive(false);
+            if (entry && me->IsAlive() && me->UpdateEntry(entry))
+                me->GetMotionMaster()->MoveTargetedHome();
+        }
+
+        std::shared_ptr<QuestCancellationReceipt const> _attempt;
+        ObjectGuid _tamer;
+        ObjectGuid _smeed;
+        uint32 _wildEntry = 0;
+        bool _delivered = false;
     };
-    
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        auto ai = CAST_AI(npc_aged_dying_ancient_kodoAI, creature->AI());
+        if (ai && ai->Inspect(*player))
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+        return true;
+    }
+
     CreatureAI* GetAI(Creature* creature) const
     {
         return new npc_aged_dying_ancient_kodoAI(creature);
