@@ -1,13 +1,169 @@
 #include "ScriptMgr.h"
+#include "AgamandExtraction.h"
+#include "GossipDef.h"
 #include "MotionMaster.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SmartAI.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
 
 namespace
 {
+    struct npc_agamand_extraction_malia : SmartAI
+    {
+        explicit npc_agamand_extraction_malia(Creature* creature) : SmartAI(creature) { }
+
+        void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+        {
+            using namespace AgamandExtraction;
+            if (menu != Menu || option != 0)
+            {
+                SmartAI::sGossipSelect(player, menu, option);
+                return;
+            }
+
+            if (_participant || me->GetMapId() != 0 || me->GetDBTableGUIDLow() != MaliaSpawn ||
+                !player || !player->IsAlive() || !NeedsExtraction(*player) ||
+                player->GetNPCIfCanInteractWith(me->GetGUID(), UNIT_NPC_FLAG_GOSSIP) != me ||
+                !player->IsWithinLOSInMap(me))
+                return;
+
+            GossipMenu const& shown = player->PlayerTalkClass->GetGossipMenu();
+            if (shown.GetMenuId() != menu || !shown.GetItem(option))
+                return;
+
+            _attempt = player->GetQuestCancellationReceipt(QuestId);
+            if (!_attempt || _attempt->load())
+                return;
+            _participant = player->GetGUID();
+            _remaining = 80000;
+            SmartAI::sGossipSelect(player, menu, option);
+            if (!HasEscortState(SMART_ESCORT_ESCORTING))
+            {
+                ResetSelection();
+                me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+            }
+        }
+
+        ObjectGuid GetGUID(int32 id) override
+        {
+            if (id != AgamandExtraction::QuestId)
+                return SmartAI::GetGUID(id);
+            Player* player = GetParticipant();
+            return player && AgamandExtraction::NeedsExtraction(*player) ? player->GetGUID() : ObjectGuid::Empty;
+        }
+
+        void UpdateLifecycle(uint32 diff) override
+        {
+            if (_participant)
+            {
+                if (!GetParticipant() || diff >= _remaining)
+                {
+                    ResetSelection();
+                    StopPath();
+                    EnterEvadeMode();
+                    return;
+                }
+                _remaining -= diff;
+            }
+        }
+
+        void JustRespawned() override
+        {
+            ResetSelection();
+            SmartAI::JustRespawned();
+        }
+
+        void JustReachedHome() override
+        {
+            SmartAI::JustReachedHome();
+            if (!_participant)
+                me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        }
+
+    private:
+        Player* GetParticipant() const
+        {
+            Player* player = _attempt && !_attempt->load() ? ObjectAccessor::GetPlayer(*me, _participant) : nullptr;
+            if (!player || !player->IsAlive() || !me->InSamePhase(player) || !me->IsWithinDistInMap(player, 65.0f))
+                return nullptr;
+            QuestStatus const status = player->GetQuestStatus(AgamandExtraction::QuestId);
+            return status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE ? player : nullptr;
+        }
+
+        void ResetSelection()
+        {
+            _participant.Clear();
+            _attempt.reset();
+            GetScript()->CancelPendingActions();
+        }
+
+        ObjectGuid _participant;
+        std::shared_ptr<QuestCancellationReceipt const> _attempt;
+        uint32 _remaining = 0;
+    };
+
+    struct npc_agamand_extraction_spirit : SmartAI
+    {
+        explicit npc_agamand_extraction_spirit(Creature* creature) : SmartAI(creature) { }
+
+        void UpdateAI(uint32 diff) override
+        {
+            if (!AgamandExtraction::GetOwner(*me))
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+            SmartAI::UpdateAI(diff);
+        }
+    };
+
+    struct npc_agamand_extraction_shadow : SmartAI
+    {
+        explicit npc_agamand_extraction_shadow(Creature* creature) : SmartAI(creature) { }
+
+        void IsSummonedBy(Unit* summoner) override
+        {
+            SmartAI::IsSummonedBy(summoner);
+            if (Player* owner = AgamandExtraction::GetOwner(*me))
+                AttackStart(owner);
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            if (!AgamandExtraction::GetOwner(*me))
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+            SmartAI::UpdateAI(diff);
+        }
+
+        bool CanAIAttack(Unit const* target) const override
+        {
+            return target && target->IsAlive() && AgamandExtraction::IsParticipant(*me,
+                target->GetCharmerOrOwnerPlayerOrPlayerItself());
+        }
+
+        void AttackStart(Unit* target) override
+        {
+            if (CanAIAttack(target))
+                SmartAI::AttackStart(target);
+        }
+
+        void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType type) override
+        {
+            if (!CanAIAttack(attacker))
+            {
+                damage = 0;
+                return;
+            }
+            SmartAI::DamageTaken(attacker, damage, type);
+        }
+    };
+
     constexpr uint32 RecruitmentQuest = 26800;
     constexpr uint32 Darnell = 49337;
     constexpr uint32 ScarletCorpse = 49340;
@@ -242,6 +398,9 @@ class spell_summon_darnel_q26800 : public AuraScript
 
 void AddSC_tirisfal_glades()
 {
+    RegisterCreatureAI(npc_agamand_extraction_malia);
+    RegisterCreatureAI(npc_agamand_extraction_spirit);
+    RegisterCreatureAI(npc_agamand_extraction_shadow);
     RegisterCreatureAI(npc_darnel_q26800);
     RegisterCreatureAI(npc_scarlet_corpse_q26800);
     RegisterCreatureAI(npc_deathguard_saltain);

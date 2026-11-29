@@ -24,6 +24,8 @@
 #include "CellImpl.h"
 #include "Corpse.h"
 #include "DisableMgr.h"
+#include "AgamandExtraction.h"
+#include "CreatureAI.h"
 #include "Dozercism.h"
 #include "DynamicTree.h"
 #include "GridInfo.h"
@@ -4369,6 +4371,23 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* extractionOwner = nullptr;
+    if (GetId() == 0 && (entry == AgamandExtraction::Spirit || entry == AgamandExtraction::Shadow) &&
+        sObjectMgr->GetScriptId(entry == AgamandExtraction::Spirit ? "npc_agamand_extraction_spirit" : "npc_agamand_extraction_shadow"))
+    {
+        using namespace AgamandExtraction;
+        auto* source = summoner ? summoner->ToCreature() : nullptr;
+        if (!source || source->GetMap() != this || spellId)
+            return nullptr;
+
+        if (entry == Spirit && source->GetEntry() == Malia && source->GetDBTableGUIDLow() == MaliaSpawn && source->IsAIEnabled)
+            extractionOwner = ObjectAccessor::GetPlayer(*source, source->AI()->GetGUID(QuestId));
+        else if (entry == Shadow && source->GetEntry() == Spirit)
+            extractionOwner = AgamandExtraction::GetOwner(*source);
+        if (!extractionOwner || !NeedsExtraction(*extractionOwner))
+            return nullptr;
+    }
+
     Player* fableRider = nullptr;
     if (spellId == WolfKodoFable::SummonWolf)
     {
@@ -4979,6 +4998,20 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     {
         delete summon;
         return nullptr;
+    }
+    if (extractionOwner)
+    {
+        if (entry == AgamandExtraction::Spirit)
+            extractionOwner->BindQuestObject(AgamandExtraction::QuestId, summon, false);
+
+        // Publish the viewers together with the summon.
+        if (Group* group = extractionOwner->GetGroup())
+            group->BroadcastWorker([&](Player* member)
+            {
+                if (member && AgamandExtraction::NeedsExtraction(*member) && member->IsInMap(extractionOwner) &&
+                    member->InSamePhase(extractionOwner) && member->IsAtGroupRewardDistance(summoner))
+                    summon->AddPlayerInPersonnalVisibilityList(member->GetGUID());
+            });
     }
     // Keep the miner and his spell-summoned cart personal while retaining combat with the cavern.
     if (minerOwner)
