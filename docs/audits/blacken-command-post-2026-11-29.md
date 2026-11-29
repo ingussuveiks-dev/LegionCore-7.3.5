@@ -1,0 +1,11 @@
+# Blacken the Skies (24430)
+
+Legion kartes ieraksts `267564` rāda komandpunkta mērķi `36906` pie `2694, -3882`. Tur esošie septiņi `36654` tēli izmanto to pašu veidni kā Talrendis tornis un cita ēka. Vecā SmartAI ieskaites rinda pieņēma trāpījumu jebkurā no šiem tēliem. Native pārbaudē īsta bumba no Valormok Wind Rider piešķīra komandpunkta ieskaiti, trāpot Talrendis tornim. [Iepriekšējais SmartAI audits](early-smartai-ten-by-ten-06-2026-11-29.md)
+
+Ieskaiti piešķir `Bomb Explosion` trāpījums kādā no septiņiem sākotnējiem komandpunkta novietojumiem. Saņēmējs tiek noteikts no faktiskā Valormok Wind Rider pilota. Grupai piemēro esošo native ieskaites attālumu. Katra trāpītā tēla SmartAI turpina atskaņot vietējo sprādzienu, nodot ziņu blakus esošajiem tēliem un tos novākt. Abi kvesta mērķi paliek atsevišķi.
+
+Zonde sāka ar `Grounded Wind Rider` parasto spell-click paketi, iekāpa `36793` transportlīdzeklī ar `Vehicle` 549 un izpildīja tā `69435` Bomb Toss. Labotajā variantā torņa trāpījums deva 0, komandpunkta trāpījums deva 1 un atkārtots trāpījums ieskaiti nepalielināja. Pēc sešiem īstiem Glaive Thrower nāves notikumiem kvests bija pabeigts. Zonde pati pārvietoja transportlīdzekli uz metiena pozīcijām. Spēles stūrēšana, darbību josla, audio un lidojuma animācija paliek klienta pārbaude. [Native zonde](../../tools/tests/BlackenTheSkiesNative.cpp)
+
+Agrīnajā zondē nepareizs pārbaudes tabulas kolonnas nosaukums un trūkstoša `ItemSparse` ielāde izraisīja tikai zondes diagnostiku. Pēc to sakārtošanas sākotnējais un labotais variants pārbaudīti bez jauniem `DBErrors`, brīdinājumiem vai avāriju failiem. Lokālais diagnostikas arhīvs saglabā abu variantu izvadi un failu kontrolsummas. [Diagnostikas arhīvs](../../build-extractors/bin/Release/fixed/2026-11-29-azshara-blacken-command-post/manifest.json)
+
+Darba Release serveris `5AE124C08648B0B1230D682C2D4CFBCEBAF8AB78402108598786F09B0DA4AA2A` ielādēja skriptu un migrāciju `AE48890DE9E806817BA864D256BFF52941EDF131`. Darba datubāzē migrācija ir `RELEASED` un visi četri SmartAI efekta ķēdes ieraksti atbilst pārbaudītajai kopijai. Serveris sasniedza gatavību un korekti noslēdzās bez jaunas avārijas, brīdinājuma vai `DBErrors` ieraksta.

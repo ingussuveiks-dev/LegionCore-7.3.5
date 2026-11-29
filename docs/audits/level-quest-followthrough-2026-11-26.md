@@ -74,3 +74,7 @@ Turpinājumā `24920` serverī pārbaudīta pacelšanās ar īsto sikspārni, 6/
 `24972` Vital Intelligence pats izsniedz vienu `2885` dokumentu no Sarvis pirms nodošanas Simmer. Neizsekotais `1667` laupījuma ieraksts nav prasība šajā piegādes kvestā. `29482` Transmutation Master prasa Alchemy `475` un četrus `72104` transmutācijas materiālus, lai gan kvestam ir zems nominālais minimums.
 
 `2499` Oakenscowl atkal ir atrodams Teldrassil. `29401/29412` Blown Away atjaunoti 38 balonu novietojumi, un svešs spēlētājs nevar iztukšot balonu. Servera pārbaudē savākti prasītie priekšmeti un pārbaudīta to izņemšana pēc atmešanas. [Novietojumu un laupījuma audits](low-level-world-spawns-2026-11-27.md)
+
+## 29. novembra atvērto gadījumu iznākums
+
+Darba serverī uzlikti un native pārbaudēs pārbaudīti `14300` desmit secīgo viļņu skaitītāji, `14476` sarga reakcija, `14477` torņa sprādziena izsaukums, `14063` Tony grupas ieskaite un `24430` īstā komandpunkta ieskaite. Lietotāja apstiprinātie `37474` un `31554` piedāvājumi arī ir darba datos un izgāja servera pieņemšanas un nodošanas pārbaudes. Faktiskā izspēle klientā joprojām jāapstiprina. [Trial of Fire](trial-of-fire-2026-11-29.md) · [Talrendis tornis](talrendis-tower-scene-2026-11-29.md) · [Mutiny](mutiny-summoner-credit-2026-11-29.md) · [Blacken the Skies](blacken-command-post-2026-11-29.md) · [Petu apmācības piedāvājumi](custom-pet-tutorial-offers-2026-11-29.md)

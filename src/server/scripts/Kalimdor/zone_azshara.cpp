@@ -1495,6 +1495,35 @@ void ShowTalrendisTowerBlast(GameObject& button, Player const& player)
             actor->CastSpell(actor, blast->second, true);
     }
 }
+
+struct npc_azshara_blacken_blast : SmartAI
+{
+    explicit npc_azshara_blacken_blast(Creature* creature) : SmartAI(creature) { }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        constexpr uint32 BlackenTheSkies = 24430;
+        constexpr uint32 CommandPostCredit = 36906;
+        constexpr uint32 BombExplosion = 69370;
+        constexpr uint32 ValormokWindRider = 36793;
+        // These placements surround the Command Post objective shown on the Legion quest map.
+        // The same creature template also marks the Talrendis tower and another building.
+        constexpr std::array<uint64, 7> CommandPostActors{97950, 97951, 97952, 97956, 97958, 97959, 97985};
+        if (spell && spell->Id == BombExplosion && caster && me->GetMapId() == 1 &&
+            std::find(CommandPostActors.begin(), CommandPostActors.end(), me->GetDBTableGUIDLow()) != CommandPostActors.end())
+        {
+            Player* pilot = caster->GetCharmerOrOwnerPlayerOrPlayerItself();
+            Unit* rider = pilot ? pilot->GetVehicleBase() : nullptr;
+            if (rider && rider->GetEntry() == ValormokWindRider && (caster == rider || caster == pilot) &&
+                pilot->GetQuestStatus(BlackenTheSkies) == QUEST_STATUS_INCOMPLETE &&
+                !pilot->GetQuestObjectiveData(BlackenTheSkies, CommandPostCredit))
+                pilot->RewardPlayerAndGroupAtEvent(CommandPostCredit, pilot);
+        }
+
+        SmartAI::SpellHit(caster, spell);
+    }
+};
+
 constexpr uint64 DetonatorSpawn = 181401;
 constexpr uint32 Gorek = 36662;
 constexpr uint64 GorekSpawn = 3101072;
@@ -1708,6 +1737,7 @@ void AddSC_azshara()
     RegisterCreatureAI(npc_stone_cold_miner);
     RegisterCreatureAI(npc_ice_cold_sable_drake);
     RegisterCreatureAI(npc_azshara_trial_of_fire);
+    RegisterCreatureAI(npc_azshara_blacken_blast);
     RegisterSpellScript(spell_azshara_trial_fire_fizzle);
     RegisterAuraScript(spell_azshara_trial_fire_dancing);
     RegisterSpellScript(spell_stone_cold_lugging);
