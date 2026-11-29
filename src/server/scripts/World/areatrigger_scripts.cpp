@@ -38,6 +38,7 @@ EndContentData */
 #include "AreaTriggerAI.h"
 #include "GameTime.h"
 #include "InstanceScript.h"
+#include "QuestData.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 
@@ -593,6 +594,43 @@ class at_medivh_flame_wreath : public AreaTriggerScript
     }
 };
 
+class at_quest_arrival : public AreaTriggerScript
+{
+public:
+    at_quest_arrival() : AreaTriggerScript("at_quest_arrival") { }
+
+    bool OnTrigger(Player* player, AreaTriggerEntry const* trigger, bool enter) override
+    {
+        uint32 questId;
+        switch (trigger->ID)
+        {
+            case 5881: questId = 25621; break; // Field Test: Gnomecorder
+            case 6571: questId = 28635; break; // A Haunting in Hillsbrad
+            default: return false;
+        }
+        if (!enter || !player->IsAlive() || !player->IsInAreaTriggerRadius(trigger) ||
+            player->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(questId) >= MAX_QUEST_LOG_SIZE)
+            return true;
+
+        auto quest = sQuestDataStore->GetQuestTemplate(questId);
+        if (!quest || quest->GetObjectives().size() != 1)
+            return true;
+        auto const& objective = quest->GetObjectives().front();
+        if (objective.Type != QUEST_OBJECTIVE_AREATRIGGER || objective.ObjectID != -1)
+            return true;
+
+        if (!player->HasQuestObjectiveComplete(quest, objective))
+            player->SetQuestObjectiveData(quest, &objective, 1);
+        if (player->CanCompleteQuest(questId))
+        {
+            player->CompleteQuest(questId);
+            if (player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
+                player->SendQuestComplete(quest);
+        }
+        return true;
+    }
+};
+
 void AddSC_areatrigger_scripts()
 {
     new AreaTrigger_at_coilfang_waterfall();
@@ -608,4 +646,5 @@ void AddSC_areatrigger_scripts()
     new areatrigger_at_dinner_party();
     new areatrigger_skorpyron_scorpid_swarm();
     new at_medivh_flame_wreath();
+    new at_quest_arrival();
 }
