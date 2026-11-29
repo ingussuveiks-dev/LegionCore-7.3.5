@@ -931,6 +931,24 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
         return;
     }
 
+    // Overheating is self-range, but effect 1 addresses the worker pushing
+    // this core's cart. Resolve that actual actor before the nearby search.
+    if (m_spellInfo->Id == 68380 && effIndex == EFFECT_1 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY &&
+        m_caster->GetMapId() == 1 && m_caster->GetEntry() == 36105)
+    {
+        auto* core = m_caster->ToTempSummon();
+        Unit* vehicle = m_caster->GetVehicleBase();
+        auto* cart = vehicle && vehicle->GetEntry() == 393410 ? vehicle->ToTempSummon() : nullptr;
+        Unit* summoner = cart ? cart->GetSummoner() : nullptr;
+        Creature* worker = summoner ? summoner->ToCreature() : nullptr;
+        if (core && cart && core->GetSummonerGUID() == cart->GetGUID() && worker && worker->GetEntry() == 36958 &&
+            worker->GetDBTableGUIDLow() == 98279 && worker->IsAlive() && worker->IsWithinDistInMap(core, 12.0f))
+        {
+            AddUnitTarget(worker, effMask, true, false);
+            return;
+        }
+    }
+
     float range = 0.0f;
     switch (targetType.GetCheckType())
     {

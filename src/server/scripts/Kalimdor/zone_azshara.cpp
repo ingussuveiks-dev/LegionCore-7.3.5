@@ -30,7 +30,9 @@ EndContentData */
 #include "Creature.h"
 #include "CreatureTextMgr.h"
 #include "ConditionMgr.h"
+#include "DynamicTree.h"
 #include "GameObject.h"
+#include "GameObjectAI.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "Item.h"
@@ -42,10 +44,352 @@ EndContentData */
 #include "SmartAI.h"
 #include "SpellAuras.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "Vehicle.h"
 
 namespace
 {
+constexpr uint32 CoreDelivery = 14310;
+constexpr uint32 CoreDeliveryCredit = 36096;
+constexpr uint32 ReactorConsoleSpawn = 34713;
+constexpr uint32 ReactorEvent = 22314;
+constexpr uint32 CoreWorker = 36958;
+constexpr uint32 CoreWorkerSpawn = 98279;
+constexpr uint32 CoreCart = 393410;
+constexpr uint32 AzshariteCore = 36105;
+constexpr uint32 Fireliminator = 49132;
+constexpr uint32 Extinguish = 68283;
+constexpr uint32 Overheating = 68380;
+constexpr uint32 CosmeticFire = 52855;
+Position const CoreRailStart{2546.94f, -5796.91f, 77.2754f};
+Position const CoreRailEnd{2650.93f, -6101.66f, 100.98f};
+
+bool NeedsCoreDelivery(Player const& player)
+{
+    return player.IsInWorld() && player.GetQuestStatus(CoreDelivery) == QUEST_STATUS_INCOMPLETE &&
+        player.FindQuestSlot(CoreDelivery) < MAX_QUEST_LOG_SIZE &&
+        !player.GetQuestObjectiveData(CoreDelivery, CoreDeliveryCredit) &&
+        player.HasItemCount(Fireliminator);
+}
+
+// This reactor has one shared physical worker. Keep its current quest
+// attempt and cart together so nearby players or a later use cannot finish it.
+struct npc_azsharite_core_worker : SmartAI
+{
+    explicit npc_azsharite_core_worker(Creature* creature) : SmartAI(creature) { }
+
+    bool CanBegin() const
+    {
+        return !_owner && me->GetMapId() == 1 && me->GetDBTableGUIDLow() == CoreWorkerSpawn &&
+            me->IsAlive() && !me->IsDespawn() && !me->isInCombat();
+    }
+
+    void Begin(Player& owner)
+    {
+        if (!CanBegin() || !NeedsCoreDelivery(owner) || !owner.IsAlive() || !me->InSamePhase(&owner))
+            return;
+
+        auto attempt = owner.GetQuestCancellationReceipt(CoreDelivery);
+        if (!attempt || attempt->load())
+            return;
+
+        TempSummon* cart = me->SummonCreature(CoreCart, CoreRailStart, TEMPSUMMON_TIMED_DESPAWN, 305000);
+        if (!cart)
+            return;
+
+        _owner = owner.GetGUID();
+        _attempt = std::move(attempt);
+        _cart = cart->GetGUID();
+        _boardingTime = 5000;
+        _remainingTime = 300000;
+        _awayTime = 0;
+    }
+
+    void MovementInform(uint32 type, uint32 point) override;
+    void UpdateAI(uint32 diff) override;
+    void CartArrived(Creature& cart);
+    void ExtinguishCore(Unit* caster);
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        if (spell && spell->Id == Extinguish)
+        {
+            ExtinguishCore(caster);
+            return;
+        }
+        SmartAI::SpellHit(caster, spell);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        ClearDelivery();
+        SmartAI::JustDied(killer);
+    }
+
+private:
+    Player* GetOwner() const
+    {
+        Player* owner = _attempt && !_attempt->load() ? ObjectAccessor::GetPlayer(*me, _owner) : nullptr;
+        return owner && owner->IsAlive() && NeedsCoreDelivery(*owner) && me->InSamePhase(owner) ? owner : nullptr;
+    }
+
+    Creature* GetCart() const
+    {
+        Creature* cart = _cart ? me->GetMap()->GetCreature(_cart) : nullptr;
+        return cart && cart->IsInWorld() && !cart->IsDespawn() ? cart : nullptr;
+    }
+
+    static Creature* GetCore(Creature const& cart)
+    {
+        Vehicle const* vehicle = cart.GetVehicleKit();
+        Unit* passenger = vehicle ? vehicle->GetPassenger(0) : nullptr;
+        TempSummon* core = passenger ? passenger->ToTempSummon() : nullptr;
+        return core && core->GetEntry() == AzshariteCore && core->GetSummonerGUID() == cart.GetGUID() ? core : nullptr;
+    }
+
+    void ClearDelivery()
+    {
+        if (Creature* cart = GetCart())
+            cart->DespawnOrUnsummon();
+        _cart.Clear();
+        _owner.Clear();
+        _attempt.reset();
+        _workerArrived = false;
+        _cartArrived = false;
+        _warned = false;
+        me->RemoveAurasDueToSpell(CosmeticFire);
+    }
+
+    void EndDelivery()
+    {
+        ClearDelivery();
+        StopPath();
+        me->DespawnOrUnsummon(0, Seconds(1));
+    }
+
+    void Deliver(Creature& cart);
+
+    ObjectGuid _owner;
+    ObjectGuid _cart;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    uint32 _boardingTime = 0;
+    uint32 _remainingTime = 0;
+    uint32 _awayTime = 0;
+    bool _workerArrived = false;
+    bool _cartArrived = false;
+    bool _warned = false;
+};
+
+struct npc_azsharite_core_cart : SmartAI
+{
+    explicit npc_azsharite_core_cart(Creature* creature) : SmartAI(creature) { }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        bool const arrived = type == POINT_MOTION_TYPE && point == 16 &&
+            HasEscortState(SMART_ESCORT_ESCORTING) && GetScript()->GetPathId() == CoreCart &&
+            me->GetExactDist(CoreRailEnd) < 2.0f;
+        SmartAI::MovementInform(type, point);
+        if (arrived)
+            if (auto* worker = GetWorker())
+                worker->CartArrived(*me);
+    }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        SmartAI::SpellHit(caster, spell);
+        if (spell && spell->Id == Extinguish)
+            if (auto* worker = GetWorker())
+                worker->ExtinguishCore(caster);
+    }
+
+private:
+    npc_azsharite_core_worker* GetWorker() const
+    {
+        auto* summon = me->ToTempSummon();
+        Unit* owner = summon ? summon->GetSummoner() : nullptr;
+        return owner && owner->IsAIEnabled ? CAST_AI(npc_azsharite_core_worker, owner->GetAI()) : nullptr;
+    }
+};
+
+void npc_azsharite_core_worker::MovementInform(uint32 type, uint32 point)
+{
+    bool const onRoute = _owner && type == POINT_MOTION_TYPE && HasEscortState(SMART_ESCORT_ESCORTING) &&
+        GetScript()->GetPathId() == CoreWorker;
+    SmartAI::MovementInform(type, point);
+    if (!onRoute)
+        return;
+
+    if (point == 1)
+    {
+        Creature* cart = GetCart();
+        auto* ai = cart && cart->IsAIEnabled ? CAST_AI(npc_azsharite_core_cart, cart->AI()) : nullptr;
+        if (!ai || !ai->StartPath(false, CoreCart))
+            _remainingTime = 0;
+    }
+    else if (point == 17 && me->GetExactDist(CoreRailEnd) < 2.0f)
+    {
+        _workerArrived = true;
+        if (Creature* cart = GetCart())
+            Deliver(*cart);
+    }
+}
+
+void npc_azsharite_core_worker::CartArrived(Creature& cart)
+{
+    if (_cart != cart.GetGUID())
+        return;
+    _cartArrived = true;
+    Deliver(cart);
+}
+
+void npc_azsharite_core_worker::Deliver(Creature& cart)
+{
+    if (!_workerArrived || !_cartArrived)
+        return;
+
+    Creature* core = GetCore(cart);
+    if (Player* owner = GetOwner(); core && core->IsAlive() && owner && cart.IsWithinDistInMap(owner, 30.0f))
+    {
+        auto reward = [&cart](Player* member)
+        {
+            if (member && NeedsCoreDelivery(*member) && (member->IsAlive() || !member->GetCorpse()) &&
+                cart.IsInMap(member) && cart.InSamePhase(member) && member->IsAtGroupRewardDistance(&cart))
+                member->KilledMonsterCredit(CoreDeliveryCredit);
+        };
+        if (Group* group = owner->GetGroup())
+            group->BroadcastWorker(reward);
+        else
+            reward(owner);
+    }
+    // Defer cleanup to UpdateAI so the current waypoint callback can return
+    // before either actor's movement and vehicle are dismantled.
+}
+
+void npc_azsharite_core_worker::ExtinguishCore(Unit* caster)
+{
+    Player* player = caster ? caster->ToPlayer() : nullptr;
+    Player* owner = GetOwner();
+    Creature* cart = GetCart();
+    Creature* core = cart ? GetCore(*cart) : nullptr;
+    if (!player || !owner || !core || !core->IsAlive() || !player->IsAlive() ||
+        !player->HasItemCount(Fireliminator) || !cart->InSamePhase(player) ||
+        (player != owner && (!owner->GetGroup() || player->GetGroup() != owner->GetGroup())))
+        return;
+
+    if (!core->HasAura(Overheating))
+        return;
+
+    core->RemoveAurasDueToSpell(Overheating);
+    if (me->HasAura(CosmeticFire))
+        Talk(2);
+    me->RemoveAurasDueToSpell(CosmeticFire);
+}
+
+void npc_azsharite_core_worker::UpdateAI(uint32 diff)
+{
+    SmartAI::UpdateAI(diff);
+    if (!_owner)
+        return;
+
+    Player* owner = GetOwner();
+    Creature* cart = GetCart();
+    if (!owner || !cart || !cart->IsAlive() || diff >= _remainingTime || (_workerArrived && _cartArrived))
+    {
+        EndDelivery();
+        return;
+    }
+    _remainingTime -= diff;
+    _awayTime = me->IsWithinDistInMap(owner, 65.0f) || cart->IsWithinDistInMap(owner, 65.0f) ? 0 : _awayTime + diff;
+    if (_awayTime >= 12000)
+    {
+        EndDelivery();
+        return;
+    }
+
+    Creature* core = GetCore(*cart);
+    if (_boardingTime)
+    {
+        if (core && core->IsAlive())
+        {
+            _boardingTime = 0;
+            SetData(1, 1); // start the retained warning, speech and worker path
+        }
+        else if (diff >= _boardingTime)
+            EndDelivery();
+        else
+            _boardingTime -= diff;
+        return;
+    }
+
+    if (!core || !core->IsAlive() || core->IsDespawn())
+    {
+        EndDelivery();
+        return;
+    }
+    if (core->HasAura(Overheating) && !me->HasAura(CosmeticFire))
+    {
+        me->CastSpell(me, CosmeticFire, true);
+        if (cart->IsAIEnabled)
+            cart->AI()->Talk(0);
+    }
+    if (!_warned && core->GetHealthPct() <= 60.0f)
+    {
+        _warned = true;
+        if (cart->IsAIEnabled)
+            cart->AI()->Talk(1);
+    }
+}
+
+struct go_azsharite_reactor_console : GameObjectAI
+{
+    explicit go_azsharite_reactor_console(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipUse(Player* player) override
+    {
+        _user.Clear();
+        auto* worker = GetWorker();
+        if (!player || !player->IsAlive() || !NeedsCoreDelivery(*player) ||
+            !go->isSpawned() || go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !CanReachConsole(*player) ||
+            !worker || !worker->CanBegin())
+            return true;
+        _user = player->GetGUID();
+        return false;
+    }
+
+    void EventInform(uint32 eventId) override
+    {
+        if (eventId != ReactorEvent || !_user)
+            return;
+        Player* player = ObjectAccessor::GetPlayer(*go, _user);
+        _user.Clear();
+        if (auto* worker = GetWorker(); player && worker)
+            worker->Begin(*player);
+    }
+
+private:
+    bool CanReachConsole(Player const& player) const
+    {
+        // The lever's own model encloses the interaction point.
+        DynamicTreeCallback filter;
+        filter.filter = [console = go](GameObject const* obstruction) { return obstruction != console; };
+        Position const target = go->GetHitSpherePointFor(player.GetPosition());
+        return go->GetMap()->isInLineOfSight(player.GetPositionX(), player.GetPositionY(), player.GetPositionZ() + 2.0f,
+            target.GetPositionX(), target.GetPositionY(), target.GetPositionZ() + 2.0f,
+            player.GetPhases(), VMAP::ModelIgnoreFlags::Nothing, &filter, &player);
+    }
+
+    npc_azsharite_core_worker* GetWorker() const
+    {
+        Creature* worker = go->GetMapId() == 1 && go->GetDBTableGUIDLow() == ReactorConsoleSpawn ?
+            go->FindNearestCreature(CoreWorker, 30.0f) : nullptr;
+        return worker && worker->IsAIEnabled ? CAST_AI(npc_azsharite_core_worker, worker->AI()) : nullptr;
+    }
+
+    ObjectGuid _user;
+};
+
 constexpr uint32 RatExperiment = 14388;
 constexpr uint32 GormunganSpawn = 250495;
 constexpr uint32 GormunganMenu = 10780;
@@ -1065,6 +1409,9 @@ void AddSC_azshara()
     RegisterCreatureAI(npc_azsharite_rocketway_rat);
     RegisterCreatureAI(npc_hacking_arcane_construct);
     RegisterCreatureAI(npc_wings_of_steel);
+    RegisterCreatureAI(npc_azsharite_core_worker);
+    RegisterCreatureAI(npc_azsharite_core_cart);
+    RegisterGameObjectAI(go_azsharite_reactor_console);
     RegisterCreatureAI(npc_stone_cold_miner);
     RegisterCreatureAI(npc_ice_cold_sable_drake);
     RegisterSpellScript(spell_stone_cold_lugging);
