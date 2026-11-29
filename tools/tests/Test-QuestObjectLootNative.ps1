@@ -8,7 +8,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$IlgalarWard,[switch]$IlgalarWardBaseline,[switch]$AdericRepose,[switch]$KeelHarbor,[switch]$KeelHarborObserve,[switch]$EndgameGunship,[switch]$EndgameGunshipObserve,
       [switch]$ChallengerFires,[switch]$ChallengerFiresBaseline,[switch]$SkitteringSpiderling,[switch]$SkitteringSpiderlingBaseline,
       [switch]$Recruitment,[switch]$RecruitmentBaseline,[switch]$RitualMaterials,[switch]$RitualMaterialsBaseline,[switch]$Greymist,[switch]$Verog,[switch]$Ataeric,[switch]$AxisOfAwful,[switch]$RunawayShredder,[switch]$SurrenderOrElse,[switch]$IceCold,[switch]$WolfKodoFable,[switch]$ProtectingTheShipment,[switch]$CentaurDefense,[switch]$ClubFoote,[switch]$StoneCold,[switch]$AzshariteRat,[switch]$HackingConstruct,
-      [switch]$HuoOfferings,[switch]$HuoOfferingsBaseline,[switch]$SingingPools,[switch]$SingingPoolsBaseline,[switch]$SingingPoolsWaterBaseline,
+      [switch]$OrgrimmarGatekeeper,[switch]$HuoOfferings,[switch]$HuoOfferingsBaseline,[switch]$SingingPools,[switch]$SingingPoolsBaseline,[switch]$SingingPoolsWaterBaseline,
       [switch]$SingingPoolsReedsBaseline,[switch]$SingingPoolsRockBaseline,[switch]$SingingPoolsPearlBaseline,[switch]$SingingPoolsShuAdmissionBaseline,[switch]$SingingPoolsReflectionBaseline,[switch]$SingingPoolsCoaxBaseline,[switch]$SingingPoolsSpoutBaseline,[switch]$SingingPoolsCartBaseline,[switch]$SingingPoolsFarmBaseline,[switch]$SingingPoolsMalletBaseline,[switch]$SingingPoolsGongBaseline,[switch]$SingingPoolsWugouBaseline,[switch]$SingingPoolsScrollBaseline,[switch]$SingingPoolsBreezeSuppliesBaseline,[switch]$SingingPoolsFeFengBaseline,[switch]$SingingPoolsRuffianBaseline,[switch]$SingingPoolsWindEscortBaseline,[switch]$SingingPoolsZhaoBaseline,
       [switch]$ForestEttin,[switch]$ForestEttinBaseline,
       [switch]$KezanHotRod,[switch]$KezanHotRodBaseline,
@@ -64,6 +64,7 @@ if($ClubFoote){++$scopedProbes}
 if($StoneCold){++$scopedProbes}
 if($AzshariteRat){++$scopedProbes}
 if($HackingConstruct){++$scopedProbes}
+if($OrgrimmarGatekeeper){++$scopedProbes}
 if($RitualMaterials -and $RitualMaterialsBaseline){throw 'Select either the working Ritual Materials pickup or its original fixture'}
 if($HighestQuestPOI -or $VisionQuestPOI -or $LegacyQuestPOI -or $OslowQuestPOI -or $MoonkinQuestPOI -or $CameraQuestPOI){++$scopedProbes}
 if($EtchedNote){++$scopedProbes}
@@ -661,6 +662,7 @@ if($HackingConstruct){
  $probeSource = "$PSScriptRoot/HackingConstructNative.cpp"
  [IO.File]::WriteAllText("$out/NativeHackingConstruct.inc",$query+' " WHERE ID=14430"')
 }
+if($OrgrimmarGatekeeper){$probeSource = "$PSScriptRoot/OrgrimmarGatekeeperNative.cpp"}
 if($SwiftDiscipline -or $SwiftDisciplineBaseline){
  $probeSource = "$PSScriptRoot/SwiftDisciplineNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSwiftDisciplineQuest.inc",$query+' " WHERE ID=9066"')

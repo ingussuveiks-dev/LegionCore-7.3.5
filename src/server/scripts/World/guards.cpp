@@ -33,6 +33,7 @@ EndContentData */
 #include "ScriptedCreature.h"
 #include "GuardAI.h"
 #include "PerfumedGuardAnalysis.h"
+#include "SmartScript.h"
 
 enum GuardGeneric
 {
@@ -286,6 +287,42 @@ public:
     }
 };
 
+struct npc_orgrimmar_gatekeeper : GuardAI
+{
+    explicit npc_orgrimmar_gatekeeper(Creature* creature) : GuardAI(creature) { }
+
+    void InitializeAI() override
+    {
+        _combat.OnInitialize(me);
+        GuardAI::InitializeAI();
+    }
+
+    void Reset() override { _combat.OnReset(); }
+
+    void EnterCombat(Unit* attacker) override
+    {
+        _combat.ProcessEventsFor(SMART_EVENT_AGGRO, attacker);
+    }
+
+    void EnterEvadeMode() override
+    {
+        GuardAI::EnterEvadeMode();
+        if (me->IsAlive())
+            Reset();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        // This guard owns the authored Enrage and Cleave timers in SmartScript.
+        _combat.OnUpdate(diff);
+        if (UpdateVictim())
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    SmartScript _combat;
+};
+
 enum GuardShattrath
 {
     SPELL_BANISHED_SHATTRATH_A = 36642,
@@ -426,6 +463,7 @@ public:
 void AddSC_guards()
 {
     new guard_generic;
+    RegisterCreatureAI(npc_orgrimmar_gatekeeper);
     new guard_shattrath_aldor;
     new guard_shattrath_scryer;
 }

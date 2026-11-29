@@ -1,0 +1,19 @@
+# Orgrimmar Gatekeeper (35190)
+
+## Cēlonis un labojums
+
+- Sākotnējā audita pieņēmumu par saglabātu kaujas sākuma tekstu laboja dzīvās datubāzes pārbaude. Trūka abu `35190` dialoga grupu. Šablonā bija `AIName=SmartAI` un `ScriptName=guard_generic`. `FactorySelector` izvēlējās nosaukto sarga skriptu, tāpēc `35190` SmartAI kaujas notikumi netika izsaukti. Tēlam ir 16 novietojumi Azshara un nav tiešu kvestu sākuma, nodošanas vai nogalināšanas mērķa atsauču.
+- Jaunais šī sarga skripts paliek atvasināts no `GuardAI`. Tas saglabā sarga draudu redzamību, atgriešanos un zonas brīdinājumu pēc nāves, tostarp, ja pēdējo sitienu deva spēlētāja pets. Tas izpilda esošos `SmartScript` kaujas notikumus ar `40505` Cleave, saglabājot tuvuma un intervāla parametrus. Sadusmošanās slieksnis `30%` vienreiz iedarbina esošā `8599` izpildi. Native saistītā self-cast atkārtošana pēc pārejoša noraidījuma atliek emote līdz sekmīgai burvestības izpildei. Pārējiem `guard_generic` tēliem paliek sākotnējais skripts.
+- No vietējā TrinityCore `TDB_full_world_1210.26091_2026_09_09.sql` paņemta atsauce uz grupas `0` broadcast ID `35437`, `4921`, `2104` un grupas `1` broadcast ID `10677`. Katrs ID un tā tips salīdzināts ar vietējo Legion `26972` datu krātuvi un ielādēts native teksta pārvaldniekā. Jau aizpildītas lokālās dialoga grupas migrācija saglabā.
+
+## Pārbaude
+
+- `Test-QuestObjectLootNative.ps1 -OrgrimmarGatekeeper` ar vecajiem datiem ielādēja īstu sargu un pretinieku, sāka cīņu un atkārtoja abu dialogu trūkumu. Vecās datubāzes pārbaudei bija sagaidāma diagnostika par jaunā skripta piesaistes neesību. Pirmās testa sagataves avāriju izraisīja sesijas izveide bez izolētā `LoginDatabase` pūla. Pēc pūla ielādes abi salīdzinājuma skrējieni beidzās paredzētajā veidā. Četri ar avārijas laiku saistīti izolētās MariaDB brīdinājumi par pārtrauktiem savienojumiem ir arhivēti kopā ar pārbaudes diagnostiku.
+- Pēc migrācijas native teksta pārvaldnieks ielādēja visus četrus Legion ierakstus. Reālajā servera AI pārbaudīta kaujas sākuma teksta nosūtīšana, `40505` izsaukums tuvumā, `8599` izlaišana virs sliekšņa, noraidīts mēģinājums apdullināšanas laikā, sekmīgs mēģinājums ar emote pēc apdullināšanas beigām un vienreizēja sadusmošanās vienā cīņā. Pēc iziešanas no tās un nākamās cīņas sākuma notikumi kļuva pieejami atkārtoti. Kaujas sākuma teksta pārbaudei tikai sesijas pagaidu tabulā izmantota `100%` iespēja. Dzīvajā datubāzē tā paliek `30%`.
+- Native pārbaude apstiprināja `GuardAI` izvēli. Zonas brīdinājuma un peta īpašnieka ceļš pārskatīts mantotajā kodā. Faktiskais dialogs klientā, tā audio un redzamība dabiskā cīņā paliek atvērti. Labotās pārbaudes izejas kods bija `0` ar tukšu `stderr` un bez jauna avārijas faila, brīdinājuma vai `DBErrors.log` ieraksta.
+
+## Uzlikšana
+
+- Migrācija divreiz sekmīgi izpildīta izolētajā MariaDB. Gala saistīšanā apstiprinātas aktuālās `scripts.lib` un `game.lib` un šī sarga, kopīgā sarga un iepriekšējā Arcane Construct labojuma simboli. Kanoniskā `worldserver.exe` SHA-256 ir `E26C9FA61944ADE3A3C4F7A608B3BCAE69EF25186B2A71D62C6B21C8DEB98F28`.
+- Kanoniskais serveris sasniedza `ready` un pēc `server shutdown 0` noslēdzās ar kodu `0`. Migrācija `2026_11_29_04_orgrimmar_gatekeeper.sql` dzīvajā MariaDB ir `RELEASED` ar SHA-1 `677B320A1F0DDAAB0D9BF924B2A7A58D5DC9C23A`. Apstiprinātas abas dialoga grupas, seši kaujas ieraksti un iepriekšējā Arcane Construct migrācija. Jaunu starta brīdinājumu, avārijas failu un `DBErrors.log` ierakstu nebija. Izolētā MariaDB beidza darbu ar parasto izslēgšanu.
+- Vietējā `build-extractors/bin/Release/fixed/2026-11-29-orgrimmar-gatekeeper` arhīvā ir 140 faili ar pārbaudītām SHA-256 kontrolsummām. Izdzēsts 21 pagaidu fails, kopā 907 725 232 baiti. Saglabāta atcelšanas kopija `.codex/orgrimmar-gatekeeper-20261129/worldserver.previous.exe`. Pēc tīrīšanas pārbaudītas kanonisko izpildfailu un konfigurācijas kontrolsummas.
