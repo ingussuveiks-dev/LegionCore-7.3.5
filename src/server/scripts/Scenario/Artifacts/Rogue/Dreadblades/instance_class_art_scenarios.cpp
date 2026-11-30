@@ -13,6 +13,9 @@
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "GameObject.h"
+#include "MoveSplineInit.h"
+#include "MoveSpline.h"
+#include "SmartAI.h"
 #include "SmartScriptMgr.h"
 #include "VioletHoldBarrier.h"
 #include "bilaal_death.h"
@@ -24,6 +27,155 @@
 #include "../../Monk/Intro/hait_opening.h"
 #include "../../Monk/Intro/nine_czi_arrival.h"
 #include "../../Monk/Intro/nine_czi_rescue.h"
+
+struct npc_azuregos_aluneth_rift_ride : SmartAI
+{
+    explicit npc_azuregos_aluneth_rift_ride(Creature* creature) : SmartAI(creature) { }
+
+    void OnSpellClick(Unit* clicker) override
+    {
+        if (!IsRiftRide())
+        {
+            SmartAI::OnSpellClick(clicker);
+            return;
+        }
+
+        Player* player = clicker->ToPlayer();
+        Vehicle* vehicle = me->GetVehicleKit();
+        if (!_rider.IsEmpty() || !vehicle || vehicle->GetVehicleInfo()->ID != 4707 || vehicle->GetPassenger(0) ||
+            !Eligible(player) || player->GetVehicle() || !me->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) ||
+            !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !me->IsWithinLOSInMap(player))
+            return;
+
+        _rider = player->GetGUID();
+        _timeLeft = 5000;
+        player->EnterVehicle(me, 0, true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SmartAI::UpdateAI(diff);
+        if (_rider.IsEmpty())
+            return;
+
+        Unit* passenger = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(0) : nullptr;
+        Player* player = passenger && passenger->GetGUID() == _rider ? passenger->ToPlayer() : nullptr;
+        if (Eligible(player) && player->GetVehicleBase() == me)
+        {
+            if (!_flying && player->movespline->Finalized())
+            {
+                if (StartFlight(*player))
+                    return;
+                ResetRide(player);
+                return;
+            }
+            if (_flying && me->movespline->Finalized() && me->GetExactDist(&_landing) < 1.0f)
+            {
+                player->ExitVehicle();
+                _rider.Clear();
+                me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+                me->DespawnOrUnsummon(1500);
+                return;
+            }
+        }
+
+        if (diff >= _timeLeft || (_flying && (!player || !Eligible(player) || me->movespline->Finalized())))
+            ResetRide(player);
+        else
+            _timeLeft -= diff;
+    }
+
+    void CalcExitVehiclePos(Position& pos) override
+    {
+        if (!_rider.IsEmpty())
+            pos.Relocate(_flying && me->GetExactDist(&_landing) < 1.0f ? _landing : me->GetHomePosition());
+    }
+
+private:
+    bool IsRiftRide() const
+    {
+        auto const* summon = me->ToTempSummon();
+        return summon && me->GetMapId() == 1583 && me->GetEntry() == 104546 && me->HasPhaseId(6068) &&
+            summon->GetSummonerGUID().GetEntry() == 106747;
+    }
+
+    bool Eligible(Player const* player) const
+    {
+        if (!player || !player->IsInWorld() || !player->IsAlive() || player->IsBeingTeleported() ||
+            player->GetMap() != me->GetMap() || !me->InSamePhase(player) ||
+            player->getClass() != CLASS_MAGE || player->GetQuestStatus(42011) != QUEST_STATUS_INCOMPLETE)
+            return false;
+
+        Scenario const* scenario = sScenarioMgr->GetScenario(me->GetInstanceId());
+        return scenario && scenario->GetScenarioId() == 1101 && scenario->GetCurrentStep() == 4;
+    }
+
+    bool StartFlight(Player& rider)
+    {
+        // The original click destination is the far platform. Lift clear of
+        // both platform edges before crossing the open rift.
+        _landing.Relocate(4226.59f, 7140.15f, 265.112f, 4.2545f);
+        Map const& map = *me->GetMap();
+        auto const& phases = rider.GetPhases();
+        float const x = _landing.GetPositionX(), y = _landing.GetPositionY(), z = _landing.GetPositionZ();
+        float const floor = map.GetHeight(phases, x, y, z + 2.0f, true, 12.0f, nullptr, &rider);
+        if (std::abs(floor - z) > 4.0f)
+        {
+            TC_LOG_ERROR("scripts", "Aluneth Azuregos: Rift landing is unsupported in instance %u (height %.2f)",
+                me->GetInstanceId(), floor);
+            return false;
+        }
+        _landing.m_positionZ = floor + 0.1f;
+        float const startX = me->GetPositionX(), startY = me->GetPositionY(), startZ = me->GetPositionZ();
+        float const cruiseZ = std::max(startZ, _landing.GetPositionZ()) + 10.0f;
+        Movement::PointsArray const path{{startX, startY, startZ}, {startX, startY, cruiseZ},
+            {x, y, cruiseZ}, {x, y, _landing.GetPositionZ()}};
+        for (std::size_t i = 1; i < path.size(); ++i)
+            if (!map.isInLineOfSight(path[i - 1].x, path[i - 1].y, path[i - 1].z + 1.0f,
+                path[i].x, path[i].y, path[i].z + 1.0f, phases, VMAP::ModelIgnoreFlags::Nothing, nullptr, &rider))
+            {
+                TC_LOG_ERROR("scripts", "Aluneth Azuregos: Rift flight segment %u is obstructed in instance %u",
+                    uint32(i), me->GetInstanceId());
+                return false;
+            }
+
+        SetFly(true);
+        Movement::MoveSplineInit movement(*me);
+        movement.MovebyPath(path);
+        movement.SetFly();
+        movement.SetVelocity(24.0f);
+        movement.SetFacing(_landing.GetOrientation());
+        int32 const duration = movement.Launch();
+        if (duration <= 0)
+            return false;
+
+        _flying = true;
+        _timeLeft = uint32(duration) + 5000;
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        Talk(0, _rider);
+        DelayTalk(2500, 1, _rider);
+        TC_LOG_INFO("scripts", "Aluneth Azuregos: boarded the Rift flight in instance %u", me->GetInstanceId());
+        return true;
+    }
+
+    void ResetRide(Player* player)
+    {
+        if (player && player->GetVehicleBase() == me)
+            player->ExitVehicle();
+        if (_flying)
+            me->NearTeleportTo(me->GetHomePosition());
+
+        _rider.Clear();
+        _flying = false;
+        SetFly(false);
+        me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+    }
+
+    ObjectGuid _rider;
+    Position _landing;
+    uint32 _timeLeft = 0;
+    bool _flying = false;
+};
 
 //rogue dreadblades 1545
 struct instance_dreadblades : public InstanceScript
@@ -466,6 +618,7 @@ void AddSC_instance_class_art_scenarios()
     RegisterInstanceScript(instance_violethold_mage, 1494);
     RegisterCreatureAI(npc_violet_hold_forge_lift);
     RegisterInstanceScript(instance_priest_mage_nexus_art, 1583);
+    RegisterCreatureAI(npc_azuregos_aluneth_rift_ride);
     RegisterInstanceScript(instance_nightborne_sunwell, 1840);
     RegisterInstanceScript(instance_faronaar_mage, 1616);
     RegisterInstanceScript(instance_ruins_of_falanaar_feral, 1612);
