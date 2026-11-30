@@ -2554,6 +2554,15 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     if (Creature* target = itr->ToCreature())
                     {
+                        // A scripted SmartAI subclass can own this list even when its template has no AIName.
+                        if (e.GetTargetType() == SMART_TARGET_SELF && target == me && target->IsAIEnabled)
+                        {
+                            if (auto* ai = dynamic_cast<SmartAI*>(target->AI()); ai && ai->GetScript() == this)
+                            {
+                                ai->SetScript9(e, e.action.timedActionList.id, GetLastInvoker());
+                                continue;
+                            }
+                        }
                         if (IsSmart(target))
                             ENSURE_AI(SmartAI, target->AI())->SetScript9(e, e.action.timedActionList.id, GetLastInvoker());
                     }
