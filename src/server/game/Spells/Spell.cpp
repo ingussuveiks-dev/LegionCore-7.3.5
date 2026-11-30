@@ -83,6 +83,7 @@ extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 namespace
 {
 constexpr uint32 FistsOfFury = 113656;
+constexpr uint32 DestroyDefiledRelics = 68490;
 // The explicit enemy receives a dummy cast effect. The periodic auras
 // belong to the monk and select their own cone targets on each tick.
 constexpr uint32 FistsOfFuryEnemyEffect = 1u << EFFECT_0;
@@ -119,6 +120,7 @@ QuestAssembly const* FindQuestAssembly(uint32 spell)
     {
         {BloodcupBraid::Weave, BloodcupBraid::HairBraid, BloodcupBraid::Quest, 0},
         {SamophlangeManual::Assemble, SamophlangeManual::Cover, SamophlangeManual::Quest, SamophlangeManual::LegacyQuest},
+        {DestroyDefiledRelics, 49194, 14333, 0},
         {101988, 72043, 29506, 0}, // Moonberry Fizz from the Cocktail Shaker
         {101985, 72018, 29510, 0}, // Disenchant a Discarded Weapon
         {101863, 71971, 29515, 0}, // Make Prophetic Ink from the herbs
@@ -9026,7 +9028,8 @@ SpellCastResult Spell::CheckItems()
     if (!m_caster->IsPlayer())
         return SPELL_CAST_OK;
 
-    if (m_spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_ITEM_CHECK))
+    // Destroy Defiled Relics needs the five reagents in addition to its last-charge cast item.
+    if (m_spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_ITEM_CHECK) && m_spellInfo->Id != DestroyDefiledRelics)
         return SPELL_CAST_OK;
 
     auto caster = m_caster->ToPlayer();

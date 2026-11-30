@@ -151,7 +151,7 @@ void ReleaseSupply(LootPlayer& player, GameObject& chest)
     player.GetSession()->HandleLootRelease(packet);
 }
 
-bool TakeSupply(LootPlayer& player, Supply& chest, uint32 item)
+bool TakeSupply(LootPlayer& player, GameObject& chest, uint32 item)
 {
     Require(player.GetLootGUID() == chest.GetGUID() && chest.getLootState() == GO_ACTIVATED, "Eligible player never opened its native loot");
     WorldPackets::Loot::LootResponse response;

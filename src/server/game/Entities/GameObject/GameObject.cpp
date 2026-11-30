@@ -79,6 +79,9 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 26477; // Worn Chest in Ashenvale.
     if (object.GetEntry() == 195111 && object.GetMapId() == 1 && object.GetZoneId() == 331 && object.GetDBTableGUIDLow() == 36593)
         return 26478; // Oso's Chest in Ashenvale.
+    if (object.GetEntry() == 196395 && object.GetMapId() == 1 && object.GetZoneId() == 405 &&
+        object.GetAreaId() == 607 && object.GetDBTableGUIDLow())
+        return 14333; // Defiled Relics in the Valley of Spears.
     return 0;
 }
 
