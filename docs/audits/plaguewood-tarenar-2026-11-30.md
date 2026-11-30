@@ -1,0 +1,9 @@
+# Blind Fury un Guardians of Stratholme
+
+Fiona piedāvāja `27524`, bet Tarenar Sunstrike `45729` Plaguewood nebija novietots. Tāpēc nevarēja nodot Blind Fury, sākt vai nodot `27525`, izmantot Tarenar `27551` nodošanai vai saņemt viņa `27526` piedāvājumu. Atjaunots viens dzimtais NPC pie Stratholme ceļa. X/Y ir 7.3.5 kvesta POI `3131/-3397`, un Z 139,778 iegūts no izvilktās Plaguewood ainavas. Tarenar orientācija ir rekonstruēta. Esošie Fiona, abi sargi, Gidwin, kvesta nosacījumi un atlīdzības paliek spēkā.
+
+Abos vēsturiskajos ierakstos pārbaudītas visas attiecīgi 87 un 60 sekundes ar trīs sekunžu kadriem. Redzams ceļš no Fiona līdz Tarenar uz Plaguewood ceļa, nodošana un Guardians of Stratholme piedāvājums. Ierakstu audio, precīzs klienta būvējums un aktiera redzamība spēlētājam bez kvesta netika pārbaudīti. [Pirmais ieraksts](https://www.youtube.com/watch?v=Dz7fF5On3J8) · [Otrais ieraksts](https://www.youtube.com/watch?v=WIgATIrX_0k)
+
+`Test-QuestObjectLootNative.ps1 -PlaguewoodTarenar` 39. līmenī abām frakcijām pārbaudīja `27522` priekšnoteikumu, pieņemšanu no Fiona, nodošanu Tarenar, abu oriģinālo sargu faktisko nāvi, peta ieskaiti īpašniekam un `27525` atlīdzību. `27526` joprojām prasa atsevišķo Baroness’s Missive `27551`. Pārbaudītas Tarenar attiecību rindas. Vēstules atvēršana un Gidwin atbrīvošanas aina ir atsevišķs turpinājums. Agrīnā zonde nevarēja atrast augsta GUID aktierus, līdz inicializēja atbilstoša izmēra NPC reģistru.
+
+`2026_11_30_40_plaguewood_tarenar.sql` izolēti piemērots divreiz un darba MariaDB reģistrēts kā `RELEASED`. Darba serveris startēja un korekti beidza darbu ar kodu 0. Zondē un darba laidienā nav jaunu avāriju, DBErrors vai brīdinājumu. Izpildfailu kontrolsummas sakrita pirms un pēc datu migrācijas. Diagnostika ar kontrolsummām ir vietējā `build-extractors/bin/Release/fixed/2026-11-30-plaguewood-tarenar/`. Faktiskais klienta ceļš un grupas cīņa paliek pārbaudāmi.
