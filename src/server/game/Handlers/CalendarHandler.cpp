@@ -112,7 +112,18 @@ void WorldSession::HandleCalendarGetCalendar(WorldPackets::Calendar::CalendarGet
         packet.Events.push_back(eventInfo);
     }
 
-    VisitTowerMarkers(currTime, [&](auto const& marker, time_t, time_t) { packet.Events.push_back(marker); });
+    VisitTowerMarkers(currTime, [&](auto const& marker, time_t, time_t)
+    {
+        // A private event needs a status for the receiving character in the
+        // same calendar response. Keep this projection out of CalendarMgr.
+        WorldPackets::Calendar::CalendarSendCalendarInviteInfo invite;
+        invite.EventID = marker.EventID;
+        invite.InviteID = marker.EventID;
+        invite.InviterGuid = guid;
+        invite.Status = CALENDAR_STATUS_CONFIRMED;
+        packet.Invites.push_back(invite);
+        packet.Events.push_back(marker);
+    });
 
     for (auto const& boundInstances : _player->m_boundInstances)
     {
@@ -154,6 +165,13 @@ void WorldSession::HandleCalendarGetEvent(WorldPackets::Calendar::CalendarGetEve
             detail.EventName = marker.EventName;
             detail.Description = "The Mage Tower at Deliverance Point is available from " +
                 TowerCalendarTime(open) + " until " + TowerCalendarTime(close) + " (realm time).";
+            WorldPackets::Calendar::CalendarEventInviteInfo invite;
+            invite.Guid = _player->GetGUID();
+            invite.InviteID = marker.EventID;
+            invite.Level = _player->getLevel();
+            invite.Status = CALENDAR_STATUS_CONFIRMED;
+            invite.ResponseTime = marker.Date;
+            detail.Invites.push_back(invite);
             SendPacket(detail.Write());
             found = true;
         });
