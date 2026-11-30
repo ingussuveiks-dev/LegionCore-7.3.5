@@ -23,8 +23,84 @@ SDComment: Quest Support:8735
 SDCategory: Duskwood
 EndScriptData */
 
+#include "Creature.h"
+#include "Item.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellScript.h"
+#include "TemporarySummon.h"
+
+namespace
+{
+constexpr uint32 SoothingSpiritsQuest = 26777;
+constexpr uint32 HolyCenser = 60225;
+constexpr uint32 SummonIncenseCloud = 82194;
+constexpr uint32 SoothingIncense = 82198;
+constexpr uint32 ForlornSpirit = 43923;
+constexpr uint32 ForlornSpiritCredit = 43930;
+constexpr float IncenseRange = 10.0f;
+
+bool CanSootheSpirits(Player const* player)
+{
+    return player && player->IsAlive() && player->GetMapId() == 0 &&
+        player->GetQuestStatus(SoothingSpiritsQuest) == QUEST_STATUS_INCOMPLETE && player->HasItemCount(HolyCenser, 1);
+}
+
+Creature* FindForlornSpirit(WorldObject const& source, Player const& player)
+{
+    std::list<Creature*> spirits;
+    source.GetCreatureListWithEntryInGrid(spirits, ForlornSpirit, IncenseRange);
+    spirits.remove_if([&source, &player](Creature const* spirit)
+    {
+        return !spirit->IsAlive() || spirit->IsDespawn() || !spirit->GetDBTableGUIDLow() ||
+            !source.IsWithinDistInMap(spirit, IncenseRange) || !source.IsWithinLOSInMap(spirit) ||
+            !player.IsWithinDistInMap(spirit, IncenseRange) || !player.IsWithinLOSInMap(spirit);
+    });
+    spirits.sort([&source](Creature const* lhs, Creature const* rhs) { return source.GetDistanceOrder(lhs, rhs); });
+    return spirits.empty() ? nullptr : spirits.front();
+}
+
+class spell_duskwood_holy_censer : public SpellScript
+{
+    PrepareSpellScript(spell_duskwood_holy_censer);
+
+    SpellCastResult CheckCast()
+    {
+        Item const* item = GetCastItem();
+        Player const* player = GetCaster()->ToPlayer();
+        if (!item || item->GetEntry() != HolyCenser || !CanSootheSpirits(player))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        return FindForlornSpirit(*player, *player) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_duskwood_holy_censer::CheckCast);
+    }
+};
+
+struct npc_duskwood_incense_cloud : public ScriptedAI
+{
+    using ScriptedAI::ScriptedAI;
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!CanSootheSpirits(player) || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonIncenseCloud)
+            return;
+
+        Creature* spirit = FindForlornSpirit(*me, *player);
+        if (!spirit)
+            return;
+
+        me->CastSpell(me, SoothingIncense, true);
+        spirit->DespawnOrUnsummon();
+        player->KilledMonsterCredit(ForlornSpiritCredit);
+    }
+};
+}
 
 enum Yells
 {
@@ -139,4 +215,6 @@ void AddSC_duskwood()
 {
     new boss_twilight_corrupter();
     new at_twilight_grove();
+    RegisterCreatureAI(npc_duskwood_incense_cloud);
+    RegisterSpellScript(spell_duskwood_holy_censer);
 }
