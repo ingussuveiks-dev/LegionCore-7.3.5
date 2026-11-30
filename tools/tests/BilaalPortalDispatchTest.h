@@ -3,6 +3,8 @@ namespace Dispatch
 {
 #include "NativeEnums.inc"
 #include "CastFlags.inc"
+#include "ArrivalAction.inc"
+static_assert(PortalArrivalAction == SMART_ACTION_SET_INST_DATA64, "The SQL row must send the instance GUID");
 #undef TC_LOG_DEBUG
 #define TC_LOG_DEBUG(...) ((void)0)
 #define ENSURE_AI(type,ai) (ai)
@@ -73,7 +75,7 @@ void Check(bool mage){
   assert(actor.casts==1&&s.oldPortalAttempts==(result==SPELL_FAILED_BAD_TARGETS?0u:1u));assert(!t.portal.arrived);
   std::cout<<"COUNTERFACTUAL native cast/LINK: failed223908 aborts portal/cleanup; accepted/busy proceeds to controlled one-shot failed GO insertion with no retry.\n";
   actor.npcFlags=1;actor.fly=actor.gravity=true;actor.casts=0;s.oldPortalAttempts=0;cast.link=0;
-  SmartScriptHolder arrival;arrival.event_id=7;arrival.type=SMART_ACTION_SET_INST_DATA64;arrival.link=5;
+  SmartScriptHolder arrival;arrival.event_id=7;arrival.type=PortalArrivalAction;arrival.link=5;
   s.mEvents={reached,cast,flags,fly,arrival};t.map.failInsert=1;
   s.ProcessEventsFor(SMART_EVENT_WAYPOINT_REACHED,nullptr,2);assert(!actor.casts&&!t.portal.arrived);
   s.path=1;s.ProcessEventsFor(SMART_EVENT_WAYPOINT_REACHED,nullptr,1);assert(!actor.casts&&!t.portal.arrived);s.path=104546;

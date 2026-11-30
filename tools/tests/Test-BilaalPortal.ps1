@@ -22,6 +22,10 @@ function Block([string]$s,[string]$start){$a=$s.IndexOf($start);if($a -lt 0){thr
  [IO.File]::WriteAllText("$out/CastFlags.inc",(Block $s 'enum SmartCastFlags')+';')
  $enums='';foreach($name in @('SMART_EVENT','SMART_ACTION','SMARTAI_TARGETS','SmartScriptType','SmartEventFlags')){$enums+=(Block $s "enum $name`r`n")+';'}
  [IO.File]::WriteAllText("$out/NativeEnums.inc",$enums)
+ $migration=Get-Content "$repo/sql/updates/world/2026_11_30_30_aluneth_portal_waypoint_action.sql" -Raw
+ $arrivalAction=[regex]::Match($migration,'(?m)^SET action_type = (\d+)\s*$')
+ if(!$arrivalAction.Success){throw 'Missing database action for the Azuregos waypoint'}
+ [IO.File]::WriteAllText("$out/ArrivalAction.inc","constexpr uint32 PortalArrivalAction = $($arrivalAction.Groups[1].Value);")
  $vs=& "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
  $asan=if($AddressSanitizer){'/fsanitize=address /Zi'}else{''}
  [IO.File]::WriteAllText("$out/run.cmd","@echo off`ncall `"$vs/VC/Auxiliary/Build/vcvars64.bat`" >nul`ncd /d `"$out`"`ncl /nologo /EHsc /std:c++17 /W4 $asan /I`"$out`" `"$PSScriptRoot/BilaalPortalTest.cpp`" /Fe:test.exe /Fo:test.obj`nif errorlevel 1 exit /b 1`ntest.exe`nexit /b %errorlevel%`n")

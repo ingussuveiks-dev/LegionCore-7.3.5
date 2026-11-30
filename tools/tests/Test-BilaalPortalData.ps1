@@ -6,6 +6,8 @@ $ErrorActionPreference='Stop';$repo=[IO.Path]::GetFullPath("$PSScriptRoot/../.."
  $filters=[ordered]@{smart_scripts='entryorguid IN(104546,104902,106747,104502,106708)';creature_template='entry IN(104546,104902,106747)';instance_template='map=1583';waypoints='entry IN(104546,106747,10674700,10674701)';gameobject_template='entry=248553';conditions='SourceTypeOrReferenceId=22 AND SourceEntry IN(104546,104902,106747)'}
  $setup='SET SESSION group_concat_max_len=1048576;'
  foreach($t in $filters.Keys){$setup+="CREATE TEMPORARY TABLE saved_$t LIKE $t;INSERT INTO saved_$t SELECT * FROM $t WHERE $($filters[$t]);CREATE TEMPORARY TABLE $t LIKE saved_$t;INSERT INTO $t SELECT * FROM saved_$t;"}
+ # Reconstruct the template name that the historical World13 migration expects.
+ $setup+="UPDATE creature_template SET ScriptName='' WHERE entry=104546 AND AIName='SmartAI' AND ScriptName='npc_azuregos_aluneth_rift_ride';"
  $values=@();foreach($row in $native.rows){$cells=@();foreach($field in $native.fields){$v=$row.$field;if($v -is [string]){$cells+="'"+$v.Replace("'","''")+"'"}else{$cells+=[Convert]::ToString($v,[Globalization.CultureInfo]::InvariantCulture)}};$values+='('+($cells -join ',')+')'}
  $restore='DELETE FROM smart_scripts WHERE entryorguid=104546;INSERT INTO smart_scripts('+($native.fields -join ',')+') VALUES'+($values -join ',')+';'
  $setup+=$restore
@@ -28,7 +30,7 @@ $ErrorActionPreference='Stop';$repo=[IO.Path]::GetFullPath("$PSScriptRoot/../.."
  if($VerifyLive){
   $sha=[Security.Cryptography.SHA1]::Create();try{$hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(([IO.File]::ReadAllText((Resolve-Path $MigrationPath))).Replace("`r`n","`n")))).Replace('-','')}finally{$sha.Dispose()}
   $r=Query "SET SESSION TRANSACTION READ ONLY;SET SESSION group_concat_max_len=1048576;SELECT 'update',hash,state FROM updates WHERE name='2026_10_27_13_bilaal_portal_arrival.sql';SELECT 'graph',COUNT(*),SHA2(GROUP_CONCAT(CONCAT_WS('|',$fields) ORDER BY source_type,id SEPARATOR '\n'),256) FROM smart_scripts WHERE entryorguid=104546;"
-  if($r -notcontains "update`t$hash`tRELEASED" -or $r -notcontains "graph`t11`t83d195ce948f80d71ddbc824ab23a32b5c11fbb6ec7e476202e2701da1fcd571"){throw 'Live portal updater/graph differs'}
+  if($r -notcontains "update`t$hash`tRELEASED" -or $r -notcontains "graph`t11`t6137317566bda8a7cdc73e47d0a314e3f977e5f0488772ee94addbd70dd628d7"){throw 'Live portal updater/graph differs'}
  }
  'PASS six actual-schema TEMP tables, full31-field graphs, repeat and low aggregation limit,20 custom refusals; spellclick/timed list/earlier Azuregos/death graph/path/template/conditions preserved. No character or persistent writes.'
 }
