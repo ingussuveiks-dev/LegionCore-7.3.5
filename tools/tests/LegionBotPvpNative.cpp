@@ -31,13 +31,16 @@ void Port(Player& player, uint8 queueType, bool accepted)
     player.GetSession()->HandleBattleFieldPort(packet);
 }
 
-void CheckQueue(Map& map, bool arena, bool accept)
+enum class QueueOutcome { Accept, Decline, Expire };
+
+void CheckQueue(Map& map, bool arena, QueueOutcome outcome)
 {
     uint16 const type = arena ? BattlegroundTypeId::ArenaAll : BattlegroundTypeId::BattlegroundWarsongGulch;
     uint16 const concrete = arena ? BattlegroundTypeId::ArenaNagrandArena : type;
     uint32 const battlegroundMap = arena ? 1505 : 489;
     uint8 const join = arena ? JoinType::Arena2v2 : JoinType::None;
     uint32 const minimum = arena ? 2 : 10;
+    uint32 const caseID = (arena ? 3 : 0) + static_cast<uint32>(outcome);
     uint8 const queueType = GetBgQueueTypeIdByBgTypeID(type, join);
     PVPDifficultyEntry const* bracket = sDB2Manager.GetBattlegroundBracketByLevel(battlegroundMap, 110);
     Require(bracket && queueType != BattlegroundQueueTypeId::None, "Legion PvP bracket unavailable");
@@ -58,7 +61,8 @@ void CheckQueue(Map& map, bool arena, bool accept)
     bg.Initialize(&data);
     bg.SetBracket(bracket);
     bg.SetJoinType(join);
-    bg.SetInstanceID(arena ? 9996121 : 9996122);
+    bg.SetRandomTypeID(concrete);
+    bg.SetInstanceID(9996121 + caseID);
     bg.SetStatus(STATUS_WAIT_JOIN);
     sBattlegroundMgr->AddBattleground(bg.GetInstanceID(), concrete, &bg);
 
@@ -67,8 +71,12 @@ void CheckQueue(Map& map, bool arena, bool accept)
     for (uint32 i = 0; i < minimum * 2; ++i)
     {
         uint8 const race = i < minimum ? RACE_HUMAN : RACE_ORC;
-        auto player = std::make_unique<DungeonPlayer>(map, race, 300 + i);
+        auto player = std::make_unique<DungeonPlayer>(map, race, 300 + 24 * caseID + i);
         player->GetSession()->SetServerControlledPlayer();
+        player->SetPrimarySpecialization(SPEC_HUNTER_MARKSMAN);
+        player->SetUInt32Value(PLAYER_FIELD_CURRENT_SPEC_ID, SPEC_HUNTER_MARKSMAN);
+        player->SetFloatValue(UNIT_FIELD_MOD_CASTING_SPEED, 1.0f);
+        player->SetFloatValue(UNIT_FIELD_MOD_TIME_RATE, 1.0f);
         player->SetQueueRoleMask(bracket->RangeIndex, lfg::PLAYER_ROLE_DAMAGE);
         player->AddBattlegroundQueueId(queueType);
         groups.push_back(queue.AddGroup(player.get(), nullptr, type, bracket, join, false, false, {}, 0,
@@ -101,35 +109,63 @@ void CheckQueue(Map& map, bool arena, bool accept)
 
     Require(bg.GetInvitedCount(ALLIANCE) == minimum && bg.GetInvitedCount(HORDE) == minimum,
         "Native invite counters do not reflect both teams");
-    Port(*players.front(), queueType, accept);
-    queue.UpdateEvents(20);
-    GroupQueueInfo readback = {};
-    Require(!queue.GetPlayerGroupInfoData(requester, &readback) &&
-        players.front()->GetBattlegroundId() == (accept ? bg.GetInstanceID() : 0), "Native requester port or decline did not apply");
-    if (accept)
-        Require(players.front()->IsBeingTeleportedFar() && players.front()->GetTeleportDest().GetMapId() == battlegroundMap &&
-            players.front()->GetTeleportMap() == bg.GetBgMap() && players.front()->GetSession()->GetMap() == bg.GetBgMap(),
-            "Native requester port did not schedule the selected map transfer");
-
-    for (size_t i = 1; i < players.size(); ++i)
+    bool const accept = outcome == QueueOutcome::Accept;
+    if (outcome == QueueOutcome::Expire)
     {
-        Port(*players[i], queueType, accept);
+        uint32 const timeout = arena ? ARENA_INVITE_ACCEPT_WAIT_TIME : BG_INVITE_ACCEPT_WAIT_TIME;
+        queue.UpdateEvents(timeout - 1);
+        Require(bg.GetInvitedCount(ALLIANCE) == minimum && bg.GetInvitedCount(HORDE) == minimum,
+            "Native invite expired before the configured timeout");
         queue.UpdateEvents(20);
-        Require(!queue.GetPlayerGroupInfoData(players[i]->GetGUID(), &readback) &&
-            players[i]->GetBattlegroundId() == (accept ? bg.GetInstanceID() : 0), "Native filler port or decline did not apply");
+        queue.UpdateEvents(20);
+    }
+    else
+        for (auto const& player : players)
+        {
+            Port(*player, queueType, accept);
+            queue.UpdateEvents(20);
+        }
+
+    for (auto const& player : players)
+    {
+        GroupQueueInfo readback = {};
+        Require(!queue.GetPlayerGroupInfoData(player->GetGUID(), &readback) &&
+            player->GetBattlegroundId() == (accept ? bg.GetInstanceID() : 0), "Native invite outcome did not apply");
         if (accept)
-            Require(players[i]->IsBeingTeleportedFar() && players[i]->GetTeleportDest().GetMapId() == battlegroundMap &&
-                players[i]->GetTeleportMap() == bg.GetBgMap() && players[i]->GetSession()->GetMap() == bg.GetBgMap(),
-                "Native filler port did not schedule the selected map transfer");
+            Require(player->IsBeingTeleportedFar() && player->GetTeleportDest().GetMapId() == battlegroundMap &&
+                player->GetTeleportMap() == bg.GetBgMap() && player->GetSession()->GetMap() == bg.GetBgMap(),
+                "Native player port did not schedule the selected map transfer");
+        else
+            Require(player->GetBattlegroundQueueIndex(queueType) == PLAYER_MAX_BATTLEGROUND_QUEUES,
+                "Declined or expired invite left the player queue slot occupied");
     }
 
     if (!accept)
-        Require(!bg.GetInvitedCount(ALLIANCE) && !bg.GetInvitedCount(HORDE), "Decline left invited slots reserved");
+        Require(!bg.GetInvitedCount(ALLIANCE) && !bg.GetInvitedCount(HORDE), "Declined or expired invite left slots reserved");
+    else
+    {
+        Player& filler = *players[1];
+        WorldSessionPtr session(filler.GetSession(), [](WorldSession*) {});
+        g_legionBotSessions.emplace(filler.GetGUID(), session);
+        CompleteBotTransfers();
+        g_legionBotSessions.erase(filler.GetGUID());
+        Require(filler.IsInWorld() && !filler.IsBeingTeleportedFar() && filler.GetMap() == bg.GetBgMap() &&
+            bg.GetPlayers().count(filler.GetGUID()), "Managed bot dispatcher did not complete native instance admission");
+        RunOnBotMap(bg.GetBgMap(), [&]
+        {
+            bg.RemovePlayerAtLeave(filler.GetGUID(), false, false);
+            bg.GetBgMap()->RemovePlayerFromMap(&filler, false);
+        });
+        Require(!bg.GetPlayers().count(filler.GetGUID()) && !filler.GetBattlegroundId() &&
+            filler.GetBattlegroundQueueIndex(queueType) == PLAYER_MAX_BATTLEGROUND_QUEUES,
+            "Native leave retained the admitted filler or its queue slot");
+    }
     queue.KillAllDelayedEvents();
     for (auto& pool : queue.m_SelectionPools)
         pool.Init();
-    std::cout << "PASS " << (arena ? "2v2 skirmish" : "Warsong Gulch") << ' '
-        << minimum << '+' << minimum << (accept ? " native port" : " native decline and removal") << '\n';
+    char const* result = outcome == QueueOutcome::Expire ? " native invite timeout and removal" :
+        (accept ? " native port and managed admission" : " native decline and removal");
+    std::cout << "PASS " << (arena ? "2v2 skirmish" : "Warsong Gulch") << ' ' << minimum << '+' << minimum << result << '\n';
 }
 }
 
@@ -155,26 +191,24 @@ int main(int argc, char** argv)
         auto const* stage = std::getenv("LEGION_BOT_PVP_TEST_STAGE");
         Require(stage, "Native PvP test stage is missing");
         std::string_view const selected(stage);
+        sSpellMgr->LoadSpellProcEvents();
+        sSpellMgr->LoadSpellProcs();
+        sSpellMgr->LoadSpellPrcoCheck();
+        sSpellMgr->LoadSpellBonusess();
+        sSpellMgr->LoadSpellThreats();
         if (selected == "Queue")
         {
             Map map(0, 300, 0, DIFFICULTY_NONE);
             for (bool arena : { false, true })
-                for (bool accept : { false, true })
-                    CheckQueue(map, arena, accept);
+                for (QueueOutcome outcome : { QueueOutcome::Decline, QueueOutcome::Accept, QueueOutcome::Expire })
+                    CheckQueue(map, arena, outcome);
             map.UnloadAll();
+            sMapMgr->UnloadAll();
         }
-        else if (selected == "Combat" || selected == "Objectives")
-        {
-            sSpellMgr->LoadSpellProcEvents();
-            sSpellMgr->LoadSpellProcs();
-            sSpellMgr->LoadSpellPrcoCheck();
-            sSpellMgr->LoadSpellBonusess();
-            sSpellMgr->LoadSpellThreats();
-            if (selected == "Combat")
-                CheckCombat();
-            else
-                CheckObjectives();
-        }
+        else if (selected == "Combat")
+            CheckCombat();
+        else if (selected == "Objectives")
+            CheckObjectives();
         else
             Require(false, "Unknown native PvP test stage");
         CharacterDatabase.Close();
