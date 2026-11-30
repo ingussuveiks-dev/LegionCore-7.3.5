@@ -1256,6 +1256,16 @@ void Spell::EffectDummy(SpellEffIndex effIndex)
     if (!unitTarget && !gameObjTarget && !itemTarget)
         return;
 
+    if (m_spellInfo->Id == PirateAccuracy::FireImpact)
+    {
+        Player* player = PirateAccuracy::CannonRider(m_caster, true);
+        if (player && PirateAccuracy::GetCircleQuest(*player) && unitTarget && unitTarget->IsAlive() &&
+            PirateAccuracy::IsOwnRowboat(*unitTarget, *m_caster->GetVehicleBase()))
+            player->DealDamage(unitTarget, unitTarget->GetHealth(player), nullptr, SPELL_DIRECT_DAMAGE,
+                SPELL_SCHOOL_MASK_FIRE, m_spellInfo, false);
+        return;
+    }
+
     if (m_spellInfo->Id == WoodsEndCoffer::Retreat)
     {
         Player* player = m_originalCaster ? m_originalCaster->ToPlayer() : nullptr;

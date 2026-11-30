@@ -24525,6 +24525,20 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
         return;
 
     Unit* base = vehicle->GetBase();
+    if (PirateAccuracy::IsQuestVehicle(*base))
+    {
+        auto scope = base->GetQuestObjectScope().lock();
+        bool const owner = scope && IsPlayer() && GetGUID() == scope->Owner && (seatId == 0 || seatId == -1);
+        bool const cannon = scope && base->GetEntry() == PirateAccuracy::Boat && IsCreature() &&
+            GetQuestObjectScope().lock() == scope &&
+            ((GetEntry() == PirateAccuracy::FrostCannon && seatId == 1) || (GetEntry() == PirateAccuracy::FireCannon && seatId == 2));
+        if (base->IsQuestObjectExpired() || (!owner && !cannon))
+        {
+            base->RemoveAura(const_cast<AuraApplication*>(aurApp));
+            return;
+        }
+    }
+
     if (base->GetMapId() == 0 && base->HasQuestObjectScope() &&
         (base->GetEntry() == 42870 || base->GetEntry() == 42930 || base->GetEntry() == 42931 || base->GetEntry() == 42932))
     {
@@ -24717,7 +24731,9 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         return;
 
     Player* player = ToPlayer();
-    bool const pirateEjection = player && PirateAccuracy::FrostCannonRider(veh) == player;
+    ObjectGuid pirateBoat;
+    if (player && (PirateAccuracy::FrostCannonRider(veh) == player || PirateAccuracy::CannonRider(veh, true) == player))
+        pirateBoat = veh->GetVehicleBase()->GetGUID();
     m_vehicle->RemovePassenger(this);
 
     // If player is on mounted duel and exits the mount should immediately lose the duel
@@ -24815,12 +24831,12 @@ void Unit::_ExitVehicle(Position const* exitPosition)
 
     // A controlled cannon can be using PossessedAI when its passenger leaves.
     // Keep the seat receipt here and run the native jump after restoring the mover.
-    if (pirateEjection)
-        player->AddDelayedEvent(100, [player]()
+    if (pirateBoat)
+        player->AddDelayedEvent(100, [player, pirateBoat]()
         {
             if (player->IsInWorld() && player->IsAlive() && player->GetMapId() == PirateAccuracy::MapId &&
                 !player->GetSession()->PlayerLogout() && !player->IsBeingTeleported() && !player->GetVehicle() &&
-                player->GetExactDist(&PirateAccuracy::DockExit) > 3.0f)
+                !PirateAccuracy::HasLiveBoat(*player, pirateBoat) && player->GetExactDist(&PirateAccuracy::DockExit) > 3.0f)
                 player->CastSpell(player, PirateAccuracy::Eject, true);
         });
 }

@@ -47,6 +47,7 @@
 #include "TransportGroundPath.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PirateAccuracy.h"
 #include "PlayerDefines.h"
 #include "Scenario.h"
 #include "ScenarioMgr.h"
@@ -972,6 +973,11 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
             m_targets.SetDst(*mine);
         return;
     }
+
+    if (m_spellInfo->Id == PirateAccuracy::CircleLaunch && targetType.GetTarget() == TARGET_DEST_NEARBY_ENTRY &&
+        m_targets.HasDst())
+        if (Player* player = m_caster->ToPlayer(); player && PirateAccuracy::CanSwitchCannons(*player, *m_targets.GetDstPos()))
+            return; // A live handoff starts at the old boat's actual water position.
 
     // Overheating is self-range, but effect 1 addresses the worker pushing
     // this core's cart. Resolve that actual actor before the nearby search.

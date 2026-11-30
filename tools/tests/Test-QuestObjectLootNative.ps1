@@ -771,7 +771,7 @@ if($PlaguewoodRescue){
 }
 if($PirateAccuracy){
  $probeSource = "$PSScriptRoot/PirateAccuracyNative.cpp"
- [IO.File]::WriteAllText("$out/NativePirateAccuracy.inc",$query+' " WHERE ID IN(25515,25516,25532,25533,25542,25543) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativePirateAccuracy.inc",$query+' " WHERE ID IN(25515,25516,25532,25533,25542,25543,25561,25562,25585,25586) ORDER BY ID"')
 }
 if($EngineeringTurnIn){
  $probeSource = "$PSScriptRoot/EngineeringTurnInNative.cpp"

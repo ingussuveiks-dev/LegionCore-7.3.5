@@ -4525,17 +4525,27 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     }
 
     Player* pirateRider = nullptr;
-    if (entry == PirateAccuracy::Boat && spellId == PirateAccuracy::Launch)
+    uint32 pirateQuest = 0;
+    if (entry == PirateAccuracy::Boat && (spellId == PirateAccuracy::Launch || spellId == PirateAccuracy::CircleLaunch))
     {
         pirateRider = summoner ? summoner->ToPlayer() : nullptr;
-        if (!pirateRider || !properties || properties->ID != PirateAccuracy::LaunchProperties)
+        if (!pirateRider || !properties || properties->ID != PirateAccuracy::LaunchProperties ||
+            !PirateAccuracy::CanBoard(*pirateRider) || PirateAccuracy::HasLiveBoat(*pirateRider))
             return nullptr;
-        Creature const* guide = pirateRider->FindNearestCreature(PirateAccuracy::GetGuide(*pirateRider).Entry, INTERACTION_DISTANCE);
-        if (!guide || !PirateAccuracy::CanLaunch(*pirateRider, *guide))
-            return nullptr;
-        for (ObjectGuid const& guid : *pirateRider->GetSummonList(entry))
-            if (Creature const* boat = GetCreature(guid); boat && !boat->IsDespawn() && !boat->IsQuestObjectExpired())
+
+        auto const& route = PirateAccuracy::GetGuide(*pirateRider);
+        Creature const* guide = pirateRider->FindNearestCreature(route.Entry, INTERACTION_DISTANCE);
+        bool const fromGuide = guide && PirateAccuracy::CanLaunch(*pirateRider, *guide);
+        if (spellId == PirateAccuracy::CircleLaunch)
+        {
+            if (!fromGuide && !PirateAccuracy::CanSwitchCannons(*pirateRider, pos))
                 return nullptr;
+            pirateQuest = PirateAccuracy::GetCircleQuest(*pirateRider);
+        }
+        else if (fromGuide && pirateRider->GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE)
+            pirateQuest = route.Quest;
+        if (!pirateQuest)
+            return nullptr;
         duration = PirateAccuracy::Lifetime;
     }
 
@@ -5149,7 +5159,7 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         rescueRider->BindQuestObject(PlaguewoodRescue::Quest, summon);
 
     if (pirateRider)
-        pirateRider->BindQuestObject(PirateAccuracy::GetGuide(*pirateRider).Quest, summon);
+        pirateRider->BindQuestObject(pirateQuest, summon);
 
     if (shangXiOwner)
         shangXiOwner->BindQuestObject(shangXiQuest, summon);

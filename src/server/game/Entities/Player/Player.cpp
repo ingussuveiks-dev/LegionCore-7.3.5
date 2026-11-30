@@ -21071,9 +21071,10 @@ void Player::CancelQuestObjects(uint32 questId)
     {
         // The Frost Cannon is itself a passenger of the River Boat. Unseat its
         // owner while both vehicle kits still exist.
-        if (IsInWorld() && questId == PirateAccuracy::GetGuide(*this).Quest)
-            if (Unit* vehicle = GetVehicleBase(); vehicle && (vehicle->GetEntry() == PirateAccuracy::Boat ||
-                vehicle->GetEntry() == PirateAccuracy::FrostCannon) && vehicle->GetQuestObjectScope().lock() == status->ScriptObjects)
+        auto const& riverRoute = PirateAccuracy::GetGuide(*this);
+        if (IsInWorld() && (questId == riverRoute.Quest || questId == riverRoute.Circle || questId == riverRoute.Retry))
+            if (Unit* vehicle = GetVehicleBase(); vehicle && PirateAccuracy::IsQuestVehicle(*vehicle) &&
+                vehicle->GetQuestObjectScope().lock() == status->ScriptObjects)
                 ExitVehicle();
 
         auto scope = std::move(status->ScriptObjects);
@@ -21634,6 +21635,18 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
 
         if (questid == 14472 && real_entry == 36868 && killingSpellId != 69743)
             continue; // In The Face! needs the actual SFG kill.
+
+        if (real_entry == PirateAccuracy::Rowboat)
+        {
+            auto const& route = PirateAccuracy::GetGuide(*this);
+            if (questid == route.Circle || questid == route.Retry)
+            {
+                auto scope = killed ? killed->GetQuestObjectScope().lock() : nullptr;
+                if (killingSpellId != PirateAccuracy::FireImpact || guid.IsEmpty() ||
+                    (killed && (!scope || scope->Owner != GetGUID() || scope->CancellationReceipt() != GetQuestCancellationReceipt(questid))))
+                    continue;
+            }
+        }
 
         if (questid == Dozercism::Quest && real_entry == Dozercism::Dozer &&
             (!Dozercism::IsEncounterActor(killed) || killed->IsAlive() || !Dozercism::CanParticipate(*killed, this)))

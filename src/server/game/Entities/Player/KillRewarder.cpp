@@ -26,6 +26,7 @@
 #include "AgamandExtraction.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PirateAccuracy.h"
 #include "ScenarioMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -244,17 +245,29 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
             bool const extractionShadow = victimEntry == AgamandExtraction::Shadow && creature->GetMapId() == 0 && creature->HasQuestObjectScope();
             auto extractionReceipt = extractionShadow && AgamandExtraction::IsParticipant(*creature, _killer) &&
                 AgamandExtraction::IsParticipant(*creature, player) ? player->GetQuestCancellationReceipt(AgamandExtraction::QuestId) : nullptr;
+
+            bool const rowboat = victimEntry == PirateAccuracy::Rowboat;
+            uint32 circleQuest = 0;
+            if (rowboat && _killingSpellId == PirateAccuracy::FireImpact && _killer == player)
+                if (Unit* cannon = player->GetVehicleBase(); PirateAccuracy::CannonRider(cannon, true) == player &&
+                    PirateAccuracy::IsOwnRowboat(*creature, *cannon->GetVehicleBase()))
+                    circleQuest = PirateAccuracy::GetCircleQuest(*player);
+            auto circleReceipt = circleQuest ? player->GetQuestCancellationReceipt(circleQuest) : nullptr;
+
             player->AddDelayedEvent(50, [=]() -> void
             {
                 if (ritualDozer && (!dozerReceipt || dozerReceipt->load(std::memory_order_acquire)))
                     return;
                 if (extractionShadow && (!extractionReceipt || extractionReceipt->load(std::memory_order_acquire)))
                     return;
+                bool const sunkByCannon = circleReceipt && !circleReceipt->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(circleQuest) == circleReceipt;
                 // Death credit belongs to this confirmed kill. Its corpse may
                 // already have left the map before the player queue is pumped.
                 if (CreatureTemplate const* victimTemplate = sObjectMgr->GetCreatureTemplate(victimEntry))
                     player->KilledMonster(victimTemplate, victimGuid,
-                        sfgReceipt && !sfgReceipt->load(std::memory_order_acquire) ? 69743 : 0);
+                        sunkByCannon ? PirateAccuracy::FireImpact :
+                        (sfgReceipt && !sfgReceipt->load(std::memory_order_acquire) ? 69743 : 0));
 
                 if (Creature* target = ObjectAccessor::GetCreature(*player, victimGuid))
                     target->AddRewardPlayer(player->GetGUID());

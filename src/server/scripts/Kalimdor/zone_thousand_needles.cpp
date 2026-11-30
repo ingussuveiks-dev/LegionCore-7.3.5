@@ -197,7 +197,7 @@ private:
 };
 
 constexpr uint32 RiverBoatOption = GOSSIP_ACTION_INFO_DEF + 1;
-constexpr float BoatZ = 0.55f;
+using PirateAccuracy::BoatZ;
 // The route follows the water around the Speedbarge. Fire anchors use the
 // extracted deck and pontoon heights at the marked X/Y, including upper decks.
 Movement::PointsArray const RiverBoatRoute{
@@ -216,6 +216,16 @@ Position const SpeedbargeFires[] = {
     {-6130.0f,-3800.0f,26.012f}, {-6120.0f,-3790.0f,25.805f}, {-6100.0f,-3820.0f,8.075f},
     {-6100.0f,-3830.0f,6.300f}, {-6100.0f,-3840.0f,6.227f}, {-6100.0f,-3850.0f,6.192f},
     {-6090.0f,-3860.0f,6.192f}, {-6100.0f,-3870.0f,11.135f}
+};
+
+// The fire cannon points away from the barge. The attackers approach from
+// the outside of its patrol, at the same waterline as the existing rowboats.
+Position const SouthseaApproaches[] = {
+    {-6074,-3930,BoatZ}, {-6049,-3912,BoatZ}, {-6030,-3883,BoatZ}, {-6030,-3850,BoatZ},
+    {-6027,-3817,BoatZ}, {-6038,-3783,BoatZ}, {-6060,-3744,BoatZ}, {-6090,-3720,BoatZ},
+    {-6132,-3718,BoatZ}, {-6170,-3725,BoatZ}, {-6212,-3743,BoatZ}, {-6247,-3767,BoatZ},
+    {-6265,-3802,BoatZ}, {-6268,-3840,BoatZ}, {-6260,-3874,BoatZ}, {-6244,-3910,BoatZ},
+    {-6226,-3940,BoatZ}, {-6201,-3964,BoatZ}, {-6174,-3957,BoatZ}, {-6145,-3955,BoatZ}
 };
 
 class npc_pirate_accuracy_guide : public CreatureScript
@@ -242,7 +252,8 @@ public:
         if (PirateAccuracy::CanLaunch(*player, *creature))
         {
             player->CLOSE_GOSSIP_MENU();
-            player->CastSpell(creature, PirateAccuracy::Launch, true);
+            uint32 const spell = PirateAccuracy::GetCircleQuest(*player) ? PirateAccuracy::CircleLaunch : PirateAccuracy::Launch;
+            player->CastSpell(creature, spell, true);
         }
         return true;
     }
@@ -250,7 +261,7 @@ public:
 
 struct npc_pirate_accuracy_boat : ScriptedAI
 {
-    explicit npc_pirate_accuracy_boat(Creature* creature) : ScriptedAI(creature) { }
+    explicit npc_pirate_accuracy_boat(Creature* creature) : ScriptedAI(creature), _rowboats(creature) { }
 
     void IsSummonedBy(Unit* summoner) override
     {
@@ -258,6 +269,7 @@ struct npc_pirate_accuracy_boat : ScriptedAI
         if (summoner && summoner->IsPlayer() && scope && scope->Owner == summoner->GetGUID())
         {
             _owner = summoner->GetGUID();
+            _circle = me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == PirateAccuracy::CircleLaunch;
             me->SetReactState(REACT_PASSIVE);
             me->SetDisableGravity(true, false);
         }
@@ -275,42 +287,65 @@ struct npc_pirate_accuracy_boat : ScriptedAI
             return;
 
         Player* player = ObjectAccessor::GetPlayer(*me, _owner);
-        Unit* cannon = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(1) : nullptr;
+        Unit* cannon = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(_circle ? 2 : 1) : nullptr;
         if (!player || !player->IsAlive() || player->IsBeingTeleported() || (_started &&
-            PirateAccuracy::FrostCannonRider(cannon) != player))
+            PirateAccuracy::CannonRider(cannon, _circle) != player))
         {
-            me->DespawnOrUnsummon();
+            StopRide();
             return;
         }
         if (_started)
+        {
+            if (_rideRemaining <= diff)
+            {
+                player->ExitVehicle();
+                StopRide();
+            }
+            else
+                _rideRemaining -= diff;
             return;
+        }
         if (_remaining <= diff)
         {
-            TC_LOG_WARN("scripts", "Pirate Accuracy Increasing: the boat could not board its owner on the Frost Cannon");
+            TC_LOG_WARN("scripts", "Thousand Needles River Boat: the owner could not board cannon %u",
+                _circle ? PirateAccuracy::FireCannon : PirateAccuracy::FrostCannon);
             if (player->GetVehicleBase() == me)
                 player->ExitVehicle();
-            me->DespawnOrUnsummon();
+            StopRide();
             return;
         }
         _remaining -= diff;
 
-        if (PirateAccuracy::FrostCannonRider(cannon) == player)
+        if (PirateAccuracy::CannonRider(cannon, _circle) == player)
         {
             _transferring = false;
-            if (!PublishFires())
+            if (!(_circle ? PublishRowboats() : PublishFires()))
             {
-                TC_LOG_WARN("scripts", "Pirate Accuracy Increasing: fewer than fifteen fires were published for an admitted boat");
+                TC_LOG_WARN("scripts", "Thousand Needles River Boat: fewer than fifteen targets were published for cannon %u",
+                    cannon->GetEntry());
                 player->ExitVehicle();
-                me->DespawnOrUnsummon();
+                StopRide();
                 return;
             }
 
             _started = true;
-            auto const& guide = PirateAccuracy::GetGuide(*player);
-            if (!player->GetQuestObjectiveData(guide.Quest, guide.Entry))
-                player->KilledMonsterCredit(guide.Entry);
+            if (!_circle)
+            {
+                auto const& guide = PirateAccuracy::GetGuide(*player);
+                if (!player->GetQuestObjectiveData(guide.Quest, guide.Entry))
+                    player->KilledMonsterCredit(guide.Entry);
+            }
             Movement::MoveSplineInit route(*me);
-            route.MovebyPath(RiverBoatRoute);
+            Movement::PointsArray patrol = RiverBoatRoute;
+            if (_circle)
+            {
+                auto closest = std::min_element(patrol.begin(), patrol.end(), [this](G3D::Vector3 const& a, G3D::Vector3 const& b)
+                {
+                    return me->GetExactDist2d(a.x, a.y) < me->GetExactDist2d(b.x, b.y);
+                });
+                std::rotate(patrol.begin(), closest, patrol.end());
+            }
+            route.MovebyPath(patrol);
             route.SetCyclic();
             route.SetUncompressed();
             route.SetVelocity(7.5f);
@@ -322,7 +357,7 @@ struct npc_pirate_accuracy_boat : ScriptedAI
             me->GetVehicleKit()->GetPassenger(0) == player)
         {
             _transferring = true;
-            player->CastSpell(cannon, PirateAccuracy::MoveToFrostCannon, true);
+            player->CastSpell(cannon, _circle ? PirateAccuracy::MoveToFireCannon : PirateAccuracy::MoveToFrostCannon, true);
             _transferring = false;
             _nextBoard = 500;
         }
@@ -331,6 +366,35 @@ struct npc_pirate_accuracy_boat : ScriptedAI
     }
 
 private:
+    void StopRide()
+    {
+        _rowboats.DespawnAll();
+        me->DespawnOrUnsummon();
+    }
+
+    bool PublishRowboats()
+    {
+        uint32 published = 0;
+        for (Position point : SouthseaApproaches)
+        {
+            float const bottom = me->GetHeight(point.GetPositionX(), point.GetPositionY(), BoatZ, true, 50.0f);
+            if (bottom >= BoatZ)
+                continue;
+            point.SetOrientation(point.GetAngle(-6148.0f, -3838.0f));
+            if (auto rowboat = me->SummonCreature(PirateAccuracy::Rowboat, point, TEMPSUMMON_TIMED_DESPAWN, PirateAccuracy::Lifetime))
+            {
+                _rowboats.Summon(rowboat);
+                rowboat->SetReactState(REACT_PASSIVE);
+                rowboat->SetDisableGravity(true, false);
+                rowboat->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+            }
+            else
+                continue;
+            ++published;
+        }
+        return published >= PirateAccuracy::RequiredRowboats;
+    }
+
     bool PublishFires()
     {
         uint32 published = 0;
@@ -349,10 +413,13 @@ private:
     }
 
     ObjectGuid _owner;
+    SummonList _rowboats;
     uint32 _remaining = 8000;
     uint32 _nextBoard = 0;
+    uint32 _rideRemaining = PirateAccuracy::Lifetime - 8000;
     bool _started = false;
     bool _transferring = false;
+    bool _circle = false;
 };
 
 class player_pirate_accuracy : public PlayerScript
@@ -363,8 +430,7 @@ public:
     void OnBeforeLogout(Player* player) override
     {
         Unit* vehicle = player->GetVehicleBase();
-        if (vehicle && vehicle->HasQuestObjectScope() &&
-            (vehicle->GetEntry() == PirateAccuracy::Boat || vehicle->GetEntry() == PirateAccuracy::FrostCannon))
+        if (vehicle && PirateAccuracy::IsQuestVehicle(*vehicle))
         {
             player->ExitVehicle();
             player->StopMoving();

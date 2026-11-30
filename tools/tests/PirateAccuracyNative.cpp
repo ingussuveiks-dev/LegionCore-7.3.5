@@ -20,18 +20,26 @@ void LoadBoatInputs()
     auto quests = WorldDatabase.Query(
 #include "NativePirateAccuracy.inc"
     );
-    Require(quests && quests->GetRowCount() == 6, "The original boat quests and both handoffs are required");
+    Require(quests && quests->GetRowCount() == 10, "The original boat quests, alternate offers and both handoffs are required");
     auto& indexed = sQuestDataStore->*Access(QuestVectorTag{});
-    indexed.resize(25544);
+    indexed.resize(25587);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(indexed.size());
     do
     {
         auto quest = new Quest(quests->Fetch());
         indexed[quest->Id] = quest;
         const_cast<QuestMap&>(sQuestDataStore->GetQuestTemplates()).emplace(quest->Id, quest);
-        auto previous = WorldDatabase.PQuery("SELECT PrevQuestID FROM quest_template_addon WHERE ID=%u", quest->Id);
-        if (previous && previous->Fetch()[0].GetInt32())
-            quest->prevQuests.push_back(previous->Fetch()[0].GetInt32());
+        auto addon = WorldDatabase.PQuery("SELECT PrevQuestID,NextQuestID,ExclusiveGroup FROM quest_template_addon WHERE ID=%u", quest->Id);
+        if (addon)
+        {
+            Field* row = addon->Fetch();
+            if (int32 previous = row[0].GetInt32())
+                quest->prevQuests.push_back(previous);
+            quest->NextQuestID = row[1].GetInt32();
+            quest->ExclusiveGroup = row[2].GetInt32();
+            if (quest->ExclusiveGroup)
+                sQuestDataStore->mExclusiveQuestGroups.emplace(quest->ExclusiveGroup, quest->Id);
+        }
         auto objectives = WorldDatabase.PQuery("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
             "FROM quest_objectives WHERE QuestID=%u ORDER BY StorageIndex", quest->Id);
         if (objectives)
@@ -43,16 +51,22 @@ void LoadBoatInputs()
                     quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
             } while (objectives->NextRow());
     } while (quests->NextRow());
+    for (Quest* quest : indexed)
+        if (quest && quest->NextQuestID > 0 && uint32(quest->NextQuestID) < indexed.size())
+            if (Quest* next = indexed[quest->NextQuestID])
+                next->prevQuests.push_back(quest->Id);
+
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(140228,140314,140413,140406)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN (25532,25533)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN (25542,25543)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(140228,140314,140413,140406,250624)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN (25532,25533,25561,25562,25585,25586)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN (25542,25543,25561,25562,25585,25586)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(11427,11428)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(11427,11428)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text WHERE ID=15914");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=40663");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura=40663");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id IN (75859,76161)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id IN (75859,75976,76161)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=13 AND SourceEntry=66728");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
@@ -70,6 +84,7 @@ void LoadBoatInputs()
     sGossipDataStore->LoadGossipMenuItems();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    sConditionMgr->LoadConditions();
 }
 
 Creature* Spawn(Map& map, uint32 entry, uint64 guid)
@@ -145,15 +160,15 @@ void Launch(Player& player, Creature& guide)
     player.GetSession()->HandleGossipSelectOption(option);
 }
 
-void Shot(Player& player, Unit& cannon, Position const& target)
+void Shot(Player& player, Unit& cannon, Position const& target, uint32 spell = PirateAccuracy::FrostShot)
 {
     Creature* turret = cannon.ToCreature();
-    Require(turret && turret->HasSpell(PirateAccuracy::FrostShot), "The native cannon action bar is missing Frost Cannon");
-    turret->RemoveCreatureSpellCooldown(PirateAccuracy::FrostShot);
-    turret->GetGlobalCooldownMgr().CancelGlobalCooldown(sSpellMgr->GetSpellInfo(PirateAccuracy::FrostShot));
+    Require(turret && turret->HasSpell(spell), "The native cannon action bar is missing its firing spell");
+    turret->RemoveCreatureSpellCooldown(spell);
+    turret->GetGlobalCooldownMgr().CancelGlobalCooldown(sSpellMgr->GetSpellInfo(spell));
     WorldPackets::Spells::CastSpell packet{WorldPacket(CMSG_CAST_SPELL)};
-    packet.Cast.SpellID = PirateAccuracy::FrostShot;
-    packet.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(1, PirateAccuracy::FrostShot,
+    packet.Cast.SpellID = spell;
+    packet.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(1, spell,
         sObjectMgr->GetGenerator<HighGuid::Cast>()->Generate(), SPELL_CAST_TYPE_NORMAL);
     packet.Cast.Target.Flags = TARGET_FLAG_SOURCE_LOCATION | TARGET_FLAG_DEST_LOCATION;
     packet.Cast.Target.SrcLocation = WorldPackets::Spells::TargetLocation{ObjectGuid::Empty, cannon.GetPosition()};
@@ -162,11 +177,24 @@ void Shot(Player& player, Unit& cannon, Position const& target)
     player.GetSession()->HandleCastSpellOpcode(packet);
 }
 
-void TryReward(Player& player, uint32 quest)
+void TryReward(Player& player, uint32 quest, Creature* giver = nullptr)
 {
     WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
     reward.QuestID = quest;
-    reward.QuestGiverGUID = player.GetGUID();
+    reward.QuestGiverGUID = giver ? giver->GetGUID() : player.GetGUID();
+    Quest const* info = sQuestDataStore->GetQuestTemplate(quest);
+    if (info->m_rewChoiceItemsCount)
+        reward.ItemChoiceID = info->RewardChoiceItemId[0];
+    else if (auto choices = sDB2Manager.GetQuestPackageItems(info->PackageID))
+        for (auto choice : *choices)
+            if (player.CanSelectQuestPackageItem(choice))
+            {
+                reward.ItemChoiceID = choice->ItemID;
+                break;
+            }
+    if (!reward.ItemChoiceID)
+        if (auto fallback = sDB2Manager.GetQuestPackageItemsFallback(info->PackageID); fallback && !fallback->empty())
+            reward.ItemChoiceID = fallback->front()->ItemID;
     player.GetSession()->HandleQuestGiverChooseReward(reward);
 }
 
@@ -178,7 +206,7 @@ void Accept(Player& player, Creature& giver, uint32 quest)
     player.GetSession()->HandleQuestGiverAcceptQuest(request);
 }
 
-void CheckBoat(uint8 race, bool cancellation)
+void CheckBoat(uint8 race, bool cancellation, bool recovery)
 {
     Map map(1, 300, 0, DIFFICULTY_NONE);
     auto session = new WorldSession(0, "Pirate Accuracy probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
@@ -315,13 +343,114 @@ void CheckBoat(uint8 race, bool cancellation)
         "The native cannon packets did not extinguish fifteen actual fires");
     TryReward(player, route.Quest);
     Advance(player, 5000);
-    Require(player.GetQuestRewardStatus(route.Quest) && player.GetQuestStatus(alliance ? 25542 : 25543) == QUEST_STATUS_INCOMPLETE,
+    Require(player.GetQuestRewardStatus(route.Quest) && player.GetQuestStatus(route.Circle) == QUEST_STATUS_INCOMPLETE,
         "The original player-owned reward popup did not start Circle the Wagons");
-    std::cout << "River boat ejection distance=" << player.GetExactDist(&PirateAccuracy::DockExit)
-        << " jumps=" << player.HasAura(PirateAccuracy::Eject) << " mover=" << player.GetUnitBeingMoved()->GetEntry() << '\n';
-    Require(!BoatFor(player) && !player.GetVehicle() && player.GetUnitBeingMoved() == &player &&
-        player.GetExactDist(&PirateAccuracy::DockExit) < 2.0f, "The quest reward did not return the owner safely to the dock");
+    Require(BoatFor(player) && PirateAccuracy::CannonRider(player.GetVehicleBase(), true) == &player,
+        "The actual Frost Cannon reward did not switch the owner to the Fire Cannon on the water");
     std::cout << "PASS Pirate Accuracy Increasing race=" << unsigned(race) << " native nested seats, actual fire casts, reward and next offer\n";
+
+    uint32 const quiet = alliance ? 25585 : 25586;
+    Require(!player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(quiet), false), "Quiet the Cannons was available before a Circle reward");
+    auto recoveryQuest = sQuestDataStore->GetQuestTemplate(route.Retry);
+    Require(!player.CanTakeQuest(recoveryQuest, false), "The primary and recovery objectives can be accepted together");
+    uint32 circle = route.Circle;
+    if (recovery)
+    {
+        WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        abandon.Entry = player.FindQuestSlot(route.Circle);
+        session->HandleQuestLogRemoveQuest(abandon);
+        Advance(player, 5000);
+        Require(!BoatFor(player) && !player.GetVehicle() && player.GetUnitBeingMoved() == &player &&
+            player.GetExactDist(&PirateAccuracy::DockExit) < 2.0f, "Circle abandon did not clean up the Fire Cannon and return to the dock");
+        Move(player, giver->GetPosition());
+        Accept(player, *giver, route.Retry);
+        circle = route.Retry;
+    }
+
+    if (!recovery)
+    {
+        session->HandleRequestVehicleExit(exit);
+        Advance(player, 5000);
+        Require(!BoatFor(player) && !player.GetVehicle() && player.GetExactDist(&PirateAccuracy::DockExit) < 2.0f,
+            "Circle did not allow an early exit with the accepted quest retained");
+    }
+    Require(player.GetQuestStatus(circle) == QUEST_STATUS_INCOMPLETE, "The accepted Circle variant was lost after leaving the boat");
+    Move(player, guide->GetPosition());
+    Launch(player, *guide);
+    Advance(player, 5000);
+    Require(BoatFor(player) && PirateAccuracy::CannonRider(player.GetVehicleBase(), true) == &player,
+        "The original guide did not resume the correct Fire Cannon route");
+    auto unrelated = Spawn(map, PirateAccuracy::Rowboat, 250624);
+    player.KilledMonsterCredit(PirateAccuracy::Rowboat, unrelated->GetGUID(), PirateAccuracy::FireImpact);
+    Require(player.GetQuestObjectiveData(circle, PirateAccuracy::Rowboat) == 0,
+        "A shared rowboat could be used as a personal cannon credit");
+
+    std::set<ObjectGuid> sunk;
+    for (uint32 elapsed = 0; elapsed < 200000 && player.GetQuestStatus(circle) == QUEST_STATUS_INCOMPLETE; elapsed += 2700)
+    {
+        boat = BoatFor(player);
+        Unit* cannon = player.GetVehicleBase();
+        Require(boat && PirateAccuracy::CannonRider(cannon, true) == &player && player.GetUnitBeingMoved() == cannon,
+            "The player lost the Fire Cannon on the rowboat route");
+        std::list<Creature*> targets;
+        cannon->GetCreatureListWithEntryInGrid(targets, PirateAccuracy::Rowboat, 55.0f);
+        targets.remove_if([&](Creature* rowboat)
+        {
+            return sunk.count(rowboat->GetGUID()) || !rowboat->IsAlive() || !PirateAccuracy::IsOwnRowboat(*rowboat, *boat);
+        });
+        if (!targets.empty())
+        {
+            targets.sort([&](Creature* left, Creature* right) { return cannon->GetExactDist(left) < cannon->GetExactDist(right); });
+            Creature* target = targets.front();
+            Position aim = target->GetPosition();
+            ObjectGuid guid = target->GetGUID();
+            uint32 const before = player.GetQuestObjectiveData(circle, PirateAccuracy::Rowboat);
+            Shot(player, *cannon, aim, PirateAccuracy::FireShot);
+            Advance(player, 2700);
+            uint32 const after = player.GetQuestObjectiveData(circle, PirateAccuracy::Rowboat);
+            if (elapsed < 15000 || after > before)
+            {
+                Creature* result = map.GetCreature(guid);
+                std::cout << "Fire Cannon probe t=" << elapsed << " candidates=" << targets.size()
+                    << " result=" << (result ? result->GetHealth() : 0) << " aboard=" << cannon->GetEntry()
+                    << " credit=" << before << "->" << after << '\n';
+            }
+            if (after > before)
+            {
+                Creature* remnant = map.GetCreature(guid);
+                Require(after == before + 1 && (!remnant || remnant->isDead()), "A rowboat credit did not match a real death");
+                sunk.insert(guid);
+                if (after == 1)
+                {
+                    Shot(player, *cannon, aim, PirateAccuracy::FireShot);
+                    Advance(player, 2700);
+                    Require(player.GetQuestObjectiveData(circle, PirateAccuracy::Rowboat) == 1, "The same rowboat credited twice");
+                }
+            }
+        }
+        else
+            Advance(player, 2700);
+    }
+    std::cout << "Circle quest=" << circle << " confirmed deaths=" << sunk.size() << '\n';
+    Require(player.GetQuestStatus(circle) == QUEST_STATUS_COMPLETE && sunk.size() == PirateAccuracy::RequiredRowboats,
+        "The native Fire Cannon did not sink fifteen actual rowboats");
+    Require(unrelated->IsAlive(), "The private firing route changed a shared rowboat");
+    TryReward(player, circle, giver);
+    Require(!player.GetQuestRewardStatus(circle), "Circle rewarded while still out on the water");
+    session->HandleRequestVehicleExit(exit);
+    Advance(player, 5000);
+    Require(!BoatFor(player) && !player.GetVehicle() && player.GetUnitBeingMoved() == &player &&
+        player.GetExactDist(&PirateAccuracy::DockExit) < 2.0f, "The completed Circle route failed the actual dock exit");
+    Move(player, giver->GetPosition());
+    TryReward(player, circle, giver);
+    Require(player.GetQuestRewardStatus(circle), "Circle did not reward at the original questgiver");
+    Require(player.HasItemCount(55121, 1, false), "The actual questgiver reward lost the River Boat item");
+    Require(player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(quiet), false), "Quiet the Cannons was unavailable after Circle reward");
+    Require(!player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(circle == route.Circle ? route.Retry : route.Circle), false),
+        "The duplicate Circle reward became available");
+    Accept(player, *giver, quiet);
+    Require(player.GetQuestStatus(quiet) == QUEST_STATUS_INCOMPLETE, "The actual questgiver did not start Quiet the Cannons");
+    std::cout << "PASS Circle the Wagons quest=" << circle << " native Fire Cannon, fifteen deaths, dock exit, boat reward and Quiet the Cannons\n";
 }
 }
 
@@ -352,8 +481,10 @@ int main(int argc, char** argv)
         HashMapHolder<GameObject>::SetSize(50000);
         GameTime::UpdateGameTimers();
         LoadBoatInputs();
-        CheckBoat(RACE_HUMAN, true);
-        CheckBoat(RACE_ORC, false);
+        CheckBoat(RACE_HUMAN, true, false);
+        CheckBoat(RACE_ORC, false, false);
+        CheckBoat(RACE_HUMAN, false, true);
+        CheckBoat(RACE_ORC, false, true);
     }
     catch (std::exception const& error)
     {

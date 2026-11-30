@@ -23,6 +23,7 @@
 #include "World.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PirateAccuracy.h"
 #include "GossipDef.h"
 #include "QuestDef.h"
 #include "ObjectAccessor.h"
@@ -519,6 +520,12 @@ void WorldSession::HandleQuestGiverChooseReward(WorldPackets::Quest::QuestGiverC
 
     if (_player->CanRewardQuest(quest, packet.ItemChoiceID, true))
     {
+        std::optional<Position> riverHandoff;
+        auto const& riverRoute = PirateAccuracy::GetGuide(*_player);
+        if (packet.QuestID == riverRoute.Quest)
+            if (Unit* cannon = _player->GetVehicleBase(); PirateAccuracy::FrostCannonRider(cannon) == _player)
+                riverHandoff = cannon->GetVehicleBase()->GetPosition();
+
         _player->RewardQuest(quest, packet.ItemChoiceID, object, true);
 
         switch (object->GetTypeId())
@@ -546,6 +553,9 @@ void WorldSession::HandleQuestGiverChooseReward(WorldPackets::Quest::QuestGiverC
                                 }
 
                                 _player->AddQuestAndCheckCompletion(nextQuest, object);
+                                if (riverHandoff && nextQuest->GetQuestId() == riverRoute.Circle &&
+                                    PirateAccuracy::CanSwitchCannons(*_player, *riverHandoff))
+                                    _player->CastSpell(*riverHandoff, PirateAccuracy::CircleLaunch, true);
                             }
 
                             // Previous quest has been rewarded via popup. The player may now accept the follow quest from himself.
