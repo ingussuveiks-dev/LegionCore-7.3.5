@@ -3,6 +3,7 @@
 #undef main
 #include "SmartScriptMgr.h"
 #include "SpellPackets.h"
+#include "TemporarySummon.h"
 
 void AddSC_duskwood();
 
@@ -132,6 +133,11 @@ void CheckSoothing(bool baseline)
         return;
     }
     Require(count(owner) == 1 && count(other) == 0 && first->IsDespawn(), "The first cloud must soothe one spirit for the censer user exclusively");
+    std::list<Creature*> clouds;
+    owner.GetCreatureListWithEntryInGrid(clouds, 43925, 10.0f);
+    auto cloud = clouds.size() == 1 ? clouds.front()->ToTempSummon() : nullptr;
+    Require(cloud && cloud->GetSummonerGUID() == owner.GetGUID() && cloud->HasAura(82199),
+        "The actual owner cloud must start its original periodic visual aura");
     UseCenser(other);
     Require(count(owner) == 1 && !count(other), "The same spirit was counted twice across competing casts");
 
