@@ -580,6 +580,16 @@ void Spell::InitExplicitTargets(SpellCastTargets const& targets)
     }
     else
         m_targets.RemoveSrc();
+
+    if (m_spellInfo->Id == HotLava::Fill && m_questItemCastReceipt)
+        if (auto player = m_caster->ToPlayer())
+        {
+            auto fissure = targets.GetGOTarget();
+            if (!fissure && targets.HasDst())
+                fissure = HotLava::FindFissure(*player, *targets.GetDstPos());
+            if (fissure)
+                m_targets.SetGOTarget(fissure);
+        }
 }
 
 void Spell::SelectExplicitTargets()
@@ -1265,6 +1275,12 @@ void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTarge
 
 void Spell::SelectImplicitAreaTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32 effMask)
 {
+    if (m_spellInfo->Id == HotLava::Fill && effIndex == EFFECT_0)
+    {
+        if (auto fissure = m_targets.GetGOTarget())
+            AddGOTarget(fissure, effMask);
+        return;
+    }
     Unit* referer = nullptr;
     switch (targetType.GetReferenceType())
     {

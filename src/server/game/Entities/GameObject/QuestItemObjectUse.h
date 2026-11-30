@@ -171,6 +171,18 @@ constexpr uint32 Ore = 55241;
 constexpr uint32 Mine = 77020;
 }
 
+namespace HotLava
+{
+constexpr uint32 Quest = 13880;
+constexpr uint32 Fissure = 195002;
+constexpr uint32 Gift = 46352;
+constexpr uint32 Fill = 65115;
+constexpr uint32 MapId = 1;
+constexpr uint32 Area = 4690;
+
+GameObject* FindFissure(Player const& player, Position const& destination);
+}
+
 namespace PricelessTreasures
 {
 constexpr uint32 Quest = 25937;

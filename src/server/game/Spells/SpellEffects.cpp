@@ -6668,6 +6668,18 @@ void Spell::EffectActivateObject(SpellEffIndex effIndex)
     if (!gameObjTarget || m_spellInfo->Id == gameObjTarget->GetGOInfo()->GetSpell())
         return;
 
+    if (m_spellInfo->Id == HotLava::Fill)
+    {
+        auto player = m_caster->ToPlayer();
+        if (!player || !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+            player->GetQuestCancellationReceipt(HotLava::Quest) != m_questItemCastReceipt || gameObjTarget != m_targets.GetGOTarget())
+            return;
+        auto item = player->GetItemByGuid(m_castItemGUID);
+        if (item && item->GetEntry() == HotLava::Gift && Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()))
+            gameObjTarget->Use(player, HotLava::Fill);
+        return;
+    }
+
     if (m_spellInfo->Id == DarkmoonBanner::Plant)
     {
         Player* owner = m_caster->ToPlayer();

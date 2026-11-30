@@ -1577,6 +1577,7 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {BlackrockHoldingPen, BlackrockHoldingPenSpawn, 0, 997, BlackrockPrisonersQuest, 59261, 81515},
     {IlgalarWard, IlgalarWardSpawn, 0, 96, GrandMagusDoaneQuest, 59522, 81776, false, true},
     {LiberationDay::Chain, 0, 654, 0, LiberationDay::Quest, LiberationDay::Key, LiberationDay::OpenChain, true},
+    {HotLava::Fissure, 0, HotLava::MapId, HotLava::Area, HotLava::Quest, HotLava::Gift, HotLava::Fill},
     {IncendiciteOre::Vein, 0, 0, 0, IncendiciteOre::Quest, IncendiciteOre::Pick, IncendiciteOre::Mine},
     {PricelessTreasures::Deposit, 0, 0, 134, PricelessTreasures::Quest, PricelessTreasures::Pick, PricelessTreasures::Dig, true}
 };
@@ -1708,6 +1709,29 @@ bool IronforgeBait::CanGather(GameObject const& trap, Player const& player)
         trap.GetDBTableGUIDLow() && player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && player.HasQuestForItem(TrapItem);
 }
 
+GameObject* HotLava::FindFissure(Player const& player, Position const& destination)
+{
+    if (player.GetMapId() != MapId || player.GetExactDist(&destination) > 20.0f)
+        return nullptr;
+    std::list<GameObject*> fissures;
+    player.GetGameObjectListWithEntryInGrid(fissures, Fissure, 25.0f);
+    GameObject* nearest = nullptr;
+    float nearestDistance = 5.0f; // Native destination-area effect radius.
+    for (auto fissure : fissures)
+    {
+        if (!fissure->GetDBTableGUIDLow() || fissure->GetAreaId() != Area || !fissure->InSamePhase(&player))
+            continue;
+        float distance = fissure->GetExactDist(&destination);
+        if (distance <= nearestDistance &&
+            (!nearest || distance < nearestDistance || fissure->GetGUID() < nearest->GetGUID()))
+        {
+            nearest = fissure;
+            nearestDistance = distance;
+        }
+    }
+    return nearest;
+}
+
 QuestItemObjectUse::Binding const* QuestItemObjectUse::ForObject(uint32 entry)
 {
     for (Binding const& binding : QuestItemObjects)
@@ -1750,6 +1774,10 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
         object->isSpawned() && !object->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE);
     if (!eligible)
         return false;
+    if (binding.Quest == HotLava::Quest)
+        return object->GetDBTableGUIDLow() && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+            object->getLootState() == GO_READY && object->InSamePhase(player) &&
+            object->IsWithinDistInMap(player, 20.0f) && player->IsWithinLOSInMap(object);
     if (binding.Quest == IncendiciteOre::Quest)
         return object->GetZoneId() == 11 && object->GetDBTableGUIDLow() && player->HasQuestForItem(IncendiciteOre::Ore);
     if (binding.Quest == PricelessTreasures::Quest)
