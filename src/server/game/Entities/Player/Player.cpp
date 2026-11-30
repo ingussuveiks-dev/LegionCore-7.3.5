@@ -9210,8 +9210,19 @@ void Player::RewardReputation(Quest const* quest)
         int32 rep = 0;
         if (quest->RewardFactionOverride[i])
             rep = CalculateReputationGain(GetQuestLevel(quest), quest->RewardFactionOverride[i] / 100, quest->RewardFactionId[i], quest, true);
-        else if (QuestFactionRewardEntry const* pRow = sQuestFactionRewardStore.LookupEntry(((quest->RewardFactionValue[i] < 0) ? 1 : 0) + 1))
-            rep = CalculateReputationGain(GetQuestLevel(quest), pRow->Difficulty[abs(quest->RewardFactionValue[i])], quest->RewardFactionId[i], quest);
+        else if (QuestFactionRewardEntry const* reward = sQuestFactionRewardStore.LookupEntry(quest->RewardFactionValue[i] < 0 ? 2 : 1))
+        {
+            int64 difficulty = std::abs(int64(quest->RewardFactionValue[i]));
+            if (difficulty >= int64(std::extent<decltype(reward->Difficulty)>::value))
+            {
+                TC_LOG_ERROR("entities.player", "Quest %u has invalid reputation difficulty %d for faction %u",
+                    quest->Id, quest->RewardFactionValue[i], quest->RewardFactionId[i]);
+                continue;
+            }
+
+            // The DB2 stores these signed reputation amounts in 16-bit fields.
+            rep = CalculateReputationGain(GetQuestLevel(quest), int16(reward->Difficulty[difficulty]), factionEntry->ID, quest);
+        }
 
         if (!rep)
             continue;

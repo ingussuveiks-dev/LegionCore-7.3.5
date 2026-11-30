@@ -1,0 +1,9 @@
+# Bloodsail reputācija un Blackfathom Deeps ievadkvests
+
+`9259` paredz 500 reputācijas punktu pieaugumu ar Booty Bay un tikpat lielu kritumu ar Bloodsail Buccaneers. Legion 7.3.5 `QuestFactionReward.db2` pirmās rindas vērtība ar indeksu 7 ir `500`. Otrās rindas `65036` ir parakstīta 16 bitu vērtība `−500`. `Player::RewardReputation` nolasīja abus laukus kā pozitīvus skaitļus. Labojums pārbauda tabulas indeksu un pirms parastās reputācijas mērogošanas izmanto vērtības zīmi. Fiksētie atlīdzības pārraksti, reitinga griesti un pārējo frakciju reputācijas ceļi turpina izmantot esošās pārbaudes.
+
+`Test-QuestObjectLootNative.ps1 -BlackfathomBloodsail` ar sākotnējo bināro kodu abām frakcijām reproducēja pārlieku reputācijas pieaugumu, nododot īsto kvestu pie Traitor. Pēc labojuma abas frakcijas divas reizes pēc kārtas nodeva 40 Silk Cloth un četras Red Dye, un katra nodošana mainīja reputāciju tieši par `+500` un `−500`. Pie Neutral kvests netika piedāvāts arī pēc labojuma. Esošo tēlu reputācijas ieraksti netika mainīti.
+
+Tajā pašā pārbaudē Shindrell pieņēma pašreizējo Alianses `26897`, saglabāja tā gatavību pēc parastiem naudas tēriņiem, un īstā Sentinel Aluwyn instancē pieņēma nodošanu un piedāvāja `34672`. Horde pieņemšana tika noraidīta. Vēsturiskajam `26898` izvietots devējs nav atrasts un dati tam netika mainīti. Dungeon Finder ieiešana, Aku’mai cīņa un klienta logi šajā pārbaudē netika izspēlēti.
+
+Kanoniskā `worldserver.exe` SHA-256 ir `543A34A86601B8B8C57CF9A2B927A5614B458E8C9D8C627721811E2679660041`. Saites karte apstiprināja `Player::RewardReputation` no `game:Player.obj`. Darba serveris sasniedza gatavību un korekti beidza darbu ar kodu 0. Labotā pārbaude un darba servera palaišana neatstāja jaunus brīdinājumus, kļūdas, avārijas vai `DBErrors.log` papildinājumus. Diagnostika un sākotnējās kļūdas pierādījumi saglabāti `build-extractors/bin/Release/fixed/2026-11-30-bloodsail-quest-reputation`.
