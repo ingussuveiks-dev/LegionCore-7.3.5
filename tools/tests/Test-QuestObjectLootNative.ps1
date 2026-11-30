@@ -5,7 +5,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DownWithCrushcog,[switch]$DownWithCrushcogBaseline,[switch]$StaggeringEffort,[switch]$StaggeringEffortBaseline,
       [switch]$RedridgeSeaforium,[switch]$RedridgeSeaforiumBaseline,[switch]$DeeprunRat,[switch]$DeeprunRatObserve,[switch]$HighestQuestPOI,[switch]$VisionQuestPOI,[switch]$LegacyQuestPOI,[switch]$OslowQuestPOI,[switch]$EtchedNote,[switch]$ForemanOslow,[switch]$DarkshoreWildlifeFlight,[switch]$BrazieBasicBotany,[switch]$BrazieFlowerPower,[switch]$BrazieGhouls,[switch]$BraziePumpkin,[switch]$BrazieWarden,[switch]$BrazieGarden,
       [switch]$BlackrockPrisoners,[switch]$BlackrockPrisonersBaseline,[switch]$WanderingFirstLesson,[switch]$TrialOfFire,[switch]$Mutiny,[switch]$BlackenTheSkies,[switch]$BuddingFlowers,[switch]$KodoRoundup,[switch]$QuestArrival,[switch]$EngineeringTurnIn,[switch]$GurubashiChallenge,[switch]$DefendTheTree,[switch]$LashtailRituals,[switch]$SharedQuestChests,[switch]$HotLava,[switch]$ClassWeaponOffers,[switch]$Siegebreaker,[switch]$EasternQuestObjects,[switch]$CozzlesPlan,[switch]$SearchTheBole,[switch]$DartolRod,[switch]$TruePowerOfTheRod,[switch]$FoulwealdDefense,[switch]$DefiledRelics,[switch]$WindshearHuntressCages,[switch]$GnomereganTeam,[switch]$StonetalonItemTargets,[switch]$BarrierToEntry,
-      [switch]$IlgalarWard,[switch]$IlgalarWardBaseline,[switch]$AdericRepose,[switch]$KeelHarbor,[switch]$KeelHarborObserve,[switch]$EndgameGunship,[switch]$EndgameGunshipObserve,
+      [switch]$StonetalonTapBaseline,[switch]$IlgalarWard,[switch]$IlgalarWardBaseline,[switch]$AdericRepose,[switch]$KeelHarbor,[switch]$KeelHarborObserve,[switch]$EndgameGunship,[switch]$EndgameGunshipObserve,
       [switch]$ChallengerFires,[switch]$ChallengerFiresBaseline,[switch]$SkitteringSpiderling,[switch]$SkitteringSpiderlingBaseline,
       [switch]$Recruitment,[switch]$RecruitmentBaseline,[switch]$RitualMaterials,[switch]$RitualMaterialsBaseline,[switch]$Greymist,[switch]$Verog,[switch]$Ataeric,[switch]$AxisOfAwful,[switch]$RunawayShredder,[switch]$SurrenderOrElse,[switch]$IceCold,[switch]$WolfKodoFable,[switch]$ProtectingTheShipment,[switch]$CentaurDefense,[switch]$ClubFoote,[switch]$StoneCold,[switch]$AzshariteRat,[switch]$HackingConstruct,
       [switch]$OrgrimmarGatekeeper,[switch]$HandMeDowns,[switch]$WingsOfSteel,[switch]$AzshariteCore,[switch]$AllianceParatrooper,[switch]$AgamandExtraction,[switch]$BloodpetalSeed,[switch]$TanarisSwarmer,[switch]$EarlyQuestRepairs,[switch]$HuoOfferings,[switch]$HuoOfferingsBaseline,[switch]$SingingPools,[switch]$SingingPoolsBaseline,[switch]$SingingPoolsWaterBaseline,
@@ -89,6 +89,7 @@ if($DefiledRelics){++$scopedProbes}
 if($WindshearHuntressCages){++$scopedProbes}
 if($GnomereganTeam){++$scopedProbes}
 if($StonetalonItemTargets){++$scopedProbes}
+if($StonetalonTapBaseline -and !$StonetalonItemTargets){throw 'StonetalonTapBaseline requires StonetalonItemTargets'}
 if($BarrierToEntry){++$scopedProbes}
 if($GnomereganRings){++$scopedProbes}
 if($BlackfathomBloodsail){++$scopedProbes}
@@ -811,7 +812,7 @@ if($GnomereganTeam){
 }
 if($StonetalonItemTargets){
  $probeSource = "$PSScriptRoot/StonetalonItemTargetsNative.cpp"
- [IO.File]::WriteAllText("$out/NativeStonetalonItemTargets.inc",$query+' " WHERE ID IN(25847,26066,26067) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeStonetalonItemTargets.inc",$query+' " WHERE ID IN(25847,25848,26066,26067,26068) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeQuestSupplyChests.inc",$query+' " WHERE ID IN(13909,28325,29360,29418) ORDER BY ID"')
 }
 if($BarrierToEntry){
@@ -1672,6 +1673,7 @@ $compilerArgs+=($libs|ForEach-Object {'"'+$_+'"'})
 $runtime="$repo/build-extractors/bin/Release"
 $run="$out/run-$(Get-Date -Format yyyyMMdd-HHmmss)";New-Item -ItemType Directory -Force $run|Out-Null
 $config=Get-Content -LiteralPath $(if($FixtureConfig){$FixtureConfig}else{"$runtime/worldserver.conf"}) -Raw
+if($StonetalonTapBaseline){$config+="`r`nNativeStonetalonItemTargets.TapBaseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}

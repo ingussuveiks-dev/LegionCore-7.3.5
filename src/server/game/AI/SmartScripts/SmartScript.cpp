@@ -114,6 +114,54 @@ void CaptureRazormane(Player* player, Creature* pillager)
     });
 }
 
+bool IsBoulderslideSubdualList(uint32 list, Creature const* creature)
+{
+    return creature && creature->GetMapId() == 1 && creature->GetZoneId() == 406 && creature->GetDBTableGUIDLow() &&
+        ((creature->GetEntry() == 11915 && list == 1191501) ||
+         (creature->GetEntry() == 11917 && list == 1191700) ||
+         (creature->GetEntry() == 11918 && list == 1191801));
+}
+
+void SubdueBoulderslideKobold(Player* player, Creature* kobold, uint32 list, uint32 delay)
+{
+    if (!player || player->GetQuestStatus(26066) != QUEST_STATUS_INCOMPLETE)
+        return;
+
+    ObjectGuid const targetGuid = kobold->GetGUID();
+    player->AddQuestDelayedEvent(26066, delay, [player, targetGuid, list]
+    {
+        Creature* target = ObjectAccessor::GetCreature(*player, targetGuid);
+        SpellInfo const* whip = sSpellMgr->GetSpellInfo(78315);
+        if (!player->IsInWorld() || !player->IsAlive() || player->GetQuestStatus(26066) != QUEST_STATUS_INCOMPLETE ||
+            !player->HasItemCount(56794, 1, false) || !target || !target->IsAlive() || target->IsDespawn() || !whip ||
+            !player->InSamePhase(target) || !player->IsWithinLOSInMap(target) ||
+            !player->IsWithinDistInMap(target, whip->GetMaxRange(false, player)) ||
+            !sConditionMgr->IsObjectMeetingSmartEventConditions(list, 0, SMART_SCRIPT_TYPE_TIMED_ACTIONLIST, nullptr, target))
+            return;
+
+        GuidList const& companions = *player->GetSummonList(42024);
+        GuidUnorderedSet const previous(companions.begin(), companions.end());
+        if (player->CastSpell(player, 78327, false) != SPELL_CAST_OK)
+            return;
+
+        for (ObjectGuid const& guid : companions)
+        {
+            if (previous.count(guid))
+                continue;
+
+            Creature* companion = ObjectAccessor::GetCreature(*player, guid);
+            TempSummon* summon = companion ? companion->ToTempSummon() : nullptr;
+            if (summon && summon->GetSummonerGUID() == player->GetGUID() && summon->IsInWorld() && !summon->IsDespawn() &&
+                summon->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 78327)
+            {
+                target->DespawnOrUnsummon();
+                player->RewardPlayerAndGroupAtEvent(42024, player);
+                return;
+            }
+        }
+    });
+}
+
 bool DeliverHogtiedRazormane(Creature* captive)
 {
     TempSummon* summon = captive->ToTempSummon();
@@ -1584,6 +1632,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             if (me && spell && e.GetTargetType() == SMART_TARGET_ACTION_INVOKER &&
                 ((spell->Id == 65188 && e.action.killedMonster.creature == 34373) ||
                  (spell->Id == 67917 && me->GetEntry() == 34699 && e.action.killedMonster.creature == 35760) ||
+                 (spell->Id == 77526 && e.GetEventType() == SMART_EVENT_LINK && e.action.killedMonster.creature == 41351 &&
+                  (me->GetEntry() == 11910 || me->GetEntry() == 11911 || me->GetEntry() == 11913)) ||
                  (spell->Id == PaintItBlack::BlindSentry && me->GetEntry() == PaintItBlack::Sentry &&
                   e.action.killedMonster.creature == PaintItBlack::BlindedCredit)))
             {
@@ -1842,6 +1892,27 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     if (Player* owner = Dozercism::GetOwner(*me))
                         if (Creature* priest = Dozercism::FindActor(*owner, Dozercism::Priest); priest && priest->IsAlive() && priest->AI())
                             priest->AI()->SetData(2, 2);
+                break;
+            }
+
+            if (me && me->GetEntry() == 42023 && e.entryOrGuid == 42023 &&
+                e.GetEventType() == SMART_EVENT_REWARD_QUEST && e.event_id == 0 && e.event.quest.quest == 26066 &&
+                e.GetTargetType() == SMART_TARGET_CREATURE_DISTANCE && e.target.unitDistance.creature == 42024 &&
+                e.action.setData.field == 0 && e.action.setData.data == 1)
+            {
+                Player* player = unit ? unit->ToPlayer() : nullptr;
+                if (!player)
+                    break;
+
+                for (ObjectGuid const& guid : *player->GetSummonList(42024))
+                {
+                    Creature* companion = ObjectAccessor::GetCreature(*player, guid);
+                    TempSummon* summon = companion ? companion->ToTempSummon() : nullptr;
+                    if (summon && summon->GetSummonerGUID() == player->GetGUID() && summon->AI() &&
+                        summon->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 78327 && me->InSamePhase(summon) &&
+                        me->IsWithinDistInMap(summon, float(e.target.unitDistance.dist)))
+                        summon->AI()->SetData(e.action.setData.field, e.action.setData.data);
+                }
                 break;
             }
 
@@ -2630,6 +2701,20 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_CALL_RANDOM_RANGE_TIMED_ACTIONLIST:
         {
             uint32 id = urand(e.action.randTimedActionList.entry1, e.action.randTimedActionList.entry2);
+            if (spell && spell->Id == 78315 && e.GetEventType() == SMART_EVENT_SPELLHIT &&
+                e.GetTargetType() == SMART_TARGET_SELF && IsBoulderslideSubdualList(id, me))
+            {
+                auto subdual = sSmartScriptMgr->GetScript(id, SMART_SCRIPT_TYPE_TIMED_ACTIONLIST);
+                if (subdual.size() == 3 && subdual[0].GetActionType() == SMART_ACTION_INVOKER_CAST &&
+                    subdual[0].action.cast.spell == 78327 && subdual[1].GetActionType() == SMART_ACTION_CALL_KILLEDMONSTER &&
+                    subdual[1].action.killedMonster.creature == 42024 && subdual[2].GetActionType() == SMART_ACTION_FORCE_DESPAWN)
+                {
+                    // Bind the accepted attempt to the spell hitter before another AI event can change the invoker.
+                    InitTimer(subdual[0]);
+                    SubdueBoulderslideKobold(unit ? unit->ToPlayer() : nullptr, me, id, subdual[0].timer + 200);
+                    break;
+                }
+            }
             if (e.GetTargetType() == SMART_TARGET_NONE)
             {
                 TC_LOG_ERROR("sql.sql", "SmartScript: Entry %ld SourceType %u Event %u Action %u is using TARGET_NONE(0) for Script9 target. Please correct target_type in database.", e.entryOrGuid, e.GetScriptType(), e.GetEventType(), e.GetActionType());
