@@ -158,6 +158,15 @@ namespace LegionBotEquipment
             ? EQUIPMENT_SLOT_OFFHAND : EQUIPMENT_SLOT_MAINHAND;
     }
 
+    inline bool HasOnlyAutomaticTrinketEffects(ItemTemplate const& item)
+    {
+        return std::all_of(item.Effects.begin(), item.Effects.end(), [](ItemEffectEntry const* effect)
+        {
+            return !effect->SpellID || effect->TriggerType == ITEM_SPELLTRIGGER_ON_EQUIP ||
+                effect->TriggerType == ITEM_SPELLTRIGGER_CHANCE_ON_HIT;
+        });
+    }
+
     inline bool EquipArtifact(Player& bot, uint32 spec)
     {
         if (bot.GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) ||
@@ -229,7 +238,8 @@ namespace LegionBotEquipment
                         ((!sparse->MaxCount && item->GetQuality() <= ITEM_QUALITY_EPIC) || item->IsLegionLegendary()) &&
                         !sparse->ScalingStatDistributionID &&
                         !(item->GetFlags2() & (ITEM_FLAG2_INTERNAL_ITEM | ITEM_FLAG2_DELETE_ON_LOGIN)) &&
-                        !(item->GetFlags3() & ITEM_FLAG3_PVP_TOURNAMENT_GEAR))
+                        !(item->GetFlags3() & ITEM_FLAG3_PVP_TOURNAMENT_GEAR) &&
+                        (item->GetInventoryType() != INVTYPE_TRINKET || HasOnlyAutomaticTrinketEffects(*item)))
                         entries[item->GetInventoryType()].push_back(item);
 
             for (auto& items : entries)

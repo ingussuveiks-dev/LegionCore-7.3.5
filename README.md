@@ -105,6 +105,8 @@ Bots roll a fresh temporary loadout from the 7.3.5 catalog. A server-controlled
 login keeps saved inventory in the database and equips a temporary view.
 Leaving the activity or dismissing the bot removes the temporary equipment.
 Normal character login still uses the saved inventory.
+Bots select trinkets with passive stats or automatic equip and combat effects.
+Trinkets with any `On Use` effect are excluded in every activity.
 
 | Activity | Level 110 ordinary gear ceiling |
 | --- | --- |

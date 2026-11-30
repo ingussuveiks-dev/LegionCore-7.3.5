@@ -1,3 +1,4 @@
+#include <unordered_map>
 #include <unordered_set>
 #include <boost/container/static_vector.hpp>
 #include "DB2LoadInfo.h"
@@ -16,6 +17,7 @@ int main(int argc, char** argv)
 
     DB2Storage<ItemEntry> items("Item.db2", ItemLoadInfo::Instance());
     DB2Storage<ItemSparseEntry> sparse("ItemSparse.db2", ItemSparseLoadInfo::Instance());
+    DB2Storage<ItemEffectEntry> itemEffects("ItemEffect.db2", ItemEffectLoadInfo::Instance());
     DB2Storage<ArtifactEntry> artifacts("Artifact.db2", ArtifactLoadInfo::Instance());
     DB2Storage<ItemChildEquipmentEntry> pairs("ItemChildEquipment.db2", ItemChildEquipmentLoadInfo::Instance());
     DB2Storage<SpellEntry> spells("Spell.db2", SpellLoadInfo::Instance());
@@ -26,6 +28,7 @@ int main(int argc, char** argv)
     DB2Storage<PvpTalentUnlockEntry> pvpUnlocks("PvpTalentUnlock.db2", PvpTalentUnlockLoadInfo::Instance());
     assert(items.Load(argv[1], 0));
     assert(sparse.Load(argv[1], 0));
+    assert(itemEffects.Load(argv[1], 0));
     assert(artifacts.Load(argv[1], 0));
     assert(pairs.Load(argv[1], 0));
     assert(spells.Load(argv[1], 0));
@@ -40,6 +43,18 @@ int main(int argc, char** argv)
         children.insert(pair->ChildItemID);
     std::set<uint32> specifications;
 
+    std::unordered_map<uint32, std::vector<ItemEffectEntry const*>> effectsByItem;
+    for (ItemEffectEntry const* effect : itemEffects)
+        effectsByItem[effect->ItemID].push_back(effect);
+
+    constexpr std::array<Activity, 5> activities = {
+        Activity::OpenWorld, Activity::Dungeon, Activity::Instance, Activity::Keystone, Activity::PvP
+    };
+    std::array<unsigned, activities.size()> eligibleTrinkets = {};
+    unsigned statTrinkets = 0;
+    unsigned automaticTrinkets = 0;
+    unsigned useTrinkets = 0;
+    unsigned mixedTrinkets = 0;
     std::array<unsigned, 7> weaponCounts = {};
     for (ItemSparseEntry const* row : sparse)
     {
@@ -56,6 +71,39 @@ int main(int argc, char** argv)
         ItemTemplate candidate = {};
         candidate.BasicData = basic;
         candidate.ExtendedData = row;
+        if (candidate.GetInventoryType() == INVTYPE_TRINKET)
+        {
+            if (auto const effects = effectsByItem.find(row->ID); effects != effectsByItem.end())
+                candidate.Effects = effects->second;
+
+            bool onUse = false;
+            bool automatic = false;
+            bool hasSpell = false;
+            for (ItemEffectEntry const* effect : candidate.Effects)
+                if (effect->SpellID)
+                {
+                    hasSpell = true;
+                    onUse |= effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE;
+                    automatic |= effect->TriggerType == ITEM_SPELLTRIGGER_ON_EQUIP ||
+                        effect->TriggerType == ITEM_SPELLTRIGGER_CHANCE_ON_HIT;
+                }
+
+            bool const eligible = HasOnlyAutomaticTrinketEffects(candidate);
+            if (onUse)
+                assert(!eligible);
+            if (!hasSpell)
+                assert(eligible);
+            statTrinkets += !hasSpell;
+            automaticTrinkets += eligible && automatic;
+            useTrinkets += onUse;
+            mixedTrinkets += onUse && automatic;
+
+            if (eligible && !row->MaxCount && !row->ScalingStatDistributionID && !candidate.GetDurationInInventory() &&
+                !(candidate.GetFlags2() & (ITEM_FLAG2_INTERNAL_ITEM | ITEM_FLAG2_DELETE_ON_LOGIN)) &&
+                !(candidate.GetFlags3() & ITEM_FLAG3_PVP_TOURNAMENT_GEAR))
+                for (size_t profile = 0; profile < activities.size(); ++profile)
+                    eligibleTrinkets[profile] += row->ItemLevel <= ItemLevelCap(110, activities[profile]);
+        }
         weaponCounts[0] += WeaponFits(candidate, Style(SPEC_HUNTER_MARKSMAN), false);
         weaponCounts[1] += WeaponFits(candidate, Style(SPEC_HUNTER_SURVIVAL), false);
         weaponCounts[2] += WeaponFits(candidate, Style(SPEC_ROGUE_SUBTLETY), true);
@@ -66,6 +114,30 @@ int main(int argc, char** argv)
     }
     for (unsigned count : weaponCounts)
         assert(count > 5);
+    for (unsigned count : eligibleTrinkets)
+        assert(count >= 2);
+    assert(statTrinkets > 0 && automaticTrinkets > 0 && useTrinkets > 0 && mixedTrinkets > 0);
+    std::cout << "Legion DB2 trinkets: stats=" << statTrinkets << " automatic=" << automaticTrinkets
+        << " on-use=" << useTrinkets << " mixed=" << mixedTrinkets << " eligible by activity=";
+    for (unsigned count : eligibleTrinkets)
+        std::cout << ' ' << count;
+    std::cout << '\n';
+
+    ItemTemplate trinket = {};
+    ItemEffectEntry equipEffect = {};
+    equipEffect.SpellID = 1;
+    equipEffect.TriggerType = ITEM_SPELLTRIGGER_ON_EQUIP;
+    ItemEffectEntry hitEffect = equipEffect;
+    hitEffect.TriggerType = ITEM_SPELLTRIGGER_CHANCE_ON_HIT;
+    ItemEffectEntry useEffect = equipEffect;
+    useEffect.TriggerType = ITEM_SPELLTRIGGER_ON_USE;
+    trinket.Effects = { &equipEffect, &hitEffect, &useEffect };
+    assert(!HasOnlyAutomaticTrinketEffects(trinket));
+    useEffect.TriggerType = ITEM_SPELLTRIGGER_ON_NO_DELAY_USE;
+    assert(!HasOnlyAutomaticTrinketEffects(trinket));
+    useEffect.SpellID = 0;
+    assert(HasOnlyAutomaticTrinketEffects(trinket));
+
     for (auto const* artifact : artifacts)
         if (artifact->ChrSpecializationID && !specifications.count(artifact->ChrSpecializationID))
             std::cerr << "Artifact " << unsigned(artifact->ID) << " missing for spec " << artifact->ChrSpecializationID << '\n';

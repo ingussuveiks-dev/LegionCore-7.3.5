@@ -1679,6 +1679,7 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
     unsigned talents = 0;
     unsigned rotations = 0;
     unsigned pvpTalents = 0;
+    unsigned trinkets = 0;
     std::map<uint32, WorldSessionPtr> mapAnchors;
     do
     {
@@ -1713,9 +1714,20 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
             handler->PSendSysMessage("LegionBot loadout check failed for specialization %u (active %u): artifact=%u, legendaries=%u",
                 row[1].GetUInt32(), bot->GetSpecializationId(), uint32(artifact), legendary);
 
-        RunOnBotMap(bot->GetMap(), [bot, handler, &talents, &rotations, &pvpTalents]
+        RunOnBotMap(bot->GetMap(), [bot, handler, &talents, &rotations, &pvpTalents, &trinkets]
         {
             uint32 const spec = bot->GetSpecializationId();
+            Item const* firstTrinket = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET1);
+            Item const* secondTrinket = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET2);
+            if (firstTrinket && firstTrinket->IsTemporaryBotEquipment() &&
+                LegionBotEquipment::HasOnlyAutomaticTrinketEffects(*firstTrinket->GetTemplate()) &&
+                secondTrinket && secondTrinket->IsTemporaryBotEquipment() &&
+                LegionBotEquipment::HasOnlyAutomaticTrinketEffects(*secondTrinket->GetTemplate()))
+                ++trinkets;
+            else
+                handler->PSendSysMessage("LegionBot trinket check failed for specialization %u: items=%u,%u", spec,
+                    firstTrinket ? firstTrinket->GetEntry() : 0, secondTrinket ? secondTrinket->GetEntry() : 0);
+
             unsigned selected = 0;
             for (uint8 row = 0; row < MAX_TALENT_TIERS; ++row)
                 selected += HasBotTalentInRow(*bot, row);
@@ -1773,7 +1785,8 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
 
     handler->PSendSysMessage("LegionBot loadout check: loaded=%u valid=%u", loaded, valid);
     handler->PSendSysMessage("LegionBot talent and rotation check: talents=%u rotations=%u pvp=%u", talents, rotations, pvpTalents);
-    return loaded == 72 && valid == loaded && talents == loaded && rotations == loaded && pvpTalents == loaded;
+    handler->PSendSysMessage("LegionBot trinket check: valid=%u", trinkets);
+    return loaded == 72 && valid == loaded && talents == loaded && rotations == loaded && pvpTalents == loaded && trinkets == loaded;
 }
 
 void LegionBot_DismissAll(Player* owner, ChatHandler* handler)
