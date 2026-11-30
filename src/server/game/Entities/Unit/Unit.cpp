@@ -86,6 +86,7 @@
 #include "UpdatePackets.h"
 #include "Util.h"
 #include "Vehicle.h"
+#include "PirateAccuracy.h"
 #include "VehiclePackets.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -24715,8 +24716,9 @@ void Unit::_ExitVehicle(Position const* exitPosition)
     if (!veh || !veh->IsInWorld())
         return;
 
-    m_vehicle->RemovePassenger(this);
     Player* player = ToPlayer();
+    bool const pirateEjection = player && PirateAccuracy::FrostCannonRider(veh) == player;
+    m_vehicle->RemovePassenger(this);
 
     // If player is on mounted duel and exits the mount should immediately lose the duel
     if (player && player->duel && player->duel->isMounted)
@@ -24810,6 +24812,17 @@ void Unit::_ExitVehicle(Position const* exitPosition)
 
     if (player)
         player->ZoneTeleport(m_zoneId);
+
+    // A controlled cannon can be using PossessedAI when its passenger leaves.
+    // Keep the seat receipt here and run the native jump after restoring the mover.
+    if (pirateEjection)
+        player->AddDelayedEvent(100, [player]()
+        {
+            if (player->IsInWorld() && player->IsAlive() && player->GetMapId() == PirateAccuracy::MapId &&
+                !player->GetSession()->PlayerLogout() && !player->IsBeingTeleported() && !player->GetVehicle() &&
+                player->GetExactDist(&PirateAccuracy::DockExit) > 3.0f)
+                player->CastSpell(player, PirateAccuracy::Eject, true);
+        });
 }
 
 void Unit::NearTeleportTo(Position const& pos, bool casting /*= false*/, bool stopMove /*= true*/)

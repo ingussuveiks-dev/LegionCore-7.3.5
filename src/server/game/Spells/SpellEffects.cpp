@@ -51,6 +51,7 @@
 #include "Language.h"
 #include "Log.h"
 #include "MapManager.h"
+#include "PirateAccuracy.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
 #include "MoveSplineInitArgs.h"
@@ -6678,6 +6679,20 @@ void Spell::EffectActivateObject(SpellEffIndex effIndex)
 
     if (!gameObjTarget || m_spellInfo->Id == gameObjTarget->GetGOInfo()->GetSpell())
         return;
+
+    if (m_spellInfo->Id == PirateAccuracy::FrostShot)
+    {
+        Player* player = PirateAccuracy::FrostCannonRider(m_caster);
+        if (player && gameObjTarget->GetEntry() == PirateAccuracy::Fire &&
+            gameObjTarget->GetQuestObjectScope().lock() == m_caster->GetQuestObjectScope().lock() &&
+            gameObjTarget->getLootState() == GO_READY)
+        {
+            gameObjTarget->Use(player, PirateAccuracy::FrostShot);
+            if (gameObjTarget->getLootState() == GO_ACTIVATED)
+                gameObjTarget->SetLootState(GO_JUST_DEACTIVATED, player);
+        }
+        return;
+    }
 
     if (m_spellInfo->Id == HotLava::Fill)
     {

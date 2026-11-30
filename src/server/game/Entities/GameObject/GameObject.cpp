@@ -46,6 +46,7 @@
 #include "ObjectVisitors.hpp"
 #include "OutdoorPvPMgr.h"
 #include "PlayerDefines.h"
+#include "PirateAccuracy.h"
 #include "PoolMgr.h"
 #include "QuestData.h"
 #include "Random.h"
@@ -2158,6 +2159,17 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    if (GetEntry() == PirateAccuracy::Fire)
+    {
+        Player* player = user->ToPlayer();
+        Unit* cannon = player ? player->GetVehicleBase() : nullptr;
+        if (activationSpell != PirateAccuracy::FrostShot || !player || PirateAccuracy::FrostCannonRider(cannon) != player ||
+            player->GetQuestStatus(PirateAccuracy::GetGuide(*player).Quest) != QUEST_STATUS_INCOMPLETE ||
+            GetOwnerGUID() != cannon->GetVehicleBase()->GetGUID() ||
+            GetQuestObjectScope().lock() != cannon->GetQuestObjectScope().lock() || getLootState() != GO_READY)
+            return;
+    }
+
     if (QuestLootChest::IsUnavailable(*this, user->ToPlayer()))
         return;
 

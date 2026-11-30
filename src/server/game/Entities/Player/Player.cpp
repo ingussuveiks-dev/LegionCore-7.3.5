@@ -102,6 +102,7 @@
 #include "ObjectMgr.h"
 #include "OtaWenUprising.h"
 #include "PlaguewoodRescue.h"
+#include "PirateAccuracy.h"
 #include "DartolRod.h"
 #include "ObjectVisitors.hpp"
 #include "Opcodes.h"
@@ -19292,6 +19293,9 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (!PirateAccuracy::CanReward(*this, quest->GetQuestId()))
+        return false;
+
     // Fiona has several copies along the caravan route. Only the Chapel visit ends the journey.
     if (quest->GetQuestId() == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*this))
         return false;
@@ -21065,6 +21069,13 @@ void Player::CancelQuestObjects(uint32 questId)
 {
     if (QuestStatusData* status = getQuestStatus(questId); status && status->ScriptObjects)
     {
+        // The Frost Cannon is itself a passenger of the River Boat. Unseat its
+        // owner while both vehicle kits still exist.
+        if (IsInWorld() && questId == PirateAccuracy::GetGuide(*this).Quest)
+            if (Unit* vehicle = GetVehicleBase(); vehicle && (vehicle->GetEntry() == PirateAccuracy::Boat ||
+                vehicle->GetEntry() == PirateAccuracy::FrostCannon) && vehicle->GetQuestObjectScope().lock() == status->ScriptObjects)
+                ExitVehicle();
+
         auto scope = std::move(status->ScriptObjects);
         auto objects = scope->Cancel(); // before despawn callbacks can summon anything
         // Only access the current map's objects from its update thread. Children

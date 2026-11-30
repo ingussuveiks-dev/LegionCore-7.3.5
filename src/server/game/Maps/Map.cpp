@@ -42,6 +42,7 @@
 #include "WestfallStew.h"
 #include "WestfallVision.h"
 #include "PlaguewoodRescue.h"
+#include "PirateAccuracy.h"
 #include "GameEventMgr.h"
 #include "HallowsEndCrate.h"
 #include "HillsbradBansheeCapture.h"
@@ -4523,6 +4524,21 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         duration = PlaguewoodRescue::Lifetime;
     }
 
+    Player* pirateRider = nullptr;
+    if (entry == PirateAccuracy::Boat && spellId == PirateAccuracy::Launch)
+    {
+        pirateRider = summoner ? summoner->ToPlayer() : nullptr;
+        if (!pirateRider || !properties || properties->ID != PirateAccuracy::LaunchProperties)
+            return nullptr;
+        Creature const* guide = pirateRider->FindNearestCreature(PirateAccuracy::GetGuide(*pirateRider).Entry, INTERACTION_DISTANCE);
+        if (!guide || !PirateAccuracy::CanLaunch(*pirateRider, *guide))
+            return nullptr;
+        for (ObjectGuid const& guid : *pirateRider->GetSummonList(entry))
+            if (Creature const* boat = GetCreature(guid); boat && !boat->IsDespawn() && !boat->IsQuestObjectExpired())
+                return nullptr;
+        duration = PirateAccuracy::Lifetime;
+    }
+
     Player* orbitalOwner = nullptr;
     if (entry == CrushcogAssault::OrbitalMarker && spellId == CrushcogAssault::OrbitalTarget)
     {
@@ -4972,7 +4988,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
                 mask = UNIT_MASK_PUPPET;
                 break;
             case SUMMON_CATEGORY_VEHICLE:
-                if (properties->ID == 3384) //hardfix despawn npc 63872
+                // This carrier must survive the owner's native move from its
+                // initial passenger seat to the separate mounted cannon.
+                if (properties->ID == 3384 || pirateRider)
                     mask = UNIT_MASK_SUMMON;
                 else
                     mask = UNIT_MASK_MINION;
@@ -5129,6 +5147,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (rescueRider)
         rescueRider->BindQuestObject(PlaguewoodRescue::Quest, summon);
+
+    if (pirateRider)
+        pirateRider->BindQuestObject(PirateAccuracy::GetGuide(*pirateRider).Quest, summon);
 
     if (shangXiOwner)
         shangXiOwner->BindQuestObject(shangXiQuest, summon);
