@@ -43,6 +43,7 @@
 #include "WestfallVision.h"
 #include "GameEventMgr.h"
 #include "HallowsEndCrate.h"
+#include "HonoringDead.h"
 #include "InstancePackets.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
@@ -4371,6 +4372,17 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* funeralOwner = nullptr;
+    for (HonoringDead::Rite const& rite : HonoringDead::Rites)
+        if (spellId == rite.SummonSpell)
+        {
+            funeralOwner = summoner ? summoner->ToPlayer() : nullptr;
+            if (entry != rite.Spirit || !properties || properties->ID != 64 ||
+                !HonoringDead::NeedsRite(funeralOwner, GetCreature(targetGuid), rite))
+                return nullptr;
+            break;
+        }
+
     Player* extractionOwner = nullptr;
     if (GetId() == 0 && (entry == AgamandExtraction::Spirit || entry == AgamandExtraction::Shadow) &&
         sObjectMgr->GetScriptId(entry == AgamandExtraction::Spirit ? "npc_agamand_extraction_spirit" : "npc_agamand_extraction_shadow"))
@@ -5048,6 +5060,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         orbitalOwner->BindQuestObject(CrushcogAssault::Quest, summon);
     if (stewOwner)
         stewOwner->BindQuestObject(WestfallStew::Quest, summon);
+    if (funeralOwner)
+        funeralOwner->BindQuestObject(HonoringDead::QuestId, summon, false);
 
     if (visionRider)
         visionRider->BindQuestObject(WestfallVision::Quest, summon);

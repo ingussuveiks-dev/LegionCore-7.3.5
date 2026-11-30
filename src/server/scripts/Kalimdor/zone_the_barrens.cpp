@@ -28,8 +28,11 @@ npc_wizzlecrank_shredder
 EndContentData */
 
 #include "ConditionMgr.h"
+#include "CreatureTextMgr.h"
 #include "GossipDef.h"
+#include "HonoringDead.h"
 #include "Item.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "QuestData.h"
 #include "QuestItemChestAI.h"
@@ -762,6 +765,99 @@ class spell_barrens_soothing_seeds : public SpellScript
         OnCheckCast += SpellCheckCastFn(spell_barrens_soothing_seeds::CheckCast);
     }
 };
+
+Creature* FindFuneralCorpse(Player const* player)
+{
+    if (!player || player->GetMapId() != 1)
+        return nullptr;
+
+    Creature* nearest = nullptr;
+    for (HonoringDead::Rite const& rite : HonoringDead::Rites)
+    {
+        Creature* corpse = player->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(1, rite.Corpse, rite.Spawn));
+        if (HonoringDead::NeedsRite(player, corpse, rite) && (!nearest || player->GetDistanceOrder(corpse, nearest)))
+            nearest = corpse;
+    }
+    return nearest;
+}
+
+class spell_barrens_funeral_rites : public SpellScript
+{
+    PrepareSpellScript(spell_barrens_funeral_rites);
+
+    SpellCastResult CheckCast()
+    {
+        Item const* item = GetCastItem();
+        if (!item || item->GetEntry() != HonoringDead::TotemItem)
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        return FindFuneralCorpse(GetCaster()->ToPlayer()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void SelectCorpse(WorldObject*& target)
+    {
+        target = FindFuneralCorpse(GetCaster()->ToPlayer());
+    }
+
+    void Eulogize(SpellEffIndex /*index*/)
+    {
+        Creature* corpse = GetHitCreature();
+        Player* player = GetCaster()->ToPlayer();
+        for (HonoringDead::Rite const& rite : HonoringDead::Rites)
+            if (HonoringDead::NeedsRite(player, corpse, rite))
+            {
+                corpse->CastSpell(corpse, rite.SummonSpell, true, nullptr, nullptr, player->GetGUID());
+                return;
+            }
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_barrens_funeral_rites::CheckCast);
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_barrens_funeral_rites::SelectCorpse, EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
+        OnEffectHitTarget += SpellEffectFn(spell_barrens_funeral_rites::Eulogize, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+struct npc_barrens_funeral_spirit : ScriptedAI
+{
+    using ScriptedAI::ScriptedAI;
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        TempSummon* spirit = me->ToTempSummon();
+        if (!spirit || !me->HasQuestObjectScope() || me->IsQuestObjectExpired())
+            return;
+
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        Creature* corpse = me->GetMap()->GetCreature(me->GetTargetGUID());
+        for (HonoringDead::Rite const& rite : HonoringDead::Rites)
+            if (rite.Spirit == me->GetEntry() && rite.SummonSpell == me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) &&
+                HonoringDead::NeedsRite(player, corpse, rite))
+            {
+                me->CastSpell(me, HonoringDead::SpiritAura, true);
+                if (rite.Spirit == 37758)
+                    me->SetUInt32Value(UNIT_FIELD_EMOTE_STATE, EMOTE_STATE_COWER);
+                sCreatureTextMgr->SendChat(me, 0, player->GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+                if (rite.Spirit == 37756)
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_BOW);
+                if (rite.Spirit == HonoringDead::OmusaSpirit)
+                    me->AddDelayedEvent(4500, [this, listener = player->GetGUID()]
+                    {
+                        if (me->IsQuestObjectExpired())
+                            return;
+
+                        sCreatureTextMgr->SendChat(me, 1, listener, CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+                        me->Mount(HonoringDead::OmusaMountDisplay);
+                        me->SetCanFly(true);
+                        me->GetMotionMaster()->MoveTakeoff(1, me->GetPositionX() + 8.0f, me->GetPositionY(), me->GetPositionZ() + 24.0f);
+                    });
+
+                player->KilledMonsterCredit(rite.Spirit);
+                me->DespawnOrUnsummon(12000);
+                return;
+            }
+    }
+};
 }
 
 void AddSC_the_barrens()
@@ -772,9 +868,11 @@ void AddSC_the_barrens()
     RegisterCreatureAI(npc_club_foote);
     RegisterCreatureAI(npc_gorgal_centaur_defense);
     RegisterCreatureAI(npc_barrens_soothing_seeds);
+    RegisterCreatureAI(npc_barrens_funeral_spirit);
     RegisterGameObjectAI(go_barrens_budding_flower);
     new condition_barrens_delivery_rider();
     new player_barrens_delivery_recovery();
     RegisterSpellScript(spell_barrens_delivery_sweeper);
     RegisterSpellScript(spell_barrens_soothing_seeds);
+    RegisterSpellScript(spell_barrens_funeral_rites);
 }
