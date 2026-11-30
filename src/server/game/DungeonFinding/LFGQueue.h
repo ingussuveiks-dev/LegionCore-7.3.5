@@ -60,6 +60,7 @@ struct LfgQueueData
     uint8 dps;                                             ///< Dps needed
     LfgDungeonSet dungeons;                                ///< Selected Player/Group Dungeon/s
     LfgRolesMap roles;                                     ///< Selected Player Role/s
+    ObjectGuid fillerRequester;                             ///< Real player required for this filler
     uint8 type;                                            ///< Queue dungeon type
     uint8 subType;                                         ///< Queue dungeon subtype
     std::string bestCompatible;                            ///< Best compatible combination of people queued
@@ -107,7 +108,8 @@ class LFGQueue
         // Add/Remove from queue
         void AddToQueue(ObjectGuid guid);
         void RemoveFromQueue(ObjectGuid guid);
-        void AddQueueData(ObjectGuid guid, time_t joinTime, LfgDungeonSet const& dungeons, LfgRolesMap const& rolesMap);
+        void AddQueueData(ObjectGuid guid, time_t joinTime, LfgDungeonSet const& dungeons, LfgRolesMap const& rolesMap,
+            ObjectGuid fillerRequester = ObjectGuid::Empty);
         void RemoveQueueData(ObjectGuid guid);
 
         // Update Timers (when proposal success)

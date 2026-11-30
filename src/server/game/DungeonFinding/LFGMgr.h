@@ -371,6 +371,8 @@ public:
     void UpdateRoleCheck(ObjectGuid gguid, ObjectGuid guid = ObjectGuid::Empty, uint8 roles = PLAYER_ROLE_NONE, uint8 partyIndex = 0);
     void SetRoles(ObjectGuid guid, uint8 roles, uint32 queueId);
     void JoinLfg(Player* player, uint8 roles, LfgDungeonSet& dungeons);
+    void JoinLfgFiller(Player* player, uint8 role, LfgDungeonSet dungeons, ObjectGuid requester);
+    LfgDungeonSet GetPlayerQueueIds(ObjectGuid guid);
     void LeaveLfg(ObjectGuid guid, uint32 queueId = 0);
     WorldPackets::LFG::RideTicket const* GetTicket(ObjectGuid guid, uint32 queueId) const;
 
@@ -425,6 +427,7 @@ public:
 
 
 private:
+    void JoinLfgInternal(Player* player, uint8 roles, LfgDungeonSet& dungeons, ObjectGuid requester);
     void SetTicket(ObjectGuid guid, WorldPackets::LFG::RideTicket const& ticket, uint32 queueId);
     uint8 GetTeam(ObjectGuid guid, uint32 queueId);
     void RestoreState(ObjectGuid guid, char const* debugMsg, uint32 queueId);

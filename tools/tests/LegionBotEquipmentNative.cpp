@@ -2,6 +2,7 @@
 #include "DB2LoadInfo.h"
 #include "DB2Store.h"
 #include "LegionBotEquipment.h"
+#include "LFGMgr.h"
 #include <cassert>
 #include <iostream>
 
@@ -54,5 +55,28 @@ int main(int argc, char** argv)
     temporary.SaveToDB(trans);
     assert(!trans);
     assert(!temporary.IsInUpdateQueue());
+
+    // Native role assignment must retain the requester's chosen role options.
+    LFGDungeonsEntry dungeonRow = {};
+    dungeonRow.CountTank = 1;
+    dungeonRow.CountHealer = 1;
+    dungeonRow.CountDamage = 3;
+    lfg::LFGDungeonData dungeon;
+    dungeon.dbc = &dungeonRow;
+    lfg::LfgRoleData const roleData(&dungeon);
+    lfg::LfgRolesMap roster = {
+        { ObjectGuid::Create<HighGuid::Player>(1), lfg::PLAYER_ROLE_TANK | lfg::PLAYER_ROLE_DAMAGE },
+        { ObjectGuid::Create<HighGuid::Player>(2), lfg::PLAYER_ROLE_HEALER },
+        { ObjectGuid::Create<HighGuid::Player>(3), lfg::PLAYER_ROLE_DAMAGE },
+        { ObjectGuid::Create<HighGuid::Player>(4), lfg::PLAYER_ROLE_DAMAGE },
+        { ObjectGuid::Create<HighGuid::Player>(5), lfg::PLAYER_ROLE_DAMAGE }
+    };
+    uint32 attempts = 0;
+    assert(lfg::LFGMgr::CheckGroupRoles(roster, roleData, attempts));
+    assert(roster.begin()->second == lfg::PLAYER_ROLE_TANK);
+    roster.at(ObjectGuid::Create<HighGuid::Player>(5)) = lfg::PLAYER_ROLE_HEALER;
+    attempts = 0;
+    assert(!lfg::LFGMgr::CheckGroupRoles(roster, roleData, attempts));
     std::cout << "PASS native Legion item data and temporary item save/trade guards\n";
+    std::cout << "PASS native Dungeon Finder role assignment for a partial/fill roster\n";
 }

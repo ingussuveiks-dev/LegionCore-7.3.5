@@ -5924,7 +5924,7 @@ uint32 Map::GetSessionTime() const
 
 void Map::AddSession(WorldSessionPtr s)
 {
-    if (!s)
+    if (!s || s->IsServerControlledPlayer())
         return;
 
     addSessQueue.add(s);

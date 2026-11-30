@@ -3526,5 +3526,9 @@ Solocraft.HallsOfValorH = 5.0
 # Account ID containing only LegionBotAI player characters. Zero disables spawning.
 LegionBot.AccountId = 0
 
+# Fill waiting Dungeon Finder and Raid Finder requests with characters from the bot account.
+LegionBot.Lfg.Enabled = 0
+LegionBot.Lfg.DelaySeconds = 15
+
 #
 ################################################################################################

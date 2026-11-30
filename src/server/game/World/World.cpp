@@ -2532,6 +2532,8 @@ void World::Update(uint32 diff)
 
     sLFGMgr->Update(diff);
 
+    sScriptMgr->OnWorldUpdate(diff);
+
     sLFGListMgr->Update(diff);
 
     sGroupMgr->Update(diff);

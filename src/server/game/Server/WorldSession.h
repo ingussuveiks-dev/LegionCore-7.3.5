@@ -1091,6 +1091,8 @@ class TC_GAME_API WorldSession
 
         AccountTypes GetSecurity() const { return _security; }
         uint32 GetAccountId() const { return _accountId; }
+        bool IsServerControlledPlayer() const { return _serverControlledPlayer; }
+        void SetServerControlledPlayer() { _serverControlledPlayer = true; }
         ObjectGuid GetAccountGUID() const;
         std::string const& GetAccountName() const { return _accountName; }
         uint8 GetAccountExpansion() const { return m_accountExpansion; }
@@ -2103,6 +2105,7 @@ class TC_GAME_API WorldSession
 
         AccountTypes _security;
         uint32 _accountId;
+        bool _serverControlledPlayer = false;
         uint8 m_expansion;
         uint8 m_accountExpansion;
         std::string _accountName;

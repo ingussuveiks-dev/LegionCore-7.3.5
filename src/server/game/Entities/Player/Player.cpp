@@ -26204,6 +26204,8 @@ void Player::SaveToDB(bool create /*=false*/)
 {
     // delay auto save at any saves (manual, in code, or autosave)
     m_nextSave = sWorld->getIntConfig(CONFIG_INTERVAL_SAVE);
+    if (!create && GetSession()->IsServerControlledPlayer())
+        return;
 
     // A live transfer waits for admission/ACK. Logout cannot receive an ACK;
     // retain its far flag so the existing destination branch below saves the

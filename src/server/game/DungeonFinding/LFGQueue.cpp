@@ -137,9 +137,12 @@ void LFGQueue::RemoveFromCurrentQueue(ObjectGuid guid)
     currentQueueStore.remove(guid);
 }
 
-void LFGQueue::AddQueueData(ObjectGuid guid, time_t joinTime, LfgDungeonSet const& dungeons, LfgRolesMap const& rolesMap)
+void LFGQueue::AddQueueData(ObjectGuid guid, time_t joinTime, LfgDungeonSet const& dungeons, LfgRolesMap const& rolesMap,
+    ObjectGuid fillerRequester)
 {
-    QueueDataStore[guid] = LfgQueueData(joinTime, dungeons, rolesMap);
+    LfgQueueData& data = QueueDataStore[guid];
+    data = LfgQueueData(joinTime, dungeons, rolesMap);
+    data.fillerRequester = fillerRequester;
     AddToQueue(guid);
 }
 
@@ -533,6 +536,16 @@ LfgCompatibility LFGQueue::CheckCompatibility(GuidList check)
         return LFG_COMPATIBLES_WITH_LESS_PLAYERS;
     }
 
+    for (ObjectGuid guid : check)
+    {
+        ObjectGuid const requester = QueueDataStore.at(guid).fillerRequester;
+        if (requester && proposalGroups.find(requester) == proposalGroups.end())
+        {
+            SetCompatibles(strGuids, LFG_INCOMPATIBLES_WRONG_GROUP_SIZE);
+            return LFG_INCOMPATIBLES_WRONG_GROUP_SIZE;
+        }
+    }
+
     proposal.queues = check;
 
     if (!sLFGMgr->AllQueued(check, queueId))
@@ -553,13 +566,15 @@ LfgCompatibility LFGQueue::CheckCompatibility(GuidList check)
     for (LfgRolesMap::const_iterator itRoles = proposalRoles.begin(); itRoles != proposalRoles.end(); ++itRoles)
     {
         // Assing new leader
-        if (itRoles->second & PLAYER_ROLE_LEADER)
+        auto const queued = QueueDataStore.find(itRoles->first);
+        bool const filler = queued != QueueDataStore.end() && queued->second.fillerRequester;
+        if (!filler && (itRoles->second & PLAYER_ROLE_LEADER))
         {
             if (!leader || !proposal.leader || urand(0, 1))
                 proposal.leader = itRoles->first;
             leader = true;
         }
-        else if (!leader && (!proposal.leader || urand(0, 1)))
+        else if (!filler && !leader && (!proposal.leader || urand(0, 1)))
             proposal.leader = itRoles->first;
 
         // Assing player data and roles

@@ -441,6 +441,27 @@ void LFGMgr::Update(uint32 diff)
 
 void LFGMgr::JoinLfg(Player* player, uint8 roles, LfgDungeonSet& dungeons)
 {
+    JoinLfgInternal(player, roles, dungeons, ObjectGuid::Empty);
+}
+
+void LFGMgr::JoinLfgFiller(Player* player, uint8 role, LfgDungeonSet dungeons, ObjectGuid requester)
+{
+    if (!player || !player->GetSession()->IsServerControlledPlayer() || player->GetGroup() || !requester.IsPlayer() ||
+        (role != PLAYER_ROLE_TANK && role != PLAYER_ROLE_HEALER && role != PLAYER_ROLE_DAMAGE))
+        return;
+
+    JoinLfgInternal(player, role, dungeons, requester);
+}
+
+LfgDungeonSet LFGMgr::GetPlayerQueueIds(ObjectGuid guid)
+{
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
+    auto const found = PlayerDungeons.find(guid);
+    return found == PlayerDungeons.end() ? LfgDungeonSet() : found->second;
+}
+
+void LFGMgr::JoinLfgInternal(Player* player, uint8 roles, LfgDungeonSet& dungeons, ObjectGuid requester)
+{
     if (!player || !player->GetSession() || dungeons.empty())
         return;
 
@@ -701,7 +722,7 @@ void LFGMgr::JoinLfg(Player* player, uint8 roles, LfgDungeonSet& dungeons)
         LfgRolesMap rolesMap;
         rolesMap[playerGuid] = roles;
         LFGQueue& queue = GetQueue(playerGuid, queueId);
-        queue.AddQueueData(playerGuid, GameTime::GetGameTime(), dungeons, rolesMap);
+        queue.AddQueueData(playerGuid, GameTime::GetGameTime(), dungeons, rolesMap, requester);
         queue.queueId = queueId;
 
         if (!isContinueDungeonRequest)
@@ -1728,6 +1749,9 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId)
             TC_LOG_DEBUG("lfg.dungeon.finish", "LFGMgr::FinishDungeon: [" UI64FMTD "] not found in world", guid.GetCounter());
             continue;
         }
+
+        if (player->GetSession()->IsServerControlledPlayer())
+            continue;
 
         LFGDungeonData const* rDungeon = GetLFGDungeon(rDungeonId, player->GetTeam());
         if (!rDungeon)
