@@ -101,6 +101,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OtaWenUprising.h"
+#include "DartolRod.h"
 #include "ObjectVisitors.hpp"
 #include "Opcodes.h"
 #include "OutdoorPvP.h"
@@ -20003,7 +20004,8 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
                 items.Add(objective.ObjectID, objective.Amount);
         items.AddDrops(quest);
     }
-    if (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE))
+    bool retainDartolRod = quest->GetQuestId() == DartolRod::QuestId && quest->SourceItemId == DartolRod::Rod;
+    if (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE) && !retainDartolRod)
         AddProvidedQuestItem(player, quest, items, true);
     items.Apply(player);
 }

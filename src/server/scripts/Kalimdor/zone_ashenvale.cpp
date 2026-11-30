@@ -31,6 +31,7 @@ EndContentData */
 #include "../QuestItemChestAI.h"
 #include "Item.h"
 #include "CombatAI.h"
+#include "DartolRod.h"
 #include "Map.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
@@ -1158,6 +1159,62 @@ private:
 };
 }
 
+namespace
+{
+class npc_ashenvale_raene_rod_recovery : public CreatureScript
+{
+public:
+    npc_ashenvale_raene_rod_recovery() : CreatureScript("npc_ashenvale_raene_rod_recovery") { }
+
+    CreatureAI* GetAI(Creature* creature) const override { return new SmartAI(creature); }
+
+    bool OnGossipHello(Player* player, Creature* raene) override
+    {
+        if (!CanReplace(*player, *raene))
+            return false;
+
+        player->PrepareGossipMenu(raene, raene->GetCreatureTemplate()->GossipMenuId, true);
+        player->ADD_GOSSIP_ITEM_DB(3897, 0, DartolRod::RaeneSpawn, DartolRod::Rod);
+        player->SendPreparedGossip(raene);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* raene, uint32 sender, uint32 action) override
+    {
+        if (sender != DartolRod::RaeneSpawn || action != DartolRod::Rod)
+            return false;
+        if (!CanReplace(*player, *raene))
+            return true;
+
+        ItemPosCountVec slots;
+        auto result = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, slots, DartolRod::Rod, 1);
+        if (result != EQUIP_ERR_OK)
+        {
+            player->SendEquipError(result, nullptr, nullptr, DartolRod::Rod);
+            return true;
+        }
+
+        if (auto item = player->StoreNewItem(slots, DartolRod::Rod, true))
+        {
+            player->SendNewItem(item, 1, true, false);
+            player->PlayerTalkClass->ClearMenus();
+            player->CLOSE_GOSSIP_MENU();
+        }
+        return true;
+    }
+
+private:
+    static bool CanReplace(Player const& player, Creature const& raene)
+    {
+        return raene.GetEntry() == DartolRod::Raene && raene.GetDBTableGUIDLow() == DartolRod::RaeneSpawn &&
+            raene.GetMapId() == 1 && raene.GetZoneId() == 331 && raene.IsAlive() && player.IsAlive() &&
+            player.GetTeam() == ALLIANCE && player.GetQuestRewardStatus(DartolRod::QuestId) &&
+            !player.GetQuestRewardStatus(DartolRod::Adornment) && !player.HasItemCount(DartolRod::Rod, 1, true) &&
+            player.IsWithinDistInMap(&raene, INTERACTION_DISTANCE) && player.InSamePhase(&raene);
+    }
+};
+}
+
 void AddSC_ashenvale()
 {
     new npc_torek();
@@ -1174,4 +1231,5 @@ void AddSC_ashenvale()
     RegisterSpellScript(spell_ashenvale_invoke_shadumbra);
     RegisterSpellScript(spell_ashenvale_exit_shadumbra);
     new npc_ashenvale_ota_wen();
+    new npc_ashenvale_raene_rod_recovery();
 }

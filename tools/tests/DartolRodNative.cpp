@@ -2,7 +2,12 @@
 #include "QuestSupplyChestsNative.cpp"
 #undef main
 
+#include "GossipData.h"
+#include "GossipDef.h"
+#include "NPCPackets.h"
 #include "SpellPackets.h"
+
+void AddSC_ashenvale();
 
 namespace
 {
@@ -68,6 +73,7 @@ void LoadDartolInputs()
         "WHERE quest IN(13989,26478,26479,26480)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
         "WHERE quest IN(26478,26479,26480)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=3897");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -77,6 +83,10 @@ void LoadDartolInputs()
     sObjectMgr->LoadCreatures();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    sGossipDataStore->LoadGossipMenuItems();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_ashenvale();
+    sScriptMgr->SwapScriptContext(true);
     auto& name = LootTemplates_Gameobject.*Access(LootTableNameTag{});
     auto original = name;
     name += " WHERE Entry=195111 AND Item=5519 AND QuestRequired=1";
@@ -246,8 +256,40 @@ void CheckDartol(bool baseline)
     reward(DartolRod, krolg);
     Require(owner.GetQuestRewardStatus(DartolRod) && owner.GetNextQuest(krolg->GetGUID(), sQuestDataStore->GetQuestTemplate(DartolRod)) ==
         sQuestDataStore->GetQuestTemplate(Murgut), "The original hand-in or Murgut continuation did not follow the disguise");
+    bool originalRemoval = sConfigMgr->GetBoolDefault("NativeDartolRod.RetentionBaseline", false);
+    Require(owner.HasItemCount(Rod, 1) == !originalRemoval, "The native turn-in must retain the original Rod for A New Adornment");
+    if (originalRemoval)
+        std::cout << "EXPECTED_BROKEN Krolg consumes the original Rod still required by A New Adornment\n";
     owner.RemoveAurasDueToSpell(Furbolg);
     Require(!owner.CanInteractWithQuestGiver(krolg), "Krolg stayed friendly after removing the form");
+    if (!originalRemoval)
+    {
+        SupplyMove(owner, astranaar);
+        WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+        hello.Unit = raene->GetGUID();
+        owner.GetSession()->HandleGossipHelloOpcode(hello);
+        auto& menu = owner.PlayerTalkClass->GetGossipMenu();
+        auto replacementOption = [&]
+        {
+            for (auto const& [index, option] : menu.GetMenuItems())
+                if (option.Sender == raeneSpawn && option.Action == Rod)
+                    return int32(index);
+            return int32(-1);
+        };
+        Require(replacementOption() < 0, "Raene advertised a duplicate of the carried Rod");
+        owner.DestroyItemCount(Rod, 1, true);
+        owner.GetSession()->HandleGossipHelloOpcode(hello);
+        WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+        select.GossipUnit = raene->GetGUID();
+        select.GossipID = menu.GetMenuId();
+        select.GossipIndex = replacementOption();
+        Require(select.GossipIndex >= 0, "Raene did not offer an ordinary replacement for old affected characters");
+        owner.GetSession()->HandleGossipSelectOption(select);
+        owner.GetSession()->HandleGossipSelectOption(select);
+        Require(owner.GetItemCount(Rod, false) == 1 && !owner.GetQuestRewardStatus(26481),
+            "Replacement duplicated the Rod or granted later progression");
+        std::cout << "PASS kept the original Rod at turn-in and recovered one missing copy from Raene\n";
+    }
     std::cout << "PASS Oso's chest, Feign Death, Raene's delivery, native disguise, both affected attackers, and Krolg hand-in\n";
 }
 }
