@@ -78,6 +78,11 @@ spellbook for their class and level, with separate attack priorities, healing,
 dispels and interrupts. Manual parties remain available through the existing
 `.lbot` command. NPC companions use their own scripts.
 
+All 36 specializations choose one talent per unlocked ordinary row and keep
+existing choices. At level 110, PvP fillers choose from their unlocked Legion
+honor talent rows. The supplied bot roster starts with the native honor rows
+unlocked. Rotation casts use the active spellbook and native replacement spells.
+
 ### Automatic matchmaking
 
 - **Dungeon Finder and Raid Finder.** After the configured wait, eligible
@@ -137,8 +142,9 @@ Native unique-equipped restrictions and the realm legendary limit apply.
 | `.lbot creatures`, `.lbot tank\|healer\|dps` | Summon the separate NPC companions. |
 
 From the console, `lbot <online-player> team` targets an online character.
-`lbot loadcheck` checks the provisioned 72-character roster when no players
-are online. `.lbot fieldcheck` checks terrain and line of sight around the
+`lbot loadcheck` checks gear, ordinary and PvP talent rows, and castable
+rotation spellbook entries on the 72-character roster when no players are online.
+`.lbot fieldcheck` checks terrain and line of sight around the
 optional [GM Island rotation dummies](sql/custom/legionbot_rotation_dummies.sql).
 Use [the rotation trace analyzer](tools/tests/Analyze-LegionBotRotation.ps1)
 to inspect accepted casts, rejected casts and gaps. The

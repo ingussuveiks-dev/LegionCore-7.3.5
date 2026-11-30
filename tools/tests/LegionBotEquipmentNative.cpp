@@ -20,12 +20,20 @@ int main(int argc, char** argv)
     DB2Storage<ItemChildEquipmentEntry> pairs("ItemChildEquipment.db2", ItemChildEquipmentLoadInfo::Instance());
     DB2Storage<SpellEntry> spells("Spell.db2", SpellLoadInfo::Instance());
     DB2Storage<ChrSpecializationEntry> specs("ChrSpecialization.db2", ChrSpecializationLoadInfo::Instance());
+    DB2Storage<SpecializationSpellsEntry> specSpells("SpecializationSpells.db2", SpecializationSpellsLoadInfo::Instance());
+    DB2Storage<TalentEntry> talentRows("Talent.db2", TalentLoadInfo::Instance());
+    DB2Storage<PvpTalentEntry> pvpRows("PvpTalent.db2", PvpTalentLoadInfo::Instance());
+    DB2Storage<PvpTalentUnlockEntry> pvpUnlocks("PvpTalentUnlock.db2", PvpTalentUnlockLoadInfo::Instance());
     assert(items.Load(argv[1], 0));
     assert(sparse.Load(argv[1], 0));
     assert(artifacts.Load(argv[1], 0));
     assert(pairs.Load(argv[1], 0));
     assert(spells.Load(argv[1], 0));
     assert(specs.Load(argv[1], 0));
+    assert(specSpells.Load(argv[1], 0));
+    assert(talentRows.Load(argv[1], 0));
+    assert(pvpRows.Load(argv[1], 0));
+    assert(pvpUnlocks.Load(argv[1], 0));
 
     std::set<uint32> children;
     for (auto const* pair : pairs)
@@ -135,6 +143,15 @@ int main(int argc, char** argv)
     assert(!empty.AttachFillerRequester(bot, requester));
 
     assert(LegionBotRotation::Attacks().size() == 36);
+    std::map<uint32, std::set<uint32>> nativeOwners;
+    for (auto const* spell : specSpells)
+        if (spell->SpellID > 0 && spell->SpecID)
+            nativeOwners[spell->SpellID].insert(spell->SpecID);
+    std::map<std::pair<uint32, uint32>, uint32> honorUnlocks;
+    for (auto const* unlock : pvpUnlocks)
+        honorUnlocks[{ unlock->TierID, unlock->ColumnIndex }] = unlock->HonorLevel;
+    assert(honorUnlocks.size() == MAX_PVP_TALENT_TIERS * MAX_TALENT_COLUMNS);
+
     unsigned healers = 0;
     for (auto const& [spec, actions] : LegionBotRotation::Attacks())
     {
@@ -147,6 +164,21 @@ int main(int argc, char** argv)
             if (!spells.LookupEntry(action.spell))
                 std::cerr << "Missing spell " << action.spell << " for spec " << spec << '\n';
             assert(spells.LookupEntry(action.spell));
+            auto const owners = nativeOwners.find(action.spell);
+            if (owners != nativeOwners.end() && !owners->second.count(spec))
+            {
+                std::cerr << "Wrong native specialization for spell " << action.spell << " in spec " << spec << '\n';
+                return 1;
+            }
+            if (action.talent)
+            {
+                bool matchingTalent = false;
+                for (auto const* row : talentRows)
+                    if (uint32(row->SpellID) == action.spell && row->ClassID == record->ClassID &&
+                        (!row->SpecID || row->SpecID == spec))
+                        matchingTalent = true;
+                assert(matchingTalent);
+            }
         }
         if (uint32 spell = LegionBotRotation::Interrupt(record->ClassID, spec))
             assert(spells.LookupEntry(spell));
@@ -155,6 +187,26 @@ int main(int argc, char** argv)
             ++healers;
             assert(spells.LookupEntry(LegionBotRotation::RemoveHarmfulAura(spec)));
         }
+
+        std::set<uint32> talentTiers;
+        for (auto const* row : talentRows)
+            if (row->ClassID == record->ClassID && (!row->SpecID || row->SpecID == spec) &&
+                row->TierID < MAX_TALENT_TIERS && spells.LookupEntry(row->SpellID))
+                talentTiers.insert(row->TierID);
+        assert(talentTiers.size() == MAX_TALENT_TIERS);
+
+        std::set<uint32> eligibleAt50;
+        for (auto const* row : pvpRows)
+        {
+            if ((row->ClassID && row->ClassID != record->ClassID) || (row->SpecID && row->SpecID != spec) ||
+                row->TierID >= MAX_PVP_TALENT_TIERS || row->ColumnIndex >= MAX_TALENT_COLUMNS || !spells.LookupEntry(row->SpellID))
+                continue;
+            uint32 const honor = honorUnlocks.at({ row->TierID, row->ColumnIndex });
+            assert(honor > 0);
+            if (honor <= 50)
+                eligibleAt50.insert(row->TierID);
+        }
+        assert(eligibleAt50.size() == MAX_PVP_TALENT_TIERS);
     }
     assert(healers == 6);
     std::cout << "PASS native Legion item data and temporary item save/trade guards\n";
@@ -162,4 +214,5 @@ int main(int argc, char** argv)
     std::cout << "PASS all 36 Legion artifact specializations and native paired-item slots\n";
     std::cout << "PASS native PvP initial selection, backfill exclusion and missing requester guard\n";
     std::cout << "PASS all 36 spell priorities and six healing dispels against Legion DB2\n";
+    std::cout << "PASS all 36 classes/specs have seven ordinary and six honor-gated PvP talent rows\n";
 }

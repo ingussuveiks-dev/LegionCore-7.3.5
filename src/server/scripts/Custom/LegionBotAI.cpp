@@ -256,9 +256,8 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         return pos;
     }
 
-    // One 7.3.5 talent per unlocked row for the four bundled team specs.
-    // Keep any talent already chosen for that row by the character's owner.
-    std::vector<uint32> GetBotTalents(uint32 specId)
+    // Preserve the presets shipped with the original four companions.
+    std::vector<uint32> GetPreferredBotTalents(uint32 specId)
     {
         switch (specId)
         {
@@ -270,31 +269,107 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         }
     }
 
+    bool HasBotTalentInRow(Player const& bot, uint8 row)
+    {
+        for (auto const& selected : *bot.GetTalentMap(bot.GetActiveTalentGroup()))
+            if (selected.second != PLAYERSPELL_REMOVED)
+                if (TalentEntry const* talent = sTalentStore.LookupEntry(selected.first); talent && talent->TierID == row)
+                    return true;
+        return false;
+    }
+
     void LearnBotTalents(Player* bot)
     {
-        if (bot->isInCombat() || bot->isDead())
+        if (bot->isInCombat() || bot->isDead() || !bot->GetSession()->IsServerControlledPlayer())
             return;
 
-        std::vector<uint32> const choices = GetBotTalents(bot->GetSpecializationId());
-        for (uint32 talentId : choices)
+        uint32 const spec = bot->GetSpecializationId();
+        auto const& profiles = LegionBotRotation::Attacks();
+        auto const profile = profiles.find(spec);
+        if (profile == profiles.end())
+            return;
+
+        std::vector<uint32> const preferred = GetPreferredBotTalents(spec);
+        uint32 const rows = std::min<uint32>(MAX_TALENT_TIERS, bot->GetUInt32Value(PLAYER_FIELD_MAX_TALENT_TIERS));
+        for (uint8 row = 0; row < rows; ++row)
         {
-            TalentEntry const* choice = sTalentStore.LookupEntry(talentId);
-            if (!choice || choice->ClassID != bot->getClass() ||
-                (choice->SpecID && choice->SpecID != bot->GetSpecializationId()) ||
-                choice->TierID >= bot->GetUInt32Value(PLAYER_FIELD_MAX_TALENT_TIERS))
+            if (HasBotTalentInRow(*bot, row))
                 continue;
 
-            bool selected = false;
-            for (auto const& known : *bot->GetTalentMap(bot->GetActiveTalentGroup()))
-                if (TalentEntry const* talent = sTalentStore.LookupEntry(known.first))
-                    if (talent->TierID == choice->TierID && bot->HasTalent(known.first, bot->GetActiveTalentGroup()))
+            std::vector<std::pair<unsigned, uint32>> choices;
+            for (uint8 column = 0; column < MAX_TALENT_COLUMNS; ++column)
+            {
+                TalentEntry const* choice = nullptr;
+                // Match Player::LearnTalent's precedence for a spec-specific slot.
+                for (TalentEntry const* talent : sDB2Manager._talentByPos[bot->getClass()][row][column])
+                {
+                    if (!talent->SpecID)
+                        choice = talent;
+                    else if (talent->SpecID == spec)
                     {
-                        selected = true;
+                        choice = talent;
                         break;
                     }
+                }
 
-            if (!selected)
-                bot->LearnTalent(talentId);
+                SpellInfo const* spell = choice && choice->SpellID > 0 ? sSpellMgr->GetSpellInfo(choice->SpellID) : nullptr;
+                if (!spell || !SpellMgr::IsSpellValid(spell, bot, false))
+                    continue;
+
+                bool const replacesAttack = std::any_of(profile->second.begin(), profile->second.end(), [choice](LegionBotRotation::Action const& action)
+                    { return int32(action.spell) == choice->OverridesSpellID; });
+                unsigned score = 3;
+                if (std::find(preferred.begin(), preferred.end(), choice->ID) != preferred.end())
+                    score = 0;
+                else if (replacesAttack && spell->IsPassive())
+                    score = 4; // Prefer an active builder for bots that have no saved choice yet.
+                else if (std::any_of(profile->second.begin(), profile->second.end(), [choice](LegionBotRotation::Action const& action)
+                    { return int32(action.spell) == choice->SpellID || int32(action.spell) == choice->OverridesSpellID; }))
+                    score = 1;
+                else if (spell->IsPassive())
+                    score = 2;
+                choices.emplace_back(score, choice->ID);
+            }
+
+            std::sort(choices.begin(), choices.end());
+            for (auto const& candidate : choices)
+                if (bot->LearnTalent(candidate.second))
+                    break;
+        }
+    }
+
+    void LearnBotPvpTalents(Player& bot)
+    {
+        if (!bot.GetSession()->IsServerControlledPlayer() || bot.getLevel() < 110 || !bot.IsAlive() || bot.isInCombat())
+            return;
+
+        for (uint8 row = 0; row < MAX_PVP_TALENT_TIERS; ++row)
+        {
+            auto const* selected = bot.GetPvPTalentMap(bot.GetActiveTalentGroup());
+            if (std::any_of(selected->begin(), selected->end(), [row](auto const& entry)
+                {
+                    auto const* talent = sDB2Manager.GetPvpTalentBySpellID(entry.first);
+                    return entry.second != PLAYERSPELL_REMOVED && talent && talent->TierID == row;
+                }))
+                continue;
+
+            std::vector<std::pair<bool, uint16>> choices;
+            for (uint8 column = 0; column < MAX_TALENT_COLUMNS; ++column)
+                for (PvpTalentEntry const* talent : sDB2Manager.GetPvpTalentByPosition(bot.getClass(), row, column))
+                {
+                    if ((talent->SpecID && talent->SpecID != bot.GetSpecializationId()) ||
+                        (!bot.GetPrestigeLevel() && sDB2Manager.GetRequiredHonorLevelForPvpTalent(talent) > bot.GetHonorLevel()))
+                        continue;
+
+                    SpellInfo const* spell = sSpellMgr->GetSpellInfo(talent->SpellID);
+                    if (spell && SpellMgr::IsSpellValid(spell, &bot, false))
+                        choices.emplace_back(!spell->IsPassive(), talent->ID);
+                }
+
+            std::sort(choices.begin(), choices.end());
+            for (auto const& candidate : choices)
+                if (bot.LearnPvpTalent(candidate.second))
+                    break;
         }
     }
 
@@ -406,6 +481,26 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         }
     }
 
+    SpellInfo const* GetBotCastSpell(Player& bot, uint32 spellId)
+    {
+        SpellInfo const* base = sSpellMgr->GetSpellInfo(spellId);
+        if (!base)
+            return nullptr;
+
+        SpellInfo const* spell = bot.GetCastSpellInfo(base, 0);
+        if (!spell || spell->IsPassive() || spell->SpellLevel > bot.getLevel())
+            return nullptr;
+
+        if (bot.HasActiveSpell(spell->Id))
+            return spell;
+
+        // Temporary action-bar overrides come from a native aura and may
+        // never appear as standalone spells in the character's spellbook.
+        if (spell != base && bot.HasActiveSpell(base->Id) && bot.Unit::GetCastSpellInfo(base) == spell)
+            return spell;
+        return nullptr;
+    }
+
     // Cast normally so resource costs, range, the GCD and spell cooldowns apply.
     bool BotCast(Player* bot, Unit* target, uint32 spellId, uint32 minCooldown = 1500)
     {
@@ -417,23 +512,13 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
             return false;
         }
 
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        SpellInfo const* spellInfo = GetBotCastSpell(*bot, spellId);
         if (!spellInfo)
         {
-            TraceActorAction(bot, "cast_skip", spellId, target, 0, "missing_spell", 5000);
+            TraceActorAction(bot, "cast_skip", spellId, target, 0, "inactive_spell", 5000);
             return false;
         }
-
-        if (spellInfo->SpellLevel > bot->getLevel())
-        {
-            TraceActorAction(bot, "cast_skip", spellId, target, 0, "level", 5000);
-            return false;
-        }
-        if (!bot->HasSpell(spellId))
-        {
-            TraceActorAction(bot, "cast_skip", spellId, target, 0, "unlearned", 5000);
-            return false;
-        }
+        spellId = spellInfo->Id;
         if (bot->HasSpellCooldown(spellId))
         {
             TraceActorAction(bot, "cast_skip", spellId, target, 0, "cooldown", 5000);
@@ -527,8 +612,8 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
     bool TryDispel(Player* owner, std::vector<ObjectGuid> const& botGuids, Player* healer)
     {
         uint32 const spellId = LegionBotRotation::RemoveHarmfulAura(healer->GetSpecializationId());
-        SpellInfo const* spellInfo = spellId ? sSpellMgr->GetSpellInfo(spellId) : nullptr;
-        if (!spellInfo || !healer->HasSpell(spellId))
+        SpellInfo const* spellInfo = spellId ? GetBotCastSpell(*healer, spellId) : nullptr;
+        if (!spellInfo)
             return false;
 
         // Derive the removable types from this runtime's spell effects.
@@ -568,7 +653,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
             return false;
 
         uint32 const spell = LegionBotRotation::Interrupt(bot->getClass(), bot->GetSpecializationId());
-        return spell && bot->HasSpell(spell) && BotCast(bot, target, spell);
+        return spell && BotCast(bot, target, spell);
     }
 
     bool TryInterruptEngagedCast(Player* owner, std::vector<ObjectGuid> const& botGuids,
@@ -779,8 +864,6 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
 
         for (auto const& action : rotation->second)
         {
-            if (!caster->HasSpell(action.spell))
-                continue;
             using C = LegionBotRotation::Condition;
             if ((action.condition == C::MissingAura || action.condition == C::MissingFinisherAura) &&
                 target->HasAura(action.spell, caster->GetGUID()))
@@ -794,8 +877,14 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
                 continue;
             if (action.condition == C::HotStreak && !caster->HasAura(48108))
                 continue;
+            if (action.condition == C::BrainFreeze && !caster->HasAura(190446))
+                continue;
+            if (action.condition == C::FingersOfFrost && !caster->HasAura(44544))
+                continue;
+            if (action.condition == C::Flametongue && caster->HasAura(194084))
+                continue;
 
-            auto const* spell = sSpellMgr->GetSpellInfo(action.spell);
+            auto const* spell = GetBotCastSpell(*caster, action.spell);
             if (!spell || (!caster->InBattleground() && spell->IsTargetingArea()))
                 continue;
             if (BotCast(caster, target, action.spell))
@@ -1481,6 +1570,8 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
         }
     bot->LearnSpecializationSpells();
     LearnBotTalents(bot);
+    if (activity == LegionBotEquipment::Activity::PvP)
+        LearnBotPvpTalents(*bot);
     EquipForActivity(*bot, automatic ? activity : ActivityForMap(map), true);
 
     bool placed = RunOnBotMap(map, [bot, map]
@@ -1585,6 +1676,9 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
 
     unsigned loaded = 0;
     unsigned valid = 0;
+    unsigned talents = 0;
+    unsigned rotations = 0;
+    unsigned pvpTalents = 0;
     std::map<uint32, WorldSessionPtr> mapAnchors;
     do
     {
@@ -1619,6 +1713,43 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
             handler->PSendSysMessage("LegionBot loadout check failed for specialization %u (active %u): artifact=%u, legendaries=%u",
                 row[1].GetUInt32(), bot->GetSpecializationId(), uint32(artifact), legendary);
 
+        RunOnBotMap(bot->GetMap(), [bot, handler, &talents, &rotations, &pvpTalents]
+        {
+            uint32 const spec = bot->GetSpecializationId();
+            unsigned selected = 0;
+            for (uint8 row = 0; row < MAX_TALENT_TIERS; ++row)
+                selected += HasBotTalentInRow(*bot, row);
+            if (selected == MAX_TALENT_TIERS &&
+                bot->GetTalentMap(bot->GetActiveTalentGroup())->size() == MAX_TALENT_TIERS)
+                ++talents;
+            else
+                handler->PSendSysMessage("LegionBot talent check failed for specialization %u: rows=%u", spec, selected);
+
+            bool rotationReady = true;
+            for (auto const& action : LegionBotRotation::Attacks().at(spec))
+                if (!action.talent && !GetBotCastSpell(*bot, action.spell))
+                {
+                    rotationReady = false;
+                    handler->PSendSysMessage("LegionBot inactive rotation spell %u for specialization %u", action.spell, spec);
+                }
+            if (rotationReady)
+                ++rotations;
+
+            LearnBotPvpTalents(*bot);
+            std::set<uint32> pvpRows;
+            for (auto const& entry : *bot->GetPvPTalentMap(bot->GetActiveTalentGroup()))
+                if (auto const* talent = sDB2Manager.GetPvpTalentBySpellID(entry.first);
+                    entry.second != PLAYERSPELL_REMOVED && talent && (!talent->SpecID || talent->SpecID == spec) &&
+                    (!talent->ClassID || talent->ClassID == bot->getClass()))
+                    pvpRows.insert(talent->TierID);
+            if (pvpRows.size() == MAX_PVP_TALENT_TIERS &&
+                bot->GetPvPTalentMap(bot->GetActiveTalentGroup())->size() == MAX_PVP_TALENT_TIERS)
+                ++pvpTalents;
+            else
+                handler->PSendSysMessage("LegionBot PvP talent check failed for specialization %u: rows=%u honor=%u",
+                    spec, uint32(pvpRows.size()), bot->GetHonorLevel());
+        });
+
         ObjectGuid const guid = bot->GetGUID();
         WorldSessionPtr session;
         {
@@ -1641,7 +1772,8 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
     }
 
     handler->PSendSysMessage("LegionBot loadout check: loaded=%u valid=%u", loaded, valid);
-    return loaded == 72 && valid == loaded;
+    handler->PSendSysMessage("LegionBot talent and rotation check: talents=%u rotations=%u pvp=%u", talents, rotations, pvpTalents);
+    return loaded == 72 && valid == loaded && talents == loaded && rotations == loaded && pvpTalents == loaded;
 }
 
 void LegionBot_DismissAll(Player* owner, ChatHandler* handler)

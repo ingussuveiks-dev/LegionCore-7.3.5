@@ -7,25 +7,26 @@
 
 namespace LegionBotRotation
 {
-    enum class Condition { Ready, MissingAura, Finisher, MissingFinisherAura, Execute, RunicPower, HotStreak };
+    enum class Condition { Ready, MissingAura, Finisher, MissingFinisherAura, Execute, RunicPower, HotStreak, BrainFreeze, FingersOfFrost, Flametongue };
 
     struct Action
     {
         uint32 spell;
         Condition condition = Condition::Ready;
+        bool talent = false;
     };
 
     inline std::map<uint32, std::vector<Action>> const& Attacks()
     {
         using C = Condition;
         static std::map<uint32, std::vector<Action>> const entries = {
-            { SPEC_WARRIOR_ARMS,               { {163201, C::Execute}, {167105}, {12294}, {772, C::MissingAura}, {7384}, {1464} } },
+            { SPEC_WARRIOR_ARMS,               { {163201, C::Execute}, {167105}, {12294}, {772, C::MissingAura, true}, {7384, C::Ready, true}, {1464} } },
             { SPEC_WARRIOR_FURY,               { {5308, C::Execute}, {184367}, {85288}, {23881}, {100130} } },
             { SPEC_WARRIOR_PROTECTION,         { {23922}, {20243} } },
             { SPEC_PALADIN_HOLY,               { {20271}, {35395} } },
             { SPEC_PALADIN_PROTECTION,         { {53600}, {20271}, {53595} } },
             { SPEC_PALADIN_RETRIBUTION,        { {20271}, {85256}, {184575}, {35395} } },
-            { SPEC_HUNTER_BEASTMASTER,         { {34026}, {217200}, {120679}, {193455} } },
+            { SPEC_HUNTER_BEASTMASTER,         { {34026}, {120679}, {193455} } },
             { SPEC_HUNTER_MARKSMAN,            { {185901}, {19434}, {185358} } },
             { SPEC_HUNTER_SURVIVAL,            { {185855, C::MissingAura}, {190928}, {186270} } },
             { SPEC_ROGUE_ASSASSINATION,        { {1943, C::MissingFinisherAura}, {32645, C::Finisher}, {1329} } },
@@ -38,15 +39,15 @@ namespace LegionBotRotation
             { SPEC_DK_FROST,                   { {49143, C::RunicPower}, {49020}, {49143} } },
             { SPEC_DK_UNHOLY,                  { {77575, C::MissingAura}, {47541, C::RunicPower}, {85948}, {55090}, {47541} } },
             { SPEC_SHAMAN_ELEMENTAL,           { {188389, C::MissingAura}, {51505}, {8042}, {188196} } },
-            { SPEC_SHAMAN_ENHANCEMENT,         { {193796, C::MissingAura}, {17364}, {60103}, {193786} } },
-            { SPEC_SHAMAN_RESTORATION,         { {188389, C::MissingAura}, {51505}, {188196} } },
+            { SPEC_SHAMAN_ENHANCEMENT,         { {193796, C::Flametongue}, {17364}, {60103}, {193786} } },
+            { SPEC_SHAMAN_RESTORATION,         { {188838, C::MissingAura}, {51505}, {403} } },
             { SPEC_MAGE_ARCANE,                { {5143}, {30451}, {44425} } },
             { SPEC_MAGE_FIRE,                  { {11366, C::HotStreak}, {108853}, {133}, {2948} } },
-            { SPEC_MAGE_FROST,                 { {44614}, {30455}, {116} } },
+            { SPEC_MAGE_FROST,                 { {44614, C::BrainFreeze}, {30455, C::FingersOfFrost}, {116} } },
             { SPEC_WARLOCK_AFFLICTION,         { {980, C::MissingAura}, {172, C::MissingAura}, {30108}, {198590} } },
             { SPEC_WARLOCK_DEMONOLOGY,         { {104316}, {105174}, {686} } },
             { SPEC_WARLOCK_DESTRUCTION,        { {348, C::MissingAura}, {17962}, {116858}, {29722} } },
-            { SPEC_MONK_BREWMASTER,            { {121253}, {100784}, {100780} } },
+            { SPEC_MONK_BREWMASTER,            { {121253}, {205523}, {100780} } },
             { SPEC_MONK_WINDWALKER,            { {107428}, {100784}, {100780} } },
             { SPEC_MONK_MISTWEAVER,            { {107428}, {100784}, {100780} } },
             { SPEC_DRUID_BALANCE,              { {8921, C::MissingAura}, {93402, C::MissingAura}, {78674}, {194153}, {190984} } },
@@ -97,8 +98,11 @@ namespace LegionBotRotation
             case CLASS_SHAMAN: return 57994;
             case CLASS_MAGE: return 2139;
             case CLASS_WARLOCK: return 119910;
-            case CLASS_MONK: return 116705;
-            case CLASS_DRUID: return spec == SPEC_DRUID_BALANCE ? 78675 : 106839;
+            case CLASS_MONK: return spec == SPEC_MONK_MISTWEAVER ? 0 : 116705;
+            case CLASS_DRUID:
+                if (spec == SPEC_DRUID_BALANCE)
+                    return 78675;
+                return spec == SPEC_DRUID_CAT || spec == SPEC_DRUID_BEAR ? 106839 : 0;
             case CLASS_DEMON_HUNTER: return 183752;
             default: return 0;
         }

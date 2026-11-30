@@ -72,8 +72,10 @@ SELECT COUNT(*), COUNT(DISTINCT c.map,c.specialization), COUNT(DISTINCT c.class)
 FROM characters c JOIN character_homebind h ON h.guid=c.guid WHERE $scope;
 SELECT COUNT(*) FROM characters c WHERE $scope
 AND NOT EXISTS (SELECT 1 FROM legion_world.playercreateinfo i WHERE i.race=c.race AND i.class=c.class);
+SELECT COUNT(*) FROM characters c JOIN character_honor h ON h.Guid=c.guid
+WHERE $scope AND (h.PrestigeLevel > 0 OR h.HonorLevel >= 46);
 "@
-    $expected = "72`t72`t12`t0`n0"
+    $expected = "72`t72`t12`t0`n0`n72"
     $source = [IO.File]::ReadAllText("$repo/sql/custom/legion_playerbot_roster.sql")
     $body = $source -replace '(?m)^START TRANSACTION;\s*', '' -replace '(?m)^COMMIT;\s*$', ''
     Require-Offline
@@ -86,5 +88,5 @@ AND NOT EXISTS (SELECT 1 FROM legion_world.playercreateinfo i WHERE i.race=c.rac
         $live = Invoke-LegionSql $characters $verify 'readback'
         if ($live.Replace("`r`n", "`n") -cne $expected) { throw "Roster readback failed in $out/readback.stdout" }
     }
-    'PASS 72 unique race/class/specialization rows with homebinds, two replays and native creation-data validation'
+    'PASS 72 unique race/class/specialization rows with homebinds, PvP talent unlocks, two replays and native creation-data validation'
 }

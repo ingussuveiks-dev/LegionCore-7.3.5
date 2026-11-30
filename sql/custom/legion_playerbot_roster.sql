@@ -79,4 +79,17 @@ WHERE c.account = @legionbot_account
   AND c.guid BETWEEN 910000 AND 910071 AND c.name REGEXP '^Legion(av|hv)[a-b][a-z]$'
   AND NOT EXISTS (SELECT 1 FROM `character_homebind` h WHERE h.guid = c.guid);
 
+-- Dedicated virtual-character PvP templates start with all Legion honor talent rows unlocked.
+-- Keep existing earned rank or prestige. Human accounts are outside this seed.
+INSERT INTO `character_honor` (`Guid`, `CurrentHonorAtLevel`, `PrestigeLevel`, `HonorLevel`)
+SELECT c.guid, 0, 0, 50
+FROM `characters` c
+WHERE c.account = @legionbot_account AND c.online = 0
+  AND ((c.guid BETWEEN 910000 AND 910071 AND c.name REGEXP '^Legion(av|hv)[a-b][a-z]$')
+    OR (c.guid, c.name) IN ((900000, 'Bulwark'), (900001, 'Lovley'), (900002, 'Ember'), (900003, 'Faith'),
+        (900010, 'Aegis'), (900011, 'Seraphine'), (900012, 'Rook'), (900013, 'Elowen')))
+ON DUPLICATE KEY UPDATE `HonorLevel` = IF(
+    `character_honor`.`CurrentHonorAtLevel` = 0 AND `character_honor`.`PrestigeLevel` = 0
+    AND `character_honor`.`HonorLevel` = 0, 50, `character_honor`.`HonorLevel`);
+
 COMMIT;
