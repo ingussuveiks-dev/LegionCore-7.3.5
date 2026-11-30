@@ -698,6 +698,40 @@ struct go_barrens_budding_flower : QuestItemChestAI
     explicit go_barrens_budding_flower(GameObject* object) : QuestItemChestAI(object, 24542, 49815, 25028) { }
 };
 
+struct npc_barrens_flightmare_gryphon : SmartAI
+{
+    explicit npc_barrens_flightmare_gryphon(Creature* creature) : SmartAI(creature) { }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        if (spell && spell->Id == 70885)
+        {
+            Player* player = caster ? caster->ToPlayer() : nullptr;
+            Vehicle* vehicle = me->GetVehicleKit();
+            if (!player || !player->IsAlive() || player->GetQuestStatus(24631) != QUEST_STATUS_INCOMPLETE ||
+                !player->HasItemCount(50031, 1, false) || !me->IsAlive() || me->GetMapId() != 1 ||
+                me->GetZoneId() != 4709 || !me->GetDBTableGUIDLow() || !vehicle || vehicle->GetVehicleInfo()->ID != 613)
+                return;
+
+            Unit* passenger = vehicle->GetPassenger(0);
+            Creature* rider = passenger ? passenger->ToCreature() : nullptr;
+            if (!rider || !rider->IsAlive() || rider->GetEntry() != 37977 || rider->GetVehicleBase() != me)
+                return;
+
+            rider->ExitVehicle();
+            if (rider->GetVehicle())
+                return;
+
+            rider->SetCanFly(false);
+            rider->SetDisableGravity(false);
+            rider->SetHover(false);
+            rider->GetMotionMaster()->MoveFall();
+        }
+
+        SmartAI::SpellHit(caster, spell);
+    }
+};
+
 namespace
 {
 constexpr uint32 SowingQuest = 24566;
@@ -869,6 +903,7 @@ void AddSC_the_barrens()
     RegisterCreatureAI(npc_gorgal_centaur_defense);
     RegisterCreatureAI(npc_barrens_soothing_seeds);
     RegisterCreatureAI(npc_barrens_funeral_spirit);
+    RegisterCreatureAI(npc_barrens_flightmare_gryphon);
     RegisterGameObjectAI(go_barrens_budding_flower);
     new condition_barrens_delivery_rider();
     new player_barrens_delivery_recovery();
