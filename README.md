@@ -43,8 +43,8 @@ remaining gameplay-validation requirements.
 - Personal XP-rate NPC with selectable rates up to the configured server cap.
 - Solocraft scaling code and per-instance configuration are present, but the
   feature is disabled by default.
-- LegionBotAI player-character companions can join a party, follow, fight,
-  heal and participate in Dungeon Finder after a dedicated bot account is set up.
+- Legion player bots can join a manual party or fill Dungeon Finder, Raid Finder
+  and unranked PvP requests after a dedicated bot account is set up.
 - Windows dependency discovery and a Visual Studio 2022 CMake preset are
   included for the local Release workflow.
 
@@ -64,148 +64,86 @@ testing them with your own database and client environment.
 | AuctionHouseBot seller | Yes | Disabled | `AuctionHouseBot.Seller.Enabled = 0` |
 | AuctionHouseBot buyer | Yes | Disabled | `AuctionHouseBot.Buyer.Enabled = 0` |
 | Solocraft | Yes | Disabled | `Solocraft.Enable = 0` |
-| LegionBotAI | Yes | Spawning disabled | `LegionBot.AccountId = 0` |
+| Legion player bots | Yes | Spawning and automatic queues disabled | `LegionBot.AccountId = 0` |
 
 Warden requires compatible checks and careful validation before use. AHBot also
 needs an account/character setup and deliberate economy configuration; changing
 only one switch is not a production economy setup.
 
-## LegionBotAI player bots
+## Legion player bots
 
-LegionBotAI is adapted from the [LrdPsychoChains WOW HUB](https://github.com/psychochaingang/LrdPsychoChains-WOW-HUB/tree/main/projects/legionbotai).
-Its four-character team uses database-backed player characters: one tank, two
-healers and one damage dealer. Horde uses Bulwark, Lovley, Ember and Faith;
-Alliance uses Aegis, Seraphine, Rook and Elowen. The extra healer can queue as
-damage for a five-player dungeon while still healing in combat.
+Player bots are server-controlled 7.3.5 characters. The offline roster can
+contain every Legion specialization on both factions. Bots use the native
+spellbook for their class and level, with separate attack priorities, healing,
+dispels and interrupts. Manual parties remain available through the existing
+`.lbot` command. NPC companions use their own scripts.
 
-To enable the included teams:
+### Automatic matchmaking
 
-1. Check that character GUIDs `900000`–`900003` and `900010`–`900013`, and the
-   eight names above, are unused. Back up the auth and characters databases.
-2. Review and run [`sql/custom/legionbotai.sql`](sql/custom/legionbotai.sql). It
-   adds a dedicated `LEGIONBOTAI` account, eight characters, their homebinds
-   and the settings table without deleting existing rows. The script targets
-   databases named `legion_auth` and `legion_characters`; adjust those names if
-   your installation uses different ones.
-3. Find the new account ID with
-   `SELECT id FROM legion_auth.account WHERE username = 'LEGIONBOTAI';` and set
-   `LegionBot.AccountId` to that ID in `worldserver.conf`. Keep it at `0` to
-   prevent character spawning. The command accepts characters only from the
-   configured account.
-4. Build the Release worldserver, restart it and use `.lbot team` in game.
+- **Dungeon Finder and Raid Finder.** After the configured wait, eligible
+  same-faction bots fill roles in an existing player request. The native
+  level, gear and dungeon locks still apply. The player accepts the normal
+  proposal and the bots accept their own slots. The party must have enough
+  eligible characters in its roster for the selected activity.
+- **Unranked PvP.** Bots can complete the initial faction counts in supported
+  regular and Random Battleground queues and in native 2v2 skirmishes. They
+  enter the same instance after the requesting player accepts. The PvP AI
+  uses actual teams, native objective interactions and spirit-guide queues.
+  Warsong Gulch, Twin Peaks and Arathi Basin have dedicated objective routes.
+- **Mythic+.** Form a party with `.lbot team` or `.lbot spawn <name>`, then
+  enter the dungeon and start the keystone through the normal Legion flow.
+  The activity profile is applied out of combat after entry.
 
-| In-game command | Effect |
+### Temporary equipment
+
+Bots roll a fresh temporary loadout from the 7.3.5 catalog. A server-controlled
+login keeps saved inventory in the database and equips a temporary view.
+Leaving the activity or dismissing the bot removes the temporary equipment.
+Normal character login still uses the saved inventory.
+
+| Activity | Level 110 ordinary gear ceiling |
 | --- | --- |
-| `.lbot team` | Spawn your faction's four player bots and add them to your party. |
-| `.lbot spawn <name>` | Spawn one character from the configured bot account. |
+| Open world | 835 |
+| Normal dungeon | 850 |
+| Heroic and advanced instances, including Raid Finder | 925 |
+| Mythic+ | 955, plus a specialization artifact and up to two compatible Legion legendaries |
+| Unranked PvP | 900, with Legion PvP stat scaling |
+
+Lower levels use level-appropriate items. Mythic+ artifacts use the native
+specialization and parent/child equipment metadata, including off-hand parents.
+Native unique-equipped restrictions and the realm legendary limit apply.
+
+### Configuration and commands
+
+1. Set `LegionBot.AccountId` to the ID of a dedicated bot-only account. On a
+   fresh local Legion database, review [the account and starter roster SQL](sql/custom/legionbotai.sql).
+2. For a larger roster, apply [the 72-character roster](sql/custom/legion_playerbot_roster.sql)
+   while the server is offline. Set `@legionbot_account` for that SQL session.
+3. Set `LegionBot.Lfg.Enabled = 1` and `LegionBot.Pvp.Enabled = 1` to enable
+   automatic filling. The default waits are 15 and 20 seconds respectively,
+   controlled by `LegionBot.Lfg.DelaySeconds` and `LegionBot.Pvp.DelaySeconds`.
+
+| Command | Effect |
+| --- | --- |
+| `.lbot team` | Add the bundled four-bot faction team to your party. |
+| `.lbot spawn <name>` | Add one character from the configured bot-only account. |
 | `.lbot dismiss` | Remove your player bots and NPC companions. |
-| `.lbot info` | Show bot state and diagnostic information. |
-| `.lbot log on\|off\|status` | Start, save or inspect your bot rotation trace in the Release runtime `logs` directory. |
-| `.lbot fieldcheck` | GM/console check of the GM Island dummy positions against terrain, VMap height and line of sight. |
-| `.lbot level sync\|max\|<1-110>` | Match your level, use the realm maximum or set a fixed level. |
-| `.lbot autogear` | Re-equip the bots for their current level. |
-| `.lbot assist full\|defend\|chill` | Defend the whole bot team, prioritize attackers of you or the bot itself, or follow/heal without automatic assistance. In `chill`, bots still fight back or obey a valid `.lbot attack` order. Every mode requires an active attacker. |
-| `.lbot follow`, `.lbot stay`, `.lbot come` | Follow, hold position or move to you. |
-| `.lbot attack` | Order an immediate attack on your current target only if it is already attacking you or a bot. |
-| `.lbot aggro me\|bot` | Let you or the tank bot hold threat. |
-| `.lbot self` | Toggle AI control of your own character; it uses abilities your character already knows. |
-| `.lbot rescue` | Revive and teleport your character home. |
-| `.lbot creatures` | Spawn a separate four-NPC companion team. |
-| `.lbot tank\|healer\|dps` | Spawn one NPC companion of that role. |
+| `.lbot info` | Show the current bot team and state. |
+| `.lbot level sync\|max\|<1-110>` | Choose level matching, the realm cap or a fixed level for manual companions. |
+| `.lbot autogear` | Roll another temporary loadout for the current activity. |
+| `.lbot assist full\|defend\|chill` | Set how manual companions respond to an engaged enemy. |
+| `.lbot follow`, `.lbot stay`, `.lbot come`, `.lbot attack` | Issue a manual formation or attack order. |
+| `.lbot log on\|off\|status` | Record or inspect the rotation trace under the runtime logs directory. |
+| `.lbot creatures`, `.lbot tank\|healer\|dps` | Summon the separate NPC companions. |
 
-The console form names an **online** player, for example `lbot MyChar team`.
-The bare `.lbot` command spawns a single NPC tank companion.
-
-### GM Island rotation range
-
-The local `legion_world` database contains seven LegionBot rotation dummies,
-installed from [`sql/custom/legionbot_rotation_dummies.sql`](sql/custom/legionbot_rotation_dummies.sql).
-On another database, first check that creature entries `900901`, `900902`,
-`900904` and spawn GUIDs `900901001`–`900901007` are free, then run that SQL
-and restart `worldserver`. Use `.tele GMIsland` and head east to the three
-separate stations near map 1, `(16282, 16275)`, `(16296, 16275)` and
-`(16313, 16275)`: one dummy, two dummies and four dummies respectively.
-Their names identify the group. Each dummy stands on the extracted 7.3.5
-terrain, remains in place, takes no damage and deals none. After a real player
-hits it once, it becomes an attacker so the defensive bots may respond. Tag
-each dummy in the two- and four-target groups to test target selection. Bot
-area damage remains disabled to protect nearby unpulled creatures.
-
-The GM/console command `.lbot fieldcheck` loads the island grid and reports
-terrain height, VMap collision height and approach line of sight for all seven
-positions. In the local runtime all seven reported `OK`. The nearest older
-creature spawn is at least 25 yards away and the nearest gameobject at least
-39 yards away. The island also has three older unrelated creature entries
-(`230001`, `230002`, `230005`) without display models; loading the grid emits
-model errors for those entries. The seven new dummies did not emit such errors.
-Non-colliding foliage and camera framing still need a visual client pass.
-
-Use `.lbot log on` before a test and `.lbot log off` after it. The command
-prints the resulting `build-extractors/bin/Release/logs/LegionBot-*.tsv` path;
-`status` shows the current file. The tab-separated trace records spell starts,
-accepted casts, cast failures, sampled skip reasons, target changes, dummy
-hits and a combat-state heartbeat every five seconds. It flushes each event so
-the last actions remain available after a crash. For a quick summary, run
-`tools/tests/Analyze-LegionBotRotation.ps1 -Path <trace-file>`. This reports
-casts by spell, failures and possible eight-second gaps during combat. The
-`result` column contains a spell cast result for `cast_failed`, attempted
-damage for `dummy_hit`, and 0/1 combat state for `state`; `detail` identifies
-sampled skip reasons. `spell_begin` means a cast passed the core's basic check,
-while `cast_accepted` records the bot AI's cast request.
-
-The player bot spell kits were checked against the extracted 7.3.5 `Spell.db2`,
-`SpellLevels.db2` and `SpecializationSpells.db2`. The included Blood DK, Holy
-Paladin, Fury Warrior and Holy Priest teams learn spells for their own
-specializations and current level. Removed pre-Legion party buffs are not cast;
-Holy Priest no longer receives Discipline/Shadow Shield, and Fury Execute uses
-spell `5308`. These four bundled specs choose one 7.3.5 talent per unlocked row
-when the row is empty, preserving any existing talent choice. Holy Paladin
-maintains Beacon of Light on the tank and, after its final talent unlock,
-Beacon of Faith on the owner. Holy Priest refreshes Prayer of Mending on the
-tank. Missing or dispelled auras are recast; Blood DK and Fury Warrior have no
-general party buff to maintain. Combat uses a basic health/resource priority
-and normal casts, including the GCD and resource costs. Offensive rotations
-use single-target spells only: area damage and cleave such as Blood Boil,
-Heart Strike, Howling Blast, Whirlwind, Dragon Roar and Holy Nova are withheld
-so nearby unpulled creatures are not hit. Bots attack or taunt only a living
-enemy currently attacking the owner or a bot; merely selecting or auto-attacking
-a creature does not authorize the bots to pull it. This also applies to the
-manual `.lbot attack` command and the separate NPC companion team. Once a
-target stops attacking the team, the bots stop attacking it.
-
-Blood DK uses Mind Freeze and Fury Warrior uses Pummel against an active cast
-on an engaged target. Holy Paladin can use Hammer of Justice and Holy Priest
-can use Holy Word: Chastise to stop a susceptible caster; these control spells
-do not provide a reliable interrupt or school lockout on immune enemies. Holy
-Paladin uses Cleanse and Holy Priest uses Purify on removable harmful auras on
-the owner or bots. The removable aura types are taken from the 7.3.5 spell
-effects; urgent healing takes precedence. Three injured allies near a heal
-target enable Prayer of Healing; Holy Paladin
-can use Light of Dawn for a nearby injured group. Fury Warriors learn
-Titan's Grip and receive two two-handed weapons where the chosen gear is
-equippable. The separate NPC companions also interrupt active attackers:
-melee companions use Pummel and the witch doctor uses Wind Shear. The witch
-doctor dispels removable harmful auras with Purify Spirit, including outside
-combat. NPC companions use separate, generic combat spells. Bot spawning,
-talent application, spell effects and rotation performance still need an
-in-game 7.3.5 client test.
-
-For combat validation, select an unpulled enemy and issue `.lbot attack`: the
-bots should refuse it. Pull one enemy, then fight near an unpulled creature;
-the bots should hit only the active attacker. Repeat with several attackers,
-with the enemy attacking a bot, and with each assist mode and the NPC team.
-Check a cast interrupt, an interrupt-immune enemy, a dispellable harmful aura,
-and a harmless friendly aura. Injure three party members to check Prayer of
-Healing and the facing of Light of Dawn. Also check
-low-level talent unlocks, Beacon renewal after dispel, resource use, threat,
-target switching, follow movement, death/resurrection, looting, dungeon queue
-and dismissal. The current AI does not handle encounter ground hazards. The
-optional NPC companions have a separate, simpler single-target combat script.
-
-The Windows Release build and local auth/worldserver startup were checked on
-2026-09-24: both reached `ready...`, with no startup `ERROR` or `WARN` entries,
-and `help lbot` listed the command. Spawning, combat, Dungeon Finder and
-dismissal still need an in-game 7.3.5 client test.
+From the console, `lbot <online-player> team` targets an online character.
+`lbot loadcheck` checks the provisioned 72-character roster when no players
+are online. `.lbot fieldcheck` checks terrain and line of sight around the
+optional [GM Island rotation dummies](sql/custom/legionbot_rotation_dummies.sql).
+Use [the rotation trace analyzer](tools/tests/Analyze-LegionBotRotation.ps1)
+to inspect accepted casts, rejected casts and gaps. The
+[implementation audit](docs/audits/legion-playerbots-2026-11-30.md) records the
+native checks and remaining client traversal.
 
 ## Legion artifact and Mage Tower coverage
 
