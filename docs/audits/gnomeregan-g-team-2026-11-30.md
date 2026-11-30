@@ -1,0 +1,7 @@
+# The G-Team in Gnomeregan (26939 and 26941)
+
+The audit initially did not trace the Viscous Fallout or Electrocutioner 6000 objectives. The live data links them directly to normal-difficulty map 90 spawns 4980 and 4976. The actual offer and turn-in actors are Murd Doc, B.E Barechus and Face. The native quest progression works with the deployed server and data.
+
+- `Test-QuestObjectLootNative.ps1 -GnomereganTeam` used a normal instance with the stored creature placements. It started from the completed Exploring Gnomeregan prerequisite, accepted the first quest and used the provided parachute 60680, which applied Slow Fall 12438 and spent the item. Viscous Fallout credited a player kill and unlocked the next quest after turn-in. Electrocutioner 6000 credited the hunter owner's pet kill. Face took the remaining temporary parachute at turn-in and offered the Thermaplugg quest.
+- Earlier test processes hit access violations when the fixture used a base Map for an instance and when it left the supported spell proc tables uninitialized during the parachute aura. The fixture now uses `InstanceMap`, resolves instance-local actors by their original DB spawn GUID, and loads the native proc conditions needed by the aura. The paired final run exited successfully with empty stderr and no new crash files, DBErrors, warnings, errors or assertions.
+- Verified evidence is archived locally under `build-extractors/bin/Release/fixed/2026-11-30-gnomeregan-g-team/`. Actual jumping, client combat, dialogue and the separate Thermaplugg quest remain open.
