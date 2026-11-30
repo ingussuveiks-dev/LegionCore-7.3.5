@@ -461,17 +461,17 @@ void BattlegroundWarsongGulch::_CheckPositions(uint32 diff)
 
         if (!IsBrawl())
         {
-            if (player->IsInAreaTriggerRadius(3646) && _flagState[TEAM_HORDE][0] && !_flagState[TEAM_ALLIANCE][0] && GetStatus() == STATUS_IN_PROGRESS) // Alliance Flag spawn
+            if (_flagKeepers[TEAM_HORDE][0] == player->GetGUID() &&
+                player->IsInAreaTriggerRadius(3646) && _flagState[TEAM_HORDE][0] && !_flagState[TEAM_ALLIANCE][0] && GetStatus() == STATUS_IN_PROGRESS) // Alliance Flag spawn
             {
-                if (_flagKeepers[TEAM_HORDE][0] == player->GetGUID())
-                    EventPlayerCapturedFlag(player);
+                EventPlayerCapturedFlag(player);
                 break;
             }
 
-            if (player->IsInAreaTriggerRadius(3647) && _flagState[TEAM_ALLIANCE][0] && !_flagState[TEAM_HORDE][0] && GetStatus() == STATUS_IN_PROGRESS) // Horde Flag spawn
+            if (_flagKeepers[TEAM_ALLIANCE][0] == player->GetGUID() &&
+                player->IsInAreaTriggerRadius(3647) && _flagState[TEAM_ALLIANCE][0] && !_flagState[TEAM_HORDE][0] && GetStatus() == STATUS_IN_PROGRESS) // Horde Flag spawn
             {
-                if (_flagKeepers[TEAM_ALLIANCE][0] == player->GetGUID())
-                    EventPlayerCapturedFlag(player);
+                EventPlayerCapturedFlag(player);
                 break;
             }
         }

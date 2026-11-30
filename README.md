@@ -102,6 +102,11 @@ opponents and threats to allies, with native visibility and line-of-sight checks
   enter the same instance after the requesting player accepts. The PvP AI
   uses actual teams, native objective interactions and spirit-guide queues.
   Warsong Gulch, Twin Peaks and Arathi Basin have dedicated objective routes.
+  The offline native PvP probe in `tools/tests/Test-LegionBotPvpNative.ps1`
+  has `Queue`, `Combat` and `Objectives` stages. Run the stages with the
+  realm stopped and a separate `-OutputDirectory` for each one. The probe
+  uses local Legion data and temporary players. Full matches in the 7.3.5
+  client still need a separate check.
 - **Mythic+.** Form a party with `.lbot team` or `.lbot spawn <name>`, then
   enter the dungeon and start the keystone through the normal Legion flow.
   The activity profile is applied out of combat after entry.

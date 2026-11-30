@@ -1,8 +1,9 @@
 param(
-    [Parameter(Mandatory)][ValidateSet('Queue','Combat')][string]$Stage,
+    [Parameter(Mandatory)][ValidateSet('Queue','Combat','Objectives')][string]$Stage,
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/ServerDiagnosticLines.ps1"
 $repo = [IO.Path]::GetFullPath("$PSScriptRoot/../..")
 $runtime = "$repo/build-extractors/bin/Release"
 $out = [IO.Path]::GetFullPath($OutputDirectory)
@@ -26,9 +27,13 @@ try {
         & "$PSScriptRoot/Invoke-WithRuntimeDiagnostics.ps1" -EvidenceDirectory "$out/evidence" -RuntimeDirectories @($out) -Test {
             & "$repo/tools/research/Read-LegionLegendaryCatalog.ps1" -SourceFile '../tests/LegionBotPvpNative.cpp' `
                 -ProbeName LegionBotPvpNative -BuildDirectory $out -OutputFile "$out/native.stdout"
-            $output = Get-Content -LiteralPath "$out/native.stdout"
+            $stdout = Get-Content -LiteralPath "$out/native.stdout" -Raw
+            $output = $stdout -split '\r?\n'
             $output | Where-Object { $_ -match '^PASS ' }
             if ($output -notcontains "PASS LegionBot PvP $Stage stage") { throw 'Expected native PvP result missing.' }
+            if (@(Get-ServerDiagnosticLines $stdout | Where-Object { $_ }).Count) {
+                throw "Unexpected native diagnostic output: $out/native.stdout"
+            }
         }
     }
     finally { Pop-Location }

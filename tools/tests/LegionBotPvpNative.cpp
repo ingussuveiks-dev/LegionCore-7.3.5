@@ -134,6 +134,7 @@ void CheckQueue(Map& map, bool arena, bool accept)
 }
 
 #include "LegionBotPvpCombatNative.h"
+#include "LegionBotPvpObjectivesNative.h"
 
 int main(int argc, char** argv)
 {
@@ -162,14 +163,17 @@ int main(int argc, char** argv)
                     CheckQueue(map, arena, accept);
             map.UnloadAll();
         }
-        else if (selected == "Combat")
+        else if (selected == "Combat" || selected == "Objectives")
         {
             sSpellMgr->LoadSpellProcEvents();
             sSpellMgr->LoadSpellProcs();
             sSpellMgr->LoadSpellPrcoCheck();
             sSpellMgr->LoadSpellBonusess();
             sSpellMgr->LoadSpellThreats();
-            CheckCombat();
+            if (selected == "Combat")
+                CheckCombat();
+            else
+                CheckObjectives();
         }
         else
             Require(false, "Unknown native PvP test stage");

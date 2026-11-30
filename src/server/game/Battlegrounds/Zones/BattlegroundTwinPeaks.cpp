@@ -359,17 +359,17 @@ void BattlegroundTwinPeaks::_CheckPositions(uint32 diff)
         if (!player)
             continue;
 
-        if (player->IsInAreaTriggerRadius(5904) && _flagState[TEAM_HORDE] && !_flagState[TEAM_ALLIANCE] && GetStatus() == STATUS_IN_PROGRESS) // Alliance Flag spawn
+        if (_flagKeepers[TEAM_HORDE] == player->GetGUID() &&
+            player->IsInAreaTriggerRadius(5904) && _flagState[TEAM_HORDE] && !_flagState[TEAM_ALLIANCE] && GetStatus() == STATUS_IN_PROGRESS) // Alliance Flag spawn
         {
-            if (_flagKeepers[TEAM_HORDE] == player->GetGUID())
-                EventPlayerCapturedFlag(player);
+            EventPlayerCapturedFlag(player);
             break;
         }
 
-        if (player->IsInAreaTriggerRadius(5905) && _flagState[TEAM_ALLIANCE] && !_flagState[TEAM_HORDE] && GetStatus() == STATUS_IN_PROGRESS) // Horde Flag spawn
+        if (_flagKeepers[TEAM_ALLIANCE] == player->GetGUID() &&
+            player->IsInAreaTriggerRadius(5905) && _flagState[TEAM_ALLIANCE] && !_flagState[TEAM_HORDE] && GetStatus() == STATUS_IN_PROGRESS) // Horde Flag spawn
         {
-            if (_flagKeepers[TEAM_ALLIANCE] == player->GetGUID())
-                EventPlayerCapturedFlag(player);
+            EventPlayerCapturedFlag(player);
             break;
         }
     }
