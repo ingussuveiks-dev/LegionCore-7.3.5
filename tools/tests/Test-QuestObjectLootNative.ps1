@@ -4,7 +4,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$Volcanoth,[switch]$VolcanothBaseline,[switch]$OldFriends,[switch]$ScorpidVenom,[switch]$ScorpidVenomBaseline,[switch]$PricelessTreasures,[switch]$PricelessTreasuresBaseline,[switch]$WestfallRise,[switch]$WestfallVision,[switch]$WestfallVisionObserve,[switch]$WestfallVisionScene,[switch]$WestfallStew,[switch]$WestfallStewBaseline,[switch]$NoTanks,[switch]$NoTanksBaseline,[switch]$PaintItBlack,[switch]$PaintItBlackBaseline,
       [switch]$DownWithCrushcog,[switch]$DownWithCrushcogBaseline,[switch]$StaggeringEffort,[switch]$StaggeringEffortBaseline,
       [switch]$RedridgeSeaforium,[switch]$RedridgeSeaforiumBaseline,[switch]$DeeprunRat,[switch]$DeeprunRatObserve,[switch]$HighestQuestPOI,[switch]$VisionQuestPOI,[switch]$LegacyQuestPOI,[switch]$OslowQuestPOI,[switch]$EtchedNote,[switch]$ForemanOslow,[switch]$DarkshoreWildlifeFlight,[switch]$BrazieBasicBotany,[switch]$BrazieFlowerPower,[switch]$BrazieGhouls,[switch]$BraziePumpkin,[switch]$BrazieWarden,[switch]$BrazieGarden,
-      [switch]$BlackrockPrisoners,[switch]$BlackrockPrisonersBaseline,[switch]$WanderingFirstLesson,[switch]$TrialOfFire,[switch]$Mutiny,[switch]$BlackenTheSkies,[switch]$BuddingFlowers,[switch]$KodoRoundup,[switch]$QuestArrival,[switch]$EngineeringTurnIn,[switch]$GurubashiChallenge,[switch]$DefendTheTree,[switch]$LashtailRituals,[switch]$SharedQuestChests,[switch]$HotLava,[switch]$ClassWeaponOffers,[switch]$Siegebreaker,[switch]$EasternQuestObjects,[switch]$CozzlesPlan,
+      [switch]$BlackrockPrisoners,[switch]$BlackrockPrisonersBaseline,[switch]$WanderingFirstLesson,[switch]$TrialOfFire,[switch]$Mutiny,[switch]$BlackenTheSkies,[switch]$BuddingFlowers,[switch]$KodoRoundup,[switch]$QuestArrival,[switch]$EngineeringTurnIn,[switch]$GurubashiChallenge,[switch]$DefendTheTree,[switch]$LashtailRituals,[switch]$SharedQuestChests,[switch]$HotLava,[switch]$ClassWeaponOffers,[switch]$Siegebreaker,[switch]$EasternQuestObjects,[switch]$CozzlesPlan,[switch]$SearchTheBole,
       [switch]$IlgalarWard,[switch]$IlgalarWardBaseline,[switch]$AdericRepose,[switch]$KeelHarbor,[switch]$KeelHarborObserve,[switch]$EndgameGunship,[switch]$EndgameGunshipObserve,
       [switch]$ChallengerFires,[switch]$ChallengerFiresBaseline,[switch]$SkitteringSpiderling,[switch]$SkitteringSpiderlingBaseline,
       [switch]$Recruitment,[switch]$RecruitmentBaseline,[switch]$RitualMaterials,[switch]$RitualMaterialsBaseline,[switch]$Greymist,[switch]$Verog,[switch]$Ataeric,[switch]$AxisOfAwful,[switch]$RunawayShredder,[switch]$SurrenderOrElse,[switch]$IceCold,[switch]$WolfKodoFable,[switch]$ProtectingTheShipment,[switch]$CentaurDefense,[switch]$ClubFoote,[switch]$StoneCold,[switch]$AzshariteRat,[switch]$HackingConstruct,
@@ -81,6 +81,7 @@ if($Siegebreaker){++$scopedProbes}
 if($CrystalClarity){++$scopedProbes}
 if($EasternQuestObjects){++$scopedProbes}
 if($CozzlesPlan){++$scopedProbes}
+if($SearchTheBole){++$scopedProbes}
 if($GnomereganRings){++$scopedProbes}
 if($BlackfathomBloodsail){++$scopedProbes}
 if($SoothingSpirits){++$scopedProbes}
@@ -763,6 +764,11 @@ if($EasternQuestObjects){
 if($CozzlesPlan){
  $probeSource = "$PSScriptRoot/CozzlesPlanNative.cpp"
  [IO.File]::WriteAllText("$out/NativeCozzlesPlan.inc",$query+' " WHERE ID=26352"')
+ [IO.File]::WriteAllText("$out/NativeQuestSupplyChests.inc",$query+' " WHERE ID IN(13909,28325,29360,29418) ORDER BY ID"')
+}
+if($SearchTheBole){
+ $probeSource = "$PSScriptRoot/SearchTheBoleNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeSearchTheBole.inc",$query+' " WHERE ID IN(26476,26477,26478) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeQuestSupplyChests.inc",$query+' " WHERE ID IN(13909,28325,29360,29418) ORDER BY ID"')
 }
 if($GnomereganRings){

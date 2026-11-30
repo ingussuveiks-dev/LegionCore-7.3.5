@@ -75,6 +75,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 24602; // Disturbed Soil in Gilneas.
     if (object.GetEntry() == 20691 && object.GetMapId() == 0 && object.GetZoneId() == 33 && object.GetDBTableGUIDLow() == 19430)
         return 26352; // Cozzle's Footlocker in Northern Stranglethorn.
+    if (object.GetEntry() == 19022 && object.GetMapId() == 1 && object.GetZoneId() == 331 && object.GetDBTableGUIDLow() == 36093)
+        return 26477; // Worn Chest in Ashenvale.
     return 0;
 }
 
