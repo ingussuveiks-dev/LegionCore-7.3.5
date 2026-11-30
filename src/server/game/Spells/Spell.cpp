@@ -1590,6 +1590,85 @@ static Position GetGunshipBlinkDestination(Unit* caster, Transport* ship, float 
     return landing;
 }
 
+static bool GetMageBlinkTerrainDestination(Player const& caster, float distance, float angle,
+    Position const& nativeLanding, Position& landing)
+{
+    if (caster.GetTransport() || caster.GetVehicle() || caster.CanFly())
+        return false;
+
+    constexpr float MaxShoreStep = 1.25f;
+    constexpr float NearWaterHeight = 3.0f;
+    Map const& map = *caster.GetMap();
+    auto const& phases = caster.GetPhases();
+    Position const start = caster.GetPosition();
+    float const startX = start.GetPositionX(), startY = start.GetPositionY(), startZ = start.GetPositionZ();
+    float const dx = std::cos(start.GetOrientation() + angle), dy = std::sin(start.GetOrientation() + angle);
+    auto waterLevel = [&](float x, float y, float z, float ground, float& level)
+    {
+        LiquidData liquid{};
+        if (map.getLiquidStatus(x, y, z, MAP_LIQUID_TYPE_WATER | MAP_LIQUID_TYPE_OCEAN, &liquid) == LIQUID_MAP_NO_WATER ||
+            liquid.level <= ground + 0.05f || liquid.level < z - NearWaterHeight)
+            return false;
+        level = liquid.level;
+        return true;
+    };
+    auto floorAt = [&](float x, float y, float z)
+    {
+        return map.GetHeight(phases, x, y, z, true, 50.0f, nullptr, &caster);
+    };
+
+    float const endX = startX + distance * dx, endY = startY + distance * dy;
+    if (!Trinity::IsValidMapCoord(endX, endY, startZ))
+        return false;
+
+    float const startFloor = floorAt(startX, startY, startZ);
+    float surface = startZ;
+    bool const startsAtWater = waterLevel(startX, startY, startZ, startFloor, surface);
+    bool const waterRoute = startsAtWater || waterLevel(endX, endY, startZ, floorAt(endX, endY, startZ), surface);
+    float const nativeDistance = start.GetExactDist2d(&nativeLanding);
+    if (!waterRoute && (caster.IsFalling() || std::abs(startFloor - startZ) > 0.35f ||
+        nativeDistance >= distance - 0.1f))
+        return false;
+
+    bool const waterWalking = caster.HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING) &&
+        (!startsAtWater || startZ >= surface - 0.1f);
+    // A walking mesh can snap a swimmer to the lake bed or onto a dock. Trace
+    // the actual water and walkable surface, checking clearance at each step.
+    float const body = caster.GetCollisionHeight();
+    landing = start;
+    for (float offset = 0.0f; offset < distance;)
+    {
+        offset = std::min(offset + 1.0f, distance);
+        float const x = startX + offset * dx, y = startY + offset * dy, z = landing.GetPositionZ();
+        float const floor = floorAt(x, y, z);
+        if (!std::isfinite(floor) || floor <= INVALID_HEIGHT)
+            break;
+        bool const hasWater = waterLevel(x, y, z, floor, surface);
+        if ((!waterRoute && hasWater) ||
+            (map.getLiquidStatus(x, y, z, MAP_LIQUID_TYPE_MAGMA | MAP_LIQUID_TYPE_SLIME) &
+                (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER)))
+            break;
+        float const landingZ = hasWater ? (waterWalking ? surface : std::clamp(z, floor, surface)) : floor;
+        if (landingZ > z + MaxShoreStep || (!hasWater && landingZ < z - MaxShoreStep))
+            break;
+
+        auto clear = [&](float height)
+        {
+            return map.isInLineOfSight(landing.GetPositionX(), landing.GetPositionY(), z + height,
+                x, y, landingZ + height, phases, VMAP::ModelIgnoreFlags::Nothing, nullptr, &caster);
+        };
+        if (!clear(body * 0.25f) || !clear(body * 0.9f))
+            break;
+
+        landing.Relocate(x, y, landingZ, start.GetOrientation());
+    }
+
+    // Only replace the dry path when the additional supported slope explains
+    // why the ordinary total elevation limit cut the leap short.
+    return waterRoute || (std::abs(landing.GetPositionZ() - startZ) > 4.0f &&
+        start.GetExactDist2d(&landing) > nativeDistance + 0.1f);
+}
+
 void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType)
 {
     SpellDestination dest(*m_caster);
@@ -1736,6 +1815,10 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                 pos.m_positionZ = m_preGeneratedPath->GetActualEndPosition().z;
                 dest.Relocate(pos);
             }
+            if (!violetHold && (m_spellInfo->Id == 1953 || m_spellInfo->Id == 212653))
+                if (Player* playerCaster = unitCaster->ToPlayer())
+                    if (Position landing; GetMageBlinkTerrainDestination(*playerCaster, dist, angle, dest._position, landing))
+                        dest.Relocate(landing);
             break;
         }
         case TARGET_DEST_CASTER_RADIUS:
