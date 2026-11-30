@@ -36,6 +36,7 @@ EndContentData */
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "OtaWenUprising.h"
 #include "QuestObjectScope.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -1027,6 +1028,136 @@ class spell_ashenvale_exit_shadumbra : public SpellScript
 };
 }
 
+namespace
+{
+using namespace OtaWenUprising;
+
+class npc_ashenvale_ota_wen : public CreatureScript
+{
+public:
+    npc_ashenvale_ota_wen() : CreatureScript("npc_ashenvale_ota_wen") { }
+
+    bool OnGossipHello(Player* player, Creature* ota) override
+    {
+        if (!CanSpeak(*player, *ota))
+        {
+            if (ota->GetDBTableGUIDLow() != OtaSpawn || !player->HasAura(Disguise) ||
+                player->GetQuestStatus(QuestId) != QUEST_STATUS_COMPLETE)
+                return false;
+
+            SendPage(*player, *ota, 10538, 14577);
+            return true;
+        }
+
+        SendPage(*player, *ota, 10537, 14575, true);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* ota, uint32 sender, uint32 action) override
+    {
+        auto& menu = player->PlayerTalkClass->GetGossipMenu();
+        if (sender != OtaSpawn || action != menu.GetMenuId() || !menu.GetItem(0) || !CanSpeak(*player, *ota))
+            return false;
+
+        if (action == 10537)
+        {
+            SendPage(*player, *ota, 10539, 14576, true);
+            return true;
+        }
+
+        if (action != 10539)
+            return false;
+
+        bool alreadySaw = player->HasAura(Reveal);
+        if (ota->CastSpell(player, Signal, true) == SPELL_CAST_OK && player->HasAura(Reveal) && StartUprising(*player, *ota))
+        {
+            Aura* reveal = player->GetAura(Reveal);
+            reveal->SetMaxDuration(Duration);
+            reveal->SetDuration(Duration);
+            player->KilledMonsterCredit(Credit);
+            SendPage(*player, *ota, 10538, 14577);
+        }
+        else if (!alreadySaw)
+            player->RemoveAurasDueToSpell(Reveal);
+
+        return true;
+    }
+
+private:
+    static void SendPage(Player& player, Creature& ota, uint32 menuId, uint32 textId, bool choice = false)
+    {
+        player.PlayerTalkClass->ClearMenus();
+        auto& menu = player.PlayerTalkClass->GetGossipMenu();
+        menu.SetMenuId(menuId);
+        if (choice)
+            menu.AddMenuItem(menuId, 0, OtaSpawn, menuId);
+        player.PlayerTalkClass->SendGossipMenu(textId, ota.GetGUID());
+    }
+
+    static bool StartUprising(Player& player, Creature& ota)
+    {
+        auto properties = sSummonPropertiesStore.LookupEntry(SummonProperties);
+        if (!properties)
+            return false;
+
+        // Captive positions inside the cage, and positions just west of the entrance.
+        std::array<Position, 3> const inside{{{2363.51f, -1186.64f, 88.55f}, {2370.07f, -1182.44f, 88.65f}, {2379.59f, -1188.61f, 88.65f}}};
+        std::array<Position, 3> const outside{{{2346.35f, -1195.14f, 88.74f}, {2346.35f, -1192.14f, 88.74f}, {2347.80f, -1198.14f, 88.74f}}};
+        std::array<TempSummon*, 3> rebels{};
+        std::array<TempSummon*, 3> defenders{};
+        auto create = [&](uint32 entry, Position point)
+        {
+            point.m_positionZ = ota.GetMap()->GetHeight(ota.GetPhases(), point.GetPositionX(), point.GetPositionY(),
+                point.GetPositionZ() + 2.0f, true, 5.0f, nullptr, &player);
+            if (!std::isfinite(point.GetPositionZ()) || point.GetPositionZ() <= INVALID_HEIGHT)
+                return static_cast<TempSummon*>(nullptr);
+            return ota.GetMap()->SummonCreature(entry, point, properties, Duration, &player, ota.GetGUID(), Signal);
+        };
+        auto cancel = [&]
+        {
+            for (auto actors : {&rebels, &defenders})
+                for (TempSummon* actor : *actors)
+                    if (actor)
+                        actor->DespawnOrUnsummon();
+        };
+        for (std::size_t i = 0; i < rebels.size(); ++i)
+        {
+            rebels[i] = create(Rebel, inside[i]);
+            defenders[i] = create(Defender, outside[i]);
+            if (!rebels[i] || !defenders[i] || !rebels[i]->IsInWorld() || !defenders[i]->IsInWorld())
+            {
+                cancel();
+                return false;
+            }
+        }
+
+        for (auto actors : {&rebels, &defenders})
+            for (TempSummon* actor : *actors)
+            {
+                actor->CastSpell(actor, Hidden, true);
+                actor->CastSpell(actor, Reveal, true);
+                if (!actor->HasAura(Hidden) || !actor->HasAura(Reveal))
+                {
+                    cancel();
+                    return false;
+                }
+            }
+
+        for (std::size_t i = 0; i < rebels.size(); ++i)
+        {
+            rebels[i]->AI()->AttackStart(defenders[i]);
+            defenders[i]->AI()->AttackStart(rebels[i]);
+            if (rebels[i]->getVictim() != defenders[i])
+            {
+                cancel();
+                return false;
+            }
+        }
+        return true;
+    }
+};
+}
+
 void AddSC_ashenvale()
 {
     new npc_torek();
@@ -1042,4 +1173,5 @@ void AddSC_ashenvale()
     RegisterCreatureAI(npc_ashenvale_shadumbra);
     RegisterSpellScript(spell_ashenvale_invoke_shadumbra);
     RegisterSpellScript(spell_ashenvale_exit_shadumbra);
+    new npc_ashenvale_ota_wen();
 }

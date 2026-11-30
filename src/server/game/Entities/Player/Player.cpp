@@ -100,6 +100,7 @@
 #include "NPCPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "OtaWenUprising.h"
 #include "ObjectVisitors.hpp"
 #include "Opcodes.h"
 #include "OutdoorPvP.h"
@@ -19315,6 +19316,10 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         return false;
 
     if (quest->GetQuestId() == 13975 && GetQuestObjectiveData(13975, 65892) < 1)
+        return false;
+
+    if (quest->GetQuestId() == OtaWenUprising::QuestId &&
+        (GetQuestObjectiveData(OtaWenUprising::QuestId, OtaWenUprising::Credit) < 1 || !HasItemCount(OtaWenUprising::Rod, 1)))
         return false;
 
     // Old Stone Cold logs could be completed by a nearby miner without a delivery.

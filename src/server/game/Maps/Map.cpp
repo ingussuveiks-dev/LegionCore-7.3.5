@@ -60,6 +60,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectGridLoader.h"
 #include "ObjectMgr.h"
+#include "OtaWenUprising.h"
 #include "OutdoorPvPMgr.h"
 #include "ScenarioMgr.h"
 #include "Scenario.h"
@@ -4373,6 +4374,17 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* uprisingOwner = nullptr;
+    if (spellId == OtaWenUprising::Signal)
+    {
+        using namespace OtaWenUprising;
+        uprisingOwner = summoner ? summoner->ToPlayer() : nullptr;
+        Creature const* ota = GetCreature(targetGuid);
+        if (!uprisingOwner || !ota || !CanSpeak(*uprisingOwner, *ota) || !uprisingOwner->HasAura(Reveal) ||
+            (entry != Rebel && entry != Defender) || !properties || properties->ID != SummonProperties)
+            return nullptr;
+    }
+
     Player* mirrorUser = nullptr;
     if (spellId == HillsbradBansheeCapture::SummonSpell)
     {
@@ -5077,6 +5089,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         funeralOwner->BindQuestObject(HonoringDead::QuestId, summon, false);
     if (mirrorUser)
         mirrorUser->BindQuestObject(HillsbradBansheeCapture::QuestId, summon, false);
+    if (uprisingOwner)
+        uprisingOwner->BindQuestObject(OtaWenUprising::QuestId, summon);
 
     if (visionRider)
         visionRider->BindQuestObject(WestfallVision::Quest, summon);
