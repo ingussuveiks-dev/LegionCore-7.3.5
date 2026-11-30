@@ -1,0 +1,7 @@
+# Nat’s Bargain
+
+Tidefury Cove oriģinālais apgabala trigeris `4752` pieņēma arī iziešanas notikumu. Kopīgā tuvuma pārbaude varēja aizturēt nākamo spēlētāju, bet pirmā haizivs nebija piesaistīta pieņemtā kvesta mēģinājumam. Saglabāta oriģinālā parādīšanās vieta, zivju pastas aura `42644`, `23928` haizivs un 60 sekunžu ārpuskaujas laiks. Tagad trigerim vajadzīga derīga ieiešana ar aktīvu `27220` un parādās viena haizivs katram dalībniekam. Ieskaiti turpina piešķirt dzimtais nāves ceļš.
+
+`Test-QuestObjectLootNative.ps1 -QuestArrival` izmantoja Nat Pagle pieņemšanas un atlīdzības paketes, dzimto pastas burvestību un reālo apgabala trigera apstrādi. Pārbaudīta ieiešana bez pastas, iziešana, atkārtota ieiešana, divu spēlētāju neatkarīgie mēģinājumi, atmešana un atkārtota pieņemšana, spēlētāja un peta pēdējais sitiens, mantas izņemšana un `27221` atvēršana. Trīs iepriekšējie ierašanās testi arī izgāja.
+
+Agrīnā zonde avarēja atlīdzības laikā, jo tās Nat Pagle aktieris nebija ievietots kartē un tam nebija AI. Labotā zonde ievieto aktieri kartē pirms pieņemšanas un nodošanas. Darba `worldserver.exe` SHA-256 ir `01261EA02DF18202819B34097A3EE326728778D0A8E41EECD4675FA2B3C0429B`, un sasaistes karte apstiprina `areatrigger_scripts.obj` no Release `scripts.lib`. Zonde un darba serveris pabeidza pārbaudes ar kodu 0 un bez jaunām avārijām, DBErrors vai brīdinājumiem. Diagnostika saglabāta `build-extractors/bin/Release/fixed/2026-11-30-nats-bargain/`. Peldējums, zemūdens kustība un grupas izspēle klientā paliek pārbaudāma.

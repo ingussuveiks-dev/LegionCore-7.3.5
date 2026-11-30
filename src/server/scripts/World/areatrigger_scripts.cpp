@@ -29,7 +29,7 @@ at_legion_teleporter            4560 Teleporter TO Invasion Point: Cataclysm
 at_stormwright_shelf            q12741
 at_last_rites                   q12019
 at_sholazar_waygate             q12548
-at_nats_landing                 q11209
+at_nats_landing                 q27220
 at_bring_your_orphan_to         q910 q910 q1800 q1479 q1687 q1558 q10951 q10952
 at_brewfest
 at_area_52_entrance
@@ -38,9 +38,12 @@ EndContentData */
 #include "AreaTriggerAI.h"
 #include "GameTime.h"
 #include "InstanceScript.h"
+#include "Map.h"
+#include "ObjectMgr.h"
 #include "QuestData.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "TemporarySummon.h"
 
 /*######
 ## at_coilfang_waterfall
@@ -287,22 +290,48 @@ class AreaTrigger_at_nats_landing : public AreaTriggerScript
     public:
         AreaTrigger_at_nats_landing() : AreaTriggerScript("at_nats_landing") { }
 
-        bool OnTrigger(Player* player, AreaTriggerEntry const* /*trigger*/, bool /*enter*/) override
+        bool OnTrigger(Player* player, AreaTriggerEntry const* trigger, bool enter) override
         {
-            if (!player->IsAlive() || !player->HasAura(SPELL_FISH_PASTE))
+            if (!enter || trigger->ID != 4752 || player->GetMapId() != 1 || !player->IsAlive() ||
+                !player->HasAura(SPELL_FISH_PASTE) || player->GetQuestStatus(QUEST_NATS_BARGAIN) != QUEST_STATUS_INCOMPLETE ||
+                player->GetQuestObjectiveData(QUEST_NATS_BARGAIN, NPC_LURKING_SHARK) || !player->IsInAreaTriggerRadius(trigger))
                 return false;
 
-            if (player->GetQuestStatus(QUEST_NATS_BARGAIN) == QUEST_STATUS_INCOMPLETE)
+            std::list<Creature*> nearby;
+            player->GetCreatureListWithEntryInGrid(nearby, NPC_LURKING_SHARK, 100.0f);
+            for (Creature* creature : nearby)
             {
-                if (!player->FindNearestCreature(NPC_LURKING_SHARK, 20.0f))
-                {
-                    if (Creature* shark = player->SummonCreature(NPC_LURKING_SHARK, -4246.243f, -3922.356f, -7.488f, 5.0f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 60000))
-                        shark->AI()->AttackStart(player);
-
+                TempSummon const* shark = creature->ToTempSummon();
+                if (shark && shark->GetSummonerGUID() == player->GetGUID() && shark->HasQuestObjectScope() &&
+                    !shark->IsQuestObjectExpired() && !shark->IsDespawn() && shark->IsAlive())
                     return false;
-                }
             }
-            return true;
+
+            Position const position{-4246.243f, -3922.356f, -7.488f, 5.0f};
+            Map* map = player->GetMap();
+            auto shark = std::make_unique<TempSummon>(nullptr, player, false);
+            if (!shark->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, player->GetPhaseMask(),
+                NPC_LURKING_SHARK, 0, 0, position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(), position.GetOrientation()))
+            {
+                TC_LOG_ERROR("scripts", "Nat's Bargain: failed to create the Lurking Shark in Tidefury Cove");
+                return false;
+            }
+            shark->SetHomePosition(position);
+            shark->SetPhaseId(player->GetPhases(), false);
+            player->BindQuestObject(QUEST_NATS_BARGAIN, shark.get(), false);
+            shark->InitStats(60000);
+            shark->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT);
+            if (!map->AddToMap(static_cast<Creature*>(shark.get())))
+            {
+                TC_LOG_ERROR("scripts", "Nat's Bargain: failed to publish the Lurking Shark in Tidefury Cove");
+                return false;
+            }
+
+            auto* published = shark.release();
+            published->InitSummon();
+            if (published->AI())
+                published->AI()->AttackStart(player);
+            return false;
         }
 };
 
