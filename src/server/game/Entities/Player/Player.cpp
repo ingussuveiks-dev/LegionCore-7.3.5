@@ -23638,6 +23638,8 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     SetLootSpecID(fields[f_lootspecialization].GetUInt32());
     SetActiveTalentGroup(fields[f_activespec].GetUInt8());
     ChrSpecializationEntry const* primarySpec = sChrSpecializationStore.LookupEntry(GetPrimarySpecialization());
+    if (GetSession()->IsServerControlledPlayer() && primarySpec && primarySpec->ClassID == getClass())
+        SetActiveTalentGroup(primarySpec->OrderIndex);
     if (!primarySpec || primarySpec->ClassID != getClass() || GetActiveTalentGroup() >= MAX_SPECIALIZATIONS)
         ResetTalentSpecialization();
 

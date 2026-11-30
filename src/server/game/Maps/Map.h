@@ -512,6 +512,7 @@ class TC_GAME_API Map
         void SetZoneOverrideLight(uint32 zoneID, uint32 lightID, uint32 fadeInTime);
 
         bool IsMapUnload() { return b_isMapUnload; }
+        bool IsOnUpdateThread() const;
         void SetMapUnload(bool unload = true) { b_isMapUnload = unload; }
         void SetMapStop(bool _stop = true) { b_isMapStop = _stop; }
 

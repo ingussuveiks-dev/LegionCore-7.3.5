@@ -575,6 +575,8 @@ static void SpawnCompanion(Player* owner, uint32 entry, CompanionBotRole role, C
 // Command:  .lbot [tank|healer|dps|team|<entry>|dismiss]
 // ---------------------------------------------------------------------------
 
+bool LegionBot_CheckLoadouts(ChatHandler* handler);
+
 class legionbot_commandscript : public CommandScript
 {
 public:
@@ -604,6 +606,9 @@ public:
             iss >> second;
             iss >> third;
         }
+
+        if (!target && first == "loadcheck")
+            return LegionBot_CheckLoadouts(handler);
 
         // ".lbot dismiss" - removes companion creatures + playerbots
         if (first == "dismiss")

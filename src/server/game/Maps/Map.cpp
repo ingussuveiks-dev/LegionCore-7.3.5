@@ -1070,8 +1070,26 @@ bool Map::IsGridLoaded(const GridCoord &p) const
     return ngrid && ngrid->isGridObjectDataLoaded();
 }
 
+namespace
+{
+    thread_local Map const* UpdatingMap = nullptr;
+
+    struct MapUpdateScope
+    {
+        explicit MapUpdateScope(Map const* map) : Previous(UpdatingMap) { UpdatingMap = map; }
+        ~MapUpdateScope() { UpdatingMap = Previous; }
+        Map const* Previous;
+    };
+}
+
+bool Map::IsOnUpdateThread() const
+{
+    return UpdatingMap == this;
+}
+
 void Map::Update(const uint32 t_diff)
 {
+    MapUpdateScope scope(this);
     if (b_isMapUnload) // Need update if start unload???
         return;
 
@@ -1323,6 +1341,7 @@ void Map::Update(const uint32 t_diff)
 
 void Map::UpdateSessions(uint32 diff)
 {
+    MapUpdateScope scope(this);
     volatile uint32 _mapId = GetId();
     volatile uint32 _instanceId = GetInstanceId();
 

@@ -3,6 +3,7 @@
 #include "DB2LoadInfo.h"
 #include "DB2Store.h"
 #include "LegionBotEquipment.h"
+#include "LegionBotRotation.h"
 #include "LFGMgr.h"
 #include "BattlegroundQueue.h"
 #include <cassert>
@@ -17,10 +18,14 @@ int main(int argc, char** argv)
     DB2Storage<ItemSparseEntry> sparse("ItemSparse.db2", ItemSparseLoadInfo::Instance());
     DB2Storage<ArtifactEntry> artifacts("Artifact.db2", ArtifactLoadInfo::Instance());
     DB2Storage<ItemChildEquipmentEntry> pairs("ItemChildEquipment.db2", ItemChildEquipmentLoadInfo::Instance());
+    DB2Storage<SpellEntry> spells("Spell.db2", SpellLoadInfo::Instance());
+    DB2Storage<ChrSpecializationEntry> specs("ChrSpecialization.db2", ChrSpecializationLoadInfo::Instance());
     assert(items.Load(argv[1], 0));
     assert(sparse.Load(argv[1], 0));
     assert(artifacts.Load(argv[1], 0));
     assert(pairs.Load(argv[1], 0));
+    assert(spells.Load(argv[1], 0));
+    assert(specs.Load(argv[1], 0));
 
     std::set<uint32> children;
     for (auto const* pair : pairs)
@@ -128,8 +133,33 @@ int main(int argc, char** argv)
     assert(replacement.GetPlayerCount() == 1);
     BattlegroundQueue empty;
     assert(!empty.AttachFillerRequester(bot, requester));
+
+    assert(LegionBotRotation::Attacks().size() == 36);
+    unsigned healers = 0;
+    for (auto const& [spec, actions] : LegionBotRotation::Attacks())
+    {
+        assert(specifications.count(spec));
+        auto const* record = specs.LookupEntry(spec);
+        assert(record);
+        assert(actions.size() >= 2);
+        for (auto const& action : actions)
+        {
+            if (!spells.LookupEntry(action.spell))
+                std::cerr << "Missing spell " << action.spell << " for spec " << spec << '\n';
+            assert(spells.LookupEntry(action.spell));
+        }
+        if (uint32 spell = LegionBotRotation::Interrupt(record->ClassID, spec))
+            assert(spells.LookupEntry(spell));
+        if (record->Role == ROLES_HEALER)
+        {
+            ++healers;
+            assert(spells.LookupEntry(LegionBotRotation::RemoveHarmfulAura(spec)));
+        }
+    }
+    assert(healers == 6);
     std::cout << "PASS native Legion item data and temporary item save/trade guards\n";
     std::cout << "PASS native Dungeon Finder role assignment for a partial/fill roster\n";
     std::cout << "PASS all 36 Legion artifact specializations and native paired-item slots\n";
     std::cout << "PASS native PvP initial selection, backfill exclusion and missing requester guard\n";
+    std::cout << "PASS all 36 spell priorities and six healing dispels against Legion DB2\n";
 }

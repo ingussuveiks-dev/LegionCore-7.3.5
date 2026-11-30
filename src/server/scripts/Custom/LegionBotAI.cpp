@@ -13,6 +13,9 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "BattlegroundQueue.h"
+#include "BattlegroundArathiBasin.h"
+#include "BattlegroundTwinPeaks.h"
+#include "BattlegroundWarsongGulch.h"
 #include "CellImpl.h"
 #include "CharacterPackets.h"
 #include "Chat.h"
@@ -21,18 +24,23 @@
 #include "DB2Stores.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "GameObject.h"
 #include "InstanceSaveMgr.h"
 #include "LegionBotEquipment.h"
+#include "LegionBotRotation.h"
 #include "LoginQueryHolder.h"
 #include "LFGMgr.h"
 #include "LFGQueue.h"
 #include "Log.h"
 #include "Map.h"
 #include "MapManager.h"
+#include "MiscPackets.h"
 #include "MovementPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Pet.h"
 #include "Player.h"
+#include "PlayerDefines.h"
 #include "Spell.h"
 #include "SpellMgr.h"
 #include "World.h"
@@ -44,6 +52,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
@@ -245,50 +254,6 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         owner->UpdateGroundPositionZ(pos.m_positionX, pos.m_positionY, groundZ);
         pos.m_positionZ = groundZ;
         return pos;
-    }
-
-    // Grant only abilities available to this character's Legion specialization.
-    std::vector<uint32> GetBotSpells(Player const* bot)
-    {
-        switch (bot->getClass())
-        {
-            case CLASS_DEATH_KNIGHT:
-                switch (bot->GetSpecializationId())
-                {
-                    case 250: return { 49998, 195182, 56222, 49576, 55233, 49028, 48792, 48707, 48263, 47528 }; // Blood
-                    case 251: return { 49998, 49143, 49020, 56222, 49576, 48792, 48707, 47528 }; // Frost
-                    default:  return { 49998, 56222, 49576, 48792, 48707, 47528 };
-                }
-            case CLASS_PALADIN:
-                if (bot->GetSpecializationId() == 65)
-                    return { 19750, 20473, 35395, 82326, 20271, 31821, 633, 53563, 85222, 4987, 853 }; // Holy
-                if (bot->GetSpecializationId() == 66)
-                    return { 19750, 35395, 20271, 633, 62124 }; // Protection
-                return { 19750, 35395, 20271, 633 };
-            case CLASS_ROGUE:
-                if (bot->GetSpecializationId() == 261)
-                    return { 53, 196819 }; // Subtlety
-                if (bot->GetSpecializationId() == 259)
-                    return { 196819 }; // Assassination
-                return {};
-            case CLASS_WARRIOR:
-                if (bot->GetSpecializationId() == 72)
-                    return { 23881, 85288, 184367, 100, 355, 1719, 184364, 5308, 46917, 6552 }; // Fury, Titan's Grip
-                return { 100, 355, 1719 };
-            case CLASS_PRIEST:
-                if (bot->GetSpecializationId() == 257)
-                    return { 2061, 139, 2060, 585, 2050, 33076, 47788, 14914, 596, 527, 88625 }; // Holy
-                return { 2061, 17, 585, 589 };
-            default:                 return {};
-        }
-    }
-
-    void LearnBotSpells(Player* bot)
-    {
-        for (uint32 spellId : GetBotSpells(bot))
-            if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId))
-                if (spellInfo->SpellLevel <= bot->getLevel() && !bot->HasSpell(spellId))
-                    bot->addSpell(spellId, true, false, false, false);
     }
 
     // One 7.3.5 talent per unlocked row for the four bundled team specs.
@@ -561,8 +526,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
 
     bool TryDispel(Player* owner, std::vector<ObjectGuid> const& botGuids, Player* healer)
     {
-        uint32 spellId = healer->GetSpecializationId() == 65 ? 4987 :
-            (healer->GetSpecializationId() == 257 ? 527 : 0);
+        uint32 const spellId = LegionBotRotation::RemoveHarmfulAura(healer->GetSpecializationId());
         SpellInfo const* spellInfo = spellId ? sSpellMgr->GetSpellInfo(spellId) : nullptr;
         if (!spellInfo || !healer->HasSpell(spellId))
             return false;
@@ -603,14 +567,8 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         if (!cast || cast->getState() == SPELL_STATE_FINISHED || !cast->IsInterruptable())
             return false;
 
-        switch (bot->GetSpecializationId())
-        {
-            case 250: return BotCast(bot, target, 47528); // Mind Freeze
-            case 72:  return BotCast(bot, target, 6552);  // Pummel
-            case 65:  return BotCast(bot, target, 853);   // Hammer of Justice: stun, not a school lockout
-            case 257: return BotCast(bot, target, 88625); // Holy Word: Chastise: incapacitates
-            default:  return false;
-        }
+        uint32 const spell = LegionBotRotation::Interrupt(bot->getClass(), bot->GetSpecializationId());
+        return spell && bot->HasSpell(spell) && BotCast(bot, target, spell);
     }
 
     bool TryInterruptEngagedCast(Player* owner, std::vector<ObjectGuid> const& botGuids,
@@ -636,10 +594,40 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         return false;
     }
 
-    // Class healing ability (paladin / priest)
     void CastHealAbility(Player* healer, Unit* target, Player* owner, std::vector<ObjectGuid> const& botGuids)
     {
-        if (healer->getClass() == CLASS_PRIEST)
+        switch (healer->GetSpecializationId())
+        {
+            case SPEC_PRIEST_DISCIPLINE:
+                if (!target->HasAura(17, healer->GetGUID()) && BotCast(healer, target, 17))
+                    return;
+                if (!BotCast(healer, target, 47540))
+                    BotCast(healer, target, 186263);
+                return;
+            case SPEC_SHAMAN_RESTORATION:
+                if (!target->HasAura(61295, healer->GetGUID()) && BotCast(healer, target, 61295))
+                    return;
+                BotCast(healer, target, target->GetHealthPct() < 50.0f ? 8004 : 77472);
+                return;
+            case SPEC_MONK_MISTWEAVER:
+                if (!target->HasAura(119611, healer->GetGUID()) && BotCast(healer, target, 115151))
+                    return;
+                if (target->GetHealthPct() >= 45.0f || !BotCast(healer, target, 124682))
+                    BotCast(healer, target, 116670);
+                return;
+            case SPEC_DRUID_RESTORATION:
+                if (!target->HasAura(774, healer->GetGUID()) && BotCast(healer, target, 774))
+                    return;
+                if (target->GetHealthPct() < 60.0f &&
+                    (BotCast(healer, target, 18562) || BotCast(healer, target, 8936)))
+                    return;
+                BotCast(healer, target, 5185);
+                return;
+            default:
+                break;
+        }
+
+        if (healer->GetSpecializationId() == SPEC_PRIEST_HOLY)
         {
             if (target->GetHealthPct() < 25.0f && BotCast(healer, target, 47788)) // Guardian Spirit
                 return;
@@ -655,7 +643,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
                 return;
             BotCast(healer, target, 2061); // Low-level fallback
         }
-        else
+        else if (healer->GetSpecializationId() == SPEC_PALADIN_HOLY)
         {
             if (target->GetHealthPct() < 25.0f && BotCast(healer, target, 633)) // Lay on Hands
                 return;
@@ -713,59 +701,108 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
             BotCast(bot, owner, 156910); // Beacon of Faith talent
     }
 
-    // Class attack abilities for bots and the self-AI
-    void CastClassAbilities(Player* caster, Unit* target, bool allowDamage = true)
+    bool MaintainCombatForm(Player* bot)
     {
-        switch (caster->getClass())
+        switch (bot->GetSpecializationId())
         {
-            case CLASS_DEATH_KNIGHT:
-                if (caster->GetSpecializationId() == 250)
-                {
-                    if (caster->GetHealthPct() < 35.0f && BotCast(caster, caster, 55233)) return; // Vampiric Blood
-                    if (caster->GetHealthPct() < 30.0f && BotCast(caster, caster, 48792)) return; // Icebound Fortitude
-                    if (caster->GetHealthPct() < 50.0f && BotCast(caster, caster, 49028)) return; // Dancing Rune Weapon
-                    if (caster->GetHealthPct() < 70.0f && BotCast(caster, target, 49998)) return; // Death Strike
-                    Aura* boneShield = caster->GetAura(195181);
-                    if ((!boneShield || boneShield->GetStackAmount() < 5) && BotCast(caster, target, 195182)) return; // Marrowrend
-                    BotCast(caster, target, 49998); // Single-target fallback; Heart Strike and Blood Boil can pull neighbours
-                }
-                else
-                {
-                    if (caster->GetPowerPct(POWER_RUNIC_POWER) > 70.0f && BotCast(caster, target, 49143)) return; // Frost Strike
-                    if (BotCast(caster, target, 49020)) return; // Obliterate
-                    BotCast(caster, target, 49998); // Avoid Howling Blast splash
-                }
-                break;
-            case CLASS_PALADIN:
-                if (allowDamage)
-                {
-                    if (BotCast(caster, target, 20271)) return; // Judgment
-                    BotCast(caster, target, 35395); // Crusader Strike
-                }
-                break;
-            case CLASS_ROGUE:
-                if (caster->GetPower(POWER_COMBO_POINTS) >= 4 && BotCast(caster, target, 196819)) return; // Eviscerate
-                BotCast(caster, target, 53); // Backstab
-                break;
-            case CLASS_WARRIOR:
-                if (caster->GetHealthPct() < 40.0f && BotCast(caster, caster, 184364)) return; // Enraged Regeneration
-                if (target->GetHealthPct() > 30.0f && BotCast(caster, caster, 1719)) return; // Battle Cry
-                if (target->GetHealthPct() < 20.0f && BotCast(caster, target, 5308)) return; // Execute
-                if (caster->GetPowerPct(POWER_RAGE) >= 85.0f && BotCast(caster, target, 184367)) return; // Rampage
-                if (BotCast(caster, target, 23881)) return; // Bloodthirst
-                if (BotCast(caster, target, 85288)) return; // Raging Blow
-                break;
-            case CLASS_PRIEST:
-                if (allowDamage)
-                {
-                    if (BotCast(caster, target, 14914)) return; // Holy Fire
-                    BotCast(caster, target, 585); // Smite
-                }
-                break;
+            case SPEC_DRUID_CAT:
+                return bot->GetShapeshiftForm() != FORM_CAT && bot->HasSpell(768) && BotCast(bot, bot, 768);
+            case SPEC_DRUID_BEAR:
+                return bot->GetShapeshiftForm() != FORM_BEAR && bot->HasSpell(5487) && BotCast(bot, bot, 5487);
+            case SPEC_DRUID_BALANCE:
+                return bot->GetShapeshiftForm() != FORM_MOONKIN && bot->HasSpell(24858) && BotCast(bot, bot, 24858);
             default:
-                break;
+                return false;
         }
     }
+
+    void AssistWithPet(Player* bot, Unit* target)
+    {
+        if (!bot->GetSession()->IsServerControlledPlayer())
+            return;
+
+        if (Pet* pet = bot->GetPet())
+        {
+            if (pet->IsAlive() && pet->GetMap() == bot->GetMap() && pet->getVictim() != target &&
+                pet->IsValidAttackTarget(target))
+                if (CreatureAI* ai = pet->AI())
+                    ai->AttackStart(target);
+        }
+    }
+
+    void PrepareCombatPet(Player* bot)
+    {
+        if (!bot->GetPetGUID().IsEmpty() || bot->isInCombat() || !bot->IsAlive())
+            return;
+
+        if (bot->getClass() == CLASS_HUNTER && bot->GetSpecializationId() != SPEC_HUNTER_MARKSMAN && bot->HasSpell(1515))
+        {
+            // Local 7.3.5 Young Wolf template. Establish the native controlled pet for this session.
+            if (Pet* pet = bot->CreateTamedPetFrom(uint32(299), 1515))
+            {
+                if (pet->GetMap()->AddToMap(pet->ToCreature()))
+                {
+                    bot->SetMinion(pet, true);
+                    bot->PetSpellInitialize();
+                }
+                else
+                    delete pet;
+            }
+        }
+        else if (bot->getClass() == CLASS_WARLOCK && bot->HasSpell(688))
+            BotCast(bot, bot, 688);
+    }
+
+    void CastClassAbilities(Player* caster, Unit* target, bool allowDamage = true)
+    {
+        AssistWithPet(caster, target);
+        uint32 const spec = caster->GetSpecializationId();
+        if (spec == SPEC_DK_BLOOD)
+        {
+            if (caster->GetHealthPct() < 35.0f && BotCast(caster, caster, 55233))
+                return;
+            if (caster->GetHealthPct() < 30.0f && BotCast(caster, caster, 48792))
+                return;
+            Aura* armor = caster->GetAura(195181);
+            if ((!armor || armor->GetStackAmount() < 5) && BotCast(caster, target, 195182))
+                return;
+        }
+        if (spec == SPEC_WARRIOR_FURY && caster->GetHealthPct() < 40.0f && BotCast(caster, caster, 184364))
+            return;
+        if (!allowDamage || MaintainCombatForm(caster))
+            return;
+
+        auto const& rotations = LegionBotRotation::Attacks();
+        auto const rotation = rotations.find(spec);
+        if (rotation == rotations.end())
+            return;
+
+        for (auto const& action : rotation->second)
+        {
+            if (!caster->HasSpell(action.spell))
+                continue;
+            using C = LegionBotRotation::Condition;
+            if ((action.condition == C::MissingAura || action.condition == C::MissingFinisherAura) &&
+                target->HasAura(action.spell, caster->GetGUID()))
+                continue;
+            if ((action.condition == C::Finisher || action.condition == C::MissingFinisherAura) &&
+                caster->GetPower(POWER_COMBO_POINTS) < 4)
+                continue;
+            if (action.condition == C::Execute && target->GetHealthPct() >= 20.0f)
+                continue;
+            if (action.condition == C::RunicPower && caster->GetPowerPct(POWER_RUNIC_POWER) < 70.0f)
+                continue;
+            if (action.condition == C::HotStreak && !caster->HasAura(48108))
+                continue;
+
+            auto const* spell = sSpellMgr->GetSpellInfo(action.spell);
+            if (!spell || (!caster->InBattleground() && spell->IsTargetingArea()))
+                continue;
+            if (BotCast(caster, target, action.spell))
+                return;
+        }
+    }
+
 
     // Lowest-HP ally of the bot's team (owner, other bots, self)
     Unit* FindLowestHpAlly(Player* owner, Player* bot)
@@ -826,39 +863,49 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         return best;
     }
 
-    // Fully remove a bot player from the world without relying on session update ticks
+    template <class Function>
+    auto RunOnBotMap(Map* map, Function&& function)
+    {
+        if (!map || map->IsOnUpdateThread())
+            return function();
+
+        using Result = std::invoke_result_t<Function>;
+        auto task = std::make_shared<std::packaged_task<Result()>>(std::forward<Function>(function));
+        auto completed = task->get_future();
+        map->m_Functions.AddDelayedEvent(0, [task] { (*task)(); });
+        return completed.get();
+    }
+
     void DestroyBotPlayer(ObjectGuid botGuid, WorldSessionPtr session)
     {
         Player* bot = session ? session->GetPlayer() : nullptr;
         if (!bot)
             return;
 
-        if (Battleground* bg = bot->GetBattleground())
-            bg->RemovePlayerAtLeave(botGuid, false, false);
-
         if (!bot->GetGroup())
             sLFGMgr->LeaveLfg(botGuid);
-        if (Group* botGroup = bot->GetGroup())
-            botGroup->RemoveMember(botGuid);
 
-        LegionBotEquipment::Clear(*bot);
-
-        if (session)
-            session->SetPlayer(nullptr);
-
-        TC_LOG_INFO("scripts.custom.legionbot", "PlayerBot: dismissing bot %u", botGuid.GetCounter());
-
-        // Mirror the core's logout teardown: cleanups, then RemovePlayerFromMap(true)
-        // which detaches from the grid, removes from the object accessor and deletes the player.
-        bot->CleanupsBeforeDelete();
-
-        if (Map* map = bot->IsInWorld() || bot->IsInGrid() ? bot->FindMap() : nullptr)
-            map->RemovePlayerFromMap(bot, true);
-        else
+        Map* map = bot->FindMap();
+        RunOnBotMap(map, [bot, botGuid, session, map]
         {
-            sObjectAccessor->RemoveObject(bot);
-            delete bot;
-        }
+            if (Battleground* bg = bot->GetBattleground())
+                bg->RemovePlayerAtLeave(botGuid, false, false);
+            if (Group* botGroup = bot->GetGroup())
+                botGroup->RemoveMember(botGuid);
+
+            LegionBotEquipment::Clear(*bot);
+            session->SetPlayer(nullptr);
+            TC_LOG_INFO("scripts.custom.legionbot", "PlayerBot: dismissing bot %u", botGuid.GetCounter());
+
+            bot->CleanupsBeforeDelete();
+            if (map && (bot->IsInWorld() || bot->IsInGrid()))
+                map->RemovePlayerFromMap(bot, true);
+            else
+            {
+                sObjectAccessor->RemoveObject(bot);
+                delete bot;
+            }
+        });
     }
 }
 
@@ -1104,7 +1151,6 @@ void LegionBot_LevelCommand(Player* owner, std::string const& arg, ChatHandler* 
         if (bot->getLevel() != target)
         {
             bot->GiveLevel(target);
-            LearnBotSpells(bot);
             EquipForActivity(*bot, ActivityForMap(bot->GetMap()), true);
         }
         LearnBotTalents(bot);
@@ -1301,7 +1347,9 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
     }
 
     // Locate the character + its account
-    QueryResult result = CharacterDatabase.PQuery("SELECT guid, account FROM characters WHERE name = '%s' AND online = 0 AND deleteDate IS NULL", safeName.c_str());
+    QueryResult result = CharacterDatabase.PQuery(
+        "SELECT guid, account, specialization FROM characters WHERE name = '%s' AND online = 0 AND deleteDate IS NULL",
+        safeName.c_str());
     if (!result)
     {
         if (handler)
@@ -1315,6 +1363,7 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
     Field* fields = result->Fetch();
     uint32 lowGuid = fields[0].GetUInt32();
     uint32 accountId = fields[1].GetUInt32();
+    uint32 const specialization = fields[2].GetUInt32();
 
     // Only characters on the designated bot account may be loaded by a player command.
     uint32 const botAccountId = uint32(sConfigMgr->GetIntDefault("LegionBot.AccountId", 0));
@@ -1389,9 +1438,9 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
     session->SetPlayer(bot);
     bot->GetMotionMaster()->Initialize();
 
-    // Place the bot into the world - directly at the owner's spot (same map + instance)
+    // Party companions start near the owner. Queue fillers wait at their own home.
     Map* map = nullptr;
-    if (owner)
+    if (owner && !automatic)
     {
         map = owner->GetMap();
         bot->Relocate(owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ(), owner->GetOrientation());
@@ -1416,7 +1465,31 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
     session->SetMap(map);
     bot->SetMap(map);
 
-    bool placed = map->AddPlayerToMap(bot);
+    // Prepare the full actor before adding it to a map update thread. Low-level
+    // saved characters can have their talents reset during LoadFromDB.
+    uint8 const spawnLevel = owner ? (automatic ? owner->getLevel() : GetLegionBotTargetLevel(owner)) :
+        uint8(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
+    if (bot->getLevel() != spawnLevel)
+        bot->GiveLevel(spawnLevel);
+    if (auto const* spec = sChrSpecializationStore.LookupEntry(specialization))
+        if (spawnLevel >= 10 && spec->ClassID == bot->getClass() && bot->GetSpecializationId() != specialization)
+        {
+            bot->SetPrimarySpecialization(specialization);
+            bot->SetActiveTalentGroup(spec->OrderIndex);
+            bot->SetUInt32Value(PLAYER_FIELD_CURRENT_SPEC_ID, specialization);
+            bot->UnlearnSpellsFromOtherClasses();
+        }
+    bot->LearnSpecializationSpells();
+    LearnBotTalents(bot);
+    EquipForActivity(*bot, automatic ? activity : ActivityForMap(map), true);
+
+    bool placed = RunOnBotMap(map, [bot, map]
+    {
+        if (!map->AddPlayerToMap(bot) || !bot->IsInWorld())
+            return false;
+        sObjectAccessor->AddObject(bot);
+        return true;
+    });
 
     if (!placed)
     {
@@ -1424,12 +1497,8 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
         TC_LOG_ERROR("scripts.custom.legionbot", "PlayerBot: AddPlayerToMap failed for %s (map %u inst %u pos %.1f %.1f %.1f ownerMap %u ownerInst %u)",
             safeName.c_str(), map->GetId(), map->GetInstanceId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
             owner ? owner->GetMapId() : 0, owner ? owner->GetInstanceId() : 0);
-        session->SetPlayer(nullptr);
-        UnregisterBotSession(ObjectGuid::Create<HighGuid::Player>(lowGuid));
-        if (bot->IsInGrid())
-            map->RemovePlayerFromMap(bot, false);
-        sObjectAccessor->RemoveObject(bot);
-        delete bot;
+        DestroyBotPlayer(botGuid, session);
+        UnregisterBotSession(botGuid);
         if (handler)
         {
             handler->PSendSysMessage("|cffff4444LegionBot:|r failed to place '%s' (map %u inst %u pos %.1f %.1f %.1f).", safeName.c_str(),
@@ -1439,34 +1508,6 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
         return nullptr;
     }
 
-    if (!bot->IsInWorld())
-    {
-        TC_LOG_ERROR("scripts.custom.legionbot", "PlayerBot: %s not in world after AddPlayerToMap (map %u)", safeName.c_str(), map->GetId());
-        session->SetPlayer(nullptr);
-        UnregisterBotSession(ObjectGuid::Create<HighGuid::Player>(lowGuid));
-        if (bot->IsInGrid())
-            map->RemovePlayerFromMap(bot, false);
-        sObjectAccessor->RemoveObject(bot);
-        delete bot;
-        if (handler)
-        {
-            handler->PSendSysMessage("|cffff4444Playerbot:|r '%s' could not enter the world.", safeName.c_str());
-            handler->SetSentErrorMessage(true);
-        }
-        return nullptr;
-    }
-
-    sObjectAccessor->AddObject(bot);
-
-    // Apply the owner's level mode, learn the class kit, gear for that level
-    uint8 const spawnLevel = automatic ? owner->getLevel() : GetLegionBotTargetLevel(owner);
-    if (bot->getLevel() != spawnLevel)
-        bot->GiveLevel(spawnLevel);
-    bot->LearnSpecializationSpells();
-    LearnBotSpells(bot);
-    LearnBotTalents(bot);
-    EquipForActivity(*bot, automatic ? activity : ActivityForMap(bot->GetMap()), true);
-
     TC_LOG_INFO("scripts.custom.legionbot", "PlayerBot: %s (guid %u) entered world map %u inst %u pos %.1f %.1f %.1f (inWorld=%d canContact=%d)",
         safeName.c_str(), lowGuid, bot->GetMapId(), bot->GetInstanceId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
         bot->IsInWorld() ? 1 : 0, bot->CanContact() ? 1 : 0);
@@ -1474,15 +1515,11 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
     // Derive the role from the class when not explicitly given
     if (role > LB_ROLE_DPS)
     {
-        switch (bot->getClass())
+        switch (bot->GetSpecializationRole())
         {
-            case CLASS_DEATH_KNIGHT:
-            case CLASS_WARRIOR:
-            case CLASS_PALADIN:  role = LB_ROLE_TANK;   break;
-            case CLASS_PRIEST:
-            case CLASS_SHAMAN:
-            case CLASS_DRUID:    role = LB_ROLE_HEALER; break;
-            default:             role = LB_ROLE_DPS;    break;
+            case ROLES_TANK: role = LB_ROLE_TANK; break;
+            case ROLES_HEALER: role = LB_ROLE_HEALER; break;
+            default: role = LB_ROLE_DPS; break;
         }
     }
 
@@ -1529,6 +1566,82 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
 void LegionBot_Spawn(Player* owner, std::string const& charName, ChatHandler* handler, uint8 role)
 {
     LoadLegionBot(owner, charName, handler, role, false);
+}
+
+bool LegionBot_CheckLoadouts(ChatHandler* handler)
+{
+    if (handler->GetSession() || sWorld->GetPlayerCount())
+        return false;
+
+    int32 const account = sConfigMgr->GetIntDefault("LegionBot.AccountId", 0);
+    if (account <= 0 || sWorld->FindSession(uint32(account)))
+        return false;
+
+    QueryResult roster = CharacterDatabase.PQuery(
+        "SELECT name, specialization FROM characters WHERE account = %u AND online = 0 AND deleteDate IS NULL "
+        "AND guid BETWEEN 910000 AND 910071 AND name REGEXP '^Legion(av|hv)[a-b][a-z]$' ORDER BY guid", account);
+    if (!roster)
+        return false;
+
+    unsigned loaded = 0;
+    unsigned valid = 0;
+    std::map<uint32, WorldSessionPtr> mapAnchors;
+    do
+    {
+        Field* row = roster->Fetch();
+        Player* bot = LoadLegionBot(nullptr, row[0].GetString(), nullptr, 255, true, LegionBotEquipment::Activity::Keystone);
+        if (!bot)
+            continue;
+        ++loaded;
+
+        bool artifact = false;
+        unsigned legendary = 0;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        {
+            Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (!item || !item->IsTemporaryBotEquipment())
+                continue;
+
+            legendary += item->GetTemplate()->IsLegionLegendary();
+            if (auto const* entry = sArtifactStore.LookupEntry(item->GetTemplate()->GetArtifactID()))
+                if (entry->ChrSpecializationID == row[1].GetUInt32() && !item->HasFlag(ITEM_FIELD_DYNAMIC_FLAGS, ITEM_FLAG_CHILD))
+                {
+                    auto const* pair = sDB2Manager.GetItemChildEquipment(item->GetEntry());
+                    Item* child = pair ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, pair->ChildItemEquipSlot) : nullptr;
+                    artifact = !pair || (child && child->IsTemporaryBotEquipment() &&
+                        child->GetGUID() == item->GetChildItem() && child->GetEntry() == uint32(pair->ChildItemID) &&
+                        child->GetGuidValue(ITEM_FIELD_CREATOR) == item->GetGUID());
+                }
+        }
+        if (artifact && legendary == 2)
+            ++valid;
+        else
+            handler->PSendSysMessage("LegionBot loadout check failed for specialization %u (active %u): artifact=%u, legendaries=%u",
+                row[1].GetUInt32(), bot->GetSpecializationId(), uint32(artifact), legendary);
+
+        ObjectGuid const guid = bot->GetGUID();
+        WorldSessionPtr session;
+        {
+            std::lock_guard<std::mutex> lock(g_legionBotsMutex);
+            session = g_legionBotSessions.at(guid);
+        }
+        if (!mapAnchors.emplace(bot->GetMapId(), session).second)
+        {
+            DestroyBotPlayer(guid, session);
+            UnregisterBotSession(guid);
+        }
+    }
+    while (roster->NextRow());
+
+    for (auto const& anchor : mapAnchors)
+    {
+        ObjectGuid const guid = anchor.second->GetPlayer()->GetGUID();
+        DestroyBotPlayer(guid, anchor.second);
+        UnregisterBotSession(guid);
+    }
+
+    handler->PSendSysMessage("LegionBot loadout check: loaded=%u valid=%u", loaded, valid);
+    return loaded == 72 && valid == loaded;
 }
 
 void LegionBot_DismissAll(Player* owner, ChatHandler* handler)
@@ -1693,10 +1806,9 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
                 if (bot->getLevel() != target)
                 {
                     bot->GiveLevel(target);
-                    LearnBotSpells(bot);
                     EquipForActivity(*bot, ActivityForMap(bot->GetMap()), true);
+                    LearnBotTalents(bot);
                 }
-                LearnBotTalents(bot);
             }
         }
     }
@@ -1724,7 +1836,10 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
         }
 
         if (bot->GetMap() == player->GetMap())
+        {
             EquipForActivity(*bot, ActivityForMap(bot->GetMap()));
+            PrepareCombatPet(bot);
+        }
 
         TraceActorAction(bot, "state", 0, bot->getVictim(), bot->isInCombat() ? 1 : 0,
             "heartbeat", 5000);
@@ -1752,23 +1867,24 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
         }
 
         // Same map/instance?
-        if (bot->GetMapId() != player->GetMapId() || bot->GetInstanceId() != player->GetInstanceId())
+        if (bot->GetMap() != player->GetMap())
         {
-            // Manual map transfer (bot sessions never tick, so TeleportTo's delayed events would never run).
-            // Detach from the old map properly (grid/cell + visibility), like Player::TeleportTo does.
-            if (Map* oldMap = bot->GetMap())
-                oldMap->RemovePlayerFromMap(bot, false);
+            ObjectGuid const ownerGuid = player->GetGUID();
+            WorldLocation const destination(player->GetMapId(), GetFormationPosition(player, role, slot, roleIndex));
+            uint32 const instance = player->GetInstanceId();
+            bot->GetMap()->m_Functions.AddDelayedEvent(0, [botGuid, ownerGuid, destination, instance]
+            {
+                Player* follower = ObjectAccessor::FindPlayer(botGuid);
+                Player* leader = ObjectAccessor::FindPlayer(ownerGuid);
+                if (!follower || !leader || follower->IsBeingTeleported() || !leader->CanContact() ||
+                    !leader->GetGroup() || follower->GetGroup() != leader->GetGroup() ||
+                    follower->GetMap() == leader->GetMap() || leader->GetMapId() != destination.GetMapId() ||
+                    leader->GetInstanceId() != instance)
+                    return;
 
-            Map* newMap = player->GetMap();
-            Position formPos = GetFormationPosition(player, role, slot, roleIndex);
-            bot->Relocate(formPos.m_positionX, formPos.m_positionY, formPos.m_positionZ, player->GetOrientation());
-            bot->SetPhaseMask(player->GetPhaseMask(), false);
-            bot->SetMap(newMap);
-            // The map update loop only ticks players whose session map matches the map
-            if (WorldSession* botSession = bot->GetSession())
-                botSession->SetMap(newMap);
-            newMap->AddPlayerToMap(bot);
-            sObjectAccessor->AddObject(bot);
+                uint32 const options = follower->GetMapId() == destination.GetMapId() ? TELE_TO_ZONE_MAP : 0;
+                follower->SafeTeleport(destination, options);
+            });
             continue;
         }
 
@@ -2004,13 +2120,16 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
                     else if (!bot->HasSpellCooldown(49576))
                         BotCast(bot, tauntTarget, 49576);   // Death Grip (taunt on cooldown)
                 }
-                else
-                {
-                    if (bot->getClass() == CLASS_PALADIN)
-                        BotCast(bot, tauntTarget, 62124); // Hand of Reckoning
-                    else if (bot->getClass() == CLASS_WARRIOR)
-                        BotCast(bot, tauntTarget, 355);   // Taunt
-                }
+                else if (bot->getClass() == CLASS_PALADIN)
+                    BotCast(bot, tauntTarget, 62124);
+                else if (bot->getClass() == CLASS_WARRIOR)
+                    BotCast(bot, tauntTarget, 355);
+                else if (bot->getClass() == CLASS_MONK)
+                    BotCast(bot, tauntTarget, 115546);
+                else if (bot->getClass() == CLASS_DRUID && !MaintainCombatForm(bot))
+                    BotCast(bot, tauntTarget, 6795);
+                else if (bot->getClass() == CLASS_DEMON_HUNTER)
+                    BotCast(bot, tauntTarget, 185245);
             }
         }
 
@@ -2033,25 +2152,20 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
             if (nowMs - engageAt < LB_ENGAGE_DELAY_MS)
                 continue;
 
+            float const range = LegionBotRotation::PreferredRange(bot->GetSpecializationId());
             if (bot->getVictim() != target)
             {
                 TraceActorAction(bot, "target_acquire", 0, target, int32(settings.assistMode), "defensive");
-                bot->Attack(target, true);
+                bot->Attack(target, range == 0.0f);
+                bot->GetMotionMaster()->MoveChase(target, range);
             }
 
-            // Always ensure we're chasing the target (formation movement may have taken over)
             if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
-                bot->GetMotionMaster()->MoveChase(target);
+                bot->GetMotionMaster()->MoveChase(target, range);
 
-            // Tank: extra threat per tick so mobs stick to us
-            // (disabled in player-tank mode so the owner keeps aggro)
-            if (role == LB_ROLE_TANK && !settings.playerTank)
-                target->AddThreat(bot, 120.0f);
-
-                // Class attack abilities
-                if (!TryInterrupt(bot, target))
-                    CastClassAbilities(bot, target, (role != LB_ROLE_HEALER) || healerCanDps);
-            }
+            if (!TryInterrupt(bot, target))
+                CastClassAbilities(bot, target, (role != LB_ROLE_HEALER) || healerCanDps);
+        }
     }
 }
 
@@ -2137,17 +2251,20 @@ namespace
             if (!bot || !bot->IsBeingTeleported() || (bot->IsBeingTeleportedFar() && bot->IsInWorld()))
                 continue;
 
-            WorldPackets::Character::LoadingScreenNotify loaded(WorldPacket(CMSG_LOADING_SCREEN_NOTIFY, 0));
-            loaded.MapID = bot->IsBeingTeleportedFar() ? bot->GetTeleportDest().GetMapId() : bot->GetMapId();
-            session->HandleLoadScreenOpcode(loaded);
-            if (bot->IsBeingTeleportedFar())
-                session->HandleWorldPortAck();
-            else
+            RunOnBotMap(session->GetMap(), [bot, session]
             {
-                WorldPackets::Movement::MoveTeleportAck ack(WorldPacket(CMSG_MOVE_TELEPORT_ACK, 0));
-                ack.MoverGUID = bot->GetGUID();
-                session->HandleMoveTeleportAck(ack);
-            }
+                WorldPackets::Character::LoadingScreenNotify loaded(WorldPacket(CMSG_LOADING_SCREEN_NOTIFY, 0));
+                loaded.MapID = bot->IsBeingTeleportedFar() ? bot->GetTeleportDest().GetMapId() : bot->GetMapId();
+                session->HandleLoadScreenOpcode(loaded);
+                if (bot->IsBeingTeleportedFar())
+                    session->HandleWorldPortAck();
+                else
+                {
+                    WorldPackets::Movement::MoveTeleportAck ack(WorldPacket(CMSG_MOVE_TELEPORT_ACK, 0));
+                    ack.MoverGUID = bot->GetGUID();
+                    session->HandleMoveTeleportAck(ack);
+                }
+            });
         }
     }
 
@@ -2268,9 +2385,77 @@ namespace
         return false;
     }
 
+    bool MoveToPvpObjective(Player& bot, Battleground& bg, bool carrying)
+    {
+        bool const alliance = bot.GetBGTeamId() == TEAM_ALLIANCE;
+        GameObject* objective = nullptr;
+        switch (bg.GetTypeID(true))
+        {
+            case MS::Battlegrounds::BattlegroundTypeId::BattlegroundWarsongGulch:
+                objective = bg.GetBGObject(alliance == carrying ? BG_WS_OBJECT_A_FLAG : BG_WS_OBJECT_H_FLAG);
+                break;
+            case MS::Battlegrounds::BattlegroundTypeId::BattlegroundTwinPeaks:
+                objective = bg.GetBGObject(alliance == carrying ? BG_TP_OBJECT_A_FLAG : BG_TP_OBJECT_H_FLAG);
+                break;
+            case MS::Battlegrounds::BattlegroundTypeId::BattlegroundArathiBasin:
+                objective = bg.GetBGObject(BG_AB_OBJECT_BANNER + bot.GetGUIDLow() % BG_AB_DYNAMIC_NODES_COUNT);
+                break;
+            default:
+                objective = bot.FindNearestGameObjectOfType(GAMEOBJECT_TYPE_CAPTURE_POINT, 90.0f);
+                break;
+        }
+
+        if (!carrying)
+            if (GameObject* dropped = bot.FindNearestGameObjectOfType(GAMEOBJECT_TYPE_FLAGDROP, 40.0f))
+                objective = dropped;
+        if (!objective || !objective->IsInWorld() || !objective->isSpawned())
+            return false;
+
+        if (bot.IsWithinDistInMap(objective, 4.0f) && bot.IsWithinLOSInMap(objective))
+        {
+            if (!carrying && bot.CanUseBattlegroundObject())
+                objective->Use(&bot);
+        }
+        else if (bot.GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+            bot.GetMotionMaster()->MovePoint(0, objective->GetPosition());
+        return true;
+    }
+
     void RunPvpBot(Player& bot, Battleground& bg)
     {
-        if (!bot.CanContact() || bot.GetMap() != bg.GetBgMap() || bg.GetStatus() != STATUS_IN_PROGRESS || !bot.IsAlive())
+        if (!bot.CanContact() || bot.GetMap() != bg.GetBgMap())
+            return;
+        if (bg.GetStatus() == STATUS_WAIT_JOIN)
+        {
+            PrepareCombatPet(&bot);
+            return;
+        }
+        if (bg.GetStatus() != STATUS_IN_PROGRESS)
+            return;
+
+        if (!bot.IsAlive())
+        {
+            if (bg.IsArena())
+                return;
+            if (!bot.HasFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_GHOST))
+            {
+                WorldPackets::Misc::RepopRequest release(WorldPacket(CMSG_REPOP_REQUEST, 0));
+                bot.GetSession()->HandleRepopRequest(release);
+                return;
+            }
+            if (!bot.HasAura(SPELL_WAITING_FOR_RESURRECT))
+            {
+                uint32 const entry = bot.GetBGTeamId() == TEAM_ALLIANCE ?
+                    BG_CREATURE_ENTRY_A_SPIRITGUIDE : BG_CREATURE_ENTRY_H_SPIRITGUIDE;
+                if (Creature* healer = bot.FindNearestCreature(entry, 25.0f))
+                    bg.AddPlayerToResurrectQueue(healer->GetGUID(), bot.GetGUID());
+            }
+            return;
+        }
+
+        PrepareCombatPet(&bot);
+        if (!bg.IsArena() && (bot.HasAura(SPELL_BG_ALLIANCE_FLAG) || bot.HasAura(SPELL_BG_HORDE_FLAG)) &&
+            MoveToPvpObjective(bot, bg, true))
             return;
 
         Player* enemy = nullptr;
@@ -2286,7 +2471,7 @@ namespace
             if (target->GetBGTeam() == bot.GetBGTeam())
             {
                 if (distance < 38.0f && target->GetHealthPct() < 85.0f &&
-                    (!ally || target->GetHealth() * ally->GetMaxHealth() < ally->GetHealth() * target->GetMaxHealth()))
+                    (!ally || target->GetHealthPct() < ally->GetHealthPct()))
                     ally = target;
                 continue;
             }
@@ -2304,19 +2489,23 @@ namespace
 
         if (enemy)
         {
+            float const range = LegionBotRotation::PreferredRange(bot.GetSpecializationId());
             if (bot.getVictim() != enemy)
             {
-                bot.Attack(enemy, true);
+                bot.Attack(enemy, range == 0.0f);
+                bot.GetMotionMaster()->MoveChase(enemy, range);
                 bot.SetSelection(enemy->GetGUID());
             }
             if (bot.GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
-                bot.GetMotionMaster()->MoveChase(enemy);
+                bot.GetMotionMaster()->MoveChase(enemy, range);
             if (!(healer && ally) && !TryInterrupt(&bot, enemy))
                 CastClassAbilities(&bot, enemy);
             return;
         }
 
         bot.AttackStop();
+        if (!bg.IsArena() && MoveToPvpObjective(bot, bg, false))
+            return;
         TeamId const opponent = bot.GetBGTeamId() == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE;
         if (Position const* start = bg.GetTeamStartPosition(opponent))
             if (bot.GetDistance(*start) > 4.0f && bot.GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
@@ -2342,7 +2531,17 @@ namespace
                 keep = bg && bg->GetStatus() != STATUS_WAIT_LEAVE &&
                     owner->GetBattlegroundId() == filler.instance && bot->GetBattlegroundId() == filler.instance;
                 if (keep)
-                    RunPvpBot(*bot, *bg);
+                {
+                    if (Map* map = bot->FindMap())
+                        map->m_Functions.AddDelayedEvent(0, [guid, map, instance = filler.instance]
+                        {
+                            Player* player = ObjectAccessor::FindPlayer(guid);
+                            if (!player || player->GetMap() != map || player->GetBattlegroundId() != instance)
+                                return;
+                            if (Battleground* active = player->GetBattleground())
+                                RunPvpBot(*player, *active);
+                        });
+                }
             }
             else if (keep)
             {
@@ -2351,10 +2550,13 @@ namespace
                     (botQueue.IsInvitedToBGInstanceGUID && owner->GetBattlegroundId() == botQueue.IsInvitedToBGInstanceGUID));
                 if (keep && botQueue.IsInvitedToBGInstanceGUID && owner->GetBattlegroundId() == botQueue.IsInvitedToBGInstanceGUID)
                 {
-                    WorldPackets::Battleground::Port port(WorldPacket(CMSG_BATTLEFIELD_PORT, 0));
-                    port.Ticket.Id = bot->GetBattlegroundQueueIndex(filler.queueType);
-                    port.AcceptedInvite = true;
-                    session->HandleBattleFieldPort(port);
+                    RunOnBotMap(bot->FindMap(), [bot, session, queueType = filler.queueType]
+                    {
+                        WorldPackets::Battleground::Port port(WorldPacket(CMSG_BATTLEFIELD_PORT, 0));
+                        port.Ticket.Id = bot->GetBattlegroundQueueIndex(queueType);
+                        port.AcceptedInvite = true;
+                        session->HandleBattleFieldPort(port);
+                    });
                     filler.instance = bot->GetBattlegroundId();
                 }
             }
