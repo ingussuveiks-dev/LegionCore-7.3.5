@@ -11,12 +11,15 @@ using uint32=uint32_t;using uint64=uint64_t;
 uint32 errors=0,infos=0,allocated=0,deleted=0,cleaned=0;
 #define TC_LOG_ERROR(...) (++errors)
 #define TC_LOG_INFO(...) (++infos)
+#define TC_LOG_WARN(...) ((void)0)
 struct ObjectGuid{uint64 value=0;bool operator==(ObjectGuid o)const{return value==o.value;}bool operator!=(ObjectGuid o)const{return !(*this==o);}bool operator<(ObjectGuid o)const{return value<o.value;}};
 struct Position{float x,y,z,o;Position(float a,float b,float c,float d):x(a),y(b),z(c),o(d){}};
 namespace G3D{struct Quat{Quat(float a,float b,float c,float d){assert(!a&&!b&&!c&&!d);}};}
 constexpr uint32 GO_STATE_READY=1;
 struct Creature{
  ObjectGuid guid{2},summoner{1};bool world=true,alive=true,predelete=false,scope=false,temp=true,moving=false,samePhase=true;uint32 entry=104546;float distance=0;
+ struct Spline{bool const& moving;bool Finalized()const{return !moving;}} spline{moving};
+ Spline* movespline=&spline;
  ObjectGuid GetGUID(){return guid;}bool IsInWorld(){return world;}bool IsAlive(){return alive;}bool IsPreDelete(){return predelete;}bool HasQuestObjectScope(){return scope;}uint32 GetEntry(){return entry;}Creature*ToTempSummon(){return temp?this:nullptr;}ObjectGuid GetSummonerGUID(){return summoner;}
  bool InSamePhase(uint32 m){assert(m==3);return samePhase;}bool InSamePhaseId(std::set<uint32>const&p,bool update){assert(!update&&(p.count(6140)||p.count(6068)));return samePhase;}bool isMoving(){return moving;}float GetExactDist(float x,float y,float z){assert(x==4204.35f&&y==7090.24f&&z==268.198f);return distance;}
 };

@@ -58,8 +58,8 @@ namespace BilaalPortal
             }
             portal = object->GetGUID();
             done = true;
-            if (warned)
-                TC_LOG_INFO("scripts", "Bilaal: recovered earned Azuregos portal248553 creation");
+            TC_LOG_INFO("scripts", "Bilaal: %s Azuregos portal 248553 in instance %u",
+                warned ? "recovered" : "opened", map->GetInstanceId());
         }
 
         void Arrived(Map* map, BilaalDeath::State const& death, ObjectGuid actorGuid)
@@ -73,8 +73,16 @@ namespace BilaalPortal
             WPPath* path = sSmartWaypointMgr->GetPath(104546);
             if (!path || path->size() != 1) return;
             auto endpoint = path->find(1);
-            if (endpoint == path->end() || !endpoint->second || actor->isMoving() ||
-                actor->GetExactDist(endpoint->second->x, endpoint->second->y, endpoint->second->z) > 1.0f) return;
+            if (endpoint == path->end() || !endpoint->second) return;
+            float distance = actor->GetExactDist(endpoint->second->x, endpoint->second->y, endpoint->second->z);
+            // The native point callback and finalized spline certify arrival. The
+            // shared Azuregos template can still carry a flight movement flag.
+            if (!actor->movespline->Finalized() || distance > 1.0f)
+            {
+                TC_LOG_WARN("scripts", "Bilaal: Azuregos portal waypoint rejected in instance %u (spline finalized %u, distance %.3f)",
+                    map->GetInstanceId(), unsigned(actor->movespline->Finalized()), distance);
+                return;
+            }
             // Only the actual endpoint callback of this receipt's receiver
             // arms retry. Neither spawning nor a timer invents arrival.
             arrived = true;

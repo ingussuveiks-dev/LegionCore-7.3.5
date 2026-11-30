@@ -122,6 +122,8 @@ namespace BilaalDeath
             summon->SetGuidValue(UNIT_FIELD_DEMON_CREATOR, source);
             summon->SetTargetGUID(ObjectGuid::Empty);
             summon->SetHomePosition(pos);
+            // Only the earlier Rift ride needs the shared template's passenger seat.
+            summon->RemoveVehicleKit();
             summon->InitStats(0);
             if (!map->AddToMap(summon->ToCreature()))
             {
