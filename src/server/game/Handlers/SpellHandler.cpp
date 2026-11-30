@@ -241,7 +241,14 @@ void WorldSession::HandleGameobjectReportUse(WorldPackets::GameObject::GameObjRe
             go->Use(_player);
             break;
         default:
-            go->AI()->GossipHello(_player, false);
+            // The Nexus artifact exit prepares its native spell in GossipUse.
+            if (go->GetMapId() == 1583 && go->GetEntry() == 248574)
+            {
+                if (_player->GetUnitBeingMoved() == _player && _player->CanContact() && !_player->IsSpectator())
+                    go->Use(_player);
+            }
+            else
+                go->AI()->GossipHello(_player, false);
             break;
     }
     _player->UpdateAchievementCriteria(CRITERIA_TYPE_USE_GAMEOBJECT, go->GetEntry());

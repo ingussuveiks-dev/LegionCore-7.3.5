@@ -36,6 +36,7 @@ constexpr InventoryResult EQUIP_ERR_INV_FULL=EQUIP_ERR_INVENTORY_FULL;
 uint32 warnings=0;
 #define TC_LOG_WARN(...) (++warnings)
 #define TC_LOG_DEBUG(...) ((void)0)
+#define TC_LOG_INFO(...) ((void)0)
 #define PrepareSpellScript(x) public:
 #define PrepareAuraScript(x) public:
 #define SpellCheckCastFn(...) 0

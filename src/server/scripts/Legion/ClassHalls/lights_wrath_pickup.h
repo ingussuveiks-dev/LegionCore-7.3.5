@@ -536,7 +536,12 @@ struct go_lights_wrath_return : SmartGameObjectAI
     bool GossipUse(Player* player) override
     {
         if (!LightsWrathPickup::ScopedPortal(go)) return SmartGameObjectAI::GossipUse(player);
-        if (!LightsWrathPickup::PhysicalExit(player, go)) return true;
+        if (!LightsWrathPickup::PhysicalExit(player, go))
+        {
+            TC_LOG_INFO("scripts", "Nexus artifact return: exit interaction rejected in instance %u (distance %.3f, line of sight %u)",
+                go->GetInstanceId(), player->GetExactDist(go), unsigned(player->IsWithinLOSInMap(go)));
+            return true;
+        }
         // Abandonment or an already completed scenario may still use the real
         // exit. They never receive a new final event from this escape path.
         if (receipt && receipt->Current(player, go)) { remaining = 5000; return false; }
@@ -641,6 +646,7 @@ class spell_lights_wrath_return : public SpellScript
             return;
         }
         portal = LightsWrathPickup::Resolve(player, current->sourceGuid);
+        TC_LOG_INFO("scripts", "Nexus artifact return: native teleport to Dalaran accepted in instance %u", current->instanceId);
         if (award && current->Current(player, portal) && LightsWrathPickup::AwardState(player, portal, true))
             player->UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, 49875);
         else if (award)
