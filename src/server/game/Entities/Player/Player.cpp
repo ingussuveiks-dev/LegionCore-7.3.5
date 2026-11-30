@@ -101,6 +101,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OtaWenUprising.h"
+#include "PlaguewoodRescue.h"
 #include "DartolRod.h"
 #include "ObjectVisitors.hpp"
 #include "Opcodes.h"
@@ -18860,10 +18861,12 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
 {
     QuestRelationBounds objectQR;
     QuestRelationBounds objectQIR;
+    WorldObject const* source = nullptr;
 
     // pets also can have quests
     if (Creature* creature = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, guid))
     {
+        source = creature;
         objectQR  = sQuestDataStore->GetCreatureQuestRelationBounds(creature->GetEntry());
         objectQIR = sQuestDataStore->GetCreatureQuestInvolvedRelationBounds(creature->GetEntry());
     }
@@ -18876,6 +18879,7 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
         GameObject* pGameObject = _map->GetGameObject(guid);
         if (pGameObject)
         {
+            source = pGameObject;
             objectQR  = sQuestDataStore->GetGOQuestRelationBounds(pGameObject->GetEntry());
             objectQIR = sQuestDataStore->GetGOQuestInvolvedRelationBounds(pGameObject->GetEntry());
         }
@@ -18889,6 +18893,8 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
     for (QuestRelations::const_iterator i = objectQIR.first; i != objectQIR.second; ++i)
     {
         uint32 quest_id = i->second;
+        if (quest_id == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*source))
+            continue;
         QuestStatus status = GetQuestStatus(quest_id);
         if (status == QUEST_STATUS_COMPLETE)
             qm.AddMenuItem(quest_id, 4);
@@ -19286,6 +19292,10 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    // Fiona has several copies along the caravan route. Only the Chapel visit ends the journey.
+    if (quest->GetQuestId() == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*this))
+        return false;
+
     if (quest->GetQuestId() == 29433 && (GetMapId() != 974 || !sGameEventMgr->IsActiveEvent(75)))
         return false;
 
@@ -22612,6 +22622,8 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
     for (auto i = qir.first; i != qir.second; ++i)
     {
         uint32 questId = i->second;
+        if (questId == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*questgiver->ToWorldObject()))
+            continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
         if (!quest)
             continue;

@@ -17,7 +17,19 @@ constexpr int QUEST_FLAGS_EX_LEGENDARY_QUEST=1,QUEST_FLAGS_HIDE_REWARD_POI=1,CON
 #define TC_LOG_ERROR(...) ((void)0)
 using QuestRelations=std::multimap<uint32,uint32>;
 using QuestRelationBounds=std::pair<QuestRelations::iterator,QuestRelations::iterator>;
-struct Object {int type=TYPEID_UNIT;uint32 entry=100453;int GetTypeId(){return type;}uint32 GetEntry(){return entry;}Object* ToCreature(){return this;}Object* ToGameObject(){return this;}};
+struct Object {
+ int type=TYPEID_UNIT;
+ uint32 entry=100453, map=0, area=0;
+ int GetTypeId(){return type;}
+ uint32 GetEntry(){return entry;}
+ Object* ToCreature(){return this;}
+ Object* ToGameObject(){return this;}
+ Object const* ToWorldObject()const{return this;}
+};
+namespace PlaguewoodRescue {
+ constexpr uint32 Journey=27527;
+ bool IsAtChapel(Object const& actor){return actor.map==0&&actor.area==2268;}
+}
 struct Quest {
  uint32 id=40518;bool legendary=false,hide=false,autoComplete=false,repeatable=false,daily=false;
  uint32 GetQuestId()const{return id;}bool HasFlagEx(int)const{return legendary;}bool HasFlag(int)const{return hide;}
@@ -88,6 +100,14 @@ int main()
  assert(player.GetQuestDialogStatus(&giver)==static_cast<QuestGiverStatus>(uint32(QuestGiverStatus::RewardCompletePOI)|uint32(QuestGiverStatus::Quest)));
  scripts.additional=QuestGiverStatus::None;
  scripts.status=QuestGiverStatus::None;assert(player.GetQuestDialogStatus(&giver)==QuestGiverStatus::None);
+ Reset();
+ Object fiona;fiona.entry=45417;
+ Quest journey;journey.id=PlaguewoodRescue::Journey;
+ store.quests.emplace(journey.id,journey);
+ store.ends.emplace(fiona.entry,journey.id);
+ player.states[journey.id]=QUEST_STATUS_COMPLETE;
+ assert(player.GetQuestDialogStatus(&fiona)==QuestGiverStatus::None);
+ fiona.area=2268;assert(player.GetQuestDialogStatus(&fiona)==QuestGiverStatus::RewardCompletePOI);
  std::cout<<"PASS: native NPC/GO turn-in markers survive changed acceptance; explicit visibility, start/next-quest admission, repeatable auto quests, level and script overrides remain enforced.\n";
  #endif
 }

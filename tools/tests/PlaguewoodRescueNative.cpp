@@ -2,10 +2,14 @@
 #include "LostArmyLootNative.cpp"
 #include "AreaTriggerData.h"
 #include "CreatureTextMgr.h"
+#include "GossipDef.h"
 #include "LootPackets.h"
 #include "MiscPackets.h"
+#include "MovementPackets.h"
+#include "PathGenerator.h"
 #include "PlaguewoodRescue.h"
 #include "QuestPackets.h"
+#include "SpellPackets.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
 
@@ -22,6 +26,7 @@ constexpr uint32 Baroness = 45956;
 constexpr uint32 Captive = 45955;
 constexpr uint32 GidwinSpawn = 260810;
 constexpr uint32 TarenarSpawn = 25190041;
+constexpr uint32 ChapelFionaSpawn = 25190042;
 Position const Entrance{2999.26f, -3465.67f, 154.395f, 1.4f};
 
 void LoadRescueInputs()
@@ -63,7 +68,8 @@ void LoadRescueInputs()
     } while (quests->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(125444,25190041,126095,260810)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
+        "WHERE guid IN(125444,25190041,25190042,126095,260810)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(27525,27526,27527,27551)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(27525,27526,27527,27551)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(45955,45956,45957)");
@@ -229,6 +235,57 @@ void PreparePlayer(LootPlayer& player, uint8 race)
         player.SetFloatValue(field, 1.0f);
 }
 
+void CompleteJourney(LootPlayer& player, Creature& gidwin, Creature& roadsideFiona, Creature& chapelFiona)
+{
+    Accept(player, gidwin, Journey);
+    Require(player.GetQuestStatus(Journey) == QUEST_STATUS_COMPLETE && player.GetItemCount(61379) == 1,
+        "Gidwin did not offer Journey's End with its original hearthstone");
+    Move(player, roadsideFiona.GetPosition());
+    player.PrepareQuestMenu(roadsideFiona.GetGUID());
+    Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(Journey) &&
+        player.GetQuestDialogStatus(&roadsideFiona) == QuestGiverStatus::None, "Roadside Fiona still advertises a Chapel reward");
+    Reward(player, roadsideFiona, Journey);
+    Require(!player.GetQuestRewardStatus(Journey), "The native reward packet could skip the Chapel");
+
+    Tick(player, 6000);
+    auto hearthstone = player.GetItemByEntry(61379);
+    Require(hearthstone && player.GetUnitBeingMoved() == &player && !player.isInCombat(),
+        "The original rider could not use the hearthstone on foot after combat");
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.bagIndex = hearthstone->GetBagSlot();
+    use.slot = hearthstone->GetSlot();
+    use.itemGUID = hearthstone->GetGUID();
+    use.Cast.SpellID = 85609;
+    use.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(0, 85609, player.GetGUIDLow(), SPELL_CAST_TYPE_NORMAL);
+    use.Cast.Target.Flags = TARGET_FLAG_UNIT;
+    use.Cast.Target.Unit = player.GetGUID();
+    player.GetSession()->HandleUseItemOpcode(use);
+    Tick(player, 15000);
+    auto destination = sSpellMgr->GetSpellTargetPosition(85609);
+    std::cout << "Journey cast race=" << unsigned(player.getRace()) << " near=" << player.IsBeingTeleportedNear()
+        << " hearthstone=" << player.GetItemCount(61379) << " combat=" << player.isInCombat() << '\n';
+    Require(player.IsBeingTeleportedNear() && destination && destination->target_mapId == 0 &&
+        player.GetTeleportDest().GetExactDist(destination->target_X, destination->target_Y, destination->target_Z) < 0.02f &&
+        !player.GetQuestRewardStatus(Journey), "The original item did not cast its native Chapel teleport");
+    WorldPackets::Movement::MoveTeleportAck ack{WorldPacket(CMSG_MOVE_TELEPORT_ACK)};
+    ack.MoverGUID = player.GetGUID();
+    player.GetSession()->HandleMoveTeleportAck(ack);
+    Require(!player.IsBeingTeleported() && PlaguewoodRescue::IsAtChapel(player), "The native hearthstone arrival was not acknowledged");
+    Reward(player, chapelFiona, Journey);
+    Require(!player.GetQuestRewardStatus(Journey), "Arrival at the flight master granted a distant Fiona reward");
+
+    PathGenerator path(&player);
+    Require(path.CalculatePath(chapelFiona.GetPosition()) && (path.GetPathType() & PATHFIND_NORMAL) &&
+        !(path.GetPathType() & PATHFIND_NOT_USING_PATH), "No native ground path reached the Chapel's Fiona");
+    for (auto const& point : path.GetPath())
+        Move(player, {point.x, point.y, point.z});
+    player.PrepareQuestMenu(chapelFiona.GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(Journey), "The Chapel quest menu omitted Journey's End");
+    Reward(player, chapelFiona, Journey);
+    Require(player.GetQuestRewardStatus(Journey) && !player.GetItemCount(61379), "Chapel Fiona did not close the native Journey's End");
+    std::cout << "PASS native hearthstone, Chapel arrival, actual navmesh path and Fiona reward for " << unsigned(player.getRace()) << '\n';
+}
+
 void CheckRescue()
 {
     Map map(0, 300, 0, DIFFICULTY_NONE);
@@ -243,6 +300,12 @@ void CheckRescue()
     auto guardian = Spawn(map, 45867, 126095);
     auto tarenar = Spawn(map, 45729, TarenarSpawn);
     auto gidwin = Spawn(map, 45730, GidwinSpawn);
+    auto roadsideFiona = Spawn(map, 45417, 125444);
+    auto chapelFiona = Spawn(map, 45417, ChapelFionaSpawn);
+    Require(chapelFiona->GetAreaId() == PlaguewoodRescue::Chapel && chapelFiona->hasInvolvedQuest(Journey) &&
+        std::abs(chapelFiona->GetHeight(chapelFiona->GetPositionX(), chapelFiona->GetPositionY(),
+            chapelFiona->GetPositionZ() + 1.0f, true, 6.0f) - chapelFiona->GetPositionZ()) < 0.1f,
+        "Fiona is missing from the original Chapel POI or floats above the floor");
     Require(!first.canSeeOrDetect(gidwin) && !second.canSeeOrDetect(gidwin), "The resolved Gidwin is visible before the rescue");
     Trigger(first);
     UpdateScene(first, 500);
@@ -304,9 +367,8 @@ void CheckRescue()
         "Native caravan combat did not free Gidwin exactly once and restore the mover");
     Require(first.canSeeOrDetect(gidwin) && !second.canSeeOrDetect(gidwin), "Resolved Gidwin visibility escaped its owner");
     Reward(first, *gidwin, QuestId);
-    Accept(first, *gidwin, Journey);
-    Require(first.GetQuestRewardStatus(QuestId) && first.GetItemCount(61379) == 1 &&
-        first.GetQuestStatus(Journey) != QUEST_STATUS_NONE, "Native Gidwin reward did not offer Journey's End and its hearthstone");
+    Require(first.GetQuestRewardStatus(QuestId), "Alliance native reward failed");
+    CompleteJourney(first, *gidwin, *roadsideFiona, *chapelFiona);
 
     Move(second, tarenar->GetPosition());
     Accept(second, *tarenar, QuestId);
@@ -331,6 +393,7 @@ void CheckRescue()
         !Actor(second, Camera) && !second.GetVehicle(), "The actual pet final blow did not release its owner after reaccepting");
     Reward(second, *gidwin, QuestId);
     Require(second.GetQuestRewardStatus(QuestId), "Horde native reward failed");
+    CompleteJourney(second, *gidwin, *roadsideFiona, *chapelFiona);
     Require(!Actor(second, Camera), "A completed owner retained a camera");
     Move(first, Entrance);
     Trigger(first);
@@ -355,7 +418,7 @@ void CheckRescue()
     Require(!Actor(loggingOut, Camera) && !loggingOut.GetVehicle() && loggingOut.GetExactDist(&Entrance) < 0.1f &&
         loggingOut.GetUnitBeingMoved() == &loggingOut && loggingOut.GetQuestObjectiveData(QuestId, Credit) == 0,
         "Logout retained the scene, moved the save position or awarded credit");
-    std::cout << "PASS native Missive loot and acceptance, parallel private scenes, caravan and pet final blows, abandon/retry, logout, both rewards and Journey's End offer\n";
+    std::cout << "PASS native Missive loot, parallel private scenes, caravan and pet final blows, abandon/retry, logout and full Journey's End\n";
 }
 }
 
@@ -382,7 +445,7 @@ int main(int argc, char** argv)
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{0,{}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{0,{}}});
         HashMapHolder<Player>::SetSize(32);
-        HashMapHolder<Creature>::SetSize(TarenarSpawn + 1);
+        HashMapHolder<Creature>::SetSize(ChapelFionaSpawn + 1);
         GameTime::UpdateGameTimers();
         LoadRescueInputs();
         CheckRescue();
