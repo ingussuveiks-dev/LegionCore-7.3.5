@@ -1,7 +1,18 @@
 -- Optional Legion player-bot roster. Run offline against the configured characters database.
 -- The caller supplies @legionbot_account for the dedicated existing bot-only auth account.
--- GUID and name conflicts are skipped. The file never updates or deletes existing characters.
+-- GUID and name conflicts are skipped. Only rows from the original roster
+-- are eligible for the naming correction.
 START TRANSACTION;
+
+UPDATE `characters` AS bot
+LEFT JOIN `characters` AS existing
+    ON existing.name = CONCAT(IF(bot.guid < 910036, 'Legionav', 'Legionhv'), RIGHT(bot.name, 2))
+SET bot.name = CONCAT(IF(bot.guid < 910036, 'Legionav', 'Legionhv'), RIGHT(bot.name, 2)),
+    bot.at_login = bot.at_login & ~1
+WHERE bot.account = @legionbot_account AND bot.online = 0 AND bot.guid BETWEEN 910000 AND 910071
+    AND bot.name = CONCAT(IF(bot.guid < 910036, 'Legionaa', 'Legionhh'),
+        CHAR(97 + FLOOR(MOD(bot.guid - 910000, 36) / 26)), CHAR(97 + MOD(MOD(bot.guid - 910000, 36), 26)))
+    AND existing.guid IS NULL;
 
 INSERT INTO `characters`
     (`guid`, `account`, `name`, `race`, `class`, `gender`, `level`, `map`,
@@ -14,7 +25,7 @@ SELECT roster.guid, @legionbot_account, roster.name, roster.race, roster.class_i
        0, '', 0, roster.spec, 100, 100
 FROM (
     SELECT 910000 + builds.slot + faction.map_id * 36 AS guid,
-           CONCAT(IF(faction.map_id = 0, 'Legionaa', 'Legionhh'), builds.suffix) AS name,
+           CONCAT(IF(faction.map_id = 0, 'Legionav', 'Legionhv'), builds.suffix) AS name,
            IF(faction.map_id = 0, builds.ally_race, builds.horde_race) AS race,
            builds.class_id, builds.spec, faction.map_id
     FROM (
@@ -65,7 +76,7 @@ INSERT INTO `character_homebind` (`guid`, `mapId`, `zoneId`, `posX`, `posY`, `po
 SELECT c.guid, c.map, IF(c.map = 0, 1519, 1637), c.position_x, c.position_y, c.position_z
 FROM `characters` c
 WHERE c.account = @legionbot_account
-  AND c.guid BETWEEN 910000 AND 910071 AND c.name REGEXP '^Legion(aa|hh)[a-b][a-z]$'
+  AND c.guid BETWEEN 910000 AND 910071 AND c.name REGEXP '^Legion(av|hv)[a-b][a-z]$'
   AND NOT EXISTS (SELECT 1 FROM `character_homebind` h WHERE h.guid = c.guid);
 
 COMMIT;

@@ -66,7 +66,7 @@ $out = [IO.Path]::GetFullPath($OutputDirectory)
     $owner = Invoke-LegionSql $auth "SELECT COUNT(*) FROM account WHERE id=$account AND username='LEGIONBOTAI';" 'account'
     if ($owner -ne '1') { throw 'The configured account is not LEGIONBOTAI' }
 
-    $scope = "c.account=$account AND c.guid BETWEEN 910000 AND 910071 AND c.name REGEXP '^Legion(aa|hh)[a-b][a-z]$'"
+    $scope = "c.account=$account AND c.guid BETWEEN 910000 AND 910071 AND c.name REGEXP '^Legion(av|hv)[a-b][a-z]$'"
     $verify = @"
 SELECT COUNT(*), COUNT(DISTINCT c.map,c.specialization), COUNT(DISTINCT c.class), SUM(c.online)
 FROM characters c JOIN character_homebind h ON h.guid=c.guid WHERE $scope;
