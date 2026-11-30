@@ -30,6 +30,7 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
 #include "SpellScript.h"
 #include "ScriptSystem.h"
@@ -329,11 +330,66 @@ public:
     }
 };
 
+namespace
+{
+constexpr uint32 ProofOfTreachery = 27240;
+constexpr uint32 ReturnToJaina = 27241;
+constexpr uint32 TheramoreTeleport = 6719;
+constexpr uint32 TravelOption = ProofOfTreachery;
+Position const CourtArrival{-8366.41f, 236.44f, 156.34f, 5.39f};
+
+class npc_theramore_court_travel : public CreatureScript
+{
+    static uint32 ActiveTravelQuest(Player const& player, Creature const& guide)
+    {
+        if (player.GetTeam() != ALLIANCE || !player.IsAlive() || player.IsSpectator() ||
+            !guide.IsWithinDistInMap(&player, INTERACTION_DISTANCE) || !player.IsWithinLOSInMap(&guide))
+            return 0;
+        if (guide.GetEntry() == 4968 && guide.GetDBTableGUIDLow() == 93014 && guide.GetMapId() == 1 && player.IsActiveQuest(ProofOfTreachery))
+            return ProofOfTreachery;
+        if (guide.GetEntry() == 2708 && guide.GetDBTableGUIDLow() == 265100 && guide.GetMapId() == 0 && player.IsActiveQuest(ReturnToJaina))
+            return ReturnToJaina;
+        return 0;
+    }
+
+public:
+    npc_theramore_court_travel() : CreatureScript("npc_theramore_court_travel") { }
+
+    bool OnGossipHello(Player* player, Creature* guide) override
+    {
+        uint32 const quest = ActiveTravelQuest(*player, *guide);
+        if (!quest)
+            return false;
+        player->PrepareGossipMenu(guide, guide->GetCreatureTemplate()->GossipMenuId, true);
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, quest == ProofOfTreachery ?
+            "I am ready to travel to Stormwind." : "Please send me to Theramore.", GOSSIP_SENDER_MAIN, TravelOption);
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(guide), guide->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* guide, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || action != TravelOption)
+            return false;
+        uint32 const quest = ActiveTravelQuest(*player, *guide);
+        if (!quest)
+            return true;
+        player->CLOSE_GOSSIP_MENU();
+        if (quest == ProofOfTreachery)
+            player->TeleportTo(0, &CourtArrival);
+        else
+            player->CastSpell(player, TheramoreTeleport, true);
+        return true;
+    }
+};
+}
+
 void AddSC_dustwallow_marsh()
 {
     new npc_stinky();
     new spell_ooze_zap();
     new spell_ooze_zap_channel_end();
     new spell_energize_aoe();
+    new npc_theramore_court_travel();
     //new go_blackhoof_cage();
 }
