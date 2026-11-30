@@ -1,3 +1,4 @@
+#include "GameObjectAI.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "scholomance.h"
@@ -8,6 +9,19 @@ enum Spells
     SPELL_BOILING_BLOODTHIRST        = 114155,
     SPELL_BOILING_BLOODTHIRST_STACK  = 114141,
     SPELL_ACHIEV_CREDIT              = 115427,
+};
+
+struct go_scholomance_quest_tome : GameObjectAI
+{
+    explicit go_scholomance_quest_tome(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipUse(Player* player) override
+    {
+        return go->GetMapId() != 1007 || !go->GetDBTableGUIDLow() ||
+            go->GetGoType() != GAMEOBJECT_TYPE_GOOBER || go->GetGOInfo()->goober.questID != 31440 ||
+            !player->IsAlive() || player->IsSpectator() || !player->HasQuestForGO(go->GetEntry()) ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !go->IsWithinLOSInMap(player);
+    }
 };
 
 class npc_krastinovian_carver : public CreatureScript
@@ -129,6 +143,7 @@ class spell_boiling_bloodthirst : public SpellScriptLoader
 
 void AddSC_scholomance()
 {
+    RegisterGameObjectAI(go_scholomance_quest_tome);
     new npc_krastinovian_carver();
     new npc_professor_slate();
     new spell_boiling_bloodthirst();
