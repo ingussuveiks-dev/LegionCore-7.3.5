@@ -745,7 +745,7 @@ if($LashtailRituals){
 }
 if($SharedQuestChests){
  $probeSource = "$PSScriptRoot/SharedQuestChestNative.cpp"
- [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+' " WHERE ID IN(24941,25767,26061,26062,26067,27188,27189,27190,27413,28325) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+' " WHERE ID IN(11208,24941,25767,26061,26062,26067,27188,27189,27190,27348,27413,28325) ORDER BY ID"')
 }
 if($HotLava){
  $probeSource = "$PSScriptRoot/HotLavaNative.cpp"

@@ -21,6 +21,7 @@ struct Collection
     std::vector<uint32> Objects;
     uint32 NextQuest = 0;
     bool GatheringNode = false;
+    ObjectGuid::LowType DeliveryReceiverSpawn = 0;
 };
 
 Collection const Collections[] = {
@@ -29,7 +30,9 @@ Collection const Collections[] = {
     {26062, 56795, 8, 178104, 99, 3995, 143398, 0, 26061, 1, RACE_ORC, {178104, 178105, 178106}, 26067},
     {28325, 63432, 8, 35870, 43, 2391, 130315, 0, 0, 0, RACE_ORC, {207089, 207090}},
     {27189, 33112, 9, 22355, 259, 23843, 150518, 0, 27188, 1, RACE_HUMAN, {186423}, 27190, true},
-    {27413, 33175, 8, 22367, 259, 23570, 150491, 0, 0, 1, RACE_ORC, {186463}, 0, true}
+    {27413, 33175, 8, 22367, 259, 23570, 150491, 0, 0, 1, RACE_ORC, {186463}, 0, true},
+    {27348, 33163, 8, 22364, 1691, 23797, 91581, 0, 0, 1, RACE_HUMAN, {186450}, 11208, false, 91351},
+    {27348, 33163, 8, 22364, 1691, 23797, 91581, 0, 0, 1, RACE_ORC, {186450}, 11208, false, 91351}
 };
 
 std::string Ids(std::vector<uint32> const& ids)
@@ -49,7 +52,7 @@ void LoadInputs()
     auto rows = WorldDatabase.Query(
 #include "NativeSharedQuestChest.inc"
     );
-    Require(rows && rows->GetRowCount() == 10, "The original collection quests and their adjacent steps are required");
+    Require(rows && rows->GetRowCount() == 12, "The original collection quests and their adjacent steps are required");
     auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
     quests.resize(28326);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
@@ -60,8 +63,11 @@ void LoadInputs()
         const_cast<QuestMap&>(sQuestDataStore->GetQuestTemplates()).emplace(quest->Id, quest);
     } while (rows->NextRow());
 
+    std::set<uint32> loadedQuests;
     for (auto const& collection : Collections)
     {
+        if (!loadedQuests.insert(collection.Quest).second)
+            continue;
         auto quest = quests[collection.Quest];
         auto objectives = WorldDatabase.PQuery("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
             "FROM quest_objectives WHERE QuestID=%u", collection.Quest);
@@ -74,14 +80,24 @@ void LoadInputs()
         if (collection.PreviousQuest)
             quest->prevQuests.push_back(collection.PreviousQuest);
         if (collection.NextQuest)
-            quests[collection.NextQuest]->prevQuests.push_back(collection.Quest);
+        {
+            auto addon = WorldDatabase.PQuery("SELECT PrevQuestID FROM quest_template_addon WHERE ID=%u", collection.NextQuest);
+            Require(addon && addon->Fetch()[0].GetUInt32() == collection.Quest, "The actual follow-up does not point back to this collection");
+            quests[collection.NextQuest]->prevQuests.push_back(addon->Fetch()[0].GetInt32());
+        }
     }
+    auto delivery = WorldDatabase.Query("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+        "FROM quest_objectives WHERE QuestID=11208");
+    Require(delivery && delivery->GetRowCount() == 1 && delivery->Fetch()[4].GetUInt32() == 33163 && delivery->Fetch()[5].GetUInt32() == 1,
+        "The original delivery must require one issued crate");
+    quests[11208]->LoadQuestObjective(delivery->Fetch());
+    quests[11208]->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER);
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(92635,142513,143398,130315,150491,150518)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(91581,91351,92635,142513,143398,130315,150491,150518)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE quest=24941");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(24941,25767,26062,26067,27189,27190,27413,28325)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(25767,26062,27189,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(11208,24941,25767,26062,26067,27189,27190,27348,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(11208,25767,26062,27189,27348,27413,28325)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -94,7 +110,7 @@ void LoadInputs()
     sQuestDataStore->LoadGameobjectInvolvedRelations();
     auto& lootTable = LootTemplates_Gameobject.*Access(LootTableNameTag{});
     auto const original = lootTable;
-    lootTable += " WHERE Entry IN(22355,22367,27894,29585,178104,35870)";
+    lootTable += " WHERE Entry IN(22355,22364,22367,27894,29585,178104,35870)";
     auto loaded = (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
     lootTable = original;
     Require(loaded >= 4, "The original shared loot entries were not loaded");
@@ -155,7 +171,7 @@ void Check(Collection const& collection)
     Map map(collection.MapId, 300, 0, DIFFICULTY_NONE);
     auto session = new WorldSession(0, "Shared quest chest test", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     LootPlayer player(session, map, collection.StartSpawn, {spawn->posX, spawn->posY, spawn->posZ, spawn->orientation});
-    player.SetLevel(collection.GatheringNode ? 40 : 30);
+    player.SetLevel(collection.GatheringNode || collection.DeliveryReceiverSpawn ? 40 : 30);
     player.SetRace(collection.Race);
     player.setFactionForRace(collection.Race);
     player.InitDisplayIds();
@@ -163,17 +179,17 @@ void Check(Collection const& collection)
     player.GetReputationMgr().LoadFromDB({});
     auto starter = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(collection.MapId, collection.StartActor, collection.StartSpawn));
     Require(starter && starter->hasQuest(collection.Quest), "The actual starter did not offer the quest");
-    auto accept = [&]
+    auto accept = [&](uint32 questId)
     {
         Relocate(player, *starter);
         WorldPackets::Quest::QuestGiverAcceptQuest packet{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
-        packet.QuestID = collection.Quest;
+        packet.QuestID = questId;
         packet.QuestGiverGUID = starter->GetGUID();
         session->HandleQuestGiverAcceptQuest(packet);
     };
     if (collection.PreviousQuest)
     {
-        accept();
+        accept(collection.Quest);
         Require(player.GetQuestStatus(collection.Quest) == QUEST_STATUS_NONE, "The preceding Stonetalon quest was bypassed");
         player.SetRewardedQuest(collection.PreviousQuest);
     }
@@ -220,20 +236,25 @@ void Check(Collection const& collection)
         gather(original, false);
         Require(!player.HasItemCount(collection.Item, 1), "The quest-only item was received before accepting");
     }
-    accept();
+    if (collection.DeliveryReceiverSpawn)
+    {
+        accept(collection.NextQuest);
+        Require(player.GetQuestStatus(collection.NextQuest) == QUEST_STATUS_NONE, "Moxie offered the delivery before the collection");
+    }
+    accept(collection.Quest);
     Require(player.GetQuestStatus(collection.Quest) == QUEST_STATUS_INCOMPLETE, "The actual quest accept packet failed");
     auto quest = sQuestDataStore->GetQuestTemplate(collection.Quest);
-    if (collection.GatheringNode)
+    if (collection.GatheringNode || collection.DeliveryReceiverSpawn)
     {
         PlacedObject herb(map, locations->Fetch());
         gather(herb, true);
-        Require(player.GetItemCount(collection.Item) == 1, "A gathering node must yield exactly one quest item");
+        Require(player.GetItemCount(collection.Item) == 1, "The collection object must yield exactly one quest item");
         WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
         abandon.Entry = player.FindQuestSlot(collection.Quest);
         session->HandleQuestLogRemoveQuest(abandon);
         Require(!player.GetItemCount(collection.Item) && player.GetQuestStatus(collection.Quest) == QUEST_STATUS_NONE,
-            "Abandonment did not remove the collected herb");
-        accept();
+            "Abandonment did not remove the collected quest item");
+        accept(collection.Quest);
         Require(player.GetQuestStatus(collection.Quest) == QUEST_STATUS_INCOMPLETE, "The quest could not be accepted again");
     }
     std::set<uint32> opened;
@@ -250,11 +271,11 @@ void Check(Collection const& collection)
     Require(player.HasItemCount(collection.Item, collection.Amount) && player.CanRewardQuest(quest, false),
         "Actual chest looting did not collect the required items");
 
-    auto reward = [&](WorldObject const& receiver)
+    auto reward = [&](WorldObject const& receiver, uint32 questId)
     {
         Relocate(player, receiver);
         WorldPackets::Quest::QuestGiverChooseReward packet{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
-        packet.QuestID = collection.Quest;
+        packet.QuestID = questId;
         packet.QuestGiverGUID = receiver.GetGUID();
         packet.ItemChoiceID = 0;
         session->HandleQuestGiverChooseReward(packet);
@@ -266,13 +287,27 @@ void Check(Collection const& collection)
         Require(row && row->GetRowCount() == 1, "Paxton's actual cannon placement is missing");
         PlacedObject cannon(map, row->Fetch());
         Require(cannon.hasInvolvedQuest(collection.Quest), "The actual cannon could not receive the quest");
-        reward(cannon);
+        reward(cannon, collection.Quest);
     }
     else
-        reward(*starter);
+        reward(*starter, collection.Quest);
     Require(player.GetQuestRewardStatus(collection.Quest) && !player.GetItemCount(collection.Item), "The normal receiver did not reward the quest and consume its supplies");
     if (collection.NextQuest)
         Require(player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(collection.NextQuest), false), "The next quest did not unlock");
+    if (collection.DeliveryReceiverSpawn)
+    {
+        accept(collection.NextQuest);
+        Require(player.GetItemCount(collection.Item) == 1 && player.CanRewardQuest(sQuestDataStore->GetQuestTemplate(collection.NextQuest), false),
+            "Moxie did not issue one new crate for delivery");
+        auto spawn = sObjectMgr->GetCreatureData(collection.DeliveryReceiverSpawn);
+        Require(spawn && spawn->mapid == collection.MapId, "The original delivery receiver is missing");
+        map.LoadGrid(spawn->posX, spawn->posY);
+        auto receiver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(collection.MapId, spawn->id, collection.DeliveryReceiverSpawn));
+        Require(receiver && receiver->hasInvolvedQuest(collection.NextQuest), "Drazzit cannot receive the delivery");
+        reward(*receiver, collection.NextQuest);
+        Require(player.GetQuestRewardStatus(collection.NextQuest) && !player.GetItemCount(collection.Item),
+            "Drazzit did not accept the delivery and consume its crate");
+    }
     std::cout << "PASS shared chest " << collection.Quest << ", actual lock " << collection.LockId << " via " << spell
         << ", " << collection.Amount << " quest items, " << opened.size() << " original object entries used and native reward\n";
 }

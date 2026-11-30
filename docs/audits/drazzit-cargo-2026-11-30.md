@@ -1,0 +1,5 @@
+# Delivery for Drazzit
+
+Pasaules datos Moxie Steelgrille aktīvais `27348` Secure the Cargo! jau norādīja `11208` kā turpinājumu. Piegādes kvests tajā pašā datubāzē gaidīja arhivēto `11207`, tāpēc pēc astoņu kravu nodošanas ķēde apstājās. Migrācija sasaista piegādi ar aktīvo `27348` un izmanto parasto kvesta priekšmetu izņemšanu, ja spēlētājs atsakās no savākšanas uzdevuma.
+
+`Test-QuestObjectLootNative.ps1 -SharedQuestChests` ar Horde un Alliance tēliem pārbaudīja agrīnas piegādes nepieejamību, oriģinālos kravas objektus un slēdzeni `1691`, atmešanu, atkārtotu pieņemšanu, astoņu kravu nodošanu, vienas jaunās kravas izsniegšanu un nodošanu Drazzit Dripvalve. Izolētā MariaDB migrācija piemērota divreiz, darba MariaDB to reģistrēja kā `RELEASED` ar SHA-1 `7A094432F26BB731F66E619DF2E00D5C5E36CC1F`. Nolasījumi un diagnostika saglabāti `build-extractors/bin/Release/fixed/2026-11-30-drazzit-cargo/`. Darba serveris sasniedza gatavību un korekti beidza darbu bez jaunām avārijām, DBErrors vai brīdinājumiem. Reāla pārvietošanās starp devējiem klientā vēl nav pārbaudīta.
