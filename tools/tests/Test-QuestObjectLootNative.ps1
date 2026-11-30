@@ -1,5 +1,5 @@
 param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='',[switch]$PassingWisdomBaseline,[switch]$PassingWisdomOrphanBaseline,[switch]$WanderingIsleBalloon,[switch]$WanderingIsleBalloonBaseline,[switch]$WanderingIsleMandori,[switch]$WanderingIsleMandoriBaseline,[switch]$WanderingIsleSouth,[switch]$WanderingIsleSouthBaseline,[switch]$WanderingIsleMedicalBaseline,[switch]$WanderingIsleRescue,[switch]$WanderingIsleRescueBaseline,[switch]$WanderingIsleThorn,[switch]$WanderingIsleThornBaseline,[switch]$WanderingIsleHealing,[switch]$WanderingIsleHealingBaseline,[switch]$WanderingIsleDeparture,[switch]$WanderingIsleDepartureBaseline,
-      [switch]$MoonkinQuestPOI,[switch]$MoonkinMonitoring,[switch]$CameraQuestPOI,[switch]$BertsBots,[switch]$LegionAnniversary,[switch]$OnTheMend,[switch]$DreadlordsPrizePortal,[switch]$DreadlordsPrizePortalBaseline,[switch]$SunGate,[switch]$SunGateBaseline,
+      [switch]$MoonkinQuestPOI,[switch]$MoonkinMonitoring,[switch]$CameraQuestPOI,[switch]$CrystalClarityPOI,[switch]$CrystalClarity,[switch]$BertsBots,[switch]$LegionAnniversary,[switch]$OnTheMend,[switch]$DreadlordsPrizePortal,[switch]$DreadlordsPrizePortalBaseline,[switch]$SunGate,[switch]$SunGateBaseline,
       [switch]$AzsharaDetonator,[switch]$AzsharaDetonatorBaseline,[switch]$LowLevelWorldSpawns,[switch]$GilneasFlank,[switch]$GilneasRapier,[switch]$GilneasBattleOpening,[switch]$GilneasHunt,[switch]$GilneasBat,[switch]$WoodsEndCoffer,[switch]$WoodsEndCofferBaseline,[switch]$FromTheShadows,[switch]$FromTheShadowsBaseline,
       [switch]$Volcanoth,[switch]$VolcanothBaseline,[switch]$OldFriends,[switch]$ScorpidVenom,[switch]$ScorpidVenomBaseline,[switch]$PricelessTreasures,[switch]$PricelessTreasuresBaseline,[switch]$WestfallRise,[switch]$WestfallVision,[switch]$WestfallVisionObserve,[switch]$WestfallVisionScene,[switch]$WestfallStew,[switch]$WestfallStewBaseline,[switch]$NoTanks,[switch]$NoTanksBaseline,[switch]$PaintItBlack,[switch]$PaintItBlackBaseline,
       [switch]$DownWithCrushcog,[switch]$DownWithCrushcogBaseline,[switch]$StaggeringEffort,[switch]$StaggeringEffortBaseline,
@@ -78,6 +78,7 @@ if($SharedQuestChests){++$scopedProbes}
 if($HotLava){++$scopedProbes}
 if($ClassWeaponOffers){++$scopedProbes}
 if($Siegebreaker){++$scopedProbes}
+if($CrystalClarity){++$scopedProbes}
 if($OrgrimmarGatekeeper){++$scopedProbes}
 if($HandMeDowns){++$scopedProbes}
 if($WingsOfSteel){++$scopedProbes}
@@ -88,7 +89,7 @@ if($BloodpetalSeed){++$scopedProbes}
 if($TanarisSwarmer){++$scopedProbes}
 if($EarlyQuestRepairs){++$scopedProbes}
 if($RitualMaterials -and $RitualMaterialsBaseline){throw 'Select either the working Ritual Materials pickup or its original fixture'}
-if($HighestQuestPOI -or $VisionQuestPOI -or $LegacyQuestPOI -or $OslowQuestPOI -or $MoonkinQuestPOI -or $CameraQuestPOI){++$scopedProbes}
+if($HighestQuestPOI -or $VisionQuestPOI -or $LegacyQuestPOI -or $OslowQuestPOI -or $MoonkinQuestPOI -or $CameraQuestPOI -or $CrystalClarityPOI){++$scopedProbes}
 if($EtchedNote){++$scopedProbes}
 if($ForemanOslow){++$scopedProbes}
 if($CandyBuckets){++$scopedProbes}
@@ -741,6 +742,11 @@ if($Siegebreaker){
  [IO.File]::WriteAllText("$out/NativeSiegebreaker.inc",$query+' " WHERE ID IN(24569,24572) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeQuestSupplyChests.inc",$query+' " WHERE ID IN(13909,28325,29360,29418) ORDER BY ID"')
 }
+if($CrystalClarity){
+ $probeSource = "$PSScriptRoot/CrystalClarityNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeCrystalClarity.inc",$query+' " WHERE ID IN(32468,32469,32470,32471) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
 if($OrgrimmarGatekeeper){$probeSource = "$PSScriptRoot/OrgrimmarGatekeeperNative.cpp"}
 if($HandMeDowns){
  $probeSource = "$PSScriptRoot/HandMeDownsNative.cpp"
@@ -1027,7 +1033,7 @@ if($DeeprunRat){
  [IO.File]::WriteAllText("$out/NativeDeeprunRat.inc",$query+' " WHERE ID IN (6661,26322)"')
  [IO.File]::WriteAllText("$out/NativeQuestSupplyChests.inc",$query+' " WHERE ID IN (13909,28325,29360,29418)"')
 }
-if($HighestQuestPOI -or $VisionQuestPOI -or $LegacyQuestPOI -or $OslowQuestPOI -or $MoonkinQuestPOI -or $CameraQuestPOI){$probeSource="$PSScriptRoot/QuestMapMarkersNative.cpp"}
+if($HighestQuestPOI -or $VisionQuestPOI -or $LegacyQuestPOI -or $OslowQuestPOI -or $MoonkinQuestPOI -or $CameraQuestPOI -or $CrystalClarityPOI){$probeSource="$PSScriptRoot/QuestMapMarkersNative.cpp"}
 if($EtchedNote){
  $probeSource="$PSScriptRoot/EtchedNoteNative.cpp"
  [IO.File]::WriteAllText("$out/NativeEtchedNote.inc",$query+' " WHERE ID IN (24852,3092,27021)"')
@@ -1529,6 +1535,7 @@ if($HighestQuestPOI){$compilerArgs+='/DCHECK_HIGHEST_QUEST_POI'}
 if($OslowQuestPOI){$compilerArgs+='/DCHECK_OSLOW_QUEST_POI'}
 if($MoonkinQuestPOI){$compilerArgs+='/DCHECK_MOONKIN_QUEST_POI'}
 if($CameraQuestPOI){$compilerArgs+='/DCHECK_CAMERA_QUEST_POI'}
+if($CrystalClarityPOI){$compilerArgs+='/DCHECK_CRYSTAL_CLARITY_POI'}
 if($VisionQuestPOI){$compilerArgs+='/DCHECK_VISION_QUEST_POI'}
 if($LegacyQuestPOI){$compilerArgs+='/DCHECK_LEGACY_QUEST_POI'}
 if($WestfallStewBaseline){$compilerArgs+='/DWESTFALL_STEW_BASELINE'}

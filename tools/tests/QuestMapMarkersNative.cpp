@@ -56,6 +56,9 @@ void CheckMapMarkers()
         "(13841,13842,14375,14434,25804,25932,26118,26397,26398,27542,47709,49772,49933,26320,26520,50319)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_poi_points AS SELECT * FROM legion_world.quest_poi_points WHERE QuestID IN "
         "(13841,13842,14375,14434,25804,25932,26118,26397,26398,27542,47709,49772,49933,26320,26520,50319)");
+#elif defined(CHECK_CRYSTAL_CLARITY_POI)
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_poi AS SELECT * FROM legion_world.quest_poi WHERE QuestID IN (26320,26520,32468,32469,32470,32471,47430,50319)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_poi_points AS SELECT * FROM legion_world.quest_poi_points WHERE QuestID IN (26320,26520,32468,32469,32470,32471,47430,50319)");
 #else
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_poi AS SELECT * FROM legion_world.quest_poi WHERE QuestID IN (26320,26520,32470,32471,47430,50319)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_poi_points AS SELECT * FROM legion_world.quest_poi_points WHERE QuestID IN (26320,26520,32470,32471,47430,50319)");
@@ -239,6 +242,58 @@ void CheckMapMarkers()
     }
     std::cout << (expectMissing ? "EXPECTED_BROKEN both camera quests are missing map points\n"
         : "CASE both camera routes have their own real giver, loot and vendor markers\n");
+#endif
+
+#ifdef CHECK_CRYSTAL_CLARITY_POI
+    struct Route
+    {
+        uint32 Quest;
+        int32 CityMap;
+        int32 CityPage;
+        int32 CityArea;
+        int32 CrystalObjective;
+        int32 Tracking;
+        QuestPOIPoint Studio;
+    };
+    Route const routes[] = {
+        {32468, 1, 321, 1637, 269879, 1453395, {1666, -4106}},
+        {32469, 0, 301, 1519, 269881, 1422513, {-8259, 657}}
+    };
+    auto area = sWorldMapAreaStore.LookupEntry(37);
+    Require(area && area->MapID == 0 && area->AreaID == 33, "The 26972 Stranglethorn map page is required");
+    bool baseline = sConfigMgr->GetBoolDefault("NativeCrystalClarity.Baseline", false);
+    for (auto const& route : routes)
+    {
+        auto city = sWorldMapAreaStore.LookupEntry(route.CityPage);
+        Require(city && city->MapID == route.CityMap && city->AreaID == route.CityArea, "The faction's 26972 capital page is required");
+        auto markers = sQuestDataStore->GetQuestPOIVector(route.Quest);
+        if (baseline)
+        {
+            auto old = WorldDatabase.PQuery("SELECT COUNT(*) FROM quest_poi WHERE QuestID=%u AND "
+                "((Idx1 IN(0,2) AND MapID=0 AND WorldMapAreaId=301) OR (Idx1=1 AND QuestObjectiveID=269881))", route.Quest);
+            Require(old && old->Fetch()[0].GetUInt32() == 3 && (!markers ||
+                std::all_of(markers->begin(), markers->end(), [](QuestPOI const& marker) { return marker.points.empty(); })),
+                "The imported Stormwind-only and missing-coordinate baseline did not reproduce");
+            continue;
+        }
+        Require(markers && markers->size() == 3, "The original three marker definitions did not load");
+        for (auto const& marker : *markers)
+        {
+            bool crystal = marker.ObjectiveIndex == 0;
+            Require(marker.Floor == 0 && marker.points.size() == 1, "Each Crystal Clarity marker must have one world coordinate");
+            auto const& point = marker.points.front();
+            if (crystal)
+                Require(marker.MapID == 0 && marker.WorldMapAreaID == 37 && marker.QuestObjectiveID == route.CrystalObjective &&
+                    marker.QuestObjectID == 155832 && point.X == -11852 && point.Y == 1250,
+                    "The crystal point does not identify the actual matriarch and faction objective");
+            else
+                Require((marker.ObjectiveIndex == -1 || marker.ObjectiveIndex == 32) && marker.MapID == route.CityMap &&
+                    marker.WorldMapAreaID == route.CityPage && marker.SpawnTrackingID == route.Tracking &&
+                    point.X == route.Studio.X && point.Y == route.Studio.Y, "The studio marker must match the actual faction giver");
+        }
+    }
+    std::cout << (baseline ? "EXPECTED_BROKEN both Crystal Clarity routes omit coordinates and the Horde uses Stormwind\n" :
+        "PASS both Crystal Clarity capital and matriarch markers load\n");
 #endif
 }
 }
