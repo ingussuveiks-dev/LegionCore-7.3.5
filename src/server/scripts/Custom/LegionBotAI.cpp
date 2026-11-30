@@ -1720,6 +1720,7 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler, bool pvp)
     unsigned rotations = 0;
     unsigned healerDispels = 0;
     unsigned pvpTalents = 0;
+    unsigned pvpActions = 0;
     unsigned trinkets = 0;
     unsigned tanks = 0;
     unsigned tanksWithPrydaz = 0;
@@ -1867,12 +1868,25 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler, bool pvp)
                     auto const* choice = sPvpTalentStore.LookupEntry(id);
                     return choice && bot->HasPvPTalent(choice->SpellID) && bot->HasSpell(choice->SpellID);
                 });
-            if (honorBuild)
-                ++pvpTalents;
-            else
+            if (!honorBuild)
                 handler->PSendSysMessage("LegionBot honor talent build or activation mismatch for specialization %u (honor=%u)", spec, bot->GetHonorLevel());
 
+            auto const& rotation = LegionBotRotation::PvpProfiles().at(spec);
+            bool actionsReady = true;
+            for (uint32 spell : { rotation.defensive, rotation.control.spell, rotation.pressure.spell, rotation.rescue })
+                if (spell && !GetBotCastSpell(*bot, spell))
+                {
+                    actionsReady = false;
+                    handler->PSendSysMessage("LegionBot inactive PvP spell %u for specialization %u", spell, spec);
+                }
+            if (actionsReady)
+                ++pvpActions;
+
             bot->DisablePvpRules(false, false);
+            if (!sWorld->getBoolConfig(CONFIG_PLAYER_ALLOW_PVP_TALENTS_ALL_THE_TIME) && bot->HasPvpRulesEnabled())
+                handler->PSendSysMessage("LegionBot honor talents remained active after PvP rules ended for specialization %u", spec);
+            else if (honorBuild)
+                ++pvpTalents;
         });
     };
 
@@ -1914,7 +1928,8 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler, bool pvp)
     if (pvp)
     {
         handler->PSendSysMessage("LegionBot PvP talent check: loaded=%u ordinary=%u honor=%u", loaded, talents, pvpTalents);
-        return loaded == 72 && talents == loaded && pvpTalents == loaded;
+        handler->PSendSysMessage("LegionBot PvP rotation check: active=%u", pvpActions);
+        return loaded == 72 && talents == loaded && pvpTalents == loaded && pvpActions == loaded;
     }
 
     handler->PSendSysMessage("LegionBot Heroic check: admitted=%u min_average_ilvl=%u", heroicReady, loaded ? lowestHeroicAverage : 0);
@@ -2704,6 +2719,31 @@ namespace
         return true;
     }
 
+    bool DamageWouldBreakControl(Unit const& target)
+    {
+        return target.HasCrowdControlAura() || target.HasCrowdControlAuraType(SPELL_AURA_MOD_FEAR) ||
+            target.HasCrowdControlAuraType(SPELL_AURA_MOD_FEAR_2) || target.HasCrowdControlAuraType(SPELL_AURA_TRANSFORM);
+    }
+
+    bool TryPvpAction(Player& bot, Player& target, LegionBotRotation::PvpAction action, bool control)
+    {
+        SpellInfo const* spell = GetBotCastSpell(bot, action.spell);
+        if (!spell)
+            return false;
+
+        if (control)
+        {
+            DiminishingGroup const group = GetDiminishingReturnsGroupForSpell(spell, false);
+            if ((group != DIMINISHING_NONE && target.GetDiminishing(group) >= DIMINISHING_LEVEL_IMMUNE) ||
+                (action.self && bot.GetDistance(&target) > 8.0f))
+                return false;
+        }
+
+        if (action.self)
+            bot.SetFacingToObject(&target);
+        return BotCast(&bot, action.self ? &bot : &target, action.spell);
+    }
+
     void RunPvpBot(Player& bot, Battleground& bg)
     {
         if (!bot.CanContact() || bot.GetMap() != bg.GetBgMap())
@@ -2736,14 +2776,34 @@ namespace
             return;
         }
 
+        auto const profile = LegionBotRotation::PvpProfiles().find(bot.GetSpecializationId());
+        if (profile == LegionBotRotation::PvpProfiles().end())
+            return;
+        auto const& rotation = profile->second;
+        bool const carriesFlag = bot.HasAura(SPELL_BG_ALLIANCE_FLAG) || bot.HasAura(SPELL_BG_HORDE_FLAG);
+        if (Unit* victim = bot.getVictim(); victim && DamageWouldBreakControl(*victim))
+            bot.AttackStop();
+        if ((bot.GetHealthPct() < 70.0f || carriesFlag) &&
+            (bot.HasUnitState(UNIT_STATE_CONTROLLED) || bot.HasAuraType(SPELL_AURA_MOD_SILENCE) ||
+                (carriesFlag && bot.HasUnitState(UNIT_STATE_ROOT))) &&
+            BotCast(&bot, &bot, LegionBotRotation::GladiatorsMedallion))
+            return;
+        if (bot.isInCombat() && bot.GetHealthPct() < 45.0f && BotCast(&bot, &bot, rotation.defensive))
+            return;
+
         PrepareCombatPet(&bot);
-        if (!bg.IsArena() && (bot.HasAura(SPELL_BG_ALLIANCE_FLAG) || bot.HasAura(SPELL_BG_HORDE_FLAG)) &&
-            MoveToPvpObjective(bot, bg, true))
+        if (Pet* pet = bot.GetPet())
+            if (Unit* victim = pet->getVictim(); victim && DamageWouldBreakControl(*victim))
+                pet->AttackStop();
+        if (!bg.IsArena() && carriesFlag && MoveToPvpObjective(bot, bg, true))
             return;
 
         Player* enemy = nullptr;
         Player* ally = nullptr;
-        float nearest = 85.0f;
+        Player* controlledAlly = nullptr;
+        Player* peel = nullptr;
+        float enemyScore = std::numeric_limits<float>::max();
+        float peelDistance = std::numeric_limits<float>::max();
         for (auto const& entry : bg.GetPlayers())
         {
             Player* target = ObjectAccessor::FindPlayer(entry.first);
@@ -2753,22 +2813,59 @@ namespace
             float const distance = bot.GetDistance(target);
             if (target->GetBGTeam() == bot.GetBGTeam())
             {
-                if (distance < 38.0f && target->GetHealthPct() < 85.0f &&
-                    (!ally || target->GetHealthPct() < ally->GetHealthPct()))
-                    ally = target;
+                if (distance < 38.0f && bot.IsWithinLOSInMap(target))
+                {
+                    if (target->GetHealthPct() < 85.0f && (!ally || target->GetHealthPct() < ally->GetHealthPct()))
+                        ally = target;
+                    if (target != &bot && (target->HasUnitState(UNIT_STATE_CONTROLLED | UNIT_STATE_ROOT) ||
+                        target->HasAuraType(SPELL_AURA_MOD_SILENCE)) &&
+                        (!controlledAlly || target->GetHealthPct() < controlledAlly->GetHealthPct()))
+                        controlledAlly = target;
+                }
                 continue;
             }
 
-            if (distance < nearest && bot.IsValidAttackTarget(target))
+            if (distance > 85.0f || !bot.canSeeOrDetect(target) || !bot.IsWithinLOSInMap(target) ||
+                !bot.IsValidAttackTarget(target) || DamageWouldBreakControl(*target))
+                continue;
+
+            Unit* victim = target->getVictim();
+            Player* endangered = victim ? victim->ToPlayer() : nullptr;
+            bool const threatensAlly = endangered && endangered->GetBGTeam() == bot.GetBGTeam() &&
+                endangered->GetHealthPct() < 55.0f;
+            Spell* cast = target->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            bool const castingSupport = cast && cast->getState() != SPELL_STATE_FINISHED &&
+                cast->GetSpellInfo()->IsPositive();
+            if ((threatensAlly || castingSupport) && distance < peelDistance)
             {
-                nearest = distance;
+                peelDistance = distance;
+                peel = target;
+            }
+
+            bool const enemyFlag = target->HasAura(SPELL_BG_ALLIANCE_FLAG) || target->HasAura(SPELL_BG_HORDE_FLAG);
+            float const score = LegionBotRotation::PvpTargetScore(distance, target->GetHealthPct(), enemyFlag, threatensAlly);
+            if (score < enemyScore)
+            {
+                enemyScore = score;
                 enemy = target;
             }
         }
 
         bool const healer = bot.GetSpecializationRole() == ROLES_HEALER;
-        if (healer && ally && !bot.IsNonMeleeSpellCast(false))
-            CastHealAbility(&bot, ally, &bot, {});
+        if (healer && controlledAlly && TryDispel(controlledAlly, {}, &bot))
+            return;
+        if (healer && ally)
+        {
+            bot.AttackStop();
+            if (ally != &bot && ally->GetHealthPct() < 45.0f && BotCast(&bot, ally, rotation.rescue))
+                return;
+            if (!bot.IsNonMeleeSpellCast(false))
+                CastHealAbility(&bot, ally, &bot, {});
+            return;
+        }
+
+        if (peel && (TryInterrupt(&bot, peel) || TryPvpAction(bot, *peel, rotation.control, true)))
+            return;
 
         if (enemy)
         {
@@ -2781,8 +2878,12 @@ namespace
             }
             if (bot.GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
                 bot.GetMotionMaster()->MoveChase(enemy, range);
-            if (!(healer && ally) && !TryInterrupt(&bot, enemy))
-                CastClassAbilities(&bot, enemy);
+            if (enemy != peel && TryInterrupt(&bot, enemy))
+                return;
+            if (enemy->GetHealthPct() < 75.0f && bot.GetDistance(enemy) < range + 12.0f &&
+                TryPvpAction(bot, *enemy, rotation.pressure, false))
+                return;
+            CastClassAbilities(&bot, enemy);
             return;
         }
 

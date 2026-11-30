@@ -87,6 +87,70 @@ namespace LegionBotRotation
         return entries;
     }
 
+    struct PvpAction
+    {
+        uint32 spell;
+        bool self = false;
+    };
+
+    struct PvpProfile
+    {
+        uint32 defensive;
+        PvpAction control;
+        PvpAction pressure;
+        uint32 rescue = 0;
+    };
+
+    constexpr uint32 GladiatorsMedallion = 208683;
+
+    inline std::map<uint32, PvpProfile> const& PvpProfiles()
+    {
+        static std::map<uint32, PvpProfile> const profiles = {
+            { SPEC_WARRIOR_ARMS,          { 118038, {107570},        {198817, true} } },
+            { SPEC_WARRIOR_FURY,          { 184364, {107570},        {1719, true} } },
+            { SPEC_WARRIOR_PROTECTION,    { 871,    {107570},        {198912} } },
+            { SPEC_PALADIN_HOLY,          { 498,    {853},           {20473},        6940 } },
+            { SPEC_PALADIN_PROTECTION,    { 31850,  {853},           {31935} } },
+            { SPEC_PALADIN_RETRIBUTION,   { 184662, {853},           {231895, true} } },
+            { SPEC_HUNTER_BEASTMASTER,    { 186265, {19386},         {53209} } },
+            { SPEC_HUNTER_MARKSMAN,       { 109304, {213691},        {193526, true} } },
+            { SPEC_HUNTER_SURVIVAL,       { 109304, {212638},        {200163} } },
+            { SPEC_ROGUE_ASSASSINATION,   { 185311, {408},           {137619} } },
+            { SPEC_ROGUE_COMBAT,          { 185311, {207777},        {137619} } },
+            { SPEC_ROGUE_SUBTLETY,        { 185311, {408},           {213981, true} } },
+            { SPEC_PRIEST_DISCIPLINE,     { 33206,  {8122, true},    {197871, true}, 33206 } },
+            { SPEC_PRIEST_HOLY,           { 19236,  {88625},         {14914},        197268 } },
+            { SPEC_PRIEST_SHADOW,         { 47585,  {15487},         {211522} } },
+            { SPEC_DK_BLOOD,              { 55233,  {47476},         {203173} } },
+            { SPEC_DK_FROST,              { 48792,  {207167, true},  {51271, true} } },
+            { SPEC_DK_UNHOLY,             { 48707,  {108194},        {223829} } },
+            { SPEC_SHAMAN_ELEMENTAL,      { 108271, {204437},        {51505} } },
+            { SPEC_SHAMAN_ENHANCEMENT,    { 108271, {51514},         {188089} } },
+            { SPEC_SHAMAN_RESTORATION,    { 108271, {51514},         {51505},        204288 } },
+            { SPEC_MAGE_ARCANE,           { 198111, {157980},        {12042, true} } },
+            { SPEC_MAGE_FIRE,             { 198111, {118},           {190319, true} } },
+            { SPEC_MAGE_FROST,            { 198111, {157997},        {198144, true} } },
+            { SPEC_WARLOCK_AFFLICTION,    { 104773, {6789},          {63106} } },
+            { SPEC_WARLOCK_DEMONOLOGY,    { 104773, {6789},          {212459} } },
+            { SPEC_WARLOCK_DESTRUCTION,   { 104773, {6789},          {17877} } },
+            { SPEC_MONK_BREWMASTER,       { 122281, {119381, true},  {202335, true} } },
+            { SPEC_MONK_WINDWALKER,       { 122783, {119381, true},  {152173, true} } },
+            { SPEC_MONK_MISTWEAVER,       { 122783, {198898, true},  {107428},       116849 } },
+            { SPEC_DRUID_BALANCE,         { 22812,  {5211},          {102560, true} } },
+            { SPEC_DRUID_CAT,             { 61336,  {5211},          {102543, true} } },
+            { SPEC_DRUID_BEAR,            { 22812,  {5211},          {102558, true} } },
+            { SPEC_DRUID_RESTORATION,     { 22812,  {33786},         {33891, true},  102351 } },
+            { SPEC_DEMON_HUNER_HAVOC,     { 198589, {211881},        {198013, true} } },
+            { SPEC_DEMON_HUNER_VENGEANCE, { 203720, {211881},        {212084, true} } }
+        };
+        return profiles;
+    }
+
+    inline float PvpTargetScore(float distance, float healthPct, bool carriesFlag, bool threatensAlly)
+    {
+        return distance + 0.35f * healthPct - (carriesFlag ? 40.0f : 0.0f) - (threatensAlly ? 15.0f : 0.0f);
+    }
+
     inline float PreferredRange(uint32 spec)
     {
         switch (spec)

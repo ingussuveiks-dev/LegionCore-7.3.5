@@ -85,6 +85,11 @@ choose from their unlocked Legion honor talent rows. The supplied roster starts
 with all six honor rows unlocked. Rotation casts use the active spellbook and
 native replacement spells.
 
+PvE bots use class and specialization priorities for sustained damage, healing,
+dispels and interrupts. PvP profiles add defensive cooldowns, crowd control,
+burst and emergency ally support. PvP targeting weighs flag carriers, injured
+opponents and threats to allies, with native visibility and line-of-sight checks.
+
 ### Automatic matchmaking
 
 - **Dungeon Finder and Raid Finder.** After the configured wait, eligible
@@ -153,7 +158,7 @@ From the console, `lbot <online-player> team` targets an online character.
 `lbot loadcheck` checks Random Legion Heroic queue admission, Mythic+ equipment,
 PvE talent rows, active rotation spells and healer dispels on the 72-character
 roster when no players are online. `lbot loadcheck pvp` loads fresh PvP bots and
-checks their ordinary and active honor talents.
+checks their ordinary talents, Honor activation and active PvP rotation spells.
 `.lbot fieldcheck` checks terrain and line of sight around the
 optional [GM Island rotation dummies](sql/custom/legionbot_rotation_dummies.sql).
 Use [the rotation trace analyzer](tools/tests/Analyze-LegionBotRotation.ps1)

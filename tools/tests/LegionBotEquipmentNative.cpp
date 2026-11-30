@@ -248,6 +248,7 @@ int main(int argc, char** argv)
     assert(!empty.AttachFillerRequester(bot, requester));
 
     assert(LegionBotRotation::Attacks().size() == 36);
+    assert(LegionBotRotation::PvpProfiles().size() == 36);
     assert(LegionBotTalents::Profiles().size() == 36);
     assert(spells.LookupEntry(LegionBotRotation::FlametongueAura));
     assert(nativeAuras.count(LegionBotRotation::FlametongueAura));
@@ -268,6 +269,16 @@ int main(int argc, char** argv)
         assert(record);
         assert(actions.size() >= 2);
         auto const& profile = LegionBotTalents::Profiles().at(spec);
+        auto const& pvpRotation = LegionBotRotation::PvpProfiles().at(spec);
+        for (uint32 spell : { pvpRotation.defensive, pvpRotation.control.spell, pvpRotation.pressure.spell })
+        {
+            if (!spells.LookupEntry(spell))
+                std::cerr << "Missing PvP spell " << spell << " for specialization " << spec << '\n';
+            assert(spells.LookupEntry(spell));
+        }
+        assert(bool(pvpRotation.rescue) == (record->Role == ROLES_HEALER));
+        if (pvpRotation.rescue)
+            assert(spells.LookupEntry(pvpRotation.rescue));
         assert(profile.pve != profile.pvp);
         for (auto const* build : { &profile.pve, &profile.pvp })
             for (size_t tier = 0; tier < build->size(); ++tier)
@@ -282,6 +293,8 @@ int main(int argc, char** argv)
             assert(choice && choice->TierID == tier && (!choice->ClassID || choice->ClassID == record->ClassID) &&
                 (!choice->SpecID || choice->SpecID == spec) && spells.LookupEntry(choice->SpellID));
             assert(honorUnlocks.at({ choice->TierID, choice->ColumnIndex }) <= 50);
+            if (!tier)
+                assert(choice->SpellID == LegionBotRotation::GladiatorsMedallion);
         }
         for (auto const& action : actions)
         {
@@ -341,6 +354,10 @@ int main(int argc, char** argv)
         assert(eligibleAt50.size() == MAX_PVP_TALENT_TIERS);
     }
     assert(healers == 6);
+    using LegionBotRotation::PvpTargetScore;
+    assert(PvpTargetScore(35, 100, true, false) < PvpTargetScore(10, 100, false, false));
+    assert(PvpTargetScore(25, 25, false, false) < PvpTargetScore(10, 100, false, false));
+    assert(PvpTargetScore(20, 100, false, true) < PvpTargetScore(10, 100, false, false));
     std::cout << "PASS native Legion item data and temporary item save/trade guards\n";
     std::cout << "PASS native Dungeon Finder role assignment for a partial/fill roster\n";
     std::cout << "PASS all 36 Legion artifact specializations and native paired-item slots\n";
@@ -348,4 +365,5 @@ int main(int argc, char** argv)
     std::cout << "PASS all 36 spell priorities, proc auras and six healing dispels against Legion DB2\n";
     std::cout << "PASS all 36 classes/specs have seven ordinary and six honor-gated PvP talent rows\n";
     std::cout << "PASS distinct PvE and PvP talent builds and six preferred honor talents for all 36 specializations\n";
+    std::cout << "PASS all 36 PvP pressure, defense and control profiles in Legion DB2 and tactical targeting order\n";
 }
