@@ -63,8 +63,11 @@ int main(int argc, char** argv)
     constexpr uint32 prydazAbsorbSpellId = 207472;
     bool periodicShield = false;
     bool absorbsDamage = false;
+    std::set<uint32> nativeAuras;
     for (SpellEffectEntry const* effect : spellEffects)
     {
+        if (effect->EffectAura)
+            nativeAuras.insert(effect->SpellID);
         if (effect->DifficultyID || effect->EffectIndex || effect->Effect != SPELL_EFFECT_APPLY_AURA)
             continue;
         if (effect->SpellID == PrydazEquipSpellId)
@@ -244,6 +247,8 @@ int main(int argc, char** argv)
     assert(!empty.AttachFillerRequester(bot, requester));
 
     assert(LegionBotRotation::Attacks().size() == 36);
+    assert(spells.LookupEntry(LegionBotRotation::FlametongueAura));
+    assert(nativeAuras.count(LegionBotRotation::FlametongueAura));
     std::map<uint32, std::set<uint32>> nativeOwners;
     for (auto const* spell : specSpells)
         if (spell->SpellID > 0 && spell->SpecID)
@@ -265,6 +270,14 @@ int main(int argc, char** argv)
             if (!spells.LookupEntry(action.spell))
                 std::cerr << "Missing spell " << action.spell << " for spec " << spec << '\n';
             assert(spells.LookupEntry(action.spell));
+            auto const proc = LegionBotRotation::RequiredProc(action.condition);
+            for (uint32 aura : { proc.caster, proc.target })
+                if (aura)
+                {
+                    if (!spells.LookupEntry(aura) || !nativeAuras.count(aura))
+                        std::cerr << "Invalid proc aura " << aura << " for spell " << action.spell << '\n';
+                    assert(spells.LookupEntry(aura) && nativeAuras.count(aura));
+                }
             auto const owners = nativeOwners.find(action.spell);
             if (owners != nativeOwners.end() && !owners->second.count(spec))
             {
@@ -314,6 +327,6 @@ int main(int argc, char** argv)
     std::cout << "PASS native Dungeon Finder role assignment for a partial/fill roster\n";
     std::cout << "PASS all 36 Legion artifact specializations and native paired-item slots\n";
     std::cout << "PASS native PvP initial selection, backfill exclusion and missing requester guard\n";
-    std::cout << "PASS all 36 spell priorities and six healing dispels against Legion DB2\n";
+    std::cout << "PASS all 36 spell priorities, proc auras and six healing dispels against Legion DB2\n";
     std::cout << "PASS all 36 classes/specs have seven ordinary and six honor-gated PvP talent rows\n";
 }

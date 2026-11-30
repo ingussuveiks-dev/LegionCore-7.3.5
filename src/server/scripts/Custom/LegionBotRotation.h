@@ -7,7 +7,34 @@
 
 namespace LegionBotRotation
 {
-    enum class Condition { Ready, MissingAura, Finisher, MissingFinisherAura, Execute, RunicPower, HotStreak, BrainFreeze, FingersOfFrost, Flametongue };
+    enum class Condition
+    {
+        Ready, MissingAura, Finisher, MissingFinisherAura, Execute, RunicPower,
+        ArcaneCharges, ArcaneMissiles, HeatingUp, HotStreak, BrainFreeze, IceLance, HunterMark, Opportunity, Flametongue
+    };
+
+    struct ProcAuras
+    {
+        uint32 caster = 0;
+        uint32 target = 0;
+    };
+
+    inline constexpr ProcAuras RequiredProc(Condition condition)
+    {
+        switch (condition)
+        {
+            case Condition::ArcaneMissiles: return { 79683, 0 };
+            case Condition::HeatingUp: return { 48107, 0 };
+            case Condition::HotStreak: return { 48108, 0 };
+            case Condition::BrainFreeze: return { 190446, 0 };
+            case Condition::IceLance: return { 44544, 228358 }; // Fingers of Frost or the caster's Winter's Chill
+            case Condition::HunterMark: return { 0, 185365 };
+            case Condition::Opportunity: return { 195627, 0 };
+            default: return {};
+        }
+    }
+
+    constexpr uint32 FlametongueAura = 194084;
 
     struct Action
     {
@@ -27,10 +54,10 @@ namespace LegionBotRotation
             { SPEC_PALADIN_PROTECTION,         { {53600}, {20271}, {53595} } },
             { SPEC_PALADIN_RETRIBUTION,        { {20271}, {85256}, {184575}, {35395} } },
             { SPEC_HUNTER_BEASTMASTER,         { {34026}, {120679}, {193455} } },
-            { SPEC_HUNTER_MARKSMAN,            { {185901}, {19434}, {185358} } },
+            { SPEC_HUNTER_MARKSMAN,            { {185901, C::HunterMark}, {19434}, {185358} } },
             { SPEC_HUNTER_SURVIVAL,            { {185855, C::MissingAura}, {190928}, {186270} } },
             { SPEC_ROGUE_ASSASSINATION,        { {1943, C::MissingFinisherAura}, {32645, C::Finisher}, {1329} } },
-            { SPEC_ROGUE_COMBAT,               { {2098, C::Finisher}, {193315}, {185763} } },
+            { SPEC_ROGUE_COMBAT,               { {2098, C::Finisher}, {185763, C::Opportunity}, {193315}, {185763} } },
             { SPEC_ROGUE_SUBTLETY,             { {195452, C::MissingFinisherAura}, {196819, C::Finisher}, {185438}, {53} } },
             { SPEC_PRIEST_DISCIPLINE,          { {589, C::MissingAura}, {47540}, {585} } },
             { SPEC_PRIEST_HOLY,                { {14914}, {585} } },
@@ -41,9 +68,9 @@ namespace LegionBotRotation
             { SPEC_SHAMAN_ELEMENTAL,           { {188389, C::MissingAura}, {51505}, {8042}, {188196} } },
             { SPEC_SHAMAN_ENHANCEMENT,         { {193796, C::Flametongue}, {17364}, {60103}, {193786} } },
             { SPEC_SHAMAN_RESTORATION,         { {188838, C::MissingAura}, {51505}, {403} } },
-            { SPEC_MAGE_ARCANE,                { {5143}, {30451}, {44425} } },
-            { SPEC_MAGE_FIRE,                  { {11366, C::HotStreak}, {108853}, {133}, {2948} } },
-            { SPEC_MAGE_FROST,                 { {44614, C::BrainFreeze}, {30455, C::FingersOfFrost}, {116} } },
+            { SPEC_MAGE_ARCANE,                { {5143, C::ArcaneMissiles}, {44425, C::ArcaneCharges}, {30451}, {44425} } },
+            { SPEC_MAGE_FIRE,                  { {11366, C::HotStreak}, {108853, C::HeatingUp}, {133}, {2948} } },
+            { SPEC_MAGE_FROST,                 { {44614, C::BrainFreeze}, {30455, C::IceLance}, {116} } },
             { SPEC_WARLOCK_AFFLICTION,         { {980, C::MissingAura}, {172, C::MissingAura}, {30108}, {198590} } },
             { SPEC_WARLOCK_DEMONOLOGY,         { {104316}, {105174}, {686} } },
             { SPEC_WARLOCK_DESTRUCTION,        { {348, C::MissingAura}, {17962}, {116858}, {29722} } },

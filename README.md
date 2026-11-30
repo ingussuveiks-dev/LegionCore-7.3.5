@@ -148,8 +148,9 @@ Native unique-equipped restrictions and the realm legendary limit apply.
 | `.lbot creatures`, `.lbot tank\|healer\|dps` | Summon the separate NPC companions. |
 
 From the console, `lbot <online-player> team` targets an online character.
-`lbot loadcheck` checks gear, ordinary and PvP talent rows, and castable
-rotation spellbook entries on the 72-character roster when no players are online.
+`lbot loadcheck` checks Random Legion Heroic queue admission, Mythic+ equipment,
+ordinary and PvP talent rows, active rotation spells and healer dispels on the
+72-character roster when no players are online.
 `.lbot fieldcheck` checks terrain and line of sight around the
 optional [GM Island rotation dummies](sql/custom/legionbot_rotation_dummies.sql).
 Use [the rotation trace analyzer](tools/tests/Analyze-LegionBotRotation.ps1)

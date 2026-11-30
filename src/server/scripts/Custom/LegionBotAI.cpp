@@ -876,13 +876,13 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
                 continue;
             if (action.condition == C::RunicPower && caster->GetPowerPct(POWER_RUNIC_POWER) < 70.0f)
                 continue;
-            if (action.condition == C::HotStreak && !caster->HasAura(48108))
+            if (action.condition == C::ArcaneCharges && caster->GetPower(POWER_ARCANE_CHARGES) < 4)
                 continue;
-            if (action.condition == C::BrainFreeze && !caster->HasAura(190446))
+            auto const proc = LegionBotRotation::RequiredProc(action.condition);
+            if ((proc.caster || proc.target) && !(proc.caster && caster->HasAura(proc.caster)) &&
+                !(proc.target && target->HasAura(proc.target, caster->GetGUID())))
                 continue;
-            if (action.condition == C::FingersOfFrost && !caster->HasAura(44544))
-                continue;
-            if (action.condition == C::Flametongue && caster->HasAura(194084))
+            if (action.condition == C::Flametongue && caster->HasAura(LegionBotRotation::FlametongueAura))
                 continue;
 
             auto const* spell = GetBotCastSpell(*caster, action.spell);
@@ -1683,6 +1683,7 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
     unsigned valid = 0;
     unsigned talents = 0;
     unsigned rotations = 0;
+    unsigned healerDispels = 0;
     unsigned pvpTalents = 0;
     unsigned trinkets = 0;
     unsigned tanks = 0;
@@ -1752,7 +1753,7 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
             handler->PSendSysMessage("LegionBot loadout check failed for specialization %u (active %u): artifact=%u, legendaries=%u",
                 row[1].GetUInt32(), bot->GetSpecializationId(), uint32(artifact), legendary);
 
-        RunOnBotMap(bot->GetMap(), [bot, handler, &talents, &rotations, &pvpTalents, &trinkets, &tanks, &tanksWithPrydaz]
+        RunOnBotMap(bot->GetMap(), [bot, handler, &talents, &rotations, &healerDispels, &pvpTalents, &trinkets, &tanks, &tanksWithPrydaz]
         {
             uint32 const spec = bot->GetSpecializationId();
             if (bot->isInTankSpec())
@@ -1787,14 +1788,30 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
                 handler->PSendSysMessage("LegionBot talent check failed for specialization %u: rows=%u", spec, selected);
 
             bool rotationReady = true;
+            bool singleTargetReady = false;
             for (auto const& action : LegionBotRotation::Attacks().at(spec))
-                if (!action.talent && !GetBotCastSpell(*bot, action.spell))
+            {
+                if (auto const* spell = GetBotCastSpell(*bot, action.spell))
+                    singleTargetReady |= !spell->IsTargetingArea() && action.condition == LegionBotRotation::Condition::Ready;
+                else if (!action.talent || bot->HasActiveSpell(action.spell))
                 {
                     rotationReady = false;
                     handler->PSendSysMessage("LegionBot inactive rotation spell %u for specialization %u", action.spell, spec);
                 }
-            if (rotationReady)
+            }
+            if (rotationReady && singleTargetReady)
                 ++rotations;
+            if (!singleTargetReady)
+                handler->PSendSysMessage("LegionBot no active single-target fallback for specialization %u", spec);
+
+            if (bot->GetSpecializationRole() == ROLES_HEALER)
+            {
+                auto const* dispel = GetBotCastSpell(*bot, LegionBotRotation::RemoveHarmfulAura(spec));
+                if (dispel && dispel->GetSimilarEffectsMiscValueMask(SPELL_EFFECT_DISPEL, bot))
+                    ++healerDispels;
+                else
+                    handler->PSendSysMessage("LegionBot active healing dispel missing for specialization %u", spec);
+            }
 
             LearnBotPvpTalents(*bot);
             std::set<uint32> pvpRows;
@@ -1834,10 +1851,11 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
     handler->PSendSysMessage("LegionBot Heroic check: admitted=%u min_average_ilvl=%u", heroicReady, loaded ? lowestHeroicAverage : 0);
     handler->PSendSysMessage("LegionBot loadout check: loaded=%u valid=%u", loaded, valid);
     handler->PSendSysMessage("LegionBot talent and rotation check: talents=%u rotations=%u pvp=%u", talents, rotations, pvpTalents);
+    handler->PSendSysMessage("LegionBot rotation support check: healer_dispels=%u", healerDispels);
     handler->PSendSysMessage("LegionBot trinket check: valid=%u", trinkets);
     handler->PSendSysMessage("LegionBot Prydaz check: tanks=%u equipped=%u", tanks, tanksWithPrydaz);
     return loaded == 72 && heroicReady == loaded && valid == loaded && talents == loaded && rotations == loaded &&
-        pvpTalents == loaded && trinkets == loaded && tanks == 12 && tanksWithPrydaz == tanks;
+        pvpTalents == loaded && trinkets == loaded && healerDispels == 12 && tanks == 12 && tanksWithPrydaz == tanks;
 }
 
 void LegionBot_DismissAll(Player* owner, ChatHandler* handler)
