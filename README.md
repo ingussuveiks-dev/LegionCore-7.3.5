@@ -118,6 +118,8 @@ Trinkets with any `On Use` effect are excluded in every activity.
 
 Lower levels use level-appropriate items. Mythic+ artifacts use the native
 specialization and parent/child equipment metadata, including off-hand parents.
+Weapon rolls try the strongest compatible Legion item level first across weapon
+types. Heroic Dungeon Finder applies the normal minimum average item level.
 Mythic+ tanks reserve one legendary slot for Prydaz, Xavaric's Magnum Opus,
 whose absorb shield activates automatically.
 Native unique-equipped restrictions and the realm legendary limit apply.

@@ -53,6 +53,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <future>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -1674,6 +1675,10 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
     if (!roster)
         return false;
 
+    constexpr uint32 randomLegionHeroic = 1046;
+    uint32 const heroicQueueId = sLFGMgr->GetQueueId(randomLegionHeroic);
+    unsigned heroicReady = 0;
+    uint32 lowestHeroicAverage = std::numeric_limits<uint32>::max();
     unsigned loaded = 0;
     unsigned valid = 0;
     unsigned talents = 0;
@@ -1686,10 +1691,41 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
     do
     {
         Field* row = roster->Fetch();
-        Player* bot = LoadLegionBot(nullptr, row[0].GetString(), nullptr, 255, true, LegionBotEquipment::Activity::Keystone);
+        Player* bot = LoadLegionBot(nullptr, row[0].GetString(), nullptr, 255, true,
+            LegionBotEquipment::ForDifficulty(DIFFICULTY_HEROIC));
         if (!bot)
             continue;
         ++loaded;
+
+        ObjectGuid const guid = bot->GetGUID();
+        uint32 const average = RunOnBotMap(bot->GetMap(), [bot] { return uint32(bot->GetAverageItemLevelTotal(false)); });
+        lowestHeroicAverage = std::min(lowestHeroicAverage, average);
+        lfg::LfgDungeonSet selection = { randomLegionHeroic };
+        // This console check exercises native admission in isolation, then removes the queue entry immediately.
+        sLFGMgr->JoinLfg(bot, bot->GetSpecializationRoleMaskForGroup(), selection);
+        if (sLFGMgr->GetState(guid, heroicQueueId) == lfg::LFG_STATE_QUEUED)
+        {
+            ++heroicReady;
+            sLFGMgr->LeaveLfg(guid, heroicQueueId);
+        }
+        else
+        {
+            handler->PSendSysMessage("LegionBot Heroic admission failed for specialization %u (average ilvl %u)",
+                row[1].GetUInt32(), average);
+            RunOnBotMap(bot->GetMap(), [bot, handler]
+            {
+                std::string levels;
+                for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+                    if (slot != EQUIPMENT_SLOT_BODY && slot != EQUIPMENT_SLOT_TABARD && slot != EQUIPMENT_SLOT_RANGED)
+                    {
+                        Item const* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                        levels += ' ' + std::to_string(slot) + '=' + std::to_string(item ? item->GetItemLevel(bot->getLevel()) : 0);
+                    }
+                handler->PSendSysMessage("LegionBot Heroic slot ilvls:%s", levels.c_str());
+            });
+        }
+
+        RunOnBotMap(bot->GetMap(), [bot] { EquipForActivity(*bot, LegionBotEquipment::Activity::Keystone, true); });
 
         bool artifact = false;
         unsigned legendary = 0;
@@ -1775,7 +1811,6 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
                     spec, uint32(pvpRows.size()), bot->GetHonorLevel());
         });
 
-        ObjectGuid const guid = bot->GetGUID();
         WorldSessionPtr session;
         {
             std::lock_guard<std::mutex> lock(g_legionBotsMutex);
@@ -1796,11 +1831,12 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
         UnregisterBotSession(guid);
     }
 
+    handler->PSendSysMessage("LegionBot Heroic check: admitted=%u min_average_ilvl=%u", heroicReady, loaded ? lowestHeroicAverage : 0);
     handler->PSendSysMessage("LegionBot loadout check: loaded=%u valid=%u", loaded, valid);
     handler->PSendSysMessage("LegionBot talent and rotation check: talents=%u rotations=%u pvp=%u", talents, rotations, pvpTalents);
     handler->PSendSysMessage("LegionBot trinket check: valid=%u", trinkets);
     handler->PSendSysMessage("LegionBot Prydaz check: tanks=%u equipped=%u", tanks, tanksWithPrydaz);
-    return loaded == 72 && valid == loaded && talents == loaded && rotations == loaded &&
+    return loaded == 72 && heroicReady == loaded && valid == loaded && talents == loaded && rotations == loaded &&
         pvpTalents == loaded && trinkets == loaded && tanks == 12 && tanksWithPrydaz == tanks;
 }
 

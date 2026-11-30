@@ -258,6 +258,7 @@ namespace LegionBotEquipment
             if (bot.GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                 return false;
 
+            bool const weaponSlot = slot == EQUIPMENT_SLOT_MAINHAND || slot == EQUIPMENT_SLOT_OFFHAND;
             std::vector<ItemTemplate const*> choices;
             for (InventoryType type : types)
             {
@@ -266,7 +267,7 @@ namespace LegionBotEquipment
                 {
                     if ((requiredItem && item->GetId() != requiredItem) || item->IsLegionLegendary() != legendary ||
                         (matchingArmor && item->GetSubClass() != ArmorType(bot.getClass())) ||
-                        (slot >= EQUIPMENT_SLOT_MAINHAND && !WeaponFits(*item, style, slot == EQUIPMENT_SLOT_OFFHAND)) ||
+                        (weaponSlot && !WeaponFits(*item, style, slot == EQUIPMENT_SLOT_OFFHAND)) ||
                         (!legendary && item->GetBaseItemLevel() > cap) || item->GetBaseRequiredLevel() > level ||
                         (level > 100 && item->GetExpansion() != EXPANSION_LEGION) ||
                         !item->IsUsableBySpecialization(spec, level, false) ||
@@ -279,12 +280,27 @@ namespace LegionBotEquipment
                 }
             }
 
+            // Weapon inventory types can have very different level ranges in Legion.
+            if (weaponSlot)
+                std::sort(choices.begin(), choices.end(), [](ItemTemplate const* left, ItemTemplate const* right)
+                {
+                    return left->GetBaseItemLevel() > right->GetBaseItemLevel();
+                });
+
             while (!choices.empty())
             {
-                size_t const index = urand(0, uint32(choices.size() - 1));
-                std::unique_ptr<Item> item(Item::CreateItem(choices[index]->GetId(), 1, &bot));
-                choices[index] = choices.back();
-                choices.pop_back();
+                auto end = choices.end();
+                if (weaponSlot)
+                {
+                    uint32 const bestLevel = choices.front()->GetBaseItemLevel();
+                    end = std::partition_point(choices.begin(), end, [bestLevel](ItemTemplate const* item)
+                    {
+                        return item->GetBaseItemLevel() == bestLevel;
+                    });
+                }
+                auto const choice = choices.begin() + urand(0, uint32(end - choices.begin() - 1));
+                std::unique_ptr<Item> item(Item::CreateItem((*choice)->GetId(), 1, &bot));
+                choices.erase(choice);
                 uint16 dest = 0;
                 if (item && bot.CanEquipItem(slot, dest, item.get(), false, true) == EQUIP_ERR_OK)
                 {
