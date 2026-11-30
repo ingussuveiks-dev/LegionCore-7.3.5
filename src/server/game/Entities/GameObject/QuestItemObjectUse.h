@@ -183,6 +183,16 @@ constexpr uint32 Area = 4690;
 GameObject* FindFissure(Player const& player, Position const& destination);
 }
 
+namespace Siegebreaker
+{
+constexpr uint32 Quest = 24569;
+constexpr uint32 Engine = 201792;
+constexpr uint32 Stickybombs = 49874;
+constexpr uint32 Tinkering = 6477;
+
+bool CanSabotage(GameObject const& engine, Player const& player);
+}
+
 namespace PricelessTreasures
 {
 constexpr uint32 Quest = 25937;

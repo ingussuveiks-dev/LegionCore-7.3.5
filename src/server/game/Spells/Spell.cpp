@@ -590,6 +590,11 @@ void Spell::InitExplicitTargets(SpellCastTargets const& targets)
             if (fissure)
                 m_targets.SetGOTarget(fissure);
         }
+
+    if (m_spellInfo->Id == Siegebreaker::Tinkering)
+        if (GameObject const* engine = m_targets.GetGOTarget())
+            if (Player* player = m_caster->ToPlayer(); player && Siegebreaker::CanSabotage(*engine, *player))
+                m_questItemCastReceipt = player->GetQuestCancellationReceipt(Siegebreaker::Quest);
 }
 
 void Spell::SelectExplicitTargets()
@@ -8020,6 +8025,11 @@ SpellCastResult Spell::CheckCast(bool strict)
                 if (GameObject* target = m_targets.GetGOTarget())
                 {
                     auto goInfo = target->GetGOInfo();
+                    if (target->GetEntry() == Siegebreaker::Engine && (m_spellInfo->Id != Siegebreaker::Tinkering ||
+                        !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+                        !Siegebreaker::CanSabotage(*target, *m_caster->ToPlayer())))
+                        return SPELL_FAILED_NO_VALID_TARGETS;
+
                     if (goInfo->type == GAMEOBJECT_TYPE_CHEST || goInfo->type == GAMEOBJECT_TYPE_GATHERING_NODE)
                     {
                         if (target->GetEntry() == BloodcupBraid::Plant && !BloodcupBraid::CanGather(*target, *m_caster->ToPlayer()))

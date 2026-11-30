@@ -1818,6 +1818,17 @@ bool QuestLootChest::IsUnavailable(GameObject const& object, Player* player)
         !LootTemplates_Gameobject.HaveQuestLootForPlayer(object.GetGOInfo()->GetLootId(), player);
 }
 
+bool Siegebreaker::CanSabotage(GameObject const& engine, Player const& player)
+{
+    return engine.GetEntry() == Engine && engine.GetMapId() == 1 && engine.GetDBTableGUIDLow() &&
+        engine.GetZoneId() == 4709 && engine.GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+        engine.GetGOInfo()->GetLockId() == 93 && engine.getLootState() == GO_READY && engine.isSpawned() &&
+        !engine.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) &&
+        player.IsAlive() && player.IsInMap(&engine) && player.InSamePhase(&engine) && !player.IsSpectator() &&
+        player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && player.HasQuestForGO(Engine) &&
+        player.HasItemCount(Stickybombs, 1, false);
+}
+
 bool GameObject::ActivateToQuest(Player* target) const
 {
     if (IsQuestLootChest(*this))
@@ -1836,6 +1847,9 @@ bool GameObject::ActivateToQuest(Player* target) const
 
     if (auto binding = QuestItemObjectUse::ForObject(GetEntry()))
         return QuestItemObjectUse::CanUse(this, target, *binding);
+
+    if (GetEntry() == Siegebreaker::Engine)
+        return Siegebreaker::CanSabotage(*this, *target);
 
     if (GetEntry() == BloodcupBraid::Plant)
         return BloodcupBraid::CanGather(*this, *target);
@@ -2059,6 +2073,21 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
     if (WoodsEndCoffer::IsCoffer(*this))
         if (Player* player = user->ToPlayer(); !player || !WoodsEndCoffer::CanLoot(*this, *player))
             return;
+
+    if (GetEntry() == Siegebreaker::Engine)
+    {
+        Player* player = user->ToPlayer();
+        if (!player || !player->CanContact() || !Siegebreaker::CanSabotage(*this, *player) ||
+            !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this))
+            return;
+
+        if (activationSpell != Siegebreaker::Tinkering)
+        {
+            if (!activationSpell)
+                player->CastSpell(this, Siegebreaker::Tinkering, false);
+            return;
+        }
+    }
 
     if (GetEntry() == 245188 && GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire native Use: db=%llu state=%u flags=%u script=%s ai=%s",

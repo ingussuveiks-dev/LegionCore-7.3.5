@@ -3747,7 +3747,13 @@ void Spell::SendLoot(ObjectGuid const& guid, LootType loottype)
         // Goobers already invoke GossipHello during normal use.
         if (gameObjTarget->GetGoType() == GAMEOBJECT_TYPE_GOOBER)
         {
-            gameObjTarget->Use(m_caster);
+            if (gameObjTarget->GetEntry() == Siegebreaker::Engine)
+            {
+                if (m_questItemCastReceipt && !m_questItemCastReceipt->load(std::memory_order_acquire))
+                    gameObjTarget->Use(m_caster, m_spellInfo->Id);
+            }
+            else
+                gameObjTarget->Use(m_caster);
             return;
         }
 

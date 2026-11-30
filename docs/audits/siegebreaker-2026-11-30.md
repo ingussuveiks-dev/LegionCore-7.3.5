@@ -1,0 +1,9 @@
+# Siegebreaker aplenkuma mašīnas
+
+`24569` prasa iznīcināt četras Northwatch Siege Engines `201792` pie Great Gate un atdot Warlord Bloodhilt īsto Goblin Stickybombs komplektu `49874`. 26972 `Lock.db2` un `SpellEffect.db2` apliecina, ka mašīnai ir 12. veida slēdzene `93` un Tinkering `6477` atvēršanas efekts. Komplektam `ItemEffect.db2` nav lietošanas burvestības. Kvesta pieņemšana to ieliek somā.
+
+Pirms labojuma parastais lietošanas pieprasījums ļāva cilvēkam bez kvesta iedarbināt kopīgo mašīnu. Spēlētājam ar kvestu tas uzreiz ieskaitīja vienu mašīnu. Tagad parastais klikšķis sāk Tinkering, un priekšmets jāglabā somā līdz sekmīgam burvestības trāpījumam. Katrs uzsāktais mēģinājums ir piesaistīts pašreizējam kvestam. Atmešana anulē iepriekš sāktu darbību arī pēc atkārtotas pieņemšanas. Pēc īstas ieskaites paliek sākotnējais kopīgās mašīnas stāvoklis un desmit sekunžu atjaunošanās.
+
+`Test-QuestObjectLootNative.ps1 -Siegebreaker` apstiprināja abus sākotnējos defektus. Pēc labojuma sākuma un trāpījuma pārbaude aptvēra spēlētāju bez kvesta, no somas izņemtu komplektu, pārtrauktu burvestību, kvesta atmešanu un atkārtotu sākšanu, kā arī atkārtotu klikšķi uz jau aktivizētas mašīnas. Četras īstās mašīnas ieskaitīja pa vienai. Bloodhilt izsniedza atlīdzību, paņēma komplektu un parādīja Taking Back Taurajo `24572`. Atkārtoti pārbaudīts arī Thelgen Seismograph ar tādu pašu Tinkering burvestību un Hot Lava abās frakcijās.
+
+Palaistais darba izpildfails saturēja jauno `CanSabotage` un atbilstošās `Spell` un `SpellEffects` vienības. Kanoniskā `worldserver.exe` SHA-256 ir `21765B59DF38906C2E9AE163E55B2E4CC4434ACF80A7F66B40670EE5787E379A`. Darba serveris sasniedza gatavību un korekti beidza darbu ar kodu 0. Pārbaudēs nebija jaunu brīdinājumu, kļūdu, avāriju vai `DBErrors.log` papildinājumu. Diagnostika saglabāta `build-extractors/bin/Release/fixed/2026-11-30-siegebreaker`. Klienta darbības josla un mašīnas animācija vēl jāredz spēlē.
