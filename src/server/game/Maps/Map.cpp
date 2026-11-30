@@ -41,6 +41,7 @@
 #include "ScorpidVenom.h"
 #include "WestfallStew.h"
 #include "WestfallVision.h"
+#include "PlaguewoodRescue.h"
 #include "GameEventMgr.h"
 #include "HallowsEndCrate.h"
 #include "HillsbradBansheeCapture.h"
@@ -4510,6 +4511,18 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             return nullptr;
     }
 
+    Player* rescueRider = nullptr;
+    if (entry == PlaguewoodRescue::Camera && spellId == PlaguewoodRescue::SummonCamera)
+    {
+        rescueRider = summoner ? summoner->ToPlayer() : nullptr;
+        if (!properties || properties->ID != PlaguewoodRescue::CameraProperties || !PlaguewoodRescue::CanEnter(rescueRider))
+            return nullptr;
+        for (ObjectGuid const& guid : *rescueRider->GetSummonList(entry))
+            if (Creature const* camera = GetCreature(guid); camera && !camera->IsDespawn() && !camera->IsQuestObjectExpired())
+                return nullptr;
+        duration = PlaguewoodRescue::Lifetime;
+    }
+
     Player* orbitalOwner = nullptr;
     if (entry == CrushcogAssault::OrbitalMarker && spellId == CrushcogAssault::OrbitalTarget)
     {
@@ -5113,6 +5126,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (visionRider)
         visionRider->BindQuestObject(WestfallVision::Quest, summon);
+
+    if (rescueRider)
+        rescueRider->BindQuestObject(PlaguewoodRescue::Quest, summon);
 
     if (shangXiOwner)
         shangXiOwner->BindQuestObject(shangXiQuest, summon);
