@@ -19132,6 +19132,18 @@ void Player::AutoCompleteObjectives(Quest const* quest, bool onlyBugged)
     }
 }
 
+namespace
+{
+uint64 RequiredQuestMoney(Quest const& quest)
+{
+    uint64 required = quest.RewardMoney < 0 ? uint64(-int64(quest.RewardMoney)) : 0;
+    for (QuestObjective const& objective : quest.GetObjectives())
+        if (objective.Type == QUEST_OBJECTIVE_MONEY && objective.Amount > 0 && !(objective.Flags & QUEST_OBJECTIVE_FLAG_OPTIONAL))
+            required = std::max(required, uint64(objective.Amount));
+    return required;
+}
+}
+
 bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const& obj)
 {
     switch (obj.Type)
@@ -19179,7 +19191,7 @@ bool Player::CanCompleteQuest(uint32 quest_id)
     if (quest_id)
     {
         Quest const* qInfo = sQuestDataStore->GetQuestTemplate(quest_id);
-        if (!qInfo)
+        if (!qInfo || !HasEnoughMoney(RequiredQuestMoney(*qInfo)))
             return false;
 
         if (qInfo->IsWeekly() && IsQuestWeekRewarded(quest_id))
@@ -19369,20 +19381,12 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         }
     }
 
+    if (!HasEnoughMoney(RequiredQuestMoney(*quest)))
+        return false;
+
     for (QuestObjective const& obj : quest->GetObjectives())
-    {
-        switch (obj.Type)
-        {
-        case QUEST_OBJECTIVE_CURRENCY:
-            if (!HasCurrency(obj.ObjectID, obj.Amount))
-                return false;
-            break;
-        case QUEST_OBJECTIVE_MONEY:
-            if (!HasEnoughMoney(uint64(obj.Amount)))
-                return false;
-            break;
-        }
-    }
+        if (obj.Type == QUEST_OBJECTIVE_CURRENCY && !HasCurrency(obj.ObjectID, obj.Amount))
+            return false;
 
     return true;
 }
@@ -19994,7 +19998,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     // Automatic tasks bypass the usual turn-in admission. Reject an expired,
     // removed or already rewarded rotation before consuming anything or
     // removing the task, even when RewardQuest is called directly.
-    if (!CanRewardWorldQuest(quest))
+    if (!CanRewardWorldQuest(quest) || !HasEnoughMoney(RequiredQuestMoney(*quest)))
         return;
 
     //this THING should be here to protect code from quest, which cast on player far teleport as a reward
@@ -21975,35 +21979,27 @@ bool Player::TalkedToCreature(uint32 entry, ObjectGuid guid)
     return false;
 }
 
-void Player::MoneyChanged(uint32 count)
+void Player::MoneyChanged(uint64 count)
 {
     for (uint8 i = 0; i < MAX_QUEST_LOG_SIZE; ++i)
     {
         uint32 questid = GetQuestSlotQuestId(i);
-        if (!questid)
+        Quest const* quest = questid ? sQuestDataStore->GetQuestTemplate(questid) : nullptr;
+        if (!quest)
             continue;
 
-        Quest const* qInfo = sQuestDataStore->GetQuestTemplate(questid);
-        if (qInfo && GetQuestMoneyReward(qInfo))
-        {
-            QuestStatusData* q_status = getQuestStatus(questid);
-            if (!q_status)
-                continue;
+        uint64 required = RequiredQuestMoney(*quest);
+        if (!required)
+            continue;
 
-            if (q_status->Status == QUEST_STATUS_INCOMPLETE)
-            {
-                if (count >= GetQuestMoneyReward(qInfo))
-                {
-                    if (CanCompleteQuest(questid))
-                        CompleteQuest(questid);
-                }
-            }
-            else if (q_status->Status == QUEST_STATUS_COMPLETE)
-            {
-                if (count < GetQuestMoneyReward(qInfo))
-                    IncompleteQuest(questid);
-            }
-        }
+        QuestStatusData* status = getQuestStatus(questid);
+        if (!status)
+            continue;
+
+        if (status->Status == QUEST_STATUS_COMPLETE && count < required)
+            IncompleteQuest(questid);
+        else if (status->Status == QUEST_STATUS_INCOMPLETE && count >= required && CanCompleteQuest(questid))
+            CompleteQuest(questid);
     }
 }
 

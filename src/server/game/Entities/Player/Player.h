@@ -2026,7 +2026,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void KillCreditGO(uint32 entry, ObjectGuid const& guid);
         void AchieveCriteriaCredit(uint32 criteriaID);
         bool TalkedToCreature(uint32 entry, ObjectGuid guid);
-        void MoneyChanged(uint32 value);
+        void MoneyChanged(uint64 value);
         void ReputationChanged(FactionEntry const* factionEntry);
         void CurrencyChanged(uint32 currencyID, int32 change);
         bool HasQuestForItem(uint32 itemid) const;
