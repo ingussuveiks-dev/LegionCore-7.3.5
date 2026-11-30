@@ -2303,8 +2303,15 @@ bool Player::SafeTeleport(uint32 mapid, float x, float y, float z, float orienta
             RemoveAurasByType(SPELL_AURA_CLONE_CASTER);
             // RemoveAurasByType(SPELL_AURA_TRANSFORM);
 
-            WorldSessionPtr sess = sWorld->FindSession(GetSession()->GetAccountId());
-            if (!sess) // https://pastebin.com/6zD9fzyC
+            bool const managed = GetSession()->IsServerControlledPlayer();
+            WorldSessionPtr const worldSession = managed ? nullptr : sWorld->FindSession(GetSession()->GetAccountId());
+            WorldSession* const sess = managed ? GetSession() : worldSession.get();
+            if (!sess)
+                return false;
+
+            // Server-controlled actors keep their own session outside the world's socket session table.
+            Map* const managedDestination = managed ? sMapMgr->CreateMap(mapid, this) : nullptr;
+            if (managed && !managedDestination)
                 return false;
 
             if (options & TELE_TO_SEAMLESS)
@@ -2323,10 +2330,10 @@ bool Player::SafeTeleport(uint32 mapid, float x, float y, float z, float orienta
 
             if (!sess->PlayerLogout() && !(options & TELE_TO_SEAMLESS))
             {
-                if (Map* _map = sMapMgr->CreateMap(mapid, this))
+                if (Map* _map = managed ? managedDestination : sMapMgr->CreateMap(mapid, this))
                 {
                     sess->SetMap(_map);
-                    _map->AddSession(sess);
+                    _map->AddSession(worldSession);
                     m_teleport_target_map = _map;
 
                     WorldPackets::Movement::TransferPending transferPending;
@@ -2408,10 +2415,10 @@ bool Player::SafeTeleport(uint32 mapid, float x, float y, float z, float orienta
 
             if (!sess->PlayerLogout())
             {
-                if (Map* _map = sMapMgr->CreateMap(mapid, this))
+                if (Map* _map = managed ? managedDestination : sMapMgr->CreateMap(mapid, this))
                 {
                     sess->SetMap(_map);
-                    _map->AddSession(sess);
+                    _map->AddSession(worldSession);
                     m_teleport_target_map = _map;
 
                     WorldPackets::Movement::SuspendToken suspendToken;
