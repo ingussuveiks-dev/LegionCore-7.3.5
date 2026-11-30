@@ -1,0 +1,9 @@
+# Azuregos follow at the opened Mage gate
+
+The user confirmed in the 7.3.5 client that Azuregos walks to the wall and the ice barrier disappears. Azuregos then stays at the gate and Stage 2 still shows both criteria at zero. The client screenshot and passive logs establish the gate checkpoint, while the prior log level did not establish whether a new line-of-sight callback or follow movement assignment occurred.
+
+The original gate waypoint and World24/25's eligible-player action remain. SmartAI now also checks the actual summoned Mage Azuregos (106747, parent 106699, map 1583, phase 6068) after his waypoint escort ends. If he is idle at the real opened gate (248515 spawn 136641) during scenario 1101 step 1, he can start the native follow on a living nearby same-phase Mage with incomplete 42011. A previously assigned player retains priority through its full GUID, and the guide's own combat and evade still defer recovery. The native Librarium trigger, delivery range, dialogue, real Echo summon, and death credit remain in place. The patch adds narrowly scoped follow diagnostics to distinguish a missing assignment from a movement path problem in the next client attempt.
+
+Release compilation and final link succeeded using the generated `game.lib` and `scripts.lib` inputs. The link map resolves the follow helper and the two modified SmartAI functions to `SmartAI.obj`. SHA-256 of the staged executable is `58BBBFBD32B27B3F7E62BA4A851B377C2B6DAD230C58DDDAC24E8551BE2A379B`. The user's world process was still running during staging.
+
+No separate automated, modeled, native, or agent-owned startup test was run during the user-led route. Actual follow through the gate, the Librarium conversation, and Stage 3 after the real Echo appears remain client checks. If native follow is active and the guide remains at the gate, the movement path still needs to be examined.

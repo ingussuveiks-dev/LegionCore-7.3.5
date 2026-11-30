@@ -25,18 +25,59 @@
 #include "GridDefines.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
+#include "GameObject.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
 #include "RunawayShredder.h"
+#include "Scenario.h"
+#include "ScenarioMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
 #include <algorithm>
+
+namespace
+{
+Player* FindAlunethGuidePlayer(Creature& guide, ObjectGuid const& previousPlayer)
+{
+    if (guide.GetEntry() != 106747 || guide.GetMapId() != 1583 || !guide.HasPhaseId(6068))
+        return nullptr;
+
+    TempSummon const* summon = guide.ToTempSummon();
+    Scenario const* scenario = sScenarioMgr->GetScenario(guide.GetInstanceId());
+    if (!summon || summon->GetSummonerGUID().GetEntry() != 106699 ||
+        !scenario || scenario->GetScenarioId() != 1101 || scenario->GetCurrentStep() != 1)
+        return nullptr;
+
+    GameObject const* gate = guide.FindNearestGameObject(248515, 30.0f);
+    if (!gate || gate->GetDBTableGUIDLow() != 136641 || gate->GetGoState() != GO_STATE_ACTIVE)
+        return nullptr;
+
+    Player* nearest = nullptr;
+    float nearestDistance = 100.0f;
+    for (auto const& ref : guide.GetMap()->GetPlayers())
+    {
+        Player* player = ref.getSource();
+        if (!player || !player->IsAlive() || !player->IsInWorld() || player->IsBeingTeleported() ||
+            player->getClass() != CLASS_MAGE || player->GetQuestStatus(42011) != QUEST_STATUS_INCOMPLETE ||
+            !guide.InSamePhase(player) || (!previousPlayer.IsEmpty() && previousPlayer != player->GetGUID()))
+            continue;
+
+        float const distance = guide.GetDistance(player);
+        if (distance <= nearestDistance)
+        {
+            nearest = player;
+            nearestDistance = distance;
+        }
+    }
+    return nearest;
+}
+}
 
 namespace RunawayShredder
 {
@@ -706,6 +747,17 @@ void SmartAI::UpdateAI(uint32 diff)
     UpdatePath(diff);
     UpdateDespawn(diff);
 
+    // If the player was already visible at the last waypoint, a new LOS
+    // callback need not arrive. Recover only at the real opened Mage gate.
+    if (me->GetEntry() == 106747 && !HasEscortState(SMART_ESCORT_ESCORTING) &&
+        !me->isInCombat() && !me->IsInEvadeMode() && me->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE)
+        if (Player* player = FindAlunethGuidePlayer(*me, mFollowGuid))
+        {
+            SetFollow(player, 0.0f, 0.0f, 0, 0, 0);
+            TC_LOG_INFO("scripts.ai", "Aluneth Azuregos: attached native follow after the opened Mage gate in instance %u",
+                me->GetInstanceId());
+        }
+
     //TODO move to void
     if (!mFollowGuid.IsEmpty())
     {
@@ -1287,6 +1339,10 @@ void SmartAI::SetFollow(Unit* target, float dist, float angle, uint32 credit, ui
     mFollowArrivedEntry = end;
     me->GetMotionMaster()->MoveFollow(target, mFollowDist, mFollowAngle);
     mFollowCreditType = creditType;
+
+    if (me->GetEntry() == 106747 && me->GetMapId() == 1583 && me->HasPhaseId(6068) && target->IsPlayer())
+        TC_LOG_INFO("scripts.ai", "Aluneth Azuregos: native follow requested in instance %u (movement slot %u)",
+            me->GetInstanceId(), uint32(me->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_ACTIVE)));
 }
 
 void SmartAI::SetScript9(SmartScriptHolder& e, uint32 entry, Unit* invoker)
