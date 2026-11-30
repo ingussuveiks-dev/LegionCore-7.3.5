@@ -73,6 +73,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 29412;
     if (object.GetEntry() == 201871 && object.GetMapId() == 654)
         return 24602; // Disturbed Soil in Gilneas.
+    if (object.GetEntry() == 20691 && object.GetMapId() == 0 && object.GetZoneId() == 33 && object.GetDBTableGUIDLow() == 19430)
+        return 26352; // Cozzle's Footlocker in Northern Stranglethorn.
     return 0;
 }
 
