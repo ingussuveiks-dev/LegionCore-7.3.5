@@ -208,10 +208,14 @@ namespace BilaalDeath
             if (!candidate || !scenario || scenario->GetCurrentStep() != 4) return;
             Player* player = Recipient(actor, killer, candidate);
             if (!Eligible(player, actor, candidate)) return;
+            QuestStatusData* quest = player->getQuestStatus(candidate->quest);
+            // Quests without delayed actions can reach this death without a lifetime token.
+            if (!quest->ScriptLifetime)
+                quest->ScriptLifetime = std::make_shared<uint8>();
             route = candidate;
             source = actor->GetGUID(); owner = player->GetGUID();
             killerGuid = killer ? killer->GetGUID() : ObjectGuid::Empty;
-            attempt = player->getQuestStatus(route->quest)->ScriptLifetime;
+            attempt = quest->ScriptLifetime;
             phaseMask = actor->GetPhaseMask(); phases = actor->GetPhases();
             timer = 2000;
             Try(map, killer);
