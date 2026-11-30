@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][ValidateSet('Queue')][string]$Stage,
+    [Parameter(Mandatory)][ValidateSet('Queue','Combat')][string]$Stage,
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'

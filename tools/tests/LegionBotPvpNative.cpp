@@ -133,26 +133,52 @@ void CheckQueue(Map& map, bool arena, bool accept)
 }
 }
 
+#include "LegionBotPvpCombatNative.h"
+
 int main(int argc, char** argv)
 {
     try
     {
         InitializeDungeon(argc, argv);
+        SetUnhandledExceptionFilter([](EXCEPTION_POINTERS* error) -> LONG
+        {
+            auto const address = reinterpret_cast<uintptr_t>(error->ExceptionRecord->ExceptionAddress);
+            auto const image = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+            std::cerr << "Native PvP exception address " << std::hex << address << " image base " << image << '\n';
+            return CrashTrace(error);
+        });
         sWorld->setBoolConfig(CONFIG_BATTLEGROUND_QUEUE_ANNOUNCER_ENABLE, false);
         std::unordered_map<uint32, std::vector<uint32>> nativeMaps = { { 0, {} }, { 489, {} }, { 529, {} }, { 726, {} }, { 1505, {} } };
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(nativeMaps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(nativeMaps);
-        Map map(0, 300, 0, DIFFICULTY_NONE);
-        for (bool arena : { false, true })
-            for (bool accept : { false, true })
-                CheckQueue(map, arena, accept);
-        map.UnloadAll();
+        auto const* stage = std::getenv("LEGION_BOT_PVP_TEST_STAGE");
+        Require(stage, "Native PvP test stage is missing");
+        std::string_view const selected(stage);
+        if (selected == "Queue")
+        {
+            Map map(0, 300, 0, DIFFICULTY_NONE);
+            for (bool arena : { false, true })
+                for (bool accept : { false, true })
+                    CheckQueue(map, arena, accept);
+            map.UnloadAll();
+        }
+        else if (selected == "Combat")
+        {
+            sSpellMgr->LoadSpellProcEvents();
+            sSpellMgr->LoadSpellProcs();
+            sSpellMgr->LoadSpellPrcoCheck();
+            sSpellMgr->LoadSpellBonusess();
+            sSpellMgr->LoadSpellThreats();
+            CheckCombat();
+        }
+        else
+            Require(false, "Unknown native PvP test stage");
         CharacterDatabase.Close();
         LoginDatabase.Close();
         WorldDatabase.Close();
         HotfixDatabase.Close();
         MySQL::Library_End();
-        std::cout << "PASS LegionBot PvP Queue stage\n";
+        std::cout << "PASS LegionBot PvP " << selected << " stage\n";
         return 0;
     }
     catch (std::exception const& error)
