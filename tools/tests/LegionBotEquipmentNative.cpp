@@ -5,6 +5,7 @@
 #include "DB2Store.h"
 #include "LegionBotEquipment.h"
 #include "LegionBotRotation.h"
+#include "LegionBotTalents.h"
 #include "LFGMgr.h"
 #include "BattlegroundQueue.h"
 #include <cassert>
@@ -247,6 +248,7 @@ int main(int argc, char** argv)
     assert(!empty.AttachFillerRequester(bot, requester));
 
     assert(LegionBotRotation::Attacks().size() == 36);
+    assert(LegionBotTalents::Profiles().size() == 36);
     assert(spells.LookupEntry(LegionBotRotation::FlametongueAura));
     assert(nativeAuras.count(LegionBotRotation::FlametongueAura));
     std::map<uint32, std::set<uint32>> nativeOwners;
@@ -265,6 +267,22 @@ int main(int argc, char** argv)
         auto const* record = specs.LookupEntry(spec);
         assert(record);
         assert(actions.size() >= 2);
+        auto const& profile = LegionBotTalents::Profiles().at(spec);
+        assert(profile.pve != profile.pvp);
+        for (auto const* build : { &profile.pve, &profile.pvp })
+            for (size_t tier = 0; tier < build->size(); ++tier)
+            {
+                auto const* choice = talentRows.LookupEntry((*build)[tier]);
+                assert(choice && choice->TierID == tier && choice->ClassID == record->ClassID &&
+                    (!choice->SpecID || choice->SpecID == spec) && spells.LookupEntry(choice->SpellID));
+            }
+        for (size_t tier = 0; tier < profile.honor.size(); ++tier)
+        {
+            auto const* choice = pvpRows.LookupEntry(profile.honor[tier]);
+            assert(choice && choice->TierID == tier && (!choice->ClassID || choice->ClassID == record->ClassID) &&
+                (!choice->SpecID || choice->SpecID == spec) && spells.LookupEntry(choice->SpellID));
+            assert(honorUnlocks.at({ choice->TierID, choice->ColumnIndex }) <= 50);
+        }
         for (auto const& action : actions)
         {
             if (!spells.LookupEntry(action.spell))
@@ -329,4 +347,5 @@ int main(int argc, char** argv)
     std::cout << "PASS native PvP initial selection, backfill exclusion and missing requester guard\n";
     std::cout << "PASS all 36 spell priorities, proc auras and six healing dispels against Legion DB2\n";
     std::cout << "PASS all 36 classes/specs have seven ordinary and six honor-gated PvP talent rows\n";
+    std::cout << "PASS distinct PvE and PvP talent builds and six preferred honor talents for all 36 specializations\n";
 }

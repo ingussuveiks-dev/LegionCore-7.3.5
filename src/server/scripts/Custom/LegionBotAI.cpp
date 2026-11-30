@@ -28,6 +28,7 @@
 #include "InstanceSaveMgr.h"
 #include "LegionBotEquipment.h"
 #include "LegionBotRotation.h"
+#include "LegionBotTalents.h"
 #include "LoginQueryHolder.h"
 #include "LFGMgr.h"
 #include "LFGQueue.h"
@@ -339,13 +340,21 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         }
     }
 
-    void LearnBotPvpTalents(Player& bot)
+    void LearnBotPvpTalents(Player& bot, LegionBotTalents::Profile const& profile)
     {
         if (!bot.GetSession()->IsServerControlledPlayer() || bot.getLevel() < 110 || !bot.IsAlive() || bot.isInCombat())
             return;
 
         for (uint8 row = 0; row < MAX_PVP_TALENT_TIERS; ++row)
         {
+            PvpTalentEntry const* preferred = sPvpTalentStore.LookupEntry(profile.honor[row]);
+            SpellInfo const* preferredSpell = preferred ? sSpellMgr->GetSpellInfo(preferred->SpellID) : nullptr;
+            if (preferred && (bot.HasPvPTalent(preferred->SpellID) ||
+                (preferredSpell && SpellMgr::IsSpellValid(preferredSpell, &bot, false) &&
+                    (bot.GetPrestigeLevel() || sDB2Manager.GetRequiredHonorLevelForPvpTalent(preferred) <= bot.GetHonorLevel()) &&
+                    bot.LearnPvpTalent(preferred->ID))))
+                continue;
+
             auto const* selected = bot.GetPvPTalentMap(bot.GetActiveTalentGroup());
             if (std::any_of(selected->begin(), selected->end(), [row](auto const& entry)
                 {
@@ -372,6 +381,31 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
                 if (bot.LearnPvpTalent(candidate.second))
                     break;
         }
+    }
+
+    void ApplyManagedBotTalents(Player& bot, bool pvp)
+    {
+        if (!bot.GetSession()->IsServerControlledPlayer() || !bot.IsAlive() || bot.isInCombat())
+            return;
+
+        auto const profile = LegionBotTalents::Profiles().find(bot.GetSpecializationId());
+        if (profile == LegionBotTalents::Profiles().end())
+            return;
+
+        // The managed session provisions a temporary build before entering the queue.
+        bool const canChange = bot.HasFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_ALLOW_CHANGING_TALENTS);
+        bot.SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_ALLOW_CHANGING_TALENTS);
+        auto const& selected = pvp ? profile->second.pvp : profile->second.pve;
+        uint32 const rows = std::min<uint32>(selected.size(), bot.GetUInt32Value(PLAYER_FIELD_MAX_TALENT_TIERS));
+        for (uint32 row = 0; row < rows; ++row)
+            if (!bot.HasTalent(selected[row], bot.GetActiveTalentGroup()) && !bot.LearnTalent(selected[row]))
+                TC_LOG_WARN("scripts.custom.legionbot", "Could not select talent %u for managed bot specialization %u in %s",
+                    selected[row], bot.GetSpecializationId(), pvp ? "PvP" : "PvE");
+
+        if (pvp)
+            LearnBotPvpTalents(bot, profile->second);
+        if (!canChange)
+            bot.RemoveFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_ALLOW_CHANGING_TALENTS);
     }
 
     // ------------------------------------------------------------------
@@ -1570,9 +1604,10 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
             bot->UnlearnSpellsFromOtherClasses();
         }
     bot->LearnSpecializationSpells();
-    LearnBotTalents(bot);
-    if (activity == LegionBotEquipment::Activity::PvP)
-        LearnBotPvpTalents(*bot);
+    if (automatic)
+        ApplyManagedBotTalents(*bot, activity == LegionBotEquipment::Activity::PvP);
+    else
+        LearnBotTalents(bot);
     EquipForActivity(*bot, automatic ? activity : ActivityForMap(map), true);
 
     bool placed = RunOnBotMap(map, [bot, map]
@@ -1660,7 +1695,7 @@ void LegionBot_Spawn(Player* owner, std::string const& charName, ChatHandler* ha
     LoadLegionBot(owner, charName, handler, role, false);
 }
 
-bool LegionBot_CheckLoadouts(ChatHandler* handler)
+bool LegionBot_CheckLoadouts(ChatHandler* handler, bool pvp)
 {
     if (handler->GetSession() || sWorld->GetPlayerCount())
         return false;
@@ -1688,16 +1723,15 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
     unsigned trinkets = 0;
     unsigned tanks = 0;
     unsigned tanksWithPrydaz = 0;
-    std::map<uint32, WorldSessionPtr> mapAnchors;
-    do
+    auto const hasBuild = [](Player const& bot, auto const& expected)
     {
-        Field* row = roster->Fetch();
-        Player* bot = LoadLegionBot(nullptr, row[0].GetString(), nullptr, 255, true,
-            LegionBotEquipment::ForDifficulty(DIFFICULTY_HEROIC));
-        if (!bot)
-            continue;
-        ++loaded;
+        auto const* selected = bot.GetTalentMap(bot.GetActiveTalentGroup());
+        return std::count_if(selected->begin(), selected->end(), [](auto const& entry) { return entry.second != PLAYERSPELL_REMOVED; }) == expected.size() &&
+            std::all_of(expected.begin(), expected.end(), [&bot](uint32 id) { return bot.HasTalent(id, bot.GetActiveTalentGroup()); });
+    };
 
+    auto const checkPve = [&](Player* bot, uint32 savedSpec)
+    {
         ObjectGuid const guid = bot->GetGUID();
         uint32 const average = RunOnBotMap(bot->GetMap(), [bot] { return uint32(bot->GetAverageItemLevelTotal(false)); });
         lowestHeroicAverage = std::min(lowestHeroicAverage, average);
@@ -1712,7 +1746,7 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
         else
         {
             handler->PSendSysMessage("LegionBot Heroic admission failed for specialization %u (average ilvl %u)",
-                row[1].GetUInt32(), average);
+                savedSpec, average);
             RunOnBotMap(bot->GetMap(), [bot, handler]
             {
                 std::string levels;
@@ -1738,7 +1772,7 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
 
             legendary += item->GetTemplate()->IsLegionLegendary();
             if (auto const* entry = sArtifactStore.LookupEntry(item->GetTemplate()->GetArtifactID()))
-                if (entry->ChrSpecializationID == row[1].GetUInt32() && !item->HasFlag(ITEM_FIELD_DYNAMIC_FLAGS, ITEM_FLAG_CHILD))
+                if (entry->ChrSpecializationID == savedSpec && !item->HasFlag(ITEM_FIELD_DYNAMIC_FLAGS, ITEM_FLAG_CHILD))
                 {
                     auto const* pair = sDB2Manager.GetItemChildEquipment(item->GetEntry());
                     Item* child = pair ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, pair->ChildItemEquipSlot) : nullptr;
@@ -1751,9 +1785,9 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
             ++valid;
         else
             handler->PSendSysMessage("LegionBot loadout check failed for specialization %u (active %u): artifact=%u, legendaries=%u",
-                row[1].GetUInt32(), bot->GetSpecializationId(), uint32(artifact), legendary);
+                savedSpec, bot->GetSpecializationId(), uint32(artifact), legendary);
 
-        RunOnBotMap(bot->GetMap(), [bot, handler, &talents, &rotations, &healerDispels, &pvpTalents, &trinkets, &tanks, &tanksWithPrydaz]
+        RunOnBotMap(bot->GetMap(), [&, bot]
         {
             uint32 const spec = bot->GetSpecializationId();
             if (bot->isInTankSpec())
@@ -1778,14 +1812,11 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
                 handler->PSendSysMessage("LegionBot trinket check failed for specialization %u: items=%u,%u", spec,
                     firstTrinket ? firstTrinket->GetEntry() : 0, secondTrinket ? secondTrinket->GetEntry() : 0);
 
-            unsigned selected = 0;
-            for (uint8 row = 0; row < MAX_TALENT_TIERS; ++row)
-                selected += HasBotTalentInRow(*bot, row);
-            if (selected == MAX_TALENT_TIERS &&
-                bot->GetTalentMap(bot->GetActiveTalentGroup())->size() == MAX_TALENT_TIERS)
+            auto const& profile = LegionBotTalents::Profiles().at(spec);
+            if (hasBuild(*bot, profile.pve))
                 ++talents;
             else
-                handler->PSendSysMessage("LegionBot talent check failed for specialization %u: rows=%u", spec, selected);
+                handler->PSendSysMessage("LegionBot PvE talent build mismatch for specialization %u", spec);
 
             bool rotationReady = true;
             bool singleTargetReady = false;
@@ -1813,21 +1844,53 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
                     handler->PSendSysMessage("LegionBot active healing dispel missing for specialization %u", spec);
             }
 
-            LearnBotPvpTalents(*bot);
-            std::set<uint32> pvpRows;
-            for (auto const& entry : *bot->GetPvPTalentMap(bot->GetActiveTalentGroup()))
-                if (auto const* talent = sDB2Manager.GetPvpTalentBySpellID(entry.first);
-                    entry.second != PLAYERSPELL_REMOVED && talent && (!talent->SpecID || talent->SpecID == spec) &&
-                    (!talent->ClassID || talent->ClassID == bot->getClass()))
-                    pvpRows.insert(talent->TierID);
-            if (pvpRows.size() == MAX_PVP_TALENT_TIERS &&
-                bot->GetPvPTalentMap(bot->GetActiveTalentGroup())->size() == MAX_PVP_TALENT_TIERS)
+        });
+    };
+
+    auto const checkPvp = [&](Player* bot)
+    {
+        RunOnBotMap(bot->GetMap(), [&, bot]
+        {
+            uint32 const spec = bot->GetSpecializationId();
+            auto const& profile = LegionBotTalents::Profiles().at(spec);
+            if (hasBuild(*bot, profile.pvp))
+                ++talents;
+            else
+                handler->PSendSysMessage("LegionBot PvP talent build mismatch for specialization %u", spec);
+
+            bot->EnablePvpRules(false);
+            auto const* honors = bot->GetPvPTalentMap(bot->GetActiveTalentGroup());
+            bool const honorBuild = std::count_if(honors->begin(), honors->end(), [](auto const& entry)
+                { return entry.second != PLAYERSPELL_REMOVED; }) == MAX_PVP_TALENT_TIERS &&
+                std::all_of(profile.honor.begin(), profile.honor.end(), [bot](uint32 id)
+                {
+                    auto const* choice = sPvpTalentStore.LookupEntry(id);
+                    return choice && bot->HasPvPTalent(choice->SpellID) && bot->HasSpell(choice->SpellID);
+                });
+            if (honorBuild)
                 ++pvpTalents;
             else
-                handler->PSendSysMessage("LegionBot PvP talent check failed for specialization %u: rows=%u honor=%u",
-                    spec, uint32(pvpRows.size()), bot->GetHonorLevel());
-        });
+                handler->PSendSysMessage("LegionBot honor talent build or activation mismatch for specialization %u (honor=%u)", spec, bot->GetHonorLevel());
 
+            bot->DisablePvpRules(false, false);
+        });
+    };
+
+    auto const activity = pvp ? LegionBotEquipment::Activity::PvP : LegionBotEquipment::ForDifficulty(DIFFICULTY_HEROIC);
+    std::map<uint32, WorldSessionPtr> mapAnchors;
+    do
+    {
+        Field* row = roster->Fetch();
+        Player* bot = LoadLegionBot(nullptr, row[0].GetString(), nullptr, 255, true, activity);
+        if (!bot)
+            continue;
+        ++loaded;
+        if (pvp)
+            checkPvp(bot);
+        else
+            checkPve(bot, row[1].GetUInt32());
+
+        ObjectGuid const guid = bot->GetGUID();
         WorldSessionPtr session;
         {
             std::lock_guard<std::mutex> lock(g_legionBotsMutex);
@@ -1848,14 +1911,20 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
         UnregisterBotSession(guid);
     }
 
+    if (pvp)
+    {
+        handler->PSendSysMessage("LegionBot PvP talent check: loaded=%u ordinary=%u honor=%u", loaded, talents, pvpTalents);
+        return loaded == 72 && talents == loaded && pvpTalents == loaded;
+    }
+
     handler->PSendSysMessage("LegionBot Heroic check: admitted=%u min_average_ilvl=%u", heroicReady, loaded ? lowestHeroicAverage : 0);
     handler->PSendSysMessage("LegionBot loadout check: loaded=%u valid=%u", loaded, valid);
-    handler->PSendSysMessage("LegionBot talent and rotation check: talents=%u rotations=%u pvp=%u", talents, rotations, pvpTalents);
+    handler->PSendSysMessage("LegionBot PvE talent and rotation check: talents=%u rotations=%u", talents, rotations);
     handler->PSendSysMessage("LegionBot rotation support check: healer_dispels=%u", healerDispels);
     handler->PSendSysMessage("LegionBot trinket check: valid=%u", trinkets);
     handler->PSendSysMessage("LegionBot Prydaz check: tanks=%u equipped=%u", tanks, tanksWithPrydaz);
     return loaded == 72 && heroicReady == loaded && valid == loaded && talents == loaded && rotations == loaded &&
-        pvpTalents == loaded && trinkets == loaded && healerDispels == 12 && tanks == 12 && tanksWithPrydaz == tanks;
+        trinkets == loaded && healerDispels == 12 && tanks == 12 && tanksWithPrydaz == tanks;
 }
 
 void LegionBot_DismissAll(Player* owner, ChatHandler* handler)
