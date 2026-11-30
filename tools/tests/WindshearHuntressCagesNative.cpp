@@ -3,9 +3,12 @@
 #undef main
 
 #include "GameObjectPackets.h"
+#include "NPCPackets.h"
 #include "SmartScriptMgr.h"
 #include "SpellPackets.h"
 #include <tuple>
+
+void AddSC_stonetalon_mountains();
 
 namespace
 {
@@ -78,6 +81,8 @@ void LoadRescue()
         "AND (id IN(203148,203149,203171) OR id BETWEEN 203154 AND 203167)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts "
         "WHERE (source_type=0 AND entryorguid IN(41070,41071)) OR (source_type=1 AND entryorguid BETWEEN 203148 AND 203171)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_summon_groups AS SELECT * FROM legion_world.creature_summon_groups "
+        "WHERE summonerId=41071 AND summonerType=0 AND groupId=0");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -86,6 +91,7 @@ void LoadRescue()
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
+    sObjectMgr->LoadTempSummons();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sSmartScriptMgr->LoadSmartAIFromDB();
@@ -177,6 +183,9 @@ void LootKey(LootPlayer& player, Creature& source, uint32 item, bool petKill)
     if (petKill)
     {
         LootPet pet(player, *player.GetMap());
+        pet.setFaction(player.getFaction());
+        if (source.GetEntry() == Roktrog)
+            Require(pet.IsValidAttackTarget(&source), "The accepting player's pet cannot attack the personal Warlord");
         pet.Kill(&source, false);
     }
     else
@@ -199,7 +208,25 @@ void LootKey(LootPlayer& player, Creature& source, uint32 item, bool petKill)
     player.RemoveLoot(source.GetGUID());
 }
 
-void CheckRescue(bool baseline)
+std::vector<Creature*> FindOwnedWarlords(LootPlayer& player, Creature& illiona)
+{
+    std::list<Creature*> nearby;
+    illiona.GetCreatureListWithEntryInGrid(nearby, Roktrog, 100.0f);
+    std::vector<Creature*> owned;
+    for (Creature* actor : nearby)
+        if (auto scope = actor->GetQuestObjectScope().lock(); scope && scope->Owner == player.GetGUID() && !actor->IsQuestObjectExpired())
+            owned.push_back(actor);
+    return owned;
+}
+
+void SpeakToIlliona(LootPlayer& player, Creature& illiona)
+{
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = illiona.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+}
+
+void CheckRescue(bool baseline, bool bossBaseline)
 {
     auto start = sObjectMgr->GetCreatureData(FallowmereSpawn);
     Require(start, "Lord Fallowmere must have his placed Stonetalon spawn");
@@ -287,13 +314,44 @@ void CheckRescue(bool baseline)
     Require(illiona && illiona->hasInvolvedQuest(Sisters) && illiona->hasQuest(Rumble) && cage.GetGoType() == GAMEOBJECT_TYPE_BUTTON,
         "Illiona and her original keyed button must be available for the handoff");
     Reward(owner, *illiona, Sisters);
+    auto staticBoss = stonetalon.GetCreature(ObjectGuid::Create<HighGuid::Creature>(1, Roktrog, 240046));
+    Require(bossBaseline ? staticBoss && staticBoss->IsAlive() : !staticBoss, "Unexpected Warlord placement before Rumble acceptance");
+    Require(FindOwnedWarlords(owner, *illiona).empty(), "Roktrog appeared before Illiona started the quest");
     Accept(owner, *illiona, Rumble);
     Require(!owner.HasQuestForItem(RegularKey) && owner.HasQuestForItem(IllionaKey), "Rumble must expose only the original boss key");
-    auto bossData = sObjectMgr->GetCreatureData(240046);
-    Require(bossData && bossData->id == Roktrog, "The current Warlord Roktrog spawn is required for the key test");
-    SupplyMove(owner, {bossData->posX, bossData->posY, bossData->posZ, bossData->orientation});
-    auto boss = stonetalon.GetCreature(ObjectGuid::Create<HighGuid::Creature>(1, Roktrog, 240046));
-    Require(boss, "Warlord Roktrog did not enter the map");
+    auto owned = FindOwnedWarlords(owner, *illiona);
+    if (bossBaseline)
+    {
+        Require(owned.empty(), "The stock accepting player unexpectedly has a private Roktrog");
+        std::cout << "EXPECTED_BROKEN Roktrog is already present before acceptance and Illiona starts no encounter\n";
+        return;
+    }
+    Require(owned.size() == 1, "Illiona must publish one real Warlord when the quest is accepted");
+    auto boss = owned.front();
+    Require(boss->IsAlive() && boss->ToTempSummon() && boss->ToTempSummon()->GetSummonerGUID() == illiona->GetGUID() &&
+        boss->CanTargetQuestObject(&owner) && owner.canSeeOrDetect(boss) && !other.canSeeOrDetect(boss) && boss->getVictim() == &owner,
+        "Roktrog must belong to the accepted attempt and begin the real fight");
+    SpeakToIlliona(owner, *illiona);
+    Require(FindOwnedWarlords(owner, *illiona).size() == 1, "Repeated gossip started a duplicate encounter");
+    boss->CombatStop(true);
+    SpeakToIlliona(owner, *illiona);
+    Require(FindOwnedWarlords(owner, *illiona).size() == 1 && boss->getVictim() == &owner,
+        "Illiona did not restart the existing idle encounter after combat stopped");
+    AbandonSupply(other, Sisters);
+    const_cast<RewardedQuestSet&>(other.getRewardedQuests()).insert(Sisters);
+    Accept(other, *illiona, Rumble);
+    auto second = FindOwnedWarlords(other, *illiona);
+    Require(second.size() == 1 && second.front() != boss && !owner.canSeeOrDetect(second.front()),
+        "A second eligible player did not receive an independent encounter");
+    auto abandoned = second.front()->GetGUID();
+    AbandonSupply(other, Rumble);
+    Require(FindOwnedWarlords(other, *illiona).empty() && FindOwnedWarlords(owner, *illiona).size() == 1,
+        "Abandonment did not cancel only the matching attempt");
+    Accept(other, *illiona, Rumble);
+    second = FindOwnedWarlords(other, *illiona);
+    Require(second.size() == 1 && second.front()->GetGUID() != abandoned, "A retry reused the cancelled Warlord");
+    AbandonSupply(other, Rumble);
+    SupplyMove(owner, *boss);
     LootKey(owner, *boss, IllionaKey, true);
     Require(owner.GetItemCount(IllionaKey, false) == 1 && owner.GetQuestStatus(Rumble) == QUEST_STATUS_INCOMPLETE,
         "The boss's death must yield the key and leave the actual release pending");
@@ -302,7 +360,8 @@ void CheckRescue(bool baseline)
     Require(cage.getLootState() == GO_ACTIVATED && owner.GetQuestObjectiveData(Rumble, Illiona) == 1 && !owner.HasItemCount(IllionaKey, 1),
         "Only opening Illiona's cage should finish the rescue and consume its key");
     Reward(owner, *giver, Rumble);
-    std::cout << "PASS real keyed and packet clicks for five cages, opener-only credit, pet key loot, Illiona release and both turn-ins\n";
+    Require(FindOwnedWarlords(owner, *illiona).empty(), "The rewarded attempt kept its Roktrog encounter");
+    std::cout << "PASS five key uses, scoped Roktrog acceptance, independent retry, pet key loot, Illiona release and both turn-ins\n";
 }
 }
 
@@ -328,7 +387,11 @@ int main(int argc, char** argv)
         HashMapHolder<GameObject>::SetSize(65536);
         GameTime::UpdateGameTimers();
         LoadRescue();
-        CheckRescue(sConfigMgr->GetBoolDefault("NativeWindshearCages.Baseline", false));
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_stonetalon_mountains();
+        sScriptMgr->SwapScriptContext(true);
+        CheckRescue(sConfigMgr->GetBoolDefault("NativeWindshearCages.Baseline", false),
+            sConfigMgr->GetBoolDefault("NativeWindshearCages.BossBaseline", false));
         CharacterDatabase.Close();
         LoginDatabase.Close();
         HotfixDatabase.Close();
