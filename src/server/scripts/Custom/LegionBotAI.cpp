@@ -10,6 +10,9 @@
  */
 
 #include "ScriptMgr.h"
+#include "Battleground.h"
+#include "BattlegroundMgr.h"
+#include "BattlegroundQueue.h"
 #include "CellImpl.h"
 #include "CharacterPackets.h"
 #include "Chat.h"
@@ -829,6 +832,9 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         Player* bot = session ? session->GetPlayer() : nullptr;
         if (!bot)
             return;
+
+        if (Battleground* bg = bot->GetBattleground())
+            bg->RemovePlayerAtLeave(botGuid, false, false);
 
         if (!bot->GetGroup())
             sLFGMgr->LeaveLfg(botGuid);
@@ -2083,6 +2089,13 @@ namespace
     };
 
     std::map<ObjectGuid, LfgFiller> g_lfgFillers;
+    struct PvpFiller
+    {
+        ObjectGuid requester;
+        uint8 queueType;
+        uint32 instance = 0;
+    };
+    std::map<ObjectGuid, PvpFiller> g_pvpFillers;
 
     WorldSessionPtr FindBotSession(ObjectGuid guid)
     {
@@ -2254,6 +2267,211 @@ namespace
         while (candidates->NextRow());
         return false;
     }
+
+    void RunPvpBot(Player& bot, Battleground& bg)
+    {
+        if (!bot.CanContact() || bot.GetMap() != bg.GetBgMap() || bg.GetStatus() != STATUS_IN_PROGRESS || !bot.IsAlive())
+            return;
+
+        Player* enemy = nullptr;
+        Player* ally = nullptr;
+        float nearest = 85.0f;
+        for (auto const& entry : bg.GetPlayers())
+        {
+            Player* target = ObjectAccessor::FindPlayer(entry.first);
+            if (!target || target->GetMap() != bot.GetMap() || !target->IsAlive())
+                continue;
+
+            float const distance = bot.GetDistance(target);
+            if (target->GetBGTeam() == bot.GetBGTeam())
+            {
+                if (distance < 38.0f && target->GetHealthPct() < 85.0f &&
+                    (!ally || target->GetHealth() * ally->GetMaxHealth() < ally->GetHealth() * target->GetMaxHealth()))
+                    ally = target;
+                continue;
+            }
+
+            if (distance < nearest && bot.IsValidAttackTarget(target))
+            {
+                nearest = distance;
+                enemy = target;
+            }
+        }
+
+        bool const healer = bot.GetSpecializationRole() == ROLES_HEALER;
+        if (healer && ally && !bot.IsNonMeleeSpellCast(false))
+            CastHealAbility(&bot, ally, &bot, {});
+
+        if (enemy)
+        {
+            if (bot.getVictim() != enemy)
+            {
+                bot.Attack(enemy, true);
+                bot.SetSelection(enemy->GetGUID());
+            }
+            if (bot.GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
+                bot.GetMotionMaster()->MoveChase(enemy);
+            if (!(healer && ally) && !TryInterrupt(&bot, enemy))
+                CastClassAbilities(&bot, enemy);
+            return;
+        }
+
+        bot.AttackStop();
+        TeamId const opponent = bot.GetBGTeamId() == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE;
+        if (Position const* start = bg.GetTeamStartPosition(opponent))
+            if (bot.GetDistance(*start) > 4.0f && bot.GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+                bot.GetMotionMaster()->MovePoint(0, *start);
+    }
+
+    void UpdatePvpFillers(bool enabled)
+    {
+        for (auto it = g_pvpFillers.begin(); it != g_pvpFillers.end();)
+        {
+            ObjectGuid const guid = it->first;
+            PvpFiller& filler = it->second;
+            BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(filler.queueType);
+            WorldSessionPtr session = FindBotSession(guid);
+            Player* bot = session ? session->GetPlayer() : nullptr;
+            Player* owner = ObjectAccessor::FindPlayer(filler.requester, false);
+            bool keep = enabled && bot && owner && !owner->IsDelete() && !owner->GetSession()->PlayerLogout();
+            GroupQueueInfo botQueue = {};
+            bool const queued = bot && queue.GetPlayerGroupInfoData(guid, &botQueue);
+            if (keep && filler.instance)
+            {
+                Battleground* bg = bot->GetBattleground();
+                keep = bg && bg->GetStatus() != STATUS_WAIT_LEAVE &&
+                    owner->GetBattlegroundId() == filler.instance && bot->GetBattlegroundId() == filler.instance;
+                if (keep)
+                    RunPvpBot(*bot, *bg);
+            }
+            else if (keep)
+            {
+                GroupQueueInfo ownerQueue = {};
+                keep = queued && (queue.GetPlayerGroupInfoData(filler.requester, &ownerQueue) ||
+                    (botQueue.IsInvitedToBGInstanceGUID && owner->GetBattlegroundId() == botQueue.IsInvitedToBGInstanceGUID));
+                if (keep && botQueue.IsInvitedToBGInstanceGUID && owner->GetBattlegroundId() == botQueue.IsInvitedToBGInstanceGUID)
+                {
+                    WorldPackets::Battleground::Port port(WorldPacket(CMSG_BATTLEFIELD_PORT, 0));
+                    port.Ticket.Id = bot->GetBattlegroundQueueIndex(filler.queueType);
+                    port.AcceptedInvite = true;
+                    session->HandleBattleFieldPort(port);
+                    filler.instance = bot->GetBattlegroundId();
+                }
+            }
+
+            if (keep)
+                ++it;
+            else
+            {
+                if (queued)
+                    queue.RemovePlayer(guid, true);
+                if (bot)
+                    bot->RemoveBattlegroundQueueId(filler.queueType);
+                RemoveFiller(guid, filler.requester);
+                it = g_pvpFillers.erase(it);
+            }
+        }
+    }
+
+    bool FillPvpRequest(Player& owner, uint8 queueType, uint32 account, uint32 waitMs)
+    {
+        using namespace MS::Battlegrounds;
+        if (queueType == BattlegroundQueueTypeId::None || queueType >= BattlegroundQueueTypeId::Max)
+            return false;
+
+        BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(queueType);
+        GroupQueueInfo request = {};
+        if (!queue.GetPlayerGroupInfoData(owner.GetGUID(), &request) || request.IsRated || request.IsInvitedToBGInstanceGUID ||
+            GetMSTimeDiffToNow(request.JoinTime) < waitMs)
+            return false;
+
+        Battleground* bg = sBattlegroundMgr->GetBattlegroundTemplate(request.BgTypeId);
+        if (!bg || bg->IsBrawl() || bg->IsRBG() || (request.JoinType != 0 &&
+            (request.BgTypeId != BattlegroundTypeId::ArenaAll || request.JoinType != JoinType::Arena2v2)))
+            return false;
+        if (request.JoinType == 0 && bg->IsArena())
+            return false;
+
+        PVPDifficultyEntry const* bracket = sDB2Manager.GetBattlegroundBracketByLevel(bg->GetMapId(), owner.getLevel());
+        if (!bracket)
+            return false;
+
+        std::map<uint32, uint32> counts = { { ALLIANCE, 0 }, { HORDE, 0 } };
+        for (auto const& real : sWorld->GetAllSessions())
+        {
+            Player* player = real.second ? real.second->GetPlayer() : nullptr;
+            GroupQueueInfo entry = {};
+            if (player && player->CanContact() && queue.GetPlayerGroupInfoData(player->GetGUID(), &entry) &&
+                !entry.IsRated && !entry.IsInvitedToBGInstanceGUID && entry.BgTypeId == request.BgTypeId &&
+                sDB2Manager.GetBattlegroundBracketByLevel(bg->GetMapId(), player->getLevel()) == bracket)
+                ++counts[entry.Team];
+        }
+
+        for (auto const& [guid, filler] : g_pvpFillers)
+        {
+            GroupQueueInfo entry = {};
+            if (!filler.instance && filler.queueType == queueType && queue.GetPlayerGroupInfoData(guid, &entry) &&
+                entry.BgTypeId == request.BgTypeId && !entry.IsInvitedToBGInstanceGUID)
+                if (Player* bot = ObjectAccessor::FindPlayer(guid))
+                    if (sDB2Manager.GetBattlegroundBracketByLevel(bg->GetMapId(), bot->getLevel()) == bracket)
+                        ++counts[entry.Team];
+        }
+
+        uint32 const minimum = request.JoinType ? request.JoinType : bg->GetMinPlayersPerTeam();
+        uint32 const team = counts[ALLIANCE] < counts[HORDE] ? ALLIANCE : HORDE;
+        if (counts[team] >= minimum)
+            return false;
+
+        QueryResult candidates = CharacterDatabase.PQuery(
+            "SELECT guid, name, race, class, specialization FROM characters "
+            "WHERE account = %u AND online = 0 AND deleteDate IS NULL ORDER BY guid", account);
+        if (!candidates)
+            return false;
+        do
+        {
+            Field* row = candidates->Fetch();
+            ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(row[0].GetUInt64());
+            auto const* spec = sChrSpecializationStore.LookupEntry(row[4].GetUInt32());
+            if (!spec || spec->ClassID != row[3].GetUInt8() || Player::TeamForRace(row[2].GetUInt8()) != team ||
+                LegionBot_IsBot(guid) || (request.JoinType && spec->Role != ROLES_DPS))
+                continue;
+
+            uint8 const role = spec->Role == ROLES_HEALER ? LB_ROLE_HEALER : LB_ROLE_DPS;
+            Player* bot = LoadLegionBot(&owner, row[1].GetString(), nullptr, role, true, LegionBotEquipment::Activity::PvP);
+            if (!bot)
+                continue;
+
+            WorldSession* session = bot->GetSession();
+            if (request.JoinType)
+            {
+                WorldPackets::Battleground::JoinSkirmish join(WorldPacket(CMSG_BATTLEMASTER_JOIN_SKIRMISH, 0));
+                join.Bracket = JoinType::Skirmish2v2;
+                join.RolesMask = QueueRole(*spec);
+                session->HandleJoinSkirmish(join);
+            }
+            else
+            {
+                WorldPackets::Battleground::Join join(WorldPacket(CMSG_BATTLEMASTER_JOIN, 0));
+                join.QueueID = QueueOffsets::Battleground + request.BgTypeId;
+                join.RolesMask = QueueRole(*spec);
+                session->HandleBattlemasterJoin(join);
+            }
+
+            if (queue.AttachFillerRequester(guid, owner.GetGUID()))
+            {
+                g_pvpFillers.emplace(guid, PvpFiller{ owner.GetGUID(), queueType });
+                return true;
+            }
+
+            GroupQueueInfo failed = {};
+            if (queue.GetPlayerGroupInfoData(guid, &failed))
+                queue.RemovePlayer(guid, true);
+            bot->RemoveBattlegroundQueueId(queueType);
+            RemoveFiller(guid, owner.GetGUID());
+        }
+        while (candidates->NextRow());
+        return false;
+    }
 }
 
 class LegionBotWorldScript : public WorldScript
@@ -2273,17 +2491,26 @@ public:
 
         int32 const account = sConfigMgr->GetIntDefault("LegionBot.AccountId", 0);
         bool const enabled = account > 0 && sConfigMgr->GetBoolDefault("LegionBot.Lfg.Enabled", false);
+        bool const pvp = account > 0 && sConfigMgr->GetBoolDefault("LegionBot.Pvp.Enabled", false);
         UpdateLfgFillers(enabled);
-        if (!enabled || sWorld->FindSession(uint32(account)))
+        UpdatePvpFillers(pvp);
+        if ((!enabled && !pvp) || sWorld->FindSession(uint32(account)))
             return;
 
         time_t const delay = std::max(0, sConfigMgr->GetIntDefault("LegionBot.Lfg.DelaySeconds", 15));
+        uint32 const pvpWait = 1000 * std::clamp(sConfigMgr->GetIntDefault("LegionBot.Pvp.DelaySeconds", 20), 0, 3600);
         for (auto const& entry : sWorld->GetAllSessions())
         {
             WorldSessionPtr const& session = entry.second;
             Player* owner = session ? session->GetPlayer() : nullptr;
             if (!owner || !owner->CanContact() || owner->IsBeingTeleported() || owner->GetMap()->Instanceable() ||
                 (owner->GetGroup() && !owner->GetGroup()->IsLeader(owner->GetGUID())))
+                continue;
+            if (pvp && owner->InBattlegroundQueue())
+                for (uint32 slot = 0; slot < PLAYER_MAX_BATTLEGROUND_QUEUES; ++slot)
+                    if (FillPvpRequest(*owner, owner->GetBattlegroundQueueTypeId(slot), uint32(account), pvpWait))
+                        return;
+            if (!enabled)
                 continue;
             lfg::LfgDungeonSet queues = sLFGMgr->GetPlayerQueueIds(owner->GetGUID());
             if (owner->GetGroup())
@@ -2297,6 +2524,7 @@ public:
     void OnShutdown() override
     {
         UpdateLfgFillers(false);
+        UpdatePvpFillers(false);
         std::vector<ObjectGuid> owners;
         {
             std::lock_guard<std::mutex> lock(g_legionBotsMutex);

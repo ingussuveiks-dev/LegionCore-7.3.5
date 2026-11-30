@@ -1,8 +1,10 @@
 #include <unordered_set>
+#include <boost/container/static_vector.hpp>
 #include "DB2LoadInfo.h"
 #include "DB2Store.h"
 #include "LegionBotEquipment.h"
 #include "LFGMgr.h"
+#include "BattlegroundQueue.h"
 #include <cassert>
 #include <iostream>
 
@@ -112,7 +114,22 @@ int main(int argc, char** argv)
     roster.at(ObjectGuid::Create<HighGuid::Player>(5)) = lfg::PLAYER_ROLE_HEALER;
     attempts = 0;
     assert(!lfg::LFGMgr::CheckGroupRoles(roster, roleData, attempts));
+
+    ObjectGuid const requester = ObjectGuid::Create<HighGuid::Player>(1);
+    ObjectGuid const bot = ObjectGuid::Create<HighGuid::Player>(2);
+    PlayerQueueInfo playerEntry = {};
+    GroupQueueInfo managed = {};
+    managed.Players.emplace(bot, &playerEntry);
+    managed.FillerRequester = requester;
+    BattlegroundQueue::SelectionPool replacement;
+    assert(replacement.AddGroup(&managed, 2, false));
+    assert(replacement.GetPlayerCount() == 0);
+    assert(replacement.AddGroup(&managed, 2));
+    assert(replacement.GetPlayerCount() == 1);
+    BattlegroundQueue empty;
+    assert(!empty.AttachFillerRequester(bot, requester));
     std::cout << "PASS native Legion item data and temporary item save/trade guards\n";
     std::cout << "PASS native Dungeon Finder role assignment for a partial/fill roster\n";
     std::cout << "PASS all 36 Legion artifact specializations and native paired-item slots\n";
+    std::cout << "PASS native PvP initial selection, backfill exclusion and missing requester guard\n";
 }

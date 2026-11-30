@@ -3530,5 +3530,9 @@ LegionBot.AccountId = 0
 LegionBot.Lfg.Enabled = 0
 LegionBot.Lfg.DelaySeconds = 15
 
+# Fill unranked battlegrounds and 2v2 skirmishes after a real player joins.
+LegionBot.Pvp.Enabled = 0
+LegionBot.Pvp.DelaySeconds = 20
+
 #
 ################################################################################################

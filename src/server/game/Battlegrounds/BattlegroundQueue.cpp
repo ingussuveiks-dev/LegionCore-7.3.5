@@ -154,8 +154,11 @@ bool BattlegroundQueue::CheckMMR::operator()(GroupQueueInfo* group)
     return group->MatchmakerRating <= _mmr - _diff || group->MatchmakerRating >= _mmr + _diff;
 }
 
-bool BattlegroundQueue::SelectionPool::AddGroup(GroupQueueInfo* ginfo, uint32 desiredCount)
+bool BattlegroundQueue::SelectionPool::AddGroup(GroupQueueInfo* ginfo, uint32 desiredCount, bool allowFillers)
 {
+    if (!allowFillers && ginfo->FillerRequester)
+        return PlayerCount < desiredCount;
+
     if (!ginfo->IsInvitedToBGInstanceGUID && desiredCount >= PlayerCount + ginfo->Players.size())
     {
         SelectedGroups.push_back(ginfo);
@@ -164,6 +167,45 @@ bool BattlegroundQueue::SelectionPool::AddGroup(GroupQueueInfo* ginfo, uint32 de
     }
 
     return PlayerCount < desiredCount;
+}
+
+bool BattlegroundQueue::AttachFillerRequester(ObjectGuid bot, ObjectGuid requester)
+{
+    auto const filler = _queuedPlayers.find(bot);
+    auto const owner = _queuedPlayers.find(requester);
+    if (filler == _queuedPlayers.end() || owner == _queuedPlayers.end() || filler->first == owner->first)
+        return false;
+
+    GroupQueueInfo* fillerGroup = filler->second.GroupInfo;
+    GroupQueueInfo const* ownerGroup = owner->second.GroupInfo;
+    if (!fillerGroup || !ownerGroup || fillerGroup == ownerGroup || fillerGroup->Players.size() != 1 ||
+        fillerGroup->IsRated || ownerGroup->IsRated || ownerGroup->FillerRequester || ownerGroup->IsInvitedToBGInstanceGUID ||
+        fillerGroup->IsInvitedToBGInstanceGUID || fillerGroup->BgTypeId != ownerGroup->BgTypeId ||
+        fillerGroup->JoinType != ownerGroup->JoinType)
+        return false;
+
+    fillerGroup->FillerRequester = requester;
+    return true;
+}
+
+bool BattlegroundQueue::SelectionHasFillerRequesters(uint32 minimumPerTeam) const
+{
+    GuidSet requesters;
+    GuidSet humans;
+    for (SelectionPool const& pool : m_SelectionPools)
+        for (GroupQueueInfo const* group : pool.SelectedGroups)
+            if (group->FillerRequester)
+                requesters.insert(group->FillerRequester);
+            else
+                for (auto const& player : group->Players)
+                    humans.insert(player.first);
+
+    if (requesters.empty())
+        return true;
+
+    return m_SelectionPools[TEAM_ALLIANCE].GetPlayerCount() >= minimumPerTeam &&
+        m_SelectionPools[TEAM_HORDE].GetPlayerCount() >= minimumPerTeam &&
+        std::includes(humans.begin(), humans.end(), requesters.begin(), requesters.end());
 }
 
 GroupQueueInfo* BattlegroundQueue::AddGroup(Player* leader, Group* grp, uint16 BgTypeId, PVPDifficultyEntry const* bracketEntry, uint8 JoinType, bool isRated, bool isPremade, WorldPackets::Battleground::IgnorMapInfo ignore, uint32 mmr, uint32 _team /*= 0*/)
@@ -512,13 +554,13 @@ void BattlegroundQueue::FillPlayersToBG(Battleground* bg, uint8 bracketID)
     std::list<GroupQueueInfo*>::const_iterator Ali_itr = _queuedGroups[bracketID][MS::Battlegrounds::QueueGroupTypes::NormalAlliance].begin();
     uint32 aliCount = _queuedGroups[bracketID][MS::Battlegrounds::QueueGroupTypes::NormalAlliance].size();
     uint32 aliIndex = 0;
-    for (; aliIndex < aliCount && m_SelectionPools[TEAM_ALLIANCE].AddGroup(*Ali_itr, aliFree); aliIndex++)
+    for (; aliIndex < aliCount && m_SelectionPools[TEAM_ALLIANCE].AddGroup(*Ali_itr, aliFree, false); aliIndex++)
         ++Ali_itr;
 
     std::list<GroupQueueInfo*>::const_iterator Horde_itr = _queuedGroups[bracketID][MS::Battlegrounds::QueueGroupTypes::NormalHorde].begin();
     uint32 hordeCount = _queuedGroups[bracketID][MS::Battlegrounds::QueueGroupTypes::NormalHorde].size();
     uint32 hordeIndex = 0;
-    for (; hordeIndex < hordeCount && m_SelectionPools[TEAM_HORDE].AddGroup(*Horde_itr, hordeFree); hordeIndex++)
+    for (; hordeIndex < hordeCount && m_SelectionPools[TEAM_HORDE].AddGroup(*Horde_itr, hordeFree, false); hordeIndex++)
         ++Horde_itr;
 
     if (sWorld->getIntConfig(CONFIG_BATTLEGROUND_INVITATION_TYPE) == 0)
@@ -532,7 +574,7 @@ void BattlegroundQueue::FillPlayersToBG(Battleground* bg, uint8 bracketID)
         {
             if (m_SelectionPools[TEAM_ALLIANCE].KickGroup(diffHorde - diffAli))
             {
-                for (; aliIndex < aliCount && m_SelectionPools[TEAM_ALLIANCE].AddGroup(*Ali_itr, aliFree >= diffHorde ? aliFree - diffHorde : 0); aliIndex++)
+                for (; aliIndex < aliCount && m_SelectionPools[TEAM_ALLIANCE].AddGroup(*Ali_itr, aliFree >= diffHorde ? aliFree - diffHorde : 0, false); aliIndex++)
                     ++Ali_itr;
             }
 
@@ -547,7 +589,7 @@ void BattlegroundQueue::FillPlayersToBG(Battleground* bg, uint8 bracketID)
         {
             if (m_SelectionPools[TEAM_HORDE].KickGroup(diffAli - diffHorde))
             {
-                for (; hordeIndex < hordeCount && m_SelectionPools[TEAM_HORDE].AddGroup(*Horde_itr, hordeFree >= diffAli ? hordeFree - diffAli : 0); hordeIndex++)
+                for (; hordeIndex < hordeCount && m_SelectionPools[TEAM_HORDE].AddGroup(*Horde_itr, hordeFree >= diffAli ? hordeFree - diffAli : 0, false); hordeIndex++)
                     ++Horde_itr;
             }
 
@@ -1213,7 +1255,7 @@ void BattlegroundQueue::BattlegroundQueueUpdate(uint32 /*diff*/, uint16 bgTypeId
 
     if (bg_template->IsBattleground() && !bg_template->IsRBG())
     {
-        if (CheckPremadeMatch(bracketID, MinPlayersPerTeam, MaxPlayersPerTeam))
+        if (CheckPremadeMatch(bracketID, MinPlayersPerTeam, MaxPlayersPerTeam) && SelectionHasFillerRequesters(MinPlayersPerTeam))
         {
             TC_LOG_DEBUG("bg.battleground", "BattlegroundQueue::Update - create battleground: %u", bgTypeId);
             Battleground* bg = sBattlegroundMgr->CreateNewBattleground(bgTypeId, bracketEntry, 0, isRated, GenerateRandomMap(bgTypeId));
@@ -1237,9 +1279,10 @@ void BattlegroundQueue::BattlegroundQueueUpdate(uint32 /*diff*/, uint16 bgTypeId
     if (!isRated)
     {
         bool isLfgBrawl = bg_template->IsBrawl() && sBattlegroundMgr->GetBrawlData().Type == MS::Battlegrounds::BrawlTypes::Lfg;
-        if ((isLfgBrawl && CheckSkirmishOrLFGBrawl(bracketID, false))
+        if (((isLfgBrawl && CheckSkirmishOrLFGBrawl(bracketID, false))
             || (!isLfgBrawl && !bg_template->IsArena() && CheckNormalMatch(bg_template, bracketID, MinPlayersPerTeam, MaxPlayersPerTeam))
             || (!isLfgBrawl && bg_template->IsArena() && CheckSkirmishOrLFGBrawl(bracketID)))
+            && SelectionHasFillerRequesters(MinPlayersPerTeam))
         {
             Battleground* bg = sBattlegroundMgr->CreateNewBattleground(bgTypeId, bracketEntry, joinType, false, GenerateRandomMap(bgTypeId));
             if (!bg)

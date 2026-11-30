@@ -48,6 +48,7 @@ struct GroupQueueInfo                                       // stores informatio
     bool  IsRated;                                          // rated
     uint8 index = 0;
     uint8 RoleSoloQ;
+    ObjectGuid FillerRequester;
 };
 
 class Battleground;
@@ -74,6 +75,7 @@ public:
     void RemovePlayerQueue(ObjectGuid guid, bool decreaseInvitedCount);
     bool IsPlayerInvited(ObjectGuid pl_guid, uint32 const bgInstanceGuid, uint32 const removeTime);
     bool GetPlayerGroupInfoData(ObjectGuid guid, GroupQueueInfo* ginfo);
+    bool AttachFillerRequester(ObjectGuid bot, ObjectGuid requester);
     void PlayerInvitedToBGUpdateAverageWaitTime(GroupQueueInfo* ginfo, uint8 bracketID);
     uint32 GetAverageQueueWaitTime(GroupQueueInfo* ginfo, uint8 bracketID) const;
 
@@ -82,7 +84,7 @@ public:
     public:
         SelectionPool();
         void Init();
-        bool AddGroup(GroupQueueInfo* ginfo, uint32 desiredCount);
+        bool AddGroup(GroupQueueInfo* ginfo, uint32 desiredCount, bool allowFillers = true);
         bool KickGroup(uint32 size);
         uint32 GetPlayerCount() const;
         std::list<GroupQueueInfo*> SelectedGroups;
@@ -114,6 +116,7 @@ public:
     void AddDelayedEvent(uint64 timeOffset, std::function<void()>&& function);
     void KillAllDelayedEvents();
 private:
+    bool SelectionHasFillerRequesters(uint32 minimumPerTeam) const;
 
     std::map<ObjectGuid, PlayerQueueInfo> _queuedPlayers;
     std::list<GroupQueueInfo*> _queuedGroups[MS::Battlegrounds::MaxBrackets][MS::Battlegrounds::QueueGroupTypes::Max];
