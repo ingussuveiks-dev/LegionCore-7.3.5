@@ -23,10 +23,15 @@ struct Collection
     uint32 NextQuest = 0;
     bool GatheringNode = false;
     ObjectGuid::LowType DeliveryReceiverSpawn = 0;
+    bool VerifyAbandonment = false;
 };
 
 Collection const Collections[] = {
     {24941, 51957, 15, 27894, 43, 38620, 92635, 202335, 0, 1, RACE_HUMAN, {202320, 202321, 202322, 202323, 202324, 202325}},
+    {25515, 54809, 10, 202956, 1691, 40475, 140228, 0, 25504, 1, RACE_HUMAN,
+        {202956, 202957, 202958, 202959, 202960, 202961}, 25532, false, 0, true},
+    {25516, 54809, 10, 202956, 1691, 40487, 140314, 0, 25505, 1, RACE_ORC,
+        {202956, 202957, 202958, 202959, 202960, 202961}, 25533, false, 0, true},
     {25767, 55971, 8, 29585, 1691, 40900, 142513, 0, 0, 1, RACE_HUMAN, {203214, 203215, 203216}},
     {26062, 56795, 8, 178104, 99, 3995, 143398, 0, 26061, 1, RACE_ORC, {178104, 178105, 178106}, 26067},
     {28325, 63432, 8, 35870, 43, 2391, 130315, 0, 0, 0, RACE_ORC, {207089, 207090}},
@@ -53,7 +58,7 @@ void LoadInputs()
     auto rows = WorldDatabase.Query(
 #include "NativeSharedQuestChest.inc"
     );
-    Require(rows && rows->GetRowCount() == 14, "The original collection quests and their adjacent steps are required");
+    Require(rows && rows->GetRowCount() == 20, "The original collection quests and their adjacent steps are required");
     auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
     quests.resize(28326);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
@@ -105,11 +110,11 @@ void LoadInputs()
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
-        "WHERE guid IN(91581,91351,92635,136177,142513,143398,130315,150491,150518) UNION ALL "
+        "WHERE guid IN(91581,91351,92635,136177,140228,140314,142513,143398,130315,150491,150518) UNION ALL "
         "SELECT * FROM legion_world.creature WHERE id=1815 AND map=0 AND zoneId=28 AND phaseMask=1");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE quest=24941");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(11208,24941,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(11208,25767,26062,26934,27189,27348,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(11208,24941,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(11208,25515,25516,25767,26062,26934,27189,27348,27413,28325)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid=1815");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
@@ -126,7 +131,7 @@ void LoadInputs()
     sSmartScriptMgr->LoadSmartAIFromDB();
     auto& lootTable = LootTemplates_Gameobject.*Access(LootTableNameTag{});
     auto const original = lootTable;
-    lootTable += " WHERE Entry IN(22355,22364,22367,27894,29585,31797,178104,35870)";
+    lootTable += " WHERE Entry IN(22355,22364,22367,27894,29585,31797,178104,35870,202956)";
     auto loaded = (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
     lootTable = original;
     Require(loaded >= 4, "The original shared loot entries were not loaded");
@@ -193,7 +198,7 @@ void Check(Collection const& collection)
     Map map(collection.MapId, 300, 0, DIFFICULTY_NONE);
     auto session = new WorldSession(0, "Shared quest chest test", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     LootPlayer player(session, map, collection.StartSpawn, {spawn->posX, spawn->posY, spawn->posZ, spawn->orientation});
-    player.SetLevel(collection.GatheringNode || collection.DeliveryReceiverSpawn ? 40 : 30);
+    player.SetLevel(40);
     player.SetRace(collection.Race);
     player.setFactionForRace(collection.Race);
     player.InitDisplayIds();
@@ -212,7 +217,7 @@ void Check(Collection const& collection)
     if (collection.PreviousQuest)
     {
         accept(collection.Quest);
-        Require(player.GetQuestStatus(collection.Quest) == QUEST_STATUS_NONE, "The preceding Stonetalon quest was bypassed");
+        Require(player.GetQuestStatus(collection.Quest) == QUEST_STATUS_NONE, "The original predecessor was bypassed");
         player.SetRewardedQuest(collection.PreviousQuest);
     }
     auto locations = WorldDatabase.PQuery("SELECT guid,id,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3 "
@@ -266,10 +271,13 @@ void Check(Collection const& collection)
     accept(collection.Quest);
     Require(player.GetQuestStatus(collection.Quest) == QUEST_STATUS_INCOMPLETE, "The actual quest accept packet failed");
     auto quest = sQuestDataStore->GetQuestTemplate(collection.Quest);
-    if (collection.GatheringNode || collection.DeliveryReceiverSpawn)
+    if (collection.GatheringNode || collection.DeliveryReceiverSpawn || collection.VerifyAbandonment)
     {
-        PlacedObject herb(map, locations->Fetch());
-        gather(herb, true);
+        do
+        {
+            PlacedObject source(map, locations->Fetch());
+            gather(source, true);
+        } while (!player.GetItemCount(collection.Item) && locations->NextRow());
         Require(player.GetItemCount(collection.Item) == 1, "The collection object must yield exactly one quest item");
         WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
         abandon.Entry = player.FindQuestSlot(collection.Quest);
@@ -299,7 +307,19 @@ void Check(Collection const& collection)
         WorldPackets::Quest::QuestGiverChooseReward packet{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
         packet.QuestID = questId;
         packet.QuestGiverGUID = receiver.GetGUID();
-        packet.ItemChoiceID = 0;
+        auto rewardQuest = sQuestDataStore->GetQuestTemplate(questId);
+        if (rewardQuest->m_rewChoiceItemsCount)
+            packet.ItemChoiceID = rewardQuest->RewardChoiceItemId[0];
+        else if (auto choices = sDB2Manager.GetQuestPackageItems(rewardQuest->PackageID))
+            for (auto choice : *choices)
+                if (player.CanSelectQuestPackageItem(choice))
+                {
+                    packet.ItemChoiceID = choice->ItemID;
+                    break;
+                }
+        if (!packet.ItemChoiceID)
+            if (auto fallback = sDB2Manager.GetQuestPackageItemsFallback(rewardQuest->PackageID); fallback && !fallback->empty())
+                packet.ItemChoiceID = fallback->front()->ItemID;
         session->HandleQuestGiverChooseReward(packet);
     };
     if (collection.EndObject)
