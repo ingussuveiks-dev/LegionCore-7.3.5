@@ -77,6 +77,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 26352; // Cozzle's Footlocker in Northern Stranglethorn.
     if (object.GetEntry() == 19022 && object.GetMapId() == 1 && object.GetZoneId() == 331 && object.GetDBTableGUIDLow() == 36093)
         return 26477; // Worn Chest in Ashenvale.
+    if (object.GetEntry() == 195111 && object.GetMapId() == 1 && object.GetZoneId() == 331 && object.GetDBTableGUIDLow() == 36593)
+        return 26478; // Oso's Chest in Ashenvale.
     return 0;
 }
 
