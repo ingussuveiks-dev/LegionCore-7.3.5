@@ -39,14 +39,14 @@ WHERE @aluneth_guide_original;
 -- before consuming the one-shot Reach the Librarium transition.
 INSERT INTO conditions
     (SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,ConditionTypeOrReference,ConditionTarget,
-     ConditionValue1,ConditionValue2,ConditionValue3,NegativeCondition,ErrorType,ErrorTextId,ScriptName,Comment)
-SELECT 22,28,106747,0,0,9,0,42011,0,0,0,0,0,'','Azuregos follows a player with the active Nexus Vault quest'
+     ConditionValue1,ConditionValue2,ConditionValue3,NegativeCondition,ErrorTextId,ScriptName,Comment)
+SELECT 22,28,106747,0,0,9,0,42011,0,0,0,0,'','Azuregos follows a player with the active Nexus Vault quest'
 WHERE @aluneth_guide_original
 UNION ALL
-SELECT 22,28,106747,0,0,44,1,1101,1,0,0,0,0,'','Azuregos waits during Seeking Answers in the Mage scenario'
+SELECT 22,28,106747,0,0,44,1,1101,1,0,0,0,'','Azuregos waits during Seeking Answers in the Mage scenario'
 WHERE @aluneth_guide_original
 UNION ALL
-SELECT 22,1,45396,0,0,29,1,106747,70,0,0,0,0,'','Librarium requires the Mage Azuregos receiver in native DATA range'
+SELECT 22,1,45396,0,0,29,1,106747,70,0,0,0,'','Librarium requires the Mage Azuregos receiver in native DATA range'
 WHERE @aluneth_guide_original;
 
 COMMIT;
