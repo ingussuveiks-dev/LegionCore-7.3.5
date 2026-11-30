@@ -14,6 +14,26 @@
 
 namespace LegionBotEquipment
 {
+    enum class Activity { OpenWorld, Dungeon, Instance, Keystone, PvP };
+
+    inline Activity ForDifficulty(Difficulty difficulty)
+    {
+        switch (difficulty)
+        {
+            case DIFFICULTY_NORMAL: return Activity::Dungeon;
+            case DIFFICULTY_HEROIC:
+            case DIFFICULTY_MYTHIC_DUNGEON:
+            case DIFFICULTY_NORMAL_RAID:
+            case DIFFICULTY_HEROIC_RAID:
+            case DIFFICULTY_MYTHIC_RAID:
+            case DIFFICULTY_LFR:
+            case DIFFICULTY_LFR_RAID:
+                return Activity::Instance;
+            case DIFFICULTY_MYTHIC_KEYSTONE: return Activity::Keystone;
+            default: return Activity::OpenWorld;
+        }
+    }
+
     inline void Clear(Player& bot)
     {
         for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
@@ -22,8 +42,19 @@ namespace LegionBotEquipment
                     bot.DestroyItem(INVENTORY_SLOT_BAG_0, slot, true);
     }
 
-    inline uint32 ItemLevelCap(uint8 level)
+    inline uint32 ItemLevelCap(uint8 level, Activity activity = Activity::OpenWorld)
     {
+        if (level >= 110)
+        {
+            switch (activity)
+            {
+                case Activity::Dungeon: return 850;
+                case Activity::Instance: return 925;
+                case Activity::Keystone: return 955;
+                case Activity::PvP: return 900;
+                default: return 835;
+            }
+        }
         if (level <= 60)
             return level * 2 + 6;
         if (level <= 80)
@@ -32,7 +63,7 @@ namespace LegionBotEquipment
             return level * 5;
         if (level <= 100)
             return 450 + (level - 90) * 23;
-        return 680 + (level - 100) * 23;
+        return 680 + (level - 100) * 13;
     }
 
     inline uint8 ArmorType(uint8 playerClass)
@@ -121,12 +152,71 @@ namespace LegionBotEquipment
         }
     }
 
-    inline void Equip(Player& bot)
+    inline uint8 ArtifactParentSlot(InventoryType type)
     {
+        return type == INVTYPE_SHIELD || type == INVTYPE_HOLDABLE || type == INVTYPE_WEAPONOFFHAND
+            ? EQUIPMENT_SLOT_OFFHAND : EQUIPMENT_SLOT_MAINHAND;
+    }
+
+    inline bool EquipArtifact(Player& bot, uint32 spec)
+    {
+        if (bot.GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) ||
+            bot.GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+            return false;
+
+        for (ItemSparseEntry const* row : sItemSparseStore)
+        {
+            if (!row->ArtifactID || row->OverallQualityID != ITEM_QUALITY_ARTIFACT || sDB2Manager.IsChildItem(row->ID))
+                continue;
+
+            auto const* artifact = sArtifactStore.LookupEntry(row->ArtifactID);
+            auto const* proto = sObjectMgr->GetItemTemplate(row->ID);
+            if (!artifact || artifact->ChrSpecializationID != spec || !proto)
+                continue;
+
+            std::unique_ptr<Item> parent(Item::CreateItem(row->ID, 1, &bot));
+            uint8 const parentSlot = ArtifactParentSlot(proto->GetInventoryType());
+            uint16 parentDest = 0;
+            if (!parent || bot.CanEquipItem(parentSlot, parentDest, parent.get(), false) != EQUIP_ERR_OK)
+                continue;
+
+            auto const* pair = sDB2Manager.GetItemChildEquipment(row->ID);
+            std::unique_ptr<Item> child;
+            if (pair)
+            {
+                uint8 const otherSlot = parentSlot == EQUIPMENT_SLOT_OFFHAND ? EQUIPMENT_SLOT_MAINHAND : EQUIPMENT_SLOT_OFFHAND;
+                if (pair->ChildItemEquipSlot != otherSlot || !sObjectMgr->GetItemTemplate(pair->ChildItemID))
+                    continue;
+                child.reset(Item::CreateItem(pair->ChildItemID, 1, &bot));
+                if (!child)
+                    continue;
+
+                child->MarkTemporaryBotEquipment();
+                child->SetGuidValue(ITEM_FIELD_CREATOR, parent->GetGUID());
+                child->SetFlag(ITEM_FIELD_DYNAMIC_FLAGS, ITEM_FLAG_CHILD);
+                parent->SetChildItem(child->GetGUID());
+                child->CopyArtifactDataFromParent(parent.get());
+            }
+
+            parent->MarkTemporaryBotEquipment();
+            bot.EquipItem(parentDest, parent.release(), true);
+            if (child)
+                bot.EquipItem((INVENTORY_SLOT_BAG_0 << 8) | pair->ChildItemEquipSlot, child.release(), true);
+            return true;
+        }
+        return false;
+    }
+
+    inline bool Equip(Player& bot, Activity activity = Activity::OpenWorld)
+    {
+        if (!bot.IsAlive() || bot.isInCombat() || bot.IsNonMeleeSpellCast(false))
+            return false;
+
         Clear(bot);
 
         uint32 const spec = bot.GetSpecializationId() ? bot.GetSpecializationId() : bot.GetDefaultSpecId();
         uint8 const level = bot.getLevel();
+        uint32 const cap = ItemLevelCap(level, activity);
         WeaponStyle const style = Style(spec);
         static std::array<std::vector<ItemTemplate const*>, MAX_INVTYPE> const catalog = []
         {
@@ -135,8 +225,9 @@ namespace LegionBotEquipment
                 if (ItemTemplate const* item = sObjectMgr->GetItemTemplate(sparse->ID))
                     if (item->GetInventoryType() > INVTYPE_NON_EQUIP && item->GetInventoryType() < MAX_INVTYPE &&
                         (item->GetClass() == ITEM_CLASS_ARMOR || item->GetClass() == ITEM_CLASS_WEAPON) &&
-                        !item->GetArtifactID() && !item->GetDurationInInventory() && !sparse->MaxCount &&
-                        !sparse->ScalingStatDistributionID && item->GetQuality() <= ITEM_QUALITY_EPIC &&
+                        !item->GetArtifactID() && !item->GetDurationInInventory() &&
+                        ((!sparse->MaxCount && item->GetQuality() <= ITEM_QUALITY_EPIC) || item->IsLegionLegendary()) &&
+                        !sparse->ScalingStatDistributionID &&
                         !(item->GetFlags2() & (ITEM_FLAG2_INTERNAL_ITEM | ITEM_FLAG2_DELETE_ON_LOGIN)) &&
                         !(item->GetFlags3() & ITEM_FLAG3_PVP_TOURNAMENT_GEAR))
                         entries[item->GetInventoryType()].push_back(item);
@@ -149,10 +240,10 @@ namespace LegionBotEquipment
             return entries;
         }();
 
-        auto equipSlot = [&](uint8 slot, std::initializer_list<InventoryType> types, bool matchingArmor)
+        auto equipSlot = [&](uint8 slot, std::initializer_list<InventoryType> types, bool matchingArmor, bool legendary = false)
         {
             if (bot.GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
-                return;
+                return false;
 
             std::vector<ItemTemplate const*> choices;
             for (InventoryType type : types)
@@ -160,9 +251,10 @@ namespace LegionBotEquipment
                 size_t const typeStart = choices.size();
                 for (ItemTemplate const* item : catalog[type])
                 {
-                    if ((matchingArmor && item->GetSubClass() != ArmorType(bot.getClass())) ||
+                    if (item->IsLegionLegendary() != legendary ||
+                        (matchingArmor && item->GetSubClass() != ArmorType(bot.getClass())) ||
                         (slot >= EQUIPMENT_SLOT_MAINHAND && !WeaponFits(*item, style, slot == EQUIPMENT_SLOT_OFFHAND)) ||
-                        item->GetBaseItemLevel() > ItemLevelCap(level) || item->GetBaseRequiredLevel() > level ||
+                        (!legendary && item->GetBaseItemLevel() > cap) || item->GetBaseRequiredLevel() > level ||
                         (level > 100 && item->GetExpansion() != EXPANSION_LEGION) ||
                         !item->IsUsableBySpecialization(spec, level, false) ||
                         bot.CanUseItem(item) != EQUIP_ERR_OK)
@@ -185,10 +277,31 @@ namespace LegionBotEquipment
                 {
                     item->MarkTemporaryBotEquipment();
                     bot.EquipItem(dest, item.release(), true);
-                    return;
+                    return true;
                 }
             }
+            return false;
         };
+
+        if (level >= 110 && activity == Activity::Keystone)
+        {
+            unsigned legendaryCount = 0;
+            for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+                if (Item* item = bot.GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                    legendaryCount += item->GetTemplate()->IsLegionLegendary();
+
+            // The native unique-equipped checks still apply on realms with stricter limits.
+            if (legendaryCount < 2 && equipSlot(EQUIPMENT_SLOT_FINGER1, { INVTYPE_FINGER }, false, true))
+                ++legendaryCount;
+            if (legendaryCount < 2 && equipSlot(EQUIPMENT_SLOT_NECK, { INVTYPE_NECK }, false, true))
+                ++legendaryCount;
+            if (legendaryCount < 2 && equipSlot(EQUIPMENT_SLOT_WAIST, { INVTYPE_WAIST }, true, true))
+                ++legendaryCount;
+            if (legendaryCount < 2)
+                equipSlot(EQUIPMENT_SLOT_BACK, { INVTYPE_CLOAK }, false, true);
+
+            EquipArtifact(bot, spec);
+        }
 
         equipSlot(EQUIPMENT_SLOT_HEAD, { INVTYPE_HEAD }, true);
         equipSlot(EQUIPMENT_SLOT_NECK, { INVTYPE_NECK }, false);
@@ -208,6 +321,8 @@ namespace LegionBotEquipment
             INVTYPE_RANGED, INVTYPE_RANGEDRIGHT }, false);
         equipSlot(EQUIPMENT_SLOT_OFFHAND, { INVTYPE_WEAPON, INVTYPE_WEAPONOFFHAND, INVTYPE_2HWEAPON,
             INVTYPE_SHIELD, INVTYPE_HOLDABLE }, false);
+        bot.UpdateItemLevels();
+        return true;
     }
 }
 

@@ -23744,7 +23744,8 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     _LoadChallengeKey(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_CHALLENGE_KEY));
     _LoadAccountProgress(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_ACCOUNT_PROGRESS));
 
-    _LoadInventory(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOADINVENTORY), holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_ARTIFACTS), time_diff);
+    if (!GetSession()->IsServerControlledPlayer())
+        _LoadInventory(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOADINVENTORY), holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_ARTIFACTS), time_diff);
     _LoadNotInventory(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOADNOTINVENTORY), time_diff);
 
     // Match inventory to a fresh prison restart only after items are loaded.
@@ -26799,6 +26800,9 @@ void Player::ResurectUsingRequestData()
 // fast save function for item/money cheating preventing - save only inventory and money state
 void Player::SaveInventoryAndGoldToDB(CharacterDatabaseTransaction& trans)
 {
+    if (GetSession()->IsServerControlledPlayer())
+        return;
+
     _SaveInventory(trans);
     _SaveCurrency(trans);
     SaveGoldToDB(trans);

@@ -24,7 +24,6 @@
 #include "LFGMgr.h"
 #include "LFGQueue.h"
 #include "Log.h"
-#include "LootMgr.h"
 #include "Map.h"
 #include "MapManager.h"
 #include "MovementPackets.h"
@@ -62,7 +61,7 @@ namespace
     std::map<ObjectGuid, WorldSessionPtr> g_legionBotSessions;   // keeps bot sessions alive without registering them in the world session loop
     std::map<ObjectGuid, uint8> g_legionBotRoles;                // bot guid -> role
     std::set<ObjectGuid> g_legionBotFillers;
-    std::map<ObjectGuid, ObjectGuid> g_legionBotLastTarget;      // bot guid -> last attacked creature (for looting)
+    std::map<ObjectGuid, LegionBotEquipment::Activity> g_legionBotGearActivity;
     std::map<ObjectGuid, uint8> g_legionBotLfgState;             // bot guid -> last seen LFG state (debug)
     std::map<ObjectGuid, uint32> g_legionBotLastCast;            // bot guid -> last attempted spell
     std::map<ObjectGuid, uint32> g_legionBotLastCastTime;        // bot guid -> ms of last cast attempt
@@ -155,7 +154,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         g_legionBotSessions.erase(botGuid);
         g_legionBotRoles.erase(botGuid);
         g_legionBotFillers.erase(botGuid);
-        g_legionBotLastTarget.erase(botGuid);
+        g_legionBotGearActivity.erase(botGuid);
         g_legionBotLastCast.erase(botGuid);
         g_legionBotLastCastTime.erase(botGuid);
         g_legionBotSlot.erase(botGuid);
@@ -175,6 +174,32 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
     {
         std::lock_guard<std::mutex> lock(g_legionBotsMutex);
         return g_legionBotFillers.count(botGuid) != 0;
+    }
+
+    LegionBotEquipment::Activity ActivityForMap(Map const* map)
+    {
+        if (map->IsBattlegroundOrArena())
+            return LegionBotEquipment::Activity::PvP;
+        if (map->IsDungeonOrRaid())
+            return LegionBotEquipment::ForDifficulty(map->GetDifficultyID());
+        return LegionBotEquipment::Activity::OpenWorld;
+    }
+
+    void EquipForActivity(Player& bot, LegionBotEquipment::Activity activity, bool force = false)
+    {
+        if (!force)
+        {
+            std::lock_guard<std::mutex> lock(g_legionBotsMutex);
+            auto const it = g_legionBotGearActivity.find(bot.GetGUID());
+            if (it != g_legionBotGearActivity.end() && it->second == activity)
+                return;
+        }
+
+        if (LegionBotEquipment::Equip(bot, activity))
+        {
+            std::lock_guard<std::mutex> lock(g_legionBotsMutex);
+            g_legionBotGearActivity[bot.GetGUID()] = activity;
+        }
     }
 
     // Formation offsets: distance behind the owner + lateral spread (radians).
@@ -798,49 +823,6 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         return best;
     }
 
-    // Loot the bot's last kill
-    void BotTryLoot(Player* bot)
-    {
-        if (!bot || bot->isInCombat())
-            return;
-
-        ObjectGuid corpseGuid;
-        {
-            std::lock_guard<std::mutex> lock(g_legionBotsMutex);
-            auto itr = g_legionBotLastTarget.find(bot->GetGUID());
-            if (itr != g_legionBotLastTarget.end())
-                corpseGuid = itr->second;
-        }
-
-        if (corpseGuid.IsEmpty())
-            return;
-
-        Creature* corpse = ObjectAccessor::GetCreature(*bot, corpseGuid);
-        if (!corpse || !corpse->isDead() || corpse->loot.isLooted() ||
-            !corpse->HasFlag(OBJECT_FIELD_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE) ||
-            !bot->IsWithinDistInMap(corpse, 15.0f))
-            return;
-
-        bot->SendLoot(corpse->GetGUID(), LOOT_CORPSE);
-
-        Loot& loot = corpse->loot;
-        for (uint8 i = 0; i < loot.items.size(); ++i)
-            if (!loot.items[i].is_looted)
-                bot->StoreLootItem(i, &loot);
-
-        if (loot.gold)
-        {
-            bot->ModifyMoney(loot.gold);
-            loot.gold = 0;
-        }
-
-        if (bot->GetSession())
-            bot->GetSession()->DoLootRelease(corpse->GetGUID());
-
-        std::lock_guard<std::mutex> lock(g_legionBotsMutex);
-        g_legionBotLastTarget.erase(bot->GetGUID());
-    }
-
     // Fully remove a bot player from the world without relying on session update ticks
     void DestroyBotPlayer(ObjectGuid botGuid, WorldSessionPtr session)
     {
@@ -1117,7 +1099,7 @@ void LegionBot_LevelCommand(Player* owner, std::string const& arg, ChatHandler* 
         {
             bot->GiveLevel(target);
             LearnBotSpells(bot);
-            LegionBotEquipment::Equip(*bot);
+            EquipForActivity(*bot, ActivityForMap(bot->GetMap()), true);
         }
         LearnBotTalents(bot);
     }
@@ -1134,7 +1116,7 @@ void LegionBot_AutogearTeam(Player* owner, ChatHandler* handler)
         Player* bot = ObjectAccessor::FindPlayer(botGuid);
         if (!bot || !bot->IsInWorld())
             continue;
-        LegionBotEquipment::Equip(*bot);
+        EquipForActivity(*bot, ActivityForMap(bot->GetMap()), true);
         ++count;
     }
 
@@ -1293,7 +1275,8 @@ void LegionBot_ComeCommand(Player* owner, ChatHandler* handler)
     handler->PSendSysMessage("|cff33ff99LegionBot:|r %u bot(s) called to you.", count);
 }
 
-static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHandler* handler, uint8 role, bool automatic)
+static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHandler* handler, uint8 role, bool automatic,
+    LegionBotEquipment::Activity activity = LegionBotEquipment::Activity::OpenWorld)
 {
     // Sanitize the name (character names are alphanumeric only) to keep the query safe
     std::string safeName;
@@ -1476,8 +1459,7 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
     bot->LearnSpecializationSpells();
     LearnBotSpells(bot);
     LearnBotTalents(bot);
-    LegionBotEquipment::Equip(*bot);
-    bot->UpdateItemLevels();
+    EquipForActivity(*bot, automatic ? activity : ActivityForMap(bot->GetMap()), true);
 
     TC_LOG_INFO("scripts.custom.legionbot", "PlayerBot: %s (guid %u) entered world map %u inst %u pos %.1f %.1f %.1f (inWorld=%d canContact=%d)",
         safeName.c_str(), lowGuid, bot->GetMapId(), bot->GetInstanceId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
@@ -1706,7 +1688,7 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
                 {
                     bot->GiveLevel(target);
                     LearnBotSpells(bot);
-                    LegionBotEquipment::Equip(*bot);
+                    EquipForActivity(*bot, ActivityForMap(bot->GetMap()), true);
                 }
                 LearnBotTalents(bot);
             }
@@ -1734,6 +1716,9 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
             }
             continue;
         }
+
+        if (bot->GetMap() == player->GetMap())
+            EquipForActivity(*bot, ActivityForMap(bot->GetMap()));
 
         TraceActorAction(bot, "state", 0, bot->getVictim(), bot->isInCombat() ? 1 : 0,
             "heartbeat", 5000);
@@ -1803,10 +1788,6 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
                     bot->GetMotionMaster()->MovePoint(0, formPos.m_positionX, formPos.m_positionY, formPos.m_positionZ, false);
             }
         }
-
-        // Loot corpses while out of combat
-        if (!IsQueueFiller(botGuid) && !player->isInCombat() && !bot->isInCombat())
-            BotTryLoot(bot);
 
         // LFG: automatically answer role checks and accept dungeon-ready proposals
         if (Group* lfgGroup = bot->GetGroup())
@@ -2061,13 +2042,6 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
             if (role == LB_ROLE_TANK && !settings.playerTank)
                 target->AddThreat(bot, 120.0f);
 
-                // Remember the creature for looting once it dies
-                if (target->GetTypeId() == TYPEID_UNIT)
-                {
-                    std::lock_guard<std::mutex> lock(g_legionBotsMutex);
-                    g_legionBotLastTarget[bot->GetGUID()] = target->GetGUID();
-                }
-
                 // Class attack abilities
                 if (!TryInterrupt(bot, target))
                     CastClassAbilities(bot, target, (role != LB_ROLE_HEALER) || healerCanDps);
@@ -2263,7 +2237,8 @@ namespace
 
             uint8 const botRole = role == lfg::PLAYER_ROLE_TANK ? LB_ROLE_TANK :
                 (role == lfg::PLAYER_ROLE_HEALER ? LB_ROLE_HEALER : LB_ROLE_DPS);
-            Player* bot = LoadLegionBot(&owner, row[1].GetString(), nullptr, botRole, true);
+            Player* bot = LoadLegionBot(&owner, row[1].GetString(), nullptr, botRole, true,
+                LegionBotEquipment::ForDifficulty(Difficulty(dungeon->difficulty)));
             if (!bot)
                 continue;
 

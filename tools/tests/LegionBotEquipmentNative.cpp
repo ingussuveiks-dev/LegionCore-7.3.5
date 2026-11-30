@@ -13,15 +13,29 @@ int main(int argc, char** argv)
 
     DB2Storage<ItemEntry> items("Item.db2", ItemLoadInfo::Instance());
     DB2Storage<ItemSparseEntry> sparse("ItemSparse.db2", ItemSparseLoadInfo::Instance());
+    DB2Storage<ArtifactEntry> artifacts("Artifact.db2", ArtifactLoadInfo::Instance());
+    DB2Storage<ItemChildEquipmentEntry> pairs("ItemChildEquipment.db2", ItemChildEquipmentLoadInfo::Instance());
     assert(items.Load(argv[1], 0));
     assert(sparse.Load(argv[1], 0));
+    assert(artifacts.Load(argv[1], 0));
+    assert(pairs.Load(argv[1], 0));
+
+    std::set<uint32> children;
+    for (auto const* pair : pairs)
+        children.insert(pair->ChildItemID);
+    std::set<uint32> specifications;
 
     std::array<unsigned, 7> weaponCounts = {};
     for (ItemSparseEntry const* row : sparse)
     {
         ItemEntry const* basic = items.LookupEntry(row->ID);
+        if (basic && row->OverallQualityID == ITEM_QUALITY_ARTIFACT &&
+            row->ArtifactID && !children.count(row->ID))
+            if (auto const* artifact = artifacts.LookupEntry(row->ArtifactID))
+                if (artifact->ChrSpecializationID)
+                    specifications.insert(artifact->ChrSpecializationID);
         if (!basic || row->ExpansionID != EXPANSION_LEGION || row->ArtifactID || row->RequiredLevel > 110 ||
-            row->ItemLevel > ItemLevelCap(110) || row->OverallQualityID > ITEM_QUALITY_EPIC)
+            row->ItemLevel > ItemLevelCap(110, Activity::Keystone) || row->OverallQualityID > ITEM_QUALITY_EPIC)
             continue;
 
         ItemTemplate candidate = {};
@@ -37,12 +51,33 @@ int main(int argc, char** argv)
     }
     for (unsigned count : weaponCounts)
         assert(count > 5);
+    for (auto const* artifact : artifacts)
+        if (artifact->ChrSpecializationID && !specifications.count(artifact->ChrSpecializationID))
+            std::cerr << "Artifact " << unsigned(artifact->ID) << " missing for spec " << artifact->ChrSpecializationID << '\n';
+    assert(specifications.size() == 36);
+    for (auto const* pair : pairs)
+    {
+        ItemSparseEntry const* parent = sparse.LookupEntry(pair->ItemID);
+        if (!parent || !parent->ArtifactID)
+            continue;
+        assert(sparse.LookupEntry(pair->ChildItemID));
+        ItemEntry const* parentItem = items.LookupEntry(pair->ItemID);
+        assert(parentItem);
+        uint8 const parentSlot = ArtifactParentSlot(InventoryType(parentItem->InventoryType));
+        assert(pair->ChildItemEquipSlot == (parentSlot == EQUIPMENT_SLOT_MAINHAND ? EQUIPMENT_SLOT_OFFHAND : EQUIPMENT_SLOT_MAINHAND));
+    }
 
     assert(ArmorType(CLASS_HUNTER) == ITEM_SUBCLASS_ARMOR_MAIL);
     assert(ArmorType(CLASS_DEMON_HUNTER) == ITEM_SUBCLASS_ARMOR_LEATHER);
     assert(ArmorType(CLASS_PALADIN) == ITEM_SUBCLASS_ARMOR_PLATE);
     assert(ArmorType(CLASS_MAGE) == ITEM_SUBCLASS_ARMOR_CLOTH);
     assert(ItemLevelCap(1) < ItemLevelCap(100) && ItemLevelCap(100) < ItemLevelCap(110));
+    assert(ForDifficulty(DIFFICULTY_NORMAL) == Activity::Dungeon);
+    assert(ForDifficulty(DIFFICULTY_HEROIC) == Activity::Instance);
+    assert(ForDifficulty(DIFFICULTY_LFR_RAID) == Activity::Instance);
+    assert(ForDifficulty(DIFFICULTY_MYTHIC_KEYSTONE) == Activity::Keystone);
+    assert(ItemLevelCap(110, Activity::Dungeon) < ItemLevelCap(110, Activity::Instance));
+    assert(ItemLevelCap(110, Activity::Instance) < ItemLevelCap(110, Activity::Keystone));
 
     Item permanent;
     Item temporary;
@@ -79,4 +114,5 @@ int main(int argc, char** argv)
     assert(!lfg::LFGMgr::CheckGroupRoles(roster, roleData, attempts));
     std::cout << "PASS native Legion item data and temporary item save/trade guards\n";
     std::cout << "PASS native Dungeon Finder role assignment for a partial/fill roster\n";
+    std::cout << "PASS all 36 Legion artifact specializations and native paired-item slots\n";
 }
