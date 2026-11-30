@@ -35,6 +35,7 @@
 #include "OutdoorPvPMgr.h"
 #include "Player.h"
 #include "PlayerDefines.h"
+#include "PirateAccuracy.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -7098,6 +7099,27 @@ bool AuraEffect::AuraCostPower(Unit* caster) const
 
 void AuraEffect::HandlePeriodicDummyAuraTick(Unit* target, Unit* caster, SpellEffIndex /*effIndex*/) const
 {
+    if (GetId() == PirateAccuracy::SailRide && target->GetEntry() == PirateAccuracy::PersonalBoat)
+    {
+        Player* sailor = caster ? caster->ToPlayer() : nullptr;
+        auto boat = target->ToTempSummon();
+        if (!sailor || !boat || !boat->IsInWorld() || sailor->GetVehicleBase() != boat ||
+            boat->GetSummonerGUID() != sailor->GetGUID() || boat->GetMapId() != PirateAccuracy::MapId)
+            return;
+
+        Position shore = boat->GetPosition();
+        float const x = shore.GetPositionX(), y = shore.GetPositionY(), z = shore.GetPositionZ();
+        float const ground = boat->GetHeight(x, y, z + 1.0f, true, 3.0f);
+        LiquidData water;
+        ZLiquidStatus const liquid = boat->GetMap()->getLiquidStatus(x, y, z, MAP_LIQUID_TYPE_WATER | MAP_LIQUID_TYPE_OCEAN, &water);
+        if (std::abs(ground - z) < 1.5f && (liquid == LIQUID_MAP_NO_WATER || ground > water.level + 0.6f))
+        {
+            shore.m_positionZ = ground;
+            sailor->ExitVehicle(&shore);
+        }
+        return;
+    }
+
     uint32 trigger_spell_id = m_spellInfo->GetEffect(m_effIndex, m_diffMode)->TriggerSpell;
 
     switch (GetSpellInfo()->ClassOptions.SpellClassSet)

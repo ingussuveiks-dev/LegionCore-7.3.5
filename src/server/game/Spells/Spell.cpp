@@ -7728,6 +7728,15 @@ SpellCastResult Spell::CheckCast(bool strict)
             return locRes;
     }
 
+    if (m_spellInfo->Id == PirateAccuracy::Sail)
+    {
+        Player const* sailor = m_caster->ToPlayer();
+        if (!sailor || !m_CastItem || m_CastItem->GetEntry() != PirateAccuracy::RiverBoatItem)
+            return SPELL_FAILED_BAD_TARGETS;
+        if (!PirateAccuracy::CanLaunchPersonalBoat(*sailor))
+            return SPELL_FAILED_NOT_HERE;
+    }
+
     // not let players cast spells at mount (and let do it to creatures)
     if (m_caster->IsMounted() && m_caster->IsPlayer() && !(_triggeredCastFlags & TRIGGERED_IGNORE_CASTER_MOUNTED_OR_ON_VEHICLE) &&
         !m_spellInfo->IsPassive() && !m_spellInfo->HasAttribute(SPELL_ATTR0_CASTABLE_WHILE_MOUNTED) && !m_caster->HasFlag(UNIT_FIELD_FLAGS_3, UNIT_FLAG3_NOT_CHECK_MOUNT))

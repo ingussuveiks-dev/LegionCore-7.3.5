@@ -2,6 +2,7 @@
 #define PIRATE_ACCURACY_H
 
 #include "Creature.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "TemporarySummon.h"
@@ -10,12 +11,19 @@
 namespace PirateAccuracy
 {
 constexpr uint32 MapId = 1;
+constexpr uint32 Zone = 400;
 constexpr uint32 Dock = 5041;
+constexpr uint32 Holdfast = 5028;
 constexpr uint32 Boat = 40663;
 constexpr uint32 FrostCannon = 40743;
 constexpr uint32 FireCannon = 40745;
 constexpr uint32 Fire = 203009;
 constexpr uint32 Rowboat = 40707;
+constexpr uint32 HoldfastCannon = 40869;
+constexpr uint32 PersonalBoat = 40854;
+constexpr uint32 RiverBoatItem = 55121;
+constexpr uint32 Sail = 76203;
+constexpr uint32 SailRide = 76204;
 constexpr uint32 RequiredFires = 15;
 constexpr uint32 RequiredRowboats = 15;
 constexpr uint32 Launch = 75859;
@@ -39,12 +47,13 @@ struct Guide
     uint32 Quest;
     uint32 Circle;
     uint32 Retry;
+    uint32 Quiet;
 };
 
 inline Guide const& GetGuide(Player const& player)
 {
-    static constexpr Guide AllianceGuide{40726, 140413, 11428, 25532, 25542, 25561};
-    static constexpr Guide HordeGuide{40727, 140406, 11427, 25533, 25543, 25562};
+    static constexpr Guide AllianceGuide{40726, 140413, 11428, 25532, 25542, 25561, 25585};
+    static constexpr Guide HordeGuide{40727, 140406, 11427, 25533, 25543, 25562, 25586};
     return player.GetTeam() == ALLIANCE ? AllianceGuide : HordeGuide;
 }
 
@@ -61,6 +70,15 @@ inline bool CanBoard(Player const& player)
 {
     return player.IsInWorld() && player.IsAlive() && !player.IsSpectator() && !player.GetVehicle() &&
         !player.IsBeingTeleported() && !player.isInCombat() && player.GetMapId() == MapId;
+}
+
+inline bool CanLaunchPersonalBoat(Player const& player)
+{
+    if (!CanBoard(player) || player.GetZoneId() != Zone)
+        return false;
+    ZLiquidStatus const liquid = player.GetMap()->getLiquidStatus(player.GetPositionX(), player.GetPositionY(),
+        player.GetPositionZ(), MAP_LIQUID_TYPE_WATER | MAP_LIQUID_TYPE_OCEAN);
+    return liquid & (LIQUID_MAP_WATER_WALK | LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER);
 }
 
 inline bool CanLaunch(Player const& player, Creature const& creature)
@@ -133,6 +151,15 @@ inline bool IsOwnRowboat(Unit const& rowboat, Unit const& boat)
     return rowboat.GetEntry() == Rowboat && summon && summon->GetSummonerGUID() == boat.GetGUID() &&
         rowboat.HasQuestObjectScope() && !rowboat.IsQuestObjectExpired() &&
         rowboat.GetQuestObjectScope().lock() == boat.GetQuestObjectScope().lock();
+}
+
+inline bool CanSabotage(Player const* player, Creature const& cannon)
+{
+    return player && player->IsInWorld() && player->IsAlive() && !player->IsSpectator() &&
+        !player->IsBeingTeleported() && !player->GetVehicle() && cannon.IsAlive() &&
+        cannon.GetDBTableGUIDLow() && player->GetQuestStatus(GetGuide(*player).Quiet) == QUEST_STATUS_INCOMPLETE &&
+        player->InSamePhase(&cannon) && player->IsWithinDistInMap(&cannon, INTERACTION_DISTANCE) &&
+        player->IsWithinLOSInMap(&cannon);
 }
 }
 

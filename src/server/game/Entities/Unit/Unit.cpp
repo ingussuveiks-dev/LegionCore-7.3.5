@@ -24413,6 +24413,12 @@ void Unit::JumpTo(WorldObject* obj, float speedZ)
 
 bool Unit::HandleSpellClick(Unit* clicker, int8 seatId)
 {
+    if (GetEntry() == PirateAccuracy::HoldfastCannon && GetMapId() == PirateAccuracy::MapId &&
+        GetAreaId() == PirateAccuracy::Holdfast)
+        if (Creature const* cannon = ToCreature(); !cannon || seatId >= 0 ||
+            !PirateAccuracy::CanSabotage(clicker->ToPlayer(), *cannon))
+            return false;
+
     if (GetEntry() == RunawayShredder::Source && GetMapId() == RunawayShredder::Map && GetZoneId() == RunawayShredder::Zone &&
         (seatId >= 0 || !RunawayShredder::CanReprogram(clicker->ToPlayer(), ToCreature())))
         return false;
@@ -24525,6 +24531,17 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
         return;
 
     Unit* base = vehicle->GetBase();
+    if (base->GetEntry() == PirateAccuracy::PersonalBoat && base->GetMapId() == PirateAccuracy::MapId &&
+        base->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == PirateAccuracy::Sail)
+    {
+        TempSummon const* personalBoat = base->ToTempSummon();
+        if (!IsPlayer() || !personalBoat || personalBoat->GetSummonerGUID() != GetGUID() || (seatId != 0 && seatId != -1))
+        {
+            base->RemoveAura(const_cast<AuraApplication*>(aurApp));
+            return;
+        }
+    }
+
     if (PirateAccuracy::IsQuestVehicle(*base))
     {
         auto scope = base->GetQuestObjectScope().lock();

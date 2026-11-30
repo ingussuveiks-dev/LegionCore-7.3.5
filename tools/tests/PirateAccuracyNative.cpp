@@ -4,9 +4,11 @@
 #include "GossipData.h"
 #include "GossipDef.h"
 #include "MoveSpline.h"
+#include "MovementPackets.h"
 #include "NPCPackets.h"
 #include "PirateAccuracy.h"
 #include "QuestPackets.h"
+#include "SmartScriptMgr.h"
 #include "SpellPackets.h"
 #include "TemporarySummon.h"
 #include "VehiclePackets.h"
@@ -57,7 +59,7 @@ void LoadBoatInputs()
                 next->prevQuests.push_back(quest->Id);
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(140228,140314,140413,140406,250624)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(140228,140314,140413,140406,250624) OR id=40869");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN (25532,25533,25561,25562,25585,25586)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN (25542,25543,25561,25562,25585,25586)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(11427,11428)");
@@ -67,6 +69,7 @@ void LoadBoatInputs()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura=40663");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id IN (75859,75976,76161)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=13 AND SourceEntry=66728");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid=40869 AND source_type=0");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
@@ -85,6 +88,7 @@ void LoadBoatInputs()
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sConditionMgr->LoadConditions();
+    sSmartScriptMgr->LoadSmartAIFromDB();
 }
 
 Creature* Spawn(Map& map, uint32 entry, uint64 guid)
@@ -100,6 +104,14 @@ Creature* Spawn(Map& map, uint32 entry, uint64 guid)
 Creature* BoatFor(Player& player)
 {
     for (auto const& guid : *player.GetSummonList(PirateAccuracy::Boat))
+        if (auto boat = player.GetMap()->GetCreature(guid); boat && !boat->IsDespawn())
+            return boat;
+    return nullptr;
+}
+
+Creature* PersonalBoatFor(Player& player)
+{
+    for (auto const& guid : *player.GetSummonList(PirateAccuracy::PersonalBoat))
         if (auto boat = player.GetMap()->GetCreature(guid); boat && !boat->IsDespawn())
             return boat;
     return nullptr;
@@ -128,6 +140,8 @@ void Advance(LootPlayer& player, uint32 duration)
             }
             boat->Update(100);
         }
+        if (auto personal = PersonalBoatFor(player))
+            personal->Update(100);
         map.MoveAllCreaturesInMoveList();
         map.RemoveAllObjectsInRemoveList();
     }
@@ -204,6 +218,108 @@ void Accept(Player& player, Creature& giver, uint32 quest)
     request.QuestID = quest;
     request.QuestGiverGUID = giver.GetGUID();
     player.GetSession()->HandleQuestGiverAcceptQuest(request);
+}
+
+void UseRiverBoat(Player& player)
+{
+    Item* item = player.GetItemByEntry(PirateAccuracy::RiverBoatItem);
+    Require(item, "The rewarded River Boat was not present in carried inventory");
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.itemGUID = item->GetGUID();
+    use.bagIndex = item->GetBagSlot();
+    use.slot = item->GetSlot();
+    use.Cast.SpellID = PirateAccuracy::Sail;
+    use.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(1, PirateAccuracy::Sail,
+        sObjectMgr->GetGenerator<HighGuid::Cast>()->Generate(), SPELL_CAST_TYPE_NORMAL);
+    player.GetSession()->HandleUseItemOpcode(use);
+}
+
+void ClickCannon(Player& player, Creature const& cannon)
+{
+    WorldPackets::Spells::SpellClick click{WorldPacket(CMSG_SPELL_CLICK)};
+    click.SpellClickUnitGuid = cannon.GetGUID();
+    player.GetSession()->HandleSpellClick(click);
+}
+
+void CheckHoldfast(LootPlayer& player, Creature& giver, uint32 quiet)
+{
+    Map& map = *player.GetMap();
+    auto cannon = Spawn(map, PirateAccuracy::HoldfastCannon, 140774);
+    ClickCannon(player, *cannon);
+    Require(cannon->IsAlive(), "The client could sabotage a cannon from the Speedbarge");
+
+    Position dock = PirateAccuracy::DockExit;
+    dock.SetOrientation(4.7f);
+    Move(player, dock);
+    uint32 zone, area;
+    player.GetZoneAndAreaId(zone, area);
+    player.UpdateZone(zone, area);
+    UseRiverBoat(player);
+    Advance(player, 4000);
+    Require(!PersonalBoatFor(player), "The River Boat item launched from the dry deck");
+
+    Move(player, Position(-6117.0f, -3892.0f, -0.45f, 4.7f));
+    UseRiverBoat(player);
+    Advance(player, 4000);
+    auto boat = PersonalBoatFor(player);
+    Require(boat && player.GetVehicleBase() == boat && player.GetUnitBeingMoved() == boat &&
+        boat->GetVehicleKit()->GetPassenger(0) == &player && boat->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING),
+        "The genuine quest reward did not give its owner a steerable boat on the water");
+    ObjectGuid const boatGuid = boat->GetGUID();
+    Position const origin = boat->GetPosition();
+
+    MovementInfo cruise;
+    cruise.Guid = boatGuid;
+    cruise.Pos = origin;
+    cruise.Pos.m_positionY -= 7.0f;
+    cruise.ClientMoveTime = getMSTime();
+    cruise.MoveFlags[0] = MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_WATERWALKING;
+    player.GetSession()->HandleMovementOpcode(CMSG_MOVE_START_FORWARD, cruise);
+    Advance(player, 600);
+    Require(boat->GetExactDist2d(&origin) >= 6.0f && std::abs(boat->GetPositionZ() - PirateAccuracy::BoatZ) < 1.0f,
+        "The owner could not drive the boat with its active mover");
+    UseRiverBoat(player);
+    Advance(player, 1000);
+    Require(PersonalBoatFor(player) && PersonalBoatFor(player)->GetGUID() == boatGuid,
+        "Reusing the item created a second boat while the player was riding");
+
+    bool const shoreExit = quiet == 25586;
+    if (shoreExit)
+    {
+        cruise.Pos = dock;
+        cruise.ClientMoveTime = getMSTime();
+        player.GetSession()->HandleMovementOpcode(CMSG_MOVE_START_FORWARD, cruise);
+    }
+    else
+    {
+        WorldPackets::Vehicle::RequestVehicleExit exit{WorldPacket(CMSG_REQUEST_VEHICLE_EXIT)};
+        player.GetSession()->HandleRequestVehicleExit(exit);
+    }
+    Advance(player, 4500);
+    Require(!PersonalBoatFor(player) && !player.GetVehicle() && player.GetUnitBeingMoved() == &player,
+        "The personal boat was not cleaned up after an actual dismount");
+    if (shoreExit)
+        Require(player.GetExactDist(&dock) < 2.0f, "The shore dismount did not land on the collision-supported dock");
+
+    uint32 count = 0;
+    for (uint64 guid : {140774u,140775u,140776u,140851u,140870u,140872u,140873u,140874u})
+    {
+        cannon = Spawn(map, PirateAccuracy::HoldfastCannon, guid);
+        Move(player, cannon->GetNearPosition(1.0f, 0.0f));
+        ClickCannon(player, *cannon);
+        ++count;
+        Require(cannon->isDead() && player.GetQuestObjectiveData(quiet, PirateAccuracy::HoldfastCannon) == count,
+            "The original cannon click did not destroy the live cannon and award one credit");
+        ClickCannon(player, *cannon);
+        Require(player.GetQuestObjectiveData(quiet, PirateAccuracy::HoldfastCannon) == count, "A destroyed cannon credited twice");
+    }
+
+    Require(player.GetQuestStatus(quiet) == QUEST_STATUS_COMPLETE, "Eight genuine sabotages did not complete Quiet the Cannons");
+    Move(player, giver.GetPosition());
+    TryReward(player, quiet, &giver);
+    Require(player.GetQuestRewardStatus(quiet) && player.HasItemCount(PirateAccuracy::RiverBoatItem, 1, false),
+        "The faction questgiver did not award Quiet the Cannons or removed the permanent boat");
+    std::cout << "PASS Quiet the Cannons quest=" << quiet << " native item and mover, eight clicks, reward and retained boat\n";
 }
 
 void CheckBoat(uint8 race, bool cancellation, bool recovery)
@@ -451,6 +567,8 @@ void CheckBoat(uint8 race, bool cancellation, bool recovery)
     Accept(player, *giver, quiet);
     Require(player.GetQuestStatus(quiet) == QUEST_STATUS_INCOMPLETE, "The actual questgiver did not start Quiet the Cannons");
     std::cout << "PASS Circle the Wagons quest=" << circle << " native Fire Cannon, fifteen deaths, dock exit, boat reward and Quiet the Cannons\n";
+    if (!recovery)
+        CheckHoldfast(player, *giver, quiet);
 }
 }
 

@@ -4486,7 +4486,46 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
             // This destination-only summon still needs the clicked ground bat.
             if (m_spellInfo->Id == GilneasBatFlight::Summon)
                 targetGUID = m_originalTargetGUID;
-            summon = m_originalCaster->GetMap()->SummonCreature(entry, *destTarget, properties, duration, m_caster, targetGUID, m_spellInfo->Id);
+            if (entry == PirateAccuracy::PersonalBoat && m_spellInfo->Id == PirateAccuracy::Sail)
+            {
+                Player* sailor = m_caster->ToPlayer();
+                if (!sailor || sailor != m_originalCaster || !m_CastItem || m_CastItem->GetEntry() != PirateAccuracy::RiverBoatItem ||
+                    !PirateAccuracy::CanLaunchPersonalBoat(*sailor))
+                    return;
+
+                for (ObjectGuid const& guid : *sailor->GetSummonList(entry))
+                    if (Creature const* existing = ObjectAccessor::GetCreature(*sailor, guid); existing && !existing->IsDespawn())
+                        return;
+
+                // A boat launched towards land can board in the swimmer's
+                // own water instead. Keep the real liquid and collision checks.
+                auto atWaterline = [sailor](Position& position)
+                {
+                    float const x = position.GetPositionX(), y = position.GetPositionY();
+                    float const lakeLevel = sailor->GetMap()->GetWaterLevel(x, y);
+                    LiquidData surface;
+                    if (sailor->GetMap()->getLiquidStatus(x, y, lakeLevel + PirateAccuracy::BoatZ,
+                            MAP_LIQUID_TYPE_WATER | MAP_LIQUID_TYPE_OCEAN, &surface) == LIQUID_MAP_NO_WATER ||
+                        surface.level - surface.depth_level < 0.6f || std::abs(sailor->GetPositionZ() - surface.level) > 15.0f)
+                        return false;
+                    position.m_positionZ = surface.level + PirateAccuracy::BoatZ;
+                    return sailor->GetHeight(x, y, position.GetPositionZ() + 1.0f, true, 3.0f) <= position.GetPositionZ();
+                };
+                Position water = *destTarget;
+                if (!atWaterline(water))
+                {
+                    water = sailor->GetPosition();
+                    if (!atWaterline(water))
+                        return;
+                }
+
+                summon = sailor->GetMap()->SummonCreature(entry, water, properties, duration, sailor, targetGUID, m_spellInfo->Id,
+                    0, sailor->GetGUID());
+                if (summon)
+                    summon->SetWaterWalking(true);
+            }
+            else
+                summon = m_originalCaster->GetMap()->SummonCreature(entry, *destTarget, properties, duration, m_caster, targetGUID, m_spellInfo->Id);
             if (!summon || !summon->IsVehicle())
                 return;
 
