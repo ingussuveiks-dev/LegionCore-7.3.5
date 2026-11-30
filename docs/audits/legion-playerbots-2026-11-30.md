@@ -28,3 +28,8 @@
 - An unranked battleground or native 2v2 skirmish queue may fill missing faction slots after real player demand. The native selection must have the requester and sufficient players on both sides. Fillers do not enter an unrelated ongoing match or accept an invitation before the requester has accepted that same instance. Rated, brawl and wargame queues are excluded.
 - Managed bots use native queue and transfer handlers, then choose enemies and allies by actual battleground team. Native startup checks passed. The native regression covered initial selection admission, unrelated backfill exclusion and the missing requester guard.
 - Canonical worldserver SHA-256 `dc355dd0651a769cbf4c455df55549b05d196d498f94b189f48dcf473c32fc47` matched the staged link. Native execution and canonical startup appended no DB errors, warnings or assertions and produced no crash reports. The runtime has no observed real-player invitation/acceptance or completed PvP match yet.
+
+## Local bot roster
+
+- Confirmed the configured account is the existing `LEGIONBOTAI` account on the Legion MariaDB service. Applied only to the Legion characters schema while both servers were stopped. The 72 added rows provide one character per Legion specialization per faction. Each has a homebind and a race/class pair present in the local character-creation roster. Existing character rows are preserved.
+- Ran the SQL twice in a rolled-back transaction before applying. Readback after commit confirmed 72 distinct faction/spec pairs, 12 classes, 72 homebinds and zero online bots. The SQL test appended no server diagnostics.
