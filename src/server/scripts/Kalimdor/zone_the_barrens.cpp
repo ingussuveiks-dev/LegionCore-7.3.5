@@ -29,6 +29,7 @@ EndContentData */
 
 #include "ConditionMgr.h"
 #include "GossipDef.h"
+#include "Item.h"
 #include "ObjectAccessor.h"
 #include "QuestData.h"
 #include "QuestItemChestAI.h"
@@ -694,6 +695,75 @@ struct go_barrens_budding_flower : QuestItemChestAI
     explicit go_barrens_budding_flower(GameObject* object) : QuestItemChestAI(object, 24542, 49815, 25028) { }
 };
 
+namespace
+{
+constexpr uint32 SowingQuest = 24566;
+constexpr uint32 SoothingSeeds = 49882;
+constexpr uint32 SowSeeds = 70458;
+constexpr uint32 DeviateTerrortooth = 37090;
+constexpr uint32 DeviatePlainstrider = 37091;
+
+bool CanSowSeeds(Player const* player)
+{
+    return player && player->IsAlive() && player->GetMapId() == 1 &&
+        player->GetQuestStatus(SowingQuest) == QUEST_STATUS_INCOMPLETE && player->HasItemCount(SoothingSeeds, 1);
+}
+
+struct npc_barrens_soothing_seeds : SmartAI
+{
+    using SmartAI::SmartAI;
+
+    bool CanObserve() const
+    {
+        return !_observed && me->IsAlive() && !me->IsDespawn() && !me->isPet() && !me->isCharmed() &&
+            me->GetDBTableGUIDLow() && (me->GetEntry() == DeviateTerrortooth || me->GetEntry() == DeviatePlainstrider);
+    }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        if (spell->Id == SowSeeds)
+        {
+            if (!CanSowSeeds(caster->ToPlayer()) || !CanObserve())
+                return;
+
+            _observed = true;
+        }
+
+        SmartAI::SpellHit(caster, spell);
+    }
+
+    void JustRespawned() override
+    {
+        _observed = false;
+        SmartAI::JustRespawned();
+    }
+
+private:
+    bool _observed = false;
+};
+
+class spell_barrens_soothing_seeds : public SpellScript
+{
+    PrepareSpellScript(spell_barrens_soothing_seeds);
+
+    SpellCastResult CheckCast()
+    {
+        Item const* item = GetCastItem();
+        if (!item || item->GetEntry() != SoothingSeeds || !CanSowSeeds(GetCaster()->ToPlayer()))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        Creature* beast = GetExplTargetUnit() ? GetExplTargetUnit()->ToCreature() : nullptr;
+        auto const* ai = beast ? dynamic_cast<npc_barrens_soothing_seeds const*>(beast->AI()) : nullptr;
+        return ai && ai->CanObserve() ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_barrens_soothing_seeds::CheckCast);
+    }
+};
+}
+
 void AddSC_the_barrens()
 {
     new npc_wizzlecrank_shredder();
@@ -701,8 +771,10 @@ void AddSC_the_barrens()
     RegisterCreatureAI(npc_barrens_delivery_kodo);
     RegisterCreatureAI(npc_club_foote);
     RegisterCreatureAI(npc_gorgal_centaur_defense);
+    RegisterCreatureAI(npc_barrens_soothing_seeds);
     RegisterGameObjectAI(go_barrens_budding_flower);
     new condition_barrens_delivery_rider();
     new player_barrens_delivery_recovery();
     RegisterSpellScript(spell_barrens_delivery_sweeper);
+    RegisterSpellScript(spell_barrens_soothing_seeds);
 }
