@@ -50,6 +50,7 @@
 #include "Random.h"
 #include "ScriptMgr.h"
 #include "ScriptsData.h"
+#include "SmartAI.h"
 #include "SpellMgr.h"
 #include "QuestItemObjectUse.h"
 #include "Unit.h"
@@ -1591,6 +1592,49 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {PricelessTreasures::Deposit, 0, 0, 134, PricelessTreasures::Quest, PricelessTreasures::Pick, PricelessTreasures::Dig, true}
 };
 
+struct HuntressCage
+{
+    QuestItemObjectUse::Binding Lock;
+    uint32 CaptiveEntry;
+    uint32 CaptiveSpawn;
+};
+
+constexpr HuntressCage HuntressCages[] =
+{
+    {{203148, 41257, 1, 0, 25662, 55200, 76734, true}, 41070, 142841},
+    {{203154, 41262, 1, 0, 25662, 55200, 76734, true}, 41070, 142875},
+    {{203155, 41316, 1, 0, 25662, 55200, 76734, true}, 41070, 143144},
+    {{203156, 41287, 1, 0, 25662, 55200, 76734, true}, 41070, 142952},
+    {{203157, 41265, 1, 0, 25662, 55200, 76734, true}, 41070, 142884},
+    {{203158, 41261, 1, 0, 25662, 55200, 76734, true}, 41070, 142871},
+    {{203159, 41313, 1, 0, 25662, 55200, 76734, true}, 41070, 143116},
+    {{203160, 41259, 1, 0, 25662, 55200, 76734, true}, 41070, 142864},
+    {{203161, 41280, 1, 0, 25662, 55200, 76734, true}, 41070, 142943},
+    {{203162, 41260, 1, 0, 25662, 55200, 76734, true}, 41070, 142866},
+    {{203163, 41281, 1, 0, 25662, 55200, 76734, true}, 41070, 142947},
+    {{203164, 41312, 1, 0, 25662, 55200, 76734, true}, 41070, 143111},
+    {{203165, 41285, 1, 0, 25662, 55200, 76734, true}, 41070, 142950},
+    {{203166, 41314, 1, 0, 25662, 55200, 76734, true}, 41070, 143123},
+    {{203167, 41264, 1, 0, 25662, 55200, 76734, true}, 41070, 142881},
+    {{203171, 41283, 1, 0, 25669, 55213, 76762, true}, 41071, 142949}
+};
+
+HuntressCage const* FindHuntressCage(uint32 entry)
+{
+    for (HuntressCage const& cage : HuntressCages)
+        if (cage.Lock.ObjectEntry == entry)
+            return &cage;
+    return nullptr;
+}
+
+SmartAI* FindHuntress(GameObject const& object, HuntressCage const& cage)
+{
+    auto captive = object.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(1, cage.CaptiveEntry, cage.CaptiveSpawn));
+    if (!captive || !captive->IsAlive() || captive->IsDespawn() || !captive->InSamePhase(&object) || object.GetExactDist(captive) > 3.0f)
+        return nullptr;
+    return dynamic_cast<SmartAI*>(captive->AI());
+}
+
 bool UsesNativeRedridgeLock(QuestItemObjectUse::Binding const& binding)
 {
     return binding.ObjectEntry == BlackrockHoldingPen || binding.ObjectEntry == IlgalarWard;
@@ -1746,6 +1790,8 @@ QuestItemObjectUse::Binding const* QuestItemObjectUse::ForObject(uint32 entry)
     for (Binding const& binding : QuestItemObjects)
         if (binding.ObjectEntry == entry)
             return &binding;
+    if (auto cage = FindHuntressCage(entry))
+        return &cage->Lock;
     return nullptr;
 }
 
@@ -1754,6 +1800,9 @@ QuestItemObjectUse::Binding const* QuestItemObjectUse::ForSpell(uint32 spellId, 
     for (Binding const& binding : QuestItemObjects)
         if (binding.Spell == spellId && (!binding.SharedSpell || binding.ItemEntry == itemEntry))
             return &binding;
+    for (HuntressCage const& cage : HuntressCages)
+        if (cage.Lock.Spell == spellId && cage.Lock.ItemEntry == itemEntry)
+            return &cage.Lock;
     return nullptr;
 }
 
@@ -1793,6 +1842,9 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
         return object->GetZoneId() == 1 && object->GetDBTableGUIDLow() && player->HasQuestForItem(PricelessTreasures::Artifact);
     if (binding.Quest == LiberationDay::Quest)
         return object->getLootState() == GO_READY && FindLiberationCaptive(*object);
+    if (auto cage = FindHuntressCage(binding.ObjectEntry))
+        return object->GetGoType() == GAMEOBJECT_TYPE_BUTTON && object->getLootState() == GO_READY && object->InSamePhase(player) &&
+            object->IsWithinDistInMap(player, object->GetInteractionDistance()) && FindHuntress(*object, *cage);
     if (UsesNativeRedridgeLock(binding))
     {
         if (object->getLootState() != GO_READY || !object->InSamePhase(player) ||
@@ -2123,6 +2175,15 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
     {
         if (activationSpell != binding->Spell || !QuestItemObjectUse::CanUse(this, user->ToPlayer(), *binding))
             return;
+        if (auto cage = FindHuntressCage(GetEntry()))
+        {
+            if (SmartAI* captive = FindHuntress(*this, *cage))
+            {
+                UseDoorOrButton(0, false, user);
+                captive->GetScript()->ProcessEventsFor(SMART_EVENT_DATA_SET, user, 1, 1);
+            }
+            return;
+        }
         if (UsesNativeRedridgeLock(*binding))
         {
             UseDoorOrButton(0, false, user);

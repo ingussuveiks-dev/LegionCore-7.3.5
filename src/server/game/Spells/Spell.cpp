@@ -7093,11 +7093,18 @@ SpellCastResult Spell::CheckCast(bool strict)
             return SPELL_FAILED_BAD_TARGETS;
     }
 
-    if (auto binding = QuestItemObjectUse::ForSpell(m_spellInfo->Id, m_CastItem ? m_CastItem->GetEntry() : 0); binding && (!m_questItemCastReceipt ||
-        m_questItemCastReceipt->load(std::memory_order_acquire) ||
-        (binding->SharedSpell && !Player::IsInventoryPos(m_CastItem->GetBagSlot(), m_CastItem->GetSlot())) ||
-        !QuestItemObjectUse::CanUse(m_targets.GetGOTarget(), m_caster->ToPlayer(), *binding)))
-        return SPELL_FAILED_BAD_TARGETS;
+    if (auto binding = QuestItemObjectUse::ForSpell(m_spellInfo->Id, m_CastItem ? m_CastItem->GetEntry() : 0))
+    {
+        // Several placed cages share one key spell. Validate the actual target's binding.
+        GameObject* object = m_targets.GetGOTarget();
+        auto targetBinding = object ? QuestItemObjectUse::ForObject(object->GetEntry()) : nullptr;
+        if (!targetBinding || targetBinding->Spell != binding->Spell || targetBinding->ItemEntry != binding->ItemEntry ||
+            targetBinding->Quest != binding->Quest || !m_questItemCastReceipt ||
+            m_questItemCastReceipt->load(std::memory_order_acquire) ||
+            (binding->SharedSpell && !Player::IsInventoryPos(m_CastItem->GetBagSlot(), m_CastItem->GetSlot())) ||
+            !QuestItemObjectUse::CanUse(object, m_caster->ToPlayer(), *targetBinding))
+            return SPELL_FAILED_BAD_TARGETS;
+    }
 
     if (auto assembly = FindQuestAssembly(m_spellInfo->Id))
     {
