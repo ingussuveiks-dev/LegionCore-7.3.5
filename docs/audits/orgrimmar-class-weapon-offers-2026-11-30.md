@@ -8,4 +8,4 @@ Migrācija pievieno abu turpinājumu piedāvājumus pie faktiskajiem ievada saņ
 
 Darba datubāzē migrācija ir `RELEASED`, SHA-1 `E73138ADA967CBFCF16E8D27E4955985B52412A6`. Pēc migrācijas nolasītas abas jaunās saites, abas vecās saites un abu kvestu klases un priekšnosacījumi. Kanoniskais worldserver sasniedza gatavību un beidza darbu ar kodu 0, bez jauniem brīdinājumiem, kļūdām, avārijām vai papildinājumiem `DBErrors.log`.
 
-Pārbaude aptver ceļu no ievada līdz Shadowfang Keep uzdevuma saņemšanai. Atsevišķi vēl jāpārbauda faktiskais pazemes ceļš līdz Walden un Godfrey, visu priekšmetu paņemšana un klases ieroča saņemšana. Diagnostikas kopijas glabājas `build-extractors/bin/Release/fixed/2026-11-30-orgrimmar-class-weapon-offers`.
+Šī pārbaude aptvēra ceļu no ievada līdz Shadowfang Keep uzdevuma saņemšanai. Turpinājumu ar visu priekšmetu paņemšanu un abu klases ieroču saņemšanu pārbaudīja nākamajā auditā. Piedāvājumu diagnostikas kopijas glabājas `build-extractors/bin/Release/fixed/2026-11-30-orgrimmar-class-weapon-offers`. [Shadowfang Keep klases uzdevumi](shadowfang-class-quest-loot-2026-11-30.md)

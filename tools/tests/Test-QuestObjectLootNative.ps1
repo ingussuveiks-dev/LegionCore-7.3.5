@@ -733,7 +733,7 @@ if($HotLava){
 }
 if($ClassWeaponOffers){
  $probeSource = "$PSScriptRoot/ClassWeaponOffersNative.cpp"
- [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27397,27402) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
 if($OrgrimmarGatekeeper){$probeSource = "$PSScriptRoot/OrgrimmarGatekeeperNative.cpp"}
 if($HandMeDowns){
