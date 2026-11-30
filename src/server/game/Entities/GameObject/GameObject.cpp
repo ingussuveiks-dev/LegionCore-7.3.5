@@ -92,6 +92,9 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         if (object.GetEntry() == 186463)
             return 27413; // Wyrmtail in Dustwallow Marsh.
     }
+    if (object.GetEntry() == 205060 && object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && object.GetMapId() == 0 &&
+        object.GetZoneId() == 28 && object.GetSpellId() == 83105)
+        return 26934; // Plague Tangle summoned by a Diseased Black Bear.
     return 0;
 }
 

@@ -2,6 +2,7 @@
 #include "LostArmyLootNative.cpp"
 #include "GameObjectModel.h"
 #include "QuestPackets.h"
+#include "SmartScriptMgr.h"
 
 namespace
 {
@@ -52,7 +53,7 @@ void LoadInputs()
     auto rows = WorldDatabase.Query(
 #include "NativeSharedQuestChest.inc"
     );
-    Require(rows && rows->GetRowCount() == 12, "The original collection quests and their adjacent steps are required");
+    Require(rows && rows->GetRowCount() == 14, "The original collection quests and their adjacent steps are required");
     auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
     quests.resize(28326);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
@@ -92,12 +93,24 @@ void LoadInputs()
         "The original delivery must require one issued crate");
     quests[11208]->LoadQuestObjective(delivery->Fetch());
     quests[11208]->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER);
+    auto plague = WorldDatabase.Query("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+        "FROM quest_objectives WHERE QuestID=26934");
+    Require(plague && plague->GetRowCount() == 1 && plague->Fetch()[4].GetUInt32() == 60679 && plague->Fetch()[5].GetUInt32() == 20,
+        "Latent Disease must require 20 Plague Tangles");
+    quests[26934]->LoadQuestObjective(plague->Fetch());
+    quests[26934]->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER);
+    auto plagueNext = WorldDatabase.Query("SELECT PrevQuestID FROM quest_template_addon WHERE ID=26978");
+    Require(plagueNext && plagueNext->Fetch()[0].GetUInt32() == 26934, "Who Needs Cauldrons must follow Latent Disease");
+    quests[26978]->prevQuests.push_back(plagueNext->Fetch()[0].GetInt32());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(91581,91351,92635,142513,143398,130315,150491,150518)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
+        "WHERE guid IN(91581,91351,92635,136177,142513,143398,130315,150491,150518) UNION ALL "
+        "SELECT * FROM legion_world.creature WHERE id=1815 AND map=0 AND zoneId=28 AND phaseMask=1");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE quest=24941");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(11208,24941,25767,26062,26067,27189,27190,27348,27413,28325)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(11208,25767,26062,27189,27348,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(11208,24941,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(11208,25767,26062,26934,27189,27348,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid=1815");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -108,12 +121,21 @@ void LoadInputs()
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sQuestDataStore->LoadGameobjectInvolvedRelations();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSmartScriptMgr->LoadSmartAIFromDB();
     auto& lootTable = LootTemplates_Gameobject.*Access(LootTableNameTag{});
     auto const original = lootTable;
-    lootTable += " WHERE Entry IN(22355,22364,22367,27894,29585,178104,35870)";
+    lootTable += " WHERE Entry IN(22355,22364,22367,27894,29585,31797,178104,35870)";
     auto loaded = (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
     lootTable = original;
     Require(loaded >= 4, "The original shared loot entries were not loaded");
+    auto& bearLoot = LootTemplates_Creature.*Access(LootTableNameTag{});
+    auto const originalBearLoot = bearLoot;
+    bearLoot += " WHERE Entry=1815";
+    auto bearLootCount = (LootTemplates_Creature.*Access(LoadLootTableTag{}))();
+    bearLoot = originalBearLoot;
+    Require(bearLootCount > 0, "The bear's regular loot must also be loaded");
     sQuestDataStore->LoadGameObjectForQuests();
 }
 
@@ -311,6 +333,135 @@ void Check(Collection const& collection)
     std::cout << "PASS shared chest " << collection.Quest << ", actual lock " << collection.LockId << " via " << spell
         << ", " << collection.Amount << " quest items, " << opened.size() << " original object entries used and native reward\n";
 }
+
+void CheckPlagueTangle()
+{
+    constexpr uint32 QuestId = 26934;
+    constexpr uint32 Item = 60679;
+    constexpr uint32 Tangle = 205060;
+    constexpr uint32 SummonSpell = 83105;
+    constexpr uint32 Bear = 1815;
+    constexpr ObjectGuid::LowType DithersSpawn = 136177;
+    auto templateData = sObjectMgr->GetGameObjectTemplate(Tangle);
+    auto summon = sSpellMgr->GetSpellInfo(SummonSpell);
+    auto effect = summon ? summon->GetEffect(EFFECT_0) : nullptr;
+    Require(templateData && templateData->GetLootId() == 31797 && templateData->GetLockId() == 1702 &&
+        effect && effect->Effect == SPELL_EFFECT_SUMMON_OBJECT_WILD && effect->MiscValue == Tangle && summon->GetDuration() == 60000,
+        "The original gathering lock, loot key and Plague Tangle spell are required");
+    auto spawn = sObjectMgr->GetCreatureData(DithersSpawn);
+    Require(spawn && spawn->id == 11057 && spawn->mapid == 0, "Apothecary Dithers has no original placement");
+    Position const start(spawn->posX, spawn->posY, spawn->posZ, spawn->orientation);
+    Map map(0, 300, 0, DIFFICULTY_NONE);
+    auto session = [] { return new WorldSession(0, "Latent Disease native probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {}); };
+    LootPlayer player(session(), map, 26934, start), outsider(session(), map, 26935, start);
+    for (auto participant : {&player, &outsider})
+    {
+        participant->SetRace(RACE_UNDEAD_PLAYER);
+        participant->setFactionForRace(RACE_UNDEAD_PLAYER);
+        participant->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_HUNTER);
+        participant->SetLevel(40);
+        participant->InitDisplayIds();
+        participant->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+        participant->GetReputationMgr().LoadFromDB({});
+    }
+    auto giver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, 11057, DithersSpawn));
+    Require(giver && giver->hasQuest(QuestId) && giver->hasInvolvedQuest(QuestId), "The original Apothecary must offer and receive Latent Disease");
+    auto quest = sQuestDataStore->GetQuestTemplate(QuestId);
+    auto accept = [&]
+    {
+        Relocate(player, *giver);
+        WorldPackets::Quest::QuestGiverAcceptQuest packet{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+        packet.QuestID = QuestId;
+        packet.QuestGiverGUID = giver->GetGUID();
+        player.GetSession()->HandleQuestGiverAcceptQuest(packet);
+        Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE, "The actual accept packet rejected Latent Disease");
+    };
+    accept();
+    auto placements = WorldDatabase.Query("SELECT guid FROM creature WHERE id=1815 ORDER BY guid");
+    Require(placements && placements->GetRowCount() > 0, "The original Diseased Black Bear placements are required");
+    std::vector<ObjectGuid::LowType> bearGuids;
+    do
+        bearGuids.push_back(placements->Fetch()[0].GetUInt32());
+    while (placements->NextRow());
+    uint32 const open = OpenSpell(1702);
+    std::set<ObjectGuid> seen;
+    for (unsigned attempt = 0; attempt < 21; ++attempt)
+    {
+        auto guid = bearGuids[attempt % bearGuids.size()];
+        auto bearSpawn = sObjectMgr->GetCreatureData(guid);
+        map.LoadGrid(bearSpawn->posX, bearSpawn->posY);
+        auto bear = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bear, guid));
+        if (bear && !bear->IsAlive())
+        {
+            bear->RemoveCorpse(false);
+            bear->Respawn();
+        }
+        Require(bear && bear->IsAlive(), "The original bear is not alive");
+        map.PlayerRelocation(&player, bearSpawn->posX + 20.0f, bearSpawn->posY, bearSpawn->posZ, 0.0f);
+        bear->LowerPlayerDamageReq(uint32(bear->GetMaxHealth()));
+        bear->SetLootRecipient(&player);
+        if (seen.empty())
+        {
+            LootPet pet(player, map);
+            pet.setFaction(player.getFaction());
+            pet.Kill(bear, false);
+        }
+        else
+            player.Kill(bear, false);
+        player.Kill(bear, false);
+        std::list<GameObject*> nearby;
+        bear->GetGameObjectListWithEntryInGrid(nearby, Tangle, 10.0f);
+        std::vector<GameObject*> fresh;
+        for (auto node : nearby)
+            if (node->GetSpellId() == SummonSpell && seen.insert(node->GetGUID()).second)
+                fresh.push_back(node);
+        Require(fresh.size() == 1, "A bear death must create one native Plague Tangle around the corpse");
+        auto node = fresh.front();
+        node->Update(10000);
+        Require(node->getLootState() == GO_READY, "The native GO tick did not ready the summoned node");
+        if (seen.size() == 1)
+        {
+            Relocate(outsider, *node);
+            Require(!node->ActivateToQuest(&outsider), "An unaccepted player can activate the Plague Tangle");
+            outsider.CastSpell(node, open, false);
+            Tick(outsider, 6000);
+            Require(outsider.GetLootGUID() != node->GetGUID() && node->getLootState() == GO_READY,
+                "An unaccepted player opened or consumed the quest node");
+        }
+        Relocate(player, *node);
+        Require(node->ActivateToQuest(&player) && player.CastSpell(node, open, false) == SPELL_CAST_OK,
+            "An eligible player could not start the native gather cast");
+        Tick(player, 6000);
+        WorldPackets::Loot::LootResponse response;
+        node->loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+        Require(player.GetLootGUID() == node->GetGUID() && response.Items.size() == 1 && response.Items.front().Loot.ItemID == Item,
+            "The native loot window did not contain exactly one Plague Tangle");
+        WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+        take.Loot.push_back({node->loot.GetGUID(), response.Items.front().LootListID});
+        player.GetSession()->HandleAutostoreLootItemOpcode(take);
+        WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+        close.Unit = node->GetGUID();
+        player.GetSession()->HandleLootRelease(close);
+        if (seen.size() == 1)
+        {
+            WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+            abandon.Entry = player.FindQuestSlot(QuestId);
+            player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+            Require(!player.GetItemCount(Item), "Abandoning Latent Disease retained a Plague Tangle");
+            accept();
+        }
+    }
+    Require(player.GetItemCount(Item) == 20 && player.CanRewardQuest(quest, false), "Twenty bear drops did not complete Latent Disease");
+    Relocate(player, *giver);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = QuestId;
+    reward.QuestGiverGUID = giver->GetGUID();
+    reward.ItemChoiceID = 0;
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(QuestId) && !player.GetItemCount(Item) &&
+        player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(26978), false), "The original reward did not remove the plants and unlock Who Needs Cauldrons");
+    std::cout << "PASS actual player and pet bear deaths create Plague Tangles at the corpse, 20 native pickups and Dithers reward\n";
+}
 }
 
 int main(int argc, char** argv)
@@ -338,6 +489,7 @@ int main(int argc, char** argv)
         LoadInputs();
         for (auto const& collection : Collections)
             Check(collection);
+        CheckPlagueTangle();
         CharacterDatabase.Close();
         LoginDatabase.Close();
         HotfixDatabase.Close();

@@ -1,0 +1,7 @@
+# Latent Disease
+
+`205060` savākšanas objekts lasa laupījuma tabulu `31797`, bet `60679` bija ievietots zem objekta identifikatora. Diseased Black Bear `1815` nāves skripts objektu izveidoja pie uzbrucēja uz piecām sekundēm un atsaucās uz neesošu saistīto darbību. Migrācija atjauno Legion `83105` ar efektu 76 un mērķi 73. Tā izveido vienu augu pie lāča līķa uz 60 sekundēm. Saglabāta oriģinālā slēdzene `1702`. Laupījumu var saņemt spēlētājs ar aktīvu `26934`, kuram vēl vajadzīgs augs.
+
+Servera zonde pārbaudīja peta un spēlētāja nogalinātus lāčus faktiskajās pasaules pozīcijās, atkārtotu nāves izsaukumu, sveša spēlētāja mēģinājumu, atmešanu, atkārtotu pieņemšanu, 20 savākšanas un atlīdzības paketi pie Apothecary Dithers. Pārbaudīta arī `26978` pieejamība. Testā desmit esošie lāči atkārtoti izmantoti ar dzimto atjaunošanas funkciju. Tādējādi pārbaudīta atkārtota nāve un savākšana, bet klienta respawn gaidīšanas laiks netika mērīts.
+
+Izolētā migrācija piemērota divreiz. Darba `worldserver.exe` SHA-256 ir `46EB06867523C1C4F7A46F383AA90197F3159C1B727D5334409A2781B7421C7C`. Gala zonde un darba servera palaišana beidzās bez jaunām avārijām, DBErrors, brīdinājumiem vai assertions. Agrīnajā zondē trūka parastā lāču laupījuma un proc datu ielādes, un agrīnais objekta pārbaudes ticks nebija sasniedzis GO_READY. Pēc vajadzīgo ielāžu un tick secības atjaunošanas kļūdas neatkārtojās. Pierādījumi saglabāti `build-extractors/bin/Release/fixed/2026-11-30-latent-disease/`. Klientā vēl jāpārbauda augu izcēlums un grupas savākšana.
