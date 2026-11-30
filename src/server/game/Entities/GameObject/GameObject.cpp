@@ -2089,6 +2089,16 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
         }
     }
 
+    // Both Nighttime in the Jungle variants share the placed Zul'Mamwe braziers.
+    if (GetEntry() == 204247 && GetMapId() == 0)
+    {
+        Player* player = user->ToPlayer();
+        if (!GetDBTableGUIDLow() || !player || !player->CanContact() || !player->IsAlive() || player->IsSpectator() ||
+            !IsWithinDistInMap(player, GetInteractionDistance()) || !player->InSamePhase(this) ||
+            !player->IsWithinLOSInMap(this) || !player->HasQuestForGO(GetEntry()))
+            return;
+    }
+
     if (GetEntry() == 245188 && GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire native Use: db=%llu state=%u flags=%u script=%s ai=%s",
             GetDBTableGUIDLow(), uint32(GetGoState()), GetUInt32Value(GAMEOBJECT_FIELD_FLAGS),
