@@ -21,6 +21,7 @@ int main(int argc, char** argv)
     DB2Storage<ArtifactEntry> artifacts("Artifact.db2", ArtifactLoadInfo::Instance());
     DB2Storage<ItemChildEquipmentEntry> pairs("ItemChildEquipment.db2", ItemChildEquipmentLoadInfo::Instance());
     DB2Storage<SpellEntry> spells("Spell.db2", SpellLoadInfo::Instance());
+    DB2Storage<SpellEffectEntry> spellEffects("SpellEffect.db2", SpellEffectLoadInfo::Instance());
     DB2Storage<ChrSpecializationEntry> specs("ChrSpecialization.db2", ChrSpecializationLoadInfo::Instance());
     DB2Storage<SpecializationSpellsEntry> specSpells("SpecializationSpells.db2", SpecializationSpellsLoadInfo::Instance());
     DB2Storage<TalentEntry> talentRows("Talent.db2", TalentLoadInfo::Instance());
@@ -32,6 +33,7 @@ int main(int argc, char** argv)
     assert(artifacts.Load(argv[1], 0));
     assert(pairs.Load(argv[1], 0));
     assert(spells.Load(argv[1], 0));
+    assert(spellEffects.Load(argv[1], 0));
     assert(specs.Load(argv[1], 0));
     assert(specSpells.Load(argv[1], 0));
     assert(talentRows.Load(argv[1], 0));
@@ -46,6 +48,33 @@ int main(int argc, char** argv)
     std::unordered_map<uint32, std::vector<ItemEffectEntry const*>> effectsByItem;
     for (ItemEffectEntry const* effect : itemEffects)
         effectsByItem[effect->ItemID].push_back(effect);
+
+    ItemTemplate prydaz = {};
+    prydaz.BasicData = items.LookupEntry(PrydazItemId);
+    prydaz.ExtendedData = sparse.LookupEntry(PrydazItemId);
+    assert(prydaz.BasicData && prydaz.ExtendedData && prydaz.GetInventoryType() == INVTYPE_NECK);
+    assert(prydaz.IsLegionLegendary() && prydaz.GetExpansion() == EXPANSION_LEGION);
+    auto const& prydazEffects = effectsByItem.at(PrydazItemId);
+    assert(std::any_of(prydazEffects.begin(), prydazEffects.end(), [](ItemEffectEntry const* effect)
+    {
+        return effect->TriggerType == ITEM_SPELLTRIGGER_ON_EQUIP && effect->SpellID == PrydazEquipSpellId && !effect->ChrSpecializationID;
+    }));
+
+    constexpr uint32 prydazAbsorbSpellId = 207472;
+    bool periodicShield = false;
+    bool absorbsDamage = false;
+    for (SpellEffectEntry const* effect : spellEffects)
+    {
+        if (effect->DifficultyID || effect->EffectIndex || effect->Effect != SPELL_EFFECT_APPLY_AURA)
+            continue;
+        if (effect->SpellID == PrydazEquipSpellId)
+            periodicShield = effect->EffectAura == SPELL_AURA_PERIODIC_TRIGGER_SPELL &&
+                effect->EffectAuraPeriod == 30000 && effect->EffectTriggerSpell == prydazAbsorbSpellId;
+        if (effect->SpellID == prydazAbsorbSpellId)
+            absorbsDamage = effect->EffectAura == SPELL_AURA_SCHOOL_ABSORB && effect->EffectMiscValue[0] == 127;
+    }
+    assert(periodicShield && absorbsDamage);
+    std::cout << "PASS Legion Prydaz neck, automatic equip aura, and periodic all-school absorb\n";
 
     constexpr std::array<Activity, 5> activities = {
         Activity::OpenWorld, Activity::Dungeon, Activity::Instance, Activity::Keystone, Activity::PvP

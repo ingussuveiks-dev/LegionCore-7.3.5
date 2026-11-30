@@ -1680,6 +1680,8 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
     unsigned rotations = 0;
     unsigned pvpTalents = 0;
     unsigned trinkets = 0;
+    unsigned tanks = 0;
+    unsigned tanksWithPrydaz = 0;
     std::map<uint32, WorldSessionPtr> mapAnchors;
     do
     {
@@ -1714,9 +1716,20 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
             handler->PSendSysMessage("LegionBot loadout check failed for specialization %u (active %u): artifact=%u, legendaries=%u",
                 row[1].GetUInt32(), bot->GetSpecializationId(), uint32(artifact), legendary);
 
-        RunOnBotMap(bot->GetMap(), [bot, handler, &talents, &rotations, &pvpTalents, &trinkets]
+        RunOnBotMap(bot->GetMap(), [bot, handler, &talents, &rotations, &pvpTalents, &trinkets, &tanks, &tanksWithPrydaz]
         {
             uint32 const spec = bot->GetSpecializationId();
+            if (bot->isInTankSpec())
+            {
+                ++tanks;
+                Item const* neck = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_NECK);
+                if (neck && neck->IsTemporaryBotEquipment() && neck->GetEntry() == LegionBotEquipment::PrydazItemId &&
+                    bot->GetAura(LegionBotEquipment::PrydazEquipSpellId, bot->GetGUID(), neck->GetGUID()))
+                    ++tanksWithPrydaz;
+                else
+                    handler->PSendSysMessage("LegionBot Prydaz item or equipped aura missing for specialization %u", spec);
+            }
+
             Item const* firstTrinket = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET1);
             Item const* secondTrinket = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET2);
             if (firstTrinket && firstTrinket->IsTemporaryBotEquipment() &&
@@ -1786,7 +1799,9 @@ bool LegionBot_CheckLoadouts(ChatHandler* handler)
     handler->PSendSysMessage("LegionBot loadout check: loaded=%u valid=%u", loaded, valid);
     handler->PSendSysMessage("LegionBot talent and rotation check: talents=%u rotations=%u pvp=%u", talents, rotations, pvpTalents);
     handler->PSendSysMessage("LegionBot trinket check: valid=%u", trinkets);
-    return loaded == 72 && valid == loaded && talents == loaded && rotations == loaded && pvpTalents == loaded && trinkets == loaded;
+    handler->PSendSysMessage("LegionBot Prydaz check: tanks=%u equipped=%u", tanks, tanksWithPrydaz);
+    return loaded == 72 && valid == loaded && talents == loaded && rotations == loaded &&
+        pvpTalents == loaded && trinkets == loaded && tanks == 12 && tanksWithPrydaz == tanks;
 }
 
 void LegionBot_DismissAll(Player* owner, ChatHandler* handler)

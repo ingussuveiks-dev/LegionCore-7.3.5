@@ -15,6 +15,8 @@
 namespace LegionBotEquipment
 {
     enum class Activity { OpenWorld, Dungeon, Instance, Keystone, PvP };
+    constexpr uint32 PrydazItemId = 132444;
+    constexpr uint32 PrydazEquipSpellId = 207428;
 
     inline Activity ForDifficulty(Difficulty difficulty)
     {
@@ -250,7 +252,8 @@ namespace LegionBotEquipment
             return entries;
         }();
 
-        auto equipSlot = [&](uint8 slot, std::initializer_list<InventoryType> types, bool matchingArmor, bool legendary = false)
+        auto equipSlot = [&](uint8 slot, std::initializer_list<InventoryType> types, bool matchingArmor,
+            bool legendary = false, uint32 requiredItem = 0)
         {
             if (bot.GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                 return false;
@@ -261,7 +264,7 @@ namespace LegionBotEquipment
                 size_t const typeStart = choices.size();
                 for (ItemTemplate const* item : catalog[type])
                 {
-                    if (item->IsLegionLegendary() != legendary ||
+                    if ((requiredItem && item->GetId() != requiredItem) || item->IsLegionLegendary() != legendary ||
                         (matchingArmor && item->GetSubClass() != ArmorType(bot.getClass())) ||
                         (slot >= EQUIPMENT_SLOT_MAINHAND && !WeaponFits(*item, style, slot == EQUIPMENT_SLOT_OFFHAND)) ||
                         (!legendary && item->GetBaseItemLevel() > cap) || item->GetBaseRequiredLevel() > level ||
@@ -301,6 +304,9 @@ namespace LegionBotEquipment
                     legendaryCount += item->GetTemplate()->IsLegionLegendary();
 
             // The native unique-equipped checks still apply on realms with stricter limits.
+            if (legendaryCount < 2 && bot.isInTankSpec() &&
+                equipSlot(EQUIPMENT_SLOT_NECK, { INVTYPE_NECK }, false, true, PrydazItemId))
+                ++legendaryCount;
             if (legendaryCount < 2 && equipSlot(EQUIPMENT_SLOT_FINGER1, { INVTYPE_FINGER }, false, true))
                 ++legendaryCount;
             if (legendaryCount < 2 && equipSlot(EQUIPMENT_SLOT_NECK, { INVTYPE_NECK }, false, true))
