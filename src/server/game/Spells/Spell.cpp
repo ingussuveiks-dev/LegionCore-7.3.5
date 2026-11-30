@@ -84,6 +84,8 @@ namespace
 {
 constexpr uint32 FistsOfFury = 113656;
 constexpr uint32 DestroyDefiledRelics = 68490;
+constexpr uint32 ThrowGrimtotemWeapons = 77526;
+constexpr uint32 WhipBoulderslideKobold = 78315;
 // The explicit enemy receives a dummy cast effect. The periodic auras
 // belong to the monk and select their own cone targets on each tick.
 constexpr uint32 FistsOfFuryEnemyEffect = 1u << EFFECT_0;
@@ -121,6 +123,8 @@ QuestAssembly const* FindQuestAssembly(uint32 spell)
         {BloodcupBraid::Weave, BloodcupBraid::HairBraid, BloodcupBraid::Quest, 0},
         {SamophlangeManual::Assemble, SamophlangeManual::Cover, SamophlangeManual::Quest, SamophlangeManual::LegacyQuest},
         {DestroyDefiledRelics, 49194, 14333, 0},
+        {ThrowGrimtotemWeapons, 56069, 25847, 0, false},
+        {WhipBoulderslideKobold, 56794, 26066, 0, false},
         {101988, 72043, 29506, 0}, // Moonberry Fizz from the Cocktail Shaker
         {101985, 72018, 29510, 0}, // Disenchant a Discarded Weapon
         {101863, 71971, 29515, 0}, // Make Prophetic Ink from the herbs
@@ -147,6 +151,19 @@ bool CanFeedIronforgeGuard(Player const& player, Creature const* guard)
     return player.IsAlive() && guard && guard->IsAlive() && !guard->IsDespawn() && guard->GetDBTableGUIDLow() &&
         guard->GetEntry() == IronforgeRations::Guard && guard->GetMapId() == 0 && guard->GetZoneId() == 1537 &&
         guard->GetMap() == player.GetMap() && !guard->HasAura(IronforgeRations::WellFed);
+}
+
+bool IsStonetalonQuestItemTarget(uint32 spell, Unit const* unit)
+{
+    auto target = unit ? unit->ToCreature() : nullptr;
+    if (!target || !target->IsAlive() || target->IsDespawn() || !target->GetDBTableGUIDLow() ||
+        target->GetMapId() != 1 || target->GetZoneId() != 406)
+        return false;
+
+    uint32 entry = target->GetEntry();
+    if (spell == ThrowGrimtotemWeapons)
+        return entry == 11910 || entry == 11911 || entry == 11913;
+    return entry == 11915 || entry == 11917 || entry == 11918;
 }
 
 bool CanLeashVileFin(Player const* player, Creature const* target)
@@ -7121,6 +7138,11 @@ SpellCastResult Spell::CheckCast(bool strict)
                 !CanFeedIronforgeGuard(*player, target ? target->ToCreature() : nullptr))
                 return SPELL_FAILED_BAD_TARGETS;
         }
+
+        if (m_spellInfo->Id == ThrowGrimtotemWeapons || m_spellInfo->Id == WhipBoulderslideKobold)
+            if (!m_CastItem || !Player::IsInventoryPos(m_CastItem->GetBagSlot(), m_CastItem->GetSlot()) ||
+                !IsStonetalonQuestItemTarget(m_spellInfo->Id, m_targets.GetUnitTarget()))
+                return SPELL_FAILED_BAD_TARGETS;
 
         if (m_spellInfo->Id == 102053)
         {
