@@ -1,0 +1,9 @@
+# Witchbane un Wyrmtail Dustwallow Marsh
+
+Kvestiem `27189` The Witch's Bane un `27413` Catch a Dragon by the Tail trūka laupījuma zem savākšanas objektu faktiski izmantotajām tabulu atslēgām. Darba datos objekts `186423` ar slēdzeni `259` lasa tabulu `22355`, bet `186463` lasa `22367`. Iepriekšējās rindas bija ievadītas ar objektu identifikatoriem. Abu objektu oriģinālie novietojumi, slēdzene un parastā atvēršanas burvestība `6478` ir saglabāti.
+
+Migrācija katram augam atjauno vienu kvesta priekšmetu ar 100% iespēju. Eksistējošā kvesta laupījuma pārbaude attiecas uz šiem diviem faktiskajiem Dustwallow savākšanas objektiem. Tā pārbauda aktīvo kvestu un nepieciešamo daudzumu pirms laupījuma loga atvēršanas. Kvesta atmešana izmanto parasto kvesta priekšmetu izņemšanu.
+
+- Izolētā MariaDB migrācija piemērota divreiz. `Test-QuestObjectLootNative.ps1 -SharedQuestChests` pārbaudīja pieņemšanu no faktiskajiem kvestu devējiem, ārpus kvesta liegtu laupījumu, atmešanu un atkārtotu pieņemšanu, deviņas Witchbane un astoņus Wyrmtail, nodošanu un `27190` pieejamību. Tajā pašā reizē izgāja četri iepriekš pārbaudītie kopīgā laupījuma kvesti.
+- Darba MariaDB atgrieza abas jaunās tabulu rindas, pareizos daudzumus un migrācijas statusu `RELEASED` ar SHA-1 `289BF14425E90D98C672C20FC7671C6AB688D8CB`. Darba `worldserver.exe` SHA-256 ir `7CA7AC66D90E569E45E8A90D67DF98DCE3B766C90BB4277B58F5906877E977E9`. Laidiens izmantots ar aktuālajiem CMake sasaistes ievades failiem, tostarp `GameObject.obj` no Release `game.lib`.
+- Serveris sasniedza gatavību un korekti beidza darbu ar kodu 0. Gala pārbaudēs nebija jaunu avāriju, DBErrors, brīdinājumu vai assertion ierakstu. Saglabāti pieci agrākie SmartScript ieraksti. Izolētās pārbaudes un darba laidiena pierādījumi ir vietējā `build-extractors/bin/Release/fixed/2026-11-30-dustwallow-quest-herbs/` arhīvā. Klientā vēl jāpārbauda objektu izcēlums un savākšanas animācija.

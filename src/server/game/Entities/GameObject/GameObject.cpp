@@ -84,6 +84,14 @@ uint32 GetRequiredLootQuest(GameObject const& object)
     if (object.GetEntry() == 196395 && object.GetMapId() == 1 && object.GetZoneId() == 405 &&
         object.GetAreaId() == 607 && object.GetDBTableGUIDLow())
         return 14333; // Defiled Relics in the Valley of Spears.
+    if (object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && object.GetMapId() == 1 &&
+        object.GetZoneId() == 15 && object.GetDBTableGUIDLow())
+    {
+        if (object.GetEntry() == 186423)
+            return 27189; // Witchbane in Dustwallow Marsh.
+        if (object.GetEntry() == 186463)
+            return 27413; // Wyrmtail in Dustwallow Marsh.
+    }
     return 0;
 }
 
@@ -3653,7 +3661,8 @@ void GameObject::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* t
                         break;
                     case GAMEOBJECT_TYPE_GATHERING_NODE:
                         // Serpentbloom, Blood Nettle and Budding Flowers use quest-only gathering loot.
-                        if ((GetEntry() == 13891 || GetEntry() == 209059 || GetEntry() == 201737 || GetEntry() == 201738) &&
+                        if ((IsQuestLootChest(*this) || GetEntry() == 13891 || GetEntry() == 209059 ||
+                            GetEntry() == 201737 || GetEntry() == 201738) &&
                             ActivateToQuest(target))
                             dynFlags |= GO_DYNFLAG_LO_ACTIVATE | GO_DYNFLAG_LO_SPARKLE;
                         break;
