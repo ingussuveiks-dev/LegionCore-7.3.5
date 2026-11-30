@@ -18,6 +18,7 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceSaveMgr.h"
+#include "LegionBotEquipment.h"
 #include "LoginQueryHolder.h"
 #include "LFGMgr.h"
 #include "Log.h"
@@ -59,7 +60,6 @@ namespace
     std::map<ObjectGuid, uint8> g_legionBotRoles;                // bot guid -> role
     std::map<ObjectGuid, ObjectGuid> g_legionBotLastTarget;      // bot guid -> last attacked creature (for looting)
     std::map<ObjectGuid, uint8> g_legionBotLfgState;             // bot guid -> last seen LFG state (debug)
-    std::map<ObjectGuid, uint32> g_legionBotPotionTimer;         // bot guid -> last potion use (ms)
     std::map<ObjectGuid, uint32> g_legionBotLastCast;            // bot guid -> last attempted spell
     std::map<ObjectGuid, uint32> g_legionBotLastCastTime;        // bot guid -> ms of last cast attempt
     std::map<ObjectGuid, uint8> g_legionBotSlot;                 // bot guid -> formation slot (0..3)
@@ -69,7 +69,6 @@ std::mutex g_legionBotsMutex;
 
 // --- Level / autogear state (playerbot-style leveling) ---
 std::map<ObjectGuid, uint32> g_legionBotLastLevelCheck;      // owner guid -> ms of last level sync
-std::map<uint64, std::vector<uint32>> g_legionBotGearCache;  // race/class/spec/level -> item entries
 std::map<ObjectGuid, std::pair<ObjectGuid, uint32>> g_legionBotTargetSince; // bot guid -> (target guid, ms engaged)
 
 struct BotTrace
@@ -146,17 +145,12 @@ uint32 const LB_ENGAGE_DELAY_MS = 1200;
 // never run across the map after something you tagged from range.
 float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
 
-    // Dungeon consumables (Mists of Pandaria)
-    uint32 const LB_HEALTH_POTION_ID = 76097;   // Master Healing Potion
-    uint32 const LB_MANA_POTION_ID   = 76098;   // Master Mana Potion
-
     void UnregisterBotSession(ObjectGuid botGuid)
     {
         std::lock_guard<std::mutex> lock(g_legionBotsMutex);
         g_legionBotSessions.erase(botGuid);
         g_legionBotRoles.erase(botGuid);
         g_legionBotLastTarget.erase(botGuid);
-        g_legionBotPotionTimer.erase(botGuid);
         g_legionBotLastCast.erase(botGuid);
         g_legionBotLastCastTime.erase(botGuid);
         g_legionBotSlot.erase(botGuid);
@@ -212,30 +206,6 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         owner->UpdateGroundPositionZ(pos.m_positionX, pos.m_positionY, groundZ);
         pos.m_positionZ = groundZ;
         return pos;
-    }
-
-    // Class gear sets (Mists of Pandaria crafted, ilvl 384, level 85+)
-    std::vector<uint32> GetBotGear(Player const* bot)
-    {
-        switch (bot->getClass())
-        {
-            case CLASS_PALADIN:
-                // Intellect plate + 1H hammer + shield
-                return { 82911, 82912, 82913, 82914, 82915, 82916, 82917, 82918, 82965, 82961 };
-            case CLASS_ROGUE:
-                // Agility leather (Stormscale) + dagger
-                return { 85846, 85848, 85844, 85845, 85847, 85843, 85842, 85841, 82967 };
-            case CLASS_PRIEST:
-                // Intellect cloth (Windwool) + intellect 1H mace
-                return { 82397, 82398, 82399, 82400, 82401, 82402, 82403, 82404, 82965 };
-            case CLASS_WARRIOR:
-                if (bot->GetSpecializationId() == 72)
-                    return { 82903, 82904, 82905, 82906, 82907, 82908, 82909, 82910, 82964, 82964 }; // Fury dual-wields
-                return { 82903, 82904, 82905, 82906, 82907, 82908, 82909, 82910, 82964 };
-            default:
-                // Strength plate (Ghost-Forged) + 2H sword for DK
-                return { 82903, 82904, 82905, 82906, 82907, 82908, 82909, 82910, 82964 };
-        }
     }
 
     // Grant only abilities available to this character's Legion specialization.
@@ -430,306 +400,6 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
             case LB_LEVEL_FIXED: return s.fixedLevel;
             default:             return owner->getLevel();
         }
-    }
-
-    // Natural quality ceiling while leveling (white -> green -> blue)
-    uint8 QualityCapForLevel(uint8 level)
-    {
-        if (level < 10)
-            return 1;
-        if (level < 25)
-            return 2;
-        return 3;
-    }
-
-    // Hard quality ceiling (fallbacks may not exceed this while leveling)
-    uint8 QualityMaxForLevel(uint8 level)
-    {
-        if (level < 20)
-            return 2;   // greens only
-        if (level < 60)
-            return 3;   // up to blues
-        return 4;
-    }
-
-    // Item-level ceiling by character level - stops level-1 bots from wearing
-    // Legion endgame items that happen to have RequiredLevel 1.
-    uint16 IlvlCapForLevel(uint8 level)
-    {
-        if (level <= 60)
-            return uint16(uint32(level) * 2 + 6);   // 1 -> 8, 10 -> 26, 60 -> 126
-        if (level <= 80)
-            return uint16(uint32(level) * 3);       // 80 -> 240
-        if (level <= 90)
-            return uint16(uint32(level) * 5);       // 90 -> 450
-        if (level <= 100)
-            return uint16(uint32(level) * 8);       // 100 -> 800
-        return 2000;
-    }
-
-    // Best item for one slot at a level, picked from the client DB2 item data
-    // (the core's real item source - world.item_template is not what the core loads)
-    uint32 PickItemForSlot(Player* bot, uint8 level, uint8 itemClass, uint8 armorSubclass,
-                           uint32 weaponSubclassMask, uint8 invType, uint8 /*primaryStat*/,
-                           uint8 qualityCap, std::vector<uint32> const& exclude)
-    {
-        uint32 bestEntry = 0;
-        uint16 bestIlvl = 0;
-        uint8  bestQuality = 0;
-
-        uint64 const classMask = (bot->getClass() > 0 && bot->getClass() < 64) ? (uint64(1) << (bot->getClass() - 1)) : 0;
-        uint64 const raceMask  = (bot->getRace() > 0 && bot->getRace() < 64) ? (uint64(1) << (bot->getRace() - 1)) : 0;
-
-        for (ItemSparseEntry const* sparse : sItemSparseStore)
-        {
-            ItemEntry const* db2 = sItemStore.LookupEntry(sparse->ID);
-            if (!db2)
-                continue;
-
-            if (db2->ClassID != itemClass)
-                continue;
-            if (itemClass == ITEM_CLASS_WEAPON)
-            {
-                if (db2->SubclassID >= 32 || !(weaponSubclassMask & (1u << db2->SubclassID)))
-                    continue;
-            }
-            else if (db2->SubclassID != armorSubclass)
-                continue;
-            if (invType != 0 && db2->InventoryType != invType)
-                continue;
-
-            if (sparse->RequiredLevel > level)
-                continue;
-            if (sparse->ItemLevel < 1 || sparse->ItemLevel > IlvlCapForLevel(level))
-                continue;
-            if (sparse->OverallQualityID > qualityCap)
-                continue;
-            if (sparse->OverallQualityID == 7)          // heirloom quality
-                continue;
-            if (sparse->ScalingStatDistributionID != 0) // scaling items (heirlooms etc.)
-                continue;
-            if (sparse->MaxCount != 0)
-                continue;
-
-            if (sparse->AllowableClass && sparse->AllowableClass != uint16(-1) &&
-                !(uint64(sparse->AllowableClass) & classMask))
-                continue;
-            if (sparse->AllowableRace && sparse->AllowableRace != int64(-1) &&
-                !(uint64(sparse->AllowableRace) & raceMask))
-                continue;
-
-            if (std::find(exclude.begin(), exclude.end(), sparse->ID) != exclude.end())
-                continue;
-
-            if (sparse->ItemLevel > bestIlvl || (sparse->ItemLevel == bestIlvl && sparse->OverallQualityID > bestQuality))
-            {
-                bestIlvl = sparse->ItemLevel;
-                bestQuality = sparse->OverallQualityID;
-                bestEntry = sparse->ID;
-            }
-        }
-        return bestEntry;
-    }
-
-    // Basic starting items - the exact starting outfit a fresh character gets
-    // (CharStartOutfit DB2, the same source the core uses in Player::Create)
-    std::vector<uint32> GetStartingGear(Player* bot)
-    {
-        std::vector<uint32> items;
-        for (CharStartOutfitEntry const* entry : sCharStartOutfitStore)
-        {
-            if (entry->RaceID == bot->getRace() && entry->ClassID == bot->getClass() && entry->SexID == bot->getGender())
-            {
-                for (int j = 0; j < MAX_OUTFIT_ITEMS; ++j)
-                {
-                    if (entry->ItemID[j] <= 0)
-                        continue;
-                    uint32 const itemId = uint32(entry->ItemID[j]);
-                    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
-                    if (!proto)
-                        continue;
-                    // gear only (skip bags, food, potions, ...)
-                    if (proto->GetClass() != ITEM_CLASS_ARMOR && proto->GetClass() != ITEM_CLASS_WEAPON)
-                        continue;
-                    if (proto->GetInventoryType() == 0)
-                        continue;
-                    items.push_back(itemId);
-                }
-                break;
-            }
-        }
-        return items;
-    }
-
-    // Level-appropriate gear picked from the item DB (class/armor/weapon aware)
-    std::vector<uint32> PickGearForLevel(Player* bot, uint8 level)
-    {
-        uint64 const cacheKey = uint64(bot->getRace()) * 1000000000ULL + uint64(bot->getClass()) * 10000000ULL +
-            uint64(bot->GetSpecializationId()) * 1000ULL + level;
-        auto cached = g_legionBotGearCache.find(cacheKey);
-        if (cached != g_legionBotGearCache.end())
-            return cached->second;
-
-        uint8 armorSubclass = ITEM_SUBCLASS_ARMOR_CLOTH;
-        uint8 primaryStat   = ITEM_MOD_INTELLECT;
-        uint32 weaponMask   = (1u << 10);   // staff
-        uint8 weaponInvType = 17;
-        bool  useShield     = false;
-
-        switch (bot->getClass())
-        {
-            case CLASS_DEATH_KNIGHT:
-            case CLASS_WARRIOR:
-                armorSubclass = ITEM_SUBCLASS_ARMOR_PLATE;
-                primaryStat   = ITEM_MOD_STRENGTH;
-                weaponMask    = (1u << 1) | (1u << 5) | (1u << 8) | (1u << 6); // 2H axe/mace/sword, polearm
-                if (bot->GetSpecializationId() == 72)
-                    weaponMask = (1u << 1) | (1u << 5) | (1u << 8); // Titan's Grip excludes polearms
-                weaponInvType = 17;
-                break;
-            case CLASS_PALADIN:
-                armorSubclass = ITEM_SUBCLASS_ARMOR_PLATE;
-                primaryStat   = ITEM_MOD_INTELLECT;
-                weaponMask    = (1u << 4) | (1u << 7);   // 1H mace/sword
-                weaponInvType = 13;
-                useShield     = true;
-                break;
-            case CLASS_ROGUE:
-                armorSubclass = ITEM_SUBCLASS_ARMOR_LEATHER;
-                primaryStat   = ITEM_MOD_AGILITY;
-                weaponMask    = (1u << 15) | (1u << 7);  // dagger, 1H sword
-                weaponInvType = 13;
-                break;
-            default: // priest + anything else
-                armorSubclass = ITEM_SUBCLASS_ARMOR_CLOTH;
-                primaryStat   = ITEM_MOD_INTELLECT;
-                weaponMask    = (1u << 10);              // staff
-                weaponInvType = 17;
-                break;
-        }
-
-        uint8 const cap = QualityCapForLevel(level);
-        uint8 const maxQuality = QualityMaxForLevel(level);
-        std::vector<uint32> items;
-
-        // Armor slots: head, neck, shoulders, chest, waist, legs, feet, wrist, hands, back, ring, trinket
-        uint8 const armorInvTypes[] = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 16, 11, 12 };
-        for (uint8 invType : armorInvTypes)
-        {
-            uint32 entry = 0;
-            for (uint8 c = cap; c <= maxQuality && !entry; ++c)
-            {
-                entry = PickItemForSlot(bot, level, ITEM_CLASS_ARMOR, armorSubclass, 0, invType, primaryStat, c, items);
-                if (!entry)
-                    entry = PickItemForSlot(bot, level, ITEM_CLASS_ARMOR, armorSubclass, 0, invType, 0, c, items);
-            }
-            if (entry)
-                items.push_back(entry);
-        }
-
-        // Second ring + second trinket (distinct entries where possible)
-        uint8 const extraInvTypes[] = { 11, 12 };
-        for (uint8 invType : extraInvTypes)
-        {
-            uint32 entry = 0;
-            for (uint8 c = cap; c <= maxQuality && !entry; ++c)
-                entry = PickItemForSlot(bot, level, ITEM_CLASS_ARMOR, armorSubclass, 0, invType, primaryStat, c, items);
-            if (entry)
-                items.push_back(entry);
-        }
-
-        // Weapon (falls back to no primary-stat filter if nothing matches)
-        uint32 weapon = 0;
-        for (uint8 c = cap; c <= maxQuality && !weapon; ++c)
-        {
-            weapon = PickItemForSlot(bot, level, ITEM_CLASS_WEAPON, 0, weaponMask, weaponInvType, primaryStat, c, items);
-            if (!weapon)
-                weapon = PickItemForSlot(bot, level, ITEM_CLASS_WEAPON, 0, weaponMask, weaponInvType, 0, c, items);
-        }
-        // Last resort: any melee weapon the class can use (e.g. starter 1H weapons
-        // when the preferred 2H type has nothing at this level)
-        if (!weapon)
-        {
-            uint32 const anyMeleeMask = (1u << 0) | (1u << 1) | (1u << 4) | (1u << 5) | (1u << 6) |
-                                        (1u << 7) | (1u << 8) | (1u << 10) | (1u << 13) | (1u << 15);
-            for (uint8 c = cap; c <= 4 && !weapon; ++c)
-                weapon = PickItemForSlot(bot, level, ITEM_CLASS_WEAPON, 0, anyMeleeMask, 0, 0, c, items);
-        }
-        if (weapon)
-            items.push_back(weapon);
-
-        if (bot->GetSpecializationId() == 72 && level >= 10 && weapon)
-        {
-            uint32 offhand = 0;
-            for (uint8 c = cap; c <= maxQuality && !offhand; ++c)
-                offhand = PickItemForSlot(bot, level, ITEM_CLASS_WEAPON, 0, weaponMask, 17, primaryStat, c, items);
-            items.push_back(offhand ? offhand : weapon);
-        }
-
-        if (useShield)
-        {
-            uint32 shield = 0;
-            for (uint8 c = cap; c <= maxQuality && !shield; ++c)
-                shield = PickItemForSlot(bot, level, ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_SHIELD, 0, 14, 0, c, items);
-            if (shield)
-                items.push_back(shield);
-        }
-
-        g_legionBotGearCache[cacheKey] = items;
-        return items;
-    }
-
-    // Level-appropriate gear: starting kit at 1, picked by level, max set at cap
-    std::vector<uint32> GetBotGearForLevel(Player* bot, uint8 level)
-    {
-        uint8 const maxLevel = uint8(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
-        if (level >= maxLevel)
-            return GetBotGear(bot);
-        if (level <= 1)
-        {
-            // Starting outfit, then fill any gaps with level-1 pickable gear
-            std::vector<uint32> items = GetStartingGear(bot);
-            for (uint32 itemId : PickGearForLevel(bot, level))
-                if (std::find(items.begin(), items.end(), itemId) == items.end())
-                    items.push_back(itemId);
-            return items;
-        }
-        return PickGearForLevel(bot, level);
-    }
-
-    // Equip the bot with gear that fits its level (replacing any old gear)
-    void EquipBotGear(Player* bot, uint8 level)
-    {
-        // Strip all currently equipped items (handles class changes and stale gear)
-        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
-            if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
-                bot->DestroyItem(INVENTORY_SLOT_BAG_0, slot, true);
-
-        for (uint32 itemId : GetBotGearForLevel(bot, level))
-        {
-            // Safety: never pass an unknown item id to the inventory code
-            // (Item::CreateItem asserts on a missing template)
-            if (!sObjectMgr->GetItemTemplate(itemId))
-            {
-                TC_LOG_ERROR("scripts.custom.legionbot", "PlayerBot: skipping unknown gear item %u for %s", itemId, bot->GetName());
-                continue;
-            }
-
-            uint16 dest = 0;
-            InventoryResult result = bot->CanEquipNewItem(NULL_SLOT, dest, itemId, false, true);
-            if (FILE* f = fopen("bot_gear_debug.log", "a"))
-            {
-                fprintf(f, "%s: item %u -> CanEquip result %u\n", bot->GetName(), itemId, uint32(result));
-                fclose(f);
-            }
-            if (result == EQUIP_ERR_OK)
-                bot->EquipNewItem(dest, itemId, true);
-        }
-    }
-
-    void EquipBotGear(Player* bot)
-    {
-        EquipBotGear(bot, bot->getLevel());
     }
 
     // Cast normally so resource costs, range, the GCD and spell cooldowns apply.
@@ -1058,44 +728,6 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         }
     }
 
-    // Use a consumable from the bot's inventory (potion), with a personal cooldown
-    void BotUsePotion(Player* bot, uint32 itemId)
-    {
-        if (!bot)
-            return;
-
-        Item* potion = bot->GetItemByEntry(itemId);
-        if (!potion)
-            return;
-
-        {
-            std::lock_guard<std::mutex> lock(g_legionBotsMutex);
-            uint32 now = getMSTime();
-            auto itr = g_legionBotPotionTimer.find(bot->GetGUID());
-            if (itr != g_legionBotPotionTimer.end() && (now - itr->second) < 30000)
-                return;
-            g_legionBotPotionTimer[bot->GetGUID()] = now;
-        }
-
-        ItemTemplate const* proto = potion->GetTemplate();
-        if (!proto)
-            return;
-
-        for (ItemEffectEntry const* effect : proto->Effects)
-        {
-            if (!effect || effect->SpellID <= 0 || effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE)
-                continue;
-
-            uint32 spellId = uint32(effect->SpellID);
-            if (bot->HasSpellCooldown(spellId))
-                return;
-
-            bot->CastSpell(bot, spellId, true);
-            bot->DestroyItemCount(itemId, 1, true);
-            return;
-        }
-    }
-
     // Lowest-HP ally of the bot's team (owner, other bots, self)
     Unit* FindLowestHpAlly(Player* owner, Player* bot)
     {
@@ -1208,6 +840,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         if (Group* botGroup = bot->GetGroup())
             botGroup->RemoveMember(botGuid);
 
+        LegionBotEquipment::Clear(*bot);
         bot->SaveToDB();
 
         if (session)
@@ -1472,7 +1105,7 @@ void LegionBot_LevelCommand(Player* owner, std::string const& arg, ChatHandler* 
         {
             bot->GiveLevel(target);
             LearnBotSpells(bot);
-            EquipBotGear(bot, target);
+            LegionBotEquipment::Equip(*bot);
         }
         LearnBotTalents(bot);
     }
@@ -1489,7 +1122,7 @@ void LegionBot_AutogearTeam(Player* owner, ChatHandler* handler)
         Player* bot = ObjectAccessor::FindPlayer(botGuid);
         if (!bot || !bot->IsInWorld())
             continue;
-        EquipBotGear(bot, bot->getLevel());
+        LegionBotEquipment::Equip(*bot);
         ++count;
     }
 
@@ -1874,13 +1507,7 @@ void LegionBot_Spawn(Player* owner, std::string const& charName, ChatHandler* ha
         bot->GiveLevel(spawnLevel);
     LearnBotSpells(bot);
     LearnBotTalents(bot);
-    EquipBotGear(bot, spawnLevel);
-
-    // Dungeon consumables: potions in the backpack (only if the items exist in this build)
-    if (sObjectMgr->GetItemTemplate(LB_HEALTH_POTION_ID))
-        bot->AddItem(LB_HEALTH_POTION_ID, 20);
-    if (bot->GetPowerType() == POWER_MANA && sObjectMgr->GetItemTemplate(LB_MANA_POTION_ID))
-        bot->AddItem(LB_MANA_POTION_ID, 20);
+    LegionBotEquipment::Equip(*bot);
 
     TC_LOG_INFO("scripts.custom.legionbot", "PlayerBot: %s (guid %u) entered world map %u inst %u pos %.1f %.1f %.1f (inWorld=%d canContact=%d)",
         safeName.c_str(), lowGuid, bot->GetMapId(), bot->GetInstanceId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
@@ -1986,7 +1613,7 @@ void LegionBot_DismissAll(Player* owner, ChatHandler* handler)
 
 namespace
 {
-    // Self-AI: fight attackers of the player, use abilities and potions.
+    // Self-AI: fight attackers using the player's learned abilities.
     void UpdateSelfAI(Player* player)
     {
         bool enabled = false;
@@ -1996,12 +1623,6 @@ namespace
         }
         if (!enabled || !player->IsAlive())
             return;
-
-        // Consumables
-        if (player->GetHealthPct() < 45.0f)
-            BotUsePotion(player, LB_HEALTH_POTION_ID);
-        else if (player->GetPowerType() == POWER_MANA && player->GetPowerPct(POWER_MANA) < 35.0f)
-            BotUsePotion(player, LB_MANA_POTION_ID);
 
         // Self-AI does not initiate combat from a selected or auto-attack target.
         Unit* target = player->getAttackerForHelper();
@@ -2133,7 +1754,7 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
                 {
                     bot->GiveLevel(target);
                     LearnBotSpells(bot);
-                    EquipBotGear(bot, target);
+                    LegionBotEquipment::Equip(*bot);
                 }
                 LearnBotTalents(bot);
             }
@@ -2295,12 +1916,6 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
             if (sLFGMgr->AutoAcceptProposal(bot->GetGUID()))
                 ChatHandler(player->GetSession()).PSendSysMessage("|cff33ff99LegionBot|r %s accepted the dungeon proposal.", bot->GetName());
         }
-
-        // Consumables: chug a potion when hurt or low on mana
-        if (bot->GetHealthPct() < 45.0f)
-            BotUsePotion(bot, LB_HEALTH_POTION_ID);
-        else if (bot->GetPowerType() == POWER_MANA && bot->GetPowerPct(POWER_MANA) < 35.0f)
-            BotUsePotion(bot, LB_MANA_POTION_ID);
 
         // ---- Team tactics ----
 

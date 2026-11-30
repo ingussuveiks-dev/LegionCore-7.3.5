@@ -549,6 +549,8 @@ class TC_GAME_API Item : public Object
         bool IsInUpdateQueue() const;
         uint16 GetQueuePos() const;
         void FSetState(ItemUpdateState state);               // forced
+        bool IsTemporaryBotEquipment() const { return _temporaryBotEquipment; }
+        void MarkTemporaryBotEquipment() { _temporaryBotEquipment = true; }
 
         bool hasQuest(uint32 quest_id) const override;
         bool hasInvolvedQuest(uint32 /*quest_id*/) const override;
@@ -685,6 +687,7 @@ class TC_GAME_API Item : public Object
         uint16 m_artifactPowerCount;
         uint8 m_ownerLevel;
         bool m_modsApplied = false;
+        bool _temporaryBotEquipment = false;
 };
 
 #endif

@@ -416,6 +416,9 @@ void Item::SetSpellCharges(uint8 index, int32 value)
 
 void Item::SaveToDB(CharacterDatabaseTransaction& trans)
 {
+    if (IsTemporaryBotEquipment())
+        return;
+
     auto isInTransaction = bool(trans);
     if (!isInTransaction)
         trans = CharacterDatabase.BeginTransaction();
@@ -1191,7 +1194,7 @@ bool Item::hasInvolvedQuest(uint32) const
 
 void Item::AddToUpdateQueueOf(Player* player)
 {
-    if (IsInUpdateQueue())
+    if (IsTemporaryBotEquipment() || IsInUpdateQueue())
         return;
 
     if (!player)
@@ -1274,7 +1277,7 @@ bool Item::IsEquipped() const
 
 bool Item::CanBeTraded(bool mail, bool trade) const
 {
-    if (m_lootGenerated)
+    if (IsTemporaryBotEquipment() || m_lootGenerated)
         return false;
 
     if ((!mail || !IsBoundAccountWide()) && (IsSoulBound() && (!HasFlag(ITEM_FIELD_DYNAMIC_FLAGS, ITEM_FLAG_BOP_TRADEABLE) || !trade)))
