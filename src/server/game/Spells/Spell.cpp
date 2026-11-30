@@ -348,7 +348,7 @@ m_skipCheck(triggerData.skipCheck), m_spellMissMask(0), m_auraScaleMask(0), m_cu
         }
         auto binding = QuestItemObjectUse::ForSpell(m_spellInfo->Id, m_CastItem->GetEntry());
         if (binding && m_CastItem->GetEntry() == binding->ItemEntry)
-            quest = binding->Quest;
+            quest = QuestItemObjectUse::ActiveQuest(player, *binding);
         if (auto assembly = FindQuestAssembly(m_spellInfo->Id); assembly && m_CastItem->GetEntry() == assembly->Item)
             quest = assembly->IncompleteQuest(*player);
         if (quest && (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE ||

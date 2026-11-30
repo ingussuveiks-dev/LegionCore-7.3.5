@@ -1602,7 +1602,10 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {HotLava::Fissure, 0, HotLava::MapId, HotLava::Area, HotLava::Quest, HotLava::Gift, HotLava::Fill},
     {BarrierToEntry::Mine, 0, 1, 4928, BarrierToEntry::Quest, BarrierToEntry::Kit, BarrierToEntry::Arm},
     {IncendiciteOre::Vein, 0, 0, 0, IncendiciteOre::Quest, IncendiciteOre::Pick, IncendiciteOre::Mine},
-    {PricelessTreasures::Deposit, 0, 0, 134, PricelessTreasures::Quest, PricelessTreasures::Pick, PricelessTreasures::Dig, true}
+    {PricelessTreasures::Deposit, 0, 0, 134, PricelessTreasures::Quest, PricelessTreasures::Pick, PricelessTreasures::Dig, true},
+    {177398, 54201, 1, 602, 5581, 14547, 18762, false, false, 14374},
+    {177399, 54200, 1, 602, 5581, 14547, 18762, false, false, 14374},
+    {177400, 54199, 1, 602, 5581, 14547, 18762, false, false, 14374}
 };
 
 struct HuntressCage
@@ -1832,19 +1835,32 @@ Item* QuestItemObjectUse::FindUsableItem(Player const& player, Binding const& bi
     return nullptr;
 }
 
+uint32 QuestItemObjectUse::ActiveQuest(Player const* player, Binding const& binding)
+{
+    if (!player)
+        return 0;
+    QuestStatus const status = player->GetQuestStatus(binding.Quest);
+    // Keep the Ward usable until turn-in so the player can leave after defeating Doane.
+    if (status == QUEST_STATUS_INCOMPLETE || (binding.AllowsCompletedQuest && status == QUEST_STATUS_COMPLETE))
+        return binding.Quest;
+    if (binding.AlternateQuest && player->GetQuestStatus(binding.AlternateQuest) == QUEST_STATUS_INCOMPLETE)
+        return binding.AlternateQuest;
+    return 0;
+}
+
 bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, Binding const& binding)
 {
-    QuestStatus const status = player ? player->GetQuestStatus(binding.Quest) : QUEST_STATUS_NONE;
-    // Keep the Ward usable until turn-in so the player can leave after defeating Doane.
-    bool const hasMission = status == QUEST_STATUS_INCOMPLETE ||
-        (binding.AllowsCompletedQuest && status == QUEST_STATUS_COMPLETE);
     bool eligible = object && player && player->IsAlive() && player->GetMap() == object->GetMap() &&
         object->GetEntry() == binding.ObjectEntry && object->GetMapId() == binding.MapId &&
         (!binding.Spawn || object->GetDBTableGUIDLow() == binding.Spawn) && (!binding.AreaId || object->GetAreaId() == binding.AreaId) &&
-        hasMission && FindUsableItem(*player, binding) &&
+        ActiveQuest(player, binding) && FindUsableItem(*player, binding) &&
         object->isSpawned() && !object->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE);
     if (!eligible)
         return false;
+    if (binding.Quest == 5581)
+        return !player->IsSpectator() && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER && object->GetGOInfo()->GetLockId() == 1239 &&
+            object->getLootState() == GO_READY && object->InSamePhase(player) &&
+            object->IsWithinDistInMap(player, object->GetInteractionDistance()) && player->IsWithinLOSInMap(object);
     if (binding.Quest == HotLava::Quest)
         return object->GetDBTableGUIDLow() && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
             object->getLootState() == GO_READY && object->InSamePhase(player) &&

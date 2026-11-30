@@ -1,5 +1,5 @@
 param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='',[switch]$PassingWisdomBaseline,[switch]$PassingWisdomOrphanBaseline,[switch]$WanderingIsleBalloon,[switch]$WanderingIsleBalloonBaseline,[switch]$WanderingIsleMandori,[switch]$WanderingIsleMandoriBaseline,[switch]$WanderingIsleSouth,[switch]$WanderingIsleSouthBaseline,[switch]$WanderingIsleMedicalBaseline,[switch]$WanderingIsleRescue,[switch]$WanderingIsleRescueBaseline,[switch]$WanderingIsleThorn,[switch]$WanderingIsleThornBaseline,[switch]$WanderingIsleHealing,[switch]$WanderingIsleHealingBaseline,[switch]$WanderingIsleDeparture,[switch]$WanderingIsleDepartureBaseline,
-      [switch]$Flightmare,[switch]$MorganStern,
+      [switch]$Flightmare,[switch]$MorganStern,[switch]$DesolacePortals,
       [switch]$MoonkinQuestPOI,[switch]$MoonkinMonitoring,[switch]$CameraQuestPOI,[switch]$CrystalClarityPOI,[switch]$CrystalClarity,[switch]$GnomereganRings,[switch]$BlackfathomBloodsail,[switch]$SoothingSpirits,[switch]$SoothingSeeds,[switch]$HonoringDead,[switch]$CryOfTheBanshee,[switch]$BertsBots,[switch]$LegionAnniversary,[switch]$OnTheMend,[switch]$DreadlordsPrizePortal,[switch]$DreadlordsPrizePortalBaseline,[switch]$SunGate,[switch]$SunGateBaseline,
       [switch]$AzsharaDetonator,[switch]$AzsharaDetonatorBaseline,[switch]$LowLevelWorldSpawns,[switch]$GilneasFlank,[switch]$GilneasRapier,[switch]$GilneasBattleOpening,[switch]$GilneasHunt,[switch]$GilneasBat,[switch]$WoodsEndCoffer,[switch]$WoodsEndCofferBaseline,[switch]$FromTheShadows,[switch]$FromTheShadowsBaseline,
       [switch]$Volcanoth,[switch]$VolcanothBaseline,[switch]$OldFriends,[switch]$ScorpidVenom,[switch]$ScorpidVenomBaseline,[switch]$PricelessTreasures,[switch]$PricelessTreasuresBaseline,[switch]$WestfallRise,[switch]$WestfallVision,[switch]$WestfallVisionObserve,[switch]$WestfallVisionScene,[switch]$WestfallStew,[switch]$WestfallStewBaseline,[switch]$NoTanks,[switch]$NoTanksBaseline,[switch]$PaintItBlack,[switch]$PaintItBlackBaseline,
@@ -71,6 +71,7 @@ if($BlackenTheSkies){++$scopedProbes}
 if($BuddingFlowers){++$scopedProbes}
 if($Flightmare){++$scopedProbes}
 if($MorganStern){++$scopedProbes}
+if($DesolacePortals){++$scopedProbes}
 if($KodoRoundup){++$scopedProbes}
 if($QuestArrival){++$scopedProbes}
 if($EngineeringTurnIn){++$scopedProbes}
@@ -737,6 +738,10 @@ if($Flightmare){
 if($MorganStern){
  $probeSource = "$PSScriptRoot/MorganSternNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMorganStern.inc",$query+' " WHERE ID IN(1204,1258) ORDER BY ID"')
+}
+if($DesolacePortals){
+ $probeSource = "$PSScriptRoot/DesolacePortalsNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeDesolacePortals.inc",$query+' " WHERE ID IN(5581,14374) ORDER BY ID"')
 }
 if($EngineeringTurnIn){
  $probeSource = "$PSScriptRoot/EngineeringTurnInNative.cpp"

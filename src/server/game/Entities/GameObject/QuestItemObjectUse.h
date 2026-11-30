@@ -323,10 +323,12 @@ struct Binding
     uint32 Spell;
     bool SharedSpell = false;
     bool AllowsCompletedQuest = false;
+    uint32 AlternateQuest = 0;
 };
 
 Binding const* ForObject(uint32 entry);
 Binding const* ForSpell(uint32 spellId, uint32 itemEntry);
+uint32 ActiveQuest(Player const* player, Binding const& binding);
 Item* FindUsableItem(Player const& player, Binding const& binding);
 bool CanUse(GameObject const* object, Player const* player, Binding const& binding);
 }

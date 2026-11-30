@@ -29,11 +29,16 @@ go_demon_portal
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "GameObjectAI.h"
+#include "Group.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
-#include "QuestObjectScope.h"
+#include "ObjectMgr.h"
+#include "QuestItemObjectUse.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
+#include "TemporarySummon.h"
 
 enum DyingKodo
 {
@@ -217,32 +222,81 @@ public:
 ## go_demon_portal
 ######*/
 
-enum DemonPortal
+namespace
 {
-    NPC_DEMON_GUARDIAN          = 11937,
+constexpr uint32 DemonPortalGuardian = 11937;
 
-    QUEST_PORTAL_OF_THE_LEGION  = 5581,
-};
-
-class go_demon_portal : public GameObjectScript
+struct go_desolace_demon_portal : GameObjectAI
 {
-    public:
-        go_demon_portal() : GameObjectScript("go_demon_portal") { }
+    explicit go_desolace_demon_portal(GameObject* object) : GameObjectAI(object) { }
 
-        bool OnGossipHello(Player* player, GameObject* go)
+    bool GossipUse(Player* player) override
+    {
+        auto binding = QuestItemObjectUse::ForObject(go->GetEntry());
+        if (_guardian || !binding || !QuestItemObjectUse::CanUse(go, player, *binding))
+            return true;
+
+        uint32 const quest = QuestItemObjectUse::ActiveQuest(player, *binding);
+        Position const position = go->GetPosition();
+        Map* map = go->GetMap();
+        auto guardian = std::make_unique<TempSummon>(nullptr, player, false);
+        if (!guardian->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, go->GetPhaseMask(),
+            DemonPortalGuardian, 0, 0, position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(), position.GetOrientation()))
         {
-            if (player->GetQuestStatus(QUEST_PORTAL_OF_THE_LEGION) == QUEST_STATUS_INCOMPLETE && !go->FindNearestCreature(NPC_DEMON_GUARDIAN, 5.0f, true))
-            {
-                if (Creature* guardian = player->SummonCreature(NPC_DEMON_GUARDIAN, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ(), 0.0f, TEMPSUMMON_DEAD_DESPAWN, 0))
-                    guardian->AI()->AttackStart(player);
-            }
-
+            TC_LOG_ERROR("scripts", "Portals of the Legion: failed to create the guardian for portal %u", go->GetEntry());
             return true;
         }
+        guardian->SetHomePosition(position);
+        guardian->SetPhaseId(go->GetPhases(), false);
+        player->BindQuestObject(quest, guardian.get(), false);
+        if (Group* group = player->GetGroup())
+            for (GroupReference* reference = group->GetFirstMember(); reference; reference = reference->next())
+                if (Player* member = reference->getSource(); member && member != player &&
+                    member->IsInMap(go) && member->InSamePhase(go) && QuestItemObjectUse::ActiveQuest(member, *binding) &&
+                    member->IsAtGroupRewardDistance(go))
+                    guardian->AddPlayerInPersonnalVisibilityList(member->GetGUID());
+        guardian->InitStats(120000);
+        guardian->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+        if (!map->AddToMap(static_cast<Creature*>(guardian.get())))
+        {
+            TC_LOG_ERROR("scripts", "Portals of the Legion: failed to publish the guardian for portal %u", go->GetEntry());
+            return true;
+        }
+
+        auto* published = guardian.release();
+        _guardian = published->GetGUID();
+        published->InitSummon();
+        if (published->AI())
+            published->AI()->AttackStart(player);
+        return false;
+    }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        if (!_guardian)
+            return;
+        Creature const* guardian = ObjectAccessor::GetCreature(*go, _guardian);
+        if (guardian && guardian->IsAlive() && !guardian->IsQuestObjectExpired())
+            return;
+
+        _guardian.Clear();
+        go->RemoveFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE);
+        if (guardian && !guardian->IsAlive() && !guardian->IsQuestObjectExpired())
+            go->SetLootState(GO_JUST_DEACTIVATED);
+        else
+        {
+            go->SetGoState(GO_STATE_READY);
+            go->SetLootState(GO_READY);
+        }
+    }
+
+private:
+    ObjectGuid _guardian;
 };
+}
 
 void AddSC_desolace()
 {
     new npc_aged_dying_ancient_kodo();
-    //new go_demon_portal();
+    RegisterGameObjectAI(go_desolace_demon_portal);
 }
