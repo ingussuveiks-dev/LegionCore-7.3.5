@@ -54,6 +54,7 @@
 #include "SharedDefines.h"
 #include "SpectatorAddon.h"
 #include "Spell.h"
+#include "BarrierToEntry.h"
 #include "GilneasBatFlight.h"
 #include "HealingAmount.h"
 #include "SpellAuraEffects.h"
@@ -962,6 +963,13 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     {
         if (GameObject* target = m_targets.GetGOTarget())
             AddGOTarget(target, effMask);
+        return;
+    }
+
+    if (m_spellInfo->Id == BarrierToEntry::Arm && effIndex == EFFECT_1 && targetType.GetTarget() == TARGET_DEST_NEARBY_ENTRY)
+    {
+        if (GameObject* mine = m_targets.GetGOTarget())
+            m_targets.SetDst(*mine);
         return;
     }
 

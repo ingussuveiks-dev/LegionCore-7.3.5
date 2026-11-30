@@ -19,6 +19,7 @@
 #include "AnowynCrystal.h"
 #include "ArtifactPackets.h"
 #include "BattlegroundAlteracValley.h"
+#include "BarrierToEntry.h"
 #include "CellImpl.h"
 #include "ChallengeMgr.h"
 #include "CreatureAI.h"
@@ -1588,6 +1589,7 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {IlgalarWard, IlgalarWardSpawn, 0, 96, GrandMagusDoaneQuest, 59522, 81776, false, true},
     {LiberationDay::Chain, 0, 654, 0, LiberationDay::Quest, LiberationDay::Key, LiberationDay::OpenChain, true},
     {HotLava::Fissure, 0, HotLava::MapId, HotLava::Area, HotLava::Quest, HotLava::Gift, HotLava::Fill},
+    {BarrierToEntry::Mine, 0, 1, 4928, BarrierToEntry::Quest, BarrierToEntry::Kit, BarrierToEntry::Arm},
     {IncendiciteOre::Vein, 0, 0, 0, IncendiciteOre::Quest, IncendiciteOre::Pick, IncendiciteOre::Mine},
     {PricelessTreasures::Deposit, 0, 0, 134, PricelessTreasures::Quest, PricelessTreasures::Pick, PricelessTreasures::Dig, true}
 };
@@ -1836,6 +1838,11 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
         return object->GetDBTableGUIDLow() && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
             object->getLootState() == GO_READY && object->InSamePhase(player) &&
             object->IsWithinDistInMap(player, 20.0f) && player->IsWithinLOSInMap(object);
+    if (binding.Quest == BarrierToEntry::Quest)
+        return object->GetDBTableGUIDLow() >= 41361 && object->GetDBTableGUIDLow() <= 41374 &&
+            object->GetGoType() == GAMEOBJECT_TYPE_BUTTON && object->GetGOInfo()->GetLockId() == 1913 &&
+            object->getLootState() == GO_READY && object->InSamePhase(player) &&
+            object->IsWithinDistInMap(player, object->GetInteractionDistance());
     if (binding.Quest == IncendiciteOre::Quest)
         return object->GetZoneId() == 11 && object->GetDBTableGUIDLow() && player->HasQuestForItem(IncendiciteOre::Ore);
     if (binding.Quest == PricelessTreasures::Quest)
@@ -2175,6 +2182,11 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
     {
         if (activationSpell != binding->Spell || !QuestItemObjectUse::CanUse(this, user->ToPlayer(), *binding))
             return;
+        if (binding->Quest == BarrierToEntry::Quest)
+        {
+            UseDoorOrButton(0, false, user);
+            return;
+        }
         if (auto cage = FindHuntressCage(GetEntry()))
         {
             if (SmartAI* captive = FindHuntress(*this, *cage))

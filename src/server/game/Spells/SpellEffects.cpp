@@ -79,6 +79,7 @@
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "QuestItemObjectUse.h"
+#include "BarrierToEntry.h"
 #include "PerfumedGuardAnalysis.h"
 #include "SkyholdDeparture.h"
 #include "SpellPackets.h"
@@ -3735,6 +3736,10 @@ void Spell::SendLoot(ObjectGuid const& guid, LootType loottype)
         if (auto binding = QuestItemObjectUse::ForObject(gameObjTarget->GetEntry()))
         {
             if (m_spellInfo->Id != binding->Spell || !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire))
+                return;
+
+            // The transmitted trap must exist before the disarmed button changes state.
+            if (m_spellInfo->Id == BarrierToEntry::Arm)
                 return;
 
             if (gameObjTarget->GetGoType() != GAMEOBJECT_TYPE_CHEST)
@@ -7949,6 +7954,26 @@ void Spell::EffectTransmitted(SpellEffIndex effIndex)
 
     uint32 objEntry = m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue;
 
+    GameObject* disarmedMine = nullptr;
+    Player* mineUser = nullptr;
+    if (m_spellInfo->Id == BarrierToEntry::Arm)
+    {
+        disarmedMine = m_targets.GetGOTarget();
+        mineUser = m_caster->ToPlayer();
+        auto binding = QuestItemObjectUse::ForObject(BarrierToEntry::Mine);
+        Item* kit = mineUser ? mineUser->GetItemByGuid(m_castItemGUID) : nullptr;
+        if (effIndex != EFFECT_1 || objEntry != BarrierToEntry::ArmedMine || !kit || kit != m_CastItem ||
+            kit->GetEntry() != BarrierToEntry::Kit || !Player::IsInventoryPos(kit->GetBagSlot(), kit->GetSlot()) ||
+            !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) || !binding ||
+            !QuestItemObjectUse::CanUse(disarmedMine, mineUser, *binding))
+            return;
+
+        SkillType skill = SKILL_NONE;
+        int32 required = 0, value = 0;
+        if (CanOpenLock(EFFECT_0, disarmedMine->GetGOInfo()->GetLockId(), skill, required, value) != SPELL_CAST_OK)
+            return;
+    }
+
     auto const& overrideSummonedGameObjects = m_caster->GetAuraEffectsByType(SPELL_AURA_OVERRIDE_SUMMONED_OBJECT);
     for (auto aurEff : overrideSummonedGameObjects)
         if (uint32(aurEff->GetMiscValue()) == objEntry)
@@ -7961,6 +7986,12 @@ void Spell::EffectTransmitted(SpellEffIndex effIndex)
     if (!goinfo)
     {
         TC_LOG_ERROR("sql.sql", "Gameobject (Entry: %u) not exist and not created at spell (ID: %u) cast", objEntry, m_spellInfo->Id);
+        return;
+    }
+
+    if (disarmedMine && (objEntry != BarrierToEntry::ArmedMine || goinfo->type != GAMEOBJECT_TYPE_TRAP))
+    {
+        TC_LOG_ERROR("spells", "Barrier to Entry: spell %u did not resolve the original armed mine trap", m_spellInfo->Id);
         return;
     }
 
@@ -8066,13 +8097,32 @@ void Spell::EffectTransmitted(SpellEffIndex effIndex)
     //pGameObj->SetUInt32Value(GAMEOBJECT_FIELD_LEVEL, m_caster->GetEffectiveLevel());
     pGameObj->SetSpellId(m_spellInfo->Id);
 
-    ExecuteLogEffectSummonObject(effIndex, pGameObj);
+    if (!disarmedMine)
+        ExecuteLogEffectSummonObject(effIndex, pGameObj);
 
     TC_LOG_DEBUG("spells", "AddObject at SpellEfects.cpp EffectTransmitted");
     m_caster->AddGameObject(pGameObj);
     //m_ObjToDel.push_back(pGameObj);
 
-    cMap->AddToMap(pGameObj);
+    bool const added = cMap->AddToMap(pGameObj);
+    if (disarmedMine)
+    {
+        if (!added)
+        {
+            mineUser->RemoveGameObject(pGameObj, false);
+            delete pGameObj;
+            TC_LOG_ERROR("spells", "Barrier to Entry: failed to publish the armed mine at spawn %llu", disarmedMine->GetDBTableGUIDLow());
+            return;
+        }
+        disarmedMine->Use(mineUser, BarrierToEntry::Arm);
+        if (disarmedMine->getLootState() != GO_ACTIVATED)
+        {
+            pGameObj->Delete();
+            return;
+        }
+        ExecuteLogEffectSummonObject(effIndex, pGameObj);
+        mineUser->RewardPlayerAndGroupAtEvent(BarrierToEntry::Credit, mineUser);
+    }
 
     if (Creature* creature = m_caster->ToCreature())
         if (creature->AI())
@@ -8312,6 +8362,9 @@ void Spell::EffectKillCredit(SpellEffIndex effIndex)
 
     if (!unitTarget || !unitTarget->IsPlayer())
         return;
+
+    if (m_spellInfo->Id == BarrierToEntry::Arm)
+        return; // EffectTransmitted gives this credit after the trap and button transition.
 
     if (m_spellInfo->Id == 65773)
     {
