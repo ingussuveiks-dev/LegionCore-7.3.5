@@ -16,7 +16,10 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CreatureTextMgr.h"
+#include "HillsbradBansheeCapture.h"
 #include "Item.h"
+#include "Map.h"
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "PassiveAI.h"
@@ -743,6 +746,150 @@ class spell_silverpine_arcane_expulsion : public SpellScript
 };
 }
 
+namespace
+{
+using namespace HillsbradBansheeCapture;
+
+class spell_hillsbrad_banshee_mirror : public SpellScript
+{
+    PrepareSpellScript(spell_hillsbrad_banshee_mirror);
+
+    SpellCastResult CheckTarget()
+    {
+        Item const* mirror = GetCastItem();
+        Player const* player = GetCaster()->ToPlayer();
+        Unit const* target = GetExplTargetUnit();
+        Creature const* agent = target ? target->ToCreature() : nullptr;
+        if (!mirror || mirror->GetEntry() != MirrorItem || !IsCaptureTarget(player, agent) || agent->GetVehicle())
+            return SPELL_FAILED_BAD_TARGETS;
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_hillsbrad_banshee_mirror::CheckTarget);
+    }
+};
+
+struct npc_hillsbrad_banshee_carrier : ScriptedAI
+{
+    using ScriptedAI::ScriptedAI;
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        _captive = me->GetTargetGUID();
+        if (!me->HasQuestObjectScope() || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonSpell ||
+            !IsCaptureTarget(player, me->GetMap()->GetCreature(_captive)))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        _owner = player->GetGUID();
+        me->SetReactState(REACT_PASSIVE);
+        me->AddDelayedEvent(1200, [this] { TryCapture(0); });
+    }
+
+    bool CanBoard(Creature const* agent) const
+    {
+        Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        return !_captured && !me->IsQuestObjectExpired() && IsCaptureTarget(owner, agent) && agent->GetGUID() == _captive &&
+            !agent->GetVehicle() && me->IsWithinDistInMap(agent, 7.0f) && me->IsWithinLOSInMap(agent);
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        Creature* agent = passenger ? passenger->ToCreature() : nullptr;
+        if (!agent || agent->GetGUID() != _captive || seat != 0)
+            return;
+
+        if (!apply)
+        {
+            if (_captured)
+                agent->AddDelayedEvent(1, [agent] { agent->DespawnOrUnsummon(); });
+            return;
+        }
+
+        Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (_captured || me->IsQuestObjectExpired() || !IsCaptureTarget(owner, agent) || agent->GetVehicleBase() != me)
+            return;
+
+        _captured = true;
+        agent->CombatStop(true);
+        owner->KilledMonsterCredit(Banshee);
+        sCreatureTextMgr->SendChat(me, 0, owner->GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+        me->SetCanFly(true);
+        me->GetMotionMaster()->MoveTakeoff(1, me->GetPositionX() - 12.0f, me->GetPositionY(), me->GetPositionZ() + 24.0f);
+        me->DespawnOrUnsummon(6500);
+    }
+
+private:
+    void TryCapture(uint8 retries)
+    {
+        if (_captured)
+            return;
+
+        Creature* agent = me->GetMap()->GetCreature(_captive);
+        Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (me->IsQuestObjectExpired() || !IsCaptureTarget(owner, agent) || (agent->GetVehicle() && agent->GetVehicleBase() != me))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        if (!agent->GetVehicle())
+        {
+            if (CanBoard(agent))
+                me->CastSpell(me, FindCaptiveSpell, true);
+            else
+                me->GetMotionMaster()->MoveFollow(agent, 2.0f, 0.0f);
+        }
+
+        if (!_captured && retries < 3)
+            me->AddDelayedEvent(600, [this, retries] { TryCapture(retries + 1); });
+        else if (!_captured)
+            me->DespawnOrUnsummon();
+    }
+
+    ObjectGuid _owner;
+    ObjectGuid _captive;
+    bool _captured = false;
+};
+
+class spell_hillsbrad_banshee_lift : public SpellScript
+{
+    PrepareSpellScript(spell_hillsbrad_banshee_lift);
+
+    npc_hillsbrad_banshee_carrier* GetCarrier() const
+    {
+        Creature* carrier = GetCaster()->ToCreature();
+        return carrier && carrier->GetEntry() == Banshee ? dynamic_cast<npc_hillsbrad_banshee_carrier*>(carrier->AI()) : nullptr;
+    }
+
+    void FilterAgents(std::list<WorldObject*>& targets)
+    {
+        auto carrier = GetCarrier();
+        targets.remove_if([carrier](WorldObject const* target) { return !carrier || !carrier->CanBoard(target->ToCreature()); });
+    }
+
+    void LiftAgent(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        auto carrier = GetCarrier();
+        Creature* agent = GetHitCreature();
+        if (carrier && carrier->CanBoard(agent))
+            agent->CastSpell(GetCaster(), BoardSpell, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_hillsbrad_banshee_lift::FilterAgents, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+        OnEffectHitTarget += SpellEffectFn(spell_hillsbrad_banshee_lift::LiftAgent, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+}
+
 void AddSC_silverpine_forest()
 {
     RegisterCreatureAI(npc_lordamere_horde_cannon);
@@ -754,4 +901,7 @@ void AddSC_silverpine_forest()
     RegisterSpellScript(spell_silverpine_chicken_explosion);
     RegisterCreatureAI(npc_silverpine_ataeric);
     RegisterSpellScript(spell_silverpine_arcane_expulsion);
+    RegisterCreatureAI(npc_hillsbrad_banshee_carrier);
+    RegisterSpellScript(spell_hillsbrad_banshee_mirror);
+    RegisterSpellScript(spell_hillsbrad_banshee_lift);
 }

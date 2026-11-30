@@ -26,6 +26,7 @@
 #include "GameTables.h"
 #include "SpellAuraEffects.h"
 #include "Group.h"
+#include "HillsbradBansheeCapture.h"
 
 uint32 GetTargetFlagMask(SpellTargetObjectTypes objType)
 {
@@ -2447,8 +2448,17 @@ SpellCastResult SpellInfo::CheckTarget(Unit const* caster, WorldObject const* ta
     // the use of these 2 covers passenger target check
     if (!(TargetRestrictions.Targets & TARGET_UNIT_MASTER) && !caster->IsVehicle())
     {
-        if (AuraRestrictions.TargetAuraState && !unitTarget->HasAuraState(AuraStateType(AuraRestrictions.TargetAuraState), this, caster))
-            return SPELL_FAILED_TARGET_AURASTATE;
+        if (AuraRestrictions.TargetAuraState)
+        {
+            // The mirror and its triggered capture spells include exactly 35%, even before the next periodic aura-state update.
+            bool bansheeThreshold = AuraRestrictions.TargetAuraState == AURA_STATE_HEALTHLESS_35_PERCENT &&
+                (Id == HillsbradBansheeCapture::MirrorSpell || Id == HillsbradBansheeCapture::SummonSpell || Id == HillsbradBansheeCapture::FindCaptiveSpell);
+            bool meetsAuraState = bansheeThreshold
+                ? HillsbradBansheeCapture::IsWounded(*unitTarget)
+                : unitTarget->HasAuraState(AuraStateType(AuraRestrictions.TargetAuraState), this, caster);
+            if (!meetsAuraState)
+                return SPELL_FAILED_TARGET_AURASTATE;
+        }
 
         if (AuraRestrictions.ExcludeTargetAuraState && unitTarget->HasAuraState(AuraStateType(AuraRestrictions.ExcludeTargetAuraState), this, caster))
             return SPELL_FAILED_TARGET_AURASTATE;

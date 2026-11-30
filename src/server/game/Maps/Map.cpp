@@ -43,6 +43,7 @@
 #include "WestfallVision.h"
 #include "GameEventMgr.h"
 #include "HallowsEndCrate.h"
+#include "HillsbradBansheeCapture.h"
 #include "HonoringDead.h"
 #include "InstancePackets.h"
 #include "InstanceScript.h"
@@ -4372,6 +4373,18 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* mirrorUser = nullptr;
+    if (spellId == HillsbradBansheeCapture::SummonSpell)
+    {
+        using namespace HillsbradBansheeCapture;
+        mirrorUser = summoner ? summoner->ToPlayer() : nullptr;
+        Creature const* agent = GetCreature(targetGuid);
+        CreatureTemplate const* carrier = sObjectMgr->GetCreatureTemplate(entry);
+        if (entry != Banshee || !properties || properties->ID != SummonProperties ||
+            !IsCaptureTarget(mirrorUser, agent) || agent->GetVehicle() || !carrier || carrier->VehicleId != CarrierVehicle)
+            return nullptr;
+    }
+
     Player* funeralOwner = nullptr;
     for (HonoringDead::Rite const& rite : HonoringDead::Rites)
         if (spellId == rite.SummonSpell)
@@ -5062,6 +5075,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         stewOwner->BindQuestObject(WestfallStew::Quest, summon);
     if (funeralOwner)
         funeralOwner->BindQuestObject(HonoringDead::QuestId, summon, false);
+    if (mirrorUser)
+        mirrorUser->BindQuestObject(HillsbradBansheeCapture::QuestId, summon, false);
 
     if (visionRider)
         visionRider->BindQuestObject(WestfallVision::Quest, summon);
