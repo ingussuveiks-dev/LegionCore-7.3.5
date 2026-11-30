@@ -25014,10 +25014,12 @@ void Unit::StopAttackFaction(uint32 faction_id)
     }
 
     UnitSet* attackers = getAttackers();
-    for (UnitSet::iterator itr = attackers->begin(); itr != attackers->end(); ++itr)
+    for (auto itr = attackers->begin(); itr != attackers->end();)
     {
-        if ((*itr)->getFactionTemplateEntry()->Faction == faction_id)
-            (*itr)->AttackStop();
+        // AttackStop erases the attacker from this set.
+        Unit* attacker = *itr++;
+        if (attacker->getFactionTemplateEntry()->Faction == faction_id)
+            attacker->AttackStop();
     }
 
     getHostileRefManager().deleteReferencesForFaction(faction_id);
