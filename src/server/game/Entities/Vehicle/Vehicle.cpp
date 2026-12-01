@@ -20,6 +20,7 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Vehicle.h"
+#include "PlaguelandsCaravan.h"
 #include "Unit.h"
 #include "Util.h"
 #include "WorldPacket.h"
@@ -202,7 +203,11 @@ void Vehicle::Reset(bool evading /*= false*/)
     InstallAllAccessories(evading);
 
     // Set or remove correct flags based on available seats. Will overwrite db data (if wrong).
-    if (UsableSeatNum && _me->CanVehicleAI() && _canSeat)
+    // The Eastwall click casts the relocation/summon spell from a stationary carrier with no passenger seat.
+    auto const* creature = _me->ToCreature();
+    bool const departureWagon = creature && PlaguelandsCaravan::IsDepartureWagon(*creature) &&
+        (creature->GetCreatureData()->npcflag & UNIT_NPC_FLAG_SPELLCLICK);
+    if (departureWagon || (UsableSeatNum && _me->CanVehicleAI() && _canSeat))
         _me->SetFlag(UNIT_FIELD_NPC_FLAGS, (_me->IsPlayer() ? UNIT_NPC_FLAG_PLAYER_VEHICLE : UNIT_NPC_FLAG_SPELLCLICK));
     else
         _me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, (_me->IsPlayer() ? UNIT_NPC_FLAG_PLAYER_VEHICLE : UNIT_NPC_FLAG_SPELLCLICK));

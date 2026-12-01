@@ -88,6 +88,7 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "PirateAccuracy.h"
+#include "PlaguelandsCaravan.h"
 #include "VehiclePackets.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -24414,6 +24415,11 @@ void Unit::JumpTo(WorldObject* obj, float speedZ)
 
 bool Unit::HandleSpellClick(Unit* clicker, int8 seatId)
 {
+    // The moving, personal actors board through their controller and native accessory seats.
+    if ((GetEntry() == PlaguelandsCaravan::Harness || GetEntry() == PlaguelandsCaravan::Wagon) &&
+        HasQuestObjectScope() && GetMapId() == 0)
+        return false;
+
     if (GetEntry() == PirateAccuracy::HoldfastCannon && GetMapId() == PirateAccuracy::MapId &&
         GetAreaId() == PirateAccuracy::Holdfast)
         if (Creature const* cannon = ToCreature(); !cannon || seatId >= 0 ||

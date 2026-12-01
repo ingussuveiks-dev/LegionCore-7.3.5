@@ -2416,7 +2416,7 @@ void Creature::SetSpawnHealth()
 
 bool Creature::hasQuest(uint32 quest_id) const
 {
-    if (quest_id == PlaguelandsCaravan::Interrogation && !PlaguelandsCaravan::IsStation(*this, PlaguelandsCaravan::Northpass))
+    if (!PlaguelandsCaravan::IsQuestActorAtStation(*this, quest_id, false))
         return false;
 
     QuestRelationBounds qr = sQuestDataStore->GetCreatureQuestRelationBounds(GetEntry());
@@ -2429,7 +2429,7 @@ bool Creature::hasQuest(uint32 quest_id) const
 
 bool Creature::hasInvolvedQuest(uint32 quest_id) const
 {
-    if (quest_id == PlaguelandsCaravan::Interrogation && !PlaguelandsCaravan::IsStation(*this, PlaguelandsCaravan::Northpass))
+    if (!PlaguelandsCaravan::IsQuestActorAtStation(*this, quest_id, true))
         return false;
 
     QuestRelationBounds qir = sQuestDataStore->GetCreatureQuestInvolvedRelationBounds(GetEntry());

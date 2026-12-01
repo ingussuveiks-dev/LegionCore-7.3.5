@@ -43,6 +43,7 @@
 #include "WestfallStew.h"
 #include "WestfallVision.h"
 #include "PlaguewoodRescue.h"
+#include "PlaguelandsCaravan.h"
 #include "PirateAccuracy.h"
 #include "GameEventMgr.h"
 #include "HallowsEndCrate.h"
@@ -4525,6 +4526,21 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         duration = PlaguewoodRescue::Lifetime;
     }
 
+    Player* northpassRider = nullptr;
+    if (spellId == PlaguelandsCaravan::Summon)
+    {
+        using namespace PlaguelandsCaravan;
+        northpassRider = summoner ? summoner->ToPlayer() : nullptr;
+        Creature const* wagon = GetCreature(targetGuid);
+        if (entry != Harness || !properties || properties->ID != SummonProperties || !northpassRider ||
+            !wagon || !CanBoard(*northpassRider, *wagon) || pos.GetExactDist(&Departure) > 2.0f)
+            return nullptr;
+        for (auto const& guid : *northpassRider->GetSummonList(entry))
+            if (Creature const* existing = GetCreature(guid); existing && !existing->IsDespawn() && !existing->IsQuestObjectExpired())
+                return nullptr;
+        duration = Lifetime;
+    }
+
     Player* marleyPassenger = nullptr;
     if (entry == MarleyFlight::Controller && spellId == MarleyFlight::Launch)
     {
@@ -5173,6 +5189,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (rescueRider)
         rescueRider->BindQuestObject(PlaguewoodRescue::Quest, summon);
+
+    if (northpassRider)
+        northpassRider->BindQuestObject(PlaguelandsCaravan::Ride, summon);
 
     if (pirateRider)
         pirateRider->BindQuestObject(pirateQuest, summon);

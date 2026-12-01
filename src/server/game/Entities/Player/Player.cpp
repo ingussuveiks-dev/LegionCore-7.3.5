@@ -102,6 +102,7 @@
 #include "ObjectMgr.h"
 #include "OtaWenUprising.h"
 #include "PlaguewoodRescue.h"
+#include "PlaguelandsCaravan.h"
 #include "MarleyFlight.h"
 #include "PirateAccuracy.h"
 #include "DartolRod.h"
@@ -21609,12 +21610,15 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
     uint16 addKillCount = 1;
     uint32 real_entry = entry;
     Creature* killed = NULL;
+    bool const northpassArrival = entry == PlaguelandsCaravan::Credit && killingSpellId == PlaguelandsCaravan::Summon;
+    if (northpassArrival && (guid.IsEmpty() || !PlaguelandsCaravan::IsArriving(*this, GetMap()->GetCreature(guid))))
+        return;
     if (!guid.IsEmpty())
     {
         killed = GetMap()->GetCreature(guid);
         if (killed)
         {
-            if (killed->GetEntry())
+            if (killed->GetEntry() && !northpassArrival)
                 real_entry = killed->GetEntry();
 
             UpdateAchievementCriteria(CRITERIA_TYPE_KILL_CREATURE_TYPE, killed->GetCreatureType(), addKillCount, 0, killed);
@@ -21655,6 +21659,9 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
             continue; // In The Face! needs the actual SFG kill.
 
         if (questid == MarleyFlight::Quest && real_entry == MarleyFlight::Tracker && killingSpellId != MarleyFlight::CreditSpell)
+            continue;
+
+        if (entry == PlaguelandsCaravan::Credit && ((questid == PlaguelandsCaravan::Ride) != northpassArrival))
             continue;
 
         if (real_entry == PirateAccuracy::Rowboat)

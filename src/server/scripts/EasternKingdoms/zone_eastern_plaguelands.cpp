@@ -32,11 +32,16 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "ObjectAccessor.h"
+#include "CreatureTextMgr.h"
+#include "MoveSplineInit.h"
+#include "PlaguelandsCaravan.h"
 #include "PlaguewoodRescue.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
+#include "WaypointManager.h"
 
 class mobs_ghoul_flayer : public CreatureScript
 {
@@ -490,6 +495,221 @@ public:
 };
 }
 
+namespace
+{
+using namespace PlaguelandsCaravan;
+constexpr uint32 NorthpassRoad = 4578200;
+constexpr uint32 RoadArrival = 1;
+constexpr uint32 TrackDuration = 97000;
+constexpr uint32 BoardingTimeout = 6500;
+
+struct CaravanLine
+{
+    uint32 Time;
+    uint8 Seat;
+};
+
+// Seat 1 carries Tarenar, seat 2 Argus and seat 3 Fiona.
+constexpr CaravanLine RoadDialogue[] = {
+    {0,1},{3500,3},{9500,2},{15100,1},{20700,1},{25200,2},{29400,2},{35300,2},
+    {40500,3},{42900,3},{47800,2},{53700,2},{59600,1},{64400,3},{69200,1},{74300,3},
+    {76900,3},{81500,3},{84000,1},{86900,3},{92100,1},{95000,2}
+};
+
+struct npc_northpass_caravan : ScriptedAI
+{
+    explicit npc_northpass_caravan(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        if (summoner && summoner->IsPlayer() && me->HasQuestObjectScope() && me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Summon)
+        {
+            _owner = summoner->GetGUID();
+            me->SetReactState(REACT_PASSIVE);
+            me->setActive(true);
+        }
+    }
+
+    uint32 GetData(uint32 type) const override { return type == Ride && _arrived; }
+
+    Creature* GetWagon() const
+    {
+        Unit* passenger = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(0) : nullptr;
+        return passenger && passenger->GetEntry() == Wagon && passenger->GetVehicleKit() ? passenger->ToCreature() : nullptr;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_owner.IsEmpty() || _closed)
+            return;
+
+        Player* rider = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!rider || !rider->IsAlive() || me->IsQuestObjectExpired() || rider->GetQuestStatus(Ride) != QUEST_STATUS_INCOMPLETE)
+        {
+            Close(rider, false);
+            return;
+        }
+
+        Creature* wagon = GetWagon();
+        if (_travelling)
+        {
+            if (!wagon || wagon->GetVehicleKit()->GetPassenger(0) != rider || _elapsed >= TrackDuration + 8000)
+                Close(rider, false);
+            else
+                Speak(*rider, *wagon, diff);
+            return;
+        }
+
+        _waiting += diff;
+        if (_waiting >= BoardingTimeout || !rider->IsWithinDistInMap(me, 50.0f))
+        {
+            Close(rider, false);
+            return;
+        }
+
+        if (!wagon || !HasActor(*wagon->GetVehicleKit(), 1, 46193) || !HasActor(*wagon->GetVehicleKit(), 2, 46194) ||
+            !HasActor(*wagon->GetVehicleKit(), 3, 46192) || !HasActor(*me->GetVehicleKit(), 1, 45433) ||
+            !HasActor(*me->GetVehicleKit(), 2, 45434))
+            return;
+
+        if (wagon->GetVehicleKit()->GetPassenger(0) == rider)
+            BeginRoute();
+        else if (!rider->GetVehicle() && _waiting >= _nextBoardRequest)
+        {
+            _nextBoardRequest = _waiting + 1250;
+            rider->EnterVehicle(wagon, 0);
+        }
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != EFFECT_MOTION_TYPE || id != RoadArrival || !_travelling || _closed || me->GetExactDist(&Arrival) > 2.0f)
+            return;
+        Player* rider = ObjectAccessor::GetPlayer(*me, _owner);
+        _arrived = true;
+        if (rider && rider->IsAlive() && IsArriving(*rider, me))
+        {
+            rider->KilledMonsterCredit(PlaguelandsCaravan::Credit, me->GetGUID(), Summon);
+            Close(rider, true);
+        }
+        else
+            Close(rider, false);
+    }
+
+    void Close(Player* rider, bool arrived)
+    {
+        if (_closed)
+            return;
+        _closed = true;
+        Creature* wagon = GetWagon();
+        if (rider && wagon && rider->GetVehicleBase() == wagon)
+        {
+            Position const ground = arrived ? Exit : me->GetPosition();
+            rider->ExitVehicle(&ground);
+            rider->StopMoving();
+            rider->UpdatePosition(ground, true);
+        }
+        me->DespawnOrUnsummon();
+    }
+
+private:
+    bool HasActor(Vehicle& vehicle, uint8 seat, uint32 entry) const
+    {
+        Unit* passenger = vehicle.GetPassenger(seat);
+        return passenger && passenger->GetEntry() == entry && passenger->IsAlive() &&
+            passenger->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock();
+    }
+
+    void BeginRoute()
+    {
+        WaypointPath const* road = sWaypointMgr->GetPath(NorthpassRoad);
+        if (!road || road->size() < 3 || Position(road->back().x, road->back().y, road->back().z).GetExactDist(&Arrival) > 1.0f)
+        {
+            TC_LOG_ERROR("scripts", "Northpass caravan: missing or invalid road %u", NorthpassRoad);
+            Close(ObjectAccessor::GetPlayer(*me, _owner), false);
+            return;
+        }
+        Movement::PointsArray points;
+        points.reserve(road->size());
+        float distance = 0.0f;
+        for (auto const& node : *road)
+        {
+            G3D::Vector3 point(node.x, node.y, node.z);
+            if (!points.empty())
+                distance += (point - points.back()).length();
+            points.push_back(point);
+        }
+        Movement::MoveSplineInit spline(*me);
+        spline.MovebyPath(points);
+        spline.SetUncompressed();
+        spline.SetWalk(false);
+        spline.SetVelocity(distance / (TrackDuration / 1000.f));
+        me->GetMotionMaster()->LaunchMoveSpline(std::move(spline), RoadArrival);
+        _travelling = true;
+    }
+
+    void Speak(Player& rider, Creature& wagon, uint32 diff)
+    {
+        _elapsed += diff;
+        while (_line < std::size(RoadDialogue) && _elapsed >= RoadDialogue[_line].Time)
+        {
+            if (Unit* actor = wagon.GetVehicleKit()->GetPassenger(RoadDialogue[_line].Seat); actor && actor->IsCreature())
+                sCreatureTextMgr->SendChat(actor->ToCreature(), uint8(_line), rider.GetGUID(), CHAT_MSG_MONSTER_SAY,
+                    LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+            ++_line;
+        }
+    }
+
+    ObjectGuid _owner;
+    uint32 _waiting = 0;
+    uint32 _nextBoardRequest = 0;
+    uint32 _elapsed = 0;
+    size_t _line = 0;
+    bool _travelling = false;
+    bool _closed = false;
+    bool _arrived = false;
+};
+
+class spell_northpass_caravan : public SpellScript
+{
+    PrepareSpellScript(spell_northpass_caravan);
+
+    SpellCastResult CheckBoarding()
+    {
+        Player* rider = GetCaster()->ToPlayer();
+        Unit* target = GetOriginalTarget();
+        Creature* source = target ? target->ToCreature() : nullptr;
+        return rider && source && CanBoard(*rider, *source) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    // The historical server-only trigger is absent from the Legion spell catalog.
+    // Native vehicle accessories restore the riders and horses after the actual summon.
+    void AttachAccessories(SpellEffIndex index) { PreventHitDefaultEffect(index); }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_northpass_caravan::CheckBoarding);
+        OnEffectLaunch += SpellEffectFn(spell_northpass_caravan::AttachAccessories, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+
+class player_northpass_caravan : public PlayerScript
+{
+public:
+    player_northpass_caravan() : PlayerScript("player_northpass_caravan") { }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        Creature* wagon = player->GetVehicleCreatureBase();
+        Unit* base = wagon && wagon->GetEntry() == Wagon ? wagon->GetVehicleBase() : nullptr;
+        Creature* harness = base ? base->ToCreature() : nullptr;
+        if (harness && harness->GetEntry() == Harness && harness->IsAIEnabled && harness->HasQuestObjectScope())
+            if (auto* caravan = dynamic_cast<npc_northpass_caravan*>(harness->AI()))
+                caravan->Close(player, false);
+    }
+};
+}
+
 void AddSC_eastern_plaguelands()
 {
     new mobs_ghoul_flayer();
@@ -501,4 +721,7 @@ void AddSC_eastern_plaguelands()
     RegisterCreatureAI(npc_plaguewood_rescue_camera);
     new at_plaguewood_rescue();
     new player_plaguewood_rescue();
+    RegisterCreatureAI(npc_northpass_caravan);
+    RegisterSpellScript(spell_northpass_caravan);
+    new player_northpass_caravan();
 }
