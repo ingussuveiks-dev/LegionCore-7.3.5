@@ -27,7 +27,52 @@ EndScriptData */
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
+#include "SmartAI.h"
+
+namespace
+{
+constexpr uint32 ShoreStrider = 5359;
+constexpr uint32 ShrunkenStrider = 14603;
+constexpr uint32 ShrinkerSpell = 23359;
+
+struct npc_zorbin_shore_strider : SmartAI
+{
+    explicit npc_zorbin_shore_strider(Creature* creature) : SmartAI(creature) { }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        SmartAI::SpellHit(caster, spell);
+        // The native template change refreshes the dynamic flags. Keep the
+        // original tap if another player was already fighting this strider.
+        if (spell->Id == ShrinkerSpell && IsShrunkenStrider() && me->hasLootRecipient())
+            me->SetFlag(OBJECT_FIELD_DYNAMIC_FLAGS, UNIT_DYNFLAG_TAPPED);
+    }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType /*type*/) override
+    {
+        if (!damage || !attacker || attacker->IsPlayer() || !attacker->IsControlledByPlayer() ||
+            me->hasLootRecipient() || !IsShrunkenStrider())
+            return;
+        // The ordinary loot tap accepts a player or vehicle. Resolve the
+        // actual player behind a pet or guardian before the native death.
+        Player* player = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (!player)
+            if (Unit* owner = attacker->GetAnyOwner())
+                player = owner->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (player && player->IsInWorld() && player->GetMap() == me->GetMap())
+            me->SetLootRecipient(player);
+    }
+
+private:
+    bool IsShrunkenStrider() const
+    {
+        return me->GetEntry() == ShrunkenStrider && me->GetOriginalEntry() == ShoreStrider &&
+            me->GetMapId() == 1 && me->GetZoneId() == 357 && me->GetDBTableGUIDLow();
+    }
+};
+}
 
 void AddSC_feralas()
 {
+    RegisterCreatureAI(npc_zorbin_shore_strider);
 }

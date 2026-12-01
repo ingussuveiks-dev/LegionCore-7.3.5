@@ -1,0 +1,11 @@
+# Feralas 25465 Still With The Zapped Giants
+
+Zorbin Fandazzle `14637`, izvietojums `167388`, abām frakcijām ar standarta kvesta pieņemšanu izsniedz `18904`. Priekšmeta burvestības `23359` vietējais mērķa nosacījums atlasa Shore Strider `5359`. Sākotnējā SmartAI darbība maina tā paša dzīvā NPC veidni uz `14603`. Native laupījuma tabula paredz vienu `18956` tikai no miniatūras līķa.
+
+Pirms labojuma miniatūras veidne izmantoja 48.–49. līmeni pret sākotnējo 37. līmeni. Ja peta pirmais sitiens bija nāvējošs, miniatūra palika bez laupījuma saņēmēja. Standarta `Creature::SetLootRecipient` pieņem spēlētāju vai vadāmu transportlīdzekli. Fokusa AI pēc bojājuma mērogošanas nodod īsto peta vai sarga īpašnieku šai pašai funkcijai. SmartAI joprojām izpilda pārvērtību. Ja striderim jau ir saņēmējs, pārvērtība saglabā viņa tiesības un aizņemtā mērķa karogu. Miniatūra saglabā sākotnējo 37. līmeni un tās pašas mazākās dzīvības un bojājumu reizinātāju vērtības.
+
+`Test-QuestObjectLootNative.ps1 -ZorbinShrinker` ar saskaņotajiem 7.3.5 datiem un abām frakcijām pārbaudīja pieņemšanu 40. līmenī, īstu priekšmeta paketi, nederīgu mērķi, vienu nepārveidotu nāvi, sešus dzīvā Shore Strider pārvērtības gadījumus, peta pirmo nāvējošo sitienu, parastos spēlētāja sitienus un sešu reāli izlaupītu atlikumu nodošanu. Darbība ar citam spēlētājam jau piederošu mērķi saglabāja saņēmēju. Testā tiešs AI paziņojums par sekmīgu trāpījumu atsevišķi pārbaudīja karoga saglabāšanu pēc pašas veidnes maiņas. Pirmslabojuma zonde apstājās pie pirmā peta nogalinātā miniatūras līķa bez saņēmēja.
+
+Gala sasaistes un kanoniskā PE pārbaude uzrādīja `SmartAI::SpellHit` un `Creature::SetLootRecipient` izsaukumus. `2026_12_01_09_zorbin_shrinker.sql` ir `RELEASED`. Kanoniskais `worldserver` ar PID `19800` sasniedza gatavību un noslēdzās ar kodu 0. Startā un zondē nebija jaunu avāriju, DBErrors ierakstu vai neizskaidrotu servera brīdinājumu. EXE SHA-256 `C310D1187FBE61372E76B95BC878335F5B3335DE71EBF3956D823A850B07F875`.
+
+Lokālajā `build-extractors/bin/Release/fixed/2026-12-01-zorbin-shrinker/` ir 108 diagnostikas faili ar pārbaudītiem oriģinālo baitu SHA-256. Manifests `AB540728F5C51EF13E082EF5B9862FBA16642C9FCE6E0747B13679825A90696E`. Peta ceļš tika izpildīts ar īstu īpašnieku. Atsevišķs sarga un klienta spēles gājiens paliek nepārbaudīts.
