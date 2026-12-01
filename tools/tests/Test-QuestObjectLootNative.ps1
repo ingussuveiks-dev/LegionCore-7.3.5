@@ -29,6 +29,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BurningSteppesWorgs,[switch]$BurningSteppesWorgsBaseline,
       [switch]$SearingGorgeFlasks,[switch]$SearingGorgeFlasksBaseline,
       [switch]$WinterspringEarthTotems,[switch]$WinterspringEarthTotemsBaseline,
+      [switch]$SearingGorgeSpherules,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -100,6 +101,7 @@ if($SearingGorgeFlasks -or $SearingGorgeFlasksBaseline){++$scopedProbes}
 if($SearingGorgeFlasks -and $SearingGorgeFlasksBaseline){throw 'Select original or repaired Furnace Flasks'}
 if($WinterspringEarthTotems -or $WinterspringEarthTotemsBaseline){++$scopedProbes}
 if($WinterspringEarthTotems -and $WinterspringEarthTotemsBaseline){throw 'Select original or repaired Winterfall totems'}
+if($SearingGorgeSpherules){++$scopedProbes}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -836,6 +838,10 @@ if($SearingGorgeFlasks -or $SearingGorgeFlasksBaseline){
 if($WinterspringEarthTotems -or $WinterspringEarthTotemsBaseline){
  $probeSource = "$PSScriptRoot/WinterspringEarthTotemsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeWinterspringEarthTotems.inc",$query+' " WHERE ID=28615"')
+}
+if($SearingGorgeSpherules){
+ $probeSource = "$PSScriptRoot/SearingGorgeSpherulesNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeSearingGorgeSpherules.inc",$query+' " WHERE ID IN(27979,27986) ORDER BY ID"')
 }
 if($PlaguewoodTarenar){
  $probeSource = "$PSScriptRoot/PlaguewoodTarenarNative.cpp"
