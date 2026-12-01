@@ -56,6 +56,7 @@
 #include "SpectatorAddon.h"
 #include "Spell.h"
 #include "BarrierToEntry.h"
+#include "BlackrockWeaponBreak.h"
 #include "GilneasBatFlight.h"
 #include "HealingAmount.h"
 #include "SpellAuraEffects.h"
@@ -81,6 +82,22 @@
 #define SPELL_SEARCHER_COMPENSATION 30.0f
 
 extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
+
+uint32 BlackrockWeaponBreak::ActiveQuest(Player const* player)
+{
+    if (!player || !player->IsAlive() || player->IsSpectator() || !player->GetMap() ||
+        player->GetMapId() != 230 || !player->GetMap()->IsDungeon())
+        return 0;
+    for (uint32 quest : {28405u, 28466u, 28473u})
+        if (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player->FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE)
+            return quest;
+    return 0;
+}
+
+bool BlackrockWeaponBreak::IsAnvil(GameObject const& object)
+{
+    return object.GetEntry() == 172911 && object.GetDBTableGUIDLow() == 104461 && object.GetMapId() == 230;
+}
 
 namespace
 {
@@ -352,6 +369,8 @@ m_skipCheck(triggerData.skipCheck), m_spellMissMask(0), m_auraScaleMask(0), m_cu
             quest = QuestItemObjectUse::ActiveQuest(player, *binding);
         if (auto assembly = FindQuestAssembly(m_spellInfo->Id); assembly && m_CastItem->GetEntry() == assembly->Item)
             quest = assembly->IncompleteQuest(*player);
+        if (m_spellInfo->Id == BlackrockWeaponBreak::Spell && m_CastItem->GetEntry() == BlackrockWeaponBreak::Weapon)
+            quest = BlackrockWeaponBreak::ActiveQuest(player);
         if (quest && (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE ||
             ((quest == KneeDeep::Quest || (binding && binding->Quest == quest && binding->AllowsCompletedQuest)) &&
                 player->GetQuestStatus(quest) == QUEST_STATUS_COMPLETE)))
@@ -6282,12 +6301,12 @@ void Spell::SendResurrectRequest(Player* target)
     target->SendDirectMessage(resurrectRequest.Write());
 }
 
-void Spell::TakeCastItem(bool bannerPlaced)
+void Spell::TakeCastItem(bool questEffectSucceeded)
 {
     if (!m_CastItem || !m_caster->IsPlayer() || !m_CastItem->IsInWorld())
         return;
 
-    if (m_spellInfo->Id == DarkmoonBanner::Plant && !bannerPlaced)
+    if ((m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell) && !questEffectSucceeded)
         return;
 
     // TODO : research spell attributes or item flags
@@ -6295,7 +6314,7 @@ void Spell::TakeCastItem(bool bannerPlaced)
     if (m_spellInfo->HasEffect(SPELL_EFFECT_GIVE_CURRENCY) || m_spellInfo->HasEffect(SPELL_EFFECT_GIVE_REPUTATION) || m_spellInfo->HasEffect(SPELL_EFFECT_ADD_GARRISON_FOLLOWER) || m_spellInfo->HasEffect(SPELL_EFFECT_LEARN_GARRISON_BUILDING))
         alwaysDestroy = true;
 
-    if (m_spellInfo->HasEffect(SPELL_EFFECT_KILL_CREDIT) && !alwaysDestroy && !bannerPlaced) // If item deleted by quest we have crash example http://pastebin.com/bvcaFJyA
+    if (m_spellInfo->HasEffect(SPELL_EFFECT_KILL_CREDIT) && !alwaysDestroy && !questEffectSucceeded) // If item deleted by quest we have crash example http://pastebin.com/bvcaFJyA
         return;
 
     uint32 itemId = m_CastItem->GetEntry();
@@ -7218,6 +7237,18 @@ SpellCastResult Spell::CheckCast(bool strict)
             ((binding->SharedSpell || binding->RequiresCarriedItem) &&
                 (!m_CastItem || !Player::IsInventoryPos(m_CastItem->GetBagSlot(), m_CastItem->GetSlot()))) ||
             !QuestItemObjectUse::CanUse(object, m_caster->ToPlayer(), *targetBinding))
+            return SPELL_FAILED_BAD_TARGETS;
+    }
+
+    if (m_spellInfo->Id == BlackrockWeaponBreak::Spell)
+    {
+        Player* player = m_caster->ToPlayer();
+        uint32 const quest = BlackrockWeaponBreak::ActiveQuest(player);
+        if (!quest || !m_CastItem || m_CastItem->GetEntry() != BlackrockWeaponBreak::Weapon ||
+            !Player::IsInventoryPos(m_CastItem->GetBagSlot(), m_CastItem->GetSlot()) ||
+            !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+            player->GetQuestCancellationReceipt(quest) != m_questItemCastReceipt ||
+            (m_targets.GetObjectTarget() && m_targets.GetObjectTarget() != player))
             return SPELL_FAILED_BAD_TARGETS;
     }
 
@@ -9164,8 +9195,9 @@ SpellCastResult Spell::CheckItems()
     if (!m_caster->IsPlayer())
         return SPELL_CAST_OK;
 
-    // Destroy Defiled Relics needs the five reagents in addition to its last-charge cast item.
-    if (m_spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_ITEM_CHECK) && m_spellInfo->Id != DestroyDefiledRelics)
+    // Destroy Defiled Relics needs its reagents and Break Imbued Weapon needs its actual anvil focus.
+    if (m_spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_ITEM_CHECK) && m_spellInfo->Id != DestroyDefiledRelics &&
+        m_spellInfo->Id != BlackrockWeaponBreak::Spell)
         return SPELL_CAST_OK;
 
     auto caster = m_caster->ToPlayer();
@@ -9279,7 +9311,9 @@ SpellCastResult Spell::CheckItems()
         Trinity::GameObjectFocusCheck go_check(m_caster, m_spellInfo->CastingReq.RequiresSpellFocus);
         auto matchesFocus = [&](GameObject* object)
         {
-            return go_check(object) && (m_spellInfo->Id != DarkmoonBanner::Plant || DarkmoonBanner::IsPlantingSpot(*object));
+            return go_check(object) && (m_spellInfo->Id != DarkmoonBanner::Plant || DarkmoonBanner::IsPlantingSpot(*object)) &&
+                (m_spellInfo->Id != BlackrockWeaponBreak::Spell ||
+                    (object->isSpawned() && BlackrockWeaponBreak::IsAnvil(*object) && m_caster->IsWithinLOSInMap(object)));
         };
         Trinity::GameObjectSearcher<decltype(matchesFocus)> checker(m_caster, ok, matchesFocus);
 
@@ -9288,7 +9322,7 @@ SpellCastResult Spell::CheckItems()
 
         if (!ok)
         {
-            if (m_spellInfo->Id == DarkmoonBanner::Plant)
+            if (m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell)
                 return SPELL_FAILED_REQUIRES_SPELL_FOCUS;
 
             if (SpellTargetPosition const* st = sSpellMgr->GetSpellTargetPosition(m_spellInfo->Id))

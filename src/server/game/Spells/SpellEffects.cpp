@@ -85,6 +85,7 @@
 #include "QuestItemObjectUse.h"
 #include "StratholmeWeaponPlans.h"
 #include "BarrierToEntry.h"
+#include "BlackrockWeaponBreak.h"
 #include "PerfumedGuardAnalysis.h"
 #include "SkyholdDeparture.h"
 #include "SpellPackets.h"
@@ -8444,6 +8445,22 @@ void Spell::EffectKillCreditPersonal(SpellEffIndex effIndex)
 
     if (m_spellInfo->Id == 66393) // The owning driver receives the Hot Rod key credit on actual boarding.
         return;
+
+    if (m_spellInfo->Id == BlackrockWeaponBreak::Spell)
+    {
+        Player* player = unitTarget->ToPlayer();
+        uint32 const quest = BlackrockWeaponBreak::ActiveQuest(player);
+        if (m_caster != player || !quest || !focusObject || !m_CastItem ||
+            m_CastItem->GetEntry() != BlackrockWeaponBreak::Weapon || !m_questItemCastReceipt ||
+            m_questItemCastReceipt->load(std::memory_order_acquire) || player->GetQuestCancellationReceipt(quest) != m_questItemCastReceipt)
+            return;
+
+        // This item has one negative charge. Award the break only after native charge consumption.
+        uint32 const carried = player->GetItemCount(BlackrockWeaponBreak::Weapon, false);
+        TakeCastItem(true);
+        if (!carried || player->GetItemCount(BlackrockWeaponBreak::Weapon, false) != carried - 1)
+            return;
+    }
 
     // The preceding create-item effect must actually store the lit torch.
     if (m_spellInfo->Id == ChallengerFires::LightTorch && !unitTarget->ToPlayer()->HasItemCount(ChallengerFires::LitTorch, 1, false))
