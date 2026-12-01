@@ -33,6 +33,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BlackrockFireguards,[switch]$BlackrockFireguardsBaseline,
       [switch]$ShadowHoldBraziers,[switch]$ShadowHoldBraziersBaseline,
       [switch]$TwilightCreed,[switch]$TwilightCreedBaseline,
+      [switch]$BadlandsTheldurin,[switch]$BadlandsTheldurinBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -111,6 +112,8 @@ if($ShadowHoldBraziers -or $ShadowHoldBraziersBaseline){++$scopedProbes}
 if($ShadowHoldBraziers -and $ShadowHoldBraziersBaseline){throw 'Select original or repaired Shadow Hold braziers'}
 if($TwilightCreed -or $TwilightCreedBaseline){++$scopedProbes}
 if($TwilightCreed -and $TwilightCreedBaseline){throw 'Select original or repaired Twilight Creed'}
+if($BadlandsTheldurin -or $BadlandsTheldurinBaseline){++$scopedProbes}
+if($BadlandsTheldurin -and $BadlandsTheldurinBaseline){throw 'Select original or repaired Theldurin story'}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -865,6 +868,10 @@ if($TwilightCreed -or $TwilightCreedBaseline){
  $probeSource = "$PSScriptRoot/TwilightCreedNative.cpp"
  [IO.File]::WriteAllText("$out/NativeTwilightCreed.inc",$query+' " WHERE ID IN(28285,28304,28307,28308,28309,28323,28328,28474,28475,28476,28477,28478) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
+if($BadlandsTheldurin -or $BadlandsTheldurinBaseline){
+ $probeSource = "$PSScriptRoot/BadlandsTheldurinNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBadlandsTheldurin.inc",$query+' " WHERE ID IN(27713,27927) ORDER BY ID"')
 }
 if($PlaguewoodTarenar){
  $probeSource = "$PSScriptRoot/PlaguewoodTarenarNative.cpp"
@@ -1939,6 +1946,7 @@ if($WinterspringEarthTotemsBaseline){$config+="`r`nNativeWinterspringEarthTotems
 if($BlackrockFireguardsBaseline){$config+="`r`nNativeBlackrockFireguards.Baseline = 1"}
 if($ShadowHoldBraziersBaseline){$config+="`r`nNativeShadowHoldBraziers.Baseline = 1"}
 if($TwilightCreedBaseline){$config+="`r`nNativeTwilightCreed.Baseline = 1"}
+if($BadlandsTheldurinBaseline){$config+="`r`nNativeBadlandsTheldurin.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}

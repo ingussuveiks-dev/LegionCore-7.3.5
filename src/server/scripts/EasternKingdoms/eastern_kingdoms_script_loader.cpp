@@ -241,6 +241,7 @@ void AddSC_instance_zulgurub();
 
 void AddSC_arathi_highlands();
 void AddSC_burning_steppes();
+void AddSC_badlands();
 void AddSC_searing_gorge();
 void AddSC_dun_morogh();
 void AddSC_duskwood();
@@ -494,6 +495,7 @@ void AddEasternKingdomsScripts()
 
     AddSC_arathi_highlands();
     AddSC_burning_steppes();
+    AddSC_badlands();
     AddSC_searing_gorge();
     AddSC_dun_morogh();
     AddSC_duskwood();

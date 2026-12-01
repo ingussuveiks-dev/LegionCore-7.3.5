@@ -425,13 +425,14 @@ uint32 PhaseData::RemoveAuraInfo(uint32 const spellId)
         if (rAura->second.NeedsClientSideUpdate())
             updateflag |= PHASE_UPDATE_FLAG_CLIENTSIDE_CHANGED;
 
-        if (rAura->second.NeedsServerSideUpdate())
+        bool const updatesPhaseMask = rAura->second.NeedsServerSideUpdate();
+        spellPhaseInfo.erase(rAura);
+        if (updatesPhaseMask)
         {
             _PhasemaskThroughAuras = 0;
 
             updateflag |= PHASE_UPDATE_FLAG_SERVERSIDE_CHANGED;
 
-            spellPhaseInfo.erase(rAura);
             for (PhaseInfoContainer::const_iterator itr = spellPhaseInfo.begin(); itr != spellPhaseInfo.end(); ++itr)
                 _PhasemaskThroughAuras |= itr->second.phasemask;
         }

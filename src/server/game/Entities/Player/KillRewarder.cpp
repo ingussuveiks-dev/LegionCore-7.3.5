@@ -34,6 +34,7 @@
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
+#include "TemporarySummon.h"
 
 namespace
 {
@@ -44,6 +45,7 @@ constexpr uint32 GidwinCaptor = 45846;
 constexpr uint32 WetterThanWet = 14264;
 constexpr uint32 ServantOfNeptulon = 35842;
 constexpr uint32 ServantCredit = 35843;
+constexpr uint32 TheldurinStory = 27713;
 
 bool IsPlaguewoodEngineer(Creature const& creature)
 {
@@ -285,6 +287,13 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            auto storySummon = (victimEntry == 46467 || victimEntry == 46471) && creature->GetMapId() == 0 &&
+                creature->HasQuestObjectScope() ? creature->ToTempSummon() : nullptr;
+            auto narrator = storySummon ? storySummon->GetSummoner() : nullptr;
+            bool const theldurinEnemy = narrator && narrator->GetEntry() == 46466;
+            if (theldurinEnemy && (_killer != player || !creature->CanTargetQuestObject(player)))
+                return;
+            auto theldurinReceipt = theldurinEnemy ? player->GetQuestCancellationReceipt(TheldurinStory) : nullptr;
             CreatureData const* placement = creature->GetCreatureData();
             bool const slitherbladeServant = victimEntry == ServantOfNeptulon && creature->GetMapId() == 1 &&
                 placement && placement->id == ServantOfNeptulon && placement->zoneId == 405;
@@ -319,6 +328,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
 
             player->AddDelayedEvent(50, [=]() -> void
             {
+                if (theldurinEnemy && (!theldurinReceipt || theldurinReceipt->load(std::memory_order_acquire) ||
+                    player->GetQuestCancellationReceipt(TheldurinStory) != theldurinReceipt))
+                    return;
                 if (ritualDozer && (!dozerReceipt || dozerReceipt->load(std::memory_order_acquire)))
                     return;
                 if (extractionShadow && (!extractionReceipt || extractionReceipt->load(std::memory_order_acquire)))
