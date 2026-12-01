@@ -25,6 +25,14 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "scholomance.h"
+#include "CreatureTextMgr.h"
+#include "TemporarySummon.h"
+
+namespace
+{
+constexpr uint32 SpiritOfLordAlexeiBarov = 64660;
+Position const GandlingStairLanding{53.0f, 56.0f, 87.245f, 3.14159f};
+}
 
 enum GameObjectId
 {
@@ -67,6 +75,7 @@ public:
         ObjectGuid rattlegoreGuid;
         ObjectGuid lilianGuid;
         ObjectGuid darkmasterGuid;
+        ObjectGuid barovSpiritGuid;
 
         //GameObject
         ObjectGuid doorGuid;
@@ -90,6 +99,7 @@ public:
             rattlegoreGuid.Clear();
             lilianGuid.Clear();
             darkmasterGuid.Clear();
+            barovSpiritGuid.Clear();
             
             //GameObject
             doorGuid.Clear();
@@ -124,6 +134,35 @@ public:
             }
         }
 
+        uint32 GetCreatureEntry(uint32 guid, CreatureData const* data) override
+        {
+            // Loading a completed lockout can reach a boss grid after its
+            // respawn timer has expired. Its AI Reset would undo that victory.
+            if (data && instance->GetDifficultyID() == DIFFICULTY_NORMAL && GetBossState(DATA_DARKMASTER) == DONE)
+            {
+                switch (data->guid)
+                {
+                    case 200394:
+                        if (data->id == NPC_INSTRUCTOR_CHILLHEART && GetBossState(DATA_INSTRUCTOR) == DONE)
+                            return 0;
+                        break;
+                    case 200250:
+                        if (data->id == NPC_JANDICE_BAROV && GetBossState(DATA_BAROV) == DONE)
+                            return 0;
+                        break;
+                    case 201031:
+                        if (data->id == NPC_RATTLEGORE && GetBossState(DATA_RATTLEGORE) == DONE)
+                            return 0;
+                        break;
+                    case 200268:
+                        if (data->id == NPC_DARKMASTER_GANDLING)
+                            return 0;
+                        break;
+                }
+            }
+            return InstanceScript::GetCreatureEntry(guid, data);
+        }
+
         void OnGameObjectCreate(GameObject* go)
         {
             switch (go->GetEntry())
@@ -154,11 +193,61 @@ public:
                     break;
             }
             OpenDoor();
+            if (instance->GetDifficultyID() == DIFFICULTY_NORMAL && GetBossState(DATA_DARKMASTER) == DONE)
+                RestoreCompletedPassage(go);
         }
 
         void OpenDoor()
         {
             HandleGameObject(doorGuid, true);
+        }
+
+        void OnPlayerEnter(Player* /*player*/) override
+        {
+            EnsureBarovSpirit();
+        }
+
+        void RestoreCompletedPassage(GameObject* go)
+        {
+            switch (go->GetEntry())
+            {
+                case GO_DOOR2:
+                    if (GetBossState(DATA_INSTRUCTOR) == DONE)
+                        HandleGameObject({}, true, go);
+                    break;
+                case GO_DOOR3:
+                    if (GetBossState(DATA_BAROV) == DONE)
+                        HandleGameObject({}, true, go);
+                    break;
+                case GO_DOOR4:
+                case GO_DOOR5:
+                    if (GetBossState(DATA_RATTLEGORE) == DONE)
+                        HandleGameObject({}, true, go);
+                    break;
+                case GO_DOOR6:
+                case GO_DOOR7:
+                    if (GetBossState(DATA_LILIAN) == DONE)
+                        HandleGameObject({}, true, go);
+                    break;
+                case GO_LAST_DOOR:
+                    HandleGameObject({}, true, go);
+                    break;
+            }
+        }
+
+        TempSummon* EnsureBarovSpirit()
+        {
+            if (instance->GetDifficultyID() != DIFFICULTY_NORMAL || GetBossState(DATA_DARKMASTER) != DONE ||
+                (!barovSpiritGuid.IsEmpty() && instance->GetCreature(barovSpiritGuid)))
+                return nullptr;
+
+            TempSummon* spirit = instance->SummonCreature(SpiritOfLordAlexeiBarov, GandlingStairLanding);
+            if (spirit)
+            {
+                barovSpiritGuid = spirit->GetGUID();
+                spirit->setActive(true);
+            }
+            return spirit;
         }
         
         bool SetBossState(uint32 id, EncounterState state)
@@ -242,8 +331,11 @@ public:
                 {
                     switch (state)
                     {
-                    case NOT_STARTED:
                     case DONE:
+                        if (TempSummon* spirit = EnsureBarovSpirit())
+                            sCreatureTextMgr->SendChat(spirit, 0);
+                        [[fallthrough]];
+                    case NOT_STARTED:
                         HandleGameObject(lastdoorGuid, true);
                         break;
                     case IN_PROGRESS:

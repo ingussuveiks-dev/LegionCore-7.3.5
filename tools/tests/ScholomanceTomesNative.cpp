@@ -187,7 +187,7 @@ void CheckTomes(Quest* quest)
 }
 }
 
-int main(int argc, char** argv)
+int RunDungeonQuestProbe(int argc, char** argv, uint32 mapId, void (*registerScripts)(), void (*check)())
 {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     SetUnhandledExceptionFilter(CrashTrace);
@@ -196,8 +196,7 @@ int main(int argc, char** argv)
         InitializeNative(argc, argv);
         opcodeTable.Initialize();
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
-        AddSC_scholomance();
-        AddSC_instance_scholomance();
+        registerScripts();
         sScriptMgr->SwapScriptContext(true);
         auto login = sConfigMgr->GetStringDefault("LoginDatabaseInfo", "");
         auto chars = sConfigMgr->GetStringDefault("CharacterDatabaseInfo", "");
@@ -207,12 +206,12 @@ int main(int argc, char** argv)
         Require(!LoginDatabase.Open() && LoginDatabase.PrepareStatements(), "Private login pool failed");
         CharacterDatabase.SetConnectionInfo(chars, 1, 1);
         Require(!CharacterDatabase.Open() && CharacterDatabase.PrepareStatements(), "Private character pool failed");
-        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{MapId,{}}});
-        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{MapId,{}}});
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{mapId,{}}});
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{mapId,{}}});
         HashMapHolder<Player>::SetSize(32);
         HashMapHolder<GameObject>::SetSize(32);
         GameTime::UpdateGameTimers();
-        CheckTomes(LoadTomes());
+        check();
         CharacterDatabase.Close();
         LoginDatabase.Close();
         HotfixDatabase.Close();
@@ -229,3 +228,16 @@ int main(int argc, char** argv)
         return 1;
     }
 }
+
+void RegisterScholomanceProbeScripts()
+{
+    AddSC_scholomance();
+    AddSC_instance_scholomance();
+}
+
+#ifndef SCHOLOMANCE_TOMES_NATIVE_SUPPORT_ONLY
+int main(int argc, char** argv)
+{
+    return RunDungeonQuestProbe(argc, argv, MapId, RegisterScholomanceProbeScripts, [] { CheckTomes(LoadTomes()); });
+}
+#endif
