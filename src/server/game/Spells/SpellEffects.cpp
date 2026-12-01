@@ -7471,6 +7471,19 @@ void Spell::EffectQuestComplete(SpellEffIndex effIndex)
         uint16 logSlot = player->FindQuestSlot(questId);
         if (logSlot < MAX_QUEST_LOG_SIZE)
         {
+            // Alterac Valley casts this native credit on the team that killed the opposing general.
+            if (m_spellInfo->Id == SPELL_AV_QUEST_KILLED_BOSS && (questId == 7141 || questId == 7142) &&
+                quest->GetObjectives().empty() && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT))
+            {
+                if (player == m_caster && player->GetMapId() == 30 && player->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE)
+                {
+                    player->CompleteQuest(questId);
+                    if (player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
+                        player->SendQuestComplete(quest);
+                }
+                return;
+            }
+
             // The Stillpine Primer is a standalone study event. There are no
             // objective counters for the obsolete area-credit path to fill.
             if (m_spellInfo->Id == 30419 && questId == 9538 && quest->GetObjectives().empty() &&
