@@ -29,15 +29,20 @@ go_demon_portal
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "DB2Stores.h"
 #include "GameObjectAI.h"
 #include "Group.h"
+#include "Item.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "QuestData.h"
 #include "QuestItemObjectUse.h"
+#include "QuestObjectScope.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 
 enum DyingKodo
@@ -293,10 +298,240 @@ struct go_desolace_demon_portal : GameObjectAI
 private:
     ObjectGuid _guardian;
 };
+
+constexpr uint32 PalaceArrival = 14195;
+constexpr uint32 Firestarter = 14196;
+constexpr uint32 RiderOnTheStorm = 14198;
+constexpr uint32 Sargeron = 603;
+constexpr uint32 ElunesReflection = 67404;
+constexpr uint32 VortexGem = 48110;
+constexpr uint32 RagingVortexGem = 48249;
+constexpr uint32 VortexSummon = 67410;
+constexpr uint32 WispyVortex = 35386;
+constexpr uint32 VortexCredit = 67431;
+constexpr uint32 DiscipleOfElune = 35384;
+
+bool InSargeron(Player const* player)
+{
+    return player && player->IsAlive() && player->GetMapId() == 1 && player->GetAreaId() == Sargeron;
+}
+
+class go_desolace_vortex_runestone : public GameObjectScript
+{
+public:
+    go_desolace_vortex_runestone() : GameObjectScript("go_desolace_vortex_runestone") { }
+
+    bool OnGossipHello(Player* player, GameObject* runestone) override
+    {
+        if (!CanUse(player, runestone))
+            return false;
+
+        uint32 const action = MissingGem(player);
+        if (!action)
+            return false;
+
+        player->PrepareGossipMenu(runestone, runestone->GetGOInfo()->questgiver.gossipID);
+        auto text = sBroadcastTextStore.LookupEntry(action == 67432 ? 35564 : 35695);
+        if (!text)
+            return false;
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, DB2Manager::GetBroadcastTextValue(text, player->GetSession()->GetSessionDbLocaleIndex()),
+            GOSSIP_SENDER_MAIN, action);
+        player->SendPreparedGossip(runestone);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, GameObject* runestone, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || !CanUse(player, runestone) || !action || action != MissingGem(player))
+            return false;
+
+        runestone->CastSpell(player, action);
+        player->CLOSE_GOSSIP_MENU();
+        return true;
+    }
+
+private:
+    static bool CanUse(Player* player, GameObject const* runestone)
+    {
+        return InSargeron(player) && runestone->GetDBTableGUIDLow() == 53977 && runestone->isSpawned() &&
+            runestone->IsWithinDistInMap(player, runestone->GetInteractionDistance()) && runestone->IsWithinLOSInMap(player);
+    }
+
+    static uint32 MissingGem(Player* player)
+    {
+        if (player->GetQuestStatus(Firestarter) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(VortexGem, 1, true))
+            return 67432;
+        if (player->GetQuestStatus(RiderOnTheStorm) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(RagingVortexGem, 1, true))
+            return 67500;
+        return 0;
+    }
+};
+
+class npc_desolace_palace_arrival : public ScriptedAI
+{
+public:
+    explicit npc_desolace_palace_arrival(Creature* creature) : ScriptedAI(creature)
+    {
+        SetCanSeeEvenInPassiveMode(true);
+    }
+
+    void MoveInLineOfSight(Unit* unit) override
+    {
+        Player* player = unit->ToPlayer();
+        if (InSargeron(player) && player->GetQuestStatus(PalaceArrival) == QUEST_STATUS_INCOMPLETE &&
+            !player->GetQuestObjectiveData(PalaceArrival, me->GetEntry()) && me->IsWithinDistInMap(player, 20.0f) && me->IsWithinLOSInMap(player))
+            me->CastSpell(player, 67405, true);
+    }
+};
+
+class npc_desolace_wispy_vortex : public ScriptedAI
+{
+public:
+    explicit npc_desolace_wispy_vortex(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* owner) override
+    {
+        Player* player = owner->ToPlayer();
+        if (!InSargeron(player) || player->GetQuestStatus(Firestarter) != QUEST_STATUS_INCOMPLETE ||
+            me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != VortexSummon)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        _owner = player->GetGUID();
+        player->BindQuestObject(Firestarter, me);
+        me->SetReactState(REACT_PASSIVE);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+        me->CastSpell(me, 67409, true);
+        me->GetMotionMaster()->MoveFollow(player, PET_FOLLOW_DIST, me->GetFollowAngle());
+    }
+
+    void Absorb(Player* player, Creature const* disciple)
+    {
+        if (_owner != player->GetGUID() || me->IsQuestObjectExpired() || !me->IsAlive() || disciple->IsAlive() ||
+            !me->IsWithinDistInMap(disciple, 25.0f) || !me->IsWithinLOSInMap(disciple) || _seventhDeath)
+            return;
+
+        uint32 const stageVisuals[] = {67412, 67421, 67422, 67423, 67425};
+        if (_absorbed < std::size(stageVisuals))
+        {
+            me->CastSpell(me, stageVisuals[_absorbed], true);
+            me->SetObjectScale(_initialScale * (1.0f + 0.20f * (_absorbed + 1)));
+        }
+
+        if (++_absorbed == 7)
+        {
+            _seventhDeath = true;
+            me->CastSpell(player, VortexCredit, true);
+            if (player->GetQuestObjectiveData(Firestarter, 35392))
+                me->DespawnOrUnsummon(1000);
+            else
+            {
+                --_absorbed;
+                _seventhDeath = false;
+                TC_LOG_WARN("scripts", "Firestarter: the native 67431 credit was not acknowledged after seven Disciple deaths");
+            }
+        }
+    }
+
+    void InitializeAI() override
+    {
+        ScriptedAI::InitializeAI();
+        _initialScale = me->GetObjectScale();
+    }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        Player* player = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!InSargeron(player) || !me->IsWithinDistInMap(player, 60.0f) || me->IsQuestObjectExpired() ||
+            (!_seventhDeath && player->GetQuestStatus(Firestarter) != QUEST_STATUS_INCOMPLETE))
+            me->DespawnOrUnsummon();
+    }
+
+private:
+    ObjectGuid _owner;
+    float _initialScale = 1.0f;
+    uint8 _absorbed = 0;
+    bool _seventhDeath = false;
+};
+
+Creature* FindFirestarterVortex(Player* player)
+{
+    for (ObjectGuid const& guid : *player->GetSummonList(WispyVortex))
+        if (Creature* vortex = ObjectAccessor::GetCreature(*player, guid); vortex && vortex->IsAlive() && !vortex->IsQuestObjectExpired())
+            return vortex;
+    return nullptr;
+}
+
+class npc_desolace_disciple_of_elune : public ScriptedAI
+{
+public:
+    explicit npc_desolace_disciple_of_elune(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustDied(Unit* killer) override
+    {
+        Player* owner = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!owner || !me->IsDamageEnoughForLootingAndReward())
+            return;
+
+        if (Player* recipient = me->GetLootRecipient())
+            owner = recipient;
+        auto absorb = [&](Player* player)
+        {
+            Quest const* quest = sQuestDataStore->GetQuestTemplate(Firestarter);
+            if (!quest || !InSargeron(player) || !player->CanContact() || !player->InSamePhase(me) || !player->HasAura(ElunesReflection) ||
+                player->GetQuestStatus(Firestarter) != QUEST_STATUS_INCOMPLETE || !player->IsAtGroupRewardDistance(me) ||
+                (player->GetGroup() && player->GetGroup()->isRaidGroup() && !quest->IsAllowedInRaid(me->GetMap()->GetDifficultyID())))
+                return;
+
+            if (Creature* vortex = FindFirestarterVortex(player))
+                if (auto* controller = dynamic_cast<npc_desolace_wispy_vortex*>(vortex->AI()))
+                    controller->Absorb(player, me);
+        };
+
+        if (Group* group = owner->GetGroup())
+            for (GroupReference* reference = group->GetFirstMember(); reference; reference = reference->next())
+                absorb(reference->getSource());
+        else
+            absorb(owner);
+    }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        if (UpdateVictim())
+            DoMeleeAttackIfReady();
+    }
+};
+
+class spell_desolace_vortex_gem : public SpellScript
+{
+    PrepareSpellScript(spell_desolace_vortex_gem);
+
+    SpellCastResult CheckCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Item const* gem = GetCastItem();
+        if (!InSargeron(player) || !gem || gem->GetEntry() != VortexGem || !player->HasAura(ElunesReflection) ||
+            player->GetQuestStatus(Firestarter) != QUEST_STATUS_INCOMPLETE || FindFirestarterVortex(player))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_desolace_vortex_gem::CheckCast);
+    }
+};
 }
 
 void AddSC_desolace()
 {
     new npc_aged_dying_ancient_kodo();
     RegisterGameObjectAI(go_desolace_demon_portal);
+    new go_desolace_vortex_runestone();
+    RegisterCreatureAI(npc_desolace_palace_arrival);
+    RegisterCreatureAI(npc_desolace_wispy_vortex);
+    RegisterCreatureAI(npc_desolace_disciple_of_elune);
+    RegisterSpellScript(spell_desolace_vortex_gem);
 }

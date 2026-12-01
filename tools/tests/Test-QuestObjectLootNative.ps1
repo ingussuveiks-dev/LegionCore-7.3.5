@@ -14,6 +14,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$ForestEttin,[switch]$ForestEttinBaseline,
       [switch]$KezanHotRod,[switch]$KezanHotRodBaseline,
       [switch]$TakingPrecautions,[switch]$CandyBuckets,[switch]$ShadowmoonCandy,[switch]$Collector,[switch]$Scenes,[switch]$Kyle,[switch]$Seasoning,[switch]$SeasoningBaseline,
+      [switch]$Firestarter,[switch]$FirestarterBaseline,
       [switch]$HordeClassIntroductions,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
@@ -122,6 +123,8 @@ if($HonoringDead){++$scopedProbes}
 if($CryOfTheBanshee){++$scopedProbes}
 if($Bramblestaff -or $BramblestaffBaseline){++$scopedProbes}
 if($Bramblestaff -and $BramblestaffBaseline){throw 'Select either the original or repaired Bramblestaff route'}
+if($Firestarter -or $FirestarterBaseline){++$scopedProbes}
+if($Firestarter -and $FirestarterBaseline){throw 'Select either the original or repaired Firestarter route'}
 if($HordeClassIntroductions){++$scopedProbes}
 if($OrgrimmarGatekeeper){++$scopedProbes}
 if($HandMeDowns){++$scopedProbes}
@@ -965,6 +968,11 @@ if($Bramblestaff -or $BramblestaffBaseline){
  [IO.File]::WriteAllText("$out/NativeBramblestaff.inc",$query+' " WHERE ID=25027"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
+if($Firestarter -or $FirestarterBaseline){
+ $probeSource = "$PSScriptRoot/FirestarterNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeFirestarter.inc",$query+' " WHERE ID IN(14195,14196,14198) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
 if($HordeClassIntroductions){
  $probeSource = "$PSScriptRoot/HordeClassIntroductionsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeHordeClassIntroductions.inc",$query+' " WHERE ID IN(27281,27298,27304,27365,27403,27434) ORDER BY ID"')
@@ -1795,6 +1803,7 @@ $run="$out/run-$(Get-Date -Format yyyyMMdd-HHmmss)";New-Item -ItemType Directory
 $config=Get-Content -LiteralPath $(if($FixtureConfig){$FixtureConfig}else{"$runtime/worldserver.conf"}) -Raw
 if($StonetalonTapBaseline){$config+="`r`nNativeStonetalonItemTargets.TapBaseline = 1"}
 if($BramblestaffBaseline){$config+="`r`nNativeBramblestaff.Baseline = 1"}
+if($FirestarterBaseline){$config+="`r`nNativeFirestarter.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}
