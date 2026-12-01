@@ -123,57 +123,79 @@ public:
 ## npc_elder_kuruti
 ######*/
 
-#define GOSSIP_ITEM_KUR1 "Greetings, elder. It is time for your people to end their hostility towards the draenei and their allies."
-#define GOSSIP_ITEM_KUR2 "I did not mean to deceive you, elder. The draenei of Telredor thought to approach you in a way that would seem familiar to you."
-#define GOSSIP_ITEM_KUR3 "I will tell them. Farewell, elder."
-
 class npc_elder_kuruti : public CreatureScript
 {
+    static constexpr uint32 Quest = 9803;
+    static constexpr uint32 Elixir = 24428;
+    static constexpr uint32 Disguise = 32038;
+    static constexpr uint32 Response = 24573;
+    static constexpr uint32 Texts[] = {9226, 9227, 9229, 9231};
+    static constexpr char const* Options[] = {
+        "Greetings, elder. It is time for your people to end their hostility towards the draenei and their allies.",
+        "I did not mean to deceive you, elder. The draenei of Telredor thought to approach you in a way that would seem familiar to you.",
+        "I will tell them. Farewell, elder."
+    };
+
+    static bool CanContinue(Player const& player)
+    {
+        return player.IsAlive() && player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE &&
+            player.HasAura(Disguise) && player.HasItemCount(Elixir, 1, false) && !player.HasItemCount(Response, 1, true);
+    }
+
+    static void SendStage(Player& player, Creature const& creature, uint32 stage)
+    {
+        player.PlayerTalkClass->ClearMenus();
+        auto& menu = player.PlayerTalkClass->GetGossipMenu();
+        menu.SetMenuId(Texts[stage]);
+        if (stage < 3 && CanContinue(player))
+            menu.AddMenuItem(stage, GossipOptionNpc::None, Options[stage], GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + stage, "", 0);
+        player.PlayerTalkClass->SendGossipMenu(Texts[stage], creature.GetGUID());
+    }
+
 public:
     npc_elder_kuruti() : CreatureScript("npc_elder_kuruti") {}
 
-    bool OnGossipHello(Player* player, Creature* creature)
+    bool OnGossipHello(Player* player, Creature* creature) override
     {
-        if (player->GetQuestStatus(9803) == QUEST_STATUS_INCOMPLETE)
-            player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_ITEM_KUR1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-
-        player->SEND_GOSSIP_MENU(9226, creature->GetGUID());
-
+        SendStage(*player, *creature, 0);
         return true;
     }
 
-    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
     {
-        player->PlayerTalkClass->ClearMenus();
+        if (sender != GOSSIP_SENDER_MAIN || action < GOSSIP_ACTION_INFO_DEF || action >= GOSSIP_ACTION_INFO_DEF + 3)
+            return true;
 
-        switch (action)
+        uint32 const stage = action - GOSSIP_ACTION_INFO_DEF;
+        auto const& menu = player->PlayerTalkClass->GetGossipMenu();
+        if (menu.GetMenuId() != Texts[stage] || !menu.GetItem(stage))
+            return true;
+
+        if (!CanContinue(*player))
         {
-            case GOSSIP_ACTION_INFO_DEF:
-                player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_ITEM_KUR2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                player->SEND_GOSSIP_MENU(9227, creature->GetGUID());
-                break;
-            case GOSSIP_ACTION_INFO_DEF + 1:
-                player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_ITEM_KUR3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-                player->SEND_GOSSIP_MENU(9229, creature->GetGUID());
-                break;
-            case GOSSIP_ACTION_INFO_DEF + 2:
+            player->PlayerTalkClass->ClearMenus();
+            player->CLOSE_GOSSIP_MENU();
+            return true;
+        }
+
+        if (stage == 2)
+        {
+            ItemPosCountVec dest;
+            InventoryResult const result = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, Response, 1, nullptr);
+            if (result != EQUIP_ERR_OK)
             {
-                if (!player->HasItemCount(24573))
-                {
-                    ItemPosCountVec dest;
-                    uint32 itemId = 24573;
-                    InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, 1, NULL);
-                    if (msg == EQUIP_ERR_OK)
-                    {
-                        player->StoreNewItem(dest, itemId, true);
-                    }
-                    else
-                        player->SendEquipError(msg, NULL, NULL, itemId);
-                }
-                player->SEND_GOSSIP_MENU(9231, creature->GetGUID());
-                break;
+                player->SendEquipError(result, nullptr, nullptr, Response);
+                SendStage(*player, *creature, stage);
+                return true;
+            }
+            if (!player->StoreNewItem(dest, Response, true))
+            {
+                SendStage(*player, *creature, stage);
+                return true;
             }
         }
+
+        SendStage(*player, *creature, stage + 1);
         return true;
     }
 };
