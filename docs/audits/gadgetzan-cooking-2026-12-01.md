@@ -1,0 +1,7 @@
+# Tanaris 6611 un 6612 Cooking kvesti
+
+Statiskajā 30.–40. līmeņa atlasē abiem ceļa kvestiem trūka viena saņēmēja izvietojuma. Norādītais vēsturiskais `8125` vairs nestāv Gadgetzan, savukārt aktuālais Dirge Quikcleave `40589` ar izvietojumu `108634` jau pieņem abus kvestus un piedāvā `13825`. Abiem ceļa kvestiem ir native Cooking `225` prasība. Zamja `3399` dod `6611` Orgrimmar, un Daryl Riknussun `5159` dod `6612` Ironforge. Standarta ielādētājs abus `NextQuestID` ierakstus piesaista `13825`, un abām frakcijām der sava pabeigtā pāreja.
+
+`Test-QuestObjectLootNative.ps1 -GadgetzanCooking` pārbaudīja atteikumu ar Cooking `224`, pieņemšanu 35. līmenī ar Cooking `225`, faktiskos turpinājuma saņēmējus abās kartēs, `13825` atteikumu pirms iepriekšējās nodošanas un īstās receptes `64054` apgūšanu no `64081`. Gala zonde pēc pilsētas kanālu tekstu ielādes pabeidzās ar kodu 0 bez jaunas avārijas, DBErrors ieraksta vai servera brīdinājuma. Migrācija nebija nepieciešama. Šī pārbaude attiecas uz nododamās receptes variantu `13825`. [Dirge un receptes vēsture](https://warcraft.wiki.gg/wiki/Dirge_Quikcleave)
+
+Izmantotais kanoniskais EXE SHA-256 `E8566A0FA3CDD53550F6F6DEF9BF3F6CB432A528388F4F2D55C1F7C067855075`. Vietējā `build-extractors/bin/Release/fixed/2026-12-01-gadgetzan-cooking/` pārbaudīti 42 diagnostikas faili. Manifests `34ABC22221404CBF875238134E5778A5DAFFB9C2898E2E8DB5BAEC2392BA943C`.
