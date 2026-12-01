@@ -14,6 +14,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$ForestEttin,[switch]$ForestEttinBaseline,
       [switch]$KezanHotRod,[switch]$KezanHotRodBaseline,
       [switch]$TakingPrecautions,[switch]$CandyBuckets,[switch]$ShadowmoonCandy,[switch]$Collector,[switch]$Scenes,[switch]$Kyle,[switch]$Seasoning,[switch]$SeasoningBaseline,
+      [switch]$HordeClassIntroductions,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -121,6 +122,7 @@ if($HonoringDead){++$scopedProbes}
 if($CryOfTheBanshee){++$scopedProbes}
 if($Bramblestaff -or $BramblestaffBaseline){++$scopedProbes}
 if($Bramblestaff -and $BramblestaffBaseline){throw 'Select either the original or repaired Bramblestaff route'}
+if($HordeClassIntroductions){++$scopedProbes}
 if($OrgrimmarGatekeeper){++$scopedProbes}
 if($HandMeDowns){++$scopedProbes}
 if($WingsOfSteel){++$scopedProbes}
@@ -961,6 +963,11 @@ if($CryOfTheBanshee){
 if($Bramblestaff -or $BramblestaffBaseline){
  $probeSource = "$PSScriptRoot/BramblestaffNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBramblestaff.inc",$query+' " WHERE ID=25027"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
+if($HordeClassIntroductions){
+ $probeSource = "$PSScriptRoot/HordeClassIntroductionsNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeHordeClassIntroductions.inc",$query+' " WHERE ID IN(27281,27298,27304,27365,27403,27434) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
 if($OrgrimmarGatekeeper){$probeSource = "$PSScriptRoot/OrgrimmarGatekeeperNative.cpp"}
