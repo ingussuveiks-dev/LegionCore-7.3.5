@@ -24,9 +24,12 @@ struct Collection
     bool GatheringNode = false;
     ObjectGuid::LowType DeliveryReceiverSpawn = 0;
     bool VerifyAbandonment = false;
+    uint32 PlayerLevel = 40;
 };
 
 Collection const Collections[] = {
+    {9442, 23753, 1, 18443, 259, 17123, 13386, 0, 9441, 530, RACE_ORC, {181680}, 9447, true, 0, true, 60},
+    {11716, 34974, 10, 23169, 259, 25381, 74429, 0, 0, 571, RACE_ORC, {187902}, 11717, true, 0, true, 60},
     {24941, 51957, 15, 27894, 43, 38620, 92635, 202335, 0, 1, RACE_HUMAN, {202320, 202321, 202322, 202323, 202324, 202325}},
     {25515, 54809, 10, 202956, 1691, 40475, 140228, 0, 25504, 1, RACE_HUMAN,
         {202956, 202957, 202958, 202959, 202960, 202961}, 25532, false, 0, true},
@@ -58,7 +61,7 @@ void LoadInputs()
     auto rows = WorldDatabase.Query(
 #include "NativeSharedQuestChest.inc"
     );
-    Require(rows && rows->GetRowCount() == 20, "The original collection quests and their adjacent steps are required");
+    Require(rows && rows->GetRowCount() == 25, "The original collection quests and their adjacent steps are required");
     auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
     quests.resize(28326);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
@@ -110,11 +113,11 @@ void LoadInputs()
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
-        "WHERE guid IN(91581,91351,92635,136177,140228,140314,142513,143398,130315,150491,150518) UNION ALL "
+        "WHERE guid IN(13386,74429,91581,91351,92635,136177,140228,140314,142513,143398,130315,150491,150518) UNION ALL "
         "SELECT * FROM legion_world.creature WHERE id=1815 AND map=0 AND zoneId=28 AND phaseMask=1");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE quest=24941");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(11208,24941,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(11208,25515,25516,25767,26062,26934,27189,27348,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(9442,9447,11208,11716,11717,24941,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(9442,11208,11716,25515,25516,25767,26062,26934,27189,27348,27413,28325)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid=1815");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
@@ -131,7 +134,7 @@ void LoadInputs()
     sSmartScriptMgr->LoadSmartAIFromDB();
     auto& lootTable = LootTemplates_Gameobject.*Access(LootTableNameTag{});
     auto const original = lootTable;
-    lootTable += " WHERE Entry IN(22355,22364,22367,27894,29585,31797,178104,35870,202956)";
+    lootTable += " WHERE Entry IN(18443,22355,22364,22367,23169,27894,29585,31797,178104,35870,202956)";
     auto loaded = (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
     lootTable = original;
     Require(loaded >= 4, "The original shared loot entries were not loaded");
@@ -191,19 +194,22 @@ uint32 OpenSpell(uint32 lockId)
     throw std::runtime_error("No matching normal open spell for shared lock " + std::to_string(lockId));
 }
 
-void Check(Collection const& collection)
+void Check(Collection const& collection, bool originalPlantLoot)
 {
     auto spawn = sObjectMgr->GetCreatureData(collection.StartSpawn);
     Require(spawn && spawn->mapid == collection.MapId && spawn->id == collection.StartActor, "The original quest starter is missing");
     Map map(collection.MapId, 300, 0, DIFFICULTY_NONE);
     auto session = new WorldSession(0, "Shared quest chest test", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     LootPlayer player(session, map, collection.StartSpawn, {spawn->posX, spawn->posY, spawn->posZ, spawn->orientation});
-    player.SetLevel(40);
+    player.SetLevel(collection.PlayerLevel);
     player.SetRace(collection.Race);
     player.setFactionForRace(collection.Race);
     player.InitDisplayIds();
     player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
     player.GetReputationMgr().LoadFromDB({});
+    // Mag'har Post allows interaction once its preceding chain has made the player neutral.
+    if (collection.Quest == 9442)
+        player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(941), 0);
     auto starter = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(collection.MapId, collection.StartActor, collection.StartSpawn));
     Require(starter && starter->hasQuest(collection.Quest), "The actual starter did not offer the quest");
     auto accept = [&](uint32 questId)
@@ -234,13 +240,15 @@ void Check(Collection const& collection)
     auto spell = OpenSpell(collection.LockId);
     auto gather = [&](PlacedObject& object, bool expectEligible)
     {
-        Require(object.ActivateToQuest(&player) == expectEligible, "The object's quest activation disagreed with the accepted quest");
+        bool const canCollect = expectEligible && !originalPlantLoot;
+        if (object.ActivateToQuest(&player) != canCollect)
+            throw std::runtime_error("The original object had unexpected quest activation for " + std::to_string(collection.Quest));
         Relocate(player, object);
         Require(player.CastSpell(&object, spell, false) == SPELL_CAST_OK, "Native opening cast did not start");
         Tick(player, 6000);
         if (player.GetLootGUID() != object.GetGUID())
         {
-            Require(!expectEligible, "The eligible player did not open the native loot window");
+            Require(!canCollect, "The eligible player did not open the native loot window");
             return;
         }
         WorldPackets::Loot::LootResponse inventory;
@@ -248,7 +256,7 @@ void Check(Collection const& collection)
         for (auto const& item : inventory.Items)
             if (item.Loot.ItemID == collection.Item)
             {
-                Require(expectEligible, "Unaccepted quest exposed its quest-only item");
+                Require(canCollect, "The node exposed an unavailable quest-only item");
                 WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
                 take.Loot.push_back({object.loot.GetGUID(), item.LootListID});
                 session->HandleAutostoreLootItemOpcode(take);
@@ -269,8 +277,18 @@ void Check(Collection const& collection)
         Require(player.GetQuestStatus(collection.NextQuest) == QUEST_STATUS_NONE, "Moxie offered the delivery before the collection");
     }
     accept(collection.Quest);
-    Require(player.GetQuestStatus(collection.Quest) == QUEST_STATUS_INCOMPLETE, "The actual quest accept packet failed");
+    if (player.GetQuestStatus(collection.Quest) != QUEST_STATUS_INCOMPLETE)
+        throw std::runtime_error("The actual quest accept packet failed for " + std::to_string(collection.Quest));
     auto quest = sQuestDataStore->GetQuestTemplate(collection.Quest);
+    if (originalPlantLoot)
+    {
+        PlacedObject source(map, locations->Fetch());
+        gather(source, true);
+        Require(!player.HasItemCount(collection.Item) && !player.CanRewardQuest(quest, false),
+            "The original table mismatch must block the quest after a real gathering cast");
+        std::cout << "EXPECTED_BROKEN " << collection.Quest << " cannot collect the quest item from its original node\n";
+        return;
+    }
     if (collection.GatheringNode || collection.DeliveryReceiverSpawn || collection.VerifyAbandonment)
     {
         do
@@ -501,15 +519,18 @@ int main(int argc, char** argv)
         Require(!LoginDatabase.Open() && LoginDatabase.PrepareStatements(), "Private login pool failed");
         CharacterDatabase.SetConnectionInfo(chars, 1, 1);
         Require(!CharacterDatabase.Open() && CharacterDatabase.PrepareStatements(), "Private character pool failed");
-        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{0,{}},{1,{}}});
-        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{0,{}},{1,{}}});
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{0,{}},{1,{}},{530,{}},{571,{}}});
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{0,{}},{1,{}},{530,{}},{571,{}}});
         HashMapHolder<Player>::SetSize(32);
         HashMapHolder<GameObject>::SetSize(65536);
         GameTime::UpdateGameTimers();
         LoadInputs();
+        bool const originalPlantLoot = sConfigMgr->GetBoolDefault("NativeSharedQuestChest.OriginalPlantLoot", false);
         for (auto const& collection : Collections)
-            Check(collection);
-        CheckPlagueTangle();
+            if (!originalPlantLoot || collection.Quest == 9442 || collection.Quest == 11716)
+                Check(collection, originalPlantLoot);
+        if (!originalPlantLoot)
+            CheckPlagueTangle();
         CharacterDatabase.Close();
         LoginDatabase.Close();
         HotfixDatabase.Close();

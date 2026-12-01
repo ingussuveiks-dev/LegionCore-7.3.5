@@ -15,7 +15,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$KezanHotRod,[switch]$KezanHotRodBaseline,
       [switch]$TakingPrecautions,[switch]$CandyBuckets,[switch]$ShadowmoonCandy,[switch]$Collector,[switch]$Scenes,[switch]$Kyle,[switch]$Seasoning,[switch]$SeasoningBaseline,
       [switch]$Firestarter,[switch]$FirestarterBaseline,
-      [switch]$HordeClassIntroductions,
+      [switch]$HordeClassIntroductions,[switch]$OriginalSharedPlantLoot,
       [switch]$Slitherblade,[switch]$SlitherbladeBaseline,
       [switch]$DesolaceVortex,[switch]$DesolaceVortexBaseline,
       [switch]$StratholmeWeaponPlans,[switch]$StratholmeWeaponPlansBaseline,
@@ -155,6 +155,7 @@ if($GurubashiChallenge){++$scopedProbes}
 if($DefendTheTree){++$scopedProbes}
 if($LashtailRituals){++$scopedProbes}
 if($SharedQuestChests){++$scopedProbes}
+if($OriginalSharedPlantLoot -and !$SharedQuestChests){throw 'OriginalSharedPlantLoot requires SharedQuestChests'}
 if($HotLava){++$scopedProbes}
 if($ClassWeaponOffers){++$scopedProbes}
 if($Siegebreaker){++$scopedProbes}
@@ -989,9 +990,10 @@ if($LashtailRituals){
  $probeSource = "$PSScriptRoot/LashtailRitualsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeLashtailRituals.inc",$query+' " WHERE ID IN(26351,26359,26360,26362,26386,26772,26773,26774,26775,26776) ORDER BY ID"')
 }
+$sharedQuestChestIds = '9441,9442,9447,11208,11716,11717,24941,25504,25505,25515,25516,25532,25533,25767,26061,26062,26067,26934,26978,27188,27189,27190,27348,27413,28325'
 if($SharedQuestChests){
  $probeSource = "$PSScriptRoot/SharedQuestChestNative.cpp"
- [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+' " WHERE ID IN(11208,24941,25504,25505,25515,25516,25532,25533,25767,26061,26062,26067,26934,26978,27188,27189,27190,27348,27413,28325) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+(' " WHERE ID IN({0}) ORDER BY ID"' -f $sharedQuestChestIds))
 }
 if($HotLava){
  $probeSource = "$PSScriptRoot/HotLavaNative.cpp"
@@ -1134,7 +1136,7 @@ if($ArathiAssaultQuests){
 if($UnGoroBadlandsCollections -or $UnGoroBadlandsCollectionsBaseline){
  $probeSource = "$PSScriptRoot/UnGoroBadlandsCollectionsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeUnGoroBadlandsCollections.inc",$query+' " WHERE ID IN(24701,24865,27825,27879) ORDER BY ID"')
- [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+' " WHERE ID IN(11208,24941,25504,25505,25515,25516,25532,25533,25767,26061,26062,26067,26934,26978,27188,27189,27190,27348,27413,28325) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+(' " WHERE ID IN({0}) ORDER BY ID"' -f $sharedQuestChestIds))
 }
 if($Slitherblade -or $SlitherbladeBaseline){
  $probeSource = "$PSScriptRoot/SlitherbladeNative.cpp"
@@ -1973,6 +1975,7 @@ $runtime="$repo/build-extractors/bin/Release"
 $run="$out/run-$(Get-Date -Format yyyyMMdd-HHmmss)";New-Item -ItemType Directory -Force $run|Out-Null
 $config=Get-Content -LiteralPath $(if($FixtureConfig){$FixtureConfig}else{"$runtime/worldserver.conf"}) -Raw
 if($StonetalonTapBaseline){$config+="`r`nNativeStonetalonItemTargets.TapBaseline = 1"}
+if($OriginalSharedPlantLoot){$config+="`r`nNativeSharedQuestChest.OriginalPlantLoot = 1"}
 if($BramblestaffBaseline){$config+="`r`nNativeBramblestaff.Baseline = 1"}
 if($FirestarterBaseline){$config+="`r`nNativeFirestarter.Baseline = 1"}
 if($SlitherbladeBaseline){$config+="`r`nNativeSlitherblade.Baseline = 1"}

@@ -92,13 +92,16 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         object.GetDBTableGUIDLow() && object.GetGOInfo()->chest.questID == 24701 &&
         (object.GetEntry() == 202158 || object.GetEntry() == 202159 || object.GetEntry() == 202160))
         return 24701; // Marshal's Refuse shares one loot table across the three chest models.
-    if (object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && object.GetMapId() == 1 &&
-        object.GetZoneId() == 15 && object.GetDBTableGUIDLow())
+    if (object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && object.GetDBTableGUIDLow())
     {
-        if (object.GetEntry() == 186423)
+        if (object.GetEntry() == 186423 && object.GetMapId() == 1 && object.GetZoneId() == 15)
             return 27189; // Witchbane in Dustwallow Marsh.
-        if (object.GetEntry() == 186463)
+        if (object.GetEntry() == 186463 && object.GetMapId() == 1 && object.GetZoneId() == 15)
             return 27413; // Wyrmtail in Dustwallow Marsh.
+        if (object.GetEntry() == 181680 && object.GetMapId() == 530 && object.GetZoneId() == 3483)
+            return 9442; // Drycap Mushroom in Hellfire Peninsula.
+        if (object.GetEntry() == 187902 && object.GetMapId() == 571 && object.GetZoneId() == 3537)
+            return 11716; // Bloodspore Carpel in Borean Tundra.
     }
     if (object.GetEntry() == 205060 && object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && object.GetMapId() == 0 &&
         object.GetZoneId() == 28 && object.GetSpellId() == 83105)
