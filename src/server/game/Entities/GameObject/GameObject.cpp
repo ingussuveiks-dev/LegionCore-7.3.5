@@ -102,6 +102,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
             return 9442; // Drycap Mushroom in Hellfire Peninsula.
         if (object.GetEntry() == 187902 && object.GetMapId() == 571 && object.GetZoneId() == 3537)
             return 11716; // Bloodspore Carpel in Borean Tundra.
+        if (object.GetEntry() == 190399 && object.GetMapId() == 571 && object.GetZoneId() == 66)
+            return 12514; // Muddlecap Fungus in Zul'Drak.
     }
     if (object.GetEntry() == 205060 && object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && object.GetMapId() == 0 &&
         object.GetZoneId() == 28 && object.GetSpellId() == 83105)

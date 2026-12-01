@@ -30,6 +30,7 @@ struct Collection
 Collection const Collections[] = {
     {9442, 23753, 1, 18443, 259, 17123, 13386, 0, 9441, 530, RACE_ORC, {181680}, 9447, true, 0, true, 60},
     {11716, 34974, 10, 23169, 259, 25381, 74429, 0, 0, 571, RACE_ORC, {187902}, 11717, true, 0, true, 60},
+    {12514, 38326, 10, 24301, 259, 28062, 55238, 0, 12510, 571, RACE_ORC, {190399}, 0, true, 0, true, 66},
     {24941, 51957, 15, 27894, 43, 38620, 92635, 202335, 0, 1, RACE_HUMAN, {202320, 202321, 202322, 202323, 202324, 202325}},
     {25515, 54809, 10, 202956, 1691, 40475, 140228, 0, 25504, 1, RACE_HUMAN,
         {202956, 202957, 202958, 202959, 202960, 202961}, 25532, false, 0, true},
@@ -61,7 +62,7 @@ void LoadInputs()
     auto rows = WorldDatabase.Query(
 #include "NativeSharedQuestChest.inc"
     );
-    Require(rows && rows->GetRowCount() == 25, "The original collection quests and their adjacent steps are required");
+    Require(rows && rows->GetRowCount() == 27, "The original collection quests and their adjacent steps are required");
     auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
     quests.resize(28326);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
@@ -113,11 +114,11 @@ void LoadInputs()
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
-        "WHERE guid IN(13386,74429,91581,91351,92635,136177,140228,140314,142513,143398,130315,150491,150518) UNION ALL "
+        "WHERE guid IN(13386,74429,55238,91581,91351,92635,136177,140228,140314,142513,143398,130315,150491,150518) UNION ALL "
         "SELECT * FROM legion_world.creature WHERE id=1815 AND map=0 AND zoneId=28 AND phaseMask=1");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE quest=24941");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(9442,9447,11208,11716,11717,24941,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(9442,11208,11716,25515,25516,25767,26062,26934,27189,27348,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(9442,9447,11208,11716,11717,12514,24941,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(9442,11208,11716,12514,25515,25516,25767,26062,26934,27189,27348,27413,28325)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid=1815");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
@@ -134,7 +135,7 @@ void LoadInputs()
     sSmartScriptMgr->LoadSmartAIFromDB();
     auto& lootTable = LootTemplates_Gameobject.*Access(LootTableNameTag{});
     auto const original = lootTable;
-    lootTable += " WHERE Entry IN(18443,22355,22364,22367,23169,27894,29585,31797,178104,35870,202956)";
+    lootTable += " WHERE Entry IN(18443,22355,22364,22367,23169,24301,27894,29585,31797,178104,35870,202956)";
     auto loaded = (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
     lootTable = original;
     Require(loaded >= 4, "The original shared loot entries were not loaded");
@@ -278,9 +279,9 @@ void Check(Collection const& collection, bool originalPlantLoot)
     auto gather = [&](PlacedObject& object, bool expectEligible)
     {
         bool const canCollect = expectEligible && !originalPlantLoot;
-        if (object.ActivateToQuest(&player) != canCollect)
+        if (!(collection.Quest == 12514 && originalPlantLoot) && object.ActivateToQuest(&player) != canCollect)
             throw std::runtime_error("The original object had unexpected quest activation for " + std::to_string(collection.Quest));
-        if (collection.Quest == 9442 || collection.Quest == 11716)
+        if (collection.Quest == 9442 || collection.Quest == 11716 || (collection.Quest == 12514 && !originalPlantLoot))
             object.CheckGatheringPresentation(player, canCollect);
         Relocate(player, object);
         Require(player.CastSpell(&object, spell, false) == SPELL_CAST_OK, "Native opening cast did not start");
@@ -565,10 +566,11 @@ int main(int argc, char** argv)
         GameTime::UpdateGameTimers();
         LoadInputs();
         bool const originalPlantLoot = sConfigMgr->GetBoolDefault("NativeSharedQuestChest.OriginalPlantLoot", false);
+        bool const muddlecapBaseline = sConfigMgr->GetBoolDefault("NativeSharedQuestChest.MuddlecapBaseline", false);
         for (auto const& collection : Collections)
-            if (!originalPlantLoot || collection.Quest == 9442 || collection.Quest == 11716)
-                Check(collection, originalPlantLoot);
-        if (!originalPlantLoot)
+            if (muddlecapBaseline ? collection.Quest == 12514 : !originalPlantLoot || collection.Quest == 9442 || collection.Quest == 11716)
+                Check(collection, originalPlantLoot || muddlecapBaseline);
+        if (!originalPlantLoot && !muddlecapBaseline)
             CheckPlagueTangle();
         CharacterDatabase.Close();
         LoginDatabase.Close();
