@@ -75,6 +75,160 @@ if($DesolacePortals){++$scopedProbes}
 if($WhrrrlHorn){++$scopedProbes}
 if($ScholomanceTomes){++$scopedProbes}
 if($ScholomanceFinale){++$scopedProbes}
+if($PlaguewoodTarenar){++$scopedProbes}
+if($TheramoreCourt){++$scopedProbes}
+if($PlaguewoodRescue){++$scopedProbes}
+if($PirateAccuracy){++$scopedProbes}
+if($MarleyFlight){++$scopedProbes}
+if($BaeldunRescue){++$scopedProbes}
+if($Frazzlecraz){++$scopedProbes}
+if($DustwallowEggs){++$scopedProbes}
+if($ZorbinShrinker){++$scopedProbes}
+if($KodoRoundup){++$scopedProbes}
+if($QuestArrival){++$scopedProbes}
+if($EngineeringTurnIn){++$scopedProbes}
+if($GurubashiChallenge){++$scopedProbes}
+if($DefendTheTree){++$scopedProbes}
+if($LashtailRituals){++$scopedProbes}
+if($SharedQuestChests){++$scopedProbes}
+if($HotLava){++$scopedProbes}
+if($ClassWeaponOffers){++$scopedProbes}
+if($Siegebreaker){++$scopedProbes}
+if($CrystalClarity){++$scopedProbes}
+if($EasternQuestObjects){++$scopedProbes}
+if($CozzlesPlan){++$scopedProbes}
+if($SearchTheBole){++$scopedProbes}
+if($DartolRod){++$scopedProbes}
+if($TruePowerOfTheRod){++$scopedProbes}
+if($FoulwealdDefense){++$scopedProbes}
+if($DefiledRelics){++$scopedProbes}
+if($WindshearHuntressCages){++$scopedProbes}
+if($GnomereganTeam){++$scopedProbes}
+if($StonetalonItemTargets){++$scopedProbes}
+if($StonetalonTapBaseline -and !$StonetalonItemTargets){throw 'StonetalonTapBaseline requires StonetalonItemTargets'}
+if($BarrierToEntry){++$scopedProbes}
+if($GnomereganRings){++$scopedProbes}
+if($BlackfathomBloodsail){++$scopedProbes}
+if($SoothingSpirits){++$scopedProbes}
+if($SoothingSeeds){++$scopedProbes}
+if($HonoringDead){++$scopedProbes}
+if($CryOfTheBanshee){++$scopedProbes}
+if($OrgrimmarGatekeeper){++$scopedProbes}
+if($HandMeDowns){++$scopedProbes}
+if($WingsOfSteel){++$scopedProbes}
+if($AzshariteCore){++$scopedProbes}
+if($AllianceParatrooper){++$scopedProbes}
+if($AgamandExtraction){++$scopedProbes}
+if($BloodpetalSeed){++$scopedProbes}
+if($TanarisSwarmer){++$scopedProbes}
+if($EarlyQuestRepairs){++$scopedProbes}
+if($RitualMaterials -and $RitualMaterialsBaseline){throw 'Select either the working Ritual Materials pickup or its original fixture'}
+if($HighestQuestPOI -or $VisionQuestPOI -or $LegacyQuestPOI -or $OslowQuestPOI -or $MoonkinQuestPOI -or $CameraQuestPOI -or $CrystalClarityPOI){++$scopedProbes}
+if($EtchedNote){++$scopedProbes}
+if($ForemanOslow){++$scopedProbes}
+if($CandyBuckets){++$scopedProbes}
+if($ShadowmoonCandy){++$scopedProbes}
+if($MoonkinMonitoring){++$scopedProbes}
+if($BertsBots){++$scopedProbes}
+if($LegionAnniversary){++$scopedProbes}
+if($OnTheMend){++$scopedProbes}
+if($DreadlordsPrizePortal -or $DreadlordsPrizePortalBaseline){++$scopedProbes}
+if($DreadlordsPrizePortal -and $DreadlordsPrizePortalBaseline){throw 'Select either the working portal or its pre-migration fixture'}
+if($SunGate -or $SunGateBaseline){++$scopedProbes}
+if($SunGate -and $SunGateBaseline){throw 'Select either the working Sun Gate or its pre-migration fixture'}
+if($AzsharaDetonator -or $AzsharaDetonatorBaseline){++$scopedProbes}
+if($AzsharaDetonator -and $AzsharaDetonatorBaseline){throw 'Select either the working detonator or its pre-migration fixture'}
+if($LowLevelWorldSpawns){++$scopedProbes}
+if($GilneasFlank){++$scopedProbes}
+if($GilneasRapier){++$scopedProbes}
+if($DarkshoreWildlifeFlight){++$scopedProbes}
+if($WanderingIsleSouth){++$scopedProbes}
+if($BrazieBasicBotany){++$scopedProbes}
+if($BrazieFlowerPower){++$scopedProbes}
+if($BrazieGhouls){++$scopedProbes}
+if($BraziePumpkin){++$scopedProbes}
+if($BrazieWarden){++$scopedProbes}
+if($BrazieGarden){++$scopedProbes}
+if($WanderingFirstLesson){++$scopedProbes}
+$singingPoolsProbe=$SingingPools -or $SingingPoolsBaseline -or $SingingPoolsWaterBaseline -or $SingingPoolsReedsBaseline -or $SingingPoolsRockBaseline -or $SingingPoolsPearlBaseline -or $SingingPoolsShuAdmissionBaseline -or $SingingPoolsReflectionBaseline -or $SingingPoolsCoaxBaseline -or $SingingPoolsSpoutBaseline -or $SingingPoolsCartBaseline -or $SingingPoolsFarmBaseline -or $SingingPoolsMalletBaseline -or $SingingPoolsGongBaseline -or $SingingPoolsWugouBaseline -or $SingingPoolsScrollBaseline -or $SingingPoolsBreezeSuppliesBaseline -or $SingingPoolsFeFengBaseline -or $SingingPoolsRuffianBaseline -or $SingingPoolsWindEscortBaseline -or $SingingPoolsZhaoBaseline
+if($singingPoolsProbe){++$scopedProbes}
+if($scopedProbes -and ($Baseline -or !$FixtureConfig -or $scopedProbes -gt 1)){throw 'Use one named probe and its private migrated fixture'}
+if(!$OutputDirectory -and $BrazieBasicBotany){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-basic-botany"}
+if(!$OutputDirectory -and $BrazieFlowerPower){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-flower-power"}
+if(!$OutputDirectory -and $BrazieGhouls){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-ghouls"}
+if(!$OutputDirectory -and $BraziePumpkin){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-pumpkin"}
+if(!$OutputDirectory -and $BrazieWarden){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-warden"}
+if(!$OutputDirectory -and $BrazieGarden){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-garden"}
+if(!$OutputDirectory -and $DarkshoreWildlifeFlight){$OutputDirectory="$repo/build-extractors/runtime-test/quest-darkshore-wildlife-flight"}
+if(!$OutputDirectory -and $DarkmoonStrength){$OutputDirectory="$repo/build-extractors/runtime-test/quest-object-loot-darkmoon-strength"}
+if(!$OutputDirectory -and $Tortusk){$OutputDirectory="$repo/build-extractors/runtime-test/quest-tortusk"}
+if(!$OutputDirectory -and $ClusterCluck){$OutputDirectory="$repo/build-extractors/runtime-test/quest-cluster-cluck"}
+if(!$OutputDirectory -and $PoolPony){$OutputDirectory="$repo/build-extractors/runtime-test/quest-pool-pony"}
+if(!$OutputDirectory -and $MinerTroubles){$OutputDirectory="$repo/build-extractors/runtime-test/quest-miner-troubles"}
+if(!$OutputDirectory -and $DreadHead){$OutputDirectory="$repo/build-extractors/runtime-test/quest-dread-head"}
+if(!$OutputDirectory -and $CaravanDelivery){$OutputDirectory="$repo/build-extractors/runtime-test/quest-caravan-delivery"}
+if(!$OutputDirectory -and $WebbedResearcher){$OutputDirectory="$repo/build-extractors/runtime-test/quest-webbed-researcher"}
+if(!$OutputDirectory -and $LiFeiDuel){$OutputDirectory="$repo/build-extractors/runtime-test/quest-li-fei-duel"}
+if(!$OutputDirectory -and $ShangXiEscort){$OutputDirectory="$repo/build-extractors/runtime-test/quest-shang-xi-escort"}
+if(!$OutputDirectory -and $YurivPendant){$OutputDirectory="$repo/build-extractors/runtime-test/quest-yuriv-pendant"}
+if(!$OutputDirectory -and $FelfireCanister){$OutputDirectory="$repo/build-extractors/runtime-test/quest-felfire-canister"}
+if(!$OutputDirectory -and $LifebringerSapling){$OutputDirectory="$repo/build-extractors/runtime-test/quest-lifebringer-sapling"}
+if(!$OutputDirectory -and $LordamereCannon){$OutputDirectory="$repo/build-extractors/runtime-test/quest-lordamere-cannon"}
+if(!$OutputDirectory -and $TitansTerminal){$OutputDirectory="$repo/build-extractors/runtime-test/quest-titans-terminal"}
+if(!$OutputDirectory -and ($NoTanks -or $NoTanksBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-no-tanks"}
+if(!$OutputDirectory -and ($KezanHotRod -or $KezanHotRodBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-kezan-hot-rod"}
+if(!$OutputDirectory -and ($ForestEttin -or $ForestEttinBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-forest-ettin"}
+if(!$OutputDirectory -and ($HuoOfferings -or $HuoOfferingsBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-huo-offerings"}
+if(!$OutputDirectory -and $singingPoolsProbe){$OutputDirectory="$repo/build-extractors/runtime-test/quest-singing-pools"}
+if(!$OutputDirectory -and ($ChallengerFires -or $ChallengerFiresBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-challenger-fires"}
+if(!$OutputDirectory -and ($IlgalarWard -or $IlgalarWardBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-ilgalar-ward"}
+if(!$OutputDirectory -and ($BlackrockPrisoners -or $BlackrockPrisonersBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-blackrock-prisoners"}
+if(!$OutputDirectory -and ($RedridgeSeaforium -or $RedridgeSeaforiumBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-redridge-seaforium"}
+if(!$OutputDirectory -and ($StaggeringEffort -or $StaggeringEffortBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-staggering-effort"}
+if(!$OutputDirectory -and ($DownWithCrushcog -or $DownWithCrushcogBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-down-with-crushcog"}
+if(!$OutputDirectory -and ($PaintItBlack -or $PaintItBlackBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-paint-it-black"}
+if(!$OutputDirectory -and ($WestfallStew -or $WestfallStewBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-westfall-stew"}
+if(!$OutputDirectory -and ($PricelessTreasures -or $PricelessTreasuresBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-priceless-treasures"}
+if(!$OutputDirectory -and ($ScorpidVenom -or $ScorpidVenomBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-scorpid-venom"}
+if(!$OutputDirectory -and ($Volcanoth -or $VolcanothBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-volcanoth"}
+if(!$OutputDirectory -and ($FromTheShadows -or $FromTheShadowsBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-from-the-shadows"}
+if(!$OutputDirectory -and ($WoodsEndCoffer -or $WoodsEndCofferBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-woods-end-coffer"}
+if(!$OutputDirectory -and ($KorothBanner -or $KorothBannerBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-koroth-banner"}
+if(!$OutputDirectory -and ($SwiftclawRide -or $SwiftclawRideBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-swiftclaw-ride"}
+if(!$OutputDirectory -and ($PerfumedGuardAnalysis -or $PerfumedGuardAnalysisBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-perfumed-guard-analysis"}
+if(!$OutputDirectory -and ($KneeDeep -or $KneeDeepBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-knee-deep"}
+if(!$OutputDirectory -and ($IncendiciteOre -or $IncendiciteOreBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-incendicite-ore"}
+if(!$OutputDirectory -and ($LiberationDay -or $LiberationDayBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-liberation-day"}
+if(!$OutputDirectory -and ($IronforgeRations -or $IronforgeRationsBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-ironforge-rations"}
+if(!$OutputDirectory -and ($IronforgeBait -or $IronforgeBaitBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-ironforge-bait"}
+if(!$OutputDirectory -and ($DarkmoonBanner -or $DarkmoonBannerBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-darkmoon-banner"}
+if(!$OutputDirectory -and ($DarkmoonFairTargets -or $DarkmoonFairTargetsBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-darkmoon-fair-targets"}
+if(!$OutputDirectory -and ($DarkmoonCrafting -or $DarkmoonCraftingBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-darkmoon-crafting"}
+if(!$OutputDirectory -and ($LovelyCharmGifts -or $LovelyCharmGiftsBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-lovely-charm-gifts"}
+if(!$OutputDirectory -and ($ThelgenSeismograph -or $ThelgenSeismographBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-thelgen-seismograph"}
+if(!$OutputDirectory -and ($GutsAndGore -or $GutsAndGoreBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-guts-and-gore"}
+if(!$OutputDirectory -and ($SamophlangeManual -or $SamophlangeManualBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-samophlange-manual"}
+if(!$OutputDirectory -and ($BloodcupBraid -or $BloodcupBraidBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-bloodcup-braid"}
+if(!$OutputDirectory -and ($PrincessStillpine -or $PrincessStillpineBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-princess-stillpine"}
+if(!$OutputDirectory -and ($AkidaCages -or $AkidaCagesBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-akida-cages"}
+if(!$OutputDirectory -and ($RavagerCage -or $RavagerCageBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-ravager-cage"}
+if(!$OutputDirectory -and ($AmaniCatacombs -or $AmaniCatacombsBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-amani-catacombs"}
+if(!$OutputDirectory -and ($StagnantOasis -or $StagnantOasisBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-stagnant-oasis"}
+if(!$OutputDirectory -and ($Dozercism -or $DozercismBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-dozercism"}
+if(!$OutputDirectory -and ($SfgMinefield -or $SfgMinefieldBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-sfg-minefield"}
+if(!$OutputDirectory -and ($Absorbent -or $AbsorbentBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-absorbent"}
+if(!$OutputDirectory -and ($VileFinLeash -or $VileFinLeashBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-vile-fin-leash"}
+if(!$OutputDirectory -and ($BalboaBasalt -or $BalboaBasaltBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-balboa-basalt"}
+if(!$OutputDirectory -and ($BattleboarTroughs -or $BattleboarTroughsBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-battleboar-troughs"}
+if(!$OutputDirectory -and ($FelfireSeedlings -or $FelfireSeedlingsBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-felfire-seedlings"}
+if(!$OutputDirectory -and ($AirfieldFirefighting -or $AirfieldFirefightingBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-airfield-firefighting"}
+if(!$OutputDirectory -and ($TongaGuide -or $TongaGuideBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-tonga-guide"}
+if(!$OutputDirectory -and ($HogtiedRazormane -or $HogtiedRazormaneBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-hogtied-razormane"}
+if(!$OutputDirectory -and ($MonkeyBusiness -or $MonkeyBusinessBaseline -or $MonkeyBusinessFlightBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-monkey-business"}
+if(!$OutputDirectory -and ($StillpinePrimer -or $StillpinePrimerBaseline)){$OutputDirectory="$repo/build-extractors/runtime-test/quest-stillpine-primer"}
+if(!$OutputDirectory -and ($ForestHeart -or $ForestHeartBaseline)){
+ $OutputDirectory="$repo/build-extractors/runtime-test/quest-object-loot-forest-heart$(if($ForestHeartBaseline){'-counterfactual'})"
+}
 if(!$OutputDirectory -and ($SupplyChests -or $SupplyChestsBaseline)){
  $OutputDirectory="$repo/build-extractors/runtime-test/quest-object-loot-supply-chests$(if($SupplyChestsBaseline){'-counterfactual'})"
 }
