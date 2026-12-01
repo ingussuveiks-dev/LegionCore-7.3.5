@@ -164,6 +164,11 @@ void CollectPrayerBook(LootPlayer& rider, Map& map)
     Require(book && book->GetGoType() == GAMEOBJECT_TYPE_CHEST && book->GetGOInfo()->GetLockId() == 43,
         "The prayer book did not load with its original lock");
     Move(rider, book->GetPosition());
+    if (!book->isSpawned())
+    {
+        book->Respawn();
+        book->SetRespawnTime(0);
+    }
     for (uint8 attempt = 0; attempt < 6 && !rider.HasItemCount(BookItem, 1, false); ++attempt)
     {
         book->Update(1000);
@@ -251,8 +256,24 @@ void CheckJourney(uint8 race)
     Require(rider.GetQuestStatus(PrayerBook) == QUEST_STATUS_INCOMPLETE, "Tarenar did not accept the post-Ix'lar handoff");
     CollectPrayerBook(rider,map);
     Move(rider, tarenar->GetPosition());
+    if (race == RACE_HUMAN)
+    {
+        WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        abandon.Entry = rider.FindQuestSlot(PrayerBook);
+        rider.GetSession()->HandleQuestLogRemoveQuest(abandon);
+        Require(rider.GetQuestStatus(PrayerBook) == QUEST_STATUS_NONE, "The original prayer book quest could not be abandoned");
+        std::cout << "Book after abandoning=" << rider.GetItemCount(BookItem, true) << '\n';
+        Require(!rider.HasItemCount(BookItem, 1, true) && !rider.HasQuestForItem(BookItem),
+            "An abandoned attempt kept the old quest-only prayer book");
+        Accept(rider, *tarenar, PrayerBook);
+        Require(rider.GetQuestStatus(PrayerBook) == QUEST_STATUS_INCOMPLETE,
+            "The second attempt completed without genuinely receiving the book again");
+        CollectPrayerBook(rider,map);
+        Move(rider, tarenar->GetPosition());
+    }
     Reward(rider, *tarenar, PrayerBook);
-    Require(rider.GetQuestRewardStatus(PrayerBook), "Tarenar could not receive the genuine book");
+    Require(rider.GetQuestRewardStatus(PrayerBook) && !rider.HasItemCount(BookItem, 1, true),
+        "Tarenar could not receive and consume the genuine book");
     Accept(rider, *tarenar, Ride);
     Require(rider.GetQuestStatus(Ride) == QUEST_STATUS_INCOMPLETE, "Eastwall Tarenar did not offer the actual ride");
 
