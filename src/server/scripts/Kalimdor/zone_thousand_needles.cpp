@@ -34,6 +34,7 @@ EndContentData */
 #include "ObjectMgr.h"
 #include "PirateAccuracy.h"
 #include "ScriptMgr.h"
+#include "CombatAI.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "SmartAI.h"
@@ -50,7 +51,30 @@ constexpr uint32 AllianceQuest = 25813;
 constexpr uint32 HordeQuest = 25814;
 constexpr uint32 LandingPoint = 1;
 constexpr uint32 EncounterDuration = 120000;
+constexpr uint32 TonyTwoTusk = 40958;
+constexpr uint32 TonyTwoTuskSpawn = 141130;
 Position const WhrrrlLanding{-5329.81f, -4372.95f, 122.773f, 3.0f};
+
+struct npc_holdfast_tony_two_tusk : AggressorAI
+{
+    explicit npc_holdfast_tony_two_tusk(Creature* creature) : AggressorAI(creature) { }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType /*type*/) override
+    {
+        if (!damage || !attacker || attacker->IsPlayer() || !attacker->IsControlledByPlayer() || me->hasLootRecipient() ||
+            me->GetEntry() != TonyTwoTusk || me->GetMapId() != 1 || me->GetDBTableGUIDLow() != TonyTwoTuskSpawn)
+            return;
+
+        Player* owner = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (!owner)
+            if (Unit* controller = attacker->GetAnyOwner())
+                owner = controller->GetCharmerOrOwnerPlayerOrPlayerItself();
+
+        // Establish the ordinary tap before a pet's first hit can also be lethal.
+        if (owner && owner->IsInWorld() && owner->GetMap() == me->GetMap())
+            me->SetLootRecipient(owner);
+    }
+};
 
 uint32 ActiveHornQuest(Player const& player)
 {
@@ -445,6 +469,7 @@ void AddSC_thousand_needles()
     RegisterGameObjectAI(go_thousand_needles_horn);
     RegisterCreatureAI(npc_thousand_needles_whrrrl);
     RegisterCreatureAI(npc_pirate_accuracy_boat);
+    RegisterCreatureAI(npc_holdfast_tony_two_tusk);
     new npc_pirate_accuracy_guide();
     new player_pirate_accuracy();
 }
