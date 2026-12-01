@@ -20037,7 +20037,8 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
         items.AddDrops(quest);
     }
     bool retainDartolRod = quest->GetQuestId() == DartolRod::QuestId && quest->SourceItemId == DartolRod::Rod;
-    if (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE) && !retainDartolRod)
+    bool const retainSlitherbladeCharm = quest->GetQuestId() == 14260 && quest->SourceItemId == 49064;
+    if (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE) && !retainDartolRod && !retainSlitherbladeCharm)
         AddProvidedQuestItem(player, quest, items, true);
     items.Apply(player);
 }

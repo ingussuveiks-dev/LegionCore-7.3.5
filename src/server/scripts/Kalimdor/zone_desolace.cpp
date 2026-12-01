@@ -29,8 +29,10 @@ go_demon_portal
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "ConditionMgr.h"
 #include "DB2Stores.h"
 #include "GameObjectAI.h"
+#include "GameTime.h"
 #include "Group.h"
 #include "Item.h"
 #include "Map.h"
@@ -523,6 +525,288 @@ class spell_desolace_vortex_gem : public SpellScript
         OnCheckCast += SpellCheckCastFn(spell_desolace_vortex_gem::CheckCast);
     }
 };
+
+constexpr uint32 Desolace = 405;
+constexpr uint32 GoingDeep = 14260;
+constexpr uint32 WetterThanWet = 14264;
+constexpr uint32 DeepImpact = 14268;
+constexpr uint32 MysterySolved = 14282;
+constexpr uint32 SlitherbladeCharm = 49064;
+constexpr uint32 SlitherbladeTrident = 49088;
+constexpr uint32 SlitherbladeStaff = 49092;
+constexpr uint32 AncientRubble = 195652;
+constexpr uint32 NagaMale = 68086;
+constexpr uint32 NagaFemale = 68165;
+constexpr uint32 NagaBreath = 68121;
+
+bool CanWearSlitherbladeDisguise(Player const* player)
+{
+    return player && player->IsAlive() && player->GetMapId() == 1 && player->GetZoneId() == Desolace &&
+        !player->GetQuestRewardStatus(MysterySolved) && (player->IsActiveQuest(GoingDeep) ||
+        player->GetQuestRewardStatus(GoingDeep) || player->IsActiveQuest(WetterThanWet) ||
+        player->IsActiveQuest(DeepImpact) || player->IsActiveQuest(MysterySolved));
+}
+
+bool IsSlitherbladeNaga(Player const* player)
+{
+    return player && player->HasAura(NagaBreath) && (player->HasAura(NagaMale) || player->HasAura(NagaFemale));
+}
+
+class spell_desolace_slitherblade_charm : public SpellScript
+{
+    PrepareSpellScript(spell_desolace_slitherblade_charm);
+
+    SpellCastResult CheckCast()
+    {
+        Item const* charm = GetCastItem();
+        return charm && charm->GetEntry() == SlitherbladeCharm && CanWearSlitherbladeDisguise(GetCaster()->ToPlayer()) ?
+            SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    }
+
+    void ApplyDisguise(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        if (Player* player = GetHitPlayer(); player && CanWearSlitherbladeDisguise(player))
+        {
+            bool const female = player->getGender() == GENDER_FEMALE;
+            player->RemoveAurasDueToSpell(female ? NagaMale : NagaFemale);
+            player->CastSpell(player, female ? NagaFemale : NagaMale, true);
+        }
+    }
+
+    void CheckDisguiseCredit(SpellEffIndex index)
+    {
+        if (!IsSlitherbladeNaga(GetHitPlayer()))
+            PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_desolace_slitherblade_charm::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_desolace_slitherblade_charm::ApplyDisguise, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+        OnEffectHitTarget += SpellEffectFn(spell_desolace_slitherblade_charm::CheckDisguiseCredit, EFFECT_1, SPELL_EFFECT_KILL_CREDIT);
+    }
+};
+
+class spell_desolace_slitherblade_disguise : public AuraScript
+{
+    PrepareAuraScript(spell_desolace_slitherblade_disguise);
+
+    void CheckArea(uint32 diff, AuraEffect* /*effect*/)
+    {
+        if (diff < _timer)
+        {
+            _timer -= diff;
+            return;
+        }
+        _timer = 1000;
+        if (Unit* target = GetUnitOwner(); target && !CanWearSlitherbladeDisguise(target->ToPlayer()))
+            target->RemoveAurasDueToSpell(GetId());
+    }
+
+    void Register() override
+    {
+        OnEffectUpdate += AuraEffectUpdateFn(spell_desolace_slitherblade_disguise::CheckArea, EFFECT_0, SPELL_AURA_TRANSFORM);
+    }
+
+private:
+    uint32 _timer = 1000;
+};
+
+class spell_desolace_naga_breath : public AuraScript
+{
+    PrepareAuraScript(spell_desolace_naga_breath);
+
+    // The native kill reward dispatch checks the actual Servant and each
+    // recipient's disguise. This generic Kill proc has no victim restriction.
+    bool CheckKill(ProcEventInfo& /*event*/) { return false; }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_desolace_naga_breath::CheckKill);
+    }
+};
+
+class condition_desolace_missing_slitherblade_charm : public ConditionScript
+{
+public:
+    condition_desolace_missing_slitherblade_charm() : ConditionScript("condition_desolace_missing_slitherblade_charm") { }
+
+    bool OnConditionCheck(Condition*, ConditionSourceInfo& source) override
+    {
+        Player const* player = source.mConditionTargets[0] ? source.mConditionTargets[0]->ToPlayer() : nullptr;
+        return CanWearSlitherbladeDisguise(player) && !player->HasItemCount(SlitherbladeCharm, 1, true);
+    }
+};
+
+class npc_desolace_valishj : public CreatureScript
+{
+public:
+    npc_desolace_valishj() : CreatureScript("npc_desolace_valishj") { }
+
+    bool OnGossipHello(Player* player, Creature* valishj) override
+    {
+        if (!NeedsTrident(player, valishj))
+            return false;
+        player->PrepareGossipMenu(valishj, valishj->GetCreatureTemplate()->GossipMenuId, true);
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, "I need another Slitherblade Trident.", GOSSIP_SENDER_MAIN, 94326);
+        player->SendPreparedGossip(valishj);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* valishj, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || action != 94326 || !NeedsTrident(player, valishj))
+            return false;
+        valishj->CastSpell(player, action, true);
+        player->CLOSE_GOSSIP_MENU();
+        return true;
+    }
+
+private:
+    static bool NeedsTrident(Player* player, Creature const* valishj)
+    {
+        return valishj->GetDBTableGUIDLow() == 175794 && CanWearSlitherbladeDisguise(player) && IsSlitherbladeNaga(player) &&
+            player->GetQuestStatus(WetterThanWet) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(SlitherbladeTrident, 1, true);
+    }
+};
+
+class go_desolace_ancient_rubble : public GameObjectAI
+{
+public:
+    explicit go_desolace_ancient_rubble(GameObject* object) : GameObjectAI(object) { }
+
+    bool CanShatter(Player const* player) const
+    {
+        auto prior = _shattered.find(player->GetGUID());
+        return go->GetDBTableGUIDLow() && go->isSpawned() && player->InSamePhase(go) && player->IsWithinLOSInMap(go) &&
+            (prior == _shattered.end() || IsElapsed(prior->second, GameTime::GetGameTime()));
+    }
+
+    void Shatter(Player* player)
+    {
+        if (!CanShatter(player))
+            return;
+
+        auto attempt = player->GetQuestCancellationReceipt(DeepImpact);
+        if (!attempt)
+            return;
+
+        constexpr float offsets[4][2] = {{1.3f, 0.6f}, {-1.0f, 1.0f}, {0.5f, -1.3f}, {-0.9f, -1.0f}};
+        std::array<std::unique_ptr<GameObject>, 4> fragments;
+        Map* map = go->GetMap();
+        auto const guidGenerator = sObjectMgr->GetGenerator<HighGuid::GameObject>();
+        for (size_t index = 0; index != fragments.size(); ++index)
+        {
+            Position pos = go->GetPosition();
+            pos.m_positionX += offsets[index][0];
+            pos.m_positionY += offsets[index][1];
+            auto fragment = std::make_unique<GameObject>();
+            if (!fragment->Create(guidGenerator->Generate(), 195656 + uint32(index), map, go->GetPhaseMask(), pos,
+                G3D::Quat(0, 0, 0, 1), 100, GO_STATE_READY))
+                return;
+
+            fragment->SetPhaseId(go->GetPhases(), false);
+            fragment->SetSpellId(68202 + uint32(index));
+            fragment->SetRespawnTime(FragmentLifetime);
+            player->BindQuestObject(DeepImpact, fragment.get());
+            if (!fragment->EnableQuestScopedCollision())
+                return;
+            fragment->loot.SetGUID(ObjectGuid::Create<HighGuid::LootObject>(map->GetId(), fragment->GetEntry(),
+                sObjectMgr->GetGenerator<HighGuid::LootObject>()->Generate()));
+            fragment->SetLootState(GO_READY);
+            fragments[index] = std::move(fragment);
+        }
+
+        std::array<GameObject*, 4> published = {};
+        for (size_t index = 0; index != fragments.size(); ++index)
+        {
+            auto& fragment = fragments[index];
+            player->AddGameObject(fragment.get());
+            if (!map->AddToMap(fragment.get()))
+            {
+                player->RemoveGameObject(fragment.get(), false);
+                for (GameObject* existing : published)
+                    if (existing)
+                        player->RemoveGameObject(existing, true);
+                TC_LOG_WARN("scripts", "Deep Impact: failed to publish the fragments from rubble spawn %u", uint32(go->GetDBTableGUIDLow()));
+                return;
+            }
+            published[index] = fragment.release();
+        }
+
+        time_t const now = GameTime::GetGameTime();
+        for (auto itr = _shattered.begin(); itr != _shattered.end();)
+            if (IsElapsed(itr->second, now))
+                itr = _shattered.erase(itr);
+            else
+                ++itr;
+        _shattered[player->GetGUID()] = {now + FragmentLifetime, attempt};
+        player->CastSpell(player, 68191, true);
+    }
+
+private:
+    static constexpr uint32 FragmentLifetime = 120;
+
+    struct ShatteredPile
+    {
+        time_t Expires;
+        std::weak_ptr<QuestCancellationReceipt const> Attempt;
+    };
+
+    static bool IsElapsed(ShatteredPile const& pile, time_t now)
+    {
+        auto attempt = pile.Attempt.lock();
+        return pile.Expires <= now || !attempt || attempt->load();
+    }
+
+    std::unordered_map<ObjectGuid, ShatteredPile> _shattered;
+};
+
+class spell_desolace_shatter_rubble : public SpellScript
+{
+    PrepareSpellScript(spell_desolace_shatter_rubble);
+
+    GameObject* FindRubble(Player* player)
+    {
+        if (!CanWearSlitherbladeDisguise(player) || !IsSlitherbladeNaga(player) ||
+            player->GetQuestStatus(DeepImpact) != QUEST_STATUS_INCOMPLETE || !player->HasItemCount(SlitherbladeStaff, 1, false))
+            return nullptr;
+
+        std::list<GameObject*> piles;
+        player->GetGameObjectListWithEntryInGrid(piles, AncientRubble, GetSpellInfo()->GetMaxRange(true, player));
+        GameObject* nearest = nullptr;
+        for (GameObject* pile : piles)
+            if (auto* controller = dynamic_cast<go_desolace_ancient_rubble*>(pile->AI()); controller && controller->CanShatter(player) &&
+                (!nearest || player->GetDistanceOrder(pile, nearest)))
+                nearest = pile;
+        return nearest;
+    }
+
+    SpellCastResult CheckCast()
+    {
+        return FindRubble(GetCaster()->ToPlayer()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void SelectRubble(WorldObject*& target)
+    {
+        target = FindRubble(GetCaster()->ToPlayer());
+    }
+
+    void ShatterRubble(SpellEffIndex /*index*/)
+    {
+        if (GameObject* rubble = GetHitGObj())
+            if (auto* controller = dynamic_cast<go_desolace_ancient_rubble*>(rubble->AI()))
+                controller->Shatter(GetCaster()->ToPlayer());
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_desolace_shatter_rubble::CheckCast);
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_desolace_shatter_rubble::SelectRubble, EFFECT_0, TARGET_GAMEOBJECT_NEARBY_ENTRY);
+        OnEffectHitTarget += SpellEffectFn(spell_desolace_shatter_rubble::ShatterRubble, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_desolace()
@@ -534,4 +818,11 @@ void AddSC_desolace()
     RegisterCreatureAI(npc_desolace_wispy_vortex);
     RegisterCreatureAI(npc_desolace_disciple_of_elune);
     RegisterSpellScript(spell_desolace_vortex_gem);
+    RegisterSpellScript(spell_desolace_slitherblade_charm);
+    RegisterAuraScript(spell_desolace_slitherblade_disguise);
+    RegisterAuraScript(spell_desolace_naga_breath);
+    new condition_desolace_missing_slitherblade_charm();
+    new npc_desolace_valishj();
+    RegisterGameObjectAI(go_desolace_ancient_rubble);
+    RegisterSpellScript(spell_desolace_shatter_rubble);
 }

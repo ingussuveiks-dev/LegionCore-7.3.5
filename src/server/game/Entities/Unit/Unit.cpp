@@ -5582,6 +5582,13 @@ uint32 Unit::RemoveAurasWithInterruptFlags(InterruptFlags flag, uint32 spellID, 
     {
         Aura* aura = (*iter)->GetBase();
         ++iter;
+        // The Slitherblade disguise supplies these quest actions. Ordinary
+        // spell attacks still interrupt the two native transformations.
+        if (AuraInterruptFlagIndex<InterruptFlags>::value == 0 && AsUnderlyingType(flag) == AURA_INTERRUPT_FLAG_SPELL_ATTACK &&
+            (aura->GetId() == 68086 || aura->GetId() == 68165) &&
+            (spellID == 68171 || spellID == 68172 || spellID == 68173 || spellID == 68177 || spellID == 68181 ||
+             spellID == 68182 || spellID == 68191 || spellID == 68201))
+            continue;
         if (aura->GetSpellInfo()->AuraInterruptFlags[AuraInterruptFlagIndex<InterruptFlags>::value] & flag && (!except || aura->GetId() != except) && ((flag & SpellAuraInterruptFlags(AURA_INTERRUPT_FLAG_MOVING)) == 0 || !HasAuraCastWhileWalking(aura->GetSpellInfo())))
         {
             uint32 removedAuras = m_removedAurasCount;

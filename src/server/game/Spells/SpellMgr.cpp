@@ -3636,6 +3636,12 @@ void SpellMgr::LoadSpellCustomAttr()
         spellInfo->Effects[EFFECT_0]->MiscValue = LOCKTYPE_OPEN_KNEELING;
     });
 
+    // Ancient Rubble is the placed game object used by Shatter Rubble.
+    ApplySpellFix({68182}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_0]->TargetA = TARGET_GAMEOBJECT_NEARBY_ENTRY;
+    });
+
     // Grapple points use neutral faction190 and protected unit flags. Native
     //182478's ally-only target fails before its point/launcher/range checks.
     ApplySpellFix({182478}, [](SpellInfo* spellInfo)

@@ -40,6 +40,9 @@ constexpr uint32 InterrogationQuest = PlaguelandsCaravan::Interrogation;
 constexpr uint32 ScourgeSiegeEngineer = 17878;
 constexpr uint32 GidwinLocation = 45845;
 constexpr uint32 GidwinCaptor = 45846;
+constexpr uint32 WetterThanWet = 14264;
+constexpr uint32 ServantOfNeptulon = 35842;
+constexpr uint32 ServantCredit = 35843;
 
 bool IsPlaguewoodEngineer(Creature const& creature)
 {
@@ -281,6 +284,12 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            CreatureData const* placement = creature->GetCreatureData();
+            bool const slitherbladeServant = victimEntry == ServantOfNeptulon && creature->GetMapId() == 1 &&
+                placement && placement->id == ServantOfNeptulon && placement->zoneId == 405;
+            auto slitherbladeReceipt = slitherbladeServant && player->IsAlive() && player->InSamePhase(creature) &&
+                player->GetQuestStatus(WetterThanWet) == QUEST_STATUS_INCOMPLETE && player->HasAura(68121) &&
+                (player->HasAura(68086) || player->HasAura(68165)) ? player->GetQuestCancellationReceipt(WetterThanWet) : nullptr;
             auto sfgReceipt = _killingSpellId == 69743 && victimEntry == 36868 &&
                 player->GetQuestStatus(14472) == QUEST_STATUS_INCOMPLETE ? player->GetQuestCancellationReceipt(14472) : nullptr;
             bool ritualDozer = victimEntry == Dozercism::Dozer && Dozercism::IsEncounterActor(creature);
@@ -325,6 +334,13 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
 
                 if (sameInterrogation)
                     RewardInterrogation(*player, victimGuid, previousEngineerKills);
+
+                // This is the native loot-eligible player/group dispatch. The
+                // disguise belongs to each recipient at the time of the death.
+                if (slitherbladeReceipt && !slitherbladeReceipt->load(std::memory_order_acquire) &&
+                    player->GetQuestStatus(WetterThanWet) == QUEST_STATUS_INCOMPLETE &&
+                    player->GetQuestCancellationReceipt(WetterThanWet) == slitherbladeReceipt)
+                    player->KilledMonsterCredit(ServantCredit);
 
                 if (Creature* target = ObjectAccessor::GetCreature(*player, victimGuid))
                     target->AddRewardPlayer(player->GetGUID());
