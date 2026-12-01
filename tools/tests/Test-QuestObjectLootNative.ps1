@@ -1,6 +1,6 @@
 param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='',[switch]$PassingWisdomBaseline,[switch]$PassingWisdomOrphanBaseline,[switch]$WanderingIsleBalloon,[switch]$WanderingIsleBalloonBaseline,[switch]$WanderingIsleMandori,[switch]$WanderingIsleMandoriBaseline,[switch]$WanderingIsleSouth,[switch]$WanderingIsleSouthBaseline,[switch]$WanderingIsleMedicalBaseline,[switch]$WanderingIsleRescue,[switch]$WanderingIsleRescueBaseline,[switch]$WanderingIsleThorn,[switch]$WanderingIsleThornBaseline,[switch]$WanderingIsleHealing,[switch]$WanderingIsleHealingBaseline,[switch]$WanderingIsleDeparture,[switch]$WanderingIsleDepartureBaseline,
       [switch]$Flightmare,[switch]$MorganStern,[switch]$DesolacePortals,[switch]$WhrrrlHorn,[switch]$ScholomanceTomes,[switch]$ScholomanceFinale,[switch]$RazorfenRitual,[switch]$PlaguewoodTarenar,[switch]$TheramoreCourt,[switch]$PlaguewoodRescue,[switch]$PirateAccuracy,[switch]$MarleyFlight,[switch]$BaeldunRescue,[switch]$Frazzlecraz,[switch]$DustwallowEggs,[switch]$ZorbinShrinker,[switch]$LittlePayback,[switch]$HoldfastTreasure,[switch]$GadgetzanCooking,[switch]$ScourgeEngineer,[switch]$NorthpassCaravan,
-      [switch]$MoonkinQuestPOI,[switch]$MoonkinMonitoring,[switch]$CameraQuestPOI,[switch]$CrystalClarityPOI,[switch]$CrystalClarity,[switch]$GnomereganRings,[switch]$BlackfathomBloodsail,[switch]$SoothingSpirits,[switch]$SoothingSeeds,[switch]$HonoringDead,[switch]$CryOfTheBanshee,[switch]$BertsBots,[switch]$LegionAnniversary,[switch]$OnTheMend,[switch]$DreadlordsPrizePortal,[switch]$DreadlordsPrizePortalBaseline,[switch]$SunGate,[switch]$SunGateBaseline,
+      [switch]$MoonkinQuestPOI,[switch]$MoonkinMonitoring,[switch]$CameraQuestPOI,[switch]$CrystalClarityPOI,[switch]$CrystalClarity,[switch]$GnomereganRings,[switch]$BlackfathomBloodsail,[switch]$SoothingSpirits,[switch]$SoothingSeeds,[switch]$HonoringDead,[switch]$CryOfTheBanshee,[switch]$Bramblestaff,[switch]$BramblestaffBaseline,[switch]$BertsBots,[switch]$LegionAnniversary,[switch]$OnTheMend,[switch]$DreadlordsPrizePortal,[switch]$DreadlordsPrizePortalBaseline,[switch]$SunGate,[switch]$SunGateBaseline,
       [switch]$AzsharaDetonator,[switch]$AzsharaDetonatorBaseline,[switch]$LowLevelWorldSpawns,[switch]$GilneasFlank,[switch]$GilneasRapier,[switch]$GilneasBattleOpening,[switch]$GilneasHunt,[switch]$GilneasBat,[switch]$WoodsEndCoffer,[switch]$WoodsEndCofferBaseline,[switch]$FromTheShadows,[switch]$FromTheShadowsBaseline,
       [switch]$Volcanoth,[switch]$VolcanothBaseline,[switch]$OldFriends,[switch]$ScorpidVenom,[switch]$ScorpidVenomBaseline,[switch]$PricelessTreasures,[switch]$PricelessTreasuresBaseline,[switch]$WestfallRise,[switch]$WestfallVision,[switch]$WestfallVisionObserve,[switch]$WestfallVisionScene,[switch]$WestfallStew,[switch]$WestfallStewBaseline,[switch]$NoTanks,[switch]$NoTanksBaseline,[switch]$PaintItBlack,[switch]$PaintItBlackBaseline,
       [switch]$DownWithCrushcog,[switch]$DownWithCrushcogBaseline,[switch]$StaggeringEffort,[switch]$StaggeringEffortBaseline,
@@ -119,6 +119,8 @@ if($SoothingSpirits){++$scopedProbes}
 if($SoothingSeeds){++$scopedProbes}
 if($HonoringDead){++$scopedProbes}
 if($CryOfTheBanshee){++$scopedProbes}
+if($Bramblestaff -or $BramblestaffBaseline){++$scopedProbes}
+if($Bramblestaff -and $BramblestaffBaseline){throw 'Select either the original or repaired Bramblestaff route'}
 if($OrgrimmarGatekeeper){++$scopedProbes}
 if($HandMeDowns){++$scopedProbes}
 if($WingsOfSteel){++$scopedProbes}
@@ -956,6 +958,11 @@ if($CryOfTheBanshee){
  [IO.File]::WriteAllText("$out/NativeCryOfTheBanshee.inc",$query+' " WHERE ID IN(28538,28566,28587) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
+if($Bramblestaff -or $BramblestaffBaseline){
+ $probeSource = "$PSScriptRoot/BramblestaffNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBramblestaff.inc",$query+' " WHERE ID=25027"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
 if($OrgrimmarGatekeeper){$probeSource = "$PSScriptRoot/OrgrimmarGatekeeperNative.cpp"}
 if($HandMeDowns){
  $probeSource = "$PSScriptRoot/HandMeDownsNative.cpp"
@@ -1780,6 +1787,7 @@ $runtime="$repo/build-extractors/bin/Release"
 $run="$out/run-$(Get-Date -Format yyyyMMdd-HHmmss)";New-Item -ItemType Directory -Force $run|Out-Null
 $config=Get-Content -LiteralPath $(if($FixtureConfig){$FixtureConfig}else{"$runtime/worldserver.conf"}) -Raw
 if($StonetalonTapBaseline){$config+="`r`nNativeStonetalonItemTargets.TapBaseline = 1"}
+if($BramblestaffBaseline){$config+="`r`nNativeBramblestaff.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}

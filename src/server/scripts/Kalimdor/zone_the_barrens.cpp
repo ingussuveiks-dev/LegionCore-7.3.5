@@ -786,6 +786,177 @@ private:
     bool _observed = false;
 };
 
+constexpr uint32 BramblestaffQuest = 25027;
+constexpr uint32 BramblestaffItem = 52073;
+constexpr uint32 ThreeTooth = 38941;
+constexpr uint32 DeviateCrone = 38940;
+constexpr uint32 MercilessJungleVine = 38942;
+constexpr uint32 SummonJungleVine = 73136;
+constexpr uint32 CroneStun = 65918;
+
+class npc_barrens_three_tooth : public SmartAI
+{
+public:
+    explicit npc_barrens_three_tooth(Creature* creature) : SmartAI(creature) { }
+
+    bool CanUseStaff(Player* player) const
+    {
+        return player && player->IsAlive() && player->GetQuestStatus(BramblestaffQuest) == QUEST_STATUS_INCOMPLETE &&
+            !player->GetQuestObjectiveData(BramblestaffQuest, ThreeTooth) && me->GetEntry() == ThreeTooth &&
+            me->GetDBTableGUIDLow() == 90293 && me->IsAlive() && !me->IsInEvadeMode() && !_player &&
+            (!me->hasLootRecipient() || me->isTappedBy(player));
+    }
+
+    void UseStaff(Player* player)
+    {
+        if (!CanUseStaff(player))
+            return;
+
+        _receipt = player->GetQuestCancellationReceipt(BramblestaffQuest);
+        if (!_receipt)
+            return;
+
+        _player = player->GetGUID();
+        _summoning = true;
+        me->CastSpell(me, SummonJungleVine, true);
+        _summoning = false;
+        if (!_vine)
+            ClearStaffUse();
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        SmartAI::JustSummoned(summon);
+        if (!_summoning || _vine || summon->GetEntry() != MercilessJungleVine)
+            return;
+
+        TempSummon* vine = summon->ToTempSummon();
+        if (!vine)
+            return;
+
+        _vine = vine->GetGUID();
+        _time = 1500;
+        vine->SetReactState(REACT_PASSIVE);
+        vine->DespawnOrUnsummon(12000);
+        me->EnterVehicle(vine, 0);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_player)
+        {
+            SmartAI::UpdateAI(diff);
+            return;
+        }
+
+        Player* player = ObjectAccessor::GetPlayer(*me, _player);
+        Creature* vine = ObjectAccessor::GetCreature(*me, _vine);
+        if (!player || !player->IsAlive() || _receipt->load() ||
+            player->GetQuestStatus(BramblestaffQuest) != QUEST_STATUS_INCOMPLETE ||
+            player->GetQuestObjectiveData(BramblestaffQuest, ThreeTooth) ||
+            !me->IsWithinDistInMap(player, 45.0f) || !vine || !vine->IsAlive() ||
+            (me->hasLootRecipient() && !me->isTappedBy(player)))
+        {
+            ClearStaffUse();
+            return;
+        }
+
+        if (!_boarded && me->GetVehicleBase() == vine)
+        {
+            _boarded = true;
+            _time = 8000;
+            std::list<Creature*> crones;
+            me->GetCreatureListWithEntryInGrid(crones, DeviateCrone, 20.0f);
+            for (Creature* crone : crones)
+                if (crone->IsAlive())
+                    vine->CastSpell(crone, CroneStun, true);
+        }
+
+        if (diff < _time && (!_boarded || me->GetVehicleBase() == vine))
+        {
+            _time -= diff;
+            return;
+        }
+
+        bool const completed = _boarded && me->GetVehicleBase() == vine;
+        ClearStaffUse();
+        if (completed)
+        {
+            // The vine executes its actual passenger. Preserve any eligible existing tap.
+            if (!me->hasLootRecipient())
+                me->SetLootRecipient(player);
+            me->LowerPlayerDamageReq(me->GetHealth());
+            player->Kill(me, false);
+        }
+    }
+
+    void Reset() override
+    {
+        ClearStaffUse();
+        SmartAI::Reset();
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        ClearStaffUse();
+        SmartAI::JustDied(killer);
+    }
+
+private:
+    void ClearStaffUse()
+    {
+        Creature* vine = _vine ? ObjectAccessor::GetCreature(*me, _vine) : nullptr;
+        _vine.Clear();
+        _player.Clear();
+        _receipt.reset();
+        _boarded = false;
+        _time = 0;
+        if (vine)
+        {
+            if (me->GetVehicleBase() == vine)
+                me->ExitVehicle();
+            if (TempSummon* temporary = vine->ToTempSummon())
+                temporary->UnSummon();
+        }
+    }
+
+    ObjectGuid _player;
+    ObjectGuid _vine;
+    std::shared_ptr<QuestCancellationReceipt const> _receipt;
+    uint32 _time = 0;
+    bool _summoning = false;
+    bool _boarded = false;
+};
+
+class spell_barrens_bramblestaff : public SpellScript
+{
+    PrepareSpellScript(spell_barrens_bramblestaff);
+
+    SpellCastResult CheckCast()
+    {
+        Item const* item = GetCastItem();
+        if (!item || item->GetEntry() != BramblestaffItem)
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        Creature* target = GetExplTargetUnit() ? GetExplTargetUnit()->ToCreature() : nullptr;
+        auto* ai = target ? dynamic_cast<npc_barrens_three_tooth*>(target->AI()) : nullptr;
+        return ai && ai->CanUseStaff(GetCaster()->ToPlayer()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void UseStaff(SpellEffIndex /*index*/)
+    {
+        if (Creature* target = GetHitCreature())
+            if (auto* ai = dynamic_cast<npc_barrens_three_tooth*>(target->AI()))
+                ai->UseStaff(GetCaster()->ToPlayer());
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_barrens_bramblestaff::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_barrens_bramblestaff::UseStaff, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 class spell_barrens_soothing_seeds : public SpellScript
 {
     PrepareSpellScript(spell_barrens_soothing_seeds);
@@ -1414,6 +1585,7 @@ void AddSC_the_barrens()
     RegisterCreatureAI(npc_barrens_delivery_kodo);
     RegisterCreatureAI(npc_club_foote);
     RegisterCreatureAI(npc_gorgal_centaur_defense);
+    RegisterCreatureAI(npc_barrens_three_tooth);
     RegisterCreatureAI(npc_barrens_soothing_seeds);
     RegisterCreatureAI(npc_barrens_funeral_spirit);
     RegisterCreatureAI(npc_barrens_flightmare_gryphon);
@@ -1430,6 +1602,7 @@ void AddSC_the_barrens()
     new player_marley_crash_recovery();
     new player_frazzlecraz_cave_in();
     RegisterSpellScript(spell_barrens_delivery_sweeper);
+    RegisterSpellScript(spell_barrens_bramblestaff);
     RegisterSpellScript(spell_barrens_soothing_seeds);
     RegisterSpellScript(spell_barrens_funeral_rites);
     RegisterSpellScript(spell_marley_board);
