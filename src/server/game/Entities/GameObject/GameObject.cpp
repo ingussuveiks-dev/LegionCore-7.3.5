@@ -18,6 +18,7 @@
 
 #include "AnowynCrystal.h"
 #include "ArtifactPackets.h"
+#include "BaeldunRescue.h"
 #include "BattlegroundAlteracValley.h"
 #include "BarrierToEntry.h"
 #include "CellImpl.h"
@@ -2159,6 +2160,13 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    if (BaeldunRescue::IsValve(*this))
+    {
+        if (Player* player = user->ToPlayer(); !activationSpell && player && BaeldunRescue::CanOpenValve(*this, *player))
+            player->CastSpell(this, BaeldunRescue::Opening, false);
+        return;
+    }
+
     if (GetEntry() == PirateAccuracy::Fire)
     {
         Player* player = user->ToPlayer();
@@ -3116,6 +3124,9 @@ SpellCastResult GameObject::CastSpell(Unit* target, uint32 spellId)
     {
         if (target)
             trigger->SetPhaseMask(target->GetPhaseMask(), true);
+        if (spellId == BaeldunRescue::FireCue && GetEntry() == BaeldunRescue::ValveTrap &&
+            GetMapId() == MarleyFlight::MapId && GetAreaId() == BaeldunRescue::Interior && GetDBTableGUIDLow())
+            trigger->SetPhaseId(GetPhases(), false);
         trigger->setFaction(14);
         // Set owner guid for target if no owner available - needed by trigger auras
         // - trigger gets despawned and there's no caster avalible (see AuraEffect::TriggerSpell())

@@ -27,10 +27,12 @@ EndScriptData */
 npc_wizzlecrank_shredder
 EndContentData */
 
+#include "BaeldunRescue.h"
 #include "ConditionMgr.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
 #include "GossipDef.h"
+#include "Group.h"
 #include "HonoringDead.h"
 #include "Item.h"
 #include "Map.h"
@@ -1169,6 +1171,8 @@ public:
         {
             if (player->HasAura(Marley::BurningKeep, player->GetGUID()))
                 player->RemoveAurasDueToSpell(Marley::BurningKeep, player->GetGUID());
+            if (player->HasAura(BaeldunRescue::FireWard, player->GetGUID()))
+                player->RemoveAurasDueToSpell(BaeldunRescue::FireWard, player->GetGUID());
             return;
         }
         if (!player->HasAura(Marley::BurningKeep))
@@ -1202,6 +1206,115 @@ public:
         }
     }
 };
+
+namespace Baeldun = BaeldunRescue;
+
+struct npc_baeldun_burning_debris : ScriptedAI
+{
+    explicit npc_baeldun_burning_debris(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _rescued = false;
+        me->SetReactState(REACT_PASSIVE);
+        me->CastSpell(me, Baeldun::DebrisVisual, true);
+    }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        Player* player = caster ? caster->ToPlayer() : nullptr;
+        if (spell->Id != Baeldun::Dig || _rescued || !player || !me->IsAlive() || !me->GetDBTableGUIDLow() ||
+            me->GetMapId() != Marley::MapId || me->GetAreaId() != Baeldun::Interior || !Baeldun::InBurningKeep(*player) ||
+            player->GetQuestStatus(Baeldun::Quest) != QUEST_STATUS_INCOMPLETE || !player->IsWithinDistInMap(me, INTERACTION_DISTANCE) ||
+            !player->IsWithinLOSInMap(me))
+            return;
+
+        Unit* passenger = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(0) : nullptr;
+        TempSummon* survivor = passenger ? passenger->ToTempSummon() : nullptr;
+        if (!survivor || survivor->GetEntry() != Baeldun::Survivor || !survivor->IsAlive() ||
+            survivor->GetSummonerGUID() != me->GetGUID() || survivor->GetVehicleBase() != me)
+            return;
+
+        _rescued = true;
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        me->RemoveAurasDueToSpell(Baeldun::DebrisVisual);
+        survivor->ExitVehicle();
+        survivor->GetMotionMaster()->MovePoint(1, *player);
+        survivor->DespawnOrUnsummon(3500);
+
+        player->KilledMonsterCredit(Baeldun::Credit, ObjectGuid::Empty, Baeldun::Dig);
+        if (Group* group = player->GetGroup())
+            for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
+                if (Player* member = itr->getSource(); member && member != player && Baeldun::InBurningKeep(*member) &&
+                    member->InSamePhase(me) && member->IsAtGroupRewardDistance(me) &&
+                    member->GetQuestStatus(Baeldun::Quest) == QUEST_STATUS_INCOMPLETE)
+                    member->KilledMonsterCredit(Baeldun::Credit, ObjectGuid::Empty, Baeldun::Dig);
+
+        me->DespawnOrUnsummon(1500);
+    }
+
+private:
+    bool _rescued = false;
+};
+
+struct go_baeldun_emergency_fire_valve : GameObjectAI
+{
+    explicit go_baeldun_emergency_fire_valve(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipHello(Player* player, bool fromSpell) override
+    {
+        if (!player || !Baeldun::CanOpenValve(*go, *player) || !fromSpell)
+            return true;
+        if (auto trap = go->FindNearestGameObject(Baeldun::ValveTrap, 2.0f);
+            trap && trap->GetDBTableGUIDLow() && trap->GetGoType() == GAMEOBJECT_TYPE_TRAP &&
+            trap->GetGOInfo()->trap.spell == Baeldun::FireCue && trap->CastSpell(player, Baeldun::FireCue) == SPELL_CAST_OK)
+            go->UseDoorOrButton(0, false, player);
+        return true;
+    }
+};
+
+class spell_baeldun_emergency_fire_cue : public SpellScript
+{
+    PrepareSpellScript(spell_baeldun_emergency_fire_cue);
+
+    void Protect(SpellEffIndex /*effect*/)
+    {
+        Unit* source = GetOriginalCaster();
+        auto player = source ? source->ToPlayer() : nullptr;
+        auto system = GetHitCreature();
+        if (player && Baeldun::InBurningKeep(*player) && GetCaster()->GetEntry() == WORLD_TRIGGER && system &&
+            system->GetEntry() == Baeldun::FireSystem && system->GetDBTableGUIDLow() && system->GetAreaId() == Baeldun::Interior &&
+            system->IsWithinDistInMap(player, 8.0f) && player->IsWithinLOSInMap(system))
+            player->CastSpell(player, Baeldun::FireWard, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_baeldun_emergency_fire_cue::Protect, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+class spell_baeldun_inferno : public SpellScript
+{
+    PrepareSpellScript(spell_baeldun_inferno);
+
+    void SelectVisitors(std::list<WorldObject*>& targets)
+    {
+        Unit* caster = GetCaster();
+        if ((caster->GetEntry() != Baeldun::FireMedium && caster->GetEntry() != Baeldun::FireLarge) || caster->GetMapId() != Marley::MapId)
+            return;
+        targets.remove_if([caster](WorldObject const* target)
+        {
+            auto player = target ? target->ToPlayer() : nullptr;
+            return !player || !Baeldun::InBurningKeep(*player) || !player->InSamePhase(caster) || !player->IsWithinLOSInMap(caster);
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_baeldun_inferno::SelectVisitors, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+    }
+};
 }
 
 void AddSC_the_barrens()
@@ -1217,7 +1330,9 @@ void AddSC_the_barrens()
     RegisterCreatureAI(npc_marley_flight_controller);
     RegisterCreatureAI(npc_marley_flying_machine);
     RegisterCreatureAI(npc_marley_wounded);
+    RegisterCreatureAI(npc_baeldun_burning_debris);
     RegisterGameObjectAI(go_barrens_budding_flower);
+    RegisterGameObjectAI(go_baeldun_emergency_fire_valve);
     new condition_barrens_delivery_rider();
     new player_barrens_delivery_recovery();
     new npc_marley_flight_giver();
@@ -1226,4 +1341,6 @@ void AddSC_the_barrens()
     RegisterSpellScript(spell_barrens_soothing_seeds);
     RegisterSpellScript(spell_barrens_funeral_rites);
     RegisterSpellScript(spell_marley_board);
+    RegisterSpellScript(spell_baeldun_emergency_fire_cue);
+    RegisterSpellScript(spell_baeldun_inferno);
 }

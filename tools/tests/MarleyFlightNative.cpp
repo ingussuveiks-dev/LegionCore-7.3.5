@@ -159,6 +159,19 @@ void Reward(Player& player, Creature const& giver, uint32 quest)
     WorldPackets::Quest::QuestGiverChooseReward packet{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
     packet.QuestID = quest;
     packet.QuestGiverGUID = giver.GetGUID();
+    auto info = sQuestDataStore->GetQuestTemplate(quest);
+    if (info->m_rewChoiceItemsCount)
+        packet.ItemChoiceID = info->RewardChoiceItemId[0];
+    else if (auto choices = sDB2Manager.GetQuestPackageItems(info->PackageID))
+        for (auto choice : *choices)
+            if (player.CanSelectQuestPackageItem(choice))
+            {
+                packet.ItemChoiceID = choice->ItemID;
+                break;
+            }
+    if (!packet.ItemChoiceID)
+        if (auto fallback = sDB2Manager.GetQuestPackageItemsFallback(info->PackageID); fallback && !fallback->empty())
+            packet.ItemChoiceID = fallback->front()->ItemID;
     player.GetSession()->HandleQuestGiverChooseReward(packet);
 }
 
@@ -355,7 +368,7 @@ void CheckMarley()
 }
 }
 
-int main(int argc, char** argv)
+int RunBarrensNativeProbe(int argc, char** argv, void (*check)())
 {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     SetUnhandledExceptionFilter(CrashTrace);
@@ -380,8 +393,7 @@ int main(int argc, char** argv)
         HashMapHolder<Player>::SetSize(32);
         HashMapHolder<Creature>::SetSize(150000);
         GameTime::UpdateGameTimers();
-        LoadMarleyInputs();
-        CheckMarley();
+        check();
     }
     catch (std::exception const& error)
     {
@@ -394,3 +406,14 @@ int main(int argc, char** argv)
     WorldDatabase.Close();
     return status;
 }
+
+#ifndef MARLEY_FLIGHT_NATIVE_SUPPORT_ONLY
+int main(int argc, char** argv)
+{
+    return RunBarrensNativeProbe(argc, argv, []
+    {
+        LoadMarleyInputs();
+        CheckMarley();
+    });
+}
+#endif
