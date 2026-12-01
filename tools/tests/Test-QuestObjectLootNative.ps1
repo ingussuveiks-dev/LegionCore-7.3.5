@@ -40,6 +40,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BadlandsRhea,[switch]$BadlandsRheaBaseline,
       [switch]$DarkIronRations,[switch]$DarkIronRationsBaseline,
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
+      [switch]$DungeonSupplyQuests,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -132,6 +133,7 @@ if($DarkIronRations -or $DarkIronRationsBaseline){++$scopedProbes}
 if($DarkIronRations -and $DarkIronRationsBaseline){throw 'Select original or repaired Dark Iron rations'}
 if($BlackrockWeapons -or $BlackrockWeaponsBaseline){++$scopedProbes}
 if($BlackrockWeapons -and $BlackrockWeaponsBaseline){throw 'Select original or repaired Blackrock weapons'}
+if($DungeonSupplyQuests){++$scopedProbes}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -908,6 +910,11 @@ if($DarkIronRations -or $DarkIronRationsBaseline){
 if($BlackrockWeapons -or $BlackrockWeaponsBaseline){
  $probeSource = "$PSScriptRoot/BlackrockWeaponsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBlackrockWeapons.inc",$query+' " WHERE ID IN(28268,28302,28303,28405,28466,28473) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
+if($DungeonSupplyQuests){
+ $probeSource = "$PSScriptRoot/DungeonSupplyQuestsNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeDungeonSupplyQuests.inc",$query+' " WHERE ID IN(27352,28259,28299,28399,28459) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
 if($PlaguewoodTarenar){
