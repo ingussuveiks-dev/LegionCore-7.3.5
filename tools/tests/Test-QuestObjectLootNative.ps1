@@ -24,6 +24,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
       [switch]$TarasTarScraper,[switch]$TarasTarScraperBaseline,
       [switch]$TributeCollectionQuests,[switch]$TributeCollectionQuestsBaseline,
+      [switch]$RazorfenLoomingThreatBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -86,6 +87,7 @@ if($WhrrrlHorn){++$scopedProbes}
 if($ScholomanceTomes){++$scopedProbes}
 if($ScholomanceFinale){++$scopedProbes}
 if($RazorfenRitual){++$scopedProbes}
+if($RazorfenLoomingThreatBaseline -and !$RazorfenRitual){throw 'RazorfenLoomingThreatBaseline requires RazorfenRitual'}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -805,7 +807,7 @@ if($ScholomanceFinale){
 }
 if($RazorfenRitual){
  $probeSource = "$PSScriptRoot/RazorfenRitualNative.cpp"
- [IO.File]::WriteAllText("$out/NativeRazorfenRitual.inc",$query+' " WHERE ID IN(33513,33514) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeRazorfenRitual.inc",$query+' " WHERE ID IN(27009,27062,27063,33513,33514) ORDER BY ID"')
 }
 if($PlaguewoodTarenar){
  $probeSource = "$PSScriptRoot/PlaguewoodTarenarNative.cpp"
@@ -1872,6 +1874,7 @@ if($RetiredQuestPrerequisitesBaseline){$config+="`r`nNativeRetiredQuestPrerequis
 if($UnGoroBadlandsCollectionsBaseline){$config+="`r`nNativeUnGoroBadlandsCollections.Baseline = 1"}
 if($TarasTarScraperBaseline){$config+="`r`nNativeTarasTarScraper.Baseline = 1"}
 if($TributeCollectionQuestsBaseline){$config+="`r`nNativeTributeCollectionQuests.Baseline = 1"}
+if($RazorfenLoomingThreatBaseline){$config+="`r`nNativeRazorfenLoomingThreat.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}

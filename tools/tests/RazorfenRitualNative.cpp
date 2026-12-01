@@ -2,6 +2,7 @@
 #include "ScholomanceTomesNative.cpp"
 #include "AreaTriggerData.h"
 #include "CreatureTextMgr.h"
+#include "DisableMgr.h"
 #include "InstanceSaveMgr.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
@@ -16,6 +17,9 @@ namespace
 constexpr uint32 Downs = 129;
 constexpr uint32 Lieutenants = 33513;
 constexpr uint32 Ritual = 33514;
+constexpr uint32 OldColdbringer = 27009;
+constexpr uint32 EntranceKoristrasza = 74367;
+constexpr uint32 EntranceKoristraszaSpawn = 378852;
 constexpr uint32 Blackthorn = 74875;
 constexpr uint32 Phylactery = 74876;
 constexpr uint32 Amnennar = 74434;
@@ -30,12 +34,12 @@ void RegisterRazorfenProbeScripts()
     AddSC_instance_razorfen_downs();
 }
 
-void LoadRazorfenRitual()
+void LoadRazorfenRitual(bool original)
 {
     auto quests = WorldDatabase.Query(
 #include "NativeRazorfenRitual.inc"
     );
-    Require(quests && quests->GetRowCount() == 2, "Missing original Razorfen quests");
+    Require(quests && quests->GetRowCount() == 5, "Missing original Razorfen quests");
     auto& indexed = sQuestDataStore->*Access(QuestVectorTag{});
     indexed.resize(45089);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(indexed.size());
@@ -45,26 +49,43 @@ void LoadRazorfenRitual()
         auto id = quest->GetQuestId();
         auto objectives = WorldDatabase.PQuery("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
             "FROM quest_objectives WHERE QuestID=%u ORDER BY StorageIndex", id);
-        Require(objectives && objectives->GetRowCount() == (id == Lieutenants ? 3 : 1), "Wrong native Razorfen objectives");
-        do { quest->LoadQuestObjective(objectives->Fetch()); } while (objectives->NextRow());
-        quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
+        if (id == 27062 || id == 27063)
+        {
+            Require(!objectives, "Looming Threat is an objective-free delivery to Koristrasza");
+            auto next = WorldDatabase.PQuery("SELECT NextQuestID FROM quest_template_addon WHERE ID=%u", id);
+            Require(bool(next), "Missing original Looming Threat quest addon");
+            quest->NextQuestID = original ? OldColdbringer : next->Fetch()[0].GetUInt32();
+            if (original)
+                quest->NextQuestIdChain = OldColdbringer;
+        }
+        else
+        {
+            Require(objectives && objectives->GetRowCount() == (id == Lieutenants ? 3 : 1), "Wrong native Razorfen objectives");
+            do { quest->LoadQuestObjective(objectives->Fetch()); } while (objectives->NextRow());
+            quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
+        }
         indexed[id] = quest;
         const_cast<QuestMap&>(sQuestDataStore->GetQuestTemplates()).emplace(id, quest);
     } while (quests->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=129 AND id IN(74347,74367,74412,74435,74875,74876,74878,74888)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE "
+        "(map=129 AND id IN(74347,74367,74412,74435,74875,74876,74878,74888)) OR guid IN(138469,167423)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template AS SELECT * FROM legion_world.instance_template WHERE map=129");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE entry BETWEEN 1662 AND 1666");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=129 AND id=224819");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(74347,74367,74412,74434,74435,74875,74888,74889)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33513,33514)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33513,33514)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(27009,27062,27063,33513,33514)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(27009,27062,27063,33513,33514)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE disables AS SELECT * FROM legion_world.disables WHERE sourceType=1 AND entry=27009");
+    if (original)
+        WorldDatabase.DirectExecute("DELETE FROM disables WHERE entry=27009");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(74347,74367,74412,74434,74435,74875,74876,74888,74889)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sSpellMgr->LoadSpellBonusess();
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadEquipmentTemplates();
@@ -79,14 +100,74 @@ void LoadRazorfenRitual()
     sObjectMgr->LoadGameobjects();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    DisableMgr::LoadDisables();
     sCreatureTextMgr->LoadCreatureTexts();
     sSmartScriptMgr->LoadSmartAIFromDB();
     auto& loot = LootTemplates_Creature.*Access(LootTableNameTag{});
-    auto const original = loot;
+    auto const originalLootTable = loot;
     loot += " WHERE Entry IN(74347,74412,74434,74435,74875)";
     (LootTemplates_Creature.*Access(LoadLootTableTag{}))();
-    loot = original;
+    loot = originalLootTable;
     HashMapHolder<Pet>::SetSize(1000);
+}
+
+void CheckLoomingThreat(Races race, uint32 questId, uint32 giverId, uint32 giverSpawn, bool original)
+{
+    Map outdoor(1, 300, 0, DIFFICULTY_NONE);
+    MapInstanced parent(Downs, 300);
+    InstanceMap dungeon(Downs, 300, 9927000 + race, DIFFICULTY_NORMAL, &parent);
+    dungeon.CreateInstanceData(nullptr);
+    auto placement = sObjectMgr->GetCreatureData(giverSpawn);
+    auto entrance = sObjectMgr->GetCreatureData(EntranceKoristraszaSpawn);
+    Require(placement && placement->id == giverId && entrance && entrance->id == EntranceKoristrasza && dungeon.GetInstanceScript(),
+        "The original Looming Threat offer and Razorfen receiver must load");
+    auto session = new WorldSession(0, "Looming Threat probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    LootPlayer player(session, outdoor, 2706200 + race, {placement->posX, placement->posY, placement->posZ, placement->orientation});
+    Setup(player);
+    player.SetRace(race);
+    player.setFactionForRace(race);
+    player.InitDisplayIds();
+    player.SetLevel(42);
+    auto giver = player.FindNearestCreature(giverId, 5.0f);
+    Require(giver && giver->hasQuest(questId), "The proper outdoor actor must offer Looming Threat");
+    auto accept = [&](Creature& actor, uint32 id)
+    {
+        WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+        accept.QuestGiverGUID = actor.GetGUID();
+        accept.QuestID = id;
+        session->HandleQuestGiverAcceptQuest(accept);
+    };
+    accept(*giver, questId);
+    Require(player.GetQuestStatus(questId) == QUEST_STATUS_COMPLETE, "The genuine outdoor acceptance must prepare the objective-free delivery");
+    auto quest = sQuestDataStore->GetQuestTemplate(questId);
+    bool const obsolete = DisableMgr::IsDisabledFor(DISABLE_TYPE_QUEST, OldColdbringer, &player);
+    Require(original ? (!obsolete && quest->NextQuestID == OldColdbringer && quest->NextQuestIdChain == OldColdbringer) :
+        (obsolete && !quest->NextQuestID && !quest->NextQuestIdChain), "The old Coldbringer status and both next-quest records must agree");
+
+    // Keep the accepted quest in the same Player while the fixture supplies the map arrival.
+    player.RemoveFromGrid();
+    player.ResetMap();
+    player.Relocate(entrance->posX, entrance->posY, entrance->posZ, entrance->orientation);
+    player.SetMap(&dungeon);
+    dungeon.LoadGrid(entrance->posX, entrance->posY);
+    dungeon.AddToGrid(static_cast<Player*>(&player), Cell(Trinity::ComputeCellCoord(entrance->posX, entrance->posY)));
+    auto receiver = player.FindNearestCreature(EntranceKoristrasza, 4.0f);
+    Require(receiver && receiver->hasInvolvedQuest(questId) && !receiver->hasQuest(OldColdbringer),
+        "The native entrance receiver must handle the delivery alongside the modern offers");
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestGiverGUID = receiver->GetGUID();
+    reward.QuestID = questId;
+    session->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(questId) && player.GetQuestStatus(OldColdbringer) == QUEST_STATUS_NONE,
+        "Only the completed delivery should be rewarded by Koristrasza");
+    accept(*receiver, Lieutenants);
+    accept(*receiver, Ritual);
+    Require(player.GetQuestStatus(Lieutenants) == QUEST_STATUS_INCOMPLETE && player.GetQuestStatus(Ritual) == QUEST_STATUS_INCOMPLETE,
+        "Koristrasza must continue to offer both active Razorfen quests");
+    if (original)
+        std::cout << "EXPECTED_BROKEN Looming Threat " << questId << " retains both follow-up links to the removed and unoffered Coldbringer\n";
+    else
+        std::cout << "PASS Looming Threat " << questId << " outdoor acceptance, real Koristrasza reward and active Razorfen offers\n";
 }
 
 Creature* Reach(LootPlayer& player, uint32 entry, uint64 guid)
@@ -315,7 +396,14 @@ int main(int argc, char** argv)
 {
     return RunDungeonQuestProbe(argc, argv, Downs, RegisterRazorfenProbeScripts, []
     {
-        LoadRazorfenRitual();
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{1,{}},{Downs,{}}});
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{1,{}},{Downs,{}}});
+        bool const original = sConfigMgr->GetBoolDefault("NativeRazorfenLoomingThreat.Baseline", false);
+        LoadRazorfenRitual(original);
+        CheckLoomingThreat(RACE_HUMAN, 27063, 40032, 167423, original);
+        CheckLoomingThreat(RACE_ORC, 27062, 39895, 138469, original);
+        if (original)
+            return;
         CheckRazorfenFaction(RACE_HUMAN);
         CheckRazorfenFaction(RACE_ORC);
     });
