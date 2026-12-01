@@ -418,47 +418,60 @@ public:
 ## npc_flanis_swiftwing_and_kagrosh
 ######*/
 
-#define GOSSIP_HSK1 "Take Flanis's Pack"
-#define GOSSIP_HSK2 "Take Kagrosh's Pack"
-
 class npcs_flanis_swiftwing_and_kagrosh : public CreatureScript
 {
+    struct ScoutPack
+    {
+        uint32 Quest;
+        uint32 Item;
+        uint32 Action;
+        char const* Text;
+    };
+
+    static ScoutPack const* GetPack(Creature const& scout)
+    {
+        static ScoutPack const flanis{10583, 30658, GOSSIP_ACTION_INFO_DEF + 1, "Take Flanis's Pack"};
+        static ScoutPack const kagrosh{10601, 30659, GOSSIP_ACTION_INFO_DEF + 2, "Take Kagrosh's Pack"};
+        if (scout.GetMapId() != 530)
+            return nullptr;
+        if (scout.GetEntry() == 21727 && scout.GetDBTableGUIDLow() == 37121)
+            return &flanis;
+        if (scout.GetEntry() == 21725 && scout.GetDBTableGUIDLow() == 37122)
+            return &kagrosh;
+        return nullptr;
+    }
+
+    static bool CanTakePack(Player const& player, ScoutPack const& pack)
+    {
+        return player.IsAlive() && player.GetQuestStatus(pack.Quest) == QUEST_STATUS_INCOMPLETE &&
+            !player.HasItemCount(pack.Item, 1, true);
+    }
+
 public:
     npcs_flanis_swiftwing_and_kagrosh() : CreatureScript("npcs_flanis_swiftwing_and_kagrosh") {}
 
-    bool OnGossipSelect(Player* player, Creature* /*creature*/, uint32 /*sender*/, uint32 action) override
+    bool OnGossipSelect(Player* player, Creature* scout, uint32 sender, uint32 action) override
     {
-        player->PlayerTalkClass->ClearMenus();
+        auto pack = GetPack(*scout);
+        if (!pack || sender != GOSSIP_SENDER_MAIN || action != pack->Action || !CanTakePack(*player, *pack))
+            return true;
 
-        if (action == GOSSIP_ACTION_INFO_DEF+1)
+        ItemPosCountVec dest;
+        InventoryResult result = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, pack->Item, 1);
+        if (result != EQUIP_ERR_OK)
         {
-            ItemPosCountVec dest;
-            uint8 msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, 30658, 1, NULL);
-            if (msg == EQUIP_ERR_OK)
-            {
-                player->StoreNewItem(dest, 30658, true);
-                player->PlayerTalkClass->ClearMenus();
-            }
+            player->SendEquipError(result, nullptr, nullptr, pack->Item);
+            return true;
         }
-        if (action == GOSSIP_ACTION_INFO_DEF+2)
-        {
-            ItemPosCountVec dest;
-            uint8 msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, 30659, 1, NULL);
-            if (msg == EQUIP_ERR_OK)
-            {
-                player->StoreNewItem(dest, 30659, true);
-                player->PlayerTalkClass->ClearMenus();
-            }
-        }
+        if (player->StoreNewItem(dest, pack->Item, true))
+            player->CLOSE_GOSSIP_MENU();
         return true;
     }
 
     bool OnGossipHello(Player* player, Creature* creature) override
     {
-        if (player->GetQuestStatus(10583) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(30658, 1, true))
-            player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_HSK1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-        if (player->GetQuestStatus(10601) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(30659, 1, true))
-            player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_HSK2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
+        if (auto pack = GetPack(*creature); pack && CanTakePack(*player, *pack))
+            player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, pack->Text, GOSSIP_SENDER_MAIN, pack->Action);
 
         player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
 
