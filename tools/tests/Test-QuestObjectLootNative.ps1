@@ -26,6 +26,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$TributeCollectionQuests,[switch]$TributeCollectionQuestsBaseline,
       [switch]$RazorfenLoomingThreatBaseline,
       [switch]$SearingGorgeTowers,[switch]$SearingGorgeTowersBaseline,
+      [switch]$BurningSteppesWorgs,[switch]$BurningSteppesWorgsBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -91,6 +92,8 @@ if($RazorfenRitual){++$scopedProbes}
 if($RazorfenLoomingThreatBaseline -and !$RazorfenRitual){throw 'RazorfenLoomingThreatBaseline requires RazorfenRitual'}
 if($SearingGorgeTowers -or $SearingGorgeTowersBaseline){++$scopedProbes}
 if($SearingGorgeTowers -and $SearingGorgeTowersBaseline){throw 'Select original or repaired Searing Gorge towers'}
+if($BurningSteppesWorgs -or $BurningSteppesWorgsBaseline){++$scopedProbes}
+if($BurningSteppesWorgs -and $BurningSteppesWorgsBaseline){throw 'Select original or repaired Burning Steppes worgs'}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -815,6 +818,10 @@ if($RazorfenRitual){
 if($SearingGorgeTowers -or $SearingGorgeTowersBaseline){
  $probeSource = "$PSScriptRoot/SearingGorgeTowersNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSearingGorgeTowers.inc",$query+' " WHERE ID IN(28028,28029,28033) ORDER BY ID"')
+}
+if($BurningSteppesWorgs -or $BurningSteppesWorgsBaseline){
+ $probeSource = "$PSScriptRoot/BurningSteppesWorgsNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBurningSteppesWorgs.inc",$query+' " WHERE ID IN(28313,28445) ORDER BY ID"')
 }
 if($PlaguewoodTarenar){
  $probeSource = "$PSScriptRoot/PlaguewoodTarenarNative.cpp"
@@ -1883,6 +1890,7 @@ if($TarasTarScraperBaseline){$config+="`r`nNativeTarasTarScraper.Baseline = 1"}
 if($TributeCollectionQuestsBaseline){$config+="`r`nNativeTributeCollectionQuests.Baseline = 1"}
 if($RazorfenLoomingThreatBaseline){$config+="`r`nNativeRazorfenLoomingThreat.Baseline = 1"}
 if($SearingGorgeTowersBaseline){$config+="`r`nNativeSearingGorgeTowers.Baseline = 1"}
+if($BurningSteppesWorgsBaseline){$config+="`r`nNativeBurningSteppesWorgs.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}

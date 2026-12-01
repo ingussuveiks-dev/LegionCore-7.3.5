@@ -27,6 +27,7 @@ EndScriptData */
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "../Spells/QuestCorpseGathering.h"
 
 class at_wod_dark_portal : public AreaTriggerScript
 {
@@ -68,7 +69,29 @@ public:
     }
 };
 
+namespace
+{
+class npc_burning_steppes_ember_worg : public QuestCorpseGathering::SourceAI
+{
+public:
+    explicit npc_burning_steppes_ember_worg(Creature* creature) : SourceAI(creature, 0, 46) { }
+};
+
+class spell_burning_steppes_worgsaw : public QuestCorpseGathering::GatherSpell
+{
+    PrepareSpellScript(spell_burning_steppes_worgsaw);
+
+    QuestCorpseGathering::Collection const& GetCollection(uint32 /*spell*/) const override
+    {
+        static constexpr QuestCorpseGathering::Collection collection{89776, SPELL_EFFECT_SCRIPT_EFFECT, 63427, 63424, 28313, 28445, {9697}};
+        return collection;
+    }
+};
+}
+
 void AddSC_burning_steppes()
 {
     new at_wod_dark_portal();
+    RegisterCreatureAI(npc_burning_steppes_ember_worg);
+    RegisterSpellScript(spell_burning_steppes_worgsaw);
 }
