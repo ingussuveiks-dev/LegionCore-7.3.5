@@ -1596,6 +1596,10 @@ bool CanUseChallengerBrazier(GameObject const& object, Player const* player, Cha
         !player->GetQuestObjectiveData(ChallengerFires::Quest, brazier.Credit);
 }
 
+constexpr uint32 ShadowHoldDousing = 28126;
+constexpr uint32 PurifiedMoonwellWater = 12906;
+constexpr uint32 SprinklePurifiedWater = 17155;
+
 constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
 {
     {StagnantOasis::Fissure, StagnantOasis::FissureSpawn, 1, 0, StagnantOasis::Quest, StagnantOasis::Seeds, StagnantOasis::PlantSeeds},
@@ -1617,7 +1621,11 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {149025, 56077, 0, 0, 28029, 10515, 12534, true},
     {149030, 56076, 0, 0, 28029, 10515, 12534, true},
     {149031, 56135, 0, 0, 28029, 10515, 12534, true},
-    {149032, 56075, 0, 0, 28029, 10515, 12534, true}
+    {149032, 56075, 0, 0, 28029, 10515, 12534, true},
+    {176158, 52745, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
+    {176159, 52637, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
+    {176160, 52640, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
+    {176161, 52747, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true}
 };
 
 struct HuntressCage
@@ -1885,6 +1893,11 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
     if (binding.Quest == 28029)
         return !player->IsSpectator() && object->GetZoneId() == 51 && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
             object->GetGOInfo()->GetLockId() == 559 && object->getLootState() == GO_READY && object->InSamePhase(player) &&
+            object->IsWithinDistInMap(player, object->GetInteractionDistance()) && player->IsWithinLOSInMap(object) &&
+            !player->GetQuestObjectiveData(binding.Quest, binding.ObjectEntry);
+    if (binding.Quest == ShadowHoldDousing)
+        return !player->IsSpectator() && object->GetZoneId() == 361 && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+            object->GetGOInfo()->GetLockId() == 999 && object->getLootState() == GO_READY && object->InSamePhase(player) &&
             object->IsWithinDistInMap(player, object->GetInteractionDistance()) && player->IsWithinLOSInMap(object) &&
             !player->GetQuestObjectiveData(binding.Quest, binding.ObjectEntry);
     if (binding.Quest == IncendiciteOre::Quest)

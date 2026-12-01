@@ -31,6 +31,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$WinterspringEarthTotems,[switch]$WinterspringEarthTotemsBaseline,
       [switch]$SearingGorgeSpherules,
       [switch]$BlackrockFireguards,[switch]$BlackrockFireguardsBaseline,
+      [switch]$ShadowHoldBraziers,[switch]$ShadowHoldBraziersBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -105,6 +106,8 @@ if($WinterspringEarthTotems -and $WinterspringEarthTotemsBaseline){throw 'Select
 if($SearingGorgeSpherules){++$scopedProbes}
 if($BlackrockFireguards -or $BlackrockFireguardsBaseline){++$scopedProbes}
 if($BlackrockFireguards -and $BlackrockFireguardsBaseline){throw 'Select original or repaired Blackrock Fireguards'}
+if($ShadowHoldBraziers -or $ShadowHoldBraziersBaseline){++$scopedProbes}
+if($ShadowHoldBraziers -and $ShadowHoldBraziersBaseline){throw 'Select original or repaired Shadow Hold braziers'}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -850,6 +853,10 @@ if($BlackrockFireguards -or $BlackrockFireguardsBaseline){
  $probeSource = "$PSScriptRoot/BlackrockFireguardsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBlackrockFireguards.inc",$query+' " WHERE ID IN(28287,28301,28401,28465) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
+if($ShadowHoldBraziers -or $ShadowHoldBraziersBaseline){
+ $probeSource = "$PSScriptRoot/ShadowHoldBraziersNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeShadowHoldBraziers.inc",$query+' " WHERE ID IN(28126,29029) ORDER BY ID"')
 }
 if($PlaguewoodTarenar){
  $probeSource = "$PSScriptRoot/PlaguewoodTarenarNative.cpp"
@@ -1922,6 +1929,7 @@ if($BurningSteppesWorgsBaseline){$config+="`r`nNativeBurningSteppesWorgs.Baselin
 if($SearingGorgeFlasksBaseline){$config+="`r`nNativeSearingGorgeFlasks.Baseline = 1"}
 if($WinterspringEarthTotemsBaseline){$config+="`r`nNativeWinterspringEarthTotems.Baseline = 1"}
 if($BlackrockFireguardsBaseline){$config+="`r`nNativeBlackrockFireguards.Baseline = 1"}
+if($ShadowHoldBraziersBaseline){$config+="`r`nNativeShadowHoldBraziers.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}
