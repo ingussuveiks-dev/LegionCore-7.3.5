@@ -28,7 +28,8 @@ enum eData
 
 enum eData64
 {
-    DATA_GONG
+    DATA_GONG,
+    DATA_KORISTRASZA_LANDED
 };
 
 enum eGameObject

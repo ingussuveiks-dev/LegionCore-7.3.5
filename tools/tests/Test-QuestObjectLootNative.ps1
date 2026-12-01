@@ -1,5 +1,5 @@
 param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='',[switch]$PassingWisdomBaseline,[switch]$PassingWisdomOrphanBaseline,[switch]$WanderingIsleBalloon,[switch]$WanderingIsleBalloonBaseline,[switch]$WanderingIsleMandori,[switch]$WanderingIsleMandoriBaseline,[switch]$WanderingIsleSouth,[switch]$WanderingIsleSouthBaseline,[switch]$WanderingIsleMedicalBaseline,[switch]$WanderingIsleRescue,[switch]$WanderingIsleRescueBaseline,[switch]$WanderingIsleThorn,[switch]$WanderingIsleThornBaseline,[switch]$WanderingIsleHealing,[switch]$WanderingIsleHealingBaseline,[switch]$WanderingIsleDeparture,[switch]$WanderingIsleDepartureBaseline,
-      [switch]$Flightmare,[switch]$MorganStern,[switch]$DesolacePortals,[switch]$WhrrrlHorn,[switch]$ScholomanceTomes,[switch]$ScholomanceFinale,[switch]$PlaguewoodTarenar,[switch]$TheramoreCourt,[switch]$PlaguewoodRescue,[switch]$PirateAccuracy,[switch]$MarleyFlight,[switch]$BaeldunRescue,[switch]$Frazzlecraz,[switch]$DustwallowEggs,[switch]$ZorbinShrinker,
+      [switch]$Flightmare,[switch]$MorganStern,[switch]$DesolacePortals,[switch]$WhrrrlHorn,[switch]$ScholomanceTomes,[switch]$ScholomanceFinale,[switch]$RazorfenRitual,[switch]$PlaguewoodTarenar,[switch]$TheramoreCourt,[switch]$PlaguewoodRescue,[switch]$PirateAccuracy,[switch]$MarleyFlight,[switch]$BaeldunRescue,[switch]$Frazzlecraz,[switch]$DustwallowEggs,[switch]$ZorbinShrinker,
       [switch]$MoonkinQuestPOI,[switch]$MoonkinMonitoring,[switch]$CameraQuestPOI,[switch]$CrystalClarityPOI,[switch]$CrystalClarity,[switch]$GnomereganRings,[switch]$BlackfathomBloodsail,[switch]$SoothingSpirits,[switch]$SoothingSeeds,[switch]$HonoringDead,[switch]$CryOfTheBanshee,[switch]$BertsBots,[switch]$LegionAnniversary,[switch]$OnTheMend,[switch]$DreadlordsPrizePortal,[switch]$DreadlordsPrizePortalBaseline,[switch]$SunGate,[switch]$SunGateBaseline,
       [switch]$AzsharaDetonator,[switch]$AzsharaDetonatorBaseline,[switch]$LowLevelWorldSpawns,[switch]$GilneasFlank,[switch]$GilneasRapier,[switch]$GilneasBattleOpening,[switch]$GilneasHunt,[switch]$GilneasBat,[switch]$WoodsEndCoffer,[switch]$WoodsEndCofferBaseline,[switch]$FromTheShadows,[switch]$FromTheShadowsBaseline,
       [switch]$Volcanoth,[switch]$VolcanothBaseline,[switch]$OldFriends,[switch]$ScorpidVenom,[switch]$ScorpidVenomBaseline,[switch]$PricelessTreasures,[switch]$PricelessTreasuresBaseline,[switch]$WestfallRise,[switch]$WestfallVision,[switch]$WestfallVisionObserve,[switch]$WestfallVisionScene,[switch]$WestfallStew,[switch]$WestfallStewBaseline,[switch]$NoTanks,[switch]$NoTanksBaseline,[switch]$PaintItBlack,[switch]$PaintItBlackBaseline,
@@ -75,6 +75,7 @@ if($DesolacePortals){++$scopedProbes}
 if($WhrrrlHorn){++$scopedProbes}
 if($ScholomanceTomes){++$scopedProbes}
 if($ScholomanceFinale){++$scopedProbes}
+if($RazorfenRitual){++$scopedProbes}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -759,13 +760,17 @@ if($WhrrrlHorn){
  $probeSource = "$PSScriptRoot/WhrrrlHornNative.cpp"
  [IO.File]::WriteAllText("$out/NativeWhrrrlHorn.inc",$query+' " WHERE ID IN(25798,25799,25813,25814,25825,25826) ORDER BY ID"')
 }
-if($ScholomanceTomes -or $ScholomanceFinale){
+if($ScholomanceTomes -or $ScholomanceFinale -or $RazorfenRitual){
  $probeSource = "$PSScriptRoot/ScholomanceTomesNative.cpp"
  [IO.File]::WriteAllText("$out/NativeScholomanceTomes.inc",$query+' " WHERE ID=31440"')
 }
 if($ScholomanceFinale){
  $probeSource = "$PSScriptRoot/ScholomanceFinaleNative.cpp"
  [IO.File]::WriteAllText("$out/NativeScholomanceFinale.inc",$query+' " WHERE ID=31447"')
+}
+if($RazorfenRitual){
+ $probeSource = "$PSScriptRoot/RazorfenRitualNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeRazorfenRitual.inc",$query+' " WHERE ID IN(33513,33514) ORDER BY ID"')
 }
 if($PlaguewoodTarenar){
  $probeSource = "$PSScriptRoot/PlaguewoodTarenarNative.cpp"
