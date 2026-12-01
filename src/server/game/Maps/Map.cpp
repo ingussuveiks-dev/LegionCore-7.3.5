@@ -56,6 +56,7 @@
 #include "Map.h"
 #include "SurrenderOrElse.h"
 #include "WolfKodoFable.h"
+#include "BadlandsCompanions.h"
 #include "GameObjectModel.h"
 #include "MapDefines.h"
 #include "MapInstanced.h"
@@ -4731,6 +4732,26 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             return nullptr;
     }
 
+    Player* badlandsLeadOwner = nullptr;
+    if (spellId == 87262 || spellId == 87263 || spellId == 87264 || spellId == 87589 || spellId == 87590 || spellId == 87591)
+    {
+        using namespace BadlandsCompanions;
+        auto owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || GetId() != MapId || !pos.IsPositionValid() || owner->GetExactDist(&pos) > 12.0f)
+            return nullptr;
+        auto const& route = GetRoute(*owner);
+        auto member = FindMember(route, entry, spellId);
+        bool const lead = member == &route.Members[0];
+        if (!member || !CanAccompany(*owner, route) || !properties || properties->ID != (lead ? LeadProperties : FollowerProperties))
+            return nullptr;
+        for (auto guid : *owner->GetSummonList(entry))
+            if (auto existing = GetCreature(guid); existing && existing->IsAlive() && !existing->IsDespawn())
+                return nullptr;
+        viewerGuid = owner->GetGUID();
+        if (lead)
+            badlandsLeadOwner = owner;
+    }
+
     Player* trackerOwner = nullptr;
     if (entry == WoodsEndCoffer::Tracker && spellId == WoodsEndCoffer::SummonTracker)
     {
@@ -5408,6 +5429,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (mastiffOwner)
         mastiffOwner->UnsummonPetTemporaryIfAny();
+    if (badlandsLeadOwner)
+        badlandsLeadOwner->UnsummonPetTemporaryIfAny();
     summon->InitStats(duration);
 
     if (!viewerGuid.IsEmpty())

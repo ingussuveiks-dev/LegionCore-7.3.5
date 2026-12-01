@@ -18,6 +18,8 @@
 #include <cmath>
 #include <memory>
 
+void AddSC_badlands_companions();
+
 namespace
 {
 constexpr uint32 Badlands = 3, TheldurinQuest = 27713, Theldurin = 2785, TheldurinSpawn = 123939;
@@ -1343,6 +1345,7 @@ public:
 
 void AddSC_badlands()
 {
+    AddSC_badlands_companions();
     new npc_badlands_theldurin_storyteller();
     RegisterCreatureAI(npc_badlands_theldurin_vehicle);
     RegisterCreatureAI(npc_badlands_story_enemy);

@@ -36,6 +36,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BadlandsTheldurin,[switch]$BadlandsTheldurinBaseline,
       [switch]$BadlandsLucien,[switch]$BadlandsLucienBaseline,
       [switch]$BadlandsMartek,[switch]$BadlandsMartekBaseline,
+      [switch]$BadlandsCompanions,[switch]$BadlandsCompanionsBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -120,6 +121,8 @@ if($BadlandsLucien -or $BadlandsLucienBaseline){++$scopedProbes}
 if($BadlandsLucien -and $BadlandsLucienBaseline){throw 'Select original or repaired Lucien story'}
 if($BadlandsMartek -or $BadlandsMartekBaseline){++$scopedProbes}
 if($BadlandsMartek -and $BadlandsMartekBaseline){throw 'Select original or repaired Martek story'}
+if($BadlandsCompanions -or $BadlandsCompanionsBaseline){++$scopedProbes}
+if($BadlandsCompanions -and $BadlandsCompanionsBaseline){throw 'Select original or repaired Badlands companions'}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -879,6 +882,10 @@ if($BadlandsTheldurin -or $BadlandsTheldurinBaseline -or $BadlandsLucien -or $Ba
  $probeSource = "$PSScriptRoot/BadlandsTheldurinNative.cpp"
  $quests = if($BadlandsMartek -or $BadlandsMartekBaseline){'27713,27714,27715,27927'}elseif($BadlandsLucien -or $BadlandsLucienBaseline){'27713,27714,27927'}else{'27713,27927'}
  [IO.File]::WriteAllText("$out/NativeBadlandsTheldurin.inc",$query+" "" WHERE ID IN($quests) ORDER BY ID""")
+}
+if($BadlandsCompanions -or $BadlandsCompanionsBaseline){
+ $probeSource = "$PSScriptRoot/BadlandsCompanionsNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBadlandsCompanions.inc",$query+' " WHERE ID IN(27826,27827,27828,27829,27834,27835,27889,27890,27891,27892,27893,27894) ORDER BY ID"')
 }
 if($PlaguewoodTarenar){
  $probeSource = "$PSScriptRoot/PlaguewoodTarenarNative.cpp"
@@ -1958,6 +1965,7 @@ if($BadlandsLucien -or $BadlandsLucienBaseline){$config+="`r`nNativeBadlandsLuci
 if($BadlandsLucienBaseline){$config+="`r`nNativeBadlandsLucien.Baseline = 1"}
 if($BadlandsMartek -or $BadlandsMartekBaseline){$config+="`r`nNativeBadlandsMartek.Enabled = 1"}
 if($BadlandsMartekBaseline){$config+="`r`nNativeBadlandsMartek.Baseline = 1"}
+if($BadlandsCompanionsBaseline){$config+="`r`nNativeBadlandsCompanions.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}

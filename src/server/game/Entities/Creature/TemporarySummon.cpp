@@ -26,6 +26,7 @@
 #include "WorldSession.h"
 #include "TotemPackets.h"
 #include "CharmInfo.h"
+#include "BadlandsCompanions.h"
 
 TempSummon::TempSummon(SummonPropertiesEntry const* properties, Unit* owner, bool isWorldObject) : Creature(isWorldObject), m_Properties(properties), m_loading(false), m_owner(owner), m_bonusSpellDamage(0), m_type(TEMPSUMMON_MANUAL_DESPAWN), m_timer(0), m_lifetime(0), m_timerCheckLocation(3000), onUnload(false), m_petType(), m_requiredAreasID(0)
 {
@@ -591,17 +592,23 @@ void Minion::RemoveFromWorld()
     if (!IsInWorld())
         return;
 
-    Player* mastiffOwner = nullptr;
+    Player* temporaryPetOwner = nullptr;
     if (Unit* owner = GetSummoner())
     {
         if (HasQuestObjectScope() && GetEntry() == GilneanMastiff::Mastiff && GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == GilneanMastiff::Summon)
-            mastiffOwner = owner->ToPlayer();
+            temporaryPetOwner = owner->ToPlayer();
+        if (auto player = owner->ToPlayer(); player && (GetEntry() == 46855 || GetEntry() == 47021))
+        {
+            auto const& lead = BadlandsCompanions::GetRoute(*player).Members[0];
+            if (GetEntry() == lead.Actor && GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == lead.Summon)
+                temporaryPetOwner = player;
+        }
         owner->SetMinion(this, false);
     }
 
     TempSummon::RemoveFromWorld();
-    if (mastiffOwner && mastiffOwner->IsInWorld() && !mastiffOwner->GetSession()->PlayerLogout())
-        mastiffOwner->ResummonPetTemporaryUnSummonedIfAny();
+    if (temporaryPetOwner && temporaryPetOwner->IsInWorld() && !temporaryPetOwner->GetSession()->PlayerLogout())
+        temporaryPetOwner->ResummonPetTemporaryUnSummonedIfAny();
 }
 
 bool Minion::IsGuardianPet() const

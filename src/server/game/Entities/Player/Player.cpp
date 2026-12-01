@@ -104,6 +104,7 @@
 #include "PlaguewoodRescue.h"
 #include "PlaguelandsCaravan.h"
 #include "MarleyFlight.h"
+#include "BadlandsCompanions.h"
 #include "PirateAccuracy.h"
 #include "DartolRod.h"
 #include "ObjectVisitors.hpp"
@@ -3272,6 +3273,15 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     Creature* creature = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, guid);
     if (!creature)
         return NULL;
+
+    if (GetMapId() == BadlandsCompanions::MapId && creature->ToTempSummon())
+    {
+        uint32 const spell = creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL);
+        if ((BadlandsCompanions::FindMember(BadlandsCompanions::Alliance, creature->GetEntry(), spell) ||
+            BadlandsCompanions::FindMember(BadlandsCompanions::Horde, creature->GetEntry(), spell)) &&
+            creature->ToTempSummon()->GetSummonerGUID() != GetGUID())
+            return nullptr;
+    }
 
     if (creature->GetEntry() == MarleyFlight::Wounded && creature->GetMapId() == MarleyFlight::MapId)
         if (TempSummon const* wounded = creature->ToTempSummon(); !wounded || wounded->GetSummonerGUID() != GetGUID() ||
