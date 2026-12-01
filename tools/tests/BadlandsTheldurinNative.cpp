@@ -114,6 +114,12 @@ void LoadStory(bool original, bool lucien, bool lucienOriginal)
         controller->VehicleId = 0;
         WorldDatabase.DirectExecute("DELETE FROM spell_script_names WHERE spell_id IN(87743,87777,87790,87802)");
     }
+    if (lucien && !lucienOriginal)
+    {
+        auto intro = WorldDatabase.Query("SELECT BroadcastTextID FROM creature_text WHERE CreatureID=47080 AND GroupID=0 AND ID=0");
+        Require(intro && intro->Fetch()[0].GetUInt32() == 47127 && sBroadcastTextStore.LookupEntry(47127),
+            "Lucien must use his original shrinking-world line rather than unrelated Dragonmaw dialogue");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -273,7 +279,14 @@ void ExamineLucien(LootPlayer& rider, LootPlayer& watcher, Map& map, Creature& g
     Require(!objective(Coward), "Another player or direct spell must never replace clicking the Sun");
     WorldPackets::GameObject::GameObjectUse use{WorldPacket(CMSG_GAME_OBJ_USE)};
     use.Guid = sun->GetGUID();
-    session->HandleGameObjectUse(use);
+    if (rider.getRace() == RACE_HUMAN)
+        session->HandleGameObjectUse(use);
+    else
+    {
+        WorldPackets::GameObject::GameObjReportUse report{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
+        report.Guid = use.Guid;
+        session->HandleGameobjectReportUse(report);
+    }
     auto cowards = root->GetSummonList(Coward);
     Require(cowards->size() == 1 && !objective(Coward), "The actual Sun packet must create one real Deathwing pending boarding");
     auto actual = map.GetCreature(cowards->front());
