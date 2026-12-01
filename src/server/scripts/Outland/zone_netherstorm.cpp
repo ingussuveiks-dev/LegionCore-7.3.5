@@ -765,8 +765,8 @@ public:
 
         void EnterCombat(Unit* who) override
         {
-            if (who->IsPlayer())
-                PlayerGUID = who->GetGUID();
+            if (Player* controllingPlayer = who->GetCharmerOrOwnerPlayerOrPlayerItself())
+                PlayerGUID = controllingPlayer->GetGUID();
         }
 
         //void SpellHit(Unit* /*caster*/, const SpellInfo* /*spell*/)
