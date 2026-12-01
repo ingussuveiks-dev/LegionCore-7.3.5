@@ -168,6 +168,43 @@ public:
             GetMap()->RemoveFromMap(static_cast<GameObject*>(this), false);
         ResetMap();
     }
+
+    void CheckGatheringPresentation(Player& player, bool available) const
+    {
+        ByteBuffer update;
+        BuildValuesUpdate(UPDATETYPE_VALUES, &update, &player);
+        uint8 blocks;
+        update >> blocks;
+        std::vector<uint32> masks(blocks);
+        for (auto& mask : masks)
+            update >> mask;
+        uint32 dynamicFlags = 0;
+        uint32 objectFlags = 0;
+        bool sentDynamicFlags = false;
+        bool sentObjectFlags = false;
+        for (uint16 field = 0; field <= GAMEOBJECT_FIELD_FLAGS; ++field)
+        {
+            if (field / 32 >= masks.size() || !(masks[field / 32] & (uint32(1) << (field % 32))))
+                continue;
+            uint32 value;
+            update >> value;
+            if (field == OBJECT_FIELD_DYNAMIC_FLAGS)
+            {
+                dynamicFlags = value;
+                sentDynamicFlags = true;
+            }
+            if (field == GAMEOBJECT_FIELD_FLAGS)
+            {
+                objectFlags = value;
+                sentObjectFlags = true;
+            }
+        }
+        uint32 const questFlags = GO_DYNFLAG_LO_ACTIVATE | GO_DYNFLAG_LO_SPARKLE;
+        Require(sentDynamicFlags && sentObjectFlags &&
+            (dynamicFlags & questFlags) == (available ? questFlags : 0) &&
+            bool(objectFlags & GO_FLAG_NOT_SELECTABLE) == !available,
+            "The native object update did not send the proper quest activation, sparkle and selection flags");
+    }
 };
 
 void Relocate(LootPlayer& player, WorldObject const& object)
@@ -243,6 +280,8 @@ void Check(Collection const& collection, bool originalPlantLoot)
         bool const canCollect = expectEligible && !originalPlantLoot;
         if (object.ActivateToQuest(&player) != canCollect)
             throw std::runtime_error("The original object had unexpected quest activation for " + std::to_string(collection.Quest));
+        if (collection.Quest == 9442 || collection.Quest == 11716)
+            object.CheckGatheringPresentation(player, canCollect);
         Relocate(player, object);
         Require(player.CastSpell(&object, spell, false) == SPELL_CAST_OK, "Native opening cast did not start");
         Tick(player, 6000);
