@@ -5307,6 +5307,20 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             owner->BindQuestObject(41003, summon);
     }
 
+    // Martek's native seat-three accessory is installed during AddToWorld.
+    // Publish the hog and that accessory under the same accepted story.
+    if (entry == 46501 && spellId == 86675 && GetId() == 0 && summoner && summoner->IsPlayer() &&
+        properties && properties->ID == 161 && viewerGuid == summoner->GetGUID())
+    {
+        Player* owner = summoner->ToPlayer();
+        if (owner->IsAlive() && owner->GetZoneId() == 3 && owner->HasAura(86675) &&
+            owner->GetQuestStatus(27715) == QUEST_STATUS_INCOMPLETE)
+        {
+            owner->BindQuestObject(27715, summon);
+            summon->SetPhaseId({310}, false);
+        }
+    }
+
     // Slaghammer must expire with this accepted quest attempt, including
     // across AI replacement. His authored finale still targets the shared
     // ward101461 and barrier251349, so retain ordinary map target selection.

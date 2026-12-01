@@ -24422,6 +24422,11 @@ void Unit::JumpTo(WorldObject* obj, float speedZ)
 
 bool Unit::HandleSpellClick(Unit* clicker, int8 seatId)
 {
+    // Martek's hog boards the storyteller and their chosen companion together.
+    // The original spellclick row remains necessary to load its Martek accessory.
+    if (GetEntry() == 46501 && GetMapId() == 0 && HasQuestObjectScope())
+        return false;
+
     // The moving, personal actors board through their controller and native accessory seats.
     if ((GetEntry() == PlaguelandsCaravan::Harness || GetEntry() == PlaguelandsCaravan::Wagon) &&
         HasQuestObjectScope() && GetMapId() == 0)

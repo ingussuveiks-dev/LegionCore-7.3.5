@@ -1,6 +1,6 @@
 # Lucien stāsts Badlands
 
-The Day that Deathwing Came: What Really Happened (`27714`) sākas pie oriģinālā Lucien Tosselwrench (`2920`, spawn `123940`) pēc faktiski saņemtas atlīdzības par Theldurin nodaļu (`27713`). Iepriekš Lucien pieņēma kvestu, bet neizsauca vadāmo aktieri un neiedarbināja stāstu.
+The Day that Deathwing Came: The Real Story (`27714`) sākas pie oriģinālā Lucien Tosselwrench (`2920`, spawn `123940`) pēc faktiski saņemtas atlīdzības par Theldurin nodaļu (`27713`). Iepriekš Lucien pieņēma kvestu, bet neizsauca vadāmo aktieri un neiedarbināja stāstu.
 
 Oriģinālā 26972 izsaukuma `87737` fāze `295`, ekrāns `775` un `86723` laikapstākļi pieder tikai stāsta dalībniekam. Vadāmā aktiera `47080` poga `87743` tiešām uzkrāj piecas augšanas kārtas, pēc kurām `87748` attēlo milzu Lucien. `87777` atrod un patērē konkrētu privāto `47097` mākoni. Tukša vieta, atkārtoti izmantots mākonis un cita spēlētāja aktieris ieskaiti nedod. Izkāpjot vai pirms izrakstīšanās, stāsts atgriež spēlētāju pie Lucien un noņem fāzi un ekrāna auras. Izvēloties atsākt, žurnālā saglabātā mākoņu ieskaite nosaka vēl meklējamo mākoņu skaitu.
 

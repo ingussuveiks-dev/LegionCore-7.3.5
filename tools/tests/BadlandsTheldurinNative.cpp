@@ -20,6 +20,7 @@ constexpr uint32 Theldurin = 46466, Elemental = 46467, Deathwing = 46471, Flyby 
 constexpr uint32 StoryAura = 86557, Fist = 86561;
 constexpr uint32 LucienQuest = 27714, LucienSpawn = 123940, LucienVehicle = 47080, Cloud = 47097, Coward = 47103, Sun = 206550;
 constexpr uint32 LucienAura = 87737, Grow = 87743, Search = 87777;
+constexpr uint32 MartekQuest = 27715, MartekSpawn = 123938, Hog = 46501, MartekAura = 86675;
 
 struct StoryParty
 {
@@ -48,12 +49,12 @@ struct StoryParty
     std::array<LootPlayer*, 2> Members;
 };
 
-void LoadStory(bool original, bool lucien, bool lucienOriginal)
+void LoadStory(bool original, bool lucien, bool lucienOriginal, bool martek, bool martekOriginal)
 {
     auto quests = WorldDatabase.Query(
 #include "NativeBadlandsTheldurin.inc"
     );
-    Require(quests && quests->GetRowCount() == (lucien ? 3 : 2), "The selected original Badlands quests must load");
+    Require(quests && quests->GetRowCount() == (martek ? 4 : lucien ? 3 : 2), "The selected original Badlands quests must load");
     auto& indexed = sQuestDataStore->*Access(QuestVectorTag{});
     indexed.resize(DownToScar + 2);
     sQuestDataStore->*Access(QuestMaxTag{}) = DownToScar + 1;
@@ -91,15 +92,35 @@ void LoadStory(bool original, bool lucien, bool lucienOriginal)
             while (objectives->NextRow());
             quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_CAST | QUEST_SPECIAL_FLAGS_KILL);
         }
+        if (quest->Id == MartekQuest)
+        {
+            Require(quest->PrevQuestID == LucienQuest, "Martek must be offered after Lucien's real reward");
+            quest->prevQuests.push_back(LucienQuest);
+            auto objectives = WorldDatabase.Query("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+                "FROM quest_objectives WHERE QuestID=27715 ORDER BY StorageIndex");
+            Require(objectives && objectives->GetRowCount() == 4, "The original Martek objectives must load");
+            do
+                quest->LoadQuestObjective(objectives->Fetch());
+            while (objectives->NextRow());
+            quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_CAST | QUEST_SPECIAL_FLAGS_KILL);
+        }
     } while (quests->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(123939,123940,123982,124008)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(27713,27714,27927)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(27713,27714,27927)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(86561,86563,86564,87743,87777,87790,87802)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=13 AND SourceEntry IN(86564,87777)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(2785,46466,47080)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(123938,123939,123940,123982,124008)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(27713,27714,27715,27927)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(27713,27714,27715,27927)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names "
+        "WHERE spell_id IN(86561,86563,86564,87743,87777,87790,87802,87830,87847,87848,87849,87851,87876,87877,87878,87879,87882,87892,87895)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=13 AND SourceEntry IN(86564,87777,87830,87847,87848,87849)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text "
+        "WHERE CreatureID IN(2785,46466,47080,46501,47123,47124,47125,47126,47157,47163)");
+    if (martek)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=46501");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura=46501");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_attachment_offset AS SELECT * FROM legion_world.vehicle_attachment_offset WHERE entry=46501");
+    }
     if (original)
     {
         for (auto entry : {2785, 46466, 46467, 46471})
@@ -120,6 +141,14 @@ void LoadStory(bool original, bool lucien, bool lucienOriginal)
         Require(intro && intro->Fetch()[0].GetUInt32() == 47127 && sBroadcastTextStore.LookupEntry(47127),
             "Lucien must use his original shrinking-world line rather than unrelated Dragonmaw dialogue");
     }
+    if (martekOriginal)
+    {
+        const_cast<CreatureTemplate*>(sObjectMgr->GetCreatureTemplate(4618))->ScriptID = 0;
+        auto hog = const_cast<CreatureTemplate*>(sObjectMgr->GetCreatureTemplate(Hog));
+        hog->ScriptID = 0;
+        hog->VehicleId = 0;
+        WorldDatabase.DirectExecute("DELETE FROM spell_script_names WHERE spell_id IN(87830,87847,87848,87849,87851,87876,87877,87878,87879,87882,87892,87895)");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -135,6 +164,11 @@ void LoadStory(bool original, bool lucien, bool lucienOriginal)
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+    if (martek)
+    {
+        sObjectMgr->LoadNPCSpellClickSpells();
+        sObjectMgr->LoadVehicleTemplateAccessories();
+    }
     sConditionMgr->LoadConditions();
     sScriptDataStore->LoadSpellScriptNames();
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
@@ -313,7 +347,187 @@ void ExamineLucien(LootPlayer& rider, LootPlayer& watcher, Map& map, Creature& g
     std::cout << "PASS Lucien chained admission, five native growths and cloud searches, genuine Sun packet and Deathwing, logout and return reward\n";
 }
 
-void ExamineStory(Races race, bool original, bool lucien, bool lucienOriginal)
+void ExamineMartek(LootPlayer& rider, LootPlayer& watcher, Map& map, Creature& giver, bool original, uint32 admirerEntry)
+{
+    auto session = rider.GetSession();
+    Require(giver.hasQuest(MartekQuest) && giver.hasInvolvedQuest(MartekQuest), "The real Martek must offer and receive his own tale");
+    auto approach = giver.GetNearPosition(1.0f, 0.0f);
+    map.PlayerRelocation(&rider, approach.GetPositionX(), approach.GetPositionY(), approach.GetPositionZ(), approach.GetOrientation());
+    WorldPackets::Quest::QuestGiverAcceptQuest request{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    request.QuestGiverGUID = giver.GetGUID();
+    request.QuestID = MartekQuest;
+    session->HandleQuestGiverAcceptQuest(request);
+    Require(rider.GetQuestStatus(MartekQuest) == QUEST_STATUS_INCOMPLETE, "Martek must accept the rewarded Lucien chapter");
+    Tick(rider, 300);
+    auto hogs = rider.GetSummonList(Hog);
+    if (original)
+    {
+        Require(hogs->empty() && !rider.HasAura(MartekAura), "Original Martek acceptance must reproduce the missing hog and story");
+        std::cout << "PASS expected-broken Martek baseline: real quest and previous reward without story activity\n";
+        return;
+    }
+
+    auto phase = [&]
+    {
+        if (rider.NeedPhaseRecalculate)
+            rider.GetPhaseMgr().Recalculate();
+        if (rider.NeedPhaseUpdate)
+            rider.GetPhaseMgr().Update();
+    };
+    auto ack = [&]
+    {
+        WorldPackets::Movement::MoveTeleportAck response{WorldPacket(CMSG_MOVE_TELEPORT_ACK)};
+        response.MoverGUID = rider.GetGUID();
+        session->HandleMoveTeleportAck(response);
+        phase();
+    };
+    auto objective = [&](uint32 entry) { return rider.GetQuestObjectiveData(MartekQuest, entry); };
+    auto getHog = [&]()
+    {
+        phase();
+        Require(hogs->size() == 1 && rider.HasAura(MartekAura) && rider.HasPhaseId(310), "One native hog and its private phase must publish");
+        auto actor = map.GetCreature(hogs->front());
+        Require(actor && actor->HasQuestObjectScope() && actor->CanTargetQuestObject(&rider) && !actor->CanTargetQuestObject(&watcher) &&
+            actor->GetVehicleKit() && actor->m_templateSpells[0] == 87851, "The scoped hog must have its native boost");
+        return actor;
+    };
+    auto root = getHog();
+    watcher.AddQuestAndCheckCompletion(sQuestDataStore->GetQuestTemplate(MartekQuest), nullptr);
+    auto summon = [&](uint32 entry) -> Creature*
+    {
+        auto guids = root->GetSummonList(entry);
+        return guids->size() == 1 ? map.GetCreature(guids->front()) : nullptr;
+    };
+    auto tick = [&](uint32 elapsed)
+    {
+        root->Unit::Update(elapsed);
+        root->AI()->UpdateAI(elapsed);
+        map.MoveAllCreaturesInMoveList();
+        Tick(rider, elapsed);
+        phase();
+    };
+    auto gossip = [&](WorldSession& connection, Creature& actor)
+    {
+        WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+        hello.Unit = actor.GetGUID();
+        connection.HandleGossipHelloOpcode(hello);
+        WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+        select.GossipUnit = actor.GetGUID();
+        select.GossipIndex = 0;
+        connection.HandleGossipSelectOption(select);
+    };
+    auto move = [&](float x, float y, float z)
+    {
+        map.LoadGrid(x, y);
+        map.CreatureRelocation(root, x, y, z, 0.7f);
+        map.MoveAllCreaturesInMoveList();
+        tick(200);
+    };
+    for (uint32 entry = 47123; entry <= 47126; ++entry)
+        Require(summon(entry) && summon(entry)->CanTargetQuestObject(&rider) && !summon(entry)->CanTargetQuestObject(&watcher),
+            "All four actual admirers must be present in the accepted scope");
+    auto next = summon(admirerEntry);
+    auto appearance = root->FindNearestCreature(46497, 8.0f);
+    Require(appearance && appearance->CanTargetQuestObject(&rider) && !appearance->CanTargetQuestObject(&watcher),
+        "The original pre-publication accessory must inherit the accepted scope");
+    appearance->Unit::Update(100);
+    Require(root->GetVehicleKit()->GetPassenger(3) == appearance, "Martek's appearance must board the real third-index seat");
+    Require(!root->HandleSpellClick(&rider) && !root->HandleSpellClick(&watcher), "Ordinary spellclick may not bypass the choice");
+    root->CastSpell(root, 87895, true);
+    Require(!objective(Deathwing), "The native finale spell cannot skip the route");
+    auto nextApproach = next->GetNearPosition(1.0f, 0.0f);
+    map.PlayerRelocation(&watcher, nextApproach.GetPositionX(), nextApproach.GetPositionY(), nextApproach.GetPositionZ(), nextApproach.GetOrientation());
+    gossip(*watcher.GetSession(), *next);
+    Require(!watcher.GetVehicleBase() && !rider.GetVehicleBase() && !objective(47123), "An outsider cannot pick another player's admirer");
+    map.PlayerRelocation(&rider, nextApproach.GetPositionX(), nextApproach.GetPositionY(), nextApproach.GetPositionZ(), nextApproach.GetOrientation());
+    gossip(*session, *next);
+    Tick(rider, 100);
+    next->Unit::Update(100);
+    tick(200);
+    Require(root->GetVehicleKit()->GetPassenger(2) == &rider && root->GetVehicleKit()->GetPassenger(4) == next &&
+        rider.GetUnitBeingMoved() == root && rider.GetVehicleBase() == root && objective(47123) == 1,
+        "A native gossip choice must board the driver, actual admirer and appearance before choice credit");
+    root->CastSpell(root, 87882, true);
+    root->CastSpell(root, 87892, true);
+    root->CastSpell(root, 87895, true);
+    Require(!objective(47178) && !objective(47179) && !objective(Deathwing), "Raw native passenger-credit spells must require real stage receipts");
+
+    WorldPackets::Spells::CastSpell input{WorldPacket(CMSG_CAST_SPELL)};
+    input.Cast.SpellID = 87851;
+    session->HandleCastSpellOpcode(input);
+    Tick(rider, 300);
+    root->Unit::Update(1500);
+    Require(root->HasAura(87851), "The genuine action-bar boost must work after boarding");
+    move(-7087.0f, -2752.0f, 234.0f);
+    move(-6968.78f, -2873.13f, 196.61f);
+    move(-6813.0f, -3038.0f, 226.0f);
+    Require(!objective(47178) && !root->HasAura(87853), "Driving inside the canyon must not enable flight before its end");
+    move(-6764.0f, -3179.0f, 226.0f);
+    Require(objective(47178) == 1 && root->HasAura(87853) && !objective(47179), "Only the actual canyon endpoint may grant flight");
+    if (admirerEntry == 47123)
+    {
+        sScriptMgr->OnPlayerBeforeLogout(&rider);
+        ack();
+        map.RemoveAllObjectsInRemoveList();
+        Require(!rider.GetVehicleBase() && !rider.HasPhaseId(310) && objective(47123) == 1 && objective(47178) == 1 && !objective(47179),
+            "Leaving during flight must remove the actual hog and phase while preserving earned milestones");
+        gossip(*session, giver);
+        root = getHog();
+        next = summon(admirerEntry);
+        appearance = root->FindNearestCreature(46497, 8.0f);
+        Require(next && appearance, "An explicit retry must publish a new hog, accessory and admirer");
+        appearance->Unit::Update(100);
+        nextApproach = next->GetNearPosition(1.0f, 0.0f);
+        map.PlayerRelocation(&rider, nextApproach.GetPositionX(), nextApproach.GetPositionY(), nextApproach.GetPositionZ(), nextApproach.GetOrientation());
+        gossip(*session, *next);
+        Tick(rider, 100);
+        next->Unit::Update(100);
+        tick(200);
+        Require(rider.GetVehicleBase() == root && !root->HasAura(87853) && !objective(47179),
+            "A retried ride must reach the canyon again before granting the real flight aura");
+        move(-6764.0f, -3179.0f, 226.0f);
+        Require(objective(47178) == 1 && root->HasAura(87853), "Repeating the route must preserve exactly one canyon receipt");
+    }
+    move(-6647.0f, -3109.0f, 240.0f);
+    Require(!objective(47179) && !summon(Deathwing), "Passing below the pillar cannot satisfy arrival or publish Deathwing");
+    move(-6709.0f, -3150.0f, 294.0f);
+    move(-6647.0f, -3109.0f, 341.0f);
+    Require(objective(47179) == 1 && summon(Deathwing) && summon(47157) && summon(47163) && !objective(Deathwing),
+        "Real arrival at the pillar must publish the three scoped actors before finale credit");
+    tick(2900);
+    Require(!objective(Deathwing), "The first interruption is not the conclusion of the encounter");
+    tick(2500);
+    Require(objective(Deathwing) == 1 && rider.GetQuestStatus(MartekQuest) == QUEST_STATUS_COMPLETE,
+        "The completed confrontation and interruption must count once without a Deathwing kill");
+    Require(!watcher.GetQuestObjectiveData(MartekQuest, 47123) && !watcher.GetQuestObjectiveData(MartekQuest, 46471),
+        "Another active party member must not receive the personal tale's credit");
+    tick(3600);
+    ack();
+    map.RemoveAllObjectsInRemoveList();
+    Require(!rider.GetVehicleBase() && !rider.HasPhaseId(310) && rider.GetExactDist2d(&giver) < 5.0f,
+        "The finale must return the actual mover to Martek and remove the private phase");
+    WorldPackets::Quest::QuestGiverChooseReward response{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    response.QuestGiverGUID = giver.GetGUID();
+    response.QuestID = MartekQuest;
+    auto quest = sQuestDataStore->GetQuestTemplate(MartekQuest);
+    auto choices = sDB2Manager.GetQuestPackageItems(quest->PackageID);
+    Require(quest->PackageID == 17621 && choices, "Martek must retain his original reward package");
+    for (auto item : *choices)
+        if (rider.CanSelectQuestPackageItem(item))
+        {
+            response.ItemChoiceID = item->ItemID;
+            break;
+        }
+    if (!response.ItemChoiceID)
+        if (auto fallback = sDB2Manager.GetQuestPackageItemsFallback(quest->PackageID); fallback && !fallback->empty())
+            response.ItemChoiceID = fallback->front()->ItemID;
+    Require(response.ItemChoiceID > 0, "One original reward package item must be receivable");
+    session->HandleQuestGiverChooseReward(response);
+    Require(rider.GetQuestRewardStatus(MartekQuest) && rider.HasItemCount(response.ItemChoiceID), "The real Martek must reward the original item and completed story");
+    std::cout << "PASS Martek private admirer " << admirerEntry << ", original seat receipts, canyon, flight, pillar, Deathwing, return and reward\n";
+}
+
+void ExamineStory(Races race, bool original, bool lucien, bool lucienOriginal, bool martek, bool martekOriginal, uint32 admirerEntry)
 {
     Map map(0, 300, 0, DIFFICULTY_NONE);
     auto fromSpawn = [&](uint32 guid)
@@ -327,7 +541,8 @@ void ExamineStory(Races race, bool original, bool lucien, bool lucienOriginal)
     };
     auto storyteller = fromSpawn(StorytellerSpawn);
     auto lucienGiver = lucien ? fromSpawn(LucienSpawn) : nullptr;
-    auto starter = fromSpawn(race == RACE_HUMAN ? 123982 : 124008);
+    auto martekGiver = martek ? fromSpawn(MartekSpawn) : nullptr;
+    auto starter = fromSpawn(Player::TeamForRace(race) == ALLIANCE ? 123982 : 124008);
     Require(storyteller->GetEntry() == Storyteller && starter->hasQuest(DownToScar), "The original breadcrumb and narrator must be intact");
     auto makeSession = [] { return new WorldSession(0, "Theldurin probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {}); };
     auto session = makeSession();
@@ -520,8 +735,12 @@ void ExamineStory(Races race, bool original, bool lucien, bool lucienOriginal)
     reward(StoryQuest);
     Require(rider.GetQuestRewardStatus(StoryQuest), "The real Theldurin must accept the completed story");
     std::cout << "PASS Theldurin breadcrumb, genuine vehicle, private heap, five actual deaths, Deathwing, retry, return and reward for " << unsigned(race) << '\n';
+    if (martek)
+        Require(!rider.CanTakeQuest(sQuestDataStore->GetQuestTemplate(MartekQuest), false), "Martek must be unavailable before actually rewarding Lucien");
     if (lucien)
         ExamineLucien(rider, watcher, map, *lucienGiver, lucienOriginal);
+    if (martek)
+        ExamineMartek(rider, watcher, map, *martekGiver, martekOriginal, admirerEntry);
 }
 }
 
@@ -547,11 +766,18 @@ int main(int argc, char** argv)
         sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, sConfigMgr->GetFloatDefault("MaxGroupXPDistance", 74.0f));
         GameTime::UpdateGameTimers();
         bool const original = sConfigMgr->GetBoolDefault("NativeBadlandsTheldurin.Baseline", false);
-        bool const lucien = sConfigMgr->GetBoolDefault("NativeBadlandsLucien.Enabled", false);
+        bool const martek = sConfigMgr->GetBoolDefault("NativeBadlandsMartek.Enabled", false);
+        bool const martekOriginal = sConfigMgr->GetBoolDefault("NativeBadlandsMartek.Baseline", false);
+        bool const lucien = martek || sConfigMgr->GetBoolDefault("NativeBadlandsLucien.Enabled", false);
         bool const lucienOriginal = sConfigMgr->GetBoolDefault("NativeBadlandsLucien.Baseline", false);
-        LoadStory(original, lucien, lucienOriginal);
-        ExamineStory(RACE_HUMAN, original, lucien, lucienOriginal);
-        ExamineStory(RACE_ORC, original, lucien, lucienOriginal);
+        LoadStory(original, lucien, lucienOriginal, martek, martekOriginal);
+        ExamineStory(RACE_HUMAN, original, lucien, lucienOriginal, martek, martekOriginal, 47123);
+        ExamineStory(RACE_ORC, original, lucien, lucienOriginal, martek, martekOriginal, 47125);
+        if (martek && !martekOriginal)
+        {
+            ExamineStory(RACE_DWARF, false, true, false, true, false, 47124);
+            ExamineStory(RACE_TROLL, false, true, false, true, false, 47126);
+        }
         CharacterDatabase.Close(); LoginDatabase.Close(); HotfixDatabase.Close(); WorldDatabase.Close();
         return 0;
     }

@@ -35,6 +35,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$TwilightCreed,[switch]$TwilightCreedBaseline,
       [switch]$BadlandsTheldurin,[switch]$BadlandsTheldurinBaseline,
       [switch]$BadlandsLucien,[switch]$BadlandsLucienBaseline,
+      [switch]$BadlandsMartek,[switch]$BadlandsMartekBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -117,6 +118,8 @@ if($BadlandsTheldurin -or $BadlandsTheldurinBaseline){++$scopedProbes}
 if($BadlandsTheldurin -and $BadlandsTheldurinBaseline){throw 'Select original or repaired Theldurin story'}
 if($BadlandsLucien -or $BadlandsLucienBaseline){++$scopedProbes}
 if($BadlandsLucien -and $BadlandsLucienBaseline){throw 'Select original or repaired Lucien story'}
+if($BadlandsMartek -or $BadlandsMartekBaseline){++$scopedProbes}
+if($BadlandsMartek -and $BadlandsMartekBaseline){throw 'Select original or repaired Martek story'}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -872,9 +875,9 @@ if($TwilightCreed -or $TwilightCreedBaseline){
  [IO.File]::WriteAllText("$out/NativeTwilightCreed.inc",$query+' " WHERE ID IN(28285,28304,28307,28308,28309,28323,28328,28474,28475,28476,28477,28478) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
-if($BadlandsTheldurin -or $BadlandsTheldurinBaseline -or $BadlandsLucien -or $BadlandsLucienBaseline){
+if($BadlandsTheldurin -or $BadlandsTheldurinBaseline -or $BadlandsLucien -or $BadlandsLucienBaseline -or $BadlandsMartek -or $BadlandsMartekBaseline){
  $probeSource = "$PSScriptRoot/BadlandsTheldurinNative.cpp"
- $quests = if($BadlandsLucien -or $BadlandsLucienBaseline){'27713,27714,27927'}else{'27713,27927'}
+ $quests = if($BadlandsMartek -or $BadlandsMartekBaseline){'27713,27714,27715,27927'}elseif($BadlandsLucien -or $BadlandsLucienBaseline){'27713,27714,27927'}else{'27713,27927'}
  [IO.File]::WriteAllText("$out/NativeBadlandsTheldurin.inc",$query+" "" WHERE ID IN($quests) ORDER BY ID""")
 }
 if($PlaguewoodTarenar){
@@ -1953,6 +1956,8 @@ if($TwilightCreedBaseline){$config+="`r`nNativeTwilightCreed.Baseline = 1"}
 if($BadlandsTheldurinBaseline){$config+="`r`nNativeBadlandsTheldurin.Baseline = 1"}
 if($BadlandsLucien -or $BadlandsLucienBaseline){$config+="`r`nNativeBadlandsLucien.Enabled = 1"}
 if($BadlandsLucienBaseline){$config+="`r`nNativeBadlandsLucien.Baseline = 1"}
+if($BadlandsMartek -or $BadlandsMartekBaseline){$config+="`r`nNativeBadlandsMartek.Enabled = 1"}
+if($BadlandsMartekBaseline){$config+="`r`nNativeBadlandsMartek.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}

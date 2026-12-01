@@ -31,11 +31,36 @@ constexpr uint32 LucienVehicle = 47080, LucienPhase = 295, LucienAura = 87737, C
 constexpr uint32 SmallLucien = 87741, ShrinkWorld = 87743, GiantLucien = 87748, SearchCloud = 87777;
 constexpr uint32 LucienWeather = 86723, SummonSun = 87790, CallCoward = 87814, SummonCoward = 87802, Falling = 87818;
 constexpr uint8 GiantStacks = 5, CowardSeat = 7;
+constexpr uint32 MartekQuest = 27715, Martek = 4618, MartekSpawn = 123938, Hog = 46501, MartekAppearance = 46497;
+constexpr uint32 MartekAura = 86675, MartekPhase = 310, HogTransform = 86680, HogBoost = 87851, HogFlight = 87853;
+constexpr uint32 AdmirerCredit = 47123, CanyonCredit = 47178, PillarCredit = 47179;
+constexpr uint32 CanyonWhisper = 87882, PillarWhisper = 87892, FinaleWhisper = 87895;
+constexpr uint8 MartekDriverSeat = 2, AppearanceSeat = 3, AdmirerSeat = 4;
+constexpr uint32 ChooseAdmirer = GOSSIP_ACTION_INFO_DEF + 2;
+
+struct Admirer
+{
+    uint32 Entry;
+    uint32 Summon;
+    uint32 Ride;
+    uint32 Credit;
+};
+
+constexpr Admirer Admirers[] = {
+    {47123, 87823, 87847, 87878},
+    {47124, 87824, 87848, 87877},
+    {47125, 87825, 87849, 87876},
+    {47126, 87826, 87830, 87879}
+};
 
 // The canyon placements follow the original quest POI and the extracted terrain.
 Position const Trailhead{-7122.0f, -2718.0f, 249.0f, 5.06f};
 Position const Storytellers{-7128.51f, -2705.3f, 250.22f, 4.07f};
 Position const LucienReturn{-7132.4f, -2708.3f, 250.16f, 3.70f};
+Position const MartekReturn{-7130.8f, -2706.8f, 250.22f, 2.64f};
+Position const HogStart{-7123.1f, -2711.5f, 249.7f, 5.06f};
+Position const CanyonEnd{-6764.0f, -3179.0f, 226.0f, 0.53f};
+Position const PillarTop{-6647.0f, -3109.0f, 341.0f, 0.7f};
 Position const Confrontation{-6747.0f, -3190.0f, 224.0f, 2.0f};
 Position const Elementals[] = {
     {-7111.0f, -2752.0f, 235.0f, 1.7f},
@@ -60,11 +85,11 @@ bool ActiveStory(Player const& player, uint32 quest = TheldurinQuest)
         player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player.FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE;
 }
 
-Player* StoryDriver(Unit* vehicle, uint32 actor = TheldurinVehicle, uint32 aura = StoryAura)
+Player* StoryDriver(Unit* vehicle, uint32 actor = TheldurinVehicle, uint32 aura = StoryAura, int8 driverSeat = 0)
 {
     auto shell = vehicle ? vehicle->ToTempSummon() : nullptr;
     auto kit = shell ? shell->GetVehicleKit() : nullptr;
-    auto seat = kit ? kit->GetPassenger(0) : nullptr;
+    auto seat = kit ? kit->GetPassenger(driverSeat) : nullptr;
     auto rider = seat ? seat->ToPlayer() : nullptr;
     if (!rider || shell->GetEntry() != actor || shell->GetSummonerGUID() != rider->GetGUID() ||
         !shell->HasQuestObjectScope() || shell->IsQuestObjectExpired() || rider->GetVehicleBase() != shell || !rider->HasAura(aura))
@@ -846,6 +871,429 @@ class spell_badlands_luciens_tale : public SpellScript
     }
 };
 
+struct npc_badlands_martek_hog : PassiveAI
+{
+    explicit npc_badlands_martek_hog(Creature* creature) : PassiveAI(creature) { }
+
+    void OnCharmed(bool) override { }
+
+    bool PublishAdmirers(Player& player)
+    {
+        for (size_t i = 0; i < std::size(Admirers); ++i)
+        {
+            Position pos{-7127.0f - float(i) * 1.8f, -2711.0f + float(i) * 1.6f, 249.7f, 1.65f};
+            if (!PlaceOnGround(player, pos))
+                return false;
+            auto actor = Summon(player, Admirers[i].Entry, pos, Admirers[i].Summon, 492);
+            if (!actor)
+                return false;
+            actor->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+            _admirers[i] = actor->GetGUID();
+        }
+        Talk(10, player.GetGUID());
+        return true;
+    }
+
+    bool CanChoose(Player const& player, Creature const& actor) const
+    {
+        return _stage == Stage::Choice && !player.GetVehicleBase() && !player.IsBeingTeleported() &&
+            ActiveStory(player, MartekQuest) && player.HasAura(MartekAura) &&
+            player.GetGUID() == me->ToTempSummon()->GetSummonerGUID() &&
+            std::find(std::begin(_admirers), std::end(_admirers), actor.GetGUID()) != std::end(_admirers) &&
+            SameStory(*me, actor) && actor.IsAlive() && actor.IsWithinDistInMap(&player, INTERACTION_DISTANCE) &&
+            actor.IsWithinLOSInMap(&player);
+    }
+
+    void Choose(Player& player, Creature& actor)
+    {
+        if (!CanChoose(player, actor))
+            return;
+        size_t const index = size_t(std::find(std::begin(_admirers), std::end(_admirers), actor.GetGUID()) - std::begin(_admirers));
+        _chosen = uint8(index);
+        _stage = Stage::Boarding;
+        _stageTime = 5000;
+        me->AddAura(HogTransform, me);
+        actor.CastSpell(me, Admirers[index].Ride, true);
+        player.EnterVehicle(me, MartekDriverSeat, true);
+    }
+
+    bool HasSelected(Unit const* actor, uint32 spell) const
+    {
+        return actor && _stage == Stage::Boarding && actor->GetGUID() == _admirers[_chosen] &&
+            Admirers[_chosen].Ride == spell && SameStory(*me, *actor);
+    }
+
+    bool CanCredit(Player const* target, uint32 spell) const
+    {
+        return target && spell == _creditSpell && StoryDriver(me, Hog, MartekAura, MartekDriverSeat) == target &&
+            ActiveStory(*target, MartekQuest);
+    }
+
+    bool CanBoost() const
+    {
+        auto driver = StoryDriver(me, Hog, MartekAura, MartekDriverSeat);
+        return driver && ActiveStory(*driver, MartekQuest) && (_stage == Stage::Driving || _stage == Stage::Flying);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_stage == Stage::Finished)
+            return;
+        auto owner = me->ToTempSummon()->GetSummoner();
+        auto player = owner ? owner->ToPlayer() : nullptr;
+        if (!player || !player->HasAura(MartekAura) || _lifetime <= diff)
+            return Finish(player);
+        _lifetime -= diff;
+        if (_stage == Stage::Ending)
+        {
+            if (_stageTime <= diff)
+                Finish(player);
+            else
+                _stageTime -= diff;
+            return;
+        }
+        if (!ActiveStory(*player, MartekQuest))
+            return Finish(player);
+        if (_stage == Stage::Choice)
+            return;
+        auto rider = StoryDriver(me, Hog, MartekAura, MartekDriverSeat);
+        if (_stage == Stage::Boarding)
+        {
+            if (rider && ReadyPassengers())
+            {
+                if (!Award(*rider, Admirers[_chosen].Credit, AdmirerCredit))
+                    return Failed(rider, "admirer credit");
+                _stage = Stage::Driving;
+                Talk(20 + _chosen, rider->GetGUID());
+                Talk(12, rider->GetGUID());
+                return;
+            }
+            if (_stageTime <= diff)
+                return Failed(player, "boarding");
+            _stageTime -= diff;
+            return;
+        }
+        if (!rider || !ReadyPassengers())
+            return Finish(player);
+        if (_stage == Stage::Driving && me->GetExactDist(&CanyonEnd) <= 23.0f)
+        {
+            if (!Award(*rider, CanyonWhisper, CanyonCredit))
+                return Failed(rider, "canyon arrival");
+            me->CastSpell(me, HogFlight, true);
+            if (!me->HasAura(HogFlight))
+                return Failed(rider, "flight");
+            me->SetCanFly(true);
+            _stage = Stage::Flying;
+            Talk(13, rider->GetGUID());
+            Talk(24 + _chosen, rider->GetGUID());
+        }
+        if (_stage == Stage::Flying && me->GetExactDist(&PillarTop) <= 22.0f)
+        {
+            if (!me->HasAura(HogFlight) || !PublishFinale(*rider) || !Award(*rider, PillarWhisper, PillarCredit))
+                return Failed(rider, "pillar arrival");
+            _stage = Stage::Finale;
+            _stageTime = 2800;
+            Talk(14, rider->GetGUID());
+            return;
+        }
+        if (_stage == Stage::Finale)
+        {
+            if (me->GetExactDist(&PillarTop) > 27.0f || !HasFinale())
+                return Failed(rider, "finale actors or position");
+            if (_stageTime > diff)
+            {
+                _stageTime -= diff;
+                return;
+            }
+            if (!_interrupted)
+            {
+                auto theldurin = me->GetMap()->GetCreature(_finale[1]);
+                theldurin->AI()->Talk(3, rider->GetGUID());
+                Talk(15, rider->GetGUID());
+                _interrupted = true;
+                _stageTime = 2400;
+                return;
+            }
+            Talk(16, rider->GetGUID());
+            if (!Award(*rider, FinaleWhisper, Deathwing))
+                return Failed(rider, "Deathwing credit");
+            _stage = Stage::Ending;
+            _stageTime = 3500;
+        }
+    }
+
+    void Finish(Player* player)
+    {
+        if (_stage == Stage::Finished)
+            return;
+        _stage = Stage::Finished;
+        if (player)
+            RestoreStorytellers(*player, Hog, MartekAura, MartekReturn);
+        for (auto guid : _admirers)
+            RemoveActor(guid);
+        for (auto guid : _finale)
+            RemoveActor(guid);
+        me->ToTempSummon()->UnSummon();
+    }
+
+private:
+    enum class Stage { Choice, Boarding, Driving, Flying, Finale, Ending, Finished };
+
+    void Failed(Player* rider, char const* step)
+    {
+        TC_LOG_WARN("scripts", "Martek's tale could not complete its %s step; the story can be restarted", step);
+        Finish(rider);
+    }
+
+    bool Award(Player& rider, uint32 spell, uint32 entry)
+    {
+        if (rider.GetQuestObjectiveData(MartekQuest, entry))
+            return true;
+        _creditSpell = spell;
+        me->CastSpell(me, spell, true);
+        _creditSpell = 0;
+        return rider.GetQuestObjectiveData(MartekQuest, entry) != 0;
+    }
+
+    bool ReadyPassengers() const
+    {
+        auto kit = me->GetVehicleKit();
+        auto appearance = kit->GetPassenger(AppearanceSeat);
+        auto admirer = kit->GetPassenger(AdmirerSeat);
+        return appearance && appearance->GetEntry() == MartekAppearance && SameStory(*me, *appearance) &&
+            admirer && admirer->GetGUID() == _admirers[_chosen] && SameStory(*me, *admirer);
+    }
+
+    TempSummon* Summon(Player& player, uint32 entry, Position const& position, uint32 spell, uint32 properties)
+    {
+        auto actor = me->GetMap()->SummonCreature(entry, position, sSummonPropertiesStore.LookupEntry(properties),
+            Lifetime, me, ObjectGuid::Empty, spell, 0, player.GetGUID());
+        if (!actor)
+            return nullptr;
+        actor->SetReactState(REACT_PASSIVE);
+        actor->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+        actor->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+        return actor;
+    }
+
+    bool PublishFinale(Player& player)
+    {
+        uint32 const entries[] = {Deathwing, 47157, 47163};
+        uint32 const spells[] = {0, 87857, 87858};
+        Position positions[] = {
+            {-6640.0f, -3103.0f, 340.1f, 3.75f},
+            {-6652.0f, -3104.0f, 341.0f, 0.7f},
+            {-6654.0f, -3107.0f, 341.0f, 0.55f}
+        };
+        for (size_t i = 0; i < std::size(entries); ++i)
+        {
+            if (!PlaceOnGround(player, positions[i]))
+                return false;
+            auto actor = Summon(player, entries[i], positions[i], spells[i], i == 0 ? ActorProperties : 719);
+            if (!actor)
+                return false;
+            _finale[i] = actor->GetGUID();
+        }
+        return true;
+    }
+
+    bool HasFinale() const
+    {
+        for (auto guid : _finale)
+        {
+            auto actor = me->GetMap()->GetCreature(guid);
+            if (!actor || !actor->IsAlive() || !SameStory(*me, *actor) || !me->IsWithinDistInMap(actor, 36.0f))
+                return false;
+        }
+        return true;
+    }
+
+    void RemoveActor(ObjectGuid guid)
+    {
+        if (!guid.IsEmpty())
+            if (auto actor = me->GetMap()->GetCreature(guid); actor && SameStory(*me, *actor))
+                actor->ToTempSummon()->UnSummon();
+    }
+
+    ObjectGuid _admirers[std::size(Admirers)], _finale[3];
+    uint32 _lifetime = Lifetime, _stageTime = 0, _creditSpell = 0;
+    uint8 _chosen = 0;
+    Stage _stage = Stage::Choice;
+    bool _interrupted = false;
+};
+
+npc_badlands_martek_hog* MartekScene(Unit* actor)
+{
+    return actor && actor->GetEntry() == Hog && actor->ToCreature() ?
+        CAST_AI(npc_badlands_martek_hog, actor->ToCreature()->AI()) : nullptr;
+}
+
+npc_badlands_martek_hog* MartekScene(Player& player)
+{
+    for (auto guid : *player.GetSummonList(Hog))
+        if (auto hog = player.GetMap()->GetCreature(guid); hog && !hog->IsDespawn() && !hog->IsQuestObjectExpired())
+            if (auto scene = MartekScene(hog))
+                return scene;
+    return nullptr;
+}
+
+class npc_badlands_martek_storyteller : public CreatureScript
+{
+public:
+    npc_badlands_martek_storyteller() : CreatureScript("npc_badlands_martek_storyteller") { }
+
+    bool OnQuestAccept(Player* player, Creature* giver, Quest const* quest) override
+    {
+        if (quest->Id == MartekQuest)
+            Begin(*player, *giver);
+        return false;
+    }
+
+    bool OnGossipHello(Player* player, Creature* giver) override
+    {
+        if (!IsMartek(*giver) || !ActiveStory(*player, MartekQuest) || MartekScene(*player))
+            return false;
+        auto line = sBroadcastTextStore.LookupEntry(47242);
+        if (!line)
+            return false;
+        player->PlayerTalkClass->ClearMenus();
+        player->PrepareQuestMenu(giver->GetGUID());
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, DB2Manager::GetBroadcastTextValue(line, player->GetSession()->GetSessionDbLocaleIndex()),
+            GOSSIP_SENDER_MAIN, RestartStory);
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(giver), giver->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* giver, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || action != RestartStory || !IsMartek(*giver))
+            return false;
+        player->CLOSE_GOSSIP_MENU();
+        Begin(*player, *giver);
+        return true;
+    }
+
+private:
+    static bool IsMartek(Creature const& giver)
+    {
+        return giver.GetEntry() == Martek && giver.GetDBTableGUIDLow() == MartekSpawn && giver.GetMapId() == 0;
+    }
+
+    static void Begin(Player& player, Creature const& giver)
+    {
+        if (!IsMartek(giver) || !ActiveStory(player, MartekQuest) || !giver.IsWithinDistInMap(&player, INTERACTION_DISTANCE) ||
+            player.HasAura(MartekAura) || MartekScene(player) || player.GetVehicleBase() || player.IsBeingTeleported())
+            return;
+        auto properties = sSummonPropertiesStore.LookupEntry(VehicleProperties);
+        if (!properties || !sSummonPropertiesStore.LookupEntry(492) || !sSummonPropertiesStore.LookupEntry(719) ||
+            !sSummonPropertiesStore.LookupEntry(ActorProperties))
+            return;
+        player.AddAura(MartekAura, &player);
+        if (!player.HasAura(MartekAura))
+            return;
+        Position start = HogStart;
+        auto hog = PlaceOnGround(player, start) ? player.GetMap()->SummonCreature(Hog, start, properties,
+            Lifetime, &player, ObjectGuid::Empty, MartekAura, 0, player.GetGUID()) : nullptr;
+        auto scene = MartekScene(hog);
+        if (!scene || !hog->GetVehicleKit() || !hog->HasQuestObjectScope())
+        {
+            TC_LOG_WARN("scripts", "Martek's tale could not publish his scoped hog");
+            if (hog)
+                hog->UnSummon();
+            RestoreStorytellers(player, Hog, MartekAura, MartekReturn);
+            return;
+        }
+        hog->setActive(true);
+        hog->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        hog->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+        if (!scene->PublishAdmirers(player))
+        {
+            TC_LOG_WARN("scripts", "Martek's tale could not publish the four original admirers");
+            scene->Finish(&player);
+        }
+    }
+};
+
+class npc_badlands_martek_admirer : public CreatureScript
+{
+public:
+    npc_badlands_martek_admirer() : CreatureScript("npc_badlands_martek_admirer") { }
+
+    bool OnGossipHello(Player* player, Creature* actor) override
+    {
+        auto scene = MartekScene(*player);
+        if (!scene || !scene->CanChoose(*player, *actor))
+            return true;
+        auto line = sBroadcastTextStore.LookupEntry(47188);
+        if (!line)
+            return true;
+        player->PlayerTalkClass->ClearMenus();
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, DB2Manager::GetBroadcastTextValue(line, player->GetSession()->GetSessionDbLocaleIndex()),
+            GOSSIP_SENDER_MAIN, ChooseAdmirer);
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(actor), actor->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* actor, uint32 sender, uint32 action) override
+    {
+        if (sender == GOSSIP_SENDER_MAIN && action == ChooseAdmirer)
+            if (auto scene = MartekScene(*player); scene && scene->CanChoose(*player, *actor))
+            {
+                player->CLOSE_GOSSIP_MENU();
+                scene->Choose(*player, *actor);
+            }
+        return true;
+    }
+};
+
+class spell_badlands_marteks_tale : public SpellScript
+{
+    PrepareSpellScript(spell_badlands_marteks_tale);
+
+    void SelectHog(WorldObject*& target)
+    {
+        auto scene = target ? MartekScene(target->ToUnit()) : nullptr;
+        if (!scene || !scene->HasSelected(GetCaster(), m_scriptSpellId))
+            target = nullptr;
+    }
+
+    SpellCastResult CheckBoost()
+    {
+        auto scene = MartekScene(GetCaster());
+        return scene && scene->CanBoost() ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Credit(SpellEffIndex effect)
+    {
+        auto scene = MartekScene(GetCaster());
+        auto player = GetHitPlayer();
+        bool const eligible = scene && scene->CanCredit(player, m_scriptSpellId);
+        if (!eligible || m_scriptSpellId == Admirers[3].Credit)
+            PreventHitDefaultEffect(effect);
+        if (eligible && m_scriptSpellId == Admirers[3].Credit)
+            player->KilledMonsterCredit(AdmirerCredit);
+    }
+
+    void Register() override
+    {
+        switch (m_scriptSpellId)
+        {
+            case 87830: case 87847: case 87848: case 87849:
+                OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_badlands_marteks_tale::SelectHog, EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
+                break;
+            case HogBoost:
+                OnCheckCast += SpellCheckCastFn(spell_badlands_marteks_tale::CheckBoost);
+                break;
+            case 87879:
+                OnEffectHitTarget += SpellEffectFn(spell_badlands_marteks_tale::Credit, EFFECT_1, SPELL_EFFECT_KILL_CREDIT2);
+                break;
+            case 87876: case 87877: case 87878: case CanyonWhisper: case PillarWhisper: case FinaleWhisper:
+                OnEffectHitTarget += SpellEffectFn(spell_badlands_marteks_tale::Credit, EFFECT_1, SPELL_EFFECT_KILL_CREDIT);
+                break;
+        }
+    }
+};
+
 class player_badlands_story_recovery : public PlayerScript
 {
 public:
@@ -861,10 +1309,19 @@ public:
             player->RemoveAurasDueToSpell(SummonSun);
             RestoreStorytellers(*player, LucienVehicle, LucienAura, LucienReturn);
         }
+        if (player->HasAura(MartekAura))
+            RestoreStorytellers(*player, Hog, MartekAura, MartekReturn);
     }
 
     void OnBeforeLogout(Player* player) override
     {
+        if (player->HasAura(MartekAura))
+        {
+            if (auto scene = MartekScene(*player))
+                scene->Finish(player);
+            else
+                RestoreStorytellers(*player, Hog, MartekAura, MartekReturn);
+        }
         if (player->HasAura(LucienAura))
         {
             if (auto scene = LucienScene(player->GetVehicleBase()))
@@ -894,5 +1351,9 @@ void AddSC_badlands()
     RegisterCreatureAI(npc_badlands_lucien_vehicle);
     new go_badlands_luciens_sun();
     RegisterSpellScript(spell_badlands_luciens_tale);
+    new npc_badlands_martek_storyteller();
+    new npc_badlands_martek_admirer();
+    RegisterCreatureAI(npc_badlands_martek_hog);
+    RegisterSpellScript(spell_badlands_marteks_tale);
     new player_badlands_story_recovery();
 }
