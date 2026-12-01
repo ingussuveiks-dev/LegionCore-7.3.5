@@ -16,8 +16,13 @@
  */
 
 #include "blackrock_depths.h"
+#include "CombatAI.h"
+#include "Item.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
+#include "Spell.h"
+#include "SpellScript.h"
+#include "TemporarySummon.h"
 
 //go_shadowforge_brazier
 class go_shadowforge_brazier : public GameObjectScript
@@ -1345,6 +1350,119 @@ public:
     };
 };
 
+namespace
+{
+constexpr uint32 FireguardMap = 230, AllianceFireguards = 28401, HordeFireguards = 28465;
+constexpr uint32 FreedomTotem = 64312, FreeFireguard = 90292, FireguardEssence = 48516, FireguardEssenceProperties = 64;
+
+struct npc_blackrock_fireguard_corpse : AggressorAI
+{
+    explicit npc_blackrock_fireguard_corpse(Creature* creature) : AggressorAI(creature) { }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType type) override
+    {
+        AggressorAI::DamageTakenAfterScaling(attacker, damage, type);
+        if (damage && IsOriginal() && !me->hasLootRecipient() && attacker && !attacker->IsPlayer() && attacker->IsControlledByPlayer())
+            if (Player* owner = attacker->GetCharmerOrOwnerPlayerOrPlayerItself())
+                me->SetLootRecipient(owner);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        EssenceFreed = false;
+        AggressorAI::JustDied(killer);
+    }
+
+    bool IsOriginal() const { return me->GetDBTableGUIDLow() && me->GetMapId() == FireguardMap; }
+    bool EssenceFreed = false;
+};
+
+class spell_blackrock_free_fireguard : public SpellScript
+{
+    PrepareSpellScript(spell_blackrock_free_fireguard);
+
+    bool Validate(SpellInfo const* info) override
+    {
+        auto summon = info->GetEffect(EFFECT_1);
+        auto credit = info->GetEffect(EFFECT_2);
+        return info->Id == FreeFireguard && summon && summon->Effect == SPELL_EFFECT_SUMMON &&
+            summon->MiscValue == FireguardEssence && summon->MiscValueB == FireguardEssenceProperties &&
+            credit && credit->Effect == SPELL_EFFECT_KILL_CREDIT2 && credit->MiscValue == FireguardEssence &&
+            sSummonPropertiesStore.LookupEntry(FireguardEssenceProperties);
+    }
+
+    Creature* EligibleCorpse(Player const& player)
+    {
+        Unit* target = GetExplTargetUnit();
+        Creature* corpse = target ? target->ToCreature() : nullptr;
+        if (!corpse || corpse->getDeathState() != CORPSE || !corpse->IsInMap(&player) || !corpse->InSamePhase(&player) ||
+            !corpse->hasLootRecipient() || !corpse->isTappedBy(&player))
+            return nullptr;
+
+        auto source = CAST_AI(npc_blackrock_fireguard_corpse, corpse->AI());
+        return source && source->IsOriginal() && !source->EssenceFreed ? corpse : nullptr;
+    }
+
+    SpellCastResult CheckRelease()
+    {
+        Player const* player = GetCaster()->ToPlayer();
+        Item const* totem = GetCastItem();
+        if (!player || !player->IsAlive() || player->IsSpectator() || !totem || totem->GetEntry() != FreedomTotem ||
+            !Player::IsInventoryPos(totem->GetBagSlot(), totem->GetSlot()))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        auto active = [player](uint32 quest)
+        {
+            return player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player->FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE;
+        };
+        if (!active(AllianceFireguards) && !active(HordeFireguards))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        return EligibleCorpse(*player) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void PublishEssence(SpellEffIndex effect)
+    {
+        PreventHitDefaultEffect(effect);
+        if (!GetHitDest() || CheckRelease() != SPELL_CAST_OK)
+            return;
+
+        Player* player = GetCaster()->ToPlayer();
+        Creature* corpse = EligibleCorpse(*player);
+        int32 duration = GetSpellInfo()->GetDuration(player->GetMap()->GetDifficultyID());
+        if (duration <= 0)
+            return;
+
+        if (auto* essence = player->SummonCreature(FireguardEssence, *GetHitDest(), corpse->GetGUID(), TEMPSUMMON_TIMED_DESPAWN,
+            uint32(duration), FreeFireguard, sSummonPropertiesStore.LookupEntry(FireguardEssenceProperties)))
+        {
+            Essence = essence->GetGUID();
+            GetSpell()->ExecuteLogEffectSummonObject(effect, essence);
+        }
+    }
+
+    void CreditEssence(SpellEffIndex effect)
+    {
+        PreventHitDefaultEffect(effect);
+        if (!Essence || GetHitUnit() != GetCaster() || CheckRelease() != SPELL_CAST_OK)
+            return;
+
+        Player* player = GetCaster()->ToPlayer();
+        Creature* corpse = EligibleCorpse(*player);
+        CAST_AI(npc_blackrock_fireguard_corpse, corpse->AI())->EssenceFreed = true;
+        // Effect 134 uses the player as its reward source. A creature source takes the talk-credit path first.
+        player->RewardPlayerAndGroupAtEvent(FireguardEssence, player);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_blackrock_free_fireguard::CheckRelease);
+        OnEffectHit += SpellEffectFn(spell_blackrock_free_fireguard::PublishEssence, EFFECT_1, SPELL_EFFECT_SUMMON);
+        OnEffectHitTarget += SpellEffectFn(spell_blackrock_free_fireguard::CreditEssence, EFFECT_2, SPELL_EFFECT_KILL_CREDIT2);
+    }
+
+    ObjectGuid Essence;
+};
+}
+
 void AddSC_blackrock_depths()
 {
     new go_shadowforge_brazier();
@@ -1355,6 +1473,8 @@ void AddSC_blackrock_depths()
     new npc_lokhtos_darkbargainer();
     new npc_rocknot();
     new go_shadow_mechanism();
+    RegisterCreatureAI(npc_blackrock_fireguard_corpse);
+    RegisterSpellScript(spell_blackrock_free_fireguard);
     // Fix us
     /*new npc_dughal_stormwing();
       new npc_tobias_seecher();
