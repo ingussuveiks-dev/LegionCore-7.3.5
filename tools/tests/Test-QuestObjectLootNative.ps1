@@ -22,6 +22,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$RetiredQuestPrerequisites,[switch]$RetiredQuestPrerequisitesBaseline,
       [switch]$ArathiAssaultQuests,
       [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
+      [switch]$TarasTarScraper,[switch]$TarasTarScraperBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -143,6 +144,8 @@ if($RetiredQuestPrerequisites -and $RetiredQuestPrerequisitesBaseline){throw 'Se
 if($ArathiAssaultQuests){++$scopedProbes}
 if($UnGoroBadlandsCollections -or $UnGoroBadlandsCollectionsBaseline){++$scopedProbes}
 if($UnGoroBadlandsCollections -and $UnGoroBadlandsCollectionsBaseline){throw 'Select original or repaired supply collections'}
+if($TarasTarScraper -or $TarasTarScraperBaseline){++$scopedProbes}
+if($TarasTarScraper -and $TarasTarScraperBaseline){throw 'Select original or repaired tara scraper'}
 if($OrgrimmarGatekeeper){++$scopedProbes}
 if($HandMeDowns){++$scopedProbes}
 if($WingsOfSteel){++$scopedProbes}
@@ -1040,6 +1043,10 @@ if($AgamandExtraction){
  $probeSource = "$PSScriptRoot/AgamandExtractionNative.cpp"
  [IO.File]::WriteAllText("$out/NativeAgamandQuest.inc",$query+' " WHERE ID=25006"')
 }
+if($TarasTarScraper -or $TarasTarScraperBaseline){
+ $probeSource = "$PSScriptRoot/TarasTarScraperNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeTarasTarScraper.inc",$query+' " WHERE ID IN(24699,24737) ORDER BY ID"')
+}
 if($BloodpetalSeed){
  $probeSource = "$PSScriptRoot/BloodpetalSeedNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBloodpetalSeedQuest.inc",$query+' " WHERE ID=24686"')
@@ -1856,6 +1863,7 @@ if($DesolaceVortexBaseline){$config+="`r`nNativeDesolaceVortex.Baseline = 1"}
 if($StratholmeWeaponPlansBaseline){$config+="`r`nNativeStratholmeWeaponPlans.Baseline = 1"}
 if($RetiredQuestPrerequisitesBaseline){$config+="`r`nNativeRetiredQuestPrerequisites.Baseline = 1"}
 if($UnGoroBadlandsCollectionsBaseline){$config+="`r`nNativeUnGoroBadlandsCollections.Baseline = 1"}
+if($TarasTarScraperBaseline){$config+="`r`nNativeTarasTarScraper.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}

@@ -3636,6 +3636,12 @@ void SpellMgr::LoadSpellCustomAttr()
         spellInfo->Effects[EFFECT_0]->MiscValue = LOCKTYPE_OPEN_KNEELING;
     });
 
+    // Both of Tara's scrapers explicitly target the corpse of a tar elemental.
+    ApplySpellFix({71969, 71978}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->GetMisc()->MiscData.Attributes[2] |= SPELL_ATTR2_CAN_TARGET_DEAD;
+    });
+
     // Ancient Rubble is the placed game object used by Shatter Rubble.
     ApplySpellFix({68182}, [](SpellInfo* spellInfo)
     {
