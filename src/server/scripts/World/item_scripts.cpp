@@ -35,6 +35,7 @@ EndContentData */
 #include "Spell.h"
 #include "Challenge.h"
 #include "ChallengeMgr.h"
+#include "UnfitForDeath.h"
 
 /*#####
 # item_only_for_flight
@@ -218,65 +219,53 @@ public:
 # item_pile_fake_furs
 #####*/
 
-enum ePileFakeFur
-{
-    GO_CARIBOU_TRAP_1                                      = 187982,
-    GO_CARIBOU_TRAP_2                                      = 187995,
-    GO_CARIBOU_TRAP_3                                      = 187996,
-    GO_CARIBOU_TRAP_4                                      = 187997,
-    GO_CARIBOU_TRAP_5                                      = 187998,
-    GO_CARIBOU_TRAP_6                                      = 187999,
-    GO_CARIBOU_TRAP_7                                      = 188000,
-    GO_CARIBOU_TRAP_8                                      = 188001,
-    GO_CARIBOU_TRAP_9                                      = 188002,
-    GO_CARIBOU_TRAP_10                                     = 188003,
-    GO_CARIBOU_TRAP_11                                     = 188004,
-    GO_CARIBOU_TRAP_12                                     = 188005,
-    GO_CARIBOU_TRAP_13                                     = 188006,
-    GO_CARIBOU_TRAP_14                                     = 188007,
-    GO_CARIBOU_TRAP_15                                     = 188008,
-    GO_HIGH_QUALITY_FUR                                    = 187983,
-    NPC_NESINGWARY_TRAPPER                                 = 25835
-};
-
-#define CaribouTrapsNum 15
-const uint32 CaribouTraps[CaribouTrapsNum] =
-{
-    GO_CARIBOU_TRAP_1, GO_CARIBOU_TRAP_2, GO_CARIBOU_TRAP_3, GO_CARIBOU_TRAP_4, GO_CARIBOU_TRAP_5,
-    GO_CARIBOU_TRAP_6, GO_CARIBOU_TRAP_7, GO_CARIBOU_TRAP_8, GO_CARIBOU_TRAP_9, GO_CARIBOU_TRAP_10,
-    GO_CARIBOU_TRAP_11, GO_CARIBOU_TRAP_12, GO_CARIBOU_TRAP_13, GO_CARIBOU_TRAP_14, GO_CARIBOU_TRAP_15,
-};
-
 class item_pile_fake_furs : public ItemScript
 {
 public:
     item_pile_fake_furs() : ItemScript("item_pile_fake_furs") { }
 
-    bool OnUse(Player* player, Item* /*item*/, SpellCastTargets const & /*targets*/) override
+    bool OnUse(Player* player, Item* item, SpellCastTargets const& /*targets*/) override
     {
-        GameObject* go = NULL;
-        for (uint8 i = 0; i < CaribouTrapsNum; ++i)
-        {
-            go = player->FindNearestGameObject(CaribouTraps[i], 5.0f);
-            if (go)
-                break;
-        }
-
-        if (!go)
+        using namespace UnfitForDeath;
+        if (!player->IsAlive() || player->GetMapId() != MapId || player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE)
             return false;
 
-        if (go->FindNearestCreature(NPC_NESINGWARY_TRAPPER, 10.0f, true) || go->FindNearestCreature(NPC_NESINGWARY_TRAPPER, 10.0f, false) || go->FindNearestGameObject(GO_HIGH_QUALITY_FUR, 2.0f))
+        GameObject* trap = nullptr;
+        float distance = 5.0f;
+        for (uint32 entry : TrapEntries)
+        {
+            auto candidate = player->FindNearestGameObject(entry, distance);
+            if (!candidate || !candidate->GetDBTableGUIDLow() || !candidate->isSpawned() || !player->InSamePhase(candidate))
+                continue;
+            distance = player->GetDistance(candidate);
+            trap = candidate;
+        }
+
+        if (!trap)
+            return false;
+
+        if (trap->GetGoState() != GO_STATE_READY || trap->FindNearestGameObject(Bait, 2.0f))
+        {
+            player->SendEquipError(EQUIP_ERR_CLIENT_LOCKED_OUT, item, nullptr);
             return true;
+        }
 
         float x, y, z;
-        go->GetClosePoint(x, y, z, go->GetObjectSize() / 3, 7.0f);
-        go->SummonGameObject(GO_HIGH_QUALITY_FUR, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ(), 0, 0, 0, 0, 0, 1000);
-        if (TempSummon* summon = player->SummonCreature(NPC_NESINGWARY_TRAPPER, x, y, z, go->GetOrientation(), TEMPSUMMON_DEAD_DESPAWN, 1000))
+        trap->GetClosePoint(x, y, z, trap->GetObjectSize() / 3, 7.0f);
+        auto bait = trap->SummonGameObject(Bait, trap->GetPositionX(), trap->GetPositionY(), trap->GetPositionZ(), 0, 0, 0, 0, 1, 30);
+        auto hunter = bait ? player->SummonCreature(Hunter, x, y, z, trap->GetOrientation(), TEMPSUMMON_TIMED_OR_DEAD_DESPAWN,
+            AttemptDuration + 5000) : nullptr;
+        if (!hunter || !hunter->AI())
         {
-            summon->SetVisible(false);
-            summon->SetReactState(REACT_PASSIVE);
-            summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+            if (bait)
+                bait->Delete();
+            if (hunter)
+                hunter->UnSummon();
+            player->SendEquipError(EQUIP_ERR_CLIENT_LOCKED_OUT, item, nullptr);
+            return true;
         }
+        hunter->AI()->SetGUID(trap->GetGUID(), TrapGuid);
+        hunter->AI()->SetGUID(bait->GetGUID(), BaitGuid);
         return false;
     }
 };

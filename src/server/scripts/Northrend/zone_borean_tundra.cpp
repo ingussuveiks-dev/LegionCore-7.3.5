@@ -41,6 +41,8 @@ EndContentData */
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedFollowerAI.h"
+#include "QuestObjectScope.h"
+#include "UnfitForDeath.h"
 
 /*######
 ## npc_sinkhole_kill_credit
@@ -545,37 +547,6 @@ public:
 ## npc_nesingwary_trapper
 ######*/
 
-enum eNesingwaryTrapper
-{
-    GO_HIGH_QUALITY_FUR = 187983,
-
-    GO_CARIBOU_TRAP_1   = 187982,
-    GO_CARIBOU_TRAP_2   = 187995,
-    GO_CARIBOU_TRAP_3   = 187996,
-    GO_CARIBOU_TRAP_4   = 187997,
-    GO_CARIBOU_TRAP_5   = 187998,
-    GO_CARIBOU_TRAP_6   = 187999,
-    GO_CARIBOU_TRAP_7   = 188000,
-    GO_CARIBOU_TRAP_8   = 188001,
-    GO_CARIBOU_TRAP_9   = 188002,
-    GO_CARIBOU_TRAP_10  = 188003,
-    GO_CARIBOU_TRAP_11  = 188004,
-    GO_CARIBOU_TRAP_12  = 188005,
-    GO_CARIBOU_TRAP_13  = 188006,
-    GO_CARIBOU_TRAP_14  = 188007,
-    GO_CARIBOU_TRAP_15  = 188008,
-
-    SPELL_TRAPPED       = 46104,
-};
-
-#define CaribouTrapsNum 15
-const uint32 CaribouTraps[CaribouTrapsNum] =
-{
-    GO_CARIBOU_TRAP_1, GO_CARIBOU_TRAP_2, GO_CARIBOU_TRAP_3, GO_CARIBOU_TRAP_4, GO_CARIBOU_TRAP_5,
-    GO_CARIBOU_TRAP_6, GO_CARIBOU_TRAP_7, GO_CARIBOU_TRAP_8, GO_CARIBOU_TRAP_9, GO_CARIBOU_TRAP_10,
-    GO_CARIBOU_TRAP_11, GO_CARIBOU_TRAP_12, GO_CARIBOU_TRAP_13, GO_CARIBOU_TRAP_14, GO_CARIBOU_TRAP_15,
-};
-
 class npc_nesingwary_trapper : public CreatureScript
 {
 public:
@@ -585,99 +556,159 @@ public:
     {
         npc_nesingwary_trapperAI(Creature* creature) : ScriptedAI(creature) { creature->SetVisible(false); }
 
-        ObjectGuid go_caribouGUID;
-        uint8  Phase;
-        uint32 uiPhaseTimer;
+        void IsSummonedBy(Unit* summoner) override
+        {
+            if (auto owner = summoner->ToPlayer())
+                _attempt = owner->GetQuestCancellationReceipt(UnfitForDeath::QuestId);
+            me->SetReactState(REACT_PASSIVE);
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+        }
+
+        void SetGUID(ObjectGuid const& guid, int32 id) override
+        {
+            if (id == UnfitForDeath::TrapGuid)
+                _trap = guid;
+            if (id == UnfitForDeath::BaitGuid)
+                _bait = guid;
+        }
+
+        void EnterCombat(Unit*) override {}
+        void MoveInLineOfSight(Unit*) override {}
 
         void Reset() override
         {
-            me->SetVisible(false);
-            uiPhaseTimer = 2500;
-            Phase = 1;
-            go_caribouGUID.Clear();
+            if (_attempt)
+                Abort();
         }
 
-        void EnterCombat(Unit* /*who*/) override {}
-        void MoveInLineOfSight(Unit* /*who*/) override {}
-
-        void JustDied(Unit* /*killer*/) override
+        void MovementInform(uint32 type, uint32 id) override
         {
-            if (GameObject* go_caribou = me->GetMap()->GetGameObject(go_caribouGUID))
-                go_caribou->SetLootState(GO_JUST_DEACTIVATED);
+            if (_stage == Stage::Approach && type == POINT_MOTION_TYPE && id == UnfitForDeath::WalkToBait)
+                if (auto bait = me->GetMap()->GetGameObject(_bait))
+                    _arrived = me->IsWithinDistInMap(bait, 2.0f);
+        }
 
-            if (TempSummon* summon = me->ToTempSummon())
-                if (summon->isSummon())
-                    if (Unit* temp = summon->GetSummoner())
-                        if (temp->GetTypeId() == TYPEID_PLAYER)
-                            CAST_PLR(temp)->KilledMonsterCredit(me->GetEntry(), ObjectGuid::Empty);
-
-            if (GameObject* go_caribou = me->GetMap()->GetGameObject(go_caribouGUID))
-                go_caribou->SetGoState(GO_STATE_READY);
+        void JustDied(Unit* killer) override
+        {
+            Player* owner = _stage == Stage::Triggered && killer == me ? ActiveOwner() : nullptr;
+            Cleanup();
+            if (owner)
+                owner->KilledMonsterCredit(UnfitForDeath::Hunter, me->GetGUID());
         }
 
         void UpdateAI(uint32 diff) override
         {
-            if (uiPhaseTimer <= diff)
+            using namespace UnfitForDeath;
+            GameObject* trap = me->GetMap()->GetGameObject(_trap);
+            GameObject* bait = me->GetMap()->GetGameObject(_bait);
+            if (_life <= diff || !ActiveOwner() || !trap || !trap->isSpawned() || (!_armed && !bait))
             {
-                switch (Phase)
-                {
-                    case 1:
-                        me->SetVisible(true);
-                        uiPhaseTimer = 2000;
-                        Phase = 2;
-                        break;
-                    case 2:
-                        if (GameObject* go_fur = me->FindNearestGameObject(GO_HIGH_QUALITY_FUR, 11.0f))
-                            me->GetMotionMaster()->MovePoint(0, go_fur->GetPositionX(), go_fur->GetPositionY(), go_fur->GetPositionZ());
-                        uiPhaseTimer = 1500;
-                        Phase = 3;
-                        break;
-                    case 3:
-                        uiPhaseTimer = 2000;
-                        Phase = 4;
-                        break;
-                    case 4:
-                        me->HandleEmoteCommand(EMOTE_ONESHOT_LOOT);
-                        uiPhaseTimer = 1000;
-                        Phase = 5;
-                        break;
-                    case 5:
-                        me->HandleEmoteCommand(EMOTE_ONESHOT_NONE);
-                        uiPhaseTimer = 500;
-                        Phase = 6;
-                        break;
-                    case 6:
-                        if (GameObject* go_fur = me->FindNearestGameObject(GO_HIGH_QUALITY_FUR, 11.0f))
-                            go_fur->Delete();
-                        uiPhaseTimer = 500;
-                        Phase = 7;
-                        break;
-                    case 7:
+                Abort();
+                return;
+            }
+            _life -= diff;
+            if (_timer > diff)
+            {
+                _timer -= diff;
+                return;
+            }
+            _timer = 0;
+
+            switch (_stage)
+            {
+                case Stage::Hidden:
+                    me->SetVisible(true);
+                    _stage = Stage::Reveal;
+                    _timer = 2000;
+                    break;
+                case Stage::Reveal:
+                    _stage = Stage::Approach;
+                    _timer = 3500;
+                    me->GetMotionMaster()->MovePoint(WalkToBait, bait->GetPositionX(), bait->GetPositionY(), bait->GetPositionZ());
+                    break;
+                case Stage::Approach:
+                    if (_arrived && me->IsWithinDistInMap(bait, 2.0f))
                     {
-                        GameObject* go_caribou = NULL;
-                        for (uint8 i = 0; i < CaribouTrapsNum; ++i)
-                        {
-                            go_caribou = me->FindNearestGameObject(CaribouTraps[i], 5.0f);
-                            if (go_caribou)
-                            {
-                                go_caribou->SetGoState(GO_STATE_ACTIVE);
-                                go_caribouGUID = go_caribou->GetGUID();
-                                break;
-                            }
-                        }
-                        Phase = 8;
-                        uiPhaseTimer = 1000;
+                        me->HandleEmoteCommand(EMOTE_ONESHOT_LOOT);
+                        _stage = Stage::Loot;
+                        _timer = 1000;
                     }
                     break;
-                    case 8:
-                        DoCast(me, SPELL_TRAPPED, true);
-                        Phase = 0;
-                        break;
-                }
+                case Stage::Loot:
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_NONE);
+                    _stage = Stage::Arm;
+                    _timer = 1000;
+                    break;
+                case Stage::Arm:
+                    if (!me->IsWithinDistInMap(bait, 2.0f) || trap->GetGoState() != GO_STATE_READY)
+                    {
+                        Abort();
+                        return;
+                    }
+                    trap->SetGoState(GO_STATE_ACTIVE);
+                    _armed = true;
+                    bait->Delete();
+                    _bait.Clear();
+                    _stage = Stage::Caught;
+                    _timer = 1000;
+                    break;
+                case Stage::Caught:
+                    if (trap->GetGoState() != GO_STATE_ACTIVE || !me->IsWithinDistInMap(trap, 2.0f))
+                    {
+                        Abort();
+                        return;
+                    }
+                    _stage = Stage::Triggered;
+                    DoCast(me, Trapped, true);
+                    break;
+                case Stage::Triggered:
+                    Abort();
+                    break;
             }
-            else
-                uiPhaseTimer -= diff;
         }
+
+    private:
+        enum class Stage { Hidden, Reveal, Approach, Loot, Arm, Caught, Triggered };
+
+        Player* ActiveOwner() const
+        {
+            if (!_attempt || _attempt->load(std::memory_order_acquire))
+                return nullptr;
+            auto summon = me->ToTempSummon();
+            auto owner = summon ? summon->GetSummoner() : nullptr;
+            auto player = owner ? owner->ToPlayer() : nullptr;
+            if (!player || !player->IsInWorld() || player->GetMap() != me->GetMap() || !player->InSamePhase(me) ||
+                player->GetQuestStatus(UnfitForDeath::QuestId) != QUEST_STATUS_INCOMPLETE ||
+                player->GetQuestCancellationReceipt(UnfitForDeath::QuestId) != _attempt)
+                return nullptr;
+            return player;
+        }
+
+        void Cleanup()
+        {
+            if (auto bait = me->GetMap()->GetGameObject(_bait))
+                bait->Delete();
+            if (_armed)
+                if (auto trap = me->GetMap()->GetGameObject(_trap))
+                    trap->SetGoState(GO_STATE_READY);
+            _bait.Clear();
+            _armed = false;
+            _attempt.reset();
+        }
+
+        void Abort()
+        {
+            Cleanup();
+            me->DespawnOrUnsummon();
+        }
+
+        ObjectGuid _trap, _bait;
+        std::shared_ptr<QuestCancellationReceipt const> _attempt;
+        Stage _stage = Stage::Hidden;
+        uint32 _timer = 2500;
+        uint32 _life = UnfitForDeath::AttemptDuration;
+        bool _armed = false;
+        bool _arrived = false;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

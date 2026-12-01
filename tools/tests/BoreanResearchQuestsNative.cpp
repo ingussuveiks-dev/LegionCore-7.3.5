@@ -5,13 +5,17 @@
 #include "GameObjectPackets.h"
 #include "LootPackets.h"
 #include "ScriptsData.h"
+#include "SpellPackets.h"
+
+void AddSC_borean_tundra();
+void AddSC_item_scripts();
 
 struct BoreanQueueTag { using Type = void (Map::*)(); friend Type Access(BoreanQueueTag); };
 template struct FixtureAccess<BoreanQueueTag, &Map::ScriptsProcess>;
 
 namespace
 {
-constexpr uint32 BoreanMap = 571;
+constexpr uint32 BoreanMap = 571, Unfit = 11865, Furs = 35127, Bait = 187983, Trapper = 25835;
 constexpr uint32 Research = 27995, Head = 35486, Mechazod = 25834;
 
 struct ResearchRoute
@@ -33,7 +37,7 @@ void LoadBorean()
     auto quests = WorldDatabase.Query(
 #include "NativeBoreanResearchQuests.inc"
     );
-    Require(quests && quests->GetRowCount() == 4, "Missing original Borean quest templates");
+    Require(quests && quests->GetRowCount() == 7, "Missing original Borean quest templates");
     auto& indexed = sQuestDataStore->*Access(QuestVectorTag{});
     indexed.resize(Horde.Quest + 1);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(indexed.size());
@@ -51,11 +55,11 @@ void LoadBorean()
             if (quest->PrevQuestID)
                 quest->prevQuests.push_back(quest->PrevQuestID);
         }
-        if (quest->Id != Alliance.Quest && quest->Id != Horde.Quest)
+        if (quest->Id != Unfit && quest->Id != Alliance.Quest && quest->Id != Horde.Quest)
             continue;
         auto objectives = WorldDatabase.PQuery("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
             "FROM quest_objectives WHERE QuestID=%u ORDER BY StorageIndex", quest->Id);
-        Require(objectives && objectives->GetRowCount() == 2, "Missing original objectives");
+        Require(objectives && objectives->GetRowCount() == (quest->Id == Unfit ? 1 : 2), "Missing original objectives");
         do
         {
             auto fields = objectives->Fetch();
@@ -67,13 +71,15 @@ void LoadBorean()
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(54433,62807,42107,74703)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=571 AND "
-        "guid IN(30142,30143)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(11798,11909)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(11798,11909)");
+        "guid IN(30142,30143,30770,30771,30772,30773,30775,30777,30779,30781,30783,30785,30787,30789,30791,30793,30795)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(11798,11865,11868,11909)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(11798,11865,11909)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE event_scripts AS SELECT * FROM legion_world.event_scripts WHERE id=17209");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=25834");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE item_script_names AS SELECT * FROM legion_world.item_script_names WHERE Id=35127");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemScriptNames();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadPageTexts();
@@ -83,6 +89,10 @@ void LoadBorean()
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sScriptDataStore->LoadEventScripts();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_borean_tundra();
+    AddSC_item_scripts();
+    sScriptMgr->SwapScriptContext(true);
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() == 4, "The original Gearmaster loot must load");
 }
 
@@ -322,6 +332,126 @@ void CheckResearch(ResearchRoute const& route, bool original)
     std::cout << "PASS " << route.Quest << " original admission, delayed group research, one Mechazod, native head loot and turn-in\n";
 }
 
+void UseFurs(LootPlayer& player)
+{
+    Item* item = player.GetItemByEntry(Furs);
+    Require(item && item->IsInWorld(), "Fake furs must be carried");
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.itemGUID = item->GetGUID();
+    use.bagIndex = item->GetBagSlot();
+    use.slot = item->GetSlot();
+    use.Cast.SpellID = 46085;
+    player.GetSession()->HandleUseItemOpcode(use);
+    auto spell = sSpellMgr->GetSpellInfo(46085);
+    Require(spell != nullptr, "The original furs use spell is required");
+    Tick(player, std::max(1500u, spell->CalcCastTime(&player) + 1000));
+}
+
+void CheckTraps(bool original)
+{
+    Map map(BoreanMap, 300, 0, DIFFICULTY_NONE);
+    auto& zaza = PlacedCreature(map, 25811, 74703);
+    LootPlayer player(Session(), map, Unfit, zaza.GetPosition());
+    InitializePlayer(player, RACE_ORC);
+    Accept(player, zaza, Unfit);
+    Require(player.GetQuestStatus(Unfit) == QUEST_STATUS_NONE, "A Mission Statement must precede Unfit for Death");
+    {
+        Require(player.AddItem(Furs, 1), "Could not seed a carried item without an accepted attempt");
+        auto& trap = PlacedObject(map, 30770);
+        MovePlayer(player, trap);
+        UseFurs(player);
+        auto actor = trap.FindNearestCreature(Trapper, 15.0f);
+        auto bait = trap.FindNearestGameObject(Bait, 3.0f);
+        if (original)
+        {
+            Require(actor && bait, "The original item must reproduce bait and a hunter without an accepted quest");
+            actor->DespawnOrUnsummon();
+            bait->Delete();
+            map.RemoveAllObjectsInRemoveList();
+            std::cout << "EXPECTED_BROKEN 11865 placed bait and spawned a hunter without an accepted quest\n";
+            return;
+        }
+        Require(!actor && !bait, "Fake furs spawned bait or a hunter without an accepted quest");
+        player.DestroyItemCount(Furs, 1, true);
+    }
+
+    player.SetRewardedQuest(11864);
+    Accept(player, zaza, Unfit);
+    Require(player.GetQuestStatus(Unfit) == QUEST_STATUS_INCOMPLETE && player.GetItemCount(Furs) == 1,
+        "Zaza must supply one original pile of furs");
+    UseFurs(player);
+    Require(!player.FindNearestCreature(Trapper, 20.0f), "Furs placed away from any trap spawned a hunter");
+
+    auto& firstTrap = PlacedObject(map, 30770);
+    MovePlayer(player, firstTrap);
+    UseFurs(player);
+    auto hunter = firstTrap.FindNearestCreature(Trapper, 15.0f);
+    auto bait = firstTrap.FindNearestGameObject(Bait, 3.0f);
+    Require(hunter && bait, "The first trap must reserve its actual bait");
+    ObjectGuid hunterGuid = hunter->GetGUID(), baitGuid = bait->GetGUID();
+    Abandon(player, Unfit);
+    Require(!player.HasItemCount(Furs), "Abandonment must remove the supplied furs");
+    Accept(player, zaza, Unfit);
+    hunter->Update(5000);
+    map.RemoveAllObjectsInRemoveList();
+    Require(!map.GetGameObject(baitGuid) && !map.GetCreature(hunterGuid) &&
+        firstTrap.GetGoState() == GO_STATE_READY && !player.GetQuestObjectiveData(Unfit, Trapper),
+        "A canceled attempt must release its exact bait and hunter and never credit the replacement attempt");
+
+    MovePlayer(player, firstTrap);
+    UseFurs(player);
+    hunter = firstTrap.FindNearestCreature(Trapper, 15.0f);
+    bait = firstTrap.FindNearestGameObject(Bait, 3.0f);
+    Require(hunter && bait, "Canceled trap could not be retried");
+    hunterGuid = hunter->GetGUID();
+    baitGuid = bait->GetGUID();
+    hunter->AddUnitState(UNIT_STATE_ROOT);
+    for (uint32 elapsed = 0; elapsed < 24500 && !hunter->IsDespawn(); elapsed += 100)
+    {
+        hunter->Update(100);
+        map.MoveAllCreaturesInMoveList();
+    }
+    map.RemoveAllObjectsInRemoveList();
+    Require(!map.GetGameObject(baitGuid) && !map.GetCreature(hunterGuid) &&
+        firstTrap.GetGoState() == GO_STATE_READY && !player.GetQuestObjectiveData(Unfit, Trapper),
+        "A hunter that cannot reach the bait must release the trap without credit");
+
+    uint32 count = 0;
+    for (uint32 spawn : {30770, 30771, 30772, 30773, 30775, 30777, 30779, 30781})
+    {
+        auto& trap = PlacedObject(map, spawn);
+        MovePlayer(player, trap);
+        UseFurs(player);
+        auto hunter = trap.FindNearestCreature(Trapper, 15.0f);
+        auto bait = trap.FindNearestGameObject(Bait, 3.0f);
+        std::cout << "CASE trap " << spawn << " hunter=" << bool(hunter) << " bait=" << bool(bait)
+            << " trapState=" << trap.GetGoState() << " distance=" << player.GetDistance(&trap)
+            << " itemInUse=" << player.GetItemByEntry(Furs)->IsInUse() << " catches=" << count << std::endl;
+        Require(hunter && bait && hunter->IsAlive(), "The real trap must attract one live hunter and publish bait");
+        Require(player.GetQuestObjectiveData(Unfit, Trapper) == count, "Placement advanced the counter before a catch");
+        UseFurs(player);
+        std::list<Creature*> hunters;
+        trap.GetAliveCreatureListWithEntryInGrid(hunters, Trapper, 16.0f);
+        Require(hunters.size() == 1, "Repeated item use created a second hunter");
+        ObjectGuid baitGuid = bait->GetGUID();
+        for (uint32 elapsed = 0; elapsed < 22500 && hunter->IsAlive(); elapsed += 100)
+        {
+            hunter->Update(100);
+            map.MoveAllCreaturesInMoveList();
+            GameTime::UpdateGameTimers();
+        }
+        Require(!hunter->IsAlive() && player.GetQuestObjectiveData(Unfit, Trapper) == ++count && trap.GetGoState() == GO_STATE_READY,
+            "The original hunter must reach and reset its own trap and credit it once");
+        map.RemoveAllObjectsInRemoveList();
+        Require(!map.GetGameObject(baitGuid), "The exact bait must be removed after the catch");
+    }
+    Require(player.GetQuestStatus(Unfit) == QUEST_STATUS_COMPLETE && !player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(11868), false),
+        "Eight catches must complete the quest while leaving the follow-up gated");
+    Reward(player, zaza, Unfit);
+    Require(!player.HasItemCount(Furs) && player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(11868), false),
+        "Zaza must remove the furs and unlock The Culler Cometh");
+    std::cout << "PASS 11865 original item-use packet, eight trap deaths, native turn-in and follow-up\n";
+}
 }
 
 int main(int argc, char** argv)
@@ -349,6 +479,7 @@ int main(int argc, char** argv)
         GameTime::UpdateGameTimers();
         LoadBorean();
         bool original = sConfigMgr->GetBoolDefault("NativeBoreanResearchQuests.Original", false);
+        CheckTraps(original);
         CheckResearch(Alliance, original);
         CheckResearch(Horde, original);
     }

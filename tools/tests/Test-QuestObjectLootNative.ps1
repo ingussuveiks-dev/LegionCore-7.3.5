@@ -1157,7 +1157,7 @@ if($HellfireTransformQuests -or $HellfireTransformQuestsBaseline){
 }
 if($BoreanResearchQuests -or $BoreanResearchQuestsBaseline){
  $probeSource = "$PSScriptRoot/BoreanResearchQuestsNative.cpp"
- [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11899,11909) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
 if($ArathiAssaultQuests){
