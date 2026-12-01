@@ -51,9 +51,11 @@
 #include "Language.h"
 #include "Log.h"
 #include "MapManager.h"
+#include "MarleyFlight.h"
 #include "PirateAccuracy.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "MoveSplineInitArgs.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -1955,6 +1957,20 @@ void Spell::EffectForceCast(SpellEffIndex effIndex)
     if (!spellInfo)
     {
         TC_LOG_ERROR("spells", "Spell::EffectForceCast of spell %u: triggering unknown spell id %i", m_spellInfo->Id, triggered_spell_id);
+        return;
+    }
+
+    if (m_spellInfo->Id == MarleyFlight::ForceBoard)
+    {
+        auto player = unitTarget->ToPlayer();
+        auto scope = m_caster->GetQuestObjectScope().lock();
+        auto vehicle = m_caster->GetVehicleKit();
+        auto pilot = vehicle ? vehicle->GetPassenger(0) : nullptr;
+        if (player && player->IsAlive() && MarleyFlight::IsFlightPlane(*m_caster) && !m_caster->IsQuestObjectExpired() && scope &&
+            scope->Owner == player->GetGUID() && player->GetQuestStatus(MarleyFlight::Quest) == QUEST_STATUS_INCOMPLETE &&
+            !player->GetVehicle() && pilot && pilot->GetEntry() == MarleyFlight::Pilot && pilot->IsAlive() &&
+            pilot->GetQuestObjectScope().lock() == scope && player->IsWithinDistInMap(m_caster, 15.0f))
+            player->CastCustomSpell(MarleyFlight::Board, SPELLVALUE_BASE_POINT0, MarleyFlight::PassengerSeat + 1, m_caster, true);
         return;
     }
 
@@ -8429,6 +8445,15 @@ void Spell::EffectKillCredit(SpellEffIndex effIndex)
 
     if (m_spellInfo->Id == BarrierToEntry::Arm)
         return; // EffectTransmitted gives this credit after the trap and button transition.
+
+    if (m_spellInfo->Id == MarleyFlight::CreditSpell)
+    {
+        Player* player = unitTarget->ToPlayer();
+        if (player && MarleyFlight::Passenger(m_caster) == player && m_caster->movespline->Finalized() &&
+            m_caster->GetExactDist(&MarleyFlight::Landing) < 1.0f && player->GetQuestStatus(MarleyFlight::Quest) == QUEST_STATUS_INCOMPLETE)
+            player->KilledMonsterCredit(MarleyFlight::Tracker, ObjectGuid::Empty, MarleyFlight::CreditSpell);
+        return;
+    }
 
     if (m_spellInfo->Id == 65773)
     {

@@ -35,6 +35,7 @@
 #include "Group.h"
 #include "QuestItemObjectUse.h"
 #include "OldFriendsFlight.h"
+#include "MarleyFlight.h"
 #include "GilneasBatFlight.h"
 #include "DarkshoreWildlifeFlight.h"
 #include "BrazieBotany.h"
@@ -4524,6 +4525,21 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         duration = PlaguewoodRescue::Lifetime;
     }
 
+    Player* marleyPassenger = nullptr;
+    if (entry == MarleyFlight::Controller && spellId == MarleyFlight::Launch)
+    {
+        marleyPassenger = summoner ? summoner->ToPlayer() : nullptr;
+        if (!marleyPassenger || !properties || properties->ID != MarleyFlight::LaunchProperties)
+            return nullptr;
+        auto marley = marleyPassenger->FindNearestCreature(MarleyFlight::Marley, INTERACTION_DISTANCE);
+        if (!marley || !MarleyFlight::CanStart(*marleyPassenger, *marley))
+            return nullptr;
+        for (auto const& guid : *marleyPassenger->GetSummonList(entry))
+            if (Creature const* existing = GetCreature(guid); existing && !existing->IsDespawn() && !existing->IsQuestObjectExpired())
+                return nullptr;
+        duration = MarleyFlight::RideTimeout;
+    }
+
     Player* pirateRider = nullptr;
     uint32 pirateQuest = 0;
     if (entry == PirateAccuracy::Boat && (spellId == PirateAccuracy::Launch || spellId == PirateAccuracy::CircleLaunch))
@@ -5160,6 +5176,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (pirateRider)
         pirateRider->BindQuestObject(pirateQuest, summon);
+
+    if (marleyPassenger)
+        marleyPassenger->BindQuestObject(MarleyFlight::Quest, summon);
 
     if (shangXiOwner)
         shangXiOwner->BindQuestObject(shangXiQuest, summon);

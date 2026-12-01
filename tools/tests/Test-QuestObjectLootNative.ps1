@@ -1,5 +1,5 @@
 param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='',[switch]$PassingWisdomBaseline,[switch]$PassingWisdomOrphanBaseline,[switch]$WanderingIsleBalloon,[switch]$WanderingIsleBalloonBaseline,[switch]$WanderingIsleMandori,[switch]$WanderingIsleMandoriBaseline,[switch]$WanderingIsleSouth,[switch]$WanderingIsleSouthBaseline,[switch]$WanderingIsleMedicalBaseline,[switch]$WanderingIsleRescue,[switch]$WanderingIsleRescueBaseline,[switch]$WanderingIsleThorn,[switch]$WanderingIsleThornBaseline,[switch]$WanderingIsleHealing,[switch]$WanderingIsleHealingBaseline,[switch]$WanderingIsleDeparture,[switch]$WanderingIsleDepartureBaseline,
-      [switch]$Flightmare,[switch]$MorganStern,[switch]$DesolacePortals,[switch]$WhrrrlHorn,[switch]$ScholomanceTomes,[switch]$PlaguewoodTarenar,[switch]$TheramoreCourt,[switch]$PlaguewoodRescue,[switch]$PirateAccuracy,
+      [switch]$Flightmare,[switch]$MorganStern,[switch]$DesolacePortals,[switch]$WhrrrlHorn,[switch]$ScholomanceTomes,[switch]$PlaguewoodTarenar,[switch]$TheramoreCourt,[switch]$PlaguewoodRescue,[switch]$PirateAccuracy,[switch]$MarleyFlight,
       [switch]$MoonkinQuestPOI,[switch]$MoonkinMonitoring,[switch]$CameraQuestPOI,[switch]$CrystalClarityPOI,[switch]$CrystalClarity,[switch]$GnomereganRings,[switch]$BlackfathomBloodsail,[switch]$SoothingSpirits,[switch]$SoothingSeeds,[switch]$HonoringDead,[switch]$CryOfTheBanshee,[switch]$BertsBots,[switch]$LegionAnniversary,[switch]$OnTheMend,[switch]$DreadlordsPrizePortal,[switch]$DreadlordsPrizePortalBaseline,[switch]$SunGate,[switch]$SunGateBaseline,
       [switch]$AzsharaDetonator,[switch]$AzsharaDetonatorBaseline,[switch]$LowLevelWorldSpawns,[switch]$GilneasFlank,[switch]$GilneasRapier,[switch]$GilneasBattleOpening,[switch]$GilneasHunt,[switch]$GilneasBat,[switch]$WoodsEndCoffer,[switch]$WoodsEndCofferBaseline,[switch]$FromTheShadows,[switch]$FromTheShadowsBaseline,
       [switch]$Volcanoth,[switch]$VolcanothBaseline,[switch]$OldFriends,[switch]$ScorpidVenom,[switch]$ScorpidVenomBaseline,[switch]$PricelessTreasures,[switch]$PricelessTreasuresBaseline,[switch]$WestfallRise,[switch]$WestfallVision,[switch]$WestfallVisionObserve,[switch]$WestfallVisionScene,[switch]$WestfallStew,[switch]$WestfallStewBaseline,[switch]$NoTanks,[switch]$NoTanksBaseline,[switch]$PaintItBlack,[switch]$PaintItBlackBaseline,
@@ -78,6 +78,7 @@ if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
 if($PirateAccuracy){++$scopedProbes}
+if($MarleyFlight){++$scopedProbes}
 if($KodoRoundup){++$scopedProbes}
 if($QuestArrival){++$scopedProbes}
 if($EngineeringTurnIn){++$scopedProbes}
@@ -772,6 +773,10 @@ if($PlaguewoodRescue){
 if($PirateAccuracy){
  $probeSource = "$PSScriptRoot/PirateAccuracyNative.cpp"
  [IO.File]::WriteAllText("$out/NativePirateAccuracy.inc",$query+' " WHERE ID IN(25515,25516,25532,25533,25542,25543,25561,25562,25585,25586) ORDER BY ID"')
+}
+if($MarleyFlight){
+ $probeSource = "$PSScriptRoot/MarleyFlightNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
 }
 if($EngineeringTurnIn){
  $probeSource = "$PSScriptRoot/EngineeringTurnInNative.cpp"

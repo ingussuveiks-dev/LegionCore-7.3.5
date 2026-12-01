@@ -39,6 +39,7 @@
 #include "CreatureGroups.h"
 #include "Dozercism.h"
 #include "OldFriendsFlight.h"
+#include "MarleyFlight.h"
 #include "GilneasBatFlight.h"
 #include "RunawayShredder.h"
 #include "DarkshoreWildlifeFlight.h"
@@ -24531,6 +24532,19 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
         return;
 
     Unit* base = vehicle->GetBase();
+    if (MarleyFlight::IsFlightPlane(*base))
+    {
+        auto scope = base->GetQuestObjectScope().lock();
+        bool const owner = scope && IsPlayer() && GetGUID() == scope->Owner && seatId == MarleyFlight::PassengerSeat;
+        bool const pilot = scope && ToTempSummon() && GetEntry() == MarleyFlight::Pilot && seatId == 0 &&
+            ToTempSummon()->GetSummonerGUID() == base->GetGUID() && GetQuestObjectScope().lock() == scope;
+        if (base->IsQuestObjectExpired() || (!owner && !pilot))
+        {
+            base->RemoveAura(const_cast<AuraApplication*>(aurApp));
+            return;
+        }
+    }
+
     if (base->GetEntry() == PirateAccuracy::PersonalBoat && base->GetMapId() == PirateAccuracy::MapId &&
         base->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == PirateAccuracy::Sail)
     {

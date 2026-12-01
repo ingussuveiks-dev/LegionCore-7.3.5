@@ -24,7 +24,7 @@ void LoadBoatInputs()
     );
     Require(quests && quests->GetRowCount() == 10, "The original boat quests, alternate offers and both handoffs are required");
     auto& indexed = sQuestDataStore->*Access(QuestVectorTag{});
-    indexed.resize(25587);
+    indexed.resize(45089); // The shared native player initializes its 44746 task slot.
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(indexed.size());
     do
     {

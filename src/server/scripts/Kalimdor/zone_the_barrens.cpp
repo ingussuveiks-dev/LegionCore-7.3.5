@@ -29,10 +29,14 @@ EndContentData */
 
 #include "ConditionMgr.h"
 #include "CreatureTextMgr.h"
+#include "DB2Stores.h"
 #include "GossipDef.h"
 #include "HonoringDead.h"
 #include "Item.h"
 #include "Map.h"
+#include "MarleyFlight.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "QuestData.h"
 #include "QuestItemChestAI.h"
@@ -892,6 +896,303 @@ struct npc_barrens_funeral_spirit : ScriptedAI
             }
     }
 };
+
+namespace Marley = MarleyFlight;
+constexpr uint32 MarleyFlightOption = GOSSIP_ACTION_INFO_DEF + 1;
+constexpr float MarleyFlightSpeed = 7.4f;
+Movement::PointsArray const MarleyRoute{
+    {-4167,-2141,85.4f}, {-4170,-2148,92}, {-4181,-2163,107}, {-4205,-2176,121},
+    {-4225,-2190,140}, {-4220,-2222,157}, {-4195,-2247,168}, {-4166,-2266,166},
+    {-4140,-2268,154}, {-4121,-2273,151}, {-4102,-2270,152}, {-4080,-2259,159},
+    {-4054,-2260,156}, {-4044,-2279,148}, {-4055,-2290,132}, {-4077,-2294,124.90f}
+};
+
+class spell_marley_board : public SpellScript
+{
+    PrepareSpellScript(spell_marley_board);
+
+    void Filter(std::list<WorldObject*>& targets)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        ObjectGuid const planeGuid = GetOriginalTargetGUID();
+        targets.remove_if([player, planeGuid](WorldObject const* target)
+        {
+            Unit const* plane = target->ToUnit();
+            if (!player || !plane || plane->GetGUID() != planeGuid || !Marley::IsFlightPlane(*plane) ||
+                plane->IsQuestObjectExpired() || !plane->GetVehicleKit())
+                return true;
+            auto scope = plane->GetQuestObjectScope().lock();
+            return !scope || scope->Owner != player->GetGUID();
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_marley_board::Filter, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
+
+class npc_marley_flight_giver : public CreatureScript
+{
+public:
+    npc_marley_flight_giver() : CreatureScript("npc_marley_flight_giver") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (!Marley::CanStart(*player, *creature))
+            return false;
+        player->PlayerTalkClass->ClearMenus();
+        player->PrepareQuestMenu(creature->GetGUID());
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, "I'm ready to fly.", GOSSIP_SENDER_MAIN, MarleyFlightOption);
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || action != MarleyFlightOption)
+            return false;
+        if (Marley::CanStart(*player, *creature))
+        {
+            player->CLOSE_GOSSIP_MENU();
+            creature->CastSpell(player, Marley::ForceLaunch, true);
+        }
+        return true;
+    }
+};
+
+struct npc_marley_flight_controller : ScriptedAI
+{
+    explicit npc_marley_flight_controller(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        auto scope = me->GetQuestObjectScope().lock();
+        if (!scope || !summoner || summoner->GetGUID() != scope->Owner || !summoner->IsPlayer())
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        Position const launch{-4167.0f,-2141.0f,85.4f,5.25f};
+        auto plane = me->SummonCreature(Marley::Plane, launch, TEMPSUMMON_TIMED_DESPAWN, Marley::RideTimeout);
+        if (!plane)
+        {
+            TC_LOG_WARN("scripts", "Marley's Final Flight: could not summon the owned flying machine");
+            me->DespawnOrUnsummon();
+            return;
+        }
+        _plane = plane->GetGUID();
+    }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        auto plane = me->GetMap()->GetCreature(_plane);
+        if (!plane || plane->IsDespawn())
+            me->DespawnOrUnsummon();
+    }
+
+private:
+    ObjectGuid _plane;
+};
+
+struct npc_marley_flying_machine : ScriptedAI
+{
+    explicit npc_marley_flying_machine(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* source) override
+    {
+        auto scope = me->GetQuestObjectScope().lock();
+        if (scope && source && source->GetEntry() == Marley::Controller && source->GetQuestObjectScope().lock() == scope)
+        {
+            _owner = scope->Owner;
+            me->SetReactState(REACT_PASSIVE);
+            me->SetCanFly(true);
+            me->SetDisableGravity(true, false);
+        }
+    }
+
+    void CalcExitVehiclePos(Position& position) override
+    {
+        if (!_owner.IsEmpty())
+            position = _landed ? Marley::Landing : Marley::Start;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_owner.IsEmpty() || me->IsQuestObjectExpired() || _landed)
+            return;
+
+        Player* player = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->GetQuestStatus(Marley::Quest) != QUEST_STATUS_INCOMPLETE)
+        {
+            StopFlight(player);
+            return;
+        }
+
+        if (!_flying)
+        {
+            if (Marley::Passenger(me) == player)
+            {
+                _flying = true;
+                me->CastSpell(player, Marley::HoldOn, true);
+                Movement::MoveSplineInit route(*me);
+                route.MovebyPath(MarleyRoute);
+                route.SetFly();
+                route.SetUncompressed();
+                route.SetVelocity(MarleyFlightSpeed);
+                route.Launch();
+                return;
+            }
+
+            if (_boardRemaining <= diff)
+            {
+                TC_LOG_WARN("scripts", "Marley's Final Flight: the owner did not board the original pilot's machine");
+                StopFlight(player);
+                return;
+            }
+            _boardRemaining -= diff;
+
+            if (_boardRetry <= diff)
+            {
+                if (Unit* pilot = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(0) : nullptr;
+                    pilot && pilot->GetEntry() == Marley::Pilot && pilot->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock())
+                    me->CastSpell(player, Marley::ForceBoard, true);
+                _boardRetry = 500;
+            }
+            else
+                _boardRetry -= diff;
+            return;
+        }
+
+        if (Marley::Passenger(me) != player)
+        {
+            StopFlight(player);
+            return;
+        }
+
+        uint32 const previous = _flightTime;
+        _flightTime += diff;
+        if (previous < 33500 && _flightTime >= 33500)
+            me->CastSpell(me, Marley::LeftWing, true);
+        if (previous < 40000 && _flightTime >= 40000)
+            me->CastSpell(me, Marley::RightWing, true);
+
+        if (!me->movespline->Finalized())
+            return;
+        if (me->GetExactDist(&Marley::Landing) > 1.0f)
+        {
+            TC_LOG_WARN("scripts", "Marley's Final Flight: the private spline stopped short of its crash site");
+            StopFlight(player);
+            return;
+        }
+
+        me->CastSpell(player, Marley::CreditSpell, true);
+        if (player->GetQuestStatus(Marley::Quest) != QUEST_STATUS_COMPLETE)
+        {
+            TC_LOG_WARN("scripts", "Marley's Final Flight: the real crash arrival did not receive the native objective credit");
+            StopFlight(player);
+            return;
+        }
+        _landed = true;
+        StopFlight(player);
+    }
+
+private:
+    void StopFlight(Player* player)
+    {
+        if (player)
+        {
+            player->RemoveAurasDueToSpell(Marley::HoldOn, me->GetGUID());
+            if (player->GetVehicleBase() == me)
+                player->ExitVehicle();
+        }
+        me->DespawnOrUnsummon(_landed ? 1000 : 0);
+    }
+
+    ObjectGuid _owner;
+    uint32 _boardRemaining = 8000;
+    uint32 _boardRetry = 0;
+    uint32 _flightTime = 0;
+    bool _flying = false;
+    bool _landed = false;
+};
+
+struct npc_marley_wounded : ScriptedAI
+{
+    explicit npc_marley_wounded(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* source) override
+    {
+        auto player = source ? source->ToPlayer() : nullptr;
+        if (!player || !Marley::CanSeeWounded(*player))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        _owner = player->GetGUID();
+        me->SetReactState(REACT_PASSIVE);
+        me->CastSpell(me, Marley::CrashVictim, true);
+        UpdatePose(*player);
+    }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        auto player = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!player || !Marley::CanSeeWounded(*player))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        UpdatePose(*player);
+    }
+
+private:
+    void UpdatePose(Player const& player)
+    {
+        auto const pose = player.GetQuestRewardStatus(Marley::NeedsAle) ? UNIT_STAND_STATE_DEAD : UNIT_STAND_STATE_SIT;
+        if (me->getStandState() != pose)
+            me->SetStandState(pose);
+    }
+
+    ObjectGuid _owner;
+};
+
+class player_marley_crash_recovery : public PlayerScript
+{
+public:
+    player_marley_crash_recovery() : PlayerScript("player_marley_crash_recovery") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        if (player->HasAura(Marley::BurningKeep, player->GetGUID()) &&
+            (player->GetMapId() != Marley::MapId || player->GetExactDist2d(&Marley::Landing) > 160.0f))
+            player->RemoveAurasDueToSpell(Marley::BurningKeep, player->GetGUID());
+        if (!Marley::CanSeeWounded(*player))
+            return;
+        if (!player->HasAura(Marley::BurningKeep))
+            player->CastSpell(player, Marley::BurningKeep, true);
+        for (auto const& guid : *player->GetSummonList(Marley::Wounded))
+            if (Creature const* existing = ObjectAccessor::GetCreature(*player, guid); existing && !existing->IsDespawn())
+                return;
+        // The native summon registry needs summon properties. Preserve its
+        // owner identity so returning or reloading cannot duplicate Marley.
+        if (auto properties = sSummonPropertiesStore.LookupEntry(Marley::LaunchProperties))
+            player->GetMap()->SummonCreature(Marley::Wounded, Marley::Landing, properties, 0, player, ObjectGuid::Empty,
+                0, 0, player->GetGUID());
+    }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        Unit* plane = player->GetVehicleBase();
+        if (plane && Marley::IsFlightPlane(*plane))
+        {
+            player->ExitVehicle();
+            player->StopMoving();
+            player->UpdatePosition(Marley::Start, true);
+        }
+    }
+};
 }
 
 void AddSC_the_barrens()
@@ -904,10 +1205,16 @@ void AddSC_the_barrens()
     RegisterCreatureAI(npc_barrens_soothing_seeds);
     RegisterCreatureAI(npc_barrens_funeral_spirit);
     RegisterCreatureAI(npc_barrens_flightmare_gryphon);
+    RegisterCreatureAI(npc_marley_flight_controller);
+    RegisterCreatureAI(npc_marley_flying_machine);
+    RegisterCreatureAI(npc_marley_wounded);
     RegisterGameObjectAI(go_barrens_budding_flower);
     new condition_barrens_delivery_rider();
     new player_barrens_delivery_recovery();
+    new npc_marley_flight_giver();
+    new player_marley_crash_recovery();
     RegisterSpellScript(spell_barrens_delivery_sweeper);
     RegisterSpellScript(spell_barrens_soothing_seeds);
     RegisterSpellScript(spell_barrens_funeral_rites);
+    RegisterSpellScript(spell_marley_board);
 }

@@ -102,6 +102,7 @@
 #include "ObjectMgr.h"
 #include "OtaWenUprising.h"
 #include "PlaguewoodRescue.h"
+#include "MarleyFlight.h"
 #include "PirateAccuracy.h"
 #include "DartolRod.h"
 #include "ObjectVisitors.hpp"
@@ -3270,6 +3271,11 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     Creature* creature = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, guid);
     if (!creature)
         return NULL;
+
+    if (creature->GetEntry() == MarleyFlight::Wounded && creature->GetMapId() == MarleyFlight::MapId)
+        if (TempSummon const* wounded = creature->ToTempSummon(); !wounded || wounded->GetSummonerGUID() != GetGUID() ||
+            !MarleyFlight::CanSeeWounded(*this) || !IsWithinLOSInMap(wounded))
+            return nullptr;
 
     // Deathstate checks
     if (!IsAlive() && !(creature->GetCreatureTemplate()->TypeFlags[0] & CREATURE_TYPEFLAGS_GHOST))
@@ -21069,6 +21075,14 @@ void Player::CancelQuestObjects(uint32 questId)
 {
     if (QuestStatusData* status = getQuestStatus(questId); status && status->ScriptObjects)
     {
+        if (IsInWorld() && questId == MarleyFlight::Quest)
+            if (Unit* plane = GetVehicleBase(); plane && MarleyFlight::IsFlightPlane(*plane) &&
+                plane->GetQuestObjectScope().lock() == status->ScriptObjects)
+            {
+                RemoveAurasDueToSpell(MarleyFlight::HoldOn, plane->GetGUID());
+                ExitVehicle();
+            }
+
         // The Frost Cannon is itself a passenger of the River Boat. Unseat its
         // owner while both vehicle kits still exist.
         auto const& riverRoute = PirateAccuracy::GetGuide(*this);
@@ -21635,6 +21649,9 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
 
         if (questid == 14472 && real_entry == 36868 && killingSpellId != 69743)
             continue; // In The Face! needs the actual SFG kill.
+
+        if (questid == MarleyFlight::Quest && real_entry == MarleyFlight::Tracker && killingSpellId != MarleyFlight::CreditSpell)
+            continue;
 
         if (real_entry == PirateAccuracy::Rowboat)
         {
