@@ -1613,7 +1613,11 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {PricelessTreasures::Deposit, 0, 0, 134, PricelessTreasures::Quest, PricelessTreasures::Pick, PricelessTreasures::Dig, true},
     {177398, 54201, 1, 602, 5581, 14547, 18762, false, false, 14374},
     {177399, 54200, 1, 602, 5581, 14547, 18762, false, false, 14374},
-    {177400, 54199, 1, 602, 5581, 14547, 18762, false, false, 14374}
+    {177400, 54199, 1, 602, 5581, 14547, 18762, false, false, 14374},
+    {149025, 56077, 0, 0, 28029, 10515, 12534, true},
+    {149030, 56076, 0, 0, 28029, 10515, 12534, true},
+    {149031, 56135, 0, 0, 28029, 10515, 12534, true},
+    {149032, 56075, 0, 0, 28029, 10515, 12534, true}
 };
 
 struct HuntressCage
@@ -1878,6 +1882,11 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
             object->GetGoType() == GAMEOBJECT_TYPE_BUTTON && object->GetGOInfo()->GetLockId() == 1913 &&
             object->getLootState() == GO_READY && object->InSamePhase(player) &&
             object->IsWithinDistInMap(player, object->GetInteractionDistance());
+    if (binding.Quest == 28029)
+        return !player->IsSpectator() && object->GetZoneId() == 51 && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+            object->GetGOInfo()->GetLockId() == 559 && object->getLootState() == GO_READY && object->InSamePhase(player) &&
+            object->IsWithinDistInMap(player, object->GetInteractionDistance()) && player->IsWithinLOSInMap(object) &&
+            !player->GetQuestObjectiveData(binding.Quest, binding.ObjectEntry);
     if (binding.Quest == IncendiciteOre::Quest)
         return object->GetZoneId() == 11 && object->GetDBTableGUIDLow() && player->HasQuestForItem(IncendiciteOre::Ore);
     if (binding.Quest == PricelessTreasures::Quest)
