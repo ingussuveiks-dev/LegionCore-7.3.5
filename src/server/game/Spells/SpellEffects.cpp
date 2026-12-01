@@ -83,6 +83,7 @@
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "QuestItemObjectUse.h"
+#include "StratholmeWeaponPlans.h"
 #include "BarrierToEntry.h"
 #include "PerfumedGuardAnalysis.h"
 #include "SkyholdDeparture.h"
@@ -3761,6 +3762,13 @@ void Spell::SendLoot(ObjectGuid const& guid, LootType loottype)
                            player->GetName(), player->GetGUIDLow(), gameObjTarget->GetEntry(), gameObjTarget->GetGUIDLow());
             return;
         }
+        if (gameObjTarget->GetEntry() == StratholmeWeaponPlans::Plans &&
+            gameObjTarget->GetMapId() == StratholmeWeaponPlans::MapId &&
+            gameObjTarget->GetDBTableGUIDLow() == StratholmeWeaponPlans::PlansSpawn &&
+            (!player->IsAlive() || player->GetQuestStatus(StratholmeWeaponPlans::Quest) != QUEST_STATUS_INCOMPLETE ||
+             !gameObjTarget->isSpawned()))
+            return;
+
         if (auto binding = QuestItemObjectUse::ForObject(gameObjTarget->GetEntry()))
         {
             if (m_spellInfo->Id != binding->Spell || !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire))

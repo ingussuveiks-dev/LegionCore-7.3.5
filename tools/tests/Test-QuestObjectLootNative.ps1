@@ -18,6 +18,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$HordeClassIntroductions,
       [switch]$Slitherblade,[switch]$SlitherbladeBaseline,
       [switch]$DesolaceVortex,[switch]$DesolaceVortexBaseline,
+      [switch]$StratholmeWeaponPlans,[switch]$StratholmeWeaponPlansBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -132,6 +133,8 @@ if($Slitherblade -or $SlitherbladeBaseline){++$scopedProbes}
 if($Slitherblade -and $SlitherbladeBaseline){throw 'Select either the original or repaired Slitherblade route'}
 if($DesolaceVortex -or $DesolaceVortexBaseline){++$scopedProbes}
 if($DesolaceVortex -and $DesolaceVortexBaseline){throw 'Select either the original or repaired vortex flight'}
+if($StratholmeWeaponPlans -or $StratholmeWeaponPlansBaseline){++$scopedProbes}
+if($StratholmeWeaponPlans -and $StratholmeWeaponPlansBaseline){throw 'Select either the original or repaired Stratholme plans'}
 if($OrgrimmarGatekeeper){++$scopedProbes}
 if($HandMeDowns){++$scopedProbes}
 if($WingsOfSteel){++$scopedProbes}
@@ -989,6 +992,11 @@ if($DesolaceVortex -or $DesolaceVortexBaseline){
  [IO.File]::WriteAllText("$out/NativeDesolaceVortex.inc",$query+' " WHERE ID IN(14196,14198) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
+if($StratholmeWeaponPlans -or $StratholmeWeaponPlansBaseline){
+ $probeSource = "$PSScriptRoot/StratholmeWeaponPlansNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeStratholmeWeaponPlans.inc",$query+' " WHERE ID=27230"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
 if($Slitherblade -or $SlitherbladeBaseline){
  $probeSource = "$PSScriptRoot/SlitherbladeNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSlitherblade.inc",$query+' " WHERE ID IN(14256,14257,14260,14264,14268,14282) ORDER BY ID"')
@@ -1822,6 +1830,7 @@ if($BramblestaffBaseline){$config+="`r`nNativeBramblestaff.Baseline = 1"}
 if($FirestarterBaseline){$config+="`r`nNativeFirestarter.Baseline = 1"}
 if($SlitherbladeBaseline){$config+="`r`nNativeSlitherblade.Baseline = 1"}
 if($DesolaceVortexBaseline){$config+="`r`nNativeDesolaceVortex.Baseline = 1"}
+if($StratholmeWeaponPlansBaseline){$config+="`r`nNativeStratholmeWeaponPlans.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}

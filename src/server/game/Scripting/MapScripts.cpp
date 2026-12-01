@@ -30,6 +30,7 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptsData.h"
+#include "StratholmeWeaponPlans.h"
 #include "Transport.h"
 #include "WaypointManager.h"
 #include "World.h"
@@ -668,6 +669,33 @@ void Map::ScriptsProcess()
                         float y = step.script->TempSummonCreature.PosY;
                         float z = step.script->TempSummonCreature.PosZ;
                         float o = step.script->TempSummonCreature.Orientation;
+
+                        if (step.script->type == SCRIPTS_EVENT && step.script->id == StratholmeWeaponPlans::Event &&
+                            step.script->TempSummonCreature.CreatureEntry == StratholmeWeaponPlans::Swordsmith &&
+                            GetId() == StratholmeWeaponPlans::MapId)
+                        {
+                            Player* player = pSummoner->ToPlayer();
+                            GameObject* plans = target ? target->ToGameObject() : nullptr;
+                            if (!player || !plans || plans->GetEntry() != StratholmeWeaponPlans::Plans ||
+                                plans->GetDBTableGUIDLow() != StratholmeWeaponPlans::PlansSpawn || !player->IsAlive() ||
+                                player->GetQuestStatus(StratholmeWeaponPlans::Quest) != QUEST_STATUS_INCOMPLETE ||
+                                !player->IsWithinDistInMap(plans, 40.0f))
+                                break;
+
+                            // Several members can finish Opening while the five-second event is pending.
+                            if (plans->FindNearestCreature(StratholmeWeaponPlans::Swordsmith, 60.0f))
+                                break;
+
+                            if (Creature* smith = plans->SummonCreature(StratholmeWeaponPlans::Swordsmith, x, y, z, o,
+                                TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, step.script->TempSummonCreature.DespawnDelay); smith && smith->AI())
+                            {
+                                smith->AI()->Talk(0);
+                                smith->AI()->AttackStart(player);
+                            }
+                            else
+                                TC_LOG_ERROR("scripts", "Weapons for War: event 5300 could not summon the Black Guard Swordsmith");
+                            break;
+                        }
 
                         if (step.script->type == SCRIPTS_EVENT && step.script->id == Dozercism::Event &&
                             step.script->TempSummonCreature.CreatureEntry == Dozercism::Priest)

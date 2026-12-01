@@ -57,6 +57,7 @@
 #include "SmartAI.h"
 #include "SpellMgr.h"
 #include "QuestItemObjectUse.h"
+#include "StratholmeWeaponPlans.h"
 #include "Unit.h"
 #include "UpdateFieldFlags.h"
 #include "World.h"
@@ -1970,6 +1971,10 @@ bool GameObject::ActivateToQuest(Player* target) const
 
     if (GetEntry() == AnowynCrystal::Entry && !AnowynCrystal::IsQuestSpawn(GetMapId(), GetDBTableGUIDLow()))
         return false;
+
+    if (GetEntry() == StratholmeWeaponPlans::Plans && GetMapId() == StratholmeWeaponPlans::MapId &&
+        GetDBTableGUIDLow() == StratholmeWeaponPlans::PlansSpawn)
+        return target->GetQuestStatus(StratholmeWeaponPlans::Quest) == QUEST_STATUS_INCOMPLETE;
 
     if (target->HasQuestForGO(GetEntry()))
         return true;
