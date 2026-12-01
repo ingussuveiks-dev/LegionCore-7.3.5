@@ -48,6 +48,18 @@ bool UseLashtailSupplyFromVehicle(Player& player, ObjectGuid guid)
         object->Use(&player);
     return true;
 }
+
+bool UseLucienSunFromVehicle(Player& player, ObjectGuid guid)
+{
+    if (guid.GetEntry() != 206550 || player.GetMapId() != 0 || !player.IsAlive() || !player.CanContact() || player.IsSpectator())
+        return false;
+    auto shell = player.GetVehicleBase();
+    if (!shell || shell != player.GetUnitBeingMoved() || shell->GetEntry() != 47080 || !player.HasPhaseId(295))
+        return false;
+    if (auto sun = player.GetMap()->GetGameObject(guid); sun && sun->HasQuestObjectScope() && !sun->IsNeverVisible(&player))
+        sun->Use(&player);
+    return true;
+}
 }
 
 void WorldSession::HandleUseItemOpcode(WorldPackets::Spells::ItemUse& cast)
@@ -173,7 +185,7 @@ void WorldSession::HandleUseItemOpcode(WorldPackets::Spells::ItemUse& cast)
 
 void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& packet)
 {
-    if (UseLashtailSupplyFromVehicle(*_player, packet.Guid))
+    if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid))
         return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameObjectUse packet: mover_self=%u contact=%u spectator=%u instance=%u",
@@ -199,7 +211,7 @@ void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& 
 
 void WorldSession::HandleGameobjectReportUse(WorldPackets::GameObject::GameObjReportUse& packet)
 {
-    if (UseLashtailSupplyFromVehicle(*_player, packet.Guid))
+    if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid))
         return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameobjectReportUse packet: mover_self=%u contact=%u spectator=%u instance=%u",
