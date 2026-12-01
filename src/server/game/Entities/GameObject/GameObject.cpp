@@ -1599,6 +1599,9 @@ bool CanUseChallengerBrazier(GameObject const& object, Player const* player, Cha
 constexpr uint32 ShadowHoldDousing = 28126;
 constexpr uint32 PurifiedMoonwellWater = 12906;
 constexpr uint32 SprinklePurifiedWater = 17155;
+constexpr uint32 TwilightCreed = 207088;
+constexpr uint32 TwilightScheming = 28328;
+constexpr uint32 TwilightSchemingQuests[] = {TwilightScheming, 28474, 28475, 28476, 28477, 28478};
 
 constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
 {
@@ -1625,7 +1628,8 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {176158, 52745, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
     {176159, 52637, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
     {176160, 52640, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
-    {176161, 52747, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true}
+    {176161, 52747, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
+    {TwilightCreed, 0, 230, 0, TwilightScheming, 63428, 89777, true}
 };
 
 struct HuntressCage
@@ -1859,6 +1863,13 @@ uint32 QuestItemObjectUse::ActiveQuest(Player const* player, Binding const& bind
 {
     if (!player)
         return 0;
+    if (binding.ObjectEntry == TwilightCreed)
+    {
+        for (auto quest : TwilightSchemingQuests)
+            if (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player->FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE)
+                return quest;
+        return 0;
+    }
     QuestStatus const status = player->GetQuestStatus(binding.Quest);
     // Keep the Ward usable until turn-in so the player can leave after defeating Doane.
     if (status == QUEST_STATUS_INCOMPLETE || (binding.AllowsCompletedQuest && status == QUEST_STATUS_COMPLETE))
@@ -1900,6 +1911,10 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
             object->GetGOInfo()->GetLockId() == 999 && object->getLootState() == GO_READY && object->InSamePhase(player) &&
             object->IsWithinDistInMap(player, object->GetInteractionDistance()) && player->IsWithinLOSInMap(object) &&
             !player->GetQuestObjectiveData(binding.Quest, binding.ObjectEntry);
+    if (binding.ObjectEntry == TwilightCreed)
+        return !player->IsSpectator() && object->GetDBTableGUIDLow() && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+            object->GetGOInfo()->GetLockId() == 1940 && object->getLootState() == GO_READY && object->InSamePhase(player) &&
+            object->IsWithinDistInMap(player, object->GetInteractionDistance()) && player->IsWithinLOSInMap(object);
     if (binding.Quest == IncendiciteOre::Quest)
         return object->GetZoneId() == 11 && object->GetDBTableGUIDLow() && player->HasQuestForItem(IncendiciteOre::Ore);
     if (binding.Quest == PricelessTreasures::Quest)
