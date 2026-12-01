@@ -19,6 +19,7 @@
 #include <memory>
 
 void AddSC_badlands_companions();
+void AddSC_badlands_rhea();
 
 namespace
 {
@@ -1346,6 +1347,7 @@ public:
 void AddSC_badlands()
 {
     AddSC_badlands_companions();
+    AddSC_badlands_rhea();
     new npc_badlands_theldurin_storyteller();
     RegisterCreatureAI(npc_badlands_theldurin_vehicle);
     RegisterCreatureAI(npc_badlands_story_enemy);

@@ -105,6 +105,7 @@
 #include "PlaguelandsCaravan.h"
 #include "MarleyFlight.h"
 #include "BadlandsCompanions.h"
+#include "BadlandsRhea.h"
 #include "PirateAccuracy.h"
 #include "DartolRod.h"
 #include "ObjectVisitors.hpp"
@@ -3331,6 +3332,11 @@ GameObject* Player::GetGameObjectIfCanInteractWith(ObjectGuid guid, GameobjectTy
         return nullptr;
 
     if (HallowsEndCrate::ForCrate(go->GetEntry()) && (go->IsNeverVisible(this) || !IsWithinLOSInMap(go)))
+        return nullptr;
+
+    if (GetMapId() == BadlandsRhea::MapId && go->GetEntry() == BadlandsRhea::Note &&
+        (!go->HasQuestObjectScope() || go->IsNeverVisible(this) || !go->CanTargetQuestObject(this) || !IsWithinLOSInMap(go) ||
+            !GetQuestRewardStatus(BadlandsRhea::GiftFor(*this))))
         return nullptr;
 
     if (go->GetGoType() == type)
@@ -19315,6 +19321,9 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
     if (!PirateAccuracy::CanReward(*this, quest->GetQuestId()))
+        return false;
+
+    if (BadlandsRhea::IsGift(quest->GetQuestId()) && !GetQuestObjectiveData(quest->GetQuestId(), BadlandsRhea::Rhea))
         return false;
 
     // Fiona has several copies along the caravan route. Only the Chapel visit ends the journey.
