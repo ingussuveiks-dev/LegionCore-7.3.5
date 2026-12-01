@@ -117,6 +117,10 @@ void Advance(LootPlayer& player, uint32 duration)
     for (uint32 elapsed = 0; elapsed < duration; elapsed += 100)
     {
         player.Unit::Update(100);
+        if (player.NeedPhaseRecalculate)
+            player.GetPhaseMgr().Recalculate();
+        if (player.NeedPhaseUpdate)
+            player.GetPhaseMgr().Update();
         sScriptMgr->OnUpdate(&player, 100);
         if (auto controller = Owned(player, Marley::Controller))
         {
@@ -278,6 +282,8 @@ void CheckMarley()
     Advance(player, 1000);
     auto wounded = Owned(player, Marley::Wounded);
     Require(wounded && wounded->IsInPersonnalVisibilityList(player.GetGUID()), "The actual arrival did not publish its owned wounded Marley");
+    Require((player.GetPhaseMask() & 2) && player.GetPhases().count(170) && wounded->InSamePhase(&player),
+        "The active burning-keep phase hid the actual wounded Marley from his owner");
     Require(player.GetSummonList(Marley::Wounded)->size() == 1, "The same arrival summoned more than one owned wounded Marley");
     Require(wounded->getStandState() == UNIT_STAND_STATE_SIT, "Wounded Marley did not use his pre-reward pose");
     Require(player.HasAura(Marley::BurningKeep), "The actual arrival did not apply the keep phase");
@@ -288,8 +294,16 @@ void CheckMarley()
         other.SetRace(RACE_HUMAN);
         other.setFactionForRace(RACE_HUMAN);
         const_cast<RewardedQuestSet&>(other.getRewardedQuests()).insert(Marley::Quest);
-        Require(Marley::CanSeeWounded(other) && !other.GetNPCIfCanInteractWith(wounded->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER),
+        other.UpdateZone(zone, area);
+        Advance(other, 1000);
+        Require(Marley::CanSeeWounded(other) && wounded->InSamePhase(&other) &&
+            !other.GetNPCIfCanInteractWith(wounded->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER),
             "An eligible neighboring player can interact with another player's private wounded Marley");
+        auto ownWounded = Owned(other, Marley::Wounded);
+        Require(ownWounded && ownWounded != wounded && other.GetNPCIfCanInteractWith(ownWounded->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER),
+            "The second player did not recover their own phase-compatible Marley");
+        ownWounded->DespawnOrUnsummon();
+        map.RemoveAllObjectsInRemoveList();
     }
     Reward(player, *wounded, Marley::Quest);
     Require(player.GetQuestRewardStatus(Marley::Quest), "The actual wounded Marley did not accept the completed flight");
@@ -311,6 +325,10 @@ void CheckMarley()
         if (!gotMug)
         {
             Move(player, keg->GetPosition());
+            player.RemoveAurasDueToSpell(Marley::BurningKeep, player.GetGUID());
+            Advance(player, 1000);
+            Require(player.HasAura(Marley::BurningKeep) && keg->InSamePhase(&player),
+                "A player returning inside the keep cannot recover the proper mug phase");
             for (uint8 tick = 0; tick < 30 && keg->getLootState() == GO_NOT_READY; ++tick)
                 keg->Update(1000);
             Require(keg->getLootState() == GO_READY, "The loaded Barkerstout keg did not become ready through its world update");
@@ -329,6 +347,8 @@ void CheckMarley()
     Accept(player, *wounded, Marley::BadNews);
     auto general = Spawn(map, General, 90870);
     Move(player, general->GetPosition());
+    Advance(player, 1000);
+    Require(!player.HasAura(Marley::BurningKeep) && player.InSamePhase(general), "Leaving the keep retained the burning phase at Twinbraid's Patrol");
     Reward(player, *general, Marley::BadNews);
     Require(player.GetQuestRewardStatus(Marley::BadNews), "General Twinbraid did not accept the actual Bad News handoff");
     std::cout << "PASS Marley prerequisites, real pilot and flight, logout, abandonment, crash, native loot and both follow-ups\n";

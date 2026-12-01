@@ -29,6 +29,8 @@ constexpr uint32 RightWing = 73588;
 constexpr uint32 CreditSpell = 73591;
 constexpr uint32 Tracker = 39187;
 constexpr uint32 BurningKeep = 73592;
+constexpr uint32 BurningKeepMask = 2;
+constexpr uint32 BurningKeepPhase = 170;
 constexpr uint32 CrashVictim = 73600;
 constexpr uint32 RideTimeout = 85000;
 constexpr int8 PassengerSeat = 1;
@@ -63,13 +65,17 @@ inline Player* Passenger(Unit* plane)
     return player;
 }
 
-inline bool CanSeeWounded(Player const& player)
+inline bool CanEnterBurningKeep(Player const& player)
 {
     return player.IsInWorld() && player.IsAlive() && player.GetMapId() == MapId && player.GetTeam() == ALLIANCE &&
-        !player.IsBeingTeleported() && !player.GetVehicle() && player.GetExactDist(&Landing) < 70.0f &&
-        !player.GetQuestRewardStatus(BadNews) &&
+        !player.IsSpectator() && !player.IsBeingTeleported() && !player.GetVehicle() && player.GetExactDist2d(&Landing) <= 160.0f &&
         (player.GetQuestRewardStatus(Quest) || (player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE &&
             player.GetQuestObjectiveData(Quest, Tracker) > 0));
+}
+
+inline bool CanSeeWounded(Player const& player)
+{
+    return CanEnterBurningKeep(player) && player.GetExactDist(&Landing) < 70.0f && !player.GetQuestRewardStatus(BadNews);
 }
 }
 

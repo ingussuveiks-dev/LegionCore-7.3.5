@@ -1165,13 +1165,22 @@ public:
 
     void OnUpdate(Player* player, uint32 /*diff*/) override
     {
-        if (player->HasAura(Marley::BurningKeep, player->GetGUID()) &&
-            (player->GetMapId() != Marley::MapId || player->GetExactDist2d(&Marley::Landing) > 160.0f))
-            player->RemoveAurasDueToSpell(Marley::BurningKeep, player->GetGUID());
-        if (!Marley::CanSeeWounded(*player))
+        if (!Marley::CanEnterBurningKeep(*player))
+        {
+            if (player->HasAura(Marley::BurningKeep, player->GetGUID()))
+                player->RemoveAurasDueToSpell(Marley::BurningKeep, player->GetGUID());
             return;
+        }
         if (!player->HasAura(Marley::BurningKeep))
+        {
             player->CastSpell(player, Marley::BurningKeep, true);
+            return;
+        }
+        // The player update installs the native mask and phase on its next pass.
+        // Publish the private actor only after it can inherit both.
+        if (!Marley::CanSeeWounded(*player) || !(player->GetPhaseMask() & Marley::BurningKeepMask) ||
+            !player->GetPhases().count(Marley::BurningKeepPhase))
+            return;
         for (auto const& guid : *player->GetSummonList(Marley::Wounded))
             if (Creature const* existing = ObjectAccessor::GetCreature(*player, guid); existing && !existing->IsDespawn())
                 return;

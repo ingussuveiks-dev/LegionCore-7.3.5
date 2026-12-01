@@ -30,4 +30,5 @@ verify("?EffectKillCredit@Spell@@", "?KilledMonsterCredit@Player@@QEAAXIVObjectG
 verify("?GetNPCIfCanInteractWith@Player@@", "?IsWithinLOSInMap@WorldObject@@", 39188)
 verify("?OnGossipSelect@npc_marley_flight_giver@", "?CastSpell@Unit@@QEAA?AW4SpellCastResult@@PEAV1@I_N", 73578)
 verify("?UpdateAI@npc_marley_flying_machine@", "?CastSpell@Unit@@QEAA?AW4SpellCastResult@@PEAV1@I_N", 73591)
+verify("?OnUpdate@player_marley_crash_recovery@", "?SummonCreature@Map@@", 73592)
 print("PASS: linked PE contains Marley's launch, private passenger seat, landing credit and wounded interaction guard")
