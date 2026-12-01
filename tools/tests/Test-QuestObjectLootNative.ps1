@@ -23,6 +23,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$ArathiAssaultQuests,
       [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
       [switch]$TarasTarScraper,[switch]$TarasTarScraperBaseline,
+      [switch]$TributeCollectionQuests,[switch]$TributeCollectionQuestsBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -146,6 +147,8 @@ if($UnGoroBadlandsCollections -or $UnGoroBadlandsCollectionsBaseline){++$scopedP
 if($UnGoroBadlandsCollections -and $UnGoroBadlandsCollectionsBaseline){throw 'Select original or repaired supply collections'}
 if($TarasTarScraper -or $TarasTarScraperBaseline){++$scopedProbes}
 if($TarasTarScraper -and $TarasTarScraperBaseline){throw 'Select original or repaired tara scraper'}
+if($TributeCollectionQuests -or $TributeCollectionQuestsBaseline){++$scopedProbes}
+if($TributeCollectionQuests -and $TributeCollectionQuestsBaseline){throw 'Select original or repaired tribute collections'}
 if($OrgrimmarGatekeeper){++$scopedProbes}
 if($HandMeDowns){++$scopedProbes}
 if($WingsOfSteel){++$scopedProbes}
@@ -1047,6 +1050,10 @@ if($TarasTarScraper -or $TarasTarScraperBaseline){
  $probeSource = "$PSScriptRoot/TarasTarScraperNative.cpp"
  [IO.File]::WriteAllText("$out/NativeTarasTarScraper.inc",$query+' " WHERE ID IN(24699,24737) ORDER BY ID"')
 }
+if($TributeCollectionQuests -or $TributeCollectionQuestsBaseline){
+ $probeSource = "$PSScriptRoot/TributeCollectionQuestsNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeTributeCollectionQuests.inc",$query+' " WHERE ID IN(4083,9268) ORDER BY ID"')
+}
 if($BloodpetalSeed){
  $probeSource = "$PSScriptRoot/BloodpetalSeedNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBloodpetalSeedQuest.inc",$query+' " WHERE ID=24686"')
@@ -1864,6 +1871,7 @@ if($StratholmeWeaponPlansBaseline){$config+="`r`nNativeStratholmeWeaponPlans.Bas
 if($RetiredQuestPrerequisitesBaseline){$config+="`r`nNativeRetiredQuestPrerequisites.Baseline = 1"}
 if($UnGoroBadlandsCollectionsBaseline){$config+="`r`nNativeUnGoroBadlandsCollections.Baseline = 1"}
 if($TarasTarScraperBaseline){$config+="`r`nNativeTarasTarScraper.Baseline = 1"}
+if($TributeCollectionQuestsBaseline){$config+="`r`nNativeTributeCollectionQuests.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}
