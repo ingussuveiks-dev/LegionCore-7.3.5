@@ -29,6 +29,7 @@
 namespace
 {
     uint32 const SpellFogOfWar = 231275;
+    constexpr uint32 AssaultCredit[] = {15001, 15002, 15003, 15004, 15005};
 }
 
 void BattlegroundABScore::UpdateScore(uint32 type, uint64 value)
@@ -294,24 +295,18 @@ void BattlegroundArathiBasin::_NodeDeOccupied(uint8 node)
 
 void BattlegroundArathiBasin::EventPlayerClickedOnFlag(Player* source, GameObject* object, bool& canRemove)
 {
-    if (GetStatus() != STATUS_IN_PROGRESS)
+    if (GetStatus() != STATUS_IN_PROGRESS || !source || !object || !source->IsAlive() ||
+        source->IsSpectator() || source->GetMap() != GetBgMap() || !source->IsWithinDistInMap(object, 10.0f))
         return;
 
-    auto pointInfo = object->GetGOInfo()->capturePoint;
-
-    // garbage
-    uint8 i = BG_AB_NODE_STABLES;
-    GameObject* obj = GetBgMap()->GetGameObject(BgObjects[i]);
-    while ((i < BG_AB_DYNAMIC_NODES_COUNT) && (!obj || !source->IsWithinDistInMap(obj, 10)))
-    {
-        ++i;
-        obj = GetBgMap()->GetGameObject(BgObjects[i]);
-    }
-
-    if (i == BG_AB_DYNAMIC_NODES_COUNT)
+    auto const end = BgObjects.begin() + BG_AB_DYNAMIC_NODES_COUNT;
+    auto const banner = std::find(BgObjects.begin(), end, object->GetGUID());
+    if (banner == end)
         return;
 
-    TeamId teamID = source->GetBGTeamId();
+    uint8 const i = uint8(std::distance(BgObjects.begin(), banner));
+    auto const& pointInfo = object->GetGOInfo()->capturePoint;
+    TeamId const teamID = source->GetBGTeamId();
     if (_capturePoints[i].TeamID == teamID)
         return;
 
@@ -357,6 +352,20 @@ void BattlegroundArathiBasin::EventPlayerClickedOnFlag(Player* source, GameObjec
             _capturePoints[i].Status = NODE_STATUS_ASSAULT;
             _capturePoints[i].TeamID = teamID;
             _NodeDeOccupied(i);
+            if (!IsBrawl())
+                for (auto const& member : GetPlayers())
+                {
+                    Player* recipient = GetPlayer(member, "BattlegroundArathiBasin::EventPlayerClickedOnFlag");
+                    if (!recipient || recipient->GetMap() != GetBgMap() || recipient->GetBGTeamId() != teamID ||
+                        !recipient->IsAlive() || recipient->IsSpectator() ||
+                        !recipient->IsAtGroupRewardDistance(object) || !recipient->InSamePhase(object))
+                        continue;
+
+                    bool const alliance = recipient->GetTeam() == ALLIANCE;
+                    if ((alliance ? i != BG_AB_NODE_STABLES : i != BG_AB_NODE_FARM) &&
+                        recipient->GetQuestStatus(alliance ? 8105 : 8120) == QUEST_STATUS_INCOMPLETE)
+                        recipient->KilledMonsterCredit(AssaultCredit[i]);
+                }
             break;
         }
     }

@@ -20,6 +20,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DesolaceVortex,[switch]$DesolaceVortexBaseline,
       [switch]$StratholmeWeaponPlans,[switch]$StratholmeWeaponPlansBaseline,
       [switch]$RetiredQuestPrerequisites,[switch]$RetiredQuestPrerequisitesBaseline,
+      [switch]$ArathiAssaultQuests,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -138,6 +139,7 @@ if($StratholmeWeaponPlans -or $StratholmeWeaponPlansBaseline){++$scopedProbes}
 if($StratholmeWeaponPlans -and $StratholmeWeaponPlansBaseline){throw 'Select either the original or repaired Stratholme plans'}
 if($RetiredQuestPrerequisites -or $RetiredQuestPrerequisitesBaseline){++$scopedProbes}
 if($RetiredQuestPrerequisites -and $RetiredQuestPrerequisitesBaseline){throw 'Select original or repaired quest prerequisites'}
+if($ArathiAssaultQuests){++$scopedProbes}
 if($OrgrimmarGatekeeper){++$scopedProbes}
 if($HandMeDowns){++$scopedProbes}
 if($WingsOfSteel){++$scopedProbes}
@@ -1003,6 +1005,11 @@ if($StratholmeWeaponPlans -or $StratholmeWeaponPlansBaseline){
 if($RetiredQuestPrerequisites -or $RetiredQuestPrerequisitesBaseline){
  $probeSource = "$PSScriptRoot/RetiredQuestPrerequisitesNative.cpp"
  [IO.File]::WriteAllText("$out/NativeRetiredQuestPrerequisites.inc",$query+' " WHERE ID IN(7722,7737,13662,24690,24739,24740,25021,25025,27081) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
+if($ArathiAssaultQuests){
+ $probeSource = "$PSScriptRoot/ArathiAssaultQuestNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeArathiAssaultQuests.inc",$query+' " WHERE ID IN(8105,8120) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
 if($Slitherblade -or $SlitherbladeBaseline){
