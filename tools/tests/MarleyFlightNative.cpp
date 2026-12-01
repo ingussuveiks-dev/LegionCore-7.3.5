@@ -42,7 +42,7 @@ void LoadBarrensQuests(char const* query, uint64 expected)
             {
                 Field* row = objectives->Fetch();
                 quest->LoadQuestObjective(row);
-                if (row[2].GetUInt8() == QUEST_OBJECTIVE_MONSTER)
+                if (row[2].GetUInt8() == QUEST_OBJECTIVE_MONSTER || row[2].GetUInt8() == QUEST_OBJECTIVE_GAMEOBJECT)
                     quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
                 if (row[2].GetUInt8() == QUEST_OBJECTIVE_ITEM)
                     quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER);

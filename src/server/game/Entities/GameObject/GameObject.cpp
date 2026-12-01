@@ -26,6 +26,7 @@
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
 #include "DatabaseEnv.h"
+#include "DustwallowEggs.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
 #include <typeinfo>
@@ -2160,6 +2161,20 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    if (auto egg = DustwallowEggs::Find(*this))
+    {
+        Player* player = user->ToPlayer();
+        if (!player || !DustwallowEggs::CanOpen(*this, *player, *egg))
+            return;
+        if (!activationSpell)
+        {
+            player->CastSpell(this, egg->Opening, false);
+            return;
+        }
+        if (activationSpell != egg->Opening)
+            return;
+    }
+
     if (BaeldunRescue::IsValve(*this))
     {
         if (Player* player = user->ToPlayer(); !activationSpell && player && BaeldunRescue::CanOpenValve(*this, *player))

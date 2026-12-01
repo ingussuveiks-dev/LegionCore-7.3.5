@@ -49,6 +49,7 @@
 #include "InstanceScript.h"
 #include "KyleLunch.h"
 #include "Language.h"
+#include "DustwallowEggs.h"
 #include "Log.h"
 #include "MapManager.h"
 #include "MarleyFlight.h"
@@ -3779,7 +3780,12 @@ void Spell::SendLoot(ObjectGuid const& guid, LootType loottype)
         // Goobers already invoke GossipHello during normal use.
         if (gameObjTarget->GetGoType() == GAMEOBJECT_TYPE_GOOBER)
         {
-            if (gameObjTarget->GetEntry() == Siegebreaker::Engine)
+            if (auto egg = DustwallowEggs::Find(*gameObjTarget))
+            {
+                if (m_spellInfo->Id == egg->Opening)
+                    gameObjTarget->Use(m_caster, egg->Opening);
+            }
+            else if (gameObjTarget->GetEntry() == Siegebreaker::Engine)
             {
                 if (m_questItemCastReceipt && !m_questItemCastReceipt->load(std::memory_order_acquire))
                     gameObjTarget->Use(m_caster, m_spellInfo->Id);
