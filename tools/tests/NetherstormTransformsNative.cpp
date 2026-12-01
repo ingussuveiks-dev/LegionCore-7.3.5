@@ -178,6 +178,7 @@ void CheckFlora()
 }
 }
 
+#ifndef NETHERSTORM_TRANSFORM_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -226,3 +227,4 @@ int main(int argc, char** argv)
     WorldDatabase.Close();
     return status;
 }
+#endif

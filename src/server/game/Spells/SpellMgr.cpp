@@ -7708,6 +7708,12 @@ void SpellMgr::LoadSpellCustomAttr()
         spellInfo->Effects[EFFECT_0]->BasePoints = 0;
     });
 
+    // Rexxar's Whistle targets the ogres so Spirit can listen to them.
+    ApplySpellFix({38173}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesCu[0] |= SPELL_ATTR0_CU_NO_COMBAT;
+    });
+
     // Rain from Above
     ApplySpellFix({206959}, [](SpellInfo* spellInfo)
     {

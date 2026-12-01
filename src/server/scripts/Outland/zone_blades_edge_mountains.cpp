@@ -24,6 +24,9 @@
 #include "Cell.h"
 #include "CellImpl.h"
 #include "ObjectVisitors.hpp"
+#include "SmartAI.h"
+#include "SpellScript.h"
+#include "TemporarySummon.h"
 
 //Support for quest: You're Fired! (10821)
 bool     obelisk_one, obelisk_two, obelisk_three, obelisk_four, obelisk_five;
@@ -1123,6 +1126,141 @@ class go_apexis_relic : public GameObjectScript
         }
 };
 
+namespace
+{
+constexpr uint32 SpiritQuest = 10714, SpiritWhistle = 31128, Spirit = 22023;
+constexpr uint32 BloodmaulTaskmaster = 22160, BloodmaulSoothsayer = 22384, BloodmaulPlansCredit = 22383;
+constexpr float SpiritRange = 50.0f;
+
+struct npc_rexxar_quest_spirit : SmartAI
+{
+    explicit npc_rexxar_quest_spirit(Creature* creature) : SmartAI(creature) { }
+
+    void Begin(Creature const& taskmaster, Creature const& soothsayer)
+    {
+        _taskmaster = taskmaster.GetGUID();
+        _soothsayer = soothsayer.GetGUID();
+        me->SetReactState(REACT_PASSIVE);
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+        me->GetMotionMaster()->MovePoint(AtOgres, taskmaster.GetPositionWithOffset(Position(0.0f, 0.0f, 2.0f)), false);
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        SmartAI::MovementInform(type, point);
+        if (type != POINT_MOTION_TYPE || _taskmaster.IsEmpty())
+            return;
+
+        auto owner = GetEligibleOwner();
+        if (!owner)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        if (point == AtOgres && AtConversation())
+            _listenTimer = 5000;
+        else if (point == Returned && _heardPlans && me->IsWithinDistInMap(owner, 8.0f))
+        {
+            _taskmaster.Clear();
+            owner->RewardPlayerAndGroupAtEvent(BloodmaulPlansCredit, owner);
+            me->DespawnOrUnsummon(1000);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SmartAI::UpdateAI(diff);
+        if (!_listenTimer)
+            return;
+        auto owner = GetEligibleOwner();
+        if (!owner || !AtConversation())
+        {
+            _listenTimer = 0;
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (diff < _listenTimer)
+        {
+            _listenTimer -= diff;
+            return;
+        }
+        _listenTimer = 0;
+        _heardPlans = true;
+        me->GetMotionMaster()->MovePoint(Returned, owner->GetPositionWithOffset(Position(0.0f, 0.0f, 2.0f)), false);
+    }
+
+private:
+    Player* GetEligibleOwner() const
+    {
+        auto summon = me->ToTempSummon();
+        Unit* owner = summon ? summon->GetSummoner() : nullptr;
+        Player* player = owner ? owner->ToPlayer() : nullptr;
+        if (!player || !player->IsAlive() || me->IsQuestObjectExpired() || !me->HasQuestObjectScope() ||
+            player->GetQuestStatus(SpiritQuest) != QUEST_STATUS_INCOMPLETE || !me->IsWithinDistInMap(player, SpiritRange))
+            return nullptr;
+        return player;
+    }
+
+    bool AtConversation() const
+    {
+        auto taskmaster = ObjectAccessor::GetCreature(*me, _taskmaster);
+        auto soothsayer = ObjectAccessor::GetCreature(*me, _soothsayer);
+        return taskmaster && soothsayer && taskmaster->IsAlive() && soothsayer->IsAlive() &&
+            !taskmaster->isInCombat() && !soothsayer->isInCombat() && me->IsWithinDistInMap(taskmaster, 6.0f) &&
+            taskmaster->IsWithinDistInMap(soothsayer, 15.0f);
+    }
+
+    enum FlightPoint : uint32 { AtOgres = 1, Returned };
+    ObjectGuid _taskmaster, _soothsayer;
+    uint32 _listenTimer = 0;
+    bool _heardPlans = false;
+};
+
+class spell_rexxars_whistle : public SpellScript
+{
+    PrepareSpellScript(spell_rexxars_whistle);
+
+    void SendSpirit(SpellEffIndex)
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto taskmaster = GetHitCreature();
+        if (!player || !player->IsAlive() || player->GetMapId() != 530 || !player->HasItemCount(SpiritWhistle) ||
+            player->GetQuestStatus(SpiritQuest) != QUEST_STATUS_INCOMPLETE || !taskmaster || taskmaster->GetEntry() != BloodmaulTaskmaster ||
+            !taskmaster->GetDBTableGUIDLow() || !taskmaster->IsAlive() || taskmaster->isInCombat() ||
+            !player->IsWithinDistInMap(taskmaster, SpiritRange))
+            return;
+
+        auto soothsayer = taskmaster->FindNearestCreature(BloodmaulSoothsayer, 15.0f, true);
+        if (!soothsayer || !soothsayer->GetDBTableGUIDLow() || soothsayer->isInCombat())
+            return;
+
+        std::list<Creature*> spirits;
+        player->GetCreatureListWithEntryInGrid(spirits, Spirit, SpiritRange);
+        for (auto bird : spirits)
+            if (auto summon = bird->ToTempSummon(); summon && summon->GetSummonerGUID() == player->GetGUID() &&
+                bird->IsAlive() && !bird->IsDespawn() && !bird->IsQuestObjectExpired())
+                return;
+
+        if (auto bird = player->SummonCreature(Spirit, player->GetPositionWithOffset(Position(0.0f, 0.0f, 2.0f)),
+            TEMPSUMMON_TIMED_DESPAWN, 20000, 0, player->GetGUID()))
+        {
+            player->BindQuestObject(SpiritQuest, bird, false);
+            if (auto flight = dynamic_cast<npc_rexxar_quest_spirit*>(bird->AI()))
+                flight->Begin(*taskmaster, *soothsayer);
+            else
+                bird->DespawnOrUnsummon();
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_rexxars_whistle::SendSpirit, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+}
+
 void AddSC_blades_edge_mountains()
 {
     new mobs_bladespire_ogre();
@@ -1137,4 +1275,6 @@ void AddSC_blades_edge_mountains()
     new npc_simon_bunny();
     new go_simon_cluster();
     new go_apexis_relic();
+    RegisterCreatureAI(npc_rexxar_quest_spirit);
+    RegisterSpellScript(spell_rexxars_whistle);
 }
