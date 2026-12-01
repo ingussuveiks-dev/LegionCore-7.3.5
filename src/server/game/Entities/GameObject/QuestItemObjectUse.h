@@ -324,6 +324,7 @@ struct Binding
     bool SharedSpell = false;
     bool AllowsCompletedQuest = false;
     uint32 AlternateQuest = 0;
+    bool RequiresCarriedItem = false;
 };
 
 Binding const* ForObject(uint32 entry);

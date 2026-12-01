@@ -1602,6 +1602,7 @@ constexpr uint32 SprinklePurifiedWater = 17155;
 constexpr uint32 TwilightCreed = 207088;
 constexpr uint32 TwilightScheming = 28328;
 constexpr uint32 TwilightSchemingQuests[] = {TwilightScheming, 28474, 28475, 28476, 28477, 28478};
+constexpr uint32 DarkIronRationSack = 207165;
 
 constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
 {
@@ -1629,7 +1630,8 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {176159, 52637, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
     {176160, 52640, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
     {176161, 52747, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
-    {TwilightCreed, 0, 230, 0, TwilightScheming, 63428, 89777, true}
+    {TwilightCreed, 0, 230, 0, TwilightScheming, 63428, 89777, true},
+    {DarkIronRationSack, 0, 230, 0, 28406, 64341, 90417, false, false, 28463, true}
 };
 
 struct HuntressCage
@@ -1850,7 +1852,7 @@ Item* QuestItemObjectUse::FindUsableItem(Player const& player, Binding const& bi
 {
     for (Item* item : player.GetItemListByEntry(binding.ItemEntry))
     {
-        if (binding.SharedSpell && !Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()))
+        if ((binding.SharedSpell || binding.RequiresCarriedItem) && !Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()))
             continue;
         for (ItemEffectEntry const* effect : item->GetTemplate()->Effects)
             if (effect && effect->SpellID == binding.Spell && (!effect->Charges || item->GetSpellCharges(effect->LegacySlotIndex) != 0))
@@ -1914,6 +1916,11 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
     if (binding.ObjectEntry == TwilightCreed)
         return !player->IsSpectator() && object->GetDBTableGUIDLow() && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
             object->GetGOInfo()->GetLockId() == 1940 && object->getLootState() == GO_READY && object->InSamePhase(player) &&
+            object->IsWithinDistInMap(player, object->GetInteractionDistance()) && player->IsWithinLOSInMap(object);
+    if (binding.ObjectEntry == DarkIronRationSack)
+        return !player->IsSpectator() && object->GetMap()->IsDungeon() && object->GetDBTableGUIDLow() &&
+            object->GetGoType() == GAMEOBJECT_TYPE_GOOBER && object->GetGOInfo()->GetLockId() == 1941 &&
+            object->getLootState() == GO_READY && object->InSamePhase(player) &&
             object->IsWithinDistInMap(player, object->GetInteractionDistance()) && player->IsWithinLOSInMap(object);
     if (binding.Quest == IncendiciteOre::Quest)
         return object->GetZoneId() == 11 && object->GetDBTableGUIDLow() && player->HasQuestForItem(IncendiciteOre::Ore);

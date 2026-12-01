@@ -7215,7 +7215,8 @@ SpellCastResult Spell::CheckCast(bool strict)
         if (!targetBinding || targetBinding->Spell != binding->Spell || targetBinding->ItemEntry != binding->ItemEntry ||
             targetBinding->Quest != binding->Quest || !m_questItemCastReceipt ||
             m_questItemCastReceipt->load(std::memory_order_acquire) ||
-            (binding->SharedSpell && !Player::IsInventoryPos(m_CastItem->GetBagSlot(), m_CastItem->GetSlot())) ||
+            ((binding->SharedSpell || binding->RequiresCarriedItem) &&
+                (!m_CastItem || !Player::IsInventoryPos(m_CastItem->GetBagSlot(), m_CastItem->GetSlot()))) ||
             !QuestItemObjectUse::CanUse(object, m_caster->ToPlayer(), *targetBinding))
             return SPELL_FAILED_BAD_TARGETS;
     }
