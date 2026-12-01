@@ -88,6 +88,10 @@ uint32 GetRequiredLootQuest(GameObject const& object)
     if (object.GetEntry() == 196395 && object.GetMapId() == 1 && object.GetZoneId() == 405 &&
         object.GetAreaId() == 607 && object.GetDBTableGUIDLow())
         return 14333; // Defiled Relics in the Valley of Spears.
+    if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1 && object.GetZoneId() == 490 &&
+        object.GetDBTableGUIDLow() && object.GetGOInfo()->chest.questID == 24701 &&
+        (object.GetEntry() == 202158 || object.GetEntry() == 202159 || object.GetEntry() == 202160))
+        return 24701; // Marshal's Refuse shares one loot table across the three chest models.
     if (object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && object.GetMapId() == 1 &&
         object.GetZoneId() == 15 && object.GetDBTableGUIDLow())
     {

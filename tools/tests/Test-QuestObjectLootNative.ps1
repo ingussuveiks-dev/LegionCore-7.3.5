@@ -21,6 +21,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$StratholmeWeaponPlans,[switch]$StratholmeWeaponPlansBaseline,
       [switch]$RetiredQuestPrerequisites,[switch]$RetiredQuestPrerequisitesBaseline,
       [switch]$ArathiAssaultQuests,
+      [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -140,6 +141,8 @@ if($StratholmeWeaponPlans -and $StratholmeWeaponPlansBaseline){throw 'Select eit
 if($RetiredQuestPrerequisites -or $RetiredQuestPrerequisitesBaseline){++$scopedProbes}
 if($RetiredQuestPrerequisites -and $RetiredQuestPrerequisitesBaseline){throw 'Select original or repaired quest prerequisites'}
 if($ArathiAssaultQuests){++$scopedProbes}
+if($UnGoroBadlandsCollections -or $UnGoroBadlandsCollectionsBaseline){++$scopedProbes}
+if($UnGoroBadlandsCollections -and $UnGoroBadlandsCollectionsBaseline){throw 'Select original or repaired supply collections'}
 if($OrgrimmarGatekeeper){++$scopedProbes}
 if($HandMeDowns){++$scopedProbes}
 if($WingsOfSteel){++$scopedProbes}
@@ -1012,6 +1015,11 @@ if($ArathiAssaultQuests){
  [IO.File]::WriteAllText("$out/NativeArathiAssaultQuests.inc",$query+' " WHERE ID IN(8105,8120) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
+if($UnGoroBadlandsCollections -or $UnGoroBadlandsCollectionsBaseline){
+ $probeSource = "$PSScriptRoot/UnGoroBadlandsCollectionsNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeUnGoroBadlandsCollections.inc",$query+' " WHERE ID IN(24701,24865,27825,27879) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+' " WHERE ID IN(11208,24941,25504,25505,25515,25516,25532,25533,25767,26061,26062,26067,26934,26978,27188,27189,27190,27348,27413,28325) ORDER BY ID"')
+}
 if($Slitherblade -or $SlitherbladeBaseline){
  $probeSource = "$PSScriptRoot/SlitherbladeNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSlitherblade.inc",$query+' " WHERE ID IN(14256,14257,14260,14264,14268,14282) ORDER BY ID"')
@@ -1847,6 +1855,7 @@ if($SlitherbladeBaseline){$config+="`r`nNativeSlitherblade.Baseline = 1"}
 if($DesolaceVortexBaseline){$config+="`r`nNativeDesolaceVortex.Baseline = 1"}
 if($StratholmeWeaponPlansBaseline){$config+="`r`nNativeStratholmeWeaponPlans.Baseline = 1"}
 if($RetiredQuestPrerequisitesBaseline){$config+="`r`nNativeRetiredQuestPrerequisites.Baseline = 1"}
+if($UnGoroBadlandsCollectionsBaseline){$config+="`r`nNativeUnGoroBadlandsCollections.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}
