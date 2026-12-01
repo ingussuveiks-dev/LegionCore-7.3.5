@@ -27,6 +27,7 @@
 #include "MapRefManager.h"
 #include "ObjectMgr.h"
 #include "QuestData.h"
+#include "QuestObjectScope.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptsData.h"
@@ -37,6 +38,26 @@
 
 namespace
 {
+constexpr uint32 GearmasterEvent = 17209;
+constexpr uint32 Gearmaster = 25834;
+
+uint32 GearmasterManualQuest(GameObject const* manual)
+{
+    if (!manual || manual->GetMapId() != 571)
+        return 0;
+    if (manual->GetEntry() == 190334 && manual->GetDBTableGUIDLow() == 30142)
+        return 11798;
+    if (manual->GetEntry() == 190335 && manual->GetDBTableGUIDLow() == 30143)
+        return 11909;
+    return 0;
+}
+
+bool CanReadGearmasterManual(Player const* reader, GameObject const* manual, uint32 quest, float distance)
+{
+    return reader && reader->IsInWorld() && reader->IsAlive() && manual && manual->isSpawned() &&
+        reader->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && reader->IsWithinDistInMap(manual, distance);
+}
+
 void CompleteScriptedQuestEvent(Player* player, uint32 questId)
 {
     Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
@@ -63,6 +84,21 @@ void Map::ScriptsStart(ScriptMapMap const& scripts, uint32 id, Object* source, O
     if (s == scripts.end())
         return;
 
+    std::shared_ptr<QuestCancellationReceipt const> questAttempt;
+    if (id == GearmasterEvent && &scripts == &sEventScripts)
+    {
+        auto manual = target ? target->ToGameObject() : nullptr;
+        if (uint32 quest = GearmasterManualQuest(manual))
+        {
+            auto reader = source ? source->ToPlayer() : nullptr;
+            if (!CanReadGearmasterManual(reader, manual, quest, manual->GetInteractionDistance()))
+                return;
+            questAttempt = reader->GetQuestCancellationReceipt(quest);
+            if (!questAttempt)
+                return;
+        }
+    }
+
     // prepare static data
     ObjectGuid sourceGUID = source ? source->GetGUID() : ObjectGuid::Empty; //some script commands doesn't have source
     ObjectGuid targetGUID = target ? target->GetGUID() : ObjectGuid::Empty;
@@ -77,6 +113,7 @@ void Map::ScriptsStart(ScriptMapMap const& scripts, uint32 id, Object* source, O
         sa.sourceGUID = sourceGUID;
         sa.targetGUID = targetGUID;
         sa.ownerGUID  = ownerGUID;
+        sa.questAttempt = questAttempt;
 
         sa.script = &iter->second;
         {
@@ -320,6 +357,13 @@ void Map::ScriptsProcess()
 
     ///- Process overdue queued scripts
     ScriptScheduleMap::iterator iter = m_scriptSchedule.begin();
+    auto finishStep = [&]
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_scriptScheduleLock);
+        m_scriptSchedule.erase(iter);
+        iter = m_scriptSchedule.begin();
+        sMapMgr->DecreaseScheduledScriptCount();
+    };
     // ok as multimap is a *sorted* associative container
     while (!m_scriptSchedule.empty() && (iter->first <= GameTime::GetGameTime()))
     {
@@ -383,6 +427,20 @@ void Map::ScriptsProcess()
                     TC_LOG_ERROR("scripts", "%s target with unsupported high guid (GUID: %s).", step.script->GetDebugInfo().c_str(), step.targetGUID.ToString().c_str());
                     break;
             }
+        }
+
+        auto reader = step.questAttempt && source ? source->ToPlayer() : nullptr;
+        auto manual = step.questAttempt && target ? target->ToGameObject() : nullptr;
+        uint32 manualQuest = GearmasterManualQuest(manual);
+        bool const activeAttempt = !step.questAttempt ||
+            (manualQuest && !step.questAttempt->load(std::memory_order_acquire) &&
+                CanReadGearmasterManual(reader, manual, manualQuest, 15.0f) &&
+                reader->GetQuestCancellationReceipt(manualQuest) == step.questAttempt);
+
+        if (!activeAttempt)
+        {
+            finishStep();
+            continue;
         }
 
         switch (step.script->command)
@@ -669,6 +727,11 @@ void Map::ScriptsProcess()
                         float y = step.script->TempSummonCreature.PosY;
                         float z = step.script->TempSummonCreature.PosZ;
                         float o = step.script->TempSummonCreature.Orientation;
+
+                        // The nearby manuals share the same public encounter.
+                        if (manual && step.script->TempSummonCreature.CreatureEntry == Gearmaster &&
+                            manual->FindNearestCreature(Gearmaster, 45.0f))
+                            break;
 
                         if (step.script->type == SCRIPTS_EVENT && step.script->id == StratholmeWeaponPlans::Event &&
                             step.script->TempSummonCreature.CreatureEntry == StratholmeWeaponPlans::Swordsmith &&
@@ -1068,11 +1131,6 @@ void Map::ScriptsProcess()
                 break;
         }
 
-        {
-            std::lock_guard<std::recursive_mutex> _lock(m_scriptScheduleLock);
-            m_scriptSchedule.erase(iter);
-        }
-        iter = m_scriptSchedule.begin();
-        sMapMgr->DecreaseScheduledScriptCount();
+        finishStep();
     }
 }

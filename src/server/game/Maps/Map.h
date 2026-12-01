@@ -41,6 +41,7 @@
 struct Position;
 struct ScriptAction;
 struct ScriptInfo;
+class QuestCancellationReceipt;
 
 enum WeatherState : uint32;
 
@@ -80,6 +81,7 @@ struct ScriptAction
     ObjectGuid targetGUID;
     ObjectGuid ownerGUID;                                       // owner of source if source is item
     ScriptInfo const* script;                               // pointer to static script data
+    std::shared_ptr<QuestCancellationReceipt const> questAttempt;
 };
 
 // ******************************************
