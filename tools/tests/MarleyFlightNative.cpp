@@ -19,14 +19,10 @@ constexpr uint32 Keg = 202567;
 constexpr uint32 Mug = 52491;
 constexpr uint32 General = 39118;
 
-void LoadMarleyInputs()
+void LoadBarrensQuests(char const* query, uint64 expected)
 {
-    auto raidBomb = WorldDatabase.Query("SELECT ScriptName FROM creature_template WHERE entry=39189");
-    Require(raidBomb && raidBomb->Fetch()[0].GetString() == "npc_spirit_bomb", "The Lich King's original Spirit Bomb script was lost");
-    auto quests = WorldDatabase.Query(
-#include "NativeMarleyFlight.inc"
-    );
-    Require(quests && quests->GetRowCount() == 5, "The five original Digsite and Marley templates are required");
+    auto quests = WorldDatabase.Query(query);
+    Require(quests && quests->GetRowCount() == expected, "The original Barrens quest templates are incomplete");
     auto& indexed = sQuestDataStore->*Access(QuestVectorTag{});
     indexed.resize(45089); // The shared native player initializes its 44746 task slot.
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(indexed.size());
@@ -52,6 +48,15 @@ void LoadMarleyInputs()
                     quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER);
             } while (objectives->NextRow());
     } while (quests->NextRow());
+}
+
+void LoadMarleyInputs()
+{
+    auto raidBomb = WorldDatabase.Query("SELECT ScriptName FROM creature_template WHERE entry=39189");
+    Require(raidBomb && raidBomb->Fetch()[0].GetString() == "npc_spirit_bomb", "The Lich King's original Spirit Bomb script was lost");
+    LoadBarrensQuests(
+#include "NativeMarleyFlight.inc"
+        , 5);
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(91087,90870)");
@@ -146,7 +151,7 @@ void Advance(LootPlayer& player, uint32 duration)
     }
 }
 
-void Accept(Player& player, Creature const& giver, uint32 quest)
+void Accept(Player& player, WorldObject const& giver, uint32 quest)
 {
     WorldPackets::Quest::QuestGiverAcceptQuest packet{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
     packet.QuestID = quest;
@@ -154,7 +159,7 @@ void Accept(Player& player, Creature const& giver, uint32 quest)
     player.GetSession()->HandleQuestGiverAcceptQuest(packet);
 }
 
-void Reward(Player& player, Creature const& giver, uint32 quest)
+void Reward(Player& player, WorldObject const& giver, uint32 quest)
 {
     WorldPackets::Quest::QuestGiverChooseReward packet{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
     packet.QuestID = quest;

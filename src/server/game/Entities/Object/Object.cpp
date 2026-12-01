@@ -26,6 +26,7 @@
 #include "ChatPackets.h"
 #include "Common.h"
 #include "Creature.h"
+#include "Frazzlecraz.h"
 #include "GameObjectPackets.h"
 #include "Garrison.h"
 #include "GridNotifiers.h"
@@ -3063,6 +3064,12 @@ GameObject* WorldObject::SummonGameObject(uint32 entry, float x, float y, float 
     if (privatePlant && (!HasQuestObjectScope() || IsQuestObjectExpired()))
         return nullptr;
 
+    Player* caveInOwner = entry == Frazzlecraz::CaveIn && GetMapId() == Frazzlecraz::Map ? ToPlayer() : nullptr;
+    if (entry == Frazzlecraz::CaveIn && GetMapId() == Frazzlecraz::Map &&
+        (!caveInOwner || !Frazzlecraz::CanSeeCaveIn(*caveInOwner) || !caveInOwner->HasAura(Frazzlecraz::SeeCaveIn) ||
+            Frazzlecraz::Entrance.GetExactDist(x, y, z) > 0.1f))
+        return nullptr;
+
     GameObjectTemplate const* goinfo = sObjectMgr->GetGameObjectTemplate(entry);
     if (!goinfo)
     {
@@ -3086,8 +3093,10 @@ GameObject* WorldObject::SummonGameObject(uint32 entry, float x, float y, float 
     }
     if (digger)
         digger->BindQuestObject(13918, go);
+    if (caveInOwner)
+        caveInOwner->BindQuestObject(Frazzlecraz::Deed, go);
 
-    if ((digger || entry == 195602 || privatePlant) && !go->EnableQuestScopedCollision())
+    if ((digger || entry == 195602 || privatePlant || caveInOwner) && !go->EnableQuestScopedCollision())
     {
         go->CleanupsBeforeDelete();
         delete go;

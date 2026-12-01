@@ -12,33 +12,9 @@ constexpr uint32 Twinbraid = 25174;
 
 void LoadBaeldunInputs()
 {
-    auto quests = WorldDatabase.Query(
+    LoadBarrensQuests(
 #include "NativeBaeldunRescue.inc"
-    );
-    Require(quests && quests->GetRowCount() == 5, "The original Bael'dun quest progression is required");
-    auto& indexed = sQuestDataStore->*Access(QuestVectorTag{});
-    indexed.resize(45089);
-    sQuestDataStore->*Access(QuestMaxTag{}) = uint32(indexed.size());
-    do
-    {
-        auto quest = new Quest(quests->Fetch());
-        indexed[quest->Id] = quest;
-        const_cast<QuestMap&>(sQuestDataStore->GetQuestTemplates()).emplace(quest->Id, quest);
-        auto previous = WorldDatabase.PQuery("SELECT PrevQuestID FROM quest_template_addon WHERE ID=%u", quest->Id);
-        if (previous && previous->Fetch()[0].GetInt32())
-            quest->prevQuests.push_back(previous->Fetch()[0].GetInt32());
-        auto objectives = WorldDatabase.PQuery(
-            "SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
-            "FROM quest_objectives WHERE QuestID=%u ORDER BY StorageIndex", quest->Id);
-        if (objectives)
-            do
-            {
-                Field* row = objectives->Fetch();
-                quest->LoadQuestObjective(row);
-                if (row[2].GetUInt8() == QUEST_OBJECTIVE_MONSTER)
-                    quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
-            } while (objectives->NextRow());
-    } while (quests->NextRow());
+        , 5);
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid BETWEEN 25190045 AND 25190071 OR guid IN(90870,91157)");
@@ -293,7 +269,9 @@ void CheckBaeldun()
 }
 }
 
+#ifndef BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     return RunBarrensNativeProbe(argc, argv, CheckBaeldun);
 }
+#endif

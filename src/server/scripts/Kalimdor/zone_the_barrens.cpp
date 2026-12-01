@@ -31,6 +31,7 @@ EndContentData */
 #include "ConditionMgr.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
+#include "Frazzlecraz.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "HonoringDead.h"
@@ -1315,6 +1316,95 @@ class spell_baeldun_inferno : public SpellScript
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_baeldun_inferno::SelectVisitors, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
     }
 };
+
+struct go_frazzlecraz_charge : GameObjectAI
+{
+    explicit go_frazzlecraz_charge(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipUse(Player* player) override { return Arm(player); }
+    bool GossipHello(Player* player, bool /*fromUse*/) override { return Arm(player); }
+
+private:
+    using Receipt = std::shared_ptr<QuestCancellationReceipt const>;
+
+    Receipt PendingCredit(Player& player)
+    {
+        if (!player.IsAlive() || player.IsSpectator() || player.GetTeam() != ALLIANCE || !player.InSamePhase(go) ||
+            player.GetQuestStatus(Frazzlecraz::Explosives) != QUEST_STATUS_INCOMPLETE)
+            return {};
+        if (Group const* group = player.GetGroup(); group && group->isRaidGroup())
+            if (auto quest = sQuestDataStore->GetQuestTemplate(Frazzlecraz::Explosives);
+                !quest || !quest->IsAllowedInRaid(player.GetMap()->GetDifficultyID()))
+                return {};
+
+        auto current = player.GetQuestCancellationReceipt(Frazzlecraz::Explosives);
+        if (!current || current->load(std::memory_order_acquire))
+            return {};
+        if (auto previous = _armed.find(player.GetGUID()); previous != _armed.end() &&
+            !previous->second->load(std::memory_order_acquire) &&
+            (previous->second == current || (player.GetQuestObjectiveData(Frazzlecraz::Explosives, Frazzlecraz::Credit) &&
+                player.AdoptQuestCancellationReceipt(Frazzlecraz::Explosives, previous->second))))
+            return {};
+        return current;
+    }
+
+    void Credit(Player& player, Receipt receipt)
+    {
+        _armed.insert_or_assign(player.GetGUID(), std::move(receipt));
+        player.KilledMonsterCredit(Frazzlecraz::Credit);
+    }
+
+    bool Arm(Player* player)
+    {
+        if (!player || go->GetEntry() != Frazzlecraz::Charge || go->GetMapId() != Frazzlecraz::Map ||
+            go->GetZoneId() != Frazzlecraz::Zone || !go->GetDBTableGUIDLow() || go->GetGoType() != GAMEOBJECT_TYPE_DOOR ||
+            !go->isSpawned() || go->getLootState() != GO_READY || go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE) ||
+            player->GetVehicle() || player->IsBeingTeleported() || !player->CanContact() ||
+            !player->IsWithinDistInMap(go, go->GetInteractionDistance()) || !player->IsWithinLOSInMap(go))
+            return true;
+        std::erase_if(_armed, [](auto const& entry) { return entry.second->load(std::memory_order_acquire); });
+        auto receipt = PendingCredit(*player);
+        if (!receipt)
+            return true;
+
+        go->UseDoorOrButton(0, false, player);
+        if (go->getLootState() != GO_ACTIVATED)
+            return true;
+        Credit(*player, std::move(receipt));
+        if (Group* group = player->GetGroup())
+            for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
+                if (Player* member = itr->getSource(); member && member != player && member->IsAtGroupRewardDistance(go))
+                    if (auto memberReceipt = PendingCredit(*member))
+                        Credit(*member, std::move(memberReceipt));
+        return true;
+    }
+
+    std::unordered_map<ObjectGuid, Receipt> _armed;
+};
+
+class player_frazzlecraz_cave_in : public PlayerScript
+{
+public:
+    player_frazzlecraz_cave_in() : PlayerScript("player_frazzlecraz_cave_in") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        if (!Frazzlecraz::CanSeeCaveIn(*player))
+            return;
+        if (!player->HasAura(Frazzlecraz::SeeCaveIn))
+        {
+            player->CastSpell(player, Frazzlecraz::SeeCaveIn, true);
+            return;
+        }
+        std::list<GameObject*> blocks;
+        player->GetGameObjectListWithEntryInGrid(blocks, Frazzlecraz::CaveIn, 88.0f);
+        for (auto block : blocks)
+            if (auto scope = block->GetQuestObjectScope().lock(); scope && scope->Owner == player->GetGUID() && !scope->Cancelled)
+                return;
+        player->SummonGameObject(Frazzlecraz::CaveIn, Frazzlecraz::Entrance, Frazzlecraz::Entrance.GetOrientation(),
+            0.0f, 0.0f, 0.0f, 1.0f, 120, player->GetGUID(), nullptr, false);
+    }
+};
 }
 
 void AddSC_the_barrens()
@@ -1333,10 +1423,12 @@ void AddSC_the_barrens()
     RegisterCreatureAI(npc_baeldun_burning_debris);
     RegisterGameObjectAI(go_barrens_budding_flower);
     RegisterGameObjectAI(go_baeldun_emergency_fire_valve);
+    RegisterGameObjectAI(go_frazzlecraz_charge);
     new condition_barrens_delivery_rider();
     new player_barrens_delivery_recovery();
     new npc_marley_flight_giver();
     new player_marley_crash_recovery();
+    new player_frazzlecraz_cave_in();
     RegisterSpellScript(spell_barrens_delivery_sweeper);
     RegisterSpellScript(spell_barrens_soothing_seeds);
     RegisterSpellScript(spell_barrens_funeral_rites);
