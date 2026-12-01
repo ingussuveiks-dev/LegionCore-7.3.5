@@ -31,11 +31,14 @@ EndContentData */
 #include "ScriptMgr.h"
 #include "ConditionMgr.h"
 #include "DB2Stores.h"
+#include "DesolaceVortexFlight.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "Item.h"
 #include "Map.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "QuestData.h"
@@ -526,6 +529,330 @@ class spell_desolace_vortex_gem : public SpellScript
     }
 };
 
+namespace VortexFlight = DesolaceVortexFlight;
+
+Position const VortexLanding{-431.5f, 2225.5f, 89.2f, 0.9f};
+constexpr uint32 VortexGemCast = 67501;
+constexpr uint32 VortexBoard = 67510;
+
+class spell_desolace_raging_vortex_gem : public SpellScript
+{
+    PrepareSpellScript(spell_desolace_raging_vortex_gem);
+
+    SpellCastResult CheckCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Item const* gem = GetCastItem();
+        if (!gem || gem->GetEntry() != VortexFlight::Gem || !VortexFlight::CanStart(player))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        auto starter = GetCaster()->FindNearestCreature(VortexFlight::Starter, 18.0f);
+        if (!starter || starter->GetDBTableGUIDLow() != VortexFlight::StarterSpawn || !player->IsWithinLOSInMap(starter))
+            return SPELL_FAILED_NO_VALID_TARGETS;
+        return SPELL_CAST_OK;
+    }
+
+    void Summon(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        Creature* starter = GetHitCreature();
+        Player* player = GetCaster()->ToPlayer();
+        if (starter && starter->GetDBTableGUIDLow() == VortexFlight::StarterSpawn && starter->IsAlive() &&
+            VortexFlight::CanStart(player) && player->IsWithinDistInMap(starter, 18.0f))
+            player->CastSpell(starter, VortexFlight::Summon, true);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_desolace_raging_vortex_gem::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_desolace_raging_vortex_gem::Summon, EFFECT_1, SPELL_EFFECT_DUMMY);
+    }
+};
+
+class npc_desolace_raging_vortex : public ScriptedAI
+{
+public:
+    explicit npc_desolace_raging_vortex(Creature* creature) : ScriptedAI(creature) { }
+
+    void OnCharmed(bool /*apply*/) override { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        auto scope = me->GetQuestObjectScope().lock();
+        if (!summoner || !summoner->IsPlayer() || !scope || scope->Owner != summoner->GetGUID() || !me->GetVehicleKit())
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+
+        _owner = summoner->GetGUID();
+        me->SetPhaseMask(me->GetPhaseMask() | PHASEMASK_NORMAL, false);
+        me->setActive(true);
+        me->SetReactState(REACT_PASSIVE);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+        me->CastSpell(me, 67505, true);
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        if (!apply && seat == 0 && passenger->GetGUID() == _owner)
+            _detached = true;
+    }
+
+    Player* GetActiveRider() const
+    {
+        Player* rider = VortexFlight::GetRider(me);
+        return _stage == Stage::Attack && rider && rider->IsAlive() &&
+            rider->GetQuestStatus(VortexFlight::Quest) == QUEST_STATUS_INCOMPLETE ? rider : nullptr;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!owner || !owner->IsAlive() || owner->IsBeingTeleported() || me->IsQuestObjectExpired() || _detached ||
+            owner->FindQuestSlot(VortexFlight::Quest) >= MAX_QUEST_LOG_SIZE)
+        {
+            Close(owner);
+            return;
+        }
+
+        Player* rider = VortexFlight::GetRider(me);
+        if (_stage == Stage::Board)
+        {
+            if (rider)
+            {
+                rider->RemoveAurasDueToSpell(VortexGemCast);
+                me->SetPhaseMask(PHASEMASK_NORMAL, false);
+                me->RemovePhase(170);
+                rider->SetClientControl(me, false);
+                me->SetCanFly(true);
+                me->SetDisableGravity(true);
+                LaunchAttack(true);
+                return;
+            }
+            if (_timer > diff)
+                _timer -= diff;
+            else if (_boardAttempts < 3 && !owner->GetVehicle() && owner->IsWithinDistInMap(me, 16.0f))
+            {
+                ++_boardAttempts;
+                _timer = 1000;
+                owner->CastCustomSpell(VortexBoard, SPELLVALUE_BASE_POINT0, 1, me, true);
+            }
+            else
+                Close(owner);
+            return;
+        }
+
+        if (!rider || me->movespline->GetId() != _spline)
+        {
+            Close(owner);
+            return;
+        }
+
+        if (_stage == Stage::Return)
+        {
+            if (me->movespline->Finalized())
+                Close(owner);
+            return;
+        }
+
+        if (owner->GetQuestStatus(VortexFlight::Quest) == QUEST_STATUS_COMPLETE)
+        {
+            LaunchReturn(true);
+            return;
+        }
+        if (me->movespline->Finalized())
+        {
+            if (_circuits < 3)
+                LaunchAttack(false);
+            else
+                LaunchReturn(false);
+            return;
+        }
+        if (_timer > diff)
+            _timer -= diff;
+        else
+        {
+            _timer = 800;
+            me->CastSpell(me, VortexFlight::Knockback, true);
+        }
+    }
+
+    void CalcExitVehiclePos(Position& position) override
+    {
+        position.Relocate(_stage == Stage::Return && _finished && me->movespline->Finalized() &&
+            me->IsWithinDist3d(&VortexLanding, 4.0f) ? VortexLanding : VortexFlight::Ruin);
+    }
+
+    void Close(Player* rider)
+    {
+        if (rider && rider->GetVehicleBase() == me)
+            rider->ExitVehicle();
+        me->DespawnOrUnsummon(1);
+    }
+
+private:
+    enum class Stage { Board, Attack, Return };
+
+    void LaunchAttack(bool first)
+    {
+        Movement::PointsArray path;
+        if (first)
+        {
+            path.emplace_back(-30.0f, 1196.0f, 146.0f);
+            path.emplace_back(63.0f, 1223.0f, 197.0f);
+        }
+        // The surviving Nijel's Point air waypoints are stored as creature
+        // placements. Cross the southern merchants before the northern circuit.
+        path.emplace_back(94.0f, 1241.0f, 188.0f);
+        path.emplace_back(135.0f, 1189.0f, 190.0f);
+        path.emplace_back(186.0f, 1160.0f, 191.0f);
+        path.emplace_back(192.0f, 1206.0f, 197.0f);
+        for (uint32 guid : {173470u, 173472u, 173471u, 173479u, 173473u, 173478u, 173477u, 173475u, 173474u, 173476u})
+        {
+            CreatureData const* point = sObjectMgr->GetCreatureData(guid);
+            if (!point || point->id != 35561 || point->mapid != VortexFlight::MapId)
+            {
+                TC_LOG_ERROR("scripts", "Rider on the Storm: missing Nijel's Point waypoint %u", guid);
+                Close(ObjectAccessor::GetPlayer(*me, _owner));
+                return;
+            }
+            path.emplace_back(point->posX, point->posY, point->posZ);
+        }
+        ++_circuits;
+        _stage = Stage::Attack;
+        Launch(path, 15.0f);
+    }
+
+    void LaunchReturn(bool complete)
+    {
+        Movement::PointsArray path;
+        path.emplace_back(me->GetPositionX(), me->GetPositionY(), 275.0f);
+        if (complete)
+        {
+            path.emplace_back(60.0f, 1575.0f, 275.0f);
+            path.emplace_back(-338.0f, 2085.0f, 258.0f);
+            path.emplace_back(-421.0f, 2230.0f, 152.0f);
+            path.emplace_back(VortexLanding.GetPositionX(), VortexLanding.GetPositionY(), VortexLanding.GetPositionZ());
+        }
+        else
+        {
+            path.emplace_back(-36.0f, 1191.0f, 217.0f);
+            path.emplace_back(VortexFlight::Ruin.GetPositionX(), VortexFlight::Ruin.GetPositionY(), VortexFlight::Ruin.GetPositionZ());
+        }
+        _stage = Stage::Return;
+        _finished = complete;
+        Launch(path, 30.0f);
+    }
+
+    void Launch(Movement::PointsArray& path, float speed)
+    {
+        path.insert(path.begin(), G3D::Vector3(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ()));
+        Movement::MoveSplineInit movement(*me);
+        movement.MovebyPath(path);
+        movement.SetFly();
+        movement.SetUncompressed();
+        movement.SetVelocity(speed);
+        if (movement.Launch() > 0)
+            _spline = me->movespline->GetId();
+        else
+        {
+            TC_LOG_ERROR("scripts", "Rider on the Storm: could not launch the vortex flight spline");
+            Close(ObjectAccessor::GetPlayer(*me, _owner));
+        }
+    }
+
+    ObjectGuid _owner;
+    Stage _stage = Stage::Board;
+    uint32 _timer = 1;
+    uint32 _spline = 0;
+    uint8 _boardAttempts = 0;
+    uint8 _circuits = 0;
+    bool _detached = false;
+    bool _finished = false;
+};
+
+class spell_desolace_vortex_strike : public SpellScript
+{
+    PrepareSpellScript(spell_desolace_vortex_strike);
+
+    Player* GetRider() const
+    {
+        Creature* vortex = GetCaster()->ToCreature();
+        auto controller = vortex && vortex->IsAIEnabled ? dynamic_cast<npc_desolace_raging_vortex*>(vortex->AI()) : nullptr;
+        return controller ? controller->GetActiveRider() : nullptr;
+    }
+
+    SpellCastResult CheckCast()
+    {
+        if (!GetRider())
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        if (GetSpellInfo()->Id == VortexFlight::Flashfire)
+        {
+            Unit* target = GetExplTargetUnit();
+            if (!VortexFlight::IsTarget(target ? target->ToCreature() : nullptr, VortexFlight::Merchant) || !target->IsAlive())
+                return SPELL_FAILED_BAD_TARGETS;
+        }
+        return SPELL_CAST_OK;
+    }
+
+    void FilterKnockback(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject* target) { return !VortexFlight::IsTarget(target->ToCreature(), VortexFlight::Defender); });
+    }
+
+    void Burn(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        Player* rider = GetRider();
+        Creature* target = GetHitCreature();
+        bool const flashfire = GetSpellInfo()->Id == VortexFlight::Flashfire;
+        if (!rider || !VortexFlight::IsTarget(target, flashfire ? VortexFlight::Merchant : VortexFlight::Defender) ||
+            !target->IsAlive() || !GetCaster()->InSamePhase(target) || !GetCaster()->IsWithinLOSInMap(target))
+            return;
+
+        uint32 const health = std::max(target->GetHealth(), target->GetHealth(rider));
+        uint32 const corpseDelay = target->GetCorpseDelay();
+        if (flashfire)
+            target->SetCorpseDelay(6);
+        GetCaster()->DealDamage(target, health, nullptr, SPELL_DIRECT_DAMAGE, SPELL_SCHOOL_MASK_FIRE, GetSpellInfo());
+        if (flashfire)
+            target->SetCorpseDelay(corpseDelay);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_desolace_vortex_strike::CheckCast);
+        if (m_scriptSpellId == VortexFlight::Flashfire)
+            OnEffectHitTarget += SpellEffectFn(spell_desolace_vortex_strike::Burn, EFFECT_0, SPELL_EFFECT_DUMMY);
+        else
+        {
+            OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_desolace_vortex_strike::FilterKnockback, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+            OnEffectHitTarget += SpellEffectFn(spell_desolace_vortex_strike::Burn, EFFECT_1, SPELL_EFFECT_DUMMY);
+        }
+    }
+};
+
+class player_desolace_raging_vortex : public PlayerScript
+{
+public:
+    player_desolace_raging_vortex() : PlayerScript("player_desolace_raging_vortex") { }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        Creature* vortex = player->GetVehicleCreatureBase();
+        if (!vortex || vortex->GetEntry() != VortexFlight::Vortex || !vortex->IsAIEnabled || VortexFlight::GetRider(vortex) != player)
+            return;
+        if (auto controller = dynamic_cast<npc_desolace_raging_vortex*>(vortex->AI()))
+        {
+            Position exit;
+            controller->CalcExitVehiclePos(exit);
+            controller->Close(player);
+            player->GetMap()->PlayerRelocation(player, exit.GetPositionX(), exit.GetPositionY(), exit.GetPositionZ(), exit.GetOrientation());
+        }
+    }
+};
+
 constexpr uint32 Desolace = 405;
 constexpr uint32 GoingDeep = 14260;
 constexpr uint32 WetterThanWet = 14264;
@@ -818,6 +1145,10 @@ void AddSC_desolace()
     RegisterCreatureAI(npc_desolace_wispy_vortex);
     RegisterCreatureAI(npc_desolace_disciple_of_elune);
     RegisterSpellScript(spell_desolace_vortex_gem);
+    RegisterSpellScript(spell_desolace_raging_vortex_gem);
+    RegisterCreatureAI(npc_desolace_raging_vortex);
+    RegisterSpellScript(spell_desolace_vortex_strike);
+    new player_desolace_raging_vortex();
     RegisterSpellScript(spell_desolace_slitherblade_charm);
     RegisterAuraScript(spell_desolace_slitherblade_disguise);
     RegisterAuraScript(spell_desolace_naga_breath);

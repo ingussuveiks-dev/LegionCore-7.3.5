@@ -24,6 +24,7 @@
 #include "InstanceScript.h"
 #include "KillRewarder.h"
 #include "Dozercism.h"
+#include "DesolaceVortexFlight.h"
 #include "AgamandExtraction.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -290,6 +291,12 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
             auto slitherbladeReceipt = slitherbladeServant && player->IsAlive() && player->InSamePhase(creature) &&
                 player->GetQuestStatus(WetterThanWet) == QUEST_STATUS_INCOMPLETE && player->HasAura(68121) &&
                 (player->HasAura(68086) || player->HasAura(68165)) ? player->GetQuestCancellationReceipt(WetterThanWet) : nullptr;
+            bool const vortexTarget = DesolaceVortexFlight::IsTarget(creature, DesolaceVortexFlight::Defender) ||
+                DesolaceVortexFlight::IsTarget(creature, DesolaceVortexFlight::Merchant);
+            auto vortexReceipt = vortexTarget && player->IsAlive() && player->InSamePhase(creature) &&
+                DesolaceVortexFlight::GetRider(_killer->GetVehicleBase()) == _killer &&
+                DesolaceVortexFlight::GetRider(player->GetVehicleBase()) == player ?
+                player->GetQuestCancellationReceipt(DesolaceVortexFlight::Quest) : nullptr;
             auto sfgReceipt = _killingSpellId == 69743 && victimEntry == 36868 &&
                 player->GetQuestStatus(14472) == QUEST_STATUS_INCOMPLETE ? player->GetQuestCancellationReceipt(14472) : nullptr;
             bool ritualDozer = victimEntry == Dozercism::Dozer && Dozercism::IsEncounterActor(creature);
@@ -326,7 +333,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                     player->GetQuestObjectiveData(InterrogationQuest, ScourgeSiegeEngineer) : 0;
                 // Death credit belongs to this confirmed kill. Its corpse may
                 // already have left the map before the player queue is pumped.
-                if (!interrogationPending || sameInterrogation)
+                bool const eligibleVortexDeath = !vortexTarget || (vortexReceipt && !vortexReceipt->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(DesolaceVortexFlight::Quest) == vortexReceipt);
+                if ((!interrogationPending || sameInterrogation) && eligibleVortexDeath)
                     if (CreatureTemplate const* victimTemplate = sObjectMgr->GetCreatureTemplate(victimEntry))
                         player->KilledMonster(victimTemplate, victimGuid,
                             sunkByCannon ? PirateAccuracy::FireImpact :

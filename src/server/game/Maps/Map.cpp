@@ -38,6 +38,7 @@
 #include "MarleyFlight.h"
 #include "GilneasBatFlight.h"
 #include "DarkshoreWildlifeFlight.h"
+#include "DesolaceVortexFlight.h"
 #include "BrazieBotany.h"
 #include "ScorpidVenom.h"
 #include "WestfallStew.h"
@@ -4853,6 +4854,20 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             return nullptr;
     }
 
+    Player* vortexRider = nullptr;
+    if (entry == DesolaceVortexFlight::Vortex && spellId == DesolaceVortexFlight::Summon)
+    {
+        vortexRider = summoner ? summoner->ToPlayer() : nullptr;
+        if (!DesolaceVortexFlight::CanStart(vortexRider) || !properties || properties->ID != DesolaceVortexFlight::SummonProperties ||
+            pos.GetExactDist(&DesolaceVortexFlight::Ruin) > 1.0f)
+            return nullptr;
+
+        for (ObjectGuid const& guid : *vortexRider->GetSummonList(entry))
+            if (Creature const* vortex = GetCreature(guid); vortex && vortex->IsAlive() && !vortex->IsQuestObjectExpired())
+                return nullptr;
+        duration = 180000;
+    }
+
     Player* minerOwner = nullptr;
     if (entry == 35813 && spellId == 68059 && GetId() == 648)
     {
@@ -5145,6 +5160,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     // Keep the miner and his spell-summoned cart personal while retaining combat with the cavern.
     if (minerOwner)
         minerOwner->BindQuestObject(14021, summon, false);
+    if (vortexRider)
+        vortexRider->BindQuestObject(DesolaceVortexFlight::Quest, summon, false);
 
     if (caravanRider)
         caravanRider->BindQuestObject(13975, summon, false);

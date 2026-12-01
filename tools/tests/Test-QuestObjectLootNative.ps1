@@ -17,6 +17,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$Firestarter,[switch]$FirestarterBaseline,
       [switch]$HordeClassIntroductions,
       [switch]$Slitherblade,[switch]$SlitherbladeBaseline,
+      [switch]$DesolaceVortex,[switch]$DesolaceVortexBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -129,6 +130,8 @@ if($Firestarter -and $FirestarterBaseline){throw 'Select either the original or 
 if($HordeClassIntroductions){++$scopedProbes}
 if($Slitherblade -or $SlitherbladeBaseline){++$scopedProbes}
 if($Slitherblade -and $SlitherbladeBaseline){throw 'Select either the original or repaired Slitherblade route'}
+if($DesolaceVortex -or $DesolaceVortexBaseline){++$scopedProbes}
+if($DesolaceVortex -and $DesolaceVortexBaseline){throw 'Select either the original or repaired vortex flight'}
 if($OrgrimmarGatekeeper){++$scopedProbes}
 if($HandMeDowns){++$scopedProbes}
 if($WingsOfSteel){++$scopedProbes}
@@ -981,6 +984,11 @@ if($HordeClassIntroductions){
  [IO.File]::WriteAllText("$out/NativeHordeClassIntroductions.inc",$query+' " WHERE ID IN(27281,27298,27304,27365,27403,27434) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
+if($DesolaceVortex -or $DesolaceVortexBaseline){
+ $probeSource = "$PSScriptRoot/DesolaceVortexNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeDesolaceVortex.inc",$query+' " WHERE ID IN(14196,14198) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
 if($Slitherblade -or $SlitherbladeBaseline){
  $probeSource = "$PSScriptRoot/SlitherbladeNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSlitherblade.inc",$query+' " WHERE ID IN(14256,14257,14260,14264,14268,14282) ORDER BY ID"')
@@ -1813,6 +1821,7 @@ if($StonetalonTapBaseline){$config+="`r`nNativeStonetalonItemTargets.TapBaseline
 if($BramblestaffBaseline){$config+="`r`nNativeBramblestaff.Baseline = 1"}
 if($FirestarterBaseline){$config+="`r`nNativeFirestarter.Baseline = 1"}
 if($SlitherbladeBaseline){$config+="`r`nNativeSlitherblade.Baseline = 1"}
+if($DesolaceVortexBaseline){$config+="`r`nNativeDesolaceVortex.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}
