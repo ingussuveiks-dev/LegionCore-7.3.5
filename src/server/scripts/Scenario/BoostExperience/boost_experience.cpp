@@ -63,6 +63,8 @@ enum Spells : uint32
 {
     SPELL_START_TRAINING = 219615,
     SPELL_LEAVE_TUTORIAL = 219912,
+    SPELL_LESSON_FIREBALL = 209368,
+    SPELL_DIVINE_SHIELD = 642,
     SPELL_FROST_NOVA = 122
 };
 
@@ -505,6 +507,9 @@ public:
             if (TempSummon* creature = SummonPassenger(transport, trainer, Offset(deck, 5.0f, 0.0f, 0.0f, 3.14f)))
             {
                 creature->SetReactState(REACT_PASSIVE);
+                if (Player* player = GetPlayer())
+                    if (CreatureAI* ai = creature->AI())
+                        ai->SetGUID(player->GetGUID());
                 _defenderGuids.push_back(creature->GetGUID());
             }
 
@@ -1160,6 +1165,107 @@ class npc_boost_trainer : public CreatureScript
 {
 public:
     npc_boost_trainer() : CreatureScript("npc_boost_trainer") { }
+
+    struct TrainerAI : public ScriptedAI
+    {
+        TrainerAI(Creature* creature) : ScriptedAI(creature) { }
+
+        ObjectGuid traineeGuid;
+        uint32 fireballTimer = 1000;
+        bool shieldedAtLaunch = false;
+        bool reportedCastFailure = false;
+
+        void SetGUID(ObjectGuid const& guid, int32 /*id*/ = 0) override
+        {
+            traineeGuid = guid;
+        }
+
+        bool IsTrainee(Player const* player) const
+        {
+            return player && player->GetGUID() == traineeGuid && player->IsInWorld() && player->IsAlive() &&
+                !player->isBeingLoaded() && !player->IsMapObjectArrivalProtected() && !player->GetVehicle() &&
+                me->GetTransport() && player->GetTransport() == me->GetTransport();
+        }
+
+        bool NeedsFireball(Scenario* scenario) const
+        {
+            if (!scenario || scenario->GetMap() != me->GetMap())
+                return false;
+
+            uint32 tree = scenario->GetScenarioCriteriaByStep(scenario->GetCurrentStep());
+            uint32 objective = 0;
+            if (scenario->GetScenarioId() == 1073 && tree == 47322)
+                objective = 47326; // You're So Divine
+            else if (scenario->GetScenarioId() == 1090 && tree == 48727)
+                objective = 48733; // A Shield From Your Enemies
+            else
+                return false;
+
+            CriteriaProgressMap const* progress = scenario->GetAchievementMgr().GetCriteriaProgressMap();
+            auto itr = progress->find(objective);
+            return itr == progress->end() || itr->second.Counter < 2;
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            if (fireballTimer > diff)
+            {
+                fireballTimer -= diff;
+                return;
+            }
+            fireballTimer = 1000;
+
+            Player* player = ObjectAccessor::GetPlayer(*me, traineeGuid);
+            if (!IsTrainee(player) || !NeedsFireball(sScenarioMgr->GetScenario(me->GetInstanceId())) ||
+                !me->IsWithinDistInMap(player, 25.0f) || !me->IsWithinLOSInMap(player))
+                return;
+
+            // The native Fireball has a missile and a caster-side visual spell.
+            // Leave time for the missile before offering the next practice cast.
+            shieldedAtLaunch = player->HasAura(SPELL_DIVINE_SHIELD);
+            me->SetFacingToObject(player);
+            SpellCastResult result = me->CastSpell(player, SPELL_LESSON_FIREBALL, false);
+            fireballTimer = 4000;
+            if (result == SPELL_CAST_OK)
+                reportedCastFailure = false;
+            else if (!reportedCastFailure)
+            {
+                reportedCastFailure = true;
+                TC_LOG_ERROR("scripts", "Boost shield lesson Fireball cast failed (%u) on map %u instance %u",
+                    uint32(result), me->GetMapId(), me->GetInstanceId());
+            }
+        }
+
+        void SpellMissTarget(Unit* target, SpellInfo const* spell, SpellMissInfo miss) override
+        {
+            Player* player = target->ToPlayer();
+            if (spell->Id != SPELL_LESSON_FIREBALL || miss != SPELL_MISS_IMMUNE || !shieldedAtLaunch || !IsTrainee(player))
+                return;
+
+            // A real Divine Shield block bypasses the normal spell-target receipt.
+            // Route this miss through the same scenario criterion as a normal hit.
+            shieldedAtLaunch = false;
+            if (Scenario* scenario = sScenarioMgr->GetScenario(me->GetInstanceId()); NeedsFireball(scenario))
+                scenario->UpdateAchievementCriteria(CRITERIA_TYPE_BE_SPELL_TARGET, spell->Id, 0, 0, me, player);
+        }
+
+        void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type) override
+        {
+            // Keep the 50% native practice hit when safe. A second unshielded
+            // hit or a critical must leave a living trainee for the heal lesson.
+            if (type != SPELL_DIRECT_DAMAGE || !IsTrainee(victim->ToPlayer()))
+                return;
+
+            uint64 floor = std::max<uint64>(victim->GetMaxHealth() / 4, 1);
+            uint64 health = victim->GetHealth();
+            damage = uint32(std::min<uint64>(damage, health > floor ? health - floor : 0));
+        }
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        return new TrainerAI(creature);
+    }
 
     bool OnGossipHello(Player* player, Creature* creature) override
     {
