@@ -2,7 +2,7 @@
 from pathlib import Path
 import subprocess,sys
 from prepare_core_delayed_owners import block,ROOT
-BASE='cc4eb0ea7'; RECENT='c826f0dc2'; PATH='src/server/game/Entities/Player/KillRewarder.cpp'
+BASE='cc4eb0ea7'; RECENT='743c2d507'; PATH='src/server/game/Entities/Player/KillRewarder.cpp'
 OLD='''            ObjectGuid victimGuid = creature->GetGUID();
             player->AddDelayedEvent(50, [=]() -> void
             {
@@ -12,41 +12,38 @@ OLD='''            ObjectGuid victimGuid = creature->GetGUID();
                     target->AddRewardPlayer(player->GetGUID());
                 }
             });'''
-CONFIRMED='''            ObjectGuid victimGuid = creature->GetGUID();
-            uint32 victimEntry = creature->GetEntry();
-            player->AddDelayedEvent(50, [=]() -> void
-            {
-                // Death credit belongs to this confirmed kill. Its corpse may
-                // already have left the map before the player queue is pumped.
-                if (CreatureTemplate const* victimTemplate = sObjectMgr->GetCreatureTemplate(victimEntry))
-                    player->KilledMonster(victimTemplate, victimGuid);
-
-                if (Creature* target = ObjectAccessor::GetCreature(*player, victimGuid))
-                    target->AddRewardPlayer(player->GetGUID());
-            });'''
-NEW='''            ObjectGuid victimGuid = creature->GetGUID();
-            uint32 victimEntry = creature->GetEntry();
-            auto sfgReceipt = _killingSpellId == 69743 && victimEntry == 36868 &&
-                player->GetQuestStatus(14472) == QUEST_STATUS_INCOMPLETE ? player->GetQuestCancellationReceipt(14472) : nullptr;
-            player->AddDelayedEvent(50, [=]() -> void
-            {
-                // Death credit belongs to this confirmed kill. Its corpse may
-                // already have left the map before the player queue is pumped.
-                if (CreatureTemplate const* victimTemplate = sObjectMgr->GetCreatureTemplate(victimEntry))
+INTERROGATION_RECEIPT='''            bool const engineer = victimEntry == ScourgeSiegeEngineer && IsPlaguewoodEngineer(*creature);
+            auto interrogationReceipt = engineer && player->GetQuestStatus(InterrogationQuest) == QUEST_STATUS_INCOMPLETE ?
+                player->GetQuestCancellationReceipt(InterrogationQuest) : nullptr;
+'''
+INTERROGATION_GUARD='''                bool const interrogationPending = engineer && player->GetQuestStatus(InterrogationQuest) == QUEST_STATUS_INCOMPLETE;
+                bool const sameInterrogation = interrogationPending && interrogationReceipt &&
+                    !interrogationReceipt->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(InterrogationQuest) == interrogationReceipt;
+                int32 const previousEngineerKills = sameInterrogation ?
+                    player->GetQuestObjectiveData(InterrogationQuest, ScourgeSiegeEngineer) : 0;
+'''
+CONFIRMED='''                if (CreatureTemplate const* victimTemplate = sObjectMgr->GetCreatureTemplate(victimEntry))
                     player->KilledMonster(victimTemplate, victimGuid,
-                        sfgReceipt && !sfgReceipt->load(std::memory_order_acquire) ? 69743 : 0);
+                        sunkByCannon ? PirateAccuracy::FireImpact :
+                        (sfgReceipt && !sfgReceipt->load(std::memory_order_acquire) ? 69743 : 0));'''
+NEW='''                if (!interrogationPending || sameInterrogation)
+'''+ '\n'.join('    '+line for line in CONFIRMED.splitlines())+'''
 
-                if (Creature* target = ObjectAccessor::GetCreature(*player, victimGuid))
-                    target->AddRewardPlayer(player->GetGUID());
-            });'''
+                if (sameInterrogation)
+                    RewardInterrogation(*player, victimGuid, previousEngineerKills);'''
+
 def verify():
     old=subprocess.check_output(['git','-C',str(ROOT),'show',BASE+':'+PATH]).decode('utf-8-sig').replace('\r\n','\n');new=(ROOT/PATH).read_text()
     assert old.count(OLD)==1
     expected=subprocess.check_output(['git','-C',str(ROOT),'show',RECENT+':'+PATH]).decode('utf-8-sig').replace('\r\n','\n')
-    assert expected.count(CONFIRMED)==1
-    expected=expected.replace('bool isBattleGround, GuidSet* darkmoonRecipients)','bool isBattleGround, GuidSet* darkmoonRecipients, uint32 killingSpellId)',1)
-    expected=expected.replace('    _darkmoonRecipients = darkmoonRecipients;','    _darkmoonRecipients = darkmoonRecipients;\n    _killingSpellId = killingSpellId;',1)
-    assert expected.replace(CONFIRMED,NEW,1)==new,'undeclared reward/owner/group/XP change'
+    helper=new[new.index('namespace\n{'):new.index('// == KillRewarder')]
+    remaining=new
+    for addition in ('#include "CreatureTextMgr.h"\n','#include "PlaguelandsCaravan.h"\n',helper,INTERROGATION_RECEIPT,INTERROGATION_GUARD):
+        assert remaining.count(addition)==1,addition
+        remaining=remaining.replace(addition,'',1)
+    assert remaining.count(NEW)==1
+    assert remaining.replace(NEW,CONFIRMED,1)==expected,'undeclared reward/owner/group/XP change'
     marker='inline void KillRewarder::_RewardKillCredit('
     return block(old,marker),block(new,marker)
 if __name__=='__main__':

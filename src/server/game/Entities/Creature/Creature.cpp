@@ -17,6 +17,7 @@
  */
 
 #include "Creature.h"
+#include "PlaguelandsCaravan.h"
 #include "Dozercism.h"
 #include "CreatureScaling.h"
 #include "BattlegroundMgr.h"
@@ -2415,6 +2416,9 @@ void Creature::SetSpawnHealth()
 
 bool Creature::hasQuest(uint32 quest_id) const
 {
+    if (quest_id == PlaguelandsCaravan::Interrogation && !PlaguelandsCaravan::IsStation(*this, PlaguelandsCaravan::Northpass))
+        return false;
+
     QuestRelationBounds qr = sQuestDataStore->GetCreatureQuestRelationBounds(GetEntry());
     for (auto itr = qr.first; itr != qr.second; ++itr)
         if (itr->second == quest_id)
@@ -2425,6 +2429,9 @@ bool Creature::hasQuest(uint32 quest_id) const
 
 bool Creature::hasInvolvedQuest(uint32 quest_id) const
 {
+    if (quest_id == PlaguelandsCaravan::Interrogation && !PlaguelandsCaravan::IsStation(*this, PlaguelandsCaravan::Northpass))
+        return false;
+
     QuestRelationBounds qir = sQuestDataStore->GetCreatureQuestInvolvedRelationBounds(GetEntry());
     for (auto itr = qir.first; itr != qir.second; ++itr)
         if (itr->second == quest_id)

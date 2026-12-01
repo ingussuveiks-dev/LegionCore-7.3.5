@@ -20,8 +20,11 @@ using QuestRelationBounds=std::pair<QuestRelations::iterator,QuestRelations::ite
 struct Object {
  int type=TYPEID_UNIT;
  uint32 entry=100453, map=0, area=0;
+ bool startsHere=true, endsHere=true;
  int GetTypeId(){return type;}
  uint32 GetEntry(){return entry;}
+ bool hasQuest(uint32)const{return startsHere;}
+ bool hasInvolvedQuest(uint32)const{return endsHere;}
  Object* ToCreature(){return this;}
  Object* ToGameObject(){return this;}
  Object const* ToWorldObject()const{return this;}
@@ -86,6 +89,7 @@ int main()
  Reset();player.states.clear();conditions.accept[40518]=false;assert(player.GetQuestDialogStatus(&giver)==QuestGiverStatus::None);
  store.starts.emplace(100453,40518);assert(player.GetQuestDialogStatus(&giver)==QuestGiverStatus::None);
  conditions.accept[40518]=true;assert(player.GetQuestDialogStatus(&giver)==QuestGiverStatus::Quest);
+ giver.startsHere=false;assert(player.GetQuestDialogStatus(&giver)==QuestGiverStatus::None);giver.startsHere=true;
  conditions.show[40518]=false;assert(player.GetQuestDialogStatus(&giver)==QuestGiverStatus::None);
  conditions.show[40518]=true;player.canSee=false;assert(player.GetQuestDialogStatus(&giver)==QuestGiverStatus::None);player.canSee=true;
  player.levelAllowed=false;assert(player.GetQuestDialogStatus(&giver)==QuestGiverStatus::Future);player.levelAllowed=true;
@@ -95,6 +99,7 @@ int main()
  Reset();player.states[40518]=QUEST_STATUS_COMPLETE;conditions.accept[40518]=false;
  Quest next;next.id=40522;store.quests.emplace(40522,next);store.starts.emplace(100453,40522);conditions.accept[40522]=false;
  assert(player.GetQuestDialogStatus(&giver)==QuestGiverStatus::RewardCompletePOI);
+ giver.endsHere=false;assert(player.GetQuestDialogStatus(&giver)==QuestGiverStatus::None);giver.endsHere=true;
  assert(player.states.at(40518)==QUEST_STATUS_COMPLETE&&player.states.count(40522)==0);
  scripts.additional=QuestGiverStatus::Quest;
  assert(player.GetQuestDialogStatus(&giver)==static_cast<QuestGiverStatus>(uint32(QuestGiverStatus::RewardCompletePOI)|uint32(QuestGiverStatus::Quest)));

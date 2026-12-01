@@ -11,7 +11,7 @@ constexpr uint8 MAX_KILL_CREDIT=2;
 constexpr uint32 QUEST_STATUS_INCOMPLETE=1;
 struct CreatureTemplate{uint32 Entry=121,KillCredit[2]={500,0};};
 struct Player;
-struct Creature{ObjectGuid guid=99;uint32 entry=121,rewards=0;CreatureTemplate data;ObjectGuid GetGUID(){return guid;}uint32 GetEntry(){return entry;}CreatureTemplate const*GetCreatureTemplate(){return &data;}Creature*ToCreature(){return this;}void AddRewardPlayer(ObjectGuid){++rewards;}};
+struct Creature{ObjectGuid guid=99;uint32 entry=121,rewards=0;CreatureTemplate data;ObjectGuid GetGUID(){return guid;}uint32 GetEntry(){return entry;}CreatureTemplate const*GetCreatureTemplate(){return &data;}Creature*ToCreature(){return this;}void AddRewardPlayer(ObjectGuid){++rewards;}uint32 GetMapId(){return 0;}bool HasQuestObjectScope(){return false;}Creature* GetVehicleBase(){return nullptr;}};
 struct Player
 {
     FunctionProcessor queue;
@@ -24,7 +24,9 @@ struct Player
     bool IsAlive() { return alive; }
     bool GetCorpse() { return corpse; }
     uint32 GetQuestStatus(uint32) { return 0; }
+    int32 GetQuestObjectiveData(uint32, uint32) { return 0; }
     std::shared_ptr<std::atomic<bool> const> GetQuestCancellationReceipt(uint32) { return {}; }
+    Creature* GetVehicleBase() { return nullptr; }
     void AddDelayedEvent(uint64 ms, std::function<void()>&& action) { queue.AddDelayedEvent(ms, std::move(action)); }
     void KilledMonster(CreatureTemplate const*, ObjectGuid);
     void KilledMonster(CreatureTemplate const*, ObjectGuid, uint32);
@@ -37,7 +39,29 @@ struct Player
 struct Catalog{CreatureTemplate data;bool present=true;CreatureTemplate const*GetCreatureTemplate(uint32 entry){return present&&entry==121?&data:nullptr;}}catalog;
 auto sObjectMgr=&catalog;
 namespace ObjectAccessor{static Creature*present;Creature*GetCreature(Player&,ObjectGuid guid){return present&&present->guid==guid?present:nullptr;}}
-struct KillRewarder{Creature*_victim;bool _group=false;uint32 _killingSpellId=0;void _RewardKillCredit(Player*);};
+namespace Dozercism
+{
+    constexpr uint32 Quest = 14423, Dozer = 35526;
+    bool IsEncounterActor(Creature*) { return false; }
+    bool CanParticipate(Creature&, Player*) { return false; }
+}
+namespace AgamandExtraction
+{
+    constexpr uint32 QuestId = 25006, Shadow = 38981;
+    bool IsParticipant(Creature&, Player*) { return false; }
+}
+namespace PirateAccuracy
+{
+    constexpr uint32 Rowboat = 40707, FireImpact = 66728;
+    Player* CannonRider(Creature*, bool) { return nullptr; }
+    bool IsOwnRowboat(Creature&, Creature&) { return false; }
+    uint32 GetCircleQuest(Player&) { return 0; }
+}
+using Unit = Creature;
+constexpr uint32 ScourgeSiegeEngineer = 17878, InterrogationQuest = 27522;
+bool IsPlaguewoodEngineer(Creature&) { return false; }
+void RewardInterrogation(Player&, ObjectGuid, int32) { throw std::logic_error("Unexpected interrogation in ordinary credit fixture"); }
+struct KillRewarder{Creature*_victim;bool _group=false;uint32 _killingSpellId=0;Player* _killer=nullptr;void _RewardKillCredit(Player*);};
 #include "KilledMonster.inc"
 #include "Reward.inc"
 static void Require(bool ok,char const*message){if(!ok)throw std::runtime_error(message);}

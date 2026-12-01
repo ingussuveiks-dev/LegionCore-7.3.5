@@ -16,6 +16,7 @@
  */
 
 #include "Creature.h"
+#include "CreatureTextMgr.h"
 #include "Formulas.h"
 #include "Group.h"
 #include "Guild.h"
@@ -27,10 +28,53 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PirateAccuracy.h"
+#include "PlaguelandsCaravan.h"
 #include "ScenarioMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
+
+namespace
+{
+constexpr uint32 InterrogationQuest = PlaguelandsCaravan::Interrogation;
+constexpr uint32 ScourgeSiegeEngineer = 17878;
+constexpr uint32 GidwinLocation = 45845;
+constexpr uint32 GidwinCaptor = 45846;
+
+bool IsPlaguewoodEngineer(Creature const& creature)
+{
+    auto placement = creature.GetCreatureData();
+    return placement && placement->id == ScourgeSiegeEngineer && PlaguelandsCaravan::IsStation(creature, 5469);
+}
+
+void RewardInterrogation(Player& player, ObjectGuid victim, int32 previousKills)
+{
+    int32 const kills = player.GetQuestObjectiveData(InterrogationQuest, ScourgeSiegeEngineer);
+    if (kills < 1)
+        return;
+
+    uint8 line = uint8(std::min(kills, 6) - 1);
+    if (kills >= 4 && !player.GetQuestObjectiveData(InterrogationQuest, GidwinLocation))
+    {
+        player.KilledMonsterCredit(GidwinLocation);
+        if (!player.GetQuestObjectiveData(InterrogationQuest, GidwinLocation))
+            return;
+        line = 3;
+    }
+    else if (kills >= 6 && !player.GetQuestObjectiveData(InterrogationQuest, GidwinCaptor))
+    {
+        player.KilledMonsterCredit(GidwinCaptor);
+        if (!player.GetQuestObjectiveData(InterrogationQuest, GidwinCaptor))
+            return;
+        line = 5;
+    }
+    else if (previousKills == kills)
+        return;
+
+    if (Creature* corpse = ObjectAccessor::GetCreature(player, victim); corpse && !corpse->IsAlive())
+        sCreatureTextMgr->SendChat(corpse, line, player.GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+}
+}
 
 // == KillRewarder ====================================================
 // KillRewarder incapsulates logic of rewarding player upon kill with:
@@ -253,6 +297,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                     PirateAccuracy::IsOwnRowboat(*creature, *cannon->GetVehicleBase()))
                     circleQuest = PirateAccuracy::GetCircleQuest(*player);
             auto circleReceipt = circleQuest ? player->GetQuestCancellationReceipt(circleQuest) : nullptr;
+            bool const engineer = victimEntry == ScourgeSiegeEngineer && IsPlaguewoodEngineer(*creature);
+            auto interrogationReceipt = engineer && player->GetQuestStatus(InterrogationQuest) == QUEST_STATUS_INCOMPLETE ?
+                player->GetQuestCancellationReceipt(InterrogationQuest) : nullptr;
 
             player->AddDelayedEvent(50, [=]() -> void
             {
@@ -262,12 +309,22 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                     return;
                 bool const sunkByCannon = circleReceipt && !circleReceipt->load(std::memory_order_acquire) &&
                     player->GetQuestCancellationReceipt(circleQuest) == circleReceipt;
+                bool const interrogationPending = engineer && player->GetQuestStatus(InterrogationQuest) == QUEST_STATUS_INCOMPLETE;
+                bool const sameInterrogation = interrogationPending && interrogationReceipt &&
+                    !interrogationReceipt->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(InterrogationQuest) == interrogationReceipt;
+                int32 const previousEngineerKills = sameInterrogation ?
+                    player->GetQuestObjectiveData(InterrogationQuest, ScourgeSiegeEngineer) : 0;
                 // Death credit belongs to this confirmed kill. Its corpse may
                 // already have left the map before the player queue is pumped.
-                if (CreatureTemplate const* victimTemplate = sObjectMgr->GetCreatureTemplate(victimEntry))
-                    player->KilledMonster(victimTemplate, victimGuid,
-                        sunkByCannon ? PirateAccuracy::FireImpact :
-                        (sfgReceipt && !sfgReceipt->load(std::memory_order_acquire) ? 69743 : 0));
+                if (!interrogationPending || sameInterrogation)
+                    if (CreatureTemplate const* victimTemplate = sObjectMgr->GetCreatureTemplate(victimEntry))
+                        player->KilledMonster(victimTemplate, victimGuid,
+                            sunkByCannon ? PirateAccuracy::FireImpact :
+                            (sfgReceipt && !sfgReceipt->load(std::memory_order_acquire) ? 69743 : 0));
+
+                if (sameInterrogation)
+                    RewardInterrogation(*player, victimGuid, previousEngineerKills);
 
                 if (Creature* target = ObjectAccessor::GetCreature(*player, victimGuid))
                     target->AddRewardPlayer(player->GetGUID());

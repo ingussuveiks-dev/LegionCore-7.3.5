@@ -18900,6 +18900,8 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
     for (QuestRelations::const_iterator i = objectQIR.first; i != objectQIR.second; ++i)
     {
         uint32 quest_id = i->second;
+        if (!source->hasInvolvedQuest(quest_id))
+            continue;
         if (quest_id == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*source))
             continue;
         QuestStatus status = GetQuestStatus(quest_id);
@@ -18914,6 +18916,8 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
     for (QuestRelations::const_iterator i = objectQR.first; i != objectQR.second; ++i)
     {
         uint32 quest_id = i->second;
+        if (!source->hasQuest(quest_id))
+            continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(quest_id);
         if (!quest)
             continue;
@@ -22663,6 +22667,8 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
     for (auto i = qir.first; i != qir.second; ++i)
     {
         uint32 questId = i->second;
+        if (!questgiver->hasInvolvedQuest(questId))
+            continue;
         if (questId == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*questgiver->ToWorldObject()))
             continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
@@ -22713,6 +22719,8 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
     for (auto i = qr.first; i != qr.second; ++i)
     {
         uint32 questId = i->second;
+        if (!questgiver->hasQuest(questId))
+            continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
         if (!quest)
             continue;
