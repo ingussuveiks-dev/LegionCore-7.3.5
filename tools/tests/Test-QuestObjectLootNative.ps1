@@ -24,6 +24,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$FeralfenMessenger,[switch]$FeralfenMessengerBaseline,
       [switch]$HellfireTransformQuests,[switch]$HellfireTransformQuestsBaseline,
       [switch]$BoreanResearchQuests,[switch]$BoreanResearchQuestsBaseline,
+      [switch]$DetaCuller,[switch]$DetaCullerBaseline,
       [switch]$ArathiAssaultQuests,
       [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
       [switch]$TarasTarScraper,[switch]$TarasTarScraperBaseline,
@@ -203,6 +204,8 @@ if($HellfireTransformQuests -or $HellfireTransformQuestsBaseline){++$scopedProbe
 if($HellfireTransformQuests -and $HellfireTransformQuestsBaseline){throw 'Select original or repaired Hellfire transforms'}
 if($BoreanResearchQuests -or $BoreanResearchQuestsBaseline){++$scopedProbes}
 if($BoreanResearchQuests -and $BoreanResearchQuestsBaseline){throw 'Select original or repaired Borean research quests'}
+if($DetaCuller -or $DetaCullerBaseline){++$scopedProbes}
+if($DetaCuller -and $DetaCullerBaseline){throw 'Select the original or repaired Culler route'}
 if($ArathiAssaultQuests){++$scopedProbes}
 if($UnGoroBadlandsCollections -or $UnGoroBadlandsCollectionsBaseline){++$scopedProbes}
 if($UnGoroBadlandsCollections -and $UnGoroBadlandsCollectionsBaseline){throw 'Select original or repaired supply collections'}
@@ -1160,6 +1163,11 @@ if($BoreanResearchQuests -or $BoreanResearchQuestsBaseline){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
+if($DetaCuller -or $DetaCullerBaseline){
+ $probeSource = "$PSScriptRoot/LevelSixtyQuestRoutesNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
 if($ArathiAssaultQuests){
  $probeSource = "$PSScriptRoot/ArathiAssaultQuestNative.cpp"
  [IO.File]::WriteAllText("$out/NativeArathiAssaultQuests.inc",$query+' " WHERE ID IN(8105,8120) ORDER BY ID"')
@@ -2018,6 +2026,7 @@ if($LevelFiftyOpenRoutesBaseline){$config+="`r`nNativeLevelFiftyOpenRoutes.Origi
 if($FeralfenMessengerBaseline){$config+="`r`nNativeFeralfenMessenger.Original = 1"}
 if($HellfireTransformQuestsBaseline){$config+="`r`nNativeHellfireTransformQuests.Original = 1"}
 if($BoreanResearchQuestsBaseline){$config+="`r`nNativeBoreanResearchQuests.Original = 1"}
+if($DetaCullerBaseline){$config+="`r`nNativeLevelSixtyRoutes.CullerBaseline = 1"}
 if($UnGoroBadlandsCollectionsBaseline){$config+="`r`nNativeUnGoroBadlandsCollections.Baseline = 1"}
 if($TarasTarScraperBaseline){$config+="`r`nNativeTarasTarScraper.Baseline = 1"}
 if($TributeCollectionQuestsBaseline){$config+="`r`nNativeTributeCollectionQuests.Baseline = 1"}
