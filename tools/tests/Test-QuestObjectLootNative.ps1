@@ -28,6 +28,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$SearingGorgeTowers,[switch]$SearingGorgeTowersBaseline,
       [switch]$BurningSteppesWorgs,[switch]$BurningSteppesWorgsBaseline,
       [switch]$SearingGorgeFlasks,[switch]$SearingGorgeFlasksBaseline,
+      [switch]$WinterspringEarthTotems,[switch]$WinterspringEarthTotemsBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -97,6 +98,8 @@ if($BurningSteppesWorgs -or $BurningSteppesWorgsBaseline){++$scopedProbes}
 if($BurningSteppesWorgs -and $BurningSteppesWorgsBaseline){throw 'Select original or repaired Burning Steppes worgs'}
 if($SearingGorgeFlasks -or $SearingGorgeFlasksBaseline){++$scopedProbes}
 if($SearingGorgeFlasks -and $SearingGorgeFlasksBaseline){throw 'Select original or repaired Furnace Flasks'}
+if($WinterspringEarthTotems -or $WinterspringEarthTotemsBaseline){++$scopedProbes}
+if($WinterspringEarthTotems -and $WinterspringEarthTotemsBaseline){throw 'Select original or repaired Winterfall totems'}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -829,6 +832,10 @@ if($BurningSteppesWorgs -or $BurningSteppesWorgsBaseline){
 if($SearingGorgeFlasks -or $SearingGorgeFlasksBaseline){
  $probeSource = "$PSScriptRoot/SearingGorgeFlasksNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSearingGorgeFlasks.inc",$query+' " WHERE ID=27981"')
+}
+if($WinterspringEarthTotems -or $WinterspringEarthTotemsBaseline){
+ $probeSource = "$PSScriptRoot/WinterspringEarthTotemsNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeWinterspringEarthTotems.inc",$query+' " WHERE ID=28615"')
 }
 if($PlaguewoodTarenar){
  $probeSource = "$PSScriptRoot/PlaguewoodTarenarNative.cpp"
@@ -1899,6 +1906,7 @@ if($RazorfenLoomingThreatBaseline){$config+="`r`nNativeRazorfenLoomingThreat.Bas
 if($SearingGorgeTowersBaseline){$config+="`r`nNativeSearingGorgeTowers.Baseline = 1"}
 if($BurningSteppesWorgsBaseline){$config+="`r`nNativeBurningSteppesWorgs.Baseline = 1"}
 if($SearingGorgeFlasksBaseline){$config+="`r`nNativeSearingGorgeFlasks.Baseline = 1"}
+if($WinterspringEarthTotemsBaseline){$config+="`r`nNativeWinterspringEarthTotems.Baseline = 1"}
 $config=[regex]::Replace($config,'(?m)^LogsDir\s*=.*$',('LogsDir = "'+$run.Replace('\','/')+'"'))
 if($GilneasBattleOpening){$config+="`r`nNativeGilneasRapier.Opening = 1"}
 if($GilneasHunt){$config+="`r`nNativeGilneasRapier.Hunt = 1"}
