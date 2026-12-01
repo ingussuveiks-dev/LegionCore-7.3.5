@@ -33,7 +33,24 @@ void WorldSession::HandleLfgJoin(WorldPackets::LFG::LfgJoin& packet)
 
 void WorldSession::HandleLfgLeave(WorldPackets::LFG::LfgLeave& packet)
 {
-    sLFGMgr->LeaveLfg(GetPlayer()->GetGUID(), packet.Ticket.Id);
+    Player* player = GetPlayer();
+    uint32 const queueId = packet.Ticket.Id;
+    if (Group* group = player->GetGroup(); group && group->isLFGGroup())
+    {
+        ObjectGuid const groupGuid = group->GetGUID();
+        if (queueId && sLFGMgr->GetQueueId(groupGuid) == queueId && sLFGMgr->GetOldState(groupGuid, queueId) == lfg::LFG_STATE_DUNGEON)
+        {
+            if (group->IsLeader(player->GetGUID()) && !sLFGMgr->CancelLfgBackfill(groupGuid, queueId))
+            {
+                if (sLFGMgr->GetState(groupGuid, queueId) == lfg::LFG_STATE_PROPOSAL)
+                    sLFGMgr->LeaveLfg(player->GetGUID(), queueId);
+                else
+                    sLFGMgr->SendUpdateStatus(player->GetGUID(), sLFGMgr->GetLfgStatus(player->GetGUID(), queueId), false);
+            }
+            return;
+        }
+    }
+    sLFGMgr->LeaveLfg(player->GetGUID(), queueId);
 }
 
 void WorldSession::HandleLfgProposalResponse(WorldPackets::LFG::LfgProposalResponse& packet)

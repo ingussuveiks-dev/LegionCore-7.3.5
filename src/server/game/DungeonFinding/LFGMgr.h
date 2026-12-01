@@ -373,6 +373,7 @@ public:
     void JoinLfg(Player* player, uint8 roles, LfgDungeonSet& dungeons);
     void JoinLfgFiller(Player* player, uint8 role, LfgDungeonSet dungeons, ObjectGuid requester);
     LfgDungeonSet GetPlayerQueueIds(ObjectGuid guid);
+    bool CancelLfgBackfill(ObjectGuid groupGuid, uint32 queueId);
     void LeaveLfg(ObjectGuid guid, uint32 queueId = 0);
     WorldPackets::LFG::RideTicket const* GetTicket(ObjectGuid guid, uint32 queueId) const;
 

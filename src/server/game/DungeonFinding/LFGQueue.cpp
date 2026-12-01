@@ -411,8 +411,7 @@ LfgCompatibility LFGQueue::CheckCompatibility(GuidList check)
         }
     }
 
-    ObjectGuid gguid = *check.begin();
-    proposal.isNew = numLfgGroups != 1 || sLFGMgr->GetOldState(gguid, queueId) != LFG_STATE_DUNGEON;
+    proposal.isNew = numLfgGroups != 1 || sLFGMgr->GetOldState(proposal.group, queueId) != LFG_STATE_DUNGEON;
 
     // Group with less that MAX_GROUP_SIZE members always compatible
     if (!sLFGMgr->onTest() && check.size() == 1 && numPlayers < (proposal.isNew && !forceMinPlayers ? maxGroupSize : minGroupSize))
@@ -559,7 +558,7 @@ LfgCompatibility LFGQueue::CheckCompatibility(GuidList check)
     proposal.cancelTime = GameTime::GetGameTime() + LFG_TIME_PROPOSAL;
     proposal.leader.Clear();
     proposal.dungeonId = Trinity::Containers::SelectRandomContainerElement(proposalDungeons);
-    proposal.encounters = sLFGMgr->GetCompletedMask(gguid);
+    proposal.encounters = proposal.isNew ? 0 : sLFGMgr->GetCompletedMask(proposal.group);
 
     bool leader = false;
     bool allAccepted = true;

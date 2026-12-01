@@ -861,10 +861,10 @@ PlayerStart.AllReputation = 0
 #
 #     DungeonFinder.DebugJoin
 #        Description: Allow DungeonFinder usage with 1 player.
-#        Default:     1 - (Enabled)
-#                     0 - (Disabled)
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
 
-DungeonFinder.DebugJoin = 1
+DungeonFinder.DebugJoin = 0
 
 #
 #     Bpay.Enabled

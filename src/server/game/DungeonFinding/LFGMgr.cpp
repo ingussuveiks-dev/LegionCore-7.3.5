@@ -478,8 +478,20 @@ void LFGMgr::JoinLfgInternal(Player* player, uint8 roles, LfgDungeonSet& dungeon
         queueId = GetQueueId(groupGuid);
 
     bool isContinueDungeonRequest = group && group->isLFGGroup() && GetState(groupGuid, queueId) != LFG_STATE_FINISHED_DUNGEON;
+    uint32 const runningDungeonId = isContinueDungeonRequest && GetOldState(groupGuid, queueId) == LFG_STATE_DUNGEON
+        ? GetDungeon(groupGuid) : 0;
+    if (runningDungeonId)
+    {
+        LFGDungeonData const* runningDungeon = GetLFGDungeon(runningDungeonId, player->GetTeam());
+        if (!group->IsLeader(playerGuid) || !runningDungeon || (runningDungeon->dbc->Flags & LFG_FLAG_NON_BACKFILLABLE))
+        {
+            joinData.result = LFG_JOIN_DUNGEON_INVALID;
+            SendLfgJoinResult(playerGuid, joinData);
+            return;
+        }
+    }
 
-    if (HasQueue(playerGuid) && PlayerDungeons[playerGuid].size() >= sWorld->getIntConfig(CONFIG_LFG_MAX_QUEUES))
+    if (!runningDungeonId && HasQueue(playerGuid) && PlayerDungeons[playerGuid].size() >= sWorld->getIntConfig(CONFIG_LFG_MAX_QUEUES))
     {
         joinData.result = LFG_JOIN_FAILED_REASON_TOO_MANY_LFG;
         TC_LOG_DEBUG("lfg.join", "LFGMgr::Join: [%u] joining with %u members. result: %u", playerGuid.GetGUIDLow(), group ? group->GetMembersCount() : 1, joinData.result);
@@ -532,7 +544,7 @@ void LFGMgr::JoinLfgInternal(Player* player, uint8 roles, LfgDungeonSet& dungeon
         joinData.result = LFG_JOIN_USING_BG_SYSTEM;
     else if (player->HasAura(LFG_SPELL_DUNGEON_DESERTER))
         joinData.result = LFG_JOIN_DESERTER;
-    else if (player->HasAura(LFG_SPELL_DUNGEON_COOLDOWN))
+    else if (!runningDungeonId && player->HasAura(LFG_SPELL_DUNGEON_COOLDOWN))
         joinData.result = LFG_JOIN_RANDOM_COOLDOWN;
     else if (dungeons.empty())
         joinData.result = LFG_JOIN_NOT_MEET_REQS;
@@ -545,7 +557,7 @@ void LFGMgr::JoinLfgInternal(Player* player, uint8 roles, LfgDungeonSet& dungeon
             {
                 if (groupPlayer->HasAura(LFG_SPELL_DUNGEON_DESERTER))
                     joinData.result = LFG_JOIN_PARTY_DESERTER;
-                else if (groupPlayer->HasAura(LFG_SPELL_DUNGEON_COOLDOWN))
+                else if (!runningDungeonId && groupPlayer->HasAura(LFG_SPELL_DUNGEON_COOLDOWN))
                     joinData.result = LFG_JOIN_PARTY_RANDOM_COOLDOWN;
                 else if (groupPlayer->InBattleground() || groupPlayer->InArena() || groupPlayer->InBattlegroundQueue())
                     joinData.result = LFG_JOIN_USING_BG_SYSTEM;
@@ -640,7 +652,9 @@ void LFGMgr::JoinLfgInternal(Player* player, uint8 roles, LfgDungeonSet& dungeon
 
         if (joinData.result == LFG_JOIN_OK)
         {
-            if (rDungeonId)
+            if (runningDungeonId)
+                dungeons = { runningDungeonId };
+            else if (rDungeonId)
                 dungeons = GetDungeonsByRandom(queueId);
 
             GetCompatibleDungeons(dungeons, players, joinData.lockmap);
@@ -707,7 +721,10 @@ void LFGMgr::JoinLfgInternal(Player* player, uint8 roles, LfgDungeonSet& dungeon
                 SetState(pguid, LFG_STATE_ROLECHECK, queueId);
                 if (!isContinueDungeonRequest)
                     SetSelectedDungeons(pguid, dungeons, queueId);
-                roleCheck.roles[pguid] = 0;
+                // A managed member already playing this run has an assigned
+                // role and no client from which to send a second role choice.
+                roleCheck.roles[pguid] = runningDungeonId && plrg->GetSession()->IsServerControlledPlayer()
+                    ? group->GetLfgRoles(pguid) & ~PLAYER_ROLE_LEADER : PLAYER_ROLE_NONE;
 
                 if (!debugNames.empty())
                     debugNames.append(", ");
@@ -759,6 +776,36 @@ void LFGMgr::JoinLfgInternal(Player* player, uint8 roles, LfgDungeonSet& dungeon
         o << "LFGMgr::Join: [" << playerGuid << "] joined (" << (group ? "group" : "player") << ") Members: " << debugNames.c_str() << ". Dungeons (" << uint32(dungeons.size()) << "): " << ConcatenateDungeons(dungeons);
         TC_LOG_DEBUG("lfg.join", "%s", o.str().c_str());
     }
+}
+
+bool LFGMgr::CancelLfgBackfill(ObjectGuid groupGuid, uint32 queueId)
+{
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
+    if (!groupGuid.IsParty() || !queueId || GetQueueId(groupGuid) != queueId || GetOldState(groupGuid, queueId) != LFG_STATE_DUNGEON)
+        return false;
+
+    LfgState const state = GetState(groupGuid, queueId);
+    if (state == LFG_STATE_ROLECHECK)
+    {
+        UpdateRoleCheck(groupGuid);
+        RemoveFromGroupQueue(groupGuid, queueId);
+        return true;
+    }
+    if (state != LFG_STATE_QUEUED && state != LFG_STATE_WAITE)
+        return false;
+
+    GetQueue(groupGuid, queueId).RemoveFromQueue(groupGuid);
+    RemoveFromGroupQueue(groupGuid, queueId);
+    RestoreState(groupGuid, "Cancelled dungeon replacement", queueId);
+    for (ObjectGuid member : GetPlayers(groupGuid))
+    {
+        RestoreState(member, "Cancelled dungeon replacement", queueId);
+        LfgDungeonSet dungeons = GetSelectedDungeons(member, queueId);
+        if (dungeons.empty())
+            dungeons.insert(GetDungeon(groupGuid));
+        SendLfgUpdateParty(member, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE, dungeons));
+    }
+    return true;
 }
 
 void LFGMgr::LeaveLfg(ObjectGuid guid, uint32 queueId)
@@ -989,7 +1036,11 @@ void LFGMgr::UpdateRoleCheck(ObjectGuid gguid, ObjectGuid guid /* = 0 */, uint8 
                 //SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_ROLECHECK_FAILED, dungeons));
                 break;
             case LFG_ROLECHECK_ABORTED:
-                //SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_ROLECHECK_ABORTED, dungeons));
+                if (GetOldState(gguid, queueId) == LFG_STATE_DUNGEON)
+                {
+                    RestoreState(pguid, "Cancelled dungeon replacement role check", queueId);
+                    SendLfgUpdateParty(pguid, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE, dungeons));
+                }
                 break;
             default:
                 if (roleCheck.leader == pguid)
@@ -1204,6 +1255,8 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
     }
 
     ASSERT(grp);
+    if (!proposal.isNew)
+        SetState(grp->GetGUID(), LFG_STATE_DUNGEON, proposal.queueId);
     _SaveToDB(grp->GetGUID(), grp->GetDbStoreId());
 
     grp->SendUpdate();

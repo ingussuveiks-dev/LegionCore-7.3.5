@@ -2633,6 +2633,15 @@ namespace
         if (!dungeon || (dungeon->dbc->Substruct != LFG_QUEUE_DUNGEON && dungeon->dbc->Substruct != LFG_QUEUE_LFR))
             return false;
 
+        // A leader already inside may fill only their own unfinished run.
+        // Unrelated instance, scenario and battleground queues stay excluded.
+        if (owner.GetMap()->Instanceable() && (!group || !group->isLFGGroup() ||
+            sLFGMgr->GetQueueId(joiner) != queueId || sLFGMgr->GetOldState(joiner, queueId) != lfg::LFG_STATE_DUNGEON ||
+            data->dungeons.size() != 1 || sLFGMgr->GetDungeon(joiner) != dungeon->id ||
+            (dungeon->dbc->Flags & LFG_FLAG_NON_BACKFILLABLE) || owner.GetMapId() != dungeon->map ||
+            owner.GetMap()->GetDifficultyID() != Difficulty(dungeon->difficulty)))
+            return false;
+
         lfg::LfgRolesMap roles = data->roles;
         for (auto const& [guid, filler] : g_lfgFillers)
             if (filler.requester == ownerGuid && filler.queueId == queueId)
@@ -3089,10 +3098,10 @@ public:
         {
             WorldSessionPtr const& session = entry.second;
             Player* owner = session ? session->GetPlayer() : nullptr;
-            if (!owner || !owner->CanContact() || owner->IsBeingTeleported() || owner->GetMap()->Instanceable() ||
+            if (!owner || !owner->CanContact() || owner->IsBeingTeleported() ||
                 (owner->GetGroup() && !owner->GetGroup()->IsLeader(owner->GetGUID())))
                 continue;
-            if (pvp && owner->InBattlegroundQueue())
+            if (pvp && !owner->GetMap()->Instanceable() && owner->InBattlegroundQueue())
                 for (uint32 slot = 0; slot < PLAYER_MAX_BATTLEGROUND_QUEUES; ++slot)
                     if (FillPvpRequest(*owner, owner->GetBattlegroundQueueTypeId(slot), uint32(account), pvpWait))
                         return;

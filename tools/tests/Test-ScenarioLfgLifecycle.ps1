@@ -20,7 +20,8 @@ Save 'ScenarioTypes' ((Block (Get-Content "$repo/src/server/game/Scenarios/Scena
 foreach($pair in @(
  @('Setup','void LFGMgr::SetupGroupMember('),@('RemoveGroup','void LFGMgr::RemoveGroupData('),
  @('RemoveQueue','void LFGMgr::RemoveFromQueue('),@('RemoveGroupQueue','void LFGMgr::RemoveFromGroupQueue('),
- @('Leave','void LFGMgr::LeaveLfg('),@('Packet','void LFGMgr::SendUpdateStatus('),
+ @('Leave','void LFGMgr::LeaveLfg('),@('BackfillCancel','bool LFGMgr::CancelLfgBackfill('),
+ @('Packet','void LFGMgr::SendUpdateStatus('),
  @('Cleanup','void LFGMgr::CleanupFinishedSoloScenario('))) {Save $pair[0] (Block $mgr $pair[1])}
 Save 'PlayerSetState' (Block (Get-Content "$repo/src/server/game/DungeonFinding/LFGPlayerData.cpp" -Raw) 'void LfgPlayerData::SetState(')
 Save 'GroupSetState' (Block (Get-Content "$repo/src/server/game/DungeonFinding/LFGGroupData.cpp" -Raw) 'void LfgGroupData::SetState(')

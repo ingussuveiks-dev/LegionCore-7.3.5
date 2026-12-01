@@ -158,6 +158,7 @@ void LFGGroupScript::OnRemoveMember(Group* group, ObjectGuid const& guid, Remove
         return;
     }
 
+    sLFGMgr->CancelLfgBackfill(gguid, queueId);
     LfgState state = sLFGMgr->GetState(gguid, queueId);
 
     // If group is being formed after proposal success do nothing more

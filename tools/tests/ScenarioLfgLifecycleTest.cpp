@@ -95,7 +95,10 @@ constexpr uint32 LFG_GROUP_MAX_KICKS=3;
 struct LFGDungeonsEntry { bool scenario=true; bool IsScenario() const { return scenario; } };
 struct LFGDungeonData { LFGDungeonsEntry* dbc; uint32 id; int32 map; };
 struct LfgQueueData { uint8 subType=0; };
-struct LFGQueue { void RemoveFromQueue(ObjectGuid) {} };
+struct LFGQueue {
+    GuidSet entries;
+    void RemoveFromQueue(ObjectGuid guid) { entries.erase(guid); }
+};
 struct ProposalPlayer { int accept=0; };
 struct Proposal { std::map<ObjectGuid,ProposalPlayer> players; };
 constexpr int LFG_ANSWER_DENY=0;
@@ -117,7 +120,9 @@ public:
     LFGDungeonData const* GetLFGDungeon(uint32 d,uint32) { return GetLFGDungeon(d); }
     uint32 GetLFGDungeonEntry(uint32 d) { return d|0x04000000; }
     LfgState GetState(ObjectGuid g,uint32 q) { return g.IsParty()?GroupsStore[g].m_State:PlayersStore[g][q].m_State; }
+    LfgState GetOldState(ObjectGuid g,uint32 q) { return g.IsParty()?GroupsStore[g].m_OldState:PlayersStore[g][q].m_OldState; }
     void SetState(ObjectGuid g,LfgState s,uint32 q) { if(g.IsParty()) GroupsStore[g].SetState(s);else PlayersStore[g][q].SetState(s); }
+    void RestoreState(ObjectGuid g,char const*,uint32 q) { SetState(g,GetOldState(g,q),q); }
     LfgDungeonSet const& GetSelectedDungeons(ObjectGuid g,uint32 q) { return PlayersStore[g][q].m_SelectedDungeons; }
     void SetSelectedDungeons(ObjectGuid g,LfgDungeonSet const& d,uint32 q) { PlayersStore[g][q].m_SelectedDungeons=d; }
     ObjectGuid GetGroup(ObjectGuid g,uint32 q) { return g.IsParty()?g:PlayersStore[g][q].group; }
@@ -143,6 +148,7 @@ public:
     void SetupGroupMember(ObjectGuid,ObjectGuid);
     void RemoveGroupData(ObjectGuid);
     void LeaveLfg(ObjectGuid,uint32=0);
+    bool CancelLfgBackfill(ObjectGuid,uint32);
     void SendUpdateStatus(ObjectGuid,LfgUpdateData const&,bool);
     void CleanupFinishedSoloScenario(Player*,uint32=0);
     void FinishDungeon(ObjectGuid,uint32) { ++finishCalls; }
@@ -157,6 +163,7 @@ public:
 #include "RemoveGroupQueue.inc"
 #include "RemoveGroup.inc"
 #include "Leave.inc"
+#include "BackfillCancel.inc"
 #include "Packet.inc"
 #include "Cleanup.inc"
 }
@@ -218,6 +225,29 @@ int main() {
       assert(f.mgr.PlayerDungeons[f.player.guid]==std::set<uint32>{777}); }
     { Fixture f;f.mgr.SetState(f.player.guid,LFG_STATE_FINISHED_DUNGEON,908);
       f.mgr.LeaveLfg(f.player.guid,908);f.removal(908); }
+    // Cancel an active replacement search without disbanding or dropping the
+    // instance ticket. The actual dungeon slot is available after a reconnect.
+    for (auto state : {LFG_STATE_QUEUED, LFG_STATE_WAITE}) {
+      constexpr uint32 arcway = 1190;
+      Fixture f(arcway,1516);
+      auto& mgr = f.mgr;
+      mgr.SetState(f.group.guid,state,arcway);
+      mgr.SetState(f.player.guid,state,arcway);
+      mgr.SetSelectedDungeons(f.player.guid,{},arcway);
+      mgr.PlayerDungeons[f.player.guid].insert(777);
+      mgr.GroupDungeons[f.group.guid] = {arcway,777};
+      mgr.queueFacade.entries = {f.group.guid,ObjectGuid{101}};
+      assert(!mgr.CancelLfgBackfill(f.group.guid,777));
+      assert(mgr.CancelLfgBackfill(f.group.guid,arcway));
+      f.removal(arcway);
+      assert(mgr.GetState(f.group.guid,arcway)==LFG_STATE_DUNGEON);
+      assert(mgr.GetState(f.player.guid,arcway)==LFG_STATE_DUNGEON);
+      assert(mgr.GetDungeon(f.group.guid)==arcway && !f.group.disbanded);
+      assert((mgr.PlayerDungeons[f.player.guid]==LfgDungeonSet{777,arcway}));
+      assert(mgr.GroupDungeons[f.group.guid]==LfgDungeonSet{777});
+      assert(mgr.queueFacade.entries==GuidSet{ObjectGuid{101}});
+      assert(!mgr.CancelLfgBackfill(f.group.guid,arcway));
+    }
     // A stale one-member Broken Shore group is retired only for a rewarded intro.
     for(bool horde:{false,true}) {
       Fixture f;f.player.horde=horde;
