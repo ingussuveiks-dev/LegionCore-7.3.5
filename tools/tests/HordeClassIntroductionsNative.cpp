@@ -12,6 +12,7 @@ struct Introduction
     uint32 ReceiverSpawn;
     uint8 Race;
     Classes Class;
+    uint8 Level = 30;
 };
 
 constexpr Introduction Introductions[] = {
@@ -20,6 +21,15 @@ constexpr Introduction Introductions[] = {
     {27298, 27434, 11541, 264543, RACE_BLOODELF, CLASS_PALADIN},
     {27298, 27434, 94409, 264543, RACE_BLOODELF, CLASS_PALADIN},
     {27304, 27403, 94409, 264126, RACE_TAUREN, CLASS_PALADIN},
+    {28290, 28457, 94427, 264873, RACE_TAUREN, CLASS_WARRIOR, 50},
+    {28290, 28457, 134964, 264873, RACE_UNDEAD_PLAYER, CLASS_WARRIOR, 50},
+    {28302, 28466, 94409, 264126, RACE_TAUREN, CLASS_PALADIN, 50},
+    {28303, 28473, 11541, 264543, RACE_BLOODELF, CLASS_PALADIN, 50},
+    {28303, 28473, 94409, 264543, RACE_BLOODELF, CLASS_PALADIN, 50},
+    {28299, 28459, 135789, 264108, RACE_UNDEAD_PLAYER, CLASS_WARLOCK, 50},
+    {28299, 28459, 11511, 264108, RACE_BLOODELF, CLASS_WARLOCK, 50},
+    {28299, 28459, 94456, 264108, RACE_TROLL, CLASS_WARLOCK, 50},
+    {28301, 28465, 94454, 264799, RACE_TROLL, CLASS_SHAMAN, 50},
 };
 
 void LoadIntroductions()
@@ -27,10 +37,10 @@ void LoadIntroductions()
     auto quests = WorldDatabase.Query(
 #include "NativeHordeClassIntroductions.inc"
     );
-    Require(quests && quests->GetRowCount() == 6, "Original class introductions and continuations must exist");
+    Require(quests && quests->GetRowCount() == 16, "Original class introductions and continuations must exist");
     auto& indexed = sQuestDataStore->*Access(QuestVectorTag{});
-    indexed.resize(27436);
-    sQuestDataStore->*Access(QuestMaxTag{}) = uint32(indexed.size()) - 1;
+    indexed.resize(28474);
+    sQuestDataStore->*Access(QuestMaxTag{}) = uint32(indexed.size());
     do
     {
         auto quest = new Quest(quests->Fetch());
@@ -43,12 +53,29 @@ void LoadIntroductions()
         quest->LoadQuestTemplateAddon(addon->Fetch());
         if (quest->PrevQuestID)
             quest->prevQuests.push_back(quest->PrevQuestID);
+        auto objectives = WorldDatabase.PQuery("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+            "FROM quest_objectives WHERE QuestID=%u ORDER BY StorageIndex", quest->Id);
+        if (objectives)
+            do
+            {
+                auto fields = objectives->Fetch();
+                quest->LoadQuestObjective(fields);
+                switch (fields[2].GetUInt8())
+                {
+                    case QUEST_OBJECTIVE_ITEM:
+                        quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER);
+                        break;
+                    case QUEST_OBJECTIVE_MONSTER:
+                        quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
+                        break;
+                }
+            } while (objectives->NextRow());
     } while (quests->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(94427,134964,11541,94409,264873,264543,264126,351336)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(27281,27298,27304,27365,27403,27434)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(27281,27298,27304)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(94427,134964,11541,94409,264873,264543,264126,351336,135789,11511,94456,94454,264108,351284,264799)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(27281,27298,27304,27365,27403,27434,28290,28299,28301,28302,28303,28457,28459,28465,28466,28473)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(27281,27298,27304,28290,28299,28301,28302,28303,28457,28459,28465,28466,28473)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -67,7 +94,7 @@ void CheckIntroduction(Introduction const& route, Map& kalimdor, Map& easternKin
     Position sourceLocation(start->posX, start->posY, start->posZ, start->orientation);
     auto session = new WorldSession(0, "Horde class introduction probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     LootPlayer player(session, city, route.StarterSpawn, sourceLocation);
-    player.SetLevel(30);
+    player.SetLevel(route.Level);
     player.SetRace(route.Race);
     player.SetByteValue(UNIT_FIELD_BYTES_0, 1, route.Class);
     player.setFactionForRace(route.Race);
@@ -79,7 +106,7 @@ void CheckIntroduction(Introduction const& route, Map& kalimdor, Map& easternKin
     Require(starter && starter->hasQuest(route.Quest), "Original trainer did not offer this introduction");
     kalimdor.LoadGrid(finish->posX, finish->posY);
     auto trainer = kalimdor.GetCreature(ObjectGuid::Create<HighGuid::Creature>(1, finish->id, route.ReceiverSpawn));
-    Require(trainer && trainer->hasInvolvedQuest(route.Quest) && trainer->hasQuest(route.Next), "Real receiver or continuation is missing");
+    Require(trainer && trainer->hasInvolvedQuest(route.Quest), "Real introduction receiver is missing");
     auto introduction = sQuestDataStore->GetQuestTemplate(route.Quest);
     auto weapon = sQuestDataStore->GetQuestTemplate(route.Next);
     Require(!player.CanTakeQuest(weapon, false), "Weapon opened before its introduction");
@@ -103,8 +130,19 @@ void CheckIntroduction(Introduction const& route, Map& kalimdor, Map& easternKin
     reward.QuestID = route.Quest;
     reward.QuestGiverGUID = trainer->GetGUID();
     session->HandleQuestGiverChooseReward(reward);
-    Require(player.GetQuestRewardStatus(route.Quest) && player.CanTakeQuest(weapon, false) &&
-        player.GetNextQuest(trainer->GetGUID(), introduction) == weapon, "Actual receiver did not admit its native follow-up after the turn-in");
+    Require(player.GetQuestRewardStatus(route.Quest) && player.CanTakeQuest(weapon, false), "Actual receiver failed to reward the introduction");
+    auto missingFollowUp = "Actual receiver did not offer native follow-up " + std::to_string(route.Next) + " after rewarding introduction " + std::to_string(route.Quest);
+    Require(trainer->hasQuest(route.Next) && player.GetNextQuest(trainer->GetGUID(), introduction) == weapon, missingFollowUp.c_str());
+    if (route.Level == 50)
+    {
+        accept.QuestGiverGUID = trainer->GetGUID();
+        accept.QuestID = route.Next;
+        session->HandleQuestGiverAcceptQuest(accept);
+        Require(player.GetQuestStatus(route.Next) == QUEST_STATUS_INCOMPLETE && trainer->hasInvolvedQuest(route.Next),
+            "The actual follow-up must enter the quest log and retain its receiver");
+        if (route.Next == 28465)
+            Require(player.GetItemCount(64312) == 1, "Terga must provide the original Totem of Freedom on acceptance");
+    }
     std::cout << "PASS " << route.Quest << " from " << start->id << " at " << finish->id << " with follow-up " << route.Next << '\n';
 }
 }

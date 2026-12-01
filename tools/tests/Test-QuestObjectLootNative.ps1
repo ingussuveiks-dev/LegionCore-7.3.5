@@ -1034,7 +1034,7 @@ if($Firestarter -or $FirestarterBaseline){
 }
 if($HordeClassIntroductions){
  $probeSource = "$PSScriptRoot/HordeClassIntroductionsNative.cpp"
- [IO.File]::WriteAllText("$out/NativeHordeClassIntroductions.inc",$query+' " WHERE ID IN(27281,27298,27304,27365,27403,27434) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeHordeClassIntroductions.inc",$query+' " WHERE ID IN(27281,27298,27304,27365,27403,27434,28290,28299,28301,28302,28303,28457,28459,28465,28466,28473) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
 if($DesolaceVortex -or $DesolaceVortexBaseline){
