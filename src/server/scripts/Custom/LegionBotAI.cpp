@@ -204,6 +204,15 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         return g_legionBotFillers.count(botGuid) != 0;
     }
 
+    bool SharesManualBotParty(Player& owner, Player& bot)
+    {
+        Group* party = owner.GetOriginalGroup();
+        if (!party)
+            party = owner.GetGroup();
+        return party && (bot.GetGroup() == party || bot.GetOriginalGroup() == party) &&
+            party->IsMember(owner.GetGUID()) && party->IsMember(bot.GetGUID());
+    }
+
     LegionBotEquipment::Activity ActivityForMap(Map const* map)
     {
         if (map->IsBattlegroundOrArena())
@@ -1745,9 +1754,17 @@ static Player* FinishLegionBotLogin(Player* owner, std::string const& safeName, 
             }
         }
 
-        if (group && !group->IsMember(bot->GetGUID()))
-            group->AddMember(bot);
-
+        if (!group || (!group->IsMember(bot->GetGUID()) && !group->AddMember(bot)))
+        {
+            DestroyBotPlayer(botGuid, session);
+            UnregisterBotSession(botGuid);
+            if (handler)
+            {
+                handler->PSendSysMessage("|cffff4444LegionBot:|r could not add '%s' to your party.", safeName.c_str());
+                handler->SetSentErrorMessage(true);
+            }
+            return nullptr;
+        }
     }
 
     if (owner)
@@ -2236,8 +2253,10 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
         Player* bot = ObjectAccessor::FindPlayer(guid);
         if (!bot || bot->IsBeingTeleported())
             return true;
-        return IsQueueFiller(guid) && (!player->GetGroup() || player->GetGroup() != bot->GetGroup() ||
-            !player->GetMap()->IsDungeonOrRaid() || player->GetMap() != bot->GetMap());
+        if (!IsQueueFiller(guid))
+            return !SharesManualBotParty(*player, *bot);
+        return !player->GetGroup() || player->GetGroup() != bot->GetGroup() ||
+            !player->GetMap()->IsDungeonOrRaid() || player->GetMap() != bot->GetMap();
     }), botGuids.end());
 
     if (botGuids.empty())
@@ -2692,11 +2711,16 @@ namespace
         return found == g_legionBotSessions.end() ? nullptr : found->second;
     }
 
-    void RemoveFiller(ObjectGuid guid, ObjectGuid requester)
+    void RemoveRegisteredBot(ObjectGuid guid, ObjectGuid requester)
     {
-        WorldSessionPtr session = FindBotSession(guid);
+        WorldSessionPtr session;
         {
             std::lock_guard<std::mutex> lock(g_legionBotsMutex);
+            auto const registered = g_legionBotSessions.find(guid);
+            if (registered == g_legionBotSessions.end())
+                return;
+            session = registered->second;
+            g_legionBotSessions.erase(registered);
             auto const owner = g_legionBots.find(requester);
             if (owner != g_legionBots.end())
             {
@@ -2708,6 +2732,28 @@ namespace
         }
         DestroyBotPlayer(guid, session);
         UnregisterBotSession(guid);
+    }
+
+    void UpdateManualBotParties()
+    {
+        std::vector<std::pair<ObjectGuid, ObjectGuid>> manualBots;
+        {
+            std::lock_guard<std::mutex> lock(g_legionBotsMutex);
+            for (auto const& [ownerGuid, bots] : g_legionBots)
+                for (ObjectGuid botGuid : bots)
+                    if (!g_legionBotFillers.count(botGuid))
+                        manualBots.emplace_back(ownerGuid, botGuid);
+        }
+
+        // Run after the group update, when removal/disband has detached its members.
+        for (auto const& [ownerGuid, botGuid] : manualBots)
+        {
+            Player* owner = ObjectAccessor::FindPlayer(ownerGuid, false);
+            WorldSessionPtr const session = FindBotSession(botGuid);
+            Player* bot = session ? session->GetPlayer() : nullptr;
+            if (owner && bot && !SharesManualBotParty(*owner, *bot))
+                RemoveRegisteredBot(botGuid, ownerGuid);
+        }
     }
 
     void CompleteBotTransfers()
@@ -2820,7 +2866,7 @@ namespace
                 ++it;
             else
             {
-                RemoveFiller(guid, filler.requester);
+                RemoveRegisteredBot(guid, filler.requester);
                 it = g_lfgFillers.erase(it);
             }
         }
@@ -2892,7 +2938,7 @@ namespace
                     }
                     else
                     {
-                        RemoveFiller(guid, login.requester);
+                        RemoveRegisteredBot(guid, login.requester);
                         g_lfgBotRetryAfter[guid] = now + 15;
                     }
                 }
@@ -3245,7 +3291,7 @@ namespace
                     queue.RemovePlayer(guid, true);
                 if (bot)
                     bot->RemoveBattlegroundQueueId(filler.queueType);
-                RemoveFiller(guid, filler.requester);
+                RemoveRegisteredBot(guid, filler.requester);
                 it = g_pvpFillers.erase(it);
             }
         }
@@ -3345,7 +3391,7 @@ namespace
             if (queue.GetPlayerGroupInfoData(guid, &failed))
                 queue.RemovePlayer(guid, true);
             bot->RemoveBattlegroundQueueId(queueType);
-            RemoveFiller(guid, owner.GetGUID());
+            RemoveRegisteredBot(guid, owner.GetGUID());
         }
         while (candidates->NextRow());
         return false;
@@ -3367,6 +3413,7 @@ public:
         }
         _remaining = 1000;
 
+        UpdateManualBotParties();
         int32 const account = sConfigMgr->GetIntDefault("LegionBot.AccountId", 0);
         bool const enabled = account > 0 && sConfigMgr->GetBoolDefault("LegionBot.Lfg.Enabled", false);
         bool const pvp = account > 0 && sConfigMgr->GetBoolDefault("LegionBot.Pvp.Enabled", false);

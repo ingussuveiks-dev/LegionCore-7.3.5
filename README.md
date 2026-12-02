@@ -120,6 +120,10 @@ login keeps saved inventory in the database and equips a temporary view.
 Leaving the activity or dismissing the bot removes the temporary equipment.
 Normal character login still uses the saved inventory.
 
+Manually summoned player bots follow while they share the summoner's party.
+Leaving that party, disbanding it, or removing one of its bots dismisses the
+affected bots and clears their temporary equipment.
+
 An automatic Dungeon Finder party retains its bots during a relog while the
 requester is still a member. Leaving the party releases the bots and their
 temporary equipment. The leader of an unfinished dungeon can remove a bot to

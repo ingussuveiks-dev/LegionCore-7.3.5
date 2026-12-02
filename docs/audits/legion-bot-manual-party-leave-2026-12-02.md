@@ -1,0 +1,9 @@
+# Manual Legion bot party departure
+
+The user left a manually assembled Black Rook Hold Mythic party and reported that its player bots continued following. The live update accepted manual bots from the summoner's registry independently of actual group membership. The asynchronous cleanup path only covered queue fillers.
+
+Manual player bots now require shared party membership for their follow and combat updates. The existing once-per-second world update releases separated manual bots after the group operation has detached its members. Existing deletion removes temporary equipment before releasing the player and session. The membership check considers the original party when a temporary battleground group is active. The shared removal path claims the registered session before teardown. A failed manual party join releases the bot immediately. Manual party transfer between maps, explicit dismissal, owner logout, and queue-filler lifecycles retain their existing entry points.
+
+Release source compiled and linked. The linker map resolves the shared-party check, manual cleanup and healing route from the directly rebuilt `LegionBotAI.obj`, and the Illysanna evade and landing methods from the rebuilt encounter object. Both user server processes had stopped. The canonical executable matches SHA-256 `110C2ABAD23C837FD37EE5F7F991279CE6C5E339D65BD04D9FD3E918F8939195`. Verified rollback and the diagnostic baseline remain in the ignored local work directory. No separate automated test or agent-owned startup ran during the user-led gameplay. Actual party leave, kick, disband and temporary equipment cleanup with the new binary remain to be verified in the client.
+
+At the user's request, the five personal Black Rook Hold Mythic lockouts for the reported run were backed up and removed while the server was offline. The readback showed zero remaining targeted personal lockouts and no matching group lockout. The backup remains local and excluded from Git.
