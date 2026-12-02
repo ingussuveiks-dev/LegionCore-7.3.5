@@ -20,6 +20,10 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
+#include "ObjectAccessor.h"
+#include "QuestData.h"
+#include "SmartAI.h"
+#include "SpellScript.h"
 
 /*######
 ## npc_greatmother_geyah
@@ -703,8 +707,224 @@ class go_warmaul_prison : public GameObjectScript
         }
 };
 
+namespace
+{
+constexpr uint32 Rethhedron = 22357, RethhedronSpawn = 480400, RethhedronTarget = 23416;
+constexpr uint32 SubdueTheSubduer = 11090, SoulCannon = 32825, CannonAura = 41291, Subdued = 41340;
+
+bool IsSubduer(Creature const* creature)
+{
+    return creature && creature->GetEntry() == Rethhedron && creature->GetMapId() == 530 && creature->GetDBTableGUIDLow() == RethhedronSpawn;
+}
+
+class RethhedronAI : public SmartAI
+{
+public:
+    explicit RethhedronAI(Creature* creature) : SmartAI(creature) { }
+
+    void Reset() override
+    {
+        SmartAI::Reset();
+        _owner.Clear();
+        _attempt.reset();
+        _stage = Stage::Combat;
+        _timer = 2000;
+        me->SetReactState(REACT_AGGRESSIVE);
+    }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        SmartAI::SpellHit(caster, spell);
+        Player* player = caster->ToPlayer();
+        if (spell->Id == CannonAura && player && _stage == Stage::Combat && !CannonOwner() &&
+            player->HasItemCount(SoulCannon) && player->GetQuestStatus(SubdueTheSubduer) == QUEST_STATUS_INCOMPLETE)
+        {
+            _owner = player->GetGUID();
+            _attempt = player->GetQuestCancellationReceipt(SubdueTheSubduer);
+        }
+    }
+
+    void SetData(uint32 type, uint32 value) override
+    {
+        if (type == CannonAura)
+            _damageSpell = value;
+        else
+            SmartAI::SetData(type, value);
+    }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType damageType) override
+    {
+        if (_stage != Stage::Combat)
+        {
+            damage = 0;
+            return;
+        }
+
+        Player* owner = CannonOwner();
+        uint64 const health = me->GetHealth(attacker);
+        uint64 const threshold = std::max<uint64>(me->CountPctFromMaxHealth(10, attacker), 1);
+        if (!damage || !owner || !me->HasAura(CannonAura, owner->GetGUID()) || (health > threshold && damage < health - threshold))
+            return;
+
+        // The native periodic cannon must trigger surrender. A burst, pet or another player may still assist.
+        bool const cannonTick = attacker == owner && damageType == DOT && _damageSpell == CannonAura;
+        uint64 const floor = cannonTick ? 1 : threshold;
+        damage = health > floor ? uint32(std::min<uint64>(damage, health - floor)) : 0;
+        if (cannonTick)
+            _stage = Stage::BeginRetreat;
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        SmartAI::MovementInform(type, point);
+        if (type != POINT_MOTION_TYPE)
+            return;
+
+        if (_stage == Stage::FirstPoint && point == 1)
+        {
+            Talk(1);
+            _timer = 3000;
+            _stage = Stage::RetreatSpeech;
+        }
+        else if (_stage == Stage::SecondPoint && point == 2 && CannonOwner())
+        {
+            _stage = Stage::Credit;
+            _timer = 3000;
+            me->CastSpell(me, Subdued, true);
+            me->CastSpell(me, 41339, true);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_stage == Stage::Combat)
+        {
+            SmartAI::UpdateAI(diff);
+            if (_timer > diff)
+            {
+                _timer -= diff;
+                return;
+            }
+
+            _timer = 2000;
+            if (Unit* victim = me->getVictim(); victim && victim->IsPlayer() && victim->IsFlying() && CannonOwner())
+                if (Creature* target = me->SummonCreature(RethhedronTarget, victim->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 30000))
+                    me->CastSpell(target, 41283, true);
+            return;
+        }
+
+        if (_stage == Stage::BeginRetreat)
+        {
+            me->SetReactState(REACT_PASSIVE);
+            me->AttackStop();
+            me->CastStop();
+            me->RemoveAurasDueToSpell(CannonAura);
+            _stage = Stage::FirstPoint;
+            _timer = 30000;
+            me->GetMotionMaster()->MovePoint(1, -1502.39f, 9772.33f, 200.421f);
+            return;
+        }
+
+        if (_timer > diff)
+        {
+            _timer -= diff;
+            return;
+        }
+
+        if (_stage == Stage::RetreatSpeech && CannonOwner())
+        {
+            _stage = Stage::SecondPoint;
+            _timer = 30000;
+            me->GetMotionMaster()->MovePoint(2, -1557.93f, 9834.34f, 200.949f);
+        }
+        else if (_stage == Stage::Credit)
+            me->DespawnOrUnsummon();
+        else
+            EnterEvadeMode();
+    }
+
+    bool CanReceiveCredit(Player const* player) const
+    {
+        Player* owner = CannonOwner();
+        return _stage == Stage::Credit && owner && player && player->IsAlive() &&
+            (player == owner || player->IsInSameGroupWith(owner)) && player->IsAtGroupRewardDistance(me) &&
+            player->GetQuestStatus(SubdueTheSubduer) == QUEST_STATUS_INCOMPLETE && player->HasItemCount(SoulCannon);
+    }
+
+private:
+    enum class Stage { Combat, BeginRetreat, FirstPoint, RetreatSpeech, SecondPoint, Credit };
+
+    Player* CannonOwner() const
+    {
+        Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!owner || !owner->IsAlive() || !_attempt || _attempt->load(std::memory_order_acquire) ||
+            owner->GetQuestCancellationReceipt(SubdueTheSubduer) != _attempt || !me->IsWithinDistInMap(owner, 125.0f))
+            return nullptr;
+        return owner;
+    }
+
+    ObjectGuid _owner;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    Stage _stage = Stage::Combat;
+    uint32 _timer = 2000;
+    uint32 _damageSpell = 0;
+};
+
+class npc_rethhedron_the_subduer : public CreatureScript
+{
+public:
+    npc_rethhedron_the_subduer() : CreatureScript("npc_rethhedron_the_subduer") { }
+    CreatureAI* GetAI(Creature* creature) const override { return new RethhedronAI(creature); }
+};
+
+class spell_rethhedron_soul_cannon : public SpellScript
+{
+    PrepareSpellScript(spell_rethhedron_soul_cannon);
+
+    SpellCastResult CheckCannon()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Unit* target = GetExplTargetUnit();
+        Item* cannon = GetCastItem();
+        if (!player || !player->IsAlive() || !target || !target->IsAlive() || !IsSubduer(target->ToCreature()) ||
+            !cannon || cannon->GetEntry() != SoulCannon || cannon->GetOwnerGUID() != player->GetGUID() ||
+            player->GetQuestStatus(SubdueTheSubduer) != QUEST_STATUS_INCOMPLETE)
+            return SPELL_FAILED_BAD_TARGETS;
+        if (!player->IsMounted() || !player->IsFlying())
+            return SPELL_FAILED_NOT_FLYING;
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override { OnCheckCast += SpellCheckCastFn(spell_rethhedron_soul_cannon::CheckCannon); }
+};
+
+class spell_rethhedron_quest_credit : public SpellScript
+{
+    PrepareSpellScript(spell_rethhedron_quest_credit);
+
+    void CheckEncounter(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        Creature* actor = GetCaster()->ToCreature();
+        auto* ai = IsSubduer(actor) ? dynamic_cast<RethhedronAI*>(actor->AI()) : nullptr;
+        Player* player = GetHitPlayer();
+        if (ai && ai->CanReceiveCredit(player))
+        {
+            player->CompleteQuest(SubdueTheSubduer);
+            if (player->GetQuestStatus(SubdueTheSubduer) == QUEST_STATUS_COMPLETE)
+                player->SendQuestComplete(sQuestDataStore->GetQuestTemplate(SubdueTheSubduer));
+        }
+    }
+
+    void Register() override { OnEffectHitTarget += SpellEffectFn(spell_rethhedron_quest_credit::CheckEncounter, EFFECT_0, SPELL_EFFECT_QUEST_COMPLETE); }
+};
+}
+
 void AddSC_nagrand()
 {
+    new npc_rethhedron_the_subduer();
+    RegisterSpellScript(spell_rethhedron_soul_cannon);
+    RegisterSpellScript(spell_rethhedron_quest_credit);
     new npc_greatmother_geyah();
     new npc_maghar_captive();
     new npc_creditmarker_visit_with_ancestors();

@@ -16,6 +16,7 @@
 void AddSC_storm_peaks();
 void AddSC_quest_spell_scripts();
 void AddSC_terokkar_forest();
+void AddSC_nagrand();
 struct DrakkensrydMoveQueueTag { using Type = void (Map::*)(); friend Type Access(DrakkensrydMoveQueueTag); };
 template struct FixtureAccess<DrakkensrydMoveQueueTag, &Map::MoveAllCreaturesInMoveList>;
 struct SarthisScriptQueueTag { using Type = void (Map::*)(); friend Type Access(SarthisScriptQueueTag); };
@@ -1613,6 +1614,165 @@ void CheckSarthisRitual()
     std::cout << "PASS Sar'this acceptance, abandonment/retry, fetish, four player/pet wave deaths, real boss loot and Balthas reward\n";
 }
 
+void LoadRethhedron()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(11013,11089,11090,30052)", table, table).c_str());
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(11013,11090)");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0 WHERE ID IN(11013,11089,11090) AND ID<>11090");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(11013,11089,11090,30052)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=530 AND guid IN(7611,480400)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest=11090");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=11090");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon AS SELECT * FROM legion_world.creature_template_addon WHERE entry IN(22357,23416,23427)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid=480400");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=22357");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=22 AND SourceEntry=22357 "
+        "OR SourceTypeOrReferenceId=13 AND SourceEntry=41284");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(22357,23416)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id=4804000");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=40214 AND area=3966");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=40214");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(41291,41340)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadCreatureTemplateAddons();
+    sObjectMgr->LoadCreatureAddons();
+    sObjectMgr->LoadInstanceTemplate();
+    sCreatureTextMgr->LoadCreatureTexts();
+    sWaypointMgr->Load();
+    sSpellMgr->LoadSpellAreas();
+    sSpellMgr->LoadSpellLinked();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sConditionMgr->LoadConditions();
+    sSmartScriptMgr->LoadSmartAIFromDB();
+    sScriptDataStore->LoadSpellScriptNames();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_nagrand();
+    sScriptMgr->SwapScriptContext(true);
+    sScriptDataStore->ValidateSpellScripts();
+}
+
+void CheckRethhedron()
+{
+    constexpr uint32 Quest = 11090, Cannon = 32825, Beam = 41291;
+    Map map(530, 300, 0, DIFFICULTY_NONE);
+    auto& reth = PlacedCreature(map, 22357, 480400);
+    auto& balthas = PlacedCreature(map, 23427, 7611);
+    LootPlayer player(Session(), map, 116, reth.GetPosition());
+    LootPlayer visitor(Session(), map, 117, reth.GetPosition());
+    LootPlayer member(Session(), map, 118, reth.GetPosition());
+    Group party;
+    InitializePlayer(player, RACE_HUMAN);
+    InitializePlayer(visitor, RACE_ORC);
+    InitializePlayer(member, RACE_DWARF);
+    player.SetLevel(70);
+    visitor.SetLevel(70);
+    member.SetLevel(70);
+    for (LootPlayer* participant : {&player, &visitor, &member})
+    {
+        participant->SetRewardedQuest(11013);
+        participant->GetReputationMgr().SetReputation(sFactionStore.LookupEntry(1015), 9000);
+        Accept(*participant, balthas, Quest);
+        Require(participant->GetQuestStatus(Quest) == QUEST_STATUS_NONE, "Balthas must retain the real prerequisite quest");
+        participant->SetRewardedQuest(11089);
+        Accept(*participant, balthas, Quest);
+        Require(participant->GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && participant->HasItemCount(Cannon),
+            "Balthas must hand out the actual cannon without completing the encounter on acceptance");
+        MovePlayer(*participant, reth);
+    }
+    party.*Access(DrakkensrydGroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(1000, Quest);
+    for (LootPlayer* participant : {&player, &member})
+    {
+        Group::MemberSlot slot;
+        slot.Guid = participant->GetGUID();
+        slot.Class = participant->getClass();
+        const_cast<Group::MemberSlotList&>(party.GetMemberSlots()).push_back(slot);
+        participant->SetGroup(&party, 0);
+    }
+
+    auto fire = [&](LootPlayer& player)
+    {
+        Item* item = player.GetItemByEntry(Cannon);
+        WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+        use.itemGUID = item->GetGUID();
+        use.bagIndex = item->GetBagSlot();
+        use.slot = item->GetSlot();
+        use.Cast.SpellID = Beam;
+        use.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(1, Beam, 1, SPELL_CAST_TYPE_NORMAL);
+        use.Cast.Target.Flags = TARGET_FLAG_UNIT;
+        use.Cast.Target.Unit = reth.GetGUID();
+        player.GetSession()->HandleUseItemOpcode(use);
+        Tick(player, 200);
+    };
+
+    fire(player);
+    Require(!reth.HasAura(Beam, player.GetGUID()), "The actual cannon item must refuse a grounded player");
+    player.SetSkill(SKILL_RIDING, 1, 300, 300);
+    SpellCastResult const mountResult = player.CastSpell(&player, 59567, true);
+    Tick(player, 500);
+    player.SetCanFly(true);
+    player.AddUnitMovementFlag(MOVEMENTFLAG_FLYING);
+    std::cout << "CASE Reth'hedron mount result=" << int(mountResult) << " mounted=" << player.IsMounted()
+        << " flight=" << player.IsFlying() << " riding=" << player.GetSkillValue(SKILL_RIDING) << std::endl;
+    Require(player.IsMounted() && player.IsFlying(), "The cannon user must have a real mounted flight state");
+    fire(player);
+    Require(reth.HasAura(Beam, player.GetGUID()), "The genuine item-use packet must apply the native cannon to the original boss");
+    fire(visitor);
+    Require(!reth.HasAura(Beam, visitor.GetGUID()), "An unrelated grounded contender must not apply the cannon");
+    {
+        ResearchPet pet(player, map);
+        pet.setFaction(player.getFaction());
+        pet.DealDamage(&reth, std::max(reth.GetHealth(), reth.GetHealth(&pet)));
+    }
+    Require(reth.IsAlive() && player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE,
+        "A scaled pet one-shot must preserve the live boss without granting an unearned surrender");
+    uint64 const before = reth.GetHealth();
+    player.DealDamage(&reth, reth.GetHealth(&player), nullptr, DOT, SPELL_SCHOOL_MASK_SHADOW, sSpellMgr->GetSpellInfo(589), false);
+    std::cout << "CASE Reth'hedron other periodic damage before=" << before << " after=" << reth.GetHealth()
+        << " maximum=" << reth.GetMaxHealth() << " quest=" << player.GetQuestStatus(Quest) << std::endl;
+    Require(reth.IsAlive() && reth.GetHealth() + 1 >= std::min(before, reth.CountPctFromMaxHealth(10)) && player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE,
+        "Another periodic spell from the cannon user cannot trigger the retreat");
+
+    for (unsigned elapsed = 0; elapsed < 90000 && player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE; elapsed += 100)
+    {
+        reth.Update(100);
+        (map.*Access(DrakkensrydMoveQueueTag{}))();
+        if (player.GetExactDist(&reth) > 18.0f)
+            MovePlayer(player, reth);
+        if (visitor.GetExactDist(&reth) > 18.0f)
+            MovePlayer(visitor, reth);
+        if (member.GetExactDist(&reth) > 18.0f)
+            MovePlayer(member, reth);
+        Tick(player, 100);
+        Tick(visitor, 100);
+    }
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE && member.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE &&
+        visitor.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && reth.IsAlive() && reth.GetExactDist(-1557.93f, 9834.34f, 200.949f) < 3.0f,
+        "The cannon must cause the actual two-point retreat and credit the user and eligible party member only");
+    member.SetGroup(nullptr);
+    player.SetGroup(nullptr);
+    player.Dismount();
+    player.SetCanFly(false);
+    Reward(player, balthas, Quest);
+    Require(!player.HasItemCount(Cannon), "Balthas must consume the actual cannon on native reward");
+    std::cout << "PASS Reth'hedron original patrol actor, native flight cannon, pet damage floor, two retreats, credit and Balthas reward\n";
+}
+
 void LoadHodirsHelm()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -2010,7 +2170,8 @@ int main(int argc, char** argv)
         charOpen = true;
         Require(CharacterDatabase.PrepareStatements(), "Private character statements failed");
         bool const sarthis = sConfigMgr->GetBoolDefault("NativeSarthisRitual.Enabled", false);
-        uint32 const mapId = sarthis ? 530 : StormPeaksMap;
+        bool const rethhedron = sConfigMgr->GetBoolDefault("NativeRethhedron.Enabled", false);
+        uint32 const mapId = sarthis || rethhedron ? 530 : StormPeaksMap;
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{mapId,{}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{mapId,{}}});
         HashMapHolder<Player>::SetSize(32);
@@ -2044,6 +2205,11 @@ int main(int argc, char** argv)
         {
             LoadFjornsAnvil();
             CheckFjornsAnvil(sConfigMgr->GetBoolDefault("NativeFjornsAnvil.Baseline", false));
+        }
+        else if (rethhedron)
+        {
+            LoadRethhedron();
+            CheckRethhedron();
         }
         else if (sarthis)
         {

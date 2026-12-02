@@ -1263,6 +1263,9 @@ uint32 Unit::DealDamage(Unit* victim, uint32 damage, CleanDamage const* cleanDam
 
         if (creature->AI())
         {
+            // Reth'hedron's surrender distinguishes the artillery aura from other periodic damage.
+            if (creature->GetEntry() == 22357 && creature->GetMapId() == 530 && creature->GetDBTableGUIDLow() == 480400)
+                creature->AI()->SetData(41291, spellProto ? spellProto->Id : 0);
             creature->AI()->DamageTakenAfterScaling(this, damage, damagetype);
             if (!damage || !creature->IsAlive())
                 return damage;
