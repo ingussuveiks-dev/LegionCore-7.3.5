@@ -41,6 +41,7 @@
 #include "OldFriendsFlight.h"
 #include "MarleyFlight.h"
 #include "GilneasBatFlight.h"
+#include "KrolmirStory.h"
 #include "RunawayShredder.h"
 #include "DarkshoreWildlifeFlight.h"
 #include "BrazieBotany.h"
@@ -24550,6 +24551,28 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
         return;
 
     Unit* base = vehicle->GetBase();
+    if (base->GetMapId() == KrolmirStory::Map)
+    {
+        if (base->GetEntry() == KrolmirStory::Ride && base->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == KrolmirStory::SummonRide)
+        {
+            TempSummon const* ride = base->ToTempSummon();
+            if (!IsPlayer() || !ride || ride->GetSummonerGUID() != GetGUID() || !ride->HasQuestObjectScope() ||
+                ride->IsQuestObjectExpired() || seatId != 0)
+            {
+                base->RemoveAura(const_cast<AuraApplication*>(aurApp));
+                return;
+            }
+        }
+        if (base->GetEntry() == KrolmirStory::Veranus && base->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == KrolmirStory::SummonVeranus)
+        {
+            TempSummon const* thorim = ToTempSummon();
+            if (!thorim || thorim->GetEntry() != KrolmirStory::Thorim || thorim->GetSummonerGUID() != base->GetGUID() || seatId != 0)
+            {
+                base->RemoveAura(const_cast<AuraApplication*>(aurApp));
+                return;
+            }
+        }
+    }
     if (MarleyFlight::IsFlightPlane(*base))
     {
         auto scope = base->GetQuestObjectScope().lock();

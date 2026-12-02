@@ -40,6 +40,8 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$StormPeaksHodirMaterials,[switch]$StormPeaksHodirMaterialsBaseline,
       [switch]$IcecrownOpportunity,[switch]$IcecrownOpportunityBaseline,
       [switch]$FjornsAnvil,[switch]$FjornsAnvilBaseline,
+      [switch]$Krolmir,
+      [switch]$KrolmirBaseline,
       [switch]$LegionObelisks,[switch]$LegionObelisksBaseline,
       [switch]$Slitherblade,[switch]$SlitherbladeBaseline,
       [switch]$DesolaceVortex,[switch]$DesolaceVortexBaseline,
@@ -245,6 +247,7 @@ if($IcecrownOpportunity){++$scopedProbes}
 if($IcecrownOpportunityBaseline){++$scopedProbes}
 if($FjornsAnvil){++$scopedProbes}
 if($FjornsAnvilBaseline){++$scopedProbes}
+if($Krolmir -or $KrolmirBaseline){++$scopedProbes}
 if($KingOfTheMountain -or $KingOfTheMountainBaseline){++$scopedProbes}
 if($KingOfTheMountain -and $KingOfTheMountainBaseline){throw 'Select one King of the Mountain route'}
 if($LegionObelisks -or $LegionObelisksBaseline){++$scopedProbes}
@@ -1209,7 +1212,7 @@ if($DragonblightThelzan -or $DragonblightThelzanBaseline){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
-if($StormPeaksDrakkensryd -or $StormPeaksDrakkensrydBaseline -or $StormPeaksHodirHelm -or $StormPeaksHodirMaterials -or $StormPeaksHodirMaterialsBaseline -or $IcecrownOpportunity -or $IcecrownOpportunityBaseline -or $FjornsAnvil -or $FjornsAnvilBaseline -or $KingOfTheMountain -or $KingOfTheMountainBaseline -or $LegionObelisks -or $LegionObelisksBaseline){
+if($StormPeaksDrakkensryd -or $StormPeaksDrakkensrydBaseline -or $StormPeaksHodirHelm -or $StormPeaksHodirMaterials -or $StormPeaksHodirMaterialsBaseline -or $IcecrownOpportunity -or $IcecrownOpportunityBaseline -or $FjornsAnvil -or $FjornsAnvilBaseline -or $Krolmir -or $KrolmirBaseline -or $KingOfTheMountain -or $KingOfTheMountainBaseline -or $LegionObelisks -or $LegionObelisksBaseline){
  $probeSource = if($LegionObelisks -or $LegionObelisksBaseline){"$PSScriptRoot/LegionObelisksNative.cpp"}else{"$PSScriptRoot/StormPeaksDrakkensrydNative.cpp"}
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
@@ -2355,6 +2358,8 @@ if($IcecrownOpportunity -or $IcecrownOpportunityBaseline){$config+="`r`nNativeIc
 if($IcecrownOpportunityBaseline){$config+="`r`nNativeIcecrownOpportunity.Baseline = 1"}
 if($FjornsAnvil -or $FjornsAnvilBaseline){$config+="`r`nNativeFjornsAnvil.Test = 1"}
 if($FjornsAnvilBaseline){$config+="`r`nNativeFjornsAnvil.Baseline = 1"}
+if($Krolmir){$config+="`r`nNativeKrolmir.Enabled = 1"}
+if($KrolmirBaseline){$config+="`r`nNativeKrolmir.Baseline = 1"}
 if($EmeraldAcornsBaseline){$config+="`r`nNativeEmeraldAcorn.Baseline = 1"}
 if($EmeraldAcornsPortalBaseline){$config+="`r`nNativeEmeraldAcorn.PortalBaseline = 1"}
 if($KingOfTheMountain -or $KingOfTheMountainBaseline){$config+="`r`nNativeKingOfMountain.Test = 1"}

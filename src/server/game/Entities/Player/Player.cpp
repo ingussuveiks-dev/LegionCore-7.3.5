@@ -17,6 +17,7 @@
  */
 
 #include "Player.h"
+#include "KrolmirStory.h"
 #include "CouncilArtifactGift.h"
 #include "SkyholdArtifactReturn.h"
 #include "HealingAmount.h"
@@ -3288,6 +3289,10 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
         if (TempSummon const* wounded = creature->ToTempSummon(); !wounded || wounded->GetSummonerGUID() != GetGUID() ||
             !MarleyFlight::CanSeeWounded(*this) || !IsWithinLOSInMap(wounded))
             return nullptr;
+
+    if (creature->GetEntry() == KrolmirStory::Thorim && creature->GetMapId() == KrolmirStory::Map && creature->ToTempSummon() &&
+        !creature->IsInPersonnalVisibilityList(GetGUID()))
+        return nullptr;
 
     // Deathstate checks
     if (!IsAlive() && !(creature->GetCreatureTemplate()->TypeFlags[0] & CREATURE_TYPEFLAGS_GHOST))

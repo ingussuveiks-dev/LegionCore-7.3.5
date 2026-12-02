@@ -34,6 +34,7 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "QuestItemObjectUse.h"
+#include "KrolmirStory.h"
 #include "OldFriendsFlight.h"
 #include "MarleyFlight.h"
 #include "GilneasBatFlight.h"
@@ -5159,10 +5160,48 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     summon->SetPhaseId(phaseIds, false);
 
-    if (!summon->InheritQuestObjectScope(summoner))
+    TempSummon const* krolmirVeranus = GetId() == KrolmirStory::Map && entry == KrolmirStory::Thorim && !spellId && summoner
+        ? summoner->ToTempSummon() : nullptr;
+    if (krolmirVeranus && (krolmirVeranus->GetEntry() != KrolmirStory::Veranus ||
+        krolmirVeranus->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != KrolmirStory::SummonVeranus ||
+        !krolmirVeranus->HasQuestObjectScope() || krolmirVeranus->IsQuestObjectExpired()))
+        krolmirVeranus = nullptr;
+
+    // The arriving questgiver follows the original attempt until delivery and
+    // remains available for the next offer after the first quest is rewarded.
+    if (!krolmirVeranus && !summon->InheritQuestObjectScope(summoner))
     {
         delete summon;
         return nullptr;
+    }
+    if (GetId() == KrolmirStory::Map)
+    {
+        using namespace KrolmirStory;
+        if (entry == Ride && spellId == SummonRide && properties && properties->ID == RideProperties)
+        {
+            Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+            if (!owner || owner->GetQuestStatus(KrolmirStory::Quest) != QUEST_STATUS_INCOMPLETE || !owner->HasAura(StartAura))
+            {
+                delete summon;
+                return nullptr;
+            }
+            owner->BindQuestObject(KrolmirStory::Quest, summon);
+        }
+        else if (entry == Veranus && spellId == SummonVeranus && properties && properties->ID == VeranusProperties)
+        {
+            Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+            Unit const* ride = owner ? owner->GetVehicleBase() : nullptr;
+            if (!owner || !ride || ride->GetEntry() != Ride || ride->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonRide ||
+                ride->IsQuestObjectExpired() || !ride->HasQuestObjectScope() ||
+                owner->GetQuestStatus(KrolmirStory::Quest) != QUEST_STATUS_INCOMPLETE)
+            {
+                delete summon;
+                return nullptr;
+            }
+            owner->BindQuestObject(KrolmirStory::Quest, summon);
+        }
+        else if (krolmirVeranus)
+            summon->AddPlayerInPersonnalVisibilityList(krolmirVeranus->GetSummonerGUID());
     }
     if (extractionOwner)
     {

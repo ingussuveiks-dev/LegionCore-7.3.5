@@ -640,6 +640,225 @@ void CheckFjornsAnvil(bool baseline)
     std::cout << "PASS 12966/12967/12924 original anvil receiver, native Snorri and real credit spell chain to Dun Niffelem\n";
 }
 
+void LoadKrolmir(bool baseline)
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(13010,13051,13057,30052)", table, table).c_str());
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0 WHERE ID=13051");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(13010,13051,13057,30052)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND guid IN(42783,136331)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(13010,13057)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=13010");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(9899,9900)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(9899,9900)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text WHERE ID IN(13747,13749)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid=30105 AND source_type=0");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup IN(9899,9900)");
+    if (baseline)
+    {
+        // Pin the original gossip so the expected failure stays reproducible
+        // after the matching SQL has been installed in the fixture database.
+        WorldDatabase.DirectExecute("DELETE FROM conditions");
+        WorldDatabase.DirectExecute("UPDATE smart_scripts SET link=2 WHERE id=1 AND action_type=11 AND action_param1=61319");
+        WorldDatabase.DirectExecute("DELETE FROM smart_scripts WHERE id=2");
+        WorldDatabase.DirectExecute("INSERT INTO smart_scripts "
+            "(entryorguid,source_type,id,link,event_type,event_chance,action_type,action_param1,target_type,comment) "
+            "VALUES (30105,0,2,0,61,100,85,56545,7,'Original linked direct Krolmir credit')");
+    }
+    else
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(61319,56650)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id=56649");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura=30393");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=30393");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id IN(3033100,3033101,3039300)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(30331,30390)");
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadNPCText();
+    sGossipDataStore->LoadGossipMenu();
+    sGossipDataStore->LoadGossipMenuItems();
+    sSmartScriptMgr->LoadSmartAIFromDB();
+    sSpellMgr->LoadSpellBonusess();
+    if (!baseline)
+    {
+        sObjectMgr->LoadGameObjectTemplate();
+        sObjectMgr->LoadNPCSpellClickSpells();
+        sObjectMgr->LoadVehicleTemplateAccessories();
+        sSpellMgr->LoadSpellTargetPositions();
+        sSpellMgr->LoadSpellProcEvents();
+        sSpellMgr->LoadSpellProcs();
+        sSpellMgr->LoadSpellPrcoCheck();
+        sCreatureTextMgr->LoadCreatureTexts();
+        sWaypointMgr->Load();
+        sScriptDataStore->LoadSpellScriptNames();
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_storm_peaks();
+        sScriptMgr->SwapScriptContext(true);
+        sScriptDataStore->ValidateSpellScripts();
+    }
+    if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
+        sConditionMgr->LoadConditions();
+}
+
+void SelectKrolmirStory(LootPlayer& player, Creature& king)
+{
+    MovePlayer(player, king);
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = king.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+    for (uint32 menu : {9900, 9899})
+    {
+        Require(player.PlayerTalkClass->GetGossipMenu().GetMenuId() == menu && !player.PlayerTalkClass->GetGossipMenu().Empty(),
+            "The original Krolmir gossip must present both selections");
+        WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+        select.GossipUnit = king.GetGUID();
+        select.GossipID = menu;
+        select.GossipIndex = 0;
+        player.GetSession()->HandleGossipSelectOption(select);
+    }
+}
+
+Creature* KrolmirSummon(LootPlayer& player, uint32 entry)
+{
+    for (auto const& guid : *player.GetSummonList(entry))
+        if (auto* creature = ObjectAccessor::GetCreature(player, guid))
+            return creature;
+    return nullptr;
+}
+
+void CheckKrolmir(bool baseline)
+{
+    constexpr uint32 Quest = 13010, Previous = 13051, Credit = 30327, StoryJokkum = 30331;
+    Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
+    auto& thorim = PlacedCreature(map, Thorim, 42783);
+    auto& king = PlacedCreature(map, 30105, 136331);
+    LootPlayer player(Session(), map, 81, thorim.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(70);
+    player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(1119), 9000);
+    player.SetRewardedQuest(Previous);
+    Accept(player, thorim, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(Quest, Credit),
+        "The original Thorim offer must start the Krolmir objective empty");
+    SelectKrolmirStory(player, king);
+    for (uint32 elapsed = 0; elapsed < 3000; elapsed += 10)
+    {
+        king.Unit::Update(10);
+        Tick(player, 10);
+    }
+    if (baseline)
+    {
+        Require(player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE && player.GetQuestObjectiveData(Quest, Credit) == 1 &&
+            !player.GetVehicle() && !player.FindNearestCreature(StoryJokkum, 100.0f),
+            "Expected pre-repair failure: native gossip gives credit with no actor, ride or Thunderfall event");
+        std::cout << "PASS counterfactual: Krolmir receives direct credit in Dun Niffelem and no original story vehicle\n";
+        return;
+    }
+
+    Creature* ride = KrolmirSummon(player, StoryJokkum);
+    std::cout << "CASE Krolmir after selection: aura=" << player.HasAura(61319) << " ride=" << bool(ride)
+        << " boarded=" << bool(player.GetVehicle()) << " distance=" << player.GetDistance(&king)
+        << " credit=" << player.GetQuestObjectiveData(Quest, Credit) << std::endl;
+    Require(ride && ride->GetVehicleKit() && player.GetVehicleBase() == ride && ride->GetVehicleKit()->GetPassenger(0) == &player &&
+        ride->HasQuestObjectScope() && !player.GetQuestObjectiveData(Quest, Credit),
+        "Native gossip and summon spell must board the private ride with no early credit");
+    LootPlayer visitor(Session(), map, 82, king.GetPosition());
+    InitializePlayer(visitor, RACE_ORC);
+    visitor.SetLevel(70);
+    visitor.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(1119), 9000);
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = king.GetGUID();
+    visitor.GetSession()->HandleGossipHelloOpcode(hello);
+    Require(visitor.PlayerTalkClass->GetGossipMenu().Empty() && !ride->IsInPersonnalVisibilityList(visitor.GetGUID()),
+        "The unqualified visitor must receive neither the native option nor the private ride");
+
+    ObjectGuid const initialRide = ride->GetGUID();
+    ride->Update(100);
+    player.ExitVehicle();
+    ride->Update(100);
+    Tick(player, 200);
+    map.RemoveAllObjectsInRemoveList();
+    std::cout << "CASE Krolmir after exit: old ride=" << bool(ObjectAccessor::GetCreature(player, initialRide))
+        << " old vehicle=" << bool(player.GetVehicle()) << std::endl;
+    Require(!player.HasAura(61319) && !player.GetQuestObjectiveData(Quest, Credit),
+        "Leaving the vehicle must cancel only this ride and retain an empty quest objective");
+    SelectKrolmirStory(player, king);
+    for (uint32 elapsed = 0; elapsed < 3000; elapsed += 10)
+    {
+        king.Unit::Update(10);
+        Tick(player, 10);
+    }
+    ride = player.GetVehicleCreatureBase();
+    std::cout << "CASE Krolmir after reselection: aura=" << player.HasAura(61319)
+        << " summoned=" << bool(KrolmirSummon(player, StoryJokkum)) << " boarded=" << bool(ride) << std::endl;
+    Require(ride && ride->GetGUID() != initialRide && ride->GetEntry() == StoryJokkum,
+        "A fresh selection must establish a new ride after exiting");
+
+    ObjectGuid arrival;
+    bool boardedThorim = false;
+    for (uint32 elapsed = 0; elapsed < 240000 && player.GetVehicleBase() == ride; elapsed += 100)
+    {
+        ride->Update(100);
+        if (Creature* veranus = KrolmirSummon(player, 30393))
+        {
+            if (Unit* rider = veranus->GetVehicleKit()->GetPassenger(0))
+            {
+                arrival = rider->GetGUID();
+                boardedThorim = rider->GetEntry() == 30390;
+                Require(!player.GetQuestObjectiveData(Quest, Credit), "Thorim still in flight cannot award the quest objective");
+            }
+            veranus->Update(100);
+        }
+        if (arrival)
+            if (Creature* actor = ObjectAccessor::GetCreature(player, arrival))
+                actor->Update(100);
+        if (!arrival)
+            if (Creature* veranus = KrolmirSummon(player, 30393))
+                if (Creature* actor = ObjectAccessor::GetCreature(player, veranus->AI()->GetGUID(0)))
+                    actor->Update(100);
+        (map.*Access(DrakkensrydMoveQueueTag{}))();
+        Tick(player, 100);
+    }
+    Creature* storyThorim = arrival ? ObjectAccessor::GetCreature(player, arrival) : nullptr;
+    std::cout << "CASE Krolmir final: boardedThorim=" << boardedThorim << " Thorim=" << bool(storyThorim)
+        << " landed=" << (storyThorim && storyThorim->AI()->GetData(1)) << " onJokkum=" << bool(player.GetVehicle())
+        << " credit=" << player.GetQuestObjectiveData(Quest, Credit) << " rider position="
+        << player.GetPositionX() << ',' << player.GetPositionY() << ',' << player.GetPositionZ() << std::endl;
+    Require(boardedThorim && storyThorim && storyThorim->AI()->GetData(1) && !player.GetVehicle() &&
+        player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE && player.GetQuestObjectiveData(Quest, Credit) == 1 &&
+        !visitor.GetQuestObjectiveData(Quest, Credit) && !storyThorim->AI()->CanBeVisibleFor(&visitor),
+        "Native flight and Thorim landing must lead to exactly one personal credit and normal dismount");
+    MovePlayer(visitor, *storyThorim);
+    Require(!visitor.CanInteractWithQuestGiver(storyThorim), "Another player must be unable to interact with this Thorim");
+    MovePlayer(player, *storyThorim);
+    Reward(player, *storyThorim, Quest);
+    auto const* nextQuest = sQuestDataStore->GetQuestTemplate(13057);
+    Require(nextQuest && player.CanInteractWithQuestGiver(storyThorim) && player.CanTakeQuest(nextQuest, false),
+        "Rewarding Krolmir must retain its genuine Thorim for the next offer");
+    Accept(player, *storyThorim, 13057);
+    auto const next = player.GetQuestStatus(13057);
+    std::cout << "CASE Krolmir turn-in: rewarded=" << player.GetQuestRewardStatus(Quest)
+        << " status=" << player.GetQuestStatus(Quest) << " next status=" << next
+        << " next slot=" << player.FindQuestSlot(13057) << std::endl;
+    Require(player.GetQuestRewardStatus(Quest) && (next == QUEST_STATUS_INCOMPLETE || next == QUEST_STATUS_COMPLETE) &&
+        player.FindQuestSlot(13057) < MAX_QUEST_LOG_SIZE,
+        "The original story Thorim must provide the real reward and next offer");
+    std::cout << "PASS 13010 native gossip, private Jokkum flight, Veranus and Thorim landing, retry, reward and 13057 offer\n";
+}
+
 void LoadHodirsHelm()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -1069,6 +1288,12 @@ int main(int argc, char** argv)
         {
             LoadFjornsAnvil();
             CheckFjornsAnvil(sConfigMgr->GetBoolDefault("NativeFjornsAnvil.Baseline", false));
+        }
+        else if (sConfigMgr->GetBoolDefault("NativeKrolmir.Enabled", false) || sConfigMgr->GetBoolDefault("NativeKrolmir.Baseline", false))
+        {
+            bool const baseline = sConfigMgr->GetBoolDefault("NativeKrolmir.Baseline", false);
+            LoadKrolmir(baseline);
+            CheckKrolmir(baseline);
         }
         else
         {

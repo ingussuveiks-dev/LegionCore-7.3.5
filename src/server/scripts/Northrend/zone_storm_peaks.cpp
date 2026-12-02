@@ -23,9 +23,13 @@
 #include "SpellAuraEffects.h"
 #include "Vehicle.h"
 #include "CombatAI.h"
+#include "CreatureTextMgr.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
+#include "KrolmirStory.h"
+#include "GameObject.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestObjectScope.h"
 #include "TemporarySummon.h"
@@ -747,6 +751,408 @@ private:
 };
 }
 
+namespace
+{
+namespace Krolmir = KrolmirStory;
+Position const KrolmirThorimLanding{7886.027f, -3239.359f, 849.4358f, 3.769581f};
+
+int32 StartKrolmirPath(Creature& actor, uint32 pathId, Position& endpoint, bool fly = false, size_t first = 0, size_t count = 0)
+{
+    auto const* path = sWaypointMgr->GetPath(pathId);
+    if (!path || first >= path->size() || (count && path->size() - first < count))
+        return 0;
+    Movement::PointsArray points;
+    points.emplace_back(actor.GetPositionX(), actor.GetPositionY(), actor.GetPositionZ());
+    for (size_t step = first; step < path->size() && (!count || step - first < count); ++step)
+    {
+        auto const& point = (*path)[step];
+        points.emplace_back(point.x, point.y, point.z);
+        endpoint.Relocate(point.x, point.y, point.z);
+    }
+
+    Movement::MoveSplineInit spline(actor);
+    if (fly)
+        spline.SetFly();
+    else
+        spline.SetWalk(false);
+    spline.SetSmooth();
+    spline.MovebyPath(points);
+    return spline.Launch();
+}
+
+bool IsKrolmirRide(Unit const* actor, Player const& owner)
+{
+    auto const* summon = actor ? actor->ToTempSummon() : nullptr;
+    return summon && summon->IsInWorld() && !summon->IsDespawn() &&
+        summon->GetEntry() == Krolmir::Ride && summon->GetSummonerGUID() == owner.GetGUID() &&
+        summon->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Krolmir::SummonRide &&
+        summon->HasQuestObjectScope() && !summon->IsQuestObjectExpired() && summon->GetMap() == owner.GetMap();
+}
+
+class spell_krolmir_start : public AuraScript
+{
+    PrepareAuraScript(spell_krolmir_start);
+
+    void Start(AuraEffect const*, AuraEffectHandleModes)
+    {
+        auto* owner = GetTarget()->ToPlayer();
+        auto const* king = GetCaster() ? GetCaster()->ToCreature() : nullptr;
+        if (!owner || !king || king->GetEntry() != Krolmir::King || king->GetDBTableGUIDLow() != Krolmir::KingSpawn ||
+            owner->GetMapId() != Krolmir::Map || !owner->IsAlive() || owner->GetVehicle() || owner->isInFlight() ||
+            !owner->IsWithinDistInMap(king, INTERACTION_DISTANCE) ||
+            owner->GetQuestStatus(Krolmir::Quest) != QUEST_STATUS_INCOMPLETE ||
+            owner->GetReputationRank(Krolmir::HodirFaction) < REP_FRIENDLY)
+            return;
+
+        for (ObjectGuid const& guid : *owner->GetSummonList(Krolmir::Ride))
+            if (IsKrolmirRide(ObjectAccessor::GetCreature(*owner, guid), *owner))
+                return;
+        owner->CastSpell(owner, Krolmir::SummonRide, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_krolmir_start::Start, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+    }
+};
+
+class spell_krolmir_arrival : public AuraScript
+{
+    PrepareAuraScript(spell_krolmir_arrival);
+
+    void Arrive(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (auto* owner = GetTarget()->ToPlayer(); owner && owner->GetVehicleBase() == GetCaster() &&
+            IsKrolmirRide(GetCaster(), *owner) && owner->GetQuestStatus(Krolmir::Quest) == QUEST_STATUS_INCOMPLETE)
+            owner->CastSpell(owner, Krolmir::SummonVeranus, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_krolmir_arrival::Arrive, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+struct npc_krolmir_thorim : ScriptedAI
+{
+    explicit npc_krolmir_thorim(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        auto const* carrier = summoner ? summoner->ToTempSummon() : nullptr;
+        if (!carrier || carrier->GetEntry() != Krolmir::Veranus ||
+            carrier->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != Krolmir::SummonVeranus)
+            return;
+        auto* owner = carrier->GetSummoner() ? carrier->GetSummoner()->ToPlayer() : nullptr;
+        if (!owner)
+            return;
+        _owner = owner->GetGUID();
+        _attempt = owner->GetQuestCancellationReceipt(Krolmir::Quest);
+        me->SetReactState(REACT_PASSIVE);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+        me->setActive(true);
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        if (type == POINT_MOTION_TYPE && point == 1 && me->GetExactDist(&KrolmirThorimLanding) < 3.0f)
+        {
+            _landed = true;
+            me->CastSpell(me, Krolmir::Hold, true);
+        }
+    }
+
+    uint32 GetData(uint32 id) const override { return id == 1 && _landed; }
+
+    void SetData(uint32 id, uint32 value) override
+    {
+        auto* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (id == 1 && value && _landed && owner && owner->GetQuestObjectiveData(Krolmir::Quest, Krolmir::Credit) == 1)
+            _delivered = true;
+    }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        return !viewer || !_owner || viewer->GetGUID() == _owner;
+    }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        if (!_owner)
+            return;
+        if (diff >= _remaining || (!_delivered && (!_attempt || _attempt->load())))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        _remaining -= diff;
+    }
+
+private:
+    ObjectGuid _owner;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    uint32 _remaining = 460000;
+    bool _landed = false, _delivered = false;
+};
+
+struct npc_krolmir_veranus : ScriptedAI
+{
+    explicit npc_krolmir_veranus(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustSummoned(Creature* rider) override
+    {
+        if (rider->GetEntry() == Krolmir::Thorim && rider->ToTempSummon() &&
+            rider->ToTempSummon()->GetSummonerGUID() == me->GetGUID())
+            _thorim = rider->GetGUID();
+    }
+
+    void PassengerBoarded(Unit* rider, int8 seat, bool apply) override
+    {
+        if (!apply || seat != 0 || !rider || rider->GetGUID() != _thorim || _travel)
+            return;
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+        me->setActive(true);
+        me->CastSpell(me, Krolmir::Fly, true);
+        if (int32 duration = StartKrolmirPath(*me, Krolmir::VeranusPath, _endpoint, true, 0, 2); duration > 0)
+            _travel = uint32(duration) + 200;
+        else
+            TC_LOG_ERROR("scripts.ai", "Krolmir: Veranus has no usable landing path");
+    }
+
+    ObjectGuid GetGUID(int32) override { return _thorim; }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_travel)
+            return;
+        if (diff < _travel)
+        {
+            _travel -= diff;
+            return;
+        }
+        _travel = 0;
+        auto* seat = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(0) : nullptr;
+        if (seat && seat->GetGUID() == _thorim && me->movespline->Finalized() && me->GetExactDist(&_endpoint) < 5.0f)
+        {
+            seat->ExitVehicle();
+            seat->GetMotionMaster()->MovePoint(1, KrolmirThorimLanding, false);
+            if (int32 duration = StartKrolmirPath(*me, Krolmir::VeranusPath, _endpoint, true, 2); duration > 0)
+            {
+                me->DespawnOrUnsummon(uint32(duration) + 200);
+                return;
+            }
+        }
+        else
+            TC_LOG_WARN("scripts.ai", "Krolmir: Veranus did not deliver the expected Thorim");
+        me->DespawnOrUnsummon(20000);
+    }
+
+private:
+    ObjectGuid _thorim;
+    Position _endpoint;
+    uint32 _travel = 0;
+};
+
+struct npc_krolmir_jokkum : ScriptedAI
+{
+    explicit npc_krolmir_jokkum(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        auto const* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || !IsKrolmirRide(me, *owner))
+            return;
+        _owner = owner->GetGUID();
+        me->SetReactState(REACT_PASSIVE);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+        me->setActive(true);
+        _events.ScheduleEvent(BoardingTimeout, 7000);
+    }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        if (!_owner)
+            return;
+        auto* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        bool const aboard = owner && owner->IsAlive() && owner->GetVehicleBase() == me;
+        if (!_started && aboard)
+        {
+            _started = true;
+            _events.CancelEvent(BoardingTimeout);
+            _events.ScheduleEvent(Go, 500);
+        }
+        else if (_started && !aboard && !_delivered)
+        {
+            Finish(owner);
+            return;
+        }
+        _events.Update(diff);
+        uint32 const event = _events.ExecuteEvent();
+        if (!event)
+            return;
+        if (event == BoardingTimeout || !aboard || me->IsQuestObjectExpired())
+        {
+            Finish(owner);
+            return;
+        }
+        switch (event)
+        {
+            case Go:
+                sCreatureTextMgr->SendChat(me, 0, _owner, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+                if (int32 duration = StartKrolmirPath(*me, Krolmir::JokkumPath, _endpoint); duration > 0)
+                    _events.ScheduleEvent(Arrival, uint32(duration) + 200);
+                else
+                {
+                    TC_LOG_ERROR("scripts.ai", "Krolmir: Jokkum has no usable route to Thunderfall");
+                    Finish(owner);
+                }
+                break;
+            case Arrival:
+                if (!me->movespline->Finalized() || me->GetExactDist(&_endpoint) >= 5.0f)
+                {
+                    TC_LOG_WARN("scripts.ai", "Krolmir: Jokkum did not reach Thunderfall");
+                    Finish(owner);
+                    break;
+                }
+                sCreatureTextMgr->SendChat(me, 1, _owner, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+                me->CastSpell(owner, Krolmir::ArrivalAura, true);
+                _events.ScheduleEvent(FindThorim, 1000);
+                break;
+            case FindThorim:
+                FindArrival(*owner);
+                break;
+            case Dialogue:
+                DeliverBeat(*owner);
+                break;
+            case Return:
+                owner->ExitVehicle();
+                owner->RemoveAurasDueToSpell(Krolmir::StartAura);
+                if (int32 duration = StartKrolmirPath(*me, Krolmir::JokkumReturn, _endpoint); duration > 0)
+                    me->DespawnOrUnsummon(uint32(duration) + 200);
+                else
+                    Finish(owner);
+                break;
+        }
+    }
+
+private:
+    enum Event : uint32 { BoardingTimeout = 1, Go, Arrival, FindThorim, Dialogue, Return };
+    struct Beat { bool Jokkum; uint8 Text; uint16 Delay; };
+    static constexpr Beat Story[] = {{false, 0, 5000}, {true, 2, 7000}, {false, 1, 7000}, {false, 2, 9000},
+        {true, 3, 8000}, {true, 4, 9000}, {true, 5, 6000}, {true, 6, 5000}, {false, 3, 9000}, {true, 7, 5000}, {true, 8, 0}};
+
+    void FindArrival(Player& owner)
+    {
+        if (!_thorim)
+        {
+            bool carrierPublished = false;
+            for (ObjectGuid const& guid : *owner.GetSummonList(Krolmir::Veranus))
+                if (Creature* veranus = ObjectAccessor::GetCreature(owner, guid); veranus && veranus->AI() &&
+                    !veranus->IsDespawn() && veranus->HasQuestObjectScope() &&
+                    veranus->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Krolmir::SummonVeranus &&
+                    veranus->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock())
+                {
+                    carrierPublished = true;
+                    _thorim = veranus->AI()->GetGUID(0);
+                    if (_thorim)
+                        break;
+                }
+            if (!carrierPublished && (_arrivalChecks == 5 || _arrivalChecks == 10))
+            {
+                owner.RemoveAurasDueToSpell(Krolmir::ArrivalAura, me->GetGUID());
+                me->CastSpell(&owner, Krolmir::ArrivalAura, true);
+            }
+        }
+        auto* thorim = ObjectAccessor::GetCreature(*me, _thorim);
+        if (thorim && thorim->AI() && thorim->AI()->GetData(1) && me->IsWithinDistInMap(thorim, 70.0f))
+        {
+            DeliverBeat(owner);
+            return;
+        }
+        if (++_arrivalChecks < 45)
+            _events.ScheduleEvent(FindThorim, 1000);
+        else
+        {
+            TC_LOG_WARN("scripts.ai", "Krolmir: the original Thunderfall Thorim did not arrive");
+            Finish(&owner);
+        }
+    }
+
+    void DeliverBeat(Player& owner)
+    {
+        auto* thorim = ObjectAccessor::GetCreature(*me, _thorim);
+        if (!thorim || !thorim->AI() || !thorim->AI()->GetData(1) ||
+            owner.GetQuestStatus(Krolmir::Quest) != QUEST_STATUS_INCOMPLETE || me->IsQuestObjectExpired())
+        {
+            Finish(&owner);
+            return;
+        }
+        auto const& beat = Story[_beat++];
+        sCreatureTextMgr->SendChat(beat.Jokkum ? me : thorim, beat.Text, _owner, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+        if (_beat == 5)
+            thorim->RemoveAurasDueToSpell(Krolmir::Hold);
+        if (_beat == 7)
+        {
+            AddHammer(owner, Krolmir::HammerBase, 850.4676f);
+            AddHammer(owner, Krolmir::Hammer, 853.3797f);
+        }
+        if (_beat < std::size(Story))
+            _events.ScheduleEvent(Dialogue, beat.Delay);
+        else
+        {
+            me->CastSpell(&owner, Krolmir::Award, true);
+            _delivered = owner.GetQuestObjectiveData(Krolmir::Quest, Krolmir::Credit) == 1;
+            if (_delivered)
+                thorim->AI()->SetData(1, 1);
+            _events.ScheduleEvent(Return, 4000);
+        }
+    }
+
+    void AddHammer(Player& owner, uint32 entry, float z)
+    {
+        float constexpr facing = 2.321934f;
+        std::unique_ptr<GameObject> object = std::make_unique<GameObject>();
+        if (!object->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), entry, me->GetMap(),
+            owner.GetPhaseMask(), {7867.1895f, -3255.753f, z, facing},
+            G3D::Quat(0, 0, std::sin(facing * 0.5f), std::cos(facing * 0.5f)), 100, GO_STATE_READY))
+            return;
+        object->SetPhaseId(owner.GetPhases(), false);
+        object->AddPlayerInPersonnalVisibilityList(owner.GetGUID());
+        owner.BindQuestObject(Krolmir::Quest, object.get());
+        object->EnableQuestScopedCollision();
+        object->SetSpawnedByDefault(false);
+        object->SetRespawnTime(240);
+        if (me->GetMap()->AddToMap(object.get()))
+            object.release();
+    }
+
+    void Finish(Player* owner)
+    {
+        _events.Reset();
+        _owner.Clear();
+        if (owner)
+        {
+            if (owner->GetVehicleBase() == me)
+                owner->ExitVehicle();
+            owner->RemoveAurasDueToSpell(Krolmir::StartAura);
+            owner->RemoveAurasDueToSpell(Krolmir::ArrivalAura, me->GetGUID());
+        }
+        if (!_delivered)
+            if (auto* thorim = ObjectAccessor::GetCreature(*me, _thorim))
+                thorim->DespawnOrUnsummon();
+        me->DespawnOrUnsummon();
+    }
+
+    EventMap _events;
+    Position _endpoint;
+    ObjectGuid _owner, _thorim;
+    size_t _beat = 0;
+    uint8 _arrivalChecks = 0;
+    bool _started = false, _delivered = false;
+};
+}
+
 enum CloseRift
 {
     SPELL_DESPAWN_RIFT          = 61665
@@ -804,6 +1210,11 @@ void AddSC_storm_peaks()
     new npc_icefang();
     new npc_hyldsmeet_protodrake();
     RegisterCreatureAI(npc_hyldsmeet_trial_drake);
+    RegisterCreatureAI(npc_krolmir_jokkum);
+    RegisterCreatureAI(npc_krolmir_veranus);
+    RegisterCreatureAI(npc_krolmir_thorim);
+    RegisterAuraScript(spell_krolmir_start);
+    RegisterAuraScript(spell_krolmir_arrival);
     RegisterSpellScript(spell_drakkensryd_start);
     new spell_close_rift();
 }

@@ -84,6 +84,7 @@
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "QuestItemObjectUse.h"
+#include "KrolmirStory.h"
 #include "StratholmeWeaponPlans.h"
 #include "BarrierToEntry.h"
 #include "BlackrockWeaponBreak.h"
@@ -4571,7 +4572,11 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
                 spellId = spellInfo->Id;
 
             // Hard coded enter vehicle spell
-            m_originalCaster->CastSpell(summon, spellId, true);
+            // Jokkum's original seat 2232 only accepts an explicit scripted seat.
+            if (m_spellInfo->Id == KrolmirStory::SummonRide && entry == KrolmirStory::Ride && properties->ID == KrolmirStory::RideProperties)
+                m_originalCaster->EnterVehicle(summon, 0, true);
+            else
+                m_originalCaster->CastSpell(summon, spellId, true);
 
             uint32 faction = properties->Faction;
             if (!faction)
