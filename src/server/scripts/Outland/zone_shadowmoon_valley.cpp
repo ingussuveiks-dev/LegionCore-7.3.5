@@ -22,6 +22,7 @@
 #include "ScriptedEscortAI.h"
 #include "Group.h"
 #include "Item.h"
+#include "NetherwingFeeding.h"
 #include "SpellScript.h"
 
 /*#####
@@ -32,15 +33,9 @@ enum eMatureNetherwing
 {
     SAY_JUST_EATEN              = 0,
 
-    SPELL_PLACE_CARCASS         = 38439,
     SPELL_JUST_EATEN            = 38502,
     SPELL_NETHER_BREATH         = 38467,
-    POINT_ID                    = 1,
-
-    GO_CARCASS                  = 185155,
-
-    QUEST_KINDNESS              = 10804,
-    NPC_EVENT_PINGER            = 22131
+    POINT_ID                    = 1
 };
 
 class mob_mature_netherwing_drake : public CreatureScript
@@ -57,94 +52,53 @@ public:
     {
         mob_mature_netherwing_drakeAI(Creature* creature) : ScriptedAI(creature) {}
 
-        ObjectGuid uiPlayerGUID;
-
-        bool bCanEat;
-        bool bIsEating;
-
-        uint32 EatTimer;
-        uint32 CastTimer;
-
         void Reset() override
         {
-            uiPlayerGUID.Clear();
-
-            bCanEat = false;
-            bIsEating = false;
-
-            EatTimer = 5000;
+            if (_food)
+                if (GameObject* food = ObjectAccessor::GetGameObject(*me, _food))
+                    food->SetCustomData(0);
+            _owner.Clear();
+            _food.Clear();
+            _stage = FeedingStage::Idle;
             CastTimer = 5000;
         }
 
-        void SpellHit(Unit* pCaster, SpellInfo const* spell) override
+        void SpellHit(Unit* caster, SpellInfo const* spell) override
         {
-            if (bCanEat || bIsEating)
+            Player* owner = caster->ToPlayer();
+            if (spell->Id != NetherwingFeeding::Place || _stage != FeedingStage::Idle || !me->IsAlive() ||
+                me->GetEntry() != NetherwingFeeding::Drake || me->GetMapId() != NetherwingFeeding::MapId ||
+                me->HasAura(SPELL_JUST_EATEN) || !NetherwingFeeding::CanFeed(owner))
                 return;
 
-            if (pCaster->IsPlayer() && spell->Id == SPELL_PLACE_CARCASS && !me->HasAura(SPELL_JUST_EATEN))
-            {
-                uiPlayerGUID = pCaster->GetGUID();
-                bCanEat = true;
-            }
+            GameObject* food = owner->GetGameObject(NetherwingFeeding::Place);
+            if (!food || food->GetEntry() != NetherwingFeeding::Food || food->GetCustomData() ||
+                !food->HasQuestObjectScope() || food->IsQuestObjectExpired() || !me->InSamePhase(food))
+                return;
+
+            food->SetCustomData(1);
+            _owner = owner->GetGUID();
+            _food = food->GetGUID();
+            _stage = FeedingStage::Notice;
+            _feedTimer = 5000;
         }
 
         void MovementInform(uint32 type, uint32 id) override
         {
-            if (type != POINT_MOTION_TYPE)
+            if (type != POINT_MOTION_TYPE || id != POINT_ID || _stage != FeedingStage::Approach)
                 return;
 
-            if (id == POINT_ID)
-            {
-                bIsEating = true;
-                EatTimer = 7000;
-                me->HandleEmoteCommand(EMOTE_ONESHOT_ATTACK_UNARMED);
-            }
+            _stage = FeedingStage::Eat;
+            _feedTimer = 7000;
+            me->HandleEmoteCommand(EMOTE_ONESHOT_ATTACK_UNARMED);
         }
 
         void UpdateAI(uint32 diff) override
         {
-            if (bCanEat || bIsEating)
+            if (_stage != FeedingStage::Idle)
             {
-                if (EatTimer <= diff)
-                {
-                    if (bCanEat && !bIsEating)
-                    {
-                        if (Unit* unit = Unit::GetUnit(*me, uiPlayerGUID))
-                        {
-                            if (GameObject* go = unit->FindNearestGameObject(GO_CARCASS, 10))
-                            {
-                                if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == WAYPOINT_MOTION_TYPE)
-                                    me->GetMotionMaster()->MovementExpired();
-
-                                me->GetMotionMaster()->MoveIdle();
-                                me->StopMoving();
-
-                                me->GetMotionMaster()->MovePoint(POINT_ID, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ());
-                            }
-                        }
-                        bCanEat = false;
-                    }
-                    else if (bIsEating)
-                    {
-                        DoCast(me, SPELL_JUST_EATEN);
-                        Talk(SAY_JUST_EATEN);
-
-                        if (Player* pPlr = Unit::GetPlayer(*me, uiPlayerGUID))
-                        {
-                            pPlr->KilledMonsterCredit(NPC_EVENT_PINGER, ObjectGuid::Empty);
-
-                            if (GameObject* go = pPlr->FindNearestGameObject(GO_CARCASS, 10))
-                                go->Delete();
-                        }
-
-                        Reset();
-                        me->GetMotionMaster()->Clear();
-                    }
-                }
-                else
-                    EatTimer -= diff;
-
-            return;
+                UpdateFeeding(diff);
+                return;
             }
 
             if (!UpdateVictim())
@@ -162,6 +116,59 @@ public:
 
             DoMeleeAttackIfReady();
         }
+
+    private:
+        enum class FeedingStage { Idle, Notice, Approach, Eat };
+
+        void UpdateFeeding(uint32 diff)
+        {
+            Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+            GameObject* food = ObjectAccessor::GetGameObject(*me, _food);
+            if (!NetherwingFeeding::CanFeed(owner) || !food || food->IsPreDelete() || food->IsQuestObjectExpired() ||
+                food->GetOwnerGUID() != _owner || !me->InSamePhase(food) || !me->InSamePhase(owner))
+            {
+                ResumeMovement();
+                return;
+            }
+            if (_feedTimer > diff)
+            {
+                _feedTimer -= diff;
+                return;
+            }
+            if (_stage == FeedingStage::Notice)
+            {
+                if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == WAYPOINT_MOTION_TYPE)
+                    me->GetMotionMaster()->MovementExpired();
+                me->GetMotionMaster()->MoveIdle();
+                me->StopMoving();
+                _stage = FeedingStage::Approach;
+                _feedTimer = 20000;
+                me->GetMotionMaster()->MovePoint(POINT_ID, food->GetPosition());
+                return;
+            }
+            if (_stage == FeedingStage::Eat && me->GetDistance(food) <= 3.0f)
+            {
+                DoCast(me, SPELL_JUST_EATEN);
+                if (me->HasAura(SPELL_JUST_EATEN))
+                {
+                    food->Delete();
+                    Talk(SAY_JUST_EATEN);
+                    owner->KilledMonsterCredit(NetherwingFeeding::Credit, ObjectGuid::Empty);
+                }
+            }
+            ResumeMovement();
+        }
+
+        void ResumeMovement()
+        {
+            Reset();
+            me->GetMotionMaster()->Clear();
+        }
+
+        ObjectGuid _owner, _food;
+        FeedingStage _stage = FeedingStage::Idle;
+        uint32 _feedTimer = 0;
+        uint32 CastTimer = 5000;
     };
 };
 

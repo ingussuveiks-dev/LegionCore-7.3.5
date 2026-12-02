@@ -8,6 +8,8 @@
 
 #ifdef NATIVE_ZULUHED_BASELINE
 #include "ZuluhedOriginal.cpp"
+#elif defined(NATIVE_NETHERWING_FEEDING_BASELINE)
+#include "OriginalNetherwingFeeding.cpp"
 #endif
 
 void AddSC_SmartScripts();
@@ -371,6 +373,67 @@ void CheckSlowDeath()
     ChooseReward(player, giver, Quest);
     Require(player.IsQuestDailyRewarded(Quest) && !player.HasItemCount(Mutton), "Yarzill must record the daily and take back the mutton");
     std::cout << "PASS 11020 disguised admission, original mutton and reagent gating, twelve poisonings and Yarzill turn-in\n";
+}
+
+void CheckCrossedNetherwingFood(bool original)
+{
+    constexpr uint32 Quest = 10804, Carcass = 31372, FeedCredit = 22131, Food = 185155;
+    Map map(HellfireMap, 300, 0, DIFFICULTY_NONE);
+    Creature& giver = PlacedCreature(map, 22113, 31242);
+    Creature& drake = PlacedCreature(map, 21648, 29146);
+    LootPlayer first(Session(), map, 61, giver.GetPosition());
+    LootPlayer second(Session(), map, 62, giver.GetPosition());
+    InitializePlayer(first, RACE_HUMAN);
+    InitializePlayer(second, RACE_HUMAN);
+    for (LootPlayer* player : {&first, &second})
+    {
+        player->SetLevel(67);
+        Accept(*player, giver, Quest);
+        Require(player->GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE, "Each test player must actually accept Kindness");
+        player->AddItem(Carcass, 1);
+    }
+    Position const above = drake.GetPosition();
+    auto place = [&](LootPlayer& player, float x, float y)
+    {
+        float const ground = map.GetHeight(x, y, above.GetPositionZ() + 2.0f, true, 120.0f);
+        Require(ground > INVALID_HEIGHT, "The original food area must have ground support");
+        map.PlayerRelocation(&player, x, y, ground, above.GetOrientation());
+        player.UpdateZone(3520, 3758);
+        UseNetherwingFieldItem(player, Carcass);
+        auto* food = player.FindNearestGameObject(Food, 3.0f);
+        Require(food && !player.HasItemCount(Carcass), "Each player must actually cast and place their own native carcass");
+        return food;
+    };
+    auto* firstFood = place(first, above.GetPositionX(), above.GetPositionY());
+    auto* secondFood = place(second, above.GetPositionX() + 6.0f, above.GetPositionY());
+    Require(firstFood->GetGUID() != secondFood->GetGUID(), "The two real casts must create distinct carcasses");
+    ObjectGuid const firstGuid = firstFood->GetGUID(), secondGuid = secondFood->GetGUID();
+    if (!original)
+        Require(firstFood->GetOwnerGUID() == first.GetGUID() && secondFood->GetOwnerGUID() == second.GetGUID(),
+            "The native spell must publish both carcasses with their exact owner");
+    MovePlayer(first, *secondFood);
+    auto pump = [&]
+    {
+        drake.Update(100);
+        (map.*Access(NetherwingMoveQueueTag{}))();
+        Tick(first, 100);
+        Tick(second, 100);
+    };
+    for (uint32 elapsed = 0; elapsed < 30000 && !first.GetQuestObjectiveData(Quest, FeedCredit); elapsed += 100)
+        pump();
+    Require(first.GetQuestObjectiveData(Quest, FeedCredit) == 1 && !second.GetQuestObjectiveData(Quest, FeedCredit),
+        "The originally selected drake must feed once for the first player only");
+    auto* retained = first.FindNearestGameObject(Food, 15.0f);
+    Require(retained && retained->GetGUID() == (original ? firstGuid : secondGuid),
+        "The selected drake must consume only the carcass belonging to its actual claimant");
+    if (original)
+        std::cout << "EXPECTED_BROKEN 10804 originally credited the first player but consumed the second player's carcass\n";
+    else
+    {
+        Abandon(second, Quest);
+        Require(!first.FindNearestGameObject(Food, 15.0f), "Abandoning Kindness must clear only the second player's remaining actual carcass");
+        std::cout << "PASS 10804 moving to another player's nearby food preserves both actual ownership and credit\n";
+    }
 }
 
 void CheckKindness()
@@ -1044,7 +1107,12 @@ int main(int argc, char** argv)
                 LoadNetherwingFieldRoutes();
                 PrintNetherwingFieldSpells();
                 if (feeding)
-                    CheckKindness();
+                {
+                    bool const original = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.FeedingBaseline", false);
+                    CheckCrossedNetherwingFood(original);
+                    if (!original)
+                        CheckKindness();
+                }
                 else
                     CheckSlowDeath();
             }

@@ -40,6 +40,7 @@
 #include "MapInstanced.h"
 #include "MapManager.h"
 #include "MovementCollision.h"
+#include "NetherwingFeeding.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -7162,6 +7163,9 @@ bool Spell::CheckEffFromDummy(Unit* target, uint32 eff)
 
 SpellCastResult Spell::CheckCast(bool strict)
 {
+    if (m_spellInfo->Id == NetherwingFeeding::Place && !NetherwingFeeding::CanPlace(m_caster->ToPlayer(), m_CastItem))
+        return SPELL_FAILED_BAD_TARGETS;
+
     if (m_spellInfo->Id == BattlegroundDeepwindDunk::DunkSpell || m_spellInfo->Id == BattlegroundDeepwindDunk::ShotSpell)
     {
         Player* player = m_caster->ToPlayer();

@@ -49,6 +49,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DetaCuller,[switch]$DetaCullerBaseline,[switch]$ZethGorCatalog,
       [switch]$ZethGorBurn,[switch]$ZethGorBurnBaseline,
       [switch]$TakenInTheNight,[switch]$BloodForBlood,[switch]$NetherwingFeeding,[switch]$DragonmawMutton,[switch]$TitaniumPowder,[switch]$Zuluhed,[switch]$ZuluhedBaseline,
+      [switch]$NetherwingFeedingBaseline,
       [switch]$HalaaDefense,[switch]$HalaaDefenseBaseline,
       [switch]$RiftLords,
       [switch]$DurnholdeDiversion,[switch]$DurnholdeDiversionBaseline,
@@ -290,7 +291,8 @@ if($ZethGorCatalog){++$scopedProbes}
 if($ZethGorBurn -or $ZethGorBurnBaseline){++$scopedProbes}
 if($TakenInTheNight){++$scopedProbes}
 if($BloodForBlood){++$scopedProbes}
-if($NetherwingFeeding){++$scopedProbes}
+if($NetherwingFeeding -or $NetherwingFeedingBaseline){++$scopedProbes}
+if($NetherwingFeeding -and $NetherwingFeedingBaseline){throw 'Select one Netherwing feeding route'}
 if($DragonmawMutton){++$scopedProbes}
 if($TitaniumPowder){++$scopedProbes}
 if($Zuluhed -or $ZuluhedBaseline){++$scopedProbes}
@@ -1360,7 +1362,7 @@ if($BoreanResearchQuests -or $BoreanResearchQuestsBaseline){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
-if($DetaCuller -or $DetaCullerBaseline -or $ZethGorCatalog -or $ZethGorBurn -or $ZethGorBurnBaseline -or $TakenInTheNight -or $BloodForBlood -or $NetherwingFeeding -or $DragonmawMutton -or $TitaniumPowder -or $Zuluhed -or $ZuluhedBaseline){
+if($DetaCuller -or $DetaCullerBaseline -or $ZethGorCatalog -or $ZethGorBurn -or $ZethGorBurnBaseline -or $TakenInTheNight -or $BloodForBlood -or $NetherwingFeeding -or $NetherwingFeedingBaseline -or $DragonmawMutton -or $TitaniumPowder -or $Zuluhed -or $ZuluhedBaseline){
  $probeSource = "$PSScriptRoot/LevelSixtyQuestRoutesNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
@@ -2243,6 +2245,12 @@ if($ZuluhedBaseline){
  [IO.File]::WriteAllLines("$out/ZuluhedOriginal.cpp",[string[]]$original)
  $compilerArgs+='/DNATIVE_ZULUHED_BASELINE'
 }
+if($NetherwingFeedingBaseline){
+ $original=git -C $repo show 'a5da5ba71:src/server/scripts/Outland/zone_shadowmoon_valley.cpp'
+ if($LASTEXITCODE -or !$original){throw 'Pinned Netherwing feeding source could not be read'}
+ [IO.File]::WriteAllLines("$out/OriginalNetherwingFeeding.cpp",[string[]]$original)
+ $compilerArgs+='/DNATIVE_NETHERWING_FEEDING_BASELINE'
+}
 if($HalaaDefenseBaseline){
  $original=git -C $repo show 'c57ba2d1297df0efca55fb1bfc72e5b860358ca3:src/server/scripts/OutdoorPvP/OutdoorPvPNA.cpp'
  if($LASTEXITCODE -or !$original){throw 'Pinned Halaa source could not be read'}
@@ -2347,7 +2355,8 @@ if($DetaCullerBaseline){$config+="`r`nNativeLevelSixtyRoutes.CullerBaseline = 1"
 if($ZethGorBurn -or $ZethGorBurnBaseline){$config+="`r`nNativeLevelSixtyRoutes.ZethGorBurn = 1"}
 if($TakenInTheNight){$config+="`r`nNativeLevelSixtyRoutes.Taken = 1"}
 if($BloodForBlood){$config+="`r`nNativeLevelSixtyRoutes.Blood = 1"}
-if($NetherwingFeeding){$config+="`r`nNativeLevelSixtyRoutes.Feeding = 1"}
+if($NetherwingFeeding -or $NetherwingFeedingBaseline){$config+="`r`nNativeLevelSixtyRoutes.Feeding = 1"}
+if($NetherwingFeedingBaseline){$config+="`r`nNativeLevelSixtyRoutes.FeedingBaseline = 1"}
 if($DragonmawMutton){$config+="`r`nNativeLevelSixtyRoutes.Mutton = 1"}
 if($TitaniumPowder){$config+="`r`nNativeLevelSixtyRoutes.Powder = 1"}
 if($Zuluhed -or $ZuluhedBaseline){$config+="`r`nNativeLevelSixtyRoutes.Zuluhed = 1"}

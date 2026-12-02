@@ -48,6 +48,7 @@
 #include "GuildMgr.h"
 #include "InstanceScript.h"
 #include "KyleLunch.h"
+#include "NetherwingFeeding.h"
 #include "Language.h"
 #include "DustwallowEggs.h"
 #include "Log.h"
@@ -5725,6 +5726,14 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
             return;
     }
 
+    Player* carcassOwner = nullptr;
+    if (m_spellInfo->Id == NetherwingFeeding::Place && gameobject_id == NetherwingFeeding::Food)
+    {
+        carcassOwner = m_caster->ToPlayer();
+        if (!NetherwingFeeding::CanPlace(carcassOwner, m_CastItem))
+            return;
+    }
+
     GameObject* pGameObj = sObjectMgr->IsStaticTransport(gameobject_id) ? new StaticTransport : new GameObject;
 
     WorldObject* target = focusObject;
@@ -5765,21 +5774,33 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
         bannerCorpse->SetCustomData(corpseLifetime);
         bannerPlanter->KilledMonsterCredit(LeaveOurMarkCredit);
     }
-    else if (lunchOwner)
+    else if (Player* foodOwner = lunchOwner ? lunchOwner : carcassOwner)
     {
-        lunchOwner->BindQuestObject(KyleLunch::Quest, pGameObj);
-        if (!pGameObj->EnableQuestScopedCollision())
+        if (lunchOwner)
         {
-            delete pGameObj;
-            return;
+            foodOwner->BindQuestObject(KyleLunch::Quest, pGameObj);
+            if (!pGameObj->EnableQuestScopedCollision())
+            {
+                delete pGameObj;
+                return;
+            }
         }
-        lunchOwner->AddGameObject(pGameObj);
+        else
+        {
+            // Carcasses stay visible to everyone and expire with their owner's accepted quest.
+            foodOwner->BindQuestObject(NetherwingFeeding::Quest, pGameObj, false);
+            pGameObj->ClearVisibleOnlyForSomePlayers();
+        }
+        GameObject* previous = carcassOwner ? foodOwner->GetGameObject(NetherwingFeeding::Place) : nullptr;
+        foodOwner->AddGameObject(pGameObj);
         if (!map->AddToMap(pGameObj))
         {
-            lunchOwner->RemoveGameObject(pGameObj, false);
+            foodOwner->RemoveGameObject(pGameObj, false);
             delete pGameObj;
             return;
         }
+        if (previous)
+            previous->Delete();
         ExecuteLogEffectSummonObject(effIndex, pGameObj);
     }
     else
