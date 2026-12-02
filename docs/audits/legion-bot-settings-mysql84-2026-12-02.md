@@ -19,3 +19,11 @@ The Legion 7.3.5 client entered the world on the isolated MySQL 8.4 restore. The
 Game diagnostics retained the previously recorded creature 120144 SmartAI error. The current world data links RESET event 1 to health event 2, which is not a LINK event. The client also sent `CMSG_SET_INSERT_ITEMS_LEFT_TO_RIGHT`, registered as unhandled in the Legion core. Both diagnostics remain open outside the bot settings repair. The client test files remain in the local test profile under `runs/Legion-20261202-164027-b406ac`.
 
 The MoP 5.4.8 client also entered the world on the isolated MySQL 8.4 restore. The world, login, and MySQL processes exited normally, with empty DBErrors and game stderr and no new crash reports. The evidence is in `runs/MoP-20261202-164337-11663f` in the same local test profile. The production Wampserver services were outside both client tests.
+
+## Wampserver cutover
+
+The cutover used eight fresh logical backups made with the game servers stopped. The MoP copy was imported into MySQL 8.0.45, upgraded to MySQL 8.4.13, then exported and loaded into the Wampserver MySQL 8.4.13.1 installation. The four Legion databases were restored from MariaDB SQL. The work preserved schema collations and verified all table counts plus selected account, character, and world row counts. Separate application accounts have access to their own four databases.
+
+The Wampserver MySQL service was switched to the installed 8.4.13.1 package on port 3306. All eight game connections were verified there before replacing the five runtime configurations. Both login and world servers started and shut down normally against that service. The startup checks used separate local game ports and logs. They produced no new game crashes, DBErrors entries, or Wamp MySQL errors. The interactive client checks above used the isolated restore.
+
+The original MySQL 5.7 and MariaDB data directories are available for rollback. The fresh backups, checksum manifest, original runtime configurations, and cutover diagnostics are under local `WoW-MySQL84-Cutover`. The Wampserver service and configuration backups there include the log snapshot taken before the menu switch.
