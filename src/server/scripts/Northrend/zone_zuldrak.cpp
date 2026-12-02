@@ -19,6 +19,10 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
+#include "QuestObjectScope.h"
+#include "SmartAI.h"
+#include "SpellAuras.h"
+#include "SpellInfo.h"
 
 /*####
 ## npc_drakuru_shackles
@@ -1417,6 +1421,199 @@ public:
     }
 };
 
+namespace
+{
+constexpr uint32 QuetzlunMap = 571;
+constexpr uint32 QuetzlunQuest = 12685;
+constexpr uint32 QuetzlunAltar = 300216;
+constexpr uint32 QuetzlunAltarSpawn = 42663;
+constexpr uint32 QuetzlunProphet = 28671;
+constexpr uint32 QuetzlunProphetSpawn = 64212;
+constexpr uint32 QuetzlunSpirit = 28785;
+constexpr uint32 QuetzlunDrainedProphet = 28795;
+constexpr uint32 QuetzlunKit = 39187;
+constexpr uint32 QuetzlunRitual = 52366;
+constexpr uint32 QuetzlunReclaim = 52381;
+constexpr uint32 QuetzlunShield = 53143;
+constexpr int32 QuetzlunRitualOwner = 1;
+
+bool CanContinueQuetzlunRitual(Player const* player)
+{
+    return player && player->IsInWorld() && player->IsAlive() &&
+        player->GetMapId() == QuetzlunMap && player->GetQuestStatus(QuetzlunQuest) == QUEST_STATUS_INCOMPLETE &&
+        player->HasItemCount(QuetzlunKit);
+}
+
+bool HasQuetzlunRitualKitAura(Player const& player)
+{
+    Aura const* ritual = player.GetAura(QuetzlunRitual);
+    if (!ritual || !ritual->GetCastItemGUID())
+        return false;
+    Item const* kit = player.GetItemByGuid(ritual->GetCastItemGUID());
+    return kit && kit->GetEntry() == QuetzlunKit;
+}
+
+struct npc_quetzlun_prophet : SmartAI
+{
+    explicit npc_quetzlun_prophet(Creature* creature) : SmartAI(creature) { }
+
+    void SetGUID(ObjectGuid const& guid, int32 type) override
+    {
+        if (type != QuetzlunRitualOwner || !me->IsAlive() ||
+            me->GetMapId() != QuetzlunMap || me->GetDBTableGUIDLow() != QuetzlunProphetSpawn)
+            return;
+
+        Player* player = ObjectAccessor::GetPlayer(*me, guid);
+        if (!CanContinueQuetzlunRitual(player) || !HasQuetzlunRitualKitAura(*player) ||
+            !me->IsWithinDistInMap(player, 45.0f))
+            return;
+
+        // A new kit can arrive before the creature's next AI update.
+        if (_attempt && _attempt->load())
+            Reset();
+        if (_attempt || me->GetEntry() != QuetzlunProphet)
+            return;
+
+        _attempt = player->GetQuestCancellationReceipt(QuetzlunQuest);
+        if (!_attempt || _attempt->load())
+        {
+            _attempt.reset();
+            return;
+        }
+
+        _owner = guid;
+        _remaining = 120000;
+        GetScript()->ProcessEventsFor(SMART_EVENT_DATA_SET, player, 0, 1);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        if (_attempt && summon->GetEntry() == QuetzlunSpirit)
+            _spirit = summon->GetGUID();
+        SmartAI::JustSummoned(summon);
+    }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        if (spell->Id == QuetzlunReclaim && caster && caster->GetGUID() == _spirit)
+            _reclaimed = true;
+        SmartAI::SpellHit(caster, spell);
+    }
+
+    void SetData(uint32 id, uint32 value) override
+    {
+        if (id != 0 || value != 2)
+        {
+            // External DATA0/1 cannot start the ritual without its actual player.
+            if (id != 0 || (value != 1 && value != 3))
+                SmartAI::SetData(id, value);
+            return;
+        }
+
+        Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (me->GetEntry() != QuetzlunProphet)
+            return;
+        if (!_attempt || _attempt->load() || !_reclaimed || !CanContinueQuetzlunRitual(owner))
+        {
+            _remaining = 0;
+            return;
+        }
+
+        if (!me->UpdateEntry(QuetzlunDrainedProphet, HORDE))
+        {
+            _remaining = 0;
+            return;
+        }
+
+        me->RemoveAurasDueToSpell(QuetzlunShield);
+        GetScript()->ProcessEventsFor(SMART_EVENT_DATA_SET, owner, 0, 3);
+        me->CastSpell(owner, 52354);
+        AttackStart(owner);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_attempt)
+        {
+            Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+            bool const validOwner = CanContinueQuetzlunRitual(owner) && me->IsWithinDistInMap(owner, 55.0f);
+            if (_attempt->load() || !validOwner || diff >= _remaining)
+            {
+                TC_LOG_DEBUG("scripts.ai", "Quetz'lun ritual reset: cancelled=%u ownerPresent=%u validOwner=%u remaining=%u",
+                    unsigned(_attempt->load()), unsigned(owner != nullptr), unsigned(validOwner), _remaining);
+                Reset();
+            }
+            else
+                _remaining -= diff;
+        }
+        SmartAI::UpdateAI(diff);
+    }
+
+    void Reset() override
+    {
+        if (_attempt)
+        {
+            GetScript()->CancelPendingActions();
+            if (Creature* spirit = ObjectAccessor::GetCreature(*me, _spirit))
+                spirit->DespawnOrUnsummon();
+            _attempt.reset();
+            _owner.Clear();
+            _spirit.Clear();
+            _reclaimed = false;
+            me->RemoveAurasDueToSpell(QuetzlunReclaim);
+            if (me->IsAlive())
+            {
+                me->CombatStop(true);
+                if (me->GetEntry() == QuetzlunDrainedProphet)
+                    me->UpdateEntry(QuetzlunProphet, HORDE);
+                me->LoadCreaturesAddon(true);
+            }
+        }
+        SmartAI::Reset();
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        SmartAI::JustDied(killer);
+        // Keep the native farewell window even if its dialogue target has gone.
+        if (Creature* spirit = ObjectAccessor::GetCreature(*me, _spirit))
+            spirit->DespawnOrUnsummon(10000);
+        _spirit.Clear();
+        _attempt.reset();
+        _owner.Clear();
+        _reclaimed = false;
+    }
+
+private:
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    ObjectGuid _owner, _spirit;
+    uint32 _remaining = 0;
+    bool _reclaimed = false;
+};
+
+struct npc_quetzlun_ritual_bunny : SmartAI
+{
+    explicit npc_quetzlun_ritual_bunny(Creature* creature) : SmartAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        SmartAI::IsSummonedBy(summoner);
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!CanContinueQuetzlunRitual(player) || me->GetMapId() != QuetzlunMap || !HasQuetzlunRitualKitAura(*player))
+            return;
+
+        GameObject* altar = player->FindNearestGameObject(QuetzlunAltar, 10.0f);
+        if (!altar || altar->GetDBTableGUIDLow() != QuetzlunAltarSpawn || !me->IsWithinDistInMap(altar, 25.0f))
+            return;
+        Creature* prophet = me->FindNearestCreature(QuetzlunProphet, 40.0f);
+        if (!prophet)
+            prophet = me->FindNearestCreature(QuetzlunDrainedProphet, 40.0f);
+        if (prophet && prophet->GetDBTableGUIDLow() == QuetzlunProphetSpawn && prophet->AI())
+            prophet->AI()->SetGUID(player->GetGUID(), QuetzlunRitualOwner);
+    }
+};
+}
+
 void AddSC_zuldrak()
 {
     new npc_drakuru_shackles;
@@ -1432,4 +1629,6 @@ void AddSC_zuldrak()
     new npc_elemental_lord;
     new npc_fiend_elemental;
     new go_scourge_enclosure;
+    RegisterCreatureAI(npc_quetzlun_prophet);
+    RegisterCreatureAI(npc_quetzlun_ritual_bunny);
 }
