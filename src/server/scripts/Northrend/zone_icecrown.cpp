@@ -38,6 +38,7 @@ EndContentData */
 #include "QuestObjectScope.h"
 #include "SmartAI.h"
 #include "SpellInfo.h"
+#include "SpellScript.h"
 
 /*######
 ## npc_arete
@@ -2041,6 +2042,75 @@ private:
     std::shared_ptr<QuestCancellationReceipt const> _challenge;
     ObjectGuid _challenger;
 };
+
+constexpr uint32 FromTheirCorpsesRise = 12813;
+constexpr uint32 DarkmendersTincture = 40587;
+constexpr uint32 SummonCorruptedOnslaught = 54415;
+constexpr uint32 CorruptedOnslaught = 29400;
+constexpr uint32 CorruptedOnslaughtCredit = 29398;
+
+class spell_icecrown_darkmenders_tincture : public SpellScript
+{
+    PrepareSpellScript(spell_icecrown_darkmenders_tincture);
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({ SummonCorruptedOnslaught });
+    }
+
+    bool CanRaise(Player const* player, Creature const* corpse)
+    {
+        Item const* tincture = GetCastItem();
+        return player && player->IsAlive() && tincture && tincture->GetEntry() == DarkmendersTincture &&
+            player->GetQuestStatus(FromTheirCorpsesRise) == QUEST_STATUS_INCOMPLETE &&
+            corpse && !corpse->IsAlive() && corpse->GetMapId() == 571 && player->InSamePhase(corpse) &&
+            corpse->GetRemoveCorpseDelay() && corpse->GetCustomData() != corpse->GetRemoveCorpseDelay();
+    }
+
+    SpellCastResult CheckCast()
+    {
+        Unit* target = GetExplTargetUnit();
+        return CanRaise(GetCaster()->ToPlayer(), target ? target->ToCreature() : nullptr) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Raise(SpellEffIndex)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Creature* corpse = GetHitCreature();
+        // The native spell conditions admit the four original Scarlet corpses.
+        if (!CanRaise(player, corpse))
+            return;
+
+        std::list<Creature*> existing;
+        corpse->GetCreatureListWithEntryInGrid(existing, CorruptedOnslaught, 10.0f);
+        if (corpse->CastSpell(corpse, SummonCorruptedOnslaught, true) != SPELL_CAST_OK)
+            return;
+
+        std::list<Creature*> nearby;
+        corpse->GetCreatureListWithEntryInGrid(nearby, CorruptedOnslaught, 10.0f);
+        auto raised = std::find_if(nearby.begin(), nearby.end(), [&](Creature* creature)
+        {
+            TempSummon const* summon = creature->ToTempSummon();
+            return creature->IsAlive() && summon && summon->GetSummonerGUID() == corpse->GetGUID() &&
+                std::find(existing.begin(), existing.end(), creature) == existing.end();
+        });
+        if (raised == nearby.end())
+        {
+            TC_LOG_WARN("scripts.ai", "Darkmender's Tincture: corpse entry %u did not publish its native summon", corpse->GetEntry());
+            return;
+        }
+
+        corpse->SetCustomData(corpse->GetRemoveCorpseDelay());
+        player->RewardPlayerAndGroupAtEvent(CorruptedOnslaughtCredit, player);
+        corpse->DespawnOrUnsummon(1000);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_icecrown_darkmenders_tincture::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_icecrown_darkmenders_tincture::Raise, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_icecrown()
@@ -2062,4 +2132,5 @@ void AddSC_icecrown()
     new npc_tg_tirion_fordring();
     new npc_tg_helper();
     RegisterCreatureAI(npc_icecrown_mjordin_combatant);
+    RegisterSpellScript(spell_icecrown_darkmenders_tincture);
 }
