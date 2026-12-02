@@ -26,5 +26,16 @@
 #define DATA_NETHEKURSE_DOOR    3
 
 #define TYPE_OMROGG             4
+
+enum ShatteredExecution
+{
+    SHATTERED_HALLS = 540,
+    NETHEKURSE_EXIT = 4524,
+    NPC_KARGATH = 16808,
+    NPC_EXECUTIONER = 17301,
+    DATA_KARGATH_DEFEATED = 5,
+    DATA_EXECUTIONER_DEFEATED = 7,
+    DATA_UNUSED_AXE = 8
+};
 #endif
 

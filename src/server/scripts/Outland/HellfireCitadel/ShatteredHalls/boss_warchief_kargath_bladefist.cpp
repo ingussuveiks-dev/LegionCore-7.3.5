@@ -2,6 +2,7 @@
 #include "ScriptedCreature.h"
 #include "LFGMgr.h"
 #include "Group.h"
+#include "shattered_halls.h"
 
 enum eSays
 {
@@ -116,6 +117,7 @@ class boss_warchief_kargath_bladefist : public CreatureScript
                 removeAdds();
                 if (instance)
                 {
+                    instance->SetData(DATA_KARGATH_DEFEATED, DONE);
                     Map::PlayerList const& players = me->GetMap()->GetPlayers();
                     if (!players.isEmpty())
                     {

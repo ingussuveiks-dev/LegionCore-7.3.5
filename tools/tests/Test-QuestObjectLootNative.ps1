@@ -64,6 +64,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$VioletHoldContainment,[switch]$VioletHoldContainmentBaseline,
       [switch]$ScryersScryer,
       [switch]$PitSaronDeliverance,[switch]$PitSaronDeliveranceBaseline,
+      [switch]$ShatteredMercy,[switch]$ShatteredMercyBaseline,
       [switch]$QuenchingTheBlade,
       [switch]$EmeraldAcorns,[switch]$EmeraldAcornsBaseline,[switch]$EmeraldAcornsPortalBaseline,
       [switch]$ArathiAssaultQuests,
@@ -323,6 +324,8 @@ if($VioletHoldContainment -and $VioletHoldContainmentBaseline){throw 'Select one
 if($ScryersScryer){++$scopedProbes}
 if($PitSaronDeliverance -or $PitSaronDeliveranceBaseline){++$scopedProbes}
 if($PitSaronDeliverance -and $PitSaronDeliveranceBaseline){throw 'Select one Pit of Saron route'}
+if($ShatteredMercy -or $ShatteredMercyBaseline){++$scopedProbes}
+if($ShatteredMercy -and $ShatteredMercyBaseline){throw 'Select one Shattered Halls route'}
 if($QuenchingTheBlade){++$scopedProbes}
 if($EmeraldAcorns){++$scopedProbes}
 if($EmeraldAcornsBaseline){++$scopedProbes}
@@ -1426,6 +1429,11 @@ if($PitSaronDeliverance -or $PitSaronDeliveranceBaseline){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
+if($ShatteredMercy -or $ShatteredMercyBaseline){
+ $probeSource = "$PSScriptRoot/ShatteredMercyNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
 if($QuenchingTheBlade){
  $probeSource = "$PSScriptRoot/QuenchingTheBladeNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
@@ -2348,6 +2356,7 @@ if($DurnholdeEscape -or $DurnholdeEscapeBaseline){$config+="`r`nNativeDurnholdeD
 if($DurnholdeEscapeBaseline){$config+="`r`nNativeDurnholdeDiversion.OriginalEscort = 1"}
 if($VioletHoldContainmentBaseline){$config+="`r`nNativeVioletHoldContainment.Original = 1"}
 if($PitSaronDeliveranceBaseline){$config+="`r`nNativePitSaronDeliverance.Original = 1"}
+if($ShatteredMercyBaseline){$config+="`r`nNativeShatteredMercy.Baseline = 1"}
 if($IcecrownBanshee){$config+="`r`nNativeIcecrownBanshee.Repaired = 1"}
 if($IcecrownBansheeBaseline){$config+="`r`nNativeIcecrownBanshee.Original = 1"}
 if($IcecrownBattlescarBaseline){$config+="`r`nNativeIcecrownBattlescar.Original = 1"}
