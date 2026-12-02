@@ -2043,6 +2043,244 @@ private:
     ObjectGuid _challenger;
 };
 
+namespace Battlescar
+{
+constexpr uint32 Quest = 13137, Iskalder = 30924, Vardmadra = 30945, Nightswood = 30955, MoveTarget = 30959;
+constexpr uint32 SummonMoveTarget = 25715, SummonNightswood = 25727, Possession = 25745;
+enum Action : int32 { AnnounceArrival, BeginPossession };
+Position const VardmadraEntrance{7182.767f, 3661.932f, 826.1493f, 5.83864f};
+Position const VardmadraApproach{7234.742f, 3643.584f, 811.8065f, 5.507f};
+Position const NightswoodApproach{7242.77f, 3631.67f, 814.0644f, 2.227f};
+
+Creature* FindChild(Creature* parent, uint32 entry)
+{
+    std::list<Creature*> children;
+    parent->GetCreatureListWithEntryInGrid(children, entry, 100.0f);
+    for (Creature* child : children)
+        if (TempSummon* summon = child->ToTempSummon(); summon && child->IsAlive() &&
+            summon->GetSummonerGUID() == parent->GetGUID())
+            return child;
+    return nullptr;
+}
+}
+
+struct npc_icecrown_battlescar_vardmadra : ScriptedAI
+{
+    explicit npc_icecrown_battlescar_vardmadra(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        if (me->GetMapId() == 571 && summoner && summoner->GetEntry() == Battlescar::Iskalder)
+        {
+            _iskalder = summoner->GetGUID();
+            me->SetReactState(REACT_PASSIVE);
+            me->SetDisableGravity(true);
+        }
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (_iskalder.IsEmpty())
+            return;
+        if (action == Battlescar::AnnounceArrival && !_sceneStarted)
+            Talk(0);
+        if (action != Battlescar::BeginPossession || _sceneStarted)
+            return;
+
+        Creature* corpse = ObjectAccessor::GetCreature(*me, _iskalder);
+        if (!corpse || corpse->IsAlive())
+            return;
+        _sceneStarted = true;
+        if (TempSummon* summon = me->ToTempSummon(); summon && summon->GetTimer() < 51000)
+            summon->AddDuration(51000 - summon->GetTimer());
+        me->SetWalk(false);
+        me->GetMotionMaster()->MovePoint(1, Battlescar::VardmadraApproach, false);
+        Talk(1);
+        me->CastSpell(corpse, Battlescar::SummonMoveTarget, true);
+        _events.ScheduleEvent(FindBunny, 200);
+        _events.ScheduleEvent(RecallIskalder, 10000);
+        _events.ScheduleEvent(PossessionDialogue, 20000);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_sceneStarted && !_iskalder.IsEmpty() && !ObjectAccessor::GetCreature(*me, _iskalder))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        _events.Update(diff);
+        while (uint32 event = _events.ExecuteEvent())
+        {
+            switch (event)
+            {
+                case FindBunny:
+                    if (Creature* bunny = Battlescar::FindChild(me, Battlescar::MoveTarget))
+                    {
+                        _bunny = bunny->GetGUID();
+                        bunny->SetReactState(REACT_PASSIVE);
+                        bunny->SetDisableGravity(true);
+                        _events.ScheduleEvent(MoveBunny, 6800);
+                    }
+                    else if (++_bunnyChecks < 5)
+                        _events.ScheduleEvent(FindBunny, 200);
+                    else
+                        FailScene("the move target did not appear");
+                    break;
+                case MoveBunny:
+                    if (Creature* bunny = ObjectAccessor::GetCreature(*me, _bunny))
+                    {
+                        bunny->GetMotionMaster()->MovePoint(1, Battlescar::NightswoodApproach, false);
+                        _events.ScheduleEvent(SummonNightswood, 8000);
+                    }
+                    else
+                        FailScene("the move target disappeared before its movement");
+                    break;
+                case SummonNightswood:
+                    if (Creature* bunny = ObjectAccessor::GetCreature(*me, _bunny);
+                        bunny && bunny->GetExactDist(&Battlescar::NightswoodApproach) < 3.0f)
+                        bunny->CastSpell(bunny, Battlescar::SummonNightswood, true);
+                    else
+                        FailScene("the move target did not reach Nightswood's entrance");
+                    break;
+                case RecallIskalder:
+                    Talk(2);
+                    break;
+                case PossessionDialogue:
+                {
+                    Creature* bunny = ObjectAccessor::GetCreature(*me, _bunny);
+                    Creature* nightswood = bunny ? Battlescar::FindChild(bunny, Battlescar::Nightswood) : nullptr;
+                    if (!nightswood || !nightswood->AI())
+                    {
+                        FailScene("Nightswood did not arrive");
+                        break;
+                    }
+                    _nightswood = nightswood->GetGUID();
+                    nightswood->SetReactState(REACT_PASSIVE);
+                    nightswood->SetDisableGravity(true);
+                    nightswood->SetFacingToObject(me);
+                    me->SetFacingToObject(nightswood);
+                    nightswood->AI()->Talk(0);
+                    nightswood->CastSpell(me, Battlescar::Possession, true);
+                    _events.ScheduleEvent(VerifyPossession, 200);
+                    break;
+                }
+                case VerifyPossession:
+                    if (me->HasAura(Battlescar::Possession, _nightswood))
+                        _events.ScheduleEvent(ResistPossession, 9800);
+                    else
+                        FailScene("the native possession aura did not land");
+                    break;
+                case ResistPossession:
+                    Talk(3);
+                    _events.ScheduleEvent(Farewell, 10000);
+                    break;
+                case Farewell:
+                    Talk(4);
+                    _events.ScheduleEvent(Cleanup, 10000);
+                    break;
+                case Cleanup:
+                    EndScene();
+                    break;
+            }
+        }
+    }
+
+private:
+    enum SceneEvent : uint32 { FindBunny = 1, MoveBunny, SummonNightswood, RecallIskalder, PossessionDialogue,
+        VerifyPossession, ResistPossession, Farewell, Cleanup };
+
+    void FailScene(char const* reason)
+    {
+        TC_LOG_WARN("scripts.ai", "Battlescar Signal Fire: %s", reason);
+        EndScene();
+    }
+
+    void EndScene()
+    {
+        _events.Reset();
+        if (Creature* nightswood = ObjectAccessor::GetCreature(*me, _nightswood))
+            nightswood->DespawnOrUnsummon();
+        if (Creature* bunny = ObjectAccessor::GetCreature(*me, _bunny))
+        {
+            if (_nightswood.IsEmpty())
+                if (Creature* nightswood = Battlescar::FindChild(bunny, Battlescar::Nightswood))
+                    nightswood->DespawnOrUnsummon();
+            bunny->DespawnOrUnsummon();
+        }
+        me->DespawnOrUnsummon();
+    }
+
+    EventMap _events;
+    ObjectGuid _iskalder, _bunny, _nightswood;
+    uint8 _bunnyChecks = 0;
+    bool _sceneStarted = false;
+};
+
+struct npc_icecrown_battlescar_iskalder : SmartAI
+{
+    explicit npc_icecrown_battlescar_iskalder(Creature* creature) : SmartAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        SmartAI::IsSummonedBy(summoner);
+        if (Player* player = summoner ? summoner->ToPlayer() : nullptr; player && me->GetMapId() == 571)
+        {
+            _attempt = player->GetQuestCancellationReceipt(Battlescar::Quest);
+            Talk(0, player->GetGUID());
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_attempt || _attempt->load())
+        {
+            if (Creature* vardmadra = ObjectAccessor::GetCreature(*me, _vardmadra))
+                vardmadra->DespawnOrUnsummon();
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (me->isInCombat() && me->GetHealthPct() <= 65.0f)
+        {
+            if (Creature* vardmadra = GetVardmadra(); vardmadra && me->GetHealthPct() <= 50.0f && !_arrivalSpoken)
+            {
+                _arrivalSpoken = true;
+                vardmadra->AI()->DoAction(Battlescar::AnnounceArrival);
+            }
+        }
+        SmartAI::UpdateAI(diff);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        SmartAI::JustDied(killer);
+        if (_attempt && !_attempt->load())
+            if (Creature* vardmadra = GetVardmadra())
+                vardmadra->AI()->DoAction(Battlescar::BeginPossession);
+    }
+
+private:
+    Creature* GetVardmadra()
+    {
+        if (_vardmadraRequested)
+            return ObjectAccessor::GetCreature(*me, _vardmadra);
+        _vardmadraRequested = true;
+        Creature* vardmadra = me->SummonCreature(Battlescar::Vardmadra, Battlescar::VardmadraEntrance,
+            TEMPSUMMON_TIMED_DESPAWN, 180000);
+        if (vardmadra && vardmadra->AI())
+        {
+            _vardmadra = vardmadra->GetGUID();
+            return vardmadra;
+        }
+        TC_LOG_WARN("scripts.ai", "Battlescar Signal Fire: Iskalder could not summon Vardmadra");
+        return nullptr;
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    ObjectGuid _vardmadra;
+    bool _vardmadraRequested = false, _arrivalSpoken = false;
+};
+
 constexpr uint32 FromTheirCorpsesRise = 12813;
 constexpr uint32 DarkmendersTincture = 40587;
 constexpr uint32 SummonCorruptedOnslaught = 54415;
@@ -2132,5 +2370,7 @@ void AddSC_icecrown()
     new npc_tg_tirion_fordring();
     new npc_tg_helper();
     RegisterCreatureAI(npc_icecrown_mjordin_combatant);
+    RegisterCreatureAI(npc_icecrown_battlescar_iskalder);
+    RegisterCreatureAI(npc_icecrown_battlescar_vardmadra);
     RegisterSpellScript(spell_icecrown_darkmenders_tincture);
 }

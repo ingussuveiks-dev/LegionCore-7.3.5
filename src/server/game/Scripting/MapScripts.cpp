@@ -40,6 +40,9 @@ namespace
 {
 constexpr uint32 GearmasterEvent = 17209;
 constexpr uint32 Gearmaster = 25834;
+constexpr uint32 BattlescarFireEvent = 20069;
+constexpr uint32 PossessedIskalder = 30924;
+constexpr uint32 BattlescarQuest = 13137;
 
 uint32 GearmasterManualQuest(GameObject const* manual)
 {
@@ -56,6 +59,11 @@ bool CanReadGearmasterManual(Player const* reader, GameObject const* manual, uin
 {
     return reader && reader->IsInWorld() && reader->IsAlive() && manual && manual->isSpawned() &&
         reader->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && reader->IsWithinDistInMap(manual, distance);
+}
+
+bool IsBattlescarFire(GameObject const* fire)
+{
+    return fire && fire->GetMapId() == 571 && fire->GetEntry() == 193024 && fire->GetDBTableGUIDLow() == 19173;
 }
 
 void CompleteScriptedQuestEvent(Player* player, uint32 questId)
@@ -97,6 +105,16 @@ void Map::ScriptsStart(ScriptMapMap const& scripts, uint32 id, Object* source, O
             if (!questAttempt)
                 return;
         }
+    }
+    if (id == BattlescarFireEvent && &scripts == &sEventScripts)
+    {
+        auto fire = target ? target->ToGameObject() : nullptr;
+        auto player = source ? source->ToPlayer() : nullptr;
+        if (!IsBattlescarFire(fire) || !CanReadGearmasterManual(player, fire, BattlescarQuest, fire->GetInteractionDistance()))
+            return;
+        questAttempt = player->GetQuestCancellationReceipt(BattlescarQuest);
+        if (!questAttempt)
+            return;
     }
 
     // prepare static data
@@ -431,7 +449,7 @@ void Map::ScriptsProcess()
 
         auto reader = step.questAttempt && source ? source->ToPlayer() : nullptr;
         auto manual = step.questAttempt && target ? target->ToGameObject() : nullptr;
-        uint32 manualQuest = GearmasterManualQuest(manual);
+        uint32 const manualQuest = IsBattlescarFire(manual) ? BattlescarQuest : GearmasterManualQuest(manual);
         bool const activeAttempt = !step.questAttempt ||
             (manualQuest && !step.questAttempt->load(std::memory_order_acquire) &&
                 CanReadGearmasterManual(reader, manual, manualQuest, 15.0f) &&
@@ -732,6 +750,22 @@ void Map::ScriptsProcess()
                         if (manual && step.script->TempSummonCreature.CreatureEntry == Gearmaster &&
                             manual->FindNearestCreature(Gearmaster, 45.0f))
                             break;
+
+                        if (step.script->type == SCRIPTS_EVENT && step.script->id == BattlescarFireEvent &&
+                            step.script->TempSummonCreature.CreatureEntry == PossessedIskalder)
+                        {
+                            // The authored fight is shared and uses normal group kill credit.
+                            if (!reader || !IsBattlescarFire(manual) || manual->FindNearestCreature(PossessedIskalder, 60.0f) ||
+                                manual->FindNearestCreature(30945, 100.0f))
+                                break;
+                            if (Creature* iskalder = reader->SummonCreature(PossessedIskalder, x, y, z, o,
+                                TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, step.script->TempSummonCreature.DespawnDelay);
+                                iskalder && iskalder->AI())
+                                iskalder->AI()->AttackStart(reader);
+                            else
+                                TC_LOG_ERROR("scripts", "Battlescar Signal Fire could not summon Possessed Iskalder");
+                            break;
+                        }
 
                         if (step.script->type == SCRIPTS_EVENT && step.script->id == StratholmeWeaponPlans::Event &&
                             step.script->TempSummonCreature.CreatureEntry == StratholmeWeaponPlans::Swordsmith &&
