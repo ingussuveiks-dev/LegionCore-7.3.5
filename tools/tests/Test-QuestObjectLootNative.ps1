@@ -52,6 +52,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$HalaaDefense,[switch]$HalaaDefenseBaseline,
       [switch]$RiftLords,
       [switch]$DurnholdeDiversion,[switch]$DurnholdeDiversionBaseline,
+      [switch]$SvalaQuest,
       [switch]$ArathiAssaultQuests,
       [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
       [switch]$TarasTarScraper,[switch]$TarasTarScraperBaseline,
@@ -295,6 +296,7 @@ if($HalaaDefense -and $HalaaDefenseBaseline){throw 'Select one Halaa defense rou
 if($RiftLords){++$scopedProbes}
 if($DurnholdeDiversion -or $DurnholdeDiversionBaseline){++$scopedProbes}
 if($DurnholdeDiversion -and $DurnholdeDiversionBaseline){throw 'Select one Old Hillsbrad diversion route'}
+if($SvalaQuest){++$scopedProbes}
 if($ZethGorBurn -and $ZethGorBurnBaseline){throw 'Select the original or repaired Zeth Gor route'}
 if($DetaCuller -and $DetaCullerBaseline){throw 'Select the original or repaired Culler route'}
 if($ArathiAssaultQuests){++$scopedProbes}
@@ -1371,6 +1373,11 @@ if($RiftLords){
 }
 if($DurnholdeDiversion -or $DurnholdeDiversionBaseline){
  $probeSource = "$PSScriptRoot/DurnholdeDiversionNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
+if($SvalaQuest){
+ $probeSource = "$PSScriptRoot/SvalaQuestNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
