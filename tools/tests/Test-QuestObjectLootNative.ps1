@@ -89,7 +89,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BadlandsRhea,[switch]$BadlandsRheaBaseline,
       [switch]$DarkIronRations,[switch]$DarkIronRationsBaseline,
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
-      [switch]$DungeonSupplyQuests,
+      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -183,6 +183,7 @@ if($DarkIronRations -and $DarkIronRationsBaseline){throw 'Select original or rep
 if($BlackrockWeapons -or $BlackrockWeaponsBaseline){++$scopedProbes}
 if($BlackrockWeapons -and $BlackrockWeaponsBaseline){throw 'Select original or repaired Blackrock weapons'}
 if($DungeonSupplyQuests){++$scopedProbes}
+if($DynamicQuestReceivers){++$scopedProbes}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -1059,6 +1060,11 @@ if($DarkIronRations -or $DarkIronRationsBaseline){
 if($BlackrockWeapons -or $BlackrockWeaponsBaseline){
  $probeSource = "$PSScriptRoot/BlackrockWeaponsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBlackrockWeapons.inc",$query+' " WHERE ID IN(28268,28302,28303,28405,28466,28473) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
+if($DynamicQuestReceivers){
+ $probeSource = "$PSScriptRoot/DynamicQuestReceiversNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
 if($DungeonSupplyQuests){
