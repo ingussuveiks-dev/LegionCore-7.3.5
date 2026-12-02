@@ -11,6 +11,7 @@
 #include "WaypointManager.h"
 
 void AddSC_storm_peaks();
+void AddSC_quest_spell_scripts();
 struct DrakkensrydMoveQueueTag { using Type = void (Map::*)(); friend Type Access(DrakkensrydMoveQueueTag); };
 template struct FixtureAccess<DrakkensrydMoveQueueTag, &Map::MoveAllCreaturesInMoveList>;
 struct DrakkensrydGroupGuidTag { using Type = ObjectGuid Group::*; friend Type Access(DrakkensrydGroupGuidTag); };
@@ -23,6 +24,84 @@ constexpr uint32 Drakkensryd = 12886, Gretta = 29796, TrialDrake = 29679, Harpoo
 constexpr uint32 Disguise = 55012, Appearance = 72914, CroneBargain = 12841;
 constexpr uint32 HyldsmeetDrake = 29625, Rider = 29694, HarpoonCast = 54933, RiderCredit = 29800;
 constexpr uint32 Ornament = 29754, Thorim = 29445, SiblingRivalry = 13064;
+
+void LoadHodirsHelm()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(12985,12987,30052)", table, table).c_str());
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives "
+        "WHERE QuestID IN(12985,12987,30052)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND guid=136330");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=571 AND guid=42649");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest=12987");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=12987");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id=56278");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameobjects();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sScriptDataStore->LoadSpellScriptNames();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_quest_spell_scripts();
+    sScriptMgr->SwapScriptContext(true);
+    sScriptDataStore->ValidateSpellScripts();
+}
+
+void CheckHodirsHelm()
+{
+    constexpr uint32 Quest = 12987, Prior = 12985, Njormeld = 30127, Tablets = 42442;
+    constexpr uint32 Read = 56278, HelmCredit = 30210, SonsOfHodir = 1119;
+    Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
+    Creature& giver = PlacedCreature(map, Njormeld, 136330);
+    GameObject& spike = PlacedObject(map, 42649);
+    auto* spell = sSpellMgr->GetSpellInfo(Read);
+    Require(spike.GetEntry() == 300230 && spike.GetGoType() == GAMEOBJECT_TYPE_SPELL_FOCUS &&
+        spell && spell->CastingReq.RequiresSpellFocus == 1572 && spike.GetGOInfo()->spellFocus.spellFocusType == 1572,
+        "The original tablets must require the placed Northern Ice Spike focus");
+    LootPlayer player(Session(), map, 12987001, giver.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(67);
+    player.SetPhaseMask(4, true);
+    player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(SonsOfHodir), 9000);
+    Accept(player, giver, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_NONE, "The original offer requires Forging a Head first");
+    player.SetRewardedQuest(Prior);
+    Accept(player, giver, Quest);
+    Item* tablets = player.GetItemByEntry(Tablets);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && tablets, "Njormeld must issue the actual tablets");
+    Require(player.CastSpell(&player, Read, false, tablets) == SPELL_FAILED_REQUIRES_SPELL_FOCUS &&
+        player.GetQuestObjectiveData(Quest, HelmCredit) == 0, "The tablets cannot award credit away from the northern spike");
+    map.PlayerRelocation(&player, spike.GetPositionX(), spike.GetPositionY(), spike.GetPositionZ(), spike.GetOrientation());
+    player.UpdateZone(67, 4438);
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.itemGUID = tablets->GetGUID();
+    use.bagIndex = tablets->GetBagSlot();
+    use.slot = tablets->GetSlot();
+    use.Cast.SpellID = Read;
+    use.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(1, Read, player.GetGUIDLow(), SPELL_CAST_TYPE_NORMAL);
+    use.Cast.Target.Flags = TARGET_FLAG_UNIT;
+    use.Cast.Target.Unit = player.GetGUID();
+    player.GetSession()->HandleUseItemOpcode(use);
+    Tick(player, spell->CalcCastTime(&player) + 600);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE && player.GetQuestObjectiveData(Quest, HelmCredit) == 1,
+        "The genuine spell focus and item cast must complete the helmet objective exactly once");
+    Reward(player, giver, Quest);
+    std::cout << "PASS 12987 actual Njormeld offer, wrong-location rejection, original spike focus, tablet credit and turn-in\n";
+}
 
 void LoadStormPeaksDrakkensryd(bool original)
 {
@@ -340,9 +419,17 @@ int main(int argc, char** argv)
         HashMapHolder<GameObject>::SetSize(1024);
         GameTime::UpdateGameTimers();
 
-        bool const original = sConfigMgr->GetBoolDefault("NativeStormPeaksDrakkensryd.Original", false);
-        LoadStormPeaksDrakkensryd(original);
-        CheckStormPeaksDrakkensryd(original);
+        if (sConfigMgr->GetBoolDefault("NativeStormPeaksHodir.Helm", false))
+        {
+            LoadHodirsHelm();
+            CheckHodirsHelm();
+        }
+        else
+        {
+            bool const original = sConfigMgr->GetBoolDefault("NativeStormPeaksDrakkensryd.Original", false);
+            LoadStormPeaksDrakkensryd(original);
+            CheckStormPeaksDrakkensryd(original);
+        }
     }
     catch (std::exception const& error)
     {

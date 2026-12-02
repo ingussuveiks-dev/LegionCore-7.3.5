@@ -34,7 +34,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$IcecrownBloodbane,[switch]$IcecrownBloodbaneBaseline,
       [switch]$IcecrownBattlescar,[switch]$IcecrownBattlescarBaseline,[switch]$IcecrownBansheeBaseline,[switch]$IcecrownBanshee,
       [switch]$DragonblightThelzan,[switch]$DragonblightThelzanBaseline,
-      [switch]$StormPeaksDrakkensryd,[switch]$StormPeaksDrakkensrydBaseline,
+      [switch]$StormPeaksDrakkensryd,[switch]$StormPeaksDrakkensrydBaseline,[switch]$StormPeaksHodirHelm,
       [switch]$LegionObelisks,[switch]$LegionObelisksBaseline,
       [switch]$Slitherblade,[switch]$SlitherbladeBaseline,
       [switch]$DesolaceVortex,[switch]$DesolaceVortexBaseline,
@@ -216,6 +216,7 @@ if($DragonblightThelzan -or $DragonblightThelzanBaseline){++$scopedProbes}
 if($DragonblightThelzan -and $DragonblightThelzanBaseline){throw 'Select one Thelzan route'}
 if($StormPeaksDrakkensryd -or $StormPeaksDrakkensrydBaseline){++$scopedProbes}
 if($StormPeaksDrakkensryd -and $StormPeaksDrakkensrydBaseline){throw 'Select one Drakkensryd route'}
+if($StormPeaksHodirHelm){++$scopedProbes}
 if($LegionObelisks -or $LegionObelisksBaseline){++$scopedProbes}
 if($LegionObelisks -and $LegionObelisksBaseline){throw 'Select one Legion Obelisk route'}
 if((@($IcecrownBattlescar,$IcecrownBattlescarBaseline,$IcecrownBanshee,$IcecrownBansheeBaseline) | Where-Object { $_ }).Count -gt 1){throw 'Select a single Icecrown route'}
@@ -1155,7 +1156,7 @@ if($DragonblightThelzan -or $DragonblightThelzanBaseline){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
-if($StormPeaksDrakkensryd -or $StormPeaksDrakkensrydBaseline -or $LegionObelisks -or $LegionObelisksBaseline){
+if($StormPeaksDrakkensryd -or $StormPeaksDrakkensrydBaseline -or $StormPeaksHodirHelm -or $LegionObelisks -or $LegionObelisksBaseline){
  $probeSource = if($LegionObelisks -or $LegionObelisksBaseline){"$PSScriptRoot/LegionObelisksNative.cpp"}else{"$PSScriptRoot/StormPeaksDrakkensrydNative.cpp"}
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
@@ -2189,6 +2190,7 @@ if($IcecrownBanshee){$config+="`r`nNativeIcecrownBanshee.Repaired = 1"}
 if($IcecrownBansheeBaseline){$config+="`r`nNativeIcecrownBanshee.Original = 1"}
 if($IcecrownBattlescarBaseline){$config+="`r`nNativeIcecrownBattlescar.Original = 1"}
 if($StormPeaksDrakkensrydBaseline){$config+="`r`nNativeStormPeaksDrakkensryd.Original = 1"}
+if($StormPeaksHodirHelm){$config+="`r`nNativeStormPeaksHodir.Helm = 1"}
 if($LegionObelisksBaseline){$config+="`r`nNativeLegionObelisks.Original = 1"}
 if($DragonblightThelzanBaseline){$config+="`r`nNativeDragonblightThelzan.Original = 1"}
 if($IcecrownBloodbaneBaseline){$config+="`r`nNativeIcecrownBloodbane.Original = 1"}
