@@ -37,8 +37,11 @@
 #include "MapManager.h"
 #include "MiscPackets.h"
 #include "MovementPackets.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "PathGenerator.h"
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerDefines.h"
@@ -48,6 +51,7 @@
 #include "WorldSession.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <cstring>
@@ -82,6 +86,13 @@ namespace
     std::map<ObjectGuid, uint32> g_legionBotLastCastTime;        // bot guid -> ms of last cast attempt
     std::map<ObjectGuid, uint8> g_legionBotSlot;                 // bot guid -> formation slot (0..3)
     std::map<ObjectGuid, std::map<uint32, uint32>> g_legionBotSpellCooldowns; // bot guid -> spell -> next allowed (ms)
+    struct HealingApproach
+    {
+        ObjectGuid target;
+        uint32 attemptedAt = 0;
+        uint32 splineId = 0;
+    };
+    std::map<ObjectGuid, HealingApproach> g_legionBotHealingApproaches;
 std::set<ObjectGuid> g_legionPlayerAi;                       // players with self-AI enabled
 std::mutex g_legionBotsMutex;
 
@@ -175,6 +186,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         g_legionBotLastCastTime.erase(botGuid);
         g_legionBotSlot.erase(botGuid);
         g_legionBotSpellCooldowns.erase(botGuid);
+        g_legionBotHealingApproaches.erase(botGuid);
         g_legionBotLfgState.erase(botGuid);
         g_legionBotTargetSince.erase(botGuid);
     }
@@ -979,63 +991,150 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
     }
 
 
-    // Lowest-HP ally of the bot's team (owner, other bots, self)
-    Unit* FindLowestHpAlly(Player* owner, Player* bot)
+    constexpr float HealRange = 40.0f;
+    constexpr float MaxHealingWalk = 45.0f;
+
+    bool CanReachHeal(Player const& healer, Unit const& target)
+    {
+        return &healer == &target || (healer.IsWithinDistInMap(&target, HealRange) && healer.IsWithinLOSInMap(&target));
+    }
+
+    // Keep tank priority, while allowing a reachable ally to be treated if the first choice is blocked.
+    Unit* FindLowestHpAlly(Player* owner, Player* bot, bool reachableOnly = false)
     {
         Unit* best = nullptr;
         float lowest = 85.0f;
         Unit* tank = nullptr;
-        float tankHp = 101.0f;
-
-        if (owner->IsAlive())
+        auto consider = [&](Player* ally)
         {
-            float hp = owner->GetHealthPct();
+            if (!ally || ally == bot || !ally->IsAlive() || ally->IsBeingTeleported() ||
+                !bot->IsInMap(ally) || !bot->InSamePhase(ally) || bot->GetExactDist(ally) > MaxHealingWalk + HealRange)
+                return;
+
+            float const hp = ally->GetHealthPct();
+            if (hp >= 85.0f || (reachableOnly && !CanReachHeal(*bot, *ally)))
+                return;
+            if (ally != owner && hp < 75.0f && GetBotRole(ally->GetGUID()) == LB_ROLE_TANK &&
+                (!tank || hp < tank->GetHealthPct()))
+                tank = ally;
             if (hp < lowest)
             {
-                best = owner;
+                best = ally;
                 lowest = hp;
             }
-        }
+        };
 
-        std::vector<ObjectGuid> teammates;
-        {
-            std::lock_guard<std::mutex> lock(g_legionBotsMutex);
-            auto itr = g_legionBots.find(owner->GetGUID());
-            if (itr != g_legionBots.end())
-                teammates = itr->second;
-        }
+        consider(owner);
+        if (Group* group = bot->GetGroup())
+            for (GroupReference* ref = group->GetFirstMember(); ref != nullptr; ref = ref->next())
+                if (ref->getSource() != owner)
+                    consider(ref->getSource());
 
-        for (ObjectGuid botGuid : teammates)
-        {
-            if (botGuid == bot->GetGUID())
-                continue;
-            if (Player* mate = ObjectAccessor::FindPlayer(botGuid))
-            {
-                if (!mate->IsAlive())
-                    continue;
-
-                float hp = mate->GetHealthPct();
-                if (GetBotRole(botGuid) == LB_ROLE_TANK)
-                {
-                    tank = mate;
-                    tankHp = hp;
-                }
-                if (hp < lowest)
-                {
-                    best = mate;
-                    lowest = hp;
-                }
-            }
-        }
-
-        // Tank priority: keep the tank up first once they take real damage
-        if (tank && tankHp < 75.0f)
+        if (tank)
             return tank;
 
         if (!best && bot->GetHealthPct() < 60.0f)
             best = bot;
 
         return best;
+    }
+
+    bool FindHealingPath(Player& healer, Unit const& target, PathGenerator& path)
+    {
+        Map const* map = healer.GetMap();
+        auto hasSight = [&](G3D::Vector3 const& from, G3D::Vector3 const& to, float height)
+        {
+            return map->isInLineOfSight(from.x, from.y, from.z + height, to.x, to.y, to.z + height,
+                healer.GetPhases(), VMAP::ModelIgnoreFlags::Nothing, nullptr, &healer);
+        };
+        G3D::Vector3 const ally(target.GetPositionX(), target.GetPositionY(), target.GetPositionZ());
+        float const towardHealer = target.GetAngle(&healer);
+        path.SetPathLengthLimit(MaxHealingWalk);
+        for (float radius : { 12.0f, 24.0f })
+        {
+            for (float offset : { 0.0f, 0.7854f, -0.7854f, 1.5708f, -1.5708f, 3.1416f })
+            {
+                float const angle = towardHealer + offset;
+                float const x = ally.x + radius * std::cos(angle);
+                float const y = ally.y + radius * std::sin(angle);
+                float const z = healer.GetHeight(x, y, ally.z + 3.0f, true, 8.0f);
+                if (z <= INVALID_HEIGHT || std::abs(z - ally.z) > 5.0f ||
+                    healer.GetExactDist(x, y, z) > MaxHealingWalk ||
+                    !hasSight({ x, y, z }, ally, 2.0f) ||
+                    !path.CalculatePath(x, y, z) || path.GetPathType() != PATHFIND_NORMAL)
+                    continue;
+
+                auto const& points = path.GetPath();
+                if (points.size() < 2 || (points.back() - ally).length() > HealRange ||
+                    !hasSight(points.back(), ally, 2.0f))
+                    continue;
+
+                // Mmaps alone cannot see a closed dynamic gameobject in the route.
+                float length = 0.0f;
+                size_t step = 1;
+                for (; step < points.size(); ++step)
+                {
+                    length += (points[step] - points[step - 1]).length();
+                    if (length > MaxHealingWalk || !hasSight(points[step - 1], points[step], 1.0f))
+                        break;
+                }
+                if (step == points.size() && length >= 1.5f)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    bool UpdateHealingApproach(Player& healer, Unit* target)
+    {
+        HealingApproach previous;
+        {
+            std::lock_guard<std::mutex> lock(g_legionBotsMutex);
+            auto const it = g_legionBotHealingApproaches.find(healer.GetGUID());
+            if (it != g_legionBotHealingApproaches.end())
+                previous = it->second;
+        }
+
+        auto* motion = healer.GetMotionMaster();
+        bool const canWalk = healer.CanFreeMove() && !healer.HasUnitState(UNIT_STATE_LOST_CONTROL) &&
+            !healer.IsNonMeleeSpellCast(false) && !healer.IsFalling() && !healer.IsFlying() &&
+            !healer.IsInWater() && !healer.GetTransport() && !healer.GetVehicle() &&
+            motion->GetCurrentSlot() != MOTION_SLOT_CONTROLLED;
+        bool const movingToHeal = previous.splineId && !healer.movespline->Finalized() &&
+            healer.movespline->GetId() == previous.splineId;
+        if (movingToHeal)
+        {
+            if (canWalk && target && target->GetGUID() == previous.target)
+                return true;
+            healer.StopMoving();
+        }
+        else if (!healer.movespline->Finalized() && motion->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+            return false;
+        if (!target || !canWalk)
+            return false;
+
+        uint32 const now = getMSTime();
+        if (previous.attemptedAt && now - previous.attemptedAt < 1200)
+            return false;
+
+        HealingApproach next{ target->GetGUID(), now, 0 };
+        PathGenerator path(&healer);
+        if (FindHealingPath(healer, *target, path))
+        {
+            Movement::MoveSplineInit movement(healer);
+            movement.MovebyPath(path.GetPath());
+            uint32 const previousSplineId = healer.movespline->GetId();
+            motion->LaunchMoveSpline(std::move(movement));
+            if (!healer.movespline->Finalized() && healer.movespline->GetId() != previousSplineId)
+                next.splineId = healer.movespline->GetId();
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_legionBotsMutex);
+            g_legionBotHealingApproaches[healer.GetGUID()] = next;
+        }
+        TraceActorAction(&healer, "heal_reposition", 0, target, next.splineId != 0,
+            next.splineId ? "route_found" : "no_walkable_sight", 1200);
+        return next.splineId != 0;
     }
 
     template <class Function>
@@ -2250,12 +2349,26 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
             continue;
         }
 
+        Unit* healTarget = nullptr;
+        Unit* blockedHealTarget = nullptr;
+        if (role == LB_ROLE_HEALER && bot->GetPowerPct(POWER_MANA) > 5.0f)
+        {
+            healTarget = FindLowestHpAlly(player, bot);
+            if (healTarget && !CanReachHeal(*bot, *healTarget))
+            {
+                blockedHealTarget = healTarget;
+                healTarget = FindLowestHpAlly(player, bot, true);
+            }
+        }
+
         float dist = bot->GetDistance(player);
         float zDiff = fabs(bot->GetPositionZ() - player->GetPositionZ());
+        bool const canUseFormation = !settings.holdPosition && !healTarget && !blockedHealTarget &&
+            (role != LB_ROLE_HEALER || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE);
 
         // If we're really far away or on a different floor/level, snap to the formation slot
         // (unless "stay" mode is active - the bots hold their position)
-        if (!settings.holdPosition && (dist > 80.0f || zDiff > 3.0f))
+        if (canUseFormation && (dist > 80.0f || zDiff > 3.0f))
         {
             Position formPos = GetFormationPosition(player, role, slot, roleIndex);
             bot->NearTeleportTo(formPos.m_positionX, formPos.m_positionY, formPos.m_positionZ, player->GetOrientation());
@@ -2263,7 +2376,7 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
         else
         {
             // Nobody repositions while attacking; the healer keeps distance when idle
-            bool const canFollow = !settings.holdPosition && !bot->getVictim() && ((role == LB_ROLE_HEALER) || !bot->isInCombat());
+            bool const canFollow = canUseFormation && !bot->getVictim() && (role == LB_ROLE_HEALER || !bot->isInCombat());
             if (canFollow)
             {
                 Position formPos = GetFormationPosition(player, role, slot, roleIndex);
@@ -2332,8 +2445,7 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
         if (role == LB_ROLE_TANK && !settings.playerTank && TryTaunt(player, botGuids, bot))
             continue;
 
-        Unit* urgentHealTarget = role == LB_ROLE_HEALER ? FindLowestHpAlly(player, bot) : nullptr;
-        if ((!urgentHealTarget || urgentHealTarget->GetHealthPct() >= 40.0f) &&
+        if (!blockedHealTarget && (!healTarget || healTarget->GetHealthPct() >= 40.0f) &&
             settings.assistMode != LB_ASSIST_CHILL &&
             TryInterruptEngagedCast(player, botGuids, bot, settings.assistMode == LB_ASSIST_DEFEND))
             continue;
@@ -2342,11 +2454,25 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
         bool healerCanDps = false;
         if (role == LB_ROLE_HEALER)
         {
+            Unit* moveTarget = !settings.holdPosition && (!healTarget || healTarget->GetHealthPct() >= 40.0f)
+                ? blockedHealTarget : nullptr;
+            if (UpdateHealingApproach(*bot, moveTarget))
+                continue;
+
+            if ((healTarget || blockedHealTarget) && bot->getVictim())
+            {
+                bot->AttackStop();
+                if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+                {
+                    bot->StopMoving();
+                    bot->GetMotionMaster()->MovementExpired();
+                }
+            }
+
             if (bot->GetPowerPct(POWER_MANA) > 5.0f)
             {
                 // Critical healing wins over cleansing; otherwise remove a
                 // dispellable harmful aura before routine healing or damage.
-                Unit* healTarget = FindLowestHpAlly(player, bot);
                 if (healTarget && healTarget->GetHealthPct() < 40.0f)
                     CastHealAbility(bot, healTarget, player, botGuids);
                 else if (TryDispel(player, botGuids, bot))
@@ -2354,11 +2480,14 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
                 else if (healTarget)
                     CastHealAbility(bot, healTarget, player, botGuids);
                 else
-                    healerCanDps = true;
+                    healerCanDps = !blockedHealTarget;
             }
+
         }
 
         MaintainBotBuff(player, botGuids, bot);
+        if (healTarget || blockedHealTarget)
+            continue;
 
         // Target selection (respects the assist mode)
         Unit* target = nullptr;

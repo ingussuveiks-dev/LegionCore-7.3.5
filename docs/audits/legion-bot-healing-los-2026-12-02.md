@@ -1,0 +1,9 @@
+# Legion bot healing line of sight
+
+The player reported that healers did not reposition around obstacles during a Black Rook Hold Mythic run. The older triage selected the lowest-health ally or injured tank without checking their map, phase, range or line of sight. A rejected healing cast did not change the healer's position.
+
+Triage now checks live members of the healer's actual group and retains tank priority. If the preferred ally cannot be reached, an immediately reachable critical ally takes priority. The healer otherwise searches nearby grounded positions for a short navigable route that restores spell line of sight. The same actor-aware collision rules check the destination and the route, including closed gameobjects. A failed search is rate-limited and allows healing a reachable alternative. Native spell rules still validate the eventual cast. Movement follows the verified spline and ends when the target becomes reachable, leaves eligibility or a hold-position order applies.
+
+Release source compiled and linked. The combined staged worldserver SHA-256 is `5EC246D00CFC73EFE4400E1C626D37D8CF1641EFAFC72BDFFAE560DCEB30A2C4`. Its linker map resolves `FindHealingPath` and `UpdateHealingApproach` from the directly rebuilt `LegionBotAI.obj`. Source review covered an obscured tank, an alternative visible ally, an unavailable route, phase or map changes, loss of movement control and the established hold-position command.
+
+The user-led run used the earlier executable. Its pre-change logs do not establish which hit caused the healer deaths. No separate automated test or agent-owned startup was run during the user's gameplay. Actual route choice, in-game casting, interaction with moving allies and the pause while moving to heal remain unverified in the client. After server shutdown the healer change was promoted in the combined binary documented in [the manual party departure audit](legion-bot-manual-party-leave-2026-12-02.md).
