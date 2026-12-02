@@ -26,6 +26,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$RazaaniOrbs,[switch]$RazaaniOrbsBaseline,
       [switch]$DunArgolWarGolem,[switch]$DunArgolWarGolemBaseline,
       [switch]$ArgentChampionOffers,[switch]$ArgentChampionOffersBaseline,
+      [switch]$ArgentChillmaw,[switch]$ArgentChillmawBaseline,
       [switch]$FrostfinBait,[switch]$FrostfinBaitBaseline,
       [switch]$QuetzlunRitual,[switch]$QuetzlunRitualBaseline,
       [switch]$HellHathFury,[switch]$HellHathFuryBaseline,
@@ -205,6 +206,8 @@ if($DunArgolWarGolem -or $DunArgolWarGolemBaseline){++$scopedProbes}
 if($DunArgolWarGolem -and $DunArgolWarGolemBaseline){throw 'Select the original or repaired Dun Argol route'}
 if($ArgentChampionOffers -or $ArgentChampionOffersBaseline){++$scopedProbes}
 if($ArgentChampionOffers -and $ArgentChampionOffersBaseline){throw 'Select the original or repaired Argent Champion offers'}
+if($ArgentChillmaw -or $ArgentChillmawBaseline){++$scopedProbes}
+if($ArgentChillmaw -and $ArgentChillmawBaseline){throw 'Select one Chillmaw route'}
 if($FrostfinBait -or $FrostfinBaitBaseline){++$scopedProbes}
 if($QuetzlunRitual -or $QuetzlunRitualBaseline){++$scopedProbes}
 if($ShadowVaultFlags -or $ShadowVaultFlagsBaseline){++$scopedProbes}
@@ -1133,7 +1136,7 @@ if($DunArgolWarGolem -or $DunArgolWarGolemBaseline){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
-if($ArgentChampionOffers -or $ArgentChampionOffersBaseline){
+if($ArgentChampionOffers -or $ArgentChampionOffersBaseline -or $ArgentChillmaw -or $ArgentChillmawBaseline){
  $probeSource = "$PSScriptRoot/ArgentChampionOffersNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
@@ -2223,6 +2226,8 @@ if($ShatteredSunOffersBaseline){$config+="`r`nNativeShatteredSunOffers.Original 
 if($RazaaniOrbsBaseline){$config+="`r`nNativeRazaaniOrbs.Original = 1"}
 if($DunArgolWarGolemBaseline){$config+="`r`nNativeDunArgolWarGolem.Original = 1"}
 if($ArgentChampionOffersBaseline){$config+="`r`nNativeArgentChampionOffers.Original = 1"}
+if($ArgentChillmaw -or $ArgentChillmawBaseline){$config+="`r`nNativeArgentChillmaw.Test = 1"}
+if($ArgentChillmawBaseline){$config+="`r`nNativeArgentChillmaw.Original = 1"}
 if($IcecrownBanshee){$config+="`r`nNativeIcecrownBanshee.Repaired = 1"}
 if($IcecrownBansheeBaseline){$config+="`r`nNativeIcecrownBanshee.Original = 1"}
 if($IcecrownBattlescarBaseline){$config+="`r`nNativeIcecrownBattlescar.Original = 1"}

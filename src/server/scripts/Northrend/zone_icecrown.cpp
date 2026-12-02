@@ -2801,6 +2801,121 @@ class spell_icecrown_darkmenders_tincture : public SpellScript
 };
 }
 
+namespace
+{
+struct npc_icecrown_chillmaw : SmartAI
+{
+    explicit npc_icecrown_chillmaw(Creature* creature) : SmartAI(creature), _bombardiers(creature) { }
+
+    void JustSummoned(Creature* summon) override
+    {
+        SmartAI::JustSummoned(summon);
+        if (IsChillmaw() && summon->GetEntry() == Bombardier)
+            _bombardiers.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        SmartAI::SummonedCreatureDespawn(summon);
+        _bombardiers.Despawn(summon);
+    }
+
+    void SpellFinishCast(SpellInfo const* spell) override
+    {
+        if (!IsChillmaw())
+            return;
+
+        switch (spell->Id)
+        {
+            case 60603: EjectBombardier(0); break;
+            case 62539: EjectBombardier(1); break;
+            case 52205: EjectBombardier(2); break;
+        }
+    }
+
+    void DamageTakenAfterScaling(Unit*, uint32& damage, DamageEffectType) override
+    {
+        if (IsChillmaw() && damage >= me->GetHealth())
+            for (int8 seat : {2, 1, 0})
+                EjectBombardier(seat);
+    }
+
+    void CalcExitVehiclePos(Position& position) override
+    {
+        if (!IsChillmaw())
+            return;
+
+        float const x = position.GetPositionX(), y = position.GetPositionY(), z = position.GetPositionZ();
+        float const ground = me->GetHeight(x, y, z + 1.0f, true, 150.0f);
+        if (ground > INVALID_HEIGHT && ground <= z + 1.0f)
+            position.Relocate(x, y, ground, position.GetOrientation());
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        SmartAI::PassengerBoarded(passenger, seat, apply);
+        if (apply || !IsChillmaw())
+            return;
+
+        if (TempSummon* rider = FindBombardier(passenger))
+        {
+            Position home = me->GetPosition();
+            CalcExitVehiclePos(home);
+            rider->SetHomePosition(home);
+            rider->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT);
+        }
+    }
+
+    void EnterEvadeMode() override
+    {
+        SmartAI::EnterEvadeMode();
+        if (IsChillmaw() && me->IsAlive() && me->HasUnitState(UNIT_STATE_EVADE))
+            if (Vehicle* vehicle = me->GetVehicleKit())
+            {
+                vehicle->RemoveAllPassengers();
+                _bombardiers.DespawnAll();
+                _restoreRiders = true;
+            }
+    }
+
+    void JustReachedHome() override
+    {
+        if (_restoreRiders)
+            SmartAI::Reset();
+        SmartAI::JustReachedHome();
+        if (_restoreRiders)
+        {
+            _restoreRiders = false;
+            if (Vehicle* vehicle = me->GetVehicleKit())
+                vehicle->InstallAllAccessories(false);
+        }
+    }
+
+private:
+    static constexpr uint32 Bombardier = 33695;
+
+    bool IsChillmaw() const { return me->GetMapId() == 571 && me->GetEntry() == 33687 && me->GetDBTableGUIDLow() == 131990; }
+
+    TempSummon* FindBombardier(Unit* unit) const
+    {
+        if (!unit || unit->GetEntry() != Bombardier)
+            return nullptr;
+        TempSummon* rider = unit->ToTempSummon();
+        return rider && rider->GetSummonerGUID() == me->GetGUID() ? rider : nullptr;
+    }
+
+    void EjectBombardier(int8 seat)
+    {
+        if (Vehicle* vehicle = me->GetVehicleKit())
+            if (TempSummon* rider = FindBombardier(vehicle->GetPassenger(seat)))
+                rider->ExitVehicle();
+    }
+
+    SummonList _bombardiers;
+    bool _restoreRiders = false;
+};
+}
+
 void AddSC_icecrown()
 {
     new npc_arete;
@@ -2824,5 +2939,6 @@ void AddSC_icecrown()
     RegisterCreatureAI(npc_icecrown_battlescar_vardmadra);
     RegisterCreatureAI(npc_jotunheim_overthane);
     RegisterCreatureAI(npc_jotunheim_possessed_vardmadra);
+    RegisterCreatureAI(npc_icecrown_chillmaw);
     RegisterSpellScript(spell_icecrown_darkmenders_tincture);
 }
