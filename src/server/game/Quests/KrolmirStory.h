@@ -13,6 +13,7 @@ constexpr uint32 ArrivalAura = 56650, SummonVeranus = 56649, VeranusProperties =
 constexpr uint32 Hold = 68442, Fly = 55971;
 constexpr uint32 JokkumPath = 3033100, JokkumReturn = 3033101, VeranusPath = 3039300;
 constexpr uint32 Hammer = 192492, HammerBase = 188142;
+constexpr uint32 TerraceThorim = 30295, TerraceInvisibility = 54500;
 }
 
 #endif

@@ -3294,6 +3294,10 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
         !creature->IsInPersonnalVisibilityList(GetGUID()))
         return nullptr;
 
+    if (creature->GetEntry() == KrolmirStory::TerraceThorim && creature->GetMapId() == KrolmirStory::Map &&
+        creature->HasAura(KrolmirStory::TerraceInvisibility) && !canSeeOrDetect(creature))
+        return nullptr;
+
     // Deathstate checks
     if (!IsAlive() && !(creature->GetCreatureTemplate()->TypeFlags[0] & CREATURE_TYPEFLAGS_GHOST))
         return NULL;

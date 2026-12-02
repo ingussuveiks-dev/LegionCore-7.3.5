@@ -640,21 +640,28 @@ void CheckFjornsAnvil(bool baseline)
     std::cout << "PASS 12966/12967/12924 original anvil receiver, native Snorri and real credit spell chain to Dun Niffelem\n";
 }
 
-void LoadKrolmir(bool baseline)
+void LoadKrolmir(bool baseline, bool terrace)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
         WorldDatabase.DirectExecute(Trinity::StringFormat(
-            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(13010,13051,13057,30052)", table, table).c_str());
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(13010,13051,13057,30052%s)",
+            table, table, terrace ? ",13005,13035,13047,29861" : "").c_str());
     WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0 WHERE ID=13051");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(13010,13051,13057,30052)");
+    WorldDatabase.DirectExecute(Trinity::StringFormat("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives "
+        "WHERE QuestID IN(13010,13051,13057,30052%s)", terrace ? ",13005,13035,13047,29861" : "").c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND guid IN(42783,136331)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(13010,13057)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=13010");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(9899,9900)");
+    WorldDatabase.DirectExecute(Trinity::StringFormat("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
+        "WHERE map=571 AND guid IN(42783,136331%s)", terrace ? ",480397" : "").c_str());
+    WorldDatabase.DirectExecute(Trinity::StringFormat("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
+        "WHERE quest IN(13010,13057%s)", terrace ? ",13005,13035,13047" : "").c_str());
+    WorldDatabase.DirectExecute(Trinity::StringFormat("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
+        "WHERE quest IN(13010%s)", terrace ? ",13057,13005,13035,13047" : "").c_str());
+    WorldDatabase.DirectExecute(Trinity::StringFormat("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu "
+        "WHERE MenuID IN(9899,9900%s)", terrace ? ",10109" : "").c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(9899,9900)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text WHERE ID IN(13747,13749)");
+    WorldDatabase.DirectExecute(Trinity::StringFormat("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text "
+        "WHERE ID IN(13747,13749%s)", terrace ? ",14034" : "").c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid=30105 AND source_type=0");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup IN(9899,9900)");
     if (baseline)
@@ -677,13 +684,22 @@ void LoadKrolmir(bool baseline)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id IN(3033100,3033101,3039300)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(30331,30390)");
     }
+    if (terrace)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon AS SELECT * FROM legion_world.creature_template_addon WHERE entry=30295");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=54502 AND area=4446");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadItemTemplateAddon();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadPageTexts();
+    if (terrace)
+        sObjectMgr->LoadCreatureTemplateAddons();
     sQuestDataStore->LoadQuests();
+    if (terrace)
+        sSpellMgr->LoadSpellAreas();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sObjectMgr->LoadCreatures();
@@ -739,7 +755,7 @@ Creature* KrolmirSummon(LootPlayer& player, uint32 entry)
     return nullptr;
 }
 
-void CheckKrolmir(bool baseline)
+void CheckKrolmir(bool baseline, bool terrace)
 {
     constexpr uint32 Quest = 13010, Previous = 13051, Credit = 30327, StoryJokkum = 30331;
     Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
@@ -857,6 +873,37 @@ void CheckKrolmir(bool baseline)
         player.FindQuestSlot(13057) < MAX_QUEST_LOG_SIZE,
         "The original story Thorim must provide the real reward and next offer");
     std::cout << "PASS 13010 native gossip, private Jokkum flight, Veranus and Thorim landing, retry, reward and 13057 offer\n";
+
+    if (!terrace)
+        return;
+    auto& receiver = PlacedCreature(map, 30295, 480397);
+    uint32 zone = 0, area = 0;
+    map.GetZoneAndAreaId(zone, area, receiver.GetPositionX(), receiver.GetPositionY(), receiver.GetPositionZ());
+    Require(zone == 67 && area == 4446 && receiver.HasAura(54500), "The original Terrace coordinates and invisibility must load");
+    MovePlayer(visitor, receiver);
+    visitor.UpdateZone(zone, area);
+    Require(!visitor.HasAura(54502) && !visitor.canSeeOrDetect(&receiver) && !visitor.CanInteractWithQuestGiver(&receiver),
+        "A visitor with no introduction cannot see or interact with the Terrace Thorim");
+    MovePlayer(player, receiver);
+    player.UpdateZone(zone, area);
+    Require(player.HasAura(54502) && player.canSeeOrDetect(&receiver) && player.CanInteractWithQuestGiver(&receiver) &&
+        player.GetQuestStatus(13057) == QUEST_STATUS_COMPLETE,
+        "The genuine follow-up must reveal the native Terrace quest receiver");
+    Require(!player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(13005), false) &&
+        !player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(13035), false), "Both assignments must wait for the Terrace turn-in");
+    Reward(player, receiver, 13057);
+    player.UpdateZone(zone, area);
+    Require(player.HasAura(54502) && player.CanInteractWithQuestGiver(&receiver), "The rewarded introduction must retain the real Thorim");
+    Accept(player, receiver, 13005);
+    Accept(player, receiver, 13035);
+    auto const* reckoning = sQuestDataStore->GetQuestTemplate(13047);
+    Require(player.GetQuestStatus(13005) == QUEST_STATUS_INCOMPLETE && player.GetQuestStatus(13035) == QUEST_STATUS_INCOMPLETE &&
+        !player.CanTakeQuest(reckoning, false), "Both assignments must be available before The Reckoning");
+    player.SetRewardedQuest(13035);
+    Require(!player.CanTakeQuest(reckoning, false), "One rewarded assignment must not open The Reckoning");
+    player.SetRewardedQuest(13005);
+    Require(player.CanTakeQuest(reckoning, false), "The two completed assignments must open The Reckoning");
+    std::cout << "PASS 13057 native zone, invisibility, turn-in and subsequent Terrace assignment admission\n";
 }
 
 void LoadHodirsHelm()
@@ -1289,11 +1336,13 @@ int main(int argc, char** argv)
             LoadFjornsAnvil();
             CheckFjornsAnvil(sConfigMgr->GetBoolDefault("NativeFjornsAnvil.Baseline", false));
         }
-        else if (sConfigMgr->GetBoolDefault("NativeKrolmir.Enabled", false) || sConfigMgr->GetBoolDefault("NativeKrolmir.Baseline", false))
+        else if (sConfigMgr->GetBoolDefault("NativeKrolmir.Enabled", false) || sConfigMgr->GetBoolDefault("NativeKrolmir.Baseline", false) ||
+            sConfigMgr->GetBoolDefault("NativeKrolmir.Terrace", false))
         {
             bool const baseline = sConfigMgr->GetBoolDefault("NativeKrolmir.Baseline", false);
-            LoadKrolmir(baseline);
-            CheckKrolmir(baseline);
+            bool const terrace = sConfigMgr->GetBoolDefault("NativeKrolmir.Terrace", false);
+            LoadKrolmir(baseline, terrace);
+            CheckKrolmir(baseline, terrace);
         }
         else
         {
