@@ -1635,6 +1635,7 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {176159, 52637, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
     {176160, 52640, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
     {176161, 52747, 1, 0, ShadowHoldDousing, PurifiedMoonwellWater, SprinklePurifiedWater, true},
+    LegionObelisks::Sites[0], LegionObelisks::Sites[1], LegionObelisks::Sites[2], LegionObelisks::Sites[3], LegionObelisks::Sites[4],
     {TwilightCreed, 0, 230, 0, TwilightScheming, 63428, 89777, true},
     {DarkIronRationSack, 0, 230, 0, 28406, 64341, 90417, false, false, 28463, true}
 };
@@ -1908,6 +1909,11 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
             object->GetGoType() == GAMEOBJECT_TYPE_BUTTON && object->GetGOInfo()->GetLockId() == 1913 &&
             object->getLootState() == GO_READY && object->InSamePhase(player) &&
             object->IsWithinDistInMap(player, object->GetInteractionDistance());
+    if (binding.Quest == LegionObelisks::Quest)
+        return !player->IsSpectator() && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+            object->GetGOInfo()->GetLockId() == LegionObelisks::Lock && object->getLootState() == GO_READY &&
+            object->InSamePhase(player) && object->IsWithinDistInMap(player, object->GetInteractionDistance()) &&
+            player->IsWithinLOSInMap(object);
     if (binding.Quest == 28029)
         return !player->IsSpectator() && object->GetZoneId() == 51 && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
             object->GetGOInfo()->GetLockId() == 559 && object->getLootState() == GO_READY && object->InSamePhase(player) &&

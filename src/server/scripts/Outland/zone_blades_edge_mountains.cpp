@@ -25,18 +25,14 @@
 #include "CellImpl.h"
 #include "ObjectVisitors.hpp"
 #include "MoveSpline.h"
+#include "GameObjectAI.h"
+#include "Group.h"
+#include "ObjectAccessor.h"
+#include "QuestItemObjectUse.h"
+#include "QuestObjectScope.h"
 #include "SmartAI.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
-
-//Support for quest: You're Fired! (10821)
-bool     obelisk_one, obelisk_two, obelisk_three, obelisk_four, obelisk_five;
-
-#define LEGION_OBELISK_ONE           185193
-#define LEGION_OBELISK_TWO           185195
-#define LEGION_OBELISK_THREE         185196
-#define LEGION_OBELISK_FOUR          185197
-#define LEGION_OBELISK_FIVE          185198
 
 /*######
 ## mobs_bladespire_ogre
@@ -375,43 +371,89 @@ class go_legion_obelisk : public GameObjectScript
 public:
     go_legion_obelisk() : GameObjectScript("go_legion_obelisk") { }
 
-    bool OnGossipHello(Player* player, GameObject* go)
+    struct ObeliskAI : GameObjectAI
     {
-        if (player->GetQuestStatus(10821) == QUEST_STATUS_INCOMPLETE)
-        {
-            switch (go->GetEntry())
-            {
-                case LEGION_OBELISK_ONE:
-                      obelisk_one = true;
-                     break;
-                case LEGION_OBELISK_TWO:
-                      obelisk_two = true;
-                     break;
-                case LEGION_OBELISK_THREE:
-                      obelisk_three = true;
-                     break;
-                case LEGION_OBELISK_FOUR:
-                      obelisk_four = true;
-                     break;
-                case LEGION_OBELISK_FIVE:
-                      obelisk_five = true;
-                     break;
-            }
+        explicit ObeliskAI(GameObject* object) : GameObjectAI(object) { }
 
-            if (obelisk_one == true && obelisk_two == true && obelisk_three == true && obelisk_four == true && obelisk_five == true)
+        void Reset() override { _attempt.reset(); }
+
+        void UpdateAI(uint32) override
+        {
+            if (_attempt && _attempt->load() && go->getLootState() == GO_ACTIVATED)
             {
-                go->SummonCreature(19963, 2943.40f, 4778.20f, 284.49f, 0.94f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                //reset global var
-                obelisk_one = false;
-                obelisk_two = false;
-                obelisk_three = false;
-                obelisk_four = false;
-                obelisk_five = false;
+                go->RemoveFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE);
+                go->SetGoState(GO_STATE_READY);
+                go->SetLootState(GO_READY);
             }
         }
 
-        return true;
-    }
+        void OnStateChanged(uint32 state, Unit* activator) override
+        {
+            if (state != GO_ACTIVATED)
+            {
+                _attempt.reset();
+                return;
+            }
+
+            Player* player = activator ? activator->ToPlayer() : nullptr;
+            auto const* binding = QuestItemObjectUse::ForObject(go->GetEntry());
+            if (!player || !binding || binding->Quest != LegionObelisks::Quest ||
+                go->GetMapId() != binding->MapId || go->GetDBTableGUIDLow() != binding->Spawn ||
+                player->GetQuestStatus(LegionObelisks::Quest) != QUEST_STATUS_INCOMPLETE)
+                return;
+
+            _owner = player->GetGUID();
+            _cohort = GetCohort(*player);
+            _attempt = player->GetQuestCancellationReceipt(LegionObelisks::Quest);
+
+            std::array<ObeliskAI*, std::size(LegionObelisks::Sites)> activated;
+            for (std::size_t index = 0; index != activated.size(); ++index)
+            {
+                auto const& site = LegionObelisks::Sites[index];
+                auto const guid = ObjectGuid::Create<HighGuid::GameObject>(site.MapId, site.ObjectEntry, site.Spawn);
+                GameObject* object = go->GetMap()->GetGameObject(guid);
+                auto* ai = object ? dynamic_cast<ObeliskAI*>(object->AI()) : nullptr;
+                if (!ai || !ai->IsActiveFor(_cohort))
+                    return;
+                activated[index] = ai;
+            }
+
+            if (go->FindNearestCreature(LegionObelisks::Doomcryer, 150.0f))
+                return;
+
+            if (!go->SummonCreature(LegionObelisks::Doomcryer, 2943.40f, 4778.20f, 284.49f, 0.94f,
+                TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000))
+            {
+                TC_LOG_ERROR("scripts.ai", "You're Fired!: the five active Legion obelisks could not summon Doomcryer");
+                return;
+            }
+
+            for (ObeliskAI* ai : activated)
+                ai->_attempt.reset();
+        }
+
+    private:
+        static ObjectGuid GetCohort(Player const& player)
+        {
+            Group const* group = player.GetGroup();
+            return group && group->GetGUID() ? group->GetGUID() : player.GetGUID();
+        }
+
+        bool IsActiveFor(ObjectGuid const& cohort) const
+        {
+            if (!_attempt || _attempt->load() || _cohort != cohort || go->getLootState() != GO_ACTIVATED)
+                return false;
+            Player* owner = ObjectAccessor::FindPlayer(_owner);
+            return owner && owner->GetMap() == go->GetMap() && GetCohort(*owner) == cohort &&
+                owner->GetQuestStatus(LegionObelisks::Quest) == QUEST_STATUS_INCOMPLETE;
+        }
+
+        ObjectGuid _owner;
+        ObjectGuid _cohort;
+        std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    };
+
+    GameObjectAI* GetAI(GameObject* object) const override { return new ObeliskAI(object); }
 };
 
 /*######

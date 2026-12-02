@@ -334,4 +334,17 @@ Item* FindUsableItem(Player const& player, Binding const& binding);
 bool CanUse(GameObject const* object, Player const* player, Binding const& binding);
 }
 
+namespace LegionObelisks
+{
+constexpr uint32 MapId = 530, Quest = 10821, Key = 31536, Open = 38746, Lock = 1722, Doomcryer = 19963;
+constexpr QuestItemObjectUse::Binding Sites[] =
+{
+    {185193, 11318, MapId, 0, Quest, Key, Open, false, false, 0, true},
+    {185195, 11320, MapId, 0, Quest, Key, Open, false, false, 0, true},
+    {185196, 11321, MapId, 0, Quest, Key, Open, false, false, 0, true},
+    {185197, 11322, MapId, 0, Quest, Key, Open, false, false, 0, true},
+    {185198, 11323, MapId, 0, Quest, Key, Open, false, false, 0, true}
+};
+}
+
 #endif
