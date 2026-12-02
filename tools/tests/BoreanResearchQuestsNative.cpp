@@ -151,7 +151,7 @@ void Accept(LootPlayer& player, Creature& giver, uint32 quest)
     player.GetSession()->HandleQuestGiverAcceptQuest(accept);
 }
 
-void Reward(LootPlayer& player, Creature& receiver, uint32 questId)
+void ChooseReward(LootPlayer& player, Creature& receiver, uint32 questId)
 {
     auto quest = sQuestDataStore->GetQuestTemplate(questId);
     MovePlayer(player, receiver);
@@ -172,6 +172,11 @@ void Reward(LootPlayer& player, Creature& receiver, uint32 questId)
         if (auto fallback = sDB2Manager.GetQuestPackageItemsFallback(quest->PackageID); fallback && !fallback->empty())
             reward.ItemChoiceID = fallback->front()->ItemID;
     player.GetSession()->HandleQuestGiverChooseReward(reward);
+}
+
+void Reward(LootPlayer& player, Creature& receiver, uint32 questId)
+{
+    ChooseReward(player, receiver, questId);
     Require(player.GetQuestRewardStatus(questId), "Native quest turn-in did not reward the quest");
 }
 

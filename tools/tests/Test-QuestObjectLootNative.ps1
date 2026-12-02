@@ -47,6 +47,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BoreanResearchQuests,[switch]$BoreanResearchQuestsBaseline,
       [switch]$DetaCuller,[switch]$DetaCullerBaseline,[switch]$ZethGorCatalog,
       [switch]$ZethGorBurn,[switch]$ZethGorBurnBaseline,
+      [switch]$TakenInTheNight,[switch]$BloodForBlood,
       [switch]$ArathiAssaultQuests,
       [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
       [switch]$TarasTarScraper,[switch]$TarasTarScraperBaseline,
@@ -274,6 +275,8 @@ if($BoreanResearchQuests -and $BoreanResearchQuestsBaseline){throw 'Select origi
 if($DetaCuller -or $DetaCullerBaseline){++$scopedProbes}
 if($ZethGorCatalog){++$scopedProbes}
 if($ZethGorBurn -or $ZethGorBurnBaseline){++$scopedProbes}
+if($TakenInTheNight){++$scopedProbes}
+if($BloodForBlood){++$scopedProbes}
 if($ZethGorBurn -and $ZethGorBurnBaseline){throw 'Select the original or repaired Zeth Gor route'}
 if($DetaCuller -and $DetaCullerBaseline){throw 'Select the original or repaired Culler route'}
 if($ArathiAssaultQuests){++$scopedProbes}
@@ -1328,7 +1331,7 @@ if($BoreanResearchQuests -or $BoreanResearchQuestsBaseline){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
-if($DetaCuller -or $DetaCullerBaseline -or $ZethGorCatalog -or $ZethGorBurn -or $ZethGorBurnBaseline){
+if($DetaCuller -or $DetaCullerBaseline -or $ZethGorCatalog -or $ZethGorBurn -or $ZethGorBurnBaseline -or $TakenInTheNight -or $BloodForBlood){
  $probeSource = "$PSScriptRoot/LevelSixtyQuestRoutesNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
@@ -2224,6 +2227,8 @@ if($BoreanResearchQuestsBaseline){$config+="`r`nNativeBoreanResearchQuests.Origi
 if($ZethGorCatalog){$config+="`r`nNativeLevelSixtyRoutes.ZethGorCatalog = 1"}
 if($DetaCullerBaseline){$config+="`r`nNativeLevelSixtyRoutes.CullerBaseline = 1"}
 if($ZethGorBurn -or $ZethGorBurnBaseline){$config+="`r`nNativeLevelSixtyRoutes.ZethGorBurn = 1"}
+if($TakenInTheNight){$config+="`r`nNativeLevelSixtyRoutes.Taken = 1"}
+if($BloodForBlood){$config+="`r`nNativeLevelSixtyRoutes.Blood = 1"}
 if($ZethGorBurnBaseline){$config+="`r`nNativeLevelSixtyRoutes.ZethGorBaseline = 1"}
 if($UnGoroBadlandsCollectionsBaseline){$config+="`r`nNativeUnGoroBadlandsCollections.Baseline = 1"}
 if($TarasTarScraperBaseline){$config+="`r`nNativeTarasTarScraper.Baseline = 1"}

@@ -3,8 +3,11 @@
 
 #include "SmartScriptMgr.h"
 #include "SmartAI.h"
+#include "TemporarySummon.h"
 
 void AddSC_SmartScripts();
+void AddSC_terokkar_forest();
+void AddSC_quest_spell_scripts();
 
 namespace
 {
@@ -16,6 +19,198 @@ void ShadowSixtyTable(char const* table, std::string const& where)
 {
     WorldDatabase.DirectExecute(Trinity::StringFormat(
         "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE %s", table, table, where.c_str()).c_str());
+}
+
+void LoadOutlandInteractions(bool blood)
+{
+    std::string const questIds = blood ? "(11515,11526,30052)" : "(10873,30052)";
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        ShadowSixtyTable(table, "ID IN" + questIds);
+    ShadowSixtyTable("quest_objectives", "QuestID IN" + questIds);
+    ShadowSixtyTable("quest_visual_effect", "ID=251645");
+    ShadowSixtyTable("creature", blood ? "map=530 AND guid IN(42679,42680,42681,42682,42718)" :
+        "map=530 AND (guid=32242 OR guid BETWEEN 32184 AND 32195)");
+    ShadowSixtyTable("creature_queststarter", blood ? "quest=11515" : "quest=10873");
+    ShadowSixtyTable("creature_questender", blood ? "quest=11515" : "quest=10873");
+    if (blood)
+    {
+        ShadowSixtyTable("conditions", "SourceTypeOrReferenceId IN(13,17) AND SourceEntry IN(44935,44936)");
+        ShadowSixtyTable("smart_scripts", "source_type=0 AND entryorguid=24918");
+        ShadowSixtyTable("spell_script_names", "spell_id=44936");
+        WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0 WHERE ID=11526");
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    if (blood)
+        sScriptDataStore->LoadSpellScriptNames();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    if (blood)
+    {
+        AddSC_SmartScripts();
+        AddSC_quest_spell_scripts();
+    }
+    else
+        AddSC_terokkar_forest();
+    sScriptMgr->SwapScriptContext(true);
+    if (blood)
+    {
+        sSmartScriptMgr->LoadSmartAIFromDB();
+        sScriptDataStore->ValidateSpellScripts();
+        if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
+            sConditionMgr->LoadConditions();
+    }
+}
+
+void CheckTakenInTheNight()
+{
+    constexpr uint32 Quest = 10873, Web = 22355, Warrior = 22459;
+    Map map(HellfireMap, 300, 0, DIFFICULTY_NONE);
+    auto& scout = PlacedCreature(map, 22364, 32242);
+    LootPlayer player(Session(), map, 10873001, scout.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(67);
+    Accept(player, scout, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE, "Scout Navrin must offer the original rescue");
+    std::srand(10873);
+    int32 rescued = 0;
+    bool petRescue = false, directRescue = false;
+    for (uint32 round = 0; round < 10 && rescued < 6; ++round)
+    {
+        for (uint32 spawn = 32184; spawn <= 32195 && rescued < 6; ++spawn)
+        {
+            Creature& web = PlacedCreature(map, Web, spawn);
+            if (!web.IsAlive())
+            {
+                web.Respawn(true, 0);
+                web.SetRespawnTime(0);
+                web.Update(5000);
+            }
+            Require(web.IsAlive(), "Every real web must be alive before the kill");
+            std::list<Creature*> children;
+            web.GetCreatureListWithEntryInGrid(children, Warrior, 10.0f);
+            std::set<ObjectGuid> prior;
+            for (Creature* child : children)
+                prior.insert(child->GetGUID());
+            MovePlayer(player, web);
+            bool const petKill = !petRescue;
+            if (petKill)
+            {
+                ResearchPet pet(player, map);
+                pet.setFaction(player.getFaction());
+                pet.DealDamage(&web, std::max(web.GetHealth(), web.GetHealth(&pet)));
+            }
+            else
+                player.DealDamage(&web, std::max(web.GetHealth(), web.GetHealth(&player)));
+            Tick(player, 150);
+            children.clear();
+            web.GetCreatureListWithEntryInGrid(children, Warrior, 10.0f);
+            auto const count = std::count_if(children.begin(), children.end(), [&](Creature* child)
+            {
+                return !prior.count(child->GetGUID()) && child->ToTempSummon() &&
+                    child->ToTempSummon()->GetSummonerGUID() == web.GetGUID() && child->IsAlive();
+            });
+            int32 const next = player.GetQuestObjectiveData(Quest, Warrior);
+            Require(!web.IsAlive() && next >= rescued && next <= rescued + 1 && (next == rescued || count),
+                "A web can award at most one objective after actually freeing its warrior");
+            if (next != rescued)
+            {
+                petRescue |= petKill;
+                directRescue |= !petKill;
+                rescued = next;
+            }
+        }
+        if (rescued < 6 && player.GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE)
+            break;
+    }
+    Require(rescued == 6 && petRescue && directRescue && player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE,
+        "Six genuine freed warriors, including both finishing-blow variants, must complete the original quest");
+    Reward(player, scout, Quest);
+    std::cout << "PASS 10873 six real Netherweb rescues with player and pet kills and Navrin turn-in\n";
+}
+
+void CheckBloodForBlood()
+{
+    constexpr uint32 Quest = 11515, Prior = 11526, Siphon = 34257, Blood = 34259, Initiate = 24918, Emaciated = 24955;
+    Map map(HellfireMap, 300, 0, DIFFICULTY_NONE);
+    auto& magistrix = PlacedCreature(map, 24937, 42718);
+    LootPlayer player(Session(), map, 11515001, magistrix.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(70);
+    Accept(player, magistrix, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_NONE, "Magistrix Seyla must require the previous quest");
+    player.SetRewardedQuest(Prior);
+    Accept(player, magistrix, Quest);
+    Item* siphon = player.GetItemByEntry(Siphon);
+    Require(siphon && player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE, "Seyla must supply the original Fel Siphon");
+    auto const* useEffect = siphon->GetTemplate()->Effects.front();
+    auto const* spell = sSpellMgr->GetSpellInfo(useEffect->SpellID);
+    auto castSiphon = [&](Creature& target)
+    {
+        MovePlayer(player, target);
+        WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+        use.itemGUID = siphon->GetGUID();
+        use.bagIndex = siphon->GetBagSlot();
+        use.slot = siphon->GetSlot();
+        use.Cast.SpellID = spell->Id;
+        use.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(1, spell->Id, player.GetGUIDLow(), SPELL_CAST_TYPE_NORMAL);
+        use.Cast.Target.Flags = TARGET_FLAG_UNIT;
+        use.Cast.Target.Unit = target.GetGUID();
+        player.GetSession()->HandleUseItemOpcode(use);
+        Tick(player, spell->CalcCastTime(&player) + 600);
+    };
+    auto& first = PlacedCreature(map, Initiate, 42679);
+    castSiphon(first);
+    Require(first.GetEntry() == Initiate && player.GetQuestObjectiveData(Quest, Emaciated) == 0,
+        "Siphon use must require the native Demonic Blood reagent");
+    player.AddItem(Blood, 4);
+    int32 count = 0;
+    for (uint32 spawn : {42679,42680,42681,42682})
+    {
+        Creature& target = PlacedCreature(map, Initiate, spawn);
+        for (uint32 wait = 0; player.HasSpellCooldown(spell->Id) && wait < 20000; wait += 50)
+        {
+            Sleep(50);
+            GameTime::UpdateGameTimers();
+            Tick(player, 50);
+        }
+        castSiphon(target);
+        Require(target.GetEntry() == Emaciated && target.IsAlive() && player.GetQuestObjectiveData(Quest, Emaciated) == count &&
+            player.GetItemCount(Blood) == 3u - count, "Each siphon must transform one living target, consuming one actual reagent");
+        if (!count)
+        {
+            ResearchPet pet(player, map);
+            pet.setFaction(player.getFaction());
+            pet.DealDamage(&target, std::max(target.GetHealth(), target.GetHealth(&pet)));
+        }
+        else
+            player.DealDamage(&target, std::max(target.GetHealth(), target.GetHealth(&player)));
+        Tick(player, 150);
+        Require(!target.IsAlive() && player.GetQuestObjectiveData(Quest, Emaciated) == ++count,
+            "Only the actual transformed target's death may award its objective");
+    }
+    MovePlayer(player, magistrix);
+    player.CombatStopWithPets(true);
+    Require(magistrix.hasInvolvedQuest(Quest) && player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE,
+        "The four deaths must make the original daily reward available from Seyla");
+    ChooseReward(player, magistrix, Quest);
+    Require(player.IsQuestDailyRewarded(Quest) && player.GetQuestStatus(Quest) == QUEST_STATUS_REWARDED && !player.HasItemCount(Siphon),
+        "Seyla must record the daily reward and take back the original siphon");
+    Accept(player, magistrix, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_REWARDED && !player.HasItemCount(Siphon),
+        "Seyla must not issue another Fel Siphon after the same daily reward");
+    std::cout << "PASS 11515 Fel Siphon reagent and transformation, four deaths, pet credit and turn-in\n";
 }
 
 void LoadCullerQuestData()
@@ -405,13 +600,23 @@ int main(int argc, char** argv)
             closeCharacters = true;
             Require(CharacterDatabase.PrepareStatements(), "Private character statements failed");
             bool const zeth = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.ZethGorBurn", false);
-            uint32 const mapId = zeth ? HellfireMap : BoreanMap;
+            bool const taken = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Taken", false);
+            bool const blood = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Blood", false);
+            uint32 const mapId = zeth || taken || blood ? HellfireMap : BoreanMap;
             dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{mapId,{}}});
             MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{mapId,{}}});
             HashMapHolder<Player>::SetSize(32);
             HashMapHolder<GameObject>::SetSize(32);
             GameTime::UpdateGameTimers();
-            if (zeth)
+            if (taken || blood)
+            {
+                LoadOutlandInteractions(blood);
+                if (blood)
+                    CheckBloodForBlood();
+                else
+                    CheckTakenInTheNight();
+            }
+            else if (zeth)
             {
                 LoadZethQuestData();
                 bool const original = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.ZethGorBaseline", false);
