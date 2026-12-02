@@ -93,7 +93,8 @@ public:
         {
             Talk(SAY_DEATH);
 
-            if (instance && instance->GetData(TYPE_THRALL_EVENT) == IN_PROGRESS)
+            if (instance && instance->GetData(TYPE_THRALL_EVENT) == IN_PROGRESS &&
+                instance->GetData(TYPE_THRALL_PART1) == IN_PROGRESS && instance->GetGuidData(DATA_SKARLOC) == me->GetGUID())
                 instance->SetData(TYPE_THRALL_PART1, DONE);
         }
 

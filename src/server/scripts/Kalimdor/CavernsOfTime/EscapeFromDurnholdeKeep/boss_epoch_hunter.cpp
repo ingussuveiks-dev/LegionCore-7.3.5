@@ -79,8 +79,13 @@ public:
         {
             Talk(SAY_DEATH);
 
-            if (instance && instance->GetData(TYPE_THRALL_EVENT) == IN_PROGRESS)
+            if (instance && instance->GetData(TYPE_THRALL_EVENT) == IN_PROGRESS &&
+                instance->GetData(TYPE_THRALL_PART4) == IN_PROGRESS && instance->GetGuidData(DATA_EPOCH) == me->GetGUID())
+            {
                 instance->SetData(TYPE_THRALL_PART4, DONE);
+                if (Creature* thrall = instance->instance->GetCreature(instance->GetGuidData(DATA_THRALL)))
+                    thrall->AI()->DoAction(OldHillsbrad::EpochDefeated);
+            }
         }
 
         void UpdateAI(uint32 diff)

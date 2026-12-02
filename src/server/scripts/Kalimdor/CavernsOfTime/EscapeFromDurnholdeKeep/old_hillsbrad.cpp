@@ -210,15 +210,17 @@ public:
     {
         player->PlayerTalkClass->ClearMenus();
         InstanceScript* instance = creature->GetInstanceScript();
+        if (!instance || !player->IsAlive() || instance->GetGuidData(DATA_THRALL) != creature->GetGUID())
+            return true;
+
         switch (action)
         {
             case GOSSIP_ACTION_INFO_DEF+1:
+                if (instance->GetData(TYPE_BARREL_DIVERSION) != DONE || instance->GetData(TYPE_THRALL_EVENT) != NOT_STARTED)
+                    break;
                 player->CLOSE_GOSSIP_MENU();
-                if (instance)
-                {
-                    instance->SetData(TYPE_THRALL_EVENT, IN_PROGRESS);
-                    instance->SetData(TYPE_THRALL_PART1, IN_PROGRESS);
-                }
+                instance->SetData(TYPE_THRALL_EVENT, IN_PROGRESS);
+                instance->SetData(TYPE_THRALL_PART1, IN_PROGRESS);
 
                 DoScriptText(SAY_TH_START_EVENT_PART1, creature);
 
@@ -231,15 +233,18 @@ public:
                 break;
 
             case GOSSIP_ACTION_INFO_DEF+2:
+                if (!CanStartEscortPart(*instance, TYPE_THRALL_PART1, TYPE_THRALL_PART2))
+                    break;
                 player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_ITEM_SKARLOC2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+20);
                 player->SEND_GOSSIP_MENU(GOSSIP_ID_SKARLOC2, creature->GetGUID());
                 break;
 
             case GOSSIP_ACTION_INFO_DEF+20:
+                if (!CanStartEscortPart(*instance, TYPE_THRALL_PART1, TYPE_THRALL_PART2))
+                    break;
                 player->SEND_GOSSIP_MENU(GOSSIP_ID_SKARLOC3, creature->GetGUID());
                 creature->SummonCreature(SKARLOC_MOUNT, 2038.81f, 270.26f, 63.20f, 5.41f, TEMPSUMMON_TIMED_DESPAWN, 12000);
-                if (instance)
-                    instance->SetData(TYPE_THRALL_PART2, IN_PROGRESS);
+                instance->SetData(TYPE_THRALL_PART2, IN_PROGRESS);
 
                 DoScriptText(SAY_TH_START_EVENT_PART2, creature);
 
@@ -247,13 +252,20 @@ public:
                 break;
 
             case GOSSIP_ACTION_INFO_DEF+3:
+                if (!CanStartEscortPart(*instance, TYPE_THRALL_PART2, TYPE_THRALL_PART3))
+                    break;
                 player->CLOSE_GOSSIP_MENU();
-                if (instance)
-                    instance->SetData(TYPE_THRALL_PART3, IN_PROGRESS);
+                instance->SetData(TYPE_THRALL_PART3, IN_PROGRESS);
                 CAST_AI(npc_thrall_old_hillsbrad::npc_thrall_old_hillsbradAI, creature->AI())->StartWP();
                 break;
         }
         return true;
+    }
+
+    static bool CanStartEscortPart(InstanceScript const& instance, uint32 previous, uint32 next)
+    {
+        return instance.GetData(TYPE_THRALL_EVENT) == IN_PROGRESS &&
+            instance.GetData(previous) == DONE && instance.GetData(next) == NOT_STARTED;
     }
 
     bool OnGossipHello(Player* player, Creature* creature)
@@ -273,13 +285,13 @@ public:
                 player->SEND_GOSSIP_MENU(GOSSIP_ID_START, creature->GetGUID());
             }
 
-            if (instance->GetData(TYPE_THRALL_PART1) == DONE && !instance->GetData(TYPE_THRALL_PART2))
+            if (CanStartEscortPart(*instance, TYPE_THRALL_PART1, TYPE_THRALL_PART2))
             {
                 player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_ITEM_SKARLOC1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
                 player->SEND_GOSSIP_MENU(GOSSIP_ID_SKARLOC1, creature->GetGUID());
             }
 
-            if (instance->GetData(TYPE_THRALL_PART2) == DONE && !instance->GetData(TYPE_THRALL_PART3))
+            if (CanStartEscortPart(*instance, TYPE_THRALL_PART2, TYPE_THRALL_PART3))
             {
                 player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_ITEM_TARREN, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
                 player->SEND_GOSSIP_MENU(GOSSIP_ID_TARREN, creature->GetGUID());
@@ -303,6 +315,7 @@ public:
 
         bool LowHp;
         bool HadMount;
+        bool WaitingForEpoch = false;
 
         void WaypointReached(uint32 waypointId)
         {
@@ -350,7 +363,8 @@ public:
                     break;
                 case 29:
                     DoScriptText(SAY_TH_SKARLOC_MEET, me);
-                    me->SummonCreature(ENTRY_SCARLOC, 2036.48f, 271.22f, 63.43f, 5.27f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000);
+                    if (Creature* skarloc = me->SummonCreature(ENTRY_SCARLOC, 2036.48f, 271.22f, 63.43f, 5.27f, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 120000))
+                        instance->SetGuidData(DATA_SKARLOC, skarloc->GetGUID());
                     //temporary, skarloc should rather be triggered to walk up to thrall
                     break;
                 case 30:
@@ -438,11 +452,18 @@ public:
                     SetRun();
                     break;
                 case 98:
-                    //trigger epoch Yell("Thrall! Come outside and face your fate! ....")
-                    //from here, thrall should not never be allowed to move to point 106 which he currently does.
+                    if (instance->GetData(TYPE_THRALL_PART4) != DONE)
+                    {
+                        WaitingForEpoch = true;
+                        SetEscortPaused(true);
+                    }
                     break;
                 case 106:
                     {
+                        if (instance->GetData(TYPE_THRALL_EVENT) != IN_PROGRESS || instance->GetData(TYPE_THRALL_PART4) != DONE)
+                            break;
+                        instance->SetData(TYPE_THRALL_EVENT, DONE);
+
                         //trigger taretha to run down outside
                         if (Creature* Taretha = instance->instance->GetCreature(instance->GetGuidData(DATA_TARETHA)))
                         {
@@ -482,6 +503,7 @@ public:
 
             if (!HasEscortState(STATE_ESCORT_ESCORTING))
             {
+                WaitingForEpoch = false;
                 DoUnmount();
                 HadMount = false;
                 me->SetVirtualItem(0, 0);
@@ -497,6 +519,15 @@ public:
         {
             me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
             SetEscortPaused(false);
+        }
+
+        void DoAction(int32 action) override
+        {
+            if (action == OldHillsbrad::EpochDefeated && WaitingForEpoch && instance && instance->GetData(TYPE_THRALL_PART4) == DONE)
+            {
+                WaitingForEpoch = false;
+                StartWP();
+            }
         }
         void DoMount()
         {
@@ -592,6 +623,10 @@ public:
     {
         player->PlayerTalkClass->ClearMenus();
         InstanceScript* instance = creature->GetInstanceScript();
+        if (!instance || !player->IsAlive() || instance->GetGuidData(DATA_TARETHA) != creature->GetGUID() ||
+            !npc_thrall_old_hillsbrad::CanStartEscortPart(*instance, TYPE_THRALL_PART3, TYPE_THRALL_PART4))
+            return true;
+
         if (action == GOSSIP_ACTION_INFO_DEF+1)
         {
             player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_ITEM_EPOCH2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
@@ -601,18 +636,16 @@ public:
         {
             player->CLOSE_GOSSIP_MENU();
 
-            if (instance && instance->GetData(TYPE_THRALL_EVENT) == IN_PROGRESS)
-            {
-                instance->SetData(TYPE_THRALL_PART4, IN_PROGRESS);
-                if (!instance->GetGuidData(DATA_EPOCH))
-                     creature->SummonCreature(ENTRY_EPOCH, 2639.13f, 698.55f, 65.43f, 4.59f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120000);
+            Creature* thrall = instance->instance->GetCreature(instance->GetGuidData(DATA_THRALL));
+            if (!thrall || !thrall->IsAlive())
+                return true;
 
-                 if (ObjectGuid ThrallGUID = instance->GetGuidData(DATA_THRALL))
-                 {
-                     Creature* Thrall = (Unit::GetCreature((*creature), ThrallGUID));
-                     if (Thrall)
-                         CAST_AI(npc_thrall_old_hillsbrad::npc_thrall_old_hillsbradAI, Thrall->AI())->StartWP();
-                 }
+            if (Creature* epoch = creature->SummonCreature(ENTRY_EPOCH, 2639.13f, 698.55f, 65.43f, 4.59f,
+                TEMPSUMMON_CORPSE_TIMED_DESPAWN, 120000))
+            {
+                instance->SetGuidData(DATA_EPOCH, epoch->GetGUID());
+                instance->SetData(TYPE_THRALL_PART4, IN_PROGRESS);
+                CAST_AI(npc_thrall_old_hillsbrad::npc_thrall_old_hillsbradAI, thrall->AI())->StartWP();
             }
         }
         return true;
@@ -621,7 +654,7 @@ public:
     bool OnGossipHello(Player* player, Creature* creature)
     {
         InstanceScript* instance = creature->GetInstanceScript();
-        if (instance && instance->GetData(TYPE_THRALL_PART3) == DONE && instance->GetData(TYPE_THRALL_PART4) == NOT_STARTED)
+        if (instance && npc_thrall_old_hillsbrad::CanStartEscortPart(*instance, TYPE_THRALL_PART3, TYPE_THRALL_PART4))
         {
             player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_ITEM_EPOCH1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
             player->SEND_GOSSIP_MENU(GOSSIP_ID_EPOCH1, creature->GetGUID());

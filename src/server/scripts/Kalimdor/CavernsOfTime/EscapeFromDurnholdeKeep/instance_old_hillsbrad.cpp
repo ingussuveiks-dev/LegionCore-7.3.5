@@ -33,7 +33,6 @@ EndScriptData */
 
 #define THRALL_ENTRY    17876
 #define TARETHA_ENTRY   18887
-#define EPOCH_ENTRY    18096
 
 #define DRAKE_ENTRY             17848
 
@@ -61,6 +60,7 @@ public:
         ObjectGuid ThrallGUID;
         ObjectGuid TarethaGUID;
         ObjectGuid EpochGUID;
+        ObjectGuid SkarlocGUID;
 
         void Initialize()
         {
@@ -72,6 +72,7 @@ public:
             ThrallGUID.Clear();
             TarethaGUID.Clear();
             EpochGUID.Clear();
+            SkarlocGUID.Clear();
         }
 
         Player* GetPlayerInMap()
@@ -115,10 +116,15 @@ public:
                 case TARETHA_ENTRY:
                     TarethaGUID = creature->GetGUID();
                     break;
-            case EPOCH_ENTRY:
-            EpochGUID = creature->GetGUID();
-            break;
             }
+        }
+
+        void SetGuidData(uint32 type, ObjectGuid guid) override
+        {
+            if (type == DATA_SKARLOC)
+                SkarlocGUID = guid;
+            else if (type == DATA_EPOCH)
+                EpochGUID = guid;
         }
 
         void SetData(uint32 type, uint32 data)
@@ -154,6 +160,11 @@ public:
                 {
                     if (data == FAIL)
                     {
+                        for (ObjectGuid const& guid : {SkarlocGUID, EpochGUID})
+                            if (Creature* boss = instance->GetCreature(guid); boss && boss->IsAlive())
+                                boss->DespawnOrUnsummon();
+                        SkarlocGUID.Clear();
+                        EpochGUID.Clear();
                         if (mThrallEventCount <= 20)
                         {
                             ++mThrallEventCount;
@@ -230,6 +241,8 @@ public:
                     return TarethaGUID;
             case DATA_EPOCH:
             return EpochGUID;
+                case DATA_SKARLOC:
+                    return SkarlocGUID;
             }
             return ObjectGuid::Empty;
         }

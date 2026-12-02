@@ -33,6 +33,7 @@
 #define DATA_TARETHA          8
 #define DATA_EPOCH            9
 #define DATA_BURNED_LODGES    10
+#define DATA_SKARLOC          11
 #define WORLD_STATE_OH        2436
 
 namespace OldHillsbrad
@@ -44,6 +45,7 @@ namespace OldHillsbrad
     constexpr uint32 EscapeQuest = 29599;
     constexpr uint32 LegacyEscapeQuest = 10284;
     constexpr uint32 LodgeCount = 5;
+    constexpr int32 EpochDefeated = 1;
 
     inline bool CanCarryIncendiaryBombs(Player const& player)
     {
