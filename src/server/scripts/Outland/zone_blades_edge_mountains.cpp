@@ -24,6 +24,7 @@
 #include "Cell.h"
 #include "CellImpl.h"
 #include "ObjectVisitors.hpp"
+#include "MoveSpline.h"
 #include "SmartAI.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -1259,6 +1260,190 @@ class spell_rexxars_whistle : public SpellScript
         OnEffectHitTarget += SpellEffectFn(spell_rexxars_whistle::SendSpirit, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
+
+constexpr uint32 RazaaniOrb = 20635, RazaaniMiniOrb = 20771, RazaaniCredit = 21929;
+constexpr uint32 LightTrap = 21926, LightTrapSummon = 37899, LightTrapVisual = 185011;
+constexpr uint32 OrbTotem = 22333, OrbTotemSummon = 38862;
+
+struct npc_razaani_quest_orb : ScriptedAI
+{
+    explicit npc_razaani_quest_orb(Creature* creature) : ScriptedAI(creature) { }
+
+    bool Reserve(ObjectGuid device)
+    {
+        if (!_device.IsEmpty())
+            return false;
+        _device = device;
+        return true;
+    }
+
+    bool ReservedBy(ObjectGuid device) const { return _device == device; }
+
+    void Release(ObjectGuid device)
+    {
+        if (!ReservedBy(device))
+            return;
+        _device.Clear();
+        me->GetMotionMaster()->MoveTargetedHome();
+    }
+
+    void UpdateAI(uint32) override
+    {
+        if (_device.IsEmpty())
+            return;
+        auto device = ObjectAccessor::GetCreature(*me, _device);
+        if (!device || !device->IsAlive() || device->IsDespawn() || device->IsQuestObjectExpired())
+            Release(_device);
+    }
+
+private:
+    ObjectGuid _device;
+};
+
+struct npc_razaani_orb_collector : ScriptedAI
+{
+    explicit npc_razaani_orb_collector(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        _isTrap = me->GetEntry() == LightTrap;
+        _quest = _isTrap ? 10674 : 10859;
+        uint32 const expectedSpell = _isTrap ? LightTrapSummon : OrbTotemSummon;
+        auto owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || !owner->IsAlive() || me->GetMapId() != 530 ||
+            me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != expectedSpell ||
+            owner->GetQuestStatus(_quest) != QUEST_STATUS_INCOMPLETE)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        owner->BindQuestObject(_quest, me, false);
+        me->SetReactState(REACT_PASSIVE);
+        _searchDelay = _isTrap ? 3000 : 1;
+        if (_isTrap && !OpenLightTrap())
+            Close();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_closed || !_quest)
+            return;
+        auto summon = me->ToTempSummon();
+        auto unit = summon ? summon->GetSummoner() : nullptr;
+        auto owner = unit ? unit->ToPlayer() : nullptr;
+        if (!owner || !owner->IsAlive() || !me->HasQuestObjectScope() || me->IsQuestObjectExpired() ||
+            owner->GetQuestStatus(_quest) != QUEST_STATUS_INCOMPLETE || !me->IsWithinDistInMap(owner, 50.0f))
+        {
+            Close();
+            return;
+        }
+
+        if (_searchDelay)
+        {
+            if (diff < _searchDelay)
+            {
+                _searchDelay -= diff;
+                return;
+            }
+            _searchDelay = 0;
+            if (!DrawOrb())
+            {
+                Close();
+                return;
+            }
+            _arrivalTimeout = 8000;
+            return;
+        }
+
+        auto orb = ObjectAccessor::GetCreature(*me, _orb);
+        auto orbAI = orb ? dynamic_cast<npc_razaani_quest_orb*>(orb->AI()) : nullptr;
+        if (!orbAI || !orbAI->ReservedBy(me->GetGUID()) || !orb->IsAlive() || _arrivalTimeout <= diff)
+        {
+            Close();
+            return;
+        }
+        _arrivalTimeout -= diff;
+        if (!orb->movespline->Finalized() || !orb->IsWithinDistInMap(me, 5.0f))
+            return;
+
+        orb->CastSpell(orb, 35426, true);
+        _orb.Clear();
+        owner->RewardPlayerAndGroupAtEvent(RazaaniCredit, owner);
+        orb->DespawnOrUnsummon(100);
+        Close();
+    }
+
+private:
+    bool OpenLightTrap()
+    {
+        auto visual = std::make_unique<GameObject>();
+        auto map = me->GetMap();
+        if (!visual->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), LightTrapVisual, map,
+            me->GetPhaseMask(), me->GetPosition(), G3D::Quat(0, 0, 0, 1), 100, GO_STATE_READY))
+            return false;
+
+        visual->SetPhaseId(me->GetPhases(), false);
+        visual->SetSummonerGUID(me->GetGUID());
+        visual->SetSpawnedByDefault(false);
+        visual->SetRespawnTime(15);
+        if (!visual->InheritQuestObjectScope(me) || !visual->EnableQuestScopedCollision() || !map->AddToMap(visual.get()))
+        {
+            visual->CleanupsBeforeDelete();
+            return false;
+        }
+        _visual = visual->GetGUID();
+        visual.release()->UseDoorOrButton(0);
+        return true;
+    }
+
+    bool DrawOrb()
+    {
+        std::list<Creature*> targets;
+        me->GetCreatureListWithEntryInGrid(targets, RazaaniOrb, 20.0f);
+        me->GetCreatureListWithEntryInGrid(targets, RazaaniMiniOrb, 20.0f);
+        targets.sort([this](Creature const* left, Creature const* right) { return me->GetDistance(left) < me->GetDistance(right); });
+        for (auto orb : targets)
+        {
+            auto orbAI = dynamic_cast<npc_razaani_quest_orb*>(orb->AI());
+            if (!orbAI || !orb->IsAlive() || orb->IsDespawn() || !orb->GetDBTableGUIDLow() ||
+                !me->IsWithinLOSInMap(orb) || !orbAI->Reserve(me->GetGUID()))
+                continue;
+            _orb = orb->GetGUID();
+            if (_isTrap)
+            {
+                if (me->CastSpell(orb, 28337, true) != SPELL_CAST_OK)
+                {
+                    orbAI->Release(me->GetGUID());
+                    _orb.Clear();
+                    continue;
+                }
+            }
+            else
+                orb->GetMotionMaster()->MovePoint(1, me->GetPosition());
+            return true;
+        }
+        return false;
+    }
+
+    void Close()
+    {
+        _closed = true;
+        if (auto orb = ObjectAccessor::GetCreature(*me, _orb))
+            if (auto orbAI = dynamic_cast<npc_razaani_quest_orb*>(orb->AI()))
+                orbAI->Release(me->GetGUID());
+        if (auto visual = ObjectAccessor::GetGameObject(*me, _visual))
+            visual->Delete();
+        me->DespawnOrUnsummon(500);
+    }
+
+    ObjectGuid _orb, _visual;
+    uint32 _quest = 0;
+    uint32 _searchDelay = 0;
+    uint32 _arrivalTimeout = 0;
+    bool _isTrap = false;
+    bool _closed = false;
+};
 }
 
 void AddSC_blades_edge_mountains()
@@ -1277,4 +1462,6 @@ void AddSC_blades_edge_mountains()
     new go_apexis_relic();
     RegisterCreatureAI(npc_rexxar_quest_spirit);
     RegisterSpellScript(spell_rexxars_whistle);
+    RegisterCreatureAI(npc_razaani_quest_orb);
+    RegisterCreatureAI(npc_razaani_orb_collector);
 }
