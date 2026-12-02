@@ -1187,17 +1187,35 @@ class npc_ominous_cloud : public CreatureScript
         SummonList summons;
         bool SummonCooldown;
         uint32 uiCooldownTimer;
+
+        bool IsBloodbaneCloud() const
+        {
+            if (me->GetMapId() != 571 || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != 60987)
+                return false;
+            TempSummon* cloud = me->ToTempSummon();
+            Unit* summoner = cloud ? cloud->GetSummoner() : nullptr;
+            return summoner && summoner->GetEntry() == 31283;
+        }
         
         void Reset() override
         {
             summons.DespawnAll();
-            DoCast(me, SPELL_OMINOUS_CLOUD_VISUAL, true);
             SummonCooldown = false;
             uiCooldownTimer = 0;
+            if (IsBloodbaneCloud())
+            {
+                me->SetDisableGravity(true);
+                DoCast(me, 60977, true);
+                DoCast(me, 60984, true);
+            }
+            else
+                DoCast(me, SPELL_OMINOUS_CLOUD_VISUAL, true);
         }
 
         void MoveInLineOfSight(Unit *who) override
         {
+            if (IsBloodbaneCloud())
+                return;
             if (!SummonCooldown && me->IsWithinDistInMap(who, 6.0f) && who->GetTypeId() == TYPEID_PLAYER && !who->ToPlayer()->isGameMaster())
             {
                 if (Unit * Sara = me->ToTempSummon()->GetSummoner())
