@@ -25,6 +25,7 @@
 #include "CombatAI.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "QuestObjectScope.h"
 #include "TemporarySummon.h"
@@ -597,7 +598,31 @@ class npc_hyldsmeet_protodrake : public CreatureScript
 namespace
 {
 constexpr uint32 DrakkensrydQuest = 12886, TrialDrake = 29679, SummonTrialDrake = 54952;
-constexpr uint32 FlightAura = 55971;
+constexpr uint32 StormPeaksMap = 571, BrunnhildarVillage = 4422, LoklirasBargain = 55012, FlightAura = 55971;
+
+class spell_drakkensryd_start : public SpellScript
+{
+    PrepareSpellScript(spell_drakkensryd_start);
+
+    SpellCastResult CheckCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (!player || !player->IsAlive() || player->GetMapId() != StormPeaksMap ||
+            player->GetAreaId() != BrunnhildarVillage || !player->HasAura(LoklirasBargain) ||
+            player->GetQuestStatus(DrakkensrydQuest) != QUEST_STATUS_INCOMPLETE || player->GetVehicle())
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        for (ObjectGuid const& guid : *player->GetSummonList(TrialDrake))
+            if (Creature const* existing = ObjectAccessor::GetCreature(*player, guid); existing && !existing->IsDespawn())
+                return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_drakkensryd_start::CheckCast);
+    }
+};
 
 struct npc_hyldsmeet_trial_drake : ScriptedAI
 {
@@ -606,19 +631,28 @@ struct npc_hyldsmeet_trial_drake : ScriptedAI
     void IsSummonedBy(Unit* summoner) override
     {
         Player* player = summoner ? summoner->ToPlayer() : nullptr;
-        if (!player || me->GetMapId() != 571 || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonTrialDrake ||
+        if (!player || me->GetMapId() != StormPeaksMap || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonTrialDrake ||
             player->GetQuestStatus(DrakkensrydQuest) != QUEST_STATUS_INCOMPLETE)
             return;
         _owner = player->GetGUID();
         _attempt = player->GetQuestCancellationReceipt(DrakkensrydQuest);
         me->SetReactState(REACT_PASSIVE);
+        _events.ScheduleEvent(BoardingTimeout, 5000);
     }
 
     void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
     {
-        if (!apply || seat != 0 || !passenger || passenger->GetGUID() != _owner ||
-            !_attempt || _attempt->load() || _flightStarted)
+        if (seat != 0 || !passenger || passenger->GetGUID() != _owner || _closed || !_attempt)
             return;
+        if (!apply)
+        {
+            // Finish after native dismount has released the passenger, including a harpoon transfer.
+            _events.ScheduleEvent(Dismounted, 1);
+            return;
+        }
+        if (_attempt->load() || _flightStarted)
+            return;
+        _events.CancelEvent(BoardingTimeout);
         // Let the normal seat attachment finish before launching a transport spline.
         _events.ScheduleEvent(Launch, 500);
     }
@@ -636,12 +670,17 @@ struct npc_hyldsmeet_trial_drake : ScriptedAI
         _events.Update(diff);
         if (uint32 event = _events.ExecuteEvent())
         {
-            if (event == Launch)
+            if (event == BoardingTimeout || event == Dismounted)
+                Finish();
+            else if (event == Launch)
             {
                 Vehicle* vehicle = me->GetVehicleKit();
                 Unit* pilot = vehicle ? vehicle->GetPassenger(0) : nullptr;
                 if (!pilot || pilot->GetGUID() != _owner)
+                {
+                    Finish();
                     return;
+                }
                 if (!LaunchRoute())
                 {
                     TC_LOG_ERROR("scripts.ai", "The Drakkensryd: the native trial drake has no usable flight path");
@@ -658,7 +697,7 @@ struct npc_hyldsmeet_trial_drake : ScriptedAI
     }
 
 private:
-    enum Event : uint32 { Launch = 1, Arrived };
+    enum Event : uint32 { Launch = 1, Arrived, BoardingTimeout, Dismounted };
 
     bool LaunchRoute()
     {
@@ -765,5 +804,6 @@ void AddSC_storm_peaks()
     new npc_icefang();
     new npc_hyldsmeet_protodrake();
     RegisterCreatureAI(npc_hyldsmeet_trial_drake);
+    RegisterSpellScript(spell_drakkensryd_start);
     new spell_close_rift();
 }

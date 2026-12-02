@@ -1,31 +1,57 @@
 #define NETHERSTORM_TRANSFORM_NATIVE_SUPPORT_ONLY
 #include "NetherstormTransformsNative.cpp"
+#include "MoveSpline.h"
+#include "CellImpl.h"
+#include "GossipData.h"
+#include "GossipDef.h"
+#include "GridNotifiersImpl.h"
+#include "NPCPackets.h"
 #include "TemporarySummon.h"
+#include "Vehicle.h"
+#include "WaypointManager.h"
 
 void AddSC_storm_peaks();
+struct DrakkensrydMoveQueueTag { using Type = void (Map::*)(); friend Type Access(DrakkensrydMoveQueueTag); };
+template struct FixtureAccess<DrakkensrydMoveQueueTag, &Map::MoveAllCreaturesInMoveList>;
+struct DrakkensrydGroupGuidTag { using Type = ObjectGuid Group::*; friend Type Access(DrakkensrydGroupGuidTag); };
+template struct FixtureAccess<DrakkensrydGroupGuidTag, &Group::m_guid>;
 
 namespace
 {
 constexpr uint32 StormPeaksMap = 571;
 constexpr uint32 Drakkensryd = 12886, Gretta = 29796, TrialDrake = 29679, Harpoon = 41058;
+constexpr uint32 Disguise = 55012, Appearance = 72914, CroneBargain = 12841;
+constexpr uint32 HyldsmeetDrake = 29625, Rider = 29694, HarpoonCast = 54933, RiderCredit = 29800;
+constexpr uint32 Ornament = 29754, Thorim = 29445, SiblingRivalry = 13064;
 
 void LoadStormPeaksDrakkensryd(bool original)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
         WorldDatabase.DirectExecute(Trinity::StringFormat(
-            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(12886,13062,13064,30052)", table, table).c_str());
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(12841,12886,12924,13062,13064,30052)", table, table).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives "
         "WHERE QuestID IN(12886,13062,13064,30052)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND guid IN(50072,42783,57746,57747,57748,57749,57763,57764,57765,57766,57767,57768)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND (guid IN(50072,42783) OR id IN(29625,29754))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(12886,13064)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(12886,13064)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE SourceTypeOrReferenceId=17 AND SourceEntry=54933 OR SourceTypeOrReferenceId IN(19,20) AND SourceEntry=12886");
+        "WHERE SourceTypeOrReferenceId=17 AND SourceEntry IN(54933,54952) OR SourceTypeOrReferenceId IN(19,20) AND SourceEntry=12886 "
+        "OR SourceTypeOrReferenceId=15 AND SourceGroup IN(9989,9924)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(29625,29679,29694,29796,29445)");
-    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0 WHERE ID IN(13062,13064)");
-    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(13062,13064)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=55012");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=-55012");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(29625,29679,29754)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id=54952");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(9989,9924)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(9989,9924)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text WHERE ID IN(13799,13843)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura=29625");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id=29679");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon AS SELECT * FROM legion_world.creature_template_addon WHERE entry IN(29625,29694)");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0 WHERE ID IN(12841,12924,13062,13064)");
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(12841,12924,13062,13064)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadItemTemplateAddon();
@@ -37,25 +63,110 @@ void LoadStormPeaksDrakkensryd(bool original)
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadCreatureTemplateAddons();
+    sObjectMgr->LoadNPCSpellClickSpells();
+    sObjectMgr->LoadVehicleTemplateAccessories();
+    sWaypointMgr->Load();
+    sSpellMgr->LoadSpellAreas();
+    sSpellMgr->LoadSpellLinked();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sObjectMgr->LoadNPCText();
+    sGossipDataStore->LoadGossipMenu();
+    sGossipDataStore->LoadGossipMenuItems();
+    sScriptDataStore->LoadSpellScriptNames();
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_SmartScripts();
     if (!original)
         AddSC_storm_peaks();
     sScriptMgr->SwapScriptContext(true);
+    sScriptDataStore->ValidateSpellScripts();
     sSmartScriptMgr->LoadSmartAIFromDB();
     sConditionMgr->LoadConditions();
+}
+
+void UpdateFlight(Map& map, Creature& vehicle, LootPlayer& player, uint32 duration)
+{
+    for (uint32 elapsed = 0; elapsed < duration; elapsed += 100)
+    {
+        vehicle.Update(100);
+        (map.*Access(DrakkensrydMoveQueueTag{}))();
+        Tick(player, 100);
+    }
+}
+
+void OpenDrakkensrydGossip(LootPlayer& player, Creature& actor)
+{
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = actor.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+}
+
+void RequestAnotherRide(LootPlayer& player, Creature& gretta)
+{
+    MovePlayer(player, gretta);
+    OpenDrakkensrydGossip(player, gretta);
+    auto const& menu = player.PlayerTalkClass->GetGossipMenu();
+    Require(menu.GetMenuId() == 9989 && !menu.Empty(), "Gretta must offer a new flight for the accepted quest");
+    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+    select.GossipUnit = gretta.GetGUID();
+    select.GossipID = menu.GetMenuId();
+    select.GossipIndex = 0;
+    player.GetSession()->HandleGossipSelectOption(select);
+    Tick(player, 2000);
+}
+
+Unit& FindRider(Creature& vehicle)
+{
+    std::list<Creature*> accessories;
+    Trinity::AllCreaturesOfEntryInRange riderCheck(&vehicle, Rider, 20.0f);
+    Trinity::CreatureListSearcher<Trinity::AllCreaturesOfEntryInRange> riderSearch(&vehicle, accessories, riderCheck);
+    vehicle.VisitNearbyObject(20.0f, riderSearch);
+    for (Creature* accessory : accessories)
+        if (accessory->ToTempSummon() && accessory->ToTempSummon()->GetSummonerGUID() == vehicle.GetGUID())
+            for (uint32 elapsed = 0; elapsed < 1000 && !vehicle.GetVehicleKit()->GetPassenger(1); elapsed += 10)
+                accessory->Unit::Update(10);
+    auto* rider = vehicle.GetVehicleKit()->GetPassenger(1);
+    Require(rider && rider->GetEntry() == Rider && rider->IsAlive(), "The target vehicle must carry its living rider in seat 1");
+    return *rider;
+}
+
+Creature* FindHarpoonTarget(LootPlayer& player, uint32 entry, std::set<ObjectGuid> const& used)
+{
+    std::list<Creature*> targets;
+    player.GetCreatureListWithEntryInGrid(targets, entry, 100.0f);
+    targets.sort(Trinity::ObjectDistanceOrderPred(&player));
+    auto* spell = sSpellMgr->GetSpellInfo(HarpoonCast);
+    for (Creature* target : targets)
+        if (!used.count(target->GetGUID()) && target->IsAlive() && target->GetVehicleKit() &&
+            target->GetVehicleKit()->HasEmptySeat(0) && player.IsWithinDistInMap(target, spell->GetMaxRange(true, &player)) &&
+            player.IsWithinLOSInMap(target))
+            return target;
+    return nullptr;
 }
 
 void CheckStormPeaksDrakkensryd(bool original)
 {
     Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
     auto& gretta = PlacedCreature(map, Gretta, 50072);
+    Group party;
     LootPlayer player(Session(), map, 12886001, gretta.GetPosition());
     InitializePlayer(player, RACE_HUMAN);
-    player.SetLevel(75);
-    Require(player.CastSpell(&player, 55012, true) == SPELL_CAST_OK, "The original Lok'lira disguise must cast");
+    player.SetLevel(67);
+    player.UpdateZone(67, 4422);
+    Require(!player.HasAura(Disguise), "The village must not disguise a player who has not completed The Crone's Bargain");
+    player.SetRewardedQuest(CroneBargain);
+    player.UpdateZone(67, 4422);
+    if (original)
+        Require(!player.HasAura(Disguise) && player.CastSpell(&player, Disguise, true) == SPELL_CAST_OK,
+            "The baseline needs a manual disguise before the missing ride can be reproduced");
     Tick(player, 200);
-    Require(player.HasAura(55012) && !gretta.IsHostileTo(&player), "Gretta's genuine disguise must permit interaction");
+    Require(player.HasAura(Disguise) && player.HasAura(Appearance) && !gretta.IsHostileTo(&player),
+        "Gretta's genuine disguise and appearance must apply in Brunnhildar Village");
+    OpenDrakkensrydGossip(player, gretta);
+    Require(player.PlayerTalkClass->GetGossipMenu().Empty(), "Gretta must not offer a flight before quest acceptance");
     Accept(player, gretta, Drakkensryd);
     Require(player.GetQuestStatus(Drakkensryd) == QUEST_STATUS_NONE, "Gretta must require the previous Hyldsmeet quest first");
     player.SetRewardedQuest(13062);
@@ -74,6 +185,128 @@ void CheckStormPeaksDrakkensryd(bool original)
     }
     Require(drake && drake->ToTempSummon() && drake->ToTempSummon()->GetSummonerGUID() == player.GetGUID(),
         "The original quest acceptance must produce the player-owned drake");
+    UpdateFlight(map, *drake, player, 700);
+    Require(player.GetVehicleBase() == drake && drake->GetVehicleKit()->GetPassenger(0) == &player && !drake->movespline->Finalized(),
+        "The native spell must board the player in seat 0 and launch the route");
+    auto* route = sWaypointMgr->GetPath(TrialDrake);
+    Require(route && route->size() == 33, "The restored Temple route must contain 33 waypoints");
+    Require(player.CastSpell(&player, 54952, false) != SPELL_CAST_OK, "The starter cannot relaunch with a current ride");
+    bool reachedTemple = false;
+    for (uint32 elapsed = 0; elapsed < 350000 && player.GetVehicleBase() == drake; elapsed += 100)
+    {
+        UpdateFlight(map, *drake, player, 100);
+        reachedTemple |= drake->GetPositionZ() > 1880.0f;
+    }
+    auto const& landing = route->back();
+    Require(reachedTemple && drake->GetExactDist(landing.x, landing.y, landing.z) < 5.0f &&
+        drake->IsDespawn() && !player.GetVehicle(), "Remaining aboard must fly the loop and land at the original village endpoint");
+    map.RemoveAllObjectsInRemoveList();
+    RequestAnotherRide(player, gretta);
+    drake = player.GetVehicleCreatureBase();
+    Require(drake && drake->GetEntry() == TrialDrake, "Gretta's repeat option must board a fresh owned trial drake");
+    WorldPackets::Quest::QuestLogRemoveQuest cancel{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    cancel.Entry = player.FindQuestSlot(Drakkensryd);
+    player.GetSession()->HandleQuestLogRemoveQuest(cancel);
+    drake->Update(100);
+    Require(player.GetQuestStatus(Drakkensryd) == QUEST_STATUS_NONE && !player.GetVehicle() && drake->IsDespawn(),
+        "Abandoning must release the owner and remove only the canceled trial vehicle");
+    map.RemoveAllObjectsInRemoveList();
+    Accept(player, gretta, Drakkensryd);
+    Tick(player, 2000);
+    drake = player.GetVehicleCreatureBase();
+    Require(drake && drake->GetEntry() == TrialDrake, "A new acceptance must board a new trial vehicle");
+    Creature* reachable = nullptr;
+    std::set<ObjectGuid> used;
+    for (uint32 elapsed = 0; elapsed < 200000 && player.GetVehicleBase() == drake; elapsed += 100)
+    {
+        UpdateFlight(map, *drake, player, 100);
+        if (drake->GetPositionZ() < 1800.0f)
+            continue;
+        if ((reachable = FindHarpoonTarget(player, HyldsmeetDrake, used)))
+            break;
+    }
+    Require(reachable, "The moving trial vehicle must pass within harpoon reach of the native target drakes");
+
+    LootPlayer member(Session(), map, 12886002, gretta.GetPosition());
+    InitializePlayer(member, RACE_ORC);
+    member.SetLevel(67);
+    member.SetRewardedQuest(CroneBargain);
+    member.SetRewardedQuest(13062);
+    Accept(member, gretta, Drakkensryd);
+    Tick(member, 2000);
+    Creature* memberDrake = member.GetVehicleCreatureBase();
+    Require(memberDrake && memberDrake != drake && memberDrake->GetEntry() == TrialDrake,
+        "A second quest player must receive a separate trial vehicle");
+    member.ExitVehicle();
+    UpdateFlight(map, *memberDrake, member, 1000);
+    Require(memberDrake->IsDespawn(), "Dismount before takeoff must retire the unused trial ride");
+    party.*Access(DrakkensrydGroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(1000, Drakkensryd);
+    for (LootPlayer* participant : {&player, &member})
+    {
+        Group::MemberSlot slot;
+        slot.Guid = participant->GetGUID();
+        slot.Class = participant->getClass();
+        const_cast<Group::MemberSlotList&>(party.GetMemberSlots()).push_back(slot);
+        participant->SetGroup(&party, 0);
+    }
+
+    for (int32 count = 0; count < 10; ++count)
+    {
+        WaitForItem(player, HarpoonCast);
+        Require(reachable, Trinity::StringFormat("No unused Hyldsmeet drake in reach after %d real deaths", count).c_str());
+        Unit& rider = FindRider(*reachable);
+        UseToTransform(player, *reachable, Harpoon, HarpoonCast);
+        Require(player.GetVehicleBase() == reachable && reachable->GetVehicleKit()->GetPassenger(0) == &player &&
+            reachable->GetVehicleKit()->GetPassenger(1) == &rider, "The harpoon must change the player seat without unseating the rider");
+        if (!count)
+        {
+            UpdateFlight(map, *drake, player, 500);
+            Require(drake->IsDespawn(), "A native harpoon transfer must retire the starter after the owner has left it");
+        }
+        // The second participant is flying nearby. The ordinary ground interaction
+        // helper snaps this placement to the valley floor below the drakes.
+        map.PlayerRelocation(&member, reachable->GetPositionX(), reachable->GetPositionY(),
+            reachable->GetPositionZ(), reachable->GetOrientation());
+        member.UpdateZone(67, 4430);
+        Require(player.GetQuestObjectiveData(Drakkensryd, RiderCredit) == count, "A transfer alone must not award rider credit");
+        if (count == 1)
+        {
+            ResearchPet pet(member, map);
+            pet.setFaction(member.getFaction());
+            pet.DealDamage(&rider, std::max(rider.GetHealth(), rider.GetHealth(&pet)));
+        }
+        else
+            player.DealDamage(&rider, std::max(rider.GetHealth(), rider.GetHealth(&player)));
+        Tick(player, 500);
+        Tick(member, 500);
+        Require(!rider.IsAlive() && player.GetQuestObjectiveData(Drakkensryd, RiderCredit) == count + 1 &&
+            member.GetQuestObjectiveData(Drakkensryd, RiderCredit) == count + 1,
+            Trinity::StringFormat("Rider %d death=%u credit player=%d member=%d range=%u/%u distances=%.1f/%.1f",
+                count + 1, unsigned(!rider.IsAlive()), player.GetQuestObjectiveData(Drakkensryd, RiderCredit),
+                member.GetQuestObjectiveData(Drakkensryd, RiderCredit), unsigned(player.IsAtGroupRewardDistance(&rider)),
+                unsigned(member.IsAtGroupRewardDistance(&rider)), player.GetExactDist(&rider), member.GetExactDist(&rider)).c_str());
+        used.insert(reachable->GetGUID());
+        reachable = FindHarpoonTarget(player, HyldsmeetDrake, used);
+    }
+    Require(player.GetQuestStatus(Drakkensryd) == QUEST_STATUS_COMPLETE && member.GetQuestStatus(Drakkensryd) == QUEST_STATUS_COMPLETE,
+        "The quest must complete at ten rider deaths for both eligible participants");
+    WaitForItem(player, HarpoonCast);
+    auto* ornament = FindHarpoonTarget(player, Ornament, {});
+    Require(ornament, "A native column ornament must be reachable for dismount after completion");
+    UseToTransform(player, *ornament, Harpoon, HarpoonCast);
+    Require(player.GetVehicleBase() == ornament, "The completed quest may still use the harpoon to one of the Temple ornaments");
+    player.ExitVehicle();
+    Tick(player, 500);
+    auto& thorim = PlacedCreature(map, Thorim, 42783);
+    Reward(player, thorim, Drakkensryd);
+    Reward(member, thorim, Drakkensryd);
+    Accept(player, thorim, SiblingRivalry);
+    Require(player.GetQuestStatus(SiblingRivalry) == QUEST_STATUS_INCOMPLETE, "Thorim must offer the original follow-up after the turn-in");
+    player.UpdateZone(67, 4430);
+    Require(!player.HasAura(Disguise) && !player.HasAura(Appearance), "The Temple disguise and its appearance must end when Sibling Rivalry starts");
+    member.SetGroup(nullptr);
+    player.SetGroup(nullptr);
+    std::cout << "CASE disguise, 33-point flight, retry, abandonment, ten real rider deaths, pet/group credit, ornament and turn-in passed\n";
 }
 }
 
