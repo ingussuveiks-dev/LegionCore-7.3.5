@@ -24,6 +24,7 @@
 #include "MapInstanced.h"
 #include "MapManager.h"
 #include "MMapFactory.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "VMapFactory.h"
 #include "World.h"
@@ -287,19 +288,35 @@ Map* MapInstanced::CreateInstanceForPlayer(const uint32 mapId, Player* player)
     else if (!IsGarrison())
     {
         Group* group = player->GetGroup();
+        bool const isMatchedDungeon = group && group->isLFGGroup() && GetEntry()->InstanceType == MAP_INSTANCE &&
+            sLFGMgr->GetDungeonMapId(group->GetGUID()) == mapId;
+        // A matched party can request its map from several source map threads.
+        // Keep selection and the first newly created group bind together.
+        std::unique_lock<std::recursive_mutex> selectionLock(m_lock, std::defer_lock);
+        if (isMatchedDungeon)
+            selectionLock.lock();
+
         Difficulty diff = DIFFICULTY_NORMAL;
         InstancePlayerBind* pBind = nullptr;
+        Player* bindOwner = player;
 
         if (group)
         {
             diff = group->GetDifficultyID(GetEntry());
             if (group->GetLeaderGUID() == player->GetGUID())
                 pBind = player->GetBoundInstance(GetId(), diff);
-            else if (Player* leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID()))
+            else
             {
-                pBind = leader->GetBoundInstance(GetId(), diff);
+                // The leader keeps their instance save while removed from the source
+                // map and waiting for the client to acknowledge the transfer.
+                Player* leader = isMatchedDungeon ?
+                    ObjectAccessor::GetObjectInOrOutOfWorld(group->GetLeaderGUID(), static_cast<Player*>(nullptr)) :
+                    ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+                if (leader && (!isMatchedDungeon || (leader->GetGroup() == group && !leader->IsPreDelete() && !leader->IsDelete())))
+                    bindOwner = leader;
+                pBind = bindOwner->GetBoundInstance(GetId(), diff);
 
-                if (GetEntry()->ExpansionID < EXPANSION_LEGION)
+                if (bindOwner != player && GetEntry()->ExpansionID < EXPANSION_LEGION)
                 {
                     InstancePlayerBind* tempBind = player->GetBoundInstance(GetId(), diff);
                     if (pBind && tempBind && pBind->save != tempBind->save)
@@ -313,8 +330,6 @@ Map* MapInstanced::CreateInstanceForPlayer(const uint32 mapId, Player* player)
                     }
                 }
             }
-            else
-                pBind = player->GetBoundInstance(GetId(), diff);
         }
         else
         {
@@ -326,7 +341,7 @@ Map* MapInstanced::CreateInstanceForPlayer(const uint32 mapId, Player* player)
 
         if (pSave && pSave->SaveIsOld() && !pSave->GetExtended())
         {
-            player->UnbindInstance(GetId(), diff);
+            (isMatchedDungeon ? bindOwner : player)->UnbindInstance(GetId(), diff);
             pSave = nullptr;
             pBind = nullptr;
         }
@@ -399,6 +414,10 @@ Map* MapInstanced::CreateInstanceForPlayer(const uint32 mapId, Player* player)
                         map->SetLootDifficulty(DIFFICULTY_TIMEWALKING);
             }
         }
+
+        if (map && isMatchedDungeon)
+            TC_LOG_INFO("maps", "Dungeon Finder selected map %u instance %u for player %u in group %u",
+                mapId, newInstanceId, player->GetGUIDLow(), group->GetGUIDLow());
     }
     else
     {
