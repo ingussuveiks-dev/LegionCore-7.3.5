@@ -1,0 +1,9 @@
+# MySQL migrāciju palaidēja paroles nodošana
+
+*The Drakkensryd* migrācijas 19 pirmajā darba startā MySQL 8.4.13 palaidējs izdeva brīdinājumu par paroli komandrindā. Migrācija tika piemērota, bet starta pārbaudē `sql.updates` to reģistrēja kā kļūdu. Sākotnējais `DBUpdater::ApplyFile` pievienoja paroli `mysql` procesa argumentiem.
+
+Palaidējs tagad nodod paroli `mysql` opciju failā. Pirms rakstīšanas tas izveido direktoriju ar īpašnieka piekļuves tiesībām. Faila formātā aizvietotas rakstzīmes, ko MySQL apstrādā kā īpašas, un fails ar direktoriju tiek aizvākts pēc klienta beigām vai darbības kļūmes. Klienta diagnostika un atteices statuss joprojām nonāk servera žurnālā. [MySQL paroles drošības norādes](https://dev.mysql.com/doc/refman/8.4/en/password-security-user.html)
+
+- `Test-MySQLUpdater.ps1` palaida faktisko `DBUpdater` ar MySQL 8.4.13 klientu un atsevišķu testa shēmu. Derīgs SQL tika piemērots. Vaicājums uz speciāli neeksistējošu tabulu atgrieza kļūdu 1146 un procesa statusu 1. Abos gadījumos pārbaudīta pagaidu opciju faila aizvākšana caur to pašu izpildes ceļu.
+- Sasaistes kartēs abām darba programmām pārbaudīts `DBUpdater.obj`. Pēc izvietošanas pasaules serveris vēlreiz piemēroja 19. migrāciju darba MySQL 8.4.13 datubāzē. `worldserver.exe` un `bnetserver.exe` sasniedza gatavību un korekti apstājās. Nebija jaunu `DBErrors.log` ierakstu, servera brīdinājumu, kļūdu vai avāriju. Izvietotās SHA-256 ir `C5786F8FAE6D591B284C1213541CA7371FBAD43EB225DA3EB7846FBAA66FB800` un `A42FA8AE625EF1869CC823B8B2B9DE21A21A3AFBBBDDA61197997C9AF825546E`.
+- Sākotnējā brīdinājuma un gala pārbaudes oriģināli saglabāti `build-extractors/bin/Release/fixed/2026-12-02-mysql-updater-options/`. Esošais jauktais 4 136 baitu `DBErrors.log` saglabāts. Windows atļaujas un faila dzīves cikls pārbaudīti darba vidē. POSIX direktorija izveides ceļš šajā Windows sesijā netika izpildīts.

@@ -22,12 +22,86 @@
 #include "DatabaseLoader.h"
 #include "GitRevision.h"
 #include "Log.h"
+#include "Optional.h"
 #include "QueryResult.h"
 #include "StartProcess.h"
 #include "UpdateFetcher.h"
 #include <boost/filesystem/operations.hpp>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+#ifdef _WIN32
+#include <windows.h>
+#include <sddl.h>
+#else
+#include <sys/stat.h>
+#endif
+
+namespace
+{
+// The client must reopen the option file by name. Restrict its parent before
+// writing any credentials, then remove both paths after the client exits.
+class MySQLPasswordFile
+{
+public:
+    MySQLPasswordFile() : _directory(std::filesystem::temp_directory_path() /
+        boost::filesystem::unique_path("legion-mysql-%%%%-%%%%-%%%%-%%%%").string())
+    {
+#ifdef _WIN32
+        PSECURITY_DESCRIPTOR descriptor = nullptr;
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr))
+            throw UpdateException("Could not prepare private MySQL client option directory permissions");
+        SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+        BOOL const created = CreateDirectoryW(_directory.c_str(), &attributes);
+        LocalFree(descriptor);
+        if (!created)
+#else
+        if (mkdir(_directory.c_str(), S_IRWXU) != 0)
+#endif
+            throw UpdateException("Could not create private MySQL client option directory");
+    }
+
+    MySQLPasswordFile(MySQLPasswordFile const&) = delete;
+    MySQLPasswordFile& operator=(MySQLPasswordFile const&) = delete;
+
+    ~MySQLPasswordFile()
+    {
+        std::error_code error;
+        std::filesystem::remove(FilePath(), error);
+        if (error)
+            TC_LOG_ERROR("sql.updates", "Could not remove the private MySQL client option file: %s", error.message().c_str());
+        std::filesystem::remove(_directory, error);
+        if (error)
+            TC_LOG_ERROR("sql.updates", "Could not remove the private MySQL client option directory: %s", error.message().c_str());
+    }
+
+    std::string Write(std::string const& password) const
+    {
+        std::ofstream file(FilePath(), std::ios::binary);
+        file << "[mysql]\npassword=\"";
+        for (char character : password)
+            switch (character)
+            {
+                case '\\': file << "\\\\"; break;
+                case '"':  file << "\\\""; break;
+                case '\n': file << "\\n"; break;
+                case '\r': file << "\\r"; break;
+                case '\t': file << "\\t"; break;
+                case '\b': file << "\\b"; break;
+                default:   file.put(character); break;
+            }
+        file << "\"\n";
+        file.close();
+        if (!file)
+            throw UpdateException("Could not write private MySQL client options");
+        return "--defaults-extra-file=" + FilePath().generic_string();
+    }
+
+private:
+    std::filesystem::path FilePath() const { return _directory / "client.cnf"; }
+    std::filesystem::path _directory;
+};
+}
 
 std::string DBUpdaterUtil::GetCorrectedMySQLExecutable()
 {
@@ -366,12 +440,13 @@ void DBUpdater<T>::ApplyFile(DatabaseWorkerPool<T>& pool, std::string const& hos
     std::vector<std::string> args;
     args.reserve(9);
 
+    Optional<MySQLPasswordFile> passwordFile;
+    if (!password.empty())
+        args.emplace_back(passwordFile.emplace().Write(password));
+
     // CLI Client connection info
     args.emplace_back("-h" + host);
     args.emplace_back("-u" + user);
-
-    if (!password.empty())
-        args.emplace_back("-p" + password);
 
     // Check if we want to connect through ip or socket (Unix only)
 #ifdef _WIN32
@@ -422,7 +497,7 @@ void DBUpdater<T>::ApplyFile(DatabaseWorkerPool<T>& pool, std::string const& hos
     if (!database.empty())
         args.emplace_back(database);
 
-    // Invokes a mysql process which doesn't leak credentials to logs
+    // Keep SQL diagnostics visible and the password out of the child process arguments.
     int32 const ret = Trinity::StartProcess(DBUpdaterUtil::GetCorrectedMySQLExecutable(), std::move(args),
                                  "sql.updates", "", true);
 
