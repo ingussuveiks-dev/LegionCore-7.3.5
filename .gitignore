@@ -31,5 +31,6 @@ __pycache__/
 sql/base/LegionCore_full_735.26972_2024_10_23/LegionCore_hotfixes_735.26972_2024_10_23.sql
 sql/base/LegionCore_full_735.26972_2024_10_23/LegionCore_world_735.26972_2024_10_23.sql
 
-# Local administrator reference; intentionally never committed.
+# Local workspace instructions and administrator reference.
+/AGENTS.md
 /GM_COMMANDS_LOCAL.md
