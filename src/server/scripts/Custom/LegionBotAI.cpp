@@ -462,13 +462,28 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
 
     std::map<ObjectGuid, LegionBotSettings> g_legionBotSettings;
 
-    void EnsureLegionBotSettingsTable()
+    std::set<std::string> ReadLegionBotSettingsColumns()
     {
-        static bool created = false;
-        if (created)
-            return;
-        created = true;
-        // DirectExecute = synchronous: the table must exist before the first SELECT below
+        std::set<std::string> columns;
+        if (QueryResult result = CharacterDatabase.Query(
+                "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'character_legionbot_settings'"))
+        {
+            do
+                columns.insert(result->Fetch()[0].GetString());
+            while (result->NextRow());
+        }
+        return columns;
+    }
+
+    bool EnsureLegionBotSettingsTable()
+    {
+        static std::mutex schemaMutex;
+        static bool ready = false;
+        std::lock_guard<std::mutex> lock(schemaMutex);
+        if (ready)
+            return true;
+
         CharacterDatabase.DirectExecute(
             "CREATE TABLE IF NOT EXISTS `character_legionbot_settings` ("
             "`guid` INT UNSIGNED NOT NULL,"
@@ -478,25 +493,41 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
             "`assist_mode` TINYINT UNSIGNED NOT NULL DEFAULT 0,"
             "`hold_position` TINYINT UNSIGNED NOT NULL DEFAULT 0,"
             "PRIMARY KEY (`guid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8");
-        // Upgrade existing installs (columns added after the table was first created)
-        CharacterDatabase.DirectExecute(
-            "ALTER TABLE `character_legionbot_settings` ADD COLUMN IF NOT EXISTS "
-            "`player_tank` TINYINT UNSIGNED NOT NULL DEFAULT 0");
-        CharacterDatabase.DirectExecute(
-            "ALTER TABLE `character_legionbot_settings` ADD COLUMN IF NOT EXISTS "
-            "`assist_mode` TINYINT UNSIGNED NOT NULL DEFAULT 0");
-        CharacterDatabase.DirectExecute(
-            "ALTER TABLE `character_legionbot_settings` ADD COLUMN IF NOT EXISTS "
-            "`hold_position` TINYINT UNSIGNED NOT NULL DEFAULT 0");
+        std::set<std::string> columns = ReadLegionBotSettingsColumns();
+        if (!columns.count("guid") || !columns.count("level_mode") || !columns.count("fixed_level"))
+        {
+            TC_LOG_ERROR("sql.sql", "Legion bot settings table is missing its base columns.");
+            return false;
+        }
+
+        // MySQL does not accept ADD COLUMN IF NOT EXISTS. Check metadata before
+        // upgrading older tables and confirm the result before loading settings.
+        bool upgraded = false;
+        for (char const* column : { "player_tank", "assist_mode", "hold_position" })
+        {
+            if (columns.count(column))
+                continue;
+
+            CharacterDatabase.DirectPExecute(
+                "ALTER TABLE `character_legionbot_settings` ADD COLUMN `%s` TINYINT UNSIGNED NOT NULL DEFAULT 0", column);
+            upgraded = true;
+        }
+
+        if (upgraded)
+            columns = ReadLegionBotSettingsColumns();
+
+        ready = columns.count("player_tank") && columns.count("assist_mode") && columns.count("hold_position");
+        if (!ready)
+            TC_LOG_ERROR("sql.sql", "Legion bot settings table upgrade did not provide all required columns.");
+        return ready;
     }
 
     LegionBotSettings& GetLegionBotSettings(Player* owner)
     {
         LegionBotSettings& s = g_legionBotSettings[owner->GetGUID()];
-        if (!s.loaded)
+        if (!s.loaded && EnsureLegionBotSettingsTable())
         {
             s.loaded = true;
-            EnsureLegionBotSettingsTable();
             if (QueryResult r = CharacterDatabase.PQuery(
                     "SELECT level_mode, fixed_level, player_tank, assist_mode, hold_position FROM character_legionbot_settings WHERE guid = %u",
                     owner->GetGUID().GetCounter()))
@@ -518,14 +549,23 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         return s;
     }
 
-    void SaveLegionBotSettings(Player* owner)
+    void SaveLegionBotSettings(Player* owner, LegionBotSettings const& settings)
     {
-        LegionBotSettings const& s = GetLegionBotSettings(owner);
-        EnsureLegionBotSettingsTable();
         CharacterDatabase.PExecute(
             "INSERT INTO character_legionbot_settings (guid, level_mode, fixed_level, player_tank, assist_mode, hold_position) VALUES (%u, %u, %u, %u, %u, %u) "
             "ON DUPLICATE KEY UPDATE level_mode = VALUES(level_mode), fixed_level = VALUES(fixed_level), player_tank = VALUES(player_tank), assist_mode = VALUES(assist_mode), hold_position = VALUES(hold_position)",
-            owner->GetGUID().GetCounter(), uint32(s.levelMode), uint32(s.fixedLevel), uint32(s.playerTank ? 1 : 0), uint32(s.assistMode), uint32(s.holdPosition ? 1 : 0));
+            owner->GetGUID().GetCounter(), uint32(settings.levelMode), uint32(settings.fixedLevel), uint32(settings.playerTank ? 1 : 0),
+            uint32(settings.assistMode), uint32(settings.holdPosition ? 1 : 0));
+    }
+
+    bool CanChangeLegionBotSettings(LegionBotSettings const& settings, ChatHandler& handler)
+    {
+        if (settings.loaded)
+            return true;
+
+        handler.SendSysMessage("LegionBot: settings are unavailable. Try again after the database issue is resolved.");
+        handler.SetSentErrorMessage(true);
+        return false;
     }
 
     uint8 GetLegionBotTargetLevel(Player* owner)
@@ -1390,18 +1430,20 @@ void LegionBot_LevelCommand(Player* owner, std::string const& arg, ChatHandler* 
         return;
 
     LegionBotSettings& s = GetLegionBotSettings(owner);
+    if (!CanChangeLegionBotSettings(s, *handler))
+        return;
     uint8 const maxLevel = uint8(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
 
     if (arg == "sync")
     {
         s.levelMode = LB_LEVEL_SYNC;
-        SaveLegionBotSettings(owner);
+        SaveLegionBotSettings(owner, s);
         handler->PSendSysMessage("|cff33ff99LegionBot:|r level mode = |cffffff00sync|r (bots follow your level, you are %u).", owner->getLevel());
     }
     else if (arg == "max")
     {
         s.levelMode = LB_LEVEL_MAX;
-        SaveLegionBotSettings(owner);
+        SaveLegionBotSettings(owner, s);
         handler->PSendSysMessage("|cff33ff99LegionBot:|r level mode = |cffffff00max|r (bots set to %u).", maxLevel);
     }
     else if (!arg.empty())
@@ -1415,7 +1457,7 @@ void LegionBot_LevelCommand(Player* owner, std::string const& arg, ChatHandler* 
         }
         s.levelMode = LB_LEVEL_FIXED;
         s.fixedLevel = uint8(requested);
-        SaveLegionBotSettings(owner);
+        SaveLegionBotSettings(owner, s);
         handler->PSendSysMessage("|cff33ff99LegionBot:|r level mode = |cffffff00fixed %u|r.", requested);
     }
     else
@@ -1467,17 +1509,19 @@ void LegionBot_TankCommand(Player* owner, std::string const& arg, ChatHandler* h
         return;
 
     LegionBotSettings& s = GetLegionBotSettings(owner);
+    if (!CanChangeLegionBotSettings(s, *handler))
+        return;
 
     if (arg == "me" || arg == "player")
     {
         s.playerTank = true;
-        SaveLegionBotSettings(owner);
+        SaveLegionBotSettings(owner, s);
         handler->PSendSysMessage("|cff33ff99LegionBot:|r tank mode = |cffffff00you|r - the bots will not taunt or boost threat. You hold aggro.");
     }
     else if (arg == "bot")
     {
         s.playerTank = false;
-        SaveLegionBotSettings(owner);
+        SaveLegionBotSettings(owner, s);
         handler->PSendSysMessage("|cff33ff99LegionBot:|r tank mode = |cffffff00bot|r - the tank bot holds aggro (default).");
     }
     else
@@ -1492,23 +1536,25 @@ void LegionBot_AssistCommand(Player* owner, std::string const& arg, ChatHandler*
         return;
 
     LegionBotSettings& s = GetLegionBotSettings(owner);
+    if (!CanChangeLegionBotSettings(s, *handler))
+        return;
 
     if (arg == "full")
     {
         s.assistMode = LB_ASSIST_FULL;
-        SaveLegionBotSettings(owner);
+        SaveLegionBotSettings(owner, s);
         handler->PSendSysMessage("|cff33ff99LegionBot:|r assist = |cffffff00full|r - bots defend anyone in the team against active attackers.");
     }
     else if (arg == "defend")
     {
         s.assistMode = LB_ASSIST_DEFEND;
-        SaveLegionBotSettings(owner);
+        SaveLegionBotSettings(owner, s);
         handler->PSendSysMessage("|cff33ff99LegionBot:|r assist = |cffffff00defend|r - bots defend you and themselves against active attackers.");
     }
     else if (arg == "chill")
     {
         s.assistMode = LB_ASSIST_CHILL;
-        SaveLegionBotSettings(owner);
+        SaveLegionBotSettings(owner, s);
         handler->PSendSysMessage("|cff33ff99LegionBot:|r assist = |cffffff00chill|r - bots never start fights (follow, heal, buff only - they still fight back if attacked).");
     }
     else
@@ -1523,17 +1569,19 @@ void LegionBot_FollowCommand(Player* owner, std::string const& arg, ChatHandler*
         return;
 
     LegionBotSettings& s = GetLegionBotSettings(owner);
+    if (!CanChangeLegionBotSettings(s, *handler))
+        return;
 
     if (arg == "stay")
     {
         s.holdPosition = true;
-        SaveLegionBotSettings(owner);
+        SaveLegionBotSettings(owner, s);
         handler->PSendSysMessage("|cff33ff99LegionBot:|r bots will |cffffff00stay|r where they are (.lbot follow to resume).");
     }
     else
     {
         s.holdPosition = false;
-        SaveLegionBotSettings(owner);
+        SaveLegionBotSettings(owner, s);
         handler->PSendSysMessage("|cff33ff99LegionBot:|r bots will |cffffff00follow|r you.");
     }
 }
