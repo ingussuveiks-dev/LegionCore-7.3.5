@@ -35,11 +35,7 @@ EndContentData */
 #include "ScriptedEscortAI.h"
 #include "old_hillsbrad.h"
 
-#define QUEST_ENTRY_HILLSBRAD   10282
-#define QUEST_ENTRY_DIVERSION   10283
-#define QUEST_ENTRY_ESCAPE      10284
 #define QUEST_ENTRY_RETURN      10285
-#define ITEM_ENTRY_BOMBS        25853
 
 #define GOSSIP_HELLO_EROZION1   "I need a pack of Incendiary Bombs."
 #define GOSSIP_HELLO_EROZION2   "[PH] Teleport please, i'm tired."
@@ -56,13 +52,13 @@ public:
     bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action)
     {
         player->PlayerTalkClass->ClearMenus();
-        if (action == GOSSIP_ACTION_INFO_DEF+1)
+        if (action == GOSSIP_ACTION_INFO_DEF+1 && CanReplaceBombs(*player, *creature))
         {
             ItemPosCountVec dest;
-            uint8 msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, ITEM_ENTRY_BOMBS, 1);
+            uint8 msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, OldHillsbrad::IncendiaryBombs, 1);
             if (msg == EQUIP_ERR_OK)
             {
-                 player->StoreNewItem(dest, ITEM_ENTRY_BOMBS, true);
+                 player->StoreNewItem(dest, OldHillsbrad::IncendiaryBombs, true);
             }
             player->SEND_GOSSIP_MENU(9515, creature->GetGUID());
         }
@@ -78,8 +74,7 @@ public:
         if (creature->isQuestGiver())
             player->PrepareQuestMenu(creature->GetGUID());
 
-        InstanceScript* instance = creature->GetInstanceScript();
-        if (instance && instance->GetData(TYPE_BARREL_DIVERSION) != DONE && !player->HasItemCount(ITEM_ENTRY_BOMBS))
+        if (CanReplaceBombs(*player, *creature))
             player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_HELLO_EROZION1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
 
         if (player->GetQuestStatus(QUEST_ENTRY_RETURN) == QUEST_STATUS_COMPLETE)
@@ -90,6 +85,17 @@ public:
         return true;
     }
 
+private:
+    static bool CanReplaceBombs(Player const& player, Creature const& erozion)
+    {
+        if (erozion.GetMapId() != OldHillsbrad::MapId || erozion.GetDBTableGUIDLow() != 34815 || !player.IsAlive() ||
+            !erozion.IsWithinDistInMap(&player, INTERACTION_DISTANCE) || !erozion.InSamePhase(&player) ||
+            !OldHillsbrad::CanCarryIncendiaryBombs(player) || player.HasItemCount(OldHillsbrad::IncendiaryBombs))
+            return false;
+
+        InstanceScript* instance = erozion.GetInstanceScript();
+        return instance && instance->GetData(TYPE_BARREL_DIVERSION) != DONE;
+    }
 };
 
 /*######

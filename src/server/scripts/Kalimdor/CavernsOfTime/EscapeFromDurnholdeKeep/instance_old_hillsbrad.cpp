@@ -27,6 +27,7 @@ EndScriptData */
 #include "ScriptedCreature.h"
 #include "InstanceScript.h"
 #include "old_hillsbrad.h"
+#include <bitset>
 
 #define MAX_ENCOUNTER      6
 
@@ -54,7 +55,7 @@ public:
         instance_old_hillsbrad_InstanceMapScript(InstanceMap* map) : InstanceScript(map) {}
 
         uint32 m_auiEncounter[MAX_ENCOUNTER];
-        uint32 mBarrelCount;
+        std::bitset<OldHillsbrad::LodgeCount> mBurnedLodges;
         uint32 mThrallEventCount;
 
         ObjectGuid ThrallGUID;
@@ -66,7 +67,7 @@ public:
             SetHeaders(DataHeader);
             memset(&m_auiEncounter, 0, sizeof(m_auiEncounter));
 
-            mBarrelCount        = 0;
+            mBurnedLodges.reset();
             mThrallEventCount   = 0;
             ThrallGUID.Clear();
             TarethaGUID.Clear();
@@ -132,27 +133,21 @@ public:
 
             switch (type)
             {
-                case TYPE_BARREL_DIVERSION:
+                case DATA_BURNED_LODGES:
                 {
-                    if (data == IN_PROGRESS)
-                    {
-                        if (mBarrelCount >= 5)
-                            return;
+                    if (m_auiEncounter[0] == DONE || data >= mBurnedLodges.size() || mBurnedLodges.test(data))
+                        break;
 
-                        ++mBarrelCount;
-                        DoUpdateWorldState(static_cast<WorldStates>(WORLD_STATE_OH), mBarrelCount);
+                    mBurnedLodges.set(data);
+                    uint32 const burned = uint32(mBurnedLodges.count());
+                    DoUpdateWorldState(static_cast<WorldStates>(WORLD_STATE_OH), burned);
+                    TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: go_barrel_old_hillsbrad count %u", burned);
+                    m_auiEncounter[0] = mBurnedLodges.all() ? DONE : IN_PROGRESS;
+                    if (!mBurnedLodges.all())
+                        break;
 
-                        TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: go_barrel_old_hillsbrad count %u", mBarrelCount);
-
-                        m_auiEncounter[0] = IN_PROGRESS;
-
-                        if (mBarrelCount == 5)
-                        {
-                            UpdateQuestCredit();
-                            player->SummonCreature(DRAKE_ENTRY, 2128.43f, 71.01f, 64.42f, 1.74f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 1800000);
-                            m_auiEncounter[0] = DONE;
-                        }
-                    }
+                    UpdateQuestCredit();
+                    player->SummonCreature(DRAKE_ENTRY, 2128.43f, 71.01f, 64.42f, 1.74f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 1800000);
                     break;
                 }
                 case TYPE_THRALL_EVENT:
@@ -209,6 +204,8 @@ public:
             {
                 case TYPE_BARREL_DIVERSION:
                     return m_auiEncounter[0];
+                case DATA_BURNED_LODGES:
+                    return uint32(mBurnedLodges.to_ulong());
                 case TYPE_THRALL_EVENT:
                     return m_auiEncounter[1];
                 case TYPE_THRALL_PART1:

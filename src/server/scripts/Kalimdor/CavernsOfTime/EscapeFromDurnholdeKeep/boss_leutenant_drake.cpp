@@ -37,16 +37,33 @@ class go_barrel_old_hillsbrad : public GameObjectScript
 public:
     go_barrel_old_hillsbrad() : GameObjectScript("go_barrel_old_hillsbrad") { }
 
-    bool OnGossipHello(Player* /*player*/, GameObject* go)
+    bool OnGossipHello(Player* player, GameObject* go) override
     {
-        if (InstanceScript* instance = go->GetInstanceScript())
+        if (go->GetMapId() != OldHillsbrad::MapId || go->GetEntry() != 182589)
+            return false;
+
+        InstanceScript* instance = go->GetInstanceScript();
+        if (!instance || !player->IsAlive() || !go->IsInWorld() || !go->isSpawned() ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !go->InSamePhase(player) ||
+            go->getLootState() != GO_READY || go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+            !OldHillsbrad::CanCarryIncendiaryBombs(*player) || !player->HasItemCount(OldHillsbrad::IncendiaryBombs) ||
+            instance->GetData(TYPE_BARREL_DIVERSION) == DONE)
+            return true;
+
+        uint32 lodge;
+        switch (go->GetDBTableGUIDLow())
         {
-            if (instance->GetData(TYPE_BARREL_DIVERSION) == DONE)
-                return false;
-
-            instance->SetData(TYPE_BARREL_DIVERSION, IN_PROGRESS);
+            case 13245: lodge = 0; break;
+            case 13246: case 15275: lodge = 1; break;
+            case 13247: lodge = 2; break;
+            case 13266: case 14500: lodge = 3; break;
+            case 13288: case 14499: lodge = 4; break;
+            default: return true;
         }
+        if (instance->GetData(DATA_BURNED_LODGES) & (1u << lodge))
+            return true;
 
+        instance->SetData(DATA_BURNED_LODGES, lodge);
         return false;
     }
 

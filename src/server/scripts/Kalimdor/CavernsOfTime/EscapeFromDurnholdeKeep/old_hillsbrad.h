@@ -19,6 +19,8 @@
 #ifndef DEF_OLD_HILLSBRAD_H
 #define DEF_OLD_HILLSBRAD_H
 
+#include "Player.h"
+
 #define DataHeader "OH"
 
 #define TYPE_BARREL_DIVERSION 1
@@ -30,6 +32,27 @@
 #define DATA_THRALL           7
 #define DATA_TARETHA          8
 #define DATA_EPOCH            9
+#define DATA_BURNED_LODGES    10
 #define WORLD_STATE_OH        2436
+
+namespace OldHillsbrad
+{
+    constexpr uint32 MapId = 560;
+    constexpr uint32 IncendiaryBombs = 25853;
+    constexpr uint32 DiversionQuest = 29598;
+    constexpr uint32 LegacyDiversionQuest = 10283;
+    constexpr uint32 EscapeQuest = 29599;
+    constexpr uint32 LegacyEscapeQuest = 10284;
+    constexpr uint32 LodgeCount = 5;
+
+    inline bool CanCarryIncendiaryBombs(Player const& player)
+    {
+        return player.GetQuestStatus(DiversionQuest) == QUEST_STATUS_INCOMPLETE ||
+            player.GetQuestStatus(LegacyDiversionQuest) == QUEST_STATUS_INCOMPLETE ||
+            player.GetQuestStatus(EscapeQuest) == QUEST_STATUS_INCOMPLETE ||
+            player.GetQuestStatus(LegacyEscapeQuest) == QUEST_STATUS_INCOMPLETE ||
+            player.GetQuestRewardStatus(DiversionQuest) || player.GetQuestRewardStatus(LegacyDiversionQuest);
+    }
+}
 #endif
 
