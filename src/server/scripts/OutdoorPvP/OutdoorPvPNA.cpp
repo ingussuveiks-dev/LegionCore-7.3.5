@@ -23,6 +23,7 @@
 #include "OutdoorPvPMgr.h"
 #include "Packets/WorldStatePackets.h"
 #include "Language.h"
+#include "Map.h"
 #include "World.h"
 
 OutdoorPvPNA::OutdoorPvPNA(): m_obj{nullptr}
@@ -538,6 +539,22 @@ int32 OPvPCapturePointNA::HandleOpenGo(Player* player, ObjectGuid guid)
 
 bool OPvPCapturePointNA::Update(uint32 diff)
 {
+    // Halaa's dynamically registered banner may enter a grid without a
+    // zone-script callback. Follow the actual capture GUID across grid loads.
+    Map* map = m_PvP->GetMap();
+    m_capturePoint = map && m_capturePointGUID ? map->GetGameObject(m_capturePointGUID) : nullptr;
+    if (!m_capturePoint)
+    {
+        for (auto& team : m_activePlayers)
+        {
+            PlayerSet players;
+            players.swap(team);
+            for (Player* player : players)
+                HandlePlayerLeave(player);
+        }
+        return false;
+    }
+
     // let the controlling faction advance in phase
     bool capturable = false;
     if (m_ControllingFaction == ALLIANCE && m_activePlayers[0].size() > m_activePlayers[1].size())
