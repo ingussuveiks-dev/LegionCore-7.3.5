@@ -113,6 +113,7 @@ enum Actions
     ACTION_GAUNTLET_START   = 5,
     EXIT_VEHICLE            = 7,
     ACTION_SPELL_BOMB       = 8,
+    ACTION_REARM_RIMEFANG   = 9,
 };
 
 #define GUID_HOARFROST 1
@@ -264,10 +265,21 @@ class boss_tyrannus : public CreatureScript
 
             void EnterEvadeMode() override
             {
+                if (me->IsDespawn() || !me->IsAlive())
+                    return;
+
                 BossAI::EnterEvadeMode();
 
                 if (Creature* rimefang = GetRimefang())
-                    rimefang->AI()->EnterEvadeMode();
+                {
+                    auto const* rider = me->ToTempSummon();
+                    if (rider && rider->GetSummonerGUID() == rimefang->GetGUID() &&
+                        instance->GetGuidData(DATA_TYRANNUS) == me->GetGUID() &&
+                        instance->GetBossState(DATA_TYRANNUS) == NOT_STARTED)
+                        rimefang->AI()->DoAction(ACTION_REARM_RIMEFANG);
+                    else
+                        rimefang->AI()->EnterEvadeMode();
+                }
 
                 me->DespawnOrUnsummon();
             }
@@ -421,6 +433,9 @@ class boss_rimefang : public CreatureScript
             
             void Reset() override
             {
+                _events.Reset();
+                _currentWaypoint = 0;
+                _hoarfrostTargetGUID.Clear();
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NOT_SELECTABLE);
                 me->SetReactState(REACT_PASSIVE);
                 me->InterruptSpell(CURRENT_GENERIC_SPELL);
@@ -431,6 +446,13 @@ class boss_rimefang : public CreatureScript
 
             void DoAction(const int32 actionId) override
             {
+                if (actionId == ACTION_REARM_RIMEFANG)
+                {
+                    _restoreRider = true;
+                    EnterEvadeMode();
+                    return;
+                }
+
                 if (actionId == EXIT_VEHICLE)
                 {
                     me->GetVehicleKit()->RemoveAllPassengers();
@@ -445,6 +467,7 @@ class boss_rimefang : public CreatureScript
                 }
                 if (actionId == ACTION_END_COMBAT) 
                 {
+                    _restoreRider = false;
                     EnterEvadeMode();
                     me->GetMotionMaster()->Clear();
                     me->GetMotionMaster()->MovePoint(0,  me->GetPositionX(),me->GetPositionY(), 1645.330f);
@@ -453,6 +476,18 @@ class boss_rimefang : public CreatureScript
                     me->RemoveAllAuras();
                     me->SetVisible(false);
                 }
+            }
+
+            void JustReachedHome() override
+            {
+                BossAI::JustReachedHome();
+                if (!_restoreRider)
+                    return;
+
+                _restoreRider = false;
+                if (me->GetDBTableGUIDLow() == 132759 && instance && instance->GetBossState(DATA_TYRANNUS) == NOT_STARTED)
+                    if (Vehicle* vehicle = me->GetVehicleKit(); vehicle && !vehicle->GetPassenger(0))
+                        vehicle->InstallAllAccessories(false);
             }
 
             void SetGUID(ObjectGuid const& guid, int32 type) override
@@ -502,6 +537,7 @@ class boss_rimefang : public CreatureScript
                 EventMap _events;
                 ObjectGuid _hoarfrostTargetGUID;
                 uint8 _currentWaypoint;
+                bool _restoreRider = false;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
