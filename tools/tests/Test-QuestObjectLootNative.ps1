@@ -60,6 +60,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$ScryersScryer,
       [switch]$PitSaronDeliverance,[switch]$PitSaronDeliveranceBaseline,
       [switch]$QuenchingTheBlade,
+      [switch]$EmeraldAcorns,[switch]$EmeraldAcornsBaseline,[switch]$EmeraldAcornsPortalBaseline,
       [switch]$ArathiAssaultQuests,
       [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
       [switch]$TarasTarScraper,[switch]$TarasTarScraperBaseline,
@@ -313,6 +314,9 @@ if($ScryersScryer){++$scopedProbes}
 if($PitSaronDeliverance -or $PitSaronDeliveranceBaseline){++$scopedProbes}
 if($PitSaronDeliverance -and $PitSaronDeliveranceBaseline){throw 'Select one Pit of Saron route'}
 if($QuenchingTheBlade){++$scopedProbes}
+if($EmeraldAcorns){++$scopedProbes}
+if($EmeraldAcornsBaseline){++$scopedProbes}
+if($EmeraldAcornsPortalBaseline){++$scopedProbes}
 if($ZethGorBurn -and $ZethGorBurnBaseline){throw 'Select the original or repaired Zeth Gor route'}
 if($DetaCuller -and $DetaCullerBaseline){throw 'Select the original or repaired Culler route'}
 if($ArathiAssaultQuests){++$scopedProbes}
@@ -1417,6 +1421,11 @@ if($QuenchingTheBlade){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
+if($EmeraldAcorns -or $EmeraldAcornsBaseline -or $EmeraldAcornsPortalBaseline){
+ $probeSource = "$PSScriptRoot/EmeraldAcornsNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
 if($UnGoroBadlandsCollections -or $UnGoroBadlandsCollectionsBaseline){
  $probeSource = "$PSScriptRoot/UnGoroBadlandsCollectionsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeUnGoroBadlandsCollections.inc",$query+' " WHERE ID IN(24701,24865,27825,27879) ORDER BY ID"')
@@ -2336,6 +2345,8 @@ if($StormPeaksDrakkensrydBaseline){$config+="`r`nNativeStormPeaksDrakkensryd.Ori
 if($StormPeaksHodirHelm){$config+="`r`nNativeStormPeaksHodir.Helm = 1"}
 if($StormPeaksHodirMaterials -or $StormPeaksHodirMaterialsBaseline){$config+="`r`nNativeStormPeaksHodir.Materials = 1"}
 if($StormPeaksHodirMaterialsBaseline){$config+="`r`nNativeStormPeaksHodir.MaterialsBaseline = 1"}
+if($EmeraldAcornsBaseline){$config+="`r`nNativeEmeraldAcorn.Baseline = 1"}
+if($EmeraldAcornsPortalBaseline){$config+="`r`nNativeEmeraldAcorn.PortalBaseline = 1"}
 if($KingOfTheMountain -or $KingOfTheMountainBaseline){$config+="`r`nNativeKingOfMountain.Test = 1"}
 if($KingOfTheMountainBaseline){$config+="`r`nNativeKingOfMountain.Original = 1"}
 if($LegionObelisksBaseline){$config+="`r`nNativeLegionObelisks.Original = 1"}
