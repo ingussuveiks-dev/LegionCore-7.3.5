@@ -39,6 +39,10 @@ EndContentData */
 #include "ScriptedEscortAI.h"
 #include "Group.h"
 #include "ScriptSystem.h"
+#include "GameObject.h"
+#include "ConditionMgr.h"
+#include "ObjectAccessor.h"
+#include "SmartScriptMgr.h"
 
 /*######
 ## mob_unkor_the_ruthless
@@ -696,8 +700,394 @@ public:
     };
 };
 
+namespace
+{
+constexpr uint32 SoulCannonQuest = 11089;
+constexpr uint32 SarthisPath = 23093;
+constexpr uint32 SarthisFetish = 40164;
+constexpr uint32 ArcaneElemental = 23100;
+
+struct SarthisWave
+{
+    uint32 Point;
+    uint32 Spell;
+    uint32 Entry;
+    uint8 Text;
+    uint32 Trigger;
+    uint32 Visual;
+    uint32 Essence;
+    uint32 MinionSpawn;
+};
+
+constexpr SarthisWave SarthisWaves[] =
+{
+    {9, 40129, 23096, 2, 5810, 40136, 40156, 42350},
+    {12, 40130, 23097, 4, 5808, 40141, 40187, 42351},
+    {21, 40132, 23098, 5, 480399, 40147, 40189, 42352},
+    {27, 40133, 23099, 6, 5800, 40148, 40190, 42353},
+    {47, 40134, ArcaneElemental, 7, 5809, 0, 0, 0}
+};
+
+class condition_sarthis_minion : public ConditionScript
+{
+public:
+    condition_sarthis_minion() : ConditionScript("condition_sarthis_minion") { }
+
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo& info) override
+    {
+        Creature const* minion = info.mConditionTargets[0] ? info.mConditionTargets[0]->ToCreature() : nullptr;
+        if (!minion || minion->GetMapId() != 530 || minion->GetEntry() != 23094)
+            return false;
+
+        for (SarthisWave const& wave : SarthisWaves)
+            if (condition->SourceEntry == int32(wave.Essence))
+                return minion->GetDBTableGUIDLow() == wave.MinionSpawn;
+        return false;
+    }
+};
+
+class npc_sar_this_ritual : public CreatureScript
+{
+public:
+    npc_sar_this_ritual() : CreatureScript("npc_sar_this_ritual") { }
+
+    struct RitualAI : ScriptedAI
+    {
+        explicit RitualAI(Creature* creature) : ScriptedAI(creature) { }
+
+        void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+        {
+            if (_owner || _returning || !player || !player->IsAlive() || me->GetMapId() != 530 ||
+                me->GetDBTableGUIDLow() != 42349 || menu != 8725 || option != 0 ||
+                player->GetQuestStatus(SoulCannonQuest) != QUEST_STATUS_INCOMPLETE ||
+                !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !me->IsWithinLOSInMap(player))
+                return;
+
+            WPPath const* path = sSmartWaypointMgr->GetPath(SarthisPath);
+            auto attempt = player->GetQuestCancellationReceipt(SoulCannonQuest);
+            if (!path || path->size() != 48 || !attempt)
+                return;
+
+            player->CLOSE_GOSSIP_MENU();
+            _owner = player->GetGUID();
+            _attempt = attempt;
+            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+            me->SetWalk(true);
+            Talk(0, player->GetGUID());
+            MoveTo(1);
+        }
+
+        void MovementInform(uint32 type, uint32 point) override
+        {
+            if (type != POINT_MOTION_TYPE || !_owner || point != _point || _wait != Wait::Moving)
+                return;
+
+            if (point == 48)
+            {
+                _wait = Wait::FinalDeath;
+                if (!_summon)
+                    Finish();
+                return;
+            }
+
+            if (point == 6)
+            {
+                Talk(1);
+                _wait = Wait::Fetish;
+                _timer = 2000;
+                return;
+            }
+
+            for (SarthisWave const& wave : SarthisWaves)
+            {
+                if (wave.Point != point)
+                    continue;
+
+                _wave = &wave;
+                _wait = Wait::Summon;
+                _timer = 60000;
+                _visualTimer = wave.Visual ? 3000 : 0;
+                Talk(wave.Text);
+                if (me->CastSpell(me, wave.Spell, false) != SPELL_CAST_OK)
+                    Finish();
+                return;
+            }
+
+            _wait = Wait::Resume;
+            _timer = 1;
+        }
+
+        void JustSummoned(Creature* summon) override
+        {
+            if (!_wave || _wait != Wait::Summon || _summon || summon->GetEntry() != _wave->Entry)
+            {
+                for (SarthisWave const& wave : SarthisWaves)
+                    if (summon->GetEntry() == wave.Entry)
+                    {
+                        summon->DespawnOrUnsummon();
+                        break;
+                    }
+                return;
+            }
+
+            Player* owner = Owner();
+            if (!owner)
+            {
+                summon->DespawnOrUnsummon();
+                Finish();
+                return;
+            }
+
+            _summon = summon->GetGUID();
+            summon->setFaction(14);
+            if (summon->GetEntry() == ArcaneElemental)
+            {
+                summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+                summon->SetReactState(REACT_PASSIVE);
+                summon->CastSpell(summon, 34166, true);
+                RemoveFetish();
+                summon->AI()->Talk(0);
+                _wait = Wait::ArcaneDialogue;
+                _timer = 4000;
+                return;
+            }
+
+            _wait = Wait::WaveDeath;
+            summon->AI()->AttackStart(owner);
+        }
+
+        void SummonedCreatureDies(Creature* summon, Unit* killer) override
+        {
+            if (!_wave || summon->GetGUID() != _summon)
+                return;
+
+            _summon.Clear();
+            Player* owner = Owner();
+            Player* credited = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            if (!owner || !credited || (credited != owner && !credited->IsInSameGroupWith(owner)))
+            {
+                Finish();
+                return;
+            }
+
+            if (_wave->Entry == ArcaneElemental)
+            {
+                if (_wait == Wait::FinalDeath)
+                    Finish();
+                return;
+            }
+
+            SpellCastResult const essence = summon->CastSpell(summon, _wave->Essence, true);
+            TC_LOG_DEBUG("spells", "Sar'this ritual: acolyte %u cast essence %u with result %u", summon->GetEntry(), _wave->Essence, uint32(essence));
+            _involvedMinions.push_back(ObjectGuid::Create<HighGuid::Creature>(530, 23094, _wave->MinionSpawn));
+            me->CastStop();
+            me->RemoveAurasDueToSpell(_wave->Spell);
+            _wave = nullptr;
+            _visualTimer = 0;
+            Talk(3, owner->GetGUID());
+            _wait = Wait::Resume;
+            _timer = 2000;
+        }
+
+        void SummonedCreatureDespawn(Creature* summon) override
+        {
+            if (summon->GetGUID() == _summon)
+            {
+                _summon.Clear();
+                Finish();
+            }
+        }
+
+        void JustReachedHome() override
+        {
+            if (!_returning)
+                return;
+
+            _returning = false;
+            me->SetCanFly(false);
+            me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        }
+
+        void Reset() override
+        {
+            if (_owner)
+                Finish();
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            if (!_owner)
+                return;
+
+            Player* owner = Owner();
+            if (!owner)
+            {
+                Finish();
+                return;
+            }
+
+            if (_visualTimer)
+            {
+                if (_visualTimer <= diff)
+                {
+                    _visualTimer = 0;
+                    if (Creature* trigger = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(530, 23102, _wave->Trigger));
+                        trigger && trigger->IsWithinDistInMap(me, 32.0f))
+                        trigger->CastSpell(trigger, _wave->Visual, true);
+                }
+                else
+                    _visualTimer -= diff;
+            }
+
+            if (_timer > diff)
+            {
+                _timer -= diff;
+                return;
+            }
+
+            switch (_wait)
+            {
+                case Wait::Fetish:
+                    if (me->CastSpell(me, SarthisFetish, false) != SPELL_CAST_OK)
+                        Finish();
+                    else
+                    {
+                        _wait = Wait::FetishArrival;
+                        _timer = 5000;
+                    }
+                    break;
+                case Wait::FetishArrival:
+                    if (GameObject* fetish = me->FindNearestGameObject(185856, 20.0f);
+                        fetish && fetish->GetSpellId() == SarthisFetish && fetish->GetSummonerGUID() == me->GetGUID())
+                    {
+                        _fetish = fetish->GetGUID();
+                        MoveTo(_point + 1);
+                    }
+                    else
+                        Finish();
+                    break;
+                case Wait::Resume:
+                    MoveTo(_point + 1);
+                    break;
+                case Wait::ArcaneDialogue:
+                    if (Creature* arcane = me->GetMap()->GetCreature(_summon))
+                    {
+                        arcane->CastSpell(me, 35519, true);
+                        Talk(8);
+                        _wait = Wait::ArcaneCombat;
+                        _timer = 4000;
+                    }
+                    else
+                        Finish();
+                    break;
+                case Wait::ArcaneCombat:
+                    if (Creature* arcane = me->GetMap()->GetCreature(_summon))
+                    {
+                        arcane->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+                        arcane->SetReactState(REACT_AGGRESSIVE);
+                        arcane->AI()->AttackStart(owner);
+                        me->SetCanFly(true);
+                        MoveTo(48);
+                    }
+                    else
+                        Finish();
+                    break;
+                default:
+                    Finish();
+                    break;
+            }
+        }
+
+    private:
+        enum class Wait { Moving, Resume, Fetish, FetishArrival, Summon, WaveDeath, ArcaneDialogue, ArcaneCombat, FinalDeath };
+
+        Player* Owner() const
+        {
+            Player* player = ObjectAccessor::GetPlayer(*me, _owner);
+            if (!player || !player->IsAlive() || !_attempt || _attempt->load(std::memory_order_acquire) ||
+                player->GetQuestCancellationReceipt(SoulCannonQuest) != _attempt ||
+                player->GetQuestStatus(SoulCannonQuest) != QUEST_STATUS_INCOMPLETE || !me->IsWithinDistInMap(player, 125.0f))
+                return nullptr;
+            return player;
+        }
+
+        void MoveTo(uint32 point)
+        {
+            WPPath const* path = sSmartWaypointMgr->GetPath(SarthisPath);
+            if (!path)
+            {
+                Finish();
+                return;
+            }
+
+            auto const next = path->find(point);
+            if (next == path->end())
+            {
+                Finish();
+                return;
+            }
+
+            _point = point;
+            _wait = Wait::Moving;
+            _timer = point == 48 ? 60000 : 30000;
+            me->GetMotionMaster()->MovePoint(point, next->second->x, next->second->y, next->second->z, point != 48);
+        }
+
+        void Finish()
+        {
+            if (!_owner)
+                return;
+
+            ObjectGuid summon = _summon;
+            _summon.Clear();
+            _owner.Clear();
+            _attempt.reset();
+            _wave = nullptr;
+            _visualTimer = 0;
+            _returning = true;
+            me->CastStop();
+            RemoveFetish();
+            for (ObjectGuid const& guid : _involvedMinions)
+                if (Creature* minion = me->GetMap()->GetCreature(guid); minion && minion->IsAlive())
+                {
+                    minion->CastStop();
+                    minion->GetMotionMaster()->MoveTargetedHome();
+                }
+            _involvedMinions.clear();
+            if (Creature* active = me->GetMap()->GetCreature(summon); active && active->IsAlive())
+                active->DespawnOrUnsummon();
+            me->GetMotionMaster()->MoveTargetedHome();
+        }
+
+        void RemoveFetish()
+        {
+            GameObject* object = _fetish ? me->GetMap()->GetGameObject(_fetish) : me->FindNearestGameObject(185856, 20.0f);
+            if (object && object->GetSpellId() == SarthisFetish && object->GetSummonerGUID() == me->GetGUID())
+                object->Delete();
+            _fetish.Clear();
+        }
+
+        ObjectGuid _owner;
+        ObjectGuid _summon;
+        ObjectGuid _fetish;
+        std::vector<ObjectGuid> _involvedMinions;
+        std::shared_ptr<QuestCancellationReceipt const> _attempt;
+        SarthisWave const* _wave = nullptr;
+        Wait _wait = Wait::Resume;
+        uint32 _point = 0;
+        uint32 _timer = 0;
+        uint32 _visualTimer = 0;
+        bool _returning = false;
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override { return new RitualAI(creature); }
+};
+}
+
 void AddSC_terokkar_forest()
 {
+    new npc_sar_this_ritual();
+    new condition_sarthis_minion();
     new mob_unkor_the_ruthless();
     new mob_infested_root_walker();
     new mob_rotting_forest_rager();

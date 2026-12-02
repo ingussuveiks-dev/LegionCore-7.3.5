@@ -8,14 +8,18 @@
 #include "NPCPackets.h"
 #include "PhaseMgr.h"
 #include "PoolMgr.h"
+#include "ScriptsData.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
 #include "WaypointManager.h"
 
 void AddSC_storm_peaks();
 void AddSC_quest_spell_scripts();
+void AddSC_terokkar_forest();
 struct DrakkensrydMoveQueueTag { using Type = void (Map::*)(); friend Type Access(DrakkensrydMoveQueueTag); };
 template struct FixtureAccess<DrakkensrydMoveQueueTag, &Map::MoveAllCreaturesInMoveList>;
+struct SarthisScriptQueueTag { using Type = void (Map::*)(); friend Type Access(SarthisScriptQueueTag); };
+template struct FixtureAccess<SarthisScriptQueueTag, &Map::ScriptsProcess>;
 struct DrakkensrydGroupGuidTag { using Type = ObjectGuid Group::*; friend Type Access(DrakkensrydGroupGuidTag); };
 template struct FixtureAccess<DrakkensrydGroupGuidTag, &Group::m_guid>;
 
@@ -1408,6 +1412,207 @@ void CheckFrenzyheartDaily(uint32 quest, Races race)
     std::cout << "PASS " << quest << " active rotation, original supplies, real kills with pet credit, reputation switch and Jakjek reward\n";
 }
 
+void LoadSarthisRitual()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(11013,11084,11089,11090,30052)", table, table).c_str());
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(11013,11084,11090)");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0 WHERE ID IN(11013,11084,11090)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(11013,11084,11089,11090,30052)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=530 "
+        "AND guid IN(7611,42349,42350,42351,42352,42353,5800,5808,5809,5810,480399)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(11089,11090)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(11089,11090)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon AS SELECT * FROM legion_world.creature_template_addon WHERE entry IN(23093,23094,23100,23102,23427)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(23093,23100)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup=8725 "
+        "OR SourceTypeOrReferenceId=13 AND SourceEntry IN(40156,40187,40189,40190)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid=23094 AND source_type=0");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID=8725");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=8725");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text WHERE ID=11030");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints AS SELECT * FROM legion_world.waypoints WHERE entry=23093");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE event_scripts AS SELECT * FROM legion_world.event_scripts WHERE id BETWEEN 14856 AND 14860");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id=40164");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=40214 AND area=3966");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=40214");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=23100 AND Item=32822");
+    WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Item=32822");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sObjectMgr->LoadCreatureTemplateAddons();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sCreatureTextMgr->LoadCreatureTexts();
+    sSpellMgr->LoadSpellTargetPositions();
+    sSpellMgr->LoadSpellAreas();
+    sSpellMgr->LoadSpellLinked();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sScriptDataStore->LoadEventScripts();
+    sObjectMgr->LoadNPCText();
+    sGossipDataStore->LoadGossipMenu();
+    sGossipDataStore->LoadGossipMenuItems();
+    sConditionMgr->LoadConditions();
+    sSmartWaypointMgr->LoadFromDB();
+    sSmartScriptMgr->LoadSmartAIFromDB();
+    Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() == 1, "The genuine Flawless Arcane Essence loot must load");
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_terokkar_forest();
+    sScriptMgr->SwapScriptContext(true);
+}
+
+void CheckSarthisRitual()
+{
+    constexpr uint32 Quest = 11089, Essence = 32822;
+    Map map(530, 300, 0, DIFFICULTY_NONE);
+    auto& balthas = PlacedCreature(map, 23427, 7611);
+    auto& sarthis = PlacedCreature(map, 23093, 42349);
+    for (uint32 trigger : {5800u, 5808u, 5809u, 5810u, 480399u})
+        PlacedCreature(map, 23102, trigger);
+    std::array<Creature*, 4> minions{};
+    for (unsigned index = 0; index < minions.size(); ++index)
+        minions[index] = &PlacedCreature(map, 23094, 42350 + index);
+    LootPlayer player(Session(), map, 110, sarthis.GetPosition());
+    InitializePlayer(player, RACE_ORC);
+    player.SetLevel(70);
+
+    auto offer = [&]()
+    {
+        WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+        hello.Unit = sarthis.GetGUID();
+        player.GetSession()->HandleGossipHelloOpcode(hello);
+        return player.PlayerTalkClass->GetGossipMenu().GetItem(0) != nullptr;
+    };
+    Require(!offer(), "Sar'this must hide the ritual before genuine Balthas acceptance");
+    player.SetRewardedQuest(11013);
+    player.SetRewardedQuest(11084);
+    MovePlayer(player, balthas);
+    Require(player.HasAura(40214) && player.HasAura(40216) && player.CanInteractWithQuestGiver(&balthas),
+        "The existing Netherwing Ledge disguise must allow interaction with the original Dragonmaw contact");
+    Accept(player, balthas, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_NONE, "Balthas must retain the original Netherwing reputation requirement");
+    player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(1015), 9000);
+    Accept(player, balthas, Quest);
+    auto const* quest = sQuestDataStore->GetQuestTemplate(Quest);
+    auto const* faction = sFactionTemplateStore.LookupEntry(balthas.getFaction());
+    std::cout << "CASE Balthas interaction=" << player.CanInteractWithQuestGiver(&balthas) << " hostile=" << balthas.IsHostileTo(&player)
+        << " faction=" << (faction ? unsigned(faction->Faction) : 0) << " rep=" << player.GetReputationMgr().GetReputation(1015)
+        << " take=" << player.CanTakeQuest(quest, false) << " add=" << player.CanAddQuest(quest, false) << std::endl;
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE, "The actual Balthas offer must admit a player who finished the previous quest");
+    for (auto const& [item, count] : {std::pair{23448u, 2u}, std::pair{23784u, 1u}, std::pair{23786u, 1u}})
+        Require(player.AddItem(item, count), "The fixture must hold the real crafted materials");
+
+    auto select = [&]()
+    {
+        MovePlayer(player, sarthis);
+        Require(offer(), "The accepted player must see Sar'this's native menu option");
+        WorldPackets::NPC::GossipSelectOption packet{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+        packet.GossipUnit = sarthis.GetGUID();
+        packet.GossipID = 8725;
+        packet.GossipIndex = 0;
+        player.GetSession()->HandleGossipSelectOption(packet);
+        Require(!sarthis.HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP), "The shared ritual must close while a participant is leading it");
+    };
+
+    auto step = [&]()
+    {
+        GameTime::UpdateGameTimers();
+        (map.*Access(SarthisScriptQueueTag{}))();
+        sarthis.Update(100);
+        for (Creature* minion : minions)
+            minion->Update(100);
+        (map.*Access(DrakkensrydMoveQueueTag{}))();
+        if (player.GetExactDist(&sarthis) > 10.0f)
+            MovePlayer(player, sarthis);
+        Tick(player, 100);
+        map.RemoveAllObjectsInRemoveList();
+    };
+
+    select();
+    Abandon(player, Quest);
+    for (unsigned attempt = 0; attempt < 400 && !sarthis.HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP); ++attempt)
+        step();
+    Require(sarthis.HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP), "Abandoning the accepted attempt must restore the original shared actor");
+    Accept(player, balthas, Quest);
+    select();
+
+    bool fetish = false;
+    for (uint32 entry : {23096u, 23097u, 23098u, 23099u, 23100u})
+    {
+        Creature* target = nullptr;
+        for (unsigned attempt = 0; attempt < 1200 && !target; ++attempt)
+        {
+            step();
+            if (GameObject* object = sarthis.FindNearestGameObject(185856, 30.0f))
+                fetish |= object->GetSpellId() == 40164 && object->GetSummonerGUID() == sarthis.GetGUID();
+            for (ObjectGuid const& guid : *sarthis.GetSummonList(entry))
+                if (Creature* published = map.GetCreature(guid); published && published->IsAlive())
+                    target = published;
+            if (!target)
+                target = sarthis.FindNearestCreature(entry, 55.0f, true);
+            if (target && entry == 23100 && target->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC))
+                target = nullptr;
+            if (!target)
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        std::cout << "CASE Sar'this wave " << entry << " present=" << bool(target) << " position=" << sarthis.GetPositionX()
+            << ',' << sarthis.GetPositionY() << ',' << sarthis.GetPositionZ() << " fetish=" << fetish << std::endl;
+        Require(target && target->ToTempSummon() && target->ToTempSummon()->GetSummonerGUID() == sarthis.GetGUID() && fetish && !player.HasItemCount(Essence),
+            "The authored wave must come from Sar'this and cannot award any unlooted essence");
+        MovePlayer(player, *target);
+        if (entry == 23097 || entry == 23100)
+        {
+            ResearchPet pet(player, map);
+            pet.setFaction(player.getFaction());
+            pet.DealDamage(target, std::max(target->GetHealth(), target->GetHealth(&pet)));
+        }
+        else
+            player.DealDamage(target, std::max(target->GetHealth(), target->GetHealth(&player)));
+        Tick(player, 100);
+        Require(!target->IsAlive(), "Every real scaled ritual elemental must die before the next stage");
+        if (entry != 23100)
+        {
+            Creature* minion = minions[entry - 23096];
+            uint32 const essenceSpell[] = {40156, 40187, 40189, 40190};
+            SpellInfo const* essence = sSpellMgr->GetSpellInfo(essenceSpell[entry - 23096]);
+            for (unsigned elapsed = 0; elapsed < 10000 && minion->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE; elapsed += 100)
+            {
+                target->Update(100);
+                minion->Update(100);
+                (map.*Access(DrakkensrydMoveQueueTag{}))();
+            }
+            std::cout << "CASE Sar'this minion " << minion->GetDBTableGUIDLow() << " distance=" << target->GetExactDist(minion)
+                << " range=" << essence->GetMaxRange(essence->IsPositive()) << " aura=" << minion->HasAura(essence->Id)
+                << " motion=" << int(minion->GetMotionMaster()->GetCurrentMovementGeneratorType()) << std::endl;
+            Require(minion->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE,
+                "A dead acolyte must send the original essence spell to its matching Sar'this minion");
+        }
+        if (entry == 23100)
+        {
+            player.SendLoot(target->GetGUID(), LOOT_CORPSE);
+            Loot& loot = target->IsPersonal() ? player.personalLoot[target->GetGUID()] : target->loot;
+            Require(TakeHodirLoot(player, loot, Essence), "The actual Flawless Arcane Elemental corpse must hold the quest essence");
+            player.GetSession()->DoLootRelease(target->GetGUID());
+        }
+    }
+    Reward(player, balthas, Quest);
+    Require(!player.HasItemCount(Essence) && balthas.hasQuest(11090), "Balthas must consume the actual essence and retain the original next quest");
+    std::cout << "PASS Sar'this acceptance, abandonment/retry, fetish, four player/pet wave deaths, real boss loot and Balthas reward\n";
+}
+
 void LoadHodirsHelm()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -1804,8 +2009,10 @@ int main(int argc, char** argv)
         Require(!CharacterDatabase.Open(), "Private character pool failed to open");
         charOpen = true;
         Require(CharacterDatabase.PrepareStatements(), "Private character statements failed");
-        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{StormPeaksMap,{}}});
-        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{StormPeaksMap,{}}});
+        bool const sarthis = sConfigMgr->GetBoolDefault("NativeSarthisRitual.Enabled", false);
+        uint32 const mapId = sarthis ? 530 : StormPeaksMap;
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{mapId,{}}});
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{mapId,{}}});
         HashMapHolder<Player>::SetSize(32);
         HashMapHolder<GameObject>::SetSize(1024);
         GameTime::UpdateGameTimers();
@@ -1837,6 +2044,11 @@ int main(int argc, char** argv)
         {
             LoadFjornsAnvil();
             CheckFjornsAnvil(sConfigMgr->GetBoolDefault("NativeFjornsAnvil.Baseline", false));
+        }
+        else if (sarthis)
+        {
+            LoadSarthisRitual();
+            CheckSarthisRitual();
         }
         else if (sConfigMgr->GetBoolDefault("NativeFrenzyheartDailies.Enabled", false))
         {

@@ -1043,6 +1043,14 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     if (range <= 0.0f && m_spellInfo->Id == 104012 && effIndex == EFFECT_3 && m_caster->GetMapId() == 860)
         range = INTERACTION_DISTANCE;
 
+    // The four original essence recipients stand up to 120 yards from their acolyte spawns.
+    if (effIndex == EFFECT_0 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY && m_caster->GetMapId() == 530 &&
+        (m_spellInfo->Id == 40156 || m_spellInfo->Id == 40187 || m_spellInfo->Id == 40189 || m_spellInfo->Id == 40190))
+        if (TempSummon const* acolyte = m_caster->ToTempSummon(); acolyte && !acolyte->IsAlive() &&
+            acolyte->GetEntry() >= 23096 && acolyte->GetEntry() <= 23099)
+            if (Unit const* summoner = acolyte->GetSummoner(); summoner && summoner->GetEntry() == 23093)
+                range = std::max(range, 125.0f);
+
     ConditionList* condList = m_spellInfo->Effects[effIndex]->ImplicitTargetConditions;
 
     // handle emergency case - try to use other provided targets if no conditions provided

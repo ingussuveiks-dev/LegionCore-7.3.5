@@ -5812,6 +5812,8 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
     {
         ExecuteLogEffectSummonObject(effIndex, pGameObj);
         // Wild objects have no owner and remain clickable by players.
+        if (m_spellInfo->Id == 40164 && gameobject_id == 185856 && m_caster->GetEntry() == 23093 && map->GetId() == 530)
+            pGameObj->SetSummonerGUID(m_caster->GetGUID());
         map->AddToMap(pGameObj);
     }
 
