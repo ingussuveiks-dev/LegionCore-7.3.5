@@ -1,6 +1,7 @@
 #define BOREAN_RESEARCH_NATIVE_SUPPORT_ONLY
 #include "BoreanResearchQuestsNative.cpp"
 
+#include "CreatureTextMgr.h"
 #include "SmartScriptMgr.h"
 #include "SmartAI.h"
 #include "TemporarySummon.h"
@@ -8,6 +9,10 @@
 void AddSC_SmartScripts();
 void AddSC_terokkar_forest();
 void AddSC_quest_spell_scripts();
+void AddSC_shadowmoon_valley();
+
+struct NetherwingMoveQueueTag { using Type = void (Map::*)(); friend Type Access(NetherwingMoveQueueTag); };
+template struct FixtureAccess<NetherwingMoveQueueTag, &Map::MoveAllCreaturesInMoveList>;
 
 namespace
 {
@@ -211,6 +216,301 @@ void CheckBloodForBlood()
     Require(player.GetQuestStatus(Quest) == QUEST_STATUS_REWARDED && !player.HasItemCount(Siphon),
         "Seyla must not issue another Fel Siphon after the same daily reward");
     std::cout << "PASS 11515 Fel Siphon reagent and transformation, four deaths, pet credit and turn-in\n";
+}
+
+void LoadNetherwingFieldRoutes()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        ShadowSixtyTable(table, "ID IN(10804,10811,11019,11020,30052)");
+    ShadowSixtyTable("quest_objectives", "QuestID IN(10804,10811,11019,11020,30052)");
+    ShadowSixtyTable("quest_visual_effect", "ID=251645");
+    ShadowSixtyTable("creature", "map=530 AND (guid IN(22658,31242) OR guid BETWEEN 29145 AND 29161 OR guid BETWEEN 31591 AND 31602)");
+    ShadowSixtyTable("creature_queststarter", "quest IN(10804,11020)");
+    ShadowSixtyTable("creature_questender", "quest IN(10804,11020)");
+    ShadowSixtyTable("conditions", "SourceTypeOrReferenceId=13 AND SourceEntry IN(38439,40468)");
+    ShadowSixtyTable("creature_text", "CreatureID IN(21648,22252)");
+    ShadowSixtyTable("spell_linked_spell", "spell_trigger IN(40214,40468)");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0 WHERE ID IN(10811,11019)");
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(10811,11019)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sSpellMgr->LoadSpellLinked();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_shadowmoon_valley();
+    sScriptMgr->SwapScriptContext(true);
+    sConditionMgr->LoadConditions();
+    if (WorldDatabase.Query("SELECT 1 FROM creature_text LIMIT 1"))
+        sCreatureTextMgr->LoadCreatureTexts();
+}
+
+void PrintNetherwingFieldSpells()
+{
+    for (uint32 id : {31372,31373,32502,32503})
+    {
+        auto* item = sObjectMgr->GetItemTemplate(id);
+        Require(item != nullptr, "Missing a native Netherwing field item");
+        for (auto effect : item->Effects)
+            std::cout << "CASE field item=" << id << " spell=" << effect->SpellID << " charges=" << effect->Charges
+                << " cooldown=" << effect->CoolDownMSec << " category=" << effect->CategoryCoolDownMSec << '\n';
+    }
+    for (uint32 id : {38439,38453,38502,40214,40216,40468,42016})
+    {
+        auto* spell = sSpellMgr->GetSpellInfo(id);
+        Require(spell != nullptr, "Missing a native Netherwing field spell");
+        std::cout << "CASE field spell=" << id << " cast=" << spell->CalcCastTime()
+            << " range=" << spell->GetMaxRange(spell->IsPositive()) << " duration=" << spell->GetDuration()
+            << " cooldown=" << spell->Cooldowns.RecoveryTime << " category=" << spell->Cooldowns.CategoryRecoveryTime << '\n';
+        for (auto effect : spell->Effects)
+            if (effect && effect->IsEffect())
+                std::cout << "CASE field effect=" << uint32(effect->EffectIndex) << " type=" << effect->Effect << " aura=" << effect->ApplyAuraName
+                    << " targets=" << effect->TargetA.GetTarget() << "," << effect->TargetB.GetTarget()
+                    << " misc=" << effect->MiscValue << "," << effect->MiscValueB << " trigger=" << effect->TriggerSpell << '\n';
+    }
+}
+
+void WaitForFieldSpell(LootPlayer& player, SpellInfo const* spell)
+{
+    for (uint32 wait = 0; (player.HasSpellCooldown(spell->Id) || player.GetGlobalCooldownMgr().HasGlobalCooldown(spell)) && wait < 70000; wait += 100)
+    {
+        Sleep(100);
+        GameTime::UpdateGameTimers();
+        Tick(player, 100);
+    }
+    Require(!player.HasSpellCooldown(spell->Id) && !player.GetGlobalCooldownMgr().HasGlobalCooldown(spell),
+        "The original item cooldown must finish before the next use");
+}
+
+void UseNetherwingFieldItem(LootPlayer& player, uint32 itemId)
+{
+    Item* item = player.GetItemByEntry(itemId);
+    Require(item && !item->GetTemplate()->Effects.empty(), "The real Netherwing item must be in the player's bag");
+    auto* spell = sSpellMgr->GetSpellInfo(item->GetTemplate()->Effects.front()->SpellID);
+    WaitForFieldSpell(player, spell);
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.itemGUID = item->GetGUID();
+    use.bagIndex = item->GetBagSlot();
+    use.slot = item->GetSlot();
+    use.Cast.SpellID = spell->Id;
+    static uint32 castCounter = 1;
+    use.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(1, spell->Id, castCounter++, SPELL_CAST_TYPE_NORMAL);
+    use.Cast.Target.Flags = TARGET_FLAG_UNIT;
+    use.Cast.Target.Unit = player.GetGUID();
+    player.GetSession()->HandleUseItemOpcode(use);
+    Tick(player, spell->CalcCastTime(&player) + 600);
+}
+
+void CheckSlowDeath()
+{
+    constexpr uint32 Quest = 11020, Mutton = 32503, Glands = 32502, CampCredit = 23209, Food = 185893;
+    Map map(HellfireMap, 300, 0, DIFFICULTY_NONE);
+    Creature& giver = PlacedCreature(map, 23141, 22658);
+    std::array<Creature*, 12> peons;
+    for (uint32 i = 0; i < peons.size(); ++i)
+        peons[i] = &PlacedCreature(map, 22252, 31591 + i);
+    LootPlayer player(Session(), map, 11020001, giver.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(70);
+    player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(1015), 3000);
+    player.AddAura(40214, &player);
+    Accept(player, giver, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_NONE, "Yarzill must require the preceding work order");
+    player.SetRewardedQuest(11019);
+    Accept(player, giver, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && player.HasItemCount(Mutton),
+        "Yarzill's original offer must provide his mutton");
+    MovePlayer(player, *peons.front());
+    UseNetherwingFieldItem(player, Mutton);
+    Require(!player.FindNearestGameObject(Food, 15.0f) && player.GetQuestObjectiveData(Quest, CampCredit) == 0,
+        "Mutton cannot poison a camp without a Fel Gland");
+    player.AddItem(Glands, uint32(peons.size()));
+    uint32 poisoned = 0;
+    for (Creature* target : peons)
+    {
+        Require(target->IsAlive(), "A new use must have a living peon");
+        MovePlayer(player, *target);
+        std::list<GameObject*> before;
+        player.GetGameObjectListWithEntryInGrid(before, Food, 20.0f);
+        UseNetherwingFieldItem(player, Mutton);
+        std::list<GameObject*> after;
+        player.GetGameObjectListWithEntryInGrid(after, Food, 20.0f);
+        Require(after.size() == before.size() + 1 && player.GetItemCount(Glands) == peons.size() - poisoned - 1 &&
+            player.GetQuestObjectiveData(Quest, CampCredit) == poisoned,
+            Trinity::StringFormat("Poison cast %u: before=%u after=%u glands=%u credit=%u combat=%u",
+                poisoned + 1, unsigned(before.size()), unsigned(after.size()), player.GetItemCount(Glands),
+                unsigned(player.GetQuestObjectiveData(Quest, CampCredit)), unsigned(player.isInCombat())).c_str());
+
+        for (uint32 elapsed = 0; elapsed < 30000 && player.GetQuestObjectiveData(Quest, CampCredit) == poisoned; elapsed += 100)
+        {
+            for (Creature* actor : peons)
+                actor->Update(100);
+            (map.*Access(NetherwingMoveQueueTag{}))();
+            Tick(player, 100);
+        }
+        ++poisoned;
+        Require(!target->IsAlive() && player.GetQuestObjectiveData(Quest, CampCredit) == poisoned,
+            "Each native peon poisoning must grant one new credit after death");
+    }
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE, "Twelve actual poisonings must complete the original daily");
+    ChooseReward(player, giver, Quest);
+    Require(player.IsQuestDailyRewarded(Quest) && !player.HasItemCount(Mutton), "Yarzill must record the daily and take back the mutton");
+    std::cout << "PASS 11020 disguised admission, original mutton and reagent gating, twelve poisonings and Yarzill turn-in\n";
+}
+
+void CheckKindness()
+{
+    constexpr uint32 Quest = 10804, Carcass = 31372, Giblets = 31373, FeedCredit = 22131, Food = 185155;
+    Map map(HellfireMap, 300, 0, DIFFICULTY_NONE);
+    Creature& giver = PlacedCreature(map, 22113, 31242);
+    LootPlayer player(Session(), map, 10804001, giver.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(67);
+    Accept(player, giver, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE, "Mordenai must offer the original feeding quest");
+    player.AddItem(Giblets, 5);
+    UseNetherwingFieldItem(player, Giblets);
+    Require(player.GetItemCount(Carcass) == 1 && !player.HasItemCount(Giblets),
+        "The original giblets recipe must produce one consumable carcass");
+
+    std::set<ObjectGuid> fed;
+    for (uint32 spawn : {29146,29145,29151,29153,29154,29155,29157,29158})
+    {
+        Creature& drake = PlacedCreature(map, 21648, spawn);
+        Position const above = drake.GetPosition();
+        float const ground = map.GetHeight(above.GetPositionX(), above.GetPositionY(), above.GetPositionZ() + 2.0f, true, 120.0f);
+        Require(ground > INVALID_HEIGHT && above.GetPositionZ() > ground, "The native drake must be flying over usable ground");
+        map.PlayerRelocation(&player, above.GetPositionX(), above.GetPositionY(), ground, above.GetOrientation());
+        player.UpdateZone(3520, 3758);
+        if (!player.HasItemCount(Carcass))
+            player.AddItem(Carcass, 1);
+        UseNetherwingFieldItem(player, Carcass);
+        GameObject* bait = player.FindNearestGameObject(Food, 15.0f);
+        Require(bait && !player.HasItemCount(Carcass) && player.GetQuestObjectiveData(Quest, FeedCredit) == fed.size(),
+            Trinity::StringFormat("Feeding cast at spawn %u: ground=%f food=%u held=%u credit=%u",
+                spawn, ground, unsigned(bool(bait)), player.GetItemCount(Carcass),
+                unsigned(player.GetQuestObjectiveData(Quest, FeedCredit))).c_str());
+        std::list<Creature*> drakes;
+        player.GetCreatureListWithEntryInGrid(drakes, 21648, 110.0f);
+        for (uint32 elapsed = 0; elapsed < 30000 && player.GetQuestObjectiveData(Quest, FeedCredit) == fed.size(); elapsed += 100)
+        {
+            for (Creature* actor : drakes)
+                actor->Update(100);
+            (map.*Access(NetherwingMoveQueueTag{}))();
+            Tick(player, 100);
+        }
+        auto const fedDrake = std::find_if(drakes.begin(), drakes.end(), [&](Creature* actor)
+        {
+            return actor->HasAura(38502) && !fed.count(actor->GetGUID());
+        });
+        Require(fedDrake != drakes.end() && player.GetQuestObjectiveData(Quest, FeedCredit) == fed.size() + 1 &&
+            !player.FindNearestGameObject(Food, 15.0f), "One new drake must reach the placed carcass, eat, and grant one credit");
+        fed.insert((*fedDrake)->GetGUID());
+    }
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE, "Eight genuine feedings must complete the original quest");
+    Reward(player, giver, Quest);
+    std::cout << "PASS 10804 native giblets recipe, eight placed carcasses, drake movement and Mordenai turn-in\n";
+}
+
+void CheckTitaniumPowder()
+{
+    constexpr uint32 Quest = 14103, Ore = 36910, Powder = 46849, Prospect = 31252;
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        ShadowSixtyTable(table, "ID IN(10804,14103,30052)");
+    ShadowSixtyTable("quest_objectives", "QuestID IN(10804,14103,30052)");
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID=10804");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET NextQuestID=0 WHERE ID=10804");
+    ShadowSixtyTable("quest_visual_effect", "ID=251645");
+    ShadowSixtyTable("creature", "map=571 AND guid=44161");
+    ShadowSixtyTable("creature_queststarter", "quest=14103");
+    ShadowSixtyTable("creature_questender", "quest=14103");
+    ShadowSixtyTable("prospecting_loot_template", "Entry=36910");
+    Require(bool(WorldDatabase.Query("SELECT 1 FROM prospecting_loot_template WHERE Item=46849 AND Chance>0")),
+        "The original Titanium Ore prospecting result must include powder");
+    WorldDatabase.DirectExecute("UPDATE prospecting_loot_template SET Chance=100 WHERE Item=46849");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    Require((LootTemplates_Prospecting.*Access(LoadLootTableTag{}))() > 0 && LootTemplates_Prospecting.HaveLootFor(Ore),
+        "The original prospecting loot table must load");
+
+    Map map(571, 300, 0, DIFFICULTY_NONE);
+    Creature& giver = PlacedCreature(map, 28701, 44161);
+    LootPlayer player(Session(), map, 14103001, giver.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(65);
+    Accept(player, giver, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_NONE, "Timothy Jones must require Jewelcrafting");
+    player.SetSkill(SKILL_JEWELCRAFTING, 1, 1, 75);
+    Accept(player, giver, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE, "The original offer accepts a jewelcrafter");
+    player.AddItem(Ore, 5);
+    Item* ore = player.GetItemByEntry(Ore);
+    auto* spell = sSpellMgr->GetSpellInfo(Prospect);
+    Require(ore && spell, "Titanium Ore and the original Prospecting spell must exist");
+    auto prospect = [&](Item* item)
+    {
+        WaitForFieldSpell(player, spell);
+        SpellCastTargets targets;
+        targets.SetItemTarget(item);
+        SpellCastResult const cast = player.CastSpell(targets, spell, nullptr, TRIGGERED_NONE);
+        Tick(player, spell->CalcCastTime(&player) + 600);
+        return cast;
+    };
+    Require(prospect(ore) == SPELL_FAILED_LOW_CASTLEVEL && player.GetItemCount(Ore) == 5 && !player.GetLootGUID(),
+        "The quest offer cannot bypass the actual ore's prospecting skill requirement");
+    player.SetSkill(SKILL_JEWELCRAFTING, 6, 450, 450);
+    for (uint32 batch = 0; batch < 10 && player.GetItemCount(Powder) < 10; ++batch)
+    {
+        if (batch)
+        {
+            player.AddItem(Ore, 5);
+            ore = player.GetItemByEntry(Ore);
+        }
+        Require(ore != nullptr, "The original player ore stack must exist");
+        SpellCastResult const cast = prospect(ore);
+        Require(cast == SPELL_CAST_OK && player.GetLootGUID() == ore->GetGUID() && player.GetItemCount(Ore) == 5,
+            Trinity::StringFormat("Titanium batch %u: cast=%u loot=%u ore=%u skill=%u", batch, unsigned(cast),
+                unsigned(player.GetLootGUID() == ore->GetGUID()), player.GetItemCount(Ore), player.GetSkillValue(SKILL_JEWELCRAFTING)).c_str());
+        Loot& loot = player.personalLoot.at(ore->GetGUID());
+        WorldPackets::Loot::LootResponse response;
+        loot.BuildLootResponse(response, &player, OWNER_PERMISSION);
+        auto slot = std::find_if(response.Items.begin(), response.Items.end(), [](auto const& entry) { return entry.Loot.ItemID == Powder; });
+        Require(slot != response.Items.end(), "Prospecting must generate the original Titanium Powder slot");
+        uint32 const before = player.GetItemCount(Powder);
+        WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+        take.Loot.emplace_back(loot.GetGUID(), slot->LootListID);
+        player.GetSession()->HandleAutostoreLootItemOpcode(take);
+        Require(player.GetItemCount(Powder) > before, "The native prospecting loot slot must store powder");
+        WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+        release.Unit = ore->GetGUID();
+        player.GetSession()->HandleLootRelease(release);
+        Require(!player.HasItemCount(Ore), "Closing the actual prospecting loot consumes five ore");
+    }
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE && player.GetItemCount(Powder) >= 10,
+        "The genuine prospecting powder must complete the original quest");
+    uint32 const beforeReward = player.GetItemCount(Powder);
+    Reward(player, giver, Quest);
+    Require(player.GetItemCount(Powder) == beforeReward - 10, "Timothy Jones must take exactly ten powder");
+    std::cout << "PASS 14103 skill-gated admission, original prospecting loot, five ore per batch and Timothy Jones turn-in\n";
 }
 
 void LoadCullerQuestData()
@@ -602,13 +902,28 @@ int main(int argc, char** argv)
             bool const zeth = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.ZethGorBurn", false);
             bool const taken = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Taken", false);
             bool const blood = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Blood", false);
-            uint32 const mapId = zeth || taken || blood ? HellfireMap : BoreanMap;
+            bool const feeding = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Feeding", false);
+            bool const mutton = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Mutton", false);
+            bool const powder = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Powder", false);
+            uint32 const mapId = powder ? 571 : zeth || taken || blood || feeding || mutton ? HellfireMap : BoreanMap;
             dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{mapId,{}}});
             MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{mapId,{}}});
             HashMapHolder<Player>::SetSize(32);
             HashMapHolder<GameObject>::SetSize(32);
             GameTime::UpdateGameTimers();
-            if (taken || blood)
+            if (powder)
+                CheckTitaniumPowder();
+            else if (feeding || mutton)
+            {
+                LoadGameObjectModelList(argv[2]);
+                LoadNetherwingFieldRoutes();
+                PrintNetherwingFieldSpells();
+                if (feeding)
+                    CheckKindness();
+                else
+                    CheckSlowDeath();
+            }
+            else if (taken || blood)
             {
                 LoadOutlandInteractions(blood);
                 if (blood)
