@@ -6,6 +6,8 @@
 
 #include "black_rook_hold_dungeon.h"
 
+#include <cmath>
+
 enum Says
 {
     SAY_AGGRO                       = 0,
@@ -62,6 +64,39 @@ enum eEvents
     DATA_ACHIEVEMENT
 };
 
+constexpr uint32 POINT_PHASE_GROUND = 1;
+Position const phaseGroundLanding = {3089.76f, 7299.66f, 103.53f, 3.6f};
+
+namespace
+{
+    Position const arenaCenter = {3087.34f, 7296.292f, 103.52f};
+    constexpr float ArenaRadius = 25.5f;
+    constexpr float GateTolerance = 1.25f;
+    constexpr uint32 OutsideArenaTimeout = 1500;
+
+    // Closed arena gates from map 1501. The normals point out of the arena.
+    Position const arenaGates[] =
+    {
+        {3106.22f, 7292.77f, 103.247f, 6.03226f}, // 247399
+        {3076.10f, 7281.13f, 103.247f, 4.07867f}, // 247400
+        {3077.76f, 7313.21f, 103.247f, 2.14536f}  // 247401, inward model orientation reversed
+    };
+
+    bool IsInIllysannaArena(Position const& position)
+    {
+        if (std::abs(position.GetPositionZ() - arenaCenter.GetPositionZ()) > 5.0f ||
+            position.GetExactDist2dSq(arenaCenter) > ArenaRadius * ArenaRadius)
+            return false;
+
+        return std::none_of(std::begin(arenaGates), std::end(arenaGates), [&](Position const& gate)
+        {
+            float const outwardDistance = (position.GetPositionX() - gate.GetPositionX()) * std::cos(gate.GetOrientation()) +
+                (position.GetPositionY() - gate.GetPositionY()) * std::sin(gate.GetOrientation());
+            return outwardDistance > GateTolerance;
+        });
+    }
+}
+
 std::vector<std::pair<uint32, Position>> introSumPos
 {
     {98706, {3104.32f, 7320.2f,  96.0f, 0.91f}},  //Commander Shemdah'sohn
@@ -94,6 +129,7 @@ struct boss_illysanna_ravencrest : public BossAI
     bool phaseTwo = false;
     bool achievement = true;
     uint8 trashDiedCount = 0;
+    uint32 outsideArenaTime = 0;
 
     void Intro()
     {
@@ -133,6 +169,7 @@ struct boss_illysanna_ravencrest : public BossAI
         SetFlyMode(false);
         phaseTwo = false;
         achievement = true;
+        outsideArenaTime = 0;
 
         if (!IsCombatMovementAllowed())
             SetCombatMovement(true);
@@ -144,8 +181,19 @@ struct boss_illysanna_ravencrest : public BossAI
     void EnterCombat(Unit* /*who*/) override
     {
         _EnterCombat();
+        if (instance->GetBossState(DATA_ILLYSANNA) == IN_PROGRESS)
+            TC_LOG_INFO("scripts", "Illysanna entered combat in instance %u", me->GetInstanceId());
         DefaultEvents();
         Talk(SAY_AGGRO);
+    }
+
+    void EnterEvadeMode() override
+    {
+        if (instance->GetBossState(DATA_ILLYSANNA) == IN_PROGRESS && !me->IsInEvadeMode())
+            TC_LOG_INFO("scripts", "Illysanna reset in instance %u at %s, outside arena: %s, airborne: %s",
+                me->GetInstanceId(), me->GetPosition().ToString().c_str(),
+                outsideArenaTime >= OutsideArenaTimeout ? "yes" : "no", phaseTwo ? "yes" : "no");
+        BossAI::EnterEvadeMode();
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -197,13 +245,14 @@ struct boss_illysanna_ravencrest : public BossAI
                 events.RescheduleEvent(EVENT_SUMMON_ADDS, 1000);
                 events.RescheduleEvent(EVENT_EYE_BEAMS, 2000);
             }
-            if (id == 1)
+            if (id == POINT_PHASE_GROUND && phaseTwo && me->isInCombat())
             {
                 SetFlyMode(false);
                 me->SetAnimTier(AnimTier::Ground);
                 me->SetReactState(REACT_AGGRESSIVE, 500);
                 DoCast(me, SPELL_REGEN_POWER, true);
                 phaseTwo = false;
+                TC_LOG_INFO("scripts", "Illysanna landed in instance %u and resumed the ground phase", me->GetInstanceId());
             }
         }
 
@@ -302,8 +351,13 @@ struct boss_illysanna_ravencrest : public BossAI
         if (me->HasUnitState(UNIT_STATE_CASTING))
             return;
 
-        if (!phaseTwo && CheckHomeDistToEvade(diff, 21.0f, 3087.34f, 7296.292f, 103.52f))
+        if (phaseTwo || IsInIllysannaArena(me->GetPosition()))
+            outsideArenaTime = 0;
+        else if ((outsideArenaTime += diff) >= OutsideArenaTimeout)
+        {
+            EnterEvadeMode();
             return;
+        }
 
         if (uint32 eventId = events.ExecuteEvent())
         {
@@ -336,10 +390,18 @@ struct boss_illysanna_ravencrest : public BossAI
                         DoCast(me, SPELL_DARK_RUSH_CHARGE, true);
                     break;
                 case EVENT_SUMMON_ADDS:
+                {
                     if (GetDifficultyID() != DIFFICULTY_LFR && GetDifficultyID() != DIFFICULTY_NORMAL)
-                        me->SummonCreature(NPC_RISEN_ARCANIST, summonsPos[0]);
-                    me->SummonCreature(NPC_SOUL_TORN_VANGUARD, summonsPos[1]);
+                    {
+                        if (Creature* arcanist = me->SummonCreature(NPC_RISEN_ARCANIST, summonsPos[0]))
+                            TC_LOG_INFO("scripts", "Illysanna summoned the Risen Arcanist (%u) in instance %u at %s",
+                                arcanist->GetGUID().GetCounter(), me->GetInstanceId(), arcanist->GetPosition().ToString().c_str());
+                    }
+                    if (Creature* vanguard = me->SummonCreature(NPC_SOUL_TORN_VANGUARD, summonsPos[1]))
+                        TC_LOG_INFO("scripts", "Illysanna summoned the Soul-Torn Vanguard (%u) in instance %u at %s",
+                            vanguard->GetGUID().GetCounter(), me->GetInstanceId(), vanguard->GetPosition().ToString().c_str());
                     break;
+                }
                 case EVENT_EYE_BEAMS:
                 {
                     int8 powerCount = me->GetPower(POWER_ENERGY) - 34;
@@ -365,7 +427,7 @@ struct boss_illysanna_ravencrest : public BossAI
                 case EVENT_PHASE_GROUND:
                     DefaultEvents();
                     DoCast(me, SPELL_FURY_POWER_OVERRIDE, true);
-                    me->GetMotionMaster()->MoveJump(3089.76f, 7299.66f, 103.53f, 25, 15, 1); //HomePos
+                    me->GetMotionMaster()->MoveJump(phaseGroundLanding, 25.0f, 15.0f, POINT_PHASE_GROUND);
                     break;
             }
         }
