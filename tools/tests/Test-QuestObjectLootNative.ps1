@@ -55,6 +55,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DurnholdeEscape,[switch]$DurnholdeEscapeBaseline,
       [switch]$SvalaQuest,
       [switch]$VioletHoldContainment,[switch]$VioletHoldContainmentBaseline,
+      [switch]$ScryersScryer,
       [switch]$ArathiAssaultQuests,
       [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
       [switch]$TarasTarScraper,[switch]$TarasTarScraperBaseline,
@@ -301,6 +302,7 @@ if(@($DurnholdeDiversion,$DurnholdeDiversionBaseline,$DurnholdeEscape,$Durnholde
 if($SvalaQuest){++$scopedProbes}
 if($VioletHoldContainment -or $VioletHoldContainmentBaseline){++$scopedProbes}
 if($VioletHoldContainment -and $VioletHoldContainmentBaseline){throw 'Select one Violet Hold route'}
+if($ScryersScryer){++$scopedProbes}
 if($ZethGorBurn -and $ZethGorBurnBaseline){throw 'Select the original or repaired Zeth Gor route'}
 if($DetaCuller -and $DetaCullerBaseline){throw 'Select the original or repaired Culler route'}
 if($ArathiAssaultQuests){++$scopedProbes}
@@ -1387,6 +1389,11 @@ if($SvalaQuest){
 }
 if($VioletHoldContainment -or $VioletHoldContainmentBaseline){
  $probeSource = "$PSScriptRoot/VioletHoldContainmentNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
+if($ScryersScryer){
+ $probeSource = "$PSScriptRoot/ScryersScryerNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
