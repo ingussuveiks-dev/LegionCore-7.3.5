@@ -6,6 +6,10 @@
 #include "SmartAI.h"
 #include "TemporarySummon.h"
 
+#ifdef NATIVE_ZULUHED_BASELINE
+#include "ZuluhedOriginal.cpp"
+#endif
+
 void AddSC_SmartScripts();
 void AddSC_terokkar_forest();
 void AddSC_quest_spell_scripts();
@@ -293,7 +297,7 @@ void WaitForFieldSpell(LootPlayer& player, SpellInfo const* spell)
         "The original item cooldown must finish before the next use");
 }
 
-void UseNetherwingFieldItem(LootPlayer& player, uint32 itemId)
+void UseNetherwingFieldItem(LootPlayer& player, uint32 itemId, GameObject* target = nullptr)
 {
     Item* item = player.GetItemByEntry(itemId);
     Require(item && !item->GetTemplate()->Effects.empty(), "The real Netherwing item must be in the player's bag");
@@ -306,8 +310,8 @@ void UseNetherwingFieldItem(LootPlayer& player, uint32 itemId)
     use.Cast.SpellID = spell->Id;
     static uint32 castCounter = 1;
     use.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(1, spell->Id, castCounter++, SPELL_CAST_TYPE_NORMAL);
-    use.Cast.Target.Flags = TARGET_FLAG_UNIT;
-    use.Cast.Target.Unit = player.GetGUID();
+    use.Cast.Target.Flags = target ? TARGET_FLAG_GAMEOBJECT : TARGET_FLAG_UNIT;
+    use.Cast.Target.Unit = target ? target->GetGUID() : player.GetGUID();
     player.GetSession()->HandleUseItemOpcode(use);
     Tick(player, spell->CalcCastTime(&player) + 600);
 }
@@ -511,6 +515,121 @@ void CheckTitaniumPowder()
     Reward(player, giver, Quest);
     Require(player.GetItemCount(Powder) == beforeReward - 10, "Timothy Jones must take exactly ten powder");
     std::cout << "PASS 14103 skill-gated admission, original prospecting loot, five ore per batch and Timothy Jones turn-in\n";
+}
+
+void CheckZuluhed(bool original)
+{
+    constexpr uint32 Quest = 10866, Karynaku = 22112, Boss = 11980, Key = 31664, Chain = 185156;
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        ShadowSixtyTable(table, "ID IN(10858,10866,10870,30052)");
+    ShadowSixtyTable("quest_objectives", "QuestID IN(10858,10866,10870,30052)");
+    ShadowSixtyTable("quest_visual_effect", "ID=251645");
+    ShadowSixtyTable("creature", "map=530 AND guid=31241");
+    ShadowSixtyTable("gameobject", "map=530 AND guid=11267");
+    ShadowSixtyTable("creature_queststarter", "quest IN(10866,10870)");
+    ShadowSixtyTable("creature_questender", "quest IN(10866,10870)");
+    ShadowSixtyTable("creature_loot_template", "Entry=11980 AND Item=31664");
+    ShadowSixtyTable("spell_script_names", "spell_id=38790");
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(10858,10870)");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0 WHERE ID=10858");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET NextQuestID=0 WHERE ID=10870");
+    WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Item=31664");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameobjects();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sScriptDataStore->LoadSpellScriptNames();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_shadowmoon_valley();
+    sScriptMgr->SwapScriptContext(true);
+    sScriptDataStore->ValidateSpellScripts();
+    Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() == 1, "The original boss's key loot must load");
+
+    Map map(HellfireMap, 300, 0, DIFFICULTY_NONE);
+    Creature& giver = PlacedCreature(map, Karynaku, 31241);
+    GameObject& chain = PlacedObject(map, 11267);
+    Require(chain.GetEntry() == Chain && chain.GetGOInfo()->GetLockId() == 1724, "The original placed locked chains must load");
+    LootPlayer player(Session(), map, 10866001, giver.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(70);
+    Accept(player, giver, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_NONE, "Zuluhed must require the preceding work for Neltharaku");
+    player.SetRewardedQuest(10858);
+    Accept(player, giver, Quest);
+    Creature* boss = giver.FindNearestCreature(Boss, 100.0f);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && boss && boss->IsAlive(), "The real offer must summon Zuluhed");
+    if (!original)
+    {
+        MovePlayer(player, chain);
+        player.AddItem(Key, 1);
+        LootState const before = chain.getLootState();
+        UseNetherwingFieldItem(player, Key, &chain);
+        Require(player.HasItemCount(Key) && chain.getLootState() == before && !player.GetQuestObjectiveData(Quest, Karynaku),
+            Trinity::StringFormat("An early key cannot open the chains: held=%u lock state=%u credit=%u",
+                player.GetItemCount(Key), unsigned(chain.getLootState()), unsigned(player.GetQuestObjectiveData(Quest, Karynaku))).c_str());
+        player.DestroyItemCount(Key, 1, true);
+    }
+    MovePlayer(player, *boss);
+    {
+        ResearchPet pet(player, map);
+        pet.setFaction(player.getFaction());
+        pet.DealDamage(boss, std::max(boss->GetHealth(), boss->GetHealth(&pet)));
+    }
+    Tick(player, 150);
+    Require(!boss->IsAlive() && player.GetQuestObjectiveData(Quest, Boss) == 1 &&
+        !player.GetQuestObjectiveData(Quest, Karynaku), "The original boss's real pet kill must award its objective before unlocking");
+    player.SendLoot(boss->GetGUID(), LOOT_CORPSE);
+    Loot& loot = boss->IsPersonal() ? player.personalLoot[boss->GetGUID()] : boss->loot;
+    WorldPackets::Loot::LootResponse response;
+    loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+    auto key = std::find_if(response.Items.begin(), response.Items.end(), [](auto const& slot) { return slot.Loot.ItemID == Key; });
+    Require(key != response.Items.end(), "Zuluhed must actually drop his key");
+    WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+    take.Loot.emplace_back(loot.GetGUID(), key->LootListID);
+    player.GetSession()->HandleAutostoreLootItemOpcode(take);
+    player.GetSession()->DoLootRelease(boss->GetGUID());
+    Require(player.HasItemCount(Key), "The original key must be stored in the player's bag");
+    if (!original)
+    {
+        LootState const before = chain.getLootState();
+        UseNetherwingFieldItem(player, Key, &chain);
+        Require(player.HasItemCount(Key) && chain.getLootState() == before && !player.GetQuestObjectiveData(Quest, Karynaku),
+            Trinity::StringFormat("Distant key use: distance=%f key held=%u lock state=%u credit=%u",
+                player.GetDistance(&chain), player.GetItemCount(Key), unsigned(chain.getLootState()),
+                unsigned(player.GetQuestObjectiveData(Quest, Karynaku))).c_str());
+    }
+    MovePlayer(player, chain);
+    player.CombatStopWithPets(true);
+    UseNetherwingFieldItem(player, Key, &chain);
+    int32 const credit = player.GetQuestObjectiveData(Quest, Karynaku);
+    if (original)
+    {
+        std::cout << "CASE original chains credit=" << credit << " key held=" << player.HasItemCount(Key)
+            << " lock state=" << uint32(chain.getLootState()) << '\n';
+        Require(!credit && !player.HasItemCount(Key) && chain.getLootState() == GO_ACTIVATED,
+            "The original lock must activate and consume its real key despite missing the creature objective");
+        std::cout << "EXPECTED_BROKEN 10866 the legitimate key use cannot credit Karynaku\n";
+        return;
+    }
+    Require(credit == 1 && player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE && !player.HasItemCount(Key) &&
+        chain.getLootState() == GO_ACTIVATED,
+        Trinity::StringFormat("Opening chains: credit=%u quest=%u item=%u lock=%u distance=%f limit=%f LOS=%u",
+            unsigned(credit), unsigned(player.GetQuestStatus(Quest)), player.GetItemCount(Key), unsigned(chain.getLootState()),
+            player.GetDistance(&chain), chain.GetInteractionDistance(), unsigned(player.IsWithinLOSInMap(&chain))).c_str());
+    Reward(player, giver, Quest);
+    std::cout << "PASS 10866 native acceptance, pet kill, original key loot, chains and Karynaku turn-in\n";
 }
 
 void LoadCullerQuestData()
@@ -905,7 +1024,8 @@ int main(int argc, char** argv)
             bool const feeding = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Feeding", false);
             bool const mutton = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Mutton", false);
             bool const powder = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Powder", false);
-            uint32 const mapId = powder ? 571 : zeth || taken || blood || feeding || mutton ? HellfireMap : BoreanMap;
+            bool const zuluhed = sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.Zuluhed", false);
+            uint32 const mapId = powder ? 571 : zeth || taken || blood || feeding || mutton || zuluhed ? HellfireMap : BoreanMap;
             dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{mapId,{}}});
             MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{mapId,{}}});
             HashMapHolder<Player>::SetSize(32);
@@ -913,6 +1033,11 @@ int main(int argc, char** argv)
             GameTime::UpdateGameTimers();
             if (powder)
                 CheckTitaniumPowder();
+            else if (zuluhed)
+            {
+                LoadGameObjectModelList(argv[2]);
+                CheckZuluhed(sConfigMgr->GetBoolDefault("NativeLevelSixtyRoutes.ZuluhedOriginal", false));
+            }
             else if (feeding || mutton)
             {
                 LoadGameObjectModelList(argv[2]);

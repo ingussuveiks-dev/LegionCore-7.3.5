@@ -47,7 +47,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BoreanResearchQuests,[switch]$BoreanResearchQuestsBaseline,
       [switch]$DetaCuller,[switch]$DetaCullerBaseline,[switch]$ZethGorCatalog,
       [switch]$ZethGorBurn,[switch]$ZethGorBurnBaseline,
-      [switch]$TakenInTheNight,[switch]$BloodForBlood,[switch]$NetherwingFeeding,[switch]$DragonmawMutton,[switch]$TitaniumPowder,
+      [switch]$TakenInTheNight,[switch]$BloodForBlood,[switch]$NetherwingFeeding,[switch]$DragonmawMutton,[switch]$TitaniumPowder,[switch]$Zuluhed,[switch]$ZuluhedBaseline,
       [switch]$ArathiAssaultQuests,
       [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
       [switch]$TarasTarScraper,[switch]$TarasTarScraperBaseline,
@@ -282,6 +282,8 @@ if($BloodForBlood){++$scopedProbes}
 if($NetherwingFeeding){++$scopedProbes}
 if($DragonmawMutton){++$scopedProbes}
 if($TitaniumPowder){++$scopedProbes}
+if($Zuluhed -or $ZuluhedBaseline){++$scopedProbes}
+if($Zuluhed -and $ZuluhedBaseline){throw 'Select one Zuluhed route'}
 if($ZethGorBurn -and $ZethGorBurnBaseline){throw 'Select the original or repaired Zeth Gor route'}
 if($DetaCuller -and $DetaCullerBaseline){throw 'Select the original or repaired Culler route'}
 if($ArathiAssaultQuests){++$scopedProbes}
@@ -1336,7 +1338,7 @@ if($BoreanResearchQuests -or $BoreanResearchQuestsBaseline){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
-if($DetaCuller -or $DetaCullerBaseline -or $ZethGorCatalog -or $ZethGorBurn -or $ZethGorBurnBaseline -or $TakenInTheNight -or $BloodForBlood -or $NetherwingFeeding -or $DragonmawMutton -or $TitaniumPowder){
+if($DetaCuller -or $DetaCullerBaseline -or $ZethGorCatalog -or $ZethGorBurn -or $ZethGorBurnBaseline -or $TakenInTheNight -or $BloodForBlood -or $NetherwingFeeding -or $DragonmawMutton -or $TitaniumPowder -or $Zuluhed -or $ZuluhedBaseline){
  $probeSource = "$PSScriptRoot/LevelSixtyQuestRoutesNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
@@ -2178,6 +2180,12 @@ if($AbsorbentBaseline){$compilerArgs+='/DABSORBENT_BASELINE'}
 if($VileFinLeashBaseline){$compilerArgs+='/DVILE_FIN_LEASH_BASELINE'}
 if($BalboaBasaltBaseline){$compilerArgs+='/DBALBOA_BASALT_BASELINE'}
 if($ForestHeartBaseline){$compilerArgs+='/DFOREST_HEART_BASELINE'}
+if($ZuluhedBaseline){
+ $original=git -C $repo show '2497b8ba7052306c13ac7c1421b728edff08a89c:src/server/scripts/Outland/zone_shadowmoon_valley.cpp'
+ if($LASTEXITCODE -or !$original){throw 'Pinned Zuluhed source could not be read'}
+ [IO.File]::WriteAllLines("$out/ZuluhedOriginal.cpp",[string[]]$original)
+ $compilerArgs+='/DNATIVE_ZULUHED_BASELINE'
+}
 $compilerArgs+=($includes+$extra+@('C:/local/boost_1_85_0','C:/wamp64/bin/mysql/mysql5.7.44/include','C:/Program Files/OpenSSL-Win64/include',$out)|ForEach-Object {'/I"'+$_+'"'})
 $compilerArgs+='"'+$probeSource+'"'
 $compilerArgs+=@('/Fe"'+$out+'/probe.exe"','/Fo"'+$out+'/probe.obj"','/link','/DEBUG','/MAP:"'+$out+'/probe.map"','/PDB:"'+$out+'/probe.pdb"')
@@ -2239,6 +2247,8 @@ if($BloodForBlood){$config+="`r`nNativeLevelSixtyRoutes.Blood = 1"}
 if($NetherwingFeeding){$config+="`r`nNativeLevelSixtyRoutes.Feeding = 1"}
 if($DragonmawMutton){$config+="`r`nNativeLevelSixtyRoutes.Mutton = 1"}
 if($TitaniumPowder){$config+="`r`nNativeLevelSixtyRoutes.Powder = 1"}
+if($Zuluhed -or $ZuluhedBaseline){$config+="`r`nNativeLevelSixtyRoutes.Zuluhed = 1"}
+if($ZuluhedBaseline){$config+="`r`nNativeLevelSixtyRoutes.ZuluhedOriginal = 1"}
 if($ZethGorBurnBaseline){$config+="`r`nNativeLevelSixtyRoutes.ZethGorBaseline = 1"}
 if($UnGoroBadlandsCollectionsBaseline){$config+="`r`nNativeUnGoroBadlandsCollections.Baseline = 1"}
 if($TarasTarScraperBaseline){$config+="`r`nNativeTarasTarScraper.Baseline = 1"}

@@ -21,6 +21,7 @@
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
 #include "Group.h"
+#include "Item.h"
 #include "SpellScript.h"
 
 /*#####
@@ -1895,8 +1896,10 @@ public:
 
 enum ZuluhedChains
 {
-    QUEST_ZULUHED   = 10866,
-    NPC_KARYNAKU    = 22112,
+    QUEST_ZULUHED      = 10866,
+    NPC_KARYNAKU       = 22112,
+    GO_ZULUHEDS_CHAINS = 185156,
+    ITEM_ZULUHEDS_KEY  = 31664,
 };
 
 class spell_unlocking_zuluheds_chains : public SpellScriptLoader
@@ -1904,26 +1907,74 @@ class spell_unlocking_zuluheds_chains : public SpellScriptLoader
 public:
     spell_unlocking_zuluheds_chains() : SpellScriptLoader("spell_unlocking_zuluheds_chains") {}
 
-    class spell_unlocking_zuluheds_chains_SpellScript : public SpellScript
+    class UnlockChains : public SpellScript
     {
-        PrepareSpellScript(spell_unlocking_zuluheds_chains_SpellScript);
+        PrepareSpellScript(UnlockChains);
+
+        Creature* FindCaptive(GameObject* chains)
+        {
+            if (!chains || chains->GetEntry() != GO_ZULUHEDS_CHAINS || chains->GetDBTableGUIDLow() != 11267 ||
+                chains->GetMapId() != 530 || !chains->isSpawned())
+                return nullptr;
+
+            Creature* captive = chains->FindNearestCreature(NPC_KARYNAKU, 15.0f);
+            return captive && captive->GetDBTableGUIDLow() == 31241 ? captive : nullptr;
+        }
+
+        Player* GetUnlocker()
+        {
+            Player* player = GetCaster()->ToPlayer();
+            Item* key = GetCastItem();
+            if (!player || !player->IsAlive() || !key || key->GetEntry() != ITEM_ZULUHEDS_KEY || key->GetOwnerGUID() != player->GetGUID() ||
+                player->GetQuestStatus(QUEST_ZULUHED) != QUEST_STATUS_INCOMPLETE ||
+                player->GetQuestObjectiveData(QUEST_ZULUHED, NPC_ZUHULED_THE_WACKED) != 1 ||
+                player->GetQuestObjectiveData(QUEST_ZULUHED, NPC_KARYNAKU))
+                return nullptr;
+
+            return player;
+        }
+
+        SpellCastResult CheckRelease()
+        {
+            return GetUnlocker() && CanOpenChains(GetExplTargetGObj()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+        }
+
+        bool CanOpenChains(GameObject* chains)
+        {
+            Unit* caster = GetCaster();
+            return FindCaptive(chains) && caster->InSamePhase(chains) && caster->IsWithinDistInMap(chains, chains->GetInteractionDistance()) &&
+                !chains->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE) &&
+                (chains->getLootState() == GO_READY || chains->getLootState() == GO_NOT_READY);
+        }
+
+        void CheckBeforeUnlock(SpellEffIndex)
+        {
+            _readyToOpen = GetUnlocker() && CanOpenChains(GetHitGObj());
+        }
 
         void HandleAfterHit()
         {
-            if (GetCaster()->IsPlayer())
-                if (Creature* karynaku = GetCaster()->FindNearestCreature(NPC_KARYNAKU, 15.0f)) 
-                    GetCaster()->ToPlayer()->KillCreditGO(NPC_KARYNAKU, karynaku->GetGUID()/*, GetSpellInfo()->Id*/);
+            GameObject* chains = GetHitGObj();
+            if (!_readyToOpen || !chains || chains->getLootState() != GO_ACTIVATED)
+                return;
+            if (Player* player = GetUnlocker())
+                if (Creature* captive = FindCaptive(chains))
+                    player->KilledMonsterCredit(NPC_KARYNAKU, captive->GetGUID());
         }
 
         void Register() override
         {
-            AfterHit += SpellHitFn(spell_unlocking_zuluheds_chains_SpellScript::HandleAfterHit);
+            OnCheckCast += SpellCheckCastFn(UnlockChains::CheckRelease);
+            OnEffectHitTarget += SpellEffectFn(UnlockChains::CheckBeforeUnlock, EFFECT_0, SPELL_EFFECT_OPEN_LOCK);
+            AfterHit += SpellHitFn(UnlockChains::HandleAfterHit);
         }
+
+        bool _readyToOpen = false;
     };
 
-    SpellScript* GetSpellScript() const
+    SpellScript* GetSpellScript() const override
     {
-        return new spell_unlocking_zuluheds_chains_SpellScript();
+        return new UnlockChains();
     }
 };
 
