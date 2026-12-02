@@ -17,6 +17,9 @@
  */
 
 #include "ScriptMgr.h"
+#include "GameObjectAI.h"
+#include "GossipDef.h"
+#include "QuestObjectScope.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
@@ -27,12 +30,12 @@
 
 enum eManaforgeConsoleData
 {
-    EMOTE_START                 = 7,
-    EMOTE_60                    = 8,
-    EMOTE_30                    = 9,
-    EMOTE_10                    = 8,
-    EMOTE_COMPLETE              = 9,
-    EMOTE_ABORT                 = 10,
+    EMOTE_START                 = 0,
+    EMOTE_60                    = 1,
+    EMOTE_30                    = 2,
+    EMOTE_10                    = 3,
+    EMOTE_COMPLETE              = 4,
+    EMOTE_ABORT                 = 5,
 
     ENTRY_BNAAR_C_CONSOLE       = 20209,
     ENTRY_CORUU_C_CONSOLE       = 20417,
@@ -63,7 +66,7 @@ public:
 
     struct npc_manaforge_control_consoleAI : public ScriptedAI
     {
-        npc_manaforge_control_consoleAI(Creature* creature) : ScriptedAI(creature) {}
+        npc_manaforge_control_consoleAI(Creature* creature) : ScriptedAI(creature), _waveActors(me) {}
 
         uint32 Event_Timer;
         uint32 Wave_Timer;
@@ -73,8 +76,22 @@ public:
         ObjectGuid goConsole;
         Creature* add;
 
+        void Begin(Player& player, GameObject& console, uint32 quest)
+        {
+            someplayer = player.GetGUID();
+            goConsole = console.GetGUID();
+            _quest = quest;
+            _attempt = player.GetQuestCancellationReceipt(quest);
+            me->SetReactState(REACT_PASSIVE);
+        }
+
         void Reset() override
         {
+            if (_attempt && !_finished)
+            {
+                Finish(true);
+                return;
+            }
             Event_Timer = 3000;
             Wave_Timer = 0;
             Phase = 1;
@@ -86,6 +103,15 @@ public:
 
         void EnterCombat(Unit* /*who*/) override {}
 
+        void JustSummoned(Creature* summon) override { _waveActors.Summon(summon); }
+        void SummonedCreatureDespawn(Creature* summon) override { _waveActors.Despawn(summon); }
+
+        void UpdateLifecycle(uint32) override
+        {
+            if (_attempt && !_finished && (!CurrentOwner() || !GameObject::GetGameObject(*me, goConsole)))
+                Finish(true);
+        }
+
         /*void SpellHit(Unit* caster, const SpellInfo* spell)
         {
             //we have no way of telling the Creature was hit by spell -> got aura applied after 10-12 seconds
@@ -96,38 +122,35 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            if (_finished || !_attempt)
+                return;
             Talk(EMOTE_ABORT);
+            if (Player* player = CurrentOwner())
+                player->FailQuest(_quest);
+            Finish(true);
+        }
 
-            if (someplayer)
-            {
-                if (auto p = Unit::GetPlayer(*me, someplayer))
-                {
-                    switch (me->GetEntry())
-                    {
-                        case ENTRY_BNAAR_C_CONSOLE:
-                            CAST_PLR(p)->FailQuest(10299);
-                            CAST_PLR(p)->FailQuest(10329);
-                            break;
-                        case ENTRY_CORUU_C_CONSOLE:
-                            CAST_PLR(p)->FailQuest(10321);
-                            CAST_PLR(p)->FailQuest(10330);
-                            break;
-                        case ENTRY_DURO_C_CONSOLE:
-                            CAST_PLR(p)->FailQuest(10322);
-                            CAST_PLR(p)->FailQuest(10338);
-                            break;
-                        case ENTRY_ARA_C_CONSOLE:
-                            CAST_PLR(p)->FailQuest(10323);
-                            CAST_PLR(p)->FailQuest(10365);
-                            break;
-                    }
-                }
-            }
+        Player* CurrentOwner() const
+        {
+            if (!_attempt || _attempt->load())
+                return nullptr;
+            Player* player = Unit::GetPlayer(*me, someplayer);
+            return player && player->IsAlive() && player->IsWithinDistInMap(me, 100.0f) &&
+                player->GetQuestStatus(_quest) == QUEST_STATUS_INCOMPLETE &&
+                player->GetQuestCancellationReceipt(_quest) == _attempt ? player : nullptr;
+        }
 
-            if (goConsole)
+        void Finish(bool aborted)
+        {
+            _finished = true;
+            Wave = false;
+            if (GameObject* go = GameObject::GetGameObject(*me, goConsole))
+                go->RemoveFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE);
+            if (aborted)
             {
-                if (GameObject* go = GameObject::GetGameObject(*me, goConsole))
-                    go->RemoveFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE);
+                _waveActors.DespawnAll();
+                if (me->IsAlive())
+                    me->DespawnOrUnsummon();
             }
         }
 
@@ -224,6 +247,8 @@ public:
 
         void UpdateAI(uint32 diff)
         {
+            if (!_attempt || _finished)
+                return;
             if (Event_Timer <= diff)
             {
                 switch (Phase)
@@ -257,18 +282,12 @@ public:
                         break;
                     case 5:
                         Talk(EMOTE_COMPLETE);
-                        if (someplayer)
+                        if (Player* player = CurrentOwner())
                         {
-                            if (auto p = Unit::GetPlayer(*me, someplayer))
-                                CAST_PLR(p)->KilledMonsterCredit(me->GetEntry(), me->GetGUID());
-
+                            player->KilledMonsterCredit(me->GetEntry(), me->GetGUID());
                             DoCast(SPELL_DISABLE_VISUAL);
                         }
-                        if (goConsole)
-                            if (GameObject* go = GameObject::GetGameObject(*me, goConsole))
-                                go->RemoveFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE);
-
-                        ++Phase;
+                        Finish(false);
                         break;
                 }
             }
@@ -285,6 +304,12 @@ public:
                     Wave_Timer -= diff;
             }
         }
+
+    private:
+        SummonList _waveActors;
+        std::shared_ptr<QuestCancellationReceipt const> _attempt;
+        uint32 _quest = 0;
+        bool _finished = false;
     };
 };
 
@@ -292,54 +317,87 @@ public:
 ## go_manaforge_control_console
 ######*/
 
-//TODO: clean up this workaround when Trinity adds support to do it properly (with gossip selections instead of instant summon)
 class go_manaforge_control_console : public GameObjectScript
 {
 public:
     go_manaforge_control_console() : GameObjectScript("go_manaforge_control_console") {}
 
-    bool OnGossipHello(Player* player, GameObject* go)
+    struct ConsoleAI : GameObjectAI
     {
-        if (go->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER)
+        explicit ConsoleAI(GameObject* object) : GameObjectAI(object) { }
+
+        bool GossipSelect(Player* player, uint32 menuId, uint32 option) override
         {
-            player->PrepareQuestMenu(go->GetGUID());
-            player->SendPreparedQuest(go);
+            if (!player || !player->IsAlive() || player->IsSpectator() || !go->isSpawned() || go->GetMapId() != 530 ||
+                go->GetGoType() != GAMEOBJECT_TYPE_QUESTGIVER || menuId != go->GetGOInfo()->questgiver.gossipID || option != 0 ||
+                !go->InSamePhase(player) || !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !player->IsWithinLOSInMap(go) ||
+                go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE))
+                return false;
+
+            auto const& menu = player->PlayerTalkClass->GetGossipMenu();
+            if (menu.GetMenuId() != menuId || !menu.GetItem(option))
+                return false;
+
+            for (Route const& route : Routes)
+                if (go->GetEntry() == route.Entry && go->GetDBTableGUIDLow() == route.Spawn && player->HasItemCount(route.Crystal))
+                    for (uint32 quest : route.Quests)
+                        if (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE)
+                            return Begin(*player, route, quest);
+            return false;
         }
 
-        Creature* manaforge = NULL;
-
-        switch (go->GetAreaId())
+        void UpdateAI(uint32) override
         {
-            case 3726:                                          //b'naar
-                if ((player->GetQuestStatus(10299) == QUEST_STATUS_INCOMPLETE || player->GetQuestStatus(10329) == QUEST_STATUS_INCOMPLETE) &&
-                    player->HasItemCount(29366))
-                    manaforge = player->SummonCreature(ENTRY_BNAAR_C_CONSOLE, 2918.95f, 4189.98f, 161.88f, 0.34f, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 125000);
-                break;
-            case 3730:                                          //coruu
-                if ((player->GetQuestStatus(10321) == QUEST_STATUS_INCOMPLETE || player->GetQuestStatus(10330) == QUEST_STATUS_INCOMPLETE) &&
-                    player->HasItemCount(29396))
-                    manaforge = player->SummonCreature(ENTRY_CORUU_C_CONSOLE, 2426.77f, 2750.38f, 133.24f, 2.14f, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 125000);
-                break;
-            case 3734:                                          //duro
-                if ((player->GetQuestStatus(10322) == QUEST_STATUS_INCOMPLETE || player->GetQuestStatus(10338) == QUEST_STATUS_INCOMPLETE) &&
-                    player->HasItemCount(29397))
-                    manaforge = player->SummonCreature(ENTRY_DURO_C_CONSOLE, 2976.48f, 2183.29f, 163.20f, 1.85f, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 125000);
-                break;
-            case 3722:                                          //ara
-                if ((player->GetQuestStatus(10323) == QUEST_STATUS_INCOMPLETE || player->GetQuestStatus(10365) == QUEST_STATUS_INCOMPLETE) &&
-                    player->HasItemCount(29411))
-                    manaforge = player->SummonCreature(ENTRY_ARA_C_CONSOLE, 4013.71f, 4028.76f, 192.10f, 1.25f, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 125000);
-                break;
+            if (!_controller)
+                return;
+            Creature const* controller = go->GetMap()->GetCreature(_controller);
+            if (!controller || controller->IsDespawn() || !controller->IsAlive())
+            {
+                _controller.Clear();
+                go->RemoveFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE);
+            }
         }
 
-        if (manaforge)
+    private:
+        struct Route
         {
-            CAST_AI(npc_manaforge_control_console::npc_manaforge_control_consoleAI, manaforge->AI())->someplayer = player->GetGUID();
-            CAST_AI(npc_manaforge_control_console::npc_manaforge_control_consoleAI, manaforge->AI())->goConsole = go->GetGUID();
+            uint32 Entry, Spawn, Controller, Crystal;
+            uint32 Quests[2];
+            Position Destination;
+        };
+
+        static inline Route const Routes[] =
+        {
+            {183770, 9991, ENTRY_BNAAR_C_CONSOLE, 29366, {10299, 10329}, {2918.95f, 4189.98f, 161.88f, 0.34f}},
+            {183956, 10190, ENTRY_CORUU_C_CONSOLE, 29396, {10321, 10330}, {2426.77f, 2750.38f, 133.24f, 2.14f}},
+            {184311, 10440, ENTRY_DURO_C_CONSOLE, 29397, {10322, 10338}, {2976.48f, 2183.29f, 163.20f, 1.85f}},
+            {184312, 10441, ENTRY_ARA_C_CONSOLE, 29411, {10323, 10365}, {4013.71f, 4028.76f, 192.10f, 1.25f}}
+        };
+
+        bool Begin(Player& player, Route const& route, uint32 quest)
+        {
+            Creature* controller = player.SummonCreature(route.Controller, route.Destination, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 125000);
+            auto* ai = controller ? dynamic_cast<npc_manaforge_control_console::npc_manaforge_control_consoleAI*>(controller->AI()) : nullptr;
+            if (!ai)
+            {
+                if (controller)
+                    controller->DespawnOrUnsummon();
+                TC_LOG_ERROR("scripts.ai", "Manaforge console %u could not start controller %u", route.Entry, route.Controller);
+                return false;
+            }
+
+            ai->Begin(player, *go, quest);
+            _controller = controller->GetGUID();
             go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE);
+            player.PlayerTalkClass->ClearMenus();
+            player.PlayerTalkClass->SendCloseGossip();
+            return true;
         }
-        return true;
-    }
+
+        ObjectGuid _controller;
+    };
+
+    GameObjectAI* GetAI(GameObject* object) const override { return new ConsoleAI(object); }
 };
 
 /*######

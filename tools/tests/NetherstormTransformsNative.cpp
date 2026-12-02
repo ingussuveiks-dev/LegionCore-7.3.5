@@ -2,6 +2,10 @@
 #include "BoreanResearchQuestsNative.cpp"
 
 #include "CreatureTextMgr.h"
+#include "GameObjectAI.h"
+#include "GossipData.h"
+#include "GossipDef.h"
+#include "NPCPackets.h"
 #include "SmartAI.h"
 #include "SmartScriptMgr.h"
 
@@ -179,6 +183,168 @@ void CheckFlora()
 }
 
 #ifndef NETHERSTORM_TRANSFORM_NATIVE_SUPPORT_ONLY
+namespace
+{
+struct ManaforgeRoute
+{
+    uint32 Quest, Prior, Console, Spawn, Controller, Crystal, Giver, GiverSpawn, Faction;
+};
+
+constexpr ManaforgeRoute ManaforgeRoutes[] =
+{
+    {10299,10245,183770,9991,20209,29366,19467,23401,932}, {10329,10193,183770,9991,20209,29366,19468,23403,934},
+    {10321,10299,183956,10190,20417,29396,19467,23401,932}, {10330,10198,183956,10190,20417,29396,19840,24615,934},
+    {10322,10321,184311,10440,20418,29397,19467,23401,932}, {10338,10200,184311,10440,20418,29397,19468,23403,934},
+    {10323,10322,184312,10441,20440,29411,19467,23401,932}, {10365,10338,184312,10441,20440,29411,19468,23403,934}
+};
+
+void LoadManaforges()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat("CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN"
+            "(10193,10194,10198,10200,10245,10299,10321,10322,10323,10328,10329,10330,10338,10365,30052)", table, table).c_str());
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives "
+        "WHERE QuestID IN(10299,10321,10322,10323,10329,10330,10338,10365,30052)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=530 AND guid IN(23401,23403,24615)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=530 AND guid IN(9991,10190,10440,10441)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN"
+        "(10299,10321,10322,10323,10329,10330,10338,10365)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN"
+        "(10299,10321,10322,10323,10329,10330,10338,10365)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(8036,8113,8115,8116)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(8036,8113,8115,8116)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text WHERE ID IN(9922,10045)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
+        "SourceTypeOrReferenceId IN(14,15) AND SourceGroup IN(8036,8113,8115,8116) OR SourceTypeOrReferenceId IN(19,20) "
+        "AND SourceEntry IN(10299,10321,10322,10323,10329,10330,10338,10365)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(20209,20417,20418,20440)");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0,ExclusiveGroup=0 WHERE ID IN(10193,10194,10198,10200,10245,10328)");
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(10193,10194,10198,10200,10245,10328)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameobjects();
+    sObjectMgr->LoadNPCText();
+    sGossipDataStore->LoadGossipMenu();
+    sGossipDataStore->LoadGossipMenuItems();
+    if (WorldDatabase.Query("SELECT 1 FROM creature_text LIMIT 1"))
+        sCreatureTextMgr->LoadCreatureTexts();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_netherstorm();
+    sScriptMgr->SwapScriptContext(true);
+    if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
+        sConditionMgr->LoadConditions();
+}
+
+void ClickManaforge(LootPlayer& player, GameObject& console)
+{
+    MovePlayer(player, console);
+    WorldPackets::GameObject::GameObjectUse click{WorldPacket(CMSG_GAME_OBJ_USE)};
+    click.Guid = console.GetGUID();
+    player.GetSession()->HandleGameObjectUse(click);
+}
+
+void SelectManaforge(LootPlayer& player, GameObject& console)
+{
+    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+    select.GossipUnit = console.GetGUID();
+    select.GossipID = console.GetGOInfo()->questgiver.gossipID;
+    select.GossipIndex = 0;
+    player.GetSession()->HandleGossipSelectOption(select);
+}
+
+void CheckManaforge(ManaforgeRoute const& route, bool original)
+{
+    Map map(MapId, 300, 0, DIFFICULTY_NONE);
+    GameObject& console = PlacedObject(map, route.Spawn);
+    Creature& giver = PlacedCreature(map, route.Giver, route.GiverSpawn);
+    Require(console.GetEntry() == route.Console, "The route must use its original shutdown console");
+    LootPlayer player(Session(), map, 10321000 + route.Quest, giver.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(70);
+    player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(route.Faction), 9000);
+    Accept(player, giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The original Manaforge offer must check its prerequisite");
+    player.SetRewardedQuest(route.Prior);
+    Accept(player, giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original Manaforge giver did not accept the route");
+    if (!original)
+    {
+        ClickManaforge(player, console);
+        Require(player.PlayerTalkClass->GetGossipMenu().Empty(), "The console must withhold the shutdown option without its crystal");
+        SelectManaforge(player, console);
+        Require(!console.FindNearestCreature(route.Controller, 35.0f), "A missing crystal cannot be bypassed by selecting a hidden option");
+    }
+    player.AddItem(route.Crystal, 1);
+    ClickManaforge(player, console);
+    auto* controller = console.FindNearestCreature(route.Controller, 35.0f);
+    if (original)
+    {
+        Require(controller, "The raw click must reproduce the old start before any emergency shutdown selection");
+        std::cout << "EXPECTED_BROKEN " << route.Quest << " the original console starts the shutdown on menu opening\n";
+        return;
+    }
+    Require(!controller, "Opening the genuine gossip may not start a shutdown");
+    Require(player.PlayerTalkClass->GetGossipMenu().GetItem(0), "The genuine shutdown option must be prepared for an eligible player");
+    SelectManaforge(player, console);
+    controller = console.FindNearestCreature(route.Controller, 35.0f);
+    Require(controller && controller->ToTempSummon() && controller->ToTempSummon()->GetSummonerGUID() == player.GetGUID() &&
+        console.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE), "Only the selected option may publish and lock the real controller");
+    ClickManaforge(player, console);
+    SelectManaforge(player, console);
+    std::list<Creature*> controllers;
+    console.GetCreatureListWithEntryInGrid(controllers, route.Controller, 35.0f);
+    Require(controllers.size() == 1, "A second click or repeated selection may not create a second controller");
+
+    if (route.Quest == 10299)
+    {
+        WorldPackets::Quest::QuestLogRemoveQuest cancel{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        cancel.Entry = player.FindQuestSlot(route.Quest);
+        player.GetSession()->HandleQuestLogRemoveQuest(cancel);
+        controller->Update(500);
+        console.Update(500);
+        Require(controller->IsDespawn() && !console.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE),
+            "Abandoning the accepted attempt must release its controller and unlock the same console");
+        map.RemoveAllObjectsInRemoveList();
+        Accept(player, giver, route.Quest);
+        if (!player.HasItemCount(route.Crystal))
+            player.AddItem(route.Crystal, 1);
+        ClickManaforge(player, console);
+        SelectManaforge(player, console);
+        controller = console.FindNearestCreature(route.Controller, 35.0f);
+        Require(controller && !controller->IsDespawn(), "A new acceptance must permit a new shutdown attempt");
+    }
+
+    bool spawnedWave = false;
+    for (uint32 elapsed = 0; elapsed < 125000 && !controller->IsDespawn() &&
+        player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE; elapsed += 500)
+    {
+        controller->Update(500);
+        Tick(player, 500);
+        spawnedWave |= controller->FindNearestCreature(route.Controller == 20440 ? 20438 : 20218, 75.0f) != nullptr;
+    }
+    Require(spawnedWave && player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE &&
+        player.GetQuestObjectiveData(route.Quest, route.Controller) == 1 && player.HasItemCount(route.Crystal) &&
+        !console.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE), "The actual wave and terminal shutdown must award one objective and release the console");
+    Reward(player, giver, route.Quest);
+    std::cout << "PASS Manaforge " << route.Quest << " actual key-gated gossip, one controller, wave, shutdown and turn-in\n";
+}
+}
+
 int main(int argc, char** argv)
 {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -208,11 +374,26 @@ int main(int argc, char** argv)
         sWorld->setRate(RATE_CREATURE_AGGRO, sConfigMgr->GetFloatDefault("Rate.Creature.Aggro", 1.0f));
         sWorld->setFloatConfig(CONFIG_THREAT_RADIUS, sConfigMgr->GetFloatDefault("ThreatRadius", 60.0f));
         GameTime::UpdateGameTimers();
-        LoadNetherstorm();
-        bool const original = sConfigMgr->GetBoolDefault("NativeNetherstormTransforms.Original", false);
-        CheckBatteries(original);
-        if (!original)
-            CheckFlora();
+        if (sConfigMgr->GetBoolDefault("NativeManaforges.Test", false))
+        {
+            LoadGameObjectModelList(argv[2]);
+            HashMapHolder<GameObject>::SetSize(1024);
+            LoadManaforges();
+            bool const original = sConfigMgr->GetBoolDefault("NativeManaforges.Original", false);
+            if (original)
+                CheckManaforge(ManaforgeRoutes[0], true);
+            else
+                for (auto const& route : ManaforgeRoutes)
+                    CheckManaforge(route, false);
+        }
+        else
+        {
+            LoadNetherstorm();
+            bool const original = sConfigMgr->GetBoolDefault("NativeNetherstormTransforms.Original", false);
+            CheckBatteries(original);
+            if (!original)
+                CheckFlora();
+        }
     }
     catch (std::exception const& error)
     {
