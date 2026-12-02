@@ -33,6 +33,9 @@ EndContentData */
 #include "SpellScript.h"
 #include "SpellAuraEffects.h"
 #include "ScriptedEscortAI.h"
+#include "QuestObjectScope.h"
+#include "SmartAI.h"
+#include "TemporarySummon.h"
 
 enum eEnums
 {
@@ -216,8 +219,353 @@ public:
     }
 };
 
+namespace
+{
+constexpr uint32 ThelzanQuest = 12473, Thelzan = 27383, Bolvar = 27858, Phylactery = 27868, SpellDummy = 27851;
+constexpr uint32 TerrifyingCountenance = 49735;
+constexpr uint32 EncounterLifetime = 900000;
+constexpr uint64 YorikSpawn = 75282;
+Position const YorikApproach{3681.8413f, -917.6517f, 76.9847f, 1.53589f};
+Position const ThelzanApproach{3681.604f, -912.2283f, 77.6402f, 4.71239f};
+Position const BolvarEntrance{3678.689f, -951.3461f, 90.7072f, 1.534565f};
+Position const BolvarWayPoint{3681.3911f, -930.4858f, 78.6564f, 1.534565f};
+Position const BolvarApproach{3679.5557f, -914.4864f, 77.0932f, 1.534565f};
+
+enum ThelzanAction : int32 { ThelzanArrived, ThelzanDefeated, ThelzanEvaded, RemoveThelzanMinions };
+
+struct npc_dragonblight_thelzan : SmartAI
+{
+    explicit npc_dragonblight_thelzan(Creature* creature) : SmartAI(creature), _minions(creature) { }
+
+    void JustSummoned(Creature* creature) override
+    {
+        SmartAI::JustSummoned(creature);
+        _minions.Summon(creature);
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == RemoveThelzanMinions)
+            _minions.DespawnAll();
+        else
+            SmartAI::DoAction(action);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        SmartAI::JustDied(killer);
+        NotifyYorik(ThelzanDefeated);
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        SmartAI::MovementInform(type, point);
+        if (type == POINT_MOTION_TYPE && point == 1)
+            NotifyYorik(ThelzanArrived);
+    }
+
+    void EnterEvadeMode() override
+    {
+        if (me->isInCombat())
+            NotifyYorik(ThelzanEvaded);
+        SmartAI::EnterEvadeMode();
+    }
+
+private:
+    void NotifyYorik(ThelzanAction action)
+    {
+        TempSummon* boss = me->ToTempSummon();
+        Unit* owner = boss ? boss->GetSummoner() : nullptr;
+        if (Creature* yorik = owner ? owner->ToCreature() : nullptr; yorik && yorik->GetDBTableGUIDLow() == YorikSpawn && yorik->AI())
+            yorik->AI()->DoAction(action, me);
+    }
+
+    SummonList _minions;
+};
+
+struct npc_dragonblight_yorik : SmartAI
+{
+    explicit npc_dragonblight_yorik(Creature* creature) : SmartAI(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        SmartAI::sQuestAccept(player, quest);
+        if (quest->GetQuestId() != ThelzanQuest || !_owner.IsEmpty() || me->GetMapId() != 571 ||
+            me->GetDBTableGUIDLow() != YorikSpawn || !player->IsAlive() || player->GetQuestStatus(ThelzanQuest) != QUEST_STATUS_INCOMPLETE)
+            return;
+        _attempt = player->GetQuestCancellationReceipt(ThelzanQuest);
+        if (!_attempt)
+            return;
+        _owner = player->GetGUID();
+        _events.ScheduleEvent(Preparation, 2000);
+        _events.ScheduleEvent(Cleanup, EncounterLifetime);
+    }
+
+    void DoAction(int32 action, Creature* source) override
+    {
+        if (!source || source->GetGUID() != _boss || _owner.IsEmpty())
+            return;
+        if (action == ThelzanArrived && !_fighting && !_victory)
+        {
+            _events.RescheduleEvent(ThelzanFirstLine, 500);
+            return;
+        }
+        if (!_fighting)
+            return;
+        if (action == ThelzanDefeated)
+        {
+            _fighting = false;
+            _victory = true;
+            _events.ScheduleEvent(Victory, 2000);
+        }
+        else if (action == ThelzanEvaded)
+        {
+            _fighting = false;
+            _events.RescheduleEvent(Cleanup, 100);
+        }
+    }
+
+    void UpdateLifecycle(uint32) override
+    {
+        if (!_victory && _attempt && _attempt->load())
+            Finish();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_owner.IsEmpty())
+        {
+            Player* player = ObjectAccessor::GetPlayer(*me, _owner);
+            if (!_victory && (!player || !player->IsWithinDistInMap(me, 100.0f) ||
+                player->GetQuestStatus(ThelzanQuest) != QUEST_STATUS_INCOMPLETE))
+                Finish();
+            else
+            {
+                _events.Update(diff);
+                while (uint32 event = _events.ExecuteEvent())
+                    if (!Advance(event, player))
+                    {
+                        TC_LOG_WARN("scripts.ai", "Wintergarde Mausoleum: actor or path missing at Thel'zan event %u", event);
+                        Finish();
+                        break;
+                    }
+            }
+        }
+        SmartAI::UpdateAI(diff);
+    }
+
+    void JustSummoned(Creature* creature) override
+    {
+        SmartAI::JustSummoned(creature);
+        if (!_owner.IsEmpty())
+            _actors.push_back(creature->GetGUID());
+    }
+
+private:
+    enum Event : uint32 { Preparation = 1, YorikMoves, RaisePhylactery, BringThelzan, ThelzanFirstLine, ThelzanSecondLine,
+        ThelzanThirdLine, ThelzanFourthLine, BolvarEnters, ThelzanAddressesBolvar, BolvarFirstLine,
+        BolvarSecondLine, BolvarThirdLine, ThelzanThreatens, CallMinions, StartCombat, Victory, Farewell, Cleanup };
+
+    Creature* Actor(ObjectGuid const& guid) const { return ObjectAccessor::GetCreature(*me, guid); }
+
+    Creature* Dummy(uint32 spawn) const
+    {
+        return Actor(ObjectGuid::Create<HighGuid::Creature>(571, SpellDummy, spawn));
+    }
+
+    bool Advance(uint32 event, Player* player)
+    {
+        Creature* lich = Actor(_boss);
+        Creature* highlord = Actor(_bolvar);
+        switch (event)
+        {
+            case Preparation:
+                Talk(0, _owner);
+                _events.ScheduleEvent(YorikMoves, 1000);
+                return true;
+            case YorikMoves:
+                me->GetMotionMaster()->MovePoint(1, YorikApproach, false);
+                _events.ScheduleEvent(RaisePhylactery, 5000);
+                return true;
+            case RaisePhylactery:
+            {
+                Creature* focus = Dummy(75275);
+                if (!focus || me->GetExactDist(&YorikApproach) > 3.0f ||
+                    !me->SummonCreature(Phylactery, focus->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 60000))
+                    return false;
+                focus->CastSpell(focus, 45849, true);
+                Talk(1);
+                if (Creature* center = Dummy(75273))
+                    for (uint32 spawn : {75272, 75274, 75276, 75277, 75278, 75279, 75280, 75281})
+                        if (Creature* beam = Dummy(spawn))
+                            beam->CastSpell(center, 49734, true);
+                _events.ScheduleEvent(BringThelzan, 5000);
+                return true;
+            }
+            case BringThelzan:
+            {
+                Creature* focus = Dummy(75273);
+                if (!focus)
+                    return false;
+                Creature* summoned = me->SummonCreature(Thelzan, focus->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, EncounterLifetime);
+                if (!summoned || !summoned->AI())
+                    return false;
+                _boss = summoned->GetGUID();
+                summoned->SetReactState(REACT_PASSIVE);
+                summoned->CastSpell(summoned, 31256, true);
+                summoned->AI()->Talk(0);
+                summoned->GetMotionMaster()->MovePoint(1, ThelzanApproach, false);
+                _events.ScheduleEvent(ThelzanFirstLine, 22000);
+                return true;
+            }
+            case ThelzanFirstLine:
+                if (!lich || lich->GetExactDist(&ThelzanApproach) > 3.0f)
+                    return false;
+                lich->SetHomePosition(lich->GetPosition());
+                lich->CastSpell(lich, TerrifyingCountenance, true);
+                Talk(2);
+                lich->AI()->Talk(1);
+                _events.ScheduleEvent(ThelzanSecondLine, 7000);
+                return true;
+            case ThelzanSecondLine:
+            case ThelzanThirdLine:
+            case ThelzanFourthLine:
+                if (!lich)
+                    return false;
+                lich->AI()->Talk(uint8(event - ThelzanFirstLine + 1));
+                _events.ScheduleEvent(event + 1, event == ThelzanFourthLine ? 100 : 7000);
+                return true;
+            case BolvarEnters:
+                if (Creature* ally = me->SummonCreature(Bolvar, BolvarEntrance, TEMPSUMMON_TIMED_DESPAWN, EncounterLifetime))
+                {
+                    _bolvar = ally->GetGUID();
+                    ally->SetReactState(REACT_PASSIVE);
+                    ally->GetMotionMaster()->MovePoint(1, BolvarWayPoint, false);
+                    _events.ScheduleEvent(ThelzanAddressesBolvar, 10000);
+                    return true;
+                }
+                return false;
+            case ThelzanAddressesBolvar:
+                if (!lich || !highlord || highlord->GetExactDist(&BolvarWayPoint) > 4.0f)
+                    return false;
+                lich->AI()->Talk(5);
+                highlord->GetMotionMaster()->MovePoint(2, BolvarApproach, false);
+                _events.ScheduleEvent(BolvarFirstLine, 2000);
+                return true;
+            case BolvarFirstLine:
+            case BolvarSecondLine:
+            case BolvarThirdLine:
+                if (!highlord || !highlord->AI())
+                    return false;
+                highlord->AI()->Talk(uint8(event - BolvarFirstLine));
+                _events.ScheduleEvent(event + 1, event == BolvarSecondLine ? 10000 : 7000);
+                return true;
+            case ThelzanThreatens:
+                if (!lich)
+                    return false;
+                lich->AI()->Talk(6);
+                _events.ScheduleEvent(CallMinions, 7000);
+                return true;
+            case CallMinions:
+                if (!lich || !highlord || highlord->GetExactDist(&BolvarApproach) > 4.0f)
+                    return false;
+                lich->AI()->Talk(7);
+                if (lich->CastSpell(lich, 49808, false) != SPELL_CAST_OK)
+                    return false;
+                _events.ScheduleEvent(StartCombat, 1200);
+                return true;
+            case StartCombat:
+                if (!lich || !highlord || !player || !player->IsAlive())
+                    return false;
+                if (!lich->HasAura(49808))
+                {
+                    if (++_minionCastChecks >= 20)
+                        return false;
+                    _events.ScheduleEvent(StartCombat, 200);
+                    return true;
+                }
+                RemoveFear(lich);
+                lich->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+                lich->SetReactState(REACT_AGGRESSIVE);
+                highlord->AI()->Talk(3);
+                highlord->CastSpell(highlord, 49765, true);
+                highlord->SetReactState(REACT_AGGRESSIVE);
+                _fighting = true;
+                lich->AI()->AttackStart(player);
+                highlord->AI()->AttackStart(lich);
+                AttackStart(lich);
+                return true;
+            case Victory:
+                if (!highlord || !highlord->AI())
+                    return false;
+                highlord->AI()->Talk(4);
+                _events.ScheduleEvent(Farewell, 7000);
+                return true;
+            case Farewell:
+                if (!highlord || !highlord->AI())
+                    return false;
+                highlord->AI()->Talk(5);
+                _events.RescheduleEvent(Cleanup, 7000);
+                return true;
+            case Cleanup:
+                Finish();
+                return true;
+        }
+        return false;
+    }
+
+    void RemoveFear(Creature* lich)
+    {
+        std::list<Player*> nearby;
+        me->GetPlayerListInGrid(nearby, 100.0f);
+        for (Player* player : nearby)
+            player->RemoveAurasDueToSpell(TerrifyingCountenance, lich->GetGUID());
+        me->RemoveAurasDueToSpell(TerrifyingCountenance, lich->GetGUID());
+        for (uint32 entry : {26780, 27713})
+        {
+            std::list<Creature*> legion;
+            me->GetCreatureListWithEntryInGrid(legion, entry, 30.0f);
+            for (Creature* soldier : legion)
+                soldier->RemoveAurasDueToSpell(TerrifyingCountenance, lich->GetGUID());
+        }
+    }
+
+    void Finish()
+    {
+        _events.Reset();
+        _owner.Clear();
+        _attempt.reset();
+        _fighting = _victory = false;
+        _minionCastChecks = 0;
+        if (Creature* lich = Actor(_boss))
+        {
+            RemoveFear(lich);
+            if (lich->AI())
+                lich->AI()->DoAction(RemoveThelzanMinions);
+        }
+        for (ObjectGuid const& guid : _actors)
+            if (Creature* creature = Actor(guid))
+                creature->DespawnOrUnsummon();
+        _actors.clear();
+        _boss.Clear();
+        _bolvar.Clear();
+        me->CombatStop(true);
+        me->GetMotionMaster()->MoveTargetedHome();
+    }
+
+    EventMap _events;
+    ObjectGuid _owner, _boss, _bolvar;
+    std::vector<ObjectGuid> _actors;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    uint8 _minionCastChecks = 0;
+    bool _fighting = false, _victory = false;
+};
+}
+
 void AddSC_dragonblight()
 {
+    RegisterCreatureAI(npc_dragonblight_thelzan);
+    RegisterCreatureAI(npc_dragonblight_yorik);
     new npc_alexstrasza_wr_gate;
     new spell_q12096_q12092_dummy;
     new spell_q12096_q12092_bark;
