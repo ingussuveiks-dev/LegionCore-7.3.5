@@ -478,6 +478,168 @@ void CheckIcecrownOpportunity(bool baseline)
     std::cout << "PASS 13258/13259/13262 native Horde arrival phase, Kregga, ten real deaths, bomb-stack reward and Alliance control\n";
 }
 
+void LoadFjornsAnvil()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(12924,12966,12967,13009,30052)", table, table).c_str());
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID=13009");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET NextQuestID=0 WHERE ID=13009");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(12924,12966,12967,13009,30052)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND "
+        "(guid IN(136330,136331) OR (areaId=4495 AND id IN(30099,30120,30123)))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=571 AND areaId=4495 AND id=192075");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(12966,12967)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(12924,12966,12967)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon AS SELECT * FROM legion_world.creature_template_addon WHERE entry IN(30099,30120,30123,30124)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=30124");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=30123");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE (spell=55858 AND area=4438) OR "
+        "(spell IN(55858,61209,55952) AND area=4495)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(30120,30124) AND source_type=0");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
+        "(SourceTypeOrReferenceId=19 AND SourceEntry=12966) OR (SourceTypeOrReferenceId=18 AND SourceGroup=30123) OR "
+        "(SourceTypeOrReferenceId=22 AND SourceEntry=30120)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger IN(56752,56753)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sObjectMgr->LoadCreatureTemplateAddons();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    if (WorldDatabase.Query("SELECT 1 FROM gameobject LIMIT 1"))
+        sObjectMgr->LoadGameobjects();
+    sObjectMgr->LoadNPCSpellClickSpells();
+    sSpellMgr->LoadSpellAreas();
+    sSpellMgr->LoadSpellLinked();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sCreatureTextMgr->LoadCreatureTexts();
+    sSmartScriptMgr->LoadSmartAIFromDB();
+    if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
+        sConditionMgr->LoadConditions();
+}
+
+void CheckFjornsAnvil(bool baseline)
+{
+    constexpr uint32 Forging = 12924, Travel = 12966, Battle = 12967;
+    constexpr uint32 FrostGiants = 55858, DetectAnvil = 61209, Snorri = 30123, Mount = 30124, Revenant = 30120;
+    constexpr uint32 Credit = 30125, AnvilCredit = 30126, GatherSnow = 56750, ThrowSnowball = 56753;
+    Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
+    Creature& king = PlacedCreature(map, 30105, 136331);
+    Creature& townNjormeld = PlacedCreature(map, 30127, 136330);
+    LootPlayer player(Session(), map, 77, king.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(70);
+    player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(1119), 9000);
+    auto visit = [&](uint32 area)
+    {
+        player.UpdateZone(67, area);
+        player.GetPhaseMgr().Update();
+    };
+    if (!baseline)
+    {
+        Accept(player, king, Travel);
+        Require(player.GetQuestStatus(Travel) == QUEST_STATUS_NONE, "Jokkum must hold back the anvil dispatch before the alliance quest");
+    }
+    player.AddQuest(sQuestDataStore->GetQuestTemplate(Forging), nullptr); // Start with Thorim's actual active quest record.
+    visit(4438);
+    Accept(player, king, Travel);
+    Require(player.GetQuestStatus(Travel) == QUEST_STATUS_COMPLETE, "Jokkum must offer the original trip to Njormeld");
+    visit(4495);
+    if (baseline)
+    {
+        Require(!player.HasAura(DetectAnvil) && !sObjectMgr->GetCreatureData(480390),
+            "Expected pre-repair failure: the anvil receiver and native visibility are absent");
+        std::cout << "PASS counterfactual: native You Can't Miss Him has no receiver at Fjorn's Anvil\n";
+        return;
+    }
+    Creature& njormeld = PlacedCreature(map, 30099, 480390);
+    Creature& snorri = PlacedCreature(map, Snorri, 480391);
+    auto& snow = PlacedObject(map, 480415);
+    Require(player.HasAura(FrostGiants) && player.HasAura(DetectAnvil) && njormeld.InSamePhase(&player) && snorri.InSamePhase(&player),
+        "The active alliance quest must reveal the original field actors");
+    MovePlayer(player, snorri);
+    Require(!snorri.HandleSpellClick(&player), "Snorri must reject boarding before Battling the Elements");
+    Reward(player, njormeld, Travel);
+    Accept(player, njormeld, Battle);
+    Require(player.GetQuestStatus(Battle) == QUEST_STATUS_INCOMPLETE, "The field receiver must offer the original battle");
+
+    auto& first = PlacedCreature(map, Revenant, 480392);
+    MovePlayer(player, first);
+    {
+        ResearchPet pet(player, map);
+        pet.setFaction(player.getFaction());
+        pet.SetPhaseMask(player.GetPhaseMask(), true);
+        pet.DealDamage(&first, std::max(first.GetHealth(), first.GetHealth(&pet)));
+    }
+    Tick(player, 200);
+    Require(!first.IsAlive() && player.GetQuestObjectiveData(Battle, Credit) == 0, "An unmounted pet kill must not imply a Snorri kill");
+    first.Respawn(true, 0);
+    first.Respawn();
+    Require(first.IsAlive(), "The original revenant must repopulate after the unrelated death");
+    MovePlayer(player, snorri);
+    Require(snorri.HandleSpellClick(&player), "The accepted player must be able to use the native 55957 spellclick");
+    Tick(player, 2500);
+    Creature* mount = player.GetVehicleCreatureBase();
+    Require(mount && mount->GetEntry() == Mount && mount->ToTempSummon() && mount->ToTempSummon()->GetSummonerGUID() == player.GetGUID() &&
+        mount->GetVehicleKit()->GetPassenger(0) == &player, "The actual Snorri vehicle must board its own rider in seat zero");
+
+    auto moveMount = [&](WorldObject& target)
+    {
+        map.CreatureRelocation(mount, target.GetPositionX(), target.GetPositionY(), target.GetPositionZ(), target.GetOrientation());
+        (map.*Access(DrakkensrydMoveQueueTag{}))();
+        mount->GetVehicleKit()->RelocatePassengers();
+    };
+    moveMount(snow);
+    Require(mount->CastSpell(mount, GatherSnow, false) == SPELL_CAST_OK, "Snorri must gather snow at the original 1575 world focus");
+    for (uint32 elapsed = 0; elapsed < 4000; elapsed += 10)
+        mount->Unit::Update(10);
+    Require(mount->HasAura(GatherSnow), "The native spell focus must supply actual snow to Snorri");
+    moveMount(first);
+    auto const snowball = mount->CastSpell(&first, ThrowSnowball, false);
+    Require(snowball == SPELL_CAST_OK, Trinity::StringFormat("Snorri's native snowball must reach a real revenant (result %u)", unsigned(snowball)).c_str());
+    for (uint32 elapsed = 0; elapsed < 4000; elapsed += 10)
+        mount->Unit::Update(10);
+    Require(!mount->HasAura(GatherSnow), "The original snowball must consume the gathered snow");
+
+    for (uint32 count = 0; count < 10; ++count)
+    {
+        auto& revenant = PlacedCreature(map, Revenant, 480392 + count % 5);
+        if (count >= 5)
+        {
+            revenant.Respawn(true, 0);
+            revenant.Respawn();
+        }
+        moveMount(revenant);
+        if (revenant.IsAlive())
+            mount->DealDamage(&revenant, std::max(revenant.GetHealth(), revenant.GetHealth(mount)));
+        Tick(player, 200);
+        Require(!revenant.IsAlive() && player.GetQuestObjectiveData(Battle, Credit) == int32(count + 1),
+            Trinity::StringFormat("Native Snorri kill %u did not award its real rider one credit (current %d)",
+                count + 1, player.GetQuestObjectiveData(Battle, Credit)).c_str());
+    }
+    player.ExitVehicle();
+    Tick(player, 500);
+    Reward(player, njormeld, Battle);
+    Require(player.GetQuestStatus(Forging) == QUEST_STATUS_COMPLETE && player.GetQuestObjectiveData(Forging, AnvilCredit) == 1,
+        "The original 55960 reward cast must complete the anvil objective exactly once");
+    Reward(player, townNjormeld, Forging);
+    visit(4495);
+    Require(player.HasAura(55952) && !player.HasAura(DetectAnvil), "The alliance award must leave the field in its native Fjorn's Anvil phase");
+    std::cout << "PASS 12966/12967/12924 original anvil receiver, native Snorri and real credit spell chain to Dun Niffelem\n";
+}
+
 void LoadHodirsHelm()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -902,6 +1064,11 @@ int main(int argc, char** argv)
         {
             LoadIcecrownOpportunity();
             CheckIcecrownOpportunity(sConfigMgr->GetBoolDefault("NativeIcecrownOpportunity.Baseline", false));
+        }
+        else if (sConfigMgr->GetBoolDefault("NativeFjornsAnvil.Test", false))
+        {
+            LoadFjornsAnvil();
+            CheckFjornsAnvil(sConfigMgr->GetBoolDefault("NativeFjornsAnvil.Baseline", false));
         }
         else
         {
