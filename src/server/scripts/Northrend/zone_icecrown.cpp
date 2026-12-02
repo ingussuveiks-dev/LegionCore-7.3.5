@@ -35,10 +35,14 @@ EndContentData */
 #include "TemporarySummon.h"
 #include "CombatAI.h"
 #include "CreatureGroups.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "QuestObjectScope.h"
 #include "SmartAI.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "Vehicle.h"
+#include "WaypointManager.h"
 
 /*######
 ## npc_arete
@@ -2051,8 +2055,9 @@ enum Action : int32 { AnnounceArrival, BeginPossession };
 Position const VardmadraEntrance{7182.767f, 3661.932f, 826.1493f, 5.83864f};
 Position const VardmadraApproach{7234.742f, 3643.584f, 811.8065f, 5.507f};
 Position const NightswoodApproach{7242.77f, 3631.67f, 814.0644f, 2.227f};
+}
 
-Creature* FindChild(Creature* parent, uint32 entry)
+Creature* FindOwnedQuestSummon(Creature* parent, uint32 entry)
 {
     std::list<Creature*> children;
     parent->GetCreatureListWithEntryInGrid(children, entry, 100.0f);
@@ -2061,7 +2066,6 @@ Creature* FindChild(Creature* parent, uint32 entry)
             summon->GetSummonerGUID() == parent->GetGUID())
             return child;
     return nullptr;
-}
 }
 
 struct npc_icecrown_battlescar_vardmadra : ScriptedAI
@@ -2115,7 +2119,7 @@ struct npc_icecrown_battlescar_vardmadra : ScriptedAI
             switch (event)
             {
                 case FindBunny:
-                    if (Creature* bunny = Battlescar::FindChild(me, Battlescar::MoveTarget))
+                    if (Creature* bunny = FindOwnedQuestSummon(me, Battlescar::MoveTarget))
                     {
                         _bunny = bunny->GetGUID();
                         bunny->SetReactState(REACT_PASSIVE);
@@ -2149,7 +2153,7 @@ struct npc_icecrown_battlescar_vardmadra : ScriptedAI
                 case PossessionDialogue:
                 {
                     Creature* bunny = ObjectAccessor::GetCreature(*me, _bunny);
-                    Creature* nightswood = bunny ? Battlescar::FindChild(bunny, Battlescar::Nightswood) : nullptr;
+                    Creature* nightswood = bunny ? FindOwnedQuestSummon(bunny, Battlescar::Nightswood) : nullptr;
                     if (!nightswood || !nightswood->AI())
                     {
                         FailScene("Nightswood did not arrive");
@@ -2204,7 +2208,7 @@ private:
         if (Creature* bunny = ObjectAccessor::GetCreature(*me, _bunny))
         {
             if (_nightswood.IsEmpty())
-                if (Creature* nightswood = Battlescar::FindChild(bunny, Battlescar::Nightswood))
+                if (Creature* nightswood = FindOwnedQuestSummon(bunny, Battlescar::Nightswood))
                     nightswood->DespawnOrUnsummon();
             bunny->DespawnOrUnsummon();
         }
@@ -2279,6 +2283,452 @@ private:
     std::shared_ptr<QuestCancellationReceipt const> _attempt;
     ObjectGuid _vardmadra;
     bool _vardmadraRequested = false, _arrivalSpoken = false;
+};
+
+namespace Jotunheim
+{
+constexpr uint32 Quest = 13142, Vardmadra = 31029, Overthane = 31016, Guard = 31030, Drake = 31050;
+constexpr uint32 LichKing = 31083, Nightswood = 31087;
+enum Action : int32 { Intervene, Defeated, Aborted };
+enum Path : uint32 { VardmadraEntrance = 31029, VardmadraLanding = 3102900, DrakeEntrance = 31050, DrakeExit = 3105000,
+    LichKingApproach = 31083, LichKingTurn = 3108300, NightswoodExit = 31087 };
+Position const DrakeStart{7097.292f, 4416.581f, 831.8486f, 4.485496f};
+Position const LichKingStart{7088.768f, 4385.59f, 872.4484f, 4.468043f};
+std::array<Position, 6> const GuardStarts{{
+    {7108.229f, 4428.539f, 837.9857f, 4.782202f}, {7092.146f, 4431.81f, 836.628f, 4.590216f},
+    {7118.42f, 4432.598f, 837.9554f, 4.869469f}, {7083.883f, 4438.466f, 834.9834f, 4.572762f},
+    {7111.272f, 4445.171f, 838.5065f, 4.834562f}, {7090.73f, 4446.96f, 837.0818f, 3.402185f}
+}};
+
+uint32 StartPath(Creature& actor, uint32 pathId, bool flying)
+{
+    WaypointPath const* path = sWaypointMgr->GetPath(pathId);
+    if (!path || path->empty())
+        return 0;
+    Movement::PointsArray points;
+    points.emplace_back(actor.GetPositionX(), actor.GetPositionY(), actor.GetPositionZ());
+    // Drop repeated final points in the old SmartAI paths to avoid zero-length splines.
+    for (auto const& waypoint : *path)
+    {
+        G3D::Vector3 const position(waypoint.x, waypoint.y, waypoint.z);
+        if (points.empty() || points.back() != position)
+            points.push_back(position);
+    }
+    actor.SetDisableGravity(flying);
+    actor.setActive(true);
+    actor.SetWalk(false);
+    Movement::MoveSplineInit movement(actor);
+    if (flying)
+    {
+        movement.SetFly();
+        movement.SetSmooth();
+    }
+    movement.MovebyPath(points);
+    return movement.Launch();
+}
+
+bool HasArrived(Creature const& actor, uint32 pathId)
+{
+    WaypointPath const* path = sWaypointMgr->GetPath(pathId);
+    if (!path || path->empty() || !actor.movespline->Finalized())
+        return false;
+    auto const& end = path->back();
+    return actor.GetExactDist(end.x, end.y, end.z) < 3.0f;
+}
+}
+
+struct npc_jotunheim_overthane : SmartAI
+{
+    explicit npc_jotunheim_overthane(Creature* creature) : SmartAI(creature) { }
+
+    void SetGUID(ObjectGuid const& director, int32) override { _director = director; }
+
+    void DoAction(int32 action) override
+    {
+        if (action == Jotunheim::Intervene)
+        {
+            _interventionFinished = true;
+            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+            me->SetStandState(UNIT_STAND_STATE_STAND);
+            me->SetReactState(REACT_AGGRESSIVE);
+        }
+    }
+
+    void DamageTakenAfterScaling(Unit*, uint32& damage, DamageEffectType) override
+    {
+        if (_interventionFinished || _director.IsEmpty())
+            return;
+        uint32 const floor = std::max<uint32>(1, me->GetMaxHealth() / 2);
+        uint32 const available = me->GetHealth() > floor ? me->GetHealth() - floor : 0;
+        if (damage && damage >= available)
+        {
+            damage = available;
+            if (!_interventionStarted)
+            {
+                _interventionStarted = true;
+                if (Creature* director = ObjectAccessor::GetCreature(*me, _director); director && director->AI())
+                    director->AI()->DoAction(Jotunheim::Intervene);
+            }
+        }
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        SmartAI::JustDied(killer);
+        if (_interventionFinished)
+            if (Creature* director = ObjectAccessor::GetCreature(*me, _director); director && director->AI())
+                director->AI()->DoAction(Jotunheim::Defeated);
+    }
+
+    void EnterEvadeMode() override
+    {
+        if (me->isInCombat() && !_director.IsEmpty() && (!_interventionStarted || _interventionFinished))
+            if (Creature* director = ObjectAccessor::GetCreature(*me, _director); director && director->AI())
+                director->AI()->DoAction(Jotunheim::Aborted);
+        SmartAI::EnterEvadeMode();
+    }
+
+private:
+    ObjectGuid _director;
+    bool _interventionStarted = false, _interventionFinished = false;
+};
+
+struct npc_jotunheim_possessed_vardmadra : ScriptedAI
+{
+    explicit npc_jotunheim_possessed_vardmadra(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!player || me->GetMapId() != 571 || player->GetQuestStatus(Jotunheim::Quest) != QUEST_STATUS_INCOMPLETE)
+            return;
+        _owner = player->GetGUID();
+        _attempt = player->GetQuestCancellationReceipt(Jotunheim::Quest);
+        me->SetReactState(REACT_PASSIVE);
+        Travel(*me, Jotunheim::VardmadraEntrance, true, VardmadraArrives);
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == Jotunheim::Intervene && _stage == Fighting)
+        {
+            _stage = Intermission;
+            _events.CancelEvent(Chill);
+            _events.ScheduleEvent(LichKingArrives, 100);
+        }
+        else if (action == Jotunheim::Defeated && _stage == FightingAgain)
+        {
+            _stage = Conclusion;
+            _events.CancelEvent(Chill);
+            _events.ScheduleEvent(VictoryDialogue, 3000);
+        }
+        else if (action == Jotunheim::Aborted && (_stage == Fighting || _stage == FightingAgain))
+            _events.ScheduleEvent(Cleanup, 100);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_owner.IsEmpty() || _closed)
+            return;
+        Player* player = ObjectAccessor::GetPlayer(*me, _owner);
+        if (_stage != Conclusion && (!_attempt || _attempt->load() || !player ||
+            player->GetQuestStatus(Jotunheim::Quest) != QUEST_STATUS_INCOMPLETE || !player->IsWithinDistInMap(me, 170.0f)))
+        {
+            Finish();
+            return;
+        }
+        _events.Update(diff);
+        while (uint32 event = _events.ExecuteEvent())
+            if (!Advance(event, player))
+            {
+                TC_LOG_WARN("scripts.ai", "War Horn of Jotunheim: required actor, seat or movement missing at event %u", event);
+                Finish();
+                return;
+            }
+    }
+
+    void UpdateLifecycle(uint32) override
+    {
+        if (!_closed && _stage != Conclusion && _attempt && _attempt->load())
+            Finish();
+    }
+
+private:
+    enum Stage : uint8 { Intro, Fighting, Intermission, FightingAgain, Conclusion };
+    enum Event : uint32
+    {
+        VardmadraArrives = 1, Boarded, DrakeArrives, Challenge, Recognition, ChallengeAccepted, StartFight, Chill,
+        LichKingArrives, HonorGuardDismissed, HonorGuardLine, VardmadraKneels, LichKingApproaches, VardmadraAnswers,
+        Unmask, StrikeVardmadra, VardmadraFalls, NightswoodLeaves, LichKingOrders, OverthaneObjects, LastOrder, OverthaneResumes,
+        FinishIntermission, VictoryDialogue, LastWords, Cleanup
+    };
+
+    Creature* Actor(ObjectGuid const& guid) const { return ObjectAccessor::GetCreature(*me, guid); }
+
+    Creature* Summon(uint32 entry, Position const& position, ObjectGuid& guid)
+    {
+        if (Creature* actor = me->SummonCreature(entry, position, TEMPSUMMON_TIMED_DESPAWN, 480000))
+        {
+            guid = actor->GetGUID();
+            actor->SetReactState(REACT_PASSIVE);
+            actor->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+            return actor;
+        }
+        return nullptr;
+    }
+
+    bool Travel(Creature& actor, uint32 path, bool flying, uint32 next = 0)
+    {
+        uint32 const duration = Jotunheim::StartPath(actor, path, flying);
+        if (next)
+            _events.ScheduleEvent(next, duration ? duration + 250 : 100);
+        return duration != 0;
+    }
+
+    bool NewFight(Creature* overthane, Player* player)
+    {
+        if (!overthane || !overthane->AI() || !player || !player->IsAlive() || overthane->GetVehicle())
+            return false;
+        overthane->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+        overthane->SetReactState(REACT_AGGRESSIVE);
+        overthane->SetHomePosition(overthane->GetPosition());
+        overthane->AI()->AttackStart(player);
+        if (_stage == FightingAgain)
+            _events.ScheduleEvent(Chill, 4500);
+        return true;
+    }
+
+    bool Advance(uint32 event, Player* player)
+    {
+        Creature* overthane = Actor(_overthane);
+        Creature* drake = Actor(_drake);
+        Creature* lich = Actor(_lich);
+        switch (event)
+        {
+            case VardmadraArrives:
+                if (!Jotunheim::HasArrived(*me, Jotunheim::VardmadraEntrance))
+                    return false;
+                Talk(0);
+                for (uint32 i = 0; i < _guards.size(); ++i)
+                {
+                    Creature* guard = Summon(Jotunheim::Guard, Jotunheim::GuardStarts[i], _guards[i]);
+                    if (!guard || !Travel(*guard, 3103001 + i, true))
+                        return false;
+                }
+                if (!Summon(Jotunheim::Drake, Jotunheim::DrakeStart, _drake))
+                    return false;
+                _events.ScheduleEvent(Boarded, 100);
+                return true;
+            case Boarded:
+            {
+                Unit* passenger = drake && drake->GetVehicleKit() ? drake->GetVehicleKit()->GetPassenger(0) : nullptr;
+                if (!passenger && ++_seatChecks < 30)
+                {
+                    _events.ScheduleEvent(Boarded, 100);
+                    return true;
+                }
+                if (!passenger || passenger->GetEntry() != Jotunheim::Overthane || !passenger->ToCreature() || !passenger->ToCreature()->AI())
+                    return false;
+                _overthane = passenger->GetGUID();
+                passenger->ToCreature()->AI()->SetGUID(me->GetGUID());
+                return Travel(*drake, Jotunheim::DrakeEntrance, true, DrakeArrives);
+            }
+            case DrakeArrives:
+                if (!overthane || !drake || !Jotunheim::HasArrived(*drake, Jotunheim::DrakeEntrance) ||
+                    drake->GetVehicleKit()->GetPassenger(0) != overthane)
+                    return false;
+                overthane->AI()->Talk(1);
+                _events.ScheduleEvent(Challenge, 6000);
+                return true;
+            case Challenge:
+                Talk(1);
+                _events.ScheduleEvent(Recognition, 6000);
+                return true;
+            case Recognition:
+                if (!overthane)
+                    return false;
+                overthane->AI()->Talk(2);
+                _events.ScheduleEvent(ChallengeAccepted, 6000);
+                return true;
+            case ChallengeAccepted:
+                if (!overthane || !overthane->GetVehicle())
+                    return false;
+                overthane->AI()->Talk(3);
+                overthane->ExitVehicle();
+                _events.ScheduleEvent(StartFight, 5000);
+                return true;
+            case StartFight:
+                _stage = Fighting;
+                return NewFight(overthane, player);
+            case Chill:
+                if (!drake || !overthane)
+                    return false;
+                if (Unit* target = overthane->getVictim())
+                {
+                    drake->SetFacingToObject(target);
+                    drake->CastSpell(target, 4020, false);
+                }
+                _events.ScheduleEvent(Chill, 13500);
+                return true;
+            case LichKingArrives:
+                if (!overthane)
+                    return false;
+                overthane->SetReactState(REACT_PASSIVE);
+                overthane->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+                overthane->AttackStop();
+                overthane->GetMotionMaster()->MoveIdle();
+                overthane->AI()->Talk(5);
+                overthane->SetStandState(UNIT_STAND_STATE_KNEEL);
+                if (Creature* king = Summon(Jotunheim::LichKing, Jotunheim::LichKingStart, _lich))
+                    king->CastSpell(king, 34427, true);
+                else
+                    return false;
+                _events.ScheduleEvent(HonorGuardDismissed, 4000);
+                return true;
+            case HonorGuardDismissed:
+                if (!lich)
+                    return false;
+                for (auto const& guid : _guards)
+                    if (Creature* guard = Actor(guid))
+                        guard->DespawnOrUnsummon();
+                lich->CastSpell(lich, 53274, true);
+                lich->SetFacingToObject(me);
+                _events.ScheduleEvent(HonorGuardLine, 4000);
+                return true;
+            case HonorGuardLine:
+                if (!lich)
+                    return false;
+                lich->AI()->Talk(0);
+                _events.ScheduleEvent(VardmadraKneels, 4000);
+                return true;
+            case VardmadraKneels:
+                me->SetStandState(UNIT_STAND_STATE_KNEEL);
+                Travel(*me, Jotunheim::VardmadraLanding, true);
+                _events.ScheduleEvent(LichKingApproaches, 2000);
+                return true;
+            case LichKingApproaches:
+                if (!lich)
+                    return false;
+                lich->AI()->Talk(1);
+                return Travel(*lich, Jotunheim::LichKingApproach, false, VardmadraAnswers);
+            case VardmadraAnswers:
+                if (!lich || !Jotunheim::HasArrived(*lich, Jotunheim::LichKingApproach))
+                    return false;
+                Talk(2);
+                _events.ScheduleEvent(Unmask, 4000);
+                return true;
+            case Unmask:
+                if (!lich)
+                    return false;
+                lich->AI()->Talk(2);
+                _events.ScheduleEvent(StrikeVardmadra, 9000);
+                return true;
+            case StrikeVardmadra:
+                if (!lich)
+                    return false;
+                lich->CastSpell(me, 42904, true);
+                me->CastSpell(me, 58359, true);
+                _events.ScheduleEvent(VardmadraFalls, 600);
+                return true;
+            case VardmadraFalls:
+                if (!lich || !Jotunheim::HasArrived(*me, Jotunheim::VardmadraLanding))
+                    return false;
+                if (Creature* spirit = FindOwnedQuestSummon(me, Jotunheim::Nightswood))
+                {
+                    _nightswood = spirit->GetGUID();
+                    spirit->SetFacingToObject(lich);
+                    me->SetStandState(UNIT_STAND_STATE_DEAD);
+                    me->PlayDirectSound(15714);
+                    _events.ScheduleEvent(NightswoodLeaves, 20000);
+                    _events.ScheduleEvent(LichKingOrders, 7000);
+                    return true;
+                }
+                return false;
+            case NightswoodLeaves:
+                if (Creature* spirit = Actor(_nightswood))
+                    return Travel(*spirit, Jotunheim::NightswoodExit, true);
+                return false;
+            case LichKingOrders:
+                if (!lich || !overthane)
+                    return false;
+                lich->SetFacingToObject(overthane);
+                lich->AI()->Talk(3);
+                _events.ScheduleEvent(OverthaneObjects, 5000);
+                return true;
+            case OverthaneObjects:
+                if (!overthane)
+                    return false;
+                overthane->AI()->Talk(6);
+                _events.ScheduleEvent(LastOrder, 4000);
+                return true;
+            case LastOrder:
+                if (!lich)
+                    return false;
+                lich->AI()->Talk(4);
+                Travel(*lich, Jotunheim::LichKingTurn, false);
+                _events.ScheduleEvent(OverthaneResumes, 7000);
+                return true;
+            case OverthaneResumes:
+                if (!overthane)
+                    return false;
+                overthane->AI()->Talk(7);
+                _events.ScheduleEvent(FinishIntermission, 1000);
+                return true;
+            case FinishIntermission:
+                if (!overthane)
+                    return false;
+                overthane->AI()->DoAction(Jotunheim::Intervene);
+                _stage = FightingAgain;
+                return NewFight(overthane, player);
+            case VictoryDialogue:
+                if (!lich)
+                    return false;
+                if (player)
+                    lich->SetFacingToObject(player);
+                lich->AI()->Talk(5);
+                if (drake)
+                    Travel(*drake, Jotunheim::DrakeExit, true);
+                _events.ScheduleEvent(LastWords, 8000);
+                return true;
+            case LastWords:
+                if (!lich)
+                    return false;
+                lich->AI()->Talk(6);
+                _events.ScheduleEvent(Cleanup, 8000);
+                return true;
+            case Cleanup:
+                if (_stage == Conclusion && lich)
+                    lich->CastSpell(lich, 34427, true);
+                Finish();
+                return true;
+        }
+        return false;
+    }
+
+    void Finish()
+    {
+        _closed = true;
+        _events.Reset();
+        if (_overthane.IsEmpty())
+            if (Creature* drake = Actor(_drake))
+                if (Creature* passenger = FindOwnedQuestSummon(drake, Jotunheim::Overthane))
+                    _overthane = passenger->GetGUID();
+        for (auto const& guid : _guards)
+            if (Creature* guard = Actor(guid))
+                guard->DespawnOrUnsummon();
+        for (auto const& guid : {_overthane, _drake, _nightswood, _lich})
+            if (Creature* actor = Actor(guid))
+                actor->DespawnOrUnsummon();
+        me->DespawnOrUnsummon();
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    ObjectGuid _owner, _drake, _overthane, _lich, _nightswood;
+    std::array<ObjectGuid, 6> _guards;
+    EventMap _events;
+    Stage _stage = Intro;
+    uint8 _seatChecks = 0;
+    bool _closed = false;
 };
 
 constexpr uint32 FromTheirCorpsesRise = 12813;
@@ -2372,5 +2822,7 @@ void AddSC_icecrown()
     RegisterCreatureAI(npc_icecrown_mjordin_combatant);
     RegisterCreatureAI(npc_icecrown_battlescar_iskalder);
     RegisterCreatureAI(npc_icecrown_battlescar_vardmadra);
+    RegisterCreatureAI(npc_jotunheim_overthane);
+    RegisterCreatureAI(npc_jotunheim_possessed_vardmadra);
     RegisterSpellScript(spell_icecrown_darkmenders_tincture);
 }

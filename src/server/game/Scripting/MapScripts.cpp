@@ -43,6 +43,9 @@ constexpr uint32 Gearmaster = 25834;
 constexpr uint32 BattlescarFireEvent = 20069;
 constexpr uint32 PossessedIskalder = 30924;
 constexpr uint32 BattlescarQuest = 13137;
+constexpr uint32 JotunheimHornEvent = 20108;
+constexpr uint32 PossessedVardmadra = 31029;
+constexpr uint32 BansheesRevenge = 13142;
 
 uint32 GearmasterManualQuest(GameObject const* manual)
 {
@@ -61,9 +64,15 @@ bool CanReadGearmasterManual(Player const* reader, GameObject const* manual, uin
         reader->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && reader->IsWithinDistInMap(manual, distance);
 }
 
-bool IsBattlescarFire(GameObject const* fire)
+uint32 IcecrownObjectQuest(GameObject const* object, uint32 event)
 {
-    return fire && fire->GetMapId() == 571 && fire->GetEntry() == 193024 && fire->GetDBTableGUIDLow() == 19173;
+    if (!object || object->GetMapId() != 571)
+        return 0;
+    if (event == BattlescarFireEvent && object->GetEntry() == 193024 && object->GetDBTableGUIDLow() == 19173)
+        return BattlescarQuest;
+    if (event == JotunheimHornEvent && object->GetEntry() == 193028 && object->GetDBTableGUIDLow() == 26951)
+        return BansheesRevenge;
+    return 0;
 }
 
 void CompleteScriptedQuestEvent(Player* player, uint32 questId)
@@ -106,13 +115,14 @@ void Map::ScriptsStart(ScriptMapMap const& scripts, uint32 id, Object* source, O
                 return;
         }
     }
-    if (id == BattlescarFireEvent && &scripts == &sEventScripts)
+    if ((id == BattlescarFireEvent || id == JotunheimHornEvent) && &scripts == &sEventScripts)
     {
-        auto fire = target ? target->ToGameObject() : nullptr;
+        auto object = target ? target->ToGameObject() : nullptr;
         auto player = source ? source->ToPlayer() : nullptr;
-        if (!IsBattlescarFire(fire) || !CanReadGearmasterManual(player, fire, BattlescarQuest, fire->GetInteractionDistance()))
+        uint32 const quest = IcecrownObjectQuest(object, id);
+        if (!quest || !CanReadGearmasterManual(player, object, quest, object->GetInteractionDistance()) || !player->InSamePhase(object))
             return;
-        questAttempt = player->GetQuestCancellationReceipt(BattlescarQuest);
+        questAttempt = player->GetQuestCancellationReceipt(quest);
         if (!questAttempt)
             return;
     }
@@ -449,11 +459,12 @@ void Map::ScriptsProcess()
 
         auto reader = step.questAttempt && source ? source->ToPlayer() : nullptr;
         auto manual = step.questAttempt && target ? target->ToGameObject() : nullptr;
-        uint32 const manualQuest = IsBattlescarFire(manual) ? BattlescarQuest : GearmasterManualQuest(manual);
+        uint32 const icecrownQuest = IcecrownObjectQuest(manual, step.script->id);
+        uint32 const manualQuest = icecrownQuest ? icecrownQuest : GearmasterManualQuest(manual);
         bool const activeAttempt = !step.questAttempt ||
             (manualQuest && !step.questAttempt->load(std::memory_order_acquire) &&
                 CanReadGearmasterManual(reader, manual, manualQuest, 15.0f) &&
-                reader->GetQuestCancellationReceipt(manualQuest) == step.questAttempt);
+                reader->GetQuestCancellationReceipt(manualQuest) == step.questAttempt && (!icecrownQuest || reader->InSamePhase(manual)));
 
         if (!activeAttempt)
         {
@@ -755,7 +766,7 @@ void Map::ScriptsProcess()
                             step.script->TempSummonCreature.CreatureEntry == PossessedIskalder)
                         {
                             // The authored fight is shared and uses normal group kill credit.
-                            if (!reader || !IsBattlescarFire(manual) || manual->FindNearestCreature(PossessedIskalder, 60.0f) ||
+                            if (!reader || icecrownQuest != BattlescarQuest || manual->FindNearestCreature(PossessedIskalder, 60.0f) ||
                                 manual->FindNearestCreature(30945, 100.0f))
                                 break;
                             if (Creature* iskalder = reader->SummonCreature(PossessedIskalder, x, y, z, o,
@@ -764,6 +775,19 @@ void Map::ScriptsProcess()
                                 iskalder->AI()->AttackStart(reader);
                             else
                                 TC_LOG_ERROR("scripts", "Battlescar Signal Fire could not summon Possessed Iskalder");
+                            break;
+                        }
+
+                        if (step.script->type == SCRIPTS_EVENT && step.script->id == JotunheimHornEvent &&
+                            step.script->TempSummonCreature.CreatureEntry == PossessedVardmadra)
+                        {
+                            if (!reader || icecrownQuest != BansheesRevenge || manual->FindNearestCreature(PossessedVardmadra, 170.0f))
+                                break;
+                            if (!reader->SummonCreature(PossessedVardmadra, x, y, z, o,
+                                TEMPSUMMON_TIMED_DESPAWN, step.script->TempSummonCreature.DespawnDelay))
+                                TC_LOG_ERROR("scripts", "War Horn of Jotunheim could not summon Possessed Vardmadra");
+                            else
+                                manual->PlayDirectSound(14969, reader);
                             break;
                         }
 
