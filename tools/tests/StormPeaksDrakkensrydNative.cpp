@@ -338,6 +338,146 @@ void CheckHodirMaterials(bool baseline)
     std::cout << "PASS 12975/13001 native Forging an Alliance phasing, eight horn fragments, three cave shards, player/pet hides and both rewards\n";
 }
 
+void LoadIcecrownOpportunity()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(13258,13259,13262,13263,13282,13386,13387,30052)", table, table).c_str());
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(13263,13282,13387)");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET NextQuestID=0,PrevQuestID=IF(ID IN(13282,13386),0,PrevQuestID) "
+        "WHERE ID IN(13263,13282,13386,13387)");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET NextQuestID=13387 WHERE ID=13386");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives "
+        "WHERE QuestID IN(13258,13259,13262,13263,13282,13386,13387,30052)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND areaId=4522 "
+        "AND id IN(31411,31413,31440,31444)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=571 AND guid=27348");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(13259,13262,13387)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(13258,13259,13386,13387)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_queststarter AS SELECT * FROM legion_world.gameobject_queststarter WHERE quest=13263");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE quest=13262");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=59087 AND area=4522");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid=31413 AND source_type=0");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE entry=31413");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sQuestDataStore->LoadGameobjectQuestRelations();
+    sQuestDataStore->LoadGameobjectInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameobjects();
+    if (WorldDatabase.Query("SELECT 1 FROM spell_area LIMIT 1"))
+    {
+        sSpellMgr->LoadSpellAreas();
+        sSmartScriptMgr->LoadSmartAIFromDB();
+    }
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() == 16, "Original Hulking Horror loot must load");
+}
+
+void CheckIcecrownOpportunity(bool baseline)
+{
+    constexpr uint32 Opportunity = 13258, Superiority = 13259, BlowItUp = 13262, ReturnToSurface = 13282;
+    constexpr uint32 HordePhase = 59087, Kregga = 31440, HordeHorror = 31413, AllianceHorror = 31411;
+    Position const site{5907.3f, 1998.58f, 517.166f, 2.79253f};
+    Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
+    auto& allianceGiver = PlacedCreature(map, 31444, 67371);
+    auto& bombs = PlacedObject(map, 27348);
+    auto visit = [](LootPlayer& player, uint32 area)
+    {
+        player.UpdateZone(210, area);
+        player.GetPhaseMgr().Update();
+    };
+    LootPlayer horde(Session(), map, 81, site);
+    InitializePlayer(horde, RACE_ORC);
+    horde.SetLevel(70);
+    visit(horde, 4522);
+    Require(!horde.HasAura(HordePhase) && allianceGiver.InSamePhase(&horde), "The work site must retain its base phase before Opportunity");
+    auto* entry = sQuestDataStore->GetQuestTemplate(Opportunity);
+    horde.AddQuest(entry, nullptr); // The actual shipboard offer is the test's starting prerequisite.
+    Require(horde.CanCompleteQuest(Opportunity), "The original Opportunity quest has no intermediate counter");
+    horde.CompleteQuest(Opportunity);
+    visit(horde, 4522);
+    if (baseline)
+    {
+        Require(!horde.HasAura(HordePhase) && !sObjectMgr->GetCreatureData(480360) && !sObjectMgr->GetCreatureData(480361),
+            "Expected pre-repair failure: the Icecrown field is missing the Horde phase, receiver and enemies");
+        std::cout << "PASS counterfactual: native Opportunity can enter but its original receiver and enemy phase are absent\n";
+        return;
+    }
+    auto& receiver = PlacedCreature(map, Kregga, 480360);
+    Require(horde.HasAura(HordePhase) && horde.GetPhaseMask() == 8 && receiver.InSamePhase(&horde) &&
+        !allianceGiver.InSamePhase(&horde) && bombs.InSamePhase(&horde), "The authored Horde phase must expose the correct receiver and shared bomb stack");
+    Accept(horde, receiver, Superiority);
+    Require(horde.GetQuestStatus(Superiority) == QUEST_STATUS_NONE, "Kregga must gate the next quest on Opportunity's actual reward");
+    Reward(horde, receiver, Opportunity);
+    Accept(horde, receiver, Superiority);
+    Require(horde.GetQuestStatus(Superiority) == QUEST_STATUS_INCOMPLETE, "Kregga must offer Establishing Superiority after Opportunity");
+
+    LootPlayer alliance(Session(), map, 82, allianceGiver.GetPosition());
+    InitializePlayer(alliance, RACE_HUMAN);
+    alliance.SetLevel(70);
+    alliance.SetRewardedQuest(13386);
+    visit(alliance, 4522);
+    Accept(alliance, allianceGiver, 13387);
+    Require(alliance.GetQuestStatus(13387) == QUEST_STATUS_INCOMPLETE && !alliance.HasAura(HordePhase) &&
+        !receiver.InSamePhase(&alliance) && bombs.InSamePhase(&alliance), "The original Alliance offer and shared bomb stack must stay in the base phase");
+    for (uint32 count = 0; count < 10; ++count)
+    {
+        auto& horror = PlacedCreature(map, HordeHorror, 480361 + count);
+        map.PlayerRelocation(&horde, horror.GetPositionX(), horror.GetPositionY(), horror.GetPositionZ(), horror.GetOrientation());
+        visit(horde, 4522);
+        Require(horror.InSamePhase(&horde) && !horror.InSamePhase(&alliance), "The Horde Horror must be visible only in its original phase");
+        if (count == 1)
+        {
+            horde.DealDamage(&horror, 1);
+            ResearchPet pet(horde, map);
+            pet.setFaction(horde.getFaction());
+            pet.SetPhaseMask(horde.GetPhaseMask(), true);
+            pet.DealDamage(&horror, std::max(horror.GetHealth(), horror.GetHealth(&pet)));
+        }
+        else
+            horde.DealDamage(&horror, std::max(horror.GetHealth(), horror.GetHealth(&horde)));
+        Tick(horde, 100);
+        Tick(alliance, 100);
+        Require(!horror.IsAlive() && horde.GetQuestObjectiveData(Superiority, HordeHorror) == int32(count + 1) &&
+            alliance.GetQuestObjectiveData(13387, AllianceHorror) == 0,
+            Trinity::StringFormat("Horror %u did not award native Horde credit (dead %u, Horde objective %d, Alliance objective %d)",
+                count, unsigned(!horror.IsAlive()), horde.GetQuestObjectiveData(Superiority, HordeHorror),
+                alliance.GetQuestObjectiveData(13387, AllianceHorror)).c_str());
+    }
+    Reward(horde, receiver, Superiority);
+    Accept(horde, receiver, BlowItUp);
+    Require(horde.GetQuestStatus(BlowItUp) == QUEST_STATUS_COMPLETE && bombs.hasInvolvedQuest(BlowItUp),
+        "Kregga must direct the player to the exact original Saronite Bomb Stack");
+    MovePlayer(horde, bombs);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = BlowItUp;
+    reward.QuestGiverGUID = bombs.GetGUID();
+    horde.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(horde.GetQuestRewardStatus(BlowItUp) && bombs.hasQuest(13263), "The native bomb stack must reward Blow It Up and retain the next offer");
+    visit(horde, 4521);
+    Require(!horde.HasAura(HordePhase), "Leaving area 4522 must clear its Horde phase");
+    visit(horde, 4522);
+    Require(horde.HasAura(HordePhase), "A legitimate return before the chain endpoint must restore the Horde phase");
+    horde.SetRewardedQuest(ReturnToSurface);
+    visit(horde, 4522);
+    Require(!horde.HasAura(HordePhase), "Rewarding Return to the Surface must retire the Horde work-site phase");
+    std::cout << "PASS 13258/13259/13262 native Horde arrival phase, Kregga, ten real deaths, bomb-stack reward and Alliance control\n";
+}
+
 void LoadHodirsHelm()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -757,6 +897,11 @@ int main(int argc, char** argv)
         {
             LoadHodirMaterials();
             CheckHodirMaterials(sConfigMgr->GetBoolDefault("NativeStormPeaksHodir.MaterialsBaseline", false));
+        }
+        else if (sConfigMgr->GetBoolDefault("NativeIcecrownOpportunity.Test", false))
+        {
+            LoadIcecrownOpportunity();
+            CheckIcecrownOpportunity(sConfigMgr->GetBoolDefault("NativeIcecrownOpportunity.Baseline", false));
         }
         else
         {
