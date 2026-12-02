@@ -279,6 +279,9 @@ public:
     {
         if (InstanceScript* instance = creature->GetInstanceScript())
         {
+            if (creature->isQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
+
             switch (instance->GetData(DATA_MAIN_EVENT_PHASE))
             {
                 case NOT_STARTED:
@@ -560,6 +563,8 @@ public:
         uint32 uiSpawnTimer;
         bool bPortalGuardianOrKeeperOrEliteSpawn;
         uint8 uiTypeOfMobsPortal;
+        ObjectGuid GuardianGUID;
+        bool GuardianDefeated = false;
 
         SummonList listOfMobs;
 
@@ -569,6 +574,8 @@ public:
         {
             uiSpawnTimer = 10000;
             bPortalGuardianOrKeeperOrEliteSpawn = false;
+            GuardianGUID.Clear();
+            GuardianDefeated = false;
         }
 
         void EnterCombat(Unit* /*who*/) override { }
@@ -585,6 +592,7 @@ public:
             {
                 me->DespawnOrUnsummon();
                 instance->SetData(DATA_REMOVE_NPC, 0);
+                return;
             }
 
             uint8 uiWaveCount = instance->GetData(DATA_WAVE_COUNT);
@@ -621,6 +629,12 @@ public:
                     break;
                 // spawn portal guardian or portal keeper with regular mobs
                 case 1:
+                    if (GuardianDefeated)
+                    {
+                        me->Kill(me, false);
+                        me->RemoveCorpse();
+                        return;
+                    }
                     if (uiSpawnTimer <= diff)
                     {
                         if (bPortalGuardianOrKeeperOrEliteSpawn)
@@ -634,26 +648,25 @@ public:
                         }
                         else
                         {
-                            bPortalGuardianOrKeeperOrEliteSpawn = true;
                             uint32 entry = RAND(CREATURE_PORTAL_GUARDIAN, CREATURE_PORTAL_KEEPER);
                             if (Creature* pPortalKeeper = DoSummon(entry, me, 2.0f, 0, TEMPSUMMON_DEAD_DESPAWN))
+                            {
+                                bPortalGuardianOrKeeperOrEliteSpawn = true;
+                                GuardianGUID = pPortalKeeper->GetGUID();
                                 me->CastSpell(pPortalKeeper, SPELL_PORTAL_CHANNEL, false);
+                            }
                         }
                         uiSpawnTimer = SPAWN_TIME;
                     } else uiSpawnTimer -= diff;
 
-                    if (bPortalGuardianOrKeeperOrEliteSpawn && !me->IsNonMeleeSpellCast(false))
-                    {
-                        me->Kill(me, false);
-                        me->RemoveCorpse();
-                    }
                     break;
             }
         }
 
         void JustDied(Unit* /*killer*/) override
         {
-            if (instance)
+            if (instance && instance->GetData(DATA_MAIN_EVENT_PHASE) == IN_PROGRESS &&
+                instance->GetGuidData(DATA_TELEPORTATION_PORTAL) == me->GetGUID())
                 instance->SetData(DATA_WAVE_COUNT, instance->GetData(DATA_WAVE_COUNT)+1);
         }
 
@@ -668,7 +681,14 @@ public:
         {
             listOfMobs.Despawn(summoned);
             if (summoned)
+            {
                 instance->SetGuidData(DATA_DEL_TRASH_MOB, summoned->GetGUID());
+                if (summoned->GetGUID() == GuardianGUID)
+                {
+                    GuardianDefeated = true;
+                    me->InterruptNonMeleeSpells(true, SPELL_PORTAL_CHANNEL);
+                }
+            }
         }
     };
 

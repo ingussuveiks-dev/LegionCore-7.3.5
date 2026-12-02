@@ -54,6 +54,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DurnholdeDiversion,[switch]$DurnholdeDiversionBaseline,
       [switch]$DurnholdeEscape,[switch]$DurnholdeEscapeBaseline,
       [switch]$SvalaQuest,
+      [switch]$VioletHoldContainment,[switch]$VioletHoldContainmentBaseline,
       [switch]$ArathiAssaultQuests,
       [switch]$UnGoroBadlandsCollections,[switch]$UnGoroBadlandsCollectionsBaseline,
       [switch]$TarasTarScraper,[switch]$TarasTarScraperBaseline,
@@ -298,6 +299,8 @@ if($RiftLords){++$scopedProbes}
 if($DurnholdeDiversion -or $DurnholdeDiversionBaseline -or $DurnholdeEscape -or $DurnholdeEscapeBaseline){++$scopedProbes}
 if(@($DurnholdeDiversion,$DurnholdeDiversionBaseline,$DurnholdeEscape,$DurnholdeEscapeBaseline).Where({$_}).Count -gt 1){throw 'Select one Old Hillsbrad route'}
 if($SvalaQuest){++$scopedProbes}
+if($VioletHoldContainment -or $VioletHoldContainmentBaseline){++$scopedProbes}
+if($VioletHoldContainment -and $VioletHoldContainmentBaseline){throw 'Select one Violet Hold route'}
 if($ZethGorBurn -and $ZethGorBurnBaseline){throw 'Select the original or repaired Zeth Gor route'}
 if($DetaCuller -and $DetaCullerBaseline){throw 'Select the original or repaired Culler route'}
 if($ArathiAssaultQuests){++$scopedProbes}
@@ -1382,6 +1385,11 @@ if($SvalaQuest){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
+if($VioletHoldContainment -or $VioletHoldContainmentBaseline){
+ $probeSource = "$PSScriptRoot/VioletHoldContainmentNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
 if($UnGoroBadlandsCollections -or $UnGoroBadlandsCollectionsBaseline){
  $probeSource = "$PSScriptRoot/UnGoroBadlandsCollectionsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeUnGoroBadlandsCollections.inc",$query+' " WHERE ID IN(24701,24865,27825,27879) ORDER BY ID"')
@@ -2245,6 +2253,13 @@ if($DurnholdeEscapeBaseline){
  $compilerArgs+='/DNATIVE_THRALL_ESCAPE_BASELINE'
  $extra+=("$repo/src/server/scripts/Kalimdor/CavernsOfTime/EscapeFromDurnholdeKeep")
 }
+if($VioletHoldContainmentBaseline){
+ $original=git -C $repo show 'a6fcade87:src/server/scripts/Northrend/VioletHold/violet_hold.cpp'
+ if($LASTEXITCODE -or !$original){throw 'Pinned Violet Hold source could not be read'}
+ [IO.File]::WriteAllLines("$out/OriginalVioletHold.cpp",[string[]]$original)
+ $compilerArgs+='/DNATIVE_VIOLET_HOLD_BASELINE'
+ $extra+=("$repo/src/server/scripts/Northrend/VioletHold")
+}
 $compilerArgs+=($includes+$extra+@('C:/local/boost_1_85_0','C:/wamp64/bin/mysql/mysql5.7.44/include','C:/Program Files/OpenSSL-Win64/include',$out)|ForEach-Object {'/I"'+$_+'"'})
 $compilerArgs+='"'+$probeSource+'"'
 $compilerArgs+=@('/Fe"'+$out+'/probe.exe"','/Fo"'+$out+'/probe.obj"','/link','/DEBUG','/MAP:"'+$out+'/probe.map"','/PDB:"'+$out+'/probe.pdb"')
@@ -2272,6 +2287,7 @@ if($ArgentChillmawBaseline){$config+="`r`nNativeArgentChillmaw.Original = 1"}
 if($DurnholdeDiversionBaseline){$config+="`r`nNativeDurnholdeDiversion.Original = 1"}
 if($DurnholdeEscape -or $DurnholdeEscapeBaseline){$config+="`r`nNativeDurnholdeDiversion.Escort = 1"}
 if($DurnholdeEscapeBaseline){$config+="`r`nNativeDurnholdeDiversion.OriginalEscort = 1"}
+if($VioletHoldContainmentBaseline){$config+="`r`nNativeVioletHoldContainment.Original = 1"}
 if($IcecrownBanshee){$config+="`r`nNativeIcecrownBanshee.Repaired = 1"}
 if($IcecrownBansheeBaseline){$config+="`r`nNativeIcecrownBanshee.Original = 1"}
 if($IcecrownBattlescarBaseline){$config+="`r`nNativeIcecrownBattlescar.Original = 1"}
