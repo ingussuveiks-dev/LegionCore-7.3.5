@@ -364,6 +364,7 @@ public:
     LfgReward const* GetDungeonReward(uint32 dungeon, uint8 level);
     LfgDungeonSet GetRewardableDungeons(uint8 level, uint8 expansion);
     void TeleportPlayer(Player* player, bool out, bool fromOpcode = false);
+    bool ReplaceBot(Player* leader, ObjectGuid botGuid);
     void InitBoot(ObjectGuid gguid, ObjectGuid kguid, ObjectGuid vguid, std::string const& reason);
     void UpdateBoot(ObjectGuid gguid, ObjectGuid guid, bool accept);
     void UpdateProposal(WorldPackets::LFG::ProposalResponse response, ObjectGuid RequesterGuid);

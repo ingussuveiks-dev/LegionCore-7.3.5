@@ -21,6 +21,7 @@
 #include "GroupMgr.h"
 #include "SocialMgr.h"
 #include "BattlegroundMgr.h"
+#include "LFGMgr.h"
 
 class Aura;
 
@@ -237,6 +238,9 @@ void WorldSession::HandlePartyInviteResponse(WorldPackets::Party::PartyInviteRes
 void WorldSession::HandlePartyUninvite(WorldPackets::Party::PartyUninvite& packet)
 {
     if (packet.TargetGUID == GetPlayer()->GetGUID())
+        return;
+
+    if (sLFGMgr->ReplaceBot(GetPlayer(), packet.TargetGUID))
         return;
 
     PartyResult res = GetPlayer()->CanUninviteFromGroup();

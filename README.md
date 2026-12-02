@@ -96,7 +96,9 @@ opponents and threats to allies, with native visibility and line-of-sight checks
   same-faction bots fill roles in an existing player request. The native
   level, gear and dungeon locks still apply. The player accepts the normal
   proposal and the bots accept their own slots. The party must have enough
-  eligible characters in its roster for the selected activity.
+  eligible characters in its roster for the selected activity. Bot logins
+  reserve a role, load character data asynchronously and recheck the active
+  request when the data is ready.
 - **Unranked PvP.** Bots can complete the initial faction counts in supported
   regular and Random Battleground queues and in native 2v2 skirmishes. They
   enter the same instance after the requesting player accepts. The PvP AI
@@ -117,6 +119,12 @@ Bots roll a fresh temporary loadout from the 7.3.5 catalog. A server-controlled
 login keeps saved inventory in the database and equips a temporary view.
 Leaving the activity or dismissing the bot removes the temporary equipment.
 Normal character login still uses the saved inventory.
+
+An automatic Dungeon Finder party retains its bots during a relog while the
+requester is still a member. Leaving the party releases the bots and their
+temporary equipment. The leader of an unfinished dungeon can remove a bot to
+open a replacement request in the same instance. A full party of server bots
+and one player incurs no Dungeon Deserter penalty when that player leaves.
 Bots select trinkets with passive stats or automatic equip and combat effects.
 Trinkets with any `On Use` effect are excluded in every activity.
 

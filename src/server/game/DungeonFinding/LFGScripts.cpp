@@ -177,7 +177,22 @@ void LFGGroupScript::OnRemoveMember(Group* group, ObjectGuid const& guid, Remove
 
     if (Player* player = ObjectAccessor::FindPlayer(guid))
     {
-        if (method == GROUP_REMOVEMETHOD_LEAVE && state == LFG_STATE_DUNGEON && players >= sLFGMgr->GetVotesNeededForKick(group->GetGUID()))
+        // An offline group member can still be a real player.
+        bool hasOtherPlayers = false;
+        if (method == GROUP_REMOVEMETHOD_LEAVE && state == LFG_STATE_DUNGEON)
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            {
+                if (slot.Guid == guid)
+                    continue;
+                Player* member = ObjectAccessor::GetObjectInOrOutOfWorld(slot.Guid, static_cast<Player*>(nullptr));
+                if (!member || !member->GetSession() || !member->GetSession()->IsServerControlledPlayer())
+                {
+                    hasOtherPlayers = true;
+                    break;
+                }
+            }
+
+        if (hasOtherPlayers && players >= sLFGMgr->GetVotesNeededForKick(gguid))
             player->CastSpell(player, LFG_SPELL_DUNGEON_DESERTER, true);
         //else if (state == LFG_STATE_BOOT)
             // Update internal kick cooldown of kicked

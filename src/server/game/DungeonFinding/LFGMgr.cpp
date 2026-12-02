@@ -1567,6 +1567,44 @@ void LFGMgr::UpdateBoot(ObjectGuid gguid, ObjectGuid guid, bool accept)
     BootsStore.erase(itBoot);
 }
 
+bool LFGMgr::ReplaceBot(Player* leader, ObjectGuid botGuid)
+{
+    Group* group = leader->GetGroup();
+    if (leader->GetSession()->IsServerControlledPlayer() || !group || !group->isLFGGroup() ||
+        !group->IsLeader(leader->GetGUID()) || !group->IsMember(botGuid) || !leader->CanKickFromChallenge())
+        return false;
+
+    Player* bot = ObjectAccessor::GetObjectInOrOutOfWorld(botGuid, static_cast<Player*>(nullptr));
+    if (!bot || !bot->GetSession() || !bot->GetSession()->IsServerControlledPlayer() || bot->GetGroup() != group)
+        return false;
+
+    ObjectGuid const groupGuid = group->GetGUID();
+    uint32 const queueId = GetQueueId(groupGuid);
+    uint32 const dungeonId = GetDungeon(groupGuid);
+    LFGDungeonData const* dungeon = GetLFGDungeon(dungeonId, leader->GetTeam());
+    if (!queueId || GetState(groupGuid, queueId) != LFG_STATE_DUNGEON || !dungeon ||
+        dungeon->dbc->Substruct != LFG_QUEUE_DUNGEON || (dungeon->dbc->Flags & LFG_FLAG_NON_BACKFILLABLE) ||
+        leader->GetMapId() != dungeon->map || leader->GetMap()->GetDifficultyID() != Difficulty(dungeon->difficulty) ||
+        group->isRollLootActive())
+        return false;
+
+    for (GroupReference* member = group->GetFirstMember(); member; member = member->next())
+        if (Player* player = member->getSource(); player && player->isInCombat())
+            return false;
+
+    uint8 const leaderRole = group->GetLfgRoles(leader->GetGUID());
+    if (!(leaderRole & (PLAYER_ROLE_TANK | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE)))
+        return false;
+
+    Player::RemoveFromGroup(group, botGuid, GROUP_REMOVEMETHOD_KICK_LFG, leader->GetGUID());
+    if (leader->GetGroup() && leader->GetGroup()->GetGUID() == groupGuid && !leader->GetGroup()->IsMember(botGuid))
+    {
+        LfgDungeonSet selection{ dungeonId };
+        JoinLfg(leader, leaderRole | PLAYER_ROLE_LEADER, selection);
+    }
+    return true;
+}
+
 void LFGMgr::TeleportPlayer(Player* player, bool out, bool fromOpcode /*= false*/)
 {
     LFGDungeonData const* dungeon = nullptr;
@@ -1628,19 +1666,26 @@ void LFGMgr::TeleportPlayer(Player* player, bool out, bool fromOpcode /*= false*
         float z = dungeon->z;
         float orientation = dungeon->o;
 
-        if (!fromOpcode)
+        if (!fromOpcode && player->GetSession()->IsServerControlledPlayer())
         {
-            for (GroupReference* itr = group->GetFirstMember(); itr != nullptr && !mapid; itr = itr->next())
+            Player* anchor = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+            InstanceGroupBind const* bind = group->GetBoundInstance(Difficulty(dungeon->difficulty), mapid);
+            if (anchor && anchor != player && anchor->GetGroup() == group && anchor->GetMapId() == mapid &&
+                anchor->GetMap()->GetDifficultyID() == Difficulty(dungeon->difficulty) &&
+                bind && bind->save && bind->save->GetInstanceId() == anchor->GetInstanceId() &&
+                anchor->IsAlive() && !anchor->isInCombat() && !anchor->IsBeingTeleported() &&
+                !anchor->IsFalling() && !anchor->isInFlight() && !anchor->IsInWater() &&
+                !anchor->GetTransport() && !anchor->GetVehicle())
             {
-                Player* plrg = itr->getSource();
-                if (plrg && plrg != player && plrg->GetMapId() == uint32(dungeon->map))
+                Position landing = anchor->GetPosition();
+                anchor->MovePositionToFirstCollision(landing, 2.0f, float(M_PI));
+                if (std::abs(landing.GetPositionZ() - anchor->GetPositionZ()) < 2.0f &&
+                    anchor->IsWithinLOS(landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ()))
                 {
-                    mapid = plrg->GetMapId();
-                    x = plrg->GetPositionX();
-                    y = plrg->GetPositionY();
-                    z = plrg->GetPositionZ();
-                    orientation = plrg->GetOrientation();
-                    break;
+                    x = landing.GetPositionX();
+                    y = landing.GetPositionY();
+                    z = landing.GetPositionZ();
+                    orientation = anchor->GetOrientation();
                 }
             }
         }
@@ -3153,7 +3198,7 @@ void LFGMgr::StartAllOtherQueue(ObjectGuid guid, uint32 queueId)
 
     for (auto& queue : it->second)
     {
-        if (queueId == queue)
+        if (queueId == queue || GetState(guid, queue) != LFG_STATE_WAITE)
             continue;
 
         SetState(guid, LFG_STATE_QUEUED, queue);
@@ -3169,7 +3214,7 @@ void LFGMgr::StopAllOtherQueue(ObjectGuid guid, uint32 queueId)
 
     for (auto& queue : it->second)
     {
-        if (queueId == queue)
+        if (queueId == queue || GetState(guid, queue) != LFG_STATE_QUEUED)
             continue;
 
         SetState(guid, LFG_STATE_WAITE, queue);

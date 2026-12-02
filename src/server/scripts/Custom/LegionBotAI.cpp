@@ -76,6 +76,7 @@ namespace
     std::map<ObjectGuid, uint8> g_legionBotRoles;                // bot guid -> role
     std::set<ObjectGuid> g_legionBotFillers;
     std::map<ObjectGuid, LegionBotEquipment::Activity> g_legionBotGearActivity;
+    std::set<ObjectGuid> g_legionBotLfgMembers;
     std::map<ObjectGuid, uint8> g_legionBotLfgState;             // bot guid -> last seen LFG state (debug)
     std::map<ObjectGuid, uint32> g_legionBotLastCast;            // bot guid -> last attempted spell
     std::map<ObjectGuid, uint32> g_legionBotLastCastTime;        // bot guid -> ms of last cast attempt
@@ -168,6 +169,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         g_legionBotSessions.erase(botGuid);
         g_legionBotRoles.erase(botGuid);
         g_legionBotFillers.erase(botGuid);
+        g_legionBotLfgMembers.erase(botGuid);
         g_legionBotGearActivity.erase(botGuid);
         g_legionBotLastCast.erase(botGuid);
         g_legionBotLastCastTime.erase(botGuid);
@@ -640,6 +642,55 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
             return true;
         for (ObjectGuid guid : botGuids)
             if (IsAttackingAlly(enemy, ObjectAccessor::FindPlayer(guid)))
+                return true;
+        return false;
+    }
+
+    bool MaintainCombatForm(Player* bot);
+
+    bool TryTaunt(Player* owner, std::vector<ObjectGuid> const& botGuids, Player* tank)
+    {
+        uint32 spellId;
+        switch (tank->getClass())
+        {
+            case CLASS_DEATH_KNIGHT: spellId = tank->HasSpellCooldown(56222) ? 49576 : 56222; break;
+            case CLASS_PALADIN: spellId = 62124; break;
+            case CLASS_WARRIOR: spellId = 355; break;
+            case CLASS_MONK: spellId = 115546; break;
+            case CLASS_DRUID: spellId = 6795; break;
+            case CLASS_DEMON_HUNTER: spellId = 185245; break;
+            default: return false;
+        }
+
+        auto protect = [&](Player* ally)
+        {
+            if (!ally || ally == tank || !ally->IsAlive() || !ally->IsInWorld() || ally->GetMap() != tank->GetMap())
+                return false;
+
+            for (Unit* enemy : *ally->getAttackers())
+            {
+                if (!enemy->IsAlive() || !enemy->IsInWorld() || enemy->getVictim() != ally ||
+                    tank->GetDistance(enemy) > LB_MAX_ENGAGE_DISTANCE || !tank->IsValidAttackTarget(enemy))
+                    continue;
+
+                if (spellId == 6795 && MaintainCombatForm(tank))
+                    return true;
+                if (BotCast(tank, enemy, spellId))
+                    return true;
+            }
+            return false;
+        };
+
+        if (protect(owner))
+            return true;
+        Group* group = tank->GetGroup();
+        if (group)
+            for (GroupReference* member = group->GetFirstMember(); member; member = member->next())
+                if (Player* ally = member->getSource(); ally != owner && protect(ally))
+                    return true;
+
+        for (ObjectGuid guid : botGuids)
+            if ((!group || !group->IsMember(guid)) && protect(ObjectAccessor::FindPlayer(guid)))
                 return true;
         return false;
     }
@@ -1451,67 +1502,15 @@ void LegionBot_ComeCommand(Player* owner, ChatHandler* handler)
     handler->PSendSysMessage("|cff33ff99LegionBot:|r %u bot(s) called to you.", count);
 }
 
-static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHandler* handler, uint8 role, bool automatic,
-    LegionBotEquipment::Activity activity = LegionBotEquipment::Activity::OpenWorld)
+static Player* FinishLegionBotLogin(Player* owner, std::string const& safeName, ChatHandler* handler,
+    uint8 role, bool automatic, LegionBotEquipment::Activity activity, uint32 accountId, uint32 lowGuid,
+    uint32 specialization, LoginQueryHolder const& holder)
 {
-    // Sanitize the name (character names are alphanumeric only) to keep the query safe
-    std::string safeName;
-    for (char c : charName)
-        if (isalnum(static_cast<unsigned char>(c)))
-            safeName += c;
-
-    if (safeName.empty())
-    {
-        if (handler)
-        {
-            handler->SendSysMessage("|cffff4444Playerbot:|r invalid character name.");
-            handler->SetSentErrorMessage(true);
-        }
-        return nullptr;
-    }
-
-    // Locate the character + its account
-    QueryResult result = CharacterDatabase.PQuery(
-        "SELECT guid, account, specialization FROM characters WHERE name = '%s' AND online = 0 AND deleteDate IS NULL",
-        safeName.c_str());
-    if (!result)
-    {
-        if (handler)
-        {
-            handler->PSendSysMessage("|cffff4444Playerbot:|r no character named '%s' exists.", charName.c_str());
-            handler->SetSentErrorMessage(true);
-        }
-        return nullptr;
-    }
-
-    Field* fields = result->Fetch();
-    uint32 lowGuid = fields[0].GetUInt32();
-    uint32 accountId = fields[1].GetUInt32();
-    uint32 const specialization = fields[2].GetUInt32();
-
-    // Only characters on the designated bot account may be loaded by a player command.
-    uint32 const botAccountId = uint32(sConfigMgr->GetIntDefault("LegionBot.AccountId", 0));
-    if (!botAccountId || accountId != botAccountId)
-    {
-        if (handler)
-        {
-            handler->SendSysMessage("|cffff4444Playerbot:|r character is not on the configured bot account.");
-            handler->SetSentErrorMessage(true);
-        }
-        return nullptr;
-    }
-
     ObjectGuid const botGuid = ObjectGuid::Create<HighGuid::Player>(lowGuid);
-    if (sWorld->FindSession(accountId) || ObjectAccessor::FindPlayer(botGuid, false) || LegionBot_IsBot(botGuid))
-    {
-        if (handler)
-        {
-            handler->SendSysMessage("|cffff4444Playerbot:|r this character is already online.");
-            handler->SetSentErrorMessage(true);
-        }
+    if (!accountId || accountId != uint32(sConfigMgr->GetIntDefault("LegionBot.AccountId", 0)) ||
+        sWorld->FindSession(accountId) || ObjectAccessor::GetObjectInOrOutOfWorld(botGuid, static_cast<Player*>(nullptr)) ||
+        LegionBot_IsBot(botGuid))
         return nullptr;
-    }
-
     // Create a socket-less session for the bot.
     // NOTE: we intentionally do NOT register it with sWorld->AddSession() or map->AddSession().
     // Both would tick the session like a real client connection; without a socket that
@@ -1522,38 +1521,19 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
     session->SetServerControlledPlayer();
     {
         std::lock_guard<std::mutex> lock(g_legionBotsMutex);
-        g_legionBotSessions[ObjectGuid::Create<HighGuid::Player>(lowGuid)] = session;
-    }
-
-    // Load the character from the database
-    auto holder = std::make_shared<LoginQueryHolder>(accountId, ObjectGuid::Create<HighGuid::Player>(lowGuid));
-    if (!holder->Initialize())
-    {
-        UnregisterBotSession(ObjectGuid::Create<HighGuid::Player>(lowGuid));
-        if (handler)
-        {
-            handler->PSendSysMessage("|cffff4444Playerbot:|r failed to prepare login queries for '%s'.", safeName.c_str());
-            handler->SetSentErrorMessage(true);
-        }
-        return nullptr;
-    }
-
-    // Execute the login queries synchronously (the normal login flow runs this asynchronously
-    // through the database worker pool; here we enqueue it and block until it is done)
-    {
-        SQLQueryHolderCallback callback = CharacterDatabase.DelayQueryHolder(holder);
-        callback.m_future.get();
+        if (!g_legionBotSessions.emplace(botGuid, session).second)
+            return nullptr;
     }
 
     Player* bot = new Player(session.get());
-    if (!bot->LoadFromDB(ObjectGuid::Create<HighGuid::Player>(lowGuid), *holder))
+    if (!bot->LoadFromDB(botGuid, holder))
     {
         session->SetPlayer(nullptr);
         UnregisterBotSession(ObjectGuid::Create<HighGuid::Player>(lowGuid));
         delete bot;
         if (handler)
         {
-            handler->PSendSysMessage("|cffff4444Playerbot:|r failed to load character '%s'.", charName.c_str());
+            handler->PSendSysMessage("|cffff4444Playerbot:|r failed to load character '%s'.", safeName.c_str());
             handler->SetSentErrorMessage(true);
         }
         return nullptr;
@@ -1688,6 +1668,83 @@ static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHan
         handler->PSendSysMessage("|cff33ff99Playerbot:|r %s (%s, guid %u) has entered the world and joined your party.", safeName.c_str(), roleName, lowGuid);
     }
     return bot;
+}
+
+static Player* LoadLegionBot(Player* owner, std::string const& charName, ChatHandler* handler, uint8 role, bool automatic,
+    LegionBotEquipment::Activity activity = LegionBotEquipment::Activity::OpenWorld)
+{
+    // Sanitize the name (character names are alphanumeric only) to keep the query safe
+    std::string safeName;
+    for (char c : charName)
+        if (isalnum(static_cast<unsigned char>(c)))
+            safeName += c;
+
+    if (safeName.empty())
+    {
+        if (handler)
+        {
+            handler->SendSysMessage("|cffff4444Playerbot:|r invalid character name.");
+            handler->SetSentErrorMessage(true);
+        }
+        return nullptr;
+    }
+
+    // Locate the character + its account
+    QueryResult result = CharacterDatabase.PQuery(
+        "SELECT guid, account, specialization FROM characters WHERE name = '%s' AND online = 0 AND deleteDate IS NULL",
+        safeName.c_str());
+    if (!result)
+    {
+        if (handler)
+        {
+            handler->PSendSysMessage("|cffff4444Playerbot:|r no character named '%s' exists.", charName.c_str());
+            handler->SetSentErrorMessage(true);
+        }
+        return nullptr;
+    }
+
+    Field* fields = result->Fetch();
+    uint32 lowGuid = fields[0].GetUInt32();
+    uint32 accountId = fields[1].GetUInt32();
+    uint32 const specialization = fields[2].GetUInt32();
+
+    // Only characters on the designated bot account may be loaded by a player command.
+    uint32 const botAccountId = uint32(sConfigMgr->GetIntDefault("LegionBot.AccountId", 0));
+    if (!botAccountId || accountId != botAccountId)
+    {
+        if (handler)
+        {
+            handler->SendSysMessage("|cffff4444Playerbot:|r character is not on the configured bot account.");
+            handler->SetSentErrorMessage(true);
+        }
+        return nullptr;
+    }
+
+    ObjectGuid const botGuid = ObjectGuid::Create<HighGuid::Player>(lowGuid);
+    if (sWorld->FindSession(accountId) || ObjectAccessor::FindPlayer(botGuid, false) || LegionBot_IsBot(botGuid))
+    {
+        if (handler)
+        {
+            handler->SendSysMessage("|cffff4444Playerbot:|r this character is already online.");
+            handler->SetSentErrorMessage(true);
+        }
+        return nullptr;
+    }
+
+    auto holder = std::make_shared<LoginQueryHolder>(accountId, botGuid);
+    if (!holder->Initialize())
+    {
+        if (handler)
+        {
+            handler->PSendSysMessage("|cffff4444Playerbot:|r failed to prepare login queries for '%s'.", safeName.c_str());
+            handler->SetSentErrorMessage(true);
+        }
+        return nullptr;
+    }
+
+    auto callback = CharacterDatabase.DelayQueryHolder(holder);
+    callback.m_future.get();
+    return FinishLegionBotLogin(owner, safeName, handler, role, automatic, activity, accountId, lowGuid, specialization, *holder);
 }
 
 void LegionBot_Spawn(Player* owner, std::string const& charName, ChatHandler* handler, uint8 role)
@@ -2020,17 +2077,14 @@ namespace
         }
     }
 
-    void DismissBotsOfOwner(ObjectGuid ownerGuid)
+    void DismissBotsOfOwner(ObjectGuid ownerGuid, Group const* retainedParty = nullptr)
     {
         std::vector<ObjectGuid> bots;
         {
             std::lock_guard<std::mutex> lock(g_legionBotsMutex);
             auto itr = g_legionBots.find(ownerGuid);
             if (itr != g_legionBots.end())
-            {
                 bots = itr->second;
-                g_legionBots.erase(itr);
-            }
         }
 
         for (ObjectGuid botGuid : bots)
@@ -2042,7 +2096,17 @@ namespace
                 if (itr != g_legionBotSessions.end())
                 {
                     session = itr->second;
+                    Player* bot = session->GetPlayer();
+                    if (retainedParty && bot && bot->GetGroup() == retainedParty && g_legionBotLfgMembers.count(botGuid))
+                        continue;
                     g_legionBotSessions.erase(itr);
+                }
+                auto owner = g_legionBots.find(ownerGuid);
+                if (owner != g_legionBots.end())
+                {
+                    std::erase(owner->second, botGuid);
+                    if (owner->second.empty())
+                        g_legionBots.erase(owner);
                 }
             }
 
@@ -2054,7 +2118,7 @@ namespace
 
 void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
 {
-    if (!player || !player->IsInWorld())
+    if (!player || !player->IsInWorld() || player->GetSession()->PlayerLogout())
         return;
 
     // Player self-AI (independent of the bot team)
@@ -2265,6 +2329,9 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
 
         // ---- Team tactics ----
 
+        if (role == LB_ROLE_TANK && !settings.playerTank && TryTaunt(player, botGuids, bot))
+            continue;
+
         Unit* urgentHealTarget = role == LB_ROLE_HEALER ? FindLowestHpAlly(player, bot) : nullptr;
         if ((!urgentHealTarget || urgentHealTarget->GetHealthPct() >= 40.0f) &&
             settings.assistMode != LB_ASSIST_CHILL &&
@@ -2389,48 +2456,6 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
             bot->GetMotionMaster()->MoveIdle();
         }
 
-        // Tank: taunt mobs off any party member (works even before we have a target)
-        // Skipped in player-tank mode - the owner wants to hold aggro.
-        if (role == LB_ROLE_TANK && !settings.playerTank)
-        {
-            Unit* tauntTarget = player->getAttackerForHelper();
-            if (!tauntTarget)
-            {
-                for (ObjectGuid otherGuid : botGuids)
-                {
-                    if (otherGuid == bot->GetGUID())
-                        continue;
-                    if (Player* mate = ObjectAccessor::FindPlayer(otherGuid))
-                        if (mate->IsInWorld() && mate->getAttackerForHelper())
-                        {
-                            tauntTarget = mate->getAttackerForHelper();
-                            break;
-                        }
-                }
-            }
-            if (IsPartyAggressor(player, botGuids, tauntTarget) && tauntTarget != bot->getVictim() && bot->IsValidAttackTarget(tauntTarget)
-                && player->GetDistance(tauntTarget) <= LB_MAX_ENGAGE_DISTANCE)
-            {
-                if (bot->getClass() == CLASS_DEATH_KNIGHT)
-                {
-                    if (!bot->HasSpellCooldown(56222))
-                        BotCast(bot, tauntTarget, 56222);   // Dark Command
-                    else if (!bot->HasSpellCooldown(49576))
-                        BotCast(bot, tauntTarget, 49576);   // Death Grip (taunt on cooldown)
-                }
-                else if (bot->getClass() == CLASS_PALADIN)
-                    BotCast(bot, tauntTarget, 62124);
-                else if (bot->getClass() == CLASS_WARRIOR)
-                    BotCast(bot, tauntTarget, 355);
-                else if (bot->getClass() == CLASS_MONK)
-                    BotCast(bot, tauntTarget, 115546);
-                else if (bot->getClass() == CLASS_DRUID && !MaintainCombatForm(bot))
-                    BotCast(bot, tauntTarget, 6795);
-                else if (bot->getClass() == CLASS_DEMON_HUNTER)
-                    BotCast(bot, tauntTarget, 185245);
-            }
-        }
-
         if (IsPartyAggressor(player, botGuids, target) && bot->IsValidAttackTarget(target) &&
             bot->GetDistance(target) <= LB_MAX_ENGAGE_DISTANCE)
         {
@@ -2483,7 +2508,9 @@ void LegionBot_OnPlayerLogout(Player* player)
         }
     }
 
-    DismissBotsOfOwner(player->GetGUID());
+    Group* group = player->GetGroup();
+    DismissBotsOfOwner(player->GetGUID(), group && group->isLFGGroup() &&
+        group->IsMember(player->GetGUID()) ? group : nullptr);
     std::lock_guard<std::mutex> lock(g_legionBotsMutex);
     g_legionPlayerAi.erase(player->GetGUID());
     g_legionBotSettings.erase(player->GetGUID());
@@ -2497,10 +2524,30 @@ namespace
         ObjectGuid requester;
         uint32 queueId;
         uint8 role;
-        bool enteredTogether = false;
+        bool leaving = false;
+        bool returnRequested = false;
     };
 
     std::map<ObjectGuid, LfgFiller> g_lfgFillers;
+
+    struct LfgBotLogin
+    {
+        ObjectGuid requester;
+        ObjectGuid joiner;
+        uint32 queueId;
+        uint32 account;
+        time_t joinedAt;
+        lfg::LfgDungeonSet selection;
+        uint8 role;
+        uint32 specialization;
+        std::string name;
+        LegionBotEquipment::Activity activity;
+        uint32 startedAt;
+        SQLQueryHolderCallback query;
+    };
+
+    std::map<ObjectGuid, LfgBotLogin> g_lfgBotLogins;
+    std::map<ObjectGuid, time_t> g_lfgBotRetryAfter;
     struct PvpFiller
     {
         ObjectGuid requester;
@@ -2584,26 +2631,60 @@ namespace
             LfgFiller& filler = it->second;
             WorldSessionPtr session = FindBotSession(guid);
             Player* bot = session ? session->GetPlayer() : nullptr;
-            Player* owner = ObjectAccessor::FindPlayer(filler.requester, false);
-            auto const ownerState = owner ? sLFGMgr->GetState(filler.requester, filler.queueId) : lfg::LFG_STATE_NONE;
-            auto const botState = bot ? sLFGMgr->GetState(guid, filler.queueId) : lfg::LFG_STATE_NONE;
-            bool keep = enabled && owner && !owner->IsDelete() && !owner->GetSession()->PlayerLogout() && bot;
-            if (keep && (botState == lfg::LFG_STATE_DUNGEON || botState == lfg::LFG_STATE_FINISHED_DUNGEON))
+            // Like the MoP request lifecycle, retain the filler while the native party owns it.
+            Group const* group = bot ? bot->GetGroup() : nullptr;
+            bool keep = enabled && !filler.leaving && group && group->isLFGGroup() && group->IsMember(filler.requester) &&
+                sLFGMgr->GetQueueId(group->GetGUID()) == filler.queueId;
+            if (enabled && bot && !filler.leaving && !keep && !group)
             {
-                keep = owner->GetGroup() && owner->GetGroup() == bot->GetGroup();
-                if (keep && owner->CanContact() && bot->CanContact())
+                // A far teleport removes the player from the map, but the connected object still exists.
+                Player* owner = ObjectAccessor::GetObjectInOrOutOfWorld(filler.requester, static_cast<Player*>(nullptr));
+                if (owner && !owner->IsPreDelete() && !owner->IsDelete() && owner->GetSession() && !owner->GetSession()->PlayerLogout())
                 {
-                    bool const inSameInstance = bot->GetMap()->IsDungeonOrRaid() && bot->GetMap() == owner->GetMap();
-                    keep = !filler.enteredTogether || inSameInstance;
-                    filler.enteredTogether |= inSameInstance;
+                    auto const ownerState = sLFGMgr->GetState(filler.requester, filler.queueId);
+                    auto const botState = sLFGMgr->GetState(guid, filler.queueId);
+                    keep = (ownerState == lfg::LFG_STATE_QUEUED || ownerState == lfg::LFG_STATE_PROPOSAL) &&
+                        (botState == lfg::LFG_STATE_QUEUED || botState == lfg::LFG_STATE_PROPOSAL);
+                    if (keep && ownerState == lfg::LFG_STATE_PROPOSAL && botState == lfg::LFG_STATE_PROPOSAL)
+                        sLFGMgr->AutoAcceptProposal(guid);
                 }
             }
-            else if (keep)
+
+            if (!keep && enabled && bot)
             {
-                keep = (ownerState == lfg::LFG_STATE_QUEUED || ownerState == lfg::LFG_STATE_PROPOSAL) &&
-                    (botState == lfg::LFG_STATE_QUEUED || botState == lfg::LFG_STATE_PROPOSAL);
-                if (keep && ownerState == lfg::LFG_STATE_PROPOSAL && botState == lfg::LFG_STATE_PROPOSAL)
-                    sLFGMgr->AutoAcceptProposal(guid);
+                filler.leaving = true;
+                if (bot->IsBeingTeleported())
+                {
+                    ++it;
+                    continue;
+                }
+
+                if (group)
+                {
+                    RunOnBotMap(bot->FindMap(), [bot, guid]
+                    {
+                        if (Group* party = bot->GetGroup())
+                            party->RemoveMember(guid);
+                    });
+                    ++it;
+                    continue;
+                }
+
+                if (!filler.returnRequested && bot->IsInWorld() && bot->GetMap()->Instanceable())
+                {
+                    filler.returnRequested = true;
+                    if (RunOnBotMap(bot->GetMap(), [bot]
+                    {
+                        WorldLocation const& entry = bot->GetBattlegroundEntryPoint();
+                        MapEntry const* entryMap = sMapStore.LookupEntry(entry.GetMapId());
+                        return entryMap && !entryMap->Instanceable() && bot->TeleportToBGEntryPoint();
+                    }))
+                    {
+                        ++it;
+                        continue;
+                    }
+                    TC_LOG_DEBUG("scripts.custom.legionbot", "LFG bot %u had no usable outside return point", guid.GetCounter());
+                }
             }
 
             if (keep)
@@ -2613,6 +2694,83 @@ namespace
                 RemoveFiller(guid, filler.requester);
                 it = g_lfgFillers.erase(it);
             }
+        }
+    }
+
+    void CompleteLfgBotLogins(uint32 account)
+    {
+        time_t const now = GameTime::GetGameTime();
+        std::erase_if(g_lfgBotRetryAfter, [now](auto const& entry) { return entry.second <= now; });
+
+        for (auto it = g_lfgBotLogins.begin(); it != g_lfgBotLogins.end();)
+        {
+            LfgBotLogin& login = it->second;
+            if (login.query.m_future.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            {
+                ++it;
+                continue;
+            }
+
+            ObjectGuid const guid = it->first;
+            try
+            {
+                login.query.m_future.get();
+            }
+            catch (std::exception const& error)
+            {
+                TC_LOG_ERROR("scripts.custom.legionbot", "LFG bot %u login query failed: %s", guid.GetCounter(), error.what());
+                g_lfgBotRetryAfter[guid] = now + 15;
+                it = g_lfgBotLogins.erase(it);
+                continue;
+            }
+            Player* owner = account && account == login.account ? ObjectAccessor::FindPlayer(login.requester) : nullptr;
+            Group* party = owner ? owner->GetGroup() : nullptr;
+            ObjectGuid const joiner = party ? party->GetGUID() : login.requester;
+            auto const* data = owner && owner->CanContact() && !owner->GetSession()->PlayerLogout() &&
+                (!party || party->IsLeader(login.requester)) && joiner == login.joiner &&
+                sLFGMgr->GetState(login.requester, login.queueId) == lfg::LFG_STATE_QUEUED
+                ? sLFGMgr->GetQueue(joiner, login.queueId).GetQueueData(joiner) : nullptr;
+
+            auto const* dungeon = data && !data->dungeons.empty()
+                ? sLFGMgr->GetLFGDungeon(*data->dungeons.begin(), owner->GetTeam()) : nullptr;
+            lfg::LfgRolesMap roles = data ? data->roles : lfg::LfgRolesMap{};
+            for (auto const& [fillerGuid, filler] : g_lfgFillers)
+                if (!filler.leaving && filler.requester == login.requester && filler.queueId == login.queueId)
+                    roles.emplace(fillerGuid, filler.role);
+            uint32 attempts = 0;
+            if (dungeon && data->joinTime == login.joinedAt &&
+                sLFGMgr->GetSelectedDungeons(login.requester, login.queueId) == login.selection &&
+                roles.size() < dungeon->dbc->GetMaxGroupSize() && roles.emplace(guid, login.role).second &&
+                sLFGMgr->CheckGroupRoles(roles, lfg::LfgRoleData(dungeon), attempts))
+            {
+                uint8 const botRole = login.role == lfg::PLAYER_ROLE_TANK ? LB_ROLE_TANK :
+                    (login.role == lfg::PLAYER_ROLE_HEALER ? LB_ROLE_HEALER : LB_ROLE_DPS);
+                Player* bot = FinishLegionBotLogin(owner, login.name, nullptr, botRole, true, login.activity,
+                    account, guid.GetCounter(), login.specialization, static_cast<LoginQueryHolder const&>(*login.query.m_holder));
+                if (bot)
+                {
+                    sLFGMgr->JoinLfgFiller(bot, login.role, login.selection, login.requester);
+                    auto const state = sLFGMgr->GetState(guid, login.queueId);
+                    if (state == lfg::LFG_STATE_QUEUED || state == lfg::LFG_STATE_PROPOSAL)
+                    {
+                        g_lfgFillers.emplace(guid, LfgFiller{ login.requester, login.queueId, login.role });
+                        {
+                            std::lock_guard<std::mutex> lock(g_legionBotsMutex);
+                            g_legionBotLfgMembers.insert(guid);
+                        }
+                        TC_LOG_INFO("scripts.custom.legionbot", "LFG bot %u joined queue %u %u ms after login reservation",
+                            guid.GetCounter(), login.queueId, GetMSTimeDiffToNow(login.startedAt));
+                    }
+                    else
+                    {
+                        RemoveFiller(guid, login.requester);
+                        g_lfgBotRetryAfter[guid] = now + 15;
+                    }
+                }
+                else
+                    g_lfgBotRetryAfter[guid] = now + 15;
+            }
+            it = g_lfgBotLogins.erase(it);
         }
     }
 
@@ -2644,15 +2802,19 @@ namespace
 
         lfg::LfgRolesMap roles = data->roles;
         for (auto const& [guid, filler] : g_lfgFillers)
-            if (filler.requester == ownerGuid && filler.queueId == queueId)
+            if (!filler.leaving && filler.requester == ownerGuid && filler.queueId == queueId)
                 roles.emplace(guid, filler.role);
+        for (auto const& [guid, login] : g_lfgBotLogins)
+            if (login.joiner == joiner && login.queueId == queueId && login.joinedAt == data->joinTime && login.selection == selection)
+                roles.emplace(guid, login.role);
         if (roles.size() >= dungeon->dbc->GetMaxGroupSize())
             return false;
 
         lfg::LfgRoleData const required(dungeon);
         QueryResult candidates = CharacterDatabase.PQuery(
-            "SELECT guid, name, race, class, specialization FROM characters "
-            "WHERE account = %u AND online = 0 AND deleteDate IS NULL ORDER BY guid", account);
+            "SELECT c.guid, c.name, c.race, c.class, c.specialization FROM characters c "
+            "WHERE c.account = %u AND c.online = 0 AND c.deleteDate IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM group_member m WHERE m.memberGuid = c.guid) ORDER BY c.guid", account);
         if (!candidates)
             return false;
 
@@ -2662,7 +2824,7 @@ namespace
             ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(row[0].GetUInt64());
             auto const* spec = sChrSpecializationStore.LookupEntry(row[4].GetUInt32());
             if (!spec || spec->ClassID != row[3].GetUInt8() || Player::TeamForRace(row[2].GetUInt8()) != owner.GetTeam() ||
-                roles.count(guid) || LegionBot_IsBot(guid))
+                roles.count(guid) || g_lfgBotLogins.count(guid) || g_lfgBotRetryAfter.count(guid) || LegionBot_IsBot(guid))
                 continue;
 
             uint8 const role = QueueRole(*spec);
@@ -2672,21 +2834,13 @@ namespace
             if (!sLFGMgr->CheckGroupRoles(trial, required, attempts))
                 continue;
 
-            uint8 const botRole = role == lfg::PLAYER_ROLE_TANK ? LB_ROLE_TANK :
-                (role == lfg::PLAYER_ROLE_HEALER ? LB_ROLE_HEALER : LB_ROLE_DPS);
-            Player* bot = LoadLegionBot(&owner, row[1].GetString(), nullptr, botRole, true,
-                LegionBotEquipment::ForDifficulty(Difficulty(dungeon->difficulty)));
-            if (!bot)
+            auto holder = std::make_shared<LoginQueryHolder>(account, guid);
+            if (!holder->Initialize())
                 continue;
-
-            // Copy the requester's native random/specific selection before JoinLfg mutates a selection.
-            sLFGMgr->JoinLfgFiller(bot, role, selection, ownerGuid);
-            if (sLFGMgr->GetState(guid, queueId) == lfg::LFG_STATE_QUEUED)
-            {
-                g_lfgFillers.emplace(guid, LfgFiller{ ownerGuid, queueId, role });
-                return true;
-            }
-            RemoveFiller(guid, ownerGuid);
+            g_lfgBotLogins.emplace(guid, LfgBotLogin{ ownerGuid, joiner, queueId, account, data->joinTime, selection,
+                role, row[4].GetUInt32(), row[1].GetString(), LegionBotEquipment::ForDifficulty(Difficulty(dungeon->difficulty)),
+                getMSTime(), CharacterDatabase.DelayQueryHolder(holder) });
+            return true;
         }
         while (candidates->NextRow());
         return false;
@@ -3088,6 +3242,7 @@ public:
         bool const enabled = account > 0 && sConfigMgr->GetBoolDefault("LegionBot.Lfg.Enabled", false);
         bool const pvp = account > 0 && sConfigMgr->GetBoolDefault("LegionBot.Pvp.Enabled", false);
         UpdateLfgFillers(enabled);
+        CompleteLfgBotLogins(enabled ? uint32(account) : 0);
         UpdatePvpFillers(pvp);
         if ((!enabled && !pvp) || sWorld->FindSession(uint32(account)))
             return;
@@ -3118,6 +3273,8 @@ public:
 
     void OnShutdown() override
     {
+        g_lfgBotLogins.clear();
+        g_lfgBotRetryAfter.clear();
         UpdateLfgFillers(false);
         UpdatePvpFillers(false);
         std::vector<ObjectGuid> owners;
