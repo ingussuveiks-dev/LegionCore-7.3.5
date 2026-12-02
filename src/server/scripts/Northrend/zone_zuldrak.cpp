@@ -19,6 +19,7 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
+#include "Group.h"
 #include "QuestObjectScope.h"
 #include "SmartAI.h"
 #include "SpellAuras.h"
@@ -1612,6 +1613,203 @@ struct npc_quetzlun_ritual_bunny : SmartAI
             prophet->AI()->SetGUID(player->GetGUID(), QuetzlunRitualOwner);
     }
 };
+
+constexpr uint32 QuetzlunFury = 12674;
+constexpr uint32 QuetzlunHexxingStick = 39158;
+constexpr uint32 QuetzlunHexxingSpell = 52251;
+constexpr uint32 QuetzlunFuryDeath = 45254;
+
+struct QuetzlunPriest
+{
+    uint32 Entry, Spawn, Credit, Hex, Finale;
+    uint8 Speech;
+};
+
+QuetzlunPriest const* FindQuetzlunPriest(Creature const& creature)
+{
+    static QuetzlunPriest const priests[] =
+    {
+        {28752, 257158, 28753, 52249, 41909, 0},
+        {28754, 257139, 28755, 52278, 52279, 0},
+        {28756, 257196, 28757, 52287, 52303, 1}
+    };
+    if (creature.GetMapId() == QuetzlunMap)
+        for (auto const& priest : priests)
+            if (priest.Entry == creature.GetEntry() && priest.Spawn == creature.GetDBTableGUIDLow())
+                return &priest;
+    return nullptr;
+}
+
+struct npc_quetzlun_hexed_priest : SmartAI
+{
+    explicit npc_quetzlun_hexed_priest(Creature* creature) : SmartAI(creature) { }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        SmartAI::SpellHit(caster, spell);
+        if (spell->Id != QuetzlunHexxingSpell || !caster || !caster->IsPlayer())
+            return;
+
+        auto priest = FindQuetzlunPriest(*me);
+        Player* player = caster->ToPlayer();
+        Aura const* hex = me->GetAura(QuetzlunHexxingSpell, player->GetGUID());
+        Item const* stick = hex ? player->GetItemByGuid(hex->GetCastItemGUID()) : nullptr;
+        if (!priest || !stick || stick->GetEntry() != QuetzlunHexxingStick ||
+            player->GetQuestStatus(QuetzlunFury) != QUEST_STATUS_INCOMPLETE || player->GetQuestObjectiveData(QuetzlunFury, priest->Credit))
+            return;
+
+        if (_attempt && _attempt->load())
+            Reset();
+        if (_attempt)
+            return;
+
+        _attempt = player->GetQuestCancellationReceipt(QuetzlunFury);
+        if (!_attempt || _attempt->load())
+        {
+            _attempt.reset();
+            return;
+        }
+        _owner = player->GetGUID();
+        _timer = 120000;
+        AttackStart(player);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType type) override
+    {
+        SmartAI::DamageTaken(attacker, damage, type);
+        if (_finishing)
+        {
+            if (!_deathRequested || attacker != me || type != NODAMAGE)
+                damage = 0;
+            return;
+        }
+        if (!_attempt || _attempt->load() || damage < me->GetHealth())
+            return;
+
+        Player* owner = GetEligibleOwner();
+        Player* dealer = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        auto priest = FindQuetzlunPriest(*me);
+        if (!owner || !dealer || !priest || !owner->IsInSameGroupWith(dealer))
+            return;
+
+        // The original variants play their hex after the defeat, before the death.
+        damage = 0;
+        me->SetHealth(1);
+        me->CombatStop(true);
+        me->SetReactState(REACT_PASSIVE);
+        _finishing = true;
+        _timer = 10000;
+        Talk(priest->Speech, owner->GetGUID());
+        me->CastSpell(me, priest->Hex, true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_attempt)
+        {
+            SmartAI::UpdateAI(diff);
+            return;
+        }
+        if (!GetEligibleOwner())
+        {
+            Reset();
+            return;
+        }
+        if (!_finishing)
+        {
+            if (diff >= _timer)
+            {
+                Reset();
+                return;
+            }
+            _timer -= diff;
+            SmartAI::UpdateAI(diff);
+            return;
+        }
+        if (diff < _timer)
+        {
+            _timer -= diff;
+            return;
+        }
+
+        auto priest = FindQuetzlunPriest(*me);
+        if (!_deathRequested && priest && me->CastSpell(me, priest->Finale, true) == SPELL_CAST_OK)
+        {
+            _deathRequested = true;
+            _timer = 1500;
+            me->CastSpell(me, QuetzlunFuryDeath, true);
+            return;
+        }
+        TC_LOG_ERROR("scripts.ai", "Quetz'lun's Hex: the finale for priest %u did not complete", me->GetEntry());
+        Reset();
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        TC_LOG_DEBUG("scripts.ai", "Quetz'lun's Hex: priest %u death with finale=%u eligibleOwner=%u",
+            me->GetEntry(), unsigned(_deathRequested), unsigned(GetEligibleOwner() != nullptr));
+        if (_deathRequested)
+            if (auto priest = FindQuetzlunPriest(*me))
+                if (Player* owner = GetEligibleOwner())
+                {
+                    // This quest uses distinct credit entries. Passing the corpse GUID
+                    // substitutes the original creature entry for the credit entry.
+                    owner->KilledMonsterCredit(priest->Credit);
+                    if (Group* group = owner->GetGroup())
+                        for (GroupReference* member = group->GetFirstMember(); member; member = member->next())
+                            if (Player* player = member->getSource(); player && player != owner &&
+                                player->IsInWorld() && player->IsAtGroupRewardDistance(me) && player->InSamePhase(me) &&
+                                (player->IsAlive() || !player->GetCorpse()))
+                                player->KilledMonsterCredit(priest->Credit);
+                }
+        ClearAttempt();
+        SmartAI::JustDied(killer);
+    }
+
+    void Reset() override
+    {
+        if (_attempt)
+        {
+            TC_LOG_DEBUG("scripts.ai", "Quetz'lun's Hex: priest %u reset while finishing=%u",
+                me->GetEntry(), unsigned(_finishing));
+            if (_finishing && me->IsAlive())
+            {
+                if (auto priest = FindQuetzlunPriest(*me))
+                    me->RemoveAurasDueToSpell(priest->Hex);
+                me->SetFullHealth();
+            }
+            ClearAttempt();
+        }
+        SmartAI::Reset();
+    }
+
+private:
+    Player* GetEligibleOwner() const
+    {
+        Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!_attempt || _attempt->load() || !owner || !owner->IsAlive() ||
+            owner->GetQuestStatus(QuetzlunFury) != QUEST_STATUS_INCOMPLETE || !owner->HasItemCount(QuetzlunHexxingStick) ||
+            !me->IsWithinDistInMap(owner, 60.0f))
+            return nullptr;
+        return owner;
+    }
+
+    void ClearAttempt()
+    {
+        if (_finishing)
+            me->SetReactState(REACT_AGGRESSIVE);
+        _attempt.reset();
+        _owner.Clear();
+        _finishing = false;
+        _deathRequested = false;
+        _timer = 0;
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    ObjectGuid _owner;
+    uint32 _timer = 0;
+    bool _finishing = false, _deathRequested = false;
+};
 }
 
 void AddSC_zuldrak()
@@ -1631,4 +1829,5 @@ void AddSC_zuldrak()
     new go_scourge_enclosure;
     RegisterCreatureAI(npc_quetzlun_prophet);
     RegisterCreatureAI(npc_quetzlun_ritual_bunny);
+    RegisterCreatureAI(npc_quetzlun_hexed_priest);
 }
