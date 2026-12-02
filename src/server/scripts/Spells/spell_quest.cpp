@@ -1141,7 +1141,18 @@ class spell_q12805_lifeblood_dummy : public SpellScriptLoader
  */
 enum BattleStandard
 {
-    NPC_KING_OF_THE_MOUNTAINT_KC                    = 31766,
+    QUEST_ALLIANCE_BATTLE_STANDARD = 13280,
+    QUEST_HORDE_BATTLE_STANDARD    = 13283,
+    NPC_ALLIANCE_JUMPBOT          = 31784,
+    NPC_HORDE_JUMPBOT             = 31785,
+    NPC_BATTLE_STANDARD_MARKER    = 23837,
+    NPC_KING_OF_THE_MOUNTAIN_KC    = 31766,
+    NPC_JUMPBOT_ROCKET            = 31801,
+    GO_BATTLE_STANDARD_SUMMIT     = 193565,
+    SPELL_PLANT_HORDE_STANDARD    = 59643,
+    SPELL_HORDE_STANDARD_STATE    = 59642,
+    SPELL_ALLIANCE_STANDARD_STATE = 4339,
+    SPELL_JUMP_ROCKET_BLAST        = 4340
 };
 
 class spell_q13280_13283_plant_battle_standard: public SpellScriptLoader
@@ -1153,23 +1164,101 @@ class spell_q13280_13283_plant_battle_standard: public SpellScriptLoader
         {
             PrepareSpellScript(spell_q13280_13283_plant_battle_standard_SpellScript);
 
+            bool Validate(SpellInfo const*) override
+            {
+                return ValidateSpellInfo({SPELL_ALLIANCE_STANDARD_STATE, SPELL_HORDE_STANDARD_STATE});
+            }
+
+            Player* GetQuestDriver()
+            {
+                Unit* bot = GetCaster();
+                bool const horde = GetSpellInfo()->Id == SPELL_PLANT_HORDE_STANDARD;
+                Vehicle* vehicle = bot->GetVehicleKit();
+                if (!vehicle || bot->GetEntry() != (horde ? NPC_HORDE_JUMPBOT : NPC_ALLIANCE_JUMPBOT) || bot->GetMapId() != 571)
+                    return nullptr;
+
+                Unit* passenger = vehicle->GetPassenger(0);
+                Player* driver = passenger ? passenger->ToPlayer() : nullptr;
+                if (!driver || !driver->IsAlive() || bot->GetCreatorGUID() != driver->GetGUID() ||
+                    driver->GetQuestStatus(horde ? QUEST_HORDE_BATTLE_STANDARD : QUEST_ALLIANCE_BATTLE_STANDARD) != QUEST_STATUS_INCOMPLETE)
+                    return nullptr;
+
+                return driver;
+            }
+
+            SpellCastResult CheckCast()
+            {
+                return GetQuestDriver() ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+            }
+
             void HandleDummy(SpellEffIndex /*effIndex*/)
             {
-                Unit* caster = GetCaster();
-                if (caster->IsVehicle())
-                    if (Unit* player = caster->GetVehicleKit()->GetPassenger(0))
-                        player->ToPlayer()->KilledMonsterCredit(NPC_KING_OF_THE_MOUNTAINT_KC, ObjectGuid::Empty);
+                Player* driver = GetQuestDriver();
+                Creature* marker = GetHitCreature();
+                GameObject* summit = GetCaster()->FindNearestGameObject(GO_BATTLE_STANDARD_SUMMIT, 10.0f);
+                if (!driver || !marker || marker->GetEntry() != NPC_BATTLE_STANDARD_MARKER || !summit || !summit->isSpawned() ||
+                    !marker->IsWithinDistInMap(summit, 3.0f))
+                    return;
+
+                bool const horde = GetSpellInfo()->Id == SPELL_PLANT_HORDE_STANDARD;
+                uint32 const state = horde ? SPELL_HORDE_STANDARD_STATE : SPELL_ALLIANCE_STANDARD_STATE;
+                marker->CastSpell(marker, state, true);
+                if (!marker->HasAura(state))
+                    return;
+
+                marker->RemoveAurasDueToSpell(horde ? SPELL_ALLIANCE_STANDARD_STATE : SPELL_HORDE_STANDARD_STATE);
+                GetCaster()->HandleEmoteCommand(EMOTE_ONESHOT_ROAR);
+                driver->KilledMonsterCredit(NPC_KING_OF_THE_MOUNTAIN_KC, ObjectGuid::Empty);
             }
 
             void Register() override
             {
-                OnEffectHit += SpellEffectFn(spell_q13280_13283_plant_battle_standard_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+                OnCheckCast += SpellCheckCastFn(spell_q13280_13283_plant_battle_standard_SpellScript::CheckCast);
+                OnEffectHitTarget += SpellEffectFn(spell_q13280_13283_plant_battle_standard_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
             }
         };
 
         SpellScript* GetSpellScript() const override
         {
             return new spell_q13280_13283_plant_battle_standard_SpellScript();
+        }
+};
+
+class spell_q13280_13283_jump_jets : public SpellScriptLoader
+{
+    public:
+        spell_q13280_13283_jump_jets() : SpellScriptLoader("spell_q13280_13283_jump_jets") { }
+
+        class JumpJets : public SpellScript
+        {
+            PrepareSpellScript(JumpJets);
+
+            bool Validate(SpellInfo const*) override
+            {
+                return ValidateSpellInfo({SPELL_JUMP_ROCKET_BLAST});
+            }
+
+            void FireRocket()
+            {
+                Unit* bot = GetCaster();
+                Vehicle* vehicle = bot->GetVehicleKit();
+                if (!vehicle || (bot->GetEntry() != NPC_ALLIANCE_JUMPBOT && bot->GetEntry() != NPC_HORDE_JUMPBOT))
+                    return;
+
+                if (Unit* rocket = vehicle->GetPassenger(1))
+                    if (rocket->GetEntry() == NPC_JUMPBOT_ROCKET)
+                        rocket->CastSpell(rocket, SPELL_JUMP_ROCKET_BLAST, true);
+            }
+
+            void Register() override
+            {
+                OnCast += SpellCastFn(JumpJets::FireRocket);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new JumpJets();
         }
 };
 
@@ -1951,6 +2040,7 @@ void AddSC_quest_spell_scripts()
     new spell_q9874_liquid_fire();
     new spell_q12805_lifeblood_dummy();
     new spell_q13280_13283_plant_battle_standard();
+    new spell_q13280_13283_jump_jets();
     new spell_q14112_14145_chum_the_water();
     new spell_q9452_cast_net();
     new spell_q12987_read_pronouncement();

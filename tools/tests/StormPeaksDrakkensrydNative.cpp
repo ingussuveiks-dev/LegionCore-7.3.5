@@ -25,6 +25,167 @@ constexpr uint32 Disguise = 55012, Appearance = 72914, CroneBargain = 12841;
 constexpr uint32 HyldsmeetDrake = 29625, Rider = 29694, HarpoonCast = 54933, RiderCredit = 29800;
 constexpr uint32 Ornament = 29754, Thorim = 29445, SiblingRivalry = 13064;
 
+void LoadKingOfTheMountain()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(13280,13283,13293,13296,30052)", table, table).c_str());
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives "
+        "WHERE QuestID IN(13280,13283,13293,13296,30052)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND guid IN(64506,64579,64668,64816,67916)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=571 AND guid=27110");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(13280,13283)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(13280,13283)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
+        "WHERE SourceTypeOrReferenceId IN(13,17) AND SourceEntry IN(4338,59643) OR SourceTypeOrReferenceId=16 AND SourceEntry IN(31784,31785) "
+        "OR SourceTypeOrReferenceId=18 AND SourceGroup IN(31736,31770,31784,31785)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(31736,31770,31784,31785)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura IN(31784,31785)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon AS SELECT * FROM legion_world.creature_template_addon WHERE entry IN(31784,31785)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(4336,4338,59643)");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET NextQuestID=0,PrevQuestID=0 WHERE ID IN(13293,13296)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadCreatureTemplateAddons();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameobjects();
+    sObjectMgr->LoadNPCSpellClickSpells();
+    if (WorldDatabase.Query("SELECT 1 FROM vehicle_template_accessory LIMIT 1"))
+        sObjectMgr->LoadVehicleTemplateAccessories();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sScriptDataStore->LoadSpellScriptNames();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_quest_spell_scripts();
+    sScriptMgr->SwapScriptContext(true);
+    sScriptDataStore->ValidateSpellScripts();
+    sConditionMgr->LoadConditions();
+}
+
+void PrintJumpbotSpells()
+{
+    for (uint32 id : {4336,4338,4339,4340,4341,4342,59592,59593,59642,59643,59654,59656})
+    {
+        auto* spell = sSpellMgr->GetSpellInfo(id);
+        Require(spell != nullptr, "Missing a native Jumpbot spell");
+        std::cout << "CASE spell=" << id << " focus=" << spell->CastingReq.RequiresSpellFocus << " duration=" << spell->GetDuration()
+            << " cast=" << spell->CalcCastTime() << " range=" << spell->GetMaxRange(spell->IsPositive()) << '\n';
+        for (auto effect : spell->Effects)
+            if (effect && effect->IsEffect())
+                std::cout << "CASE effect=" << uint32(effect->EffectIndex) << " type=" << effect->Effect << " aura=" << effect->ApplyAuraName
+                    << " targets=" << effect->TargetA.GetTarget() << "," << effect->TargetB.GetTarget()
+                    << " misc=" << effect->MiscValue << "," << effect->MiscValueB << " trigger=" << effect->TriggerSpell << '\n';
+    }
+}
+
+void CheckKingOfTheMountain(bool original, bool horde)
+{
+    uint32 const quest = horde ? 13283 : 13280;
+    uint32 const plant = horde ? 59643 : 4338;
+    uint32 const standard = horde ? 59642 : 4339;
+    uint32 const jumpbot = horde ? 31785 : 31784;
+    Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
+    Creature& giver = horde ? PlacedCreature(map, 31781, 64816) : PlacedCreature(map, 31776, 64668);
+    Creature& source = horde ? PlacedCreature(map, 31770, 64506) : PlacedCreature(map, 31736, 67916);
+    GameObject& summit = PlacedObject(map, 27110);
+    Creature& marker = PlacedCreature(map, 23837, 64579);
+    LootPlayer player(Session(), map, quest * 1000 + 1, giver.GetPosition());
+    InitializePlayer(player, horde ? RACE_ORC : RACE_HUMAN);
+    player.SetLevel(77);
+    Accept(player, giver, quest);
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_NONE, "The original Jumpbot offer requires its quest prerequisite");
+    if (!original)
+    {
+        MovePlayer(player, source);
+        Require(!source.HandleSpellClick(&player), "A Jumpbot source must require the active faction quest");
+    }
+    player.SetRewardedQuest(horde ? 13293 : 13296);
+    Accept(player, giver, quest);
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The faction giver must admit the original quest");
+    MovePlayer(player, source);
+    Require(source.HandleSpellClick(&player), "The original Jumpbot must offer the native click action");
+    for (uint32 elapsed = 0; elapsed < 1800 && !player.GetVehicle(); elapsed += 50)
+        Tick(player, 50);
+    Creature* bot = player.GetVehicleCreatureBase();
+    std::cout << "CASE Jumpbot quest=" << quest << " seat=" << bool(bot) << " phase=" << source.GetPhaseMask() << std::endl;
+    if (original && horde)
+    {
+        Require(!bot, "The original Horde click must fail to provide the driver's seat");
+        std::cout << "EXPECTED_BROKEN 13283 the placed source cannot board the Horde player\n";
+        return;
+    }
+    Require(bot && bot->GetEntry() == jumpbot && bot->GetVehicleKit()->GetPassenger(0) == &player,
+        "The original click must summon and board the faction Jumpbot in seat 0");
+    Require(summit.GetEntry() == 193565 && marker.GetDistance(&summit) < 3.0f, "The summit's native skulls and marker must be present");
+    SpellCastResult const atBase = bot->CastSpell(bot, plant, false);
+    int32 const creditAtBase = player.GetQuestObjectiveData(quest, 31766);
+    if (original)
+    {
+        Require(!bot->GetVehicleKit()->GetPassenger(1), "The original data must lack the rocket accessory");
+        std::cout << "EXPECTED_BROKEN " << quest << " original Jumpbot lacks its rocket accessory, base cast=" << atBase
+            << " credit=" << creditAtBase << '\n';
+        if (creditAtBase)
+        {
+            player.ExitVehicle();
+            return;
+        }
+    }
+    else
+    {
+        Require(!creditAtBase && atBase != SPELL_CAST_OK, "The standard must require the real summit");
+        if (Creature* accessory = bot->FindNearestCreature(31801, 10.0f))
+            for (uint32 elapsed = 0; elapsed < 500 && !bot->GetVehicleKit()->GetPassenger(1); elapsed += 50)
+                accessory->Update(50);
+        Unit* rocket = bot->GetVehicleKit()->GetPassenger(1);
+        Require(rocket && rocket->GetEntry() == 31801 && bot->HasAura(4341), "The original rocket and attack aura must be on the vehicle");
+        Require(bot->CastSpell(bot, 4336, false) == SPELL_CAST_OK, "The Jumpbot must use its native jump");
+        for (uint32 elapsed = 0; elapsed < 500 && !rocket->HasAura(4340); elapsed += 50)
+            bot->Update(50);
+        Require(rocket->HasAura(4340) && !player.GetQuestObjectiveData(quest, 31766), "A native jump must fire the rocket without planting a standard");
+        bot->StopMoving();
+    }
+    map.CreatureRelocation(bot, summit.GetPositionX(), summit.GetPositionY(), summit.GetPositionZ(), summit.GetOrientation());
+    (map.*Access(DrakkensrydMoveQueueTag{}))();
+    bot->GetVehicleKit()->RelocatePassengers();
+    SpellCastResult const onSummit = bot->CastSpell(bot, plant, false);
+    for (uint32 elapsed = 0; elapsed < 1500; elapsed += 50)
+        bot->Update(50);
+    if (original)
+    {
+        Require(!marker.HasAura(standard), "The original planting script lacks its standard state");
+        std::cout << "EXPECTED_BROKEN " << quest << " original summit cast=" << onSummit << " credit="
+            << player.GetQuestObjectiveData(quest, 31766) << " without a planted flag\n";
+    }
+    else
+    {
+        Require(onSummit == SPELL_CAST_OK && marker.HasAura(standard) && player.GetQuestObjectiveData(quest, 31766) == 1 &&
+            player.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE, "Only the real summit cast must plant the flag and complete the quest");
+        Require(bot->CastSpell(bot, plant, false) != SPELL_CAST_OK && player.GetQuestObjectiveData(quest, 31766) == 1,
+            "A repeat standard spell cannot award a second objective");
+    }
+    player.ExitVehicle();
+    if (!original)
+    {
+        ChooseReward(player, giver, quest);
+        Require(player.IsQuestDailyRewarded(quest) && player.GetQuestStatus(quest) == QUEST_STATUS_REWARDED,
+            "The original faction NPC must record the daily reward");
+        MovePlayer(player, source);
+        Require(!source.HandleSpellClick(&player), "A daily reward must close the original Jumpbot source");
+        std::cout << "PASS " << quest << " native summon, driver seat, summit restriction, planted standard and turn-in\n";
+    }
+}
+
 void LoadHodirsHelm()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -419,7 +580,15 @@ int main(int argc, char** argv)
         HashMapHolder<GameObject>::SetSize(1024);
         GameTime::UpdateGameTimers();
 
-        if (sConfigMgr->GetBoolDefault("NativeStormPeaksHodir.Helm", false))
+        if (sConfigMgr->GetBoolDefault("NativeKingOfMountain.Test", false))
+        {
+            bool const original = sConfigMgr->GetBoolDefault("NativeKingOfMountain.Original", false);
+            PrintJumpbotSpells();
+            LoadKingOfTheMountain();
+            CheckKingOfTheMountain(original, false);
+            CheckKingOfTheMountain(original, true);
+        }
+        else if (sConfigMgr->GetBoolDefault("NativeStormPeaksHodir.Helm", false))
         {
             LoadHodirsHelm();
             CheckHodirsHelm();
