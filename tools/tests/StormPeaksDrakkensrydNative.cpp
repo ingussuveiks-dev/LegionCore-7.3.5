@@ -244,7 +244,7 @@ bool TakeHodirLoot(LootPlayer& player, Loot& loot, uint32 itemId)
 
 void CheckHodirMaterials(bool baseline)
 {
-    constexpr uint32 Spark = 12924, FrostGiants = 55858, Memoriam = 12975, Raising = 13001;
+    constexpr uint32 ForgingAnAlliance = 12924, FrostGiants = 55858, Memoriam = 12975, Raising = 13001;
     constexpr uint32 Fragment = 42162, Shard = 42541, Hide = 42542, HodirFaction = 1119;
     Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
     Creature& king = PlacedCreature(map, 30105, 136331);
@@ -261,8 +261,8 @@ void CheckHodirMaterials(bool baseline)
     };
     visit(4438);
     Require(!player.HasAura(FrostGiants) && king.InSamePhase(&player) && !lorekeeper.InSamePhase(&player),
-        "Dun Niffelem's Frost Giants phase must remain gated on A Spark of Hope");
-    player.AddQuest(sQuestDataStore->GetQuestTemplate(Spark), nullptr);
+        "Dun Niffelem's Frost Giants phase must remain gated on Forging an Alliance");
+    player.AddQuest(sQuestDataStore->GetQuestTemplate(ForgingAnAlliance), nullptr);
     visit(4438);
     if (baseline)
     {
@@ -273,12 +273,12 @@ void CheckHodirMaterials(bool baseline)
         return;
     }
     Require(player.HasAura(FrostGiants) && player.GetPhaseMask() == 4 && njormeld.InSamePhase(&player) &&
-        king.InSamePhase(&player) && lorekeeper.InSamePhase(&player), "An active A Spark of Hope must reach both the original turn-in and questgivers");
-    Abandon(player, Spark);
+        king.InSamePhase(&player) && lorekeeper.InSamePhase(&player), "An active Forging an Alliance must reach both the original turn-in and questgivers");
+    Abandon(player, ForgingAnAlliance);
     visit(4438);
     Require(!player.HasAura(FrostGiants) && !njormeld.InSamePhase(&player) && king.InSamePhase(&player),
         "Abandoning the prerequisite must remove the phase without hiding the king");
-    player.SetRewardedQuest(Spark);
+    player.SetRewardedQuest(ForgingAnAlliance);
     visit(4438);
     Accept(player, king, Memoriam);
     Accept(player, lorekeeper, Raising);
@@ -335,7 +335,7 @@ void CheckHodirMaterials(bool baseline)
     Reward(player, lorekeeper, Raising);
     visit(4430);
     Require(!player.HasAura(FrostGiants), "Leaving the three collection and questgiver areas must remove their Frost Giants aura");
-    std::cout << "PASS 12975/13001 native A Spark of Hope phasing, eight horn fragments, three cave shards, player/pet hides and both rewards\n";
+    std::cout << "PASS 12975/13001 native Forging an Alliance phasing, eight horn fragments, three cave shards, player/pet hides and both rewards\n";
 }
 
 void LoadHodirsHelm()
