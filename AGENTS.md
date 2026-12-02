@@ -1,7 +1,8 @@
 # Project environment and database access
 
-- Local environment verified on 2026-12-02 uses Wampserver 3.4.3 (64-bit), Apache 2.4.71, PHP 8.4.28, and the Wampserver MySQL 8.4.13.1 package. MySQL reports version 8.4.13.
-- The LegionCore runtime and the separate MoP 5.4.8 runtime both use the Wamp MySQL service on `127.0.0.1:3306`, with separate users and schemas. Use the actual runtime connection settings to identify a project's database. The old MariaDB 11.4.9 and MySQL 5.7.44 data directories are retained for rollback.
+- The local environment verified on 2026-12-02 uses Wampserver 3.4.3 x64, Apache 2.4.71 x64, PHP 8.4.28 x64 as an Apache module, and the Wampserver MySQL 8.4.13.1 package. MySQL reports version 8.4.13.
+- LegionCore and MoP 5.4.8 use the same local MySQL service on `127.0.0.1:3306`, with separate users and schemas. Use the actual runtime connection settings to identify a project's database. The Wampserver MariaDB service is disabled, and the previous MariaDB 11.4.9 and MySQL 5.7.44 data directories are retained for rollback.
+- Both Windows builds use CMake 3.27.9 and Visual Studio 2022 with MSVC v143 for x64. The deployed game server builds link the MySQL 5.7.44 client library (`libmysql.dll`).
 - Database connection settings and passwords are in `build-extractors/bin/Release/worldserver.conf`. Read them locally when needed; never copy passwords into documentation, command output, commits, or GitHub.
 
 # Error investigation and repair

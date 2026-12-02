@@ -383,6 +383,25 @@ before the twelve routes should be described as fully verified.
 The client, copyrighted game assets, extracted client data and preconfigured
 local server credentials are not distributed by this repository.
 
+### Verified local Windows environment
+
+| Component | Version |
+| --- | --- |
+| Wampserver | 3.4.3 x64 |
+| Apache | 2.4.71 x64 |
+| PHP | 8.4.28 x64 (Apache module) |
+| MySQL | 8.4.13.1 Wampserver package (server reports 8.4.13) |
+| CMake | 3.27.9 |
+| C++ toolchain | Visual Studio 2022, MSVC v143 x64 |
+
+LegionCore and MoP 5.4.8 use the same local MySQL service at
+`127.0.0.1:3306`, with separate database users and schemas. The Wampserver
+MariaDB service is disabled. The previous MariaDB 11.4.9 and MySQL 5.7.44
+data directories are available for rollback.
+
+The verified game server builds link the MySQL 5.7.44 client library
+(`libmysql.dll`).
+
 ## Building
 
 ### Windows x64
