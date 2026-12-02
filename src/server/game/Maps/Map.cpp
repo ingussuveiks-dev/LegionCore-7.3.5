@@ -35,6 +35,7 @@
 #include "Group.h"
 #include "QuestItemObjectUse.h"
 #include "KrolmirStory.h"
+#include "BronzebeardFlight.h"
 #include "OldFriendsFlight.h"
 #include "MarleyFlight.h"
 #include "GilneasBatFlight.h"
@@ -5202,6 +5203,50 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         }
         else if (krolmirVeranus)
             summon->AddPlayerInPersonnalVisibilityList(krolmirVeranus->GetSummonerGUID());
+    }
+    if (GetId() == BronzebeardFlight::Map)
+    {
+        namespace Flight = BronzebeardFlight;
+        if ((entry == Flight::Aircraft && spellId == Flight::SummonAircraft && properties && properties->ID == Flight::AircraftProperties) ||
+            (entry == Flight::Reunion && spellId == Flight::SummonReunion && properties && properties->ID == Flight::ReunionProperties))
+        {
+            Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+            if (!owner || owner->GetQuestStatus(Flight::Quest) != QUEST_STATUS_INCOMPLETE || !owner->GetQuestRewardStatus(Flight::Previous))
+            {
+                delete summon;
+                return nullptr;
+            }
+            if (entry == Flight::Reunion)
+            {
+                bool landed = false;
+                for (ObjectGuid const& guid : *owner->GetSummonList(Flight::Aircraft))
+                    if (Creature* plane = GetCreature(guid); plane && plane->HasQuestObjectScope() && !plane->IsQuestObjectExpired() &&
+                        plane->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Flight::SummonAircraft &&
+                        plane->AI() && plane->AI()->GetData(Flight::ArrivalReady) && owner->IsWithinDistInMap(plane, 45.0f))
+                    {
+                        landed = true;
+                        break;
+                    }
+                if (!landed)
+                {
+                    delete summon;
+                    return nullptr;
+                }
+            }
+            owner->BindQuestObject(Flight::Quest, summon, entry == Flight::Reunion);
+            summon->AddPlayerInPersonnalVisibilityList(owner->GetGUID());
+        }
+        else if (summoner && summon->HasQuestObjectScope())
+        {
+            bool const flightPilot = entry == Flight::Pilot && !spellId && summoner->GetEntry() == Flight::Aircraft &&
+                summoner->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Flight::SummonAircraft;
+            bool const reunionActor = ((entry == Flight::Yorg && spellId == Flight::SummonYorg) ||
+                (entry == Flight::Magni && spellId == Flight::SummonMagni)) && summoner->GetEntry() == Flight::Reunion &&
+                summoner->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Flight::SummonReunion;
+            if (flightPilot || reunionActor)
+                if (auto scope = summon->GetQuestObjectScope().lock())
+                    summon->AddPlayerInPersonnalVisibilityList(scope->Owner);
+        }
     }
     if (extractionOwner)
     {

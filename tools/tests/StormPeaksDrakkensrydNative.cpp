@@ -906,6 +906,275 @@ void CheckKrolmir(bool baseline, bool terrace)
     std::cout << "PASS 13057 native zone, invisibility, turn-in and subsequent Terrace assignment admission\n";
 }
 
+void LoadBrothersBronzebeard(bool baseline)
+{
+    constexpr char ids[] = "12879,12880,12973,13417,30052";
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(%s)", table, table, ids).c_str());
+    WorldDatabase.DirectExecute(Trinity::StringFormat(
+        "CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(%s)", ids).c_str());
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0 WHERE ID=12879");
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID=12879");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND guid IN(260655,260656,260657)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(12880,12973,13417)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(12880,12973,13417)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(30107,30134,30382,3038200,3013400,30401,30405,3040500,30408,30411)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=30134");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura=30134");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id IN(56558,56675,56676,56697)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints AS SELECT * FROM legion_world.waypoints WHERE entry=30134");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(30107,30382,30401,30405,30408,30411)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon AS SELECT * FROM legion_world.creature_template_addon WHERE entry IN(30107,30134,30382,30401)");
+    if (!baseline)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN(54504,55782,56582)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id=56742");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID=30134");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=30134");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text WHERE ID=1");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup=30134");
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadCreatureTemplateAddons();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadNPCSpellClickSpells();
+    sObjectMgr->LoadVehicleTemplateAccessories();
+    sSpellMgr->LoadSpellTargetPositions();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sCreatureTextMgr->LoadCreatureTexts();
+    sSmartWaypointMgr->LoadFromDB();
+    sSmartScriptMgr->LoadSmartAIFromDB();
+    if (!baseline)
+    {
+        sObjectMgr->LoadNPCText();
+        sGossipDataStore->LoadGossipMenu();
+        sGossipDataStore->LoadGossipMenuItems();
+        sSpellMgr->LoadSpellAreas();
+        sScriptDataStore->LoadSpellScriptNames();
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_storm_peaks();
+        sScriptMgr->SwapScriptContext(true);
+        sScriptDataStore->ValidateSpellScripts();
+        sConditionMgr->LoadConditions();
+    }
+}
+
+void ObserveBrothersBronzebeard()
+{
+    constexpr uint32 Quest = 12973, Previous = 12880, Brann = 30382, Captain = 30401, Machine = 30134;
+    Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
+    auto& brann = PlacedCreature(map, Brann, 260656);
+    auto& captain = PlacedCreature(map, Captain, 260657);
+    LootPlayer player(Session(), map, 83, brann.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(70);
+    std::cout << "CASE Brothers prerequisite admitted=" << player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(Quest), false) << std::endl;
+    player.SetRewardedQuest(Previous);
+    Accept(player, brann, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE, "Original placed Brann must admit the flight with no early credit");
+    ObjectGuid aircraftGuid;
+    for (uint32 elapsed = 0; elapsed < 1800 && !aircraftGuid; elapsed += 25)
+    {
+        brann.Update(25);
+        for (auto const& guid : *brann.GetSummonList(Machine))
+            if (ObjectAccessor::GetCreature(brann, guid))
+            {
+                aircraftGuid = guid;
+                break;
+            }
+        Tick(player, 25);
+    }
+    Creature* aircraft = ObjectAccessor::GetCreature(player, aircraftGuid);
+    Require(aircraft && aircraft->GetVehicleKit(), "The real acceptance event must summon the original flying machine");
+    auto advance = [&](uint32 duration)
+    {
+        for (uint32 elapsed = 0; elapsed < duration; elapsed += 100)
+        {
+            if (auto* plane = ObjectAccessor::GetCreature(player, aircraftGuid))
+            {
+                if (auto* pilot = plane->FindNearestCreature(30107, 15.0f))
+                    pilot->Update(100);
+                plane->Update(100);
+            }
+            if (brann.IsInWorld())
+                brann.Update(100);
+            (map.*Access(DrakkensrydMoveQueueTag{}))();
+            Tick(player, 100);
+        }
+    };
+    advance(500);
+    bool const boardable = aircraft->HandleSpellClick(&player);
+    advance(1400);
+    std::cout << "CASE Brothers clicked=" << boardable << " boarded=" << bool(player.GetVehicle())
+        << " pilot=" << bool(aircraft->GetVehicleKit()->GetPassenger(0))
+        << " giver=" << brann.IsInWorld() << " phase=" << player.GetPhaseMask() << '/' << aircraft->GetPhaseMask() << std::endl;
+    bool const startedFlight = player.GetVehicleBase() == aircraft;
+    advance(180000);
+    bool const completed = player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE;
+    std::cout << "CASE Brothers final: boarded=" << startedFlight << " still aboard=" << bool(player.GetVehicle())
+        << " complete=" << completed << " receiver distance=" << player.GetDistance(&captain) << std::endl;
+    Require(!startedFlight || !completed || player.GetDistance(&captain) > 160.0f,
+        "The original Bronzebeard flight completed and reached Frosthold, so the baseline must be narrowed");
+    if (player.GetVehicle())
+        player.ExitVehicle();
+    std::cout << "PASS counterfactual: native Bronzebeard path fails boarding or arrival\n";
+}
+
+void CheckBrothersBronzebeard()
+{
+    constexpr uint32 Quest = 12973, Previous = 12880, Brann = 30382, Captain = 30401, Machine = 30134;
+    Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
+    auto& brann = PlacedCreature(map, Brann, 260656);
+    auto& captain = PlacedCreature(map, Captain, 260657);
+    LootPlayer player(Session(), map, 83, brann.GetPosition());
+    LootPlayer visitor(Session(), map, 84, brann.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    InitializePlayer(visitor, RACE_HUMAN);
+    player.SetLevel(70);
+    visitor.SetLevel(70);
+    uint32 zone = 0, area = 0;
+    map.GetZoneAndAreaId(zone, area, brann.GetPositionX(), brann.GetPositionY(), brann.GetPositionZ());
+    Require(zone == 67 && area == 4431, "The original Brann launch must be in the actual native area");
+    player.UpdateZone(zone, area);
+    visitor.UpdateZone(zone, area);
+    Require(!player.CanInteractWithQuestGiver(&brann), "The launch Brann must require the original preparation");
+    player.SetRewardedQuest(Previous);
+    player.UpdateZone(zone, area);
+    Require(player.HasAura(56582) && player.CanInteractWithQuestGiver(&brann), "The Master Explorer must reveal the authentic departure");
+    Accept(player, brann, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE, "Native acceptance must retain the real flight and reunion gates");
+
+    auto aircraft = [&]() -> Creature*
+    {
+        for (auto const& guid : *player.GetSummonList(Machine))
+            if (auto* plane = ObjectAccessor::GetCreature(player, guid); plane && !plane->IsDespawn())
+                return plane;
+        return nullptr;
+    };
+    auto actors = [&](Creature& plane)
+    {
+        std::list<Creature*> pilots;
+        plane.GetCreatureListWithEntryInGrid(pilots, 30107, 30.0f);
+        for (Creature* pilot : pilots)
+            if (pilot->ToTempSummon() && pilot->ToTempSummon()->GetSummonerGUID() == plane.GetGUID())
+                pilot->Update(100);
+        plane.Update(100);
+    };
+    auto tick = [&]
+    {
+        if (auto* plane = aircraft())
+            actors(*plane);
+        brann.Update(100);
+        (map.*Access(DrakkensrydMoveQueueTag{}))();
+        Tick(player, 100);
+        Tick(visitor, 100);
+    };
+    auto board = [&](Creature& plane, LootPlayer& rider)
+    {
+        MovePlayer(rider, plane);
+        WorldPackets::Spells::SpellClick click{WorldPacket(CMSG_SPELL_CLICK)};
+        click.SpellClickUnitGuid = plane.GetGUID();
+        rider.GetSession()->HandleSpellClick(click);
+        tick();
+    };
+    for (uint32 cycle = 0; cycle < 30 && (!aircraft() || !aircraft()->GetVehicleKit()->GetPassenger(0)); ++cycle)
+        tick();
+    Creature* plane = aircraft();
+    Require(plane && plane->HasQuestObjectScope() && plane->GetVehicleKit() && plane->GetVehicleKit()->GetPassenger(0) &&
+        plane->GetVehicleKit()->GetPassenger(0)->GetEntry() == 30107, "The private actual aircraft must have the original Brann pilot in seat 0");
+    board(*plane, visitor);
+    Require(!visitor.GetVehicle() && !plane->IsInPersonnalVisibilityList(visitor.GetGUID()), "A foreign player cannot board the private flight");
+    board(*plane, player);
+    Require(player.GetVehicleBase() == plane && plane->GetVehicleKit()->GetPassenger(1) == &player, "Native spellclick must board the real accepted owner in seat 1");
+    auto const first = plane->GetGUID();
+    player.ExitVehicle();
+    tick();
+    map.RemoveAllObjectsInRemoveList();
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && !player.GetVehicle() && !aircraft(),
+        "Early exit must remove the old aircraft without completing the quest");
+
+    MovePlayer(player, brann);
+    player.UpdateZone(zone, area);
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = brann.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+    Require(player.PlayerTalkClass->GetGossipMenu().GetMenuId() == 30134 && !player.PlayerTalkClass->GetGossipMenu().Empty(),
+        "The original departure Brann must have a retry choice");
+    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+    select.GossipUnit = brann.GetGUID();
+    select.GossipID = 30134;
+    select.GossipIndex = 0;
+    player.GetSession()->HandleGossipSelectOption(select);
+    for (uint32 cycle = 0; cycle < 30 && (!aircraft() || !aircraft()->GetVehicleKit()->GetPassenger(0)); ++cycle)
+        tick();
+    plane = aircraft();
+    Require(plane && plane->GetGUID() != first && plane->GetVehicleKit()->GetPassenger(0), "Native retry must establish a new genuine flight");
+    board(*plane, player);
+    Require(player.GetVehicleBase() == plane, "Native retry seat must be boarded");
+
+    Creature* reunion = nullptr;
+    for (uint32 elapsed = 0; elapsed < 250000 && !reunion; elapsed += 100)
+    {
+        tick();
+        map.GetZoneAndAreaId(zone, area, player.GetPositionX(), player.GetPositionY(), player.GetPositionZ());
+        if (player.GetAreaId() != area)
+            player.UpdateZone(zone, area);
+        reunion = KrolmirSummon(player, 30405);
+    }
+    std::cout << "CASE Bronzebeard flight: reunion=" << bool(reunion) << " aboard=" << bool(player.GetVehicle())
+        << " status=" << player.GetQuestStatus(Quest) << " ground=" << player.GetPositionZ()
+        << " pose=" << player.GetPositionX() << ',' << player.GetPositionY() << std::endl;
+    Require(reunion && reunion->HasQuestObjectScope() && !player.GetVehicle() && player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE,
+        "Actual Frosthold landing must summon private Brann without advancing the quest early");
+    auto const reunionGuid = reunion->GetGUID();
+    reunion->CastSpell(&player, 56742, true);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE, "The original spell cannot complete the quest before the brothers arrive");
+    bool yorg = false, magni = false;
+    for (uint32 elapsed = 0; elapsed < 230000 && player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE; elapsed += 100)
+    {
+        reunion = ObjectAccessor::GetCreature(player, reunionGuid);
+        Require(reunion && !reunion->IsDespawn(), "The real reunion must remain present while the quest waits");
+        if (!player.IsWithinDistInMap(reunion, 30.0f))
+            MovePlayer(player, *reunion);
+        reunion->Update(100);
+        for (uint32 entry : {30408u, 30411u})
+            for (auto const& guid : *reunion->GetSummonList(entry))
+                if (auto* relative = ObjectAccessor::GetCreature(player, guid))
+                {
+                    if (entry == 30408)
+                        yorg = true;
+                    else
+                        magni = true;
+                    Require(!relative->IsInPersonnalVisibilityList(visitor.GetGUID()), "Other players must not inherit private reunion actors");
+                    relative->Update(100);
+                }
+        (map.*Access(DrakkensrydMoveQueueTag{}))();
+        Tick(player, 100);
+    }
+    Require(yorg && magni && player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE && visitor.GetQuestStatus(Quest) == QUEST_STATUS_NONE,
+        "Only the original reunion spell with both summoned brothers must complete the native quest");
+    MovePlayer(player, captain);
+    map.GetZoneAndAreaId(zone, area, captain.GetPositionX(), captain.GetPositionY(), captain.GetPositionZ());
+    player.UpdateZone(zone, area);
+    Require(player.HasAura(54504) && player.CanInteractWithQuestGiver(&captain), "The real Frosthold receiver must be visible to the eligible player");
+    Reward(player, captain, Quest);
+    std::cout << "PASS 12973 native private retry, Brann pilot, flight, Frosthold reunion and turn-in\n";
+}
+
 void LoadHodirsHelm()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -1335,6 +1604,16 @@ int main(int argc, char** argv)
         {
             LoadFjornsAnvil();
             CheckFjornsAnvil(sConfigMgr->GetBoolDefault("NativeFjornsAnvil.Baseline", false));
+        }
+        else if (sConfigMgr->GetBoolDefault("NativeBrothersBronzebeard.Baseline", false) ||
+            sConfigMgr->GetBoolDefault("NativeBrothersBronzebeard.Enabled", false))
+        {
+            bool const baseline = sConfigMgr->GetBoolDefault("NativeBrothersBronzebeard.Baseline", false);
+            LoadBrothersBronzebeard(baseline);
+            if (baseline)
+                ObserveBrothersBronzebeard();
+            else
+                CheckBrothersBronzebeard();
         }
         else if (sConfigMgr->GetBoolDefault("NativeKrolmir.Enabled", false) || sConfigMgr->GetBoolDefault("NativeKrolmir.Baseline", false) ||
             sConfigMgr->GetBoolDefault("NativeKrolmir.Terrace", false))

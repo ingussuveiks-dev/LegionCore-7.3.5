@@ -18,6 +18,7 @@
 
 #include "Player.h"
 #include "KrolmirStory.h"
+#include "BronzebeardFlight.h"
 #include "CouncilArtifactGift.h"
 #include "SkyholdArtifactReturn.h"
 #include "HealingAmount.h"
@@ -3296,6 +3297,12 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
 
     if (creature->GetEntry() == KrolmirStory::TerraceThorim && creature->GetMapId() == KrolmirStory::Map &&
         creature->HasAura(KrolmirStory::TerraceInvisibility) && !canSeeOrDetect(creature))
+        return nullptr;
+
+    if (creature->GetMapId() == BronzebeardFlight::Map &&
+        ((creature->GetEntry() == BronzebeardFlight::Departure && creature->GetDBTableGUIDLow() == BronzebeardFlight::DepartureSpawn) ||
+        (creature->GetEntry() == BronzebeardFlight::Receiver && creature->HasAura(BronzebeardFlight::ArrivalInvisibility))) &&
+        !canSeeOrDetect(creature))
         return nullptr;
 
     // Deathstate checks

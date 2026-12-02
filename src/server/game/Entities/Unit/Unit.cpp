@@ -42,6 +42,7 @@
 #include "MarleyFlight.h"
 #include "GilneasBatFlight.h"
 #include "KrolmirStory.h"
+#include "BronzebeardFlight.h"
 #include "RunawayShredder.h"
 #include "DarkshoreWildlifeFlight.h"
 #include "BrazieBotany.h"
@@ -24571,6 +24572,27 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
                 base->RemoveAura(const_cast<AuraApplication*>(aurApp));
                 return;
             }
+        }
+    }
+
+    if (base->GetMapId() == BronzebeardFlight::Map && base->GetEntry() == BronzebeardFlight::Aircraft &&
+        base->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == BronzebeardFlight::SummonAircraft)
+    {
+        auto scope = base->GetQuestObjectScope().lock();
+        TempSummon const* pilot = ToTempSummon();
+        Player const* owner = ToPlayer();
+        Unit const* driver = vehicle->GetPassenger(0);
+        bool const allowedPilot = scope && pilot && GetEntry() == BronzebeardFlight::Pilot &&
+            pilot->GetSummonerGUID() == base->GetGUID() && GetQuestObjectScope().lock() == scope && seatId == 0;
+        bool const allowedRider = scope && owner && owner->GetGUID() == scope->Owner && seatId == 1 &&
+            owner->GetQuestStatus(BronzebeardFlight::Quest) == QUEST_STATUS_INCOMPLETE && driver &&
+            driver->GetEntry() == BronzebeardFlight::Pilot && aurApp->GetBase()->GetId() == BronzebeardFlight::Board &&
+            owner->IsWithinDistInMap(base, 10.0f) &&
+            owner->IsWithinLOSInMap(base);
+        if (base->IsQuestObjectExpired() || (!allowedPilot && !allowedRider))
+        {
+            base->RemoveAura(const_cast<AuraApplication*>(aurApp));
+            return;
         }
     }
     if (MarleyFlight::IsFlightPlane(*base))

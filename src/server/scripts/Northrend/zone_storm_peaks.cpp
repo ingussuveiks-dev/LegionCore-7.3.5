@@ -28,10 +28,13 @@
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "KrolmirStory.h"
+#include "BronzebeardFlight.h"
 #include "GameObject.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "QuestData.h"
 #include "QuestObjectScope.h"
+#include "SmartAI.h"
 #include "TemporarySummon.h"
 #include "WaypointManager.h"
 #include "WorldSession.h"
@@ -1153,6 +1156,219 @@ private:
 };
 }
 
+namespace
+{
+namespace Bronzebeard = BronzebeardFlight;
+
+struct npc_bronzebeard_departure : SmartAI
+{
+    explicit npc_bronzebeard_departure(Creature* creature) : SmartAI(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        SmartAI::sQuestAccept(player, quest);
+        if (quest->GetQuestId() == Bronzebeard::Quest)
+            OfferFlight(*player);
+    }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        SmartAI::sGossipSelect(player, menu, option);
+        if (menu == Bronzebeard::RetryMenu && option == 0)
+        {
+            player->CLOSE_GOSSIP_MENU();
+            OfferFlight(*player);
+        }
+    }
+
+private:
+    void OfferFlight(Player& owner) const
+    {
+        if (me->GetMapId() != Bronzebeard::Map || me->GetDBTableGUIDLow() != Bronzebeard::DepartureSpawn ||
+            !owner.IsAlive() || owner.GetVehicle() || owner.isInFlight() || owner.isInCombat() ||
+            owner.GetQuestStatus(Bronzebeard::Quest) != QUEST_STATUS_INCOMPLETE || !owner.GetQuestRewardStatus(Bronzebeard::Previous) ||
+            !owner.CanInteractWithQuestGiver(me) || !owner.IsWithinLOSInMap(me))
+            return;
+
+        for (uint32 entry : {Bronzebeard::Aircraft, Bronzebeard::Reunion})
+            for (ObjectGuid const& guid : *owner.GetSummonList(entry))
+                if (auto* existing = ObjectAccessor::GetCreature(owner, guid); existing && existing->HasQuestObjectScope() &&
+                    !existing->IsDespawn() && !existing->IsQuestObjectExpired())
+                    return;
+
+        owner.CastSpell(&owner, Bronzebeard::SummonAircraft, true);
+    }
+};
+
+struct npc_bronzebeard_aircraft : SmartAI
+{
+    explicit npc_bronzebeard_aircraft(Creature* creature) : SmartAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        SmartAI::IsSummonedBy(summoner);
+        if (!summoner || !summoner->IsPlayer() || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != Bronzebeard::SummonAircraft ||
+            !me->HasQuestObjectScope())
+            return;
+        _owner = summoner->GetGUID();
+        me->setActive(true);
+        me->SetReactState(REACT_PASSIVE);
+        SetFly(true);
+        SetEvadeDisabled(true);
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        if (!passenger || passenger->GetGUID() != _owner || seat != 1)
+            return;
+        if (apply && !_started)
+        {
+            _started = true;
+            _remaining = 240000;
+            SmartAI::PassengerBoarded(passenger, seat, apply);
+        }
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        bool const last = type == POINT_MOTION_TYPE && point == Bronzebeard::LastWaypoint &&
+            HasEscortState(SMART_ESCORT_ESCORTING) && GetScript()->GetPathId() == Bronzebeard::Aircraft;
+        SmartAI::MovementInform(type, point);
+        if (!last || _arrivalPending)
+            return;
+        auto* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!owner || owner->GetVehicleBase() != me || !owner->IsAlive() || me->IsQuestObjectExpired())
+            return;
+
+        _landing = me->GetPosition();
+        float const floor = me->GetHeight(_landing.GetPositionX(), _landing.GetPositionY(), _landing.GetPositionZ() + 1.0f, true, 30.0f);
+        if (floor <= INVALID_HEIGHT || std::abs(_landing.GetPositionZ() - floor) > 30.0f)
+        {
+            TC_LOG_ERROR("scripts.ai", "Brothers Bronzebeard: Flight reached waypoint 42 without a walkable landing");
+            Finish(owner);
+            return;
+        }
+        _landing.m_positionZ = floor + 0.1f;
+        _arrivalPending = true;
+        _remaining = 10000;
+        owner->ExitVehicle();
+    }
+
+    void CalcExitVehiclePos(Position& position) override
+    {
+        if (_arrivalPending)
+            position.Relocate(_landing);
+    }
+
+    uint32 GetData(uint32 id) const override
+    {
+        return id == Bronzebeard::ArrivalReady ? _landed : SmartAI::GetData(id);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_owner)
+            return;
+        auto* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!owner || !owner->IsAlive() || me->IsQuestObjectExpired() ||
+            owner->GetQuestStatus(Bronzebeard::Quest) != QUEST_STATUS_INCOMPLETE || diff >= _remaining ||
+            (_started && !_arrivalPending && owner->GetVehicleBase() != me))
+        {
+            Finish(owner);
+            return;
+        }
+        _remaining -= diff;
+        if (!_arrivalPending)
+        {
+            if (_started && (me->GetPhaseMask() != owner->GetPhaseMask() || me->GetPhases() != owner->GetPhases()))
+            {
+                me->SetPhaseMask(owner->GetPhaseMask(), false);
+                me->SetPhaseId(owner->GetPhases(), true);
+                if (Unit* pilot = me->GetVehicleKit()->GetPassenger(0))
+                {
+                    pilot->SetPhaseMask(owner->GetPhaseMask(), false);
+                    pilot->SetPhaseId(owner->GetPhases(), true);
+                }
+            }
+            SmartAI::UpdateAI(diff);
+            return;
+        }
+        if (owner->GetVehicle() || !owner->movespline->Finalized() || owner->GetExactDist(&_landing) > 5.0f)
+            return;
+        _landed = true;
+        owner->CastSpell(owner, Bronzebeard::SummonReunion, true);
+        for (ObjectGuid const& guid : *owner->GetSummonList(Bronzebeard::Reunion))
+            if (auto* reunion = ObjectAccessor::GetCreature(*owner, guid); reunion &&
+                reunion->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock())
+            {
+                Finish(owner);
+                return;
+            }
+        TC_LOG_ERROR("scripts.ai", "Brothers Bronzebeard: Actual Frosthold arrival did not summon Brann's reunion");
+        Finish(owner);
+    }
+
+private:
+    void Finish(Player* owner)
+    {
+        _owner.Clear();
+        if (owner && owner->GetVehicleBase() == me)
+            owner->ExitVehicle();
+        if (Unit* rider = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(0) : nullptr)
+            if (Creature* pilot = rider->ToCreature(); pilot && pilot->GetEntry() == Bronzebeard::Pilot)
+            {
+                pilot->ExitVehicle();
+                pilot->DespawnOrUnsummon();
+            }
+        me->DespawnOrUnsummon();
+    }
+
+    ObjectGuid _owner;
+    Position _landing;
+    uint32 _remaining = 45000;
+    bool _started = false, _arrivalPending = false, _landed = false;
+};
+
+class spell_bronzebeard_reunion_credit : public SpellScript
+{
+    PrepareSpellScript(spell_bronzebeard_reunion_credit);
+
+    void Complete(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        auto* brann = GetCaster()->ToTempSummon();
+        auto* owner = GetHitUnit() ? GetHitUnit()->ToPlayer() : nullptr;
+        auto const* quest = sQuestDataStore->GetQuestTemplate(Bronzebeard::Quest);
+        if (brann && owner && quest && quest->GetObjectives().empty() && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT) &&
+            owner->FindQuestSlot(Bronzebeard::Quest) < MAX_QUEST_LOG_SIZE && brann->GetEntry() == Bronzebeard::Reunion &&
+            brann->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Bronzebeard::SummonReunion &&
+            brann->GetSummonerGUID() == owner->GetGUID() && brann->HasQuestObjectScope() && !brann->IsQuestObjectExpired() &&
+            owner->IsAlive() && owner->GetQuestStatus(Bronzebeard::Quest) == QUEST_STATUS_INCOMPLETE && brann->IsWithinDistInMap(owner, 60.0f) &&
+            HasParticipant(*brann, Bronzebeard::Yorg, Bronzebeard::SummonYorg) &&
+            HasParticipant(*brann, Bronzebeard::Magni, Bronzebeard::SummonMagni))
+        {
+            owner->CompleteQuest(Bronzebeard::Quest);
+            if (owner->GetQuestStatus(Bronzebeard::Quest) == QUEST_STATUS_COMPLETE)
+                owner->SendQuestComplete(quest);
+        }
+    }
+
+    static bool HasParticipant(TempSummon& brann, uint32 entry, uint32 spell)
+    {
+        for (ObjectGuid const& guid : *brann.GetSummonList(entry))
+            if (auto* creature = ObjectAccessor::GetCreature(brann, guid); creature && creature->IsAlive() &&
+                creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == spell && creature->GetQuestObjectScope().lock() == brann.GetQuestObjectScope().lock())
+                return true;
+        return false;
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_bronzebeard_reunion_credit::Complete, EFFECT_0, SPELL_EFFECT_QUEST_COMPLETE);
+    }
+};
+}
+
 enum CloseRift
 {
     SPELL_DESPAWN_RIFT          = 61665
@@ -1213,6 +1429,9 @@ void AddSC_storm_peaks()
     RegisterCreatureAI(npc_krolmir_jokkum);
     RegisterCreatureAI(npc_krolmir_veranus);
     RegisterCreatureAI(npc_krolmir_thorim);
+    RegisterCreatureAI(npc_bronzebeard_departure);
+    RegisterCreatureAI(npc_bronzebeard_aircraft);
+    RegisterSpellScript(spell_bronzebeard_reunion_credit);
     RegisterAuraScript(spell_krolmir_start);
     RegisterAuraScript(spell_krolmir_arrival);
     RegisterSpellScript(spell_drakkensryd_start);
