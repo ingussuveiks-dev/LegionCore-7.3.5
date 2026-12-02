@@ -3,10 +3,50 @@
 #include "TemporarySummon.h"
 
 void AddSC_icecrown();
+void AddSC_quest_spell_scripts();
 
 namespace
 {
 constexpr uint32 IcecrownMap = 571, TinctureQuest = 12813, TinctureItem = 40587, TinctureSpell = 52741;
+
+void LoadScalps()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(12640,12659,30052)", table, table).c_str());
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(12659,30052)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND "
+        "guid IN(47502,57657,57658,57664,57665,57666,57667,57668,57671,57672,57674)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest=12659");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=12659");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=17 AND SourceEntry=52090");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=28600");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id=52090");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0 WHERE ID=12640");
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID=12640");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sScriptDataStore->LoadSpellScriptNames();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_quest_spell_scripts();
+    sScriptMgr->SwapScriptContext(true);
+    sScriptDataStore->ValidateSpellScripts();
+    sConditionMgr->LoadConditions();
+    Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "The original Headhunter loot must load");
+}
 
 void LoadTincture()
 {
@@ -48,14 +88,14 @@ void LoadTincture()
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "Original Onslaught loot must load");
 }
 
-void UseTincture(LootPlayer& player, Creature& target)
+void UseCorpseItem(LootPlayer& player, Creature& target, uint32 itemId, uint32 spellId)
 {
     MovePlayer(player, target);
     player.SetOrientation(player.GetAngle(&target));
-    WaitForItem(player, TinctureSpell);
-    Item* item = player.GetItemByEntry(TinctureItem);
-    auto info = sSpellMgr->GetSpellInfo(TinctureSpell);
-    Require(item && item->IsInWorld() && info, "The original tincture must be usable");
+    WaitForItem(player, spellId);
+    Item* item = player.GetItemByEntry(itemId);
+    auto info = sSpellMgr->GetSpellInfo(spellId);
+    Require(item && item->IsInWorld() && info, "The original corpse item must be usable");
     // Fixture relocation can notify the entire grid at once. Begin each
     // challenge before its melee exchange, with ordinary combat ended.
     player.CombatStopWithPets(true);
@@ -63,12 +103,17 @@ void UseTincture(LootPlayer& player, Creature& target)
     use.itemGUID = item->GetGUID();
     use.bagIndex = item->GetBagSlot();
     use.slot = item->GetSlot();
-    use.Cast.SpellID = TinctureSpell;
+    use.Cast.SpellID = spellId;
     use.Cast.Target.Flags = TARGET_FLAG_UNIT;
     use.Cast.Target.Unit = target.GetGUID();
     player.GetSession()->HandleUseItemOpcode(use);
     Tick(player, info->CalcCastTime(&player) + 600);
     target.Update(100);
+}
+
+void UseTincture(LootPlayer& player, Creature& target)
+{
+    UseCorpseItem(player, target, TinctureItem, TinctureSpell);
 }
 
 void Defeat(LootPlayer& player, Creature& combatant, bool petKill)
@@ -83,7 +128,53 @@ void Defeat(LootPlayer& player, Creature& combatant, bool petKill)
     else
         player.DealDamage(&combatant, std::max(combatant.GetHealth(), combatant.GetHealth(&player)));
     Tick(player, 150);
-    Require(!combatant.IsAlive(), "The test must defeat the original Scarlet actor");
+    Require(!combatant.IsAlive(), "The test must defeat the original placed actor");
+}
+
+void CheckScalps()
+{
+    constexpr uint32 Quest = 12659, Prior = 12640, Knife = 38731, Scalp = 52090, Credit = 28622, Headhunter = 28600;
+    Map map(IcecrownMap, 300, 0, DIFFICULTY_NONE);
+    auto& ahunae = PlacedCreature(map, 28484, 47502);
+    LootPlayer player(Session(), map, 12659001, ahunae.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(70);
+    Accept(player, ahunae, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_NONE, "Ahunae must require the preceding quest");
+    player.SetRewardedQuest(Prior);
+    Accept(player, ahunae, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && player.HasItemCount(Knife), "Ahunae must issue the actual knife");
+    int32 count = 0;
+    for (uint32 spawn : {57657,57658,57664,57665,57666,57667,57668,57671,57672,57674})
+    {
+        Creature& target = PlacedCreature(map, Headhunter, spawn);
+        if (!count)
+        {
+            UseCorpseItem(player, target, Knife, Scalp);
+            Require(target.IsAlive() && !target.IsDespawn() && player.GetQuestObjectiveData(Quest, Credit) == 0,
+                "The actual knife must do nothing to a living Headhunter");
+        }
+        Defeat(player, target, count == 0);
+        WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+        open.Unit = target.GetGUID();
+        player.GetSession()->HandleLootUnit(open);
+        WorldPackets::Loot::LootResponse response;
+        target.loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+        WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+        for (auto const& drop : response.Items)
+            take.Loot.push_back({target.loot.GetGUID(), drop.LootListID});
+        if (!take.Loot.empty())
+            player.GetSession()->HandleAutostoreLootItemOpcode(take);
+        WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+        close.Unit = target.GetGUID();
+        player.GetSession()->HandleLootRelease(close);
+        UseCorpseItem(player, target, Knife, Scalp);
+        Require(player.GetQuestObjectiveData(Quest, Credit) == ++count,
+            "Each real looted Headhunter corpse must provide exactly one scalp objective");
+    }
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE, "Ten actual scalps must complete the original quest");
+    Reward(player, ahunae, Quest);
+    std::cout << "PASS 12659 real Ahunae offer, native knife, living target denial, pet kill, ten corpse interactions and reward\n";
 }
 
 void CheckTincture(bool original)
@@ -180,8 +271,16 @@ int main(int argc, char** argv)
         HashMapHolder<Player>::SetSize(32);
         HashMapHolder<GameObject>::SetSize(1024);
         GameTime::UpdateGameTimers();
-        LoadTincture();
-        CheckTincture(sConfigMgr->GetBoolDefault("NativeDarkmenderTincture.Original", false));
+        if (sConfigMgr->GetBoolDefault("NativeScalps.Test", false))
+        {
+            LoadScalps();
+            CheckScalps();
+        }
+        else
+        {
+            LoadTincture();
+            CheckTincture(sConfigMgr->GetBoolDefault("NativeDarkmenderTincture.Original", false));
+        }
     }
     catch (std::exception const& error)
     {

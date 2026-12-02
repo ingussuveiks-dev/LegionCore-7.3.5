@@ -30,7 +30,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$QuetzlunRitual,[switch]$QuetzlunRitualBaseline,
       [switch]$HellHathFury,[switch]$HellHathFuryBaseline,
       [switch]$ShadowVaultFlags,[switch]$ShadowVaultFlagsBaseline,
-      [switch]$DarkmenderTincture,[switch]$DarkmenderTinctureBaseline,
+      [switch]$DarkmenderTincture,[switch]$DarkmenderTinctureBaseline,[switch]$Scalps,
       [switch]$IcecrownRiders,[switch]$IcecrownRidersBaseline,
       [switch]$IcecrownBloodbane,[switch]$IcecrownBloodbaneBaseline,
       [switch]$IcecrownBattlescar,[switch]$IcecrownBattlescarBaseline,[switch]$IcecrownBansheeBaseline,[switch]$IcecrownBanshee,
@@ -209,6 +209,7 @@ if($ShadowVaultFlags -or $ShadowVaultFlagsBaseline){++$scopedProbes}
 if($ShadowVaultFlags -and $ShadowVaultFlagsBaseline){throw 'Select original or repaired Shadow Vault flags'}
 if($DarkmenderTincture -or $DarkmenderTinctureBaseline){++$scopedProbes}
 if($DarkmenderTincture -and $DarkmenderTinctureBaseline){throw 'Select original or repaired Darkmender tincture'}
+if($Scalps){++$scopedProbes}
 if($IcecrownRiders -or $IcecrownRidersBaseline){++$scopedProbes}
 if($IcecrownRiders -and $IcecrownRidersBaseline){throw 'Select original or repaired Icecrown Riders'}
 if($IcecrownBloodbane -or $IcecrownBloodbaneBaseline){++$scopedProbes}
@@ -1139,7 +1140,7 @@ if($ShadowVaultFlags -or $ShadowVaultFlagsBaseline){
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
-if($DarkmenderTincture -or $DarkmenderTinctureBaseline){
+if($DarkmenderTincture -or $DarkmenderTinctureBaseline -or $Scalps){
  $probeSource = "$PSScriptRoot/DarkmenderTinctureNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
@@ -2201,6 +2202,7 @@ if($DragonblightThelzanBaseline){$config+="`r`nNativeDragonblightThelzan.Origina
 if($IcecrownBloodbaneBaseline){$config+="`r`nNativeIcecrownBloodbane.Original = 1"}
 if($IcecrownRidersBaseline){$config+="`r`nNativeIcecrownRiders.Original = 1"}
 if($DarkmenderTinctureBaseline){$config+="`r`nNativeDarkmenderTincture.Original = 1"}
+if($Scalps){$config+="`r`nNativeScalps.Test = 1"}
 if($ShadowVaultFlagsBaseline){$config+="`r`nNativeShadowVaultFlags.Original = 1"}
 if($QuetzlunRitualBaseline){$config+="`r`nNativeQuetzlunRitual.Original = 1"}
 if($HellHathFuryBaseline){$config+="`r`nNativeHellHathFury.Original = 1"}
