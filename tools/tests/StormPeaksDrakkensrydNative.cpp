@@ -6,6 +6,7 @@
 #include "GossipDef.h"
 #include "GridNotifiersImpl.h"
 #include "NPCPackets.h"
+#include "PhaseMgr.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
 #include "WaypointManager.h"
@@ -186,20 +187,174 @@ void CheckKingOfTheMountain(bool original, bool horde)
     }
 }
 
+void LoadHodirMaterials()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(12924,12975,12976,13001,13009,30052)", table, table).c_str());
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives "
+        "WHERE QuestID IN(12924,12975,12976,13001,13009,30052)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND "
+        "(guid IN(136324,136330,136331) OR id=30260)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=571 AND "
+        "(id IN(192081,192082) OR id BETWEEN 192187 AND 192192)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(12975,13001)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(12975,13001)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=55858 AND area IN(4437,4438,4440,4455)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(25677,25695)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=30260 AND Item=42542");
+    WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Item=42542");
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID=13009");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET NextQuestID=0 WHERE ID=13009");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    if (WorldDatabase.Query("SELECT 1 FROM gameobject LIMIT 1"))
+        sObjectMgr->LoadGameobjects();
+    if (WorldDatabase.Query("SELECT 1 FROM spell_area LIMIT 1"))
+        sSpellMgr->LoadSpellAreas();
+    Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))() == 2 &&
+        (LootTemplates_Creature.*Access(LoadLootTableTag{}))() == 1, "Original Hodir quest loot did not load");
+}
+
+bool TakeHodirLoot(LootPlayer& player, Loot& loot, uint32 itemId)
+{
+    WorldPackets::Loot::LootResponse response;
+    loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+    auto item = std::find_if(response.Items.begin(), response.Items.end(), [itemId](auto const& slot) { return slot.Loot.ItemID == itemId; });
+    if (item == response.Items.end())
+        return false;
+    auto count = player.GetItemCount(itemId);
+    WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+    take.Loot.emplace_back(loot.GetGUID(), item->LootListID);
+    player.GetSession()->HandleAutostoreLootItemOpcode(take);
+    Require(player.GetItemCount(itemId) == count + 1, "Native Hodir loot storage did not award the actual quest item");
+    return true;
+}
+
+void CheckHodirMaterials(bool baseline)
+{
+    constexpr uint32 Spark = 12924, FrostGiants = 55858, Memoriam = 12975, Raising = 13001;
+    constexpr uint32 Fragment = 42162, Shard = 42541, Hide = 42542, HodirFaction = 1119;
+    Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
+    Creature& king = PlacedCreature(map, 30105, 136331);
+    Creature& lorekeeper = PlacedCreature(map, 30252, 136324);
+    Creature& njormeld = PlacedCreature(map, 30127, 136330);
+    LootPlayer player(Session(), map, 75, king.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(70);
+    player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(HodirFaction), 9000);
+    auto visit = [&](uint32 area)
+    {
+        player.UpdateZone(67, area);
+        player.GetPhaseMgr().Update();
+    };
+    visit(4438);
+    Require(!player.HasAura(FrostGiants) && king.InSamePhase(&player) && !lorekeeper.InSamePhase(&player),
+        "Dun Niffelem's Frost Giants phase must remain gated on A Spark of Hope");
+    player.AddQuest(sQuestDataStore->GetQuestTemplate(Spark), nullptr);
+    visit(4438);
+    if (baseline)
+    {
+        Require(!player.HasAura(FrostGiants) && !njormeld.InSamePhase(&player) && !sObjectMgr->GetGOData(480250) &&
+            !sObjectMgr->GetGOData(480267) && !sObjectMgr->GetCreatureData(480280),
+            "Expected pre-repair failure: the absent phase gates both the turn-in and the three missing collection sources");
+        std::cout << "PASS counterfactual: native Frost Giants phase and three material sources are absent\n";
+        return;
+    }
+    Require(player.HasAura(FrostGiants) && player.GetPhaseMask() == 4 && njormeld.InSamePhase(&player) &&
+        king.InSamePhase(&player) && lorekeeper.InSamePhase(&player), "An active A Spark of Hope must reach both the original turn-in and questgivers");
+    Abandon(player, Spark);
+    visit(4438);
+    Require(!player.HasAura(FrostGiants) && !njormeld.InSamePhase(&player) && king.InSamePhase(&player),
+        "Abandoning the prerequisite must remove the phase without hiding the king");
+    player.SetRewardedQuest(Spark);
+    visit(4438);
+    Accept(player, king, Memoriam);
+    Accept(player, lorekeeper, Raising);
+    Require(player.GetQuestStatus(Memoriam) == QUEST_STATUS_INCOMPLETE && player.GetQuestStatus(Raising) == QUEST_STATUS_INCOMPLETE,
+        "Both original material quests must be accepted in Dun Niffelem");
+
+    auto collect = [&](uint32 start, uint32 end, uint32 area, uint32 itemId, uint32 count)
+    {
+        for (auto spawn = start; spawn < end && player.GetItemCount(itemId) < count; ++spawn)
+        {
+            auto& chest = PlacedObject(map, spawn);
+            map.PlayerRelocation(&player, chest.GetPositionX(), chest.GetPositionY(), chest.GetPositionZ(), chest.GetOrientation());
+            visit(area);
+            Require(player.HasAura(FrostGiants) && chest.InSamePhase(&player), "The real material node must be reachable in the Frost Giants phase");
+            for (uint32 elapsed = 0; chest.getLootState() == GO_NOT_READY && elapsed < 20000; elapsed += 500)
+                chest.Update(500);
+            Require(player.CastSpell(&chest, 3365, false) == SPELL_CAST_OK, "The original material node must accept Opening");
+            Tick(player, 6000);
+            Require(player.GetLootGUID() == chest.GetGUID() && chest.getLootState() == GO_ACTIVATED, "The material node must be actually opened");
+            TakeHodirLoot(player, chest.loot, itemId);
+            player.GetSession()->DoLootRelease(chest.GetGUID());
+        }
+        Require(player.GetItemCount(itemId) == count, "The original material nodes did not fill the quest objective");
+    };
+    collect(480250, 480267, 4440, Fragment, 8);
+    collect(480267, 480273, 4455, Shard, 3);
+    Require(player.GetQuestStatus(Memoriam) == QUEST_STATUS_COMPLETE && player.GetQuestStatus(Raising) == QUEST_STATUS_INCOMPLETE,
+        "Fragments finish In Memoriam and shards alone cannot finish Raising Hodir's Spear");
+    for (uint32 i = 0; i < 3; ++i)
+    {
+        auto& mammoth = PlacedCreature(map, 30260, 480280 + i);
+        map.PlayerRelocation(&player, mammoth.GetPositionX(), mammoth.GetPositionY(), mammoth.GetPositionZ(), mammoth.GetOrientation());
+        visit(mammoth.GetCreatureData()->areaId);
+        Require(mammoth.InSamePhase(&player), "The real Stoic Mammoth must share the Frost Giants phase");
+        if (i == 1)
+        {
+            player.DealDamage(&mammoth, 1);
+            ResearchPet pet(player, map);
+            pet.setFaction(player.getFaction());
+            pet.SetPhaseMask(player.GetPhaseMask(), true);
+            pet.DealDamage(&mammoth, std::max(mammoth.GetHealth(), mammoth.GetHealth(&pet)));
+        }
+        else
+            player.DealDamage(&mammoth, std::max(mammoth.GetHealth(), mammoth.GetHealth(&player)));
+        Require(!mammoth.IsAlive() && mammoth.GetLootRecipient() == &player,
+            Trinity::StringFormat("Mammoth %u did not die with the original owner tap (health %llu, tap %u)", i,
+                static_cast<unsigned long long>(mammoth.GetHealth()), unsigned(mammoth.hasLootRecipient())).c_str());
+        player.SendLoot(mammoth.GetGUID(), LOOT_CORPSE);
+        Require(TakeHodirLoot(player, mammoth.loot, Hide), "The real Stoic Mammoth corpse must yield its quest hide");
+        player.GetSession()->DoLootRelease(mammoth.GetGUID());
+    }
+    visit(4438);
+    Reward(player, king, Memoriam);
+    Reward(player, lorekeeper, Raising);
+    visit(4430);
+    Require(!player.HasAura(FrostGiants), "Leaving the three collection and questgiver areas must remove their Frost Giants aura");
+    std::cout << "PASS 12975/13001 native A Spark of Hope phasing, eight horn fragments, three cave shards, player/pet hides and both rewards\n";
+}
+
 void LoadHodirsHelm()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
         WorldDatabase.DirectExecute(Trinity::StringFormat(
-            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(12985,12987,30052)", table, table).c_str());
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(12924,12985,12987,13009,30052)", table, table).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives "
-        "WHERE QuestID IN(12985,12987,30052)");
+        "WHERE QuestID IN(12924,12985,12987,13009,30052)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND guid=136330");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=571 AND guid=42649");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest=12987");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=12987");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id=56278");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=55858 AND area=4438");
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID=13009");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET NextQuestID=0 WHERE ID=13009");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadItemTemplateAddon();
@@ -212,6 +367,7 @@ void LoadHodirsHelm()
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
+    sSpellMgr->LoadSpellAreas();
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
@@ -236,7 +392,11 @@ void CheckHodirsHelm()
     LootPlayer player(Session(), map, 12987001, giver.GetPosition());
     InitializePlayer(player, RACE_HUMAN);
     player.SetLevel(67);
-    player.SetPhaseMask(4, true);
+    player.SetRewardedQuest(12924);
+    player.UpdateZone(67, 4438);
+    player.GetPhaseMgr().Update();
+    Require(player.HasAura(55858) && giver.InSamePhase(&player) && spike.InSamePhase(&player),
+        "The active Frost Giants phase must reach the original helmet path");
     player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(SonsOfHodir), 9000);
     Accept(player, giver, Quest);
     Require(player.GetQuestStatus(Quest) == QUEST_STATUS_NONE, "The original offer requires Forging a Head first");
@@ -592,6 +752,11 @@ int main(int argc, char** argv)
         {
             LoadHodirsHelm();
             CheckHodirsHelm();
+        }
+        else if (sConfigMgr->GetBoolDefault("NativeStormPeaksHodir.Materials", false))
+        {
+            LoadHodirMaterials();
+            CheckHodirMaterials(sConfigMgr->GetBoolDefault("NativeStormPeaksHodir.MaterialsBaseline", false));
         }
         else
         {
