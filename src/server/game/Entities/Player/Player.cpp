@@ -21536,7 +21536,9 @@ void Player::ItemRemovedQuestCheck(uint32 entry, uint32 count)
                 if (newItemCount < reqItemCount)
                 {
                     SetQuestObjectiveData(qInfo, &obj, newItemCount);
-                    IncompleteQuest(questid);
+                    // FailQuest also destroys objective items. Preserve that terminal log state.
+                    if (GetQuestStatus(questid) != QUEST_STATUS_FAILED)
+                        IncompleteQuest(questid);
                     return;
                 }
             }

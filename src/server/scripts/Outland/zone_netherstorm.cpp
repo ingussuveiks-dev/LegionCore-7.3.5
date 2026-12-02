@@ -23,6 +23,9 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
+#include "TemporarySummon.h"
 
 /*######
 ## npc_manaforge_control_console
@@ -49,9 +52,85 @@ enum eManaforgeConsoleData
     ENTRY_ARA_ENGI              = 20439,
     ENTRY_ARA_GORKLONN          = 20460,
 
+    ENTRY_REPAIR_TARGET         = 20226,
+    GO_MANAFORGE_SMOKE          = 184954,
     SPELL_DISABLE_VISUAL        = 35031,
-    SPELL_INTERRUPT_1           = 35016,                       //ACID mobs should cast this
-    SPELL_INTERRUPT_2           = 35176,                       //ACID mobs should cast this (Manaforge Ara-version)
+    SPELL_INTERRUPT_SHUTDOWN    = 35016,
+    SPELL_INTERRUPT_ARA         = 35176
+};
+
+class ManaforgeTechnicianAI : public ScriptedAI
+{
+public:
+    ManaforgeTechnicianAI(Creature* creature, ObjectGuid repairTarget, uint32 spell, Position const& destination)
+        : ScriptedAI(creature), _repairTarget(repairTarget), _spell(spell), _destination(destination) { }
+
+    void InitializeAI() override
+    {
+        me->SetReactState(REACT_DEFENSIVE);
+        me->GetMotionMaster()->MovePoint(1, _destination);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (!_stopped && type == POINT_MOTION_TYPE && id == 1)
+            _repairDelay = _spell == SPELL_INTERRUPT_ARA ? 1 : 1000;
+    }
+
+    void DamageTaken(Unit*, uint32& damage, DamageEffectType) override
+    {
+        if (damage)
+            StopRepair();
+    }
+
+    void EnterCombat(Unit*) override { StopRepair(); }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_stopped && _repairDelay)
+        {
+            if (_repairDelay > diff)
+                _repairDelay -= diff;
+            else if (me->GetExactDist(_destination) >= 3.0f && _arrivalGrace > diff)
+                _arrivalGrace -= diff;
+            else
+            {
+                _repairDelay = 0;
+                if (me->GetExactDist(_destination) >= 3.0f)
+                    return;
+                if (Creature* target = me->GetMap()->GetCreature(_repairTarget))
+                    if (SpellCastResult const result = me->CastSpell(target, _spell, false); result != SPELL_CAST_OK)
+                        TC_LOG_DEBUG("scripts.ai", "Manaforge technician %u could not start repair %u at spawn %u (cast result %u)",
+                            me->GetEntry(), _spell, target->GetDBTableGUIDLow(), uint32(result));
+            }
+        }
+        ScriptedAI::UpdateAI(diff);
+    }
+
+    bool IsRepairing(Creature const& target, uint32 spell) const
+    {
+        return !_stopped && !me->isInCombat() && _repairTarget == target.GetGUID() && _spell == spell;
+    }
+
+private:
+    void StopRepair()
+    {
+        if (_stopped)
+            return;
+
+        _stopped = true;
+        me->SetReactState(REACT_AGGRESSIVE);
+        me->InterruptNonMeleeSpells(false);
+        if (Creature* target = me->GetMap()->GetCreature(_repairTarget))
+            target->RemoveAurasDueToSpell(_spell, me->GetGUID());
+    }
+
+    ObjectGuid _repairTarget;
+    uint32 _spell;
+    Position _destination;
+    uint32 _repairDelay = 0;
+    uint32 _arrivalGrace = 2000;
+    bool _stopped = false;
 };
 
 class npc_manaforge_control_console : public CreatureScript
@@ -76,13 +155,22 @@ public:
         ObjectGuid goConsole;
         Creature* add;
 
-        void Begin(Player& player, GameObject& console, uint32 quest)
+        bool Begin(Player& player, GameObject& console, uint32 quest)
         {
+            Creature* target = FindRepairTarget();
+            if (!target)
+            {
+                TC_LOG_ERROR("scripts.ai", "Manaforge controller %u could not find its placed repair target", me->GetEntry());
+                return false;
+            }
+
             someplayer = player.GetGUID();
             goConsole = console.GetGUID();
             _quest = quest;
             _attempt = player.GetQuestCancellationReceipt(quest);
+            _repairTarget = target->GetGUID();
             me->SetReactState(REACT_PASSIVE);
+            return true;
         }
 
         void Reset() override
@@ -108,19 +196,23 @@ public:
 
         void UpdateLifecycle(uint32) override
         {
-            if (_attempt && !_finished && (!CurrentOwner() || !GameObject::GetGameObject(*me, goConsole)))
+            if (!_attempt || _finished)
+                return;
+            if (_repairFinished)
+                FailShutdown();
+            else if (!CurrentOwner() || !GameObject::GetGameObject(*me, goConsole))
                 Finish(true);
         }
 
-        /*void SpellHit(Unit* caster, const SpellInfo* spell)
+        void RepairFinished(Creature const& target)
         {
-            //we have no way of telling the Creature was hit by spell -> got aura applied after 10-12 seconds
-            //then no way for the mobs to actually stop the shutdown as intended.
-            if (spell->Id == SPELL_INTERRUPT_1)
-                DoSay("Silence! I kill you!", LANG_UNIVERSAL, NULL);
-        }*/
+            if (!_finished && me->IsAlive() && target.GetGUID() == _repairTarget && CurrentOwner())
+                _repairFinished = true;
+        }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit*) override { FailShutdown(); }
+
+        void FailShutdown()
         {
             if (_finished || !_attempt)
                 return;
@@ -128,6 +220,52 @@ public:
             if (Player* player = CurrentOwner())
                 player->FailQuest(_quest);
             Finish(true);
+        }
+
+        Creature* FindRepairTarget() const
+        {
+            uint32 spawn;
+            switch (me->GetEntry())
+            {
+                case ENTRY_BNAAR_C_CONSOLE: spawn = 25552; break;
+                case ENTRY_CORUU_C_CONSOLE: spawn = 25553; break;
+                case ENTRY_DURO_C_CONSOLE: spawn = 25554; break;
+                case ENTRY_ARA_C_CONSOLE: spawn = 25555; break;
+                default: return nullptr;
+            }
+            std::list<Creature*> targets;
+            me->GetCreatureListWithEntryInGrid(targets, ENTRY_REPAIR_TARGET, 50.0f);
+            for (Creature* target : targets)
+                if (target->GetDBTableGUIDLow() == spawn && target->IsAlive())
+                    return target;
+            return nullptr;
+        }
+
+        void PublishShutdown()
+        {
+            std::list<Creature*> targets;
+            me->GetCreatureListWithEntryInGrid(targets, ENTRY_REPAIR_TARGET, 50.0f);
+            for (Creature* target : targets)
+                if (target->GetGUID() == _repairTarget || (me->GetEntry() == ENTRY_ARA_C_CONSOLE && target->GetDBTableGUIDLow() == 25556))
+                {
+                    target->CastSpell(target, SPELL_DISABLE_VISUAL, true);
+                    Position const position = target->GetPosition();
+                    target->SummonGameObject(GO_MANAFORGE_SMOKE, position, position.GetOrientation(), 0, 0, 0, 1, 60);
+                }
+        }
+
+        void SpawnTechnician(Position const& start, Position const& repair)
+        {
+            bool const ara = me->GetEntry() == ENTRY_ARA_C_CONSOLE;
+            Creature* technician = me->SummonCreature(ara ? ENTRY_ARA_TECH : ENTRY_SUNFURY_TECH, start,
+                TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
+            if (!technician)
+                return;
+
+            auto ai = std::make_unique<ManaforgeTechnicianAI>(technician, _repairTarget,
+                ara ? SPELL_INTERRUPT_ARA : SPELL_INTERRUPT_SHUTDOWN, repair);
+            if (technician->AIM_Initialize(ai.get()))
+                ai.release();
         }
 
         Player* CurrentOwner() const
@@ -154,85 +292,67 @@ public:
             }
         }
 
-        void DoWaveSpawnForCreature(Creature* creature)
+        void SpawnWave()
         {
-            switch (creature->GetEntry())
+            switch (me->GetEntry())
             {
                 case ENTRY_BNAAR_C_CONSOLE:
-                    if (rand()%2)
+                    if (urand(0, 1))
                     {
-                        add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2933.68f, 4162.55f, 164.00f, 1.60f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-
-                        if (add)
-                            add->GetMotionMaster()->MovePoint(0, 2927.36f, 4212.97f, 164.00f);
+                        SpawnTechnician({2933.68f, 4162.55f, 164.00f, 1.60f}, {2918.929f, 4180.714f, 161.867f});
                     }
                     else
                     {
-                        add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2927.36f, 4212.97f, 164.00f, 4.94f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-
-                        if (add)
-                            add->GetMotionMaster()->MovePoint(0, 2933.68f, 4162.55f, 164.00f);
+                        SpawnTechnician({2927.36f, 4212.97f, 164.00f, 4.94f}, {2911.798f, 4196.944f, 161.883f});
                     }
                     Wave_Timer = 30000;
                     break;
                 case ENTRY_CORUU_C_CONSOLE:
-                    add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2445.21f, 2765.26f, 134.49f, 3.93f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                    if (add) add->GetMotionMaster()->MovePoint(0, 2424.21f, 2740.15f, 133.81f);
-                    add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2429.86f, 2731.85f, 134.53f, 1.31f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                    if (add) add->GetMotionMaster()->MovePoint(0, 2435.37f, 2766.04f, 133.81f);
+                    SpawnTechnician({2445.21f, 2765.26f, 134.49f, 3.93f}, {2424.119f, 2765.203f, 132.368f});
+                    SpawnTechnician({2429.86f, 2731.85f, 134.53f, 1.31f}, {2417.708f, 2748.968f, 132.416f});
                     Wave_Timer = 20000;
                     break;
                 case ENTRY_DURO_C_CONSOLE:
-                    add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2986.80f, 2205.36f, 165.37f, 3.74f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                    if (add) add->GetMotionMaster()->MovePoint(0, 2985.15f, 2197.32f, 164.79f);
-                    add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2952.91f, 2191.20f, 165.32f, 0.22f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                    if (add) add->GetMotionMaster()->MovePoint(0, 2060.01f, 2185.27f, 164.67f);
+                    SpawnTechnician({2986.80f, 2205.36f, 165.37f, 3.74f}, {2986.231f, 2184.670f, 163.204f});
+                    SpawnTechnician({2952.91f, 2191.20f, 165.32f, 0.22f}, {2969.342f, 2175.692f, 163.198f});
                     Wave_Timer = 15000;
                     break;
                 case ENTRY_ARA_C_CONSOLE:
-                    if (rand()%2)
+                {
+                    // The western waypoint is slightly beyond the native 20-yard channel range.
+                    Position const westRepair{4005.20f, 4030.86f, 192.62f};
+                    if (urand(0, 1))
                     {
-                        add = me->SummonCreature(ENTRY_ARA_TECH, 4035.11f, 4038.97f, 194.27f, 2.57f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                        if (add) add->GetMotionMaster()->MovePoint(0, 4003.42f, 4040.19f, 193.49f);
-                        add = me->SummonCreature(ENTRY_ARA_TECH, 4033.66f, 4036.79f, 194.28f, 2.57f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                        if (add) add->GetMotionMaster()->MovePoint(0, 4003.42f, 4040.19f, 193.49f);
-                        add = me->SummonCreature(ENTRY_ARA_TECH, 4037.13f, 4037.30f, 194.23f, 2.57f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                        if (add) add->GetMotionMaster()->MovePoint(0, 4003.42f, 4040.19f, 193.49f);
+                        SpawnTechnician({4035.11f, 4038.97f, 194.27f, 2.57f}, {4024.727f, 4027.473f, 192.560f});
+                        SpawnTechnician({4033.66f, 4036.79f, 194.28f, 2.57f}, {4024.727f, 4027.473f, 192.560f});
+                        SpawnTechnician({4037.13f, 4037.30f, 194.23f, 2.57f}, {4024.727f, 4027.473f, 192.560f});
                     }
                     else
                     {
-                        add = me->SummonCreature(ENTRY_ARA_TECH, 3099.59f, 4049.30f, 194.22f, 0.05f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                        if (add) add->GetMotionMaster()->MovePoint(0, 4028.01f, 4035.17f, 193.59f);
-                        add = me->SummonCreature(ENTRY_ARA_TECH, 3999.72f, 4046.75f, 194.22f, 0.05f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                        if (add) add->GetMotionMaster()->MovePoint(0, 4028.01f, 4035.17f, 193.59f);
-                        add = me->SummonCreature(ENTRY_ARA_TECH, 3996.81f, 4048.26f, 194.22f, 0.05f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                        if (add) add->GetMotionMaster()->MovePoint(0, 4028.01f, 4035.17f, 193.59f);
+                        SpawnTechnician({3999.59f, 4049.30f, 194.22f, 0.05f}, westRepair);
+                        SpawnTechnician({3999.72f, 4046.75f, 194.22f, 0.05f}, westRepair);
+                        SpawnTechnician({3996.81f, 4048.26f, 194.22f, 0.05f}, westRepair);
                     }
                     Wave_Timer = 15000;
                     break;
+                }
             }
         }
-        void DoFinalSpawnForCreature(Creature* creature)
+        void SpawnFinalWave()
         {
-            switch (creature->GetEntry())
+            switch (me->GetEntry())
             {
                 case ENTRY_BNAAR_C_CONSOLE:
-                    add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2946.52f, 4201.42f, 163.47f, 3.54f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                    if (add) add->GetMotionMaster()->MovePoint(0, 2927.49f, 4192.81f, 163.00f);
+                    SpawnTechnician({2946.52f, 4201.42f, 163.47f, 3.54f}, {2911.798f, 4196.944f, 161.883f});
                     break;
                 case ENTRY_CORUU_C_CONSOLE:
-                    add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2453.88f, 2737.85f, 133.27f, 2.59f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                    if (add) add->GetMotionMaster()->MovePoint(0, 2433.96f, 2751.53f, 133.85f);
-                    add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2441.62f, 2735.32f, 134.49f, 1.97f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                    if (add) add->GetMotionMaster()->MovePoint(0, 2433.96f, 2751.53f, 133.85f);
-                    add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2450.73f, 2754.50f, 134.49f, 3.29f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                    if (add) add->GetMotionMaster()->MovePoint(0, 2433.96f, 2751.53f, 133.85f);
+                    SpawnTechnician({2453.88f, 2737.85f, 133.27f, 2.59f}, {2417.708f, 2748.968f, 132.416f});
+                    SpawnTechnician({2441.62f, 2735.32f, 134.49f, 1.97f}, {2417.708f, 2748.968f, 132.416f});
+                    SpawnTechnician({2450.73f, 2754.50f, 134.49f, 3.29f}, {2417.708f, 2748.968f, 132.416f});
                     break;
                 case ENTRY_DURO_C_CONSOLE:
-                    add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2956.18f, 2202.85f, 165.32f, 5.45f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                    if (add) add->GetMotionMaster()->MovePoint(0, 2972.27f, 2193.22f, 164.48f);
-                    add = me->SummonCreature(ENTRY_SUNFURY_TECH, 2975.30f, 2211.50f, 165.32f, 4.55f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
-                    if (add) add->GetMotionMaster()->MovePoint(0, 2972.27f, 2193.22f, 164.48f);
+                    SpawnTechnician({2956.18f, 2202.85f, 165.32f, 5.45f}, {2969.342f, 2175.692f, 163.198f});
+                    SpawnTechnician({2975.30f, 2211.50f, 165.32f, 4.55f}, {2986.231f, 2184.670f, 163.204f});
                     add = me->SummonCreature(ENTRY_SUNFURY_PROT, 2965.02f, 2217.45f, 164.16f, 4.96f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000);
                     if (add) add->GetMotionMaster()->MovePoint(0, 2972.27f, 2193.22f, 164.48f);
                     break;
@@ -271,7 +391,7 @@ public:
                     case 3:
                         Talk(EMOTE_30);
                         Event_Timer = 20000;
-                        DoFinalSpawnForCreature(me);
+                        SpawnFinalWave();
                         ++Phase;
                         break;
                     case 4:
@@ -285,7 +405,7 @@ public:
                         if (Player* player = CurrentOwner())
                         {
                             player->KilledMonsterCredit(me->GetEntry(), me->GetGUID());
-                            DoCast(SPELL_DISABLE_VISUAL);
+                            PublishShutdown();
                         }
                         Finish(false);
                         break;
@@ -298,7 +418,7 @@ public:
             {
                 if (Wave_Timer <= diff)
                 {
-                    DoWaveSpawnForCreature(me);
+                    SpawnWave();
                 }
                 else
                     Wave_Timer -= diff;
@@ -308,9 +428,51 @@ public:
     private:
         SummonList _waveActors;
         std::shared_ptr<QuestCancellationReceipt const> _attempt;
+        ObjectGuid _repairTarget;
         uint32 _quest = 0;
         bool _finished = false;
+        bool _repairFinished = false;
     };
+};
+
+class spell_manaforge_interrupt_shutdown : public SpellScriptLoader
+{
+public:
+    spell_manaforge_interrupt_shutdown() : SpellScriptLoader("spell_manaforge_interrupt_shutdown") { }
+
+    class RepairAura : public AuraScript
+    {
+        PrepareAuraScript(RepairAura);
+
+        void CompleteRepair(AuraEffect const*, AuraEffectHandleModes)
+        {
+            if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+                return;
+
+            auto* target = GetTarget()->ToCreature();
+            Unit* caster = GetCaster();
+            auto* technician = caster ? caster->ToTempSummon() : nullptr;
+            if (!target || !technician || !technician->IsAlive())
+                return;
+
+            auto* repair = CAST_AI(ManaforgeTechnicianAI, technician->AI());
+            Unit* summoner = technician->GetSummoner();
+            Creature* controller = summoner ? summoner->ToCreature() : nullptr;
+            if (!repair || !repair->IsRepairing(*target, GetId()) || !controller)
+                return;
+
+            if (auto* shutdown = CAST_AI(npc_manaforge_control_console::npc_manaforge_control_consoleAI, controller->AI()))
+                shutdown->RepairFinished(*target);
+        }
+
+        void Register() override
+        {
+            AfterEffectRemove += AuraEffectRemoveFn(RepairAura::CompleteRepair, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL,
+                AURA_EFFECT_HANDLE_REAL);
+        }
+    };
+
+    AuraScript* GetAuraScript() const override { return new RepairAura(); }
 };
 
 /*######
@@ -386,7 +548,11 @@ public:
                 return false;
             }
 
-            ai->Begin(player, *go, quest);
+            if (!ai->Begin(player, *go, quest))
+            {
+                controller->DespawnOrUnsummon();
+                return false;
+            }
             _controller = controller->GetGUID();
             go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE);
             player.PlayerTalkClass->ClearMenus();
@@ -1119,6 +1285,7 @@ void AddSC_netherstorm()
 {
     new go_manaforge_control_console();
     new npc_manaforge_control_console();
+    new spell_manaforge_interrupt_shutdown();
     new npc_commander_dawnforge();
     new at_commander_dawnforge();
     new npc_professor_dabiri();

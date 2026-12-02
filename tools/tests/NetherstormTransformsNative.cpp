@@ -11,6 +11,8 @@
 
 void AddSC_netherstorm();
 void AddSC_SmartScripts();
+struct ManaforgeMoveQueueTag { using Type = void (Map::*)(); friend Type Access(ManaforgeMoveQueueTag); };
+template struct FixtureAccess<ManaforgeMoveQueueTag, &Map::MoveAllCreaturesInMoveList>;
 
 namespace
 {
@@ -200,6 +202,18 @@ constexpr ManaforgeRoute ManaforgeRoutes[] =
 
 void LoadManaforges()
 {
+    for (uint32 id : {35016,35176,35031})
+    {
+        auto* spell = sSpellMgr->GetSpellInfo(id);
+        Require(spell != nullptr, "Missing a native Manaforge spell");
+        std::cout << "CASE repair spell=" << id << " duration=" << spell->GetDuration() << " channel=" << spell->IsChanneled()
+            << " cast=" << spell->CalcCastTime() << " range=" << spell->GetMaxRange(spell->IsPositive()) << std::endl;
+        for (auto effect : spell->Effects)
+            if (effect && effect->IsEffect())
+                std::cout << "CASE repair effect=" << uint32(effect->EffectIndex) << " type=" << effect->Effect << " aura=" << effect->ApplyAuraName
+                    << " period=" << effect->Amplitude << " targets=" << effect->TargetA.GetTarget() << "," << effect->TargetB.GetTarget()
+                    << " trigger=" << effect->TriggerSpell << std::endl;
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
         WorldDatabase.DirectExecute(Trinity::StringFormat("CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN"
@@ -207,7 +221,7 @@ void LoadManaforges()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives "
         "WHERE QuestID IN(10299,10321,10322,10323,10329,10330,10338,10365,30052)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=530 AND guid IN(23401,23403,24615)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=530 AND guid IN(23401,23403,24615,25552,25553,25554,25555,25556)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=530 AND guid IN(9991,10190,10440,10441)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN"
         "(10299,10321,10322,10323,10329,10330,10338,10365)");
@@ -218,8 +232,9 @@ void LoadManaforges()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_text AS SELECT * FROM legion_world.npc_text WHERE ID IN(9922,10045)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
         "SourceTypeOrReferenceId IN(14,15) AND SourceGroup IN(8036,8113,8115,8116) OR SourceTypeOrReferenceId IN(19,20) "
-        "AND SourceEntry IN(10299,10321,10322,10323,10329,10330,10338,10365)");
+        "AND SourceEntry IN(10299,10321,10322,10323,10329,10330,10338,10365) OR SourceTypeOrReferenceId=13 AND SourceEntry IN(35016,35176)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(20209,20417,20418,20440)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(35016,35176)");
     WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0,ExclusiveGroup=0 WHERE ID IN(10193,10194,10198,10200,10245,10328)");
     WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(10193,10194,10198,10200,10245,10328)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -243,9 +258,14 @@ void LoadManaforges()
     sSpellMgr->LoadSpellBonusess();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+    bool const repairScripts = bool(WorldDatabase.Query("SELECT 1 FROM spell_script_names LIMIT 1"));
+    if (repairScripts)
+        sScriptDataStore->LoadSpellScriptNames();
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_netherstorm();
     sScriptMgr->SwapScriptContext(true);
+    if (repairScripts)
+        sScriptDataStore->ValidateSpellScripts();
     if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
         sConditionMgr->LoadConditions();
 }
@@ -267,11 +287,70 @@ void SelectManaforge(LootPlayer& player, GameObject& console)
     player.GetSession()->HandleGossipSelectOption(select);
 }
 
+bool AdvanceManaforge(LootPlayer& player, Creature& controller, Creature& repairTarget, uint32 quest, bool defend)
+{
+    bool channeled = false;
+    bool petInterrupted = false;
+    uint32 const technicianEntry = controller.GetEntry() == 20440 ? 20438 : 20218;
+    uint32 const spell = technicianEntry == 20438 ? 35176 : 35016;
+    for (uint32 elapsed = 0; elapsed < 125000 && !controller.IsDespawn() &&
+        player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE; elapsed += 100)
+    {
+        controller.Update(100);
+        std::list<Creature*> technicians;
+        controller.GetCreatureListWithEntryInGrid(technicians, technicianEntry, 75.0f);
+        for (Creature* technician : technicians)
+        {
+            TempSummon* summon = technician->ToTempSummon();
+            if (!summon || summon->GetSummonerGUID() != controller.GetGUID() || !technician->IsAlive() || technician->IsDespawn())
+                continue;
+            technician->Update(100);
+            if (!repairTarget.HasAura(spell, technician->GetGUID()))
+                continue;
+            Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(quest, controller.GetEntry()),
+                "Starting an actual repair channel must not fail the quest or award credit");
+            if (!channeled)
+            {
+                std::cout << "CASE first active repair t=" << elapsed << " quest=" << quest << " spell=" << spell
+                    << " pos=" << technician->GetPositionX() << ',' << technician->GetPositionY() << " defended=" << defend << '\n';
+                Require(elapsed < (technicianEntry == 20438 ? 18000u : 22000u),
+                    "At least one technician from the first wave must begin the real channel");
+            }
+            channeled = true;
+            if (!defend)
+                continue;
+            if (!petInterrupted)
+            {
+                ResearchPet pet(player, *player.GetMap());
+                pet.setFaction(player.getFaction());
+                Require(technician->GetHealth() > 1, "The technician must survive the initial interruption");
+                pet.DealDamage(technician, 1);
+                Require(technician->IsAlive() && !repairTarget.HasAura(spell, technician->GetGUID()),
+                    "Real pet damage must interrupt an active channel before a lethal hit");
+                pet.DealDamage(technician, std::max(technician->GetHealth(), technician->GetHealth(&pet)));
+                petInterrupted = true;
+            }
+            else
+                player.DealDamage(technician, std::max(technician->GetHealth(), technician->GetHealth(&player)));
+            Require(!technician->IsAlive() && !repairTarget.HasAura(spell, technician->GetGUID()),
+                "A technician's real death cannot leave a completed repair channel");
+        }
+        (player.GetMap()->*Access(ManaforgeMoveQueueTag{}))();
+        repairTarget.Update(100);
+        Tick(player, 100);
+    }
+    return channeled;
+}
+
 void CheckManaforge(ManaforgeRoute const& route, bool original)
 {
     Map map(MapId, 300, 0, DIFFICULTY_NONE);
     GameObject& console = PlacedObject(map, route.Spawn);
     Creature& giver = PlacedCreature(map, route.Giver, route.GiverSpawn);
+    uint32 const repairSpawn = route.Controller == 20209 ? 25552 : route.Controller == 20417 ? 25553 :
+        route.Controller == 20418 ? 25554 : 25555;
+    Creature& repairTarget = PlacedCreature(map, 20226, repairSpawn);
+    Creature* upperTarget = route.Controller == 20440 ? &PlacedCreature(map, 20226, 25556) : nullptr;
     Require(console.GetEntry() == route.Console, "The route must use its original shutdown console");
     LootPlayer player(Session(), map, 10321000 + route.Quest, giver.GetPosition());
     InitializePlayer(player, RACE_HUMAN);
@@ -329,19 +408,43 @@ void CheckManaforge(ManaforgeRoute const& route, bool original)
         Require(controller && !controller->IsDespawn(), "A new acceptance must permit a new shutdown attempt");
     }
 
-    bool spawnedWave = false;
-    for (uint32 elapsed = 0; elapsed < 125000 && !controller->IsDespawn() &&
-        player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE; elapsed += 500)
+    if (route.Faction == 932)
     {
-        controller->Update(500);
-        Tick(player, 500);
-        spawnedWave |= controller->FindNearestCreature(route.Controller == 20440 ? 20438 : 20218, 75.0f) != nullptr;
+        Require(AdvanceManaforge(player, *controller, repairTarget, route.Quest, false),
+            "An unopposed technician must reach the native repair target and start its channel");
+        std::cout << "CASE repair result quest=" << route.Quest << " status=" << unsigned(player.GetQuestStatus(route.Quest))
+            << " credit=" << player.GetQuestObjectiveData(route.Quest, route.Controller) << " despawn=" << controller->IsDespawn()
+            << " busy=" << console.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE) << std::endl;
+        Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_FAILED && !player.GetQuestObjectiveData(route.Quest, route.Controller) &&
+            !player.HasItemCount(route.Crystal) && !console.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE) && controller->IsDespawn() &&
+            !repairTarget.FindNearestGameObject(184954, 3.0f),
+            "Only the completed unopposed repair should fail the original quest and free the console");
+        map.RemoveAllObjectsInRemoveList();
+        Abandon(player, route.Quest);
+        Accept(player, giver, route.Quest);
+        if (!player.HasItemCount(route.Crystal))
+            player.AddItem(route.Crystal, 1);
+        ClickManaforge(player, console);
+        SelectManaforge(player, console);
+        controller = console.FindNearestCreature(route.Controller, 35.0f);
+        Require(controller && !controller->IsDespawn(), "A failed repair encounter must admit a new attempt");
     }
-    Require(spawnedWave && player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE &&
+
+    bool const channeled = AdvanceManaforge(player, *controller, repairTarget, route.Quest, true);
+    Require(channeled && player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE &&
         player.GetQuestObjectiveData(route.Quest, route.Controller) == 1 && player.HasItemCount(route.Crystal) &&
-        !console.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE), "The actual wave and terminal shutdown must award one objective and release the console");
+        !console.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE), "Defending the actual repair channel must allow one terminal shutdown and release the console");
+    GameObject* smoke = repairTarget.FindNearestGameObject(184954, 3.0f);
+    Require(smoke && smoke->isSpawned() && smoke->GetSummonerGUID() == repairTarget.GetGUID(),
+        "A successful shutdown must publish smoke from its placed forge marker");
+    if (upperTarget)
+    {
+        GameObject* upperSmoke = upperTarget->FindNearestGameObject(184954, 3.0f);
+        Require(upperSmoke && upperSmoke->isSpawned() && upperSmoke->GetSummonerGUID() == upperTarget->GetGUID(),
+            "Manaforge Ara must also publish smoke from the original upper marker");
+    }
     Reward(player, giver, route.Quest);
-    std::cout << "PASS Manaforge " << route.Quest << " actual key-gated gossip, one controller, wave, shutdown and turn-in\n";
+    std::cout << "PASS Manaforge " << route.Quest << " crystal-gated gossip, actual channel, pet interruption, shutdown and turn-in\n";
 }
 }
 
