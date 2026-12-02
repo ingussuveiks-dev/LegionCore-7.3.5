@@ -48,7 +48,8 @@ enum eEvents
     EVENT_EXECUTION                 = 5,
     EVENT_SEED_OF_DESTRUCTION       = 6,
 
-    ACTION_CRYSTAL_DESTROYED
+    ACTION_CRYSTAL_DESTROYED,
+    POINT_INTRO_LANDING             = 10,
 };
 
 Position const jumpPos[4] =
@@ -138,7 +139,7 @@ public:
             if (action == 1)
             {
                 me->SetVisible(true);
-                me->GetMotionMaster()->MoveJump(saboFightPos.GetPositionX(), saboFightPos.GetPositionY(), saboFightPos.GetPositionZ(), 20.0f, 20.0f, 10);
+                me->GetMotionMaster()->MoveJump(saboFightPos, 20.0f, 20.0f, POINT_INTRO_LANDING);
                 me->SetHomePosition(saboFightPos);
             }
 
@@ -158,7 +159,7 @@ public:
             if (type != EFFECT_MOTION_TYPE)
                 return;
 
-            if (id == 10)
+            if (id == POINT_INTRO_LANDING)
             {
                 Talk(SAY_START);
                 events.RescheduleEvent(EVENT_PRE_FIGHT, 1000);
