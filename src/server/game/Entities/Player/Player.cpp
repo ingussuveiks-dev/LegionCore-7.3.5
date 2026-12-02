@@ -19,6 +19,7 @@
 #include "Player.h"
 #include "KrolmirStory.h"
 #include "BronzebeardFlight.h"
+#include "FrenzyheartCamp.h"
 #include "CouncilArtifactGift.h"
 #include "SkyholdArtifactReturn.h"
 #include "HealingAmount.h"
@@ -3303,6 +3304,10 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
         ((creature->GetEntry() == BronzebeardFlight::Departure && creature->GetDBTableGUIDLow() == BronzebeardFlight::DepartureSpawn) ||
         (creature->GetEntry() == BronzebeardFlight::Receiver && creature->HasAura(BronzebeardFlight::ArrivalInvisibility))) &&
         !canSeeOrDetect(creature))
+        return nullptr;
+
+    if (creature->GetMapId() == FrenzyheartCamp::Map && creature->GetEntry() == FrenzyheartCamp::Shaman &&
+        (!FrenzyheartCamp::HasAccess(*this) || !canSeeOrDetect(creature)))
         return nullptr;
 
     // Deathstate checks
@@ -22130,6 +22135,18 @@ void Player::MoneyChanged(uint64 count)
 
 void Player::ReputationChanged(FactionEntry const* factionEntry)
 {
+    if (factionEntry->ID == FrenzyheartCamp::Faction && GetMapId() == FrenzyheartCamp::Map && GetAreaId() == FrenzyheartCamp::Area && IsInWorld())
+    {
+        uint32 const spellId = FrenzyheartCamp::SeeInvisibility;
+        if (auto const* spell = sSpellMgr->GetSpellInfo(spellId); spell && spell->CheckLocation(GetMapId(), GetZoneId(), GetAreaId(), this) == SPELL_CAST_OK)
+        {
+            if (!HasAura(spellId))
+                CastSpell(this, spellId, true);
+        }
+        else
+            RemoveAurasDueToSpell(spellId);
+    }
+
     for (uint8 i = 0; i < MAX_QUEST_LOG_SIZE; ++i)
     {
         if (uint32 questid = GetQuestSlotQuestId(i))

@@ -32,6 +32,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "FrenzyheartCamp.h"
 #include "World.h"
 
 bool IsPrimaryProfessionSkill(uint32 skill)
@@ -1157,6 +1158,10 @@ bool SpellArea::IsFitToRequirements(Player const* player, uint32 newZone, uint32
 
     if (player)
     {
+        if (spellId == FrenzyheartCamp::SeeInvisibility && areaId == FrenzyheartCamp::Area &&
+            (player->GetMapId() != FrenzyheartCamp::Map || !FrenzyheartCamp::HasAccess(*player)))
+            return false;
+
         if (areaId < 0)
             if (player->GetMapId() != abs(areaId))
                 return false;

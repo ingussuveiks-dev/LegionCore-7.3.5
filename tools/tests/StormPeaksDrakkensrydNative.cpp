@@ -7,6 +7,7 @@
 #include "GridNotifiersImpl.h"
 #include "NPCPackets.h"
 #include "PhaseMgr.h"
+#include "PoolMgr.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
 #include "WaypointManager.h"
@@ -1175,6 +1176,238 @@ void CheckBrothersBronzebeard()
     std::cout << "PASS 12973 native private retry, Brann pilot, flight, Frosthold reunion and turn-in\n";
 }
 
+void LoadFrenzyheartDailies()
+{
+    constexpr char ids[] = "12581,12582,12692,12703,12759,12760,30052";
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ID IN(%s)", table, table, ids).c_str());
+    WorldDatabase.DirectExecute(Trinity::StringFormat(
+        "CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(%s)", ids).c_str());
+    WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(12581,12582,12692)");
+    WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0 WHERE ID IN(12581,12582,12692)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=571 AND guid IN(60689,480398,59484,59485,59660)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=571 AND guid IN(26175,42662)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(12703,12759,12760)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(12703,12759,12760)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon AS SELECT * FROM legion_world.creature_template_addon WHERE entry IN(28106,28111,28112,28116,29146)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=52217 AND area=4287");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(28111,28112) AND Item=39265");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=25064");
+    WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Item=39265");
+    WorldDatabase.DirectExecute("UPDATE gameobject_loot_template SET Chance=100 WHERE Entry=25064 AND Item IN(39695,39696,39697)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE pool_template AS SELECT * FROM legion_world.pool_template WHERE entry=32700");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE pool_quest AS SELECT * FROM legion_world.pool_quest WHERE pool_entry=32700");
+    for (char const* table : {"pool_creature", "pool_gameobject", "pool_pool", "game_event_pool"})
+        WorldDatabase.DirectExecute(Trinity::StringFormat("CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE 0", table, table).c_str());
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
+        "WHERE SourceTypeOrReferenceId=19 AND SourceEntry IN(12703,12759,12760) OR SourceTypeOrReferenceId=17 AND SourceEntry=52276 "
+        "OR SourceTypeOrReferenceId=1 AND SourceEntry=39265 OR SourceTypeOrReferenceId=4 AND SourceGroup=25064");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=28116");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(28111,28112,28116,29146) AND source_type=0");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadCreatureTemplateAddons();
+    sObjectMgr->LoadGameObjectTemplate();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameobjects();
+    sSpellMgr->LoadSpellAreas();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sCreatureTextMgr->LoadCreatureTexts();
+    sSmartScriptMgr->LoadSmartAIFromDB();
+    Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() == 2 &&
+        (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))() == 3, "The original daily supply sources must load");
+    sConditionMgr->LoadConditions();
+    sPoolMgr->LoadFromDB();
+}
+
+void UseFrenzyheartSupply(LootPlayer& player, uint32 itemId, uint32 spell, WorldObject* target = nullptr)
+{
+    Item* item = player.GetItemByEntry(itemId);
+    Require(item && item->IsInWorld(), "The real Frenzyheart item must be in carried inventory");
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.itemGUID = item->GetGUID();
+    use.bagIndex = item->GetBagSlot();
+    use.slot = item->GetSlot();
+    use.Cast.SpellID = spell;
+    use.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(1, spell, 1, SPELL_CAST_TYPE_NORMAL);
+    if (target)
+    {
+        use.Cast.Target.Flags = TARGET_FLAG_DEST_LOCATION;
+        use.Cast.Target.DstLocation = WorldPackets::Spells::TargetLocation{{},
+            {target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()}};
+    }
+    player.GetSession()->HandleUseItemOpcode(use);
+    Tick(player, 2000);
+}
+
+void CheckFrenzyheartDaily(uint32 quest, Races race)
+{
+    constexpr uint32 Tribe = 1104, Return = 12692, Camp = 4287;
+    constexpr uint32 Kartak = 12703, Tools = 12759, Strength = 12760;
+    constexpr uint32 ShamanSpawn = 480398;
+    for (unsigned attempt = 0; attempt < 48 && !sPoolMgr->IsSpawnedObject<Quest>(quest); ++attempt)
+        sPoolMgr->ChangeDailyQuests();
+    Require(sPoolMgr->IsSpawnedObject<Quest>(quest), "The native daily pool must select this Vekgar assignment");
+    unsigned offered = 0;
+    for (uint32 candidate : {Kartak, Tools, Strength})
+        offered += sPoolMgr->IsSpawnedObject<Quest>(candidate);
+    Require(offered == 1, "The original rotation must offer one Frenzyheart assignment");
+
+    Map map(StormPeaksMap, 300, 0, DIFFICULTY_NONE);
+    auto& vekgar = PlacedCreature(map, 29146, 60689);
+    auto& shaman = PlacedCreature(map, 28106, ShamanSpawn);
+    auto& warrior = PlacedCreature(map, 28111, 59484);
+    auto& oracle = PlacedCreature(map, 28112, 59660);
+    auto& altar = PlacedObject(map, 42662);
+    auto& stash = PlacedObject(map, 26175);
+    LootPlayer player(Session(), map, 14 + quest % 7, vekgar.GetPosition());
+    InitializePlayer(player, race);
+    player.SetLevel(70);
+    uint32 zone = 0, area = 0;
+    map.GetZoneAndAreaId(zone, area, shaman.GetPositionX(), shaman.GetPositionY(), shaman.GetPositionZ());
+    Require(zone == 3711 && area == Camp && shaman.HasAura(52215), "The original Kartak's Hold receiver must be present in Legion");
+    auto const* tribe = sFactionStore.LookupEntry(Tribe);
+    player.GetReputationMgr().SetReputation(tribe, 9000);
+    Accept(player, vekgar, quest);
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_NONE, "Friendly reputation alone must not replace Return of the Lich Hunter");
+    player.SetRewardedQuest(Return);
+    player.GetReputationMgr().SetReputation(tribe, -3000);
+    Accept(player, vekgar, quest);
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_NONE, "The rewarded branch alone must not admit a player who left the tribe");
+    player.GetReputationMgr().SetReputation(tribe, 9000);
+    Accept(player, vekgar, quest);
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "Vekgar must offer the chosen original daily to a qualified player");
+
+    MovePlayer(player, shaman);
+    player.UpdateZone(zone, area);
+    Require(player.HasAura(52217) && player.CanInteractWithQuestGiver(&shaman), "The actual Frenzyheart member must see Jakjek in range");
+    player.GetReputationMgr().SetReputation(tribe, -3000);
+    Require(!player.HasAura(52217) && !player.CanInteractWithQuestGiver(&shaman), "Switching the tribe must remove Jakjek admission immediately");
+    player.GetReputationMgr().SetReputation(tribe, 9000);
+    Require(player.HasAura(52217) && player.CanInteractWithQuestGiver(&shaman), "Restoring tribal friendship must expose the same Jakjek");
+
+    auto fight = [&](Creature& foe, bool petKill)
+    {
+        if (!foe.IsAlive())
+        {
+            foe.Respawn(true, 0);
+            foe.Respawn();
+        }
+        Require(foe.IsAlive(), "The real repeat kill requires a living Sparktouched spawn");
+        MovePlayer(player, foe);
+        if (petKill)
+        {
+            ResearchPet pet(player, map);
+            pet.setFaction(player.getFaction());
+            Require(pet.GetCharmerOrOwnerPlayerOrPlayerItself() == &player, "The final hit must belong to the eligible pet owner");
+            pet.DealDamage(&foe, std::max(foe.GetHealth(), foe.GetHealth(&pet)));
+            Tick(player, 200);
+        }
+        else
+        {
+            player.DealDamage(&foe, std::max(foe.GetHealth(), foe.GetHealth(&player)));
+            Tick(player, 200);
+        }
+        Require(!foe.IsAlive(), "The scaled Sparktouched foe must actually die");
+    };
+
+    uint32 count = 0;
+    if (quest == Kartak)
+    {
+        fight(oracle, false);
+        ++count;
+        player.SendLoot(oracle.GetGUID(), LOOT_CORPSE);
+        Loot& blood = oracle.IsPersonal() ? player.personalLoot[oracle.GetGUID()] : oracle.loot;
+        std::cout << "CASE Oracle Blood: lootRecipient=" << (oracle.GetLootRecipient() == &player)
+            << " opened=" << (player.GetLootGUID() == oracle.GetGUID()) << " personal=" << oracle.IsPersonal()
+            << " regular=" << blood.items.size() << " quest=" << blood.quest_items.size()
+            << " active=" << player.GetQuestStatus(quest) << std::endl;
+        for (auto const& item : blood.items)
+            std::cout << "CASE Oracle Blood loot slot item=" << item.item.ItemID << " allowed=" << item.AllowedForPlayer(&player)
+                << " conditions=" << item.conditions.size() << std::endl;
+        Require(TakeHodirLoot(player, blood, 39265), "A real Sparktouched Oracle must offer blood to the active quest");
+        player.GetSession()->DoLootRelease(oracle.GetGUID());
+        MovePlayer(player, altar);
+        player.UpdateZone(zone, area);
+        UseFrenzyheartSupply(player, 39265, 52276);
+        Creature* kartak = KrolmirSummon(player, 28116);
+        for (unsigned elapsed = 0; kartak && elapsed < 400 && !player.GetVehicle(); elapsed += 10)
+        {
+            kartak->Update(10);
+            Tick(player, 10);
+        }
+        Creature* vehicle = player.GetVehicleCreatureBase();
+        std::cout << "CASE Kartak altar area=" << player.GetAreaId() << " focus=" << altar.GetGOInfo()->spellFocus.spellFocusType
+            << " summoned=" << bool(kartak) << " vehicle=" << (vehicle ? vehicle->GetEntry() : 0)
+            << " kit=" << (kartak && kartak->GetVehicleKit() ? kartak->GetVehicleKit()->Seats.size() : 0)
+            << " usable=" << (kartak && kartak->GetVehicleKit() ? unsigned(kartak->GetVehicleKit()->GetAvailableSeatCount()) : 0)
+            << " controlAura=" << (kartak && kartak->HasAuraTypeWithCaster(SPELL_AURA_CONTROL_VEHICLE, player.GetGUID()))
+            << " alive=" << player.IsAlive() << " wait=" << player.waitOnSeat << " kartakInWorld=" << (kartak && kartak->IsInWorld()) << std::endl;
+        Require(vehicle && vehicle->GetEntry() == 28116 && vehicle->GetVehicleKit()->GetPassenger(0) == &player &&
+            !player.HasItemCount(39265), "Oracle Blood at the original altar must summon and board the real Kartak");
+        player.ExitVehicle();
+        Tick(player, 300);
+    }
+    else if (quest == Tools)
+    {
+        MovePlayer(player, stash);
+        for (unsigned elapsed = 0; elapsed < 5000 && stash.getLootState() == GO_NOT_READY; elapsed += 100)
+            stash.Update(100);
+        Require(stash.getLootState() == GO_READY, "The original chest must finish its native spawn update before the opening spell");
+        auto const* lock = sLockStore.LookupEntry(stash.GetGOInfo()->GetLockId());
+        uint32 open = 0;
+        if (lock)
+            for (uint8 index = 0; index < MAX_LOCK_CASE; ++index)
+                if (lock->Type[index] == LOCK_KEY_SKILL && (lock->Index[index] == LOCKTYPE_OPEN || lock->Index[index] == LOCKTYPE_OPEN_KNEELING))
+                    open = lock->Index[index] == LOCKTYPE_OPEN ? 3365 : 6478;
+        Require(open && player.CastSpell(&stash, open, false) == SPELL_CAST_OK, "Zepik's Stash must accept its actual lock-opening spell");
+        Tick(player, sSpellMgr->GetSpellInfo(open)->CalcCastTime(&player) + 600);
+        Loot& traps = stash.IsPersonal() ? player.personalLoot[stash.GetGUID()] : stash.loot;
+        std::cout << "CASE Zepik's Stash spell=" << open << " state=" << stash.getLootState() << " lootId=" << stash.GetGOInfo()->GetLootId()
+            << " distance=" << player.GetExactDist(&stash) << " opened=" << (player.GetLootGUID() == stash.GetGUID())
+            << " regular=" << traps.items.size() << " quest=" << traps.quest_items.size() << " personal=" << stash.IsPersonal() << std::endl;
+        Require(TakeHodirLoot(player, traps, 39695), "The real stash must offer its optional trap to Tools of War");
+        player.GetSession()->DoLootRelease(stash.GetGUID());
+        UseFrenzyheartSupply(player, 39695, 53078, &stash);
+        Require(player.FindNearestGameObject(191146, 12.0f), "The original Ensnaring Trap use must place a real trap");
+    }
+    else
+    {
+        Require(player.HasItemCount(39737), "Vekgar must provide the original Frenzyheart drink");
+        UseFrenzyheartSupply(player, 39737, 53355);
+        Require(player.HasAura(53355), "Using the real drink must apply its native buff");
+    }
+
+    uint32 const required = quest == Strength ? 30 : 50;
+    while (count < required)
+    {
+        fight(count % 3 == 0 ? oracle : warrior, count == 2);
+        ++count;
+        Require(player.GetQuestObjectiveData(quest, 28111) == int32(count), "Each native eligible Warrior or Oracle death must count once");
+    }
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE, "The actual deaths must fill the native daily objective");
+    MovePlayer(player, shaman);
+    player.UpdateZone(zone, area);
+    ChooseReward(player, shaman, quest);
+    Require(player.IsQuestDailyRewarded(quest), "The living Jakjek must record the native daily reward");
+    Accept(player, vekgar, quest);
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_REWARDED, "The same daily must not be accepted twice");
+    std::cout << "PASS " << quest << " active rotation, original supplies, real kills with pet credit, reputation switch and Jakjek reward\n";
+}
+
 void LoadHodirsHelm()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -1604,6 +1837,13 @@ int main(int argc, char** argv)
         {
             LoadFjornsAnvil();
             CheckFjornsAnvil(sConfigMgr->GetBoolDefault("NativeFjornsAnvil.Baseline", false));
+        }
+        else if (sConfigMgr->GetBoolDefault("NativeFrenzyheartDailies.Enabled", false))
+        {
+            LoadFrenzyheartDailies();
+            CheckFrenzyheartDaily(12703, RACE_HUMAN);
+            CheckFrenzyheartDaily(12759, RACE_ORC);
+            CheckFrenzyheartDaily(12760, RACE_HUMAN);
         }
         else if (sConfigMgr->GetBoolDefault("NativeBrothersBronzebeard.Baseline", false) ||
             sConfigMgr->GetBoolDefault("NativeBrothersBronzebeard.Enabled", false))
