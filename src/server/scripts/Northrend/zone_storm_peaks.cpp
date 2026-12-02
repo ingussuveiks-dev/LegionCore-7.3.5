@@ -23,7 +23,12 @@
 #include "SpellAuraEffects.h"
 #include "Vehicle.h"
 #include "CombatAI.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "Player.h"
+#include "QuestObjectScope.h"
+#include "TemporarySummon.h"
+#include "WaypointManager.h"
 #include "WorldSession.h"
 
 /*######
@@ -564,11 +569,14 @@ class npc_hyldsmeet_protodrake : public CreatureScript
 
                 void UpdateAI(uint32 diff) override
                 {
+                    if (!_accessoryRespawnTimer)
+                        return;
                     //! We need to manually reinstall accessories because the vehicle itself is friendly to players,
                     //! so EnterEvadeMode is never triggered. The accessory on the other hand is hostile and killable.
-                    if (_accessoryRespawnTimer && _accessoryRespawnTimer <= diff && _vehicleKit)
+                    if (_accessoryRespawnTimer <= diff)
                     {
-                        _vehicleKit->InstallAllAccessories(true);
+                        if (_vehicleKit && !_vehicleKit->GetPassenger(1))
+                            _vehicleKit->InstallAllAccessories(true);
                         _accessoryRespawnTimer = 0;
                     }
                     else
@@ -585,6 +593,120 @@ class npc_hyldsmeet_protodrake : public CreatureScript
             return new npc_hyldsmeet_protodrakeAI (creature);
         }
 };
+
+namespace
+{
+constexpr uint32 DrakkensrydQuest = 12886, TrialDrake = 29679, SummonTrialDrake = 54952;
+constexpr uint32 FlightAura = 55971;
+
+struct npc_hyldsmeet_trial_drake : ScriptedAI
+{
+    explicit npc_hyldsmeet_trial_drake(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!player || me->GetMapId() != 571 || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonTrialDrake ||
+            player->GetQuestStatus(DrakkensrydQuest) != QUEST_STATUS_INCOMPLETE)
+            return;
+        _owner = player->GetGUID();
+        _attempt = player->GetQuestCancellationReceipt(DrakkensrydQuest);
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        if (!apply || seat != 0 || !passenger || passenger->GetGUID() != _owner ||
+            !_attempt || _attempt->load() || _flightStarted)
+            return;
+        // Let the normal seat attachment finish before launching a transport spline.
+        _events.ScheduleEvent(Launch, 500);
+    }
+
+    void UpdateLifecycle(uint32) override
+    {
+        if (_attempt && _attempt->load())
+            Finish();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_attempt || _closed)
+            return;
+        _events.Update(diff);
+        if (uint32 event = _events.ExecuteEvent())
+        {
+            if (event == Launch)
+            {
+                Vehicle* vehicle = me->GetVehicleKit();
+                Unit* pilot = vehicle ? vehicle->GetPassenger(0) : nullptr;
+                if (!pilot || pilot->GetGUID() != _owner)
+                    return;
+                if (!LaunchRoute())
+                {
+                    TC_LOG_ERROR("scripts.ai", "The Drakkensryd: the native trial drake has no usable flight path");
+                    Finish();
+                }
+            }
+            else if (event == Arrived)
+            {
+                if (!me->movespline->Finalized() || me->GetExactDist(&_arrival) > 5.0f)
+                    TC_LOG_WARN("scripts.ai", "The Drakkensryd: the trial drake did not reach its landing point");
+                Finish();
+            }
+        }
+    }
+
+private:
+    enum Event : uint32 { Launch = 1, Arrived };
+
+    bool LaunchRoute()
+    {
+        WaypointPath const* path = sWaypointMgr->GetPath(TrialDrake);
+        if (!path || path->empty())
+            return false;
+        Movement::PointsArray points;
+        points.emplace_back(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
+        for (auto const& point : *path)
+            points.emplace_back(point.x, point.y, point.z);
+        auto const& end = path->back();
+        _arrival.Relocate(end.x, end.y, end.z);
+        me->setActive(true);
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+        me->CastSpell(me, FlightAura, true);
+        Movement::MoveSplineInit spline(*me);
+        spline.SetFly();
+        spline.SetSmooth();
+        spline.SetVelocity(me->GetSpeed(MOVE_RUN));
+        spline.MovebyPath(points);
+        int32 const duration = spline.Launch();
+        if (duration <= 0)
+            return false;
+        _flightStarted = true;
+        _events.ScheduleEvent(Arrived, duration + 500);
+        return true;
+    }
+
+    void Finish()
+    {
+        if (_closed)
+            return;
+        _closed = true;
+        _events.Reset();
+        if (Vehicle* vehicle = me->GetVehicleKit())
+            if (Unit* passenger = vehicle->GetPassenger(0); passenger && passenger->GetGUID() == _owner)
+                passenger->ExitVehicle();
+        me->DespawnOrUnsummon();
+    }
+
+    EventMap _events;
+    ObjectGuid _owner;
+    Position _arrival;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    bool _flightStarted = false, _closed = false;
+};
+}
 
 enum CloseRift
 {
@@ -642,5 +764,6 @@ void AddSC_storm_peaks()
     new npc_freed_protodrake();
     new npc_icefang();
     new npc_hyldsmeet_protodrake();
+    RegisterCreatureAI(npc_hyldsmeet_trial_drake);
     new spell_close_rift();
 }
