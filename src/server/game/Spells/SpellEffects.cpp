@@ -5693,7 +5693,29 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
     if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT)
         return;
 
+    constexpr uint32 EbonBannerSpell = 23301, EbonBannerObject = 192180, EbonBannerItem = 42480;
+    constexpr uint32 LeaveOurMark = 12995, LeaveOurMarkCredit = 30220;
     uint32 gameobject_id = m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue;
+    Player* bannerPlanter = nullptr;
+    Creature* bannerCorpse = nullptr;
+    uint32 corpseLifetime = 0;
+    if (m_spellInfo->Id == EbonBannerSpell && gameobject_id == EbonBannerObject)
+    {
+        bannerPlanter = m_caster->ToPlayer();
+        Unit* selected = m_targets.GetUnitTarget();
+        bannerCorpse = selected ? selected->ToCreature() : nullptr;
+        if (!bannerPlanter || !bannerPlanter->IsAlive() || !m_CastItem || m_CastItem->GetEntry() != EbonBannerItem ||
+            bannerPlanter->GetQuestStatus(LeaveOurMark) != QUEST_STATUS_INCOMPLETE || !bannerCorpse ||
+            bannerCorpse->IsAlive() || bannerCorpse->GetMapId() != 571 || !bannerPlanter->InSamePhase(bannerCorpse))
+            return;
+
+        // A placed creature retains its GUID through respawn. The corpse
+        // removal time identifies this death even if the banner fades first.
+        corpseLifetime = bannerCorpse->GetRemoveCorpseDelay();
+        if (!corpseLifetime || bannerCorpse->GetCustomData() == corpseLifetime)
+            return;
+    }
+
     Player* lunchOwner = nullptr;
     if (m_spellInfo->Id == KyleLunch::Spell && gameobject_id == KyleLunch::Food)
     {
@@ -5731,7 +5753,19 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
     pGameObj->SetRespawnTime(duration > 0 ? duration / IN_MILLISECONDS : 0);
     pGameObj->SetSpellId(m_spellInfo->Id);
 
-    if (lunchOwner)
+    if (bannerPlanter)
+    {
+        pGameObj->SetSummonerGUID(bannerCorpse->GetGUID());
+        if (!map->AddToMap(pGameObj))
+        {
+            delete pGameObj;
+            return;
+        }
+        ExecuteLogEffectSummonObject(effIndex, pGameObj);
+        bannerCorpse->SetCustomData(corpseLifetime);
+        bannerPlanter->KilledMonsterCredit(LeaveOurMarkCredit);
+    }
+    else if (lunchOwner)
     {
         lunchOwner->BindQuestObject(KyleLunch::Quest, pGameObj);
         if (!pGameObj->EnableQuestScopedCollision())

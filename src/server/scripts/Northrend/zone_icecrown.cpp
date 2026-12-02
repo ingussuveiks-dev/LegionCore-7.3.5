@@ -35,6 +35,9 @@ EndContentData */
 #include "TemporarySummon.h"
 #include "CombatAI.h"
 #include "CreatureGroups.h"
+#include "QuestObjectScope.h"
+#include "SmartAI.h"
+#include "SpellInfo.h"
 
 /*######
 ## npc_arete
@@ -1975,6 +1978,71 @@ class npc_tg_helper : public CreatureScript
         }
 };
 
+namespace
+{
+constexpr uint32 HonorChallenge = 12939;
+constexpr uint32 ChallengeFlag = 41372;
+constexpr uint32 ChallengeAura = 21855;
+constexpr uint32 MjordinChallengeCredit = 30038;
+
+struct npc_icecrown_mjordin_combatant : SmartAI
+{
+    explicit npc_icecrown_mjordin_combatant(Creature* creature) : SmartAI(creature) { }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        SmartAI::SpellHit(caster, spell);
+        if (spell->Id != ChallengeAura || me->GetMapId() != 571 || !caster || !caster->IsPlayer())
+            return;
+
+        Player* player = caster->ToPlayer();
+        Aura const* flag = me->GetAura(ChallengeAura, player->GetGUID());
+        Item const* item = flag ? player->GetItemByGuid(flag->GetCastItemGUID()) : nullptr;
+        if (!item || item->GetEntry() != ChallengeFlag || player->GetQuestStatus(HonorChallenge) != QUEST_STATUS_INCOMPLETE)
+            return;
+
+        auto attempt = player->GetQuestCancellationReceipt(HonorChallenge);
+        if (attempt && !attempt->load() && !GetEligibleChallenger())
+        {
+            _challenge = std::move(attempt);
+            _challenger = player->GetGUID();
+        }
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        Player* finisher = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        Player* challenger = GetEligibleChallenger();
+        if (challenger && finisher && challenger->IsInSameGroupWith(finisher))
+            challenger->RewardPlayerAndGroupAtEvent(MjordinChallengeCredit, challenger);
+        _challenge.reset();
+        _challenger.Clear();
+        SmartAI::JustDied(killer);
+    }
+
+    void Reset() override
+    {
+        _challenge.reset();
+        _challenger.Clear();
+        SmartAI::Reset();
+    }
+
+private:
+    Player* GetEligibleChallenger() const
+    {
+        if (!_challenge || _challenge->load())
+            return nullptr;
+        Player* player = ObjectAccessor::GetPlayer(*me, _challenger);
+        if (!player || player->GetQuestStatus(HonorChallenge) != QUEST_STATUS_INCOMPLETE || !player->IsAtGroupRewardDistance(me))
+            return nullptr;
+        return player;
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _challenge;
+    ObjectGuid _challenger;
+};
+}
+
 void AddSC_icecrown()
 {
     new npc_arete;
@@ -1993,4 +2061,5 @@ void AddSC_icecrown()
     new npc_vendor_argent_tournament;
     new npc_tg_tirion_fordring();
     new npc_tg_helper();
+    RegisterCreatureAI(npc_icecrown_mjordin_combatant);
 }
