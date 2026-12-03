@@ -28,6 +28,7 @@
 #include "GridNotifiersImpl.h"
 #include "ObjectVisitors.hpp"
 #include "Packets/ArtifactPackets.h"
+#include "QuestObjectScope.h"
 #include "ScriptedCreature.h"
 #include "ScriptMgr.h"
 #include "Item.h"
@@ -998,6 +999,55 @@ class spell_wolpertinger_net_capture : public SpellScript
     }
 
     void Register() override { AfterHit += SpellHitFn(spell_wolpertinger_net_capture::Capture); }
+};
+
+class spell_wayward_ancestor_absorb : public AuraScript
+{
+    PrepareAuraScript(spell_wayward_ancestor_absorb);
+
+    static constexpr uint32 Quest = 29752, Staff = 74771, Ancestor = 55290, Credit = 61290;
+    static constexpr uint32 Pandaria = 870, TerraceOfTenThunders = 5879;
+
+    bool Load() override
+    {
+        Unit* caster = GetCaster();
+        Player* player = caster ? caster->ToPlayer() : nullptr;
+        if (!player || player->GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE)
+            return false;
+
+        Item* staff = player->GetItemByGuid(GetAura()->GetCastItemGUID());
+        if (!staff || staff->GetEntry() != Staff || !Player::IsInventoryPos(staff->GetBagSlot(), staff->GetSlot()))
+            return false;
+
+        _attempt = player->GetQuestCancellationReceipt(Quest);
+        return bool(_attempt);
+    }
+
+    void Absorb(AuraEffect const* /*effect*/)
+    {
+        if (_attempt->load(std::memory_order_acquire))
+            return;
+
+        Unit* caster = GetCaster();
+        Player* player = caster ? caster->ToPlayer() : nullptr;
+        Creature* ancestor = GetTarget()->ToCreature();
+        if (!player || !player->IsAlive() || player->GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE ||
+            player->GetQuestCancellationReceipt(Quest) != _attempt || !ancestor || !ancestor->IsAlive() ||
+            ancestor->IsDespawn() || ancestor->GetEntry() != Ancestor || ancestor->GetMapId() != Pandaria ||
+            ancestor->GetAreaId() != TerraceOfTenThunders || !player->InSamePhase(ancestor))
+            return;
+
+        // The native channel delivers this tick after three seconds. Let its visual spell run.
+        ancestor->DespawnOrUnsummon(100);
+        player->RewardPlayerAndGroupAtEvent(Credit, ancestor);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_wayward_ancestor_absorb::Absorb, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
 };
 
 // http://www.wowhead.com/quest=12659 Scalps!
@@ -2015,6 +2065,7 @@ public:
 
 void AddSC_quest_spell_scripts()
 {
+    RegisterAuraScript(spell_wayward_ancestor_absorb);
     new spell_q55_sacred_cleansing();
     new spell_q5206_test_fetid_skull();
     new spell_q6124_6129_apply_salve();
