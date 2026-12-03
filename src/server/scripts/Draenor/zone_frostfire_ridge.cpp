@@ -4,11 +4,18 @@
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "CreatureTextMgr.h"
+#include "ConditionMgr.h"
 #include "GameObjectAI.h"
+#include "Item.h"
 #include <mutex>
 
 namespace
 {
+constexpr uint32 CutEmOut = 36516;
+constexpr uint32 BloodstainedKnife = 116246;
+constexpr uint32 PristineClefthoofHide = 116195;
+constexpr uint32 WoolyClefthoof = 72162;
+constexpr uint32 CutClefthoofHide = 171204;
 constexpr uint32 WolvesAndWarriors = 34402;
 constexpr uint32 FrostfireRidge = 1116;
 constexpr uint32 FrostfireRidgeZone = 6720;
@@ -20,6 +27,108 @@ Position const RideStart(5435.16f, 4949.4f, 64.7644f, 0.0f);
 Position const RideDestination(5611.71f, 4525.86f, 120.264f, 0.0f);
 std::mutex RideAttemptsMutex;
 std::unordered_map<ObjectGuid, std::weak_ptr<QuestCancellationReceipt const>> RideAttempts;
+
+bool NeedsClefthoofHide(Player const* player)
+{
+    return player && player->IsAlive() && !player->IsSpectator() && !player->HasPendingTeleport() &&
+        player->GetMapId() == FrostfireRidge && player->GetZoneId() == FrostfireRidgeZone &&
+        player->GetQuestStatus(CutEmOut) == QUEST_STATUS_INCOMPLETE && player->HasQuestForItem(PristineClefthoofHide);
+}
+
+bool CanCutClefthoof(Player const* player, Creature* corpse)
+{
+    return NeedsClefthoofHide(player) && corpse && corpse->IsInWorld() && corpse->GetEntry() == WoolyClefthoof &&
+        corpse->getDeathState() == CORPSE && corpse->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE) &&
+        corpse->hasLootRecipient() && corpse->isTappedBy(player) && player->IsWithinLOSInMap(corpse);
+}
+
+class condition_frostfire_clefthoof_corpse : public ConditionScript
+{
+public:
+    condition_frostfire_clefthoof_corpse() : ConditionScript("condition_frostfire_clefthoof_corpse") { }
+
+    bool OnConditionCheck(Condition*, ConditionSourceInfo& source) override
+    {
+        auto const corpse = source.mConditionTargets[0] ? source.mConditionTargets[0]->ToCreature() : nullptr;
+        auto const player = source.mConditionTargets[1] ? source.mConditionTargets[1]->ToPlayer() : nullptr;
+        return CanCutClefthoof(player, corpse) && !corpse->HasAura(CutClefthoofHide);
+    }
+};
+
+class spell_frostfire_cut_clefthoof_hide : public SpellScriptLoader
+{
+public:
+    spell_frostfire_cut_clefthoof_hide() : SpellScriptLoader("spell_frostfire_cut_clefthoof_hide") { }
+
+    class KnifeSpell : public SpellScript
+    {
+        PrepareSpellScript(KnifeSpell);
+
+        SpellCastResult CheckKnife()
+        {
+            auto const player = GetCaster()->ToPlayer();
+            auto const knife = GetCastItem();
+            if (!NeedsClefthoofHide(player) || !knife || knife->GetEntry() != BloodstainedKnife ||
+                knife->GetOwnerGUID() != player->GetGUID() || !Player::IsInventoryPos(knife->GetBagSlot(), knife->GetSlot()))
+                return SPELL_FAILED_BAD_TARGETS;
+
+            auto receipt = player->GetQuestCancellationReceipt(CutEmOut);
+            if (!receipt || (_attempt && _attempt != receipt))
+                return SPELL_FAILED_BAD_TARGETS;
+            _attempt = receipt;
+            return SPELL_CAST_OK;
+        }
+
+        void CheckBeforeTransform()
+        {
+            auto const corpse = GetHitCreature();
+            _alreadyCut = corpse && corpse->HasAura(CutClefthoofHide);
+        }
+
+        void StoreHide()
+        {
+            // The death-persistent native transform marks this corpse until its normal removal.
+            if (_alreadyCut || !GetHitAura())
+                return;
+
+            auto player = GetCaster()->ToPlayer();
+            auto corpse = GetHitCreature();
+            if (!CanCutClefthoof(player, corpse) || !_attempt || _attempt != player->GetQuestCancellationReceipt(CutEmOut))
+            {
+                PreventHitAura();
+                return;
+            }
+
+            ItemPosCountVec destination;
+            auto const error = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, PristineClefthoofHide, 1);
+            if (error == EQUIP_ERR_OK)
+                if (auto hide = player->StoreNewItem(destination, PristineClefthoofHide, true))
+                {
+                    player->SendNewItem(hide, 1, true, false);
+                    return;
+                }
+
+            PreventHitAura();
+            if (error != EQUIP_ERR_OK)
+                player->SendEquipError(error, nullptr, nullptr, PristineClefthoofHide);
+        }
+
+        void Register() override
+        {
+            OnCheckCast += SpellCheckCastFn(KnifeSpell::CheckKnife);
+            BeforeHit += SpellHitFn(KnifeSpell::CheckBeforeTransform);
+            AfterHit += SpellHitFn(KnifeSpell::StoreHide);
+        }
+
+        bool _alreadyCut = false;
+        std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    };
+
+    SpellScript* GetSpellScript() const override
+    {
+        return new KnifeSpell();
+    }
+};
 
 bool NeedsDurotanRide(Player const* player)
 {
@@ -386,6 +495,8 @@ public:
 
 void AddSC_wod_frostfire_ridge()
 {
+    new condition_frostfire_clefthoof_corpse();
+    new spell_frostfire_cut_clefthoof_hide();
     new spell_frostfire_durotan_ride();
     new scene_durotan_ride();
     new player_durotan_ride();

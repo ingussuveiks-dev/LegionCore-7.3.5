@@ -99,6 +99,9 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         object.GetDBTableGUIDLow() && object.GetGOInfo()->chest.questID == 24701 &&
         (object.GetEntry() == 202158 || object.GetEntry() == 202159 || object.GetEntry() == 202160))
         return 24701; // Marshal's Refuse shares one loot table across the three chest models.
+    if (object.GetEntry() == 235888 && object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1116 &&
+        object.GetAreaId() == 6850 && object.GetDBTableGUIDLow() && object.GetGOInfo()->chest.questID == 36516)
+        return 36516; // Sootweed at Sootstained Mining Camp.
     if (object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && object.GetDBTableGUIDLow())
     {
         if (object.GetEntry() == 186423 && object.GetMapId() == 1 && object.GetZoneId() == 15)
