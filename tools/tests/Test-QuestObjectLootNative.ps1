@@ -1138,7 +1138,7 @@ if($SunsongRanchTutorial){
 }
 if($DraenorIntroVisuals){
  $probeSource = "$PSScriptRoot/DraenorIntroVisualSpellAreasNative.cpp"
- [IO.File]::WriteAllText("$out/NativeDraenorIntroVisuals.inc",$query+' " WHERE ID IN(34420,34436,34741) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeDraenorIntroVisuals.inc",$query+' " WHERE ID IN(34420,34436,34741,34439,34987,34446,35884) ORDER BY ID"')
 }
 if($ZorbinShrinker){
  $probeSource = "$PSScriptRoot/ZorbinShrinkerNative.cpp"

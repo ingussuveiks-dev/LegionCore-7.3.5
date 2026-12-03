@@ -4,14 +4,15 @@
 namespace
 {
 constexpr uint32 TanaanIntro = 1265, TanaanZone = 7025, BloodBowl = 7041, UmbralHalls = 7042;
+constexpr uint32 BlackrockQuarry = 7043;
 
-void CheckScene(LootPlayer& player, uint32 spell, uint32 package, bool expected)
+void CheckScene(LootPlayer& player, uint32 spell, uint32 package, bool expected, uint32 script = 0)
 {
     auto info = sSpellMgr->GetSpellInfo(spell);
     auto effect = info ? info->GetEffect(EFFECT_0) : nullptr;
     auto scene = effect ? sSpellMgr->GetSpellScene(effect->MiscValue) : nullptr;
     Require(effect && effect->ApplyAuraName == SPELL_AURA_ACTIVATE_SCENE && scene && scene->SceneScriptPackageID == int32(package) &&
-        !scene->scriptID, "The original visual-only scene binding is missing");
+        scene->scriptID == script, "The original scene binding is missing");
     Require(player.HasAura(spell) == expected, "Native area update applied the wrong scene aura");
     if (expected)
         Require(player.HasSceneStatus(effect->MiscValue, SCENE_LAUNCH), "Native spell aura did not publish its scene");
@@ -20,13 +21,14 @@ void CheckScene(LootPlayer& player, uint32 spell, uint32 package, bool expected)
 void CheckDraenorVisuals()
 {
     bool const repaired = !sConfigMgr->GetBoolDefault("NativeDraenorIntroVisuals.Baseline", false);
+    bool const blackrockRepaired = !sConfigMgr->GetBoolDefault("NativeDraenorIntroVisuals.BlackrockBaseline", false);
     LoadBarrensQuests(
 #include "NativeDraenorIntroVisuals.inc"
-        , 3);
+        , 7);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (159176,159177,161119)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (628,629,672)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (628,629,672)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (159176,159177,161119,162676,163263,163618,178256)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (628,629,672,723,730,740)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (628,629,672,723,730,740)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sSpellMgr->LoadSpellScene();
     sSpellMgr->LoadSpellAreas();
@@ -84,6 +86,51 @@ void CheckDraenorVisuals()
     }
     std::cout << (repaired ? "PASS native area and quest-state scene publication, both factions, departure and terminal auras\n" :
         "EXPECTED COUNTERFACTUAL: original contradictory rules publish none of the three native scenes\n");
+
+    alliance.RemoveActiveQuest(34436);
+    alliance.SetQuestSlot(0, 0);
+    alliance.UpdateArea(BlackrockQuarry);
+    uint32 const powderScript = sObjectMgr->GetScriptId("sceneTrigger_q34987");
+    Require(powderScript, "The original gunpowder scene callback registration is missing from world data");
+    CheckScene(alliance, 162676, 893, false, powderScript);
+    CheckScene(alliance, 163263, 908, false);
+    alliance.SetQuestStatus(34987, QUEST_STATUS_INCOMPLETE);
+    alliance.SetQuestSlot(0, 34987);
+    alliance.SetQuestStatus(34439, QUEST_STATUS_INCOMPLETE);
+    alliance.SetQuestSlot(1, 34439);
+    alliance.UpdateArea(BlackrockQuarry);
+    CheckScene(alliance, 162676, 893, false, powderScript);
+    CheckScene(alliance, 163263, 908, blackrockRepaired);
+    alliance.SetQuestStatus(34987, QUEST_STATUS_COMPLETE);
+    alliance.SetQuestStatus(34439, QUEST_STATUS_COMPLETE);
+    alliance.UpdateArea(BlackrockQuarry);
+    CheckScene(alliance, 162676, 893, blackrockRepaired, powderScript);
+    CheckScene(alliance, 163263, 908, blackrockRepaired);
+    alliance.UpdateArea(UmbralHalls);
+    CheckScene(alliance, 162676, 893, false, powderScript);
+    CheckScene(alliance, 163263, 908, false);
+
+    for (auto const& variant : {std::pair{&alliance, 35884u}, std::pair{&horde, 34446u}})
+    {
+        LootPlayer& player = *variant.first;
+        uint32 const quest = variant.second;
+        player.UpdateArea(TanaanZone);
+        CheckScene(player, 163618, 912, false);
+        float const ordinarySpeed = player.GetSpeed(MOVE_RUN);
+        player.SetQuestStatus(quest, QUEST_STATUS_INCOMPLETE);
+        player.SetQuestSlot(2, quest);
+        player.UpdateArea(TanaanZone);
+        CheckScene(player, 163618, 912, blackrockRepaired);
+        Require(player.HasAura(178256) == blackrockRepaired && (player.GetSpeed(MOVE_RUN) > ordinarySpeed) == blackrockRepaired,
+            "Panicked Rush did not follow the original incomplete-quest condition");
+        Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The escape presentation completed the quest");
+        player.SetQuestStatus(quest, QUEST_STATUS_COMPLETE);
+        player.UpdateArea(TanaanZone);
+        CheckScene(player, 163618, 912, false);
+        Require(!player.HasAura(178256) && player.GetSpeed(MOVE_RUN) == ordinarySpeed, "Panicked Rush persisted after reaching the dock");
+    }
+    std::cout << (blackrockRepaired ? "PASS Blackrock Forge, gunpowder and both native dock escape presentations\n" :
+        "EXPECTED COUNTERFACTUAL: original Blackrock rules suppress all restored scenes and the escape pace\n");
 }
 }
 
