@@ -11,6 +11,7 @@ namespace
 {
 constexpr uint32 MotivationQuest = 30466;
 constexpr uint32 HistoryQuest = 13034, HistoryPrerequisite = 13426;
+constexpr uint32 ForcedLaborQuest = 25509, ForcedLaborPrerequisite = 25291;
 
 struct Collection
 {
@@ -69,7 +70,7 @@ void LoadInputs()
     auto rows = WorldDatabase.Query(
 #include "NativeSharedQuestChest.inc"
     );
-    Require(rows && rows->GetRowCount() == 31, "The original collection quests and their adjacent steps are required");
+    Require(rows && rows->GetRowCount() == 33, "The original collection quests and their adjacent steps are required");
     auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
     quests.resize(MotivationQuest + 1);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
@@ -139,14 +140,26 @@ void LoadInputs()
     quests[HistoryQuest]->prevQuests.push_back(historyPrior->Fetch()[0].GetInt32());
     quests[HistoryQuest]->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
 
+    auto forcedLabor = WorldDatabase.Query("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+        "FROM quest_objectives WHERE QuestID=25509");
+    Require(forcedLabor && forcedLabor->GetRowCount() == 1, "Forced Labor must retain the original lodestone objective");
+    quests[ForcedLaborQuest]->LoadQuestObjective(forcedLabor->Fetch());
+    auto laborAddon = WorldDatabase.Query("SELECT ID,MaxLevel,AllowableClasses,SourceSpellID,PrevQuestID,NextQuestID,ExclusiveGroup,"
+        "RewardMailTemplateID,RewardMailDelay,RequiredSkillID,RequiredSkillPoints,RequiredMinRepFaction,RequiredMaxRepFaction,"
+        "RequiredMinRepValue,RequiredMaxRepValue,ProvidedItemCount,SpecialFlags,RewardMailTitle FROM quest_template_addon WHERE ID=25509");
+    Require(laborAddon && laborAddon->Fetch()[4].GetInt32() == ForcedLaborPrerequisite, "Forced Labor must follow the actual Hyjal prerequisite");
+    quests[ForcedLaborQuest]->LoadQuestTemplateAddon(laborAddon->Fetch());
+    quests[ForcedLaborQuest]->prevQuests.push_back(ForcedLaborPrerequisite);
+    quests[ForcedLaborQuest]->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
+
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
-        "WHERE guid IN(13386,74429,55238,56687,91581,91351,92635,136177,140228,140314,142513,143398,130315,150491,150518,254650,372223) UNION ALL "
+        "WHERE guid IN(13386,74429,55238,56687,91581,91351,92635,136177,140228,140314,142513,143398,130315,147847,150491,150518,254650,372223) UNION ALL "
         "SELECT * FROM legion_world.creature WHERE id=59296 AND map=870 AND phaseMask=1 UNION ALL "
         "SELECT * FROM legion_world.creature WHERE id=1815 AND map=0 AND zoneId=28 AND phaseMask=1");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE quest=24941");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(9442,9447,11208,11716,11717,12514,13034,24941,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325,29756,30466)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(9442,11208,11716,12514,13034,25515,25516,25767,26062,26934,27189,27348,27413,28325,29756,30466)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(9442,9447,11208,11716,11717,12514,13034,24941,25509,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325,29756,30466)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(9442,11208,11716,12514,13034,25509,25515,25516,25767,26062,26934,27189,27348,27413,28325,29756,30466)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid IN(1815,59296,59740)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId IN(13,17) AND SourceEntry=113949");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(59296,59740)");
@@ -729,6 +742,81 @@ void CheckHistoryScrolls()
     Require(player.GetQuestRewardStatus(HistoryQuest), "The native Xarantaur reward did not record quest completion");
     std::cout << "PASS Xarantaur introduction gate, all three original scrolls and native reward\n";
 }
+
+void CheckForcedLabor()
+{
+    constexpr uint32 Kalimdor = 1, Mylva = 39413, Spawn = 147847;
+    constexpr uint32 Pick = 54788, PickSpell = 75594, Lodestone = 202952;
+    auto location = sObjectMgr->GetCreatureData(Spawn);
+    Require(location && location->id == Mylva && location->mapid == Kalimdor, "Missing Instructor Mylva's original Hyjal placement");
+    Map map(Kalimdor, 300, 0, DIFFICULTY_NONE);
+    auto session = new WorldSession(0, "Darkwhisper Lodestone native probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    LootPlayer player(session, map, ForcedLaborQuest, {location->posX, location->posY, location->posZ, location->orientation});
+    player.SetRace(RACE_ORC);
+    player.setFactionForRace(RACE_ORC);
+    player.SetLevel(80);
+    player.InitDisplayIds();
+    player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+    player.GetReputationMgr().LoadFromDB({});
+    for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
+        player.SetFloatValue(field, 1.0f);
+    auto giver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Kalimdor, Mylva, Spawn));
+    Require(giver && giver->hasQuest(ForcedLaborQuest) && giver->hasInvolvedQuest(ForcedLaborQuest), "Mylva must offer and receive Forced Labor");
+
+    WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    accept.QuestID = ForcedLaborQuest;
+    accept.QuestGiverGUID = giver->GetGUID();
+    session->HandleQuestGiverAcceptQuest(accept);
+    Require(player.GetQuestStatus(ForcedLaborQuest) == QUEST_STATUS_NONE, "Mylva must require the actual preceding quest");
+    player.SetRewardedQuest(ForcedLaborPrerequisite);
+    session->HandleQuestGiverAcceptQuest(accept);
+    Require(player.GetQuestStatus(ForcedLaborQuest) == QUEST_STATUS_INCOMPLETE && player.GetItemCount(Pick) == 1,
+        "The actual accept packet must provide one Twilight Pick");
+
+    auto stones = WorldDatabase.Query("SELECT guid,id,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3 "
+        "FROM gameobject WHERE map=1 AND guid IN(102219,102220,102221,102222,102223) ORDER BY guid");
+    Require(stones && stones->GetRowCount() == 5, "Five original Darkwhisper Lodestones must be placed");
+    auto quest = sQuestDataStore->GetQuestTemplate(ForcedLaborQuest);
+    auto spell = sSpellMgr->GetSpellInfo(PickSpell);
+    Require(spell, "The original Twilight Pick spell is required");
+    uint32 count = 0;
+    do
+    {
+        PlacedObject stone(map, stones->Fetch());
+        Require(stone.GetEntry() == Lodestone && stone.GetGOInfo()->GetLockId() == 1874 && stone.ActivateToQuest(&player) &&
+            !player.CanRewardQuest(quest, false), "The genuine lodestone must be active and required");
+        Relocate(player, stone);
+        player.UpdateZone(player.GetZoneId(), player.GetAreaId());
+        for (uint32 step = 0; step < 100 && (player.GetGlobalCooldownMgr().HasGlobalCooldown(spell) || player.HasSpellCooldown(PickSpell)); ++step)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            GameTime::UpdateGameTimers();
+        }
+        auto pick = player.GetItemByEntry(Pick);
+        Require(pick && pick->IsInWorld(), "The Twilight Pick must be carried for every lodestone");
+        WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+        use.itemGUID = pick->GetGUID();
+        use.bagIndex = pick->GetBagSlot();
+        use.slot = pick->GetSlot();
+        use.Cast.SpellID = PickSpell;
+        use.Cast.Target.Flags = TARGET_FLAG_GAMEOBJECT;
+        use.Cast.Target.Unit = stone.GetGUID();
+        session->HandleUseItemOpcode(use);
+        Tick(player, 6000);
+        Require(player.GetQuestObjectiveData(ForcedLaborQuest, Lodestone) == int32(++count), "A native pick use must break exactly one lodestone");
+    } while (stones->NextRow());
+
+    Relocate(player, *giver);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = ForcedLaborQuest;
+    reward.QuestGiverGUID = giver->GetGUID();
+    if (quest->m_rewChoiceItemsCount)
+        reward.ItemChoiceID = quest->RewardChoiceItemId[0];
+    session->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(ForcedLaborQuest) && !player.HasItemCount(Pick),
+        "The actual reward must end Forced Labor and recover the Twilight Pick");
+    std::cout << "PASS Mylva's original Twilight Pick, five placed lodestones and native reward\n";
+}
 }
 
 int main(int argc, char** argv)
@@ -764,6 +852,7 @@ int main(int argc, char** argv)
             CheckPlagueTangle();
             CheckSufficientMotivation();
             CheckHistoryScrolls();
+            CheckForcedLabor();
         }
         CharacterDatabase.Close();
         LoginDatabase.Close();
