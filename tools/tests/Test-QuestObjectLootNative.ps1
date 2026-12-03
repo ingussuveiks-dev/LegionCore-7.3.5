@@ -91,7 +91,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
       [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,[switch]$PandariaGathering,[switch]$PandariaGatheringBaseline,
       [switch]$KotaBlend,[switch]$KotaBlendBaseline,
-      [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,
+      [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -203,6 +203,7 @@ if($MarleyFlight){++$scopedProbes}
 if($BaeldunRescue){++$scopedProbes}
 if($Frazzlecraz){++$scopedProbes}
 if($DustwallowEggs){++$scopedProbes}
+if($SunsongRanchTutorial){++$scopedProbes}
 if($ZorbinShrinker){++$scopedProbes}
 if($LittlePayback){++$scopedProbes}
 if($HoldfastTreasure){++$scopedProbes}
@@ -1114,11 +1115,11 @@ if($PirateAccuracy){
  $probeSource = "$PSScriptRoot/PirateAccuracyNative.cpp"
  [IO.File]::WriteAllText("$out/NativePirateAccuracy.inc",$query+' " WHERE ID IN(25515,25516,25532,25533,25542,25543,25561,25562,25585,25586) ORDER BY ID"')
 }
-if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan){
+if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial){
  $probeSource = "$PSScriptRoot/MarleyFlightNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
 }
-if($BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan){
+if($BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial){
  $probeSource = "$PSScriptRoot/BaeldunRescueNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
 }
@@ -1129,6 +1130,10 @@ if($Frazzlecraz){
 if($DustwallowEggs){
  $probeSource = "$PSScriptRoot/DustwallowEggsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeDustwallowEggs.inc",$query+' " WHERE ID IN(25051,27415,27417) ORDER BY ID"')
+}
+if($SunsongRanchTutorial){
+ $probeSource = "$PSScriptRoot/SunsongRanchTutorialNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeSunsongRanch.inc",$query+' " WHERE ID IN(30535,30254,30255,30256) ORDER BY ID"')
 }
 if($ZorbinShrinker){
  $probeSource = "$PSScriptRoot/ZorbinShrinkerNative.cpp"

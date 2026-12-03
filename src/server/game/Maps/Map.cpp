@@ -57,6 +57,7 @@
 #include "LFGMgr.h"
 #include "Map.h"
 #include "SurrenderOrElse.h"
+#include "SunsongRanchTutorial.h"
 #include "WolfKodoFable.h"
 #include "BadlandsCompanions.h"
 #include "GameObjectModel.h"
@@ -4401,6 +4402,23 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* ranchOwner = nullptr;
+    uint32 ranchQuest = 0;
+    if (GetId() == SunsongRanch::MapId && !viewerGuid.IsEmpty() && properties && properties->ID == SunsongRanch::SummonProperties)
+    {
+        SunsongRanch::Stage stage = SunsongRanch::FindStage(entry);
+        if (stage != SunsongRanch::NoCrop && SunsongRanch::Crops[stage].Summon == spellId &&
+            SunsongRanch::PlotIndex(pos) < SunsongRanch::Plots.size())
+        {
+            ranchOwner = summoner ? summoner->ToPlayer() : nullptr;
+            if (!ranchOwner || ranchOwner->GetGUID() != viewerGuid || !SunsongRanch::AtRanch(*ranchOwner))
+                return nullptr;
+            ranchQuest = SunsongRanch::ActiveQuest(*ranchOwner);
+            if (!SunsongRanch::CanPublish(stage, ranchQuest))
+                return nullptr;
+        }
+    }
+
     Player* uprisingOwner = nullptr;
     if (spellId == OtaWenUprising::Signal)
     {
@@ -5279,6 +5297,16 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (surrenderOwner)
         surrenderOwner->BindQuestObject(SurrenderOrElse::Quest, summon);
+
+    if (ranchOwner)
+    {
+        ranchOwner->BindQuestObject(ranchQuest, summon);
+        summon->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+        summon->SetReactState(REACT_PASSIVE);
+        if (entry == SunsongRanch::Crops[SunsongRanch::Untilled].Entry ||
+            (entry == SunsongRanch::Crops[SunsongRanch::Ripe].Entry && ranchQuest == SunsongRanch::Harvesting))
+            summon->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+    }
 
     if (fableRider)
         fableRider->BindQuestObject(WolfKodoFable::Quest, summon);
