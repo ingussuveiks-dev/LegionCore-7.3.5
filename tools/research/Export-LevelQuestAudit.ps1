@@ -59,7 +59,7 @@ function Export-Database($setting, $tables) {
 $world = [ordered]@{
     database_version = 'SELECT VERSION() AS version'
     character_creation_quests = 'SELECT race,class,questid FROM playercreateinfo_quest ORDER BY questid,race,class'
-    quests = 'SELECT ID,LogTitle,LogDescription,QuestLevel,MinLevel,QuestMaxScalingLevel,QuestType,Expansion,QuestSortID,QuestInfoID,SuggestedGroupNum,AllowableRaces,Flags,FlagsEx,StartItem,StartScript,CompleteScript,RewardNextQuest,RewardSpell,TimeAllowed,RewardItem1,RewardItem2,RewardItem3,RewardItem4,ItemDrop1,ItemDrop2,ItemDrop3,ItemDrop4,ItemDropQuantity1,ItemDropQuantity2,ItemDropQuantity3,ItemDropQuantity4 FROM quest_template ORDER BY ID'
+    quests = 'SELECT ID,LogTitle,LogDescription,QuestLevel,MinLevel,QuestMaxScalingLevel,QuestType,Expansion,QuestSortID,QuestInfoID,SuggestedGroupNum,AllowableRaces,Flags,FlagsEx,StartItem,StartScript,CompleteScript,RewardNextQuest,RewardSpell,TimeAllowed,RewardItem1,RewardItem2,RewardItem3,RewardItem4,RewardChoiceItemID1,RewardChoiceItemID2,RewardChoiceItemID3,RewardChoiceItemID4,RewardChoiceItemID5,RewardChoiceItemID6,QuestPackageID,ItemDrop1,ItemDrop2,ItemDrop3,ItemDrop4,ItemDropQuantity1,ItemDropQuantity2,ItemDropQuantity3,ItemDropQuantity4 FROM quest_template ORDER BY ID'
     addons = 'SELECT * FROM quest_template_addon ORDER BY ID'
     objectives = 'SELECT * FROM quest_objectives ORDER BY QuestID,ID'
     disabled = 'SELECT entry,comment FROM disables WHERE sourceType=1 ORDER BY entry'
@@ -119,6 +119,7 @@ $hotfix = [ordered]@{
     hotfix_spell = 'SELECT ID,VerifiedBuild FROM spell ORDER BY ID'
     hotfix_spell_effect = 'SELECT ID,SpellID,Effect,EffectIndex,DifficultyID,EffectItemType,EffectTriggerSpell,EffectMiscValue1,EffectMiscValue2,ImplicitTarget1,ImplicitTarget2,VerifiedBuild FROM spell_effect ORDER BY ID'
     hotfix_quest_objective = 'SELECT * FROM quest_objective ORDER BY ID'
+    hotfix_quest_package = 'SELECT ID,ItemID,PackageID FROM quest_package_item ORDER BY ID'
     hotfix_gameobjects = 'SELECT * FROM gameobjects ORDER BY ID'
     hotfix_area = 'SELECT ID,AreaName,VerifiedBuild FROM area_table ORDER BY ID'
     hotfix_criteria_tree = 'SELECT ID,VerifiedBuild FROM criteria_tree ORDER BY ID'

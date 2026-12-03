@@ -253,7 +253,8 @@ class Audit:
                     self.item_makers[item].append(row)
                 if misc and kind in (90, 134):
                     self.credit[misc].append(row)
-                if misc and kind in (28, 76, 104):
+                # EffectTransmitted and personal-visibility summons also use MiscValue for the object entry.
+                if misc and kind in (28, 50, 76, 104, 171):
                     self.summons[("npc" if kind == 28 else "go", misc)].append(["spell", spell, kind])
 
         self.smart = group(e.rows("smart"), lambda r: (number(r, "source_type"), number(r, "entryorguid")))
@@ -352,9 +353,19 @@ class Audit:
                 if item and not currency:
                     self.loot[item].append((kind, row))
         self.vendors = group(e.rows("vendor_items"), lambda r: number(r, "item"))
+        package_items = group(e.native_rows(
+            "QuestPackageItem", lambda t, i: [t.value(i, 0), t.value(i, 1)],
+            "hotfix_quest_package" if (e.path / "hotfix_quest_package.tsv").exists() else None,
+            lambda r: integers(r, "ItemID", "PackageID"), layout=0xCF9401CF).values(), lambda pair: pair[1])
         self.rewards = defaultdict(list)
+        reward_columns = [f"RewardItem{i}" for i in range(1, 5)]
+        reward_columns += [f"RewardChoiceItemID{i}" for i in range(1, 7)]
         for quest, row in self.quests.items():
-            for item in set(integers(row, *(f"RewardItem{i}" for i in range(1, 5)))) - {0}:
+            package_id = number(row, "QuestPackageID")
+            items = set(integers(row, *reward_columns))
+            if package_id:
+                items.update(item for item, _ in package_items.get(package_id, []))
+            for item in items - {0}:
                 self.rewards[item].append(quest)
         self.cpp_names = set()
 
