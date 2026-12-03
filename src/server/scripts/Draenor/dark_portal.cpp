@@ -24,6 +24,7 @@
 #include "GossipDef.h"
 #include "QuestData.h"
 #include "UmbralHallsYrel.h"
+#include "TanaanKhadgarEscort.h"
 
 #include <mutex>
 #include <unordered_map>
@@ -663,77 +664,75 @@ class mob_khadgar_q34425 : public CreatureScript
 public:
     mob_khadgar_q34425() : CreatureScript("mob_khadgar_q34425") { }
 
-    CreatureAI* GetAI(Creature* creature) const
+    CreatureAI* GetAI(Creature* creature) const override
     {
         return new mob_khadgar_q34425AI(creature);
     }
 
     struct mob_khadgar_q34425AI : public npc_escortAI
     {
-        mob_khadgar_q34425AI(Creature* creature) : npc_escortAI(creature)
-        {}
+        mob_khadgar_q34425AI(Creature* creature) : npc_escortAI(creature) { }
 
-        ObjectGuid playerGuid;
-        EventMap events;
-
-        enum events
-        {
-            SPELL_SHOWER = 165864,
-            NPC_CREDIT = 80244,
-
-            EVENT_1 = 1,
-            EVENT_2 = 2,
-            EVENT_JECK_DEAD = 3,
-        };
-
-        void Reset()
+        void Reset() override
         {
             me->SetReactState(REACT_PASSIVE);
         }
 
-        void SetGUID(ObjectGuid const& guid, int32)
+        void IsSummonedBy(Unit* summoner) override
         {
-            playerGuid = guid;
+            auto const player = summoner ? summoner->ToPlayer() : nullptr;
+            auto const summon = me->ToTempSummon();
+            if (!player || !summon || !TanaanKhadgarEscort::IsEscort(*summon, *player))
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+
+            SetDespawnAtEnd(false);
+            me->CastSpell(me, 165864, false);
+            sCreatureTextMgr->SendChat(me, TEXT_GENERIC_0, player->GetGUID());
         }
 
-        void IsSummonedBy(Unit* summoner)
-        {
-            me->CastSpell(me, SPELL_SHOWER, false); //09:20:28.000
-            sCreatureTextMgr->SendChat(me, TEXT_GENERIC_0, playerGuid);
-
-            me->AddPlayerInPersonnalVisibilityList(summoner->GetGUID());
-            playerGuid = summoner->GetGUID();
-            events.RescheduleEvent(EVENT_1, 8000);    //09:20:36.000
-        }
-
-        void WaypointReached(uint32 waypointId)
+        void WaypointReached(uint32 waypointId) override
         {
             if (waypointId == 3)
+                _arrived = true;
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            auto const summon = me->ToTempSummon();
+            auto const player = summon ? ObjectAccessor::GetPlayer(*me, summon->GetSummonerGUID()) : nullptr;
+            if (!player || !TanaanKhadgarEscort::NeedsEscort(*player) ||
+                !TanaanKhadgarEscort::IsEscort(*summon, *player) || diff >= _remaining)
             {
-                if (Player* player = ObjectAccessor::GetPlayer(*me, playerGuid))
-                    player->KilledMonsterCredit(NPC_CREDIT);
+                me->DespawnOrUnsummon();
+                return;
+            }
+
+            _remaining -= diff;
+            if (_departure && diff >= _departure)
+            {
+                _departure = 0;
+                sCreatureTextMgr->SendChat(me, TEXT_GENERIC_1, player->GetGUID());
+                Start(false, true, player->GetGUID());
+            }
+            else if (_departure)
+                _departure -= diff;
+
+            npc_escortAI::UpdateAI(diff);
+            if (_arrived && !player->GetVehicle() && !player->IsFlying() &&
+                me->IsWithinDistInMap(player, 16.0f) && me->IsWithinLOSInMap(player))
+            {
+                player->KilledMonsterCredit(TanaanKhadgarEscort::Khadgar);
                 me->DespawnOrUnsummon(1000);
             }
         }
 
-        void UpdateAI(uint32 diff)
-        {
-            npc_escortAI::UpdateAI(diff);
-            events.Update(diff);
-
-            if (uint32 eventId = events.ExecuteEvent())
-            {
-                switch (eventId)
-                {
-                    case EVENT_1:
-                        sCreatureTextMgr->SendChat(me, TEXT_GENERIC_1, playerGuid);
-                        Start(false, true);
-                        break;
-                    default:
-                        break;
-                }
-            }
-        }
+    private:
+        uint32 _departure = 8000;
+        uint32 _remaining = 75000;
+        bool _arrived = false;
     };
 };
 

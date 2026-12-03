@@ -59,6 +59,7 @@
 #include "SurrenderOrElse.h"
 #include "SunsongRanchTutorial.h"
 #include "UmbralHallsYrel.h"
+#include "TanaanKhadgarEscort.h"
 #include "WolfKodoFable.h"
 #include "BadlandsCompanions.h"
 #include "GameObjectModel.h"
@@ -4403,6 +4404,25 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* khadgarOwner = nullptr;
+    if (spellId == TanaanKhadgarEscort::Summon)
+    {
+        using namespace TanaanKhadgarEscort;
+        khadgarOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!khadgarOwner || GetId() != TanaanKhadgarEscort::MapId || entry != Khadgar || !properties ||
+            properties->ID != TanaanKhadgarEscort::SummonProperties || !NeedsEscort(*khadgarOwner) ||
+            (khadgarOwner->GetAreaId() != TrainingGrounds && khadgarOwner->GetAreaId() != TarThogBridge) ||
+            khadgarOwner->GetVehicle() || khadgarOwner->IsFlying() || khadgarOwner->GetExactDist(FirstWaypoint) > 65.0f ||
+            pos.GetExactDist(&FirstWaypoint) > 65.0f)
+            return nullptr;
+
+        for (auto const& guid : *khadgarOwner->GetSummonList(Khadgar))
+            if (Creature* actor = GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+                actor->ToTempSummon() && IsEscort(*actor->ToTempSummon(), *khadgarOwner))
+                return nullptr;
+        viewerGuid = khadgarOwner->GetGUID();
+    }
+
     Player* yrelOwner = nullptr;
     if (spellId == UmbralHallsYrel::Summon)
     {
@@ -5316,6 +5336,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (yrelOwner)
         yrelOwner->BindQuestObject(UmbralHallsYrel::QuestFor(*yrelOwner), summon, false);
+    if (khadgarOwner)
+        khadgarOwner->BindQuestObject(TanaanKhadgarEscort::QuestId, summon, false);
 
     if (ranchOwner)
     {
