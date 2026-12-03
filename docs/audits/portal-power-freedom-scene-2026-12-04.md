@@ -1,0 +1,9 @@
+# The Portal’s Power un Gul’dan atbrīvošanas aina
+
+Kvesta `34393` aura `159260` Tanaan ievada zonā sākotnēji vienlaikus prasīja pabeigtu kvestu un jau saņemtu atlīdzību. Atjaunota pabeigta kvesta maska, lai 26972 aina `630/808` par Gul’dan atbrīvošanu parādītos pēc visu piecu mērķu pabeigšanas un pirms nodošanas. Ainas pakotnei nav kredīta notikumu. 26972 burvestības otrajā efektā ir atsauce uz `81040`, kam vietējā katalogā nav burvestības. Esošā atsauce pārbaudītajā ceļā neradīja servera kļūdu. [Kvesta mērķi un Soul Engine norise](https://warcraft.wiki.gg/wiki/The_Portal%27s_Power)
+
+Izolētā pārbaude izmantoja sākotnējo Khadgar, Gul’dan ierašanās apstrādi, trīs Mark objektus un Stasis Rune. Ar sākotnējiem datiem tie sasniedza piecus dzimtos mērķus, bet aina netika publicēta. Ar labotajiem datiem nepabeigts kvests ainu nesaņēma. Pēc pēdējā mērķa serveris publicēja oriģinālo ainu, Khadgar pieņēma nodošanu un aura tika notīrīta. Tests sagatavoja iepriekšējā kvesta atlīdzību un izmantoja sākotnējās aktoru fāzes. Organiskā fāžu pāreja, alternatīva objektu secība, ainas atveide un nākamā kvesta ieeja spēles klientā paliek pārbaudāma atsevišķi.
+
+`Test-QuestObjectLootNative.ps1 -PortalPowerFreedomScene -FixtureConfig <ceļš>` izvēlas saglabāto testu. SQL divreiz piemērota izolētajā datubāzē. Darba MySQL migrācija ir `RELEASED` ar SHA-1 `638C19A422740637C69BC308A7060CBD5788D932`. Kanoniskais starts un izolētā MariaDB beidza darbu ar kodu 0 bez jaunām avārijām, neizskaidrotiem brīdinājumiem vai `DBErrors.log` ierakstiem.
+
+Mapē `build-extractors/bin/Release/fixed/2026-12-04-portal-power/` saglabāts 71 pārbaudīts diagnostikas fails. `sha256.json` SHA-256 ir `501A50BE469F23EDA0F0242D7AD318248F39A385622F82FB2EC9FD997D5BEBA6`. Izņemti četri pagaidu būvējumu faili ar 150 311 382 baitiem. `removed.ndjson` SHA-256 ir `6C2CF7146F3CFD121E196F57DF256170F219FB411A87046A53DB486531133169`.
