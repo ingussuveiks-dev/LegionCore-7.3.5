@@ -26,7 +26,10 @@
 #include "UmbralHallsYrel.h"
 #include "TanaanKhadgarEscort.h"
 #include "TanaanTankEscort.h"
+#include "Timer.h"
+#include "WorldbreakerTurret.h"
 
+#include <deque>
 #include <mutex>
 #include <unordered_map>
 
@@ -1576,44 +1579,215 @@ private:
     std::unordered_map<ObjectGuid, uint32> _elapsed;
 };
 
+namespace
+{
+struct TurretImpact
+{
+    uint32 FiredAt;
+    uint32 TravelTime;
+    uint32 RemainingActors;
+};
+
+struct TurretFire
+{
+    std::weak_ptr<QuestCancellationReceipt const> Attempt;
+    std::deque<TurretImpact> Impacts;
+};
+
+std::mutex WorldbreakerFireMutex;
+std::unordered_map<ObjectGuid, TurretFire> WorldbreakerFire;
+
+void ClearTurretFire(Player const& player)
+{
+    std::lock_guard guard(WorldbreakerFireMutex);
+    WorldbreakerFire.erase(player.GetGUID());
+}
+
+void ClearExpiredImpacts(TurretFire& fire)
+{
+    std::erase_if(fire.Impacts, [](TurretImpact const& impact)
+    {
+        return !impact.RemainingActors || GetMSTimeDiffToNow(impact.FiredAt) > impact.TravelTime + 3500;
+    });
+}
+
+bool ConsumeTurretImpact(Player& player)
+{
+    std::lock_guard guard(WorldbreakerFireMutex);
+    auto fire = WorldbreakerFire.find(player.GetGUID());
+    if (fire == WorldbreakerFire.end() || fire->second.Attempt.lock() != player.GetQuestCancellationReceipt(WorldbreakerTurret::QuestId))
+        return false;
+
+    ClearExpiredImpacts(fire->second);
+    for (auto& impact : fire->second.Impacts)
+        if (GetMSTimeDiffToNow(impact.FiredAt) + 250 >= impact.TravelTime)
+        {
+            --impact.RemainingActors;
+            return true;
+        }
+    return false;
+}
+
+class spell_worldbreaker_shot : public SpellScriptLoader
+{
+public:
+    spell_worldbreaker_shot() : SpellScriptLoader("spell_worldbreaker_shot") { }
+
+    class TurretShot : public SpellScript
+    {
+        PrepareSpellScript(TurretShot);
+
+        SpellCastResult CheckTurret()
+        {
+            auto player = GetCaster()->ToPlayer();
+            auto destination = GetExplTargetDest();
+            return player && WorldbreakerTurret::UsingTurret(*player) && destination && destination->IsPositionValid()
+                ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+        }
+
+        void RecordShot()
+        {
+            using namespace WorldbreakerTurret;
+            auto player = GetCaster()->ToPlayer();
+            auto destination = GetExplTargetDest();
+            if (!player || !destination || !UsingTurret(*player))
+                return;
+
+            auto const attempt = player->GetQuestCancellationReceipt(QuestId);
+            if (!attempt)
+                return;
+
+            // The authored client gallery uses a 250ms windup, 70 yds/s and at most 120 local actors.
+            uint32 const travelTime = 250 + uint32(player->GetExactDist(*destination) / 70.0f * 1000.0f);
+            std::lock_guard guard(WorldbreakerFireMutex);
+            auto& fire = WorldbreakerFire[player->GetGUID()];
+            if (fire.Attempt.lock() != attempt)
+            {
+                fire.Attempt = attempt;
+                fire.Impacts.clear();
+            }
+            ClearExpiredImpacts(fire);
+            if (fire.Impacts.size() < 16)
+                fire.Impacts.push_back({getMSTime(), travelTime, 120});
+        }
+
+        void Register() override
+        {
+            OnCheckCast += SpellCheckCastFn(TurretShot::CheckTurret);
+            AfterCast += SpellCastFn(TurretShot::RecordShot);
+        }
+    };
+
+    SpellScript* GetSpellScript() const override { return new TurretShot(); }
+};
+
+class spell_worldbreaker_seat : public SpellScriptLoader
+{
+public:
+    spell_worldbreaker_seat() : SpellScriptLoader("spell_worldbreaker_seat") { }
+
+    class TurretSeat : public AuraScript
+    {
+        PrepareAuraScript(TurretSeat);
+
+        void AdmitControls(AuraEffect const*, AuraEffectHandleModes)
+        {
+            auto player = GetTarget()->ToPlayer();
+            if (!player || !WorldbreakerTurret::OnDeck(*player) || !player->HasAura(WorldbreakerTurret::Gallery))
+                return;
+            for (uint32 spell : {161198u, 161500u, 161529u})
+                player->AddTemporarySpell(spell);
+        }
+
+        void RemoveControls(AuraEffect const*, AuraEffectHandleModes)
+        {
+            if (auto player = GetTarget()->ToPlayer())
+            {
+                for (uint32 spell : {161198u, 161500u, 161529u})
+                    player->RemoveTemporarySpell(spell);
+                ClearTurretFire(*player);
+            }
+        }
+
+        void Register() override
+        {
+            OnEffectApply += AuraEffectApplyFn(TurretSeat::AdmitControls, EFFECT_1, SPELL_AURA_MOD_ROOT, AURA_EFFECT_HANDLE_REAL);
+            OnEffectRemove += AuraEffectRemoveFn(TurretSeat::RemoveControls, EFFECT_1, SPELL_AURA_MOD_ROOT, AURA_EFFECT_HANDLE_REAL);
+        }
+    };
+
+    AuraScript* GetAuraScript() const override { return new TurretSeat(); }
+};
+}
+
 class sceneTrigger_q34445 : public SceneTriggerScript
 {
 public:
-    sceneTrigger_q34445() : SceneTriggerScript("sceneTrigger_q34445")
-    {}
+    sceneTrigger_q34445() : SceneTriggerScript("sceneTrigger_q34445") { }
 
-    enum data
+    bool OnTrigger(Player* player, SpellScene const* /*scene*/, std::string type) override
     {
-        NPC__ = 80521,
-        CREDIT_ = 80016,
-        SPEL_INST = 176104,
-        SPELL_BLOOD = 161527,
-        SPELL_GO = 164043,
-        //167976 
-    };
+        using namespace WorldbreakerTurret;
+        if (type == "CancelGame" || type == "complete")
+        {
+            if (player->GetMapId() == MapId && player->HasAura(Seated))
+                player->CastSpell(player, Unseat, true);
+            ClearTurretFire(*player);
+            return true;
+        }
 
-    bool OnTrigger(Player* player, SpellScene const* trigger, std::string type) override
-    {
+        if (!OnDeck(*player) || !player->HasAura(Gallery))
+            return true;
+
         if (type == "Instructions")
         {
-            player->CastSpell(player, SPEL_INST, false);
-            if (Creature *c = player->FindNearestCreature(NPC__, 100.0f))
-                sCreatureTextMgr->SendChat(c, TEXT_GENERIC_1, player->GetGUID());
+            player->CastSpell(player, 176104, false);
+            if (auto thaelin = player->FindNearestCreature(80521, 28.0f))
+                if (auto text = sCreatureTextMgr->GetTextGroup(80521, 3); text && !text->empty())
+                    sCreatureTextMgr->SendText(thaelin, &text->front(), player->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
         }
-        else if (type == "Credit")
+        else if (UsingTurret(*player))
         {
-            player->KilledMonsterCredit(CREDIT_, ObjectGuid::Empty);
-        }
-        else if (type == "Bloodlust")
-        {
-            player->CastSpell(player, SPELL_BLOOD, false);
-        }
-        else if (type == "CancelGame")
-        {
-            player->CastSpell(player, SPELL_GO, false);
+            if (type == "Credit" && player->GetQuestObjectiveData(QuestId, GalleryCredit) < RequiredHits && ConsumeTurretImpact(*player))
+                player->KilledMonsterCredit(GalleryCredit);
+            else if (type == "Bloodlust")
+                player->CastSpell(player, 161527, false);
         }
         return true;
     }
+};
+
+class go_wod_worldbreaker_turret : public GameObjectScript
+{
+public:
+    go_wod_worldbreaker_turret() : GameObjectScript("go_wod_worldbreaker_turret") { }
+
+    struct TurretAI : GameObjectAI
+    {
+        explicit TurretAI(GameObject* object) : GameObjectAI(object) { }
+
+        bool GossipHello(Player* player, bool /*isUse*/) override
+        {
+            if (player->CanContact())
+                go->Use(player);
+            return true;
+        }
+
+        bool GossipUse(Player* player) override
+        {
+            using namespace WorldbreakerTurret;
+            if (!IsControl(*go, Turret, TurretSpawn))
+                return false;
+            if (CanUse(*go, *player) && player->HasAura(Gallery) && !player->HasAura(Seated))
+            {
+                ClearTurretFire(*player);
+                player->CastSpell(player, Seated, true);
+            }
+            return true;
+        }
+    };
+
+    GameObjectAI* GetAI(GameObject* object) const override { return new TurretAI(object); }
 };
 
 class go_wod_q34445 : public GameObjectScript
@@ -1621,34 +1795,46 @@ class go_wod_q34445 : public GameObjectScript
 public:
     go_wod_q34445() : GameObjectScript("go_wod_q34445") { }
 
-    struct go_wod_q34445AI : public GameObjectAI
+    struct CannonAI : GameObjectAI
     {
-        go_wod_q34445AI(GameObject* go) : GameObjectAI(go)
-        {
+        explicit CannonAI(GameObject* object) : GameObjectAI(object) { }
 
+        bool GossipHello(Player* player, bool /*isUse*/) override
+        {
+            if (player->CanContact())
+                go->Use(player);
+            return true;
         }
 
-        enum data
+        bool GossipUse(Player* player) override
         {
-            SPELL_CINEMA = 176159,
-
-        };
-        bool GossipHello(Player* player, bool isUse) override
-        {
-            if (!isUse)
-                return true;
-
-            if (player->GetQuestStatus(34445) == QUEST_STATUS_INCOMPLETE)
-                player->CastSpell(player, SPELL_CINEMA, true);
-            return false;
+            using namespace WorldbreakerTurret;
+            if (!IsControl(*go, Cannon, CannonSpawn))
+                return false;
+            return !CanFireCannon(*go, *player) || player->CastSpell(player, 176159, true) != SPELL_CAST_OK;
         }
-
     };
 
-    GameObjectAI* GetAI(GameObject* go) const
+    GameObjectAI* GetAI(GameObject* object) const override { return new CannonAI(object); }
+};
+
+class player_worldbreaker_turret : public PlayerScript
+{
+public:
+    player_worldbreaker_turret() : PlayerScript("player_worldbreaker_turret") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
     {
-        return new go_wod_q34445AI(go);
+        using namespace WorldbreakerTurret;
+        if (player->HasAura(Seated) && !UsingTurret(*player))
+        {
+            player->RemoveAurasDueToSpell(Seated);
+            ClearTurretFire(*player);
+        }
     }
+
+    void OnMapChanged(Player* player) override { ClearTurretFire(*player); }
+    void OnLogout(Player* player) override { ClearTurretFire(*player); }
 };
 
 //! 167421 Khadgar's Watch
@@ -1761,6 +1947,10 @@ void AddSC_wod_dark_portal()
     new mob_wod_q35747();
     new player_tanaan_tank_escort();
     new sceneTrigger_q34445();
+    new go_wod_worldbreaker_turret();
+    new spell_worldbreaker_shot();
+    new spell_worldbreaker_seat();
+    new player_worldbreaker_turret();
     new go_wod_q34445();
     new spell_wod_khadgar_watch();
 }

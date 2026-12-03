@@ -91,6 +91,7 @@
 #include "BlackrockWeaponBreak.h"
 #include "PerfumedGuardAnalysis.h"
 #include "SkyholdDeparture.h"
+#include "WorldbreakerTurret.h"
 #include "SpellPackets.h"
 #include "TalentPackets.h"
 #include "TemporarySummon.h"
@@ -3802,6 +3803,8 @@ void Spell::SendLoot(ObjectGuid const& guid, LootType loottype)
                 if (m_questItemCastReceipt && !m_questItemCastReceipt->load(std::memory_order_acquire))
                     gameObjTarget->Use(m_caster, m_spellInfo->Id);
             }
+            else if (WorldbreakerTurret::IsControl(*gameObjTarget, WorldbreakerTurret::Cannon, WorldbreakerTurret::CannonSpawn))
+                gameObjTarget->Use(m_caster, m_spellInfo->Id);
             else
                 gameObjTarget->Use(m_caster);
             return;

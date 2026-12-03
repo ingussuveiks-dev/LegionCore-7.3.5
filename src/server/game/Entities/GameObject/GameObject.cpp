@@ -35,6 +35,7 @@
 #include "GameTime.h"
 #include "Garrison.h"
 #include "QuestLootChest.h"
+#include "WorldbreakerTurret.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
@@ -2286,6 +2287,17 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
 
     if (QuestLootChest::IsUnavailable(*this, user->ToPlayer()))
         return;
+
+    if (WorldbreakerTurret::IsControl(*this, WorldbreakerTurret::Cannon, WorldbreakerTurret::CannonSpawn))
+    {
+        Player* player = user->ToPlayer();
+        if (!player || !WorldbreakerTurret::CanFireCannon(*this, *player))
+            return;
+        if (!activationSpell)
+            player->CastSpell(this, WorldbreakerTurret::CannonOpening, false);
+        if (activationSpell != WorldbreakerTurret::CannonOpening)
+            return;
+    }
 
     if (KorothBanner::IsBanner(*this))
         if (Player* player = user->ToPlayer(); !player || !KorothBanner::CanLoot(*this, *player))
