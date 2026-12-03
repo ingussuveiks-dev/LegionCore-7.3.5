@@ -92,7 +92,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,[switch]$PandariaGathering,[switch]$PandariaGatheringBaseline,
       [switch]$KotaBlend,[switch]$KotaBlendBaseline,
       [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,[switch]$DraenorIntroVisuals,[switch]$UmbralHallsYrel,
-      [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,
+      [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -214,6 +214,7 @@ if($PortalPowerFreedomScene){++$scopedProbes}
 if($DurotanRide){++$scopedProbes}
 if($ArenaEscape){++$scopedProbes}
 if($CutEmOut){++$scopedProbes}
+if($TanaanTankEscort){++$scopedProbes}
 if($ZorbinShrinker){++$scopedProbes}
 if($LittlePayback){++$scopedProbes}
 if($HoldfastTreasure){++$scopedProbes}
@@ -1125,7 +1126,7 @@ if($PirateAccuracy){
  $probeSource = "$PSScriptRoot/PirateAccuracyNative.cpp"
  [IO.File]::WriteAllText("$out/NativePirateAccuracy.inc",$query+' " WHERE ID IN(25515,25516,25532,25533,25542,25543,25561,25562,25585,25586) ORDER BY ID"')
 }
-$draenorProbes = $DraenorIntroVisuals -or $UmbralHallsYrel -or $EstablishFrostwallGarrison -or $KelidanExit -or $TanaanKhadgarBridge -or $PortalPowerFreedomScene -or $DurotanRide -or $ArenaEscape -or $CutEmOut
+$draenorProbes = $DraenorIntroVisuals -or $UmbralHallsYrel -or $EstablishFrostwallGarrison -or $KelidanExit -or $TanaanKhadgarBridge -or $PortalPowerFreedomScene -or $DurotanRide -or $ArenaEscape -or $CutEmOut -or $TanaanTankEscort
 if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $draenorProbes){
  $probeSource = "$PSScriptRoot/MarleyFlightNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
@@ -1181,6 +1182,10 @@ if($ArenaEscape){
 if($CutEmOut){
  $probeSource = "$PSScriptRoot/NativeCutEmOut.cpp"
  [IO.File]::WriteAllText("$out/NativeCutEmOut.inc",$query+' " WHERE ID IN(36505,36516) ORDER BY ID"')
+}
+if($TanaanTankEscort){
+ $probeSource = "$PSScriptRoot/NativeTanaanTankEscort.cpp"
+ [IO.File]::WriteAllText("$out/NativeTanaanTankEscort.inc",$query+' " WHERE ID IN(34437,35747,34445) ORDER BY ID"')
 }
 if($ZorbinShrinker){
  $probeSource = "$PSScriptRoot/ZorbinShrinkerNative.cpp"

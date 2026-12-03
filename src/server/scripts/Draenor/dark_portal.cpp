@@ -25,6 +25,7 @@
 #include "QuestData.h"
 #include "UmbralHallsYrel.h"
 #include "TanaanKhadgarEscort.h"
+#include "TanaanTankEscort.h"
 
 #include <mutex>
 #include <unordered_map>
@@ -1409,26 +1410,32 @@ class mob_wod_thaelin_darkanvil : public CreatureScript
 public:
     mob_wod_thaelin_darkanvil() : CreatureScript("mob_wod_thaelin_darkanvil") { }
 
-    enum data
+    struct ContactAI : ScriptedAI
     {
-        QUEST = 35747,
-        CREDIT = 80880,
+        explicit ContactAI(Creature* creature) : ScriptedAI(creature) { }
+
+        void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+        {
+            using namespace TanaanTankEscort;
+            auto const& choices = player->PlayerTalkClass->GetGossipMenu();
+            if (menu != 16518 || option != 1 || choices.GetMenuId() != menu || !choices.GetItem(option) ||
+                !player->IsAlive() || player->IsSpectator() || player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE ||
+                !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !me->IsWithinLOSInMap(player))
+                return;
+
+            player->PlayerTalkClass->ClearMenus();
+            player->CLOSE_GOSSIP_MENU();
+            if (!player->GetQuestObjectiveData(QuestId, TalkCredit))
+                player->KilledMonsterCredit(TalkCredit);
+            if (NeedsEscort(*player) && !player->HasAura(Controller))
+                player->CastSpell(player, Controller, true);
+        }
     };
 
-    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action)
+    CreatureAI* GetAI(Creature* creature) const override
     {
-        player->PlayerTalkClass->ClearMenus();
-        if (action == 1)
-        {
-            player->CLOSE_GOSSIP_MENU();
-            if (player->GetQuestStatus(QUEST) == QUEST_STATUS_INCOMPLETE)
-            {
-                player->KilledMonsterCredit(CREDIT, ObjectGuid::Empty);
-                player->GetPhaseMgr().RemoveUpdateFlag(PHASE_UPDATE_FLAG_ZONE_UPDATE);
-                return true;
-            }
-        }
-        return false;        
+        return creature->GetMapId() == TanaanTankEscort::MapId && creature->GetDBTableGUIDLow() == TanaanTankEscort::ContactSpawn
+            ? new ContactAI(creature) : nullptr;
     }
 };
 
@@ -1437,91 +1444,136 @@ class mob_wod_q35747 : public CreatureScript
 public:
     mob_wod_q35747() : CreatureScript("mob_wod_q35747") { }
 
-    CreatureAI* GetAI(Creature* creature) const
+    struct EscortAI : ScriptedAI
     {
-        return new mob_wod_q35747AI(creature);
-    }
+        explicit EscortAI(Creature* creature) : ScriptedAI(creature) { }
 
-    struct mob_wod_q35747AI : public ScriptedAI
-    {
-        EventMap events;
-        ObjectGuid playerGuid;
-        uint8 state;
-
-        mob_wod_q35747AI(Creature* creature) : ScriptedAI(creature)
+        void IsSummonedBy(Unit* summoner) override
         {
-            state = 0;
-        }
-
-        enum data
-        {
-            EVENT_1 = 1,
-            EVENT_2,
-            EVENT_3,
-
-            EVENT_CHECK_PHASE_1
-        };
-
-        void OnCharmed(bool /*apply*/)
-        {
-        }
-
-        void IsSummonedBy(Unit* summoner)
-        {
-            Player *player = summoner->ToPlayer();
-            if (!player)
+            using namespace TanaanTankEscort;
+            auto player = summoner->ToPlayer();
+            auto summon = me->ToTempSummon();
+            if (!player || !summon || !IsEscort(*summon, *player) || !NeedsEscort(*player))
             {
-                me->MonsterSay("SCRIPT::mob_wod_q35747 summoner is not player", LANG_UNIVERSAL, ObjectGuid::Empty);
+                me->DespawnOrUnsummon();
                 return;
             }
 
-            playerGuid = summoner->GetGUID();
-            me->AddPlayerInPersonnalVisibilityList(summoner->GetGUID());
-
-            me->SetEntry(78568);
-            me->SetDisplayId(52540);
-            me->SetNativeDisplayId(54576);
-
-            //! after entry set.
-            sCreatureTextMgr->SendChat(me, TEXT_GENERIC_0, playerGuid);
-
-            events.RescheduleEvent(EVENT_CHECK_PHASE_1, 5000);
+            // Use Thaelin's visible identity and keep TempSummon's owner index aligned.
+            player->GetSummonList(NativeSummon)->remove(me->GetGUID());
+            me->SetEntry(Thaelin);
+            player->GetSummonList(Thaelin)->push_back(me->GetGUID());
+            me->SetDisplayId(ThaelinDisplay);
+            me->SetNativeDisplayId(ThaelinDisplay);
+            me->setFaction(player->getFaction());
+            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PACIFIED);
+            me->SetReactState(REACT_DEFENSIVE);
+            me->GetMotionMaster()->MoveFollow(player, PET_FOLLOW_DIST, float(PET_FOLLOW_ANGLE));
+            SayToOwner(*player, 0);
         }
 
-        void UpdateAI(uint32 diff)
+        void UpdateAI(uint32 diff) override
         {
-            UpdateVictim();
-
-            events.Update(diff);
-            if (uint32 eventId = events.ExecuteEvent())
+            using namespace TanaanTankEscort;
+            auto summon = me->ToTempSummon();
+            auto unit = summon ? summon->GetSummoner() : nullptr;
+            auto player = unit ? unit->ToPlayer() : nullptr;
+            if (!player || !IsEscort(*summon, *player) || !NeedsEscort(*player) || !player->HasAura(Controller))
             {
-                switch (eventId)
-                {
-                case EVENT_CHECK_PHASE_1:
-                    if (me->GetDistance(4065.0f, -1955.0f, 27.0f) < 40.0f && !state)
-                    {
-                        state = 1;
-                        sCreatureTextMgr->SendChat(me, TEXT_GENERIC_1, playerGuid);      
-                    }
-
-                    if (state == 1 && me->GetDistance(4063.77f, -2020.122f, 75.47333f) < 10.0f)
-                    {
-                        sCreatureTextMgr->SendChat(me, TEXT_GENERIC_2, playerGuid);
-                        me->GetMotionMaster()->MovePoint(1, 4063.77f, -2020.122f, 75.47333f);
-                        me->DespawnOrUnsummon(1000);
-                        if (Player* player = sObjectAccessor->FindPlayer(playerGuid))
-                            player->KilledMonsterCredit(80887, ObjectGuid::Empty);
-                        return;
-                    }
-                    events.RescheduleEvent(EVENT_CHECK_PHASE_1, 5000);
-                    break;
-                default:
-                    break;
-                }
+                me->DespawnOrUnsummon();
+                return;
             }
-            DoMeleeAttackIfReady();
+
+            bool const stalledBelow = !me->isInCombat() && player->GetQuestObjectiveData(QuestId, Gogluk) &&
+                player->GetExactDist(Controls) <= 12.0f && me->GetExactDist(Controls) > 20.0f;
+            if (!me->InSamePhase(player) || !me->IsWithinDistInMap(player, FollowRange) || stalledBelow)
+            {
+                _separated += diff;
+                if (_separated >= 6000)
+                    me->DespawnOrUnsummon();
+                return;
+            }
+            _separated = 0;
+
+            if (!me->isInCombat() && player->isInCombat())
+                if (Unit* attacker = player->getAttackerForHelper(); attacker && me->IsWithinDistInMap(attacker, 15.0f) &&
+                    me->IsValidAttackTarget(attacker) && me->IsWithinLOSInMap(attacker))
+                    AttackStart(attacker);
+            if (me->isInCombat())
+            {
+                if (UpdateVictim())
+                    DoMeleeAttackIfReady();
+            }
+            else if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+                me->GetMotionMaster()->MoveFollow(player, PET_FOLLOW_DIST, float(PET_FOLLOW_ANGLE));
+
+            if (!_announcedChains && me->GetExactDist(ChainFoot) <= 35.0f)
+            {
+                _announcedChains = true;
+                SayToOwner(*player, 1);
+            }
+
+            if (player->HasPendingTeleport() || player->IsFlying() || player->GetVehicle() || !player->GetQuestObjectiveData(QuestId, Gogluk) ||
+                me->GetExactDist(Controls) > 10.0f || player->GetExactDist(Controls) > 12.0f || !me->IsWithinLOSInMap(player))
+                return;
+
+            SayToOwner(*player, 2);
+            player->KilledMonsterCredit(ClimbCredit);
         }
+
+    private:
+        void SayToOwner(Player const& player, uint8 group)
+        {
+            if (auto text = sCreatureTextMgr->GetTextGroup(TanaanTankEscort::NativeSummon, group); text && !text->empty())
+                sCreatureTextMgr->SendText(me, &text->front(), player.GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+        }
+
+        uint32 _separated = 0;
+        bool _announcedChains = false;
     };
+
+    CreatureAI* GetAI(Creature* creature) const override { return new EscortAI(creature); }
+};
+
+class player_tanaan_tank_escort : public PlayerScript
+{
+public:
+    player_tanaan_tank_escort() : PlayerScript("player_tanaan_tank_escort") { }
+
+    void OnUpdate(Player* player, uint32 diff) override
+    {
+        using namespace TanaanTankEscort;
+        if (!NeedsEscort(*player) || player->HasPendingTeleport() || player->IsFlying() || player->GetVehicle())
+            return;
+
+        for (auto const& guid : *player->GetSummonList(Thaelin))
+            if (Creature* actor = player->GetMap()->GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+                actor->ToTempSummon() && IsEscort(*actor->ToTempSummon(), *player))
+                return;
+
+        {
+            std::lock_guard guard(_mutex);
+            auto& elapsed = _elapsed[player->GetGUID()];
+            elapsed += diff;
+            if (elapsed < 1000)
+                return;
+            elapsed = 0;
+        }
+        player->CastSpell(player, player->HasAura(Controller) ? Summon : Controller, true);
+    }
+
+    void OnMapChanged(Player* player) override { Forget(player); }
+    void OnLogout(Player* player) override { Forget(player); }
+
+private:
+    void Forget(Player* player)
+    {
+        std::lock_guard guard(_mutex);
+        _elapsed.erase(player->GetGUID());
+    }
+
+    std::mutex _mutex;
+    std::unordered_map<ObjectGuid, uint32> _elapsed;
 };
 
 class sceneTrigger_q34445 : public SceneTriggerScript
@@ -1707,6 +1759,7 @@ void AddSC_wod_dark_portal()
     new sceneTrigger_q34987();
     new mob_wod_thaelin_darkanvil();
     new mob_wod_q35747();
+    new player_tanaan_tank_escort();
     new sceneTrigger_q34445();
     new go_wod_q34445();
     new spell_wod_khadgar_watch();

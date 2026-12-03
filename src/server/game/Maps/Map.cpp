@@ -60,6 +60,7 @@
 #include "SunsongRanchTutorial.h"
 #include "UmbralHallsYrel.h"
 #include "TanaanKhadgarEscort.h"
+#include "TanaanTankEscort.h"
 #include "WolfKodoFable.h"
 #include "BadlandsCompanions.h"
 #include "GameObjectModel.h"
@@ -4404,6 +4405,23 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* tankEscortOwner = nullptr;
+    if (spellId == TanaanTankEscort::Summon)
+    {
+        using namespace TanaanTankEscort;
+        tankEscortOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!tankEscortOwner || GetId() != MapId || entry != NativeSummon || !properties || properties->ID != SummonProperties ||
+            !NeedsEscort(*tankEscortOwner) || !tankEscortOwner->HasAura(Controller) || tankEscortOwner->HasPendingTeleport() ||
+            tankEscortOwner->IsFlying() || tankEscortOwner->GetVehicle() || tankEscortOwner->GetExactDist(pos) > 15.0f)
+            return nullptr;
+
+        for (auto const& guid : *tankEscortOwner->GetSummonList(Thaelin))
+            if (Creature* actor = GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+                actor->ToTempSummon() && IsEscort(*actor->ToTempSummon(), *tankEscortOwner))
+                return nullptr;
+        viewerGuid = tankEscortOwner->GetGUID();
+    }
+
     Player* khadgarOwner = nullptr;
     if (spellId == TanaanKhadgarEscort::Summon)
     {
@@ -5338,6 +5356,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         yrelOwner->BindQuestObject(UmbralHallsYrel::QuestFor(*yrelOwner), summon, false);
     if (khadgarOwner)
         khadgarOwner->BindQuestObject(TanaanKhadgarEscort::QuestId, summon, false);
+    if (tankEscortOwner)
+        tankEscortOwner->BindQuestObject(TanaanTankEscort::QuestId, summon, false);
 
     if (ranchOwner)
     {
