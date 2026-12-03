@@ -91,6 +91,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
       [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,[switch]$PandariaGathering,[switch]$PandariaGatheringBaseline,
       [switch]$KotaBlend,[switch]$KotaBlendBaseline,
+      [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -191,6 +192,7 @@ if($GarroshArGrunts){++$scopedProbes}
 if($TasteForEggs -or $TasteForEggsBaseline){++$scopedProbes}
 if($PandariaGathering -or $PandariaGatheringBaseline){++$scopedProbes}
 if($KotaBlend -or $KotaBlendBaseline){++$scopedProbes}
+if($KotaFairTrade -or $KotaFairTradeBaseline){++$scopedProbes}
 if($HallsOfReflectionQuest){++$scopedProbes}
 if($AtieshLegacyQuest){++$scopedProbes}
 if($PlaguewoodTarenar){++$scopedProbes}
@@ -1181,7 +1183,7 @@ if($PandariaGathering -or $PandariaGatheringBaseline){
  $probeSource = "$PSScriptRoot/SharedQuestChestNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+' " WHERE ID IN (29577,29581,30130,30351,30479,30790,30943,31086) ORDER BY ID"')
 }
-if($KotaBlend -or $KotaBlendBaseline){
+if($KotaBlend -or $KotaBlendBaseline -or $KotaFairTrade -or $KotaFairTradeBaseline){
  $probeSource = "$PSScriptRoot/SharedQuestChestNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+' " WHERE ID IN (30744,30746) ORDER BY ID"')
 }
@@ -2392,8 +2394,10 @@ if($TasteForEggs -or $TasteForEggsBaseline){$config+="`r`nNativeSharedQuestChest
 if($TasteForEggsBaseline){$config+="`r`nNativeSharedQuestChest.TasteForEggsBaseline = 1"}
 if($PandariaGathering -or $PandariaGatheringBaseline){$config+="`r`nNativeSharedQuestChest.PandariaGathering = 1"}
 if($PandariaGatheringBaseline){$config+="`r`nNativeSharedQuestChest.PandariaGatheringBaseline = 1"}
-if($KotaBlend -or $KotaBlendBaseline){$config+="`r`nNativeSharedQuestChest.KotaBlend = 1"}
+if($KotaBlend -or $KotaBlendBaseline -or $KotaFairTrade -or $KotaFairTradeBaseline){$config+="`r`nNativeSharedQuestChest.KotaBlend = 1"}
 if($KotaBlendBaseline){$config+="`r`nNativeSharedQuestChest.KotaBlendBaseline = 1"}
+if($KotaFairTradeBaseline){$config+="`r`nNativeSharedQuestChest.KotaFairTrade = 1"}
+if($KotaFairTrade){$config+="`r`nNativeSharedQuestChest.KotaFairTrade = 2"}
 if($DeathforgePacksBaseline){$config+="`r`nNativeDeathforgePacks.Original = 1"}
 if($NetherstormTransformsBaseline){$config+="`r`nNativeNetherstormTransforms.Original = 1"}
 if($ManaforgeConsoles -or $ManaforgeConsolesBaseline){$config+="`r`nNativeManaforges.Test = 1"}

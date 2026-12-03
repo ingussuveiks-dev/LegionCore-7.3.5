@@ -670,10 +670,11 @@ void CheckPandariaGathering(bool baseline)
     }
 }
 
-void CheckKotaBlend(bool baseline)
+void CheckKotaBlend(bool baseline, uint32 fairTrade)
 {
     constexpr uint32 QuestId = 30744, NextQuest = 30746, Berry = 81054, Bundle = 80944;
     constexpr uint32 Pandaria = 870, Giver = 60503, Spawn = 213974;
+    constexpr uint32 Burrberry = 60679, LairSpawn = 480456, CampSpawn = 369645;
     auto questsSql = WorldDatabase.Query(
 #include "NativeSharedQuestChest.inc"
     );
@@ -710,8 +711,9 @@ void CheckKotaBlend(bool baseline)
     Require(quests[QuestId]->HasFlag(QUEST_FLAGS_AUTOCOMPLETE) != baseline && quests[NextQuest]->IsAutoAccept(),
         "Remote turn-in or next quest flags differ from the selected control");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=213974");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN (213974,369645,480456)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN (30744,30746)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=30746");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -720,6 +722,7 @@ void CheckKotaBlend(bool baseline)
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadCreatures();
     sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
     auto& table = LootTemplates_Gameobject.*Access(LootTableNameTag{});
     auto const original = table;
     table += " WHERE Entry=41595";
@@ -806,6 +809,28 @@ void CheckKotaBlend(bool baseline)
     session->HandleQuestGiverChooseReward(reward);
     Require(player.GetItemCount(Bundle) == 1 && player.GetItemCount(Berry) == before - 100, "Duplicate remote request changed the reward");
     std::cout << "PASS 30744 original berry loot, remote reward and native A Fair Trade handoff\n";
+    if (!fairTrade)
+        return;
+    auto lair = sObjectMgr->GetCreatureData(LairSpawn);
+    auto camp = sObjectMgr->GetCreatureData(CampSpawn);
+    Require(camp && camp->id == Burrberry && camp->mapid == Pandaria, "The existing Kota Basecamp receiver must be preserved");
+    if (fairTrade == 1)
+    {
+        Require(exploration && !lair && !player.CanRewardQuest(quests[NextQuest], false),
+            "The absent lair receiver and unsupported exploration gate must both reproduce");
+        std::cout << "EXPECTED_BROKEN 30746 no receiver at the lair and no reward with the actual bundle\n";
+        return;
+    }
+    Require(!exploration && lair && lair->id == Burrberry && lair->mapid == Pandaria && player.CanRewardQuest(quests[NextQuest], false),
+        "A Fair Trade must use the original bundle objective and lair receiver");
+    ChooseCollectionReward(player, *session, *giver, *quests[NextQuest]);
+    Require(!player.GetQuestRewardStatus(NextQuest) && player.GetItemCount(Bundle) == 1, "Uncle Keenbean must not take the delivery bundle");
+    map.LoadGrid(lair->posX, lair->posY);
+    auto receiver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Pandaria, Burrberry, LairSpawn));
+    Require(receiver && receiver->hasInvolvedQuest(NextQuest) && receiver->GetAreaId() == 6156, "Nephew Burrberry must stand at the actual lair");
+    ChooseCollectionReward(player, *session, *receiver, *quests[NextQuest]);
+    Require(player.GetQuestRewardStatus(NextQuest) && !player.GetItemCount(Bundle), "The original lair receiver did not consume the bundle and reward the quest");
+    std::cout << "PASS 30746 actual lair receiver and native bundle turn-in\n";
 }
 
 void Check(Collection const& collection, bool originalPlantLoot)
@@ -1356,7 +1381,8 @@ int main(int argc, char** argv)
         else if (sConfigMgr->GetBoolDefault("NativeSharedQuestChest.PandariaGathering", false))
             CheckPandariaGathering(sConfigMgr->GetBoolDefault("NativeSharedQuestChest.PandariaGatheringBaseline", false));
         else if (sConfigMgr->GetBoolDefault("NativeSharedQuestChest.KotaBlend", false))
-            CheckKotaBlend(sConfigMgr->GetBoolDefault("NativeSharedQuestChest.KotaBlendBaseline", false));
+            CheckKotaBlend(sConfigMgr->GetBoolDefault("NativeSharedQuestChest.KotaBlendBaseline", false),
+                sConfigMgr->GetIntDefault("NativeSharedQuestChest.KotaFairTrade", 0));
         else
         {
             LoadInputs();
