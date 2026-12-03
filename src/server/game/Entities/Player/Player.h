@@ -2032,6 +2032,8 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         bool HasQuestForItem(uint32 itemid) const;
         bool HasQuestForCreature(CreatureTemplate const* cInfo) const;
         bool HasQuestForGO(int32 GOId) const;
+        uint16 GetBlazeOfGloryHuts();
+        bool CreditBlazeOfGloryHut(uint8 hut);
         void UpdateForQuestWorldObjects();
         void UpdateAvailableQuestLines();
         bool CanShareQuest(uint32 quest_id) const;

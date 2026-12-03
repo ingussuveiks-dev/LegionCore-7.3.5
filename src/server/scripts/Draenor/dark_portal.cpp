@@ -22,6 +22,8 @@
 #include "CreatureTextMgr.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
+#include "BlazeOfGlory.h"
+#include "ConditionMgr.h"
 #include "QuestData.h"
 #include "UmbralHallsYrel.h"
 #include "TanaanKhadgarEscort.h"
@@ -1916,6 +1918,174 @@ public:
     }
 };
 
+namespace
+{
+using namespace BlazeOfGlory;
+
+bool CanLightBlazeHuts(Player& player)
+{
+    return player.IsAlive() && !player.IsSpectator() && player.GetMapId() == MapId &&
+        (player.GetAreaId() == Area || player.GetAreaId() == WesternHutArea || player.GetZoneId() == Area) &&
+        !player.IsFlying() && !player.GetVehicle() && !player.IsBeingTeleportedNear() && !player.IsBeingTeleportedFar() &&
+        player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE && player.HasAura(TrailAura);
+}
+
+uint16 NearbyUnlitHuts(Player& player)
+{
+    uint16 const lit = player.GetBlazeOfGloryHuts();
+    uint16 nearby = 0;
+    for (uint8 hut = 0; hut < Huts.size(); ++hut)
+    {
+        uint16 const bit = uint16(1u << hut);
+        if (!(lit & bit) && player.GetExactDist2d(Huts[hut]) < 20.0f)
+            nearby |= bit;
+    }
+    return nearby;
+}
+
+struct BlazeCast
+{
+    std::weak_ptr<QuestCancellationReceipt const> Attempt;
+    uint32 Time;
+    uint16 PendingHuts;
+};
+
+std::mutex BlazeCastsMutex;
+std::unordered_map<ObjectGuid, BlazeCast> BlazeCasts;
+
+void ClearBlazeCast(Player& player)
+{
+    std::lock_guard guard(BlazeCastsMutex);
+    BlazeCasts.erase(player.GetGUID());
+}
+
+void CreditBlazeImpact(Player& player)
+{
+    auto const attempt = player.GetQuestCancellationReceipt(QuestId);
+    uint8 hut = 0;
+    {
+        std::lock_guard guard(BlazeCastsMutex);
+        auto cast = BlazeCasts.find(player.GetGUID());
+        if (cast == BlazeCasts.end())
+            return;
+
+        // The 26972 trail scene sends one unnamed receipt per lit hut after its 0.5–1s missile.
+        uint32 const elapsed = GetMSTimeDiffToNow(cast->second.Time);
+        if (!attempt || cast->second.Attempt.lock() != attempt || elapsed > 3000)
+        {
+            BlazeCasts.erase(cast);
+            return;
+        }
+        if (elapsed < 500)
+            return;
+
+        uint16 pending = cast->second.PendingHuts & ~player.GetBlazeOfGloryHuts();
+        if (!pending)
+            return;
+        while (!(pending & (1u << hut)))
+            ++hut;
+        cast->second.PendingHuts &= ~(1u << hut);
+        if (!cast->second.PendingHuts)
+            BlazeCasts.erase(cast);
+    }
+    player.CreditBlazeOfGloryHut(hut);
+}
+}
+
+class spell_blaze_of_glory_inferno : public SpellScriptLoader
+{
+public:
+    spell_blaze_of_glory_inferno() : SpellScriptLoader("spell_blaze_of_glory_inferno") { }
+
+    class InfernoSpell : public SpellScript
+    {
+        PrepareSpellScript(InfernoSpell);
+
+        SpellCastResult CheckCast()
+        {
+            using namespace BlazeOfGlory;
+            auto player = GetCaster()->ToPlayer();
+            return player && CanLightBlazeHuts(*player) && player->HasAura(TorchBar) && NearbyUnlitHuts(*player)
+                ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+        }
+
+        void RecordCast()
+        {
+            using namespace BlazeOfGlory;
+            auto player = GetCaster()->ToPlayer();
+            if (!player || !CanLightBlazeHuts(*player) || !player->HasAura(Inferno))
+                return;
+
+            auto const attempt = player->GetQuestCancellationReceipt(QuestId);
+            if (!attempt)
+                return;
+            uint16 const nearby = NearbyUnlitHuts(*player);
+            std::lock_guard guard(BlazeCastsMutex);
+            BlazeCasts.insert_or_assign(player->GetGUID(), BlazeCast{attempt, getMSTime(), nearby});
+        }
+
+        void Register() override
+        {
+            OnCheckCast += SpellCheckCastFn(InfernoSpell::CheckCast);
+            AfterCast += SpellCastFn(InfernoSpell::RecordCast);
+        }
+    };
+
+    SpellScript* GetSpellScript() const override { return new InfernoSpell(); }
+};
+
+class scene_blaze_of_glory : public SceneTriggerScript
+{
+public:
+    scene_blaze_of_glory() : SceneTriggerScript("scene_blaze_of_glory") { }
+
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string type) override
+    {
+        using namespace BlazeOfGlory;
+        if (scene->MiscValue == HoldoutScene)
+        {
+            if (type != "Push")
+                return false;
+            return !player->IsAlive() || player->GetMapId() != MapId || (player->GetAreaId() != Area && player->GetZoneId() != Area) ||
+                player->GetQuestStatus(QuestId) != QUEST_STATUS_COMPLETE ||
+                !(ConditionMgr::IsPlayerMeetingCondition(player, 26775) || ConditionMgr::IsPlayerMeetingCondition(player, 26776));
+        }
+
+        if (scene->MiscValue != TrailScene)
+            return false;
+        if (type == "complete" || type == "cancel")
+        {
+            ClearBlazeCast(*player);
+            player->RemoveAurasDueToSpell(TorchBar);
+        }
+        else if (type == "Clear")
+            player->RemoveAurasDueToSpell(TorchBar);
+        else if (CanLightBlazeHuts(*player))
+        {
+            if (type == "Visual" && NearbyUnlitHuts(*player) && !player->HasAura(TorchBar))
+                player->CastSpell(player, TorchBar, true);
+            else if (type == "Credit")
+                CreditBlazeImpact(*player);
+        }
+        return true;
+    }
+};
+
+class player_blaze_of_glory : public PlayerScript
+{
+public:
+    player_blaze_of_glory() : PlayerScript("player_blaze_of_glory") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        if (player->HasAura(BlazeOfGlory::TorchBar) && !CanLightBlazeHuts(*player))
+            player->RemoveAurasDueToSpell(BlazeOfGlory::TorchBar);
+    }
+
+    void OnMapChanged(Player* player) override { ClearBlazeCast(*player); }
+    void OnLogout(Player* player) override { ClearBlazeCast(*player); }
+};
+
 void AddSC_wod_dark_portal()
 {
     new mob_wod_thrall();
@@ -1928,6 +2098,9 @@ void AddSC_wod_dark_portal()
     new go_wod_slaves_cage();
     new mob_wod_ariok();
     new mob_wod_ariok_mover();
+    new spell_blaze_of_glory_inferno();
+    new scene_blaze_of_glory();
+    new player_blaze_of_glory();
     new spell_wod_destroying();
     new mob_khadgar_q34425();
     new sceneTrigger_q34425();

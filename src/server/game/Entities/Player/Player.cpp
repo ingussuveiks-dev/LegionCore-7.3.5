@@ -18,6 +18,7 @@
 
 #include "Player.h"
 #include "KrolmirStory.h"
+#include "BlazeOfGlory.h"
 #include "BronzebeardFlight.h"
 #include "FrenzyheartCamp.h"
 #include "CouncilArtifactGift.h"
@@ -19639,13 +19640,13 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
 
         garrisonStart = active->StartTime;
         if (QuestStatusData const* previous = getQuestStatus(quest_id))
-            if (previous->WorldQuestStartTime != garrisonStart)
+            if (previous->SavedScriptData != garrisonStart)
                 RemoveActiveQuest(quest_id);
     }
 
     // if not exist then created with set uState == NEW and rewarded=false
     QuestStatusData& status_q = m_QuestStatus[quest_id];
-    status_q.WorldQuestStartTime = garrisonStart;
+    status_q.SavedScriptData = garrisonStart;
     status_q.ScriptLifetime.reset();
     CancelQuestObjects(quest_id);
     (*m_QuestStatusVector)[quest_id] = &status_q;
@@ -19989,7 +19990,7 @@ bool Player::CanRewardWorldQuest(Quest const* quest) const
     if (questId == QUEST_BREAK_THEIR_GARRISON)
     {
         auto progress = m_QuestStatus.find(questId);
-        return progress != m_QuestStatus.end() && progress->second.WorldQuestStartTime == active->StartTime &&
+        return progress != m_QuestStatus.end() && progress->second.SavedScriptData == active->StartTime &&
             (progress->second.Status == QUEST_STATUS_INCOMPLETE || progress->second.Status == QUEST_STATUS_COMPLETE);
     }
 
@@ -21115,6 +21116,35 @@ bool Player::AdoptQuestCancellationReceipt(uint32 questId, std::shared_ptr<Quest
         return false;
     QuestStatusData* status = getQuestStatus(questId);
     return status && status->ScriptObjects && status->ScriptObjects->AdoptCancellationReceipt(receipt);
+}
+
+uint16 Player::GetBlazeOfGloryHuts()
+{
+    auto status = getQuestStatus(BlazeOfGlory::QuestId);
+    return status ? uint16(status->SavedScriptData) : 0;
+}
+
+bool Player::CreditBlazeOfGloryHut(uint8 hut)
+{
+    using namespace BlazeOfGlory;
+    auto status = getQuestStatus(QuestId);
+    if (!status || status->Status != QUEST_STATUS_INCOMPLETE || hut >= Huts.size())
+        return false;
+
+    uint16 const bit = uint16(1 << hut);
+    if (status->SavedScriptData & bit)
+        return false;
+
+    uint32 const previous = status->SavedScriptData;
+    int32 const progress = GetQuestObjectiveData(QuestId, Credit);
+    status->SavedScriptData |= bit;
+    KilledMonsterCredit(Credit);
+    if (GetQuestObjectiveData(QuestId, Credit) > progress)
+        return true;
+
+    if (getQuestStatus(QuestId) == status)
+        status->SavedScriptData = previous;
+    return false;
 }
 
 void Player::CancelQuestObjects(uint32 questId)
@@ -25261,7 +25291,7 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
 
                 // find or create
                 QuestStatusData& q_status = m_QuestStatus[quest_id];
-                q_status.WorldQuestStartTime = garrisonStart;
+                q_status.SavedScriptData = garrisonStart;
                 (*m_QuestStatusVector)[quest_id] = &q_status;
 
                 uint8 qstatus = fields[1].GetUInt8();
@@ -25329,10 +25359,17 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
             if (!qInfo)
                 continue;
 
-            if (getQuestStatus(questID))
+            if (auto status = getQuestStatus(questID))
             {
                 int8 objectiveIndex = fields[1].GetInt8();
                 int32 data = fields[2].GetInt32();
+
+                if (questID == BlazeOfGlory::QuestId && objectiveIndex == BlazeOfGlory::HutSaveSlot)
+                {
+                    if (data >= 0 && data <= BlazeOfGlory::AllHuts)
+                        status->SavedScriptData = uint16(data);
+                    continue;
+                }
 
                 for (QuestObjective const& obj : qInfo->GetObjectives())
                 {
@@ -27317,10 +27354,21 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 stmt->setUInt8(index++, uint8(status->Status));
                 // Persist the Garrison rotation's start in the existing timer
                 // column so an old attempt cannot be restored into a new one.
-                stmt->setUInt32(index++, saveItr->first == QUEST_BREAK_THEIR_GARRISON ? status->WorldQuestStartTime :
+                stmt->setUInt32(index++, saveItr->first == QUEST_BREAK_THEIR_GARRISON ? status->SavedScriptData :
                     uint32(status->Timer / IN_MILLISECONDS + GameTime::GetGameTime()));
                 stmt->setUInt32(index, GetSession()->GetAccountId());
                 trans->Append(stmt);
+
+                if (saveItr->first == BlazeOfGlory::QuestId)
+                {
+                    stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_QUESTSTATUS_OBJECTIVES);
+                    stmt->setUInt64(0, guid);
+                    stmt->setUInt32(1, saveItr->first);
+                    stmt->setInt8(2, BlazeOfGlory::HutSaveSlot);
+                    stmt->setInt32(3, status->SavedScriptData);
+                    stmt->setUInt32(4, GetSession()->GetAccountId());
+                    trans->Append(stmt);
+                }
 
                 // Save objectives
                 if (quest)

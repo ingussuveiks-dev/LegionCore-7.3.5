@@ -569,8 +569,8 @@ struct QuestStatusData
 
     QuestStatus Status;
     uint32 Timer;
-    // For world tasks whose progress belongs to one published rotation.
-    uint32 WorldQuestStartTime = 0;
+    // Persisted by the specific quest, such as a world-task rotation or a set of visited huts.
+    uint32 SavedScriptData = 0;
     QuestStatusDatas ObjectiveData;
     // Allocated only for scripts with delayed actions. Removing/restarting the
     // quest expires their weak guards, even if it is reaccepted in the same tick.

@@ -49,7 +49,7 @@ void RemoveExpiredGarrisonProgress(CharacterDatabaseTransaction& trans, uint32 q
             player->AddDelayedEvent(0, [player, start]
             {
                 QuestStatusData const* progress = player->getQuestStatus(QUEST_BREAK_THEIR_GARRISON);
-                if (!progress || progress->WorldQuestStartTime != start)
+                if (!progress || progress->SavedScriptData != start)
                     return;
 
                 uint16 const slot = player->FindQuestSlot(QUEST_BREAK_THEIR_GARRISON);
