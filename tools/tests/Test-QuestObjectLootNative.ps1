@@ -89,7 +89,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BadlandsRhea,[switch]$BadlandsRheaBaseline,
       [switch]$DarkIronRations,[switch]$DarkIronRationsBaseline,
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
-      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,
+      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -187,6 +187,7 @@ if($DynamicQuestReceivers){++$scopedProbes}
 if($BloodPoolDestination){++$scopedProbes}
 if($WaywardAncestor){++$scopedProbes}
 if($GarroshArGrunts){++$scopedProbes}
+if($TasteForEggs -or $TasteForEggsBaseline){++$scopedProbes}
 if($HallsOfReflectionQuest){++$scopedProbes}
 if($AtieshLegacyQuest){++$scopedProbes}
 if($PlaguewoodTarenar){++$scopedProbes}
@@ -1168,6 +1169,10 @@ $sharedQuestChestIds = '9441,9442,9447,11208,11716,11717,12510,12514,13034,13426
 if($SharedQuestChests){
  $probeSource = "$PSScriptRoot/SharedQuestChestNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+(' " WHERE ID IN({0}) ORDER BY ID"' -f $sharedQuestChestIds))
+}
+if($TasteForEggs -or $TasteForEggsBaseline){
+ $probeSource = "$PSScriptRoot/SharedQuestChestNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+' " WHERE ID IN (29987,29988,29989) ORDER BY ID"')
 }
 if($DeathforgePacks -or $DeathforgePacksBaseline){
  $probeSource = "$PSScriptRoot/DeathforgePacksNative.cpp"
@@ -2372,6 +2377,8 @@ $config=Get-Content -LiteralPath $(if($FixtureConfig){$FixtureConfig}else{"$runt
 if($StonetalonTapBaseline){$config+="`r`nNativeStonetalonItemTargets.TapBaseline = 1"}
 if($OriginalSharedPlantLoot){$config+="`r`nNativeSharedQuestChest.OriginalPlantLoot = 1"}
 if($MuddlecapBaseline){$config+="`r`nNativeSharedQuestChest.MuddlecapBaseline = 1"}
+if($TasteForEggs -or $TasteForEggsBaseline){$config+="`r`nNativeSharedQuestChest.TasteForEggs = 1"}
+if($TasteForEggsBaseline){$config+="`r`nNativeSharedQuestChest.TasteForEggsBaseline = 1"}
 if($DeathforgePacksBaseline){$config+="`r`nNativeDeathforgePacks.Original = 1"}
 if($NetherstormTransformsBaseline){$config+="`r`nNativeNetherstormTransforms.Original = 1"}
 if($ManaforgeConsoles -or $ManaforgeConsolesBaseline){$config+="`r`nNativeManaforges.Test = 1"}

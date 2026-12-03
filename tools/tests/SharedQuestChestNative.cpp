@@ -12,6 +12,7 @@ namespace
 constexpr uint32 MotivationQuest = 30466;
 constexpr uint32 HistoryQuest = 13034, HistoryPrerequisite = 13426;
 constexpr uint32 ForcedLaborQuest = 25509, ForcedLaborPrerequisite = 25291;
+constexpr uint32 EggQuest = 29988, EggPrerequisite = 29987, EggFollowup = 29989;
 
 struct Collection
 {
@@ -262,6 +263,15 @@ uint32 OpenSpell(uint32 lockId)
 {
     auto lock = sLockStore.LookupEntry(lockId);
     Require(lock, "The original lock is missing from the 26972 catalog");
+    for (uint8 i = 0; i < 8; ++i)
+    {
+        if (lock->Type[i] != LOCK_KEY_SPELL)
+            continue;
+        auto info = sSpellMgr->GetSpellInfo(lock->Index[i]);
+        auto effect = info ? info->GetEffect(EFFECT_0) : nullptr;
+        if (effect && effect->Effect == SPELL_EFFECT_OPEN_LOCK)
+            return info->Id;
+    }
     for (uint32 spell : {3365, 6247, 6478, 8386})
     {
         auto info = sSpellMgr->GetSpellInfo(spell);
@@ -275,6 +285,167 @@ uint32 OpenSpell(uint32 lockId)
     for (uint8 i = 0; i < 8; ++i)
         std::cout << "LOCK " << lockId << " type=" << unsigned(lock->Type[i]) << " index=" << lock->Index[i] << " skill=" << lock->Skill[i] << '\n';
     throw std::runtime_error("No matching normal open spell for shared lock " + std::to_string(lockId));
+}
+
+void CheckTasteForEggs(bool baseline)
+{
+    constexpr uint32 Pandaria = 870, Giver = 56714, Spawn = 243421;
+    struct EggSource
+    {
+        uint32 Object;
+        uint32 Item;
+        uint32 Count;
+        uint32 Lock;
+        uint32 Loot;
+    };
+    EggSource const sources[] = {
+        {209953, 76501, 10, 1995, 40536},
+        {209954, 76503, 4, 1994, 40537},
+        {209955, 76516, 1, 43, 40538},
+        {210520, 76503, 1, 1994, 40537}
+    };
+    auto questsSql = WorldDatabase.Query(
+#include "NativeSharedQuestChest.inc"
+    );
+    Require(questsSql && questsSql->GetRowCount() == 3, "The three original Bruised Paw quests are required");
+    auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
+    quests.resize(EggFollowup + 1);
+    sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
+    do
+    {
+        auto quest = new Quest(questsSql->Fetch());
+        quests[quest->Id] = quest;
+        const_cast<QuestMap&>(sQuestDataStore->GetQuestTemplates()).emplace(quest->Id, quest);
+    } while (questsSql->NextRow());
+    auto quest = quests[EggQuest];
+    auto objectives = WorldDatabase.Query("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+        "FROM quest_objectives WHERE QuestID=29988 ORDER BY StorageIndex");
+    Require(objectives && objectives->GetRowCount() == 3, "Expected the three original egg objectives");
+    do { quest->LoadQuestObjective(objectives->Fetch()); } while (objectives->NextRow());
+    for (uint32 id : {EggQuest, EggFollowup})
+    {
+        auto predecessor = WorldDatabase.PQuery("SELECT PrevQuestID FROM quest_template_addon WHERE ID=%u", id);
+        Require(predecessor && predecessor->Fetch()[0].GetUInt32() == id - 1, "The original egg quest chain changed");
+        quests[id]->prevQuests.push_back(id - 1);
+    }
+    quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER);
+
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=243421");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN (29988,29989)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=29988");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadCreatures();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    auto& lootTable = LootTemplates_Gameobject.*Access(LootTableNameTag{});
+    auto const original = lootTable;
+    lootTable += " WHERE Entry IN (40536,40537,40538)";
+    auto const loaded = (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
+    lootTable = original;
+    Require(loaded == (baseline ? 1 : 3), "Egg loot table differs from the selected control");
+
+    auto position = sObjectMgr->GetCreatureData(Spawn);
+    Require(position && position->mapid == Pandaria && position->id == Giver, "The original Master Bruised Paw placement is missing");
+    Map map(Pandaria, 300, 0, DIFFICULTY_NONE);
+    auto session = new WorldSession(0, "Egg collection native probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    LootPlayer player(session, map, EggQuest, {position->posX, position->posY, position->posZ, position->orientation});
+    player.SetRace(RACE_HUMAN);
+    player.setFactionForRace(RACE_HUMAN);
+    player.SetLevel(85);
+    player.InitDisplayIds();
+    player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+    player.GetReputationMgr().LoadFromDB({});
+    auto giver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Pandaria, Giver, Spawn));
+    Require(giver && giver->hasQuest(EggQuest) && giver->hasInvolvedQuest(EggQuest), "Master Bruised Paw must offer and receive the quest");
+    auto accept = [&]
+    {
+        Relocate(player, *giver);
+        WorldPackets::Quest::QuestGiverAcceptQuest request{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+        request.QuestID = EggQuest;
+        request.QuestGiverGUID = giver->GetGUID();
+        session->HandleQuestGiverAcceptQuest(request);
+    };
+    auto gather = [&](EggSource const& source, bool available, uint32 limit)
+    {
+        auto object = sObjectMgr->GetGameObjectTemplate(source.Object);
+        bool const missing = baseline && source.Item != 76516 && source.Object != 210520;
+        Require(object && object->type == GAMEOBJECT_TYPE_CHEST && object->GetLockId() == source.Lock &&
+            object->GetLootId() == (missing ? 0 : source.Loot), "Egg chest lock or loot key changed");
+        auto rows = WorldDatabase.PQuery("SELECT guid,id,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3 "
+            "FROM gameobject WHERE id=%u AND map=870 AND phaseMask=1 ORDER BY guid LIMIT %u", source.Object, limit);
+        Require(rows && rows->GetRowCount() == limit, "Original egg placements are missing");
+        for (uint32 opened = 0; opened < limit; ++opened, rows->NextRow())
+        {
+            PlacedObject egg(map, rows->Fetch());
+            Relocate(player, egg);
+            uint32 const before = player.GetItemCount(source.Item);
+            Require(player.CastSpell(&egg, OpenSpell(source.Lock), false) == SPELL_CAST_OK, "Native egg chest opening did not start");
+            Tick(player, 6000);
+            if (player.GetLootGUID() == egg.GetGUID())
+            {
+                WorldPackets::Loot::LootResponse response;
+                egg.loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+                for (auto const& item : response.Items)
+                {
+                    Require(available && item.Loot.ItemID == source.Item && item.Quantity == 1, "Egg chest exposed unexpected loot");
+                    WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+                    take.Loot.push_back({egg.loot.GetGUID(), item.LootListID});
+                    session->HandleAutostoreLootItemOpcode(take);
+                }
+                WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+                close.Unit = egg.GetGUID();
+                session->HandleLootRelease(close);
+            }
+            Require(player.GetItemCount(source.Item) == before + (available ? 1 : 0), "The actual egg loot packet gave an unexpected count");
+        }
+    };
+    accept();
+    Require(player.GetQuestStatus(EggQuest) == QUEST_STATUS_NONE, "Egg quest bypassed its prerequisite");
+    gather(sources[0], false, 1);
+    player.SetRewardedQuest(EggPrerequisite);
+    accept();
+    Require(player.GetQuestStatus(EggQuest) == QUEST_STATUS_INCOMPLETE, "The actual egg quest acceptance failed");
+    if (baseline)
+    {
+        gather(sources[0], false, 1);
+        gather(sources[1], false, 1);
+        gather(sources[2], true, 1);
+        gather(sources[3], false, 1);
+        Require(!player.CanRewardQuest(quest, false), "Original incomplete loot must block the reward");
+        std::cout << "EXPECTED_BROKEN 29988 two missing egg sources prevent completion\n";
+        return;
+    }
+    gather(sources[0], true, 1);
+    gather(sources[3], true, 1);
+    gather(sources[2], true, 1);
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = player.FindQuestSlot(EggQuest);
+    session->HandleQuestLogRemoveQuest(abandon);
+    Require(player.GetQuestStatus(EggQuest) == QUEST_STATUS_NONE, "The actual egg quest abandonment failed");
+    for (auto const& source : sources)
+        Require(!player.GetItemCount(source.Item), "Abandonment retained quest-only eggs");
+    accept();
+    for (size_t i = 0; i < 3; ++i)
+    {
+        Require(!player.CanRewardQuest(quest, false), "The quest became rewardable before collecting all three egg types");
+        gather(sources[i], true, sources[i].Count);
+    }
+    Require(player.CanRewardQuest(quest, false), "The quest must reward after all three collections");
+    Relocate(player, *giver);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = EggQuest;
+    reward.QuestGiverGUID = giver->GetGUID();
+    session->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(EggQuest) && player.CanTakeQuest(quests[EggFollowup], false), "The normal egg turn-in did not unlock Trial of Stone");
+    for (auto const& source : sources)
+        Require(!player.GetItemCount(source.Item), "The native egg reward retained quest items");
+    std::cout << "PASS original egg placements, three locks, abandonment/reacceptance, 10/4/1 loot and native reward\n";
 }
 
 void Check(Collection const& collection, bool originalPlantLoot)
@@ -841,18 +1012,23 @@ int main(int argc, char** argv)
         HashMapHolder<Player>::SetSize(32);
         HashMapHolder<GameObject>::SetSize(65536);
         GameTime::UpdateGameTimers();
-        LoadInputs();
-        bool const originalPlantLoot = sConfigMgr->GetBoolDefault("NativeSharedQuestChest.OriginalPlantLoot", false);
-        bool const muddlecapBaseline = sConfigMgr->GetBoolDefault("NativeSharedQuestChest.MuddlecapBaseline", false);
-        for (auto const& collection : Collections)
-            if (muddlecapBaseline ? collection.Quest == 12514 : !originalPlantLoot || collection.Quest == 9442 || collection.Quest == 11716)
-                Check(collection, originalPlantLoot || muddlecapBaseline);
-        if (!originalPlantLoot && !muddlecapBaseline)
+        if (sConfigMgr->GetBoolDefault("NativeSharedQuestChest.TasteForEggs", false))
+            CheckTasteForEggs(sConfigMgr->GetBoolDefault("NativeSharedQuestChest.TasteForEggsBaseline", false));
+        else
         {
-            CheckPlagueTangle();
-            CheckSufficientMotivation();
-            CheckHistoryScrolls();
-            CheckForcedLabor();
+            LoadInputs();
+            bool const originalPlantLoot = sConfigMgr->GetBoolDefault("NativeSharedQuestChest.OriginalPlantLoot", false);
+            bool const muddlecapBaseline = sConfigMgr->GetBoolDefault("NativeSharedQuestChest.MuddlecapBaseline", false);
+            for (auto const& collection : Collections)
+                if (muddlecapBaseline ? collection.Quest == 12514 : !originalPlantLoot || collection.Quest == 9442 || collection.Quest == 11716)
+                    Check(collection, originalPlantLoot || muddlecapBaseline);
+            if (!originalPlantLoot && !muddlecapBaseline)
+            {
+                CheckPlagueTangle();
+                CheckSufficientMotivation();
+                CheckHistoryScrolls();
+                CheckForcedLabor();
+            }
         }
         CharacterDatabase.Close();
         LoginDatabase.Close();
