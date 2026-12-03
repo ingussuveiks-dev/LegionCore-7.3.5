@@ -27,6 +27,7 @@ Position const SylvanasSpawnPos             = {5236.667f, 1929.906f, 707.7781f, 
 Position const GeneralSpawnPos              = {5415.538f, 2117.842f, 707.7781f, 3.944444f};  // Frostsworn General
 Position const JainaSpawnPos2               = {5549.011f, 2257.041f, 733.0120f, 1.153993f};  // Jaina Spawn Position 2
 Position const SylvanasSpawnPos2            = {5549.011f, 2257.041f, 733.0120f, 1.153993f};  // Sylvanas Spawn Position 2
+Position const HallsEscapeFinish           = {5261.191895f, 1681.901611f, 784.285278f, 4.410465f};
 
 Position const SpawnPos[] =
 {
@@ -91,7 +92,6 @@ public:
             _arthasDoorGUID.Clear();
             _teamInInstance = 0;
             _waveCount = 0;
-            _mobsaticewall = 0;
             _introEvent = NOT_STARTED;
             _frostwornGeneral = NOT_STARTED;
             _escapeevent = NOT_STARTED;
@@ -101,6 +101,15 @@ public:
         {
             if (!_teamInInstance)
                 _teamInInstance = player->GetTeam();
+            if (_escapeevent == DONE && !instance->GetCreature(_jainaOrSylvanasPart2GUID))
+                SummonEscapeLeader(true);
+        }
+
+        Creature* SummonEscapeLeader(bool finished = false)
+        {
+            if (_teamInInstance == ALLIANCE)
+                return instance->SummonCreature(NPC_JAINA_PART2, finished ? HallsEscapeFinish : JainaSpawnPos2);
+            return instance->SummonCreature(NPC_SYLVANAS_PART2, finished ? HallsEscapeFinish : SylvanasSpawnPos2);
         }
 
         void OnCreatureCreate(Creature* creature) override
@@ -142,6 +151,11 @@ public:
         {
             switch (creature->GetEntry())
             {
+                case NPC_JAINA_PART2:
+                case NPC_SYLVANAS_PART2:
+                    if (_jainaOrSylvanasPart2GUID == creature->GetGUID())
+                        _jainaOrSylvanasPart2GUID.Clear();
+                    break;
                 case NPC_WAVE_MERCENARY:
                 case NPC_WAVE_FOOTMAN:
                 case NPC_WAVE_RIFLEMAN:
@@ -266,48 +280,32 @@ public:
                     if (data == DONE)
                     {
                         HandleGameObject(_arthasDoorGUID, true);
-                        if (!_jainaOrSylvanasPart2GUID)
-                            if (_teamInInstance == ALLIANCE)
-                                instance->SummonCreature(NPC_JAINA_PART2, JainaSpawnPos2);
-                            else
-                                instance->SummonCreature(NPC_SYLVANAS_PART2, SylvanasSpawnPos2);
+                        if (!_jainaOrSylvanasPart2GUID && _escapeevent != DONE)
+                            SummonEscapeLeader();
                     }
                     _frostwornGeneral = data;
                     break;
                 case DATA_ESCAPE_EVENT:
-                    if (data == NOT_STARTED)
+                    if (data == IN_PROGRESS)
                     {
-                        if (!_jainaOrSylvanasPart2GUID)
-                            if (_teamInInstance == ALLIANCE)
-                                instance->SummonCreature(NPC_JAINA_PART2, JainaSpawnPos2);
-                            else
-                                instance->SummonCreature(NPC_SYLVANAS_PART2, SylvanasSpawnPos2);
-                        //SetData(DATA_ESCAPE_EVENT, IN_PROGRESS);
-                    }
-                    else if (data == IN_PROGRESS)
-                    {
-                        if (!_jainaOrSylvanasPart2GUID)
-                            SetData(DATA_ESCAPE_EVENT, NOT_STARTED);
-                        if (!_escapeevent)
-                            if (Creature* jaina_or_sylvanas = instance->GetCreature(_jainaOrSylvanasPart2GUID))
-                                jaina_or_sylvanas->AI()->DoAction(ACTION_START_ESCAPING);
+                        if (_frostwornGeneral != DONE || (_escapeevent != NOT_STARTED && _escapeevent != FAIL))
+                            return;
+
+                        Creature* leader = instance->GetCreature(_jainaOrSylvanasPart2GUID);
+                        if (!leader || !leader->IsAlive() || _escapeevent == FAIL)
+                        {
+                            if (leader)
+                                leader->DespawnOrUnsummon();
+                            leader = SummonEscapeLeader();
+                        }
+                        if (!leader)
+                            return;
+
+                        leader->AI()->DoAction(ACTION_START_ESCAPING);
                     }
                     if (data == FAIL)
                         DoStopTimedAchievement(CRITERIA_TIMED_TYPE_EVENT2, ACHIEV_NOT_RETREATING_EVENT);
-                     _escapeevent = data;
-                    break;
-                case DATA_SUMMONS:
-                    if (data == 0)
-                    {
-                        _mobsaticewall--;
-                        if (_mobsaticewall == 0)
-                        {
-                            if (Creature* jaina_or_sylvanas = instance->GetCreature(_jainaOrSylvanasPart2GUID))
-                                jaina_or_sylvanas->AI()->DoAction(ACTION_WALL_BROKEN);
-                        }
-                    }
-                    else if (data == 1)
-                        _mobsaticewall++;
+                    _escapeevent = data;
                     break;
             }
 
@@ -491,8 +489,6 @@ public:
                     return _frostwornGeneral;
                 case DATA_ESCAPE_EVENT:
                     return _escapeevent;
-                case DATA_SUMMONS:
-                    return _mobsaticewall;
                 default:
                     break;
             }
@@ -575,7 +571,6 @@ public:
         uint32 _introEvent;
         uint32 _frostwornGeneral;
         uint32 _escapeevent;
-        uint32 _mobsaticewall;
 
         EventMap events;
 

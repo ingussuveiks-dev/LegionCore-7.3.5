@@ -42,10 +42,13 @@ enum Data
     DATA_FROSTWORN_DOOR                         = 8,
     DATA_ESCAPE_EVENT                           = 9,
     DATA_ESCAPE_LEADER                          = 10,
-    DATA_SUMMONS                                = 11,
+    DATA_ESCAPE_SUMMON                          = 11,
     DATA_ICEWALL                                = 12,
-    DATA_CAVE_IN                                = 13
+    DATA_CAVE_IN                                = 13,
+    DATA_ESCAPE_SUMMON_DEATH                    = 14
 };
+
+extern Position const HallsEscapeFinish;
 
 enum Creatures
 {
@@ -112,8 +115,7 @@ enum Achievements
 enum Actions
 {
     ACTION_ENTER_COMBAT,
-    ACTION_START_ESCAPING,
-    ACTION_WALL_BROKEN
+    ACTION_START_ESCAPING
 };
 
 enum TrashGeneralSpells

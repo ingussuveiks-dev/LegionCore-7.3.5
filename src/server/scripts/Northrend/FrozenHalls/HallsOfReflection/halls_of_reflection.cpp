@@ -19,6 +19,7 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "Player.h"
+#include "TemporarySummon.h"
 #include "halls_of_reflection.h"
 
 enum Text
@@ -193,6 +194,7 @@ enum Events
     EVENT_ESCAPE_25,
     EVENT_ESCAPE_26,
     EVENT_ESCAPE_27,
+    EVENT_ESCAPE_WALL_TIMEOUT,
 
     EVENT_OPEN_FROSTWORN_DOOR,
     EVENT_CLOSE_FROSTWORN_DOOR,
@@ -269,7 +271,6 @@ const Position NpcJainaOrSylvanasEscapeRoute[] =
     {5452.641113f, 1905.762329f, 746.530579f, 4.118834f}, // attack the third icewall
     {5338.126953f, 1768.429810f, 767.237244f, 3.855189f}, // attack the fourth icewall
     {5257.712402f, 1669.379395f, 784.300110f, 0.908373f}, // face the Lich king
-    {5261.191895f, 1681.901611f, 784.285278f, 4.410465f}, // final position
 };
 
 const Position IceWalls[] =
@@ -727,8 +728,11 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
         ObjectGuid _lichkingGUID;
         ObjectGuid _walltargetGUID; // dummy
         ObjectGuid _icewallGUID; // object
-        uint32 _icewall; // icewall number
-        uint32 _isattackingwall; //sylvannas attacking icewall
+        GuidSet _pursuitAdds;
+        uint32 _icewall = 0;
+        bool _wallReady = false;
+        bool _wallHadAdds = false;
+        bool _readyForGossip = false;
 
         EventMap _events;
 
@@ -742,51 +746,115 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
             _walltargetGUID.Clear();
             _icewallGUID.Clear();
             _icewall = 0;
-            _isattackingwall = false;
+            _pursuitAdds.clear();
+            _wallReady = false;
+            _wallHadAdds = false;
+            _readyForGossip = false;
+            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+            if (_instance->GetData(DATA_ESCAPE_EVENT) == DONE)
+            {
+                me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
+                return;
+            }
             _events.ScheduleEvent(EVENT_ESCAPE, 0);
             _instance->DoStopTimedAchievement(CRITERIA_TIMED_TYPE_EVENT2, ACHIEV_NOT_RETREATING_EVENT);
         }
 
         void JustDied(Unit* /*Killer*/) override
         {
-            if (_instance)
-                _instance->SetData(DATA_ESCAPE_EVENT, FAIL);
+            FailEscape();
+        }
+
+        void FailEscape()
+        {
+            if (_instance->GetData(DATA_ESCAPE_EVENT) != IN_PROGRESS)
+                return;
+
+            _events.Reset();
+            _readyForGossip = false;
+            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+            _instance->SetData(DATA_ESCAPE_EVENT, FAIL);
+            if (Creature* lichKing = me->GetCreature(*me, _lichkingGUID))
+                lichKing->DespawnOrUnsummon();
+            if (GameObject* iceWall = ObjectAccessor::GetGameObject(*me, _icewallGUID))
+                _instance->HandleGameObject(ObjectGuid::Empty, true, iceWall);
+            if (Creature* wallTarget = me->GetCreature(*me, _walltargetGUID))
+                wallTarget->DespawnOrUnsummon();
+            for (ObjectGuid const& guid : _pursuitAdds)
+                if (Creature* add = me->GetCreature(*me, guid))
+                    add->DespawnOrUnsummon();
+            _pursuitAdds.clear();
+        }
+
+        void SetGUID(ObjectGuid const& guid, int32 type) override
+        {
+            if (_instance->GetData(DATA_ESCAPE_EVENT) != IN_PROGRESS)
+                return;
+
+            if (type == DATA_ESCAPE_SUMMON)
+            {
+                Creature* add = me->GetCreature(*me, guid);
+                if (add && add->ToTempSummon() && add->ToTempSummon()->GetSummonerGUID() == _lichkingGUID)
+                {
+                    _pursuitAdds.insert(guid);
+                    _wallHadAdds = true;
+                }
+            }
+            else if (type == DATA_ESCAPE_SUMMON_DEATH)
+                _pursuitAdds.erase(guid);
+        }
+
+        uint32 GetData(uint32 type) const override
+        {
+            return type == DATA_ESCAPE_SUMMON ? uint32(_pursuitAdds.size()) : 0;
+        }
+
+        void TryFinishWall()
+        {
+            if (!_wallReady || !_wallHadAdds || !_pursuitAdds.empty() || !_icewallGUID ||
+                !me->IsWithinDist3d(&NpcJainaOrSylvanasEscapeRoute[_icewall + 3], 3.0f))
+                return;
+
+            // Raise Dead can publish further ghouls after the last visible add dies.
+            Creature* lichKing = me->GetCreature(*me, _lichkingGUID);
+            if (!lichKing || !lichKing->IsAlive() || lichKing->HasAura(SPELL_RAISE_DEAD) ||
+                lichKing->HasUnitState(UNIT_STATE_CASTING))
+                return;
+            GameObject* iceWall = ObjectAccessor::GetGameObject(*me, _icewallGUID);
+            if (!iceWall || iceWall->GetGoState() != GO_STATE_READY)
+                return;
+
+            _wallReady = false;
+            _wallHadAdds = false;
+            _events.CancelEvent(EVENT_ESCAPE_16);
+            _events.CancelEvent(EVENT_ESCAPE_WALL_TIMEOUT);
+            ++_icewall;
+            _events.ScheduleEvent(_icewall < std::extent<decltype(IceWalls)>::value ? EVENT_ESCAPE_17 : EVENT_ESCAPE_23, 3000);
         }
 
         void DoAction(int32 const actionID) override
         {
-            switch (actionID)
-            {
-                case ACTION_START_ESCAPING:  // called by InstanceScript when we need to start the escaping event
-                    _events.ScheduleEvent(EVENT_ESCAPE_1, 1000);
-                    break;
-                case ACTION_WALL_BROKEN:
-                    _icewall++;
-                    if (_icewall != 4)
-                        _events.ScheduleEvent(EVENT_ESCAPE_17,3000);
-                    else
-                        _events.ScheduleEvent(EVENT_ESCAPE_23,3000);
-                    _isattackingwall = false;
-                    break;
-            }
+            if (actionID == ACTION_START_ESCAPING)
+                _events.ScheduleEvent(EVENT_ESCAPE_1, 1000);
         }
 
         void sGossipSelect(Player* player, uint32 /*sender*/, uint32 action) override
         {
+            if (action != 0 || !_readyForGossip || !player->IsAlive() ||
+                _instance->GetData(DATA_ESCAPE_EVENT) != IN_PROGRESS)
+                return;
+
+            _readyForGossip = false;
             player->PlayerTalkClass->ClearMenus();
-            switch (action)
-            {
-                case 0:
-                    player->CLOSE_GOSSIP_MENU();
-                    me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP|UNIT_NPC_FLAG_QUESTGIVER);
-                    _events.ScheduleEvent(EVENT_ESCAPE_7, 0);
-                    break;
-            }
+            player->CLOSE_GOSSIP_MENU();
+            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+            _events.ScheduleEvent(EVENT_ESCAPE_7, 0);
         }
 
         void UpdateAI(uint32 diff) override
         {
             _events.Update(diff);
+            TryFinishWall();
 
             while (uint32 event = _events.ExecuteEvent())
             {
@@ -805,11 +873,8 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                             else
                                 me->AI()->DoCast(me, SPELL_SYLVANAS_CLOAKOFDARKNESS);
                         }
-                        me->SetHealth(252000);
                         break;
                     case EVENT_ESCAPE_1:
-                        if (_instance->GetData(DATA_ESCAPE_EVENT) == NOT_STARTED)
-                            _instance->SetData(DATA_ESCAPE_EVENT, IN_PROGRESS);
                         if (Creature* lichking = me->GetCreature(*me, _lichkingGUID))
                         {
                             if (_instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE)
@@ -818,6 +883,8 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                                 lichking->AI()->Talk(SAY_LK_ESCAPE_2);
                             _events.ScheduleEvent(EVENT_ESCAPE_2, 8000);
                         }
+                        else
+                            FailEscape();
                         break;
                     case EVENT_ESCAPE_2:
                         if (_instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE)
@@ -854,11 +921,12 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                         _events.ScheduleEvent(EVENT_ESCAPE_6, 5000);
                         break;
                     case EVENT_ESCAPE_6:
+                        _readyForGossip = true;
                         me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP|UNIT_NPC_FLAG_QUESTGIVER);
                         if (_instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE)
-                            DoCastAOE(SPELL_FINDING_JAINA_CREDIT);
+                            DoCast(me, SPELL_FINDING_JAINA_CREDIT, true);
                         else
-                            DoCastAOE(SPELL_FINDING_SYLVANAS_CREDIT);
+                            DoCast(me, SPELL_FINDING_SYLVANAS_CREDIT, true);
                         break;
                     case EVENT_ESCAPE_7:
                         if (Creature* lichking = me->GetCreature(*me, _lichkingGUID))
@@ -893,11 +961,12 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                         _events.ScheduleEvent(EVENT_ESCAPE_12, 6000);
                         break;
                     case EVENT_ESCAPE_12:
+                        _events.ScheduleEvent(EVENT_ESCAPE_WALL_TIMEOUT, 120000);
                         if (Creature* lichking = me->GetCreature(*me, _lichkingGUID))
                         {
+                            // Remorseless Winter and the adds threaten the escape leader during the pursuit.
                             lichking->AI()->Talk(SAY_LK_ESCAPE_3);
-                            lichking->AI()->DoCast(me, SPELL_RAISE_DEAD);
-                            lichking->Attack(me,true);
+                            lichking->AI()->DoCast(lichking, SPELL_RAISE_DEAD);
                         }
                         _events.ScheduleEvent(EVENT_ESCAPE_13, 4000);
                         break;
@@ -946,7 +1015,7 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                             me->AI()->DoCast(me, SPELL_JAINA_DESTROY_ICE_WALL, false);
                         else
                             me->AI()->DoCast(me, SPELL_SYLVANAS_DESTROY_ICE_WALL, false);
-                        _isattackingwall = true;
+                        _wallReady = true;
                         _events.ScheduleEvent(EVENT_ESCAPE_16, 1000);
                         break;
                     case EVENT_ESCAPE_16:
@@ -954,16 +1023,17 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                             me->AI()->DoCast(me, SPELL_SYLVANAS_DESTROY_ICE_WALL, false);
                         else
                             me->AI()->DoCast(me, SPELL_JAINA_DESTROY_ICE_WALL, false);
-                        if (_isattackingwall)
+                        if (_wallReady)
                             _events.ScheduleEvent(EVENT_ESCAPE_16, 1000);
                         break;
                     case EVENT_ESCAPE_17:// ICEWALL BROKEN
+                        _events.ScheduleEvent(EVENT_ESCAPE_WALL_TIMEOUT, 120000);
                         me->GetMotionMaster()->MoveIdle();
                         if (Creature* lichking = me->GetCreature(*me, _lichkingGUID))
                         {
                             lichking->StopMoving();
                             lichking->AI()->Talk(SAY_LK_ESCAPE_3);
-                            lichking->AI()->DoCast(me, SPELL_RAISE_DEAD);
+                            lichking->AI()->DoCast(lichking, SPELL_RAISE_DEAD);
                         }
                         if (Creature* walltarget = me->GetCreature(*me, _walltargetGUID))
                             walltarget->DespawnOrUnsummon(0);
@@ -975,6 +1045,7 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                             else
                                 me->RemoveAurasDueToSpell(SPELL_SYLVANAS_DESTROY_ICE_WALL);
                         }
+                        _icewallGUID.Clear();
                         if (_icewall && _icewall < 4)
                             me->GetMotionMaster()->MovePoint(0, NpcJainaOrSylvanasEscapeRoute[_icewall + 3]);
                         _events.ScheduleEvent(EVENT_ESCAPE_18, 2000);
@@ -995,7 +1066,6 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                             lichking->GetMotionMaster()->MoveIdle();
                             lichking->GetMotionMaster()->MoveChase(me);
                             lichking->SetReactState(REACT_PASSIVE);
-                            lichking->Attack(me,true);
                         }
                         if (Creature* walltarget = me->SummonCreature(NPC_ICE_WALL, IceWalls[_icewall].GetPositionX(), IceWalls[_icewall].GetPositionY(), IceWalls[_icewall].GetPositionZ(), IceWalls[_icewall].GetOrientation(), TEMPSUMMON_MANUAL_DESPAWN, 720000))
                         {
@@ -1051,7 +1121,6 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                             me->AI()->DoCast(me, SPELL_JAINA_DESTROY_ICE_WALL, false);
                         else
                             me->AI()->DoCast(me, SPELL_SYLVANAS_DESTROY_ICE_WALL, false);
-                        _isattackingwall = true;
                         _events.ScheduleEvent(EVENT_ESCAPE_22, 1000);
                         if (Creature* lichking = me->GetCreature(*me, _lichkingGUID))
                         {
@@ -1071,8 +1140,13 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                             me->AI()->DoCast(me, SPELL_SYLVANAS_DESTROY_ICE_WALL, false);
                         else
                             me->AI()->DoCast(me, SPELL_JAINA_DESTROY_ICE_WALL, false);
-                        //if (_isattackingwall)
-                        //_events.ScheduleEvent(EVENT_ESCAPE_22, 1000);
+                        _wallReady = true;
+                        break;
+
+                    case EVENT_ESCAPE_WALL_TIMEOUT:
+                        TC_LOG_WARN("scripts", "Halls of Reflection escape timed out at ice wall %u (instance %u, %zu living adds)",
+                            _icewall + 1, me->GetInstanceId(), _pursuitAdds.size());
+                        FailEscape();
                         break;
 
                     case EVENT_ESCAPE_23:// FINAL PART
@@ -1094,10 +1168,11 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                         }
                         if (Creature* lichking = me->GetCreature(*me, _lichkingGUID))
                         {
+                            lichking->RemoveAurasDueToSpell(SPELL_REMORSELESS_WINTER);
                             lichking->GetMotionMaster()->MovePoint(0, LichKingFinalPos);
                             lichking->AI()->Talk(SAY_LK_ESCAPE_11);
                         }
-                        me->GetMotionMaster()->MovePoint(0, NpcJainaOrSylvanasEscapeRoute[8]);
+                        me->GetMotionMaster()->MovePoint(0, HallsEscapeFinish);
                         _events.ScheduleEvent(EVENT_ESCAPE_24, 10000);
                         break;
                     case EVENT_ESCAPE_24:
@@ -1111,7 +1186,7 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                         if (GameObject* cave = _instance->instance->GetGameObject(_instance->GetGuidData(DATA_CAVE_IN)))
                            cave->SetGoState(GO_STATE_READY);
                         _events.ScheduleEvent(EVENT_ESCAPE_26, 4000);
-                        DoCastAOE(SPELL_ESCAPING_ARTHAS_CREDIT);
+                        DoCast(me, SPELL_ESCAPING_ARTHAS_CREDIT, true);
                         DoCast(me, SPELL_ACHIEV_CHECK);
                         break;
                     case EVENT_ESCAPE_26:
@@ -1122,13 +1197,13 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                         _events.ScheduleEvent(EVENT_ESCAPE_27, 4000);
                         break;
                     case EVENT_ESCAPE_27:
-                        if (_instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE) 
-                            me->SummonGameObject(GO_CAPTAIN_CHEST_ALLIANCE, ChestPos.GetPositionX(), ChestPos.GetPositionY(), ChestPos.GetPositionZ(), ChestPos.GetOrientation(), 0, 0, 0, 0, 720000);  
+                        if (_instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE)
+                            me->SummonGameObject(GO_CAPTAIN_CHEST_ALLIANCE, ChestPos.GetPositionX(), ChestPos.GetPositionY(), ChestPos.GetPositionZ(), ChestPos.GetOrientation(), 0, 0, 0, 0, 720000);
                         else
                             me->SummonGameObject(GO_CAPTAIN_CHEST_HORDE, ChestPos.GetPositionX(), ChestPos.GetPositionY(), ChestPos.GetPositionZ(), ChestPos.GetOrientation(), 0, 0, 0, 0, 720000);
-                            me->SummonGameObject(GO_PORTAL, FinalPortalPos.GetPositionX(), FinalPortalPos.GetPositionY(), FinalPortalPos.GetPositionZ(), FinalPortalPos.GetOrientation(), 0, 0, 0, 0, 720000);
-                            me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
-                            _instance->SetData(DATA_ESCAPE_EVENT, DONE);
+                        me->SummonGameObject(GO_PORTAL, FinalPortalPos.GetPositionX(), FinalPortalPos.GetPositionY(), FinalPortalPos.GetPositionZ(), FinalPortalPos.GetOrientation(), 0, 0, 0, 0, 720000);
+                        me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
+                        _instance->SetData(DATA_ESCAPE_EVENT, DONE);
                         if (Creature* lichking = me->GetCreature(*me, _lichkingGUID))
                             lichking->DespawnOrUnsummon(1);
                         break;
@@ -1823,19 +1898,38 @@ class at_shadow_throne : public AreaTriggerScript
 public:
     at_shadow_throne() : AreaTriggerScript("at_shadow_throne") { }
 
-    bool OnTrigger(Player* player, const AreaTriggerEntry* /*at*/, bool /*enter*/) override
+    bool OnTrigger(Player* player, const AreaTriggerEntry* /*at*/, bool enter) override
     {
         InstanceScript* _instance = player->GetInstanceScript();
 
-        if (player->isGameMaster())
+        if (!_instance || !enter || !player->IsAlive() || player->isGameMaster())
             return true;
 
-        if (_instance->GetData(DATA_ESCAPE_EVENT) == NOT_STARTED)
-            _instance->SetData(DATA_ESCAPE_EVENT, IN_PROGRESS);
+        _instance->SetData(DATA_ESCAPE_EVENT, IN_PROGRESS);
 
         return true;
     }
 };
+
+namespace
+{
+void ReportEscapeAdd(Creature* add, int32 type)
+{
+    if (InstanceScript* instance = add->GetInstanceScript())
+        if (Creature* leader = ObjectAccessor::GetCreature(*add, instance->GetGuidData(DATA_ESCAPE_LEADER)))
+            leader->AI()->SetGUID(add->GetGUID(), type);
+}
+
+void ChaseEscapeLeader(ScriptedAI& ai, Creature& add, Creature& leader)
+{
+    // A summon created behind the group can emerge before it has any player threat.
+    if (add.CanHaveThreatList() && !add.getThreatManager().isThreatListEmpty())
+        ai.DoResetThreat();
+    add.Attack(&leader, true);
+    add.GetMotionMaster()->MoveIdle();
+    add.GetMotionMaster()->MoveChase(&leader);
+}
+}
 
 class npc_raging_ghoul : public CreatureScript
 {
@@ -1860,21 +1954,18 @@ public:
             _emergeTimer = 4000;
             _doEmerge = false;
             _doJump = false;
-            if (_instance && _instance->GetData(DATA_ESCAPE_EVENT) == IN_PROGRESS)
-                _instance->SetData(DATA_SUMMONS, 1);
-
         }
 
         void IsSummonedBy(Unit*) override
         {
+            ReportEscapeAdd(me, DATA_ESCAPE_SUMMON);
             DoCast(me, SPELL_EMERGE_VISUAL);
             DoZoneInCombat(me, 100.00f);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
-             if (_instance)
-                 _instance->SetData(DATA_SUMMONS, 0);
+            ReportEscapeAdd(me, DATA_ESCAPE_SUMMON_DEATH);
         }
 
         void AttackStart(Unit* who) override
@@ -1904,11 +1995,7 @@ public:
                     {
                         _doEmerge = true;
                         if (leader)
-                        {
-                            DoResetThreat();
-                            me->GetMotionMaster()->MoveIdle();
-                            me->GetMotionMaster()->MoveChase(leader);
-                        }
+                            ChaseEscapeLeader(*this, *me, *leader);
                     }
                     else
                         _emergeTimer -= diff;
@@ -1962,23 +2049,21 @@ public:
             _boltVolleyTimer = 15000;
             _curseTimer = 7000;
             _doEmerge = false;
-            if (_instance)
-                if (_instance->GetData(DATA_ESCAPE_EVENT) == IN_PROGRESS)
-                    _instance->SetData(DATA_SUMMONS, 1);
         }
 
         void IsSummonedBy(Unit*) override
         {
+            ReportEscapeAdd(me, DATA_ESCAPE_SUMMON);
             DoCast(me, SPELL_EMERGE_VISUAL);
             DoZoneInCombat(me, 100.00f);
-            if (Creature* leader =  ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_ESCAPE_LEADER)))
-                me->Attack(leader, true);
+            if (_instance)
+                if (Creature* leader = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_ESCAPE_LEADER)))
+                    me->Attack(leader, true);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
-            if (_instance)
-                _instance->SetData(DATA_SUMMONS, 0);
+            ReportEscapeAdd(me, DATA_ESCAPE_SUMMON_DEATH);
         }
 
         void AttackStart(Unit* who) override
@@ -2006,12 +2091,8 @@ public:
                         _doEmerge = true;
                         _leaderGUID = _instance->GetGuidData(DATA_ESCAPE_LEADER);
 
-                        if (Creature* leader =  ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_ESCAPE_LEADER)))
-                        {
-                            DoResetThreat();
-                            me->GetMotionMaster()->MoveIdle();
-                            me->GetMotionMaster()->MoveChase(leader);
-                        }
+                        if (Creature* leader = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_ESCAPE_LEADER)))
+                            ChaseEscapeLeader(*this, *me, *leader);
                     }
                     else
                         _emergeTimer -= diff;
@@ -2080,13 +2161,11 @@ public:
             _doWalk = false;
             _vomitTimer = 15000;
             _strikeTimer = 6000;
-            if (_instance)
-                if (_instance->GetData(DATA_ESCAPE_EVENT) == IN_PROGRESS)
-                    _instance->SetData(DATA_SUMMONS, 1);
         }
 
         void IsSummonedBy(Unit*) override
         {
+            ReportEscapeAdd(me, DATA_ESCAPE_SUMMON);
             DoCast(me, SPELL_EMERGE_VISUAL);
             DoZoneInCombat(me, 100.00f);
         }
@@ -2102,12 +2181,8 @@ public:
                 {
                     _doWalk = true;
                     _leaderGUID = _instance->GetGuidData(DATA_ESCAPE_LEADER);
-                    if (Creature* leader =  ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_ESCAPE_LEADER)))
-                    {
-                        DoResetThreat();
-                        me->GetMotionMaster()->MoveIdle();
-                        me->GetMotionMaster()->MoveChase(leader);
-                    }
+                    if (Creature* leader = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_ESCAPE_LEADER)))
+                        ChaseEscapeLeader(*this, *me, *leader);
                 }
                 if (_strikeTimer < diff)
                 {
@@ -2134,8 +2209,7 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
-            if (_instance)
-                _instance->SetData(DATA_SUMMONS, 0);
+            ReportEscapeAdd(me, DATA_ESCAPE_SUMMON_DEATH);
         }
 
     };
