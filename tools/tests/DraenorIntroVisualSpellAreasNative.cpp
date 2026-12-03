@@ -22,13 +22,14 @@ void CheckDraenorVisuals()
 {
     bool const repaired = !sConfigMgr->GetBoolDefault("NativeDraenorIntroVisuals.Baseline", false);
     bool const blackrockRepaired = !sConfigMgr->GetBoolDefault("NativeDraenorIntroVisuals.BlackrockBaseline", false);
+    bool const prodigalRepaired = !sConfigMgr->GetBoolDefault("NativeDraenorIntroVisuals.ProdigalBaseline", false);
     LoadBarrensQuests(
 #include "NativeDraenorIntroVisuals.inc"
-        , 7);
+        , 8);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (159176,159177,161119,162676,163263,163618,178256)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (628,629,672,723,730,740)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (628,629,672,723,730,740)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (159176,159177,161119,162676,163263,163452,163618,178256)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (628,629,672,723,730,736,740)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (628,629,672,723,730,736,740)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sSpellMgr->LoadSpellScene();
     sSpellMgr->LoadSpellAreas();
@@ -131,6 +132,37 @@ void CheckDraenorVisuals()
     }
     std::cout << (blackrockRepaired ? "PASS Blackrock Forge, gunpowder and both native dock escape presentations\n" :
         "EXPECTED COUNTERFACTUAL: original Blackrock rules suppress all restored scenes and the escape pace\n");
+
+    uint32 constexpr prodigalQuest = 34437, prodigalSpell = 163452, prodigalScene = 736;
+    auto info = sSpellMgr->GetSpellInfo(prodigalSpell);
+    auto scene = sSpellMgr->GetSpellScene(prodigalScene);
+    Require(info && info->GetEffect(EFFECT_0)->Effect == SPELL_EFFECT_ACTIVATE_SCENE6 &&
+        info->GetEffect(EFFECT_0)->MiscValue == prodigalScene && info->GetEffect(EFFECT_1)->ApplyAuraName == SPELL_AURA_DUMMY &&
+        scene && scene->SceneScriptPackageID == 911 && !scene->scriptID,
+        "The original Prodigal Frostwolf scene and replay marker are missing");
+    horde.UpdateArea(BlackrockQuarry);
+    Require(!horde.HasAura(prodigalSpell) && !horde.HasSceneStatus(prodigalScene, SCENE_LAUNCH),
+        "The scene started before accepting The Prodigal Frostwolf");
+    horde.SetQuestStatus(prodigalQuest, QUEST_STATUS_COMPLETE);
+    horde.SetQuestSlot(3, prodigalQuest);
+    horde.UpdateArea(UmbralHalls);
+    Require(!horde.HasAura(prodigalSpell), "The scene started outside Blackrock Quarry");
+    horde.UpdateArea(BlackrockQuarry);
+    Require(horde.HasAura(prodigalSpell) == prodigalRepaired && horde.HasSceneStatus(prodigalScene, SCENE_LAUNCH) == prodigalRepaired,
+        "The native area update did not publish the Prodigal Frostwolf scene");
+    if (prodigalRepaired)
+    {
+        horde.CompleteActiveSpellScene(prodigalScene);
+        horde.UpdateArea(BlackrockQuarry);
+        Require(horde.HasSceneStatus(prodigalScene, SCENE_COMPLETE), "The active aura replayed a completed scene");
+    }
+    horde.RemoveActiveQuest(prodigalQuest);
+    horde.SetQuestSlot(3, 0);
+    const_cast<RewardedQuestSet&>(horde.getRewardedQuests()).insert(prodigalQuest);
+    horde.UpdateArea(BlackrockQuarry);
+    Require(!horde.HasAura(prodigalSpell), "The Prodigal Frostwolf scene aura remained after turn-in");
+    std::cout << (prodigalRepaired ? "PASS native Prodigal Frostwolf scene entry, terminal receipt and aura cleanup\n" :
+        "EXPECTED COUNTERFACTUAL: original Prodigal Frostwolf rules suppress the existing scene\n");
 }
 }
 

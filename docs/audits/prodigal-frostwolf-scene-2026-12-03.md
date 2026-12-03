@@ -1,0 +1,9 @@
+# The Prodigal Frostwolf aina
+
+Blackrock Quarry (`7043`) kvesta `34437` sākotnējā auras rinda vienlaikus prasīja aktīvu vai pabeigtu kvestu un jau saņemtu atlīdzību. Migrācija atjauno sākotnējo aktīva kvesta masku. `163452` izmanto dzimto ainas efektu `197` ar ainu `736` un atsevišķu marķiera auru. 26972 pakotne `911` ir Ga’nar aiziešanas aina. Datu pārbaude apstiprināja, ka tai nav progresa notikumu un ka kvesta sākuma un beigu aktoru sasaistes ir `79917` un `78996`. [Kvesta norises apraksts](https://warcraft.wiki.gg/wiki/The_Prodigal_Frostwolf)
+
+Izolētās datubāzes sākotnējā pārbaudē `Player::UpdateArea` nepublicēja esošo ainu. Ar labotajiem datiem serveris to publicēja, kad pabeigtais kvests bija spēlētāja žurnālā un spēlētājs iegāja norādītajā rajonā. Pārbaudīta arī ainas pabeigšanas atzīme, aizsardzība pret atkārtotu palaišanu nākamajā zonas pārbaudē un marķiera auras noņemšana, tiklīdz kvests ir atlīdzināts. Izolētajā testā kvesta stāvokļi tika sagatavoti programmatiski. Ga’nar un Drek’Thar mijiedarbība un ainas atveide spēles klientā paliek pārbaudāma atsevišķi.
+
+Migrācija divreiz piemērota izolētajā datubāzē. Kanoniskais starts ielādēja migrāciju ar SHA-1 `961905F17E15607583968EDF4625B38F2B78F9CA`, sasniedza gatavību un pabeidza darbu ar kodu 0. Servera izpildfails saglabāja SHA-256 `513E1C1FFE800307E5060CC33DE92FA5F4BBCF10E85E7502CA06844454546689`. Pārbaudēs neradās jaunas avārijas, neizskaidroti brīdinājumi vai jauni `DBErrors.log` ieraksti.
+
+`build-extractors/bin/Release/fixed/2026-12-03-prodigal-frostwolf/` saglabāti 60 ar SHA-256 pārbaudīti faili. `sha256.json` SHA-256 ir `CF76365D73C20E7EECBBBF77C3E0B1E7205880A5CAD1BF53775EEA32FAF173EA`. Izņemti četri pagaidu būvējumu faili ar 149 944 100 baitiem. `removed.ndjson` SHA-256 ir `93EC86D949D8B731F954161C8503C9E6ACF84106C24C8CB3757BE4E5E753C2DB`.
