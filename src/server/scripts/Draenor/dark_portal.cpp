@@ -1238,19 +1238,14 @@ public:
     sceneTrigger_q34741_34436() : SceneTriggerScript("sceneTrigger_q34741_34436")
     {}
 
-    enum data
+    bool OnTrigger(Player* player, SpellScene const* /*trigger*/, std::string type) override
     {
-        SPELL_CREDIT_100 = 168182,
-        SPELL_PHASE = 167960,
-        SPELL_CREDIT_ESCAPE = 165265,
-    };
-
-    bool OnTrigger(Player* player, SpellScene const* trigger, std::string type) override
-    {
-        if (type == "Teleport")
-        {
+        if ((type == "Teleport" || type == "complete") && player->IsAlive() && player->GetMapId() == 1265 &&
+            player->HasAura(163772) && !player->IsBeingTeleportedNear() && !player->IsBeingTeleportedFar() &&
+            ((player->GetQuestStatus(34436) == QUEST_STATUS_COMPLETE && player->GetQuestObjectiveData(34436, 79702)) ||
+             (player->GetQuestStatus(34741) == QUEST_STATUS_COMPLETE && player->GetQuestObjectiveData(34741, 79702))))
             player->TeleportTo(1265, 4519.2f, -2294.0f, 33.8118f, 1.343904f);
-        }
+
         return true;
     }
 };
