@@ -23,6 +23,10 @@
 #include "GameObjectAI.h"
 #include "GossipDef.h"
 #include "QuestData.h"
+#include "UmbralHallsYrel.h"
+
+#include <mutex>
+#include <unordered_map>
 
 enum misc
 {
@@ -924,92 +928,172 @@ class mob_wod_q34434_q34740 : public CreatureScript
 public:
     mob_wod_q34434_q34740() : CreatureScript("mob_wod_q34434_q34740") { }
 
-    CreatureAI* GetAI(Creature* creature) const
+    CreatureAI* GetAI(Creature* creature) const override
     {
         return new mob_wod_q34434_q34740AI(creature);
     }
 
     struct mob_wod_q34434_q34740AI : public ScriptedAI
     {
-        EventMap events;
-        ObjectGuid playerGuid;
+        mob_wod_q34434_q34740AI(Creature* creature) : ScriptedAI(creature) { }
 
-        mob_wod_q34434_q34740AI(Creature* creature) : ScriptedAI(creature)
+        enum Events : uint8
         {
-        }
-
-        enum data
-        {
-            EVENT_1 = 1,
-            EVENT_2,
-            EVENT_3,
-
-            EVENT_CHECK_PHASE_1
+            FirstWarning = 1,
+            SecondWarning,
+            CheckArrival
         };
 
-        void OnCharmed(bool /*apply*/)
-        {
-        }
+        void OnCharmed(bool /*apply*/) override { }
 
-        void IsSummonedBy(Unit* summoner)
+        void IsSummonedBy(Unit* summoner) override
         {
-            Player *player = summoner->ToPlayer();
-            if (!player)
+            using namespace UmbralHallsYrel;
+            Player* player = summoner->ToPlayer();
+            TempSummon* companion = me->ToTempSummon();
+            if (!player || !companion || !IsCompanion(*companion, *player) || !NeedsEscort(*player))
             {
-                me->MonsterSay("SCRIPT::mob_wod_q34434_q34740AI summoner is not player", LANG_UNIVERSAL, ObjectGuid::Empty);
+                me->DespawnOrUnsummon();
                 return;
             }
 
-            playerGuid = summoner->GetGUID();
-            me->AddPlayerInPersonnalVisibilityList(summoner->GetGUID());
-
-            uint32 t = 0;                                                       //
-            events.RescheduleEvent(EVENT_1, t += 2000);               //09:34:23.000 
-            events.RescheduleEvent(EVENT_2, t += 6000);               //09:34:28.000
-
-            events.RescheduleEvent(EVENT_CHECK_PHASE_1, t += 1000);
+            me->SetReactState(REACT_DEFENSIVE);
+            me->GetMotionMaster()->MoveFollow(player, PET_FOLLOW_DIST, float(PET_FOLLOW_ANGLE));
+            _events.ScheduleEvent(FirstWarning, 2000);
+            _events.ScheduleEvent(SecondWarning, 8000);
+            _events.ScheduleEvent(CheckArrival, 9000);
         }
 
-        void DoAction(int32 const /*param*/)
+        void UpdateAI(uint32 diff) override
         {
+            using namespace UmbralHallsYrel;
+            if (_delivered)
+                return;
 
-        }
-
-        void UpdateAI(uint32 diff)
-        {
-            UpdateVictim();
-
-            events.Update(diff);
-            if (uint32 eventId = events.ExecuteEvent())
+            TempSummon* companion = me->ToTempSummon();
+            Unit* summoner = companion ? companion->GetSummoner() : nullptr;
+            Player* player = summoner ? summoner->ToPlayer() : nullptr;
+            if (!player || !IsCompanion(*companion, *player) || !NeedsEscort(*player) || !player->HasAura(Controller))
             {
-                switch (eventId)
-                {
-                case EVENT_1:
-                case EVENT_2:
-                case EVENT_3:
-                    sCreatureTextMgr->SendChat(me, /*TEXT_GENERIC_0*/eventId - 1, playerGuid);
-                    break;
-                case EVENT_CHECK_PHASE_1:
-                    if (me->GetDistance(4516.582f, -2495.618f, 25.87184f) < 40.0f && !me->getVictim())
-                    {
-                        if (Player* player = sObjectAccessor->FindPlayer(playerGuid))
-                            player->KilledMonsterCredit(79794, ObjectGuid::Empty);
+                me->DespawnOrUnsummon();
+                return;
+            }
 
-                        me->GetMotionMaster()->MovePoint(1, 4516.582f, -2495.618f, 25.87184f);
-                        sCreatureTextMgr->SendChat(me, TEXT_GENERIC_2, playerGuid);
-                        me->DespawnOrUnsummon(15000);
+            if (!me->InSamePhase(player) || !me->IsWithinDistInMap(player, FollowRange))
+            {
+                _lostOwner += diff;
+                if (_lostOwner >= 6000)
+                    me->DespawnOrUnsummon();
+                return;
+            }
+            _lostOwner = 0;
+
+            if (!me->isInCombat() && player->isInCombat())
+                if (Unit* attacker = player->getAttackerForHelper(); attacker && me->IsWithinDistInMap(attacker, 15.0f) &&
+                    me->IsValidAttackTarget(attacker) && me->IsWithinLOSInMap(attacker))
+                    AttackStart(attacker);
+
+            if (me->isInCombat())
+            {
+                if (UpdateVictim())
+                    DoMeleeAttackIfReady();
+            }
+            else if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+                me->GetMotionMaster()->MoveFollow(player, PET_FOLLOW_DIST, float(PET_FOLLOW_ANGLE));
+
+            _events.Update(diff);
+            switch (_events.ExecuteEvent())
+            {
+                case FirstWarning:
+                    sCreatureTextMgr->SendChat(me, TEXT_GENERIC_0, player->GetGUID());
+                    break;
+                case SecondWarning:
+                    sCreatureTextMgr->SendChat(me, TEXT_GENERIC_1, player->GetGUID());
+                    break;
+                case CheckArrival:
+                    if (!player->isInCombat() && !me->isInCombat() && !player->GetVehicle() && !player->IsFlying() &&
+                        me->GetExactDist(Arrival) < 40.0f && player->GetExactDist(Arrival) < 40.0f &&
+                        me->IsWithinDistInMap(player, 12.0f) && me->IsWithinLOSInMap(player))
+                    {
+                        player->KilledMonsterCredit(Credit, ObjectGuid::Empty);
+                        if (player->GetQuestObjectiveData(QuestFor(*player), Credit))
+                        {
+                            _delivered = true;
+                            me->GetMotionMaster()->MovePoint(1, Arrival);
+                            sCreatureTextMgr->SendChat(me, TEXT_GENERIC_2, player->GetGUID());
+                            me->DespawnOrUnsummon(15000);
+                            break;
+                        }
                     }
-                    else
-                        events.RescheduleEvent(EVENT_CHECK_PHASE_1, 5000);
+                    _events.ScheduleEvent(CheckArrival, 1000);
                     break;
                 default:
                     break;
-                }
             }
-            DoMeleeAttackIfReady();
         }
+
+    private:
+        EventMap _events;
+        uint32 _lostOwner = 0;
+        bool _delivered = false;
     };
 };
+
+class player_umbral_halls_yrel : public PlayerScript
+{
+public:
+    player_umbral_halls_yrel() : PlayerScript("player_umbral_halls_yrel") { }
+
+    void OnUpdate(Player* player, uint32 diff) override
+    {
+        using namespace UmbralHallsYrel;
+        if (!NeedsEscort(*player) || !player->HasAura(Controller))
+            return;
+
+        for (auto const& guid : *player->GetSummonList(Companion))
+            if (Creature* actor = player->GetMap()->GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+                actor->ToTempSummon() && IsCompanion(*actor->ToTempSummon(), *player))
+            {
+                // Pause catch-up movement before it can pull the companion across the cave.
+                if ((!actor->InSamePhase(player) || !actor->IsWithinDistInMap(player, FollowRange)) &&
+                    actor->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                {
+                    actor->GetMotionMaster()->Clear(false);
+                    actor->StopMoving();
+                }
+                return;
+            }
+
+        if (!IsAtStart(*player))
+            return;
+
+        {
+            std::lock_guard<std::mutex> guard(_mutex);
+            uint32& elapsed = _elapsed[player->GetGUID()];
+            elapsed += diff;
+            if (elapsed < 1000)
+                return;
+            elapsed = 0;
+        }
+
+        // A lost companion can be summoned again at the actual meeting point.
+        player->CastSpell(player, Summon, true);
+    }
+
+    void OnMapChanged(Player* player) override { Forget(player); }
+    void OnLogout(Player* player) override { Forget(player); }
+
+private:
+    void Forget(Player* player)
+    {
+        std::lock_guard<std::mutex> guard(_mutex);
+        _elapsed.erase(player->GetGUID());
+    }
+
+    std::mutex _mutex;
+    std::unordered_map<ObjectGuid, uint32> _elapsed;
+};
+
 //go - 233197 Q: 34741, 34436
 class go_wod_gate_q34741_34436 : public GameObjectScript
 {
@@ -1530,6 +1614,7 @@ void AddSC_wod_dark_portal()
     new sceneTrigger_q34429();
     new mob_wod_irel();
     new mob_wod_q34434_q34740();
+    new player_umbral_halls_yrel();
     new go_wod_gate_q34741_34436();
     new mob_wod_q34741_34436();
     new sceneTrigger_q34741_34436();

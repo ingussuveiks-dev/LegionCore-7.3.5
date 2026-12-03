@@ -58,6 +58,7 @@
 #include "Map.h"
 #include "SurrenderOrElse.h"
 #include "SunsongRanchTutorial.h"
+#include "UmbralHallsYrel.h"
 #include "WolfKodoFable.h"
 #include "BadlandsCompanions.h"
 #include "GameObjectModel.h"
@@ -4402,6 +4403,21 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* yrelOwner = nullptr;
+    if (spellId == UmbralHallsYrel::Summon)
+    {
+        using namespace UmbralHallsYrel;
+        yrelOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!yrelOwner || GetId() != MapId || entry != Companion || !properties || properties->ID != Properties ||
+            !NeedsEscort(*yrelOwner) || !IsAtStart(*yrelOwner) || !yrelOwner->HasAura(Controller) || yrelOwner->GetExactDist(pos) > 10.0f)
+            return nullptr;
+        for (auto const& guid : *yrelOwner->GetSummonList(Companion))
+            if (Creature* actor = GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+                actor->ToTempSummon() && IsCompanion(*actor->ToTempSummon(), *yrelOwner))
+                return nullptr;
+        viewerGuid = yrelOwner->GetGUID();
+    }
+
     Player* ranchOwner = nullptr;
     uint32 ranchQuest = 0;
     if (GetId() == SunsongRanch::MapId && !viewerGuid.IsEmpty() && properties && properties->ID == SunsongRanch::SummonProperties)
@@ -5297,6 +5313,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (surrenderOwner)
         surrenderOwner->BindQuestObject(SurrenderOrElse::Quest, summon);
+
+    if (yrelOwner)
+        yrelOwner->BindQuestObject(UmbralHallsYrel::QuestFor(*yrelOwner), summon, false);
 
     if (ranchOwner)
     {
