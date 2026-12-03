@@ -670,6 +670,144 @@ void CheckPandariaGathering(bool baseline)
     }
 }
 
+void CheckKotaBlend(bool baseline)
+{
+    constexpr uint32 QuestId = 30744, NextQuest = 30746, Berry = 81054, Bundle = 80944;
+    constexpr uint32 Pandaria = 870, Giver = 60503, Spawn = 213974;
+    auto questsSql = WorldDatabase.Query(
+#include "NativeSharedQuestChest.inc"
+    );
+    Require(questsSql && questsSql->GetRowCount() == 2, "Kota Blend and A Fair Trade must both exist");
+    auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
+    quests.resize(NextQuest + 1);
+    sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
+    do
+    {
+        auto quest = new Quest(questsSql->Fetch());
+        quests[quest->Id] = quest;
+        const_cast<QuestMap&>(sQuestDataStore->GetQuestTemplates()).emplace(quest->Id, quest);
+    } while (questsSql->NextRow());
+    for (uint32 id : {QuestId, NextQuest})
+    {
+        auto objective = WorldDatabase.PQuery("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+            "FROM quest_objectives WHERE QuestID=%u", id);
+        Require(objective && objective->GetRowCount() == 1 && objective->Fetch()[2].GetUInt8() == QUEST_OBJECTIVE_ITEM &&
+            objective->Fetch()[4].GetUInt32() == (id == QuestId ? Berry : Bundle) &&
+            objective->Fetch()[5].GetUInt32() == (id == QuestId ? 100 : 1), "Expected the original berry and bundle objectives");
+        auto addon = WorldDatabase.PQuery("SELECT ID,MaxLevel,AllowableClasses,SourceSpellID,PrevQuestID,NextQuestID,ExclusiveGroup,"
+            "RewardMailTemplateID,RewardMailDelay,RequiredSkillID,RequiredSkillPoints,RequiredMinRepFaction,RequiredMaxRepFaction,"
+            "RequiredMinRepValue,RequiredMaxRepValue,ProvidedItemCount,SpecialFlags,RewardMailTitle FROM quest_template_addon WHERE ID=%u", id);
+        Require(addon && addon->Fetch()[15].GetUInt8() == 1, "The original issued item count must be one");
+        quests[id]->LoadQuestObjective(objective->Fetch());
+        quests[id]->LoadQuestTemplateAddon(addon->Fetch());
+        quests[id]->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER);
+        if (id == NextQuest)
+        {
+            Require(addon->Fetch()[4].GetUInt32() == QuestId, "A Fair Trade must require Kota Blend");
+            quests[id]->prevQuests.push_back(QuestId);
+        }
+    }
+    Require(quests[QuestId]->HasFlag(QUEST_FLAGS_AUTOCOMPLETE) != baseline && quests[NextQuest]->IsAutoAccept(),
+        "Remote turn-in or next quest flags differ from the selected control");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=213974");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN (30744,30746)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadCreatures();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    auto& table = LootTemplates_Gameobject.*Access(LootTableNameTag{});
+    auto const original = table;
+    table += " WHERE Entry=41595";
+    auto const loaded = (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
+    table = original;
+    Require(loaded == 1, "The two original berry objects must share the berry loot entry");
+
+    auto start = sObjectMgr->GetCreatureData(Spawn);
+    Require(start && start->id == Giver && start->mapid == Pandaria, "Uncle Keenbean's original placement is missing");
+    Map map(Pandaria, 300, 0, DIFFICULTY_NONE);
+    auto session = new WorldSession(0, "Kota Blend native probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    LootPlayer player(session, map, QuestId, {start->posX, start->posY, start->posZ, start->orientation});
+    player.SetRace(RACE_HUMAN);
+    player.setFactionForRace(RACE_HUMAN);
+    player.SetLevel(85);
+    player.InitDisplayIds();
+    player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+    player.GetReputationMgr().LoadFromDB({});
+    auto giver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Pandaria, Giver, Spawn));
+    Require(giver && giver->hasQuest(QuestId) && !giver->hasInvolvedQuest(QuestId), "Kota Blend must only start with Uncle Keenbean");
+    WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    accept.QuestID = QuestId;
+    accept.QuestGiverGUID = giver->GetGUID();
+    session->HandleQuestGiverAcceptQuest(accept);
+    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE && player.GetItemCount(Berry) == 1 && !player.HasItemCount(Bundle),
+        "Uncle Keenbean must provide one berry at acceptance");
+    WorldPackets::Quest::QuestGiverCompleteQuest complete{WorldPacket(CMSG_QUEST_GIVER_COMPLETE_QUEST)};
+    complete.QuestID = QuestId;
+    complete.FromScript = true;
+    complete.QuestGiverGUID = player.GetGUID();
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = QuestId;
+    reward.QuestGiverGUID = player.GetGUID();
+    session->HandleQuestgiverCompleteQuest(complete);
+    session->HandleQuestGiverChooseReward(reward);
+    Require(!player.GetQuestRewardStatus(QuestId) && !player.HasItemCount(Bundle), "The remote packet rewarded an incomplete quest");
+
+    auto placements = WorldDatabase.Query("SELECT guid,id,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3 "
+        "FROM (SELECT g.*,ROW_NUMBER() OVER(PARTITION BY id ORDER BY guid) AS occurrence FROM gameobject g "
+        "WHERE id IN (211454,211480) AND map=870 AND phaseMask=1) placements ORDER BY occurrence,id");
+    Require(bool(placements), "The original berry bushes and piles are missing");
+    std::set<uint32> opened;
+    do
+    {
+        PlacedObject node(map, placements->Fetch());
+        auto info = node.GetGOInfo();
+        Require(info && info->GetLootId() == 41595, "The placed berry source did not use the original loot key");
+        Relocate(player, node);
+        Require(player.CastSpell(&node, OpenSpell(info->GetLockId()), false) == SPELL_CAST_OK, "The original berry source did not open");
+        Tick(player, 6000);
+        if (player.GetLootGUID() != node.GetGUID())
+            continue;
+        WorldPackets::Loot::LootResponse response;
+        node.loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+        for (auto const& item : response.Items)
+        {
+            Require(item.Loot.ItemID == Berry && item.Quantity >= 6 && item.Quantity <= 12, "Actual berry source yielded unexpected loot");
+            WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+            take.Loot.push_back({node.loot.GetGUID(), item.LootListID});
+            session->HandleAutostoreLootItemOpcode(take);
+            opened.insert(node.GetEntry());
+        }
+        WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+        close.Unit = node.GetGUID();
+        session->HandleLootRelease(close);
+    } while (player.GetItemCount(Berry) < 100 && placements->NextRow());
+    uint32 const before = player.GetItemCount(Berry);
+    Require(opened.size() == 2 && before >= 100 && player.GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE,
+        "The native loot path must collect 100 berries from the original bush and pile");
+    session->HandleQuestgiverCompleteQuest(complete);
+    session->HandleQuestGiverChooseReward(reward);
+    if (baseline)
+    {
+        Require(!player.GetQuestRewardStatus(QuestId) && player.GetItemCount(Berry) == before && !player.HasItemCount(Bundle),
+            "The absent remote turn-in flag must reproduce the incomplete handoff");
+        std::cout << "EXPECTED_BROKEN 30744 remains complete after the native remote turn-in request\n";
+        return;
+    }
+    Require(player.GetQuestRewardStatus(QuestId) && player.GetItemCount(Berry) == before - 100,
+        "Native remote reward must consume 100 berries and record completion");
+    bool const exploration = quests[NextQuest]->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT);
+    Require(player.GetQuestStatus(NextQuest) == (exploration ? QUEST_STATUS_INCOMPLETE : QUEST_STATUS_COMPLETE) && player.GetItemCount(Bundle) == 1,
+        "A Fair Trade must start with its bundle and the configured progression requirement");
+    session->HandleQuestGiverChooseReward(reward);
+    Require(player.GetItemCount(Bundle) == 1 && player.GetItemCount(Berry) == before - 100, "Duplicate remote request changed the reward");
+    std::cout << "PASS 30744 original berry loot, remote reward and native A Fair Trade handoff\n";
+}
+
 void Check(Collection const& collection, bool originalPlantLoot)
 {
     auto spawn = sObjectMgr->GetCreatureData(collection.StartSpawn);
@@ -1217,6 +1355,8 @@ int main(int argc, char** argv)
             CheckTasteForEggs(sConfigMgr->GetBoolDefault("NativeSharedQuestChest.TasteForEggsBaseline", false));
         else if (sConfigMgr->GetBoolDefault("NativeSharedQuestChest.PandariaGathering", false))
             CheckPandariaGathering(sConfigMgr->GetBoolDefault("NativeSharedQuestChest.PandariaGatheringBaseline", false));
+        else if (sConfigMgr->GetBoolDefault("NativeSharedQuestChest.KotaBlend", false))
+            CheckKotaBlend(sConfigMgr->GetBoolDefault("NativeSharedQuestChest.KotaBlendBaseline", false));
         else
         {
             LoadInputs();
