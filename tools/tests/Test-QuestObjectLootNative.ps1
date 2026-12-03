@@ -1164,7 +1164,7 @@ if($LashtailRituals){
  $probeSource = "$PSScriptRoot/LashtailRitualsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeLashtailRituals.inc",$query+' " WHERE ID IN(26351,26359,26360,26362,26386,26772,26773,26774,26775,26776) ORDER BY ID"')
 }
-$sharedQuestChestIds = '9441,9442,9447,11208,11716,11717,12510,12514,24941,25504,25505,25515,25516,25532,25533,25767,26061,26062,26067,26934,26978,27188,27189,27190,27348,27413,28325'
+$sharedQuestChestIds = '9441,9442,9447,11208,11716,11717,12510,12514,24941,25504,25505,25515,25516,25532,25533,25767,26061,26062,26067,26934,26978,27188,27189,27190,27348,27413,28325,29756'
 if($SharedQuestChests){
  $probeSource = "$PSScriptRoot/SharedQuestChestNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+(' " WHERE ID IN({0}) ORDER BY ID"' -f $sharedQuestChestIds))
