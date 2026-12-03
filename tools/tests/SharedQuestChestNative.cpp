@@ -10,6 +10,7 @@
 namespace
 {
 constexpr uint32 MotivationQuest = 30466;
+constexpr uint32 HistoryQuest = 13034, HistoryPrerequisite = 13426;
 
 struct Collection
 {
@@ -68,7 +69,7 @@ void LoadInputs()
     auto rows = WorldDatabase.Query(
 #include "NativeSharedQuestChest.inc"
     );
-    Require(rows && rows->GetRowCount() == 29, "The original collection quests and their adjacent steps are required");
+    Require(rows && rows->GetRowCount() == 31, "The original collection quests and their adjacent steps are required");
     auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
     quests.resize(MotivationQuest + 1);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
@@ -129,14 +130,23 @@ void LoadInputs()
     quests[MotivationQuest]->LoadQuestTemplateAddon(motivationAddon->Fetch());
     quests[MotivationQuest]->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER | QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
 
+    auto history = WorldDatabase.Query("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+        "FROM quest_objectives WHERE QuestID=13034 ORDER BY StorageIndex");
+    Require(history && history->GetRowCount() == 3, "The Witness and the Hero must require the three original scrolls");
+    do { quests[HistoryQuest]->LoadQuestObjective(history->Fetch()); } while (history->NextRow());
+    auto historyPrior = WorldDatabase.Query("SELECT PrevQuestID FROM quest_template_addon WHERE ID=13034");
+    Require(historyPrior && historyPrior->Fetch()[0].GetUInt32() == HistoryPrerequisite, "The quest must follow Xarantaur's original introduction");
+    quests[HistoryQuest]->prevQuests.push_back(historyPrior->Fetch()[0].GetInt32());
+    quests[HistoryQuest]->SetSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
+
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
-        "WHERE guid IN(13386,74429,55238,91581,91351,92635,136177,140228,140314,142513,143398,130315,150491,150518,254650,372223) UNION ALL "
+        "WHERE guid IN(13386,74429,55238,56687,91581,91351,92635,136177,140228,140314,142513,143398,130315,150491,150518,254650,372223) UNION ALL "
         "SELECT * FROM legion_world.creature WHERE id=59296 AND map=870 AND phaseMask=1 UNION ALL "
         "SELECT * FROM legion_world.creature WHERE id=1815 AND map=0 AND zoneId=28 AND phaseMask=1");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE quest=24941");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(9442,9447,11208,11716,11717,12514,24941,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325,29756,30466)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(9442,11208,11716,12514,25515,25516,25767,26062,26934,27189,27348,27413,28325,29756,30466)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(9442,9447,11208,11716,11717,12514,13034,24941,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325,29756,30466)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(9442,11208,11716,12514,13034,25515,25516,25767,26062,26934,27189,27348,27413,28325,29756,30466)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid IN(1815,59296,59740)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId IN(13,17) AND SourceEntry=113949");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(59296,59740)");
@@ -662,6 +672,63 @@ void CheckSufficientMotivation()
         "Nazgrim must reward the quest and preserve the original retained bucket");
     std::cout << "PASS original barrel, carried bucket use on ten Lazy Hozen and Nazgrim's native reward\n";
 }
+
+void CheckHistoryScrolls()
+{
+    constexpr uint32 Northrend = 571, Xarantaur = 30381, Spawn = 56687;
+    auto location = sObjectMgr->GetCreatureData(Spawn);
+    Require(location && location->id == Xarantaur && location->mapid == Northrend, "Missing Xarantaur's original Storm Peaks placement");
+    Map map(Northrend, 300, 0, DIFFICULTY_NONE);
+    auto session = new WorldSession(0, "History scroll native probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    LootPlayer player(session, map, HistoryQuest, {location->posX, location->posY, location->posZ, location->orientation});
+    player.SetRace(RACE_ORC);
+    player.setFactionForRace(RACE_ORC);
+    player.SetLevel(80);
+    player.InitDisplayIds();
+    player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+    player.GetReputationMgr().LoadFromDB({});
+    auto giver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Northrend, Xarantaur, Spawn));
+    Require(giver && giver->hasQuest(HistoryQuest) && giver->hasInvolvedQuest(HistoryQuest), "Xarantaur must offer and receive The Witness and the Hero");
+
+    WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    accept.QuestID = HistoryQuest;
+    accept.QuestGiverGUID = giver->GetGUID();
+    session->HandleQuestGiverAcceptQuest(accept);
+    Require(player.GetQuestStatus(HistoryQuest) == QUEST_STATUS_NONE, "The actual accept packet must enforce the introduction");
+    player.SetRewardedQuest(HistoryPrerequisite);
+    session->HandleQuestGiverAcceptQuest(accept);
+    Require(player.GetQuestStatus(HistoryQuest) == QUEST_STATUS_INCOMPLETE, "The actual accept packet did not start the history quest");
+
+    auto scrolls = WorldDatabase.Query("SELECT guid,id,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3 "
+        "FROM gameobject WHERE map=571 AND guid IN(26224,26241,26279) ORDER BY id");
+    Require(scrolls && scrolls->GetRowCount() == 3, "All three original Storm Peaks scroll placements are required");
+    auto quest = sQuestDataStore->GetQuestTemplate(HistoryQuest);
+    do
+    {
+        auto row = scrolls->Fetch();
+        uint32 const entry = row[1].GetUInt32();
+        PlacedObject scroll(map, row);
+        auto data = scroll.GetGOInfo();
+        Require(data->type == GAMEOBJECT_TYPE_GOOBER && data->goober.questID == HistoryQuest && data->goober.pageID &&
+            data->GetLockId() == 1691 && scroll.ActivateToQuest(&player), "An original quest scroll lacks its activation or page");
+        Require(!player.CanRewardQuest(quest, false), "The history quest must require each of the three scrolls");
+        Relocate(player, scroll);
+        Require(player.CastSpell(&scroll, OpenSpell(data->GetLockId()), false) == SPELL_CAST_OK, "The original scroll lock must open");
+        Tick(player, 6000);
+        Require(player.GetQuestObjectiveData(HistoryQuest, entry) == 1, "The original scroll did not grant its own object credit");
+    } while (scrolls->NextRow());
+
+    Relocate(player, *giver);
+    Require(player.CanRewardQuest(quest, false), "All three scrolls must permit Xarantaur's reward");
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = HistoryQuest;
+    reward.QuestGiverGUID = giver->GetGUID();
+    if (quest->m_rewChoiceItemsCount)
+        reward.ItemChoiceID = quest->RewardChoiceItemId[0];
+    session->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(HistoryQuest), "The native Xarantaur reward did not record quest completion");
+    std::cout << "PASS Xarantaur introduction gate, all three original scrolls and native reward\n";
+}
 }
 
 int main(int argc, char** argv)
@@ -696,6 +763,7 @@ int main(int argc, char** argv)
         {
             CheckPlagueTangle();
             CheckSufficientMotivation();
+            CheckHistoryScrolls();
         }
         CharacterDatabase.Close();
         LoginDatabase.Close();
