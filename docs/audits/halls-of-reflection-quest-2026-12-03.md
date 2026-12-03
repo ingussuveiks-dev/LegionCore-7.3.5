@@ -15,7 +15,7 @@ Regresijā pārbaudīta arī ieeja pirms General nāves, iziešanas trigera pake
 
 Sākotnējie pretpiemēri ir saglabāti. Divi starppārbaudes izņēmumi bija testa infrastruktūrā. Vienā spēlētājs atsaucās uz jau iznīcinātu testa instanci, otrā nepareizais pamata kartes tips ielādēja instances NPC. Izolētās MariaDB brīdinājumi par pārtrauktiem savienojumiem precīzi sakrita ar šiem diviem izņēmumiem. Pēdējā visu četru variantu pārbaude beidzās ar izejas kodu 0, tukšu stderr un bez jaunām avārijām, DB kļūdām vai servera brīdinājumiem.
 
-Tests sāk Halls of Reflection daļu pie Frostworn General. Tas izmanto kontrolētu spēlētāju pārvietošanu un vietējo servera kaujas kodu. Agrākie Falric un Marwyn viļņi un pilna 7.3.5 klienta vizuālā gaita ir atsevišķa pārbaude.
+Sākotnējais tests sāka Halls of Reflection daļu pie Frostworn General. Turpinājuma pārbaude aptvēra arī ievadu, Falric un Marwyn viļņus un pāreju uz General. [Halls of Reflection pilnās servera ķēdes audits](halls-of-reflection-gauntlet-2026-12-03.md)
 
 ## Release un diagnostika
 

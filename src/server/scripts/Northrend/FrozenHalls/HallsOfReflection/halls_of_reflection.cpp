@@ -313,25 +313,21 @@ class npc_jaina_or_sylvanas_hor : public CreatureScript
         InstanceScript* _instance;
         ObjectGuid _utherGUID;
         ObjectGuid _lichkingGUID;
+        bool _introChoiceOpen = false;
 
         EventMap _events;
 
         void sGossipSelect(Player* player, uint32 /*sender*/, uint32 action) override
         {
+            if (!_introChoiceOpen || action > 1 || !player->IsAlive() ||
+                _instance->GetData(DATA_INTRO_EVENT) != IN_PROGRESS)
+                return;
+
+            _introChoiceOpen = false;
             player->PlayerTalkClass->ClearMenus();
-            switch (action)
-            {
-                case 0:
-                    player->CLOSE_GOSSIP_MENU();
-                    _events.ScheduleEvent(EVENT_START_INTRO, 1000);
-                    me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP|UNIT_NPC_FLAG_QUESTGIVER);
-                    break;
-                case 1:
-                    player->CLOSE_GOSSIP_MENU();
-                    _events.ScheduleEvent(EVENT_SKIP_INTRO, 1000);
-                    me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP|UNIT_NPC_FLAG_QUESTGIVER);
-                    break;
-            }
+            player->CLOSE_GOSSIP_MENU();
+            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+            _events.ScheduleEvent(action == 0 ? EVENT_START_INTRO : EVENT_SKIP_INTRO, 1000);
         }
 
         void Reset() override
@@ -340,6 +336,7 @@ class npc_jaina_or_sylvanas_hor : public CreatureScript
 
             _utherGUID.Clear();
             _lichkingGUID.Clear();
+            _introChoiceOpen = false;
 
             me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP|UNIT_NPC_FLAG_QUESTGIVER);
             me->SetStandState(UNIT_STAND_STATE_STAND);
@@ -369,6 +366,7 @@ class npc_jaina_or_sylvanas_hor : public CreatureScript
                         Talk(SAY_JAINA_INTRO_2);
                     else
                         Talk(SAY_SYLVANAS_INTRO_2);
+                    _introChoiceOpen = true;
                     me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP|UNIT_NPC_FLAG_QUESTGIVER);
                     break;
                 case EVENT_START_INTRO:
@@ -1327,7 +1325,7 @@ struct npc_gauntlet_trash : public ScriptedAI
 protected:
     EventMap _events;
     InstanceScript* _instance;
-    uint32 InternalWaveId;
+    uint32 InternalWaveId = 8;
 };
 
 class npc_ghostly_priest : public CreatureScript
@@ -1845,11 +1843,11 @@ class at_hor_intro_start : public AreaTriggerScript
 public:
     at_hor_intro_start() : AreaTriggerScript("at_hor_intro_start") {}
 
-    bool OnTrigger(Player* player, const AreaTriggerEntry* /*at*/, bool /*enter*/) override
+    bool OnTrigger(Player* player, const AreaTriggerEntry* /*at*/, bool enter) override
     {
         InstanceScript* _instance = player->GetInstanceScript();
 
-        if (player->isGameMaster())
+        if (!_instance || !enter || !player->IsAlive() || player->isGameMaster())
             return true;
 
         if (_instance->GetData(DATA_INTRO_EVENT) == NOT_STARTED)
@@ -1864,11 +1862,11 @@ class at_hor_waves_restarter : public AreaTriggerScript
 public:
     at_hor_waves_restarter() : AreaTriggerScript("at_hor_waves_restarter") {}
 
-    bool OnTrigger(Player* player, const AreaTriggerEntry* /*at*/, bool /*enter*/) override
+    bool OnTrigger(Player* player, const AreaTriggerEntry* /*at*/, bool enter) override
     {
         InstanceScript* _instance = player->GetInstanceScript();
 
-        if (player->isGameMaster())
+        if (!_instance || !enter || !player->IsAlive() || player->isGameMaster())
             return true;
 
         if (_instance->GetData(DATA_WAVE_COUNT))
@@ -1878,11 +1876,12 @@ public:
         {
             _instance->ProcessEvent(0, EVENT_SPAWN_WAVES);
 
-            if (Creature* falric = player->GetCreature(*player, _instance->GetGuidData(DATA_FALRIC_EVENT)))
-            {
-                falric->CastSpell(falric, SPELL_BOSS_SPAWN_AURA, true);
-                falric->SetVisible(true);
-            }
+            if (_instance->GetBossState(DATA_FALRIC_EVENT) != DONE)
+                if (Creature* falric = player->GetCreature(*player, _instance->GetGuidData(DATA_FALRIC_EVENT)))
+                {
+                    falric->CastSpell(falric, SPELL_BOSS_SPAWN_AURA, true);
+                    falric->SetVisible(true);
+                }
             if (Creature* marwyn = player->GetCreature(*player, _instance->GetGuidData(DATA_MARWYN_EVENT)))
             {
                 marwyn->CastSpell(marwyn, SPELL_BOSS_SPAWN_AURA, true);

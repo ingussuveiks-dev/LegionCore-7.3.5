@@ -137,7 +137,7 @@ enum InstanceEvents
 // handled the summonList and the notification events to/from the InstanceScript
 struct boss_horAI : ScriptedAI
 {
-    boss_horAI(Creature* creature) : ScriptedAI(creature), summons(creature)
+    boss_horAI(Creature* creature, uint32 encounter) : ScriptedAI(creature), summons(creature), _encounter(encounter)
     {
         instance = me->GetInstanceScript();
     }
@@ -145,6 +145,7 @@ struct boss_horAI : ScriptedAI
     InstanceScript* instance;
     EventMap events;
     SummonList summons;
+    uint32 const _encounter;
 
     void Reset() override
     {
@@ -152,8 +153,12 @@ struct boss_horAI : ScriptedAI
         me->SetVisible(false);
         me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC|UNIT_FLAG_IMMUNE_TO_NPC);
         me->SetReactState(REACT_PASSIVE);
-        if (instance && instance->GetData(DATA_WAVE_COUNT) != NOT_STARTED)
+        if (!instance || instance->GetBossState(_encounter) == DONE)
+            return;
+
+        if (instance->GetData(DATA_WAVE_COUNT) != NOT_STARTED)
             instance->ProcessEvent(0, EVENT_DO_WIPE);
+        instance->SetBossState(_encounter, NOT_STARTED);
     }
 
     void DoAction(int32 const actionID) override

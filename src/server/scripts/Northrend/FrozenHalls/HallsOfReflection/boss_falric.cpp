@@ -57,7 +57,7 @@ public:
 
     struct boss_falricAI : public boss_horAI
     {
-        boss_falricAI(Creature* creature) : boss_horAI(creature) {}
+        boss_falricAI(Creature* creature) : boss_horAI(creature, DATA_FALRIC_EVENT) {}
 
         uint8 uiHopelessnessCount;
 
@@ -66,9 +66,6 @@ public:
             boss_horAI::Reset();
 
             uiHopelessnessCount = 0;
-
-            if (instance)
-                instance->SetBossState(DATA_FALRIC_EVENT, NOT_STARTED);
         }
 
         void EnterCombat(Unit* /*who*/) override

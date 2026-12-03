@@ -56,15 +56,7 @@ public:
 
     struct boss_marwynAI : public boss_horAI
     {
-        boss_marwynAI(Creature* creature) : boss_horAI(creature) {}
-
-        void Reset() override
-        {
-            boss_horAI::Reset();
-
-            if (instance)
-                instance->SetBossState(DATA_MARWYN_EVENT, NOT_STARTED);
-        }
+        boss_marwynAI(Creature* creature) : boss_horAI(creature, DATA_MARWYN_EVENT) {}
 
         void EnterCombat(Unit* /*who*/) override
         {

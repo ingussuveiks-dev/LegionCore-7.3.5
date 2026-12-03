@@ -18,9 +18,12 @@
 #include "ScriptMgr.h"
 #include "Packets/WorldStatePackets.h"
 #include "InstanceScript.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "WorldPacket.h"
 #include "halls_of_reflection.h"
+#include <array>
+#include <optional>
 
 Position const JainaSpawnPos                = {5236.659f, 1929.894f, 707.7781f, 0.8726646f}; // Jaina Spawn Position
 Position const SylvanasSpawnPos             = {5236.667f, 1929.906f, 707.7781f, 0.8377581f}; // Sylvanas Spawn Position
@@ -92,6 +95,7 @@ public:
             _arthasDoorGUID.Clear();
             _teamInInstance = 0;
             _waveCount = 0;
+            _activeTrashWave.reset();
             _introEvent = NOT_STARTED;
             _frostwornGeneral = NOT_STARTED;
             _escapeevent = NOT_STARTED;
@@ -110,6 +114,23 @@ public:
             if (_teamInInstance == ALLIANCE)
                 return instance->SummonCreature(NPC_JAINA_PART2, finished ? HallsEscapeFinish : JainaSpawnPos2);
             return instance->SummonCreature(NPC_SYLVANAS_PART2, finished ? HallsEscapeFinish : SylvanasSpawnPos2);
+        }
+
+        void LoadGauntletActors()
+        {
+            for (uint32 spawn : {245904, 245905})
+                if (CreatureData const* data = sObjectMgr->GetCreatureData(spawn))
+                    instance->LoadGrid(data->posX, data->posY);
+        }
+
+        void UpdateGeneralAvailability(Creature& general)
+        {
+            bool const available = GetBossState(DATA_MARWYN_EVENT) == DONE && _frostwornGeneral != DONE;
+            general.SetVisible(available);
+            if (available)
+                general.RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+            else
+                general.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
         }
 
         void OnCreatureCreate(Creature* creature) override
@@ -136,9 +157,7 @@ public:
                     break;
                 case NPC_FROSTWORN_GENERAL:
                     _frostwornGeneralGUID = creature->GetGUID();
-                    if (GetBossState(DATA_MARWYN_EVENT) == DONE)
-                        if (Creature* general = instance->GetCreature(_frostwornGeneralGUID))
-                            general->SetPhaseMask(1, true);
+                    UpdateGeneralAvailability(*creature);
                     break;
                 case NPC_JAINA_PART2:
                 case NPC_SYLVANAS_PART2:
@@ -162,8 +181,9 @@ public:
                 case NPC_WAVE_PRIEST:
                 case NPC_WAVE_MAGE:
                 {
-                    uint32 internalWaveId = creature->AI()->GetData(0);
-                    waveGuidList[internalWaveId].erase(creature->GetGUID());
+                    uint32 const wave = creature->AI()->GetData(0);
+                    if (wave < waveGuidList.size() && waveGuidList[wave].erase(creature->GetGUID()) && _waveCount)
+                        ProcessEvent(nullptr, EVENT_DO_WIPE);
                     break;
                 }
             }
@@ -222,7 +242,7 @@ public:
             switch (type)
             {
                 case DATA_FALRIC_EVENT:
-                    if (state == DONE)
+                    if (state == DONE && _waveCount == 5)
                     {
                         ++_waveCount;
                         events.ScheduleEvent(EVENT_NEXT_WAVE, 60000);
@@ -231,11 +251,14 @@ public:
                 case DATA_MARWYN_EVENT:
                     if (state == DONE)
                     {
+                        _waveCount = 0;
+                        _activeTrashWave.reset();
+                        events.Reset();
                         HandleGameObject(_entranceDoorGUID, true);
                         HandleGameObject(_frostwornDoorGUID, true);
                         DoUpdateWorldState(WorldStates::WORLD_STATE_HOR_WAVES_ENABLED, 0);
                         if (Creature* general = instance->GetCreature(_frostwornGeneralGUID))
-                            general->SetPhaseMask(1, true);
+                            UpdateGeneralAvailability(*general);
                     }
                     break;
                 case DATA_LICHKING_EVENT:
@@ -264,6 +287,7 @@ public:
                     {
                         if (!_introEvent)
                         {
+                            LoadGauntletActors();
                             if (_teamInInstance == ALLIANCE)
                                 instance->SummonCreature(NPC_JAINA_PART1, JainaSpawnPos);
                             else
@@ -277,6 +301,8 @@ public:
                         ProcessEvent(NULL, EVENT_DO_WIPE);
                     break;
                 case DATA_FROSWORN_EVENT:
+                    if (data != NOT_STARTED && GetBossState(DATA_MARWYN_EVENT) != DONE)
+                        return;
                     if (data == DONE)
                     {
                         HandleGameObject(_arthasDoorGUID, true);
@@ -328,18 +354,10 @@ public:
                 case NPC_WAVE_PRIEST:
                 case NPC_WAVE_MAGE:
                 {
-                    uint32 deadNpcs = 0;
-                    uint32 waveId = creature->AI()->GetData(0);
-                    for (GuidSet::const_iterator itr = waveGuidList[waveId].begin(); itr != waveGuidList[waveId].end(); ++itr)
+                    uint32 const wave = creature->AI()->GetData(0);
+                    if (_activeTrashWave == wave && waveGuidList[wave].erase(creature->GetGUID()) && waveGuidList[wave].empty())
                     {
-                        Creature* npc = instance->GetCreature(*itr);
-                        if (!npc || !npc->IsAlive())
-                            ++deadNpcs;
-                    }
-                    // because the current npc returns IsAlive when OnUnitDeath happens
-                    // we check if the number of dead npcs is equal to the list-1
-                    if (deadNpcs == waveGuidList[waveId].size() - 1)
-                    {
+                        _activeTrashWave.reset();
                         ++_waveCount;
                         events.ScheduleEvent(EVENT_NEXT_WAVE, 3000);
                     }
@@ -369,12 +387,16 @@ public:
             {
                 // spawning all wave npcs at once
                 case EVENT_SPAWN_WAVES:
-                    _waveCount = 1;
+                    if (_waveCount || GetBossState(DATA_MARWYN_EVENT) == DONE)
+                        break;
+
+                    LoadGauntletActors();
+                    _waveCount = GetBossState(DATA_FALRIC_EVENT) == DONE ? 6 : 1;
                     DoUpdateWorldState(WorldStates::WORLD_STATE_HOR_WAVES_ENABLED, 1);
                     DoUpdateWorldState(WorldStates::WORLD_STATE_HOR_WAVE_COUNT, _waveCount);
                     {
                         std::list<uint32> possibilityList, tempList;
-                        uint32 posIndex = 0;
+                        size_t posIndex = 0;
 
                         possibilityList.push_back(NPC_WAVE_MERCENARY);
                         possibilityList.push_back(NPC_WAVE_FOOTMAN);
@@ -387,38 +409,55 @@ public:
                         {
                             tempList = possibilityList;
 
-                            ObjectGuid bossGuid = i <= 3 ? _falricGUID : _marwynGUID;
-
                             if (!i)
                                 Trinity::Containers::RandomResizeList(tempList, 3);
                             else if (i < 6 && i != 3)
                                 Trinity::Containers::RandomResizeList(tempList, 4);
 
-                            for (std::list<uint32>::const_iterator itr = tempList.begin(); itr != tempList.end(); ++itr)
+                            if (_waveCount == 6 && i < 4)
                             {
-                                if (Creature* boss = instance->GetCreature(bossGuid))
-                                {
-                                    if (Creature* temp = boss->SummonCreature(*itr, SpawnPos[posIndex], TEMPSUMMON_DEAD_DESPAWN))
-                                    {
-                                        temp->AI()->SetData(0, i);
-                                        waveGuidList[i].insert(temp->GetGUID());
-                                    }
-                                }
+                                posIndex += tempList.size();
+                                continue;
+                            }
 
+                            Creature* boss = instance->GetCreature(i < 4 ? _falricGUID : _marwynGUID);
+                            for (uint32 entry : tempList)
+                            {
+                                Creature* temp = boss ? boss->SummonCreature(entry, SpawnPos[posIndex], TEMPSUMMON_DEAD_DESPAWN) : nullptr;
+                                if (!temp)
+                                    break;
+
+                                temp->AI()->SetData(0, i);
+                                waveGuidList[i].insert(temp->GetGUID());
                                 ++posIndex;
+                            }
+                            if (waveGuidList[i].size() != tempList.size())
+                            {
+                                TC_LOG_WARN("scripts", "Halls of Reflection could not publish the gauntlet wave %u (instance %u)", i + 1, instance->GetInstanceId());
+                                ProcessEvent(nullptr, EVENT_DO_WIPE);
+                                return;
                             }
                         }
                     }
                     events.ScheduleEvent(EVENT_NEXT_WAVE, 5000);
                     break;
                 case EVENT_ADD_WAVE:
+                    if (!_waveCount || _waveCount > 10)
+                        break;
+
                     DoUpdateWorldState(WorldStates::WORLD_STATE_HOR_WAVES_ENABLED, 1);
                     DoUpdateWorldState(WorldStates::WORLD_STATE_HOR_WAVE_COUNT, _waveCount);
                     HandleGameObject(_entranceDoorGUID, false);
 
                     if (_waveCount % 5)
                     {
-                        uint32 internalWaveId = _waveCount - ((_waveCount < 5) ? 1 : 2);
+                        uint32 const internalWaveId = _waveCount - ((_waveCount < 5) ? 1 : 2);
+                        if (waveGuidList[internalWaveId].empty())
+                        {
+                            ProcessEvent(nullptr, EVENT_DO_WIPE);
+                            break;
+                        }
+                        _activeTrashWave = internalWaveId;
                         for (GuidSet::const_iterator itr = waveGuidList[internalWaveId].begin(); itr != waveGuidList[internalWaveId].end(); ++itr)
                         {
                             if (Creature* temp = instance->GetCreature(*itr))
@@ -446,6 +485,7 @@ public:
                     break;
                 case EVENT_DO_WIPE:
                     _waveCount = 0;
+                    _activeTrashWave.reset();
                     events.Reset();
                     DoUpdateWorldState(WorldStates::WORLD_STATE_HOR_WAVES_ENABLED, 1);
                     DoUpdateWorldState(WorldStates::WORLD_STATE_HOR_WAVE_COUNT, _waveCount);
@@ -574,7 +614,8 @@ public:
 
         EventMap events;
 
-        GuidSet waveGuidList[8];
+        std::optional<uint32> _activeTrashWave;
+        std::array<GuidSet, 8> waveGuidList;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override
