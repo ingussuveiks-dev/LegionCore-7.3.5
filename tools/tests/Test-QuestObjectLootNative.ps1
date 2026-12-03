@@ -89,7 +89,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BadlandsRhea,[switch]$BadlandsRheaBaseline,
       [switch]$DarkIronRations,[switch]$DarkIronRationsBaseline,
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
-      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,
+      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -185,6 +185,7 @@ if($BlackrockWeapons -and $BlackrockWeaponsBaseline){throw 'Select original or r
 if($DungeonSupplyQuests){++$scopedProbes}
 if($DynamicQuestReceivers){++$scopedProbes}
 if($HallsOfReflectionQuest){++$scopedProbes}
+if($AtieshLegacyQuest){++$scopedProbes}
 if($PlaguewoodTarenar){++$scopedProbes}
 if($TheramoreCourt){++$scopedProbes}
 if($PlaguewoodRescue){++$scopedProbes}
@@ -1063,8 +1064,10 @@ if($BlackrockWeapons -or $BlackrockWeaponsBaseline){
  [IO.File]::WriteAllText("$out/NativeBlackrockWeapons.inc",$query+' " WHERE ID IN(28268,28302,28303,28405,28466,28473) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
-if($DynamicQuestReceivers -or $HallsOfReflectionQuest){
- $probeSource = if($HallsOfReflectionQuest){"$PSScriptRoot/HallsOfReflectionQuestNative.cpp"}else{"$PSScriptRoot/DynamicQuestReceiversNative.cpp"}
+if($DynamicQuestReceivers -or $HallsOfReflectionQuest -or $AtieshLegacyQuest){
+ $probeSource = if($HallsOfReflectionQuest){"$PSScriptRoot/HallsOfReflectionQuestNative.cpp"}
+                elseif($AtieshLegacyQuest){"$PSScriptRoot/AtieshLegacyQuestNative.cpp"}
+                else{"$PSScriptRoot/DynamicQuestReceiversNative.cpp"}
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
