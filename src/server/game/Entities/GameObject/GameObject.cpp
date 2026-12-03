@@ -71,6 +71,13 @@ bool IsQuestGrainSack(GameObject const& object)
         (object.GetEntry() == 210001 || object.GetEntry() == 251422 || object.GetEntry() == 251424);
 }
 
+bool IsImperialLotus(GameObject const& object)
+{
+    // Both Herbal Remedies and Lotus Tea gather the same leaf from this node.
+    return object.GetEntry() == 210209 && object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE &&
+        object.GetMapId() == 870 && object.GetZoneId() == 6134 && object.GetDBTableGUIDLow();
+}
+
 uint32 GetRequiredLootQuest(GameObject const& object)
 {
     if (object.GetEntry() == 209058 && object.GetMapId() == 1 && object.GetZoneId() == 1637)
@@ -106,6 +113,21 @@ uint32 GetRequiredLootQuest(GameObject const& object)
             return 12514; // Muddlecap Fungus in Zul'Drak.
         if (object.GetEntry() == 209825 && object.GetMapId() == 870 && object.GetZoneId() == 5785)
             return 29756; // Tidemist Cap in the Jade Forest.
+        if (object.GetMapId() == 870)
+        {
+            uint32 const entry = object.GetEntry();
+            uint32 const zone = object.GetZoneId();
+            if (zone == 5805 && entry == 209987)
+                return 29581; // Dreamleaf Bush in the Valley of the Four Winds.
+            if (zone == 5805 && entry == 211025)
+                return 30479; // Goldenfire Orchid in the Valley of the Four Winds.
+            if (zone == 5842 && (entry == 211517 || entry == 211518))
+                return 30790; // Both Snarlvine models.
+            if (zone == 5841 && entry == 211684)
+                return 30943; // Volatile Blooms in Kun-Lai Summit.
+            if (zone == 6138 && entry == 212902)
+                return 31086; // Solidified Amber in the Dread Wastes.
+        }
     }
     if (object.GetEntry() == 205060 && object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && object.GetMapId() == 0 &&
         object.GetZoneId() == 28 && object.GetSpellId() == 83105)
@@ -115,7 +137,7 @@ uint32 GetRequiredLootQuest(GameObject const& object)
 
 bool IsQuestLootChest(GameObject const& object)
 {
-    return IsQuestGrainSack(object) || GetRequiredLootQuest(object) != 0;
+    return IsQuestGrainSack(object) || IsImperialLotus(object) || GetRequiredLootQuest(object) != 0;
 }
 
 bool IsAridenCampObject(GameObject const* object)
@@ -1971,7 +1993,7 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
 bool QuestLootChest::IsUnavailable(GameObject const& object, Player* player)
 {
     uint32 quest = GetRequiredLootQuest(object);
-    if (!quest && !IsQuestGrainSack(object))
+    if (!quest && !IsQuestGrainSack(object) && !IsImperialLotus(object))
         return false;
 
     return !player || (quest && player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE) ||

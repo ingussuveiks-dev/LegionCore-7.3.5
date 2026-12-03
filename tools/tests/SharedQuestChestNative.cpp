@@ -3,6 +3,7 @@
 #include "CreatureTextMgr.h"
 #include "GameObjectModel.h"
 #include "QuestPackets.h"
+#include "QuestLootChest.h"
 #include "SmartAI.h"
 #include "SmartScriptMgr.h"
 #include "SpellPackets.h"
@@ -259,6 +260,27 @@ void Relocate(LootPlayer& player, WorldObject const& object)
     player.GetMap()->PlayerRelocation(&player, object.GetPositionX(), object.GetPositionY(), object.GetPositionZ(), object.GetOrientation());
 }
 
+void ChooseCollectionReward(LootPlayer& player, WorldSession& session, WorldObject const& receiver, Quest const& quest)
+{
+    Relocate(player, receiver);
+    WorldPackets::Quest::QuestGiverChooseReward packet{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    packet.QuestID = quest.GetQuestId();
+    packet.QuestGiverGUID = receiver.GetGUID();
+    if (quest.m_rewChoiceItemsCount)
+        packet.ItemChoiceID = quest.RewardChoiceItemId[0];
+    else if (auto choices = sDB2Manager.GetQuestPackageItems(quest.PackageID))
+        for (auto choice : *choices)
+            if (player.CanSelectQuestPackageItem(choice))
+            {
+                packet.ItemChoiceID = choice->ItemID;
+                break;
+            }
+    if (!packet.ItemChoiceID)
+        if (auto fallback = sDB2Manager.GetQuestPackageItemsFallback(quest.PackageID); fallback && !fallback->empty())
+            packet.ItemChoiceID = fallback->front()->ItemID;
+    session.HandleQuestGiverChooseReward(packet);
+}
+
 uint32 OpenSpell(uint32 lockId)
 {
     auto lock = sLockStore.LookupEntry(lockId);
@@ -448,6 +470,206 @@ void CheckTasteForEggs(bool baseline)
     std::cout << "PASS original egg placements, three locks, abandonment/reacceptance, 10/4/1 loot and native reward\n";
 }
 
+void CheckPandariaGathering(bool baseline)
+{
+    constexpr uint32 Pandaria = 870, GatheringLock = 259;
+    constexpr uint32 GinaQuest = 30479, GinaSpawn = 366230, Valley = 5805, Halfhill = 5981;
+    struct Route
+    {
+        uint32 Quest;
+        uint32 Item;
+        uint32 Amount;
+        uint32 Loot;
+        uint32 Start;
+        uint32 End;
+        uint32 Min;
+        uint32 Max;
+        std::vector<uint32> Nodes;
+    };
+    Route const routes[] = {
+        {29581, 76973, 1, 40747, 207424, 207431, 1, 1, {209987}},
+        {30130, 78918, 20, 41153, 369619, 369619, 1, 1, {210209}},
+        {30351, 78918, 20, 41153, 243513, 243513, 1, 1, {210209}},
+        {GinaQuest, 80231, 1, 41463, 207243, GinaSpawn, 1, 1, {211025}},
+        {30790, 81250, 10, 41640, 245702, 245702, 1, 1, {211517, 211518}},
+        {30943, 82298, 50, 42013, 240016, 240016, 4, 7, {211684}},
+        {31086, 84779, 1, 212902, 237362, 237362, 1, 1, {212902}}
+    };
+    auto questsSql = WorldDatabase.Query(
+#include "NativeSharedQuestChest.inc"
+    );
+    Require(questsSql && questsSql->GetRowCount() == 8, "Missing original Pandaria gathering quests");
+    auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
+    quests.resize(31087);
+    sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
+    do
+    {
+        auto quest = new Quest(questsSql->Fetch());
+        quests[quest->Id] = quest;
+        const_cast<QuestMap&>(sQuestDataStore->GetQuestTemplates()).emplace(quest->Id, quest);
+    } while (questsSql->NextRow());
+    auto predecessor = WorldDatabase.Query("SELECT PrevQuestID FROM quest_template_addon WHERE ID=29581");
+    Require(predecessor && predecessor->Fetch()[0].GetUInt32() == 29577, "The Golden Dream prerequisite changed");
+    quests[29581]->prevQuests.push_back(29577);
+    for (auto const& route : routes)
+    {
+        auto objective = WorldDatabase.PQuery("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+            "FROM quest_objectives WHERE QuestID=%u", route.Quest);
+        Require(objective && objective->GetRowCount() == 1 && objective->Fetch()[2].GetUInt8() == QUEST_OBJECTIVE_ITEM &&
+            objective->Fetch()[4].GetUInt32() == route.Item && objective->Fetch()[5].GetUInt32() == route.Amount,
+            "A Pandaria gathering objective changed");
+        quests[route.Quest]->LoadQuestObjective(objective->Fetch());
+        quests[route.Quest]->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER);
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
+        "WHERE guid IN (207424,207431,369619,243513,207243,245702,240016,237362,366230)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
+        "WHERE quest IN (29581,30130,30351,30479,30790,30943,31086)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
+        "WHERE quest IN (29581,30130,30351,30479,30790,30943,31086) AND id<>58814");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=5805 AND entry=1");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadPhaseDefinitions();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadCreatures();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    auto& table = LootTemplates_Gameobject.*Access(LootTableNameTag{});
+    auto const original = table;
+    table += " WHERE Entry IN (40747,41153,41463,41640,42013,212902)";
+    auto const loaded = (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
+    table = original;
+    Require(loaded == (baseline ? 0 : 6), "Gathering loot table differs from the selected control");
+
+    for (auto const& route : routes)
+    {
+        auto const start = sObjectMgr->GetCreatureData(route.Start);
+        Require(start && start->mapid == Pandaria, "Missing original gathering questgiver placement");
+        Map map(Pandaria, 300, 0, DIFFICULTY_NONE);
+        auto session = new WorldSession(0, "Pandaria gathering native probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+        LootPlayer player(session, map, route.Quest, {start->posX, start->posY, start->posZ, start->orientation});
+        auto const race = route.Quest == 30130 ? RACE_ORC : RACE_HUMAN;
+        player.SetRace(race);
+        player.setFactionForRace(race);
+        player.SetLevel(85);
+        player.InitDisplayIds();
+        player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+        player.GetReputationMgr().LoadFromDB({});
+        auto giver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Pandaria, start->id, route.Start));
+        Require(giver && giver->hasQuest(route.Quest), "The actual gathering questgiver could not offer the quest");
+        auto accept = [&]
+        {
+            Relocate(player, *giver);
+            WorldPackets::Quest::QuestGiverAcceptQuest request{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+            request.QuestID = route.Quest;
+            request.QuestGiverGUID = giver->GetGUID();
+            session->HandleQuestGiverAcceptQuest(request);
+        };
+        auto placements = WorldDatabase.PQuery("SELECT guid,id,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3 "
+            "FROM (SELECT g.*,ROW_NUMBER() OVER(PARTITION BY id ORDER BY guid) AS occurrence FROM gameobject g "
+            "WHERE id IN (%s) AND map=870 AND phaseMask=1) placements ORDER BY occurrence,id", Ids(route.Nodes).c_str());
+        Require(placements && placements->GetRowCount() * route.Min >= route.Amount, "Insufficient original gathering placements");
+        auto const quest = quests[route.Quest];
+        if (route.Quest == 29581)
+        {
+            accept();
+            Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The Golden Dream bypassed its prerequisite");
+            player.SetRewardedQuest(29577);
+        }
+        {
+            PlacedObject node(map, placements->Fetch());
+            if (!baseline)
+            {
+                node.CheckGatheringPresentation(player, false);
+                Require(QuestLootChest::IsUnavailable(node, &player), "An unaccepted quest node permitted interaction");
+            }
+        }
+        accept();
+        if (player.GetQuestStatus(route.Quest) != QUEST_STATUS_INCOMPLETE)
+            throw std::runtime_error("Gathering quest accept failed for " + std::to_string(route.Quest));
+        if (baseline)
+        {
+            Require(!LootTemplates_Gameobject.HaveLootFor(route.Loot) && !player.CanRewardQuest(quest, false),
+                "Original missing node loot did not reproduce");
+            std::cout << "EXPECTED_BROKEN " << route.Quest << " has an empty gathering loot key " << route.Loot << '\n';
+            continue;
+        }
+        auto gather = [&](PlacedObject& node)
+        {
+            Require(node.GetGOInfo()->GetLootId() == route.Loot && node.GetGOInfo()->GetLockId() == GatheringLock,
+                "The actual node loot key or gathering lock changed");
+            uint32 const text = node.GetGOInfo()->gatheringNode.openTextID;
+            if (route.Loot == 41153 || route.Loot == 41463 || route.Loot == 42013 || route.Loot == 212902)
+                Require(!node.GetGOInfo()->gatheringNode.spell && text == (route.Loot == 41153 ? 42231 : 24982) &&
+                    sBroadcastTextStore.LookupEntry(text), "Gathering prompt must use its BroadcastText slot");
+            node.CheckGatheringPresentation(player, true);
+            Require(!QuestLootChest::IsUnavailable(node, &player), "An accepted gathering quest node denied interaction");
+            Relocate(player, node);
+            auto const count = player.GetItemCount(route.Item);
+            Require(player.CastSpell(&node, OpenSpell(GatheringLock), false) == SPELL_CAST_OK, "Native gathering did not start");
+            Tick(player, 6000);
+            WorldPackets::Loot::LootResponse response;
+            node.loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+            Require(player.GetLootGUID() == node.GetGUID() && response.Items.size() == 1 &&
+                response.Items.front().Loot.ItemID == route.Item, "The gathering node did not expose its original quest item");
+            auto const& item = response.Items.front();
+            Require(item.Quantity >= route.Min && item.Quantity <= route.Max, "The node changed its original quest item quantity");
+            WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+            take.Loot.push_back({node.loot.GetGUID(), item.LootListID});
+            session->HandleAutostoreLootItemOpcode(take);
+            Require(player.GetItemCount(route.Item) == count + item.Quantity, "The native loot request lost the gathering item");
+            WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+            close.Unit = node.GetGUID();
+            session->HandleLootRelease(close);
+        };
+        {
+            PlacedObject node(map, placements->Fetch());
+            gather(node);
+            WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+            abandon.Entry = player.FindQuestSlot(route.Quest);
+            session->HandleQuestLogRemoveQuest(abandon);
+            node.CheckGatheringPresentation(player, false);
+            Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE &&
+                player.GetItemCount(route.Item) == (route.Loot == 41153 ? 1 : 0), "Abandonment changed the expected gathering inventory");
+        }
+        accept();
+        std::set<uint32> opened;
+        do
+        {
+            PlacedObject node(map, placements->Fetch());
+            gather(node);
+            opened.insert(node.GetEntry());
+        } while (player.GetItemCount(route.Item) < route.Amount && placements->NextRow());
+        Require(opened.size() == route.Nodes.size() && player.CanRewardQuest(quest, false), "Original nodes did not satisfy the gathering quest");
+        auto end = sObjectMgr->GetCreatureData(route.End);
+        Require(end, "Missing original gathering quest receiver data");
+        map.LoadGrid(end->posX, end->posY);
+        auto receiver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Pandaria, end->id, route.End));
+        Require(receiver && receiver->hasInvolvedQuest(route.Quest), "Missing original gathering quest receiver");
+        if (route.Quest == GinaQuest)
+        {
+            Relocate(player, *receiver);
+            Require(player.GetZoneId() == Valley && player.GetAreaId() == Halfhill, "Gina must be at the real Halfhill Market");
+            player.UpdateZone(Valley, Halfhill);
+            player.GetPhaseMgr().Recalculate();
+            Require(player.HasPhaseId(6824) && !player.HasPhaseId(6800), "The player must use the original Valley base phase");
+            Require(!sPhaseStore.LookupEntry(6800) && receiver->GetPhases().empty(),
+                "The native phase loader must omit Gina's legacy phase ID absent from 26972");
+            Require(player.InSamePhase(receiver) && player.CanInteractWithQuestGiver(receiver),
+                "The actual Halfhill receiver must be available in the base phase");
+        }
+        ChooseCollectionReward(player, *session, *receiver, *quest);
+        Require(player.FindQuestSlot(route.Quest) >= MAX_QUEST_LOG_SIZE && !player.GetItemCount(route.Item),
+            "The native gathering turn-in did not remove the quest and items");
+        std::cout << "PASS Pandaria gathering " << route.Quest << ", native loot, abandonment and receiver reward\n";
+    }
+}
+
 void Check(Collection const& collection, bool originalPlantLoot)
 {
     auto spawn = sObjectMgr->GetCreatureData(collection.StartSpawn);
@@ -575,27 +797,6 @@ void Check(Collection const& collection, bool originalPlantLoot)
     Require(player.HasItemCount(collection.Item, collection.Amount) && player.CanRewardQuest(quest, false),
         "Actual chest looting did not collect the required items");
 
-    auto reward = [&](WorldObject const& receiver, uint32 questId)
-    {
-        Relocate(player, receiver);
-        WorldPackets::Quest::QuestGiverChooseReward packet{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
-        packet.QuestID = questId;
-        packet.QuestGiverGUID = receiver.GetGUID();
-        auto rewardQuest = sQuestDataStore->GetQuestTemplate(questId);
-        if (rewardQuest->m_rewChoiceItemsCount)
-            packet.ItemChoiceID = rewardQuest->RewardChoiceItemId[0];
-        else if (auto choices = sDB2Manager.GetQuestPackageItems(rewardQuest->PackageID))
-            for (auto choice : *choices)
-                if (player.CanSelectQuestPackageItem(choice))
-                {
-                    packet.ItemChoiceID = choice->ItemID;
-                    break;
-                }
-        if (!packet.ItemChoiceID)
-            if (auto fallback = sDB2Manager.GetQuestPackageItemsFallback(rewardQuest->PackageID); fallback && !fallback->empty())
-                packet.ItemChoiceID = fallback->front()->ItemID;
-        session->HandleQuestGiverChooseReward(packet);
-    };
     if (collection.EndObject)
     {
         auto row = WorldDatabase.PQuery("SELECT guid,id,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3 "
@@ -603,10 +804,10 @@ void Check(Collection const& collection, bool originalPlantLoot)
         Require(row && row->GetRowCount() == 1, "Paxton's actual cannon placement is missing");
         PlacedObject cannon(map, row->Fetch());
         Require(cannon.hasInvolvedQuest(collection.Quest), "The actual cannon could not receive the quest");
-        reward(cannon, collection.Quest);
+        ChooseCollectionReward(player, *session, cannon, *quest);
     }
     else
-        reward(*starter, collection.Quest);
+        ChooseCollectionReward(player, *session, *starter, *quest);
     Require(player.GetQuestRewardStatus(collection.Quest) && !player.GetItemCount(collection.Item), "The normal receiver did not reward the quest and consume its supplies");
     if (collection.NextQuest)
         Require(player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(collection.NextQuest), false), "The next quest did not unlock");
@@ -620,7 +821,7 @@ void Check(Collection const& collection, bool originalPlantLoot)
         map.LoadGrid(spawn->posX, spawn->posY);
         auto receiver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(collection.MapId, spawn->id, collection.DeliveryReceiverSpawn));
         Require(receiver && receiver->hasInvolvedQuest(collection.NextQuest), "Drazzit cannot receive the delivery");
-        reward(*receiver, collection.NextQuest);
+        ChooseCollectionReward(player, *session, *receiver, *sQuestDataStore->GetQuestTemplate(collection.NextQuest));
         Require(player.GetQuestRewardStatus(collection.NextQuest) && !player.GetItemCount(collection.Item),
             "Drazzit did not accept the delivery and consume its crate");
     }
@@ -1014,6 +1215,8 @@ int main(int argc, char** argv)
         GameTime::UpdateGameTimers();
         if (sConfigMgr->GetBoolDefault("NativeSharedQuestChest.TasteForEggs", false))
             CheckTasteForEggs(sConfigMgr->GetBoolDefault("NativeSharedQuestChest.TasteForEggsBaseline", false));
+        else if (sConfigMgr->GetBoolDefault("NativeSharedQuestChest.PandariaGathering", false))
+            CheckPandariaGathering(sConfigMgr->GetBoolDefault("NativeSharedQuestChest.PandariaGatheringBaseline", false));
         else
         {
             LoadInputs();

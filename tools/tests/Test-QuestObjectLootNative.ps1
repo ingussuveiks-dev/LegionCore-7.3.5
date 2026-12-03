@@ -89,7 +89,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BadlandsRhea,[switch]$BadlandsRheaBaseline,
       [switch]$DarkIronRations,[switch]$DarkIronRationsBaseline,
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
-      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,
+      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,[switch]$PandariaGathering,[switch]$PandariaGatheringBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -188,6 +188,7 @@ if($BloodPoolDestination){++$scopedProbes}
 if($WaywardAncestor){++$scopedProbes}
 if($GarroshArGrunts){++$scopedProbes}
 if($TasteForEggs -or $TasteForEggsBaseline){++$scopedProbes}
+if($PandariaGathering -or $PandariaGatheringBaseline){++$scopedProbes}
 if($HallsOfReflectionQuest){++$scopedProbes}
 if($AtieshLegacyQuest){++$scopedProbes}
 if($PlaguewoodTarenar){++$scopedProbes}
@@ -1173,6 +1174,10 @@ if($SharedQuestChests){
 if($TasteForEggs -or $TasteForEggsBaseline){
  $probeSource = "$PSScriptRoot/SharedQuestChestNative.cpp"
  [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+' " WHERE ID IN (29987,29988,29989) ORDER BY ID"')
+}
+if($PandariaGathering -or $PandariaGatheringBaseline){
+ $probeSource = "$PSScriptRoot/SharedQuestChestNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeSharedQuestChest.inc",$query+' " WHERE ID IN (29577,29581,30130,30351,30479,30790,30943,31086) ORDER BY ID"')
 }
 if($DeathforgePacks -or $DeathforgePacksBaseline){
  $probeSource = "$PSScriptRoot/DeathforgePacksNative.cpp"
@@ -2379,6 +2384,8 @@ if($OriginalSharedPlantLoot){$config+="`r`nNativeSharedQuestChest.OriginalPlantL
 if($MuddlecapBaseline){$config+="`r`nNativeSharedQuestChest.MuddlecapBaseline = 1"}
 if($TasteForEggs -or $TasteForEggsBaseline){$config+="`r`nNativeSharedQuestChest.TasteForEggs = 1"}
 if($TasteForEggsBaseline){$config+="`r`nNativeSharedQuestChest.TasteForEggsBaseline = 1"}
+if($PandariaGathering -or $PandariaGatheringBaseline){$config+="`r`nNativeSharedQuestChest.PandariaGathering = 1"}
+if($PandariaGatheringBaseline){$config+="`r`nNativeSharedQuestChest.PandariaGatheringBaseline = 1"}
 if($DeathforgePacksBaseline){$config+="`r`nNativeDeathforgePacks.Original = 1"}
 if($NetherstormTransformsBaseline){$config+="`r`nNativeNetherstormTransforms.Original = 1"}
 if($ManaforgeConsoles -or $ManaforgeConsolesBaseline){$config+="`r`nNativeManaforges.Test = 1"}
