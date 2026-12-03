@@ -13,6 +13,8 @@ constexpr uint32 Seeds = 80302, WateringCan = 79104, Cabbage = 80314;
 constexpr uint32 Till = 115344, Plant = 115347, Water = 111108, Harvest = 115063;
 constexpr uint32 SummonProperties = 719;
 constexpr uint32 Lifetime = 60000;
+constexpr uint32 HalfhillMarket = 30257, MarshLily = 79269, DarkSoil = 210582, SummonMarshLily = 131461;
+inline Position const DarkSoilPosition = {-160.0f, 606.0f, 168.06f, 0.0f};
 
 enum Stage : uint8 { Untilled, Tilled, Parched, Ripe, NoCrop };
 
@@ -64,6 +66,13 @@ inline bool AtRanch(Player const& player)
 {
     return player.IsInWorld() && player.IsAlive() && player.GetMapId() == MapId && player.GetAreaId() == Area &&
         (player.GetExactDist(Plots[0]) < 30.0f || player.GetExactDist(Plots[1]) < 30.0f);
+}
+
+inline bool NeedsMarshLily(Player const& player)
+{
+    return player.IsInWorld() && player.IsAlive() && player.GetMapId() == MapId && player.GetAreaId() == Area &&
+        player.GetExactDist(DarkSoilPosition) < 40.0f &&
+        player.GetQuestStatus(HalfhillMarket) == QUEST_STATUS_INCOMPLETE && player.HasQuestForItem(MarshLily);
 }
 
 inline std::array<uint8, NoCrop> DesiredCrops(uint32 quest, uint32 tilled, uint32 planted, uint32 watered, uint32 harvested)

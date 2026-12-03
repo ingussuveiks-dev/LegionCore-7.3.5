@@ -1,5 +1,6 @@
 #include "ScriptedEscortAI.h"
 #include "DB2Stores.h"
+#include "GameObject.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
 #include "SpellInfo.h"
@@ -100,7 +101,8 @@ public:
     {
         using namespace SunsongRanch;
         uint32 const quest = AtRanch(*player) ? ActiveQuest(*player) : 0;
-        if (!quest)
+        bool const needsMarshLily = NeedsMarshLily(*player);
+        if (!quest && !needsMarshLily)
             return;
         {
             std::lock_guard<std::mutex> lock(_mutex);
@@ -110,7 +112,14 @@ public:
                 return;
             elapsed = 0;
         }
-        RefreshPlots(*player, quest);
+        if (quest)
+            RefreshPlots(*player, quest);
+        if (needsMarshLily)
+        {
+            GameObject const* soil = player->GetGameObject(SummonMarshLily);
+            if (!soil || !soil->IsInWorld() || soil->IsQuestObjectExpired())
+                player->CastSpell(player, SummonMarshLily, true);
+        }
     }
 
     void OnMapChanged(Player* player) override { Forget(player); }

@@ -1133,7 +1133,7 @@ if($DustwallowEggs){
 }
 if($SunsongRanchTutorial){
  $probeSource = "$PSScriptRoot/SunsongRanchTutorialNative.cpp"
- [IO.File]::WriteAllText("$out/NativeSunsongRanch.inc",$query+' " WHERE ID IN(30535,30254,30255,30256) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeSunsongRanch.inc",$query+' " WHERE ID IN(30535,30254,30255,30256,30257,31945) ORDER BY ID"')
 }
 if($ZorbinShrinker){
  $probeSource = "$PSScriptRoot/ZorbinShrinkerNative.cpp"
