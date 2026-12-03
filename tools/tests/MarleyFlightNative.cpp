@@ -19,16 +19,17 @@ constexpr uint32 Keg = 202567;
 constexpr uint32 Mug = 52491;
 constexpr uint32 General = 39118;
 
-void LoadBarrensQuests(char const* query, uint64 expected)
+void LoadBarrensQuests(char const* query, uint64 expected, uint32 maxQuestId = 45088)
 {
     auto quests = WorldDatabase.Query(query);
     Require(quests && quests->GetRowCount() == expected, "The original Barrens quest templates are incomplete");
     auto& indexed = sQuestDataStore->*Access(QuestVectorTag{});
-    indexed.resize(45089); // The shared native player initializes its 44746 task slot.
+    indexed.resize(maxQuestId + 1); // The shared native player initializes its 44746 task slot.
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(indexed.size());
     do
     {
         auto quest = new Quest(quests->Fetch());
+        Require(quest->Id < indexed.size(), "The native fixture omitted a quest index");
         indexed[quest->Id] = quest;
         const_cast<QuestMap&>(sQuestDataStore->GetQuestTemplates()).emplace(quest->Id, quest);
         auto previous = WorldDatabase.PQuery("SELECT PrevQuestID FROM quest_template_addon WHERE ID=%u", quest->Id);

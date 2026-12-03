@@ -4,6 +4,7 @@
 #include "CreatureTextMgr.h"
 #include "GameObjectAI.h"
 #include "Garrison.h"
+#include "Map.h"
 #include "ChatPackets.h"
 #include "Packets/MiscPackets.h"
 
@@ -152,8 +153,6 @@ public:
     }
 };
 
-//161033 for the gord cast 160767 too
-//! HORDE Q: 34378, ALLIANCE Q: 34586
 class spell_161033 : public SpellScriptLoader
 {
 public:
@@ -163,22 +162,57 @@ public:
     {
         PrepareSpellScript(spell_161033_SpellScript);
 
-#define __spell 160767
-        void Handle(SpellEffIndex effIndex)
+        static constexpr uint32 HordeQuest = 34378;
+        static constexpr uint32 SurveyCredit = 79757;
+        static constexpr uint32 Frostfire = 1116;
+        static constexpr uint32 MasterSurveyor = 233664;
+        static constexpr uint64 SurveyorSpawn = 129531;
+        static constexpr uint32 CreateFrostwall = 160767;
+        static constexpr uint32 ConstructionScene = 168116;
+        static constexpr int32 Frostwall = 1152;
+
+        SpellCastResult CheckSurvey()
         {
-            Unit* caster = GetCaster();
-            if (!caster || !caster->ToPlayer())
+            auto const player = GetCaster()->ToPlayer();
+            if (!player || player->GetTeam() != HORDE)
+                return SPELL_CAST_OK;
+
+            auto const status = player->GetQuestStatus(HordeQuest);
+            if (!player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->GetMapId() != Frostfire ||
+                (status != QUEST_STATUS_INCOMPLETE &&
+                 (status != QUEST_STATUS_COMPLETE || !player->GetQuestObjectiveData(HordeQuest, SurveyCredit))))
+                return SPELL_FAILED_DONT_REPORT;
+
+            auto const surveyor = player->GetMap()->GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Frostfire, MasterSurveyor, SurveyorSpawn));
+            if (!surveyor || !surveyor->isSpawned() || surveyor->IsNeverVisible(player) ||
+                surveyor->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+                !surveyor->InSamePhase(player) || !surveyor->IsWithinDistInMap(player, surveyor->GetInteractionDistance()) ||
+                !surveyor->IsWithinLOSInMap(player))
+                return SPELL_FAILED_DONT_REPORT;
+
+            return SPELL_CAST_OK;
+        }
+
+        void BuildAfterSurvey()
+        {
+            auto const player = GetHitPlayer();
+            if (!player || player != GetCaster() || player->GetTeam() != HORDE ||
+                player->GetQuestStatus(HordeQuest) != QUEST_STATUS_COMPLETE || !player->GetQuestObjectiveData(HordeQuest, SurveyCredit))
                 return;
 
-            if (caster->ToPlayer()->GetTeam() == ALLIANCE)
+            auto const garrison = player->GetGarrisonPtr();
+            if (!garrison || garrison->HasGarrison(GARRISON_TYPE_GARRISON))
                 return;
 
-            caster->CastSpell(caster, __spell, true);
+            player->CastSpell(player, CreateFrostwall, true);
+            if (garrison->GetGarrisonMapID() == Frostwall)
+                player->CastSpell(player, ConstructionScene, true);
         }
 
         void Register() override
         {
-            OnEffectLaunch += SpellEffectFn(spell_161033_SpellScript::Handle, 0, SPELL_EFFECT_KILL_CREDIT);
+            OnCheckCast += SpellCheckCastFn(spell_161033_SpellScript::CheckSurvey);
+            AfterHit += SpellHitFn(spell_161033_SpellScript::BuildAfterSurvey);
         }
     };
 
