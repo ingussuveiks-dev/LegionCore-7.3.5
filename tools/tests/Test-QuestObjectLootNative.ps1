@@ -89,7 +89,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BadlandsRhea,[switch]$BadlandsRheaBaseline,
       [switch]$DarkIronRations,[switch]$DarkIronRationsBaseline,
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
-      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,
+      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -186,6 +186,7 @@ if($DungeonSupplyQuests){++$scopedProbes}
 if($DynamicQuestReceivers){++$scopedProbes}
 if($BloodPoolDestination){++$scopedProbes}
 if($WaywardAncestor){++$scopedProbes}
+if($GarroshArGrunts){++$scopedProbes}
 if($HallsOfReflectionQuest){++$scopedProbes}
 if($AtieshLegacyQuest){++$scopedProbes}
 if($PlaguewoodTarenar){++$scopedProbes}
@@ -395,6 +396,7 @@ if(!$OutputDirectory -and $BrazieBasicBotany){$OutputDirectory="$repo/build-extr
 if(!$OutputDirectory -and $BrazieFlowerPower){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-flower-power"}
 if(!$OutputDirectory -and $BloodPoolDestination){$OutputDirectory="$repo/build-extractors/runtime-test/quest-blood-pool"}
 if(!$OutputDirectory -and $WaywardAncestor){$OutputDirectory="$repo/build-extractors/runtime-test/quest-wayward-ancestor"}
+if(!$OutputDirectory -and $GarroshArGrunts){$OutputDirectory="$repo/build-extractors/runtime-test/quest-garrosh-ar-grunts"}
 if(!$OutputDirectory -and $BrazieGhouls){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-ghouls"}
 if(!$OutputDirectory -and $BraziePumpkin){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-pumpkin"}
 if(!$OutputDirectory -and $BrazieWarden){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-warden"}
@@ -1078,9 +1080,10 @@ if($DynamicQuestReceivers -or $HallsOfReflectionQuest -or $AtieshLegacyQuest){
 if($BloodPoolDestination){
  $probeSource = "$PSScriptRoot/BloodPoolDestinationNative.cpp"
 }
-if($WaywardAncestor){
- $probeSource = "$PSScriptRoot/WaywardAncestorNative.cpp"
- [IO.File]::WriteAllText("$out/NativeWaywardQuest.inc",$query+' " WHERE ID=29752"')
+if($WaywardAncestor -or $GarroshArGrunts){
+ $probeSource = if($WaywardAncestor){"$PSScriptRoot/WaywardAncestorNative.cpp"}else{"$PSScriptRoot/GarroshArGruntsNative.cpp"}
+ if($WaywardAncestor){[IO.File]::WriteAllText("$out/NativeWaywardQuest.inc",$query+' " WHERE ID=29752"')}
+ if($GarroshArGrunts){[IO.File]::WriteAllText("$out/NativeGarroshQuest.inc",$query+' " WHERE ID=30069"')}
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }
