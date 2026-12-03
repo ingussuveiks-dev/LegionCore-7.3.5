@@ -34,6 +34,7 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
+#include "Map.h"
 #include "Packets/NPCPackets.h"
 #include "QuestData.h"
 #include "ScriptMgr.h"
@@ -913,6 +914,30 @@ class spell_gen_animal_blood : public SpellScriptLoader
         {
             return new spell_gen_animal_blood_AuraScript();
         }
+};
+
+class spell_spawn_blood_pool : public SpellScript
+{
+    PrepareSpellScript(spell_spawn_blood_pool);
+
+    void SetSurface(SpellEffIndex /*effect*/)
+    {
+        WorldLocation* destination = GetHitDest();
+        if (!destination)
+            return;
+
+        Unit* caster = GetCaster();
+        LiquidData liquid;
+        ZLiquidStatus status = caster->GetMap()->getLiquidStatus(caster->GetPositionX(), caster->GetPositionY(),
+            caster->GetPositionZ(), MAP_LIQUID_TYPE_WATER | MAP_LIQUID_TYPE_OCEAN, &liquid);
+        if (status & (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER | LIQUID_MAP_WATER_WALK))
+            destination->Relocate(caster->GetPositionX(), caster->GetPositionY(), liquid.level, caster->GetOrientation());
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_spawn_blood_pool::SetSurface, EFFECT_0, SPELL_EFFECT_TRANS_DOOR);
+    }
 };
 
 class spell_gen_gunship_portal : public SpellScriptLoader
@@ -8586,6 +8611,7 @@ void AddSC_generic_spell_scripts()
     new spell_creature_permanent_feign_death();
     new spell_pvp_trinket_wotf_shared_cd();
     new spell_gen_animal_blood();
+    RegisterSpellScript(spell_spawn_blood_pool);
     new spell_gen_parachute_ic();
     new spell_gen_gunship_portal();
     new spell_gen_dungeon_credit();

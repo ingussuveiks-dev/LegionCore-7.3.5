@@ -89,7 +89,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BadlandsRhea,[switch]$BadlandsRheaBaseline,
       [switch]$DarkIronRations,[switch]$DarkIronRationsBaseline,
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
-      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,
+      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -184,6 +184,7 @@ if($BlackrockWeapons -or $BlackrockWeaponsBaseline){++$scopedProbes}
 if($BlackrockWeapons -and $BlackrockWeaponsBaseline){throw 'Select original or repaired Blackrock weapons'}
 if($DungeonSupplyQuests){++$scopedProbes}
 if($DynamicQuestReceivers){++$scopedProbes}
+if($BloodPoolDestination){++$scopedProbes}
 if($HallsOfReflectionQuest){++$scopedProbes}
 if($AtieshLegacyQuest){++$scopedProbes}
 if($PlaguewoodTarenar){++$scopedProbes}
@@ -391,6 +392,7 @@ if($singingPoolsProbe){++$scopedProbes}
 if($scopedProbes -and ($Baseline -or !$FixtureConfig -or $scopedProbes -gt 1)){throw 'Use one named probe and its private migrated fixture'}
 if(!$OutputDirectory -and $BrazieBasicBotany){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-basic-botany"}
 if(!$OutputDirectory -and $BrazieFlowerPower){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-flower-power"}
+if(!$OutputDirectory -and $BloodPoolDestination){$OutputDirectory="$repo/build-extractors/runtime-test/quest-blood-pool"}
 if(!$OutputDirectory -and $BrazieGhouls){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-ghouls"}
 if(!$OutputDirectory -and $BraziePumpkin){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-pumpkin"}
 if(!$OutputDirectory -and $BrazieWarden){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-warden"}
@@ -1070,6 +1072,9 @@ if($DynamicQuestReceivers -or $HallsOfReflectionQuest -or $AtieshLegacyQuest){
                 else{"$PSScriptRoot/DynamicQuestReceiversNative.cpp"}
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
+if($BloodPoolDestination){
+ $probeSource = "$PSScriptRoot/BloodPoolDestinationNative.cpp"
 }
 if($DungeonSupplyQuests){
  $probeSource = "$PSScriptRoot/DungeonSupplyQuestsNative.cpp"
