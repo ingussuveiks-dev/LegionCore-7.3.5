@@ -751,6 +751,107 @@ public:
     }
 };
 
+namespace
+{
+constexpr uint32 ArenaQuest = 34429;
+constexpr uint32 ArenaEntrance = 82139;
+constexpr uint32 ArenaEscape = 82140;
+constexpr uint32 ArenaCombatants = 82066;
+constexpr uint32 ArenaHiddenKills = 82142;
+constexpr uint32 ArenaEscapeSceneSpell = 165549;
+Position const ArenaCenter(4402.40283f, -2826.07812f, 5.3684f, 0.0f);
+Position const ArenaCaveEntrance[] = {
+    {4512.51221f, -2655.97217f, 0.90809f, 0.0f},
+    {4511.83496f, -2648.04688f, 1.07215f, 0.0f},
+    {4511.50244f, -2643.04858f, 1.54061f, 0.0f},
+    {4511.66f, -2637.52f, 1.58302f, 0.0f}
+};
+
+bool HasActiveArenaQuest(Player const* player)
+{
+    return player && player->IsAlive() && !player->IsSpectator() && player->GetMapId() == 1265 &&
+        player->GetQuestStatus(ArenaQuest) == QUEST_STATUS_INCOMPLETE;
+}
+
+bool HasEnteredArena(Player const* player)
+{
+    return HasActiveArenaQuest(player) && player->GetQuestObjectiveData(ArenaQuest, ArenaEntrance);
+}
+
+void RestoreRecordedArenaKills(Player* player)
+{
+    // Older attempts recorded the same deaths only in the visible counter.
+    int32 const recorded = std::min(99, player->GetQuestObjectiveData(ArenaQuest, ArenaCombatants));
+    if (player->GetQuestObjectiveData(ArenaQuest, ArenaHiddenKills) >= recorded)
+        return;
+
+    if (Quest const* quest = sQuestDataStore->GetQuestTemplate(ArenaQuest))
+        for (QuestObjective const& objective : quest->GetObjectives())
+            if (objective.ObjectID == ArenaHiddenKills)
+            {
+                player->SetQuestObjectiveData(quest, &objective, recorded);
+                break;
+            }
+}
+
+bool AtArenaCaveEntrance(Player const& player)
+{
+    for (Position const& entrance : ArenaCaveEntrance)
+        if (player.GetExactDist(entrance) <= 8.0f)
+            return true;
+    return false;
+}
+
+class scene_arena_entry : public SceneTriggerScript
+{
+public:
+    scene_arena_entry() : SceneTriggerScript("scene_arena_entry") { }
+
+    bool OnTrigger(Player* player, SpellScene const* /*scene*/, std::string type) override
+    {
+        return !HasActiveArenaQuest(player) || (type != "Phase" && type != "Credit") ||
+            player->HasPendingTeleport() || player->GetExactDist(ArenaCenter) > 35.0f;
+    }
+};
+
+class spell_arena_escape_credit : public SpellScriptLoader
+{
+public:
+    spell_arena_escape_credit() : SpellScriptLoader("spell_arena_escape_credit") { }
+
+    class EscapeSpell : public SpellScript
+    {
+        PrepareSpellScript(EscapeSpell);
+
+        void AwardArrival(SpellEffIndex effect)
+        {
+            auto const player = GetHitPlayer();
+            if (!player || player->GetMapId() != 1265)
+                return;
+
+            PreventHitDefaultEffect(effect);
+            if (!HasEnteredArena(player) || player->HasPendingTeleport() || !AtArenaCaveEntrance(*player) ||
+                player->GetQuestObjectiveData(ArenaQuest, ArenaCombatants) < 99)
+                return;
+
+            RestoreRecordedArenaKills(player);
+            if (player->GetQuestObjectiveData(ArenaQuest, ArenaHiddenKills) == 99)
+                player->KilledMonsterCredit(ArenaEscape);
+        }
+
+        void Register() override
+        {
+            OnEffectHitTarget += SpellEffectFn(EscapeSpell::AwardArrival, EFFECT_0, SPELL_EFFECT_KILL_CREDIT);
+        }
+    };
+
+    SpellScript* GetSpellScript() const override
+    {
+        return new EscapeSpell();
+    }
+};
+}
+
 class mob_arena_combatant_q34429 : public CreatureScript
 {
 public:
@@ -770,10 +871,7 @@ public:
 
         enum data
         {
-            QUEST = 34429,
-            NPC_CREDIT = 82066,
             SPELL_SUMMON = 167314,
-            SPELL_CREDIT = 168182,
         };
 
         void Reset()
@@ -817,8 +915,15 @@ public:
             me->GetPlayerListInGrid(lList, 200.0f);
             for (auto player : lList)
             {
-                if (player->GetQuestStatus(QUEST) == QUEST_STATUS_INCOMPLETE && player->GetQuestObjectiveData(QUEST, NPC_CREDIT) < 99)
-                    player->CastSpell(player, SPELL_CREDIT, true);
+                if (HasEnteredArena(player) && player->InSamePhase(me) && player->GetExactDist(ArenaCenter) <= 55.0f &&
+                    player->GetQuestObjectiveData(ArenaQuest, ArenaCombatants) < 99)
+                {
+                    RestoreRecordedArenaKills(player);
+                    player->KilledMonsterCredit(ArenaCombatants);
+                    player->KilledMonsterCredit(ArenaHiddenKills);
+                    if (player->GetQuestObjectiveData(ArenaQuest, ArenaHiddenKills) == 99)
+                        player->CastSpell(player, ArenaEscapeSceneSpell, true);
+                }
             }
 
             std::list<Creature*> creatureList;
@@ -838,38 +943,22 @@ public:
 
     enum data
     {
-        SPELL_CREDIT_100 = 168182,
         SPELL_PHASE = 167960,
         SPELL_CREDIT_ESCAPE = 165265,
     };
 
-    bool OnTrigger(Player* player, SpellScene const* trigger, std::string type) override
+    bool OnTrigger(Player* player, SpellScene const* /*trigger*/, std::string type) override
     {
-        if (type == "Update")
-        {
-            player->CastSpell(player, SPELL_PHASE, false);
-        }
-        else if (type == "Hundred")
-        {
-            player->CastSpell(player, SPELL_CREDIT_100, true);
-        }
-        else if (type == "Credit")
-        {
-            player->CastSpell(player, SPELL_CREDIT_ESCAPE, false);
+        if (!HasEnteredArena(player) || player->GetQuestObjectiveData(ArenaQuest, ArenaCombatants) < 99)
+            return true;
 
-            if (Quest const* qInfo = sQuestDataStore->GetQuestTemplate(34429))
-            {
-                for (QuestObjective const& obj : qInfo->GetObjectives())
-                {
-                    if (obj.ObjectID != 82142)
-                        continue;
-                    player->SetQuestObjectiveData(qInfo, &obj, 99);
-                    if (player->CanCompleteQuest(34429))
-                        player->CompleteQuest(34429);
-                    break;
-                }
-            }
-        }
+        RestoreRecordedArenaKills(player);
+        if (type == "Update" && !player->HasPendingTeleport() && player->GetExactDist(ArenaCenter) <= 55.0f)
+            player->CastSpell(player, SPELL_PHASE, false);
+        else if (type == "Hundred" && player->GetQuestObjectiveData(ArenaQuest, ArenaCombatants) == 99)
+            player->KilledMonsterCredit(ArenaCombatants);
+        else if (type == "Credit" && AtArenaCaveEntrance(*player))
+            player->CastSpell(player, SPELL_CREDIT_ESCAPE, false);
         return true;
     }
 };
@@ -1605,6 +1694,8 @@ void AddSC_wod_dark_portal()
     new mob_khadgar_q34425();
     new sceneTrigger_q34425();
     new mob_arena_combatant_q34429();
+    new scene_arena_entry();
+    new spell_arena_escape_credit();
     new sceneTrigger_q34429();
     new mob_wod_irel();
     new mob_wod_q34434_q34740();
