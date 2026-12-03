@@ -5,6 +5,147 @@
 #include "ScriptedEscortAI.h"
 #include "CreatureTextMgr.h"
 #include "GameObjectAI.h"
+#include <mutex>
+
+namespace
+{
+constexpr uint32 WolvesAndWarriors = 34402;
+constexpr uint32 FrostfireRidge = 1116;
+constexpr uint32 FrostfireRidgeZone = 6720;
+constexpr uint32 DurotanStartArea = 7765;
+constexpr uint32 DurotanRideSpell = 158228;
+constexpr uint32 DurotanRideScene = 594;
+constexpr uint32 DurotanRideCredit = 78407;
+Position const RideStart(5435.16f, 4949.4f, 64.7644f, 0.0f);
+Position const RideDestination(5611.71f, 4525.86f, 120.264f, 0.0f);
+std::mutex RideAttemptsMutex;
+std::unordered_map<ObjectGuid, std::weak_ptr<QuestCancellationReceipt const>> RideAttempts;
+
+bool NeedsDurotanRide(Player const* player)
+{
+    return player && player->IsInWorld() && player->IsAlive() && !player->IsSpectator() &&
+        player->GetTeam() == HORDE && player->GetMapId() == FrostfireRidge &&
+        player->GetQuestStatus(WolvesAndWarriors) == QUEST_STATUS_INCOMPLETE &&
+        !player->GetQuestObjectiveData(WolvesAndWarriors, DurotanRideCredit);
+}
+
+void CreditDurotanArrival(Player* player)
+{
+    if (!NeedsDurotanRide(player) || player->IsFlying() || player->GetVehicle() || player->HasPendingTeleport() ||
+        player->GetExactDist(RideDestination) > 25.0f)
+        return;
+
+    auto const receipt = player->GetQuestCancellationReceipt(WolvesAndWarriors);
+    {
+        std::lock_guard lock(RideAttemptsMutex);
+        auto const attempt = RideAttempts.find(player->GetGUID());
+        if (!receipt || attempt == RideAttempts.end() || attempt->second.lock() != receipt)
+            return;
+        RideAttempts.erase(attempt);
+    }
+
+    player->KilledMonsterCredit(DurotanRideCredit);
+}
+
+class spell_frostfire_durotan_ride : public SpellScriptLoader
+{
+public:
+    spell_frostfire_durotan_ride() : SpellScriptLoader("spell_frostfire_durotan_ride") { }
+
+    class RideSpell : public SpellScript
+    {
+        PrepareSpellScript(RideSpell);
+
+        SpellCastResult CheckStart()
+        {
+            auto const player = GetCaster()->ToPlayer();
+            return NeedsDurotanRide(player) && !player->IsFlying() && !player->HasPendingTeleport() &&
+                player->GetExactDist(RideStart) <= 35.0f
+                ? SPELL_CAST_OK : SPELL_FAILED_DONT_REPORT;
+        }
+
+        void WaitForRide(SpellEffIndex effect)
+        {
+            PreventHitDefaultEffect(effect);
+        }
+
+        void RememberStart()
+        {
+            auto const player = GetCaster()->ToPlayer();
+            if (!NeedsDurotanRide(player) || !player->HasAura(DurotanRideSpell))
+                return;
+
+            auto const receipt = player->GetQuestCancellationReceipt(WolvesAndWarriors);
+            if (receipt)
+            {
+                std::lock_guard lock(RideAttemptsMutex);
+                RideAttempts[player->GetGUID()] = receipt;
+            }
+        }
+
+        void Register() override
+        {
+            OnCheckCast += SpellCheckCastFn(RideSpell::CheckStart);
+            OnEffectHitTarget += SpellEffectFn(RideSpell::WaitForRide, EFFECT_1, SPELL_EFFECT_KILL_CREDIT);
+            AfterCast += SpellCastFn(RideSpell::RememberStart);
+        }
+    };
+
+    SpellScript* GetSpellScript() const override
+    {
+        return new RideSpell();
+    }
+};
+
+class scene_durotan_ride : public SceneTriggerScript
+{
+public:
+    scene_durotan_ride() : SceneTriggerScript("scene_durotan_ride") { }
+
+    bool OnTrigger(Player* player, SpellScene const* /*scene*/, std::string type) override
+    {
+        if (type == "DurotanDeparts" && player->HasAura(DurotanRideSpell))
+            CreditDurotanArrival(player);
+        return false;
+    }
+};
+
+class player_durotan_ride : public PlayerScript
+{
+public:
+    player_durotan_ride() : PlayerScript("player_durotan_ride") { }
+
+    void OnUpdateZone(Player* player, uint32 zone, uint32 area) override
+    {
+        if (zone != FrostfireRidgeZone || area != DurotanStartArea || !NeedsDurotanRide(player) ||
+            player->HasAura(DurotanRideSpell) || player->GetExactDist(RideStart) > 35.0f)
+            return;
+
+        if (player->HasSceneStatus(DurotanRideScene, SCENE_COMPLETE))
+        {
+            auto const receipt = player->GetQuestCancellationReceipt(WolvesAndWarriors);
+            std::lock_guard lock(RideAttemptsMutex);
+            auto const attempt = RideAttempts.find(player->GetGUID());
+            if (receipt && attempt != RideAttempts.end() && attempt->second.lock() == receipt)
+                return;
+        }
+
+        player->CastSpell(player, DurotanRideSpell, true);
+    }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        if (player->GetMapId() == FrostfireRidge && player->HasSceneStatus(DurotanRideScene, SCENE_COMPLETE))
+            CreditDurotanArrival(player);
+    }
+
+    void OnLogout(Player* player) override
+    {
+        std::lock_guard lock(RideAttemptsMutex);
+        RideAttempts.erase(player->GetGUID());
+    }
+};
+}
 
 class sceneTrigger_q33815 : public SceneTriggerScript
 {
@@ -245,6 +386,9 @@ public:
 
 void AddSC_wod_frostfire_ridge()
 {
+    new spell_frostfire_durotan_ride();
+    new scene_durotan_ride();
+    new player_durotan_ride();
     new sceneTrigger_q33815();
     new go_wod_q34375();
     new mob_wod_q34375();
