@@ -1,11 +1,16 @@
 #define LOST_ARMY_NATIVE_SUPPORT_ONLY
 #include "LostArmyLootNative.cpp"
+#include "CreatureTextMgr.h"
 #include "GameObjectModel.h"
 #include "QuestPackets.h"
+#include "SmartAI.h"
 #include "SmartScriptMgr.h"
+#include "SpellPackets.h"
 
 namespace
 {
+constexpr uint32 MotivationQuest = 30466;
+
 struct Collection
 {
     uint32 Quest;
@@ -63,9 +68,9 @@ void LoadInputs()
     auto rows = WorldDatabase.Query(
 #include "NativeSharedQuestChest.inc"
     );
-    Require(rows && rows->GetRowCount() == 28, "The original collection quests and their adjacent steps are required");
+    Require(rows && rows->GetRowCount() == 29, "The original collection quests and their adjacent steps are required");
     auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
-    quests.resize(29757);
+    quests.resize(MotivationQuest + 1);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
     do
     {
@@ -113,14 +118,28 @@ void LoadInputs()
     Require(plagueNext && plagueNext->Fetch()[0].GetUInt32() == 26934, "Who Needs Cauldrons must follow Latent Disease");
     quests[26978]->prevQuests.push_back(plagueNext->Fetch()[0].GetInt32());
 
+    auto motivation = WorldDatabase.Query("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
+        "FROM quest_objectives WHERE QuestID=30466 ORDER BY StorageIndex");
+    Require(motivation && motivation->GetRowCount() == 2, "Sufficient Motivation must have its original credit and bucket objectives");
+    do { quests[MotivationQuest]->LoadQuestObjective(motivation->Fetch()); } while (motivation->NextRow());
+    auto motivationAddon = WorldDatabase.Query("SELECT ID,MaxLevel,AllowableClasses,SourceSpellID,PrevQuestID,NextQuestID,ExclusiveGroup,"
+        "RewardMailTemplateID,RewardMailDelay,RequiredSkillID,RequiredSkillPoints,RequiredMinRepFaction,RequiredMaxRepFaction,"
+        "RequiredMinRepValue,RequiredMaxRepValue,ProvidedItemCount,SpecialFlags,RewardMailTitle FROM quest_template_addon WHERE ID=30466");
+    Require(bool(motivationAddon), "The original Sufficient Motivation add-on is required");
+    quests[MotivationQuest]->LoadQuestTemplateAddon(motivationAddon->Fetch());
+    quests[MotivationQuest]->SetSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER | QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
+
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
-        "WHERE guid IN(13386,74429,55238,91581,91351,92635,136177,140228,140314,142513,143398,130315,150491,150518,372223) UNION ALL "
+        "WHERE guid IN(13386,74429,55238,91581,91351,92635,136177,140228,140314,142513,143398,130315,150491,150518,254650,372223) UNION ALL "
+        "SELECT * FROM legion_world.creature WHERE id=59296 AND map=870 AND phaseMask=1 UNION ALL "
         "SELECT * FROM legion_world.creature WHERE id=1815 AND map=0 AND zoneId=28 AND phaseMask=1");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE quest=24941");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(9442,9447,11208,11716,11717,12514,24941,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325,29756)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(9442,11208,11716,12514,25515,25516,25767,26062,26934,27189,27348,27413,28325,29756)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid=1815");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(9442,9447,11208,11716,11717,12514,24941,25515,25516,25532,25533,25767,26062,26067,26934,26978,27189,27190,27348,27413,28325,29756,30466)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(9442,11208,11716,12514,25515,25516,25767,26062,26934,27189,27348,27413,28325,29756,30466)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid IN(1815,59296,59740)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId IN(13,17) AND SourceEntry=113949");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(59296,59740)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -136,7 +155,7 @@ void LoadInputs()
     sSmartScriptMgr->LoadSmartAIFromDB();
     auto& lootTable = LootTemplates_Gameobject.*Access(LootTableNameTag{});
     auto const original = lootTable;
-    lootTable += " WHERE Entry IN(18443,22355,22364,22367,23169,24301,27894,29585,31797,35870,40481,178104,202956)";
+    lootTable += " WHERE Entry IN(18443,22355,22364,22367,23169,24301,27894,29585,31797,35870,40481,41426,178104,202956)";
     auto loaded = (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
     lootTable = original;
     Require(loaded >= 4, "The original shared loot entries were not loaded");
@@ -147,6 +166,8 @@ void LoadInputs()
     bearLoot = originalBearLoot;
     Require(bearLootCount > 0, "The bear's regular loot must also be loaded");
     sQuestDataStore->LoadGameObjectForQuests();
+    sCreatureTextMgr->LoadCreatureTexts();
+    sConditionMgr->LoadConditions();
 }
 
 class PlacedObject : public GameObject
@@ -218,7 +239,7 @@ uint32 OpenSpell(uint32 lockId)
 {
     auto lock = sLockStore.LookupEntry(lockId);
     Require(lock, "The original lock is missing from the 26972 catalog");
-    for (uint32 spell : {3365, 6478, 8386})
+    for (uint32 spell : {3365, 6247, 6478, 8386})
     {
         auto info = sSpellMgr->GetSpellInfo(spell);
         auto effect = info ? info->GetEffect(EFFECT_0) : nullptr;
@@ -541,6 +562,106 @@ void CheckPlagueTangle()
         player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(26978), false), "The original reward did not remove the plants and unlock Who Needs Cauldrons");
     std::cout << "PASS actual player and pet bear deaths create Plague Tangles at the corpse, 20 native pickups and Dithers reward\n";
 }
+
+void CheckSufficientMotivation()
+{
+    constexpr uint32 Pandaria = 870, Nazgrim = 57108, NazgrimSpawn = 254650, Hozen = 59296;
+    constexpr uint32 Bucket = 79884, Barrel = 209974, BucketSpell = 113949;
+    auto start = sObjectMgr->GetCreatureData(NazgrimSpawn);
+    Require(start && start->id == Nazgrim && start->mapid == Pandaria, "The original Nazgrim placement is required");
+    Map map(Pandaria, 300, 0, DIFFICULTY_NONE);
+    auto session = new WorldSession(0, "Sufficient Motivation native probe", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    LootPlayer player(session, map, MotivationQuest, {start->posX, start->posY, start->posZ, start->orientation});
+    player.SetRace(RACE_ORC);
+    player.setFactionForRace(RACE_ORC);
+    player.SetLevel(85);
+    player.InitDisplayIds();
+    player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+    player.GetReputationMgr().LoadFromDB({});
+    for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
+        player.SetFloatValue(field, 1.0f);
+
+    auto giver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Pandaria, Nazgrim, NazgrimSpawn));
+    Require(giver && giver->hasQuest(MotivationQuest) && giver->hasInvolvedQuest(MotivationQuest), "Nazgrim must offer and receive Sufficient Motivation");
+    auto barrelTemplate = sObjectMgr->GetGameObjectTemplate(Barrel);
+    Require(barrelTemplate && barrelTemplate->GetLootId() == 41426 && barrelTemplate->GetLockId() == 1714,
+        "The original Barrel of Slickies loot and lock are required");
+    auto row = WorldDatabase.Query("SELECT guid,id,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3 "
+        "FROM gameobject WHERE id=209974 AND guid=88298 AND map=870");
+    Require(bool(row), "The original Barrel of Slickies placement is missing");
+    PlacedObject barrel(map, row->Fetch());
+    Require(!barrel.ActivateToQuest(&player), "Barrel must lack quest activation before accepting");
+    WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    accept.QuestID = MotivationQuest;
+    accept.QuestGiverGUID = giver->GetGUID();
+    session->HandleQuestGiverAcceptQuest(accept);
+    Require(player.GetQuestStatus(MotivationQuest) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(Bucket),
+        "The actual accept packet must begin an incomplete quest without the bucket");
+
+    Relocate(player, barrel);
+    Require(barrel.ActivateToQuest(&player) && player.CastSpell(&barrel, OpenSpell(1714), false) == SPELL_CAST_OK,
+        "The actual Barrel of Slickies did not open for the active quest");
+    Tick(player, 6000);
+    WorldPackets::Loot::LootResponse response;
+    barrel.loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+    Require(player.GetLootGUID() == barrel.GetGUID() && response.Items.size() == 1 && response.Items.front().Loot.ItemID == Bucket,
+        "The barrel must provide exactly the original bucket");
+    WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+    take.Loot.push_back({barrel.loot.GetGUID(), response.Items.front().LootListID});
+    session->HandleAutostoreLootItemOpcode(take);
+    WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+    close.Unit = barrel.GetGUID();
+    session->HandleLootRelease(close);
+
+    auto quest = sQuestDataStore->GetQuestTemplate(MotivationQuest);
+    auto spell = sSpellMgr->GetSpellInfo(BucketSpell);
+    Require(spell, "The original Bucket of Slicky Water spell is missing");
+    auto placements = WorldDatabase.Query("SELECT guid FROM creature WHERE id=59296 AND phaseMask=1 ORDER BY guid LIMIT 10");
+    Require(placements && placements->GetRowCount() == 10 && player.GetItemCount(Bucket) == 1 && !player.CanRewardQuest(quest, false),
+        "The bucket alone must leave ten actual Hozen to motivate");
+    uint32 count = 0;
+    do
+    {
+        auto guid = placements->Fetch()[0].GetUInt32();
+        auto spawn = sObjectMgr->GetCreatureData(guid);
+        Require(spawn, "The Lazy Hozen placement is missing");
+        map.LoadGrid(spawn->posX, spawn->posY);
+        auto hozen = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Pandaria, Hozen, guid));
+        auto bucket = player.GetItemByEntry(Bucket);
+        Require(hozen && hozen->IsAlive() && dynamic_cast<SmartAI*>(hozen->AI()) && bucket && bucket->IsInWorld(),
+            "A live Lazy Hozen running SmartAI and a carried bucket are required");
+        Relocate(player, *hozen);
+        player.UpdateZone(player.GetZoneId(), player.GetAreaId());
+        for (uint32 step = 0; step < 100 && (player.GetGlobalCooldownMgr().HasGlobalCooldown(spell) || player.HasSpellCooldown(BucketSpell)); ++step)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            GameTime::UpdateGameTimers();
+        }
+        WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+        use.itemGUID = bucket->GetGUID();
+        use.bagIndex = bucket->GetBagSlot();
+        use.slot = bucket->GetSlot();
+        use.Cast.SpellID = BucketSpell;
+        use.Cast.Target.Flags = TARGET_FLAG_UNIT;
+        use.Cast.Target.Unit = hozen->GetGUID();
+        session->HandleUseItemOpcode(use);
+        Tick(player, 3000);
+        auto credit = player.GetQuestObjectiveData(MotivationQuest, Hozen);
+        if (credit != int32(++count))
+            throw std::runtime_error("Native bucket use at spawn " + std::to_string(guid) + " gave " +
+                std::to_string(credit) + " total credits instead of " + std::to_string(count));
+    } while (placements->NextRow());
+
+    Relocate(player, *giver);
+    Require(player.CanRewardQuest(quest, false), "Ten real Hozen credits and the bucket must permit the normal reward");
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = MotivationQuest;
+    reward.QuestGiverGUID = giver->GetGUID();
+    session->HandleQuestGiverChooseReward(reward);
+    Require(player.FindQuestSlot(MotivationQuest) >= MAX_QUEST_LOG_SIZE && player.GetItemCount(Bucket) == 1,
+        "Nazgrim must reward the quest and preserve the original retained bucket");
+    std::cout << "PASS original barrel, carried bucket use on ten Lazy Hozen and Nazgrim's native reward\n";
+}
 }
 
 int main(int argc, char** argv)
@@ -572,7 +693,10 @@ int main(int argc, char** argv)
             if (muddlecapBaseline ? collection.Quest == 12514 : !originalPlantLoot || collection.Quest == 9442 || collection.Quest == 11716)
                 Check(collection, originalPlantLoot || muddlecapBaseline);
         if (!originalPlantLoot && !muddlecapBaseline)
+        {
             CheckPlagueTangle();
+            CheckSufficientMotivation();
+        }
         CharacterDatabase.Close();
         LoginDatabase.Close();
         HotfixDatabase.Close();
