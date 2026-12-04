@@ -25517,6 +25517,12 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
                         status->SavedScriptData = uint32(data);
                     continue;
                 }
+                if (questID == ArboretumSerpent::RingTraining && objectiveIndex == ArboretumSerpent::RingProgressSaveSlot)
+                {
+                    if (data >= 0 && uint32(data) <= ArboretumSerpent::AllTrainingRings)
+                        status->SavedScriptData = uint32(data);
+                    continue;
+                }
 
                 for (QuestObjective const& obj : qInfo->GetObjectives())
                 {
@@ -27531,10 +27537,12 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 stmt->setUInt32(index, GetSession()->GetAccountId());
                 trans->Append(stmt);
 
-                if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId || saveItr->first == SunsongRanch::GinasVote)
+                if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId ||
+                    saveItr->first == SunsongRanch::GinasVote || saveItr->first == ArboretumSerpent::RingTraining)
                 {
                     static_assert(BlazeOfGlory::HutSaveSlot == TanaanAriokEscort::ProgressSaveSlot &&
-                        BlazeOfGlory::HutSaveSlot == SunsongRanch::ScallionBedSaveSlot, "Scripted progress uses a shared storage slot");
+                        BlazeOfGlory::HutSaveSlot == SunsongRanch::ScallionBedSaveSlot &&
+                        BlazeOfGlory::HutSaveSlot == ArboretumSerpent::RingProgressSaveSlot, "Scripted progress uses a shared storage slot");
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_QUESTSTATUS_OBJECTIVES);
                     stmt->setUInt64(0, guid);
                     stmt->setUInt32(1, saveItr->first);

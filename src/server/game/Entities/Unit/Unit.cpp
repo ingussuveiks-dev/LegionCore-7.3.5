@@ -24427,6 +24427,12 @@ void Unit::JumpTo(WorldObject* obj, float speedZ)
 
 bool Unit::HandleSpellClick(Unit* clicker, int8 seatId)
 {
+    if (GetMapId() == 870 && GetEntry() >= 58441 && GetEntry() <= 58443 && HasQuestObjectScope())
+        if (!clicker->IsPlayer() || !clicker->IsAlive() || clicker->GetVehicle() || !CanTargetQuestObject(clicker) ||
+            !clicker->InSamePhase(this) || !clicker->IsWithinDistInMap(this, INTERACTION_DISTANCE) ||
+            !clicker->IsWithinLOSInMap(this) || HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE))
+            return false; // The personal Arboretum mount only boards its nearby trainee after landing.
+
     // Martek's hog boards the storyteller and their chosen companion together.
     // The original spellclick row remains necessary to load its Martek accessory.
     if (GetEntry() == 46501 && GetMapId() == 0 && HasQuestObjectScope())

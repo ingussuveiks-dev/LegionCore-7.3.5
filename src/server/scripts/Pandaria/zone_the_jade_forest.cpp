@@ -1,4 +1,5 @@
 #include "ArboretumSerpent.h"
+#include "AreaTriggerAI.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
 #include "Item.h"
@@ -11,10 +12,13 @@
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
+#include "Vehicle.h"
 
 namespace
 {
 using ArboretumSerpent::MapId;
+using ArboretumSerpent::RingTraining;
+using ArboretumSerpent::FlightPennants;
 constexpr uint32 Hatching = 30142;
 constexpr uint32 Growing = 30143;
 constexpr uint32 GrowthScene = 218;
@@ -33,6 +37,14 @@ constexpr uint64 ArboretumSkythorn = 226428;
 constexpr uint32 HatchInstructor = 58315;
 constexpr uint32 HatchInstructorSpell = 110338;
 constexpr uint32 HatchSummonProperties = 942;
+constexpr uint32 CloudRingActor = 58423;
+constexpr uint32 CloudRingCredit = 58426;
+constexpr uint32 CloudRingField = 110669;
+constexpr uint32 CloudRingVisual = 110671;
+constexpr uint32 FleetWinds = 110668;
+constexpr uint32 RidingSerpent = 110699;
+constexpr uint32 WindbladeLaunchText = 57213;
+constexpr std::array<uint32, 3> TrainingSummons{ 110733, 110734, 110735 };
 
 struct SerpentEgg
 {
@@ -93,6 +105,8 @@ TempSummon* MakeSerpentQuestActor(Player& player, Position const& position, uint
     player.BindQuestObject(quest, summon.get());
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spell);
     summon->SetReactState(REACT_PASSIVE);
+    if (quest == RingTraining)
+        summon->setActive(true); // The course and the controlled vehicle span offshore grids.
     summon->SetTempSummonType(lifetime ? TEMPSUMMON_TIMED_DESPAWN : TEMPSUMMON_DEAD_DESPAWN);
     summon->InitStats(lifetime);
     if (!map->AddToMap(static_cast<Creature*>(summon.get())))
@@ -100,6 +114,230 @@ TempSummon* MakeSerpentQuestActor(Player& player, Position const& position, uint
 
     summon->InitSummon();
     return summon.release();
+}
+
+Player* TrainingOwner(Creature const& actor)
+{
+    auto summon = actor.ToTempSummon();
+    return summon ? ObjectAccessor::GetPlayer(actor, summon->GetSummonerGUID()) : nullptr;
+}
+
+bool CanTrain(Player& player)
+{
+    auto status = player.GetQuestStatus(RingTraining);
+    return player.IsInWorld() && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        !player.HasPendingTeleport() && player.GetMapId() == MapId && player.GetZoneId() == 5785 &&
+        (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE);
+}
+
+struct npc_arboretum_training_ring : ScriptedAI
+{
+    explicit npc_arboretum_training_ring(Creature* creature) : ScriptedAI(creature) { }
+
+    void SetPennantSegment(uint8 index)
+    {
+        _segment = index;
+        me->SetDisplayId(16946);
+        DoCastSelf(CloudRingVisual, true);
+        DoCastSelf(CloudRingField, true);
+    }
+
+    void Cross(Player& player)
+    {
+        auto mount = player.GetVehicleBase();
+        auto kit = mount ? mount->GetVehicleKit() : nullptr;
+        auto scope = me->GetQuestObjectScope().lock();
+        auto status = player.getQuestStatus(RingTraining);
+        if (_segment >= FlightPennants.size() - 1 || !scope || me->IsQuestObjectExpired() || TrainingOwner(*me) != &player ||
+            !CanTrain(player) || !status || status->Status != QUEST_STATUS_INCOMPLETE ||
+            !kit || kit->GetPassenger(0) != &player || !mount->ToCreature() || !mount->IsFlying() ||
+            mount->GetQuestObjectScope().lock() != scope || mount->GetExactDist(me) > 8.0f)
+            return;
+
+        uint32 const segment = uint32(1) << _segment;
+        if (status->SavedScriptData & segment)
+            return;
+        uint32 const before = status->SavedScriptData;
+        int32 const previous = player.GetQuestObjectiveData(RingTraining, CloudRingCredit);
+        status->SavedScriptData |= segment;
+        player.KilledMonsterCredit(CloudRingCredit);
+        if (player.GetQuestObjectiveData(RingTraining, CloudRingCredit) <= previous)
+        {
+            if (player.getQuestStatus(RingTraining) == status)
+                status->SavedScriptData = before;
+            return;
+        }
+        player.CastSpell(&player, FleetWinds, true);
+        me->DespawnOrUnsummon();
+    }
+
+private:
+    uint8 _segment = FlightPennants.size();
+};
+
+struct at_arboretum_training_ring : AreaTriggerAI
+{
+    explicit at_arboretum_training_ring(AreaTrigger* trigger) : AreaTriggerAI(trigger) { }
+
+    void CalculateDuration(int32& duration) override
+    {
+        auto caster = at->GetCaster();
+        if (at->GetSpellId() == CloudRingField && caster && caster->GetEntry() == CloudRingActor &&
+            at->InheritQuestObjectScope(caster))
+            duration = -1; // The personal ring actor owns the field until crossing or dismount.
+    }
+
+    bool CreateUnitList(std::list<Unit*>& result) override
+    {
+        auto caster = at->GetCaster();
+        auto ring = caster ? caster->ToCreature() : nullptr;
+        if (ring)
+            if (auto owner = TrainingOwner(*ring))
+                result.push_back(owner);
+        return true;
+    }
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        auto caster = at->GetCaster();
+        auto ring = caster ? caster->ToCreature() : nullptr;
+        if (at->GetSpellId() == CloudRingField && ring && ring->GetEntry() == CloudRingActor && unit->IsPlayer())
+            if (auto controller = dynamic_cast<npc_arboretum_training_ring*>(ring->AI()))
+                controller->Cross(*unit->ToPlayer());
+    }
+};
+
+struct npc_arboretum_training_mount : ScriptedAI
+{
+    explicit npc_arboretum_training_mount(Creature* creature) : ScriptedAI(creature) { }
+
+    // The trainee controls movement while this AI keeps the lesson and its rings active.
+    void OnCharmed(bool /*apply*/) override { }
+
+    void Arrive()
+    {
+        Position const landing(1632.73f, -2638.27f, 149.90f, 5.54f);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        me->SetCanFly(true);
+        Movement::MoveSplineInit flight(*me);
+        flight.MoveTo(landing, false);
+        flight.SetFly();
+        flight.SetSmooth();
+        flight.SetUncompressed();
+        _arrival = flight.Launch();
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        auto owner = TrainingOwner(*me);
+        if (!apply)
+        {
+            if (owner && passenger == owner)
+            {
+                ClearRings();
+                owner->RemoveAurasDueToSpell(RidingSerpent);
+            }
+            return;
+        }
+        if (seat != 0 || !owner || passenger != owner || !CanTrain(*owner) || me->IsQuestObjectExpired() || _arrival)
+        {
+            passenger->ExitVehicle();
+            return;
+        }
+        owner->CastSpell(owner, RidingSerpent, true);
+        if (owner->GetQuestStatus(RingTraining) == QUEST_STATUS_INCOMPLETE)
+            MakeRings(*owner);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto owner = TrainingOwner(*me);
+        if (!owner || !CanTrain(*owner) || me->IsQuestObjectExpired() ||
+            (!owner->IsOnVehicle(me) && !owner->IsWithinDistInMap(me, 45.0f)))
+        {
+            ClearRings();
+            if (owner && owner->IsOnVehicle(me))
+                owner->ExitVehicle();
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (!_arrival)
+            return;
+        if (_arrival > diff)
+        {
+            _arrival -= diff;
+            return;
+        }
+        _arrival = 0;
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+        me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+    }
+
+private:
+    void ClearRings()
+    {
+        for (auto const& guid : _rings)
+            if (auto ring = ObjectAccessor::GetCreature(*me, guid))
+                ring->DespawnOrUnsummon();
+        _rings.clear();
+    }
+
+    void MakeRings(Player& owner)
+    {
+        auto status = owner.getQuestStatus(RingTraining);
+        for (uint8 index = 0; index + 1 < FlightPennants.size(); ++index)
+        {
+            if (status->SavedScriptData & (uint32(1) << index))
+                continue;
+            auto first = sObjectMgr->GetCreatureData(FlightPennants[index]);
+            auto last = sObjectMgr->GetCreatureData(FlightPennants[index + 1]);
+            if (!first || !last || first->mapid != MapId || last->mapid != MapId ||
+                first->id != 58440 || last->id != 58440)
+                continue;
+            Position const start(first->posX, first->posY, first->posZ);
+            Position const site((first->posX + last->posX) / 2.0f, (first->posY + last->posY) / 2.0f,
+                (first->posZ + last->posZ) / 2.0f, start.GetAngle(last->posX, last->posY));
+            auto ring = MakeSerpentQuestActor(owner, site, RingTraining, CloudRingActor, CloudRingField, 64, 0);
+            if (ring)
+                if (auto controller = dynamic_cast<npc_arboretum_training_ring*>(ring->AI()))
+                {
+                    _rings.push_back(ring->GetGUID());
+                    controller->SetPennantSegment(index);
+                }
+        }
+    }
+
+    std::vector<ObjectGuid> _rings;
+    uint32 _arrival = 0;
+};
+
+void CallTrainingSerpent(Player& player, Creature& instructor)
+{
+    if (instructor.GetDBTableGUIDLow() != ArboretumWindblade || player.GetQuestStatus(RingTraining) != QUEST_STATUS_INCOMPLETE ||
+        !CanTrain(player) || player.GetVehicle() || !player.IsWithinDistInMap(&instructor, INTERACTION_DISTANCE) ||
+        !player.IsWithinLOSInMap(&instructor))
+        return;
+    for (uint32 entry : {58441u, 58442u, 58443u})
+        for (auto const& guid : *player.GetSummonList(entry))
+            if (auto mount = ObjectAccessor::GetCreature(player, guid); mount && mount->IsInWorld() &&
+                mount->HasQuestObjectScope() && !mount->IsQuestObjectExpired())
+                return;
+
+    auto color = GetDeliveredEgg(player);
+    auto index = color ? size_t(color - SerpentEggs.data()) : 2;
+    uint32 const spell = TrainingSummons[index];
+    auto summonSpell = sSpellMgr->GetSpellInfo(spell);
+    auto effect = summonSpell ? summonSpell->GetEffect(EFFECT_0) : nullptr;
+    if (!effect || effect->Effect != SPELL_EFFECT_SUMMON)
+        return;
+    Position const arrival(1601.57f, -2609.71f, 150.51f, 5.54f);
+    if (auto mount = MakeSerpentQuestActor(player, arrival, RingTraining, effect->MiscValue, spell, effect->MiscValueB, 0))
+        if (auto controller = dynamic_cast<npc_arboretum_training_mount*>(mount->AI()))
+        {
+            instructor.Talk(WindbladeLaunchText, CHAT_MSG_MONSTER_SAY, 15.0f, &player);
+            controller->Arrive();
+        }
 }
 
 struct npc_arboretum_hatching_view : ScriptedAI
@@ -306,6 +544,17 @@ private:
 struct npc_arboretum_windblade : ScriptedAI
 {
     explicit npc_arboretum_windblade(Creature* creature) : ScriptedAI(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == RingTraining)
+            CallTrainingSerpent(*player, *me);
+    }
+
+    void sGossipHello(Player* player) override
+    {
+        CallTrainingSerpent(*player, *me);
+    }
 
     void sGossipSelect(Player* player, uint32 menu, uint32 option) override
     {
@@ -540,6 +789,9 @@ void AddSC_the_jade_forest()
     new npc_arboretum_skythorn();
     RegisterCreatureAI(npc_arboretum_hatching_view);
     RegisterCreatureAI(npc_arboretum_windblade);
+    RegisterCreatureAI(npc_arboretum_training_mount);
+    RegisterCreatureAI(npc_arboretum_training_ring);
+    RegisterAreaTriggerAI(at_arboretum_training_ring);
     RegisterCreatureAI(npc_arboretum_growth_instructor);
     new scene_arboretum_serpent_growth();
     RegisterCreatureAI(npc_arboretum_pen_serpent);
