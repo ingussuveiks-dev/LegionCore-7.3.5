@@ -11,6 +11,7 @@
 #include "QuestData.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SmartAI.h"
 #include "Spell.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
@@ -1042,6 +1043,215 @@ void CallTrainingSerpent(Player& player, Creature& instructor, uint32 quest)
         }
 }
 
+constexpr uint32 QuaRoWhitebrow = 58511;
+constexpr uint32 ConjureDuelImage = 130085;
+
+struct npc_arboretum_duel_image : ScriptedAI
+{
+    explicit npc_arboretum_duel_image(Creature* creature) : ScriptedAI(creature) { }
+
+    void SetTrainer(Creature& trainer)
+    {
+        _trainer = trainer.GetGUID();
+        me->setFaction(trainer.getFaction());
+        DoCastSelf(130101, true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto trainer = ObjectAccessor::GetCreature(*me, _trainer);
+        auto owner = TrainingOwner(*me);
+        if (!owner || !trainer || !trainer->AI() || me->IsQuestObjectExpired() ||
+            trainer->AI()->GetGUID(ArboretumSerpent::TrainerChallengerGuid) != owner->GetGUID())
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (_untilCast > diff)
+        {
+            _untilCast -= diff;
+            return;
+        }
+        _untilCast = 3000;
+        DoCast(owner, 130080);
+    }
+
+private:
+    ObjectGuid _trainer;
+    uint32 _untilCast = 1000;
+};
+
+struct npc_arboretum_trainer_challenge : SmartAI
+{
+    explicit npc_arboretum_trainer_challenge(Creature* creature) : SmartAI(creature),
+        _challenge(creature->GetMapId() == MapId ?
+            ArboretumSerpent::FindTrainerChallenge(creature->GetEntry(), creature->GetDBTableGUIDLow()) : nullptr) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        if (!_challenge)
+        {
+            SmartAI::sGossipSelect(player, menu, option);
+            return;
+        }
+        auto const& choices = player->PlayerTalkClass->GetGossipMenu();
+        if (_challenger || menu != me->GetEntry() || option != 0 || !Eligible(*player) ||
+            !me->IsAlive() || me->IsInEvadeMode() || me->isInCombat() ||
+            !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !player->IsWithinLOSInMap(me) ||
+            choices.GetMenuId() != menu || !choices.GetItem(option))
+            return;
+
+        _challenger = player->GetGUID();
+        _intro = 3000;
+        _remaining = 63000;
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        player->PlayerTalkClass->SendCloseGossip();
+        Talk(0, player->GetGUID());
+    }
+
+    bool CanAIAttack(Unit const* target) const override
+    {
+        return !_challenge || (!_intro && !_surrender && IsChallenger(target));
+    }
+
+    ObjectGuid GetGUID(int32 id) override
+    {
+        if (id == ArboretumSerpent::TrainerChallengerGuid)
+            return _intro || _surrender ? ObjectGuid::Empty : _challenger;
+        if (id == ArboretumSerpent::TrainerWinnerGuid)
+            return _winner;
+        return SmartAI::GetGUID(id);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType type) override
+    {
+        if (!CanAIAttack(attacker))
+            damage = 0;
+        else
+            SmartAI::DamageTaken(attacker, damage, type);
+    }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType /*type*/) override
+    {
+        if (!_challenge || !damage || !CanAIAttack(attacker))
+            return;
+
+        uint64 const health = me->GetHealth();
+        uint64 const floor = std::max<uint64>(1, me->CountPctFromMaxHealth(5));
+        uint64 const allowed = health > floor ? health - floor : 0;
+        if (damage >= allowed)
+        {
+            damage = uint32(allowed);
+            _surrender = true;
+        }
+    }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        if (!_challenge || !_challenger)
+            return;
+
+        auto player = ObjectAccessor::GetPlayer(*me, _challenger);
+        if (!player || !Eligible(*player) || player->GetExactDist(me->GetHomePosition()) > 35.0f || _remaining <= diff)
+        {
+            EnterEvadeMode();
+            return;
+        }
+        _remaining -= diff;
+        if (_surrender)
+        {
+            if (me->GetHealth() <= std::max<uint64>(1, me->CountPctFromMaxHealth(5)))
+            {
+                _winner = player->GetGUID();
+                player->KilledMonsterCredit(me->GetEntry(), me->GetGUID());
+                _winner.Clear();
+                Talk(1, player->GetGUID());
+                EnterEvadeMode();
+            }
+            else
+                _surrender = false;
+            return;
+        }
+        if (!_intro)
+        {
+            if (me->GetEntry() == QuaRoWhitebrow)
+            {
+                if (_imageDelay <= diff)
+                {
+                    MakeDuelImage(*player);
+                    _imageDelay = 9000;
+                }
+                else
+                    _imageDelay -= diff;
+            }
+            return;
+        }
+        if (_intro > diff)
+        {
+            _intro -= diff;
+            return;
+        }
+        _intro = 0;
+        me->setFaction(14);
+        DoCastSelf(129772, true);
+        SmartAI::AttackStart(player);
+    }
+
+    void EnterEvadeMode() override
+    {
+        if (_challenge)
+            RestoreTrainer();
+        SmartAI::EnterEvadeMode();
+    }
+
+private:
+    bool Eligible(Player& player) const
+    {
+        return player.IsInWorld() && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+            !player.HasPendingTeleport() && !player.GetVehicle() && !player.isInFlight() &&
+            player.GetMap() == me->GetMap() && me->InSamePhase(&player) &&
+            player.GetQuestStatus(_challenge->Quest) == QUEST_STATUS_INCOMPLETE;
+    }
+
+    bool IsChallenger(Unit const* actor) const
+    {
+        auto player = actor ? actor->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        return player && _challenger && player->GetGUID() == _challenger && Eligible(*player);
+    }
+
+    void MakeDuelImage(Player& player)
+    {
+        auto const site = me->GetFirstCollisionPosition(5.0f, _imageToLeft ? 0.64f : -0.64f);
+        _imageToLeft = !_imageToLeft;
+        if (auto image = MakeTrainingActor(player, site, _challenge->Quest, ConjureDuelImage, 15000))
+            if (auto ai = dynamic_cast<npc_arboretum_duel_image*>(image->AI()))
+                ai->SetTrainer(*me);
+    }
+
+    void RestoreTrainer()
+    {
+        _challenger.Clear();
+        _winner.Clear();
+        _intro = 0;
+        _remaining = 0;
+        _imageDelay = 5500;
+        _surrender = false;
+        me->setFaction(me->GetCreatureTemplate()->faction);
+        me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        me->RemoveAurasDueToSpell(129772);
+        me->SetFullHealth();
+    }
+
+    ArboretumSerpent::TrainerChallenge const* _challenge;
+    ObjectGuid _challenger;
+    ObjectGuid _winner;
+    uint32 _intro = 0;
+    uint32 _remaining = 0;
+    uint32 _imageDelay = 5500;
+    bool _surrender = false;
+    bool _imageToLeft = true;
+};
+
 enum CeremonyRole : uint8
 {
     CeremonyElder, CeremonySkythorn, CeremonyJenova, CeremonySerpent, CeremonyClone, CeremonyLens,
@@ -1729,6 +1939,8 @@ void AddSC_the_jade_forest()
     RegisterCreatureAI(npc_arboretum_elder_anli);
     RegisterCreatureAI(npc_arboretum_ceremony_windblade);
     RegisterCreatureAI(npc_arboretum_training_mount);
+    RegisterCreatureAI(npc_arboretum_trainer_challenge);
+    RegisterCreatureAI(npc_arboretum_duel_image);
     RegisterCreatureAI(npc_arboretum_training_ring);
     RegisterAreaTriggerAI(at_arboretum_training_ring);
     RegisterCreatureAI(npc_arboretum_growth_instructor);

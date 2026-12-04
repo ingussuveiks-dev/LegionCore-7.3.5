@@ -21879,6 +21879,18 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
                 continue;
         }
 
+        if (questid >= ArboretumSerpent::TrainerChallenges.front().Quest && questid <= ArboretumSerpent::TrainerChallenges.back().Quest)
+        {
+            auto const& challenge = ArboretumSerpent::TrainerChallenges[questid - ArboretumSerpent::TrainerChallenges.front().Quest];
+            if (real_entry == challenge.Entry)
+            {
+                auto trainer = killed ? killed->ToCreature() : nullptr;
+                if (!trainer || trainer->GetMapId() != ArboretumSerpent::MapId || trainer->GetDBTableGUIDLow() != challenge.Spawn ||
+                    !trainer->IsAlive() || !trainer->AI() || trainer->AI()->GetGUID(ArboretumSerpent::TrainerWinnerGuid) != GetGUID())
+                    continue;
+            }
+        }
+
         if (questid == TanaanAriokEscort::QuestId)
         {
             using namespace TanaanAriokEscort;

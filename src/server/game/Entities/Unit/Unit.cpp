@@ -17,6 +17,7 @@
  */
 
 #include "Unit.h"
+#include "ArboretumSerpent.h"
 #include "HealingAmount.h"
 #include "Anticheat.h"
 #include "AreaTriggerAI.h"
@@ -15129,11 +15130,37 @@ bool Unit::IsValidAttackTarget(Unit const* target) const
     return _IsValidAttackTarget(target, nullptr);
 }
 
+namespace
+{
+bool IsArboretumTrainer(Unit const& actor)
+{
+    auto trainer = actor.ToCreature();
+    return trainer && trainer->GetMapId() == ArboretumSerpent::MapId &&
+        ArboretumSerpent::FindTrainerChallenge(trainer->GetEntry(), trainer->GetDBTableGUIDLow());
+}
+
+ObjectGuid ArboretumTrainerChallenger(Unit const& trainer)
+{
+    auto ai = trainer.ToCreature()->AI();
+    return ai ? ai->GetGUID(ArboretumSerpent::TrainerChallengerGuid) : ObjectGuid::Empty;
+}
+
+bool MatchesArboretumChallenger(Unit const& trainer, Unit const& participant)
+{
+    auto owner = participant.GetCharmerOrOwnerPlayerOrPlayerItself();
+    return owner && owner->GetGUID() == ArboretumTrainerChallenger(trainer);
+}
+}
+
 // function based on function Unit::CanAttack from 13850 client
 bool Unit::_IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, WorldObject const* obj) const
 {
     // can't attack self
     if (!target || this == target)
+        return false;
+
+    if ((IsArboretumTrainer(*this) && !MatchesArboretumChallenger(*this, *target)) ||
+        (IsArboretumTrainer(*target) && !MatchesArboretumChallenger(*target, *this)))
         return false;
 
     if (auto player = target->ToPlayer())
@@ -15261,6 +15288,9 @@ bool Unit::_IsValidAssistTarget(Unit const* target, SpellInfo const* bySpell) co
     // can assist to self
     if (!target || this == target)
         return true;
+
+    if (IsArboretumTrainer(*target) && ArboretumTrainerChallenger(*target))
+        return false;
 
     //Check for pets(need for Wild Mushroom)
     if(target->GetDemonCreatorGUID().GetGUIDLow() == GetGUIDLow() && !target->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE))

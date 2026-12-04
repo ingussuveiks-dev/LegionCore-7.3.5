@@ -23,6 +23,28 @@ constexpr std::array<uint64, 10> CheckpointSpawns{ 402810, 402811, 402812, 40281
 constexpr uint32 AllTrainingRings = (uint32(1) << (FlightPennants.size() - 1)) - 1;
 constexpr uint32 AllTrainingCheckpoints = (uint32(1) << CheckpointSpawns.size()) - 1;
 
+struct TrainerChallenge
+{
+    uint32 Quest;
+    uint32 Entry;
+    uint64 Spawn;
+};
+
+constexpr std::array<TrainerChallenge, 5> TrainerChallenges{{
+    {31717, 58506, 226394}, {31718, 58508, 226384}, {31719, 58509, 226403},
+    {31720, 58510, 226449}, {31721, 58511, 226380}
+}};
+constexpr int32 TrainerChallengerGuid = 1;
+constexpr int32 TrainerWinnerGuid = 2;
+
+inline TrainerChallenge const* FindTrainerChallenge(uint32 entry, uint64 spawn)
+{
+    for (auto const& challenge : TrainerChallenges)
+        if (challenge.Entry == entry && challenge.Spawn == spawn)
+            return &challenge;
+    return nullptr;
+}
+
 inline bool IsCeremonyQuest(uint32 quest)
 {
     return quest == CeremonyQuests[0] || quest == CeremonyQuests[1] || quest == CeremonyQuests[2];
