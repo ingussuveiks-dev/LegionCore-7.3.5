@@ -20,6 +20,7 @@
 #include "KrolmirStory.h"
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
+#include "SunsongRanchTutorial.h"
 #include "BronzebeardFlight.h"
 #include "FrenzyheartCamp.h"
 #include "CouncilArtifactGift.h"
@@ -21180,6 +21181,22 @@ bool Player::MarkAriokProgress(uint32 milestone)
     return false;
 }
 
+uint32 Player::GetScallionBedProgress() const
+{
+    auto const status = m_QuestStatus.find(SunsongRanch::GinasVote);
+    return status != m_QuestStatus.end() ? status->second.SavedScriptData : 0;
+}
+
+void Player::SetScallionBedProgress(uint32 progress)
+{
+    auto status = getQuestStatus(SunsongRanch::GinasVote);
+    if (status && status->Status == QUEST_STATUS_INCOMPLETE)
+    {
+        status->SavedScriptData = progress;
+        m_QuestStatusSave[SunsongRanch::GinasVote] = QUEST_DEFAULT_SAVE_TYPE;
+    }
+}
+
 void Player::CancelQuestObjects(uint32 questId)
 {
     if (QuestStatusData* status = getQuestStatus(questId); status && status->ScriptObjects)
@@ -25419,6 +25436,12 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
                         status->SavedScriptData = uint32(data);
                     continue;
                 }
+                if (questID == SunsongRanch::GinasVote && objectiveIndex == SunsongRanch::ScallionBedSaveSlot)
+                {
+                    if (data >= 0)
+                        status->SavedScriptData = uint32(data);
+                    continue;
+                }
 
                 for (QuestObjective const& obj : qInfo->GetObjectives())
                 {
@@ -27408,12 +27431,14 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 stmt->setUInt32(index, GetSession()->GetAccountId());
                 trans->Append(stmt);
 
-                if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId)
+                if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId || saveItr->first == SunsongRanch::GinasVote)
                 {
+                    static_assert(BlazeOfGlory::HutSaveSlot == TanaanAriokEscort::ProgressSaveSlot &&
+                        BlazeOfGlory::HutSaveSlot == SunsongRanch::ScallionBedSaveSlot, "Scripted progress uses a shared storage slot");
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_QUESTSTATUS_OBJECTIVES);
                     stmt->setUInt64(0, guid);
                     stmt->setUInt32(1, saveItr->first);
-                    stmt->setInt8(2, saveItr->first == BlazeOfGlory::QuestId ? BlazeOfGlory::HutSaveSlot : TanaanAriokEscort::ProgressSaveSlot);
+                    stmt->setInt8(2, SunsongRanch::ScallionBedSaveSlot);
                     stmt->setInt32(3, status->SavedScriptData);
                     stmt->setUInt32(4, GetSession()->GetAccountId());
                     trans->Append(stmt);

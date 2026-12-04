@@ -2,6 +2,7 @@
 #define TRINITY_SUNSONG_RANCH_TUTORIAL_H
 
 #include "Player.h"
+#include "GameTime.h"
 #include <algorithm>
 #include <array>
 
@@ -14,6 +15,11 @@ constexpr uint32 Till = 115344, Plant = 115347, Water = 111108, Harvest = 115063
 constexpr uint32 SummonProperties = 719;
 constexpr uint32 Lifetime = 60000;
 constexpr uint32 HalfhillMarket = 30257, MarshLily = 79269, DarkSoil = 210582, SummonMarshLily = 131461;
+constexpr uint32 GinasVote = 31945, ScallionSeeds = 80591, ScallionSeedBag = 84783, ScallionSeedPouch = 95441, Scallions = 74843;
+constexpr uint32 TillScallionBed = 111003, PlantScallions = 123388, ThrowScallionSeeds = 123389, HarvestScallions = 123375;
+constexpr uint32 ScallionPlanted = 65481, ScallionHarvested = 66906;
+constexpr int8 ScallionBedSaveSlot = 127;
+constexpr uint32 ScallionHarvestAmount = 5;
 inline Position const DarkSoilPosition = {-160.0f, 606.0f, 168.06f, 0.0f};
 
 enum Stage : uint8 { Untilled, Tilled, Parched, Ripe, NoCrop };
@@ -25,6 +31,12 @@ struct Crop
 };
 
 constexpr std::array<Crop, NoCrop> Crops = {{{59985, 115327}, {59990, 115331}, {59987, 115329}, {59833, 115061}}};
+
+enum ScallionStage : uint8 { ScallionSoil, ScallionTilled, ScallionParched, ScallionGrowing, ScallionRipe, NoScallionBed };
+constexpr uint32 HarvestedBed = 3;
+constexpr uint32 FirstGrowthMinute = 4;
+constexpr std::array<Crop, NoScallionBed> ScallionCrops = {{{58562, 110964}, {58563, 110962},
+    {63163, 123379}, {63161, 123377}, {63165, 123382}}};
 
 // Reuse two existing plot anchors near Farmer Yoon. Their original DB spawn
 // GUIDs are 207174 and 207155, on the same row of the Sunsong Ranch field.
@@ -66,6 +78,32 @@ inline bool AtRanch(Player const& player)
 {
     return player.IsInWorld() && player.IsAlive() && player.GetMapId() == MapId && player.GetAreaId() == Area &&
         (player.GetExactDist(Plots[0]) < 30.0f || player.GetExactDist(Plots[1]) < 30.0f);
+}
+
+inline bool HasScallionBed(Player const& player)
+{
+    return AtRanch(player) && player.GetQuestStatus(GinasVote) == QUEST_STATUS_INCOMPLETE && !ActiveQuest(player);
+}
+
+inline ScallionStage FindScallionStage(uint32 entry)
+{
+    for (uint8 stage = 0; stage < NoScallionBed; ++stage)
+        if (ScallionCrops[stage].Entry == entry)
+            return ScallionStage(stage);
+    return NoScallionBed;
+}
+
+inline ScallionStage ScallionBedStage(Player const& player)
+{
+    if (player.GetQuestObjectiveData(GinasVote, ScallionHarvested))
+        return NoScallionBed;
+
+    uint32 const progress = player.GetScallionBedProgress();
+    if (progress < HarvestedBed)
+        return ScallionStage(progress);
+    if (progress == HarvestedBed)
+        return NoScallionBed;
+    return uint64(progress - FirstGrowthMinute) * MINUTE <= uint64(GameTime::GetGameTime()) ? ScallionRipe : ScallionGrowing;
 }
 
 inline bool NeedsMarshLily(Player const& player)

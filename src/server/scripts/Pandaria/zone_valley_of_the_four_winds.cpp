@@ -7,6 +7,7 @@
 #include "SpellScript.h"
 #include "SunsongRanchTutorial.h"
 #include "TemporarySummon.h"
+#include "World.h"
 
 #include <mutex>
 #include <unordered_map>
@@ -90,6 +91,45 @@ void WorkPlot(Player& player, TempSummon& crop, uint32 quest, Stage next)
     crop.UnSummon();
     SpawnPlot(player, plot, next);
 }
+
+TempSummon* ScallionCrop(Player& player, Unit* target, ScallionStage stage)
+{
+    auto crop = target ? target->ToTempSummon() : nullptr;
+    if (!crop || !crop->IsAlive() || crop->IsDespawn() || crop->IsQuestObjectExpired() ||
+        !crop->HasQuestObjectScope() || crop->GetSummonerGUID() != player.GetGUID() || !crop->CanTargetQuestObject(&player) ||
+        PlotIndex(*crop) != 0 || !player.InSamePhase(crop) || crop->GetEntry() != ScallionCrops[stage].Entry ||
+        crop->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != ScallionCrops[stage].Summon)
+        return nullptr;
+    return crop;
+}
+
+TempSummon* FindScallionCrop(Player& player, ScallionStage stage)
+{
+    for (ObjectGuid guid : *player.GetSummonList(ScallionCrops[stage].Entry))
+        if (auto crop = ScallionCrop(player, ObjectAccessor::GetCreature(player, guid), stage))
+            return crop;
+    return nullptr;
+}
+
+void RefreshScallionBed(Player& player)
+{
+    ScallionStage const desired = ScallionBedStage(player);
+    TempSummon* plant = nullptr;
+    for (uint8 stage = 0; stage < NoScallionBed; ++stage)
+        if (auto crop = FindScallionCrop(player, ScallionStage(stage)))
+        {
+            if (stage == desired)
+                plant = crop;
+            else
+                crop->UnSummon();
+        }
+
+    if (plant)
+        plant->AddDuration(Lifetime - std::min(plant->GetTimer(), Lifetime));
+    else if (desired < NoScallionBed)
+        player.GetMap()->SummonCreature(ScallionCrops[desired].Entry, Plots[0], sSummonPropertiesStore.LookupEntry(SummonProperties),
+            Lifetime, &player, ObjectGuid::Empty, ScallionCrops[desired].Summon, 0, player.GetGUID());
+}
 }
 
 class player_sunsong_ranch_tutorial : public PlayerScript
@@ -102,7 +142,8 @@ public:
         using namespace SunsongRanch;
         uint32 const quest = AtRanch(*player) ? ActiveQuest(*player) : 0;
         bool const needsMarshLily = NeedsMarshLily(*player);
-        if (!quest && !needsMarshLily)
+        bool const needsScallionBed = HasScallionBed(*player);
+        if (!quest && !needsMarshLily && !needsScallionBed)
             return;
         {
             std::lock_guard<std::mutex> lock(_mutex);
@@ -114,6 +155,8 @@ public:
         }
         if (quest)
             RefreshPlots(*player, quest);
+        if (needsScallionBed)
+            RefreshScallionBed(*player);
         if (needsMarshLily)
         {
             GameObject const* soil = player->GetGameObject(SummonMarshLily);
@@ -181,7 +224,7 @@ class spell_sunsong_ranch_water : public SpellScript
         using namespace SunsongRanch;
         Player* player = GetCaster()->ToPlayer();
         if (!player || !GetCastItem() || GetCastItem()->GetEntry() != WateringCan || !AtRanch(*player) ||
-            player->GetQuestStatus(Tending) != QUEST_STATUS_INCOMPLETE)
+            (player->GetQuestStatus(Tending) != QUEST_STATUS_INCOMPLETE && !HasScallionBed(*player)))
             return nullptr;
         return player;
     }
@@ -195,6 +238,12 @@ class spell_sunsong_ranch_water : public SpellScript
         auto const* info = GetSpellInfo();
         float const radius = info->GetEffect(EFFECT_0)->CalcRadius(player);
         float const angle = info->TargetRestrictions.ConeAngle ? float(info->TargetRestrictions.ConeAngle) : 180.0f;
+        if (HasScallionBed(*player) && ScallionBedStage(*player) == ScallionParched)
+            if (TempSummon* crop = FindScallionCrop(*player, ScallionParched); crop && player->IsWithinDistInMap(crop, radius) &&
+                player->HasInArc(angle * float(M_PI) / 180.0f, crop) && player->IsWithinLOSInMap(crop) &&
+                std::find(targets.begin(), targets.end(), crop) == targets.end())
+                targets.push_back(crop);
+
         for (ObjectGuid guid : *player->GetSummonList(Crops[Parched].Entry))
             if (TempSummon* crop = FindCrop(*player, guid, Parched))
                 if (CanWorkPlot(player, crop, Tending, Parched) && player->IsWithinDistInMap(crop, radius) &&
@@ -208,6 +257,18 @@ class spell_sunsong_ranch_water : public SpellScript
         Player* player = GetGardener();
         if (TempSummon* crop = CanWorkPlot(player, GetHitUnit(), Tending, Parched))
             WorkPlot(*player, *crop, Tending, Ripe);
+        if (player && HasScallionBed(*player) && ScallionBedStage(*player) == ScallionParched)
+            if (auto crop = ScallionCrop(*player, GetHitUnit(), ScallionParched); crop && player->IsWithinLOSInMap(crop))
+            {
+                time_t const reset = sWorld->GetNextDailyQuestsResetTime();
+                if (reset > GameTime::GetGameTime())
+                {
+                    // Store the realm reset minute so unloading or restarting cannot ripen the bed early.
+                    player->SetScallionBedProgress(uint32((reset + MINUTE - 1) / MINUTE) + FirstGrowthMinute);
+                    crop->UnSummon();
+                    RefreshScallionBed(*player);
+                }
+            }
     }
 
     void Register() override
@@ -259,6 +320,131 @@ class spell_sunsong_ranch_harvest : public SpellScript
         OnCheckCast += SpellCheckCastFn(spell_sunsong_ranch_harvest::CheckPlot);
         OnEffectHitTarget += SpellEffectFn(spell_sunsong_ranch_harvest::CheckLoot, EFFECT_0, SPELL_EFFECT_CREATE_RANDOM_ITEM);
         AfterHit += SpellHitFn(spell_sunsong_ranch_harvest::FinishLoot);
+    }
+
+    ObjectGuid _crop;
+    uint32 _before = 0;
+};
+
+class spell_sunsong_scallion_bed : public SpellScript
+{
+    PrepareSpellScript(spell_sunsong_scallion_bed);
+
+    SpellCastResult CheckBed()
+    {
+        using namespace SunsongRanch;
+        auto player = GetCaster()->ToPlayer();
+        if (!player || !HasScallionBed(*player) || player->GetVehicle() || player->HasPendingTeleport())
+            return SPELL_FAILED_BAD_TARGETS;
+
+        uint32 const spell = GetSpellInfo()->Id;
+        auto const required = spell == TillScallionBed ? ScallionSoil : ScallionTilled;
+        if (ScallionBedStage(*player) != required)
+            return SPELL_FAILED_BAD_TARGETS;
+
+        auto item = GetCastItem();
+        if (spell == PlantScallions && (!item || item->GetEntry() != ScallionSeeds))
+            return SPELL_FAILED_BAD_TARGETS;
+        if (spell == ThrowScallionSeeds && (!item || (item->GetEntry() != ScallionSeedBag && item->GetEntry() != ScallionSeedPouch)))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        auto crop = spell == ThrowScallionSeeds ? FindScallionCrop(*player, required) : ScallionCrop(*player, GetOriginalTarget(), required);
+        float const radius = spell == ThrowScallionSeeds ? GetSpellInfo()->GetEffect(EFFECT_0)->CalcRadius(player) : INTERACTION_DISTANCE;
+        return crop && player->IsWithinDistInMap(crop, radius) && player->IsWithinLOSInMap(crop) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void SelectBed(std::list<WorldObject*>& targets)
+    {
+        using namespace SunsongRanch;
+        auto player = GetCaster()->ToPlayer();
+        if (!player || CheckBed() != SPELL_CAST_OK)
+        {
+            targets.clear();
+            return;
+        }
+        auto crop = FindScallionCrop(*player, ScallionTilled);
+        targets.clear();
+        if (crop)
+            targets.push_back(crop);
+    }
+
+    void WorkBed(SpellEffIndex effect)
+    {
+        using namespace SunsongRanch;
+        PreventHitDefaultEffect(effect);
+        if (CheckBed() != SPELL_CAST_OK)
+            return;
+        auto player = GetCaster()->ToPlayer();
+        bool const tilling = GetSpellInfo()->Id == TillScallionBed;
+        if (auto crop = ScallionCrop(*player, GetHitUnit(), tilling ? ScallionSoil : ScallionTilled))
+        {
+            player->SetScallionBedProgress(tilling ? ScallionTilled : ScallionParched);
+            if (!tilling)
+                player->KilledMonsterCredit(ScallionPlanted);
+            crop->UnSummon();
+            RefreshScallionBed(*player);
+        }
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_sunsong_scallion_bed::CheckBed);
+        if (m_scriptSpellId == SunsongRanch::ThrowScallionSeeds)
+            OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_sunsong_scallion_bed::SelectBed, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+        OnEffectHitTarget += SpellEffectFn(spell_sunsong_scallion_bed::WorkBed, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+class spell_sunsong_harvest_scallions : public SpellScript
+{
+    PrepareSpellScript(spell_sunsong_harvest_scallions);
+
+    SpellCastResult CheckBed()
+    {
+        using namespace SunsongRanch;
+        auto player = GetCaster()->ToPlayer();
+        if (!player || !HasScallionBed(*player) || ScallionBedStage(*player) != ScallionRipe || player->HasPendingTeleport() || player->GetVehicle())
+            return SPELL_FAILED_BAD_TARGETS;
+        auto crop = ScallionCrop(*player, GetOriginalTarget(), ScallionRipe);
+        return crop && player->IsWithinDistInMap(crop, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(crop) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void CheckLoot(SpellEffIndex effect)
+    {
+        auto player = GetCaster()->ToPlayer();
+        if (GetHitUnit() != player || CheckBed() != SPELL_CAST_OK)
+        {
+            PreventHitDefaultEffect(effect);
+            return;
+        }
+        _crop = GetOriginalTargetGUID();
+        _before = player->GetItemCount(SunsongRanch::Scallions, false);
+    }
+
+    void PreventEarlyCredit(SpellEffIndex effect) { PreventHitDefaultEffect(effect); }
+
+    void FinishLoot()
+    {
+        using namespace SunsongRanch;
+        auto player = GetCaster()->ToPlayer();
+        if (_crop.IsEmpty() || GetHitUnit() != player || player->GetItemCount(Scallions, false) < _before + ScallionHarvestAmount)
+            return;
+        if (auto crop = ScallionCrop(*player, ObjectAccessor::GetCreature(*player, _crop), ScallionRipe))
+        {
+            player->SetScallionBedProgress(HarvestedBed);
+            player->KilledMonsterCredit(ScallionHarvested);
+            crop->UnSummon();
+        }
+        _crop.Clear();
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_sunsong_harvest_scallions::CheckBed);
+        OnEffectHitTarget += SpellEffectFn(spell_sunsong_harvest_scallions::CheckLoot, EFFECT_1, SPELL_EFFECT_CREATE_RANDOM_ITEM);
+        OnEffectHitTarget += SpellEffectFn(spell_sunsong_harvest_scallions::PreventEarlyCredit, EFFECT_2, SPELL_EFFECT_KILL_CREDIT);
+        OnEffectHitTarget += SpellEffectFn(spell_sunsong_harvest_scallions::PreventEarlyCredit, EFFECT_3, SPELL_EFFECT_SCRIPT_EFFECT);
+        AfterHit += SpellHitFn(spell_sunsong_harvest_scallions::FinishLoot);
     }
 
     ObjectGuid _crop;
@@ -359,4 +545,6 @@ void AddSC_valley_of_the_four_winds()
     RegisterSpellScript(spell_sunsong_ranch_till_and_plant);
     RegisterSpellScript(spell_sunsong_ranch_water);
     RegisterSpellScript(spell_sunsong_ranch_harvest);
+    RegisterSpellScript(spell_sunsong_scallion_bed);
+    RegisterSpellScript(spell_sunsong_harvest_scallions);
 }

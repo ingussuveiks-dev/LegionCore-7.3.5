@@ -4489,6 +4489,15 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             if (!SunsongRanch::CanPublish(stage, ranchQuest))
                 return nullptr;
         }
+        else if (SunsongRanch::ScallionStage scallion = SunsongRanch::FindScallionStage(entry);
+            scallion < SunsongRanch::NoScallionBed && SunsongRanch::ScallionCrops[scallion].Summon == spellId && SunsongRanch::PlotIndex(pos) == 0)
+        {
+            ranchOwner = summoner ? summoner->ToPlayer() : nullptr;
+            if (!ranchOwner || ranchOwner->GetGUID() != viewerGuid || !SunsongRanch::HasScallionBed(*ranchOwner) ||
+                SunsongRanch::ScallionBedStage(*ranchOwner) != scallion)
+                return nullptr;
+            ranchQuest = SunsongRanch::GinasVote;
+        }
     }
 
     Player* uprisingOwner = nullptr;
@@ -5384,7 +5393,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         ranchOwner->BindQuestObject(ranchQuest, summon);
         summon->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
         summon->SetReactState(REACT_PASSIVE);
-        if (entry == SunsongRanch::Crops[SunsongRanch::Untilled].Entry ||
+        if ((ranchQuest == SunsongRanch::GinasVote && (entry == SunsongRanch::ScallionCrops[SunsongRanch::ScallionSoil].Entry ||
+                entry == SunsongRanch::ScallionCrops[SunsongRanch::ScallionRipe].Entry)) ||
+            entry == SunsongRanch::Crops[SunsongRanch::Untilled].Entry ||
             (entry == SunsongRanch::Crops[SunsongRanch::Ripe].Entry && ranchQuest == SunsongRanch::Harvesting))
             summon->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
     }

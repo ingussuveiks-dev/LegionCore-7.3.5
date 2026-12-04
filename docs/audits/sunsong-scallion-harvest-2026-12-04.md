@@ -1,0 +1,13 @@
+# Learn and Grow VI: Gina’s Vote
+
+Gina Mudclaw sākotnēji izsniedza 31945 pēc Halfhill Market, bet serveris šim uzdevumam nepublicēja lietojamu Scallion dobi. Sākotnējā būve to atkārtoja izolētā pārbaudē.
+
+Labojums augus ievieto pie viena sākotnējā Sunsong Ranch lauka marķiera. Tas izmanto 26972 parasto augsni 58562/58563, sēklu 80591 ar burvestību 123388, sēklu maisa 123389 un sākotnējo lejkannu 79104. Izmantots parastais izkaltušā auga, laistīšanas un nogatavošanās ceļš. Augam paliek faktiskais nākamās dienas atiestates laiks arī pēc kvesta stāvokļa saglabāšanas. Nobriedušā auga burvestība 123375 ievieto somā piecus Scallions no sākotnējā burvestības laupījuma veida. Kvesta ieskaite un auga noņemšana notiek pēc veiksmīgas ievietošanas somā. [Kvesta mērķi un nogatavošanās secība](https://www.wowhead.com/mop-classic/quest=31945/learn-and-grow-vi-ginas-vote)
+
+Servera pārbaudē divi spēlētāji nopirka īstos sēklu priekšmetus no Merchant Greenfield. Pārbaudīti neatkarīgie lauki, svešs klikšķis, atmešana un atkārtota pieņemšana, sēkla un maisa lādiņš, laistīšana, saglabātā atiestates laika atkārtota ielāde, sākuma punkts vienu sekundi pirms atiestates un gatavība pašā atiestatē. Pārbaudīta pilna soma un atkārtota novākšana, pirktie Scallions un sākotnējā nodošana Gina. Izolētā testa procesa pulkstenis tika pārvietots pāri dzimtajai dienas atiestatei. Dzimtā pārbaude vēlreiz izgāja sākotnējo Farmer Yoon apmācību un Dark Soil ceļu.
+
+Atkārtoti izpildāmais tests ir `Test-QuestObjectLootNative.ps1 -ScallionHarvest -FixtureConfig <ceļš>`. Pārbaudes aptver 31945 parasto ražu. Pārējās lauku kultūras, nejaušās kaitēkļu un plump augu variācijas, 31671 kā neatkarīgs ikdienas kvests un spēles klienta atveide paliek atsevišķi pārbaudāmas.
+
+Darba serveris ar pārbūvētajiem `Player.obj`, `Map.obj` un `zone_valley_of_the_four_winds.obj` sasniedza gatavību un pabeidza darbu ar kodu 0. Izolētā MariaDB pabeidza darbu ar kodu 0. Gala diagnostikā nebija jaunu avāriju, `DBErrors.log` ierakstu vai neizskaidrotu brīdinājumu. Darba `worldserver.exe` SHA-256 ir `90C0FBFB25FAE55AEE40F4F8C7FF8EC43B26C1CD89FB5D4C4C94CB933E41B7D0`. Darba MySQL migrācijas SHA-1 ir `76101D2067066D23704FA30A387DD0E94BB3808A`, statuss `RELEASED`.
+
+Mapē `build-extractors/bin/Release/fixed/2026-12-04-sunsong-scallion-harvest/` saglabāti 146 pārbaudīti diagnostikas faili. Arhīva `sha256.json` SHA-256 ir `D83D60D17E0BFE4DABDC1A4FAA424566F465E767BC0E18C72C684FC9727B600C`. Dzēsti 28 aizstāti būvējumu faili ar 2 536 144 007 baitiem. `removed.ndjson` SHA-256 ir `BE3EF659FB80F1A96DDEB2345E130BFAD450DC1EABBCBF7422A280A9F5377651`. Saglabāta `scallion-rollback` kopija.
