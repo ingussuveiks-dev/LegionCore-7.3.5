@@ -92,6 +92,7 @@ void AddSC_boss_garrosh_hellscream();
 
 void AddSC_valley_of_the_four_winds();
 void AddSC_krasarang_wilds();
+void AddSC_zone_dread_wastes();
 void AddSC_kun_lai_summit();
 void AddSC_the_jade_forest();
 
@@ -195,6 +196,7 @@ void AddPandariaScripts()
 
     AddSC_valley_of_the_four_winds();
     AddSC_krasarang_wilds();
+    AddSC_zone_dread_wastes();
     AddSC_kun_lai_summit();
 
     AddSC_WanderingIsland();
