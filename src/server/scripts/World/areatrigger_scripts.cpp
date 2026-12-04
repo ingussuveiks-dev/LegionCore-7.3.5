@@ -661,6 +661,39 @@ public:
     }
 };
 
+class vashjir_terrace_scouting : public PlayerScript
+{
+public:
+    vashjir_terrace_scouting() : PlayerScript("vashjir_terrace_scouting") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        constexpr uint32 NarsholaTerrace = 5090;
+        if (player->GetAreaId() != NarsholaTerrace || !player->IsAlive() || player->isInFlight() || player->HasPendingTeleport())
+            return;
+
+        uint32 const questId = player->GetTeam() == ALLIANCE ? 25754 : 25965;
+        if (player->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(questId) >= MAX_QUEST_LOG_SIZE)
+            return;
+
+        // The native volumes extend into the levels above and below Nar'shola Terrace.
+        // Test the actual player position on the middle level even when phase group 421 withholds the client trigger.
+        float const depth = player->GetPositionZ();
+        if (depth < -455.0f || depth > -392.0f)
+            return;
+
+        Scout(*player, questId, 5924, 41304); // Terrace Tunnel
+        Scout(*player, questId, 5923, 41303); // Northwestern Terrace
+    }
+
+private:
+    static void Scout(Player& player, uint32 questId, uint32 triggerId, uint32 credit)
+    {
+        if (!player.GetQuestObjectiveData(questId, credit) && player.IsInAreaTriggerRadius(triggerId))
+            player.KilledMonsterCredit(credit);
+    }
+};
+
 void AddSC_areatrigger_scripts()
 {
     new AreaTrigger_at_coilfang_waterfall();
@@ -677,4 +710,5 @@ void AddSC_areatrigger_scripts()
     new areatrigger_skorpyron_scorpid_swarm();
     new at_medivh_flame_wreath();
     new at_quest_arrival();
+    new vashjir_terrace_scouting();
 }
