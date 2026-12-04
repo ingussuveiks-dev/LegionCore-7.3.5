@@ -2894,9 +2894,12 @@ void Player::RemoveFromWorld()
     EndMapObjectArrival();
     EndMovieMovement();
     if (IsInWorld() && GetMapId() == ArboretumSerpent::MapId)
+    {
+        CancelQuestObjects(ArboretumSerpent::SkyRace);
         if (auto viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == ArboretumSerpent::CeremonyCamera && viewpoint->HasQuestObjectScope())
             for (uint32 const quest : ArboretumSerpent::CeremonyQuests)
                 CancelQuestObjects(quest);
+    }
 
     if (m_areaId)
         RemovePlayerFromArea(m_areaId);
@@ -21290,6 +21293,10 @@ void Player::CancelQuestObjects(uint32 questId)
                 ExitVehicle();
             }
 
+        if (IsInWorld() && questId == ArboretumSerpent::SkyRace)
+            if (Unit* serpent = GetVehicleBase(); serpent && serpent->GetQuestObjectScope().lock() == status->ScriptObjects)
+                ExitVehicle();
+
         // The Frost Cannon is itself a passenger of the River Boat. Unseat its
         // owner while both vehicle kits still exist.
         auto const& riverRoute = PirateAccuracy::GetGuide(*this);
@@ -21859,8 +21866,10 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
         if (questid == 40216 && (entry == 97441 || real_entry == 97441))
             continue; // Addie's owner-scoped hunting controller owns all skill counters.
 
-        if (questid == ArboretumSerpent::CheckpointTraining && real_entry == ArboretumSerpent::CheckpointBalloon)
-            continue; // The training objective counts flown flags, while the separate Sky Race retains its native credit.
+        if (((questid == ArboretumSerpent::CheckpointTraining || questid == ArboretumSerpent::SkyRace) &&
+                real_entry == ArboretumSerpent::CheckpointBalloon) ||
+            (questid == ArboretumSerpent::SkyRace && real_entry == ArboretumSerpent::FinishLine))
+            continue; // These objectives require the player's own flight through the course.
 
         if (ArboretumSerpent::IsCeremonyQuest(questid) && real_entry == ArboretumSerpent::CeremonyWindblade)
         {

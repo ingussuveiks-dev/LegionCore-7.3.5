@@ -12,6 +12,8 @@ constexpr uint32 RingTraining = 30144;
 constexpr uint32 SpeedTraining = 30145;
 constexpr uint32 CheckpointTraining = 30187;
 constexpr uint32 CheckpointBalloon = 58438;
+constexpr uint32 SkyRace = 30152;
+constexpr uint32 FinishLine = 58530;
 constexpr uint32 CeremonyWindblade = 58594;
 constexpr uint32 CeremonyCamera = 58595;
 constexpr std::array<uint32, 3> CeremonyQuests{31810, 30188, 31811};

@@ -3,6 +3,7 @@
 #include "ArboretumSerpent.h"
 #include "AreaTrigger.h"
 #include "AreaTriggerData.h"
+#include "GossipData.h"
 #include "MovementPackets.h"
 #include "MoveSpline.h"
 #include "NPCPackets.h"
@@ -37,20 +38,27 @@ constexpr uint32 CheckpointBalloon = 58438, CheckpointFlag = 58479, SkyRace = 30
 constexpr uint64 WindbladeSpawn = 226405;
 constexpr std::array<uint32, 3> Deliveries{30139, 30140, 30141};
 
-void LoadRingTraining()
+void LoadRingTraining(bool race)
 {
     LoadBarrensQuests(
 #include "NativeCloudSerpentRings.inc"
-        , 10);
+        , 16);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN "
-        "(226405,226455) OR (map=870 AND id IN(58438,58440))");
+        "(226405,226427,226455) OR (map=870 AND id IN(58438,58440))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(30144,30145,30152,30187)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(30144,30145,30152,30187)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(58438,58441,58442,58443)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura=58438");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
-        "(SourceTypeOrReferenceId=18 AND SourceGroup=58438) OR (SourceTypeOrReferenceId=19 AND SourceEntry IN(30139,30140,30141))");
+    std::string conditions = "CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
+        "(SourceTypeOrReferenceId=18 AND SourceGroup=58438) OR (SourceTypeOrReferenceId=19 AND SourceEntry IN(30139,30140,30141,30152))";
+    if (race)
+    {
+        conditions += " OR (SourceTypeOrReferenceId=15 AND SourceGroup=58420)";
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=58420");
+        sGossipDataStore->LoadGossipMenuItems();
+    }
+    WorldDatabase.DirectExecute(conditions.c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_scripts AS SELECT * FROM legion_world.areatrigger_scripts WHERE entry=61");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_template AS SELECT * FROM legion_world.areatrigger_template WHERE entry=134");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_data AS SELECT * FROM legion_world.areatrigger_data WHERE entry=134 OR customEntry=61");
@@ -136,6 +144,11 @@ void TickUntilLanded(Creature& mount, LootPlayer& player)
         mount.Update(100);
         Tick(player, 100);
     }
+    if (!mount.HasFlag64(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK))
+        std::cout << "Serpent landing: position " << mount.GetPosition().ToString()
+            << " rider " << player.GetPosition().ToString() << " alive=" << mount.IsAlive() << " scopeExpired=" << mount.IsQuestObjectExpired()
+            << " inWorld=" << mount.IsInWorld() << " onMap=" << player.IsInWorld() << " zone=" << player.GetZoneId()
+            << " finalized=" << mount.movespline->Finalized() << " duration=" << mount.movespline->Duration() << '\n';
     Require(mount.HasFlag64(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) &&
         !mount.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE), "The original training landing never opened its seat");
 }
@@ -453,9 +466,270 @@ void CheckCheckpointTraining(Map& map, Creature& trainer, LootPlayer& player, Lo
     std::cout << "PASS ten actual balloon flags, distinct training credit, saved identity, separate race and Windblade reward\n";
 }
 
+bool OpenRaceGossip(LootPlayer& player, Creature const& trainer)
+{
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = trainer.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+    auto const& menu = player.PlayerTalkClass->GetGossipMenu();
+    return menu.GetMenuId() == Windblade && menu.GetItem(1) != nullptr;
+}
+
+void StartRaceGossip(LootPlayer& player, Creature const& trainer)
+{
+    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+    select.GossipUnit = trainer.GetGUID();
+    select.GossipID = Windblade;
+    select.GossipIndex = 1;
+    player.GetSession()->HandleGossipSelectOption(select);
+}
+
+void CheckSkyRace(Map& map, Creature& trainer, LootPlayer& player, LootPlayer& visitor, uint32 mountEntry, bool baseline)
+{
+    constexpr uint32 Starter = 58529, Elder = 58564, FinishLine = 58530;
+    constexpr std::array<uint32, 5> Opponents{58507, 58512, 58513, 58514, 58515};
+    Group party;
+    struct RaceCleanup
+    {
+        Map& Scene;
+        Player& Rider;
+        Player& Spectator;
+        ~RaceCleanup()
+        {
+            Rider.CancelQuestObjects(SkyRace);
+            Spectator.CancelQuestObjects(SkyRace);
+            Rider.SetGroup(nullptr);
+            Spectator.SetGroup(nullptr);
+            Scene.RemoveAllObjectsInRemoveList();
+        }
+    } cleanup{map, player, visitor};
+    player.SetGroup(&party, 0);
+    visitor.SetGroup(&party, 0);
+    auto faction = sFactionStore.LookupEntry(1271);
+    Require(faction != nullptr, "The original Cloud Serpent faction was missing");
+    for (auto participant : {&player, &visitor})
+    {
+        auto& history = const_cast<RewardedQuestSet&>(participant->getRewardedQuests());
+        history.insert(30142);
+        participant->GetReputationMgr().SetReputation(faction, 21000);
+        Accept(*participant, trainer, SkyRace);
+        Require(participant->GetQuestStatus(SkyRace) == QUEST_STATUS_NONE, "Untrained characters were able to enter the race");
+        history.insert(InDueCourse);
+        participant->GetReputationMgr().SetReputation(faction, 20999);
+        Accept(*participant, trainer, SkyRace);
+        Require(participant->GetQuestStatus(SkyRace) == QUEST_STATUS_NONE, "A new racer was admitted below Revered");
+        participant->GetReputationMgr().SetReputation(faction, 21000);
+    }
+
+    Require(!OpenRaceGossip(player, trainer), "Race start was shown without accepting the daily");
+    Accept(player, trainer, SkyRace);
+    Accept(visitor, trainer, SkyRace);
+    Require(player.GetQuestStatus(SkyRace) == QUEST_STATUS_INCOMPLETE && visitor.GetQuestStatus(SkyRace) == QUEST_STATUS_INCOMPLETE &&
+        !Owned(player, mountEntry), "The two players could not accept independently, or acceptance bypassed the start option");
+    bool const offered = OpenRaceGossip(player, trainer);
+    if (baseline)
+    {
+        if (offered)
+            StartRaceGossip(player, trainer);
+        Require(!Owned(player, mountEntry) && !Owned(player, Starter), "The previous build unexpectedly supplied the race");
+        std::cout << "EXPECTED COUNTERFACTUAL: The Sky Race has no usable start and no private flight\n";
+        return;
+    }
+    Require(offered, "The active race had no original Windblade start action");
+
+    auto board = [&]()
+    {
+        StartRaceGossip(player, trainer);
+        auto mount = Owned(player, mountEntry);
+        Require(mount != nullptr && !Owned(player, Starter), "Selecting the race did not offer the original colored serpent");
+        std::cout << "Race launch: mount " << mount->GetGUID().ToString() << " position " << mount->GetPosition().ToString()
+            << " owner " << player.GetPosition().ToString() << '\n';
+        TickUntilLanded(*mount, player);
+        Walk(player, mount->GetPosition());
+        ClickMount(visitor, *mount);
+        Require(!visitor.GetVehicle(), "A foreign race packet boarded the owner's serpent");
+        ClickMount(player, *mount);
+        Require(player.GetVehicleBase() == mount && player.HasAura(110699), "The racer did not board the original seat");
+        auto starter = Owned(player, Starter);
+        Require(starter && !starter->CanTargetQuestObject(&visitor), "The original race marshal lacked its personal scope");
+        auto landing = mount->GetPosition();
+        Fly(player, *mount, landing);
+        for (size_t index = 0; index < Opponents.size(); ++index)
+        {
+            auto rider = Owned(player, Opponents[index]);
+            auto rivalMount = Owned(player, 58521 + index);
+            Require(rider && rivalMount && !rider->CanTargetQuestObject(&visitor) &&
+                !rivalMount->CanTargetQuestObject(&visitor), "A native rival or its serpent was absent or shared");
+        }
+        return std::pair{mount, starter};
+    };
+
+    auto [mount, starter] = board();
+    auto const landing = mount->GetPosition();
+    auto [balloon, flag] = Checkpoint(map, ArboretumSerpent::CheckpointSpawns[0]);
+    player.KilledMonsterCredit(CheckpointBalloon, balloon->GetGUID());
+    player.KilledMonsterCredit(FinishLine);
+    Fly(player, *mount, flag->GetPosition());
+    flag->Update(200);
+    Require(!player.GetQuestObjectiveData(SkyRace, CheckpointBalloon) && !player.GetQuestObjectiveData(SkyRace, FinishLine),
+        "Generic credit or a flight before GO advanced the race");
+    Fly(player, *mount, landing);
+
+    auto launch = [&](Creature& guide)
+    {
+        for (uint32 step = 0; step < 20000; step += 200)
+        {
+            for (auto opponent : Opponents)
+                Owned(player, opponent)->Update(200);
+            guide.Update(200);
+            map.MoveAllCreaturesInMoveList();
+            if (!Owned(player, 58525)->movespline->Finalized())
+                break;
+        }
+        Require(!Owned(player, 58525)->movespline->Finalized(), "Actual racers failed to launch after the native countdown");
+    };
+    launch(*starter);
+    Fly(player, *mount, flag->GetPosition());
+    flag->Update(200);
+    Require(player.GetQuestObjectiveData(SkyRace, CheckpointBalloon) == 1, "The first race flag was not credited");
+    auto first = mount->GetGUID();
+    auto oldGuide = starter->GetGUID();
+    player.ExitVehicle();
+    mount->Update(500);
+    map.RemoveAllObjectsInRemoveList();
+    Require(!player.GetVehicle() && !map.GetCreature(first) && !map.GetCreature(oldGuide) && !Owned(player, 58525),
+        "Dismount left the old private race alive");
+    for (uint32 elapsed = 0; elapsed < 5000 && !player.movespline->Finalized(); elapsed += 100)
+        Tick(player, 100);
+    Require(player.movespline->Finalized(), "The real dismount spline did not settle before the retry");
+    Walk(player, trainer.GetPosition());
+    Require(OpenRaceGossip(player, trainer), "The daily could not be restarted after leaving its mount");
+    std::tie(mount, starter) = board();
+    Require(!player.GetQuestObjectiveData(SkyRace, CheckpointBalloon), "Restarting inherited an old run's checkpoint");
+    launch(*starter);
+    auto fields = Course(player, visitor);
+    Require(fields.size() >= 16, "The race did not publish its actual private Fleet Winds rings");
+    for (size_t index = 0; index < 10; ++index)
+    {
+        Fly(player, *mount, fields[index].first);
+        auto ring = map.GetAreaTrigger(fields[index].second);
+        Require(ring != nullptr, "A fresh Fleet Winds field disappeared before contact");
+        ring->Update(200);
+        map.RemoveAllObjectsInRemoveList();
+    }
+    auto boost = mount->GetAura(FleetWinds);
+    Require(boost && boost->GetStackAmount() == 10 && !visitor.HasAura(FleetWinds), "Ten original rings did not stack actual private flight speed");
+
+    auto finish = sObjectMgr->GetCreatureData(226455);
+    Require(finish && finish->id == FinishLine, "The native finish line was missing");
+    Position const under(finish->posX, finish->posY, finish->posZ - 3.0f, finish->orientation);
+    Position const above(finish->posX, finish->posY, finish->posZ + 10.0f, finish->orientation);
+    map.LoadGrid(under.GetPositionX(), under.GetPositionY());
+    auto line = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, FinishLine, 226455));
+    Require(line && line->IsAlive(), "The real finish line did not publish on the loaded map grid");
+    Fly(player, *mount, under);
+    mount->Update(200);
+    Require(!player.GetQuestObjectiveData(SkyRace, FinishLine), "An early pass under the line bypassed the checkpoints");
+
+    uint32 count = 0;
+    auto checkpoints = ArboretumSerpent::CheckpointSpawns;
+    std::swap(checkpoints[7], checkpoints[8]); // The original course allows this shorter route.
+    for (auto spawn : checkpoints)
+    {
+        auto raceFlag = Checkpoint(map, spawn).second;
+        Fly(player, *mount, raceFlag->GetPosition());
+        raceFlag->Update(200);
+        raceFlag->Update(200);
+        Require(player.GetQuestObjectiveData(SkyRace, CheckpointBalloon) == int32(++count) &&
+            !visitor.GetQuestObjectiveData(SkyRace, CheckpointBalloon), "A flag missed, duplicated, or shared race credit");
+    }
+    Fly(player, *mount, above);
+    mount->Update(200);
+    Require(!player.GetQuestObjectiveData(SkyRace, FinishLine), "Flying above the finish line completed the daily");
+
+    bool const late = mountEntry == 58442;
+    auto cinder = Owned(player, 58525);
+    if (late)
+    {
+        for (uint32 step = 0; step < 220000 && !cinder->movespline->Finalized(); step += 150)
+        {
+            auto const old = cinder->GetPosition();
+            map.LoadGrid(old.GetPositionX(), old.GetPositionY());
+            cinder->Update(150);
+            map.MoveAllCreaturesInMoveList();
+            auto const current = cinder->GetPosition();
+            if (old.GetExactDist(current) > 0.1f &&
+                !map.isInLineOfSight(old.GetPositionX(), old.GetPositionY(), old.GetPositionZ() + 1.0f,
+                    current.GetPositionX(), current.GetPositionY(), current.GetPositionZ() + 1.0f,
+                    cinder->GetPhases(), VMAP::ModelIgnoreFlags::Nothing))
+            {
+                std::cout << "Race rival hits scenery: " << old.ToString() << " to " << current.ToString() << '\n';
+                Require(false, "Cinder flew through native terrain");
+            }
+        }
+        Require(cinder->movespline->Finalized() && cinder->GetExactDist(under) < 3.0f, "Cinder did not actually finish the course");
+    }
+    Fly(player, *mount, under);
+    std::cout << "Finish geometry: line " << line->GetPosition().ToString() << " rider " << mount->GetPosition().ToString()
+        << " zone=" << player.GetZoneId() << " flying=" << mount->IsFlying() << " phase=" << line->InSamePhase(mount)
+        << " mask=" << player.getQuestStatus(SkyRace)->SavedScriptData << '\n';
+    bool const rivalFlying = !cinder->movespline->Finalized();
+    mount->Update(200);
+    Tick(player, 300);
+    uint32 const place = late ? 1 : 0;
+    std::cout << "Race finish: status=" << int32(player.GetQuestStatus(SkyRace))
+        << " flags=" << player.GetQuestObjectiveData(SkyRace, CheckpointBalloon)
+        << " finish=" << player.GetQuestObjectiveData(SkyRace, FinishLine)
+        << " native marker=" << player.GetQuestRewardStatus(30207 + place)
+        << " race aura=" << player.HasAura(110880 + place)
+        << " ten-stack aura=" << player.HasAura(128959)
+        << " rival flight=" << rivalFlying << '\n';
+    Require(player.GetQuestStatus(SkyRace) == QUEST_STATUS_COMPLETE && player.GetQuestObjectiveData(SkyRace, FinishLine) == 1 &&
+        player.GetQuestRewardStatus(30207 + place) && player.HasAura(110880 + place) && player.HasAura(128959) &&
+        !visitor.GetQuestObjectiveData(SkyRace, FinishLine) && !visitor.GetQuestRewardStatus(30207 + place),
+        "The actual finish did not award the right native position, or gave another participant credit");
+
+    player.ExitVehicle();
+    auto elderData = sObjectMgr->GetCreatureData(226427);
+    map.LoadGrid(elderData->posX, elderData->posY);
+    auto elder = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Elder, 226427));
+    Require(elder != nullptr, "Elder Anli's native turn-in placement is missing");
+    Walk(player, elder->GetPosition());
+    Reward(player, *elder, SkyRace);
+    Require(player.GetQuestStatus(SkyRace) == QUEST_STATUS_REWARDED && player.HasItemCount(90537, 1),
+        "Elder Anli did not grant the native daily reward");
+    Walk(player, trainer.GetPosition());
+    Require(!OpenRaceGossip(player, trainer), "A rewarded daily still offered the start action");
+    Accept(player, trainer, SkyRace);
+    Require(player.GetQuestStatus(SkyRace) == QUEST_STATUS_REWARDED, "The race daily was offered a second time on the same day");
+    player.DailyReset();
+    Accept(player, trainer, SkyRace);
+    Require(player.GetQuestStatus(SkyRace) == QUEST_STATUS_INCOMPLETE &&
+        !player.GetQuestObjectiveData(SkyRace, CheckpointBalloon) && !player.GetQuestObjectiveData(SkyRace, FinishLine),
+        "The next daily reset failed to open a clean race log");
+
+    Walk(visitor, trainer.GetPosition());
+    Require(OpenRaceGossip(visitor, trainer), "The party member lost their independent start");
+    StartRaceGossip(visitor, trainer);
+    auto otherMount = Owned(visitor, mountEntry);
+    Require(otherMount != nullptr, "The party member did not receive an independent mount");
+    TickUntilLanded(*otherMount, visitor);
+    Walk(visitor, otherMount->GetPosition());
+    ClickMount(visitor, *otherMount);
+    Require(visitor.GetVehicleBase() == otherMount && Owned(visitor, Starter), "The party member did not board the new race");
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = visitor.FindQuestSlot(SkyRace);
+    visitor.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    map.RemoveAllObjectsInRemoveList();
+    Require(!visitor.GetVehicle() && !visitor.HasAura(110699) && !Owned(visitor, Starter) &&
+        visitor.GetQuestStatus(SkyRace) == QUEST_STATUS_NONE, "Abandonment retained private riders, the seat or an active quest");
+    std::cout << "PASS Sky Race start, private competitors, real checkpoints and finish, native placing and daily reward\n";
+}
+
 void CheckRingTraining()
 {
-    LoadRingTraining();
+    bool const race = sConfigMgr->GetBoolDefault("NativeCloudSerpentRings.SkyRace", false);
+    LoadRingTraining(race);
     auto color = sConfigMgr->GetIntDefault("NativeCloudSerpentRings.Color", 0);
     Require(color >= 0 && color < int32(Deliveries.size()), "Unknown fixture serpent color");
     uint32 const mountEntry = 58441 + color;
@@ -474,6 +748,8 @@ void CheckRingTraining()
         history.insert(Deliveries[color]);
         history.insert(Growing);
     }
+    if (race)
+        return CheckSkyRace(map, trainer, player, visitor, mountEntry, baseline);
     if (checkpoints)
         return CheckCheckpointTraining(map, trainer, player, visitor, mountEntry, baseline);
     if (speed)

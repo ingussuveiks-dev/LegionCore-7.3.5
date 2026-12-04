@@ -24,6 +24,8 @@ using ArboretumSerpent::RingTraining;
 using ArboretumSerpent::SpeedTraining;
 using ArboretumSerpent::CheckpointTraining;
 using ArboretumSerpent::CheckpointBalloon;
+using ArboretumSerpent::SkyRace;
+using ArboretumSerpent::FinishLine;
 using ArboretumSerpent::FlightPennants;
 constexpr uint32 Hatching = 30142;
 constexpr uint32 Growing = 30143;
@@ -60,7 +62,11 @@ constexpr uint32 FlightGuide = 58444;
 constexpr uint32 FlightGuideSummon = 110736;
 constexpr uint32 GuideSerpentSummon = 110737;
 constexpr uint32 GuideRope = 110759;
-constexpr uint32 FinishLine = 58530;
+constexpr uint64 ArboretumFinishLine = 226455;
+constexpr uint32 RaceStarter = 58529;
+constexpr uint32 SummonRaceStarter = 110875;
+constexpr uint32 RaceStartOption = 1;
+constexpr uint32 RaceLifetime = 600000;
 Position const TrainingLanding(1632.73f, -2638.27f, 149.90f, 5.54f);
 constexpr std::array<uint32, 3> TrainingSummons{ 110733, 110734, 110735 };
 
@@ -84,6 +90,16 @@ constexpr SpeedTrainingMarker SpeedRoute[] = {
     {227440, 58438}, {227438, 58438, 0, &WesternSpireClearance}, {227436, 58440, 0, &SouthernSpireClearance},
     {227435}, {226542, 58440, 67081},
     {226455, FinishLine, 67075}, {226373}, {0}
+};
+
+constexpr SpeedTrainingMarker RaceRoute[] = {
+    {226373}, {226378}, {226775}, {402810, CheckpointBalloon}, {226777}, {226780}, {227357},
+    {224526}, {402811, CheckpointBalloon}, {227065}, {227048}, {227034}, {402812, CheckpointBalloon},
+    {226999}, {226950}, {226855}, {226886}, {226839}, {226805}, {226806}, {226786},
+    {402813, CheckpointBalloon}, {227344}, {227345}, {227346}, {227350}, {402814, CheckpointBalloon},
+    {402815, CheckpointBalloon}, {227440, CheckpointBalloon}, {227438, CheckpointBalloon, 0, &WesternSpireClearance},
+    {227436, 58440, 0, &SouthernSpireClearance}, {227439, CheckpointBalloon}, {227435}, {226542},
+    {227437, CheckpointBalloon}, {ArboretumFinishLine, FinishLine}
 };
 
 struct SerpentEgg
@@ -145,7 +161,8 @@ TempSummon* MakeSerpentQuestActor(Player& player, Position const& position, uint
     player.BindQuestObject(quest, summon.get());
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spell);
     summon->SetReactState(REACT_PASSIVE);
-    if (quest == RingTraining || quest == SpeedTraining || quest == CheckpointTraining || ArboretumSerpent::IsCeremonyQuest(quest))
+    if (quest == RingTraining || quest == SpeedTraining || quest == CheckpointTraining ||
+        quest == SkyRace || ArboretumSerpent::IsCeremonyQuest(quest))
         summon->setActive(true);
     summon->SetTempSummonType(lifetime ? TEMPSUMMON_TIMED_DESPAWN : TEMPSUMMON_DEAD_DESPAWN);
     summon->InitStats(lifetime);
@@ -170,13 +187,13 @@ bool CanTrain(Player& player, uint32 quest)
         (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE);
 }
 
-TempSummon* MakeTrainingActor(Player& player, Position const& position, uint32 quest, uint32 spell)
+TempSummon* MakeTrainingActor(Player& player, Position const& position, uint32 quest, uint32 spell, uint32 lifetime = 0)
 {
     auto summonSpell = sSpellMgr->GetSpellInfo(spell);
     auto effect = summonSpell ? summonSpell->GetEffect(EFFECT_0) : nullptr;
     if (!effect || effect->Effect != SPELL_EFFECT_SUMMON)
         return nullptr;
-    return MakeSerpentQuestActor(player, position, quest, effect->MiscValue, spell, effect->MiscValueB, 0);
+    return MakeSerpentQuestActor(player, position, quest, effect->MiscValue, spell, effect->MiscValueB, lifetime);
 }
 
 bool ReadFlightMarker(uint64 spawn, uint32 entry, Position& site)
@@ -206,11 +223,39 @@ bool CreditFlightMarker(Player& player, QuestStatusData& status, uint32 quest, u
     return false;
 }
 
+bool SetFlightObjective(Player& player, uint32 id, uint32 entry, ObjectGuid source, int32 value)
+{
+    auto quest = sQuestDataStore->GetQuestTemplate(id);
+    if (!quest || (player.GetGroup() && player.GetGroup()->isRaidGroup() && !quest->IsAllowedInRaid(player.GetMap()->GetDifficultyID())))
+        return false;
+    auto const& objectives = quest->GetObjectives();
+    auto objective = std::find_if(objectives.begin(), objectives.end(), [entry](QuestObjective const& candidate)
+    {
+        return candidate.Type == QUEST_OBJECTIVE_MONSTER && uint32(candidate.ObjectID) == entry;
+    });
+    if (objective == objectives.end() || value > objective->Amount)
+        return false;
+
+    player.SetQuestObjectiveData(quest, &*objective, value);
+    player.SendQuestUpdateAddCredit(quest, source, *objective, value);
+    return true;
+}
+
+uint32 FlownCheckpointCount(uint32 mask)
+{
+    uint32 count = 0;
+    for (size_t index = 0; index < ArboretumSerpent::CheckpointSpawns.size(); ++index)
+        count += (mask >> index) & 1;
+    return count;
+}
+
+bool IsRacing(Creature& mount);
+
 struct npc_arboretum_checkpoint_flag : ScriptedAI
 {
     explicit npc_arboretum_checkpoint_flag(Creature* creature) : ScriptedAI(creature) { }
 
-    void UpdateAI(uint32 /*diff*/) override
+    void UpdateLifecycle(uint32 /*diff*/) override
     {
         auto base = me->GetVehicleBase();
         auto balloon = base ? base->ToCreature() : nullptr;
@@ -228,47 +273,30 @@ struct npc_arboretum_checkpoint_flag : ScriptedAI
         me->GetPlayerListInGrid(nearby, 12.0f);
         for (auto player : nearby)
         {
-            auto status = player->getQuestStatus(CheckpointTraining);
-            auto vehicle = player->GetVehicleBase();
-            auto mount = vehicle ? vehicle->ToCreature() : nullptr;
-            auto seat = vehicle ? vehicle->GetVehicleKit() : nullptr;
-            if (!status || status->Status != QUEST_STATUS_INCOMPLETE || !CanTrain(*player, CheckpointTraining) ||
-                !mount || !mount->IsFlying() || !seat || seat->GetPassenger(0) != player || TrainingOwner(*mount) != player ||
-                !status->ScriptObjects || mount->GetQuestObjectScope().lock() != status->ScriptObjects ||
+            auto mount = player->GetVehicleCreatureBase();
+            auto seat = mount ? mount->GetVehicleKit() : nullptr;
+            if (!mount || !mount->IsFlying() || !seat || seat->GetPassenger(0) != player || TrainingOwner(*mount) != player ||
                 mount->IsQuestObjectExpired() || !mount->InSamePhase(me) || mount->GetExactDist(me) > 6.0f)
                 continue;
 
-            CreditCheckpoint(*player, *status, balloon->GetGUID(), uint8(found - spawns.begin()));
+            uint32 const quest = IsRacing(*mount) ? SkyRace : CheckpointTraining;
+            auto status = player->getQuestStatus(quest);
+            if (!status || status->Status != QUEST_STATUS_INCOMPLETE || !CanTrain(*player, quest) ||
+                !status->ScriptObjects || mount->GetQuestObjectScope().lock() != status->ScriptObjects)
+                continue;
+
+            uint32 const bit = uint32(1) << (found - spawns.begin());
+            if (status->SavedScriptData & bit)
+                continue;
+            uint32 const mask = status->SavedScriptData | bit;
+            if (!SetFlightObjective(*player, quest, CheckpointBalloon, balloon->GetGUID(), FlownCheckpointCount(mask)))
+                continue;
+            status->SavedScriptData = mask;
+            if (player->CanCompleteQuest(quest))
+                player->CompleteQuest(quest);
+            else
+                player->SetQuestStatus(quest, QUEST_STATUS_INCOMPLETE);
         }
-    }
-
-private:
-    void CreditCheckpoint(Player& player, QuestStatusData& status, ObjectGuid balloon, uint8 index)
-    {
-        uint32 const bit = uint32(1) << index;
-        if (status.SavedScriptData & bit)
-            return;
-        auto quest = sQuestDataStore->GetQuestTemplate(CheckpointTraining);
-        if (!quest || (player.GetGroup() && player.GetGroup()->isRaidGroup() && !quest->IsAllowedInRaid(player.GetMap()->GetDifficultyID())))
-            return;
-        auto const& objectives = quest->GetObjectives();
-        auto objective = std::find_if(objectives.begin(), objectives.end(), [](QuestObjective const& candidate)
-        {
-            return candidate.Type == QUEST_OBJECTIVE_MONSTER && candidate.ObjectID == CheckpointBalloon;
-        });
-        if (objective == objectives.end())
-            return;
-
-        int32 const count = player.GetQuestObjectiveData(quest, objective->StorageIndex) + 1;
-        if (count > objective->Amount)
-            return;
-        status.SavedScriptData |= bit;
-        player.SetQuestObjectiveData(quest, &*objective, count);
-        player.SendQuestUpdateAddCredit(quest, balloon, *objective, count);
-        if (player.CanCompleteQuest(CheckpointTraining))
-            player.CompleteQuest(CheckpointTraining);
-        else
-            player.SetQuestStatus(CheckpointTraining, QUEST_STATUS_INCOMPLETE);
     }
 };
 
@@ -506,6 +534,235 @@ struct at_arboretum_training_ring : AreaTriggerAI
     }
 };
 
+void RaceText(Creature* speaker, Player& owner, uint32 text, ChatMsg type = CHAT_MSG_MONSTER_SAY)
+{
+    CreatureTextEntry message{};
+    message.BroadcastTextID = text;
+    sCreatureTextMgr->SendText(speaker, &message, owner.GetGUID(), type, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+}
+
+bool IsUnderFinishLine(Position const& rider, Position const& line)
+{
+    float const x = rider.GetPositionX() - line.GetPositionX();
+    float const y = rider.GetPositionY() - line.GetPositionY();
+    float const z = rider.GetPositionZ() - line.GetPositionZ();
+    float const faceX = std::cos(line.GetOrientation());
+    float const faceY = std::sin(line.GetOrientation());
+    return z >= -8.0f && z <= 1.0f && std::abs(x * faceX + y * faceY) <= 4.0f &&
+        std::abs(y * faceX - x * faceY) <= 9.0f;
+}
+
+struct npc_arboretum_race_starter : ScriptedAI
+{
+    explicit npc_arboretum_race_starter(Creature* creature) : ScriptedAI(creature) { }
+
+    bool Prepare(Player& owner, Creature& pupil)
+    {
+        _pupil = pupil.GetGUID();
+        for (auto const& marker : RaceRoute)
+        {
+            Position pos;
+            if (!ReadFlightMarker(marker.Spawn, marker.Entry, pos))
+                return false;
+            if (marker.Via)
+                _route.push_back(*marker.Via);
+            if (marker.Entry == FinishLine)
+                pos.m_positionZ -= 3.0f;
+            _route.push_back(pos);
+        }
+
+        constexpr std::array<uint32, 5> RiderSpells{110860, 110869, 110868, 110867, 110866};
+        for (size_t index = 0; index < _racers.size(); ++index)
+        {
+            auto const start = _route.front().GetPositionWithOffset({0.0f, 4.0f * (float(index) - 2.0f), -9.0f, 0.0f});
+            auto& racer = _racers[index];
+            auto mount = MakeTrainingActor(owner, start, SkyRace, 110861 + index, RaceLifetime);
+            if (!mount)
+                return false;
+            racer.Mount = mount->GetGUID();
+            mount->SetCanFly(true);
+            mount->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
+            auto rider = MakeTrainingActor(owner, start, SkyRace, RiderSpells[index], RaceLifetime);
+            if (!rider || !mount->GetVehicleKit())
+                return false;
+            racer.Rider = rider->GetGUID();
+            rider->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
+            rider->EnterVehicle(mount, 0, true);
+        }
+        RaceText(me, owner, 57289);
+        return true;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_stopped)
+            return;
+        auto owner = TrainingOwner(*me);
+        auto mount = FindActor(_pupil);
+        if (!owner || !mount || !CanTrain(*owner, SkyRace) || owner->GetVehicleBase() != mount)
+        {
+            Stop();
+            return;
+        }
+        if (_started)
+            return;
+
+        static constexpr std::array<uint32, 6> Lines{57290, 57308, 57291, 57292, 57293, 57294};
+        if (_untilLine > diff)
+        {
+            _untilLine -= diff;
+            return;
+        }
+        if (mount->GetExactDist(TrainingLanding) > 42.0f)
+        {
+            Stop();
+            return;
+        }
+        RaceText(me, *owner, Lines[_line++]);
+        _untilLine = _line < 3 ? 3000 : 1000;
+        if (_line == Lines.size())
+            _started = LaunchRacers(*owner);
+    }
+
+    bool IsRunning() const { return _started && !_stopped; }
+
+    void Finish(Player& owner, Creature& line)
+    {
+        if (!IsRunning() || owner.GetQuestStatus(SkyRace) != QUEST_STATUS_COMPLETE)
+            return;
+        uint32 place = 0;
+        for (auto const& racer : _racers)
+            if (auto mount = FindActor(racer.Mount); mount && mount->movespline->Finalized() && IsUnderFinishLine(*mount, line))
+                ++place;
+
+        RaceText(&line, owner, 57296 + place, CHAT_MSG_RAID_BOSS_EMOTE);
+        owner.CastSpell(&owner, 110880 + place, true);
+        if (auto mount = FindActor(_pupil))
+            if (auto boost = mount->GetAura(FleetWinds); boost && boost->GetStackAmount() >= 10)
+            {
+                owner.CastSpell(&owner, 128959, true);
+                // The 26972 criterion still uses the retired 110877 finish event.
+                owner.UpdateAchievementCriteria(CRITERIA_TYPE_BE_SPELL_TARGET, 110877, 0, 0, &line);
+            }
+        Stop();
+    }
+
+    void Stop()
+    {
+        if (_stopped)
+            return;
+        _stopped = true;
+        if (_started)
+            if (auto owner = TrainingOwner(*me))
+                owner->SendMusic(0);
+        for (auto const& racer : _racers)
+        {
+            if (auto rider = FindActor(racer.Rider))
+            {
+                rider->ExitVehicle();
+                rider->DespawnOrUnsummon();
+            }
+            if (auto mount = FindActor(racer.Mount))
+                mount->DespawnOrUnsummon();
+        }
+        DespawnRings();
+        me->DespawnOrUnsummon();
+    }
+
+private:
+    struct Racer
+    {
+        ObjectGuid Rider;
+        ObjectGuid Mount;
+    };
+
+    Creature* FindActor(ObjectGuid const& guid) const
+    {
+        auto actor = ObjectAccessor::GetCreature(*me, guid);
+        return actor && actor->IsAlive() && !actor->IsQuestObjectExpired() &&
+            actor->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock() ? actor : nullptr;
+    }
+
+    bool LaunchRacers(Player& owner)
+    {
+        constexpr std::array<float, 5> Velocities{22.0f, 18.0f, 24.0f, 20.0f, 29.0f};
+        for (size_t index = 0; index < _racers.size(); ++index)
+        {
+            auto mount = FindActor(_racers[index].Mount);
+            auto rider = FindActor(_racers[index].Rider);
+            if (!mount || !rider || !mount->GetVehicleKit() || mount->GetVehicleKit()->GetPassenger(0) != rider)
+            {
+                Stop();
+                return false;
+            }
+            Movement::PointsArray points{{mount->GetPositionX(), mount->GetPositionY(), mount->GetPositionZ()}};
+            for (auto const& pos : _route)
+                points.emplace_back(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ());
+            Movement::MoveSplineInit flight(*mount);
+            flight.MovebyPath(points);
+            flight.SetFly();
+            flight.SetUncompressed();
+            flight.SetVelocity(Velocities[index]);
+            if (!flight.Launch())
+            {
+                Stop();
+                return false;
+            }
+        }
+
+        MakeRaceRings(owner);
+        RaceText(me, owner, 57295, CHAT_MSG_RAID_BOSS_EMOTE);
+        owner.SendMusic(32015);
+        return true;
+    }
+
+    void MakeRaceRings(Player& owner)
+    {
+        for (size_t index = 1; index < _route.size(); ++index)
+        {
+            auto const& from = _route[index - 1];
+            auto const& to = _route[index];
+            float const dx = to.GetPositionX() - from.GetPositionX();
+            float const dy = to.GetPositionY() - from.GetPositionY();
+            float const length = std::sqrt(dx * dx + dy * dy);
+            if (length < 16.0f)
+                continue;
+            float const fraction = frand(0.35f, 0.65f);
+            float const offset = frand(-4.0f, 4.0f) / length;
+            Position site(from.GetPositionX() + dx * fraction - dy * offset,
+                from.GetPositionY() + dy * fraction + dx * offset,
+                from.GetPositionZ() + (to.GetPositionZ() - from.GetPositionZ()) * fraction,
+                from.GetAngle(to.GetPositionX(), to.GetPositionY()));
+            if (!me->GetMap()->isInLineOfSight(from.GetPositionX(), from.GetPositionY(), from.GetPositionZ(),
+                site.GetPositionX(), site.GetPositionY(), site.GetPositionZ(), me->GetPhases(), VMAP::ModelIgnoreFlags::Nothing, nullptr, me))
+                continue;
+            if (auto ring = MakeSerpentQuestActor(owner, site, SkyRace, CloudRingActor, CloudRingField, 64, RaceLifetime))
+            {
+                _rings.push_back(ring->GetGUID());
+                if (auto controller = dynamic_cast<npc_arboretum_training_ring*>(ring->AI()))
+                    controller->SetPennantSegment(SkyRace, 0);
+            }
+        }
+    }
+
+    void DespawnRings()
+    {
+        for (auto const& guid : _rings)
+            if (auto ring = FindActor(guid))
+                ring->DespawnOrUnsummon();
+        _rings.clear();
+    }
+
+    std::array<Racer, 5> _racers;
+    std::vector<Position> _route;
+    std::vector<ObjectGuid> _rings;
+    ObjectGuid _pupil;
+    uint32 _untilLine = 5000;
+    size_t _line = 0;
+    bool _started = false;
+    bool _stopped = false;
+};
+
 struct npc_arboretum_training_mount : ScriptedAI
 {
     explicit npc_arboretum_training_mount(Creature* creature) : ScriptedAI(creature) { }
@@ -537,6 +794,12 @@ struct npc_arboretum_training_mount : ScriptedAI
                 ClearGuide();
                 ClearRings();
                 owner->RemoveAurasDueToSpell(RidingSerpent);
+                if (_quest == SkyRace)
+                {
+                    if (auto race = GetRace())
+                        race->Stop();
+                    me->DespawnOrUnsummon(200);
+                }
             }
             return;
         }
@@ -551,6 +814,8 @@ struct npc_arboretum_training_mount : ScriptedAI
             MakeRings(*owner);
         else if (_quest == SpeedTraining)
             BeginSpeedLesson(*owner);
+        else if (_quest == SkyRace)
+            BeginRace(*owner);
     }
 
     void BeginSpeedLesson(Player& owner)
@@ -607,7 +872,80 @@ struct npc_arboretum_training_mount : ScriptedAI
         me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
     }
 
+    void UpdateLifecycle(uint32 /*diff*/) override
+    {
+        // A fast rider can clear the finish line between throttled creature AI updates.
+        if (_quest == SkyRace && !_arrival && !me->IsQuestObjectExpired())
+            if (auto owner = TrainingOwner(*me); owner && owner->GetVehicleBase() == me &&
+                CanTrain(*owner, SkyRace) && owner->GetQuestStatus(SkyRace) == QUEST_STATUS_INCOMPLETE)
+                UpdateRace(*owner);
+    }
+
+    npc_arboretum_race_starter* GetRace() const
+    {
+        auto guide = ObjectAccessor::GetCreature(*me, _raceGuide);
+        return guide && guide->GetEntry() == RaceStarter && guide->IsAlive() && !guide->IsQuestObjectExpired() &&
+            guide->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock() ?
+            dynamic_cast<npc_arboretum_race_starter*>(guide->AI()) : nullptr;
+    }
+
 private:
+    void BeginRace(Player& owner)
+    {
+        auto status = owner.getQuestStatus(SkyRace);
+        if (!status || status->Status != QUEST_STATUS_INCOMPLETE || !owner.GetQuestRewardStatus(CheckpointTraining) ||
+            me->GetExactDist(TrainingLanding) > 12.0f || _raceGuide)
+            return;
+        auto guide = MakeTrainingActor(owner, TrainingLanding, SkyRace, SummonRaceStarter, RaceLifetime);
+        auto race = guide ? dynamic_cast<npc_arboretum_race_starter*>(guide->AI()) : nullptr;
+        if (!race || !race->Prepare(owner, *me) ||
+            !SetFlightObjective(owner, SkyRace, CheckpointBalloon, ObjectGuid::Empty, 0) ||
+            !SetFlightObjective(owner, SkyRace, FinishLine, ObjectGuid::Empty, 0))
+        {
+            if (race)
+                race->Stop();
+            else if (guide)
+                guide->DespawnOrUnsummon();
+            owner.ExitVehicle();
+            return;
+        }
+        status->SavedScriptData = 0;
+        owner.RemoveAurasDueToSpell(FleetWinds);
+        _raceGuide = guide->GetGUID();
+    }
+
+    void UpdateRace(Player& owner)
+    {
+        auto race = GetRace();
+        if (!race)
+        {
+            owner.ExitVehicle();
+            return;
+        }
+        if (!race->IsRunning() || !me->IsFlying())
+            return;
+
+        auto line = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, FinishLine, ArboretumFinishLine));
+        if (!line || !line->IsAlive() || !line->InSamePhase(me) || !IsUnderFinishLine(*me, *line))
+        {
+            _warnedAtFinish = false;
+            return;
+        }
+        auto status = owner.getQuestStatus(SkyRace);
+        if (!status || (status->SavedScriptData & ArboretumSerpent::AllTrainingCheckpoints) != ArboretumSerpent::AllTrainingCheckpoints)
+        {
+            if (!_warnedAtFinish)
+                RaceText(line, owner, 57302, CHAT_MSG_RAID_BOSS_EMOTE);
+            _warnedAtFinish = true;
+            return;
+        }
+        if (SetFlightObjective(owner, SkyRace, FinishLine, line->GetGUID(), 1) && owner.CanCompleteQuest(SkyRace))
+        {
+            owner.CompleteQuest(SkyRace);
+            race->Finish(owner, *line);
+        }
+    }
+
     void ClearGuide()
     {
         if (auto guide = ObjectAccessor::GetCreature(*me, _guide))
@@ -656,9 +994,18 @@ private:
 
     std::vector<ObjectGuid> _rings;
     ObjectGuid _guide;
+    ObjectGuid _raceGuide;
     uint32 _quest = 0;
     uint32 _arrival = 0;
+    bool _warnedAtFinish = false;
 };
+
+bool IsRacing(Creature& mount)
+{
+    auto controller = dynamic_cast<npc_arboretum_training_mount*>(mount.AI());
+    auto race = controller ? controller->GetRace() : nullptr;
+    return race && race->IsRunning();
+}
 
 void CallTrainingSerpent(Player& player, Creature& instructor, uint32 quest)
 {
@@ -687,7 +1034,10 @@ void CallTrainingSerpent(Player& player, Creature& instructor, uint32 quest)
     if (auto mount = MakeTrainingActor(player, arrival, quest, spell))
         if (auto controller = dynamic_cast<npc_arboretum_training_mount*>(mount->AI()))
         {
-            instructor.Talk(quest == CheckpointTraining ? CheckpointLaunchText : WindbladeLaunchText, CHAT_MSG_MONSTER_SAY, 15.0f, &player);
+            if (quest == SkyRace)
+                RaceText(&instructor, player, WindbladeLaunchText);
+            else
+                instructor.Talk(quest == CheckpointTraining ? CheckpointLaunchText : WindbladeLaunchText, CHAT_MSG_MONSTER_SAY, 15.0f, &player);
             controller->Arrive(quest);
         }
 }
@@ -1134,6 +1484,15 @@ struct npc_arboretum_windblade : ScriptedAI
     void sGossipSelect(Player* player, uint32 menu, uint32 option) override
     {
         auto const& choices = player->PlayerTalkClass->GetGossipMenu();
+        if (me->GetDBTableGUIDLow() == ArboretumWindblade && menu == Windblade && option == RaceStartOption &&
+            choices.GetMenuId() == menu && choices.GetItem(option) && !player->GetVehicle() &&
+            player->GetQuestRewardStatus(Hatching) && player->GetQuestRewardStatus(CheckpointTraining) &&
+            player->GetReputationRank(CeremonyReputation) >= REP_REVERED)
+        {
+            player->PlayerTalkClass->SendCloseGossip();
+            CallTrainingSerpent(*player, *me, SkyRace);
+            return;
+        }
         if (me->GetDBTableGUIDLow() != ArboretumWindblade || menu != Windblade || option != 0 ||
             choices.GetMenuId() != menu || !choices.GetItem(option) || !CanWatchGrowth(*player, *me) ||
             !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !sSpellMgr->GetSpellScene(GrowthScene))
@@ -1365,6 +1724,7 @@ void AddSC_the_jade_forest()
     RegisterCreatureAI(npc_arboretum_hatching_view);
     RegisterCreatureAI(npc_arboretum_windblade);
     RegisterCreatureAI(npc_arboretum_flight_instructor);
+    RegisterCreatureAI(npc_arboretum_race_starter);
     RegisterCreatureAI(npc_arboretum_checkpoint_flag);
     RegisterCreatureAI(npc_arboretum_elder_anli);
     RegisterCreatureAI(npc_arboretum_ceremony_windblade);
