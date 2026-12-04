@@ -24,6 +24,7 @@
 #include "ArboretumSerpent.h"
 #include "VashjirBattlemaiden.h"
 #include "WardensBreakingOut.h"
+#include "OurLastHope.h"
 #include "DominationPointSiege.h"
 #include "DreadmaulPots.h"
 #include "BronzebeardFlight.h"
@@ -173,6 +174,29 @@ namespace
 {
 std::mutex DailyScallionBedsMutex;
 std::unordered_map<Player const*, uint32> DailyScallionBeds;
+
+
+struct WarglaiveObjective
+{
+    uint32 ItemEntry;
+    uint32 Credit;
+    uint32 EquipSpell;
+    uint8 Slot;
+};
+
+constexpr WarglaiveObjective MainHandGlaive{OurLastHope::MainHandItem, 97574, OurLastHope::MainHandSpell, EQUIPMENT_SLOT_MAINHAND};
+constexpr WarglaiveObjective OffHandGlaive{OurLastHope::OffHandItem, 98369, OurLastHope::OffHandSpell, EQUIPMENT_SLOT_OFFHAND};
+
+bool HasEquippedGlaive(Player const& player, WarglaiveObjective const& objective)
+{
+    Item const* item = player.GetItemByPos(INVENTORY_SLOT_BAG_0, objective.Slot);
+    return item && item->GetEntry() == objective.ItemEntry;
+}
+
+bool HasEquippedPrisonGlaives(Player const& player)
+{
+    return HasEquippedGlaive(player, MainHandGlaive) && HasEquippedGlaive(player, OffHandGlaive);
+}
 }
 
 #define ZONE_UPDATE_INTERVAL (1*IN_MILLISECONDS)
@@ -12502,7 +12526,8 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
                 {
                     uint32 spell = go->GetGOInfo()->chest.spell;
 
-                    if(go->GetGOInfo()->chest.chestPersonalLoot)
+                    if (go->GetGOInfo()->chest.chestPersonalLoot &&
+                        !OurLastHope::IsRack(go->GetMapId(), go->GetEntry(), go->GetDBTableGUIDLow()))
                     {
                         if(PersonalLootData const* plData = sObjectMgr->GetPersonalLootData(go->GetEntry()))
                         {
@@ -16151,6 +16176,19 @@ Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
     // only for full equip instead adding to stack
     UpdateAchievementCriteria(CRITERIA_TYPE_EQUIP_ITEM, pItem->GetEntry());
     UpdateAchievementCriteria(CRITERIA_TYPE_EQUIP_EPIC_ITEM, pItem->GetEntry(), slot);
+
+    if (GetMapId() == OurLastHope::MapId && getClass() == CLASS_DEMON_HUNTER &&
+        GetQuestStatus(OurLastHope::QuestId) == QUEST_STATUS_INCOMPLETE)
+    {
+        auto const& objective = slot == EQUIPMENT_SLOT_MAINHAND ? MainHandGlaive : OffHandGlaive;
+        if (slot == objective.Slot && pItem->GetEntry() == objective.ItemEntry)
+        {
+            KilledMonsterCredit(objective.Credit);
+            if (CanCompleteQuest(OurLastHope::QuestId))
+                CompleteQuest(OurLastHope::QuestId);
+        }
+    }
+
     return pItem;
 }
 
@@ -19304,6 +19342,9 @@ bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const&
 
 bool Player::CanCompleteQuest(uint32 quest_id)
 {
+    if (quest_id == OurLastHope::QuestId && !HasEquippedPrisonGlaives(*this))
+        return false;
+
     if (quest_id == WardensBreakingOut::QuestId && !WardensBreakingOut::HasAllMilestones(*this))
         return false;
 
@@ -19385,6 +19426,24 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == OurLastHope::QuestId && !HasEquippedPrisonGlaives(*this))
+    {
+        if (GetMapId() == OurLastHope::MapId && GetQuestStatus(OurLastHope::QuestId) == QUEST_STATUS_COMPLETE)
+        {
+            bool const missingMain = !HasItemCount(MainHandGlaive.ItemEntry);
+            bool const missingOff = !HasItemCount(OffHandGlaive.ItemEntry);
+            if (missingMain || missingOff)
+            {
+                for (QuestObjective const& objective : quest->GetObjectives())
+                    if ((objective.ObjectID == MainHandGlaive.Credit && missingMain) ||
+                        (objective.ObjectID == OffHandGlaive.Credit && missingOff))
+                        SetQuestObjectiveData(quest, &objective, 0);
+                IncompleteQuest(OurLastHope::QuestId);
+            }
+        }
+        return false;
+    }
+
     if (quest->GetQuestId() == WardensBreakingOut::QuestId && !WardensBreakingOut::HasAllMilestones(*this))
         return false;
 
@@ -21878,6 +21937,15 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid /*= ObjectGuid::E
 
 void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSpellId)
 {
+    if (entry == MainHandGlaive.Credit || entry == OffHandGlaive.Credit)
+    {
+        auto const& objective = entry == MainHandGlaive.Credit ? MainHandGlaive : OffHandGlaive;
+        if (GetMapId() != OurLastHope::MapId || getClass() != CLASS_DEMON_HUNTER ||
+            GetQuestStatus(OurLastHope::QuestId) != QUEST_STATUS_INCOMPLETE ||
+            GetQuestObjectiveData(OurLastHope::QuestId, entry) || !HasEquippedGlaive(*this, objective))
+            return;
+    }
+
     uint16 addKillCount = 1;
     uint32 real_entry = entry;
     Creature* killed = NULL;
@@ -26112,6 +26180,11 @@ bool Player::HasPendingPersonalChestLoot(GameObject const* chest) const
 
 bool Player::IsPlayerLootCooldown(uint32 entry, uint8 type/* = 0*/, uint8 diff/* = 0*/)
 {
+    if (((type == TYPE_GO && entry == OurLastHope::Rack) ||
+         (type == TYPE_GUID && entry == OurLastHope::RackSpawn)) &&
+        GetMapId() == OurLastHope::MapId && GetQuestStatus(OurLastHope::QuestId) == QUEST_STATUS_INCOMPLETE)
+        return false;
+
     PlayerLootCooldownMap::const_iterator itr = m_playerLootCooldown[type].find(entry);
     if (itr == m_playerLootCooldown[type].end())
         return false;
@@ -34657,18 +34730,6 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
         return;
     }
 
-    switch (item->item.ItemID)
-    {
-        case 128956:
-            KilledMonsterCredit(97574); //Q: 38669
-            break;
-        case 132243:
-            KilledMonsterCredit(98369); //Q: 38669
-            break;
-        default:
-            break;
-    }
-
     volatile uint32 ItemID = item->item.ItemID;
     volatile uint32 count = item->count;
     volatile uint32 objEntry = loot->objEntry;
@@ -34780,6 +34841,15 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
     }
 
     //AddTrackingQuestIfNeeded(loot->LootSourceGuid);
+    if (loot->objGuid.IsGameObject() && OurLastHope::IsRack(GetMapId(), objEntry, loot->objGuid.GetCounter()) &&
+        getClass() == CLASS_DEMON_HUNTER && GetQuestStatus(OurLastHope::QuestId) == QUEST_STATUS_INCOMPLETE)
+    {
+        if (ItemID == MainHandGlaive.ItemEntry)
+            CastSpell(this, MainHandGlaive.EquipSpell, true);
+        else if (ItemID == OffHandGlaive.ItemEntry)
+            CastSpell(this, OffHandGlaive.EquipSpell, true);
+    }
+
 	sScriptMgr->OnLootItem(this, newitem, item->count);
 }
 

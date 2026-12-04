@@ -18,6 +18,7 @@
 
 #include "AccountMgr.h"
 #include "ArtifactAcquisitionInventory.h"
+#include "OurLastHope.h"
 #include "CouncilArtifactGift.h"
 #include "AreaTrigger.h"
 #include "Battleground.h"
@@ -10212,10 +10213,19 @@ void Spell::EffectForceEquipItem(SpellEffIndex effIndex)
     if (ArtifactAcquisitionInventory::OtherSpecialization(player, item->GetTemplate()))
         return;
 
+    uint8 slot = NULL_SLOT;
+    if (player->GetMapId() == OurLastHope::MapId && player->GetQuestStatus(OurLastHope::QuestId) == QUEST_STATUS_INCOMPLETE)
+    {
+        if (m_spellInfo->Id == OurLastHope::MainHandSpell && item->GetEntry() == OurLastHope::MainHandItem)
+            slot = EQUIPMENT_SLOT_MAINHAND;
+        else if (m_spellInfo->Id == OurLastHope::OffHandSpell && item->GetEntry() == OurLastHope::OffHandItem)
+            slot = EQUIPMENT_SLOT_OFFHAND;
+    }
+
     // An earlier equip can leave the existing linked artifact child in its
     // hidden inventory slot. Replaying the native presentation must still
     // finish that pair, without replacing or granting either item.
-    if (item->IsEquipped())
+    if (item->IsEquipped() && (slot == NULL_SLOT || item->GetSlot() == slot))
     {
         if (!item->GetChildItem().IsEmpty())
         {
@@ -10231,7 +10241,7 @@ void Spell::EffectForceEquipItem(SpellEffIndex effIndex)
     uint16 destination;
     ItemTemplate const* proto = item->GetTemplate();
     bool mailOffhand = proto && proto->GetArtifactID() && proto->GetInventoryType() == INVTYPE_2HWEAPON && item->GetChildItem().IsEmpty();
-    InventoryResult result = player->CanEquipItem(NULL_SLOT, destination, item, true, true, mailOffhand);
+    InventoryResult result = player->CanEquipItem(slot, destination, item, true, true, mailOffhand);
     if (result == EQUIP_ERR_OK && !item->GetChildItem().IsEmpty())
         result = player->CanEquipChildItem(item);
     if (result != EQUIP_ERR_OK)

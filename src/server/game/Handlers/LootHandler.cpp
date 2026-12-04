@@ -19,6 +19,7 @@
 #include "LootPackets.h"
 #include "Corpse.h"
 #include "ChallengeMgr.h"
+#include "OurLastHope.h"
 
 void WorldSession::HandleAutostoreLootItemOpcode(WorldPackets::Loot::AutoStoreLootItem& packet)
 {
@@ -217,6 +218,12 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
 
         lootPesonal = player->GetPersonalLoot(lguid);
         loot = &go->loot;
+
+        if (OurLastHope::IsRack(go->GetMapId(), go->GetEntry(), go->GetDBTableGUIDLow()))
+        {
+            player->RemoveLoot(lguid);
+            return;
+        }
 
         if (go->GetGoType() == GAMEOBJECT_TYPE_DOOR)
         {
