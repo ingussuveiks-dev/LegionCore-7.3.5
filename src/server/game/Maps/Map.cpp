@@ -61,6 +61,7 @@
 #include "UmbralHallsYrel.h"
 #include "TanaanKhadgarEscort.h"
 #include "TanaanTankEscort.h"
+#include "TanaanAriokEscort.h"
 #include "WolfKodoFable.h"
 #include "BadlandsCompanions.h"
 #include "GameObjectModel.h"
@@ -4405,6 +4406,23 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* ariokEscortOwner = nullptr;
+    if (spellId == TanaanAriokEscort::Summon)
+    {
+        using namespace TanaanAriokEscort;
+        ariokEscortOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!ariokEscortOwner || GetId() != MapId || entry != Companion || !properties || properties->ID != Properties ||
+            !CanAct(*ariokEscortOwner) || !NeedsCompanion(*ariokEscortOwner) || !ariokEscortOwner->HasAura(Controller) ||
+            ariokEscortOwner->GetExactDist(pos) > 15.0f)
+            return nullptr;
+
+        for (auto const& guid : *ariokEscortOwner->GetSummonList(Companion))
+            if (Creature* actor = GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+                actor->ToTempSummon() && IsCompanion(*actor->ToTempSummon(), *ariokEscortOwner))
+                return nullptr;
+        viewerGuid = ariokEscortOwner->GetGUID();
+    }
+
     Player* tankEscortOwner = nullptr;
     if (spellId == TanaanTankEscort::Summon)
     {
@@ -5358,6 +5376,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         khadgarOwner->BindQuestObject(TanaanKhadgarEscort::QuestId, summon, false);
     if (tankEscortOwner)
         tankEscortOwner->BindQuestObject(TanaanTankEscort::QuestId, summon, false);
+    if (ariokEscortOwner)
+        ariokEscortOwner->BindQuestObject(TanaanAriokEscort::QuestId, summon, false);
 
     if (ranchOwner)
     {

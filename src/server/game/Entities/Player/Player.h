@@ -2034,6 +2034,8 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         bool HasQuestForGO(int32 GOId) const;
         uint16 GetBlazeOfGloryHuts();
         bool CreditBlazeOfGloryHut(uint8 hut);
+        uint32 GetAriokProgress() const;
+        bool MarkAriokProgress(uint32 milestone);
         void UpdateForQuestWorldObjects();
         void UpdateAvailableQuestLines();
         bool CanShareQuest(uint32 quest_id) const;

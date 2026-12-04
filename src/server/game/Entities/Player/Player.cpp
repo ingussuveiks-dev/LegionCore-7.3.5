@@ -19,6 +19,7 @@
 #include "Player.h"
 #include "KrolmirStory.h"
 #include "BlazeOfGlory.h"
+#include "TanaanAriokEscort.h"
 #include "BronzebeardFlight.h"
 #include "FrenzyheartCamp.h"
 #include "CouncilArtifactGift.h"
@@ -21147,6 +21148,38 @@ bool Player::CreditBlazeOfGloryHut(uint8 hut)
     return false;
 }
 
+uint32 Player::GetAriokProgress() const
+{
+    auto const status = m_QuestStatus.find(TanaanAriokEscort::QuestId);
+    return status != m_QuestStatus.end() ? status->second.SavedScriptData : 0;
+}
+
+bool Player::MarkAriokProgress(uint32 milestone)
+{
+    using namespace TanaanAriokEscort;
+    auto status = getQuestStatus(QuestId);
+    if (!status || status->Status != QUEST_STATUS_INCOMPLETE || !milestone || milestone > FinishedReveal ||
+        (milestone & (milestone - 1)) || (status->SavedScriptData & milestone))
+        return false;
+
+    uint32 const previous = status->SavedScriptData;
+    status->SavedScriptData |= milestone;
+    if (milestone == FinishedReveal)
+    {
+        m_QuestStatusSave[QuestId] = QUEST_DEFAULT_SAVE_TYPE;
+        return true;
+    }
+
+    int32 const progress = GetQuestObjectiveData(QuestId, OrbCredit);
+    KilledMonsterCredit(OrbCredit);
+    if (GetQuestObjectiveData(QuestId, OrbCredit) > progress)
+        return true;
+
+    if (getQuestStatus(QuestId) == status)
+        status->SavedScriptData = previous;
+    return false;
+}
+
 void Player::CancelQuestObjects(uint32 questId)
 {
     if (QuestStatusData* status = getQuestStatus(questId); status && status->ScriptObjects)
@@ -21727,6 +21760,16 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
 
         if (questid == 40216 && (entry == 97441 || real_entry == 97441))
             continue; // Addie's owner-scoped hunting controller owns all skill counters.
+
+        if (questid == TanaanAriokEscort::QuestId)
+        {
+            using namespace TanaanAriokEscort;
+            if (real_entry == EscortCredit && (!CanAct(*this) || !NearAltar(*this) || !GetQuestObjectiveData(questid, Ariok)))
+                continue;
+            if (real_entry == BridgeCredit && (!CanAct(*this) || GetAreaId() != BridgeArea ||
+                !GetQuestObjectiveData(questid, Ariok) || !GetQuestObjectiveData(questid, EscortCredit) || GetQuestObjectiveData(questid, OrbCredit) < 3))
+                continue;
+        }
 
         if (questid == 14472 && real_entry == 36868 && killingSpellId != 69743)
             continue; // In The Face! needs the actual SFG kill.
@@ -25370,6 +25413,12 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
                         status->SavedScriptData = uint16(data);
                     continue;
                 }
+                if (questID == TanaanAriokEscort::QuestId && objectiveIndex == TanaanAriokEscort::ProgressSaveSlot)
+                {
+                    if (data >= 0 && uint32(data) <= (TanaanAriokEscort::AllOrbs | TanaanAriokEscort::FinishedReveal))
+                        status->SavedScriptData = uint32(data);
+                    continue;
+                }
 
                 for (QuestObjective const& obj : qInfo->GetObjectives())
                 {
@@ -27359,12 +27408,12 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 stmt->setUInt32(index, GetSession()->GetAccountId());
                 trans->Append(stmt);
 
-                if (saveItr->first == BlazeOfGlory::QuestId)
+                if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId)
                 {
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_QUESTSTATUS_OBJECTIVES);
                     stmt->setUInt64(0, guid);
                     stmt->setUInt32(1, saveItr->first);
-                    stmt->setInt8(2, BlazeOfGlory::HutSaveSlot);
+                    stmt->setInt8(2, saveItr->first == BlazeOfGlory::QuestId ? BlazeOfGlory::HutSaveSlot : TanaanAriokEscort::ProgressSaveSlot);
                     stmt->setInt32(3, status->SavedScriptData);
                     stmt->setUInt32(4, GetSession()->GetAccountId());
                     trans->Append(stmt);

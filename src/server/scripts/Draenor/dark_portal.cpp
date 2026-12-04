@@ -28,6 +28,7 @@
 #include "UmbralHallsYrel.h"
 #include "TanaanKhadgarEscort.h"
 #include "TanaanTankEscort.h"
+#include "TanaanAriokEscort.h"
 #include "Timer.h"
 #include "WorldbreakerTurret.h"
 
@@ -472,197 +473,336 @@ class mob_wod_ariok : public CreatureScript
 public:
     mob_wod_ariok() : CreatureScript("mob_wod_ariok") { }
 
-    enum data
+    struct ContactAI : ScriptedAI
     {
-        QUEST = 34423,
-        SPELL_CREDIT = 159278,
-        SPELL_SUMMON = 161625,
-        PHASE_ARIOK_DB = 3394,
-    };
-    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action)
-    {
-        player->PlayerTalkClass->ClearMenus();
-        if (action == 1)
+        explicit ContactAI(Creature* creature) : ScriptedAI(creature) { }
+
+        bool CanBeVisibleFor(WorldObject const* viewer) const override
         {
-            player->CLOSE_GOSSIP_MENU();
-            if (player->GetQuestStatus(QUEST) == QUEST_STATUS_INCOMPLETE)
-            {
-                player->CastSpell(player, SPELL_CREDIT, true);
-                player->CastSpell(player, SPELL_SUMMON, true);
-                std::set<uint32> phase = player->GetPhases();
-                phase.erase(PHASE_ARIOK_DB);
-                player->SetPhaseId(phase, true);
-            }
+            using namespace TanaanAriokEscort;
+            auto player = viewer ? viewer->ToPlayer() : nullptr;
+            return !player || (!player->GetQuestRewardStatus(QuestId) && !player->GetQuestObjectiveData(QuestId, Ariok));
         }
 
-        return true;
+        void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+        {
+            using namespace TanaanAriokEscort;
+            auto const& choices = player->PlayerTalkClass->GetGossipMenu();
+            if (menu != 16641 || option != 0 || choices.GetMenuId() != menu || !choices.GetItem(option) ||
+                !CanAct(*player) || !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) ||
+                !me->IsWithinLOSInMap(player) || !me->InSamePhase(player) || player->GetQuestObjectiveData(QuestId, Ariok))
+                return;
+
+            player->PlayerTalkClass->ClearMenus();
+            player->CLOSE_GOSSIP_MENU();
+            player->CastSpell(player, TanaanAriokEscort::Talk, true);
+            if (NeedsCompanion(*player))
+                player->CastSpell(player, Controller, true);
+            player->UpdateVisibilityForPlayer();
+        }
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        return creature->GetMapId() == TanaanAriokEscort::MapId && creature->GetDBTableGUIDLow() == TanaanAriokEscort::ContactSpawn
+            ? new ContactAI(creature) : nullptr;
     }
 };
 
-// phase spell - 165052
-// end quest - 165053
 class mob_wod_ariok_mover : public CreatureScript
 {
 public:
     mob_wod_ariok_mover() : CreatureScript("mob_wod_ariok_mover") { }
 
-    CreatureAI* GetAI(Creature* creature) const
+    struct EscortAI : ScriptedAI
     {
-        return new mob_wod_ariok_moverAI(creature);
-    }
+        explicit EscortAI(Creature* creature) : ScriptedAI(creature) { }
 
-    struct mob_wod_ariok_moverAI : public ScriptedAI
-    {
-        EventMap events;
-        ObjectGuid playerGuid;
-
-        mob_wod_ariok_moverAI(Creature* creature) : ScriptedAI(creature)
+        void IsSummonedBy(Unit* summoner) override
         {
-        }
-
-        enum data
-        {
-            SPELL_ON_ALTAR_CREDIT = 161637,
-            SPELL_SCENE_EYE_CILLROG = 164877,
-            SPELL_SCENE = 165061,
-
-            NPC_ORB = 83670,
-
-            EVENT_1 = 1,
-            EVENT_2,
-            EVENT_3,
-            EVENT_4,
-            EVENT_5,
-            EVENT_6,
-            EVENT_CHECK_PHASE_1
-        };
-
-        void OnCharmed(bool /*apply*/)
-        {
-        }
-
-        void IsSummonedBy(Unit* summoner)
-        {
-            Player *player = summoner->ToPlayer();
-            if (!player)
+            using namespace TanaanAriokEscort;
+            auto player = summoner->ToPlayer();
+            auto summon = me->ToTempSummon();
+            if (!player || !summon || !IsCompanion(*summon, *player) || !NeedsCompanion(*player))
             {
-                me->MonsterSay("SCRIPT::mob_wod_ariok_moverAI summoner is not player", LANG_UNIVERSAL, ObjectGuid::Empty);
+                me->DespawnOrUnsummon();
                 return;
             }
 
-            playerGuid = summoner->GetGUID();
-            me->AddPlayerInPersonnalVisibilityList(summoner->GetGUID());
-
-            uint32 t = 0;                                                       //
-            events.RescheduleEvent(EVENT_1, t += 2000);               //09:14:54.000
-            events.RescheduleEvent(EVENT_2, t += 6000);               //09:15:00.000
-            events.RescheduleEvent(EVENT_3, t += 7000);               //09:15:07.000
-
-            events.RescheduleEvent(EVENT_CHECK_PHASE_1, t += 1000);
-        }
-
-        void DoAction(int32 const /*param*/)
-        {
-            sCreatureTextMgr->SendChat(me, TEXT_GENERIC_5, playerGuid);
-            me->DespawnOrUnsummon(1000);
-        }
-
-        void UpdateAI(uint32 diff)
-        {
-            UpdateVictim();
-
-            events.Update(diff);
-            if (uint32 eventId = events.ExecuteEvent())
+            me->setFaction(player->getFaction());
+            me->SetReactState(REACT_DEFENSIVE);
+            me->GetMotionMaster()->MoveFollow(player, PET_FOLLOW_DIST, float(PET_FOLLOW_ANGLE));
+            if (!player->GetQuestObjectiveData(QuestId, EscortCredit))
             {
-                switch (eventId)
-                {
-                case EVENT_4:
-                    if (Player* player = sObjectAccessor->FindPlayer(playerGuid))
-                    {
-                        player->CastSpell(player, SPELL_ON_ALTAR_CREDIT, true);
-                        player->CastSpell(player, SPELL_SCENE_EYE_CILLROG, true);
-                    }
-                    //break;    no break;
-                case EVENT_5:
-                case EVENT_1:
-                case EVENT_2:
-                case EVENT_3:
-                    sCreatureTextMgr->SendChat(me, /*TEXT_GENERIC_0*/eventId-1, playerGuid);
-                    break;
-                case EVENT_6:
-                    if (Player* player = sObjectAccessor->FindPlayer(playerGuid))
-                        player->CastSpell(player, SPELL_SCENE, true);
-                    break;
-                case EVENT_CHECK_PHASE_1:
-
-                    if (me->GetDistance(3979.26f, -2918.31f, 60.8725f) < 80.0f)
-                    {
-                        uint32 t = 0;
-                        events.RescheduleEvent(EVENT_4, t += 1000);               //09:16:18.000
-                        events.RescheduleEvent(EVENT_5, t += 5000);               //09:16:23.000
-                        events.RescheduleEvent(EVENT_6, t += 60000);              //09:17:27.000
-                    }else
-                        events.RescheduleEvent(EVENT_CHECK_PHASE_1, 5000);
-                    break;
-                }
+                _dialogue.ScheduleEvent(1, 2000);
+                _dialogue.ScheduleEvent(2, 8000);
+                _dialogue.ScheduleEvent(3, 15000);
             }
-            DoMeleeAttackIfReady();
         }
+
+        void UpdateAI(uint32 diff) override
+        {
+            using namespace TanaanAriokEscort;
+            auto summon = me->ToTempSummon();
+            auto unit = summon ? summon->GetSummoner() : nullptr;
+            auto player = unit ? unit->ToPlayer() : nullptr;
+            if (!player || !IsCompanion(*summon, *player) || !NeedsCompanion(*player) || !player->HasAura(Controller))
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+
+            if (!me->InSamePhase(player) || !me->IsWithinDistInMap(player, 65.0f))
+            {
+                _separated += diff;
+                if (_separated >= 6000)
+                    me->DespawnOrUnsummon();
+                return;
+            }
+            _separated = 0;
+            _dialogue.Update(diff);
+            while (uint32 event = _dialogue.ExecuteEvent())
+                SayToOwner(*player, uint8(event - 1));
+
+            if (!me->isInCombat() && player->isInCombat())
+                if (Unit* attacker = player->getAttackerForHelper(); attacker && me->IsWithinDistInMap(attacker, 15.0f) &&
+                    me->IsValidAttackTarget(attacker) && me->IsWithinLOSInMap(attacker))
+                    AttackStart(attacker);
+            if (me->isInCombat())
+            {
+                if (UpdateVictim())
+                    DoMeleeAttackIfReady();
+            }
+            else if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+                me->GetMotionMaster()->MoveFollow(player, PET_FOLLOW_DIST, float(PET_FOLLOW_ANGLE));
+
+            if (!CanAct(*player) || player->GetQuestObjectiveData(QuestId, EscortCredit) || !NearAltar(*player) ||
+                !NearAltar(*me) || !me->IsWithinDistInMap(player, 20.0f) || !me->IsWithinLOSInMap(player))
+                return;
+
+            if (player->CastSpell(player, ReachAltar, true) == SPELL_CAST_OK &&
+                player->GetQuestObjectiveData(QuestId, EscortCredit))
+            {
+                SayToOwner(*player, 3);
+                _dialogue.ScheduleEvent(5, 5000);
+                player->CastSpell(player, Eye, true);
+                player->UpdateVisibilityForPlayer();
+            }
+        }
+
+        void DoAction(int32 action) override
+        {
+            if (action == TanaanAriokEscort::OrbCredit)
+                if (auto summon = me->ToTempSummon())
+                    if (auto unit = summon->GetSummoner())
+                        if (auto player = unit->ToPlayer(); player && TanaanAriokEscort::IsCompanion(*summon, *player))
+                            SayToOwner(*player, 5);
+        }
+
+    private:
+        void SayToOwner(Player const& player, uint8 group)
+        {
+            if (auto text = sCreatureTextMgr->GetTextGroup(TanaanAriokEscort::Companion, group); text && !text->empty())
+                sCreatureTextMgr->SendText(me, &text->front(), player.GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+        }
+
+        EventMap _dialogue;
+        uint32 _separated = 0;
     };
+
+    CreatureAI* GetAI(Creature* creature) const override { return new EscortAI(creature); }
 };
 
-// Destroy - 167955
+class npc_wod_blood_ritual_orb : public CreatureScript
+{
+public:
+    npc_wod_blood_ritual_orb() : CreatureScript("npc_wod_blood_ritual_orb") { }
+
+    struct OrbAI : ScriptedAI
+    {
+        explicit OrbAI(Creature* creature) : ScriptedAI(creature) { }
+
+        bool CanBeVisibleFor(WorldObject const* viewer) const override
+        {
+            using namespace TanaanAriokEscort;
+            uint32 const bit = OrbBit(*me);
+            auto player = viewer ? viewer->ToPlayer() : nullptr;
+            return !bit || !player || (player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
+                player->GetQuestObjectiveData(QuestId, Ariok) && player->GetQuestObjectiveData(QuestId, EscortCredit) &&
+                !(player->GetAriokProgress() & bit));
+        }
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override { return new OrbAI(creature); }
+};
+
 class spell_wod_destroying : public SpellScriptLoader
 {
 public:
     spell_wod_destroying() : SpellScriptLoader("spell_wod_destroying") { }
 
-    class spell_wod_destroying_SpellScript : public SpellScript
+    class DestroyingSpell : public SpellScript
     {
-        PrepareSpellScript(spell_wod_destroying_SpellScript);
+        PrepareSpellScript(DestroyingSpell);
 
-        enum data
+        bool CanDestroy(Player* player, Creature* orb) const
         {
-            SPELL_GUARD_SUMMON_SPELL = 161618,
-            NPC_SUMMON_ID = 80087,
-            QUEST = 34423,
-            OBJECTIVE_CREDIT = 78966,
-        };
+            using namespace TanaanAriokEscort;
+            if (!player || !orb || !orb->IsAlive() || !CanAct(*player) || !player->GetQuestObjectiveData(QuestId, Ariok) ||
+                !player->GetQuestObjectiveData(QuestId, EscortCredit) ||
+                player->GetQuestObjectiveData(QuestId, OrbCredit) >= 3 || !orb->InSamePhase(player) ||
+                !orb->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !orb->IsWithinLOSInMap(player))
+                return false;
 
-        void HandleScriptEffect(SpellEffIndex effIndex)
+            uint32 const bit = OrbBit(*orb);
+            return bit && !(player->GetAriokProgress() & bit);
+        }
+
+        SpellCastResult CheckCast()
         {
-            PreventHitDefaultEffect(EFFECT_1);
+            auto target = GetOriginalTarget();
+            return CanDestroy(GetCaster()->ToPlayer(), target ? target->ToCreature() : nullptr)
+                ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+        }
 
-            if (Unit* caster = GetCaster())
+        void RemoveUnselectedOrbs(std::list<WorldObject*>& targets)
+        {
+            ObjectGuid const clicked = GetOriginalTargetGUID();
+            targets.remove_if([clicked](WorldObject const* target) { return target->GetGUID() != clicked; });
+        }
+
+        void PreventSelfCredit(SpellEffIndex effect) { PreventHitDefaultEffect(effect); }
+
+        void DestroySelectedOrb(SpellEffIndex effect)
+        {
+            using namespace TanaanAriokEscort;
+            PreventHitDefaultEffect(effect);
+            auto player = GetCaster()->ToPlayer();
+            auto orb = GetHitCreature();
+            if (!CanDestroy(player, orb) || orb->GetGUID() != GetOriginalTargetGUID() || !player->MarkAriokProgress(OrbBit(*orb)))
+                return;
+
+            orb->DestroyForPlayer(player);
+            if (player->GetQuestObjectiveData(QuestId, OrbCredit) == 3)
             {
-                Player *player = caster->ToPlayer();
-                if (!player)
-                    return;
-
-                if (Unit * target = GetHitUnit())
-                {
-                    target->AddToHideList(caster->GetGUID());
-                    target->DestroyForPlayer(player);
-                }
-
-                if (player->GetQuestObjectiveData(QUEST, OBJECTIVE_CREDIT) >= 3)
-                {
-                    if (Creature *c = player->GetMinionByEntry(NPC_SUMMON_ID))
-                        c->AI()->DoAction(0);
-                }
+                for (auto const& guid : *player->GetSummonList(Companion))
+                    if (auto actor = player->GetMap()->GetCreature(guid); actor && actor->ToTempSummon() &&
+                        IsCompanion(*actor->ToTempSummon(), *player) && actor->AI())
+                        actor->AI()->DoAction(OrbCredit);
+                player->RemoveAurasDueToSpell(Controller);
+                player->RemoveAurasDueToSpell(Eye);
+                player->CastSpell(player, Reveal, true);
             }
         }
 
-        void Register()
+        void Register() override
         {
-            OnEffectHitTarget += SpellEffectFn(spell_wod_destroying_SpellScript::HandleScriptEffect, EFFECT_1, SPELL_EFFECT_DUMMY);
+            OnCheckCast += SpellCheckCastFn(DestroyingSpell::CheckCast);
+            OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(DestroyingSpell::RemoveUnselectedOrbs, EFFECT_1, TARGET_UNIT_DEST_AREA_ENTRY);
+            OnEffectHitTarget += SpellEffectFn(DestroyingSpell::PreventSelfCredit, EFFECT_0, SPELL_EFFECT_KILL_CREDIT2);
+            OnEffectHitTarget += SpellEffectFn(DestroyingSpell::DestroySelectedOrb, EFFECT_1, SPELL_EFFECT_DUMMY);
         }
     };
 
-    SpellScript* GetSpellScript() const
+    SpellScript* GetSpellScript() const override { return new DestroyingSpell(); }
+};
+
+class scene_ariok_reveal : public SceneTriggerScript
+{
+public:
+    scene_ariok_reveal() : SceneTriggerScript("scene_ariok_reveal") { }
+
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string type) override
     {
-        return new spell_wod_destroying_SpellScript();
+        using namespace TanaanAriokEscort;
+        if (scene->MiscValue != RevealScene || !player->HasAura(Reveal))
+            return false;
+
+        if (type == "FreeCamera" || type == "complete")
+            player->CastSpell(player, ReleaseCamera, true);
+
+        if (!InStory(*player) || player->GetQuestObjectiveData(QuestId, OrbCredit) != 3 || (player->GetAriokProgress() & FinishedReveal))
+            return true;
+        if (type == "Teleport" && player->HasAura(Camera) && !player->HasPendingTeleport() &&
+            player->GetPositionZ() < 75.0f && NearAltar(*player))
+        {
+            float const x = UpperAltar.GetPositionX(), y = UpperAltar.GetPositionY(), z = UpperAltar.GetPositionZ();
+            float const floor = player->GetHeight(x, y, z + 2.0f, true, 5.0f);
+            if (std::abs(floor - z) < 3.0f)
+                player->NearTeleportTo(x, y, floor, UpperAltar.GetOrientation());
+        }
+        if (type == "complete" && player->MarkAriokProgress(FinishedReveal) && NearAltar(*player))
+            player->CastSpell(player, March, true);
+        return true;
     }
+};
+
+class player_ariok_escort : public PlayerScript
+{
+public:
+    player_ariok_escort() : PlayerScript("player_ariok_escort") { }
+
+    void OnUpdate(Player* player, uint32 diff) override
+    {
+        using namespace TanaanAriokEscort;
+        if (!InStory(*player))
+        {
+            if (player->HasAura(Camera))
+                player->CastSpell(player, ReleaseCamera, true);
+            return;
+        }
+
+        if (!CanAct(*player))
+            return;
+
+        {
+            std::lock_guard guard(_mutex);
+            auto& elapsed = _elapsed[player->GetGUID()];
+            elapsed += diff;
+            if (elapsed < 1000)
+                return;
+            elapsed = 0;
+        }
+
+        if (NeedsCompanion(*player))
+        {
+            for (auto const& guid : *player->GetSummonList(Companion))
+                if (auto actor = player->GetMap()->GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+                    actor->ToTempSummon() && IsCompanion(*actor->ToTempSummon(), *player))
+                    return;
+
+            player->CastSpell(player, player->HasAura(Controller) ? Summon : Controller, true);
+            return;
+        }
+
+        if (player->GetQuestObjectiveData(QuestId, OrbCredit) != 3 || !player->GetQuestObjectiveData(QuestId, Ariok) ||
+            !player->GetQuestObjectiveData(QuestId, EscortCredit))
+            return;
+
+        if (NearAltar(*player) && !(player->GetAriokProgress() & FinishedReveal) && !player->HasAura(Reveal))
+            player->CastSpell(player, Reveal, true);
+
+        if (player->GetAreaId() == BridgeArea && !player->GetQuestObjectiveData(QuestId, BridgeCredit))
+            if (auto receiver = player->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Khadgar, ReceiverSpawn));
+                receiver && receiver->IsAlive() && receiver->IsWithinDistInMap(player, 18.0f) && receiver->InSamePhase(player) &&
+                receiver->IsWithinLOSInMap(player))
+                player->CastSpell(player, ReachBridge, true);
+    }
+
+    void OnMapChanged(Player* player) override { Forget(player); }
+    void OnLogout(Player* player) override { Forget(player); }
+
+private:
+    void Forget(Player* player)
+    {
+        if (player->HasAura(TanaanAriokEscort::Camera))
+            player->RemoveAurasDueToSpell(TanaanAriokEscort::Camera);
+        std::lock_guard guard(_mutex);
+        _elapsed.erase(player->GetGUID());
+    }
+
+    std::mutex _mutex;
+    std::unordered_map<ObjectGuid, uint32> _elapsed;
 };
 
 class mob_khadgar_q34425 : public CreatureScript
@@ -2098,6 +2238,9 @@ void AddSC_wod_dark_portal()
     new go_wod_slaves_cage();
     new mob_wod_ariok();
     new mob_wod_ariok_mover();
+    new npc_wod_blood_ritual_orb();
+    new scene_ariok_reveal();
+    new player_ariok_escort();
     new spell_blaze_of_glory_inferno();
     new scene_blaze_of_glory();
     new player_blaze_of_glory();
