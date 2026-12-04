@@ -1,5 +1,6 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
+#include "CreatureTextMgr.h"
 #include "DisableMgr.h"
 #include "GroupMgr.h"
 #include "PhaseMgr.h"
@@ -15,6 +16,13 @@ namespace
 {
 constexpr uint32 MapId = 0, Grent = 52346, Decoy = 52349, ChaseCat = 52313, Bwemba = 52234;
 constexpr uint64 GrentSpawn = 250456, DecoySpawn = 5234900;
+constexpr uint32 LairCat = 52372, Apparition = 52390, LairCredit = 52911, InspectionCredit = 52384;
+constexpr uint64 LairSpawn = 5237200;
+
+bool TestLair()
+{
+    return sConfigMgr->GetBoolDefault("NativeMautiRevenge.Lair", false);
+}
 
 struct Branch
 {
@@ -29,12 +37,12 @@ void LoadMauti()
 {
     LoadBarrensQuests(
 #include "NativeMautiRevenge.inc"
-        , 10);
+        , 12);
     auto addons = WorldDatabase.Query(
         "SELECT ID,MaxLevel,AllowableClasses,SourceSpellID,PrevQuestID,NextQuestID,ExclusiveGroup,RewardMailTemplateID,RewardMailDelay,"
         "RequiredSkillID,RequiredSkillPoints,RequiredMinRepFaction,RequiredMinRepValue,RequiredMaxRepFaction,RequiredMaxRepValue,"
-        "ProvidedItemCount,SpecialFlags,RewardMailTitle FROM quest_template_addon WHERE ID IN(29114,29115,29116,29118,29120,29226,29227,29228,29229,29230)");
-    Require(addons && addons->GetRowCount() == 10, "The original Stranglethorn quest add-ons are incomplete");
+        "ProvidedItemCount,SpecialFlags,RewardMailTitle FROM quest_template_addon WHERE ID IN(29114,29115,29116,29118,29120,29213,29226,29227,29228,29229,29230,29231)");
+    Require(addons && addons->GetRowCount() == 12, "The original Stranglethorn quest add-ons are incomplete");
     do
     {
         auto fields = addons->Fetch();
@@ -53,17 +61,25 @@ void LoadMauti()
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(250456,5234900,5237200)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
-        "WHERE quest IN(29114,29115,29116,29118,29120,29226,29227,29228,29229,29230)");
+        "WHERE quest IN(29114,29115,29116,29118,29120,29213,29226,29227,29228,29229,29230,29231)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
-        "WHERE quest IN(29114,29115,29116,29118,29120,29226,29227,29228,29229,29230)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts "
+        "WHERE quest IN(29114,29115,29116,29118,29120,29213,29226,29227,29228,29229,29230,29231)");
+    auto smartScripts = std::string("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts "
         "WHERE entryorguid IN(52234,52313,52315,52346,52349,5231300,5231500)");
+    if (TestLair())
+        smartScripts += " OR entryorguid IN(52372,52390,5239000)";
+    WorldDatabase.DirectExecute(smartScripts.c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints AS SELECT * FROM legion_world.waypoints WHERE entry=52313");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE disables AS SELECT * FROM legion_world.disables WHERE sourceType=1 AND entry=29116");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=23 AND SourceGroup=33 AND SourceEntry=2");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=33 AND entry=2");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=52349");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id=96862");
+    if (TestLair())
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(52234,52390)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon AS SELECT * FROM legion_world.creature_template_addon WHERE entry IN(52234,52372,52390)");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     DisableMgr::LoadDisables();
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
@@ -78,11 +94,16 @@ void LoadMauti()
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+    if (TestLair())
+    {
+        sCreatureTextMgr->LoadCreatureTexts();
+        sObjectMgr->LoadCreatureTemplateAddons();
+    }
     sSmartWaypointMgr->LoadFromDB();
     sSmartScriptMgr->LoadSmartAIFromDB();
     sObjectMgr->LoadPhaseDefinitions();
     sConditionMgr->LoadConditions();
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, DecoySpawn + 1);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, LairSpawn + 1);
     HashMapHolder<Pet>::SetSize(10000);
     sObjectMgr->LoadCreatures();
     sQuestDataStore->LoadCreatureQuestRelations();
@@ -111,6 +132,127 @@ void Walk(Player& player, Position const& position)
     player.UpdateZone(zone, area);
     player.GetPhaseMgr().Recalculate();
     player.GetPhaseMgr().Update();
+}
+
+Creature* PersonalApparition(Player& player)
+{
+    std::list<Creature*> local;
+    player.GetCreatureListWithEntryInGrid(local, Apparition, 20.0f);
+    for (auto actor : local)
+        if (actor->IsInWorld())
+            if (auto summon = actor->ToTempSummon(); summon && summon->GetSummonerGUID() == player.GetGUID())
+                return actor;
+    return nullptr;
+}
+
+void CheckLair(LootPlayer& player, LootPlayer& partner, LootPlayer& observer, Map& map, Branch const& branch, bool horde)
+{
+    auto& cat = Actor(map, LairCat, LairSpawn);
+    auto const site = cat.GetNearPosition(3.0f, 0.0f);
+    Walk(player, site);
+    Walk(partner, site);
+    Walk(observer, site);
+    if (sConfigMgr->GetBoolDefault("NativeMautiRevenge.LairBaseline", false))
+    {
+        observer.DealDamage(&cat, uint32(cat.GetHealth()) * 8);
+        Require(!cat.IsAlive(), "The original lair allowed no unrelated kill");
+        std::cout << "EXPECTED COUNTERFACTUAL: an unrelated player can kill the shared lair actor before the quest\n";
+        return;
+    }
+
+    uint32 const health = uint32(cat.GetHealth());
+    observer.DealDamage(&cat, health * 8);
+    Require(cat.IsAlive() && cat.GetHealth() == health, "An unrelated visitor defeated Mauti before the quest");
+    for (uint8 tick = 0; tick < 30 && (!Owned(player, Bwemba) || !Owned(partner, Bwemba)); ++tick)
+    {
+        cat.Update(100);
+        Tick(player, 100);
+        Tick(partner, 100);
+        Tick(observer, 100);
+    }
+    auto spirit = Owned(player, Bwemba);
+    auto otherSpirit = Owned(partner, Bwemba);
+    Require(spirit && otherSpirit && spirit != otherSpirit && !Owned(observer, Bwemba),
+        "The lair did not recover separate owner-bound Bwemba followers");
+    for (uint8 tick = 0; tick < 20 && player.GetQuestStatus(branch.Follow) == QUEST_STATUS_INCOMPLETE; ++tick)
+    {
+        cat.Update(100);
+        Tick(player, 100);
+        Tick(partner, 100);
+    }
+    Require(player.GetQuestStatus(branch.Follow) == QUEST_STATUS_COMPLETE &&
+        partner.GetQuestStatus(branch.Follow) == QUEST_STATUS_COMPLETE && player.GetQuestObjectiveData(branch.Follow, LairCredit) == 1,
+        "Arriving with Bwemba did not discover Mauti's lair");
+    Reward(player, *spirit, branch.Follow);
+    Reward(partner, *otherSpirit, branch.Follow);
+    Accept(player, *spirit, branch.Mauti);
+    Accept(partner, *otherSpirit, branch.Mauti);
+    Require(player.GetQuestStatus(branch.Mauti) == QUEST_STATUS_INCOMPLETE &&
+        partner.GetQuestStatus(branch.Mauti) == QUEST_STATUS_INCOMPLETE &&
+        !player.GetQuestObjectiveData(branch.Mauti, InspectionCredit), "Bwemba skipped the actual corpse inspection");
+
+    cat.LowerPlayerDamageReq(health);
+    cat.SetLootRecipient(&player);
+    if (horde)
+    {
+        LootPet pet(player, map);
+        pet.DealDamage(&cat, health * 8);
+    }
+    else
+        player.DealDamage(&cat, health * 8);
+    Require(cat.getDeathState() == CORPSE && !player.GetQuestObjectiveData(branch.Mauti, InspectionCredit),
+        "The actual death was missing or awarded early inspection credit");
+    cat.Update(1100);
+    auto illusion = PersonalApparition(player);
+    auto otherIllusion = PersonalApparition(partner);
+    Require(illusion && otherIllusion && illusion != otherIllusion && !PersonalApparition(observer) &&
+        illusion->CanTargetQuestObject(&player) && !illusion->CanTargetQuestObject(&partner) && !player.GetQuestObjectiveData(branch.Mauti, InspectionCredit),
+        "Mauti did not publish two private inspection actors");
+    if (horde)
+    {
+        WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        abandon.Entry = partner.FindQuestSlot(branch.Mauti);
+        partner.GetSession()->HandleQuestLogRemoveQuest(abandon);
+        Accept(partner, *otherSpirit, branch.Mauti);
+    }
+    else
+    {
+        ObjectGuid const earlierIllusion = illusion->GetGUID();
+        Walk(player, cat.GetNearPosition(30.0f, float(M_PI)));
+        illusion->Update(500);
+        map.RemoveAllObjectsInRemoveList();
+        Require(!map.GetCreature(earlierIllusion) && !player.GetQuestObjectiveData(branch.Mauti, InspectionCredit),
+            "Leaving the corpse did not remove the pending inspection");
+        Walk(player, site);
+        cat.Update(1100);
+        auto restarted = PersonalApparition(player);
+        Require(restarted && restarted->GetGUID() != earlierIllusion &&
+            !player.GetQuestObjectiveData(branch.Mauti, InspectionCredit), "Returning to the genuine corpse did not restart its inspection");
+    }
+    for (uint8 tick = 0; tick < 68; ++tick)
+    {
+        cat.Update(500);
+        for (auto visitor : {&player, &partner})
+        {
+            Tick(*visitor, 500);
+            if (auto actor = PersonalApparition(*visitor))
+                actor->Update(500);
+        }
+        map.RemoveAllObjectsInRemoveList();
+    }
+    Require(player.GetQuestStatus(branch.Mauti) == QUEST_STATUS_COMPLETE && player.GetQuestObjectiveData(branch.Mauti, InspectionCredit) == 1,
+        "Bwemba's original timed inspection did not award one credit");
+    if (partner.GetQuestObjectiveData(branch.Mauti, InspectionCredit) != (horde ? 0 : 1) ||
+        PersonalApparition(player) || PersonalApparition(partner))
+        std::cout << "Inspection cleanup: partner credit=" << partner.GetQuestObjectiveData(branch.Mauti, InspectionCredit)
+            << ", owner actor=" << bool(PersonalApparition(player)) << ", partner actor=" << bool(PersonalApparition(partner)) << '\n';
+    Require(partner.GetQuestObjectiveData(branch.Mauti, InspectionCredit) == (horde ? 0 : 1) &&
+        !PersonalApparition(player) && !PersonalApparition(partner), "The inspection did not honor cancellation and finite cleanup");
+    Reward(player, *spirit, branch.Mauti);
+    uint32 const next = horde ? 29231 : 29213;
+    Require(player.GetQuestRewardStatus(branch.Mauti) && player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(next), false),
+        "Bwemba did not accept Mauti and open the next quest");
+    std::cout << "PASS original lair discovery, owner-bound Bwemba, real Mauti death, private inspection and native follow-up\n";
 }
 
 void CheckMauti()
@@ -221,6 +363,13 @@ void CheckMauti()
     Require(distant.CanTakeQuest(sQuestDataStore->GetQuestTemplate(branch.Mauti), false),
         "A legacy rewarded trail no longer satisfies the Mauti prerequisite");
     std::cout << "PASS original Grent offer and phase, native decoy death, group and private chase, actual reward and faction-specific trail offer\n";
+    if (TestLair())
+    {
+        Reward(partner, partner, branch.Revenge);
+        Tick(partner, 500);
+        Require(partner.GetQuestStatus(branch.Follow) == QUEST_STATUS_INCOMPLETE, "The second eligible player did not receive the original trail");
+        CheckLair(player, partner, observer, map, branch, horde);
+    }
 }
 }
 

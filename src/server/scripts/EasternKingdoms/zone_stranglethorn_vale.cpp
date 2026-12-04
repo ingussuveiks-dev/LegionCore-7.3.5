@@ -29,6 +29,7 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "CreatureTextMgr.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
@@ -48,7 +49,9 @@ EndContentData */
 #include "Vehicle.h"
 #include "WaypointManager.h"
 
+#include <map>
 #include <mutex>
+#include <optional>
 
 /*######
 ## mob_yenniku
@@ -1299,15 +1302,64 @@ constexpr uint32 AllianceHunterRevenge = 29115;
 constexpr uint32 HordeHunterRevenge = 29227;
 constexpr uint64 MautiDecoySpawn = 5234900;
 constexpr uint32 MautiChaseSpell = 96747;
+constexpr uint32 BwembaEntry = 52234;
+constexpr uint32 BwembaSummon = 96591;
+constexpr uint32 MautiEntry = 52372;
+constexpr uint64 MautiLairSpawn = 5237200;
+constexpr uint32 KilnaraApparition = 52390;
+constexpr uint32 LairCredit = 52911;
+constexpr uint32 InspectionCredit = 52384;
 
 uint32 HunterRevengeFor(Player const& player)
 {
     return player.GetTeam() == ALLIANCE ? AllianceHunterRevenge : HordeHunterRevenge;
 }
 
+uint32 MautiQuestFor(Player const& player)
+{
+    return player.GetTeam() == ALLIANCE ? 29120 : 29230;
+}
+
+Creature* FindBwemba(Player& player)
+{
+    for (auto const& guid : *player.GetSummonList(BwembaEntry))
+        if (auto spirit = ObjectAccessor::GetCreature(player, guid); spirit && spirit->IsInWorld() && spirit->IsAlive())
+            if (auto summon = spirit->ToTempSummon(); summon && summon->GetSummonerGUID() == player.GetGUID())
+                return spirit;
+    return nullptr;
+}
+
+bool AtMautiLair(Player const& player, Creature const& mauti, float range)
+{
+    return player.IsInWorld() && player.IsAlive() && !player.isGameMaster() && player.InSamePhase(&mauti) &&
+        player.IsWithinDistInMap(&mauti, range) && player.IsWithinLOSInMap(&mauti);
+}
+
+Creature* BwembaAtLair(Player& player, Creature const& mauti)
+{
+    auto spirit = FindBwemba(player);
+    return spirit && spirit->IsWithinDistInMap(&mauti, 20.0f) && player.InSamePhase(spirit) ? spirit : nullptr;
+}
+
+Creature* RecoverBwemba(Player& player, Creature const& mauti)
+{
+    if (!FindBwemba(player))
+    {
+        // The native aura can survive briefly after the follower disappeared.
+        player.RemoveAurasDueToSpell(BwembaSummon);
+        player.CastSpell(&player, BwembaSummon, true);
+    }
+    return BwembaAtLair(player, mauti);
+}
+
 struct npc_stranglethorn_mauti_decoy : public SmartAI
 {
     explicit npc_stranglethorn_mauti_decoy(Creature* creature) : SmartAI(creature) { }
+
+    bool CanAIAttack(Unit const* target) const override
+    {
+        return !IsPlacedDecoy() || Eligible(target->GetCharmerOrOwnerPlayerOrPlayerItself());
+    }
 
     void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType type) override
     {
@@ -1377,6 +1429,221 @@ class spell_stranglethorn_mauti_trail_offer : public SpellScript
         OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_stranglethorn_mauti_trail_offer::SelectRecipient, EFFECT_ALL, TARGET_UNIT_MASTER);
     }
 };
+
+struct npc_stranglethorn_mauti_apparition : public SmartAI
+{
+    explicit npc_stranglethorn_mauti_apparition(Creature* creature) : SmartAI(creature) { }
+
+    void AttachToCorpse(Creature const& body)
+    {
+        _corpse = body.GetGUID();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!GetParticipants())
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        SmartAI::UpdateAI(diff);
+    }
+
+    void SetData(uint32 id, uint32 value) override
+    {
+        auto participants = GetParticipants();
+        if (!participants)
+            return;
+        auto [owner, bwemba] = *participants;
+        if (id == InspectionCredit && value == 1)
+        {
+            if (owner->GetQuestStatus(MautiQuestFor(*owner)) == QUEST_STATUS_INCOMPLETE)
+                owner->KilledMonsterCredit(InspectionCredit);
+            return;
+        }
+        if (value == BwembaEntry || value == KilnaraApparition)
+            sCreatureTextMgr->SendChat(value == BwembaEntry ? bwemba : me, uint8(id), owner->GetGUID(),
+                CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+    }
+
+private:
+    std::optional<std::pair<Player*, Creature*>> GetParticipants() const
+    {
+        auto body = ObjectAccessor::GetCreature(*me, _corpse);
+        auto apparition = me->ToTempSummon();
+        auto summoner = apparition ? apparition->GetSummoner() : nullptr;
+        auto owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!body || body->GetDBTableGUIDLow() != MautiLairSpawn || body->getDeathState() != CORPSE ||
+            !owner || me->IsQuestObjectExpired() || !me->CanTargetQuestObject(owner) || !AtMautiLair(*owner, *body, 20.0f))
+            return {};
+        if (auto bwemba = BwembaAtLair(*owner, *body))
+            return std::pair{owner, bwemba};
+        return {};
+    }
+
+    ObjectGuid _corpse;
+};
+
+struct npc_stranglethorn_mauti_lair : public SmartAI
+{
+    explicit npc_stranglethorn_mauti_lair(Creature* creature) : SmartAI(creature) { }
+
+    bool CanAIAttack(Unit const* target) const override
+    {
+        return !IsPlacedMauti() || CanHunt(target->GetCharmerOrOwnerPlayerOrPlayerItself());
+    }
+
+    void Reset() override
+    {
+        _inspections.clear();
+        _check = 0;
+        SmartAI::Reset();
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType type) override
+    {
+        if (IsPlacedMauti() && !CanHunt(attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr))
+        {
+            damage = 0;
+            return;
+        }
+        SmartAI::DamageTaken(attacker, damage, type);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SmartAI::UpdateAI(diff);
+        if (!IsPlacedMauti() || !CheckDue(diff))
+            return;
+        std::list<Player*> visitors;
+        me->GetPlayerListInGrid(visitors, 20.0f);
+        for (auto player : visitors)
+            DiscoverLair(*player);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        SmartAI::JustDied(killer);
+        auto player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!IsPlacedMauti() || !CanHunt(player))
+            return;
+        RememberDeath(*player);
+        if (Group* group = player->GetGroup())
+            for (GroupReference* reference = group->GetFirstMember(); reference; reference = reference->next())
+                if (auto member = reference->getSource(); member && member != player && member->IsInWorld() &&
+                    !member->GetCorpse() && !member->isGameMaster() && member->InSamePhase(me) &&
+                    member->IsAtGroupRewardDistance(me) && member->GetQuestStatus(MautiQuestFor(*member)) == QUEST_STATUS_INCOMPLETE)
+                    RememberDeath(*member);
+        _check = 0;
+    }
+
+    void UpdateCorpseAI(uint32 diff) override
+    {
+        if (_inspections.empty() || !CheckDue(diff))
+            return;
+        for (auto itr = _inspections.begin(); itr != _inspections.end();)
+        {
+            auto player = ObjectAccessor::GetPlayer(*me, itr->first);
+            auto const& receipt = itr->second.Receipt;
+            if (!receipt || receipt->load() || (player && player->GetQuestStatus(MautiQuestFor(*player)) != QUEST_STATUS_INCOMPLETE))
+            {
+                itr = _inspections.erase(itr);
+                continue;
+            }
+            if (player && player->GetQuestCancellationReceipt(MautiQuestFor(*player)) == receipt &&
+                AtMautiLair(*player, *me, 20.0f) && itr->second.Failures < 3 &&
+                !ObjectAccessor::GetCreature(*me, itr->second.Apparition) &&
+                RecoverBwemba(*player, *me))
+            {
+                itr->second.Apparition = StartInspection(*player);
+                if (itr->second.Apparition.IsEmpty() && ++itr->second.Failures == 3)
+                    TC_LOG_WARN("scripts", "Mauti: failed to publish Kilnara's inspection three times for player %u", player->GetGUIDLow());
+            }
+            ++itr;
+        }
+    }
+
+private:
+    struct Inspection
+    {
+        std::shared_ptr<QuestCancellationReceipt const> Receipt;
+        ObjectGuid Apparition;
+        uint8 Failures = 0;
+    };
+
+    bool IsPlacedMauti() const
+    {
+        return me->GetMapId() == 0 && me->GetDBTableGUIDLow() == MautiLairSpawn;
+    }
+
+    bool CheckDue(uint32 diff)
+    {
+        if (_check > diff)
+        {
+            _check -= diff;
+            return false;
+        }
+        _check = 1000;
+        return true;
+    }
+
+    bool CanHunt(Player const* player) const
+    {
+        return player && AtMautiLair(*player, *me, 50.0f) &&
+            player->GetQuestStatus(MautiQuestFor(*player)) == QUEST_STATUS_INCOMPLETE;
+    }
+
+    void DiscoverLair(Player& player)
+    {
+        if (!AtMautiLair(player, *me, 20.0f) || player.GetQuestRewardStatus(MautiQuestFor(player)))
+            return;
+        uint32 const first = player.GetTeam() == ALLIANCE ? 29116 : 29228;
+        uint32 const alternate = player.GetTeam() == ALLIANCE ? 29118 : 29229;
+        auto const firstStatus = player.GetQuestStatus(first);
+        auto const alternateStatus = player.GetQuestStatus(alternate);
+        if (firstStatus == QUEST_STATUS_NONE && alternateStatus == QUEST_STATUS_NONE)
+            return;
+        if (RecoverBwemba(player, *me) && (firstStatus == QUEST_STATUS_INCOMPLETE || alternateStatus == QUEST_STATUS_INCOMPLETE))
+            player.KilledMonsterCredit(LairCredit);
+    }
+
+    void RememberDeath(Player& player)
+    {
+        _inspections.emplace(player.GetGUID(), Inspection{player.GetQuestCancellationReceipt(MautiQuestFor(player)), {}});
+    }
+
+    ObjectGuid StartInspection(Player& player)
+    {
+        auto apparition = std::make_unique<TempSummon>(nullptr, &player, false);
+        auto const site = me->GetPosition();
+        auto map = me->GetMap();
+        if (!apparition->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map,
+            me->GetPhaseMask(), KilnaraApparition, 0, player.GetTeam(), site.GetPositionX(), site.GetPositionY(),
+            site.GetPositionZ(), site.GetAngle(&player)))
+            return {};
+        apparition->SetPhaseId(me->GetPhases(), false);
+        apparition->AddPlayerInPersonnalVisibilityList(player.GetGUID());
+        player.BindQuestObject(MautiQuestFor(player), apparition.get());
+        apparition->SetReactState(REACT_PASSIVE);
+        apparition->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+        apparition->InitStats(30000);
+        if (!map->AddToMap(static_cast<Creature*>(apparition.get())))
+            return {};
+        apparition->InitSummon();
+        auto published = apparition.release();
+        if (auto ai = dynamic_cast<npc_stranglethorn_mauti_apparition*>(published->AI()))
+        {
+            ai->AttachToCorpse(*me);
+            return published->GetGUID();
+        }
+        published->DespawnOrUnsummon();
+        TC_LOG_WARN("scripts", "Mauti: the original apparition did not initialize its inspection script");
+        return {};
+    }
+
+    std::map<ObjectGuid, Inspection> _inspections;
+    uint32 _check = 0;
+};
 }
 
 void AddSC_stranglethorn_vale()
@@ -1393,4 +1660,6 @@ void AddSC_stranglethorn_vale()
     new player_lashtail_escape();
     RegisterCreatureAI(npc_stranglethorn_mauti_decoy);
     RegisterSpellScript(spell_stranglethorn_mauti_trail_offer);
+    RegisterCreatureAI(npc_stranglethorn_mauti_lair);
+    RegisterCreatureAI(npc_stranglethorn_mauti_apparition);
 }
