@@ -18,6 +18,7 @@
 #include "GossipDef.h"
 #include "ObjectAccessor.h"
 #include "SmartAI.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 
 #include <array>
@@ -338,8 +339,107 @@ private:
     }
 };
 
+namespace
+{
+    constexpr uint32 MaxwellActor = 92909;
+    constexpr uint32 MaxwellSummonSpell = 190886;
+    constexpr uint32 MaxwellIntroQuest = 38710;
+}
+
+class spell_dalaran_maxwell_invitation : public SpellScript
+{
+    PrepareSpellScript(spell_dalaran_maxwell_invitation);
+
+    void KeepExistingOffer(SpellEffIndex effectIndex)
+    {
+        Unit* caster = GetOriginalCaster();
+        Player* player = caster ? caster->ToPlayer() : nullptr;
+        if (!player)
+            return;
+
+        // Zone refreshes can cast a pure summon again. Check before the
+        // default effect publishes a new quest giver to the client.
+        for (ObjectGuid const& guid : *player->GetSummonList(MaxwellActor))
+        {
+            Creature* previous = ObjectAccessor::GetCreature(*player, guid);
+            if (previous && previous->IsAlive() && !previous->IsDespawn() && previous->ToTempSummon() &&
+                previous->ToTempSummon()->GetSummonerGUID() == player->GetGUID() &&
+                previous->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == MaxwellSummonSpell)
+            {
+                PreventHitDefaultEffect(effectIndex);
+                return;
+            }
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_dalaran_maxwell_invitation::KeepExistingOffer, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
+class npc_dalaran_maxwell_tyrosus : public SmartAI
+{
+public:
+    explicit npc_dalaran_maxwell_tyrosus(Creature* creature) : SmartAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!player || !CanOffer(*player) || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != MaxwellSummonSpell)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        SmartAI::IsSummonedBy(summoner);
+    }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == MaxwellIntroQuest)
+        {
+            if (!player || !me->ToTempSummon() || me->ToTempSummon()->GetSummonerGUID() != player->GetGUID())
+                return;
+
+            _accepted = true;
+        }
+
+        SmartAI::sQuestAccept(player, quest);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_accepted)
+        {
+            TempSummon* summon = me->ToTempSummon();
+            Unit* summoner = summon ? summon->GetSummoner() : nullptr;
+            Player* player = summoner ? summoner->ToPlayer() : nullptr;
+            if (!player || !CanOffer(*player))
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+        }
+
+        SmartAI::UpdateAI(diff);
+    }
+
+private:
+    bool _accepted = false;
+
+    bool CanOffer(Player const& owner) const
+    {
+        return owner.IsInWorld() && owner.GetMap() == me->GetMap() && owner.GetMapId() == 1220 && owner.GetCurrentZoneID() == 7502 &&
+            owner.getClass() == CLASS_PALADIN && owner.GetQuestStatus(MaxwellIntroQuest) == QUEST_STATUS_NONE &&
+            !owner.GetQuestRewardStatus(MaxwellIntroQuest);
+    }
+};
+
 void AddSC_class_hall_artifact_onboarding()
 {
     new class_hall_artifact_onboarding();
     RegisterCreatureAI(npc_dalaran_da_nel);
+    RegisterCreatureAI(npc_dalaran_maxwell_tyrosus);
+    RegisterSpellScript(spell_dalaran_maxwell_invitation);
 }
