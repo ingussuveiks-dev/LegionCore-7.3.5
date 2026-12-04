@@ -1,0 +1,11 @@
+# Choosing the One un The Rider’s Journey
+
+*Choosing the One* 30138 tagad prasa visas trīs sākotnējās Windward Isle atlīdzības 30135, 30136 un 30137. Saglabāta 26972 krāsas izvēle no pakotnes 17862. 30139, 30140 un 30141 sākšanai jābūt izpildītam 30138 un somā jābūt attiecīgās krāsas olai. Vienam spēlētājam pieejams viens ceļojuma variants. Visas trīs krāsas pēc nodošanas saglabā ceļu uz 30142. [Sākotnējā izvēle un priekšnoteikumi](https://warcraft.wiki.gg/wiki/Choosing_the_One) [Ceļojuma mērķis](https://warcraft.wiki.gg/wiki/Quest%3AThe_Rider%27s_Journey)
+
+Instructor Tong 58225 vecā nejaušā aizvietošana un kopīgā 45 sekunžu NPC karodziņu atiestate ir aizstāta ar trim krāsām, kas izmanto sākotnējās burvestības 110239, 110238 un 110237. Pēc *The Rider’s Journey* pieņemšanas aizvietojama tikai pieņemtā krāsa. Ja ola pazudusi pirms ceļojuma pieņemšanas, spēlētājs norāda krāsu sarunā. Aizvietotāju var saņemt, kamēr neviena no trim olām nav somā vai bankā un neviens variants nav nodots. Tie paši nosacījumi attiecas uz izvēlnes ierakstu un servera notikumu.
+
+`Test-QuestObjectLootNative.ps1 -CloudSerpentEgg -FixtureConfig <ceļš>` pārbaudīja sākotnējo priekšnoteikuma kļūdu, normālo atlīdzības izvēli, visas trīs krāsas, aizvietošanu pirms un pēc kvesta pieņemšanas, pilnas somas atkārtojumu un atteikumu pēc nodošanas. Instructor Skythorn pieņēma katru īsto olu, patērēja to un atvēra 30142. Trīs sākotnējo uzdevumu atlīdzības testa sākumā tika sagatavotas izolēti. Spēlētājs starp abiem instruktoriem tika pārvietots testa kartē. Klienta ceļojums, izšķilšanās aina un vēlākās audzēšanas dienas paliek atsevišķas pārbaudes.
+
+Darba MySQL piemēroja `2026_12_04_12_cloud_serpent_egg_recovery.sql` ar SHA-1 `3D48C972E969ED0C572F06EB9FD87E0B78A7C71A` un statusu `RELEASED`. Izolētā shēmā atkārtota piemērošana saglabāja tos pašus rezultātus. Darba serveris un izolētā MariaDB beidza darbu ar kodu 0 bez jaunām avārijām, neizskaidrotiem brīdinājumiem vai `DBErrors.log` ierakstiem.
+
+Mapē `build-extractors/bin/Release/fixed/2026-12-04-cloud-serpent-egg/` saglabāti 86 pārbaudīti diagnostikas faili. Arhīva `sha256.json` SHA-256 ir `85D66A8AD1E74C73ACA420C0E8EC44C64F9836FA68824CC26B16D505C134A423`. Dzēsti četri būvējumu faili ar 150 184 929 baitiem. Dzēšanas manifesta SHA-256 ir `53398937E38A0B32ECA70B50E81A744213D63EDFC1E4A231EBB3B97F2A4FE2B0`.
