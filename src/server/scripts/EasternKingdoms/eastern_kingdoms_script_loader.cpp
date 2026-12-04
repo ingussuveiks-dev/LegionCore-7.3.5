@@ -269,6 +269,7 @@ void AddSC_twilight_shores();
 void AddSC_elementium_depths_goldmine();
 void AddSC_elementium_depths_runes();
 void AddSC_elementium_depths_fire_portal();
+void AddSC_vashjir_gunpowder();
 void AddSC_wetlands();
 
 // The name of this function should match:
@@ -530,5 +531,6 @@ void AddEasternKingdomsScripts()
     AddSC_elementium_depths_goldmine();
     AddSC_elementium_depths_runes();
     AddSC_elementium_depths_fire_portal();
+    AddSC_vashjir_gunpowder();
     AddSC_wetlands();
 }
