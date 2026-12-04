@@ -12,24 +12,34 @@ constexpr uint32 Moonglade = 1, Dreamway = 1540, TheDreamway = 40644, Journey = 
 constexpr uint32 Entrance = 2609, Portal = 248778, Malfurion = 103875;
 constexpr uint64 EntranceSpawn = 410393, PortalSpawn = 202611276, MalfurionSpawn = 366016;
 
-void LoadInputs()
+void LoadInputs(bool fullJourney = false)
 {
     LoadBarrensQuests(
 #include "NativeMoongladeDreamway.inc"
-        , 2);
+        , fullJourney ? 3 : 2);
 
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_moonglade();
     sScriptMgr->SwapScriptContext(true);
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=366016");
+    WorldDatabase.DirectExecute(fullJourney ?
+        "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(366016,340035,340039)" :
+        "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=366016");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid=202611276");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE eventobject AS SELECT * FROM legion_world.eventobject WHERE guid=410393");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE eventobject_template AS SELECT * FROM legion_world.eventobject_template WHERE entry=2609");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest=40645");
+    WorldDatabase.DirectExecute(fullJourney ?
+        "CREATE TEMPORARY TABLE eventobject AS SELECT * FROM legion_world.eventobject WHERE guid IN(43,410393)" :
+        "CREATE TEMPORARY TABLE eventobject AS SELECT * FROM legion_world.eventobject WHERE guid=410393");
+    WorldDatabase.DirectExecute(fullJourney ?
+        "CREATE TEMPORARY TABLE eventobject_template AS SELECT * FROM legion_world.eventobject_template WHERE entry IN(43,2609)" :
+        "CREATE TEMPORARY TABLE eventobject_template AS SELECT * FROM legion_world.eventobject_template WHERE entry=2609");
+    WorldDatabase.DirectExecute(fullJourney ?
+        "CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN (40645,40646)" :
+        "CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest=40645");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template AS SELECT * FROM legion_world.instance_template WHERE map IN(1,1540)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id=200083");
+    WorldDatabase.DirectExecute(fullJourney ?
+        "CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id IN (200083,204983)" :
+        "CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id=200083");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -58,10 +68,11 @@ void PositionAt(LootPlayer& player, WorldObject& anchor)
 
 struct TravelSession
 {
-    TravelSession(WorldSession& session, Map& source) : Session(session), Destination(*sMapMgr->CreateBaseMap(Dreamway))
+    TravelSession(WorldSession& session, Map& source, uint32 destination = Dreamway)
+        : Session(session), Destination(*sMapMgr->CreateBaseMap(destination))
     {
         Destination.SetMapStop();
-        auto*& thread = sMapMgr->_mapThreads[Dreamway];
+        auto*& thread = sMapMgr->_mapThreads[destination];
         if (thread && thread->joinable())
             thread->join();
         delete thread;
@@ -151,4 +162,6 @@ void CheckEntrance()
 }
 }
 
+#ifndef MOONGLADE_DREAMWAY_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckEntrance, false); }
+#endif

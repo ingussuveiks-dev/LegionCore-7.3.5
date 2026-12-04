@@ -36,6 +36,7 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "VashjirBattlemaiden.h"
+#include "DreamgroveJourney.h"
 
 namespace
 {
@@ -288,6 +289,13 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            bool const dreamwayBlight = victimEntry == DreamgroveJourney::NightmareBlight &&
+                creature->GetMapId() == DreamgroveJourney::Dreamway && creature->HasQuestObjectScope();
+            if (dreamwayBlight && (player != _killer || !creature->CanTargetQuestObject(player) ||
+                player->GetQuestStatus(DreamgroveJourney::QuestId) != QUEST_STATUS_INCOMPLETE ||
+                !player->GetQuestObjectiveData(DreamgroveJourney::QuestId, DreamgroveJourney::EscortGuide)))
+                return;
+            auto dreamwayReceipt = dreamwayBlight ? player->GetQuestCancellationReceipt(DreamgroveJourney::QuestId) : nullptr;
             uint32 const visionQuest = VashjirBattlemaiden::VisionKillQuest(*creature);
             if (visionQuest && (!VashjirBattlemaiden::GetBattlemaidenForKill(*_killer, visionQuest) ||
                 !VashjirBattlemaiden::GetBattlemaidenForKill(*player, visionQuest) || !player->InSamePhase(creature) ||
@@ -339,6 +347,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
 
             player->AddDelayedEvent(50, [=]() -> void
             {
+                if (dreamwayBlight && (!dreamwayReceipt || dreamwayReceipt->load(std::memory_order_acquire) ||
+                    player->GetQuestCancellationReceipt(DreamgroveJourney::QuestId) != dreamwayReceipt))
+                    return;
                 if (visionQuest && (!visionReceipt || visionReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(visionQuest) != visionReceipt))
                     return;

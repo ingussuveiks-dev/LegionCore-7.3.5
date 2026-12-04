@@ -62,6 +62,7 @@
 #include "TanaanKhadgarEscort.h"
 #include "TanaanTankEscort.h"
 #include "TanaanAriokEscort.h"
+#include "DreamgroveJourney.h"
 #include "WolfKodoFable.h"
 #include "BadlandsCompanions.h"
 #include "GameObjectModel.h"
@@ -4406,6 +4407,21 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* dreamwayOwner = nullptr;
+    if (GetId() == DreamgroveJourney::Dreamway && (spellId == DreamgroveJourney::SummonEscortGuide ||
+        (!spellId && !viewerGuid.IsEmpty() && DreamgroveJourney::IsNightmareActor(entry))))
+    {
+        using namespace DreamgroveJourney;
+        dreamwayOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!dreamwayOwner || dreamwayOwner->getClass() != CLASS_DRUID || !dreamwayOwner->IsAlive() ||
+            dreamwayOwner->HasPendingTeleport() || dreamwayOwner->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE)
+            return nullptr;
+        if ((spellId == SummonEscortGuide && (entry != EscortGuide || !properties || properties->ID != 3476)) ||
+            (!spellId && viewerGuid != dreamwayOwner->GetGUID()))
+            return nullptr;
+        viewerGuid = dreamwayOwner->GetGUID();
+    }
+
     Player* ariokEscortOwner = nullptr;
     if (spellId == TanaanAriokEscort::Summon)
     {
@@ -5392,6 +5408,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         tankEscortOwner->BindQuestObject(TanaanTankEscort::QuestId, summon, false);
     if (ariokEscortOwner)
         ariokEscortOwner->BindQuestObject(TanaanAriokEscort::QuestId, summon, false);
+    if (dreamwayOwner)
+        dreamwayOwner->BindQuestObject(DreamgroveJourney::QuestId, summon);
 
     if (ranchOwner)
     {
