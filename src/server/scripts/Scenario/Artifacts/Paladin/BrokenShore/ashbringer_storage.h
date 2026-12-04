@@ -61,6 +61,36 @@ namespace AshbringerStorage
         return false;
     }
 
+    inline bool PublishReveal(Player* player)
+    {
+        constexpr uint32 RevealScene = 1087;
+        constexpr uint32 BalnazzarSpawn = 366331;
+        auto const* info = sSpellMgr->GetSpellInfo(SPELL_BALNAZZAR_REVEAL);
+        auto const* scene = sSpellMgr->GetSpellScene(RevealScene);
+        if (!info || info->GetEffect(EFFECT_0, DIFFICULTY_NONE)->ApplyAuraName != SPELL_AURA_ACTIVATE_SCENE ||
+            info->GetEffect(EFFECT_0, DIFFICULTY_NONE)->MiscValue != RevealScene ||
+            !scene || scene->SceneScriptPackageID != 1386)
+            return false;
+
+        Creature* balnazzar = player->FindNearestCreature(NPC_BALNAZZAR, 25.0f);
+        if (!balnazzar || balnazzar->GetDBTableGUIDLow() != BalnazzarSpawn || !balnazzar->IsAIEnabled ||
+            !player->InSamePhase(balnazzar))
+            return false;
+
+        // This effect has two purposes: play the scene for the owner and notify
+        // the hidden creature. Applying the native aura only to the owner avoids
+        // a second area SpellEvent and its dependence on implicit target selection.
+        if (!player->HasAura(SPELL_BALNAZZAR_REVEAL, player->GetGUID()) &&
+            !player->AddAura(SPELL_BALNAZZAR_REVEAL, player))
+            return false;
+
+        if (!player->HasSceneStatus(RevealScene, SCENE_LAUNCH))
+            return false;
+
+        balnazzar->AI()->SpellHit(player, info);
+        return true;
+    }
+
     struct Delivery
     {
         ObjectGuid owner, weapon;
@@ -80,9 +110,16 @@ namespace AshbringerStorage
             if (player->IsInWorld() && player->CanContact() && player->GetMapId() == 1500 &&
                 player->GetInstanceId() == instance && scenario && scenario->GetScenarioId() == 775)
             {
-                if (spell == 190777 && Receipt(scenario)) return;
-                auto result = trigger.Cast(player, spell);
-                if (spell == 190777 ? Receipt(scenario) : result == SPELL_CAST_OK) return;
+                if (spell == SPELL_BALNAZZAR_REVEAL)
+                {
+                    if (PublishReveal(player)) return;
+                }
+                else
+                {
+                    if (spell == 190777 && Receipt(scenario)) return;
+                    auto result = trigger.Cast(player, spell);
+                    if (spell == 190777 ? Receipt(scenario) : result == SPELL_CAST_OK) return;
+                }
             }
             if (tries < 29)
                 player->AddQuestDelayedEvent(38376, 1000, [player, pending = *this, tries]() { pending.Run(player, tries + 1); });
