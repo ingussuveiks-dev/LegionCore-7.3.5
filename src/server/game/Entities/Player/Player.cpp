@@ -21,6 +21,7 @@
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
 #include "SunsongRanchTutorial.h"
+#include "ArboretumSerpent.h"
 #include "BronzebeardFlight.h"
 #include "FrenzyheartCamp.h"
 #include "CouncilArtifactGift.h"
@@ -3323,6 +3324,11 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
 
     if (creature->GetMapId() == FrenzyheartCamp::Map && creature->GetEntry() == FrenzyheartCamp::Shaman &&
         (!FrenzyheartCamp::HasAccess(*this) || !canSeeOrDetect(creature)))
+        return nullptr;
+
+    if (creature->GetMapId() == ArboretumSerpent::MapId &&
+        ArboretumSerpent::IsPenCompanion(creature->GetEntry(), creature->GetDBTableGUIDLow()) &&
+        (!canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
         return nullptr;
 
     // Deathstate checks

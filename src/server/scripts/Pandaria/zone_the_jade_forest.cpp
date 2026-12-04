@@ -1,3 +1,4 @@
+#include "ArboretumSerpent.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
 #include "Map.h"
@@ -8,8 +9,10 @@
 
 namespace
 {
-constexpr uint32 JadeForestMap = 870;
+using ArboretumSerpent::MapId;
 constexpr uint32 Hatching = 30142;
+constexpr uint32 Growing = 30143;
+constexpr uint32 AdultPooped = 31716;
 constexpr uint32 Skythorn = 58228;
 constexpr uint64 ArboretumSkythorn = 226428;
 constexpr uint32 HatchInstructor = 58315;
@@ -23,12 +26,14 @@ struct SerpentEgg
     uint32 SummonEgg;
     uint32 Hatchling;
     uint32 SummonHatchling;
+    uint32 PenHatchling;
+    uint32 PenAdult;
 };
 
 static constexpr std::array<SerpentEgg, 3> SerpentEggs{{
-    {30139, 58320, 110350, 58324, 110353},
-    {30140, 58321, 110351, 58325, 110354},
-    {30141, 58322, 110352, 58326, 110355}
+    {30139, 58320, 110350, 58324, 110353, 65669, 65672},
+    {30140, 58321, 110351, 58325, 110354, 65670, 65673},
+    {30141, 58322, 110352, 58326, 110355, 65671, 65674}
 }};
 
 SerpentEgg const* GetDeliveredEgg(Player const& player)
@@ -48,7 +53,7 @@ bool CanWatchHatching(Player& player, Creature const& guide)
 {
     return player.IsAlive() && player.CanContact() && !player.IsSpectator() && !player.HasPendingTeleport() &&
         player.GetQuestStatus(Hatching) == QUEST_STATUS_INCOMPLETE &&
-        guide.IsAlive() && guide.GetMapId() == JadeForestMap && guide.GetAreaId() == 5931 &&
+        guide.IsAlive() && guide.GetMapId() == MapId && guide.GetAreaId() == 5931 &&
         guide.IsWithinDistInMap(&player, 24.0f) && player.IsWithinLOSInMap(&guide);
 }
 
@@ -208,10 +213,52 @@ public:
         return false;
     }
 };
+
+struct npc_arboretum_pen_serpent : ScriptedAI
+{
+    explicit npc_arboretum_pen_serpent(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* seer) const override
+    {
+        if (me->GetMapId() != MapId || !ArboretumSerpent::IsPenCompanion(me->GetEntry(), me->GetDBTableGUIDLow()))
+            return true;
+
+        Player const* player = seer->ToPlayer();
+        if (!player)
+            return false;
+
+        QuestStatus const adultDaily = player->GetQuestStatus(AdultPooped);
+        bool const hasAdultDaily = adultDaily == QUEST_STATUS_INCOMPLETE || adultDaily == QUEST_STATUS_COMPLETE;
+        if (!player->GetQuestRewardStatus(Hatching) && !hasAdultDaily)
+            return false;
+
+        // The golden pen serpent was used for characters with older, incomplete colour histories.
+        auto color = GetDeliveredEgg(*player);
+        if (!color)
+            color = &SerpentEggs.back();
+        bool const grown = player->GetQuestRewardStatus(Growing) || hasAdultDaily;
+        return me->GetEntry() == (grown ? color->PenAdult : color->PenHatchling);
+    }
+};
+
+class player_arboretum_pen_serpent : public PlayerScript
+{
+public:
+    player_arboretum_pen_serpent() : PlayerScript("player_arboretum_pen_serpent") { }
+
+    void OnQuestReward(Player* player, Quest const* quest) override
+    {
+        uint32 const questId = quest->GetQuestId();
+        if (player->GetMapId() == MapId && (questId == Hatching || questId == Growing || questId == AdultPooped))
+            player->UpdateObjectVisibility();
+    }
+};
 }
 
 void AddSC_the_jade_forest()
 {
     new npc_arboretum_skythorn();
     RegisterCreatureAI(npc_arboretum_hatching_view);
+    RegisterCreatureAI(npc_arboretum_pen_serpent);
+    new player_arboretum_pen_serpent();
 }

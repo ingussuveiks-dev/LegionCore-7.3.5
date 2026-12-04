@@ -9,41 +9,55 @@ void AddSC_the_jade_forest();
 namespace
 {
 constexpr uint32 Choosing = 30138, Hatching = 30142, EggMenu = 58225;
+constexpr uint32 Growing = 30143, YoungPooped = 31704, AdultPooped = 31716, WindbladeMenu = 58420;
 constexpr std::array<uint32, 3> Egg{78962, 78960, 78961};
 constexpr std::array<uint32, 3> Journey{30139, 30140, 30141};
 constexpr std::array<uint32, 3> SceneEgg{58320, 58321, 58322};
 constexpr std::array<uint32, 3> SceneHatchling{58324, 58325, 58326};
+constexpr std::array<uint32, 3> PenHatchling{65669, 65670, 65671};
+constexpr std::array<uint32, 3> PenAdult{65672, 65673, 65674};
 
-void LoadEggs(bool original)
+void LoadEggs(bool original, bool pen)
 {
     LoadBarrensQuests(
 #include "NativeCloudSerpentEgg.inc"
-        , 8);
-    auto edges = WorldDatabase.Query("SELECT ID,NextQuestID,ExclusiveGroup FROM quest_template_addon WHERE ID BETWEEN 30135 AND 30142");
-    Require(edges && edges->GetRowCount() == 8, "Missing the original cloud serpent quest graph");
+        , 12);
+    auto edges = WorldDatabase.Query("SELECT ID,NextQuestID,ExclusiveGroup,RequiredMinRepFaction,RequiredMinRepValue,SpecialFlags "
+        "FROM quest_template_addon WHERE ID BETWEEN 30135 AND 30143 OR ID IN(30156,31704,31716)");
+    Require(edges && edges->GetRowCount() == 12, "Missing the original cloud serpent quest graph");
     do
     {
         auto row = edges->Fetch();
         uint32 const id = row[0].GetUInt32();
         Quest* quest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(id));
         quest->ExclusiveGroup = row[2].GetInt32();
+        quest->RequiredMinRepFaction = row[3].GetUInt16();
+        quest->RequiredMinRepValue = row[4].GetInt32();
+        quest->SetSpecialFlag(row[5].GetUInt8());
         if (quest->ExclusiveGroup)
             sQuestDataStore->mExclusiveQuestGroups.emplace(quest->ExclusiveGroup, id);
         if (uint32 const next = row[1].GetUInt32())
-            const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(next))->prevQuests.push_back(id);
+            if (Quest* nextQuest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(next)))
+                nextQuest->prevQuests.push_back(id);
     } while (edges->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(226897,226428)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest BETWEEN 30135 AND 30142");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest BETWEEN 30135 AND 30142");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=58225");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE "
+        "guid IN(226897,226428,226405,226427,261578) OR guid BETWEEN 400820 AND 400824");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
+        "WHERE quest BETWEEN 30135 AND 30143 OR quest IN(30156,31704,31716)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
+        "WHERE quest BETWEEN 30135 AND 30143 OR quest IN(30156,31704,31716)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(58225,58420)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=58315");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE "
-        "(source_type=0 AND entryorguid IN(58225,58228)) OR (source_type=9 AND entryorguid IN(5822500,5822501,5822502))");
+        "(source_type=0 AND entryorguid IN(58225,58228,58420)) OR (source_type=9 AND entryorguid IN(5822500,5822501,5822502))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
-        "(SourceTypeOrReferenceId=15 AND SourceGroup=58225) OR (SourceTypeOrReferenceId=22 AND SourceEntry=58225) OR "
+        "(SourceTypeOrReferenceId=15 AND SourceGroup IN(58225,58420)) OR (SourceTypeOrReferenceId=22 AND SourceEntry=58225) OR "
         "(SourceTypeOrReferenceId=19 AND SourceEntry BETWEEN 30135 AND 30142) OR SourceTypeOrReferenceId=-301380");
+    if (pen)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
+            "WHERE Entry IN(65711,67084) AND Item IN(89052,89053)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadItemTemplateAddon();
@@ -62,7 +76,17 @@ void LoadEggs(bool original)
         AddSC_the_jade_forest();
         sScriptMgr->SwapScriptContext(true);
     }
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, 226898);
+    if (pen)
+    {
+        sSpellMgr->LoadSpellBonusess();
+        sSpellMgr->LoadSpellProcEvents();
+        sSpellMgr->LoadSpellProcs();
+        sSpellMgr->LoadSpellPrcoCheck();
+        Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() == 4, "The original Siftworm loot rows did not load");
+        HashMapHolder<Pet>::SetSize(10000);
+    }
+
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 400825);
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{870,{}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{870,{}}});
 }
@@ -167,7 +191,157 @@ void WatchHatching(LootPlayer& player, Creature& skythorn, Map& map, uint8 color
     Require(player.GetQuestRewardStatus(Hatching), "Skythorn did not reward the actual hatch");
 }
 
-void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bool baseline, bool hatchingBaseline)
+Creature* FindPenSerpent(Map& map, uint32 entry)
+{
+    uint64 const guid = entry == 65674 ? 261578 : 400820 + (entry - 65669);
+    auto serpent = FindActor(map, entry, guid);
+    float const floor = map.GetHeight(serpent->GetPositionX(), serpent->GetPositionY(), serpent->GetPositionZ() + 3.f, true, 6.f);
+    if (std::abs(floor - serpent->GetPositionZ()) >= .35f)
+        std::cerr << "Serpent pen terrain height " << floor << '\n';
+    Require(serpent->GetAreaId() == 5931 && std::abs(floor - serpent->GetPositionZ()) < .35f,
+        "The pen serpent is off the Arboretum terrain");
+    return serpent;
+}
+
+void CollectPoopedLoot(LootPlayer& player, Map& map, uint32 item, uint32 entry)
+{
+    static uint32 wormGuid = 30000;
+    for (uint32 kill = 0; kill < 150 && player.GetItemCount(item) < 5; ++kill)
+    {
+        Actor worm(&map, entry, ++wormGuid, player.GetNearPosition(1.f, 0.f));
+        Require(map.AddToMap(static_cast<Creature*>(&worm)), "The native Siftworm could not be published");
+        worm.LowerPlayerDamageReq(uint32(worm.GetMaxHealth()));
+        worm.SetLootRecipient(&player);
+        if (kill % 2)
+        {
+            LootPet pet(player, map);
+            pet.Kill(&worm, false);
+        }
+        else
+            player.Kill(&worm, false);
+
+        Require(worm.getDeathState() == CORPSE, "The original Siftworm lacked its native corpse");
+        WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+        open.Unit = worm.GetGUID();
+        player.GetSession()->HandleLootUnit(open);
+        WorldPackets::Loot::LootResponse response;
+        worm.loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+        if (!response.Items.empty())
+        {
+            Require(response.Items.size() == 1 && response.Items.front().Loot.ItemID == item,
+                "The original Siftworm dropped another serpent stage's quest item");
+            WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+            take.Loot.push_back({worm.loot.GetGUID(), response.Items.front().LootListID});
+            player.GetSession()->HandleAutostoreLootItemOpcode(take);
+        }
+        WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+        close.Unit = worm.GetGUID();
+        player.GetSession()->HandleLootRelease(close);
+        player.RemoveLoot(worm.GetGUID());
+    }
+    Require(player.GetItemCount(item) == 5, "Native Siftworm kills could not provide and loot five quest items");
+}
+
+void CheckPen(LootPlayer& player, Map& map, uint8 color)
+{
+    auto young = FindPenSerpent(map, PenHatchling[color]);
+    auto adult = FindPenSerpent(map, PenAdult[color]);
+    auto other = FindPenSerpent(map, PenHatchling[(color + 1) % PenHatchling.size()]);
+    auto wrongAdult = FindPenSerpent(map, PenAdult[(color + 1) % PenAdult.size()]);
+    auto anli = FindActor(map, 58564, 226427);
+    auto windblade = FindActor(map, 58420, 226405);
+    Move(player, young->GetPosition());
+    Require(player.GetNPCIfCanInteractWith(young->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) == young &&
+        !player.canSeeOrDetect(adult) && !player.canSeeOrDetect(other) &&
+        !player.GetNPCIfCanInteractWith(other->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER), "A hatch exposed an incorrect colour or age");
+    LootPlayer visitor(KeepSession(map, "Unrelated serpent pen visitor"), map, 794 + color, young->GetPosition());
+    PrepareVisitor(visitor, RACE_ORC);
+    visitor.SetLevel(90);
+    Require(!visitor.canSeeOrDetect(young) && !visitor.canSeeOrDetect(adult), "A visitor saw a serpent without a hatch");
+    Accept(visitor, *adult, AdultPooped);
+    Require(visitor.GetQuestStatus(AdultPooped) == QUEST_STATUS_NONE, "An unrelated visitor accepted the adult serpent quest");
+    Accept(player, *other, YoungPooped);
+    Require(player.GetQuestStatus(YoungPooped) == QUEST_STATUS_NONE, "A foreign same-stage actor accepted a hidden NPC packet");
+    Accept(player, *young, YoungPooped);
+    Require(player.GetQuestStatus(YoungPooped) == QUEST_STATUS_INCOMPLETE &&
+        player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(30156), false) && young->hasQuest(30156),
+        "The selected hatchling did not provide its original dailies");
+    CollectPoopedLoot(player, map, 89052, 65711);
+    Require(player.GetQuestStatus(YoungPooped) == QUEST_STATUS_COMPLETE, "Five tiny bags did not complete the young serpent quest");
+    Reward(player, *other, YoungPooped);
+    Require(player.GetItemCount(89052) == 5, "A foreign pen actor took native quest items");
+
+    auto faction = sFactionStore.LookupEntry(1271);
+    Move(player, anli->GetPosition());
+    player.GetReputationMgr().SetReputation(faction, 20999);
+    Accept(player, *anli, Growing);
+    Require(player.GetQuestStatus(Growing) == QUEST_STATUS_NONE, "A single point below Revered unlocked growth");
+    player.GetReputationMgr().SetReputation(faction, 21000);
+    Move(visitor, anli->GetPosition());
+    visitor.GetReputationMgr().SetReputation(faction, 21000);
+    Accept(visitor, *anli, Growing);
+    Require(visitor.GetQuestStatus(Growing) == QUEST_STATUS_NONE, "Revered alone unlocked growth without a hatch");
+    Accept(player, *anli, Growing);
+    Require(player.GetQuestStatus(Growing) == QUEST_STATUS_INCOMPLETE, "Hatch plus Revered did not unlock the original quest");
+    Move(player, windblade->GetPosition());
+    TalkTo(player, *windblade);
+    Require(player.PlayerTalkClass->GetGossipMenu().GetMenuId() == WindbladeMenu &&
+        player.PlayerTalkClass->GetGossipMenu().GetItem(0), "Windblade did not offer her original growth dialogue");
+    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+    select.GossipUnit = windblade->GetGUID();
+    select.GossipID = WindbladeMenu;
+    select.GossipIndex = 0;
+    player.GetSession()->HandleGossipSelectOption(select);
+    Require(player.GetQuestStatus(Growing) == QUEST_STATUS_COMPLETE, "The real growth dialogue did not complete the milestone");
+    Reward(player, *windblade, Growing);
+    Require(player.GetQuestRewardStatus(Growing), "Windblade did not reward the growth quest");
+
+    Move(player, adult->GetPosition());
+    Require(player.GetNPCIfCanInteractWith(adult->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) == adult &&
+        !player.canSeeOrDetect(young) && !player.canSeeOrDetect(wrongAdult) && adult->hasQuest(30156),
+        "The pen serpent did not grow in the same colour or lost Feeding Time");
+    Reward(player, *young, YoungPooped);
+    Require(player.GetItemCount(89052) == 5, "The hidden prior stage could take the daily items");
+    Reward(player, *adult, YoungPooped);
+    Require(player.GetQuestStatus(YoungPooped) == QUEST_STATUS_REWARDED && !player.HasItemCount(89052, 1),
+        "The adult serpent did not accept the already-complete young daily");
+    Accept(player, *adult, AdultPooped);
+    Require(player.GetQuestStatus(AdultPooped) == QUEST_STATUS_INCOMPLETE, "The adult serpent did not offer its original daily");
+    CollectPoopedLoot(player, map, 89053, 67084);
+    Require(player.GetQuestStatus(AdultPooped) == QUEST_STATUS_COMPLETE, "Five big bags did not complete the adult serpent quest");
+    Reward(player, *adult, AdultPooped);
+    Require(player.GetQuestStatus(AdultPooped) == QUEST_STATUS_REWARDED && !player.HasItemCount(89053, 1) &&
+        !player.SatisfyQuestDay(sQuestDataStore->GetQuestTemplate(AdultPooped), false), "The adult daily bypassed native item consumption or daily lock");
+}
+
+void CheckLegacyPen(Map& map, bool baseline)
+{
+    auto adult = FindActor(map, 65674, 261578);
+    auto anli = FindActor(map, 58564, 226427);
+    LootPlayer player(KeepSession(map, "Legacy serpent pen probe"), map, 808, adult->GetPosition());
+    PrepareVisitor(player, RACE_HUMAN);
+    player.SetLevel(90);
+    if (baseline)
+    {
+        Accept(player, *adult, AdultPooped);
+        Move(player, anli->GetPosition());
+        Accept(player, *anli, Growing);
+        Require(player.GetQuestStatus(AdultPooped) == QUEST_STATUS_INCOMPLETE &&
+            player.GetQuestStatus(Growing) == QUEST_STATUS_INCOMPLETE, "The original admission did not reproduce both premature offers");
+        return;
+    }
+
+    // Load the ordinary incomplete status a pre-fix character could already have saved.
+    player.AddQuest(sQuestDataStore->GetQuestTemplate(AdultPooped), adult);
+    Require(!player.GetQuestRewardStatus(Hatching) && player.canSeeOrDetect(adult), "An already accepted legacy daily lost its receiver");
+    CollectPoopedLoot(player, map, 89053, 65711);
+    Reward(player, *adult, AdultPooped);
+    Require(!player.canSeeOrDetect(adult) && !player.GetQuestRewardStatus(Hatching) &&
+        player.GetQuestStatus(AdultPooped) == QUEST_STATUS_REWARDED && !player.HasItemCount(89053, 1),
+        "Legacy daily completion left an exposed pen or awarded a hatch");
+}
+
+void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bool baseline, bool hatchingBaseline, bool pen)
 {
     LootPlayer player(KeepSession(map, "Cloud serpent egg native probe"), map, 781 + color, tong.GetPosition());
     PrepareVisitor(player, color == 0 ? RACE_HUMAN : RACE_ORC);
@@ -254,23 +428,38 @@ void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bo
     TalkTo(player, tong);
     ChooseReplacement(player, tong, color);
     Require(!player.HasItemCount(Egg[color], 1, true), "A completed delivery granted another egg");
+    if (pen)
+        CheckPen(player, map, color);
 }
 
 void RunEggs()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.Baseline", false);
     bool const hatchingBaseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.HatchingBaseline", false);
-    LoadEggs(baseline || hatchingBaseline);
+    bool const pen = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.Pen", false);
+    bool const penBaseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.PenBaseline", false);
+    LoadEggs(baseline || hatchingBaseline || penBaseline, pen);
     Map map(870, 403, 0, DIFFICULTY_NONE);
+    if (penBaseline)
+    {
+        CheckLegacyPen(map, true);
+        std::cout << "EXPECTED COUNTERFACTUAL: unhatched low-reputation players could accept the adult daily and the growth quest\n";
+        return;
+    }
     auto tong = FindActor(map, 58225, 226897);
     auto skythorn = FindActor(map, 58228, 226428);
     for (uint8 color = 0; color < (baseline ? 1 : Egg.size()); ++color)
-        CheckEggRoute(map, *tong, *skythorn, color, baseline, hatchingBaseline);
+        CheckEggRoute(map, *tong, *skythorn, color, baseline, hatchingBaseline, pen);
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: Egg Collection by itself opened Choosing the One\n" :
         "PASS native serpent egg reward and same-color replacements, three branches, all prerequisites and Skythorn handoff\n");
     if (!baseline)
         std::cout << (hatchingBaseline ? "EXPECTED COUNTERFACTUAL: accepting the hatch gave immediate credit without any original actor\n" :
             "PASS actual native egg and hatchling actors, all colours, separate visibility, interruption, retry and reward\n");
+    if (pen)
+    {
+        CheckLegacyPen(map, false);
+        std::cout << "PASS pen across all three colours, wrong-actor packet denial, Revered growth, loot and both daily rewards, and saved legacy recovery\n";
+    }
 }
 }
 
