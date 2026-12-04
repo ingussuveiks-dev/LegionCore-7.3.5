@@ -218,7 +218,7 @@ namespace LegionBotEquipment
         return false;
     }
 
-    inline bool Equip(Player& bot, Activity activity = Activity::OpenWorld)
+    inline bool Equip(Player& bot, Activity activity = Activity::OpenWorld, bool prioritizeItemLevel = false)
     {
         if (!bot.IsAlive() || bot.isInCombat() || bot.IsNonMeleeSpellCast(false))
             return false;
@@ -280,8 +280,9 @@ namespace LegionBotEquipment
                 }
             }
 
-            // Weapon inventory types can have very different level ranges in Legion.
-            if (weaponSlot)
+            // Keep Raid Finder loadouts near the equipment cap for native queue admission.
+            bool const preferHighestLevel = weaponSlot || prioritizeItemLevel;
+            if (preferHighestLevel)
                 std::sort(choices.begin(), choices.end(), [](ItemTemplate const* left, ItemTemplate const* right)
                 {
                     return left->GetBaseItemLevel() > right->GetBaseItemLevel();
@@ -290,7 +291,7 @@ namespace LegionBotEquipment
             while (!choices.empty())
             {
                 auto end = choices.end();
-                if (weaponSlot)
+                if (preferHighestLevel)
                 {
                     uint32 const bestLevel = choices.front()->GetBaseItemLevel();
                     end = std::partition_point(choices.begin(), end, [bestLevel](ItemTemplate const* item)

@@ -222,7 +222,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         return LegionBotEquipment::Activity::OpenWorld;
     }
 
-    void EquipForActivity(Player& bot, LegionBotEquipment::Activity activity, bool force = false)
+    void EquipForActivity(Player& bot, LegionBotEquipment::Activity activity, bool force = false, bool prioritizeItemLevel = false)
     {
         if (!force)
         {
@@ -232,7 +232,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
                 return;
         }
 
-        if (LegionBotEquipment::Equip(bot, activity))
+        if (LegionBotEquipment::Equip(bot, activity, prioritizeItemLevel))
         {
             std::lock_guard<std::mutex> lock(g_legionBotsMutex);
             g_legionBotGearActivity[bot.GetGUID()] = activity;
@@ -1660,7 +1660,7 @@ void LegionBot_ComeCommand(Player* owner, ChatHandler* handler)
 
 static Player* FinishLegionBotLogin(Player* owner, std::string const& safeName, ChatHandler* handler,
     uint8 role, bool automatic, LegionBotEquipment::Activity activity, uint32 accountId, uint32 lowGuid,
-    uint32 specialization, LoginQueryHolder const& holder)
+    uint32 specialization, LoginQueryHolder const& holder, bool prioritizeItemLevel = false)
 {
     ObjectGuid const botGuid = ObjectGuid::Create<HighGuid::Player>(lowGuid);
     if (!accountId || accountId != uint32(sConfigMgr->GetIntDefault("LegionBot.AccountId", 0)) ||
@@ -1744,7 +1744,7 @@ static Player* FinishLegionBotLogin(Player* owner, std::string const& safeName, 
         ApplyManagedBotTalents(*bot, activity == LegionBotEquipment::Activity::PvP);
     else
         LearnBotTalents(bot);
-    EquipForActivity(*bot, automatic ? activity : ActivityForMap(map), true);
+    EquipForActivity(*bot, automatic ? activity : ActivityForMap(map), true, prioritizeItemLevel);
 
     bool placed = RunOnBotMap(map, [bot, map]
     {
@@ -2744,6 +2744,7 @@ namespace
 
     std::map<ObjectGuid, LfgBotLogin> g_lfgBotLogins;
     std::map<ObjectGuid, time_t> g_lfgBotRetryAfter;
+    constexpr size_t MaxPendingRaidFinderBotLogins = 3;
     struct PvpFiller
     {
         ObjectGuid requester;
@@ -2969,7 +2970,8 @@ namespace
                 uint8 const botRole = login.role == lfg::PLAYER_ROLE_TANK ? LB_ROLE_TANK :
                     (login.role == lfg::PLAYER_ROLE_HEALER ? LB_ROLE_HEALER : LB_ROLE_DPS);
                 Player* bot = FinishLegionBotLogin(owner, login.name, nullptr, botRole, true, login.activity,
-                    account, guid.GetCounter(), login.specialization, static_cast<LoginQueryHolder const&>(*login.query.m_holder));
+                    account, guid.GetCounter(), login.specialization, static_cast<LoginQueryHolder const&>(*login.query.m_holder),
+                    dungeon->dbc->Substruct == LFG_QUEUE_LFR);
                 if (bot)
                 {
                     sLFGMgr->JoinLfgFiller(bot, login.role, login.selection, login.requester);
@@ -3014,6 +3016,10 @@ namespace
         if (!dungeon || (dungeon->dbc->Substruct != LFG_QUEUE_DUNGEON && dungeon->dbc->Substruct != LFG_QUEUE_LFR))
             return false;
 
+        bool const raidFinder = dungeon->dbc->Substruct == LFG_QUEUE_LFR;
+        if (raidFinder && g_lfgBotLogins.size() >= MaxPendingRaidFinderBotLogins)
+            return false;
+
         // A leader already inside may fill only their own unfinished run.
         // Unrelated instance, scenario and battleground queues stay excluded.
         if (owner.GetMap()->Instanceable() && (!group || !group->isLFGGroup() ||
@@ -3030,9 +3036,13 @@ namespace
         for (auto const& [guid, login] : g_lfgBotLogins)
             if (login.joiner == joiner && login.queueId == queueId && login.joinedAt == data->joinTime && login.selection == selection)
                 roles.emplace(guid, login.role);
-        if (roles.size() >= dungeon->dbc->GetMaxGroupSize())
+        size_t const maxGroupSize = dungeon->dbc->GetMaxGroupSize();
+        if (roles.size() >= maxGroupSize)
             return false;
 
+        size_t const reservationLimit = raidFinder
+            ? std::min(maxGroupSize - roles.size(), MaxPendingRaidFinderBotLogins - g_lfgBotLogins.size()) : 1;
+        size_t reserved = 0;
         lfg::LfgRoleData const required(dungeon);
         QueryResult candidates = CharacterDatabase.PQuery(
             "SELECT c.guid, c.name, c.race, c.class, c.specialization FROM characters c "
@@ -3063,10 +3073,12 @@ namespace
             g_lfgBotLogins.emplace(guid, LfgBotLogin{ ownerGuid, joiner, queueId, account, data->joinTime, selection,
                 role, row[4].GetUInt32(), row[1].GetString(), LegionBotEquipment::ForDifficulty(Difficulty(dungeon->difficulty)),
                 getMSTime(), CharacterDatabase.DelayQueryHolder(holder) });
-            return true;
+            roles.emplace(guid, role);
+            if (++reserved == reservationLimit)
+                break;
         }
         while (candidates->NextRow());
-        return false;
+        return reserved != 0;
     }
 
     bool MoveToPvpObjective(Player& bot, Battleground& bg, bool carrying)

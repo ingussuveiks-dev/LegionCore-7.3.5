@@ -671,6 +671,16 @@ void LFGMgr::JoinLfgInternal(Player* player, uint8 roles, LfgDungeonSet& dungeon
         TC_LOG_DEBUG("lfg.join", "LFGMgr::Join: [%u] joining with %u members. result: %u", playerGuid.GetGUIDLow(), group ? group->GetMembersCount() : 1, joinData.result);
         if (!dungeons.empty())                             // Only should show lockmap when have no dungeons available
             joinData.lockmap.clear();
+        if (requester && isRaid)
+        {
+            TC_LOG_INFO("scripts.custom.legionbot", "Raid Finder bot %u rejected by queue %u with join result %u",
+                playerGuid.GetCounter(), queueId, uint32(joinData.result));
+            auto const locks = joinData.lockmap.find(playerGuid);
+            if (locks != joinData.lockmap.end())
+                for (auto const& [dungeonId, lock] : locks->second)
+                    TC_LOG_INFO("scripts.custom.legionbot", "Raid Finder bot %u dungeon %u lock %u (item level %u, required %u)",
+                        playerGuid.GetCounter(), dungeonId, lock.status, lock.currItemLevel, lock.reqItemLevel);
+        }
         SendLfgJoinResult(playerGuid, joinData);
         return;
     }
