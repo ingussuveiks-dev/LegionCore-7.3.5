@@ -22,6 +22,7 @@
 #include "TanaanAriokEscort.h"
 #include "SunsongRanchTutorial.h"
 #include "ArboretumSerpent.h"
+#include "VashjirBattlemaiden.h"
 #include "DreadmaulPots.h"
 #include "BronzebeardFlight.h"
 #include "FrenzyheartCamp.h"
@@ -19379,6 +19380,16 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    {
+        using namespace VashjirBattlemaiden;
+        uint32 const id = quest->GetQuestId();
+        if (id == FinalJudgment && !GetThirdBattlemaiden(*this))
+            return false;
+        if (id == RiseQuest(*this) || id == DevoutAssembly || id == HerLadysHand || id == AtAllCosts || id == FinalJudgment)
+            for (QuestObjective const& objective : quest->GetObjectives())
+                if (GetQuestObjectiveData(quest, objective.StorageIndex) < objective.Amount)
+                    return false;
+    }
     if (!PirateAccuracy::CanReward(*this, quest->GetQuestId()))
         return false;
 
@@ -21258,6 +21269,47 @@ void Player::SetScallionBedProgress(uint32 progress)
         status->SavedScriptData = progress;
         m_QuestStatusSave[SunsongRanch::GinasVote] = QUEST_DEFAULT_SAVE_TYPE;
     }
+}
+
+uint32 Player::GetVashjirOrderProgress(uint32 questId) const
+{
+    auto const status = m_QuestStatus.find(questId);
+    return status != m_QuestStatus.end() ? status->second.SavedScriptData : 0;
+}
+
+void Player::MarkVashjirGuardDefeated(uint32 bit)
+{
+    using namespace VashjirBattlemaiden;
+    auto status = getQuestStatus(HerLadysHand);
+    if (status && status->Status == QUEST_STATUS_INCOMPLETE && bit && !(bit & (bit - 1)) && (bit & GuardOrderMask))
+    {
+        status->SavedScriptData |= bit << TempleGuards.size();
+        m_QuestStatusSave[HerLadysHand] = QUEST_DEFAULT_SAVE_TYPE;
+    }
+}
+
+bool Player::CreditVashjirOrder(uint32 questId, uint32 bit, uint32 credit, ObjectGuid actor)
+{
+    using namespace VashjirBattlemaiden;
+    auto status = getQuestStatus(questId);
+    uint32 const allowed = questId == DevoutAssembly ? PriestessOrderMask : (questId == HerLadysHand ? GuardOrderMask : 0);
+    if (!status || status->Status != QUEST_STATUS_INCOMPLETE || !bit || (bit & (bit - 1)) || !(bit & allowed) ||
+        (status->SavedScriptData & bit) || (questId == HerLadysHand && !(status->SavedScriptData & (bit << TempleGuards.size()))))
+        return false;
+
+    uint32 const previous = status->SavedScriptData;
+    status->SavedScriptData |= bit;
+    int32 const progress = GetQuestObjectiveData(questId, credit);
+    KilledMonsterCredit(credit, actor);
+    if (GetQuestObjectiveData(questId, credit) > progress)
+    {
+        m_QuestStatusSave[questId] = QUEST_DEFAULT_SAVE_TYPE;
+        return true;
+    }
+
+    if (getQuestStatus(questId) == status)
+        status->SavedScriptData = previous;
+    return false;
 }
 
 uint32 Player::GetDailyScallionBedProgress() const
@@ -25569,6 +25621,15 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
                         status->SavedScriptData = uint32(data);
                     continue;
                 }
+                if ((questID == VashjirBattlemaiden::DevoutAssembly || questID == VashjirBattlemaiden::HerLadysHand) &&
+                    objectiveIndex == VashjirBattlemaiden::OrderProgressSaveSlot)
+                {
+                    uint32 const allowed = questID == VashjirBattlemaiden::DevoutAssembly ? VashjirBattlemaiden::PriestessOrderMask :
+                        VashjirBattlemaiden::GuardOrderMask | VashjirBattlemaiden::GuardDefeatedMask;
+                    if (data >= 0 && !(uint32(data) & ~allowed))
+                        status->SavedScriptData = uint32(data);
+                    continue;
+                }
 
                 for (QuestObjective const& obj : qInfo->GetObjectives())
                 {
@@ -27585,11 +27646,13 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
 
                 if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId ||
                     saveItr->first == SunsongRanch::GinasVote || saveItr->first == ArboretumSerpent::RingTraining ||
-                    saveItr->first == ArboretumSerpent::CheckpointTraining)
+                    saveItr->first == ArboretumSerpent::CheckpointTraining || saveItr->first == VashjirBattlemaiden::DevoutAssembly ||
+                    saveItr->first == VashjirBattlemaiden::HerLadysHand)
                 {
                     static_assert(BlazeOfGlory::HutSaveSlot == TanaanAriokEscort::ProgressSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == SunsongRanch::ScallionBedSaveSlot &&
-                        BlazeOfGlory::HutSaveSlot == ArboretumSerpent::TrainingProgressSaveSlot, "Scripted progress uses a shared storage slot");
+                        BlazeOfGlory::HutSaveSlot == ArboretumSerpent::TrainingProgressSaveSlot &&
+                        BlazeOfGlory::HutSaveSlot == VashjirBattlemaiden::OrderProgressSaveSlot, "Scripted progress uses a shared storage slot");
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_QUESTSTATUS_OBJECTIVES);
                     stmt->setUInt64(0, guid);
                     stmt->setUInt32(1, saveItr->first);

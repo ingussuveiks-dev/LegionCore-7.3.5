@@ -2040,6 +2040,9 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         uint32 GetAriokProgress() const;
         bool MarkAriokProgress(uint32 milestone);
         uint32 GetScallionBedProgress() const;
+    uint32 GetVashjirOrderProgress(uint32 questId) const;
+    void MarkVashjirGuardDefeated(uint32 bit);
+    bool CreditVashjirOrder(uint32 questId, uint32 bit, uint32 credit, ObjectGuid actor);
         void SetScallionBedProgress(uint32 progress);
         uint32 GetDailyScallionBedProgress() const;
         void SetDailyScallionBedProgress(uint32 progress);

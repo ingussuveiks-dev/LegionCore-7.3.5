@@ -1,4 +1,5 @@
 #include "Creature.h"
+#include "CreatureTextMgr.h"
 #include "ConditionMgr.h"
 #include "DB2Stores.h"
 #include "GameObject.h"
@@ -11,6 +12,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "QuestData.h"
 #include "QuestObjectScope.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -34,10 +36,13 @@ constexpr uint32 NarsholaTerrace = 5090, WardCredit = 41155;
 constexpr uint32 SecondTerracePhase = 77665, ReturnSecond = 77590, SecondVisionCredit = 77284;
 constexpr uint32 ChosenBurden = 25863, Culmination = 26191, SecondLady = 42076;
 constexpr uint32 Executioner = 41457, HighShaman = 41537, BindHighShaman = 76489, BoundHighShaman = 77653;
+constexpr uint32 ThirdInitialPhase = 78263, ThirdTemplePhase = 78322, ThirdBridgePhase = 78323, ThirdAftermathPhase = 78324;
+constexpr uint32 ReturnThird = 78262, ThirdVisionCredit = 77285;
 constexpr uint64 ArrivalLadySpawn = 910831, CulminationLadySpawn = 160976;
 constexpr uint64 ExecutionerSpawn = 202244, HighShamanSpawn = 202245;
 Position const FirstFocusPosition{-7199.92f, 4717.62f, -594.558f};
 Position const SecondFocusPosition{-7298.87f, 5278.54f, -426.723f};
+Position const ThirdFocusPosition{-7271.96f, 5075.87f, -241.702f};
 
 struct VisionEntrance
 {
@@ -66,6 +71,7 @@ uint32 SlaughterScope(Player const& player)
 }
 
 VisionEntrance const SlaughterEntrance{SecondFocusPosition, SlaughterScope, 41436, 162054, 77566, SummonSecond, SecondBattlemaiden, 812};
+VisionEntrance const RiseEntrance{ThirdFocusPosition, RiseQuest, 41484, 162160, 78265, SummonThird, ThirdBattlemaiden, 848};
 
 Creature* FindController(Player& player, VisionEntrance const& entrance)
 {
@@ -74,7 +80,7 @@ Creature* FindController(Player& player, VisionEntrance const& entrance)
         player.isInFlight() || player.HasPendingTeleport() || !player.IsWithinDist3d(&entrance.Focus, 15.0f) ||
         !quest || player.FindQuestSlot(quest) >= MAX_QUEST_LOG_SIZE ||
         (player.GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE && (&entrance != &SlaughterEntrance ||
-            player.GetQuestStatus(quest) != QUEST_STATUS_COMPLETE)))
+            player.GetQuestStatus(quest) != QUEST_STATUS_COMPLETE)) || (&entrance == &RiseEntrance && !HasActiveRise(player)))
         return nullptr;
 
     Creature* controller = player.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, entrance.Controller, entrance.ControllerSpawn));
@@ -84,7 +90,7 @@ Creature* FindController(Player& player, VisionEntrance const& entrance)
 
 VisionEntrance const* GetBladeEntrance(Player& player)
 {
-    for (VisionEntrance const* entrance : {&InvasionEntrance, &SlaughterEntrance})
+    for (VisionEntrance const* entrance : {&InvasionEntrance, &SlaughterEntrance, &RiseEntrance})
         if (FindController(player, *entrance))
             return entrance;
     return nullptr;
@@ -459,13 +465,13 @@ class spell_vashjir_battlemaiden_avatar : public SpellScript
     {
         PreventHitDefaultEffect(index);
         Player* owner = GetCaster()->ToPlayer();
-        VisionEntrance const& entrance = GetSpellInfo()->Id == SummonFirst ? InvasionEntrance : SlaughterEntrance;
-        if (GetSpellInfo()->Id != entrance.SummonSpell)
+        if (!owner)
             return;
 
-        Creature* controller = owner ? FindController(*owner, entrance) : nullptr;
-        if (!controller || GetExplTargetUnit() != controller)
+        VisionEntrance const* selected = GetBladeEntrance(*owner);
+        if (!selected || GetSpellInfo()->Id != selected->SummonSpell || GetExplTargetUnit() != FindController(*owner, *selected))
             return;
+        VisionEntrance const& entrance = *selected;
 
         for (ObjectGuid const& guid : *owner->GetSummonList(entrance.Actor))
             if (Creature const* existing = ObjectAccessor::GetCreature(*owner, guid); existing && !existing->IsDespawn())
@@ -776,6 +782,8 @@ public:
     }
 };
 
+#include "vashjir_rise_from_deep.h"
+
 class vashjir_first_vision : public PlayerScript
 {
 public:
@@ -806,25 +814,38 @@ public:
             player->ExitVehicle();
             player->NearTeleportTo(SecondFocusPosition);
         }
+        else if (GetThirdBattlemaiden(*player))
+        {
+            player->ExitVehicle();
+            player->NearTeleportTo(ThirdFocusPosition);
+        }
         ClearVision(*player);
         ClearSecondVision(*player);
+        RiseFromDeep::ClearPhases(*player);
     }
 
     void OnLogin(Player* player, bool /*firstLogin*/) override
     {
         ClearVision(*player);
         ClearSecondVision(*player);
+        RiseFromDeep::ClearPhases(*player);
+        RiseFromDeep::RepairIncompleteQuestLog(*player);
     }
 };
 }
 
 void AddSC_zone_vashjir()
 {
+    using namespace RiseFromDeep;
     new npc_vashjir_first_battlemaiden();
     new npc_vashjir_second_battlemaiden();
     new npc_vashjir_high_shaman();
     new npc_vashjir_wavespeaker();
     new condition_vashjir_second_vision();
+    new npc_vashjir_third_battlemaiden();
+    new condition_vashjir_third_vision();
+    new npc_vashjir_temple_orders();
+    new npc_vashjir_guard_opponent();
     new npc_vashjir_varkul();
     new go_vashjir_narshola_ward();
     new vashjir_first_vision();
@@ -832,5 +853,9 @@ void AddSC_zone_vashjir()
     RegisterSpellScript(spell_vashjir_battlemaiden_avatar);
     RegisterSpellScript(spell_vashjir_first_vision_reward);
     RegisterSpellScript(spell_vashjir_second_vision_reward);
+    RegisterSpellScript(spell_vashjir_temple_orders);
+    RegisterSpellScript(spell_vashjir_final_phase_master);
+    RegisterSpellScript(spell_vashjir_bridge_checkpoint);
+    RegisterSpellScript(spell_vashjir_third_vision_reward);
     RegisterSpellScript(spell_vashjir_narshola_ward_credit);
 }
