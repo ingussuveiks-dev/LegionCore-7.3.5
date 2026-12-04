@@ -55,6 +55,104 @@ public:
     }
 };
 
+constexpr uint32 DiamondsAreForever = 36380;
+constexpr uint32 OrolakCraftCredit = 170399;
+
+bool IsOriginalOrolak(Creature const& creature)
+{
+    return creature.GetMapId() == FrostfireRidge &&
+        (creature.GetDBTableGUIDLow() == 336468 || creature.GetDBTableGUIDLow() == 345447);
+}
+
+class OrolakAI : public ScriptedAI
+{
+public:
+    explicit OrolakAI(Creature* creature) : ScriptedAI(creature) { }
+
+    void StartCraft(Player& player)
+    {
+        if (!CanWatchCraft(player))
+            return;
+
+        auto attempt = player.GetQuestCancellationReceipt(DiamondsAreForever);
+        if (!attempt)
+            return;
+
+        auto& pending = _crafts[player.GetGUID()];
+        if (pending.Attempt.lock() == attempt)
+            return;
+
+        pending = {attempt, 6000};
+        if (!_previousEmote)
+        {
+            _previousEmote = me->GetUInt32Value(UNIT_FIELD_EMOTE_STATE);
+            me->SetUInt32Value(UNIT_FIELD_EMOTE_STATE, EMOTE_STATE_WORK);
+        }
+    }
+
+    void Reset() override
+    {
+        _crafts.clear();
+        FinishEmote();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        for (auto it = _crafts.begin(); it != _crafts.end();)
+        {
+            auto player = ObjectAccessor::GetPlayer(*me, it->first);
+            auto attempt = it->second.Attempt.lock();
+            if (!player || !attempt || !CanWatchCraft(*player) ||
+                player->GetQuestCancellationReceipt(DiamondsAreForever) != attempt ||
+                me->GetUInt32Value(UNIT_FIELD_EMOTE_STATE) != EMOTE_STATE_WORK)
+            {
+                it = _crafts.erase(it);
+                continue;
+            }
+
+            if (it->second.Remaining > diff)
+            {
+                it->second.Remaining -= diff;
+                ++it;
+                continue;
+            }
+
+            player->CastSpell(player, OrolakCraftCredit, true);
+            it = _crafts.erase(it);
+        }
+
+        if (_crafts.empty())
+            FinishEmote();
+        if (UpdateVictim())
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    struct Craft
+    {
+        std::weak_ptr<QuestCancellationReceipt const> Attempt;
+        uint32 Remaining = 0;
+    };
+
+    bool CanWatchCraft(Player& player) const
+    {
+        return IsOriginalOrolak(*me) && me->IsAlive() && !me->isInCombat() && player.GetTeam() == HORDE &&
+            player.IsAlive() && player.CanContact() && !player.HasPendingTeleport() &&
+            player.GetQuestStatus(DiamondsAreForever) == QUEST_STATUS_INCOMPLETE &&
+            me->IsWithinDistInMap(&player, 12.0f) && player.IsWithinLOSInMap(me);
+    }
+
+    void FinishEmote()
+    {
+        if (_previousEmote && me->GetUInt32Value(UNIT_FIELD_EMOTE_STATE) == EMOTE_STATE_WORK)
+            me->SetUInt32Value(UNIT_FIELD_EMOTE_STATE, *_previousEmote);
+        _previousEmote.reset();
+    }
+
+    std::unordered_map<ObjectGuid, Craft> _crafts;
+    Optional<uint32> _previousEmote;
+};
+
 class npc_frostfire_orolak : public CreatureScript
 {
 public:
@@ -65,14 +163,28 @@ public:
         constexpr uint32 LocatingTheLapidarist = 36352;
         constexpr uint32 PendantForOrolak = 115489;
         constexpr uint32 PendantOwnerLocated = 85323;
-        if (creature->GetMapId() == FrostfireRidge &&
-            (creature->GetDBTableGUIDLow() == 336468 || creature->GetDBTableGUIDLow() == 345447) &&
+        if (IsOriginalOrolak(*creature) &&
             player->GetTeam() == HORDE && player->IsAlive() && player->IsWithinLOSInMap(creature) &&
             player->GetQuestStatus(LocatingTheLapidarist) == QUEST_STATUS_INCOMPLETE &&
             player->HasItemCount(PendantForOrolak, 1, false))
             player->KilledMonsterCredit(PendantOwnerLocated);
 
+        if (auto ai = dynamic_cast<OrolakAI*>(creature->AI()))
+            ai->StartCraft(*player);
         return false;
+    }
+
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == DiamondsAreForever)
+            if (auto ai = dynamic_cast<OrolakAI*>(creature->AI()))
+                ai->StartCraft(*player);
+        return false;
+    }
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        return new OrolakAI(creature);
     }
 };
 

@@ -1221,7 +1221,7 @@ if($NethergardeFlags){
 }
 if($OrolakLapidary){
  $probeSource = "$PSScriptRoot/NativeOrolakLapidary.cpp"
- [IO.File]::WriteAllText("$out/NativeOrolakLapidary.inc",$query+' " WHERE ID IN(36314,36352,36378) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeOrolakLapidary.inc",$query+' " WHERE ID IN(36314,36352,36378,36380) ORDER BY ID"')
 }
 if($ZorbinShrinker){
  $probeSource = "$PSScriptRoot/ZorbinShrinkerNative.cpp"

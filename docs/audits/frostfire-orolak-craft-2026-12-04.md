@@ -1,0 +1,11 @@
+# Diamonds Are Forever
+
+Gem Grinder Orolak izsniedza 36380, taču abās Wor’gol fāzēs trūka kulona izgatavošanas sākuma un noslēguma. Sākotnējā 26972 burvestība 170399 dod tieši 85322 ieskaiti. Labojums piesaista šo burvestību aizvadītai izgatavošanai pie pareizā Orolak 336468 vai 345447. Darba žests un sešu sekunžu ilgums ir rekonstrukcija. [Kvesta mērķis un atlīdzības](https://warcraft.wiki.gg/wiki/Diamonds_Are_Forever)
+
+Pieņemšana sāk darbu. Atgriežoties pēc pārtraukuma, saruna ar Orolak ļauj sākt no jauna. Aktieris pārbauda skatītāja attālumu, redzamību, fāzi un konkrēto pieņemšanas mēģinājumu. Aiziešana, fāzes zudums, pārtraukts darba žests vai atmešana atceļ attiecīgā spēlētāja progresu. Kvesta ieskaiti piešķir dzimtā 170399 burvestība. Kad vairs nav neviena skatītāja, aktieris atjauno iepriekšējo žestu.
+
+`Test-QuestObjectLootNative.ps1 -OrolakLapidary -FixtureConfig <ceļš>` konstatēja, ka iepriekšējā būvē Orolak abās fāzēs kvestu izsniedz, bet neveic izgatavošanu. Izlabotajā būvē pārbaudīti abi fāzētie aktieri, divu spēlētāju neatkarīgie gaidīšanas laiki, iziešana no zonas, atkārtota saruna, atmešana un atkārtota pieņemšana. Spēlētājs pēc sākotnējās nodošanas saņēma visus trīs atlīdzības priekšmetus 111814, 115359 un 115503. 36378 priekšnoteikums tika ievietots testa atlīdzību datos. Atkārtoti pārbaudīts arī 36352 kulona nodošanas ceļš. Faktiskā rūdas un dimantu ieguve, klienta animācija un pilns ceļojums paliek atsevišķas pārbaudes.
+
+Darba binārajā saitē pārbaudīts `zone_frostfire_ridge.obj` un `OrolakAI`. `worldserver.exe` SHA-256 ir `CE7E3E29E247B206269B347ABBA6A61EAD87D6C31D9BA1BA92CF7BB19BD4CD33`. Esošā 85106 skripta piesaiste palika spēkā. Kanoniskais serveris un izolētā MariaDB beidza darbu ar kodu 0. Pēc regresijām un kanoniskā starta nebija jaunu avāriju, neizskaidrotu brīdinājumu vai `DBErrors.log` ierakstu.
+
+Mapē `build-extractors/bin/Release/fixed/2026-12-04-orolak-craft/` saglabāti 48 pārbaudīti diagnostikas faili. Arhīva `sha256.json` SHA-256 ir `9BAC5581FC761867AE0E8FE19156110AC29D857EF37390A65AD7D5D505BB7034`. Dzēsti 15 aizstātie būvējumu faili ar 1 735 674 053 baitiem. Dzēšanas manifesta SHA-256 ir `1F7DE7C05BB0E957AEC41499DCF67C0809FCF964D46581ED4A8574CC7BE1D97B`. Saglabāta jaunākā `orolak-craft-rollback` kopija.
