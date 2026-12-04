@@ -10015,15 +10015,13 @@ bool Unit::HandleDummyAuraProc(Unit* victim, DamageInfo* dmgInfoProc, AuraEffect
                 {
                     if (triggerAura)
                     {
-                        uint8 stack = triggerAura->GetStackAmount();
-
                         if (HasAura(210802)) // Spirit of the Crane
                         {
                             triggered_spell_id = 210803;
                             SpellInfo const* triggerEntry = sSpellMgr->GetSpellInfo(triggered_spell_id);
                             basepoints0 = triggerEntry->GetEffect(EFFECT_0)->CalcValue(this) / 100.f;
+                            CastCustomSpell(this, triggered_spell_id, &basepoints0, nullptr, nullptr, true, nullptr, triggeredByAura);
                         }
-                        CastCustomSpell(this, triggered_spell_id, &basepoints0, nullptr, nullptr, true, nullptr, triggeredByAura);
                         CastSpellDelay(target, procSpell->Id, true, 300);
                         triggerAura->ModStackAmount(-1);
                     }
