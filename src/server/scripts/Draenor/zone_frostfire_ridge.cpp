@@ -23,10 +23,178 @@ constexpr uint32 DurotanStartArea = 7765;
 constexpr uint32 DurotanRideSpell = 158228;
 constexpr uint32 DurotanRideScene = 594;
 constexpr uint32 DurotanRideCredit = 78407;
+constexpr uint32 BonesOfAgurak = 6994;
+constexpr uint32 EndOfYourRope = 34070;
+constexpr uint32 BarbedHarpoon = 109082;
+constexpr uint32 HarpoonThrow = 156304;
+constexpr uint32 WarRylak = 77122;
+constexpr uint32 SkyRider = 77111;
 Position const RideStart(5435.16f, 4949.4f, 64.7644f, 0.0f);
 Position const RideDestination(5611.71f, 4525.86f, 120.264f, 0.0f);
 std::mutex RideAttemptsMutex;
 std::unordered_map<ObjectGuid, std::weak_ptr<QuestCancellationReceipt const>> RideAttempts;
+
+bool NeedsSkyRiders(Player const* player)
+{
+    return player && player->IsAlive() && !player->IsSpectator() && !player->HasPendingTeleport() &&
+        player->GetMapId() == FrostfireRidge && player->GetAreaId() == BonesOfAgurak &&
+        player->GetQuestStatus(EndOfYourRope) == QUEST_STATUS_INCOMPLETE;
+}
+
+struct npc_frostfire_agurak_sky_rider : ScriptedAI
+{
+    explicit npc_frostfire_agurak_sky_rider(Creature* creature) : ScriptedAI(creature)
+    {
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void DamageTaken(Unit*, uint32& damage, DamageEffectType) override
+    {
+        if (!_landed)
+            damage = 0;
+    }
+
+    bool CanUnseat(Creature const& rylak) const
+    {
+        return !_lifetime && me->IsAlive() && me->GetVehicleBase() == &rylak;
+    }
+
+    void Unseat(Player& player, Creature& rylak, Position const& landing)
+    {
+        if (!CanUnseat(rylak))
+            return;
+
+        me->ExitVehicle();
+        if (me->GetVehicle())
+            return;
+
+        _harpooner = player.GetGUID();
+        _landing = landing;
+        _landingTimeout = 8000;
+        _lifetime = 90000;
+        me->SetCanFly(false);
+        me->SetDisableGravity(false);
+        me->GetMotionMaster()->MoveJump(_landing, 26.0f, 4.0f, HarpoonThrow, true);
+        rylak.DespawnOrUnsummon(10s, 30s);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != EFFECT_MOTION_TYPE || id != HarpoonThrow || !_landingTimeout || me->GetExactDist(&_landing) > 1.0f)
+            return;
+
+        _landingTimeout = 0;
+        _landed = true;
+        me->SetHomePosition(_landing);
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+        me->SetReactState(REACT_AGGRESSIVE);
+        if (auto player = ObjectAccessor::GetPlayer(*me, _harpooner))
+            if (NeedsSkyRiders(player) && me->IsWithinDistInMap(player, 25.0f) && me->IsWithinLOSInMap(player))
+                AttackStart(player);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_lifetime)
+        {
+            // Failed boarding and departures other than a harpoon must not leave a rider in the air.
+            if (me->GetVehicle())
+                _unseatedTime = 0;
+            else if ((_unseatedTime += diff) >= 5000)
+                me->DespawnOrUnsummon();
+            return;
+        }
+
+        if ((_landingTimeout && _landingTimeout <= diff) || _lifetime <= diff)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (_landingTimeout)
+            _landingTimeout -= diff;
+        _lifetime -= diff;
+        if (_landed && UpdateVictim())
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    ObjectGuid _harpooner;
+    Position _landing;
+    uint32 _unseatedTime = 0;
+    uint32 _landingTimeout = 0;
+    uint32 _lifetime = 0;
+    bool _landed = false;
+};
+
+class spell_frostfire_agurak_harpoon : public SpellScript
+{
+    PrepareSpellScript(spell_frostfire_agurak_harpoon);
+
+    npc_frostfire_agurak_sky_rider* FindRider(Creature* rylak)
+    {
+        if (!rylak || rylak->GetEntry() != WarRylak || !rylak->IsAlive() || !rylak->GetVehicleKit() ||
+            !rylak->GetCreatureData() || rylak->GetCreatureData()->areaId != BonesOfAgurak)
+            return nullptr;
+
+        auto passenger = rylak->GetVehicleKit()->GetPassenger(0);
+        if (!passenger || passenger->GetEntry() != SkyRider)
+            return nullptr;
+
+        auto rider = CAST_AI(npc_frostfire_agurak_sky_rider, passenger->ToCreature()->AI());
+        return rider && rider->CanUnseat(*rylak) ? rider : nullptr;
+    }
+
+    bool FindLanding(Player& player, Creature const& rylak, Position& landing)
+    {
+        landing = player.GetFirstCollisionPosition(2.5f, player.GetRelativeAngle(&rylak));
+        float const height = player.GetHeight(landing.GetPositionX(), landing.GetPositionY(),
+            player.GetPositionZ() + 2.0f, true, 6.0f);
+        if (height <= INVALID_HEIGHT || std::abs(height - player.GetPositionZ()) > 4.0f)
+            return false;
+
+        landing.Relocate(landing.GetPositionX(), landing.GetPositionY(), height, landing.GetAngle(&rylak));
+        return rylak.IsWithinLOS(landing.GetPositionX(), landing.GetPositionY(), height + 1.0f);
+    }
+
+    SpellCastResult CheckThrow()
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto item = GetCastItem();
+        auto target = GetExplTargetUnit();
+        auto rylak = target ? target->ToCreature() : nullptr;
+        Position landing;
+        if (!NeedsSkyRiders(player) || !item || item->GetEntry() != BarbedHarpoon ||
+            item->GetOwnerGUID() != player->GetGUID() || !Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()) ||
+            !FindRider(rylak) || !FindLanding(*player, *rylak, landing))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        auto attempt = player->GetQuestCancellationReceipt(EndOfYourRope);
+        if (!attempt || (_attempt && _attempt != attempt))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        _attempt = attempt;
+        return SPELL_CAST_OK;
+    }
+
+    void UnseatRider()
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto rylak = GetHitCreature();
+        auto rider = FindRider(rylak);
+        Position landing;
+        if (rider && NeedsSkyRiders(player) && _attempt && _attempt == player->GetQuestCancellationReceipt(EndOfYourRope) &&
+            GetHitAura() && FindLanding(*player, *rylak, landing))
+            rider->Unseat(*player, *rylak, landing);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_frostfire_agurak_harpoon::CheckThrow);
+        AfterHit += SpellHitFn(spell_frostfire_agurak_harpoon::UnseatRider);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
 
 bool NeedsClefthoofHide(Player const* player)
 {
@@ -626,8 +794,15 @@ public:
     };
 };
 
+void AddSC_frostfire_agurak_harpoon()
+{
+    RegisterCreatureAI(npc_frostfire_agurak_sky_rider);
+    RegisterSpellScript(spell_frostfire_agurak_harpoon);
+}
+
 void AddSC_wod_frostfire_ridge()
 {
+    AddSC_frostfire_agurak_harpoon();
     new npc_frostfire_orolak();
     new condition_frostfire_clefthoof_corpse();
     new spell_frostfire_cut_clefthoof_hide();
