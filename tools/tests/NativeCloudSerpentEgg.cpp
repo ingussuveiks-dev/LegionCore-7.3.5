@@ -1,15 +1,20 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
+#include "CreatureTextMgr.h"
 #include "GossipData.h"
 #include "SmartScriptMgr.h"
+
+void AddSC_the_jade_forest();
 
 namespace
 {
 constexpr uint32 Choosing = 30138, Hatching = 30142, EggMenu = 58225;
 constexpr std::array<uint32, 3> Egg{78962, 78960, 78961};
 constexpr std::array<uint32, 3> Journey{30139, 30140, 30141};
+constexpr std::array<uint32, 3> SceneEgg{58320, 58321, 58322};
+constexpr std::array<uint32, 3> SceneHatchling{58324, 58325, 58326};
 
-void LoadEggs()
+void LoadEggs(bool original)
 {
     LoadBarrensQuests(
 #include "NativeCloudSerpentEgg.inc"
@@ -33,6 +38,7 @@ void LoadEggs()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest BETWEEN 30135 AND 30142");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest BETWEEN 30135 AND 30142");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=58225");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=58315");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE "
         "(source_type=0 AND entryorguid IN(58225,58228)) OR (source_type=9 AND entryorguid IN(5822500,5822501,5822502))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
@@ -49,6 +55,13 @@ void LoadEggs()
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sGossipDataStore->LoadGossipMenuItems();
     sConditionMgr->LoadConditions();
+    sCreatureTextMgr->LoadCreatureTexts();
+    if (!original)
+    {
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_the_jade_forest();
+        sScriptMgr->SwapScriptContext(true);
+    }
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 226898);
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{870,{}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{870,{}}});
@@ -90,7 +103,71 @@ void FinishChoosing(LootPlayer& player, Creature const& tong, uint32 egg)
     player.GetSession()->HandleQuestGiverChooseReward(reward);
 }
 
-void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bool baseline)
+void WatchHatching(LootPlayer& player, Creature& skythorn, Map& map, uint8 color, bool baseline)
+{
+    Accept(player, skythorn, Hatching);
+    if (baseline)
+    {
+        Require(player.GetQuestStatus(Hatching) == QUEST_STATUS_COMPLETE && !Owned(player, SceneEgg[color]),
+            "The original acceptance did not reproduce instant credit without a hatch");
+        return;
+    }
+
+    auto trainer = Owned(player, 58315);
+    auto egg = Owned(player, SceneEgg[color]);
+    Require(trainer && egg && player.GetQuestStatus(Hatching) == QUEST_STATUS_INCOMPLETE &&
+        trainer->HasQuestObjectScope() && trainer->GetQuestObjectScope().lock() == egg->GetQuestObjectScope().lock(),
+        "Accepted hatching did not create its original private trainer and selected egg");
+    auto const first = trainer->GetGUID();
+    LootPlayer visitor(KeepSession(map, "Unrelated serpent observer"), map, 791 + color, skythorn.GetPosition());
+    PrepareVisitor(visitor, RACE_ORC);
+    visitor.SetLevel(90);
+    Require(!visitor.canSeeOrDetect(egg) && !visitor.canSeeOrDetect(trainer), "Another owner can see the private egg or trainer");
+    TalkTo(player, skythorn);
+    Require(Owned(player, 58315)->GetGUID() == first, "A repeated interaction restarted the running hatch");
+    trainer->AI()->UpdateAI(14000);
+    Require(!player.GetQuestObjectiveData(Hatching, 58315) && !Owned(player, SceneHatchling[color]),
+        "The egg hatched before its final dialogue");
+    Move(player, skythorn.GetNearPosition(50.f, 0.0f));
+    trainer->AI()->UpdateAI(6000);
+    map.RemoveAllObjectsInRemoveList();
+    Require(!map.GetCreature(first) && !Owned(player, SceneEgg[color]) &&
+        !player.GetQuestObjectiveData(Hatching, 58315), "Leaving the hatching retained the scene or gave credit");
+    Move(player, skythorn.GetPosition());
+    TalkTo(player, skythorn);
+    trainer = Owned(player, 58315);
+    Require(trainer && trainer->GetGUID() != first && Owned(player, SceneEgg[color]), "Returning did not start a fresh private hatch");
+    if (color == 0)
+    {
+        ObjectGuid const abandoned = trainer->GetGUID();
+        WorldPackets::Quest::QuestLogRemoveQuest packet{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        packet.Entry = player.FindQuestSlot(Hatching);
+        player.GetSession()->HandleQuestLogRemoveQuest(packet);
+        Require(trainer->IsQuestObjectExpired(), "Abandonment retained the accepted hatch scope");
+        trainer->Update(10);
+        map.RemoveAllObjectsInRemoveList();
+        Require(!map.GetCreature(abandoned), "The abandoned hatch trainer survived cleanup");
+        Accept(player, skythorn, Hatching);
+        trainer = Owned(player, 58315);
+        Require(trainer && trainer->GetGUID() != abandoned, "The new hatch adopted an abandoned trainer");
+    }
+    trainer->AI()->UpdateAI(18000);
+    Require(!player.GetQuestObjectiveData(Hatching, 58315), "The opening animation skipped actual hatchling publication");
+    trainer->AI()->UpdateAI(2000);
+    auto hatch = Owned(player, SceneHatchling[color]);
+    if (!hatch || player.GetQuestObjectiveData(Hatching, 58315) != 1)
+        std::cerr << "Hatch colour=" << unsigned(color) << " actor=" << (hatch != nullptr)
+            << " status=" << player.GetQuestStatus(Hatching) << " credit=" << player.GetQuestObjectiveData(Hatching, 58315)
+            << " trainer expired=" << trainer->IsQuestObjectExpired() << '\n';
+    Require(hatch && hatch->GetQuestObjectScope().lock() == trainer->GetQuestObjectScope().lock() &&
+        player.GetQuestObjectiveData(Hatching, 58315) == 1 && player.GetQuestStatus(Hatching) == QUEST_STATUS_COMPLETE,
+        "The real colour hatchling did not award the native objective");
+    Require(!visitor.canSeeOrDetect(hatch) && !visitor.GetQuestObjectiveData(Hatching, 58315), "Another owner received hatch visibility or credit");
+    Reward(player, skythorn, Hatching);
+    Require(player.GetQuestRewardStatus(Hatching), "Skythorn did not reward the actual hatch");
+}
+
+void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bool baseline, bool hatchingBaseline)
 {
     LootPlayer player(KeepSession(map, "Cloud serpent egg native probe"), map, 781 + color, tong.GetPosition());
     PrepareVisitor(player, color == 0 ? RACE_HUMAN : RACE_ORC);
@@ -172,6 +249,7 @@ void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bo
     Require(player.GetQuestRewardStatus(Journey[color]) && !player.HasItemCount(Egg[color], 1, true),
         "Skythorn did not accept the original journey and consume the egg");
     Require(player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(Hatching), false), "The selected color did not unlock the original hatching quest");
+    WatchHatching(player, skythorn, map, color, hatchingBaseline);
     Move(player, tong.GetPosition());
     TalkTo(player, tong);
     ChooseReplacement(player, tong, color);
@@ -180,15 +258,19 @@ void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bo
 
 void RunEggs()
 {
-    LoadEggs();
     bool const baseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.Baseline", false);
+    bool const hatchingBaseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.HatchingBaseline", false);
+    LoadEggs(baseline || hatchingBaseline);
     Map map(870, 403, 0, DIFFICULTY_NONE);
     auto tong = FindActor(map, 58225, 226897);
     auto skythorn = FindActor(map, 58228, 226428);
     for (uint8 color = 0; color < (baseline ? 1 : Egg.size()); ++color)
-        CheckEggRoute(map, *tong, *skythorn, color, baseline);
+        CheckEggRoute(map, *tong, *skythorn, color, baseline, hatchingBaseline);
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: Egg Collection by itself opened Choosing the One\n" :
         "PASS native serpent egg reward and same-color replacements, three branches, all prerequisites and Skythorn handoff\n");
+    if (!baseline)
+        std::cout << (hatchingBaseline ? "EXPECTED COUNTERFACTUAL: accepting the hatch gave immediate credit without any original actor\n" :
+            "PASS actual native egg and hatchling actors, all colours, separate visibility, interruption, retry and reward\n");
 }
 }
 

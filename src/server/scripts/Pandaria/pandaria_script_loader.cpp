@@ -93,6 +93,7 @@ void AddSC_boss_garrosh_hellscream();
 void AddSC_valley_of_the_four_winds();
 void AddSC_krasarang_wilds();
 void AddSC_kun_lai_summit();
+void AddSC_the_jade_forest();
 
 void AddSC_WanderingIsland();
 void AddSC_timeless_isle();
@@ -197,5 +198,6 @@ void AddPandariaScripts()
     AddSC_kun_lai_summit();
 
     AddSC_WanderingIsland();
+    AddSC_the_jade_forest();
     AddSC_timeless_isle();
 }
