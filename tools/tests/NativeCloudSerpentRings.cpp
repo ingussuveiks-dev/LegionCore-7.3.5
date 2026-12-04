@@ -4,6 +4,7 @@
 #include "AreaTrigger.h"
 #include "AreaTriggerData.h"
 #include "MovementPackets.h"
+#include "MoveSpline.h"
 #include "NPCPackets.h"
 #include "QuestPackets.h"
 #include "SpellPackets.h"
@@ -31,6 +32,7 @@ namespace
 {
 constexpr uint32 MapId = 870, Growing = 30143, Rings = 30144, Speed = 30145, Windblade = 58420;
 constexpr uint32 RingActor = 58423, RingCredit = 58426, RingField = 110669, FleetWinds = 110668;
+constexpr uint32 FlightGuide = 58444, GuideSerpent = 58445, GuideRope = 110759, InDueCourse = 30187;
 constexpr uint64 WindbladeSpawn = 226405;
 constexpr std::array<uint32, 3> Deliveries{30139, 30140, 30141};
 
@@ -38,12 +40,12 @@ void LoadRingTraining()
 {
     LoadBarrensQuests(
 #include "NativeCloudSerpentRings.inc"
-        , 7);
+        , 8);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN "
-        "(226405,226378,226775,226777,226780,227357,224526,227360,227065,227048)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(30144,30145)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(30144,30145)");
+        "(226405,226455) OR (map=870 AND id IN(58438,58440))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(30144,30145,30187)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(30144,30145,30187)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(58441,58442,58443)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_scripts AS SELECT * FROM legion_world.areatrigger_scripts WHERE entry=61");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_template AS SELECT * FROM legion_world.areatrigger_template WHERE entry=134");
@@ -196,6 +198,131 @@ std::vector<std::pair<Position, ObjectGuid>> Course(Player& rider, Player const&
     return fields;
 }
 
+void CheckSpeedTraining(Map& map, Creature& trainer, LootPlayer& player, LootPlayer& visitor, uint32 mountEntry, bool baseline)
+{
+    for (auto participant : {&player, &visitor})
+    {
+        const_cast<RewardedQuestSet&>(participant->getRewardedQuests()).insert(Rings);
+        Accept(*participant, trainer, Speed);
+        Require(participant->GetQuestStatus(Speed) == QUEST_STATUS_INCOMPLETE, "Windblade did not offer Full Speed Ahead");
+    }
+    auto mount = Owned(player, mountEntry);
+    if (baseline)
+    {
+        Require(!mount && !Owned(player, FlightGuide), "The previous build unexpectedly supplied the speed lesson");
+        std::cout << "EXPECTED COUNTERFACTUAL: Full Speed Ahead does not start a guided speed lesson\n";
+        return;
+    }
+
+    Require(mount && !Owned(player, FlightGuide), "The guided course began before the trainee boarded the real serpent");
+    TickUntilLanded(*mount, player);
+    Walk(player, mount->GetPosition());
+    Position const landing = mount->GetPosition();
+    ClickMount(player, *mount);
+    auto guide = Owned(player, FlightGuide);
+    auto serpent = Owned(player, GuideSerpent);
+    Require(player.GetVehicleBase() == mount && guide && serpent && serpent->GetVehicleKit() && !guide->CanTargetQuestObject(&visitor),
+        "Boarding did not create an owner-bound Windblade and her original serpent");
+    guide->Update(300);
+    Require(guide->GetVehicleBase() == serpent && serpent->GetVehicleKit()->GetPassenger(0) == guide && !player.HasAura(GuideRope),
+        "The instructor's native seat failed or tethered a trainee who had not taken flight");
+
+    auto finish = sObjectMgr->GetCreatureData(226455);
+    Position const finishLine(finish->posX, finish->posY, finish->posZ, finish->orientation);
+    Fly(player, *mount, landing);
+    for (uint8 tick = 0; tick < 10 && serpent->movespline->Finalized(); ++tick)
+        guide->Update(100);
+    Require(!serpent->movespline->Finalized() && player.HasAura(GuideRope, guide->GetGUID()),
+        "Windblade's flight or rope failed to start on actual rider takeoff");
+    auto abandonedGuide = guide->GetGUID();
+    Fly(player, *mount, finishLine);
+    for (uint8 tick = 0; tick < 60 && map.GetCreature(abandonedGuide); ++tick)
+    {
+        if (serpent->IsInWorld())
+            serpent->Update(100);
+        map.MoveAllCreaturesInMoveList();
+        guide->Update(100);
+        map.RemoveAllObjectsInRemoveList();
+    }
+    Require(!map.GetCreature(abandonedGuide) && !player.HasAura(GuideRope) && player.GetVehicleBase() == mount &&
+        player.GetQuestStatus(Speed) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(Speed, FlightGuide),
+        "Skipping to the finish failed to reset the rope and preserve the rider's return vehicle");
+
+    Fly(player, *mount, landing, false);
+    player.ExitVehicle();
+    map.RemoveAllObjectsInRemoveList();
+    Walk(player, landing);
+    ClickMount(player, *mount);
+    guide = Owned(player, FlightGuide);
+    serpent = Owned(player, GuideSerpent);
+    Require(guide && serpent && guide->GetGUID() != abandonedGuide, "Reboarding on the launch platform did not restart Windblade's course");
+    guide->Update(300);
+    auto const guideGuid = guide->GetGUID();
+    auto const serpentGuid = serpent->GetGUID();
+    Fly(player, *mount, landing);
+    guide->Update(100);
+
+    bool boosted = false;
+    bool passedFinish = false;
+    bool landed = false;
+    unsigned travelled = 0;
+    std::set<std::tuple<int, int, int>> blockedLegs;
+    for (uint32 tick = 0; tick < 8000 && map.GetCreature(guideGuid); ++tick)
+    {
+        auto before = serpent->GetPosition();
+        serpent->Update(100);
+        map.MoveAllCreaturesInMoveList();
+        auto after = serpent->GetPosition();
+        if (before.GetExactDist(&after) > 0.1f)
+        {
+            ++travelled;
+            if (!map.isInLineOfSight(before.GetPositionX(), before.GetPositionY(), before.GetPositionZ() + 2.0f,
+                after.GetPositionX(), after.GetPositionY(), after.GetPositionZ() + 2.0f,
+                serpent->GetPhases(), VMAP::ModelIgnoreFlags::Nothing, nullptr, serpent))
+            {
+                auto dest = serpent->movespline->FinalDestination();
+                if (blockedLegs.emplace(int(dest.x), int(dest.y), int(dest.z)).second)
+                    std::cout << "Guided flight obstacle at " << after.GetPositionX() << ' ' << after.GetPositionY() << ' ' << after.GetPositionZ()
+                        << " toward " << dest.x << ' ' << dest.y << ' ' << dest.z << ", ground="
+                        << map.GetHeight(after.GetPositionX(), after.GetPositionY(), after.GetPositionZ() + 120.0f, true, 250.0f) << '\n';
+            }
+        }
+        if (after.GetExactDist(&finishLine) <= 16.0f)
+        {
+            passedFinish = true;
+            Require(player.GetQuestStatus(Speed) == QUEST_STATUS_INCOMPLETE, "The finish marker gave credit before the landing lesson");
+        }
+        landed = passedFinish && after.GetExactDist(&landing) < 14.0f;
+        Fly(player, *mount, after.GetPositionWithOffset({0.0f, -4.0f, 0.0f, 0.0f}), !landed);
+        if (!boosted)
+        {
+            for (auto const& guid : *player.GetSummonList(RingActor))
+                if (auto ring = map.GetCreature(guid); ring && ring->GetExactDist(mount) <= 5.0f)
+                    if (auto field = ring->GetAreaObject(RingField))
+                    {
+                        field->Update(100);
+                        boosted = mount->HasAura(FleetWinds);
+                        break;
+                    }
+        }
+        guide->Update(100);
+        map.RemoveAllObjectsInRemoveList();
+    }
+    Require(blockedLegs.empty(), "Windblade's reconstructed flying route crossed native collision");
+    Require(travelled > 300 && boosted && passedFinish && landed && !map.GetCreature(guideGuid) && !map.GetCreature(serpentGuid) &&
+        !player.HasAura(GuideRope) && player.GetQuestStatus(Speed) == QUEST_STATUS_COMPLETE &&
+        player.GetQuestObjectiveData(Speed, FlightGuide) == 1 && !visitor.GetQuestObjectiveData(Speed, FlightGuide),
+        "The original flight splines, Fleet Winds or final gate failed to complete the escorted lesson");
+
+    player.ExitVehicle();
+    Walk(player, trainer.GetPosition());
+    Reward(player, trainer, Speed);
+    Accept(player, trainer, InDueCourse);
+    Require(player.GetQuestRewardStatus(Speed) && player.GetQuestStatus(InDueCourse) == QUEST_STATUS_INCOMPLETE,
+        "Windblade failed the native reward or the next 30187 offer");
+    std::cout << "PASS Windblade and Rel'ara actual seats and flight, broken tether retry, native finish and 30187 offer\n";
+}
+
 void CheckRingTraining()
 {
     LoadRingTraining();
@@ -203,6 +330,7 @@ void CheckRingTraining()
     Require(color >= 0 && color < int32(Deliveries.size()), "Unknown fixture serpent color");
     uint32 const mountEntry = 58441 + color;
     bool const baseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentRings.Baseline", false);
+    bool const speed = sConfigMgr->GetBoolDefault("NativeCloudSerpentRings.SpeedTraining", false);
     Map map(MapId, 614, 0, DIFFICULTY_NONE);
     auto& trainer = Trainer(map);
     LootPlayer player(KeepSession(map, "Ring Round-Up rider"), map, 8521, trainer.GetPosition());
@@ -214,6 +342,12 @@ void CheckRingTraining()
         auto& history = const_cast<RewardedQuestSet&>(participant->getRewardedQuests());
         history.insert(Deliveries[color]);
         history.insert(Growing);
+    }
+    if (speed)
+        return CheckSpeedTraining(map, trainer, player, visitor, mountEntry, baseline);
+
+    for (auto participant : {&player, &visitor})
+    {
         Accept(*participant, trainer, Rings);
         Require(participant->GetQuestStatus(Rings) == QUEST_STATUS_INCOMPLETE, "Windblade did not offer the native flight training");
     }

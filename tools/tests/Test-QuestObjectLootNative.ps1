@@ -93,7 +93,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$KotaBlend,[switch]$KotaBlendBaseline,
       [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,[switch]$ScallionHarvest,[switch]$DailyScallions,[switch]$CloudSerpentEgg,[switch]$CloudSerpentPen,[switch]$CloudSerpentFeeding,[switch]$DraenorIntroVisuals,[switch]$UmbralHallsYrel,
       [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,[switch]$DreadmaulPots,[switch]$OrolakLapidary,[switch]$StarfallEye,[switch]$StarfallEyeBaseline,[switch]$ShroudingStonesBaseline,[switch]$OminousPortents,[switch]$OminousPortentsBaseline,[switch]$GulvarSoulShards,[switch]$GulvarSoulShardsBaseline,[switch]$GulvarForgeBaseline,[switch]$GulvarShadow,[switch]$GulvarShadowBaseline,[switch]$GulvarShadowPet,[switch]$MautiRevenge,[switch]$MautiRevengeBaseline,[switch]$MautiRevengeHorde,[switch]$MautiLair,[switch]$MautiLairBaseline,
-      [switch]$CloudSerpentRings,[switch]$CloudSerpentRingsBaseline,[ValidateSet(0,1,2)][int]$CloudSerpentRingsColor=0,
+      [switch]$CloudSerpentRings,[switch]$CloudSerpentRingsBaseline,[switch]$CloudSerpentSpeed,[ValidateSet(0,1,2)][int]$CloudSerpentRingsColor=0,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -210,7 +210,8 @@ if($ScallionHarvest){++$scopedProbes}
 if($DailyScallions){++$scopedProbes}
 $CloudSerpentEgg = $CloudSerpentEgg -or $CloudSerpentPen -or $CloudSerpentFeeding
 if($CloudSerpentEgg){++$scopedProbes}
-if($CloudSerpentRingsBaseline -and !$CloudSerpentRings){throw 'CloudSerpentRingsBaseline requires CloudSerpentRings'}
+$CloudSerpentRings = $CloudSerpentRings -or $CloudSerpentSpeed
+if($CloudSerpentRingsBaseline -and !$CloudSerpentRings){throw 'The flight baseline requires CloudSerpentRings or CloudSerpentSpeed'}
 if($CloudSerpentRings){++$scopedProbes}
 if($DraenorIntroVisuals){++$scopedProbes}
 if($UmbralHallsYrel){++$scopedProbes}
@@ -1188,7 +1189,7 @@ if($CloudSerpentEgg){
 }
 if($CloudSerpentRings){
  $probeSource = "$PSScriptRoot/NativeCloudSerpentRings.cpp"
- [IO.File]::WriteAllText("$out/NativeCloudSerpentRings.inc",$query+' " WHERE ID IN(30139,30140,30141,30142,30143,30144,30145) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeCloudSerpentRings.inc",$query+' " WHERE ID IN(30139,30140,30141,30142,30143,30144,30145,30187) ORDER BY ID"')
 }
 if($DraenorIntroVisuals){
  $probeSource = "$PSScriptRoot/DraenorIntroVisualSpellAreasNative.cpp"
@@ -2542,6 +2543,7 @@ if($MautiLair){$config+="`r`nNativeMautiRevenge.Lair = 1"}
 if($MautiLairBaseline){$config+="`r`nNativeMautiRevenge.LairBaseline = 1"}
 if($CloudSerpentRings){$config+="`r`nNativeCloudSerpentRings.Color = $CloudSerpentRingsColor"}
 if($CloudSerpentRingsBaseline){$config+="`r`nNativeCloudSerpentRings.Baseline = 1"}
+if($CloudSerpentSpeed){$config+="`r`nNativeCloudSerpentRings.SpeedTraining = 1"}
 if($CloudSerpentPen){$config+="`r`nNativeCloudSerpentEgg.Pen = 1`r`nNativeCloudSerpentEgg.GrowthScene = 1"}
 if($StonetalonTapBaseline){$config+="`r`nNativeStonetalonItemTargets.TapBaseline = 1"}
 if($OriginalSharedPlantLoot){$config+="`r`nNativeSharedQuestChest.OriginalPlantLoot = 1"}
