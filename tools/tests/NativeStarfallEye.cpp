@@ -3,6 +3,10 @@
 #include "DisableMgr.h"
 #include "GameObjectPackets.h"
 #include "MovementPackets.h"
+#include "ScenePackets.h"
+#include "ScriptsData.h"
+#include "SpellAuras.h"
+#include "SpellPackets.h"
 #include "TemporarySummon.h"
 
 void AddSC_wod_shadowmoon_valley();
@@ -19,20 +23,27 @@ void LoadStarfall()
     DisableMgr::LoadDisables();
     LoadBarrensQuests(
 #include "NativeStarfallEye.inc"
-        , 4);
+        , 5);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(308102,351746,400829)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33359,33062,33115,33112)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33359,33062,33115,33112)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(308102,351746,400829,400830)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid IN(400830)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33359,33062,33115,33112,33066)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33359,33062,33115,33112,33066)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(118296,118316,118354)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(222690,227271,227272)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=13 AND SourceEntry=148719");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(501,502)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(501,502)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=13 AND SourceEntry=148719) OR (SourceTypeOrReferenceId=15 AND SourceGroup=15802)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(276,501,502)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(276,501,502)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(146419,146420)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_wod_shadowmoon_valley();
     sScriptMgr->SwapScriptContext(true);
+    if (sConfigMgr->GetBoolDefault("NativeStarfallEye.Portents", false))
+    {
+        sScriptDataStore->LoadSpellScriptNames();
+        sScriptDataStore->ValidateSpellScripts();
+    }
     sSpellMgr->LoadSpellScene();
     sSpellMgr->LoadSpellBonusess();
     sSpellMgr->LoadSpellProcEvents();
@@ -41,9 +52,15 @@ void LoadStarfall()
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadEquipmentTemplates();
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, 400830);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 400831);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 118355);
     sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadCreatureAddons();
+    sObjectMgr->LoadCreatureTemplateAddons();
+    sObjectMgr->LoadNPCText();
+    sQuestDataStore->LoadPointsOfInterest();
+    sGossipDataStore->LoadGossipMenu();
+    sGossipDataStore->LoadGossipMenuItems();
     sObjectMgr->LoadGameObjectTemplate();
     sObjectMgr->LoadGameobjects();
     sQuestDataStore->LoadCreatureQuestRelations();
@@ -127,6 +144,151 @@ void CheckStones(LootPlayer& player, Map& valley, Creature& khadgar)
     Require(player.GetQuestRewardStatus(Stones) && player.GetQuestStatus(Portents) == QUEST_STATUS_INCOMPLETE,
         "Khadgar did not reward the stones and offer Ominous Portents");
     std::cout << "PASS three native Shrouding Stones locks, gameobject objective receipts and Khadgar reward\n";
+}
+
+void CheckPortents(LootPlayer& player, Map& valley, Creature& khadgar)
+{
+    constexpr uint32 Water = 146419, Scripture = 146420, Scene = 276;
+    if (sConfigMgr->GetBoolDefault("NativeStarfallEye.PortentsBaseline", false))
+    {
+        Require(!sObjectMgr->GetCreatureData(400830) && !sObjectMgr->GetCreatureTemplate(72906)->VehicleId,
+            "The original captive or control failure did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL: Ominous Portents has neither its captive nor a usable compulsion vehicle\n";
+        return;
+    }
+
+    auto& captive = Actor(valley, 72871, 400830);
+    auto const& site = captive.GetPosition();
+    float const floor = valley.GetHeight(site.GetPositionX(), site.GetPositionY(), site.GetPositionZ() + 3.0f, true, 6.0f);
+    if (std::abs(floor - site.GetPositionZ()) > 1.0f)
+        std::cerr << "Native captive floor=" << floor << '\n';
+    Require(std::abs(floor - site.GetPositionZ()) < 1.0f, "The original captive is not at usable terrain");
+    Move(player, captive.GetNearPosition(2.0f, 0.0f));
+    auto launch = [&](LootPlayer& visitor, uint32 option)
+    {
+        WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+        hello.Unit = captive.GetGUID();
+        visitor.GetSession()->HandleGossipHelloOpcode(hello);
+        WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+        select.GossipUnit = captive.GetGUID();
+        select.GossipID = 15802;
+        select.GossipIndex = option;
+        visitor.GetSession()->HandleGossipSelectOption(select);
+    };
+    Require(player.CastSpell(&player, Water, true) != SPELL_CAST_OK, "The water was accepted outside the compulsion vehicle");
+    launch(player, 1);
+    Require(!Owned(player, 72906), "An unissued gossip option started the compulsion");
+    LootPlayer visitor(KeepSession(valley, "Starfall compulsion observer"), valley, 8296, captive.GetNearPosition(2.0f, 0.0f));
+    PrepareVisitor(visitor, RACE_HUMAN);
+    visitor.SetLevel(94);
+    launch(visitor, 0);
+    Require(!Owned(visitor, 72906), "A visitor without the quest opened a compulsion");
+
+    auto board = [&](Creature& driver)
+    {
+        for (uint8 tick = 0; tick < 15 && player.GetVehicleBase() != &driver; ++tick)
+        {
+            driver.Update(100);
+            Tick(player, 100);
+        }
+        Require(player.GetVehicleBase() == &driver && driver.GetVehicleKit()->GetPassenger(0) == &player &&
+            player.GetUnitBeingMoved() == &driver && driver.GetCharmerOrOwner() == &player,
+            "The original interrogation spell did not board the controlling seat");
+    };
+    launch(player, 0);
+    auto vehicle = Owned(player, 72906);
+    auto eye = Owned(player, 72971);
+    Require(vehicle && eye && vehicle->GetQuestObjectScope().lock() == eye->GetQuestObjectScope().lock() &&
+        vehicle->GetVehicleKit() && vehicle->GetVehicleKit()->GetVehicleInfo()->ID == 3000,
+        "The original gossip did not prepare a private driver and eye");
+    Require(!visitor.canSeeOrDetect(vehicle) && !visitor.canSeeOrDetect(eye), "Another player could see the private ritual");
+    board(*vehicle);
+    Require(vehicle->CastSpell(vehicle, Scripture, false) != SPELL_CAST_OK &&
+        !player.GetQuestObjectiveData(Portents, 72907), "Scripture skipped its native water prerequisite");
+
+    uint32 casts = 0;
+    auto act = [&](uint32 spell)
+    {
+        auto spellInfo = sSpellMgr->GetSpellInfo(spell);
+        for (uint8 wait = 0; wait < 40 &&
+            (player.GetGlobalCooldownMgr().HasGlobalCooldown(spellInfo) || player.HasSpellCooldown(spell)); ++wait)
+        {
+            Sleep(250);
+            GameTime::UpdateGameTimers();
+        }
+        WorldPackets::Spells::CastSpell packet{WorldPacket(CMSG_CAST_SPELL)};
+        packet.Cast.SpellID = spell;
+        packet.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(valley.GetId(), spell,
+            sObjectMgr->GetGenerator<HighGuid::Cast>()->Generate(), SPELL_CAST_TYPE_NORMAL);
+        packet.Cast.Target.Flags = TARGET_FLAG_DEST_LOCATION;
+        packet.Cast.Target.DstLocation = WorldPackets::Spells::TargetLocation{ObjectGuid::Empty, vehicle->GetPosition()};
+        player.GetSession()->HandleCastSpellOpcode(packet);
+        ++casts;
+        for (uint8 tick = 0; tick < 25; ++tick)
+        {
+            vehicle->Update(100);
+            Tick(player, 100);
+        }
+        std::cout << "CASE Portents cast=" << spell << " index=" << casts << " stacks="
+                  << (player.GetAura(146435) ? uint32(player.GetAura(146435)->GetStackAmount()) : 0)
+                  << " ready=" << player.HasAura(146439) << " blocked=" << player.HasAura(146192)
+                  << " charmer=" << (vehicle->GetCharmerOrOwner() == &player) << " seat="
+                  << (vehicle->GetVehicleKit()->GetPassenger(0) == &player) << '\n';
+    };
+
+    act(Water);
+    Require(player.HasAura(146435), "The first compulsion did not accumulate a water receipt");
+    player.ExitVehicle();
+    vehicle->Update(100);
+    Tick(player, 1000);
+    Require(!Owned(player, 72906) && !Owned(player, 72971) && !player.HasAura(146435) &&
+        !player.GetQuestObjectiveData(Portents, 72907), "Leaving the vehicle retained a partial compulsion");
+    Move(player, captive.GetNearPosition(2.0f, 0.0f));
+    launch(player, 0);
+    vehicle = Owned(player, 72906);
+    eye = Owned(player, 72971);
+    Require(vehicle && eye, "The original captive did not permit a fresh compulsion");
+    board(*vehicle);
+
+    for (uint8 i = 0; i < 5; ++i)
+    {
+        for (uint8 water = 1; water <= 3; ++water)
+        {
+            act(Water);
+            Require(player.HasAura(146439) == (water == 3), "Three native water uses did not enable scripture exactly once");
+            if (water < 3)
+                Require(player.GetAura(146435) && player.GetAura(146435)->GetStackAmount() == water,
+                    "A native water cast did not record its stack");
+        }
+        act(Scripture);
+        Require(!player.HasAura(146439) && !player.GetQuestObjectiveData(Portents, 72907),
+            "An unfinished vision advanced Ominous Portents");
+        Require(player.HasSceneStatus(Scene, SCENE_LAUNCH) == (i == 4), "The original vision opened at the wrong ritual step");
+    }
+
+    uint32 instance = 0;
+    for (auto const& [id, misc] : player.*Access(StarfallScenes{}))
+        if (misc == Scene)
+            instance = std::max(instance, id);
+    Require(instance && !player.GetVehicle(), "The ritual did not restore the player mover and publish the native scene");
+    WorldPackets::Scene::SceneTriggerEvent forged{WorldPacket(CMSG_SCENE_TRIGGER_EVENT)};
+    forged.SceneInstanceID = instance;
+    forged.Event = "complete";
+    player.GetSession()->HandleSceneTriggerEvent(forged);
+    Require(!player.GetQuestObjectiveData(Portents, 72907), "An arbitrary scene trigger completed the quest");
+    WorldPackets::Scene::SceneInstance complete{WorldPacket(CMSG_SCENE_PLAYBACK_COMPLETE)};
+    complete.SceneInstanceID = instance;
+    player.GetSession()->HandleScenePlaybackComplete(complete);
+    player.GetSession()->HandleScenePlaybackComplete(complete);
+    Require(player.GetQuestStatus(Portents) == QUEST_STATUS_COMPLETE && player.GetQuestObjectiveData(Portents, 72907) == 1 &&
+        !player.HasAura(148754), "The native terminal scene did not grant one compulsion receipt and clean its phase");
+
+    Move(player, khadgar.GetPosition());
+    Reward(player, khadgar, Portents);
+    Accept(player, khadgar, 33066);
+    Require(player.GetQuestRewardStatus(Portents) && player.GetQuestStatus(33066) == QUEST_STATUS_INCOMPLETE,
+        "The original Khadgar did not reward Ominous Portents and offer Soul Shards of Summoning");
+    std::cout << "PASS original captive gossip, private vehicle, three waters per scripture, five verses, native scene terminal, and Khadgar reward\n";
 }
 
 void CheckStarfall()
@@ -303,6 +465,9 @@ void CheckStarfall()
     std::cout << "PASS original Starfall breadcrumb, outpost Cordana, native approach scenes, abandonment, " << attacker
         << " capture with both chain auras, group eligibility, and next offer\n";
     CheckStones(player, valley, khadgar);
+    if (sConfigMgr->GetBoolDefault("NativeStarfallEye.Portents", false) ||
+        sConfigMgr->GetBoolDefault("NativeStarfallEye.PortentsBaseline", false))
+        CheckPortents(player, valley, khadgar);
 }
 }
 
