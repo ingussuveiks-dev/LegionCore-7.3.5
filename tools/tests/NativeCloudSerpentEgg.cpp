@@ -43,7 +43,7 @@ void LoadEggs(bool original, bool pen)
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE "
-        "guid IN(226897,226428,226405,226427,261578) OR guid BETWEEN 400820 AND 400824");
+        "guid IN(226897,226428,226405,226427,226795,226798,261578) OR guid BETWEEN 400820 AND 400824");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
         "WHERE quest BETWEEN 30135 AND 30143 OR quest IN(30156,31704,31716)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
@@ -203,13 +203,13 @@ Creature* FindPenSerpent(Map& map, uint32 entry)
     return serpent;
 }
 
-void CollectPoopedLoot(LootPlayer& player, Map& map, uint32 item, uint32 entry)
+void CollectFieldLoot(LootPlayer& player, Map& map, uint32 item, uint32 entry, uint32 required)
 {
     static uint32 wormGuid = 30000;
-    for (uint32 kill = 0; kill < 150 && player.GetItemCount(item) < 5; ++kill)
+    for (uint32 kill = 0; kill < 150 && player.GetItemCount(item) < required; ++kill)
     {
         Actor worm(&map, entry, ++wormGuid, player.GetNearPosition(1.f, 0.f));
-        Require(map.AddToMap(static_cast<Creature*>(&worm)), "The native Siftworm could not be published");
+        Require(map.AddToMap(static_cast<Creature*>(&worm)), "The native field mob could not be published");
         worm.LowerPlayerDamageReq(uint32(worm.GetMaxHealth()));
         worm.SetLootRecipient(&player);
         if (kill % 2)
@@ -220,7 +220,7 @@ void CollectPoopedLoot(LootPlayer& player, Map& map, uint32 item, uint32 entry)
         else
             player.Kill(&worm, false);
 
-        Require(worm.getDeathState() == CORPSE, "The original Siftworm lacked its native corpse");
+        Require(worm.getDeathState() == CORPSE, "The field mob lacked its native corpse");
         WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
         open.Unit = worm.GetGUID();
         player.GetSession()->HandleLootUnit(open);
@@ -229,7 +229,7 @@ void CollectPoopedLoot(LootPlayer& player, Map& map, uint32 item, uint32 entry)
         if (!response.Items.empty())
         {
             Require(response.Items.size() == 1 && response.Items.front().Loot.ItemID == item,
-                "The original Siftworm dropped another serpent stage's quest item");
+                "The field mob dropped an item outside the requested quest state");
             WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
             take.Loot.push_back({worm.loot.GetGUID(), response.Items.front().LootListID});
             player.GetSession()->HandleAutostoreLootItemOpcode(take);
@@ -239,7 +239,7 @@ void CollectPoopedLoot(LootPlayer& player, Map& map, uint32 item, uint32 entry)
         player.GetSession()->HandleLootRelease(close);
         player.RemoveLoot(worm.GetGUID());
     }
-    Require(player.GetItemCount(item) == 5, "Native Siftworm kills could not provide and loot five quest items");
+    Require(player.GetItemCount(item) >= required, "Native field combat and looting could not supply the quest items");
 }
 
 void CheckPen(LootPlayer& player, Map& map, uint8 color)
@@ -266,7 +266,7 @@ void CheckPen(LootPlayer& player, Map& map, uint8 color)
     Require(player.GetQuestStatus(YoungPooped) == QUEST_STATUS_INCOMPLETE &&
         player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(30156), false) && young->hasQuest(30156),
         "The selected hatchling did not provide its original dailies");
-    CollectPoopedLoot(player, map, 89052, 65711);
+    CollectFieldLoot(player, map, 89052, 65711, 5);
     Require(player.GetQuestStatus(YoungPooped) == QUEST_STATUS_COMPLETE, "Five tiny bags did not complete the young serpent quest");
     Reward(player, *other, YoungPooped);
     Require(player.GetItemCount(89052) == 5, "A foreign pen actor took native quest items");
@@ -307,7 +307,7 @@ void CheckPen(LootPlayer& player, Map& map, uint8 color)
         "The adult serpent did not accept the already-complete young daily");
     Accept(player, *adult, AdultPooped);
     Require(player.GetQuestStatus(AdultPooped) == QUEST_STATUS_INCOMPLETE, "The adult serpent did not offer its original daily");
-    CollectPoopedLoot(player, map, 89053, 67084);
+    CollectFieldLoot(player, map, 89053, 67084, 5);
     Require(player.GetQuestStatus(AdultPooped) == QUEST_STATUS_COMPLETE, "Five big bags did not complete the adult serpent quest");
     Reward(player, *adult, AdultPooped);
     Require(player.GetQuestStatus(AdultPooped) == QUEST_STATUS_REWARDED && !player.HasItemCount(89053, 1) &&
@@ -334,7 +334,7 @@ void CheckLegacyPen(Map& map, bool baseline)
     // Load the ordinary incomplete status a pre-fix character could already have saved.
     player.AddQuest(sQuestDataStore->GetQuestTemplate(AdultPooped), adult);
     Require(!player.GetQuestRewardStatus(Hatching) && player.canSeeOrDetect(adult), "An already accepted legacy daily lost its receiver");
-    CollectPoopedLoot(player, map, 89053, 65711);
+    CollectFieldLoot(player, map, 89053, 65711, 5);
     Reward(player, *adult, AdultPooped);
     Require(!player.canSeeOrDetect(adult) && !player.GetQuestRewardStatus(Hatching) &&
         player.GetQuestStatus(AdultPooped) == QUEST_STATUS_REWARDED && !player.HasItemCount(89053, 1),
@@ -463,7 +463,9 @@ void RunEggs()
 }
 }
 
+#ifndef CLOUD_SERPENT_EGG_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     return RunBarrensNativeProbe(argc, argv, RunEggs);
 }
+#endif

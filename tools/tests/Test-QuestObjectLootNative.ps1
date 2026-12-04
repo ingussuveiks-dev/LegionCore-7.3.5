@@ -91,7 +91,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
       [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,[switch]$PandariaGathering,[switch]$PandariaGatheringBaseline,
       [switch]$KotaBlend,[switch]$KotaBlendBaseline,
-      [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,[switch]$ScallionHarvest,[switch]$DailyScallions,[switch]$CloudSerpentEgg,[switch]$CloudSerpentPen,[switch]$DraenorIntroVisuals,[switch]$UmbralHallsYrel,
+      [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,[switch]$ScallionHarvest,[switch]$DailyScallions,[switch]$CloudSerpentEgg,[switch]$CloudSerpentPen,[switch]$CloudSerpentFeeding,[switch]$DraenorIntroVisuals,[switch]$UmbralHallsYrel,
       [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,[switch]$OrolakLapidary,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
@@ -207,7 +207,7 @@ if($DustwallowEggs){++$scopedProbes}
 if($SunsongRanchTutorial){++$scopedProbes}
 if($ScallionHarvest){++$scopedProbes}
 if($DailyScallions){++$scopedProbes}
-$CloudSerpentEgg = $CloudSerpentEgg -or $CloudSerpentPen
+$CloudSerpentEgg = $CloudSerpentEgg -or $CloudSerpentPen -or $CloudSerpentFeeding
 if($CloudSerpentEgg){++$scopedProbes}
 if($DraenorIntroVisuals){++$scopedProbes}
 if($UmbralHallsYrel){++$scopedProbes}
@@ -1162,7 +1162,7 @@ if($ScallionHarvest -or $DailyScallions){
  [IO.File]::WriteAllText("$out/NativeScallionHarvest.inc",$query+' " WHERE ID IN(30257,31671,31945,32943) ORDER BY ID"')
 }
 if($CloudSerpentEgg){
- $probeSource = "$PSScriptRoot/NativeCloudSerpentEgg.cpp"
+ $probeSource = if($CloudSerpentFeeding){"$PSScriptRoot/NativeCloudSerpentFeeding.cpp"}else{"$PSScriptRoot/NativeCloudSerpentEgg.cpp"}
  [IO.File]::WriteAllText("$out/NativeCloudSerpentEgg.inc",$query+' " WHERE ID BETWEEN 30135 AND 30143 OR ID IN(30156,31704,31716) ORDER BY ID"')
 }
 if($DraenorIntroVisuals){

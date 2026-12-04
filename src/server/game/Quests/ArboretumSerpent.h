@@ -6,6 +6,7 @@
 namespace ArboretumSerpent
 {
 constexpr uint32 MapId = 870;
+constexpr uint32 FeedHatchling = 110455;
 
 inline bool IsPenCompanion(uint32 entry, uint64 spawn)
 {

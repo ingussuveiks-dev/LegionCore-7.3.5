@@ -56,6 +56,7 @@
 #include "SharedDefines.h"
 #include "SpectatorAddon.h"
 #include "Spell.h"
+#include "ArboretumSerpent.h"
 #include "BarrierToEntry.h"
 #include "BlackrockWeaponBreak.h"
 #include "GilneasBatFlight.h"
@@ -6315,7 +6316,8 @@ void Spell::TakeCastItem(bool questEffectSucceeded)
     if (!m_CastItem || !m_caster->IsPlayer() || !m_CastItem->IsInWorld())
         return;
 
-    if ((m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell) && !questEffectSucceeded)
+    if ((m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell ||
+        m_spellInfo->Id == ArboretumSerpent::FeedHatchling) && !questEffectSucceeded)
         return;
 
     // TODO : research spell attributes or item flags
