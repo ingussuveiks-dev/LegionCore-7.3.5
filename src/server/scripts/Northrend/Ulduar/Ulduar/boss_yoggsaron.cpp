@@ -24,6 +24,8 @@ SDComments: Hodir's Protective Gaze and Mimiron's Destabilization Matrix don't w
 EndScriptData */
 
 #include "ulduar.h"
+#include "ConditionMgr.h"
+#include "Item.h"
 
 enum Sara_Yells
 {
@@ -752,6 +754,13 @@ class boss_yoggsaron : public CreatureScript
         uint8 spawnedTentacles;
         uint8 keepersval;
         uint32 insaneTimer;
+        bool valanyrThrown = false;
+
+        bool CanReceiveValanyr() const
+        {
+            return events.IsInPhase(PHASE_3) && keepersval < 4 &&
+                me->FindCurrentSpellBySpellId(SPELL_DEAFENING_ROAR);
+        }
 
         void IsSummonedBy(Unit* /*owner*/) override
         {
@@ -763,6 +772,7 @@ class boss_yoggsaron : public CreatureScript
             events.Reset();
             summons.DespawnAll();
             keepersval = 0;
+            valanyrThrown = false;
             drivecrazy = true;
             me->LowerPlayerDamageReq(me->GetMaxHealth());
         }
@@ -1038,7 +1048,8 @@ class boss_yoggsaron : public CreatureScript
                     events.ScheduleEvent(EVENT_LUNATIC_GAZE, 15000, 0, PHASE_3);
                     events.ScheduleEvent(EVENT_IMMORTAL_GUARDIAN, 8000, 0, PHASE_3);
                     events.ScheduleEvent(EVENT_SHADOW_BEACON, 45000, 0, PHASE_3);
-                    if (GetDifficultyID() == DIFFICULTY_25_N)
+                    // The native Legion Ulduar raid uses the merged normal difficulty.
+                    if (GetDifficultyID() == DIFFICULTY_25_N || (GetDifficultyID() == DIFFICULTY_NORMAL_RAID && keepersval < 4))
                         events.ScheduleEvent(EVENT_DEAFENING_ROAR, urand(5000, 7000), 0, PHASE_3);
                     break;
             } 
@@ -1050,6 +1061,83 @@ class boss_yoggsaron : public CreatureScript
         return new boss_yoggsaronAI(pCreature);
     }
 };
+
+namespace
+{
+constexpr uint32 ValanyrQuest = 13629;
+constexpr uint32 ValanyrShards = 45896;
+constexpr uint32 UlduarMap = 603;
+
+Creature* GetValanyrBoss(Player const* player)
+{
+    if (!player || !player->GetMap() || player->GetMapId() != UlduarMap || player->GetMap()->GetDifficultyID() != DIFFICULTY_NORMAL_RAID ||
+        player->GetQuestStatus(ValanyrQuest) != QUEST_STATUS_INCOMPLETE)
+        return nullptr;
+    auto ulduar = player->GetInstanceScript();
+    return ulduar ? player->GetMap()->GetCreature(ulduar->GetGuidData(DATA_YOGGSARON)) : nullptr;
+}
+
+class spell_ulduar_throw_valanyr : public SpellScript
+{
+    PrepareSpellScript(spell_ulduar_throw_valanyr);
+
+    SpellCastResult CheckThrow()
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto shards = GetCastItem();
+        auto yogg = GetValanyrBoss(player);
+        if (!yogg || !yogg->IsAlive() || !player->IsAlive() || player->HasPendingTeleport() || !shards ||
+            shards->GetEntry() != ValanyrShards || shards->GetOwnerGUID() != player->GetGUID() ||
+            !Player::IsInventoryPos(shards->GetBagSlot(), shards->GetSlot()))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        if (player->GetDistance(yogg) > 20.0f)
+            return SPELL_FAILED_OUT_OF_RANGE;
+        auto ai = CAST_AI(boss_yoggsaron::boss_yoggsaronAI, yogg->AI());
+        if (!ai || !ai->CanReceiveValanyr() || !player->IsWithinLOSInMap(yogg))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        auto attempt = player->GetQuestCancellationReceipt(ValanyrQuest);
+        if (!attempt || (_attempt && _attempt != attempt))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        _attempt = attempt;
+        return SPELL_CAST_OK;
+    }
+
+    void MarkEncounter()
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto yogg = GetValanyrBoss(player);
+        if (!yogg || GetHitCreature() != yogg || !GetHitAura() || !_attempt ||
+            player->GetQuestCancellationReceipt(ValanyrQuest) != _attempt)
+            return;
+        if (auto ai = CAST_AI(boss_yoggsaron::boss_yoggsaronAI, yogg->AI()); ai && ai->CanReceiveValanyr())
+            ai->valanyrThrown = true;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ulduar_throw_valanyr::CheckThrow);
+        AfterHit += SpellHitFn(spell_ulduar_throw_valanyr::MarkEncounter);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+
+class condition_ulduar_reforged_valanyr : public ConditionScript
+{
+public:
+    condition_ulduar_reforged_valanyr() : ConditionScript("condition_ulduar_reforged_valanyr") { }
+
+    bool OnConditionCheck(Condition*, ConditionSourceInfo& source) override
+    {
+        auto player = source.mConditionTargets[0] ? source.mConditionTargets[0]->ToPlayer() : nullptr;
+        auto yogg = GetValanyrBoss(player);
+        auto ai = yogg ? CAST_AI(boss_yoggsaron::boss_yoggsaronAI, yogg->AI()) : nullptr;
+        return ai && ai->valanyrThrown;
+    }
+};
+}
 
 
 /*------------------------------------------------------*
@@ -2649,6 +2737,8 @@ class achievement_drive_me_crazy : public AchievementCriteriaScript
 
 void AddSC_boss_yoggsaron()
 {
+    RegisterSpellScript(spell_ulduar_throw_valanyr);
+    new condition_ulduar_reforged_valanyr();
     new boss_sara();
     new boss_yoggsaron();
     new boss_brain_yoggsaron();
