@@ -2486,7 +2486,7 @@ $compilerArgs+=($libs|ForEach-Object {'"'+$_+'"'})
 $runtime="$repo/build-extractors/bin/Release"
 $run="$out/run-$(Get-Date -Format yyyyMMdd-HHmmss)";New-Item -ItemType Directory -Force $run|Out-Null
 $config=Get-Content -LiteralPath $(if($FixtureConfig){$FixtureConfig}else{"$runtime/worldserver.conf"}) -Raw
-if($CloudSerpentPen){$config+="`r`nNativeCloudSerpentEgg.Pen = 1"}
+if($CloudSerpentPen){$config+="`r`nNativeCloudSerpentEgg.Pen = 1`r`nNativeCloudSerpentEgg.GrowthScene = 1"}
 if($StonetalonTapBaseline){$config+="`r`nNativeStonetalonItemTargets.TapBaseline = 1"}
 if($OriginalSharedPlantLoot){$config+="`r`nNativeSharedQuestChest.OriginalPlantLoot = 1"}
 if($MuddlecapBaseline){$config+="`r`nNativeSharedQuestChest.MuddlecapBaseline = 1"}

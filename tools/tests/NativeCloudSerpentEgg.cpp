@@ -2,14 +2,24 @@
 #include "BaeldunRescueNative.cpp"
 #include "CreatureTextMgr.h"
 #include "GossipData.h"
+#include "MoveSpline.h"
+#include "ScenePackets.h"
 #include "SmartScriptMgr.h"
 
 void AddSC_the_jade_forest();
+
+struct SerpentSceneInstancesTag
+{
+    using Type = std::unordered_map<uint32, uint32> Player::*;
+    friend Type Access(SerpentSceneInstancesTag);
+};
+template struct FixtureAccess<SerpentSceneInstancesTag, &Player::m_sceneInstanceID>;
 
 namespace
 {
 constexpr uint32 Choosing = 30138, Hatching = 30142, EggMenu = 58225;
 constexpr uint32 Growing = 30143, YoungPooped = 31704, AdultPooped = 31716, WindbladeMenu = 58420;
+constexpr uint32 GrowthScene = 218, GrowthInstructor = 58572;
 constexpr std::array<uint32, 3> Egg{78962, 78960, 78961};
 constexpr std::array<uint32, 3> Journey{30139, 30140, 30141};
 constexpr std::array<uint32, 3> SceneEgg{58320, 58321, 58322};
@@ -17,7 +27,7 @@ constexpr std::array<uint32, 3> SceneHatchling{58324, 58325, 58326};
 constexpr std::array<uint32, 3> PenHatchling{65669, 65670, 65671};
 constexpr std::array<uint32, 3> PenAdult{65672, 65673, 65674};
 
-void LoadEggs(bool original, bool pen)
+void LoadEggs(bool original, bool pen, bool growth = false)
 {
     LoadBarrensQuests(
 #include "NativeCloudSerpentEgg.inc"
@@ -58,6 +68,11 @@ void LoadEggs(bool original, bool pen)
     if (pen)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
             "WHERE Entry IN(65711,67084) AND Item IN(89052,89053)");
+    if (growth)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue=218");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue=218");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadItemTemplateAddon();
@@ -76,6 +91,8 @@ void LoadEggs(bool original, bool pen)
         AddSC_the_jade_forest();
         sScriptMgr->SwapScriptContext(true);
     }
+    if (growth)
+        sSpellMgr->LoadSpellScene();
     if (pen)
     {
         sSpellMgr->LoadSpellBonusess();
@@ -242,7 +259,83 @@ void CollectFieldLoot(LootPlayer& player, Map& map, uint32 item, uint32 entry, u
     Require(player.GetItemCount(item) >= required, "Native field combat and looting could not supply the quest items");
 }
 
-void CheckPen(LootPlayer& player, Map& map, uint8 color)
+uint32 ActiveGrowthScene(Player const& player)
+{
+    for (auto const& [instance, scene] : player.*Access(SerpentSceneInstancesTag{}))
+        if (scene == GrowthScene)
+            return instance;
+    return 0;
+}
+
+void SelectGrowth(LootPlayer& player, Creature const& windblade)
+{
+    TalkTo(player, windblade);
+    Require(player.PlayerTalkClass->GetGossipMenu().GetMenuId() == WindbladeMenu &&
+        player.PlayerTalkClass->GetGossipMenu().GetItem(0), "Windblade did not offer her original growth dialogue");
+    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+    select.GossipUnit = windblade.GetGUID();
+    select.GossipID = WindbladeMenu;
+    select.GossipIndex = 0;
+    player.GetSession()->HandleGossipSelectOption(select);
+}
+
+void ConfirmGrowth(LootPlayer& player, LootPlayer& visitor, Creature& windblade, Map& map, uint8 color)
+{
+    uint32 instance = ActiveGrowthScene(player);
+    auto trainer = Owned(player, GrowthInstructor);
+    auto serpent = Owned(player, 58526 + color);
+    Require(instance && trainer && serpent && player.GetQuestStatus(Growing) == QUEST_STATUS_INCOMPLETE &&
+        trainer->HasQuestObjectScope() && trainer->GetQuestObjectScope().lock() == serpent->GetQuestObjectScope().lock(),
+        "The original scene and matching private actors were not published before quest credit");
+    Move(visitor, windblade.GetPosition());
+    Require(!visitor.canSeeOrDetect(trainer) && !visitor.canSeeOrDetect(serpent), "Another owner saw private flight actors");
+    SelectGrowth(player, windblade);
+    Require(ActiveGrowthScene(player) == instance && Owned(player, GrowthInstructor) == trainer,
+        "Repeating the dialogue restarted the scene");
+
+    WorldPackets::Scene::SceneTriggerEvent forged{WorldPacket(CMSG_SCENE_TRIGGER_EVENT)};
+    forged.SceneInstanceID = instance;
+    forged.Event = "complete";
+    player.GetSession()->HandleSceneTriggerEvent(forged);
+    Require(!player.GetQuestObjectiveData(Growing, GrowthInstructor), "A string event forged scene completion");
+
+    WorldPackets::Scene::SceneInstance terminal{WorldPacket(CMSG_SCENE_PLAYBACK_COMPLETE)};
+    terminal.SceneInstanceID = instance;
+    if (color == 0)
+    {
+        Move(player, windblade.GetNearPosition(50.f, 0.f));
+        trainer->AI()->UpdateAI(100);
+        map.RemoveAllObjectsInRemoveList();
+        player.GetSession()->HandleScenePlaybackComplete(terminal);
+        Require(!ActiveGrowthScene(player) && !Owned(player, 58526) && !player.GetQuestObjectiveData(Growing, GrowthInstructor),
+            "Leaving the ridge let a stale scene grant credit");
+        Move(player, windblade.GetPosition());
+        SelectGrowth(player, windblade);
+        uint32 const retry = ActiveGrowthScene(player);
+        Require(retry && retry != instance, "Returning could not start a fresh Windblade scene");
+        player.GetSession()->HandleScenePlaybackComplete(terminal);
+        Require(ActiveGrowthScene(player) == retry && player.GetQuestStatus(Growing) == QUEST_STATUS_INCOMPLETE,
+            "A previous instance completed the new scene");
+        terminal.SceneInstanceID = retry;
+        trainer = Owned(player, GrowthInstructor);
+        serpent = Owned(player, 58526);
+    }
+
+    Require(trainer && serpent && serpent->movespline->Finalized(), "The matching adult skipped the opening dialogue");
+    trainer->AI()->UpdateAI(2000);
+    Require(!serpent->movespline->Finalized() && !player.GetQuestObjectiveData(Growing, GrowthInstructor),
+        "The original flight did not start or gave early credit");
+    if (color == 1)
+        player.GetSession()->HandleScenePlaybackCanceled(terminal);
+    else
+        player.GetSession()->HandleScenePlaybackComplete(terminal);
+    player.GetSession()->HandleScenePlaybackComplete(terminal);
+    map.RemoveAllObjectsInRemoveList();
+    Require(!ActiveGrowthScene(player) && !Owned(player, GrowthInstructor) && !Owned(player, 58526 + color) &&
+        player.GetQuestObjectiveData(Growing, GrowthInstructor) == 1, "The native terminal receipt did not credit and clean up once");
+}
+
+void CheckPen(LootPlayer& player, Map& map, uint8 color, bool growth)
 {
     auto young = FindPenSerpent(map, PenHatchling[color]);
     auto adult = FindPenSerpent(map, PenAdult[color]);
@@ -284,14 +377,12 @@ void CheckPen(LootPlayer& player, Map& map, uint8 color)
     Accept(player, *anli, Growing);
     Require(player.GetQuestStatus(Growing) == QUEST_STATUS_INCOMPLETE, "Hatch plus Revered did not unlock the original quest");
     Move(player, windblade->GetPosition());
-    TalkTo(player, *windblade);
-    Require(player.PlayerTalkClass->GetGossipMenu().GetMenuId() == WindbladeMenu &&
-        player.PlayerTalkClass->GetGossipMenu().GetItem(0), "Windblade did not offer her original growth dialogue");
-    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
-    select.GossipUnit = windblade->GetGUID();
-    select.GossipID = WindbladeMenu;
-    select.GossipIndex = 0;
-    player.GetSession()->HandleGossipSelectOption(select);
+    SelectGrowth(player, *windblade);
+    if (growth)
+        ConfirmGrowth(player, visitor, *windblade, map, color);
+    else
+        Require(!ActiveGrowthScene(player) && player.GetQuestObjectiveData(Growing, GrowthInstructor) == 1,
+            "The original fixture did not reproduce immediate dialogue credit without the scene");
     Require(player.GetQuestStatus(Growing) == QUEST_STATUS_COMPLETE, "The real growth dialogue did not complete the milestone");
     Reward(player, *windblade, Growing);
     Require(player.GetQuestRewardStatus(Growing), "Windblade did not reward the growth quest");
@@ -341,7 +432,7 @@ void CheckLegacyPen(Map& map, bool baseline)
         "Legacy daily completion left an exposed pen or awarded a hatch");
 }
 
-void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bool baseline, bool hatchingBaseline, bool pen)
+void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bool baseline, bool hatchingBaseline, bool pen, bool growth)
 {
     LootPlayer player(KeepSession(map, "Cloud serpent egg native probe"), map, 781 + color, tong.GetPosition());
     PrepareVisitor(player, color == 0 ? RACE_HUMAN : RACE_ORC);
@@ -429,7 +520,7 @@ void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bo
     ChooseReplacement(player, tong, color);
     Require(!player.HasItemCount(Egg[color], 1, true), "A completed delivery granted another egg");
     if (pen)
-        CheckPen(player, map, color);
+        CheckPen(player, map, color, growth);
 }
 
 void RunEggs()
@@ -438,7 +529,8 @@ void RunEggs()
     bool const hatchingBaseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.HatchingBaseline", false);
     bool const pen = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.Pen", false);
     bool const penBaseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.PenBaseline", false);
-    LoadEggs(baseline || hatchingBaseline || penBaseline, pen);
+    bool const growth = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.GrowthScene", false);
+    LoadEggs(baseline || hatchingBaseline || penBaseline, pen, growth);
     Map map(870, 403, 0, DIFFICULTY_NONE);
     if (penBaseline)
     {
@@ -449,7 +541,7 @@ void RunEggs()
     auto tong = FindActor(map, 58225, 226897);
     auto skythorn = FindActor(map, 58228, 226428);
     for (uint8 color = 0; color < (baseline ? 1 : Egg.size()); ++color)
-        CheckEggRoute(map, *tong, *skythorn, color, baseline, hatchingBaseline, pen);
+        CheckEggRoute(map, *tong, *skythorn, color, baseline, hatchingBaseline, pen, growth);
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: Egg Collection by itself opened Choosing the One\n" :
         "PASS native serpent egg reward and same-color replacements, three branches, all prerequisites and Skythorn handoff\n");
     if (!baseline)
@@ -460,6 +552,8 @@ void RunEggs()
         CheckLegacyPen(map, false);
         std::cout << "PASS pen across all three colours, wrong-actor packet denial, Revered growth, loot and both daily rewards, and saved legacy recovery\n";
     }
+    if (growth)
+        std::cout << "PASS Windblade scene 218 with three private adult actors, native end/skip and stale receipt rejection\n";
 }
 }
 

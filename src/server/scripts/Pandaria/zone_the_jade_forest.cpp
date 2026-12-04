@@ -3,6 +3,7 @@
 #include "DB2Stores.h"
 #include "Item.h"
 #include "Map.h"
+#include "MoveSplineInit.h"
 #include "ObjectMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -16,6 +17,12 @@ namespace
 using ArboretumSerpent::MapId;
 constexpr uint32 Hatching = 30142;
 constexpr uint32 Growing = 30143;
+constexpr uint32 GrowthScene = 218;
+constexpr uint32 Windblade = 58420;
+constexpr uint64 ArboretumWindblade = 226405;
+constexpr uint32 GrowthInstructor = 58572;
+constexpr uint32 SummonGrowthInstructor = 110976;
+constexpr uint32 GrowthSceneTimeout = 32000;
 constexpr uint32 FeedingTime = 30156;
 constexpr uint32 AdultPooped = 31716;
 constexpr uint32 WindwardIsle = 6012;
@@ -225,6 +232,148 @@ public:
     }
 };
 
+bool CanWatchGrowth(Player& player, Creature const& guide)
+{
+    return player.IsAlive() && player.CanContact() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+        player.GetQuestStatus(Growing) == QUEST_STATUS_INCOMPLETE && guide.IsAlive() &&
+        guide.GetMapId() == MapId && guide.IsWithinDistInMap(&player, 24.f) && player.IsWithinLOSInMap(&guide);
+}
+
+Creature* FindGrowthInstructor(Player& player)
+{
+    for (auto const& guid : *player.GetSummonList(GrowthInstructor))
+        if (auto guide = ObjectAccessor::GetCreature(player, guid); guide && guide->HasQuestObjectScope() &&
+            !guide->IsDespawn() && !guide->IsQuestObjectExpired() && guide->IsAlive())
+            return guide;
+    return nullptr;
+}
+
+struct npc_arboretum_growth_instructor : ScriptedAI
+{
+    explicit npc_arboretum_growth_instructor(Creature* creature) : ScriptedAI(creature) { }
+
+    void SetAdult(TempSummon& adult) { _adult = adult.GetGUID(); }
+
+    Creature* GetAdult() const
+    {
+        return _adult.IsEmpty() ? nullptr : ObjectAccessor::GetCreature(*me, _adult);
+    }
+
+    void Stop()
+    {
+        if (auto adult = GetAdult())
+            adult->DespawnOrUnsummon();
+        _adult.Clear();
+        me->DespawnOrUnsummon();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto trainer = me->ToTempSummon();
+        auto player = trainer ? ObjectAccessor::GetPlayer(*me, trainer->GetSummonerGUID()) : nullptr;
+        auto adult = GetAdult();
+        if (!player || !CanWatchGrowth(*player, *me) || !adult || adult->IsDespawn() || !adult->IsAlive())
+        {
+            if (player)
+                player->SendSpellScene(GrowthScene, nullptr, false, player);
+            Stop();
+            return;
+        }
+
+        if (_wait == 0)
+            return;
+        if (_wait > diff)
+        {
+            _wait -= diff;
+            return;
+        }
+
+        _wait = 0;
+        sCreatureTextMgr->SendChat(me, 0, player->GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+        Movement::MoveSplineInit flight(*adult);
+        flight.MoveTo(1647.79f, -2647.67f, 153.89f, false);
+        flight.SetFly();
+        flight.SetSmooth();
+        flight.SetUncompressed();
+        flight.Launch();
+    }
+
+private:
+    ObjectGuid _adult;
+    uint32 _wait = 2000;
+};
+
+struct npc_arboretum_windblade : ScriptedAI
+{
+    explicit npc_arboretum_windblade(Creature* creature) : ScriptedAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        auto const& choices = player->PlayerTalkClass->GetGossipMenu();
+        if (me->GetDBTableGUIDLow() != ArboretumWindblade || menu != Windblade || option != 0 ||
+            choices.GetMenuId() != menu || !choices.GetItem(option) || !CanWatchGrowth(*player, *me) ||
+            !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !sSpellMgr->GetSpellScene(GrowthScene))
+            return;
+        player->PlayerTalkClass->SendCloseGossip();
+        if (FindGrowthInstructor(*player))
+            return;
+
+        auto color = GetDeliveredEgg(*player);
+        auto const index = color ? uint32(color - SerpentEggs.data()) : 2;
+        Position const approach(1709.67f, -2667.93f, 165.56f, 2.96f);
+        player->SendSpellScene(GrowthScene, nullptr, false, player);
+        auto trainer = MakeSerpentQuestActor(*player, me->GetPosition(), Growing, GrowthInstructor,
+            SummonGrowthInstructor, HatchSummonProperties, GrowthSceneTimeout + 2000);
+        if (!trainer)
+            return;
+        auto grown = MakeSerpentQuestActor(*player, approach, Growing, 58526 + index,
+            110857 + index, 64, GrowthSceneTimeout + 2000);
+        auto ai = dynamic_cast<npc_arboretum_growth_instructor*>(trainer->AI());
+        if (!grown || !ai)
+        {
+            trainer->DespawnOrUnsummon();
+            if (grown)
+                grown->DespawnOrUnsummon();
+            return;
+        }
+        grown->SetCanFly(true);
+        ai->SetAdult(*grown);
+        player->SendSpellScene(GrowthScene, nullptr, true, player);
+        ObjectGuid const trainerGuid = trainer->GetGUID();
+        player->AddDelayedEvent(GrowthSceneTimeout, [player, trainerGuid]
+        {
+            Creature* current = FindGrowthInstructor(*player);
+            if (current && current->GetGUID() != trainerGuid)
+                return;
+            player->SendSpellScene(GrowthScene, nullptr, false, player);
+            if (current)
+                if (auto controller = dynamic_cast<npc_arboretum_growth_instructor*>(current->AI()))
+                    controller->Stop();
+        });
+    }
+};
+
+class scene_arboretum_serpent_growth : public SceneTriggerScript
+{
+public:
+    scene_arboretum_serpent_growth() : SceneTriggerScript("scene_arboretum_serpent_growth") { }
+
+    bool OnTrigger(Player* player, SpellScene const*, std::string event) override
+    {
+        if (event != "complete" || !player->HasSceneStatus(GrowthScene, SCENE_COMPLETE))
+            return true;
+        if (Creature* trainer = FindGrowthInstructor(*player); trainer && CanWatchGrowth(*player, *trainer))
+            if (auto controller = dynamic_cast<npc_arboretum_growth_instructor*>(trainer->AI()))
+                if (auto adult = controller->GetAdult(); adult && adult->IsAlive() && !adult->IsDespawn() &&
+                    adult->GetQuestObjectScope().lock() == trainer->GetQuestObjectScope().lock())
+                {
+                    player->KilledMonsterCredit(GrowthInstructor);
+                    controller->Stop();
+                }
+        return true;
+    }
+};
+
 struct npc_arboretum_pen_serpent : ScriptedAI
 {
     explicit npc_arboretum_pen_serpent(Creature* creature) : ScriptedAI(creature) { }
@@ -390,6 +539,9 @@ void AddSC_the_jade_forest()
 {
     new npc_arboretum_skythorn();
     RegisterCreatureAI(npc_arboretum_hatching_view);
+    RegisterCreatureAI(npc_arboretum_windblade);
+    RegisterCreatureAI(npc_arboretum_growth_instructor);
+    new scene_arboretum_serpent_growth();
     RegisterCreatureAI(npc_arboretum_pen_serpent);
     new player_arboretum_pen_serpent();
     RegisterAuraScript(spell_arboretum_feeding_companion);
