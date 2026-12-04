@@ -1,0 +1,55 @@
+from collections import defaultdict
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
+
+from audit_level_quests import Audit
+
+
+class RotationAuditTest(unittest.TestCase):
+    def setUp(self):
+        self.audit = Audit.__new__(Audit)
+        self.quest = {"QuestType": 3, "QuestInfoID": 109, "QuestSortID": 7334, "AreaGroupID": 0}
+        self.template = {"ZoneID": 7334, "PrimaryID": 0, "Min": 1, "Max": 3}
+        self.rotation = {"Timer": 3600, "EventID": 0, "AreaID": "7501"}
+        self.audit.world_quest_rotation_templates = {109: [self.template]}
+        self.audit.world_quest_rotations = {42: [self.rotation]}
+        self.audit.world_quest_alliance_analogs = set()
+        self.audit.area_groups = defaultdict(set, {1: {7502}, 2: {9999}})
+        self.audit.areas = {7501: "", 7502: "", 7503: ""}
+        self.audit.objectives = {42: [{"Type": 0, "ObjectID": 101}]}
+        self.audit.spawns = {"npc": {101: [{"zoneId": 7334, "areaId": 7503}, {"zoneId": 7558, "areaId": 7502}]}}
+
+    def test_explicit_and_group_area_precedence(self):
+        self.assertEqual(self.audit.rotation_start(42, self.quest)["areas"], [7501])
+        self.quest["AreaGroupID"] = 1
+        self.assertEqual(self.audit.rotation_start(42, self.quest)["areas"], [7502])
+        self.quest["AreaGroupID"] = 2
+        self.assertEqual(self.audit.rotation_start(42, self.quest)["areas"], [])
+
+    def test_only_local_objectives_supply_the_fallback_area(self):
+        self.rotation["AreaID"] = ""
+        self.assertEqual(self.audit.rotation_start(42, self.quest)["areas"], [7503])
+        self.rotation["AreaID"] = "9999"
+        self.assertEqual(self.audit.rotation_start(42, self.quest)["areas"], [])
+
+    def test_requires_independent_scope_and_a_direct_rotation(self):
+        for record, field, invalid in ((self.quest, "QuestType", 2),
+                                       (self.quest, "QuestInfoID", 128),
+                                       (self.template, "PrimaryID", 137),
+                                       (self.template, "ZoneID", 7558),
+                                       (self.rotation, "EventID", 1),
+                                       (self.rotation, "Timer", 0)):
+            with self.subTest(field=field):
+                original = record[field]
+                record[field] = invalid
+                self.assertIsNone(self.audit.rotation_start(42, self.quest))
+                record[field] = original
+        self.audit.world_quest_alliance_analogs.add(42)
+        self.assertIsNone(self.audit.rotation_start(42, self.quest))
+
+
+if __name__ == "__main__":
+    unittest.main()

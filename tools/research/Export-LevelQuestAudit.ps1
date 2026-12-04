@@ -59,8 +59,11 @@ function Export-Database($setting, $tables) {
 $world = [ordered]@{
     database_version = 'SELECT VERSION() AS version'
     character_creation_quests = 'SELECT race,class,questid FROM playercreateinfo_quest ORDER BY questid,race,class'
-    quests = 'SELECT ID,LogTitle,LogDescription,QuestLevel,MinLevel,QuestMaxScalingLevel,QuestType,Expansion,QuestSortID,QuestInfoID,SuggestedGroupNum,AllowableRaces,Flags,FlagsEx,StartItem,StartScript,CompleteScript,RewardNextQuest,RewardSpell,TimeAllowed,RewardItem1,RewardItem2,RewardItem3,RewardItem4,RewardChoiceItemID1,RewardChoiceItemID2,RewardChoiceItemID3,RewardChoiceItemID4,RewardChoiceItemID5,RewardChoiceItemID6,QuestPackageID,ItemDrop1,ItemDrop2,ItemDrop3,ItemDrop4,ItemDropQuantity1,ItemDropQuantity2,ItemDropQuantity3,ItemDropQuantity4 FROM quest_template ORDER BY ID'
+    quests = 'SELECT ID,LogTitle,LogDescription,QuestLevel,MinLevel,QuestMaxScalingLevel,QuestType,Expansion,QuestSortID,QuestInfoID,SuggestedGroupNum,AllowableRaces,Flags,FlagsEx,StartItem,StartScript,CompleteScript,RewardNextQuest,RewardSpell,TimeAllowed,RewardItem1,RewardItem2,RewardItem3,RewardItem4,RewardChoiceItemID1,RewardChoiceItemID2,RewardChoiceItemID3,RewardChoiceItemID4,RewardChoiceItemID5,RewardChoiceItemID6,QuestPackageID,AreaGroupID,ItemDrop1,ItemDrop2,ItemDrop3,ItemDrop4,ItemDropQuantity1,ItemDropQuantity2,ItemDropQuantity3,ItemDropQuantity4 FROM quest_template ORDER BY ID'
     addons = 'SELECT * FROM quest_template_addon ORDER BY ID'
+    world_quest_rotations = 'SELECT QuestID,Timer,EventID,AreaID FROM world_quest_update ORDER BY QuestID,VariableID,VariableID1'
+    world_quest_rotation_templates = 'SELECT QuestInfoID,ZoneID,PrimaryID,`Min`,`Max` FROM world_quest_template ORDER BY QuestInfoID,ZoneID'
+    world_quest_faction_analogs = 'SELECT alliance_quest,horde_quest FROM world_quest_faction_analogs ORDER BY alliance_quest'
     objectives = 'SELECT * FROM quest_objectives ORDER BY QuestID,ID'
     disabled = 'SELECT entry,comment FROM disables WHERE sourceType=1 ORDER BY entry'
     relations = "SELECT 'npc_start' AS kind,id,quest FROM creature_queststarter UNION ALL SELECT 'npc_end',id,quest FROM creature_questender UNION ALL SELECT 'go_start',id,quest FROM gameobject_queststarter UNION ALL SELECT 'go_end',id,quest FROM gameobject_questender UNION ALL SELECT 'area_start',id,quest FROM area_queststart UNION ALL SELECT 'event_npc_start',id,quest FROM game_event_creature_quest UNION ALL SELECT 'event_go_start',id,quest FROM game_event_gameobject_quest ORDER BY quest,kind,id"
@@ -122,6 +125,7 @@ $hotfix = [ordered]@{
     hotfix_quest_package = 'SELECT ID,ItemID,PackageID FROM quest_package_item ORDER BY ID'
     hotfix_gameobjects = 'SELECT * FROM gameobjects ORDER BY ID'
     hotfix_area = 'SELECT ID,AreaName,VerifiedBuild FROM area_table ORDER BY ID'
+    hotfix_area_group_member = 'SELECT ID,AreaID,AreaGroupID FROM area_group_member ORDER BY ID'
     hotfix_criteria_tree = 'SELECT ID,VerifiedBuild FROM criteria_tree ORDER BY ID'
     hotfix_lookup = 'SELECT TableHash,RecordID,Deleted FROM hotfix_data ORDER BY Id'
 }

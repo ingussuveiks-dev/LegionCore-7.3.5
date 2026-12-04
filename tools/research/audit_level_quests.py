@@ -20,6 +20,10 @@ OBJECTIVES = ("kill_or_credit", "item", "gameobject", "talk", "currency", "learn
 LOOT_SOURCE = {"creature": 1, "fishing": 3, "object": 4, "item": 5, "mail": 6,
                "pickpocket": 8, "reference": 10, "skinning": 11, "spell": 12, "world": 31}
 SPAWN_SAMPLE = 6
+QUEST_TYPE_TASK = 3
+FIRST_WORLD_QUEST_INFO = 109
+EMISSARY_QUEST_INFO = 128
+FIRST_INVASION_POINT_QUEST_INFO = 149
 
 
 def number(row, key, default=0):
@@ -68,6 +72,11 @@ class Evidence:
         self.hashes[f"sql/{path.name}"] = file_hash(path)
         with path.open(encoding="utf-8-sig", newline="") as stream:
             yield from csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
+
+    def optional_rows(self, name):
+        if (self.path / (name + ".tsv")).exists():
+            return self.rows(name)
+        return ()
 
     def table(self, name, index=-1, layout=None):
         path = self.dbc / (name + ".db2")
@@ -170,6 +179,18 @@ class Audit:
         self.disabled = {number(r, "entry"): r["comment"] for r in e.rows("disabled")}
         self.objectives = group((r for r in e.rows("objectives") if number(r, "QuestID") in self.scope),
                                 lambda r: number(r, "QuestID"))
+        self.world_quest_rotations = group(e.optional_rows("world_quest_rotations"), lambda r: number(r, "QuestID"))
+        self.world_quest_rotation_templates = group(e.optional_rows("world_quest_rotation_templates"),
+                                                    lambda r: number(r, "QuestInfoID"))
+        self.world_quest_alliance_analogs = {number(r, "alliance_quest")
+                                            for r in e.optional_rows("world_quest_faction_analogs")}
+        self.area_groups = defaultdict(set)
+        if self.world_quest_rotations:
+            members = e.native_rows("AreaGroupMember", lambda t, i: [t.value(i, 0), t.parents.get(i, 0)],
+                                    "hotfix_area_group_member" if (e.path / "hotfix_area_group_member.tsv").exists() else None,
+                                    lambda r: integers(r, "AreaID", "AreaGroupID"), layout=0x50AA43EE)
+            for area, area_group in members.values():
+                self.area_groups[area_group].add(area)
         self.native_objectives = group(
             e.native_rows("QuestObjective",
                           lambda t, i: [t.ids[i], t.parents.get(i, 0), *[t.value(i, j) for j in (3, 2, 1, 5, 6)]],
@@ -501,6 +522,34 @@ class Audit:
             info["uses"] = uses
         return info
 
+    def rotation_start(self, quest, row):
+        # Match the direct rotation loader and outdoor area registration.
+        kind, info, zone, area_group = integers(row, "QuestType", "QuestInfoID", "QuestSortID", "AreaGroupID")
+        if (kind != QUEST_TYPE_TASK or not FIRST_WORLD_QUEST_INFO <= info < FIRST_INVASION_POINT_QUEST_INFO
+                or info == EMISSARY_QUEST_INFO
+                or zone <= 0 or quest in self.world_quest_alliance_analogs):
+            return None
+        templates = self.world_quest_rotation_templates.get(info, [])
+        if not any(number(template, "ZoneID") in (0, zone) and not number(template, "PrimaryID")
+                   and 0 <= number(template, "Min") <= number(template, "Max")
+                   and number(template, "Max") > 0 for template in templates):
+            return None
+        rows = self.world_quest_rotations.get(quest, [])
+        if len(rows) != 1 or number(rows[0], "Timer") <= 0 or number(rows[0], "EventID"):
+            return None
+        if area_group:
+            areas = self.area_groups[area_group]
+        else:
+            explicit = (rows[0].get("AreaID") or "").split()
+            areas = {int(area) for area in explicit if area.isdecimal()}
+            if not explicit:
+                areas = {number(spawn, "areaId")
+                         for objective in self.objectives.get(quest, [])
+                         if (kind := {0: "npc", 2: "go"}.get(number(objective, "Type")))
+                         for spawn in self.spawns[kind].get(number(objective, "ObjectID"), [])
+                         if number(spawn, "zoneId") == zone}
+        return {"zone": zone, "areas": sorted(areas & self.areas.keys())}
+
     def quest(self, quest):
         row = self.quests[quest]
         addon = self.addons.get(quest, {})
@@ -557,6 +606,11 @@ class Audit:
         result["adventure_offers"] = self.adventure_offers.get(quest, [])
         result["character_creation_receipts"] = self.creation_receipts.get(quest, [])
         result["paragon_offers"] = self.paragon_offers.get(quest, [])
+        rotation = self.rotation_start(quest, row)
+        if rotation is not None:
+            result["world_quest_rotation"] = rotation
+            if not rotation["areas"]:
+                findings.add("world_quest_rotation_area_untraced")
         starter_items = [entry for entry, _ in self.item_starters.get(quest, [])]
         # Client conditions carry additional eligibility predicates. A level
         # match only identifies a possible offer in the audit's level range.
@@ -564,12 +618,13 @@ class Audit:
                                         offer["condition_levels"][0] <= self.max_level
                                         for offer in result["adventure_offers"])
         result["offer_reference"] = bool(any(kind.endswith("_start") for kind, _ in relations) or starter_items or
-                adventure_level_candidate or
+                adventure_level_candidate or (rotation and rotation["areas"]) or
                 any(r[1] == 150 for r in result["quest_spells"]) or
                 any(number(s, "action_type") == 7 for s in result["smart_quest"]))
         if not result["offer_reference"]:
             findings.add("quest_start_route_untraced")
-        if not any(kind.endswith("_end") for kind, _ in relations) and not (flags & (0x400 | 0x10000)):
+        if (number(row, "QuestType") != QUEST_TYPE_TASK and not any(kind.endswith("_end") for kind, _ in relations)
+                and not (flags & (0x400 | 0x10000))):
             findings.add("quest_turn_in_route_untraced")
         items = [(item, "starter", 1) for item in starter_items]
         if start := number(row, "StartItem"):
