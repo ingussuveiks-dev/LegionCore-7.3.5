@@ -33,6 +33,7 @@ namespace
 constexpr uint32 MapId = 870, Growing = 30143, Rings = 30144, Speed = 30145, Windblade = 58420;
 constexpr uint32 RingActor = 58423, RingCredit = 58426, RingField = 110669, FleetWinds = 110668;
 constexpr uint32 FlightGuide = 58444, GuideSerpent = 58445, GuideRope = 110759, InDueCourse = 30187;
+constexpr uint32 CheckpointBalloon = 58438, CheckpointFlag = 58479, SkyRace = 30152;
 constexpr uint64 WindbladeSpawn = 226405;
 constexpr std::array<uint32, 3> Deliveries{30139, 30140, 30141};
 
@@ -40,13 +41,16 @@ void LoadRingTraining()
 {
     LoadBarrensQuests(
 #include "NativeCloudSerpentRings.inc"
-        , 8);
+        , 10);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN "
         "(226405,226455) OR (map=870 AND id IN(58438,58440))");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(30144,30145,30187)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(30144,30145,30187)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(58441,58442,58443)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(30144,30145,30152,30187)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(30144,30145,30152,30187)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(58438,58441,58442,58443)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura=58438");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
+        "(SourceTypeOrReferenceId=18 AND SourceGroup=58438) OR (SourceTypeOrReferenceId=19 AND SourceEntry IN(30139,30140,30141))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_scripts AS SELECT * FROM legion_world.areatrigger_scripts WHERE entry=61");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_template AS SELECT * FROM legion_world.areatrigger_template WHERE entry=134");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_data AS SELECT * FROM legion_world.areatrigger_data WHERE entry=134 OR customEntry=61");
@@ -69,11 +73,13 @@ void LoadRingTraining()
     sAreaTriggerDataStore->LoadAreaTriggerScripts();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, 401000);
+    sObjectMgr->LoadVehicleTemplateAccessories();
+    sConditionMgr->LoadConditions();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 404000);
     ObjectAccessor::SetGuidSize(HighGuid::AreaTrigger, 10000);
-    sObjectMgr->LoadCreatures();
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{MapId,{}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{MapId,{}}});
+    sObjectMgr->LoadCreatures();
 }
 
 Creature& Trainer(Map& map)
@@ -134,7 +140,7 @@ void TickUntilLanded(Creature& mount, LootPlayer& player)
         !mount.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE), "The original training landing never opened its seat");
 }
 
-void CheckSavedCrossing(Player& player)
+void CheckSavedCrossing(Player& player, uint32 questId, uint32 entry)
 {
     auto path = sConfigMgr->GetStringDefault("NativeCloudSerpentRings.CharacterFixturePath", "");
     if (path.empty())
@@ -143,7 +149,7 @@ void CheckSavedCrossing(Player& player)
     Require(identity && identity->Fetch()[0].GetString() == "fixture_char" &&
         std::filesystem::equivalent(identity->Fetch()[1].GetString(), path), "Ring checkpoint needs the disposable character database");
 
-    auto status = player.getQuestStatus(Rings);
+    auto status = player.getQuestStatus(questId);
     uint32 const visited = status->SavedScriptData;
     Require(visited && !(visited & (visited - 1)), "One completed crossing must record exactly one segment");
     CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
@@ -166,13 +172,13 @@ void CheckSavedCrossing(Player& player)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     Require(bool(rows), "The native save did not persist the ring objectives");
-    auto quest = sQuestDataStore->GetQuestTemplate(Rings);
+    auto quest = sQuestDataStore->GetQuestTemplate(questId);
     player.SetQuestObjectiveData(quest, &quest->GetObjectives().front(), 0, true);
     status->SavedScriptData = 0;
     (player.*Access(LoadRingObjectiveRows{}))(std::move(rows));
-    Require(status->SavedScriptData == visited && player.GetQuestObjectiveData(Rings, RingCredit) == 1,
+    Require(status->SavedScriptData == visited && player.GetQuestObjectiveData(questId, entry) == 1,
         "The native objective loader did not restore both the ring identity and count");
-    std::cout << "PASS ring identity and count through native character save and load\n";
+    std::cout << "PASS flight marker identity and count through native character save and load\n";
 }
 
 std::vector<std::pair<Position, ObjectGuid>> Course(Player& rider, Player const& observer)
@@ -323,6 +329,130 @@ void CheckSpeedTraining(Map& map, Creature& trainer, LootPlayer& player, LootPla
     std::cout << "PASS Windblade and Rel'ara actual seats and flight, broken tether retry, native finish and 30187 offer\n";
 }
 
+std::pair<Creature*, Creature*> Checkpoint(Map& map, uint64 spawn)
+{
+    auto placement = sObjectMgr->GetCreatureData(spawn);
+    Require(placement && placement->id == CheckpointBalloon, "A retained or restored checkpoint placement is missing");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto balloon = map.GetCreature(ObjectGuid::Create<HighGuid::Vehicle>(MapId, CheckpointBalloon, spawn));
+    if (!balloon)
+        balloon = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, CheckpointBalloon, spawn));
+    Require(balloon && balloon->IsAlive() && balloon->GetVehicleKit(), "The native checkpoint balloon did not spawn with its seat");
+    auto kit = balloon->GetVehicleKit();
+    for (uint8 tick = 0; tick < 25 && !kit->GetPassenger(0); ++tick)
+    {
+        balloon->Update(200);
+        std::list<Creature*> children;
+        balloon->GetCreatureListWithEntryInGrid(children, CheckpointFlag, 20.0f);
+        for (auto child : children)
+            if (auto summon = child->ToTempSummon(); summon && summon->GetSummonerGUID() == balloon->GetGUID())
+                child->Update(200);
+        map.MoveAllCreaturesInMoveList();
+    }
+    auto child = kit->GetPassenger(0);
+    auto flag = child ? child->ToCreature() : nullptr;
+    Require(flag && flag->GetEntry() == CheckpointFlag && flag->GetVehicleBase() == balloon,
+        "The existing native flag accessory failed to occupy the balloon seat");
+    return {balloon, flag};
+}
+
+void CheckCheckpointTraining(Map& map, Creature& trainer, LootPlayer& player, LootPlayer& visitor, uint32 mountEntry, bool baseline)
+{
+    for (auto participant : {&player, &visitor})
+    {
+        const_cast<RewardedQuestSet&>(participant->getRewardedQuests()).insert(Speed);
+        Accept(*participant, trainer, InDueCourse);
+        Require(participant->GetQuestStatus(InDueCourse) == QUEST_STATUS_INCOMPLETE, "Windblade did not offer In Due Course");
+    }
+
+    auto mount = Owned(player, mountEntry);
+    if (baseline)
+    {
+        Require(!mount, "The prior build unexpectedly supplied a checkpoint-training serpent");
+        std::cout << "EXPECTED COUNTERFACTUAL: In Due Course has no training serpent or complete checkpoint course\n";
+        return;
+    }
+
+    // A legacy active race can coexist with the lesson. Its objective must not receive the training crossings.
+    auto race = sQuestDataStore->GetQuestTemplate(SkyRace);
+    player.AddQuest(race, &trainer);
+    Require(player.GetQuestStatus(SkyRace) == QUEST_STATUS_INCOMPLETE, "The concurrent legacy Sky Race fixture was not active");
+    Require(mount != nullptr, "In Due Course did not summon the real training vehicle");
+    TickUntilLanded(*mount, player);
+    Walk(player, mount->GetPosition());
+    ClickMount(player, *mount);
+    Require(player.GetVehicleBase() == mount && !Owned(player, FlightGuide), "Checkpoint training failed its seat or started the unrelated escort");
+
+    size_t crossed = 0;
+    for (auto spawn : ArboretumSerpent::CheckpointSpawns)
+    {
+        auto [balloon, flag] = Checkpoint(map, spawn);
+        auto placement = sObjectMgr->GetCreatureData(spawn);
+        std::cout << "Checkpoint " << spawn << " zone=" << placement->zoneId << " area=" << placement->areaId << '\n';
+        auto site = flag->GetPosition();
+        float const ground = map.GetHeight(site.GetPositionX(), site.GetPositionY(), site.GetPositionZ() + 10.0f, true, 250.0f);
+        if (ground >= site.GetPositionZ() - 3.0f)
+            std::cout << "Checkpoint below airspace: spawn=" << spawn << ", flag z=" << site.GetPositionZ() << ", ground=" << ground << '\n';
+        Require(ground < site.GetPositionZ() - 3.0f, "The checked flag obstructs native terrain");
+
+        if (crossed == 0)
+        {
+            Walk(visitor, site);
+            ClickMount(visitor, *balloon);
+            flag->Update(200);
+            Require(!visitor.GetVehicle() && !visitor.GetQuestObjectiveData(InDueCourse, CheckpointBalloon) &&
+                balloon->GetVehicleKit()->GetPassenger(0) == flag, "A passenger click displaced the race flag or awarded training credit");
+            Fly(player, *mount, site, false);
+            flag->Update(200);
+            auto above = site.GetPositionWithOffset({0.0f, 0.0f, 18.0f, 0.0f});
+            Fly(player, *mount, above);
+            flag->Update(200);
+            Require(!player.GetQuestObjectiveData(InDueCourse, CheckpointBalloon), "Grounded or above-flag movement awarded a checkpoint");
+        }
+
+        Fly(player, *mount, site);
+        flag->Update(200);
+        flag->Update(200);
+        ++crossed;
+        Require(player.GetQuestObjectiveData(InDueCourse, CheckpointBalloon) == int32(crossed) &&
+            !visitor.GetQuestObjectiveData(InDueCourse, CheckpointBalloon) && !player.GetQuestObjectiveData(SkyRace, CheckpointBalloon),
+            "A flown flag missed, duplicated, shared or leaked its one training credit to the separate race");
+        if (crossed == 1)
+        {
+            CheckSavedCrossing(player, InDueCourse, CheckpointBalloon);
+            auto otherMount = Owned(visitor, mountEntry);
+            Require(otherMount && otherMount != mount, "The second trainee lacked their independent mount");
+            Walk(visitor, trainer.GetPosition());
+            TickUntilLanded(*otherMount, visitor);
+            Walk(visitor, otherMount->GetPosition());
+            ClickMount(visitor, *otherMount);
+            Fly(visitor, *otherMount, site);
+            flag->Update(300);
+            Require(visitor.GetQuestObjectiveData(InDueCourse, CheckpointBalloon) == 1 &&
+                player.GetQuestObjectiveData(InDueCourse, CheckpointBalloon) == 1, "One occupied flag synchronized a different rider's progress");
+
+            WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+            abandon.Entry = visitor.FindQuestSlot(InDueCourse);
+            visitor.GetSession()->HandleQuestLogRemoveQuest(abandon);
+            map.RemoveAllObjectsInRemoveList();
+            Require(!visitor.GetVehicle() && !visitor.HasAura(110699) && balloon->GetVehicleKit()->GetPassenger(0) == flag,
+                "Abandoning the lesson removed a shared checkpoint or kept the private ride");
+            Walk(visitor, trainer.GetPosition());
+            Accept(visitor, trainer, InDueCourse);
+            Require(!visitor.GetQuestObjectiveData(InDueCourse, CheckpointBalloon) &&
+                !visitor.getQuestStatus(InDueCourse)->SavedScriptData, "A second acceptance inherited the abandoned checkpoint");
+        }
+    }
+
+    Require(player.GetQuestStatus(InDueCourse) == QUEST_STATUS_COMPLETE && crossed == 10,
+        "Ten occupied flags did not complete the native checkpoint lesson");
+    player.ExitVehicle();
+    Walk(player, trainer.GetPosition());
+    Reward(player, trainer, InDueCourse);
+    Require(player.GetQuestRewardStatus(InDueCourse), "Windblade did not accept the ten-checkpoint training reward");
+    std::cout << "PASS ten actual balloon flags, distinct training credit, saved identity, separate race and Windblade reward\n";
+}
+
 void CheckRingTraining()
 {
     LoadRingTraining();
@@ -331,6 +461,7 @@ void CheckRingTraining()
     uint32 const mountEntry = 58441 + color;
     bool const baseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentRings.Baseline", false);
     bool const speed = sConfigMgr->GetBoolDefault("NativeCloudSerpentRings.SpeedTraining", false);
+    bool const checkpoints = sConfigMgr->GetBoolDefault("NativeCloudSerpentRings.CheckpointTraining", false);
     Map map(MapId, 614, 0, DIFFICULTY_NONE);
     auto& trainer = Trainer(map);
     LootPlayer player(KeepSession(map, "Ring Round-Up rider"), map, 8521, trainer.GetPosition());
@@ -343,6 +474,8 @@ void CheckRingTraining()
         history.insert(Deliveries[color]);
         history.insert(Growing);
     }
+    if (checkpoints)
+        return CheckCheckpointTraining(map, trainer, player, visitor, mountEntry, baseline);
     if (speed)
         return CheckSpeedTraining(map, trainer, player, visitor, mountEntry, baseline);
 
@@ -409,7 +542,7 @@ void CheckRingTraining()
     first->Update(100);
     map.RemoveAllObjectsInRemoveList();
     Require(player.GetQuestObjectiveData(Rings, RingCredit) == 1 && mount->HasAura(FleetWinds), "A genuine crossing did not award native credit and Fleet Winds");
-    CheckSavedCrossing(player);
+    CheckSavedCrossing(player, Rings, RingCredit);
 
     player.ExitVehicle();
     map.RemoveAllObjectsInRemoveList();
@@ -446,5 +579,5 @@ void CheckRingTraining()
 
 int main(int argc, char** argv)
 {
-    return RunBarrensNativeProbe(argc, argv, CheckRingTraining);
+    return RunBarrensNativeProbe(argc, argv, CheckRingTraining, false);
 }

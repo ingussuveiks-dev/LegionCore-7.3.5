@@ -374,7 +374,7 @@ void CheckMarley()
 }
 }
 
-int RunBarrensNativeProbe(int argc, char** argv, void (*check)())
+int RunBarrensNativeProbe(int argc, char** argv, void (*check)(), bool registerBarrensScripts = true)
 {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     SetUnhandledExceptionFilter(CrashTrace);
@@ -383,9 +383,12 @@ int RunBarrensNativeProbe(int argc, char** argv, void (*check)())
     {
         InitializeNative(argc, argv);
         opcodeTable.Initialize();
-        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
-        AddSC_the_barrens();
-        sScriptMgr->SwapScriptContext(true);
+        if (registerBarrensScripts)
+        {
+            sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+            AddSC_the_barrens();
+            sScriptMgr->SwapScriptContext(true);
+        }
         auto login = sConfigMgr->GetStringDefault("LoginDatabaseInfo", "");
         auto chars = sConfigMgr->GetStringDefault("CharacterDatabaseInfo", "");
         Require(login.substr(login.find_last_of(';') + 1) == "fixture_auth" &&

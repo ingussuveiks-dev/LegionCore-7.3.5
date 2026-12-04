@@ -21847,6 +21847,9 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
         if (questid == 40216 && (entry == 97441 || real_entry == 97441))
             continue; // Addie's owner-scoped hunting controller owns all skill counters.
 
+        if (questid == ArboretumSerpent::CheckpointTraining && real_entry == ArboretumSerpent::CheckpointBalloon)
+            continue; // The training objective counts flown flags, while the separate Sky Race retains its native credit.
+
         if (questid == TanaanAriokEscort::QuestId)
         {
             using namespace TanaanAriokEscort;
@@ -25517,9 +25520,11 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
                         status->SavedScriptData = uint32(data);
                     continue;
                 }
-                if (questID == ArboretumSerpent::RingTraining && objectiveIndex == ArboretumSerpent::RingProgressSaveSlot)
+                if ((questID == ArboretumSerpent::RingTraining || questID == ArboretumSerpent::CheckpointTraining) &&
+                    objectiveIndex == ArboretumSerpent::TrainingProgressSaveSlot)
                 {
-                    if (data >= 0 && uint32(data) <= ArboretumSerpent::AllTrainingRings)
+                    uint32 const allowed = questID == ArboretumSerpent::RingTraining ? ArboretumSerpent::AllTrainingRings : ArboretumSerpent::AllTrainingCheckpoints;
+                    if (data >= 0 && uint32(data) <= allowed)
                         status->SavedScriptData = uint32(data);
                     continue;
                 }
@@ -27538,11 +27543,12 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 trans->Append(stmt);
 
                 if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId ||
-                    saveItr->first == SunsongRanch::GinasVote || saveItr->first == ArboretumSerpent::RingTraining)
+                    saveItr->first == SunsongRanch::GinasVote || saveItr->first == ArboretumSerpent::RingTraining ||
+                    saveItr->first == ArboretumSerpent::CheckpointTraining)
                 {
                     static_assert(BlazeOfGlory::HutSaveSlot == TanaanAriokEscort::ProgressSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == SunsongRanch::ScallionBedSaveSlot &&
-                        BlazeOfGlory::HutSaveSlot == ArboretumSerpent::RingProgressSaveSlot, "Scripted progress uses a shared storage slot");
+                        BlazeOfGlory::HutSaveSlot == ArboretumSerpent::TrainingProgressSaveSlot, "Scripted progress uses a shared storage slot");
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_QUESTSTATUS_OBJECTIVES);
                     stmt->setUInt64(0, guid);
                     stmt->setUInt32(1, saveItr->first);

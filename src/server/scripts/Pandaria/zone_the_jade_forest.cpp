@@ -2,11 +2,13 @@
 #include "AreaTriggerAI.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
+#include "Group.h"
 #include "Item.h"
 #include "Map.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "ObjectMgr.h"
+#include "QuestData.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "Spell.h"
@@ -20,6 +22,8 @@ namespace
 using ArboretumSerpent::MapId;
 using ArboretumSerpent::RingTraining;
 using ArboretumSerpent::SpeedTraining;
+using ArboretumSerpent::CheckpointTraining;
+using ArboretumSerpent::CheckpointBalloon;
 using ArboretumSerpent::FlightPennants;
 constexpr uint32 Hatching = 30142;
 constexpr uint32 Growing = 30143;
@@ -46,6 +50,7 @@ constexpr uint32 CloudRingVisual = 110671;
 constexpr uint32 FleetWinds = 110668;
 constexpr uint32 RidingSerpent = 110699;
 constexpr uint32 WindbladeLaunchText = 57213;
+constexpr uint32 CheckpointLaunchText = 57288;
 constexpr uint32 FlightGuide = 58444;
 constexpr uint32 FlightGuideSummon = 110736;
 constexpr uint32 GuideSerpentSummon = 110737;
@@ -135,7 +140,7 @@ TempSummon* MakeSerpentQuestActor(Player& player, Position const& position, uint
     player.BindQuestObject(quest, summon.get());
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spell);
     summon->SetReactState(REACT_PASSIVE);
-    if (quest == RingTraining || quest == SpeedTraining)
+    if (quest == RingTraining || quest == SpeedTraining || quest == CheckpointTraining)
         summon->setActive(true); // The course and the controlled vehicle span offshore grids.
     summon->SetTempSummonType(lifetime ? TEMPSUMMON_TIMED_DESPAWN : TEMPSUMMON_DEAD_DESPAWN);
     summon->InitStats(lifetime);
@@ -177,6 +182,90 @@ bool ReadFlightMarker(uint64 spawn, uint32 entry, Position& site)
     site.Relocate(data->posX, data->posY, data->posZ, data->orientation);
     return true;
 }
+
+bool CreditFlightMarker(Player& player, QuestStatusData& status, uint32 quest, uint32 entry, uint8 index,
+    ObjectGuid source = ObjectGuid::Empty)
+{
+    uint32 const marker = uint32(1) << index;
+    uint32 const before = status.SavedScriptData;
+    if (before & marker)
+        return false;
+
+    int32 const previous = player.GetQuestObjectiveData(quest, entry);
+    status.SavedScriptData |= marker;
+    player.KilledMonsterCredit(entry, source);
+    if (player.GetQuestObjectiveData(quest, entry) > previous)
+        return true;
+    if (player.getQuestStatus(quest) == &status)
+        status.SavedScriptData = before;
+    return false;
+}
+
+struct npc_arboretum_checkpoint_flag : ScriptedAI
+{
+    explicit npc_arboretum_checkpoint_flag(Creature* creature) : ScriptedAI(creature) { }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        auto base = me->GetVehicleBase();
+        auto balloon = base ? base->ToCreature() : nullptr;
+        auto kit = base ? base->GetVehicleKit() : nullptr;
+        if (!balloon || balloon->GetEntry() != CheckpointBalloon || balloon->GetMapId() != MapId ||
+            !balloon->IsAlive() || !kit || kit->GetPassenger(0) != me)
+            return;
+
+        auto const& spawns = ArboretumSerpent::CheckpointSpawns;
+        auto found = std::find(spawns.begin(), spawns.end(), balloon->GetDBTableGUIDLow());
+        if (found == spawns.end())
+            return;
+
+        std::list<Player*> nearby;
+        me->GetPlayerListInGrid(nearby, 12.0f);
+        for (auto player : nearby)
+        {
+            auto status = player->getQuestStatus(CheckpointTraining);
+            auto vehicle = player->GetVehicleBase();
+            auto mount = vehicle ? vehicle->ToCreature() : nullptr;
+            auto seat = vehicle ? vehicle->GetVehicleKit() : nullptr;
+            if (!status || status->Status != QUEST_STATUS_INCOMPLETE || !CanTrain(*player, CheckpointTraining) ||
+                !mount || !mount->IsFlying() || !seat || seat->GetPassenger(0) != player || TrainingOwner(*mount) != player ||
+                !status->ScriptObjects || mount->GetQuestObjectScope().lock() != status->ScriptObjects ||
+                mount->IsQuestObjectExpired() || !mount->InSamePhase(me) || mount->GetExactDist(me) > 6.0f)
+                continue;
+
+            CreditCheckpoint(*player, *status, balloon->GetGUID(), uint8(found - spawns.begin()));
+        }
+    }
+
+private:
+    void CreditCheckpoint(Player& player, QuestStatusData& status, ObjectGuid balloon, uint8 index)
+    {
+        uint32 const bit = uint32(1) << index;
+        if (status.SavedScriptData & bit)
+            return;
+        auto quest = sQuestDataStore->GetQuestTemplate(CheckpointTraining);
+        if (!quest || (player.GetGroup() && player.GetGroup()->isRaidGroup() && !quest->IsAllowedInRaid(player.GetMap()->GetDifficultyID())))
+            return;
+        auto const& objectives = quest->GetObjectives();
+        auto objective = std::find_if(objectives.begin(), objectives.end(), [](QuestObjective const& candidate)
+        {
+            return candidate.Type == QUEST_OBJECTIVE_MONSTER && candidate.ObjectID == CheckpointBalloon;
+        });
+        if (objective == objectives.end())
+            return;
+
+        int32 const count = player.GetQuestObjectiveData(quest, objective->StorageIndex) + 1;
+        if (count > objective->Amount)
+            return;
+        status.SavedScriptData |= bit;
+        player.SetQuestObjectiveData(quest, &*objective, count);
+        player.SendQuestUpdateAddCredit(quest, balloon, *objective, count);
+        if (player.CanCompleteQuest(CheckpointTraining))
+            player.CompleteQuest(CheckpointTraining);
+        else
+            player.SetQuestStatus(CheckpointTraining, QUEST_STATUS_INCOMPLETE);
+    }
+};
 
 struct npc_arboretum_flight_instructor : ScriptedAI
 {
@@ -369,22 +458,8 @@ struct npc_arboretum_training_ring : ScriptedAI
             mount->GetQuestObjectScope().lock() != scope || mount->GetExactDist(me) > 8.0f)
             return;
 
-        if (_quest == RingTraining)
-        {
-            uint32 const segment = uint32(1) << _segment;
-            if (status->SavedScriptData & segment)
-                return;
-            uint32 const before = status->SavedScriptData;
-            int32 const previous = player.GetQuestObjectiveData(RingTraining, CloudRingCredit);
-            status->SavedScriptData |= segment;
-            player.KilledMonsterCredit(CloudRingCredit);
-            if (player.GetQuestObjectiveData(RingTraining, CloudRingCredit) <= previous)
-            {
-                if (player.getQuestStatus(RingTraining) == status)
-                    status->SavedScriptData = before;
-                return;
-            }
-        }
+        if (_quest == RingTraining && !CreditFlightMarker(player, *status, RingTraining, CloudRingCredit, _segment))
+            return;
         player.CastSpell(&player, FleetWinds, true);
         me->DespawnOrUnsummon();
     }
@@ -467,7 +542,7 @@ struct npc_arboretum_training_mount : ScriptedAI
         }
         me->SetCanFly(true);
         owner->CastSpell(owner, RidingSerpent, true);
-        if (_quest == RingTraining && owner->GetQuestStatus(_quest) == QUEST_STATUS_INCOMPLETE)
+        if ((_quest == RingTraining || _quest == CheckpointTraining) && owner->GetQuestStatus(_quest) == QUEST_STATUS_INCOMPLETE)
             MakeRings(*owner);
         else if (_quest == SpeedTraining)
             BeginSpeedLesson(*owner);
@@ -607,7 +682,7 @@ void CallTrainingSerpent(Player& player, Creature& instructor, uint32 quest)
     if (auto mount = MakeTrainingActor(player, arrival, quest, spell))
         if (auto controller = dynamic_cast<npc_arboretum_training_mount*>(mount->AI()))
         {
-            instructor.Talk(WindbladeLaunchText, CHAT_MSG_MONSTER_SAY, 15.0f, &player);
+            instructor.Talk(quest == CheckpointTraining ? CheckpointLaunchText : WindbladeLaunchText, CHAT_MSG_MONSTER_SAY, 15.0f, &player);
             controller->Arrive(quest);
         }
 }
@@ -820,14 +895,18 @@ struct npc_arboretum_windblade : ScriptedAI
     void sQuestAccept(Player* player, Quest const* quest) override
     {
         uint32 const id = quest->GetQuestId();
-        if (id == RingTraining || id == SpeedTraining)
+        if (id == RingTraining || id == SpeedTraining || id == CheckpointTraining)
             CallTrainingSerpent(*player, *me, id);
     }
 
     void sGossipHello(Player* player) override
     {
-        uint32 const lesson = player->GetQuestStatus(SpeedTraining) == QUEST_STATUS_INCOMPLETE ? SpeedTraining : RingTraining;
-        CallTrainingSerpent(*player, *me, lesson);
+        for (uint32 lesson : {CheckpointTraining, SpeedTraining, RingTraining})
+            if (player->GetQuestStatus(lesson) == QUEST_STATUS_INCOMPLETE)
+            {
+                CallTrainingSerpent(*player, *me, lesson);
+                break;
+            }
     }
 
     void sGossipSelect(Player* player, uint32 menu, uint32 option) override
@@ -1064,6 +1143,7 @@ void AddSC_the_jade_forest()
     RegisterCreatureAI(npc_arboretum_hatching_view);
     RegisterCreatureAI(npc_arboretum_windblade);
     RegisterCreatureAI(npc_arboretum_flight_instructor);
+    RegisterCreatureAI(npc_arboretum_checkpoint_flag);
     RegisterCreatureAI(npc_arboretum_training_mount);
     RegisterCreatureAI(npc_arboretum_training_ring);
     RegisterAreaTriggerAI(at_arboretum_training_ring);
