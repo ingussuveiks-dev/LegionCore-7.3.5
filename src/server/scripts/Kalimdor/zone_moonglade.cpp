@@ -28,6 +28,8 @@ npc_omen
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "EventObject.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
@@ -178,8 +180,28 @@ public:
     }
 };
 
+class eventobject_moonglade_dreamway : public EventObjectScript
+{
+public:
+    eventobject_moonglade_dreamway() : EventObjectScript("eventobject_moonglade_dreamway") { }
+
+    bool IsTriggerMeets(Player* player, EventObject* portal) override
+    {
+        if (!player || !portal || portal->GetEntry() != 2609 || portal->GetDBTableGUIDLow() != 410393 ||
+            portal->GetMapId() != 1 || player->GetMap() != portal->GetMap() || player->getClass() != CLASS_DRUID ||
+            !player->IsAlive() || player->HasPendingTeleport() || player->GetVehicle() || player->IsFlying() ||
+            !player->InSamePhase(portal) || player->GetExactDist(portal) > 3.0f || !player->IsWithinLOSInMap(portal) ||
+            !player->GetQuestRewardStatus(40644))
+            return false;
+
+        QuestStatus const journey = player->GetQuestStatus(40645);
+        return journey == QUEST_STATUS_INCOMPLETE || journey == QUEST_STATUS_COMPLETE || journey == QUEST_STATUS_REWARDED;
+    }
+};
+
 void AddSC_moonglade()
 {
     new npc_omen();
     new npc_giant_spotlight();
+    new eventobject_moonglade_dreamway();
 }
