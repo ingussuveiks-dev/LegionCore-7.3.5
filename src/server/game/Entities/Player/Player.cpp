@@ -39994,7 +39994,8 @@ void Player::SendDisplayPlayerChoice(ObjectGuid sender, int32 choiceId)
 
     // These artifact choices offer only eligible, unfinished acquisition routes.
     // Other choice-condition data has not received this content audit.
-    if ((choiceId == 236 || choiceId == 245 || choiceId == 240 || choiceId == 242 || choiceId == 265) && !sConditionMgr->IsObjectMeetToConditions(this,
+    bool const filterArtifactResponses = choiceId == 236 || choiceId == 245 || choiceId == 240 || choiceId == 242 || choiceId == 247 || choiceId == 265;
+    if (filterArtifactResponses && !sConditionMgr->IsObjectMeetToConditions(this,
         sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_PLAYER_CHOICE, choiceId)))
         return;
 
@@ -40024,7 +40025,7 @@ void Player::SendDisplayPlayerChoice(ObjectGuid sender, int32 choiceId)
                 continue;
         }
 
-        if ((choiceId == 236 || choiceId == 245 || choiceId == 240 || choiceId == 242 || choiceId == 265) && !sConditionMgr->IsObjectMeetToConditions(this,
+        if (filterArtifactResponses && !sConditionMgr->IsObjectMeetToConditions(this,
             sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_PLAYER_CHOICE_RESPONS, playerChoiceResponseTemplate.ResponseId)))
             continue;
 
@@ -40114,7 +40115,7 @@ void Player::SendDisplayPlayerChoice(ObjectGuid sender, int32 choiceId)
 
     // A retry or completed collection may have no remaining eligible route.
     // Suppress the empty selection frame for these artifact menus.
-    if ((choiceId == 236 || choiceId == 240 || choiceId == 242 || choiceId == 265) && displayPlayerChoice.Responses.empty())
+    if (filterArtifactResponses && choiceId != 245 && displayPlayerChoice.Responses.empty())
         return;
     SendDirectMessage(displayPlayerChoice.Write());
 }

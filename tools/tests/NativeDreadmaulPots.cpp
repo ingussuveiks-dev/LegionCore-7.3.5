@@ -236,5 +236,5 @@ void CheckPots()
 
 int main(int argc, char** argv)
 {
-    return RunBarrensNativeProbe(argc, argv, CheckPots);
+    return RunBarrensNativeProbe(argc, argv, CheckPots, false);
 }
