@@ -1,6 +1,7 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "GameObjectAI.h"
+#include "DB2Stores.h"
 
 namespace
 {
@@ -8,8 +9,52 @@ constexpr uint32 InfrastructureImprovements = 38599;
 constexpr uint32 TelemetryBeacon = 241443;
 constexpr uint32 PlaceTelemetryBeacon = 183320;
 constexpr uint32 TanaanJungleMap = 1464;
+constexpr uint32 TanaanJungleZone = 6723;
 constexpr uint64 FirstTelemetryBeaconSpawn = 910956;
 constexpr uint32 TelemetryBeaconCount = 5;
+constexpr uint32 PressingTheAttackAlliance = 39574;
+constexpr uint32 PressingTheAttackHorde = 39526;
+constexpr uint32 BonusObjectiveAreaComplete = 96044;
+constexpr std::array<uint32, 7> TanaanAssaultAreas{4232, 4237, 4244, 4252, 4253, 4283, 4295};
+
+class tanaan_assault_daily : public PlayerScript
+{
+public:
+    tanaan_assault_daily() : PlayerScript("tanaan_assault_daily") { }
+
+    void OnQuestReward(Player* player, Quest const* task) override
+    {
+        if (task->Type != QUEST_TYPE_TASK || task->QuestSortID != -403 || player->GetMapId() != TanaanJungleMap ||
+            !player->SatisfyQuestRace(task, false))
+            return;
+
+        auto const site = std::find(TanaanAssaultAreas.begin(), TanaanAssaultAreas.end(), task->AreaGroupID);
+        if (site == TanaanAssaultAreas.end())
+            return;
+
+        uint32 const quest = player->GetTeam() == ALLIANCE ? PressingTheAttackAlliance : PressingTheAttackHorde;
+        auto progress = player->getQuestStatus(quest);
+        if (!progress || progress->Status != QUEST_STATUS_INCOMPLETE || !player->IsActiveQuest(quest))
+            return;
+
+        uint32 zone, area;
+        player->GetZoneAndAreaId(zone, area);
+        auto const areas = sDB2Manager.GetAreasForGroup(*site);
+        if (zone != TanaanJungleZone || std::find(areas.begin(), areas.end(), area) == areas.end())
+            return;
+
+        // The chapter, assault and bonus-task variants share the same physical site.
+        uint32 const bit = 1u << (site - TanaanAssaultAreas.begin());
+        if (progress->SavedScriptData & bit)
+            return;
+
+        int32 const count = player->GetQuestObjectiveData(quest, BonusObjectiveAreaComplete);
+        progress->SavedScriptData |= bit;
+        player->KilledMonsterCredit(BonusObjectiveAreaComplete);
+        if (player->GetQuestObjectiveData(quest, BonusObjectiveAreaComplete) == count && player->getQuestStatus(quest) == progress)
+            progress->SavedScriptData &= ~bit;
+    }
+};
 
 struct go_tanaan_telemetry_beacon : GameObjectAI
 {
@@ -345,6 +390,7 @@ class spell_supreme_doom : public SpellScriptLoader
 void AddSC_wod_tanaan_jungle()
 {
     RegisterGameObjectAI(go_tanaan_telemetry_beacon);
+    new tanaan_assault_daily();
     new boss_kazzak_legion();
     new npc_twisted_reflection();
     new spell_mark_of_kazzak_legion();
