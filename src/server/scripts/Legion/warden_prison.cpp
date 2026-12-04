@@ -22,6 +22,75 @@ constexpr uint32 BreakingOut = WardensBreakingOut::QuestId;
 constexpr uint32 WardensCells = 7873;
 constexpr uint64 PrisonLever = 131125;
 constexpr int32 StartPrisonerRoute = 38672;
+constexpr uint32 RiseOfTheIllidari = 38690;
+constexpr uint32 IllidariWard = 7872;
+constexpr uint32 WardenCell = 244588;
+constexpr uint32 OpenWardenCell = 193119;
+constexpr uint32 FreedIllidari = 96762;
+constexpr std::array<uint64, 8> WardenCells{131064, 131067, 131069, 131081, 131089, 131101, 131105, 131122};
+constexpr std::array<uint32, 8> FreedActors{97614, 97622, 97618, 97616, 97615, 97620, 97617, 97619};
+
+bool CanFreeIllidari(Player const& player, GameObject const& cell)
+{
+    return player.IsInWorld() && player.GetMapId() == WardensPrisonMap && player.GetAreaId() == IllidariWard &&
+        player.getClass() == CLASS_DEMON_HUNTER && (player.IsAlive() || !player.GetCorpse()) &&
+        player.GetQuestStatus(RiseOfTheIllidari) == QUEST_STATUS_INCOMPLETE && player.InSamePhase(&cell);
+}
+
+class spell_warden_prison_open_cell : public SpellScript
+{
+    PrepareSpellScript(spell_warden_prison_open_cell);
+
+    void FreePrisoner(SpellEffIndex effect)
+    {
+        auto target = GetHitUnit();
+        auto opener = target ? target->ToPlayer() : nullptr;
+        if (!opener || opener != GetCaster() || opener->GetMapId() != WardensPrisonMap)
+            return;
+
+        PreventHitDefaultEffect(effect);
+        int32 const receipt = GetEffectValue();
+        if (receipt <= 0 || size_t(receipt) > WardenCells.size())
+            return;
+
+        size_t const index = size_t(receipt - 1);
+        auto cell = opener->GetMap()->GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(WardensPrisonMap, WardenCell, WardenCells[index]));
+        if (!cell || !cell->isSpawned() || !CanFreeIllidari(*opener, *cell) || !opener->IsAlive() ||
+            !opener->IsWithinDistInMap(cell, cell->GetInteractionDistance()) || !opener->IsWithinLOSInMap(cell))
+            return;
+
+        auto credit = [cell, index](Player* player)
+        {
+            if (!player || !CanFreeIllidari(*player, *cell) || !player->IsAtGroupRewardDistance(cell))
+                return;
+
+            auto status = player->getQuestStatus(RiseOfTheIllidari);
+            uint32 const bit = 1u << index;
+            if (!status || (status->SavedScriptData & bit))
+                return;
+
+            int32 const previous = player->GetQuestObjectiveData(RiseOfTheIllidari, FreedIllidari);
+            status->SavedScriptData |= bit;
+            player->KilledMonsterCredit(FreedActors[index]);
+            player->KilledMonsterCredit(FreedIllidari);
+            if (player->GetQuestObjectiveData(RiseOfTheIllidari, FreedIllidari) == previous && player->getQuestStatus(RiseOfTheIllidari) == status)
+                status->SavedScriptData &= ~bit;
+        };
+
+        if (Group* group = opener->GetGroup())
+        {
+            for (GroupReference* member = group->GetFirstMember(); member; member = member->next())
+                credit(member->getSource());
+        }
+        else
+            credit(opener);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warden_prison_open_cell::FreePrisoner, EFFECT_1, SPELL_EFFECT_KILL_CREDIT2);
+    }
+};
 
 class spell_breaking_out_complete : public SpellScript
 {
@@ -185,9 +254,6 @@ class spell_warden_prison_fel_energy : public AuraScript
 };
 }
 
-//245728
-const uint32 q38690[8] = {97614, 97622, 97618, 97616, 97615, 97620, 97617, 97619};
-
 class go_q38690 : public GameObjectScript
 {
 public:
@@ -200,26 +266,23 @@ public:
 
         }
 
-        enum data
+        bool GossipUse(Player* player) override
         {
-            QUEST = 38690,
-        };
-
-        bool GossipHello(Player* player, bool isUse) override
-        {
-            if (!isUse)
+            if (!player || go->GetMapId() != WardensPrisonMap || go->GetEntry() != WardenCell || !go->isSpawned() ||
+                go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+                !CanFreeIllidari(*player, *go) || !player->IsAlive() || !player->canSeeOrDetect(go) ||
+                !player->IsWithinDistInMap(go, go->GetInteractionDistance()) || !player->IsWithinLOSInMap(go))
                 return true;
 
-            for (int32 i = 0; i < sizeof(q38690); ++i)
-            {
-                if (!player->GetReqKillOrCastCurrentCount(QUEST, q38690[i]))
-                {
-                    player->KilledMonsterCredit(q38690[i]);
-                    return true;
-                }
-            }
+            auto cell = std::find(WardenCells.begin(), WardenCells.end(), go->GetDBTableGUIDLow());
+            auto status = player->getQuestStatus(RiseOfTheIllidari);
+            if (cell == WardenCells.end() || !status)
+                return true;
 
-            return false;
+            size_t const index = cell - WardenCells.begin();
+            if (!(status->SavedScriptData & (1u << index)))
+                player->CastCustomSpell(OpenWardenCell, SPELLVALUE_BASE_POINT1, int32(index + 1), player);
+            return true;
         }
     };
 
@@ -1583,6 +1646,7 @@ void AddSC_warden_prison()
 {
     RegisterAuraScript(spell_warden_prison_fel_energy);
     RegisterSpellScript(spell_breaking_out_complete);
+    RegisterSpellScript(spell_warden_prison_open_cell);
     new go_q38690();
     new npc_q38689();
     new spell_q38723();
