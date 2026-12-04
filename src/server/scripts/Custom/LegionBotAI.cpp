@@ -45,6 +45,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerDefines.h"
+#include "PointMovementGenerator.h"
 #include "Spell.h"
 #include "SpellMgr.h"
 #include "World.h"
@@ -599,6 +600,25 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         return nullptr;
     }
 
+    void FaceForBotCast(Player& caster, Unit& target)
+    {
+        if (!caster.GetSession()->IsServerControlledPlayer())
+        {
+            caster.SetFacingToObject(&target);
+            return;
+        }
+
+        auto const& spline = *caster.movespline;
+        if (caster.isMoving() || (!spline.Finalized() && !spline.splineIsFacingOnly))
+            return;
+
+        uint32 const previousSpline = spline.GetId();
+        caster.SetFacingToObject(&target);
+        // A facing-only spline sends the turn to clients without changing position.
+        if (spline.GetId() != previousSpline && spline.splineIsFacingOnly)
+            caster.RemoveUnitMovementFlag(MOVEMENTFLAG_FORWARD);
+    }
+
     // Cast normally so resource costs, range, the GCD and spell cooldowns apply.
     bool BotCast(Player* bot, Unit* target, uint32 spellId, uint32 minCooldown = 1500)
     {
@@ -650,7 +670,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         }
 
         if (target != bot)
-            bot->SetFacingToObject(target);
+            FaceForBotCast(*bot, *target);
 
         SpellCastResult const result = bot->CastSpell(target, spellInfo, false);
         if (result != SPELL_CAST_OK)
@@ -905,7 +925,7 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
             if (target != healer && healer->GetDistance(target) <= 15.0f &&
                 CountInjuredAllies(owner, botGuids, healer, 15.0f) >= 3)
             {
-                healer->SetFacingToObject(target);
+                FaceForBotCast(*healer, *target);
                 if (BotCast(healer, healer, 85222)) // Light of Dawn, frontal cone
                     return;
             }
@@ -1064,11 +1084,32 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
 
 
     constexpr float HealRange = 40.0f;
+    constexpr float HealerFollowDistance = 30.0f;
+    constexpr uint32 LegionBotFormationPoint = 0x4C424F54;
     constexpr float MaxHealingWalk = 45.0f;
 
     bool CanReachHeal(Player const& healer, Unit const& target)
     {
         return &healer == &target || (healer.IsWithinDistInMap(&target, HealRange) && healer.IsWithinLOSInMap(&target));
+    }
+
+    bool StopBotPursuit(Player& bot)
+    {
+        MotionMaster* motion = bot.GetMotionMaster();
+        if (motion->GetMotionSlot(MOTION_SLOT_CONTROLLED) || bot.HasUnitState(UNIT_STATE_LOST_CONTROL) ||
+            bot.IsFalling() || bot.IsFlying() || bot.GetTransport() || bot.GetVehicle())
+            return false;
+
+        if (motion->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
+        {
+            auto const* point = dynamic_cast<PointMovementGenerator<Player> const*>(motion->GetMotionSlot(MOTION_SLOT_ACTIVE));
+            if (!point || point->GetMovementId() != LegionBotFormationPoint)
+                return false;
+        }
+
+        bot.StopMoving();
+        motion->MovementExpired();
+        return true;
     }
 
     // Keep tank priority, while allowing a reachable ally to be treated if the first choice is blocked.
@@ -2458,7 +2499,16 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
 
         float dist = bot->GetDistance(player);
         float zDiff = fabs(bot->GetPositionZ() - player->GetPositionZ());
-        bool const canUseFormation = !settings.holdPosition && !healTarget && !blockedHealTarget &&
+        float const preferredRange = LegionBotRotation::PreferredRange(bot->GetSpecializationId());
+        bool const casting = bot->IsNonMeleeSpellCast(false, false, true);
+        bool const holdToHeal = role == LB_ROLE_HEALER && (healTarget || blockedHealTarget || casting);
+        bool const healerNearCombat = role == LB_ROLE_HEALER && (player->isInCombat() || bot->isInCombat()) &&
+            dist <= HealerFollowDistance && CanReachHeal(*bot, *player);
+        bool const holdForCast = (role == LB_ROLE_HEALER || preferredRange > 0.0f) && casting;
+        if ((holdToHeal || holdForCast || (healerNearCombat && !bot->getVictim())) && StopBotPursuit(*bot))
+            TraceActorAction(bot, "cast_position", 0, healTarget, 0, holdToHeal ? "heal_hold" : "formation_hold", 1000);
+
+        bool const canUseFormation = !settings.holdPosition && !holdToHeal && !healerNearCombat && !holdForCast &&
             (role != LB_ROLE_HEALER || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE);
 
         // If we're really far away or on a different floor/level, snap to the formation slot
@@ -2477,7 +2527,7 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
                 Position formPos = GetFormationPosition(player, role, slot, roleIndex);
                 float const slotDist = bot->GetDistance(formPos.m_positionX, formPos.m_positionY, formPos.m_positionZ);
                 if (slotDist > 2.5f && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
-                    bot->GetMotionMaster()->MovePoint(0, formPos.m_positionX, formPos.m_positionY, formPos.m_positionZ, false);
+                    bot->GetMotionMaster()->MovePoint(LegionBotFormationPoint, formPos, false);
             }
         }
 
@@ -2555,14 +2605,7 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
                 continue;
 
             if ((healTarget || blockedHealTarget) && bot->getVictim())
-            {
                 bot->AttackStop();
-                if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
-                {
-                    bot->StopMoving();
-                    bot->GetMotionMaster()->MovementExpired();
-                }
-            }
 
             if (bot->GetPowerPct(POWER_MANA) > 5.0f)
             {
@@ -2700,17 +2743,25 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
             if (nowMs - engageAt < LB_ENGAGE_DELAY_MS)
                 continue;
 
-            float const range = LegionBotRotation::PreferredRange(bot->GetSpecializationId());
-            if (bot->getVictim() != target)
+            bool const targetChanged = bot->getVictim() != target;
+            if (targetChanged)
             {
                 TraceActorAction(bot, "target_acquire", 0, target, int32(settings.assistMode),
                     target == periodicTarget ? "owner_periodic_damage" : "defensive");
-                bot->Attack(target, range == 0.0f);
-                bot->GetMotionMaster()->MoveChase(target, range);
+                bot->Attack(target, preferredRange == 0.0f);
             }
 
-            if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
-                bot->GetMotionMaster()->MoveChase(target, range);
+            bool const chasing = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE;
+            float const castRange = chasing ? preferredRange : preferredRange + 4.0f;
+            bool const holdAtRange = preferredRange > 0.0f && (casting ||
+                (bot->IsWithinDistInMap(target, castRange) && bot->IsWithinLOSInMap(target)));
+            if (holdAtRange)
+            {
+                if (StopBotPursuit(*bot))
+                    TraceActorAction(bot, "cast_position", 0, target, 0, "ranged_hold", 1000);
+            }
+            else if (!holdForCast && (targetChanged || !chasing))
+                bot->GetMotionMaster()->MoveChase(target, preferredRange);
 
             if (!TryInterrupt(bot, target))
                 CastClassAbilities(bot, target, (role != LB_ROLE_HEALER) || healerCanDps);
@@ -3168,7 +3219,7 @@ namespace
         }
 
         if (action.self)
-            bot.SetFacingToObject(&target);
+            FaceForBotCast(bot, target);
         return BotCast(&bot, action.self ? &bot : &target, action.spell);
     }
 

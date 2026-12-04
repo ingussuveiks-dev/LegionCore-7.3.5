@@ -31,6 +31,7 @@ class PointMovementGenerator : public MovementGeneratorMedium<T, PointMovementGe
         explicit PointMovementGenerator(uint32 id, float x, float y, float z, bool generatePath, float speed = 0.0f, Unit const* faceTarget = nullptr, Movement::SpellEffectExtraData const* spellEffectExtraData = nullptr) : _movementId(id), _destination(x, y, z), _speed(speed), _faceTarget(faceTarget), _spellEffectExtra(spellEffectExtraData), _generatePath(generatePath), _recalculateSpeed(false), _interrupt(false) { }
 
         MovementGeneratorType GetMovementGeneratorType() const override { return POINT_MOTION_TYPE; }
+        uint32 GetMovementId() const { return _movementId; }
 
         void DoInitialize(T&);
         void DoFinalize(T&);
