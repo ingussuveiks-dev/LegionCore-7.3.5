@@ -1,5 +1,66 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "GameObjectAI.h"
+
+namespace
+{
+constexpr uint32 InfrastructureImprovements = 38599;
+constexpr uint32 TelemetryBeacon = 241443;
+constexpr uint32 PlaceTelemetryBeacon = 183320;
+constexpr uint32 TanaanJungleMap = 1464;
+constexpr uint64 FirstTelemetryBeaconSpawn = 910956;
+constexpr uint32 TelemetryBeaconCount = 5;
+
+struct go_tanaan_telemetry_beacon : GameObjectAI
+{
+    explicit go_tanaan_telemetry_beacon(GameObject* beacon) : GameObjectAI(beacon) { }
+
+    bool CanBeVisibleFor(WorldObject const* seer) const override
+    {
+        auto player = seer ? seer->ToPlayer() : nullptr;
+        return PositionBit() && player && player->GetTeam() == HORDE &&
+            player->GetQuestStatus(InfrastructureImprovements) == QUEST_STATUS_INCOMPLETE;
+    }
+
+    bool GossipUse(Player* player) override
+    {
+        uint32 const bit = PositionBit();
+        if (!bit || !player || player->GetTeam() != HORDE || !player->IsAlive() || player->IsSpectator() ||
+            player->HasPendingTeleport() || !go->isSpawned() || !player->canSeeOrDetect(go) ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !go->IsWithinLOSInMap(player))
+            return true;
+
+        auto progress = player->getQuestStatus(InfrastructureImprovements);
+        if (!progress || progress->Status != QUEST_STATUS_INCOMPLETE || (progress->SavedScriptData & bit))
+            return true;
+
+        // The native goober casts this spell for the placing animation and companion creature credit.
+        // The five physical beacons are counted separately in the accepted quest's saved progress.
+        if (go->CastSpell(player, PlaceTelemetryBeacon) != SPELL_CAST_OK)
+            return true;
+
+        uint32 const previous = progress->SavedScriptData;
+        int32 const count = player->GetQuestObjectiveData(InfrastructureImprovements, TelemetryBeacon);
+        progress->SavedScriptData |= bit;
+        player->KillCreditGO(TelemetryBeacon, go->GetGUID());
+        if (player->GetQuestObjectiveData(InfrastructureImprovements, TelemetryBeacon) == count &&
+            player->getQuestStatus(InfrastructureImprovements) == progress)
+            progress->SavedScriptData = previous;
+
+        return true;
+    }
+
+private:
+    uint32 PositionBit() const
+    {
+        uint64 const spawn = go->GetDBTableGUIDLow();
+        if (go->GetMapId() != TanaanJungleMap || go->GetEntry() != TelemetryBeacon ||
+            spawn < FirstTelemetryBeaconSpawn || spawn >= FirstTelemetryBeaconSpawn + TelemetryBeaconCount)
+            return 0;
+        return 1u << (spawn - FirstTelemetryBeaconSpawn);
+    }
+};
+}
 
 enum eSpells
 {
@@ -283,6 +344,7 @@ class spell_supreme_doom : public SpellScriptLoader
 
 void AddSC_wod_tanaan_jungle()
 {
+    RegisterGameObjectAI(go_tanaan_telemetry_beacon);
     new boss_kazzak_legion();
     new npc_twisted_reflection();
     new spell_mark_of_kazzak_legion();
