@@ -25,6 +25,7 @@
 #include "VashjirBattlemaiden.h"
 #include "WardensBreakingOut.h"
 #include "OurLastHope.h"
+#include "TanithriaTailoring.h"
 #include "DominationPointSiege.h"
 #include "DreadmaulPots.h"
 #include "BronzebeardFlight.h"
@@ -19342,6 +19343,9 @@ bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const&
 
 bool Player::CanCompleteQuest(uint32 quest_id)
 {
+    if (quest_id == TanithriaTailoring::QuestId && !HasItemCount(TanithriaTailoring::Robe))
+        return false;
+
     if (quest_id == OurLastHope::QuestId && !HasEquippedPrisonGlaives(*this))
         return false;
 
@@ -19426,6 +19430,18 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == TanithriaTailoring::QuestId && !HasItemCount(TanithriaTailoring::Robe))
+    {
+        if (GetQuestStatus(TanithriaTailoring::QuestId) == QUEST_STATUS_COMPLETE)
+        {
+            for (QuestObjective const& objective : quest->GetObjectives())
+                if (objective.ObjectID == TanithriaTailoring::CraftingCredit)
+                    SetQuestObjectiveData(quest, &objective, 0);
+            IncompleteQuest(TanithriaTailoring::QuestId);
+        }
+        return false;
+    }
+
     if (quest->GetQuestId() == OurLastHope::QuestId && !HasEquippedPrisonGlaives(*this))
     {
         if (GetMapId() == OurLastHope::MapId && GetQuestStatus(OurLastHope::QuestId) == QUEST_STATUS_COMPLETE)

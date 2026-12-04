@@ -70,6 +70,7 @@
 #include "PerfumedGuardAnalysis.h"
 #include "GameEventMgr.h"
 #include "TemporarySummon.h"
+#include "TanithriaTailoring.h"
 #include "TradeData.h"
 #include "Unit.h"
 #include "UpdateData.h"
@@ -9355,6 +9356,11 @@ SpellCastResult Spell::CheckItems()
         Trinity::GameObjectFocusCheck go_check(m_caster, m_spellInfo->CastingReq.RequiresSpellFocus);
         auto matchesFocus = [&](GameObject* object)
         {
+            if (m_spellInfo->Id == TanithriaTailoring::Recipe)
+            {
+                Player* player = m_caster->ToPlayer();
+                return player && TanithriaTailoring::CanPractice(*player) && TanithriaTailoring::IsUsableTable(*object, *player);
+            }
             return go_check(object) && (m_spellInfo->Id != DarkmoonBanner::Plant || DarkmoonBanner::IsPlantingSpot(*object)) &&
                 (m_spellInfo->Id != BlackrockWeaponBreak::Spell ||
                     (object->isSpawned() && BlackrockWeaponBreak::IsAnvil(*object) && m_caster->IsWithinLOSInMap(object)));
@@ -9366,7 +9372,8 @@ SpellCastResult Spell::CheckItems()
 
         if (!ok)
         {
-            if (m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell)
+            if (m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell ||
+                m_spellInfo->Id == TanithriaTailoring::Recipe)
                 return SPELL_FAILED_REQUIRES_SPELL_FOCUS;
 
             if (SpellTargetPosition const* st = sSpellMgr->GetSpellTargetPosition(m_spellInfo->Id))

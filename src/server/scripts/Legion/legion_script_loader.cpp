@@ -3,6 +3,7 @@ void AddSC_azsuna_scythe();
 void AddSC_faronaar_chain();
 void AddSC_azurewing_repose();
 void AddSC_narthalas_academy();
+void AddSC_tanithria_tailoring();
 void AddSC_azsuna_rescue();
 void AddSC_eye_of_azshara_quests();
 void AddSC_broken_shore();
@@ -272,6 +273,7 @@ void AddLegionScripts()
     AddSC_faronaar_chain();
     AddSC_azurewing_repose();
     AddSC_narthalas_academy();
+    AddSC_tanithria_tailoring();
     AddSC_azsuna_rescue();
     AddSC_eye_of_azshara_quests();
     AddSC_broken_shore();

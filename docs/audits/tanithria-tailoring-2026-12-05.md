@@ -1,0 +1,17 @@
+# This Should Be Simple... Right? (38945)
+
+Tanithria (93542) iepriekš deva ieskaiti 94349 jau kvesta pieņemšanas brīdī. Četras materiālu lādes palika aizslēgtas, jo darba kvestam trūka priekšmetu mērķu. Legion 7.3.5 burvestība 186738 izmanto 20 Silkweave, vienu Thread, vienu Purple Dye un vienu Red Dye, lai uzšūtu Handcrafted Silkweave Robe (127294). [Kvesta gaita un materiāli](https://warcraft.wiki.gg/wiki/This_Should_Be_Simple..._Right%3F) [Burvestības atsauce](https://www.wowhead.com/ptr/spell%3D186738/handcrafted-silkweave-robe)
+
+Migrācija saglabā izvietojumus 136222, 136224, 110436 un 110434 un atjauno četrus izejmateriālu mērķus. Vēsturiskajā TDB ierakstā sarkanās krāsas mērķim lietots numurs 278885, kas darba datubāzē jau glabā šūšanas ieskaiti. Tās numurs paliek spēlētāju saglabātajos datos, tāpēc sarkanās krāsas mērķis izmanto brīvo 293793. Recepte ir uz laiku pieejama pie sākotnējā Tanithria galda (242640, izvietojums 110441) aktīvā kvesta drēbniekam. Ieskaite seko faktiskai tērpa ievietošanai somā. Atlīdzības pārbaude atgriež vecu priekšlaicīgi pabeigtu kvestu nepabeigtā stāvoklī, ja tērps nav saņemts. Pastāvīgi iemācītai receptei pieejamība saglabājas.
+
+Atlīdzības burvestība 186017 iemāca 185919 un 185920. Tās trešā efekta atsauci uz 186740 neizdevās sasaistīt ar derīgu burvestību atbilstošajā DB2, vietējā vēsturiskajā datubāzē vai repo vēsturē. Šis efekts tiek izlaists, kamēr atbilstošās burvestības nav, un abas derīgās mācīšanas darbības izpildās.
+
+## Servera un izvietošanas pārbaudes
+
+- `Test-QuestObjectLootNative.ps1 -TanithriaTailoring` ar īsto NPC, sākotnējo lāžu slēdzenēm un galdu pārbaudīja abu frakciju spēlētājus. Pārbaudīti visi četri daudzumi, nepieejama recepte pirms kvesta un prom no galda, pilnas somas bez ieskaites un bez materiālu patēriņa, vecas ieskaites atgūšana, viens uzšūts tērps, abas iemācītās receptes un nākamā kvesta 38946 pieņemšana. Kontrolmēģinājums ar veco SmartAI rindu abām frakcijām atkārtoja ieskaiti pie pieņemšanas bez tērpa. Gala mēģinājumos nebija avāriju, jaunu `DBErrors.log` ierakstu vai citu neizskaidrotu brīdinājumu vai kļūdu.
+- Migrācija piemērota divreiz izolētajā datubāzē. Darba MySQL reģistrēja `2026_12_05_01_tanithria_intro_crafting.sql` kā `RELEASED` ar SHA-1 `3F4A26D32AE44D5BEEC8E6F1DDE41D2F51073B6F`. Pēc ielādes pārbaudīti mērķi, atlikušie Tanithria skripta notikumi un abas burvestību sasaistes. Gala saistē izmantoti `game:Player.obj`, `game:Spell.obj` un `scripts:tanithria_tailoring.obj`. Darba `worldserver.exe` SHA-256 ir `39E1A60997E689E2DA27B62C6E7EA6822214D509E1B50A04747F91297D127EEB`.
+- Darba `worldserver` ar PID 3068 sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, kļūdām, brīdinājumiem vai `DBErrors.log` ierakstiem. Izolētā MariaDB ar PID 22336 korekti aizvērās ar kodu 0. Iepriekšējie jauktie darba žurnāli saglabāti.
+
+Arhīvā `fixed/2026-12-05-tanithria-tailoring/` saglabāti 202 diagnostikas faili. Arhīva manifesta SHA-256 ir `A5BBDFDCF20C8EBC5FB3724081ABD5E635916E7C2EF9683951A5100C64656D03`. Izdzēsti 17 aizstātās būves faili ar 1 884 578 023 baitiem. Dzēšanas manifesta SHA-256 ir `99FB78644B87CD3B8AD08B03EFAA6CDACAF40511C575CC748ABBEE4B71E9AFC3`. Jaunākā atkopšanas kopija ir `continuation/tanithria-tailoring-rollback`. Pēc tīrīšanas darba izpildfailu un konfigurācijas kontrolsummas sakrita un avāriju mape bija tukša.
+
+Spēles klientā vēl jāpārbauda lāžu un galda izgaismojums, profesijas saskarne, atlīdzības attēlojums un faktiskā atkārtotā pieslēgšanās.
