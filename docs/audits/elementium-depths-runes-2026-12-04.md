@@ -1,0 +1,9 @@
+# Rune Ruination
+
+27744 Zemes rūnas aktoram 46671 bija sākotnējais kvesta piedāvājums, taču pieņemšana neradīja Zemes rūnas ieskaiti. Tā rodas pēc faktiskas pieņemšanas pie aktora un dzimtās 86957 burvestības pie sākotnējā simbola 206315. Spēlētājs ar agrāk pieņemtu kvestu un nulles ieskaiti var vēlreiz izpētīt to pašu rūnu. Ieskaiti saņem konkrētais spēlētājs, un atkārtota apskate skaitītāju nemaina.
+
+Ūdens, Gaisa un Uguns rūnas saglabā savu sākotnējo novietojumu un parasto objektu lietošanas ceļu. Atsaucē uz 7.3.5 neesošo 86947 aizstāta ar attiecīgajām dzimtajām burvestībām 86955, 86946 un 86945. Atjaunota paredzētā sekundes atiestate, jo vecā vērtība milisekundēs noapaļojās līdz nullei un iedarbināja vispārīgo 60 sekunžu gaidīšanu. Lai saņemtu ieskaiti, spēlētājam jābūt pie attiecīgās redzamās rūnas un ar aktīvu kvestu.
+
+Serverī izmantotas īstās NPC un objektu pakas. Pārbaudīta abu frakciju brauciena priekšnosacījumu ievērošana, Zemes rūna pēc pieņemšanas un atkopšana no veca kvesta žurnāla, noraidīta lietošana no citas alas daļas, divi secīgi dalībnieki pie visām trim rūnām un parastā Goldmine atlīdzība abām frakcijām. Divas migrācijas palaišanas izolētos datos deva vienādu rezultātu. 2015. gada ierakstā pārskatīta visa secība ar trīs sekunžu kadru intervālu un Zemes rūnas pieņemšana ik pēc sekundes. 7.3.5 klienta vizuālais un skaņas rezultāts vēl jāpārbauda. [Rune Ruination spēles ieraksts](https://www.youtube.com/watch?v=6YNS2CvxyZ8)
+
+`Test-QuestObjectLootNative.ps1 -ElementiumDepthsRunes` gala pārbaude sasaistīta ar izvietotās būves skriptu bibliotēku. Darba migrācija 48 ir `RELEASED` ar SHA-1 `6A926F06CFA557352206D94326926665FE2C9020`. Pēc starta darba dati uzrādīja pareizās trīs burvestības un vienas sekundes atiestati. [Izvietošana un tīrīšana](level-80-90-quests-2026-12-03.md)

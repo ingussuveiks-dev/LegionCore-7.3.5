@@ -267,6 +267,7 @@ void AddSC_zone_vashjir();
 void AddSC_twilight_citadel_escort();
 void AddSC_twilight_shores();
 void AddSC_elementium_depths_goldmine();
+void AddSC_elementium_depths_runes();
 void AddSC_wetlands();
 
 // The name of this function should match:
@@ -526,5 +527,6 @@ void AddEasternKingdomsScripts()
     AddSC_twilight_citadel_escort();
     AddSC_twilight_shores();
     AddSC_elementium_depths_goldmine();
+    AddSC_elementium_depths_runes();
     AddSC_wetlands();
 }
