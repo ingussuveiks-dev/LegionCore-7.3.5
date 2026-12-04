@@ -4,4 +4,6 @@ The public entrance at Black Rook Hold has one nearby portal visual, spawn 59952
 
 The first migration restored the base phase for that specific spawn on map 1220 in area 7659. The world updater recorded it as `RELEASED`. The user subsequently walked into Black Rook Hold Heroic and confirmed that the entry worked while the violet visual remained absent.
 
-Spawn 59952 was also registered to event 108, Star Hunter Watch Point (Alliance). At the time of the report the event was outside its six-hour active interval. The spawn loader only adds an event-owned object to the world grid while its event is active. The follow-up migration removes this exact registration from the entrance visual. The live predicate matched one registration out of 61 for this event. The follow-up updater application and rendering check are pending.
+Spawn 59952 was also registered to event 108, Star Hunter Watch Point (Alliance). At the time of the report the event was outside its six-hour active interval. The spawn loader only adds an event-owned object to the world grid while its event is active. The follow-up migration removes this exact registration from the entrance visual. The live predicate matched one registration out of 61 for this event.
+
+The world updater subsequently recorded the follow-up migration as `RELEASED`. The live entrance row remained in the base phase and had zero event registrations. Client rendering remains pending.
