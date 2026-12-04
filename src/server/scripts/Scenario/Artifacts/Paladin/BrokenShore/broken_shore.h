@@ -17,6 +17,7 @@ enum Data
 
     DATA_TRASH_FIGHT,
     DATA_KILL_TRASH,
+    DATA_HORN_READY,
 };
 
 enum eCreatures

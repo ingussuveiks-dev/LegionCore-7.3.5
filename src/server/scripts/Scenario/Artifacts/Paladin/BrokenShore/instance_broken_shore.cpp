@@ -5,6 +5,7 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "broken_shore.h"
+#include "ashbringer_opening.h"
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include "ObjectAccessor.h"
@@ -42,6 +43,10 @@ public:
         GuidSet DoorGUIDconteiner;
         ObjectGuid tyrosusGUID;
         uint8 alliesFight;
+        GuidSet openingCrusaders;
+        GuidSet openingDemons;
+        ObjectGuid openingZerus;
+        uint32 openingUpdateTimer = 0;
         std::unique_ptr<RagnvaldSecondBattle::State> ragnvaldSecondBattle;
 
         void MalgalorDeath(Creature* creature, Unit* killer)
@@ -64,6 +69,16 @@ public:
 
         void OnCreatureCreate(Creature* creature) override
         {
+            uint32 const spawn = creature->GetDBTableGUIDLow();
+            // The formation crosses the area 7796/7797 boundary. Its spawn IDs
+            // distinguish it from the reuse of these templates later in the cave.
+            if ((spawn >= 366281 && spawn <= 366284) || (spawn >= 366287 && spawn <= 366295))
+                openingCrusaders.insert(creature->GetGUID());
+            if (spawn == 366285 && creature->GetEntry() == NPC_JAILER_ZERUS)
+                openingZerus = creature->GetGUID();
+            if (AshbringerOpening::IsOpeningDemon(*creature))
+                openingDemons.insert(creature->GetGUID());
+
             warriorTransition.Observe(creature);
             warriorOpening.Observe(creature);
             warriorRitual.Observe(creature);
@@ -91,6 +106,8 @@ public:
 
         void OnCreatureRemove(Creature* creature) override
         {
+            openingCrusaders.erase(creature->GetGUID());
+            openingDemons.erase(creature->GetGUID());
             switch (creature->GetEntry())
             {
                 case NPC_ARGENT_PHALANX_1:
@@ -134,6 +151,20 @@ public:
             {
                 case DATA_TRASH_FIGHT:
                     alliesFight = data;
+                    if (Creature* zerus = instance->GetCreature(openingZerus))
+                        if (AshbringerOpening::GetScenario(*zerus))
+                        {
+                            for (ObjectGuid const& guid : openingDemons)
+                                if (Creature* demon = instance->GetCreature(guid))
+                                    if (demon->IsAlive())
+                                    {
+                                        demon->RemoveFlag(UNIT_FIELD_FLAGS, AshbringerOpening::BattleImmunities);
+                                        demon->SetReactState(REACT_AGGRESSIVE);
+                                    }
+                            zerus->AI()->DoAction(true);
+                            EngageOpeningDemons();
+                            break;
+                        }
                     if (!trashGUIDconteiner.empty())
                         for (auto trash : trashGUIDconteiner)
                         {
@@ -153,6 +184,13 @@ public:
                     break;
                 case DATA_KILL_TRASH:
                 {
+                    // The infernals take out the whole formation, including the
+                    // crusaders just outside area 7797. Maxwell survives.
+                    for (ObjectGuid const& guid : openingCrusaders)
+                        if (guid != tyrosusGUID)
+                            if (Creature* crusader = instance->GetCreature(guid))
+                                if (crusader->IsAlive())
+                                    crusader->Kill(crusader);
                     if (!trashGUIDconteiner.empty())
                         for (std::list<Creature*>::iterator itr = trashGUIDconteiner.begin(); itr != trashGUIDconteiner.end(); ++itr)
                         {
@@ -176,6 +214,8 @@ public:
             {
                 case DATA_TRASH_FIGHT:
                     return alliesFight;
+                case DATA_HORN_READY:
+                    return !openingDemons.empty() && instance->GetCreature(openingZerus) != nullptr;
                 default:
                     return 0;
             }
@@ -258,7 +298,77 @@ public:
             if (type == WarriorRitual::SecondBattleData) ragnvaldSecondBattle->Begin(warriorRitual, value);
         }
 
-        void Update(uint32 diff) override { warriorOpening.Update(diff); warriorTransition.Update(diff); warriorFirstWave.Update(diff); warriorRitual.Update(diff); ragnvaldSecondBattle->Update(); }
+        void OnPlayerLeave(Player* player) override
+        {
+            player->RemoveAura(AshbringerOpening::HornAura);
+        }
+
+        void EngageOpeningDemons()
+        {
+            for (ObjectGuid const& guid : openingCrusaders)
+            {
+                Creature* crusader = instance->GetCreature(guid);
+                if (!crusader || !crusader->IsAlive() || crusader->getVictim())
+                    continue;
+
+                Creature* target = nullptr;
+                float nearest = 100.0f;
+                for (ObjectGuid const& enemy : openingDemons)
+                    if (Creature* demon = instance->GetCreature(enemy))
+                        if (demon->IsAlive() && crusader->IsValidAttackTarget(demon))
+                        {
+                            float const distance = crusader->GetDistance(demon);
+                            if (distance < nearest)
+                            {
+                                target = demon;
+                                nearest = distance;
+                            }
+                        }
+
+                if (target)
+                    crusader->AI()->AttackStart(target);
+            }
+        }
+
+        void UpdateAshbringerOpening(uint32 diff)
+        {
+            if (openingUpdateTimer > diff)
+            {
+                openingUpdateTimer -= diff;
+                return;
+            }
+            openingUpdateTimer = 1000;
+
+            Creature* maxwell = instance->GetCreature(tyrosusGUID);
+            Scenario* scenario = maxwell ? AshbringerOpening::GetScenario(*maxwell) : nullptr;
+            if (!scenario)
+                return;
+
+            bool const canOffer = scenario->GetCurrentStep() == DATA_STAGE_1 && GetData(DATA_HORN_READY);
+            instance->ApplyOnEveryPlayer([&](Player* player)
+            {
+                if (canOffer && AshbringerOpening::CanUseHorn(*player, maxwell))
+                {
+                    if (!player->HasAura(AshbringerOpening::HornAura))
+                        maxwell->AddAura(AshbringerOpening::HornAura, player);
+                }
+                else
+                    player->RemoveAura(AshbringerOpening::HornAura);
+            });
+
+            if (scenario->GetCurrentStep() == DATA_STAGE_2 && alliesFight == IN_PROGRESS)
+                EngageOpeningDemons();
+        }
+
+        void Update(uint32 diff) override
+        {
+            UpdateAshbringerOpening(diff);
+            warriorOpening.Update(diff);
+            warriorTransition.Update(diff);
+            warriorFirstWave.Update(diff);
+            warriorRitual.Update(diff);
+            ragnvaldSecondBattle->Update();
+        }
     };
 };
 

@@ -8,6 +8,7 @@
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include "broken_shore.h"
+#include "ashbringer_opening.h"
 
 //Phases: 5171 5940 5942 6181
 
@@ -89,10 +90,8 @@ public:
         {
             if (me->GetEntry() == NPC_LORD_MAXWELL_TYROSUS)
             {
-                if (instance->getScenarionStep() == DATA_STAGE_1)
-                {
-                    instance->DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, 46018); //Step 2
-                }
+                if (!AshbringerOpening::GetScenario(*me) && instance->getScenarionStep() == DATA_STAGE_1)
+                    instance->DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, AshbringerOpening::HornEvent);
 
                 me->CallForHelp(50.0f);
 
@@ -523,6 +522,14 @@ public:
 
         void IsSummonedBy(Unit* summoner) override
         {
+            if (AshbringerOpening::IsOpeningDemon(*me))
+                if (Scenario* scenario = AshbringerOpening::GetScenario(*me))
+                    if (scenario->GetCurrentStep() == DATA_STAGE_1)
+                    {
+                        me->SetReactState(REACT_PASSIVE);
+                        me->SetFlag(UNIT_FIELD_FLAGS, AshbringerOpening::BattleImmunities);
+                    }
+
             if (me->GetEntry() == NPC_BURNING_CRUSHER)
             {
                 DoCast(me, SPELL_INFERNAL_SPAWN, true);
@@ -549,14 +556,15 @@ public:
             if (me->GetEntry() == NPC_DARK_INQUISITOR)
                 return;
 
+            if (AshbringerOpening::GetScenario(*me))
+                return; // The completed horn cast starts the charge and signals Zerus.
+
             if (instance->getScenarionStep() == DATA_STAGE_1)
             {
-                instance->DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, 46018); //Step 2
-            if (Unit* owner = me->GetAnyOwner())
-                if (Creature* summoner = owner->ToCreature())
-                    summoner->AI()->DoAction(true);
-
-                //me->CallForHelp(50.0f);
+                instance->DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, AshbringerOpening::HornEvent);
+                if (Unit* owner = me->GetAnyOwner())
+                    if (Creature* summoner = owner->ToCreature())
+                        summoner->AI()->DoAction(true);
             }
             if (instance->GetData(DATA_TRASH_FIGHT) != IN_PROGRESS)
                 instance->SetData(DATA_TRASH_FIGHT, IN_PROGRESS);
@@ -1363,6 +1371,46 @@ class spell_bs_dominate_mind : public SpellScriptLoader
         }
 };
 
+class spell_ashbringer_argent_war_horn : public SpellScript
+{
+    PrepareSpellScript(spell_ashbringer_argent_war_horn);
+
+    InstanceScript* GetReadyBattle()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (!player || !player->HasAura(AshbringerOpening::HornAura))
+            return nullptr;
+
+        Scenario* scenario = AshbringerOpening::GetScenario(*player);
+        InstanceScript* instance = player->GetInstanceScript();
+        if (!scenario || scenario->GetCurrentStep() != DATA_STAGE_1 || !instance ||
+            instance->GetData(DATA_TRASH_FIGHT) == IN_PROGRESS || !instance->GetData(DATA_HORN_READY))
+            return nullptr;
+
+        Creature const* maxwell = player->GetMap()->GetCreature(instance->GetGuidData(NPC_LORD_MAXWELL_TYROSUS));
+        return AshbringerOpening::CanUseHorn(*player, maxwell) ? instance : nullptr;
+    }
+
+    SpellCastResult CheckCast()
+    {
+        return GetReadyBattle() ? SPELL_CAST_OK : SPELL_FAILED_NOT_HERE;
+    }
+
+    void SoundCharge(SpellEffIndex effectIndex)
+    {
+        if (InstanceScript* instance = GetReadyBattle())
+            instance->SetData(DATA_TRASH_FIGHT, IN_PROGRESS);
+        else
+            PreventHitDefaultEffect(effectIndex);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ashbringer_argent_war_horn::CheckCast);
+        OnEffectHit += SpellEffectFn(spell_ashbringer_argent_war_horn::SoundCharge, EFFECT_0, SPELL_EFFECT_SEND_EVENT);
+    }
+};
+
 void AddSC_paladin_broken_shore()
 {
     new npc_bs_lord_maxwell_tyrosus();
@@ -1379,4 +1427,5 @@ void AddSC_paladin_broken_shore()
     new spell_fly_to_broken_shore();
     new spell_bs_dominate_mind();
     RegisterSpellAndAuraScriptPair(spell_bs_ashbringer_storage, aura_bs_ashbringer_storage);
+    RegisterSpellScript(spell_ashbringer_argent_war_horn);
 }
