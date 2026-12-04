@@ -89,7 +89,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$BadlandsRhea,[switch]$BadlandsRheaBaseline,
       [switch]$DarkIronRations,[switch]$DarkIronRationsBaseline,
       [switch]$BlackrockWeapons,[switch]$BlackrockWeaponsBaseline,
-      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,[switch]$PandariaGathering,[switch]$PandariaGatheringBaseline,
+      [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$GraduationSpeech,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,[switch]$PandariaGathering,[switch]$PandariaGatheringBaseline,
       [switch]$KotaBlend,[switch]$KotaBlendBaseline,
       [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,[switch]$ScallionHarvest,[switch]$DailyScallions,[switch]$CloudSerpentEgg,[switch]$CloudSerpentPen,[switch]$CloudSerpentFeeding,[switch]$DraenorIntroVisuals,[switch]$UmbralHallsYrel,
       [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,[switch]$DreadmaulPots,[switch]$OrolakLapidary,[switch]$StarfallEye,[switch]$StarfallEyeBaseline,[switch]$ShroudingStonesBaseline,[switch]$OminousPortents,[switch]$OminousPortentsBaseline,[switch]$GulvarSoulShards,[switch]$GulvarSoulShardsBaseline,[switch]$GulvarForgeBaseline,[switch]$GulvarShadow,[switch]$GulvarShadowBaseline,[switch]$GulvarShadowPet,[switch]$MautiRevenge,[switch]$MautiRevengeBaseline,[switch]$MautiRevengeHorde,[switch]$MautiLair,[switch]$MautiLairBaseline,
@@ -191,6 +191,7 @@ if($DynamicQuestReceivers){++$scopedProbes}
 if($BloodPoolDestination){++$scopedProbes}
 if($WaywardAncestor){++$scopedProbes}
 if($GarroshArGrunts){++$scopedProbes}
+if($GraduationSpeech){++$scopedProbes}
 if($TasteForEggs -or $TasteForEggsBaseline){++$scopedProbes}
 if($PandariaGathering -or $PandariaGatheringBaseline){++$scopedProbes}
 if($KotaBlend -or $KotaBlendBaseline){++$scopedProbes}
@@ -447,6 +448,7 @@ if(!$OutputDirectory -and $BrazieFlowerPower){$OutputDirectory="$repo/build-extr
 if(!$OutputDirectory -and $BloodPoolDestination){$OutputDirectory="$repo/build-extractors/runtime-test/quest-blood-pool"}
 if(!$OutputDirectory -and $WaywardAncestor){$OutputDirectory="$repo/build-extractors/runtime-test/quest-wayward-ancestor"}
 if(!$OutputDirectory -and $GarroshArGrunts){$OutputDirectory="$repo/build-extractors/runtime-test/quest-garrosh-ar-grunts"}
+if(!$OutputDirectory -and $GraduationSpeech){$OutputDirectory="$repo/build-extractors/runtime-test/quest-graduation-speech"}
 if(!$OutputDirectory -and $BrazieGhouls){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-ghouls"}
 if(!$OutputDirectory -and $BraziePumpkin){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-pumpkin"}
 if(!$OutputDirectory -and $BrazieWarden){$OutputDirectory="$repo/build-extractors/runtime-test/quest-brazie-warden"}
@@ -1134,6 +1136,12 @@ if($WaywardAncestor -or $GarroshArGrunts){
  $probeSource = if($WaywardAncestor){"$PSScriptRoot/WaywardAncestorNative.cpp"}else{"$PSScriptRoot/GarroshArGruntsNative.cpp"}
  if($WaywardAncestor){[IO.File]::WriteAllText("$out/NativeWaywardQuest.inc",$query+' " WHERE ID=29752"')}
  if($GarroshArGrunts){[IO.File]::WriteAllText("$out/NativeGarroshQuest.inc",$query+' " WHERE ID=30069"')}
+ [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
+}
+if($GraduationSpeech){
+ $probeSource = "$PSScriptRoot/NativeGraduationSpeech.cpp"
+ [IO.File]::WriteAllText("$out/NativeGraduationSpeech.inc",$query+' " WHERE ID IN(25315,25601)"')
  [IO.File]::WriteAllText("$out/NativeBoreanResearchQuests.inc",$query+' " WHERE ID IN(11788,11798,11864,11865,11868,11899,11909) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeClassWeaponOffers.inc",$query+' " WHERE ID IN(27280,27282,27353,27355,27397,27402) ORDER BY ID"')
 }

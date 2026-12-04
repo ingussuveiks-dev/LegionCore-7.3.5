@@ -35,6 +35,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "Vehicle.h"
+#include "GraduationSpeech.h"
 
 class spell_generic_quest_update_entry_SpellScript : public SpellScript
 {
@@ -2065,6 +2066,10 @@ public:
 
 void AddSC_quest_spell_scripts()
 {
+    using namespace GraduationSpeech;
+    RegisterGameObjectAI(go_q25315_initiation_podium);
+    RegisterSpellAndAuraScriptPair(spell_q25315_podium_cast, spell_q25315_podium_aura);
+    RegisterSpellScript(spell_q25315_podium_answer);
     RegisterAuraScript(spell_wayward_ancestor_absorb);
     new spell_q55_sacred_cleansing();
     new spell_q5206_test_fetid_skull();
