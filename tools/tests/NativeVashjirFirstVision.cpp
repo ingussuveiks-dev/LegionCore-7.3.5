@@ -13,6 +13,7 @@ namespace
 constexpr uint32 Focus = 202699, FocusSpawn = 800100, Blade = 55171;
 constexpr uint32 Vision = 39584, VisionCredit = 41220;
 
+#ifndef VASHJIR_FIRST_VISION_SUPPORT_ONLY
 void LoadFirstVision()
 {
     LoadBarrensQuests(
@@ -49,6 +50,7 @@ void LoadFirstVision()
     sScriptMgr->SwapScriptContext(true);
     sScriptDataStore->ValidateSpellScripts();
 }
+#endif
 
 void Visit(LootPlayer& player, Position const& position)
 {
@@ -81,7 +83,8 @@ void AcknowledgeReturn(LootPlayer& player, GameObject const& focus)
     WorldPackets::Movement::MoveTeleportAck ack{WorldPacket(CMSG_MOVE_TELEPORT_ACK)};
     ack.MoverGUID = player.GetGUID();
     player.GetSession()->HandleMoveTeleportAck(ack);
-    Require(player.GetExactDist(&focus) < 3.0f && !player.IsBeingTeleportedNear(), "The native return was not acknowledged at the first focus");
+    if (player.GetExactDist(&focus) >= 3.0f || player.IsBeingTeleportedNear())
+        throw std::runtime_error("The native return was not acknowledged at its focus. Distance: " + std::to_string(player.GetExactDist(&focus)));
 }
 
 Creature* GetActor(Map& map, uint32 entry, uint64 spawn)
@@ -118,6 +121,7 @@ void KillInVision(LootPlayer& player, Unit& attacker, Creature& victim)
     player.Unit::Update(100);
 }
 
+#ifndef VASHJIR_FIRST_VISION_SUPPORT_ONLY
 void ActivateWard(LootPlayer& player, Creature& maiden, GameObject& ward)
 {
     SwimTo(player, maiden, ward.GetPosition());
@@ -355,9 +359,12 @@ void CheckFirstVision()
 
     std::cout << "PASS native first Battlemaiden from blade and real control through four required quests, six wards, Varkul and the Wavespeaker\n";
 }
+#endif
 }
 
+#ifndef VASHJIR_FIRST_VISION_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     return RunBarrensNativeProbe(argc, argv, CheckFirstVision, false);
 }
+#endif

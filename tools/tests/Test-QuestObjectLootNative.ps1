@@ -97,6 +97,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$ArboretumDailyPool,[switch]$ArboretumDailyPoolBaseline,[switch]$ArboretumDailyPoolStale,[ValidateRange(0,5)][int]$ArboretumDailyPoolIndex=0,[string]$ArboretumDailyPoolFixturePath='',
       [switch]$VashjirTempleInfiltration,[switch]$VashjirTempleInfiltrationBaseline,
       [switch]$VashjirFirstVision,[switch]$VashjirFirstVisionHorde,
+      [switch]$VashjirSecondVision,[switch]$VashjirSecondVisionHorde,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -235,6 +236,8 @@ $VashjirScouting = $VashjirScouting -or $VashjirTempleInfiltration -or $VashjirT
 if($VashjirScouting){++$scopedProbes}
 $VashjirFirstVision = $VashjirFirstVision -or $VashjirFirstVisionHorde
 if($VashjirFirstVision){++$scopedProbes}
+$VashjirSecondVision = $VashjirSecondVision -or $VashjirSecondVisionHorde
+if($VashjirSecondVision){++$scopedProbes}
 $NethergardeFlags = $NethergardeFlags -or $DreadmaulPots
 if($NethergardeFlags){++$scopedProbes}
 if($OrolakLapidary){++$scopedProbes}
@@ -1174,11 +1177,11 @@ if($PirateAccuracy){
  [IO.File]::WriteAllText("$out/NativePirateAccuracy.inc",$query+' " WHERE ID IN(25515,25516,25532,25533,25542,25543,25561,25562,25585,25586) ORDER BY ID"')
 }
 $draenorProbes = $DraenorIntroVisuals -or $UmbralHallsYrel -or $EstablishFrostwallGarrison -or $KelidanExit -or $TanaanKhadgarBridge -or $PortalPowerFreedomScene -or $DurotanRide -or $ArenaEscape -or $CutEmOut -or $TanaanTankEscort -or $WorldbreakerGunnery -or $BlazeOfGlory -or $TanaanAriok -or $OrolakLapidary -or $StarfallEye -or $GulvarSoulShards
-if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
+if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $VashjirSecondVision -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
  $probeSource = "$PSScriptRoot/MarleyFlightNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
 }
-if($BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
+if($BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $VashjirSecondVision -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
  $probeSource = "$PSScriptRoot/BaeldunRescueNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
 }
@@ -1277,6 +1280,10 @@ if($VashjirScouting){
 if($VashjirFirstVision){
  $probeSource = "$PSScriptRoot/NativeVashjirFirstVision.cpp"
  [IO.File]::WriteAllText("$out/NativeVashjirFirstVision.inc",$query+' " WHERE ID IN(25619,25620,25637,25658,25659,25747,25760,25957,25958) ORDER BY ID"')
+}
+if($VashjirSecondVision){
+ $probeSource = "$PSScriptRoot/NativeVashjirSecondVision.cpp"
+ [IO.File]::WriteAllText("$out/NativeVashjirSecondVision.inc",$query+' " WHERE ID IN(25755,25858,25859,25861,25862,25863,25892,25966,25967,26191) ORDER BY ID"')
 }
 if($NethergardeFlags){
  $probeSource = "$PSScriptRoot/NativeNethergardeFlags.cpp"
@@ -2588,6 +2595,7 @@ if($ArboretumDailyPoolStale){$config+="`r`nNativeArboretumDailyPool.Stale = 1"}
 if($VashjirTempleInfiltration -or $VashjirTempleInfiltrationBaseline){$config+="`r`nNativeVashjirScouting.Temple = 1"}
 if($VashjirTempleInfiltrationBaseline){$config+="`r`nNativeVashjirScouting.Baseline = 1"}
 if($VashjirFirstVisionHorde){$config+="`r`nNativeVashjirFirstVision.Horde = 1"}
+if($VashjirSecondVisionHorde){$config+="`r`nNativeVashjirSecondVision.Horde = 1"}
 if($CloudSerpentCeremony){$config+="`r`nNativeCloudSerpentCeremony.Color = $CloudSerpentRingsColor"}
 if($CloudSerpentCeremony -and $CloudSerpentRingsBaseline){$config+="`r`nNativeCloudSerpentCeremony.Baseline = 1"}
 if($CloudSerpentPen){$config+="`r`nNativeCloudSerpentEgg.Pen = 1`r`nNativeCloudSerpentEgg.GrowthScene = 1"}

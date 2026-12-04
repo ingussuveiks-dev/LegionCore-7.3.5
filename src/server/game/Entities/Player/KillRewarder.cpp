@@ -288,9 +288,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
-            uint32 const visionQuest = VashjirBattlemaiden::FirstVisionKillQuest(*creature);
-            if (visionQuest && (!VashjirBattlemaiden::GetFirstBattlemaiden(*_killer) ||
-                !VashjirBattlemaiden::GetFirstBattlemaiden(*player) || !player->InSamePhase(creature) ||
+            uint32 const visionQuest = VashjirBattlemaiden::VisionKillQuest(*creature);
+            if (visionQuest && (!VashjirBattlemaiden::GetBattlemaidenForKill(*_killer, visionQuest) ||
+                !VashjirBattlemaiden::GetBattlemaidenForKill(*player, visionQuest) || !player->InSamePhase(creature) ||
                 player->GetQuestStatus(visionQuest) != QUEST_STATUS_INCOMPLETE))
                 return;
             auto visionReceipt = visionQuest ? player->GetQuestCancellationReceipt(visionQuest) : nullptr;
