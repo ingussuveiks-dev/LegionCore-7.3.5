@@ -95,6 +95,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,[switch]$DreadmaulPots,[switch]$OrolakLapidary,[switch]$StarfallEye,[switch]$StarfallEyeBaseline,[switch]$ShroudingStonesBaseline,[switch]$OminousPortents,[switch]$OminousPortentsBaseline,[switch]$GulvarSoulShards,[switch]$GulvarSoulShardsBaseline,[switch]$GulvarForgeBaseline,[switch]$GulvarShadow,[switch]$GulvarShadowBaseline,[switch]$GulvarShadowPet,[switch]$MautiRevenge,[switch]$MautiRevengeBaseline,[switch]$MautiRevengeHorde,[switch]$MautiLair,[switch]$MautiLairBaseline,
       [switch]$CloudSerpentRings,[switch]$CloudSerpentRingsBaseline,[switch]$CloudSerpentSpeed,[switch]$CloudSerpentCheckpoints,[switch]$CloudSerpentCeremony,[switch]$CloudSerpentRace,[switch]$ArboretumTrainerDuels,[ValidateRange(0,4)][int]$ArboretumTrainerIndex=0,[ValidateSet(0,1,2)][int]$CloudSerpentRingsColor=0,
       [switch]$ArboretumDailyPool,[switch]$ArboretumDailyPoolBaseline,[switch]$ArboretumDailyPoolStale,[ValidateRange(0,5)][int]$ArboretumDailyPoolIndex=0,[string]$ArboretumDailyPoolFixturePath='',
+      [switch]$VashjirTempleInfiltration,[switch]$VashjirTempleInfiltrationBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -229,6 +230,7 @@ if($TanaanTankEscort){++$scopedProbes}
 if($WorldbreakerGunnery){++$scopedProbes}
 if($BlazeOfGlory){++$scopedProbes}
 if($TanaanAriok){++$scopedProbes}
+$VashjirScouting = $VashjirScouting -or $VashjirTempleInfiltration -or $VashjirTempleInfiltrationBaseline
 if($VashjirScouting){++$scopedProbes}
 $NethergardeFlags = $NethergardeFlags -or $DreadmaulPots
 if($NethergardeFlags){++$scopedProbes}
@@ -1267,7 +1269,7 @@ if($TanaanAriok){
 }
 if($VashjirScouting){
  $probeSource = "$PSScriptRoot/NativeVashjirScouting.cpp"
- [IO.File]::WriteAllText("$out/NativeVashjirScouting.inc",$query+' " WHERE ID IN(25752,25754,25963,25965) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeVashjirScouting.inc",$query+' " WHERE ID IN(25626,25752,25754,25963,25965,26135) ORDER BY ID"')
 }
 if($NethergardeFlags){
  $probeSource = "$PSScriptRoot/NativeNethergardeFlags.cpp"
@@ -2576,6 +2578,8 @@ if($ArboretumDailyPool){
 }
 if($ArboretumDailyPoolBaseline){$config+="`r`nNativeArboretumDailyPool.Baseline = 1"}
 if($ArboretumDailyPoolStale){$config+="`r`nNativeArboretumDailyPool.Stale = 1"}
+if($VashjirTempleInfiltration -or $VashjirTempleInfiltrationBaseline){$config+="`r`nNativeVashjirScouting.Temple = 1"}
+if($VashjirTempleInfiltrationBaseline){$config+="`r`nNativeVashjirScouting.Baseline = 1"}
 if($CloudSerpentCeremony){$config+="`r`nNativeCloudSerpentCeremony.Color = $CloudSerpentRingsColor"}
 if($CloudSerpentCeremony -and $CloudSerpentRingsBaseline){$config+="`r`nNativeCloudSerpentCeremony.Baseline = 1"}
 if($CloudSerpentPen){$config+="`r`nNativeCloudSerpentEgg.Pen = 1`r`nNativeCloudSerpentEgg.GrowthScene = 1"}

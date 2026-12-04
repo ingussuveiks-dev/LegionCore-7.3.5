@@ -694,6 +694,27 @@ private:
     }
 };
 
+class vashjir_temple_infiltration : public PlayerScript
+{
+public:
+    vashjir_temple_infiltration() : PlayerScript("vashjir_temple_infiltration") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        constexpr uint32 ShimmeringExpanse = 5144;
+        constexpr uint32 TempleEntrance = 5971;
+        constexpr uint32 TempleCredit = 41982;
+        if (player->GetZoneId() != ShimmeringExpanse || !player->IsAlive() || player->GetVehicle() ||
+            player->isInFlight() || player->HasPendingTeleport())
+            return;
+
+        uint32 const quest = player->GetTeam() == ALLIANCE ? 25626 : 26135;
+        if (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player->FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE &&
+            !player->GetQuestObjectiveData(quest, TempleCredit) && player->IsInAreaTriggerRadius(TempleEntrance))
+            player->KilledMonsterCredit(TempleCredit);
+    }
+};
+
 void AddSC_areatrigger_scripts()
 {
     new AreaTrigger_at_coilfang_waterfall();
@@ -711,4 +732,5 @@ void AddSC_areatrigger_scripts()
     new at_medivh_flame_wreath();
     new at_quest_arrival();
     new vashjir_terrace_scouting();
+    new vashjir_temple_infiltration();
 }
