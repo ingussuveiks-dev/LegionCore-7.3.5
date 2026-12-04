@@ -1,0 +1,26 @@
+-- Bind item-delivery world quests to their existing quartermasters' areas.
+UPDATE world_quest_update w
+JOIN (
+    SELECT 41287 AS QuestID,282165 AS ObjectiveID,270976 AS Spawn,107376 AS Receiver,7334 AS Zone,7355 AS Area
+    UNION ALL SELECT 41675,282640,270976,107376,7334,7355
+    UNION ALL SELECT 41292,282170,285087,106901,7558,7600
+    UNION ALL SELECT 41316,282208,285087,106901,7558,7600
+    UNION ALL SELECT 41338,282229,285087,106901,7558,7600
+    UNION ALL SELECT 41658,282623,285087,106901,7558,7600
+    UNION ALL SELECT 41670,282635,285087,106901,7558,7600
+    UNION ALL SELECT 41676,282641,285087,106901,7558,7600
+    UNION ALL SELECT 41297,282177,291273,106904,7541,7803
+    UNION ALL SELECT 41317,282209,291273,106904,7541,7803
+    UNION ALL SELECT 41344,282235,291273,106904,7541,7803
+    UNION ALL SELECT 41642,282607,291273,106904,7541,7803
+    UNION ALL SELECT 41666,282631,291273,106904,7541,7803
+    UNION ALL SELECT 41678,282643,291273,106904,7541,7803
+) route ON route.QuestID=w.QuestID
+JOIN quest_template q ON q.ID=w.QuestID AND q.QuestType=3 AND q.QuestSortID=route.Zone AND q.AreaGroupID=0
+JOIN quest_objectives objective ON objective.ID=route.ObjectiveID AND objective.QuestID=q.ID
+    AND objective.Type=1 AND objective.Amount>0 AND objective.Bugged=0
+JOIN creature_questender receiver ON receiver.quest=q.ID AND receiver.id=route.Receiver
+JOIN creature spawn ON spawn.guid=route.Spawn AND spawn.id=receiver.id AND spawn.map=1220
+    AND spawn.zoneId=route.Zone AND spawn.areaId=route.Area
+SET w.AreaID=CAST(route.Area AS CHAR)
+WHERE w.AreaID='' AND w.Timer=86400 AND w.EventID=0;
