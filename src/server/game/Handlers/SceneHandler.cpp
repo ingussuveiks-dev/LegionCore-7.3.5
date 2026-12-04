@@ -23,7 +23,7 @@ void WorldSession::HandleScenePlaybackCanceled(WorldPackets::Scene::SceneInstanc
     SendPacket(WorldPackets::Scene::CancelScene(packet.SceneInstanceID).Write());
 
     if (_player)
-        _player->SceneCompleted(packet.SceneInstanceID);
+        _player->SceneCanceled(packet.SceneInstanceID);
 }
 
 void WorldSession::HandleScenePlaybackComplete(WorldPackets::Scene::SceneInstance& packet)

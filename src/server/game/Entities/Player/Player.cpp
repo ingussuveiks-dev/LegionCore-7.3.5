@@ -23,6 +23,7 @@
 #include "SunsongRanchTutorial.h"
 #include "ArboretumSerpent.h"
 #include "VashjirBattlemaiden.h"
+#include "DominationPointSiege.h"
 #include "DreadmaulPots.h"
 #include "BronzebeardFlight.h"
 #include "FrenzyheartCamp.h"
@@ -38386,6 +38387,22 @@ void Player::SceneCompleted(uint32 instance)
             break;
         }
     }
+    m_sceneInstanceID.erase(instance);
+}
+
+void Player::SceneCanceled(uint32 instance)
+{
+    auto active = m_sceneInstanceID.find(instance);
+    if (active == m_sceneInstanceID.end())
+        return;
+
+    if (!DominationPointSiege::ForScene(active->second))
+    {
+        SceneCompleted(instance);
+        return;
+    }
+
+    TrigerScene(instance, "cancel");
     m_sceneInstanceID.erase(instance);
 }
 

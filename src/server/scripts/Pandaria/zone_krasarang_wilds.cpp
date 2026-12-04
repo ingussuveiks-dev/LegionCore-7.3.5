@@ -1,4 +1,10 @@
 #include "ScriptedEscortAI.h"
+#include "DominationPointSiege.h"
+#include "Map.h"
+#include "Player.h"
+#include "QuestObjectScope.h"
+#include "SpellScript.h"
+#include <mutex>
 
 enum eArnessSpells
 {
@@ -86,7 +92,211 @@ class mob_arness_the_scale : public CreatureScript
         };
 };
 
+namespace
+{
+using namespace DominationPointSiege;
+
+struct SiegePlayback
+{
+    Operation const* Action;
+    std::shared_ptr<QuestCancellationReceipt const> Receipt;
+    uint64 Sequence;
+    uint8 Events = 0;
+    bool MinimumPlayback = false;
+    bool CanCredit = false;
+};
+
+std::mutex SiegePlaybacksMutex;
+std::unordered_map<ObjectGuid, SiegePlayback> SiegePlaybacks;
+uint64 SiegeSequence = 0;
+
+bool NeedsScout(Player const& player, Operation const& operation, float range)
+{
+    if (!player.IsAlive() || player.GetTeam() != ALLIANCE || player.GetMapId() != DominationPointSiege::Map || player.GetZoneId() != Zone ||
+        player.GetQuestStatus(DominationPointSiege::Quest) != QUEST_STATUS_INCOMPLETE ||
+        player.FindQuestSlot(DominationPointSiege::Quest) >= MAX_QUEST_LOG_SIZE ||
+        player.GetQuestObjectiveData(DominationPointSiege::Quest, operation.Scout))
+        return false;
+
+    Creature* scout = player.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(DominationPointSiege::Map, operation.Scout, operation.Spawn));
+    return scout && scout->IsAlive() && player.InSamePhase(scout) && player.IsWithinDistInMap(scout, range) && player.IsWithinLOSInMap(scout);
+}
+
+void EndSiegePlayback(Player& player)
+{
+    uint32 scene = 0;
+    {
+        std::lock_guard guard(SiegePlaybacksMutex);
+        if (auto playback = SiegePlaybacks.find(player.GetGUID()); playback != SiegePlaybacks.end())
+        {
+            scene = playback->second.Action->Scene;
+            SiegePlaybacks.erase(playback);
+        }
+    }
+    if (scene)
+        player.SendSpellScene(scene, nullptr, false, nullptr);
+}
+
+class npc_krasarang_siege_scout : public CreatureScript
+{
+public:
+    npc_krasarang_siege_scout() : CreatureScript("npc_krasarang_siege_scout") { }
+
+    struct AI : ScriptedAI
+    {
+        explicit AI(Creature* creature) : ScriptedAI(creature) { }
+
+        void OnSpellClick(Unit* clicker) override
+        {
+            Player* player = clicker ? clicker->ToPlayer() : nullptr;
+            auto operation = std::find_if(Operations.begin(), Operations.end(), [this](Operation const& action)
+            {
+                return action.Scout == me->GetEntry() && action.Spawn == me->GetDBTableGUIDLow();
+            });
+            if (!player || operation == Operations.end() || !NeedsScout(*player, *operation, INTERACTION_DISTANCE) ||
+                !sSpellMgr->GetSpellScene(operation->Scene))
+                return;
+
+            {
+                std::lock_guard guard(SiegePlaybacksMutex);
+                auto previous = SiegePlaybacks.find(player->GetGUID());
+                if (previous != SiegePlaybacks.end() && !previous->second.Receipt->load() && NeedsScout(*player, *previous->second.Action, 65.0f))
+                    return;
+            }
+            EndSiegePlayback(*player);
+
+            auto receipt = player->GetQuestCancellationReceipt(DominationPointSiege::Quest);
+            if (!receipt || receipt->load())
+                return;
+
+            uint64 sequence;
+            {
+                std::lock_guard guard(SiegePlaybacksMutex);
+                sequence = ++SiegeSequence;
+                SiegePlaybacks.emplace(player->GetGUID(), SiegePlayback{&*operation, std::move(receipt), sequence});
+            }
+            Position pos = me->GetPosition();
+            player->SendSpellScene(operation->Scene, nullptr, true, &pos);
+
+            // Every original package plays the opening scout upload before the result.
+            player->AddDelayedEvent(10000, [player, sequence]()
+            {
+                std::lock_guard guard(SiegePlaybacksMutex);
+                if (auto active = SiegePlaybacks.find(player->GetGUID()); active != SiegePlaybacks.end() && active->second.Sequence == sequence)
+                    active->second.MinimumPlayback = true;
+            });
+            player->AddDelayedEvent(120000, [player, sequence]()
+            {
+                {
+                    std::lock_guard guard(SiegePlaybacksMutex);
+                    auto active = SiegePlaybacks.find(player->GetGUID());
+                    if (active == SiegePlaybacks.end() || active->second.Sequence != sequence)
+                        return;
+                }
+                EndSiegePlayback(*player);
+            });
+        }
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override { return new AI(creature); }
+};
+
+class scene_krasarang_siege_scout : public SceneTriggerScript
+{
+public:
+    scene_krasarang_siege_scout() : SceneTriggerScript("scene_krasarang_siege_scout") { }
+
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string event) override
+    {
+        static constexpr std::array<char const*, 2> Demolishers{"demolisher1 - destroy", "demolisher2 - destroy"};
+        static constexpr std::array<char const*, 5> Wolves{"wolf1", "wolf2", "wolf3", "wolf4", "wolf5"};
+        uint32 spell = 0;
+        {
+            std::lock_guard guard(SiegePlaybacksMutex);
+            auto active = SiegePlaybacks.find(player->GetGUID());
+            if (active == SiegePlaybacks.end())
+                return true;
+            SiegePlayback& playback = active->second;
+            Operation const& operation = *playback.Action;
+            if (operation.Scene != uint32(scene->MiscValue))
+                return true;
+            if (event == "cancel" || playback.Receipt->load() || !NeedsScout(*player, operation, 65.0f))
+            {
+                SiegePlaybacks.erase(active);
+                return true;
+            }
+
+            if (event == "complete" && player->HasSceneStatus(operation.Scene, SCENE_COMPLETE))
+            {
+                if (!playback.MinimumPlayback || playback.Events != operation.Events || playback.CanCredit)
+                {
+                    SiegePlaybacks.erase(active);
+                    return true;
+                }
+                playback.CanCredit = true;
+                spell = operation.CreditSpell;
+            }
+            else if (playback.Events < operation.Events)
+            {
+                char const* expected = operation.Events == Demolishers.size() ? Demolishers[playback.Events] : Wolves[playback.Events];
+                if (event == expected)
+                    ++playback.Events;
+            }
+        }
+
+        if (spell)
+        {
+            player->CastSpell(player, spell, true);
+            player->RemoveAurasDueToSpell(spell);
+            std::lock_guard guard(SiegePlaybacksMutex);
+            SiegePlaybacks.erase(player->GetGUID());
+        }
+        return true;
+    }
+};
+
+class spell_krasarang_siege_scout_credit : public SpellScript
+{
+    PrepareSpellScript(spell_krasarang_siege_scout_credit);
+
+    SpellCastResult CheckCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (!player)
+            return SPELL_FAILED_BAD_TARGETS;
+
+        std::lock_guard guard(SiegePlaybacksMutex);
+        auto active = SiegePlaybacks.find(player->GetGUID());
+        return active != SiegePlaybacks.end() && active->second.CanCredit && !active->second.Receipt->load() &&
+            active->second.Action->CreditSpell == GetSpellInfo()->Id && NeedsScout(*player, *active->second.Action, 65.0f) ?
+            SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    // The completed original client package has already played for this attempt.
+    void SkipReplay(SpellEffIndex index) { PreventHitDefaultEffect(index); }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_krasarang_siege_scout_credit::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_krasarang_siege_scout_credit::SkipReplay, EFFECT_0, SPELL_EFFECT_ACTIVATE_SCENE3);
+    }
+};
+
+class krasarang_siege_playback : public PlayerScript
+{
+public:
+    krasarang_siege_playback() : PlayerScript("krasarang_siege_playback") { }
+
+    void OnMapChanged(Player* player) override { EndSiegePlayback(*player); }
+    void OnLogout(Player* player) override { EndSiegePlayback(*player); }
+};
+}
+
 void AddSC_krasarang_wilds()
 {
     new mob_arness_the_scale();
+    new npc_krasarang_siege_scout();
+    new scene_krasarang_siege_scout();
+    RegisterSpellScript(spell_krasarang_siege_scout_credit);
+    new krasarang_siege_playback();
 }
