@@ -92,7 +92,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,[switch]$PandariaGathering,[switch]$PandariaGatheringBaseline,
       [switch]$KotaBlend,[switch]$KotaBlendBaseline,
       [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,[switch]$ScallionHarvest,[switch]$DailyScallions,[switch]$CloudSerpentEgg,[switch]$CloudSerpentPen,[switch]$CloudSerpentFeeding,[switch]$DraenorIntroVisuals,[switch]$UmbralHallsYrel,
-      [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,[switch]$OrolakLapidary,
+      [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,[switch]$DreadmaulPots,[switch]$OrolakLapidary,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -223,6 +223,7 @@ if($WorldbreakerGunnery){++$scopedProbes}
 if($BlazeOfGlory){++$scopedProbes}
 if($TanaanAriok){++$scopedProbes}
 if($VashjirScouting){++$scopedProbes}
+$NethergardeFlags = $NethergardeFlags -or $DreadmaulPots
 if($NethergardeFlags){++$scopedProbes}
 if($OrolakLapidary){++$scopedProbes}
 if($ZorbinShrinker){++$scopedProbes}
@@ -1224,6 +1225,10 @@ if($VashjirScouting){
 if($NethergardeFlags){
  $probeSource = "$PSScriptRoot/NativeNethergardeFlags.cpp"
  [IO.File]::WriteAllText("$out/NativeNethergardeFlags.inc",$query+' " WHERE ID IN(35486,35492,35750,35751) ORDER BY ID"')
+}
+if($DreadmaulPots){
+ $probeSource = "$PSScriptRoot/NativeDreadmaulPots.cpp"
+ [IO.File]::WriteAllText("$out/NativeDreadmaulPots.inc",$query+' " WHERE ID IN(35496,35761,35764,36292) ORDER BY ID"')
 }
 if($OrolakLapidary){
  $probeSource = "$PSScriptRoot/NativeOrolakLapidary.cpp"

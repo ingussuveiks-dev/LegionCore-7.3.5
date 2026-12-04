@@ -22,6 +22,7 @@
 #include "TanaanAriokEscort.h"
 #include "SunsongRanchTutorial.h"
 #include "ArboretumSerpent.h"
+#include "DreadmaulPots.h"
 #include "BronzebeardFlight.h"
 #include "FrenzyheartCamp.h"
 #include "CouncilArtifactGift.h"
@@ -3329,6 +3330,11 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     if (creature->GetMapId() == ArboretumSerpent::MapId &&
         ArboretumSerpent::IsPenCompanion(creature->GetEntry(), creature->GetDBTableGUIDLow()) &&
         (!canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
+        return nullptr;
+
+    if (creature->GetMapId() == 0 && creature->GetEntry() == DreadmaulPots::Okrilla &&
+        creature->GetDBTableGUIDLow() == DreadmaulPots::OkrillaSpawn &&
+        (HasAura(DreadmaulPots::OldTimeline) || !canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
         return nullptr;
 
     // Deathstate checks
@@ -21171,6 +21177,34 @@ bool Player::CreditBlazeOfGloryHut(uint8 hut)
     return false;
 }
 
+bool Player::HasUncreditedDreadmaulPot(GameObject const& pot) const
+{
+    using namespace DreadmaulPots;
+    uint32 const questId = GetTeam() == ALLIANCE ? AllianceQuest : HordeQuest;
+    uint32 const bit = PositionBit(pot.GetMapId(), pot.GetEntry(), pot.GetDBTableGUIDLow());
+    auto const status = m_QuestStatus.find(questId);
+    return bit && !HasAura(OldTimeline) && status != m_QuestStatus.end() &&
+        status->second.Status == QUEST_STATUS_INCOMPLETE && !(status->second.SavedScriptData & bit);
+}
+
+bool Player::CreditDreadmaulPot(GameObject const& pot)
+{
+    using namespace DreadmaulPots;
+    if (!HasUncreditedDreadmaulPot(pot))
+        return false;
+    uint32 const questId = GetTeam() == ALLIANCE ? AllianceQuest : HordeQuest;
+    auto status = getQuestStatus(questId);
+    uint32 const before = status->SavedScriptData;
+    int32 const progress = GetQuestObjectiveData(questId, Entry);
+    status->SavedScriptData |= PositionBit(pot.GetMapId(), pot.GetEntry(), pot.GetDBTableGUIDLow());
+    KillCreditGO(Entry, pot.GetGUID());
+    if (GetQuestObjectiveData(questId, Entry) > progress)
+        return true;
+    if (getQuestStatus(questId) == status)
+        status->SavedScriptData = before;
+    return false;
+}
+
 uint32 Player::GetAriokProgress() const
 {
     auto const status = m_QuestStatus.find(TanaanAriokEscort::QuestId);
@@ -22068,6 +22102,11 @@ void Player::KillCreditGO(uint32 entry, ObjectGuid const& guid)
     {
         uint32 questid = GetQuestSlotQuestId(i);
         if (!questid)
+            continue;
+
+        if (entry == DreadmaulPots::Entry && guid.IsGameObject() &&
+            DreadmaulPots::PositionBit(GetMapId(), entry, guid.GetCounter()) &&
+            questid != (GetTeam() == ALLIANCE ? DreadmaulPots::AllianceQuest : DreadmaulPots::HordeQuest))
             continue;
 
         Quest const* qInfo = sQuestDataStore->GetQuestTemplate(questid);

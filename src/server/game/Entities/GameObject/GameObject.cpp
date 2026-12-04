@@ -26,6 +26,7 @@
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
 #include "DatabaseEnv.h"
+#include "DreadmaulPots.h"
 #include "DustwallowEggs.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
@@ -2063,6 +2064,9 @@ bool GameObject::ActivateToQuest(Player* target) const
         GetDBTableGUIDLow() == StratholmeWeaponPlans::PlansSpawn)
         return target->GetQuestStatus(StratholmeWeaponPlans::Quest) == QUEST_STATUS_INCOMPLETE;
 
+    if (DreadmaulPots::PositionBit(GetMapId(), GetEntry(), GetDBTableGUIDLow()))
+        return target->HasUncreditedDreadmaulPot(*this);
+
     if (target->HasQuestForGO(GetEntry()))
         return true;
 
@@ -2384,6 +2388,16 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
     if (GetEntry() == 209059 && (!user->IsPlayer() || IsNeverVisible(user)))
         return;
 
+    bool const dreadmaulPot = DreadmaulPots::PositionBit(GetMapId(), GetEntry(), GetDBTableGUIDLow()) != 0;
+    if (dreadmaulPot)
+    {
+        Player const* player = user->ToPlayer();
+        if (!player || !player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() ||
+            !player->canSeeOrDetect(this) || !IsWithinDistInMap(player, GetInteractionDistance()) ||
+            !IsWithinLOSInMap(player) || !player->HasUncreditedDreadmaulPot(*this))
+            return;
+    }
+
     // Broken Shore's Libram uses the ordinary goober credit and spell paths.
     // Check the actual interaction before either path can change player or object state.
     if (GetEntry() == 269154 && GetMapId() == 1220)
@@ -2589,7 +2603,7 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                 }
 
                 // possible quest objective for active quests
-                if (info->goober.questID && sQuestDataStore->GetQuestTemplate(info->goober.questID))
+                if (!dreadmaulPot && info->goober.questID && sQuestDataStore->GetQuestTemplate(info->goober.questID))
                 {
                     //Quest require to be active for GO using
                     if (player->GetQuestStatus(info->goober.questID) != QUEST_STATUS_INCOMPLETE)
@@ -2599,7 +2613,13 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                 if (Battleground* bg = player->GetBattleground())
                     bg->EventPlayerUsedGO(player, this);
 
-                player->KillCreditGO(info->entry, GetGUID());
+                if (dreadmaulPot)
+                {
+                    if (!player->CreditDreadmaulPot(*this))
+                        return;
+                }
+                else
+                    player->KillCreditGO(info->entry, GetGUID());
                 if (liberationCaptive)
                     ReleaseLiberationCaptive(*this, *player, *liberationCaptive);
 

@@ -2035,6 +2035,8 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         bool HasQuestForGO(int32 GOId) const;
         uint16 GetBlazeOfGloryHuts();
         bool CreditBlazeOfGloryHut(uint8 hut);
+        bool HasUncreditedDreadmaulPot(GameObject const& pot) const;
+        bool CreditDreadmaulPot(GameObject const& pot);
         uint32 GetAriokProgress() const;
         bool MarkAriokProgress(uint32 milestone);
         uint32 GetScallionBedProgress() const;
