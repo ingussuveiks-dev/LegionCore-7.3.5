@@ -92,7 +92,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,[switch]$PandariaGathering,[switch]$PandariaGatheringBaseline,
       [switch]$KotaBlend,[switch]$KotaBlendBaseline,
       [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,[switch]$ScallionHarvest,[switch]$DailyScallions,[switch]$CloudSerpentEgg,[switch]$CloudSerpentPen,[switch]$CloudSerpentFeeding,[switch]$DraenorIntroVisuals,[switch]$UmbralHallsYrel,
-      [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,[switch]$DreadmaulPots,[switch]$OrolakLapidary,
+      [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,[switch]$DreadmaulPots,[switch]$OrolakLapidary,[switch]$StarfallEye,[switch]$StarfallEyeBaseline,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -226,6 +226,8 @@ if($VashjirScouting){++$scopedProbes}
 $NethergardeFlags = $NethergardeFlags -or $DreadmaulPots
 if($NethergardeFlags){++$scopedProbes}
 if($OrolakLapidary){++$scopedProbes}
+if($StarfallEyeBaseline -and !$StarfallEye){throw 'StarfallEyeBaseline requires StarfallEye'}
+if($StarfallEye){++$scopedProbes}
 if($ZorbinShrinker){++$scopedProbes}
 if($LittlePayback){++$scopedProbes}
 if($HoldfastTreasure){++$scopedProbes}
@@ -1137,7 +1139,7 @@ if($PirateAccuracy){
  $probeSource = "$PSScriptRoot/PirateAccuracyNative.cpp"
  [IO.File]::WriteAllText("$out/NativePirateAccuracy.inc",$query+' " WHERE ID IN(25515,25516,25532,25533,25542,25543,25561,25562,25585,25586) ORDER BY ID"')
 }
-$draenorProbes = $DraenorIntroVisuals -or $UmbralHallsYrel -or $EstablishFrostwallGarrison -or $KelidanExit -or $TanaanKhadgarBridge -or $PortalPowerFreedomScene -or $DurotanRide -or $ArenaEscape -or $CutEmOut -or $TanaanTankEscort -or $WorldbreakerGunnery -or $BlazeOfGlory -or $TanaanAriok -or $OrolakLapidary
+$draenorProbes = $DraenorIntroVisuals -or $UmbralHallsYrel -or $EstablishFrostwallGarrison -or $KelidanExit -or $TanaanKhadgarBridge -or $PortalPowerFreedomScene -or $DurotanRide -or $ArenaEscape -or $CutEmOut -or $TanaanTankEscort -or $WorldbreakerGunnery -or $BlazeOfGlory -or $TanaanAriok -or $OrolakLapidary -or $StarfallEye
 if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $VashjirScouting -or $NethergardeFlags -or $draenorProbes){
  $probeSource = "$PSScriptRoot/MarleyFlightNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
@@ -1233,6 +1235,10 @@ if($DreadmaulPots){
 if($OrolakLapidary){
  $probeSource = "$PSScriptRoot/NativeOrolakLapidary.cpp"
  [IO.File]::WriteAllText("$out/NativeOrolakLapidary.inc",$query+' " WHERE ID IN(36314,36352,36378,36380) ORDER BY ID"')
+}
+if($StarfallEye){
+ $probeSource = "$PSScriptRoot/NativeStarfallEye.cpp"
+ [IO.File]::WriteAllText("$out/NativeStarfallEye.inc",$query+' " WHERE ID IN(33062,33115,33359) ORDER BY ID"')
 }
 if($ZorbinShrinker){
  $probeSource = "$PSScriptRoot/ZorbinShrinkerNative.cpp"
@@ -2491,6 +2497,7 @@ $compilerArgs+=($libs|ForEach-Object {'"'+$_+'"'})
 $runtime="$repo/build-extractors/bin/Release"
 $run="$out/run-$(Get-Date -Format yyyyMMdd-HHmmss)";New-Item -ItemType Directory -Force $run|Out-Null
 $config=Get-Content -LiteralPath $(if($FixtureConfig){$FixtureConfig}else{"$runtime/worldserver.conf"}) -Raw
+if($StarfallEyeBaseline){$config+="`r`nNativeStarfallEye.Baseline = 1"}
 if($CloudSerpentPen){$config+="`r`nNativeCloudSerpentEgg.Pen = 1`r`nNativeCloudSerpentEgg.GrowthScene = 1"}
 if($StonetalonTapBaseline){$config+="`r`nNativeStonetalonItemTargets.TapBaseline = 1"}
 if($OriginalSharedPlantLoot){$config+="`r`nNativeSharedQuestChest.OriginalPlantLoot = 1"}

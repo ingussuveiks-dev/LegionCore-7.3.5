@@ -1,0 +1,241 @@
+#define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
+#include "BaeldunRescueNative.cpp"
+#include "DisableMgr.h"
+#include "GameObjectPackets.h"
+#include "ScenePackets.h"
+#include "TemporarySummon.h"
+
+void AddSC_wod_shadowmoon_valley();
+struct StarfallScenes { using Type = std::unordered_map<uint32, uint32> Player::*; friend Type Access(StarfallScenes); };
+template struct FixtureAccess<StarfallScenes, &Player::m_sceneInstanceID>;
+
+namespace
+{
+constexpr uint32 Breadcrumb = 33359, Capture = 33062, Stones = 33115;
+constexpr uint32 Eye = 72783, CaptureActor = 72806, Outpost = 77184;
+
+void LoadStarfall()
+{
+    DisableMgr::LoadDisables();
+    LoadBarrensQuests(
+#include "NativeStarfallEye.inc"
+        , 3);
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(308102,351746,400829)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33359,33062,33115)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33359,33062,33115)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=13 AND SourceEntry=148719");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(501,502)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(501,502)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_wod_shadowmoon_valley();
+    sScriptMgr->SwapScriptContext(true);
+    sSpellMgr->LoadSpellScene();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 400830);
+    sObjectMgr->LoadCreatures();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    if (!sConfigMgr->GetBoolDefault("NativeStarfallEye.Baseline", false))
+        sConditionMgr->LoadConditions();
+    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{1116,{}},{1158,{}}});
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{1116,{}},{1158,{}}});
+}
+
+Creature& Actor(Map& map, uint32 entry, uint64 guid)
+{
+    auto spawn = sObjectMgr->GetCreatureData(guid);
+    Require(spawn && spawn->id == entry && spawn->mapid == map.GetId(), "Original Starfall placement absent");
+    map.LoadGrid(spawn->posX, spawn->posY);
+    auto actor = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(map.GetId(), entry, guid));
+    Require(actor && actor->IsAlive(), "The Starfall actor failed to load");
+    return *actor;
+}
+
+void CheckStarfall()
+{
+    LoadStarfall();
+    Map valley(1116, 412, 0, DIFFICULTY_NONE);
+    auto& eye = Actor(valley, Eye, 308102);
+    bool const baseline = sConfigMgr->GetBoolDefault("NativeStarfallEye.Baseline", false);
+    if (baseline)
+    {
+        Require(DisableMgr::IsDisabledFor(DISABLE_TYPE_QUEST, Breadcrumb, nullptr) && !sObjectMgr->GetCreatureData(400829) &&
+            !eye.GetScriptId(), "Original disabled breadcrumb, missing receiver or capture failure was not reproduced");
+        std::cout << "EXPECTED COUNTERFACTUAL: disabled original 33359, no Khadgar, and the original eye has no capture controller\n";
+        return;
+    }
+
+    InstanceMap garrison(1158, 411, 0, DIFFICULTY_NORMAL, nullptr);
+    auto& giver = Actor(garrison, 80645, 351746);
+    auto& khadgar = Actor(valley, Outpost, 400829);
+    auto const& k = khadgar.GetPosition();
+    float const floor = valley.GetHeight(k.GetPositionX(), k.GetPositionY(), k.GetPositionZ() + 3.0f, true, 6.0f);
+    if (std::abs(floor - k.GetPositionZ()) > 1.0f)
+        std::cerr << "Native Starfall ground=" << floor << " at the original Khadgar quest marker\n";
+    Require(std::abs(floor - k.GetPositionZ()) < 1.0f, "Khadgar did not stand at usable Starfall terrain");
+    LootPlayer player(KeepSession(garrison, "Lunarfall's original envoy"), garrison, 8291, giver.GetPosition());
+    PrepareVisitor(player, RACE_HUMAN);
+    player.SetLevel(94);
+    Accept(player, giver, Breadcrumb);
+    Require(player.GetQuestStatus(Breadcrumb) == QUEST_STATUS_COMPLETE, "Cordana did not give the original travel quest");
+    garrison.RemovePlayerFromMap(&player, false);
+    player.ResetMap();
+    player.SetMap(&valley);
+    player.GetSession()->SetMap(&valley);
+    player.Relocate(khadgar.GetPosition());
+    Require(valley.AddPlayerToMap(&player, false), "The test player failed to enter Starfall");
+    Accept(player, khadgar, Capture);
+    Require(player.GetQuestStatus(Capture) == QUEST_STATUS_NONE, "Khadgar skipped the travel turn-in");
+    Reward(player, khadgar, Breadcrumb);
+    Accept(player, khadgar, Capture);
+    Require(player.GetQuestRewardStatus(Breadcrumb) && player.GetQuestStatus(Capture) == QUEST_STATUS_INCOMPLETE,
+        "The original Khadgar did not reward the breadcrumb and offer the capture");
+    auto cordana = Owned(player, 72789);
+    Require(cordana && cordana->HasQuestObjectScope() && cordana->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 146048,
+        "The original Starfall Outpost Cordana did not appear for the owner");
+    Accept(player, khadgar, Stones);
+    Require(player.GetQuestStatus(Stones) == QUEST_STATUS_NONE, "The next quest skipped the capture");
+
+    auto sceneCount = [&](uint32 misc) {
+        auto const& instances = player.*Access(StarfallScenes{});
+        return std::count_if(instances.begin(), instances.end(), [misc](auto const& scene) { return scene.second == misc; });
+    };
+    for (auto const& [position, misc] : std::array<std::pair<Position, uint32>, 2>{{
+            {{1807.8976f, 571.6233f, 33.7304f}, 501}, {{1883.0591f, 686.7656f, 63.8205f}, 502}}})
+    {
+        Move(player, position);
+        uint32 zone, area;
+        player.GetZoneAndAreaId(zone, area);
+        player.UpdateZone(zone, area);
+        sScriptMgr->OnUpdate(&player, 100);
+        if (sceneCount(misc) != 1)
+            std::cerr << "Scene=" << misc << " zone=" << zone << " area=" << area << " distance=" << player.GetExactDist(position)
+                << " quest=" << player.GetQuestStatus(Capture) << " aura=" << player.HasAura(misc == 501 ? 146109 : 146129) << '\n';
+        Require(sceneCount(misc) == 1, "A native route scene did not play at its authored anchor");
+        sScriptMgr->OnUpdate(&player, 100);
+        Require(sceneCount(misc) == 1, "Standing at the trigger duplicated the route scene");
+    }
+    Require(!player.GetQuestObjectiveData(Capture, Eye), "The approach scenes granted capture credit");
+
+    Group group;
+    LootPlayer member(KeepSession(valley, "Nearby Starfall party member"), valley, 8293, khadgar.GetPosition());
+    LootPlayer away(KeepSession(valley, "Separated Starfall party member"), valley, 8294, khadgar.GetPosition());
+    LootPlayer outsider(KeepSession(valley, "Ungrouped Starfall claimant"), valley, 8295, khadgar.GetPosition());
+    for (auto visitor : {&member, &away, &outsider})
+    {
+        PrepareVisitor(*visitor, RACE_HUMAN);
+        visitor->SetLevel(94);
+        const_cast<RewardedQuestSet&>(visitor->getRewardedQuests()).insert(Breadcrumb);
+        Accept(*visitor, khadgar, Capture);
+        Require(visitor->GetQuestStatus(Capture) == QUEST_STATUS_INCOMPLETE, "An otherwise eligible player missed the capture offer");
+    }
+
+    Move(player, eye.GetPosition());
+    LootPlayer stranger(KeepSession(valley, "Unrelated Watcher's Den visitor"), valley, 8292, eye.GetPosition());
+    PrepareVisitor(stranger, RACE_HUMAN);
+    stranger.SetLevel(94);
+    uint64 const eyeHealth = eye.GetHealth();
+    stranger.DealDamage(&eye, uint32(eyeHealth));
+    eye.AI()->UpdateAI(10);
+    Require(eye.GetHealth() == eyeHealth && eye.IsAlive(), "A player without the quest could interfere");
+
+    player.DealDamage(&eye, uint32(eyeHealth));
+    Require(eye.IsAlive() && !player.GetQuestObjectiveData(Capture, Eye), "A one-hit attack killed or credited the eye early");
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = player.FindQuestSlot(Capture);
+    player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    Move(player, khadgar.GetPosition());
+    Accept(player, khadgar, Capture);
+    Move(player, eye.GetPosition());
+    eye.AI()->UpdateAI(10);
+    Require(!player.GetQuestObjectiveData(Capture, Eye) && !eye.HasAura(148719), "A replaced quest received the prior attempt's chain");
+    eye.ClearUnitState(UNIT_STATE_EVADE);
+
+    Move(member, eye.GetPosition());
+    Move(outsider, eye.GetPosition());
+    sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, sConfigMgr->GetFloatDefault("MaxGroupXPDistance", 74.0f));
+    group.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(33062, 0);
+    for (auto visitor : {&player, &member, &away})
+    {
+        Group::MemberSlot slot;
+        slot.Guid = visitor->GetGUID();
+        slot.Class = visitor->getClass();
+        const_cast<Group::MemberSlotList&>(group.GetMemberSlots()).push_back(slot);
+        visitor->SetGroup(&group, 0);
+    }
+    sGroupMgr->AddGroup(&group);
+    auto unlinkGroup = [&](Group* linkedGroup)
+    {
+        for (auto visitor : {&player, &member, &away})
+            visitor->SetGroup(nullptr);
+        sGroupMgr->RemoveGroup(linkedGroup);
+    };
+    auto groupLink = std::unique_ptr<Group, decltype(unlinkGroup)>(&group, unlinkGroup);
+
+    auto const attacker = sConfigMgr->GetStringDefault("NativeStarfallEye.Attacker", "guardian");
+    if (attacker == "pet")
+    {
+        LootPet pet(player, valley);
+        pet.DealDamage(&eye, uint32(eyeHealth));
+    }
+    else if (attacker == "player")
+        player.DealDamage(&eye, uint32(eyeHealth));
+    else
+    {
+        Guardian guardian(nullptr, &player, false);
+        auto const pos = player.GetPosition();
+        Require(guardian.Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), &valley, 1, CaptureActor, 0, player.GetTeam(),
+            pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation()), "Cannot create native guardian");
+        guardian.SetOwnerGUID(player.GetGUID());
+        guardian.DealDamage(&eye, uint32(eyeHealth));
+    }
+    Require(!player.GetQuestObjectiveData(Capture, Eye), "Damage granted credit before the chain landed");
+
+    eye.AI()->UpdateAI(10);
+    for (uint8 tick = 0; tick < 10 && !eye.HasAura(146234); ++tick)
+    {
+        std::list<Creature*> actors;
+        eye.GetCreatureListWithEntryInGrid(actors, CaptureActor, 10.0f);
+        for (Creature* cordana : actors)
+            cordana->Update(100);
+        eye.Update(100);
+    }
+    if (!eye.HasAura(146234))
+        std::cerr << "Eye health=" << eye.GetHealth() << " chain=" << eye.HasAura(148719) << " alive=" << eye.IsAlive()
+                  << " captor status=" << player.GetQuestStatus(Capture) << " distance=" << player.GetExactDist(&eye)
+                  << " detection=" << player.canSeeOrDetect(&eye) << " LOS=" << player.IsWithinLOSInMap(&eye) << '\n';
+    Require(eye.IsAlive() && eye.HasAura(148719) && eye.HasAura(146234) && player.GetQuestObjectiveData(Capture, Eye) == 1 &&
+        player.GetQuestStatus(Capture) == QUEST_STATUS_COMPLETE, "Native Cordana chain did not complete the player's objective");
+    if (member.GetQuestObjectiveData(Capture, Eye) != 1 || away.GetQuestObjectiveData(Capture, Eye) ||
+        outsider.GetQuestObjectiveData(Capture, Eye))
+        std::cerr << "Capture group credits=" << member.GetQuestObjectiveData(Capture, Eye) << ','
+                  << away.GetQuestObjectiveData(Capture, Eye) << ',' << outsider.GetQuestObjectiveData(Capture, Eye)
+                  << " distances=" << eye.GetDistance(&member) << ',' << eye.GetDistance(&away) << '\n';
+    Require(member.GetQuestObjectiveData(Capture, Eye) == 1 && !away.GetQuestObjectiveData(Capture, Eye) &&
+        !outsider.GetQuestObjectiveData(Capture, Eye), "Capture did not respect native near-group eligibility");
+    groupLink.reset();
+    eye.AI()->UpdateAI(1000);
+    Require(player.GetQuestObjectiveData(Capture, Eye) == 1 && !stranger.GetQuestObjectiveData(Capture, Eye), "Capture credited twice or leaked");
+    Move(player, khadgar.GetPosition());
+    Reward(player, khadgar, Capture);
+    Accept(player, khadgar, Stones);
+    Require(player.GetQuestRewardStatus(Capture) && player.GetQuestStatus(Stones) == QUEST_STATUS_INCOMPLETE,
+        "Khadgar did not turn in the capture and open the next quest");
+
+    std::cout << "PASS original Starfall breadcrumb, outpost Cordana, native approach scenes, abandonment, " << attacker
+        << " capture with both chain auras, group eligibility, and next offer\n";
+}
+}
+
+int main(int argc, char** argv)
+{
+    return RunBarrensNativeProbe(argc, argv, CheckStarfall);
+}
