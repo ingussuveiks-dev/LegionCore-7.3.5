@@ -532,6 +532,7 @@ class TC_GAME_API Spell
         Unit* GetCaster() const { return m_caster; }
         Unit* GetOriginalCaster() const { return m_originalCaster; }
         SpellInfo const* GetSpellInfo() const { return m_spellInfo; }
+        GameObject const* GetFocusObject() const { return focusObject; }
         int32 GetPowerCost(int8 power);
         int8 GetComboPoints();
 

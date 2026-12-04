@@ -31,6 +31,7 @@
 #include "QuestItemObjectUse.h"
 #include "Chat.h"
 #include "Timer.h"
+#include "VashjirBattlemaiden.h"
 
 namespace
 {
@@ -58,6 +59,23 @@ bool UseLucienSunFromVehicle(Player& player, ObjectGuid guid)
         return false;
     if (auto sun = player.GetMap()->GetGameObject(guid); sun && sun->HasQuestObjectScope() && !sun->IsNeverVisible(&player))
         sun->Use(&player);
+    return true;
+}
+
+bool UseNarsholaWardFromVehicle(Player& player, ObjectGuid guid)
+{
+    using namespace VashjirBattlemaiden;
+    if (guid.GetEntry() != NarsholaWard || player.GetMapId() != MapId || !player.IsAlive() ||
+        !player.CanContact() || player.IsSpectator() || player.GetQuestStatus(WardQuest) != QUEST_STATUS_INCOMPLETE)
+        return false;
+
+    Creature const* maiden = GetFirstBattlemaiden(player);
+    if (!maiden || maiden != player.GetUnitBeingMoved() || !HasActiveInvasion(player))
+        return false;
+
+    if (GameObject* ward = player.GetMap()->GetGameObject(guid); ward && player.InSamePhase(ward) &&
+        ward->IsWithinDistInMap(&player, ward->GetInteractionDistance()) && player.IsWithinLOSInMap(ward))
+        ward->Use(&player);
     return true;
 }
 }
@@ -185,7 +203,8 @@ void WorldSession::HandleUseItemOpcode(WorldPackets::Spells::ItemUse& cast)
 
 void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& packet)
 {
-    if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid))
+    if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid) ||
+        UseNarsholaWardFromVehicle(*_player, packet.Guid))
         return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameObjectUse packet: mover_self=%u contact=%u spectator=%u instance=%u",
@@ -211,7 +230,8 @@ void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& 
 
 void WorldSession::HandleGameobjectReportUse(WorldPackets::GameObject::GameObjReportUse& packet)
 {
-    if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid))
+    if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid) ||
+        UseNarsholaWardFromVehicle(*_player, packet.Guid))
         return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameobjectReportUse packet: mover_self=%u contact=%u spectator=%u instance=%u",

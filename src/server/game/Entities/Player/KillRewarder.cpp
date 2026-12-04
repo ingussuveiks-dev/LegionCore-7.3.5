@@ -35,6 +35,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
+#include "VashjirBattlemaiden.h"
 
 namespace
 {
@@ -287,6 +288,12 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            uint32 const visionQuest = VashjirBattlemaiden::FirstVisionKillQuest(*creature);
+            if (visionQuest && (!VashjirBattlemaiden::GetFirstBattlemaiden(*_killer) ||
+                !VashjirBattlemaiden::GetFirstBattlemaiden(*player) || !player->InSamePhase(creature) ||
+                player->GetQuestStatus(visionQuest) != QUEST_STATUS_INCOMPLETE))
+                return;
+            auto visionReceipt = visionQuest ? player->GetQuestCancellationReceipt(visionQuest) : nullptr;
             auto storySummon = (victimEntry == 46467 || victimEntry == 46471) && creature->GetMapId() == 0 &&
                 creature->HasQuestObjectScope() ? creature->ToTempSummon() : nullptr;
             auto narrator = storySummon ? storySummon->GetSummoner() : nullptr;
@@ -332,6 +339,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
 
             player->AddDelayedEvent(50, [=]() -> void
             {
+                if (visionQuest && (!visionReceipt || visionReceipt->load(std::memory_order_acquire) ||
+                    player->GetQuestCancellationReceipt(visionQuest) != visionReceipt))
+                    return;
                 if (theldurinEnemy && (!theldurinReceipt || theldurinReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(TheldurinStory) != theldurinReceipt))
                     return;

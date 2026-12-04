@@ -263,6 +263,7 @@ void AddSC_tirisfal_glades();
 void AddSC_undercity();
 void AddSC_western_plaguelands();
 void AddSC_westfall();
+void AddSC_zone_vashjir();
 void AddSC_wetlands();
 
 // The name of this function should match:
@@ -518,5 +519,6 @@ void AddEasternKingdomsScripts()
     AddSC_undercity();
     AddSC_western_plaguelands();
     AddSC_westfall();
+    AddSC_zone_vashjir();
     AddSC_wetlands();
 }
