@@ -268,6 +268,8 @@ public:
         uint8 _lastCombatStep;
         bool _exitSpawned;
         ObjectGuid _transportGuid;
+        ObjectGuid _trainerGuid;
+        ObjectGuid _traineeGuid;
         ObjectGuid _trainingDummyGuid;
         WorldLocation _graveyard;
         std::vector<ObjectGuid> _passengerGuids;
@@ -496,7 +498,7 @@ public:
             return passenger;
         }
 
-        void SpawnStaticPassengers(Transport* transport)
+        void SpawnStaticPassengers(Transport* transport, Player const& trainee)
         {
             Position const& deck = Deck();
             uint32 trainer = _alliance ? NPC_ALLIANCE_TRAINER : NPC_HORDE_TRAINER;
@@ -507,10 +509,10 @@ public:
             if (TempSummon* creature = SummonPassenger(transport, trainer, Offset(deck, 5.0f, 0.0f, 0.0f, 3.14f)))
             {
                 creature->SetReactState(REACT_PASSIVE);
-                if (Player* player = GetPlayer())
-                    if (CreatureAI* ai = creature->AI())
-                        ai->SetGUID(player->GetGUID());
-                _defenderGuids.push_back(creature->GetGUID());
+                // Transport summons enter the map later. Their AI is created in AddToWorld.
+                _trainerGuid = creature->GetGUID();
+                _traineeGuid = trainee.GetGUID();
+                _defenderGuids.push_back(_trainerGuid);
             }
 
             uint8 index = 0;
@@ -771,7 +773,7 @@ public:
             }
 
             if (!_setupComplete)
-                SpawnStaticPassengers(transport);
+                SpawnStaticPassengers(transport, *player);
 
             SetTrainingDummyForStep(player, scenario->GetCurrentStep(), scenario->GetStepCount(false));
             EnsureDoomguardShard(player, scenario->GetCurrentStep());
@@ -789,6 +791,19 @@ public:
             InstanceScript::OnGameObjectCreate(gameObject);
             if (gameObject->GetEntry() == TransportEntry())
                 _transportGuid = gameObject->GetGUID();
+        }
+
+        void OnCreatureCreate(Creature* creature) override
+        {
+            InstanceScript::OnCreatureCreate(creature);
+            if (creature->GetGUID() != _trainerGuid)
+                return;
+
+            if (CreatureAI* ai = creature->AI())
+                ai->SetGUID(_traineeGuid);
+            else
+                TC_LOG_ERROR("scripts", "Boost shield lesson trainer %u has no AI after entering map %u instance %u",
+                    creature->GetEntry(), instance->GetId(), instance->GetInstanceId());
         }
 
         void OnPlayerEnter(Player* player) override
