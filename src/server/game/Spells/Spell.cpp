@@ -1062,6 +1062,18 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
         return;
     }
 
+    // Both Citadel encounters direct Cho'gall's backhand at a particular member of the private squad.
+    if (m_spellInfo->Id == 86032 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY && m_caster->GetMapId() == 0 &&
+        (m_caster->GetEntry() == 46137 || m_caster->GetEntry() == 46163) && m_caster->HasQuestObjectScope())
+    {
+        Unit* member = ObjectAccessor::GetUnit(*m_caster, m_originalTargetGUID);
+        if (member && member->IsAlive() && !m_caster->IsQuestObjectExpired() && !member->IsQuestObjectExpired() &&
+            member->GetQuestObjectScope().lock() == m_caster->GetQuestObjectScope().lock() &&
+            m_caster->InSamePhase(member) && m_caster->IsWithinDistInMap(member, 55.0f) && m_caster->IsWithinLOSInMap(member))
+            AddUnitTarget(member, effMask, false, false);
+        return;
+    }
+
     // The four original essence recipients stand up to 120 yards from their acolyte spawns.
     if (effIndex == EFFECT_0 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY && m_caster->GetMapId() == 530 &&
         (m_spellInfo->Id == 40156 || m_spellInfo->Id == 40187 || m_spellInfo->Id == 40189 || m_spellInfo->Id == 40190))

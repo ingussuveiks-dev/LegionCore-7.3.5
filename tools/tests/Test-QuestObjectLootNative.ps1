@@ -105,6 +105,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$ProvingGroundsIntroduction,
       [switch]$WibsonMainframe,[switch]$WibsonMainframeHorde,
       [switch]$UldumFusionCore,[switch]$UldumFusionCoreHorde,
+      [switch]$TwilightCitadelEscort,[switch]$TwilightCitadelEscortHorde,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -256,6 +257,8 @@ $WibsonMainframe = $WibsonMainframe -or $WibsonMainframeHorde
 if($WibsonMainframe){++$scopedProbes}
 $UldumFusionCore = $UldumFusionCore -or $UldumFusionCoreHorde
 if($UldumFusionCore){++$scopedProbes}
+$TwilightCitadelEscort = $TwilightCitadelEscort -or $TwilightCitadelEscortHorde
+if($TwilightCitadelEscort){++$scopedProbes}
 $NethergardeFlags = $NethergardeFlags -or $DreadmaulPots
 if($NethergardeFlags){++$scopedProbes}
 if($OrolakLapidary){++$scopedProbes}
@@ -1195,11 +1198,11 @@ if($PirateAccuracy){
  [IO.File]::WriteAllText("$out/NativePirateAccuracy.inc",$query+' " WHERE ID IN(25515,25516,25532,25533,25542,25543,25561,25562,25585,25586) ORDER BY ID"')
 }
 $draenorProbes = $DraenorIntroVisuals -or $UmbralHallsYrel -or $EstablishFrostwallGarrison -or $KelidanExit -or $TanaanKhadgarBridge -or $PortalPowerFreedomScene -or $DurotanRide -or $ArenaEscape -or $CutEmOut -or $TanaanTankEscort -or $WorldbreakerGunnery -or $BlazeOfGlory -or $TanaanAriok -or $OrolakLapidary -or $StarfallEye -or $GulvarSoulShards
-if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $VashjirSecondVision -or $VashjirThirdVision -or $NefersetPrison -or $ScoutOMeters -or $EmpressGambit -or $ProvingGroundsIntroduction -or $WibsonMainframe -or $UldumFusionCore -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
+if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $VashjirSecondVision -or $VashjirThirdVision -or $NefersetPrison -or $ScoutOMeters -or $EmpressGambit -or $ProvingGroundsIntroduction -or $WibsonMainframe -or $UldumFusionCore -or $TwilightCitadelEscort -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
  $probeSource = "$PSScriptRoot/MarleyFlightNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
 }
-if($BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $VashjirSecondVision -or $VashjirThirdVision -or $NefersetPrison -or $ScoutOMeters -or $EmpressGambit -or $ProvingGroundsIntroduction -or $WibsonMainframe -or $UldumFusionCore -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
+if($BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $VashjirSecondVision -or $VashjirThirdVision -or $NefersetPrison -or $ScoutOMeters -or $EmpressGambit -or $ProvingGroundsIntroduction -or $WibsonMainframe -or $UldumFusionCore -or $TwilightCitadelEscort -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
  $probeSource = "$PSScriptRoot/BaeldunRescueNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
 }
@@ -1330,6 +1333,10 @@ if($WibsonMainframe){
 if($UldumFusionCore){
  $probeSource = "$PSScriptRoot/NativeUldumFusionCore.cpp"
  [IO.File]::WriteAllText("$out/NativeUldumFusionCore.inc",$query+' " WHERE ID IN(27778,27779) ORDER BY ID"')
+}
+if($TwilightCitadelEscort){
+ $probeSource = "$PSScriptRoot/NativeTwilightCitadelEscort.cpp"
+ [IO.File]::WriteAllText("$out/NativeTwilightCitadelEscort.inc",$query+' " WHERE ID IN(27502,27503,27608,27609,27636,27638) ORDER BY ID"')
 }
 if($NethergardeFlags){
  $probeSource = "$PSScriptRoot/NativeNethergardeFlags.cpp"
@@ -2647,6 +2654,7 @@ if($VashjirThirdVisionAlliedDefense){$config+="`r`nNativeVashjirThirdVision.Alli
 if($NefersetPrisonHorde){$config+="`r`nNativeNefersetPrison.Horde = 1"}
 if($WibsonMainframeHorde){$config+="`r`nNativeWibsonMainframe.Horde = 1"}
 if($UldumFusionCoreHorde){$config+="`r`nNativeUldumFusionCore.Horde = 1"}
+if($TwilightCitadelEscortHorde){$config+="`r`nNativeTwilightCitadelEscort.Horde = 1"}
 if($CloudSerpentCeremony){$config+="`r`nNativeCloudSerpentCeremony.Color = $CloudSerpentRingsColor"}
 if($CloudSerpentCeremony -and $CloudSerpentRingsBaseline){$config+="`r`nNativeCloudSerpentCeremony.Baseline = 1"}
 if($CloudSerpentPen){$config+="`r`nNativeCloudSerpentEgg.Pen = 1`r`nNativeCloudSerpentEgg.GrowthScene = 1"}
