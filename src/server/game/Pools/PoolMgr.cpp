@@ -452,71 +452,72 @@ template <>
 void PoolGroup<Quest>::SpawnObject(ActivePoolData& spawns, uint32 limit, uint64 triggerFrom)
 {
     TC_LOG_DEBUG("pool", "PoolGroup<Quest>: Spawning pool %u", poolId);
-    // load state from db
+    if (!limit)
+    {
+        DespawnObject(spawns);
+        return;
+    }
+
+    ActivePoolObjects selected;
+    bool replaceSavedState = false;
     if (!triggerFrom)
     {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_POOL_QUEST_SAVE);
-
         stmt->setUInt32(0, poolId);
 
-        PreparedQueryResult result = CharacterDatabase.Query(stmt);
-
-        if (result)
+        if (PreparedQueryResult result = CharacterDatabase.Query(stmt))
         {
             do
             {
-                uint32 questId = result->Fetch()[0].GetUInt32();
-                spawns.ActivateObject<Quest>(questId, poolId);
-                PoolObject tempObj(questId, 0.0f);
-                Spawn1Object(&tempObj);
-                --limit;
-            } while (result->NextRow() && limit);
-            return;
+                uint32 const questId = result->Fetch()[0].GetUInt32();
+                bool const belongs = std::any_of(EqualChanced.begin(), EqualChanced.end(), [questId](PoolObject const& member)
+                {
+                    return member.guid == questId;
+                });
+                if (!belongs || selected.size() >= limit || !selected.insert(questId).second)
+                    replaceSavedState = true;
+            } while (result->NextRow());
         }
     }
 
-    ActivePoolObjects currentQuests = spawns.GetActiveQuests();
-    ActivePoolObjects newQuests;
-
-    // always try to select different quests
-    for (PoolObjectList::iterator itr = EqualChanced.begin(); itr != EqualChanced.end(); ++itr)
+    size_t const restored = selected.size();
+    ActivePoolObjects previous;
+    ActivePoolObjects available;
+    for (PoolObject const& member : EqualChanced)
     {
-        if (spawns.IsActiveObject<Quest>(itr->guid))
+        if (selected.find(member.guid) != selected.end())
             continue;
-        newQuests.insert(itr->guid);
+        if (spawns.IsActiveObject<Quest>(member.guid))
+            previous.insert(member.guid);
+        else
+            available.insert(member.guid);
     }
 
-    // clear the pool
+    // Prefer a different daily, drawing replacements only from this pool.
+    while (selected.size() < limit && !available.empty())
+    {
+        auto questId = Trinity::Containers::SelectRandomContainerElement(available);
+        selected.insert(questId);
+        available.erase(questId);
+    }
+    while (selected.size() < limit && !previous.empty())
+    {
+        auto questId = Trinity::Containers::SelectRandomContainerElement(previous);
+        selected.insert(questId);
+        previous.erase(questId);
+    }
+
     DespawnObject(spawns);
-
-    // recycle minimal amount of quests if possible count is lower than limit
-    if (limit > newQuests.size() && !currentQuests.empty())
+    for (uint64 questId : selected)
     {
-        do
-        {
-            uint32 questId = Trinity::Containers::SelectRandomContainerElement(currentQuests);
-            newQuests.insert(questId);
-            currentQuests.erase(questId);
-        } while (newQuests.size() < limit && !currentQuests.empty()); // failsafe
+        spawns.ActivateObject<Quest>(questId, poolId);
+        PoolObject quest(questId, 0.0f);
+        Spawn1Object(&quest);
     }
 
-    if (newQuests.empty())
-        return;
-
-    // activate <limit> random quests
-    do
-    {
-        uint32 questId = Trinity::Containers::SelectRandomContainerElement(newQuests);
-        spawns.ActivateObject<Quest>(questId, poolId);
-        PoolObject tempObj(questId, 0.0f);
-        Spawn1Object(&tempObj);
-        newQuests.erase(questId);
-        --limit;
-    } while (limit && !newQuests.empty());
-
-    // if we are here it means the pool is initialized at startup and did not have previous saved state
-    if (!triggerFrom)
-        sPoolMgr->SaveQuestsToDB();
+    // Other pools may still be reading their own saved choices during startup.
+    if (!triggerFrom && (replaceSavedState || restored != selected.size()))
+        sPoolMgr->SaveQuestsToDB(poolId);
 }
 
 // Method that does the respawn job on the specified creature
@@ -955,24 +956,22 @@ void PoolMgr::LoadQuestPools()
 
 }
 
-void PoolMgr::SaveQuestsToDB()
+void PoolMgr::SaveQuestsToDB(uint32 pool)
 {
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 
     for (PoolGroupQuestMap::iterator itr = mPoolQuestGroups.begin(); itr != mPoolQuestGroups.end(); ++itr)
     {
-        if (itr->second.isEmpty())
+        if (itr->second.isEmpty() || (pool && itr->first != pool))
             continue;
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_QUEST_POOL_SAVE);
         stmt->setUInt32(0, itr->second.GetPoolId());
         trans->Append(stmt);
     }
 
-    CharacterDatabase.CommitTransaction(trans);
-
     for (SearchMap::iterator itr = mQuestSearchMap.begin(); itr != mQuestSearchMap.end(); ++itr)
     {
-        if (IsSpawnedObject<Quest>(itr->first))
+        if ((!pool || pool == itr->second) && IsSpawnedObject<Quest>(itr->first))
         {
             CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_QUEST_POOL_SAVE);
             stmt->setUInt32(0, itr->second);
@@ -981,7 +980,8 @@ void PoolMgr::SaveQuestsToDB()
         }
     }
 
-    CharacterDatabase.CommitTransaction(trans);
+    if (trans->GetSize())
+        CharacterDatabase.CommitTransaction(trans);
 }
 
 void PoolMgr::ChangeDailyQuests()

@@ -94,6 +94,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,[switch]$ScallionHarvest,[switch]$DailyScallions,[switch]$CloudSerpentEgg,[switch]$CloudSerpentPen,[switch]$CloudSerpentFeeding,[switch]$DraenorIntroVisuals,[switch]$UmbralHallsYrel,
       [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,[switch]$DreadmaulPots,[switch]$OrolakLapidary,[switch]$StarfallEye,[switch]$StarfallEyeBaseline,[switch]$ShroudingStonesBaseline,[switch]$OminousPortents,[switch]$OminousPortentsBaseline,[switch]$GulvarSoulShards,[switch]$GulvarSoulShardsBaseline,[switch]$GulvarForgeBaseline,[switch]$GulvarShadow,[switch]$GulvarShadowBaseline,[switch]$GulvarShadowPet,[switch]$MautiRevenge,[switch]$MautiRevengeBaseline,[switch]$MautiRevengeHorde,[switch]$MautiLair,[switch]$MautiLairBaseline,
       [switch]$CloudSerpentRings,[switch]$CloudSerpentRingsBaseline,[switch]$CloudSerpentSpeed,[switch]$CloudSerpentCheckpoints,[switch]$CloudSerpentCeremony,[switch]$CloudSerpentRace,[switch]$ArboretumTrainerDuels,[ValidateRange(0,4)][int]$ArboretumTrainerIndex=0,[ValidateSet(0,1,2)][int]$CloudSerpentRingsColor=0,
+      [switch]$ArboretumDailyPool,[switch]$ArboretumDailyPoolBaseline,[switch]$ArboretumDailyPoolStale,[ValidateRange(0,5)][int]$ArboretumDailyPoolIndex=0,[string]$ArboretumDailyPoolFixturePath='',
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -211,7 +212,8 @@ if($ScallionHarvest){++$scopedProbes}
 if($DailyScallions){++$scopedProbes}
 $CloudSerpentEgg = $CloudSerpentEgg -or $CloudSerpentPen -or $CloudSerpentFeeding
 if($CloudSerpentEgg){++$scopedProbes}
-$CloudSerpentRings = $CloudSerpentRings -or $CloudSerpentSpeed -or $CloudSerpentCheckpoints -or $CloudSerpentCeremony -or $CloudSerpentRace -or $ArboretumTrainerDuels
+$ArboretumDailyPool = $ArboretumDailyPool -or $ArboretumDailyPoolBaseline -or $ArboretumDailyPoolStale
+$CloudSerpentRings = $CloudSerpentRings -or $CloudSerpentSpeed -or $CloudSerpentCheckpoints -or $CloudSerpentCeremony -or $CloudSerpentRace -or $ArboretumTrainerDuels -or $ArboretumDailyPool
 if($CloudSerpentRingsBaseline -and !$CloudSerpentRings){throw 'The flight baseline requires a cloud serpent flight lesson'}
 if($CloudSerpentRings){++$scopedProbes}
 if($DraenorIntroVisuals){++$scopedProbes}
@@ -1195,7 +1197,11 @@ if($CloudSerpentEgg){
  $probeSource = if($CloudSerpentFeeding){"$PSScriptRoot/NativeCloudSerpentFeeding.cpp"}else{"$PSScriptRoot/NativeCloudSerpentEgg.cpp"}
  [IO.File]::WriteAllText("$out/NativeCloudSerpentEgg.inc",$query+' " WHERE ID BETWEEN 30135 AND 30143 OR ID IN(30156,31704,31716) ORDER BY ID"')
 }
-if($ArboretumTrainerDuels){
+if($ArboretumDailyPool){
+ $probeSource = "$PSScriptRoot/NativeArboretumDailyPool.cpp"
+ [IO.File]::WriteAllText("$out/NativeArboretumDailyPool.inc",$query+' " WHERE ID IN(30142,30152,30156,30187) OR ID BETWEEN 31717 AND 31721 ORDER BY ID"')
+}
+elseif($ArboretumTrainerDuels){
  $probeSource = "$PSScriptRoot/NativeArboretumTrainerDuels.cpp"
  [IO.File]::WriteAllText("$out/NativeArboretumTrainerDuels.inc",$query+' " WHERE ID=30142 OR ID BETWEEN 31717 AND 31721 ORDER BY ID"')
 }
@@ -2564,6 +2570,12 @@ if($CloudSerpentCheckpoints){$config+="`r`nNativeCloudSerpentRings.CheckpointTra
 if($CloudSerpentRace){$config+="`r`nNativeCloudSerpentRings.SkyRace = 1"}
 if($ArboretumTrainerDuels){$config+="`r`nNativeArboretumTrainerDuels.Index = $ArboretumTrainerIndex"}
 if($ArboretumTrainerDuels -and $CloudSerpentRingsBaseline){$config+="`r`nNativeArboretumTrainerDuels.Baseline = 1"}
+if($ArboretumDailyPool){
+ $poolData=(Resolve-Path -LiteralPath $ArboretumDailyPoolFixturePath).Path.Replace('\','/')
+ $config+="`r`nNativeArboretumDailyPool.Index = $ArboretumDailyPoolIndex`r`nNativeArboretumDailyPool.CharacterFixturePath = `"$poolData`""
+}
+if($ArboretumDailyPoolBaseline){$config+="`r`nNativeArboretumDailyPool.Baseline = 1"}
+if($ArboretumDailyPoolStale){$config+="`r`nNativeArboretumDailyPool.Stale = 1"}
 if($CloudSerpentCeremony){$config+="`r`nNativeCloudSerpentCeremony.Color = $CloudSerpentRingsColor"}
 if($CloudSerpentCeremony -and $CloudSerpentRingsBaseline){$config+="`r`nNativeCloudSerpentCeremony.Baseline = 1"}
 if($CloudSerpentPen){$config+="`r`nNativeCloudSerpentEgg.Pen = 1`r`nNativeCloudSerpentEgg.GrowthScene = 1"}

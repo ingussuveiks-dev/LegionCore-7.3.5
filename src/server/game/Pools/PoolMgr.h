@@ -107,7 +107,7 @@ class TC_GAME_API PoolMgr
 
         void LoadFromDB();
         void LoadQuestPools();
-        void SaveQuestsToDB();
+        void SaveQuestsToDB(uint32 pool = 0);
 
         void Initialize();
 
