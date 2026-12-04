@@ -707,6 +707,29 @@ float const LB_MAX_ENGAGE_DISTANCE = 30.0f;
         return false;
     }
 
+    Unit* GetOwnerPeriodicCombatTarget(Player* owner)
+    {
+        Unit* target = owner->GetSelectedUnit();
+        if (!target || !target->IsCreature() || !target->IsAlive() || !target->IsInWorld() ||
+            target->GetMap() != owner->GetMap() || target->HasUnitState(UNIT_STATE_EVADE) ||
+            target->GetCharmerOrOwnerPlayerOrPlayerItself() || !owner->IsValidAttackTarget(target) ||
+            target->getThreatManager().getThreat(owner) <= 0.0f)
+            return nullptr;
+
+        ObjectGuid const caster = owner->GetGUID();
+        for (AuraType const type : { SPELL_AURA_PERIODIC_DAMAGE, SPELL_AURA_PERIODIC_DAMAGE_PERCENT, SPELL_AURA_PERIODIC_LEECH })
+        {
+            auto const& effects = target->GetAuraEffectsByType(type);
+            if (std::any_of(effects.begin(), effects.end(), [caster](AuraEffect const* effect)
+            {
+                return effect->GetCasterGUID() == caster && effect->GetTickNumber() != 0;
+            }))
+                return target;
+        }
+
+        return nullptr;
+    }
+
     bool MaintainCombatForm(Player* bot);
 
     bool TryTaunt(Player* owner, std::vector<ObjectGuid> const& botGuids, Player* tank)
@@ -2342,6 +2365,11 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
     }
 
     LegionBotSettings& settings = GetLegionBotSettings(player);
+    Unit* const periodicTarget = settings.assistMode == LB_ASSIST_FULL ? GetOwnerPeriodicCombatTarget(player) : nullptr;
+    auto isAssistTarget = [&](Unit* target)
+    {
+        return target && (target == periodicTarget || IsPartyAggressor(player, botGuids, target));
+    };
 
     for (ObjectGuid botGuid : botGuids)
     {
@@ -2623,9 +2651,8 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
                 target = attacker;
         }
 
-        // A target selection, auto-attack or manual command never authorizes a
-        // pull. Only a unit currently attacking a member of this team does.
-        if (!IsPartyAggressor(player, botGuids, target))
+        // Full assist can also join the owner's selected periodic damage target once it has threat.
+        if (!isAssistTarget(target))
             target = nullptr;
         if (!target && settings.assistMode == LB_ASSIST_FULL)
         {
@@ -2643,16 +2670,18 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
                 for (ObjectGuid otherGuid : botGuids)
                     if ((target = findAttacker(ObjectAccessor::FindPlayer(otherGuid))))
                         break;
+            if (!target)
+                target = periodicTarget;
         }
 
-        if (bot->getVictim() && !IsPartyAggressor(player, botGuids, bot->getVictim()))
+        if (bot->getVictim() && !isAssistTarget(bot->getVictim()))
         {
             TraceActorAction(bot, "target_drop", 0, bot->getVictim(), 0, "not_attacking_team");
             bot->AttackStop();
             bot->GetMotionMaster()->MoveIdle();
         }
 
-        if (IsPartyAggressor(player, botGuids, target) && bot->IsValidAttackTarget(target) &&
+        if (isAssistTarget(target) && bot->IsValidAttackTarget(target) &&
             bot->GetDistance(target) <= LB_MAX_ENGAGE_DISTANCE)
         {
             // Give the owner the first swing: wait briefly after picking a new target
@@ -2674,7 +2703,8 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
             float const range = LegionBotRotation::PreferredRange(bot->GetSpecializationId());
             if (bot->getVictim() != target)
             {
-                TraceActorAction(bot, "target_acquire", 0, target, int32(settings.assistMode), "defensive");
+                TraceActorAction(bot, "target_acquire", 0, target, int32(settings.assistMode),
+                    target == periodicTarget ? "owner_periodic_damage" : "defensive");
                 bot->Attack(target, range == 0.0f);
                 bot->GetMotionMaster()->MoveChase(target, range);
             }

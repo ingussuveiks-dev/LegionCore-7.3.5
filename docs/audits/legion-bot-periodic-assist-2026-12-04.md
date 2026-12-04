@@ -1,0 +1,7 @@
+# LegionBot assistance for periodic damage
+
+In the Seat of the Pantheon client run, Maiko dealt periodic damage to Aggramar with Agony 980, Corruption 146739 and Unstable Affliction 233490. The log shows those ticks before Drain Soul 198590 at 13:24:46 and offensive bot ticks beginning at 13:24:47. Maiko's bot settings use full assist. The support loop previously required the target to be actively attacking a team member for its final admission check.
+
+Full assist now also considers the owner's selected PvE creature when that creature has threat toward the owner and an owner-cast damage or drain aura has ticked. It applies the existing attackability and range checks and the engagement delay. The new route requires both the aura and threat as evidence, in addition to the selected target. The bot action trace identifies this route as `owner_periodic_damage`.
+
+`LegionBotAI.cpp` compiled in Release. The final linker map identifies the replacement bot object and the direct Raid Finder instance selection object. The newest deployed game and script libraries were used as the base, including the Uldum script object. After the server processes exited, the canonical worldserver matched staged SHA-256 `D7B997055DC5127DE2578472F6FADD2D6CCA8C0663E4AA352959FE0BF474268E`. The current rollback pair and client check baseline are retained locally. Client verification of the periodic damage route remains pending.
