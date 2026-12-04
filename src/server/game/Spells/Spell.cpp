@@ -1044,6 +1044,24 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     if (range <= 0.0f && m_spellInfo->Id == 104012 && effIndex == EFFECT_3 && m_caster->GetMapId() == 860)
         range = INTERACTION_DISTANCE;
 
+    // Fusion Core's self-range sweep still needs the gnome that physically meets the private orb.
+    if (m_spellInfo->Id == 86419 && effIndex == EFFECT_1 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY &&
+        m_caster->GetMapId() == 1 && m_caster->GetEntry() == 46372 && m_caster->HasQuestObjectScope())
+        range = std::max(range, 4.0f);
+
+    // The carried NPC's ride aura refers to the orb that selected it, even after explicit target normalization.
+    if (m_spellInfo->Id == 86422 && effIndex == EFFECT_0 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY &&
+        m_caster->GetMapId() == 1 && m_caster->GetEntry() == 46384)
+    {
+        Unit* orb = ObjectAccessor::GetUnit(*m_caster, m_originalTargetGUID);
+        auto scope = m_caster->GetQuestObjectScope().lock();
+        if (orb && orb->GetEntry() == 46372 && orb->IsAlive() && orb->IsVehicle() && scope && !m_caster->IsQuestObjectExpired() &&
+            !orb->IsQuestObjectExpired() && orb->GetQuestObjectScope().lock() == scope && m_caster->IsWithinDistInMap(orb, 4.0f) &&
+            m_caster->InSamePhase(orb) && m_caster->IsWithinLOSInMap(orb))
+            AddUnitTarget(orb, effMask, false, false);
+        return;
+    }
+
     // The four original essence recipients stand up to 120 yards from their acolyte spawns.
     if (effIndex == EFFECT_0 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY && m_caster->GetMapId() == 530 &&
         (m_spellInfo->Id == 40156 || m_spellInfo->Id == 40187 || m_spellInfo->Id == 40189 || m_spellInfo->Id == 40190))
