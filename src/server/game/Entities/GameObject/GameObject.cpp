@@ -88,6 +88,9 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 29412;
     if (object.GetEntry() == 201871 && object.GetMapId() == 654)
         return 24602; // Disturbed Soil in Gilneas.
+    if (object.GetEntry() == QuestionTheSlaves::Coffer && object.GetMapId() == QuestionTheSlaves::MapId &&
+        object.GetDBTableGUIDLow() == QuestionTheSlaves::CofferSpawn)
+        return QuestionTheSlaves::Quest;
     if (object.GetEntry() == 20691 && object.GetMapId() == 0 && object.GetZoneId() == 33 && object.GetDBTableGUIDLow() == 19430)
         return 26352; // Cozzle's Footlocker in Northern Stranglethorn.
     if (object.GetEntry() == 19022 && object.GetMapId() == 1 && object.GetZoneId() == 331 && object.GetDBTableGUIDLow() == 36093)
@@ -1649,6 +1652,8 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {BlackrockHoldingPen, BlackrockHoldingPenSpawn, 0, 997, BlackrockPrisonersQuest, 59261, 81515},
     {IlgalarWard, IlgalarWardSpawn, 0, 96, GrandMagusDoaneQuest, 59522, 81776, false, true},
     {LiberationDay::Chain, 0, 654, 0, LiberationDay::Quest, LiberationDay::Key, LiberationDay::OpenChain, true},
+    {QuestionTheSlaves::Chain, 0, QuestionTheSlaves::MapId, 0, QuestionTheSlaves::Quest, QuestionTheSlaves::Key,
+        QuestionTheSlaves::OpenChain, false, false, 0, true},
     {HotLava::Fissure, 0, HotLava::MapId, HotLava::Area, HotLava::Quest, HotLava::Gift, HotLava::Fill},
     {BarrierToEntry::Mine, 0, 1, 4928, BarrierToEntry::Quest, BarrierToEntry::Kit, BarrierToEntry::Arm},
     {IncendiciteOre::Vein, 0, 0, 0, IncendiciteOre::Quest, IncendiciteOre::Pick, IncendiciteOre::Mine},
@@ -1968,6 +1973,18 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
         return object->GetZoneId() == 1 && object->GetDBTableGUIDLow() && player->HasQuestForItem(PricelessTreasures::Artifact);
     if (binding.Quest == LiberationDay::Quest)
         return object->getLootState() == GO_READY && FindLiberationCaptive(*object);
+    if (binding.Quest == QuestionTheSlaves::Quest)
+    {
+        if (object->GetZoneId() != QuestionTheSlaves::Zone || !object->GetDBTableGUIDLow() || player->IsSpectator() ||
+            player->HasPendingTeleport() || object->GetGoType() != GAMEOBJECT_TYPE_GOOBER ||
+            object->GetGOInfo()->GetLockId() != QuestionTheSlaves::Lock || object->getLootState() != GO_READY ||
+            !player->canSeeOrDetect(object) || !object->IsWithinDistInMap(player, object->GetInteractionDistance()) ||
+            !player->IsWithinLOSInMap(object))
+            return false;
+        Creature const* captive = object->FindNearestCreature(QuestionTheSlaves::Miner, 2.0f);
+        return captive && captive->GetDBTableGUIDLow() && captive->InSamePhase(player) && captive->AI() &&
+            captive->AI()->GetData(QuestionTheSlaves::InChains);
+    }
     if (auto cage = FindHuntressCage(binding.ObjectEntry))
         return object->GetGoType() == GAMEOBJECT_TYPE_BUTTON && object->getLootState() == GO_READY && object->InSamePhase(player) &&
             object->IsWithinDistInMap(player, object->GetInteractionDistance()) && FindHuntress(*object, *cage);
@@ -2363,6 +2380,14 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                 UseDoorOrButton(0, false, user);
                 captive->GetScript()->ProcessEventsFor(SMART_EVENT_DATA_SET, user, 1, 1);
             }
+            return;
+        }
+        if (binding->Quest == QuestionTheSlaves::Quest)
+        {
+            Creature* miner = FindNearestCreature(QuestionTheSlaves::Miner, 2.0f);
+            miner->AI()->SetGUID(user->GetGUID(), QuestionTheSlaves::ReleasedBy);
+            SetGoState(GO_STATE_ACTIVE);
+            SetLootState(GO_JUST_DEACTIVATED, user);
             return;
         }
         if (UsesNativeRedridgeLock(*binding))

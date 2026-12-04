@@ -334,6 +334,14 @@ Item* FindUsableItem(Player const& player, Binding const& binding);
 bool CanUse(GameObject const* object, Player const* player, Binding const& binding);
 }
 
+namespace QuestionTheSlaves
+{
+constexpr uint32 MapId = 646, Zone = 5042, Quest = 26261, Chain = 205098, Key = 60739, OpenChain = 83522, Lock = 1932;
+constexpr uint32 Miner = 44768, Freedom = 44772;
+constexpr uint32 Coffer = 205097, CofferSpawn = 49137;
+enum MinerAction : uint32 { InChains = 1, ReleasedBy = 2 };
+}
+
 namespace LegionObelisks
 {
 constexpr uint32 MapId = 530, Quest = 10821, Key = 31536, Open = 38746, Lock = 1722, Doomcryer = 19963;

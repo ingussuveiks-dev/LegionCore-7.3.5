@@ -172,6 +172,7 @@ void AddSC_thunder_bluff();
 void AddSC_ungoro_crater();
 void AddSC_zone_uldum();
 void AddSC_uldum_fusion_core();
+void AddSC_question_the_slaves();
 void AddSC_winterspring();
 
 void AddKalimdorScripts()
@@ -350,5 +351,6 @@ void AddKalimdorScripts()
     AddSC_ungoro_crater();
     AddSC_zone_uldum();
     AddSC_uldum_fusion_core();
+    AddSC_question_the_slaves();
     AddSC_winterspring();
 }
