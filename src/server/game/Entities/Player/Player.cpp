@@ -2893,6 +2893,10 @@ void Player::RemoveFromWorld()
 {
     EndMapObjectArrival();
     EndMovieMovement();
+    if (IsInWorld() && GetMapId() == ArboretumSerpent::MapId)
+        if (auto viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == ArboretumSerpent::CeremonyCamera && viewpoint->HasQuestObjectScope())
+            for (uint32 const quest : ArboretumSerpent::CeremonyQuests)
+                CancelQuestObjects(quest);
 
     if (m_areaId)
         RemovePlayerFromArea(m_areaId);
@@ -21270,6 +21274,14 @@ void Player::CancelQuestObjects(uint32 questId)
 {
     if (QuestStatusData* status = getQuestStatus(questId); status && status->ScriptObjects)
     {
+        if (IsInWorld() && ArboretumSerpent::IsCeremonyQuest(questId))
+            if (auto viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == ArboretumSerpent::CeremonyCamera &&
+                viewpoint->GetQuestObjectScope().lock() == status->ScriptObjects)
+            {
+                SetViewpoint(viewpoint, false);
+                UpdateVisibilityForPlayer();
+            }
+
         if (IsInWorld() && questId == MarleyFlight::Quest)
             if (Unit* plane = GetVehicleBase(); plane && MarleyFlight::IsFlightPlane(*plane) &&
                 plane->GetQuestObjectScope().lock() == status->ScriptObjects)
@@ -21849,6 +21861,14 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
 
         if (questid == ArboretumSerpent::CheckpointTraining && real_entry == ArboretumSerpent::CheckpointBalloon)
             continue; // The training objective counts flown flags, while the separate Sky Race retains its native credit.
+
+        if (ArboretumSerpent::IsCeremonyQuest(questid) && real_entry == ArboretumSerpent::CeremonyWindblade)
+        {
+            auto status = getQuestStatus(questid);
+            auto scope = killed ? killed->GetQuestObjectScope().lock() : nullptr;
+            if (!killed || !killed->IsAlive() || !status || !scope || scope != status->ScriptObjects || scope->Owner != GetGUID())
+                continue;
+        }
 
         if (questid == TanaanAriokEscort::QuestId)
         {

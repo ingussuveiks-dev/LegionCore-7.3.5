@@ -51,6 +51,11 @@ constexpr uint32 FleetWinds = 110668;
 constexpr uint32 RidingSerpent = 110699;
 constexpr uint32 WindbladeLaunchText = 57213;
 constexpr uint32 CheckpointLaunchText = 57288;
+constexpr uint32 ElderAnli = 58564;
+constexpr uint64 ArboretumElderAnli = 226427;
+constexpr uint32 CeremonyReputation = 1271;
+constexpr uint32 CeremonySummonProperties = 3048;
+constexpr uint32 CeremonyLifetime = 90000;
 constexpr uint32 FlightGuide = 58444;
 constexpr uint32 FlightGuideSummon = 110736;
 constexpr uint32 GuideSerpentSummon = 110737;
@@ -140,8 +145,8 @@ TempSummon* MakeSerpentQuestActor(Player& player, Position const& position, uint
     player.BindQuestObject(quest, summon.get());
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spell);
     summon->SetReactState(REACT_PASSIVE);
-    if (quest == RingTraining || quest == SpeedTraining || quest == CheckpointTraining)
-        summon->setActive(true); // The course and the controlled vehicle span offshore grids.
+    if (quest == RingTraining || quest == SpeedTraining || quest == CheckpointTraining || ArboretumSerpent::IsCeremonyQuest(quest))
+        summon->setActive(true);
     summon->SetTempSummonType(lifetime ? TEMPSUMMON_TIMED_DESPAWN : TEMPSUMMON_DEAD_DESPAWN);
     summon->InitStats(lifetime);
     if (!map->AddToMap(static_cast<Creature*>(summon.get())))
@@ -687,6 +692,223 @@ void CallTrainingSerpent(Player& player, Creature& instructor, uint32 quest)
         }
 }
 
+enum CeremonyRole : uint8
+{
+    CeremonyElder, CeremonySkythorn, CeremonyJenova, CeremonySerpent, CeremonyClone, CeremonyLens,
+    CeremonyTarget, CeremonySuchi, CeremonyBao, CeremonyAce, CeremonyWindblade, CeremonyRoles = CeremonyWindblade
+};
+
+bool CanWatchCeremony(Player& player, uint32 quest, Position const& shrine)
+{
+    return player.IsInWorld() && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        !player.HasPendingTeleport() && !player.GetVehicle() && !player.GetTransport() && !player.isInFlight() &&
+        player.GetMapId() == MapId && player.GetAreaId() == 5931 && player.GetExactDist(shrine) <= 23.0f &&
+        player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player.GetQuestRewardStatus(Hatching) &&
+        player.GetReputationRank(CeremonyReputation) == REP_EXALTED;
+}
+
+struct npc_arboretum_ceremony_windblade : ScriptedAI
+{
+    explicit npc_arboretum_ceremony_windblade(Creature* creature) : ScriptedAI(creature) { }
+
+    bool Prepare(Player& owner, uint32 quest, uint8 color, Position const& shrine, Position const& court)
+    {
+        _quest = quest;
+        _shrine = shrine;
+        constexpr std::array<uint32, 3> SerpentSpells{111044, 111045, 111043};
+        struct Placement { uint32 Entry; uint32 Spell; Position Offset; };
+        std::array<Placement, CeremonyRoles> const actors{{
+            {58600, 111048, {1.0f, 0.0f, 0.0f, 0.0f}},
+            {58601, 111047, {0.0f, 3.2f, 0.0f, 0.0f}},
+            {58602, 111049, {-2.0f, 3.2f, 0.0f, 0.0f}},
+            {0, SerpentSpells[color], {5.2f, 4.0f, 0.4f, 2.4f}},
+            {58596, 0, {3.0f, 0.0f, 0.0f, 3.1f}},
+            {ArboretumSerpent::CeremonyCamera, 0, {21.0f, -10.0f, 11.0f, 3.1f}},
+            {58603, 0, {1.0f, 0.0f, 2.0f, 0.0f}},
+            {58510, 0, {-5.6f, -2.0f, 0.0f, 0.2f}},
+            {58508, 0, {-4.0f, -4.5f, 0.0f, 0.6f}},
+            {58506, 0, {-3.0f, 6.0f, 0.0f, 5.2f}}
+        }};
+
+        for (size_t index = 0; index < actors.size(); ++index)
+        {
+            auto const& actor = actors[index];
+            auto site = court.GetPositionWithOffset(actor.Offset);
+            if (index != CeremonyLens && index != CeremonyTarget)
+                site.m_positionZ = me->GetMap()->GetHeight(me->GetPhases(), site.GetPositionX(), site.GetPositionY(),
+                    site.GetPositionZ() + 4.0f, true, 12.0f, nullptr, me) + actor.Offset.GetPositionZ();
+            auto pilgrim = actor.Spell ? MakeTrainingActor(owner, site, quest, actor.Spell) :
+                MakeSerpentQuestActor(owner, site, quest, actor.Entry, 0, CeremonySummonProperties, CeremonyLifetime);
+            if (!pilgrim)
+                return false;
+            _actors[index] = pilgrim->GetGUID();
+            pilgrim->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+        }
+
+        auto clone = FindActor(CeremonyClone);
+        auto camera = FindActor(CeremonyLens);
+        auto subject = FindActor(CeremonyTarget);
+        if (!clone || !camera || !subject)
+            return false;
+        _cameraDestination = court.GetPositionWithOffset({14.28f, -6.8f, 8.0f, 3.1f});
+        auto clear = [&](Position const& from, Position const& to)
+        {
+            return me->GetMap()->isInLineOfSight(from.GetPositionX(), from.GetPositionY(), from.GetPositionZ(),
+                to.GetPositionX(), to.GetPositionY(), to.GetPositionZ(), owner.GetPhases(), VMAP::ModelIgnoreFlags::Nothing, nullptr, &owner);
+        };
+        if (!clear(camera->GetPosition(), _cameraDestination) || !clear(_cameraDestination, subject->GetPosition()))
+            return false;
+
+        subject->SetDisplayId(11686);
+        clone->SetDisplayId(owner.GetDisplayId());
+        owner.AddAura(45204, clone);
+        clone->SetUInt32Value(UNIT_FIELD_EMOTE_STATE, EMOTE_STATE_KNEEL);
+        camera->SetFacingTo(camera->GetAngle(subject));
+        owner.PlayerTalkClass->SendCloseGossip();
+        owner.SetViewpoint(camera, true);
+        owner.SetSeer(camera);
+        owner.UpdateVisibilityForPlayer();
+
+        Movement::MoveSplineInit shot(*camera);
+        shot.MoveTo(_cameraDestination, false);
+        shot.SetFacing(_cameraDestination.GetAngle(subject));
+        shot.SetFly();
+        shot.SetVelocity(1.45f);
+        shot.Launch();
+        return true;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_quest || _done)
+            return;
+        auto owner = TrainingOwner(*me);
+        auto camera = FindActor(CeremonyLens);
+        if (!owner || !CanWatchCeremony(*owner, _quest, _shrine) || !camera || owner->GetViewpoint() != camera ||
+            owner->m_seer != camera || me->IsQuestObjectExpired())
+        {
+            Stop(owner);
+            return;
+        }
+        for (uint8 role = 0; role < CeremonyRoles; ++role)
+            if (!FindActor(CeremonyRole(role)))
+            {
+                Stop(owner);
+                return;
+            }
+
+        struct Line { uint32 Time; CeremonyRole Role; uint32 Text; };
+        static constexpr Line Lines[] = {
+            {14000, CeremonyElder, 57348}, {30000, CeremonySkythorn, 57350},
+            {36500, CeremonyWindblade, 57351}, {42000, CeremonyJenova, 57352},
+            {50000, CeremonyElder, 57349}, {57000, CeremonyElder, 57355},
+            {63000, CeremonySuchi, 67231}, {66000, CeremonyBao, 67229}, {69000, CeremonyAce, 67230}
+        };
+        _elapsed += diff;
+        while (_line < std::size(Lines) && Lines[_line].Time <= _elapsed)
+        {
+            auto const& line = Lines[_line];
+            auto speaker = FindActor(line.Role);
+            if (!speaker || !sBroadcastTextStore.LookupEntry(line.Text))
+            {
+                Stop(owner);
+                return;
+            }
+            CreatureTextEntry message{};
+            message.BroadcastTextID = line.Text;
+            sCreatureTextMgr->SendText(speaker, &message, owner->GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+            if (line.Text == 57355)
+                FindActor(CeremonyClone)->SetUInt32Value(UNIT_FIELD_EMOTE_STATE, 0);
+            ++_line;
+        }
+
+        if (_elapsed >= 75000 && _line == std::size(Lines) && camera->movespline->Finalized() &&
+            camera->GetExactDist(_cameraDestination) < 3.0f)
+        {
+            owner->KilledMonsterCredit(ArboretumSerpent::CeremonyWindblade, me->GetGUID());
+            Stop(owner);
+        }
+        else if (_elapsed >= CeremonyLifetime - 5000)
+            Stop(owner);
+    }
+
+private:
+    Creature* FindActor(CeremonyRole role)
+    {
+        if (role == CeremonyWindblade)
+            return me;
+        auto actor = ObjectAccessor::GetCreature(*me, _actors[role]);
+        return actor && actor->IsInWorld() && actor->IsAlive() && !actor->IsQuestObjectExpired() &&
+            actor->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock() ? actor : nullptr;
+    }
+
+    void Stop(Player* owner)
+    {
+        _done = true;
+        if (owner)
+        {
+            owner->CancelQuestObjects(_quest);
+            return;
+        }
+        for (auto const& guid : _actors)
+            if (auto actor = ObjectAccessor::GetCreature(*me, guid))
+                actor->DespawnOrUnsummon();
+        me->DespawnOrUnsummon();
+    }
+
+    std::array<ObjectGuid, CeremonyRoles> _actors;
+    Position _shrine;
+    Position _cameraDestination;
+    uint32 _quest = 0;
+    uint32 _elapsed = 0;
+    size_t _line = 0;
+    bool _done = false;
+};
+
+void BeginCeremony(Player& player, Creature& elder, uint32 quest)
+{
+    auto const& quests = ArboretumSerpent::CeremonyQuests;
+    auto chosen = std::find(quests.begin(), quests.end(), quest);
+    auto delivered = GetDeliveredEgg(player);
+    if (chosen == quests.end() || elder.GetDBTableGUIDLow() != ArboretumElderAnli || !elder.IsAlive() ||
+        !CanWatchCeremony(player, quest, elder.GetPosition()) || !player.IsWithinDistInMap(&elder, INTERACTION_DISTANCE) ||
+        !player.IsWithinLOSInMap(&elder) || player.GetViewpoint() || !delivered ||
+        uint8(chosen - quests.begin()) != uint8(delivered - SerpentEggs.data()))
+        return;
+
+    auto shrine = elder.GetPosition();
+    auto court = shrine.GetPositionWithOffset({11.5f, -1.0f, 0.0f, 0.0f});
+    auto windblade = MakeTrainingActor(player, court.GetPositionWithOffset({0.0f, -3.2f, 0.0f, 0.0f}), quest, 111042);
+    if (!windblade)
+        return;
+    windblade->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+    auto controller = dynamic_cast<npc_arboretum_ceremony_windblade*>(windblade->AI());
+    if (!controller || !controller->Prepare(player, quest, uint8(chosen - quests.begin()), shrine, court))
+        player.CancelQuestObjects(quest);
+}
+
+struct npc_arboretum_elder_anli : ScriptedAI
+{
+    explicit npc_arboretum_elder_anli(Creature* creature) : ScriptedAI(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override { BeginCeremony(*player, *me, quest->GetQuestId()); }
+
+    void sGossipHello(Player* player) override
+    {
+        if (auto delivered = GetDeliveredEgg(*player))
+            BeginCeremony(*player, *me, ArboretumSerpent::CeremonyQuests[delivered - SerpentEggs.data()]);
+    }
+
+    void sQuestReward(Player* player, Quest const* quest, uint32 /*reward*/) override
+    {
+        if (me->GetDBTableGUIDLow() != ArboretumElderAnli || !ArboretumSerpent::IsCeremonyQuest(quest->GetQuestId()))
+            return;
+        CreatureTextEntry message{};
+        message.BroadcastTextID = 67269;
+        sCreatureTextMgr->SendText(me, &message, player->GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+    }
+};
+
 struct npc_arboretum_hatching_view : ScriptedAI
 {
     explicit npc_arboretum_hatching_view(Creature* creature) : ScriptedAI(creature) { }
@@ -1144,6 +1366,8 @@ void AddSC_the_jade_forest()
     RegisterCreatureAI(npc_arboretum_windblade);
     RegisterCreatureAI(npc_arboretum_flight_instructor);
     RegisterCreatureAI(npc_arboretum_checkpoint_flag);
+    RegisterCreatureAI(npc_arboretum_elder_anli);
+    RegisterCreatureAI(npc_arboretum_ceremony_windblade);
     RegisterCreatureAI(npc_arboretum_training_mount);
     RegisterCreatureAI(npc_arboretum_training_ring);
     RegisterAreaTriggerAI(at_arboretum_training_ring);

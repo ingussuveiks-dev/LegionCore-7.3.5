@@ -93,7 +93,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$KotaBlend,[switch]$KotaBlendBaseline,
       [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,[switch]$ScallionHarvest,[switch]$DailyScallions,[switch]$CloudSerpentEgg,[switch]$CloudSerpentPen,[switch]$CloudSerpentFeeding,[switch]$DraenorIntroVisuals,[switch]$UmbralHallsYrel,
       [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,[switch]$DreadmaulPots,[switch]$OrolakLapidary,[switch]$StarfallEye,[switch]$StarfallEyeBaseline,[switch]$ShroudingStonesBaseline,[switch]$OminousPortents,[switch]$OminousPortentsBaseline,[switch]$GulvarSoulShards,[switch]$GulvarSoulShardsBaseline,[switch]$GulvarForgeBaseline,[switch]$GulvarShadow,[switch]$GulvarShadowBaseline,[switch]$GulvarShadowPet,[switch]$MautiRevenge,[switch]$MautiRevengeBaseline,[switch]$MautiRevengeHorde,[switch]$MautiLair,[switch]$MautiLairBaseline,
-      [switch]$CloudSerpentRings,[switch]$CloudSerpentRingsBaseline,[switch]$CloudSerpentSpeed,[switch]$CloudSerpentCheckpoints,[ValidateSet(0,1,2)][int]$CloudSerpentRingsColor=0,
+      [switch]$CloudSerpentRings,[switch]$CloudSerpentRingsBaseline,[switch]$CloudSerpentSpeed,[switch]$CloudSerpentCheckpoints,[switch]$CloudSerpentCeremony,[ValidateSet(0,1,2)][int]$CloudSerpentRingsColor=0,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -211,7 +211,7 @@ if($ScallionHarvest){++$scopedProbes}
 if($DailyScallions){++$scopedProbes}
 $CloudSerpentEgg = $CloudSerpentEgg -or $CloudSerpentPen -or $CloudSerpentFeeding
 if($CloudSerpentEgg){++$scopedProbes}
-$CloudSerpentRings = $CloudSerpentRings -or $CloudSerpentSpeed -or $CloudSerpentCheckpoints
+$CloudSerpentRings = $CloudSerpentRings -or $CloudSerpentSpeed -or $CloudSerpentCheckpoints -or $CloudSerpentCeremony
 if($CloudSerpentRingsBaseline -and !$CloudSerpentRings){throw 'The flight baseline requires a cloud serpent flight lesson'}
 if($CloudSerpentRings){++$scopedProbes}
 if($DraenorIntroVisuals){++$scopedProbes}
@@ -1195,7 +1195,11 @@ if($CloudSerpentEgg){
  $probeSource = if($CloudSerpentFeeding){"$PSScriptRoot/NativeCloudSerpentFeeding.cpp"}else{"$PSScriptRoot/NativeCloudSerpentEgg.cpp"}
  [IO.File]::WriteAllText("$out/NativeCloudSerpentEgg.inc",$query+' " WHERE ID BETWEEN 30135 AND 30143 OR ID IN(30156,31704,31716) ORDER BY ID"')
 }
-if($CloudSerpentRings){
+if($CloudSerpentCeremony){
+ $probeSource = "$PSScriptRoot/NativeCloudSerpentCeremony.cpp"
+ [IO.File]::WriteAllText("$out/NativeCloudSerpentCeremony.inc",$query+' " WHERE ID IN(30138,30139,30140,30141,30142,30188,31810,31811) ORDER BY ID"')
+}
+elseif($CloudSerpentRings){
  $probeSource = "$PSScriptRoot/NativeCloudSerpentRings.cpp"
  [IO.File]::WriteAllText("$out/NativeCloudSerpentRings.inc",$query+' " WHERE ID IN(30138,30139,30140,30141,30142,30143,30144,30145,30152,30187) ORDER BY ID"')
 }
@@ -2553,6 +2557,8 @@ if($CloudSerpentRings){$config+="`r`nNativeCloudSerpentRings.Color = $CloudSerpe
 if($CloudSerpentRingsBaseline){$config+="`r`nNativeCloudSerpentRings.Baseline = 1"}
 if($CloudSerpentSpeed){$config+="`r`nNativeCloudSerpentRings.SpeedTraining = 1"}
 if($CloudSerpentCheckpoints){$config+="`r`nNativeCloudSerpentRings.CheckpointTraining = 1"}
+if($CloudSerpentCeremony){$config+="`r`nNativeCloudSerpentCeremony.Color = $CloudSerpentRingsColor"}
+if($CloudSerpentCeremony -and $CloudSerpentRingsBaseline){$config+="`r`nNativeCloudSerpentCeremony.Baseline = 1"}
 if($CloudSerpentPen){$config+="`r`nNativeCloudSerpentEgg.Pen = 1`r`nNativeCloudSerpentEgg.GrowthScene = 1"}
 if($StonetalonTapBaseline){$config+="`r`nNativeStonetalonItemTargets.TapBaseline = 1"}
 if($OriginalSharedPlantLoot){$config+="`r`nNativeSharedQuestChest.OriginalPlantLoot = 1"}
