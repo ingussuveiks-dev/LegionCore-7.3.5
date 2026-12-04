@@ -1,21 +1,43 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
 #include "LootPackets.h"
+#include "SpellPackets.h"
 
 namespace
 {
 constexpr uint32 MapId = 1116, Shards = 33066, Portents = 33112, Heart = 33168, Forge = 33114;
+constexpr uint32 Shadow = 33116, ShardBundle = 109224, SoulTrap = 109225, ForgeSpell = 147002;
+constexpr uint32 ForgeFocus = 223080;
+constexpr uint64 ForgeSpawn = 400832;
 
 void LoadGulvar()
 {
     LoadBarrensQuests(
 #include "NativeGulvarSoulShards.inc"
-        , 4);
+        , 5);
+    auto addons = WorldDatabase.Query(
+        "SELECT ID,MaxLevel,AllowableClasses,SourceSpellID,PrevQuestID,NextQuestID,ExclusiveGroup,RewardMailTemplateID,RewardMailDelay,"
+        "RequiredSkillID,RequiredSkillPoints,RequiredMinRepFaction,RequiredMinRepValue,RequiredMaxRepFaction,RequiredMaxRepValue,"
+        "ProvidedItemCount,SpecialFlags,RewardMailTitle FROM quest_template_addon WHERE ID IN(33114,33116)");
+    Require(addons && addons->GetRowCount() == 2, "The original Gul'var quest items are missing");
+    do
+    {
+        auto fields = addons->Fetch();
+        uint32 const id = fields[0].GetUInt32();
+        auto quest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(id));
+        quest->LoadQuestTemplateAddon(fields);
+        quest->SetSpecialFlag(id == Forge ? QUEST_SPECIAL_FLAGS_DELIVER : QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST);
+    }
+    while (addons->NextRow());
+
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(307784,307786,307871,307917,400829,400831)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33066,33168,33114)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33066,33168,33114)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33066,33168,33114,33116)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33066,33168,33114,33116)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(72647,72674,72677,77488) AND Item IN(106986,109186,109187,109205)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE id=223080");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry=223080");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=17 AND SourceEntry=147002");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -25,10 +47,18 @@ void LoadGulvar()
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400832);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, ForgeSpawn + 1);
     HashMapHolder<Pet>::SetSize(10000);
     sObjectMgr->LoadCreatures();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadGameObjectTemplate();
+    if (!sConfigMgr->GetBoolDefault("NativeGulvarSoulShards.ForgeBaseline", false) &&
+        !sConfigMgr->GetBoolDefault("NativeGulvarSoulShards.Baseline", false))
+    {
+        sObjectMgr->LoadGameobjects();
+        sConditionMgr->LoadConditions();
+    }
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() == 4, "The original Gul'var quest loot rows did not load");
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{MapId,{}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{MapId,{}}});
@@ -90,6 +120,99 @@ void LootQuestItem(LootPlayer& player, Creature& enemy, uint32 item, bool petKil
     Require(player.HasItemCount(item, 1, false) == expected, "The native quest loot did not respect acquisition eligibility");
 }
 
+void UseShardBundle(LootPlayer& player)
+{
+    auto bundle = player.GetItemByEntry(ShardBundle);
+    Require(bundle && bundle->IsInWorld() && player.CanUseItem(bundle) == EQUIP_ERR_OK, "The issued shard bundle is unusable");
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.itemGUID = bundle->GetGUID();
+    use.bagIndex = bundle->GetBagSlot();
+    use.slot = bundle->GetSlot();
+    use.Cast.SpellID = ForgeSpell;
+    use.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(MapId, ForgeSpell, Forge, SPELL_CAST_TYPE_NORMAL);
+    player.GetGlobalCooldownMgr().CancelGlobalCooldown(sSpellMgr->GetSpellInfo(ForgeSpell));
+    player.GetSession()->HandleUseItemOpcode(use);
+    Tick(player, 6000);
+}
+
+void CheckForge(LootPlayer& player, Creature& projection, Map& map)
+{
+    Require(player.GetItemCount(ShardBundle, false) == 1, "Accepting the forge quest did not provide the original shard bundle");
+    Accept(player, projection, Shadow);
+    Require(player.GetQuestStatus(Shadow) == QUEST_STATUS_NONE, "The projection offered the follow-up before forging");
+
+    map.LoadGrid(1393.0f, 1001.0f);
+    float const floor = map.GetHeight(1393.0f, 1001.0f, 140.0f, true, 30.0f);
+    std::cout << "Native forge POI floor=" << floor << '\n';
+    Require(floor > 125.0f && floor < 139.0f, "The original forge POI is not on the projection's level");
+
+    if (sConfigMgr->GetBoolDefault("NativeGulvarSoulShards.ForgeBaseline", false))
+    {
+        Require(!WorldDatabase.Query("SELECT guid FROM gameobject WHERE id=223080"), "The baseline unexpectedly contains the forge");
+        Move(player, {1393.0f, 1001.0f, floor, 0.0f});
+        UseShardBundle(player);
+        Require(player.HasItemCount(ShardBundle, 1, false) && !player.HasItemCount(SoulTrap),
+            "The original packet created a trap without its spell focus");
+        std::cout << "EXPECTED COUNTERFACTUAL: the original forge location cannot cast with its focus absent\n";
+        return;
+    }
+
+    auto focus = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, ForgeFocus, ForgeSpawn));
+    Require(focus && focus->isSpawned() && focus->GetGOInfo()->spellFocus.spellFocusType == 1829 &&
+        focus->GetGOInfo()->spellFocus.radius == 12 && focus->GetAreaId() == 6857 &&
+        std::abs(focus->GetPositionZ() - floor) < 0.1f,
+        "The original spell focus is absent or not on the usable forge floor");
+
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = player.FindQuestSlot(Forge);
+    player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    Require(player.GetQuestStatus(Forge) == QUEST_STATUS_NONE && !player.HasItemCount(ShardBundle),
+        "Abandonment retained an active quest or its issued bundle");
+    LootPlayer visitor(KeepSession(map, "Gul'var visitor without the forge quest"), map, 8312, focus->GetPosition());
+    PrepareVisitor(visitor, RACE_ORC);
+    visitor.SetLevel(94);
+    Require(visitor.AddItem(ShardBundle, 1), "Could not give the unqualified fixture visitor a stray shard bundle");
+    UseShardBundle(visitor);
+    Require(visitor.HasItemCount(ShardBundle, 1, false) && !visitor.HasItemCount(SoulTrap),
+        "A visitor without the forge quest turned a stray bundle into a quest trap");
+    Accept(player, projection, Forge);
+    Require(player.GetQuestStatus(Forge) == QUEST_STATUS_INCOMPLETE && player.GetItemCount(ShardBundle, false) == 1,
+        "Reaccepting the quest did not replace the abandoned bundle once");
+
+    Move(player, {1393.0f, 1001.0f, floor - 18.0f, 0.0f});
+    UseShardBundle(player);
+    Require(player.HasItemCount(ShardBundle, 1, false) && !player.HasItemCount(SoulTrap),
+        "Forging worked from another floor or consumed the shard bundle at a distance");
+
+    Move(player, {1393.0f, 1001.0f, floor, 0.0f});
+    std::vector<uint8> filled;
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        if (!player.GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+        {
+            ItemPosCountVec position;
+            position.emplace_back((INVENTORY_SLOT_BAG_0 << 8) | slot, sObjectMgr->GetItemTemplate(2589)->GetMaxStackSize());
+            Require(player.StoreNewItem(position, 2589, true), "Cannot fill the native bag for the forge retry");
+            filled.push_back(slot);
+        }
+    UseShardBundle(player);
+    Require(player.HasItemCount(ShardBundle, 1, false) && !player.HasItemCount(SoulTrap),
+        "A full bag consumed the shard bundle before creating the trap");
+    for (uint8 slot : filled)
+        player.DestroyItem(INVENTORY_SLOT_BAG_0, slot, true);
+
+    UseShardBundle(player);
+    Require(!player.HasItemCount(ShardBundle) && player.GetItemCount(SoulTrap, false) == 1 &&
+        player.GetQuestStatus(Forge) == QUEST_STATUS_COMPLETE, "The native cast did not exchange the shard bundle for one quest trap");
+
+    Move(player, projection.GetPosition());
+    Reward(player, projection, Forge);
+    Accept(player, projection, Shadow);
+    Require(player.GetQuestRewardStatus(Forge) && !player.HasItemCount(SoulTrap) &&
+        player.GetQuestStatus(Shadow) == QUEST_STATUS_INCOMPLETE && player.HasItemCount(109246, 1, false),
+        "The projection did not take the forged trap and issue the next quest trap");
+    std::cout << "PASS original Gul'var spell focus, quest admission, abandonment and retries, native crafting, reward, and Shadow provision\n";
+}
+
 void CheckGulvar()
 {
     LoadGulvar();
@@ -146,6 +269,7 @@ void CheckGulvar()
     Require(player.GetQuestRewardStatus(Heart) && player.GetQuestStatus(Forge) == QUEST_STATUS_INCOMPLETE,
         "The original projection did not reward the heart and open Forging the Soul Trap");
     std::cout << "PASS native Gul'var sources, player and pet loot, both original projection rewards, and the next quest gate\n";
+    CheckForge(player, projection, map);
 }
 }
 
