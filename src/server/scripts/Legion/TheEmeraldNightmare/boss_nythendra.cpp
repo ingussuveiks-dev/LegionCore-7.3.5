@@ -106,7 +106,9 @@ struct boss_nythendra : public BossAI
     void Reset() override
     {
         _Reset();
-        me->SetPower(POWER_ENERGY, 100);
+        me->SetPowerType(POWER_ENERGY);
+        me->SetMaxPower(POWER_ENERGY, 100);
+        me->SetFullPower(POWER_ENERGY);
 
         if (intro)
             Intro();
@@ -261,7 +263,8 @@ struct boss_nythendra : public BossAI
                         DoCast(SPELL_HEART_SWARM);
                         events.RescheduleEvent(EVENT_HEART_SWARM_END, 20000);
                     }
-                    events.RescheduleEvent(EVENT_CHECK_POWER, 10000);
+                    else
+                        events.RescheduleEvent(EVENT_CHECK_POWER, 10000);
                     break;
                 case EVENT_ALLOW_ROT_CAST:
                     DoCast(me, SPELL_ALLOW_ROT_CAST, true);
@@ -294,6 +297,7 @@ struct boss_nythendra : public BossAI
                     break;
                 case EVENT_HEART_SWARM_END:
                     DefaultEvents(false);
+                    events.RescheduleEvent(EVENT_CHECK_POWER, 10000);
                     RemoveBugs();
                     me->SetReactState(REACT_AGGRESSIVE);
                     break;
