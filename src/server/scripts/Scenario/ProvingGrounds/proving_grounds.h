@@ -21,6 +21,8 @@
 #include "ScriptPCH.h"
 #include "ScenarioPackets.h"
 
+constexpr uint32 ProvingGroundsQueue = 658;
+
 namespace ChallengeMedals
 {
     enum MedalType

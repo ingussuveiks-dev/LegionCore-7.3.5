@@ -16,8 +16,17 @@
 */
 
 #include "ScriptPCH.h"
+#include "Group.h"
+#include "LFGMgr.h"
 #include "proving_grounds.h"
 #include "ScenarioMgr.h"
+#include <array>
+
+namespace
+{
+constexpr uint32 ProvingGroundsArrival = 72319;
+constexpr std::array<uint32, 2> ProvingGroundsIntroductions{33248, 33249};
+}
 
 class instance_proving_grounds : public InstanceMapScript
 {
@@ -70,7 +79,22 @@ class instance_proving_grounds : public InstanceMapScript
                     playerGUID = player->GetGUID();
 
                 // Init Scenario
-                SendProvingGroundsScenarioState(player, 1148, DATA_SELECT_A_TRIAL, 0);
+                if (instance->GetDifficultyID() == DIFFICULTY_N_SCENARIO)
+                    SendProvingGroundsScenarioState(player, 1148, 0, 0, 0, 248);
+                else
+                    SendProvingGroundsScenarioState(player, 1148, DATA_SELECT_A_TRIAL, 0);
+
+                // Rotun's queue opens the trial before the inside questgiver can take the introduction.
+                Group* group = player->GetGroup();
+                if (!group || !group->isLFGGroup() || sLFGMgr->GetDungeon(group->GetGUID()) != ProvingGroundsQueue)
+                    return;
+
+                for (uint32 quest : ProvingGroundsIntroductions)
+                    if (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(quest, ProvingGroundsArrival))
+                    {
+                        player->KilledMonsterCredit(ProvingGroundsArrival);
+                        break;
+                    }
             }
 
             void OnUnitDeath(Unit* unit) override

@@ -3351,7 +3351,7 @@ class npc_proving_grounds_trial_master_rotun_queue : public CreatureScript
 
             if (action == GOSSIP_ACTION_INFO_DEF + 1)
             {
-                lfg::LfgDungeonSet scenario = { 658 };
+                lfg::LfgDungeonSet scenario = { ProvingGroundsQueue };
                 sLFGMgr->JoinLfg(player, lfg::PLAYER_ROLE_DAMAGE, scenario);
             }
 
