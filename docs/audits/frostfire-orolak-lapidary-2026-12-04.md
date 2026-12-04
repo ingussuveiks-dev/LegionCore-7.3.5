@@ -1,0 +1,11 @@
+# Locating the Lapidarist
+
+Sazsel Stickyfingers izsniedza 36352 kopā ar sākotnējo kulonu 115489. Wor’gol bija abi Gem Grinder Orolak 85106 novietojumi, taču saruna nedeva mērķa `Pendant owner located` ieskaiti. Labojums piesaista 85323 ieskaiti īstajai sarunai ar dzīva Horde spēlētāja redzamu Orolak. Spēlētājam jābūt pieņēmušam kvestu un kulonam jāatrodas līdzpaņemtajā inventārā. Saglabāti abi sākotnējie novietojumi un fāzes 3362 un 3334. [Kvesta mērķis un aktori](https://warcraft.wiki.gg/wiki/Locating_the_Lapidarist)
+
+`Test-QuestObjectLootNative.ps1 -OrolakLapidary -FixtureConfig <ceļš>` pārbaudīja, ka Sazsel ievēro 36314 priekšnoteikumu un izsniedz 36352 ar kulonu, ka saruna no attāluma vai bez kulona nedod ieskaiti un ka atkārtota saruna to nedublē. Orolak abās fāzēs pieņēma nodošanu un izsniedza 36378. Testa sākumā iepriekšējās atlīdzības ieraksts tika sagatavots izolēti. Spēlētājs starp Frostwall un Frostfire tika pārvietots testa kartēs. Klienta ceļojums, fāžu pāreja un sekojošā dimantu ieguve ir atsevišķas pārbaudes.
+
+Vienā sākotnējā pārbaudē testa process pārtrūka, jo Frostwall karte tika atvērta bez garrison tipa instances. Izlaboti testa kartes tips, vienreizēja skriptu reģistrācija un kvesta mērķu karodziņu ielāde. Pārtraukuma un ar to vienlaicīgo MariaDB savienojumu brīdinājumu oriģinālie faili ir arhivēti. Gala pārbaude svaigā izolētā MariaDB un kanoniskais starts beidzās bez jauniem brīdinājumiem, avārijām vai `DBErrors.log` ierakstiem.
+
+Darba binārajā saitē pārbaudīts `zone_frostfire_ridge.obj` un `npc_frostfire_orolak`. `worldserver.exe` SHA-256 ir `E3DF4075EC4BE90F05D721A3B0A337AC6D399FACB731D3AF6194D358F33CFEB4`. Darba MySQL piemēroja `2026_12_04_11_frostfire_orolak_lapidary.sql` ar SHA-1 `1DB69289F169AF39FA9B05538CE19D34D0592EE3` un statusu `RELEASED`.
+
+Mapē `build-extractors/bin/Release/fixed/2026-12-04-orolak-lapidary/` saglabāti 137 pārbaudīti diagnostikas faili. Arhīva `sha256.json` SHA-256 ir `CE626898363EACE7949B35E22720DA54B85EE516513E5C88D26CECF9B4420E8D`. Dzēsti 15 aizstātie būvējumu faili ar 1 735 503 860 baitiem. Dzēšanas manifesta SHA-256 ir `835CA1E0D1744D0B474B0D6E61FFAF82C41BE9DD8765915C86580F0B91FA53AB`. Saglabāta jaunākā `orolak-rollback` kopija.

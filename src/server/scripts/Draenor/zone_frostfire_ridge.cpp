@@ -55,6 +55,27 @@ public:
     }
 };
 
+class npc_frostfire_orolak : public CreatureScript
+{
+public:
+    npc_frostfire_orolak() : CreatureScript("npc_frostfire_orolak") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        constexpr uint32 LocatingTheLapidarist = 36352;
+        constexpr uint32 PendantForOrolak = 115489;
+        constexpr uint32 PendantOwnerLocated = 85323;
+        if (creature->GetMapId() == FrostfireRidge &&
+            (creature->GetDBTableGUIDLow() == 336468 || creature->GetDBTableGUIDLow() == 345447) &&
+            player->GetTeam() == HORDE && player->IsAlive() && player->IsWithinLOSInMap(creature) &&
+            player->GetQuestStatus(LocatingTheLapidarist) == QUEST_STATUS_INCOMPLETE &&
+            player->HasItemCount(PendantForOrolak, 1, false))
+            player->KilledMonsterCredit(PendantOwnerLocated);
+
+        return false;
+    }
+};
+
 class spell_frostfire_cut_clefthoof_hide : public SpellScriptLoader
 {
 public:
@@ -495,6 +516,7 @@ public:
 
 void AddSC_wod_frostfire_ridge()
 {
+    new npc_frostfire_orolak();
     new condition_frostfire_clefthoof_corpse();
     new spell_frostfire_cut_clefthoof_hide();
     new spell_frostfire_durotan_ride();
