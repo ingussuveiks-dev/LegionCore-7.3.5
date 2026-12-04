@@ -300,6 +300,10 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
             auto slitherbladeReceipt = slitherbladeServant && player->IsAlive() && player->InSamePhase(creature) &&
                 player->GetQuestStatus(WetterThanWet) == QUEST_STATUS_INCOMPLETE && player->HasAura(68121) &&
                 (player->HasAura(68086) || player->HasAura(68165)) ? player->GetQuestCancellationReceipt(WetterThanWet) : nullptr;
+            bool const shadowRazuun = victimEntry == 72793 && creature->GetMapId() == 1116 && creature->GetDBTableGUIDLow() == 307870;
+            auto shadowReceipt = shadowRazuun && player->InSamePhase(creature) &&
+                player->GetQuestStatus(33116) == QUEST_STATUS_INCOMPLETE && player->GetQuestObjectiveData(33116, 73857) ?
+                player->GetQuestCancellationReceipt(33116) : nullptr;
             bool const vortexTarget = DesolaceVortexFlight::IsTarget(creature, DesolaceVortexFlight::Defender) ||
                 DesolaceVortexFlight::IsTarget(creature, DesolaceVortexFlight::Merchant);
             auto vortexReceipt = vortexTarget && player->IsAlive() && player->InSamePhase(creature) &&
@@ -347,7 +351,10 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 // already have left the map before the player queue is pumped.
                 bool const eligibleVortexDeath = !vortexTarget || (vortexReceipt && !vortexReceipt->load(std::memory_order_acquire) &&
                     player->GetQuestCancellationReceipt(DesolaceVortexFlight::Quest) == vortexReceipt);
-                if ((!interrogationPending || sameInterrogation) && eligibleVortexDeath)
+                // Razuun's native group reward follows each recipient's trap on the same accepted quest.
+                bool const eligibleShadowDeath = !shadowRazuun || (shadowReceipt && !shadowReceipt->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(33116) == shadowReceipt);
+                if ((!interrogationPending || sameInterrogation) && eligibleVortexDeath && eligibleShadowDeath)
                     if (CreatureTemplate const* victimTemplate = sObjectMgr->GetCreatureTemplate(victimEntry))
                         player->KilledMonster(victimTemplate, victimGuid,
                             sunkByCannon ? PirateAccuracy::FireImpact :

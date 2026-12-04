@@ -1,3 +1,4 @@
+#include "AreaTriggerAI.h"
 #include "Creature.h"
 #include "DB2Stores.h"
 #include "GossipDef.h"
@@ -11,6 +12,7 @@
 #include "QuestDef.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -611,6 +613,361 @@ public:
         }
     }
 };
+
+constexpr uint32 ToCatchAShadow = 33116;
+constexpr uint32 ShadowRise = 6857;
+constexpr uint32 ShadowGuldan = 73857;
+constexpr uint32 ShadowRazuun = 72793;
+constexpr uint64 ShadowGuldanSpawn = 307832;
+constexpr uint64 ShadowRazuunSpawn = 307870;
+constexpr uint32 GuldanTrapItem = 109246;
+constexpr uint32 GuldanTrapSpell = 146915;
+constexpr uint32 GuldanRepulsor = 149085;
+constexpr uint32 GuldanRepulsorEntry = 6669;
+constexpr uint32 RazuunChannel = 146130;
+constexpr uint32 RazuunGrowth = 149135;
+constexpr uint32 RazuunGrowthStack = 149126;
+constexpr uint32 RazuunBlaze = 175507;
+constexpr uint32 ShadowCombatImmunities = UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC;
+constexpr float TrapRange = 50.0f;
+
+enum GulvarShadowEvent
+{
+    RaiseRepulsor = 1,
+    AddressRazuun,
+    TransformRazuun,
+    StartRazuunFight,
+    RespondToVictory,
+    Farewell,
+    ResetShadowRise
+};
+
+bool IsShadowParticipant(Player const* player, Creature const* actor, bool requireAlive = true)
+{
+    return player && player->IsInWorld() && (!requireAlive || player->IsAlive()) && !player->isGameMaster() &&
+        player->GetMap() == actor->GetMap() && player->GetAreaId() == ShadowRise &&
+        player->InSamePhase(actor) && player->GetQuestStatus(ToCatchAShadow) == QUEST_STATUS_INCOMPLETE;
+}
+
+Creature* ShadowActor(WorldObject const& origin, uint32 entry, uint64 spawn)
+{
+    return origin.GetMapId() == DraenorMap ?
+        origin.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(DraenorMap, entry, spawn)) : nullptr;
+}
+
+struct npc_gulvar_shadow_guldan : public ScriptedAI
+{
+    explicit npc_gulvar_shadow_guldan(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanTrap(Player const& player) const
+    {
+        auto razuun = ShadowActor(*me, ShadowRazuun, ShadowRazuunSpawn);
+        return _owner.IsEmpty() && me->GetDBTableGUIDLow() == ShadowGuldanSpawn && me->IsAlive() &&
+            razuun && razuun->IsAlive() && player.InSamePhase(razuun) && IsShadowParticipant(&player, me) &&
+            player.IsWithinDistInMap(me, TrapRange) && player.IsWithinLOSInMap(me);
+    }
+
+    bool CanFight(Player const* player, Creature const* razuun) const
+    {
+        auto owner = ObjectAccessor::GetPlayer(*me, _owner);
+        return _fighting && OwnsAttempt(owner) && IsShadowParticipant(player, razuun) &&
+            player->GetQuestObjectiveData(ToCatchAShadow, ShadowGuldan) > 0 &&
+            (player == owner || (owner->GetGroup() && owner->GetGroup() == player->GetGroup()));
+    }
+
+    void Trap(Player& owner, std::shared_ptr<QuestCancellationReceipt const> const& receipt);
+    void Victory();
+    void Reset() override;
+    void UpdateAI(uint32 diff) override;
+
+private:
+    bool OwnsAttempt(Player* owner) const
+    {
+        auto receipt = _receipt.lock();
+        return receipt && !receipt->load() && IsShadowParticipant(owner, me, !_fighting) &&
+            owner->GetQuestCancellationReceipt(ToCatchAShadow) == receipt &&
+            owner->IsWithinDistInMap(me, TrapRange + 20.0f);
+    }
+
+    void ClearField()
+    {
+        std::list<AreaTrigger*> fields;
+        me->GetAreaTriggersWithEntryInRange(fields, GuldanRepulsorEntry, me->GetGUID(), 15.0f);
+        for (auto field : fields)
+            if (field->GetSpellId() == GuldanRepulsor)
+                field->Remove();
+    }
+
+    EventMap _events;
+    ObjectGuid _owner;
+    std::weak_ptr<QuestCancellationReceipt const> _receipt;
+    uint32 _timeout = 0;
+    bool _fighting = false;
+    bool _victory = false;
+};
+
+struct npc_gulvar_shadow_razuun : public ScriptedAI
+{
+    explicit npc_gulvar_shadow_razuun(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        me->SetFlag(UNIT_FIELD_FLAGS, ShadowCombatImmunities);
+        me->RemoveAurasDueToSpell(RazuunGrowth);
+        me->RemoveAurasDueToSpell(RazuunGrowthStack);
+        me->RemoveAurasDueToSpell(RazuunBlaze);
+        _growthStacks = 0;
+        if (me->IsAlive() && !me->HasAura(RazuunChannel))
+            DoCastSelf(RazuunChannel, true);
+    }
+
+    bool CanAIAttack(Unit const* unit) const override
+    {
+        auto guldan = Controller();
+        return guldan && guldan->CanFight(unit->GetCharmerOrOwnerPlayerOrPlayerItself(), me);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*type*/) override
+    {
+        if (!attacker || !CanAIAttack(attacker))
+            damage = 0;
+    }
+
+    bool Awaken(Player& owner)
+    {
+        if (!_growthStacks)
+            return false;
+        // The short native growth controller removes its permanent child at expiration.
+        // Keep the actual stacks that reached Razuun for the lifetime of this combat.
+        auto growth = me->GetAura(RazuunGrowthStack);
+        if (!growth)
+            growth = me->AddAura(RazuunGrowthStack, me);
+        if (!growth)
+            return false;
+        growth->SetStackAmount(_growthStacks);
+        DoCastSelf(RazuunBlaze, true);
+        if (!me->HasAura(RazuunBlaze))
+            return false;
+        me->RemoveAurasDueToSpell(RazuunChannel);
+        me->RemoveFlag(UNIT_FIELD_FLAGS, ShadowCombatImmunities);
+        me->SetReactState(REACT_AGGRESSIVE);
+        me->Talk(102136, CHAT_MSG_MONSTER_SAY, 50.0f, &owner);
+        owner.SetInCombatWith(me);
+        me->SetInCombatWith(&owner);
+        me->AddThreat(&owner, 1.0f);
+        AttackStart(&owner);
+        return true;
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        if (auto guldan = Controller())
+            guldan->Victory();
+    }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        if (me->HasAura(RazuunGrowth))
+            _growthStacks = std::max(_growthStacks, me->GetAuraCount(RazuunGrowthStack));
+        if (UpdateVictim())
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    npc_gulvar_shadow_guldan* Controller() const
+    {
+        if (me->GetDBTableGUIDLow() == ShadowRazuunSpawn)
+            if (auto guldan = ShadowActor(*me, ShadowGuldan, ShadowGuldanSpawn))
+                return dynamic_cast<npc_gulvar_shadow_guldan*>(guldan->AI());
+        return nullptr;
+    }
+
+    uint32 _growthStacks = 0;
+};
+
+void npc_gulvar_shadow_guldan::Trap(Player& owner, std::shared_ptr<QuestCancellationReceipt const> const& receipt)
+{
+    if (!receipt || receipt->load() || owner.GetQuestCancellationReceipt(ToCatchAShadow) != receipt || !CanTrap(owner))
+        return;
+    auto razuun = ShadowActor(*me, ShadowRazuun, ShadowRazuunSpawn);
+    if (!dynamic_cast<npc_gulvar_shadow_razuun*>(razuun->AI()))
+        return;
+    _owner = owner.GetGUID();
+    _receipt = receipt;
+    _timeout = 180000;
+    owner.KilledMonsterCredit(ShadowGuldan);
+    if (Group* group = owner.GetGroup())
+        for (GroupReference* reference = group->GetFirstMember(); reference; reference = reference->next())
+            if (auto member = reference->getSource(); member && member != &owner &&
+                IsShadowParticipant(member, me) && member->IsAtGroupRewardDistance(me))
+                member->KilledMonsterCredit(ShadowGuldan);
+    me->Talk(77120, CHAT_MSG_MONSTER_YELL, 50.0f, &owner);
+    _events.ScheduleEvent(RaiseRepulsor, 4000);
+    _events.ScheduleEvent(AddressRazuun, 9000);
+    _events.ScheduleEvent(TransformRazuun, 14000);
+    _events.ScheduleEvent(StartRazuunFight, 19500);
+}
+
+void npc_gulvar_shadow_guldan::Victory()
+{
+    if (!_fighting)
+        return;
+    _fighting = false;
+    _victory = true;
+    _events.Reset();
+    _events.ScheduleEvent(RespondToVictory, 1500);
+    _events.ScheduleEvent(Farewell, 7500);
+    _events.ScheduleEvent(ResetShadowRise, 14000);
+}
+
+void npc_gulvar_shadow_guldan::Reset()
+{
+    _events.Reset();
+    _owner.Clear();
+    _receipt.reset();
+    _timeout = 0;
+    _fighting = false;
+    _victory = false;
+    me->SetReactState(REACT_PASSIVE);
+    me->SetFlag(UNIT_FIELD_FLAGS, ShadowCombatImmunities);
+    me->SetHover(false);
+    ClearField();
+}
+
+void npc_gulvar_shadow_guldan::UpdateAI(uint32 diff)
+{
+    if (_owner.IsEmpty())
+        return;
+    auto owner = ObjectAccessor::GetPlayer(*me, _owner);
+    auto razuun = ShadowActor(*me, ShadowRazuun, ShadowRazuunSpawn);
+    auto controller = razuun && razuun->IsAlive() ? dynamic_cast<npc_gulvar_shadow_razuun*>(razuun->AI()) : nullptr;
+    if (!_victory && (!OwnsAttempt(owner) || !controller || _timeout <= diff ||
+        (_fighting && razuun->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC))))
+    {
+        if (controller)
+            controller->EnterEvadeMode();
+        Reset();
+        return;
+    }
+    if (!_victory)
+        _timeout -= diff;
+    _events.Update(diff);
+    while (uint32 event = _events.ExecuteEvent())
+        switch (event)
+        {
+            case RaiseRepulsor:
+                DoCastSelf(GuldanRepulsor, true);
+                me->SetHover(true);
+                me->Talk(76042, CHAT_MSG_MONSTER_YELL, 50.0f, owner);
+                break;
+            case AddressRazuun:
+                me->Talk(76043, CHAT_MSG_MONSTER_YELL, 50.0f, owner);
+                razuun->Talk(91787, CHAT_MSG_MONSTER_SAY, 50.0f, owner);
+                break;
+            case TransformRazuun:
+                me->Talk(75991, CHAT_MSG_MONSTER_YELL, 50.0f, owner);
+                razuun->CastSpell(razuun, RazuunGrowth, true);
+                break;
+            case StartRazuunFight:
+                _fighting = true;
+                if (!controller->Awaken(*owner))
+                {
+                    TC_LOG_WARN("scripts", "To Catch a Shadow: Razuun's growth or Blaze of the Legion did not reach the combat actor");
+                    controller->EnterEvadeMode();
+                    Reset();
+                    return;
+                }
+                break;
+            case RespondToVictory:
+                me->Talk(76045, CHAT_MSG_MONSTER_YELL, 50.0f, owner);
+                break;
+            case Farewell:
+                me->Talk(75974, CHAT_MSG_MONSTER_YELL, 50.0f, owner);
+                break;
+            case ResetShadowRise:
+                Reset();
+                return;
+        }
+}
+
+class spell_gulvar_shadow_trap : public SpellScript
+{
+    PrepareSpellScript(spell_gulvar_shadow_trap);
+
+    SpellCastResult Check()
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto item = GetCastItem();
+        auto guldan = player ? ShadowActor(*player, ShadowGuldan, ShadowGuldanSpawn) : nullptr;
+        auto controller = guldan ? dynamic_cast<npc_gulvar_shadow_guldan*>(guldan->AI()) : nullptr;
+        return item && item->GetEntry() == GuldanTrapItem && controller && controller->CanTrap(*player) ?
+            SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_gulvar_shadow_trap::Check);
+    }
+};
+
+class aura_gulvar_shadow_trap : public AuraScript
+{
+    PrepareAuraScript(aura_gulvar_shadow_trap);
+
+    void Applied(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (auto caster = GetCaster())
+            if (auto owner = caster->ToPlayer())
+                _receipt = owner->GetQuestCancellationReceipt(ToCatchAShadow);
+    }
+
+    void Trigger(AuraEffect const*)
+    {
+        PreventDefaultAction();
+        auto caster = GetCaster();
+        auto owner = caster ? caster->ToPlayer() : nullptr;
+        auto guldan = GetTarget()->ToCreature();
+        if (owner && owner->HasItemCount(GuldanTrapItem, 1, false) &&
+            guldan && guldan->GetDBTableGUIDLow() == ShadowGuldanSpawn)
+            if (auto controller = dynamic_cast<npc_gulvar_shadow_guldan*>(guldan->AI()))
+                controller->Trap(*owner, _receipt.lock());
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(aura_gulvar_shadow_trap::Applied, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+        OnEffectPeriodic += AuraEffectPeriodicFn(aura_gulvar_shadow_trap::Trigger, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+
+    std::weak_ptr<QuestCancellationReceipt const> _receipt;
+};
+
+struct at_gulvar_shadow_repulsor : public AreaTriggerAI
+{
+    explicit at_gulvar_shadow_repulsor(AreaTrigger* trigger) : AreaTriggerAI(trigger) { }
+
+    bool CreateUnitList(std::list<Unit*>& units) override
+    {
+        std::list<Player*> nearby;
+        at->GetPlayerListInGrid(nearby, at->GetRadius());
+        units.assign(nearby.begin(), nearby.end());
+        return true;
+    }
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        auto caster = at->GetCaster();
+        auto player = unit->ToPlayer();
+        auto guldan = caster ? caster->ToCreature() : nullptr;
+        if (at->GetSpellId() != GuldanRepulsor || !guldan || guldan->GetDBTableGUIDLow() != ShadowGuldanSpawn ||
+            !IsShadowParticipant(player, guldan) || player->GetVehicle() || player->isInFlight())
+            return;
+
+        player->CastSpell(player, 149120, true);
+        player->KnockbackFrom(at->GetPositionX(), at->GetPositionY(), 10.0f, 4.0f);
+    }
+};
 }
 
 void AddSC_wod_shadowmoon_valley()
@@ -623,4 +980,9 @@ void AddSC_wod_shadowmoon_valley()
     RegisterSpellScript(spell_starfall_compulsion_action);
     new scene_starfall_portents();
     new player_starfall_portents();
+    RegisterCreatureAI(npc_gulvar_shadow_guldan);
+    RegisterCreatureAI(npc_gulvar_shadow_razuun);
+    RegisterSpellScript(spell_gulvar_shadow_trap);
+    RegisterAuraScript(aura_gulvar_shadow_trap);
+    RegisterAreaTriggerAI(at_gulvar_shadow_repulsor);
 }
