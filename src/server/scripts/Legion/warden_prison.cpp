@@ -1,8 +1,37 @@
 #include "ScriptedEscortAI.h"
 #include "CreatureTextMgr.h"
+#include "Group.h"
 #include "MapManager.h"
 #include "ScriptMgr.h"
 #include "GameObjectAI.h"
+
+namespace
+{
+constexpr uint32 FelInfusion = 38689;
+constexpr uint32 SoulFragment = 89297;
+constexpr uint32 FelEnergyBar = 133508;
+constexpr uint32 RestoreFelEnergy = 133509;
+constexpr uint32 CreditSoulFragment = 133511;
+constexpr uint32 WardensPrisonMap = 1468;
+constexpr uint32 WardensPrisonZone = 7814;
+
+class spell_warden_prison_fel_energy : public AuraScript
+{
+    PrepareAuraScript(spell_warden_prison_fel_energy);
+
+    void RestoreProgress(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (Player* player = GetTarget()->ToPlayer(); player && player->GetMapId() == WardensPrisonMap && player->IsActiveQuest(FelInfusion))
+            player->SetPower(POWER_ALTERNATE, player->GetQuestObjectiveData(FelInfusion, SoulFragment));
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_warden_prison_fel_energy::RestoreProgress, EFFECT_0,
+            SPELL_AURA_ENABLE_ALT_POWER, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+}
 
 //245728
 const uint32 q38690[8] = {97614, 97622, 97618, 97616, 97615, 97620, 97617, 97619};
@@ -70,13 +99,6 @@ public:
         
         EventMap events;
 
-        enum data
-        {
-            QUEST = 38689,
-            SPELL_CREDIT = 133511,
-            SPELL_CREDIT2 = 133509,
-        };
-
         void Reset() override
         {
             events.Reset();
@@ -107,22 +129,42 @@ public:
             }
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
-            std::list<Player*> lList;
-            me->GetPlayerListInGrid(lList, 5.0f);
-            for (auto player : lList)
+            if (me->GetMapId() != WardensPrisonMap || me->GetZoneId() != WardensPrisonZone || !me->IsDamageEnoughForLootingAndReward())
+                return;
+
+            Player* credited = me->GetLootRecipient();
+            if (!credited && killer)
+                credited = killer->GetCharmerOrOwnerPlayerOrPlayerItself();
+            if (!credited)
+                return;
+
+            auto reward = [this](Player* player)
             {
-                if (player->GetQuestStatus(QUEST) == QUEST_STATUS_INCOMPLETE)
+                if (!player || !player->CanContact() || !player->IsAlive() || player->getClass() != CLASS_DEMON_HUNTER ||
+                    !player->IsAtGroupRewardDistance(me) || !player->InSamePhase(me))
+                    return;
+
+                uint8 const fragments = urand(2, 10);
+                for (uint8 i = 0; i < fragments && player->GetQuestStatus(FelInfusion) == QUEST_STATUS_INCOMPLETE; ++i)
                 {
-                    uint32 ra = urand(2, 10);
-                    for (uint8 i = 0; i < ra; i++)
-                    {
-                        player->CastSpell(player, SPELL_CREDIT, true);
-                        player->CastSpell(player, SPELL_CREDIT2, true);
-                    }
+                    int32 const before = player->GetQuestObjectiveData(FelInfusion, SoulFragment);
+                    player->CastSpell(player, CreditSoulFragment, true);
+                    if (player->GetQuestObjectiveData(FelInfusion, SoulFragment) <= before)
+                        break;
+                    if (player->HasAura(FelEnergyBar))
+                        player->CastSpell(player, RestoreFelEnergy, true);
                 }
+            };
+
+            if (Group* group = credited->GetGroup())
+            {
+                for (GroupReference* member = group->GetFirstMember(); member; member = member->next())
+                    reward(member->getSource());
             }
+            else
+                reward(credited);
         }
         
         void UpdateAI(uint32 diff) override
@@ -1410,6 +1452,7 @@ public:
 
 void AddSC_warden_prison()
 {
+    RegisterAuraScript(spell_warden_prison_fel_energy);
     new go_q38690();
     new npc_q38689();
     new spell_q38723();

@@ -107,7 +107,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$UldumFusionCore,[switch]$UldumFusionCoreHorde,
       [switch]$TwilightCitadelEscort,[switch]$TwilightCitadelEscortHorde,
       [switch]$QuestionTheSlaves,[switch]$QuestionTheSlavesHorde,
-      [switch]$TwilightShores,[switch]$ElementiumDepthsGoldmine,[switch]$ElementiumDepthsGoldmineHorde,[switch]$ElementiumDepthsRunes,[switch]$ElementiumDepthsFirePortal,[switch]$ElementiumDepthsFirePortalHorde,[switch]$ElementiumDepthsFirePortalPet,[switch]$TwilightDemonChain,[switch]$UldumAfterTheFall,[switch]$UldumAfterTheFallHorde,[switch]$VashjirGunpowder,[switch]$VashjirGunpowderHorde,[switch]$FrostfireAgurakSpears,[switch]$FrostfireAgurakSpearsScout,[switch]$FrostfireAgurakHarpoon,[switch]$UlduarValanyr,[switch]$UlduarValanyrNoShards,[switch]$EyeHeartOfMagic,[switch]$EyeHeartOfMagic25,[switch]$WinterVeilTreats,[switch]$TanaanTelemetryBeacons,[switch]$TanaanHunterDailies,[switch]$TanaanPressingTheAttack,
+      [switch]$TwilightShores,[switch]$ElementiumDepthsGoldmine,[switch]$ElementiumDepthsGoldmineHorde,[switch]$ElementiumDepthsRunes,[switch]$ElementiumDepthsFirePortal,[switch]$ElementiumDepthsFirePortalHorde,[switch]$ElementiumDepthsFirePortalPet,[switch]$TwilightDemonChain,[switch]$UldumAfterTheFall,[switch]$UldumAfterTheFallHorde,[switch]$VashjirGunpowder,[switch]$VashjirGunpowderHorde,[switch]$FrostfireAgurakSpears,[switch]$FrostfireAgurakSpearsScout,[switch]$FrostfireAgurakHarpoon,[switch]$UlduarValanyr,[switch]$UlduarValanyrNoShards,[switch]$EyeHeartOfMagic,[switch]$EyeHeartOfMagic25,[switch]$WinterVeilTreats,[switch]$TanaanTelemetryBeacons,[switch]$TanaanHunterDailies,[switch]$TanaanPressingTheAttack,[switch]$WardensFelInfusion,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -285,6 +285,7 @@ if($WinterVeilTreats){++$scopedProbes}
 if($TanaanTelemetryBeacons){++$scopedProbes}
 if($TanaanHunterDailies){++$scopedProbes}
 if($TanaanPressingTheAttack){++$scopedProbes}
+if($WardensFelInfusion){++$scopedProbes}
 $NethergardeFlags = $NethergardeFlags -or $DreadmaulPots
 if($NethergardeFlags){++$scopedProbes}
 if($OrolakLapidary){++$scopedProbes}
@@ -1224,11 +1225,11 @@ if($PirateAccuracy){
  [IO.File]::WriteAllText("$out/NativePirateAccuracy.inc",$query+' " WHERE ID IN(25515,25516,25532,25533,25542,25543,25561,25562,25585,25586) ORDER BY ID"')
 }
 $draenorProbes = $DraenorIntroVisuals -or $UmbralHallsYrel -or $EstablishFrostwallGarrison -or $KelidanExit -or $TanaanKhadgarBridge -or $PortalPowerFreedomScene -or $DurotanRide -or $ArenaEscape -or $CutEmOut -or $TanaanTankEscort -or $WorldbreakerGunnery -or $BlazeOfGlory -or $TanaanAriok -or $OrolakLapidary -or $StarfallEye -or $GulvarSoulShards
-if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $VashjirSecondVision -or $VashjirThirdVision -or $NefersetPrison -or $ScoutOMeters -or $EmpressGambit -or $ProvingGroundsIntroduction -or $WibsonMainframe -or $UldumFusionCore -or $TwilightCitadelEscort -or $QuestionTheSlaves -or $TwilightShores -or $ElementiumDepthsGoldmine -or $ElementiumDepthsRunes -or $ElementiumDepthsFirePortal -or $TwilightDemonChain -or $UldumAfterTheFall -or $VashjirGunpowder -or $FrostfireAgurakSpears -or $FrostfireAgurakHarpoon -or $UlduarValanyr -or $EyeHeartOfMagic -or $WinterVeilTreats -or $TanaanTelemetryBeacons -or $TanaanHunterDailies -or $TanaanPressingTheAttack -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
+if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $VashjirSecondVision -or $VashjirThirdVision -or $NefersetPrison -or $ScoutOMeters -or $EmpressGambit -or $ProvingGroundsIntroduction -or $WibsonMainframe -or $UldumFusionCore -or $TwilightCitadelEscort -or $QuestionTheSlaves -or $TwilightShores -or $ElementiumDepthsGoldmine -or $ElementiumDepthsRunes -or $ElementiumDepthsFirePortal -or $TwilightDemonChain -or $UldumAfterTheFall -or $VashjirGunpowder -or $FrostfireAgurakSpears -or $FrostfireAgurakHarpoon -or $UlduarValanyr -or $EyeHeartOfMagic -or $WinterVeilTreats -or $TanaanTelemetryBeacons -or $TanaanHunterDailies -or $TanaanPressingTheAttack -or $WardensFelInfusion -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
  $probeSource = "$PSScriptRoot/MarleyFlightNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
 }
-if($BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $VashjirSecondVision -or $VashjirThirdVision -or $NefersetPrison -or $ScoutOMeters -or $EmpressGambit -or $ProvingGroundsIntroduction -or $WibsonMainframe -or $UldumFusionCore -or $TwilightCitadelEscort -or $QuestionTheSlaves -or $TwilightShores -or $ElementiumDepthsGoldmine -or $ElementiumDepthsRunes -or $ElementiumDepthsFirePortal -or $TwilightDemonChain -or $UldumAfterTheFall -or $VashjirGunpowder -or $FrostfireAgurakSpears -or $FrostfireAgurakHarpoon -or $UlduarValanyr -or $EyeHeartOfMagic -or $WinterVeilTreats -or $TanaanTelemetryBeacons -or $TanaanHunterDailies -or $TanaanPressingTheAttack -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
+if($BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $CloudSerpentEgg -or $CloudSerpentRings -or $VashjirScouting -or $VashjirFirstVision -or $VashjirSecondVision -or $VashjirThirdVision -or $NefersetPrison -or $ScoutOMeters -or $EmpressGambit -or $ProvingGroundsIntroduction -or $WibsonMainframe -or $UldumFusionCore -or $TwilightCitadelEscort -or $QuestionTheSlaves -or $TwilightShores -or $ElementiumDepthsGoldmine -or $ElementiumDepthsRunes -or $ElementiumDepthsFirePortal -or $TwilightDemonChain -or $UldumAfterTheFall -or $VashjirGunpowder -or $FrostfireAgurakSpears -or $FrostfireAgurakHarpoon -or $UlduarValanyr -or $EyeHeartOfMagic -or $WinterVeilTreats -or $TanaanTelemetryBeacons -or $TanaanHunterDailies -or $TanaanPressingTheAttack -or $WardensFelInfusion -or $NethergardeFlags -or $MautiRevenge -or $draenorProbes){
  $probeSource = "$PSScriptRoot/BaeldunRescueNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
 }
@@ -1423,6 +1424,10 @@ if($TanaanHunterDailies){
 if($TanaanPressingTheAttack){
  $probeSource = "$PSScriptRoot/NativeTanaanPressingTheAttack.cpp"
  [IO.File]::WriteAllText("$out/NativeTanaanPressingTheAttack.inc",$query+' " WHERE ID IN(37966,38020,39449,39450,39453,39454,39526,39574) ORDER BY ID"')
+}
+if($WardensFelInfusion){
+ $probeSource = "$PSScriptRoot/NativeWardensFelInfusion.cpp"
+ [IO.File]::WriteAllText("$out/NativeWardensFelInfusion.inc",$query+' " WHERE ID IN(38672,38689) ORDER BY ID"')
 }
 if($VashjirGunpowder){
  $probeSource = "$PSScriptRoot/NativeVashjirGunpowder.cpp"
