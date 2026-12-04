@@ -23,6 +23,7 @@
 #include "SunsongRanchTutorial.h"
 #include "ArboretumSerpent.h"
 #include "VashjirBattlemaiden.h"
+#include "WardensBreakingOut.h"
 #include "DominationPointSiege.h"
 #include "DreadmaulPots.h"
 #include "BronzebeardFlight.h"
@@ -19303,6 +19304,9 @@ bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const&
 
 bool Player::CanCompleteQuest(uint32 quest_id)
 {
+    if (quest_id == WardensBreakingOut::QuestId && !WardensBreakingOut::HasAllMilestones(*this))
+        return false;
+
     if (quest_id)
     {
         Quest const* qInfo = sQuestDataStore->GetQuestTemplate(quest_id);
@@ -19381,6 +19385,9 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == WardensBreakingOut::QuestId && !WardensBreakingOut::HasAllMilestones(*this))
+        return false;
+
     {
         using namespace VashjirBattlemaiden;
         uint32 const id = quest->GetQuestId();

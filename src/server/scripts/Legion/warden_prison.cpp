@@ -2,8 +2,12 @@
 #include "CreatureTextMgr.h"
 #include "Group.h"
 #include "MapManager.h"
+#include "PathGenerator.h"
+#include "SmartAI.h"
 #include "ScriptMgr.h"
 #include "GameObjectAI.h"
+#include "TemporarySummon.h"
+#include "WardensBreakingOut.h"
 
 namespace
 {
@@ -14,6 +18,154 @@ constexpr uint32 RestoreFelEnergy = 133509;
 constexpr uint32 CreditSoulFragment = 133511;
 constexpr uint32 WardensPrisonMap = 1468;
 constexpr uint32 WardensPrisonZone = 7814;
+constexpr uint32 BreakingOut = WardensBreakingOut::QuestId;
+constexpr uint32 WardensCells = 7873;
+constexpr uint64 PrisonLever = 131125;
+constexpr int32 StartPrisonerRoute = 38672;
+
+class spell_breaking_out_complete : public SpellScript
+{
+    PrepareSpellScript(spell_breaking_out_complete);
+
+    SpellCastResult CheckMilestones()
+    {
+        auto player = GetCaster()->ToPlayer();
+        return player && player->GetMapId() == WardensPrisonMap && WardensBreakingOut::HasAllMilestones(*player) ?
+            SPELL_CAST_OK : SPELL_FAILED_DONT_REPORT;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_breaking_out_complete::CheckMilestones);
+    }
+};
+
+struct PrisonerRoute
+{
+    uint32 Cell;
+    uint64 CellSpawn;
+    uint32 Freed;
+    uint32 Escort;
+    uint64 RackSpawn;
+    uint32 Armed;
+    uint32 Reunited;
+    Position Start;
+    Position Rendezvous;
+};
+
+std::array<PrisonerRoute, 2> const PrisonerRoutes{{
+    {103655, 366425, 92849, 99632, 131118, 112277, 112287, {4309.16f, -589.73f, -281.40f, 6.09f}, {4324.5f, -582.7f, -281.92f, 0.0f}},
+    {103658, 366424, 92848, 99631, 131119, 112276, 99326, {4341.70f, -589.69f, -281.40f, 3.26f}, {4329.7f, -582.7f, -281.92f, 0.0f}}
+}};
+
+bool IsBreakingOut(Player& player)
+{
+    if (player.GetMapId() != WardensPrisonMap || player.GetAreaId() != WardensCells ||
+        player.getClass() != CLASS_DEMON_HUNTER || !player.IsAlive() || player.HasPendingTeleport())
+        return false;
+
+    // Older saves could mark the quest complete as soon as the cells opened.
+    if (player.GetQuestStatus(BreakingOut) == QUEST_STATUS_COMPLETE && !WardensBreakingOut::HasAllMilestones(player))
+        player.IncompleteQuest(BreakingOut);
+    return player.GetQuestStatus(BreakingOut) == QUEST_STATUS_INCOMPLETE;
+}
+
+struct npc_breaking_out_escort : SmartAI
+{
+    explicit npc_breaking_out_escort(Creature* creature) : SmartAI(creature) { }
+
+    void DoAction(int32 action) override
+    {
+        SmartAI::DoAction(action);
+        if (action != StartPrisonerRoute || _route)
+            return;
+
+        auto route = std::find_if(PrisonerRoutes.begin(), PrisonerRoutes.end(), [this](PrisonerRoute const& candidate)
+        {
+            return candidate.Escort == me->GetEntry();
+        });
+        Player* owner = GetOwner();
+        if (route == PrisonerRoutes.end() || !owner)
+            return;
+
+        _route = &*route;
+        me->SetReactState(REACT_PASSIVE);
+        me->SetWalk(false);
+        if (owner->GetQuestObjectiveData(BreakingOut, _route->Armed))
+            Rendezvous();
+        else if (GameObject* rack = FindObject(_route->RackSpawn); rack && rack->isSpawned())
+        {
+            me->SetVirtualItem(0, 0);
+            me->SetVirtualItem(1, 0);
+            me->SetVirtualItem(2, 0);
+            Position approach = rack->GetPosition();
+            approach.m_positionZ = me->GetHeight(approach.GetPositionX(), approach.GetPositionY(), approach.GetPositionZ());
+            if (approach.GetPositionZ() > INVALID_HEIGHT)
+                MoveTo(1, approach);
+        }
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        SmartAI::MovementInform(type, point);
+        Player* owner = GetOwner();
+        if (!_route || !owner || type != POINT_MOTION_TYPE)
+            return;
+
+        if (point == 1)
+        {
+            GameObject* rack = FindObject(_route->RackSpawn);
+            if (!rack || !rack->isSpawned() || !me->IsWithinDistInMap(rack, INTERACTION_DISTANCE))
+                return;
+
+            me->HandleEmoteCommand(EMOTE_ONESHOT_LOOT);
+            owner->KilledMonsterCredit(_route->Armed);
+            if (owner->GetQuestObjectiveData(BreakingOut, _route->Armed))
+                Rendezvous();
+        }
+        else if (point == 2 && owner->GetQuestObjectiveData(BreakingOut, _route->Armed) &&
+            me->GetExactDist(&_route->Rendezvous) < 2.0f)
+        {
+            if (GameObject const* lever = FindObject(PrisonLever); lever && me->IsWithinDistInMap(lever, 12.0f))
+                owner->KilledMonsterCredit(_route->Reunited);
+        }
+    }
+
+private:
+    Player* GetOwner() const
+    {
+        auto summon = me->ToTempSummon();
+        auto owner = summon && summon->GetSummoner() ? summon->GetSummoner()->ToPlayer() : nullptr;
+        if (!owner || !IsBreakingOut(*owner) || !owner->IsWithinDistInMap(me, 32.0f) || me->IsQuestObjectExpired() ||
+            !me->CanTargetQuestObject(owner))
+            return nullptr;
+        return owner;
+    }
+
+    GameObject* FindObject(uint64 spawn) const
+    {
+        auto placement = sObjectMgr->GetGOData(spawn);
+        return placement ? me->GetMap()->GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(WardensPrisonMap, placement->id, spawn)) : nullptr;
+    }
+
+    void Rendezvous() const
+    {
+        me->LoadEquipment(1, true);
+        MoveTo(2, _route->Rendezvous);
+    }
+
+    void MoveTo(uint32 point, Position const& destination) const
+    {
+        PathGenerator path(me);
+        path.SetPathLengthLimit(60.0f);
+        if (path.CalculatePath(destination) && (path.GetPathType() & PATHFIND_NORMAL))
+            me->GetMotionMaster()->MovePoint(point, destination);
+        else
+            TC_LOG_WARN("scripts", "Breaking Out: no walkable route for prisoner %u to point %u", me->GetEntry(), point);
+    }
+
+    PrisonerRoute const* _route = nullptr;
+};
 
 class spell_warden_prison_fel_energy : public AuraScript
 {
@@ -1216,90 +1368,67 @@ public:
         return new npc_q38672AI(creature);
     }
 
-    //! Scripted_NoMovementAI HACK!
-    struct npc_q38672AI : public Scripted_NoMovementAI
+    struct npc_q38672AI : Scripted_NoMovementAI
     {
-        npc_q38672AI(Creature* creature) : Scripted_NoMovementAI(creature) {}
+        explicit npc_q38672AI(Creature* creature) : Scripted_NoMovementAI(creature) { }
 
-        GuidSet m_player_for_event;
-
-        void OnSpellClick(Unit* Clicker) override
+        void OnSpellClick(Unit* clicker) override
         {
-            if (Clicker->GetTypeId() == TYPEID_PLAYER)
-            {                
-                Player* player = Clicker->ToPlayer();
-                if (player->GetQuestStatus(38672) != QUEST_STATUS_INCOMPLETE)
+            if (Player* player = clicker ? clicker->ToPlayer() : nullptr)
+                RestoreEscort(*player);
+        }
+
+        void MoveInLineOfSight(Unit* visitor) override
+        {
+            if (Player* player = visitor ? visitor->ToPlayer() : nullptr)
+                RestoreEscort(*player);
+        }
+
+    private:
+        void RestoreEscort(Player& player)
+        {
+            if (!IsBreakingOut(player) || !player.IsWithinDistInMap(me, 28.0f) || !player.InSamePhase(me))
+                return;
+
+            auto route = std::find_if(PrisonerRoutes.begin(), PrisonerRoutes.end(), [this](PrisonerRoute const& candidate)
+            {
+                return candidate.Cell == me->GetEntry() && candidate.CellSpawn == me->GetDBTableGUIDLow();
+            });
+            if (route == PrisonerRoutes.end() || !player.GetQuestObjectiveData(BreakingOut, route->Freed) ||
+                player.GetQuestObjectiveData(BreakingOut, route->Reunited))
+                return;
+
+            for (ObjectGuid const& guid : *player.GetSummonList(route->Escort))
+                if (auto existing = me->GetMap()->GetCreature(guid); existing && existing->IsAlive() &&
+                    !existing->IsDespawn() && existing->HasQuestObjectScope() && !existing->IsQuestObjectExpired())
                     return;
-                
-              //  me->AddToHideList(player->GetGUID());
-              //  me->DestroyForPlayer(player);
-                
-                if (me->GetEntry() == 103655)
+
+            auto now = getMSTime();
+            auto retry = _lastRequest.find(player.GetGUID());
+            if (retry != _lastRequest.end() && getMSTimeDiff(retry->second, now) < 3000)
+                return;
+
+            if (auto actor = me->GetMap()->SummonCreature(route->Escort, route->Start, sSummonPropertiesStore.LookupEntry(64),
+                30000, &player, ObjectGuid::Empty, 0, 0, player.GetGUID()))
+            {
+                if (auto ai = actor->AI())
                 {
-                    if (player->GetReqKillOrCastCurrentCount(38672, 99632))
-                        return;
-                    
-                    if (Creature* targ = Clicker->SummonCreature(99632, 4309.16f, -589.73f, -281.40f, 6.09f))
-                    {
-                        targ->AddPlayerInPersonnalVisibilityList(player->GetGUID());
-                        targ->GetMotionMaster()->MovePath(10267122, false);  // 1 7
-                        targ->LoadEquipment(0, true);
-                        targ->DespawnOrUnsummon(60000);
-                    }
-                    
-                    if (!player->GetReqKillOrCastCurrentCount(38672, 92848))
-                    {
-                        new delayed_complete(player);
-                    }
+                    _lastRequest.erase(player.GetGUID());
+                    player.BindQuestObject(BreakingOut, actor);
+                    ai->DoAction(StartPrisonerRoute);
+                    return;
                 }
-                if (me->GetEntry() == 103658)
-                {
-                    if (player->GetReqKillOrCastCurrentCount(38672, 99631))
-                        return;
-                    
-                    if (Creature* targ = Clicker->SummonCreature(99631, 4341.70f, -589.69f, -281.40f, 3.26f))
-                    {
-                        targ->AddPlayerInPersonnalVisibilityList(player->GetGUID());
-                        targ->GetMotionMaster()->MovePath(10267123, false);  // 1 7
-                        targ->LoadEquipment(0, true );
-                        targ->DespawnOrUnsummon(60000);
-                    }
-                    
-                    if (!player->GetReqKillOrCastCurrentCount(38672, 92849))
-                    {
-                        new delayed_complete(player);
-                    }
-                }
-                
-                if(Creature* targ = Clicker->SummonCreature(me->GetEntry(), me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), me->GetOrientation()))
-                {
-                    targ->AddPlayerInPersonnalVisibilityList(player->GetGUID());
-                    targ->PlayOneShotAnimKit(3761);
-                    targ->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
-                    targ->DespawnOrUnsummon(2000);
-                }
+                TC_LOG_WARN("scripts", "Breaking Out: prisoner %u has no escort AI", route->Escort);
+                actor->UnSummon();
             }
+            else
+                TC_LOG_WARN("scripts", "Breaking Out: could not summon freed prisoner %u", route->Escort);
+            _lastRequest[player.GetGUID()] = now;
         }
 
-    };
-    
-    class delayed_complete : public BasicEvent
-    {
-        public:
-        delayed_complete(Player* player) : player(player)
-        {
-            player->m_Events.AddEvent(this, player->m_Events.CalculateTime(7000));
-        }
-
-        bool Execute(uint64 /*time*/, uint32 /*diff*/) override
-        {
-            player->KilledMonsterCredit(99326);
-            return true;
-        }
-        Player* player;
+        std::unordered_map<ObjectGuid, uint32> _lastRequest;
     };
 };
-
 class go_244923 : public GameObjectScript
 {
 public:
@@ -1453,6 +1582,7 @@ public:
 void AddSC_warden_prison()
 {
     RegisterAuraScript(spell_warden_prison_fel_energy);
+    RegisterSpellScript(spell_breaking_out_complete);
     new go_q38690();
     new npc_q38689();
     new spell_q38723();
@@ -1469,6 +1599,7 @@ void AddSC_warden_prison()
     new npc_102391();
     new spell_196460();
     new spell_196462();
+    RegisterCreatureAI(npc_breaking_out_escort);
     new npc_q38672();
     new go_244923();
     new npc_96665();
