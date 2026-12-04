@@ -198,6 +198,16 @@ namespace WorldPackets
 
         struct PartyMemberState
         {
+            struct PetState
+            {
+                Optional<ObjectGuid> GUID;
+                Optional<std::string> Name;
+                Optional<int32> ModelId;
+                Optional<int32> MaxHealth;
+                Optional<int32> CurrentHealth;
+                Optional<std::vector<GroupAura>> AuraList;
+            };
+
             struct MemberStatePosition
             {
                 MemberStatePosition() { } // allows emplace() with clang
@@ -208,9 +218,9 @@ namespace WorldPackets
             };
 
             Optional<std::vector<GroupAura>> AuraList;
-            Optional<GroupPetStats> PetStats;
+            Optional<PetState> PetStats;
             Optional<GroupPhases> Phases;
-            Optional<ObjectGuid> GUID;
+            ObjectGuid GUID;
             Optional<MemberStatePosition> Position;
             Optional<int32> CurrentHealth;
             Optional<int32> MaxHealth;

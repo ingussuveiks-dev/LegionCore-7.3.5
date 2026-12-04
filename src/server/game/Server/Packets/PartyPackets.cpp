@@ -147,6 +147,8 @@ WorldPacket const* WorldPackets::Party::PartyMemberStats::Write()
 
 void WorldPackets::Party::PartyMemberStatseUpdate::Initialize(Player* player)
 {
+    MemberState.GUID = player->GetGUID();
+
     uint32 mask = player->GetGroupUpdateFlag();
     if (mask == GROUP_UPDATE_FLAG_NONE)
         return;
@@ -156,7 +158,6 @@ void WorldPackets::Party::PartyMemberStatseUpdate::Initialize(Player* player)
 
     ForEnemy = false;
     FullUpdate = false;
-    MemberState.GUID = player->GetGUID();
 
     if (mask & GROUP_UPDATE_FLAG_STATUS)
     {
@@ -336,7 +337,7 @@ void WorldPackets::Party::PartyMemberStatseUpdate::Initialize(Player* player)
 
             MemberState.PetStats.emplace();
 
-            if (petMask & GROUP_UPDATE_FLAG_PET_GUID) //! @TODO
+            if (petMask & GROUP_UPDATE_FLAG_PET_GUID)
                 MemberState.PetStats->GUID = pet->GetGUID();
 
             if (petMask & GROUP_UPDATE_FLAG_PET_NAME)
@@ -353,6 +354,7 @@ void WorldPackets::Party::PartyMemberStatseUpdate::Initialize(Player* player)
 
             if (petMask & GROUP_UPDATE_FLAG_PET_AURAS)
             {
+                MemberState.PetStats->AuraList.emplace();
                 Unit::VisibleAuraContainer const visibleAuras = pet->GetVisibleAuras();
                 for (AuraApplication const* aurApp : visibleAuras)
                 {
@@ -375,9 +377,14 @@ void WorldPackets::Party::PartyMemberStatseUpdate::Initialize(Player* player)
                         }
                     }
 
-                    MemberState.PetStats->AuraList.push_back(aura);
+                    MemberState.PetStats->AuraList->push_back(std::move(aura));
                 }
             }
+        }
+        else
+        {
+            MemberState.PetStats.emplace();
+            MemberState.PetStats->GUID = ObjectGuid::Empty;
         }
     }
 }
@@ -405,10 +412,36 @@ ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::Party::PartyMemberState c
     data.FlushBits();
 
     if (memberState.PetStats)
-        data << *memberState.PetStats;
+    {
+        // Partial pet updates use a field mask and precede the member GUID.
+        auto const& pet = *memberState.PetStats;
+        data.WriteBit(pet.GUID.has_value());
+        data.WriteBit(pet.Name.has_value());
+        data.WriteBit(pet.ModelId.has_value());
+        data.WriteBit(pet.MaxHealth.has_value());
+        data.WriteBit(pet.CurrentHealth.has_value());
+        data.WriteBit(pet.AuraList.has_value());
+        data.FlushBits();
 
-    if (memberState.GUID)
-        data << *memberState.GUID;
+        if (pet.Name)
+        {
+            data.WriteBits(pet.Name->size(), 8);
+            data.FlushBits();
+            data.WriteString(*pet.Name);
+        }
+        if (pet.GUID)
+            data << *pet.GUID;
+        if (pet.ModelId)
+            data << *pet.ModelId;
+        if (pet.MaxHealth)
+            data << *pet.MaxHealth;
+        if (pet.CurrentHealth)
+            data << *pet.CurrentHealth;
+        if (pet.AuraList)
+            data << *pet.AuraList;
+    }
+
+    data << memberState.GUID;
 
     if (memberState.PartyType[0].has_value() || memberState.PartyType[1].has_value())
         for (auto const& partyType : memberState.PartyType)
@@ -449,9 +482,6 @@ ByteBuffer& operator<<(ByteBuffer& data, WorldPackets::Party::PartyMemberState c
 
     if (memberState.WmoDoodadPlacementID)
         data << *memberState.WmoDoodadPlacementID;
-
-    if (memberState.ZoneID)
-        data << *memberState.ZoneID;
 
     if (memberState.Position)
     {
