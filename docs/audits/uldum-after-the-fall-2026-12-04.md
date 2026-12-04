@@ -1,0 +1,5 @@
+# After the Fall
+
+27624 prasītās četras lodes ir saistītas ar četriem Watcher Head objektiem. Vietējā pasaulē bija tikai ziemeļu Watcher Head. Atjaunoti 205884, 205886 un 205887 sākotnējos novietojumos no vietējiem 5.4.8 datiem. Viena nejauša četru ložu izvēle pirmajā galvā aizstāta ar galvai piederošo lodi. Katrai no četrām galvām ir viena sākotnējā kvesta lode. [Watcher Head avoti](https://warcraft.wiki.gg/wiki/Watcher_Head)
+
+`Test-QuestObjectLootNative.ps1 -UldumAfterTheFall` un `-UldumAfterTheFallHorde` pārbaudīja abu frakciju sākotnējo Harrison Jones piedāvājumu ar 27431 priekšnosacījumu, visus četrus oriģinālos objektus, dzimto slēdzenes 93 atvēršanu ar 6477, katras lodes laupījumu, atkārtota laupījuma pieprasījuma noraidi, atlīdzību un *Do the Honors* pieņemšanu. Divas izolētas migrācijas palaišanas deva vienādu rezultātu. Darba migrācija 51 ir `RELEASED` ar SHA-1 `EC00C00179BAFF45C5D4369BBF4C732B9BE2377E`. Faktiskā vākšana 7.3.5 klientā vēl jāpārbauda. [Izvietošana un tīrīšana](level-80-90-quests-2026-12-03.md)
