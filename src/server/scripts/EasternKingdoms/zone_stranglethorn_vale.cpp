@@ -32,13 +32,16 @@ EndContentData */
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
+#include "Group.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "PathGenerator.h"
 #include "Player.h"
+#include "QuestData.h"
 #include "QuestObjectScope.h"
+#include "SmartAI.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -1290,6 +1293,92 @@ private:
 };
 }
 
+namespace
+{
+constexpr uint32 AllianceHunterRevenge = 29115;
+constexpr uint32 HordeHunterRevenge = 29227;
+constexpr uint64 MautiDecoySpawn = 5234900;
+constexpr uint32 MautiChaseSpell = 96747;
+
+uint32 HunterRevengeFor(Player const& player)
+{
+    return player.GetTeam() == ALLIANCE ? AllianceHunterRevenge : HordeHunterRevenge;
+}
+
+struct npc_stranglethorn_mauti_decoy : public SmartAI
+{
+    explicit npc_stranglethorn_mauti_decoy(Creature* creature) : SmartAI(creature) { }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType type) override
+    {
+        if (IsPlacedDecoy() && !Eligible(attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr))
+        {
+            damage = 0;
+            return;
+        }
+        SmartAI::DamageTaken(attacker, damage, type);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        SmartAI::JustDied(killer);
+        auto player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!IsPlacedDecoy() || !Eligible(player))
+            return;
+
+        CompleteRevenge(*player);
+        if (Group* group = player->GetGroup())
+            for (GroupReference* reference = group->GetFirstMember(); reference; reference = reference->next())
+                if (auto member = reference->getSource(); member && member != player && Eligible(member))
+                    CompleteRevenge(*member);
+    }
+
+private:
+    bool IsPlacedDecoy() const
+    {
+        return me->GetMapId() == 0 && me->GetDBTableGUIDLow() == MautiDecoySpawn;
+    }
+
+    bool Eligible(Player const* player) const
+    {
+        return player && player->IsInWorld() && !player->GetCorpse() && !player->isGameMaster() &&
+            player->InSamePhase(me) && player->IsAtGroupRewardDistance(me) &&
+            player->GetQuestStatus(HunterRevengeFor(*player)) == QUEST_STATUS_INCOMPLETE;
+    }
+
+    void CompleteRevenge(Player& player)
+    {
+        uint32 const quest = HunterRevengeFor(player);
+        // The real decoy death is the original objective-free quest's event.
+        auto info = sQuestDataStore->GetQuestTemplate(quest);
+        if (!info || !info->GetObjectives().empty())
+            return;
+        player.CompleteQuest(quest);
+        if (player.IsAlive() && player.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE)
+            player.CastSpell(&player, MautiChaseSpell, true);
+    }
+};
+
+class spell_stranglethorn_mauti_trail_offer : public SpellScript
+{
+    PrepareSpellScript(spell_stranglethorn_mauti_trail_offer);
+
+    void SelectRecipient(WorldObject*& target)
+    {
+        // The original effects address the caster's master. A self-cast from
+        // the actual quest reward has no master and needs the rewarded player.
+        if (!target)
+            if (auto player = GetCaster()->ToPlayer(); player && player->GetQuestRewardStatus(HunterRevengeFor(*player)))
+                target = player;
+    }
+
+    void Register() override
+    {
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_stranglethorn_mauti_trail_offer::SelectRecipient, EFFECT_ALL, TARGET_UNIT_MASTER);
+    }
+};
+}
+
 void AddSC_stranglethorn_vale()
 {
     new mob_yenniku();
@@ -1302,4 +1391,6 @@ void AddSC_stranglethorn_vale()
     RegisterGameObjectAI(go_lashtail_escape_supply);
     RegisterSpellScript(spell_lashtail_escape_ability);
     new player_lashtail_escape();
+    RegisterCreatureAI(npc_stranglethorn_mauti_decoy);
+    RegisterSpellScript(spell_stranglethorn_mauti_trail_offer);
 }
