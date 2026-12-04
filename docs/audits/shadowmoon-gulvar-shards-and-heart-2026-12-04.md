@@ -1,0 +1,9 @@
+# Gul’var lauskas un Krosnis sirds
+
+Image of Archmage Khadgar 77417 atjaunots pie Gul’var 23877 kartes marķiera. Sākotnējais kvestu pieņēmējs saņem 33066 lauskas un pēc atlīdzības piedāvā 33168. Krosnis sirdi pieņem tas pats aktors. Atjaunoju 33066 atlīdzības priekšnosacījumu 33168. Trīs lauskas un sirds palika sākotnējo Gul’var ienaidnieku laupījuma tabulās ar to izkrišanas iespējamību. [33066 maršruts](https://warcraft.wiki.gg/wiki/Soul_Shards_of_Summoning) [33168 secība](https://warcraft.wiki.gg/wiki/Heart_On_Fire)
+
+`Test-QuestObjectLootNative.ps1 -GulvarSoulShards -FixtureConfig <ceļš>` konstatēja, ka pirms labojuma trūka projekcijas un 33168 priekšnosacījuma. Gala pārbaudē izmantots no kartes iegūtais projekcijas augstums 131,79, īsti spēlētāja un mājdzīvnieka pēdējie triecieni un parastās laupījuma paketes. Hagra bez aktīva kvesta lausku nedeva. Divas lauskas kvestu vēl nepabeidza. Khadgar projekcija pieņēma visas trīs, pēc tam Krosnis sirdi un piedāvāja 33114. Iepriekšējo 33112 atlīdzību pārbaudes rīks ielādēja kā spēlētāja vēsturi. Pārbaudes rīks pārvietoja spēlētāju starp tiešajiem mērķiem un lietoja parasto līķa noņemšanas un atdzimšanas ceļu. Klienta pārvietošanās un kalšanas kvests paliek atsevišķas pārbaudes.
+
+Darba migrācija `2026_12_04_22_gulvar_khadgar_projection.sql` ir `RELEASED` ar SHA-1 `3DF3C548470D7539794EAE208067D0A25DC1B456`. Pirms izlaides migrācija divreiz pārbaudīta izolētajā datubāzē. Kanoniskais starts un izolētā datubāze pabeidza darbu ar kodu 0 bez jaunām avārijām, neizskaidrotiem brīdinājumiem vai `DBErrors.log` ierakstiem.
+
+Mapē `build-extractors/bin/Release/fixed/2026-12-04-gulvar-shards-and-heart/` ir 140 pārbaudīti diagnostikas faili. Arhīva manifesta SHA-256 ir `37F1EAC9143238E11D79BB5CF43D5B6214E32BFBD3BB6BBC0322246235B9959B`. Noņemti četri novecojuši būvējuma faili ar 150 295 661 baitu. Dzēšanas manifesta SHA-256 ir `91BC72E5ED31A1C1D46554524F7A2699BFFAC1A23C0C6C6F7CD2BABD40A95D7E`.
