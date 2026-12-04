@@ -92,7 +92,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DungeonSupplyQuests,[switch]$DynamicQuestReceivers,[switch]$HallsOfReflectionQuest,[switch]$AtieshLegacyQuest,[switch]$BloodPoolDestination,[switch]$WaywardAncestor,[switch]$GarroshArGrunts,[switch]$TasteForEggs,[switch]$TasteForEggsBaseline,[switch]$PandariaGathering,[switch]$PandariaGatheringBaseline,
       [switch]$KotaBlend,[switch]$KotaBlendBaseline,
       [switch]$KotaFairTrade,[switch]$KotaFairTradeBaseline,[switch]$SunsongRanchTutorial,[switch]$ScallionHarvest,[switch]$DailyScallions,[switch]$DraenorIntroVisuals,[switch]$UmbralHallsYrel,
-      [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,
+      [switch]$EstablishFrostwallGarrison,[switch]$KelidanExit,[switch]$TanaanKhadgarBridge,[switch]$PortalPowerFreedomScene,[switch]$DurotanRide,[switch]$ArenaEscape,[switch]$CutEmOut,[switch]$TanaanTankEscort,[switch]$WorldbreakerGunnery,[switch]$BlazeOfGlory,[switch]$TanaanAriok,[switch]$VashjirScouting,[switch]$NethergardeFlags,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -221,6 +221,7 @@ if($WorldbreakerGunnery){++$scopedProbes}
 if($BlazeOfGlory){++$scopedProbes}
 if($TanaanAriok){++$scopedProbes}
 if($VashjirScouting){++$scopedProbes}
+if($NethergardeFlags){++$scopedProbes}
 if($ZorbinShrinker){++$scopedProbes}
 if($LittlePayback){++$scopedProbes}
 if($HoldfastTreasure){++$scopedProbes}
@@ -1133,11 +1134,11 @@ if($PirateAccuracy){
  [IO.File]::WriteAllText("$out/NativePirateAccuracy.inc",$query+' " WHERE ID IN(25515,25516,25532,25533,25542,25543,25561,25562,25585,25586) ORDER BY ID"')
 }
 $draenorProbes = $DraenorIntroVisuals -or $UmbralHallsYrel -or $EstablishFrostwallGarrison -or $KelidanExit -or $TanaanKhadgarBridge -or $PortalPowerFreedomScene -or $DurotanRide -or $ArenaEscape -or $CutEmOut -or $TanaanTankEscort -or $WorldbreakerGunnery -or $BlazeOfGlory -or $TanaanAriok
-if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $VashjirScouting -or $draenorProbes){
+if($MarleyFlight -or $BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $VashjirScouting -or $NethergardeFlags -or $draenorProbes){
  $probeSource = "$PSScriptRoot/MarleyFlightNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
 }
-if($BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $VashjirScouting -or $draenorProbes){
+if($BaeldunRescue -or $Frazzlecraz -or $DustwallowEggs -or $ZorbinShrinker -or $LittlePayback -or $HoldfastTreasure -or $GadgetzanCooking -or $ScourgeEngineer -or $NorthpassCaravan -or $SunsongRanchTutorial -or $ScallionHarvest -or $DailyScallions -or $VashjirScouting -or $NethergardeFlags -or $draenorProbes){
  $probeSource = "$PSScriptRoot/BaeldunRescueNative.cpp"
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
 }
@@ -1212,6 +1213,10 @@ if($TanaanAriok){
 if($VashjirScouting){
  $probeSource = "$PSScriptRoot/NativeVashjirScouting.cpp"
  [IO.File]::WriteAllText("$out/NativeVashjirScouting.inc",$query+' " WHERE ID IN(25752,25754,25963,25965) ORDER BY ID"')
+}
+if($NethergardeFlags){
+ $probeSource = "$PSScriptRoot/NativeNethergardeFlags.cpp"
+ [IO.File]::WriteAllText("$out/NativeNethergardeFlags.inc",$query+' " WHERE ID IN(35486,35492,35750,35751) ORDER BY ID"')
 }
 if($ZorbinShrinker){
  $probeSource = "$PSScriptRoot/ZorbinShrinkerNative.cpp"

@@ -1641,6 +1641,36 @@ struct go_allied_race_city_board : GameObjectAI
         return false;
     }
 };
+
+struct go_nethergarde_claim_flag : GameObjectAI
+{
+    explicit go_nethergarde_claim_flag(GameObject* object) : GameObjectAI(object) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        Player const* player = viewer->ToPlayer();
+        if (!player || go->GetMapId() != 0 || go->GetGoType() != GAMEOBJECT_TYPE_GOOBER)
+            return false;
+
+        constexpr uint32 BeforeTheInvasion = 176111;
+        uint32 const questId = go->GetGOInfo()->goober.questID;
+        if (questId != (player->GetTeam() == ALLIANCE ? 35492 : 35751) ||
+            player->HasAura(BeforeTheInvasion))
+            return false;
+
+        auto const status = player->GetQuestStatus(questId);
+        return status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE;
+    }
+
+    bool GossipUse(Player* player) override
+    {
+        uint32 const questId = go->GetGOInfo()->goober.questID;
+        return !player->IsAlive() || player->IsSpectator() || !player->canSeeOrDetect(go) ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !player->IsWithinLOSInMap(go) ||
+            player->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE ||
+            player->GetQuestObjectiveData(questId, go->GetEntry());
+    }
+};
 }
 
 void AddSC_go_scripts()
@@ -1694,4 +1724,5 @@ void AddSC_go_scripts()
     RegisterGameObjectAI(go_pirate_day_music);
     RegisterGameObjectAI(go_single_quest_supply_chest);
     RegisterGameObjectAI(go_allied_race_city_board);
+    RegisterGameObjectAI(go_nethergarde_claim_flag);
 }
