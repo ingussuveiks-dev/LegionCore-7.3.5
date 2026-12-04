@@ -170,6 +170,7 @@ void AddSC_the_barrens();
 void AddSC_thousand_needles();
 void AddSC_thunder_bluff();
 void AddSC_ungoro_crater();
+void AddSC_zone_uldum();
 void AddSC_winterspring();
 
 void AddKalimdorScripts()
@@ -346,5 +347,6 @@ void AddKalimdorScripts()
     AddSC_thousand_needles();
     AddSC_thunder_bluff();
     AddSC_ungoro_crater();
+    AddSC_zone_uldum();
     AddSC_winterspring();
 }
