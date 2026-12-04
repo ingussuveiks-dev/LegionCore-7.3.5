@@ -1,0 +1,267 @@
+#include "Creature.h"
+#include "CreatureTextMgr.h"
+#include "Map.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
+#include "ObjectAccessor.h"
+#include "ObjectMgr.h"
+#include "Player.h"
+#include "QuestObjectScope.h"
+#include "ScriptMgr.h"
+#include "ScriptedCreature.h"
+#include "SpellScript.h"
+#include "TemporarySummon.h"
+#include "Vehicle.h"
+
+namespace
+{
+constexpr uint32 EasternKingdoms = 0, TwilightShores = 28832, DockPlane = 50262, Seaplane = 50266, Pilot = 50286;
+constexpr uint32 TakeOff = 93320, HarborPhase = 93310, FlyToHighbank = 93390, FlightProperties = 161;
+constexpr uint64 DockPlaneSpawn = 910935;
+constexpr int32 RiderLogout = 1;
+constexpr int8 PassengerSeat = 0, PilotSeat = 1;
+Position const Wharf{-8543.59f, 1268.99f, 4.62654f, 5.32325f};
+Position const Launch{-8546.81f, 1273.95f, -0.13f, 0.731991f};
+Position const Accelerate{-8483.0f, 1388.0f, 29.0f, 1.10f};
+Position const Departure{-8390.0f, 1600.0f, 91.0f, 1.11f};
+
+bool HasActiveCrossing(Player& player)
+{
+    return player.IsAlive() && player.CanContact() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+        player.GetMapId() == EasternKingdoms && player.GetTeam() == ALLIANCE &&
+        player.GetQuestStatus(TwilightShores) == QUEST_STATUS_COMPLETE && player.FindQuestSlot(TwilightShores) < MAX_QUEST_LOG_SIZE;
+}
+
+TempSummon* MakeSeaplane(Player& passenger)
+{
+    auto properties = sSummonPropertiesStore.LookupEntry(FlightProperties);
+    if (!properties)
+        return nullptr;
+    Map* map = passenger.GetMap();
+    auto plane = std::make_unique<TempSummon>(properties, &passenger, false);
+    if (!plane->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, passenger.GetPhaseMask(), Seaplane, 0,
+            passenger.GetTeam(), Launch.GetPositionX(), Launch.GetPositionY(), Launch.GetPositionZ(), Launch.GetOrientation()) || !plane->GetVehicleKit())
+        return nullptr;
+
+    plane->SetHomePosition(Launch);
+    plane->SetPhaseId(passenger.GetPhases(), false);
+    plane->AddPlayerInPersonnalVisibilityList(passenger.GetGUID());
+    passenger.BindQuestObject(TwilightShores, plane.get());
+    if (!plane->HasQuestObjectScope())
+        return nullptr;
+    plane->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, TakeOff);
+    plane->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+    plane->setFaction(passenger.getFaction());
+    plane->SetReactState(REACT_PASSIVE);
+    plane->SetDisableGravity(true);
+    plane->SetCanFly(true);
+    plane->setActive(true);
+    plane->InitStats(90000);
+    plane->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+    if (!map->AddToMap(static_cast<Creature*>(plane.get())))
+        return nullptr;
+    auto summoned = plane.release();
+    summoned->InitSummon();
+    return summoned;
+}
+
+struct npc_twilight_shores_seaplane : ScriptedAI
+{
+    explicit npc_twilight_shores_seaplane(Creature* creature) : ScriptedAI(creature) { }
+
+    void PassengerBoarded(Unit* occupant, int8 seat, bool apply) override
+    {
+        auto plane = me->ToTempSummon();
+        auto passenger = occupant ? occupant->ToPlayer() : nullptr;
+        if (plane && passenger && seat == PassengerSeat && passenger->GetGUID() == plane->GetSummonerGUID() && !apply && !_finished)
+            Finish(passenger, false);
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == RiderLogout && !_finished)
+            if (auto passenger = GetPassenger())
+                Finish(passenger, false);
+    }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        if (_finished)
+            return;
+        if (_remaining <= diff)
+        {
+            Finish(GetPassenger(), false);
+            return;
+        }
+        _remaining -= diff;
+
+        Player* passenger = GetPassenger();
+        Vehicle* vehicle = me->GetVehicleKit();
+        Unit* occupant = vehicle ? vehicle->GetPassenger(PilotSeat) : nullptr;
+        Creature* pilot = occupant ? occupant->ToCreature() : nullptr;
+        auto scope = me->GetQuestObjectScope().lock();
+        if (!passenger || !HasActiveCrossing(*passenger) || !scope || me->IsQuestObjectExpired() ||
+            !pilot || pilot->GetEntry() != Pilot || !pilot->IsAlive() || pilot->GetQuestObjectScope().lock() != scope)
+        {
+            if (_leg != 0 || _remaining < 81000)
+                Finish(passenger, false);
+            return;
+        }
+
+        if (_leg == 0)
+        {
+            sCreatureTextMgr->SendChat(pilot, 0, passenger->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+            Movement::PointsArray path{{Launch.GetPositionX(), Launch.GetPositionY(), Launch.GetPositionZ()},
+                {-8529.0f, 1293.0f, 4.0f}, {-8510.0f, 1331.0f, 10.0f},
+                {Accelerate.GetPositionX(), Accelerate.GetPositionY(), Accelerate.GetPositionZ()}};
+            Fly(path, 19.0f);
+            ++_leg;
+            return;
+        }
+        if (_leg == 1 && !_spokeAtLiftOff && me->GetExactDist(&Launch) > 35.0f)
+        {
+            _spokeAtLiftOff = true;
+            sCreatureTextMgr->SendChat(pilot, 1, passenger->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+        }
+        if (!me->movespline->Finalized())
+            return;
+
+        Position const& terminal = _leg == 1 ? Accelerate : Departure;
+        if (me->GetExactDist(&terminal) > 2.0f)
+        {
+            Finish(passenger, false);
+            return;
+        }
+        if (_leg == 1)
+        {
+            sCreatureTextMgr->SendChat(pilot, 2, passenger->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+            Movement::PointsArray path{{Accelerate.GetPositionX(), Accelerate.GetPositionY(), Accelerate.GetPositionZ()},
+                {-8441.0f, 1471.0f, 58.0f}, {Departure.GetPositionX(), Departure.GetPositionY(), Departure.GetPositionZ()}};
+            Fly(path, 40.0f);
+            ++_leg;
+            return;
+        }
+
+        sCreatureTextMgr->SendChat(pilot, 3, passenger->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+        Finish(passenger, true);
+    }
+
+private:
+    Player* GetPassenger() const
+    {
+        Vehicle* vehicle = me->GetVehicleKit();
+        Unit* rider = vehicle ? vehicle->GetPassenger(PassengerSeat) : nullptr;
+        auto plane = me->ToTempSummon();
+        return plane && rider && rider->GetGUID() == plane->GetSummonerGUID() ? rider->ToPlayer() : nullptr;
+    }
+
+    void Fly(Movement::PointsArray const& path, float velocity)
+    {
+        Movement::MoveSplineInit flight(*me);
+        flight.MovebyPath(path);
+        flight.SetFly();
+        flight.SetVelocity(velocity);
+        flight.Launch();
+    }
+
+    void Finish(Player* passenger, bool arrived)
+    {
+        _finished = true;
+        if (!passenger)
+            if (auto plane = me->ToTempSummon())
+                passenger = ObjectAccessor::GetPlayer(*me, plane->GetSummonerGUID());
+        if (passenger)
+        {
+            bool const onFlight = passenger->GetVehicleBase() == me;
+            if (onFlight)
+                passenger->ExitVehicle();
+            passenger->RemoveAurasDueToSpell(HarborPhase);
+            if (arrived && HasActiveCrossing(*passenger))
+            {
+                if (passenger->CastSpell(passenger, FlyToHighbank, true) != SPELL_CAST_OK || !passenger->HasPendingTeleport())
+                    passenger->NearTeleportTo(Wharf, false, true);
+            }
+            else if ((onFlight || _leg != 0) && !passenger->HasPendingTeleport() && passenger->GetMap() == me->GetMap() &&
+                passenger->IsWithinDistInMap(me, 42.0f))
+                passenger->NearTeleportTo(Wharf, false, true);
+        }
+        me->DespawnOrUnsummon();
+    }
+
+    uint32 _remaining = 90000;
+    uint8 _leg = 0;
+    bool _spokeAtLiftOff = false;
+    bool _finished = false;
+};
+
+class spell_twilight_shores_launch : public SpellScript
+{
+    PrepareSpellScript(spell_twilight_shores_launch);
+
+    SpellCastResult CheckLaunch()
+    {
+        auto passenger = GetCaster()->ToPlayer();
+        if (!passenger || !HasActiveCrossing(*passenger) || passenger->GetVehicle() || passenger->IsFlying() || passenger->isInFlight())
+            return SPELL_FAILED_BAD_TARGETS;
+        auto dockPlane = passenger->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(EasternKingdoms, DockPlane, DockPlaneSpawn));
+        if (!dockPlane || !dockPlane->IsAlive() || !passenger->canSeeOrDetect(dockPlane) ||
+            !passenger->IsWithinDistInMap(dockPlane, INTERACTION_DISTANCE) || !passenger->IsWithinLOSInMap(dockPlane))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        for (auto const& guid : *passenger->GetSummonList(Seaplane))
+            if (auto plane = passenger->GetMap()->GetCreature(guid); plane && !plane->IsDespawn() && !plane->IsQuestObjectExpired())
+                return SPELL_FAILED_NOT_READY;
+        return SPELL_CAST_OK;
+    }
+
+    void Board(SpellEffIndex effect)
+    {
+        PreventHitDefaultEffect(effect);
+        if (CheckLaunch() != SPELL_CAST_OK)
+            return;
+        auto player = GetCaster()->ToPlayer();
+        if (auto plane = MakeSeaplane(*player))
+        {
+            _published = true;
+            player->CastCustomSpell(VEHICLE_SPELL_RIDE_HARDCODED, SPELLVALUE_BASE_POINT0, PassengerSeat + 1, plane, true);
+        }
+    }
+
+    void PhasePassenger(SpellEffIndex effect)
+    {
+        if (!_published)
+            PreventHitDefaultEffect(effect);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_twilight_shores_launch::CheckLaunch);
+        OnEffectHit += SpellEffectFn(spell_twilight_shores_launch::Board, EFFECT_0, SPELL_EFFECT_SUMMON);
+        OnEffectHit += SpellEffectFn(spell_twilight_shores_launch::PhasePassenger, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL_2);
+    }
+
+    bool _published = false;
+};
+
+class twilight_shores_logout : public PlayerScript
+{
+public:
+    twilight_shores_logout() : PlayerScript("twilight_shores_logout") { }
+
+    void OnBeforeLogout(Player* passenger) override
+    {
+        Unit* base = passenger->GetVehicleBase();
+        auto plane = base ? base->ToTempSummon() : nullptr;
+        if (plane && plane->GetEntry() == Seaplane && plane->GetSummonerGUID() == passenger->GetGUID() &&
+            plane->HasQuestObjectScope() && plane->AI())
+            plane->AI()->DoAction(RiderLogout);
+    }
+};
+}
+
+void AddSC_twilight_shores()
+{
+    RegisterCreatureAI(npc_twilight_shores_seaplane);
+    RegisterSpellScript(spell_twilight_shores_launch);
+    new twilight_shores_logout();
+}
