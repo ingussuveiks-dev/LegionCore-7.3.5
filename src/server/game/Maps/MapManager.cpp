@@ -37,6 +37,10 @@
 #include "World.h"
 #include "WorldPacket.h"
 
+#include <atomic>
+#include <memory>
+#include <mutex>
+
 MapManager::MapManager(): _nextInstanceId(0), _mapInfoCounter(0), _scheduledScripts(0)
 {
     _mapCount = sMapStore.GetNumRows() + 1;
@@ -56,7 +60,7 @@ void MapManager::Initialize()
 void MapManager::InitializeVisibilityDistanceInfo()
 {
     for (uint16 i = 0; i < _mapCount; ++i)
-        if (Map* map = i_maps[i])
+        if (Map* map = FindBaseMap(i))
             map->InitVisibilityDistance();
 }
 
@@ -66,29 +70,38 @@ MapManager* MapManager::instance()
     return &instance;
 }
 
+Map* MapManager::FindBaseMap(uint32 mapId) const
+{
+    return std::atomic_ref<Map* const>(i_maps[mapId]).load(std::memory_order_acquire);
+}
+
 Map* MapManager::CreateBaseMap(uint32 id)
 {
-    Map* map = FindBaseMap(id);
+    if (Map* map = FindBaseMap(id))
+        return map;
 
-    if (map == nullptr)
+    // A cold map can receive transfers from several source map threads.
+    // Publish one base map and update thread before selecting its instances.
+    static std::vector<std::once_flag> creationFlags(_mapCount);
+    std::call_once(creationFlags[id], [this, id]
     {
         MapEntry const* entry = sMapStore.LookupEntry(id);
         ASSERT(entry);
 
+        std::unique_ptr<Map> map;
         if (entry->Instanceable() || entry->CanCreatedZone())
-            map = new MapInstanced(id, i_gridCleanUpDelay);
+            map = std::make_unique<MapInstanced>(id, i_gridCleanUpDelay);
         else
         {
-            map = new Map(id, i_gridCleanUpDelay, 0, DIFFICULTY_NONE);
+            map = std::make_unique<Map>(id, i_gridCleanUpDelay, 0, DIFFICULTY_NONE);
             map->LoadRespawnTimes();
         }
 
-        i_maps[id] = map;
-        _mapThreads[id] = new std::thread(&Map::UpdateLoop, map, id);
-    }
+        _mapThreads[id] = new std::thread(&Map::UpdateLoop, map.get(), id);
+        std::atomic_ref<Map*>(i_maps[id]).store(map.release(), std::memory_order_release);
+    });
 
-    ASSERT(map);
-    return map;
+    return FindBaseMap(id);
 }
 
 Map* MapManager::FindBaseNonInstanceMap(uint32 mapId) const
@@ -372,7 +385,7 @@ void MapManager::SetMapUpdateInterval(uint32 t)
 
     for (uint16 i = 0; i < _mapCount; ++i)
     {
-        if (Map* map = i_maps[i])
+        if (Map* map = FindBaseMap(i))
             map->SetMapUpdateInterval();
     }
 }
@@ -381,7 +394,7 @@ void MapManager::UnloadAll()
 {
     // Map update threads must finish before instance saves or maps are freed.
     for (uint16 i = 0; i < _mapCount; ++i)
-        if (Map* map = i_maps[i])
+        if (Map* map = FindBaseMap(i))
             map->SetMapStop();
 
     for (auto*& thread : _mapThreads)
@@ -395,7 +408,7 @@ void MapManager::UnloadAll()
     }
 
     for (uint16 i = 0; i < _mapCount; ++i)
-        if (Map* map = i_maps[i])
+        if (Map* map = FindBaseMap(i))
             if (map->CanCreatedZone())
                 static_cast<MapInstanced*>(map)->StopInstance();
 
@@ -403,9 +416,8 @@ void MapManager::UnloadAll()
 
     for (uint16 i = 0; i < _mapCount; ++i)
     {
-        if (Map* map = i_maps[i])
+        if (Map* map = std::atomic_ref<Map*>(i_maps[i]).exchange(nullptr, std::memory_order_acq_rel))
         {
-            i_maps[i] = nullptr;
             map->UnloadAll();
             delete map;
         }
@@ -420,7 +432,7 @@ uint32 MapManager::GetNumInstances()
     uint32 ret = 0;
     for (uint16 i = 0; i < _mapCount; ++i)
     {
-        if (Map* map = i_maps[i])
+        if (Map* map = FindBaseMap(i))
         {
             if (!map->Instanceable())
                 continue;
@@ -439,7 +451,7 @@ uint32 MapManager::GetNumPlayersInInstances()
     uint32 ret = 0;
     for (uint16 i = 0; i < _mapCount; ++i)
     {
-        if (Map* map = i_maps[i])
+        if (Map* map = FindBaseMap(i))
         {
             if (!map->Instanceable())
                 continue;
@@ -479,7 +491,7 @@ void MapManager::FindSessionInAllMaps(uint32 accId, ChatHandler* handler)
 
     for (uint16 i = 0; i < _mapCount; ++i)
     {
-        if (Map* map = i_maps[i])
+        if (Map* map = FindBaseMap(i))
         {
             if (!map->Instanceable())
             {
@@ -529,7 +541,7 @@ void MapManager::LogInfoAllMaps()
 
     for (uint16 i = 0; i < _mapCount; ++i)
     {
-        if (Map* map = i_maps[i])
+        if (Map* map = FindBaseMap(i))
         {
             uint32 worldObjectCount = map->GetWorldObjectCount();
             if (!map->Instanceable())

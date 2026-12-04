@@ -83,7 +83,7 @@ class TC_GAME_API MapManager
         void LogInfoAllMaps();
         void SetUnloadGarrison(uint32 lowGuid);
 
-        Map* FindBaseMap(uint32 mapId) const { return i_maps[mapId]; }
+        Map* FindBaseMap(uint32 mapId) const;
         std::vector<std::thread*> _mapThreads;
         uint16 _mapCount;
 
