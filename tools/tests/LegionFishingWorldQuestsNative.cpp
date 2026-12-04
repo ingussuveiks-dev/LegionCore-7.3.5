@@ -1,0 +1,169 @@
+#define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
+#include "BaeldunRescueNative.cpp"
+#include "WorldStateMgr.h"
+
+struct FishingUpdateTag
+{
+    using Type = WorldQuestUpdate const* (QuestDataStoreMgr::*)(uint32, uint32, uint32);
+    friend Type Access(FishingUpdateTag);
+};
+template struct FixtureAccess<FishingUpdateTag, &QuestDataStoreMgr::GetWorldQuestUpdate>;
+
+struct FishingGenerateTag
+{
+    using Type = WorldQuest const* (QuestDataStoreMgr::*)(WorldQuestUpdate const*, WorldQuestTemplate const*);
+    friend Type Access(FishingGenerateTag);
+};
+template struct FixtureAccess<FishingGenerateTag, &QuestDataStoreMgr::GenerateWorldQuest>;
+
+namespace
+{
+constexpr uint32 MapId = 1220;
+struct FishingRoute { uint32 QuestId, Item, Pool, Spawn, Area, Phase, OldLoot; };
+constexpr FishingRoute Routes[] = {
+    {41243, 134399, 254054, 25179013, 7731, 5971, 64266},
+    {41270, 134568, 247584, 25179046, 7617, 6321, 65095},
+    {41609, 134399, 247489, 25179016, 7729, 5972, 64266},
+    {41610, 134565, 254057, 25179003, 7352, 5486, 65095},
+    {41611, 134565, 247581, 25179000, 7334, 5485, 65095},
+    {41612, 134568, 254059, 25179047, 7668, 6322, 65095},
+    {41613, 134568, 254060, 25179048, 8332, 6323, 64266}
+};
+
+void LoadFishingRoutes(bool baseline)
+{
+    LoadBarrensQuests(
+#include "LegionFishingWorldQuests.inc"
+        , std::size(Routes));
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(25179013,25179046,25179016,25179003,25179000,25179047,25179048)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(254054,247584,247489,254057,247581,254059,254060)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(254054,247584,247489,254057,247581,254059,254060,64266,65095)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7503 AND entry IN(401,402)) OR (zoneId=7334 AND entry IN(402,403)) OR (zoneId=7558 AND entry IN(403,404,405))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=23 AND ConditionTypeOrReference=9 AND ConditionValue1 IN(41243,41270,41609,41610,41611,41612,41613)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update "
+        "WHERE QuestID IN(41243,41270,41609,41610,41611,41612,41613)");
+    if (baseline)
+    {
+        WorldDatabase.DirectExecute("UPDATE world_quest_update SET AreaID=''");
+        WorldDatabase.DirectExecute("UPDATE gameobject_template SET Data1=IF(entry IN(254054,247489,254060),64266,65095)");
+        WorldDatabase.DirectExecute("UPDATE gameobject_loot_template SET QuestRequired=0 WHERE Item IN(134399,134565,134568)");
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_fishing_rotation LIKE world_quest");
+    CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest LIKE native_fishing_rotation");
+    CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    sObjectMgr->LoadTrinityStrings();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 25181000);
+    sObjectMgr->LoadGameobjects();
+    (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
+    sObjectMgr->LoadPhaseDefinitions();
+    sConditionMgr->LoadConditions();
+    sQuestDataStore->LoadWorldQuestTemplates();
+    Require(sQuestDataStore->GetWorldQuestMap()->empty(), "Fixture loaded persisted fishing rotations");
+    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{MapId,{}}});
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{MapId,{}}});
+}
+
+bool CatchFish(LootPlayer& player, GameObject& pool, uint32 fish)
+{
+    pool.Update(1000);
+    pool.Use(&player);
+    Loot* loot = pool.IsPersonal() ? player.GetPersonalLoot(pool.GetGUID()) : &pool.loot;
+    Require(loot, "Native fishing hole did not publish loot state");
+    WorldPackets::Loot::LootResponse response;
+    loot->BuildLootResponse(response, &player, ALL_PERMISSION);
+    bool caught = false;
+    for (auto const& item : response.Items)
+    {
+        WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+        take.Loot.push_back({loot->GetGUID(), item.LootListID});
+        player.GetSession()->HandleAutostoreLootItemOpcode(take);
+        caught |= item.Loot.ItemID == fish;
+    }
+    WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+    close.Unit = pool.GetGUID();
+    player.GetSession()->HandleLootRelease(close);
+    return caught;
+}
+
+void CheckFishingRoutes()
+{
+    bool const baseline = sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Baseline", false);
+    LoadFishingRoutes(baseline);
+    for (FishingRoute const& route : Routes)
+    {
+        std::cout << "Fishing world quest " << route.QuestId << " in area " << route.Area << std::endl;
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(route.QuestId);
+        auto task = sQuestV2CliTaskStore.LookupEntry(route.QuestId);
+        auto data = sObjectMgr->GetGOData(route.Spawn);
+        auto object = sObjectMgr->GetGameObjectTemplate(route.Pool);
+        Require(quest && quest->IsWorld() && task && task->FiltMinSkillID == SKILL_FISHING && task->FiltMinSkillValue == 75 && data && object &&
+            object->type == GAMEOBJECT_TYPE_FISHINGHOLE && object->GetLootId() == (baseline ? route.OldLoot : route.Pool),
+            "Native fishing quest or original fishing-hole data differs");
+        Require(LootTemplates_Gameobject.GetLootFor(route.Pool) && !LootTemplates_Gameobject.GetLootFor(route.OldLoot),
+            "The objective fish template or original empty reference differs");
+        auto registration = (sQuestDataStore->*Access(FishingUpdateTag{}))(route.QuestId, quest->QuestInfoID, 0);
+        Require(registration && registration->Timer == 43200 && !registration->EventID &&
+            registration->AreaIDs == (baseline ? std::vector<uint32>{} : std::vector<uint32>{route.Area}),
+            "Native fishing rotation or area differs");
+        auto rotation = (sQuestDataStore->*Access(FishingGenerateTag{}))(registration, registration->worldQuest);
+        Require(rotation && rotation->ResetTime > GameTime::GetGameTime(), "Fishing quest did not rotate in");
+        for (uint8 race : {RACE_HUMAN, RACE_ORC})
+        {
+            Map map(MapId, route.QuestId * 10 + race, 0, DIFFICULTY_NONE);
+            map.LoadGrid(data->posX, data->posY);
+            auto pool = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, route.Pool, route.Spawn));
+            Require(pool && pool->isSpawned(), "The original fishing hole did not load");
+            LootPlayer player(KeepSession(map, "Legion fisher"), map, route.QuestId * 10 + race, pool->GetPosition());
+            PrepareVisitor(player, race);
+            player.SetLevel(110);
+            player.GetPhaseMgr().NotifyStoresReloaded();
+            uint32 zone, area;
+            player.GetZoneAndAreaId(zone, area);
+            Require(zone == quest->QuestSortID && area == route.Area && !player.InSamePhase(pool),
+                "Original terrain or inactive fishing phase differs");
+            uint32 const unlockBit = sDB2Manager.GetQuestUniqueBitFlag(41694);
+            Require(unlockBit && !sConditionMgr->IsPlayerMeetingCondition(&player, task->ConditionID), "Missing native unlock gate");
+            player.SetRewardedQuest(41694);
+            player.SetQuestCompletedBit(unlockBit, true);
+            player.RefreshWorldQuestAreaTasks();
+            Require(player.FindQuestSlot(route.QuestId) == MAX_QUEST_LOG_SIZE, "The fishing task admitted an unskilled visitor");
+            player.SetSkill(SKILL_FISHING, 1, 75, 800);
+            player.RefreshWorldQuestAreaTasks();
+            Advance(player, 500);
+            if (baseline)
+            {
+                Require(player.FindQuestSlot(route.QuestId) == MAX_QUEST_LOG_SIZE && !player.InSamePhase(pool),
+                    "Original broken rotation activated its fishing task or phase");
+                continue;
+            }
+            Require(player.FindQuestSlot(route.QuestId) < MAX_QUEST_LOG_SIZE && player.HasPhaseId(route.Phase) && player.InSamePhase(pool),
+                "The rotating fishing task did not activate its original pool phase");
+            uint32 catches = 0;
+            while (!player.WorldQuestCompleted(route.QuestId) && catches < 10)
+            {
+                // Repeated visits to an available pool exercise each catch through native fishing-hole loot.
+                pool->SetLootState(GO_READY);
+                Require(CatchFish(player, *pool, route.Item), "The original fishing hole did not award its objective fish");
+                ++catches;
+            }
+            Advance(player, 500);
+            Require(catches >= 4 && player.WorldQuestCompleted(route.QuestId) && !player.CanRewardWorldQuest(quest) &&
+                !player.HasPhaseId(route.Phase), "Full catches did not consume the objective and exit the pool phase exactly once");
+        }
+        const_cast<WorldQuest*>(rotation)->ResetTime = GameTime::GetGameTime();
+    }
+    std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: all seven rotations had neither a start area nor linked pool loot\n" :
+        "PASS seven Legion fishing world quests activate their own pools and reward actual catches for both factions\n");
+}
+}
+
+int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckFishingRoutes, false); }

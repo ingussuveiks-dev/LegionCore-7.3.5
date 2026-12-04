@@ -1,0 +1,24 @@
+# Legion zvejas pasaules uzdevumi
+
+Septiņiem zvejas uzdevumiem rotācijas rindās trūka sākšanas apgabala. To sākotnējiem lielajiem zivju bariem bija kvesta loma rindas, bet `FishingHole.chestLoot` norādīja uz tukšām laupījuma veidnēm. Vietējie 7.3.5 kartes dati, darbatabulu izvietojumi, kvesta kartes punkti un fāžu nosacījumi sakrita tālāk norādītajās vietās.
+
+| Kvests | Apgabals | Zivju bars | Kvesta fāze |
+| --- | --- | --- | --- |
+| 41243 | 7731 | 254054 | 5971 |
+| 41270 | 7617 | 247584 | 6321 |
+| 41609 | 7729 | 247489 | 5972 |
+| 41610 | 7352 | 254057 | 5486 |
+| 41611 | 7334 | 247581 | 5485 |
+| 41612 | 7668 | 254059 | 6322 |
+| 41613 | 8332 | 254060 | 6323 |
+
+Migrācija sasaista sākotnējo rotāciju ar īsto apgabalu un katru zivju baru ar tā jau esošo lomu. Kvesta zivs pieejama spēlētājam, kam tā vajadzīga aktīvā uzdevumā. Saglabāti zvejas prasmju un 41694 piekļuves nosacījumi, esošie zivju baru izvietojumi un fāzes, loma daudzumi un 12 stundu rotācijas ilgums.
+
+## Servera un izvietošanas pārbaudes
+
+- Izolētajā datubāzē migrācija piemērota divreiz. `Test-QuestObjectLootNative.ps1 -LegionFishingWorldQuests` abu frakciju spēlētājiem pārbaudīja visus septiņus uzdevumus pie īstajiem zivju bariem. Pārbaudīta sākšana pēc piekļuves un zvejas prasmes 75, īstā kvesta fāze, atkārtoti lomi no zivju bara, atlīdzība pēc desmit zivju savākšanas un fāzes noņemšana. Pārbaude atjaunoja zivju bara gatavības stāvokli starp lomiem, lai aptvertu atkārtotu laupījuma saņemšanu. Kontrolmēģinājums ar sākotnējiem datiem atkārtoja trūkstošo kvesta sākumu un tukšās laupījuma atsauces. Abos gala mēģinājumos stderr bija tukšs un nebija jaunu servera kļūdu vai avāriju.
+- Darba MySQL reģistrēja `2026_12_05_03_legion_fishing_world_quests.sql` kā `RELEASED` ar SHA-1 `614DF3E265FE418DBF6854201F3B6423DCB27EA5`. Pēc ielādes pārbaudīti visi septiņi apgabali un zivju baru laupījuma identifikatori. Darba `worldserver` ar PID 19236 sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, kļūdām, brīdinājumiem vai `DBErrors.log` ierakstiem. Testa MariaDB ar PID 4128 korekti aizvērās ar kodu 0.
+
+Arhīvā `fixed/2026-12-05-profession-fishing/` saglabāti 137 diagnostikas faili. Arhīva manifesta SHA-256 ir `FC21CA5F5F1B3D48E479449BB2AA767B1850195E8E11B9BE82EED3C7226D692E`. Izdzēsti četri būves faili ar 150 637 633 baitiem. Dzēšanas manifesta SHA-256 ir `7BB2347DEBEE39DDC9FD8F2A8CB140807AEFDFC4871F4F506A149EABF3917992`. Pēc tīrīšanas darba izpildfaili un konfigurācija sakrita un avāriju mape bija tukša.
+
+Vēl jāpārbauda zivju baru redzamība, makšķeres un pludiņa lietošana, zivju bara dabiskā atjaunošanās un kartes attēlojums klientā. Stormheim Stormray uzdevumam 41275 darba datos ir atrodams zivju bara paraugs 247587, bet nav tā izvietojuma. Tā sākums un abi atlikušie ādu ieguves uzdevumi ir atsevišķi pārbaudāmi gadījumi.
