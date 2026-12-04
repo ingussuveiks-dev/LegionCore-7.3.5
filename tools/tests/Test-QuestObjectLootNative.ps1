@@ -1444,7 +1444,7 @@ if($TanithriaTailoring){
 }
 if($LegionProfessionWorkOrders){
  $probeSource = "$PSScriptRoot/LegionProfessionWorkOrdersNative.cpp"
- [IO.File]::WriteAllText("$out/LegionProfessionWorkOrders.inc",$query+' " WHERE ID IN(41287,41292,41297,41316,41317,41338,41344,41642,41658,41666,41670,41675,41676,41678) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/LegionProfessionWorkOrders.inc",$query+' " WHERE ID IN(41287,41292,41297,41316,41317,41338,41344,41642,41658,41666,41669,41670,41675,41676,41678) ORDER BY ID"')
 }
 if($LegionFishingWorldQuests){
  $probeSource = "$PSScriptRoot/LegionFishingWorldQuestsNative.cpp"
