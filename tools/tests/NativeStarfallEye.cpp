@@ -2,7 +2,7 @@
 #include "BaeldunRescueNative.cpp"
 #include "DisableMgr.h"
 #include "GameObjectPackets.h"
-#include "ScenePackets.h"
+#include "MovementPackets.h"
 #include "TemporarySummon.h"
 
 void AddSC_wod_shadowmoon_valley();
@@ -11,7 +11,7 @@ template struct FixtureAccess<StarfallScenes, &Player::m_sceneInstanceID>;
 
 namespace
 {
-constexpr uint32 Breadcrumb = 33359, Capture = 33062, Stones = 33115;
+constexpr uint32 Breadcrumb = 33359, Capture = 33062, Stones = 33115, Portents = 33112;
 constexpr uint32 Eye = 72783, CaptureActor = 72806, Outpost = 77184;
 
 void LoadStarfall()
@@ -19,11 +19,13 @@ void LoadStarfall()
     DisableMgr::LoadDisables();
     LoadBarrensQuests(
 #include "NativeStarfallEye.inc"
-        , 3);
+        , 4);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(308102,351746,400829)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33359,33062,33115)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33359,33062,33115)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33359,33062,33115,33112)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33359,33062,33115,33112)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(118296,118316,118354)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(222690,227271,227272)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=13 AND SourceEntry=148719");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(501,502)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(501,502)");
@@ -40,9 +42,13 @@ void LoadStarfall()
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadEquipmentTemplates();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400830);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 118355);
     sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameObjectTemplate();
+    sObjectMgr->LoadGameobjects();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    sQuestDataStore->LoadGameObjectForQuests();
     if (!sConfigMgr->GetBoolDefault("NativeStarfallEye.Baseline", false))
         sConditionMgr->LoadConditions();
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{1116,{}},{1158,{}}});
@@ -57,6 +63,70 @@ Creature& Actor(Map& map, uint32 entry, uint64 guid)
     auto actor = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(map.GetId(), entry, guid));
     Require(actor && actor->IsAlive(), "The Starfall actor failed to load");
     return *actor;
+}
+
+void CheckStones(LootPlayer& player, Map& valley, Creature& khadgar)
+{
+    bool const baseline = sConfigMgr->GetBoolDefault("NativeStarfallEye.StonesBaseline", false);
+    Accept(player, khadgar, Portents);
+    Require(player.GetQuestStatus(Portents) == QUEST_STATUS_NONE, "Ominous Portents skipped the stones");
+    for (auto const& [entry, guid, opening] : std::array<std::tuple<uint32, uint64, uint32>, 3>{{
+            {227272, 118354, 3365}, {222690, 118316, 3365}, {227271, 118296, 8386}}})
+    {
+        auto spawn = sObjectMgr->GetGOData(guid);
+        Require(spawn && spawn->id == entry, "The original Shrouding Stone placement is missing");
+        valley.LoadGrid(spawn->posX, spawn->posY);
+        auto stone = valley.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(valley.GetId(), entry, guid));
+        Require(stone && stone->isSpawned() && stone->GetGOInfo()->goober.questID == Stones, "The shrouding stone failed to load");
+        if (!baseline)
+        {
+            WorldPackets::GameObject::GameObjectUse distantUse{WorldPacket(CMSG_GAME_OBJ_USE)};
+            distantUse.Guid = stone->GetGUID();
+            player.GetSession()->HandleGameObjectUse(distantUse);
+            Require(!player.GetQuestObjectiveData(Stones, entry), "A distant native gameobject packet granted credit");
+        }
+        player.CastSpell(stone, opening, false);
+        Tick(player, 4000);
+        if (baseline)
+        {
+            Require(player.GetQuestObjectiveData(Stones, entry) == 1, "The original distant use did not reproduce");
+            std::cout << "EXPECTED COUNTERFACTUAL: the original lock use credited a stone from outside interaction range\n";
+            return;
+        }
+        Require(!player.GetQuestObjectiveData(Stones, entry), "A distant shrouding stone granted credit");
+        Move(player, stone->GetPosition());
+        stone->Update(5000);
+        player.SetPhaseMask(2, false);
+        player.CastSpell(stone, opening, false);
+        Tick(player, 4000);
+        Require(!player.GetQuestObjectiveData(Stones, entry), "A stone outside the player's phase granted credit");
+        player.SetPhaseMask(1, false);
+        auto const result = player.CastSpell(stone, opening, false);
+        Tick(player, 4000);
+        if (player.GetQuestObjectiveData(Stones, entry) != 1)
+            std::cerr << "Stone=" << entry << " opening=" << opening << " result=" << result
+                      << " LOS=" << player.IsWithinLOSInMap(stone) << " state=" << stone->GetGoState() << '\n';
+        Require(player.GetQuestObjectiveData(Stones, entry) == 1, "The native stone lock did not complete its own objective");
+        if (player.GetKnockBackTime())
+        {
+            WorldPackets::Movement::ClientPlayerMovement land{WorldPacket(CMSG_MOVE_FALL_LAND)};
+            land.movementInfo.Guid = player.GetGUID();
+            land.movementInfo.Pos = player.GetPosition();
+            player.GetSession()->HandleMovementOpcodes(land);
+            Require(!player.GetKnockBackTime(), "The stone's original knockback did not accept a landing");
+        }
+        player.CastSpell(stone, opening, false);
+        Tick(player, 4000);
+        Require(player.GetQuestObjectiveData(Stones, entry) == 1, "A repeated stone use changed its objective counter");
+    }
+
+    Require(player.GetQuestStatus(Stones) == QUEST_STATUS_COMPLETE, "The three original uses did not complete Shrouding Stones");
+    Move(player, khadgar.GetPosition());
+    Reward(player, khadgar, Stones);
+    Accept(player, khadgar, Portents);
+    Require(player.GetQuestRewardStatus(Stones) && player.GetQuestStatus(Portents) == QUEST_STATUS_INCOMPLETE,
+        "Khadgar did not reward the stones and offer Ominous Portents");
+    std::cout << "PASS three native Shrouding Stones locks, gameobject objective receipts and Khadgar reward\n";
 }
 
 void CheckStarfall()
@@ -232,6 +302,7 @@ void CheckStarfall()
 
     std::cout << "PASS original Starfall breadcrumb, outpost Cordana, native approach scenes, abandonment, " << attacker
         << " capture with both chain auras, group eligibility, and next offer\n";
+    CheckStones(player, valley, khadgar);
 }
 }
 

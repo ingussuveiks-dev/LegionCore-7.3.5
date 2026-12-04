@@ -2398,6 +2398,18 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             return;
     }
 
+    // Both the interaction packet and the lock spell reach this goober path.
+    if (GetMapId() == 1116 && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.questID == 33115 &&
+        (GetEntry() == 222690 || GetEntry() == 227271 || GetEntry() == 227272))
+    {
+        Player const* player = user->ToPlayer();
+        if (!player || !player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() ||
+            !player->canSeeOrDetect(this) || !IsWithinDistInMap(player, GetInteractionDistance()) ||
+            !IsWithinLOSInMap(player) || player->GetQuestStatus(33115) != QUEST_STATUS_INCOMPLETE ||
+            player->GetQuestObjectiveData(33115, GetEntry()))
+            return;
+    }
+
     // Broken Shore's Libram uses the ordinary goober credit and spell paths.
     // Check the actual interaction before either path can change player or object state.
     if (GetEntry() == 269154 && GetMapId() == 1220)
