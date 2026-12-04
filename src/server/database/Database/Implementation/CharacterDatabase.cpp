@@ -863,6 +863,9 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     PrepareStatement(CHAR_REP_STORMHEIM_MISSION, "REPLACE INTO character_stormheim_mission(guid,quest,serial,stage,air,captains,flares,frost,final) VALUES(?,?,?,0,0,0,0,0,0)", CONNECTION_SYNCH);
     PrepareStatement(CHAR_UPD_STORMHEIM_MISSION, "UPDATE character_stormheim_mission SET stage=GREATEST(stage,?),air=GREATEST(air,?),captains=captains|?,flares=flares|?,frost=GREATEST(frost,?),final=final|? WHERE guid=? AND quest=? AND serial=?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_STORMHEIM_MISSION, "DELETE FROM character_stormheim_mission WHERE guid=? AND quest=? AND serial=?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_SUNSONG_SCALLION_BED, "SELECT progress FROM character_sunsong_scallion_bed WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_REP_SUNSONG_SCALLION_BED, "REPLACE INTO character_sunsong_scallion_bed (guid, progress) VALUES (?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_SUNSONG_SCALLION_BED, "DELETE FROM character_sunsong_scallion_bed WHERE guid = ?", CONNECTION_ASYNC);
 }
 
 CharacterDatabaseConnection::CharacterDatabaseConnection(MySQLConnectionInfo& connInfo, ConnectionFlags connectionFlags) : MySQLConnection(connInfo, connectionFlags)

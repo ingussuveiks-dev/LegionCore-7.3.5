@@ -4490,13 +4490,18 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
                 return nullptr;
         }
         else if (SunsongRanch::ScallionStage scallion = SunsongRanch::FindScallionStage(entry);
-            scallion < SunsongRanch::NoScallionBed && SunsongRanch::ScallionCrops[scallion].Summon == spellId && SunsongRanch::PlotIndex(pos) == 0)
+            scallion < SunsongRanch::NoScallionBed && SunsongRanch::ScallionCrops[scallion].Summon == spellId &&
+            SunsongRanch::PlotIndex(pos) < SunsongRanch::Plots.size())
         {
+            using namespace SunsongRanch;
+            std::size_t const plot = PlotIndex(pos);
             ranchOwner = summoner ? summoner->ToPlayer() : nullptr;
-            if (!ranchOwner || ranchOwner->GetGUID() != viewerGuid || !SunsongRanch::HasScallionBed(*ranchOwner) ||
-                SunsongRanch::ScallionBedStage(*ranchOwner) != scallion)
+            if (!ranchOwner || ranchOwner->GetGUID() != viewerGuid || !HasScallionBed(*ranchOwner, plot) || ScallionBedStage(*ranchOwner, plot) != scallion)
                 return nullptr;
-            ranchQuest = SunsongRanch::GinasVote;
+            if (plot == GinaBed)
+                ranchQuest = GinasVote;
+            else if (QuestStatus status = ranchOwner->GetQuestStatus(WhyNotScallions); status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE)
+                ranchQuest = WhyNotScallions;
         }
     }
 
@@ -5390,11 +5395,12 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (ranchOwner)
     {
-        ranchOwner->BindQuestObject(ranchQuest, summon);
+        if (ranchQuest)
+            ranchOwner->BindQuestObject(ranchQuest, summon);
         summon->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
         summon->SetReactState(REACT_PASSIVE);
-        if ((ranchQuest == SunsongRanch::GinasVote && (entry == SunsongRanch::ScallionCrops[SunsongRanch::ScallionSoil].Entry ||
-                entry == SunsongRanch::ScallionCrops[SunsongRanch::ScallionRipe].Entry)) ||
+        if (entry == SunsongRanch::ScallionCrops[SunsongRanch::ScallionSoil].Entry ||
+            entry == SunsongRanch::ScallionCrops[SunsongRanch::ScallionRipe].Entry ||
             entry == SunsongRanch::Crops[SunsongRanch::Untilled].Entry ||
             (entry == SunsongRanch::Crops[SunsongRanch::Ripe].Entry && ranchQuest == SunsongRanch::Harvesting))
             summon->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);

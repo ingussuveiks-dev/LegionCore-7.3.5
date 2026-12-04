@@ -16,6 +16,8 @@ constexpr uint32 SummonProperties = 719;
 constexpr uint32 Lifetime = 60000;
 constexpr uint32 HalfhillMarket = 30257, MarshLily = 79269, DarkSoil = 210582, SummonMarshLily = 131461;
 constexpr uint32 GinasVote = 31945, ScallionSeeds = 80591, ScallionSeedBag = 84783, ScallionSeedPouch = 95441, Scallions = 74843;
+constexpr uint32 WhyNotScallions = 31671;
+constexpr std::size_t GinaBed = 0, DailyScallionBed = 1;
 constexpr uint32 TillScallionBed = 111003, PlantScallions = 123388, ThrowScallionSeeds = 123389, HarvestScallions = 123375;
 constexpr uint32 ScallionPlanted = 65481, ScallionHarvested = 66906;
 constexpr int8 ScallionBedSaveSlot = 127;
@@ -80,9 +82,18 @@ inline bool AtRanch(Player const& player)
         (player.GetExactDist(Plots[0]) < 30.0f || player.GetExactDist(Plots[1]) < 30.0f);
 }
 
-inline bool HasScallionBed(Player const& player)
+inline bool HasScallionBed(Player const& player, std::size_t plot)
 {
-    return AtRanch(player) && player.GetQuestStatus(GinasVote) == QUEST_STATUS_INCOMPLETE && !ActiveQuest(player);
+    if (!AtRanch(player) || ActiveQuest(player))
+        return false;
+    if (plot == GinaBed)
+        return player.GetQuestStatus(GinasVote) == QUEST_STATUS_INCOMPLETE;
+    if (plot == DailyScallionBed)
+    {
+        QuestStatus const daily = player.GetQuestStatus(WhyNotScallions);
+        return daily == QUEST_STATUS_INCOMPLETE || daily == QUEST_STATUS_COMPLETE || player.GetDailyScallionBedProgress() >= ScallionParched;
+    }
+    return false;
 }
 
 inline ScallionStage FindScallionStage(uint32 entry)
@@ -93,12 +104,12 @@ inline ScallionStage FindScallionStage(uint32 entry)
     return NoScallionBed;
 }
 
-inline ScallionStage ScallionBedStage(Player const& player)
+inline ScallionStage ScallionBedStage(Player const& player, std::size_t plot)
 {
-    if (player.GetQuestObjectiveData(GinasVote, ScallionHarvested))
+    if (plot == GinaBed && player.GetQuestObjectiveData(GinasVote, ScallionHarvested))
         return NoScallionBed;
 
-    uint32 const progress = player.GetScallionBedProgress();
+    uint32 const progress = plot == GinaBed ? player.GetScallionBedProgress() : player.GetDailyScallionBedProgress();
     if (progress < HarvestedBed)
         return ScallionStage(progress);
     if (progress == HarvestedBed)

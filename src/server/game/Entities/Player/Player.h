@@ -1056,6 +1056,7 @@ enum PlayerLoginQueryIndex
     PLAYER_LOGIN_QUERY_ACCOUNT_QUEST,
     PLAYER_LOGIN_QUERY_LOAD_PET_SLOTS,
     PLAYER_LOGIN_QUERY_LOAD_SPELL_CHARGES,
+    PLAYER_LOGIN_QUERY_LOAD_SUNSONG_SCALLION_BED,
 
     MAX_PLAYER_LOGIN_QUERY
 };
@@ -2038,6 +2039,8 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         bool MarkAriokProgress(uint32 milestone);
         uint32 GetScallionBedProgress() const;
         void SetScallionBedProgress(uint32 progress);
+        uint32 GetDailyScallionBedProgress() const;
+        void SetDailyScallionBedProgress(uint32 progress);
         void UpdateForQuestWorldObjects();
         void UpdateAvailableQuestLines();
         bool CanShareQuest(uint32 quest_id) const;
@@ -3373,6 +3376,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void _LoadMailedItems(Mail* mail);
         void _LoadQuestStatus(PreparedQueryResult result);
         void _LoadQuestStatusObjectives(PreparedQueryResult result);
+        void _LoadDailyScallionBed(PreparedQueryResult result);
         void _LoadQuestStatusRewarded(PreparedQueryResult result);
         void _LoadDailyQuestStatus(PreparedQueryResult result);
         void _LoadWeeklyQuestStatus(PreparedQueryResult result);
@@ -3411,6 +3415,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void _SaveVoidStorage(CharacterDatabaseTransaction& trans);
         void _SaveMail(CharacterDatabaseTransaction& trans);
         void _SaveQuestStatus(CharacterDatabaseTransaction& trans);
+        void _SaveDailyScallionBed(CharacterDatabaseTransaction& trans);
         void _SaveDailyQuestStatus(CharacterDatabaseTransaction& trans);
         void _SaveWeeklyQuestStatus(CharacterDatabaseTransaction& trans);
         void _SaveSeasonalQuestStatus(CharacterDatabaseTransaction& trans);

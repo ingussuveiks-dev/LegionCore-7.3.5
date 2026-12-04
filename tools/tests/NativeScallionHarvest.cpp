@@ -25,11 +25,11 @@ void LoadScallions()
 {
     LoadBarrensQuests(
 #include "NativeScallionHarvest.inc"
-        , 3);
+        , 4);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(366228,366230)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest=31945");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=31945");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(207177,366228,366230)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(31671,31945)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(31671,31945)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_vendor AS SELECT * FROM legion_world.npc_vendor WHERE entry=58718 AND item IN(80591,84783)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(58562,63165)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(111003,111108,123375,123388,123389)");
@@ -282,7 +282,9 @@ void CheckScallions()
 }
 }
 
+#ifndef SCALLION_HARVEST_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     return RunBarrensNativeProbe(argc, argv, CheckScallions);
 }
+#endif

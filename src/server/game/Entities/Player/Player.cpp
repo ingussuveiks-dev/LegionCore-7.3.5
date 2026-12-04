@@ -162,6 +162,13 @@
 #include "WorldStatePackets.h"
 #include "WowTime.hpp"
 #include <limits>
+#include <mutex>
+
+namespace
+{
+std::mutex DailyScallionBedsMutex;
+std::unordered_map<Player const*, uint32> DailyScallionBeds;
+}
 
 #define ZONE_UPDATE_INTERVAL (1*IN_MILLISECONDS)
 
@@ -482,6 +489,11 @@ m_achievementMgr(sf::safe_ptr<AchievementMgr<Player>>(this))
 
 Player::~Player()
 {
+    {
+        std::lock_guard guard(DailyScallionBedsMutex);
+        DailyScallionBeds.erase(this);
+    }
+
     // it must be unloaded already in PlayerLogout and accessed only for loggined player
     //m_social = NULL;
 
@@ -6889,6 +6901,10 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
             trans->Append(stmt);
 
             stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_QUESTSTATUS_OBJECTIVES);
+            stmt->setUInt64(0, guid);
+            trans->Append(stmt);
+
+            stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_SUNSONG_SCALLION_BED);
             stmt->setUInt64(0, guid);
             trans->Append(stmt);
 
@@ -21197,6 +21213,19 @@ void Player::SetScallionBedProgress(uint32 progress)
     }
 }
 
+uint32 Player::GetDailyScallionBedProgress() const
+{
+    std::lock_guard guard(DailyScallionBedsMutex);
+    auto const bed = DailyScallionBeds.find(this);
+    return bed != DailyScallionBeds.end() ? bed->second : 0;
+}
+
+void Player::SetDailyScallionBedProgress(uint32 progress)
+{
+    std::lock_guard guard(DailyScallionBedsMutex);
+    DailyScallionBeds.insert_or_assign(this, progress);
+}
+
 void Player::CancelQuestObjects(uint32 questId)
 {
     if (QuestStatusData* status = getQuestStatus(questId); status && status->ScriptObjects)
@@ -23895,6 +23924,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     if (!scenarioQuestStatusLoaded)
         _LoadQuestStatus(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOADQUESTSTATUS));
     _LoadQuestStatusObjectives(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_OBJECTIVES));
+    _LoadDailyScallionBed(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_SUNSONG_SCALLION_BED));
     _LoadQuestStatusRewarded(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOADQUESTSTATUSREW));
     AlliedRaceCityBoard::RestoreIncompleteQuests(*this);
     AmaniCatacombs::RestoreIncompleteQuest(*this);
@@ -25459,6 +25489,12 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
     }
 }
 
+void Player::_LoadDailyScallionBed(PreparedQueryResult result)
+{
+    if (result)
+        SetDailyScallionBedProgress(result->Fetch()[0].GetUInt32());
+}
+
 void Player::_LoadQuestStatusRewarded(PreparedQueryResult result)
 {
     // SELECT quest, guid FROM character_queststatus_rewarded WHERE account = ?
@@ -26768,6 +26804,7 @@ void Player::SaveToDB(bool create /*=false*/)
     _SaveInventory(trans);
     _SaveVoidStorage(trans);
     _SaveQuestStatus(trans);
+    _SaveDailyScallionBed(trans);
     _SaveDailyQuestStatus(trans);
     _SaveWeeklyQuestStatus(trans);
     _SaveSeasonalQuestStatus(trans);
@@ -27397,6 +27434,24 @@ void Player::_SaveMail(CharacterDatabaseTransaction& trans)
     }
 
     m_mailsUpdated = false;
+}
+
+void Player::_SaveDailyScallionBed(CharacterDatabaseTransaction& trans)
+{
+    uint32 progress;
+    {
+        std::lock_guard guard(DailyScallionBedsMutex);
+        auto const bed = DailyScallionBeds.find(this);
+        if (bed == DailyScallionBeds.end())
+            return;
+        progress = bed->second;
+    }
+
+    auto stmt = CharacterDatabase.GetPreparedStatement(progress ? CHAR_REP_SUNSONG_SCALLION_BED : CHAR_DEL_SUNSONG_SCALLION_BED);
+    stmt->setUInt64(0, GetGUIDLow());
+    if (progress)
+        stmt->setUInt32(1, progress);
+    trans->Append(stmt);
 }
 
 void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
