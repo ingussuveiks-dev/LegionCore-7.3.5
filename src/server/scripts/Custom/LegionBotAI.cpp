@@ -2501,7 +2501,7 @@ void LegionBot_OnPlayerUpdate(Player* player, uint32 /*diff*/)
             }
 
             if (stateChanged)
-                ChatHandler(player->GetSession()).PSendSysMessage("|cff33ff99LegionBot|r %s LFG state: %u", bot->GetName(), uint32(playerLfgState));
+                TC_LOG_DEBUG("scripts.custom.legionbot", "LFG bot %u state: %u", bot->GetGUID().GetCounter(), uint32(playerLfgState));
 
             if (sLFGMgr->AutoAcceptProposal(bot->GetGUID()))
                 ChatHandler(player->GetSession()).PSendSysMessage("|cff33ff99LegionBot|r %s accepted the dungeon proposal.", bot->GetName());
