@@ -11,12 +11,140 @@
 #include "ScriptedCreature.h"
 #include "SmartAI.h"
 #include "TemporarySummon.h"
+#include "Vehicle.h"
+#include <array>
 
 namespace
 {
 constexpr uint32 PrisonQuest = 27707, Prisoner = 46425, Enforcer = 46432, Captain = 46441, TahetClue = 46461;
 constexpr uint32 UldumMap = 1, PrisonSpawn = 191290;
 Position const AttackersEntrance{-11087.9f, -1957.6f, 3.89f, 5.5f};
+
+constexpr uint32 WibsonQuest = 27778, WibsonCredit = 47028, MaintenanceAxe = 62621;
+constexpr uint64 WibsonSpawn = 118451;
+constexpr uint32 HackingVisual = 87032, HackingAnimation = 87033, HackingSparks = 87048;
+constexpr std::array<uint32, 3> HackingEffects{87043, HackingSparks, 87052};
+
+class npc_uldum_wibson_mainframe : public CreatureScript
+{
+public:
+    npc_uldum_wibson_mainframe() : CreatureScript("npc_uldum_wibson_mainframe") { }
+
+    struct AI : ScriptedAI
+    {
+        explicit AI(Creature* creature) : ScriptedAI(creature) { }
+
+        void PassengerBoarded(Unit* occupant, int8 seat, bool apply) override
+        {
+            Player* player = occupant ? occupant->ToPlayer() : nullptr;
+            if (!player || seat != 0)
+                return;
+            if (!apply)
+            {
+                if (_operator == player->GetGUID())
+                    Clear(*player);
+                return;
+            }
+
+            auto receipt = !_operator && CanHack(*player) ? player->GetQuestCancellationReceipt(WibsonQuest) : nullptr;
+            if (!receipt || receipt->load())
+            {
+                // Leave after the native seat dispatcher finishes installing its passenger.
+                player->AddDelayedEvent(0, [player, guid = me->GetGUID()]
+                {
+                    if (Unit* vehicle = player->GetVehicleBase(); vehicle && vehicle->GetGUID() == guid)
+                        player->ExitVehicle();
+                });
+                return;
+            }
+
+            _operator = player->GetGUID();
+            _receipt = std::move(receipt);
+            _nextEffect = 0;
+            _delay = 1500;
+            me->CastSpell(player, HackingVisual, true);
+            player->CastSpell(player, HackingAnimation, true);
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            if (!_operator)
+                return;
+            Vehicle* kit = me->GetVehicleKit();
+            Unit* occupant = kit ? kit->GetPassenger(0) : nullptr;
+            Player* player = occupant && occupant->GetGUID() == _operator ? occupant->ToPlayer() : nullptr;
+            if (!player)
+            {
+                _operator.Clear();
+                _receipt.reset();
+                me->RemoveAurasDueToSpell(HackingSparks);
+                return;
+            }
+
+            if (_receipt->load() || !CanHack(*player) || !player->HasAura(HackingVisual, me->GetGUID()) ||
+                !player->HasAura(HackingAnimation, player->GetGUID()))
+            {
+                Finish(*player);
+                return;
+            }
+            if (_delay > diff)
+            {
+                _delay -= diff;
+                return;
+            }
+
+            uint32 const effect = HackingEffects[_nextEffect];
+            if (me->CastSpell(me, effect, true) != SPELL_CAST_OK || (effect == HackingSparks && !me->HasAura(effect)))
+            {
+                Finish(*player);
+                return;
+            }
+
+            if (++_nextEffect == HackingEffects.size())
+            {
+                player->KilledMonsterCredit(WibsonCredit);
+                Finish(*player);
+            }
+            else
+                _delay = 2500;
+        }
+
+    private:
+        bool CanHack(Player& player) const
+        {
+            return player.IsAlive() && player.CanContact() && !player.HasPendingTeleport() && !player.IsSpectator() &&
+                player.GetQuestStatus(WibsonQuest) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(WibsonQuest, WibsonCredit) &&
+                player.HasItemCount(MaintenanceAxe, 1) && player.InSamePhase(me);
+        }
+
+        void Clear(Player& player)
+        {
+            _operator.Clear();
+            _receipt.reset();
+            player.RemoveAura(HackingVisual, me->GetGUID());
+            player.RemoveAura(HackingAnimation, player.GetGUID());
+            me->RemoveAurasDueToSpell(HackingSparks);
+        }
+
+        void Finish(Player& player)
+        {
+            Clear(player);
+            player.ExitVehicle();
+        }
+
+        ObjectGuid _operator;
+        std::shared_ptr<QuestCancellationReceipt const> _receipt;
+        uint32 _delay = 0;
+        std::size_t _nextEffect = 0;
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        if (creature->GetMapId() == UldumMap && creature->GetDBTableGUIDLow() == WibsonSpawn)
+            return new AI(creature);
+        return new ScriptedAI(creature);
+    }
+};
 
 bool NeedsRescue(Player const& player, Creature const& prisoner, float distance)
 {
@@ -252,6 +380,7 @@ public:
 
 void AddSC_zone_uldum()
 {
+    new npc_uldum_wibson_mainframe();
     new npc_uldum_ramkahen_prisoner();
     new npc_uldum_neferset_rescue_enemy();
 }
