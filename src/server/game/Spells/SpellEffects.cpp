@@ -2389,7 +2389,13 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
         if (m_spellInfo->Id == 196340 && player->GetMapId() == 1522)
             player->CancelQuestObjects(40729);
 
-        player->TeleportTo(mapid, x, y, z, orientation, unitTarget == m_caster ? TELE_TO_SPELL | TELE_TO_NOT_LEAVE_COMBAT : 0, m_spellInfo->Id);
+        uint32 options = unitTarget == m_caster ? TELE_TO_SPELL | TELE_TO_NOT_LEAVE_COMBAT : 0;
+        if (m_spellInfo->Id == 211454 && player == m_caster && player->IsAlive() &&
+            player->getClass() == CLASS_WARLOCK && player->GetMapId() == 1107 && mapid == 1107 &&
+            player->FindNearestCreature(106619, INTERACTION_DISTANCE, true))
+            options |= TELE_TO_DREADSCAR_RETURN;
+
+        player->TeleportTo(mapid, x, y, z, orientation, options, m_spellInfo->Id);
     }
     else if (mapid == unitTarget->GetMapId())
         unitTarget->NearTeleportTo(x, y, z, orientation, unitTarget == m_caster);

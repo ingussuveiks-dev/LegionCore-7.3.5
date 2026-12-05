@@ -1034,6 +1034,53 @@ uint32 GameObject::GetUniqueUseCount() const
     return m_unique_users.size();
 }
 
+void GameObject::JoinDreadscarRitual(Player& participant)
+{
+    constexpr uint32 DreadscarRift = 1107, RitualChannel = 223922, RitualCompleted = 224235, Sacrifice = 224677;
+    constexpr std::array<uint32, 8> RitualDemons{112374,112376,112377,112378,112380,112385,112397,112399};
+    auto* owner = GetOwner();
+    auto* caster = owner ? owner->ToPlayer() : nullptr;
+    auto const* channel = caster ? caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL) : nullptr;
+    if (GetMapId() != DreadscarRift || !IsInDist(3472.19f, 1484.69f, 434.726f, 50.0f) ||
+        getLootState() == GO_JUST_DEACTIVATED || !channel || channel->GetSpellInfo()->Id != RitualChannel)
+        return;
+
+    auto canJoin = [this, caster](Player const* member)
+    {
+        return member && member->IsAlive() && member->getClass() == CLASS_WARLOCK &&
+            member->IsWithinDistInMap(this, INTERACTION_DISTANCE) && member->IsInSameRaidWith(caster);
+    };
+    if (&participant == caster || !canJoin(caster) || !canJoin(&participant))
+        return;
+
+    for (auto itr = m_unique_users.begin(); itr != m_unique_users.end();)
+        if (canJoin(ObjectAccessor::GetPlayer(*this, *itr)))
+            ++itr;
+        else
+            itr = m_unique_users.erase(itr);
+
+    AddUniqueUse(&participant);
+    if (GetUniqueUseCount() != 3 || !m_unique_users.count(caster->GetGUID()))
+        return;
+
+    auto const demonEntry = Trinity::Containers::SelectRandomContainerElement(RitualDemons);
+    if (!SummonCreature(demonEntry, GetPosition(), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5 * MINUTE * IN_MILLISECONDS))
+    {
+        m_unique_users.erase(participant.GetGUID());
+        return;
+    }
+
+    SetLootState(GO_JUST_DEACTIVATED);
+    caster->FinishSpell(CURRENT_CHANNELED_SPELL);
+    // The summon is the ritual's cast criterion for the channeler and the two assistants.
+    for (auto const& guid : m_unique_users)
+        if (auto* member = ObjectAccessor::GetPlayer(*this, guid))
+            member->UpdateAchievementCriteria(CRITERIA_TYPE_CAST_SPELL, RitualCompleted);
+
+    if (auto* victim = ObjectAccessor::GetPlayer(*this, Trinity::Containers::SelectRandomContainerElement(m_unique_users)))
+        caster->CastSpell(victim, Sacrifice, true);
+}
+
 void GameObject::Delete()
 {
     if (auto mapInfo = GetMap())
@@ -2784,6 +2831,12 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                 return;
 
             Player* player = user->ToPlayer();
+
+            if (GetEntry() == 253679)
+            {
+                JoinDreadscarRitual(*player);
+                return;
+            }
 
             Unit* owner = GetOwner();
 

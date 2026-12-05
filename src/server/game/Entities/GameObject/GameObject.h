@@ -337,6 +337,7 @@ class TC_GAME_API GameObject : public WorldObject, public GridObject<GameObject>
         GuidSet m_SkillupList;
 
         Player* m_ritualOwner;                              // used for GAMEOBJECT_TYPE_RITUAL where GO is not summoned (no owner)
+        void JoinDreadscarRitual(Player& participant);
         GuidSet m_unique_users;
         uint32 m_usetimes;
 

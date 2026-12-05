@@ -27,6 +27,7 @@
 #include "Vehicle.h"
 #include "BrokenShoreRavenSeat.h"
 #include "CouncilArtifactGift.h"
+#include "QuestData.h"
 #include "TimeSync.h"
 #include "SpellMgr.h"
 #include "Timer.h"
@@ -219,6 +220,7 @@ void WorldSession::HandleMoveTeleportAck(WorldPackets::Movement::MoveTeleportAck
                     plMover->GetGUIDLow(), getMSTime());
 
     bool councilGiftArrival = plMover->GetTeleportOptions() & CouncilArtifactGift::NearTeleport;
+    bool dreadscarReturn = plMover->GetTeleportOptions() & TELE_TO_DREADSCAR_RETURN;
     plMover->SetSemaphoreTeleportNear(false);
 
     uint32 old_zone = plMover->GetCurrentZoneID();
@@ -270,6 +272,23 @@ void WorldSession::HandleMoveTeleportAck(WorldPackets::Movement::MoveTeleportAck
 
     if (councilGiftArrival)
         CouncilArtifactGift::OnArrival(*plMover);
+
+    // The ritual can already be COMPLETE on the platform. Record the optional return for the active log entry.
+    if (dreadscarReturn && plMover->GetMapId() == 1107 && plMover->IsAlive())
+    {
+        constexpr uint32 ritualQuest = 42517, returnCredit = 109874;
+        auto const status = plMover->GetQuestStatus(ritualQuest);
+        if ((status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE) &&
+            !plMover->GetQuestObjectiveData(ritualQuest, returnCredit))
+            if (auto const* quest = sQuestDataStore->GetQuestTemplate(ritualQuest))
+                for (auto const& objective : quest->GetObjectives())
+                    if (objective.ObjectID == returnCredit && objective.Type == QUEST_OBJECTIVE_MONSTER && objective.Amount == 1)
+                    {
+                        plMover->SetQuestObjectiveData(quest, &objective, 1);
+                        plMover->SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, objective, 1);
+                        break;
+                    }
+    }
 }
 
 void WorldSession::HandleMovementOpcodes(WorldPackets::Movement::ClientPlayerMovement& packet)

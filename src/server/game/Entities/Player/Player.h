@@ -937,6 +937,7 @@ enum TeleportToOptions
     TELE_TO_SEAMLESS            = 0x20,
     TELE_TO_NOT_DISABLE_MOVE    = 0x40,
     TELE_TO_ZONE_MAP            = 0x80,
+    TELE_TO_DREADSCAR_RETURN    = 0x200,
 };
 
 /// Type of environmental damages
