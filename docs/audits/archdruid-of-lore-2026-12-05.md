@@ -1,0 +1,11 @@
+# Archdruid of Lore (38381 un 44106)
+
+Abi vietējie Legion 7.3.5 kvesti pārbauda *Nature’s Call* (38384) atlīdzību, un abus pieņem Elothir. Darba datos 44106 trūka piedāvājuma pie Aranelle. Laikabiedru maršruts pie Aranelle un Elothir uzrāda abus kvesta ID, un 44106 ierakstā norādīta druīdu klase. [Legion Val’sharah maršruts](https://www.wow-pro.com/valsharah-neutral/) [44106 kvesta ieraksts](https://www.wowhead.com/quest%3D44106/archdruid-of-lore)
+
+Aranelle tagad piedāvā 44106 druīdiem. Pārējās klases saglabā 38381 piedāvājumu. Abi varianti veido vienu savstarpēji izslēdzošu grupu. *Solid as a Rock* (38225) un *Death to the Witchmother* (38235) pieņem jebkura varianta īsto atlīdzību. Elothir joprojām pieņem vecu aktīvu 38381 ierakstu no druīda. Dzimtajam 44106 sākšanas notikumam saglabāta viena komanda no 22 identiskām rindām. Tā sagatavo vienīgi ceļošanas kvesta nodošanu pie Elothir.
+
+Izolētajā serverī sākotnējā pārbaude apstiprināja trūkstošo Aranelle piedāvājumu. Salabotajā gaitā nakts elfs un taurens druīds, cilvēks un nemirušais karotājs pēc priekšnosacījuma saņēma attiecīgo variantu, nodeva to Elothir un pieņēma abus turpinājumus. Atsevišķā gadījumā druīds nodeva no agrākas būves simulētu aktīvu 38381, saņēma pieeju abiem turpinājumiem un vairs nevarēja sākt 44106. `Test-QuestObjectLootNative.ps1 -ArchdruidOfLore` ir paredzēts atkārtošanai ar privāto konfigurāciju. Gala pārbaudes noslēdzās ar izejas kodu 0 un tukšu `stderr`, bez jaunām avārijām, DB kļūdām vai servera brīdinājumiem.
+
+Privātā datubāzē divu migrācijas palaišanu nolasījums sakrita, SHA-256 `C42BA6EC06F28B96F1E3E9DEE3F2AF1B1575BF3B7D5E32AF885A9C0850BD06AF`. `2026_12_05_10_archdruid_of_lore_druid_route.sql` ievietota darba atjauninātāja mapē, SHA-1 `16A9AF1F392A81FBE65F55B9BEAA1103078294CF`. Izmaiņas ir datos. Darba MySQL tajā brīdī bija apturēts, tāpēc migrācijas ielādi un kontrolstartu vēl jāapstiprina. Klientā atsevišķi pārbaudāms piedāvājuma attēlojums un faktiskā pārvietošanās.
+
+Arhīvā `fixed/2026-12-05-archdruid-of-lore/` saglabāti un pārbaudīti 107 diagnostikas faili. Arhīva manifesta SHA-256 ir `A0D2869828D8BEF414531F78D9FFC7BC81373C7637FF95CF66C825021A6A6282`. Izolētā MariaDB noslēdzās ar izejas kodu 0.
