@@ -10,4 +10,12 @@ Izolētā migrācija mainīja 1 un atkārtojumā 0 rindu. Darba MySQL reģistrē
 
 `fixed/2026-12-05-stop-guldan-scene/` saglabāti 74 diagnostikas faili. Izdzēsti deviņi pagaidu būves faili ar 1 108 248 875 baitiem. Arhīva manifesta SHA-256 ir `C8B76E12463365DDDCCAF757AB601595415981EB25F490B471D0C1C4C3C4F151`, dzēšanas manifesta SHA-256 ir `0A4D36D1BDBC5726262F4CBFAF342F09ADB81C91B02DB7DB4B8E379B4A1723A8`. Kanoniskās konfigurācijas un atkarību kontrolsummas sakrita pēc tīrīšanas.
 
-Crusher un Sledge savstarpējā cīņa, esošās 200 jardu grupas ieskaites robežas, fel enerģijas aina un nodošana pie 96665 vēl jāpārbauda atsevišķi. Šī regresija beidzas pēc apstiprinātas ierašanās kamerā.
+## Crusher un Sledge
+
+Abi pretinieki ar veco skriptu meklēja savu veidni. Pārbaudē sitiens Crusher nemainīja Sledge veselību, un Crusher nāve deva ieskaiti arī tuvumā esošam citas grupas spēlētājam. Tagad skripts atrod otras būtnes faktisko izvietojumu 366536 vai 366539 tajā pašā kartē un fāzē. Pēc servera bojājumu mērogošanas nesaudzētais veselības procents tiek ieturēts abiem. Nāvējošs sitiens izraisa abu parasto nāves apstrādi, pēc kuras vienu reizi tiek piešķirta 106241 ieskaite ar faktisko 99303 ieeju kamerā.
+
+Pēdējo sitienu var izdarīt spēlētājs, viņa mājdzīvnieks vai kamerā izvietotais Kayn vai Altruis. Spēlētāja un mājdzīvnieka cīņā ieskaiti pārbauda īstajam īpašniekam, laupījuma saņēmējiem un atbilstošiem dzīviem grupas biedriem. Draudzīgā aktiera sitiens saglabā ieskaiti atbilstošajiem spēlētājiem pašā kamerā. Saglabāti pieņemtā 40253 varianta mērķi, abu pretinieku burvestības un fel spēka efekti. [Kvesta norise](https://www.wowhead.com/quest%3D38723/stop-guldan)
+
+Servera regresija ar darba datu aktieriem abām Demon Hunter rasēm pārbaudīja nesaudzētu un nāvējošu sitienu, mājdzīvnieka īpašnieku, grupas biedru un neatbilstošu apmeklētāju. Atsevišķā gadījumā Altruis pabeidza cīņu, bet tēls bez ieejas ieskaites atlīdzību nesaņēma. Abām rasēm pārbaudīta faktiskā Kayn atlīdzības komanda un *Grand Theft Felbat* atbloķēšana. Klientā vēl jāpārbauda cīņas animācijas, cīņas dialogi un fel spēka attēlojums. [Servera regresija](../../tools/tests/CrusherSledgeNative.cpp)
+
+Gala saitē pārbaudīts `scripts:warden_prison.obj`. Darba `worldserver.exe` SHA-256 ir `5FCFDB66190FA7C6D85E991E0C16EA28B2C90A89DC3E135D505FBCCF5AE23C70`. Darba kontrolstarts un abas testa versijas beidzās bez jaunām avārijām, kļūdām vai brīdinājumiem. `fixed/2026-12-05-crusher-sledge/` saglabāti 74 faili. Izdzēsti deviņi pagaidu būves faili ar 1 108 410 904 baitiem. Arhīva manifesta SHA-256 ir `EC663F84959B3AE6BD9C7E35C449AE1470987321CA2998C6916FCA6534229BE1`, dzēšanas manifesta SHA-256 ir `DC1580FF275EFE39D16BECA9DB40FBEFA61A16F2C63928D0DA54744D92687887`.

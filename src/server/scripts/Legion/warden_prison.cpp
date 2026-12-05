@@ -6,6 +6,7 @@
 #include "SmartAI.h"
 #include "ScriptMgr.h"
 #include "GameObjectAI.h"
+#include "QuestData.h"
 #include "QuestObjectScope.h"
 #include "TemporarySummon.h"
 #include "WardensBreakingOut.h"
@@ -23,6 +24,12 @@ constexpr uint32 StopGuldan = 38723;
 constexpr uint32 BetrayerScene = 1016;
 constexpr uint32 BetrayerSceneSpell = 187864;
 constexpr uint32 EnterChamberCredit = 99303;
+constexpr uint32 ChamberArea = 7819;
+constexpr uint32 Crusher = 97632;
+constexpr uint32 Sledge = 92990;
+constexpr uint32 CrusherSpawn = 366536;
+constexpr uint32 SledgeSpawn = 366539;
+constexpr uint32 ChamberVictory = 106241;
 Position const ChamberEntrance{4084.27f, -298.11f, -282.07f, 3.118031f};
 constexpr uint32 BreakingOut = WardensBreakingOut::QuestId;
 constexpr uint32 WardensCells = 7873;
@@ -57,6 +64,55 @@ void ConfirmBetrayerChamberArrival(Player* player, uint8 remaining)
 
     if (remaining)
         player->AddQuestDelayedEvent(StopGuldan, 250, [player, remaining] { ConfirmBetrayerChamberArrival(player, remaining - 1); });
+}
+
+void CreditBetrayerChamber(Player* player, Creature* source)
+{
+    if (!player || !player->IsInWorld() || !player->IsAlive() || player->getClass() != CLASS_DEMON_HUNTER ||
+        player->GetMap() != source->GetMap() || player->GetAreaId() != ChamberArea || !player->InSamePhase(source) ||
+        !player->IsAtGroupRewardDistance(source))
+        return;
+
+    bool credited = false;
+    for (uint32 id : {StopGuldan, 40253u})
+    {
+        if (player->GetQuestStatus(id) != QUEST_STATUS_INCOMPLETE || !player->GetQuestObjectiveData(id, EnterChamberCredit) ||
+            player->GetQuestObjectiveData(id, ChamberVictory))
+            continue;
+
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(id);
+        if (!quest || (player->GetGroup() && player->GetGroup()->isRaidGroup() && !quest->IsAllowedInRaid(source->GetMap()->GetDifficultyID())))
+            continue;
+
+        for (auto const& objective : quest->GetObjectives())
+            if (objective.Type == QUEST_OBJECTIVE_MONSTER && objective.ObjectID == ChamberVictory && objective.Amount == 1)
+            {
+                player->SetQuestObjectiveData(quest, &objective, 1);
+                player->SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, objective, 1);
+                if (player->CanCompleteQuest(id))
+                    player->CompleteQuest(id);
+                credited = true;
+                break;
+            }
+    }
+
+    if (credited)
+    {
+        source->CastSpell(player, 210461, true); // Taking Power
+        player->CastSpell(player, 195327, true); // Vengeful Retreat
+    }
+}
+
+void CreditBetrayerGroup(Player* player, Creature* source)
+{
+    if (!player)
+        return;
+
+    if (Group* group = player->GetGroup())
+        for (GroupReference* member = group->GetFirstMember(); member; member = member->next())
+            CreditBetrayerChamber(member->getSource(), source);
+    else
+        CreditBetrayerChamber(player, source);
 }
 
 bool CanFreeIllidari(Player const& player, GameObject const& cell)
@@ -506,13 +562,6 @@ public:
         }
 
         EventMap events;
-        enum data
-        {
-            QUEST = 38723,
-            SPELL_CREDIT = 210461,
-            SPELL_CREDIT2 = 195327,
-        };
-
         void Reset() override
         {
             events.Reset();
@@ -543,31 +592,45 @@ public:
             events.RescheduleEvent(EVENT_3, 42000); // 199556
         }
 
-        void DamageTaken(Unit* attacker, uint32 &damage, DamageEffectType dmgType) override
+        void DamageTakenAfterScaling(Unit*, uint32& damage, DamageEffectType) override
         {
-            if (Creature* oAdd = GetOtherAdd())
-            {
-                if (damage >= me->GetHealth())
-                    oAdd->Kill(oAdd, true);
-                else
-                    oAdd->SetHealth(oAdd->GetHealth() - damage);
-            }
+            Creature* partner = GetOtherAdd();
+            if (!partner || !partner->IsAlive() || damage >= me->GetHealth())
+                return;
+
+            double const remaining = double(me->GetHealth() - damage) / me->GetMaxHealth();
+            uint64 const health = std::max<uint64>(1, uint64(remaining * partner->GetMaxHealth()));
+            partner->SetHealth(std::min(health, partner->GetHealth()));
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
-            std::list<Player*> lList;
-            me->GetPlayerListInGrid(lList, 200.0f);
-            for (auto player : lList)
-            {
-                if (player->GetQuestStatus(QUEST) == QUEST_STATUS_INCOMPLETE)
-                {
-                    me->CastSpell(player, SPELL_CREDIT, true);
-                    player->KilledMonsterCredit(106241);
+            Creature* partner = GetOtherAdd();
+            if (!partner || !killer)
+                return;
 
-                    
-                    player->CastSpell(player, SPELL_CREDIT2, true);
-                }
+            if (partner->IsAlive())
+            {
+                // Finish the linked actor only after the first native death.
+                // Only the second death can run the encounter reward.
+                if (killer != me && killer != partner)
+                    killer->Kill(partner, false);
+                return;
+            }
+
+            CreditBetrayerGroup(killer->GetCharmerOrOwnerPlayerOrPlayerItself(), me);
+            CreditBetrayerGroup(me->GetLootRecipient(), me);
+            CreditBetrayerGroup(partner->GetLootRecipient(), me);
+
+            // The authored Kayn and Altruis also fight the pair and can finish it.
+            if (Creature* ally = killer->ToCreature(); ally &&
+                ((ally->GetEntry() == 92984 && ally->GetDBTableGUIDLow() == 366537) ||
+                 (ally->GetEntry() == 92985 && ally->GetDBTableGUIDLow() == 366538)))
+            {
+                std::list<Player*> players;
+                me->GetPlayerListInGrid(players, 74.0f);
+                for (Player* player : players)
+                    CreditBetrayerChamber(player, me);
             }
         }
         
@@ -640,14 +703,18 @@ public:
         
         Creature* GetOtherAdd()
         {
+            if (me->GetMapId() != WardensPrisonMap)
+                return nullptr;
 
-            if (Creature* oAdd = me->FindNearestCreature((me->GetEntry() == 92990 ? 92990 : 97632), 100.0f, true))
-            {
-                if (oAdd->IsAlive())
-                    return oAdd;
-            }
-            
-            return NULL;
+            bool const crusher = me->GetEntry() == Crusher && me->GetDBTableGUIDLow() == CrusherSpawn;
+            if (!crusher && (me->GetEntry() != Sledge || me->GetDBTableGUIDLow() != SledgeSpawn))
+                return nullptr;
+
+            auto const guid = ObjectGuid::Create<HighGuid::Creature>(WardensPrisonMap,
+                crusher ? Sledge : Crusher, crusher ? SledgeSpawn : CrusherSpawn);
+            Creature* partner = me->GetMap()->GetCreature(guid);
+            return partner && partner->IsInWorld() && me->InSamePhase(partner) && me->IsWithinDistInMap(partner, 100.0f)
+                ? partner : nullptr;
         }
 
     };
