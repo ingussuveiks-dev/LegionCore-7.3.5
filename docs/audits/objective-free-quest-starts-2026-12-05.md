@@ -1,0 +1,7 @@
+# Ievada uzdevumu sākuma komandas
+
+Uzdevumiem 38913, 39579, 39988, 39991, 40112, 40388 un 44137 datubāze ielādēja 31 vienādu 7. komandas izsaukumu. Migrācija 24 katram uzdevumam saglabā vienu izsaukumu un esošo notikuma karogu. Atlase pārbauda precīzu komandas formu, mērķu neesamību, kā arī citu uzdevumu un beigu skriptu atsauces. Uzdevumu 40312 un 42517 mērķiem vajadzīga atsevišķa pārbaude, jo tiem 7. komanda izmanto veco mērķu apstrādi.
+
+`NativeObjectiveFreeQuestStarts.cpp` ar īsto skriptu ielādētāju pirms labojuma saskaitīja 31 un pēc tam septiņus izsaukumus. Pārbaudīts, ka komanda darbojas tikai pieņemtam kvestam un tās atkārtošana nemaina pabeigto rezultātu. Sešiem kvestiem saglabāts nodošanas stāvoklis. Slēptais 39991 saglabā automātisko atlīdzību. Pirmais mēģinājums atklāja, ka slēptās atlīdzības pārbaudei vajadzīga rakstāma izolētā tēlu shēma. Salīdzinājumu un gala pārbaudi pēc šī labojuma izpildīju bez jaunām kļūdām.
+
+Darba MySQL reģistrēja migrāciju ar SHA-1 `593F0D513A7DA92BCAA32A540DA23063C3CFF3F2` un stāvokli `RELEASED`. Kanoniskais `worldserver` sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, kļūdām vai brīdinājumiem. Diagnostikas arhīvā `fixed/2026-12-05-event-deduplication/` ir 70 faili. Manifesta SHA-256 ir `446DEC922DC822B5E1316D5C55EBDD09B6C09D4B1EA24553FE6FD525F7CD772B`. Izņemti četri testa būves faili ar 190 541 093 baitiem. Dzēšanas manifesta SHA-256 ir `9077CC512E1F3790BC38BBBA54CDA804691B38CBD3B196E87D543A6E3044DFE1`.
