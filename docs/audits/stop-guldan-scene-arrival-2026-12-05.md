@@ -12,7 +12,7 @@ Izolētā migrācija mainīja 1 un atkārtojumā 0 rindu. Darba MySQL reģistrē
 
 ## Crusher un Sledge
 
-Abi pretinieki ar veco skriptu meklēja savu veidni. Pārbaudē sitiens Crusher nemainīja Sledge veselību, un Crusher nāve deva ieskaiti arī tuvumā esošam citas grupas spēlētājam. Tagad skripts atrod otras būtnes faktisko izvietojumu 366536 vai 366539 tajā pašā kartē un fāzē. Pēc servera bojājumu mērogošanas nesaudzētais veselības procents tiek ieturēts abiem. Nāvējošs sitiens izraisa abu parasto nāves apstrādi, pēc kuras vienu reizi tiek piešķirta 106241 ieskaite ar faktisko 99303 ieeju kamerā.
+Abi pretinieki ar veco skriptu meklēja savu veidni. Pārbaudē sitiens Crusher nemainīja Sledge veselību, un Crusher nāve deva ieskaiti arī tuvumā esošam citas grupas spēlētājam. Tagad skripts atrod otras būtnes faktisko izvietojumu 366536 vai 366539 tajā pašā kartē un fāzē. Pēc nenāvējoša sitiena abiem pretiniekiem ir vienāds atlikušās veselības procents. Nāvējošs sitiens izraisa abu parasto nāves apstrādi, pēc kuras vienu reizi tiek piešķirta 106241 ieskaite ar faktisko 99303 ieeju kamerā.
 
 Pēdējo sitienu var izdarīt spēlētājs, viņa mājdzīvnieks vai kamerā izvietotais Kayn vai Altruis. Spēlētāja un mājdzīvnieka cīņā ieskaiti pārbauda īstajam īpašniekam, laupījuma saņēmējiem un atbilstošiem dzīviem grupas biedriem. Draudzīgā aktiera sitiens saglabā ieskaiti atbilstošajiem spēlētājiem pašā kamerā. Saglabāti pieņemtā 40253 varianta mērķi, abu pretinieku burvestības un fel spēka efekti. [Kvesta norise](https://www.wowhead.com/quest%3D38723/stop-guldan)
 
