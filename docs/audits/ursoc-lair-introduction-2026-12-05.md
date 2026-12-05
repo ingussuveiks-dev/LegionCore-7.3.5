@@ -1,0 +1,9 @@
+# Ursoc’s Lair ievada aina
+
+*When Dreams Become Nightmares* (40647) ievada burvestības 200590 abi `spell_area` vārti prasīja vienu un to pašu kvestu atšķirīgos statusos. Maska 8 atļāva `INCOMPLETE`, bet maska 66 atļāva `COMPLETE` vai `REWARDED`. Migrācija 12 atjauno sākotnējo ainu 1177 un pakotni 1541 apgabalā 7974 ar nepabeigtā kvesta nosacījumu. Aina ir scenārija ievads. Iegūšanas aina 1166 pieder vēlākajam ieroča paņemšanas solim. [Kvestu gaita](https://www.wow-pro.com/druid-artifact-and-class-hall/) [Claws of Ursoc paņemšanas audits](guardian-artifact-loot-2026-10-29.json)
+
+Izolētā serverī nakts elfam un taurenam sākotnējā rinda ainu neizsūtīja. Pēc labojuma `Player::UpdateArea` abām rasēm izsūtīja sākotnējo ainu un reģistrēja tās apstiprinājumu. Pārbaudīta neaktīva, nepabeigta, pabeigta un nodota kvesta stāvokļa apstrāde, iziešana no apgabala un atgriešanās. Visu trīs kvesta mērķu ieskaite palika nulle. Atkārtota migrācijas izpilde mainīja 0 rindu. [Servera regresija](../../tools/tests/UrsocLairIntroductionNative.cpp)
+
+Ar roku izsaukta atkārtota tā paša apgabala atjaunošana pēc ainas noslēguma var to izsūtīt vēlreiz. Servera parastais kustības cikls `UpdateArea` izsauc, mainoties apgabalam. Ainas attēlojums un tas, kuros īstā maršruta brīžos klients saņem atkārtotu ainu, paliek jāpārbauda izspēlē.
+
+Darba MySQL migrāciju ierakstīja kā `RELEASED` ar SHA-1 `68F6AD3F5087F9100F7C63E59BE36115F7374E72`. Kontrolstarts sasniedza gatavību un noslēdzās ar kodu 0, bez jaunām avārijām, `DBErrors.log` ierakstiem vai servera diagnostikas. `fixed/2026-12-05-ursoc-lair-introduction/` arhivēti 14 diagnostikas faili. Pēc kontrolsummu salīdzināšanas izņemti četri pagaidu būves faili ar 190 418 179 baitiem. Arhīva manifesta SHA-256 ir `3520FDFDF18E96E91C507B47D61594D3D7D16A7B0E57A699181FC567FAA1BE4E`. Dzēšanas manifesta SHA-256 ir `CE493A7197BAF703F376090E169A65E7EE0B80E592D2965D19413D0FD6253042`.
