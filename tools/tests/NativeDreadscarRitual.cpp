@@ -1,21 +1,51 @@
 #define HARBARON_NATIVE_SUPPORT_ONLY
 #include "HarbaronFragmentNative.cpp"
 #include "DisableMgr.h"
+#include "DreadscarRitualLoot.h"
 #include "GameObjectPackets.h"
 #include "Garrison.h"
+#include "LootPackets.h"
 #include "MovementPackets.h"
 #include "NPCPackets.h"
 #include "QuestPackets.h"
 #include "SmartScriptMgr.h"
 #include "SpellPackets.h"
+#include <thread>
+
+struct RitualLootTableTag
+{
+    using Type = uint32 (LootStore::*)();
+    friend Type Access(RitualLootTableTag);
+};
+template struct FixtureAccess<RitualLootTableTag, &LootStore::LoadLootTable>;
+
+struct RitualPetControlTag
+{
+    using Type = bool Unit::*;
+    friend Type Access(RitualPetControlTag);
+};
+template struct FixtureAccess<RitualPetControlTag, &Unit::m_ControlledByPlayer>;
 
 namespace
 {
 constexpr uint32 Rift = 1107, QuestId = 42517, RitualSpell = 223922, RitualAbility = 227892, Font = 253679;
 constexpr uint32 Mile = 111740, Melinda = 108018, UpperGateway = 106619, LowerGateway = 106618;
 constexpr uint32 RitualCriterion = 54238, ReturnCredit = 109874;
+constexpr uint32 DailyQuest = DreadscarRitualLoot::DailyQuest, Jewel = 139550;
 constexpr ObjectGuid::LowType MileSpawn = 360576, MelindaSpawn = 360588, UpperGatewaySpawn = 11075375, LowerGatewaySpawn = 338987;
 constexpr std::array<uint32, 8> RitualDemons{112374,112376,112377,112378,112380,112385,112397,112399};
+
+struct RitualPlayer : DungeonPlayer
+{
+    using DungeonPlayer::DungeonPlayer;
+
+    ~RitualPlayer()
+    {
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < GetInventoryEndSlot(); ++slot)
+            if (GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                DestroyItem(INVENTORY_SLOT_BAG_0, slot, false);
+    }
+};
 
 void LoadRitualData()
 {
@@ -23,6 +53,7 @@ void LoadRitualData()
     Require(fixture && fixture->Fetch()[0].GetString() == "fixture_char", "Use an isolated character database for quest rewards");
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+    CharacterDatabase.DirectExecute("DELETE FROM character_queststatus_daily WHERE quest=42481 AND guid IN(4251710,4251711,4251712,4251720,4251721,4251722)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(338987,360576,360588,11075375)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(42517,42519)");
@@ -31,6 +62,9 @@ void LoadRitualData()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=17 AND SourceEntry IN(223922,227892)) OR (SourceTypeOrReferenceId=19 AND SourceEntry=42517) OR (SourceTypeOrReferenceId=22 AND SourceEntry=108018)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(106618,106619)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id IN(211450,211454)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(112374,112376,112377,112378,112380,112385,112397,112399)");
+    // Keep the production chance in the source data. Force a roll only in this connection's test table.
+    WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Item=139550");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     DisableMgr::LoadDisables();
@@ -44,6 +78,7 @@ void LoadRitualData()
     sQuestDataStore->LoadQuests();
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadNPCSpellClickSpells();
+    (LootTemplates_Creature.*Access(RitualLootTableTag{}))();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sSmartScriptMgr->LoadSmartAIFromDB();
@@ -118,6 +153,151 @@ void TakeGateway(Player& player, Creature const& gateway, Position const& destin
         "The acknowledged gateway transfer did not record the correct optional return objective");
 }
 
+void OpenCorpse(Player& player, Creature const& demon)
+{
+    WorldPackets::Loot::LootUnit loot{WorldPacket(CMSG_LOOT_UNIT)};
+    loot.Unit = demon.GetGUID();
+    player.GetSession()->HandleLootUnit(loot);
+}
+
+Creature& SummonAnotherDemon(DungeonPlayer& caster, DungeonPlayer& first, DungeonPlayer& second)
+{
+    Group party;
+    for (auto* participant : {&caster, &first, &second})
+    {
+        participant->CombatStop(true);
+        participant->SetGroup(&party, 0);
+    }
+    caster.RemoveSpellCooldown(RitualAbility);
+    caster.RemoveSpellCooldown(RitualSpell);
+    caster.GetGlobalCooldownMgr().CancelGlobalCooldown(sSpellMgr->GetSpellInfo(RitualAbility));
+    caster.GetGlobalCooldownMgr().CancelGlobalCooldown(sSpellMgr->GetSpellInfo(RitualSpell));
+    Require(caster.CastSpell(&caster, RitualAbility, false) == SPELL_CAST_OK, "The ritual could not summon another demon");
+    Tick(caster);
+    std::list<GameObject*> fonts;
+    caster.GetGameObjectListWithEntryInGrid(fonts, Font, 30.f);
+    auto font = std::find_if(fonts.begin(), fonts.end(), [&caster](GameObject const* candidate)
+    {
+        return candidate->GetOwner() == &caster && candidate->getLootState() != GO_JUST_DEACTIVATED && candidate->GetUniqueUseCount() == 1;
+    });
+    Require(font != fonts.end(), "The repeat cast did not publish another participant font");
+    Move(first, (*font)->GetPosition());
+    Move(second, (*font)->GetPosition());
+    Click(first, **font);
+    Click(second, **font);
+    std::list<Creature*> demons;
+    for (uint32 entry : RitualDemons)
+        caster.GetCreatureListWithEntryInGrid(demons, entry, 30.f);
+    demons.remove_if([](Creature const* demon) { return !demon->IsAlive(); });
+    Require(demons.size() == 1 && DreadscarRitualLoot::IsEncounterDemon(*demons.front()), "The second native ritual did not summon one eligible demon");
+    for (auto* participant : {&caster, &first, &second})
+    {
+        participant->SetGroup(nullptr);
+        if (!participant->IsAlive())
+            participant->ResurrectPlayer(1.f);
+    }
+    return *demons.front();
+}
+
+void CheckDailyLoot(Map& map, uint8 race, Creature& demon, DungeonPlayer& caster, DungeonPlayer& first,
+    DungeonPlayer& second, DungeonPlayer& outsider, DungeonPlayer& mage)
+{
+    for (auto* player : {&caster, &first, &second})
+    {
+        if (!player->IsAlive())
+            player->ResurrectPlayer(1.f);
+        Move(*player, demon.GetPosition());
+        Require(!player->IsQuestDailyRewarded(DailyQuest), "Summoning marked the demon as looted");
+    }
+    OpenCorpse(caster, demon);
+    Require(!caster.IsQuestDailyRewarded(DailyQuest), "A living demon consumed the daily loot attempt");
+
+    if (race == RACE_ORC)
+    {
+        DungeonPet pet(caster, map);
+        pet.*Access(RitualPetControlTag{}) = true;
+        pet.Relocate(demon.GetPosition());
+        pet.DealDamage(&demon, uint32(demon.GetHealth(&pet)));
+    }
+    else
+        caster.DealDamage(&demon, uint32(demon.GetHealth(&caster)));
+    Require(!demon.IsAlive() && !caster.IsQuestDailyRewarded(DailyQuest), "The lethal blow failed or consumed the daily attempt before opening loot");
+
+    if (std::getenv("DREADSCAR_DAILY_LOOT_BASELINE"))
+    {
+        Require(!DreadscarRitualLoot::IsEncounterDemon(demon), "The original summon unexpectedly recorded its ritual participants");
+        std::cout << "EXPECTED COUNTERFACTUAL: the ritual corpse has no daily loot receipt for race " << unsigned(race) << '\n';
+        return;
+    }
+    for (auto* player : {&outsider, &mage})
+    {
+        Move(*player, demon.GetPosition());
+        OpenCorpse(*player, demon);
+        Require(!player->IsQuestDailyRewarded(DailyQuest) && !player->GetPersonalLoot(demon.GetGUID()),
+            "A nonparticipant received a ritual loot roll or tracking credit");
+    }
+
+    OpenCorpse(caster, demon);
+    auto* loot = caster.GetPersonalLoot(demon.GetGUID());
+    Require(caster.IsQuestDailyRewarded(DailyQuest) && loot && loot->GetLootOwner() == &caster &&
+        !first.IsQuestDailyRewarded(DailyQuest) && !caster.IsQuestDailyRewarded(44708),
+        "The ritual's first legitimate corpse opening did not record its own daily marker");
+    auto const lootGuid = loot->GetGUID();
+    OpenCorpse(caster, demon);
+    Require(caster.GetPersonalLoot(demon.GetGUID())->GetGUID() == lootGuid, "Reopening the same corpse rerolled the day's loot");
+    WorldPackets::Loot::LootResponse response;
+    loot->BuildLootResponse(response, &caster, OWNER_PERMISSION);
+    for (auto const& item : response.Items)
+        if (item.Loot.ItemID == Jewel)
+        {
+            WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+            take.Loot.push_back({lootGuid, item.LootListID});
+            caster.GetSession()->HandleAutostoreLootItemOpcode(take);
+            break;
+        }
+    Require(caster.HasItemCount(Jewel, 1, false), "The ordinary loot packet did not store the deterministic test drop");
+    caster.DestroyItemCount(Jewel, 1, true);
+    OpenCorpse(first, demon);
+    Require(first.IsQuestDailyRewarded(DailyQuest) && !second.IsQuestDailyRewarded(DailyQuest),
+        "One participant's open consumed the other participants' rolls");
+
+    bool recorded = false;
+    for (unsigned attempt = 0; attempt < 30 && !recorded; ++attempt)
+    {
+        if (auto rows = CharacterDatabase.PQuery("SELECT COUNT(*) FROM character_queststatus_daily WHERE guid=" UI64FMTD " AND quest=42481", caster.GetGUIDLow()))
+            recorded = rows->Fetch()[0].GetUInt64() == 1;
+        if (!recorded)
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    Require(recorded, "The native daily status row was not persisted");
+
+    Creature& next = SummonAnotherDemon(caster, first, second);
+    Move(caster, next.GetPosition());
+    caster.DealDamage(&next, uint32(next.GetHealth(&caster)));
+    Require(!next.IsAlive(), "The second ritual demon did not die through the native encounter");
+    OpenCorpse(caster, next);
+    Require(!caster.GetPersonalLoot(next.GetGUID()), "A fresh ritual corpse allowed a second roll that day");
+
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("UPDATE creature_loot_template SET LootMode=32768 WHERE Item=139550");
+    (LootTemplates_Creature.*Access(RitualLootTableTag{}))();
+    caster.DailyReset();
+    Require(!caster.IsQuestDailyRewarded(DailyQuest), "The ordinary reset did not clear the ritual daily attempt");
+    OpenCorpse(caster, next);
+    auto* noDrop = caster.GetPersonalLoot(next.GetGUID());
+    Require(noDrop && caster.IsQuestDailyRewarded(DailyQuest) && caster.GetLootGUID() == next.GetGUID(),
+        "A legitimate roll after the daily reset did not record its attempt");
+    WorldPackets::Loot::LootResponse emptyResponse;
+    noDrop->BuildLootResponse(emptyResponse, &caster, OWNER_PERMISSION);
+    Require(std::none_of(emptyResponse.Items.begin(), emptyResponse.Items.end(),
+        [](WorldPackets::Loot::LootItem const& item) { return item.Loot.ItemID == Jewel; }),
+        "The isolated empty-roll control still gave the rare item");
+    WorldDatabase.DirectExecute("UPDATE creature_loot_template SET LootMode=0 WHERE Item=139550");
+    (LootTemplates_Creature.*Access(RitualLootTableTag{}))();
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    std::cout << "PASS ritual corpse opens, loot packet, personal persistence, daily lock, reset and empty roll for race " << unsigned(race) << '\n';
+}
+
 void CheckRitual(uint8 race)
 {
     Map map(Rift, 4251700 + race, 0, DIFFICULTY_NONE);
@@ -125,8 +305,8 @@ void CheckRitual(uint8 race)
     Creature& melinda = Actor(map, Melinda, MelindaSpawn);
     Creature& gateway = Actor(map, UpperGateway, UpperGatewaySpawn);
     Creature& lower = Actor(map, LowerGateway, LowerGatewaySpawn);
-    DungeonPlayer caster(map, race, 4251700 + 10 * race), first(map, race, 4251701 + 10 * race), second(map, race, 4251702 + 10 * race);
-    DungeonPlayer outsider(map, race, 4251703 + 10 * race), mage(map, race, 4251704 + 10 * race);
+    RitualPlayer caster(map, race, 4251700 + 10 * race), first(map, race, 4251701 + 10 * race), second(map, race, 4251702 + 10 * race);
+    RitualPlayer outsider(map, race, 4251703 + 10 * race), mage(map, race, 4251704 + 10 * race);
     for (auto* player : {&caster, &first, &second, &outsider, &mage})
     {
         player->SetByteValue(UNIT_FIELD_BYTES_0, 1, player == &mage ? CLASS_MAGE : CLASS_WARLOCK);
@@ -202,6 +382,7 @@ void CheckRitual(uint8 race)
         "The witnessed summon did not complete the native ritual objective");
     for (auto* member : {&caster, &first, &second, &mage})
         member->SetGroup(nullptr);
+    CheckDailyLoot(map, race, *demons.front(), caster, first, second, outsider, mage);
     if (!caster.IsAlive())
         caster.ResurrectPlayer(1.0f);
     TakeGateway(caster, gateway, belowPlatform, 1);

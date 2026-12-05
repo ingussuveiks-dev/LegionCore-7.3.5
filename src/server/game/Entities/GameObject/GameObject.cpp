@@ -26,6 +26,7 @@
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
 #include "DatabaseEnv.h"
+#include "DreadscarRitualLoot.h"
 #include "DreadmaulPots.h"
 #include "DustwallowEggs.h"
 #include "GameEventMgr.h"
@@ -1064,7 +1065,8 @@ void GameObject::JoinDreadscarRitual(Player& participant)
         return;
 
     auto const demonEntry = Trinity::Containers::SelectRandomContainerElement(RitualDemons);
-    if (!SummonCreature(demonEntry, GetPosition(), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5 * MINUTE * IN_MILLISECONDS))
+    auto* demon = SummonCreature(demonEntry, GetPosition(), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5 * MINUTE * IN_MILLISECONDS);
+    if (!demon)
     {
         m_unique_users.erase(participant.GetGUID());
         return;
@@ -1072,10 +1074,14 @@ void GameObject::JoinDreadscarRitual(Player& participant)
 
     SetLootState(GO_JUST_DEACTIVATED);
     caster->FinishSpell(CURRENT_CHANNELED_SPELL);
+    demon->SetCustomData(DreadscarRitualLoot::DailyQuest);
     // The summon is the ritual's cast criterion for the channeler and the two assistants.
     for (auto const& guid : m_unique_users)
+    {
+        demon->AddToLootList(guid);
         if (auto* member = ObjectAccessor::GetPlayer(*this, guid))
             member->UpdateAchievementCriteria(CRITERIA_TYPE_CAST_SPELL, RitualCompleted);
+    }
 
     if (auto* victim = ObjectAccessor::GetPlayer(*this, Trinity::Containers::SelectRandomContainerElement(m_unique_users)))
         caster->CastSpell(victim, Sacrifice, true);

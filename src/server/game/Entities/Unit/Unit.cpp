@@ -17,6 +17,7 @@
  */
 
 #include "Unit.h"
+#include "DreadscarRitualLoot.h"
 #include "ArboretumSerpent.h"
 #include "HealingAmount.h"
 #include "Anticheat.h"
@@ -22305,7 +22306,7 @@ void Unit::Kill(Unit* victim, bool durabilityLoss, SpellInfo const* spellProto)
             bool isNonChallenge = GetMap() && !GetMap()->isChallenge();
             bool isLootDisable = creature->IsAIEnabled && creature->GetAI()->IsDisableGenerateLoot();
 
-            if (isNonChallenge && !isLootDisable) // Don`t loot
+            if (isNonChallenge && !isLootDisable && !DreadscarRitualLoot::IsEncounterDemon(*creature))
             {
                 if (creature->IsPersonal() || GetMap() && (GetMap()->GetLootDifficulty() == DIFFICULTY_TIMEWALKING || GetMap()->GetLootDifficulty() == DIFFICULTY_TIMEWALKING_RAID))
                     GeneratePersonalLoot(creature, player);

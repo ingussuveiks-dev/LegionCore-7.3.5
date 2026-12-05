@@ -29,6 +29,7 @@
 #include "HonoringSuccess.h"
 #include "DominationPointSiege.h"
 #include "DreadmaulPots.h"
+#include "DreadscarRitualLoot.h"
 #include "BronzebeardFlight.h"
 #include "FrenzyheartCamp.h"
 #include "CouncilArtifactGift.h"
@@ -12392,13 +12393,59 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
             return;
         }
 
-        lootPesonal = &personalLoot[guid];
-        loot = &creature->loot;
+        bool const ritualDemon = DreadscarRitualLoot::IsEncounterDemon(*creature);
+        if (!ritualDemon)
+        {
+            lootPesonal = &personalLoot[guid];
+            loot = &creature->loot;
+            if (!loot->BindQuestObjectScope(creature) || !lootPesonal->BindQuestObjectScope(creature))
+                return;
+        }
 
-        if (!loot->BindQuestObjectScope(creature) || !lootPesonal->BindQuestObjectScope(creature))
-            return;
+        if (ritualDemon)
+        {
+            if (loot_type != LOOT_CORPSE || AoeLoot || !IsAlive() || !isAllowedToLoot(creature))
+            {
+                SendLootRelease(guid);
+                return;
+            }
 
-        if (loot_type == LOOT_PICKPOCKETING)
+            loot = GetPersonalLoot(guid);
+            if (!loot)
+            {
+                auto const* trackingQuest = sQuestDataStore->GetQuestTemplate(DreadscarRitualLoot::DailyQuest);
+                if (!trackingQuest || !trackingQuest->IsDaily() || !trackingQuest->HasFlag(QUEST_FLAGS_TRACKING))
+                {
+                    SendLootRelease(guid);
+                    return;
+                }
+
+                loot = &personalLoot[guid];
+                loot->personal = true;
+                loot->objType = 1;
+                if (!loot->FillLoot(creature->GetCreatureTemplate()->lootid, LootTemplates_Creature, this, true, false, creature))
+                {
+                    RemoveLoot(guid);
+                    SendLootRelease(guid);
+                    return;
+                }
+
+                // A valid first roll consumes the daily attempt even when the rare item does not drop.
+                uint32 const questId = trackingQuest->GetQuestId();
+                SetDailyQuestStatus(questId);
+                AddDynamicValue(PLAYER_DYNAMIC_FIELD_DAILY_QUESTS_COMPLETED, questId);
+                SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(questId), true);
+                auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHARACTER_DAILYQUESTSTATUS);
+                statement->setUInt64(0, GetGUIDLow());
+                statement->setUInt32(1, questId);
+                statement->setUInt64(2, uint64(GameTime::GetGameTime()));
+                statement->setUInt32(3, GetSession()->GetAccountId());
+                CharacterDatabase.Execute(statement);
+                creature->ForceValuesUpdateAtIndex(OBJECT_FIELD_DYNAMIC_FLAGS);
+            }
+            permission = OWNER_PERMISSION;
+        }
+        else if (loot_type == LOOT_PICKPOCKETING)
         {
             if (!creature->lootForPickPocketed)
             {
@@ -24498,6 +24545,15 @@ bool Player::isAllowedToLoot(const Creature* creature)
 
     if (HasPendingBind())
         return false;
+
+    if (DreadscarRitualLoot::IsEncounterDemon(*creature))
+    {
+        if (!creature->HasInLootList(GetGUID()))
+            return false;
+        if (auto* loot = GetPersonalLoot(creature->GetGUID()))
+            return loot->GetLootOwner() == this && !loot->isLooted();
+        return !IsQuestDailyRewarded(DreadscarRitualLoot::DailyQuest);
+    }
 
     if(Loot* lootPesonal = GetPersonalLoot(creature->GetGUID()))
     {
