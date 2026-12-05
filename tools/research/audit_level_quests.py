@@ -270,7 +270,7 @@ class Audit:
                 "SpellCastingRequirements", lambda t, i: [t.value(i, 0), signed(t.value(i, 2), 16), t.value(i, 3)],
                 layout=0xD8B56E5D).values()
         }
-        self.items_on_use = group((r for r in e.native_rows(
+        self.item_effects = group((r for r in e.native_rows(
             "ItemEffect", lambda t, i: [t.parents.get(i, 0), *[t.value(i, c) for c in (0, 7)],
                                        signed(t.value(i, 3), 16)],
             "hotfix_item_effect", lambda r: integers(r, "ItemID", "SpellID", "TriggerType", "Charges"),
@@ -545,19 +545,27 @@ class Audit:
             if not loot_objects and entry != number(self.quests[quest], "StartItem") and any(
                     self.objects.get(a) and number(self.objects[a], "type") in (3, 50) for a in info["object_markers"]):
                 findings.add("object_item_marker_without_linked_loot")
-        uses = []
-        for _, spell, trigger, charges in self.items_on_use.get(entry, []):
+        uses, on_obtain = [], []
+        for _, spell, trigger, charges in self.item_effects.get(entry, []):
             scripts = [self.record_script(r["ScriptName"]) for r in self.spell_scripts.get(spell, [])]
             checks = self.spell_checks.get(spell, [])
             conditions = self.spell_conditions.get(spell, [])
             area, focus = self.casting_requirements.get(spell, [-1, 0])
-            uses.append({"spell": spell, "trigger": trigger, "charges": charges, "spell_present": spell in self.spells,
-                         "effects": self.effects.get(spell, []), "conditions": conditions, "checks": checks,
-                         "area_rules": self.spell_area_by_spell.get(spell, []),
-                         "base_db2_required_area_group": area, "base_db2_spell_focus": focus,
-                         "focus_objects": [self.actor("go", a) for a in self.focus_objects.get(focus, [])] if focus else [],
-                         "triggered_spells": {r[5]: self.effects.get(r[5], []) for r in self.effects.get(spell, []) if r[5]},
-                         "scripts": [name for name in scripts if name]})
+            effect = {"spell": spell, "trigger": trigger, "charges": charges, "spell_present": spell in self.spells,
+                      "effects": self.effects.get(spell, []), "conditions": conditions, "checks": checks,
+                      "area_rules": self.spell_area_by_spell.get(spell, []),
+                      "base_db2_required_area_group": area, "base_db2_spell_focus": focus,
+                      "focus_objects": [self.actor("go", a) for a in self.focus_objects.get(focus, [])] if focus else [],
+                      "triggered_spells": {r[5]: self.effects.get(r[5], []) for r in self.effects.get(spell, []) if r[5]},
+                      "scripts": [name for name in scripts if name]}
+            # Player::CastItemUseSpell accepts trigger 0. Inventory storage
+            # handles trigger 5 when the character obtains the item.
+            if trigger == 5:
+                on_obtain.append(effect)
+                if spell not in self.spells:
+                    findings.add("item_obtain_spell_missing")
+                continue
+            uses.append(effect)
             if (role != "objective" or self.item_basics.get(entry) == 12) and not (
                     checks or conditions or scripts or self.spell_area_by_spell.get(spell) or area > 0 or focus):
                 findings.add("item_use_target_gate_requires_manual_review")
@@ -565,6 +573,8 @@ class Audit:
                 findings.add("item_use_spell_missing")
         if uses:
             info["uses"] = uses
+        if on_obtain:
+            info["on_obtain"] = on_obtain
         return info
 
     def rotation_start(self, quest, row):
