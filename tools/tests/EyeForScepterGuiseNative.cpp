@@ -75,7 +75,7 @@ int main(int argc, char** argv)
         sQuestDataStore->LoadQuests();
         WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-            "WHERE SourceTypeOrReferenceId=13 AND SourceEntry=218545");
+            "WHERE SourceTypeOrReferenceId IN(13,17) AND SourceEntry=218545");
         WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
         sSpellMgr->LoadSpellAreas();
         sConditionMgr->LoadConditions();
