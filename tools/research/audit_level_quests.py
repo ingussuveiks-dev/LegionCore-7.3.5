@@ -21,6 +21,8 @@ LOOT_SOURCE = {"creature": 1, "fishing": 3, "object": 4, "item": 5, "mail": 6,
                "pickpocket": 8, "reference": 10, "skinning": 11, "spell": 12, "world": 31}
 SPAWN_SAMPLE = 6
 QUEST_TYPE_TASK = 3
+QUEST_FLAGS_TRACKING = 0x400
+UNIT_FLAGS_BLOCKING_ATTACK = 0x2 | 0x80 | 0x100 | 0x2000000
 FIRST_WORLD_QUEST_INFO = 109
 EMISSARY_QUEST_INFO = 128
 LEGION_ASSAULT_WRAPPER = 146
@@ -383,6 +385,11 @@ class Audit:
                     guid = number(row, "guid")
                     row["events"] = [number(r, "eventEntry") for r in events.get(guid, [])]
                     row["pools"] = [number(r, "pool_entry") for r in pools.get(guid, [])]
+        self.tracking_kills = {}
+        if (e.path / "creature_vignettes.tsv").exists() and (e.path / "hotfix_vignette.tsv").exists():
+            vignettes = e.native_rows("Vignette", lambda t, i: t.value(i, 6), "hotfix_vignette",
+                                     lambda r: number(r, "VisibleTrackingQuestID"), layout=0x52E3B381)
+            self.tracking_kills = self.vignette_kills(e.rows("creature_vignettes"), vignettes)
         self.loot = defaultdict(list)
         self.references = defaultdict(list)
         for kind in (*LOOT_SOURCE, "zone"):
@@ -413,6 +420,25 @@ class Audit:
     def object_loot_key(row):
         kind = number(row, "type")
         return number(row, "Data0" if kind == 51 else "Data1") if kind in (3, 25, 50, 51) else 0
+
+    def vignette_kills(self, bindings, vignettes):
+        routes = defaultdict(list)
+        for binding in bindings:
+            actor, vignette = integers(binding, "entry", "VignetteID")
+            quest = vignettes.get(vignette)
+            if quest not in self.scope or quest in self.disabled:
+                continue
+            creature = self.creatures.get(actor)
+            if not (number(self.quests[quest], "Flags") & QUEST_FLAGS_TRACKING) or not creature:
+                continue
+            # The kill dispatcher reads VisibleTrackingQuestID from the Vignette.
+            if number(creature, "unit_flags") & UNIT_FLAGS_BLOCKING_ATTACK:
+                continue
+            spawns = [number(spawn, "guid") for spawn in self.spawns["npc"].get(actor, ())
+                      if number(spawn, "spawnMask") and not number(spawn, "unit_flags") & UNIT_FLAGS_BLOCKING_ATTACK]
+            if spawns:
+                routes[quest].append({"entry": actor, "vignette": vignette, "spawns": spawns})
+        return routes
 
     def record_script(self, name):
         if name not in (None, "", "NULL", "SmartAI", "SmartGameObjectAI"):
@@ -635,6 +661,8 @@ class Audit:
         result["adventure_offers"] = self.adventure_offers.get(quest, [])
         result["character_creation_receipts"] = self.creation_receipts.get(quest, [])
         result["paragon_offers"] = self.paragon_offers.get(quest, [])
+        if tracking_kills := self.tracking_kills.get(quest):
+            result["vignette_tracking_kills"] = tracking_kills
         rotation = self.rotation_start(quest, row)
         if rotation is not None:
             result["world_quest_rotation"] = rotation
@@ -647,13 +675,13 @@ class Audit:
                                         offer["condition_levels"][0] <= self.max_level
                                         for offer in result["adventure_offers"])
         result["offer_reference"] = bool(any(kind.endswith("_start") for kind, _ in relations) or starter_items or
-                adventure_level_candidate or (rotation and rotation["areas"]) or
+                adventure_level_candidate or (rotation and rotation["areas"]) or tracking_kills or
                 any(r[1] == 150 for r in result["quest_spells"]) or
                 any(number(s, "action_type") == 7 for s in result["smart_quest"]))
         if not result["offer_reference"]:
             findings.add("quest_start_route_untraced")
         if (number(row, "QuestType") != QUEST_TYPE_TASK and not any(kind.endswith("_end") for kind, _ in relations)
-                and not (flags & (0x400 | 0x10000))):
+                and not (flags & (QUEST_FLAGS_TRACKING | 0x10000))):
             findings.add("quest_turn_in_route_untraced")
         items = [(item, "starter", 1) for item in starter_items]
         if start := number(row, "StartItem"):

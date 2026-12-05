@@ -68,6 +68,7 @@ $world = [ordered]@{
     disabled = 'SELECT entry,comment FROM disables WHERE sourceType=1 ORDER BY entry'
     relations = "SELECT 'npc_start' AS kind,id,quest FROM creature_queststarter UNION ALL SELECT 'npc_end',id,quest FROM creature_questender UNION ALL SELECT 'go_start',id,quest FROM gameobject_queststarter UNION ALL SELECT 'go_end',id,quest FROM gameobject_questender UNION ALL SELECT 'area_start',id,quest FROM area_queststart UNION ALL SELECT 'event_npc_start',id,quest FROM game_event_creature_quest UNION ALL SELECT 'event_go_start',id,quest FROM game_event_gameobject_quest ORDER BY quest,kind,id"
     creatures = 'SELECT w.entry,w.Name1,w.KillCredit1,w.KillCredit2,w.Displayid1,w.Displayid2,w.Displayid3,w.Displayid4,w.FlagQuest,c.gossip_menu_id,c.npcflag,c.minlevel,c.maxlevel,c.unit_flags,c.lootid,c.pickpocketloot,c.skinloot,c.AIName,c.VehicleId,c.ScriptName,s.LevelScalingMin,s.LevelScalingMax FROM creature_template_wdb w LEFT JOIN creature_template c ON c.entry=w.entry LEFT JOIN creature_template_scaling s ON s.Entry=w.entry ORDER BY w.entry'
+    creature_vignettes = 'SELECT w.entry,w.VignetteID FROM creature_template_wdb w JOIN creature_template c ON c.entry=w.entry WHERE w.VignetteID>0 ORDER BY w.entry'
     creature_spawns = 'SELECT guid,id,map,zoneId,areaId,spawnMask,PhaseId,phaseMask,modelid,npcflag,unit_flags,AiID,position_x,position_y,position_z FROM creature ORDER BY guid'
     objects = 'SELECT entry,type,name,displayId,flags,AiName,ScriptName,questItem1,questItem2,questItem3,questItem4,questItem5,questItem6,Data0,Data1,Data2,Data3,Data4,Data5,Data6,Data7,Data8,Data9,Data10,Data11,Data12,Data13,Data14,Data15,Data16,Data17,Data18,Data19,Data20,Data21,Data22,Data23,Data24,Data25,Data26,Data27,Data28,Data29,Data30,Data31,Data32 FROM gameobject_template ORDER BY entry'
     object_spawns = 'SELECT guid,id,map,zoneId,areaId,spawnMask,PhaseId,phaseMask,spawntimesecs,AiID,position_x,position_y,position_z FROM gameobject ORDER BY guid'
@@ -126,6 +127,7 @@ $hotfix = [ordered]@{
     hotfix_gameobjects = 'SELECT * FROM gameobjects ORDER BY ID'
     hotfix_area = 'SELECT ID,AreaName,VerifiedBuild FROM area_table ORDER BY ID'
     hotfix_area_group_member = 'SELECT ID,AreaID,AreaGroupID FROM area_group_member ORDER BY ID'
+    hotfix_vignette = 'SELECT ID,VisibleTrackingQuestID FROM vignette ORDER BY ID'
     hotfix_criteria_tree = 'SELECT ID,VerifiedBuild FROM criteria_tree ORDER BY ID'
     hotfix_lookup = 'SELECT TableHash,RecordID,Deleted FROM hotfix_data ORDER BY Id'
 }
