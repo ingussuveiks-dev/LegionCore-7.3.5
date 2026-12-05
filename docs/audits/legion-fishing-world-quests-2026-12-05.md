@@ -21,4 +21,14 @@ Migrācija sasaista sākotnējo rotāciju ar īsto apgabalu un katru zivju baru 
 
 Arhīvā `fixed/2026-12-05-profession-fishing/` saglabāti 137 diagnostikas faili. Arhīva manifesta SHA-256 ir `FC21CA5F5F1B3D48E479449BB2AA767B1850195E8E11B9BE82EED3C7226D692E`. Izdzēsti četri būves faili ar 150 637 633 baitiem. Dzēšanas manifesta SHA-256 ir `7BB2347DEBEE39DDC9FD8F2A8CB140807AEFDFC4871F4F506A149EABF3917992`. Pēc tīrīšanas darba izpildfaili un konfigurācija sakrita un avāriju mape bija tukša.
 
-Vēl jāpārbauda zivju baru redzamība, makšķeres un pludiņa lietošana, zivju bara dabiskā atjaunošanās un kartes attēlojums klientā. Stormheim Stormray uzdevumam 41275 darba datos ir atrodams zivju bara paraugs 247587, bet nav tā izvietojuma. Tā sākums un abi atlikušie ādu ieguves uzdevumi ir atsevišķi pārbaudāmi gadījumi.
+Vēl jāpārbauda zivju baru redzamība, makšķeres un pludiņa lietošana, zivju bara dabiskā atjaunošanās un kartes attēlojums klientā.
+
+## Huge Stormrays (41275)
+
+Atjaunots sākums pie 7.3.5 kvesta kartes punkta Stormheim apgabalā 8337. Esošais zonas atklātā ūdens loms dod 134571 aktīvā kvesta makšķerniekam. Uzdevumu var pabeigt ar desmit šādām zivīm. Spēlētāju ziņojumi piemin vairākas lielā zivju bara vietas. Darba un vēsturiskajos datos atradu pašu bara paraugu 247587, un tā sākotnējo izvietojumu un rotācijas sadalījumu vēl jāpārbauda. [Huge Stormrays vietu apraksti](https://www.wowhead.com/ptr/quest%3D41275/huge-stormrays)
+
+Izolētajā serverī pārbaudītas abas frakcijas pie kartes punkta ar īsto 45727 piekļuves nosacījumu un zvejas prasmi 75. Serveris no atklāta ūdens laupījuma ieskaitīja desmit zivis un vienu reizi izsniedza atlīdzību. Kontrolmēģinājums ar tukšo apgabalu atkārtoja trūkstošo kvesta sākumu. Atkārtoti sekmīgas arī iepriekšējās septiņas zivju baru pārbaudes. Gala stderr bija tukšs un nebija jaunu servera kļūdu vai avāriju.
+
+Darba MySQL reģistrēja `2026_12_05_06_stormheim_huge_stormrays_area.sql` kā `RELEASED` ar SHA-1 `77581B762BDC723FCEC11196E79278AD05A979DD`. Pēc ielādes pārbaudīts apgabals 8337. Darba `worldserver` ar PID 22024 sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, kļūdām, brīdinājumiem vai `DBErrors.log` ierakstiem. Testa MariaDB ar PID 19000 korekti aizvērās ar kodu 0.
+
+Arhīvā `fixed/2026-12-05-profession-stormray/` saglabāti 102 diagnostikas faili. Arhīva manifesta SHA-256 ir `15FDAEF44B8ED31F44434B6075E89357FDCD92F275A7B359E8251264B277997E`. Izdzēsti četri būves faili ar 150 595 227 baitiem. Dzēšanas manifesta SHA-256 ir `224FA62267B44BE6DD224373B0D9A97A7FBAC35BC786D6EDA47338A7A6A4FCD1`. Darba izpildfailu un konfigurācijas kontrolsummas sakrita un avāriju mape bija tukša.

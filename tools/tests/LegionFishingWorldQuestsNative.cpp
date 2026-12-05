@@ -19,6 +19,7 @@ template struct FixtureAccess<FishingGenerateTag, &QuestDataStoreMgr::GenerateWo
 namespace
 {
 constexpr uint32 MapId = 1220;
+constexpr uint32 StormrayQuest = 41275, StormrayArea = 8337, StormrayZone = 7541, StormrayItem = 134571, FishingBobber = 35591;
 struct FishingRoute { uint32 QuestId, Item, Pool, Spawn, Area, Phase, OldLoot; };
 constexpr FishingRoute Routes[] = {
     {41243, 134399, 254054, 25179013, 7731, 5971, 64266},
@@ -34,15 +35,16 @@ void LoadFishingRoutes(bool baseline)
 {
     LoadBarrensQuests(
 #include "LegionFishingWorldQuests.inc"
-        , std::size(Routes));
+        , std::size(Routes) + 1);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(25179013,25179046,25179016,25179003,25179000,25179047,25179048)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(254054,247584,247489,254057,247581,254059,254060)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(254054,247584,247489,254057,247581,254059,254060,35591)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(254054,247584,247489,254057,247581,254059,254060,64266,65095)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE fishing_loot_template AS SELECT * FROM legion_world.fishing_loot_template WHERE Entry IN(7541,8337)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7503 AND entry IN(401,402)) OR (zoneId=7334 AND entry IN(402,403)) OR (zoneId=7558 AND entry IN(403,404,405))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=23 AND ConditionTypeOrReference=9 AND ConditionValue1 IN(41243,41270,41609,41610,41611,41612,41613)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update "
-        "WHERE QuestID IN(41243,41270,41609,41610,41611,41612,41613)");
+        "WHERE QuestID IN(41243,41270,41275,41609,41610,41611,41612,41613)");
     if (baseline)
     {
         WorldDatabase.DirectExecute("UPDATE world_quest_update SET AreaID=''");
@@ -64,6 +66,7 @@ void LoadFishingRoutes(bool baseline)
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 25181000);
     sObjectMgr->LoadGameobjects();
     (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
+    (LootTemplates_Fishing.*Access(LoadLootTableTag{}))();
     sObjectMgr->LoadPhaseDefinitions();
     sConditionMgr->LoadConditions();
     sQuestDataStore->LoadWorldQuestTemplates();
@@ -94,10 +97,91 @@ bool CatchFish(LootPlayer& player, GameObject& pool, uint32 fish)
     return caught;
 }
 
+Position FindStormrayWater(Map& map)
+{
+    for (int dy = -12; dy <= 12; dy += 2)
+        for (int dx = -12; dx <= 12; dx += 2)
+        {
+            float const x = 2780.0f + dx;
+            float const y = 2323.0f + dy;
+            float const surface = map.GetWaterLevel(x, y);
+            uint32 zone, area;
+            map.GetZoneAndAreaId(zone, area, x, y, surface);
+            if (zone == StormrayZone && area == StormrayArea && map.IsInWater(x, y, surface - 0.3f))
+                return {x, y, surface};
+        }
+    throw std::runtime_error("Original Stormray quest point did not resolve to Stormheim fishing water");
+}
+
+void CheckStormray(bool baseline)
+{
+    auto quest = sQuestDataStore->GetQuestTemplate(StormrayQuest);
+    auto task = sQuestV2CliTaskStore.LookupEntry(StormrayQuest);
+    auto condition = task ? sPlayerConditionStore.LookupEntry(task->ConditionID) : nullptr;
+    Require(quest && quest->IsWorld() && quest->QuestSortID == StormrayZone && condition && condition->PrevQuestID[0] == 45727 &&
+        task->FiltMinSkillID == SKILL_FISHING && task->FiltMinSkillValue == 75 && LootTemplates_Fishing.GetLootFor(StormrayZone),
+        "Original Stormray quest, unlock or fishing loot differs");
+    auto registration = (sQuestDataStore->*Access(FishingUpdateTag{}))(StormrayQuest, quest->QuestInfoID, 10941);
+    Require(registration && registration->Timer == 43200 && !registration->EventID &&
+        registration->AreaIDs == (baseline ? std::vector<uint32>{} : std::vector<uint32>{StormrayArea}),
+        "Stormray rotation timing or area differs");
+    auto rotation = (sQuestDataStore->*Access(FishingGenerateTag{}))(registration, registration->worldQuest);
+    Require(rotation && rotation->ResetTime > GameTime::GetGameTime(), "Stormray quest did not rotate in");
+    for (uint8 race : {RACE_HUMAN, RACE_ORC})
+    {
+        Map map(MapId, StormrayQuest * 10 + race, 0, DIFFICULTY_NONE);
+        Position const water = FindStormrayWater(map);
+        LootPlayer player(KeepSession(map, "Stormray fisher"), map, StormrayQuest * 10 + race, water);
+        PrepareVisitor(player, race);
+        player.SetLevel(110);
+        uint32 const unlockBit = sDB2Manager.GetQuestUniqueBitFlag(45727);
+        Require(unlockBit && !sConditionMgr->IsPlayerMeetingCondition(&player, task->ConditionID), "Missing Stormray unlock gate");
+        player.SetRewardedQuest(45727);
+        player.SetQuestCompletedBit(unlockBit, true);
+        player.RefreshWorldQuestAreaTasks();
+        Require(player.FindQuestSlot(StormrayQuest) == MAX_QUEST_LOG_SIZE, "The Stormray task admitted an unskilled visitor");
+        player.SetSkill(SKILL_FISHING, 1, 75, 800);
+        player.UpdateWorldQuestAreaTasks(StormrayZone, StormrayZone);
+        Require(player.FindQuestSlot(StormrayQuest) == MAX_QUEST_LOG_SIZE, "The Stormray task started outside its fishing area");
+        player.RefreshWorldQuestAreaTasks();
+        Require((player.FindQuestSlot(StormrayQuest) < MAX_QUEST_LOG_SIZE) != baseline, "Stormray task activation differs at the original map point");
+        if (baseline)
+            continue;
+
+        GameObject bobber;
+        Require(bobber.Create(25180000 + race, FishingBobber, &map, 1, water, G3D::Quat(0, 0, 0, 1), 255, GO_STATE_READY),
+            "Native Stormray fishing bobber did not load");
+        uint32 caught = 0;
+        for (unsigned attempt = 0; attempt < 400 && !player.WorldQuestCompleted(StormrayQuest); ++attempt)
+        {
+            Loot loot;
+            bobber.getFishLoot(&loot, &player);
+            WorldPackets::Loot::LootResponse response;
+            loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+            for (auto const& item : response.Items)
+                if (item.Loot.ItemID == StormrayItem)
+                {
+                    player.StoreLootItem(item.LootListID - 1, &loot);
+                    caught += item.Quantity;
+                }
+        }
+        Require(caught == 10 && player.WorldQuestCompleted(StormrayQuest) && !player.CanRewardWorldQuest(quest) && !player.HasItemCount(StormrayItem),
+            "The ten open-water Stormray catches did not complete and reward the task");
+        bobber.ResetMap();
+    }
+    std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: Huge Stormrays was unavailable at its original map point\n" :
+        "PASS Huge Stormrays activates at its original map point and rewards actual open-water catches for both factions\n");
+}
+
 void CheckFishingRoutes()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Baseline", false);
     LoadFishingRoutes(baseline);
+    if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Stormray", false))
+    {
+        CheckStormray(baseline);
+        return;
+    }
     for (FishingRoute const& route : Routes)
     {
         std::cout << "Fishing world quest " << route.QuestId << " in area " << route.Area << std::endl;
