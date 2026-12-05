@@ -1,0 +1,338 @@
+#define HARBARON_NATIVE_SUPPORT_ONLY
+#include "HarbaronFragmentNative.cpp"
+#include "DisableMgr.h"
+#include "GameObjectPackets.h"
+#include "SmartScriptMgr.h"
+#include "SpellPackets.h"
+#include "WaypointManager.h"
+
+struct AssaultScheduleTag
+{
+    using Type = WorldQuestUpdate const* (QuestDataStoreMgr::*)(uint32, uint32, uint32);
+    friend Type Access(AssaultScheduleTag);
+};
+template struct FixtureAccess<AssaultScheduleTag, &QuestDataStoreMgr::GetWorldQuestUpdate>;
+
+struct AssaultRotationTag
+{
+    using Type = WorldQuest const* (QuestDataStoreMgr::*)(WorldQuestUpdate const*, WorldQuestTemplate const*);
+    friend Type Access(AssaultRotationTag);
+};
+template struct FixtureAccess<AssaultRotationTag, &QuestDataStoreMgr::GenerateWorldQuest>;
+
+struct AssaultKillQueueTag
+{
+    using Type = FunctionProcessor Unit::*;
+    friend Type Access(AssaultKillQueueTag);
+};
+template struct FixtureAccess<AssaultKillQueueTag, &Unit::m_Functions>;
+
+struct AssaultPetControlTag
+{
+    using Type = bool Unit::*;
+    friend Type Access(AssaultPetControlTag);
+};
+template struct FixtureAccess<AssaultPetControlTag, &Unit::m_ControlledByPlayer>;
+
+struct AssaultLootTag
+{
+    using Type = uint32 (LootStore::*)();
+    friend Type Access(AssaultLootTag);
+};
+template struct FixtureAccess<AssaultLootTag, &LootStore::LoadLootTable>;
+
+struct AssaultAchievementsTag
+{
+    using Type = std::vector<CompletedAchievementData*> AchievementMgr<Player>::*;
+    friend Type Access(AssaultAchievementsTag);
+};
+template struct FixtureAccess<AssaultAchievementsTag, &AchievementMgr<Player>::_completedAchievementsArr>;
+
+namespace
+{
+constexpr uint32 Legion = 1220, Zagmothar = 45927, Tadpoles = 46262, Wardens = 45058;
+constexpr ObjectGuid::LowType ZagmotharSpawn = 25300500, CoveSpawn = 25300600, FarondaleSpawn = 25300700;
+
+class AssaultPlayer : public DungeonPlayer
+{
+public:
+    AssaultPlayer(Map& map, uint8 race, uint32 low) : DungeonPlayer(map, race, low)
+    {
+        Require(Sessions().emplace(low, WorldSessionPtr(GetSession(), [](WorldSession*) {})).second, "Test session key collision");
+    }
+
+    ~AssaultPlayer()
+    {
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < GetInventoryEndSlot(); ++slot)
+            if (GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                DestroyItem(INVENTORY_SLOT_BAG_0, slot, false);
+        Sessions().erase(GetGUID().GetCounter());
+    }
+
+    void UnlockAssaults()
+    {
+        static CompletedAchievementData unlocked;
+        auto manager = GetAchievementMgr().operator->();
+        (manager.operator->()->*Access(AssaultAchievementsTag{})).at(11473) = &unlocked;
+    }
+
+private:
+    static SessionMap& Sessions() { return const_cast<SessionMap&>(sWorld->GetAllSessions()); }
+};
+
+void LoadAssaults(bool baseline)
+{
+    auto fixture = CharacterDatabase.Query("SELECT DATABASE()");
+    Require(fixture && fixture->Fetch()[0].GetString() == "fixture_char", "Use an isolated character database for quest rewards");
+    CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+    CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE assault_rotation_seed LIKE world_quest");
+    CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest LIKE assault_rotation_seed");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=25300500 OR guid BETWEEN 25300600 AND 25300615 OR guid BETWEEN 25300700 AND 25300722");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid=25300500");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id=25300500");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid BETWEEN 25300600 AND 25300602");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=115969");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(115969,117964)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update WHERE QuestID IN(45058,45927,46262)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId IN(7334,7503,7558) AND entry=1701");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup IN(7334,7503,7558) AND SourceEntry=1701) OR (SourceTypeOrReferenceId=18 AND SourceGroup=115969)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    DisableMgr::LoadDisables();
+    sObjectMgr->LoadTrinityStrings();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sQuestDataStore->LoadQuests();
+    if (!baseline)
+    {
+        sObjectMgr->LoadNPCSpellClickSpells();
+        sObjectMgr->LoadCreatures();
+        sObjectMgr->LoadCreatureAddons();
+        sObjectMgr->LoadGameobjects();
+        sWaypointMgr->Load();
+        sSmartScriptMgr->LoadSmartAIFromDB();
+        (LootTemplates_Reference.*Access(AssaultLootTag{}))();
+        (LootTemplates_Creature.*Access(AssaultLootTag{}))();
+        sObjectMgr->LoadPhaseDefinitions();
+        sConditionMgr->LoadConditions();
+    }
+    sQuestDataStore->LoadWorldQuestTemplates();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, FarondaleSpawn + 30);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, CoveSpawn + 30);
+    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Legion,{}}});
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Legion,{}}});
+}
+
+struct Route { uint32 Quest, Variable, Zone, Area, Phase; ObjectGuid::LowType Spawn; };
+constexpr Route Routes[] = {
+    { Zagmothar, 13004, 7558, 7558, 7465, ZagmotharSpawn },
+    { Tadpoles, 13003, 7503, 7883, 7466, CoveSpawn },
+    { Wardens, 12771, 7334, 7556, 7467, FarondaleSpawn }
+};
+
+void Tick(Player& player)
+{
+    player.Unit::Update(150);
+    if (player.NeedPhaseRecalculate)
+        player.GetPhaseMgr().Recalculate();
+    if (player.NeedPhaseUpdate)
+        player.GetPhaseMgr().Update();
+}
+
+void MoveTo(Player& player, WorldObject const& target)
+{
+    player.GetMap()->PlayerRelocation(&player, target.GetPositionX(), target.GetPositionY(), target.GetPositionZ(), target.GetOrientation());
+}
+
+Creature& LoadEnemy(Map& map, ObjectGuid::LowType guid)
+{
+    auto const* data = sObjectMgr->GetCreatureData(guid);
+    Require(data && data->mapid == Legion, "Assault creature lacks its placed data");
+    map.LoadGrid(data->posX, data->posY);
+    auto* actor = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Legion, data->id, guid));
+    Require(actor && actor->IsAlive(), "Assault actor could not load alive");
+    return *actor;
+}
+
+void Kill(Player& beneficiary, Unit& attacker, Creature& enemy)
+{
+    MoveTo(beneficiary, enemy);
+    Require(beneficiary.InSamePhase(&enemy), "The attacker cannot reach the assault phase");
+    attacker.Relocate(enemy.GetPosition());
+    attacker.DealDamage(&enemy, uint32(enemy.GetHealth(&attacker)));
+    Require(!enemy.IsAlive(), "The lethal damage did not kill a placed assault enemy");
+    (beneficiary.*Access(AssaultKillQueueTag{})).Update(100);
+}
+
+void ClickCage(Player& visitor, GameObject const& cage)
+{
+    WorldPacket wire(CMSG_GAME_OBJ_USE);
+    wire << cage.GetGUID();
+    WorldPackets::GameObject::GameObjectUse packet(std::move(wire));
+    packet.Read();
+    visitor.GetSession()->HandleGameObjectUse(packet);
+}
+
+void PlayTadpoles(DungeonPlayer& visitor, Map& map)
+{
+    for (uint32 count = 0; count < 3; ++count)
+    {
+        auto const guid = CoveSpawn + count;
+        auto const* data = sObjectMgr->GetGOData(guid);
+        Require(data && data->id == 268380, "A Shipwreck Cove cage placement is missing");
+        map.LoadGrid(data->posX, data->posY);
+        auto* cage = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Legion, data->id, guid));
+        Require(cage && visitor.InSamePhase(cage), "A Shipwreck Cove cage is missing or out of phase");
+        MoveTo(visitor, *cage);
+        ClickCage(visitor, *cage);
+        ClickCage(visitor, *cage);
+        Require(visitor.GetQuestObjectiveData(Tadpoles, 268380) == int32(count + 1), "The same cage was lost or counted twice");
+    }
+    DungeonPet pet(visitor, map);
+    DungeonGuardian guardian(visitor, map);
+    pet.*Access(AssaultPetControlTag{}) = true;
+    guardian.*Access(AssaultPetControlTag{}) = true;
+    Unit* attackers[] = {&visitor, &pet, &guardian};
+    for (uint32 count = 0; count < 16; ++count)
+    {
+        Kill(visitor, *attackers[count % 3], LoadEnemy(map, CoveSpawn + count));
+        if (count < 15)
+            Require(!visitor.WorldQuestCompleted(Tadpoles) && visitor.GetQuestObjectiveData(Tadpoles, 119654) == int32(count + 1),
+                "A demon family or owned killer lost or duplicated the shared defeat credit");
+    }
+}
+
+void PlayWardens(DungeonPlayer& visitor, Map& map)
+{
+    auto const* rescue = sSpellMgr->GetSpellInfo(230905);
+    Require(rescue, "The original Scalewarden spell is missing");
+    for (uint32 count = 0; count < 10; ++count)
+    {
+        Creature& captive = LoadEnemy(map, FarondaleSpawn + count);
+        Require(visitor.InSamePhase(&captive), "The native Farondale captive is out of phase");
+        MoveTo(visitor, captive);
+        WorldPackets::Spells::SpellClick packet{WorldPacket(CMSG_SPELL_CLICK)};
+        packet.SpellClickUnitGuid = captive.GetGUID();
+        visitor.GetGlobalCooldownMgr().CancelGlobalCooldown(rescue); // Simulate the time moving to the next captive.
+        visitor.GetSession()->HandleSpellClick(packet);
+        for (unsigned tick = 0; tick < 20; ++tick)
+            Tick(visitor);
+        int32 const firstClick = visitor.GetQuestObjectiveData(Wardens, 115969);
+        visitor.GetGlobalCooldownMgr().CancelGlobalCooldown(rescue);
+        visitor.GetSession()->HandleSpellClick(packet);
+        for (unsigned tick = 0; tick < 20; ++tick)
+            Tick(visitor);
+        if (count < 9)
+        {
+            std::cout << "Scalewarden " << count + 1 << ": first " << firstClick << ", after retry " << visitor.GetQuestObjectiveData(Wardens, 115969)
+                << ", spellclick flag " << captive.HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK)
+                << ", LOS " << visitor.IsWithinLOSInMap(&captive) << ", captive area " << captive.GetAreaId() << '\n';
+            Require(!visitor.WorldQuestCompleted(Wardens) && firstClick == int32(count + 1) &&
+                visitor.GetQuestObjectiveData(Wardens, 115969) == firstClick, "The native rescue lost a rescued dragon or counted a repeated click");
+        }
+    }
+}
+
+void CheckRoute(Route const& route, bool baseline)
+{
+    auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+    Require(quest && sPhaseStore.LookupEntry(route.Phase), "A Legion assault quest or its 7.3.5 phase is unavailable");
+    auto const* schedule = (sQuestDataStore->*Access(AssaultScheduleTag{}))(route.Quest, quest->QuestInfoID, route.Variable);
+    Require(schedule && schedule->Timer == 21600, "The six-hour assault schedule is missing");
+    if (baseline)
+    {
+        auto result = WorldDatabase.PQuery("SELECT COUNT(*) FROM creature WHERE guid=" UI64FMTD, route.Spawn);
+        Require(schedule->AreaIDs.empty() && result && !result->Fetch()[0].GetUInt32(), "The original missing start and actor were not reproduced");
+        std::cout << "EXPECTED COUNTERFACTUAL: missing area and assault actor for " << route.Quest << '\n';
+        return;
+    }
+
+    Require(schedule->AreaIDs == std::vector<uint32>{route.Area} && !sQuestDataStore->GetWorldQuest(quest), "The assault started outside its rotation");
+    for (uint8 race : {RACE_HUMAN, RACE_ORC})
+    {
+        Map map(Legion, route.Quest * 10 + race, 0, DIFFICULTY_NONE);
+        Creature& first = LoadEnemy(map, route.Spawn);
+        AssaultPlayer visitor(map, race, route.Quest * 10 + race);
+        MoveTo(visitor, first);
+        visitor.UpdateZone(route.Zone, route.Area);
+        visitor.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(visitor.getLevel()));
+        visitor.RefreshWorldQuestAreaTasks();
+        Require(!visitor.InSamePhase(&first), "The assault's inactive placement is visible");
+        if (race == RACE_HUMAN)
+            Require((sQuestDataStore->*Access(AssaultRotationTag{}))(schedule, schedule->worldQuest), "The assault cannot rotate in");
+        visitor.RefreshWorldQuestAreaTasks();
+        Require(visitor.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The assault ignored its Legion achievement gate");
+        visitor.UnlockAssaults();
+        visitor.RefreshWorldQuestAreaTasks();
+        Tick(visitor);
+        Require(visitor.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && visitor.InSamePhase(&first), "The eligible visitor cannot reach the active assault");
+
+        if (route.Quest == Zagmothar)
+        {
+            Require(first.GetEntry() == 117964 && first.GetWaypointPath() == ZagmotharSpawn && sSpellMgr->GetSpellInfo(238586),
+                "Zagmothar lost his patrol or the Legion Hateful Smash spell");
+            if (race == RACE_HUMAN)
+                Kill(visitor, visitor, first);
+            else
+            {
+                DungeonPet pet(visitor, map);
+                pet.*Access(AssaultPetControlTag{}) = true;
+                Kill(visitor, pet, first);
+            }
+        }
+        else if (route.Quest == Tadpoles)
+            PlayTadpoles(visitor, map);
+        else
+            PlayWardens(visitor, map);
+
+        Tick(visitor);
+        Require(visitor.WorldQuestCompleted(route.Quest) && !visitor.CanRewardWorldQuest(quest) && !visitor.InSamePhase(&first),
+            "The assault did not award once and remove the active phase");
+        std::cout << "PASS Legion assault quest " << route.Quest << " completed for race " << unsigned(race) << '\n';
+    }
+
+    Map map(Legion, route.Quest * 10 + 3, 0, DIFFICULTY_NONE);
+    Creature& actor = LoadEnemy(map, route.Spawn);
+    AssaultPlayer lateVisitor(map, RACE_HUMAN, route.Quest * 10 + 3);
+    MoveTo(lateVisitor, actor);
+    lateVisitor.UpdateZone(route.Zone, route.Area);
+    lateVisitor.UnlockAssaults();
+    lateVisitor.RefreshWorldQuestAreaTasks();
+    Tick(lateVisitor);
+    Require(lateVisitor.InSamePhase(&actor), "The late eligible player cannot see the running assault");
+    sQuestDataStore->ResetWorldQuest(route.Quest);
+    sQuestDataStore->QueueWorldQuestTaskRefreshes();
+    (lateVisitor.*Access(AssaultKillQueueTag{})).Update(1);
+    Tick(lateVisitor);
+    Require(!lateVisitor.InSamePhase(&actor) && !lateVisitor.CanRewardWorldQuest(quest), "A rotation left the assault visible or rewardable after it expired");
+    std::cout << "PASS Legion assault quest " << route.Quest << " cleaned up an unfinished attempt on rotation end\n";
+}
+}
+
+int main(int argc, char** argv)
+{
+    int result = EXIT_SUCCESS;
+    try
+    {
+        InitializeDungeon(argc, argv);
+        bool const baseline = std::getenv("LEGION_ASSAULT_WARDENS_BASELINE") != nullptr;
+        LoadAssaults(baseline);
+        for (auto const& route : Routes)
+            CheckRoute(route, baseline);
+    }
+    catch (std::exception const& error)
+    {
+        std::cerr << error.what() << '\n';
+        result = EXIT_FAILURE;
+    }
+    CharacterDatabase.Close();
+    LoginDatabase.Close();
+    WorldDatabase.Close();
+    HotfixDatabase.Close();
+    MySQL::Library_End();
+    return result;
+}

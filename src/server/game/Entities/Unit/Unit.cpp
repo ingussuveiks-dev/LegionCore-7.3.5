@@ -24455,6 +24455,12 @@ void Unit::JumpTo(WorldObject* obj, float speedZ)
 
 bool Unit::HandleSpellClick(Unit* clicker, int8 seatId)
 {
+    if (GetEntry() == 115969 && GetMapId() == 1220 && GetAreaId() == 7556 &&
+        (seatId >= 0 || !IsAlive() || !HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) ||
+         !clicker->IsPlayer() || !clicker->IsAlive() || !clicker->InSamePhase(this) ||
+         !clicker->IsWithinDistInMap(this, INTERACTION_DISTANCE) || !clicker->IsWithinLOSInMap(this)))
+        return false;
+
     if (GetMapId() == 870 && GetEntry() >= 58441 && GetEntry() <= 58443 && HasQuestObjectScope())
         if (!clicker->IsPlayer() || !clicker->IsAlive() || clicker->GetVehicle() || !CanTargetQuestObject(clicker) ||
             !clicker->InSamePhase(this) || !clicker->IsWithinDistInMap(this, INTERACTION_DISTANCE) ||
