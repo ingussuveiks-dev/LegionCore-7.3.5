@@ -1482,7 +1482,7 @@ if($LegionSkinningWorldQuests){
 }
 if($OurLastHope){
  $probeSource = "$PSScriptRoot/NativeOurLastHope.cpp"
- [IO.File]::WriteAllText("$out/NativeOurLastHope.inc",$query+' " WHERE ID IN(38668,38669,38672) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeOurLastHope.inc",$query+' " WHERE ID IN(38668,38669,38672,40422) ORDER BY ID"')
 }
 if($WardensBreakingOut){
  $probeSource = "$PSScriptRoot/NativeWardensBreakingOut.cpp"
@@ -2903,6 +2903,7 @@ if($HellHathFury){
  $config+="`r`nLogger.scripts.ai=2,Console"
 }
 if($FrostfinBaitBaseline){$config+="`r`nNativeFrostfinBait.Original = 1"}
+if($OurLastHope){$config+="`r`nNativeOurLastHope.Presentation = 1"}
 if($BramblestaffBaseline){$config+="`r`nNativeBramblestaff.Baseline = 1"}
 if($FirestarterBaseline){$config+="`r`nNativeFirestarter.Baseline = 1"}
 if($SlitherbladeBaseline){$config+="`r`nNativeSlitherblade.Baseline = 1"}

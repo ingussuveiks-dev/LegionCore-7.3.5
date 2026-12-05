@@ -33,6 +33,9 @@ constexpr uint32 ChamberVictory = 106241;
 Position const ChamberEntrance{4084.27f, -298.11f, -282.07f, 3.118031f};
 constexpr uint32 BreakingOut = WardensBreakingOut::QuestId;
 constexpr uint32 WardensCells = 7873;
+constexpr uint32 PrisonAwakening = 191649;
+constexpr uint32 PrisonAwakeningReceipt = 40422;
+constexpr uint32 MaievCellsSpawn = 366418;
 constexpr uint64 PrisonLever = 131125;
 constexpr int32 StartPrisonerRoute = 38672;
 constexpr uint32 RiseOfTheIllidari = 38690;
@@ -1312,13 +1315,22 @@ public:
 
         void MoveInLineOfSight(Unit* who) override
         {
-            if (who->GetTypeId() != TYPEID_PLAYER || who->IsOnVehicle())
+            Player* player = who->ToPlayer();
+            if (!player || player->IsOnVehicle())
                 return;
+
+            // The native conversation needs this Maiev to be visible before the
+            // cast records the awakening and prevents another attempt.
+            if (me->GetDBTableGUIDLow() == MaievCellsSpawn && me->GetMapId() == WardensPrisonMap && player->GetAreaId() == WardensCells &&
+                player->getClass() == CLASS_DEMON_HUNTER && player->IsAlive() && !player->HasPendingTeleport() &&
+                player->GetQuestStatus(38668) == QUEST_STATUS_NONE && player->GetQuestStatus(38669) == QUEST_STATUS_NONE &&
+                !player->GetQuestRewardStatus(PrisonAwakeningReceipt) && player->FindNearestCreature(me->GetEntry(), 25.0f) == me)
+                player->CastSpell(player, PrisonAwakening, true);
 
             // Quest starts are not replayed for an accepted log after reconnecting.
             if (me->GetDBTableGUIDLow() == 366529 && me->GetMapId() == WardensPrisonMap && me->InSamePhase(who) &&
-                NeedsBetrayerChamber(who->ToPlayer()) && me->IsWithinDistInMap(who, 8.0f) && me->IsWithinLOSInMap(who) &&
-                !who->ToPlayer()->HasPendingTeleport() && !who->HasAura(BetrayerSceneSpell))
+                NeedsBetrayerChamber(player) && me->IsWithinDistInMap(who, 8.0f) && me->IsWithinLOSInMap(who) &&
+                !player->HasPendingTeleport() && !who->HasAura(BetrayerSceneSpell))
                 who->CastSpell(who, BetrayerSceneSpell, true);
 
             GuidSet::iterator itr = m_player_for_event.find(who->GetGUID());

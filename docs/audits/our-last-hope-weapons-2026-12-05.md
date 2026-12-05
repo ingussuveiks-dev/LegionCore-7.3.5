@@ -19,3 +19,11 @@ Darba `worldserver` ar PID 11048 sasniedza gatavību un noslēdzās ar kodu 0 be
 Arhīvā `fixed/2026-12-05-our-last-hope/` saglabāti 363 diagnostikas faili. Arhīva manifesta SHA-256 ir `27896D79B97029ADF00C2FC8B47119C7283B42FEE662712CD4D6AF0625199AD6`. Izdzēsts 21 aizstāts būves fails ar 1 439 721 686 baitiem. Dzēšanas manifesta SHA-256 ir `770D0689C8ED221F96F00127BB6E0A09D26B3D8931D9077A38E9B89166109F83`. Jaunākā atkopšanas kopija ir `continuation/our-last-hope-rollback`.
 
 Spēles klientā vēl jāpārbauda statīva izgaismojums, ieroču uzvilkšanas attēlojums un faktiskā atgriešanās pēc savienojuma pārtraukuma.
+
+## Pamošanās aina
+
+Sākotnējā Maiev 366418 tagad izsauc dzimto 191649, kad spēlētājs vēl nav sācis 38668 un var atrast šo aktieri savā fāzē. Agrākie savstarpēji izslēdzošie `spell_area` vārti bloķēja ainu. Vienkārša automātiskas buršanas atjaunošana patērēja 40422 pamošanās atzīmi pirms aktiera redzamības, tāpēc pārbaudes vidē saruna 492 netika publicēta. Redzamā aktiera izsaukums sasaista dzimto īslaicīgo auru, sarunu un pastāvīgo pamošanās atzīmi. Vēlāk dzimtā 193228 efekts 164 noņem 193284 pārklājumu pēc īstas galvenās rokas aprīkošanas. [Pirmā Maiev uzdevuma gaita](https://www.wowhead.com/quest%3D38668/our-last-hope) [Ievada apraksts](https://warcraft.blizzplanet.com/blog/comments/our-last-hope-havoc-demon-hunter-artifact-questline)
+
+Abām rasēm pārbaudīts viens publicēts pamošanās stāsts, abas auras un 40422 atzīme. Pēc atkārtota laukuma un aktiera notikuma pamošanās neatkārtojās. Pilnas somas un otrās rokas paņemšana saglabāja pārklājumu, un īstā galvenās rokas burvestība to noņēma. Atkārtoti izieta nodošana pie Maiev un *Breaking Out* atbloķēšana. Atsevišķā *Breaking Out* kontrolē pārbaudīti abi cell bloka ceļi līdz sviras atlīdzībai. Klientā vēl jāpārbauda pamošanās attēlojums un sarunas atskaņošana.
+
+Darba servera gala saistē apstiprināts `scripts:warden_prison.obj`. Darba MySQL reģistrēja migrāciju 21 kā `RELEASED` un pēc starta apstiprināja abas auru rindas un 40422 buršanas nosacījumu.

@@ -1,6 +1,11 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
+#include "Conversation.h"
+#include "ConversationData.h"
+#include "CreatureTextMgr.h"
 #include "ItemPackets.h"
+
+void AddSC_warden_prison();
 
 namespace
 {
@@ -8,12 +13,14 @@ constexpr uint32 Prison = 1468, Zone = 7814, Cells = 7873;
 constexpr uint32 Previous = 38668, QuestId = 38669, Next = 38672;
 constexpr uint32 Maiev = 92718, Rack = 241553;
 constexpr uint32 MainHand = 128956, OffHand = 132243, MainCredit = 97574, OffCredit = 98369;
+constexpr uint32 WarglaivePresentation = 193284;
+constexpr uint32 PrisonIntro = 191649, PrisonIntroReceipt = 40422, AwakeningConversation = 492;
 
-void LoadPrisonWeapons(bool baseline)
+void LoadPrisonWeapons(bool baseline, int32 presentation)
 {
     LoadBarrensQuests(
 #include "NativeOurLastHope.inc"
-        , 3);
+        , 4);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=366418");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid=131121");
@@ -22,11 +29,23 @@ void LoadPrisonWeapons(bool baseline)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(38669,38672)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest=38669");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=7814 AND entry IN(20,101)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN(191649,193284,193228,193780)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_data AS SELECT * FROM legion_world.conversation_data WHERE entry=492");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_actor AS SELECT * FROM legion_world.conversation_actor WHERE entry=492");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_creature AS SELECT * FROM legion_world.conversation_creature WHERE entry=492");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=92718");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=7814 AND SourceEntry IN(20,101)) OR "
+        "(SourceTypeOrReferenceId=17 AND SourceEntry=191649) OR "
         "(SourceTypeOrReferenceId=4 AND SourceGroup=241553)");
     if (baseline)
         WorldDatabase.DirectExecute("DELETE FROM conditions WHERE SourceTypeOrReferenceId=4");
+    if (presentation == 0)
+    {
+        WorldDatabase.DirectExecute("UPDATE spell_area SET quest_start=38669,quest_end=38669,classmask=0,autocast=1,"
+            "quest_start_status=1,quest_end_status=64 WHERE spell IN (191649,193284) AND area=7873");
+        WorldDatabase.DirectExecute("DELETE FROM conditions WHERE SourceTypeOrReferenceId=17 AND SourceEntry=191649");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadTrinityStrings();
     sObjectMgr->LoadItemTemplates();
@@ -36,8 +55,10 @@ void LoadPrisonWeapons(bool baseline)
     sObjectMgr->LoadGameObjectTemplate();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 913910);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 913910);
+    ObjectAccessor::SetGuidSize(HighGuid::Conversation, 1);
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
+    sConversationDataStore->LoadConversationData();
     sObjectMgr->LoadPhaseDefinitions();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
@@ -48,8 +69,16 @@ void LoadPrisonWeapons(bool baseline)
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+    sSpellMgr->LoadSpellAreas();
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Prison,{}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Prison,{}}});
+    if (presentation >= 0)
+    {
+        sCreatureTextMgr->LoadCreatureTexts();
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_warden_prison();
+        sScriptMgr->SwapScriptContext(true);
+    }
 }
 
 std::vector<uint16> FillBags(LootPlayer& player)
@@ -102,7 +131,8 @@ void CloseRack(LootPlayer& player, GameObject const& rack)
 void CheckWeapons()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("NativeOurLastHope.Baseline", false);
-    LoadPrisonWeapons(baseline);
+    int32 const presentation = sConfigMgr->GetIntDefault("NativeOurLastHope.Presentation", -1);
+    LoadPrisonWeapons(baseline, presentation);
     for (uint8 race : {RACE_NIGHTELF, RACE_BLOODELF})
     {
         Map map(Prison, 386690 + race, 0, DIFFICULTY_NONE);
@@ -110,6 +140,8 @@ void CheckWeapons()
         auto maiev = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Prison, Maiev, 366418));
         auto rack = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Prison, Rack, 131121));
         Require(maiev && rack && rack->GetGOInfo()->GetLockId() == 93, "The original Maiev or locked warglaive rack did not publish");
+        auto* const stories = sObjectMgr->GetGenerator<HighGuid::Conversation>();
+        auto const firstStory = stories->GetNextAfterMaxUsed();
         LootPlayer player(KeepSession(map, "Illidari prison weapons"), map, 386690 + race, maiev->GetPosition());
         player.SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_DEMON_HUNTER);
         PrepareVisitor(player, race);
@@ -122,11 +154,46 @@ void CheckWeapons()
         player.SetSkill(SKILL_SWORDS, 0, 1, 1);
         player.SetCanDualWield(true);
         player.UpdateZone(Zone, Cells);
+        if (presentation >= 0)
+        {
+            Require(!player.HasAura(PrisonIntro) && !player.GetQuestRewardStatus(PrisonIntroReceipt),
+                "A raw area update consumed the awakening before the actor was visible");
+            Advance(player, 200);
+            Require(player.FindNearestCreature(Maiev, 25.0f) == maiev, "The player could not resolve the original Maiev actor");
+            maiev->AI()->MoveInLineOfSight_Safe(&player);
+            Advance(player, 100);
+            auto* conversation = ObjectAccessor::GetConversation(player, ObjectGuid::Create<HighGuid::Conversation>(Prison, AwakeningConversation, firstStory));
+            std::cout << "Awakening on entry: spell=" << player.HasAura(PrisonIntro) << " overlay=" << player.HasAura(WarglaivePresentation)
+                      << " tracking=" << player.GetQuestRewardStatus(PrisonIntroReceipt) << " conversation=" << bool(conversation)
+                      << " attempts=" << stories->GetNextAfterMaxUsed() - firstStory << '\n';
+            Require(player.HasAura(PrisonIntro) == bool(presentation) &&
+                player.HasAura(WarglaivePresentation) == bool(presentation) &&
+                player.GetQuestRewardStatus(PrisonIntroReceipt) == bool(presentation) && bool(conversation) == bool(presentation),
+                "The native awakening and its tracking receipt did not match the loaded area rule");
+            if (conversation)
+            {
+                Require(conversation->GetCasterGUID() == player.GetGUID(), "The Awakening was not published for its actual player");
+                auto const afterAwakening = stories->GetNextAfterMaxUsed();
+                conversation->Remove();
+                map.RemoveAllObjectsInRemoveList();
+                player.RemoveAurasDueToSpell(PrisonIntro);
+                player.UpdateZone(Zone, Cells);
+                maiev->AI()->MoveInLineOfSight_Safe(&player);
+                Advance(player, 100);
+                Require(!player.HasAura(PrisonIntro) && stories->GetNextAfterMaxUsed() == afterAwakening,
+                    "The recorded awakening restarted on repeat area entry");
+            }
+            player.SetQuestStatus(Previous, QUEST_STATUS_INCOMPLETE);
+            Require(!player.HasAura(PrisonIntro), "Accepting the first Maiev quest retained the awakening stun");
+            player.RemoveActiveQuest(Previous);
+        }
         player.SetRewardedQuest(Previous);
         Advance(player, 500);
         Require(maiev->InSamePhase(&player), "The original starting phase did not show Maiev");
         Accept(player, *maiev, QuestId);
         Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE, "Maiev did not start Our Last Hope");
+        if (presentation >= 0)
+            Require(player.HasAura(WarglaivePresentation) == bool(presentation), "Accepting the weapons quest lost the retained awakening overlay");
         Move(player, rack->GetPosition());
         rack->Update(5000);
         auto& loot = OpenRack(player, *rack);
@@ -142,6 +209,8 @@ void CheckWeapons()
             continue;
         }
         Require(!count(MainCredit) && !count(OffCredit), "Full bags granted progress without an equipped weapon");
+        if (presentation >= 0)
+            Require(player.HasAura(WarglaivePresentation) == bool(presentation), "A failed loot attempt removed the awakening overlay");
         CloseRack(player, *rack);
         auto const quest = sQuestDataStore->GetQuestTemplate(QuestId);
         for (auto const& objective : quest->GetObjectives())
@@ -171,6 +240,9 @@ void CheckWeapons()
         }
         Require(player.GetItemCount(first) == 1 && count(first == MainHand ? MainCredit : OffCredit) == 1 &&
             player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE, "The first acquired weapon did not equip and credit its own slot");
+        if (presentation >= 0)
+            Require(player.HasAura(WarglaivePresentation) == (presentation && first == OffHand),
+                "Only a native main-hand cast may remove the retained awakening overlay");
         CloseRack(player, *rack);
         auto& reopened = OpenRack(player, *rack);
         WorldPackets::Loot::LootResponse response;
@@ -181,6 +253,8 @@ void CheckWeapons()
         Require(player.GetItemCount(MainHand) == 1 && player.GetItemCount(OffHand) == 1 &&
             count(MainCredit) == 1 && count(OffCredit) == 1 && player.GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE,
             "Both real weapons did not equip and complete Our Last Hope");
+        if (presentation >= 0)
+            Require(!player.HasAura(WarglaivePresentation), "The native main-hand cast did not remove the retained awakening overlay");
 
         CloseRack(player, *rack);
         auto weapon = player.GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
@@ -196,9 +270,13 @@ void CheckWeapons()
         Move(player, maiev->GetPosition());
         Reward(player, *maiev, QuestId);
         Require(player.GetQuestRewardStatus(QuestId), "Maiev did not reward the fully equipped participant");
+        Require(!player.HasAura(WarglaivePresentation), "The weapon presentation remained after the quest turn-in");
         Accept(player, *maiev, Next);
         Require(player.GetQuestStatus(Next) == QUEST_STATUS_INCOMPLETE, "Maiev did not offer Breaking Out after the reward");
     }
+    if (presentation >= 0)
+        std::cout << (presentation ? "PASS Maiev published one native Awakening and the main hand removed its overlay for both races\n" :
+            "EXPECTED COUNTERFACTUAL: the original area masks block the Awakening and its overlay\n");
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: full bags granted a warglaive objective without an item\n" :
         "PASS Our Last Hope: real rack, full-bag retry, both equip orders, reward and next quest for both races\n");
 }
