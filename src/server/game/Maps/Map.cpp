@@ -4408,6 +4408,28 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    constexpr uint32 outOfDarkness = 41967;
+    Player* borosOwner = nullptr;
+    if (spellId == 209845 && entry == 105875)
+    {
+        borosOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!borosOwner || !borosOwner->IsInWorld() || !borosOwner->IsAlive() || borosOwner->GetMap() != this ||
+            GetId() != 1220 || borosOwner->GetAreaId() != 8143 || borosOwner->getClass() != CLASS_PRIEST ||
+            borosOwner->isInFlight() || borosOwner->HasPendingTeleport() || !properties || properties->ID != 3807 ||
+            borosOwner->GetQuestStatus(outOfDarkness) != QUEST_STATUS_INCOMPLETE ||
+            !borosOwner->GetQuestObjectiveData(outOfDarkness, 105697) || !borosOwner->HasAura(210010, borosOwner->GetGUID()))
+            return nullptr;
+
+        for (ObjectGuid const& guid : *borosOwner->GetSummonList(entry))
+            if (Creature* boros = GetCreature(guid); boros && boros->IsAlive() && !boros->IsDespawn() &&
+                !boros->IsQuestObjectExpired() && boros->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == spellId)
+                return nullptr;
+
+        // The native controller remains the source of Boros. Bind its accepted
+        // attempt before publishing the actor and starting the original AI.
+        viewerGuid = borosOwner->GetGUID();
+    }
+
     Player* toastingRogue = nullptr;
     if (spellId == HonoringSuccess::Toast && entry == HonoringSuccess::Vanessa)
     {
@@ -5304,6 +5326,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         delete summon;
         return nullptr;
     }
+    if (borosOwner)
+        borosOwner->BindQuestObject(outOfDarkness, summon, false); // The Niskaran Executioner is a shared actor.
+
     if (GetId() == KrolmirStory::Map)
     {
         using namespace KrolmirStory;

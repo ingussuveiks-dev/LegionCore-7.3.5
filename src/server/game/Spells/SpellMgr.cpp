@@ -1214,6 +1214,11 @@ bool SpellArea::IsFitToRequirements(Player const* player, uint32 newZone, uint32
         // Extra conditions -- leaving the possibility add extra conditions...
         switch (spellId)
         {
+            case 210010: // Maintain Boros after the Lightfeather flight to Darkstone Isle.
+                if (!player->IsAlive() || !player->IsInWorld() || player->GetMapId() != 1220 ||
+                    player->isInFlight() || player->HasPendingTeleport() || !player->GetQuestObjectiveData(41967, 105697))
+                    return false;
+                break;
             case 58600: // No fly Zone - Dalaran
             {
                 AreaTableEntry const* pArea = sAreaTableStore.LookupEntry(player->GetCurrentAreaID());

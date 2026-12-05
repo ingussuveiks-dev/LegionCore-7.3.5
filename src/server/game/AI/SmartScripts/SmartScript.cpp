@@ -482,7 +482,13 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 mTextGUID = ObjectGuid::Empty;
 
             mUseTextTimer = true;
-            if (talker->GetEntry() == Dozercism::Priest && Dozercism::IsEncounterActor(talker))
+            if (talker->GetEntry() == 105875 && talker->HasQuestObjectScope() &&
+                talker->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 209845)
+            {
+                if (auto scope = talker->GetQuestObjectScope().lock(); scope && !scope->Cancelled)
+                    sCreatureTextMgr->SendChat(talker, uint8(e.action.talk.textGroupID), scope->Owner, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+            }
+            else if (talker->GetEntry() == Dozercism::Priest && Dozercism::IsEncounterActor(talker))
             {
                 if (Player* owner = Dozercism::GetOwner(*talker))
                     sCreatureTextMgr->SendChat(talker, uint8(e.action.talk.textGroupID), owner->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
