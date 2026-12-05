@@ -2369,6 +2369,20 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    if (GetEntry() == 502031) // Farondale battle map
+    {
+        constexpr uint32 quest = 45058, mapCredit = 117757, mapSpell = 234183;
+        auto* player = user->ToPlayer();
+        if (GetMapId() == 1220 && GetAreaId() == 7556 && GetDBTableGUIDLow() && isSpawned() &&
+            GetGoType() == GAMEOBJECT_TYPE_SPELLCASTER && GetGOInfo()->spellCaster.spell == mapSpell &&
+            player && player->IsAlive() && player->CanContact() && !player->IsSpectator() && !player->HasPendingTeleport() &&
+            IsWithinDistInMap(player, GetInteractionDistance()) && player->IsWithinLOSInMap(this) &&
+            player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(quest, mapCredit) &&
+            player->CanRewardWorldQuest(sQuestDataStore->GetQuestTemplate(quest)))
+            CastSpell(player, mapSpell);
+        return;
+    }
+
     if (auto egg = DustwallowEggs::Find(*this))
     {
         Player* player = user->ToPlayer();

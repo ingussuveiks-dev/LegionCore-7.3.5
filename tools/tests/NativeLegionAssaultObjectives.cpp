@@ -53,6 +53,7 @@ namespace
 constexpr uint32 Legion = 1220, Zagmothar = 45927, Tadpoles = 46262, Wardens = 45058;
 constexpr ObjectGuid::LowType ZagmotharSpawn = 25300500, CoveSpawn = 25300600, FarondaleSpawn = 25300700;
 constexpr ObjectGuid::LowType CoveCaptives = 25300616;
+constexpr ObjectGuid::LowType FirstBattleMap = 25300730;
 
 class AssaultPlayer : public DungeonPlayer
 {
@@ -93,7 +94,9 @@ void LoadAssaults(bool baseline)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=25300500 OR guid BETWEEN 25300600 AND 25300624 OR guid BETWEEN 25300700 AND 25300722");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid=25300500");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id=25300500");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid BETWEEN 25300600 AND 25300602");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid BETWEEN 25300600 AND 25300602 OR guid BETWEEN 25300730 AND 25300732");
+    if (std::getenv("LEGION_ASSAULT_FARONDALE_MAP_BASELINE"))
+        WorldDatabase.DirectExecute("DELETE FROM gameobject WHERE guid BETWEEN 25300730 AND 25300732");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=115969");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(115969,117964)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update WHERE QuestID IN(45058,45927,46262)");
@@ -123,7 +126,7 @@ void LoadAssaults(bool baseline)
     }
     sQuestDataStore->LoadWorldQuestTemplates();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, FarondaleSpawn + 30);
-    ObjectAccessor::SetGuidSize(HighGuid::GameObject, CoveSpawn + 30);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, FirstBattleMap + 3);
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Legion,{}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Legion,{}}});
 }
@@ -230,8 +233,36 @@ void PlayTadpoles(DungeonPlayer& visitor, Map& map)
     }
 }
 
+GameObject& LoadBattleMap(Map& map, ObjectGuid::LowType guid)
+{
+    auto const* placement = sObjectMgr->GetGOData(guid);
+    Require(placement && placement->id == 502031, "A placed Farondale battle map is missing");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* battleMap = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Legion, placement->id, guid));
+    Require(battleMap && battleMap->GetAreaId() == 7556 && battleMap->GetGoType() == GAMEOBJECT_TYPE_SPELLCASTER &&
+        battleMap->GetGOInfo()->displayId == 26338 && battleMap->GetGOInfo()->spellCaster.spell == 234183,
+        "The battle map did not load with its Legion visual and native credit spell");
+    return *battleMap;
+}
+
 void PlayWardens(DungeonPlayer& visitor, Map& map)
 {
+    for (uint32 offset = 0; offset < 3; ++offset)
+    {
+        GameObject& battleMap = LoadBattleMap(map, FirstBattleMap + offset);
+        Require(visitor.InSamePhase(&battleMap), "An active map is hidden from the wardens quest visitor");
+        if (!offset)
+        {
+            map.PlayerRelocation(&visitor, battleMap.GetPositionX() + 18.0f, battleMap.GetPositionY(), battleMap.GetPositionZ(), 0.0f);
+            ClickCage(visitor, battleMap);
+            Require(!visitor.GetQuestObjectiveData(Wardens, 117757), "An out-of-range map click advanced the optional objective");
+        }
+        MoveTo(visitor, battleMap);
+        ClickCage(visitor, battleMap);
+        Tick(visitor);
+        Require(visitor.GetQuestObjectiveData(Wardens, 117757) == 1 && !visitor.WorldQuestCompleted(Wardens),
+            "The Farondale map did not award one optional credit while preserving the quest's main objective");
+    }
     auto const* rescue = sSpellMgr->GetSpellInfo(230905);
     Require(rescue, "The original Scalewarden spell is missing");
     for (uint32 count = 0; count < 10; ++count)
@@ -328,11 +359,23 @@ void CheckRoute(Route const& route, bool baseline)
     lateVisitor.RefreshWorldQuestAreaTasks();
     Tick(lateVisitor);
     Require(lateVisitor.InSamePhase(&actor), "The late eligible player cannot see the running assault");
+    GameObject* battleMap = route.Quest == Wardens ? &LoadBattleMap(map, FirstBattleMap) : nullptr;
+    if (battleMap)
+    {
+        MoveTo(lateVisitor, *battleMap);
+        Require(lateVisitor.InSamePhase(battleMap), "The unfinished player cannot see the active battle map");
+    }
     sQuestDataStore->ResetWorldQuest(route.Quest);
     sQuestDataStore->QueueWorldQuestTaskRefreshes();
     (lateVisitor.*Access(AssaultKillQueueTag{})).Update(1);
     Tick(lateVisitor);
     Require(!lateVisitor.InSamePhase(&actor) && !lateVisitor.CanRewardWorldQuest(quest), "A rotation left the assault visible or rewardable after it expired");
+    if (battleMap)
+    {
+        ClickCage(lateVisitor, *battleMap);
+        Require(!lateVisitor.InSamePhase(battleMap) && !lateVisitor.GetQuestObjectiveData(Wardens, 117757),
+            "The expired rotation kept the battle map visible or creditable");
+    }
     std::cout << "PASS Legion assault quest " << route.Quest << " cleaned up an unfinished attempt on rotation end\n";
 }
 }
@@ -345,7 +388,13 @@ int main(int argc, char** argv)
         InitializeDungeon(argc, argv);
         bool const baseline = std::getenv("LEGION_ASSAULT_WARDENS_BASELINE") != nullptr;
         LoadAssaults(baseline);
-        if (std::getenv("LEGION_ASSAULT_TADPOLE_BASELINE"))
+        if (std::getenv("LEGION_ASSAULT_FARONDALE_MAP_BASELINE"))
+        {
+            Require(sSpellMgr->GetSpellInfo(234183) && !sObjectMgr->GetGOData(FirstBattleMap),
+                "The existing credit spell without a placed battle map was not reproduced");
+            std::cout << "EXPECTED COUNTERFACTUAL: Farondale has its credit spell but no clickable map\n";
+        }
+        else if (std::getenv("LEGION_ASSAULT_TADPOLE_BASELINE"))
         {
             Require(sObjectMgr->GetGOData(CoveSpawn) && !sObjectMgr->GetCreatureData(CoveCaptives),
                 "The working cage without captives was not reproduced");
