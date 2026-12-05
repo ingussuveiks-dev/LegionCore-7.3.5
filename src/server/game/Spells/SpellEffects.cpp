@@ -9856,6 +9856,27 @@ void Spell::EffectSummonConversation(SpellEffIndex effIndex)
     if (!triggerEntry)
         return;
 
+    if (m_spellInfo->Id == 201964) // Huln's War - The Arrival
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (!player || player->GetMapId() != 1515 || player->GetAreaId() != 7838 ||
+            player->GetQuestStatus(39983) != QUEST_STATUS_INCOMPLETE || !player->GetQuestObjectiveData(39983, 98825) ||
+            player->GetQuestObjectiveData(39983, 97796))
+            return;
+
+        // The flashback's zone and area use the same ID. Both area spell passes can request this line.
+        auto isOwnIntroduction = [player, triggerEntry](WorldObject const* object)
+        {
+            return object->GetTypeId() == TYPEID_CONVERSATION && object->GetEntry() == triggerEntry && object->IsInWorld() &&
+                static_cast<Conversation const*>(object)->GetCasterGUID() == player->GetGUID();
+        };
+        WorldObject* introduction = nullptr;
+        Trinity::WorldObjectSearcher<decltype(isOwnIntroduction)> searcher(player, introduction, isOwnIntroduction);
+        Trinity::VisitNearbyObject(player, player->GetVisibilityRange(), searcher);
+        if (introduction)
+            return;
+    }
+
     TC_LOG_DEBUG("spells", "Spell::EffectSummonConversation pos (%f %f %f) HasDst %i", pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), m_targets.HasDst());
 
     auto conversation = new Conversation;
