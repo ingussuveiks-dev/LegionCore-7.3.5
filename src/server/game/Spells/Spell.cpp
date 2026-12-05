@@ -70,6 +70,7 @@
 #include "PerfumedGuardAnalysis.h"
 #include "GameEventMgr.h"
 #include "TemporarySummon.h"
+#include "LyndrasTailoring.h"
 #include "TanithriaTailoring.h"
 #include "TradeData.h"
 #include "Unit.h"
@@ -9361,6 +9362,11 @@ SpellCastResult Spell::CheckItems()
                 Player* player = m_caster->ToPlayer();
                 return player && TanithriaTailoring::CanPractice(*player) && TanithriaTailoring::IsUsableTable(*object, *player);
             }
+            if (LyndrasTailoring::IsRecipe(m_spellInfo->Id))
+            {
+                Player* player = m_caster->ToPlayer();
+                return player && LyndrasTailoring::CanPractice(*player) && LyndrasTailoring::IsUsableTable(*object, *player);
+            }
             return go_check(object) && (m_spellInfo->Id != DarkmoonBanner::Plant || DarkmoonBanner::IsPlantingSpot(*object)) &&
                 (m_spellInfo->Id != BlackrockWeaponBreak::Spell ||
                     (object->isSpawned() && BlackrockWeaponBreak::IsAnvil(*object) && m_caster->IsWithinLOSInMap(object)));
@@ -9373,7 +9379,7 @@ SpellCastResult Spell::CheckItems()
         if (!ok)
         {
             if (m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell ||
-                m_spellInfo->Id == TanithriaTailoring::Recipe)
+                m_spellInfo->Id == TanithriaTailoring::Recipe || LyndrasTailoring::IsRecipe(m_spellInfo->Id))
                 return SPELL_FAILED_REQUIRES_SPELL_FOCUS;
 
             if (SpellTargetPosition const* st = sSpellMgr->GetSpellTargetPosition(m_spellInfo->Id))

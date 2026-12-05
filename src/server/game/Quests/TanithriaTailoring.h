@@ -22,11 +22,15 @@ inline bool CanPractice(Player& player)
         player.GetSkillValue(SKILL_TAILORING) > 0;
 }
 
+inline bool CanUseFinishingTable(GameObject const& table, Player const& player)
+{
+    return table.isSpawned() && table.CanTargetQuestObject(&player) && table.InSamePhase(&player) &&
+        player.IsWithinDistInMap(&table, table.GetInteractionDistance()) && player.IsWithinLOSInMap(&table);
+}
+
 inline bool IsUsableTable(GameObject const& table, Player const& player)
 {
-    return table.GetEntry() == FinishingTable && table.GetDBTableGUIDLow() == TableSpawn &&
-        table.isSpawned() && table.CanTargetQuestObject(&player) && table.InSamePhase(&player) &&
-        player.IsWithinDistInMap(&table, table.GetInteractionDistance()) && player.IsWithinLOSInMap(&table);
+    return table.GetEntry() == FinishingTable && table.GetDBTableGUIDLow() == TableSpawn && CanUseFinishingTable(table, player);
 }
 }
 
