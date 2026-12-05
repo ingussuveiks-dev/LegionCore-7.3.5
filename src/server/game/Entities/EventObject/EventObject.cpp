@@ -30,6 +30,18 @@
 #include "ScriptMgr.h"
 #include "World.h"
 
+namespace
+{
+constexpr uint32 FirstbornRises = 42484;
+constexpr uint32 RaiseNazgrimButton = 213932;
+
+bool CanRaiseNazgrim(Player const& player)
+{
+    return player.IsAlive() && !player.IsMounted() && player.getClass() == CLASS_DEATH_KNIGHT &&
+        player.GetQuestStatus(FirstbornRises) == QUEST_STATUS_INCOMPLETE;
+}
+}
+
 EventObject::EventObject() : WorldObject(false), m_DBTableGuid(0)
 {
     m_objectType |= TYPEMASK_EVENTOBJECT;
@@ -83,19 +95,23 @@ void EventObject::Update(uint32 /*p_time*/)
 
     bool councilRitual = GetMapId() == 1220 && GetEntry() == CouncilArtifactGift::RitualEvent &&
         GetDBTableGUIDLow() == CouncilArtifactGift::RitualSpawn;
+    bool const nazgrimGrave = GetMapId() == 1 && GetEntry() == 186 && GetDBTableGUIDLow() == 400344;
     for (GuidSet::iterator itr = affectedPlayers.begin(), next; itr != affectedPlayers.end(); itr = next)
     {
         next = itr;
         ++next;
 
         Player* player = ObjectAccessor::GetPlayer(*this, *itr);
-        if (!player || player->GetDistance(this) > eventTemplate->radius)
+        if (!player || player->GetDistance(this) > eventTemplate->radius ||
+            (nazgrimGrave && (!CanRaiseNazgrim(*player) || !player->InSamePhase(this))))
         {
             affectedPlayers.erase(itr);
             if (player)
             {
                 if (councilRitual)
                     CouncilArtifactGift::RemoveRecoveredButton(*player);
+                if (nazgrimGrave)
+                    player->RemoveAurasDueToSpell(RaiseNazgrimButton);
                 sScriptMgr->OnEventObject(player, this, false);
             }
         }
@@ -122,7 +138,10 @@ void EventObject::Update(uint32 /*p_time*/)
             continue;
         }
 
-        if (ActivatedForPlayer(player))
+        if (nazgrimGrave && !CanRaiseNazgrim(*player))
+            continue;
+
+        if (ActivatedForPlayer(player) && (!nazgrimGrave || player->HasAura(RaiseNazgrimButton)))
         {
             if (councilRitual && CouncilArtifactGift::MaintainRitual(*player) && sScriptMgr->IsEOMeetConditions(player, this))
                 sScriptMgr->OnEventObject(player, this, true);
@@ -143,6 +162,8 @@ void EventObject::Update(uint32 /*p_time*/)
         //}
 
         sScriptMgr->OnEventObject(player, this, true);
+        if (nazgrimGrave && !player->HasAura(RaiseNazgrimButton))
+            continue;
         affectedPlayers.insert(player->GetGUID());
         if (eventTemplate->Flags & EO_FLAG_ONE_ACTION) // only one action
             affectedPermamentPlayers.insert(player->GetGUID());
