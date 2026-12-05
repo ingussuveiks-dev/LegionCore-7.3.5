@@ -4,6 +4,7 @@
 #include "ObjectAccessor.h"
 #include "TemporarySummon.h"
 #include "GameObject.h"
+#include "IllidariStand.h"
 #include "DatabaseEnv.h"
 #include "SmartAI.h"
 #include "SpellScript.h"
@@ -301,6 +302,22 @@ void UpdateRide(Player* player, State& state, uint32 elapsed)
 }
 } // namespace Faronaar
 
+struct npc_illidari_stand_leader : ScriptedAI
+{
+    explicit npc_illidari_stand_leader(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        if (!player || !IllidariStand::IsLeader(*me))
+            return true;
+
+        QuestStatus const status = player->GetQuestStatus(IllidariStand::AltruisIntro);
+        bool const altruis = status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE;
+        return altruis == (me->GetEntry() == IllidariStand::Altruis);
+    }
+};
+
 // Accessory passengers must not start the path, receive player credit or cause
 // the owner's ride to despawn. Retain the complete native SmartAI otherwise.
 struct npc_faronaar_stellagosa_ride : SmartAI
@@ -529,6 +546,7 @@ public:
 
 void AddSC_faronaar_chain()
 {
+    RegisterCreatureAI(npc_illidari_stand_leader);
     RegisterCreatureAI(npc_faronaar_personal_actor);
     RegisterCreatureAI(npc_faronaar_stellagosa_ride);
     RegisterSpellScript(spell_faronaar_stellagosa_ride);

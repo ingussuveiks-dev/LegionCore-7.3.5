@@ -95,6 +95,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "IllidariStand.h"
 #include "GroupMgr.h"
 #include "Guild.h"
 #include "GuildMgr.h"
@@ -3371,6 +3372,9 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     if (creature->GetMapId() == 0 && creature->GetEntry() == DreadmaulPots::Okrilla &&
         creature->GetDBTableGUIDLow() == DreadmaulPots::OkrillaSpawn &&
         (HasAura(DreadmaulPots::OldTimeline) || !canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
+        return nullptr;
+
+    if (IllidariStand::IsLeader(*creature) && !canSeeOrDetect(creature))
         return nullptr;
 
     // Deathstate checks
