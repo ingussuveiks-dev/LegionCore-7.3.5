@@ -535,12 +535,17 @@ class Audit:
                    and number(template, "Max") > 0 for template in templates):
             return None
         rows = self.world_quest_rotations.get(quest, [])
-        if len(rows) != 1 or number(rows[0], "Timer") <= 0 or number(rows[0], "EventID"):
+        if not rows or any(number(entry, "Timer") <= 0 or number(entry, "EventID") for entry in rows):
             return None
         if area_group:
             areas = self.area_groups[area_group]
         else:
-            explicit = (rows[0].get("AreaID") or "").split()
+            area_lists = {tuple(sorted(set((entry.get("AreaID") or "").split()))) for entry in rows}
+            if len(area_lists) != 1:
+                return None
+            explicit = area_lists.pop()
+            if len(rows) > 1 and not explicit:
+                return None
             areas = {int(area) for area in explicit if area.isdecimal()}
             if not explicit:
                 areas = {number(spawn, "areaId")

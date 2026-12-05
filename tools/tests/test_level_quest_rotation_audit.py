@@ -50,6 +50,19 @@ class RotationAuditTest(unittest.TestCase):
         self.audit.world_quest_alliance_analogs.add(42)
         self.assertIsNone(self.audit.rotation_start(42, self.quest))
 
+    def test_multiple_rotations_require_a_common_location(self):
+        second = {**self.rotation, "AreaID": "7501 "}
+        self.audit.world_quest_rotations[42].append(second)
+        self.assertEqual(self.audit.rotation_start(42, self.quest)["areas"], [7501])
+        second["AreaID"] = "7502"
+        self.assertIsNone(self.audit.rotation_start(42, self.quest))
+        second["AreaID"] = ""
+        self.assertIsNone(self.audit.rotation_start(42, self.quest))
+        self.quest["AreaGroupID"] = 1
+        self.assertEqual(self.audit.rotation_start(42, self.quest)["areas"], [7502])
+        second["EventID"] = 1
+        self.assertIsNone(self.audit.rotation_start(42, self.quest))
+
 
 if __name__ == "__main__":
     unittest.main()
