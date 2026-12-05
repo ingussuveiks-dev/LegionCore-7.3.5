@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
 
-from audit_level_quests import Audit
+from audit_level_quests import Audit, QUEST_FLAGS_AUTO_COMPLETE, QUEST_FLAGS_TRACKING, trace_self_turnin_offers
 
 
 class RotationAuditTest(unittest.TestCase):
@@ -73,6 +73,48 @@ class RotationAuditTest(unittest.TestCase):
                          {"zone": 7334, "areas": [7501], "legion_assault": True})
         self.rotation["AreaID"] = "9999"
         self.assertEqual(self.audit.rotation_start(42, self.quest)["areas"], [])
+
+    def test_native_area_groups_start_ordinary_tasks_without_a_rotation(self):
+        self.quest.update(QuestInfoID=0, AreaGroupID=1)
+        self.audit.world_quest_rotations.clear()
+        self.assertEqual(self.audit.area_task_start(self.quest), [7502])
+        for info in (109, 128, 149, 151):
+            with self.subTest(world_info=info):
+                self.assertEqual(self.audit.area_task_start({**self.quest, "QuestInfoID": info}), [])
+        self.assertEqual(self.audit.area_task_start({**self.quest, "QuestType": 2}), [])
+        self.assertEqual(self.audit.area_task_start({**self.quest, "AreaGroupID": 0}), [])
+        self.assertEqual(self.audit.area_task_start({**self.quest, "AreaGroupID": 2}), [])
+
+
+class SelfTurnInOfferAuditTest(unittest.TestCase):
+    @staticmethod
+    def record(quest, offer=False, disabled=False):
+        return {"id": quest, "offer_reference": offer, "disabled": disabled,
+                "findings": [] if offer else ["quest_start_route_untraced"]}
+
+    def test_self_turnin_chain_requires_an_entry_and_preserves_existing_offers(self):
+        records = [self.record(1, True), self.record(2), self.record(3, True), self.record(4), self.record(5)]
+        quests = {1: {"Flags": QUEST_FLAGS_AUTO_COMPLETE, "RewardNextQuest": 2},
+                  2: {"Flags": QUEST_FLAGS_AUTO_COMPLETE, "RewardNextQuest": 3},
+                  3: {}, 4: {"Flags": QUEST_FLAGS_AUTO_COMPLETE, "RewardNextQuest": 5},
+                  5: {"Flags": QUEST_FLAGS_AUTO_COMPLETE, "RewardNextQuest": 4}}
+        trace_self_turnin_offers(records, quests)
+        self.assertEqual(records[1]["self_turnin_predecessors"], [1])
+        self.assertEqual(records[2]["self_turnin_predecessors"], [2])
+        self.assertTrue(records[1]["offer_reference"])
+        self.assertEqual(records[1]["findings"], [])
+        self.assertFalse(records[3]["offer_reference"])
+        self.assertFalse(records[4]["offer_reference"])
+
+    def test_only_the_enabled_native_self_turnin_path_can_publish_a_successor(self):
+        for extra, disabled in (({"Flags": 0}, False),
+                                ({"Flags": QUEST_FLAGS_AUTO_COMPLETE | QUEST_FLAGS_TRACKING}, False),
+                                ({"QuestType": 3}, False), ({}, True)):
+            with self.subTest(extra=extra, disabled=disabled):
+                records = [self.record(1, True, disabled), self.record(2)]
+                source = {"RewardNextQuest": 2, "Flags": QUEST_FLAGS_AUTO_COMPLETE, **extra}
+                trace_self_turnin_offers(records, {1: source, 2: {}})
+                self.assertFalse(records[1]["offer_reference"])
 
 
 if __name__ == "__main__":

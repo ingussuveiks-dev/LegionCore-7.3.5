@@ -22,8 +22,10 @@ LOOT_SOURCE = {"creature": 1, "fishing": 3, "object": 4, "item": 5, "mail": 6,
 SPAWN_SAMPLE = 6
 QUEST_TYPE_TASK = 3
 QUEST_FLAGS_TRACKING = 0x400
+QUEST_FLAGS_AUTO_COMPLETE = 0x10000
 UNIT_FLAGS_BLOCKING_ATTACK = 0x2 | 0x80 | 0x100 | 0x2000000
 FIRST_WORLD_QUEST_INFO = 109
+LAST_WORLD_QUEST_INFO = 151
 EMISSARY_QUEST_INFO = 128
 LEGION_ASSAULT_WRAPPER = 146
 FIRST_INVASION_POINT_QUEST_INFO = 149
@@ -43,6 +45,31 @@ def group(rows, key):
 
 def integers(row, *keys):
     return [number(row, key) for key in keys]
+
+
+def trace_self_turnin_offers(records, quests):
+    # A self turn-in can publish RewardNextQuest or accept it automatically.
+    # Start with known offers so a chain without an entry does not hide a gap.
+    by_id = {record["id"]: record for record in records if not record["disabled"]}
+    pending = [record for record in by_id.values() if record["offer_reference"]]
+    while pending:
+        source = pending.pop()
+        row = quests[source["id"]]
+        flags = number(row, "Flags")
+        if (number(row, "QuestType") == QUEST_TYPE_TASK or flags & QUEST_FLAGS_TRACKING
+                or not flags & QUEST_FLAGS_AUTO_COMPLETE):
+            continue
+        successor = by_id.get(number(row, "RewardNextQuest"))
+        if not successor or successor is source:
+            continue
+        successor.setdefault("self_turnin_predecessors", []).append(source["id"])
+        if not successor["offer_reference"]:
+            successor["offer_reference"] = True
+            successor["findings"].remove("quest_start_route_untraced")
+            pending.append(successor)
+    for record in by_id.values():
+        if "self_turnin_predecessors" in record:
+            record["self_turnin_predecessors"].sort()
 
 
 def signed(value, bits):
@@ -206,12 +233,11 @@ class Audit:
         self.world_quest_alliance_analogs = {number(r, "alliance_quest")
                                             for r in e.optional_rows("world_quest_faction_analogs")}
         self.area_groups = defaultdict(set)
-        if self.world_quest_rotations:
-            members = e.native_rows("AreaGroupMember", lambda t, i: [t.value(i, 0), t.parents.get(i, 0)],
-                                    "hotfix_area_group_member" if (e.path / "hotfix_area_group_member.tsv").exists() else None,
-                                    lambda r: integers(r, "AreaID", "AreaGroupID"), layout=0x50AA43EE)
-            for area, area_group in members.values():
-                self.area_groups[area_group].add(area)
+        members = e.native_rows("AreaGroupMember", lambda t, i: [t.value(i, 0), t.parents.get(i, 0)],
+                                "hotfix_area_group_member" if (e.path / "hotfix_area_group_member.tsv").exists() else None,
+                                lambda r: integers(r, "AreaID", "AreaGroupID"), layout=0x50AA43EE)
+        for area, area_group in members.values():
+            self.area_groups[area_group].add(area)
         self.native_objectives = group(
             e.native_rows("QuestObjective",
                           lambda t, i: [t.ids[i], t.parents.get(i, 0), *[t.value(i, j) for j in (3, 2, 1, 5, 6)]],
@@ -615,6 +641,14 @@ class Audit:
             route["legion_assault"] = True
         return route
 
+    def area_task_start(self, row):
+        # LoadQuests registers ordinary tasks from their native AreaGroupID.
+        # World tasks are registered later through the rotation loader.
+        kind, info, area_group = integers(row, "QuestType", "QuestInfoID", "AreaGroupID")
+        if kind != QUEST_TYPE_TASK or FIRST_WORLD_QUEST_INFO <= info <= LAST_WORLD_QUEST_INFO or not area_group:
+            return []
+        return sorted(self.area_groups[area_group] & self.areas.keys())
+
     def quest(self, quest):
         row = self.quests[quest]
         addon = self.addons.get(quest, {})
@@ -678,6 +712,8 @@ class Audit:
             result["world_quest_rotation"] = rotation
             if not rotation["areas"]:
                 findings.add("world_quest_rotation_area_untraced")
+        if task_areas := self.area_task_start(row):
+            result["area_task_start"] = task_areas
         starter_items = [entry for entry, _ in self.item_starters.get(quest, [])]
         # Client conditions carry additional eligibility predicates. A level
         # match only identifies a possible offer in the audit's level range.
@@ -685,13 +721,13 @@ class Audit:
                                         offer["condition_levels"][0] <= self.max_level
                                         for offer in result["adventure_offers"])
         result["offer_reference"] = bool(any(kind.endswith("_start") for kind, _ in relations) or starter_items or
-                adventure_level_candidate or (rotation and rotation["areas"]) or tracking_kills or
+                adventure_level_candidate or (rotation and rotation["areas"]) or task_areas or tracking_kills or
                 any(r[1] == 150 for r in result["quest_spells"]) or
                 any(number(s, "action_type") == 7 for s in result["smart_quest"]))
         if not result["offer_reference"]:
             findings.add("quest_start_route_untraced")
         if (number(row, "QuestType") != QUEST_TYPE_TASK and not any(kind.endswith("_end") for kind, _ in relations)
-                and not (flags & (QUEST_FLAGS_TRACKING | 0x10000))):
+                and not (flags & (QUEST_FLAGS_TRACKING | QUEST_FLAGS_AUTO_COMPLETE))):
             findings.add("quest_turn_in_route_untraced")
         items = [(item, "starter", 1) for item in starter_items]
         if start := number(row, "StartItem"):
@@ -795,6 +831,7 @@ def main():
     evidence = Evidence(args.exports, args.release / "dbc/enUS", args.release / "worldserver.exe")
     audit = Audit(evidence, args.min_level, args.max_level, include_zero_minimum_offers)
     all_records = [audit.quest(q) for q in sorted(audit.scope)]
+    trace_self_turnin_offers(all_records, audit.quests)
     records = []
     without_offer = []
     excluded_scope = Counter()
