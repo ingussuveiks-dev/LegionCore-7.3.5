@@ -1,6 +1,7 @@
 #define OUT_OF_DARKNESS_NATIVE_SUPPORT_ONLY
 #include "OutOfDarknessBorosNative.cpp"
 #include "LootMgr.h"
+#include "QuestPackets.h"
 #include <thread>
 
 struct AloraKillQueueTag
@@ -20,6 +21,7 @@ template struct FixtureAccess<AloraLootTableTag, &LootStore::LoadLootTable>;
 namespace
 {
 constexpr uint32 Resurrection = 2006, Alora = 105649, AloraSpawn = 375274;
+constexpr uint32 LivingAlora = 105684, LivingAloraSpawn = 375276, Followup = 41993;
 Position const NearAlora{-873.53f, 3607.11f, 3.34321f, 2.45f};
 
 struct AloraPet : DungeonPet
@@ -100,11 +102,22 @@ void CheckResurrection(uint8 race, bool baseline)
         Require(priest.CastSpell(alora, Resurrection, false) != SPELL_CAST_OK &&
             priest.GetQuestObjectiveData(Quest, Alora) == 1, "A completed quest admitted a repeated resurrection");
         Require(alora->HasFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_FEIGN_DEATH), "A personal resurrection changed the shared corpse");
+        priest.GetPhaseMgr().Recalculate();
+        Creature* receiver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(BrokenIsles, LivingAlora, LivingAloraSpawn));
+        Require(receiver && priest.InSamePhase(receiver) && receiver->hasInvolvedQuest(Quest) && receiver->hasQuest(Followup),
+            "The completed quest did not expose the real living Alora with the native relations");
+        WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+        reward.QuestID = Quest;
+        reward.QuestGiverGUID = receiver->GetGUID();
+        session.HandleQuestGiverChooseReward(reward);
+        Require(priest.GetQuestStatus(Quest) == QUEST_STATUS_REWARDED &&
+            priest.CanTakeQuest(sQuestDataStore->GetQuestTemplate(Followup), false),
+            "The living Alora could not give the reward or unlock 41993");
     }
     priest.RemoveActiveQuest(Quest);
     session.SetPlayer(nullptr);
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL the old Executioner death bypasses Resurrection, race " :
-        "PASS native Executioner kill, interrupted Resurrection, completed cast and repeat guards, race ") << unsigned(race) << '\n';
+        "PASS native Executioner kill, Resurrection, living Alora reward and the next quest, race ") << unsigned(race) << '\n';
 }
 }
 
@@ -114,25 +127,43 @@ int main(int argc, char** argv)
     try
     {
         InitializeDungeon(argc, argv);
+        auto fixture = CharacterDatabase.Query("SELECT DATABASE()");
+        Require(fixture && fixture->Fetch()[0].GetString() == "fixture_char", "Use an isolated character database for quest rewards");
+        CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
         DisableMgr::LoadDisables();
         sObjectMgr->LoadItemTemplates();
         sObjectMgr->LoadItemTemplateAddon();
         sObjectMgr->LoadPlayerInfo();
+        sObjectMgr->LoadTrinityStrings();
         sQuestDataStore->LoadQuests();
         WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(375273,375274)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(375273,375274,375276)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts "
             "WHERE source_type=0 AND entryorguid IN(105641,105649)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text "
-            "WHERE CreatureID IN(105641,105649)");
+            "WHERE CreatureID IN(105641,105649,105684)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions "
+            "WHERE zoneId=7543 AND entry IN(4,5)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
+            "WHERE SourceTypeOrReferenceId=23 AND SourceGroup=7543 AND SourceEntry IN(4,5)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
+            "WHERE id=105684 AND quest=41993");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
+            "WHERE id=105684 AND quest=41967");
         WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
         sObjectMgr->LoadEquipmentTemplates();
         sObjectMgr->LoadCreatures();
+        sObjectMgr->LoadPhaseDefinitions();
+        sConditionMgr->LoadConditions();
+        sQuestDataStore->LoadCreatureQuestRelations();
+        sQuestDataStore->LoadCreatureInvolvedRelations();
+        sQuestDataStore->LoadGameObjectForQuests();
         (LootTemplates_Reference.*Access(AloraLootTableTag{}))();
         (LootTemplates_Creature.*Access(AloraLootTableTag{}))();
         sSmartScriptMgr->LoadSmartAIFromDB();
         sCreatureTextMgr->LoadCreatureTexts();
-        ObjectAccessor::SetGuidSize(HighGuid::Creature, AloraSpawn + 1);
+        ObjectAccessor::SetGuidSize(HighGuid::Creature, LivingAloraSpawn + 1);
         std::unordered_map<uint32, std::vector<uint32>> maps{{BrokenIsles, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);

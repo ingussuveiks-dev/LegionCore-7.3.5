@@ -10,4 +10,6 @@ Migrācija izolētajā datubāzē noņēma 1 rindu un atkārtojumā 0. Darba MyS
 
 `fixed/2026-12-05-out-of-darkness-alora/` saglabāti 180 diagnostikas faili. No testa būvēm izņemti 10 faili ar 793 066 303 baitiem. Arhīva manifesta SHA-256 ir `AF6A27D8AF3AEDE3CBF013248E3B1AC920AB592AF1E7805AC1724D13A8A96BD9`, dzēšanas manifesta SHA-256 ir `CC5B061EF64147F022803F9908F65081397C9E90AF017459BE341D68CCB6887C`. Darba konfigurāciju un abu izpildfailu kontrolsummas sakrita pēc tīrīšanas.
 
-Klientā vēl jāpārbauda mērķa izvēle, augšāmcelšanas attēlojums, Boros poza pēc cīņas, dzīvās Alora parādīšanās, atlīdzības saņemšana un faktiskā pāreja uz 41993. Pārbaudītajos datos saglabājās šīs attiecības. Servera aktieru pārbaude sasniedza kvesta pabeigšanas stāvokli.
+Papildu pārbaude ar darba `game.lib` un izolētu tēlu datubāzi abām frakcijām sasniedza 6268 fāzi, īsto dzīvās Alora izvietojumu 375276, atlīdzību caur `CMSG_QUEST_GIVER_CHOOSE_REWARD` apstrādi un piedāvājuma 41993 atbloķēšanu. Abas pārbaudes beidzās ar kodu 0 bez jaunām diagnostikas kļūdām. `fixed/2026-12-05-out-of-darkness-alora-reward/` ir 15 arhivēti faili. Izņemti 4 testa būves faili ar 190 522 714 baitiem. Arhīva manifesta SHA-256 ir `8FC8ECADF5618FFE4063219A843672EDCFC1764799D76843D93A7E0B7DA15CD5`, dzēšanas manifesta SHA-256 ir `6CAA5F7C2428D97B6A2C80FA58AD512C9DCA36D0BAA0525CF170E58140FC1D33`.
+
+Klientā vēl jāpārbauda mērķa izvēle, augšāmcelšanas attēlojums, Boros poza pēc cīņas un faktiskā pāreja uz 41993.
