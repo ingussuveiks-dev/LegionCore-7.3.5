@@ -1,0 +1,122 @@
+#define HARBARON_NATIVE_SUPPORT_ONLY
+#include "HarbaronFragmentNative.cpp"
+#include "DisableMgr.h"
+
+namespace
+{
+constexpr uint32 MinorCredit = 87624;
+constexpr uint32 KullahCredit = 84384;
+constexpr uint32 MineCredit = 88860;
+
+struct Variant
+{
+    uint32 QuestId;
+    uint32 KullahObjective;
+    uint8 Race;
+    int8 NativeSlot;
+};
+
+void CheckVariant(Variant variant, bool baseline)
+{
+    Quest const* quest = sQuestDataStore->GetQuestTemplate(variant.QuestId);
+    Require(quest && quest->Type == QUEST_TYPE_TASK, "Iron Siegeworks task is missing");
+    auto kullah = std::find_if(quest->Objectives.begin(), quest->Objectives.end(), [](QuestObjective const& objective)
+    {
+        return objective.ObjectID == KullahCredit;
+    });
+    auto progress = std::find_if(quest->Objectives.begin(), quest->Objectives.end(), [](QuestObjective const& objective)
+    {
+        return objective.Type == QUEST_OBJECTIVE_TASK_IN_ZONE;
+    });
+    auto native = sQuestObjectiveStore.LookupEntry(variant.KullahObjective);
+    Require(native && native->QuestID == variant.QuestId && native->ObjectID == KullahCredit &&
+        native->StorageIndex == variant.NativeSlot, "The 7.3.5 Kullah objective changed");
+    bool const aliased = baseline && variant.NativeSlot == 4;
+    Require(kullah != quest->Objectives.end() && kullah->ID == variant.KullahObjective &&
+        kullah->StorageIndex == (aliased ? 0 : variant.NativeSlot) && kullah->TaskStep == 20.0f,
+        "The world Kullah objective has an unexpected layout or weight");
+    Require(progress != quest->Objectives.end(), "The native progress bar is missing");
+
+    // Admission and spawn provenance are separate from this objective-storage test.
+    Map map(1220, 301, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, variant.Race);
+    player.SetLevel(100);
+    player.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(player.getLevel()));
+    player.AddQuest(quest, nullptr);
+    Require(player.GetQuestStatus(variant.QuestId) == QUEST_STATUS_INCOMPLETE, "Fixture task was not added");
+    player.QuestObjectiveSatisfy(KullahCredit, 1, QUEST_OBJECTIVE_MONSTER);
+    Require(player.GetQuestObjectiveData(quest, kullah->StorageIndex) == 1, "Kullah did not increment its slot");
+    Require(player.GetQuestObjectiveData(quest, 0) == (aliased ? 1 : 0), "Kullah unexpectedly changed minor Grom'kar progress");
+    player.QuestObjectiveSatisfy(KullahCredit, 3, QUEST_OBJECTIVE_MONSTER);
+    player.QuestObjectiveSatisfy(MineCredit, 8, QUEST_OBJECTIVE_MONSTER);
+    Require(!player.HasQuestObjectiveComplete(quest, *progress), "Task completed below 100 points");
+
+    player.QuestObjectiveSatisfy(MineCredit, 1, QUEST_OBJECTIVE_MONSTER);
+    Require((player.FindQuestSlot(variant.QuestId) == MAX_QUEST_LOG_SIZE) == aliased,
+        "Nine mines should only complete the original aliased 101-point counterfactual");
+    if (!aliased)
+    {
+        Require(!player.HasQuestObjectiveComplete(quest, *progress), "Task completed at 98 points");
+        player.QuestObjectiveSatisfy(MineCredit, 1, QUEST_OBJECTIVE_MONSTER);
+        Require(player.FindQuestSlot(variant.QuestId) == MAX_QUEST_LOG_SIZE, "The 100-point task did not auto-reward");
+    }
+
+    uint64 money = player.GetMoney();
+    player.QuestObjectiveSatisfy(MineCredit, 1, QUEST_OBJECTIVE_MONSTER);
+    Require(player.FindQuestSlot(variant.QuestId) == MAX_QUEST_LOG_SIZE && player.GetMoney() == money,
+        "Progress after completion awarded the task again");
+
+    DungeonPlayer retry(map, variant.Race, 102);
+    retry.SetLevel(100);
+    retry.AddQuest(quest, nullptr);
+    retry.QuestObjectiveSatisfy(MinorCredit, 3, QUEST_OBJECTIVE_MONSTER);
+    Require(retry.GetQuestObjectiveData(quest, 0) == 3 &&
+        retry.GetQuestObjectiveData(quest, kullah->StorageIndex) == (aliased ? 3 : 0),
+        "Minor progress unexpectedly changed Kullah's counter");
+    uint16 slot = retry.FindQuestSlot(variant.QuestId);
+    retry.RemoveActiveQuest(variant.QuestId);
+    retry.SetQuestSlot(slot, 0);
+    retry.AddQuest(quest, nullptr);
+    Require(retry.GetQuestObjectiveData(quest, 0) == 0 && retry.GetQuestObjectiveData(quest, kullah->StorageIndex) == 0,
+        "Abandoned quest totals contaminated the new attempt");
+
+    std::cout << (aliased ? "EXPECTED COUNTERFACTUAL " : "PASS ") << variant.QuestId
+              << " native progress slots, completion threshold and fresh attempt\n";
+}
+}
+
+int main(int argc, char** argv)
+{
+    int result = EXIT_SUCCESS;
+    try
+    {
+        InitializeDungeon(argc, argv);
+        auto fixture = CharacterDatabase.Query("SELECT DATABASE()");
+        Require(fixture && fixture->Fetch()[0].GetString() == "fixture_char", "Use an isolated character database for quest rewards");
+        CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+        DisableMgr::LoadDisables();
+        sObjectMgr->LoadItemTemplates();
+        sObjectMgr->LoadItemTemplateAddon();
+        sObjectMgr->LoadPlayerInfo();
+        sQuestDataStore->LoadQuests();
+        std::unordered_map<uint32, std::vector<uint32>> maps{{1220, {}}};
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+        bool const baseline = std::getenv("IRON_SIEGEWORKS_BASELINE") != nullptr;
+        for (Variant variant : {Variant{36822, 275934, RACE_HUMAN, 4}, Variant{37585, 276496, RACE_HUMAN, 4},
+            Variant{36823, 276160, RACE_ORC, 3}, Variant{37622, 276529, RACE_ORC, 3}})
+            CheckVariant(variant, baseline);
+    }
+    catch (std::exception const& error)
+    {
+        std::cerr << error.what() << '\n';
+        result = EXIT_FAILURE;
+    }
+    CharacterDatabase.Close();
+    LoginDatabase.Close();
+    WorldDatabase.Close();
+    HotfixDatabase.Close();
+    MySQL::Library_End();
+    return result;
+}
