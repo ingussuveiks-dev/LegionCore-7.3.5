@@ -1,0 +1,13 @@
+# Stop Gul’dan! — ieeja Vault of the Betrayer
+
+Kvesta 38723 dzimtais sākuma skripts pēc pieņemšanas pie Maiev izsauc 187864. Šī burvestība izmanto ainu 1016, pakotni 1423. Apgabala 7814 sākuma maska `10` un beigu maska `64` savstarpēji izslēdzās. Sākotnējā auras noņemšanas apstrāde mēģināja pārvietot tēlu un uzreiz ieskaitīja 99303 jeb ieiešanu kamerā. [Kvesta norise](https://warcraft.wiki.gg/wiki/Stop_Gul%27dan%21)
+
+Migrācija 20 atļauj dzimto skriptu nepabeigtam Demon Hunter kvestam 38723 Vault of the Wardens. Lai pēc auras noņemšanas pieprasītu pārvietošanu, serveris prasa pabeigtu ainu un to pašu aktīvo kvesta mēģinājumu. Ieejas ieskaite tiek piešķirta pēc standarta kustības apstiprinājuma un ierašanās noteiktajā vietā. Ja agrāk pieņemtais kvests palicis bez ainas un ieejas ieskaites, īstā Maiev (92718, izvietojums 366529) var atkārtot sākotnējo ainu. Saglabāta klienta parastā ainas izlaišanas apstrāde.
+
+Izolētā pārbaudē abu rasu tēliem dzimtais sākuma skripts ar sākotnējiem datiem neuzlika auru. Ar abiem labojumiem tas uzsāka ainu. Pārbaudīta nepabeigtas auras noņemšana, atjaunošana pie Maiev, kvesta pamešana, jauns mēģinājums, viena ieejas ieskaite pēc faktiskās kustības komandas un 106241 cīņas ieskaites neesamība. Testa vides pirmais kompilācijas mēģinājums pieprasīja publisko `MoveInLineOfSight_Safe` ieejas punktu. Gala pārbaudes noslēdzās ar kodu 0 bez jaunām avārijām, kļūdām vai brīdinājumiem. [Servera regresija](../../tools/tests/StopGuldanSceneArrivalNative.cpp)
+
+Izolētā migrācija mainīja 1 un atkārtojumā 0 rindu. Darba MySQL reģistrēja `RELEASED` ar SHA-1 `E27B5F94DFFDA32AF62632170EBFF052CB3C9BC0`. Apstiprināti kvesta sākuma skripts, ainas pakotne un dzimtā auras piesaiste. Gala saitē pārbaudīts `scripts:warden_prison.obj`. Darba `worldserver.exe` SHA-256 ir `76AB210F0B8B56DC285E00A0F4C22973081D0087F448529A7B7424857784E4A1`. Darba serveris sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, brīdinājumiem, kļūdām vai `DBErrors.log` ierakstiem.
+
+`fixed/2026-12-05-stop-guldan-scene/` saglabāti 74 diagnostikas faili. Izdzēsti deviņi pagaidu būves faili ar 1 108 248 875 baitiem. Arhīva manifesta SHA-256 ir `C8B76E12463365DDDCCAF757AB601595415981EB25F490B471D0C1C4C3C4F151`, dzēšanas manifesta SHA-256 ir `0A4D36D1BDBC5726262F4CBFAF342F09ADB81C91B02DB7DB4B8E379B4A1723A8`. Kanoniskās konfigurācijas un atkarību kontrolsummas sakrita pēc tīrīšanas.
+
+Crusher un Sledge savstarpējā cīņa, esošās 200 jardu grupas ieskaites robežas, fel enerģijas aina un nodošana pie 96665 vēl jāpārbauda atsevišķi. Šī regresija beidzas pēc apstiprinātas ierašanās kamerā.

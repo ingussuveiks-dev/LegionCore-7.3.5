@@ -6,6 +6,7 @@
 #include "SmartAI.h"
 #include "ScriptMgr.h"
 #include "GameObjectAI.h"
+#include "QuestObjectScope.h"
 #include "TemporarySummon.h"
 #include "WardensBreakingOut.h"
 
@@ -18,6 +19,11 @@ constexpr uint32 RestoreFelEnergy = 133509;
 constexpr uint32 CreditSoulFragment = 133511;
 constexpr uint32 WardensPrisonMap = 1468;
 constexpr uint32 WardensPrisonZone = 7814;
+constexpr uint32 StopGuldan = 38723;
+constexpr uint32 BetrayerScene = 1016;
+constexpr uint32 BetrayerSceneSpell = 187864;
+constexpr uint32 EnterChamberCredit = 99303;
+Position const ChamberEntrance{4084.27f, -298.11f, -282.07f, 3.118031f};
 constexpr uint32 BreakingOut = WardensBreakingOut::QuestId;
 constexpr uint32 WardensCells = 7873;
 constexpr uint64 PrisonLever = 131125;
@@ -29,6 +35,29 @@ constexpr uint32 OpenWardenCell = 193119;
 constexpr uint32 FreedIllidari = 96762;
 constexpr std::array<uint64, 8> WardenCells{131064, 131067, 131069, 131081, 131089, 131101, 131105, 131122};
 constexpr std::array<uint32, 8> FreedActors{97614, 97622, 97618, 97616, 97615, 97620, 97617, 97619};
+
+bool NeedsBetrayerChamber(Player const* player)
+{
+    return player && player->IsInWorld() && player->IsAlive() && player->getClass() == CLASS_DEMON_HUNTER &&
+        player->GetMapId() == WardensPrisonMap && player->GetZoneId() == WardensPrisonZone &&
+        player->GetQuestStatus(StopGuldan) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(StopGuldan, EnterChamberCredit);
+}
+
+void ConfirmBetrayerChamberArrival(Player* player, uint8 remaining)
+{
+    if (!NeedsBetrayerChamber(player))
+        return;
+
+    if (!player->HasPendingTeleport())
+    {
+        if (player->GetExactDist(&ChamberEntrance) < 6.0f)
+            player->KilledMonsterCredit(EnterChamberCredit);
+        return;
+    }
+
+    if (remaining)
+        player->AddQuestDelayedEvent(StopGuldan, 250, [player, remaining] { ConfirmBetrayerChamberArrival(player, remaining - 1); });
+}
 
 bool CanFreeIllidari(Player const& player, GameObject const& cell)
 {
@@ -422,21 +451,31 @@ public:
     {
         PrepareAuraScript(spell_q38723_AuraScript);
 
+        std::shared_ptr<QuestCancellationReceipt const> attempt;
 
-        void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+        void OnApply(AuraEffect const*, AuraEffectHandleModes)
         {
-            Unit* target = GetTarget();
+            Player* player = GetTarget()->ToPlayer();
+            if (NeedsBetrayerChamber(player))
+                attempt = player->GetQuestCancellationReceipt(StopGuldan);
+        }
 
-            if (!target || !target->ToPlayer())
+        void OnRemove(AuraEffect const*, AuraEffectHandleModes)
+        {
+            Player* player = GetTarget()->ToPlayer();
+            if (!NeedsBetrayerChamber(player) || !attempt || attempt->load(std::memory_order_acquire) ||
+                player->GetQuestCancellationReceipt(StopGuldan) != attempt || player->HasPendingTeleport() ||
+                !player->HasSceneStatus(BetrayerScene, SCENE_COMPLETE))
                 return;
-            
-            target->ToPlayer()->TeleportTo(1468, 4084.27f, -298.11f, -282.07f, 3.118031f);
-            target->ToPlayer()->KilledMonsterCredit(99303);
+
+            if (player->TeleportTo(WardensPrisonMap, &ChamberEntrance))
+                player->AddQuestDelayedEvent(StopGuldan, 250, [player] { ConfirmBetrayerChamberArrival(player, 39); });
         }
 
         void Register() override
         {
-            OnEffectRemove += AuraEffectRemoveFn(spell_q38723_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_ACTIVATE_SCENE, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+            OnEffectApply += AuraEffectApplyFn(spell_q38723_AuraScript::OnApply, EFFECT_0, SPELL_AURA_ACTIVATE_SCENE, AURA_EFFECT_HANDLE_REAL);
+            OnEffectRemove += AuraEffectRemoveFn(spell_q38723_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_ACTIVATE_SCENE, AURA_EFFECT_HANDLE_REAL);
         }
     };
 
@@ -1208,6 +1247,12 @@ public:
         {
             if (who->GetTypeId() != TYPEID_PLAYER || who->IsOnVehicle())
                 return;
+
+            // Quest starts are not replayed for an accepted log after reconnecting.
+            if (me->GetDBTableGUIDLow() == 366529 && me->GetMapId() == WardensPrisonMap && me->InSamePhase(who) &&
+                NeedsBetrayerChamber(who->ToPlayer()) && me->IsWithinDistInMap(who, 8.0f) && me->IsWithinLOSInMap(who) &&
+                !who->ToPlayer()->HasPendingTeleport() && !who->HasAura(BetrayerSceneSpell))
+                who->CastSpell(who, BetrayerSceneSpell, true);
 
             GuidSet::iterator itr = m_player_for_event.find(who->GetGUID());
             if (itr != m_player_for_event.end())
