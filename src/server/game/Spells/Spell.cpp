@@ -57,6 +57,7 @@
 #include "SharedDefines.h"
 #include "SpectatorAddon.h"
 #include "Spell.h"
+#include "OutOfDarkness.h"
 #include "ArboretumSerpent.h"
 #include "BarrierToEntry.h"
 #include "BlackrockWeaponBreak.h"
@@ -8629,6 +8630,20 @@ SpellCastResult Spell::CheckCast(bool strict)
                 break;
             }
             case SPELL_EFFECT_RESURRECT:
+                if (m_spellInfo->Id == OutOfDarkness::Resurrection)
+                    if (Unit* target = m_targets.GetUnitTarget())
+                        if (Creature* alora = target->ToCreature(); OutOfDarkness::IsAloraCorpse(alora))
+                        {
+                            Player* priest = m_caster->ToPlayer();
+                            if (!OutOfDarkness::CanResurrectAlora(priest, alora))
+                                return SPELL_FAILED_BAD_TARGETS;
+                            auto attempt = priest->GetQuestCancellationReceipt(OutOfDarkness::Quest);
+                            if (!m_questItemCastReceipt)
+                                m_questItemCastReceipt = attempt;
+                            if (!attempt || attempt != m_questItemCastReceipt || attempt->load(std::memory_order_acquire))
+                                return SPELL_FAILED_BAD_TARGETS;
+                        }
+
                 if (m_spellInfo->IsBattleResurrection())
                 {
                     if (InstanceScript* instanceScript = m_caster->GetInstanceScript())

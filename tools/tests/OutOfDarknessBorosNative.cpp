@@ -118,6 +118,7 @@ void CheckBoros(bool baseline)
 }
 }
 
+#ifndef OUT_OF_DARKNESS_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     int result = EXIT_SUCCESS;
@@ -165,3 +166,4 @@ int main(int argc, char** argv)
     MySQL::Library_End();
     return result;
 }
+#endif

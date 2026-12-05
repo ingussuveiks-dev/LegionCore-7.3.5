@@ -33,6 +33,7 @@
 #include "Common.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "CreatureTextMgr.h"
 #include "DatabaseEnv.h"
 #include "Dozercism.h"
 #include "DuelPackets.h"
@@ -65,6 +66,7 @@
 #include "ObjectVisitors.hpp"
 #include "Opcodes.h"
 #include "OutdoorPvPMgr.h"
+#include "OutOfDarkness.h"
 #include "PathGenerator.h"
 #include "Pet.h"
 #include "PetBattle.h"
@@ -7353,6 +7355,21 @@ void Spell::EffectSurvey(SpellEffIndex /*effIndex*/)
     m_caster->m_ObjectSlot[slot] = pGameObj->GetGUID();
 }
 
+bool OutOfDarkness::IsAloraCorpse(Creature const* target)
+{
+    return target && target->GetEntry() == Alora && target->GetDBTableGUIDLow() == 375274 && target->GetMapId() == 1220;
+}
+
+bool OutOfDarkness::CanResurrectAlora(Player const* priest, Creature const* target)
+{
+    return priest && priest->IsInWorld() && priest->IsAlive() && priest->getClass() == CLASS_PRIEST &&
+        !priest->isInCombat() && !priest->isInFlight() && !priest->HasPendingTeleport() && priest->GetAreaId() == 8143 &&
+        priest->GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && priest->GetQuestObjectiveData(Quest, 105697) &&
+        priest->GetQuestObjectiveData(Quest, 105641) && !priest->GetQuestObjectiveData(Quest, Alora) &&
+        IsAloraCorpse(target) && target->IsInWorld() && target->HasFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_FEIGN_DEATH) &&
+        priest->IsInMap(target) && priest->InSamePhase(target) && priest->IsWithinLOSInMap(target);
+}
+
 void Spell::EffectResurrect(SpellEffIndex effIndex)
 {
     if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET)
@@ -7360,6 +7377,21 @@ void Spell::EffectResurrect(SpellEffIndex effIndex)
 
     if (!unitTarget)
         return;
+
+    if (m_spellInfo->Id == OutOfDarkness::Resurrection && OutOfDarkness::IsAloraCorpse(unitTarget->ToCreature()))
+    {
+        Player* priest = m_caster->ToPlayer();
+        if (OutOfDarkness::CanResurrectAlora(priest, unitTarget->ToCreature()) && m_questItemCastReceipt &&
+            !m_questItemCastReceipt->load(std::memory_order_acquire) &&
+            priest->GetQuestCancellationReceipt(OutOfDarkness::Quest) == m_questItemCastReceipt)
+        {
+            priest->KilledMonsterCredit(OutOfDarkness::Alora, unitTarget->GetGUID(), m_spellInfo->Id);
+            if (priest->GetQuestObjectiveData(OutOfDarkness::Quest, OutOfDarkness::Alora))
+                sCreatureTextMgr->SendChat(unitTarget->ToCreature(), 0, priest->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+        }
+        return;
+    }
+
     if (!unitTarget->IsPlayer())
         return;
 
