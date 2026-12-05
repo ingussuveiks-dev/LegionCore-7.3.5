@@ -1808,6 +1808,54 @@ void ReleaseLiberationCaptive(GameObject& chain, Player& player, Creature& capti
                 member->IsAtGroupRewardDistance(&chain) && (member->IsAlive() || !member->GetCorpse()))
                 member->KillCreditGO(chain.GetEntry(), chain.GetGUID());
 }
+
+namespace ShipwreckCove
+{
+constexpr uint32 Quest = 46262, Cage = 268380, Captive = 119630;
+constexpr ObjectGuid::LowType FirstCage = 25300600, FirstCaptive = 25300616;
+constexpr std::size_t CageCount = 3, CaptivesPerCage = 3;
+using CaptiveGroup = std::array<Creature*, CaptivesPerCage>;
+
+bool IsCage(GameObject const& object)
+{
+    auto const spawn = object.GetDBTableGUIDLow();
+    return object.GetEntry() == Cage && object.GetMapId() == 1220 && object.GetAreaId() == 7883 &&
+        spawn >= FirstCage && spawn < FirstCage + CageCount;
+}
+
+bool CanOpen(GameObject const& cage, Player const* player)
+{
+    return player && player->IsAlive() && !player->IsSpectator() && !player->HasPendingTeleport() &&
+        cage.getLootState() == GO_READY && cage.IsWithinDistInMap(player, cage.GetInteractionDistance()) &&
+        player->IsWithinLOSInMap(&cage) && player->GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE &&
+        player->CanRewardWorldQuest(sQuestDataStore->GetQuestTemplate(Quest));
+}
+
+CaptiveGroup FindCaptives(GameObject const& cage)
+{
+    auto const first = FirstCaptive + (cage.GetDBTableGUIDLow() - FirstCage) * CaptivesPerCage;
+    CaptiveGroup captives{};
+    for (std::size_t i = 0; i < captives.size(); ++i)
+    {
+        captives[i] = cage.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(cage.GetMapId(), Captive, first + i));
+        if (!captives[i] || !captives[i]->IsAlive() || captives[i]->IsDespawn() || captives[i]->HasUnitState(UNIT_STATE_FLEEING) ||
+            !cage.IsWithinDistInMap(captives[i], 2.5f))
+            return {};
+    }
+    return captives;
+}
+
+void ReleaseCaptives(CaptiveGroup const& captives, Player& player)
+{
+    for (Creature* captive : captives)
+    {
+        captive->GetMotionMaster()->MoveFleeing(&player, 4000);
+        captive->DespawnOrUnsummon(4000);
+    }
+    if (player.GetQuestObjectiveData(Quest, Captive) < int32(CageCount * CaptivesPerCage))
+        player.QuestObjectiveSatisfy(Captive, CaptivesPerCage);
+}
+}
 }
 
 bool ProphecyOfAkida::IsPlacedPair(GameObject const& cage, Creature const& captive)
@@ -2493,6 +2541,10 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             return;
     }
 
+    bool const shipwreckCage = ShipwreckCove::IsCage(*this);
+    if (shipwreckCage && !ShipwreckCove::CanOpen(*this, user->ToPlayer()))
+        return;
+
     if (Player* player = user->ToPlayer())
         if (!CanUseAridenCampObject(this, player))
             return;
@@ -2663,12 +2715,15 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
         case GAMEOBJECT_TYPE_GOOBER:                        //10
         {
             GameObjectTemplate const* info = GetGOInfo();
+            ShipwreckCove::CaptiveGroup shipwreckCaptives{};
 
             if (user->IsPlayer())
             {
                 Player* player = user->ToPlayer();
                 Creature* liberationCaptive = nullptr;
                 if (GetEntry() == LiberationDay::Chain && !(liberationCaptive = FindLiberationCaptive(*this)))
+                    return;
+                if (shipwreckCage && !(shipwreckCaptives = ShipwreckCove::FindCaptives(*this)).front())
                     return;
 
                 if (info->goober.pageID)                    // show page...
@@ -2702,7 +2757,7 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                     if (!player->CreditDreadmaulPot(*this))
                         return;
                 }
-                else
+                else if (!shipwreckCage)
                     player->KillCreditGO(info->entry, GetGUID());
                 if (liberationCaptive)
                     ReleaseLiberationCaptive(*this, *player, *liberationCaptive);
@@ -2721,6 +2776,13 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                 SendCustomAnim(GetGoAnimProgress());
             else
                 SetGoState(GO_STATE_ACTIVE);
+
+            if (shipwreckCage)
+            {
+                Player& player = *user->ToPlayer();
+                ShipwreckCove::ReleaseCaptives(shipwreckCaptives, player);
+                player.KillCreditGO(info->entry, GetGUID());
+            }
 
             m_cooldownTime = GameTime::GetGameTime() + (info->GetAutoCloseTime() ? info->GetAutoCloseTime() : 60);
 

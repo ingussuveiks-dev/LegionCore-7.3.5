@@ -52,6 +52,7 @@ namespace
 {
 constexpr uint32 Legion = 1220, Zagmothar = 45927, Tadpoles = 46262, Wardens = 45058;
 constexpr ObjectGuid::LowType ZagmotharSpawn = 25300500, CoveSpawn = 25300600, FarondaleSpawn = 25300700;
+constexpr ObjectGuid::LowType CoveCaptives = 25300616;
 
 class AssaultPlayer : public DungeonPlayer
 {
@@ -89,7 +90,7 @@ void LoadAssaults(bool baseline)
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE assault_rotation_seed LIKE world_quest");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest LIKE assault_rotation_seed");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=25300500 OR guid BETWEEN 25300600 AND 25300615 OR guid BETWEEN 25300700 AND 25300722");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=25300500 OR guid BETWEEN 25300600 AND 25300624 OR guid BETWEEN 25300700 AND 25300722");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid=25300500");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id=25300500");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid BETWEEN 25300600 AND 25300602");
@@ -187,10 +188,33 @@ void PlayTadpoles(DungeonPlayer& visitor, Map& map)
         map.LoadGrid(data->posX, data->posY);
         auto* cage = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Legion, data->id, guid));
         Require(cage && visitor.InSamePhase(cage), "A Shipwreck Cove cage is missing or out of phase");
+        cage->Update(3000);
+        Require(cage->getLootState() == GO_READY, "The native map update did not prepare the cage for interaction");
+        std::array<Creature*, 3> captives{};
+        for (std::size_t index = 0; index < captives.size(); ++index)
+        {
+            Creature& captive = LoadEnemy(map, CoveCaptives + count * captives.size() + index);
+            Require(captive.GetEntry() == 119630 && !captive.IsDespawn() && cage->IsWithinDistInMap(&captive, 2.5f),
+                "A cage lacks its own living tadpole");
+            captives[index] = &captive;
+        }
+        if (!count)
+        {
+            map.PlayerRelocation(&visitor, cage->GetPositionX() + 18.0f, cage->GetPositionY(), cage->GetPositionZ(), 0.0f);
+            ClickCage(visitor, *cage);
+            Require(!visitor.GetQuestObjectiveData(Tadpoles, 268380) && !visitor.GetQuestObjectiveData(Tadpoles, 119630),
+                "A player outside interaction range received rescue credit");
+        }
         MoveTo(visitor, *cage);
+        Require(visitor.IsWithinLOSInMap(cage), "The test position is occluded from the cage");
         ClickCage(visitor, *cage);
         ClickCage(visitor, *cage);
         Require(visitor.GetQuestObjectiveData(Tadpoles, 268380) == int32(count + 1), "The same cage was lost or counted twice");
+        Require(visitor.GetQuestObjectiveData(Tadpoles, 119630) == int32(3 * (count + 1)) &&
+            std::all_of(captives.begin(), captives.end(), [](Creature const* captive)
+            {
+                return captive->IsAlive() && captive->IsDespawn() && captive->HasUnitState(UNIT_STATE_FLEEING);
+            }), "The actual cage captives did not flee once or the optional rescue count is incorrect");
     }
     DungeonPet pet(visitor, map);
     DungeonGuardian guardian(visitor, map);
@@ -321,8 +345,15 @@ int main(int argc, char** argv)
         InitializeDungeon(argc, argv);
         bool const baseline = std::getenv("LEGION_ASSAULT_WARDENS_BASELINE") != nullptr;
         LoadAssaults(baseline);
-        for (auto const& route : Routes)
-            CheckRoute(route, baseline);
+        if (std::getenv("LEGION_ASSAULT_TADPOLE_BASELINE"))
+        {
+            Require(sObjectMgr->GetGOData(CoveSpawn) && !sObjectMgr->GetCreatureData(CoveCaptives),
+                "The working cage without captives was not reproduced");
+            std::cout << "EXPECTED COUNTERFACTUAL: Shipwreck Cove cages have no associated tadpoles\n";
+        }
+        else
+            for (auto const& route : Routes)
+                CheckRoute(route, baseline);
     }
     catch (std::exception const& error)
     {
