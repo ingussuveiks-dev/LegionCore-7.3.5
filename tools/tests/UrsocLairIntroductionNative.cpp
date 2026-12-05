@@ -28,8 +28,8 @@ void CheckScene(uint8 race, bool baseline)
     Require(druid.HasAura(Intro) == !baseline && druid.HasSceneStatus(Scene, SCENE_LAUNCH) == !baseline,
         "The existing area rule did not publish the expected scene");
     Require(druid.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
-        !druid.GetQuestObjectiveData(QuestId, 281105) && !druid.GetQuestObjectiveData(QuestId, 281151) &&
-        !druid.GetQuestObjectiveData(QuestId, 281219), "The entrance presentation granted quest credit");
+        !druid.GetQuestObjectiveData(QuestId, 101334) && !druid.GetQuestObjectiveData(QuestId, 104543) &&
+        !druid.GetQuestObjectiveData(QuestId, 101390), "The entrance presentation granted quest credit");
     if (!baseline)
     {
         druid.UpdateArea(Lair);
