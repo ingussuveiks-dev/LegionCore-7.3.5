@@ -32,3 +32,11 @@ Izolētajā serverī pārbaudītas abas frakcijas pie kartes punkta ar īsto 457
 Darba MySQL reģistrēja `2026_12_05_06_stormheim_huge_stormrays_area.sql` kā `RELEASED` ar SHA-1 `77581B762BDC723FCEC11196E79278AD05A979DD`. Pēc ielādes pārbaudīts apgabals 8337. Darba `worldserver` ar PID 22024 sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, kļūdām, brīdinājumiem vai `DBErrors.log` ierakstiem. Testa MariaDB ar PID 19000 korekti aizvērās ar kodu 0.
 
 Arhīvā `fixed/2026-12-05-profession-stormray/` saglabāti 102 diagnostikas faili. Arhīva manifesta SHA-256 ir `15FDAEF44B8ED31F44434B6075E89357FDCD92F275A7B359E8251264B277997E`. Izdzēsti četri būves faili ar 150 595 227 baitiem. Dzēšanas manifesta SHA-256 ir `224FA62267B44BE6DD224373B0D9A97A7FBAC35BC786D6EDA47338A7A6A4FCD1`. Darba izpildfailu un konfigurācijas kontrolsummas sakrita un avāriju mape bija tukša.
+
+## Stonescar Gorge zivju bars
+
+Migrācija 28 atjauno 247587 pie klienta kvesta punkta `2780, 2323`. Kartes pārbaudē tas atrodas Stonescar Gorge apgabalā 8337, un ūdens virsma ir `142.458`. Divi spēlētāju pieraksti objekta un kvesta lapās novieto baru tajā pašā strauta posmā. Izvietojums lieto brīvu 7.3.5 fāzi 5609. Sākotnējā bara SQL fāzes saite nav atgūta. Skold-Ashil un Helmouth Shallows rotāciju sasaistes vēl jāapstiprina. [Stonescar Gorge objekta dati](https://www.wowhead.com/object%3D247587/huge-fever-of-stormrays) [Kvesta vietu pieraksti](https://www.wowhead.com/ptr/quest%3D41275/huge-stormrays)
+
+Serverī bija saglabāts bara laupījums, bet veidne norādīja uz tukšu laupījuma ID. Tagad bara loms izmanto savu tabulu, un kvesta zivs pieejama aktīva kvesta makšķerniekam. Servera fāžu ielādētājs pieņem pasaules kvesta nosacījumu, un rotācijas izmaiņas liek spēlētāja pavedienam pārvērtēt fāzi. Abu frakciju testos pārbaudīta bara redzamība tikai pēc kvalificētas sākšanas, desmit zivju savākšana caur parasto lomu, viena atlīdzība un fāzes noņemšana. Atkārtoti izpildītas septiņu esošo baru pārbaudes un atklātā ūdens pārbaude. Fiziska iemetiena attēlojums un bara atjaunošanās parastā tempā vēl jāpārbauda klientā.
+
+Darba MySQL migrāciju reģistrēja kā `RELEASED` ar SHA-1 `CAE0C88B2B2C7A20F87A46EE9AE5C0CFA5FF7196`. Kontrolstarts sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām servera kļūdām, brīdinājumiem vai avārijām.

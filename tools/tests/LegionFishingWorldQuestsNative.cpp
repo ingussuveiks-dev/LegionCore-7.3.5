@@ -20,6 +20,7 @@ namespace
 {
 constexpr uint32 MapId = 1220;
 constexpr uint32 StormrayQuest = 41275, StormrayArea = 8337, StormrayZone = 7541, StormrayItem = 134571, FishingBobber = 35591;
+constexpr uint32 StormrayPool = 247587, StormraySpawn = 25300001, StormrayPhase = 5609;
 struct FishingRoute { uint32 QuestId, Item, Pool, Spawn, Area, Phase, OldLoot; };
 constexpr FishingRoute Routes[] = {
     {41243, 134399, 254054, 25179013, 7731, 5971, 64266},
@@ -37,18 +38,19 @@ void LoadFishingRoutes(bool baseline)
 #include "LegionFishingWorldQuests.inc"
         , std::size(Routes) + 1);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(25179013,25179046,25179016,25179003,25179000,25179047,25179048)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(254054,247584,247489,254057,247581,254059,254060,35591)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(254054,247584,247489,254057,247581,254059,254060,64266,65095)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(25179013,25179046,25179016,25179003,25179000,25179047,25179048,25300001)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(254054,247584,247489,254057,247581,254059,254060,35591,247587)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(254054,247584,247489,254057,247581,254059,254060,64266,65095,65098,247587)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE fishing_loot_template AS SELECT * FROM legion_world.fishing_loot_template WHERE Entry IN(7541,8337)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7503 AND entry IN(401,402)) OR (zoneId=7334 AND entry IN(402,403)) OR (zoneId=7558 AND entry IN(403,404,405))");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=23 AND ConditionTypeOrReference=9 AND ConditionValue1 IN(41243,41270,41609,41610,41611,41612,41613)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7503 AND entry IN(401,402)) OR (zoneId=7334 AND entry IN(402,403)) OR (zoneId=7558 AND entry IN(403,404,405)) OR (zoneId=7541 AND entry=409)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=23 AND ((ConditionTypeOrReference=9 AND ConditionValue1 IN(41243,41270,41609,41610,41611,41612,41613)) OR (SourceGroup=7541 AND SourceEntry=409))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update "
         "WHERE QuestID IN(41243,41270,41275,41609,41610,41611,41612,41613)");
     if (baseline)
     {
         WorldDatabase.DirectExecute("UPDATE world_quest_update SET AreaID=''");
-        WorldDatabase.DirectExecute("UPDATE gameobject_template SET Data1=IF(entry IN(254054,247489,254060),64266,65095)");
+        WorldDatabase.DirectExecute("UPDATE gameobject_template SET Data1=IF(entry IN(254054,247489,254060),64266,65095) "
+            "WHERE entry IN(254054,247584,247489,254057,247581,254059,254060)");
         WorldDatabase.DirectExecute("UPDATE gameobject_loot_template SET QuestRequired=0 WHERE Item IN(134399,134565,134568)");
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -63,7 +65,7 @@ void LoadFishingRoutes(bool baseline)
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadPageTexts();
     sObjectMgr->LoadGameObjectTemplate();
-    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 25181000);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, StormraySpawn + 1);
     sObjectMgr->LoadGameobjects();
     (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
     (LootTemplates_Fishing.*Access(LoadLootTableTag{}))();
@@ -173,10 +175,70 @@ void CheckStormray(bool baseline)
         "PASS Huge Stormrays activates at its original map point and rewards actual open-water catches for both factions\n");
 }
 
+void CheckStormrayPool(bool baseline)
+{
+    auto* quest = sQuestDataStore->GetQuestTemplate(StormrayQuest);
+    auto const* poolTemplate = sObjectMgr->GetGameObjectTemplate(StormrayPool);
+    Require(quest && poolTemplate && sPhaseStore.LookupEntry(StormrayPhase), "Stormray native quest, pool or phase is missing");
+    if (baseline)
+    {
+        Require(!sObjectMgr->GetGOData(StormraySpawn), "The original Stormray pool was unexpectedly placed");
+        Require(poolTemplate->GetLootId() == 65098, "The original school loot ID differs");
+        Require(!LootTemplates_Gameobject.GetLootFor(65098), "The original school unexpectedly has loot at its old ID");
+        std::cout << "EXPECTED COUNTERFACTUAL: the Stonescar Gorge pool is absent and points to empty loot\n";
+        return;
+    }
+
+    auto const* rotation = (sQuestDataStore->*Access(FishingUpdateTag{}))(StormrayQuest, quest->QuestInfoID, 10941);
+    Require(rotation && rotation->AreaIDs == std::vector<uint32>{StormrayArea} && poolTemplate->GetLootId() == StormrayPool,
+        "The existing rotation area or the restored school loot link differs");
+    for (uint8 race : {RACE_HUMAN, RACE_ORC})
+    {
+        Map map(MapId, StormrayQuest * 10 + race, 0, DIFFICULTY_NONE);
+        map.LoadGrid(2780.0f, 2323.0f);
+        auto* pool = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, StormrayPool, StormraySpawn));
+        Require(pool && map.IsInWater(pool->GetPositionX(), pool->GetPositionY(), pool->GetPositionZ() - 0.3f),
+            "The Stonescar Gorge pool did not load at fishing water");
+
+        LootPlayer player(KeepSession(map, "Stonescar Gorge fisher"), map, StormrayQuest * 10 + race, pool->GetPosition());
+        PrepareVisitor(player, race);
+        player.SetLevel(110);
+        player.GetPhaseMgr().NotifyStoresReloaded();
+        player.SetRewardedQuest(45727);
+        player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(45727), true);
+        player.RefreshWorldQuestAreaTasks();
+        Require(!player.InSamePhase(pool), "The unskilled visitor can see the Stormray school");
+        player.SetSkill(SKILL_FISHING, 1, 75, 800);
+        if (race == RACE_HUMAN)
+        {
+            Require(!sQuestDataStore->GetWorldQuest(quest) && !player.InSamePhase(pool), "The school appeared before rotation");
+            Require((sQuestDataStore->*Access(FishingGenerateTag{}))(rotation, rotation->worldQuest), "Stormray rotation did not start");
+        }
+        player.RefreshWorldQuestAreaTasks();
+        Advance(player, 400);
+        Require(player.GetQuestStatus(StormrayQuest) == QUEST_STATUS_INCOMPLETE && player.InSamePhase(pool),
+            "An eligible visitor cannot reach the school in the active rotation");
+        for (unsigned attempt = 0; attempt < 10 && !player.WorldQuestCompleted(StormrayQuest); ++attempt)
+        {
+            pool->SetLootState(GO_READY);
+            Require(CatchFish(player, *pool, StormrayItem), "The original fishing hole yielded no objective fish");
+        }
+        Advance(player, 400);
+        Require(player.WorldQuestCompleted(StormrayQuest) && !player.CanRewardWorldQuest(quest) && !player.InSamePhase(pool),
+            "The school did not finish, award once and leave the fisher's active quest phase");
+        std::cout << "PASS Stonescar Gorge pool loot, reward and personal phase for race " << unsigned(race) << '\n';
+    }
+}
+
 void CheckFishingRoutes()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Baseline", false);
     LoadFishingRoutes(baseline);
+    if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.StormrayPool", false))
+    {
+        CheckStormrayPool(baseline);
+        return;
+    }
     if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Stormray", false))
     {
         CheckStormray(baseline);

@@ -3181,7 +3181,12 @@ void QuestDataStoreMgr::QueueWorldQuestTaskRefreshes()
             player->AddDelayedEvent(0, [player, areas]
             {
                 if (areas->count(player->GetCurrentZoneID()) || areas->count(player->GetCurrentAreaID()))
+                {
                     player->RefreshWorldQuestAreaTasks();
+                    PhaseUpdateData update;
+                    update.AddConditionType(CONDITION_WORLD_QUEST);
+                    player->GetPhaseMgr().NotifyConditionChanged(update);
+                }
             });
 }
 
@@ -3191,7 +3196,8 @@ void QuestDataStoreMgr::RemoveWorldQuestTask(Quest const* quest)
         return;
 
     for (auto& taskSet : _worldQuestAreaTaskStore)
-        taskSet.second.erase(quest);
+        if (taskSet.second.erase(quest) && taskSet.first)
+            _worldQuestAreasToRefresh.insert(taskSet.first);
 }
 
 std::set<Quest const*> const* QuestDataStoreMgr::GetWorldQuestTask(uint32 areaId) const

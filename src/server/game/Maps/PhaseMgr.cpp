@@ -502,6 +502,7 @@ bool PhaseMgr::IsConditionTypeSupported(ConditionTypes const conditionType)
         case CONDITION_ZONEID:
         case CONDITION_SCENARION_STEP:
         case CONDITION_ACTIVE_EVENT:
+        case CONDITION_WORLD_QUEST:
         case CONDITION_ON_TRANSPORT:
         case CONDITION_CLASS_HALL_ADVANCEMENT:
         case CONDITION_SPEC_ID:
