@@ -5,3 +5,9 @@ No 60.–70. līmeņa pārbaužu darba mapes izņemts 31 novecojis `worldserver.
 Izņemti 3 740 070 152 baiti. Pēc tīrīšanas sakrita abu kanonisko izpildfailu, saišu karšu, konfigurāciju, sertifikātu un nepieciešamo DLL kontrolsummas. Saglabāts jauktais `DBErrors.log`, testu avoti, datubāzu kopijas un diagnostikas arhīvi. Kanoniskajā `Crashes` mapē bija un palika nulle failu. Saglabātas nesenās Halls of Reflection, MySQL updater un Netherwing Cannon atkopšanas kopijas, kuras izņemšanas sarakstā nebija.
 
 Dzēšanas manifests ir zem ignorētā `build-extractors/bin/Release/fixed/2026-12-03-retired-quest-builds/`. `removed.ndjson` SHA-256 ir `78B4432BCBA683F5CA6495ED4A7976333EDAC59929271683F9EDEAFB83DEFC77`.
+
+## Identiskās 18. novembra būves
+
+No četrām 18. novembra testu izlaides mapēm izņemti astoņi dublēti `worldserver.exe` un `worldserver.map` faili ar 655 137 763 baitiem. Dargal atlīdzības, personīgās sadursmes, Lyandra fāzes un Dargal progresa pāriem saglabāta identiska kopija atkopšanas katalogos. Katrs noņemamais un saglabātais fails pirms dzēšanas salīdzināts pēc SHA-256. Testu avoti, atšķirīgie `bnetserver` faili un vēl atvērtās klienta pieslēgšanās izmeklēšanas būves saglabātas.
+
+Arhīvā `fixed/2026-12-05-identical-native-builds/` saglabāts 21 saistīšanas un diagnostikas fails. Arhīva manifesta SHA-256 ir `2C5B36D1B3D341B2C42D56706018A836539FBF667FEEF14E871DA32C7B75F2DB`. Dzēšanas manifesta SHA-256 ir `59096C3E3ED2987C8DF7DDEB5DD000E91D7E4EC045CFFCAAE48F076B380A101D`. Pēc tīrīšanas darba izpildfailu, saišu kartes un konfigurācijas kontrolsummas sakrita un avāriju mape bija tukša.
