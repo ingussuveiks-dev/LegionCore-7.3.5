@@ -23,6 +23,7 @@ SPAWN_SAMPLE = 6
 QUEST_TYPE_TASK = 3
 FIRST_WORLD_QUEST_INFO = 109
 EMISSARY_QUEST_INFO = 128
+LEGION_ASSAULT_WRAPPER = 146
 FIRST_INVASION_POINT_QUEST_INFO = 149
 
 
@@ -49,6 +50,15 @@ def signed(value, bits):
 
 def row_values(row, columns):
     return [row.get(column) for column in columns.split()]
+
+
+def direct_rotation(entry):
+    return number(entry, "Timer") > 0 and not number(entry, "EventID")
+
+
+def rotation_template_in_zone(template, zone):
+    return (number(template, "ZoneID") in (0, zone) and
+            0 <= number(template, "Min") <= number(template, "Max") and number(template, "Max") > 0)
 
 
 def file_hash(path):
@@ -182,6 +192,15 @@ class Audit:
         self.world_quest_rotations = group(e.optional_rows("world_quest_rotations"), lambda r: number(r, "QuestID"))
         self.world_quest_rotation_templates = group(e.optional_rows("world_quest_rotation_templates"),
                                                     lambda r: number(r, "QuestInfoID"))
+        wrappers = self.world_quest_rotation_templates.get(LEGION_ASSAULT_WRAPPER, ())
+        self.legion_assault_zones = set()
+        for quest, row in self.quests.items():
+            info, zone = integers(row, "QuestInfoID", "QuestSortID")
+            if (quest not in self.disabled and info == LEGION_ASSAULT_WRAPPER and zone > 0
+                    and any(direct_rotation(entry) for entry in self.world_quest_rotations.get(quest, ()))
+                    and any(not number(template, "PrimaryID") and rotation_template_in_zone(template, zone)
+                            for template in wrappers)):
+                self.legion_assault_zones.add(zone)
         self.world_quest_alliance_analogs = {number(r, "alliance_quest")
                                             for r in e.optional_rows("world_quest_faction_analogs")}
         self.area_groups = defaultdict(set)
@@ -529,13 +548,15 @@ class Audit:
                 or info == EMISSARY_QUEST_INFO
                 or zone <= 0 or quest in self.world_quest_alliance_analogs):
             return None
-        templates = self.world_quest_rotation_templates.get(info, [])
-        if not any(number(template, "ZoneID") in (0, zone) and not number(template, "PrimaryID")
-                   and 0 <= number(template, "Min") <= number(template, "Max")
-                   and number(template, "Max") > 0 for template in templates):
+        templates = [template for template in self.world_quest_rotation_templates.get(info, [])
+                     if rotation_template_in_zone(template, zone)]
+        direct = any(not number(template, "PrimaryID") for template in templates)
+        assault = (zone in self.legion_assault_zones and
+                   any(number(template, "PrimaryID") == LEGION_ASSAULT_WRAPPER for template in templates))
+        if not direct and not assault:
             return None
         rows = self.world_quest_rotations.get(quest, [])
-        if not rows or any(number(entry, "Timer") <= 0 or number(entry, "EventID") for entry in rows):
+        if not rows or not all(direct_rotation(entry) for entry in rows):
             return None
         if area_group:
             areas = self.area_groups[area_group]
@@ -553,7 +574,10 @@ class Audit:
                          if (kind := {0: "npc", 2: "go"}.get(number(objective, "Type")))
                          for spawn in self.spawns[kind].get(number(objective, "ObjectID"), [])
                          if number(spawn, "zoneId") == zone}
-        return {"zone": zone, "areas": sorted(areas & self.areas.keys())}
+        route = {"zone": zone, "areas": sorted(areas & self.areas.keys())}
+        if assault and not direct:
+            route["legion_assault"] = True
+        return route
 
     def quest(self, quest):
         row = self.quests[quest]

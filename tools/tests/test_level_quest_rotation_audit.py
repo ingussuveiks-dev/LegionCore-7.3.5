@@ -16,6 +16,7 @@ class RotationAuditTest(unittest.TestCase):
         self.rotation = {"Timer": 3600, "EventID": 0, "AreaID": "7501"}
         self.audit.world_quest_rotation_templates = {109: [self.template]}
         self.audit.world_quest_rotations = {42: [self.rotation]}
+        self.audit.legion_assault_zones = set()
         self.audit.world_quest_alliance_analogs = set()
         self.audit.area_groups = defaultdict(set, {1: {7502}, 2: {9999}})
         self.audit.areas = {7501: "", 7502: "", 7503: ""}
@@ -62,6 +63,16 @@ class RotationAuditTest(unittest.TestCase):
         self.assertEqual(self.audit.rotation_start(42, self.quest)["areas"], [7502])
         second["EventID"] = 1
         self.assertIsNone(self.audit.rotation_start(42, self.quest))
+
+    def test_assault_requires_a_wrapper_in_the_same_zone(self):
+        self.template["PrimaryID"] = 146
+        self.audit.legion_assault_zones.add(7558)
+        self.assertIsNone(self.audit.rotation_start(42, self.quest))
+        self.audit.legion_assault_zones.add(7334)
+        self.assertEqual(self.audit.rotation_start(42, self.quest),
+                         {"zone": 7334, "areas": [7501], "legion_assault": True})
+        self.rotation["AreaID"] = "9999"
+        self.assertEqual(self.audit.rotation_start(42, self.quest)["areas"], [])
 
 
 if __name__ == "__main__":
