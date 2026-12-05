@@ -1,5 +1,10 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "FelsoulHuntRide.h"
+#include "SmartAI.h"
+#include "SpellScript.h"
+#include "TemporarySummon.h"
+#include "Vehicle.h"
 
 enum eSpells
 {
@@ -266,8 +271,121 @@ class spell_foundational_collapse : public SpellScriptLoader
         }
 };
 
+namespace
+{
+constexpr uint32 FelsoulSky = 189062;
+
+struct npc_felsoul_hunt_bat : SmartAI
+{
+    explicit npc_felsoul_hunt_bat(Creature* creature) : SmartAI(creature) { }
+
+    void PassengerBoarded(Unit* who, int8 seat, bool apply) override
+    {
+        Player* player = who ? who->ToPlayer() : nullptr;
+        if (!player || player != GetRider())
+        {
+            if (who && apply)
+                who->ExitVehicle();
+            return;
+        }
+
+        if (apply && !started)
+        {
+            if (!FelsoulHuntRide::GetQuest(*player) || player->GetVehicleBase() != me || !StartPath(true, FelsoulHuntRide::Bat, false, player))
+            {
+                player->ExitVehicle();
+                retire = true;
+                return;
+            }
+            started = true;
+            player->CastSpell(player, FelsoulSky, true);
+            player->KilledMonsterCredit(FelsoulHuntRide::Credit);
+        }
+        else if (!apply)
+        {
+            player->RemoveAurasDueToSpell(FelsoulSky);
+            retire = !reachedLastWaypoint;
+        }
+
+        SmartAI::PassengerBoarded(who, seat, apply);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (started && type == POINT_MOTION_TYPE && id == 17)
+            reachedLastWaypoint = true;
+        SmartAI::MovementInform(type, id);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (retire || me->IsQuestObjectExpired() || !GetRider())
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        if (!started)
+        {
+            if (diff >= boardingTime)
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+            boardingTime -= diff;
+
+            if (diff >= retryTimer)
+            {
+                Player* player = GetRider();
+                if (FelsoulHuntRide::GetQuest(*player) && !player->GetVehicle() && !player->HasPendingTeleport() &&
+                    player->IsAlive() && player->IsWithinDistInMap(me, 12.0f))
+                    player->CastSpell(me, FelsoulHuntRide::Board, true);
+                retryTimer = 500;
+            }
+            else
+                retryTimer -= diff;
+        }
+
+        SmartAI::UpdateAI(diff);
+    }
+
+private:
+    Player* GetRider() const
+    {
+        if (auto* summon = me->ToTempSummon(); summon && me->GetMapId() == FelsoulHuntRide::Map && me->HasQuestObjectScope() &&
+            me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == FelsoulHuntRide::Summon)
+            if (Unit* owner = summon->GetSummoner())
+                return owner->ToPlayer();
+        return nullptr;
+    }
+
+    uint32 boardingTime = 5000;
+    uint32 retryTimer = 1;
+    bool started = false;
+    bool retire = false;
+    bool reachedLastWaypoint = false;
+};
+
+class spell_felsoul_hunt_bat : public SpellScript
+{
+    PrepareSpellScript(spell_felsoul_hunt_bat);
+
+    void DeferCredit(SpellEffIndex effect)
+    {
+        PreventHitDefaultEffect(effect); // The real passenger callback owns this credit.
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_felsoul_hunt_bat::DeferCredit, EFFECT_2, SPELL_EFFECT_KILL_CREDIT);
+    }
+};
+}
+
 void AddSC_suramar()
 {
+    RegisterCreatureAI(npc_felsoul_hunt_bat);
+    RegisterSpellScript(spell_felsoul_hunt_bat);
     new boss_ana_muz();
     new spell_mothers_embrace();
     new boss_nazak_the_fiend();

@@ -1515,7 +1515,9 @@ public:
 
     bool IsTriggerMeets(Player* player, EventObject* event) override
     {
-        if (event->GetMapId() != 1220)
+        uint32 const entry = event->GetEntry();
+        bool const felsoulEntrance = event->GetMapId() == 1498 && entry == 110;
+        if (!felsoulEntrance && event->GetMapId() != 1220)
             return true;
 
         // Each of these entries has a single gated on-enter root. Recheck it
@@ -1525,8 +1527,7 @@ public:
             215, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227,
             229, 230, 231, 232, 233, 307, 308, 309, 323, 331, 332, 367, 501, 533
         };
-        uint32 entry = event->GetEntry();
-        if (!std::binary_search(std::begin(gatedEntries), std::end(gatedEntries), entry))
+        if (!felsoulEntrance && !std::binary_search(std::begin(gatedEntries), std::end(gatedEntries), entry))
             return true;
 
         return !sConditionMgr->GetConditionsForSmartEvent(entry, 0, SMART_SCRIPT_TYPE_EVENTOBJECT).empty() &&

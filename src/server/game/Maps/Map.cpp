@@ -57,6 +57,7 @@
 #include "InstanceScript.h"
 #include "LFGMgr.h"
 #include "Map.h"
+#include "FelsoulHuntRide.h"
 #include "SurrenderOrElse.h"
 #include "SunsongRanchTutorial.h"
 #include "UmbralHallsYrel.h"
@@ -4408,6 +4409,26 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* felsoulRider = nullptr;
+    uint32 felsoulQuest = 0;
+    if (spellId == FelsoulHuntRide::Summon && entry == FelsoulHuntRide::Bat)
+    {
+        felsoulRider = summoner ? summoner->ToPlayer() : nullptr;
+        if (!felsoulRider || !felsoulRider->IsInWorld() || !felsoulRider->IsAlive() || felsoulRider->GetMap() != this ||
+            GetId() != FelsoulHuntRide::Map || felsoulRider->GetAreaId() != FelsoulHuntRide::Area ||
+            felsoulRider->GetVehicle() || felsoulRider->HasPendingTeleport() || !properties || properties->ID != FelsoulHuntRide::Properties)
+            return nullptr;
+        felsoulQuest = FelsoulHuntRide::GetQuest(*felsoulRider);
+        if (!felsoulQuest)
+            return nullptr;
+
+        for (auto const& guid : *felsoulRider->GetSummonList(entry))
+            if (Creature* bat = GetCreature(guid); bat && bat->IsAlive() && !bat->IsDespawn() && !bat->IsQuestObjectExpired() &&
+                bat->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == spellId)
+                return nullptr;
+        viewerGuid = felsoulRider->GetGUID();
+    }
+
     constexpr uint32 outOfDarkness = 41967;
     Player* borosOwner = nullptr;
     if (spellId == 209845 && entry == 105875)
@@ -5328,6 +5349,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     }
     if (borosOwner)
         borosOwner->BindQuestObject(outOfDarkness, summon, false); // The Niskaran Executioner is a shared actor.
+    if (felsoulRider)
+        felsoulRider->BindQuestObject(felsoulQuest, summon);
 
     if (GetId() == KrolmirStory::Map)
     {
