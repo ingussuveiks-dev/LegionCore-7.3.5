@@ -7,6 +7,7 @@ namespace
 constexpr uint32 MinorCredit = 87624;
 constexpr uint32 KullahCredit = 84384;
 constexpr uint32 MineCredit = 88860;
+constexpr uint32 Siegeworks = 6983;
 
 struct Variant
 {
@@ -83,6 +84,62 @@ void CheckVariant(Variant variant, bool baseline)
     std::cout << (aliased ? "EXPECTED COUNTERFACTUAL " : "PASS ") << variant.QuestId
               << " native progress slots, completion threshold and fresh attempt\n";
 }
+
+void CheckAdmission(uint8 race, bool baseline)
+{
+    Map map(1116, 304, 0, DIFFICULTY_NONE);
+    DungeonPlayer visitor(map, race);
+    visitor.SetLevel(99);
+    visitor.UpdateAreaQuestTasks(Siegeworks, 0);
+    for (uint32 id : {36822u, 36823u, 37585u, 37622u})
+        Require(visitor.FindQuestSlot(id) == MAX_QUEST_LOG_SIZE, "Iron Siegeworks admitted a player below level 100");
+
+    visitor.SetLevel(100);
+    visitor.UpdateAreaQuestTasks(Siegeworks, 0);
+    for (uint32 id : {36822u, 36823u, 37585u, 37622u})
+    {
+        auto task = sQuestV2CliTaskStore.LookupEntry(id);
+        Require(task && task->FiltRaces, "Iron Siegeworks lost its native race mask");
+        bool const eligible = (task->FiltRaces & visitor.getRaceMask()) != 0;
+        Require((visitor.FindQuestSlot(id) < MAX_QUEST_LOG_SIZE) == (eligible || baseline),
+            "Native area task admission disagrees with the client race mask");
+    }
+    visitor.UpdateAreaQuestTasks(0, Siegeworks);
+    visitor.UpdateAreaQuestTasks(Siegeworks, 0);
+    for (uint32 id : {36822u, 36823u, 37585u, 37622u})
+    {
+        auto task = sQuestV2CliTaskStore.LookupEntry(id);
+        bool const eligible = (task->FiltRaces & visitor.getRaceMask()) != 0;
+        Require((visitor.FindQuestSlot(id) < MAX_QUEST_LOG_SIZE) == (eligible || baseline),
+            "Native area task re-entry disagrees with the client race mask");
+    }
+    std::cout << (baseline ? "EXPECTED COUNTERFACTUAL " : "PASS ")
+              << "Iron Siegeworks native area admission by level and faction, race " << unsigned(race) << '\n';
+}
+
+void CheckDemonHunterAdmission(uint8 race, bool baseline)
+{
+    constexpr uint32 Quest = 39742, Prerequisite = 38672, Vault = 7814;
+    auto task = sQuestV2CliTaskStore.LookupEntry(Quest);
+    Require(task && task->FiltClasses == (1 << (CLASS_DEMON_HUNTER - 1)) && task->FiltCompletedQuest[0] == Prerequisite,
+        "The original Vault class or prerequisite metadata changed");
+    Map map(1468, 305, 0, DIFFICULTY_NONE);
+    DungeonPlayer hunter(map, race);
+    DungeonPlayer demonHunter(map, race, 102);
+    demonHunter.SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_DEMON_HUNTER);
+    for (auto visitor : {&hunter, &demonHunter})
+    {
+        visitor->SetLevel(100);
+        visitor->UpdateAreaQuestTasks(Vault, 0);
+        Require(visitor->FindQuestSlot(Quest) == MAX_QUEST_LOG_SIZE, "Vault task ignored its rewarded prerequisite");
+        visitor->SetRewardedQuest(Prerequisite);
+        visitor->UpdateAreaQuestTasks(Vault, 0);
+        Require((visitor->FindQuestSlot(Quest) < MAX_QUEST_LOG_SIZE) == (visitor == &demonHunter || baseline),
+            "Vault task admission disagrees with the original Demon Hunter class mask");
+    }
+    std::cout << (baseline ? "EXPECTED COUNTERFACTUAL " : "PASS ")
+              << "Vault task class mask and prerequisite, race " << unsigned(race) << '\n';
+}
 }
 
 int main(int argc, char** argv)
@@ -100,13 +157,18 @@ int main(int argc, char** argv)
         sObjectMgr->LoadItemTemplateAddon();
         sObjectMgr->LoadPlayerInfo();
         sQuestDataStore->LoadQuests();
-        std::unordered_map<uint32, std::vector<uint32>> maps{{1220, {}}};
+        std::unordered_map<uint32, std::vector<uint32>> maps{{1220, {}}, {1116, {}}, {1468, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         bool const baseline = std::getenv("IRON_SIEGEWORKS_BASELINE") != nullptr;
         for (Variant variant : {Variant{36822, 275934, RACE_HUMAN, 4}, Variant{37585, 276496, RACE_HUMAN, 4},
             Variant{36823, 276160, RACE_ORC, 3}, Variant{37622, 276529, RACE_ORC, 3}})
             CheckVariant(variant, baseline);
+        bool const baselineAdmission = std::getenv("IRON_SIEGEWORKS_ADMISSION_BASELINE") != nullptr;
+        CheckAdmission(RACE_HUMAN, baselineAdmission);
+        CheckAdmission(RACE_ORC, baselineAdmission);
+        CheckDemonHunterAdmission(RACE_NIGHTELF, baselineAdmission);
+        CheckDemonHunterAdmission(RACE_BLOODELF, baselineAdmission);
     }
     catch (std::exception const& error)
     {

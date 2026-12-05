@@ -33594,6 +33594,12 @@ void Player::UpdateAreaQuestTasks(uint32 newAreaId, uint32 oldAreaId)
                 if (questTask->FiltMaxLevel != -1 && getLevel() > questTask->FiltMaxLevel)
                     continue;
 
+                if (questTask->FiltRaces && !(questTask->FiltRaces & getRaceMask()))
+                    continue;
+
+                if (questTask->FiltClasses && !(questTask->FiltClasses & getClassMask()))
+                    continue;
+
                 if (!MeetsQuestTaskPrerequisites(*this, *questTask))
                     continue;
 
