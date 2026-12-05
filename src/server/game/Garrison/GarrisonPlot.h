@@ -20,6 +20,8 @@ struct Plot
     void getRandTrader(uint32& entry);
     GameObject* CreateGameObject(Map* map, GarrisonFactionIndex faction, Garrison* g);
     void DeleteGameObject(Map* map);
+    bool HasActiveInn() const;
+    void RefreshInnGuests(Player& owner, uint32 dailyGuest);
     void ClearBuildingInfo(Player* owner);
     void SetBuildingInfo(WorldPackets::Garrison::GarrisonBuildingInfo const& buildingInfo, Player* owner);
 

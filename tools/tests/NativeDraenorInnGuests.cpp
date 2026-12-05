@@ -1,0 +1,594 @@
+#define HARBARON_NATIVE_SUPPORT_ONLY
+#include "HarbaronFragmentNative.cpp"
+#include "ConditionMgr.h"
+#include "DisableMgr.h"
+#include "DraenorInnGuests.h"
+#include "Garrison.h"
+#include "GarrisonMgr.h"
+#include "Group.h"
+#include "GroupMgr.h"
+#include "LootMgr.h"
+#include "LootPackets.h"
+#include "QuestPackets.h"
+
+void AddSC_garrison_general();
+
+struct DailyResetTimeTag
+{
+    using Type = time_t World::*;
+    friend Type Access(DailyResetTimeTag);
+};
+template struct FixtureAccess<DailyResetTimeTag, &World::m_NextDailyQuestReset>;
+
+struct InnGarrisonTag
+{
+    using Type = Garrison* Player::*;
+    friend Type Access(InnGarrisonTag);
+};
+template struct FixtureAccess<InnGarrisonTag, &Player::_garrison>;
+
+struct InnLootTableTag
+{
+    using Type = uint32 (LootStore::*)();
+    friend Type Access(InnLootTableTag);
+};
+template struct FixtureAccess<InnLootTableTag, &LootStore::LoadLootTable>;
+
+struct InnPetControlTag
+{
+    using Type = bool Unit::*;
+    friend Type Access(InnPetControlTag);
+};
+template struct FixtureAccess<InnPetControlTag, &Unit::m_ControlledByPlayer>;
+
+struct InnGroupGuidTag
+{
+    using Type = ObjectGuid Group::*;
+    friend Type Access(InnGroupGuidTag);
+};
+template struct FixtureAccess<InnGroupGuidTag, &Group::m_guid>;
+
+namespace
+{
+constexpr uint32 Opening = 3365;
+constexpr time_t RangerDay = 20000 * time_t(DAY);
+
+struct Route
+{
+    DraenorInn::Guest const& Guest;
+    uint32 LootObject;
+    ObjectGuid::LowType LootSpawn;
+    ObjectGuid::LowType BossSpawn;
+    uint32 Item;
+    uint32 IntroReward;
+};
+
+Route const Routes[] = {
+    {DraenorInn::Guests[0], 237471, 105382, 256377, 118626, 118923},
+    {DraenorInn::Guests[1], 237474, 25700080, 147000097, 118643, 118924}
+};
+
+class Inn : public Garrison
+{
+public:
+    Inn(Player& owner, uint32 mapId) : Garrison(&owner)
+    {
+        for (auto const* site : sGarrSiteLevelStore)
+            if (site->MapID == mapId)
+                _siteLevel[GARRISON_TYPE_GARRISON] = site;
+        Require(_siteLevel[GARRISON_TYPE_GARRISON] != nullptr, "The native Draenor site was missing");
+        InitializePlots(GARRISON_TYPE_GARRISON);
+    }
+};
+
+class InnPlayer : public NativePlayer
+{
+public:
+    InnPlayer(WorldSession& session, Map& map, uint32 low, Position const& start, uint8 race) :
+        NativePlayer(&session, map, low, start), Estate(*this, map.GetId())
+    {
+        SetRace(race);
+        SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_HUNTER);
+        setFactionForRace(race);
+        SetLevel(100);
+        InitDisplayIds();
+        SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(getLevel()));
+        GetMotionMaster()->Initialize();
+        for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
+            SetFloatValue(field, 1.0f);
+        (this->*Access(InnGarrisonTag{})) = &Estate;
+        session.SetMap(&map);
+    }
+
+    ~InnPlayer()
+    {
+        for (uint32 item : {118626u, 118643u, 118923u, 118924u, 119037u})
+            DestroyItemCount(item, GetItemCount(item), true);
+        (this->*Access(InnGarrisonTag{})) = nullptr;
+        GetSession()->SetPlayer(nullptr);
+    }
+
+    void MoveTo(Map& map, Position const& destination)
+    {
+        if (GetMap() == &map)
+        {
+            map.PlayerRelocation(this, destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ(), destination.GetOrientation());
+            return;
+        }
+
+        CombatStop(true);
+        CastStop();
+        Unit::RemoveFromWorld();
+        RemoveFromGrid();
+        ResetMap();
+        SetMap(&map);
+        Relocate(destination);
+        map.LoadGrid(GetPositionX(), GetPositionY());
+        map.AddToGrid(static_cast<Player*>(this), Cell(Trinity::ComputeCellCoord(GetPositionX(), GetPositionY())));
+        Unit::AddToWorld();
+        GetSession()->SetMap(&map);
+    }
+
+    Inn Estate;
+};
+
+void ApplyDungeonPhase(InnPlayer& player)
+{
+    uint32 zone = 0, area = 0;
+    player.GetZoneAndAreaId(zone, area);
+    player.UpdateZone(zone, area);
+    player.GetPhaseMgr().Recalculate();
+    player.GetPhaseMgr().Update();
+}
+
+struct DungeonVisit
+{
+    InnPlayer& Player;
+    Map& InnMap;
+    Position Anchor;
+    InstanceMap& Dungeon;
+
+    ~DungeonVisit()
+    {
+        if (Player.GetMap() == &Dungeon)
+            Player.MoveTo(InnMap, Anchor);
+        Player.UnbindInstance(Dungeon.GetId(), Dungeon.GetDifficultyID(), true);
+    }
+};
+
+void PrepareInstance(InstanceMap& map)
+{
+    Require(sInstanceSaveMgr->AddInstanceSave(map.GetId(), map.GetInstanceId(), map.GetDifficultyID(), 0, "", 0, true, true),
+        "The fixture could not create an isolated dungeon save");
+}
+
+GameObject& BuildInn(InnPlayer& owner, Plot& plot, uint32 level, bool active = true)
+{
+    WorldPackets::Garrison::GarrisonBuildingInfo info{};
+    info.GarrBuildingID = 33 + level;
+    info.GarrPlotInstanceID = plot.PacketInfo.GarrPlotInstanceID;
+    info.Active = active;
+    plot.BuildingInfo.PacketInfo = info;
+    owner.MoveTo(*owner.GetMap(), plot.PacketInfo.PlotPos);
+    Require(owner.GetMap()->IsGarrison(), "The selected native site does not use a garrison map");
+    GameObject* building = plot.CreateGameObject(owner.GetMap(), owner.Estate.GetFaction(), &owner.Estate);
+    Require(building && owner.GetMap()->AddToMap(building), "The authentic inn model did not publish");
+    return *building;
+}
+
+Creature* FindGuest(Plot const& plot, Map& map, uint32 entry)
+{
+    Creature* result = nullptr;
+    for (auto const& guid : plot.BuildingInfo.Spawns)
+        if (guid.GetEntry() == entry)
+            if (Creature* actor = map.GetCreature(guid))
+            {
+                Require(!result, "One inn published duplicate copies of a guest");
+                result = actor;
+            }
+    return result;
+}
+
+void SetDay(std::size_t visitor, unsigned cycles = 0)
+{
+    (sWorld->*Access(DailyResetTimeTag{})) = RangerDay + time_t(2 * cycles + visitor) * DAY;
+}
+
+void Refresh(InnPlayer& player)
+{
+    player.Estate.Update(16000);
+}
+
+void Accept(InnPlayer& player, Creature& guest, uint32 quest)
+{
+    player.MoveTo(*guest.GetMap(), guest.GetPosition());
+    WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    accept.QuestGiverGUID = guest.GetGUID();
+    accept.QuestID = quest;
+    player.GetSession()->HandleQuestGiverAcceptQuest(accept);
+}
+
+void Reward(InnPlayer& player, Creature& guest, uint32 quest, uint32 expectedItem)
+{
+    player.MoveTo(*guest.GetMap(), guest.GetPosition());
+    uint32 const before = player.GetItemCount(expectedItem);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestGiverGUID = guest.GetGUID();
+    reward.QuestID = quest;
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetItemCount(expectedItem) == before + 1, "The ordinary quest reward interaction did not grant the native item");
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetItemCount(expectedItem) == before + 1, "Repeating the reward request issued a second reward");
+}
+
+void KillBoss(InnPlayer& player, Route const& route, Map& dungeon, bool withPet)
+{
+    auto const* placement = sObjectMgr->GetCreatureData(route.BossSpawn);
+    Require(placement && placement->id == route.Guest.Boss && placement->mapid == dungeon.GetId(), "The real dungeon boss has no placement");
+    player.MoveTo(dungeon, {placement->posX, placement->posY, placement->posZ, placement->orientation});
+    ApplyDungeonPhase(player);
+    std::list<Creature*> targets;
+    player.GetCreatureListWithEntryInGrid(targets, route.Guest.Boss, 15.0f);
+    Require(targets.size() == 1, "The placed boss did not publish in the actual dungeon mode");
+    Creature& boss = *targets.front();
+    Require(boss.IsAlive() && player.InSamePhase(&boss), "The placed dungeon boss is dead or outside the player's native phase");
+    if (withPet)
+    {
+        DungeonPet pet(player, dungeon);
+        pet.*Access(InnPetControlTag{}) = true;
+        pet.SetPhaseId(boss.GetPhases(), false);
+        pet.DealDamage(&boss, boss.GetHealth());
+    }
+    else
+        player.DealDamage(&boss, boss.GetHealth());
+    for (unsigned tick = 0; tick < 5; ++tick)
+        player.Unit::Update(50);
+    Require(!boss.IsAlive(), "The real player or pet blow did not kill the boss");
+}
+
+GameObject& MoveToQuestObject(InnPlayer& player, Route const& route, Map& dungeon)
+{
+    auto const* placement = sObjectMgr->GetGOData(route.LootSpawn);
+    Require(placement && placement->id == route.LootObject && placement->mapid == dungeon.GetId(), "The original quest source was missing");
+    player.MoveTo(dungeon, {placement->posX, placement->posY, placement->posZ, placement->orientation});
+    ApplyDungeonPhase(player);
+    std::list<GameObject*> sources;
+    player.GetGameObjectListWithEntryInGrid(sources, route.LootObject, 12.f);
+    Require(sources.size() == 1 && sources.front()->IsPersonal(), "The real chest did not publish with personal loot");
+    GameObject& source = *sources.front();
+    Require(player.InSamePhase(&source), "The original quest container is outside the player's native phase");
+    return source;
+}
+
+void LootQuestObject(InnPlayer& player, Route const& route, Map& dungeon)
+{
+    GameObject& source = MoveToQuestObject(player, route, dungeon);
+    Require(player.CastSpell(&source, Opening, false) == SPELL_CAST_OK, "The native opening spell did not start");
+    for (unsigned tick = 0; tick < 40 && player.GetLootGUID() != source.GetGUID(); ++tick)
+        player.Unit::Update(100);
+    auto* loot = player.GetPersonalLoot(source.GetGUID());
+    Require(player.GetLootGUID() == source.GetGUID() && loot && loot->GetLootOwner() == &player, "The ordinary opening path gave no player-owned loot");
+    WorldPackets::Loot::LootResponse response;
+    loot->BuildLootResponse(response, &player, OWNER_PERMISSION);
+    Require(response.Items.size() == 1 && response.Items.front().Loot.ItemID == route.Item, "The chest gave a wrong item or unusable loot");
+    WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+    take.Loot.push_back({loot->GetGUID(), response.Items.front().LootListID});
+    player.GetSession()->HandleAutostoreLootItemOpcode(take);
+    Require(player.HasItemCount(route.Item, 1, false), "The ordinary loot packet failed to store the quest item");
+    WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+    release.Unit = source.GetGUID();
+    player.GetSession()->HandleLootRelease(release);
+    Require(!player.IsPlayerLootCooldown(route.LootObject, TYPE_GO, dungeon.GetDifficultyID()),
+        "A per-entry cooldown blocked another legitimate quest use of the container");
+}
+
+void CheckLayout(uint32 mapId, uint32 plotId, uint8 race, bool baseline)
+{
+    constexpr uint32 ownerId = 2456090;
+    MapInstanced parent(mapId, 300);
+    InstanceMap map(mapId, 300, ownerId, DIFFICULTY_NORMAL, &parent);
+    auto const* plotAnchor = sGarrisonMgr.GetPlotGameObject(mapId, plotId);
+    Require(plotAnchor, "The authentic medium plot has no model anchor");
+    WorldSession session(0, "Draenor inn layout", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    InnPlayer player(session, map, ownerId, {plotAnchor->Position.X, plotAnchor->Position.Y, plotAnchor->Position.Z, 0.f}, race);
+    auto* plot = player.Estate.GetPlot(plotId);
+    Require(plot, "The actual garrison manager did not initialize a medium plot");
+    for (uint32 level : {1u, 2u, 3u})
+    {
+        SetDay(0);
+        auto& building = BuildInn(player, *plot, level);
+        Refresh(player);
+        auto* first = FindGuest(*plot, map, Routes[0].Guest.Entry);
+        if (baseline)
+        {
+            Require(!first, "The original inn unexpectedly published a guest");
+            std::cout << "EXPECTED COUNTERFACTUAL original inn lacked a visitor on " << mapId << '/' << plotId << '\n';
+            return;
+        }
+        Require(first && building.GetExactDist(first) < 10.f && first->IsInPersonnalVisibilityList(player.GetGUID()),
+            "The first daily guest was missing from an actual inn model");
+        auto const firstGuid = first->GetGUID();
+        Refresh(player);
+        Require(FindGuest(*plot, map, Routes[0].Guest.Entry)->GetGUID() == firstGuid, "Repeating the same-day update replaced the visitor");
+        SetDay(1);
+        Refresh(player);
+        map.RemoveAllObjectsInRemoveList();
+        auto* second = FindGuest(*plot, map, Routes[1].Guest.Entry);
+        Require(!map.GetCreature(firstGuid) && second && building.GetExactDist(second) < 10.f, "The reset did not publish the second guest");
+        plot->DeleteGameObject(&map);
+        map.RemoveAllObjectsInRemoveList();
+    }
+    std::cout << "PASS native inn geometry, personal placement and both reset windows on " << mapId << '/' << plotId << " for three inn levels\n";
+}
+
+void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
+{
+    constexpr uint32 ownerId = 2456091, outsiderId = 2456092;
+    MapInstanced estateParent(mapId, 300);
+    InstanceMap estate(mapId, 300, ownerId, DIFFICULTY_NORMAL, &estateParent);
+    auto const* plotAnchor = sGarrisonMgr.GetPlotGameObject(mapId, 22);
+    Position const anchor{plotAnchor->Position.X, plotAnchor->Position.Y, plotAnchor->Position.Z, 0.f};
+    WorldSession ownerSession(0, "Draenor inn owner", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    WorldSession otherSession(0, "Draenor inn visitor", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    InnPlayer owner(ownerSession, estate, ownerId, anchor, race);
+    InnPlayer outsider(otherSession, estate, outsiderId, anchor, race);
+    Plot& inn = *owner.Estate.GetPlot(22);
+    BuildInn(owner, inn, 2, false);
+    SetDay(0);
+    Refresh(owner);
+    Require(!FindGuest(inn, estate, Routes[0].Guest.Entry), "An unfinished building offered a visitor");
+    inn.DeleteGameObject(&estate);
+    estate.RemoveAllObjectsInRemoveList();
+    BuildInn(owner, inn, 2);
+
+    for (std::size_t index = 0; index < std::size(Routes); ++index)
+    {
+        auto const& route = Routes[index];
+        for (bool daily : {false, true})
+        {
+            auto const quest = daily ? route.Guest.DailyQuest : route.Guest.IntroQuest;
+            std::cout << "CHECK quest " << quest << " race " << unsigned(race) << std::endl;
+            SetDay(index);
+            owner.SetPhaseId({}, false);
+            Refresh(owner);
+            auto* giver = FindGuest(inn, estate, route.Guest.Entry);
+            Require(giver, "The selected visitor has no actor on the rotation day");
+            Accept(outsider, *giver, quest);
+            Require(outsider.GetQuestStatus(quest) == QUEST_STATUS_NONE, "A visitor accepted the owner's personal quest");
+            if (!daily)
+            {
+                Accept(owner, *giver, route.Guest.DailyQuest);
+                Require(owner.GetQuestStatus(route.Guest.DailyQuest) == QUEST_STATUS_NONE, "The daily preceded the one-time quest reward");
+            }
+            Accept(owner, *giver, quest);
+            Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The real eligible visitor refused the quest");
+
+            if (!daily)
+            {
+                MapInstanced normalParent(route.Guest.Dungeon, 300);
+                InstanceMap normal(route.Guest.Dungeon, 300, 9905000 + index, DIFFICULTY_NORMAL, &normalParent);
+                PrepareInstance(normal);
+                DungeonVisit visit{owner, estate, anchor, normal};
+                auto const* placement = sObjectMgr->GetGOData(route.LootSpawn);
+                owner.MoveTo(normal, {placement->posX, placement->posY, placement->posZ, placement->orientation});
+                std::list<GameObject*> forbidden;
+                owner.GetGameObjectListWithEntryInGrid(forbidden, route.LootObject, 12.0f);
+                Require(forbidden.empty(), "The inn quest chest appeared in Normal mode");
+                KillBoss(owner, route, normal, false);
+                Require(!owner.GetQuestObjectiveData(quest, route.Guest.Boss), "A Normal kill progressed a Heroic inn quest");
+                owner.MoveTo(estate, anchor);
+            }
+
+            MapInstanced parent(route.Guest.Dungeon, 300);
+            InstanceMap dungeon(route.Guest.Dungeon, 300, 9905010 + 10 * mythic + 2 * index + daily,
+                mythic ? DIFFICULTY_MYTHIC_DUNGEON : DIFFICULTY_HEROIC, &parent);
+            PrepareInstance(dungeon);
+            DungeonVisit visit{owner, estate, anchor, dungeon};
+            if (!daily)
+            {
+                DungeonVisit otherVisit{outsider, estate, anchor, dungeon};
+                GameObject& chest = MoveToQuestObject(outsider, route, dungeon);
+                outsider.CastSpell(&chest, Opening, false);
+                for (unsigned tick = 0; tick < 40; ++tick)
+                    outsider.Unit::Update(100);
+                Require(!outsider.GetLootGUID() && !outsider.HasItemCount(route.Item, 1, false),
+                    "A character without the inn quest could loot its dungeon container");
+            }
+            if (mythic)
+            {
+                KillBoss(owner, route, dungeon, daily);
+                Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE,
+                    "The Mythic boss completed the quest without its item");
+            }
+            LootQuestObject(owner, route, dungeon);
+            if (!mythic)
+                Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE,
+                    "Looting the native object completed the quest before the boss");
+            if (quest == Routes[0].Guest.IntroQuest && !mythic)
+            {
+                WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+                abandon.Entry = owner.FindQuestSlot(quest);
+                owner.GetSession()->HandleQuestLogRemoveQuest(abandon);
+                Require(owner.GetQuestStatus(quest) == QUEST_STATUS_NONE && !owner.HasItemCount(route.Item, 1, false),
+                    "Abandoning the inn quest retained the source item");
+                owner.SetPhaseId({}, false);
+                Accept(owner, *giver, quest);
+                Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The visitor refused a legitimate reacceptance");
+                LootQuestObject(owner, route, dungeon);
+            }
+            if (!mythic)
+                KillBoss(owner, route, dungeon, daily);
+            Require(owner.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && owner.GetQuestObjectiveData(quest, route.Guest.Boss) == 1,
+                "The actual boss death did not complete the two objectives exactly once");
+
+            SetDay(1 - index);
+            owner.MoveTo(estate, anchor);
+            owner.SetPhaseId({}, false);
+            Refresh(owner);
+            auto* receiver = FindGuest(inn, estate, route.Guest.Entry);
+            auto offer = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_ACCEPT, quest);
+            Require(receiver && FindGuest(inn, estate, Routes[1 - index].Guest.Entry) &&
+                !offer.empty() && !sConditionMgr->IsObjectMeetToConditions(&owner, offer),
+                "A previous day's receiver could not coexist with today's offer or still issues new offers");
+            Reward(owner, *receiver, quest, daily ? 119037 : route.IntroReward);
+            Require(!owner.HasItemCount(route.Item, 1, false), "The quest reward did not consume its item");
+            Refresh(owner);
+            estate.RemoveAllObjectsInRemoveList();
+            Require(!FindGuest(inn, estate, route.Guest.Entry), "An off-rotation receiver survived its last turn-in");
+            if (daily)
+            {
+                SetDay(index);
+                Require(!owner.CanTakeQuest(sQuestDataStore->GetQuestTemplate(quest), false), "The daily was eligible twice before reset");
+                owner.DailyReset();
+                SetDay(index, 1);
+                Require(owner.CanTakeQuest(sQuestDataStore->GetQuestTemplate(quest), false), "The daily did not become eligible after reset");
+            }
+            std::cout << "PASS quest " << quest << " through ordinary reward, race " << unsigned(race) << ", mythic " << mythic << '\n';
+        }
+    }
+}
+
+void CheckSharedDungeon()
+{
+    constexpr uint32 mapId = 1153, leaderId = 2456093, memberId = 2456094;
+    MapInstanced estateParent(mapId, 300);
+    InstanceMap leaderEstate(mapId, 300, leaderId, DIFFICULTY_NORMAL, &estateParent);
+    InstanceMap memberEstate(mapId, 300, memberId, DIFFICULTY_NORMAL, &estateParent);
+    auto const* plotAnchor = sGarrisonMgr.GetPlotGameObject(mapId, 22);
+    Position const anchor{plotAnchor->Position.X, plotAnchor->Position.Y, plotAnchor->Position.Z, 0.f};
+    WorldSession leaderSession(0, "Inn dungeon leader", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    WorldSession memberSession(0, "Inn dungeon member", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    InnPlayer leader(leaderSession, leaderEstate, leaderId, anchor, RACE_ORC);
+    InnPlayer member(memberSession, memberEstate, memberId, anchor, RACE_ORC);
+    auto const& route = Routes[1];
+    SetDay(1);
+    for (auto* player : {&leader, &member})
+    {
+        Plot& plot = *player->Estate.GetPlot(22);
+        BuildInn(*player, plot, 1);
+        Refresh(*player);
+        auto* guest = FindGuest(plot, *player->GetMap(), route.Guest.Entry);
+        Require(guest, "The independent garrison did not publish its own visitor");
+        Accept(*player, *guest, route.Guest.IntroQuest);
+        Require(player->GetQuestStatus(route.Guest.IntroQuest) == QUEST_STATUS_INCOMPLETE, "The party member had no valid quest");
+    }
+
+    MapInstanced parent(route.Guest.Dungeon, 300);
+    InstanceMap dungeon(route.Guest.Dungeon, 300, 9905040, DIFFICULTY_HEROIC, &parent);
+    PrepareInstance(dungeon);
+    DungeonVisit leaderVisit{leader, leaderEstate, anchor, dungeon};
+    DungeonVisit memberVisit{member, memberEstate, anchor, dungeon};
+    LootQuestObject(leader, route, dungeon);
+    LootQuestObject(member, route, dungeon);
+    Require(leader.HasItemCount(route.Item, 1) && member.HasItemCount(route.Item, 1),
+        "The first eligible member consumed the second member's real loot");
+
+    Group group;
+    group.*Access(InnGroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(2456095, 0);
+    for (auto* player : {&leader, &member})
+    {
+        Group::MemberSlot slot;
+        slot.Guid = player->GetGUID();
+        slot.Class = player->getClass();
+        const_cast<Group::MemberSlotList&>(group.GetMemberSlots()).push_back(slot);
+        player->SetGroup(&group, 0);
+    }
+    sGroupMgr->AddGroup(&group);
+    try
+    {
+        auto const* boss = sObjectMgr->GetCreatureData(route.BossSpawn);
+        member.MoveTo(dungeon, {boss->posX, boss->posY, boss->posZ, boss->orientation});
+        ApplyDungeonPhase(member);
+        KillBoss(leader, route, dungeon, true);
+        member.Unit::Update(100);
+    }
+    catch (...)
+    {
+        leader.SetGroup(nullptr);
+        member.SetGroup(nullptr);
+        sGroupMgr->RemoveGroup(&group);
+        throw;
+    }
+    leader.SetGroup(nullptr);
+    member.SetGroup(nullptr);
+    sGroupMgr->RemoveGroup(&group);
+    Require(leader.GetQuestStatus(route.Guest.IntroQuest) == QUEST_STATUS_COMPLETE &&
+        member.GetQuestStatus(route.Guest.IntroQuest) == QUEST_STATUS_COMPLETE, "The native group death did not progress both eligible players");
+    std::cout << "PASS two independent inns, two personal items from one container and pet kill credit to both eligible party members\n";
+}
+
+void PrepareInputs()
+{
+    DisableMgr::LoadDisables();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sQuestDataStore->LoadQuests();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_garrison_general();
+    sScriptMgr->SwapScriptContext(true);
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37164,37167,37239,37242,42517)) OR "
+        "(SourceTypeOrReferenceId=23 AND SourceGroup=6932 AND SourceEntry=1)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6932");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(256377,147000097)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105382,25700080)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37164,37167,37239,37242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37164,37167,37239,37242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56763,56766)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(76407,80005)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(76407,80005)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    auto const isolated = CharacterDatabase.Query("SELECT DATABASE()");
+    Require(isolated && isolated->Fetch()[0].GetString() == "fixture_char", "Expected the isolated character database");
+    CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameobjects();
+    sObjectMgr->LoadInstanceEncounters();
+    sObjectMgr->LoadPhaseDefinitions();
+    sConditionMgr->LoadConditions();
+    (LootTemplates_Gameobject.*Access(InnLootTableTag{}))();
+    (LootTemplates_Creature.*Access(InnLootTableTag{}))();
+    sGarrisonMgr.Initialize();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 400000);
+    std::unordered_map<uint32, std::vector<uint32>> maps{{1153,{}},{1159,{}},{1330,{}},{1331,{}},{1176,{}},{1208,{}}};
+    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+}
+}
+
+int main(int argc, char** argv)
+{
+    int result = EXIT_SUCCESS;
+    try
+    {
+        InitializeDungeon(argc, argv);
+        PrepareInputs();
+        bool const baseline = std::getenv("DRAENOR_INN_BASELINE") != nullptr;
+        for (auto const [race, map, plot] : {std::tuple{RACE_HUMAN, 1159u, 22u}, {RACE_HUMAN, 1159u, 25u}, {RACE_HUMAN, 1331u, 22u},
+            {RACE_ORC, 1153u, 22u}, {RACE_ORC, 1153u, 25u}, {RACE_ORC, 1330u, 22u}})
+            CheckLayout(map, plot, race, baseline);
+        if (!baseline)
+        {
+            CheckRoutes(RACE_HUMAN, 1159, false);
+            CheckRoutes(RACE_ORC, 1153, true);
+            CheckSharedDungeon();
+        }
+    }
+    catch (std::exception const& error)
+    {
+        std::cerr << error.what() << '\n';
+        result = EXIT_FAILURE;
+    }
+    CharacterDatabase.Close();
+    LoginDatabase.Close();
+    WorldDatabase.Close();
+    HotfixDatabase.Close();
+    MySQL::Library_End();
+    return result;
+}

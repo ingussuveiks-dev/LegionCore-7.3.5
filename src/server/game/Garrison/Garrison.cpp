@@ -16,6 +16,7 @@
  */
 
 #include "Garrison.h"
+#include "DraenorInnGuests.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "GarrisonMgr.h"
@@ -945,6 +946,34 @@ void Garrison::Leave() const
     }
 }
 
+uint32 Garrison::GetDailyInnGuest()
+{
+    auto const reset = sWorld->GetNextDailyQuestsResetTime();
+    return reset > 0 ? DraenorInn::Guests[(reset / DAY) % DraenorInn::Guests.size()].Entry : 0;
+}
+
+DraenorInn::Guest const* DraenorInn::ForChest(GameObject const& chest)
+{
+    if (chest.GetGoType() != GAMEOBJECT_TYPE_CHEST)
+        return nullptr;
+
+    auto const spawn = chest.GetDBTableGUIDLow();
+    if (chest.GetMapId() == Guests[0].Dungeon && chest.GetEntry() == Guests[0].LootObject && spawn == 105382)
+        return &Guests[0];
+    if (chest.GetMapId() == Guests[1].Dungeon && chest.GetEntry() == Guests[1].LootObject &&
+        (spawn == 25700079 || spawn == 25700080))
+        return &Guests[1];
+    return nullptr;
+}
+
+bool DraenorInn::CanLoot(Player const& player, Guest const& guest)
+{
+    auto const difficulty = player.GetMap()->GetDifficultyID();
+    return (difficulty == DIFFICULTY_HEROIC || difficulty == DIFFICULTY_MYTHIC_DUNGEON) &&
+        (player.GetQuestStatus(guest.IntroQuest) == QUEST_STATUS_INCOMPLETE ||
+            player.GetQuestStatus(guest.DailyQuest) == QUEST_STATUS_INCOMPLETE) && player.HasQuestForItem(guest.LootItem);
+}
+
 void Garrison::Update(uint32 diff)
 {
     updateTimer.Update(diff);
@@ -953,8 +982,14 @@ void Garrison::Update(uint32 diff)
 
     updateTimer.Reset();
 
+    bool const inOwnGarrison = _owner->IsInWorld() && _owner->GetMap()->IsGarrison() &&
+        _owner->GetInstanceId() == _owner->GetGUIDLow();
+    uint32 const dailyGuest = inOwnGarrison ? GetDailyInnGuest() : 0;
     for (std::pair<const uint32, Plot>& plot : _plots)
     {
+        if (dailyGuest)
+            plot.second.RefreshInnGuests(*_owner, dailyGuest);
+
         if (plot.second.BuildingInfo.PacketInfo && !plot.second.BuildingInfo.PacketInfo->Active && !plot.second.BuildingInfo.FinalizerGuid && plot.second.BuildingInfo.CanActivate())
         {
             if (FinalizeGarrisonPlotGOInfo const* finalizeInfo = sGarrisonMgr.GetPlotFinalizeGOInfo(plot.second.PacketInfo.GarrPlotInstanceID))

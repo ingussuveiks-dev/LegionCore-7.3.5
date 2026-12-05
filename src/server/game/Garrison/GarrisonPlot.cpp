@@ -1,5 +1,7 @@
 
 #include "GarrisonPlot.h"
+#include "DraenorInnGuests.h"
+#include "GameObjectModel.h"
 #include "Garrison.h"
 #include "ObjectMgr.h"
 #include "GarrisonMgr.h"
@@ -228,6 +230,67 @@ void Plot::DeleteGameObject(Map* map)
         oldBuilding->Delete();
 
     BuildingInfo.Guid.Clear();
+}
+
+bool Plot::HasActiveInn() const
+{
+    if (!BuildingInfo.PacketInfo || !BuildingInfo.PacketInfo->Active)
+        return false;
+
+    auto const* building = sGarrBuildingStore.LookupEntry(BuildingInfo.PacketInfo->GarrBuildingID);
+    return building && building->GarrTypeID == GARRISON_TYPE_GARRISON && building->BuildingType == GARR_BTYPE_TAVERN;
+}
+
+void Plot::RefreshInnGuests(Player& owner, uint32 dailyGuest)
+{
+    if (!HasActiveInn())
+        return;
+
+    Map* map = owner.GetMap();
+    GameObject* building = map->GetGameObject(BuildingInfo.Guid);
+    if (!building || !building->IsInWorld() || !building->m_model)
+        return;
+
+    for (auto const& guest : DraenorInn::Guests)
+    {
+        bool const wanted = guest.Entry == dailyGuest || owner.GetQuestStatus(guest.IntroQuest) == QUEST_STATUS_COMPLETE ||
+            owner.GetQuestStatus(guest.DailyQuest) == QUEST_STATUS_COMPLETE;
+        auto current = std::find_if(BuildingInfo.Spawns.begin(), BuildingInfo.Spawns.end(),
+            [&guest](ObjectGuid const& guid) { return guid.IsCreature() && guid.GetEntry() == guest.Entry; });
+        if (current != BuildingInfo.Spawns.end())
+        {
+            if (Creature* actor = map->GetCreature(*current))
+            {
+                if (wanted)
+                    continue;
+                actor->AddObjectToRemoveList();
+            }
+            BuildingInfo.Spawns.erase(current);
+        }
+        if (!wanted)
+            continue;
+
+        // The two positions share the entrance floor of each faction's inn model.
+        bool const ranger = guest.Entry == DraenorInn::Guests.front().Entry;
+        float x = owner.GetTeam() == HORDE ? (ranger ? 4.0f : 3.0f) : (ranger ? 4.0f : 2.0f);
+        float y = owner.GetTeam() == HORDE ? (ranger ? 3.0f : -4.0f) : (ranger ? -4.0f : 3.0f);
+        float z = 2.5f;
+        building->CalculatePassengerPosition(x, y, z);
+        z = building->m_model->getHeight(x, y, z, 3.0f, building->GetPhases(), false);
+        if (!std::isfinite(z))
+            continue;
+
+        auto actor = std::make_unique<Creature>();
+        float const facing = std::atan2(building->GetPositionY() - y, building->GetPositionX() - x);
+        if (!actor->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, 1, guest.Entry, 0, 0,
+            x, y, z, facing))
+            continue;
+
+        actor->SetHomePosition(x, y, z, facing);
+        actor->AddPlayerInPersonnalVisibilityList(owner.GetGUID());
+        if (map->AddToMap(actor.get()))
+            BuildingInfo.Spawns.insert(actor.release()->GetGUID());
+    }
 }
 
 void Plot::ClearBuildingInfo(Player* owner)

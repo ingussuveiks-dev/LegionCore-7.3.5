@@ -227,6 +227,7 @@ public:
     void Update(uint32 diff);
     uint32 GoBuildValuesUpdate(const GameObject* go, uint16 index, uint32 value);
     GarrisonFactionIndex GetFaction() const;
+    static uint32 GetDailyInnGuest();
 
     // Plots
     std::vector<Plot*> GetPlots();

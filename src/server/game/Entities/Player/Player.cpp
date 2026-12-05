@@ -90,6 +90,7 @@
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "Garrison.h"
+#include "DraenorInnGuests.h"
 #include "GlobalFunctional.h"
 #include "GossipData.h"
 #include "GossipDef.h"
@@ -3332,6 +3333,10 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     Creature* creature = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, guid);
     if (!creature)
         return NULL;
+
+    if (GetMap()->IsGarrison() && DraenorInn::IsGuest(creature->GetEntry()) &&
+        creature->MustBeVisibleOnlyForSomePlayers() && !creature->IsInPersonnalVisibilityList(GetGUID()))
+        return nullptr;
 
     if (GetMapId() == BadlandsCompanions::MapId && creature->ToTempSummon())
     {
@@ -12108,6 +12113,13 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
             return;
         }
 
+        if (auto const* guest = DraenorInn::ForChest(*go); guest &&
+            (loot_type != LOOT_SKINNING || !DraenorInn::CanLoot(*this, *guest)))
+        {
+            SendLootRelease(guid);
+            return;
+        }
+
         auto darkmoonSource = DarkmoonCrafting::FindMaterialSource(go->GetEntry());
         if ((go->GetEntry() == BloodcupBraid::Plant && !BloodcupBraid::CanGather(*go, *this)) ||
             (darkmoonSource && !DarkmoonCrafting::CanGather(*go, *this, *darkmoonSource)) ||
@@ -12579,7 +12591,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
                 {
                     uint32 spell = go->GetGOInfo()->chest.spell;
 
-                    if (go->GetGOInfo()->chest.chestPersonalLoot &&
+                    if (go->GetGOInfo()->chest.chestPersonalLoot && !DraenorInn::ForChest(*go) &&
                         !OurLastHope::IsRack(go->GetMapId(), go->GetEntry(), go->GetDBTableGUIDLow()))
                     {
                         if(PersonalLootData const* plData = sObjectMgr->GetPersonalLootData(go->GetEntry()))
@@ -22058,6 +22070,11 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
         uint32 questid = GetQuestSlotQuestId(i);
         if (!questid)
             continue;
+
+        if (auto const* guest = DraenorInn::ForQuest(questid); guest && (entry == guest->Boss || real_entry == guest->Boss))
+            if (!killed || killed->IsAlive() || real_entry != guest->Boss || GetMapId() != guest->Dungeon ||
+                (GetMap()->GetDifficultyID() != DIFFICULTY_HEROIC && GetMap()->GetDifficultyID() != DIFFICULTY_MYTHIC_DUNGEON))
+                continue;
 
         if (questid == 40216 && (entry == 97441 || real_entry == 97441))
             continue; // Addie's owner-scoped hunting controller owns all skill counters.

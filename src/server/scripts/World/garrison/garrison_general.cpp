@@ -2,6 +2,8 @@
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "CreatureTextMgr.h"
+#include "ConditionMgr.h"
+#include "DraenorInnGuests.h"
 #include "GameObjectAI.h"
 #include "Garrison.h"
 #include "Map.h"
@@ -734,8 +736,21 @@ public:
     }
 };
 
+class condition_draenor_inn_guest : public ConditionScript
+{
+public:
+    condition_draenor_inn_guest() : ConditionScript("condition_draenor_inn_guest") { }
+
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo&) override
+    {
+        auto const* guest = DraenorInn::ForQuest(condition->SourceEntry);
+        return guest && guest->Entry == Garrison::GetDailyInnGuest();
+    }
+};
+
 void AddSC_garrison_general()
 {
+    new condition_draenor_inn_guest();
     new spell_garrison_hearthstone();
     new spell_garrison_cache_loot();
     new spell_q34824();
