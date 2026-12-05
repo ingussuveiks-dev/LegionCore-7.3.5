@@ -1,0 +1,7 @@
+# Artefaktu kvestu progresa sloti
+
+Sešiem kvestiem 41626, 42006, 42377, 42476, 42477 un 43100 dažādi mērķi izmantoja vienu progresa slotu. Piemēram, portāla izmantošana aizpildīja arī ierašanās mērķi, savukārt viena nometnes norāde tika ieskaitīta kā Galforda atrašana. Migrācija 26 atjauno 28 precīzus Legion 7.3.5 TDB slotus. Trīs portālu mērķi, kuru 7.3.5 aprakstos pāreja norādīta kā izvēles, saņem atbilstošo servera karogu. Diviem Draenor uzdevumiem 37164 un 37167 sakritība ir abos vēsturiskajos avotos un apzīmē vienu un to pašu pretinieka nāvi.
+
+Native testā katram no sešiem kvestiem vecais pirmais ieskaites notikums aizpildīja vēl vienu mērķi. Pēc migrācijas ieskaites palika neatkarīgas. Visi seši kvesti sasniedza pabeigtu stāvokli ar prasītajām ieskaitēm un īstajiem priekšmetiem inventārā. Pārbaudīta arī atkārtota pieņemšana, izvēles mērķi un tas, ka kaujas ieskaite neaizstāj priekšmetu. Testā ieskaites tika izsauktas servera parastajā progresa ceļā. Pašu spēles ainu un katra fiziskā avota pārbaude paliek klientā.
+
+Pirms izvietošanas darba tēlu shēmā šiem sešiem kvestiem bija 0 aktīvu žurnāla un 0 saglabātu mērķu rindu. Privātajā kopijā pirmā migrācija mainīja 28 rindas, otrā mainīja 0. Darba MySQL visas sešas slotu kopas nolasīja bez pārklāšanās. Migrācija ir `RELEASED` ar SHA-1 `B93198C871692E9C708054E11807610F44457899`. Darba kontrolstarts sasniedza gatavību un beidzās bez jaunām avārijām vai kļūdām.
