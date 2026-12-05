@@ -27,6 +27,7 @@
 #include "AgamandExtraction.h"
 #include "CreatureAI.h"
 #include "Dozercism.h"
+#include "HonoringSuccess.h"
 #include "DynamicTree.h"
 #include "GridInfo.h"
 #include "GridMap.h"
@@ -4407,6 +4408,14 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* toastingRogue = nullptr;
+    if (spellId == HonoringSuccess::Toast && entry == HonoringSuccess::Vanessa)
+    {
+        toastingRogue = summoner ? summoner->ToPlayer() : nullptr;
+        if (!HonoringSuccess::IsInChamber(toastingRogue) || viewerGuid != toastingRogue->GetGUID())
+            return nullptr;
+    }
+
     Player* dreamwayOwner = nullptr;
     if (GetId() == DreamgroveJourney::Dreamway && (spellId == DreamgroveJourney::SummonEscortGuide ||
         (!spellId && !viewerGuid.IsEmpty() && DreamgroveJourney::IsNightmareActor(entry))))
@@ -5410,6 +5419,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         ariokEscortOwner->BindQuestObject(TanaanAriokEscort::QuestId, summon, false);
     if (dreamwayOwner)
         dreamwayOwner->BindQuestObject(DreamgroveJourney::QuestId, summon);
+    if (toastingRogue)
+        toastingRogue->BindQuestObject(HonoringSuccess::QuestId, summon, false);
 
     if (ranchOwner)
     {
@@ -5681,7 +5692,17 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         summon->SetCanFly(true);
         summon->SetDisableGravity(true);
     }
-    AddToMap(summon->ToCreature());
+    bool const added = AddToMap(summon->ToCreature());
+    if (toastingRogue)
+    {
+        if (!added)
+        {
+            delete summon;
+            return nullptr;
+        }
+        // The native DB event has no SummonProperties row. Track only this actor here.
+        toastingRogue->GetSummonList(entry)->push_back(summon->GetGUID());
+    }
     if (entry == 101456 && summon->HasQuestObjectScope())
     {
         // The legacy 1220 ritual uses static fire markers. Give this attempt

@@ -29,6 +29,7 @@
 #include "DB2Stores.h"
 #include "DisableMgr.h"
 #include "Dozercism.h"
+#include "HonoringSuccess.h"
 #include "DynamicObject.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -7205,6 +7206,9 @@ bool Spell::CheckEffFromDummy(Unit* target, uint32 eff)
 
 SpellCastResult Spell::CheckCast(bool strict)
 {
+    if (m_spellInfo->Id == HonoringSuccess::Toast && !HonoringSuccess::CanToast(m_caster->ToPlayer()))
+        return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
     if (m_spellInfo->Id == NetherwingFeeding::Place && !NetherwingFeeding::CanPlace(m_caster->ToPlayer(), m_CastItem))
         return SPELL_FAILED_BAD_TARGETS;
 

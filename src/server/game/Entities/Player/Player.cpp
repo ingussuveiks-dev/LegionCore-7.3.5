@@ -26,6 +26,7 @@
 #include "WardensBreakingOut.h"
 #include "OurLastHope.h"
 #include "TanithriaTailoring.h"
+#include "HonoringSuccess.h"
 #include "DominationPointSiege.h"
 #include "DreadmaulPots.h"
 #include "BronzebeardFlight.h"
@@ -33519,12 +33520,24 @@ void Player::UpdateAreaDependentAuras(uint32 newArea)
             ++iter;
     }
 
+    bool const inToastChamber = newArea == HonoringSuccess::AreaId && HonoringSuccess::IsInChamber(this);
+    bool const hasToastEncounter = inToastChamber && HonoringSuccess::FindEncounter(*this);
+
     // some auras applied at subzone enter
     SpellAreaForAreaMapBounds saBounds = sSpellMgr->GetSpellAreaForAreaMapBounds(newArea);
     for (SpellAreaForAreaMap::const_iterator itr = saBounds.first; itr != saBounds.second; ++itr)
         if (itr->second->autocast && itr->second->IsFitToRequirements(this, m_zoneId, newArea))
             if (!HasAura(itr->second->spellId))
+            {
+                if (itr->second->spellId == HonoringSuccess::Ready && hasToastEncounter)
+                    continue;
                 CastSpell(this, itr->second->spellId, true);
+            }
+
+    if (hasToastEncounter)
+        RemoveAurasDueToSpell(HonoringSuccess::Ready);
+    else if (inToastChamber && HonoringSuccess::CanRecover(*this))
+        GetMap()->ScriptsStart(sEventScripts, HonoringSuccess::ToastEvent, this, nullptr);
 
     sContributionMgr.UpdatePlayerBuffs(this);
 

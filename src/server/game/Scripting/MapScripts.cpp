@@ -18,6 +18,7 @@
 
 #include "CellImpl.h"
 #include "Dozercism.h"
+#include "HonoringSuccess.h"
 #include "GameTime.h"
 #include "GossipDef.h"
 #include "GridNotifiers.h"
@@ -828,6 +829,22 @@ void Map::ScriptsProcess()
                                     step.script->TempSummonCreature.DespawnDelay, pSummoner->ToUnit(), ObjectGuid::Empty, Dozercism::Flare))
                                     TC_LOG_ERROR("scripts", "%s could not publish the quest's airborne priest.", step.script->GetDebugInfo().c_str());
                             }
+                            break;
+                        }
+
+                        if (step.script->type == SCRIPTS_EVENT && step.script->id == HonoringSuccess::ToastEvent &&
+                            step.script->TempSummonCreature.CreatureEntry == HonoringSuccess::Vanessa)
+                        {
+                            using namespace HonoringSuccess;
+                            Player* rogue = pSummoner->ToPlayer();
+                            if (!IsInChamber(rogue) || (!rogue->HasAura(Ready) && !CanRecover(*rogue)) || FindEncounter(*rogue))
+                                break;
+
+                            if (TempSummon* challenger = SummonCreature(Vanessa, Position(x, y, z, o), nullptr,
+                                step.script->TempSummonCreature.DespawnDelay, rogue, ObjectGuid::Empty, Toast, 0, rogue->GetGUID()))
+                                challenger->SetTempSummonType(TEMPSUMMON_TIMED_OR_DEAD_DESPAWN);
+                            else
+                                TC_LOG_ERROR("scripts", "%s could not publish the player's Vanessa encounter.", step.script->GetDebugInfo().c_str());
                             break;
                         }
 
