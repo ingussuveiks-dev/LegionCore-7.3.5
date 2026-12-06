@@ -64,6 +64,7 @@ $world = [ordered]@{
     world_quest_rotations = 'SELECT QuestID,Timer,EventID,AreaID FROM world_quest_update ORDER BY QuestID,VariableID,VariableID1'
     world_quest_rotation_templates = 'SELECT QuestInfoID,ZoneID,PrimaryID,`Min`,`Max` FROM world_quest_template ORDER BY QuestInfoID,ZoneID'
     world_quest_faction_analogs = 'SELECT alliance_quest,horde_quest FROM world_quest_faction_analogs ORDER BY alliance_quest'
+    lfg_dungeon_rewards = 'SELECT dungeonId,maxLevel,firstQuestId,otherQuestId,bonusQuestId,EncounterMask FROM lfg_dungeon_rewards ORDER BY dungeonId,maxLevel'
     objectives = 'SELECT * FROM quest_objectives ORDER BY QuestID,ID'
     disabled = 'SELECT entry,comment FROM disables WHERE sourceType=1 ORDER BY entry'
     relations = "SELECT 'npc_start' AS kind,id,quest FROM creature_queststarter UNION ALL SELECT 'npc_end',id,quest FROM creature_questender UNION ALL SELECT 'go_start',id,quest FROM gameobject_queststarter UNION ALL SELECT 'go_end',id,quest FROM gameobject_questender UNION ALL SELECT 'area_start',id,quest FROM area_queststart UNION ALL SELECT 'event_npc_start',id,quest FROM game_event_creature_quest UNION ALL SELECT 'event_go_start',id,quest FROM game_event_gameobject_quest ORDER BY quest,kind,id"
@@ -129,6 +130,9 @@ $hotfix = [ordered]@{
     hotfix_area_group_member = 'SELECT ID,AreaID,AreaGroupID FROM area_group_member ORDER BY ID'
     hotfix_vignette = 'SELECT ID,VisibleTrackingQuestID FROM vignette ORDER BY ID'
     hotfix_criteria_tree = 'SELECT ID,VerifiedBuild FROM criteria_tree ORDER BY ID'
+    hotfix_lfg_dungeons = 'SELECT ID,TypeID,MinLevel,MaxLevel FROM lfg_dungeons ORDER BY ID'
+    hotfix_scenario = 'SELECT ID FROM scenario ORDER BY ID'
+    hotfix_scenario_step = 'SELECT ID,ScenarioID,RewardQuestID,OrderIndex,Flags,Criteriatreeid FROM scenario_step ORDER BY ID'
     hotfix_lookup = 'SELECT TableHash,RecordID,Deleted FROM hotfix_data ORDER BY Id'
 }
 Export-Database WorldDatabaseInfo $world

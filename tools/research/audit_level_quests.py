@@ -29,6 +29,12 @@ LAST_WORLD_QUEST_INFO = 151
 EMISSARY_QUEST_INFO = 128
 LEGION_ASSAULT_WRAPPER = 146
 FIRST_INVASION_POINT_QUEST_INFO = 149
+SCENARIO_STEP_BONUS = 1
+# Scenario::Reward preserves manual turn-in for these three stories.
+MANUAL_SCENARIO_REWARDS = {824, 826, 962}
+TEEMING_CRITERIA_TREES = {47415, 50599, 51246, 51710, 51880, 52278, 52327, 52427, 52471,
+                         57810, 57866, 58715, 60933}
+UNAVAILABLE_LFG_DUNGEONS = {540, 541, 645, 697, 699}
 
 
 def number(row, key, default=0):
@@ -70,6 +76,58 @@ def trace_self_turnin_offers(records, quests):
     for record in by_id.values():
         if "self_turnin_predecessors" in record:
             record["self_turnin_predecessors"].sort()
+
+
+def scenario_reward_sources(steps, scenarios, criteria):
+    sources = defaultdict(list)
+    eligible = ((step, *data) for step, data in steps.items()
+                if data[0] in scenarios and data[0] not in MANUAL_SCENARIO_REWARDS
+                and data[4] not in TEEMING_CRITERIA_TREES)
+    for scenario, rows in group(eligible, lambda row: row[1]).items():
+        rows.sort(key=lambda row: row[3])
+        if [row[3] for row in rows] != list(range(len(rows))):
+            continue
+        # Scenario::UpdateCurrentStep passes the previous step when advancing
+        # to the normal step count or the full count including bonus steps.
+        normal_count = sum(not (row[4] & SCENARIO_STEP_BONUS) for row in rows)
+        terminals = [(normal_count, "main")]
+        if normal_count != len(rows):
+            terminals.append((len(rows), "bonus"))
+        for count, kind in terminals:
+            if count:
+                step, _, quest, _, _, tree = rows[count - 1]
+                if quest and tree in criteria:
+                    sources[quest].append({"scenario": scenario, "step": step, "completion": kind})
+    return sources
+
+
+def lfg_reward_sources(rows, dungeon_entries, quests):
+    sources = defaultdict(list)
+    for row in rows:
+        dungeon, max_level, first = integers(row, "dungeonId", "maxLevel", "firstQuestId")
+        entry = dungeon_entries.get(dungeon)
+        if not entry or dungeon in UNAVAILABLE_LFG_DUNGEONS or not max_level or first not in quests:
+            continue
+        dungeon_type, minimum, maximum = entry
+        if dungeon_type in (0, 4) or not minimum or maximum < minimum:
+            continue
+        for kind, field in (("first", "firstQuestId"), ("repeat", "otherQuestId"), ("role", "bonusQuestId")):
+            quest = number(row, field)
+            if quest in quests:
+                sources[quest].append({"dungeon": dungeon, "reward": kind, "row_max_level": max_level,
+                                       "dungeon_levels": [minimum, maximum]})
+    return sources
+
+
+def classify_instance_rewards(record):
+    if (record["disabled"] or record["offer_reference"] or record["objectives"]
+            or not (record.get("scenario_rewards") or record.get("lfg_rewards"))
+            or any(kind.endswith("_end") for kind, _ in record["relations"])):
+        return
+    # RewardQuest is called directly. This evidence does not seed a chain of offers.
+    record["direct_instance_reward"] = True
+    record["findings"] = [finding for finding in record["findings"]
+                          if finding not in ("quest_start_route_untraced", "quest_turn_in_route_untraced")]
 
 
 def signed(value, bits):
@@ -282,6 +340,22 @@ class Audit:
                                             index=11, layout=0x597E8643)
         self.displays = e.native_rows("GameObjectDisplayInfo", lambda t, i: True)
         self.criteria = e.native_rows("CriteriaTree", lambda t, i: True, "hotfix_criteria_tree", lambda r: True)
+        self.scenario_rewards = {}
+        if (e.path / "hotfix_scenario_step.tsv").exists() and (e.path / "hotfix_scenario.tsv").exists():
+            scenarios = e.native_rows("Scenario", lambda t, i: True, "hotfix_scenario", lambda r: True)
+            steps = e.native_rows(
+                "ScenarioStep", lambda t, i: [t.value(i, j) for j in (2, 4, 5, 6, 7)],
+                "hotfix_scenario_step",
+                lambda r: integers(r, "ScenarioID", "RewardQuestID", "OrderIndex", "Flags", "Criteriatreeid"),
+                layout=0x201B0EFC)
+            self.scenario_rewards = scenario_reward_sources(steps, scenarios, self.criteria)
+        self.lfg_rewards = {}
+        if (e.path / "hotfix_lfg_dungeons.tsv").exists():
+            dungeon_entries = e.native_rows(
+                "LFGDungeons", lambda t, i: [t.value(i, j) for j in (17, 13, 4)],
+                "hotfix_lfg_dungeons", lambda r: integers(r, "TypeID", "MinLevel", "MaxLevel"),
+                layout=0xF02081A0)
+            self.lfg_rewards = lfg_reward_sources(e.optional_rows("lfg_dungeon_rewards"), dungeon_entries, self.quests)
         self.areas = e.native_rows("AreaTable", lambda t, i: "", "hotfix_area", lambda r: r["AreaName"])
         self.area_triggers = e.native_rows("AreaTrigger", lambda t, i: True, index=14)
         self.quest_poi = group(e.rows("quest_poi"), lambda r: number(r, "QuestID"))
@@ -705,6 +779,10 @@ class Audit:
         result["adventure_offers"] = self.adventure_offers.get(quest, [])
         result["character_creation_receipts"] = self.creation_receipts.get(quest, [])
         result["paragon_offers"] = self.paragon_offers.get(quest, [])
+        if scenario_rewards := self.scenario_rewards.get(quest):
+            result["scenario_rewards"] = scenario_rewards
+        if lfg_rewards := self.lfg_rewards.get(quest):
+            result["lfg_rewards"] = lfg_rewards
         if tracking_kills := self.tracking_kills.get(quest):
             result["vignette_tracking_kills"] = tracking_kills
         rotation = self.rotation_start(quest, row)
@@ -832,6 +910,8 @@ def main():
     audit = Audit(evidence, args.min_level, args.max_level, include_zero_minimum_offers)
     all_records = [audit.quest(q) for q in sorted(audit.scope)]
     trace_self_turnin_offers(all_records, audit.quests)
+    for record in all_records:
+        classify_instance_rewards(record)
     records = []
     without_offer = []
     excluded_scope = Counter()
