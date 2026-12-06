@@ -1,7 +1,10 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
+#include "SmartScriptMgr.h"
 #include "WorldStateMgr.h"
 #include <fstream>
+
+void AddSC_SmartScripts();
 
 struct FishingUpdateTag
 {
@@ -46,6 +49,10 @@ constexpr FishingVariant BrokenIslesVariants[] = {
     {41599, 259931, 25179004, 7348, 5487, 11247, 64264, 134564, 41694, 7334},
     {41598, 259930, 25179010, 7334, 5489, 11246, 65097, 134564, 41694, 7334}
 };
+constexpr FishingVariant HerbalismVariants[] = {
+    {41299, 247607, 137202, 7608, 6781, 10969, 62227, 140958, 45727, 7541},
+    {41529, 248022, 137310, 7571, 6208, 11176, 65104, 140951, 41694, 7334}
+};
 struct FishingRoute { uint32 QuestId, Item, Pool, Spawn, Area, Phase, OldLoot; };
 constexpr FishingRoute Routes[] = {
     {41243, 134399, 254054, 25179013, 7731, 5971, 64266},
@@ -60,16 +67,37 @@ constexpr FishingRoute Routes[] = {
 void LoadFishingRoutes(bool baseline)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(25179013,25179046,25179016,25179003,25179000,25179047,25179048,25300001,25300002,25300003) OR (id IN(247586,260006,260007,254058,247583,260004,260005,259930,259931) AND map=1220)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(254054,247584,247489,254057,247581,254059,254060,35591,247587,254055,254056,247586,260006,260007,254058,247583,260004,260005,259930,259931)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(254054,247584,247489,254057,247581,254059,254060,64266,65095,65098,247587,254055,254056,64269,64270,247586,260006,260007,65097,254058,247583,260004,260005,259930,259931,65092,65094,64264)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(25179013,25179046,25179016,25179003,25179000,25179047,25179048,25300001,25300002,25300003) OR (id IN(247586,260006,260007,254058,247583,260004,260005,259930,259931,247607,248022) AND map=1220)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(254054,247584,247489,254057,247581,254059,254060,35591,247587,254055,254056,247586,260006,260007,254058,247583,260004,260005,259930,259931,247607,248022,247388)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(254054,247584,247489,254057,247581,254059,254060,64266,65095,65098,247587,254055,254056,64269,64270,247586,260006,260007,65097,254058,247583,260004,260005,259930,259931,65092,65094,64264,62227,65104,247607,248022)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE fishing_loot_template AS SELECT * FROM legion_world.fishing_loot_template WHERE Entry IN(7541,8337)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7503 AND entry IN(401,402,403,405)) OR (zoneId=7334 AND entry IN(401,402,403,404,406)) OR (zoneId=7558 AND entry IN(403,404,405,406)) OR (zoneId=7541 AND entry IN(401,402,403,404,405,409))");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND ((ConditionTypeOrReference=9 AND ConditionValue1 IN(41243,41270,41609,41610,41611,41612,41613)) OR (SourceGroup=7541 AND SourceEntry IN(401,402,403,404,405,409)) OR (SourceGroup=7503 AND SourceEntry IN(403,405)) OR (SourceGroup=7334 AND SourceEntry IN(401,404,406)) OR (SourceGroup=7558 AND SourceEntry=406))) OR (SourceTypeOrReferenceId=4 AND SourceGroup IN(254055,254056,247586,260006,260007,254058,247583,260004,260005,259930,259931))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=371919 AND id=103846");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=103846");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE original_cluster_scripts LIKE legion_world.smart_scripts");
+    WorldDatabase.DirectExecute("INSERT INTO original_cluster_scripts SELECT * FROM legion_world.smart_scripts WHERE entryorguid=103846 AND source_type=0");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts LIKE original_cluster_scripts");
+    WorldDatabase.DirectExecute("INSERT INTO smart_scripts SELECT * FROM original_cluster_scripts");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7503 AND entry IN(401,402,403,405)) OR (zoneId=7334 AND entry IN(110,401,402,403,404,406)) OR (zoneId=7558 AND entry IN(403,404,405,406)) OR (zoneId=7541 AND entry IN(128,129,401,402,403,404,405,409))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND ((ConditionTypeOrReference=9 AND ConditionValue1 IN(41243,41270,41609,41610,41611,41612,41613)) OR (SourceGroup=7541 AND SourceEntry IN(128,129,401,402,403,404,405,409)) OR (SourceGroup=7503 AND SourceEntry IN(403,405)) OR (SourceGroup=7334 AND SourceEntry IN(110,401,404,406)) OR (SourceGroup=7558 AND SourceEntry=406))) OR (SourceTypeOrReferenceId=4 AND SourceGroup IN(254055,254056,247586,260006,260007,254058,247583,260004,260005,259930,259931,62227,65104,247607,248022)) OR (SourceTypeOrReferenceId=18 AND SourceGroup=103846) OR (SourceTypeOrReferenceId=22 AND SourceEntry=103846)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update "
-        "WHERE QuestID IN(41243,41265,41269,41270,41274,41275,41596,41597,41598,41599,41602,41603,41609,41610,41611,41612,41613,41614,41615)");
+        "WHERE QuestID IN(41243,41265,41269,41270,41274,41275,41296,41299,41529,41596,41597,41598,41599,41602,41603,41609,41610,41611,41612,41613,41614,41615)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template AS SELECT * FROM legion_world.quest_template "
-        "WHERE ID IN(40960,41166,41243,41265,41269,41270,41274,41275,41596,41597,41598,41599,41602,41603,41609,41610,41611,41612,41613,41614,41615)");
+        "WHERE ID IN(40960,41166,41243,41265,41269,41270,41274,41275,41296,41299,41529,41596,41597,41598,41599,41602,41603,41609,41610,41611,41612,41613,41614,41615)");
+    if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.ClusterBaseline", false))
+    {
+        WorldDatabase.DirectExecute("DELETE FROM world_quest_update WHERE QuestID=41296");
+        WorldDatabase.DirectExecute("DELETE FROM conditions WHERE (SourceTypeOrReferenceId=23 AND ConditionTypeOrReference=60 AND ConditionValue1=41296) OR (SourceTypeOrReferenceId=18 AND SourceGroup=103846) OR (SourceTypeOrReferenceId=22 AND SourceEntry=103846)");
+        WorldDatabase.DirectExecute("DELETE FROM smart_scripts WHERE entryorguid=103846 AND source_type=0 AND id=0");
+        WorldDatabase.DirectExecute("DELETE FROM npc_spellclick_spells WHERE npc_entry=103846 AND spell_id=205682");
+        WorldDatabase.DirectExecute("INSERT INTO npc_spellclick_spells (npc_entry,spell_id,cast_flags,user_type,add_npc_flag) VALUES (103846,205682,1,0,1)");
+    }
+    if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.HerbalismBaseline", false))
+    {
+        WorldDatabase.DirectExecute("DELETE FROM world_quest_update WHERE QuestID IN(41299,41529)");
+        WorldDatabase.DirectExecute("DELETE FROM conditions WHERE SourceTypeOrReferenceId=23 AND ConditionTypeOrReference=60 AND ConditionValue1 IN(41299,41529)");
+        WorldDatabase.DirectExecute("UPDATE quest_template SET AreaGroupID=4674 WHERE ID=41529");
+        WorldDatabase.DirectExecute("UPDATE gameobject_template SET Data1=IF(entry=247607,62227,65104) WHERE entry IN(247607,248022) AND type=50");
+    }
     if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.BrokenIslesBaseline", false))
     {
         WorldDatabase.DirectExecute("DELETE FROM world_quest_update WHERE QuestID IN(41265,41269,41596,41597,41598,41599)");
@@ -111,7 +139,8 @@ void LoadFishingRoutes(bool baseline)
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadBarrensQuests(
 #include "LegionFishingWorldQuests.inc"
-        , std::size(Routes) + std::size(StormrayVariants) + std::size(LivelyStormrayVariants) + std::size(BrokenIslesVariants) + 3);
+        , std::size(Routes) + std::size(StormrayVariants) + std::size(LivelyStormrayVariants) +
+            std::size(BrokenIslesVariants) + std::size(HerbalismVariants) + 4);
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_fishing_rotation LIKE world_quest");
@@ -125,6 +154,17 @@ void LoadFishingRoutes(bool baseline)
     sObjectMgr->LoadGameObjectTemplate();
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, StormrayVariants[1].Spawn + 1);
     sObjectMgr->LoadGameobjects();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 371920);
+    sObjectMgr->LoadNPCSpellClickSpells();
+    sObjectMgr->LoadCreatures();
+    if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Cluster", false) &&
+        !sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.ClusterBaseline", false))
+    {
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_SmartScripts();
+        sScriptMgr->SwapScriptContext(true);
+        sSmartScriptMgr->LoadSmartAIFromDB();
+    }
     (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
     (LootTemplates_Fishing.*Access(LoadLootTableTag{}))();
     sObjectMgr->LoadPhaseDefinitions();
@@ -135,12 +175,10 @@ void LoadFishingRoutes(bool baseline)
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{MapId,{}}});
 }
 
-bool CatchFish(LootPlayer& player, GameObject& pool, uint32 fish)
+bool TakeObjectiveLoot(LootPlayer& player, GameObject& object, uint32 objectiveItem)
 {
-    pool.Update(1000);
-    pool.Use(&player);
-    Loot* loot = pool.IsPersonal() ? player.GetPersonalLoot(pool.GetGUID()) : &pool.loot;
-    Require(loot, "Native fishing hole did not publish loot state");
+    Loot* loot = object.IsPersonal() ? player.GetPersonalLoot(object.GetGUID()) : &object.loot;
+    Require(loot, "Native gathering object did not publish loot state");
     WorldPackets::Loot::LootResponse response;
     loot->BuildLootResponse(response, &player, ALL_PERMISSION);
     bool caught = false;
@@ -149,12 +187,19 @@ bool CatchFish(LootPlayer& player, GameObject& pool, uint32 fish)
         WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
         take.Loot.push_back({loot->GetGUID(), item.LootListID});
         player.GetSession()->HandleAutostoreLootItemOpcode(take);
-        caught |= item.Loot.ItemID == fish;
+        caught |= item.Loot.ItemID == objectiveItem;
     }
     WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
-    close.Unit = pool.GetGUID();
+    close.Unit = object.GetGUID();
     player.GetSession()->HandleLootRelease(close);
     return caught;
+}
+
+bool CatchFish(LootPlayer& player, GameObject& pool, uint32 fish)
+{
+    pool.Update(1000);
+    pool.Use(&player);
+    return TakeObjectiveLoot(player, pool, fish);
 }
 
 Position FindStormrayWater(Map& map)
@@ -365,10 +410,160 @@ void CheckFishingVariants(FishingVariant const (&variants)[N], bool baseline, bo
     }
 }
 
+void CheckHerbalismVariants(bool baseline)
+{
+    constexpr uint32 Herbalism = 195114;
+    auto const* opener = sSpellMgr->GetSpellInfo(Herbalism);
+    Require(opener && opener->HasEffect(SPELL_EFFECT_OPEN_LOCK), "The native Legion Herbalism spell is missing");
+    auto const* foxflower = sObjectMgr->GetGameObjectTemplate(247388);
+    Require(foxflower && foxflower->GetLootId() == 62227 &&
+        LootTemplates_Gameobject.HaveQuestLootFor(62227), "The shared Flourishing Foxflower receipt changed");
+
+    for (FishingVariant const& route : HerbalismVariants)
+    {
+        auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+        auto const* object = sObjectMgr->GetGameObjectTemplate(route.Pool);
+        auto const* task = sQuestV2CliTaskStore.LookupEntry(route.Quest);
+        auto const* unlock = task ? sPlayerConditionStore.LookupEntry(task->ConditionID) : nullptr;
+        Require(quest && quest->IsWorld() && object && object->type == GAMEOBJECT_TYPE_GATHERING_NODE && object->GetLockId() == 29 &&
+            unlock && unlock->PrevQuestID[0] == route.Unlock && task->FiltMinSkillID == SKILL_HERBALISM && task->FiltMinSkillValue == 75,
+            "The herbalism quest or its original node data differs");
+        auto const* rotation = (sQuestDataStore->*Access(FishingUpdateTag{}))(route.Quest, quest->QuestInfoID, route.Variable);
+        if (baseline)
+        {
+            Require(!rotation && object->GetLootId() == route.EmptyLoot, "The missing herbalism schedule and wrong loot were not reproduced");
+            std::cout << "EXPECTED COUNTERFACTUAL: unregistered herbalism quest " << route.Quest << '\n';
+            continue;
+        }
+        Require(rotation && rotation->Timer == 43200 && !rotation->EventID && object->GetLootId() == route.Pool &&
+            LootTemplates_Gameobject.HaveQuestLootFor(route.Pool), "The herbalism schedule or objective loot is missing");
+
+        for (uint8 race : {RACE_HUMAN, RACE_ORC})
+        {
+            auto const* start = sObjectMgr->GetGOData(route.Spawn);
+            Require(start, "The quest plant start position did not load");
+            auto const spawns = WorldDatabase.PQuery("SELECT guid FROM gameobject WHERE id=%u AND map=1220 AND areaId=%u ORDER BY guid", route.Pool, route.Area);
+            Require(spawns && spawns->GetRowCount() >= 10, "The herbalism route has fewer than ten placed plants");
+            Map map(MapId, route.Quest * 10 + race, 0, DIFFICULTY_NONE);
+            LootPlayer player(KeepSession(map, "Herbalism world quest"), map, route.Quest * 10 + race,
+                Position(start->posX, start->posY, start->posZ, start->orientation));
+            PrepareVisitor(player, race);
+            player.SetLevel(110);
+            player.GetPhaseMgr().NotifyStoresReloaded();
+            player.SetSkill(SKILL_HERBALISM, 1, 74, 800);
+            if (race == RACE_HUMAN)
+                Require((sQuestDataStore->*Access(FishingGenerateTag{}))(rotation, rotation->worldQuest), "Herbalism rotation did not start");
+            player.RefreshWorldQuestAreaTasks();
+            Require(player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE, "The herbalism quest admitted a locked visitor");
+            player.SetRewardedQuest(route.Unlock);
+            player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(route.Unlock), true);
+            player.RefreshWorldQuestAreaTasks();
+            Require(player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE, "The quest ignored its herbalism threshold");
+            player.SetSkill(SKILL_HERBALISM, 1, 75, 800);
+            player.RefreshWorldQuestAreaTasks();
+            Advance(player, 400);
+            Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && player.HasPhaseId(route.Phase),
+                "The herbalist cannot enter the active quest phase");
+
+            unsigned collected = 0;
+            do
+            {
+                uint32 const guid = spawns->Fetch()[0].GetUInt32();
+                auto const* spawn = sObjectMgr->GetGOData(guid);
+                Require(spawn, "A placed quest plant was not loaded");
+                map.LoadGrid(spawn->posX, spawn->posY);
+                auto* plant = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, route.Pool, guid));
+                Require(plant && player.InSamePhase(plant), "The real plant is missing in the active herbalism phase");
+                map.PlayerRelocation(&player, plant->GetPositionX(), plant->GetPositionY(), plant->GetPositionZ(), plant->GetOrientation());
+                plant->Update(10000);
+                Require(plant->getLootState() == GO_READY, "The placed plant has not reached native loot readiness");
+                Require(player.CastSpell(plant, Herbalism, false) == SPELL_CAST_OK, "Native Legion Herbalism did not start");
+                Tick(player, 5000);
+                Require(player.GetLootGUID() == plant->GetGUID() && TakeObjectiveLoot(player, *plant, route.Item),
+                    "Herbalism did not open the native quest loot");
+                ++collected;
+            } while (collected < 10 && spawns->NextRow());
+            Advance(player, 400);
+            Require(collected == 10 && player.WorldQuestCompleted(route.Quest) && !player.CanRewardWorldQuest(quest) && !player.HasPhaseId(route.Phase),
+                "Ten gathered herbs must award once and close their quest phase");
+            std::cout << "PASS gathering quest " << route.Quest << " for race " << unsigned(race) << '\n';
+        }
+    }
+}
+
+void CheckFjarnskagglCluster(bool baseline)
+{
+    constexpr uint32 QuestId = 41296, Cluster = 103846, Guid = 371919, Phase = 6780, Unlock = 45727;
+    auto const* quest = sQuestDataStore->GetQuestTemplate(QuestId);
+    auto const* placement = sObjectMgr->GetCreatureData(Guid);
+    auto const* task = sQuestV2CliTaskStore.LookupEntry(QuestId);
+    Require(quest && quest->IsWorld() && placement && task && task->FiltMinSkillID == SKILL_HERBALISM &&
+        task->FiltMinSkillValue == 75 && quest->GetObjectives().size() == 1 &&
+        quest->GetObjectives().front().ObjectID == 103847 && quest->GetObjectives().front().Amount == 1,
+        "The 7.3.5 cluster objective or placement differs");
+    auto const* rotation = (sQuestDataStore->*Access(FishingUpdateTag{}))(QuestId, quest->QuestInfoID, 10966);
+    if (baseline)
+    {
+        Require(!rotation, "The original missing Fjarnskaggl Cluster schedule was not reproduced");
+        std::cout << "EXPECTED COUNTERFACTUAL: unregistered Fjarnskaggl Cluster world quest\n";
+        return;
+    }
+    Require(rotation && rotation->Timer == 43200 && rotation->AreaIDs == std::vector<uint32>{StormrayZone},
+        "The cluster rotation or area is missing");
+    for (uint8 race : {RACE_HUMAN, RACE_ORC})
+    {
+        Map map(MapId, QuestId * 10 + race, 0, DIFFICULTY_NONE);
+        map.LoadGrid(placement->posX, placement->posY);
+        auto* cluster = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Cluster, Guid));
+        Require(cluster && cluster->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK), "The placed cluster has no native spellclick");
+        LootPlayer player(KeepSession(map, "Fjarnskaggl Cluster"), map, QuestId * 10 + race, cluster->GetPosition());
+        PrepareVisitor(player, race);
+        player.SetLevel(110);
+        player.GetPhaseMgr().NotifyStoresReloaded();
+        player.SetSkill(SKILL_HERBALISM, 1, 75, 800);
+        if (race == RACE_HUMAN)
+            Require((sQuestDataStore->*Access(FishingGenerateTag{}))(rotation, rotation->worldQuest), "Cluster rotation did not start");
+        player.RefreshWorldQuestAreaTasks();
+        Require(!player.HasPhaseId(Phase) && !cluster->HandleSpellClick(&player), "An unqualified herbalist could gather the cluster");
+        player.SetRewardedQuest(Unlock);
+        player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(Unlock), true);
+        player.RefreshWorldQuestAreaTasks();
+        Advance(player, 400);
+        Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE && player.InSamePhase(cluster), "The active cluster is hidden");
+
+        auto const pos = cluster->GetPosition();
+        map.PlayerRelocation(&player, pos.GetPositionX() + 30.0f, pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation());
+        Require(!cluster->HandleSpellClick(&player), "A distant gatherer could interact with the cluster");
+        map.PlayerRelocation(&player, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation());
+        Require(cluster->HandleSpellClick(&player), "The qualified herbalist could not interact with the cluster");
+        Tick(player, 400);
+        Require(player.GetQuestObjectiveData(QuestId, 103847) == 0 && !player.WorldQuestCompleted(QuestId),
+            "The click granted progress before the gathering spell landed");
+        Tick(player, 6000);
+        Advance(player, 400);
+        if (!player.WorldQuestCompleted(QuestId))
+            std::cout << "Cluster status " << player.GetQuestStatus(QuestId) << ", progress "
+                << player.GetQuestObjectiveData(QuestId, 103847) << '\n';
+        Require(player.WorldQuestCompleted(QuestId) && !player.CanRewardWorldQuest(quest) && !player.HasPhaseId(Phase) &&
+            !cluster->HandleSpellClick(&player), "Native spellclick failed to reward the cluster once and remove its phase");
+        std::cout << "PASS gathering cluster 41296 for race " << unsigned(race) << '\n';
+    }
+}
+
 void CheckFishingRoutes()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Baseline", false);
     LoadFishingRoutes(baseline);
+    if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Cluster", false))
+    {
+        CheckFjarnskagglCluster(sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.ClusterBaseline", false));
+        return;
+    }
+    if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.HerbalismVariants", false))
+    {
+        CheckHerbalismVariants(sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.HerbalismBaseline", false));
+        return;
+    }
     if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.BrokenIslesVariants", false))
     {
         CheckFishingVariants(BrokenIslesVariants, sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.BrokenIslesBaseline", false), true);
