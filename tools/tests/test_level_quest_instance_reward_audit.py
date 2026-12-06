@@ -81,6 +81,31 @@ class InstanceRewardAuditTest(unittest.TestCase):
                 classify_retired_route(record)
                 self.assertEqual(record["findings"], baseline["findings"])
 
+    def test_retired_golden_lotus_routes_preserve_post_54_dailies(self):
+        baseline = {"sort": 5840, "quest_info": 0, "disabled": False, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced", "item_acquisition_untraced"]}
+        for quest, kind in ((30639, "reputation storyline"), (30248, "elite dailies")):
+            record = {**baseline, "id": quest}
+            classify_retired_route(record)
+            self.assertEqual(record["retired_route"], f"Golden Lotus {kind} before 5.4")
+            self.assertEqual(record["findings"], ["item_acquisition_untraced"])
+        for quest, sort in ((30240, 5840), (30261, 5840), (30277, 5840), (30306, 5840), (30639, 0)):
+            record = {**baseline, "id": quest, "sort": sort}
+            classify_retired_route(record)
+            self.assertNotIn("retired_route", record)
+
+    def test_retired_medal_rewards_use_exact_ids_and_preserve_new_reward_routes(self):
+        baseline = {"sort": 0, "quest_info": 0, "disabled": False, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced", "quest_turn_in_route_untraced"]}
+        for quest, era in ((31498, "Pandaria"), (31651, "Pandaria"), (34533, "Draenor"), (34742, "Draenor")):
+            record = {**baseline, "id": quest}
+            classify_retired_route(record)
+            self.assertEqual(record["retired_route"], f"{era} Challenge Mode medal rewards")
+            self.assertEqual(record["findings"], [])
+        for record in ({**baseline, "id": 34532}, {**baseline, "id": 34533, "direct_instance_reward": True}):
+            classify_retired_route(record)
+            self.assertNotIn("retired_route", record)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -36,13 +36,20 @@ TEEMING_CRITERIA_TREES = {47415, 50599, 51246, 51710, 51880, 52278, 52327, 52427
                          57810, 57866, 58715, 60933}
 UNAVAILABLE_LFG_DUNGEONS = {540, 541, 645, 697, 699}
 PVP_MATCH_REWARD_TYPES = range(9)
-# Confirmed retired routes in Blizzard's 6.0.2 and Legion pre-expansion notes.
+# Confirmed retired routes in Blizzard's 5.4, 6.0.2 and Legion pre-expansion notes.
 RETIRED_QUESTS = (
-    (85, "Pandaria Challenge Mode season", {31519, 31520, 31522, 31523, 31524, 31525, 31526, 31527, 31528,
-                                            31998, 32000, 32001, 32002, 32003, 32004, 32005, 32006, 32007}),
-    (85, "Draenor Challenge Mode season", {37260, 37261, 37262, 37264, 37265, 37266,
-                                           37272, 37273, 37274, 37275, 37277, 37278, 37279}),
-    (83, "Pandaria legendary cloak", {31482, 32390, 32432, 32474, 32476, 32593, 32595, 32861, 33104}),
+    ("quest_info", 85, "Pandaria Challenge Mode season", {31519, 31520, 31522, 31523, 31524, 31525,
+        31526, 31527, 31528, 31998, 32000, 32001, 32002, 32003, 32004, 32005, 32006, 32007}),
+    ("quest_info", 85, "Draenor Challenge Mode season", {37260, 37261, 37262, 37264, 37265, 37266,
+        37272, 37273, 37274, 37275, 37277, 37278, 37279}),
+    ("quest_info", 83, "Pandaria legendary cloak", {31482, 32390, 32432, 32474, 32476, 32593, 32595, 32861, 33104}),
+    ("sort", 5840, "Golden Lotus reputation storyline before 5.4", {30632, 30638, 30639, 30640, 30641,
+        30644, 30645, 30646}),
+    ("sort", 5840, "Golden Lotus elite dailies before 5.4", {30225, 30227, 30233, 30234, 30235, 30236,
+        30239, 30248, 30249, 30251, 30296, 30297, 30302, 30482, 31136}),
+    # Hidden consolation and medal additions for the old dungeon difficulties.
+    ("sort", 0, "Pandaria Challenge Mode medal rewards", {*range(31498, 31502), *range(31620, 31652)}),
+    ("sort", 0, "Draenor Challenge Mode medal rewards", {*range(34524, 34532), *range(34533, 34557), 34742}),
 )
 
 
@@ -160,8 +167,8 @@ def classify_instance_rewards(record):
 def classify_retired_route(record):
     if record["disabled"] or record["offer_reference"] or record.get("direct_instance_reward"):
         return
-    for quest_info, content, quests in RETIRED_QUESTS:
-        if record["quest_info"] == quest_info and record["id"] in quests:
+    for field, value, content, quests in RETIRED_QUESTS:
+        if record.get(field) == value and record["id"] in quests:
             record["retired_route"] = content
             clear_untraced_routes(record)
             break
@@ -533,6 +540,7 @@ class Audit:
             vignettes = e.native_rows("Vignette", lambda t, i: t.value(i, 6), "hotfix_vignette",
                                      lambda r: number(r, "VisibleTrackingQuestID"), layout=0x52E3B381)
             self.tracking_kills = self.vignette_kills(e.rows("creature_vignettes"), vignettes)
+        self.tracking_turnins = self.smart_tracking_turnins()
         self.loot = defaultdict(list)
         self.references = defaultdict(list)
         for kind in (*LOOT_SOURCE, "zone"):
@@ -581,6 +589,38 @@ class Audit:
                       if number(spawn, "spawnMask") and not number(spawn, "unit_flags") & UNIT_FLAGS_BLOCKING_ATTACK]
             if spawns:
                 routes[quest].append({"entry": actor, "vignette": vignette, "spawns": spawns})
+        return routes
+
+    def smart_tracking_turnins(self):
+        routes = defaultdict(list)
+        receivers = {(quest, number(row, "id")) for quest, rows in self.relations.items() for row in rows
+                     if row["kind"] == "npc_end" and quest not in self.disabled}
+        for (source, actor), rows in self.smart.items():
+            creature = self.creatures.get(actor, {})
+            if source != 0 or creature.get("AIName") != "SmartAI":
+                continue
+            spawns = [number(row, "guid") for row in self.spawns["npc"].get(actor, ()) if number(row, "spawnMask")]
+            if not spawns:
+                continue
+            for row in rows:
+                event, action, target, chance = integers(row, "event_type", "action_type", "target_type", "event_chance")
+                if (event, action, target, chance) != (20, 85, 7, 100):
+                    continue
+                event_id, predecessor, spell = integers(row, "id", "event_param1", "action_param1")
+                if ((predecessor, actor) not in receivers or spell not in self.spells or
+                        any(integers(row, "event_phase_mask", "event_flags", "event_param2", "event_param3",
+                                     "event_param4", "action_param2")) or
+                        self.conditions.get((22, event_id + 1, actor, 0)) or self.spell_conditions.get(spell) or
+                        self.spell_checks.get(spell) or self.spell_scripts.get(spell)):
+                    continue
+                for effect in self.effects.get(spell, ()):
+                    _, kind, index, difficulty, _, _, quest, _, target_a, target_b = effect
+                    if ((kind, difficulty, target_a, target_b) != (16, 0, 1, 0) or quest not in self.scope or
+                            quest in self.disabled or not number(self.quests[quest], "Flags") & QUEST_FLAGS_TRACKING):
+                        continue
+                    # The quest-complete effect rewards a hidden tracking flag on the invoker.
+                    routes[quest].append({"entry": actor, "spawns": spawns, "prerequisite_turn_in": predecessor,
+                                          "event": event_id, "spell": spell, "effect": index})
         return routes
 
     def record_script(self, name):
@@ -830,6 +870,8 @@ class Audit:
             result["pvp_match_rewards"] = pvp_rewards
         if tracking_kills := self.tracking_kills.get(quest):
             result["vignette_tracking_kills"] = tracking_kills
+        if tracking_turnins := self.tracking_turnins.get(quest):
+            result["smart_tracking_turnins"] = tracking_turnins
         rotation = self.rotation_start(quest, row)
         if rotation is not None:
             result["world_quest_rotation"] = rotation
@@ -844,7 +886,7 @@ class Audit:
                                         offer["condition_levels"][0] <= self.max_level
                                         for offer in result["adventure_offers"])
         result["offer_reference"] = bool(any(kind.endswith("_start") for kind, _ in relations) or starter_items or
-                adventure_level_candidate or (rotation and rotation["areas"]) or task_areas or tracking_kills or
+                adventure_level_candidate or (rotation and rotation["areas"]) or task_areas or tracking_kills or tracking_turnins or
                 any(r[1] == 150 for r in result["quest_spells"]) or
                 any(number(s, "action_type") == 7 for s in result["smart_quest"]))
         if not result["offer_reference"]:
