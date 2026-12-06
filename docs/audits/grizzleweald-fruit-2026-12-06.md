@@ -1,0 +1,11 @@
+# Moist Grizzlecomb izvietojums Grizzleweald
+
+*Moist Around the Hedges* 42857 tagad Grizzleweald ir 14 savācami augļi no veidnes 251419. Kvesta piedāvājumam paliek objekts 251425, mērķim vajag piecus augļus, un kvestu pieņem Old Grizzleback 109631. Wildeyed un Crazed Undergrell saglabā savu laupījuma iespēju.
+
+Wowhead kartē 14 augļu atzīmes ir no 66,0 līdz 68,5 horizontāli un no 71,2 līdz 75,1 vertikāli. Tās pārveidotas ar Legion 7.3.5 kartes 1018 robežām un pārbaudītas pret esošā piedāvājuma un saņēmēja koordinātām. Visas vietas atrodas apgabalā 8278. Augstums nolasīts no 26972 reljefa. Kartes atzīmes ir noapaļotas, tāpēc papildinājums lieto rekonstruētas pozīcijas. Izvietojumā lietota neitrāla orientācija un 180 sekunžu atjaunošanās intervāls, kas atbilst tuvākajiem vietējiem objektiem. [Kartes atzīmes](https://www.wowhead.com/object=251419/moist-grizzlecomb)
+
+No sākuma līdz beigām pārskatīti 2016. gada ZaFrostPet, WoWGnGP un Boxofbeer ieraksti ar 4–6 sekunžu kadru soli. Ap 0:12–0:36 redzama augļu paņemšana no zemes un progresa pieaugums. Pēc savākšanas redzama nodošana Old Grizzleback. Ierakstus izmantoja darbības un ciema apstiprināšanai. [ZaFrostPet](https://www.youtube.com/watch?v=ixFT7S0Yq38) · [WoWGnGP](https://www.youtube.com/watch?v=oyrYYFZEpis) · [Boxofbeer](https://www.youtube.com/watch?v=XEx4YF3HVNk)
+
+`verify_grizzlecomb_terrain.py` apstiprināja 14 atšķirīgas vietas pie reljefa virsmas. SQL regresijā sākotnēji bija nulle augļu, pēc pirmās un otrās migrācijas piemērošanas bija 14. Pārbaudīts sākotnējais personīgā laupījuma objekts, viena kvesta vienība katrā auglī, piecu augļu prasība, piedāvājuma un nodošanas saites un abi grellu avoti. Darba MySQL nolasījumā apstiprināti tie paši dati.
+
+Migrācija 06 ir `RELEASED` ar SHA-1 `75C4777BE4D8A18BE7B68A41CBD0E044717A8E69`. Kanoniskais serveris sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, brīdinājumiem, kļūdām vai `DBErrors.log` ierakstiem. Diagnostikas arhīvs ir `fixed/2026-12-06-grizzlecomb-placements/` ar manifesta SHA-256 `431B149F74ED1E62078E693208EA8C406C8EA886BE3518745C7F67E77C6044B4`. Pagaidu servera būves neveidoja. Faktiska savākšana pēc izvietošanas un atjaunošanās intervāls vēl jāpārbauda klientā.
