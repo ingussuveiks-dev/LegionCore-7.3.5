@@ -55,6 +55,7 @@ constexpr uint32 Legion = 1220, Zagmothar = 45927, Tadpoles = 46262, Wardens = 4
 constexpr ObjectGuid::LowType ZagmotharSpawn = 25300500, CoveSpawn = 25300600, FarondaleSpawn = 25300700;
 constexpr ObjectGuid::LowType CoveCaptives = 25300616;
 constexpr ObjectGuid::LowType FirstBattleMap = 25300730;
+constexpr uint32 Stormheim = 7541, Highmountain = 7503;
 
 class AssaultPlayer : public DungeonPlayer
 {
@@ -83,7 +84,7 @@ private:
     static SessionMap& Sessions() { return const_cast<SessionMap&>(sWorld->GetAllSessions()); }
 };
 
-void LoadAssaults(bool baseline, bool stormheimElites)
+void LoadAssaults(bool baseline, uint32 eliteZone)
 {
     auto fixture = CharacterDatabase.Query("SELECT DATABASE()");
     Require(fixture && fixture->Fetch()[0].GetString() == "fixture_char", "Use an isolated character database for quest rewards");
@@ -92,27 +93,37 @@ void LoadAssaults(bool baseline, bool stormheimElites)
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE assault_rotation_seed LIKE world_quest");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest LIKE assault_rotation_seed");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute(stormheimElites ?
-        "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(11298958,11298964)" :
+    WorldDatabase.DirectExecute(eliteZone ?
+        "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(373504,11298958,11298964)" :
         "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=25300500 OR guid BETWEEN 25300600 AND 25300624 OR guid BETWEEN 25300700 AND 25300722");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid=25300500");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id=25300500");
+    WorldDatabase.DirectExecute(eliteZone == Highmountain ?
+        "CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid=373504" :
+        "CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid=25300500");
+    WorldDatabase.DirectExecute(eliteZone == Highmountain ?
+        "CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id=3735040" :
+        "CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id=25300500");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid BETWEEN 25300600 AND 25300602 OR guid BETWEEN 25300730 AND 25300732");
     if (std::getenv("LEGION_ASSAULT_FARONDALE_MAP_BASELINE"))
         WorldDatabase.DirectExecute("DELETE FROM gameobject WHERE guid BETWEEN 25300730 AND 25300732");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=115969");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(115969,117964)");
-    WorldDatabase.DirectExecute(stormheimElites ?
-        "CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update WHERE QuestID IN(45839,46006,46017)" :
+    WorldDatabase.DirectExecute(eliteZone == Highmountain ?
+        "CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(117047,-373504)" :
+        "CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(115969,117964)");
+    WorldDatabase.DirectExecute(eliteZone ?
+        "CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update WHERE QuestID IN(45839,45840,46006,46017,46279)" :
         "CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update WHERE QuestID IN(45058,45927,46262)");
-    WorldDatabase.DirectExecute(stormheimElites ?
-        "CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=7541 AND entry IN(160,162)" :
+    WorldDatabase.DirectExecute(eliteZone ?
+        "CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7541 AND entry IN(160,162)) OR (zoneId=7503 AND entry IN(120,122))" :
         "CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId IN(7334,7503,7558) AND entry=1701");
-    WorldDatabase.DirectExecute(stormheimElites ?
-        "CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=23 AND SourceGroup=7541 AND SourceEntry IN(160,162)" :
+    WorldDatabase.DirectExecute(eliteZone ?
+        "CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND ((SourceGroup=7541 AND SourceEntry IN(160,162)) OR (SourceGroup=7503 AND SourceEntry IN(120,122)))) OR (SourceTypeOrReferenceId=22 AND SourceEntry=117047)" :
         "CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup IN(7334,7503,7558) AND SourceEntry=1701) OR (SourceTypeOrReferenceId=18 AND SourceGroup=115969)");
-    if (stormheimElites)
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(117065,118013)");
+    if (eliteZone)
+    {
+        WorldDatabase.DirectExecute(eliteZone == Stormheim ? "DELETE FROM world_quest_update WHERE QuestID=45840" :
+            "DELETE FROM world_quest_update WHERE QuestID=45839");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(117047,117065,118013)");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     DisableMgr::LoadDisables();
@@ -124,18 +135,20 @@ void LoadAssaults(bool baseline, bool stormheimElites)
     sQuestDataStore->LoadQuests();
     if (!baseline)
     {
-        if (!stormheimElites)
+        if (!eliteZone)
             sObjectMgr->LoadNPCSpellClickSpells();
         sObjectMgr->LoadCreatures();
-        if (!stormheimElites)
+        if (!eliteZone)
+        {
+            sObjectMgr->LoadGameobjects();
+            (LootTemplates_Reference.*Access(AssaultLootTag{}))();
+        }
+        if (eliteZone != Stormheim)
         {
             sObjectMgr->LoadCreatureAddons();
-            sObjectMgr->LoadGameobjects();
             sWaypointMgr->Load();
             sSmartScriptMgr->LoadSmartAIFromDB();
         }
-        if (!stormheimElites)
-            (LootTemplates_Reference.*Access(AssaultLootTag{}))();
         (LootTemplates_Creature.*Access(AssaultLootTag{}))();
         sObjectMgr->LoadPhaseDefinitions();
         sConditionMgr->LoadConditions();
@@ -188,12 +201,10 @@ void Kill(Player& beneficiary, Unit& attacker, Creature& enemy)
     (beneficiary.*Access(AssaultKillQueueTag{})).Update(100);
 }
 
-void CheckStormheimElites(bool baseline)
-{
-    constexpr uint32 Zone = 7541, Assault = 45839, AssaultState = 13005;
-    struct Elite { uint32 Quest, Creature, Area, Phase, State; ObjectGuid::LowType Spawn; };
-    constexpr Elite elites[] = {{46006,117065,8375,7502,13074,11298958}, {46017,118013,7541,7504,13083,11298964}};
+struct Elite { uint32 Quest, Creature, Area, Phase, State; ObjectGuid::LowType Spawn; };
 
+void CheckAssaultElites(bool baseline, uint32 zone, uint32 wrapperQuest, uint32 assaultState, std::initializer_list<Elite> elites)
+{
     for (auto const& elite : elites)
     {
         auto const* quest = sQuestDataStore->GetQuestTemplate(elite.Quest);
@@ -202,16 +213,36 @@ void CheckStormheimElites(bool baseline)
             quest->GetObjectives().size() == 1 && quest->GetObjectives()[0].ObjectID == int32(elite.Creature) &&
             quest->GetObjectives()[0].Type == QUEST_OBJECTIVE_MONSTER && quest->GetObjectives()[0].Amount == 1 &&
             spawn && spawn->id == elite.Creature && spawn->areaId == elite.Area && sPhaseStore.LookupEntry(elite.Phase),
-            "The original Stormheim assault target, objective or phase is missing");
-        auto const* schedule = (sQuestDataStore->*Access(AssaultScheduleTag{}))(elite.Quest, quest->QuestInfoID, AssaultState);
+            "The original assault target, objective or phase is missing");
+        auto const* schedule = (sQuestDataStore->*Access(AssaultScheduleTag{}))(elite.Quest, quest->QuestInfoID, assaultState);
         if (baseline)
         {
-            Require(!schedule, "The missing Stormheim elite schedule was not reproduced");
+            Require(!schedule, "The missing elite schedule was not reproduced");
             std::cout << "EXPECTED COUNTERFACTUAL: no elite schedule for " << elite.Quest << '\n';
         }
         else
             Require(schedule && schedule->Timer == 21600 && schedule->worldQuest->PrimaryID == QUEST_INFO_LEGION_INVASION_WORLD_QUEST_WRAPPER,
-                "A Stormheim elite is missing its six-hour assault schedule");
+                "An elite is missing its six-hour assault schedule");
+    }
+    if (zone == Highmountain)
+    {
+        auto const& elite = *elites.begin();
+        Map map(Legion, elite.Quest, 0, DIFFICULTY_NONE);
+        auto& enemy = LoadEnemy(map, elite.Spawn);
+        Require(enemy.GetWaypointPath() == 3735040 && sWaypointMgr->GetPath(3735040) && sSpellMgr->GetSpellInfo(238586),
+            "Zargrom's original patrol or Hateful Smash is missing");
+        AssaultPlayer returning(map, RACE_HUMAN, elite.Quest);
+        MoveTo(returning, enemy);
+        returning.UpdateZone(zone, elite.Area);
+        returning.SetQuestStatus(wrapperQuest, QUEST_STATUS_COMPLETE);
+        Tick(returning);
+        Require(returning.GetPhases().count(8384), "The existing Highmountain wrapper phase was lost");
+        Require(returning.InSamePhase(&enemy) == baseline, "Zargrom's spawn did not respect the restored quest phase");
+        returning.SetQuestStatus(elite.Quest, QUEST_STATUS_INCOMPLETE);
+        Tick(returning);
+        Require(returning.InSamePhase(&enemy) == baseline, "A retained quest status exposed Zargrom outside the assault");
+        if (baseline)
+            std::cout << "EXPECTED COUNTERFACTUAL: unrelated wrapper phase exposes Zargrom outside his rotation\n";
     }
     if (baseline)
         return;
@@ -220,26 +251,26 @@ void CheckStormheimElites(bool baseline)
     sQuestDataStore->GenerateWorldQuestUpdate();
     for (auto const& elite : elites)
         Require(!sQuestDataStore->GetWorldQuest(sQuestDataStore->GetQuestTemplate(elite.Quest)),
-            "A Stormheim elite rotated before assaults were enabled");
+            "An elite rotated before assaults were enabled");
 
     sWorld->setIntConfig(CONFIG_LEGION_ENABLED_PATCH, 2);
-    auto const* wrapper = sQuestDataStore->GetQuestTemplate(Assault);
-    Require(wrapper, "The Stormheim assault wrapper is missing");
+    auto const* wrapper = sQuestDataStore->GetQuestTemplate(wrapperQuest);
+    Require(wrapper, "The assault wrapper is missing");
     WorldQuest const* assault = nullptr;
     for (unsigned attempt = 0; attempt < 100 && !assault; ++attempt)
     {
         sQuestDataStore->GenerateWorldQuestUpdate();
         assault = sQuestDataStore->GetWorldQuest(wrapper);
     }
-    Require(assault && sQuestDataStore->WorldLegionInvasionZoneID == Zone, "The native Stormheim assault did not activate");
+    Require(assault && sQuestDataStore->WorldLegionInvasionZoneID == zone, "The native assault did not activate");
 
     for (auto const& elite : elites)
     {
         auto const* quest = sQuestDataStore->GetQuestTemplate(elite.Quest);
         auto const* active = sQuestDataStore->GetWorldQuest(quest);
-        Require(active && active->State.count({AssaultState, 1}) && active->State.count({elite.State, 1}) &&
-            sWorldStateMgr.GetWorldStateValue(AssaultState) == 1 && sWorldStateMgr.GetWorldStateValue(elite.State) == 1,
-            "The Stormheim assault did not publish its elite task states");
+        Require(active && active->State.count({assaultState, 1}) && active->State.count({elite.State, 1}) &&
+            sWorldStateMgr.GetWorldStateValue(assaultState) == 1 && sWorldStateMgr.GetWorldStateValue(elite.State) == 1,
+            "The assault did not publish its elite task states");
 
         for (auto race : {RACE_HUMAN, RACE_ORC})
             for (uint32 killer = 0; killer < 3; ++killer)
@@ -249,7 +280,7 @@ void CheckStormheimElites(bool baseline)
                 Creature& enemy = LoadEnemy(map, elite.Spawn);
                 AssaultPlayer visitor(map, race, key);
                 MoveTo(visitor, enemy);
-                visitor.UpdateZone(Zone, elite.Area);
+                visitor.UpdateZone(zone, elite.Area);
                 visitor.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(visitor.getLevel()));
                 visitor.RefreshWorldQuestAreaTasks();
                 Tick(visitor);
@@ -280,22 +311,22 @@ void CheckStormheimElites(bool baseline)
                 visitor.RefreshWorldQuestAreaTasks();
                 Require(visitor.WorldQuestCompleted(elite.Quest) && !visitor.CanRewardWorldQuest(quest) && !visitor.InSamePhase(&enemy),
                     "The lethal blow did not award once and remove the elite phase");
-                std::cout << "PASS Stormheim elite " << elite.Quest << " race " << unsigned(race) << " killer " << killer << '\n';
+                std::cout << "PASS assault elite " << elite.Quest << " race " << unsigned(race) << " killer " << killer << '\n';
             }
     }
 
-    auto const& last = elites[1];
+    auto const& last = *(elites.end() - 1);
     auto const* quest = sQuestDataStore->GetQuestTemplate(last.Quest);
     Map map(Legion, last.Quest, 0, DIFFICULTY_NONE);
     auto& enemy = LoadEnemy(map, last.Spawn);
     AssaultPlayer unfinished(map, RACE_HUMAN, last.Quest);
     MoveTo(unfinished, enemy);
-    unfinished.UpdateZone(Zone, last.Area);
+    unfinished.UpdateZone(zone, last.Area);
     unfinished.UnlockAssaults();
     unfinished.RefreshWorldQuestAreaTasks();
     Tick(unfinished);
     Require(unfinished.GetQuestStatus(last.Quest) == QUEST_STATUS_INCOMPLETE && unfinished.InSamePhase(&enemy),
-        "A late visitor could not enter an active Stormheim elite phase");
+        "A late visitor could not enter an active assault elite phase");
 
     sQuestDataStore->ClearWorldQuest();
     sQuestDataStore->QueueWorldQuestTaskRefreshes();
@@ -306,9 +337,9 @@ void CheckStormheimElites(bool baseline)
     for (auto const& elite : elites)
         Require(!sQuestDataStore->GetWorldQuest(sQuestDataStore->GetQuestTemplate(elite.Quest)) &&
             sWorldStateMgr.GetWorldStateValue(elite.State) == 0, "The assault left an elite's world state active after cleanup");
-    Require(sWorldStateMgr.GetWorldStateValue(AssaultState) == 0 && !sQuestDataStore->WorldLegionInvasionZoneID,
-        "The inactive Stormheim assault left its wrapper state active");
-    std::cout << "PASS Stormheim assault and both elite states cleared\n";
+    Require(sWorldStateMgr.GetWorldStateValue(assaultState) == 0 && !sQuestDataStore->WorldLegionInvasionZoneID,
+        "The inactive assault left its wrapper state active");
+    std::cout << "PASS assault " << wrapperQuest << " and associated elite states cleared\n";
 }
 
 void ClickCage(Player& visitor, GameObject const& cage)
@@ -526,10 +557,18 @@ int main(int argc, char** argv)
     {
         InitializeDungeon(argc, argv);
         bool const baseline = std::getenv("LEGION_ASSAULT_WARDENS_BASELINE") != nullptr;
-        bool const stormheimElites = std::getenv("LEGION_ASSAULT_STORMHEIM_ELITES") != nullptr;
-        LoadAssaults(baseline, stormheimElites);
-        if (stormheimElites)
-            CheckStormheimElites(std::getenv("LEGION_ASSAULT_STORMHEIM_BASELINE") != nullptr);
+        uint32 eliteZone = 0;
+        if (std::getenv("LEGION_ASSAULT_STORMHEIM_ELITES"))
+            eliteZone = Stormheim;
+        if (std::getenv("LEGION_ASSAULT_HIGHMOUNTAIN_ELITES"))
+            eliteZone = Highmountain;
+        LoadAssaults(baseline, eliteZone);
+        if (eliteZone == Stormheim)
+            CheckAssaultElites(std::getenv("LEGION_ASSAULT_STORMHEIM_BASELINE") != nullptr, Stormheim, 45839, 13005,
+                {{46006,117065,8375,7502,13074,11298958}, {46017,118013,7541,7504,13083,11298964}});
+        else if (eliteZone == Highmountain)
+            CheckAssaultElites(std::getenv("LEGION_ASSAULT_HIGHMOUNTAIN_BASELINE") != nullptr, Highmountain, 45840, 13003,
+                {{46279,117047,7800,7468,13227,373504}});
         else if (std::getenv("LEGION_ASSAULT_FARONDALE_MAP_BASELINE"))
         {
             Require(sSpellMgr->GetSpellInfo(234183) && !sObjectMgr->GetGOData(FirstBattleMap),
