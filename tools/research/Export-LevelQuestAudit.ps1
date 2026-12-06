@@ -1,6 +1,6 @@
 param(
     [string]$OutputDirectory = "$PSScriptRoot/../../.codex/level-quest-audit",
-    [string]$MariaDb = 'C:/wamp64/bin/mariadb/mariadb11.4.9/bin/mariadb.exe',
+    [string]$MariaDb = 'C:/wamp64/bin/mysql/mysql8.4.13.1/bin/mysql.exe',
     [int]$SnapshotPort = 0,
     [string]$ConfigFile = "$PSScriptRoot/../../build-extractors/bin/Release/worldserver.conf",
     [string]$ClientDefaultsFile
@@ -59,7 +59,18 @@ function Export-Database($setting, $tables) {
 $world = [ordered]@{
     database_version = 'SELECT VERSION() AS version'
     character_creation_quests = 'SELECT race,class,questid FROM playercreateinfo_quest ORDER BY questid,race,class'
-    quests = 'SELECT ID,LogTitle,LogDescription,QuestLevel,MinLevel,QuestMaxScalingLevel,QuestType,Expansion,QuestSortID,QuestInfoID,SuggestedGroupNum,AllowableRaces,Flags,FlagsEx,StartItem,StartScript,CompleteScript,RewardNextQuest,RewardSpell,TimeAllowed,RewardItem1,RewardItem2,RewardItem3,RewardItem4,RewardChoiceItemID1,RewardChoiceItemID2,RewardChoiceItemID3,RewardChoiceItemID4,RewardChoiceItemID5,RewardChoiceItemID6,QuestPackageID,AreaGroupID,ItemDrop1,ItemDrop2,ItemDrop3,ItemDrop4,ItemDropQuantity1,ItemDropQuantity2,ItemDropQuantity3,ItemDropQuantity4 FROM quest_template ORDER BY ID'
+    quests = @'
+SELECT q.ID,COALESCE(NULLIF(l.LogTitle,''),q.LogTitle) AS LogTitle,
+    COALESCE(NULLIF(l.LogDescription,''),q.LogDescription) AS LogDescription,
+    QuestLevel,MinLevel,QuestMaxScalingLevel,QuestType,Expansion,QuestSortID,QuestInfoID,
+    SuggestedGroupNum,AllowableRaces,Flags,FlagsEx,StartItem,StartScript,CompleteScript,
+    RewardNextQuest,RewardSpell,TimeAllowed,RewardItem1,RewardItem2,RewardItem3,RewardItem4,
+    RewardChoiceItemID1,RewardChoiceItemID2,RewardChoiceItemID3,RewardChoiceItemID4,
+    RewardChoiceItemID5,RewardChoiceItemID6,QuestPackageID,AreaGroupID,
+    ItemDrop1,ItemDrop2,ItemDrop3,ItemDrop4,ItemDropQuantity1,ItemDropQuantity2,ItemDropQuantity3,ItemDropQuantity4
+FROM quest_template q LEFT JOIN quest_template_locale l ON l.ID=q.ID AND l.locale='enUS'
+ORDER BY q.ID
+'@
     addons = 'SELECT * FROM quest_template_addon ORDER BY ID'
     world_quest_rotations = 'SELECT QuestID,Timer,EventID,AreaID FROM world_quest_update ORDER BY QuestID,VariableID,VariableID1'
     world_quest_rotation_templates = 'SELECT QuestInfoID,ZoneID,PrimaryID,`Min`,`Max` FROM world_quest_template ORDER BY QuestInfoID,ZoneID'

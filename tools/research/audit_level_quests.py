@@ -50,6 +50,9 @@ RETIRED_QUESTS = (
     # Hidden consolation and medal additions for the old dungeon difficulties.
     ("sort", 0, "Pandaria Challenge Mode medal rewards", {*range(31498, 31502), *range(31620, 31652)}),
     ("sort", 0, "Draenor Challenge Mode medal rewards", {*range(34524, 34532), *range(34533, 34557), 34742}),
+    ("sort", -403, "Obsolete Draenor blacksmithing introduction", {36358}),
+    ("sort", -394, "Obsolete Garrison Menagerie variant", {36570}),
+    ("sort", -344, "Draenor REUSEME_40501 placeholder", {40501}),
 )
 
 

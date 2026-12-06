@@ -106,6 +106,22 @@ class InstanceRewardAuditTest(unittest.TestCase):
             classify_retired_route(record)
             self.assertNotIn("retired_route", record)
 
+    def test_retired_draenor_variants_keep_working_offers_and_objective_findings(self):
+        baseline = {"disabled": False, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced", "quest_turn_in_route_untraced",
+                                 "objective_actor_or_credit_route_untraced"]}
+        for quest, category in ((36358, -403), (36570, -394), (40501, -344)):
+            with self.subTest(quest=quest):
+                retired = {**baseline, "id": quest, "sort": category}
+                classify_retired_route(retired)
+                self.assertIn("retired_route", retired)
+                self.assertEqual(retired["findings"], ["objective_actor_or_credit_route_untraced"])
+                for values in ({"offer_reference": True}, {"sort": 0}):
+                    active = {**baseline, "id": quest, "sort": category, **values}
+                    classify_retired_route(active)
+                    self.assertNotIn("retired_route", active)
+                    self.assertEqual(active["findings"], baseline["findings"])
+
 
 if __name__ == "__main__":
     unittest.main()
