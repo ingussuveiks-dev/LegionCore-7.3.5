@@ -20,7 +20,7 @@ template struct FixtureAccess<WorkOrderGenerateTag, &QuestDataStoreMgr::Generate
 namespace
 {
 constexpr uint32 MapId = 1220;
-struct Delivery { uint32 QuestId, Item, Amount, Receiver, Spawn, Area; };
+struct Delivery { uint32 QuestId, Item, Amount, Receiver, Spawn, Area, Variable = 0, AreaGroup = 0; };
 constexpr Delivery Deliveries[] = {
     {41287, 124101, 40, 107376, 270976, 7355}, {41675, 132510, 1, 107376, 270976, 7355},
     {41292, 124102, 40, 106901, 285087, 7600}, {41316, 123918, 40, 106901, 285087, 7600},
@@ -31,19 +31,55 @@ constexpr Delivery Deliveries[] = {
     {41666, 128988, 1, 106904, 291273, 7803}, {41678, 132513, 1, 106904, 291273, 7803}
 };
 constexpr Delivery AzsunaEnchanting{41669, 128537, 1, 107376, 270976, 7355};
+constexpr Delivery MissingDeliveries[] = {
+    {41206, 123918, 40, 106902, 283889, 7731, 10880, 4350},
+    {41235, 124113, 40, 106902, 283889, 7731, 10898, 4350},
+    {41237, 124113, 40, 106902, 283889, 7731, 10899, 4350},
+    {41267, 124107, 40, 107376, 270976, 7355, 10933},
+    {41272, 124108, 40, 106901, 285087, 7600, 10938},
+    {41277, 124110, 40, 106904, 291273, 7803, 10943},
+    {41288, 124101, 40, 107376, 270976, 7355, 10958},
+    {41298, 124104, 40, 106904, 291273, 7803, 10968},
+    {41311, 123918, 40, 107376, 270976, 7355, 10977},
+    {41312, 123918, 40, 106901, 285087, 7600, 10978},
+    {41313, 123918, 40, 106904, 291273, 7803, 10979},
+    {41633, 123895, 1, 107376, 270976, 7355, 11276},
+    {41634, 123898, 1, 106901, 285087, 7600, 11277},
+    {41635, 123892, 1, 106902, 283889, 7731, 11278, 4350},
+    {41636, 123891, 1, 106904, 291273, 7803, 11279},
+    {41639, 128897, 1, 107376, 270976, 7355, 11282},
+    {41640, 128879, 1, 106901, 285087, 7600, 11283},
+    {41645, 126993, 1, 107376, 270976, 7355, 11288},
+    {41646, 126989, 1, 106901, 285087, 7600, 11289},
+    {41648, 126994, 1, 106904, 291273, 7803, 11291},
+    {41651, 130216, 1, 107376, 270976, 7355, 11294},
+    {41652, 130223, 1, 106901, 285087, 7600, 11295},
+    {41654, 130218, 1, 106904, 291273, 7803, 11297},
+    {41657, 127837, 5, 107376, 270976, 7355, 11300},
+    {41659, 127839, 5, 106902, 283889, 7731, 11302, 4350},
+    {41660, 127840, 5, 106904, 291273, 7803, 11303},
+    {41663, 128992, 1, 107376, 270976, 7355, 11306},
+    {41664, 128990, 1, 106901, 285087, 7600, 11307},
+    {41665, 128987, 1, 106902, 283889, 7731, 11308, 4350}
+};
 
-void LoadDeliveries(bool baseline, bool paired)
+void LoadDeliveries(bool baseline, bool paired, bool missing)
 {
     LoadBarrensQuests(
 #include "LegionProfessionWorkOrders.inc"
-        , std::size(Deliveries) + 1);
+        , std::size(Deliveries) + std::size(MissingDeliveries) + 1);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(270976,285087,291273)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(270976,283889,285087,291273)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update "
-        "WHERE QuestID IN(41287,41292,41297,41316,41317,41338,41344,41642,41658,41666,41669,41670,41675,41676,41678)");
+        "WHERE QuestID IN(41287,41292,41297,41316,41317,41338,41344,41642,41658,41666,41669,41670,41675,41676,41678,"
+        "41206,41235,41237,41267,41272,41277,41288,41298,41311,41312,41313,41633,41634,41635,41636,41639,41640,"
+        "41645,41646,41648,41651,41652,41654,41657,41659,41660,41663,41664,41665)");
+    if (baseline && missing)
+        for (auto const& delivery : MissingDeliveries)
+            WorldDatabase.DirectExecute(("DELETE FROM world_quest_update WHERE QuestID=" + std::to_string(delivery.QuestId)).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT receiver.* FROM legion_world.creature_questender receiver "
-        "WHERE receiver.id IN(107376,106901,106904) AND EXISTS(SELECT 1 FROM world_quest_update rotation WHERE rotation.QuestID=receiver.quest)");
-    if (baseline)
+        "WHERE receiver.id IN(107376,106901,106902,106904) AND EXISTS(SELECT 1 FROM world_quest_update rotation WHERE rotation.QuestID=receiver.quest)");
+    if (baseline && !missing)
         WorldDatabase.DirectExecute(paired ? "UPDATE world_quest_update SET AreaID='' WHERE QuestID=41669 AND VariableID=11312" :
             "UPDATE world_quest_update SET AreaID='' WHERE QuestID<>41669");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -96,12 +132,17 @@ void CheckDelivery(Delivery const& delivery, bool baseline, uint32 variable = 0)
     std::cout << "Work order " << delivery.QuestId << " in area " << delivery.Area << std::endl;
     Quest const* quest = sQuestDataStore->GetQuestTemplate(delivery.QuestId);
     auto task = sQuestV2CliTaskStore.LookupEntry(delivery.QuestId);
-    Require(quest && quest->IsWorld() && quest->Type == QUEST_TYPE_TASK && !quest->AreaGroupID && task,
+    Require(quest && quest->IsWorld() && quest->Type == QUEST_TYPE_TASK && quest->AreaGroupID == delivery.AreaGroup && task,
         "Native world work order metadata differs");
     Require(quest->GetObjectives().size() == 1 && quest->GetObjectives().front().Type == QUEST_OBJECTIVE_ITEM &&
         quest->GetObjectives().front().ObjectID == delivery.Item && quest->GetObjectives().front().Amount == delivery.Amount,
         "Native work order item or quantity differs");
     auto registration = (sQuestDataStore->*Access(WorkOrderUpdateTag{}))(delivery.QuestId, quest->QuestInfoID, variable);
+    if (delivery.Variable && baseline)
+    {
+        Require(!registration, "The original missing work order rotation was not reproduced");
+        return;
+    }
     Require(registration && registration->Timer == 86400 && !registration->EventID && (!variable || registration->VariableID == variable) &&
         registration->AreaIDs == (unboundRotation ? std::vector<uint32>{} : std::vector<uint32>{delivery.Area}),
         "Original rotation or expected area binding did not load");
@@ -177,7 +218,16 @@ void CheckDeliveries()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("LegionProfessionWorkOrders.Baseline", false);
     bool const paired = sConfigMgr->GetBoolDefault("LegionProfessionWorkOrders.Paired", false);
-    LoadDeliveries(baseline, paired);
+    bool const missing = sConfigMgr->GetBoolDefault("LegionProfessionWorkOrders.Missing", false);
+    LoadDeliveries(baseline, paired, missing);
+    if (missing)
+    {
+        for (Delivery const& delivery : MissingDeliveries)
+            CheckDelivery(delivery, baseline, delivery.Variable);
+        std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: 29 world work orders had no rotation\n" :
+            "PASS 29 restored work orders activate and reward at their original receivers for both factions\n");
+        return;
+    }
     if (paired)
     {
         CheckDelivery(AzsunaEnchanting, baseline, 11312);

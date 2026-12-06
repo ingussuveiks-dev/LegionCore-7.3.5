@@ -1470,7 +1470,7 @@ if($ArchdruidOfLore){
 }
 if($LegionProfessionWorkOrders){
  $probeSource = "$PSScriptRoot/LegionProfessionWorkOrdersNative.cpp"
- [IO.File]::WriteAllText("$out/LegionProfessionWorkOrders.inc",$query+' " WHERE ID IN(41287,41292,41297,41316,41317,41338,41344,41642,41658,41666,41669,41670,41675,41676,41678) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/LegionProfessionWorkOrders.inc",$query+' " WHERE ID IN(41206,41235,41237,41267,41272,41277,41287,41288,41292,41297,41298,41311,41312,41313,41316,41317,41338,41344,41633,41634,41635,41636,41639,41640,41642,41645,41646,41648,41651,41652,41654,41657,41658,41659,41660,41663,41664,41665,41666,41669,41670,41675,41676,41678) ORDER BY ID"')
 }
 if($LegionFishingWorldQuests){
  $probeSource = "$PSScriptRoot/LegionFishingWorldQuestsNative.cpp"
