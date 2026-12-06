@@ -22,15 +22,29 @@ namespace
 constexpr uint32 MapId = 1220;
 constexpr uint32 StormrayQuest = 41275, StormrayArea = 8337, StormrayZone = 7541, StormrayItem = 134571, FishingBobber = 35591;
 constexpr uint32 StormrayPool = 247587, StormraySpawn = 25300001, StormrayPhase = 5609;
-struct StormrayVariant { uint32 Quest, Pool, Spawn, Area, Phase, Variable, EmptyLoot; };
-constexpr StormrayVariant StormrayVariants[] = {
+struct FishingVariant
+{
+    uint32 Quest, Pool, Spawn, Area, Phase, Variable, EmptyLoot;
+    uint32 Item = StormrayItem;
+    uint32 Unlock = 45727;
+    uint32 Zone = StormrayZone;
+};
+constexpr FishingVariant StormrayVariants[] = {
     {41614, 254055, 25300002, 7847, 5601, 11260, 64270},
     {41615, 254056, 25300003, 7541, 5602, 11261, 64269}
 };
-constexpr StormrayVariant LivelyStormrayVariants[] = {
-    {41274, 260006, 25179037, 7542, 5604, 10940, 65097},
-    {41602, 260007, 25179034, 7847, 5603, 11250, 65097},
-    {41603, 247586, 25179042, 7694, 5605, 11251, 65097}
+constexpr FishingVariant LivelyStormrayVariants[] = {
+    {41274, 260006, 25179037, 7542, 5604, 10940, 65097, 134570},
+    {41602, 260007, 25179034, 7847, 5603, 11250, 65097, 134570},
+    {41603, 247586, 25179042, 7694, 5605, 11251, 65097, 134570}
+};
+constexpr FishingVariant BrokenIslesVariants[] = {
+    {41265, 254058, 25178998, 7352, 5484, 10931, 65092, 134565, 41694, 7334},
+    {41269, 247583, 25179050, 7667, 6324, 10935, 65094, 134567, 41694, 7558},
+    {41596, 260004, 25179025, 7800, 5975, 11244, 64266, 134400, 41694, 7503},
+    {41597, 260005, 25179017, 8050, 5973, 11245, 64266, 134400, 41694, 7503},
+    {41599, 259931, 25179004, 7348, 5487, 11247, 64264, 134564, 41694, 7334},
+    {41598, 259930, 25179010, 7334, 5489, 11246, 65097, 134564, 41694, 7334}
 };
 struct FishingRoute { uint32 QuestId, Item, Pool, Spawn, Area, Phase, OldLoot; };
 constexpr FishingRoute Routes[] = {
@@ -45,18 +59,24 @@ constexpr FishingRoute Routes[] = {
 
 void LoadFishingRoutes(bool baseline)
 {
-    LoadBarrensQuests(
-#include "LegionFishingWorldQuests.inc"
-        , std::size(Routes) + std::size(StormrayVariants) + std::size(LivelyStormrayVariants) + 2);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(25179013,25179046,25179016,25179003,25179000,25179047,25179048,25300001,25300002,25300003) OR (id IN(247586,260006,260007) AND map=1220)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(254054,247584,247489,254057,247581,254059,254060,35591,247587,254055,254056,247586,260006,260007)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(254054,247584,247489,254057,247581,254059,254060,64266,65095,65098,247587,254055,254056,64269,64270,247586,260006,260007,65097)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(25179013,25179046,25179016,25179003,25179000,25179047,25179048,25300001,25300002,25300003) OR (id IN(247586,260006,260007,254058,247583,260004,260005,259930,259931) AND map=1220)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(254054,247584,247489,254057,247581,254059,254060,35591,247587,254055,254056,247586,260006,260007,254058,247583,260004,260005,259930,259931)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(254054,247584,247489,254057,247581,254059,254060,64266,65095,65098,247587,254055,254056,64269,64270,247586,260006,260007,65097,254058,247583,260004,260005,259930,259931,65092,65094,64264)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE fishing_loot_template AS SELECT * FROM legion_world.fishing_loot_template WHERE Entry IN(7541,8337)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7503 AND entry IN(401,402)) OR (zoneId=7334 AND entry IN(402,403)) OR (zoneId=7558 AND entry IN(403,404,405)) OR (zoneId=7541 AND entry IN(401,402,403,404,405,409))");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND ((ConditionTypeOrReference=9 AND ConditionValue1 IN(41243,41270,41609,41610,41611,41612,41613)) OR (SourceGroup=7541 AND SourceEntry IN(401,402,403,404,405,409)))) OR (SourceTypeOrReferenceId=4 AND SourceGroup IN(254055,254056,247586,260006,260007))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7503 AND entry IN(401,402,403,405)) OR (zoneId=7334 AND entry IN(401,402,403,404,406)) OR (zoneId=7558 AND entry IN(403,404,405,406)) OR (zoneId=7541 AND entry IN(401,402,403,404,405,409))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND ((ConditionTypeOrReference=9 AND ConditionValue1 IN(41243,41270,41609,41610,41611,41612,41613)) OR (SourceGroup=7541 AND SourceEntry IN(401,402,403,404,405,409)) OR (SourceGroup=7503 AND SourceEntry IN(403,405)) OR (SourceGroup=7334 AND SourceEntry IN(401,404,406)) OR (SourceGroup=7558 AND SourceEntry=406))) OR (SourceTypeOrReferenceId=4 AND SourceGroup IN(254055,254056,247586,260006,260007,254058,247583,260004,260005,259930,259931))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update "
-        "WHERE QuestID IN(41243,41270,41274,41275,41602,41603,41609,41610,41611,41612,41613,41614,41615)");
+        "WHERE QuestID IN(41243,41265,41269,41270,41274,41275,41596,41597,41598,41599,41602,41603,41609,41610,41611,41612,41613,41614,41615)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template AS SELECT * FROM legion_world.quest_template "
+        "WHERE ID IN(40960,41166,41243,41265,41269,41270,41274,41275,41596,41597,41598,41599,41602,41603,41609,41610,41611,41612,41613,41614,41615)");
+    if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.BrokenIslesBaseline", false))
+    {
+        WorldDatabase.DirectExecute("DELETE FROM world_quest_update WHERE QuestID IN(41265,41269,41596,41597,41598,41599)");
+        WorldDatabase.DirectExecute("DELETE FROM conditions WHERE SourceTypeOrReferenceId=23 AND ConditionTypeOrReference=60 AND ConditionValue1 IN(41265,41269,41596,41597,41598,41599)");
+        WorldDatabase.DirectExecute("UPDATE quest_template SET AreaGroupID=4653 WHERE ID=41269");
+        WorldDatabase.DirectExecute("UPDATE gameobject_template SET Data1=CASE entry WHEN 254058 THEN 65092 WHEN 247583 THEN 65094 WHEN 259930 THEN 65097 WHEN 259931 THEN 64264 ELSE 64266 END WHERE entry IN(254058,247583,260004,260005,259930,259931) AND type=25");
+    }
     if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.LivelyBaseline", false))
     {
         WorldDatabase.DirectExecute("DELETE FROM world_quest_update WHERE QuestID IN(41274,41602,41603)");
@@ -89,6 +109,9 @@ void LoadFishingRoutes(bool baseline)
         WorldDatabase.DirectExecute("UPDATE gameobject_template SET Data1=IF(entry=254055,64270,64269) WHERE entry IN(254055,254056)");
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    LoadBarrensQuests(
+#include "LegionFishingWorldQuests.inc"
+        , std::size(Routes) + std::size(StormrayVariants) + std::size(LivelyStormrayVariants) + std::size(BrokenIslesVariants) + 3);
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_fishing_rotation LIKE world_quest");
@@ -266,30 +289,29 @@ void CheckStormrayPool(bool baseline)
 }
 
 template <std::size_t N>
-void CheckStormrayVariants(StormrayVariant const (&variants)[N], uint32 fish, bool baseline)
+void CheckFishingVariants(FishingVariant const (&variants)[N], bool baseline, bool missingRotation = false)
 {
-    bool const lively = fish == 134570;
-    for (StormrayVariant const& route : variants)
+    for (FishingVariant const& route : variants)
     {
         auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
         auto const* object = sObjectMgr->GetGameObjectTemplate(route.Pool);
         auto const* spawn = sObjectMgr->GetGOData(route.Spawn);
         auto const* task = sQuestV2CliTaskStore.LookupEntry(route.Quest);
         auto const* unlock = task ? sPlayerConditionStore.LookupEntry(task->ConditionID) : nullptr;
-        std::cout << "Stormray route " << route.Quest << ", condition " << (task ? task->ConditionID : 0)
+        std::cout << "Fishing route " << route.Quest << ", condition " << (task ? task->ConditionID : 0)
             << ", fishing skill " << (task ? task->FiltMinSkillValue : 0) << '\n';
-        Require(quest && quest->IsWorld(), "Missing Stormray world quest");
-        Require(object && object->type == GAMEOBJECT_TYPE_FISHINGHOLE, "Missing Stormray fishing hole");
-        Require(unlock && unlock->PrevQuestID[0] == 45727 && task->FiltMinSkillID == SKILL_FISHING && task->FiltMinSkillValue == 75,
-            "Unexpected Stormray admission record");
+        Require(quest && quest->IsWorld(), "Missing fishing world quest");
+        Require(object && object->type == GAMEOBJECT_TYPE_FISHINGHOLE, "Missing fishing hole");
+        Require(unlock && unlock->PrevQuestID[0] == route.Unlock && task->FiltMinSkillID == SKILL_FISHING && task->FiltMinSkillValue == 75,
+            "Unexpected fishing quest admission record");
         auto const* rotation = (sQuestDataStore->*Access(FishingUpdateTag{}))(route.Quest, quest->QuestInfoID, route.Variable);
         if (baseline)
         {
             Require(object->GetLootId() == route.EmptyLoot && !LootTemplates_Gameobject.GetLootFor(route.EmptyLoot),
-                "The original broken Stormray pool loot link was not reproduced");
-            Require(lively ? spawn && !rotation : !spawn && rotation && rotation->AreaIDs.empty(),
-                "The original missing Stormray rotation or pool was not reproduced");
-            std::cout << "EXPECTED COUNTERFACTUAL: original Stormray route unavailable for " << route.Quest << '\n';
+                "The original broken fishing pool loot link was not reproduced");
+            Require(missingRotation ? spawn && !rotation : !spawn && rotation && rotation->AreaIDs.empty(),
+                "The original missing fishing rotation or pool was not reproduced");
+            std::cout << "EXPECTED COUNTERFACTUAL: original fishing route unavailable for " << route.Quest << '\n';
             continue;
         }
 
@@ -310,35 +332,36 @@ void CheckStormrayVariants(StormrayVariant const (&variants)[N], uint32 fish, bo
             player.GetPhaseMgr().NotifyStoresReloaded();
             uint32 zone, area;
             player.GetZoneAndAreaId(zone, area);
-            Require(zone == StormrayZone && area == route.Area && !player.InSamePhase(pool), "The alternate school has the wrong launch area or phase");
+            if (zone != route.Zone || area != route.Area)
+                std::cout << "Actual fishing zone and area " << zone << ' ' << area << '\n';
+            Require(zone == route.Zone && area == route.Area && !player.InSamePhase(pool), "The alternate school has the wrong launch area or phase");
             if (race == RACE_HUMAN)
                 Require((sQuestDataStore->*Access(FishingGenerateTag{}))(rotation, rotation->worldQuest), "The alternate Stormray rotation did not start");
             player.RefreshWorldQuestAreaTasks();
             Require(player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE, "The alternate school admitted a locked visitor");
-            player.SetRewardedQuest(45727);
-            player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(45727), true);
+            player.SetRewardedQuest(route.Unlock);
+            player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(route.Unlock), true);
             player.RefreshWorldQuestAreaTasks();
             Require(player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE, "The alternate school ignored the fishing skill threshold");
             player.SetSkill(SKILL_FISHING, 1, 75, 800);
             player.RefreshWorldQuestAreaTasks();
             Advance(player, 400);
             Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && player.InSamePhase(pool) &&
-                std::none_of(std::begin(variants), std::end(variants), [&player, &route](StormrayVariant const& other)
+                std::none_of(std::begin(variants), std::end(variants), [&player, &route](FishingVariant const& other)
                 {
                     return other.Quest != route.Quest && player.HasPhaseId(other.Phase);
                 }), "The alternate rotation did not expose its own school exclusively");
             for (unsigned attempt = 0; attempt < 10 && !player.WorldQuestCompleted(route.Quest); ++attempt)
             {
                 pool->SetLootState(GO_READY);
-                Require(CatchFish(player, *pool, fish), "The alternate fishing school did not yield a quest fish");
+                Require(CatchFish(player, *pool, route.Item), "The alternate fishing school did not yield a quest fish");
             }
             Advance(player, 400);
             Require(player.WorldQuestCompleted(route.Quest) && !player.CanRewardWorldQuest(quest) && !player.InSamePhase(pool),
                 "The alternate school did not reward once and remove the active phase");
-            std::cout << "PASS alternate Stormray school " << route.Quest << " for race " << unsigned(race) << '\n';
+            std::cout << "PASS fishing school " << route.Quest << " for race " << unsigned(race) << '\n';
         }
-        if (lively)
-            std::cout << "PASS Lively Stormrays rotation and loot " << route.Quest << '\n';
+        const_cast<WorldQuest*>(sQuestDataStore->GetWorldQuest(quest))->ResetTime = GameTime::GetGameTime();
     }
 }
 
@@ -346,19 +369,24 @@ void CheckFishingRoutes()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Baseline", false);
     LoadFishingRoutes(baseline);
+    if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.BrokenIslesVariants", false))
+    {
+        CheckFishingVariants(BrokenIslesVariants, sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.BrokenIslesBaseline", false), true);
+        return;
+    }
     if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.LivelyVariants", false))
     {
-        CheckStormrayVariants(LivelyStormrayVariants, 134570, sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.LivelyBaseline", false));
+        CheckFishingVariants(LivelyStormrayVariants, sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.LivelyBaseline", false), true);
         return;
     }
     if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.VariantBaseline", false))
     {
-        CheckStormrayVariants(StormrayVariants, StormrayItem, true);
+        CheckFishingVariants(StormrayVariants, true);
         return;
     }
     if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.StormrayVariants", false))
     {
-        CheckStormrayVariants(StormrayVariants, StormrayItem, false);
+        CheckFishingVariants(StormrayVariants, false);
         return;
     }
     if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.StormrayPool", false))
@@ -437,7 +465,7 @@ void CheckFishingRoutes()
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: all seven rotations had neither a start area nor linked pool loot\n" :
         "PASS seven Legion fishing world quests activate their own pools and reward actual catches for both factions\n");
     if (!baseline)
-        CheckStormrayVariants(StormrayVariants, StormrayItem, false);
+        CheckFishingVariants(StormrayVariants, false);
 }
 }
 

@@ -54,6 +54,7 @@ Darba MySQL migrāciju reģistrēja kā `RELEASED` ar SHA-1 `601AB0BBC12F0B37C94
 Darba datos ir tieši trīs priekšmeta 134571 mērķi, katrs ar desmit zivju prasību. TDB 735.00 saglabā tos pašus trīs mērķus. Stonescar Gorge 41275 lieto pasaules stāvokli 10941, Helmouth Shallows 41614 lieto 11260, un Skold-Ashil 41615 lieto 11261. Katram ir savs 43 200 sekunžu ieraksts. Serveris no zvejas uzdevumu veidnes Stormheim zonā nejauši atlasa no viena līdz diviem zvejas kvestiem, skaitā iekļaujot jau aktīvos. Precīza Blizzard servera variantu secība nav pieejama.
 
 `Test-LevelQuestOfferData.ps1` atkārtoti nolasīja visas trīs darba rotācijas, sešus fāžu nosacījumus un triju izvietoto baru lomu. Iepriekšējo servera pārbaužu rezultāti abām frakcijām pierāda katra varianta ceļu līdz atlīdzībai. Šajā reizē netika gaidīta dabiska 12 stundu maiņa un netika atkārtota makšķerēšana klientā. [90.–100. līmeņa atkārtotā pārbaude](level-90-100-quest-routes-2026-12-06.md)
+
 ## Lively Stormrays (41274, 41602, 41603)
 
 Izvietojumi palika 7.3.5 datos ar fāzēm 5604, 5603 un 5605. Trūka visu trīs rotāciju, un zivju baru kopīgā laupījuma atslēga 65097 bija tukša. Katrs bars tagad izmanto savu jau esošo 134570 laupījuma ierakstu ar aktīva kvesta prasību. Fāzēm vajag gan aktīvu rotāciju, gan pieņemtu uzdevumu. Saglabāju vietējo atklātā ūdens lomu un 10 zivju mērķus. [41602 novērojumi Weeping Bluffs](https://www.wowhead.com/quest%3D41602/lively-stormrays) [41603 zivju bara novērojumi](https://www.wowhead.com/quest%3D41603/lively-stormrays)
@@ -61,3 +62,22 @@ Izvietojumi palika 7.3.5 datos ar fāzēm 5604, 5603 un 5605. Trūka visu trīs 
 Klienta 7.3.5 `QuestV2CliTask` un `WorldStateExpression` sasaista uzdevumus ar 10940, 11250 un 11251. `AreaGroupMember` apstiprina saglabātās apgabalu grupas. Vēsturiskās TrinityCore 2017-07-02 kartes koordinātas sakrīt ar baru grupām. Trīs fāzes katalogā trūka, tāpēc hotfix lieto blakus esošo makšķerēšanas fāžu 5601 un 5602 karogus. Lietoju šī servera 12 stundu makšķerēšanas rotāciju. Blizzard sākotnējo taimera ilgumu un rotācijas secību šiem trim variantiem neizdevās apstiprināt.
 
 Izolēta servera pārbaude atkārtoja trūkstošās rotācijas un tukšo laupījuma sasaisti. Pēc migrācijām visi trīs varianti sasniedza atlīdzību abām frakcijām caur zivju bara laupījumu. Pārbaudīta piekļuve pēc pasaules uzdevumu atbloķēšanas un pie 75 prasmes, vienreizēja atlīdzība un bara fāzes noņemšana. Nebija jaunu servera kļūdu vai avāriju. Makšķeres iemešana un fāzes attēlojums klientā paliek pārbaudāms spēlē.
+
+## Sešas papildu zvejas rotācijas
+
+Sešiem uzdevumiem bija izvietoti zivju bari un 7.3.5 fāžu definīcijas. To esošie kvesta lomi bija aiz tukšām laupījuma atslēgām, un serverim trūka rotācijas ierakstu. Saglabāju esošās koordinātas, fāzes un lomus. `Lively Mossgill Perch` rotācijā iekļauts sākotnējais apgabals 7647 un divi zivju baru apgabali 7667 un 7702. `Huge Cursed Queenfish` saglabā esošo 41166 mērķa nosacījumu.
+
+| Uzdevums | ID | Pasaules stāvoklis | Zivju bars | Rotācijas apgabali |
+| --- | --- | --- | --- | --- |
+| Huge Cursed Queenfish | 41265 | 10931 | 254058 | 7352 |
+| Lively Mossgill Perch | 41269 | 10935 | 247583 | 7647, 7667, 7702 |
+| Lively Highmountain Salmon | 41596 | 11244 | 260004 | 7800 |
+| Lively Highmountain Salmon | 41597 | 11245 | 260005 | 8050 |
+| Lively Cursed Queenfish | 41598 | 11246 | 259930 | 7334 |
+| Lively Cursed Queenfish | 41599 | 11247 | 259931 | 7348 |
+
+Pasaules stāvokļi ņemti no katra uzdevuma `QuestV2CliTask` un `WorldStateExpression` ieraksta. Izmantots vietējais 12 stundu grafiks, kā pārējiem šī servera zvejas pasaules uzdevumiem. Izolētā pārbaudē katram variantam pārbaudīts viens sākotnējais bars abām frakcijām. Pēc 41694 atbloķēšanas un 75 makšķerēšanas prasmes bars kļuva pieejams, 10 zivis deva vienu atlīdzību, un bara fāze aizvērās. Atkārtoti izturēja arī septiņi iepriekšējie zvejas uzdevumi un divas `Huge Stormrays` alternatīvas.
+
+Pirmā sešu variantu pārbaudes fixture izlaida 41166 veidni un tādēļ ziņoja par nederīgu fāzes nosacījumu. Fixture tagad ielādē īsto veidni. Vienā vēlākā pārbaudē izolētā MariaDB instance sasniedza savu 20 minūšu darbības limitu testa vidū, un tests pārtrūka ar savienojuma kļūdu. Atkārtojumos ar jaunu izolēto sesiju visi deviņi labotie varianti izturēja pārbaudi. Izolētā sesija pēc testiem tika korekti aizvērta.
+
+Darba MySQL atkārtoti nolasīti deviņi rotācijas ieraksti, deviņas fāžu saites, deviņas laupījuma veidnes, 36 izvietojumi, trīs Stormheim fāzes un trīs migrāciju kontrolsummas. Abi kanoniskie starti sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, kļūdām vai brīdinājumiem. Diagnostikas oriģinālfaili un dzēšanas manifests ir `fixed/2026-12-06-fishing-rotations/`. Arhīva manifesta SHA-256 ir `8E4164087C891D1CF6A71D842384EA2785681EDA3F1D009A66343A81D1EE6C95`. Pagaidu testa izpildfails, simboli un sasaistes faili dzēsti, atbrīvojot 151 095 564 baitus. Darba izpildfailu kontrolsummas sakrita pirms un pēc tīrīšanas.
