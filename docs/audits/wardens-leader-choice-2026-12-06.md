@@ -1,0 +1,15 @@
+# A New Direction 40373
+
+Kor’vas Bloodthorn 97644 darba datos jau bija 19012. izvēlne ar sākotnējo Kayn un Altruis izvēles rindu un lokalizēto tekstu 104587. Tā pēc sarunas aizvēršanas vēlreiz neizsauca izvēles logu. Labojums piesaista tai esošo 196650. burvestību un izvēli 234, kamēr A New Direction ir aktīvs un izvēle vēl jāizdara. Saglabāta līdzšinējā izvēles parādīšana pie pieņemšanas un atsevišķais Pool of Judgment priekšnoteikums.
+
+2016. gada ierakstā apskatīta visa 1:55 secība ar četru sekunžu soli un papildu tuvplāniem. Ap 0:24 redzama mijiedarbība pie baseina. Ap 0:48 pie Kor’vas redzama izvēlnes rinda, ap 0:52 pats izvēles logs, ap 1:32 izvēles apstiprinājums un ap 1:40 atlīdzības dialogs. [Legion izspēles ieraksts](https://www.youtube.com/watch?v=A456r4pR74I)
+
+Abas sākotnējās izvēles burvestības 196661 un 196662 dod vienu 99278 ieskaiti un attiecīgo slēpto 40374 vai 40375 atzīmi. Ja spēlētājs atsakās no vēl nenodota kvesta, pieņem to atkārtoti un izdara otru izvēli, serveris noņem iepriekšējo atzīmi tikai pēc jaunās ieskaites un atzīmes saņemšanas. Jau pabeigtu vai nodotu izvēli atkārtots pieprasījums nemaina.
+
+Salīdzinājums ar iepriekšējo servera būvi reproducēja nestrādājošo izvēlnes rindu abām frakcijām. Izlabotais servera tests izmantoja esošo Kor’vas izvietojumu, 7.3.5 izvēles un fāžu datus. Nakts elfam un asins elfam pārbaudīja pieņemšanu, izvēlnes darbību, abas izvēles, pamešanu, atkārtotu pieņemšanu ar otru līderi un faktisko atlīdzību. SQL migrāciju izolētajos datos piemēroja divreiz. Sākotnējais tests atklāja nepareizu klases bitu un izolētās ielādes iestatījumus. Pēc korekcijām sākotnējais salīdzinājums un izlabotā servera pārbaude beidzās bez jaunām avārijām, kļūdām, brīdinājumiem vai DBErrors ierakstiem. [Servera regresija](../../tools/tests/NativeWardensLeaderChoice.cpp)
+
+Regresijas kompilēšanai `NativeWardensLeaderChoice.inc` veido no `QuestDataStoreMgr::LoadQuests` sākotnējā `quest_template` vaicājuma, pievienojot `WHERE ID IN(39687,40373,40374,40375) ORDER BY ID`. Iepriekšējās būves salīdzinājumam piesaista iepriekšējās game un scripts bibliotēkas un privātajā konfigurācijā iestata `NativeWardensLeaderChoice.Baseline = 1`.
+
+Kanoniskā būve ar SHA-256 `30EB24A0F7A72C54D04A8EFE7B9AC9B422081A4059A7D76E530AED3D6287B33F` sasniedza gatavību un noslēdzās ar kodu 0. Darba MySQL 16. migrācijas SHA-1 `24763F2FF5D545545123866809BF8B8E35026F3A` atzīmēja `RELEASED`. Pārlasīti visi četri nosacījumi. Netika konstatētas jaunas avārijas, brīdinājumi, kļūdas vai DBErrors ieraksti. Privātā MariaDB noslēdzās ar kodu 0.
+
+Arhīvā `fixed/2026-12-06-warden-leader-choice/` saglabāti 261 diagnostikas faili ar pārbaudītām SHA-256 kontrolsummām. Arhīva manifesta SHA-256 ir `EB74C5358DA45C6A903E09AE59EF4C5917597FB37C462813037E513D98682E4D`. Izdzēsti 16 aizstāti būves faili, atbrīvojot 1 653 562 072 baitus. Dzēšanas manifesta SHA-256 ir `0F70E539F1161B1137208F0CAE06CB7EE8AC300A80D1D2250B534FF1773106E1`. Tūlītējā atkopšanas kopija ir `.codex/warden-leader-choice-2026-12-06/rollback/`. Klienta izvēlnes un ainas attēlojums joprojām pārbaudāms spēlē.

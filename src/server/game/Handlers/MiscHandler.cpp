@@ -714,6 +714,31 @@ void WorldSession::HandleChoiceResponse(WorldPackets::Misc::ChoiceResponse& pack
     if (!playerChoiceResponse)
         return;
 
+    if (packet.ChoiceID == 234) // A New Direction
+    {
+        bool const kayn = packet.ResponseID == 486;
+        if ((!kayn && packet.ResponseID != 487) || !_player->IsAlive() ||
+            _player->getClass() != CLASS_DEMON_HUNTER || _player->GetMapId() != 1468 ||
+            _player->GetQuestStatus(40373) != QUEST_STATUS_INCOMPLETE)
+            return;
+
+        auto const& reward = playerChoiceResponse->Reward;
+        if (!reward || reward->SpellID != (kayn ? 196661 : 196662))
+            return;
+
+        _player->CastSpell(_player, reward->SpellID, true);
+        uint32 const selected = kayn ? 40374 : 40375;
+        uint32 const previous = kayn ? 40375 : 40374;
+        // A player can abandon the unturned quest and choose again.
+        // Keep the new branch only after the actual choice spell lands.
+        if (_player->GetQuestStatus(40373) == QUEST_STATUS_COMPLETE &&
+            _player->GetQuestRewardStatus(selected) && _player->GetQuestRewardStatus(previous))
+            _player->RemoveRewardedQuest(previous);
+
+        sScriptMgr->OnPlayerChoiceResponse(_player, packet.ChoiceID, packet.ResponseID);
+        return;
+    }
+
     if (auto choice = EmbassyAllyChoice::Find(packet.ChoiceID))
     {
         auto ally = choice->FindAlly(packet.ResponseID);

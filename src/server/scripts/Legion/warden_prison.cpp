@@ -1099,7 +1099,7 @@ public:
     }
 };
 
-//! 96675
+//! Kor'vas Bloodthorn (97644)
 class npc_dh_questgiver_97644 : public CreatureScript
 {
 public:
@@ -1107,20 +1107,19 @@ public:
     
     enum data
     {
-        QUEST_02 = 40373,
-        CAST_SPELL = 196650,
+        A_NEW_DIRECTION = 40373,
+        OPEN_LEADER_CHOICE = 196650,
+        LEADER_GOSSIP_MENU = 19012,
     };
     
-    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+    bool OnQuestAccept(Player* player, Creature* /*creature*/, Quest const* quest) override
     {
-        if (quest->GetQuestId() == QUEST_02) // La lecon du parchemin brulant
-        {
-            player->CastSpell(player, CAST_SPELL, true);
-        }
+        if (quest->GetQuestId() == A_NEW_DIRECTION)
+            player->CastSpell(player, OPEN_LEADER_CHOICE, true);
 
         return true;
     }
-    
+
     CreatureAI* GetAI(Creature* creature) const override
     {
         return new npc_dh_questgiver_97644AI(creature);
@@ -1132,6 +1131,21 @@ public:
         npc_dh_questgiver_97644AI(Creature* creature) : Scripted_NoMovementAI(creature) {}
 
         GuidSet m_player_for_event;
+
+        void sGossipSelect(Player* player, uint32 menuId, uint32 option) override
+        {
+            auto const& menu = player->PlayerTalkClass->GetGossipMenu();
+            if (menuId != LEADER_GOSSIP_MENU || menuId != menu.GetMenuId() || option != 0 ||
+                !menu.GetItem(option) || me->GetMapId() != WardensPrisonMap || !player->IsAlive() ||
+                player->getClass() != CLASS_DEMON_HUNTER ||
+                player->GetQuestStatus(A_NEW_DIRECTION) != QUEST_STATUS_INCOMPLETE ||
+                !player->IsWithinLOSInMap(me))
+                return;
+
+            player->PlayerTalkClass->ClearMenus();
+            player->PlayerTalkClass->SendCloseGossip();
+            player->CastSpell(player, OPEN_LEADER_CHOICE, true);
+        }
 
         void MoveInLineOfSight(Unit* who) override
         {
