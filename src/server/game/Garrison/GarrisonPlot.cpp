@@ -1,5 +1,6 @@
 
 #include "GarrisonPlot.h"
+#include "DraenorGemBoutique.h"
 #include "DraenorInnGuests.h"
 #include "GameObjectModel.h"
 #include "Garrison.h"
@@ -290,6 +291,57 @@ void Plot::RefreshInnGuests(Player& owner, uint32 dailyGuest)
         actor->AddPlayerInPersonnalVisibilityList(owner.GetGUID());
         if (map->AddToMap(actor.get()))
             BuildingInfo.Spawns.insert(actor.release()->GetGUID());
+    }
+}
+
+bool Plot::HasActiveGemBoutique() const
+{
+    return BuildingInfo.PacketInfo && BuildingInfo.PacketInfo->Active &&
+        DraenorGemBoutique::IsWorkroom(BuildingInfo.PacketInfo->GarrBuildingID);
+}
+
+void Plot::RefreshGemBoutiqueWorker(Player& owner, uint32 entry, bool wanted)
+{
+    Map* map = owner.GetMap();
+    auto spawn = std::find_if(BuildingInfo.Spawns.begin(), BuildingInfo.Spawns.end(),
+        [entry](ObjectGuid const& guid) { return guid.IsCreature() && guid.GetEntry() == entry; });
+    if (spawn != BuildingInfo.Spawns.end())
+    {
+        if (auto* worker = map->GetCreature(*spawn))
+        {
+            if (wanted)
+                return;
+            worker->AddObjectToRemoveList();
+        }
+        BuildingInfo.Spawns.erase(spawn);
+    }
+    if (!wanted)
+        return;
+
+    auto* building = map->GetGameObject(BuildingInfo.Guid);
+    if (!building || !building->IsInWorld() || !building->m_model)
+        return;
+
+    // Sample the floor beside the workbench on the active building, accounting for plot rotation.
+    constexpr std::array<std::pair<float, float>, 4> stands{{{2.f, -2.f}, {2.f, 2.f}, {0.f, -2.f}, {0.f, 2.f}}};
+    for (auto [x, y] : stands)
+    {
+        float z = 2.5f;
+        building->CalculatePassengerPosition(x, y, z);
+        z = building->m_model->getHeight(x, y, z, 3.0f, building->GetPhases(), false);
+        if (!std::isfinite(z))
+            continue;
+
+        auto worker = std::make_unique<Creature>();
+        float const facing = std::atan2(building->GetPositionY() - y, building->GetPositionX() - x);
+        if (!worker->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, 1, entry, 0, 0,
+            x, y, z, facing))
+            return;
+        worker->SetHomePosition(x, y, z, facing);
+        worker->AddPlayerInPersonnalVisibilityList(owner.GetGUID());
+        if (map->AddToMap(worker.get()))
+            BuildingInfo.Spawns.insert(worker.release()->GetGUID());
+        return;
     }
 }
 

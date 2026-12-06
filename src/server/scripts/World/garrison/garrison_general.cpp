@@ -4,6 +4,7 @@
 #include "CreatureTextMgr.h"
 #include "ConditionMgr.h"
 #include "DraenorInnGuests.h"
+#include "DraenorGemBoutique.h"
 #include "GameObjectAI.h"
 #include "Garrison.h"
 #include "Map.h"
@@ -748,9 +749,41 @@ public:
     }
 };
 
+class condition_draenor_gem_boutique_order : public ConditionScript
+{
+public:
+    condition_draenor_gem_boutique_order() : ConditionScript("condition_draenor_gem_boutique_order") { }
+
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo& source) override
+    {
+        auto* player = source.mConditionTargets[0] ? source.mConditionTargets[0]->ToPlayer() : nullptr;
+        auto* garrison = player ? player->GetGarrisonPtr() : nullptr;
+        return garrison && garrison->CanOfferGemBoutiqueOrder(condition->SourceEntry);
+    }
+};
+
+class player_draenor_gem_boutique_crafting : public PlayerScript
+{
+public:
+    player_draenor_gem_boutique_crafting() : PlayerScript("player_draenor_gem_boutique_crafting") { }
+
+    void OnCreateItem(Player* player, Item* item, uint32 count) override
+    {
+        // This hook runs only after a spell has actually created and stored the item.
+        constexpr std::array<std::array<uint32, 3>, 4> recipes{{
+            {115993,37319,176806}, {115992,37320,176814}, {115803,37321,176815}, {115804,37323,176816}}};
+        for (auto const& recipe : recipes)
+            if (item->GetEntry() == recipe[0] && player->GetQuestStatus(recipe[1]) == QUEST_STATUS_INCOMPLETE)
+                for (uint32 produced = 0; produced < count; ++produced)
+                    player->CastSpell(player, recipe[2], true);
+    }
+};
+
 void AddSC_garrison_general()
 {
     new condition_draenor_inn_guest();
+    new condition_draenor_gem_boutique_order();
+    new player_draenor_gem_boutique_crafting();
     new spell_garrison_hearthstone();
     new spell_garrison_cache_loot();
     new spell_q34824();

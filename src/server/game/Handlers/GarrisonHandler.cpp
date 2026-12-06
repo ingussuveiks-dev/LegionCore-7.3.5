@@ -17,6 +17,7 @@
 
 #include "WorldSession.h"
 #include "Garrison.h"
+#include "DraenorGemBoutique.h"
 #include "GarrisonPackets.h"
 #include "NPCPackets.h"
 #include "GossipDef.h"
@@ -278,6 +279,9 @@ void WorldSession::HandleGarrisonSetFollowerInactive(WorldPackets::Garrison::Gar
                 if (follower->PacketInfo.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE)
                     return;
 
+                if (DraenorGemBoutique::IsWorkroom(follower->PacketInfo.CurrentBuildingID) &&
+                    garrison->RemoveGemBoutiqueFollower(packet.FollowerDBID) != GARRISON_SUCCESS)
+                    return;
                 follower->PacketInfo.FollowerStatus |= GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE;
 
                 WorldPackets::Garrison::GarrisonFollowerChangeStatus packetStatus;
@@ -316,11 +320,32 @@ void WorldSession::HandleGarrisonSetFollowerInactive(WorldPackets::Garrison::Gar
     }
 }
 
-void WorldSession::HandleGarrisonRemoveFollowerFromBuilding(WorldPackets::Garrison::GarrisonRemoveFollowerFromBuilding& /*packet*/)
-{ }
+void WorldSession::HandleGarrisonRemoveFollowerFromBuilding(WorldPackets::Garrison::GarrisonRemoveFollowerFromBuilding& packet)
+{
+    if (!_player->GetNPCIfCanInteractWith(packet.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG2_GARRISON_ARCHITECT))
+        return;
+    if (auto* garrison = _player->GetGarrison())
+    {
+        WorldPackets::Garrison::GarrisonRemoveFollowerFromBuildingResult response;
+        response.FollowerDBID = packet.FollowerDBID;
+        response.Result = garrison->RemoveGemBoutiqueFollower(packet.FollowerDBID);
+        SendPacket(response.Write());
+    }
+}
 
-void WorldSession::HandleGarrisonAssignFollowerToBuilding(WorldPackets::Garrison::GarrisonAssignFollowerToBuilding& /*packet*/)
-{ }
+void WorldSession::HandleGarrisonAssignFollowerToBuilding(WorldPackets::Garrison::GarrisonAssignFollowerToBuilding& packet)
+{
+    if (!_player->GetNPCIfCanInteractWith(packet.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG2_GARRISON_ARCHITECT))
+        return;
+    if (auto* garrison = _player->GetGarrison())
+    {
+        WorldPackets::Garrison::GarrisonAssignFollowerToBuildingResult response;
+        response.FollowerDBID = packet.FollowerDBID;
+        response.PlotInstanceID = packet.PlotInstanceID;
+        response.Result = garrison->AssignGemBoutiqueFollower(packet.FollowerDBID, packet.PlotInstanceID);
+        SendPacket(response.Write());
+    }
+}
 
 void WorldSession::HandleGarrisonGenerateRecruits(WorldPackets::Garrison::GarrisonGenerateRecruits& /*packet*/)
 { }

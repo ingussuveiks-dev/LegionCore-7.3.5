@@ -16,6 +16,7 @@
  */
 
 #include "Garrison.h"
+#include "DraenorGemBoutique.h"
 #include "DraenorInnGuests.h"
 #include "Creature.h"
 #include "GameObject.h"
@@ -952,6 +953,120 @@ uint32 Garrison::GetDailyInnGuest()
     return reset > 0 ? DraenorInn::Guests[(reset / DAY) % DraenorInn::Guests.size()].Entry : 0;
 }
 
+bool Garrison::IsInOwnGarrison() const
+{
+    return _owner->IsInWorld() && _owner->GetMap()->IsGarrison() &&
+        _owner->GetInstanceId() == _owner->GetGUIDLow();
+}
+
+Follower const* Garrison::FindGemBoutiqueFollower() const
+{
+    for (auto const& [id, follower] : _followers[GARRISON_TYPE_GARRISON])
+    {
+        auto const& info = follower.PacketInfo;
+        if (DraenorGemBoutique::IsWorkroom(info.CurrentBuildingID) && !info.CurrentMissionID &&
+            !(info.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE) &&
+            std::find(info.AbilityID.begin(), info.AbilityID.end(), DraenorGemBoutique::Trait) != info.AbilityID.end())
+            return &follower;
+    }
+    return nullptr;
+}
+
+GarrisonError Garrison::AssignGemBoutiqueFollower(uint64 dbId, uint32 plotId)
+{
+    if (!IsInOwnGarrison())
+        return GARRISON_ERROR_NO_GARRISON;
+    auto* plot = GetPlot(plotId);
+    if (!plot || !plot->HasActiveGemBoutique())
+        return GARRISON_ERROR_INVALID_PLOT_BUILDING;
+
+    auto& followers = _followers[GARRISON_TYPE_GARRISON];
+    auto itr = followers.find(dbId);
+    if (itr == followers.end())
+        return GARRISON_ERROR_INVALID_FOLLOWER;
+    auto& follower = itr->second;
+    auto& info = follower.PacketInfo;
+    if (info.CurrentMissionID)
+        return GARRISON_ERROR_FOLLOWER_ALREADY_ON_MISSION;
+    if (info.CurrentBuildingID || FindGemBoutiqueFollower())
+        return GARRISON_ERROR_FOLLOWER_IN_BUILDING;
+    if (info.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE)
+        return GARRISON_ERROR_FOLLOWER_INACTIVE;
+    if (std::find(info.AbilityID.begin(), info.AbilityID.end(), DraenorGemBoutique::Trait) == info.AbilityID.end())
+        return GARRISON_ERROR_FOLLOWER_INVALID_FOR_BUILDING;
+
+    info.CurrentBuildingID = plot->BuildingInfo.PacketInfo->GarrBuildingID;
+    follower.DbState = DB_STATE_CHANGED;
+    RefreshGemBoutique();
+    return GARRISON_SUCCESS;
+}
+
+GarrisonError Garrison::RemoveGemBoutiqueFollower(uint64 dbId)
+{
+    if (!IsInOwnGarrison())
+        return GARRISON_ERROR_NO_GARRISON;
+    auto& followers = _followers[GARRISON_TYPE_GARRISON];
+    auto itr = followers.find(dbId);
+    if (itr == followers.end())
+        return GARRISON_ERROR_INVALID_FOLLOWER;
+    auto& follower = itr->second;
+    if (!DraenorGemBoutique::IsWorkroom(follower.PacketInfo.CurrentBuildingID))
+        return GARRISON_ERROR_NO_BUILDING;
+    follower.PacketInfo.CurrentBuildingID = 0;
+    follower.DbState = DB_STATE_CHANGED;
+    RefreshGemBoutique();
+    return GARRISON_SUCCESS;
+}
+
+bool Garrison::CanOfferGemBoutiqueOrder(uint32 quest) const
+{
+    auto const reset = sWorld->GetNextDailyQuestsResetTime();
+    if (!IsInOwnGarrison() || reset <= 0 || !FindGemBoutiqueFollower() ||
+        DraenorGemBoutique::Orders[(reset / DAY) % DraenorGemBoutique::Orders.size()] != quest)
+        return false;
+
+    for (auto order : DraenorGemBoutique::Orders)
+        if (_owner->GetQuestStatus(order) != QUEST_STATUS_NONE || _owner->IsQuestDailyRewarded(order))
+            return false;
+
+    for (auto const& [id, plot] : _plots)
+        if (plot.HasActiveGemBoutique())
+            return true;
+    return false;
+}
+
+void Garrison::RefreshGemBoutique()
+{
+    auto* plot = GetPlotWithBuildingType(GARR_BTYPE_GEM);
+    if (!plot)
+    {
+        // A replaced building must not leave the follower unavailable for missions.
+        for (auto& [id, follower] : _followers[GARRISON_TYPE_GARRISON])
+            if (DraenorGemBoutique::IsWorkroom(follower.PacketInfo.CurrentBuildingID))
+            {
+                follower.PacketInfo.CurrentBuildingID = 0;
+                follower.DbState = DB_STATE_CHANGED;
+            }
+        return;
+    }
+
+    if (!plot->HasActiveGemBoutique())
+        return;
+    auto const* assigned = FindGemBoutiqueFollower();
+    if (assigned && assigned->PacketInfo.CurrentBuildingID != plot->BuildingInfo.PacketInfo->GarrBuildingID)
+    {
+        auto& follower = _followers[GARRISON_TYPE_GARRISON].at(assigned->PacketInfo.DbID);
+        follower.PacketInfo.CurrentBuildingID = plot->BuildingInfo.PacketInfo->GarrBuildingID;
+        follower.DbState = DB_STATE_CHANGED;
+    }
+    bool wanted = assigned != nullptr;
+    for (auto order : DraenorGemBoutique::Orders)
+        wanted = wanted || _owner->GetQuestStatus(order) == QUEST_STATUS_COMPLETE ||
+            _owner->GetQuestStatus(order) == QUEST_STATUS_INCOMPLETE;
+    plot->RefreshGemBoutiqueWorker(*_owner, GetFaction() == GARRISON_FACTION_INDEX_ALLIANCE ?
+        DraenorGemBoutique::AllianceWorker : DraenorGemBoutique::HordeWorker, wanted);
+}
+
 DraenorInn::Guest const* DraenorInn::ForChest(GameObject const& chest)
 {
     if (chest.GetGoType() != GAMEOBJECT_TYPE_CHEST)
@@ -982,8 +1097,9 @@ void Garrison::Update(uint32 diff)
 
     updateTimer.Reset();
 
-    bool const inOwnGarrison = _owner->IsInWorld() && _owner->GetMap()->IsGarrison() &&
-        _owner->GetInstanceId() == _owner->GetGUIDLow();
+    bool const inOwnGarrison = IsInOwnGarrison();
+    if (inOwnGarrison)
+        RefreshGemBoutique();
     uint32 const dailyGuest = inOwnGarrison ? GetDailyInnGuest() : 0;
     for (std::pair<const uint32, Plot>& plot : _plots)
     {

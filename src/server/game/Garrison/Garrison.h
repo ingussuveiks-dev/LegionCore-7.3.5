@@ -257,6 +257,9 @@ public:
     Follower const* GetFollower(uint64 dbId) const;
     Follower* GetFollower(uint64 dbId);
     Follower* GetFollowerByID(uint32 entry);
+    GarrisonError AssignGemBoutiqueFollower(uint64 dbId, uint32 plotId);
+    GarrisonError RemoveGemBoutiqueFollower(uint64 dbId);
+    bool CanOfferGemBoutiqueOrder(uint32 quest) const;
     void ReTrainFollower(SpellInfo const* spellInfo, uint32 followerID);
     void ChangeFollowerVitality(SpellInfo const* spellInfo, uint32 followerID);
     uint16 GetMaxFolowerLvl(uint8 i);
@@ -330,6 +333,9 @@ public:
     void DecrementTroopCount(uint32 id) { --_troopCount[id]; }
     std::unordered_map<uint64 /*dbId*/, Follower>& GetFollowers(uint32 garrTypeID) { return _followers[garrTypeID]; }
 protected:
+    bool IsInOwnGarrison() const;
+    Follower const* FindGemBoutiqueFollower() const;
+    void RefreshGemBoutique();
     Map* FindMap() const;
     void InitializePlots(uint8 type);
     GarrisonError CheckBuildingPlacement(uint32 garrPlotInstanceId, uint32 garrBuildingId, bool byQuest = false) const;

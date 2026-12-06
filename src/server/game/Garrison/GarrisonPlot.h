@@ -22,6 +22,8 @@ struct Plot
     void DeleteGameObject(Map* map);
     bool HasActiveInn() const;
     void RefreshInnGuests(Player& owner, uint32 dailyGuest);
+    bool HasActiveGemBoutique() const;
+    void RefreshGemBoutiqueWorker(Player& owner, uint32 entry, bool wanted);
     void ClearBuildingInfo(Player* owner);
     void SetBuildingInfo(WorldPackets::Garrison::GarrisonBuildingInfo const& buildingInfo, Player* owner);
 
