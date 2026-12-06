@@ -35,6 +35,15 @@ MANUAL_SCENARIO_REWARDS = {824, 826, 962}
 TEEMING_CRITERIA_TREES = {47415, 50599, 51246, 51710, 51880, 52278, 52327, 52427, 52471,
                          57810, 57866, 58715, 60933}
 UNAVAILABLE_LFG_DUNGEONS = {540, 541, 645, 697, 699}
+PVP_MATCH_REWARD_TYPES = range(9)
+# Confirmed retired routes in Blizzard's 6.0.2 and Legion pre-expansion notes.
+RETIRED_QUESTS = (
+    (85, "Pandaria Challenge Mode season", {31519, 31520, 31522, 31523, 31524, 31525, 31526, 31527, 31528,
+                                            31998, 32000, 32001, 32002, 32003, 32004, 32005, 32006, 32007}),
+    (85, "Draenor Challenge Mode season", {37260, 37261, 37262, 37264, 37265, 37266,
+                                           37272, 37273, 37274, 37275, 37277, 37278, 37279}),
+    (83, "Pandaria legendary cloak", {31482, 32390, 32432, 32474, 32476, 32593, 32595, 32861, 33104}),
+)
 
 
 def number(row, key, default=0):
@@ -119,13 +128,46 @@ def lfg_reward_sources(rows, dungeon_entries, quests):
     return sources
 
 
+def pvp_reward_sources(rows, quests):
+    sources = defaultdict(list)
+    for row in rows:
+        reward_type, bracket = integers(row, "Type", "BracketLevel")
+        # Battleground::PlayerReward selects the appropriate side and outcome
+        # and grants the configured quest directly at an eligible bracket.
+        if reward_type not in PVP_MATCH_REWARD_TYPES:
+            continue
+        for result, alliance, horde in (("first_win", "QuestAFirst", "QuestHFirst"),
+                                       ("repeat_win", "QuestAWin", "QuestHWin"),
+                                       ("loss", "QuestAlose", "QuestHLose")):
+            for side, field in (("alliance", alliance), ("horde", horde)):
+                quest = number(row, field)
+                if quest in quests:
+                    sources[quest].append({"type": reward_type, "minimum_bracket": bracket,
+                                           "side": side, "result": result})
+    return sources
+
+
 def classify_instance_rewards(record):
     if (record["disabled"] or record["offer_reference"] or record["objectives"]
-            or not (record.get("scenario_rewards") or record.get("lfg_rewards"))
+            or not any(record.get(field) for field in ("scenario_rewards", "lfg_rewards", "pvp_match_rewards"))
             or any(kind.endswith("_end") for kind, _ in record["relations"])):
         return
     # RewardQuest is called directly. This evidence does not seed a chain of offers.
     record["direct_instance_reward"] = True
+    clear_untraced_routes(record)
+
+
+def classify_retired_route(record):
+    if record["disabled"] or record["offer_reference"] or record.get("direct_instance_reward"):
+        return
+    for quest_info, content, quests in RETIRED_QUESTS:
+        if record["quest_info"] == quest_info and record["id"] in quests:
+            record["retired_route"] = content
+            clear_untraced_routes(record)
+            break
+
+
+def clear_untraced_routes(record):
     record["findings"] = [finding for finding in record["findings"]
                           if finding not in ("quest_start_route_untraced", "quest_turn_in_route_untraced")]
 
@@ -356,6 +398,7 @@ class Audit:
                 "hotfix_lfg_dungeons", lambda r: integers(r, "TypeID", "MinLevel", "MaxLevel"),
                 layout=0xF02081A0)
             self.lfg_rewards = lfg_reward_sources(e.optional_rows("lfg_dungeon_rewards"), dungeon_entries, self.quests)
+        self.pvp_match_rewards = pvp_reward_sources(e.optional_rows("pvp_match_rewards"), self.quests)
         self.areas = e.native_rows("AreaTable", lambda t, i: "", "hotfix_area", lambda r: r["AreaName"])
         self.area_triggers = e.native_rows("AreaTrigger", lambda t, i: True, index=14)
         self.quest_poi = group(e.rows("quest_poi"), lambda r: number(r, "QuestID"))
@@ -783,6 +826,8 @@ class Audit:
             result["scenario_rewards"] = scenario_rewards
         if lfg_rewards := self.lfg_rewards.get(quest):
             result["lfg_rewards"] = lfg_rewards
+        if pvp_rewards := self.pvp_match_rewards.get(quest):
+            result["pvp_match_rewards"] = pvp_rewards
         if tracking_kills := self.tracking_kills.get(quest):
             result["vignette_tracking_kills"] = tracking_kills
         rotation = self.rotation_start(quest, row)
@@ -912,6 +957,7 @@ def main():
     trace_self_turnin_offers(all_records, audit.quests)
     for record in all_records:
         classify_instance_rewards(record)
+        classify_retired_route(record)
     records = []
     without_offer = []
     excluded_scope = Counter()

@@ -65,6 +65,7 @@ $world = [ordered]@{
     world_quest_rotation_templates = 'SELECT QuestInfoID,ZoneID,PrimaryID,`Min`,`Max` FROM world_quest_template ORDER BY QuestInfoID,ZoneID'
     world_quest_faction_analogs = 'SELECT alliance_quest,horde_quest FROM world_quest_faction_analogs ORDER BY alliance_quest'
     lfg_dungeon_rewards = 'SELECT dungeonId,maxLevel,firstQuestId,otherQuestId,bonusQuestId,EncounterMask FROM lfg_dungeon_rewards ORDER BY dungeonId,maxLevel'
+    pvp_match_rewards = 'SELECT Type,BracketLevel,QuestAFirst,QuestAWin,QuestAlose,QuestHFirst,QuestHWin,QuestHLose FROM pvp_reward ORDER BY Type'
     objectives = 'SELECT * FROM quest_objectives ORDER BY QuestID,ID'
     disabled = 'SELECT entry,comment FROM disables WHERE sourceType=1 ORDER BY entry'
     relations = "SELECT 'npc_start' AS kind,id,quest FROM creature_queststarter UNION ALL SELECT 'npc_end',id,quest FROM creature_questender UNION ALL SELECT 'go_start',id,quest FROM gameobject_queststarter UNION ALL SELECT 'go_end',id,quest FROM gameobject_questender UNION ALL SELECT 'area_start',id,quest FROM area_queststart UNION ALL SELECT 'event_npc_start',id,quest FROM game_event_creature_quest UNION ALL SELECT 'event_go_start',id,quest FROM game_event_gameobject_quest ORDER BY quest,kind,id"
