@@ -2,6 +2,7 @@
 #include "HarbaronFragmentNative.cpp"
 #include "DisableMgr.h"
 #include "GameObjectPackets.h"
+#include "PathGenerator.h"
 #include "SmartScriptMgr.h"
 #include "SpellPackets.h"
 #include "WaypointManager.h"
@@ -56,6 +57,8 @@ constexpr ObjectGuid::LowType ZagmotharSpawn = 25300500, CoveSpawn = 25300600, F
 constexpr ObjectGuid::LowType CoveCaptives = 25300616;
 constexpr ObjectGuid::LowType FirstBattleMap = 25300730;
 constexpr uint32 Stormheim = 7541, Highmountain = 7503;
+constexpr uint32 Larthogg = 46187, LarthoggEntry = 117962;
+constexpr ObjectGuid::LowType LarthoggSpawn = 25300501;
 
 class AssaultPlayer : public DungeonPlayer
 {
@@ -94,35 +97,35 @@ void LoadAssaults(bool baseline, uint32 eliteZone)
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest LIKE assault_rotation_seed");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute(eliteZone ?
-        "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(373504,11298958,11298964)" :
+        "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(373504,11298958,11298964,25300501)" :
         "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=25300500 OR guid BETWEEN 25300600 AND 25300624 OR guid BETWEEN 25300700 AND 25300722");
     WorldDatabase.DirectExecute(eliteZone == Highmountain ?
-        "CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid=373504" :
+        "CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid IN(373504,25300501)" :
         "CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid=25300500");
     WorldDatabase.DirectExecute(eliteZone == Highmountain ?
-        "CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id=3735040" :
+        "CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id IN(3735040,25300501)" :
         "CREATE TEMPORARY TABLE waypoint_data AS SELECT * FROM legion_world.waypoint_data WHERE id=25300500");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid BETWEEN 25300600 AND 25300602 OR guid BETWEEN 25300730 AND 25300732");
     if (std::getenv("LEGION_ASSAULT_FARONDALE_MAP_BASELINE"))
         WorldDatabase.DirectExecute("DELETE FROM gameobject WHERE guid BETWEEN 25300730 AND 25300732");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=115969");
     WorldDatabase.DirectExecute(eliteZone == Highmountain ?
-        "CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(117047,-373504)" :
+        "CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(117047,117962,-373504)" :
         "CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(115969,117964)");
     WorldDatabase.DirectExecute(eliteZone ?
-        "CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update WHERE QuestID IN(45839,45840,46006,46017,46279)" :
+        "CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update WHERE QuestID IN(45839,45840,46006,46017,46187,46279)" :
         "CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update WHERE QuestID IN(45058,45927,46262)");
     WorldDatabase.DirectExecute(eliteZone ?
-        "CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7541 AND entry IN(160,162)) OR (zoneId=7503 AND entry IN(120,122))" :
+        "CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE (zoneId=7541 AND entry IN(160,162)) OR (zoneId=7503 AND entry IN(120,122,1702))" :
         "CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId IN(7334,7503,7558) AND entry=1701");
     WorldDatabase.DirectExecute(eliteZone ?
-        "CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND ((SourceGroup=7541 AND SourceEntry IN(160,162)) OR (SourceGroup=7503 AND SourceEntry IN(120,122)))) OR (SourceTypeOrReferenceId=22 AND SourceEntry=117047)" :
+        "CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND ((SourceGroup=7541 AND SourceEntry IN(160,162)) OR (SourceGroup=7503 AND SourceEntry IN(120,122,1702)))) OR (SourceTypeOrReferenceId=22 AND SourceEntry=117047)" :
         "CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup IN(7334,7503,7558) AND SourceEntry=1701) OR (SourceTypeOrReferenceId=18 AND SourceGroup=115969)");
     if (eliteZone)
     {
         WorldDatabase.DirectExecute(eliteZone == Stormheim ? "DELETE FROM world_quest_update WHERE QuestID=45840" :
             "DELETE FROM world_quest_update WHERE QuestID=45839");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(117047,117065,118013)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(117047,117065,117962,118013)");
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -202,6 +205,43 @@ void Kill(Player& beneficiary, Unit& attacker, Creature& enemy)
 }
 
 struct Elite { uint32 Quest, Creature, Area, Phase, State; ObjectGuid::LowType Spawn; };
+
+void CheckLarthoggPatrol(bool baseline)
+{
+    auto const* quest = sQuestDataStore->GetQuestTemplate(Larthogg);
+    Require(quest && quest->GetObjectives().size() == 1 && quest->GetObjectives().front().ObjectID == int32(LarthoggEntry) &&
+        sSpellMgr->GetSpellInfo(238586), "Larthogg's quest objective or Hateful Smash is missing");
+    if (baseline)
+    {
+        auto const* schedule = (sQuestDataStore->*Access(AssaultScheduleTag{}))(Larthogg, quest->QuestInfoID, 13003);
+        Require(!schedule && !sObjectMgr->GetCreatureData(LarthoggSpawn), "The missing Larthogg rotation and patrol were not reproduced");
+        std::cout << "EXPECTED COUNTERFACTUAL: Larthogg has an objective without a rotation or patrol\n";
+        return;
+    }
+
+    Map map(Legion, Larthogg, 0, DIFFICULTY_NONE);
+    auto& enemy = LoadEnemy(map, LarthoggSpawn);
+    auto const* waypoints = sWaypointMgr->GetPath(LarthoggSpawn);
+    Require(enemy.GetWaypointPath() == LarthoggSpawn && waypoints && waypoints->size() == 5 &&
+        enemy.GetCreatureTemplate()->Classification == CREATURE_CLASSIFICATION_ELITE && enemy.getFaction() == 90 && enemy.GetMaxHealth() > 0,
+        "Larthogg lost his hostile elite template or patrol");
+
+    for (size_t index = 0; index < waypoints->size(); ++index)
+    {
+        auto const& start = (*waypoints)[index];
+        auto const& end = (*waypoints)[(index + 1) % waypoints->size()];
+        uint32 zone = 0, area = 0;
+        map.GetZoneAndAreaId(zone, area, start.x, start.y, start.z + 0.2f);
+        auto const ground = map.GetHeight(start.x, start.y, start.z + 1.0f, true, 4.f);
+        Require(zone == Highmountain && area == 7987 && std::abs(ground - start.z) < 0.5f,
+            "Larthogg's patrol leaves the Burial Ground surface");
+        enemy.Relocate(start.x, start.y, start.z);
+        PathGenerator path(&enemy);
+        Require(path.CalculatePath(end.x, end.y, end.z) && path.GetPathType() == PATHFIND_NORMAL,
+            "Larthogg's patrol crosses an impassable segment");
+    }
+    std::cout << "PASS Larthogg's five patrol segments follow the Burial Ground ground and navigation mesh\n";
+}
 
 void CheckAssaultElites(bool baseline, uint32 zone, uint32 wrapperQuest, uint32 assaultState, std::initializer_list<Elite> elites)
 {
@@ -567,8 +607,18 @@ int main(int argc, char** argv)
             CheckAssaultElites(std::getenv("LEGION_ASSAULT_STORMHEIM_BASELINE") != nullptr, Stormheim, 45839, 13005,
                 {{46006,117065,8375,7502,13074,11298958}, {46017,118013,7541,7504,13083,11298964}});
         else if (eliteZone == Highmountain)
-            CheckAssaultElites(std::getenv("LEGION_ASSAULT_HIGHMOUNTAIN_BASELINE") != nullptr, Highmountain, 45840, 13003,
-                {{46279,117047,7800,7468,13227,373504}});
+        {
+            if (std::getenv("LEGION_ASSAULT_HIGHMOUNTAIN_BASELINE"))
+                CheckAssaultElites(true, Highmountain, 45840, 13003, {{46279,117047,7800,7468,13227,373504}});
+            else
+            {
+                bool const missingLarthogg = std::getenv("LEGION_ASSAULT_LARTHOGG_BASELINE") != nullptr;
+                CheckLarthoggPatrol(missingLarthogg);
+                if (!missingLarthogg)
+                    CheckAssaultElites(false, Highmountain, 45840, 13003,
+                        {{46279,117047,7800,7468,13227,373504}, {Larthogg,LarthoggEntry,7987,7471,13099,LarthoggSpawn}});
+            }
+        }
         else if (std::getenv("LEGION_ASSAULT_FARONDALE_MAP_BASELINE"))
         {
             Require(sSpellMgr->GetSpellInfo(234183) && !sObjectMgr->GetGOData(FirstBattleMap),
