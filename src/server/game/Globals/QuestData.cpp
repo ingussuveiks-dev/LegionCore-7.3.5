@@ -2086,6 +2086,15 @@ void QuestDataStoreMgr::GenerateInvasionPointUpdate()
 
 void QuestDataStoreMgr::CalculateWorldQuestReward(WorldQuestTemplate const* qTemplate, WorldQuest* Wq)
 {
+    if (Wq->QuestID == QUEST_SLIPPERY_STORMRAYS)
+    {
+        auto& reward = Wq->ItemList[CLASS_NONE];
+        reward.ItemIDA = reward.ItemIDH = ITEM_STORMRAY;
+        reward.ItemCount = urand(4, 6) * 5;
+        Wq->typeReward = WORLD_QUEST_TYPE_REWARD_RESOURCE;
+        return;
+    }
+
     std::set<uint8> classListH = { CLASS_WARRIOR, CLASS_PALADIN, CLASS_HUNTER, CLASS_ROGUE, CLASS_PRIEST, CLASS_DEATH_KNIGHT, CLASS_SHAMAN, CLASS_MAGE, CLASS_WARLOCK, CLASS_MONK, CLASS_DRUID, CLASS_DEMON_HUNTER };
     std::set<uint8> classListA = { CLASS_WARRIOR, CLASS_PALADIN, CLASS_HUNTER, CLASS_ROGUE, CLASS_PRIEST, CLASS_DEATH_KNIGHT, CLASS_SHAMAN, CLASS_MAGE, CLASS_WARLOCK, CLASS_MONK, CLASS_DRUID, CLASS_DEMON_HUNTER };
 

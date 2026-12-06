@@ -19826,22 +19826,30 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
 
     uint32 quest_id = quest->GetQuestId();
 
-    uint32 garrisonStart = 0;
-    if (quest_id == QUEST_BREAK_THEIR_GARRISON)
+    uint32 rotationStart = 0;
+    if (UsesWorldQuestRotationReceipt(quest_id))
     {
         WorldQuest const* active = sQuestDataStore->GetWorldQuest(quest);
         if (!active || active->ResetTime <= GameTime::GetGameTime())
             return;
 
-        garrisonStart = active->StartTime;
-        if (QuestStatusData const* previous = getQuestStatus(quest_id))
-            if (previous->SavedScriptData != garrisonStart)
+        rotationStart = active->StartTime;
+        QuestStatusData const* previous = getQuestStatus(quest_id);
+        if (!previous || previous->SavedScriptData != rotationStart)
+        {
+            if (previous)
                 RemoveActiveQuest(quest_id);
+            if (quest_id == QUEST_SLIPPERY_STORMRAYS)
+            {
+                DestroyItemCount(ITEM_BOOM_BAIT, GetItemCount(ITEM_BOOM_BAIT), true);
+                DestroyItemCount(ITEM_STUNNED_STORMRAY, GetItemCount(ITEM_STUNNED_STORMRAY), true);
+            }
+        }
     }
 
     // if not exist then created with set uState == NEW and rewarded=false
     QuestStatusData& status_q = m_QuestStatus[quest_id];
-    status_q.SavedScriptData = garrisonStart;
+    status_q.SavedScriptData = rotationStart;
     status_q.ScriptLifetime.reset();
     CancelQuestObjects(quest_id);
     (*m_QuestStatusVector)[quest_id] = &status_q;
@@ -20182,7 +20190,7 @@ bool Player::CanRewardWorldQuest(Quest const* quest) const
     if (!active || !active->worldQuest || active->ResetTime <= GameTime::GetGameTime() || WorldQuestCompleted(questId))
         return false;
 
-    if (questId == QUEST_BREAK_THEIR_GARRISON)
+    if (UsesWorldQuestRotationReceipt(questId))
     {
         auto progress = m_QuestStatus.find(questId);
         return progress != m_QuestStatus.end() && progress->second.SavedScriptData == active->StartTime &&
@@ -25675,24 +25683,25 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
                     continue;
 
                 time_t quest_time = time_t(fields[2].GetUInt32());
-                uint32 garrisonStart = 0;
-                if (quest_id == QUEST_BREAK_THEIR_GARRISON)
+                uint32 rotationStart = 0;
+                if (UsesWorldQuestRotationReceipt(quest_id))
                 {
                     WorldQuest const* active = sQuestDataStore->GetWorldQuest(quest);
-                    // Older rows stored their last save time. Accept those only
-                    // if they were saved during this same live rotation.
+                    // Early Garrison rows can contain the time of the save.
+                    bool const currentGarrisonSave = active && quest_id == QUEST_BREAK_THEIR_GARRISON &&
+                        quest_time >= active->StartTime && quest_time < active->ResetTime;
                     if (!active || active->ResetTime <= GameTime::GetGameTime() ||
-                        quest_time < active->StartTime || quest_time >= active->ResetTime)
+                        (quest_time != active->StartTime && !currentGarrisonSave))
                     {
                         m_QuestStatusSave[quest_id] = QUEST_DELETE_SAVE_TYPE;
                         continue;
                     }
-                    garrisonStart = active->StartTime;
+                    rotationStart = active->StartTime;
                 }
 
                 // find or create
                 QuestStatusData& q_status = m_QuestStatus[quest_id];
-                q_status.SavedScriptData = garrisonStart;
+                q_status.SavedScriptData = rotationStart;
                 (*m_QuestStatusVector)[quest_id] = &q_status;
 
                 uint8 qstatus = fields[1].GetUInt8();
@@ -27812,9 +27821,9 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 stmt->setUInt64(index++, guid);
                 stmt->setUInt32(index++, saveItr->first);
                 stmt->setUInt8(index++, uint8(status->Status));
-                // Persist the Garrison rotation's start in the existing timer
+                // Persist the rotation's start in the existing timer
                 // column so an old attempt cannot be restored into a new one.
-                stmt->setUInt32(index++, saveItr->first == QUEST_BREAK_THEIR_GARRISON ? status->SavedScriptData :
+                stmt->setUInt32(index++, UsesWorldQuestRotationReceipt(saveItr->first) ? status->SavedScriptData :
                     uint32(status->Timer / IN_MILLISECONDS + GameTime::GetGameTime()));
                 stmt->setUInt32(index, GetSession()->GetAccountId());
                 trans->Append(stmt);
@@ -33768,13 +33777,13 @@ void Player::UpdateWorldQuestAreaTasks(uint32 newAreaId, uint32 oldAreaId)
     {
         for (Quest const* quest : *qInfo)
         {
-            if (quest->GetQuestId() == QUEST_BREAK_THEIR_GARRISON &&
-                getQuestStatus(QUEST_BREAK_THEIR_GARRISON) && !CanRewardWorldQuest(quest))
+            uint32 const questId = quest->GetQuestId();
+            if (UsesWorldQuestRotationReceipt(questId) && getQuestStatus(questId) && !CanRewardWorldQuest(quest))
             {
-                uint16 const slot = FindQuestSlot(QUEST_BREAK_THEIR_GARRISON);
+                uint16 const slot = FindQuestSlot(questId);
                 if (slot < MAX_QUEST_LOG_SIZE)
                     SetQuestSlot(slot, 0);
-                RemoveActiveQuest(QUEST_BREAK_THEIR_GARRISON);
+                RemoveActiveQuest(questId);
             }
 
             // TC_LOG_DEBUG("worldquest", "UpdateAreaQuestTasks GetQuestId %u", quest->GetQuestId());

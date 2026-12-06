@@ -9,6 +9,7 @@ void AddSC_eye_of_azshara_quests();
 void AddSC_broken_shore();
 void AddSC_highmountain();
 void AddSC_stormheim();
+void AddSC_stormheim_slippery_stormrays();
 void AddSC_stormheim_intro();
 void AddSC_ritual_ruination();
 void AddSC_dreadscar_followup();
@@ -279,6 +280,7 @@ void AddLegionScripts()
     AddSC_broken_shore();
     AddSC_highmountain();
     AddSC_stormheim();
+    AddSC_stormheim_slippery_stormrays();
     AddSC_stormheim_intro();
     AddSC_ritual_ruination();
     AddSC_dreadscar_followup();

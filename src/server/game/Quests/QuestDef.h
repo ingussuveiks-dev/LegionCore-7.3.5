@@ -562,6 +562,15 @@ class TC_GAME_API Quest
 typedef std::map<int32/*idx*/, int32/*data*/> QuestStatusDatas;
 
 constexpr uint32 QUEST_BREAK_THEIR_GARRISON = 46073;
+constexpr uint32 QUEST_SLIPPERY_STORMRAYS = 41278;
+constexpr uint32 ITEM_BOOM_BAIT = 135496;
+constexpr uint32 ITEM_STUNNED_STORMRAY = 135489;
+constexpr uint32 ITEM_STORMRAY = 124110;
+
+constexpr bool UsesWorldQuestRotationReceipt(uint32 questId)
+{
+    return questId == QUEST_BREAK_THEIR_GARRISON || questId == QUEST_SLIPPERY_STORMRAYS;
+}
 
 struct QuestStatusData
 {
