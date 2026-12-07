@@ -19,7 +19,7 @@ template struct FixtureAccess<MiningGenerateTag, &QuestDataStoreMgr::GenerateWor
 
 namespace
 {
-constexpr uint32 MapId = 1220, Highmountain = 7503, Azsuna = 7334, Unlock = 41694, MiningSpell = 195122;
+constexpr uint32 MapId = 1220, Highmountain = 7503, Azsuna = 7334, Valsharah = 7558, Unlock = 41694, MiningSpell = 195122;
 struct DepositRoute
 {
     uint32 Quest, Deposit, Ore;
@@ -58,6 +58,14 @@ DepositRoute const AzsunaDeposits[] = {
         7348, {-632.f, 6623.f, -8.03514f}, 103565, false, Azsuna},
     {41438, 247911, 141238, {7344}, 6351, 1718, 11111, 25310286, 25310295,
         7348, {-632.f, 6623.f, -8.03514f}, 103565, true, Azsuna}
+};
+DepositRoute const ValsharahDeposits[] = {
+    {41439, 247912, 141233, {7666}, 6357, 1719, 11112, 25310296, 25310305,
+        7558, {3230.97f, 5842.63f, 286.539f}, 103565, true, Valsharah},
+    {41440, 247913, 141234, {7642}, 6358, 1720, 11113, 25310306, 25310315,
+        7558, {2584.53f, 7341.47f, 52.0297f}, 103565, true, Valsharah},
+    {41441, 247914, 141236, {7780}, 6359, 1721, 11114, 25310316, 25310325,
+        7642, {2948.15f, 7672.09f, 2.06075f}, 103565, true, Valsharah}
 };
 
 void ShadowWorldTable(std::string const& table, std::string const& filter)
@@ -251,9 +259,9 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
             map.GetZoneAndAreaId(zone, area, position->posX, position->posY, position->posZ);
             Require(zone == route.Zone && std::find(route.Areas.begin(), route.Areas.end(), area) != route.Areas.end(),
                 "The deposit is outside the native collection area");
-            if (route.Zone == Azsuna)
+            if (route.Zone == Azsuna || route.Zone == Valsharah)
                 Require(std::abs(map.GetHeight(position->posX, position->posY, position->posZ + 0.25f, true, 4.f) -
-                    position->posZ) < 0.22f, "The Azsuna deposit is off its native floor");
+                    position->posZ) < 0.22f, "The deposit is off its native floor");
             auto* node = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, route.Deposit, guid));
             Require(node && player.InSamePhase(node), "The miner cannot see an active deposit");
             float const playerZ = position->posZ + (underwater ? 0.8f : 0.f);
@@ -312,6 +320,8 @@ void CheckLeystoneDeposits()
     std::vector<DepositRoute const*> routes{route};
     if (sConfigMgr->GetBoolDefault("LegionMining.AzsunaDeposits", false))
         routes = {&AzsunaDeposits[0], &AzsunaDeposits[1], &AzsunaDeposits[2], &AzsunaDeposits[3]};
+    else if (sConfigMgr->GetBoolDefault("LegionMining.ValsharahDeposits", false))
+        routes = {&ValsharahDeposits[0], &ValsharahDeposits[1], &ValsharahDeposits[2]};
     else if (outcrops)
         routes.push_back(&Outcrops[1]);
     LoadMiningInputs(routes, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
