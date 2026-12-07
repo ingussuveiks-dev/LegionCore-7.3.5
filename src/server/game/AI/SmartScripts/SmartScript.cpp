@@ -37,6 +37,7 @@
 #include "ObjectVisitors.hpp"
 #include "QuestData.h"
 #include "QuestItemObjectUse.h"
+#include "RavenskarArrival.h"
 #include "ScenarioMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -1136,6 +1137,18 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_INVOKER_CAST:
         {
+            if (me && me->GetMapId() == RavenskarArrival::MapId && me->GetEntry() == RavenskarArrival::Sekara &&
+                me->GetDBTableGUIDLow() == RavenskarArrival::SekaraSpawn && e.GetEventType() == SMART_EVENT_OOC_LOS &&
+                e.event_id == 0 && e.GetTargetType() == SMART_TARGET_ACTION_INVOKER && e.action.cast.spell == RavenskarArrival::ArrivalSpell)
+            {
+                Player* player = unit ? unit->ToPlayer() : nullptr;
+                if (player && RavenskarArrival::CanStart(*player) &&
+                    !RavenskarArrival::FindActor(*player, RavenskarArrival::Vakora, RavenskarArrival::ArrivalSpell) &&
+                    !RavenskarArrival::FindActor(*player, RavenskarArrival::Krikka, RavenskarArrival::KrikkaSpell))
+                    player->CastSpell(player, RavenskarArrival::ArrivalSpell, true);
+                break;
+            }
+
             if (me && me->GetEntry() == 34503 && spell && spell->Id == 65580 &&
                 e.GetEventType() == SMART_EVENT_SPELLHIT && e.GetTargetType() == SMART_TARGET_ACTION_INVOKER &&
                 e.action.cast.spell == 65595)
@@ -3901,6 +3914,18 @@ ObjectList* SmartScript::GetTargets(SmartScriptHolder const& e, Unit* invoker /*
         case SMART_TARGET_CLOSEST_CREATURE:
         {
             float range = static_cast<float>(e.target.closest.dist ? e.target.closest.dist : 100);
+            if (me && me->GetMapId() == RavenskarArrival::MapId && me->GetEntry() == RavenskarArrival::Krikka &&
+                me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == RavenskarArrival::KrikkaSpell &&
+                e.entryOrGuid == RavenskarArrival::KrikkaDialogue && e.target.closest.entry == RavenskarArrival::Vakora)
+            {
+                if (TempSummon* krikka = me->ToTempSummon())
+                    if (Player* owner = ObjectAccessor::GetPlayer(*krikka, krikka->GetSummonerGUID()))
+                        if (TempSummon* vakora = RavenskarArrival::FindActor(*owner, RavenskarArrival::Vakora, RavenskarArrival::ArrivalSpell))
+                            if (krikka->IsWithinDistInMap(vakora, range))
+                                l->push_back(vakora);
+                break;
+            }
+
             Creature* target = nullptr;
             if (GetBaseObject() && GetBaseObject()->HasQuestObjectScope())
             {

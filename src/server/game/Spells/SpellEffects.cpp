@@ -108,6 +108,7 @@
 #include "SurrenderOrElse.h"
 #include "WaypointMovementGenerator.h"
 #include "WestfallVision.h"
+#include "RavenskarArrival.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include <G3D/Quat.h>
@@ -7555,6 +7556,41 @@ void Spell::EffectQuestComplete(SpellEffIndex effIndex)
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
         if (!quest)
             return;
+
+        if (m_spellInfo->Id == RavenskarArrival::ArrivalSpell && questId == RavenskarArrival::Marker)
+        {
+            if (player != m_caster || player->GetMapId() != RavenskarArrival::MapId || player->IsQuestRewarded(questId))
+                return;
+
+            bool const wordsReady = player->GetQuestStatus(RavenskarArrival::WordsOfTheRavenMother) == QUEST_STATUS_COMPLETE;
+            bool const bloodmaneReady = player->GetQuestStatus(RavenskarArrival::TheBloodmane) == QUEST_STATUS_COMPLETE;
+            // The native trigger casts Krikka's spell on a later unit update.
+            player->AddDelayedEvent(250, [player, wordsReady, bloodmaneReady, tracking = quest->HasFlag(QUEST_FLAGS_TRACKING)]
+            {
+                if (!player->IsInWorld() || player->GetMapId() != RavenskarArrival::MapId || player->IsQuestRewarded(RavenskarArrival::Marker))
+                    return;
+
+                auto stillReturning = [player](uint32 questId)
+                {
+                    return player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE || player->IsQuestRewarded(questId);
+                };
+                TempSummon* krikka = RavenskarArrival::FindActor(*player, RavenskarArrival::Krikka, RavenskarArrival::KrikkaSpell);
+                TempSummon* vakora = RavenskarArrival::FindActor(*player, RavenskarArrival::Vakora, RavenskarArrival::ArrivalSpell);
+                if (krikka && vakora && tracking && player->IsAlive() &&
+                    ((wordsReady && stillReturning(RavenskarArrival::WordsOfTheRavenMother)) ||
+                     (bloodmaneReady && stillReturning(RavenskarArrival::TheBloodmane))))
+                {
+                    player->SetRewardedQuest(RavenskarArrival::Marker);
+                    return;
+                }
+
+                if (krikka)
+                    krikka->UnSummon();
+                if (vakora)
+                    vakora->UnSummon();
+            });
+            return;
+        }
 
         if (m_spellInfo->Id == WestfallVision::Credit && questId == WestfallVision::Quest)
         {
