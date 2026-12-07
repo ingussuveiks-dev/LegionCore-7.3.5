@@ -13,15 +13,16 @@ enum {QUEST_STATUS_NONE,QUEST_STATUS_INCOMPLETE,QUEST_STATUS_COMPLETE,QUEST_STAT
 enum{QUEST_OBJECTIVE_FLAG_OPTIONAL=4,QUEST_OBJECTIVE_FLAG_HIDE_ITEM_GAINS=16,QUEST_OBJECTIVE_FLAG_PART_OF_PROGRESS_BAR=64,QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT=2};
 using SpellSchoolMask=int;struct AuraEffect{};
 struct QuestObjective{int8 StorageIndex;int ObjectID,Amount;uint32 Flags=0;};
-struct Quest{std::vector<QuestObjective> objectives{{0,97441,38,28},{1,99034,1},{2,97354,1,2},{3,99935,1,2},{4,99936,1,2},{5,97441,56,28},{6,97441,70,28}};auto const& GetObjectives()const{return objectives;}bool HasSpecialFlag(int flag)const{return flag==2;}} quest;
-struct QuestStore{Quest const* GetQuestTemplate(uint32 id){assert(id==40216);return &quest;}} store;auto sQuestDataStore=&store;
+struct Quest{std::vector<QuestObjective> objectives{{0,97441,38,28},{1,99034,1},{2,97354,1,2},{3,99935,1,2},{4,99936,1,2},{5,97441,56,28},{6,97441,70,28}};auto const& GetObjectives()const{return objectives;}bool HasSpecialFlag(int flag)const{return flag==2;}} fixtureQuest;
+struct QuestStore{Quest const* GetQuestTemplate(uint32 id){assert(id==40216);return &fixtureQuest;}} store;auto sQuestDataStore=&store;
+namespace AmaniCatacombs { constexpr uint32 Quest = 9193; }
 struct Player;
-struct Unit{int entry=0,map=1220;bool creature=true;float distance=0;ObjectGuid guid{1};Player* player=nullptr;bool pet=false,totem=false;Unit* owner=nullptr;
+struct Unit{int entry=0,map=1220;bool creature=true;float distance=0;ObjectGuid guid{1};Player* player=nullptr;bool pet=false,totem=false;Unit* controller=nullptr;
  int area=7732;int GetAreaId(){return area;}
  bool IsCreature(){return creature;}Player* ToPlayer(){return player;}int GetEntry(){return entry;}int GetMapId(){return map;}ObjectGuid GetGUID(){return guid;}
- Player* GetCharmerOrOwnerPlayerOrPlayerItself(){return player?player:owner?owner->ToPlayer():nullptr;}
+ Player* GetCharmerOrOwnerPlayerOrPlayerItself(){return player?player:controller?controller->ToPlayer():nullptr;}
  bool IsWithinDistInMap(Unit* v,float max){return map==v->map&&v->distance<=max;}
- bool isPet(){return pet;}bool isTotem(){return totem;}Unit* GetOwner(){return owner;}
+ bool isPet(){return pet;}bool isTotem(){return totem;}Unit* GetOwner(){return controller;}
  void ProcDamageAndSpell(Unit*,int,int,int,void*);
 };
 struct Creature:Unit{uint32 created=188720;uint32 GetUInt32Value(int){return created;}} companion;
@@ -29,13 +30,13 @@ struct Player:Unit{int status=QUEST_STATUS_INCOMPLETE,completed=0,packets=0,owne
  int summons=0;void CastSpell(Player*,int,bool){++summons;}
  Player(){player=this;creature=false;}
  int GetQuestStatus(uint32){return status;}bool HasAura(uint32){return status==QUEST_STATUS_INCOMPLETE||status==QUEST_STATUS_COMPLETE;}
- int GetQuestObjectiveData(uint32,int id){for(auto const& o:quest.objectives)if(o.ObjectID==id)return counters[o.StorageIndex];return 0;}
+ int GetQuestObjectiveData(uint32,int id){for(auto const& o:fixtureQuest.objectives)if(o.ObjectID==id)return counters[o.StorageIndex];return 0;}
  int GetQuestObjectiveData(Quest const*,int8 slot){return counters[slot];}
  void SetQuestObjectiveData(Quest const*,QuestObjective const* o,int count){counters[o->StorageIndex]=count;}
  void SendQuestUpdateAddCredit(Quest const*,ObjectGuid,QuestObjective const&,int){++packets;}
- void KilledMonsterCredit(int id){for(auto const& o:quest.objectives)if(o.ObjectID==id){assert(!counters[o.StorageIndex]);counters[o.StorageIndex]=1;return;}}
+ void KilledMonsterCredit(int id){for(auto const& o:fixtureQuest.objectives)if(o.ObjectID==id){assert(!counters[o.StorageIndex]);counters[o.StorageIndex]=1;return;}}
  bool HasQuestObjectiveComplete(Quest const*,QuestObjective const& o){return counters[o.StorageIndex]>=o.Amount;}
- bool CanCompleteQuest(uint32){auto qInfo=&quest;struct Status{int Status;}state{status};auto q_status=&state;
+ bool CanCompleteQuest(uint32 quest_id){auto qInfo=&fixtureQuest;struct Status{int Status;}state{status};auto q_status=&state;
 #include "EventGate.inc"
  return counters[1]&&counters[2]&&counters[3]&&counters[4];}
  void CompleteQuest(uint32){++completed;status=QUEST_STATUS_COMPLETE;}
@@ -49,9 +50,9 @@ struct Aura{Player* owner;std::set<ObjectGuid> credited;uint32 retry=2000;bool r
 #include "Proc.inc"
 #include "Update.inc"
 };
-struct SkillCast{Player* target;Unit* caster;SpellInfo info;bool prevented=false;
- SkillCast(Player* p,Unit* unit):target(p),caster(unit){}
- void PreventHitDefaultEffect(int){prevented=true;}Unit* GetHitUnit(){return target;}Unit* GetCaster(){return caster;}SpellInfo* GetSpellInfo(){return &info;}
+struct SkillCast{Player* target;Unit* actor;SpellInfo info;bool prevented=false;
+ SkillCast(Player* p,Unit* unit):target(p),actor(unit){}
+ void PreventHitDefaultEffect(int){prevented=true;}Unit* GetHitUnit(){return target;}Unit* GetCaster(){return actor;}SpellInfo* GetSpellInfo(){return &info;}
 #include "Credit.inc"
 };
 struct DamageInfo{DamageInfo(Unit*,Unit*,int,SpellInfo const*,int,int,int){}};
@@ -79,15 +80,15 @@ int main(){
  Player noTalk;noTalk.counters[1]=0;AddieHunting::Advance(&noTalk,999);assert(!noTalk.packets);
  for(int state:{QUEST_STATUS_NONE,QUEST_STATUS_COMPLETE,QUEST_STATUS_REWARDED}){Player q;q.status=state;AddieHunting::Advance(&q,100);assert(!q.packets);Aura aura{&q};aura.Update(100);assert(aura.removed==(state!=QUEST_STATUS_COMPLETE));}
  Player q;Aura aura{&q};active=&aura;Unit victim;victim.entry=94151;victim.guid={99};
- Killer pet;pet.pet=true;pet.owner=&q;pet.Kill(&victim);assert(q.ownerKillProcs==1&&q.counters[0]==10);
+ Killer pet;pet.pet=true;pet.controller=&q;pet.Kill(&victim);assert(q.ownerKillProcs==1&&q.counters[0]==10);
  pet.Kill(&victim);assert(q.counters[0]==10); // owner/native proc duplicates cannot double-credit
  for(int mode=0;mode<5;++mode){Unit invalid=victim;invalid.guid={100+mode};invalid.entry=mode==0?9999:94151;invalid.map=mode==1?1:1220;invalid.distance=mode==2?101.f:0.f;
   q.minion=mode==3?nullptr:&companion;ProcEventInfo event{&invalid,mode==4?0u:PROC_FLAG_KILL};aura.Proc(nullptr,event);assert(q.counters[0]==10);}
  q.minion=&companion;
  Unit doe;doe.entry=94238;doe.guid={200};q.counters[0]=37;ProcEventInfo deer{&doe};aura.Proc(nullptr,deer);assert(q.counters[2]&&q.counters[5]==0);
  Player trap;SkillCast cast{&trap,&trap};cast.info.effect.BasePoints=2;cast.Credit(0);assert(cast.prevented&&trap.counters[0]==2);
- Player stranger;cast.caster=&stranger;cast.Credit(0);assert(trap.counters[0]==2);
- cast.caster=&trap;trap.area=1;cast.Credit(0);assert(trap.counters[0]==2);
+ Player stranger;cast.actor=&stranger;cast.Credit(0);assert(trap.counters[0]==2);
+ cast.actor=&trap;trap.area=1;cast.Credit(0);assert(trap.counters[0]==2);
  Player retry;retry.minion=nullptr;Aura resume{&retry};resume.Update(2000);assert(retry.summons==1);
  std::cout<<"PASS: native thresholds, persistence, exact stage credit, pet-owner kill dispatch, duplicates, native skill spell quantity/ownership, retries, unrelated/out-of-range kills and cleanup\n";
 }
