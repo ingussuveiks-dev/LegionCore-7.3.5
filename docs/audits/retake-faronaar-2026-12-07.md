@@ -1,0 +1,9 @@
+# Retake Faronaar 36811
+
+Atjaunoti četri 7.3.5 mērķu svari. *Legion Portal* 239676 ieskaita piecus punktus līdz 20 reizēm. Pretinieki 90662, 90663 un 106629 katrs ieskaita 25 punktus līdz četrām reizēm. Vietējais 26972 `QuestObjective.db2` apstiprina mērķus un daudzumus. TDB 735.00 un 1210.26091 apstiprina visus četrus svarus ar tiem pašiem ID. [Retake Faronaar mērķi](https://www.wowhead.com/quest%3D36811/retake-faronaar)
+
+`Test-QuestObjectLootNative.ps1 -RetakeFaronaar` pārbaudīja abas 26972 sākšanas alternatīvas 36920 un 40815. Pirms katras stāsta atlīdzības bonuss nesākās. Pēc atlīdzības 29 atšķirīgi faktiski izvietoti Faronaar pretinieki vecajos datos deva 85,5 punktus bez atlīdzības. Labotajos datos tie deva 100,5 punktus un izmaksāja 200 Order Resources tieši vienreiz. Alianses pārbaudē pēdējo sitienu deva spēlētājs, Ordas pārbaudē pets. Atgriešanās apgabalā atlīdzību nedublēja. Portālam un izvēles *Libram of Fel Knowledge* 240323 darba datos ir veidnes. Pārbaudītajos datos šiem objektiem neatradu izvietojumus, tāpēc abu objektu mijiedarbība paliek atvērta.
+
+Migrāciju 18 izolētajā datubāzē piemēroju divreiz ar identisku rezultātu. Atjaunoju sākotnējos testa datus un iztīrīju sintētisko tēlu ierakstus. Abās regresijās un izolētās MariaDB slēgšanā nav jaunu avāriju, servera brīdinājumu vai `DBErrors.log` ierakstu. MariaDB aizvērās ar kodu 0. Darba serveris jau atkal darbojās, tāpēc SQL tiks ielādēts nākamajā parastajā startā un vēl nav pārbaudīts darba datubāzē.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-07-retake-faronaar/` pārbaudīti 89 diagnostikas faili. Manifesta SHA-256 `60BDE2294396106C8AB22021DCC6F4FEEDAB287B1A8E5DC9F93E9A07B14F7331`. Izdzēsti seši pārģenerējami faili, atbrīvojot 150 990 792 baitus. Dzēšanas manifesta SHA-256 `38FDAD593DBD884C4AA69FDDA7D6462B7394E58ED6022DAF4C4911DD4D5078DA`.
