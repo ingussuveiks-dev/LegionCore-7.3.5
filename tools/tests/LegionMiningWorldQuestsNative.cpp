@@ -1,5 +1,6 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
+#include "ModelIgnoreFlags.h"
 #include <fstream>
 
 struct MiningUpdateTag
@@ -18,7 +19,7 @@ template struct FixtureAccess<MiningGenerateTag, &QuestDataStoreMgr::GenerateWor
 
 namespace
 {
-constexpr uint32 MapId = 1220, Zone = 7503, Unlock = 41694, MiningSpell = 195122;
+constexpr uint32 MapId = 1220, Highmountain = 7503, Azsuna = 7334, Unlock = 41694, MiningSpell = 195122;
 struct DepositRoute
 {
     uint32 Quest, Deposit, Ore;
@@ -28,6 +29,7 @@ struct DepositRoute
     Position OtherFloor;
     uint32 OriginalCredit = 103565;
     bool OriginalTemplate = true;
+    uint32 Zone = Highmountain;
 };
 DepositRoute const HardDeposits{41204, 247352, 141222, {8019}, 6332, 1704, 10878, 25310160, 25310169,
     8107, {2660.f, 3702.f, 1460.96f}};
@@ -46,6 +48,16 @@ DepositRoute const Outcrops[] = {
         8122, {3341.f, 4199.f, 1308.94f}, 103578},
     {41201, 247936, 141220, {8122}, 6338, 1710, 10875, 25310219, 25310219,
         7800, {3700.f, 3722.f, 950.35f}, 103578, false}
+};
+DepositRoute const AzsunaDeposits[] = {
+    {41434, 247908, 141223, {7348}, 6347, 1715, 11108, 25310256, 25310265,
+        7521, {-586.966f, 6646.41f, 129.146f}, 103565, true, Azsuna},
+    {41435, 247909, 141224, {7352}, 6348, 1716, 11109, 25310266, 25310275,
+        7358, {235.198f, 6291.72f, -51.5342f}, 103565, true, Azsuna},
+    {41437, 247910, 141225, {7341, 7360}, 6349, 1717, 11110, 25310276, 25310285,
+        7348, {-632.f, 6623.f, -8.03514f}, 103565, false, Azsuna},
+    {41438, 247911, 141238, {7344}, 6351, 1718, 11111, 25310286, 25310295,
+        7348, {-632.f, 6623.f, -8.03514f}, 103565, true, Azsuna}
 };
 
 void ShadowWorldTable(std::string const& table, std::string const& filter)
@@ -67,23 +79,32 @@ void ApplyMigration(std::string const& path)
     Require(input.eof(), "Cannot read the mining migration");
 }
 
-void LoadMiningInputs(DepositRoute const& route, bool outcrops, bool baseline, std::string const& migration)
+void LoadMiningInputs(std::vector<DepositRoute const*> const& routes, bool baseline, std::string const& migration)
 {
-    auto const quest = outcrops ? "41200,41201" : std::to_string(route.Quest);
-    auto const deposit = outcrops ? "247366,247936" : std::to_string(route.Deposit);
-    auto const phaseEntry = outcrops ? "1709,1710" : std::to_string(route.PhaseEntry);
-    auto const first = std::to_string(route.FirstSpawn);
-    auto const lastSpawn = outcrops ? Outcrops[1].LastSpawn : route.LastSpawn;
-    auto const last = std::to_string(lastSpawn);
+    auto const& first = *routes.front();
+    std::string quest = std::to_string(first.Quest);
+    std::string deposit = std::to_string(first.Deposit);
+    std::string phaseEntry = std::to_string(first.PhaseEntry);
+    uint32 lastSpawn = first.LastSpawn;
+    for (size_t i = 1; i < routes.size(); ++i)
+    {
+        auto const& route = *routes[i];
+        Require(route.Zone == first.Zone && route.FirstSpawn > lastSpawn, "Mining fixture routes must share a zone and be ordered by spawn");
+        quest += ',' + std::to_string(route.Quest);
+        deposit += ',' + std::to_string(route.Deposit);
+        phaseEntry += ',' + std::to_string(route.PhaseEntry);
+        lastSpawn = route.LastSpawn;
+    }
+    auto const zone = std::to_string(first.Zone);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowWorldTable("quest_template", "ID IN(" + quest + ",41694)");
     ShadowWorldTable("quest_objectives", "QuestID IN(" + quest + ",41694)");
     ShadowWorldTable("world_quest_update", "QuestID IN(" + quest + ")");
-    ShadowWorldTable("gameobject", "id IN(" + deposit + ") OR guid BETWEEN " + first + " AND " + last);
+    ShadowWorldTable("gameobject", "id IN(" + deposit + ") OR guid BETWEEN " + std::to_string(first.FirstSpawn) + " AND " + std::to_string(lastSpawn));
     ShadowWorldTable("gameobject_template", "entry IN(" + deposit + ")");
     ShadowWorldTable("gameobject_loot_template", "Entry IN(" + deposit + ")");
-    ShadowWorldTable("phase_definitions", "zoneId=7503 AND entry IN(" + phaseEntry + ")");
-    ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=23 AND SourceGroup=7503 AND SourceEntry IN(" + phaseEntry +
+    ShadowWorldTable("phase_definitions", "zoneId=" + zone + " AND entry IN(" + phaseEntry + ")");
+    ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=23 AND SourceGroup=" + zone + " AND SourceEntry IN(" + phaseEntry +
         ")) OR (SourceTypeOrReferenceId=4 AND SourceGroup IN(" + deposit + "))");
     if (!migration.empty())
     {
@@ -93,7 +114,7 @@ void LoadMiningInputs(DepositRoute const& route, bool outcrops, bool baseline, s
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadBarrensQuests(
 #include "LegionMiningWorldQuests.inc"
-        , outcrops ? 3 : 2);
+        , routes.size() + 1);
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_mining_rotation LIKE world_quest");
@@ -104,6 +125,13 @@ void LoadMiningInputs(DepositRoute const& route, bool outcrops, bool baseline, s
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadPageTexts();
     sObjectMgr->LoadGameObjectTemplate();
+    if (first.Zone == Azsuna)
+    {
+        // Shipwreck Arena enables the native PvP aura and uses the spell proc catalogs.
+        sSpellMgr->LoadSpellBonusess();
+        sSpellMgr->LoadSpellProcEvents();
+        sSpellMgr->LoadSpellProcs();
+    }
     if (!baseline)
     {
         ObjectAccessor::SetGuidSize(HighGuid::GameObject, lastSpawn + 1);
@@ -176,6 +204,7 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
 
     auto const* origin = sObjectMgr->GetGOData(route.FirstSpawn);
     Require(origin, "The Leystone deposit did not load");
+    bool const underwater = route.Quest == 41435;
     Map map(MapId, route.Quest * 10, 0, DIFFICULTY_NONE);
     map.LoadGrid(origin->posX, origin->posY);
     auto* first = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, route.Deposit, route.FirstSpawn));
@@ -205,7 +234,7 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
         map.PlayerRelocation(&player, upper.GetPositionX(), upper.GetPositionY(), upper.GetPositionZ(), 0.f);
         uint32 zone, area;
         player.GetZoneAndAreaId(zone, area);
-        Require(zone == Zone && area == route.OtherArea, "The nearby counterexample must be a different native area");
+        Require(zone == route.Zone && area == route.OtherArea, "The nearby counterexample must be a different native area");
         player.RefreshWorldQuestAreaTasks();
         Require(player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE && !player.InSamePhase(first),
             "Nearby geometry activated the cave task or phase");
@@ -220,11 +249,25 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
             Require(position, "A cave deposit did not load");
             map.LoadGrid(position->posX, position->posY);
             map.GetZoneAndAreaId(zone, area, position->posX, position->posY, position->posZ);
-            Require(zone == Zone && std::find(route.Areas.begin(), route.Areas.end(), area) != route.Areas.end(),
+            Require(zone == route.Zone && std::find(route.Areas.begin(), route.Areas.end(), area) != route.Areas.end(),
                 "The deposit is outside the native collection area");
+            if (route.Zone == Azsuna)
+                Require(std::abs(map.GetHeight(position->posX, position->posY, position->posZ + 0.25f, true, 4.f) -
+                    position->posZ) < 0.22f, "The Azsuna deposit is off its native floor");
             auto* node = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, route.Deposit, guid));
             Require(node && player.InSamePhase(node), "The miner cannot see an active deposit");
-            map.PlayerRelocation(&player, position->posX, position->posY, position->posZ, position->orientation);
+            float const playerZ = position->posZ + (underwater ? 0.8f : 0.f);
+            if (underwater)
+            {
+                LiquidData liquid;
+                Require(map.IsInWater(position->posX, position->posY, playerZ, &liquid) &&
+                    !(liquid.type_flags & MAP_LIQUID_TYPE_DARK_WATER) && liquid.level > playerZ &&
+                    map.isInLineOfSight(position->posX, position->posY, playerZ, position->posX, position->posY,
+                        liquid.level + 0.7f, {}, VMAP::ModelIgnoreFlags::Nothing),
+                    "Smooth Leystone must have an unobstructed swimming route to the surface");
+                player.SetInWater(true);
+            }
+            map.PlayerRelocation(&player, position->posX, position->posY, playerZ, position->orientation);
             player.RefreshWorldQuestAreaTasks();
             Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && player.InSamePhase(node),
                 "Moving to a deposit removed the active task or phase");
@@ -266,10 +309,14 @@ void CheckLeystoneDeposits()
         route = &MassiveDeposits;
     else
         Require(!depositQuest, "Unknown Leystone deposit quest");
-    LoadMiningInputs(*route, outcrops, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
-    CheckDepositRoute(*route, baseline);
-    if (outcrops)
-        CheckDepositRoute(Outcrops[1], baseline);
+    std::vector<DepositRoute const*> routes{route};
+    if (sConfigMgr->GetBoolDefault("LegionMining.AzsunaDeposits", false))
+        routes = {&AzsunaDeposits[0], &AzsunaDeposits[1], &AzsunaDeposits[2], &AzsunaDeposits[3]};
+    else if (outcrops)
+        routes.push_back(&Outcrops[1]);
+    LoadMiningInputs(routes, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
+    for (auto const* deposit : routes)
+        CheckDepositRoute(*deposit, baseline);
 }
 }
 
