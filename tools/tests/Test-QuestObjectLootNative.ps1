@@ -111,6 +111,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$OwynnGearingUp,[switch]$EmpatheticHerb,[switch]$UnearthedMagic,[switch]$EyeOfKilroggHolders,[switch]$EyeOfKilroggRitual,[switch]$CeremonialDrums,[switch]$MountainstriderRoundup,[switch]$TanaanPlanningMap,[switch]$SealingFate,[switch]$ArmorySeal,[switch]$EchoesOfDeathwing,[switch]$PlunderTheCove,[switch]$RetakeFaronaar,[switch]$ThoseBeyondRedemption,[switch]$TanaanSignalFlight,[switch]$TanaanTaladite,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$DraenorDungeonDailies,
+      [switch]$LegionMiningWorldQuests,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -317,6 +318,7 @@ if($ArchdruidOfLore){++$scopedProbes}
 if($LegionProfessionWorkOrders){++$scopedProbes}
 if($LegionFishingWorldQuests){++$scopedProbes}
 if($LegionSkinningWorldQuests){++$scopedProbes}
+if($LegionMiningWorldQuests){++$scopedProbes}
 if($RiseIllidari){++$scopedProbes}
 if($MoongladeDreamway){++$scopedProbes}
 if($DreamgroveJourney){++$scopedProbes}
@@ -1581,6 +1583,12 @@ if($LegionFishingWorldQuests){
 if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41333,41343) ORDER BY ID"')
+}
+if($LegionMiningWorldQuests){
+ $probeSource = "$PSScriptRoot/LegionMiningWorldQuestsNative.cpp"
+ [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/LegionMiningWorldQuests.inc",$query+' " WHERE ID IN(41204,41694) ORDER BY ID"')
 }
 if($OurLastHope){
  $probeSource = "$PSScriptRoot/NativeOurLastHope.cpp"
