@@ -42,6 +42,7 @@
 #include "Dozercism.h"
 #include "OldFriendsFlight.h"
 #include "MarleyFlight.h"
+#include "MountainstriderRoundup.h"
 #include "GilneasBatFlight.h"
 #include "KrolmirStory.h"
 #include "BronzebeardFlight.h"
@@ -24456,6 +24457,19 @@ void Unit::JumpTo(WorldObject* obj, float speedZ)
 
 bool Unit::HandleSpellClick(Unit* clicker, int8 seatId)
 {
+    if (MountainstriderRoundup::IsQuestStrider(ToCreature()))
+    {
+        using namespace MountainstriderRoundup;
+        Player* rider = clicker ? clicker->ToPlayer() : nullptr;
+        if (!rider || seatId >= 0 || !rider->IsAlive() || !rider->CanContact() || rider->IsSpectator() ||
+            rider->HasPendingTeleport() || rider->GetVehicle() || !IsAlive() || ToCreature()->IsDespawn() ||
+            HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE) ||
+            !GetVehicleKit() || !GetVehicleKit()->HasEmptySeat(RiderSeat) || !HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) ||
+            rider->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE || !rider->InSamePhase(this) ||
+            !IsWithinDistInMap(rider, INTERACTION_DISTANCE) || !IsWithinLOSInMap(rider))
+            return false;
+    }
+
     if (GetEntry() == 115969 && GetMapId() == 1220 && GetAreaId() == 7556 &&
         (seatId >= 0 || !IsAlive() || !HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) ||
          !clicker->IsPlayer() || !clicker->IsAlive() || !clicker->InSamePhase(this) ||

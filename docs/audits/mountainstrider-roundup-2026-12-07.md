@@ -1,0 +1,17 @@
+# Mountainstrider Round-Up 42596
+
+Liza Galestride 97854 piedāvā *Mountainstrider Round-Up* pēc *Get to High Ground* 38909. Darba datos priekšnosacījums nebija piesaistīts. Atgriešanas pārbaude attiecas uz Liza izvietojumu 283817 un 11 sākotnējiem Mountainstrider 107680 izvietojumiem kartē 1220. Saglabāta 26972 klienta *Riding Moose* burvestība 214322, transportlīdzekļa 4795 vadības vieta 0 un 60 sekunžu ilgums. Atsevišķais pasaules kvesta aktieris 116315 saglabā savu 214322 saiti. [Legion Highmountain secība](https://www.wow-pro.com/highmountain-neutral/) · [Staļļa atrašanās vieta un grupas ieskaites apraksti](https://www.wowhead.com/quest%3D42596/mountainstrider-round-up)
+
+Ar sākotnējo būvi servera pārbaudē izdevās iesēsties un iegūt vadību. Pie Liza dzīvnieks bija redzams un atradās viena jarda attālumā, bet ieskaite palika 0 un spēlētājs palika seglos. Iepriekšējais LOS notikums pārbaudīja burvestības efektu 0 uz atrastā aktiera. Efekts 0 vada dzīvnieku, savukārt jātniekam tiek piemērots efekts 1. Turpinājuma saraksts varēja iedarboties uz vairākiem tuvumā esošiem dzīvniekiem.
+
+Tagad ierašanās pārbauda tieši dzīvnieku, tā vadības vietu, faktisko jātnieku un viņa vadības auru. Ieskaiti piešķir pēc izkāpšanas jātniekam un tiesīgajiem tuvumā esošajiem grupas biedriem. Atvesto dzīvnieku aizver atkārtotai mijiedarbībai un nodod parastajai pazušanas un atjaunošanās apstrādei. Nogalināšana nenodrošina atgriešanas ieskaiti. Atmešana atbrīvo konkrētā kvesta dzīvnieku, lai to varētu izmantot atkārtoti.
+
+## Servera puses pārbaude
+
+- `NativeMountainstriderRoundup.cpp` abām frakcijām sasniedza Liza atlīdzību pēc trim atsevišķām ierašanās reizēm. Pārbaudīts agrs piedāvājums, nepieņemta kvesta un attāla klikšķa liegums, īstā vadības vieta, izkāpšana ar parasto klienta pieprasījumu, atkārtota uzkāpšana, cita jātnieka dzīvnieks pie staļļa, grupas ieskaite, dublēta ierašanās, dzīvnieka pazušana, atmešana un 60 sekunžu termiņš ārpus staļļa. Pārbaudē dzīvnieka stāvokli virzīja ar servera atjaunošanas cikliem un pārvietoja līdz staļļa robežai.
+- Sekmīga `Test-WarlockRegression.ps1` vadības atjaunošanas un nederīgu vadības GUID pārbaude. `verify_mountainstrider_roundup_release.py` pārbaudīja gala PE saites uz seglu vietu, izkāpšanu, ieskaiti un dzīvnieka pazušanu. Atkārtoti sekmīga arī Highmountain žurnāla un vadības pārbaude.
+- Izolētajā datubāzē divas migrācijas piemērošanas deva vienādu rezultātu. Pēc regresijas atjaunoti tās sākotnējie dati un apturēta tikai testa datubāze. Darba MySQL reģistrēja `2026_12_07_11_mountainstrider_roundup.sql` kā `RELEASED` ar SHA-1 `0236F071AD9A18AC0578B33C7979F2FA81D11A38`. Pārlasīti visi 11 izvietojumi, 38909 priekšnosacījums un noņemtās Liza rindas.
+- Kanoniskais `worldserver` sasniedza gatavību un noslēdzās ar kodu 0. Darba izpildfaila SHA-256 ir `642FA02603F255BE9C27B09984FA54AB5D4DBFCEE056211B99AC40A631874323`. Pārbaudēs un palaišanā nebija jaunu servera kļūdu, brīdinājumu vai avāriju. Esošais jauktais `DBErrors.log` palika 6 134 baitus garš.
+- Diagnostikas oriģinālfaili glabājas `build-extractors/bin/Release/fixed/2026-12-07-mountainstrider-roundup/`. Manifesta SHA-256 ir `2244C1A09BF3F569421ECD9F1E1F22610035F39CA5BF7D546A7C59506E14DCF2`. Dzēsti 16 pagaidu būves faili, atbrīvojot 1 128 801 906 baitus. Saglabāta iepriekšējā izpildfaila, saišu kartes un bibliotēkas kopija atcelšanai.
+
+Klientā vēl jāpārbauda faktiskais jāšanas maršruts līdz stallim, kamera, izkāpšanas animācija un grupas saskarnes atjaunošana.

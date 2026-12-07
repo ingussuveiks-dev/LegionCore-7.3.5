@@ -28,6 +28,7 @@
 #include "GameObject.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "MountainstriderRoundup.h"
 #include "ObjectAccessor.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
@@ -43,6 +44,49 @@
 
 namespace
 {
+void TryReturnMountainstrider(Creature& liza, Unit& visitor)
+{
+    using namespace MountainstriderRoundup;
+    Unit* mount = visitor.IsPlayer() ? visitor.GetVehicleBase() : &visitor;
+    Creature* strider = mount ? mount->ToCreature() : nullptr;
+    if (!IsQuestStrider(strider) || strider->IsDespawn() || !strider->IsAlive() ||
+        strider->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE) ||
+        !liza.IsWithinDistInMap(strider, 3.0f) || !liza.IsWithinLOSInMap(strider))
+        return;
+
+    Vehicle* seats = strider->GetVehicleKit();
+    Unit* passenger = seats ? seats->GetPassenger(RiderSeat) : nullptr;
+    Player* rider = passenger ? passenger->ToPlayer() : nullptr;
+    if (!rider || (visitor.IsPlayer() && &visitor != rider) || !rider->IsAlive() ||
+        rider->GetVehicleBase() != strider || rider->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE ||
+        !strider->HasAura(RideMoose, rider->GetGUID(), ObjectGuid::Empty, 1u << EFFECT_0))
+        return;
+
+    strider->RemoveAurasDueToSpell(RideMoose, rider->GetGUID());
+    if (rider->GetVehicleBase() == strider)
+        return;
+    rider->RemoveAurasDueToSpell(RideMoose, rider->GetGUID());
+    // Close boarding before credit is dispatched to the riders' group.
+    strider->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+    strider->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+
+    auto credit = [strider](Player* participant)
+    {
+        if (participant && participant->IsInWorld() && participant->CanContact() &&
+            participant->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
+            participant->IsInMap(strider) && participant->InSamePhase(strider) &&
+            participant->IsAtGroupRewardDistance(strider) && (participant->IsAlive() || !participant->GetCorpse()))
+            participant->KilledMonsterCredit(Strider, strider->GetGUID(), RideMoose);
+    };
+    if (Group* group = rider->GetGroup())
+        for (GroupReference* member = group->GetFirstMember(); member; member = member->next())
+            credit(member->getSource());
+    else
+        credit(rider);
+
+    strider->DespawnOrUnsummon(100);
+}
+
 Player* FindAlunethGuidePlayer(Creature& guide, ObjectGuid const& previousPlayer)
 {
     if (guide.GetEntry() != 106747 || guide.GetMapId() != 1583 || !guide.HasPhaseId(6068))
@@ -920,6 +964,10 @@ void SmartAI::MoveInLineOfSight(Unit* who)
 {
     if (!who)
         return;
+
+    if (me->GetEntry() == MountainstriderRoundup::StableMaster && me->GetMapId() == MountainstriderRoundup::MapId &&
+        me->GetDBTableGUIDLow() == MountainstriderRoundup::StableMasterSpawn && !me->isInCombat())
+        TryReturnMountainstrider(*me, *who);
 
     GetScript()->OnMoveInLineOfSight(who);
 

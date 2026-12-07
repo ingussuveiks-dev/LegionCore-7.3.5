@@ -122,6 +122,7 @@
 #include "PlaguewoodRescue.h"
 #include "PlaguelandsCaravan.h"
 #include "MarleyFlight.h"
+#include "MountainstriderRoundup.h"
 #include "BadlandsCompanions.h"
 #include "BadlandsRhea.h"
 #include "PirateAccuracy.h"
@@ -21484,6 +21485,17 @@ void Player::SetDailyScallionBedProgress(uint32 progress)
 
 void Player::CancelQuestObjects(uint32 questId)
 {
+    if (questId == MountainstriderRoundup::QuestId)
+    {
+        using namespace MountainstriderRoundup;
+        Unit* mount = GetVehicleBase();
+        if (mount && IsQuestStrider(mount->ToCreature()))
+        {
+            mount->RemoveAurasDueToSpell(RideMoose, GetGUID());
+            RemoveAurasDueToSpell(RideMoose, GetGUID());
+        }
+    }
+
     if (questId == TanaanEyeOfKilrogg::QuestId)
     {
         using namespace TanaanEyeOfKilrogg;
@@ -22130,6 +22142,11 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
                 !GetQuestObjectiveData(questid, Ariok) || !GetQuestObjectiveData(questid, EscortCredit) || GetQuestObjectiveData(questid, OrbCredit) < 3))
                 continue;
         }
+
+        if (questid == MountainstriderRoundup::QuestId && real_entry == MountainstriderRoundup::Strider &&
+            (killingSpellId != MountainstriderRoundup::RideMoose || !MountainstriderRoundup::IsQuestStrider(killed) ||
+             !killed->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE)))
+            continue;
 
         if (questid == 14472 && real_entry == 36868 && killingSpellId != 69743)
             continue; // In The Face! needs the actual SFG kill.
