@@ -20,6 +20,7 @@
 #include "KrolmirStory.h"
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
+#include "TanaanEyeOfKilrogg.h"
 #include "SunsongRanchTutorial.h"
 #include "ArboretumSerpent.h"
 #include "VashjirBattlemaiden.h"
@@ -21483,6 +21484,13 @@ void Player::SetDailyScallionBedProgress(uint32 progress)
 
 void Player::CancelQuestObjects(uint32 questId)
 {
+    if (questId == TanaanEyeOfKilrogg::QuestId)
+    {
+        using namespace TanaanEyeOfKilrogg;
+        for (auto aura : {Start, RitualPulse, Visions, GuldanController, KilroggController})
+            RemoveAurasDueToSpell(aura);
+    }
+
     if (QuestStatusData* status = getQuestStatus(questId); status && status->ScriptObjects)
     {
         if (IsInWorld() && ArboretumSerpent::IsCeremonyQuest(questId))

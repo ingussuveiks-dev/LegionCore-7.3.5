@@ -37,6 +37,7 @@
 #include "GameTime.h"
 #include "Garrison.h"
 #include "QuestLootChest.h"
+#include "TanaanEyeOfKilrogg.h"
 #include "WorldbreakerTurret.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
@@ -2387,6 +2388,24 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    if (TanaanEyeOfKilrogg::IsRitual(*this))
+    {
+        using namespace TanaanEyeOfKilrogg;
+        Player* player = user->ToPlayer();
+        if (!player || !CanBegin(*player) || !isSpawned() || !player->InSamePhase(this) ||
+            !IsWithinDistInMap(player, GetInteractionDistance()) || !IsWithinLOSInMap(player) ||
+            player->HasAura(Start) || player->HasAura(RitualPulse) || player->HasAura(Visions) ||
+            HasActor(*player, Guldan) || HasActor(*player, Kilrogg) || HasActor(*player, Eye))
+            return;
+
+        // The native pulses play an individual vision. The shared altar must
+        // stay available for the next eligible visitor during that sequence.
+        player->RemoveAurasDueToSpell(GuldanController);
+        player->RemoveAurasDueToSpell(KilroggController);
+        CastSpell(player, Start);
+        return;
+    }
+
     if (GetEntry() == 502031) // Farondale battle map
     {
         constexpr uint32 quest = 45058, mapCredit = 117757, mapSpell = 234183;

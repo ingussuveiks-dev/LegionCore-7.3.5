@@ -37,6 +37,7 @@
 #include "TemporarySummon.h"
 #include "VashjirBattlemaiden.h"
 #include "DreamgroveJourney.h"
+#include "TanaanEyeOfKilrogg.h"
 
 namespace
 {
@@ -289,6 +290,11 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            bool const ritualEye = victimEntry == TanaanEyeOfKilrogg::Eye && creature->GetMapId() == TanaanEyeOfKilrogg::MapId;
+            if (ritualEye && (player != _killer || !creature->HasQuestObjectScope() ||
+                !creature->CanTargetQuestObject(player) || !TanaanEyeOfKilrogg::HasEye(*player)))
+                return;
+            auto ritualReceipt = ritualEye ? player->GetQuestCancellationReceipt(TanaanEyeOfKilrogg::QuestId) : nullptr;
             bool const dreamwayBlight = victimEntry == DreamgroveJourney::NightmareBlight &&
                 creature->GetMapId() == DreamgroveJourney::Dreamway && creature->HasQuestObjectScope();
             if (dreamwayBlight && (player != _killer || !creature->CanTargetQuestObject(player) ||
@@ -347,6 +353,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
 
             player->AddDelayedEvent(50, [=]() -> void
             {
+                if (ritualEye && (!ritualReceipt || ritualReceipt->load(std::memory_order_acquire) ||
+                    !TanaanEyeOfKilrogg::HasEye(*player) || player->GetQuestCancellationReceipt(TanaanEyeOfKilrogg::QuestId) != ritualReceipt))
+                    return;
                 if (dreamwayBlight && (!dreamwayReceipt || dreamwayReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(DreamgroveJourney::QuestId) != dreamwayReceipt))
                     return;

@@ -64,6 +64,7 @@
 #include "TanaanKhadgarEscort.h"
 #include "TanaanTankEscort.h"
 #include "TanaanAriokEscort.h"
+#include "TanaanEyeOfKilrogg.h"
 #include "DreamgroveJourney.h"
 #include "WolfKodoFable.h"
 #include "BadlandsCompanions.h"
@@ -4409,6 +4410,25 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* ritualOwner = nullptr;
+    if (GetId() == TanaanEyeOfKilrogg::MapId)
+    {
+        using namespace TanaanEyeOfKilrogg;
+        bool const vision = (spellId == SummonGuldan && entry == Guldan) || (spellId == SummonKilrogg && entry == Kilrogg);
+        bool const returning = spellId == CallAriok && entry == Ariok;
+        if (vision || returning)
+        {
+            ritualOwner = summoner ? summoner->ToPlayer() : nullptr;
+            if (!ritualOwner || !ritualOwner->IsInWorld() || ritualOwner->GetMap() != this || !HasEye(*ritualOwner) ||
+                !properties || properties->ID != (vision ? 3379u : 3054u) || HasActor(*ritualOwner, entry))
+                return nullptr;
+            if (vision && (!CanBegin(*ritualOwner) || !ritualOwner->HasAura(Visions)))
+                return nullptr;
+            if (returning && !ritualOwner->GetQuestObjectiveData(QuestId, Eye))
+                return nullptr;
+        }
+    }
+
     Player* felsoulRider = nullptr;
     uint32 felsoulQuest = 0;
     if (spellId == FelsoulHuntRide::Summon && entry == FelsoulHuntRide::Bat)
@@ -5465,6 +5485,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         tankEscortOwner->BindQuestObject(TanaanTankEscort::QuestId, summon, false);
     if (ariokEscortOwner)
         ariokEscortOwner->BindQuestObject(TanaanAriokEscort::QuestId, summon, false);
+
+    if (ritualOwner)
+        ritualOwner->BindQuestObject(TanaanEyeOfKilrogg::QuestId, summon);
     if (dreamwayOwner)
         dreamwayOwner->BindQuestObject(DreamgroveJourney::QuestId, summon);
     if (toastingRogue)

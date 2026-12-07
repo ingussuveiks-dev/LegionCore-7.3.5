@@ -38,6 +38,7 @@
 #include "QuestData.h"
 #include "QuestItemObjectUse.h"
 #include "RavenskarArrival.h"
+#include "TanaanEyeOfKilrogg.h"
 #include "ScenarioMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -1137,6 +1138,20 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_INVOKER_CAST:
         {
+            if (me && me->GetMapId() == TanaanEyeOfKilrogg::MapId && me->GetEntry() == TanaanEyeOfKilrogg::Eye &&
+                e.GetEventType() == SMART_EVENT_DEATH && e.action.cast.spell == TanaanEyeOfKilrogg::CallAriok)
+            {
+                using namespace TanaanEyeOfKilrogg;
+                Player* owner = GetScriptCreditPlayer(unit);
+                if (owner && me->HasQuestObjectScope() && me->CanTargetQuestObject(owner) && HasEye(*owner))
+                    owner->AddQuestDelayedEvent(QuestId, 100, [owner]()
+                    {
+                        if (HasEye(*owner) && owner->GetQuestObjectiveData(QuestId, Eye))
+                            owner->CastSpell(owner, CallAriok, true);
+                    });
+                break;
+            }
+
             if (me && me->GetMapId() == RavenskarArrival::MapId && me->GetEntry() == RavenskarArrival::Sekara &&
                 me->GetDBTableGUIDLow() == RavenskarArrival::SekaraSpawn && e.GetEventType() == SMART_EVENT_OOC_LOS &&
                 e.event_id == 0 && e.GetTargetType() == SMART_TARGET_ACTION_INVOKER && e.action.cast.spell == RavenskarArrival::ArrivalSpell)
