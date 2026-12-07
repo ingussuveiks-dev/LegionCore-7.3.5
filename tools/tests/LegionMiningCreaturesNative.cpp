@@ -1,5 +1,6 @@
 #define LEGION_MINING_DEPOSITS_SUPPORT_ONLY
 #include "LegionMiningWorldQuestsNative.cpp"
+#include <span>
 
 struct MiningPetControlTag
 {
@@ -18,6 +19,9 @@ struct CreatureRoute
 constexpr CreatureRoute Basilisks[] = {
     {41196, 103514, 134104, 60, 8019, 6333, 10871, 25310170, 25310181},
     {41198, 103514, 134104, 60, 7836, 6334, 10872, 25310182, 25310193}
+};
+constexpr CreatureRoute Rumblers[] = {
+    {41199, 103604, 134106, 12, 8050, 6335, 10873, 25310194, 25310207}
 };
 
 class MiningGuardian : public Guardian
@@ -54,17 +58,27 @@ public:
     }
 };
 
-void LoadMiningCreatures(bool baseline, std::string const& migration)
+void LoadMiningCreatures(bool baseline, bool rumblers, std::string const& migration)
 {
+    std::string const quests = rumblers ? "(41199)" : "(41196,41198)";
+    std::string const templates = rumblers ? "(41199,41694)" : "(41196,41198,41694)";
+    std::string const phases = rumblers ? "(1707)" : "(1705,1706)";
+    std::string const creature = rumblers ? "103604" : "103514";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    ShadowWorldTable("quest_template", "ID IN(41196,41198,41694)");
-    ShadowWorldTable("quest_objectives", "QuestID IN(41196,41198,41694)");
-    ShadowWorldTable("world_quest_update", "QuestID IN(41196,41198)");
-    ShadowWorldTable("creature", "guid BETWEEN 25310170 AND 25310193 OR id=103514");
-    ShadowWorldTable("creature_loot_template", "Entry=103514");
-    ShadowWorldTable("skinning_loot_template", "Entry=103514");
-    ShadowWorldTable("phase_definitions", "zoneId=7503 AND entry IN(1705,1706)");
-    ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=23 AND SourceGroup=7503 AND SourceEntry IN(1705,1706)) OR (SourceTypeOrReferenceId IN(1,11) AND SourceGroup=103514)");
+    ShadowWorldTable("quest_template", "ID IN" + templates);
+    ShadowWorldTable("quest_objectives", "QuestID IN" + templates);
+    ShadowWorldTable("world_quest_update", "QuestID IN" + quests);
+    ShadowWorldTable("creature", "id=" + creature);
+    ShadowWorldTable("creature_loot_template", "Entry=" + creature);
+    ShadowWorldTable("skinning_loot_template", "Entry=" + creature);
+    ShadowWorldTable("phase_definitions", "zoneId=7503 AND entry IN" + phases);
+    ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=23 AND SourceGroup=7503 AND SourceEntry IN" + phases +
+        ") OR (SourceTypeOrReferenceId IN(1,11) AND SourceGroup=" + creature + ")");
+    if (rumblers)
+    {
+        ShadowWorldTable("creature_template", "entry=103604");
+        ShadowWorldTable("creature_template_scaling", "Entry=103604");
+    }
     if (!migration.empty())
     {
         ApplyMigration(migration);
@@ -73,7 +87,7 @@ void LoadMiningCreatures(bool baseline, std::string const& migration)
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadBarrensQuests(
 #include "LegionMiningCreatures.inc"
-        , 3);
+        , rumblers ? 2 : 3);
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_mining_creature_rotation LIKE world_quest");
@@ -85,10 +99,15 @@ void LoadMiningCreatures(bool baseline, std::string const& migration)
     if (!baseline)
     {
         sObjectMgr->LoadEquipmentTemplates();
-        ObjectAccessor::SetGuidSize(HighGuid::Creature, 25310194);
+        if (rumblers)
+        {
+            sObjectMgr->LoadCreatureTemplates();
+            sObjectMgr->LoadCreatureScalingData();
+        }
+        ObjectAccessor::SetGuidSize(HighGuid::Creature, rumblers ? Rumblers[0].Last + 1 : Basilisks[1].Last + 1);
         sObjectMgr->LoadCreatures();
-        Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))(), "The basilisk loot store did not load");
-        Require((LootTemplates_Skinning.*Access(LoadLootTableTag{}))(), "The basilisk mining loot store did not load");
+        Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))(), "The creature loot store did not load");
+        Require((LootTemplates_Skinning.*Access(LoadLootTableTag{}))(), "The mining loot store did not load");
         sObjectMgr->LoadPhaseDefinitions();
         sConditionMgr->LoadConditions();
     }
@@ -165,12 +184,12 @@ void CheckLootTapBoundaries(CreatureRoute const& route)
     Require(!second.IsAlive() && !second.GetLootRecipient(), "An ownerless attacker created a player tap");
 }
 
-void CheckBasiliskRoute(CreatureRoute const& route, CreatureRoute const& other, uint8 race, bool tapBaseline)
+void CheckCreatureRoute(CreatureRoute const& route, uint32 otherQuest, uint8 race, bool tapBaseline)
 {
     uint32 const playerGuid = route.Quest * 10 + race;
     Map map(MapId, playerGuid, 0, DIFFICULTY_NONE);
     auto& first = PlacedMiningCreature(map, route, route.First);
-    LootPlayer player(KeepSession(map, "Leystone basilisk miner"), map, playerGuid, first.GetPosition());
+    LootPlayer player(KeepSession(map, "Leystone creature miner"), map, playerGuid, first.GetPosition());
     PrepareVisitor(player, race);
     player.SetLevel(110);
     player.GetPhaseMgr().NotifyStoresReloaded();
@@ -186,7 +205,7 @@ void CheckBasiliskRoute(CreatureRoute const& route, CreatureRoute const& other, 
     player.RefreshWorldQuestAreaTasks();
     Advance(player, 400);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && player.InSamePhase(&first) &&
-        player.FindQuestSlot(other.Quest) == MAX_QUEST_LOG_SIZE, "The active task was not restricted to its own cave");
+        (!otherQuest || player.FindQuestSlot(otherQuest) == MAX_QUEST_LOG_SIZE), "The task was not restricted to its own area");
 
     // Pet and guardian fixtures use the same controlled bit that normal minion initialization sets.
     LootPet pet(player, map);
@@ -201,13 +220,13 @@ void CheckBasiliskRoute(CreatureRoute const& route, CreatureRoute const& other, 
     {
         auto& creature = PlacedMiningCreature(map, route, route.First + attempt % (route.Last - route.First + 1));
         MoveTo(map, player, creature);
-        Require(player.InSamePhase(&creature), "The eligible miner cannot see the basilisk");
+        Require(player.InSamePhase(&creature), "The eligible miner cannot see the creature");
         if (!creature.IsAlive())
             creature.Respawn(true);
         Unit* killer = killers[attempt % killers.size()];
         killer->Relocate(player.GetPosition());
         killer->DealDamage(&creature, 1000000000, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-        Require(!creature.IsAlive(), "The real killing blow did not kill a placed basilisk");
+        Require(!creature.IsAlive(), "The real killing blow did not kill a placed creature");
         if (tapBaseline)
         {
             Require(!creature.GetLootRecipient(), "The original pet tap defect did not reproduce");
@@ -245,53 +264,91 @@ void CheckBasiliskRoute(CreatureRoute const& route, CreatureRoute const& other, 
     }
     Advance(player, 400);
     Require(corpseOre && mined && collected >= route.Amount && player.WorldQuestCompleted(route.Quest) &&
-        !player.WorldQuestCompleted(other.Quest) && !player.CanRewardWorldQuest(sQuestDataStore->GetQuestTemplate(route.Quest)) &&
-        !player.HasPhaseId(route.Phase) && !player.HasItemCount(route.Item), "Basilisk loot did not finish and clean up its own variant once");
-    std::cout << "PASS basilisk quest " << route.Quest << " race=" << unsigned(race) << " corpse=" << corpseOre << " mined=" << mined << '\n';
+        (!otherQuest || !player.WorldQuestCompleted(otherQuest)) && !player.CanRewardWorldQuest(sQuestDataStore->GetQuestTemplate(route.Quest)) &&
+        !player.HasPhaseId(route.Phase) && !player.HasItemCount(route.Item), "Native loot did not finish and clean up its own task once");
+    std::cout << "PASS mining quest " << route.Quest << " race=" << unsigned(race) << " corpse=" << corpseOre << " mined=" << mined << '\n';
 }
 
-void CheckBasilisks()
+void CheckRumblerCombat(CreatureRoute const& route)
+{
+    constexpr uint32 Petrify = 213526, CrystalShards = 216981;
+    Map map(MapId, route.Quest * 10, 0, DIFFICULTY_NONE);
+    auto& elemental = PlacedMiningCreature(map, route, route.First);
+    LootPlayer player(KeepSession(map, "Sylvan Falls combat"), map, route.Quest * 10, elemental.GetPosition());
+    PrepareVisitor(player, RACE_HUMAN);
+    player.SetLevel(110);
+    player.SetMaxHealth(1000000000);
+    player.SetHealth(1000000000);
+    player.SetRewardedQuest(Unlock);
+    player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(Unlock), true);
+    player.SetSkill(SKILL_MINING, 1, 75, 800);
+    player.GetPhaseMgr().NotifyStoresReloaded();
+    player.RefreshWorldQuestAreaTasks();
+    Advance(player, 400);
+    Require(elemental.InSamePhase(&player) && elemental.getLevel() == 110 && elemental.GetLevelForTarget(&player) == 110 &&
+        elemental.IsValidAttackTarget(&player) && elemental.GetCreatureSpell(Petrify) && elemental.GetCreatureSpell(CrystalShards),
+        "The restored Rumbler has an incorrect level, reaction or original spell list");
+    elemental.AI()->AttackStart(&player);
+    player.DealDamage(&elemental, 1, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    Require(elemental.isInCombat() && elemental.getVictim() == &player, "The restored Rumbler does not enter ordinary combat");
+    bool petrified = false;
+    for (uint32 step = 0; step < 1200 && !petrified; ++step)
+    {
+        elemental.Update(50);
+        player.Unit::Update(50);
+        petrified = player.HasAura(Petrify, elemental.GetGUID());
+    }
+    Require(petrified && player.IsAlive(), "The Rumbler did not apply native Petrify in combat");
+    elemental.CombatStop(true);
+    elemental.CastStop();
+}
+
+void CheckMiningCreatures()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("LegionMining.Baseline", false);
     bool const tapBaseline = sConfigMgr->GetBoolDefault("LegionMining.TapBaseline", false);
-    LoadMiningCreatures(baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
-    for (auto const& route : Basilisks)
+    bool const rumblers = sConfigMgr->GetBoolDefault("LegionMining.Rumblers", false);
+    std::span<CreatureRoute const> routes = rumblers ? std::span<CreatureRoute const>(Rumblers) : std::span<CreatureRoute const>(Basilisks);
+    LoadMiningCreatures(baseline, rumblers, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
+    for (auto const& route : routes)
     {
         auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
         auto const* task = sQuestV2CliTaskStore.LookupEntry(route.Quest);
         auto const* condition = task ? sPlayerConditionStore.LookupEntry(task->ConditionID) : nullptr;
         Require(quest && quest->GetObjectives().size() == 1 && condition && condition->PrevQuestID[0] == Unlock &&
-            task->FiltMinSkillID == SKILL_MINING && task->FiltMinSkillValue == 75, "The native basilisk quest changed");
+            task->FiltMinSkillID == SKILL_MINING && task->FiltMinSkillValue == 75, "The native mining quest changed");
         auto const& objective = quest->GetObjectives().front();
         auto const* rotation = (sQuestDataStore->*Access(MiningUpdateTag{}))(route.Quest, quest->QuestInfoID, route.Variable);
         auto count = WorldDatabase.PQuery("SELECT COUNT(*) FROM creature WHERE map=1220 AND id=%u AND areaId=%u", route.Creature, route.Area);
         Require(bool(count), "Cannot read the count of wild mining creatures");
         if (baseline)
         {
-            Require(!rotation && !count->Fetch()[0].GetUInt64() && objective.ObjectID == int32(route.Item) && objective.Amount == 40,
-                "The old basilisk amount, absent rotation and missing placements did not reproduce");
-            std::cout << "EXPECTED COUNTERFACTUAL: unfinished basilisk world quest " << route.Quest << '\n';
+            Require(!rotation && !count->Fetch()[0].GetUInt64() && objective.ObjectID == int32(route.Item) && objective.Amount == (rumblers ? 8 : 40),
+                "The old item amount, absent rotation and missing placements did not reproduce");
+            std::cout << "EXPECTED COUNTERFACTUAL: unfinished mining world quest " << route.Quest << '\n';
             continue;
         }
         Require(rotation && rotation->Timer == 43200 && rotation->AreaIDs == std::vector<uint32>{route.Area} &&
             objective.ObjectID == int32(route.Item) && objective.Amount == int32(route.Amount) &&
-            count->Fetch()[0].GetUInt64() == route.Last - route.First + 1, "The actual basilisk objective or placements did not load");
-        Require((sQuestDataStore->*Access(MiningGenerateTag{}))(rotation, rotation->worldQuest), "Basilisk rotation did not start");
+            count->Fetch()[0].GetUInt64() == route.Last - route.First + 1, "The actual creature objective or placements did not load");
+        Require((sQuestDataStore->*Access(MiningGenerateTag{}))(rotation, rotation->worldQuest), "Mining rotation did not start");
     }
     if (baseline)
         return;
     auto const* spell = sSpellMgr->GetSpellInfo(CorpseMining);
     Require(spell && spell->HasEffect(SPELL_EFFECT_SKINNING), "The original creature-mining spell differs");
-    if (!tapBaseline)
-        CheckLootTapBoundaries(Basilisks[0]);
-    for (std::size_t i = 0; i < std::size(Basilisks); ++i)
+    if (rumblers)
+        CheckRumblerCombat(routes[0]);
+    if (!tapBaseline && !rumblers)
+        CheckLootTapBoundaries(routes[0]);
+    for (std::size_t i = 0; i < routes.size(); ++i)
         for (uint8 race : {RACE_HUMAN, RACE_ORC})
         {
-            CheckBasiliskRoute(Basilisks[i], Basilisks[1 - i], race, tapBaseline);
+            CheckCreatureRoute(routes[i], rumblers ? 0 : routes[1 - i].Quest, race, tapBaseline);
             if (tapBaseline)
                 return;
         }
 }
 }
 
-int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckBasilisks, false); }
+int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckMiningCreatures, false); }

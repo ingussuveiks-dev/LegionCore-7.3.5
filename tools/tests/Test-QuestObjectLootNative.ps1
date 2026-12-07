@@ -111,7 +111,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$OwynnGearingUp,[switch]$EmpatheticHerb,[switch]$UnearthedMagic,[switch]$EyeOfKilroggHolders,[switch]$EyeOfKilroggRitual,[switch]$CeremonialDrums,[switch]$MountainstriderRoundup,[switch]$TanaanPlanningMap,[switch]$SealingFate,[switch]$ArmorySeal,[switch]$EchoesOfDeathwing,[switch]$PlunderTheCove,[switch]$RetakeFaronaar,[switch]$ThoseBeyondRedemption,[switch]$TanaanSignalFlight,[switch]$TanaanTaladite,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$DraenorDungeonDailies,
-      [switch]$LegionMiningWorldQuests,[switch]$LeystoneBasilisks,
+      [switch]$LegionMiningWorldQuests,[switch]$LeystoneBasilisks,[switch]$LeystoneRumblers,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -320,6 +320,7 @@ if($LegionFishingWorldQuests){++$scopedProbes}
 if($LegionSkinningWorldQuests){++$scopedProbes}
 if($LegionMiningWorldQuests){++$scopedProbes}
 if($LeystoneBasilisks){++$scopedProbes}
+if($LeystoneRumblers){++$scopedProbes}
 if($RiseIllidari){++$scopedProbes}
 if($MoongladeDreamway){++$scopedProbes}
 if($DreamgroveJourney){++$scopedProbes}
@@ -1585,15 +1586,15 @@ if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41333,41343) ORDER BY ID"')
 }
-if($LegionMiningWorldQuests -or $LeystoneBasilisks){
+if($LegionMiningWorldQuests -or $LeystoneBasilisks -or $LeystoneRumblers){
  $probeSource = "$PSScriptRoot/LegionMiningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/LegionMiningWorldQuests.inc",$query+' " WHERE ID IN(41204,41694) ORDER BY ID"')
 }
-if($LeystoneBasilisks){
+if($LeystoneBasilisks -or $LeystoneRumblers){
  $probeSource = "$PSScriptRoot/LegionMiningCreaturesNative.cpp"
- [IO.File]::WriteAllText("$out/LegionMiningCreatures.inc",$query+' " WHERE ID IN(41196,41198,41694) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/LegionMiningCreatures.inc",$query+' " WHERE ID IN(41196,41198,41199,41694) ORDER BY ID"')
 }
 if($OurLastHope){
  $probeSource = "$PSScriptRoot/NativeOurLastHope.cpp"
@@ -3075,6 +3076,7 @@ if($EndgameGunshipObserve){$config+="`r`nNativeEndgameGunship.Observe = 1"}
 if($DreadlordsPrizePortalBaseline){$config+="`r`nNativeDreadlordsPrize.ExpectOldAction = 1"}
 if($SunGateBaseline){$config+="`r`nNativeSunGate.ExpectBroken = 1"}
 if($AzsharaDetonatorBaseline){$config+="`r`nNativeAzsharaDetonator.ExpectBroken = 1"}
+if($LeystoneRumblers){$config+="`r`nLegionMining.Rumblers = 1"}
 [IO.File]::WriteAllText("$run/worldserver.conf",$config)
 $prior=$env:PATH
 $priorDialogueConfig=$env:LEGION_DIALOGUE_CONFIG

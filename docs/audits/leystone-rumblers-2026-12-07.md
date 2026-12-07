@@ -1,0 +1,13 @@
+# Leystone Rumblers 41199
+
+## Sylvan Falls izvietojums
+
+26972 uzdevumu katalogā 41199 izmanto pasaules stāvokli 10873, *Uniting the Isles* 41694 un 75 `Mining` punktus. TDB 735.00 un 26972 mērķis ir 12 *Leystone-Rich Cores* 134106. Darba datos bija astoņas ieskaites un trūka rotācijas un *Leystone Rumbler* 103604 izvietojumu. Atjaunoti 14 izvietojumi Sylvan Falls 8050, pamatojoties uz 22908 kvesta daudzstūri un 26972 sauszemes virsmu un navigāciju. Izvietojumi ir rekonstruēti, un rotācijas 12 stundas un radījumu 180 sekundes ņemtas no vietējiem ieguves kvestiem un pretiniekiem. [Rūdas avots](https://warcraft.wiki.gg/wiki/Leystone-Rich_Core)
+
+Atjaunots naidīgs 110. līmeņa pretinieks un 98.–110. līmeņa pielāgošanās, izmantojot vietējo *Enraged Ambershard* struktūru. Saglabāta 103604 veidne, tās modelis, līķa un rūdas ieguves tabulas un abas datubāzē sasaistītās kaujas burvestības. `Petrify` 213526 pārbaudīta faktiskā cīņā. `Crystal Shards` 216981 norāda uz 216987, kas izsauc Crystal Shard 109132. Esošajos datos nav izsekota savienojošā darbība no sākotnējās burvestības, tāpēc šķembu izsaukšana un iedarbība ir atsevišķa atvērta pārbaude. [Leystone Rumbler spējas](https://warcraft.wiki.gg/wiki/Leystone_Rumbler)
+
+## Pārbaudes bez izspēles
+
+- Sākotnējā pārbaude apstiprināja astoņus mērķa priekšmetus un trūkstošo rotāciju un radījumus. Pēc divkāršas migrācijas pārbaudīti patiesie izvietojumi, naidīgums, parastā cīņa, `Petrify` un divpadsmit ieskaites priekšmeti abām frakcijām. Pārbaudīti spēlētāja, mājdzīvnieka un pavadoņa pēdējie sitieni, līķa laupījuma paketes un līķa ieguves burvestība 32606. Kvests izmaksāja atlīdzību vienreiz un pēc tam aizvēra fāzi. Atkārtoti sekmīgas arī abu *Leystone Basilisks* variantu pārbaudes. Izolētajam testam izmanto `Test-QuestObjectLootNative.ps1 -LeystoneRumblers`.
+- Darba migrācijas SHA-1 `1037005F0C9D6089366F32F4B37D02F7D06B4973` pārlasīts kā `RELEASED`. Pārbaudīti 14 izvietojumi, līmeņa dati, abas iepriekšējās burvestību saites, fāzes nosacījumi un mērķis. Izolētā datubāzē pamatdati saglabājās sākotnējie. No tās izņemti tieši seši sintētiskie atlīdzības ieraksti no šīs un abu atkārtoti pārbaudīto Basilisks pārbaudēm.
+- Gala pārbaudēs nebija jaunu servera kļūdu, brīdinājumu vai avāriju. Arhīvā `build-extractors/bin/Release/fixed/2026-12-07-leystone-rumblers/` ir 100 pārbaudītas diagnostikas kopijas ar manifesta SHA-256 `0C1C9DA8584A25C3F4EC78FAA98F10C0F8A813DADA2A7BF15D2C17A216D78775`. Izdzēsti četri pārģenerējami faili, atbrīvojot 151 373 379 baitus. Darba serveri pārbaudes un datu izvietošanas laikā bija izslēgti. Klienta attēlojums un faktiskā pārvietošanās vēl jāpārbauda.
