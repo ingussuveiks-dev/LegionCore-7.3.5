@@ -8,8 +8,10 @@
 #include "TanaanPlanningMap.h"
 #include "TanaanSignalFlight.h"
 #include "GossipDef.h"
+#include "Group.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
+#include "PathGenerator.h"
 #include "ScriptedGossip.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
@@ -18,6 +20,159 @@ namespace
 {
 constexpr uint32 TanaanJungleMap = 1464;
 constexpr uint32 TanaanJungleZone = 6723;
+
+namespace Taladite
+{
+constexpr uint32 MasteryQuest = 39176;
+constexpr uint32 RepairQuest = 39177;
+constexpr uint32 Ruined = 94605;
+constexpr uint64 RuinedSpawn = 910970;
+constexpr uint32 RepairCredit = 94689;
+constexpr uint32 RepairSpell = 187666;
+constexpr uint32 SummonRepaired = 187679;
+constexpr int32 CrystalCost = 1000;
+Position const Camp{4537.65f, 348.788f, 222.094f};
+
+bool IsRuined(Creature const* actor)
+{
+    return actor && actor->GetEntry() == Ruined && actor->GetMapId() == TanaanJungleMap &&
+        actor->GetDBTableGUIDLow() == RuinedSpawn;
+}
+
+bool CanRepair(Player* player, Creature const* actor)
+{
+    return IsRuined(actor) && actor->IsAlive() && player && player->IsAlive() && player->CanContact() &&
+        !player->IsSpectator() && !player->HasPendingTeleport() && player->HasSkill(SKILL_JEWELCRAFTING) &&
+        (!player->GetGroup() || !player->GetGroup()->isRaidGroup()) &&
+        player->GetQuestStatus(RepairQuest) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(RepairQuest, RepairCredit) &&
+        player->HasCurrency(CURRENCY_TYPE_APEXIS_CRYSTAL, CrystalCost) && player->InSamePhase(actor) &&
+        player->IsWithinDistInMap(actor, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(actor);
+}
+}
+
+struct npc_tanaan_ruined_gemcutter : ScriptedAI
+{
+    explicit npc_tanaan_ruined_gemcutter(Creature* actor) : ScriptedAI(actor) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        using namespace Taladite;
+        auto player = viewer ? viewer->ToPlayer() : nullptr;
+        return IsRuined(me) && player && const_cast<Player*>(player)->HasSkill(SKILL_JEWELCRAFTING) &&
+            !player->GetQuestRewardStatus(RepairQuest) && (player->IsActiveQuest(MasteryQuest) ||
+                (player->GetQuestRewardStatus(MasteryQuest) && !player->GetQuestObjectiveData(RepairQuest, RepairCredit)));
+    }
+
+    void sGossipHello(Player* player) override
+    {
+        using namespace Taladite;
+        if (!CanRepair(player, me))
+            return;
+        player->PlayerTalkClass->GetGossipMenu().AddMenuItem(-1, GossipOptionNpc::None,
+            "Repair the construct for 1,000 Apexis Crystals", GOSSIP_SENDER_MAIN, RepairSpell, "", 0);
+        player->SendPreparedGossip(me);
+    }
+
+    void sGossipSelect(Player* player, uint32 /*menu*/, uint32 option) override
+    {
+        using namespace Taladite;
+        if (!CanRepair(player, me) || player->PlayerTalkClass->GetGossipOptionAction(option) != RepairSpell)
+            return;
+        player->PlayerTalkClass->SendCloseGossip();
+        player->CastSpell(player, RepairSpell, true);
+    }
+};
+
+class spell_tanaan_gemcutter_repair : public SpellScript
+{
+    PrepareSpellScript(spell_tanaan_gemcutter_repair);
+
+    Creature* GetConstruct(Player* player) const
+    {
+        return player && player->GetMapId() == TanaanJungleMap ?
+            player->FindNearestCreature(Taladite::Ruined, INTERACTION_DISTANCE, true) : nullptr;
+    }
+
+    SpellCastResult Check()
+    {
+        auto player = GetCaster()->ToPlayer();
+        return Taladite::CanRepair(player, GetConstruct(player)) ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    }
+
+    void PayAndRepair(SpellEffIndex index)
+    {
+        using namespace Taladite;
+        PreventHitDefaultEffect(index);
+        auto player = GetCaster()->ToPlayer();
+        auto actor = GetConstruct(player);
+        if (GetHitUnit() != player || !CanRepair(player, actor))
+            return;
+
+        // Tie the spell's personal objective credit to the same payment and refund if it fails.
+        player->ModifyCurrency(CURRENCY_TYPE_APEXIS_CRYSTAL, -CrystalCost, false, true, false, false);
+        player->KilledMonsterCredit(RepairCredit, ObjectGuid::Empty, RepairSpell);
+        if (!player->GetQuestObjectiveData(RepairQuest, RepairCredit))
+        {
+            player->ModifyCurrency(CURRENCY_TYPE_APEXIS_CRYSTAL, CrystalCost, false, true, false, false, false, true);
+            return;
+        }
+        player->CastSpell(actor, SummonRepaired, true);
+        actor->UpdateObjectVisibility();
+    }
+
+    void FinishCast()
+    {
+        // The native currency reagent would also be consumed after the hit.
+        PreventCurrencyReagentConsumption();
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_tanaan_gemcutter_repair::Check);
+        OnEffectHitTarget += SpellEffectFn(spell_tanaan_gemcutter_repair::PayAndRepair, EFFECT_0, SPELL_EFFECT_KILL_CREDIT);
+        AfterCast += SpellCastFn(spell_tanaan_gemcutter_repair::FinishCast);
+    }
+};
+
+struct npc_tanaan_repaired_gemcutter : ScriptedAI
+{
+    explicit npc_tanaan_repaired_gemcutter(Creature* actor) : ScriptedAI(actor) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        auto player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!player || player->GetMapId() != TanaanJungleMap || !player->GetQuestObjectiveData(Taladite::RepairQuest, Taladite::RepairCredit) ||
+            me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != Taladite::SummonRepaired)
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+        me->SetReactState(REACT_PASSIVE);
+        PathGenerator path(me);
+        path.SetPathLengthLimit(1000.f);
+        if (path.CalculatePath(Taladite::Camp) && (path.GetPathType() & PATHFIND_NORMAL) &&
+            Taladite::Camp.GetExactDist(path.GetActualEndPosition().x, path.GetActualEndPosition().y, path.GetActualEndPosition().z) < 3.f)
+        {
+            me->setActive(true);
+            Movement::MoveSplineInit init(*me);
+            init.MovebyPath(path.GetPath());
+            init.SetWalk(false);
+            if (auto duration = init.Launch(); duration > 0)
+                _remaining = duration + 1000;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_remaining <= diff)
+            me->DespawnOrUnsummon(1);
+        else
+            _remaining -= diff;
+    }
+
+private:
+    uint32 _remaining = 8000;
+};
 
 struct TelemetryRoute
 {
@@ -701,6 +856,9 @@ class spell_supreme_doom : public SpellScriptLoader
 
 void AddSC_wod_tanaan_jungle()
 {
+    RegisterCreatureAI(npc_tanaan_ruined_gemcutter);
+    RegisterCreatureAI(npc_tanaan_repaired_gemcutter);
+    RegisterSpellScript(spell_tanaan_gemcutter_repair);
     RegisterCreatureAI(npc_tanaan_signal_machine);
     RegisterCreatureAI(npc_tanaan_signal_flight);
     RegisterGameObjectAI(go_tanaan_telemetry_beacon);
