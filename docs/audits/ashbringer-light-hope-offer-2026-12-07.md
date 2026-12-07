@@ -1,0 +1,7 @@
+# We Meet at Light’s Hope pēc Ashbringer
+
+Spēlētājs pabeidza Tiriona ainu un nodeva *The Search for the Highlord* 38376 pie Lord Maxwell Tyrosus. Pēc nodošanas vienā sarunas logā bija divi *We Meet at Light’s Hope* piedāvājumi. Foto ar abiem pieņemtajiem kvestiem parāda 42811 divus mērķus un 38576 papildu Dalaran Crater portāla mērķi. Nākamajā attēlā spēlētājam bija palicis 42811. Legion laika kvesta apraksts sasaista tieši 42811 ar Maxwellu Hope’s End. [Legion kvesta maršruts](https://www.wowhead.com/quest%3D42811/we-meet-at-lights-hope)
+
+Darba datos Maxwell 91144 vienlaikus bija 38576 un 42811 sākšanas saite. 42811 nebija priekšnoteikuma, savukārt 38576 darba datos var sākt arī pēc *The Silver Hand* 42120 un *Shrine of the Truthguard* 42017. Migrācija noņem tieši 91144 un 38576 sākšanas rindu un prasa nodotu 38376, lai sāktu 42811. Pārējo 38576 devēju dati un visu trīs variantu nodošanas saites pie Maxwell 100031 paliek pieejamas, ieskaitot iepriekš pieņemtos kvestus. 42811 saglabā savu saiti uz *A United Force* 38566. Servera kodā `PrevQuestID` izmanto gan piedāvājuma redzamības, gan pieņemšanas pārbaudē.
+
+Aktīvās izspēles laikā veiktas tikai pirmavotu, darba datu un migrācijas pārbaudes. Labojuma darbība klientā jāpārbauda pēc migrācijas ielādes. Atgriešanās lidojumam saglabāta 91145 un 180977 klikšķa saite, bet darba datos 91145 izvietojuma mapē 1500 nav. Lidojums ir izvēles mērķis. Nepieciešamā ieeja ir Secret Door 245526 Light’s Hope Chapel un nodošanas devējs 100031 atrodas zem tās.
