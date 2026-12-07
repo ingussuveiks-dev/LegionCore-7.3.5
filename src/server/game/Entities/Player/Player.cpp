@@ -23,6 +23,7 @@
 #include "TanaanEyeOfKilrogg.h"
 #include "TanaanPlanningMap.h"
 #include "SealingFate.h"
+#include "GarrisonMgr.h"
 #include "SunsongRanchTutorial.h"
 #include "ArboretumSerpent.h"
 #include "VashjirBattlemaiden.h"
@@ -18560,6 +18561,25 @@ void Player::SendNewItem(Item* item, uint32 count, bool received, bool created, 
 /***                    GOSSIP SYSTEM                  ***/
 /*********************************************************/
 
+bool SealingFate::CanClaimArmory(Player& player, Creature& quartermaster, Quest const* tracker)
+{
+    bool const horde = player.GetTeam() == HORDE;
+    if (quartermaster.GetEntry() != (horde ? 79815 : 77377) ||
+        player.GetMapId() != (horde ? 1153 : 1159) || !player.GetMap()->IsGarrison() ||
+        player.GetInstanceId() != player.GetGUIDLow() ||
+        !tracker || !tracker->IsWeekly() || tracker->RewardCurrencyId[0] != Seal || tracker->RewardCurrencyCount[0] != 1 ||
+        !player.IsAlive() || !player.SatisfyQuestLevel(tracker, false) || player.IsQuestWeekRewarded(ArmoryTracker))
+        return false;
+
+    Garrison* garrison = player.GetGarrisonPtr();
+    Plot const* plot = garrison ? garrison->GetPlotWithBuildingType(GARR_BTYPE_WARMILL) : nullptr;
+    return plot && plot->BuildingInfo.PacketInfo && plot->BuildingInfo.PacketInfo->Active &&
+        plot->BuildingInfo.PacketInfo->GarrBuildingID == ArmoryBuilding &&
+        plot->BuildingInfo.Spawns.count(quartermaster.GetGUID()) &&
+        player.GetNPCIfCanInteractWith(quartermaster.GetGUID(), UNIT_NPC_FLAG_GOSSIP) == &quartermaster &&
+        player.IsWithinLOSInMap(&quartermaster) && CanAcquire(player);
+}
+
 void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool showQuests /*= false*/)
 {
     PlayerMenu* menu = PlayerTalkClass;
@@ -18725,6 +18745,14 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
             menu->GetGossipMenu().AddGossipMenuItemData(itr->second.OptionIndex, itr->second.ActionMenuID, itr->second.ActionPoiID);
         }
     }
+
+    if (showQuests)
+        if (Creature* quartermaster = source->ToCreature())
+            if (SealingFate::CanClaimArmory(*this, *quartermaster, sQuestDataStore->GetQuestTemplate(SealingFate::ArmoryTracker)))
+                if (auto text = sBroadcastTextStore.LookupEntry(SealingFate::ArmoryOptionText))
+                    menu->GetGossipMenu().AddMenuItem(-1, GossipOptionNpc::None,
+                        DB2Manager::GetBroadcastTextValue(text, GetSession()->GetSessionDbLocaleIndex(), getGender()),
+                        quartermaster->GetGUIDLow(), SealingFate::ArmoryTracker, {}, 0);
 }
 
 void Player::SendPreparedGossip(WorldObject* source)
@@ -18768,6 +18796,22 @@ void Player::OnGossipSelect(WorldObject* source, uint32 gossipListId, uint32 men
         return;
     GossipOptionNpc gossipOptionNpc = item->OptionNpc;
     ObjectGuid guid = source->GetGUID();
+
+    if (item->Action == SealingFate::ArmoryTracker && gossipOptionNpc == GossipOptionNpc::None &&
+        !gossipMenu.GetItemData(gossipListId))
+    {
+        Creature* quartermaster = source->ToCreature();
+        if (!quartermaster || item->Sender != quartermaster->GetGUIDLow())
+            return;
+
+        Quest const* tracker = sQuestDataStore->GetQuestTemplate(SealingFate::ArmoryTracker);
+        if (SealingFate::CanClaimArmory(*this, *quartermaster, tracker))
+            RewardQuest(tracker, 0, quartermaster, false);
+
+        PlayerTalkClass->ClearMenus();
+        PlayerTalkClass->SendCloseGossip();
+        return;
+    }
 
     if (source->IsGameObject())
     {
@@ -19256,6 +19300,9 @@ bool Player::CanSeeStartQuest(Quest const* quest)
 
 bool Player::CanTakeQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == SealingFate::ArmoryTracker)
+        return false;
+
     if (SealingFate::IsPaidQuest(quest->GetQuestId()) && !SealingFate::CanAcquire(*this))
         return false;
 
@@ -19509,6 +19556,9 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == SealingFate::ArmoryTracker)
+        return false;
+
     if (SealingFate::IsPaidQuest(quest->GetQuestId()) &&
         (!SealingFate::CanAcquire(*this) || !SatisfyQuestPreviousQuest(quest, msg)))
         return false;
@@ -20318,6 +20368,14 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
+    uint32 const quest_id = quest->GetQuestId();
+    if (quest_id == SealingFate::ArmoryTracker)
+    {
+        Creature* quartermaster = questGiver ? questGiver->ToCreature() : nullptr;
+        if (!quartermaster || !SealingFate::CanClaimArmory(*this, *quartermaster, quest))
+            return;
+    }
+
     // Automatic tasks bypass the usual turn-in admission. Reject an expired,
     // removed or already rewarded rotation before consuming anything or
     // removing the task, even when RewardQuest is called directly.
@@ -20328,7 +20386,6 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     //should work fine, cause far teleport will be executed in Player::Update()
     SetCanDelayTeleport(true);
 
-    uint32 quest_id = quest->GetQuestId();
     CharacterDatabaseTransaction rewardTrans = CharacterDatabase.BeginTransaction();
 
     RemoveQuestRewardItems(*this, quest);
@@ -20611,7 +20668,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     // Oil and the follow-up rewards must survive a restart with their daily cooldown.
     if (TanaanPlanningMap::ForOil(quest_id) || TanaanPlanningMap::ForTask(quest_id) || TanaanPlanningMap::IsFollowup(quest_id))
         _SaveDailyQuestStatus(rewardTrans);
-    if (SealingFate::IsPaidQuest(quest_id))
+    if (SealingFate::IsPaidQuest(quest_id) || quest_id == SealingFate::ArmoryTracker)
         _SaveWeeklyQuestStatus(rewardTrans);
     if (quest->IsSeasonal())
         _SaveSeasonalQuestStatus(rewardTrans);

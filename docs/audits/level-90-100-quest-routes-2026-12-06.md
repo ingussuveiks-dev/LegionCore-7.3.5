@@ -18,9 +18,11 @@ Pēc Tanaan un Ashran labojumiem jaunā tikai lasāmā atlasē no 5 545 aktīvie
 
 ### Turpmāk pārbaudāmie maršruti
 
-- *Seal of Tempered Fate: Armory* 36058 joprojām trūkst abu trešā līmeņa garnizona NPC izvietojumu un bezmaksas zīmoga sarunas sasaistes. [Armory avotu pārbaude](sealing-fate-2026-12-07.md#armory-36058-avotu-pārbaude)
+- *Seal of Tempered Fate: Armory* 36058 bezmaksas saruna un atlīdzība pārbaudīta visos četros trešā līmeņa garnizona laukumos. Izvietošana gaida darba servera izslēgšanu. [Armory servera pārbaude](armory-seal-2026-12-07.md)
 - *The Eye of Kilrogg* 38274 servera pusē pārbaudīts abām frakcijām no Braknoth piedāvājuma un Eye Holder laupījuma līdz privātajam rituālam, 91475 sakāvei un Ariok atlīdzībai. Klientā vēl jāpārbauda ainas attēlojums un faktiskā pārvietošanās. [Eye Holder un rituāla audits](eye-of-kilrogg-holders-2026-12-07.md)
 - Shattrath Harbor 234433 un *The Broken Academy* 240566 izvēles darbībām joprojām trūkst sākotnējo veidņu vai identificējamas mijiedarbības ar pareizo ieskaiti. Abu pamatmaršrutu servera atlīdzība ir pārbaudīta agrāk. [Abu izvēles mērķu avotu pārbaude](level-90-100-quests-2026-12-04.md#abu-izvēles-objektu-atkārtotā-avotu-pārbaude)
+
+Atkārtoti nolasot darba datus, pārbaudīti piecu agrāk atvērto iebrukumu 45058, 45390, 45439, 45927 un 46262 sešu stundu apgabali un izvēlētie mērķu izvietojumi. Pārbaudīti arī abu frakciju 12 Garnizona reidu pāru piedāvājumi un Ko’ragh mērķis. *Ritual of Doom* 42517 vairs nav vecās sākuma komandas. Pamatmaršrutu iepriekšējās servera pārbaudes un klienta robežas ir attiecīgajos auditos. [Iebrukumu pārbaudes](legion-assault-objectives-2026-12-05.md) · [Stormheimas iebrukumi](stormheim-assault-actors-2026-12-07.md) · [Garnizona reidi](draenor-raid-weeklies-2026-12-07.md) · [Ritual of Doom](dreadscar-ritual-of-doom-2026-12-05.md)
 
 ## Vēsturiskās Seer Kazal rotācijas un Pandaria profesiju ieraksti
 
@@ -125,7 +127,7 @@ Darba servera `quest_template_locale` dati aizpildīja 2 721 iepriekš trūksto�
 
 Vēsturisko avotu pārbaude izņēma no atvērto piedāvājumu skaita trīs ierakstus. *A Father and His Son* 36358 un *Unruly Visitors* 36570 ir atsaukti Draenor varianti bez darba piedāvājuma. TrinityCore 7.2.5–7.3.5 pieraksti apzīmē 40501 kā `REUSEME_40501`. Tā uzdevuma objekti darba datos pieder 37837, un saglabātajam nodošanas aktierim 90233 nav izvietojuma. Audits šiem konkrētajiem ID saglabā mērķu pārbaudes signālus un sāktu piedāvājumu atzītu, ja tas datiem tiktu pievienots. Pēc atkārtotas atlases paliek 1 904 sākšanas un 215 nodošanas kandidāti. Visas 22 auditora regresijas sekmīgas, bez jaunām servera kļūdām vai avārijām. [A Father and His Son](https://www.wowhead.com/quest%3D36358/a-father-and-his-son) [Unruly Visitors](https://www.wowhead.com/quest%3D36570/unruly-visitors)
 
-*Arcane Sanctum: Ko’ragh* 37757/37767 un saistītajiem Draenor iknedēļas reidu kvestiem ir saglabāti Rokhan un Bodrick Grey nodošanas ieraksti. 6.1 un 6.2 avoti sākšanai norāda uz 3. līmeņa Garnizona viesiem Saurfang un Muradin. Darba datos Muradin 89763 ir viens izvietojums kartē 1159, bet Frostwall Saurfang 89753 un 91195 izvietojumu nav. Divu uzdevumu piedāvājuma rindas katrai frakcijai jau ir, tostarp *Walled City: Brackenspore* un *Auchindoun*. Ko’ragh variantiem un pārējo pārbaudīto reidu piedāvājumiem vēl vajadzīga viesu rotācija un pieejamības pārbaude. Nosacījumi pilnam reidu piedāvājuma ciklam vēl nav atgūti. [Blizzard 6.1 piezīmes](https://worldofwarcraft.blizzard.com/en-gb/news/18061638/the-adventure-continues-in-61) [Blizzard 6.2 atjauninājums](https://worldofwarcraft.blizzard.com/en-gb/news/19803855/patch-62-hotfixes-august-26) [Garnizona viesu un reidu pārskats](https://www.wowhead.com/guide/garrisons/town-hall-daily-quests)
+*Arcane Sanctum: Ko’ragh* 37757/37767 un saistītajiem Draenor iknedēļas reidu kvestiem pirmajā atlasē bija saglabāti Rokhan un Bodrick Grey nodošanas ieraksti. Turpinājumā atjaunots Frostwall Saurfang 91195 izvietojums un kopā ar esošo Muradin 89763 pārbaudīti visi 12 vietējās rotācijas pāri. Blizzard sākotnējais viesu ierašanās grafiks joprojām nav atgūts. [Garnizona reidu audits](draenor-raid-weeklies-2026-12-07.md)
 
 ## Stormheimas iebrukuma pilno ierakstu pārbaude
 

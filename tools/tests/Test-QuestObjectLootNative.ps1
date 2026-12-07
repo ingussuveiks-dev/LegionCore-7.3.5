@@ -108,7 +108,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$TwilightCitadelEscort,[switch]$TwilightCitadelEscortHorde,
       [switch]$QuestionTheSlaves,[switch]$QuestionTheSlavesHorde,
       [switch]$TwilightShores,[switch]$ElementiumDepthsGoldmine,[switch]$ElementiumDepthsGoldmineHorde,[switch]$ElementiumDepthsRunes,[switch]$ElementiumDepthsFirePortal,[switch]$ElementiumDepthsFirePortalHorde,[switch]$ElementiumDepthsFirePortalPet,[switch]$TwilightDemonChain,[switch]$UldumAfterTheFall,[switch]$UldumAfterTheFallHorde,[switch]$VashjirGunpowder,[switch]$VashjirGunpowderHorde,[switch]$FrostfireAgurakSpears,[switch]$FrostfireAgurakSpearsScout,[switch]$FrostfireAgurakHarpoon,[switch]$UlduarValanyr,[switch]$UlduarValanyrNoShards,[switch]$EyeHeartOfMagic,[switch]$EyeHeartOfMagic25,[switch]$WinterVeilTreats,[switch]$TanaanTelemetryBeacons,[switch]$TanaanHunterDailies,[switch]$TanaanPressingTheAttack,[switch]$WardensFelInfusion,[switch]$WardensBreakingOut,[switch]$OurLastHope,[switch]$TanithriaTailoring,[switch]$LyndrasTailoring,[switch]$HonoringSuccess,[switch]$HulnArrival,[switch]$VignetteTracking,[switch]$ArchdruidOfLore,[switch]$LegionProfessionWorkOrders,[switch]$LegionFishingWorldQuests,[switch]$LegionSkinningWorldQuests,[switch]$RiseIllidari,[switch]$MoongladeDreamway,[switch]$DreamgroveJourney,[switch]$DruidArtifactChoice,
-      [switch]$OwynnGearingUp,[switch]$EmpatheticHerb,[switch]$UnearthedMagic,[switch]$EyeOfKilroggHolders,[switch]$EyeOfKilroggRitual,[switch]$CeremonialDrums,[switch]$MountainstriderRoundup,[switch]$TanaanPlanningMap,[switch]$SealingFate,
+      [switch]$OwynnGearingUp,[switch]$EmpatheticHerb,[switch]$UnearthedMagic,[switch]$EyeOfKilroggHolders,[switch]$EyeOfKilroggRitual,[switch]$CeremonialDrums,[switch]$MountainstriderRoundup,[switch]$TanaanPlanningMap,[switch]$SealingFate,[switch]$ArmorySeal,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -293,6 +293,7 @@ if($CeremonialDrums){++$scopedProbes}
 if($MountainstriderRoundup){++$scopedProbes}
 if($TanaanPlanningMap){++$scopedProbes}
 if($SealingFate){++$scopedProbes}
+if($ArmorySeal){++$scopedProbes}
 if($EmpatheticHerb){++$scopedProbes}
 if($UnearthedMagic){++$scopedProbes}
 if($WardensFelInfusion){++$scopedProbes}
@@ -1450,7 +1451,7 @@ if($TanaanPressingTheAttack){
  $probeSource = "$PSScriptRoot/NativeTanaanPressingTheAttack.cpp"
  [IO.File]::WriteAllText("$out/NativeTanaanPressingTheAttack.inc",$query+' " WHERE ID IN(37891,37940,37966,38020,39449,39450,39453,39454,39526,39574) ORDER BY ID"')
 }
-if($OwynnGearingUp -or $EmpatheticHerb -or $UnearthedMagic -or $EyeOfKilroggHolders -or $EyeOfKilroggRitual -or $CeremonialDrums -or $MountainstriderRoundup -or $TanaanPlanningMap -or $SealingFate){
+if($OwynnGearingUp -or $EmpatheticHerb -or $UnearthedMagic -or $EyeOfKilroggHolders -or $EyeOfKilroggRitual -or $CeremonialDrums -or $MountainstriderRoundup -or $TanaanPlanningMap -or $SealingFate -or $ArmorySeal){
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
 }
@@ -1481,6 +1482,10 @@ if($TanaanPlanningMap){
 if($SealingFate){
  $probeSource = "$PSScriptRoot/NativeSealingFate.cpp"
  [IO.File]::WriteAllText("$out/NativeSealingFate.inc",$query+' " WHERE ID IN(13410,36054,36055,36056,36057,36058,37452,37453,37454,37455,37456,37457,37458,37459,39020) ORDER BY ID"')
+}
+if($ArmorySeal){
+ $probeSource = "$PSScriptRoot/NativeArmorySeal.cpp"
+ [IO.File]::WriteAllText("$out/NativeArmorySeal.inc",$query+' " WHERE ID IN(36054,36055,36056,36058,37043,37092,38175,38188) OR ID IN (SELECT QuestID FROM mission_quest_link) ORDER BY ID"')
 }
 if($EmpatheticHerb){
  $probeSource = "$PSScriptRoot/NativeEmpatheticHerb.cpp"
