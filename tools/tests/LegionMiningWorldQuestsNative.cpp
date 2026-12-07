@@ -196,4 +196,6 @@ void CheckHardLeystone()
 }
 }
 
+#ifndef LEGION_MINING_DEPOSITS_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckHardLeystone, false); }
+#endif
