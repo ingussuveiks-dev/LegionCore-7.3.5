@@ -13,6 +13,7 @@
 #include "PassiveAI.h"
 #include "TemporarySummon.h"
 #include "vrekt_scene.h"
+#include "stormheim_assault_souls.h"
 
 enum eSpells
 {
@@ -660,6 +661,9 @@ public:
 
 void AddSC_stormheim()
 {
+    new condition_stormheim_assault_attempt();
+    new npc_stormheim_kormag();
+    RegisterSpellScript(spell_stormheim_soul_device);
     new npc_vrekt();
     new npc_vrekt_scene();
     new eventobject_stormheim_conquest();

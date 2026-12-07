@@ -139,6 +139,7 @@
 #include "QuestItemObjectUse.h"
 #include "QuestLootChest.h"
 #include "QuestDef.h"
+#include "StormheimAssaultActors.h"
 #include "QuestPackets.h"
 #include "RestMgr.h"
 #include "ScenarioMgr.h"
@@ -22273,8 +22274,24 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
         if (real_entry == 103739 && !SkyholdArtifactReturn::CanCredit(this, qInfo))
             continue;
 
-        if (questid == QUEST_BREAK_THEIR_GARRISON && !CanRewardWorldQuest(qInfo))
+        if ((questid == QUEST_BREAK_THEIR_GARRISON || questid == QUEST_SOULS_OF_THE_VRYKUL ||
+            questid == QUEST_STORMHEIM_MURLOC_ASSAULT) && !CanRewardWorldQuest(qInfo))
             continue;
+
+        bool const kormag = questid == QUEST_SOULS_OF_THE_VRYKUL && real_entry == StormheimAssault::Kormag;
+        bool const zemorath = questid == QUEST_STORMHEIM_MURLOC_ASSAULT && real_entry == StormheimAssault::Zemorath;
+        if (kormag || zemorath)
+        {
+            uint32 const spawn = kormag ? StormheimAssault::KormagSpawn : StormheimAssault::ZemorathSpawn;
+            if (!killed || killed->IsAlive() || killed->GetMapId() != StormheimAssault::MapId ||
+                killed->GetDBTableGUIDLow() != spawn || !InSamePhase(killed))
+                continue;
+            if (zemorath && !std::any_of(qInfo->GetObjectives().begin(), qInfo->GetObjectives().end(), [this, qInfo](QuestObjective const& obj)
+            {
+                return obj.Type == QUEST_OBJECTIVE_TASK_IN_ZONE && HasQuestObjectiveComplete(qInfo, obj);
+            }))
+                continue;
+        }
 
         if (q_status->Status == QUEST_STATUS_INCOMPLETE && (!GetGroup() || !GetGroup()->isRaidGroup() || qInfo->IsAllowedInRaid(GetMap()->GetDifficultyID())))
         {
