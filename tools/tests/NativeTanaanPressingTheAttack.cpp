@@ -1,6 +1,7 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
 #include "DB2Stores.h"
+#include "TanaanPlanningMap.h"
 
 void AddSC_wod_tanaan_jungle();
 
@@ -19,7 +20,7 @@ void LoadAssaults()
 {
     LoadBarrensQuests(
 #include "NativeTanaanPressingTheAttack.inc"
-        , 8);
+        , 10);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
         "WHERE guid IN(299512,299612,298720,298747,299928,299721)");
@@ -101,6 +102,8 @@ void CheckPressingTheAttack()
         LootPlayer player(KeepSession(map, "Pressing the Attack"), map, horde ? 997 : 996, giver.GetPosition());
         PrepareVisitor(player, horde ? RACE_ORC : RACE_HUMAN);
         player.SetLevel(100);
+        if (!counterfactual)
+            player.SetDailyQuestStatus(TanaanPlanningMap::Assaults[0].Oil[horde]);
         Accept(player, giver, daily);
         Require(player.GetQuestStatus(daily) == QUEST_STATUS_INCOMPLETE, "The original faction giver did not offer Pressing the Attack");
         auto count = [&]() { return player.GetQuestObjectiveData(daily, Proxy); };
@@ -111,9 +114,13 @@ void CheckPressingTheAttack()
         sScriptMgr->OnPlayerQuestReward(&player, sQuestDataStore->GetQuestTemplate(temple));
         Require(!count(), "The Temple receipt was accepted outside the Temple");
 
-        FinishArea(player, Actor(map, TempleWolf), chapter, 90478, true);
+        uint32 const firstTask = counterfactual ? chapter : temple;
+        FinishArea(player, Actor(map, TempleWolf), firstTask, 90478, true);
         Require(count() == (counterfactual ? 0 : 1), "The chapter bonus completion gave the wrong daily credit");
-        FinishArea(player, Actor(map, TempleSecondWolf), temple, 90478);
+        if (counterfactual)
+            FinishArea(player, Actor(map, TempleSecondWolf), temple, 90478);
+        else
+            sScriptMgr->OnPlayerQuestReward(&player, sQuestDataStore->GetQuestTemplate(temple));
         Require(count() == (counterfactual ? 0 : 1), "A second quest variant from the same area granted duplicate credit");
 
         auto& fiend = Actor(map, ThroneFiend);

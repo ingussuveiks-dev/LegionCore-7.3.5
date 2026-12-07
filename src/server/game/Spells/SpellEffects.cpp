@@ -73,6 +73,7 @@
 #include "PetBattle.h"
 #include "BattlePetStableService.h"
 #include "Player.h"
+#include "TanaanPlanningMap.h"
 #include "EmbassyAllyChoice.h"
 #include "QuestData.h"
 #include "ScriptMgr.h"
@@ -7580,6 +7581,23 @@ void Spell::EffectQuestComplete(SpellEffIndex effIndex)
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
         if (!quest)
             return;
+
+        for (auto const& site : TanaanPlanningMap::Assaults)
+            for (std::size_t faction : {0, 1})
+                if (m_spellInfo->Id == site.TrackerSpell[faction] &&
+                    (questId == site.Tracker[faction] || questId == TanaanPlanningMap::AnyChoice[faction]))
+                {
+                    if (player == m_caster && player->GetMapId() == TanaanPlanningMap::MapId &&
+                        TanaanPlanningMap::Faction(*player) == faction &&
+                        player->GetQuestStatus(site.Oil[faction]) == QUEST_STATUS_INCOMPLETE && !player->IsQuestDailyRewarded(questId))
+                    {
+                        player->SetDailyQuestStatus(questId);
+                        player->AddDynamicValue(PLAYER_DYNAMIC_FIELD_DAILY_QUESTS_COMPLETED, questId);
+                        if (uint32 bit = sDB2Manager.GetQuestUniqueBitFlag(questId))
+                            player->SetQuestCompletedBit(bit, true);
+                    }
+                    return;
+                }
 
         if (m_spellInfo->Id == RavenskarArrival::ArrivalSpell && questId == RavenskarArrival::Marker)
         {

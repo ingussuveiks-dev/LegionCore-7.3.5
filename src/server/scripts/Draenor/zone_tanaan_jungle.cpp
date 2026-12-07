@@ -2,6 +2,10 @@
 #include "ScriptedCreature.h"
 #include "GameObjectAI.h"
 #include "DB2Stores.h"
+#include "GameTime.h"
+#include "ObjectMgr.h"
+#include "QuestData.h"
+#include "TanaanPlanningMap.h"
 
 namespace
 {
@@ -12,46 +16,181 @@ constexpr uint32 TanaanJungleMap = 1464;
 constexpr uint32 TanaanJungleZone = 6723;
 constexpr uint64 FirstTelemetryBeaconSpawn = 910956;
 constexpr uint32 TelemetryBeaconCount = 5;
-constexpr uint32 PressingTheAttackAlliance = 39574;
-constexpr uint32 PressingTheAttackHorde = 39526;
-constexpr uint32 BonusObjectiveAreaComplete = 96044;
-constexpr std::array<uint32, 7> TanaanAssaultAreas{4232, 4237, 4244, 4252, 4253, 4283, 4295};
+
+struct go_tanaan_planning_map : GameObjectAI
+{
+    explicit go_tanaan_planning_map(GameObject* board) : GameObjectAI(board) { }
+
+    bool GossipHello(Player* player, bool /*isUse*/) override { return GossipUse(player); }
+
+    bool GossipUse(Player* player) override
+    {
+        using namespace TanaanPlanningMap;
+        if (!player || !CanOpen(*player))
+            return true;
+
+        DailyChoice const& choice = Choices[RotationDay() % Choices.size()];
+        auto const* data = sObjectMgr->GetPlayerChoice(choice.Id);
+        if (!data || !data->GetResponse(choice.Responses[0]) || !data->GetResponse(choice.Responses[1]))
+            return true;
+
+        if (player->CastSpell(player, go->GetGOInfo()->goober.spell, true) != SPELL_CAST_OK)
+            return true;
+
+        Offer const offer{player->GetSession(), sWorld->GetNextDailyQuestsResetTime(), GameTime::GetGameTime() + MINUTE};
+        _offers[player->GetGUID()] = offer;
+        player->SendDisplayPlayerChoice(go->GetGUID(), choice.Id);
+        return true;
+    }
+
+    void Select(Player& player, uint32 choiceId, uint32 responseId)
+    {
+        using namespace TanaanPlanningMap;
+        auto const found = _offers.find(player.GetGUID());
+        if (found == _offers.end())
+            return;
+
+        Offer const offer = found->second;
+        if (offer.Session != player.GetSession() || offer.Expires < GameTime::GetGameTime() ||
+            offer.Reset != sWorld->GetNextDailyQuestsResetTime() || !CanOpen(player))
+        {
+            _offers.erase(found);
+            return;
+        }
+
+        DailyChoice const& choice = Choices[RotationDay() % Choices.size()];
+        if (choice.Id != choiceId)
+            return;
+        auto const response = std::find(choice.Responses.begin(), choice.Responses.end(), responseId);
+        if (response == choice.Responses.end())
+            return;
+
+        auto const faction = Faction(player);
+        Assault const& site = Assaults[choice.Sites[response - choice.Responses.begin()]];
+        Quest const* oil = sQuestDataStore->GetQuestTemplate(site.Oil[faction]);
+        if (!oil || !player.CanTakeQuest(oil, true) || !player.CanAddQuest(oil, true))
+            return;
+
+        _offers.erase(found);
+        player.AddQuestAndCheckCompletion(oil, go);
+        if (player.GetQuestStatus(site.Oil[faction]) == QUEST_STATUS_INCOMPLETE)
+        {
+            player.CastSpell(&player, site.TrackerSpell[faction], true);
+            player.UpdateForQuestWorldObjects();
+        }
+    }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        auto const now = GameTime::GetGameTime();
+        for (auto it = _offers.begin(); it != _offers.end();)
+            if (it->second.Expires < now)
+                it = _offers.erase(it);
+            else
+                ++it;
+    }
+
+    void Close(ObjectGuid const& player) { _offers.erase(player); }
+
+private:
+    bool CanOpen(Player& player) const
+    {
+        using namespace TanaanPlanningMap;
+        auto const faction = Faction(player);
+        if (go->GetMapId() != MapId || go->GetEntry() != BoardEntry[faction] ||
+            go->GetDBTableGUIDLow() != BoardSpawn[faction] || !go->isSpawned() ||
+            go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+            !player.IsAlive() || !player.CanContact() || player.IsSpectator() || player.HasPendingTeleport() ||
+            player.GetUnitBeingMoved() != &player ||
+            player.getLevel() < 100 || !player.IsQuestRewarded(Introduction[faction]) ||
+            !player.canSeeOrDetect(go) || !go->IsWithinDistInMap(&player, go->GetInteractionDistance()) || !go->IsWithinLOSInMap(&player))
+            return false;
+
+        for (auto const& site : Assaults)
+            if (player.GetQuestStatus(site.Oil[faction]) != QUEST_STATUS_NONE)
+                return false;
+        return true;
+    }
+
+    struct Offer
+    {
+        WorldSession const* Session;
+        time_t Reset;
+        time_t Expires;
+    };
+
+    std::unordered_map<ObjectGuid, Offer> _offers;
+};
 
 class tanaan_assault_daily : public PlayerScript
 {
 public:
     tanaan_assault_daily() : PlayerScript("tanaan_assault_daily") { }
 
+    void OnPlayerChoiceResponse(Player* player, uint32 choiceId, uint32 responseId) override
+    {
+        using namespace TanaanPlanningMap;
+        if (player->GetMapId() == MapId && choiceId == Choices[RotationDay() % Choices.size()].Id)
+            if (auto board = player->FindNearestGameObject(BoardEntry[Faction(*player)], 20.0f))
+                if (auto ai = dynamic_cast<go_tanaan_planning_map*>(board->AI()))
+                    ai->Select(*player, choiceId, responseId);
+    }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        using namespace TanaanPlanningMap;
+        if (player->IsInWorld() && player->GetMapId() == MapId)
+            if (auto board = player->FindNearestGameObject(BoardEntry[Faction(*player)], 20.0f))
+                if (auto ai = dynamic_cast<go_tanaan_planning_map*>(board->AI()))
+                    ai->Close(player->GetGUID());
+    }
+
     void OnQuestReward(Player* player, Quest const* task) override
     {
+        using namespace TanaanPlanningMap;
         if (task->Type != QUEST_TYPE_TASK || task->QuestSortID != -403 || player->GetMapId() != TanaanJungleMap ||
             !player->SatisfyQuestRace(task, false))
             return;
 
-        auto const site = std::find(TanaanAssaultAreas.begin(), TanaanAssaultAreas.end(), task->AreaGroupID);
-        if (site == TanaanAssaultAreas.end())
-            return;
-
-        uint32 const quest = player->GetTeam() == ALLIANCE ? PressingTheAttackAlliance : PressingTheAttackHorde;
-        auto progress = player->getQuestStatus(quest);
-        if (!progress || progress->Status != QUEST_STATUS_INCOMPLETE || !player->IsActiveQuest(quest))
+        uint32 const taskId = task->GetQuestId();
+        auto const* site = ForTask(taskId);
+        if (!site || !player->IsQuestRewarded(taskId))
             return;
 
         uint32 zone, area;
         player->GetZoneAndAreaId(zone, area);
-        auto const areas = sDB2Manager.GetAreasForGroup(*site);
-        if (zone != TanaanJungleZone || std::find(areas.begin(), areas.end(), area) == areas.end())
+        auto const areas = sDB2Manager.GetAreasForGroup(site->AreaGroup);
+        if (zone != Zone || std::find(areas.begin(), areas.end(), area) == areas.end())
             return;
 
-        // The chapter, assault and bonus-task variants share the same physical site.
-        uint32 const bit = 1u << (site - TanaanAssaultAreas.begin());
+        auto const faction = Faction(*player);
+        if (taskId == site->Chapter[faction])
+        {
+            // The chapter's native progress bar is the objective of this exact oil quest.
+            if (player->GetQuestStatus(site->Oil[faction]) == QUEST_STATUS_INCOMPLETE)
+                player->KilledMonsterCredit(OilCredit, ObjectGuid::Empty, site->TrackerSpell[faction]);
+            return;
+        }
+
+        auto const* oil = FinishedOil(*player);
+        if (!oil || oil == site)
+            return;
+        if (taskId == site->FirstBonus[faction])
+            player->SetDailyQuestStatus(site->Bonus[faction]);
+
+        uint32 const quest = PressingTheAttack[faction];
+        auto progress = player->getQuestStatus(quest);
+        if (!progress || progress->Status != QUEST_STATUS_INCOMPLETE || !player->IsActiveQuest(quest))
+            return;
+
+        uint32 const bit = 1u << (site - Assaults.data());
         if (progress->SavedScriptData & bit)
             return;
 
-        int32 const count = player->GetQuestObjectiveData(quest, BonusObjectiveAreaComplete);
+        int32 const count = player->GetQuestObjectiveData(quest, BonusCredit);
         progress->SavedScriptData |= bit;
-        player->KilledMonsterCredit(BonusObjectiveAreaComplete);
-        if (player->GetQuestObjectiveData(quest, BonusObjectiveAreaComplete) == count && player->getQuestStatus(quest) == progress)
+        player->KilledMonsterCredit(BonusCredit);
+        if (player->GetQuestObjectiveData(quest, BonusCredit) == count && player->getQuestStatus(quest) == progress)
             progress->SavedScriptData &= ~bit;
     }
 };
@@ -390,6 +529,7 @@ class spell_supreme_doom : public SpellScriptLoader
 void AddSC_wod_tanaan_jungle()
 {
     RegisterGameObjectAI(go_tanaan_telemetry_beacon);
+    RegisterGameObjectAI(go_tanaan_planning_map);
     new tanaan_assault_daily();
     new boss_kazzak_legion();
     new npc_twisted_reflection();

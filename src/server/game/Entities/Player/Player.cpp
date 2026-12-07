@@ -21,6 +21,7 @@
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
 #include "TanaanEyeOfKilrogg.h"
+#include "TanaanPlanningMap.h"
 #include "SunsongRanchTutorial.h"
 #include "ArboretumSerpent.h"
 #include "VashjirBattlemaiden.h"
@@ -19235,6 +19236,9 @@ Quest const* Player::GetNextQuest(ObjectGuid guid, Quest const* quest)
 
 bool Player::CanSeeStartQuest(Quest const* quest)
 {
+    if (!TanaanPlanningMap::CanStartFollowup(*this, quest->GetQuestId()))
+        return false;
+
     bool msg = false;   //for debug
     if (SatisfyQuestClass(quest, msg) && SatisfyQuestRace(quest, msg) && SatisfyQuestSkill(quest, msg) &&
         SatisfyQuestExclusiveGroup(quest, msg) && SatisfyQuestReputation(quest, msg) &&
@@ -19248,7 +19252,8 @@ bool Player::CanSeeStartQuest(Quest const* quest)
 
 bool Player::CanTakeQuest(Quest const* quest, bool msg)
 {
-    return !DisableMgr::IsDisabledFor(DISABLE_TYPE_QUEST, quest->GetQuestId(), this) 
+    return TanaanPlanningMap::CanStartFollowup(*this, quest->GetQuestId())
+        && !DisableMgr::IsDisabledFor(DISABLE_TYPE_QUEST, quest->GetQuestId(), this)
         && SatisfyQuestStatus(quest, msg) && SatisfyQuestExclusiveGroup(quest, msg)
         && SatisfyQuestClass(quest, msg) && SatisfyQuestRace(quest, msg) && SatisfyQuestLevel(quest, msg)
         && SatisfyQuestSkill(quest, msg) && SatisfyQuestReputation(quest, msg)
@@ -19497,6 +19502,11 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (auto const* site = TanaanPlanningMap::ForOil(quest->GetQuestId()))
+        if (site->Oil[TanaanPlanningMap::Faction(*this)] != quest->GetQuestId() ||
+            GetQuestObjectiveData(quest->GetQuestId(), TanaanPlanningMap::OilCredit) != 1)
+            return false;
+
     if (quest->GetQuestId() == TanithriaTailoring::QuestId && !HasItemCount(TanithriaTailoring::Robe))
     {
         if (GetQuestStatus(TanithriaTailoring::QuestId) == QUEST_STATUS_COMPLETE)
@@ -19950,6 +19960,10 @@ void Player::CompleteQuest(uint32 quest_id)
         Quest const* qInfo = sQuestDataStore->GetQuestTemplate(quest_id);
         if (!qInfo || !CanRewardWorldQuest(qInfo))
             return;
+
+        if (auto const* site = TanaanPlanningMap::ForTask(quest_id))
+            if (!TanaanPlanningMap::CanStartTask(*this, *site, quest_id))
+                return;
 
         SetQuestStatus(quest_id, QUEST_STATUS_COMPLETE);
 
@@ -20583,6 +20597,9 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     // survive a restart while the chosen reward still awaited the next save.
     SaveInventoryAndGoldToDB(rewardTrans);
     _SaveQuestStatus(rewardTrans);
+    // Oil and the follow-up rewards must survive a restart with their daily cooldown.
+    if (TanaanPlanningMap::ForOil(quest_id) || TanaanPlanningMap::ForTask(quest_id) || TanaanPlanningMap::IsFollowup(quest_id))
+        _SaveDailyQuestStatus(rewardTrans);
     if (quest->IsSeasonal())
         _SaveSeasonalQuestStatus(rewardTrans);
     _SaveWorldQuestStatus(rewardTrans);
@@ -21609,6 +21626,26 @@ void Player::RemoveActiveQuest(uint32 quest_id)
     m_QuestStatus.erase(quest_id);
     m_QuestStatusSave[quest_id] = QUEST_DELETE_SAVE_TYPE;
 
+    if (auto const* site = TanaanPlanningMap::ForOil(quest_id); site && !IsQuestDailyRewarded(quest_id))
+    {
+        auto const faction = TanaanPlanningMap::Faction(*this);
+        if (site->Oil[faction] == quest_id)
+        {
+            uint32 const chapter = site->Chapter[faction];
+            uint16 const slot = FindQuestSlot(chapter);
+            if (slot < MAX_QUEST_LOG_SIZE)
+                SetQuestSlot(slot, 0);
+            RemoveActiveQuest(chapter);
+            for (auto id : {chapter, site->Tracker[faction], TanaanPlanningMap::AnyChoice[faction]})
+                if (m_dailyquests.erase(id))
+                {
+                    m_DailyQuestChanged = true;
+                    RemoveDynamicValue(PLAYER_DYNAMIC_FIELD_DAILY_QUESTS_COMPLETED, id);
+                    SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(id), false);
+                }
+        }
+    }
+
     SetQuestUpdate(quest_id);
 
     AddDelayedEvent(100, [this, quest_id]() -> void
@@ -22099,6 +22136,12 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
         uint32 questid = GetQuestSlotQuestId(i);
         if (!questid)
             continue;
+
+        if (real_entry == TanaanPlanningMap::OilCredit)
+            if (auto const* site = TanaanPlanningMap::ForOil(questid);
+                site && (site->Oil[TanaanPlanningMap::Faction(*this)] != questid ||
+                    killingSpellId != site->TrackerSpell[TanaanPlanningMap::Faction(*this)]))
+                continue;
 
         if (auto const* guest = DraenorInn::ForQuest(questid); guest && (entry == guest->Boss || real_entry == guest->Boss))
             if (!killed || killed->IsAlive() || real_entry != guest->Boss || GetMapId() != guest->Dungeon ||
@@ -33692,6 +33735,10 @@ void Player::UpdateAreaQuestTasks(uint32 newAreaId, uint32 oldAreaId)
     {
         for (Quest const* quest : *qInfo)
         {
+            auto const* tanaan = TanaanPlanningMap::ForTask(quest->GetQuestId());
+            if (tanaan && !TanaanPlanningMap::CanStartTask(*this, *tanaan, quest->GetQuestId()))
+                continue;
+
             if (FindQuestSlot(quest->GetQuestId()) < MAX_QUEST_LOG_SIZE)
             {
                 questAdd.push_back(quest->GetQuestId());
@@ -33728,7 +33775,8 @@ void Player::UpdateAreaQuestTasks(uint32 newAreaId, uint32 oldAreaId)
                 if (questTask->FiltClasses && !(questTask->FiltClasses & getClassMask()))
                     continue;
 
-                if (!MeetsQuestTaskPrerequisites(*this, *questTask))
+                // The selected oil quest can remain active across a daily reset.
+                if (!tanaan && !MeetsQuestTaskPrerequisites(*this, *questTask))
                     continue;
 
                 if (CanAddQuest(quest, true) && !IsQuestRewarded(quest->GetQuestId()))
