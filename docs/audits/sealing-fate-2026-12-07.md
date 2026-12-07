@@ -24,4 +24,12 @@ Pirmajā izolētajā pārbaudē proba atlasīja tukšu nosacījumu tabulu pēc n
 
 `build-extractors/bin/Release/fixed/2026-12-07-sealing-fate/` satur 122 pārbaudītus diagnostikas failus. `sha256.json` SHA-256 ir `300DB4FB1C66D77B5F02513CE60EEE51F7FE3189720A32674DBD6031A27C1D73`. Noņemti desmit pārģenerējami testa un kompilācijas faili, atbrīvojot 1 128 385 504 baitus. Iepriekšējā izpildfaila, kartes un bibliotēkas kopijas saglabātas atjaunošanai.
 
-Klientā vēl jāpārbauda Ashran piedāvājumu un atlīdzības logi abām frakcijām. Bezmaksas trešā līmeņa Dwarven Bunker un War Mill mijiedarbībai vēl jāatjauno 36058 kvīts un 1129 izsniegšanas ceļš. Darba datos ir slēptā kvīts un abu garnizona NPC veidnes, bet trūkst kvīts atlīdzības, piedāvājuma saites un atrastas izsniegšanas sasaistes. [Garnizona un Ashran avoti](https://www.wowhead.com/currency%3D1129/seal-of-inevitable-fate)
+Klientā vēl jāpārbauda Ashran piedāvājumu un atlīdzības logi abām frakcijām.
+
+## Armory 36058 avotu pārbaude
+
+Blizzard 7.0.3 labojums apstiprina, ka War Mill zīmoga ceļš Legion sākumā vēl pastāvēja. Legion laika pārskatā aprakstīta atsevišķa iknedēļas sarunas izvēle pie Kristen Stoneforge 77377 un Grun’lek 79815 abās trešā līmeņa ēkās. Kvesta 36058 darba ieraksts ir slēpta iknedēļas kvīts bez sākšanas vai nodošanas saites un bez atlīdzības valūtas. Abu NPC veidnēm joprojām piesaistīti `Scraps of Iron` un `Scrap Meltdown`. [Blizzard 2016. gada labojumi](https://worldofwarcraft.blizzard.com/en-gb/news/20195220/patch-hotfixes-august-12) · [Garnizona un Ashran avoti](https://www.wowhead.com/currency%3D1129/seal-of-inevitable-fate)
+
+26972 `GarrBuilding.db2` norāda ēku 8 pirmajam, 9 otrajam un 10 trešajam līmenim. Darba datubāzē abi NPC ir izvietoti vienīgi ēkām 8 un 9, laukumos 23 un 24 kartēs 1159 un 1330. `GarrisonPlot.cpp` sagatavo NPC pēc faktiskās aktīvās ēkas ID un laukuma bez iepriekšējās pakāpes izvietojuma mantošanas. Ēkai 10 nav neviena `garrison_building_creature` ieraksta. Pārbaudītajos LegionCore 26972, TDB 735.00 un TDB 1210.26091 arhīvos neatradās atbilstošie trešā līmeņa izvietojumi, kvesta saites vai sarunas izvēle. Vietējā 26972 katalogā burvestības 170733 `Upgrades` ieraksti ir auras. Tie nesatur ne 36058 kvesta pabeigšanas, ne 1129 valūtas piešķiršanas efektu.
+
+Bezmaksas zīmoga ceļš paliek atvērts līdz trešā līmeņa izvietojuma un sarunas vai atlīdzības sasaistes atgūšanai. Datu un kataloga pārbaudes pabeigtas bez jaunām servera kļūdām vai avārijām. Kataloga izdruka, darba datu nolasījums un arhīvu atlase glabājas lokāli `.codex/sealing-armory-2026-12-07/`. Noņemti četri kataloga kompilācijas faili, atbrīvojot 11 359 132 baitus.

@@ -14,9 +14,11 @@ No Azalea 93512 noņemta *A Summons from Saylanna* 39032 beta piedāvājuma sait
 
 Darba MySQL migrāciju 08 reģistrēja kā `RELEASED` ar SHA-1 `B334E13029EA76B37D4D44D1256B967867652047`. Kanoniskais serveris sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām kļūdām, brīdinājumiem, avārijām vai `DBErrors.log` ierakstiem. Sekmīgas visas 25 auditora regresijas. Darba eksports aptver 5 545 aktīvos un 13 atspējotos kvestus. Vēl jāizseko 1 871 sākšanas un 213 nodošanas kandidāti. Diagnostikas oriģinālfaili glabājas `fixed/2026-12-07-saylanna-route-and-level-audit/`. Manifesta SHA-256 ir `423D383BE9371F5DB1CFBC6E8F5D65D45484027570EF1ADD3B0DFB42BA24B268`.
 
+Pēc Tanaan un Ashran labojumiem jaunā tikai lasāmā atlasē no 5 545 aktīviem un 13 atspējotiem kvestiem paliek 1 851 neizsekots sākšanas un 204 nodošanas kandidāti. Deviņiem maksas *Sealing Fate* kvestiem atlasē vairs nav atzīmju, trīs Honor varianti klasificēti kā atsaukti, un Armory 36058 saglabā neizsekotu sākšanu. Atlases `summary.json` SHA-256 ir `F1E134120F690B6B7A9B412FAF67DA9D10BDA29F3F7F0FFEB0E3665ACC1657EB`. Pēcpārbaudē nebija jaunu servera brīdinājumu, kļūdu vai avāriju.
+
 ### Turpmāk pārbaudāmie maršruti
 
-- *Seal of Tempered Fate: Armory* 36058 joprojām jāizseko 1129 zīmoga izsniegšanas darbība pie trešā līmeņa Dwarven Bunker un War Mill garnizona NPC. [Sealing Fate audits](sealing-fate-2026-12-07.md)
+- *Seal of Tempered Fate: Armory* 36058 joprojām trūkst abu trešā līmeņa garnizona NPC izvietojumu un bezmaksas zīmoga sarunas sasaistes. [Armory avotu pārbaude](sealing-fate-2026-12-07.md#armory-36058-avotu-pārbaude)
 - *The Eye of Kilrogg* 38274 servera pusē pārbaudīts abām frakcijām no Braknoth piedāvājuma un Eye Holder laupījuma līdz privātajam rituālam, 91475 sakāvei un Ariok atlīdzībai. Klientā vēl jāpārbauda ainas attēlojums un faktiskā pārvietošanās. [Eye Holder un rituāla audits](eye-of-kilrogg-holders-2026-12-07.md)
 - Shattrath Harbor 234433 un *The Broken Academy* 240566 izvēles darbībām joprojām trūkst sākotnējo veidņu vai identificējamas mijiedarbības ar pareizo ieskaiti. Abu pamatmaršrutu servera atlīdzība ir pārbaudīta agrāk. [Abu izvēles mērķu avotu pārbaude](level-90-100-quests-2026-12-04.md#abu-izvēles-objektu-atkārtotā-avotu-pārbaude)
 
