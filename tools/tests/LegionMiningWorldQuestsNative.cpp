@@ -31,6 +31,8 @@ DepositRoute const HardDeposits{41204, 247352, 141222, 8019, 6332, 1704, 10878, 
     8107, {2660.f, 3702.f, 1460.96f}};
 DepositRoute const BrightDeposits{41203, 247904, 141231, 7845, 6336, 1708, 10877, 25310208, 25310217,
     8056, {4452.01f, 4089.98f, 924.308f}};
+DepositRoute const CrudeSeams{41202, 247340, 141221, 8019, 6339, 1711, 10876, 25310220, 25310225,
+    8107, {2660.f, 3702.f, 1460.96f}, 0};
 DepositRoute const Outcrops[] = {
     {41200, 247366, 141219, 7800, 6337, 1709, 10874, 25310218, 25310218,
         8122, {3341.f, 4199.f, 1308.94f}, 103578},
@@ -146,10 +148,12 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
     Require(bool(spawns), "Cannot read the Leystone deposit count");
     if (baseline)
     {
-        Require(!rotation && !spawns->Fetch()[0].GetUInt64() && objective.Type == QUEST_OBJECTIVE_MONSTER &&
-            objective.ObjectID == int32(route.OriginalCredit) && objective.Amount == int32(amount),
-            "Original missing rotation, deposits and incorrect target were not reproduced");
-        std::cout << "EXPECTED COUNTERFACTUAL: mining quest " << route.Quest << " has no schedule, nodes or ore objective\n";
+        bool const hadOreObjective = route.OriginalCredit == 0;
+        Require(!rotation && !spawns->Fetch()[0].GetUInt64() && objective.Amount == int32(amount) &&
+            objective.Type == (hadOreObjective ? QUEST_OBJECTIVE_ITEM : QUEST_OBJECTIVE_MONSTER) &&
+            objective.ObjectID == int32(hadOreObjective ? route.Ore : route.OriginalCredit),
+            "Original missing rotation and deposits were not reproduced");
+        std::cout << "EXPECTED COUNTERFACTUAL: mining quest " << route.Quest << " has no schedule or nodes\n";
         return;
     }
     Require(rotation && rotation->Timer == 43200 && rotation->AreaIDs == std::vector<uint32>{route.Area} &&
@@ -226,8 +230,9 @@ void CheckLeystoneDeposits()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("LegionMining.Baseline", false);
     bool const bright = sConfigMgr->GetBoolDefault("LegionMining.BrightDeposits", false);
+    bool const crude = sConfigMgr->GetBoolDefault("LegionMining.CrudeSeams", false);
     bool const outcrops = sConfigMgr->GetBoolDefault("LegionMining.Outcrops", false);
-    auto const& route = outcrops ? Outcrops[0] : bright ? BrightDeposits : HardDeposits;
+    auto const& route = outcrops ? Outcrops[0] : crude ? CrudeSeams : bright ? BrightDeposits : HardDeposits;
     LoadMiningInputs(route, outcrops, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
     CheckDepositRoute(route, baseline);
     if (outcrops)
