@@ -110,6 +110,8 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$TwilightShores,[switch]$ElementiumDepthsGoldmine,[switch]$ElementiumDepthsGoldmineHorde,[switch]$ElementiumDepthsRunes,[switch]$ElementiumDepthsFirePortal,[switch]$ElementiumDepthsFirePortalHorde,[switch]$ElementiumDepthsFirePortalPet,[switch]$TwilightDemonChain,[switch]$UldumAfterTheFall,[switch]$UldumAfterTheFallHorde,[switch]$VashjirGunpowder,[switch]$VashjirGunpowderHorde,[switch]$FrostfireAgurakSpears,[switch]$FrostfireAgurakSpearsScout,[switch]$FrostfireAgurakHarpoon,[switch]$UlduarValanyr,[switch]$UlduarValanyrNoShards,[switch]$EyeHeartOfMagic,[switch]$EyeHeartOfMagic25,[switch]$WinterVeilTreats,[switch]$TanaanTelemetryBeacons,[switch]$TanaanHunterDailies,[switch]$TanaanPressingTheAttack,[switch]$WardensFelInfusion,[switch]$WardensBreakingOut,[switch]$OurLastHope,[switch]$TanithriaTailoring,[switch]$LyndrasTailoring,[switch]$HonoringSuccess,[switch]$HulnArrival,[switch]$VignetteTracking,[switch]$ArchdruidOfLore,[switch]$LegionProfessionWorkOrders,[switch]$LegionFishingWorldQuests,[switch]$LegionSkinningWorldQuests,[switch]$RiseIllidari,[switch]$MoongladeDreamway,[switch]$DreamgroveJourney,[switch]$DruidArtifactChoice,
       [switch]$OwynnGearingUp,[switch]$EmpatheticHerb,[switch]$UnearthedMagic,[switch]$EyeOfKilroggHolders,[switch]$EyeOfKilroggRitual,[switch]$CeremonialDrums,[switch]$MountainstriderRoundup,[switch]$TanaanPlanningMap,[switch]$SealingFate,[switch]$ArmorySeal,[switch]$EchoesOfDeathwing,[switch]$PlunderTheCove,[switch]$RetakeFaronaar,[switch]$ThoseBeyondRedemption,[switch]$TanaanSignalFlight,[switch]$TanaanTaladite,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
+      [switch]$DraenorDungeonDailies,
+      [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
       [switch]$ExtinguishingHope,[switch]$ExtinguishingHopeBaseline,
@@ -286,6 +288,7 @@ if($WinterVeilTreats){++$scopedProbes}
 if($TanaanTelemetryBeacons){++$scopedProbes}
 if($TanaanSignalFlight){++$scopedProbes}
 if($TanaanTaladite){++$scopedProbes}
+if($DraenorDungeonDailies){++$scopedProbes}
 if($TanaanHunterDailies){++$scopedProbes}
 if($TanaanPressingTheAttack){++$scopedProbes}
 if($OwynnGearingUp){++$scopedProbes}
@@ -625,6 +628,16 @@ $out=[IO.Path]::GetFullPath($OutputDirectory);New-Item -ItemType Directory -Forc
 $group=$project.Project.ItemDefinitionGroup|Where-Object Condition -like '*Release|x64*'|Select-Object -First 1
 $includes=$group.ClCompile.AdditionalIncludeDirectories.Split(';')|Where-Object {$_ -and $_ -notlike '%*'}
 $libs=$group.Link.AdditionalDependencies.Split(';')|Where-Object {$_ -and $_ -notlike '%*'}|ForEach-Object {if($_ -like '..*'){[IO.Path]::GetFullPath((Join-Path "$repo/build-extractors/src/server/worldserver" $_))}else{$_}}
+if($ExternalLibraryDirectory){
+ $externalLibraries=(Resolve-Path -LiteralPath $ExternalLibraryDirectory).Path
+ $libs=foreach($library in $libs){
+  if([IO.Path]::IsPathRooted($library) -and $library -notlike "$repo\build-extractors\*" -and !(Test-Path -LiteralPath $library)){
+   $candidate=Join-Path $externalLibraries ([IO.Path]::GetFileName($library))
+   if(Test-Path -LiteralPath $candidate){$candidate;continue}
+  }
+  $library
+ }
+}
 $game=$libs|Where-Object {$_ -match 'game[\\/]Release[\\/]game.lib$'}|Select-Object -First 1
 $scriptsLibrary=$libs|Where-Object {$_ -match 'scripts[\\/]Release[\\/]scripts.lib$'}|Select-Object -First 1
 if(!$game -or !$scriptsLibrary){throw 'Missing actual final-link game or scripts library'}
@@ -1456,6 +1469,9 @@ if($TanaanSignalFlight){
 if($TanaanTaladite){
  $probeSource = "$PSScriptRoot/NativeTanaanTaladite.cpp"
  [IO.File]::WriteAllText("$out/NativeTanaanTaladite.inc",$query+' " WHERE ID IN(39175,39176,39177,39195) ORDER BY ID"')
+}
+if($DraenorDungeonDailies){
+ $probeSource = "$PSScriptRoot/NativeDraenorDungeonDailies.cpp"
 }
 if($TanaanHunterDailies){
  $probeSource = "$PSScriptRoot/NativeTanaanHunterDailies.cpp"
@@ -2696,7 +2712,11 @@ if($StillpinePrimer -or $StillpinePrimerBaseline){
  if($StillpinePrimer -and (Get-Item "$repo/src/server/game/Spells/SpellEffects.cpp").LastWriteTimeUtc -gt (Get-Item $game).LastWriteTimeUtc){throw 'Actual game library predates the native study event fix'}
 }
 $extra=@('src/server/scripts/Legion','src/common/Collision/Management','src/common/Collision','dep/g3dlite/include','dep/recastnavigation/Detour/Include')|ForEach-Object {Join-Path $repo $_}
-$vs=& "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+$compilerSetup = ''
+if (!(Get-Command cl.exe -ErrorAction SilentlyContinue) -or !$env:INCLUDE -or !$env:LIB) {
+ $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+ $compilerSetup = "call `"$vs/VC/Auxiliary/Build/vcvars64.bat`" >nul`n"
+}
 $language=switch($group.ClCompile.LanguageStandard){'stdcpp14'{'/std:c++14'}'stdcpp17'{'/std:c++17'}'stdcpp20'{'/std:c++20'}'stdcpplatest'{'/std:c++latest'}default{throw 'Unsupported native language'}}
 if($group.ClCompile.RuntimeLibrary -ne 'MultiThreadedDLL'){throw 'Expected actual Release /MD ABI'}
 $compilerArgs=@('/nologo','/EHsc',$language,'/MD','/DNDEBUG','/DNOMINMAX','/DWIN32_LEAN_AND_MEAN','/D_WIN32_WINNT=0x0601','/DBOOST_ALL_NO_LIB')
@@ -2869,7 +2889,7 @@ $compilerArgs+=($includes+$extra+@('C:/local/boost_1_85_0','C:/wamp64/bin/mysql/
 $compilerArgs+='"'+$probeSource+'"'
 $compilerArgs+=@('/Fe"'+$out+'/probe.exe"','/Fo"'+$out+'/probe.obj"','/link','/DEBUG','/MAP:"'+$out+'/probe.map"','/PDB:"'+$out+'/probe.pdb"')
 $compilerArgs+=($libs|ForEach-Object {'"'+$_+'"'})
-[IO.File]::WriteAllText("$out/build.cmd","@echo off`ncall `"$vs/VC/Auxiliary/Build/vcvars64.bat`" >nul`ncl "+($compilerArgs -join ' ')+"`nexit /b %errorlevel%`n")
+[IO.File]::WriteAllText("$out/build.cmd","@echo off`n${compilerSetup}cl "+($compilerArgs -join ' ')+"`nexit /b %errorlevel%`n")
 & "$out/build.cmd";if($LASTEXITCODE){throw 'Native quest-object loot build failed'}
 $runtime="$repo/build-extractors/bin/Release"
 $run="$out/run-$(Get-Date -Format yyyyMMdd-HHmmss)";New-Item -ItemType Directory -Force $run|Out-Null
@@ -3043,10 +3063,16 @@ if($SunGateBaseline){$config+="`r`nNativeSunGate.ExpectBroken = 1"}
 if($AzsharaDetonatorBaseline){$config+="`r`nNativeAzsharaDetonator.ExpectBroken = 1"}
 [IO.File]::WriteAllText("$run/worldserver.conf",$config)
 $prior=$env:PATH
+$priorDialogueConfig=$env:LEGION_DIALOGUE_CONFIG
+$probeArguments=@("$run/worldserver.conf", "$runtime/")
+if($DraenorDungeonDailies){
+ $env:LEGION_DIALOGUE_CONFIG="$run/worldserver.conf"
+ $probeArguments=@("$runtime/dbc/enUS/")
+}
 try{
  $env:PATH="$runtime;$prior";Push-Location $runtime
- try{& "$out/probe.exe" "$run/worldserver.conf" "$runtime/" > "$run/stdout.log" 2> "$run/stderr.log";$exit=$LASTEXITCODE}finally{Pop-Location}
-}finally{$env:PATH=$prior}
+ try{& "$out/probe.exe" @probeArguments > "$run/stdout.log" 2> "$run/stderr.log";$exit=$LASTEXITCODE}finally{Pop-Location}
+}finally{$env:PATH=$prior;$env:LEGION_DIALOGUE_CONFIG=$priorDialogueConfig}
 Get-Content "$run/stdout.log"|Where-Object {$_ -match '^(PASS|EXPECTED_BROKEN|EXPECTED COUNTERFACTUAL|CASE)'}
 $expectedAmaniDiagnostic = $AmaniCatacombsBaseline -and
     [IO.File]::ReadAllText("$run/stderr.log").Trim() -ceq 'ERROR [entities.player] Deprecated function AreaExploredOrEventHappens called for quest 9193'

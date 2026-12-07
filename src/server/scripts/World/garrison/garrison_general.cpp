@@ -6,7 +6,9 @@
 #include "DraenorInnGuests.h"
 #include "DraenorGemBoutique.h"
 #include "DraenorRaidWeeklies.h"
+#include "DraenorDungeonDailies.h"
 #include "GameObjectAI.h"
+#include "GameTime.h"
 #include "Garrison.h"
 #include "Map.h"
 #include "World.h"
@@ -777,6 +779,19 @@ public:
     }
 };
 
+class condition_draenor_dungeon_daily : public ConditionScript
+{
+public:
+    condition_draenor_dungeon_daily() : ConditionScript("condition_draenor_dungeon_daily") { }
+
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo& source) override
+    {
+        auto const* object = source.mConditionTargets[0];
+        return object && object->ToPlayer() && DraenorDungeonDailies::IsOffered(condition->SourceEntry, object->GetMapId(),
+            DraenorDungeonDailies::CurrentDay(sWorld->GetNextDailyQuestsResetTime(), GameTime::GetGameTime()));
+    }
+};
+
 class player_draenor_gem_boutique_crafting : public PlayerScript
 {
 public:
@@ -799,6 +814,7 @@ void AddSC_garrison_general()
     new condition_draenor_inn_guest();
     new condition_draenor_gem_boutique_order();
     new condition_draenor_raid_weekly();
+    new condition_draenor_dungeon_daily();
     new player_draenor_gem_boutique_crafting();
     new spell_garrison_hearthstone();
     new spell_garrison_cache_loot();

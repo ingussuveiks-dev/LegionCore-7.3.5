@@ -2,6 +2,8 @@
 
 ## 7. decembra turpinājums
 
+Atjaunoti 14 trūkstošie garnizona cietumu dienas piedāvājumi. Abām frakcijām pārbaudīti visi astoņi cietumi, 175 Garrison Resources atlīdzība un kvesta izņemšana dienas atiestatē. Atkārtotā darba datu atlasē paliek 1 801 neizsekots sākšanas un 204 nodošanas kandidāti. [Dienas cietumu kvestu audits](draenor-dungeon-dailies-2026-12-07.md)
+
 Atjaunota *Mastery of Taladite* 39176 un *Ruined Construct* 39177 ķēde abām frakcijām. Izolēti pārbaudīta pieņemšana, 1 000 Apexis Crystals samaksa vienreiz, personīgā ieskaite un nodošana. Atkārtotā darba datu atlasē paliek 1 815 neizsekoti sākšanas un 204 nodošanas kandidāti. [Taladite ķēdes pārbaude](tanaan-taladite-2026-12-07.md)
 
 Darba datu pārlasījumā *Prince’s Plunder* 241908 joprojām piesaistīta bonusa ieskaites burvestība 223095. Izvietotajai sasnieguma lādei 240629 šīs saites nav. *Echoes of Deathwing* abām pārbaudītajām izpētes veidnēm 234433 un 240566 oriģinālie izvietojumi joprojām nav apstiprināti, un Broken Isles datos nav abu pārbaudīto Obsidian Deathwarder variantu izvietojumu. Laikabiedru maršruts rāda pabeigšanu ar alas pretiniekiem un nenorāda abu izpētes objektu atrašanās vietas. [Cove lādes audits](plunder-the-cove-2026-12-07.md#princes-plunder-lāde) [Highmountain maršruts](https://www.wow-pro.com/highmountain-neutral/)

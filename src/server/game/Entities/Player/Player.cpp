@@ -95,6 +95,7 @@
 #include "GameTime.h"
 #include "Garrison.h"
 #include "DraenorInnGuests.h"
+#include "DraenorDungeonDailies.h"
 #include "GlobalFunctional.h"
 #include "GossipData.h"
 #include "GossipDef.h"
@@ -19556,6 +19557,14 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (auto const* dungeon = DraenorDungeonDailies::ForQuest(quest->GetQuestId()))
+    {
+        auto const* progress = getQuestStatus(quest->GetQuestId());
+        uint32 const day = DraenorDungeonDailies::CurrentDay(sWorld->GetNextDailyQuestsResetTime(), GameTime::GetGameTime());
+        if (!day || !progress || progress->SavedScriptData != day || !GetQuestObjectiveData(quest->GetQuestId(), dungeon->Boss))
+            return false;
+    }
+
     if (quest->GetQuestId() == SealingFate::ArmoryTracker)
         return false;
 
@@ -19901,7 +19910,13 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
     uint32 quest_id = quest->GetQuestId();
 
     uint32 rotationStart = 0;
-    if (UsesWorldQuestRotationReceipt(quest_id))
+    if (DraenorDungeonDailies::ForQuest(quest_id))
+    {
+        rotationStart = DraenorDungeonDailies::CurrentDay(sWorld->GetNextDailyQuestsResetTime(), GameTime::GetGameTime());
+        if (!rotationStart)
+            return;
+    }
+    else if (UsesWorldQuestRotationReceipt(quest_id))
     {
         WorldQuest const* active = sQuestDataStore->GetWorldQuest(quest);
         if (!active || active->ResetTime <= GameTime::GetGameTime())
@@ -25854,7 +25869,21 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
 
                 time_t quest_time = time_t(fields[2].GetUInt32());
                 uint32 rotationStart = 0;
-                if (UsesWorldQuestRotationReceipt(quest_id))
+                if (DraenorDungeonDailies::ForQuest(quest_id))
+                {
+                    time_t const now = GameTime::GetGameTime();
+                    time_t const reset = sWorld->GetNextDailyQuestsResetTime();
+                    if (!DraenorDungeonDailies::CanLoad(uint32(quest_time), reset, now))
+                    {
+                        m_QuestStatusSave[quest_id] = QUEST_DELETE_SAVE_TYPE;
+                        continue;
+                    }
+                    rotationStart = DraenorDungeonDailies::CurrentDay(reset, now);
+                    if (quest_time != rotationStart)
+                        m_QuestStatusSave[quest_id] = QUEST_DEFAULT_SAVE_TYPE;
+                    quest_time = 0;
+                }
+                else if (UsesWorldQuestRotationReceipt(quest_id))
                 {
                     WorldQuest const* active = sQuestDataStore->GetWorldQuest(quest);
                     // Early Garrison rows can contain the time of the save.
@@ -27991,10 +28020,9 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 stmt->setUInt64(index++, guid);
                 stmt->setUInt32(index++, saveItr->first);
                 stmt->setUInt8(index++, uint8(status->Status));
-                // Persist the rotation's start in the existing timer
-                // column so an old attempt cannot be restored into a new one.
-                stmt->setUInt32(index++, UsesWorldQuestRotationReceipt(saveItr->first) ? status->SavedScriptData :
-                    uint32(status->Timer / IN_MILLISECONDS + GameTime::GetGameTime()));
+                // Persist the original rotation in the timer column for untimed rotating quests.
+                stmt->setUInt32(index++, UsesWorldQuestRotationReceipt(saveItr->first) || DraenorDungeonDailies::ForQuest(saveItr->first) ?
+                    status->SavedScriptData : uint32(status->Timer / IN_MILLISECONDS + GameTime::GetGameTime()));
                 stmt->setUInt32(index, GetSession()->GetAccountId());
                 trans->Append(stmt);
 
@@ -32908,6 +32936,17 @@ void Player::SetSeasonalQuestStatus(uint32 quest_id)
 
 void Player::DailyReset()
 {
+    uint32 const day = DraenorDungeonDailies::CurrentDay(sWorld->GetNextDailyQuestsResetTime(), GameTime::GetGameTime());
+    for (auto const& dungeon : DraenorDungeonDailies::Rotation)
+        for (uint32 questId : {dungeon.Horde, dungeon.Alliance})
+            if (auto const* progress = getQuestStatus(questId); progress && progress->SavedScriptData != day)
+            {
+                uint16 const slot = FindQuestSlot(questId);
+                if (slot < MAX_QUEST_LOG_SIZE)
+                    SetQuestSlot(slot, 0);
+                RemoveActiveQuest(questId);
+            }
+
     for (uint32 questId : GetDynamicValues(PLAYER_DYNAMIC_FIELD_DAILY_QUESTS_COMPLETED))
         SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(questId), false);
 
