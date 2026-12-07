@@ -17,6 +17,7 @@
 
 #include "Creature.h"
 #include "CreatureTextMgr.h"
+#include "CeremonialDrums.h"
 #include "Formulas.h"
 #include "Group.h"
 #include "Guild.h"
@@ -290,6 +291,8 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            auto drumReceipt = CeremonialDrums::IsQuestDrumtaker(creature) && CeremonialDrums::NeedsSmallDrum(*player) &&
+                player->InSamePhase(creature) ? player->GetQuestCancellationReceipt(CeremonialDrums::QuestId) : nullptr;
             bool const ritualEye = victimEntry == TanaanEyeOfKilrogg::Eye && creature->GetMapId() == TanaanEyeOfKilrogg::MapId;
             if (ritualEye && (player != _killer || !creature->HasQuestObjectScope() ||
                 !creature->CanTargetQuestObject(player) || !TanaanEyeOfKilrogg::HasEye(*player)))
@@ -401,7 +404,13 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                     player->KilledMonsterCredit(ServantCredit);
 
                 if (Creature* target = ObjectAccessor::GetCreature(*player, victimGuid))
+                {
+                    if (drumReceipt && !drumReceipt->load(std::memory_order_acquire) &&
+                        CeremonialDrums::NeedsSmallDrum(*player) && player->InSamePhase(target) &&
+                        player->GetQuestCancellationReceipt(CeremonialDrums::QuestId) == drumReceipt && !target->IsAlive())
+                        player->CastSpell(target, CeremonialDrums::SummonDrum, true);
                     target->AddRewardPlayer(player->GetGUID());
+                }
             });
         }
 }

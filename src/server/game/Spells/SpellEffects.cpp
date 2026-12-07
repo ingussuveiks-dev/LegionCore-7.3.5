@@ -27,6 +27,7 @@
 #include "BattlegroundTwinPeaks.h"
 #include "BattlegroundWarsongGulch.h"
 #include "CellImpl.h"
+#include "CeremonialDrums.h"
 #include "CharmInfo.h"
 #include "CollectionMgr.h"
 #include "CombatLogPackets.h"
@@ -7197,6 +7198,18 @@ void Spell::EffectSummonObject(SpellEffIndex effIndex)
     Player* questOwner = nullptr;
     uint32 summonQuest = 0;
     bool const isMarshLily = m_spellInfo->Id == SunsongRanch::SummonMarshLily;
+    bool const isCeremonialDrum = m_spellInfo->Id == CeremonialDrums::SummonDrum;
+    if (isCeremonialDrum)
+    {
+        questOwner = m_caster->ToPlayer();
+        summonQuest = CeremonialDrums::QuestId;
+        auto corpse = m_targets.GetUnitTarget();
+        if (m_currentExecutedEffect != SPELL_EFFECT_OBJECT_WITH_PERSONAL_VISIBILITY || go_id != CeremonialDrums::SmallDrum ||
+            !questOwner || !CeremonialDrums::NeedsSmallDrum(*questOwner) || !corpse || corpse->IsAlive() ||
+            !CeremonialDrums::IsQuestDrumtaker(corpse->ToCreature()) || !questOwner->IsInMap(corpse) ||
+            !questOwner->InSamePhase(corpse) || !m_targets.HasDst())
+            return;
+    }
     if (m_caster->GetMapId() == 860 && m_currentExecutedEffect == SPELL_EFFECT_OBJECT_WITH_PERSONAL_VISIBILITY &&
         ((m_spellInfo->Id == 115426 && go_id == 211294) || (m_spellInfo->Id == 115435 && go_id == 211298)))
     {
@@ -7215,15 +7228,15 @@ void Spell::EffectSummonObject(SpellEffIndex effIndex)
             destTarget->GetPosition().GetExactDist(SunsongRanch::DarkSoilPosition) > 0.1f)
             return;
     }
-    if (questOwner)
+    if (questOwner && !isCeremonialDrum)
         if (GameObject* previous = questOwner->GetGameObject(m_spellInfo->Id); previous && previous->IsInWorld() &&
             previous->HasQuestObjectScope() && !previous->IsQuestObjectExpired())
             return;
     float x, y, z, o;
 
-    // The farm's soil belongs to this quest attempt and has its own lifetime.
-    // It must coexist with any ordinary summoned object in the player's slot.
-    if (!isMarshLily && !m_caster->m_ObjectSlot[slot].IsEmpty())
+    // Independent quest drops must coexist with objects already in the spell slot.
+    bool const usesSlot = !isMarshLily && !isCeremonialDrum;
+    if (usesSlot && !m_caster->m_ObjectSlot[slot].IsEmpty())
     {
         if (GameObject* obj = m_caster->GetMap()->GetGameObject(m_caster->m_ObjectSlot[slot]))
         {
@@ -7268,15 +7281,26 @@ void Spell::EffectSummonObject(SpellEffIndex effIndex)
             delete pGameObj;
             return;
         }
-        questOwner->AddGameObject(pGameObj);
+        // The channel's next cast can remove its caster-owned objects. Each
+        // drum uses the quest scope and its own native expiration instead.
+        if (isCeremonialDrum)
+        {
+            pGameObj->SetSummonerGUID(questOwner->GetGUID());
+            pGameObj->SetSpawnedByDefault(false);
+            // The chest's active-loot state also needs to respect the native lifetime.
+            pGameObj->AddDelayedEvent(duration, [pGameObj] { pGameObj->SetLootState(GO_JUST_DEACTIVATED); });
+        }
+        else
+            questOwner->AddGameObject(pGameObj);
         if (!map->AddToMap(pGameObj))
         {
-            questOwner->RemoveGameObject(pGameObj, false);
+            if (!isCeremonialDrum)
+                questOwner->RemoveGameObject(pGameObj, false);
             delete pGameObj;
             return;
         }
         ExecuteLogEffectSummonObject(effIndex, pGameObj);
-        if (!isMarshLily)
+        if (usesSlot)
             m_caster->m_ObjectSlot[slot] = pGameObj->GetGUID();
         return;
     }

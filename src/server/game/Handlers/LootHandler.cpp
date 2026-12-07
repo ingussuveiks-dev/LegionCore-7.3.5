@@ -17,6 +17,7 @@
  */
 
 #include "LootPackets.h"
+#include "CeremonialDrums.h"
 #include "Corpse.h"
 #include "ChallengeMgr.h"
 #include "OurLastHope.h"
@@ -218,6 +219,14 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
 
         lootPesonal = player->GetPersonalLoot(lguid);
         loot = &go->loot;
+
+        // A failed store leaves the owner's drum available for another attempt.
+        if (CeremonialDrums::IsSmallDrop(*go) && !loot->isLooted())
+        {
+            loot->RemoveLooter(player->GetGUID());
+            loot->isOpen = false;
+            return;
+        }
 
         if (OurLastHope::IsRack(go->GetMapId(), go->GetEntry(), go->GetDBTableGUIDLow()))
         {

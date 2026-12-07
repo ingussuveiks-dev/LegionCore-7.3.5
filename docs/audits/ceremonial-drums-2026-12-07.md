@@ -1,0 +1,20 @@
+# Ceremonial Drums 42622
+
+## Piedāvājums un laupījums
+
+Torv Dubstomp 108017 piedāvā *Ceremonial Drums* pēc *Huln’s War – The Nathrezim* 39992. Darba datos agrāk bija 38909. Legion ceļvedis norāda 39992, un vietējā ķēdē šis uzdevums ir Hulna stāsta beigas. Esošā 42622 nodošanas saite saglabā vecākā brīdī pieņemto kvestu kontroli pēc tā mērķiem. [Legion kampaņas secība](https://www.wow-pro.com/highmountain-neutral/) · [Kvesta priekšnosacījums](https://warcraft.wiki.gg/wiki/Ceremonial_Drums)
+
+Visi 18 šā uzdevuma Bluewax Drumtaker 108145 izvietojumi, septiņi vidējo bungu 250904 un seši lielo bungu 250903 izvietojumi jau bija darba kartē 1220. Apakšējās zāles zonā 7731 uzdevumam bija fāze 6500, bet pašām bungām fāze 5977. Zāles nosacījums tagad pievieno arī 5977, kamēr kvests ir aktīvs un nepabeigts. Saglabāti oriģinālie izvietojumi un visi trīs četru priekšmetu mērķi. [Savākšanas vietu apraksti](https://www.wowhead.com/quest%3D42622/ceremonial-drums)
+
+Sākotnējais SmartAI nāves notikums izveidoja vienu koplietotu mazo bungu. Nāves ieskaites ceļš tagad izmanto klienta 26972 burvestību 214759 ar personīgā objekta efektu 171, veidni 250905 un datos norādīto 180 sekunžu ilgumu. Tiesīgs spēlētājs vai grupas biedrs pēc faktiskas nāves saņem savu savācamo bungas objektu. Kvesta tvērums saista redzamību, laupījumu un sadursmes ar īpašnieku. Katrai bungai saglabājas savs derīguma laiks, arī kad nākamais Drumtaker nokrīt vai laupījuma logs palicis atvērts. Kvests izsniedz 138197 no objekta standarta laupījuma tabulas. Atsevišķās 44823 pasaules kvesta saites netika mainītas. [Mazās bungas avots](https://www.wowhead.com/item%3D138197/small-ceremonial-drum)
+
+## Servera puses pārbaude
+
+- Sākotnējā regresija atkārtoja piedāvājumu pēc 38909 un koplietoto bungu no mājdzīvnieka nogalināta Drumtaker. Starppārbaudes atsevišķi atklāja agrākās bungas pazušanu pēc atkārtotas burvestības un fāzes neatbilstību pie 25347512.
+- `-CeremonialDrums` pārbaudē abām frakcijām tika izmēģināti īstie piedāvājuma un atlīdzības pieprasījumi, viena spēlētāja un mājdzīvnieka pabeigtas kaujas, tiesīga grupas biedra laupījums, svešas bungas atvēršanas un sadursmes liegums, divas reizē pieejamas bungas, pilnas somas atkārtota atvēršana, dublēti laupījuma pieprasījumi, četru mazo bungu limits, atmešana un derīguma termiņš ar atvērtu logu. Pārbaude katrai frakcijai noslēdzās ar četru katra lieluma bungu savākšanu un Torv atlīdzību.
+- Papildu regresijās sekmīgas 47 privāto sadursmju un 24 durvju pozas pārbaudes. Sekmīgi arī ierašanās ģeometrijas, abu frakciju kuģu ierašanās un kustīga transporta redzamības testi. Gala PE pārbaudīta aktiera konteksta nodošana sadursmju un ierašanās vaicājumos.
+- Izolētā datubāzē migrācija piemērota atkārtoti, pēc pārbaudēm atjaunoti sākotnējie ieraksti un datubāze noslēdzās ar kodu 0. Darba MySQL reģistrēja `2026_12_07_10_ceremonial_drums.sql` kā `RELEASED` ar SHA-1 `C003E22471F4F1618C4946C205818F73D9593154`. Gala saišu kartē apstiprināti labotie `SpellEffects`, `LootHandler` un `KillRewarder` objektfaili. `worldserver.exe` SHA-256 ir `977C12227E78EADBD20A1D842BB5C416EFFDF4427FE25DE184C9B11E20D748AD`.
+- Kanoniskais serveris sasniedza gatavību un noslēdzās ar kodu 0. Sekmīgajās pārbaudēs nebija jaunu servera kļūdu, brīdinājumu vai avāriju. Esošais jauktais `DBErrors.log` palika 6 134 baitus garš. Pirmās regresijas trūkstošais sistēmas teksts tika novērsts ar pilnīgāku testa ielādi. PE pārbaudei izmantota portatīvā Python vide ar skaidri norādītu Capstone ceļu.
+- Pārbaudītās diagnostikas kopijas glabājas `build-extractors/bin/Release/fixed/2026-12-07-ceremonial-drums/`. Arhīva `sha256.json` SHA-256 ir `1573EFA9E9C12D3EC87AD20EC5FDD82939E1B0E757D8500AA8C4B26ED77FA952`. `cleanup.json` uzskaita 1 181 314 337 baitus noņemto pagaidu failu. Saglabāta iepriekšējā izpildfaila, saišu kartes un bibliotēkas kopija atcelšanai.
+
+Klientā vēl jāpārbauda bungu modelis un mijiedarbības animācija, dabiska pārvietošanās starp stāviem un vairāku spēlētāju savākšana.
