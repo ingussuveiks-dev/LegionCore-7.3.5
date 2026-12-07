@@ -37,6 +37,9 @@ CreatureRoute const RegionalBasilisks[] = {
     {41506, 103514, 134104, 60, {8393}, 6395, 11154, 25310443, 25310450, Stormheim, StormheimUnlock},
     {41507, 103514, 134104, 60, {7847, 8428}, 6397, 11155, 25310451, 25310462, Stormheim, StormheimUnlock}
 };
+CreatureRoute const StormheimCoast[] = {
+    {41505, 103514, 134104, 60, {7541}, 6398, 11153, 25310463, 25310474, Stormheim, StormheimUnlock}
+};
 
 class MiningGuardian : public Guardian
 {
@@ -72,12 +75,12 @@ public:
     }
 };
 
-void LoadMiningCreatures(bool baseline, bool rumblers, bool leyworms, bool regional, std::string const& migration)
+void LoadMiningCreatures(bool baseline, bool rumblers, bool leyworms, bool regional, bool coast, std::string const& migration)
 {
-    std::string const quests = regional ? "(41498,41502,41503,41504,41506,41507)" :
+    std::string const quests = coast ? "(41505)" : regional ? "(41498,41502,41503,41504,41506,41507)" :
         leyworms ? "(41500)" : rumblers ? "(41199)" : "(41196,41198)";
-    std::string const templates = quests.substr(0, quests.size() - 1) + (regional ? ",41694,45727)" : ",41694)");
-    std::string const phases = regional ? "((7334,1735),(7558,1736),(7558,1737),(7558,1738),(7541,1739),(7541,1740))" :
+    std::string const templates = quests.substr(0, quests.size() - 1) + (regional || coast ? ",41694,45727)" : ",41694)");
+    std::string const phases = coast ? "((7541,1741))" : regional ? "((7334,1735),(7558,1736),(7558,1737),(7558,1738),(7541,1739),(7541,1740))" :
         rumblers ? "((7503,1707))" : "((7503,1705),(7503,1706))";
     std::string const creatures = leyworms ? "(106630,109338)" : rumblers ? "(103604)" : "(103514)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -98,6 +101,11 @@ void LoadMiningCreatures(bool baseline, bool rumblers, bool leyworms, bool regio
         ShadowWorldTable("creature_template", "entry=103604");
         ShadowWorldTable("creature_template_scaling", "Entry=103604");
     }
+    if (coast)
+    {
+        ShadowWorldTable("quest_poi", "QuestId=41505");
+        ShadowWorldTable("quest_poi_points", "QuestId=41505");
+    }
     if (!migration.empty())
     {
         ApplyMigration(migration);
@@ -106,7 +114,9 @@ void LoadMiningCreatures(bool baseline, bool rumblers, bool leyworms, bool regio
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadBarrensQuests(
 #include "LegionMiningCreatures.inc"
-        , regional ? std::size(RegionalBasilisks) + 2 : rumblers || leyworms ? 2 : 3, regional ? StormheimUnlock : 45088);
+        , regional ? std::size(RegionalBasilisks) + 2 : rumblers || leyworms ? 2 : 3, regional || coast ? StormheimUnlock : 45088);
+    if (coast)
+        sQuestDataStore->LoadQuestPOI();
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_mining_creature_rotation LIKE world_quest");
@@ -351,6 +361,56 @@ void CheckLootTapBoundaries(CreatureRoute const& route)
     Require(!second.IsAlive() && !second.GetLootRecipient(), "An ownerless attacker created a player tap");
 }
 
+void CheckCoastAdmission(CreatureRoute const& route, bool counterfactual)
+{
+    uint32 const quest = route.Quest;
+    Position const outside{2515.38f, 472.895f, 50.9508f};
+    Map map(MapId, quest * 10 + 3, 0, DIFFICULTY_NONE);
+    auto& inside = PlacedMiningCreature(map, route, route.First + 4);
+    map.LoadGrid(outside.GetPositionX(), outside.GetPositionY());
+    LootPlayer player(KeepSession(map, "Stormheim coastal miner"), map, quest * 10 + 3, outside);
+    PrepareVisitor(player, RACE_HUMAN);
+    player.SetLevel(110);
+    player.SetSkill(SKILL_MINING, 1, 75, 800);
+    player.SetRewardedQuest(StormheimUnlock);
+    player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(StormheimUnlock), true);
+    player.GetPhaseMgr().NotifyStoresReloaded();
+    uint32 zone, area;
+    player.GetZoneAndAreaId(zone, area);
+    Require(zone == Stormheim && area == Stormheim, "The boundary test must stay in the same native area");
+    player.RefreshWorldQuestAreaTasks();
+    if (counterfactual)
+    {
+        Require(player.FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE,
+            "The original server must reproduce zone-wide admission with the restored data");
+        std::cout << "EXPECTED COUNTERFACTUAL: the original server admits the Stormheim Basilisk task outside its native polygon\n";
+        return;
+    }
+    Require(player.FindQuestSlot(quest) == MAX_QUEST_LOG_SIZE && !player.InSamePhase(&inside),
+        "The Stormheim coast task leaked outside the native polygon");
+
+    player.UpdateZone(Stormheim, Stormheim);
+    auto move = [&](Position const& position) {
+        Require(player.UpdatePosition(position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(),
+            position.GetOrientation(), false), "The coastal fixture must execute a native movement update");
+        for (uint32 step = 0; step < 15; ++step)
+            player.Update(100);
+        Advance(player, 400);
+        player.GetZoneAndAreaId(zone, area);
+        Require(zone == Stormheim && area == Stormheim, "Moving across the polygon must preserve the zone and area");
+    };
+    move(inside.GetPosition());
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player.InSamePhase(&inside),
+        "Native movement inside the polygon did not activate and phase the task");
+    move(outside);
+    Require(player.FindQuestSlot(quest) == MAX_QUEST_LOG_SIZE && player.GetQuestStatus(quest) == QUEST_STATUS_NONE &&
+        !player.InSamePhase(&inside), "Leaving the polygon left the active task or phase behind");
+    move(inside.GetPosition());
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player.InSamePhase(&inside),
+        "Re-entering the polygon did not restore the task");
+    std::cout << "PASS Stormheim native quest polygon entry, exit and re-entry within one area\n";
+}
+
 void CheckCreatureRoute(CreatureRoute const& route, uint32 otherQuest, uint8 race, bool tapBaseline)
 {
     uint32 const playerGuid = route.Quest * 10 + race;
@@ -565,9 +625,11 @@ void CheckMiningCreatures()
     bool const rumblers = sConfigMgr->GetBoolDefault("LegionMining.Rumblers", false);
     bool const leyworms = sConfigMgr->GetBoolDefault("LegionMining.Leyworms", false);
     bool const regional = sConfigMgr->GetBoolDefault("LegionMining.RegionalBasilisks", false);
+    bool const coast = sConfigMgr->GetBoolDefault("LegionMining.StormheimCoast", false);
+    bool const coastBaseline = sConfigMgr->GetBoolDefault("LegionMining.StormheimCoastBaseline", false);
     bool const shards = sConfigMgr->GetBoolDefault("LegionMining.Shards", false);
     bool const shardBaseline = sConfigMgr->GetBoolDefault("LegionMining.ShardBaseline", false);
-    if (shards || regional)
+    if (shards || regional || coast)
     {
         sSpellMgr->LoadSpellBonusess();
         sSpellMgr->LoadSpellProcEvents();
@@ -579,9 +641,10 @@ void CheckMiningCreatures()
         AddSC_highmountain_rumbler();
         sScriptMgr->SwapScriptContext(true);
     }
-    std::span<CreatureRoute const> routes = regional ? std::span<CreatureRoute const>(RegionalBasilisks) :
+    std::span<CreatureRoute const> routes = coast ? std::span<CreatureRoute const>(StormheimCoast) :
+        regional ? std::span<CreatureRoute const>(RegionalBasilisks) :
         rumblers ? std::span<CreatureRoute const>(Rumblers) : std::span<CreatureRoute const>(Basilisks);
-    LoadMiningCreatures(baseline, rumblers, leyworms, regional, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
+    LoadMiningCreatures(baseline, rumblers, leyworms, regional, coast, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
     if (leyworms)
     {
         CheckLeyworms(baseline);
@@ -619,6 +682,12 @@ void CheckMiningCreatures()
     }
     if (baseline)
         return;
+    if (coast)
+    {
+        CheckCoastAdmission(routes.front(), coastBaseline);
+        if (coastBaseline)
+            return;
+    }
     auto const* spell = sSpellMgr->GetSpellInfo(CorpseMining);
     Require(spell && spell->HasEffect(SPELL_EFFECT_SKINNING), "The original creature-mining spell differs");
     if (rumblers)
@@ -636,7 +705,7 @@ void CheckMiningCreatures()
     for (std::size_t i = 0; i < routes.size(); ++i)
         for (uint8 race : {RACE_HUMAN, RACE_ORC})
         {
-            uint32 const otherQuest = regional ? (routes[i].Zone == Azsuna ? 41502 : 41498) :
+            uint32 const otherQuest = coast ? 0 : regional ? (routes[i].Zone == Azsuna ? 41502 : 41498) :
                 rumblers ? 0 : routes[1 - i].Quest;
             CheckCreatureRoute(routes[i], otherQuest, race, tapBaseline);
             if (tapBaseline)

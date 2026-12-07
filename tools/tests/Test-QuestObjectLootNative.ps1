@@ -112,7 +112,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$DraenorDungeonDailies,
       [switch]$LegionWorkOrderObjectives,
-      [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$PrimalLeystoneOutcropping,[switch]$LeystoneBasilisks,[switch]$RegionalLeystoneBasilisks,[switch]$LeywormsWorldQuest,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
+      [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$PrimalLeystoneOutcropping,[switch]$LeystoneBasilisks,[switch]$RegionalLeystoneBasilisks,[switch]$StormheimBasiliskBoundary,[switch]$LeywormsWorldQuest,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -1590,7 +1590,7 @@ if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343) ORDER BY ID"')
 }
-if($LegionMiningWorldQuests -or $LeystoneBasilisks -or $RegionalLeystoneBasilisks -or $LeywormsWorldQuest -or $LeystoneRumblers){
+if($LegionMiningWorldQuests -or $LeystoneBasilisks -or $RegionalLeystoneBasilisks -or $StormheimBasiliskBoundary -or $LeywormsWorldQuest -or $LeystoneRumblers){
  $probeSource = "$PSScriptRoot/LegionMiningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
@@ -1598,7 +1598,7 @@ if($LegionMiningWorldQuests -or $LeystoneBasilisks -or $RegionalLeystoneBasilisk
 }
 if($LeystoneBasilisks -or $LeywormsWorldQuest -or $LeystoneRumblers){
  $probeSource = "$PSScriptRoot/LegionMiningCreaturesNative.cpp"
- [IO.File]::WriteAllText("$out/LegionMiningCreatures.inc",$query+' " WHERE ID IN(41196,41198,41199,41498,41500,41502,41503,41504,41506,41507,41694,45727) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/LegionMiningCreatures.inc",$query+' " WHERE ID IN(41196,41198,41199,41498,41500,41502,41503,41504,41505,41506,41507,41694,45727) ORDER BY ID"')
 }
 if($OurLastHope){
  $probeSource = "$PSScriptRoot/NativeOurLastHope.cpp"
@@ -3080,6 +3080,7 @@ if($EndgameGunshipObserve){$config+="`r`nNativeEndgameGunship.Observe = 1"}
 if($DreadlordsPrizePortalBaseline){$config+="`r`nNativeDreadlordsPrize.ExpectOldAction = 1"}
 if($SunGateBaseline){$config+="`r`nNativeSunGate.ExpectBroken = 1"}
 if($AzsharaDetonatorBaseline){$config+="`r`nNativeAzsharaDetonator.ExpectBroken = 1"}
+if($StormheimBasiliskBoundary){$config+="`r`nLegionMining.StormheimCoast = 1"}
 if($RegionalLeystoneBasilisks){$config+="`r`nLegionMining.RegionalBasilisks = 1"}
 if($LeywormsWorldQuest){$config+="`r`nLegionMining.Leyworms = 1"}
 if($LeystoneRumblers){$config+="`r`nLegionMining.Rumblers = 1"}

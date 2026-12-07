@@ -209,6 +209,36 @@ bool HasEquippedPrisonGlaives(Player const& player)
 {
     return HasEquippedGlaive(player, MainHandGlaive) && HasEquippedGlaive(player, OffHandGlaive);
 }
+
+constexpr uint32 StormheimBasiliskQuest = 41505;
+constexpr uint32 StormheimZone = 7541;
+
+bool IsInStormheimBasiliskQuestArea(Player const& player)
+{
+    auto const* blobs = sQuestDataStore->GetQuestPOIVector(StormheimBasiliskQuest);
+    if (!blobs)
+        return false;
+
+    for (auto const& blob : *blobs)
+    {
+        if (blob.QuestObjectiveID != 282455 || blob.MapID != int32(player.GetMapId()) || blob.points.size() < 3)
+            continue;
+
+        float const x = player.GetPositionX(), y = player.GetPositionY();
+        bool inside = false;
+        auto previous = blob.points.back();
+        for (auto const& point : blob.points)
+        {
+            if ((point.Y > y) != (previous.Y > y) &&
+                x < point.X + (previous.X - point.X) * (y - point.Y) / (previous.Y - point.Y))
+                inside = !inside;
+            previous = point;
+        }
+        return inside;
+    }
+
+    return false;
+}
 }
 
 #define ZONE_UPDATE_INTERVAL (1*IN_MILLISECONDS)
@@ -1677,34 +1707,39 @@ void Player::Update(uint32 p_time)
     if (m_zoneForce)
         UpdateZone(m_zoneId, m_areaId);
 
-    if (m_zoneUpdateTimer > 0 && m_zoneUpdateAllow)
+    if (m_zoneUpdateTimer > 0 && (m_zoneUpdateAllow || m_areaId == StormheimZone))
     {
         if (p_time >= m_zoneUpdateTimer)
         {
-            // On zone update tick check if we are still in an inn if we are supposed to be in one
-            if (_restMgr->HasRestFlag(REST_FLAG_IN_TAVERN))
+            if (m_zoneUpdateAllow)
             {
-                AreaTriggerEntry const* atEntry = sAreaTriggerStore.LookupEntry(_restMgr->GetInnTriggerID());
-                if (!atEntry || !IsInAreaTriggerRadius(atEntry))
-                    _restMgr->RemoveRestFlag(REST_FLAG_IN_TAVERN);
-            }
+                // On zone update tick check if we are still in an inn if we are supposed to be in one
+                if (_restMgr->HasRestFlag(REST_FLAG_IN_TAVERN))
+                {
+                    AreaTriggerEntry const* atEntry = sAreaTriggerStore.LookupEntry(_restMgr->GetInnTriggerID());
+                    if (!atEntry || !IsInAreaTriggerRadius(atEntry))
+                        _restMgr->RemoveRestFlag(REST_FLAG_IN_TAVERN);
+                }
 
-            m_zoneUpdateAllow = false;
+                m_zoneUpdateAllow = false;
 
-            uint32 newzone, newarea;
-            GetZoneAndAreaId(newzone, newarea);
-
-            if (m_zoneId != newzone)
-                UpdateZone(newzone, newarea);                // also update area
-            else
-            {
-                // use area updates as well
-                // needed for free far all arenas for example
-                if (m_areaId != newarea)
+                uint32 newzone, newarea;
+                GetZoneAndAreaId(newzone, newarea);
+                if (m_zoneId != newzone)
+                    UpdateZone(newzone, newarea);                // also update area
+                else if (m_areaId != newarea)
                     UpdateArea(newarea);
-
-                m_zoneUpdateTimer = ZONE_UPDATE_INTERVAL;
             }
+
+            if (m_zoneId == StormheimZone && m_areaId == StormheimZone)
+            {
+                // Short moves can cross the quest polygon while the player remains in the parent area.
+                bool const inLog = FindQuestSlot(StormheimBasiliskQuest) < MAX_QUEST_LOG_SIZE;
+                auto const* rotation = sQuestDataStore->GetWorldQuest(sQuestDataStore->GetQuestTemplate(StormheimBasiliskQuest));
+                if ((inLog || (rotation && rotation->ResetTime > now)) && inLog != IsInStormheimBasiliskQuestArea(*this))
+                    UpdateWorldQuestAreaTasks(StormheimZone, StormheimZone);
+            }
+            m_zoneUpdateTimer = ZONE_UPDATE_INTERVAL;
         }
         else
             m_zoneUpdateTimer -= p_time;
@@ -33992,6 +34027,9 @@ void Player::UpdateWorldQuestAreaTasks(uint32 newAreaId, uint32 oldAreaId)
         for (Quest const* quest : *qInfo)
         {
             uint32 const questId = quest->GetQuestId();
+            if (questId == StormheimBasiliskQuest && !IsInStormheimBasiliskQuestArea(*this))
+                continue;
+
             if (UsesWorldQuestRotationReceipt(questId) && getQuestStatus(questId) && !CanRewardWorldQuest(quest))
             {
                 uint16 const slot = FindQuestSlot(questId);
@@ -34089,6 +34127,8 @@ void Player::UpdateWorldQuestAreaTasks(uint32 newAreaId, uint32 oldAreaId)
 
                     // we ignore unequippable quest items in this case, its' still be equipped
                     TakeQuestSourceItem(logQuest, false);
+                    if (logQuest == StormheimBasiliskQuest)
+                        RemoveActiveQuest(logQuest);
                 }
             }
         }
