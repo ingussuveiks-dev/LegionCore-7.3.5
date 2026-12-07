@@ -20,7 +20,7 @@ template struct FixtureAccess<SkinningGenerateTag, &QuestDataStoreMgr::GenerateW
 namespace
 {
 constexpr uint32 MapId = 1220, Skinning = 8613;
-struct SkinningRoute { uint32 QuestId, Item, Beast, Spawn, Zone, Unlock, AreaGroup, Variable; };
+struct SkinningRoute { uint32 QuestId, Item, Beast, Spawn, Zone, Unlock, AreaGroup, Variable; bool RestoredRotation = false; };
 constexpr SkinningRoute Routes[] = {
     {41233, 134131, 96146, 14553749, 7503, 41694, 4341, 10896},
     {41323, 134807, 89013, 268815, 7334, 41694, 4168, 10987},
@@ -28,36 +28,61 @@ constexpr SkinningRoute Routes[] = {
     {41333, 134810, 100409, 286880, 7558, 41694, 0, 10992},
     {41340, 134814, 110667, 284770, 7541, 45727, 4276, 10998},
     {41343, 134817, 107667, 289219, 7541, 45727, 0, 11001},
-    {41343, 134817, 111387, 146703751, 7541, 45727, 0, 11001}
-};
-constexpr std::pair<uint32, uint32> UnscheduledObjectives[] = {
-    {41238, 134132}, {41322, 134806}, {41334, 134811}, {41336, 134812}, {41337, 134813}, {41342, 134816}
+    {41343, 134817, 111387, 146703751, 7541, 45727, 0, 11001},
+    {41238, 134132, 94687, 284291, 7503, 41694, 4341, 10900, true},
+    {41238, 134132, 94691, 283742, 7503, 41694, 4341, 10900, true},
+    {41322, 134806, 89386, 266311, 7334, 41694, 4168, 10986, true},
+    {41322, 134806, 90480, 266178, 7334, 41694, 4168, 10986, true},
+    {41334, 134811, 106467, 281338, 7558, 41694, 4273, 10993, true},
+    {41336, 134812, 107803, 291301, 7541, 45727, 4276, 10994, true},
+    {41337, 134813, 93313, 285126, 7558, 41694, 4273, 10995, true},
+    {41337, 134813, 93314, 12924713, 7558, 41694, 4273, 10995, true},
+    {41342, 134816, 93095, 291652, 7541, 45727, 4276, 11000, true},
+    {41342, 134816, 91569, 288897, 7541, 45727, 4276, 11000, true}
 };
 
-void LoadSkinningRoutes(bool baseline, std::string const& migration)
+void ShadowSkinningTable(std::string const& table, std::string const& filter)
 {
-    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    if (!migration.empty())
+    auto const staging = "native_skinning_" + table;
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + staging + " LIKE legion_world." + table).c_str());
+    WorldDatabase.DirectExecute(("INSERT INTO " + staging + " SELECT * FROM legion_world." + table + " WHERE " + filter).c_str());
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + table + " LIKE " + staging).c_str());
+    WorldDatabase.DirectExecute(("INSERT INTO " + table + " SELECT * FROM " + staging).c_str());
+}
+
+void ApplySkinningMigration(std::string const& migration)
+{
+    for (unsigned replay = 0; replay < 2; ++replay)
     {
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE skinning_objectives AS SELECT * FROM legion_world.quest_objectives");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives LIKE skinning_objectives");
-        WorldDatabase.DirectExecute("INSERT INTO quest_objectives SELECT * FROM skinning_objectives");
-        for (unsigned replay = 0; replay < 2; ++replay)
-        {
-            std::ifstream input(migration);
-            Require(input.is_open(), "Cannot open the skinning objective migration");
-            for (std::string statement; std::getline(input, statement, ';');)
-                if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
-                    WorldDatabase.DirectExecute(statement.c_str());
-            Require(input.eof(), "Cannot read the skinning objective migration");
-        }
+        std::ifstream input(migration);
+        Require(input.is_open(), "Cannot open the skinning migration");
+        for (std::string statement; std::getline(input, statement, ';');)
+            if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+        Require(input.eof(), "Cannot read the skinning migration");
+    }
+}
+
+void LoadSkinningRoutes(bool baseline, std::string const& objectiveMigration, std::string const& rotationMigration)
+{
+    std::string const quests = "(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343)";
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    ShadowSkinningTable("world_quest_update", "QuestID IN" + quests);
+    if (!objectiveMigration.empty())
+    {
+        ShadowSkinningTable("quest_objectives", "QuestID IN" + quests);
+        ApplySkinningMigration(objectiveMigration);
+    }
+    if (!rotationMigration.empty())
+    {
+        ShadowSkinningTable("quest_template", "ID IN" + quests);
+        ApplySkinningMigration(rotationMigration);
     }
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
-        "WHERE guid IN(14553749,268815,267500,286880,284770,289219,146703751)");
+        "WHERE guid IN(14553749,268815,267500,286880,284770,289219,146703751,284291,283742,266311,266178,281338,291301,"
+        "285126,12924713,291652,288897)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE skinning_loot_template AS SELECT * FROM legion_world.skinning_loot_template "
-        "WHERE Entry IN(96146,89013,90313,100409,110667,107667,111387)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update "
-        "WHERE QuestID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343)");
+        "WHERE Entry IN(96146,89013,90313,100409,110667,107667,111387,94687,94691,89386,90480,106467,107803,93313,93314,93095,91569)");
     if (baseline)
         WorldDatabase.DirectExecute("UPDATE world_quest_update SET AreaID='' WHERE QuestID IN(41333,41343)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -158,12 +183,12 @@ void CheckSkinning()
     bool const baseline = sConfigMgr->GetBoolDefault("LegionSkinningWorldQuests.Baseline", false);
     bool const originalObjectives = sConfigMgr->GetBoolDefault("LegionSkinningWorldQuests.OriginalObjectives", false);
     bool const originalCarryLimit = sConfigMgr->GetBoolDefault("LegionSkinningWorldQuests.OriginalCarryLimit", false);
-    LoadSkinningRoutes(baseline, sConfigMgr->GetStringDefault("LegionSkinningWorldQuests.Migration", ""));
+    bool const originalRotations = sConfigMgr->GetBoolDefault("LegionSkinningWorldQuests.OriginalRotations", false);
+    LoadSkinningRoutes(baseline, sConfigMgr->GetStringDefault("LegionSkinningWorldQuests.Migration", ""),
+        sConfigMgr->GetStringDefault("LegionSkinningWorldQuests.RotationMigration", ""));
     uint32 const amount = originalObjectives ? 8 : 12;
     for (auto const& route : Routes)
         CheckObjective(route.QuestId, route.Item, amount);
-    for (auto const& [questId, item] : UnscheduledObjectives)
-        CheckObjective(questId, item, amount);
     if (originalObjectives)
     {
         std::cout << "EXPECTED COUNTERFACTUAL: twelve skinning tasks request eight items each\n";
@@ -187,6 +212,8 @@ void CheckSkinning()
             continue;
         if (originalCarryLimit && route.Item != 134814)
             continue;
+        if (originalRotations && !route.RestoredRotation)
+            continue;
         std::cout << "Skinning world quest " << route.QuestId << " from " << route.Beast << std::endl;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(route.QuestId);
         auto task = sQuestV2CliTaskStore.LookupEntry(route.QuestId);
@@ -199,8 +226,17 @@ void CheckSkinning()
         if (route.AreaGroup)
             Require(sDB2Manager.GetAreasForGroup(route.AreaGroup) == std::vector<uint32>{route.Zone}, "Incorrect native skinning area group");
         auto registration = (sQuestDataStore->*Access(SkinningUpdateTag{}))(route.QuestId, quest->QuestInfoID, route.Variable);
+        if (originalRotations)
+        {
+            Require(!registration && quest->QuestSortID == (route.QuestId == 41336 ? 7558 : route.Zone),
+                "Original missing skinning rotation or Musken zone mismatch was not reproduced");
+            continue;
+        }
+        Require(quest->QuestSortID == route.Zone, "The skinning task was assigned to the wrong zone");
+        auto const expectedAreas = baseline || (route.AreaGroup && !route.RestoredRotation) ?
+            std::vector<uint32>{} : std::vector<uint32>{route.Zone};
         Require(registration && registration->VariableID == route.Variable && registration->Timer == 43200 && !registration->EventID &&
-            registration->AreaIDs == (baseline || route.AreaGroup ? std::vector<uint32>{} : std::vector<uint32>{route.Zone}),
+            registration->AreaIDs == expectedAreas,
             "Skinning rotation timing or area differs");
         auto rotation = (sQuestDataStore->*Access(SkinningGenerateTag{}))(registration, registration->worldQuest);
         Require(rotation && rotation->ResetTime > GameTime::GetGameTime(), "Skinning quest did not rotate in");
@@ -222,6 +258,12 @@ void CheckSkinning()
             player.RefreshWorldQuestAreaTasks();
             Require(player.FindQuestSlot(route.QuestId) == MAX_QUEST_LOG_SIZE, "The skinning task admitted an unskilled visitor");
             player.SetSkill(SKILL_SKINNING, 1, 800, 800);
+            if (route.RestoredRotation)
+            {
+                uint32 const unrelated = route.Zone == 7503 ? 7541 : 7503;
+                player.UpdateWorldQuestAreaTasks(unrelated, unrelated);
+                Require(player.FindQuestSlot(route.QuestId) == MAX_QUEST_LOG_SIZE, "The restored task activated in another zone");
+            }
             player.RefreshWorldQuestAreaTasks();
             if (baseline)
             {
@@ -253,8 +295,12 @@ void CheckSkinning()
         }
         const_cast<WorldQuest*>(rotation)->ResetTime = GameTime::GetGameTime();
     }
-    std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: both rotating skinning tasks lacked an area binding\n" :
-        "PASS twelve released skinning objectives match and all six available tasks reward at twelve skins for both factions\n");
+    if (originalRotations)
+        std::cout << "EXPECTED COUNTERFACTUAL: six skinning tasks had no rotation and Musken was indexed under the wrong zone\n";
+    else if (baseline)
+        std::cout << "EXPECTED COUNTERFACTUAL: both rotating skinning tasks lacked an area binding\n";
+    else
+        std::cout << "PASS all twelve Legion skinning rotations reward at twelve skins from native sources for both factions\n";
 }
 }
 
