@@ -69,6 +69,7 @@
 #include "SpellPackets.h"
 #include "SpellScript.h"
 #include "QuestItemObjectUse.h"
+#include "StormheimAssaultActors.h"
 #include "PerfumedGuardAnalysis.h"
 #include "GameEventMgr.h"
 #include "TemporarySummon.h"
@@ -1075,6 +1076,17 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
             member->GetQuestObjectScope().lock() == m_caster->GetQuestObjectScope().lock() &&
             m_caster->InSamePhase(member) && m_caster->IsWithinDistInMap(member, 55.0f) && m_caster->IsWithinLOSInMap(member))
             AddUnitTarget(member, effMask, false, false);
+        return;
+    }
+
+    // Burn It Up's nearby-entry effect otherwise loses the clicked supply during
+    // explicit target normalization. The quest script checks this actor at cast and hit.
+    if (m_spellInfo->Id == StormheimAssault::BurnSupplies && effIndex == EFFECT_0 &&
+        targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY && m_caster->IsPlayer() &&
+        m_caster->GetMapId() == StormheimAssault::MapId)
+    {
+        if (Creature* supply = m_caster->GetMap()->GetCreature(m_originalTargetGUID))
+            AddUnitTarget(supply, effMask, false, false);
         return;
     }
 

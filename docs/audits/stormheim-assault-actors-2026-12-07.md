@@ -1,5 +1,7 @@
 # Stormheimas iebrukuma aktieri un mijiedarbības
 
+Šis ir sākotnējo datu lasījums pirms labojuma. Abu kvestu izvietošana un servera pārbaudes aprakstītas [atjaunošanas auditā](stormheim-assault-repair-2026-12-07.md).
+
 Darba pasaules datubāze nolasīta tikai lasāmā transakcijā. Kvesta mērķi salīdzināti ar 26972 burvestību un kartes failiem, vecajiem TrinityCore kvesta punktiem un iepriekš pārbaudītajiem pilnajiem 2017. gada ierakstiem. Posmu laiki saglabāti [90.–100. līmeņa audita Stormheimas sadaļā](level-90-100-quest-routes-2026-12-06.md#stormheimas-iebrukuma-pilno-ierakstu-pārbaude).
 
 ## Souls of the Vrykul 45390

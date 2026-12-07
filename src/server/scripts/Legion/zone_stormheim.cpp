@@ -14,6 +14,7 @@
 #include "TemporarySummon.h"
 #include "vrekt_scene.h"
 #include "stormheim_assault_souls.h"
+#include "stormheim_assault_murlocs.h"
 
 enum eSpells
 {
@@ -664,6 +665,10 @@ void AddSC_stormheim()
     new condition_stormheim_assault_attempt();
     new npc_stormheim_kormag();
     RegisterSpellScript(spell_stormheim_soul_device);
+    new npc_stormheim_murgulis();
+    new condition_stormheim_zemorath();
+    new player_stormheim_murloc_assault();
+    RegisterSpellScript(spell_stormheim_burn_murloc_supplies);
     new npc_vrekt();
     new npc_vrekt_scene();
     new eventobject_stormheim_conquest();
