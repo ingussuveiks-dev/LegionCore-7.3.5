@@ -2278,14 +2278,14 @@ void GameObject::TriggeringLinkedGameObject(uint32 trapEntry, Unit* target)
         trapGO->CastSpell(target, trapInfo->trap.spell);
 }
 
-GameObject* GameObject::LookupFishingHoleAround(float range)
+GameObject* GameObject::LookupFishingHoleAround(Player const& angler, float range)
 {
     GameObject* ok = nullptr;
 
     CellCoord p(Trinity::ComputeCellCoord(GetPositionX(), GetPositionY()));
     Cell cell(p);
-    Trinity::NearestGameObjectFishingHole u_check(*this, range);
-    Trinity::GameObjectSearcher<Trinity::NearestGameObjectFishingHole> checker(this, ok, u_check);
+    Trinity::NearestGameObjectFishingHole u_check(*this, angler, range);
+    Trinity::GameObjectSearcher<Trinity::NearestGameObjectFishingHole> checker(&angler, ok, u_check);
 
     cell.Visit(p, makeGridVisitor(checker), *GetMap(), *this, range);
 
@@ -2945,7 +2945,7 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                         SetOwnerGUID(player->GetGUID());
 
                         //TODO: find reasonable value for fishing hole search
-                        if (auto ok = LookupFishingHoleAround(20.0f + CONTACT_DISTANCE))
+                        if (auto ok = LookupFishingHoleAround(*player, 20.0f + CONTACT_DISTANCE))
                         {
                             ok->Use(player);
                             SetLootState(GO_JUST_DEACTIVATED);

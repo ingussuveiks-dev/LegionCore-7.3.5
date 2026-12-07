@@ -231,7 +231,7 @@ class TC_GAME_API GameObject : public WorldObject, public GridObject<GameObject>
 
         uint8 GetLevelForTarget(WorldObject const* target) const override;
 
-        GameObject* LookupFishingHoleAround(float range);
+        GameObject* LookupFishingHoleAround(Player const& angler, float range);
 
         SpellCastResult CastSpell(Unit* target, uint32 spell);
         void SendCustomAnim(uint32 animID, bool playAsDespawn = false);

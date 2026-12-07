@@ -655,11 +655,12 @@ namespace Trinity
     class NearestGameObjectFishingHole
     {
     public:
-        NearestGameObjectFishingHole(WorldObject const& obj, float range);
+        NearestGameObjectFishingHole(WorldObject const& bobber, Player const& angler, float range);
         bool operator()(GameObject* go);
         float GetLastRange() const { return i_range; }
     private:
-        WorldObject const& i_obj;
+        WorldObject const& i_bobber;
+        Player const& i_angler;
         float  i_range;
 
         // prevent clone

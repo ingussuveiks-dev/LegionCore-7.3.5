@@ -498,15 +498,18 @@ bool GameObjectFocusCheck::operator()(GameObject* go) const
     return go->IsWithinDistInMap(i_unit, dist);
 }
 
-NearestGameObjectFishingHole::NearestGameObjectFishingHole(WorldObject const& obj, float range) : i_obj(obj), i_range(range)
+NearestGameObjectFishingHole::NearestGameObjectFishingHole(WorldObject const& bobber, Player const& angler, float range)
+    : i_bobber(bobber), i_angler(angler), i_range(range)
 {
 }
 
 bool NearestGameObjectFishingHole::operator()(GameObject* go)
 {
-    if (go->GetGOInfo()->type == GAMEOBJECT_TYPE_FISHINGHOLE && go->isSpawned() && i_obj.IsWithinDistInMap(go, i_range) && i_obj.IsWithinDistInMap(go, static_cast<float>(go->GetGOInfo()->fishingHole.radius)))
+    if (go->GetGOInfo()->type == GAMEOBJECT_TYPE_FISHINGHOLE && go->isSpawned() && i_bobber.IsInMap(go) &&
+        i_angler.InSamePhase(go) && go->CanTargetQuestObject(&i_angler) &&
+        i_bobber.IsWithinDist(go, i_range) && i_bobber.IsWithinDist(go, static_cast<float>(go->GetGOInfo()->fishingHole.radius)))
     {
-        i_range = i_obj.GetDistance(go);
+        i_range = i_bobber.GetDistance(go);
         return true;
     }
     return false;
