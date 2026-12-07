@@ -108,7 +108,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$TwilightCitadelEscort,[switch]$TwilightCitadelEscortHorde,
       [switch]$QuestionTheSlaves,[switch]$QuestionTheSlavesHorde,
       [switch]$TwilightShores,[switch]$ElementiumDepthsGoldmine,[switch]$ElementiumDepthsGoldmineHorde,[switch]$ElementiumDepthsRunes,[switch]$ElementiumDepthsFirePortal,[switch]$ElementiumDepthsFirePortalHorde,[switch]$ElementiumDepthsFirePortalPet,[switch]$TwilightDemonChain,[switch]$UldumAfterTheFall,[switch]$UldumAfterTheFallHorde,[switch]$VashjirGunpowder,[switch]$VashjirGunpowderHorde,[switch]$FrostfireAgurakSpears,[switch]$FrostfireAgurakSpearsScout,[switch]$FrostfireAgurakHarpoon,[switch]$UlduarValanyr,[switch]$UlduarValanyrNoShards,[switch]$EyeHeartOfMagic,[switch]$EyeHeartOfMagic25,[switch]$WinterVeilTreats,[switch]$TanaanTelemetryBeacons,[switch]$TanaanHunterDailies,[switch]$TanaanPressingTheAttack,[switch]$WardensFelInfusion,[switch]$WardensBreakingOut,[switch]$OurLastHope,[switch]$TanithriaTailoring,[switch]$LyndrasTailoring,[switch]$HonoringSuccess,[switch]$HulnArrival,[switch]$VignetteTracking,[switch]$ArchdruidOfLore,[switch]$LegionProfessionWorkOrders,[switch]$LegionFishingWorldQuests,[switch]$LegionSkinningWorldQuests,[switch]$RiseIllidari,[switch]$MoongladeDreamway,[switch]$DreamgroveJourney,[switch]$DruidArtifactChoice,
-      [switch]$OwynnGearingUp,[switch]$EmpatheticHerb,[switch]$UnearthedMagic,[switch]$EyeOfKilroggHolders,[switch]$EyeOfKilroggRitual,[switch]$CeremonialDrums,[switch]$MountainstriderRoundup,[switch]$TanaanPlanningMap,
+      [switch]$OwynnGearingUp,[switch]$EmpatheticHerb,[switch]$UnearthedMagic,[switch]$EyeOfKilroggHolders,[switch]$EyeOfKilroggRitual,[switch]$CeremonialDrums,[switch]$MountainstriderRoundup,[switch]$TanaanPlanningMap,[switch]$SealingFate,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -292,6 +292,7 @@ if($EyeOfKilroggRitual){++$scopedProbes}
 if($CeremonialDrums){++$scopedProbes}
 if($MountainstriderRoundup){++$scopedProbes}
 if($TanaanPlanningMap){++$scopedProbes}
+if($SealingFate){++$scopedProbes}
 if($EmpatheticHerb){++$scopedProbes}
 if($UnearthedMagic){++$scopedProbes}
 if($WardensFelInfusion){++$scopedProbes}
@@ -1449,7 +1450,7 @@ if($TanaanPressingTheAttack){
  $probeSource = "$PSScriptRoot/NativeTanaanPressingTheAttack.cpp"
  [IO.File]::WriteAllText("$out/NativeTanaanPressingTheAttack.inc",$query+' " WHERE ID IN(37891,37940,37966,38020,39449,39450,39453,39454,39526,39574) ORDER BY ID"')
 }
-if($OwynnGearingUp -or $EmpatheticHerb -or $UnearthedMagic -or $EyeOfKilroggHolders -or $EyeOfKilroggRitual -or $CeremonialDrums -or $MountainstriderRoundup -or $TanaanPlanningMap){
+if($OwynnGearingUp -or $EmpatheticHerb -or $UnearthedMagic -or $EyeOfKilroggHolders -or $EyeOfKilroggRitual -or $CeremonialDrums -or $MountainstriderRoundup -or $TanaanPlanningMap -or $SealingFate){
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
 }
@@ -1476,6 +1477,10 @@ if($MountainstriderRoundup){
 if($TanaanPlanningMap){
  $probeSource = "$PSScriptRoot/NativeTanaanPlanningMap.cpp"
  [IO.File]::WriteAllText("$out/NativeTanaanPlanningMap.inc",$query+' " WHERE ID IN(36666,37865,37866,37886,37887,37891,37892,37938,37939,37940,37946,37966,37967,37968,37970,38001,38009,38010,38020,38021,38038,38039,38040,38041,38042,38043,38044,38045,38046,38047,38051,38054,38250,38252,38437,38438,38439,38440,38441,38446,38449,38583,38584,38585,38586,38587,38588,38865,38866,38868,38869,38870,38871,38876,38877,39441,39442,39443,39444,39445,39446,39447,39448,39449,39450,39451,39452,39453,39454,39509,39510,39511,39512,39513,39514,39526,39567,39568,39569,39570,39571,39573,39574,37935,38022,38445,38989,38996,39601,39604,39532,39586) ORDER BY ID"')
+}
+if($SealingFate){
+ $probeSource = "$PSScriptRoot/NativeSealingFate.cpp"
+ [IO.File]::WriteAllText("$out/NativeSealingFate.inc",$query+' " WHERE ID IN(13410,36054,36055,36056,36057,36058,37452,37453,37454,37455,37456,37457,37458,37459,39020) ORDER BY ID"')
 }
 if($EmpatheticHerb){
  $probeSource = "$PSScriptRoot/NativeEmpatheticHerb.cpp"

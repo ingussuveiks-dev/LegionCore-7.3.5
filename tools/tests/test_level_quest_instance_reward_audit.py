@@ -137,6 +137,21 @@ class InstanceRewardAuditTest(unittest.TestCase):
             classify_retired_route(active)
             self.assertNotIn("retired_route", active)
 
+    def test_retired_sealing_fate_honor_preserves_other_payment_routes(self):
+        baseline = {"sort": 0, "disabled": False, "offer_reference": False, "findings": ["quest_start_route_untraced"]}
+        for quest in (36057, 37458, 37459):
+            route = {**baseline, "id": quest}
+            classify_retired_route(route)
+            self.assertEqual(route["retired_route"], "Warlords Sealing Fate purchases using Honor Points")
+            self.assertEqual(route["findings"], [])
+        restored = {**baseline, "id": 36057, "offer_reference": True}
+        classify_retired_route(restored)
+        self.assertNotIn("retired_route", restored)
+        for quest in (36054, 36055, 36056, 36058, 37452, 37453, 37454, 37455, 37456, 37457):
+            route = {**baseline, "id": quest}
+            classify_retired_route(route)
+            self.assertNotIn("retired_route", route)
+
     def test_retired_pandaria_profession_variants_preserve_item_offers(self):
         baseline = {"disabled": False, "offer_reference": False,
                     "findings": ["quest_start_route_untraced", "quest_turn_in_route_untraced"]}

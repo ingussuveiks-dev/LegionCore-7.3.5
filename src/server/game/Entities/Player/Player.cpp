@@ -22,6 +22,7 @@
 #include "TanaanAriokEscort.h"
 #include "TanaanEyeOfKilrogg.h"
 #include "TanaanPlanningMap.h"
+#include "SealingFate.h"
 #include "SunsongRanchTutorial.h"
 #include "ArboretumSerpent.h"
 #include "VashjirBattlemaiden.h"
@@ -19236,6 +19237,9 @@ Quest const* Player::GetNextQuest(ObjectGuid guid, Quest const* quest)
 
 bool Player::CanSeeStartQuest(Quest const* quest)
 {
+    if (SealingFate::IsPaidQuest(quest->GetQuestId()) && !SealingFate::CanAcquire(*this))
+        return false;
+
     if (!TanaanPlanningMap::CanStartFollowup(*this, quest->GetQuestId()))
         return false;
 
@@ -19252,6 +19256,9 @@ bool Player::CanSeeStartQuest(Quest const* quest)
 
 bool Player::CanTakeQuest(Quest const* quest, bool msg)
 {
+    if (SealingFate::IsPaidQuest(quest->GetQuestId()) && !SealingFate::CanAcquire(*this))
+        return false;
+
     return TanaanPlanningMap::CanStartFollowup(*this, quest->GetQuestId())
         && !DisableMgr::IsDisabledFor(DISABLE_TYPE_QUEST, quest->GetQuestId(), this)
         && SatisfyQuestStatus(quest, msg) && SatisfyQuestExclusiveGroup(quest, msg)
@@ -19502,6 +19509,10 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (SealingFate::IsPaidQuest(quest->GetQuestId()) &&
+        (!SealingFate::CanAcquire(*this) || !SatisfyQuestPreviousQuest(quest, msg)))
+        return false;
+
     if (auto const* site = TanaanPlanningMap::ForOil(quest->GetQuestId()))
         if (site->Oil[TanaanPlanningMap::Faction(*this)] != quest->GetQuestId() ||
             GetQuestObjectiveData(quest->GetQuestId(), TanaanPlanningMap::OilCredit) != 1)
@@ -20600,6 +20611,8 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     // Oil and the follow-up rewards must survive a restart with their daily cooldown.
     if (TanaanPlanningMap::ForOil(quest_id) || TanaanPlanningMap::ForTask(quest_id) || TanaanPlanningMap::IsFollowup(quest_id))
         _SaveDailyQuestStatus(rewardTrans);
+    if (SealingFate::IsPaidQuest(quest_id))
+        _SaveWeeklyQuestStatus(rewardTrans);
     if (quest->IsSeasonal())
         _SaveSeasonalQuestStatus(rewardTrans);
     _SaveWorldQuestStatus(rewardTrans);
@@ -20766,7 +20779,8 @@ bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg)
             continue;
 
         // If any of the positive previous quests completed, return true
-        if (*iter > 0 && m_RewardedQuests.find(prevId) != m_RewardedQuests.end())
+        if (*iter > 0 && (SealingFate::IsPaidQuest(qInfo->GetQuestId()) ? IsQuestWeekRewarded(prevId) :
+            m_RewardedQuests.find(prevId) != m_RewardedQuests.end()))
         {
             // skip one-from-all exclusive group
             if (qPrevInfo->ExclusiveGroup >= 0)
