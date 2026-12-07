@@ -6,6 +6,13 @@
 #include "ObjectMgr.h"
 #include "QuestData.h"
 #include "TanaanPlanningMap.h"
+#include "TanaanSignalFlight.h"
+#include "GossipDef.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
+#include "ScriptedGossip.h"
+#include "TemporarySummon.h"
+#include "Vehicle.h"
 
 namespace
 {
@@ -21,6 +28,165 @@ struct TelemetryRoute
 
 constexpr TelemetryRoute InfrastructureImprovements{38599, 241443, 183320, HORDE, 910956, 910960};
 constexpr TelemetryRoute SettingTheSignal{38603, 241444, 190825, ALLIANCE, 910961, 910968};
+
+bool CanTakeSignalFlight(Player const* player)
+{
+    using namespace TanaanSignalFlight;
+    return player && player->GetMapId() == MapId && player->GetTeam() == ALLIANCE && player->GetQuestRewardStatus(QuestId);
+}
+
+struct npc_tanaan_signal_machine : ScriptedAI
+{
+    explicit npc_tanaan_signal_machine(Creature* machine) : ScriptedAI(machine) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        using namespace TanaanSignalFlight;
+        return me->GetEntry() == ParkedMachine && me->GetDBTableGUIDLow() == ParkedSpawn &&
+            me->GetMapId() == MapId && CanTakeSignalFlight(viewer ? viewer->ToPlayer() : nullptr);
+    }
+
+    void sGossipHello(Player* player) override
+    {
+        if (!CanStart(player))
+            return;
+        player->PlayerTalkClass->ClearMenus();
+        player->PlayerTalkClass->GetGossipMenu().AddMenuItem(-1, GossipOptionNpc::None,
+            "Fly to the Throne of Kil'jaeden", GOSSIP_SENDER_MAIN, TanaanSignalFlight::Board, "", 0);
+        player->PlayerTalkClass->SendGossipMenu(player->GetGossipTextId(me), me->GetGUID());
+    }
+
+    void sGossipSelect(Player* player, uint32 /*menu*/, uint32 option) override
+    {
+        using namespace TanaanSignalFlight;
+        if (option != 0 || !CanStart(player) || player->PlayerTalkClass->GetGossipOptionAction(option) != Board)
+            return;
+        for (auto const& guid : *player->GetSummonList(Ride))
+            if (auto ride = player->GetMap()->GetCreature(guid); ride && !ride->IsDespawn())
+                return;
+        player->PlayerTalkClass->SendCloseGossip();
+        player->CastSpell(me->GetPosition(), Summon, true);
+    }
+
+private:
+    bool CanStart(Player* player) const
+    {
+        return player && CanBeVisibleFor(player) && player->IsAlive() && player->CanContact() && !player->IsSpectator() &&
+            !player->HasPendingTeleport() && !player->HasUnitState(UNIT_STATE_IN_FLIGHT) && !player->IsFlying() && !player->IsOnVehicle() &&
+            !player->isInCombat() && player->InSamePhase(me) && player->IsWithinDistInMap(me, INTERACTION_DISTANCE) &&
+            player->IsWithinLOSInMap(me);
+    }
+};
+
+struct npc_tanaan_signal_flight : ScriptedAI
+{
+    explicit npc_tanaan_signal_flight(Creature* machine) : ScriptedAI(machine) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        using namespace TanaanSignalFlight;
+        auto player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!CanTakeSignalFlight(player) || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != Summon ||
+            !me->GetVehicleKit() || !me->IsWithinDistInMap(player, INTERACTION_DISTANCE))
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+        me->SetReactState(REACT_PASSIVE);
+        me->setActive(true);
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+        player->CastSpell(me, Board, true);
+    }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        auto summon = me->ToTempSummon();
+        auto owner = summon ? summon->GetSummoner() : nullptr;
+        auto player = owner ? owner->ToPlayer() : nullptr;
+        auto vehicle = me->GetVehicleKit();
+        if (!vehicle || !CanTakeSignalFlight(player) || !player->IsAlive() || !player->CanContact() || player->HasPendingTeleport())
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+        if (player->GetVehicleBase() != me || vehicle->GetPassenger(0) != player)
+        {
+            if (_started || _remaining <= diff)
+                me->DespawnOrUnsummon(1);
+            else
+                _remaining -= diff;
+            return;
+        }
+        if (!_started)
+        {
+            // Seat zero temporarily installs a different AI on the machine.
+            if (!me->NeedChangeAI)
+            {
+                player->SetClientControl(me, false);
+                StartPath();
+            }
+            return;
+        }
+
+        if (me->movespline->GetId() != _spline)
+            me->DespawnOrUnsummon(1);
+        else if (me->movespline->Finalized())
+        {
+            if (me->GetExactDist(_arrival.GetPositionX(), _arrival.GetPositionY(), _arrival.GetPositionZ()) <= 3.0f)
+                player->ExitVehicle(&_arrival);
+            me->DespawnOrUnsummon(1);
+        }
+        else if (_remaining <= diff)
+            me->DespawnOrUnsummon(1);
+        else
+            _remaining -= diff;
+    }
+
+private:
+    void StartPath()
+    {
+        using namespace TanaanSignalFlight;
+        if (Path >= sTaxiPathNodesByPath.size() || sTaxiPathNodesByPath[Path].size() != 7)
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+        Movement::PointsArray points;
+        for (auto point : sTaxiPathNodesByPath[Path])
+        {
+            if (!point || point->ContinentID != MapId)
+            {
+                me->DespawnOrUnsummon(1);
+                return;
+            }
+            points.emplace_back(point->Loc.X, point->Loc.Y, point->Loc.Z);
+        }
+        auto const& last = points.back();
+        _arrival.Relocate(last.x, last.y, last.z, me->GetOrientation());
+
+        Movement::MoveSplineInit init(*me);
+        init.MovebyPath(points);
+        init.SetSmooth();
+        init.SetFly();
+        init.SetUncompressed();
+        init.SetVelocity(32.0f);
+        auto duration = init.Launch();
+        if (duration <= 0)
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+        _remaining = duration + 5000;
+        _spline = me->movespline->GetId();
+        _started = true;
+    }
+
+    Position _arrival;
+    uint32 _remaining = 5000;
+    uint32 _spline = 0;
+    bool _started = false;
+};
 
 struct go_tanaan_planning_map : GameObjectAI
 {
@@ -535,6 +701,8 @@ class spell_supreme_doom : public SpellScriptLoader
 
 void AddSC_wod_tanaan_jungle()
 {
+    RegisterCreatureAI(npc_tanaan_signal_machine);
+    RegisterCreatureAI(npc_tanaan_signal_flight);
     RegisterGameObjectAI(go_tanaan_telemetry_beacon);
     RegisterGameObjectAI(go_tanaan_planning_map);
     new tanaan_assault_daily();

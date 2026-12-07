@@ -82,6 +82,7 @@
 #include "Vehicle.h"
 #include "VMapFactory.h"
 #include "VioletHoldBarrier.h"
+#include "TanaanSignalFlight.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -990,6 +991,21 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     {
         if (GameObject* target = m_targets.GetGOTarget())
             AddGOTarget(target, effMask);
+        return;
+    }
+
+    // The flight's ride aura addresses the player's freshly summoned machine.
+    if (m_spellInfo->Id == TanaanSignalFlight::Board && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY)
+    {
+        using namespace TanaanSignalFlight;
+        auto player = m_caster->ToPlayer();
+        auto creature = player && player->GetMapId() == MapId ? player->GetMap()->GetCreature(m_originalTargetGUID) : nullptr;
+        auto ride = creature ? creature->ToTempSummon() : nullptr;
+        if (ride && ride->GetEntry() == Ride && ride->GetSummonerGUID() == player->GetGUID() &&
+            ride->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Summon && ride->GetVehicleKit() && ride->IsAlive() &&
+            player->IsAlive() && player->CanContact() && player->GetTeam() == ALLIANCE && player->GetQuestRewardStatus(QuestId) &&
+            player->InSamePhase(ride) && player->IsWithinDistInMap(ride, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(ride))
+            AddUnitTarget(ride, effMask, false, false);
         return;
     }
 
