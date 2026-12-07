@@ -23,6 +23,8 @@ constexpr uint32 Vault = 7806;
 constexpr uint32 Echoes = 39576;
 constexpr uint32 PathOfHuln = 39575;
 constexpr uint32 Resources = 1220;
+constexpr uint32 VaultCredit = 96588;
+constexpr uint32 ResearchSpell = 191346;
 
 struct Target
 {
@@ -107,17 +109,21 @@ void LoadVault(bool baseline)
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
         "WHERE map=1220 AND areaId=7806 AND phaseID='' AND id IN(96021,108014,96287,108009,98957)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template "
+        "WHERE entry IN(243948,243950)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     Require(sObjectMgr->LoadTrinityStrings(), "Missing game server strings");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
     sSpellMgr->LoadSpellBonusess();
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 15000000);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 150000);
     sObjectMgr->LoadCreatures();
     auto& loot = LootTemplates_Creature.*Access(LootTableNameTag{});
     loot += " WHERE Entry IN (SELECT lootid FROM creature_template WHERE entry IN (SELECT DISTINCT id FROM creature))";
@@ -135,6 +141,74 @@ Creature& PlacedEnemy(Map& map, uint64 spawn, uint32 entry)
     auto actor = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Legion, entry, spawn));
     Require(actor && actor->IsAlive(), "The original Vault encounter did not publish");
     return *actor;
+}
+
+GameObject& PublishResearchObject(Map& map, uint32 entry, Position const& position)
+{
+    auto info = sObjectMgr->GetGameObjectTemplate(entry);
+    Require(info && info->type == GAMEOBJECT_TYPE_GOOBER && info->goober.spell == ResearchSpell &&
+        info->goober.eventID == 46293 && info->goober.open == 93, "The original research template is missing");
+    auto object = std::make_unique<GameObject>();
+    Require(object->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), entry, &map, 1, position,
+        G3D::Quat(0, 0, 0, 1), 255, GO_STATE_READY) && map.AddToMap(object.get()),
+        "The original research template could not publish at the controlled test position");
+    return *object.release();
+}
+
+void UseResearchObject(LootPlayer& player, GameObject const& object)
+{
+    WorldPackets::GameObject::GameObjectUse packet{WorldPacket(CMSG_GAME_OBJ_USE)};
+    packet.Guid = object.GetGUID();
+    player.GetSession()->HandleGameObjectUse(packet);
+    (player.*Access(VaultKillQueue{})).Update(100);
+}
+
+void CheckResearchSources()
+{
+    auto spell = sSpellMgr->GetSpellInfo(ResearchSpell);
+    Require(spell && spell->HasEffect(SPELL_EFFECT_KILL_CREDIT), "The native Vault Credit spell is missing");
+    Map map(Legion, 793, 0, DIFFICULTY_NONE);
+    auto rows = WorldDatabase.Query("SELECT guid FROM creature WHERE id=96287 ORDER BY guid LIMIT 1");
+    Require(bool(rows), "The Vault has no placed reference actor");
+    auto const& bat = PlacedEnemy(map, rows->Fetch()[0].GetUInt64(), 96287);
+    LootPlayer player(KeepSession(map, "Vault researcher"), map, 2777410, bat.GetPosition());
+    LootPlayer partner(KeepSession(map, "Vault research partner"), map, 2777411, bat.GetPosition());
+    for (auto visitor : {&player, &partner})
+    {
+        PrepareVisitor(*visitor, RACE_HUMAN);
+        visitor->SetLevel(100);
+    }
+
+    // Both original templates are exercised at a controlled position because
+    // the living world has no recovered placements for the research objects.
+    auto& orb = PublishResearchObject(map, 243948, bat.GetPosition());
+    auto& claw = PublishResearchObject(map, 243950, bat.GetPosition());
+    orb.Update(5000);
+    claw.Update(5000);
+    UseResearchObject(player, orb);
+    Require(!player.GetQuestObjectiveData(Echoes, VaultCredit), "A visitor without Echoes received Vault progress");
+
+    for (auto visitor : {&player, &partner})
+    {
+        const_cast<RewardedQuestSet&>(visitor->getRewardedQuests()).insert(PathOfHuln);
+        visitor->UpdateAreaQuestTasks(Vault, 0);
+        Require(visitor->IsActiveQuest(Echoes), "The original story prerequisite did not admit the researchers");
+    }
+    VaultParty party(player, partner);
+    Move(player, Position(claw.GetPositionX() + 40, claw.GetPositionY(), claw.GetPositionZ()));
+    UseResearchObject(player, claw);
+    Require(!player.GetQuestObjectiveData(Echoes, VaultCredit), "An out-of-range researcher gained credit");
+    Move(player, claw.GetPosition());
+    UseResearchObject(player, claw);
+    Require(player.GetQuestObjectiveData(Echoes, VaultCredit) == 1 && !partner.GetQuestObjectiveData(Echoes, VaultCredit),
+        "The original research spell did not award personal-only credit");
+    UseResearchObject(player, claw);
+    Require(player.GetQuestObjectiveData(Echoes, VaultCredit) == 1,
+        "Replaying an active research object awarded another credit");
+    UseResearchObject(partner, orb);
+    Require(player.GetQuestObjectiveData(Echoes, VaultCredit) == 1 && partner.GetQuestObjectiveData(Echoes, VaultCredit) == 1,
+        "The other original research object did not remain available for the eligible partner");
+    std::cout << "PASS both original research templates and native Vault Credit on controlled placements" << std::endl;
 }
 
 void CheckRoute(uint8 race, bool baseline, bool withPet)
@@ -224,6 +298,7 @@ void CheckVault()
 {
     bool const baseline = std::getenv("ECHOES_BASELINE") != nullptr;
     LoadVault(baseline);
+    CheckResearchSources();
     CheckRoute(RACE_HUMAN, baseline, false);
     CheckRoute(RACE_ORC, baseline, true);
 }

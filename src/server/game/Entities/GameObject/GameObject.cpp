@@ -2388,6 +2388,18 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    if ((GetEntry() == 243948 || GetEntry() == 243950) &&
+        GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 191346)
+    {
+        Player* player = user->ToPlayer();
+        if (GetMapId() != 1220 || (GetAreaId() != 7806 && GetAreaId() != 8096) ||
+            !player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() ||
+            !isSpawned() || getLootState() != GO_READY || !player->InSamePhase(this) ||
+            !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this) ||
+            player->GetQuestStatus(39576) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(39576) == MAX_QUEST_LOG_SIZE)
+            return;
+    }
+
     if (TanaanEyeOfKilrogg::IsRitual(*this))
     {
         using namespace TanaanEyeOfKilrogg;
