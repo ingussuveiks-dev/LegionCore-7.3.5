@@ -200,6 +200,24 @@ class InstanceRewardAuditTest(unittest.TestCase):
         classify_retired_route(current)
         self.assertNotIn("retired_route", current)
 
+    def test_retired_draenor_ring_preserves_independent_quests_and_known_offers(self):
+        findings = ["quest_start_route_untraced", "quest_turn_in_route_untraced", "item_acquisition_untraced"]
+        baseline = {"sort": -344, "disabled": False, "offer_reference": False, "findings": findings}
+        for quest in (35988, 36014, 37838, 37839, 37840, 39000, 39003, 39697):
+            with self.subTest(quest=quest):
+                retired = {**baseline, "id": quest}
+                classify_retired_route(retired)
+                self.assertEqual(retired["retired_route"], "Warlords of Draenor legendary ring")
+                self.assertEqual(retired["findings"], ["item_acquisition_untraced"])
+                active = {**baseline, "id": quest, "offer_reference": True}
+                classify_retired_route(active)
+                self.assertNotIn("retired_route", active)
+                self.assertEqual(active["findings"], findings)
+        for quest in (38274, 39576, 40501):
+            other = {**baseline, "id": quest}
+            classify_retired_route(other)
+            self.assertNotEqual(other.get("retired_route"), "Warlords of Draenor legendary ring")
+
 
 if __name__ == "__main__":
     unittest.main()
