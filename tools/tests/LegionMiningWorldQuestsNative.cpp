@@ -39,6 +39,8 @@ DepositRoute const WarmDeposits{41205, 247905, 141237, {7790, 7806, 8096}, 6340,
     7801, {3437.48f, 4303.09f, 1128.64f}, 0, false};
 DepositRoute const FieryDeposits{41432, 247906, 141239, {7725}, 6341, 1713, 11106, 25310236, 25310245,
     7810, {5672.83f, 4211.37f, 700.823f}};
+DepositRoute const MassiveDeposits{41433, 247907, 141232, {7833}, 6342, 1714, 11107, 25310246, 25310255,
+    7987, {4802.58f, 5739.45f, 57.1107f}};
 DepositRoute const Outcrops[] = {
     {41200, 247366, 141219, {7800}, 6337, 1709, 10874, 25310218, 25310218,
         8122, {3341.f, 4199.f, 1308.94f}, 103578},
@@ -260,6 +262,8 @@ void CheckLeystoneDeposits()
         route = &WarmDeposits;
     else if (depositQuest == FieryDeposits.Quest)
         route = &FieryDeposits;
+    else if (depositQuest == MassiveDeposits.Quest)
+        route = &MassiveDeposits;
     else
         Require(!depositQuest, "Unknown Leystone deposit quest");
     LoadMiningInputs(*route, outcrops, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
