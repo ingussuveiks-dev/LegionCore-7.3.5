@@ -21,22 +21,26 @@ namespace
 constexpr uint32 MapId = 1220, Zone = 7503, Unlock = 41694, MiningSpell = 195122;
 struct DepositRoute
 {
-    uint32 Quest, Deposit, Ore, Area, Phase, PhaseEntry, Variable, FirstSpawn, LastSpawn;
+    uint32 Quest, Deposit, Ore;
+    std::vector<uint32> Areas;
+    uint32 Phase, PhaseEntry, Variable, FirstSpawn, LastSpawn;
     uint32 OtherArea;
     Position OtherFloor;
     uint32 OriginalCredit = 103565;
     bool OriginalTemplate = true;
 };
-DepositRoute const HardDeposits{41204, 247352, 141222, 8019, 6332, 1704, 10878, 25310160, 25310169,
+DepositRoute const HardDeposits{41204, 247352, 141222, {8019}, 6332, 1704, 10878, 25310160, 25310169,
     8107, {2660.f, 3702.f, 1460.96f}};
-DepositRoute const BrightDeposits{41203, 247904, 141231, 7845, 6336, 1708, 10877, 25310208, 25310217,
+DepositRoute const BrightDeposits{41203, 247904, 141231, {7845}, 6336, 1708, 10877, 25310208, 25310217,
     8056, {4452.01f, 4089.98f, 924.308f}};
-DepositRoute const CrudeSeams{41202, 247340, 141221, 8019, 6339, 1711, 10876, 25310220, 25310225,
+DepositRoute const CrudeSeams{41202, 247340, 141221, {8019}, 6339, 1711, 10876, 25310220, 25310225,
     8107, {2660.f, 3702.f, 1460.96f}, 0};
+DepositRoute const WarmDeposits{41205, 247905, 141237, {7790, 7806, 8096}, 6340, 1712, 10879, 25310226, 25310235,
+    7801, {3437.48f, 4303.09f, 1128.64f}, 0, false};
 DepositRoute const Outcrops[] = {
-    {41200, 247366, 141219, 7800, 6337, 1709, 10874, 25310218, 25310218,
+    {41200, 247366, 141219, {7800}, 6337, 1709, 10874, 25310218, 25310218,
         8122, {3341.f, 4199.f, 1308.94f}, 103578},
-    {41201, 247936, 141220, 8122, 6338, 1710, 10875, 25310219, 25310219,
+    {41201, 247936, 141220, {8122}, 6338, 1710, 10875, 25310219, 25310219,
         7800, {3700.f, 3722.f, 950.35f}, 103578, false}
 };
 
@@ -156,9 +160,15 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
         std::cout << "EXPECTED COUNTERFACTUAL: mining quest " << route.Quest << " has no schedule or nodes\n";
         return;
     }
-    Require(rotation && rotation->Timer == 43200 && rotation->AreaIDs == std::vector<uint32>{route.Area} &&
+    Require(rotation && rotation->Timer == 43200 && rotation->AreaIDs == route.Areas &&
         spawns->Fetch()[0].GetUInt64() == amount && objective.Type == QUEST_OBJECTIVE_ITEM && objective.ObjectID == int32(route.Ore) &&
         objective.Amount == int32(amount) && LootTemplates_Gameobject.HaveQuestLootFor(route.Deposit), "Leystone collection data did not load");
+    if (quest->AreaGroupID)
+    {
+        auto areas = sDB2Manager.GetAreasForGroup(quest->AreaGroupID);
+        std::sort(areas.begin(), areas.end());
+        Require(areas == route.Areas, "The rotation lost its native area group");
+    }
 
     auto const* origin = sObjectMgr->GetGOData(route.FirstSpawn);
     Require(origin, "The Leystone deposit did not load");
@@ -206,10 +216,14 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
             Require(position, "A cave deposit did not load");
             map.LoadGrid(position->posX, position->posY);
             map.GetZoneAndAreaId(zone, area, position->posX, position->posY, position->posZ);
-            Require(zone == Zone && area == route.Area, "The deposit is outside the native cave");
+            Require(zone == Zone && std::find(route.Areas.begin(), route.Areas.end(), area) != route.Areas.end(),
+                "The deposit is outside the native collection area");
             auto* node = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, route.Deposit, guid));
             Require(node && player.InSamePhase(node), "The miner cannot see an active deposit");
             map.PlayerRelocation(&player, position->posX, position->posY, position->posZ, position->orientation);
+            player.RefreshWorldQuestAreaTasks();
+            Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && player.InSamePhase(node),
+                "Moving to a deposit removed the active task or phase");
             node->Update(10000);
             Require(node->getLootState() == GO_READY || node->getLootState() == GO_ACTIVATED,
                 "The personal deposit is not available for a native cast");
@@ -232,9 +246,20 @@ void CheckLeystoneDeposits()
     bool const bright = sConfigMgr->GetBoolDefault("LegionMining.BrightDeposits", false);
     bool const crude = sConfigMgr->GetBoolDefault("LegionMining.CrudeSeams", false);
     bool const outcrops = sConfigMgr->GetBoolDefault("LegionMining.Outcrops", false);
-    auto const& route = outcrops ? Outcrops[0] : crude ? CrudeSeams : bright ? BrightDeposits : HardDeposits;
-    LoadMiningInputs(route, outcrops, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
-    CheckDepositRoute(route, baseline);
+    uint32 const depositQuest = sConfigMgr->GetIntDefault("LegionMining.DepositQuest", 0);
+    DepositRoute const* route = &HardDeposits;
+    if (outcrops)
+        route = &Outcrops[0];
+    else if (crude)
+        route = &CrudeSeams;
+    else if (bright)
+        route = &BrightDeposits;
+    else if (depositQuest == WarmDeposits.Quest)
+        route = &WarmDeposits;
+    else
+        Require(!depositQuest, "Unknown Leystone deposit quest");
+    LoadMiningInputs(*route, outcrops, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
+    CheckDepositRoute(*route, baseline);
     if (outcrops)
         CheckDepositRoute(Outcrops[1], baseline);
 }
