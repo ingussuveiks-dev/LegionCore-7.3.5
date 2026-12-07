@@ -2,6 +2,8 @@
 #include "LegionMiningWorldQuestsNative.cpp"
 #include <span>
 
+void AddSC_highmountain_rumbler();
+
 struct MiningPetControlTag
 {
     using Type = bool Unit::*;
@@ -303,11 +305,96 @@ void CheckRumblerCombat(CreatureRoute const& route)
     elemental.CastStop();
 }
 
+enum class ShardFight { Eruption, CasterDeath, Evade };
+
+void CheckRumblerCrystalShards(CreatureRoute const& route, bool baseline, ShardFight fight)
+{
+    constexpr uint32 CrystalShards = 216981, Shard = 109132, SummonShard = 216987;
+    uint32 const scene = route.Quest * 10 + 6 + 2 * uint32(fight);
+    Map map(MapId, scene, 0, DIFFICULTY_NONE);
+    auto& elemental = PlacedMiningCreature(map, route, route.First);
+    LootPlayer player(KeepSession(map, "Sylvan Falls shard target"), map, scene, elemental.GetPosition());
+    LootPlayer visitor(KeepSession(map, "Sylvan Falls unphased visitor"), map, scene + 1, elemental.GetPosition());
+    for (LootPlayer* person : {&player, &visitor})
+    {
+        PrepareVisitor(*person, RACE_HUMAN);
+        person->SetLevel(110);
+        person->SetMaxHealth(1000000000);
+        person->SetHealth(1000000000);
+        person->GetPhaseMgr().NotifyStoresReloaded();
+    }
+    player.SetRewardedQuest(Unlock);
+    player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(Unlock), true);
+    player.SetSkill(SKILL_MINING, 1, 75, 800);
+    player.RefreshWorldQuestAreaTasks();
+    Advance(player, 400);
+    Require(elemental.InSamePhase(&player) && !elemental.InSamePhase(&visitor), "Shard target phases did not load");
+    elemental.AI()->AttackStart(&player);
+    player.DealDamage(&elemental, 1, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    Require(elemental.isInCombat() && elemental.CastSpell(&player, CrystalShards, false) == SPELL_CAST_OK,
+        "Original Crystal Shards did not start");
+    Creature* shard = nullptr;
+    for (uint32 step = 0; step < 500 && !shard; ++step)
+    {
+        elemental.Unit::Update(10);
+        player.Unit::Update(10);
+        shard = elemental.FindNearestCreature(Shard, 12.f);
+    }
+    if (baseline)
+    {
+        Require(!shard && player.GetHealth() == player.GetMaxHealth(), "The original Crystal Shards dummy did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL: Rumbler Crystal Shards finishes without a shard or eruption\n";
+        return;
+    }
+    auto* summon = shard ? shard->ToTempSummon() : nullptr;
+    Require(summon && summon->GetSummoner() == &elemental && summon->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SummonShard &&
+        summon->InSamePhase(&player) && !summon->InSamePhase(&visitor), "Crystal Shards did not publish its native, phased summon");
+    uint64 const before = player.GetHealth();
+    ObjectGuid const shardGuid = summon->GetGUID();
+    if (fight == ShardFight::CasterDeath)
+        player.DealDamage(&elemental, 1000000000, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    if (fight == ShardFight::Evade)
+    {
+        elemental.AI()->EnterEvadeMode();
+        map.RemoveAllObjectsInRemoveList();
+        Require(!map.GetCreature(shardGuid) && player.GetHealth() == before, "Evade did not remove the previous attempt's shard");
+        std::cout << "PASS Rumbler Crystal Shards: evade removes the previous shard\n";
+        return;
+    }
+    for (uint32 step = 0; step < 290 && map.GetCreature(shardGuid); ++step)
+        summon->Update(10);
+    Require(player.GetHealth() == before, "The shard erupted before the native warning interval");
+    for (uint32 step = 0; step < 150 && map.GetCreature(shardGuid); ++step)
+    {
+        summon->Update(10);
+        map.RemoveAllObjectsInRemoveList();
+    }
+    Require(!map.GetCreature(shardGuid) && visitor.GetHealth() == visitor.GetMaxHealth(),
+        "A shard survived its eruption window or damaged the unphased visitor");
+    Require(fight == ShardFight::CasterDeath ? player.GetHealth() == before : player.GetHealth() < before,
+        "The shard did not honor the living caster and its original damage effect");
+    std::cout << "PASS Rumbler Crystal Shards: " << (fight == ShardFight::CasterDeath ? "caster death cancels damage" : "delayed native eruption and cleanup") << '\n';
+}
+
 void CheckMiningCreatures()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("LegionMining.Baseline", false);
     bool const tapBaseline = sConfigMgr->GetBoolDefault("LegionMining.TapBaseline", false);
     bool const rumblers = sConfigMgr->GetBoolDefault("LegionMining.Rumblers", false);
+    bool const shards = sConfigMgr->GetBoolDefault("LegionMining.Shards", false);
+    bool const shardBaseline = sConfigMgr->GetBoolDefault("LegionMining.ShardBaseline", false);
+    if (shards)
+    {
+        sSpellMgr->LoadSpellBonusess();
+        sSpellMgr->LoadSpellProcEvents();
+        sSpellMgr->LoadSpellProcs();
+    }
+    if (shards && !shardBaseline)
+    {
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_highmountain_rumbler();
+        sScriptMgr->SwapScriptContext(true);
+    }
     std::span<CreatureRoute const> routes = rumblers ? std::span<CreatureRoute const>(Rumblers) : std::span<CreatureRoute const>(Basilisks);
     LoadMiningCreatures(baseline, rumblers, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
     for (auto const& route : routes)
@@ -339,6 +426,14 @@ void CheckMiningCreatures()
     Require(spell && spell->HasEffect(SPELL_EFFECT_SKINNING), "The original creature-mining spell differs");
     if (rumblers)
         CheckRumblerCombat(routes[0]);
+    if (rumblers && shards)
+    {
+        CheckRumblerCrystalShards(routes[0], shardBaseline, ShardFight::Eruption);
+        if (shardBaseline)
+            return;
+        CheckRumblerCrystalShards(routes[0], false, ShardFight::CasterDeath);
+        CheckRumblerCrystalShards(routes[0], false, ShardFight::Evade);
+    }
     if (!tapBaseline && !rumblers)
         CheckLootTapBoundaries(routes[0]);
     for (std::size_t i = 0; i < routes.size(); ++i)

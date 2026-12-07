@@ -1,12 +1,17 @@
+#include <unordered_set>
+
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "AreaTriggerAI.h"
+#include "CombatAI.h"
+#include "Containers.h"
 #include "QuestData.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "rockaway_coast.h"
 #include "highmountain_hunting.h"
 
@@ -351,6 +356,123 @@ struct at_highmountain_shredding_cyclone : AreaTriggerAI
     }
 };
 
+namespace
+{
+constexpr uint32 LeystoneRumbler = 103604, RumblerShard = 109132;
+constexpr uint32 SummonRumblerShard = 216987, RumblerShardEruption = 216990;
+
+bool IsFightingLeystoneRumbler(Unit const* unit)
+{
+    return unit && unit->GetEntry() == LeystoneRumbler && unit->GetMapId() == 1220 && unit->GetAreaId() == 8050 &&
+        unit->IsInWorld() && unit->IsAlive() && unit->isInCombat();
+}
+
+Unit* GetRumblerShardOwner(Unit* unit)
+{
+    if (!unit || unit->GetEntry() != RumblerShard || unit->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonRumblerShard)
+        return nullptr;
+    auto* summon = unit->ToTempSummon();
+    return summon ? summon->GetSummoner() : nullptr;
+}
+
+bool IsRumblerShardTarget(Unit* owner, WorldObject* object)
+{
+    auto* player = object ? object->ToPlayer() : nullptr;
+    return player && player->IsAlive() && owner->IsValidAttackTarget(player) && owner->InSamePhase(player);
+}
+}
+
+struct npc_highmountain_leystone_rumbler : AggressorAI
+{
+    explicit npc_highmountain_leystone_rumbler(Creature* creature) : AggressorAI(creature), _shards(creature) { }
+
+    void Reset() override
+    {
+        AggressorAI::Reset();
+        _shards.DespawnAll();
+    }
+
+    void JustSummoned(Creature* crystal) override
+    {
+        AggressorAI::JustSummoned(crystal);
+        if (GetRumblerShardOwner(crystal) != me)
+            return;
+
+        _shards.Summon(crystal);
+        crystal->SetReactState(REACT_PASSIVE);
+        crystal->AddDelayedEvent(3000, [crystal]
+        {
+            auto* owner = GetRumblerShardOwner(crystal);
+            if (IsFightingLeystoneRumbler(owner) && crystal->IsInWorld() && crystal->InSamePhase(owner))
+                crystal->CastSpell(crystal, RumblerShardEruption, true);
+        });
+        crystal->AddDelayedEvent(3500, [crystal] { crystal->DespawnOrUnsummon(); });
+    }
+
+    void SummonedCreatureDespawn(Creature* crystal) override { _shards.Despawn(crystal); }
+
+private:
+    SummonList _shards;
+};
+
+class spell_highmountain_rumbler_crystal_shards : public SpellScript
+{
+    PrepareSpellScript(spell_highmountain_rumbler_crystal_shards);
+
+    bool Load() override { return IsFightingLeystoneRumbler(GetCaster()); }
+
+    void SelectTargets(std::list<WorldObject*>& targets)
+    {
+        auto* caster = GetCaster();
+        targets.remove_if([caster](WorldObject* target) { return !IsRumblerShardTarget(caster, target); });
+        Trinity::Containers::RandomResizeList(targets, 3);
+    }
+
+    void SummonShard(SpellEffIndex /*effect*/)
+    {
+        auto* caster = GetCaster();
+        auto* target = GetHitUnit();
+        if (IsFightingLeystoneRumbler(caster) && IsRumblerShardTarget(caster, target))
+            caster->CastSpell(target, SummonRumblerShard, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_highmountain_rumbler_crystal_shards::SelectTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_highmountain_rumbler_crystal_shards::SummonShard, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+class spell_highmountain_rumbler_shard_eruption : public SpellScript
+{
+    PrepareSpellScript(spell_highmountain_rumbler_shard_eruption);
+
+    bool Load() override { return IsFightingLeystoneRumbler(GetRumblerShardOwner(GetCaster())); }
+
+    void SelectTargets(std::list<WorldObject*>& targets)
+    {
+        auto* owner = GetRumblerShardOwner(GetCaster());
+        if (!IsFightingLeystoneRumbler(owner))
+        {
+            targets.clear();
+            return;
+        }
+        targets.remove_if([owner](WorldObject* target) { return !IsRumblerShardTarget(owner, target); });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_highmountain_rumbler_shard_eruption::SelectTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
+
+void AddSC_highmountain_rumbler()
+{
+    RegisterCreatureAI(npc_highmountain_leystone_rumbler);
+    RegisterSpellScript(spell_highmountain_rumbler_crystal_shards);
+    RegisterSpellScript(spell_highmountain_rumbler_shard_eruption);
+}
+
 void AddSC_highmountain()
 {
     RegisterCreatureAI(npc_highmountain_addie_hunt);
@@ -366,4 +488,5 @@ void AddSC_highmountain()
     new npc_jetsam_stalker();
     new boss_drugon_the_frostblood();
     RegisterAreaTriggerAI(at_highmountain_shredding_cyclone);
+    AddSC_highmountain_rumbler();
 }
