@@ -5,9 +5,11 @@
 #include "ConditionMgr.h"
 #include "DraenorInnGuests.h"
 #include "DraenorGemBoutique.h"
+#include "DraenorRaidWeeklies.h"
 #include "GameObjectAI.h"
 #include "Garrison.h"
 #include "Map.h"
+#include "World.h"
 #include "ChatPackets.h"
 #include "Packets/MiscPackets.h"
 
@@ -762,6 +764,19 @@ public:
     }
 };
 
+class condition_draenor_raid_weekly : public ConditionScript
+{
+public:
+    condition_draenor_raid_weekly() : ConditionScript("condition_draenor_raid_weekly") { }
+
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo& source) override
+    {
+        auto const* object = source.mConditionTargets[0];
+        return object && object->ToPlayer() && DraenorRaidWeeklies::IsOffered(condition->SourceEntry,
+            object->GetMapId(), sWorld->getWorldState(WS_WEEKLY_RESET_TIME));
+    }
+};
+
 class player_draenor_gem_boutique_crafting : public PlayerScript
 {
 public:
@@ -783,6 +798,7 @@ void AddSC_garrison_general()
 {
     new condition_draenor_inn_guest();
     new condition_draenor_gem_boutique_order();
+    new condition_draenor_raid_weekly();
     new player_draenor_gem_boutique_crafting();
     new spell_garrison_hearthstone();
     new spell_garrison_cache_loot();
