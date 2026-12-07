@@ -21,6 +21,7 @@ namespace
 {
 constexpr uint32 MapId = 1220, Highmountain = 7503, Azsuna = 7334, Valsharah = 7558, Stormheim = 7541;
 constexpr uint32 Unlock = 41694, StormheimUnlock = 45727, MiningSpell = 195122;
+constexpr uint32 Carver = 110466, FirstCarver = 25310390, LastCarver = 25310394;
 struct DepositRoute
 {
     uint32 Quest, Deposit, Ore;
@@ -33,6 +34,7 @@ struct DepositRoute
     uint32 Zone = Highmountain;
     uint32 UnlockQuest = Unlock;
     bool Underwater = false;
+    std::optional<float> UnreachableFloor;
 };
 DepositRoute const HardDeposits{41204, 247352, 141222, {8019}, 6332, 1704, 10878, 25310160, 25310169,
     8107, {2660.f, 3702.f, 1460.96f}};
@@ -88,10 +90,12 @@ DepositRoute const RegionalOutcrops[] = {
     {41457, 247939, 141230, {8333}, 6378, 1728, 11126, 25310368, 25310368,
         7666, {3098.74f, 6018.97f, 275.982f}, 103578, true, Valsharah},
     {41458, 247940, 141227, {7659}, 6380, 1729, 11127, 25310369, 25310369,
-        7780, {3003.25f, 7677.6f, 2.18808f}, 103578, true, Valsharah},
+        7780, {3003.25f, 7677.6f, 2.18808f}, 103578, true, Valsharah, Unlock, false, 47.5299f},
     {41459, 247941, 141242, {7563}, 6384, 1730, 11128, 25310370, 25310370,
         7603, {3826.89f, 3043.22f, 393.87f}, 103578, true, Stormheim, StormheimUnlock}
 };
+DepositRoute const PrimalOutcrop{41460, 247942, 141245, {7653}, 6388, 1734, 11129, 25310389, 25310389,
+    7860, {3468.65f, 765.433f, 156.12f}, 103578, true, Stormheim, StormheimUnlock, false, 26.4075f};
 DepositRoute const RegionalSeams[] = {
     {41495, 247987, 141228, {7339, 7361}, 6385, 1731, 11144, 25310371, 25310376,
         7348, {-632.f, 6623.f, -8.03514f}, 103552, true, Azsuna},
@@ -123,6 +127,7 @@ void ApplyMigration(std::string const& path)
 void LoadMiningInputs(std::vector<DepositRoute const*> const& routes, bool baseline, std::string const& migration)
 {
     auto const& first = *routes.front();
+    bool const primal = first.Quest == PrimalOutcrop.Quest;
     std::string quest, deposit, phases;
     uint32 lastSpawn = 0, maxQuest = 0;
     std::set<uint32> requiredUnlocks{Unlock};
@@ -153,6 +158,12 @@ void LoadMiningInputs(std::vector<DepositRoute const*> const& routes, bool basel
     ShadowWorldTable("phase_definitions", "(zoneId,entry) IN(" + phases + ")");
     ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=23 AND (SourceGroup,SourceEntry) IN(" + phases +
         ")) OR (SourceTypeOrReferenceId=4 AND SourceGroup IN(" + deposit + "))");
+    if (primal)
+    {
+        ShadowWorldTable("creature_template", "entry IN(98411,110466)");
+        ShadowWorldTable("creature_template_scaling", "Entry IN(98411,110466)");
+        ShadowWorldTable("creature", "id=110466 OR guid BETWEEN 25310390 AND 25310394");
+    }
     if (!migration.empty())
     {
         ApplyMigration(migration);
@@ -184,6 +195,13 @@ void LoadMiningInputs(std::vector<DepositRoute const*> const& routes, bool basel
         ObjectAccessor::SetGuidSize(HighGuid::GameObject, lastSpawn + 1);
         sObjectMgr->LoadGameobjects();
         Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))(), "The ore loot store did not load");
+        if (primal)
+        {
+            sObjectMgr->LoadCreatureTemplates();
+            sObjectMgr->LoadCreatureScalingData();
+            ObjectAccessor::SetGuidSize(HighGuid::Creature, LastCarver + 1);
+            sObjectMgr->LoadCreatures();
+        }
         sObjectMgr->LoadPhaseDefinitions();
         sConditionMgr->LoadConditions();
     }
@@ -236,6 +254,13 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
             objective.Type == (hadOreObjective ? QUEST_OBJECTIVE_ITEM : QUEST_OBJECTIVE_MONSTER) &&
             objective.ObjectID == int32(hadOreObjective ? route.Ore : route.OriginalCredit),
             "Original missing rotation and deposits were not reproduced");
+        if (route.Quest == PrimalOutcrop.Quest)
+        {
+            auto carvers = WorldDatabase.Query("SELECT (SELECT COUNT(*) FROM creature_template WHERE entry=110466), "
+                "(SELECT COUNT(*) FROM creature WHERE id=110466 AND map=1220)");
+            Require(carvers && !carvers->Fetch()[0].GetUInt64() && !carvers->Fetch()[1].GetUInt64(),
+                "The original Carver world template and placements must be absent");
+        }
         std::cout << "EXPECTED COUNTERFACTUAL: mining quest " << route.Quest << " has no schedule or nodes\n";
         return;
     }
@@ -255,6 +280,23 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
     map.LoadGrid(origin->posX, origin->posY);
     auto* first = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, route.Deposit, route.FirstSpawn));
     Require(first && first->IsPersonal(), "The shared placement must keep personal mining loot");
+    std::vector<Creature*> carvers;
+    if (route.Quest == PrimalOutcrop.Quest)
+    {
+        for (uint32 guid = FirstCarver; guid <= LastCarver; ++guid)
+        {
+            auto const* placement = sObjectMgr->GetCreatureData(guid);
+            Require(placement, "A Primal ridge Carver did not load");
+            map.LoadGrid(placement->posX, placement->posY);
+            uint32 zone, area;
+            map.GetZoneAndAreaId(zone, area, placement->posX, placement->posY, placement->posZ);
+            auto* carver = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Carver, guid));
+            Require(zone == Stormheim && area == route.Areas.front() && carver && carver->GetDisplayId() == 69959 &&
+                carver->GetCreatureTemplate()->lootid == Carver && carver->GetMaxHealth(),
+                "A Carver did not load on the correct ridge with its own template");
+            carvers.push_back(carver);
+        }
+    }
     for (uint8 race : {RACE_HUMAN, RACE_ORC})
     {
         LootPlayer player(KeepSession(map, "Leystone miner"), map, route.Quest * 10 + race,
@@ -265,6 +307,8 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
         player.SetSkill(SKILL_MINING, 1, 74, 800);
         player.RefreshWorldQuestAreaTasks();
         Require(!player.InSamePhase(first), "The deposit was not hidden from a locked miner");
+        for (auto const* carver : carvers)
+            Require(!player.InSamePhase(carver), "A Carver appeared before the player accepted the active quest");
         if (race == RACE_HUMAN)
             Require((sQuestDataStore->*Access(MiningGenerateTag{}))(rotation, rotation->worldQuest), "Mining rotation did not start");
         player.SetSkill(SKILL_MINING, 1, 75, 800);
@@ -299,13 +343,16 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
         player.RefreshWorldQuestAreaTasks();
         Advance(player, 400);
         Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && player.HasPhaseId(route.Phase), "Eligible miner cannot enter the quest phase");
-        if (route.Quest == 41458)
+        for (auto const* carver : carvers)
+            Require(player.InSamePhase(carver) && carver->IsHostileTo(&player) && carver->GetLevelForTarget(&player) == 110,
+                "The active quest must publish hostile scaled Carvers for both factions");
+        if (route.UnreachableFloor)
         {
-            map.PlayerRelocation(&player, origin->posX, origin->posY, 47.5299f, origin->orientation);
+            map.PlayerRelocation(&player, origin->posX, origin->posY, *route.UnreachableFloor, origin->orientation);
             player.CastSpell(first, MiningSpell, false);
             Tick(player, 5000);
             Require(player.GetLootGUID() != first->GetGUID() && !player.HasItemCount(route.Ore),
-                "The Hardened outcropping must be mined from the underground floor");
+                "The outcropping must be mined from its accessible floor");
         }
 
         for (uint32 guid = route.FirstSpawn; guid <= route.LastSpawn; ++guid)
@@ -348,6 +395,8 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
         Require(player.WorldQuestCompleted(route.Quest) && !player.CanRewardWorldQuest(quest) &&
             !player.HasPhaseId(route.Phase) && !player.HasItemCount(route.Ore),
             "Required ore must award once, remove the quest ore and hide the nodes");
+        for (auto const* carver : carvers)
+            Require(!player.InSamePhase(carver), "A Carver remained visible after completing the task");
         std::cout << "PASS " << amount << " mining casts and native loot for quest " << route.Quest << " race=" << unsigned(race) << '\n';
     }
 }
@@ -372,6 +421,8 @@ void CheckLeystoneDeposits()
         route = &FieryDeposits;
     else if (depositQuest == MassiveDeposits.Quest)
         route = &MassiveDeposits;
+    else if (depositQuest == PrimalOutcrop.Quest)
+        route = &PrimalOutcrop;
     else
         Require(!depositQuest, "Unknown Leystone deposit quest");
     std::vector<DepositRoute const*> routes{route};
