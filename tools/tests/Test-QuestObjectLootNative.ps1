@@ -1588,7 +1588,7 @@ if($LegionFishingWorldQuests){
 }
 if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
- [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41333,41343) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343) ORDER BY ID"')
 }
 if($LegionMiningWorldQuests -or $LeystoneBasilisks -or $LeystoneRumblers){
  $probeSource = "$PSScriptRoot/LegionMiningWorldQuestsNative.cpp"

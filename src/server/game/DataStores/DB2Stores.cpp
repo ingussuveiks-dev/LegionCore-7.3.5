@@ -2227,6 +2227,14 @@ void DB2Manager::LoadingExtraHotfixData()
     {
         entry->MaxCount = 50;
     }, true);
+
+    // The released skinning task 41340 requires twelve scales. The native item
+    // caps possession at one and must still occupy one slot per scale.
+    itemSparseHotfixes.ApplyHotfix(134814, [](ItemSparseEntry* entry)
+    {
+        entry->MaxCount = 12;
+    }, true);
+
     for (auto const& itr : sItemSparseStore)
     {
         if (sWorld->getBoolConfig(CONFIG_PVP_LEVEL_ENABLE) && activeSeason != 6 && activeSeason != 7)

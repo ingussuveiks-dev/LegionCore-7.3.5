@@ -1,6 +1,7 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
 #include "WorldStateMgr.h"
+#include <fstream>
 
 struct SkinningUpdateTag
 {
@@ -19,35 +20,63 @@ template struct FixtureAccess<SkinningGenerateTag, &QuestDataStoreMgr::GenerateW
 namespace
 {
 constexpr uint32 MapId = 1220, Skinning = 8613;
-struct SkinningRoute { uint32 QuestId, Item, Beast, Spawn, Zone, Unlock; };
+struct SkinningRoute { uint32 QuestId, Item, Beast, Spawn, Zone, Unlock, AreaGroup, Variable; };
 constexpr SkinningRoute Routes[] = {
-    {41333, 134810, 100409, 286880, 7558, 41694},
-    {41343, 134817, 107667, 289219, 7541, 45727},
-    {41343, 134817, 111387, 146703751, 7541, 45727}
+    {41233, 134131, 96146, 14553749, 7503, 41694, 4341, 10896},
+    {41323, 134807, 89013, 268815, 7334, 41694, 4168, 10987},
+    {41324, 134808, 90313, 267500, 7334, 41694, 4168, 10988},
+    {41333, 134810, 100409, 286880, 7558, 41694, 0, 10992},
+    {41340, 134814, 110667, 284770, 7541, 45727, 4276, 10998},
+    {41343, 134817, 107667, 289219, 7541, 45727, 0, 11001},
+    {41343, 134817, 111387, 146703751, 7541, 45727, 0, 11001}
+};
+constexpr std::pair<uint32, uint32> UnscheduledObjectives[] = {
+    {41238, 134132}, {41322, 134806}, {41334, 134811}, {41336, 134812}, {41337, 134813}, {41342, 134816}
 };
 
-void LoadSkinningRoutes(bool baseline)
+void LoadSkinningRoutes(bool baseline, std::string const& migration)
 {
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    if (!migration.empty())
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE skinning_objectives AS SELECT * FROM legion_world.quest_objectives");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives LIKE skinning_objectives");
+        WorldDatabase.DirectExecute("INSERT INTO quest_objectives SELECT * FROM skinning_objectives");
+        for (unsigned replay = 0; replay < 2; ++replay)
+        {
+            std::ifstream input(migration);
+            Require(input.is_open(), "Cannot open the skinning objective migration");
+            for (std::string statement; std::getline(input, statement, ';');)
+                if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+            Require(input.eof(), "Cannot read the skinning objective migration");
+        }
+    }
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
+        "WHERE guid IN(14553749,268815,267500,286880,284770,289219,146703751)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE skinning_loot_template AS SELECT * FROM legion_world.skinning_loot_template "
+        "WHERE Entry IN(96146,89013,90313,100409,110667,107667,111387)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update "
+        "WHERE QuestID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343)");
+    if (baseline)
+        WorldDatabase.DirectExecute("UPDATE world_quest_update SET AreaID='' WHERE QuestID IN(41333,41343)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadBarrensQuests(
 #include "LegionSkinningWorldQuests.inc"
-        , 2);
-    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(286880,289219,146703751)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE skinning_loot_template AS SELECT * FROM legion_world.skinning_loot_template WHERE Entry IN(100409,107667,111387)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update WHERE QuestID IN(41333,41343)");
-    if (baseline)
-        WorldDatabase.DirectExecute("UPDATE world_quest_update SET AreaID=''");
-    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+        , 12);
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_skinning_rotation LIKE world_quest");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest LIKE native_skinning_rotation");
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
+    sDB2Manager.LoadHotfixData();
     sObjectMgr->LoadTrinityStrings();
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadEquipmentTemplates();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 146704000);
     sObjectMgr->LoadCreatures();
     Require((LootTemplates_Skinning.*Access(LoadLootTableTag{}))(), "The original skinning loot did not load");
@@ -97,8 +126,17 @@ bool Skin(LootPlayer& player, SkinnableCorpse& corpse, SkinningRoute const& rout
         uint32 const before = player.GetItemCount(route.Item);
         take.Loot.push_back({corpse.loot.GetGUID(), skin->LootListID});
         player.GetSession()->HandleAutostoreLootItemOpcode(take);
-        Require(player.GetItemCount(route.Item) == before + 1 || player.WorldQuestCompleted(route.QuestId),
-            "The native loot request did not store the displayed skinning objective");
+        uint32 const after = player.GetItemCount(route.Item);
+        if (after != before + 1 && !player.WorldQuestCompleted(route.QuestId))
+        {
+            ItemPosCountVec position;
+            auto const storage = player.CanStoreNewItem(NULL_BAG, NULL_SLOT, position, route.Item, skin->Quantity);
+            auto const* item = sObjectMgr->GetItemTemplate(route.Item);
+            std::cerr << "Skinning loot item " << route.Item << " quantity=" << skin->Quantity << " before=" << before
+                << " after=" << after << " storage=" << unsigned(storage) << " carry-limit=" << (item ? item->GetMaxCount() : -1)
+                << " stack=" << (item ? item->GetMaxStackSize() : 0) << '\n';
+            Require(false, "The native loot request did not store the displayed skinning objective");
+        }
     }
     WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
     close.Unit = corpse.GetGUID();
@@ -106,31 +144,70 @@ bool Skin(LootPlayer& player, SkinnableCorpse& corpse, SkinningRoute const& rout
     return skin != response.Items.end();
 }
 
+void CheckObjective(uint32 questId, uint32 item, uint32 amount)
+{
+    auto const* quest = sQuestDataStore->GetQuestTemplate(questId);
+    Require(quest && quest->GetObjectives().size() == 1, "Missing skinning objective");
+    auto const& objective = quest->GetObjectives().front();
+    Require(objective.Type == QUEST_OBJECTIVE_ITEM && objective.ObjectID == int32(item) && objective.Amount == int32(amount),
+        "Wrong skinning objective or amount");
+}
+
 void CheckSkinning()
 {
     bool const baseline = sConfigMgr->GetBoolDefault("LegionSkinningWorldQuests.Baseline", false);
-    LoadSkinningRoutes(baseline);
-    uint32 playerGuid = 0;
+    bool const originalObjectives = sConfigMgr->GetBoolDefault("LegionSkinningWorldQuests.OriginalObjectives", false);
+    bool const originalCarryLimit = sConfigMgr->GetBoolDefault("LegionSkinningWorldQuests.OriginalCarryLimit", false);
+    LoadSkinningRoutes(baseline, sConfigMgr->GetStringDefault("LegionSkinningWorldQuests.Migration", ""));
+    uint32 const amount = originalObjectives ? 8 : 12;
+    for (auto const& route : Routes)
+        CheckObjective(route.QuestId, route.Item, amount);
+    for (auto const& [questId, item] : UnscheduledObjectives)
+        CheckObjective(questId, item, amount);
+    if (originalObjectives)
+    {
+        std::cout << "EXPECTED COUNTERFACTUAL: twelve skinning tasks request eight items each\n";
+        return;
+    }
+
+    auto const* scale = sObjectMgr->GetItemTemplate(134814);
+    auto const& hotfixes = sDB2Manager.GetHotfixData();
+    bool const publishedScale = std::any_of(hotfixes.begin(), hotfixes.end(), [](auto const& hotfix)
+    {
+        return PAIR64_HIPART(hotfix.first) == sItemSparseStore.GetTableHash() && hotfix.second == 134814;
+    });
+    Require(scale && scale->GetMaxCount() == (originalCarryLimit ? 1 : 12) && scale->GetMaxStackSize() == 1 &&
+        !scale->GetLimitCategory() && publishedScale != originalCarryLimit, "Storm Drake Scale inventory and client hotfix do not match");
+
+    uint32 attemptIndex = 0;
     uint32 corpseGuid = 10000;
     for (SkinningRoute const& route : Routes)
     {
+        if (baseline && route.AreaGroup)
+            continue;
+        if (originalCarryLimit && route.Item != 134814)
+            continue;
         std::cout << "Skinning world quest " << route.QuestId << " from " << route.Beast << std::endl;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(route.QuestId);
         auto task = sQuestV2CliTaskStore.LookupEntry(route.QuestId);
         auto condition = task ? sPlayerConditionStore.LookupEntry(task->ConditionID) : nullptr;
         auto data = sObjectMgr->GetCreatureData(route.Spawn);
-        Require(quest && quest->IsWorld() && data && data->id == route.Beast && condition && condition->PrevQuestID[0] == route.Unlock &&
+        Require(quest && quest->IsWorld() && quest->AreaGroupID == route.AreaGroup && data && data->id == route.Beast &&
+            condition && condition->PrevQuestID[0] == route.Unlock &&
             task->FiltMinSkillID == SKILL_SKINNING && task->FiltMinSkillValue == 75,
             "Native skinning task, unlock or creature differs");
-        auto registration = (sQuestDataStore->*Access(SkinningUpdateTag{}))(route.QuestId, quest->QuestInfoID, 0);
-        Require(registration && registration->Timer == 43200 && !registration->EventID &&
-            registration->AreaIDs == (baseline ? std::vector<uint32>{} : std::vector<uint32>{route.Zone}),
+        if (route.AreaGroup)
+            Require(sDB2Manager.GetAreasForGroup(route.AreaGroup) == std::vector<uint32>{route.Zone}, "Incorrect native skinning area group");
+        auto registration = (sQuestDataStore->*Access(SkinningUpdateTag{}))(route.QuestId, quest->QuestInfoID, route.Variable);
+        Require(registration && registration->VariableID == route.Variable && registration->Timer == 43200 && !registration->EventID &&
+            registration->AreaIDs == (baseline || route.AreaGroup ? std::vector<uint32>{} : std::vector<uint32>{route.Zone}),
             "Skinning rotation timing or area differs");
         auto rotation = (sQuestDataStore->*Access(SkinningGenerateTag{}))(registration, registration->worldQuest);
         Require(rotation && rotation->ResetTime > GameTime::GetGameTime(), "Skinning quest did not rotate in");
         for (uint8 race : {RACE_HUMAN, RACE_ORC})
         {
-            Map map(MapId, ++playerGuid, 0, DIFFICULTY_NONE);
+            uint32 const playerGuid = route.QuestId * 100 + ++attemptIndex;
+            Map map(MapId, playerGuid, 0, DIFFICULTY_NONE);
             map.LoadGrid(data->posX, data->posY);
             LootPlayer player(KeepSession(map, "Legion skinner"), map, playerGuid, Position(data->posX, data->posY, data->posZ));
             PrepareVisitor(player, race);
@@ -153,20 +230,31 @@ void CheckSkinning()
             }
             Require(player.FindQuestSlot(route.QuestId) < MAX_QUEST_LOG_SIZE && player.HasQuestForItem(route.Item),
                 "The rotating skinning quest did not recognize the original quest item");
+            if (route.Item == 134814 && !originalCarryLimit)
+            {
+                ItemPosCountVec position;
+                Require(player.CanStoreNewItem(NULL_BAG, NULL_SLOT, position, route.Item, amount) == EQUIP_ERR_OK &&
+                    player.CanTakeMoreSimilarItems(route.Item, amount + 1) == EQUIP_ERR_ITEM_MAX_COUNT,
+                    "Twelve scales must fit and the thirteenth must hit the ordinary carry limit");
+            }
             uint32 gathered = 0;
-            for (unsigned attempt = 0; attempt < 220 && !player.WorldQuestCompleted(route.QuestId); ++attempt)
+            for (unsigned attempt = 0; attempt < 1200 && !player.WorldQuestCompleted(route.QuestId); ++attempt)
             {
                 SkinnableCorpse corpse(player, route.Beast, ++corpseGuid);
                 if (Skin(player, corpse, route))
+                {
                     ++gathered;
+                    if (gathered < amount)
+                        Require(!player.WorldQuestCompleted(route.QuestId), "Skinning task granted its reward before the last item");
+                }
             }
-            Require(gathered == 8 && player.WorldQuestCompleted(route.QuestId) && !player.CanRewardWorldQuest(quest) && !player.HasItemCount(route.Item),
-                "Real skinning loot did not satisfy and reward the work order once");
+            Require(gathered == amount && player.WorldQuestCompleted(route.QuestId) && !player.CanRewardWorldQuest(quest) && !player.HasItemCount(route.Item),
+                "Real skinning loot did not satisfy and reward the task once");
         }
         const_cast<WorldQuest*>(rotation)->ResetTime = GameTime::GetGameTime();
     }
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: both rotating skinning tasks lacked an area binding\n" :
-        "PASS both Legion skinning rotations reward real skins from all original creature types for both factions\n");
+        "PASS twelve released skinning objectives match and all six available tasks reward at twelve skins for both factions\n");
 }
 }
 
