@@ -180,6 +180,26 @@ class InstanceRewardAuditTest(unittest.TestCase):
         classify_retired_route(actual_offer)
         self.assertNotIn("retired_route", actual_offer)
 
+    def test_retired_classic_variants_preserve_a_real_offer_and_the_thunderfury_successor(self):
+        findings = ["quest_start_route_untraced", "item_acquisition_untraced"]
+        for quest, category in ((6702, -162), (6704, -162), (6706, -162), (6708, -162),
+                                (6062, -261), (6067, -261), (6081, -261), (6082, -261),
+                                (6083, -261), (7561, -344)):
+            with self.subTest(quest=quest):
+                record = {"id": quest, "sort": category, "disabled": False, "offer_reference": False,
+                          "findings": findings}
+                retired = dict(record)
+                classify_retired_route(retired)
+                self.assertIn("retired_route", retired)
+                self.assertEqual(retired["findings"], ["item_acquisition_untraced"])
+                for hypothetical in ({**record, "offer_reference": True}, {**record, "sort": 0}):
+                    classify_retired_route(hypothetical)
+                    self.assertNotIn("retired_route", hypothetical)
+                    self.assertEqual(hypothetical["findings"], findings)
+        current = {"id": 7787, "sort": -344, "disabled": False, "offer_reference": False, "findings": findings}
+        classify_retired_route(current)
+        self.assertNotIn("retired_route", current)
+
 
 if __name__ == "__main__":
     unittest.main()

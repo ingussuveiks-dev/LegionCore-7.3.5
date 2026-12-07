@@ -2,6 +2,10 @@
 
 ## 7. decembra turpinājums
 
+Pārbaudīti vēl desmit ieraksti ar servera pieejamības karogu `UNAVAILABLE` un saglabātu veco nodošanas saiti. Četru cietumu ierakstu 6702, 6704, 6706 un 6708 nosaukumi ir marķēti `[DEPRECATED]`. Pieci senie mednieku apmācības kvesti 6062, 6067, 6081, 6082 un 6083 ir no pirmskataklizmas apmācības ķēdēm. Vecais *Rise, Thunderfury!* 7561 ir aizstāts ar 7787, kura darba veidne dod īsto balvu 19019. Auditors atpazīst šos desmit konkrētos ID tikai atbilstošajā kategorijā un bez aktīvas sākšanas saites. [Taurenu mednieku apmācība](https://warcraft.wiki.gg/wiki/The_Hunter%27s_Path_%28Tauren%29) · [Orku un troļļu mednieku apmācība](https://warcraft.wiki.gg/wiki/The_Hunter%27s_Path_%28Orc_and_Troll%29) · [Agrīnais Thunderfury ieraksts](https://www.wowhead.com/classic-ptr/quest%3D7561/rise-thunderfury) · [Thunderfury 7787](https://www.wowhead.com/quest%3D7787/rise-thunderfury)
+
+Sekmīgas visas 27 auditora regresijas. Jaunajā darba datu eksportā paliek 1 841 neizsekots sākšanas un 204 nodošanas kandidāti. Kopsavilkuma SHA-256 `951920DCA704DCF332FC8B517523D5AC0B1C911B4A7F829C1E93256734582394`. Atkārtoti pārbaudīts, ka darba datos 234433 un 240566 trūkst gan veidnes, gan izvietojuma. Oceanus Cove lādei 240629 ir viens izvietojums. Darba burvestību un SmartAI datos joprojām nav saites starp to un bonusa ieskaiti 223095. Neatradās arī jauns pretinieka vai SmartAI avots Echoes ieskaitēm 104733, 125951 un 96588. Pārbaudēs nav jaunu servera kļūdu, brīdinājumu vai avāriju.
+
 - *Gearing Up* 34285 atjaunoti visi trīs Ovinna ekipējuma avoti un pārbaudīta nodošana. [Gearing Up audits](owynn-gearing-up-2026-12-07.md)
 - *An Empathetic Herb* 40019 atjaunots veselā Dreamleaf mezgla laupījums. Abas frakcijas pārbaudītas līdz *Dreamleaf Rank 1*. [An Empathetic Herb audits](empathetic-herb-2026-12-07.md)
 - *Unearthed Magic* 38241 un 38242 atjaunoti abu frakciju akmeņi un pārbaudītas abas atlīdzības trešā līmeņa garnizona instancēs. [Unearthed Magic audits](unearthed-magic-2026-12-07.md)

@@ -58,6 +58,9 @@ RETIRED_QUESTS = (
     ("sort", 5931, "Superseded Pristine Monument Ledger variant", {32105}),
     ("sort", 6590, "Pandaria engineering journal quest before 5.4", {32630}),
     ("sort", 7558, "Val'sharah beta introduction at Azalea", {39032}),
+    ("sort", -162, "Deprecated classic dungeon placeholders", {6702, 6704, 6706, 6708}),
+    ("sort", -261, "Hunter pet training before Cataclysm", {6062, 6067, 6081, 6082, 6083}),
+    ("sort", -344, "Superseded Rise, Thunderfury! quest", {7561}),
 )
 
 
