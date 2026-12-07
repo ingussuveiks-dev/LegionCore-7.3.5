@@ -24,6 +24,7 @@ constexpr uint32 Echoes = 39576;
 constexpr uint32 PathOfHuln = 39575;
 constexpr uint32 Resources = 1220;
 constexpr uint32 VaultCredit = 96588;
+constexpr uint32 ResearchOpening = 6477;
 constexpr uint32 ResearchSpell = 191346;
 
 struct Target
@@ -163,6 +164,15 @@ void UseResearchObject(LootPlayer& player, GameObject const& object)
     (player.*Access(VaultKillQueue{})).Update(100);
 }
 
+void OpenResearchObject(LootPlayer& player, GameObject& object)
+{
+    Require(player.CastSpell(&object, ResearchOpening, false) == SPELL_CAST_OK,
+        "The original research lock did not accept its opening spell");
+    Advance(player, 6000);
+    (player.*Access(VaultKillQueue{})).Update(100);
+    Require(object.getLootState() == GO_ACTIVATED, "The native spell did not open the research object");
+}
+
 void CheckResearchSources()
 {
     auto spell = sSpellMgr->GetSpellInfo(ResearchSpell);
@@ -199,16 +209,16 @@ void CheckResearchSources()
     UseResearchObject(player, claw);
     Require(!player.GetQuestObjectiveData(Echoes, VaultCredit), "An out-of-range researcher gained credit");
     Move(player, claw.GetPosition());
-    UseResearchObject(player, claw);
+    OpenResearchObject(player, claw);
     Require(player.GetQuestObjectiveData(Echoes, VaultCredit) == 1 && !partner.GetQuestObjectiveData(Echoes, VaultCredit),
         "The original research spell did not award personal-only credit");
     UseResearchObject(player, claw);
     Require(player.GetQuestObjectiveData(Echoes, VaultCredit) == 1,
         "Replaying an active research object awarded another credit");
-    UseResearchObject(partner, orb);
+    OpenResearchObject(partner, orb);
     Require(player.GetQuestObjectiveData(Echoes, VaultCredit) == 1 && partner.GetQuestObjectiveData(Echoes, VaultCredit) == 1,
         "The other original research object did not remain available for the eligible partner");
-    std::cout << "PASS both original research templates and native Vault Credit on controlled placements" << std::endl;
+    std::cout << "PASS both original research templates, lock spell and native Vault Credit on controlled placements" << std::endl;
 }
 
 void CheckRoute(uint8 race, bool baseline, bool withPet)
