@@ -1,0 +1,9 @@
+# Bright Leystone Deposits 41203
+
+26972 uzdevuma dati un TDB 735.00 nosaka *Crystal Fissure* 7845, 75 `Mining` punktus, *Uniting the Isles* 41694, pasaules stāvokli 10877 un desmit *Bright Leystone Ore* 141231. Darba datos bija novecojis pretinieka mērķis, nebija rotācijas un 247904 atradnes nebija izvietotas. Sākotnējā atradnes veidne saglabā savu modeli un slēdzeni 38. [Kvesta mērķis un alas abi stāvi](https://www.wowhead.com/quest%3D41203/bright-leystone-deposits)
+
+Piecas atradnes katrā alas stāvā rekonstruētas 22908 kvesta daudzstūrī. Ceļi no ziemeļu ieejas un abiem stāviem apstiprināti ar 26972 grīdas un gājēju navigācijas datiem. Viena rūda atradnē, 60 sekunžu atjaunošanās un 12 stundu rotācija seko pārējiem atjaunotajiem vietējiem ieguves kvestiem. Atradnes redzamas aktīvā rotācijā un pieņemtā kvesta fāzē.
+
+Sākotnējā pārbaudē kvestam trūka grafika, atradņu un rūdas mērķa. Pēc divkāršas migrācijas abām frakcijām darbojas desmit faktiskie metieni ar burvestību 195122 un parastās laupījuma paketes. Pārbaudīti abi alas stāvi, noraidījums virs alas ārpus paredzētā apgabala, 41694 un 75 prasmes sliekšņi, viena atlīdzība un atradņu fāzes noņemšana. Atkārtoti sekmīgas arī *Hard Leystone Deposits* pārbaudes. Izolēto pārbaudi var palaist ar `Test-QuestObjectLootNative.ps1 -BrightLeystoneDeposits`.
+
+Darba migrācija reģistrēta kā `RELEASED` ar SHA-1 `56CAB40F41F7A43B36AC753AD2471B6630C49D48`. Pārlasīti visi desmit darba izvietojumi, kvesta un laupījuma saites un fāzes nosacījumi. Gala pārbaudēs nebija jaunu servera kļūdu, brīdinājumu vai avāriju. Arhīvā `build-extractors/bin/Release/fixed/2026-12-07-bright-leystone/` ir 76 pārbaudītas diagnostikas kopijas ar manifesta SHA-256 `0D87C5B1BD7C7B6107AEE6DC8E0FF2413C9935A77F508AB60FBB72E10673255D`. Četru pārģenerējamu failu dzēšana atbrīvoja 151 117 614 baitus. Darba serveri palika izslēgti. Klientā vēl jāpārbauda atradņu attēlojums, atjaunošanās un pārvietošanās starp stāviem.
