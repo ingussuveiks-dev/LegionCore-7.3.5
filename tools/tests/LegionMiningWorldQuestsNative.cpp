@@ -19,7 +19,8 @@ template struct FixtureAccess<MiningGenerateTag, &QuestDataStoreMgr::GenerateWor
 
 namespace
 {
-constexpr uint32 MapId = 1220, Highmountain = 7503, Azsuna = 7334, Valsharah = 7558, Unlock = 41694, MiningSpell = 195122;
+constexpr uint32 MapId = 1220, Highmountain = 7503, Azsuna = 7334, Valsharah = 7558, Stormheim = 7541;
+constexpr uint32 Unlock = 41694, StormheimUnlock = 45727, MiningSpell = 195122;
 struct DepositRoute
 {
     uint32 Quest, Deposit, Ore;
@@ -30,6 +31,7 @@ struct DepositRoute
     uint32 OriginalCredit = 103565;
     bool OriginalTemplate = true;
     uint32 Zone = Highmountain;
+    uint32 UnlockQuest = Unlock;
 };
 DepositRoute const HardDeposits{41204, 247352, 141222, {8019}, 6332, 1704, 10878, 25310160, 25310169,
     8107, {2660.f, 3702.f, 1460.96f}};
@@ -67,6 +69,16 @@ DepositRoute const ValsharahDeposits[] = {
     {41441, 247914, 141236, {7780}, 6359, 1721, 11114, 25310316, 25310325,
         7642, {2948.15f, 7672.09f, 2.06075f}, 103565, true, Valsharah}
 };
+DepositRoute const StormheimDeposits[] = {
+    {41442, 247915, 141235, {7542}, 6360, 1722, 11115, 25310326, 25310335,
+        7603, {3826.89f, 3043.22f, 393.87f}, 103565, true, Stormheim, StormheimUnlock},
+    {41443, 247916, 141243, {7608, 7610, 7611}, 6361, 1723, 11116, 25310336, 25310345,
+        7603, {3826.89f, 3043.22f, 393.87f}, 103565, false, Stormheim, StormheimUnlock},
+    {41444, 247917, 141244, {7603}, 6368, 1724, 11117, 25310346, 25310355,
+        7542, {2929.34f, 3066.42f, 435.608f}, 103565, true, Stormheim, StormheimUnlock},
+    {41445, 247918, 141240, {7694, 7700, 7701, 7736}, 6369, 1725, 11118, 25310356, 25310365,
+        7603, {3826.89f, 3043.22f, 393.87f}, 103565, true, Stormheim, StormheimUnlock}
+};
 
 void ShadowWorldTable(std::string const& table, std::string const& filter)
 {
@@ -94,19 +106,25 @@ void LoadMiningInputs(std::vector<DepositRoute const*> const& routes, bool basel
     std::string deposit = std::to_string(first.Deposit);
     std::string phaseEntry = std::to_string(first.PhaseEntry);
     uint32 lastSpawn = first.LastSpawn;
+    uint32 maxQuest = std::max(first.Quest, first.UnlockQuest);
     for (size_t i = 1; i < routes.size(); ++i)
     {
         auto const& route = *routes[i];
-        Require(route.Zone == first.Zone && route.FirstSpawn > lastSpawn, "Mining fixture routes must share a zone and be ordered by spawn");
+        Require(route.Zone == first.Zone && route.UnlockQuest == first.UnlockQuest && route.FirstSpawn > lastSpawn,
+            "Mining fixture routes must share a zone and unlock quest and be ordered by spawn");
         quest += ',' + std::to_string(route.Quest);
         deposit += ',' + std::to_string(route.Deposit);
         phaseEntry += ',' + std::to_string(route.PhaseEntry);
         lastSpawn = route.LastSpawn;
+        maxQuest = std::max(maxQuest, route.Quest);
     }
     auto const zone = std::to_string(first.Zone);
+    auto unlocks = std::to_string(Unlock);
+    if (first.UnlockQuest != Unlock)
+        unlocks += ',' + std::to_string(first.UnlockQuest);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    ShadowWorldTable("quest_template", "ID IN(" + quest + ",41694)");
-    ShadowWorldTable("quest_objectives", "QuestID IN(" + quest + ",41694)");
+    ShadowWorldTable("quest_template", "ID IN(" + quest + ',' + unlocks + ')');
+    ShadowWorldTable("quest_objectives", "QuestID IN(" + quest + ',' + unlocks + ')');
     ShadowWorldTable("world_quest_update", "QuestID IN(" + quest + ")");
     ShadowWorldTable("gameobject", "id IN(" + deposit + ") OR guid BETWEEN " + std::to_string(first.FirstSpawn) + " AND " + std::to_string(lastSpawn));
     ShadowWorldTable("gameobject_template", "entry IN(" + deposit + ")");
@@ -122,7 +140,7 @@ void LoadMiningInputs(std::vector<DepositRoute const*> const& routes, bool basel
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadBarrensQuests(
 #include "LegionMiningWorldQuests.inc"
-        , routes.size() + 1);
+        , routes.size() + (first.UnlockQuest == Unlock ? 1 : 2), maxQuest);
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_mining_rotation LIKE world_quest");
@@ -181,7 +199,7 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
     auto const* condition = task ? sPlayerConditionStore.LookupEntry(task->ConditionID) : nullptr;
     auto const* deposit = sObjectMgr->GetGameObjectTemplate(route.Deposit);
     auto const* spell = sSpellMgr->GetSpellInfo(MiningSpell);
-    Require(quest && task && condition && condition->PrevQuestID[0] == Unlock &&
+    Require(quest && task && condition && condition->PrevQuestID[0] == route.UnlockQuest &&
         task->FiltMinSkillID == SKILL_MINING && task->FiltMinSkillValue == 75 &&
         (baseline && !route.OriginalTemplate ? !deposit : (deposit && deposit->GetLockId() == 38)) &&
         spell && spell->HasEffect(SPELL_EFFECT_OPEN_LOCK), "Leystone task, native lock, or Mining spell differs");
@@ -229,10 +247,21 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
         Require(!player.InSamePhase(first), "The deposit was not hidden from a locked miner");
         if (race == RACE_HUMAN)
             Require((sQuestDataStore->*Access(MiningGenerateTag{}))(rotation, rotation->worldQuest), "Mining rotation did not start");
+        player.SetSkill(SKILL_MINING, 1, 75, 800);
         player.RefreshWorldQuestAreaTasks();
         Require(player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE, "The mining quest admitted a locked miner");
-        player.SetRewardedQuest(Unlock);
-        player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(Unlock), true);
+        uint32 unlockQuest = route.UnlockQuest;
+        uint32 const unlockBit = sDB2Manager.GetQuestUniqueBitFlag(unlockQuest);
+        Require(unlockBit, "The mining unlock must have a native quest bit");
+        if (route.UnlockQuest == StormheimUnlock && race == RACE_ORC)
+        {
+            // Both native unlock quest IDs award the same QuestV2 completion bit.
+            Require(sDB2Manager.GetQuestUniqueBitFlag(Unlock) == unlockBit, "Stormheim and the earlier unlock must share the native bit");
+            unlockQuest = Unlock;
+        }
+        player.SetSkill(SKILL_MINING, 1, 74, 800);
+        player.SetRewardedQuest(unlockQuest);
+        player.SetQuestCompletedBit(unlockBit, true);
         player.RefreshWorldQuestAreaTasks();
         Require(player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE, "The mining quest ignored its skill threshold");
         player.SetSkill(SKILL_MINING, 1, 75, 800);
@@ -259,7 +288,7 @@ void CheckDepositRoute(DepositRoute const& route, bool baseline)
             map.GetZoneAndAreaId(zone, area, position->posX, position->posY, position->posZ);
             Require(zone == route.Zone && std::find(route.Areas.begin(), route.Areas.end(), area) != route.Areas.end(),
                 "The deposit is outside the native collection area");
-            if (route.Zone == Azsuna || route.Zone == Valsharah)
+            if (route.Zone == Azsuna || route.Zone == Valsharah || route.Zone == Stormheim)
                 Require(std::abs(map.GetHeight(position->posX, position->posY, position->posZ + 0.25f, true, 4.f) -
                     position->posZ) < 0.22f, "The deposit is off its native floor");
             auto* node = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, route.Deposit, guid));
@@ -322,6 +351,8 @@ void CheckLeystoneDeposits()
         routes = {&AzsunaDeposits[0], &AzsunaDeposits[1], &AzsunaDeposits[2], &AzsunaDeposits[3]};
     else if (sConfigMgr->GetBoolDefault("LegionMining.ValsharahDeposits", false))
         routes = {&ValsharahDeposits[0], &ValsharahDeposits[1], &ValsharahDeposits[2]};
+    else if (sConfigMgr->GetBoolDefault("LegionMining.StormheimDeposits", false))
+        routes = {&StormheimDeposits[0], &StormheimDeposits[1], &StormheimDeposits[2], &StormheimDeposits[3]};
     else if (outcrops)
         routes.push_back(&Outcrops[1]);
     LoadMiningInputs(routes, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
