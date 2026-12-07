@@ -2388,15 +2388,23 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
-    if ((GetEntry() == 243948 || GetEntry() == 243950) &&
-        GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 191346)
+    bool const vaultResearch = (GetEntry() == 243948 || GetEntry() == 243950) &&
+        GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 191346;
+    bool const coveWeaponRack = (GetEntry() == 241909 || GetEntry() == 245862) &&
+        GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 181199;
+    if (vaultResearch || coveWeaponRack)
     {
+        uint32 const area = GetAreaId();
+        if (GetMapId() != 1220 ||
+            (vaultResearch && area != 7806 && area != 8096) || (coveWeaponRack && area != 7348))
+            return;
+
+        uint32 const quest = vaultResearch ? 39576 : 37495;
         Player* player = user->ToPlayer();
-        if (GetMapId() != 1220 || (GetAreaId() != 7806 && GetAreaId() != 8096) ||
-            !player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() ||
+        if (!player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() ||
             !isSpawned() || getLootState() != GO_READY || !player->InSamePhase(this) ||
             !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this) ||
-            player->GetQuestStatus(39576) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(39576) == MAX_QUEST_LOG_SIZE)
+            player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(quest) == MAX_QUEST_LOG_SIZE)
             return;
     }
 

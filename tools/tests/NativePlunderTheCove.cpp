@@ -24,6 +24,15 @@ constexpr uint32 Plunder = 37495;
 constexpr uint32 Cetacean = 37538;
 constexpr uint32 CoveSkrog = 89097;
 constexpr uint32 Resources = 1220;
+constexpr uint32 BurnRack = 181199;
+constexpr uint32 NativeOpening = 8386;
+
+struct WeaponRack
+{
+    uint32 Entry, Count;
+};
+
+constexpr WeaponRack Racks[] = {{241909, 8}, {245862, 4}};
 
 struct CovePet : LootPet
 {
@@ -82,18 +91,25 @@ void LoadCove(bool baseline)
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
         "WHERE map=1220 AND areaId=7348 AND phaseID='' AND id=89097");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template "
+        "WHERE entry IN(241909,245862)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject "
+        "WHERE map=1220 AND areaId=7348 AND phaseID='' AND id IN(241909,245862)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     Require(sObjectMgr->LoadTrinityStrings(), "Missing game server strings");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
     sSpellMgr->LoadSpellBonusess();
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 913910);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 150000);
     sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameobjects();
     auto& loot = LootTemplates_Creature.*Access(LootTableNameTag{});
     loot += " WHERE Entry IN (SELECT lootid FROM creature_template WHERE entry=89097)";
     (LootTemplates_Creature.*Access(LoadLootTableTag{}))();
@@ -173,11 +189,98 @@ void CheckCove(uint8 race, bool baseline, bool withPet)
             << (withPet ? "pet owner" : "player killer") << " and eligible partner" << std::endl;
 }
 
+GameObject& PlacedRack(Map& map, uint64 spawn, uint32 entry)
+{
+    auto placement = sObjectMgr->GetGOData(spawn);
+    Require(placement && placement->id == entry && placement->areaId == Oceanus, "Missing a native weapon rack placement");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto rack = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Legion, entry, spawn));
+    Require(rack && rack->GetGoType() == GAMEOBJECT_TYPE_GOOBER && rack->GetGOInfo()->goober.spell == BurnRack,
+        "The original weapon rack did not publish");
+    rack->Update(5000);
+    return *rack;
+}
+
+void UseRack(LootPlayer& player, GameObject const& rack)
+{
+    WorldPackets::GameObject::GameObjectUse packet{WorldPacket(CMSG_GAME_OBJ_USE)};
+    packet.Guid = rack.GetGUID();
+    player.GetSession()->HandleGameObjectUse(packet);
+    (player.*Access(CoveKillQueue{})).Update(100);
+}
+
+void CheckRacks(bool baseline)
+{
+    Map map(Legion, 899, 0, DIFFICULTY_NONE);
+    auto& first = PlacedRack(map, 109267, Racks[0].Entry);
+    LootPlayer player(KeepSession(map, "Cove rack visitor"), map, 2777456, first.GetPosition());
+    PrepareVisitor(player, RACE_HUMAN);
+    player.SetLevel(100);
+    UseRack(player, first);
+    if (!baseline)
+        Require(first.getLootState() == GO_READY, "An ineligible visitor consumed a weapon rack");
+
+    const_cast<RewardedQuestSet&>(player.getRewardedQuests()).insert(Cetacean);
+    player.UpdateAreaQuestTasks(Oceanus, 0);
+    Require(player.IsActiveQuest(Plunder), "Original Cove admission did not admit the rack visitor");
+    auto& second = PlacedRack(map, 109263, Racks[1].Entry);
+    Move(player, Position(second.GetPositionX() + 40, second.GetPositionY(), second.GetPositionZ()));
+    UseRack(player, second);
+    if (baseline)
+    {
+        Require(player.GetQuestObjectiveData(Plunder, Racks[1].Entry) == 1, "The original unrestricted weapon use was not reproduced");
+        std::cout << "EXPECTED COUNTERFACTUAL: an out-of-range visitor advanced the weapon rack objective" << std::endl;
+        return;
+    }
+    Require(!player.GetQuestObjectiveData(Plunder, Racks[1].Entry) && second.getLootState() == GO_READY,
+        "An out-of-range visitor consumed a rack or gained credit");
+
+    for (auto const& expected : Racks)
+    {
+        auto spawns = WorldDatabase.PQuery("SELECT guid FROM gameobject WHERE id=%u ORDER BY guid", expected.Entry);
+        Require(spawns && spawns->GetRowCount() == expected.Count, "Missing an original Cove rack");
+        uint32 count = 0;
+        do
+        {
+            auto& rack = PlacedRack(map, spawns->Fetch()[0].GetUInt64(), expected.Entry);
+            Move(player, rack.GetPosition());
+            if (!count)
+            {
+                Require(player.CastSpell(&rack, NativeOpening, false) == SPELL_CAST_OK,
+                    "The original lock did not accept its opening spell");
+                Advance(player, 6000);
+            }
+            else
+                UseRack(player, rack);
+            Require(player.GetQuestObjectiveData(Plunder, expected.Entry) == ++count, "Using a distinct rack did not award native credit");
+            UseRack(player, rack);
+            Require(player.GetQuestObjectiveData(Plunder, expected.Entry) == count, "Using an active rack twice repeated credit");
+        } while (spawns->NextRow());
+    }
+    Require(player.IsActiveQuest(Plunder) && !player.GetCurrency(Resources), "Twelve racks paid the bonus prematurely");
+    auto spawns = WorldDatabase.Query("SELECT guid FROM creature WHERE id=89097 ORDER BY guid LIMIT 2");
+    Require(spawns && spawns->GetRowCount() == 2, "Missing two Cove Skrogs for the mixed route");
+    do
+    {
+        auto& actor = PlacedSkrog(map, spawns->Fetch()[0].GetUInt64());
+        Move(player, actor.GetPosition());
+        player.DealDamage(&actor, uint32(actor.GetHealth()));
+        (player.*Access(CoveKillQueue{})).Update(100);
+        Require(!actor.IsAlive(), "The real lethal hit did not kill a Cove Skrog");
+    } while (spawns->NextRow());
+    Require(player.GetQuestRewardStatus(Plunder) && player.GetCurrency(Resources) == 200,
+        "Twelve original weapons and two real kills did not complete the task");
+    std::cout << "PASS both weapon rack templates, 12 original placements, one use per activation and a mixed route reward" << std::endl;
+}
+
 void CheckPlunder()
 {
     bool const baseline = std::getenv("COVE_BASELINE") != nullptr;
+    bool const rackBaseline = std::getenv("COVE_RACK_BASELINE") != nullptr;
     sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, sConfigMgr->GetFloatDefault("MaxGroupXPDistance", 74.0f));
     LoadCove(baseline);
+    if (!baseline)
+        CheckRacks(rackBaseline);
     CheckCove(RACE_HUMAN, baseline, false);
     CheckCove(RACE_ORC, baseline, true);
 }
