@@ -151,6 +151,20 @@ class InstanceRewardAuditTest(unittest.TestCase):
         classify_retired_route(ledger)
         self.assertNotIn("retired_route", ledger)
 
+    def test_saylanna_beta_introduction_does_not_cover_live_lunarwing_quests(self):
+        baseline = {"sort": 7558, "disabled": False, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced"]}
+        beta = {**baseline, "id": 39032}
+        classify_retired_route(beta)
+        self.assertEqual(beta["retired_route"], "Val'sharah beta introduction at Azalea")
+        for quest in (38862, 38889, 40220, 40221):
+            live = {**baseline, "id": quest}
+            classify_retired_route(live)
+            self.assertNotIn("retired_route", live)
+        actual_offer = {**baseline, "id": 39032, "offer_reference": True}
+        classify_retired_route(actual_offer)
+        self.assertNotIn("retired_route", actual_offer)
+
 
 if __name__ == "__main__":
     unittest.main()

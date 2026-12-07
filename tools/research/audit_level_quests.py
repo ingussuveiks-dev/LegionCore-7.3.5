@@ -56,6 +56,7 @@ RETIRED_QUESTS = (
     ("sort", -409, "Warlords bonus events at Seer Kazal", {39020, 39021, 39033, 39034, 39040, 39041, 40792}),
     ("sort", 5931, "Superseded Pristine Monument Ledger variant", {32105}),
     ("sort", 6590, "Pandaria engineering journal quest before 5.4", {32630}),
+    ("sort", 7558, "Val'sharah beta introduction at Azalea", {39032}),
 )
 
 
