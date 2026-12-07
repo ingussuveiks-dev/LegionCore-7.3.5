@@ -674,6 +674,27 @@ bool CastWhirlpoolLine(LootPlayer& player, GameObject& school, uint32 fish)
     return false;
 }
 
+struct WhirlpoolSession
+{
+    explicit WhirlpoolSession(WorldSession* session) : Account(session->GetAccountId())
+    {
+        Require(Sessions.try_emplace(Account, WorldSessionPtr(session, [](WorldSession*) {})).second,
+            "The fishing fixture already contains this account");
+    }
+
+    ~WhirlpoolSession() { Sessions.erase(Account); }
+
+private:
+    SessionMap& Sessions = const_cast<SessionMap&>(sWorld->GetAllSessions());
+    uint32 Account;
+};
+
+void RefreshWhirlpoolForOnlineAngler(LootPlayer& player)
+{
+    WhirlpoolSession session(player.GetSession());
+    sQuestDataStore->QueueWorldQuestTaskRefreshes();
+}
+
 void CheckWhirlpool(std::string const& mode)
 {
     constexpr uint32 QuestId = 41271, SkillUnlock = 41694, Zone = 7558, Cove = 8331, Phase = 6331;
@@ -733,12 +754,31 @@ void CheckWhirlpool(std::string const& mode)
         }
         bool const fishingBaseline = mode == "FishingBaseline";
         if (!fishingBaseline)
+        {
+            if (entrance->ActivatedForPlayer(&player) || player.IsBeingTeleported() || player.InSamePhase(visual))
+                std::cerr << "Initial whirlpool state: triggered=" << entrance->ActivatedForPlayer(&player)
+                    << " transfer=" << player.IsBeingTeleported() << " visible=" << player.InSamePhase(visual)
+                    << " own phase=" << player.HasPhaseId(Phase) << " visual phase=" << visual->HasPhaseId(Phase)
+                    << " rotation=" << bool(sQuestDataStore->GetWorldQuest(quest))
+                    << " condition=" << sScriptMgr->IsEOMeetConditions(&player, entrance) << '\n';
             Require(!entrance->ActivatedForPlayer(&player) && !player.IsBeingTeleported() && !player.InSamePhase(visual),
                 "An inactive exterior whirlpool consumed admission or showed a visual");
+        }
         Require((sQuestDataStore->*Access(FishingGenerateTag{}))(rotation, rotation->worldQuest), "The Whirlpool rotation failed to start");
-        player.GetPhaseMgr().NotifyStoresReloaded();
+        if (fishingBaseline)
+            player.GetPhaseMgr().NotifyStoresReloaded();
+        else
+            RefreshWhirlpoolForOnlineAngler(player);
         Advance(player, 400);
+        if (mode == "PhaseRefreshBaseline")
+        {
+            Require(!player.InSamePhase(visual) && player.FindQuestSlot(QuestId) == MAX_QUEST_LOG_SIZE,
+                "The old rotation dispatcher already refreshed the idle exterior visitor");
+            std::cout << "EXPECTED COUNTERFACTUAL the former rotation did not show the whirlpool to an idle exterior visitor\n";
+            return;
+        }
         Require(player.InSamePhase(visual), "The active rotation did not show the exterior whirlpool");
+        Require(player.FindQuestSlot(QuestId) == MAX_QUEST_LOG_SIZE, "The exterior phase admitted the cave task");
         if (fishingBaseline)
             Move(player, arrival);
         else
@@ -825,10 +865,13 @@ void CheckWhirlpool(std::string const& mode)
         Require(HookWhirlpoolSchool(player, **ordinarySchool, Ordinary) && !player.HasItemCount(Albino),
             "A completed fisher could not catch ordinary fish, or received another objective item");
 
+        Move(player, ocean);
+        player.UpdateZone(Zone, Zone);
         sQuestDataStore->ResetWorldQuest(QuestId);
-        player.GetPhaseMgr().NotifyStoresReloaded();
+        RefreshWhirlpoolForOnlineAngler(player);
         Advance(player, 400);
-        Require(!player.HasPhaseId(Phase) && !player.InSamePhase(*ordinarySchool), "Expired rotation left the schools visible");
+        Require(!player.HasPhaseId(Phase) && !player.InSamePhase(visual) && !player.InSamePhase(*ordinarySchool),
+            "Expired rotation left the vortex or the schools visible for an idle visitor");
         Move(player, exit->GetPosition());
         exit->Update(10);
         AcknowledgeWhirlpool(player, shoreline, Zone);

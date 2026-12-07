@@ -3125,6 +3125,10 @@ uint32 QuestDataStoreMgr::GetWorldQuestFactionAnalog(uint32 questId, bool findAl
 
 void QuestDataStoreMgr::AddWorldQuestTask(Quest const* quest)
 {
+    // Rotation-dependent phases can include approaches outside the task's areas.
+    if (quest->QuestSortID > 0)
+        _worldQuestAreasToRefresh.insert(quest->QuestSortID);
+
     auto addAreaTask = [this, quest](uint32 areaId)
     {
         if (_worldQuestAreaTaskStore[areaId].insert(quest).second && areaId)
@@ -3203,6 +3207,9 @@ void QuestDataStoreMgr::RemoveWorldQuestTask(Quest const* quest)
 {
     if (!quest)
         return;
+
+    if (quest->QuestSortID > 0)
+        _worldQuestAreasToRefresh.insert(quest->QuestSortID);
 
     for (auto& taskSet : _worldQuestAreaTaskStore)
         if (taskSet.second.erase(quest) && taskSet.first)
