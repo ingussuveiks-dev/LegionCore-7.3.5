@@ -1,5 +1,11 @@
 # Plunder the Cove 37495
 
+## Cove Skrog un Hatecoil Slavemaster ieskaite
+
+Cove Skrog 89097 veidnes `KillCredit1=90109` dēļ viens nogalināts Skrog aizpildīja arī *Hatecoil Slavemaster* mērķi. 21154 klienta izvilkumā un darba 22566 veidnē šī saite vēl bija. TDB 735.00 veidnē ar 25549 būvējumu un jaunākajā TDB tā ir nulle. Atjaunoju šo vēlāko vērtību. Paša *Hatecoil Slavemaster* 90109 veidne saglabā savu atsevišķo 102684 saiti.
+
+Pirms labojuma viena lāde, trīs statīvi un četri Skrog deva 109 punktus, jo Skrog ieskaitīja arī četrus Slavemaster. Pēc labojuma tā pati secība saglabāja 99 punktus, un otrā lāde vienreiz izmaksāja 200 Order Resources tikai tās atvērējam. Abi grupas biedri saņēma četras Skrog ieskaites. Tikai īsts nogalināts Slavemaster pēc tam deva atbilstošo ieskaiti otram grupas biedram. Atkārtoti sekmīgas spēlētāja un peta pēdējā sitiena, abu statīvu un lādes pārbaudes. Izolētā datubāzē atkārtoti piemērotā migrācija mainīja vienu rindu un tad nulle. Darba MySQL atkārtotā atlasē apstiprinātas abu veidņu saites. Gala testos un izvietošanā nebija jaunu servera kļūdu vai avāriju. Darba serveri palika izslēgti.
+
 ## Prince’s Plunder lāde
 
 21154 kartes paketes un darba `quest_poi` sasaista bonusa mērķi 278531 ar *Prince’s Plunder* 241908. 26972 `Lock.db2` slēdzenei 43 norāda atvēršanas tipu 13. Atbilstošā atvēršanas burvestība ir 6478. 26972 burvestības 223095 efekts 90 piešķir 112018 personīgo ieskaiti par četriem punktiem. *Plunder the Cove* apgabalu grupā 4194 ir tikai 7348, kur darba kartē atzīmēti 13 šīs lādes izvietojumi. [Lādes veidne](https://www.wowhead.com/ptr/object%3D241908/princes-plunder)
