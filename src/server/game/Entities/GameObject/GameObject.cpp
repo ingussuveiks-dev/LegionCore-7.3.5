@@ -83,6 +83,8 @@ bool IsImperialLotus(GameObject const& object)
 
 uint32 GetRequiredLootQuest(GameObject const& object)
 {
+    if (QuestLootChest::IsEyeHolder(object))
+        return 38274;
     if (object.GetEntry() == 209058 && object.GetMapId() == 1 && object.GetZoneId() == 1637)
         return 29401;
     if (object.GetEntry() == 209242 && object.GetMapId() == 0 && object.GetZoneId() == 1519)
@@ -2115,6 +2117,12 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
         return false;
     Creature const* captive = ProphecyOfAkida::FindCaptive(*object);
     return captive && captive->AI() && captive->AI()->GetData(ProphecyOfAkida::CaptiveReady);
+}
+
+bool QuestLootChest::IsEyeHolder(GameObject const& object)
+{
+    return object.GetEntry() == 240570 && object.GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+        object.GetMapId() == 1464 && object.GetDBTableGUIDLow();
 }
 
 bool QuestLootChest::IsUnavailable(GameObject const& object, Player* player)

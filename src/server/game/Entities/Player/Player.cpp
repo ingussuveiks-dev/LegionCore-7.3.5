@@ -12592,7 +12592,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
                 {
                     uint32 spell = go->GetGOInfo()->chest.spell;
 
-                    if (go->GetGOInfo()->chest.chestPersonalLoot && !DraenorInn::ForChest(*go) &&
+                    if (go->GetGOInfo()->chest.chestPersonalLoot && !DraenorInn::ForChest(*go) && !QuestLootChest::IsEyeHolder(*go) &&
                         !OurLastHope::IsRack(go->GetMapId(), go->GetEntry(), go->GetDBTableGUIDLow()))
                     {
                         if(PersonalLootData const* plData = sObjectMgr->GetPersonalLootData(go->GetEntry()))
@@ -34893,6 +34893,11 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
     Item* newitem = StoreNewItem(dest, item->item.ItemID, true, item->item.RandomPropertiesID, item->GetAllowedLooters(), item->item.ItemBonus.BonusListIDs, item->item.ItemBonus.Context, false, equipFromLoot);
     if (!newitem)
         return;
+
+    // An Eye Holder is spent when its eye actually reaches the player's bags.
+    if (loot->personal && (ItemID == 122574 || ItemID == 122575) && loot->objGuid.IsGameObject())
+        if (auto* source = GetMap()->GetGameObject(loot->objGuid); source && QuestLootChest::IsEyeHolder(*source))
+            AddPlayerLootCooldown(source->GetEntry(), source->GetGUIDLow(), TYPE_GUID, InInstance());
 
     if (qitem)
     {
