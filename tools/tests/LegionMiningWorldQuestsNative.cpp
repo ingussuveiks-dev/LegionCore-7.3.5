@@ -24,11 +24,19 @@ struct DepositRoute
     uint32 Quest, Deposit, Ore, Area, Phase, PhaseEntry, Variable, FirstSpawn, LastSpawn;
     uint32 OtherArea;
     Position OtherFloor;
+    uint32 OriginalCredit = 103565;
+    bool OriginalTemplate = true;
 };
 DepositRoute const HardDeposits{41204, 247352, 141222, 8019, 6332, 1704, 10878, 25310160, 25310169,
     8107, {2660.f, 3702.f, 1460.96f}};
 DepositRoute const BrightDeposits{41203, 247904, 141231, 7845, 6336, 1708, 10877, 25310208, 25310217,
     8056, {4452.01f, 4089.98f, 924.308f}};
+DepositRoute const Outcrops[] = {
+    {41200, 247366, 141219, 7800, 6337, 1709, 10874, 25310218, 25310218,
+        8122, {3341.f, 4199.f, 1308.94f}, 103578},
+    {41201, 247936, 141220, 8122, 6338, 1710, 10875, 25310219, 25310219,
+        7800, {3700.f, 3722.f, 950.35f}, 103578, false}
+};
 
 void ShadowWorldTable(std::string const& table, std::string const& filter)
 {
@@ -49,23 +57,24 @@ void ApplyMigration(std::string const& path)
     Require(input.eof(), "Cannot read the mining migration");
 }
 
-void LoadMiningInputs(DepositRoute const& route, bool baseline, std::string const& migration)
+void LoadMiningInputs(DepositRoute const& route, bool outcrops, bool baseline, std::string const& migration)
 {
-    auto const quest = std::to_string(route.Quest);
-    auto const deposit = std::to_string(route.Deposit);
-    auto const phaseEntry = std::to_string(route.PhaseEntry);
+    auto const quest = outcrops ? "41200,41201" : std::to_string(route.Quest);
+    auto const deposit = outcrops ? "247366,247936" : std::to_string(route.Deposit);
+    auto const phaseEntry = outcrops ? "1709,1710" : std::to_string(route.PhaseEntry);
     auto const first = std::to_string(route.FirstSpawn);
-    auto const last = std::to_string(route.LastSpawn);
+    auto const lastSpawn = outcrops ? Outcrops[1].LastSpawn : route.LastSpawn;
+    auto const last = std::to_string(lastSpawn);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowWorldTable("quest_template", "ID IN(" + quest + ",41694)");
     ShadowWorldTable("quest_objectives", "QuestID IN(" + quest + ",41694)");
-    ShadowWorldTable("world_quest_update", "QuestID=" + quest);
-    ShadowWorldTable("gameobject", "id=" + deposit + " OR guid BETWEEN " + first + " AND " + last);
-    ShadowWorldTable("gameobject_template", "entry=" + deposit);
-    ShadowWorldTable("gameobject_loot_template", "Entry=" + deposit);
-    ShadowWorldTable("phase_definitions", "zoneId=7503 AND entry=" + phaseEntry);
-    ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=23 AND SourceGroup=7503 AND SourceEntry=" + phaseEntry +
-        ") OR (SourceTypeOrReferenceId=4 AND SourceGroup=" + deposit + ")");
+    ShadowWorldTable("world_quest_update", "QuestID IN(" + quest + ")");
+    ShadowWorldTable("gameobject", "id IN(" + deposit + ") OR guid BETWEEN " + first + " AND " + last);
+    ShadowWorldTable("gameobject_template", "entry IN(" + deposit + ")");
+    ShadowWorldTable("gameobject_loot_template", "Entry IN(" + deposit + ")");
+    ShadowWorldTable("phase_definitions", "zoneId=7503 AND entry IN(" + phaseEntry + ")");
+    ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=23 AND SourceGroup=7503 AND SourceEntry IN(" + phaseEntry +
+        ")) OR (SourceTypeOrReferenceId=4 AND SourceGroup IN(" + deposit + "))");
     if (!migration.empty())
     {
         ApplyMigration(migration);
@@ -74,7 +83,7 @@ void LoadMiningInputs(DepositRoute const& route, bool baseline, std::string cons
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadBarrensQuests(
 #include "LegionMiningWorldQuests.inc"
-        , 2);
+        , outcrops ? 3 : 2);
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_mining_rotation LIKE world_quest");
@@ -87,7 +96,7 @@ void LoadMiningInputs(DepositRoute const& route, bool baseline, std::string cons
     sObjectMgr->LoadGameObjectTemplate();
     if (!baseline)
     {
-        ObjectAccessor::SetGuidSize(HighGuid::GameObject, route.LastSpawn + 1);
+        ObjectAccessor::SetGuidSize(HighGuid::GameObject, lastSpawn + 1);
         sObjectMgr->LoadGameobjects();
         Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))(), "The ore loot store did not load");
         sObjectMgr->LoadPhaseDefinitions();
@@ -118,19 +127,17 @@ void TakeOre(LootPlayer& player, GameObject& deposit, uint32 ore)
     player.GetSession()->HandleLootRelease(close);
 }
 
-void CheckLeystoneDeposits()
+void CheckDepositRoute(DepositRoute const& route, bool baseline)
 {
-    bool const baseline = sConfigMgr->GetBoolDefault("LegionMining.Baseline", false);
-    bool const bright = sConfigMgr->GetBoolDefault("LegionMining.BrightDeposits", false);
-    auto const& route = bright ? BrightDeposits : HardDeposits;
-    LoadMiningInputs(route, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
+    uint32 const amount = route.LastSpawn - route.FirstSpawn + 1;
     auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
     auto const* task = sQuestV2CliTaskStore.LookupEntry(route.Quest);
     auto const* condition = task ? sPlayerConditionStore.LookupEntry(task->ConditionID) : nullptr;
     auto const* deposit = sObjectMgr->GetGameObjectTemplate(route.Deposit);
     auto const* spell = sSpellMgr->GetSpellInfo(MiningSpell);
     Require(quest && task && condition && condition->PrevQuestID[0] == Unlock &&
-        task->FiltMinSkillID == SKILL_MINING && task->FiltMinSkillValue == 75 && deposit && deposit->GetLockId() == 38 &&
+        task->FiltMinSkillID == SKILL_MINING && task->FiltMinSkillValue == 75 &&
+        (baseline && !route.OriginalTemplate ? !deposit : (deposit && deposit->GetLockId() == 38)) &&
         spell && spell->HasEffect(SPELL_EFFECT_OPEN_LOCK), "Leystone task, native lock, or Mining spell differs");
     auto const* rotation = (sQuestDataStore->*Access(MiningUpdateTag{}))(route.Quest, quest->QuestInfoID, route.Variable);
     Require(quest->GetObjectives().size() == 1, "Leystone deposits must have one collection objective");
@@ -139,21 +146,24 @@ void CheckLeystoneDeposits()
     Require(bool(spawns), "Cannot read the Leystone deposit count");
     if (baseline)
     {
-        Require(!rotation && !spawns->Fetch()[0].GetUInt64() && objective.Type == QUEST_OBJECTIVE_MONSTER && objective.ObjectID == 103565,
+        Require(!rotation && !spawns->Fetch()[0].GetUInt64() && objective.Type == QUEST_OBJECTIVE_MONSTER &&
+            objective.ObjectID == int32(route.OriginalCredit) && objective.Amount == int32(amount),
             "Original missing rotation, deposits and incorrect target were not reproduced");
         std::cout << "EXPECTED COUNTERFACTUAL: mining quest " << route.Quest << " has no schedule, nodes or ore objective\n";
         return;
     }
     Require(rotation && rotation->Timer == 43200 && rotation->AreaIDs == std::vector<uint32>{route.Area} &&
-        spawns->Fetch()[0].GetUInt64() == 10 && objective.Type == QUEST_OBJECTIVE_ITEM && objective.ObjectID == int32(route.Ore) &&
-        objective.Amount == 10 && LootTemplates_Gameobject.HaveQuestLootFor(route.Deposit), "Leystone collection data did not load");
+        spawns->Fetch()[0].GetUInt64() == amount && objective.Type == QUEST_OBJECTIVE_ITEM && objective.ObjectID == int32(route.Ore) &&
+        objective.Amount == int32(amount) && LootTemplates_Gameobject.HaveQuestLootFor(route.Deposit), "Leystone collection data did not load");
 
+    auto const* origin = sObjectMgr->GetGOData(route.FirstSpawn);
+    Require(origin, "The Leystone deposit did not load");
+    Map map(MapId, route.Quest * 10, 0, DIFFICULTY_NONE);
+    map.LoadGrid(origin->posX, origin->posY);
+    auto* first = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, route.Deposit, route.FirstSpawn));
+    Require(first && first->IsPersonal(), "The shared placement must keep personal mining loot");
     for (uint8 race : {RACE_HUMAN, RACE_ORC})
     {
-        auto const* origin = sObjectMgr->GetGOData(route.FirstSpawn);
-        Require(origin, "The cave deposit did not load");
-        Map map(MapId, route.Quest * 10 + race, 0, DIFFICULTY_NONE);
-        map.LoadGrid(origin->posX, origin->posY);
         LootPlayer player(KeepSession(map, "Leystone miner"), map, route.Quest * 10 + race,
             Position(origin->posX, origin->posY, origin->posZ, origin->orientation));
         PrepareVisitor(player, race);
@@ -161,8 +171,7 @@ void CheckLeystoneDeposits()
         player.GetPhaseMgr().NotifyStoresReloaded();
         player.SetSkill(SKILL_MINING, 1, 74, 800);
         player.RefreshWorldQuestAreaTasks();
-        auto* first = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, route.Deposit, route.FirstSpawn));
-        Require(first && !player.InSamePhase(first), "The deposit was not hidden from a locked miner");
+        Require(!player.InSamePhase(first), "The deposit was not hidden from a locked miner");
         if (race == RACE_HUMAN)
             Require((sQuestDataStore->*Access(MiningGenerateTag{}))(rotation, rotation->worldQuest), "Mining rotation did not start");
         player.RefreshWorldQuestAreaTasks();
@@ -172,7 +181,7 @@ void CheckLeystoneDeposits()
         player.RefreshWorldQuestAreaTasks();
         Require(player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE, "The mining quest ignored its skill threshold");
         player.SetSkill(SKILL_MINING, 1, 75, 800);
-        // Nearby geometry overlaps in X/Y and has its own area.
+        // A different area in the same zone must not expose the task's deposit.
         Position const& upper = route.OtherFloor;
         map.LoadGrid(upper.GetPositionX(), upper.GetPositionY());
         map.PlayerRelocation(&player, upper.GetPositionX(), upper.GetPositionY(), upper.GetPositionZ(), 0.f);
@@ -198,18 +207,31 @@ void CheckLeystoneDeposits()
             Require(node && player.InSamePhase(node), "The miner cannot see an active deposit");
             map.PlayerRelocation(&player, position->posX, position->posY, position->posZ, position->orientation);
             node->Update(10000);
-            Require(node->getLootState() == GO_READY, "The deposit has not reached native readiness");
+            Require(node->getLootState() == GO_READY || node->getLootState() == GO_ACTIVATED,
+                "The personal deposit is not available for a native cast");
             TakeOre(player, *node, route.Ore);
             if (guid < route.LastSpawn)
                 Require(player.GetItemCount(route.Ore) == guid - route.FirstSpawn + 1 && !player.WorldQuestCompleted(route.Quest),
-                    "Quest ore counted incorrectly before the tenth deposit");
+                    "Quest ore counted incorrectly before the last deposit");
         }
         Advance(player, 400);
         Require(player.WorldQuestCompleted(route.Quest) && !player.CanRewardWorldQuest(quest) &&
             !player.HasPhaseId(route.Phase) && !player.HasItemCount(route.Ore),
-            "Ten ore must award once, remove the quest ore and hide the nodes");
-        std::cout << "PASS ten mining casts and native loot for quest " << route.Quest << " race=" << unsigned(race) << '\n';
+            "Required ore must award once, remove the quest ore and hide the nodes");
+        std::cout << "PASS " << amount << " mining casts and native loot for quest " << route.Quest << " race=" << unsigned(race) << '\n';
     }
+}
+
+void CheckLeystoneDeposits()
+{
+    bool const baseline = sConfigMgr->GetBoolDefault("LegionMining.Baseline", false);
+    bool const bright = sConfigMgr->GetBoolDefault("LegionMining.BrightDeposits", false);
+    bool const outcrops = sConfigMgr->GetBoolDefault("LegionMining.Outcrops", false);
+    auto const& route = outcrops ? Outcrops[0] : bright ? BrightDeposits : HardDeposits;
+    LoadMiningInputs(route, outcrops, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
+    CheckDepositRoute(route, baseline);
+    if (outcrops)
+        CheckDepositRoute(Outcrops[1], baseline);
 }
 }
 
