@@ -123,5 +123,34 @@ class InstanceRewardAuditTest(unittest.TestCase):
                     self.assertEqual(active["findings"], baseline["findings"])
 
 
+    def test_retired_level_100_bonus_events_preserve_legion_weeklies(self):
+        baseline = {"sort": -409, "disabled": False, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced", "objective_actor_or_credit_route_untraced"]}
+        for quest in (39020, 39021, 39033, 39034, 39040, 39041, 40792):
+            with self.subTest(quest=quest):
+                retired = {**baseline, "id": quest}
+                classify_retired_route(retired)
+                self.assertEqual(retired["retired_route"], "Warlords bonus events at Seer Kazal")
+                self.assertEqual(retired["findings"], ["objective_actor_or_credit_route_untraced"])
+        for quest in (44164, 44166, 44167, 44171, 44172, 44173, 44174, 45799):
+            active = {**baseline, "id": quest}
+            classify_retired_route(active)
+            self.assertNotIn("retired_route", active)
+
+    def test_retired_pandaria_profession_variants_preserve_item_offers(self):
+        baseline = {"disabled": False, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced", "quest_turn_in_route_untraced"]}
+        for quest, zone in ((32105, 5931), (32630, 6590)):
+            retired = {**baseline, "id": quest, "sort": zone}
+            classify_retired_route(retired)
+            self.assertEqual(retired["findings"], [])
+            active = {**baseline, "id": quest, "sort": zone, "offer_reference": True}
+            classify_retired_route(active)
+            self.assertNotIn("retired_route", active)
+        ledger = {**baseline, "id": 31805, "sort": 5931}
+        classify_retired_route(ledger)
+        self.assertNotIn("retired_route", ledger)
+
+
 if __name__ == "__main__":
     unittest.main()

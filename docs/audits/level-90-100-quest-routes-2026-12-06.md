@@ -1,5 +1,13 @@
 # 90.–100. līmeņa kvestu sākšana un nodošana
 
+## Vēsturiskās Seer Kazal rotācijas un Pandaria profesiju ieraksti
+
+7.3.5 darba datu atlasē septiņiem Draenor 100. līmeņa notikumu kvestiem bija saglabāta tikai nodošana pie Seer Kazal 94870. *A Burning Path Through Time* 39020, *A Frozen Path Through Time* 39021, *Emissary of War* 39034, *A Call to Battle* 39040, *The Arena Calls* 39041 un *A Shattered Path Through Time* 40792 ir pirms Legion izmantotie varianti. Kodolā Legion notikumu izbeigšana atsauc atsevišķos 110. līmeņa ierakstus 44164, 44166, 44167, 44171, 44172 un 44173. Vecais *The Time to Strike* 39033 piederēja Apexis notikumam, kuru Legion rotācijā aizstāja pasaules uzdevumu nedēļa. Auditors atpazīst šos septiņus ierakstus pēc ID un kategorijas. [2017. gada Blizzard Timewalking paziņojums](https://www.bluetracker.gg/wow/topic/gb-en/20324470-weekly-bonus-event-timewalking-the-burning-crusade/) · [Legion dungeonu variants](https://warcraft.wiki.gg/wiki/Emissary_of_War_%28Legion%29) · [Apexis notikuma kvests](https://www.wowhead.com/quest%3D39033/the-time-to-strike) · [Notikumu rotāciju vēsture](https://warcraft.wiki.gg/wiki/Bonus_Event)
+
+*Pristine Monument Ledger* priekšmeta 89209 piedāvājums un arheoloģijas laupījuma nosacījums attiecas uz 31805. Tam jau ir Clutter 214214 nodošanas saite. Tāda paša nosaukuma ierakstam 32105 šīs saites darba datos nav. *Chief Engineer Jard’s Journal* 32630 attiecas uz vēsturisko uzdevumu pirms 5.4. Vēlāk žurnālu ieguva kā inženierijas laupījumu. Auditors abiem saglabā mērķu pārbaudes signālus un ņems vērā jebkuru datos atrastu piedāvājumu. [Pristine Monument Ledger 31805](https://www.wowhead.com/quest%3D31805/pristine-monument-ledger) · [Vēsturiskais Jard uzdevums](https://www.wowhead.com/quest%3D32630/chief-engineer-jards-journal)
+
+24 auditora regresijas sekmīgas. No darba MySQL 5 545 aktīvajiem un 13 atspējotajiem ierakstiem paliek 1 871 neizsekots sākšanas ceļš un 213 nodošanas ceļi. Eksports tika veikts tikai lasāmās transakcijās. Pārbaudes laikā nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu.
+
 Atjaunoti četri piedāvājumi, salīdzinot darba datubāzi ar TDB 735.00 saitēm, izvietojumiem, mērķiem un laikabiedru maršrutiem.
 
 | Kvests | Atjaunotais piedāvājums | Esošā nodošana |
