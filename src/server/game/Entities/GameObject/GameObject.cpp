@@ -108,6 +108,10 @@ uint32 GetRequiredLootQuest(GameObject const& object)
     if (object.GetEntry() == 235888 && object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1116 &&
         object.GetAreaId() == 6850 && object.GetDBTableGUIDLow() && object.GetGOInfo()->chest.questID == 36516)
         return 36516; // Sootweed at Sootstained Mining Camp.
+    if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1116 &&
+        object.GetAreaId() == 6968 && object.GetDBTableGUIDLow() &&
+        (object.GetEntry() == 228577 || object.GetEntry() == 228990 || object.GetEntry() == 229019))
+        return 34285; // Owynn's equipment in Bloodmaul Stronghold.
     if (object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && object.GetDBTableGUIDLow())
     {
         if (object.GetEntry() == 186423 && object.GetMapId() == 1 && object.GetZoneId() == 15)
