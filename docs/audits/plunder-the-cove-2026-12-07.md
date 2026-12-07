@@ -1,5 +1,19 @@
 # Plunder the Cove 37495
 
+## Prince’s Plunder lāde
+
+21154 kartes paketes un darba `quest_poi` sasaista bonusa mērķi 278531 ar *Prince’s Plunder* 241908. 26972 `Lock.db2` slēdzenei 43 norāda atvēršanas tipu 13. Atbilstošā atvēršanas burvestība ir 6478. 26972 burvestības 223095 efekts 90 piešķir 112018 personīgo ieskaiti par četriem punktiem. *Plunder the Cove* apgabalu grupā 4194 ir tikai 7348, kur darba kartē atzīmēti 13 šīs lādes izvietojumi. [Lādes veidne](https://www.wowhead.com/ptr/object%3D241908/princes-plunder)
+
+Migrācija 25 pievieno 223095 sākotnējam GOOBER. Tā saglabā slēdzeni, *Plundering* darbību, modeli un izvietojumus. Ieskaitei vajag dzīvu spēlētāju, aktīvu kvesta slotu, gatavu objektu, pareizo fāzi, mijiedarbības attālumu un redzamības līniju. 241908 ir arī atsevišķas laupījuma tabulas rindas. Tās netika mainītas. Šī 7.3.5 kodola GOOBER ceļš neatver priekšmetu laupījuma logu, tāpēc pārbaude attiecas uz bonusa progresu. Sasnieguma lāde 240629 paliek atsevišķs objekts.
+
+Vecajā būvē sākotnējā atvēršana ar 6478 deva nulle ieskaišu. Izolētajā labojumā atvēršana deva vienu ieskaiti tikai atvērējam. Paketes bez kvesta, ārpus attāluma un atkārtota nosūtīšana ieskaiti nedeva. Desmit faktiskas lādes kopā ar abiem statīvu veidiem sasniedza 100 punktus un vienu 200 Order Resources atlīdzību. Atkārtoti sekmīgas arī iepriekšējās statīvu, spēlētāja un peta pēdējā sitiena, un grupas ieskaites pārbaudes. Izolētā migrācija mainīja vienu rindu pirmajā reizē un nulle otrajā. Sākotnējā papildu jauktajā izmēģinājumā lāde un statīvi deva paredzēto ieskaiti, bet tālākā Skrog uzskaite testa grupā nesakrita ar gaidīto. Saglabāts šīs pārbaudes rezultāts un atsevišķi pārbaudīta pabeigšana ar lādēm un statīviem.
+
+Migrācija piemērota darba MySQL, un nolasītajā 241908 rindā ir 223095. Gala saistīšanai izmantotā `game.lib` satur pārbūvēto `GameObject.obj`. Etapa un kanoniskā PE pārbaudes sekmīgas ar vienādu `worldserver.exe` SHA-256 `04F0D78B4570FA7C7008539B38E3E4A6766D20DAF69B4B22DB65B1FBCB18EE56`. Pārbaudēs un izvietošanā nebija jaunu servera kļūdu, brīdinājumu vai avāriju. Abi darba serveri palika izslēgti. Startēšana, klienta attēlojums un faktiskā spēle paliek nepārbaudīti.
+
+Izolētie kvestu un lādes dati atjaunoti, testa atlīdzības un valūtas rindas iztīrītas, un testa MariaDB korekti aizvērās. Arhīvā `build-extractors/bin/Release/fixed/2026-12-07-cove-chest-and-vault-checks/` pārbaudītas 102 failu kontrolsummas. Manifesta SHA-256 `A3474F56CE37E92A91FDEC1CFE5DD2A4E439C34A968328DE2E1B42657C185D41`. Izdzēsti 18 pārģenerējami faili, atbrīvojot 1 291 640 087 baitus. Izvietošanas atrites kopija saglabāta `.codex/vault-cove-spatial-2026-12-07/rollback/`. Pārbaudes ar nesakritušām testa gaidām paliek to izolētajos pierakstos.
+
+## Iepriekšējās pārbaudes
+
 Atjaunots Cove Skrog 89097 mērķis 278530 ar piecām ieskaitēm pa 20 punktiem. 26972 `QuestObjective.db2` apstiprina mērķi un daudzumu. TDB 735.00 un 1210.26091 arhīvos sakrīt 20 punktu svars, glabāšanas indekss 1 un pazīmes 92. Līdzšinējais daudzums bija septiņi un svars bija 15. Pārējās piecas mērķu rindas sakrita ar vēsturiskajiem ierakstiem. [Plunder the Cove mērķi](https://www.wowhead.com/quest%3D37495/plunder-the-cove)
 
 Servera tests ielādē Oceanus Cove faktiskos izvietojumus kartē 1220, apgabalā 7348, un izmanto sākotnējo `QuestV2CliTask` ar nosacījumu 39582, 98.–109. līmeni un iepriekšējo kvestu *Round 1, Fight!* 37538. Bez šī kvesta atlīdzības bonuss nesākas. Pēc atlīdzības pieci atšķirīgi faktiski izvietoti Skrog vecajos datos sasniedza 75 punktus bez atlīdzības. Jaunajos datos tie sasniedza 100 un izmaksāja 200 Order Resources tieši vienreiz. Alianses pārbaudē pēdējo sitienu deva spēlētājs, Ordas pārbaudē pets. Abos gadījumos ieskaiti saņēma arī tuvumā esošais atbilstošais grupas biedrs. Atgriešanās apgabalā atlīdzību nedublēja. Pārbaudes ieeja ir `Test-QuestObjectLootNative.ps1 -PlunderTheCove`, darbināma ar izolētās datubāzes iestatījumiem.

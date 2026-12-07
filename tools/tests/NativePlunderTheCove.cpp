@@ -26,6 +26,10 @@ constexpr uint32 CoveSkrog = 89097;
 constexpr uint32 Resources = 1220;
 constexpr uint32 BurnRack = 181199;
 constexpr uint32 NativeOpening = 8386;
+constexpr uint32 PrincesPlunder = 241908;
+constexpr uint32 TreasureCredit = 112018;
+constexpr uint32 LootedTreasure = 223095;
+constexpr uint32 TreasureOpening = 6478;
 
 struct WeaponRack
 {
@@ -92,9 +96,9 @@ void LoadCove(bool baseline)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
         "WHERE map=1220 AND areaId=7348 AND phaseID='' AND id=89097");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template "
-        "WHERE entry IN(241909,245862)");
+        "WHERE entry IN(241908,241909,245862)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject "
-        "WHERE map=1220 AND areaId=7348 AND phaseID='' AND id IN(241909,245862)");
+        "WHERE map=1220 AND areaId=7348 AND phaseID='' AND id IN(241908,241909,245862)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     Require(sObjectMgr->LoadTrinityStrings(), "Missing game server strings");
     sObjectMgr->LoadItemTemplates();
@@ -201,10 +205,10 @@ GameObject& PlacedRack(Map& map, uint64 spawn, uint32 entry)
     return *rack;
 }
 
-void UseRack(LootPlayer& player, GameObject const& rack)
+void UseObject(LootPlayer& player, GameObject const& object)
 {
     WorldPackets::GameObject::GameObjectUse packet{WorldPacket(CMSG_GAME_OBJ_USE)};
-    packet.Guid = rack.GetGUID();
+    packet.Guid = object.GetGUID();
     player.GetSession()->HandleGameObjectUse(packet);
     (player.*Access(CoveKillQueue{})).Update(100);
 }
@@ -216,7 +220,7 @@ void CheckRacks(bool baseline)
     LootPlayer player(KeepSession(map, "Cove rack visitor"), map, 2777456, first.GetPosition());
     PrepareVisitor(player, RACE_HUMAN);
     player.SetLevel(100);
-    UseRack(player, first);
+    UseObject(player, first);
     if (!baseline)
         Require(first.getLootState() == GO_READY, "An ineligible visitor consumed a weapon rack");
 
@@ -225,7 +229,7 @@ void CheckRacks(bool baseline)
     Require(player.IsActiveQuest(Plunder), "Original Cove admission did not admit the rack visitor");
     auto& second = PlacedRack(map, 109263, Racks[1].Entry);
     Move(player, Position(second.GetPositionX() + 40, second.GetPositionY(), second.GetPositionZ()));
-    UseRack(player, second);
+    UseObject(player, second);
     if (baseline)
     {
         Require(player.GetQuestObjectiveData(Plunder, Racks[1].Entry) == 1, "The original unrestricted weapon use was not reproduced");
@@ -251,9 +255,9 @@ void CheckRacks(bool baseline)
                 Advance(player, 6000);
             }
             else
-                UseRack(player, rack);
+                UseObject(player, rack);
             Require(player.GetQuestObjectiveData(Plunder, expected.Entry) == ++count, "Using a distinct rack did not award native credit");
-            UseRack(player, rack);
+            UseObject(player, rack);
             Require(player.GetQuestObjectiveData(Plunder, expected.Entry) == count, "Using an active rack twice repeated credit");
         } while (spawns->NextRow());
     }
@@ -273,14 +277,112 @@ void CheckRacks(bool baseline)
     std::cout << "PASS both weapon rack templates, 12 original placements, one use per activation and a mixed route reward" << std::endl;
 }
 
+void CheckTreasure(bool baseline)
+{
+    Map map(Legion, 898, 0, DIFFICULTY_NONE);
+    auto placeTreasure = [&](uint64 spawn)
+    {
+        auto placement = sObjectMgr->GetGOData(spawn);
+        Require(placement && placement->id == PrincesPlunder, "Missing the Prince's Plunder placement");
+        map.LoadGrid(placement->posX, placement->posY);
+        auto chest = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Legion, PrincesPlunder, spawn));
+        Require(chest && chest->GetGoType() == GAMEOBJECT_TYPE_GOOBER && chest->GetGOInfo()->displayId == 10313 &&
+            chest->GetGOInfo()->GetLockId() == 43 && chest->GetGOInfo()->goober.spell == (baseline ? 0u : LootedTreasure),
+            "The Cove treasure lost its authored identity or spell binding");
+        Require(chest->GetAreaId() == Oceanus, "The treasure is outside the task's area");
+        chest->Update(5000);
+        return chest;
+    };
+    auto chest = placeTreasure(109264);
+
+    LootPlayer visitor(KeepSession(map, "Cove treasure visitor"), map, 2777458, chest->GetPosition());
+    LootPlayer partner(KeepSession(map, "Cove treasure partner"), map, 2777459, chest->GetPosition());
+    CoveParty party(visitor, partner);
+    for (auto player : party.Members)
+    {
+        PrepareVisitor(*player, RACE_HUMAN);
+        player->SetLevel(100);
+    }
+    if (!baseline)
+    {
+        UseObject(visitor, *chest);
+        Require(chest->getLootState() == GO_READY, "An ineligible visitor consumed the treasure");
+    }
+    for (auto player : party.Members)
+    {
+        const_cast<RewardedQuestSet&>(player->getRewardedQuests()).insert(Cetacean);
+        player->UpdateAreaQuestTasks(Oceanus, 0);
+        Require(player->GetQuestStatus(Plunder) == QUEST_STATUS_INCOMPLETE, "Missing active treasure task");
+    }
+    if (!baseline)
+    {
+        Move(visitor, Position(chest->GetPositionX() + 40, chest->GetPositionY(), chest->GetPositionZ()));
+        UseObject(visitor, *chest);
+        Require(chest->getLootState() == GO_READY && !visitor.GetQuestObjectiveData(Plunder, TreasureCredit),
+            "An out-of-range visitor consumed the treasure or gained progress");
+        Move(visitor, chest->GetPosition());
+    }
+    Require(visitor.CastSpell(chest, TreasureOpening, false) == SPELL_CAST_OK,
+        "The original treasure lock did not accept its opening spell");
+    Advance(visitor, 6000);
+    (visitor.*Access(CoveKillQueue{})).Update(100);
+    Require(chest->getLootState() == GO_ACTIVATED, "The native spell did not open the treasure");
+    Require(visitor.GetQuestObjectiveData(Plunder, TreasureCredit) == (baseline ? 0 : 1), "Wrong native treasure progress");
+    UseObject(visitor, *chest);
+    Require(visitor.GetQuestObjectiveData(Plunder, TreasureCredit) == (baseline ? 0 : 1) &&
+        !partner.GetQuestObjectiveData(Plunder, TreasureCredit) && !visitor.GetCurrency(Resources),
+        "The treasure awarded repeated, group, or premature progress");
+    if (baseline)
+    {
+        std::cout << "EXPECTED COUNTERFACTUAL: the original Prince's Plunder opening awarded no quest credit" << std::endl;
+        return;
+    }
+    std::cout << "PASS Prince's Plunder used the original lock and credited only its eligible opener once" << std::endl;
+
+    for (auto const& expected : Racks)
+    {
+        auto racks = WorldDatabase.PQuery("SELECT guid FROM gameobject WHERE id=%u ORDER BY guid", expected.Entry);
+        Require(racks && racks->GetRowCount() == expected.Count, "Missing original racks for the treasure route");
+        do
+        {
+            auto& rack = PlacedRack(map, racks->Fetch()[0].GetUInt64(), expected.Entry);
+            Move(visitor, rack.GetPosition());
+            UseObject(visitor, rack);
+        } while (racks->NextRow());
+    }
+    auto treasures = WorldDatabase.Query("SELECT guid FROM gameobject WHERE id=241908 AND guid<>109264 ORDER BY guid LIMIT 9");
+    Require(treasures && treasures->GetRowCount() == 9, "Missing original treasures for the mixed route");
+    uint32 treasureCount = 1;
+    do
+    {
+        Require(visitor.GetQuestStatus(Plunder) == QUEST_STATUS_INCOMPLETE && !visitor.GetCurrency(Resources),
+            "The mixed treasure route paid before the tenth chest");
+        auto next = placeTreasure(treasures->Fetch()[0].GetUInt64());
+        Move(visitor, next->GetPosition());
+        UseObject(visitor, *next);
+        UseObject(visitor, *next);
+        if (++treasureCount < 10)
+            Require(visitor.GetQuestObjectiveData(Plunder, TreasureCredit) == treasureCount,
+                "A distinct original treasure did not give one credit");
+    } while (treasures->NextRow());
+    Require(visitor.GetQuestRewardStatus(Plunder) && visitor.GetCurrency(Resources) == 200 && !partner.GetCurrency(Resources),
+        "Ten treasures and twelve racks did not finish the mixed route with one native reward");
+    std::cout << "PASS ten original treasures and twelve racks finished the mixed route with exactly one reward" << std::endl;
+}
+
 void CheckPlunder()
 {
     bool const baseline = std::getenv("COVE_BASELINE") != nullptr;
     bool const rackBaseline = std::getenv("COVE_RACK_BASELINE") != nullptr;
+    bool const chestBaseline = std::getenv("COVE_CHEST_BASELINE") != nullptr;
     sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, sConfigMgr->GetFloatDefault("MaxGroupXPDistance", 74.0f));
     LoadCove(baseline);
     if (!baseline)
+    {
         CheckRacks(rackBaseline);
+        if (!rackBaseline)
+            CheckTreasure(chestBaseline);
+    }
     CheckCove(RACE_HUMAN, baseline, false);
     CheckCove(RACE_ORC, baseline, true);
 }

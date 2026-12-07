@@ -2392,11 +2392,12 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 191346;
     bool const coveWeaponRack = (GetEntry() == 241909 || GetEntry() == 245862) &&
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 181199;
-    if (vaultResearch || coveWeaponRack)
+    bool const coveTreasure = GetEntry() == 241908 && GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+        GetGOInfo()->goober.spell == 223095;
+    if (vaultResearch || coveWeaponRack || coveTreasure)
     {
         uint32 const area = GetAreaId();
-        if (GetMapId() != 1220 ||
-            (vaultResearch && area != 7806 && area != 8096) || (coveWeaponRack && area != 7348))
+        if (GetMapId() != 1220 || (vaultResearch ? area != 7806 && area != 8096 : area != 7348))
             return;
 
         uint32 const quest = vaultResearch ? 39576 : 37495;
