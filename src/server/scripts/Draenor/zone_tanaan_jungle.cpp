@@ -9,13 +9,18 @@
 
 namespace
 {
-constexpr uint32 InfrastructureImprovements = 38599;
-constexpr uint32 TelemetryBeacon = 241443;
-constexpr uint32 PlaceTelemetryBeacon = 183320;
 constexpr uint32 TanaanJungleMap = 1464;
 constexpr uint32 TanaanJungleZone = 6723;
-constexpr uint64 FirstTelemetryBeaconSpawn = 910956;
-constexpr uint32 TelemetryBeaconCount = 5;
+
+struct TelemetryRoute
+{
+    uint32 Quest, Object, Spell;
+    Team Faction;
+    uint64 FirstSpawn, LastSpawn;
+};
+
+constexpr TelemetryRoute InfrastructureImprovements{38599, 241443, 183320, HORDE, 910956, 910960};
+constexpr TelemetryRoute SettingTheSignal{38603, 241444, 190825, ALLIANCE, 910961, 910968};
 
 struct go_tanaan_planning_map : GameObjectAI
 {
@@ -197,51 +202,53 @@ public:
 
 struct go_tanaan_telemetry_beacon : GameObjectAI
 {
-    explicit go_tanaan_telemetry_beacon(GameObject* beacon) : GameObjectAI(beacon) { }
+    explicit go_tanaan_telemetry_beacon(GameObject* beacon) : GameObjectAI(beacon),
+        Route(beacon->GetEntry() == SettingTheSignal.Object ? SettingTheSignal : InfrastructureImprovements) { }
 
     bool CanBeVisibleFor(WorldObject const* seer) const override
     {
         auto player = seer ? seer->ToPlayer() : nullptr;
-        return PositionBit() && player && player->GetTeam() == HORDE &&
-            player->GetQuestStatus(InfrastructureImprovements) == QUEST_STATUS_INCOMPLETE;
+        return PositionBit() && player && player->GetTeam() == Route.Faction &&
+            player->GetQuestStatus(Route.Quest) == QUEST_STATUS_INCOMPLETE;
     }
 
     bool GossipUse(Player* player) override
     {
         uint32 const bit = PositionBit();
-        if (!bit || !player || player->GetTeam() != HORDE || !player->IsAlive() || player->IsSpectator() ||
+        if (!bit || !player || player->GetTeam() != Route.Faction || !player->IsAlive() || player->IsSpectator() ||
             player->HasPendingTeleport() || !go->isSpawned() || !player->canSeeOrDetect(go) ||
             !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !go->IsWithinLOSInMap(player))
             return true;
 
-        auto progress = player->getQuestStatus(InfrastructureImprovements);
+        auto progress = player->getQuestStatus(Route.Quest);
         if (!progress || progress->Status != QUEST_STATUS_INCOMPLETE || (progress->SavedScriptData & bit))
             return true;
 
-        // The native goober casts this spell for the placing animation and companion creature credit.
-        // The five physical beacons are counted separately in the accepted quest's saved progress.
-        if (go->CastSpell(player, PlaceTelemetryBeacon) != SPELL_CAST_OK)
+        // The native goober casts this spell for the placing animation. Site
+        // receipts are stored separately in the accepted quest's progress.
+        if (go->CastSpell(player, Route.Spell) != SPELL_CAST_OK)
             return true;
 
         uint32 const previous = progress->SavedScriptData;
-        int32 const count = player->GetQuestObjectiveData(InfrastructureImprovements, TelemetryBeacon);
+        int32 const count = player->GetQuestObjectiveData(Route.Quest, Route.Object);
         progress->SavedScriptData |= bit;
-        player->KillCreditGO(TelemetryBeacon, go->GetGUID());
-        if (player->GetQuestObjectiveData(InfrastructureImprovements, TelemetryBeacon) == count &&
-            player->getQuestStatus(InfrastructureImprovements) == progress)
+        player->KillCreditGO(Route.Object, go->GetGUID());
+        if (player->GetQuestObjectiveData(Route.Quest, Route.Object) == count && player->getQuestStatus(Route.Quest) == progress)
             progress->SavedScriptData = previous;
 
         return true;
     }
 
 private:
+    TelemetryRoute const& Route;
+
     uint32 PositionBit() const
     {
         uint64 const spawn = go->GetDBTableGUIDLow();
-        if (go->GetMapId() != TanaanJungleMap || go->GetEntry() != TelemetryBeacon ||
-            spawn < FirstTelemetryBeaconSpawn || spawn >= FirstTelemetryBeaconSpawn + TelemetryBeaconCount)
+        if (go->GetMapId() != TanaanJungleMap || go->GetEntry() != Route.Object ||
+            spawn < Route.FirstSpawn || spawn > Route.LastSpawn)
             return 0;
-        return 1u << (spawn - FirstTelemetryBeaconSpawn);
+        return 1u << (spawn - Route.FirstSpawn);
     }
 };
 }

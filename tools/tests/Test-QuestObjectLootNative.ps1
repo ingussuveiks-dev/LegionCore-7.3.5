@@ -1445,7 +1445,7 @@ if($WinterVeilTreats){
 }
 if($TanaanTelemetryBeacons){
  $probeSource = "$PSScriptRoot/NativeTanaanTelemetryBeacons.cpp"
- [IO.File]::WriteAllText("$out/NativeTanaanTelemetryBeacons.inc",$query+' " WHERE ID=38599 ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeTanaanTelemetryBeacons.inc",$query+' " WHERE ID IN(38599,38603) ORDER BY ID"')
 }
 if($TanaanHunterDailies){
  $probeSource = "$PSScriptRoot/NativeTanaanHunterDailies.cpp"
