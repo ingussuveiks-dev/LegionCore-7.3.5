@@ -1576,6 +1576,7 @@ if($LegionProfessionWorkOrders){
 if($LegionFishingWorldQuests){
  $probeSource = "$PSScriptRoot/LegionFishingWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionFishingWorldQuests.inc",$query+' " WHERE ID IN(40960,41166,41243,41265,41269,41270,41274,41275,41296,41299,41529,41596,41597,41598,41599,41602,41603,41609,41610,41611,41612,41613,41614,41615) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/LegionWhirlpoolQuest.inc",$query+' " WHERE ID IN(40960,41166,41271,41694) ORDER BY ID"')
 }
 if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"

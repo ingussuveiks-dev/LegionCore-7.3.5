@@ -1,5 +1,7 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
+#include "EventObjectData.h"
+#include "MovementPackets.h"
 #include "SmartScriptMgr.h"
 #include "WorldStateMgr.h"
 #include <fstream>
@@ -550,8 +552,300 @@ void CheckFjarnskagglCluster(bool baseline)
     }
 }
 
+void LoadWhirlpoolRoute()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template AS SELECT * FROM legion_world.quest_template WHERE ID IN(40960,41166,41271,41694)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid BETWEEN 25310151 AND 25310155");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(246318,251950,35591)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=251950");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE fishing_loot_template AS SELECT * FROM legion_world.fishing_loot_template WHERE Entry=7558");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE eventobject AS SELECT * FROM legion_world.eventobject WHERE guid IN(410400,410401)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE eventobject_template AS SELECT * FROM legion_world.eventobject_template WHERE entry IN(2610,2611)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=13 AND entryorguid IN(2610,2611)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=7558 AND entry=1703");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=7558 AND SourceEntry=1703) OR (SourceTypeOrReferenceId=3 AND SourceGroup=7558 AND SourceEntry=139279) OR (SourceTypeOrReferenceId=4 AND SourceGroup=251950) OR (SourceTypeOrReferenceId=22 AND SourceId=13 AND SourceEntry=2610)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update WHERE QuestID=41271");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    LoadBarrensQuests(
+#include "LegionWhirlpoolQuest.inc"
+        , 4);
+
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sObjectMgr->LoadFishingBaseSkillLevel();
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 25310156);
+    ObjectAccessor::SetGuidSize(HighGuid::EventObject, 410402);
+    sObjectMgr->LoadGameobjects();
+    sEventObjectDataStore->LoadEventObjectTemplates();
+    sEventObjectDataStore->LoadEventObjects();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_SmartScripts();
+    sScriptMgr->SwapScriptContext(true);
+    sSmartScriptMgr->LoadSmartAIFromDB();
+    (LootTemplates_Gameobject.*Access(LoadLootTableTag{}))();
+    (LootTemplates_Fishing.*Access(LoadLootTableTag{}))();
+    sObjectMgr->LoadPhaseDefinitions();
+    sConditionMgr->LoadConditions();
+    sQuestDataStore->LoadWorldQuestTemplates();
+    auto* vmap = static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
+    vmap->InitializeThreadUnsafe({{MapId, {}}});
+    vmap->GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{MapId, {}}});
+    HashMapHolder<GameObject>::SetSize(500);
+    HashMapHolder<EventObject>::SetSize(500);
+}
+
+void AcknowledgeWhirlpool(LootPlayer& player, Position const& destination, uint32 area)
+{
+    Require(player.IsBeingTeleportedNear() && player.GetTeleportDest().GetExactDist(destination) < 0.1f,
+        "The whirlpool failed to request its actual near teleport");
+    WorldPackets::Movement::MoveTeleportAck ack{WorldPacket(CMSG_MOVE_TELEPORT_ACK)};
+    ack.MoverGUID = player.GetGUID();
+    player.GetSession()->HandleMoveTeleportAck(ack);
+    Require(!player.IsBeingTeleported() && player.GetPosition().GetExactDist(destination) < 0.1f &&
+        player.GetCurrentAreaID() == area, "The native transfer acknowledgement did not arrive in the expected area");
+}
+
+bool ReelWhirlpoolLine(LootPlayer& player, GameObject& school, GameObject& bobber, uint32 fish)
+{
+    auto& map = *player.GetMap();
+    // Advance the bite window with the original float update and owner packet.
+    bobber.SetRespawnTime(1);
+    for (unsigned step = 0; step < 20 && bobber.getLootState() == GO_NOT_READY; ++step)
+        bobber.Update(500);
+    Require(bobber.getLootState() == GO_READY && bobber.GetOwnerGUID() == player.GetGUID() && bobber.GetPhases().empty(),
+        "The owned, unphased float did not reach its bite window");
+    WorldPackets::GameObject::GameObjectUse hook{WorldPacket(CMSG_GAME_OBJ_USE)};
+    hook.Guid = bobber.GetGUID();
+    player.GetSession()->HandleGameObjectUse(hook);
+    bool caught = false;
+    if (player.GetLootGUID() == school.GetGUID())
+        caught = TakeObjectiveLoot(player, school, fish);
+    else if (player.GetLootGUID() == bobber.GetGUID())
+    {
+        WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+        close.Unit = bobber.GetGUID();
+        player.GetSession()->HandleLootRelease(close);
+    }
+    bobber.Delete();
+    map.RemoveAllObjectsInRemoveList();
+    return caught;
+}
+
+bool HookWhirlpoolSchool(LootPlayer& player, GameObject& school, uint32 fish)
+{
+    auto& map = *player.GetMap();
+    auto bobber = new GameObject;
+    Require(bobber->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), FishingBobber, &map, player.GetPhaseMask(),
+        school.GetPosition(), G3D::Quat(0, 0, 0, 1), 255, GO_STATE_READY), "The original fishing float could not be created");
+    player.AddGameObject(bobber);
+    Require(map.AddToMap(bobber), "The original fishing float could not be published");
+    return ReelWhirlpoolLine(player, school, *bobber, fish);
+}
+
+bool CastWhirlpoolLine(LootPlayer& player, GameObject& school, uint32 fish)
+{
+    constexpr uint32 Fishing = 131476; // The ordinary cast selected by the fishing action.
+    auto& map = *player.GetMap();
+    Position const bank{2923.0f, 8233.0f, -71.8f, 1.72f};
+    Require(!map.IsInWater(bank.GetPositionX(), bank.GetPositionY(), bank.GetPositionZ()), "The fisher's ledge is submerged");
+    Move(player, bank);
+    player.SetInWater(false);
+    unsigned floated = 0;
+    SpellCastResult result = SPELL_CAST_OK;
+    for (unsigned attempt = 0; attempt < 50; ++attempt)
+    {
+        result = player.CastSpell(&player, Fishing, true);
+        Advance(player, 200);
+        if (auto* bobber = player.GetGameObject(Fishing))
+        {
+            ++floated;
+            if (bobber->GetEntry() == FishingBobber && bobber->IsWithinDist(&school, 3.9f))
+                return ReelWhirlpoolLine(player, school, *bobber, fish);
+            bobber->Delete();
+            map.RemoveAllObjectsInRemoveList();
+        }
+        player.CastStop();
+    }
+    std::cerr << "Whirlpool casting state: floats=" << floated << " last cast=" << unsigned(result) << '\n';
+    return false;
+}
+
+void CheckWhirlpool(std::string const& mode)
+{
+    constexpr uint32 QuestId = 41271, SkillUnlock = 41694, Zone = 7558, Cove = 8331, Phase = 6331;
+    constexpr uint32 Albino = 139279, Ordinary = 124112, School = 251950, Vortex = 246318;
+    Position const ocean{2672.0f, 7927.0f, -1.7f}, arrival{2936.0f, 8228.0f, -71.7f}, shoreline{2672.0f, 7918.0f, 0.0f};
+    if (mode == "OriginalData")
+    {
+        auto original = WorldDatabase.Query("SELECT ObjectID,Amount,(SELECT COUNT(*) FROM world_quest_update WHERE QuestID=41271),"
+            "(SELECT COUNT(*) FROM gameobject WHERE id=251950),(SELECT Data1 FROM gameobject_template WHERE entry=251950) "
+            "FROM quest_objectives WHERE ID=282151 AND QuestID=41271");
+        Require(original && original->Fetch()[0].GetUInt32() == 134569 && original->Fetch()[1].GetUInt32() == 10 &&
+            !original->Fetch()[2].GetUInt64() && !original->Fetch()[3].GetUInt64() && original->Fetch()[4].GetUInt32() == 65093,
+            "Original data no longer reproduces the stale item, absent rotation and unplaced schools");
+        std::cout << "EXPECTED COUNTERFACTUAL original task had the beta item, no rotation and no fishing schools\n";
+        return;
+    }
+
+    LoadWhirlpoolRoute();
+    auto const* quest = sQuestDataStore->GetQuestTemplate(QuestId);
+    auto const* task = sQuestV2CliTaskStore.LookupEntry(QuestId);
+    auto const* unlock = task ? sPlayerConditionStore.LookupEntry(task->ConditionID) : nullptr;
+    Require(quest && quest->IsWorld() && quest->GetObjectives().size() == 1 && quest->GetObjectives().front().ObjectID == Albino &&
+        quest->GetObjectives().front().Amount == 8 && unlock && unlock->PrevQuestID[0] == SkillUnlock &&
+        task->FiltMinSkillID == SKILL_FISHING && task->FiltMinSkillValue == 75,
+        "The original Whirlpool quest conditions or corrected objective differ");
+    auto const* rotation = (sQuestDataStore->*Access(FishingUpdateTag{}))(QuestId, quest->QuestInfoID, 10937);
+    Require(rotation && rotation->Timer == 43200 && rotation->AreaIDs == std::vector<uint32>{Cove}, "The Whirlpool rotation has the wrong timing or start area");
+
+    for (uint8 race : {RACE_HUMAN, RACE_ORC})
+    {
+        Map map(MapId, QuestId * 10 + race, 0, DIFFICULTY_NONE);
+        map.LoadGrid(ocean.GetPositionX(), ocean.GetPositionY());
+        map.LoadGrid(arrival.GetPositionX(), arrival.GetPositionY());
+        auto* entrance = map.GetEventObject(ObjectGuid::Create<HighGuid::EventObject>(MapId, 2610, 410400));
+        auto* exit = map.GetEventObject(ObjectGuid::Create<HighGuid::EventObject>(MapId, 2611, 410401));
+        auto* visual = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, Vortex, 25310151));
+        Require(entrance && exit && visual && std::abs(map.GetHeight(arrival.GetPositionX(), arrival.GetPositionY(),
+            arrival.GetPositionZ() + 0.2f, true, 3.0f) - arrival.GetPositionZ()) < 0.5f,
+            "The original cave geometry or its placed vortexes could not load");
+        Require(map.IsInWater(entrance->GetPositionX(), entrance->GetPositionY(), entrance->GetPositionZ()) &&
+            map.IsInWater(exit->GetPositionX(), exit->GetPositionY(), exit->GetPositionZ()), "A whirlpool trigger lies outside its water");
+
+        LootPlayer player(KeepSession(map, "Whirlpool visitor"), map, QuestId * 10 + race, ocean);
+        PrepareVisitor(player, race);
+        player.SetLevel(110);
+        player.SetClientControl(&player, true);
+        player.SetInWater(true);
+        player.GetPhaseMgr().NotifyStoresReloaded();
+        Advance(player, 400);
+        entrance->Update(10);
+        if (mode == "DispatcherBaseline")
+        {
+            Require(entrance->ActivatedForPlayer(&player) && !player.IsBeingTeleported(),
+                "The old dispatcher no longer consumes the inactive entrance");
+            std::cout << "EXPECTED COUNTERFACTUAL the old dispatcher consumed an inactive entrance\n";
+            return;
+        }
+        bool const fishingBaseline = mode == "FishingBaseline";
+        if (!fishingBaseline)
+            Require(!entrance->ActivatedForPlayer(&player) && !player.IsBeingTeleported() && !player.InSamePhase(visual),
+                "An inactive exterior whirlpool consumed admission or showed a visual");
+        Require((sQuestDataStore->*Access(FishingGenerateTag{}))(rotation, rotation->worldQuest), "The Whirlpool rotation failed to start");
+        player.GetPhaseMgr().NotifyStoresReloaded();
+        Advance(player, 400);
+        Require(player.InSamePhase(visual), "The active rotation did not show the exterior whirlpool");
+        if (fishingBaseline)
+            Move(player, arrival);
+        else
+        {
+            player.SetInWater(false);
+            entrance->Update(10);
+            Require(!entrance->ActivatedForPlayer(&player) && !player.IsBeingTeleported(), "A dry visitor consumed the active whirlpool");
+            player.SetInWater(true);
+            entrance->Update(10);
+            AcknowledgeWhirlpool(player, arrival, Cove);
+            entrance->Update(10);
+            Require(!entrance->ActivatedForPlayer(&player), "A relocated visitor retained the exterior whirlpool receipt");
+        }
+
+        player.SetSkill(SKILL_FISHING, 1, 75, 800);
+        player.RefreshWorldQuestAreaTasks();
+        Require(player.FindQuestSlot(QuestId) == MAX_QUEST_LOG_SIZE, "The locked visitor received the native fishing task");
+        player.SetRewardedQuest(SkillUnlock);
+        player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(SkillUnlock), true);
+        player.SetSkill(SKILL_FISHING, 1, 74, 800);
+        player.RefreshWorldQuestAreaTasks();
+        Require(player.FindQuestSlot(QuestId) == MAX_QUEST_LOG_SIZE, "The fishing skill threshold was skipped");
+        player.SetSkill(SKILL_FISHING, 1, 75, 800);
+        player.RefreshWorldQuestAreaTasks();
+        Advance(player, 400);
+        Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE, "The qualified fisher did not receive the cave task");
+
+        std::vector<GameObject*> schools;
+        for (auto spawn : {25310153, 25310154, 25310155})
+        {
+            auto* pool = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, School, spawn));
+            Require(pool && player.InSamePhase(pool) && map.IsInWater(pool->GetPositionX(), pool->GetPositionY(), pool->GetPositionZ() - 0.3f),
+                "The placed Albino Barracuda school is not in visible cave water");
+            auto const* info = pool->GetGOInfo();
+            Require(info->GetLootId() == School && info->fishingHole.minRestock == 3 && info->fishingHole.maxRestock == 5,
+                "The original school's loot route or restock changed");
+            for (unsigned step = 0; step < 20 && pool->getLootState() == GO_NOT_READY; ++step)
+                pool->Update(500);
+            Require(pool->getLootState() == GO_READY, "A loaded school did not finish its native ready update");
+            Move(player, pool->GetPosition());
+            if (fishingBaseline)
+            {
+                Require(!HookWhirlpoolSchool(player, *pool, Albino) && !pool->GetUseCount(),
+                    "The former unphased float unexpectedly selected its owner's phased school");
+                std::cout << "EXPECTED COUNTERFACTUAL the former float could not select its owner's phased school\n";
+                return;
+            }
+            if (schools.empty())
+            {
+                auto const phases = player.GetPhases();
+                player.SetPhaseId({}, false);
+                Require(!HookWhirlpoolSchool(player, *pool, Albino) && !pool->GetUseCount(),
+                    "The float selected a school hidden from its owner");
+                player.SetPhaseId(phases, false);
+                Require(CastWhirlpoolLine(player, *pool, Albino), "A legitimate cast from the cave bank did not reach the Albino Barracuda school");
+                Move(player, pool->GetPosition());
+            }
+            for (unsigned attempt = pool->GetUseCount(); attempt < 3 && !player.WorldQuestCompleted(QuestId); ++attempt)
+            {
+                auto const ready = pool->getLootState();
+                auto const count = player.GetItemCount(Albino);
+                bool const needed = player.HasQuestForItem(Albino);
+                bool const caught = HookWhirlpoolSchool(player, *pool, Albino);
+                if (!caught)
+                    std::cerr << "Catch state: spawn=" << spawn << " attempt=" << attempt << " prior=" << unsigned(ready)
+                        << " after=" << unsigned(pool->getLootState()) << " required=" << needed << " stored=" << count
+                        << " used=" << pool->GetUseCount() << " quest=" << player.GetQuestStatus(QuestId) << '\n';
+                Require(caught, "A ready school yielded no Albino Barracuda");
+            }
+            schools.push_back(pool);
+        }
+        Advance(player, 400);
+        if (!player.WorldQuestCompleted(QuestId) || player.HasItemCount(Albino))
+            std::cerr << "Whirlpool reward state: rewarded=" << player.WorldQuestCompleted(QuestId) << " stored=" << player.GetItemCount(Albino)
+                << " quest=" << player.GetQuestStatus(QuestId) << '\n';
+        Require(player.WorldQuestCompleted(QuestId) && !player.HasItemCount(Albino) && !player.CanRewardWorldQuest(quest),
+            "Eight real fish did not yield one native reward");
+        auto ordinarySchool = std::find_if(schools.begin(), schools.end(), [](GameObject const* pool)
+        {
+            return pool->getLootState() == GO_READY;
+        });
+        Require(ordinarySchool != schools.end(), "No ready school remains for ordinary catches");
+        Move(player, (*ordinarySchool)->GetPosition());
+        Require(HookWhirlpoolSchool(player, **ordinarySchool, Ordinary) && !player.HasItemCount(Albino),
+            "A completed fisher could not catch ordinary fish, or received another objective item");
+
+        sQuestDataStore->ResetWorldQuest(QuestId);
+        player.GetPhaseMgr().NotifyStoresReloaded();
+        Advance(player, 400);
+        Require(!player.HasPhaseId(Phase) && !player.InSamePhase(*ordinarySchool), "Expired rotation left the schools visible");
+        Move(player, exit->GetPosition());
+        exit->Update(10);
+        AcknowledgeWhirlpool(player, shoreline, Zone);
+        entrance->Update(10);
+        Require(!player.IsBeingTeleported() && !entrance->ActivatedForPlayer(&player), "The return bounced the fisher back into the cave");
+        std::cout << "PASS Whirlpool entry, school loot, one reward, ordinary catches and exit after expiry, race " << unsigned(race) << '\n';
+    }
+}
+
 void CheckFishingRoutes()
 {
+    auto const whirlpool = sConfigMgr->GetStringDefault("LegionFishingWorldQuests.Whirlpool", "");
+    if (!whirlpool.empty())
+    {
+        CheckWhirlpool(whirlpool);
+        return;
+    }
     bool const baseline = sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Baseline", false);
     LoadFishingRoutes(baseline);
     if (sConfigMgr->GetBoolDefault("LegionFishingWorldQuests.Cluster", false))

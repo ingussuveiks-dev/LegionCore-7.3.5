@@ -1573,7 +1573,7 @@ public:
         static constexpr uint32 gatedEntries[] = {
             197, 200, 203, 204, 205, 208, 209, 210, 211, 212, 213, 214,
             215, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227,
-            229, 230, 231, 232, 233, 307, 308, 309, 323, 331, 332, 367, 501, 533
+            229, 230, 231, 232, 233, 307, 308, 309, 323, 331, 332, 367, 501, 533, 2610
         };
         if (!felsoulEntrance && !std::binary_search(std::begin(gatedEntries), std::end(gatedEntries), entry))
             return true;

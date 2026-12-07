@@ -2,6 +2,8 @@
 
 ## 7. decembra turpinājums
 
+Atjaunots *Into the Whirlpool* 41271 ar īsto 7.3.5 rotāciju, 8 *Albino Barracuda*, alas ieeju un atgriešanos pēc rotācijas beigām. Pārbaudīts īstais pludiņa lietošanas ceļš no 131476 burvestības līdz atlīdzībai abām frakcijām. Pludiņa labojums attiecas arī uz citiem zvejas bariem, kam ir fāze. [Alas zvejas audits](into-the-whirlpool-2026-12-07.md) · [Pludiņa atlase](fishing-bobber-phase-2026-12-07.md)
+
 Atjaunoti 14 trūkstošie garnizona cietumu dienas piedāvājumi. Abām frakcijām pārbaudīti visi astoņi cietumi, 175 Garrison Resources atlīdzība un kvesta izņemšana dienas atiestatē. Atkārtotā darba datu atlasē paliek 1 801 neizsekots sākšanas un 204 nodošanas kandidāti. [Dienas cietumu kvestu audits](draenor-dungeon-dailies-2026-12-07.md)
 
 Atjaunota *Mastery of Taladite* 39176 un *Ruined Construct* 39177 ķēde abām frakcijām. Izolēti pārbaudīta pieņemšana, 1 000 Apexis Crystals samaksa vienreiz, personīgā ieskaite un nodošana. Atkārtotā darba datu atlasē paliek 1 815 neizsekoti sākšanas un 204 nodošanas kandidāti. [Taladite ķēdes pārbaude](tanaan-taladite-2026-12-07.md)
