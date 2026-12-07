@@ -60,22 +60,25 @@ public:
     }
 };
 
-void LoadMiningCreatures(bool baseline, bool rumblers, std::string const& migration)
+void LoadMiningCreatures(bool baseline, bool rumblers, bool leyworms, std::string const& migration)
 {
-    std::string const quests = rumblers ? "(41199)" : "(41196,41198)";
-    std::string const templates = rumblers ? "(41199,41694)" : "(41196,41198,41694)";
+    std::string const quests = leyworms ? "(41500)" : rumblers ? "(41199)" : "(41196,41198)";
+    std::string const templates = leyworms ? "(41500,41694)" : rumblers ? "(41199,41694)" : "(41196,41198,41694)";
     std::string const phases = rumblers ? "(1707)" : "(1705,1706)";
-    std::string const creature = rumblers ? "103604" : "103514";
+    std::string const creatures = leyworms ? "(106630,109338)" : rumblers ? "(103604)" : "(103514)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowWorldTable("quest_template", "ID IN" + templates);
     ShadowWorldTable("quest_objectives", "QuestID IN" + templates);
     ShadowWorldTable("world_quest_update", "QuestID IN" + quests);
-    ShadowWorldTable("creature", "id=" + creature);
-    ShadowWorldTable("creature_loot_template", "Entry=" + creature);
-    ShadowWorldTable("skinning_loot_template", "Entry=" + creature);
-    ShadowWorldTable("phase_definitions", "zoneId=7503 AND entry IN" + phases);
-    ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=23 AND SourceGroup=7503 AND SourceEntry IN" + phases +
-        ") OR (SourceTypeOrReferenceId IN(1,11) AND SourceGroup=" + creature + ")");
+    ShadowWorldTable("creature", "id IN" + creatures);
+    ShadowWorldTable("creature_loot_template", "Entry IN" + creatures);
+    ShadowWorldTable("skinning_loot_template", "Entry IN" + creatures);
+    if (!leyworms)
+        ShadowWorldTable("phase_definitions", "zoneId=7503 AND entry IN" + phases);
+    auto conditions = "(SourceTypeOrReferenceId IN(1,11) AND SourceGroup IN" + creatures + ')';
+    if (!leyworms)
+        conditions += " OR (SourceTypeOrReferenceId=23 AND SourceGroup=7503 AND SourceEntry IN" + phases + ')';
+    ShadowWorldTable("conditions", conditions);
     if (rumblers)
     {
         ShadowWorldTable("creature_template", "entry=103604");
@@ -89,7 +92,7 @@ void LoadMiningCreatures(bool baseline, bool rumblers, std::string const& migrat
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadBarrensQuests(
 #include "LegionMiningCreatures.inc"
-        , rumblers ? 2 : 3);
+        , rumblers || leyworms ? 2 : 3);
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_mining_creature_rotation LIKE world_quest");
@@ -106,11 +109,14 @@ void LoadMiningCreatures(bool baseline, bool rumblers, std::string const& migrat
             sObjectMgr->LoadCreatureTemplates();
             sObjectMgr->LoadCreatureScalingData();
         }
-        ObjectAccessor::SetGuidSize(HighGuid::Creature, rumblers ? Rumblers[0].Last + 1 : Basilisks[1].Last + 1);
+        auto largestSpawn = WorldDatabase.Query("SELECT MAX(guid) FROM creature");
+        Require(bool(largestSpawn), "Could not read the mining creature GUIDs");
+        ObjectAccessor::SetGuidSize(HighGuid::Creature, largestSpawn->Fetch()[0].GetUInt64() + 1);
         sObjectMgr->LoadCreatures();
         Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))(), "The creature loot store did not load");
         Require((LootTemplates_Skinning.*Access(LoadLootTableTag{}))(), "The mining loot store did not load");
-        sObjectMgr->LoadPhaseDefinitions();
+        if (!leyworms)
+            sObjectMgr->LoadPhaseDefinitions();
         sConditionMgr->LoadConditions();
     }
     sQuestDataStore->LoadWorldQuestTemplates();
@@ -138,6 +144,125 @@ unsigned TakeCorpseLoot(LootPlayer& player, Creature& corpse, Loot& loot, uint32
     return collected;
 }
 
+void CheckLeyworms(bool baseline)
+{
+    constexpr uint32 QuestId = 41500, Spike = 134104, Leyhollow = 7943, Variable = 11148;
+    constexpr uint32 Worm = 106630, Sorcerite = 109338;
+    auto const* quest = sQuestDataStore->GetQuestTemplate(QuestId);
+    auto const* task = sQuestV2CliTaskStore.LookupEntry(QuestId);
+    auto const* admission = task ? sPlayerConditionStore.LookupEntry(task->ConditionID) : nullptr;
+    Require(quest && quest->GetObjectives().size() == 1 && admission && admission->PrevQuestID[0] == Unlock &&
+        task->FiltMinSkillID == SKILL_MINING && task->FiltMinSkillValue == 75, "The native Leyworms task differs");
+    auto const& objective = quest->GetObjectives().front();
+    auto const* rotation = (sQuestDataStore->*Access(MiningUpdateTag{}))(QuestId, quest->QuestInfoID, Variable);
+    Require(objective.Type == QUEST_OBJECTIVE_ITEM && objective.ObjectID == Spike, "Leyworms must use the native quest item");
+    if (baseline)
+    {
+        Require(!rotation && quest->AreaGroupID == 4168 && objective.Amount == 40, "The old Leyworms task did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL: Leyworms has no rotation, an overbroad area group and a 40-spike objective\n";
+        return;
+    }
+
+    Require(rotation && rotation->Timer == 43200 && rotation->AreaIDs == std::vector<uint32>{Leyhollow} &&
+        quest->AreaGroupID == 4690 && sDB2Manager.GetAreasForGroup(quest->AreaGroupID) == rotation->AreaIDs &&
+        objective.Amount == 15, "Leyworms did not load the released count and area");
+    Require((sQuestDataStore->*Access(MiningGenerateTag{}))(rotation, rotation->worldQuest), "Leyworms rotation did not start");
+    constexpr std::pair<uint32, uint32> placements[] = {
+        {Worm, 266707}, {Sorcerite, 266720}, {Worm, 266710}, {Sorcerite, 266726}, {Worm, 266712},
+        {Sorcerite, 266731}, {Worm, 266715}, {Sorcerite, 267697}, {Worm, 266717}, {Sorcerite, 267738},
+        {Worm, 266727}, {Sorcerite, 267748}, {Worm, 266729}, {Worm, 267699}, {Worm, 267737}
+    };
+    auto const* origin = sObjectMgr->GetCreatureData(placements[0].second);
+    Require(origin, "The original Leyhollow spawn did not load");
+    for (uint8 race : {RACE_HUMAN, RACE_ORC})
+    {
+        uint32 const playerGuid = QuestId * 10 + race;
+        Map map(MapId, playerGuid, 0, DIFFICULTY_NONE);
+        Position const approach{873.075f, 6492.31f, 148.849f};
+        map.LoadGrid(approach.GetPositionX(), approach.GetPositionY());
+        LootPlayer player(KeepSession(map, "Leyhollow miner"), map, playerGuid, approach);
+        PrepareVisitor(player, race);
+        player.SetLevel(110);
+        player.GetPhaseMgr().NotifyStoresReloaded();
+        player.SetSkill(SKILL_MINING, 1, 75, 800);
+        map.PlayerRelocation(&player, origin->posX, origin->posY, origin->posZ, origin->orientation);
+        player.RefreshWorldQuestAreaTasks();
+        Require(player.FindQuestSlot(QuestId) == MAX_QUEST_LOG_SIZE, "Leyworms admitted a miner without the unlock");
+        player.SetSkill(SKILL_MINING, 1, 74, 800);
+        player.SetRewardedQuest(Unlock);
+        player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(Unlock), true);
+        player.RefreshWorldQuestAreaTasks();
+        Require(player.FindQuestSlot(QuestId) == MAX_QUEST_LOG_SIZE, "Leyworms ignored the mining threshold");
+        map.PlayerRelocation(&player, approach.GetPositionX(), approach.GetPositionY(), approach.GetPositionZ(), 0.f);
+        player.SetSkill(SKILL_MINING, 1, 75, 800);
+        player.RefreshWorldQuestAreaTasks();
+        Require(player.FindQuestSlot(QuestId) == MAX_QUEST_LOG_SIZE, "The surface above Leyhollow activated Leyworms");
+        map.PlayerRelocation(&player, origin->posX, origin->posY, origin->posZ, origin->orientation);
+        player.RefreshWorldQuestAreaTasks();
+        Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE, "Leyworms did not activate inside Leyhollow");
+
+        LootPet pet(player, map);
+        pet.*Access(MiningPetControlTag{}) = true;
+        MiningGuardian guardian(player, map);
+        std::array<Unit*, 3> killers{&pet, &guardian, &player};
+        std::set<uint32> minedSources;
+        unsigned collected = 0, attempt = 0;
+        for (auto const& placement : placements)
+        {
+            if (player.WorldQuestCompleted(QuestId))
+                break;
+            auto const* location = sObjectMgr->GetCreatureData(placement.second);
+            Require(location, "The source fixture must use an existing Leyhollow placement");
+            map.LoadGrid(location->posX, location->posY);
+            uint32 zone, area;
+            map.GetZoneAndAreaId(zone, area, location->posX, location->posY, location->posZ);
+            auto* creature = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, placement.first, placement.second));
+            Require(zone == Azsuna && area == Leyhollow && creature && player.InSamePhase(creature) &&
+                creature->GetCreatureTemplate()->GetRequiredLootSkill() == SKILL_MINING,
+                "The source fixture must be a native minable Leyhollow creature");
+            map.PlayerRelocation(&player, location->posX, location->posY, location->posZ, location->orientation);
+            auto* killer = killers[attempt++ % killers.size()];
+            killer->Relocate(player.GetPosition());
+            killer->DealDamage(creature, 1000000000, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+            Require(!creature->IsAlive() && creature->GetLootRecipient() == &player, "Leyhollow lost the controlled creator's tap");
+            WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+            open.Unit = creature->GetGUID();
+            player.GetSession()->HandleLootUnit(open);
+            if (player.GetLootGUID() == creature->GetGUID())
+                collected += TakeCorpseLoot(player, *creature, creature->loot, Spike);
+            if (player.WorldQuestCompleted(QuestId))
+                break;
+            Require(player.CastSpell(creature, CorpseMining, false) == SPELL_CAST_OK, "The Leyhollow corpse cannot be mined at skill 75");
+            Advance(player, 4000);
+            Require(player.GetLootGUID() == creature->GetGUID() && !creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE),
+                "Corpse mining did not open loot and consume the native mining action");
+            unsigned const gathered = TakeCorpseLoot(player, *creature, creature->loot, Spike);
+            Require(gathered == 1, "Each native mining action must offer a single Leyworms spike");
+            collected += gathered;
+            minedSources.insert(placement.first);
+            if (!player.WorldQuestCompleted(QuestId))
+                Require(player.GetItemCount(Spike) == collected, "The carried spikes did not match the native loot");
+        }
+        Require(collected == 15 && minedSources == std::set<uint32>{Worm, Sorcerite} && player.WorldQuestCompleted(QuestId) &&
+            !player.CanRewardWorldQuest(quest) && !player.HasItemCount(Spike), "Leyworms must complete once and consume the spikes");
+        auto* subsequent = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Worm, 267747));
+        Require(subsequent && subsequent->IsAlive(), "The follow-up Leyhollow spawn must remain available");
+        auto const& position = subsequent->GetPosition();
+        map.PlayerRelocation(&player, position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(), position.GetOrientation());
+        player.DealDamage(subsequent, 1000000000, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+        WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+        open.Unit = subsequent->GetGUID();
+        player.GetSession()->HandleLootUnit(open);
+        if (player.GetLootGUID() == subsequent->GetGUID())
+            Require(!TakeCorpseLoot(player, *subsequent, subsequent->loot, Spike), "The completed miner received another corpse spike");
+        Require(player.CastSpell(subsequent, CorpseMining, false) == SPELL_CAST_OK, "The completed task must preserve ordinary corpse mining");
+        Advance(player, 4000);
+        Require(player.GetLootGUID() == subsequent->GetGUID() && !TakeCorpseLoot(player, *subsequent, subsequent->loot, Spike) &&
+            !player.HasItemCount(Spike), "The completed miner received another quest spike from ordinary mining");
+        std::cout << "PASS Leyworms actual corpse mining and once-only reward race=" << unsigned(race) << '\n';
+    }
+}
+
 Creature& PlacedMiningCreature(Map& map, CreatureRoute const& route, uint32 guid)
 {
     auto const* placement = sObjectMgr->GetCreatureData(guid);
@@ -145,7 +270,7 @@ Creature& PlacedMiningCreature(Map& map, CreatureRoute const& route, uint32 guid
     map.LoadGrid(placement->posX, placement->posY);
     uint32 zone, area;
     map.GetZoneAndAreaId(zone, area, placement->posX, placement->posY, placement->posZ);
-    Require(zone == Zone && area == route.Area, "The creature is outside the actual task area");
+    Require(zone == Highmountain && area == route.Area, "The creature is outside the actual task area");
     auto* creature = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, route.Creature, guid));
     Require(creature && creature->GetCreatureTemplate()->GetRequiredLootSkill() == SKILL_MINING,
         "The mining creature is missing or uses another profession");
@@ -381,6 +506,7 @@ void CheckMiningCreatures()
     bool const baseline = sConfigMgr->GetBoolDefault("LegionMining.Baseline", false);
     bool const tapBaseline = sConfigMgr->GetBoolDefault("LegionMining.TapBaseline", false);
     bool const rumblers = sConfigMgr->GetBoolDefault("LegionMining.Rumblers", false);
+    bool const leyworms = sConfigMgr->GetBoolDefault("LegionMining.Leyworms", false);
     bool const shards = sConfigMgr->GetBoolDefault("LegionMining.Shards", false);
     bool const shardBaseline = sConfigMgr->GetBoolDefault("LegionMining.ShardBaseline", false);
     if (shards)
@@ -396,7 +522,12 @@ void CheckMiningCreatures()
         sScriptMgr->SwapScriptContext(true);
     }
     std::span<CreatureRoute const> routes = rumblers ? std::span<CreatureRoute const>(Rumblers) : std::span<CreatureRoute const>(Basilisks);
-    LoadMiningCreatures(baseline, rumblers, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
+    LoadMiningCreatures(baseline, rumblers, leyworms, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
+    if (leyworms)
+    {
+        CheckLeyworms(baseline);
+        return;
+    }
     for (auto const& route : routes)
     {
         auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
