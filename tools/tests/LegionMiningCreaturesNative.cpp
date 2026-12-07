@@ -16,14 +16,26 @@ namespace
 constexpr uint32 CorpseMining = 32606;
 struct CreatureRoute
 {
-    uint32 Quest, Creature, Item, Amount, Area, Phase, Variable, First, Last;
+    uint32 Quest, Creature, Item, Amount;
+    std::vector<uint32> Areas;
+    uint32 Phase, Variable, First, Last;
+    uint32 Zone = Highmountain;
+    uint32 UnlockQuest = Unlock;
 };
-constexpr CreatureRoute Basilisks[] = {
-    {41196, 103514, 134104, 60, 8019, 6333, 10871, 25310170, 25310181},
-    {41198, 103514, 134104, 60, 7836, 6334, 10872, 25310182, 25310193}
+CreatureRoute const Basilisks[] = {
+    {41196, 103514, 134104, 60, {8019}, 6333, 10871, 25310170, 25310181},
+    {41198, 103514, 134104, 60, {7836}, 6334, 10872, 25310182, 25310193}
 };
-constexpr CreatureRoute Rumblers[] = {
-    {41199, 103604, 134106, 12, 8050, 6335, 10873, 25310194, 25310207}
+CreatureRoute const Rumblers[] = {
+    {41199, 103604, 134106, 12, {8050}, 6335, 10873, 25310194, 25310207}
+};
+CreatureRoute const RegionalBasilisks[] = {
+    {41498, 103514, 134104, 60, {7351}, 6389, 11147, 25310395, 25310406, Azsuna},
+    {41502, 103514, 134104, 60, {7668}, 6390, 11150, 25310407, 25310418, Valsharah},
+    {41503, 103514, 134104, 60, {7746}, 6393, 11151, 25310419, 25310430, Valsharah},
+    {41504, 103514, 134104, 60, {7667, 7913}, 6394, 11152, 25310431, 25310442, Valsharah},
+    {41506, 103514, 134104, 60, {8393}, 6395, 11154, 25310443, 25310450, Stormheim, StormheimUnlock},
+    {41507, 103514, 134104, 60, {7847, 8428}, 6397, 11155, 25310451, 25310462, Stormheim, StormheimUnlock}
 };
 
 class MiningGuardian : public Guardian
@@ -60,11 +72,13 @@ public:
     }
 };
 
-void LoadMiningCreatures(bool baseline, bool rumblers, bool leyworms, std::string const& migration)
+void LoadMiningCreatures(bool baseline, bool rumblers, bool leyworms, bool regional, std::string const& migration)
 {
-    std::string const quests = leyworms ? "(41500)" : rumblers ? "(41199)" : "(41196,41198)";
-    std::string const templates = leyworms ? "(41500,41694)" : rumblers ? "(41199,41694)" : "(41196,41198,41694)";
-    std::string const phases = rumblers ? "(1707)" : "(1705,1706)";
+    std::string const quests = regional ? "(41498,41502,41503,41504,41506,41507)" :
+        leyworms ? "(41500)" : rumblers ? "(41199)" : "(41196,41198)";
+    std::string const templates = quests.substr(0, quests.size() - 1) + (regional ? ",41694,45727)" : ",41694)");
+    std::string const phases = regional ? "((7334,1735),(7558,1736),(7558,1737),(7558,1738),(7541,1739),(7541,1740))" :
+        rumblers ? "((7503,1707))" : "((7503,1705),(7503,1706))";
     std::string const creatures = leyworms ? "(106630,109338)" : rumblers ? "(103604)" : "(103514)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowWorldTable("quest_template", "ID IN" + templates);
@@ -74,10 +88,10 @@ void LoadMiningCreatures(bool baseline, bool rumblers, bool leyworms, std::strin
     ShadowWorldTable("creature_loot_template", "Entry IN" + creatures);
     ShadowWorldTable("skinning_loot_template", "Entry IN" + creatures);
     if (!leyworms)
-        ShadowWorldTable("phase_definitions", "zoneId=7503 AND entry IN" + phases);
+        ShadowWorldTable("phase_definitions", "(zoneId,entry) IN" + phases);
     auto conditions = "(SourceTypeOrReferenceId IN(1,11) AND SourceGroup IN" + creatures + ')';
     if (!leyworms)
-        conditions += " OR (SourceTypeOrReferenceId=23 AND SourceGroup=7503 AND SourceEntry IN" + phases + ')';
+        conditions += " OR (SourceTypeOrReferenceId=23 AND (SourceGroup,SourceEntry) IN" + phases + ')';
     ShadowWorldTable("conditions", conditions);
     if (rumblers)
     {
@@ -92,7 +106,7 @@ void LoadMiningCreatures(bool baseline, bool rumblers, bool leyworms, std::strin
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadBarrensQuests(
 #include "LegionMiningCreatures.inc"
-        , rumblers || leyworms ? 2 : 3);
+        , regional ? std::size(RegionalBasilisks) + 2 : rumblers || leyworms ? 2 : 3, regional ? StormheimUnlock : 45088);
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_mining_creature_rotation LIKE world_quest");
@@ -270,7 +284,15 @@ Creature& PlacedMiningCreature(Map& map, CreatureRoute const& route, uint32 guid
     map.LoadGrid(placement->posX, placement->posY);
     uint32 zone, area;
     map.GetZoneAndAreaId(zone, area, placement->posX, placement->posY, placement->posZ);
-    Require(zone == Highmountain && area == route.Area, "The creature is outside the actual task area");
+    Require(zone == route.Zone && std::find(route.Areas.begin(), route.Areas.end(), area) != route.Areas.end(),
+        "The creature is outside the actual task area");
+    if (route.Zone != Highmountain)
+    {
+        // The original Hafr Fjall spawns are slightly above the extracted surface.
+        float const floorTolerance = guid < route.First ? 0.35f : 0.22f;
+        Require(std::abs(map.GetHeight(placement->posX, placement->posY, placement->posZ + 0.25f, true, 4.f) -
+            placement->posZ) < floorTolerance, "The creature is off the verified local floor");
+    }
     auto* creature = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, route.Creature, guid));
     Require(creature && creature->GetCreatureTemplate()->GetRequiredLootSkill() == SKILL_MINING,
         "The mining creature is missing or uses another profession");
@@ -280,6 +302,24 @@ Creature& PlacedMiningCreature(Map& map, CreatureRoute const& route, uint32 guid
 void MoveTo(Map& map, LootPlayer& player, Creature const& creature)
 {
     map.PlayerRelocation(&player, creature.GetPositionX(), creature.GetPositionY(), creature.GetPositionZ(), creature.GetOrientation());
+    if (player.IsWithinLOSInMap(&creature))
+        return;
+
+    // On uneven ground a miner stands beside the hit sphere instead of inside it.
+    for (auto const& offset : std::array<std::pair<float, float>, 8>{{
+        {1.5f, 0.f}, {-1.5f, 0.f}, {0.f, 1.5f}, {0.f, -1.5f},
+        {2.4f, 1.2f}, {-2.4f, 1.2f}, {1.2f, -2.4f}, {1.2f, 2.4f}}})
+    {
+        float const x = creature.GetPositionX() + offset.first;
+        float const y = creature.GetPositionY() + offset.second;
+        float const z = map.GetHeight(x, y, creature.GetPositionZ() + 0.25f, true, 4.f);
+        if (std::abs(z - creature.GetPositionZ()) > 1.4f || map.IsInWater(x, y, z + 0.8f))
+            continue;
+        map.PlayerRelocation(&player, x, y, z, creature.GetOrientation());
+        if (player.IsWithinLOSInMap(&creature))
+            return;
+    }
+    Require(false, "No walkable mining position has line of sight to the creature");
 }
 
 void CheckLootTapBoundaries(CreatureRoute const& route)
@@ -294,8 +334,8 @@ void CheckLootTapBoundaries(CreatureRoute const& route)
     {
         PrepareVisitor(*player, RACE_HUMAN);
         player->SetLevel(110);
-        player->SetRewardedQuest(Unlock);
-        player->SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(Unlock), true);
+        player->SetRewardedQuest(route.UnlockQuest);
+        player->SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(route.UnlockQuest), true);
         player->SetSkill(SKILL_MINING, 1, 75, 800);
         player->GetPhaseMgr().NotifyStoresReloaded();
         player->RefreshWorldQuestAreaTasks();
@@ -324,8 +364,8 @@ void CheckCreatureRoute(CreatureRoute const& route, uint32 otherQuest, uint8 rac
     Require(!player.InSamePhase(&first), "The basilisk phase appeared before the quest");
     player.RefreshWorldQuestAreaTasks();
     Require(player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE, "The basilisk quest admitted a locked miner");
-    player.SetRewardedQuest(Unlock);
-    player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(Unlock), true);
+    player.SetRewardedQuest(route.UnlockQuest);
+    player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(route.UnlockQuest), true);
     player.RefreshWorldQuestAreaTasks();
     Require(player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE, "The basilisk quest ignored the mining threshold");
     player.SetSkill(SKILL_MINING, 1, 75, 800);
@@ -341,15 +381,23 @@ void CheckCreatureRoute(CreatureRoute const& route, uint32 otherQuest, uint8 rac
     Require(pet.GetCharmerOrOwnerPlayerOrPlayerItself() == &player && guardian.GetCharmerOrOwnerPlayerOrPlayerItself() == &player,
         "The mining fixtures must resolve to the actual controlled owner");
     std::array<Unit*, 3> killers{&pet, &guardian, &player};
-    player.SetSkill(SKILL_MINING, 1, 800, 800);
+    if (route.Zone == Highmountain)
+        player.SetSkill(SKILL_MINING, 1, 800, 800);
     unsigned collected = 0, mined = 0, corpseOre = 0;
+    std::vector<uint32> placements;
+    for (uint32 guid = route.First; guid <= route.Last; ++guid)
+        placements.push_back(guid);
+    if (route.Quest == 41506)
+        placements.insert(placements.end(), {293684, 293685, 293686, 293700});
     for (uint32 attempt = 0; attempt < 30 && !player.WorldQuestCompleted(route.Quest); ++attempt)
     {
-        auto& creature = PlacedMiningCreature(map, route, route.First + attempt % (route.Last - route.First + 1));
+        auto& creature = PlacedMiningCreature(map, route, placements[attempt % placements.size()]);
         MoveTo(map, player, creature);
+        player.RefreshWorldQuestAreaTasks();
         Require(player.InSamePhase(&creature), "The eligible miner cannot see the creature");
         if (!creature.IsAlive())
             creature.Respawn(true);
+        Require(creature.IsAlive(), "The corpse fixture did not respawn the source");
         Unit* killer = killers[attempt % killers.size()];
         killer->Relocate(player.GetPosition());
         killer->DealDamage(&creature, 1000000000, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
@@ -378,7 +426,12 @@ void CheckCreatureRoute(CreatureRoute const& route, uint32 otherQuest, uint8 rac
             break;
         if (creature.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE))
         {
-            Require(player.CastSpell(&creature, CorpseMining, false) == SPELL_CAST_OK, "The actual corpse-mining spell does not start");
+            auto const cast = player.CastSpell(&creature, CorpseMining, false);
+            if (cast != SPELL_CAST_OK)
+                std::cerr << "corpse mining quest=" << route.Quest << " guid=" << creature.GetGUID().GetCounter() <<
+                    " result=" << unsigned(cast) << " corpseLooted=" << creature.loot.isLooted() <<
+                    " distance=" << player.GetDistance(&creature) << " mining=" << player.GetSkillValue(SKILL_MINING) << '\n';
+            Require(cast == SPELL_CAST_OK, "The actual corpse-mining spell does not start");
             Advance(player, 4000);
             Require(player.GetLootGUID() == creature.GetGUID() && !creature.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE),
                 "Corpse mining did not open the native loot or consumed the action twice");
@@ -390,6 +443,10 @@ void CheckCreatureRoute(CreatureRoute const& route, uint32 otherQuest, uint8 rac
             Require(player.GetItemCount(route.Item) == collected, "The native loot packets did not account for the carried objective ore");
     }
     Advance(player, 400);
+    if (!player.WorldQuestCompleted(route.Quest) || player.HasItemCount(route.Item))
+        std::cerr << "quest=" << route.Quest << " corpse=" << corpseOre << " mined=" << mined << " total=" << collected <<
+            " complete=" << player.WorldQuestCompleted(route.Quest) << " items=" << player.GetItemCount(route.Item) <<
+            " phase=" << player.HasPhaseId(route.Phase) << '\n';
     Require(corpseOre && mined && collected >= route.Amount && player.WorldQuestCompleted(route.Quest) &&
         (!otherQuest || !player.WorldQuestCompleted(otherQuest)) && !player.CanRewardWorldQuest(sQuestDataStore->GetQuestTemplate(route.Quest)) &&
         !player.HasPhaseId(route.Phase) && !player.HasItemCount(route.Item), "Native loot did not finish and clean up its own task once");
@@ -507,9 +564,10 @@ void CheckMiningCreatures()
     bool const tapBaseline = sConfigMgr->GetBoolDefault("LegionMining.TapBaseline", false);
     bool const rumblers = sConfigMgr->GetBoolDefault("LegionMining.Rumblers", false);
     bool const leyworms = sConfigMgr->GetBoolDefault("LegionMining.Leyworms", false);
+    bool const regional = sConfigMgr->GetBoolDefault("LegionMining.RegionalBasilisks", false);
     bool const shards = sConfigMgr->GetBoolDefault("LegionMining.Shards", false);
     bool const shardBaseline = sConfigMgr->GetBoolDefault("LegionMining.ShardBaseline", false);
-    if (shards)
+    if (shards || regional)
     {
         sSpellMgr->LoadSpellBonusess();
         sSpellMgr->LoadSpellProcEvents();
@@ -521,8 +579,9 @@ void CheckMiningCreatures()
         AddSC_highmountain_rumbler();
         sScriptMgr->SwapScriptContext(true);
     }
-    std::span<CreatureRoute const> routes = rumblers ? std::span<CreatureRoute const>(Rumblers) : std::span<CreatureRoute const>(Basilisks);
-    LoadMiningCreatures(baseline, rumblers, leyworms, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
+    std::span<CreatureRoute const> routes = regional ? std::span<CreatureRoute const>(RegionalBasilisks) :
+        rumblers ? std::span<CreatureRoute const>(Rumblers) : std::span<CreatureRoute const>(Basilisks);
+    LoadMiningCreatures(baseline, rumblers, leyworms, regional, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
     if (leyworms)
     {
         CheckLeyworms(baseline);
@@ -533,11 +592,12 @@ void CheckMiningCreatures()
         auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
         auto const* task = sQuestV2CliTaskStore.LookupEntry(route.Quest);
         auto const* condition = task ? sPlayerConditionStore.LookupEntry(task->ConditionID) : nullptr;
-        Require(quest && quest->GetObjectives().size() == 1 && condition && condition->PrevQuestID[0] == Unlock &&
+        Require(quest && quest->GetObjectives().size() == 1 && condition && condition->PrevQuestID[0] == route.UnlockQuest &&
             task->FiltMinSkillID == SKILL_MINING && task->FiltMinSkillValue == 75, "The native mining quest changed");
         auto const& objective = quest->GetObjectives().front();
         auto const* rotation = (sQuestDataStore->*Access(MiningUpdateTag{}))(route.Quest, quest->QuestInfoID, route.Variable);
-        auto count = WorldDatabase.PQuery("SELECT COUNT(*) FROM creature WHERE map=1220 AND id=%u AND areaId=%u", route.Creature, route.Area);
+        auto count = WorldDatabase.PQuery("SELECT COUNT(*) FROM creature WHERE map=1220 AND id=%u AND zoneId=%u AND PhaseId='%u'",
+            route.Creature, route.Zone, route.Phase);
         Require(bool(count), "Cannot read the count of wild mining creatures");
         if (baseline)
         {
@@ -546,9 +606,15 @@ void CheckMiningCreatures()
             std::cout << "EXPECTED COUNTERFACTUAL: unfinished mining world quest " << route.Quest << '\n';
             continue;
         }
-        Require(rotation && rotation->Timer == 43200 && rotation->AreaIDs == std::vector<uint32>{route.Area} &&
+        Require(rotation && rotation->Timer == 43200 && rotation->AreaIDs == route.Areas &&
             objective.ObjectID == int32(route.Item) && objective.Amount == int32(route.Amount) &&
             count->Fetch()[0].GetUInt64() == route.Last - route.First + 1, "The actual creature objective or placements did not load");
+        if (quest->AreaGroupID)
+        {
+            auto nativeAreas = sDB2Manager.GetAreasForGroup(quest->AreaGroupID);
+            std::sort(nativeAreas.begin(), nativeAreas.end());
+            Require(nativeAreas == route.Areas, "The native mining area group differs from the rotation");
+        }
         Require((sQuestDataStore->*Access(MiningGenerateTag{}))(rotation, rotation->worldQuest), "Mining rotation did not start");
     }
     if (baseline)
@@ -570,7 +636,9 @@ void CheckMiningCreatures()
     for (std::size_t i = 0; i < routes.size(); ++i)
         for (uint8 race : {RACE_HUMAN, RACE_ORC})
         {
-            CheckCreatureRoute(routes[i], rumblers ? 0 : routes[1 - i].Quest, race, tapBaseline);
+            uint32 const otherQuest = regional ? (routes[i].Zone == Azsuna ? 41502 : 41498) :
+                rumblers ? 0 : routes[1 - i].Quest;
+            CheckCreatureRoute(routes[i], otherQuest, race, tapBaseline);
             if (tapBaseline)
                 return;
         }
