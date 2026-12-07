@@ -48,6 +48,7 @@
 #include "MardumInvasionBanner.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
+#include "NazgrimFirstborn.h"
 #include "ObjectMgr.h"
 #include "ObjectVisitors.hpp"
 #include "OutdoorPvPMgr.h"
@@ -2388,6 +2389,16 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    if (GetEntry() == NazgrimFirstborn::Gate && GetMapId() == NazgrimFirstborn::MapId &&
+        GetSpellId() == NazgrimFirstborn::GateSpell && HasQuestObjectScope())
+    {
+        Player* player = user->ToPlayer();
+        if (!NazgrimFirstborn::CanReturn(player) || player->GetGUID() != GetOwnerGUID() ||
+            IsQuestObjectExpired() || !isSpawned() || getLootState() != GO_READY ||
+            !IsWithinDistInMap(player, GetInteractionDistance()) || !IsWithinLOSInMap(player))
+            return;
+    }
+
     bool const vaultResearch = (GetEntry() == 243948 || GetEntry() == 243950) &&
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 191346;
     bool const coveWeaponRack = (GetEntry() == 241909 || GetEntry() == 245862) &&

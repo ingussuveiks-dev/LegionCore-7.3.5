@@ -57,6 +57,7 @@
 #include "Log.h"
 #include "MapManager.h"
 #include "MarleyFlight.h"
+#include "NazgrimFirstborn.h"
 #include "PirateAccuracy.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
@@ -8264,6 +8265,15 @@ void Spell::EffectTransmitted(SpellEffIndex effIndex)
 
     uint32 objEntry = m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue;
 
+    Player* nazgrimGateOwner = nullptr;
+    if (m_spellInfo->Id == NazgrimFirstborn::GateSpell && m_caster->GetMapId() == NazgrimFirstborn::MapId &&
+        m_caster->GetEntry() == NazgrimFirstborn::Nazgrim)
+    {
+        nazgrimGateOwner = NazgrimFirstborn::GetGateOwner(m_caster);
+        if (objEntry != NazgrimFirstborn::Gate || !nazgrimGateOwner || nazgrimGateOwner->GetGameObject(NazgrimFirstborn::GateSpell))
+            return;
+    }
+
     GameObject* disarmedMine = nullptr;
     Player* mineUser = nullptr;
     if (m_spellInfo->Id == BarrierToEntry::Arm)
@@ -8338,6 +8348,18 @@ void Spell::EffectTransmitted(SpellEffIndex effIndex)
     pGameObj->SetTratsport(m_caster->GetTransport());
     int32 duration = m_spellInfo->GetDuration(m_diffMode);
 
+    if (nazgrimGateOwner)
+    {
+        pGameObj->SetPhaseId(nazgrimGateOwner->GetPhases(), false);
+        nazgrimGateOwner->BindQuestObject(NazgrimFirstborn::Quest, pGameObj);
+        if (!pGameObj->EnableQuestScopedCollision())
+        {
+            pGameObj->CleanupsBeforeDelete();
+            delete pGameObj;
+            return;
+        }
+    }
+
     switch (goinfo->type)
     {
         case GAMEOBJECT_TYPE_FISHINGNODE:
@@ -8411,10 +8433,19 @@ void Spell::EffectTransmitted(SpellEffIndex effIndex)
         ExecuteLogEffectSummonObject(effIndex, pGameObj);
 
     TC_LOG_DEBUG("spells", "AddObject at SpellEfects.cpp EffectTransmitted");
-    m_caster->AddGameObject(pGameObj);
+    Unit* objectOwner = nazgrimGateOwner ? nazgrimGateOwner : m_caster;
+    objectOwner->AddGameObject(pGameObj);
     //m_ObjToDel.push_back(pGameObj);
 
     bool const added = cMap->AddToMap(pGameObj);
+    if (nazgrimGateOwner && !added)
+    {
+        objectOwner->RemoveGameObject(pGameObj, false);
+        pGameObj->CleanupsBeforeDelete();
+        delete pGameObj;
+        TC_LOG_ERROR("spells", "The Firstborn Rises: failed to publish Nazgrim's Death Gate");
+        return;
+    }
     if (disarmedMine)
     {
         if (!added)

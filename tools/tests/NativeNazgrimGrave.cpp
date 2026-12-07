@@ -4,11 +4,14 @@
 #include "EventObjectData.h"
 #include "Conversation.h"
 #include "ConversationData.h"
+#include "GameObjectPackets.h"
+#include "ScriptsData.h"
 #include "SmartAI.h"
 #include "SmartScriptMgr.h"
 #include "Vehicle.h"
 
 void AddSC_SmartScripts();
+void AddSC_deathknight_spell_scripts();
 
 namespace
 {
@@ -22,6 +25,58 @@ void Accept(Player& player)
 {
     player.SetQuestStatus(FirstbornRises, QUEST_STATUS_INCOMPLETE);
     player.SetQuestSlot(0, FirstbornRises);
+}
+
+void UseGate(Player& player, GameObject const& gate)
+{
+    WorldPackets::GameObject::GameObjectUse packet{WorldPacket(CMSG_GAME_OBJ_USE)};
+    packet.Guid = gate.GetGUID();
+    Player::ScopedTeleportDelay delay(player);
+    player.GetSession()->HandleGameObjectUse(packet);
+    player.Unit::Update(100);
+}
+
+void CheckGate(NativePlayer& player, Map& map, GameObject& gate)
+{
+    Require(gate.GetEntry() == 252392 && gate.GetOwnerGUID() == player.GetGUID() && gate.HasQuestObjectScope(),
+        "Nazgrim's actual portal did not publish for the raiser");
+    gate.Update(5000);
+    Require(gate.getLootState() == GO_READY, "The native spellcaster object did not reach its ready state");
+    auto const origin = player.GetPosition();
+    auto const gatePosition = gate.GetPosition();
+    player.SetRewardedQuest(40715);
+    map.PlayerRelocation(&player, gatePosition.GetPositionX() + 16.0f, gatePosition.GetPositionY(),
+        gatePosition.GetPositionZ(), gatePosition.GetOrientation());
+    UseGate(player, gate);
+    Require(!gate.GetUseCount() && !player.HasPendingTeleport(), "The portal accepted an out-of-range owner");
+
+    WorldSession visitorSession(0, "Nazgrim visitor", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    NativePlayer visitor(&visitorSession, map, 102, gatePosition);
+    visitor.SetPhaseId({7121}, false);
+    visitor.SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_DEATH_KNIGHT);
+    visitor.SetRewardedQuest(40715);
+    Accept(visitor);
+    visitor.KilledMonsterCredit(Credit);
+    Require(visitor.GetQuestStatus(FirstbornRises) == QUEST_STATUS_COMPLETE, "The visitor does not meet the return criteria");
+    Require(!visitor.canSeeOrDetect(&gate) && !gate.CanCollideWith(&visitor) && gate.CanCollideWith(&player),
+        "The private gate affected a foreign Death Knight");
+    UseGate(visitor, gate);
+    Require(!gate.GetUseCount() && !visitor.HasPendingTeleport(), "A different player used the personal gate");
+    visitorSession.SetPlayer(nullptr);
+
+    map.PlayerRelocation(&player, gatePosition.GetPositionX(), gatePosition.GetPositionY(),
+        gatePosition.GetPositionZ(), gatePosition.GetOrientation());
+    player.SetPhaseId({1}, false);
+    UseGate(player, gate);
+    Require(!gate.GetUseCount() && !player.HasPendingTeleport(), "The gate accepted its owner from a different phase");
+    player.SetPhaseId({7121}, false);
+    UseGate(player, gate);
+    Require(gate.GetUseCount() == 1 && player.HasPendingTeleport() && player.GetTeleportDest().GetMapId() == 1220 &&
+        player.GetTeleportDest().GetExactDist(-1444.03f, 1158.03f, 275.26f) < 0.1f &&
+        player.GetQuestObjectiveData(FirstbornRises, Credit) == 1,
+        "The native gate packet did not request the Acherus transfer or changed the objective");
+    std::cout << "PASS personal Death Gate requests Acherus and rejects incorrect phase, distance and user\n";
+    map.PlayerRelocation(&player, origin.GetPositionX(), origin.GetPositionY(), origin.GetPositionZ(), origin.GetOrientation());
 }
 
 void CheckGrave(uint8 race, bool baseline)
@@ -134,16 +189,39 @@ void CheckGrave(uint8 race, bool baseline)
     {
         Require(finale->GetDuration() == int32(FinaleEnd + 5000) && finale->GetLine(4)->textId == 35562,
             "The published conversation did not keep its original final cue and full voice budget");
-        advanceActors(41000);
+        advanceActors(25000);
+        Require(!player.GetGameObject(220016), "The gate opened before Nazgrim's line");
+        advanceActors(3000);
+        bool const gateBaseline = std::getenv("NAZGRIM_GATE_BASELINE") != nullptr;
+        Require(gateBaseline || nazgrim->HasUnitState(UNIT_STATE_CASTING), "The seated Nazgrim did not start the ordinary Death Gate cast");
+        advanceActors(13000);
         auto* const present = map.GetCreature(vehicleGuid);
         Require(present && present->IsVisible() && present->GetVehicleKit()->GetPassenger(0) == nazgrim,
             "The actual Nazgrim disappeared while the final line was playing");
+        auto* const gate = player.GetGameObject(220016);
+        if (gateBaseline)
+        {
+            Require(!gate, "The original finale unexpectedly published a gate");
+            std::cout << "EXPECTED COUNTERFACTUAL Nazgrim finishes without a gate, race " << unsigned(race) << '\n';
+        }
+        else
+        {
+            Require(gate, "Nazgrim's authored spell failed to publish the return gate");
+            CheckGate(player, map, *gate);
+        }
         advanceActors(12500);
         Require(!map.GetCreature(vehicleGuid) && !map.GetCreature(nazgrimGuid), "The finale retained the vehicle or its passenger after playback");
     }
     grave->Update(10);
     Require(!player.HasAura(Button) && !grave->ActivatedForPlayer(&player), "Finishing the objective retained the action");
     player.RemoveActiveQuest(FirstbornRises);
+    if (auto* const gate = player.GetGameObject(220016))
+    {
+        Require(gate->IsQuestObjectExpired(), "Abandoning left the personal gate usable");
+        gate->Update(50);
+        map.RemoveAllObjectsInRemoveList();
+        Require(!player.GetGameObject(220016), "The canceled gate did not clean up");
+    }
     session.SetPlayer(nullptr);
     std::cout << "PASS grave admission, dismount, leave/reenter, abandonment recovery and native raise, race " << unsigned(race) << '\n';
 }
@@ -162,7 +240,7 @@ int main(int argc, char** argv)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE eventobject AS SELECT * FROM legion_world.eventobject WHERE guid=400344");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE eventobject_template AS SELECT * FROM legion_world.eventobject_template WHERE entry=186");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE "
-            "(entryorguid=186 AND source_type=13) OR (entryorguid IN (107554,107597) AND source_type=0)");
+            "(entryorguid=186 AND source_type=13) OR (entryorguid IN (107554,107597,107602) AND source_type=0)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
             "WHERE SourceTypeOrReferenceId=22 AND SourceEntry=186");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=11657444");
@@ -171,10 +249,14 @@ int main(int argc, char** argv)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_data AS SELECT * FROM legion_world.conversation_data WHERE entry IN (2314,2315)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=107597");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura=107597");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN (52751,53822,187753)");
         WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
         AddSC_SmartScripts();
+        AddSC_deathknight_spell_scripts();
         sScriptMgr->SwapScriptContext(true);
+        sScriptDataStore->LoadSpellScriptNames();
+        sScriptDataStore->ValidateSpellScripts();
         sEventObjectDataStore->LoadEventObjectTemplates();
         sEventObjectDataStore->LoadEventObjects();
         sSmartScriptMgr->LoadSmartAIFromDB();

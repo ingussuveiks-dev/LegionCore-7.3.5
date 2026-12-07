@@ -43,6 +43,7 @@
 #include "MovementCollision.h"
 #include "NetherwingFeeding.h"
 #include "ObjectAccessor.h"
+#include "NazgrimFirstborn.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "PathGenerator.h"
@@ -7642,7 +7643,11 @@ SpellCastResult Spell::CheckCast(bool strict)
 
 
     Vehicle* vehicle = m_caster->GetVehicle();
-    if (vehicle && !(_triggeredCastFlags & TRIGGERED_IGNORE_CASTER_MOUNTED_OR_ON_VEHICLE) && m_caster->GetVehicleBase() && m_caster->GetVehicleBase()->CanVehicleAI())
+    // The Durotar passenger is seated for the resurrection animation and still casts its authored gate.
+    bool const nazgrimStoryCast = m_spellInfo->Id == NazgrimFirstborn::GateSpell && m_caster->GetMapId() == NazgrimFirstborn::MapId &&
+        m_caster->GetEntry() == NazgrimFirstborn::Nazgrim && NazgrimFirstborn::GetGateOwner(m_caster);
+    if (vehicle && !nazgrimStoryCast && !(_triggeredCastFlags & TRIGGERED_IGNORE_CASTER_MOUNTED_OR_ON_VEHICLE) &&
+        m_caster->GetVehicleBase() && m_caster->GetVehicleBase()->CanVehicleAI())
     {
         uint16 checkMask = 0;
         for (uint8 effIndex = EFFECT_0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
