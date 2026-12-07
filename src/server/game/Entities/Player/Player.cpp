@@ -22017,7 +22017,7 @@ void Player::KilledMonster(CreatureTemplate const* cInfo, ObjectGuid guid, uint3
 
     for (uint8 i = 0; i < MAX_KILL_CREDIT; ++i)
         if (cInfo->KillCredit[i])
-            KilledMonsterCredit(cInfo->KillCredit[i]);
+            KilledMonsterCredit(cInfo->KillCredit[i], ObjectGuid::Empty, 0, cInfo->Entry);
 }
 
 namespace SkyholdArtifactReturn
@@ -22082,6 +22082,11 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid /*= ObjectGuid::E
 }
 
 void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSpellId)
+{
+    KilledMonsterCredit(entry, guid, killingSpellId, 0);
+}
+
+void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSpellId, uint32 aliasSource)
 {
     if (entry == MainHandGlaive.Credit || entry == OffHandGlaive.Credit)
     {
@@ -22374,6 +22379,15 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
 
                     if (reqkill == real_entry)
                     {
+                        // Tanaan's general kill objectives cover actors without their own weighted objective.
+                        if (aliasSource && GetMapId() == TanaanPlanningMap::MapId &&
+                            TanaanPlanningMap::ForTask(questid) && TanaanPlanningMap::IsWeightedKill(obj) &&
+                            std::any_of(qInfo->GetObjectives().begin(), qInfo->GetObjectives().end(), [aliasSource](QuestObjective const& direct)
+                            {
+                                return direct.ObjectID == int32(aliasSource) && TanaanPlanningMap::IsWeightedKill(direct);
+                            }))
+                            continue;
+
                         uint32 reqKillCount = obj.Amount;
                         uint16 curKillCount = GetQuestObjectiveData(qInfo, obj.StorageIndex);
                         if (curKillCount < reqKillCount)

@@ -11,6 +11,7 @@ for caller, target in (
     ("?Select@go_tanaan_planning_map@", "?AddQuestAndCheckCompletion@Player@@"),
     ("?EffectQuestComplete@Spell@@", "?SetDailyQuestStatus@Player@@"),
     ("?OnQuestReward@tanaan_assault_daily@", "?KilledMonsterCredit@Player@@QEAAXIVObjectGuid@@I@Z"),
+    ("?KilledMonster@Player@@QEAAXPEBUCreatureTemplate@@VObjectGuid@@I@Z", "?KilledMonsterCredit@Player@@AEAAXIVObjectGuid@@II@Z"),
     ("?RewardQuest@Player@@QEAAXPEBVQuest@@IPEAVObject@@_N@Z", "?_SaveDailyQuestStatus@Player@@"),
 ):
     assert symbol(target) in calls(caller), f"Missing linked call {caller} -> {target}"

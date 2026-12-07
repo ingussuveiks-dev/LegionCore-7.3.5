@@ -37,4 +37,24 @@ Izvēlētajā apgabalā pabeigta progresa josla dod 98104 tikai atbilstošajam a
 - Darba MySQL abas migrācijas reģistrēja kā `RELEASED`. Migrācijas 12 SHA-1 ir `227BA1027CF4AD6DBD6BD8B6DC08A6FFECB5C9B9`, migrācijas 13 SHA-1 ir `76C2AD0A8EB31A87734DCA8B7B9923E9A9868543`. Gala saišu kartē apstiprināti `Player`, `SpellEffects` un `zone_tanaan_jungle` objektfaili. PE pārbaudītas izvēlnes, pieņemšanas, ieskaites un dienas uzskaites izsaukumu saites. Darba `worldserver.exe` SHA-256 ir `73691606EE5746FACC8FF37C61D69A13C3492DFC41A5DAD17FDD246948AF4DAC`.
 - Darba serveris ar PID 29244 sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, kļūdām, brīdinājumiem vai `DBErrors.log` ierakstiem. Esošajā jauktajā 6 256 baitu žurnālā saglabāta arī pirmās palaišanas atrisinātā rinda. Faili ar pārbaudītām kontrolsummām glabājas `build-extractors/bin/Release/fixed/2026-12-07-tanaan-planning-map/` ar manifesta SHA-256 `F7AE67C7721DA8D7F4126CBB3969F7A4A4831E14693230141517FE0178FD2548`. Dzēsti 13 pagaidu būves faili, atbrīvojot 1 502 270 419 baitus. Saglabāta iepriekšējā izpildfaila, saišu kartes un abu bibliotēku kopija atcelšanai.
 
-Klientā vēl jāpārbauda izvēlnes izskats, progresa joslas parādīšanās un dabiskā pārvietošanās. Pilns servera kaujas un atlīdzības ceļš pārbaudīts Sha’naar naftas maršrutam. Pārējiem sešiem naftas maršrutiem pārbaudīta izvēle, frakcijas kvests un izsekošanas burvestība.
+## Visu 14 naftas maršrutu pārbaude
+
+Pārbaudē no nulles atklājās, ka viena Ironhold pretinieka nāve aizpilda gan konkrētā pretinieka, gan kopīgo 90047 mērķi. Sākotnējā būve abas frakcijas aizveda līdz 100 % pēc 50 parastu Grom’kar pretinieku nogalināšanas. Saglabātās mērķu rindas pārklājas arī Zeth’Gol un Kra’nak. Labojums konkrētajā Tanaan progresa joslā izmanto paša aktiera vērtību, ja tāda ir. Kopīgais mērķis aizvien ieskaita aktierus bez sava mērķa. Atsevišķā 96066 ikdienas kvesta ieskaite tiek apstrādāta savā uzdevumā. [Ironhold sākotnējo mērķu svaru apraksts](https://www.wowhead.com/de/guide/quests/completing-6-2-tanaan-assault-dailies-and-bonus-objectives)
+
+| Apgabals | Alliance nāves no nulles | Horde nāves no nulles | Nafta | Apexis |
+| --- | ---: | ---: | ---: | ---: |
+| Ironhold Harbor | 100 | 100 | 600 | 2000 |
+| Ruins of Kra’nak | 19 | 19 | 600 | 2000 |
+| Temple of Sha’naar | 65 | 65 | 600 | 2000 |
+| Zeth’Gol | 73 | 73 | 600 | 2000 |
+| Iron Front | 49 | 48 | 600 | 2000 |
+| Fel Forge | 70 | 70 | 600 | 2000 |
+| Throne of Kil’jaeden | 55 | 55 | 750 | 2500 |
+
+`-TanaanPlanningMap` pieņēma katru kvestu pie īstās kartes, aizpildīja progresa joslu bez iepriekš iestatītas ieskaites un vienreiz saņēma abu valūtu atlīdzību pie īstā aktiera. Pārbaude analizēja katras nāves vērtību, izmantojot spēlētāja un mājdzīvnieka pēdējo sitienu. Pēc pirmā sitiena katrā maršrutā spēlētājs atstāja apgabalu, simulēja ikdienas atiestati un atgriezās ar saglabātu progresu. Abām frakcijām pārbaudīta arī tiesīga grupas biedra ieskaite pēc tam, kad līķis izņemts no kartes, tieši viens kopīgais punkts par War Rylak un atsevišķā 96066 mērķa saglabāšana. Skaitļi tabulā attiecas uz pārbaudītajām aktieru secībām.
+
+Vecākais `Test-DelayedKillCredit.ps1` apstājās avota salīdzinājumā, jo tā etalons ir vecāks par pašreizējo `KillRewarder.cpp`. Atliktā ieskaite pārbaudīta pilnajā servera regresijā ar faktisku līķa izņemšanu. Klientā vēl jāpārbauda izvēlņu un progresa joslu attēlojums, faktiskā pārvietošanās un papildu bezkaujas mijiedarbības.
+
+Gala PE pārbaudīta faktiskā `Player.obj` saite un sākotnējā aktiera nodošana ieskaites apstrādei. Darba `worldserver.exe` SHA-256 ir `4887BD9DFAFF70C09E7D05CCA76074AFE78170428E88A2E8D030DA3E27994F13`. Darba serveris ar PID 25136 sasniedza gatavību un pabeidza darbu ar kodu 0 bez jaunām avārijām, kļūdām, brīdinājumiem vai `DBErrors.log` ierakstiem. MySQL pārlasījumā migrācijas 12 un 13 joprojām ir `RELEASED`, un 38039 saglabā `Flags=5120` un `SpecialFlags=3`.
+
+Atjaunoti izolētās datubāzes sākotnējie ieraksti, un testa serveris noslēdzās ar kodu 0. Pārbaudītās diagnostikas kopijas glabājas `build-extractors/bin/Release/fixed/2026-12-07-tanaan-assault-matrix/`. Arhīva manifesta SHA-256 ir `BA1F5D4910633D39BC898E49FCFF4EC5CC89A76A25A17475C51ED43BB22085C7`. Dzēsti 10 pagaidu būves faili, atbrīvojot 1 128 871 264 baitus. Paturēta iepriekšējā izpildfaila, saišu kartes un bibliotēkas kopija atcelšanai. Esošais jauktais 6 256 baitu `DBErrors.log` palika aktīvajā direktorijā.

@@ -3,6 +3,7 @@
 #include "MiscPackets.h"
 #include "QueryCallback.h"
 #include "TanaanPlanningMap.h"
+#include <cmath>
 #include <thread>
 
 void AddSC_wod_tanaan_jungle();
@@ -23,18 +24,68 @@ struct AssaultPet : LootPet
     AssaultPet(LootPlayer& owner, Map& map) : LootPet(owner, map) { m_ControlledByPlayer = true; }
 };
 
+struct AssaultGroup : Group
+{
+    AssaultGroup(LootPlayer& leader, LootPlayer& partner) : Members{&leader, &partner}
+    {
+        for (auto player : Members)
+        {
+            MemberSlot slot;
+            slot.Guid = player->GetGUID();
+            slot.Class = player->getClass();
+            const_cast<MemberSlotList&>(GetMemberSlots()).push_back(slot);
+            player->SetGroup(this, 0);
+        }
+    }
+
+    ~AssaultGroup()
+    {
+        for (auto player : Members)
+            player->SetGroup(nullptr);
+    }
+
+    std::array<LootPlayer*, 2> Members;
+};
+
 constexpr uint64 AllianceOilReceiver = 299518, HordeOilReceiver = 299610;
 constexpr uint64 AllianceFollowup = 299512, HordeFollowup = 299612;
 constexpr uint64 TempleWolf = 298720, KraNakArakkoa = 297774, ThroneFiend = 299928;
+constexpr uint64 WarRylak = 297200, Warsmith = 297212;
 constexpr uint32 NavalManifest = 128429;
+
+struct CombatPlacements
+{
+    char const* Areas;
+    char const* Creatures;
+};
+
+// Original outdoor positions and ordinary combat targets for the seven chapters.
+constexpr std::array<CombatPlacements, Assaults.size()> ChapterCombats{{
+    {"7515",      "89777,89810,89857,89935,89936,90136"},
+    {"7524,7525", "90620,90265,89686,89683,91052,90950"},
+    {"7526,7719", "92546,90425,90286,90517,90295"},
+    {"7539,7654", "89706,89699,89703,92706,89705,91301,90884,90885,90887,90888,93028"},
+    {"7527",      "90585,91251,90482,92873,90497,90510,91243,91232,93057"},
+    {"7615,7719", "91760,91721,90066,89754,91764,91727,92647,91695"},
+    {"7538,7719", "92031,92026,92396,92028,92051,92082,92083,92398"}
+}};
+
+std::string ChapterFilter(CombatPlacements const& actors)
+{
+    return std::string("(areaId IN (") + actors.Areas + ") AND id IN (" + actors.Creatures + "))";
+}
 
 void LoadPlanningMap()
 {
     LoadBarrensQuests(
 #include "NativeTanaanPlanningMap.inc"
-        , 90);
+        , 92);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(299518,299610,299512,299612,298720,297774,299928) OR (map=1464 AND id=89857 AND guid BETWEEN 297257 AND 297362)");
+    std::string population = "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature "
+        "WHERE map=1464 AND (guid IN(299518,299610,299512,299612,298720,297774,299928,297200,297212)";
+    for (auto const& actors : ChapterCombats)
+        population += " OR " + ChapterFilter(actors);
+    WorldDatabase.DirectExecute((population + ')').c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(116798,116812)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(239902,241725)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE id IN(90974,96014)");
@@ -60,8 +111,9 @@ void LoadPlanningMap()
     sQuestDataStore->LoadCreatureInvolvedRelations();
 
     auto& loot = LootTemplates_Creature.*Access(LootTableNameTag{});
-    loot += " WHERE Entry IN(90517,90620,92082,89857)";
+    loot += " WHERE Entry IN (SELECT lootid FROM creature_template WHERE entry IN (SELECT DISTINCT id FROM creature))";
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "The original bonus actors did not load corpse loot");
+    (LootTemplates_Reference.*Access(LoadLootTableTag{}))();
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{MapId,{}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{MapId,{}}});
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
@@ -166,7 +218,7 @@ void FinishArea(LootPlayer& player, Creature& enemy, uint32 task, uint32 objecti
 
 void GatherManifests(LootPlayer& player, Map& map, uint32 quest)
 {
-    auto rows = WorldDatabase.Query("SELECT guid FROM creature WHERE map=1464 AND id=89857 ORDER BY guid");
+    auto rows = WorldDatabase.Query("SELECT guid FROM creature WHERE map=1464 AND id=89857 AND guid BETWEEN 297257 AND 297362 ORDER BY guid");
     Require(rows && rows->GetRowCount() == 15 && player.HasQuestForItem(NavalManifest),
         "The gathering quest did not activate its original loot");
     sWorld->setRate(RATE_DROP_ITEM_NORMAL, 2.0f);
@@ -372,10 +424,185 @@ void CheckEveryChoice(std::size_t faction)
     std::cout << "PASS faction " << faction << " each response in all four rotated menus, opposing board rejected\n";
 }
 
+void CheckChapterCombat(std::size_t index, std::size_t faction, bool aliasBaseline = false)
+{
+    auto const& site = Assaults[index];
+    auto const position = std::find_if(Choices.begin(), Choices.end(), [index](DailyChoice const& choice)
+    {
+        return choice.Sites[0] == index || choice.Sites[1] == index;
+    });
+    Require(position != Choices.end(), "The chapter has no daily choice");
+    sWorld->*Access(TanaanResetTag{}) = time_t(position - Choices.begin()) * DAY;
+    auto const visitor = uint32(2777200 + faction * Assaults.size() + index);
+    Map map(MapId, uint32(561 + faction * Assaults.size() + index), 0, DIFFICULTY_NONE);
+    auto& board = Board(map, faction);
+    auto& receiver = TanaanActor(map, faction ? HordeOilReceiver : AllianceOilReceiver);
+    auto session = new WorldSession(visitor, "Tanaan chapter combat visitor", {}, SEC_PLAYER,
+        6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    session->SetMap(&map);
+    LootPlayer player(session, map, visitor, board.GetPosition());
+    PrepareVisitor(player, faction ? RACE_ORC : RACE_HUMAN);
+    player.SetLevel(100);
+    const_cast<RewardedQuestSet&>(player.getRewardedQuests()).insert(Introduction[faction]);
+    Walk(player, board.GetPosition());
+    Open(player, board);
+    Select(player, *position, position->Sites[0] == index ? 0 : 1);
+
+    uint32 const oil = site.Oil[faction];
+    uint32 const chapter = site.Chapter[faction];
+    Require(player.IsActiveQuest(oil) && !player.GetQuestObjectiveData(oil, OilCredit), "The selected oil quest did not start at zero");
+    Quest const* task = sQuestDataStore->GetQuestTemplate(chapter);
+    auto progress = [&]()
+    {
+        float percent = 0;
+        for (auto const& objective : task->GetObjectives())
+            if (objective.Flags & QUEST_OBJECTIVE_FLAG_PART_OF_PROGRESS_BAR)
+                percent += player.GetQuestObjectiveData(task, objective.StorageIndex) * objective.TaskStep;
+        return percent;
+    };
+
+    auto candidates = WorldDatabase.Query(("SELECT guid,areaId FROM creature WHERE " + ChapterFilter(ChapterCombats[index]) +
+        " ORDER BY guid").c_str());
+    Require(bool(candidates), "No original combat placements were loaded for the chapter");
+    auto areas = sDB2Manager.GetAreasForGroup(site.AreaGroup);
+    unsigned kills = 0;
+    do
+    {
+        auto fields = candidates->Fetch();
+        if (std::find(areas.begin(), areas.end(), fields[1].GetUInt32()) == areas.end())
+            continue;
+
+        auto& enemy = TanaanActor(map, fields[0].GetUInt64());
+        Walk(player, enemy.GetPosition());
+        Require(player.IsActiveQuest(chapter) && player.FindQuestSlot(chapter) < MAX_QUEST_LOG_SIZE,
+            "An original combat placement did not activate its chapter");
+        float const before = progress();
+        auto weight = [task](uint32 entry)
+        {
+            for (auto const& objective : task->GetObjectives())
+                if (objective.ObjectID == int32(entry) && objective.Type == QUEST_OBJECTIVE_MONSTER &&
+                    (objective.Flags & QUEST_OBJECTIVE_FLAG_PART_OF_PROGRESS_BAR))
+                    return objective.TaskStep;
+            return 0.0f;
+        };
+        float expected = weight(enemy.GetEntry());
+        if (!expected)
+            for (uint32 alias : enemy.GetCreatureTemplate()->KillCredit)
+                expected += weight(alias);
+        Require(expected > 0.0f, "The combat actor lacked an original chapter objective");
+        if ((kills + faction) % 2)
+        {
+            AssaultPet pet(player, map);
+            pet.setFaction(player.getFaction());
+            pet.DealDamage(&enemy, std::max(enemy.GetHealth(), enemy.GetHealth(&pet)));
+        }
+        else
+            player.DealDamage(&enemy, std::max(enemy.GetHealth(), enemy.GetHealth(&player)));
+        Advance(player, 200);
+        ++kills;
+        Require(!enemy.IsAlive(), "The native fight did not finish in one hit");
+        if (aliasBaseline)
+        {
+            Require(index == 0 && kills == 1 && expected == 1.0f && progress() - before == 2.0f,
+                "The prior build did not reproduce doubled Ironhold progress");
+            std::cout << "EXPECTED COUNTERFACTUAL: oil " << oil << " gained 2 percent for a 1-percent actor\n";
+            return;
+        }
+        if (player.IsQuestDailyRewarded(chapter))
+        {
+            Require(before + expected >= 100.0f, "Duplicated credit finished the chapter early");
+            break;
+        }
+
+        Require(player.GetQuestStatus(oil) == QUEST_STATUS_INCOMPLETE && std::abs(progress() - before - expected) < 0.001f,
+            "An original kill did not grant exactly its own weight or the fallback weight");
+        if (kills == 1)
+        {
+            float const credit = progress();
+            Walk(player, board.GetPosition());
+            Require(player.FindQuestSlot(chapter) >= MAX_QUEST_LOG_SIZE, "The out-of-area progress bar remained in the log");
+            player.DailyReset();
+            sWorld->*Access(TanaanResetTag{}) += DAY;
+            Walk(player, enemy.GetPosition());
+            Require(player.FindQuestSlot(chapter) < MAX_QUEST_LOG_SIZE && progress() == credit,
+                "A selected oil quest lost its chapter progress after leaving the area and crossing a reset");
+        }
+    } while (candidates->NextRow());
+
+    Require(player.IsQuestDailyRewarded(chapter) && player.GetQuestStatus(oil) == QUEST_STATUS_COMPLETE &&
+        player.GetQuestObjectiveData(oil, OilCredit) == 1, "Filling the original bar from zero did not unlock the oil turn-in");
+    Require(!player.GetCurrency(1101) && !player.GetCurrency(823), "The chapter paid the quest reward before turn-in");
+    Walk(player, receiver.GetPosition());
+    Reward(player, receiver, oil);
+    Reward(player, receiver, oil);
+    uint32 const expectedOil = index == 6 ? 750 : 600;
+    uint32 const expectedApexis = index == 6 ? 2500 : 2000;
+    Require(player.IsQuestDailyRewarded(oil) && player.GetCurrency(1101) == expectedOil && player.GetCurrency(823) == expectedApexis,
+        "The original faction receiver did not pay the right oil and Apexis rewards exactly once");
+    std::cout << "PASS oil " << oil << " chapter " << chapter << ' ' << kills << " native kills from zero, "
+        << expectedOil << " oil and " << expectedApexis << " Apexis\n";
+}
+
+void CheckSharedIronholdKills(std::size_t faction)
+{
+    Map map(MapId, uint32(580 + faction), 0, DIFFICULTY_NONE);
+    auto& board = Board(map, faction);
+    auto& direct = TanaanActor(map, Warsmith);
+    auto& fallback = TanaanActor(map, WarRylak);
+    LootPlayer leader(KeepSession(map, "Ironhold group leader"), map, 2777230 + faction, board.GetPosition());
+    LootPlayer partner(KeepSession(map, "Ironhold group partner"), map, 2777240 + faction, board.GetPosition());
+    uint32 const chapter = Assaults[0].Chapter[faction];
+    uint32 const killDaily = faction ? 39532 : 39586;
+    sWorld->*Access(TanaanResetTag{}) = 0;
+    AssaultGroup group(leader, partner);
+    for (auto player : group.Members)
+    {
+        PrepareVisitor(*player, faction ? RACE_ORC : RACE_HUMAN);
+        player->SetLevel(100);
+        const_cast<RewardedQuestSet&>(player->getRewardedQuests()).insert(Introduction[faction]);
+        Walk(*player, board.GetPosition());
+        Open(*player, board);
+        Select(*player, Choices[0], 0);
+        player->AddQuest(sQuestDataStore->GetQuestTemplate(killDaily), nullptr);
+        Walk(*player, direct.GetPosition());
+        Require(player->IsActiveQuest(chapter), "The group member did not have the selected Ironhold chapter");
+    }
+
+    AssaultPet pet(leader, map);
+    pet.setFaction(leader.getFaction());
+    pet.DealDamage(&direct, std::max(direct.GetHealth(), direct.GetHealth(&pet)));
+    auto const corpse = direct.GetGUID();
+    Require(!direct.IsAlive(), "The grouped pet did not kill the original Warsmith");
+    map.RemoveFromMap(&direct, true);
+    Require(!map.GetCreature(corpse), "The grouped Warsmith corpse remained reachable during delayed credit");
+    for (auto player : group.Members)
+    {
+        Advance(*player, 200);
+        Require(player->GetQuestObjectiveData(chapter, 89935) == 1 && !player->GetQuestObjectiveData(chapter, 90047) &&
+            player->GetQuestObjectiveData(killDaily, 96066) == 1, "A grouped pet kill doubled or lost a legitimate objective");
+        Walk(*player, fallback.GetPosition());
+    }
+
+    leader.DealDamage(&fallback, std::max(fallback.GetHealth(), fallback.GetHealth(&leader)));
+    for (auto player : group.Members)
+    {
+        Advance(*player, 200);
+        Require(player->GetQuestObjectiveData(chapter, 89935) == 1 && player->GetQuestObjectiveData(chapter, 90047) == 1 &&
+            player->GetQuestObjectiveData(killDaily, 96066) == 1, "The shared fallback kill lost credit or changed the separate daily");
+    }
+    std::cout << "PASS faction " << faction << " group pet credit after corpse removal, original fallback and separate daily kill credit\n";
+}
+
 void CheckPlanningMap()
 {
     LoadPlanningMap();
     bool const baseline = std::getenv("TANAAN_PLANNING_BASELINE") != nullptr;
+    if (std::getenv("TANAAN_ASSAULT_ALIAS_BASELINE"))
+    {
+        CheckChapterCombat(0, 0, true);
+        CheckChapterCombat(0, 1, true);
+        return;
+    }
     if (!baseline)
     {
         auto trackers = WorldDatabase.Query("SELECT COUNT(*) FROM quest_template q INNER JOIN quest_template_addon a ON a.ID=q.ID "
@@ -387,7 +614,12 @@ void CheckPlanningMap()
     {
         CheckFaction(faction, baseline);
         if (!baseline)
+        {
             CheckEveryChoice(faction);
+            for (std::size_t site = 0; site < Assaults.size(); ++site)
+                CheckChapterCombat(site, faction);
+            CheckSharedIronholdKills(faction);
+        }
     }
     if (baseline)
         std::cout << "EXPECTED COUNTERFACTUAL: both original boards failed to offer oil and both follow-up quests were available early\n";

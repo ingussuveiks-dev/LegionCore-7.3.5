@@ -78,6 +78,12 @@ inline Assault const* ForTask(uint32 id)
     return nullptr;
 }
 
+inline bool IsWeightedKill(QuestObjective const& objective)
+{
+    return objective.Type == QUEST_OBJECTIVE_MONSTER && objective.TaskStep > 0.0f &&
+        (objective.Flags & (QUEST_OBJECTIVE_FLAG_PART_OF_PROGRESS_BAR | QUEST_OBJECTIVE_FLAG_HIDE_ITEM_GAINS));
+}
+
 inline Assault const* FinishedOil(Player const& player)
 {
     auto const faction = Faction(player);
