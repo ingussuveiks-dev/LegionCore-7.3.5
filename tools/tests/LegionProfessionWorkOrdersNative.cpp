@@ -2,6 +2,7 @@
 #include "BaeldunRescueNative.cpp"
 #include "QuestTaskPrerequisites.h"
 #include "WorldStateMgr.h"
+#include <fstream>
 
 struct WorkOrderUpdateTag
 {
@@ -20,9 +21,9 @@ template struct FixtureAccess<WorkOrderGenerateTag, &QuestDataStoreMgr::Generate
 namespace
 {
 constexpr uint32 MapId = 1220;
-struct Delivery { uint32 QuestId, Item, Amount, Receiver, Spawn, Area, Variable = 0, AreaGroup = 0; };
+struct Delivery { uint32 QuestId, Item, Amount, Receiver, Spawn, Area, Variable = 0, AreaGroup = 0, OldItem = 0, OldAmount = 0; };
 constexpr Delivery Deliveries[] = {
-    {41287, 124101, 40, 107376, 270976, 7355}, {41675, 132510, 1, 107376, 270976, 7355},
+    {41287, 124101, 40, 107376, 270976, 7355}, {41675, 132500, 1, 107376, 270976, 7355, 0, 0, 132510},
     {41292, 124102, 40, 106901, 285087, 7600}, {41316, 123918, 40, 106901, 285087, 7600},
     {41338, 124113, 40, 106901, 285087, 7600}, {41658, 127838, 5, 106901, 285087, 7600},
     {41670, 128546, 1, 106901, 285087, 7600}, {41676, 132511, 1, 106901, 285087, 7600},
@@ -49,13 +50,13 @@ constexpr Delivery MissingDeliveries[] = {
     {41636, 123891, 1, 106904, 291273, 7803, 11279},
     {41639, 128897, 1, 107376, 270976, 7355, 11282},
     {41640, 128879, 1, 106901, 285087, 7600, 11283},
-    {41645, 126993, 1, 107376, 270976, 7355, 11288},
+    {41645, 126992, 1, 107376, 270976, 7355, 11288, 0, 126993},
     {41646, 126989, 1, 106901, 285087, 7600, 11289},
     {41648, 126994, 1, 106904, 291273, 7803, 11291},
-    {41651, 130216, 1, 107376, 270976, 7355, 11294},
+    {41651, 130228, 1, 107376, 270976, 7355, 11294, 0, 130216},
     {41652, 130223, 1, 106901, 285087, 7600, 11295},
-    {41654, 130218, 1, 106904, 291273, 7803, 11297},
-    {41657, 127837, 5, 107376, 270976, 7355, 11300},
+    {41654, 136711, 1, 106904, 291273, 7803, 11297, 0, 130218},
+    {41657, 127837, 2, 107376, 270976, 7355, 11300, 0, 0, 5},
     {41659, 127839, 5, 106902, 283889, 7731, 11302, 4350},
     {41660, 127840, 5, 106904, 291273, 7803, 11303},
     {41663, 128992, 1, 107376, 270976, 7355, 11306},
@@ -63,12 +64,24 @@ constexpr Delivery MissingDeliveries[] = {
     {41665, 128987, 1, 106902, 283889, 7731, 11308, 4350}
 };
 
-void LoadDeliveries(bool baseline, bool paired, bool missing)
+void LoadDeliveries(bool baseline, bool paired, bool missing, std::string const& migration)
 {
-    LoadBarrensQuests(
-#include "LegionProfessionWorkOrders.inc"
-        , std::size(Deliveries) + std::size(MissingDeliveries) + 1);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    if (!migration.empty())
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE work_order_objectives AS SELECT * FROM legion_world.quest_objectives");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives LIKE work_order_objectives");
+        WorldDatabase.DirectExecute("INSERT INTO quest_objectives SELECT * FROM work_order_objectives");
+        for (unsigned replay = 0; replay < 2; ++replay)
+        {
+            std::ifstream input(migration);
+            Require(input.is_open(), "Cannot open the work order objective migration");
+            for (std::string statement; std::getline(input, statement, ';');)
+                if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+            Require(input.eof(), "Cannot read the work order objective migration");
+        }
+    }
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(270976,283889,285087,291273)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update AS SELECT * FROM legion_world.world_quest_update "
         "WHERE QuestID IN(41287,41292,41297,41316,41317,41338,41344,41642,41658,41666,41669,41670,41675,41676,41678,"
@@ -83,6 +96,9 @@ void LoadDeliveries(bool baseline, bool paired, bool missing)
         WorldDatabase.DirectExecute(paired ? "UPDATE world_quest_update SET AreaID='' WHERE QuestID=41669 AND VariableID=11312" :
             "UPDATE world_quest_update SET AreaID='' WHERE QuestID<>41669");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    LoadBarrensQuests(
+#include "LegionProfessionWorkOrders.inc"
+        , std::size(Deliveries) + std::size(MissingDeliveries) + 1);
 
     CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE native_work_order_seed LIKE world_quest");
@@ -126,7 +142,7 @@ uint32 RewardedMaterial(WorldQuest const& rotation, Player const& player, uint32
     return count;
 }
 
-void CheckDelivery(Delivery const& delivery, bool baseline, uint32 variable = 0)
+void CheckDelivery(Delivery const& delivery, bool baseline, uint32 variable = 0, bool originalObjective = false)
 {
     bool const unboundRotation = baseline && variable != 13413;
     std::cout << "Work order " << delivery.QuestId << " in area " << delivery.Area << std::endl;
@@ -134,8 +150,10 @@ void CheckDelivery(Delivery const& delivery, bool baseline, uint32 variable = 0)
     auto task = sQuestV2CliTaskStore.LookupEntry(delivery.QuestId);
     Require(quest && quest->IsWorld() && quest->Type == QUEST_TYPE_TASK && quest->AreaGroupID == delivery.AreaGroup && task,
         "Native world work order metadata differs");
+    uint32 const expectedItem = originalObjective && delivery.OldItem ? delivery.OldItem : delivery.Item;
+    uint32 const expectedAmount = originalObjective && delivery.OldAmount ? delivery.OldAmount : delivery.Amount;
     Require(quest->GetObjectives().size() == 1 && quest->GetObjectives().front().Type == QUEST_OBJECTIVE_ITEM &&
-        quest->GetObjectives().front().ObjectID == delivery.Item && quest->GetObjectives().front().Amount == delivery.Amount,
+        quest->GetObjectives().front().ObjectID == expectedItem && quest->GetObjectives().front().Amount == expectedAmount,
         "Native work order item or quantity differs");
     auto registration = (sQuestDataStore->*Access(WorkOrderUpdateTag{}))(delivery.QuestId, quest->QuestInfoID, variable);
     if (delivery.Variable && baseline)
@@ -146,6 +164,8 @@ void CheckDelivery(Delivery const& delivery, bool baseline, uint32 variable = 0)
     Require(registration && registration->Timer == 86400 && !registration->EventID && (!variable || registration->VariableID == variable) &&
         registration->AreaIDs == (unboundRotation ? std::vector<uint32>{} : std::vector<uint32>{delivery.Area}),
         "Original rotation or expected area binding did not load");
+    if (originalObjective)
+        return;
     auto rotation = (sQuestDataStore->*Access(WorkOrderGenerateTag{}))(registration, registration->worldQuest);
     Require(rotation && rotation->ResetTime > GameTime::GetGameTime(), "Actual world quest did not rotate in");
     auto areaTasks = sQuestDataStore->GetWorldQuestTask(delivery.Area);
@@ -179,8 +199,9 @@ void CheckDelivery(Delivery const& delivery, bool baseline, uint32 variable = 0)
         }
         player.UpdateWorldQuestAreaTasks(zone, zone);
         Require(player.FindQuestSlot(delivery.QuestId) == MAX_QUEST_LOG_SIZE, "The work order started outside the quartermaster's area");
+        uint32 const surplus = race == RACE_ORC && delivery.OldAmount ? delivery.OldAmount - delivery.Amount : 0;
         if (race == RACE_ORC)
-            Supply(player, delivery.Item, delivery.Amount);
+            Supply(player, delivery.Item, delivery.Amount + surplus);
         Require(sConditionMgr->IsPlayerMeetingCondition(&player, task->ConditionID) && MeetsQuestTaskPrerequisites(player, *task),
             "Fixture did not meet the native player condition and prerequisite expression");
         player.RefreshWorldQuestAreaTasks();
@@ -190,6 +211,12 @@ void CheckDelivery(Delivery const& delivery, bool baseline, uint32 variable = 0)
             continue;
         }
         Require(player.FindQuestSlot(delivery.QuestId) < MAX_QUEST_LOG_SIZE, "The active work order was not added at its real receiver");
+        if (race == RACE_HUMAN && delivery.OldItem)
+        {
+            Supply(player, delivery.OldItem, delivery.Amount);
+            Require(!player.CanCompleteQuest(delivery.QuestId) && !player.WorldQuestCompleted(delivery.QuestId),
+                "The superseded item still completed a work order");
+        }
         uint32 const expectedMaterial = RewardedMaterial(*rotation, player, delivery.Item);
         if (race == RACE_ORC)
         {
@@ -206,8 +233,11 @@ void CheckDelivery(Delivery const& delivery, bool baseline, uint32 variable = 0)
                 "A partial delivery completed the work order");
             Supply(player, delivery.Item, 1);
         }
-        Require(player.WorldQuestCompleted(delivery.QuestId) && player.GetItemCount(delivery.Item) == expectedMaterial &&
+        Require(player.WorldQuestCompleted(delivery.QuestId) && player.GetItemCount(delivery.Item) == expectedMaterial + surplus &&
             !player.CanRewardWorldQuest(quest), "The full delivery did not consume its items and reward the work order once");
+        if (race == RACE_HUMAN && delivery.OldItem)
+            Require(player.GetItemCount(delivery.OldItem) == delivery.Amount + RewardedMaterial(*rotation, player, delivery.OldItem),
+                "The delivery consumed the superseded item");
         player.RefreshWorldQuestAreaTasks();
         Require(player.FindQuestSlot(delivery.QuestId) == MAX_QUEST_LOG_SIZE, "A rewarded work order was reissued");
     }
@@ -219,7 +249,21 @@ void CheckDeliveries()
     bool const baseline = sConfigMgr->GetBoolDefault("LegionProfessionWorkOrders.Baseline", false);
     bool const paired = sConfigMgr->GetBoolDefault("LegionProfessionWorkOrders.Paired", false);
     bool const missing = sConfigMgr->GetBoolDefault("LegionProfessionWorkOrders.Missing", false);
-    LoadDeliveries(baseline, paired, missing);
+    bool const objectives = sConfigMgr->GetBoolDefault("LegionProfessionWorkOrders.Objectives", false);
+    bool const originalObjective = sConfigMgr->GetBoolDefault("LegionProfessionWorkOrders.OriginalObjectives", false);
+    LoadDeliveries(baseline, paired, missing, sConfigMgr->GetStringDefault("LegionProfessionWorkOrders.Migration", ""));
+    if (objectives || originalObjective)
+    {
+        for (Delivery const& delivery : Deliveries)
+            if (delivery.OldItem || delivery.OldAmount)
+                CheckDelivery(delivery, false, delivery.Variable, originalObjective);
+        for (Delivery const& delivery : MissingDeliveries)
+            if (delivery.OldItem || delivery.OldAmount)
+                CheckDelivery(delivery, false, delivery.Variable, originalObjective);
+        std::cout << (originalObjective ? "EXPECTED COUNTERFACTUAL: five active work orders use obsolete items or quantities\n" :
+            "PASS five work orders consume the released item and quantity at their original receivers for both factions\n");
+        return;
+    }
     if (missing)
     {
         for (Delivery const& delivery : MissingDeliveries)

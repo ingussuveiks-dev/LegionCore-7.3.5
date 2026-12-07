@@ -111,6 +111,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$OwynnGearingUp,[switch]$EmpatheticHerb,[switch]$UnearthedMagic,[switch]$EyeOfKilroggHolders,[switch]$EyeOfKilroggRitual,[switch]$CeremonialDrums,[switch]$MountainstriderRoundup,[switch]$TanaanPlanningMap,[switch]$SealingFate,[switch]$ArmorySeal,[switch]$EchoesOfDeathwing,[switch]$PlunderTheCove,[switch]$RetakeFaronaar,[switch]$ThoseBeyondRedemption,[switch]$TanaanSignalFlight,[switch]$TanaanTaladite,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$DraenorDungeonDailies,
+      [switch]$LegionWorkOrderObjectives,
       [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$LeystoneBasilisks,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
@@ -123,6 +124,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$ForestHeart,[switch]$ForestHeartBaseline,[switch]$DarkmoonStrength,[switch]$Tortusk,[switch]$ClusterCluck,[switch]$PoolPony,[switch]$MinerTroubles,[switch]$DreadHead,[switch]$CaravanDelivery,[switch]$WebbedResearcher,[switch]$LiFeiDuel,[switch]$ShangXiEscort,[switch]$YurivPendant,[switch]$FelfireCanister,[switch]$LifebringerSapling,[switch]$LordamereCannon,[switch]$TitansTerminal,[switch]$StillpinePrimer,[switch]$StillpinePrimerBaseline,[switch]$MonkeyBusiness,[switch]$MonkeyBusinessBaseline,[switch]$MonkeyBusinessFlightBaseline,[switch]$HogtiedRazormane,[switch]$HogtiedRazormaneBaseline,[switch]$TongaGuide,[switch]$TongaGuideBaseline,[switch]$AirfieldFirefighting,[switch]$AirfieldFirefightingBaseline,[switch]$FelfireSeedlings,[switch]$FelfireSeedlingsBaseline,[switch]$BattleboarTroughs,[switch]$BattleboarTroughsBaseline,[switch]$BalboaBasalt,[switch]$BalboaBasaltBaseline,[switch]$VileFinLeash,[switch]$VileFinLeashBaseline,[switch]$Absorbent,[switch]$AbsorbentBaseline,[switch]$SfgMinefield,[switch]$SfgMinefieldBaseline,[switch]$Dozercism,[switch]$DozercismBaseline,[switch]$StagnantOasis,[switch]$StagnantOasisBaseline,[switch]$AmaniCatacombs,[switch]$AmaniCatacombsBaseline,[switch]$RavagerCage,[switch]$RavagerCageBaseline,[switch]$AkidaCages,[switch]$AkidaCagesBaseline,[switch]$PrincessStillpine,[switch]$PrincessStillpineBaseline,[switch]$BloodcupBraid,[switch]$BloodcupBraidBaseline,[switch]$SamophlangeManual,[switch]$SamophlangeManualBaseline,[switch]$GutsAndGore,[switch]$GutsAndGoreBaseline,[switch]$ThelgenSeismograph,[switch]$ThelgenSeismographBaseline,[switch]$LovelyCharmGifts,[switch]$LovelyCharmGiftsBaseline,[switch]$DarkmoonCrafting,[switch]$DarkmoonCraftingBaseline,[switch]$DarkmoonFairTargets,[switch]$DarkmoonFairTargetsBaseline,[switch]$DarkmoonBanner,[switch]$DarkmoonBannerBaseline,[switch]$IronforgeBait,[switch]$IronforgeBaitBaseline,[switch]$IronforgeRations,[switch]$IronforgeRationsBaseline,[switch]$LiberationDay,[switch]$LiberationDayBaseline,[switch]$IncendiciteOre,[switch]$IncendiciteOreBaseline,[switch]$KneeDeep,[switch]$KneeDeepBaseline,[switch]$PerfumedGuardAnalysis,[switch]$PerfumedGuardAnalysisBaseline,[switch]$SwiftclawRide,[switch]$SwiftclawRideBaseline,[switch]$KorothBanner,[switch]$KorothBannerBaseline,[string]$FixtureConfig='')
 $ErrorActionPreference='Stop'
 if($RumblerCrystalShards){$LeystoneRumblers=$true}
+if($LegionWorkOrderObjectives){$LegionProfessionWorkOrders=$true}
 if($BrightLeystoneDeposits -or $HighmountainLeystoneOutcrops -or $CrudeLeystoneSeams -or $WarmLeystoneDeposits -or $FieryLeystoneDeposits -or $MassiveLeystoneDeposits){$LegionMiningWorldQuests=$true}
 if($GilneasHunt){$GilneasBattleOpening=$true}
 if($GilneasBattleOpening -or $GilneasBat){$GilneasRapier=$true}
@@ -3080,6 +3082,7 @@ if($SunGateBaseline){$config+="`r`nNativeSunGate.ExpectBroken = 1"}
 if($AzsharaDetonatorBaseline){$config+="`r`nNativeAzsharaDetonator.ExpectBroken = 1"}
 if($LeystoneRumblers){$config+="`r`nLegionMining.Rumblers = 1"}
 if($RumblerCrystalShards){$config+="`r`nLegionMining.Shards = 1"}
+if($LegionWorkOrderObjectives){$config+="`r`nLegionProfessionWorkOrders.Objectives = 1"}
 if($BrightLeystoneDeposits){$config+="`r`nLegionMining.BrightDeposits = 1"}
 if($HighmountainLeystoneOutcrops){$config+="`r`nLegionMining.Outcrops = 1"}
 if($CrudeLeystoneSeams){$config+="`r`nLegionMining.CrudeSeams = 1"}
