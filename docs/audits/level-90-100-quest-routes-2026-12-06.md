@@ -9,6 +9,7 @@
 - *Mountainstrider Round-Up* 42596 atjaunots piedāvājums pēc 38909 un trīs dzīvnieku atgriešana. Abas frakcijas servera pusē pārbaudītas līdz Liza atlīdzībai, ieskaitot grupas ieskaiti un atkārtotu jāšanu pēc taimera beigām. [Mountainstrider Round-Up audits](mountainstrider-roundup-2026-12-07.md)
 - Tanaan plānošanas karte atkal piedāvā naftas kvestus un atver sekojošos ikdienas uzdevumus. Visi 14 naftas kvesti pārbaudīti no kartes izvēles caur kauju līdz atlīdzībai. Novērsta dubulta kaujas ieskaite. Abām frakcijām pārbaudīti arī divi papildu apgabali un 15 manifestu nodošana. [Tanaan plānošanas kartes audits](tanaan-planning-map-2026-12-07.md)
 - *Sealing Fate* deviņi maksas kvesti Ashranā atjaunoti abām frakcijām. Serverī pārbaudītas visas cenu pakāpes, kopīgais trīs zīmogu nedēļas limits, saglabātās atlīdzības un 20 zīmogu atlikuma ierobežojums. [Sealing Fate audits](sealing-fate-2026-12-07.md)
+- *Seal of Tempered Fate: Armory* 36058 bezmaksas atlīdzība pārbaudīta visos četros trešā līmeņa garnizona laukumos un izvietota darba serverī. [Armory servera pārbaude](armory-seal-2026-12-07.md)
 
 No Azalea 93512 noņemta *A Summons from Saylanna* 39032 beta piedāvājuma saite. 2016. gada janvāra pieraksts dokumentē piedāvājumu pie beta aktiera Elyssandria. 7.3.5 TDB saglabā kartes punktu un Saylanna nodošanu bez sākšanas saites. Darba Azalea bija saglabāta sākšanas rinda, bet viņai nebija kvestu devēja pazīmes. Gan nodošana 93600, gan Azalea parastā saruna paliek datos. Divreiz piemērotā SQL pārbaude noņēma tieši šo saiti. Pēcatlase apstiprināja, ka *Thieving Thistleleaf* 38862 joprojām sākas no Lunarwing Egg 129966 un *Thorny Dancing* 40220 un *Spread Your Lunarwings and Fly* 40221 piedāvā Saylanna. [2016. gada beta pieraksts](https://warcraft.blizzplanet.com/a-summons-from-saylanna-valsharah/) · [Azalea un beta uzdevums](https://warcraft.wiki.gg/wiki/Azalea) · [Lunarwing Shallows izlaistais maršruts](https://www.wow-pro.com/valsharah-neutral/)
 
@@ -18,7 +19,6 @@ Pēc Tanaan un Ashran labojumiem jaunā tikai lasāmā atlasē no 5 545 aktīvie
 
 ### Turpmāk pārbaudāmie maršruti
 
-- *Seal of Tempered Fate: Armory* 36058 bezmaksas saruna un atlīdzība pārbaudīta visos četros trešā līmeņa garnizona laukumos. Izvietošana gaida darba servera izslēgšanu. [Armory servera pārbaude](armory-seal-2026-12-07.md)
 - *The Eye of Kilrogg* 38274 servera pusē pārbaudīts abām frakcijām no Braknoth piedāvājuma un Eye Holder laupījuma līdz privātajam rituālam, 91475 sakāvei un Ariok atlīdzībai. Klientā vēl jāpārbauda ainas attēlojums un faktiskā pārvietošanās. [Eye Holder un rituāla audits](eye-of-kilrogg-holders-2026-12-07.md)
 - Shattrath Harbor 234433 un *The Broken Academy* 240566 izvēles darbībām joprojām trūkst sākotnējo veidņu vai identificējamas mijiedarbības ar pareizo ieskaiti. Abu pamatmaršrutu servera atlīdzība ir pārbaudīta agrāk. [Abu izvēles mērķu avotu pārbaude](level-90-100-quests-2026-12-04.md#abu-izvēles-objektu-atkārtotā-avotu-pārbaude)
 
