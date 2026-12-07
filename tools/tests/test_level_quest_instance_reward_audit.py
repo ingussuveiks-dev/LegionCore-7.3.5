@@ -218,6 +218,25 @@ class InstanceRewardAuditTest(unittest.TestCase):
             classify_retired_route(other)
             self.assertNotEqual(other.get("retired_route"), "Warlords of Draenor legendary ring")
 
+    def test_retired_brawler_card_pairs_preserve_later_brawler_quests(self):
+        findings = ["quest_start_route_untraced", "quest_turn_in_route_untraced", "objective_actor_or_credit_route_untraced"]
+        base = {"sort": -399, "disabled": False, "offer_reference": False, "findings": findings}
+        for quest in (32836, 32837, 32846, 32847, 32858, 32859):
+            with self.subTest(quest=quest):
+                retired = {**base, "id": quest}
+                classify_retired_route(retired)
+                self.assertEqual(retired["retired_route"], "Pre-Legion Brawler's Guild challenge-card quests")
+                self.assertEqual(retired["findings"], ["objective_actor_or_credit_route_untraced"])
+                for override in ({"offer_reference": True}, {"sort": 0}):
+                    active = {**base, "id": quest, **override}
+                    classify_retired_route(active)
+                    self.assertNotIn("retired_route", active)
+                    self.assertEqual(active["findings"], findings)
+        for quest in (36702, 45111, 45162, 45312):
+            record = {**base, "id": quest}
+            classify_retired_route(record)
+            self.assertNotIn("retired_route", record)
+
 
 if __name__ == "__main__":
     unittest.main()
