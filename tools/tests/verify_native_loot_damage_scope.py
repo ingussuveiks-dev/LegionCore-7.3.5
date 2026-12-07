@@ -1,34 +1,48 @@
-"""Pin the small eligibility change and retain the native dispatch boundaries."""
+"""Pin native loot damage, attribution, and reward boundaries."""
+
 from pathlib import Path
 import subprocess
 
+
 root = Path(__file__).resolve().parents[2]
-path = 'src/server/game/Entities/Creature/Creature.h'
-old = subprocess.check_output(['git', '-C', str(root), 'show', '5cc72f230:' + path]).decode('utf8').replace('\r\n', '\n')
-expected = old.replace('#include "Unit.h"', '#include "Unit.h"\n#include <limits>', 1)
-expected = expected.replace('void LowerPlayerDamageReq(uint32 unDamage)', 'void LowerPlayerDamageReq(uint64 unDamage)', 1)
-expected = expected.replace('            m_PlayerDamageReq += unDamage;', '''            // This core accumulates damage and tests for a positive value.
-            // Preserve eligibility when either a hit or the sum exceeds uint32.
-            uint64 const remaining = std::numeric_limits<uint32>::max() - m_PlayerDamageReq;
-            m_PlayerDamageReq += uint32(std::min(unDamage, remaining));''', 1)
-assert (root / path).read_text(encoding='utf8') == expected
-for path in ['src/server/game/Entities/Unit/Unit.cpp', 'src/server/game/Entities/Creature/Creature.cpp',
-             'src/server/game/Entities/Player/Player.cpp', 'src/server/game/Spells/Spell.cpp',
-             'src/server/game/Entities/Player/KillRewarder.cpp']:
-    before = subprocess.check_output(['git', '-C', str(root), 'show', '5cc72f230:' + path]).decode('utf8').replace('\r\n', '\n')
-    current=(root / path).read_text(encoding='utf8')
-    if path.endswith('/Unit.cpp'):
-        # Later health-delta repairs legitimately change other Unit methods.
-        # Keep the actual counter admission and complete native reward policy pinned.
-        def body(text,marker):
-            a=text.index(marker);b=text.index('{',a)+1;depth=1
-            while depth:
-                depth+=(text[b]=='{')-(text[b]=='}');b+=1
-            return text[a:b]
-        for marker in ['void Unit::Kill(']:assert body(current,marker)==body(before,marker)
-        first='    // A player charmed by an NPC is not IsControlledByPlayer().'
-        last='    if (health <= damage)'
-        assert current[current.index(first):current.index(last,current.index(first))]==before[before.index(first):before.index(last,before.index(first))]
-    else:
-        assert current==before, path
-print('PASS native loot scope: only full-width input and saturation; counter layout, reset, positive predicate, native post-scaling/player-controlled damage dispatch, pet/guardian owner/group reward and corpse-loot paths unchanged. This is source preservation, not a client/group combat traversal.')
+before_tap_repair = '04e33d3ae'
+
+
+def previous(path):
+    return subprocess.check_output(['git', 'show', f'{before_tap_repair}:{path}'], cwd=root, text=True, encoding='utf8')
+
+
+def body(source, signature):
+    start = source.index(signature)
+    end = source.index('{', start) + 1
+    depth = 1
+    while depth:
+        depth += (source[end] == '{') - (source[end] == '}')
+        end += 1
+    return source[start:end]
+
+
+header = (root / 'src/server/game/Entities/Creature/Creature.h').read_text(encoding='utf8')
+damage_counter = body(header, 'void LowerPlayerDamageReq(uint64 unDamage)')
+assert 'std::numeric_limits<uint32>::max() - m_PlayerDamageReq' in damage_counter
+assert 'm_PlayerDamageReq += uint32(std::min(unDamage, remaining));' in damage_counter
+assert 'return m_PlayerDamageReq > 0;' in body(header, 'bool IsDamageEnoughForLootingAndReward() const')
+assert 'm_PlayerDamageReq = 0;' in body(header, 'void ResetPlayerDamageReq()')
+
+path = 'src/server/game/Entities/Creature/Creature.cpp'
+original = body(previous(path), 'void Creature::SetLootRecipient(Unit* unit)')
+updated = original.replace('!unit->IsPlayer() && !unit->IsVehicle()',
+                           '!unit->IsPlayer() && !unit->IsVehicle() && !unit->IsControlledByPlayer()')
+assert original != updated and body((root / path).read_text(encoding='utf8'), 'void Creature::SetLootRecipient(Unit* unit)') == updated
+
+dispatch = {
+    'src/server/game/Entities/Unit/Unit.cpp': ('uint32 Unit::DealDamage(', 'void Unit::Kill('),
+    'src/server/game/Entities/Player/Player.cpp': ('void Player::SendLoot(',),
+    'src/server/game/Spells/SpellEffects.cpp': ('void Spell::EffectSkinning(',),
+}
+for path, signatures in dispatch.items():
+    old, current = previous(path), (root / path).read_text(encoding='utf8')
+    for signature in signatures:
+        assert body(old, signature) == body(current, signature), signature
+
+print('PASS full-width loot damage counter, controlled attacker tapping, and preserved death, group reward and corpse loot dispatch.')

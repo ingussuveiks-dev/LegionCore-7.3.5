@@ -1700,7 +1700,7 @@ void Creature::SetLootRecipient(Unit* unit)
         return;
     }
 
-    if (!unit->IsPlayer() && !unit->IsVehicle())
+    if (!unit->IsPlayer() && !unit->IsVehicle() && !unit->IsControlledByPlayer())
         return;
 
     Player* player = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
