@@ -40365,7 +40365,8 @@ void Player::SendDisplayPlayerChoice(ObjectGuid sender, int32 choiceId)
 
     // These artifact choices offer only eligible, unfinished acquisition routes.
     // Other choice-condition data has not received this content audit.
-    bool const filterArtifactResponses = choiceId == 236 || choiceId == 245 || choiceId == 240 || choiceId == 242 || choiceId == 247 || choiceId == 265;
+    bool const filterArtifactResponses = choiceId == 235 || choiceId == 236 || choiceId == 240 || choiceId == 242 ||
+        choiceId == 245 || choiceId == 247 || choiceId == 265 || choiceId == 283 || choiceId == 286;
     if (filterArtifactResponses && !sConditionMgr->IsObjectMeetToConditions(this,
         sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_PLAYER_CHOICE, choiceId)))
         return;
