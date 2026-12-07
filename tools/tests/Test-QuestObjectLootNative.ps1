@@ -112,7 +112,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$DraenorDungeonDailies,
       [switch]$LegionWorkOrderObjectives,
-      [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$LeystoneBasilisks,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
+      [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$LeystoneBasilisks,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
       [switch]$RedSnapper,[switch]$RedSnapperBaseline,[switch]$SwiftDiscipline,[switch]$SwiftDisciplineBaseline,
@@ -125,7 +125,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
 $ErrorActionPreference='Stop'
 if($RumblerCrystalShards){$LeystoneRumblers=$true}
 if($LegionWorkOrderObjectives){$LegionProfessionWorkOrders=$true}
-if($BrightLeystoneDeposits -or $HighmountainLeystoneOutcrops -or $CrudeLeystoneSeams -or $WarmLeystoneDeposits -or $FieryLeystoneDeposits -or $MassiveLeystoneDeposits -or $AzsunaLeystoneDeposits -or $ValsharahLeystoneDeposits -or $StormheimLeystoneDeposits -or $RegionalLeystoneOutcrops){$LegionMiningWorldQuests=$true}
+if($BrightLeystoneDeposits -or $HighmountainLeystoneOutcrops -or $CrudeLeystoneSeams -or $WarmLeystoneDeposits -or $FieryLeystoneDeposits -or $MassiveLeystoneDeposits -or $AzsunaLeystoneDeposits -or $ValsharahLeystoneDeposits -or $StormheimLeystoneDeposits -or $RegionalLeystoneOutcrops -or $RegionalLeystoneSeams){$LegionMiningWorldQuests=$true}
 if($GilneasHunt){$GilneasBattleOpening=$true}
 if($GilneasBattleOpening -or $GilneasBat){$GilneasRapier=$true}
 if(($PassingWisdomBaseline -or $PassingWisdomOrphanBaseline -or $WanderingIsleBalloon -or $WanderingIsleMandori) -and !$ShangXiEscort){throw 'Wandering Isle continuation probes require ShangXiEscort'}
@@ -1594,7 +1594,7 @@ if($LegionMiningWorldQuests -or $LeystoneBasilisks -or $LeystoneRumblers){
  $probeSource = "$PSScriptRoot/LegionMiningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
- [IO.File]::WriteAllText("$out/LegionMiningWorldQuests.inc",$query+' " WHERE ID IN(41200,41201,41202,41203,41204,41205,41432,41433,41434,41435,41437,41438,41439,41440,41441,41442,41443,41444,41445,41454,41455,41457,41458,41459,41694,45727) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/LegionMiningWorldQuests.inc",$query+' " WHERE ID IN(41200,41201,41202,41203,41204,41205,41432,41433,41434,41435,41437,41438,41439,41440,41441,41442,41443,41444,41445,41454,41455,41457,41458,41459,41495,41496,41497,41694,45727) ORDER BY ID"')
 }
 if($LeystoneBasilisks -or $LeystoneRumblers){
  $probeSource = "$PSScriptRoot/LegionMiningCreaturesNative.cpp"
@@ -3093,6 +3093,7 @@ if($AzsunaLeystoneDeposits){$config+="`r`nLegionMining.AzsunaDeposits = 1"}
 if($ValsharahLeystoneDeposits){$config+="`r`nLegionMining.ValsharahDeposits = 1"}
 if($StormheimLeystoneDeposits){$config+="`r`nLegionMining.StormheimDeposits = 1"}
 if($RegionalLeystoneOutcrops){$config+="`r`nLegionMining.RegionalOutcrops = 1"}
+if($RegionalLeystoneSeams){$config+="`r`nLegionMining.RegionalSeams = 1"}
 [IO.File]::WriteAllText("$run/worldserver.conf",$config)
 $prior=$env:PATH
 $priorDialogueConfig=$env:LEGION_DIALOGUE_CONFIG

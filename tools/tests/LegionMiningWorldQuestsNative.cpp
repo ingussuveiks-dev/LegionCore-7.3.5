@@ -92,6 +92,14 @@ DepositRoute const RegionalOutcrops[] = {
     {41459, 247941, 141242, {7563}, 6384, 1730, 11128, 25310370, 25310370,
         7603, {3826.89f, 3043.22f, 393.87f}, 103578, true, Stormheim, StormheimUnlock}
 };
+DepositRoute const RegionalSeams[] = {
+    {41495, 247987, 141228, {7339, 7361}, 6385, 1731, 11144, 25310371, 25310376,
+        7348, {-632.f, 6623.f, -8.03514f}, 103552, true, Azsuna},
+    {41496, 247988, 141218, {7910}, 6386, 1732, 11145, 25310377, 25310382,
+        7689, {1684.67f, 6922.68f, 60.5243f}, 0, true, Valsharah},
+    {41497, 247989, 141241, {8095, 8103, 8167}, 6387, 1733, 11146, 25310383, 25310388,
+        7603, {3826.89f, 3043.22f, 393.87f}, 103552, true, Stormheim, StormheimUnlock}
+};
 
 void ShadowWorldTable(std::string const& table, std::string const& filter)
 {
@@ -375,6 +383,8 @@ void CheckLeystoneDeposits()
         routes = {&StormheimDeposits[0], &StormheimDeposits[1], &StormheimDeposits[2], &StormheimDeposits[3]};
     else if (sConfigMgr->GetBoolDefault("LegionMining.RegionalOutcrops", false))
         routes = {&RegionalOutcrops[0], &RegionalOutcrops[1], &RegionalOutcrops[2], &RegionalOutcrops[3], &RegionalOutcrops[4]};
+    else if (sConfigMgr->GetBoolDefault("LegionMining.RegionalSeams", false))
+        routes = {&RegionalSeams[0], &RegionalSeams[1], &RegionalSeams[2]};
     else if (outcrops)
         routes.push_back(&Outcrops[1]);
     LoadMiningInputs(routes, baseline, sConfigMgr->GetStringDefault("LegionMining.Migration", ""));
