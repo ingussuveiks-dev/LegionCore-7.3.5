@@ -115,6 +115,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$FelwortMastery,[ValidateSet('Fixed','OriginalData','OldLink')][string]$FelwortMode='Fixed',
       [switch]$LegionHerbClusters,
       [switch]$BilgefinFjarnskaggl,
+      [switch]$HighmountainSpearfishing,
       [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$PrimalLeystoneOutcropping,[switch]$LeystoneBasilisks,[switch]$RegionalLeystoneBasilisks,[switch]$StormheimBasiliskBoundary,[switch]$LeywormsWorldQuest,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
@@ -327,6 +328,7 @@ if($LegionFishingWorldQuests){++$scopedProbes}
 if($FelwortMastery){++$scopedProbes}
 if($LegionHerbClusters){++$scopedProbes}
 if($BilgefinFjarnskaggl){++$scopedProbes}
+if($HighmountainSpearfishing){++$scopedProbes}
 if($LegionSkinningWorldQuests){++$scopedProbes}
 if($LegionMiningWorldQuests){++$scopedProbes}
 if($LeystoneBasilisks){++$scopedProbes}
@@ -1596,16 +1598,19 @@ if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343) ORDER BY ID"')
 }
-if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl){
+if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing){
  if($FelwortMastery){
   $probeSource = "$PSScriptRoot/FelwortMasteryNative.cpp"
   [IO.File]::WriteAllText("$out/FelwortMastery.inc",$query+' " WHERE ID=40042"')
  }elseif($LegionHerbClusters){
   $probeSource = "$PSScriptRoot/LegionHerbClustersNative.cpp"
   [IO.File]::WriteAllText("$out/LegionHerbClusters.inc",$query+' " WHERE ID IN(41228,41544,41545,41546,41694) ORDER BY ID"')
- }else{
+ }elseif($BilgefinFjarnskaggl){
   $probeSource = "$PSScriptRoot/BilgefinFjarnskagglNative.cpp"
   [IO.File]::WriteAllText("$out/BilgefinFjarnskaggl.inc",$query+' " WHERE ID IN(41296,41547,45727) ORDER BY ID"')
+ }else{
+  $probeSource = "$PSScriptRoot/HighmountainSpearfishingNative.cpp"
+  [IO.File]::WriteAllText("$out/HighmountainSpearfishing.inc",$query+' " WHERE ID IN(41253,41694) ORDER BY ID"')
  }
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25153,25163,25174,25182,25185) ORDER BY ID"')
@@ -2943,6 +2948,10 @@ if($BilgefinFjarnskaggl){
  $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_08_15_bilgefin_fjarnskaggl_cluster.sql").Path.Replace('\','/')
  $inland=(Resolve-Path "$repo/sql/updates/world/2026_12_06_10_fjarnskaggl_cluster_rotation.sql").Path.Replace('\','/')
  $config+="`r`nBilgefinFjarnskaggl.Migration = `"$migration`"`r`nBilgefinFjarnskaggl.InlandMigration = `"$inland`""
+}
+if($HighmountainSpearfishing){
+ $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_08_16_highmountain_spearfishing.sql").Path.Replace('\','/')
+ $config+="`r`nHighmountainSpearfishing.Migration = `"$migration`""
 }
 if($FelwortMastery){
  if($FelwortMode -eq 'OriginalData'){$config+="`r`nFelwortMastery.OriginalData = 1"}

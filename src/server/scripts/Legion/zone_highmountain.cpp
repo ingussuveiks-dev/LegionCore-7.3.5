@@ -10,6 +10,7 @@
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "rockaway_coast.h"
@@ -473,6 +474,38 @@ void AddSC_highmountain_rumbler()
     RegisterSpellScript(spell_highmountain_rumbler_shard_eruption);
 }
 
+class scene_highmountain_spearfishing : public SceneTriggerScript
+{
+public:
+    scene_highmountain_spearfishing() : SceneTriggerScript("scene_highmountain_spearfishing") { }
+
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string event) override
+    {
+        constexpr uint32 Quest = QUEST_MIGRATING_HIGHMOUNTAIN_SALMON, Spearfishing = 205405, SpearfishingCredit = 205401;
+        if (scene->MiscValue != 1217 || scene->SceneScriptPackageID != 1576)
+            return false;
+
+        if (event != "credit" || !player->IsAlive() || player->IsSpectator() || player->GetMapId() != 1220 ||
+            player->GetAreaId() != 7732 || !player->HasAura(Spearfishing) || player->GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE ||
+            player->FindQuestSlot(Quest) >= MAX_QUEST_LOG_SIZE || player->HasSpellCooldown(SpearfishingCredit))
+            return true;
+
+        if (auto const* quest = sQuestDataStore->GetQuestTemplate(Quest); quest && player->CanRewardWorldQuest(quest))
+        {
+            // The scene reports the same event for every fish. Keep the
+            // native sequence of separate catches and discard burst repeats.
+            player->AddSpellCooldown(SpearfishingCredit, 0, getPreciseTime() + 0.1);
+            player->CastSpell(player, SpearfishingCredit, true);
+        }
+        return true;
+    }
+};
+
+void AddSC_highmountain_spearfishing()
+{
+    new scene_highmountain_spearfishing();
+}
+
 void AddSC_highmountain()
 {
     RegisterCreatureAI(npc_highmountain_addie_hunt);
@@ -489,4 +522,5 @@ void AddSC_highmountain()
     new boss_drugon_the_frostblood();
     RegisterAreaTriggerAI(at_highmountain_shredding_cyclone);
     AddSC_highmountain_rumbler();
+    AddSC_highmountain_spearfishing();
 }

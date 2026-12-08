@@ -2086,11 +2086,12 @@ void QuestDataStoreMgr::GenerateInvasionPointUpdate()
 
 void QuestDataStoreMgr::CalculateWorldQuestReward(WorldQuestTemplate const* qTemplate, WorldQuest* Wq)
 {
-    if (Wq->QuestID == QUEST_SLIPPERY_STORMRAYS)
+    if (Wq->QuestID == QUEST_SLIPPERY_STORMRAYS || Wq->QuestID == QUEST_MIGRATING_HIGHMOUNTAIN_SALMON)
     {
         auto& reward = Wq->ItemList[CLASS_NONE];
-        reward.ItemIDA = reward.ItemIDH = ITEM_STORMRAY;
-        reward.ItemCount = urand(4, 6) * 5;
+        bool const migratingSalmon = Wq->QuestID == QUEST_MIGRATING_HIGHMOUNTAIN_SALMON;
+        reward.ItemIDA = reward.ItemIDH = migratingSalmon ? ITEM_HIGHMOUNTAIN_SALMON : ITEM_STORMRAY;
+        reward.ItemCount = urand(4, migratingSalmon ? 8 : 6) * 5;
         Wq->typeReward = WORLD_QUEST_TYPE_REWARD_RESOURCE;
         return;
     }
