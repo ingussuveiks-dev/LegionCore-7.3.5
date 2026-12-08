@@ -1,0 +1,11 @@
+# Yrgrim un Griselda dzīvības mērogošana
+
+Spēlētājs 8. decembra atkārtotajā izspēlē apstiprināja, ka ievada replikas skan skaidri. `/combatlog` tika ieslēgts pēc kaujas sākuma. Pirmajā pilnībā saglabātajā Penta-Strike sērijā visi pieci 191884 trāpījumi devās uz Orik ar kopā 182 608 bojājuma punktiem. Žurnāla fragmentā nebija Yrgrim Penta-Strike paškaitējuma. Pret Yrgrim Orik un Cato uzrādīja 1 081 330 bojājuma punktus 30 trāpījumos, un spēlētājs uzrādīja vienu 269 610 *Blade of Justice* trāpījumu. Šīs summas attiecas uz saglabāto fragmentu.
+
+Griselda uzlika Yrgrim Ice Block un pēc tam cīnījās aptuveni 7,5 sekundes no pirmā uz viņu reģistrētā trāpījuma līdz nāvei. Viņa bija apdullināta ar Hammer of Justice nepilnas 4,3 sekundes tieši pirms nāves. Spēlētājs viņai uzrādīja 1 354 437 no kopējiem 1 679 510 bojājuma punktiem. Spēlētāja žurnālā ir divi *Divine Storm* bojājuma ieraksti. Sākšanas mirklis un faktiskā ekipējuma ietekme šajā fragmentā nav atsevišķi izmērīti.
+
+Griselda 104. līmenī ir 2 797 758 dzīvības punkti. 110. līmeņa bāze ir 4 988 484, un abu vērtību attiecība ir ap 0,561. `Unit::DealDamage` pirms instanču apstrādes bojājumu dala ar šo attiecību, bet `ModifyHealth` vēlāk izmanto attiecīgajam spēlētājam jau pielāgotu dzīvību. No žurnāla skaitļiem aprēķinātais vecais dzīvības zudums bija ap 2 529 343 punktiem pirms pēdējā sitiena un 2 994 606 pēc tā. Tas šķērso 2 797 758 tieši tajā sitienā, kas viņu nogalināja.
+
+1082 scenārija piektajā posmā Yrgrim un Griselda atkal saņem bojājumu tādās pašās vienībās, kādās redzama dzīvības josla. Korekcija ir pirms Yrgrim padošanās apstrādes un aptver spēlētājus, viņu petus un pavadoņus. Citu pretinieku un scenāriju mērogošanas ceļi saglabāti. Griselda joprojām var nomirt no spēlētāja uzbrukumiem un joprojām ir apdullināma.
+
+Sakompilēju un pēc abu serveru izslēgšanas izvietoju Release ar `worldserver.exe` SHA-256 `FC9E891BCFA70404563A3657CDD3BF3FB7FC908B4C43034983A7ED5A21151F60`. Gala kartē pārbaudīju jauno `instance_shields_rest.obj` un iepriekšējā Penta-Strike labojuma `SpellAuraEffects.obj` sasaisti. Izvietošanas diagnostika neuzrādīja kļūdas, brīdinājumus vai avārijas. Aktīvajai izspēles gaitai atsevišķu automatizētu kaujas vai palaišanas testu nelietoju. Jaunā dzīvības joslas uzvedība vēl jāpārbauda spēlē.

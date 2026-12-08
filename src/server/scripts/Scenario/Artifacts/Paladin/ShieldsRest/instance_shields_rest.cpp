@@ -8,6 +8,7 @@
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include <array>
+#include <cmath>
 #include "../../Warrior/EarthWarder/magnar_start.h"
 #include "../../Warrior/EarthWarder/hruthnir_pillik.h"
 #include "../../Warrior/EarthWarder/earthwarder_crypt.h"
@@ -100,6 +101,23 @@ public:
         void OnPlayerEnter(Player* player) override
         {
             MagnarStart::Rejoin(instance->GetCreature(magnarCompanionGUID), player);
+        }
+
+        void OnCreatureDamageTaken(Creature* creature, Unit* attacker, uint32& damage) override
+        {
+            if (creature->GetEntry() != NPC_YRGRIM_THE_TRUTHSEEKER && creature->GetEntry() != NPC_RUNESHAPER_GRISELDA)
+                return;
+
+            Scenario const* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
+            if (!scenario || scenario->GetScenarioId() != 1082 || scenario->GetCurrentStep() != DATA_STAGE_5)
+                return;
+
+            // DealDamage has already divided by the level ratio. ModifyHealth
+            // also works in attacker-relative health and converts back to base health.
+            // Keep the finale's damage in the same units as its visible health.
+            float const ratio = creature->GetHealthMultiplierForTarget(attacker);
+            if (ratio > 0.0f && ratio < 1.0f)
+                damage = uint32(std::ceil(double(damage) * ratio));
         }
 
         void OnCreatureCreate(Creature* creature) override
