@@ -721,7 +721,9 @@ public:
 
     bool OnGossipHello(Player* pPlayer, Creature* pCreature) override
     {
-        if (pPlayer->isInCombat())
+        InstanceScript* instance = pCreature->GetInstanceScript();
+        if (pPlayer->isInCombat() || pPlayer->HasAura(SPELL_SCENE_YRGRIM) ||
+            !instance || instance->getScenarionStep() != DATA_STAGE_5)
             return true;
 
         pPlayer->ADD_GOSSIP_ITEM_DB(19563, 0, 19563, GOSSIP_ACTION_INFO_DEF + 1);
@@ -732,7 +734,10 @@ public:
 
     bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
     {
-        if (sender == 19563 && action == GOSSIP_ACTION_INFO_DEF + 1)
+        InstanceScript* instance = creature->GetInstanceScript();
+        if (sender == 19563 && action == GOSSIP_ACTION_INFO_DEF + 1 &&
+            !player->HasAura(SPELL_SCENE_YRGRIM) && instance && instance->getScenarionStep() == DATA_STAGE_5 &&
+            creature->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP))
         {
             player->CLOSE_GOSSIP_MENU();
             creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
@@ -758,6 +763,8 @@ public:
         bool introOne;
         bool introSecond;
         bool fightComplete;
+        ObjectGuid introViewer;
+        uint32 introTimeRemaining = 0;
 
         void Reset() override
         {
@@ -798,32 +805,42 @@ public:
             summons.DoAction(ACTION_1, pred);
         }
 
+        void StartChallengeIntro(Player* player)
+        {
+            if (!instance || instance->getScenarionStep() != DATA_STAGE_4 || introSecond ||
+                !player->IsAlive() || player->HasAura(SPELL_SCENE_YRGRIM) || me->GetDistance(player) >= 60.0f)
+                return;
+
+            introSecond = true;
+            instance->DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, 50581); // Step 5
+            ZoneTalk(0);
+            me->GetMotionMaster()->MoveJump(4878.13f, 522.01f, -49.09f, me->GetOrientation(), 20.0f, 10.0f);
+            me->SetHomePosition(4878.13f, 522.01f, -49.09f, 4.51f);
+        }
+
         void MoveInLineOfSight(Unit* who) override
         {
-            if (who->GetTypeId() != TYPEID_PLAYER)
+            Player* player = who->ToPlayer();
+            if (!player || !player->IsAlive() || !instance || instance->getScenarionStep() != DATA_STAGE_4 ||
+                !introViewer.IsEmpty())
                 return;
 
-            if (instance->getScenarionStep() != DATA_STAGE_4)
-                return;
-
-            if ((me->GetDistance(who) < 100.0f) && !introOne)
+            if (me->GetDistance(player) < 100.0f && !introOne)
             {
                 introOne = true;
-                //me->SetAnimKitId(0);
                 me->SetStandState(UNIT_STAND_STATE_STAND);
-                
-                me->SetFacingToObject(who);
-                who->CastSpell(who, SPELL_SCENE_YRGRIM, true);
+                me->SetFacingToObject(player);
+                player->CastSpell(player, SPELL_SCENE_YRGRIM, true);
+                if (player->HasAura(SPELL_SCENE_YRGRIM))
+                {
+                    introViewer = player->GetGUID();
+                    // The client reveal runs for 21 seconds. Recover if its terminal packet is lost.
+                    introTimeRemaining = 30 * IN_MILLISECONDS;
+                    return;
+                }
             }
-            if ((me->GetDistance(who) < 60.0f) && !introSecond)
-            {
-                if (instance->getScenarionStep() == DATA_STAGE_4)
-                    instance->DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, 50581); //Step 5
-                introSecond = true;
-                ZoneTalk(0);
-                me->GetMotionMaster()->MoveJump(4878.13f, 522.01f, -49.09f, me->GetOrientation(), 20.0f, 10.0f);
-                me->SetHomePosition(4878.13f, 522.01f, -49.09f, 4.51f);
-            }
+
+            StartChallengeIntro(player);
         }
 
         void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType dmgType) override
@@ -886,6 +903,24 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            if (!introViewer.IsEmpty())
+            {
+                Player* viewer = ObjectAccessor::GetPlayer(*me, introViewer);
+                if (!viewer || !viewer->IsAlive())
+                {
+                    introViewer.Clear();
+                    introOne = false;
+                }
+                else if (!viewer->HasAura(SPELL_SCENE_YRGRIM) || introTimeRemaining <= diff)
+                {
+                    introViewer.Clear();
+                    viewer->RemoveAurasDueToSpell(SPELL_SCENE_YRGRIM);
+                    StartChallengeIntro(viewer);
+                }
+                else
+                    introTimeRemaining -= diff;
+            }
+
             if (!UpdateVictim() && me->isInCombat())
                 return;
 
