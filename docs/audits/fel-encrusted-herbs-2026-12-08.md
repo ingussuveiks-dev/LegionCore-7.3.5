@@ -1,0 +1,7 @@
+# Fel-Encrusted Herb un Fel-Encrusted Herb Cluster
+
+Broken Shore mezgli 269278 un 269887 izmanto `Treasure` atslēgas 72960 un 73715. Abas tabulas bija tukšas, lai gan zem pašu mezglu ID bija 15 laupījuma rindas katram. Migrācija sasaista tās ar mezglu izmantotajām atslēgām. Saglabāti priekšmeti, daudzumi, varbūtības un esošās Herbalism kvestu prasības. [Fel-Encrusted Herb](https://www.wowhead.com/object%3D269278/fel-encrusted-herb) · [Fel-Encrusted Herb Cluster](https://warcraft.wiki.gg/wiki/Fel-Encrusted_Herb_Cluster)
+
+Sākotnējā būvē servera laupījuma ielādētājs apstiprināja abas tukšās atslēgas. Pēc divkāršas migrācijas pārbaudīts visu 30 laupījuma rindu pilns saturs. Horde un Alliance abi mezglu veidi deva parastu Aethril no oriģinālā Broken Shore izvietojuma un *Ragged Strips of Silk* pēc pabeigtas pirmās pakāpes. Izmantots īstais Herbalism un laupījuma ceļš ar palielinātu izkrišanas iespēju. Pārējo sākuma priekšmetu prasības ir saglabātas datos. To faktiskā izkrišana un klienta attēlojums paliek atsevišķas pārbaudes.
+
+Darba migrācijas SHA-1 `373768D340F39061EF801C6BC5A3260AE726546C` reģistrēta kā `RELEASED`. Abi darba serveri sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, brīdinājumiem, kļūdām vai `DBErrors.log` ierakstiem. Arhīvā `build-extractors/bin/Release/fixed/2026-12-08-fel-encrusted-herbs/` saglabāti 56 pārbaudīti diagnostikas faili. Manifesta SHA-256 ir `7CFF7A5AAB2522E1367A717EB017E0708F1C0DE42170239E0EACF0D82AFA91F4`. Noņemti četri pārģenerējami faili, atbrīvojot 151 300 131 baitu.

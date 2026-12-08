@@ -38,8 +38,9 @@ void LoadAethril()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(272778,266387,266393,266395,266405,266406,266430,266433,266435)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest BETWEEN 40013 AND 40017");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest BETWEEN 40013 AND 40017");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry=244774");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(62214,244774)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(244774,269278,269887)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template "
+        "WHERE Entry IN(62214,244774,72960,73715,269278,269887)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Item=129153 AND Entry IN(89801,90318,90379,90380,90389,90390,90616,109826)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
         "(SourceTypeOrReferenceId=4 AND SourceGroup IN(62214,244774)) OR (SourceTypeOrReferenceId=30 AND SourceEntry=129135)");
@@ -65,26 +66,26 @@ void LoadAethril()
     sSpellMgr->LoadSpellPrcoCheck();
 }
 
-class AethrilPlacement : public GameObject
+class HerbPlacement : public GameObject
 {
 public:
-    AethrilPlacement(Map& map, uint32 index)
+    HerbPlacement(Map& map, uint32 index, uint32 entry = Node, uint32 zone = 7334)
     {
         auto row = WorldDatabase.PQuery("SELECT guid,position_x,position_y,position_z,orientation,rotation0,rotation1,rotation2,rotation3 "
-            "FROM gameobject WHERE id=%u AND map=1220 AND zoneId=7334 AND PhaseId='' ORDER BY guid LIMIT %u,1", Node, index);
-        Require(bool(row), "An original Azsuna Aethril placement is missing");
+            "FROM gameobject WHERE id=%u AND map=1220 AND zoneId=%u AND PhaseId='' ORDER BY guid LIMIT %u,1", entry, zone, index);
+        Require(bool(row), "An original Legion herb placement is missing");
         auto fields = row->Fetch();
         m_DBTableGuid = fields[0].GetUInt64();
         Position const pos(fields[1].GetFloat(), fields[2].GetFloat(), fields[3].GetFloat(), fields[4].GetFloat());
         G3D::Quat const rotation(fields[5].GetFloat(), fields[6].GetFloat(), fields[7].GetFloat(), fields[8].GetFloat());
         map.LoadGrid(pos.GetPositionX(), pos.GetPositionY());
-        Require(Create(m_DBTableGuid, Node, &map, PHASEMASK_NORMAL, pos, rotation, 255, GO_STATE_READY) &&
-            map.AddToMap(static_cast<GameObject*>(this)), "Could not publish the exact Aethril placement");
+        Require(Create(m_DBTableGuid, entry, &map, PHASEMASK_NORMAL, pos, rotation, 255, GO_STATE_READY) &&
+            map.AddToMap(static_cast<GameObject*>(this)), "Could not publish the exact herb placement");
         Update(10000);
-        Require(getLootState() == GO_READY, "Aethril placement failed to become ready");
+        Require(getLootState() == GO_READY, "Herb placement failed to become ready");
     }
 
-    ~AethrilPlacement()
+    ~HerbPlacement()
     {
         if (IsInWorld())
             GetMap()->RemoveFromMap(static_cast<GameObject*>(this), false);
@@ -111,14 +112,14 @@ public:
     }
 };
 
-void Gather(Herbalist& player, AethrilPlacement& node, bool questActive, bool collectSilk = false, bool collectHerb = false)
+void Gather(Herbalist& player, HerbPlacement& node, bool questActive, bool collectSilk = false, bool collectHerb = false)
 {
     Move(player, node.GetPosition());
-    Require(player.CastSpell(&node, 2366, false) == SPELL_CAST_OK, "Native Herbalism rejected Aethril");
+    Require(player.CastSpell(&node, 2366, false) == SPELL_CAST_OK, "Native Herbalism rejected the herb");
     Tick(player, 4000);
-    Require(player.GetLootGUID() == node.GetGUID(), "Native Herbalism did not open Aethril");
+    Require(player.GetLootGUID() == node.GetGUID(), "Native Herbalism did not open the herb");
     auto* loot = node.IsPersonal() ? player.GetPersonalLoot(node.GetGUID()) : &node.loot;
-    Require(loot, "Aethril did not publish its native loot container");
+    Require(loot, "The herb did not publish its native loot container");
     WorldPackets::Loot::LootResponse response;
     loot->BuildLootResponse(response, &player, ALL_PERMISSION);
     bool foundHerb = false;
@@ -142,6 +143,41 @@ void Gather(Herbalist& player, AethrilPlacement& node, bool questActive, bool co
     WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
     close.Unit = node.GetGUID();
     player.GetSession()->HandleLootRelease(close);
+}
+
+void CheckFelEncrusted(bool expectLoot)
+{
+    for (auto const& [entry, treasure] : {std::pair{269278u, 72960u}, std::pair{269887u, 73715u}})
+    {
+        auto* info = sObjectMgr->GetGameObjectTemplate(entry);
+        Require(info && info->GetLootId() == treasure, "The native Broken Shore treasure link changed");
+        Require(bool(LootTemplates_Gameobject.GetLootFor(treasure)) == expectLoot, "The linked Broken Shore loot has the wrong availability");
+        if (!expectLoot)
+            continue;
+
+        for (uint8 race : {RACE_HUMAN, RACE_ORC})
+        {
+            uint32 const attempt = 400320 + (entry == 269887 ? 10 : 0) + race;
+            Map map(BrokenIsles, attempt, 0, DIFFICULTY_NONE);
+            HerbPlacement before(map, 0, entry, 7543);
+            HerbPlacement after(map, 1, entry, 7543);
+            Herbalist player(map, attempt, race, before.GetPosition());
+            player.SetLevel(110);
+            player.learnSpell(2366, false, 0, false);
+            player.SetSkill(SKILL_HERBALISM, 1, 100, 800);
+            Gather(player, before, false, true, true);
+            Require(player.HasItemCount(Herb) && player.GetQuestStatus(RaggedStripsOfSilk) == QUEST_STATUS_NONE,
+                "The herb omitted its ordinary loot or gave a starter before rank one");
+            player.SetRewardedQuest(SpayedByTheSpade);
+            Gather(player, after, false, true, true);
+            Require(player.GetQuestStatus(RaggedStripsOfSilk) == QUEST_STATUS_COMPLETE,
+                "The Broken Shore herb did not give its eligible starter");
+        }
+    }
+    if (expectLoot)
+        std::cout << "PASS both Broken Shore herb types gave ordinary herbs and the eligible rank starter to both factions\n";
+    else
+        std::cout << "EXPECTED COUNTERFACTUAL: both native Broken Shore herb loot keys were empty\n";
 }
 
 bool TakeStrip(Herbalist& player, Map& map, uint64 guid, bool usePet)
@@ -206,6 +242,11 @@ void CheckAethril()
     for (Rates rate : {RATE_DROP_ITEM_POOR, RATE_DROP_ITEM_NORMAL, RATE_DROP_ITEM_UNCOMMON, RATE_DROP_ITEM_RARE,
         RATE_DROP_ITEM_EPIC, RATE_DROP_ITEM_LEGENDARY, RATE_DROP_ITEM_ARTIFACT, RATE_DROP_ZONE_LOOT})
         sWorld->setRate(rate, 1000.f);
+    if (char const* felEncrusted = std::getenv("FEL_ENCRUSTED_HERBS"))
+    {
+        CheckFelEncrusted(std::string_view(felEncrusted) == "fixed");
+        return;
+    }
     auto const* reward = sSpellMgr->GetSpellInfo(193415);
     Require(reward && reward->GetEffect(EFFECT_0)->Effect == SPELL_EFFECT_LEARN_SPELL, "The original Aethril rank reward is missing");
     uint32 const rank = reward->GetEffect(EFFECT_0)->TriggerSpell;
@@ -234,7 +275,7 @@ void CheckAethril()
         Accept(player, *kuhuine, SpayedByTheSpade);
         Require(player.GetQuestStatus(SpayedByTheSpade) == QUEST_STATUS_NONE, "A visitor skipped Aethril Sample");
         {
-            AethrilPlacement source(map, 0);
+            HerbPlacement source(map, 0);
             Gather(player, source, false, false, discoveryMode != nullptr);
         }
         Require(player.GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_NONE, "Harvesting before rank two started rank three");
@@ -245,7 +286,7 @@ void CheckAethril()
         Accept(player, *kuhuine, SpayedByTheSpade);
         Require(player.GetQuestStatus(SpayedByTheSpade) == QUEST_STATUS_INCOMPLETE, "Kuhuine did not offer the next Aethril quest");
         {
-            AethrilPlacement source(map, 1);
+            HerbPlacement source(map, 1);
             Gather(player, source, true);
         }
         Require(player.GetQuestStatus(SpayedByTheSpade) == QUEST_STATUS_COMPLETE &&
@@ -256,7 +297,7 @@ void CheckAethril()
         Require(player.GetQuestRewardStatus(SpayedByTheSpade) && player.HasSpell(rank) &&
             !player.GetItemCount(Pistil) && !player.GetItemCount(Stamen), "Kuhuine did not consume both items and teach the Aethril rank");
         {
-            AethrilPlacement source(map, 2);
+            HerbPlacement source(map, 2);
             Gather(player, source, false, true);
         }
         Require(player.GetQuestStatus(RaggedStripsOfSilk) == QUEST_STATUS_COMPLETE, "The original plant did not start rank two");
@@ -288,19 +329,19 @@ void CheckAethril()
         Require(player.AddItem(Herb, 1) && player.GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_NONE,
             "An unrelated item receipt started the discovery");
         {
-            AethrilPlacement source(map, 3);
+            HerbPlacement source(map, 3);
             Gather(player, source, false);
         }
         Require(player.GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_NONE, "Opening a plant without obtaining Aethril started the discovery");
         sWorld->setRate(RATE_DROP_ZONE_LOOT, 0.f);
         {
-            AethrilPlacement source(map, 4);
+            HerbPlacement source(map, 4);
             Gather(player, source, false, false, true);
         }
         Require(player.GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_NONE, "A failed discovery roll opened the quest");
         sWorld->setRate(RATE_DROP_ZONE_LOOT, 1000.f);
         {
-            AethrilPlacement source(map, 5);
+            HerbPlacement source(map, 5);
             Gather(player, source, false, false, true);
         }
         Require(player.GetQuestStatus(ASlipOfTheHand) == (expectDiscovery ? QUEST_STATUS_COMPLETE : QUEST_STATUS_NONE),
@@ -314,7 +355,7 @@ void CheckAethril()
         Require(player.GetQuestRewardStatus(ASlipOfTheHand) && player.HasSpell(thirdRank),
             "Kuhuine did not reward the actual Aethril discovery");
         {
-            AethrilPlacement source(map, 6);
+            HerbPlacement source(map, 6);
             Gather(player, source, false, false, true);
         }
         Require(player.GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_REWARDED, "Harvesting again restarted the rewarded discovery");
