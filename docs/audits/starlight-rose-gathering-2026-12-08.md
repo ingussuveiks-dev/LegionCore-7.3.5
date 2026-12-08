@@ -6,4 +6,4 @@ Izolētais serveris ar sākotnējiem datiem atrada tukšu 62237 un astoņus iera
 
 Pirmā izolētā pārbaude palaida nosacījumu ielādētāju ar apzināti tukšu testa tabulu. Otrajā pārbaudē testa objektīva skaitītājam bija padots mērķa rindas ID. Pēc testa labojumiem pareizā sākotnējā un salabotā pārbaude neziņoja par jaunām avārijām, `DBErrors.log` ierakstiem, kļūdām vai brīdinājumiem. Izolētajā datubāzē noņemti četri testa atlīdzību ieraksti, un 62237 atjaunots sākotnējā tukšajā stāvoklī. Privātais MariaDB process noslēdzās ar kodu 0.
 
-Migrācija ir sagatavota nākamajai darba servera palaišanai. Pašreizējās spēles laikā datu izvietošana un darba servera palaišanas pārbaude vēl gaida.
+Pēc spēlētāja nākamās darba servera palaišanas apstiprināju migrācijas statusu `RELEASED` un SHA-1 `58BF2AFB8C2E9AF3CDF0267D2A341FE3C0FA4468`. Dzīvajos datos ir astoņi ieraksti gan zem 62237, gan zem 244778. Darba `worldserver` sasniedza gatavību plkst. 16.35.42, un `Crashes` direktorijā nebija jaunu failu.
