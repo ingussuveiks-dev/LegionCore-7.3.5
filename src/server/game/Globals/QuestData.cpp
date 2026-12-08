@@ -1086,7 +1086,11 @@ void QuestDataStoreMgr::LoadQuests()
                 // Postmaster chain and intentionally send the same invitation.
                 bool isSharedPostmasterInvite = qinfo->RewardMailTemplateId == 426
                     && qinfo->GetQuestId() == 41411 && used_mt_itr->second == 41368;
-                if (!isSharedPostmasterInvite)
+                // Both faction variants of News for Nixxie send the same letter.
+                bool isSharedNixxieReward = qinfo->RewardMailTemplateId == 407 &&
+                    ((qinfo->GetQuestId() == 37516 && used_mt_itr->second == 37517) ||
+                     (qinfo->GetQuestId() == 37517 && used_mt_itr->second == 37516));
+                if (!isSharedPostmasterInvite && !isSharedNixxieReward)
                 {
                     TC_LOG_ERROR("sql.sql", "LoadQuests() >> Quest %u has `RewardMailTemplateId` = %u but mail template  %u already used for quest %u, quest will not have a mail reward.", qinfo->GetQuestId(), qinfo->RewardMailTemplateId, qinfo->RewardMailTemplateId, used_mt_itr->second);
                     qinfo->RewardMailTemplateId = 0;

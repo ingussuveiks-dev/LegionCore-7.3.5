@@ -5,6 +5,7 @@
 #include "GameObjectModel.h"
 #include "GameObjectPackets.h"
 #include "GossipData.h"
+#include "Mail.h"
 #include "NPCPackets.h"
 
 void AddSC_wod_nagrand();
@@ -21,7 +22,7 @@ constexpr uint32 Possession = 83750;
 constexpr uint32 Ring = 114121;
 Position const Trail{3995.0f, 7060.0f, 66.686f, 3.14f};
 
-void LoadPrecipice(std::string const& migration, std::string const& brokyo)
+void LoadPrecipice(std::string const& migration, std::string const& brokyo, std::string const& nixxie)
 {
     auto const questIds = std::string("(35945,35970,35972,35973,35985,36117,37511,37516,37517,37671)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -29,7 +30,7 @@ void LoadPrecipice(std::string const& migration, std::string const& brokyo)
         ShadowWorldTable(table, "ID IN" + questIds);
     ShadowWorldTable("quest_objectives", "QuestID IN" + questIds);
     ShadowWorldTable("quest_visual_effect", "ID IN (SELECT ID FROM quest_objectives)");
-    ShadowWorldTable("creature", "map=1116 AND id IN(76508,83570,83641,83655,83686,83695,83734,83750,88892)");
+    ShadowWorldTable("creature", "(map=1116 AND id IN(76508,83570,83641,83655,83686,83695,83734,83750)) OR (map IN(1330,1331) AND id=88892)");
     ShadowWorldTable("creature_template", "entry IN(299,76508,83570,83641,83655,83686,83695,83734,83750,88892)");
     ShadowWorldTable("creature_template_addon", "entry IN(76508,83570,83641,83655,83686,83695,83734,83750,88892)");
     ShadowWorldTable("creature_queststarter", "quest IN" + questIds);
@@ -38,6 +39,7 @@ void LoadPrecipice(std::string const& migration, std::string const& brokyo)
     ShadowWorldTable("gameobject_template", "entry IN(232568,233510,233516,233554)");
     ShadowWorldTable("gameobject_loot_template", "Entry IN(54522,54525,54540)");
     ShadowWorldTable("creature_loot_template", "Entry IN(83570,83641,83655)");
+    ShadowWorldTable("mail_loot_template", "Entry=407");
     ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=13 AND SourceEntry=167545) OR (SourceTypeOrReferenceId=19 AND SourceEntry IN" + questIds + ")");
     if (!migration.empty())
     {
@@ -48,6 +50,11 @@ void LoadPrecipice(std::string const& migration, std::string const& brokyo)
     {
         ApplyMigration(brokyo);
         ApplyMigration(brokyo);
+    }
+    if (!nixxie.empty())
+    {
+        ApplyMigration(nixxie);
+        ApplyMigration(nixxie);
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadScriptNames();
@@ -82,9 +89,11 @@ void LoadPrecipice(std::string const& migration, std::string const& brokyo)
     sObjectMgr->LoadGameobjects();
     Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))() == 3, "The original chest loot tables did not load");
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "Brokyo's native loot table did not load");
+    if (!nixxie.empty())
+        Require((LootTemplates_Mail.*Access(LoadLootTableTag{}))() == 1, "Nixxie's original mail attachment did not load");
     LoadGameObjectModelList(sWorld->GetDataPath());
-    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Precipice::MapId, {}}});
-    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Precipice::MapId, {}}});
+    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Precipice::MapId, {}}, {1330, {}}, {1331, {}}});
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Precipice::MapId, {}}, {1330, {}}, {1331, {}}});
 }
 
 void MovePrecipice(LootPlayer& player, Position const& location)
@@ -246,8 +255,10 @@ void CheckBrokyo(LootPlayer& player, LootPlayer& bystander, Creature& greblin)
             boss.Update(100);
             player.GetMap()->MoveAllCreaturesInMoveList();
         }
-        Require(boss.getVictim() == &player && boss.GetExactDist(&headPosition) < 2.0f,
-            "Brokyo did not land and engage the player who provoked him");
+        if (boss.getVictim() != &player || boss.GetExactDist(&headPosition) >= 2.0f)
+            throw std::runtime_error("Brokyo did not land and engage at attempt " + std::to_string(attempt + 1) +
+                ", distance from possession " + std::to_string(boss.GetExactDist(&headPosition)) +
+                ", victim " + std::to_string(boss.getVictim() ? boss.getVictim()->GetGUIDLow() : 0));
 
         LootPet pet(player, *player.GetMap());
         KillPrecipice(player, pet, boss);
@@ -272,10 +283,14 @@ void CheckBrokyo(LootPlayer& player, LootPlayer& bystander, Creature& greblin)
         if (!player.HasItemCount(Ring))
         {
             boss.RemoveCorpse(false);
+            player.GetMap()->MoveAllCreaturesInMoveList();
             boss.Respawn(false, 0);
             Require(boss.IsAlive(), "The original Brokyo did not respawn for the next loot roll");
             for (unsigned tick = 0; tick < 50; ++tick)
+            {
                 boss.Update(100);
+                player.GetMap()->MoveAllCreaturesInMoveList();
+            }
         }
     }
     Require(player.GetQuestStatus(BrokyoQuest) == QUEST_STATUS_COMPLETE, "Native Brokyo loot did not finish the ring objective");
@@ -285,11 +300,61 @@ void CheckBrokyo(LootPlayer& player, LootPlayer& bystander, Creature& greblin)
         !player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(37516), false), "Dizzy offered the wrong faction return");
 }
 
+void CheckNixxieMail()
+{
+    constexpr uint32 Nixxie = 88892;
+    for (auto const& [mapId, race, spawn, quest, otherQuest] : std::array<std::tuple<uint32, uint8, uint64, uint32, uint32>, 2>{{
+        {1330, RACE_ORC, 347803, 37516, 37517}, {1331, RACE_HUMAN, 261120, 37517, 37516}}})
+    {
+        auto const* placement = sObjectMgr->GetCreatureData(spawn);
+        Require(placement && placement->id == Nixxie && placement->mapid == mapId, "The faction garrison is missing Nixxie");
+        Position const gate{placement->posX, placement->posY, placement->posZ, placement->orientation};
+        Map map(mapId, 300, 0, DIFFICULTY_NORMAL);
+        map.LoadGrid(gate.GetPositionX(), gate.GetPositionY());
+        uint64 const guid = 9000000 + quest + uint64(GetCurrentProcessId()) * 100000;
+        LootPlayer player(KeepSession(map, "Nixxie reward"), map, guid, gate);
+        PrepareVisitor(player, race);
+        player.SetLevel(105);
+        MovePrecipice(player, gate);
+        auto* nixxie = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(mapId, Nixxie, spawn));
+        Require(nixxie, "The original garrison quest recipient did not load");
+        auto const* offer = sQuestDataStore->GetQuestTemplate(quest);
+        Require(offer && !player.CanTakeQuest(offer, false), "News for Nixxie opened before Brokyo's reward");
+        player.SetRewardedQuest(BrokyoQuest);
+        Require(player.CanTakeQuest(offer, false) && !player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(otherQuest), false),
+            "The garrison reward did not preserve faction and quest gates");
+        player.AddQuestAndCheckCompletion(offer, &player);
+        auto const before = GameTime::GetGameTime();
+        RewardPrecipice(player, *nixxie, quest);
+        RewardPrecipice(player, *nixxie, quest);
+        Require(player.GetQuestRewardStatus(quest), "The original Nixxie did not reward the faction return");
+
+        auto findMail = [guid]
+        {
+            return CharacterDatabase.PQuery("SELECT m.id,m.sender,m.deliver_time,m.subject,i.itemEntry"
+                " FROM mail m JOIN mail_items mi ON mi.mail_id=m.id JOIN item_instance i ON i.guid=mi.item_guid"
+                " WHERE m.mailTemplateId=407 AND m.receiver=" UI64FMTD, guid);
+        };
+        auto mail = findMail();
+        for (unsigned attempt = 0; !mail && attempt < 30; ++attempt)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            mail = findMail();
+        }
+        Require(mail && mail->GetRowCount() == 1, "The garrison reward did not produce exactly one delayed mail with an attachment");
+        auto const* row = mail->Fetch();
+        Require(row[1].GetUInt64() == Nixxie && row[2].GetUInt64() == uint64(before + 7200) &&
+            row[3].GetString() == "Payroll Adjustment" && row[4].GetUInt32() == 119128,
+            "The delayed mail did not retain the expected sender, time, subject and dividend item");
+    }
+}
+
 void CheckPrecipice()
 {
     auto const migration = sConfigMgr->GetStringDefault("BrokenPrecipice.Migration", "");
     auto const brokyo = sConfigMgr->GetStringDefault("BrokenPrecipice.Brokyo", "");
-    LoadPrecipice(migration, brokyo);
+    auto const nixxie = sConfigMgr->GetStringDefault("BrokenPrecipice.Nixxie", "");
+    LoadPrecipice(migration, brokyo, nixxie);
     Map map(Precipice::MapId, 300, 0, DIFFICULTY_NONE);
     map.LoadGrid(Trail.GetPositionX(), Trail.GetPositionY());
     LootPlayer alliance(KeepSession(map, "Broken Precipice Alliance"), map, 35945, Trail);
@@ -381,9 +446,13 @@ void CheckPrecipice()
         !alliance.CanTakeQuest(sQuestDataStore->GetQuestTemplate(Dizzy), false), "One branch alone unlocked the next campaign quest");
     if (!brokyo.empty())
         CheckBrokyo(alliance, horde, *rescued);
+    if (!nixxie.empty())
+        CheckNixxieMail();
     std::cout << "PASS native Broken Precipice acceptance for both factions, landing, personal actor, three native relics and branch prerequisites";
     if (!brokyo.empty())
         std::cout << ", native Brokyo fight, pet kill, ring loot and matching Alliance return";
+    if (!nixxie.empty())
+        std::cout << ", both faction Nixxie hand-ins and one delayed dividend per player";
     std::cout << '\n';
 }
 }
