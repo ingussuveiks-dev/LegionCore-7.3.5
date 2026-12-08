@@ -58,6 +58,7 @@
 #include "SharedDefines.h"
 #include "SpectatorAddon.h"
 #include "Spell.h"
+#include "PrimalFury.h"
 #include "OutOfDarkness.h"
 #include "ArboretumSerpent.h"
 #include "BarrierToEntry.h"
@@ -1017,6 +1018,21 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
         return;
     }
 
+    if (m_spellInfo->Id == PrimalFury::Sacrifice && effIndex == EFFECT_0 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY &&
+        m_caster->GetMapId() == PrimalFury::MapId && m_caster->GetEntry() == PrimalFury::Initiate)
+    {
+        auto* initiate = m_caster->ToTempSummon();
+        auto* summoner = initiate ? initiate->GetSummoner() : nullptr;
+        auto* azuka = summoner ? summoner->ToCreature() : nullptr;
+        if (azuka && PrimalFury::IsBoss(*azuka, PrimalFury::Azuka) && azuka->IsAlive() && azuka->isInCombat() &&
+            m_caster->IsWithinDistInMap(azuka, 3.f) && m_caster->IsWithinLOSInMap(azuka))
+        {
+            AddUnitTarget(azuka, effMask, false, false);
+            m_targets.SetUnitTarget(azuka);
+        }
+        return;
+    }
+
     if (m_spellInfo->Id == PirateAccuracy::CircleLaunch && targetType.GetTarget() == TARGET_DEST_NEARBY_ENTRY &&
         m_targets.HasDst())
         if (Player* player = m_caster->ToPlayer(); player && PirateAccuracy::CanSwitchCannons(*player, *m_targets.GetDstPos()))
@@ -1065,6 +1081,13 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     // Break Gong Credit has a self range, but its fourth effect still needs the nearby gong.
     if (range <= 0.0f && m_spellInfo->Id == 104012 && effIndex == EFFECT_3 && m_caster->GetMapId() == 860)
         range = INTERACTION_DISTANCE;
+
+    // Both native companion summons have zero cast range, while their first
+    // effect uses the selected guide's nearby-entry destination.
+    if (range <= 0.0f && effIndex == EFFECT_0 && targetType.GetTarget() == TARGET_DEST_NEARBY_ENTRY)
+        if (Player* player = m_caster->ToPlayer(); player && m_spellInfo->Id == PrimalFury::For(*player).SummonGuide &&
+            PrimalFury::CanStartFinale(*player))
+            range = INTERACTION_DISTANCE;
 
     // Fusion Core's self-range sweep still needs the gnome that physically meets the private orb.
     if (m_spellInfo->Id == 86419 && effIndex == EFFECT_1 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY &&

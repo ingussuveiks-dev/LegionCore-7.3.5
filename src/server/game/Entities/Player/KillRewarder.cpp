@@ -32,6 +32,7 @@
 #include "Player.h"
 #include "PirateAccuracy.h"
 #include "PlaguelandsCaravan.h"
+#include "PrimalFury.h"
 #include "ScenarioMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -302,6 +303,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 player->GetMap() != creature->GetMap() || player->GetQuestStatus(garrisonBattle) != QUEST_STATUS_INCOMPLETE))
                 return;
             auto garrisonBattleReceipt = garrisonBattle ? player->GetQuestCancellationReceipt(garrisonBattle) : nullptr;
+            bool const primalBoss = PrimalFury::IsBoss(*creature, PrimalFury::Gorgorek) || PrimalFury::IsBoss(*creature, PrimalFury::Azuka);
+            uint32 const primalQuest = primalBoss ? PrimalFury::For(*player).Quest : 0;
+            auto primalReceipt = primalQuest && PrimalFury::CanFight(*player, victimEntry) ? player->GetQuestCancellationReceipt(primalQuest) : nullptr;
             auto drumReceipt = CeremonialDrums::IsQuestDrumtaker(creature) && CeremonialDrums::NeedsSmallDrum(*player) &&
                 player->InSamePhase(creature) ? player->GetQuestCancellationReceipt(CeremonialDrums::QuestId) : nullptr;
             bool const ritualEye = victimEntry == TanaanEyeOfKilrogg::Eye && creature->GetMapId() == TanaanEyeOfKilrogg::MapId;
@@ -373,6 +377,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
             {
                 if (garrisonBattle && (!garrisonBattleReceipt || garrisonBattleReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(garrisonBattle) != garrisonBattleReceipt))
+                    return;
+                if (primalBoss && (!primalReceipt || primalReceipt->load(std::memory_order_acquire) ||
+                    player->GetQuestCancellationReceipt(primalQuest) != primalReceipt))
                     return;
                 if (ritualEye && (!ritualReceipt || ritualReceipt->load(std::memory_order_acquire) ||
                     !TanaanEyeOfKilrogg::HasEye(*player) || player->GetQuestCancellationReceipt(TanaanEyeOfKilrogg::QuestId) != ritualReceipt))

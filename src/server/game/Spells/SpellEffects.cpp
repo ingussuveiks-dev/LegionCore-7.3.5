@@ -84,6 +84,7 @@
 #include "SkillExtraItems.h"
 #include "SocialMgr.h"
 #include "Spell.h"
+#include "PrimalFury.h"
 #include <typeinfo>
 #include "HealingAmount.h"
 #include "SpellAuraEffects.h"
@@ -1967,6 +1968,22 @@ void Spell::EffectForceCast(SpellEffIndex effIndex)
 
     // normal case
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(triggered_spell_id);
+
+    // The original Soul of Flame still refers to a removed self-kill spell.
+    // Use the client's native self-kill for the actual sacrificing initiate.
+    if (!spellInfo && m_spellInfo->Id == PrimalFury::Sacrifice && effIndex == EFFECT_1 && triggered_spell_id == 77315 &&
+        unitTarget == m_caster && m_caster->GetMapId() == PrimalFury::MapId && m_caster->GetEntry() == PrimalFury::Initiate)
+    {
+        auto* initiate = m_caster->ToTempSummon();
+        auto* owner = initiate ? initiate->GetSummoner() : nullptr;
+        auto* azuka = owner ? owner->ToCreature() : nullptr;
+        if (azuka && PrimalFury::IsBoss(*azuka, PrimalFury::Azuka) && azuka->IsAlive() && azuka->isInCombat() &&
+            m_caster->IsWithinDistInMap(azuka, 3.f) && m_caster->IsWithinLOSInMap(azuka) && sSpellMgr->GetSpellInfo(7))
+        {
+            unitTarget->CastSpell(unitTarget, 7, true);
+            return;
+        }
+    }
 
     if (!spellInfo)
     {

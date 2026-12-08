@@ -26,6 +26,7 @@
 #include "DisableMgr.h"
 #include "AgamandExtraction.h"
 #include "CreatureAI.h"
+#include "PrimalFury.h"
 #include "Dozercism.h"
 #include "HonoringSuccess.h"
 #include "DynamicTree.h"
@@ -4411,6 +4412,18 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* primalPlayer = nullptr;
+    if ((spellId == PrimalFury::Alliance.SummonGuide && entry == PrimalFury::Alliance.Guide) ||
+        (spellId == PrimalFury::Horde.SummonGuide && entry == PrimalFury::Horde.Guide))
+    {
+        primalPlayer = summoner ? summoner->ToPlayer() : nullptr;
+        if (!primalPlayer || primalPlayer->GetMap() != this || !primalPlayer->IsAlive() ||
+            PrimalFury::For(*primalPlayer).SummonGuide != spellId || !PrimalFury::CanStartFinale(*primalPlayer) ||
+            !properties || properties->ID != PrimalFury::SummonProperties || PrimalFury::FindEscort(*primalPlayer))
+            return nullptr;
+        viewerGuid = primalPlayer->GetGUID();
+    }
+
     Player* ritualOwner = nullptr;
     if (GetId() == TanaanEyeOfKilrogg::MapId)
     {
@@ -5744,6 +5757,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (greblinRescuer)
         greblinRescuer->BindQuestObject(BrokenPrecipice::Rescue, summon);
+
+    if (primalPlayer)
+        primalPlayer->BindQuestObject(PrimalFury::For(*primalPlayer).Quest, summon);
 
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spellId);
     if (summoner)

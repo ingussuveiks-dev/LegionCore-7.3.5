@@ -1,4 +1,5 @@
 void AddSC_wod_gorgrond();
+void AddSC_garrison_primal_fury();
 void AddSC_wod_spires_of_arak();
 void AddSC_wod_tanaan_jungle();
 void AddSC_edge_of_reality();
@@ -81,6 +82,7 @@ void AddSC_upper_blackrock_spire();
 void AddDraenorScripts()
 {
     AddSC_wod_gorgrond();
+    AddSC_garrison_primal_fury();
     AddSC_wod_spires_of_arak();
     AddSC_wod_tanaan_jungle();
     AddSC_edge_of_reality();

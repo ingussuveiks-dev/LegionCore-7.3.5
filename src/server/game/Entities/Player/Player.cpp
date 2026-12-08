@@ -92,6 +92,7 @@
 #include "DisableMgr.h"
 #include "Dozercism.h"
 #include "GorgorekAwakening.h"
+#include "PrimalFury.h"
 #include "DuelPackets.h"
 #include "EquipmentSetPackets.h"
 #include "Formulas.h"
@@ -21849,6 +21850,13 @@ void Player::RemoveActiveQuest(uint32 quest_id)
     if (quest_id == GorgorekAwakening::QuestFor(*this))
         RemoveAurasDueToSpell(GorgorekAwakening::SceneSpell);
 
+    auto const& primal = PrimalFury::For(*this);
+    if (quest_id == primal.Quest)
+    {
+        RemoveAurasDueToSpell(primal.SummonGuide);
+        RemoveAurasDueToSpell(primal.SceneAura);
+    }
+
     if (auto const* site = TanaanPlanningMap::ForOil(quest_id); site && !IsQuestDailyRewarded(quest_id))
     {
         auto const faction = TanaanPlanningMap::Faction(*this);
@@ -22304,6 +22312,31 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid /*= ObjectGuid::E
     KilledMonsterCredit(entry, guid, 0);
 }
 
+Creature* PrimalFury::FindEscort(Player& player)
+{
+    if (!player.GetMap() || player.GetMapId() != MapId)
+        return nullptr;
+
+    auto const& route = For(player);
+    for (auto const& guid : *player.GetSummonList(route.Guide))
+        if (Creature* actor = player.GetMap()->GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+            actor->HasQuestObjectScope() && !actor->IsQuestObjectExpired() &&
+            actor->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == route.SummonGuide)
+            return actor;
+    return nullptr;
+}
+
+bool PrimalFury::ReadyToWitness(Player& player)
+{
+    if (!CanStartFinale(player) || !player.IsAlive() || player.IsSpectator() ||
+        !player.GetQuestObjectiveData(For(player).Quest, For(player).Guide) || !player.HasAura(For(player).SceneAura) ||
+        player.GetExactDist(&WitnessPoint) > 24.f)
+        return false;
+
+    Creature* guide = FindEscort(player);
+    return guide && guide->AI() && guide->AI()->GetData(WitnessReady);
+}
+
 void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSpellId)
 {
     KilledMonsterCredit(entry, guid, killingSpellId, 0);
@@ -22384,6 +22417,16 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
             (questid != GorgorekAwakening::QuestFor(*this) || !GorgorekAwakening::CanFightDuurg(*this) ||
                 !killed || killed->IsAlive() || !GorgorekAwakening::IsDuurg(*killed)))
             continue;
+
+        if (questid == PrimalFury::Alliance.Quest || questid == PrimalFury::Horde.Quest)
+        {
+            if ((real_entry == PrimalFury::Gorgorek || real_entry == PrimalFury::Azuka) &&
+                (questid != PrimalFury::For(*this).Quest || !PrimalFury::CanFight(*this, real_entry) ||
+                    !killed || killed->IsAlive() || !PrimalFury::IsBoss(*killed, real_entry)))
+                continue;
+            if (real_entry == PrimalFury::Witness && (questid != PrimalFury::For(*this).Quest || !PrimalFury::ReadyToWitness(*this)))
+                continue;
+        }
 
         if (((questid == ArboretumSerpent::CheckpointTraining || questid == ArboretumSerpent::SkyRace) &&
                 real_entry == ArboretumSerpent::CheckpointBalloon) ||
