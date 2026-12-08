@@ -55,10 +55,12 @@ struct go_draenor_war_planning : GameObjectAI
             return;
         uint32 const order = choice.AllianceOrders[response - choice.Responses.begin()];
         auto const site = std::find_if(Assaults.begin(), Assaults.end(), [order](Assault const& row) { return row.Order[0] == order; });
-        if (site == Assaults.end())
+        std::size_t const faction = Faction(player);
+        if (order != AshranOrders[0] && site == Assaults.end())
             return;
 
-        auto const* quest = sQuestDataStore->GetQuestTemplate(site->Order[Faction(player)]);
+        uint32 const questId = order == AshranOrders[0] ? AshranOrders[faction] : site->Order[faction];
+        auto const* quest = sQuestDataStore->GetQuestTemplate(questId);
         if (!quest || !player.CanTakeQuest(quest, true) || !player.CanAddQuest(quest, true))
             return;
 
@@ -90,7 +92,9 @@ private:
             !go->IsWithinDistInMap(&player, go->GetInteractionDistance()) || !go->IsWithinLOSInMap(&player))
             return false;
 
-        return std::none_of(Assaults.begin(), Assaults.end(), [&player, faction](Assault const& row)
+        uint32 const ashran = AshranOrders[faction];
+        return player.GetQuestStatus(ashran) == QUEST_STATUS_NONE && !player.IsQuestDailyRewarded(ashran) &&
+            std::none_of(Assaults.begin(), Assaults.end(), [&player, faction](Assault const& row)
         {
             uint32 const order = row.Order[faction];
             return player.GetQuestStatus(order) != QUEST_STATUS_NONE || player.IsQuestDailyRewarded(order);

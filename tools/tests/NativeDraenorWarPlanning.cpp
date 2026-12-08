@@ -1,8 +1,12 @@
 #define GARRISON_SMOKE_NATIVE_SUPPORT_ONLY
 #include "NativeGarrisonSmoke.cpp"
+#include "AshranCorpseLoot.h"
+#include "AshranMgr.hpp"
+#include "Corpse.h"
 #include "DraenorWarPlanning.h"
 #include "GameObjectModel.h"
 #include "GarrisonMap.h"
+#include "LootPackets.h"
 #include "MiscPackets.h"
 
 #include <span>
@@ -23,7 +27,7 @@ constexpr std::array<uint64, 5> GorianSpawns{372278, 321851, 321868, 321721, 321
 constexpr std::array<uint64, 5> ShattrathSpawns{327658, 327841, 328163, 327696, 327937};
 constexpr std::array<uint64, 5> PitSpawns{306009, 306502, 306564, 306719, 306752};
 constexpr char QuestIds[] = "36675,36697,36674,36696,36822,36823,38191,38178,37523,37524,36685,36699,"
-    "36686,36701,38204,38205,36809,36807,36383,36489";
+    "36686,36701,38204,38205,36809,36807,36383,36489,36684,36698";
 
 void LoadWarPlanning(bool baseline)
 {
@@ -34,7 +38,7 @@ void LoadWarPlanning(bool baseline)
         ;
     std::string const questFilter = std::string(" WHERE ID IN(") + QuestIds + ')';
     query.replace(query.find(" WHERE ID IN"), std::string::npos, questFilter);
-    uint64 const expected = baseline ? 18 : 20;
+    uint64 const expected = baseline ? 20 : 22;
     LoadBarrensQuests(query.c_str(), expected);
     std::string const addonQuery = std::string("SELECT ID, MaxLevel, AllowableClasses, SourceSpellID, PrevQuestID, NextQuestID, ExclusiveGroup, "
         "RewardMailTemplateID, RewardMailDelay, RequiredSkillID, RequiredSkillPoints, RequiredMinRepFaction, RequiredMaxRepFaction, "
@@ -60,7 +64,7 @@ void LoadWarPlanning(bool baseline)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(106681,130627,25394059,25394060)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(236165,236206)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
-        "WHERE quest IN(36674,36696,38191,38178,37523,37524,36685,36699,36686,36701)");
+        "WHERE quest IN(36674,36696,38191,38178,37523,37524,36685,36699,36686,36701,36684,36698)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     Require(sObjectMgr->LoadTrinityStrings(), "The War Planning Map could not load client strings");
@@ -76,6 +80,7 @@ void LoadWarPlanning(bool baseline)
     sSpellMgr->LoadSpellPrcoCheck();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 25400000);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 25400000);
+    ObjectAccessor::SetGuidSize(HighGuid::Corpse, 3670000);
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
     sQuestDataStore->LoadCreatureInvolvedRelations();
@@ -84,7 +89,7 @@ void LoadWarPlanning(bool baseline)
     loot += " WHERE Entry IN (SELECT lootid FROM creature_template WHERE entry IN (SELECT DISTINCT id FROM creature))";
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "The Iron Siegeworks combat fixture has no original loot tables");
     (LootTemplates_Reference.*Access(LoadLootTableTag{}))();
-    std::unordered_map<uint32, std::vector<uint32>> maps{{1116, {}}, {1159, {}}, {1153, {}}, {1331, {}}, {1330, {}}};
+    std::unordered_map<uint32, std::vector<uint32>> maps{{1116, {}}, {1159, {}}, {1153, {}}, {1331, {}}, {1330, {}}, {AshranCorpseLoot::MapId, {}}};
     auto* vmap = static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
     vmap->InitializeThreadUnsafe(maps);
     vmap->GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
@@ -351,6 +356,123 @@ void CheckGroupAssault(std::size_t faction, War::Assault const& site, uint32 cho
         "The level-two scout did not grant the original group assault reward");
 }
 
+void LootAshranFragments(LootPlayer& player, LootPlayer& victim, Map& field, OutdoorPvPAshran& ashran, uint32 corpseId, uint32 count)
+{
+    victim.SetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT, count * 2, false);
+    victim.setDeathState(DEAD);
+    victim.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE);
+    ashran.HandlePlayerResurrects(&victim, AshranZoneID);
+    ashran.HandlePlayerKilled(&victim);
+
+    auto* body = new Corpse(CORPSE_RESURRECTABLE_PVP);
+    Require(body->Create(corpseId, &victim), "The Ashran opponent's corpse did not initialize");
+    sObjectAccessor->AddCorpse(body);
+    Require(field.AddToMap(body), "The Ashran opponent's corpse did not publish");
+    victim.RemovedInsignia(&player);
+
+    ObjectGuid const guid = ObjectGuid::Create<HighGuid::Corpse>(field.GetId(), 0, corpseId);
+    auto* bones = ObjectAccessor::GetCorpse(player, guid);
+    auto* loot = player.GetPersonalLoot(guid);
+    Require(bones && bones->GetType() == CORPSE_BONES && loot && loot->isOpen, "Native Remove Insignia did not publish the owned loot");
+    auto const fragment = std::find_if(loot->items.begin(), loot->items.end(), [](LootItem const& item)
+    {
+        return item.item.CurrencyID == CURRENCY_TYPE_ARTIFACT_FRAGMENT;
+    });
+    Require(fragment != loot->items.end() && fragment->count == count, "The corpse's Artifact Fragment share changed");
+    WorldPackets::Loot::AutoStoreLootItem request{WorldPacket(CMSG_LOOT_ITEM)};
+    request.Loot.emplace_back();
+    request.Loot.back().Object = loot->GetGUID();
+    request.Loot.back().LootListID = std::distance(loot->items.begin(), fragment) + 1;
+
+    uint32 const before = player.GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT);
+    player.GetSession()->HandleAutostoreLootItemOpcode(request);
+    player.GetSession()->HandleAutostoreLootItemOpcode(request);
+    Require(player.GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT) == before + count, "The original loot packet did not grant the fragment share exactly once");
+    player.GetSession()->DoLootRelease(guid);
+    player.RemoveLoot(guid);
+    field.RemoveFromMap(bones, true);
+}
+
+void CheckAshranOrder(std::size_t faction, bool baseline)
+{
+    uint32 const questId = War::AshranOrders[faction];
+    auto const* quest = sQuestDataStore->GetQuestTemplate(questId);
+    Require(quest && quest->GetObjectives().size() == 1 && quest->GetObjectives()[0].Type == QUEST_OBJECTIVE_OBTAIN_CURRENCY &&
+        quest->GetObjectives()[0].Amount == War::AshranOrderCredit, "The original Ashran fragment objective changed");
+
+    uint32 const mapId = War::GarrisonMaps[faction][1], playerId = questId * 10 + 1;
+    uint64 const boardSpawn = faction ? 130627 : 106681, scoutSpawn = faction ? 347864 : 261143;
+    MapInstanced parent(mapId, 0);
+    GarrisonMap home(mapId, 0, playerId, &parent, ObjectGuid::Create<HighGuid::Player>(playerId));
+    Map field(AshranCorpseLoot::MapId, 300, questId, DIFFICULTY_PVEVP_SCENARIO);
+    OutdoorPvPAshran ashran;
+    ashran.SetMap(&field);
+    std::set<OutdoorPvP*> controllers{&ashran};
+    field.OutdoorPvPList = &controllers;
+
+    auto const* placement = sObjectMgr->GetGOData(boardSpawn);
+    Require(placement, "The faction War Planning Map is missing");
+    Position const standing{placement->posX, placement->posY, placement->posZ, placement->orientation};
+    Position const battlefield{4440.0f, -4230.0f, 27.0f, 0.0f};
+    LootPlayer player(KeepSession(home, "Ashran daily owner"), home, playerId, standing);
+    LootPlayer victim(KeepSession(field, "Ashran opponent"), field, playerId + 1, battlefield);
+    struct Detach
+    {
+        LootPlayer& player;
+        LootPlayer& victim;
+        Map& field;
+        ~Detach() { player.GetSession()->SetPlayer(nullptr); victim.GetSession()->SetPlayer(nullptr); field.OutdoorPvPList = nullptr; }
+    } detach{player, victim, field};
+    SetUp(player, faction ? RACE_ORC : RACE_HUMAN);
+    SetUp(victim, faction ? RACE_HUMAN : RACE_ORC);
+
+    uint32 const precision = sDB2Manager.GetCurrencyPrecision(CURRENCY_TYPE_ARTIFACT_FRAGMENT);
+    player.ModifyCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT, 100 * precision);
+    auto const threshold = [&] { return player.GetQuestObjectiveData(questId, CURRENCY_TYPE_ARTIFACT_FRAGMENT); };
+    if (baseline)
+        player.AddQuestAndCheckCompletion(quest, nullptr);
+    else
+    {
+        auto& reset = sWorld->*Access(WarPlanningResetTag{});
+        auto const choice = std::find_if(War::Choices.begin(), War::Choices.end(), [](War::Choice const& row) { return row.Id == 120; });
+        Require(choice != War::Choices.end(), "The original Ashran choice is missing");
+        reset = (War::Choices.size() * 1000 + (choice - War::Choices.begin())) * DAY;
+        auto* board = player.FindNearestGameObject(War::BoardEntries[faction], 10.f);
+        Require(board && board->isSpawned() && board->GetDBTableGUIDLow() == boardSpawn, "The original board did not publish");
+        board->Update(5000);
+        OpenBoard(player, *board);
+        SelectBoard(player, 258, 120);
+        OpenBoard(player, *board);
+        SelectBoard(player, 257, 120);
+        Require(player.GetQuestStatus(War::Assaults[1].Order[faction]) == QUEST_STATUS_NONE, "Ashran allowed a second daily order");
+    }
+    Require(player.GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE && !threshold(), "An existing wallet balance counted toward the Ashran order");
+    player.ModifyCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT, precision);
+    Require(!threshold(), "Fragments acquired outside Ashran counted for the order");
+
+    Transfer(player, field, battlefield);
+    LootAshranFragments(player, victim, field, ashran, playerId + 2, 99 * precision);
+    if (baseline)
+    {
+        Require(!threshold(), "The original missing fragment credit did not reproduce");
+        return;
+    }
+    Require(threshold() == 9900 && player.GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE && !player.CanRewardQuest(quest, false),
+        "99 actual fragments did not record the correct partial progress");
+    player.ModifyCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT, -150 * int32(precision));
+    Require(threshold() == 9900, "Spending fragments reduced the amount obtained");
+    LootAshranFragments(player, victim, field, ashran, playerId + 3, precision);
+    Require(threshold() == 10000 && player.GetQuestStatus(questId) == QUEST_STATUS_COMPLETE, "The 100th fragment did not complete the order");
+
+    Transfer(player, home, SpawnPoint(scoutSpawn));
+    auto& scout = FindActor(player, faction ? 78495 : 81152, scoutSpawn);
+    uint32 const fragments = player.GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT);
+    uint32 const apexis = player.GetCurrency(CURRENCY_TYPE_APEXIS_CRYSTAL);
+    Reward(player, scout, questId);
+    Require(player.IsQuestDailyRewarded(questId) && player.GetCurrency(CURRENCY_TYPE_APEXIS_CRYSTAL) == apexis + 1000 &&
+        player.GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT) == fragments, "The original Ashran reward consumed fragments or did not grant 1000 Apexis Crystals");
+}
+
 void CheckWarPlanning()
 {
     bool const baseline = std::getenv("STOLEN_HEART_BASELINE");
@@ -360,6 +482,14 @@ void CheckWarPlanning()
         Require(!sObjectMgr->GetGameObjectTemplate(236165)->ScriptId && !sObjectMgr->GetGameObjectTemplate(236206)->ScriptId,
             "A War Planning Map was already scripted in the original fixture");
         std::cout << "EXPECTED COUNTERFACTUAL: both War Planning Maps lacked a behavior binding\n";
+        return;
+    }
+
+    if (std::getenv("ASHRAN_DAILY_BASELINE"))
+    {
+        CheckAshranOrder(0, true);
+        CheckAshranOrder(1, true);
+        std::cout << "EXPECTED COUNTERFACTUAL: actual Ashran corpse looting did not advance either daily order\n";
         return;
     }
 
@@ -377,6 +507,9 @@ void CheckWarPlanning()
         CheckGroupAssault(faction, War::Assaults[14], 5101, 5102, PitSpawns);
     }
     std::cout << "PASS both level-two boards, real Gorian, Heart of Shattrath and Pit combat, abandon, retry and turn-in\n";
+    CheckAshranOrder(0, false);
+    CheckAshranOrder(1, false);
+    std::cout << "PASS both Ashran board orders, original fragment looting, 99/100 threshold, spending and native scout turn-in\n";
 }
 }
 

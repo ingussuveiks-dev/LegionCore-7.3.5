@@ -10316,6 +10316,32 @@ void Player::ModifyCurrency(uint32 id, int32 count, bool sendInChat/* = false*/,
 
             CurrencyChanged(id, count);
 
+            if (id == CURRENCY_TYPE_ARTIFACT_FRAGMENT && !refund && uint32(newTotalCount) > oldTotalCount &&
+                GetMapId() == AshranCorpseLoot::MapId)
+            {
+                uint32 const order = DraenorWarPlanning::AshranOrders[DraenorWarPlanning::Faction(*this)];
+                if (GetQuestStatus(order) == QUEST_STATUS_INCOMPLETE)
+                {
+                    auto const* quest = sQuestDataStore->GetQuestTemplate(order);
+                    auto const& objectives = quest->GetObjectives();
+                    auto const objective = std::find_if(objectives.begin(), objectives.end(), [id](QuestObjective const& entry)
+                    {
+                        return entry.Type == QUEST_OBJECTIVE_OBTAIN_CURRENCY && uint32(entry.ObjectID) == id;
+                    });
+                    if (objective != objectives.end())
+                    {
+                        // The Ashran order stores hundredths of a fragment even when the wallet stores whole fragments.
+                        uint32 const multiplier = uint32(CURRENCY_PRECISION / sDB2Manager.GetCurrencyPrecision(id));
+                        uint32 const previous = GetQuestObjectiveData(quest, objective->StorageIndex);
+                        uint32 const progress = std::min<uint64>(uint64(previous) + uint64(newTotalCount - oldTotalCount) * multiplier, objective->Amount);
+                        SetQuestObjectiveData(quest, &*objective, progress);
+                        SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, *objective, progress - previous);
+                        if (CanCompleteQuest(order))
+                            CompleteQuest(order);
+                    }
+                }
+            }
+
             WorldPackets::Misc::SetCurrency packet;
             packet.Type = id;
             packet.Quantity = newTotalCount;
@@ -19688,6 +19714,11 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         if ((id != site->Order[faction] && id != site->Missive[faction]) || GetQuestObjectiveData(id, site->Credit) != 1)
             return false;
     }
+
+    if (uint32 const id = quest->GetQuestId(); DraenorWarPlanning::IsAshranOrder(id))
+        if (id != DraenorWarPlanning::AshranOrders[DraenorWarPlanning::Faction(*this)] ||
+            GetQuestObjectiveData(id, CURRENCY_TYPE_ARTIFACT_FRAGMENT) != DraenorWarPlanning::AshranOrderCredit)
+            return false;
 
     if (quest->GetQuestId() == TanithriaTailoring::QuestId && !HasItemCount(TanithriaTailoring::Robe))
     {

@@ -10,6 +10,8 @@ constexpr uint32 DraenorMap = 1116;
 constexpr std::array<uint32, 2> BoardEntries{236165, 236206};
 constexpr std::array<uint32, 2> BoardSpells{171252, 172141};
 constexpr std::array<std::array<uint32, 2>, 2> GarrisonMaps{{{1159, 1331}, {1153, 1330}}};
+constexpr std::array<uint32, 2> AshranOrders{36684, 36698};
+constexpr uint32 AshranOrderCredit = 10000;
 
 struct Assault
 {
@@ -47,7 +49,7 @@ struct Choice
     std::array<uint32, 2> AllianceOrders;
 };
 
-constexpr std::array<Choice, 13> Choices{{
+constexpr std::array<Choice, 15> Choices{{
     {63,   {143, 144},   {36648, 36649}},
     {65,   {147, 148},   {36675, 36686}},
     {70,   {157, 158},   {36680, 36686}},
@@ -57,6 +59,8 @@ constexpr std::array<Choice, 13> Choices{{
     {91,   {199, 200},   {36679, 36685}},
     {95,   {207, 208},   {36676, 36649}},
     {109,  {235, 236},   {36675, 36674}},
+    {116,  {249, 250},   {36682, AshranOrders[0]}},
+    {120,  {257, 258},   {36675, AshranOrders[0]}},
     {5101, {5101, 5102}, {36677, 36686}},
     {5102, {5103, 5104}, {37523, 36685}},
     {5103, {5105, 5106}, {36678, 36686}},
@@ -64,6 +68,8 @@ constexpr std::array<Choice, 13> Choices{{
 }};
 
 inline Choice const& DailyChoice() { return Choices[(sWorld->GetNextDailyQuestsResetTime() / DAY) % Choices.size()]; }
+
+inline bool IsAshranOrder(uint32 quest) { return quest == AshranOrders[0] || quest == AshranOrders[1]; }
 
 inline bool IsWarBoardChoice(uint32 choice)
 {

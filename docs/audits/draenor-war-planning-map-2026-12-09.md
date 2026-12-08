@@ -19,3 +19,5 @@ Darba MySQL migrācija `2026_12_09_01_draenor_war_planning.sql` reģistrēta kā
 Pēc garnizona kartes inicializācijas labojuma arī `Test-QuestObjectLootNative.ps1 -DraenorWarPlanning` izturēja pārbaudi ar kanoniskajām bibliotēkām. 373 diagnostikas faili saglabāti `fixed/2026-12-09-draenor-war-planning/`. Manifesta SHA-256 ir `92B58D0E9355E34A663D368684AB41EFCB8D0918EAA9FECE80E96E67B8F465F0`. Dzēsti 65 pagaidu būves un testa faili, kopā 3 205 156 970 baitu. Saglabātas atcelšanai vajadzīgās izpildbūves un jauktais 14 337 baitu `DBErrors.log`. [Kartes inicializācijas labojums](garrison-map-initialization-2026-12-09.md)
 
 Spēles klientā vēl jāpārbauda izvēlnes izskats, navigācija un abu 2. līmeņa dēļu novietojums. Pārējo PvE apgabalu individuāla izspēle un PvP rotācija vēl nav apstiprināta.
+
+Turpmākā pārbaudē *Battle in Ashran* atjaunots kā karšu dienas uzdevums un pārbaudīts līdz abu frakciju atlīdzībai ar īsto fragmentu laupījuma ceļu. [Battle in Ashran audits](ashran-battle-daily-2026-12-09.md)
