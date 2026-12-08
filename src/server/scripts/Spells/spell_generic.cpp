@@ -42,6 +42,7 @@
 #include "SkillDiscovery.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "Vehicle.h"
 
 // Position const sumprpos[4] =
@@ -8591,6 +8592,19 @@ class spell_gen_umbra_weavers_portent : public AuraScript
     }
 };
 
+struct areatrigger_gen_foxflower_scraps : AreaTriggerAI
+{
+    using AreaTriggerAI::AreaTriggerAI;
+
+    bool IsValidTarget(Unit* caster, Unit* target, AreaTriggerActionMoment /*moment*/) override
+    {
+        auto* fox = caster->ToTempSummon();
+        return at->GetSpellId() == 193568 && fox && fox->GetEntry() == 98235 &&
+            target->IsPlayer() && target->IsAlive() && target->IsInWorld() &&
+            fox->GetSummonerGUID() == target->GetGUID();
+    }
+};
+
 void AddSC_generic_spell_scripts()
 {
 //    new spell_gen_protect();
@@ -8741,6 +8755,7 @@ void AddSC_generic_spell_scripts()
     RegisterAreaTriggerAI(areatrigger_gen_at_misc);
     RegisterAreaTriggerAI(areatrigger_gen_raging_storm);
     RegisterAreaTriggerAI(areatrigger_gen_shadow_wave);
+    RegisterAreaTriggerAI(areatrigger_gen_foxflower_scraps);
     RegisterAuraScript(spell_gen_guiding_hand);
     RegisterAuraScript(spell_gen_misc);
     RegisterSpellScript(spell_gen_terror_from_below_dmg);
