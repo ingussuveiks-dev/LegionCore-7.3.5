@@ -17,6 +17,7 @@
  */
 
 #include "Creature.h"
+#include "BlackMarketeering.h"
 #include "PlaguelandsCaravan.h"
 #include "Dozercism.h"
 #include "CreatureScaling.h"
@@ -2496,8 +2497,27 @@ bool Creature::CanAlwaysSee(WorldObject const* obj) const
     return IsAIEnabled && AI() && AI()->CanSeeAlways(obj);
 }
 
+bool BlackMarketeering::IsRepresentative(Creature const& creature)
+{
+    return creature.GetEntry() == 94829 &&
+        ((creature.GetMapId() == 1153 && creature.GetDBTableGUIDLow() == 25393991) ||
+         (creature.GetMapId() == 1159 && creature.GetDBTableGUIDLow() == 25393992));
+}
+
+bool BlackMarketeering::CanSeeRepresentative(Player const& viewer, Creature const& creature)
+{
+    uint32 const home = viewer.GetTeam() == HORDE ? 1153 : 1159;
+    return viewer.GetMap() == creature.GetMap() && viewer.GetMapId() == home && viewer.GetMap()->IsGarrison() &&
+        viewer.GetInstanceId() == viewer.GetGUIDLow() &&
+        (viewer.GetQuestRewardStatus(39278) || viewer.GetQuestRewardStatus(39299));
+}
+
 bool Creature::IsNeverVisible(WorldObject const* seer) const
 {
+    if (seer && BlackMarketeering::IsRepresentative(*this))
+        if (Player const* viewer = seer->ToPlayer(); !viewer || !BlackMarketeering::CanSeeRepresentative(*viewer, *this))
+            return true;
+
     if (Dozercism::IsAnchor(this) && seer && seer->IsPlayer() && seer->GetMap() == GetMap())
         if (Dozercism::FindActor(*const_cast<Player*>(seer->ToPlayer()), Dozercism::Dozer))
             return true;

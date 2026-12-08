@@ -16,8 +16,21 @@
  */
 
 #include "BlackMarketPackets.h"
+#include "BlackMarketeering.h"
 #include "BlackMarketMgr.h"
 #include "DatabaseEnv.h"
+
+Creature* BlackMarketeering::FindAuctioneer(Player& player, ObjectGuid guid, bool allowView)
+{
+    Creature* creature = player.GetNPCIfCanInteractWith(guid, 0);
+    if (!creature)
+        return nullptr;
+
+    if (IsRepresentative(*creature))
+        return allowView && creature->HasFlag(UNIT_FIELD_NPC_FLAGS2, UNIT_NPC_FLAG2_BLACK_MARKET_VIEW) ? creature : nullptr;
+
+    return creature->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_BLACK_MARKET) ? creature : nullptr;
+}
 
 void WorldSession::HandleBlackMarketOpen(WorldPackets::BlackMarket::BlackMarketOpen& packet)
 {
@@ -25,7 +38,7 @@ void WorldSession::HandleBlackMarketOpen(WorldPackets::BlackMarket::BlackMarketO
     if (!player)
         return;
 
-    if (!player->GetNPCIfCanInteractWith(packet.Guid, UNIT_NPC_FLAG_BLACK_MARKET))
+    if (!BlackMarketeering::FindAuctioneer(*player, packet.Guid, true))
         return;
 
     if (player->HasUnitState(UNIT_STATE_DIED))
@@ -47,7 +60,7 @@ void WorldSession::HandleBlackMarketRequestItems(WorldPackets::BlackMarket::Blac
     if (!sBlackMarketMgr->IsEnabled())
         return;
 
-    if (!player->GetNPCIfCanInteractWith(packet.Guid, UNIT_NPC_FLAG_BLACK_MARKET))
+    if (!BlackMarketeering::FindAuctioneer(*player, packet.Guid, true))
         return;
 
     WorldPackets::BlackMarket::BlackMarketRequestItemsResult result;
@@ -64,7 +77,7 @@ void WorldSession::HandleBlackMarketBidOnItem(WorldPackets::BlackMarket::BlackMa
     if (!player)
         return;
 
-    Creature* unit = player->GetNPCIfCanInteractWith(packet.Guid, UNIT_NPC_FLAG_BLACK_MARKET);
+    Creature* unit = BlackMarketeering::FindAuctioneer(*player, packet.Guid, false);
     if (!unit)
         return;
 

@@ -17,6 +17,7 @@
  */
 
 #include "Player.h"
+#include "BlackMarketeering.h"
 #include "AlabasCoins.h"
 #include "AlabasLamp.h"
 #include "RavencrestLegacy.h"
@@ -3380,6 +3381,9 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     Creature* creature = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, guid);
     if (!creature)
         return NULL;
+
+    if (BlackMarketeering::IsRepresentative(*creature) && (!canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
+        return nullptr;
 
     if (GetMapId() == AlabasLamp::MapId && creature->GetEntry() == AlabasLamp::Genie)
         if (auto* genie = creature->ToTempSummon(); !genie || genie->GetSummonerGUID() != GetGUID() ||
