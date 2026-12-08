@@ -1,0 +1,5 @@
+# Yrgrim un Runeshaper Griselda
+
+Lietotājs tika līdz Truthguard piedāvājumam bez pamanāmas Runeshaper Griselda iesaistes. Uzņemtajā 8:28 video pārskatīju cīņas posmu, sākot ap 6:07. Kadros redzama Yrgrim saruna, Penta-Strike un Bladestorm, Griselda iesaldē Yrgrim un izmanto Frostbolt un Razor Ice, pēc tam iesaldē pati sevi un Yrgrim turpina cīņu. Yrgrim padodas, kamēr Griselda vēl ir ledū. Video parāda vienu parastu cīņu un neatbild, vai tā laika klients garantēja ledus posmu pēc ļoti liela pirmā sitiena. [Spēlētāja norādītais video](https://www.youtube.com/watch?v=y2_QRpKitO4&t=367s)
+
+Darba kods izsauc Griselda ar NPC 106172. Cīņas sākumā viņa saņem komandu, kas ieplāno iesaistīšanos pēc 13 sekundēm. Pēc pārvietošanās viņa sāk mainīt 211011 ledus aizsardzības mērķi starp Yrgrim un sevi, kā arī lieto 209851, 211067 un 209846. Yrgrim padošanās apstrāde darbojas uzreiz, kad tiek sasniegts tās dzīvības nosacījums. Padošanās un ieroča atvēršanas ceļš neprasa, lai būtu notikusi Griselda iesaistīšanās. Tādēļ ātra uzvara var izlaist redzamo ledus fāzi. Esošā scenārija ieskaite ir par Yrgrim sakaušanu.
