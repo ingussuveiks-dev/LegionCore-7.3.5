@@ -37,3 +37,13 @@ Avota augstums tagad ir 0,40 jardu zem izmērītās grīdas. Pēc 26972 modeļa 
 Pārbaudītas abas Release gala saites bibliotēkas un izvietoto failu identitāte. Darba `worldserver.exe` SHA-256 ir `225AC64B9F6B30B45475E1863141189264DA76B251C4B362978A5ECF43EABFCD`. Abi darba serveri sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, diagnostikas brīdinājumiem, kļūdām vai `DBErrors.log` ierakstiem.
 
 Labojuma `dcd2cc6e6` pārbaudes saglabātas vietējā `build-extractors/bin/Release/fixed/2026-12-08-truthguard-floor-visual-and-aethril/` arhīvā. Pārbaudītas 99 arhīva kopiju kontrolsummas. Arhīva manifesta SHA-256 ir `7B796D1E11D5C6AB339848D9367363688C3F65182D55449A14052112E489A5C9`. Izdzēsti 15 atjaunojami būves un pārbaudes faili, atbrīvojot 1 511 203 840 baitus. Dzēšanas manifesta SHA-256 ir `33DFC3DA4EAC4EB3ED810C0BE12E1BEB5B137BB6573E9B0A0C0F27A79803FAD7`. Pārbaudīta darba failu identitāte, un saglabāta iepriekšējās būves atkāpšanās kopija.
+
+## Pirmā pakāpiena mala un grīdas paaugstinājums
+
+Pēc augstuma korekcijas spēlētājs redzēja joslu, viesuļus aiz joslas malas un tumšu ovālu grīdā. Kapenes 1495 sadursmju ģeometrijā pie koridora centra ir pacelta grīdas daļa. Pārbaudītajos punktos šīs daļas augstums sasniedz z −28,737, kamēr platās vēja plaknes iepriekš atradās ap z −28,789. Flīžu šuves spēlētāja attēlā sakrīt ar grīdas daļu, kas visdrīzāk aizsedza vēju.
+
+Pirmā pakāpiena un līdzenās grīdas robeža mērīta desmit šķērsgriezuma punktos ar 0,125 jardu soli. Tā šķērso koridora vidu pie x 4828,64 un y 259,65. Atgrūšana beidzas pie šīs slīpās līnijas. 7.3.5 `Turtle_Zone_Wind` modeļa puse gar katru asi ir 18,78 jardi, un sākotnējam vizuālajam stiprinājumam ir mērogs 0,5. Viesuļa centrs apstājas ap 9,4 jardus no pakāpiena līnijas, izmantojot modeļa nominālo redzamo platumu. Viesuļa tuvuma noteikšana saglabā dabīgo 3,5 jardu rādiusu.
+
+Vēja plakņu centrā uzlikta ap 0,10 jardu atstarpe līdz izmērītajai paaugstinātajai grīdai. Caurspīdīgās tekstūras beigu daļai pielikta 4,5 jardu novietojuma korekcija pēc atkārtotās izspēles attēla. Šī ir aptuvena vizuālā korekcija. Kartes šķērsgriezums nosaka atgrūšanas malu, un faktiskā spēles klienta joslas malas, viesuļu un grīdas atveide vēl jāapstiprina izspēlē.
+
+Izvietotā `worldserver.exe` SHA-256 ir `5CED9421B63CC17FD6B693FE037D2AED18A9169C7B52A5F8F1A1DD86AD9A8015`. Pārbaudītas faktiskās `game.lib` un `scripts.lib` gala saites ievades un izvietoto failu identitāte. Abi darba serveri sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, servera brīdinājumiem, kļūdām vai `DBErrors.log` ierakstiem. Aktīvajai spēlētāja pārbaudei atsevišķu automatizētu vēja testu nepalaidu.

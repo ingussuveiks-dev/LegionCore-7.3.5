@@ -14,21 +14,29 @@ constexpr uint32 SpiritWinds = 210880;
 constexpr uint32 FierceWinds = 210975;
 constexpr uint32 Tornado = 106432;
 constexpr float Floor = -28.978f;
-constexpr float TornadoRadius = 3.5f;
 
-// The front edge of the native floor kit lies 51.64 yards from its origin.
-// Face it perpendicular to the line joining the three original tornado ends.
-constexpr float ForwardX = -0.239912f;
-constexpr float ForwardY = -0.970795f;
+// Map 1495's collision surface marks the foot of the stairs. Face the floor
+// kit perpendicular to that edge and use the edge for the force boundary.
+constexpr float FirstStepX = 4828.64f;
+constexpr float FirstStepY = 259.65f;
+constexpr float ForwardX = -0.190869f;
+constexpr float ForwardY = -0.981615f;
+constexpr float Facing = 4.520341f;
 constexpr float Front = 51.64349f;
-constexpr float OriginX = 4841.030f;
-constexpr float OriginY = 311.615f;
+constexpr float OriginX = FirstStepX - Front * ForwardX;
+constexpr float OriginY = FirstStepY - Front * ForwardY;
+
+// Turtle_Zone_Wind spans 18.78 yards from its center along either model axis.
+// The native Fierce Winds visual attachment is rendered at half scale.
+constexpr float TornadoVisualHalfWidth = 9.4f;
 
 inline Position VisualOrigin()
 {
-    // The broad floor meshes sit 0.5 yards above the source, plus mesh height.
-    // Lowering by the raised front attachments buried the broad meshes in the floor.
-    return {OriginX, OriginY, Floor - 0.4f, 4.470114f};
+    // The visible texture fades before the model's outer vertices. Align the
+    // visible edge with the end of the wind corridor at the foot of the stairs.
+    constexpr float transparentEdge = 4.5f;
+    // Keep the 0.5-yard floor attachments above the raised stone in the center.
+    return {OriginX + transparentEdge * ForwardX, OriginY + transparentEdge * ForwardY, Floor - 0.25f, Facing};
 }
 
 inline float Along(float x, float y)
@@ -53,8 +61,8 @@ inline bool InCorridor(Position const& position)
 
 inline Position LastTornadoCenter(Position const& nativeEnd)
 {
-    // Stop the center before the last step so its contact radius ends at the floor edge.
-    float const trim = Along(nativeEnd.GetPositionX(), nativeEnd.GetPositionY()) - Front + TornadoRadius;
+    // Keep the edge of the visible tornado by the first step.
+    float const trim = Along(nativeEnd.GetPositionX(), nativeEnd.GetPositionY()) - Front + TornadoVisualHalfWidth;
     return {nativeEnd.GetPositionX() - trim * ForwardX, nativeEnd.GetPositionY() - trim * ForwardY, Floor + 0.01f};
 }
 }
