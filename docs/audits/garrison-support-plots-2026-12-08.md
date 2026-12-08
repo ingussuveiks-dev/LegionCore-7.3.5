@@ -1,0 +1,11 @@
+# Frostwall un Lunarfall raktuves un dārzs
+
+*Things Are Not Goren Our Way* 34192/35154 un *Clearing the Garden* 34193/36404 izmanto privātā garnizona tukšos zemesgabalus 59 un 63. Šos aktierus ielādē no `garrison_building_creature`. Serveris 1330. kartes rindas attiecina uz Frostwall saimi un 1331. kartes rindas uz Lunarfall saimi. Abām raktuvēm jau ir Stonetooth un pietiekami daudz Goren. Hatchling veidnes saglabā savu attiecīgās frakcijas nogalināšanas ieskaiti.
+
+Ar oriģinālo `GarrisonMap`, zemesgabalu un ēku ielādi pārbaudīti četri pilni servera ceļi. Pārbaudīti Gorsol, Timothy Leens, Tarnon un Naron Bloomthistle faktiskie kvesta piedāvājumi, atteikums zem minimālā līmeņa, astoņu pretinieku ieskaite ar mājdzīvnieka pēdējo sitienu un Stonetooth prasība abās raktuvēs. Pēc kvestu nodošanas aktivizējās pareizais zemesgabals un atbilstošā 61. vai 29. ēka. Spēlētāja pārvietošanai starp testa punktiem izmantota servera palīgprogramma. Būvniecības aina un faktiskā klienta izspēle paliek atsevišķas pārbaudes. [Servera regresija](../../tools/tests/NativeGarrisonSupportPlots.cpp)
+
+Lasīšanas audits tagad izvada ēkas radījumu un objektu datus ar kartes saimi, zemesgabalu un būvniecības stāvokli. Atkārtoti nolasīti 5558 kvesta ieraksti. Neizsekota izsniedzēja vai saņēmēja izvietojuma atradumu skaits samazinājās līdz 761 un neizsekotu mērķa avotu atradumu skaits līdz 591. Šie skaitļi ir turpmākās izpētes atradumi.
+
+Testa `NativeGarrisonSupportPlots.inc` veido no `QuestDataStoreMgr::LoadQuests` sākotnējā vaicājuma ar `WHERE ID IN(34192,34193,35154,36404) OR ID IN(SELECT QuestID FROM mission_quest_link) ORDER BY ID`. Sākotnējā palīgvides kļūda bija parastas kartes izmantošana privātā garnizona vietā. Ar īsto `GarrisonMap` visi četri kvestu testi, 32 audita vienībtesti un pilnais lasījums pabeigti bez jaunām avārijām, kļūdām, brīdinājumiem vai DBErrors ierakstiem.
+
+Ar pārbaudītām kontrolsummām arhivēti 33 diagnostikas faili zem `build-extractors/bin/Release/fixed/2026-12-08-garrison-support-plots/`. Manifesta SHA-256 ir `7441A0A4F631CFB7B3826886B5637665CBB197561A7933850E93AF55E28800D2`. Pagaidu būves failu dzēšana atbrīvoja 151 571 151 baitu. Abi spēles serveri palika izslēgti.

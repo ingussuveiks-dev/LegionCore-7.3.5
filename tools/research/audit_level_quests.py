@@ -36,6 +36,7 @@ TEEMING_CRITERIA_TREES = {47415, 50599, 51246, 51710, 51880, 52278, 52327, 52427
                          57810, 57866, 58715, 60933}
 UNAVAILABLE_LFG_DUNGEONS = {540, 541, 645, 697, 699}
 PVP_MATCH_REWARD_TYPES = range(9)
+GARRISON_MAP_FAMILIES = {1152: 1152, 1153: 1152, 1330: 1152, 1158: 1158, 1159: 1158, 1331: 1158}
 # The surviving authoring record points at the released quest, but the item was
 # never obtainable. Require the actual released start before resolving the lead.
 RETIRED_ITEM_STARTERS = {(33544, 111478): 84176}
@@ -571,6 +572,11 @@ class Audit:
             for item in set(integers(row, *(f"questItem{i}" for i in range(1, 7)))) - {0}:
                 self.go_quest_items[item].append(obj)
         self.spawns = {}
+        self.garrison_spawns = {
+            kind: group((row for row in e.optional_rows(table) if number(row, "map") in GARRISON_MAP_FAMILIES
+                         and number(row, "plotID") > 0), lambda row: number(row, "id"))
+            for kind, table in (("npc", "garrison_creature_spawns"), ("go", "garrison_object_spawns"))
+        }
         for kind, prefix in (("npc", "creature"), ("go", "object")):
             events = group(e.rows(f"{prefix}_events"), lambda r: number(r, "guid"))
             pools = group(e.rows(f"{prefix}_pools"), lambda r: number(r, "guid"))
@@ -721,7 +727,7 @@ class Audit:
 
     def spawn_info(self, kind, entry):
         spawns = self.spawns[kind].get(entry, [])
-        return {"spawn_count": len(spawns), "maps": sorted({number(r, "map") for r in spawns}),
+        info = {"spawn_count": len(spawns), "maps": sorted({number(r, "map") for r in spawns}),
                 "zones": sorted({number(r, "zoneId") for r in spawns}),
                 "static_unphased_ungated_count": sum(not (r["events"] or r["pools"] or
                     r["PhaseId"] not in ("0", "") or number(r, "phaseMask") not in (0, 1) or
@@ -729,6 +735,16 @@ class Audit:
                 "spawn_sample": [[*row_values(r, "guid map zoneId areaId spawnMask PhaseId phaseMask position_x position_y position_z"),
                                   r["events"], r["pools"]] for r in spawns[:SPAWN_SAMPLE]],
                 "summon_references": self.summons.get((kind, entry), [])}
+        if garrison := self.garrison_spawns[kind].get(entry):
+            info["garrison_placements"] = [{
+                "id": number(row, "idx"),
+                "map_family": GARRISON_MAP_FAMILIES[number(row, "map")],
+                "plot": number(row, "plotID"),
+                "building": number(row, "BuildID"),
+                "construction_actor": bool(number(row, "building")),
+                "position": [float(value) for value in row_values(row, "position_x position_y position_z")],
+            } for row in garrison]
+        return info
 
     @cache
     def loot_routes(self, item):
@@ -898,14 +914,16 @@ class Audit:
             relations.append([kind, actor])
             if actor.get("template_present") is False:
                 findings.add("giver_or_receiver_template_missing")
-            if entry_kind in ("npc", "go") and not (actor["spawn_count"] or actor["summon_references"]):
+            if entry_kind in ("npc", "go") and not (actor["spawn_count"] or actor["summon_references"] or
+                                                   actor.get("garrison_placements")):
                 findings.add("giver_or_receiver_placement_untraced")
             if kind in ("npc_start", "npc_end") and actor.get("npc_flags", 0) & 2 == 0:
                 if not any(number(s, "npcflag") & 2 for s in self.spawns["npc"].get(entry, [])):
                     findings.add("npc_relation_questgiver_flag_untraced")
         result["relations"] = relations
         result["has_placed_offer_actor"] = any(
-            kind.endswith("_start") and actor.get("spawn_count", 0) for kind, actor in relations)
+            kind.endswith("_start") and (actor.get("spawn_count") or actor.get("garrison_placements"))
+            for kind, actor in relations)
         result["seasonal_relations"] = self.event_relations.get(quest, [])
         result["quest_conditions"] = [r for source in (19, 20) for r in self.conditions.get((source, 0, quest, 0), [])]
         result["phases"] = self.phase_quests.get(quest, [])
@@ -990,10 +1008,11 @@ class Audit:
                 detail["credit_aliases"] = [[a, self.spawn_info("npc", a)] for a in aliases]
                 detail["credit_effects"] = self.credit.get(entry, []) if kind == 0 else []
                 detail["smart_credit"] = self.smart_credit.get(entry, []) if kind in (0, 2) else []
-                placed_or_summoned_alias = any(source["spawn_count"] or source["summon_references"]
+                placed_or_summoned_alias = any(source["spawn_count"] or source["summon_references"] or
+                                               source.get("garrison_placements")
                                                for _, source in detail["credit_aliases"])
                 if not (actor["spawn_count"] or actor["summon_references"] or detail["credit_effects"] or
-                        detail["smart_credit"] or placed_or_summoned_alias):
+                        detail["smart_credit"] or actor.get("garrison_placements") or placed_or_summoned_alias):
                     findings.add("objective_actor_or_credit_route_untraced")
                 if kind == 2:
                     if actor["static_unphased_ungated_count"]:
