@@ -927,10 +927,72 @@ void AddSC_frostfire_smeltcraft()
     new scene_frostfire_smeltcraft();
 }
 
+namespace
+{
+constexpr uint32 FarseersRockQuest = 32979;
+constexpr uint32 FarseersAscent = 32984;
+constexpr uint32 FarseersRockDraka = 72230;
+constexpr uint32 FarseersRockDrekThar = 74253;
+constexpr uint64 FarseersRockDrakaSpawn = 25393997;
+constexpr uint64 FarseersRockDrekTharSpawn = 25393998;
+
+struct npc_frostfire_farseers_rock : ScriptedAI
+{
+    explicit npc_frostfire_farseers_rock(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        if (!IsDraka() && !IsFarseer())
+            return true;
+
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        if (!player || player->GetTeam() != HORDE)
+            return false;
+
+        auto const arrival = player->GetQuestStatus(FarseersRockQuest);
+        return arrival == QUEST_STATUS_INCOMPLETE || arrival == QUEST_STATUS_COMPLETE ||
+            (arrival == QUEST_STATUS_REWARDED && player->GetQuestStatus(FarseersAscent) == QUEST_STATUS_NONE);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        auto* player = who ? who->ToPlayer() : nullptr;
+        if (!IsDraka() || !player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() ||
+            player->HasPendingTeleport() || player->GetQuestStatus(FarseersRockQuest) != QUEST_STATUS_INCOMPLETE ||
+            !CanBeVisibleFor(player) || !me->IsWithinDistInMap(player, 8.0f) || !me->IsWithinLOSInMap(player))
+            return;
+
+        auto* farseer = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(
+            FrostfireRidge, FarseersRockDrekThar, FarseersRockDrekTharSpawn));
+        if (farseer && farseer->IsAlive() && farseer->InSamePhase(player) && farseer->IsWithinDistInMap(me, 35.0f))
+            player->KilledMonsterCredit(FarseersRockDraka, me->GetGUID());
+    }
+
+private:
+    bool IsDraka() const
+    {
+        return me->GetMapId() == FrostfireRidge && me->GetEntry() == FarseersRockDraka &&
+            me->GetDBTableGUIDLow() == FarseersRockDrakaSpawn;
+    }
+
+    bool IsFarseer() const
+    {
+        return me->GetMapId() == FrostfireRidge && me->GetEntry() == FarseersRockDrekThar &&
+            me->GetDBTableGUIDLow() == FarseersRockDrekTharSpawn;
+    }
+};
+}
+
+void AddSC_frostfire_farseers_rock()
+{
+    RegisterCreatureAI(npc_frostfire_farseers_rock);
+}
+
 void AddSC_wod_frostfire_ridge()
 {
     AddSC_frostfire_agurak_harpoon();
     AddSC_frostfire_smeltcraft();
+    AddSC_frostfire_farseers_rock();
     new npc_frostfire_orolak();
     new condition_frostfire_clefthoof_corpse();
     new spell_frostfire_cut_clefthoof_hide();
