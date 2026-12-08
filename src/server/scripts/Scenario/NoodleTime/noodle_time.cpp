@@ -8,13 +8,99 @@
  */
 
 #include "noodle_time.h"
+#include "Group.h"
+#include "LFGMgr.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 
 namespace
 {
 constexpr uint32 ACTION_START_NOODLE_TUTORIAL = GOSSIP_ACTION_INFO_DEF + 1;
+constexpr uint32 ACTION_QUEUE_NOODLE_TUTORIAL = GOSSIP_ACTION_INFO_DEF + 2;
+constexpr uint32 ACTION_QUEUE_NOODLE_SHIFT = GOSSIP_ACTION_INFO_DEF + 3;
+
+bool ControlsNoodleStand(Player* player, InstanceScript* instance)
+{
+    if (!player || !player->IsAlive() || !instance || player->GetMapId() != MAP_NOODLE_TIME ||
+        player->GetGUID() != instance->GetGuidData(DATA_NOODLE_OWNER))
+        return false;
+    auto* stand = player->GetVehicleCreatureBase();
+    return stand && stand->GetEntry() == NPC_NOODLE_STAND;
 }
+}
+
+class npc_halfhill_noodle_queue final : public CreatureScript
+{
+public:
+    npc_halfhill_noodle_queue() : CreatureScript("npc_halfhill_noodle_queue") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (!CanQueue(*player, *creature))
+            return false;
+        bool const tutorial = Active(*player, HalfhillNoodles::TutorialQuest);
+        bool const shift = CanStartShift(*player);
+        if (!tutorial && !shift)
+            return false;
+
+        player->PrepareQuestMenu(creature->GetGUID());
+        if (tutorial)
+            player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, "Show me how to run the noodle stand.",
+                GOSSIP_SENDER_MAIN, ACTION_QUEUE_NOODLE_TUTORIAL);
+        if (shift)
+            player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, "I'm ready for my noodle stand shift.",
+                GOSSIP_SENDER_MAIN, ACTION_QUEUE_NOODLE_SHIFT);
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || !CanQueue(*player, *creature))
+            return false;
+
+        lfg::LfgDungeonSet dungeons;
+        if (action == ACTION_QUEUE_NOODLE_TUTORIAL && Active(*player, HalfhillNoodles::TutorialQuest))
+            dungeons.insert(HalfhillNoodles::TutorialDungeon);
+        else if (action == ACTION_QUEUE_NOODLE_SHIFT && CanStartShift(*player))
+            dungeons.insert(HalfhillNoodles::ShiftDungeon);
+        else
+            return false;
+
+        player->CLOSE_GOSSIP_MENU();
+        sLFGMgr->JoinLfg(player, lfg::PLAYER_ROLE_DAMAGE, dungeons);
+        return true;
+    }
+
+private:
+    static bool Active(Player& player, uint32 quest)
+    {
+        return player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player.FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE;
+    }
+
+    static bool CanStartShift(Player& player)
+    {
+        return player.GetQuestRewardStatus(HalfhillNoodles::TutorialQuest) &&
+            (Active(player, HalfhillNoodles::ShiftQuest) || Active(player, HalfhillNoodles::BonusQuest));
+    }
+
+    static bool CanQueue(Player& player, Creature& creature)
+    {
+        if (creature.GetEntry() != HalfhillNoodles::Sungshin || player.GetMapId() != HalfhillNoodles::ValleyMap ||
+            !player.IsAlive() || player.isInCombat() ||
+            player.GetNPCIfCanInteractWith(creature.GetGUID(), UNIT_NPC_FLAG_GOSSIP) != &creature)
+            return false;
+
+        if (Group* group = player.GetGroup(); group && group->isLFGGroup())
+        {
+            uint32 const dungeon = sLFGMgr->GetDungeon(group->GetGUID());
+            if (dungeon == HalfhillNoodles::TutorialDungeon || dungeon == HalfhillNoodles::ShiftDungeon)
+                sLFGMgr->CleanupFinishedSoloScenario(&player);
+        }
+        return !player.GetGroup() && sLFGMgr->GetPlayerQueueIds(player.GetGUID()).empty();
+    }
+};
 
 class npc_noodle_time_interaction : public CreatureScript
 {
@@ -27,7 +113,7 @@ public:
             return true;
 
         InstanceScript* instance = creature->GetInstanceScript();
-        if (!instance || instance->getScenarionStep() != 0)
+        if (!ControlsNoodleStand(player, instance) || instance->getScenarionStep() != 0)
             return true;
 
         player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, "I'm ready to discover the secret ingredient.",
@@ -36,11 +122,12 @@ public:
         return true;
     }
 
-    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
     {
         player->CLOSE_GOSSIP_MENU();
-        if (action == ACTION_START_NOODLE_TUTORIAL)
-            if (InstanceScript* instance = creature->GetInstanceScript())
+        if (sender == GOSSIP_SENDER_MAIN && action == ACTION_START_NOODLE_TUTORIAL &&
+            creature->GetEntry() == NPC_SUNGSHIN_IRONPAW)
+            if (InstanceScript* instance = creature->GetInstanceScript(); ControlsNoodleStand(player, instance))
                 instance->SetData(DATA_START_TUTORIAL, 1);
         return true;
     }
@@ -54,11 +141,8 @@ public:
 
         void OnSpellClick(Unit* clicker) override
         {
-            if (!clicker->IsPlayer())
-                return;
-
             InstanceScript* instance = me->GetInstanceScript();
-            if (!instance)
+            if (!ControlsNoodleStand(clicker->ToPlayer(), instance))
                 return;
 
             switch (me->GetEntry())
@@ -105,7 +189,7 @@ public:
         {
             Unit* caster = GetCaster();
             InstanceScript* instance = caster ? caster->GetInstanceScript() : nullptr;
-            if (!instance)
+            if (!caster || !ControlsNoodleStand(caster->GetCharmerOrOwnerPlayerOrPlayerItself(), instance))
                 return;
 
             switch (GetSpellInfo()->Id)
@@ -149,11 +233,11 @@ public:
         {
             Unit* caster = GetCaster();
             InstanceScript* instance = caster ? caster->GetInstanceScript() : nullptr;
-            if (!instance)
+            if (!caster || !ControlsNoodleStand(caster->GetCharmerOrOwnerPlayerOrPlayerItself(), instance))
                 return;
 
-            if (GetSpellInfo()->Id == SPELL_CLEAR_CUSTOMERS)
-                instance->SetData(DATA_CLEAR_CUSTOMERS, 1);
+            if (GetSpellInfo()->Id == SPELL_DESELECT_CUSTOMER)
+                instance->SetData(DATA_DESELECT_CUSTOMER, 1);
             else if (GetSpellInfo()->Id == SPELL_CLEAR_FOOD)
                 instance->SetData(DATA_CLEAR_FOOD, 1);
         }
@@ -172,6 +256,7 @@ public:
 
 void AddSC_noodle_time()
 {
+    new npc_halfhill_noodle_queue();
     new npc_noodle_time_interaction();
     new spell_noodle_time_cook();
     new spell_noodle_time_clear();

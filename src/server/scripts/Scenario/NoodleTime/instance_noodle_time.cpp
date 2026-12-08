@@ -8,6 +8,10 @@
  */
 
 #include "ScriptMgr.h"
+#include "ObjectAccessor.h"
+#include "Player.h"
+#include "Scenario.h"
+#include "ScenarioMgr.h"
 #include "ScriptedCreature.h"
 #include "noodle_time.h"
 
@@ -32,6 +36,8 @@ enum CustomerKind
     CUSTOMER_SCHOLAR,
     CUSTOMER_FARMHAND
 };
+
+uint32 constexpr BonusScore = 30000;
 
 Position const NoodleStandPosition = { -269.45f, 604.40f, 167.55f, 6.20f };
 Position const CustomerSpawnPosition = { -288.00f, 625.00f, 167.55f, 5.40f };
@@ -152,6 +158,7 @@ public:
         ObjectGuid SungshinGuid;
         ObjectGuid NoodleStandGuid;
         ObjectGuid SelectedCustomer;
+        ObjectGuid OwnerGuid;
         uint32 SelectedFood = 0;
         uint32 ScenarioId = 0;
         uint32 Score = 0;
@@ -170,6 +177,7 @@ public:
             SungshinGuid.Clear();
             NoodleStandGuid.Clear();
             SelectedCustomer.Clear();
+            OwnerGuid.Clear();
             SelectedFood = 0;
             ScenarioId = 0;
             Score = 0;
@@ -181,19 +189,55 @@ public:
 
         void OnPlayerEnter(Player* player) override
         {
-            ScenarioId = player->GetScenarioId();
+            auto* progress = sScenarioMgr->GetScenario(instance->GetInstanceId());
+            if (!progress || RoundComplete || (!OwnerGuid.IsEmpty() && player->GetGUID() != OwnerGuid))
+                return;
 
-            if (!NoodleStandGuid)
+            auto const active = [&](uint32 quest)
+            {
+                return player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player->FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE;
+            };
+            uint32 const scenario = progress->GetScenarioId();
+            if ((scenario == SCENARIO_SECRET_INGREDIENT && !active(HalfhillNoodles::TutorialQuest)) ||
+                (scenario == SCENARIO_NOODLE_TIME && !active(HalfhillNoodles::ShiftQuest) && !active(HalfhillNoodles::BonusQuest)) ||
+                (scenario != SCENARIO_SECRET_INGREDIENT && scenario != SCENARIO_NOODLE_TIME))
+                return;
+
+            bool const firstArrival = OwnerGuid.IsEmpty();
+            OwnerGuid = player->GetGUID();
+            ScenarioId = scenario;
+            if (firstArrival)
+                player->KilledMonsterCredit(scenario == SCENARIO_SECRET_INGREDIENT ? HalfhillNoodles::TutorialQueued : HalfhillNoodles::ShiftQueued);
+
+            if (!NoodleStandGuid || !instance->GetCreature(NoodleStandGuid))
                 if (Creature* stand = instance->SummonCreature(NPC_NOODLE_STAND, NoodleStandPosition))
-                {
                     NoodleStandGuid = stand->GetGUID();
-                    player->EnterVehicle(stand, 0, true);
-                }
+            if (Creature* stand = instance->GetCreature(NoodleStandGuid); stand && player->GetVehicleCreatureBase() != stand)
+                player->EnterVehicle(stand, 0, true);
 
             SpawnSeats();
+            if (!RoundActive && (ScenarioId == SCENARIO_NOODLE_TIME || progress->GetCurrentStep() > 0))
+                Events.RescheduleEvent(EVENT_START_ROUND, 1500);
+        }
 
-            if (ScenarioId == SCENARIO_NOODLE_TIME)
-                Events.ScheduleEvent(EVENT_START_ROUND, 1500);
+        ObjectGuid GetGuidData(uint32 type) const override
+        {
+            return type == DATA_NOODLE_OWNER ? OwnerGuid : InstanceScript::GetGuidData(type);
+        }
+
+        void OnPlayerLeave(Player* player) override
+        {
+            if (player->GetGUID() != OwnerGuid)
+                return;
+            if (auto* stand = player->GetVehicleCreatureBase(); stand && stand->GetGUID() == NoodleStandGuid)
+                player->ExitVehicle();
+            if (RoundComplete)
+                return;
+            RoundActive = false;
+            Events.Reset();
+            ClearCustomers(true);
+            ClearFood();
+            ResetBonusTimer();
         }
 
         void OnCreatureCreate(Creature* creature) override
@@ -232,8 +276,13 @@ public:
                 case DATA_START_TUTORIAL:
                     if (ScenarioId == SCENARIO_SECRET_INGREDIENT && !RoundActive && !RoundComplete)
                     {
-                        DoUpdateAchievementCriteria(CRITERIA_TYPE_KILL_CREATURE, NPC_TUTORIAL_CREDIT, 1);
-                        StartRound();
+                        auto* owner = ObjectAccessor::FindPlayer(OwnerGuid);
+                        auto* progress = sScenarioMgr->GetScenario(instance->GetInstanceId());
+                        if (owner && owner->GetMap() == instance && progress)
+                        {
+                            progress->UpdateAchievementCriteria(CRITERIA_TYPE_KILL_CREATURE, NPC_TUTORIAL_CREDIT, 1, 0, nullptr, owner);
+                            StartRound();
+                        }
                     }
                     break;
                 case DATA_COOK_NOODLE_SOUP:
@@ -245,8 +294,8 @@ public:
                 case DATA_COOK_PANDAREN_TREASURES_SOUP:
                     SpawnFood(NPC_PANDAREN_TREASURES_NOODLE_SOUP);
                     break;
-                case DATA_CLEAR_CUSTOMERS:
-                    ClearWaitingCustomers();
+                case DATA_DESELECT_CUSTOMER:
+                    SelectedCustomer.Clear();
                     break;
                 case DATA_CLEAR_FOOD:
                     ClearFood();
@@ -284,6 +333,9 @@ public:
 
         void Update(uint32 diff) override
         {
+            auto* owner = ObjectAccessor::FindPlayer(OwnerGuid);
+            if (!owner || owner->GetMap() != instance)
+                return;
             Events.Update(diff);
             while (uint32 eventId = Events.ExecuteEvent())
             {
@@ -298,8 +350,16 @@ public:
                             Events.ScheduleEvent(EVENT_SPAWN_CUSTOMER, 7000);
                         break;
                     case EVENT_END_ROUND:
-                        if (RoundActive)
+                        if (RoundActive && ScenarioId == SCENARIO_NOODLE_TIME)
                             CompleteRound();
+                        else if (RoundActive)
+                        {
+                            RoundActive = false;
+                            Events.CancelEvent(EVENT_SPAWN_CUSTOMER);
+                            ClearCustomers(true);
+                            ClearFood();
+                            Events.ScheduleEvent(EVENT_RESTART_ROUND, 3000);
+                        }
                         break;
                     case EVENT_RESTART_ROUND:
                         StartRound();
@@ -349,6 +409,10 @@ public:
         {
             if (RoundActive || RoundComplete)
                 return;
+            auto* owner = ObjectAccessor::FindPlayer(OwnerGuid);
+            auto* stand = owner && owner->GetMap() == instance ? owner->GetVehicleCreatureBase() : nullptr;
+            if (!stand || stand->GetGUID() != NoodleStandGuid)
+                return;
 
             ClearCustomers(true);
             ClearFood();
@@ -362,8 +426,20 @@ public:
             if (Creature* sungshin = instance->GetCreature(SungshinGuid))
                 sungshin->AI()->Talk(0);
 
+            // Taking control of the existing trolley supplies the setup for this solo round.
+            // The immutable bonus criterion uses the original Set Up Game timed event.
+            if (ScenarioId == SCENARIO_NOODLE_TIME)
+                if (auto* progress = sScenarioMgr->GetScenario(instance->GetInstanceId()))
+                    progress->GetAchievementMgr().StartTimedAchievement(CRITERIA_TIMED_TYPE_SPELL_TARGET2, SPELL_SETUP_NOODLE_GAME);
             Events.ScheduleEvent(EVENT_SPAWN_CUSTOMER, 1000);
             Events.ScheduleEvent(EVENT_END_ROUND, 300000);
+        }
+
+        void ResetBonusTimer()
+        {
+            if (ScenarioId == SCENARIO_NOODLE_TIME)
+                if (auto* progress = sScenarioMgr->GetScenario(instance->GetInstanceId()))
+                    progress->GetAchievementMgr().RemoveTimedAchievement(CRITERIA_TIMED_TYPE_SPELL_TARGET2, SPELL_SETUP_NOODLE_GAME);
         }
 
         void SpawnCustomer()
@@ -471,6 +547,8 @@ public:
 
             if (ScenarioId == SCENARIO_SECRET_INGREDIENT && ServedCustomers >= 5)
                 CompleteRound();
+            else if (ScenarioId == SCENARIO_NOODLE_TIME && Score >= BonusScore)
+                CompleteRound();
         }
 
         void AddScore(uint32 amount)
@@ -517,25 +595,10 @@ public:
             Events.CancelEvent(EVENT_END_ROUND);
             ClearCustomers(true);
             ClearFood();
+            ResetBonusTimer();
             if (Creature* sungshin = instance->GetCreature(SungshinGuid))
                 sungshin->AI()->Talk(2);
             Events.ScheduleEvent(EVENT_RESTART_ROUND, 3000);
-        }
-
-        void ClearWaitingCustomers()
-        {
-            std::vector<ObjectGuid> waiting;
-            for (auto const& itr : Customers)
-                if (!itr.second.Seated)
-                    waiting.push_back(itr.first);
-
-            for (ObjectGuid const& guid : waiting)
-            {
-                if (Creature* customer = instance->GetCreature(guid))
-                    customer->DespawnOrUnsummon();
-                Customers.erase(guid);
-            }
-            SelectedCustomer.Clear();
         }
 
         void ClearCustomers(bool includeSeated)
@@ -576,18 +639,24 @@ public:
             ClearCustomers(true);
             ClearFood();
 
-            DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, CRITERIA_NOODLE_TIME_COMPLETE, 1);
-            if (ScenarioId == SCENARIO_NOODLE_TIME)
-                DoUpdateAchievementCriteria(CRITERIA_TYPE_KILL_CREATURE, NPC_TOTAL_SCORE, Score);
-
             if (Creature* sungshin = instance->GetCreature(SungshinGuid))
                 sungshin->AI()->Talk(1);
 
-            instance->ApplyOnEveryPlayer([](Player* player)
-            {
-                if (player->GetVehicle())
-                    player->ExitVehicle();
-            });
+            auto* owner = ObjectAccessor::FindPlayer(OwnerGuid);
+            auto* progress = sScenarioMgr->GetScenario(instance->GetInstanceId());
+            if (!owner || owner->GetMap() != instance || !progress)
+                return;
+
+            progress->UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, CRITERIA_NOODLE_TIME_COMPLETE, 1, 0, nullptr, owner);
+            if (ScenarioId == SCENARIO_NOODLE_TIME)
+                progress->UpdateAchievementCriteria(CRITERIA_TYPE_KILL_CREATURE, NPC_TOTAL_SCORE, Score, 0, nullptr, owner);
+
+            if (progress->GetCurrentStep() >= progress->GetStepCount(false))
+                owner->KilledMonsterCredit(ScenarioId == SCENARIO_SECRET_INGREDIENT ? HalfhillNoodles::TutorialComplete : HalfhillNoodles::ShiftComplete);
+            if (ScenarioId == SCENARIO_NOODLE_TIME && progress->IsCompleted(true))
+                owner->KilledMonsterCredit(HalfhillNoodles::BonusComplete);
+            if (auto* stand = owner->GetVehicleCreatureBase(); stand && stand->GetGUID() == NoodleStandGuid)
+                owner->ExitVehicle();
         }
     };
 };

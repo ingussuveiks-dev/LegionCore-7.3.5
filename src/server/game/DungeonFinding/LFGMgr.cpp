@@ -631,10 +631,10 @@ void LFGMgr::JoinLfgInternal(Player* player, uint8 roles, LfgDungeonSet& dungeon
                         if (sWorld->getBoolConfig(CONFIG_LFG_DEBUG_JOIN))
                             break;
 
-                        // heroic scenarios can be queued only in full group
-                        if (!group)
+                        // Authored single-player scenarios can also use heroic difficulty.
+                        if (!group && entry->dbc->GetMaxGroupSize() != 1)
                             joinData.result = LFG_JOIN_PARTY_INFO_FAILED;
-                        else if (group->GetMembersCount() < entry->dbc->GetMinGroupSize())
+                        else if (group && group->GetMembersCount() < entry->dbc->GetMinGroupSize())
                             joinData.result = LFG_JOIN_TOO_FEW_MEMBERS;
                     }
                     break;

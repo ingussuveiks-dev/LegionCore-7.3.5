@@ -16,12 +16,13 @@ enum NoodleTimeData
     DATA_COOK_NOODLE_SOUP,
     DATA_COOK_DRAGONS_NEST_SOUP,
     DATA_COOK_PANDAREN_TREASURES_SOUP,
-    DATA_CLEAR_CUSTOMERS,
+    DATA_DESELECT_CUSTOMER,
     DATA_CLEAR_FOOD,
     DATA_SELECT_CUSTOMER,
     DATA_SELECT_SEAT,
     DATA_SELECT_FOOD,
-    DATA_SERVE_CUSTOMER
+    DATA_SERVE_CUSTOMER,
+    DATA_NOODLE_OWNER
 };
 
 enum NoodleTimeCreatures
@@ -56,11 +57,12 @@ enum NoodleTimeCreatures
 
 enum NoodleTimeSpells
 {
+    SPELL_SETUP_NOODLE_GAME           = 146403,
     SPELL_MAKE_NOODLE_SOUP            = 146421,
     SPELL_MAKE_DRAGONS_NEST_SOUP      = 146422,
     SPELL_MAKE_PANDAREN_TREASURES_SOUP = 146423,
     SPELL_NOODLE_STAND                = 146424,
-    SPELL_CLEAR_CUSTOMERS             = 146519,
+    SPELL_DESELECT_CUSTOMER           = 146519,
     SPELL_CLEAR_FOOD                  = 146521,
     SPELL_NOODLE_TIME                 = 146528
 };
@@ -73,5 +75,14 @@ enum NoodleTimeCriteria
 constexpr uint32 MAP_NOODLE_TIME = 1157;
 constexpr uint32 SCENARIO_SECRET_INGREDIENT = 269;
 constexpr uint32 SCENARIO_NOODLE_TIME = 278;
+
+namespace HalfhillNoodles
+{
+constexpr uint32 ValleyMap = 870, Sungshin = 64231;
+constexpr uint32 TutorialQuest = 33027, ShiftQuest = 33146, BonusQuest = 33358;
+constexpr uint32 TutorialDungeon = 745, ShiftDungeon = 749;
+constexpr uint32 TutorialQueued = 73365, ShiftQueued = 73416;
+constexpr uint32 TutorialComplete = 72984, ShiftComplete = 73417, BonusComplete = 74052;
+}
 
 #endif
