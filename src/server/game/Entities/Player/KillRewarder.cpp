@@ -19,6 +19,7 @@
 #include "CreatureTextMgr.h"
 #include "CeremonialDrums.h"
 #include "Formulas.h"
+#include "GarrisonBurningBlade.h"
 #include "Group.h"
 #include "Guild.h"
 #include "GuildMgr.h"
@@ -293,6 +294,11 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            uint32 const garrisonBattle = GarrisonBurningBlade::GetGuardQuest(*creature);
+            if (garrisonBattle && (!GarrisonBurningBlade::OwnsGarrison(*player) || player != _killer ||
+                player->GetMap() != creature->GetMap() || player->GetQuestStatus(garrisonBattle) != QUEST_STATUS_INCOMPLETE))
+                return;
+            auto garrisonBattleReceipt = garrisonBattle ? player->GetQuestCancellationReceipt(garrisonBattle) : nullptr;
             auto drumReceipt = CeremonialDrums::IsQuestDrumtaker(creature) && CeremonialDrums::NeedsSmallDrum(*player) &&
                 player->InSamePhase(creature) ? player->GetQuestCancellationReceipt(CeremonialDrums::QuestId) : nullptr;
             bool const ritualEye = victimEntry == TanaanEyeOfKilrogg::Eye && creature->GetMapId() == TanaanEyeOfKilrogg::MapId;
@@ -362,6 +368,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
 
             player->AddDelayedEvent(50, [=]() -> void
             {
+                if (garrisonBattle && (!garrisonBattleReceipt || garrisonBattleReceipt->load(std::memory_order_acquire) ||
+                    player->GetQuestCancellationReceipt(garrisonBattle) != garrisonBattleReceipt))
+                    return;
                 if (ritualEye && (!ritualReceipt || ritualReceipt->load(std::memory_order_acquire) ||
                     !TanaanEyeOfKilrogg::HasEye(*player) || player->GetQuestCancellationReceipt(TanaanEyeOfKilrogg::QuestId) != ritualReceipt))
                     return;

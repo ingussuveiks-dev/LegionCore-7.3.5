@@ -51,6 +51,7 @@
 #include "BrazieBotany.h"
 #include "Formulas.h"
 #include "Garrison.h"
+#include "GarrisonBurningBlade.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "InstancePackets.h"
@@ -15151,6 +15152,15 @@ bool MatchesArboretumChallenger(Unit const& trainer, Unit const& participant)
     auto owner = participant.GetCharmerOrOwnerPlayerOrPlayerItself();
     return owner && owner->GetGUID() == ArboretumTrainerChallenger(trainer);
 }
+
+bool CanTargetGarrisonBattleParticipant(Unit const& attacker, Unit const& target)
+{
+    auto const* guard = attacker.ToCreature();
+    if (!guard || !GarrisonBurningBlade::GetGuardQuest(*guard))
+        return true;
+    auto const* player = target.GetCharmerOrOwnerPlayerOrPlayerItself();
+    return player && player->GetMap() == guard->GetMap() && GarrisonBurningBlade::OwnsGarrison(*player);
+}
 }
 
 // function based on function Unit::CanAttack from 13850 client
@@ -15162,6 +15172,9 @@ bool Unit::_IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, Wo
 
     if ((IsArboretumTrainer(*this) && !MatchesArboretumChallenger(*this, *target)) ||
         (IsArboretumTrainer(*target) && !MatchesArboretumChallenger(*target, *this)))
+        return false;
+
+    if (!CanTargetGarrisonBattleParticipant(*this, *target) || !CanTargetGarrisonBattleParticipant(*target, *this))
         return false;
 
     if (auto player = target->ToPlayer())

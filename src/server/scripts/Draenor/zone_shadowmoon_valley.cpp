@@ -3,6 +3,7 @@
 #include "Creature.h"
 #include "DB2Stores.h"
 #include "GameObjectAI.h"
+#include "GarrisonBurningBlade.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "Log.h"
@@ -1046,6 +1047,163 @@ void AddSC_lunarfall_rose()
     RegisterCreatureAI(npc_lunarfall_rose_baros);
 }
 
+namespace
+{
+using namespace GarrisonBurningBlade;
+constexpr uint32 RoseCampaignQuest = 36160;
+constexpr uint32 ThornBeforeSmoke = 84684;
+constexpr uint32 ThornAfterSmoke = 84511;
+
+bool HasSmokeHandoff(Player const& player)
+{
+    return player.GetQuestStatus(LunarfallSmoke) == QUEST_STATUS_COMPLETE || player.GetQuestRewardStatus(LunarfallSmoke);
+}
+
+class condition_lunarfall_smoke_owner : public ConditionScript
+{
+public:
+    condition_lunarfall_smoke_owner() : ConditionScript("condition_lunarfall_smoke_owner") { }
+
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo& source) override
+    {
+        auto* viewer = source.mConditionTargets[condition->ConditionTarget];
+        auto* player = viewer ? viewer->ToPlayer() : nullptr;
+        return player && OwnsGarrison(*player) && GetBattleQuest(player->GetMapId()) == LunarfallSmoke &&
+            player->GetMapId() != 1158;
+    }
+};
+
+struct npc_lunarfall_smoke_thorn : ScriptedAI
+{
+    explicit npc_lunarfall_smoke_thorn(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        if (!player || !OwnsGarrison(*player) || GetBattleQuest(player->GetMapId()) != LunarfallSmoke)
+            return false;
+        if (me->GetEntry() == ThornAfterSmoke)
+            return HasSmokeHandoff(*player);
+        return !HasSmokeHandoff(*player) && (player->GetQuestRewardStatus(RoseCampaignQuest) ||
+            player->GetQuestStatus(LunarfallSmoke) == QUEST_STATUS_INCOMPLETE);
+    }
+};
+
+struct npc_garrison_burning_blade_guard : ScriptedAI
+{
+    explicit npc_garrison_burning_blade_guard(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        me->SetReactState(REACT_PASSIVE);
+        SetCanSeeEvenInPassiveMode(true);
+    }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        uint32 const quest = GetGuardQuest(*me);
+        return quest && player && OwnsGarrison(*player) &&
+            (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE || (!me->IsAlive() && player->GetQuestStatus(quest) == QUEST_STATUS_COMPLETE)) &&
+            (!me->IsAlive() || !player->GetQuestObjectiveData(quest, me->GetEntry()));
+    }
+
+    bool CanAIAttack(Unit const* attacker) const override
+    {
+        auto const* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        return player && player->IsAlive() && !player->IsSpectator() && player->GetMap() == me->GetMap() &&
+            CanBeVisibleFor(player);
+    }
+
+    void MoveInLineOfSight(Unit* viewer) override
+    {
+        if (viewer && !me->getVictim() && CanAIAttack(viewer) && me->IsWithinDistInMap(viewer, 15.f) &&
+            me->IsWithinLOSInMap(viewer))
+            AttackStart(viewer);
+    }
+
+    void AttackStart(Unit* target) override
+    {
+        if (!CanAIAttack(target))
+            return;
+        ScriptedAI::AttackStart(target);
+        if (me->getVictim() != target || !_events.Empty())
+            return;
+
+        _events.ScheduleEvent(OpeningAbility, 4000);
+        _events.ScheduleEvent(SecondAbility, 8000);
+        if (IsRagsla() || IsAkatha())
+            _events.ScheduleEvent(ThirdAbility, 12000);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType) override
+    {
+        if (!CanAIAttack(attacker))
+            damage = 0;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+        if (!CanAIAttack(me->getVictim()))
+        {
+            EnterEvadeMode();
+            return;
+        }
+
+        _events.Update(diff);
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        if (uint32 const event = _events.ExecuteEvent())
+        {
+            if (IsRagsla())
+            {
+                if (event == OpeningAbility)
+                    DoCastSelf(166722); // Molten Weapon
+                else if (event == SecondAbility)
+                    DoCastVictim(175438); // Crushing Swipe
+                else
+                    DoCastSelf(166748); // Blade Tempest
+            }
+            else if (IsAkatha())
+            {
+                if (event == OpeningAbility)
+                    DoCastVictim(166693); // Decisive Strike
+                else if (event == SecondAbility)
+                    DoCastSelf(175371); // Blazing Coil
+                else
+                    DoCastSelf(175362); // Wind Walk
+            }
+            else if (event == OpeningAbility)
+                DoCastVictim(162074); // Lava Burst
+            else
+                DoCastVictim(175420); // Blazing Winds
+            _events.ScheduleEvent(event, event == OpeningAbility ? 10000 : 16000);
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    enum Events { OpeningAbility = 1, SecondAbility, ThirdAbility };
+
+    bool IsRagsla() const { return me->GetEntry() == 84352 || me->GetEntry() == 84738; }
+    bool IsAkatha() const { return me->GetEntry() == 84354 || me->GetEntry() == 84741; }
+
+    EventMap _events;
+};
+}
+
+void AddSC_garrison_where_there_is_smoke()
+{
+    new condition_lunarfall_smoke_owner();
+    RegisterCreatureAI(npc_lunarfall_smoke_thorn);
+    RegisterCreatureAI(npc_garrison_burning_blade_guard);
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -1062,4 +1220,5 @@ void AddSC_wod_shadowmoon_valley()
     RegisterAuraScript(aura_gulvar_shadow_trap);
     RegisterAreaTriggerAI(at_gulvar_shadow_repulsor);
     AddSC_lunarfall_rose();
+    AddSC_garrison_where_there_is_smoke();
 }
