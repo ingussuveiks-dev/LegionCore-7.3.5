@@ -119,6 +119,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$QueenQueenfish,
       [switch]$WispStory,
       [switch]$TaladorObservicopter,[switch]$TaladorObservicopterOriginal,
+      [switch]$FrostfireOutriders,[switch]$FrostfireOutridersOriginal,
       [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$PrimalLeystoneOutcropping,[switch]$LeystoneBasilisks,[switch]$RegionalLeystoneBasilisks,[switch]$StormheimBasiliskBoundary,[switch]$LeywormsWorldQuest,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
@@ -336,6 +337,8 @@ if($QueenQueenfish){++$scopedProbes}
 if($WispStory){++$scopedProbes}
 if($TaladorObservicopter -or $TaladorObservicopterOriginal){++$scopedProbes}
 if($TaladorObservicopter -and $TaladorObservicopterOriginal){throw 'Select either repaired or original Talador data'}
+if($FrostfireOutriders -or $FrostfireOutridersOriginal){++$scopedProbes}
+if($FrostfireOutriders -and $FrostfireOutridersOriginal){throw 'Select either repaired or original Frostfire Outriders data'}
 if($LegionSkinningWorldQuests){++$scopedProbes}
 if($LegionMiningWorldQuests){++$scopedProbes}
 if($LeystoneBasilisks){++$scopedProbes}
@@ -1605,7 +1608,7 @@ if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343) ORDER BY ID"')
 }
-if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish -or $WispStory -or $TaladorObservicopter -or $TaladorObservicopterOriginal){
+if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish -or $WispStory -or $TaladorObservicopter -or $TaladorObservicopterOriginal -or $FrostfireOutriders -or $FrostfireOutridersOriginal){
  if($FelwortMastery){
   $probeSource = "$PSScriptRoot/FelwortMasteryNative.cpp"
   [IO.File]::WriteAllText("$out/FelwortMastery.inc",$query+' " WHERE ID=40042"')
@@ -1624,9 +1627,12 @@ if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $Highmou
  }elseif($WispStory){
   $probeSource = "$PSScriptRoot/WispStoryNative.cpp"
   [IO.File]::WriteAllText("$out/WispStory.inc",$query+' " WHERE ID IN(39354,44825) ORDER BY ID"')
- }else{
+ }elseif($TaladorObservicopter -or $TaladorObservicopterOriginal){
   $probeSource = "$PSScriptRoot/TaladorObservicopterNative.cpp"
   [IO.File]::WriteAllText("$out/TaladorObservicopter.inc",$query+' " WHERE ID IN(36801,34684,34087,34088,34089,34090,34094,34095,34096,34959,34711,34981,34875,35045) ORDER BY ID"')
+ }else{
+  $probeSource = "$PSScriptRoot/FrostfireOutridersNative.cpp"
+  [IO.File]::WriteAllText("$out/FrostfireOutriders.inc",$query+' " WHERE ID IN(33125,33132,33148,33264,33943) ORDER BY ID"')
  }
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25153,25163,25174,25182,25185) ORDER BY ID"')
@@ -2976,6 +2982,10 @@ if($WispStory){
 if($TaladorObservicopter){
  $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_08_18_talador_observicopters.sql").Path.Replace('\','/')
  $config+="`r`nTaladorObservicopter.Migration = `"$migration`""
+}
+if($FrostfireOutriders){
+ $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_08_19_frostfire_outriders.sql").Path.Replace('\','/')
+ $config+="`r`nFrostfireOutriders.Migration = `"$migration`""
 }
 if($FelwortMastery){
  if($FelwortMode -eq 'OriginalData'){$config+="`r`nFelwortMastery.OriginalData = 1"}
