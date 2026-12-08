@@ -15,6 +15,7 @@
 #include "vrekt_scene.h"
 #include "stormheim_assault_souls.h"
 #include "stormheim_assault_murlocs.h"
+#include "herbalism_offering.h"
 
 enum eSpells
 {
@@ -660,6 +661,17 @@ public:
     void OnMapChanged(Player* player) override { StormheimThreat::Update(player); }
 };
 
+namespace
+{
+HerbalismOffering const TorgusOffering{40033, 124104, 244844, 115345, 18853, 0, 98197,
+    {2644.25f, 270.812f, -2.88071f, 1.46867f}, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN};
+}
+
+struct go_wind_worn_cairn : HerbalismOfferingAI
+{
+    explicit go_wind_worn_cairn(GameObject* object) : HerbalismOfferingAI(object, TorgusOffering) { }
+};
+
 void AddSC_stormheim()
 {
     new condition_stormheim_assault_attempt();
@@ -678,4 +690,5 @@ void AddSC_stormheim()
     new npc_static_orb();
     new spell_static_charge();
     new boss_soultakers();
+    RegisterGameObjectAI(go_wind_worn_cairn);
 }

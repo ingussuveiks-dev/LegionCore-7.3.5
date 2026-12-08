@@ -1,0 +1,11 @@
+# Fjarnskaggl Herbalism 40029–40033
+
+*Ram’s-Horn Trowel* 40030 un *The Missing Page* 40032 pieņemšanas prasības tagad sakrīt ar jau esošajām priekšmetu izkrišanas prasībām. Agrāk savākts trowel vai žurnāla lapa vairs neļauj izlaist iepriekšējās pakāpes kvestu. *Vrykul Herblore* saglabā trīs sākotnējās grāmatas un to izvietojumus. [Kvesta ķēde un grāmatu atrašanās vietas](https://www.wowhead.com/quest%3D40031/vrykul-herblore)
+
+Pie Wind-Worn Cairn atjaunots vietējā 26972 kataloga apraksts 99985 un saglabāta izvēle 99986. Akmens rāda ziedojuma rindu spēlētājam ar aktīvu kvestu un vismaz 20 Fjarnskaggl somā. Izvēles brīdī serveris vēlreiz pārbauda augu skaitu, atvērto izvēlni, attālumu un redzamību. Augi tiek noņemti pēc sekmīga Torgus izsaukuma. Otrs mēģinājums tās pašas cīņas laikā papildu augus neņem. Saglabāta līdzšinējā izsaukuma pozīcija, kaujas skripts un nodošana kvesta žurnālā. [Ziedojums un nodošana](https://www.wowhead.com/ptr/quest%3D40033/fjarnskaggl)
+
+Abu frakciju izolētā pārbaude izmantoja parasto Herbalism oriģinālajos augu punktos, visas trīs kartē izvietotās grāmatas, īsto akmens izvēlni un kvesta atlīdzības ceļu. Pārbaudīti 19 un 20 augu sliekšņi, aiziešana no atvērtās izvēlnes, atkārtota izvēle un spēlētāja un mājdzīvnieka pēdējais sitiens. Testā palielināta priekšmetu izkrišanas iespēja un publicēti atlasīti oriģinālie augi. Augu ikdienas rotācija, Torgus kustība un cīņa, kā arī klienta attēlojums paliek atsevišķas pārbaudes. Pēc ziedojuma loģikas apvienošanas atkārtoti izpildīta *The Last Straw* grupas un abu frakciju pārbaude. Sākotnējo testa ielādes un slēdzenes izvēles mēģinājumu diagnostika ir saglabāta.
+
+Darba migrācijas SHA-1 `356AE67BE5E662491550BF58F01BD4292B103C58` reģistrēta kā `RELEASED`. Darba `worldserver.exe` SHA-256 ir `0C886B414D3327B13C7FE827F72CB561695B815C6234EB06C264705E50C32014`. Abi serveri sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, brīdinājumiem, kļūdām vai `DBErrors.log` ierakstiem. Privātā datubāze atjaunota un korekti aizvērās.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-08-fjarnskaggl-ranks/` ir 137 pārbaudīti diagnostikas faili. Arhīva manifesta SHA-256 ir `F6D9A2A5B0DB2A82AD718E08E4D3A6D529B1EBE3EF1C5554CEA10172F982C87F`. Noņemti 14 pārģenerējami faili, atbrīvojot 1 229 909 857 baitus. Paturēta iepriekšējā būve un datu atrites kopijas.
