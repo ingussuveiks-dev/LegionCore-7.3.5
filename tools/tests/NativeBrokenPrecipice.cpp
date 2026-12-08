@@ -5,6 +5,7 @@
 #include "GameObjectModel.h"
 #include "GameObjectPackets.h"
 #include "GossipData.h"
+#include "NPCPackets.h"
 
 void AddSC_wod_nagrand();
 
@@ -14,9 +15,13 @@ namespace Precipice = BrokenPrecipice;
 constexpr uint32 Preservation = 35970;
 constexpr uint32 Onslaught = 35972;
 constexpr uint32 Dizzy = 37511;
+constexpr uint32 BrokyoQuest = 35973;
+constexpr uint32 Brokyo = 83655;
+constexpr uint32 Possession = 83750;
+constexpr uint32 Ring = 114121;
 Position const Trail{3995.0f, 7060.0f, 66.686f, 3.14f};
 
-void LoadPrecipice(std::string const& migration)
+void LoadPrecipice(std::string const& migration, std::string const& brokyo)
 {
     auto const questIds = std::string("(35945,35970,35972,35973,35985,36117,37511,37516,37517,37671)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -25,18 +30,24 @@ void LoadPrecipice(std::string const& migration)
     ShadowWorldTable("quest_objectives", "QuestID IN" + questIds);
     ShadowWorldTable("quest_visual_effect", "ID IN (SELECT ID FROM quest_objectives)");
     ShadowWorldTable("creature", "map=1116 AND id IN(76508,83570,83641,83655,83686,83695,83734,83750,88892)");
-    ShadowWorldTable("creature_template", "entry IN(76508,83570,83641,83655,83686,83695,83734,83750,88892)");
+    ShadowWorldTable("creature_template", "entry IN(299,76508,83570,83641,83655,83686,83695,83734,83750,88892)");
     ShadowWorldTable("creature_template_addon", "entry IN(76508,83570,83641,83655,83686,83695,83734,83750,88892)");
     ShadowWorldTable("creature_queststarter", "quest IN" + questIds);
     ShadowWorldTable("creature_questender", "quest IN" + questIds);
     ShadowWorldTable("gameobject", "map=1116 AND id IN(232568,233510,233516,233554)");
     ShadowWorldTable("gameobject_template", "entry IN(232568,233510,233516,233554)");
     ShadowWorldTable("gameobject_loot_template", "Entry IN(54522,54525,54540)");
+    ShadowWorldTable("creature_loot_template", "Entry IN(83570,83641,83655)");
     ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=13 AND SourceEntry=167545) OR (SourceTypeOrReferenceId=19 AND SourceEntry IN" + questIds + ")");
     if (!migration.empty())
     {
         ApplyMigration(migration);
         ApplyMigration(migration);
+    }
+    if (!brokyo.empty())
+    {
+        ApplyMigration(brokyo);
+        ApplyMigration(brokyo);
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadScriptNames();
@@ -70,6 +81,7 @@ void LoadPrecipice(std::string const& migration)
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
     Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))() == 3, "The original chest loot tables did not load");
+    Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "Brokyo's native loot table did not load");
     LoadGameObjectModelList(sWorld->GetDataPath());
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Precipice::MapId, {}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Precipice::MapId, {}}});
@@ -165,10 +177,119 @@ void LootPrecipiceChest(LootPlayer& player, GameObject& source, uint32 item)
     player.GetSession()->HandleLootRelease(release);
 }
 
+Creature& PlacedEnemy(LootPlayer& player, uint64 spawn, uint32 entry)
+{
+    auto const* placement = sObjectMgr->GetCreatureData(spawn);
+    Require(placement && placement->id == entry, "Missing original enemy placement");
+    MovePrecipice(player, {placement->posX, placement->posY, placement->posZ, placement->orientation});
+    auto* creature = player.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(Precipice::MapId, entry, spawn));
+    Require(creature && creature->IsAlive(), "Original enemy did not load");
+    return *creature;
+}
+
+void KillPrecipice(LootPlayer& owner, Unit& killer, Creature& enemy)
+{
+    enemy.LowerPlayerDamageReq(uint32(enemy.GetMaxHealth()));
+    enemy.SetLootRecipient(&owner);
+    killer.Kill(&enemy, false);
+    Require(enemy.isDead(false), "Native killing blow did not reach death");
+    Advance(owner, 100);
+}
+
+void ClickPossession(LootPlayer& player, Creature const& possession)
+{
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = possession.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+}
+
+void CheckBrokyo(LootPlayer& player, LootPlayer& bystander, Creature& greblin)
+{
+    AcceptPrecipice(player, greblin, Onslaught);
+    for (auto const& [entry, spawns] : std::array<std::pair<uint32, std::array<uint64, 3>>, 2>{{
+        {83570, {322296, 322299, 322300}}, {83641, {322341, 322342, 322354}}}})
+        for (auto spawn : spawns)
+        {
+            Creature& enemy = PlacedEnemy(player, spawn, entry);
+            KillPrecipice(player, player, enemy);
+        }
+    Require(player.GetQuestStatus(Onslaught) == QUEST_STATUS_COMPLETE, "The original 3+3 enemies did not complete Ogre Onslaught");
+    MovePrecipice(player, Trail);
+    RewardPrecipice(player, greblin, Onslaught);
+    Require(player.GetQuestRewardStatus(Onslaught) && player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(Dizzy), false),
+        "Returning both branches did not unlock Dizzy Sparkshift");
+    AcceptPrecipice(player, greblin, Dizzy);
+    Creature& dizzy = PlacedEnemy(player, 322408, 76508);
+    RewardPrecipice(player, dizzy, Dizzy);
+    AcceptPrecipice(player, dizzy, BrokyoQuest);
+    Require(player.GetQuestStatus(BrokyoQuest) == QUEST_STATUS_INCOMPLETE, "Dizzy did not offer Brokyo Beatdown");
+
+    Creature& head = PlacedEnemy(player, 322399, Possession);
+    Position const headPosition = head.GetPosition();
+    MovePrecipice(bystander, headPosition);
+    Creature& boss = PlacedEnemy(player, 322405, Brokyo);
+    Position const throne = boss.GetPosition();
+    ClickPossession(player, head);
+    Require(!player.GetQuestObjectiveData(BrokyoQuest, Possession), "A distant player could provoke Brokyo");
+    ClickPossession(bystander, head);
+    Require(boss.GetExactDist(&throne) < 1.0f && !boss.isInCombat(), "An ineligible player started the fight");
+    MovePrecipice(player, headPosition);
+
+    for (unsigned attempt = 0; attempt < 16 && !player.HasItemCount(Ring); ++attempt)
+    {
+        ClickPossession(player, head);
+        Advance(player, 100);
+        Require(player.GetQuestObjectiveData(BrokyoQuest, Possession) == 1, "The original possession did not cast provocation credit");
+        ClickPossession(player, head);
+        for (unsigned tick = 0; tick < 60 && !boss.getVictim(); ++tick)
+        {
+            boss.Update(100);
+            player.GetMap()->MoveAllCreaturesInMoveList();
+        }
+        Require(boss.getVictim() == &player && boss.GetExactDist(&headPosition) < 2.0f,
+            "Brokyo did not land and engage the player who provoked him");
+
+        LootPet pet(player, *player.GetMap());
+        KillPrecipice(player, pet, boss);
+        player.SendLoot(boss.GetGUID(), LOOT_CORPSE);
+        Loot* loot = boss.IsPersonal() ? player.GetPersonalLoot(boss.GetGUID()) : &boss.loot;
+        if (loot && player.GetLootGUID() == boss.GetGUID())
+        {
+            WorldPackets::Loot::LootResponse response;
+            loot->BuildLootResponse(response, &player, OWNER_PERMISSION);
+            for (auto const& item : response.Items)
+                if (item.Loot.ItemID == Ring)
+                {
+                    WorldPackets::Loot::AutoStoreLootItem request{WorldPacket(CMSG_LOOT_ITEM)};
+                    request.Loot.push_back({loot->GetGUID(), item.LootListID});
+                    player.GetSession()->HandleAutostoreLootItemOpcode(request);
+                    break;
+                }
+            WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+            release.Unit = boss.GetGUID();
+            player.GetSession()->HandleLootRelease(release);
+        }
+        if (!player.HasItemCount(Ring))
+        {
+            boss.RemoveCorpse(false);
+            boss.Respawn(false, 0);
+            Require(boss.IsAlive(), "The original Brokyo did not respawn for the next loot roll");
+            for (unsigned tick = 0; tick < 50; ++tick)
+                boss.Update(100);
+        }
+    }
+    Require(player.GetQuestStatus(BrokyoQuest) == QUEST_STATUS_COMPLETE, "Native Brokyo loot did not finish the ring objective");
+    MovePrecipice(player, dizzy.GetPosition());
+    RewardPrecipice(player, dizzy, BrokyoQuest);
+    Require(player.GetQuestRewardStatus(BrokyoQuest) && player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(37517), false) &&
+        !player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(37516), false), "Dizzy offered the wrong faction return");
+}
+
 void CheckPrecipice()
 {
     auto const migration = sConfigMgr->GetStringDefault("BrokenPrecipice.Migration", "");
-    LoadPrecipice(migration);
+    auto const brokyo = sConfigMgr->GetStringDefault("BrokenPrecipice.Brokyo", "");
+    LoadPrecipice(migration, brokyo);
     Map map(Precipice::MapId, 300, 0, DIFFICULTY_NONE);
     map.LoadGrid(Trail.GetPositionX(), Trail.GetPositionY());
     LootPlayer alliance(KeepSession(map, "Broken Precipice Alliance"), map, 35945, Trail);
@@ -258,7 +379,12 @@ void CheckPrecipice()
     RewardPrecipice(alliance, *rescued, Preservation);
     Require(alliance.GetQuestRewardStatus(Preservation) &&
         !alliance.CanTakeQuest(sQuestDataStore->GetQuestTemplate(Dizzy), false), "One branch alone unlocked the next campaign quest");
-    std::cout << "PASS native Broken Precipice acceptance for both factions, landing, personal actor, three native relics and branch prerequisites\n";
+    if (!brokyo.empty())
+        CheckBrokyo(alliance, horde, *rescued);
+    std::cout << "PASS native Broken Precipice acceptance for both factions, landing, personal actor, three native relics and branch prerequisites";
+    if (!brokyo.empty())
+        std::cout << ", native Brokyo fight, pet kill, ring loot and matching Alliance return";
+    std::cout << '\n';
 }
 }
 

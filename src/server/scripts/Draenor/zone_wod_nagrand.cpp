@@ -3,6 +3,7 @@
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "MotionMaster.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -13,6 +14,14 @@ using namespace BrokenPrecipice;
 
 constexpr uint32 GreblinLanding = 1;
 Position const RescueLanding(3995.0f, 7060.0f, 66.686f, 0.421459f);
+constexpr uint32 BrokyoQuest = 35973;
+constexpr uint32 Brokyo = 83655;
+constexpr uint32 Possession = 83750;
+constexpr uint32 Ring = 114121;
+constexpr uint32 ProvokeCredit = 177989;
+constexpr uint64 BrokyoSpawn = 322405;
+constexpr uint64 PossessionSpawn = 322399;
+constexpr uint32 BrokyoLanding = 1;
 
 bool HasRescuedGreblin(Player const& player)
 {
@@ -122,6 +131,72 @@ struct npc_wod_greblin_fall : ScriptedAI
         me->DespawnOrUnsummon();
     }
 };
+
+struct npc_wod_brokyo : ScriptedAI
+{
+    explicit npc_wod_brokyo(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override { _challenger.Clear(); }
+
+    void Provoke(Player& player, Creature const& possession)
+    {
+        if (!me->IsAlive() || me->isInCombat() || _challenger || !me->InSamePhase(&player) ||
+            !me->IsWithinDistInMap(&possession, 70.0f))
+            return;
+
+        if (!player.GetQuestObjectiveData(BrokyoQuest, Possession) &&
+            player.CastSpell(&player, ProvokeCredit, true) != SPELL_CAST_OK)
+            return;
+
+        _challenger = player.GetGUID();
+        _landing = possession.GetPosition();
+        me->GetMotionMaster()->MoveJump(_landing, 18.0f, 9.0f, BrokyoLanding);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != EFFECT_MOTION_TYPE || id != BrokyoLanding || !_challenger)
+            return;
+
+        Player* player = ObjectAccessor::GetPlayer(*me, _challenger);
+        _challenger.Clear();
+        if (player && player->IsAlive() && player->CanContact() && me->GetExactDist(&_landing) <= 1.0f &&
+            me->IsWithinDistInMap(player, 35.0f) && me->InSamePhase(player) &&
+            player->GetQuestStatus(BrokyoQuest) == QUEST_STATUS_INCOMPLETE)
+            AttackStart(player);
+        else
+            EnterEvadeMode();
+    }
+
+private:
+    ObjectGuid _challenger;
+    Position _landing;
+};
+
+class npc_wod_brokyo_possession : public CreatureScript
+{
+public:
+    npc_wod_brokyo_possession() : CreatureScript("npc_wod_brokyo_possession") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (creature->GetMapId() != MapId || creature->GetEntry() != Possession ||
+            creature->GetDBTableGUIDLow() != PossessionSpawn)
+            return false;
+
+        if (!player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->GetQuestStatus(BrokyoQuest) != QUEST_STATUS_INCOMPLETE || !player->InSamePhase(creature) ||
+            !player->IsWithinLOSInMap(creature) ||
+            (player->GetQuestObjectiveData(BrokyoQuest, Possession) && player->HasItemCount(Ring)))
+            return true;
+
+        auto const guid = ObjectGuid::Create<HighGuid::Creature>(MapId, Brokyo, BrokyoSpawn);
+        if (Creature* brokyo = creature->GetMap()->GetCreature(guid); brokyo && brokyo->IsAIEnabled)
+            if (auto* ai = CAST_AI(npc_wod_brokyo, brokyo->AI()))
+                ai->Provoke(*player, *creature);
+        return true;
+    }
+};
 }
 
 void AddSC_wod_nagrand()
@@ -129,4 +204,6 @@ void AddSC_wod_nagrand()
     RegisterCreatureAI(npc_wod_greblin_actors);
     RegisterCreatureAI(npc_wod_greblin_fall);
     RegisterGameObjectAI(go_wod_greblin_glider);
+    RegisterCreatureAI(npc_wod_brokyo);
+    new npc_wod_brokyo_possession();
 }
