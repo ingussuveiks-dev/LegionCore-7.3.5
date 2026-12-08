@@ -19,12 +19,21 @@ void LoadArrival()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(347897,25393997,25393998)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32979,32980,32983,33444)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32979,32980,32983,33444)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=74689");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(227,230)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(227,230)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     Require(sObjectMgr->LoadTrinityStrings(), "Native quest messages could not load");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadPageTexts();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sSpellMgr->LoadSpellScene();
+    (LootTemplates_Creature.*Access(LoadLootTableTag{}))();
     if (!std::getenv("FARSEERS_ROCK_BASELINE"))
     {
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
@@ -51,6 +60,117 @@ void TravelToRock(LootPlayer& player, Map& map, Position const& position)
     player.Relocate(position);
     Require(map.AddPlayerToMap(&player, false), "The player could not enter Frostfire Ridge");
     player.UpdateZone(6720, 6871);
+}
+
+void CheckRitual(LootPlayer& horde, Creature& draka, Creature& farseer)
+{
+    auto living = [&](uint32 entry)
+    {
+        std::list<Creature*> enemies;
+        farseer.GetCreatureListWithEntryInGrid(enemies, entry, 40.0f);
+        enemies.remove_if([](Creature* creature) { return !creature->IsAlive() || creature->IsDespawn(); });
+        return enemies;
+    };
+
+    Map& map = *farseer.GetMap();
+    Move(horde, farseer.GetPosition());
+    if (std::getenv("FARSEERS_RITUAL_BASELINE"))
+    {
+        farseer.AI()->MoveInLineOfSight_Safe(&horde);
+        farseer.AI()->UpdateAI(5000);
+        Require(living(74689).empty() && !horde.GetQuestObjectiveData(Ritual, 74359),
+            "The original ritual already had a wave");
+        std::cout << "EXPECTED COUNTERFACTUAL: the accepted ritual had no enemies or way to earn its objectives\n";
+        return;
+    }
+
+    Group group;
+    LootPlayer partner(KeepSession(map, "Farseer ritual partner"), map, 329792, draka.GetPosition());
+    LootPlayer outsider(KeepSession(map, "Ritual observer"), map, 329793, farseer.GetPosition());
+    PrepareVisitor(partner, RACE_ORC);
+    PrepareVisitor(outsider, RACE_ORC);
+    partner.SetLevel(100);
+    outsider.SetLevel(100);
+    partner.SetRewardedQuest(Arrival);
+    Accept(partner, draka, Ritual);
+    Move(partner, farseer.GetPosition());
+    Require(partner.GetQuestStatus(Ritual) == QUEST_STATUS_INCOMPLETE, "The partner could not accept the actual ritual");
+
+    group.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(32980, 0);
+    for (auto* member : {&horde, &partner})
+    {
+        member->SetGroup(&group, 0);
+        Group::MemberSlot slot;
+        slot.Guid = member->GetGUID();
+        slot.Class = member->getClass();
+        const_cast<Group::MemberSlotList&>(group.GetMemberSlots()).push_back(slot);
+    }
+    farseer.AI()->Reset();
+    farseer.AI()->MoveInLineOfSight_Safe(&horde);
+    farseer.AI()->MoveInLineOfSight_Safe(&partner);
+    farseer.AI()->UpdateAI(1000);
+    auto first = living(74689);
+    Require(first.size() == 3 && !horde.GetQuestObjectiveData(Ritual, 74359), "The first wave did not spawn exactly once");
+    for (auto* enemy : first)
+        Require(enemy->HasQuestObjectScope() && horde.canSeeOrDetect(enemy) && partner.canSeeOrDetect(enemy) &&
+            !outsider.canSeeOrDetect(enemy), "An enemy leaked outside the ritual party");
+    auto* observed = first.front();
+    auto const initialHealth = observed->GetHealth();
+    outsider.DealDamage(observed, 1);
+    Require(initialHealth == observed->GetHealth(), "An unrelated observer damaged a ritual enemy");
+
+    auto defeat = [](Unit& attacker, Creature& enemy)
+    {
+        enemy.LowerPlayerDamageReq(enemy.GetMaxHealth());
+        attacker.DealDamage(&enemy, uint32(enemy.GetHealth()), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+        Require(!enemy.IsAlive(), "The ritual enemy did not die from real damage");
+    };
+    for (auto* enemy : first)
+        defeat(horde, *enemy);
+    for (auto* member : {&horde, &partner})
+        Require(member->GetQuestObjectiveData(Ritual, 74359) == 1 && !member->GetQuestObjectiveData(Ritual, 74360),
+            "The first wave did not grant exactly its own credit to the party");
+
+    farseer.AI()->UpdateAI(2500);
+    auto second = living(74689);
+    Require(second.size() == 4, "The second wave did not follow the first");
+    second.front()->DespawnOrUnsummon();
+    Require(!horde.GetQuestObjectiveData(Ritual, 74360), "A despawn was treated as a kill");
+    farseer.AI()->MoveInLineOfSight_Safe(&horde);
+    farseer.AI()->UpdateAI(1000);
+    second = living(74689);
+    Require(second.size() == 4, "The ritual did not restart from its retained first milestone");
+    for (auto* enemy : second)
+        defeat(partner, *enemy);
+    for (auto* member : {&horde, &partner})
+        Require(member->GetQuestObjectiveData(Ritual, 74360) == 1 && !member->GetQuestObjectiveData(Ritual, 74352),
+            "The second wave granted the wrong objective");
+    farseer.AI()->UpdateAI(2500);
+    auto finalWave = living(74689);
+    Require(finalWave.size() == 2 && living(74352).empty(), "The Flaming Goren appeared before the last attack");
+    for (auto* enemy : finalWave)
+        defeat(horde, *enemy);
+    farseer.AI()->UpdateAI(2500);
+    auto boss = living(74352);
+    Require(boss.size() == 1, "The Flaming Goren did not spawn after the final attack");
+    {
+        LootPet pet(horde, map);
+        defeat(pet, *boss.front());
+    }
+    for (auto* member : {&horde, &partner})
+    {
+        Tick(*member, 300);
+        Require(member->GetQuestStatus(Ritual) == QUEST_STATUS_COMPLETE && member->GetQuestObjectiveData(Ritual, 74352) == 1,
+            "The actual pet kill did not complete the eligible party's ritual");
+        Require(member->HasSceneStatus(230, SCENE_LAUNCH), "The native wave-end scene was not published after the death receipt");
+        Reward(*member, farseer, Ritual);
+        Require(member->GetQuestRewardStatus(Ritual), "The Farseer did not accept the completed defence");
+        member->SetGroup(nullptr);
+    }
+    Require(!outsider.GetQuestObjectiveData(Ritual, 74352), "The boss credited an unrelated player");
+    partner.GetSession()->SetPlayer(nullptr);
+    outsider.GetSession()->SetPlayer(nullptr);
+    std::cout << "PASS the real waves, restart, personal visibility, party credit, pet kill and native turn-in\n";
 }
 
 void CheckArrival()
@@ -124,6 +244,8 @@ void CheckArrival()
     Require(horde.GetQuestStatus(Ritual) == QUEST_STATUS_INCOMPLETE &&
         !horde.GetQuestObjectiveData(Ritual, 74359) && !horde.GetQuestObjectiveData(Ritual, 74360) &&
         !horde.GetQuestObjectiveData(Ritual, 74352), "The normal ritual offer did not retain the three objectives");
+    if (std::getenv("FARSEERS_RITUAL_BASELINE") || std::getenv("FARSEERS_RITUAL_FIXED"))
+        CheckRitual(horde, draka, drekThar);
     horde.GetSession()->SetPlayer(nullptr);
     std::cout << "PASS Thrall offers the quest, Draka credits the visit once after reaccepting, and the ritual opens with no free credit\n";
 }

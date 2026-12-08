@@ -6,7 +6,9 @@
 #include "CreatureTextMgr.h"
 #include "ConditionMgr.h"
 #include "GameObjectAI.h"
+#include "Group.h"
 #include "Item.h"
+#include "SpellMgr.h"
 #include <mutex>
 
 namespace
@@ -930,11 +932,21 @@ void AddSC_frostfire_smeltcraft()
 namespace
 {
 constexpr uint32 FarseersRockQuest = 32979;
+constexpr uint32 FarseersRitual = 32980;
 constexpr uint32 FarseersAscent = 32984;
 constexpr uint32 FarseersRockDraka = 72230;
 constexpr uint32 FarseersRockDrekThar = 74253;
 constexpr uint64 FarseersRockDrakaSpawn = 25393997;
 constexpr uint64 FarseersRockDrekTharSpawn = 25393998;
+constexpr uint32 GorenShardback = 74689;
+constexpr uint32 FlamingGoren = 74352;
+constexpr uint32 FlamingGorenDeathScene = 145586;
+constexpr uint32 FarseerWaveEndScene = 230;
+constexpr std::array<uint32, 2> FarseerWaveCredits{74359, 74360};
+std::array<Position, 4> const FarseerGorenSpawns{{
+    {6584.f, 3986.f, 92.15f, 1.48f}, {6594.f, 3989.f, 93.8f, 2.45f},
+    {6575.f, 3988.f, 92.13f, 0.79f}, {6586.f, 3978.f, 92.13f, 1.62f}
+}};
 
 struct npc_frostfire_farseers_rock : ScriptedAI
 {
@@ -957,9 +969,18 @@ struct npc_frostfire_farseers_rock : ScriptedAI
     void MoveInLineOfSight(Unit* who) override
     {
         auto* player = who ? who->ToPlayer() : nullptr;
-        if (!IsDraka() || !player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() ||
-            player->HasPendingTeleport() || player->GetQuestStatus(FarseersRockQuest) != QUEST_STATUS_INCOMPLETE ||
-            !CanBeVisibleFor(player) || !me->IsWithinDistInMap(player, 8.0f) || !me->IsWithinLOSInMap(player))
+        if (!player || !CanBeVisibleFor(player))
+            return;
+
+        if (IsFarseer())
+        {
+            QueueRitual(*player);
+            return;
+        }
+
+        if (!IsDraka() || !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->GetQuestStatus(FarseersRockQuest) != QUEST_STATUS_INCOMPLETE ||
+            !me->IsWithinDistInMap(player, 8.0f) || !me->IsWithinLOSInMap(player))
             return;
 
         auto* farseer = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(
@@ -968,7 +989,111 @@ struct npc_frostfire_farseers_rock : ScriptedAI
             player->KilledMonsterCredit(FarseersRockDraka, me->GetGUID());
     }
 
+    void UpdateAI(uint32 diff) override
+    {
+        for (auto iter = _rituals.begin(); iter != _rituals.end();)
+        {
+            auto& attempt = iter->second;
+            auto* owner = ObjectAccessor::GetPlayer(*me, iter->first);
+            if (!owner || !CanParticipate(*owner, attempt) || attempt.lifetime <= diff)
+            {
+                Retire(iter++);
+                continue;
+            }
+
+            attempt.lifetime -= diff;
+            if (attempt.enemies.empty() && attempt.delay <= diff)
+            {
+                if (!SpawnWave(*owner, attempt))
+                {
+                    Retire(iter++);
+                    continue;
+                }
+            }
+            else if (attempt.enemies.empty())
+                attempt.delay -= diff;
+            ++iter;
+        }
+    }
+
+    void Reset() override
+    {
+        while (!_rituals.empty())
+            Retire(_rituals.begin());
+    }
+
+    void SummonedCreatureDies(Creature* enemy, Unit* killer) override
+    {
+        auto iter = FindAttempt(enemy->GetGUID());
+        if (iter == _rituals.end())
+            return;
+        auto& attempt = iter->second;
+        auto* player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        bool const finale = enemy->GetEntry() == FlamingGoren;
+        if (!player || !CanParticipate(*player, attempt, finale))
+        {
+            Retire(iter);
+            return;
+        }
+
+        attempt.enemies.erase(enemy->GetGUID());
+        if (!attempt.enemies.empty())
+            return;
+
+        if (finale)
+        {
+            Position death = enemy->GetPosition();
+            for (auto const& [guid, receipt] : attempt.participants)
+                if (auto* member = ObjectAccessor::GetPlayer(*me, guid); member && CanParticipate(*member, attempt, true))
+                    member->AddQuestDelayedEvent(FarseersRitual, 150, [member, death]() mutable
+                    {
+                        if (member->GetMapId() == FrostfireRidge && member->IsAlive() && member->GetExactDist(&death) < 38.0f &&
+                            member->GetQuestObjectiveData(FarseersRitual, FlamingGoren))
+                            member->SendSpellScene(FarseerWaveEndScene, sSpellMgr->GetSpellInfo(FlamingGorenDeathScene), true, &death);
+                    });
+            Retire(iter);
+            return;
+        }
+
+        if (attempt.stage < FarseerWaveCredits.size())
+        {
+            uint32 const credit = FarseerWaveCredits[attempt.stage];
+            for (auto const& [guid, receipt] : attempt.participants)
+                if (auto* member = ObjectAccessor::GetPlayer(*me, guid); member && CanParticipate(*member, attempt))
+                    member->KilledMonsterCredit(credit);
+        }
+        ++attempt.stage;
+        attempt.delay = 2500;
+    }
+
+    void SummonedCreatureDespawn(Creature* enemy) override
+    {
+        auto iter = FindAttempt(enemy->GetGUID());
+        if (iter != _rituals.end())
+            Retire(iter);
+    }
+
+    bool CanDamageRitualEnemy(Creature const& creature, Unit* attacker)
+    {
+        auto iter = FindAttempt(creature.GetGUID());
+        auto* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        return iter != _rituals.end() && player && CanParticipate(*player, iter->second);
+    }
+
 private:
+    struct RitualAttempt
+    {
+        std::unordered_map<ObjectGuid, std::shared_ptr<QuestCancellationReceipt const>> participants;
+        GuidUnorderedSet enemies;
+        ObjectGuid owner;
+        uint32 stage = 0;
+        uint32 delay = 1000;
+        uint32 lifetime = 180000;
+    };
+
+    using Rituals = std::unordered_map<ObjectGuid, RitualAttempt>;
+    Rituals _rituals;
+
     bool IsDraka() const
     {
         return me->GetMapId() == FrostfireRidge && me->GetEntry() == FarseersRockDraka &&
@@ -980,12 +1105,138 @@ private:
         return me->GetMapId() == FrostfireRidge && me->GetEntry() == FarseersRockDrekThar &&
             me->GetDBTableGUIDLow() == FarseersRockDrekTharSpawn;
     }
+
+    bool AtRitual(Player& player) const
+    {
+        return player.IsAlive() && player.CanContact() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+            player.GetTeam() == HORDE && me->IsWithinDistInMap(&player, 38.0f);
+    }
+
+    bool CanParticipate(Player& player, RitualAttempt const& attempt, bool afterKill = false) const
+    {
+        auto const participant = attempt.participants.find(player.GetGUID());
+        if (participant == attempt.participants.end() || participant->second->load(std::memory_order_acquire) ||
+            !AtRitual(player) || player.GetQuestCancellationReceipt(FarseersRitual) != participant->second)
+            return false;
+        if (player.GetGUID() != attempt.owner)
+        {
+            auto const* owner = ObjectAccessor::GetPlayer(*me, attempt.owner);
+            if (!owner || !player.GetGroup() || owner->GetGroup() != player.GetGroup())
+                return false;
+        }
+
+        auto const status = player.GetQuestStatus(FarseersRitual);
+        return status == QUEST_STATUS_INCOMPLETE || (afterKill && status == QUEST_STATUS_COMPLETE);
+    }
+
+    uint32 NextRitualWave(Player const& player) const
+    {
+        if (!player.GetQuestObjectiveData(FarseersRitual, FarseerWaveCredits[0]))
+            return 0;
+        return player.GetQuestObjectiveData(FarseersRitual, FarseerWaveCredits[1]) ? 2 : 1;
+    }
+
+    void QueueRitual(Player& player)
+    {
+        if (!AtRitual(player) || !me->IsWithinDistInMap(&player, 16.0f) ||
+            !me->IsWithinLOSInMap(&player) || player.GetQuestStatus(FarseersRitual) != QUEST_STATUS_INCOMPLETE)
+            return;
+        for (auto const& [guid, attempt] : _rituals)
+            if (CanParticipate(player, attempt))
+                return;
+
+        auto [iter, added] = _rituals.try_emplace(player.GetGUID());
+        if (!added)
+            return;
+        auto& attempt = iter->second;
+        attempt.owner = player.GetGUID();
+        attempt.stage = NextRitualWave(player);
+        auto addMember = [&](Player* member)
+        {
+            if (member && AtRitual(*member) && member->GetQuestStatus(FarseersRitual) == QUEST_STATUS_INCOMPLETE &&
+                NextRitualWave(*member) == attempt.stage)
+                if (auto receipt = member->GetQuestCancellationReceipt(FarseersRitual))
+                    attempt.participants.emplace(member->GetGUID(), std::move(receipt));
+        };
+        addMember(&player);
+        if (Group* group = player.GetGroup())
+            group->BroadcastWorker(addMember);
+    }
+
+    bool SpawnWave(Player& owner, RitualAttempt& attempt)
+    {
+        GuidUnorderedSet viewers;
+        for (auto const& [guid, receipt] : attempt.participants)
+            if (auto* member = ObjectAccessor::GetPlayer(*me, guid); member && CanParticipate(*member, attempt))
+                viewers.insert(guid);
+
+        constexpr std::array<uint32, 4> waveSize{3, 4, 2, 1};
+        if (attempt.stage >= waveSize.size())
+            return false;
+
+        bool const finale = attempt.stage == waveSize.size() - 1;
+        uint32 const count = waveSize[attempt.stage];
+        for (uint32 index = 0; index < count; ++index)
+        {
+            auto* enemy = me->GetMap()->SummonCreature(finale ? FlamingGoren : GorenShardback,
+                FarseerGorenSpawns[index], nullptr, attempt.lifetime, me, ObjectGuid::Empty, 0, 0, owner.GetGUID(), &viewers);
+            if (!enemy)
+                return false;
+            owner.BindQuestObject(FarseersRitual, enemy, false);
+            enemy->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+            attempt.enemies.insert(enemy->GetGUID());
+            if (!enemy->IsAIEnabled)
+                return false;
+            enemy->AI()->AttackStart(&owner);
+        }
+        return true;
+    }
+
+    Rituals::iterator FindAttempt(ObjectGuid const& enemy)
+    {
+        return std::find_if(_rituals.begin(), _rituals.end(), [&](auto const& attempt)
+        {
+            return attempt.second.enemies.count(enemy);
+        });
+    }
+
+    void Retire(Rituals::iterator iter)
+    {
+        auto enemies = std::move(iter->second.enemies);
+        _rituals.erase(iter);
+        for (auto const& guid : enemies)
+            if (auto* enemy = me->GetMap()->GetCreature(guid))
+                enemy->DespawnOrUnsummon();
+    }
+};
+
+struct npc_frostfire_ritual_goren : ScriptedAI
+{
+    explicit npc_frostfire_ritual_goren(Creature* creature) : ScriptedAI(creature) { }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType) override
+    {
+        auto* summon = me->ToTempSummon();
+        auto* owner = summon ? summon->GetSummoner() : nullptr;
+        auto* farseer = owner ? owner->ToCreature() : nullptr;
+        if (farseer && farseer->GetEntry() == FarseersRockDrekThar && farseer->GetDBTableGUIDLow() == FarseersRockDrekTharSpawn)
+            if (auto* controller = CAST_AI(npc_frostfire_farseers_rock, farseer->AI());
+                !controller || !controller->CanDamageRitualEnemy(*me, attacker))
+                damage = 0;
+    }
+
+    void UpdateAI(uint32) override
+    {
+        if (UpdateVictim())
+            DoMeleeAttackIfReady();
+    }
 };
 }
 
 void AddSC_frostfire_farseers_rock()
 {
     RegisterCreatureAI(npc_frostfire_farseers_rock);
+    RegisterCreatureAI(npc_frostfire_ritual_goren);
 }
 
 void AddSC_wod_frostfire_ridge()
