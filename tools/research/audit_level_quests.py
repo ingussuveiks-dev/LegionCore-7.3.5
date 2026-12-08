@@ -61,6 +61,7 @@ RETIRED_QUESTS = (
     ("sort", 0, "Pandaria Challenge Mode medal rewards", {*range(31498, 31502), *range(31620, 31652)}),
     ("sort", 0, "Draenor Challenge Mode medal rewards", {*range(34524, 34532), *range(34533, 34557), 34742}),
     ("sort", -403, "Obsolete Draenor blacksmithing introduction", {36358}),
+    ("sort", -403, "Unreleased Draenor Garrison Support quest for Corki", {34213}),
     ("sort", -394, "Obsolete Garrison Menagerie variant", {36570}),
     ("sort", -344, "Draenor REUSEME_40501 placeholder", {40501}),
     ("sort", 6719, "Obsolete Shadowmoon Valley introductions to Karabor", {33028, 33253}),
