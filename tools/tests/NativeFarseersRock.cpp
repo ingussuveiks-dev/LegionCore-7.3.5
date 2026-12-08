@@ -1,5 +1,6 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
+#include "CreatureTextMgr.h"
 #include "LootPackets.h"
 #include "MapInstanced.h"
 #include "ScenePackets.h"
@@ -25,14 +26,15 @@ void LoadArrival()
 {
     LoadBarrensQuests(
 #include "NativeFarseersRock.inc"
-        , 5);
+        , 7);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=347897 OR guid BETWEEN 25393997 AND 25394004 OR (id=72297 AND map=1116 AND areaId=6784)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32979,32980,32983,32984,33444)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32979,32980,32983,32984,33444)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=74689 OR (Entry=72297 AND Item=102091)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(227,230,306)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(227,230,306)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(347897,347859) OR guid BETWEEN 25393997 AND 25394006 OR (id=72297 AND map=1116 AND areaId=6784)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32979,32980,32983,32984,32985,33427,33444)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32979,32980,32983,32984,32985,33427,33444)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(74689,72631) OR (Entry=72297 AND Item=102091)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(72631,74330)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(226,227,230,231,306)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(226,227,230,231,306)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(74589,74591)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=18 AND SourceGroup IN(74589,74591)) OR (SourceTypeOrReferenceId=19 AND SourceEntry=32984)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -46,8 +48,10 @@ void LoadArrival()
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
     sSpellMgr->LoadSpellScene();
+    sCreatureTextMgr->LoadCreatureTexts();
     sObjectMgr->LoadNPCSpellClickSpells();
-    if (std::getenv("FARSEERS_GIANTS_FIXED") || std::getenv("FARSEERS_ASCENT_BASELINE") || std::getenv("FARSEERS_ASCENT_FIXED"))
+    if (std::getenv("FARSEERS_GIANTS_FIXED") || std::getenv("FARSEERS_ASCENT_BASELINE") || std::getenv("FARSEERS_ASCENT_FIXED") ||
+        std::getenv("FARSEERS_KRON_BASELINE") || std::getenv("FARSEERS_KRON_FIXED"))
         sConditionMgr->LoadConditions();
     (LootTemplates_Creature.*Access(LoadLootTableTag{}))();
     if (!std::getenv("FARSEERS_ROCK_BASELINE"))
@@ -424,6 +428,91 @@ void CheckAscent(LootPlayer& player)
     std::cout << "PASS the real private followers, regrouping after separation, guarded arrival and native First Anvil turn-in\n";
 }
 
+void CheckKron(LootPlayer& player, Map& frostwall)
+{
+    constexpr uint32 QuestId = 32985, Return = 33427, Kron = 72631, Totem = 72445, Thrall = 76622, Zog = 79740;
+    constexpr uint32 Boon = 145342, FirefuryToy = 119145;
+    constexpr uint64 AnvilFarseerSpawn = 25394003, KronSpawn = 25394005, FinaleThrallSpawn = 25394006, ZogSpawn = 347859;
+    auto& map = *player.GetMap();
+    auto& farseer = *Spawn(map, 74330, AnvilFarseerSpawn);
+    auto const* followup = sQuestDataStore->GetQuestTemplate(Return);
+    Move(player, farseer.GetPosition());
+    Accept(player, farseer, QuestId);
+    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE, "Drek'Thar did not admit Fury of Frostfire");
+    if (std::getenv("FARSEERS_KRON_BASELINE"))
+    {
+        Require(!sObjectMgr->GetCreatureData(KronSpawn) && !sObjectMgr->GetCreatureData(FinaleThrallSpawn),
+            "The original database already had the proper Kron and follow-up Thrall");
+        std::cout << "EXPECTED COUNTERFACTUAL: Fury of Frostfire opens without Kron or the last Thrall\n";
+        return;
+    }
+
+    auto& kron = *Spawn(map, Kron, KronSpawn);
+    auto& thrall = *Spawn(map, Thrall, FinaleThrallSpawn);
+    auto nearby = [&](uint32 entry)
+    {
+        std::list<Creature*> entries;
+        kron.GetCreatureListWithEntryInGrid(entries, entry, 38.0f);
+        entries.remove_if([](Creature* creature) { return !creature->IsAlive() || creature->IsDespawn(); });
+        return entries;
+    };
+    Require(!player.CanTakeQuest(followup, false) && !player.canSeeOrDetect(&thrall),
+        "The final return opened before Fury of Frostfire");
+    LootPlayer outsider(KeepSession(map, "Kron observer"), map, 329795, kron.GetPosition());
+    PrepareVisitor(outsider, RACE_ORC);
+    outsider.SetLevel(100);
+    Require(!outsider.canSeeOrDetect(&kron), "An unrelated observer saw Kron");
+    auto const health = kron.GetHealth();
+    outsider.DealDamage(&kron, 1);
+    Require(kron.GetHealth() == health, "An unrelated observer could damage Kron");
+
+    Move(player, kron.GetPosition());
+    player.UpdateZone(6720, 6781);
+    kron.AI()->MoveInLineOfSight_Safe(&player);
+    Require(kron.getVictim() == &player && kron.isInCombat(), "Kron could not enter real combat with the eligible player");
+    kron.AI()->UpdateAI(4000);
+    auto totems = nearby(Totem);
+    Require(totems.size() == 1, "The Farseer did not send a real Fire Totem");
+    Move(player, totems.front()->GetPosition());
+    kron.AI()->UpdateAI(1000);
+    Tick(player, 200);
+    Require(player.HasAura(Boon) && !outsider.HasAura(Boon), "The Fire Totem did not grant the native boon exclusively to the eligible player");
+    Move(player, kron.GetPosition());
+    kron.LowerPlayerDamageReq(kron.GetMaxHealth());
+    player.DealDamage(&kron, uint32(health * 51 / 100), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    Require(kron.IsAlive() && nearby(74282).size() == 1 && nearby(74283).size() == 1,
+        "Crossing half health did not call Thrall's two frostwolves");
+    {
+        LootPet pet(player, map);
+        pet.DealDamage(&kron, uint32(kron.GetHealth()), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    }
+    Tick(player, 300);
+    Require(!kron.IsAlive() && player.GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE &&
+        player.GetQuestObjectiveData(QuestId, Kron) == 1 && !player.HasAura(Boon) && !outsider.GetQuestObjectiveData(QuestId, Kron),
+        "Kron did not grant exactly one native pet kill objective and clean up combat buffs");
+    Move(player, farseer.GetPosition());
+    Reward(player, farseer, QuestId);
+    Tick(player, 300);
+    Require(player.GetQuestRewardStatus(QuestId) && player.HasItemCount(FirefuryToy, 1) &&
+        player.HasSceneStatus(226, SCENE_LAUNCH), "The original reward did not grant the Firefury Totem and prison scene");
+
+    Move(player, thrall.GetPosition());
+    Require(player.canSeeOrDetect(&thrall) && player.CanTakeQuest(followup, false), "Thrall was hidden after the real Fury turn-in");
+    Accept(player, thrall, Return);
+    auto const* zogLocation = sObjectMgr->GetCreatureData(ZogSpawn);
+    Require(zogLocation && zogLocation->id == Zog, "The original Frostwall Warmaster Zog was lost");
+    frostwall.LoadGrid(zogLocation->posX, zogLocation->posY);
+    TravelToRock(player, frostwall, {zogLocation->posX, zogLocation->posY, zogLocation->posZ, zogLocation->orientation});
+    std::list<Creature*> receivers;
+    player.GetCreatureListWithEntryInGrid(receivers, Zog, 5.f);
+    Require(receivers.size() == 1 && receivers.front()->IsAlive() && receivers.front()->GetDBTableGUIDLow() == ZogSpawn,
+        "The rank-three Frostwall Warmaster Zog did not load");
+    Reward(player, *receivers.front(), Return);
+    Require(player.GetQuestRewardStatus(Return), "The original Warmaster Zog did not accept the final return");
+    outsider.GetSession()->SetPlayer(nullptr);
+    std::cout << "PASS Kron's active quest combat, totem boon, half-health reinforcements, pet kill, toy and scene reward, and original Frostwall return\n";
+}
+
 void CheckArrival()
 {
     LoadArrival();
@@ -500,10 +589,14 @@ void CheckArrival()
     if (std::getenv("FARSEERS_MOTES_BASELINE") || std::getenv("FARSEERS_MOTES_FIXED"))
         CheckEatercology(horde, draka);
     if (std::getenv("FARSEERS_GIANTS_BASELINE") || std::getenv("FARSEERS_GIANTS_FIXED") ||
-        std::getenv("FARSEERS_ASCENT_BASELINE") || std::getenv("FARSEERS_ASCENT_FIXED"))
+        std::getenv("FARSEERS_ASCENT_BASELINE") || std::getenv("FARSEERS_ASCENT_FIXED") ||
+        std::getenv("FARSEERS_KRON_BASELINE") || std::getenv("FARSEERS_KRON_FIXED"))
         CheckGiants(horde, draka, drekThar);
-    if (std::getenv("FARSEERS_ASCENT_BASELINE") || std::getenv("FARSEERS_ASCENT_FIXED"))
+    if (std::getenv("FARSEERS_ASCENT_BASELINE") || std::getenv("FARSEERS_ASCENT_FIXED") ||
+        std::getenv("FARSEERS_KRON_BASELINE") || std::getenv("FARSEERS_KRON_FIXED"))
         CheckAscent(horde);
+    if (std::getenv("FARSEERS_KRON_BASELINE") || std::getenv("FARSEERS_KRON_FIXED"))
+        CheckKron(horde, frostwall);
     horde.GetSession()->SetPlayer(nullptr);
     std::cout << "PASS Thrall offers the quest, Draka credits the visit once after reaccepting, and the ritual opens with no free credit\n";
 }

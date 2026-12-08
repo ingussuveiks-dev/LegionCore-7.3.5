@@ -936,6 +936,8 @@ constexpr uint32 FarseersRockQuest = 32979;
 constexpr uint32 FarseersRitual = 32980;
 constexpr uint32 FarseersGiants = 32983;
 constexpr uint32 FarseersAscent = 32984;
+constexpr uint32 FarseersFury = 32985;
+constexpr uint32 OursIsTheFury = 33427;
 constexpr uint32 FarseersEatercology = 33444;
 constexpr uint32 FarseersRockDraka = 72230;
 constexpr uint32 FarseersRockDrekThar = 74253;
@@ -946,6 +948,10 @@ constexpr uint64 AscentOfFrostfireDrekTharSpawn = 25394000;
 constexpr uint64 FirstAnvilDrekTharSpawn = 25394003;
 constexpr uint32 Exurotus = 72377;
 constexpr uint64 FirstAnvilExurotusSpawn = 25394004;
+constexpr uint32 Kron = 72631;
+constexpr uint64 KronSpawn = 25394005;
+constexpr uint32 FirstAnvilThrall = 76622;
+constexpr uint64 FirstAnvilThrallSpawn = 25394006;
 constexpr uint32 GorenShardback = 74689;
 constexpr uint32 FlamingGoren = 74352;
 constexpr uint32 FlamingGorenDeathScene = 145586;
@@ -1451,11 +1457,15 @@ struct npc_frostfire_first_anvil : ScriptedAI
 
     bool CanBeVisibleFor(WorldObject const* viewer) const override
     {
-        if (!IsExurotus() && !(me->GetMapId() == FrostfireRidge && me->GetDBTableGUIDLow() == FirstAnvilDrekTharSpawn))
+        bool const thrall = me->GetMapId() == FrostfireRidge && me->GetDBTableGUIDLow() == FirstAnvilThrallSpawn;
+        if (!IsExurotus() && !thrall &&
+            !(me->GetMapId() == FrostfireRidge && me->GetDBTableGUIDLow() == FirstAnvilDrekTharSpawn))
             return true;
         auto const* player = viewer ? viewer->ToPlayer() : nullptr;
         if (!player || player->GetTeam() != HORDE)
             return false;
+        if (thrall)
+            return player->GetQuestRewardStatus(FarseersFury) && !player->GetQuestRewardStatus(OursIsTheFury);
         auto const ascent = player->GetQuestStatus(FarseersAscent);
         return ascent == QUEST_STATUS_COMPLETE || ascent == QUEST_STATUS_REWARDED ||
             (IsExurotus() && ascent == QUEST_STATUS_INCOMPLETE);
@@ -1490,6 +1500,197 @@ private:
             me->GetDBTableGUIDLow() == FirstAnvilExurotusSpawn;
     }
 };
+
+struct npc_frostfire_kron : ScriptedAI
+{
+    explicit npc_frostfire_kron(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        if (!IsEncounter())
+            return true;
+        auto const* unit = viewer ? viewer->ToUnit() : nullptr;
+        auto const* player = unit ? unit->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        return player && player->GetTeam() == HORDE &&
+            (player->GetQuestStatus(FarseersFury) == QUEST_STATUS_INCOMPLETE ||
+             player->GetQuestStatus(FarseersFury) == QUEST_STATUS_COMPLETE);
+    }
+
+    void Reset() override
+    {
+        if (!IsEncounter())
+            return;
+        ClearBattle();
+        _reinforcements = false;
+        _attackTimer = 3000;
+        _totemTimer = 4000;
+        _boonTimer = 1000;
+        _attack = 0;
+        me->setFaction(14);
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (!IsEncounter())
+            return;
+        if (auto* player = who ? who->ToPlayer() : nullptr; player && !me->getVictim() &&
+            CanFight(*player) && me->IsWithinDistInMap(player, 16.0f) && me->IsWithinLOSInMap(player))
+            AttackStart(player);
+    }
+
+    void EnterCombat(Unit*) override
+    {
+        if (IsEncounter())
+            Talk(0);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType) override
+    {
+        if (!IsEncounter())
+            return;
+        if (attacker && _allies.count(attacker->GetGUID()))
+        {
+            damage = me->GetHealth() > 1 ? std::min<uint64>(damage, me->GetHealth() - 1) : 0;
+            return;
+        }
+
+        auto* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!player || !CanFight(*player))
+        {
+            damage = 0;
+            return;
+        }
+        if (!me->getVictim())
+            AttackStart(attacker);
+        if (!_reinforcements && me->HealthBelowPctDamaged(50, damage) && damage < me->GetHealth())
+        {
+            _reinforcements = true;
+            constexpr std::array<uint32, 3> entries{FirstAnvilThrall, 74282, 74283};
+            std::array<Position, 3> const positions{{
+                {6712.f, 3219.f, 259.312f, 0.3f}, {6717.f, 3219.f, 259.095f, 0.3f}, {6720.f, 3222.f, 258.781f, 0.3f}
+            }};
+            for (size_t i = 0; i < entries.size(); ++i)
+                if (auto* ally = me->SummonCreature(entries[i], positions[i], TEMPSUMMON_TIMED_DESPAWN, 90000))
+                {
+                    _allies.insert(ally->GetGUID());
+                    ally->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
+                    ally->setFaction(35);
+                    if (ally->AI())
+                        ally->AI()->AttackStart(me);
+                }
+        }
+    }
+
+    void JustDied(Unit*) override { ClearBattle(); }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!IsEncounter() || !UpdateVictim())
+            return;
+        auto* victim = me->getVictim();
+        auto* player = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!player || !CanFight(*player))
+        {
+            EnterEvadeMode();
+            return;
+        }
+        if (_totemTimer <= diff)
+        {
+            PlaceTotem(*player);
+            _totemTimer = 15000;
+        }
+        else
+            _totemTimer -= diff;
+
+        if (_boonTimer <= diff)
+        {
+            ApplyTotemBoon();
+            _boonTimer = 1000;
+        }
+        else
+            _boonTimer -= diff;
+
+        if (_attackTimer <= diff)
+        {
+            constexpr std::array<uint32, 3> attacks{146108, 146107, 144596};
+            if (!me->HasUnitState(UNIT_STATE_CASTING))
+            {
+                DoCast(victim, attacks[_attack]);
+                _attack = (_attack + 1) % attacks.size();
+                _attackTimer = 8000;
+            }
+        }
+        else
+            _attackTimer -= diff;
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    static constexpr uint32 FireTotemEntry = 72445;
+    static constexpr uint32 ExurotusBoon = 145342;
+    uint32 _attackTimer = 3000, _totemTimer = 4000, _boonTimer = 1000;
+    size_t _attack = 0;
+    bool _reinforcements = false;
+    ObjectGuid _totem;
+    GuidUnorderedSet _allies, _blessed;
+
+    bool IsEncounter() const { return me->GetMapId() == FrostfireRidge && me->GetDBTableGUIDLow() == KronSpawn; }
+
+    bool CanFight(Player& player) const
+    {
+        return player.GetTeam() == HORDE && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+            !player.HasPendingTeleport() && player.GetQuestStatus(FarseersFury) == QUEST_STATUS_INCOMPLETE &&
+            me->IsWithinDistInMap(&player, 50.0f);
+    }
+
+    void PlaceTotem(Player& player)
+    {
+        auto* farseer = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(
+            FrostfireRidge, 74330, FirstAnvilDrekTharSpawn));
+        if (!farseer || !farseer->IsAlive())
+            return;
+        if (auto* old = me->GetMap()->GetCreature(_totem))
+            old->DespawnOrUnsummon();
+        if (auto* totem = farseer->SummonCreature(FireTotemEntry, player.GetNearPosition(3.0f, 0.f),
+            TEMPSUMMON_TIMED_DESPAWN, 16000))
+        {
+            _totem = totem->GetGUID();
+            if (farseer->AI())
+                farseer->AI()->Talk(0);
+        }
+    }
+
+    void ApplyTotemBoon()
+    {
+        auto* totem = me->GetMap()->GetCreature(_totem);
+        if (!totem || totem->IsDespawn())
+            return;
+        std::list<Player*> nearby;
+        totem->GetPlayerListInGrid(nearby, 5.0f);
+        for (auto* player : nearby)
+            if (CanFight(*player) && totem->IsWithinDistInMap(player, 5.0f) && totem->IsWithinLOSInMap(player))
+            {
+                _blessed.insert(player->GetGUID());
+                player->CastSpell(player, ExurotusBoon, true);
+            }
+    }
+
+    void ClearBattle()
+    {
+        for (auto const& guid : _blessed)
+            if (auto* player = ObjectAccessor::GetPlayer(*me, guid))
+                player->RemoveAurasDueToSpell(ExurotusBoon);
+        _blessed.clear();
+        if (auto* totem = me->GetMap()->GetCreature(_totem))
+            totem->DespawnOrUnsummon();
+        _totem.Clear();
+        for (auto const& guid : _allies)
+            if (auto* ally = me->GetMap()->GetCreature(guid))
+                ally->DespawnOrUnsummon();
+        _allies.clear();
+    }
+};
 }
 
 void AddSC_frostfire_farseers_rock()
@@ -1498,6 +1699,7 @@ void AddSC_frostfire_farseers_rock()
     RegisterCreatureAI(npc_frostfire_ritual_goren);
     RegisterCreatureAI(npc_frostfire_fury_child);
     RegisterCreatureAI(npc_frostfire_first_anvil);
+    RegisterCreatureAI(npc_frostfire_kron);
     new scene_frostfire_fury_rescue();
 }
 
