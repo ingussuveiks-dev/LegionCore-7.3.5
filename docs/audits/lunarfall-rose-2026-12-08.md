@@ -1,0 +1,12 @@
+# Every Rose Has Its Thorn (36160)
+
+Baros now sends the owner to the original garden chest with the Azerothian Rose. The original follow-up Baros appears at the same spot when the quest is ready to turn in. New offers require Lunarfall rank two or three. Rank one supports existing quest logs. The chest's ordinary spell and loot handlers require the owner's active quest, and guests cannot use the hidden turn-in actor.
+
+- [Original route and Baros handoff](https://www.wow-pro.com/garrison-campaign/)
+- [Quest, objective, and Lunarfall location](https://www.wowhead.com/ptr/quest%3D36160/garrison-campaign-every-rose-has-its-thorn)
+
+The original fixture allowed acceptance with neither the rose nor its receiver. The repaired native test used the original Baros offer packet, garden placement, lock 93 and spell 6477, auto-store packet, and reward packet. It verified all three ranks, preserved the native loot object when a visitor tried to use it, rejected a visitor carrying their own rose at the owner's hidden receiver, and rewarded the owner once while consuming the rose. The probe now waits for normal chest arming. Its earlier invocation attempted to loot in `GO_NOT_READY`. The rank-two and rank-one placement use the released garden pin projected onto the matching client terrain. Client rendering and the cabinet's visual interaction remain separate checks.
+
+The staged Release linked the updated Shadowmoon Valley and Player object files. The deployed worldserver SHA-256 is `4D7C2DFC36B66E77BE9DD5CA51C88EA032BB888A99471E21F083A19A9E0BD23E` and the link map is `BA28EA89147EB0F0D80A75DA3E006547E99963E9B5158864AF2CCDB507BD7E0F`. The fixture applied the SQL twice, and the canonical schema reported RELEASED SHA-1 `57915236E6F0D66938BF7C2B2490E8E4CFD116CF`, all six placements, both original quest relations where applicable, the original quest loot and both access conditions. Both canonical processes reached readiness and exited gracefully with code 0. No new or changed crash, appended DBErrors, warning or assertion was observed on either passing test. The existing mixed DBErrors history was retained.
+
+Archive `build-extractors/bin/Release/fixed/2026-12-08-lunarfall-rose/` contains 240 verified diagnostic files. Manifest SHA-256 is `20ABAFD7BF879CEA20D9CDDB6BD633A2DF6481AA38A2C4D723CCA8C67B925A63`. Cleanup removed 12 redundant files and reclaimed 1,522,773,924 bytes. The immediate rollback was retained.

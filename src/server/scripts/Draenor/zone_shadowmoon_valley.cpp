@@ -1,6 +1,8 @@
 #include "AreaTriggerAI.h"
+#include "ConditionMgr.h"
 #include "Creature.h"
 #include "DB2Stores.h"
+#include "GameObjectAI.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "Log.h"
@@ -12,6 +14,7 @@
 #include "QuestDef.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SmartAI.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
@@ -970,6 +973,79 @@ struct at_gulvar_shadow_repulsor : public AreaTriggerAI
 };
 }
 
+namespace
+{
+constexpr uint32 EveryRoseHasItsThorn = 36160;
+constexpr uint32 BarosAfterFindingRose = 84270;
+
+bool IsLunarfallOwner(Player const* player)
+{
+    return player && player->IsInWorld() && player->GetTeam() == ALLIANCE && player->GetMap()->IsGarrison() &&
+        player->GetInstanceId() == player->GetGUIDLow() &&
+        (player->GetMapId() == 1158 || player->GetMapId() == 1159 || player->GetMapId() == 1331);
+}
+
+bool CanPickLunarfallRose(Player const* player)
+{
+    return IsLunarfallOwner(player) && player->IsAlive() && !player->IsSpectator() &&
+        !player->HasPendingTeleport() && player->GetQuestStatus(EveryRoseHasItsThorn) == QUEST_STATUS_INCOMPLETE;
+}
+
+class condition_lunarfall_rose_owner : public ConditionScript
+{
+public:
+    condition_lunarfall_rose_owner() : ConditionScript("condition_lunarfall_rose_owner") { }
+
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo& source) override
+    {
+        auto* player = source.mConditionTargets[condition->ConditionTarget] ?
+            source.mConditionTargets[condition->ConditionTarget]->ToPlayer() : nullptr;
+        if (condition->SourceType == CONDITION_SOURCE_TYPE_GAMEOBJECT_LOOT_TEMPLATE)
+            return CanPickLunarfallRose(player) && player->CanContact();
+        return IsLunarfallOwner(player) && player->GetMapId() != 1158;
+    }
+};
+
+struct go_lunarfall_rose : GameObjectAI
+{
+    explicit go_lunarfall_rose(GameObject* object) : GameObjectAI(object) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        return CanPickLunarfallRose(viewer ? viewer->ToPlayer() : nullptr);
+    }
+
+    bool GossipUse(Player* player) override
+    {
+        return !CanPickLunarfallRose(player) || !player->CanContact() || !go->IsWithinDistInMap(player, go->GetInteractionDistance()) ||
+            !go->IsWithinLOSInMap(player);
+    }
+
+    bool GossipHello(Player* player, bool) override { return GossipUse(player); }
+};
+
+struct npc_lunarfall_rose_baros : SmartAI
+{
+    explicit npc_lunarfall_rose_baros(Creature* creature) : SmartAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        bool const ready = IsLunarfallOwner(player) && player->GetQuestStatus(EveryRoseHasItsThorn) == QUEST_STATUS_COMPLETE;
+        if (me->GetEntry() == BarosAfterFindingRose)
+            return ready;
+        return !ready || !me->GetMap()->IsGarrison();
+    }
+};
+}
+
+void AddSC_lunarfall_rose()
+{
+    new condition_lunarfall_rose_owner();
+    RegisterGameObjectAI(go_lunarfall_rose);
+    RegisterCreatureAI(npc_lunarfall_rose_baros);
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -985,4 +1061,5 @@ void AddSC_wod_shadowmoon_valley()
     RegisterSpellScript(spell_gulvar_shadow_trap);
     RegisterAuraScript(aura_gulvar_shadow_trap);
     RegisterAreaTriggerAI(at_gulvar_shadow_repulsor);
+    AddSC_lunarfall_rose();
 }

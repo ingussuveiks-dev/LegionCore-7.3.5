@@ -3385,6 +3385,10 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     if (BlackMarketeering::IsRepresentative(*creature) && (!canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
         return nullptr;
 
+    // Baros's Lunarfall campaign turn-in is visible only to the garrison owner.
+    if (GetMap()->IsGarrison() && creature->GetEntry() == 84270 && !canSeeOrDetect(creature))
+        return nullptr;
+
     if (GetMapId() == AlabasLamp::MapId && creature->GetEntry() == AlabasLamp::Genie)
         if (auto* genie = creature->ToTempSummon(); !genie || genie->GetSummonerGUID() != GetGUID() ||
             !genie->IsInPersonnalVisibilityList(GetGUID()) || genie->IsDespawn() || GetAreaId() != AlabasLamp::HallOfShadows)
