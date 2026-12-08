@@ -1,5 +1,11 @@
 # 90.–100. līmeņa kvestu sākšana un nodošana
 
+## 8. decembra Draenor maršrutu pārbaude
+
+Astoņi saglabāti pirmsizlaiduma vai aizstāti ieraksti atzīti par vēsturiskiem pēc precīza ID, kategorijas un aktīva piedāvājuma neesamības. Tie ir 33028 un 33253 Karaborā, 33148, 33264 un 33943 Frostfire Ridge, 34004 un 34008 Gorgrondā un 34684 Taladorā. Esošās nodošanas un mērķu pārbaudes saglabātas. Izlaistā spēle izmanto *The Defense of Karabor* 33256, *A Proper Parting* 33125, *Gut Guttra* 33132 un Alliance *One Step Ahead* 36801. Par 34006 vēl trūkst apstiprinājuma. [33028](https://www.wowhead.com/quest%3D33028/to-karabor) · [33253](https://www.wowhead.com/quest%3D33253/to-the-defense-of-karabor) · [33148](https://www.wowhead.com/quest%3D33148/missing-hunting-party) · [33264](https://www.wowhead.com/quest%3D33264/a-proper-burial) · [33943](https://www.wowhead.com/quest%3D33943/outrider-urukag) · [34004](https://www.wowhead.com/quest%3D34004/hansel-report) · [34008](https://www.wowhead.com/quest%3D34008/we-are-leaving) · [Talador pārbaude](talador-observicopters-2026-12-08.md)
+
+Visas 30 auditora regresijas sekmīgas. Darba MySQL tikai lasāmajā eksportā pārbaudīti 5 558 kvestu ieraksti un 246 ar kvestiem saistītu skriptu nosaukumi kanoniskajā izpildfailā. Turpmākai pārbaudei paliek 1 746 sākšanas, 204 nodošanas un 602 mērķu avotu kandidāti. Tie ir statiskās analīzes signāli. Kopsavilkuma SHA-256 ir `17B7666C6C919A56037815F6F10BE65CACFBD8E4D37C418534E3CC07CF18AEE9`. Pārbaudes laikā nebija jaunu servera brīdinājumu, kļūdu vai avāriju.
+
 ## 7. decembra turpinājums
 
 Atjaunots *Into the Whirlpool* 41271 ar īsto 7.3.5 rotāciju, 8 *Albino Barracuda*, alas ieeju un atgriešanos pēc rotācijas beigām. Pārbaudīts īstais pludiņa lietošanas ceļš no 131476 burvestības līdz atlīdzībai abām frakcijām. Pludiņa labojums attiecas arī uz citiem zvejas bariem, kam ir fāze. [Alas zvejas audits](into-the-whirlpool-2026-12-07.md) · [Pludiņa atlase](fishing-bobber-phase-2026-12-07.md)

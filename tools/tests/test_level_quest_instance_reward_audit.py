@@ -110,7 +110,9 @@ class InstanceRewardAuditTest(unittest.TestCase):
         baseline = {"disabled": False, "offer_reference": False,
                     "findings": ["quest_start_route_untraced", "quest_turn_in_route_untraced",
                                  "objective_actor_or_credit_route_untraced"]}
-        for quest, category in ((36358, -403), (36570, -394), (40501, -344)):
+        for quest, category in ((36358, -403), (36570, -394), (40501, -344),
+                                (33028, 6719), (33253, 6719), (33148, 6720), (33264, 6720), (33943, 6720),
+                                (34004, 6721), (34008, 6721), (34684, 6662)):
             with self.subTest(quest=quest):
                 retired = {**baseline, "id": quest, "sort": category}
                 classify_retired_route(retired)
@@ -121,6 +123,11 @@ class InstanceRewardAuditTest(unittest.TestCase):
                     classify_retired_route(active)
                     self.assertNotIn("retired_route", active)
                     self.assertEqual(active["findings"], baseline["findings"])
+        for quest, category in ((33256, 6719), (33125, 6720), (33132, 6720), (34006, 6721), (34683, 6662), (36801, 6662)):
+            active = {**baseline, "id": quest, "sort": category}
+            classify_retired_route(active)
+            self.assertNotIn("retired_route", active)
+            self.assertEqual(active["findings"], baseline["findings"])
 
 
     def test_retired_level_100_bonus_events_preserve_legion_weeklies(self):
