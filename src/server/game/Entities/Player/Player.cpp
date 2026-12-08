@@ -91,6 +91,7 @@
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "Dozercism.h"
+#include "GorgorekAwakening.h"
 #include "DuelPackets.h"
 #include "EquipmentSetPackets.h"
 #include "Formulas.h"
@@ -21845,6 +21846,9 @@ void Player::RemoveActiveQuest(uint32 quest_id)
     m_QuestStatus.erase(quest_id);
     m_QuestStatusSave[quest_id] = QUEST_DELETE_SAVE_TYPE;
 
+    if (quest_id == GorgorekAwakening::QuestFor(*this))
+        RemoveAurasDueToSpell(GorgorekAwakening::SceneSpell);
+
     if (auto const* site = TanaanPlanningMap::ForOil(quest_id); site && !IsQuestDailyRewarded(quest_id))
     {
         auto const faction = TanaanPlanningMap::Faction(*this);
@@ -22374,6 +22378,12 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
 
         if (questid == 40216 && (entry == 97441 || real_entry == 97441))
             continue; // Addie's owner-scoped hunting controller owns all skill counters.
+
+        if (real_entry == GorgorekAwakening::Duurg &&
+            (questid == GorgorekAwakening::AllianceQuest || questid == GorgorekAwakening::HordeQuest) &&
+            (questid != GorgorekAwakening::QuestFor(*this) || !GorgorekAwakening::CanFightDuurg(*this) ||
+                !killed || killed->IsAlive() || !GorgorekAwakening::IsDuurg(*killed)))
+            continue;
 
         if (((questid == ArboretumSerpent::CheckpointTraining || questid == ArboretumSerpent::SkyRace) &&
                 real_entry == ArboretumSerpent::CheckpointBalloon) ||

@@ -1,5 +1,10 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "GorgorekAwakening.h"
+#include "DB2Stores.h"
+#include "ScriptedGossip.h"
+#include "SpellMgr.h"
+#include "WorldSession.h"
 
 enum eSpells
 {
@@ -274,9 +279,172 @@ public:
     }
 };
 
+namespace
+{
+using namespace GorgorekAwakening;
+
+class npc_gorgorek_awakening_guide : public CreatureScript
+{
+public:
+    npc_gorgorek_awakening_guide() : CreatureScript("npc_gorgorek_awakening_guide") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (!CanStartScene(*player, *creature))
+            return false;
+
+        player->PrepareGossipMenu(creature, player->GetDefaultGossipMenuForSource(creature), true);
+        auto const* text = sBroadcastTextStore.LookupEntry(85723);
+        auto const* option = text ? sDB2Manager.GetBroadcastTextValue(text, player->GetSession()->GetSessionDbcLocale(), player->getGender()) :
+            "What's the situation?";
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, option, GOSSIP_SENDER_MAIN, SceneSpell);
+        player->SendPreparedGossip(creature);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || action != SceneSpell)
+            return false;
+
+        player->PlayerTalkClass->ClearMenus();
+        player->CLOSE_GOSSIP_MENU();
+        SpellScene const* scene = sSpellMgr->GetSpellScene(Scene);
+        if (scene && scene->SceneScriptPackageID == ScenePackage && CanStartScene(*player, *creature))
+            player->CastSpell(player, SceneSpell, true);
+        return true;
+    }
+
+private:
+    static bool CanStartScene(Player& player, Creature const& creature)
+    {
+        uint32 const quest = QuestFor(player);
+        uint32 const guide = quest == AllianceQuest ? Thisalee : Choluna;
+        uint32 const spawn = quest == AllianceQuest ? ThisaleeSpawn : CholunaSpawn;
+        return creature.GetEntry() == guide && creature.GetDBTableGUIDLow() == spawn && player.GetMapId() == MapId &&
+            player.IsAlive() && !player.IsSpectator() && !player.isInCombat() && !player.HasAura(SceneSpell) &&
+            player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(quest, Thisalee) &&
+            player.GetNPCIfCanInteractWith(creature.GetGUID(), UNIT_NPC_FLAG_GOSSIP) == &creature &&
+            player.IsWithinLOSInMap(&creature);
+    }
+};
+
+struct npc_gorgorek_awakening_duurg : ScriptedAI
+{
+    explicit npc_gorgorek_awakening_duurg(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        auto const* unit = viewer ? viewer->ToUnit() : nullptr;
+        auto const* player = unit ? unit->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!IsDuurg(*me))
+            return true;
+        if (!player)
+            return false;
+
+        uint32 const quest = QuestFor(*player);
+        return CanFightDuurg(*player) || (!me->IsAlive() && player->GetQuestStatus(quest) == QUEST_STATUS_COMPLETE &&
+            player->GetQuestObjectiveData(quest, Duurg));
+    }
+
+    bool CanAIAttack(Unit const* attacker) const override
+    {
+        auto const* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        return !IsDuurg(*me) || (player && player->IsAlive() && !player->IsSpectator() &&
+            player->GetMap() == me->GetMap() && CanFightDuurg(*player));
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType) override
+    {
+        if (!CanAIAttack(attacker))
+            damage = 0;
+    }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void EnterCombat(Unit*) override
+    {
+        _events.ScheduleEvent(172774, 5000);
+        _events.ScheduleEvent(174954, 12000);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        Unit* victim = me->getVictim();
+        if (!CanAIAttack(victim))
+        {
+            EnterEvadeMode();
+            return;
+        }
+
+        _events.Update(diff);
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        if (uint32 spell = _events.ExecuteEvent())
+        {
+            DoCast(me, spell);
+            _events.ScheduleEvent(spell, spell == 172774 ? 9000 : 16000);
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+};
+
+struct npc_gorgorek_awakening_sleeper : ScriptedAI
+{
+    explicit npc_gorgorek_awakening_sleeper(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        if (!player || me->GetDBTableGUIDLow() != SleepingGorgorekSpawn || me->GetMapId() != MapId)
+            return true;
+
+        uint32 const quest = QuestFor(*player);
+        return !player->GetQuestRewardStatus(quest) &&
+            (!player->GetQuestObjectiveData(quest, Thisalee) || player->HasAura(SceneSpell));
+    }
+};
+
+class scene_gorgorek_awakening : public SceneTriggerScript
+{
+public:
+    scene_gorgorek_awakening() : SceneTriggerScript("scene_gorgorek_awakening") { }
+
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string trigger) override
+    {
+        uint32 const quest = QuestFor(*player);
+        if (scene->MiscValue != Scene || trigger != "complete" || !player->HasSceneStatus(Scene, SCENE_COMPLETE) ||
+            player->GetMapId() != MapId || player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE ||
+            !player->GetQuestObjectiveData(quest, Thisalee))
+            return false;
+
+        uint32 const entry = quest == AllianceQuest ? Thisalee : Choluna;
+        uint32 const spawn = quest == AllianceQuest ? ThisaleeSpawn : CholunaSpawn;
+        if (Creature* guide = player->FindNearestCreature(entry, 20.f); guide && guide->GetDBTableGUIDLow() == spawn)
+            guide->Talk(85734, CHAT_MSG_MONSTER_SAY, 20.f, player);
+        return true;
+    }
+};
+}
+
 void AddSC_wod_gorgrond()
 {
     new boss_drov();
     new boss_tarlna();
     new npc_giant_lasher();
+    new npc_gorgorek_awakening_guide();
+    new scene_gorgorek_awakening();
+    RegisterCreatureAI(npc_gorgorek_awakening_duurg);
+    RegisterCreatureAI(npc_gorgorek_awakening_sleeper);
 }
