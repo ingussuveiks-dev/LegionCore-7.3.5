@@ -1,6 +1,7 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
 #include "GameObjectAI.h"
+#include "MapInstanced.h"
 
 void AddSC_frostwall_missing_grunt();
 
@@ -87,7 +88,8 @@ Creature& FindFrostwallCreature(LootPlayer& player, uint32 entry, uint64 guid)
 
 void CheckFrostwallPost(Post const& post)
 {
-    Map map(post.map, 0, post.owner, DIFFICULTY_NORMAL);
+    MapInstanced parent(post.map, 0);
+    InstanceMap map(post.map, 0, post.owner, DIFFICULTY_NORMAL, &parent);
     auto const town = CreaturePosition(post.zog);
     LootPlayer owner(KeepSession(map, "Frostwall owner"), map, post.owner, town);
     PrepareVisitor(owner, RACE_ORC);

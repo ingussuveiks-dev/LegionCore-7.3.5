@@ -2,6 +2,7 @@
 #include "BaeldunRescueNative.cpp"
 #include "GameObjectModel.h"
 #include "LootPackets.h"
+#include "MapInstanced.h"
 #include "SmartScriptMgr.h"
 
 void AddSC_lunarfall_rose();
@@ -103,7 +104,8 @@ unsigned TakeRose(LootPlayer& player, GameObject& flower)
 
 void CheckPlot(Plot const& plot)
 {
-    Map map(plot.map, 0, plot.owner, DIFFICULTY_NORMAL);
+    MapInstanced parent(plot.map, 0);
+    InstanceMap map(plot.map, 0, plot.owner, DIFFICULTY_NORMAL, &parent);
     auto const* pose = sObjectMgr->GetCreatureData(plot.giver);
     Require(pose, "The historic Lunarfall starter has no location");
     Position position(pose->posX, pose->posY, pose->posZ, pose->orientation);
