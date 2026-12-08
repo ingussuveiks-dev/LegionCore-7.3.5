@@ -1,7 +1,10 @@
 #define GARRISON_SMOKE_NATIVE_SUPPORT_ONLY
 #include "NativeGarrisonSmoke.cpp"
+#include "Conversation.h"
+#include "ConversationData.h"
 #include "Garrison.h"
 #include "GarrisonMgr.h"
+#include "GridNotifiersImpl.h"
 #include "PrimalFury.h"
 
 void AddSC_garrison_primal_fury();
@@ -24,6 +27,9 @@ void LoadFury(bool baseline)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue=854");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=13 AND SourceEntry IN(170311,170413,174604)) OR (SourceTypeOrReferenceId=19 AND SourceEntry IN(37191,37192))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE mission_quest_link AS SELECT * FROM legion_world.mission_quest_link WHERE QuestID IN(36134,36136,36162,36341,36342,37191,37192)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_data AS SELECT * FROM legion_world.conversation_data WHERE entry IN(102,104)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_actor AS SELECT * FROM legion_world.conversation_actor WHERE entry IN(102,104)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_creature AS SELECT * FROM legion_world.conversation_creature WHERE entry IN(102,104)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     Require(sObjectMgr->LoadTrinityStrings(), "Client strings could not load");
     sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, sConfigMgr->GetFloatDefault("MaxGroupXPDistance", 74.f));
@@ -43,6 +49,7 @@ void LoadFury(bool baseline)
     if (!baseline)
         sConditionMgr->LoadConditions();
     sSpellMgr->LoadSpellScene();
+    sConversationDataStore->LoadConversationData();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 25400000);
     sObjectMgr->LoadCreatures();
     sQuestDataStore->LoadCreatureQuestRelations();
@@ -85,6 +92,19 @@ void StrikeDown(Unit& attacker, Creature& enemy)
     auto const damage = uint32(std::ceil(enemy.GetHealth() * enemy.GetHealthMultiplierForTarget(&attacker)));
     attacker.DealDamage(&enemy, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
     Require(!enemy.IsAlive(), "Native damage failed to defeat a Primal Fury boss");
+}
+
+Conversation* FindFinaleDialogue(Creature& escort, Fury::Route const& route)
+{
+    auto matches = [&escort, &route](WorldObject const* object)
+    {
+        return object->GetTypeId() == TYPEID_CONVERSATION && object->GetEntry() == Fury::FinaleConversation(route) &&
+            object->IsInWorld() && static_cast<Conversation const*>(object)->GetCasterGUID() == escort.GetGUID();
+    };
+    WorldObject* dialogue = nullptr;
+    Trinity::WorldObjectSearcher<decltype(matches)> searcher(&escort, dialogue, matches);
+    escort.VisitNearbyObject(12.f, searcher);
+    return static_cast<Conversation*>(dialogue);
 }
 
 void TransferForReward(LootPlayer& player, Map& map, Position const& destination)
@@ -253,8 +273,8 @@ void RunFury(Fury::Route const& route, uint8 race, bool exerciseInitiate)
     Select(player, guide, 86744);
     Tick(player, 1000);
     auto* escort = Fury::FindEscort(player);
-    Require(escort && player.HasAura(route.SceneAura) && player.HasSceneStatus(Fury::Scene, SCENE_LAUNCH) && !visitor.canSeeOrDetect(escort),
-        "The native spell did not publish the correct private escort and scene");
+    Require(escort && !player.HasAura(route.SceneAura) && !player.HasSceneStatus(Fury::Scene, SCENE_LAUNCH) && !visitor.canSeeOrDetect(escort),
+        "The native spell did not publish the private escort or began the presentation before arrival");
     Require(player.GetQuestObjectiveData(questId, route.Guide) == 1 && !player.GetQuestObjectiveData(questId, Fury::Witness),
         "Talking to the guide skipped the challenge");
     player.CastSpell(&player, Fury::WitnessSpell, true);
@@ -269,19 +289,35 @@ void RunFury(Fury::Route const& route, uint8 race, bool exerciseInitiate)
     Select(player, guide, 86744);
     Tick(player, 1000);
     escort = Fury::FindEscort(player);
-    Require(escort && player.HasAura(route.SceneAura) && player.GetQuestObjectiveData(questId, route.Guide) == 1,
+    Require(escort && !player.HasAura(route.SceneAura) && player.GetQuestObjectiveData(questId, route.Guide) == 1,
         "The finale could not be retried with only one guide credit");
 
     for (auto* p : detach.players)
         Move(*p, Fury::WitnessPoint);
-    for (unsigned step = 0; step < 1020 && player.GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE && !escort->IsDespawn(); ++step)
+    ObjectGuid dialogueGuid;
+    for (unsigned step = 0; step < 2000 && player.GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE && !escort->IsDespawn(); ++step)
     {
         escort->Unit::Update(100);
         escort->AI()->UpdateAI(100);
         player.Unit::Update(100);
         map.MoveAllCreaturesInMoveList();
+        if (dialogueGuid.IsEmpty() && player.HasAura(route.SceneAura))
+        {
+            auto* dialogue = FindFinaleDialogue(*escort, route);
+            Require(dialogue && dialogue->HasQuestObjectScope() && player.canSeeOrDetect(dialogue) && !member.canSeeOrDetect(dialogue) &&
+                player.HasSceneStatus(Fury::Scene, SCENE_LAUNCH) && !player.GetQuestObjectiveData(questId, Fury::Witness),
+                "Arrival did not publish both private parts of the finale before quest credit");
+            uint32 const first = questId == Fury::Alliance.Quest ? 390 : 400;
+            auto const lines = dialogue->GetLines();
+            Require(lines.size() == 4, "Missing authored faction lines");
+            std::array<uint32, 4> const starts{0, 26000, 78000, 85000};
+            for (std::size_t index = 0; index < starts.size(); ++index)
+                Require(lines[index]->id == first + index && lines[index]->textId == starts[index], "Unexpected finale line or start time");
+            dialogueGuid = dialogue->GetGUID();
+        }
     }
-    Require(player.GetQuestObjectiveData(questId, Fury::Witness) == 1 && player.GetQuestStatus(questId) == QUEST_STATUS_COMPLETE &&
+    Require(!dialogueGuid.IsEmpty() && !ObjectAccessor::GetConversation(player, dialogueGuid) &&
+        player.GetQuestObjectiveData(questId, Fury::Witness) == 1 && player.GetQuestStatus(questId) == QUEST_STATUS_COMPLETE &&
         !member.GetQuestObjectiveData(questId, Fury::Witness) && !visitor.GetQuestObjectiveData(questId, Fury::Witness),
         "The native route did not finish the witnessed challenge or advanced an unwitnessed group member");
     Require(!player.HasAura(route.SceneAura) && quest->RewardItemId[0] == 120311 && quest->RewardItemId[1] == 120312,

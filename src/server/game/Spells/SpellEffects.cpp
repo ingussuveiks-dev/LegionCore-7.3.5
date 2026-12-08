@@ -1654,6 +1654,13 @@ void Spell::EffectTriggerSpell(SpellEffIndex effIndex)
     if (m_spellInfo->Id == CouncilArtifactGift::Acquire && effIndex == EFFECT_2 && triggered_spell_id == CouncilArtifactGift::PlayScene)
         return;
 
+    // The druids first lead the player to the witness point. Their AI starts
+    // the original scene aura there, together with the faction conversation.
+    if (effIndex == EFFECT_2 && m_caster->GetMapId() == PrimalFury::MapId &&
+        ((m_spellInfo->Id == PrimalFury::Alliance.SummonGuide && triggered_spell_id == PrimalFury::Alliance.SceneAura) ||
+         (m_spellInfo->Id == PrimalFury::Horde.SummonGuide && triggered_spell_id == PrimalFury::Horde.SceneAura)))
+        return;
+
     // todo: move those to spell scripts
     if (effectHandleMode == SPELL_EFFECT_HANDLE_LAUNCH_TARGET)
     {
@@ -10019,6 +10026,19 @@ void Spell::EffectSummonConversation(SpellEffIndex effIndex)
     uint32 triggerEntry = GetSpellInfo()->Effects[effIndex]->MiscValue;
     if (!triggerEntry)
         return;
+
+    if (m_spellInfo->Id == PrimalFury::FinaleConversationSpell(PrimalFury::Alliance) ||
+        m_spellInfo->Id == PrimalFury::FinaleConversationSpell(PrimalFury::Horde))
+    {
+        auto* guide = m_caster->ToTempSummon();
+        auto* summoner = guide ? guide->GetSummoner() : nullptr;
+        auto* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!player || !PrimalFury::CanStartFinale(*player) || PrimalFury::FindEscort(*player) != guide ||
+            m_spellInfo->Id != PrimalFury::FinaleConversationSpell(PrimalFury::For(*player)) ||
+            !guide->IsWithinDistInMap(player, 24.f) || !guide->IsWithinLOSInMap(player) ||
+            guide->GetExactDist(&PrimalFury::WitnessPoint) > 2.f)
+            return;
+    }
 
     if (m_spellInfo->Id == 201964) // Huln's War - The Arrival
     {

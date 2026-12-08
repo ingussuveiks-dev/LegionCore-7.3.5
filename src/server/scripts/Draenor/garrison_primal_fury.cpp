@@ -1,5 +1,7 @@
 #include "ConditionMgr.h"
+#include "Conversation.h"
 #include "DB2Stores.h"
+#include "GridNotifiersImpl.h"
 #include "PrimalFury.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -18,8 +20,8 @@ constexpr uint32 BlazingCoil = 162078;
 constexpr uint32 AncientRune = 176229;
 constexpr uint32 Aftershocks = 176237;
 constexpr uint32 CallInitiate = 1;
-constexpr uint32 ChallengeFinishTime = 80000;
-constexpr uint32 ChallengeRetryTime = 100000;
+constexpr uint32 ChallengeFinishTime = 92000;
+constexpr uint32 EscortRetryTime = 100000;
 
 // Road towards the gates. The final point is the original witness POI.
 std::array<Position, 4> const FinaleRoad{{
@@ -95,7 +97,7 @@ struct npc_primal_fury_storyAI : ScriptedAI
 
     uint32 GetData(uint32 type) const override
     {
-        return type == WitnessReady && _waypoint == FinaleRoad.size() && _elapsed >= ChallengeFinishTime && _witnessTime >= 20000;
+        return type == WitnessReady && !_dialogue.IsEmpty() && _witnessTime >= ChallengeFinishTime;
     }
 
     void UpdateAI(uint32 diff) override
@@ -115,18 +117,42 @@ struct npc_primal_fury_storyAI : ScriptedAI
 
         _elapsed += diff;
         auto const& route = For(*player);
-        if (_elapsed < 1000)
-            return;
-        if (!player->HasAura(route.SceneAura) || _elapsed >= ChallengeRetryTime || player->GetExactDist(me) > 160.f)
+        bool const atGates = _waypoint == FinaleRoad.size() && player->GetExactDist(&WitnessPoint) <= 24.f && player->IsWithinLOSInMap(me);
+        if (player->GetExactDist(me) > 160.f || (_dialogue.IsEmpty() && _elapsed >= EscortRetryTime) ||
+            (!_dialogue.IsEmpty() && (!atGates || !player->HasAura(route.SceneAura))))
         {
             CleanUp(*player);
             return;
         }
 
-        if (_elapsed >= 32000 && _waypoint == FinaleRoad.size() && player->GetExactDist(&WitnessPoint) <= 24.f && player->IsWithinLOSInMap(me))
-            _witnessTime += diff;
-        else
-            _witnessTime = 0;
+        if (!atGates)
+            return;
+
+        if (_dialogue.IsEmpty())
+        {
+            auto ownedDialogue = [this, &route](WorldObject const* object)
+            {
+                return object->GetTypeId() == TYPEID_CONVERSATION && object->GetEntry() == FinaleConversation(route) && object->IsInWorld() &&
+                    static_cast<Conversation const*>(object)->GetCasterGUID() == me->GetGUID();
+            };
+            WorldObject* dialogue = nullptr;
+            Trinity::WorldObjectSearcher<decltype(ownedDialogue)> searcher(me, dialogue, ownedDialogue);
+            me->CastSpell(me, FinaleConversationSpell(route), true);
+            me->VisitNearbyObject(12.f, searcher);
+            if (!dialogue)
+            {
+                CleanUp(*player);
+                return;
+            }
+
+            _dialogue = dialogue->GetGUID();
+            player->CastSpell(player, route.SceneAura, true);
+            if (!player->HasAura(route.SceneAura))
+                CleanUp(*player);
+            return;
+        }
+
+        _witnessTime += diff;
 
         if (GetData(WitnessReady))
         {
@@ -140,12 +166,15 @@ private:
     void CleanUp(Player& player)
     {
         auto const& route = For(player);
+        if (auto* dialogue = ObjectAccessor::GetConversation(*me, _dialogue))
+            dialogue->Remove();
         player.RemoveAurasDueToSpell(route.SceneAura);
         player.RemoveAurasDueToSpell(route.SummonGuide);
         me->DespawnOrUnsummon();
     }
 
     ObjectGuid _owner;
+    ObjectGuid _dialogue;
     std::size_t _waypoint = 0;
     uint32 _elapsed = 0;
     uint32 _witnessTime = 0;

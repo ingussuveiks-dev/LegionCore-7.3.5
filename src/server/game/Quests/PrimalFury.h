@@ -39,6 +39,9 @@ struct Route
 inline constexpr Route Alliance{36341, 85053, 25394052, 85252, 25394056, 170311, 170312, 37191};
 inline constexpr Route Horde{36342, 85054, 25394053, 85334, 25394057, 170413, 178459, 37192};
 
+inline uint32 FinaleConversation(Route const& route) { return route.Quest == Alliance.Quest ? 102 : 104; }
+inline uint32 FinaleConversationSpell(Route const& route) { return route.Quest == Alliance.Quest ? 170315 : 170419; }
+
 inline Route const& For(Player const& player)
 {
     return player.GetTeam() == ALLIANCE ? Alliance : Horde;
