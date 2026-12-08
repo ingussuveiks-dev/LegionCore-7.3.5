@@ -17,6 +17,7 @@
  */
 
 #include "Player.h"
+#include "AlabasLamp.h"
 #include "KrolmirStory.h"
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
@@ -3375,6 +3376,11 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     Creature* creature = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, guid);
     if (!creature)
         return NULL;
+
+    if (GetMapId() == AlabasLamp::MapId && creature->GetEntry() == AlabasLamp::Genie)
+        if (auto* genie = creature->ToTempSummon(); !genie || genie->GetSummonerGUID() != GetGUID() ||
+            !genie->IsInPersonnalVisibilityList(GetGUID()))
+            return nullptr;
 
     if (GetMap()->IsGarrison() && DraenorInn::IsGuest(creature->GetEntry()) &&
         creature->MustBeVisibleOnlyForSomePlayers() && !creature->IsInPersonnalVisibilityList(GetGUID()))

@@ -124,6 +124,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$VendorQuestConditions,
       [switch]$GriftahLamp,[switch]$GriftahLampOriginal,
       [switch]$DarkMemento,[switch]$DarkMementoOriginal,
+      [switch]$AlabasLamp,[switch]$AlabasLampOriginal,
       [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$PrimalLeystoneOutcropping,[switch]$LeystoneBasilisks,[switch]$RegionalLeystoneBasilisks,[switch]$StormheimBasiliskBoundary,[switch]$LeywormsWorldQuest,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
@@ -350,6 +351,8 @@ if($GriftahLamp -or $GriftahLampOriginal){++$scopedProbes}
 if($GriftahLamp -and $GriftahLampOriginal){throw 'Select either repaired or original Griftah lamp data'}
 if($DarkMemento -or $DarkMementoOriginal){++$scopedProbes}
 if($DarkMemento -and $DarkMementoOriginal){throw 'Select either repaired or original Dark Memento data'}
+if($AlabasLamp -or $AlabasLampOriginal){++$scopedProbes}
+if($AlabasLamp -and $AlabasLampOriginal){throw 'Select either repaired or original AlAbas data'}
 if($LegionSkinningWorldQuests){++$scopedProbes}
 if($LegionMiningWorldQuests){++$scopedProbes}
 if($LeystoneBasilisks){++$scopedProbes}
@@ -1619,7 +1622,7 @@ if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343) ORDER BY ID"')
 }
-if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish -or $WispStory -or $TaladorObservicopter -or $TaladorObservicopterOriginal -or $FrostfireOutriders -or $FrostfireOutridersOriginal -or $WalkingInShadows -or $WalkingInShadowsOriginal -or $VendorQuestConditions -or $GriftahLamp -or $GriftahLampOriginal -or $DarkMemento -or $DarkMementoOriginal){
+if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish -or $WispStory -or $TaladorObservicopter -or $TaladorObservicopterOriginal -or $FrostfireOutriders -or $FrostfireOutridersOriginal -or $WalkingInShadows -or $WalkingInShadowsOriginal -or $VendorQuestConditions -or $GriftahLamp -or $GriftahLampOriginal -or $DarkMemento -or $DarkMementoOriginal -or $AlabasLamp -or $AlabasLampOriginal){
  if($FelwortMastery){
   $probeSource = "$PSScriptRoot/FelwortMasteryNative.cpp"
   [IO.File]::WriteAllText("$out/FelwortMastery.inc",$query+' " WHERE ID=40042"')
@@ -1652,6 +1655,10 @@ if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $Highmou
  }elseif($DarkMemento -or $DarkMementoOriginal){
   $probeSource = "$PSScriptRoot/DarkMementoNative.cpp"
   [IO.File]::WriteAllText("$out/DarkMemento.inc",$query+' " WHERE ID IN(45392,60093,60094,60095) ORDER BY ID"')
+ }elseif($AlabasLamp -or $AlabasLampOriginal){
+  $probeSource = "$PSScriptRoot/AlabasLampNative.cpp"
+  [IO.File]::WriteAllText("$out/AlabasLamp.inc",$query+' " WHERE ID IN(47591,47592,47603,47604,47605) ORDER BY ID"')
+  [IO.File]::WriteAllText("$out/GriftahLamp.inc",$query+' " WHERE ID IN(47591,47592) ORDER BY ID"')
  }else{
   $probeSource = "$PSScriptRoot/FrostfireOutridersNative.cpp"
   [IO.File]::WriteAllText("$out/FrostfireOutriders.inc",$query+' " WHERE ID IN(33125,33132,33148,33264,33943) ORDER BY ID"')
@@ -3020,6 +3027,14 @@ if($GriftahLamp){
 if($DarkMemento){
  $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_08_22_dark_memento.sql").Path.Replace('\','/')
  $config+="`r`nDarkMemento.Migration = `"$migration`""
+}
+if($AlabasLamp -or $AlabasLampOriginal){
+ $griftah=(Resolve-Path "$repo/sql/updates/world/2026_12_08_21_griftah_lamp_intro.sql").Path.Replace('\','/')
+ $config+="`r`nAlabasLamp.Griftah = `"$griftah`""
+}
+if($AlabasLamp){
+ $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_08_23_alabas_lamp_introduction.sql").Path.Replace('\','/')
+ $config+="`r`nAlabasLamp.Migration = `"$migration`""
 }
 if($FelwortMastery){
  if($FelwortMode -eq 'OriginalData'){$config+="`r`nFelwortMastery.OriginalData = 1"}

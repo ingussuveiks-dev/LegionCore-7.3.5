@@ -248,6 +248,7 @@ void AddSC_sentinax();
 void Addsc_paraxis();
 void AddSC_class_hall_artifact_onboarding();
 void AddSC_dark_memento();
+void AddSC_alabas_lamp();
 void AddSC_titanstrike_runes();
 void AddSC_titanstrike_storms();
 void AddSC_titanstrike_workshop();
@@ -520,6 +521,7 @@ void AddLegionScripts()
     Addsc_paraxis();
     AddSC_class_hall_artifact_onboarding();
     AddSC_dark_memento();
+    AddSC_alabas_lamp();
     AddSC_titanstrike_runes();
     AddSC_titanstrike_storms();
     AddSC_titanstrike_workshop();
