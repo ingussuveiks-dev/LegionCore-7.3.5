@@ -22881,39 +22881,24 @@ void Player::CurrencyChanged(uint32 currencyID, int32 change)
             if (uint32(obj.ObjectID) != currencyID)
                 continue;
 
-            if (obj.Type != QUEST_OBJECTIVE_HAVE_CURRENCY)
+            if (obj.Type != QUEST_OBJECTIVE_HAVE_CURRENCY && obj.Type != QUEST_OBJECTIVE_CURRENCY)
                 continue;
 
             QuestStatusData* q_status = getQuestStatus(questid);
             if (!q_status)
                 continue;
 
-            if (obj.Type == QUEST_OBJECTIVE_CURRENCY || obj.Type == QUEST_OBJECTIVE_HAVE_CURRENCY)
-            {
-                int64 value = GetCurrency(currencyID);
-                if (obj.Type == QUEST_OBJECTIVE_HAVE_CURRENCY)
-                    SetQuestObjectiveData(qInfo, &obj, int32(std::min<int64>(value, obj.Amount)));
+            int64 const value = GetCurrency(currencyID);
+            if (obj.Type == QUEST_OBJECTIVE_HAVE_CURRENCY)
+                SetQuestObjectiveData(qInfo, &obj, int32(std::min<int64>(value, obj.Amount)));
 
-                if (q_status->Status == QUEST_STATUS_INCOMPLETE)
-                {
-                    if (value >= obj.Amount)
-                    {
-                        if (CanCompleteQuest(questid))
-                            CompleteQuest(questid);
-                    }
-                }
-                else if (q_status->Status == QUEST_STATUS_COMPLETE)
-                {
-                    if (value < obj.Amount)
-                        IncompleteQuest(questid);
-                }
-            }
-            else if (obj.Type == QUEST_OBJECTIVE_OBTAIN_CURRENCY && change > 0) // currency losses are not accounted for in this objective type
+            if (q_status->Status == QUEST_STATUS_INCOMPLETE)
             {
-                SetQuestObjectiveData(qInfo,&obj, int32(std::max(std::min<int64>(GetQuestObjectiveData(qInfo, obj.StorageIndex) + change, obj.Amount), SI64LIT(0))));
-                if (CanCompleteQuest(questid))
+                if (value >= obj.Amount && CanCompleteQuest(questid))
                     CompleteQuest(questid);
             }
+            else if (q_status->Status == QUEST_STATUS_COMPLETE && value < obj.Amount)
+                IncompleteQuest(questid);
         }
     }
 
