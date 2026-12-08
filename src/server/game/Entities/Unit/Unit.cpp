@@ -22600,20 +22600,25 @@ float Unit::GetPositionZMinusOffset() const
 
 void Unit::SetControlled(bool apply, UnitState state)
 {
+    SetControlled(apply, state, 0);
+}
+
+void Unit::SetControlled(bool apply, UnitState state, uint32 preservedSpell)
+{
     if (apply)
     {
         if (HasUnitState(state))
             return;
 
         if (state & UNIT_STATE_CONTROLLED)
-            CastStop();
+            CastStop(preservedSpell);
 
         AddUnitState(state);
 
         switch (state)
         {
             case UNIT_STATE_STUNNED:
-                SetStunned(true);
+                SetStunned(true, preservedSpell);
                 break;
             case UNIT_STATE_ROOT:
                 if (!HasUnitState(UNIT_STATE_STUNNED))
@@ -22707,6 +22712,11 @@ void Unit::ApplyControlStatesIfNeeded()
 
 void Unit::SetStunned(bool apply)
 {
+    SetStunned(apply, 0);
+}
+
+void Unit::SetStunned(bool apply, uint32 preservedSpell)
+{
     if (apply)
     {
         SetTarget(ObjectGuid::Empty);
@@ -22725,7 +22735,7 @@ void Unit::SetStunned(bool apply)
             SetStandState(UNIT_STAND_STATE_STAND);
 
         SetRooted(true);
-        CastStop(0, true);
+        CastStop(preservedSpell, true);
     }
     else
     {

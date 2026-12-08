@@ -2239,6 +2239,7 @@ class TC_GAME_API Unit : public WorldObject
         void SendSetVehicleRecId(uint32 vehicleID);
 
         void SetControlled(bool apply, UnitState state);
+        void SetControlled(bool apply, UnitState state, uint32 preservedSpell);
         void ApplyControlStatesIfNeeded();
 
         ///----------Pet responses methods-----------------
@@ -2647,6 +2648,7 @@ class TC_GAME_API Unit : public WorldObject
         void SetFeared(bool apply);
         void SetConfused(bool apply);
         void SetStunned(bool apply);
+        void SetStunned(bool apply, uint32 preservedSpell);
         void SetRooted(bool apply);
 
         uint32 m_sequenceIndex;

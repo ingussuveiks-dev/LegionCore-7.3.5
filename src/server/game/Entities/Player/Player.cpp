@@ -19,6 +19,7 @@
 #include "Player.h"
 #include "AlabasCoins.h"
 #include "AlabasLamp.h"
+#include "RavencrestLegacy.h"
 #include "KrolmirStory.h"
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
@@ -21507,6 +21508,35 @@ bool Player::CreditBlazeOfGloryHut(uint8 hut)
     return false;
 }
 
+uint8 Player::GetRavencrestClosedPortals()
+{
+    auto const* status = getQuestStatus(RavencrestLegacy::RedAxe);
+    return status ? uint8(status->SavedScriptData & RavencrestLegacy::AllUnstablePortals) : 0;
+}
+
+bool Player::CreditRavencrestPortal(Creature const& portal, uint8 slot)
+{
+    using namespace RavencrestLegacy;
+    auto* status = getQuestStatus(RedAxe);
+    if (!status || status->Status != QUEST_STATUS_INCOMPLETE || slot >= 3 || !IsAlive() ||
+        GetMapId() != MapId || portal.GetMap() != GetMap() || portal.GetEntry() != UnstablePortal)
+        return false;
+
+    uint32 const bit = 1u << slot;
+    if (status->SavedScriptData & bit)
+        return false;
+
+    auto const before = GetQuestObjectiveData(RedAxe, UnstablePortal);
+    status->SavedScriptData |= bit;
+    KilledMonsterCredit(UnstablePortal, portal.GetGUID());
+    if (GetQuestObjectiveData(RedAxe, UnstablePortal) > before)
+        return true;
+
+    if (getQuestStatus(RedAxe) == status)
+        status->SavedScriptData &= ~bit;
+    return false;
+}
+
 bool Player::HasUncreditedDreadmaulPot(GameObject const& pot) const
 {
     using namespace DreadmaulPots;
@@ -26015,6 +26045,12 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
                         status->SavedScriptData = uint16(data);
                     continue;
                 }
+                if (questID == RavencrestLegacy::RedAxe && objectiveIndex == SunsongRanch::ScallionBedSaveSlot)
+                {
+                    if (data >= 0 && data <= RavencrestLegacy::AllUnstablePortals)
+                        status->SavedScriptData = uint32(data);
+                    continue;
+                }
                 if (questID == TanaanAriokEscort::QuestId && objectiveIndex == TanaanAriokEscort::ProgressSaveSlot)
                 {
                     if (data >= 0 && uint32(data) <= (TanaanAriokEscort::AllOrbs | TanaanAriokEscort::FinishedReveal))
@@ -28063,7 +28099,7 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 trans->Append(stmt);
 
                 if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId ||
-                    saveItr->first == SunsongRanch::GinasVote || saveItr->first == ArboretumSerpent::RingTraining ||
+                    saveItr->first == RavencrestLegacy::RedAxe || saveItr->first == SunsongRanch::GinasVote || saveItr->first == ArboretumSerpent::RingTraining ||
                     saveItr->first == ArboretumSerpent::CheckpointTraining || saveItr->first == VashjirBattlemaiden::DevoutAssembly ||
                     saveItr->first == VashjirBattlemaiden::HerLadysHand)
                 {

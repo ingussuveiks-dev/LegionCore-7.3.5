@@ -2056,6 +2056,8 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         int32 GetQuestObjectiveData(uint32 QuestID, uint32 ObjectiveID) const;
         void SetQuestObjectiveData(Quest const* quest, QuestObjective const* obj, int32 data, bool isLoad = false);
         void UpdateQuestObjectiveData(Quest const* quest);
+        uint8 GetRavencrestClosedPortals();
+        bool CreditRavencrestPortal(Creature const& portal, uint8 slot);
         bool HasCompletedQuest(uint32 questId) const;
         void SendQuestComplete(Quest const* quest);
         void SendQuestReward(Quest const* quest, uint32 XP, Object* questGiver, int32 moneyReward, bool hideChatMessage);

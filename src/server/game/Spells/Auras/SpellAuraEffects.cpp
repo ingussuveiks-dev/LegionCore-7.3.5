@@ -36,6 +36,7 @@
 #include "Player.h"
 #include "PlayerDefines.h"
 #include "PirateAccuracy.h"
+#include "RavencrestLegacy.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -4055,7 +4056,14 @@ void AuraEffect::HandleAuraModStun(AuraApplication const* aurApp, uint8 mode, bo
 
     Unit* target = aurApp->GetTarget();
 
-    target->SetControlled(apply, UNIT_STATE_STUNNED);
+    // The scenario channel stuns its own controlled caster for its duration.
+    // The stun still interrupts other spells, but must not cancel the channel that applied it.
+    if (apply && GetId() == RavencrestLegacy::ArcaneSiphon && GetEffIndex() == EFFECT_2 &&
+        target->GetMapId() == RavencrestLegacy::MapId && target->GetEntry() == RavencrestLegacy::Illidan &&
+        target->GetGUID() == GetCasterGUID())
+        target->SetControlled(true, UNIT_STATE_STUNNED, GetId());
+    else
+        target->SetControlled(apply, UNIT_STATE_STUNNED);
 }
 
 void AuraEffect::HandleAuraModRoot(AuraApplication const* aurApp, uint8 mode, bool apply) const

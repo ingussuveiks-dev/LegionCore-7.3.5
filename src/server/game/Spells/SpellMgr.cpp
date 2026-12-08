@@ -8205,6 +8205,23 @@ void SpellMgr::LoadSpellCustomAttr()
         spellInfo->Effects[EFFECT_2]->TargetA = TARGET_UNIT_CONE_ENEMY_24;
     });
 
+    // Ravencrest's ground-targeted Stormrage costs mana and plays the original visual.
+    // Resolve its separate damage, stun and knockback spell at the selected point.
+    ApplySpellFix({ 227102 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_0]->Effect = SPELL_EFFECT_TRIGGER_MISSILE;
+        spellInfo->Effects[EFFECT_0]->TriggerSpell = 227104;
+    });
+
+    ApplySpellFix({ 227104 }, [](SpellInfo* spellInfo)
+    {
+        for (SpellEffIndex index : { EFFECT_0, EFFECT_1, EFFECT_2 })
+        {
+            spellInfo->Effects[index]->TargetA = TARGET_DEST_DEST;
+            spellInfo->Effects[index]->TargetB = TARGET_UNIT_DEST_AREA_ENEMY;
+        }
+    });
+
 	// Fixed aura stack bugs like rejuvenation stacking instead of refreshing the buff etc
 	// TODO there might be more spells that stack so add more spells onto here if any are found
 	ApplySpellFix({ 1079,  // Rip
