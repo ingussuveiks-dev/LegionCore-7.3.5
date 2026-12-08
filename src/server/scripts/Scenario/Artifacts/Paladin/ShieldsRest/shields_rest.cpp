@@ -339,12 +339,12 @@ public:
         }
 
         EventMap events;
-        bool checkFall;
+        bool checkFall = false;
 
         void Reset() override
         {
             events.Reset();
-            if (checkFall)
+            if (me->GetEntry() == NPC_DRAKE_SHAE && checkFall)
             {
                 SetFlyMode(true);
                 me->GetMotionMaster()->MovePoint(0, 4807.0f, 148.82f, -7.3f);
@@ -408,11 +408,23 @@ public:
 
         void PassengerBoarded(Unit* who, int8 /*seatId*/, bool apply) override
         {
-            if (!apply)
+            if (!apply && me->GetEntry() == NPC_DRAKE_SHAE && who && who->GetEntry() == NPC_INNA_THE_CRYPTSTALKER)
             {
                 if (Creature* pass = who->ToCreature())
                     pass->AI()->DoAction(true);
             }
+        }
+
+        void CalcExitVehiclePos(Position& position) override
+        {
+            if (me->GetEntry() != NPC_DRAKE_SHAE || me->GetMapId() != 1495)
+                return;
+
+            float const x = position.GetPositionX();
+            float const y = position.GetPositionY();
+            float const floor = me->GetHeight(x, y, std::max(0.f, position.GetPositionZ() + 2.0f), true, 30.0f);
+            if (std::isfinite(floor) && floor > INVALID_HEIGHT)
+                position.Relocate(x, y, floor, position.GetOrientation());
         }
 
         void DoAction(int32 const action) override
@@ -452,10 +464,18 @@ public:
                         Talk(0);
                         events.RescheduleEvent(EVENT_3, 3000);
                         break;
-                    case EVENT_3: //Inna
-                        me->GetMotionMaster()->MovePoint(1, 4808.66f, 135.47f, -8.28f);
-                        me->SetHomePosition(4808.66f, 135.47f, -8.28f, 4.15f);
+                    case EVENT_3: // Inna
+                    {
+                        Position landing(4808.66f, 135.47f, -8.28f, 4.15f);
+                        float const floor = me->GetHeight(landing.GetPositionX(), landing.GetPositionY(), -2.0f, true, 12.0f);
+                        if (std::isfinite(floor) && floor > INVALID_HEIGHT)
+                            landing.Relocate(landing.GetPositionX(), landing.GetPositionY(), floor, landing.GetOrientation());
+                        SetFlyMode(false);
+                        me->SetHover(false);
+                        me->GetMotionMaster()->MovePoint(1, landing);
+                        me->SetHomePosition(landing);
                         break;
+                    }
                     case EVENT_4: //Drake
                         DoCastVictim(SPELL_LIGHTNING_BLAST);
                         events.RescheduleEvent(EVENT_4, 3000);
