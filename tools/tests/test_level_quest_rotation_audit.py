@@ -5,7 +5,9 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
 
-from audit_level_quests import Audit, QUEST_FLAGS_AUTO_COMPLETE, QUEST_FLAGS_TRACKING, trace_self_turnin_offers
+from audit_level_quests import (
+    Audit, QUEST_FLAGS_AUTO_COMPLETE, QUEST_FLAGS_TRACKING, classify_retired_route, trace_self_turnin_offers,
+)
 
 
 class RotationAuditTest(unittest.TestCase):
@@ -84,6 +86,18 @@ class RotationAuditTest(unittest.TestCase):
         self.assertEqual(self.audit.area_task_start({**self.quest, "QuestType": 2}), [])
         self.assertEqual(self.audit.area_task_start({**self.quest, "AreaGroupID": 0}), [])
         self.assertEqual(self.audit.area_task_start({**self.quest, "AreaGroupID": 2}), [])
+
+    def test_retired_salmon_variant_preserves_live_offers_and_remaining_evidence(self):
+        candidate = {"id": 41608, "quest_info": 130, "disabled": False, "offer_reference": False,
+                     "findings": ["quest_start_route_untraced", "item_acquisition_untraced"]}
+        retired = candidate.copy()
+        classify_retired_route(retired)
+        self.assertIn("retired_route", retired)
+        self.assertEqual(retired["findings"], ["item_acquisition_untraced"])
+        for variant in (dict(candidate, id=41243), dict(candidate, id=41609), dict(candidate, offer_reference=True)):
+            classify_retired_route(variant)
+            self.assertNotIn("retired_route", variant)
+            self.assertEqual(variant["findings"], candidate["findings"])
 
 
 class SelfTurnInOfferAuditTest(unittest.TestCase):

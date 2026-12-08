@@ -59,6 +59,7 @@ RETIRED_QUESTS = (
     ("sort", -403, "Obsolete Draenor blacksmithing introduction", {36358}),
     ("sort", -394, "Obsolete Garrison Menagerie variant", {36570}),
     ("sort", -344, "Draenor REUSEME_40501 placeholder", {40501}),
+    ("quest_info", 130, "Pre-release Huge Highmountain Salmon variant absent from 26972", {41608}),
     ("sort", -409, "Warlords bonus events at Seer Kazal", {39020, 39021, 39033, 39034, 39040, 39041, 40792}),
     ("sort", 0, "Warlords Sealing Fate purchases using Honor Points", {36057, 37458, 37459}),
     ("sort", 5931, "Superseded Pristine Monument Ledger variant", {32105}),
