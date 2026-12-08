@@ -50,6 +50,8 @@ constexpr uint32 WetterThanWet = 14264;
 constexpr uint32 ServantOfNeptulon = 35842;
 constexpr uint32 ServantCredit = 35843;
 constexpr uint32 TheldurinStory = 27713;
+constexpr uint32 ObsidianDeathwarder = 125951;
+constexpr uint32 ObsidianDeathwarderTracking = 48381;
 
 bool IsPlaguewoodEngineer(Creature const& creature)
 {
@@ -319,6 +321,10 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 return;
             auto theldurinReceipt = theldurinEnemy ? player->GetQuestCancellationReceipt(TheldurinStory) : nullptr;
             CreatureData const* placement = creature->GetCreatureData();
+            // Vignette 2055 uses native condition 51441, which checks this hidden quest's completion bit.
+            bool const trackDeathwarder = victimEntry == ObsidianDeathwarder && creature->GetMapId() == 1220 &&
+                creature->GetDBTableGUIDLow() == 25310150 && player->getLevel() >= 110 && player->InSamePhase(creature) &&
+                player->IsAtGroupRewardDistance(creature) && !player->GetQuestRewardStatus(ObsidianDeathwarderTracking);
             bool const slitherbladeServant = victimEntry == ServantOfNeptulon && creature->GetMapId() == 1 &&
                 placement && placement->id == ServantOfNeptulon && placement->zoneId == 405;
             auto slitherbladeReceipt = slitherbladeServant && player->IsAlive() && player->InSamePhase(creature) &&
@@ -402,6 +408,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                     player->GetQuestStatus(WetterThanWet) == QUEST_STATUS_INCOMPLETE &&
                     player->GetQuestCancellationReceipt(WetterThanWet) == slitherbladeReceipt)
                     player->KilledMonsterCredit(ServantCredit);
+
+                if (trackDeathwarder && !player->GetQuestRewardStatus(ObsidianDeathwarderTracking))
+                    player->CompleteQuest(ObsidianDeathwarderTracking);
 
                 if (Creature* target = ObjectAccessor::GetCreature(*player, victimGuid))
                 {
