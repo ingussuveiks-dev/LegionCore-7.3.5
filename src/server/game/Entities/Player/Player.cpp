@@ -30595,6 +30595,14 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         return false;
     }
 
+    if (!isGameMaster() &&
+        (!sConditionMgr->IsObjectMeetToConditions(this, creature, sConditionMgr->GetConditionsForNpcVendorEvent(creature->GetEntry(), item)) ||
+         !sConditionMgr->IsObjectMeetToConditions(this, creature, sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_NPC_VENDOR, item))))
+    {
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item);
+        return false;
+    }
+
     if (crItem->PlayerConditionID && !sConditionMgr->IsPlayerMeetingCondition(this, crItem->PlayerConditionID))
     {
         SendEquipError(EQUIP_ERR_ITEM_LOCKED);

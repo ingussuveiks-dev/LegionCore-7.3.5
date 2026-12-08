@@ -121,6 +121,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$TaladorObservicopter,[switch]$TaladorObservicopterOriginal,
       [switch]$FrostfireOutriders,[switch]$FrostfireOutridersOriginal,
       [switch]$WalkingInShadows,[switch]$WalkingInShadowsOriginal,
+      [switch]$VendorQuestConditions,
       [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$PrimalLeystoneOutcropping,[switch]$LeystoneBasilisks,[switch]$RegionalLeystoneBasilisks,[switch]$StormheimBasiliskBoundary,[switch]$LeywormsWorldQuest,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
@@ -342,6 +343,7 @@ if($FrostfireOutriders -or $FrostfireOutridersOriginal){++$scopedProbes}
 if($FrostfireOutriders -and $FrostfireOutridersOriginal){throw 'Select either repaired or original Frostfire Outriders data'}
 if($WalkingInShadows -or $WalkingInShadowsOriginal){++$scopedProbes}
 if($WalkingInShadows -and $WalkingInShadowsOriginal){throw 'Select either repaired or original Walking in Shadows data'}
+if($VendorQuestConditions){++$scopedProbes}
 if($LegionSkinningWorldQuests){++$scopedProbes}
 if($LegionMiningWorldQuests){++$scopedProbes}
 if($LeystoneBasilisks){++$scopedProbes}
@@ -1611,7 +1613,7 @@ if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343) ORDER BY ID"')
 }
-if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish -or $WispStory -or $TaladorObservicopter -or $TaladorObservicopterOriginal -or $FrostfireOutriders -or $FrostfireOutridersOriginal -or $WalkingInShadows -or $WalkingInShadowsOriginal){
+if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish -or $WispStory -or $TaladorObservicopter -or $TaladorObservicopterOriginal -or $FrostfireOutriders -or $FrostfireOutridersOriginal -or $WalkingInShadows -or $WalkingInShadowsOriginal -or $VendorQuestConditions){
  if($FelwortMastery){
   $probeSource = "$PSScriptRoot/FelwortMasteryNative.cpp"
   [IO.File]::WriteAllText("$out/FelwortMastery.inc",$query+' " WHERE ID=40042"')
@@ -1636,6 +1638,8 @@ if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $Highmou
  }elseif($WalkingInShadows -or $WalkingInShadowsOriginal){
   $probeSource = "$PSScriptRoot/WalkingInShadowsNative.cpp"
   [IO.File]::WriteAllText("$out/WalkingInShadows.inc",$query+' " WHERE ID=43687"')
+ }elseif($VendorQuestConditions){
+  $probeSource = "$PSScriptRoot/VendorQuestConditionsNative.cpp"
  }else{
   $probeSource = "$PSScriptRoot/FrostfireOutridersNative.cpp"
   [IO.File]::WriteAllText("$out/FrostfireOutriders.inc",$query+' " WHERE ID IN(33125,33132,33148,33264,33943) ORDER BY ID"')
