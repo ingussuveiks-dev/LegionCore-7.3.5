@@ -7,3 +7,5 @@ Spēlētāja `/combatlog` no 16.42 fiksēja piecus Yrgrim sitienus pašam sev ar
 Klienta žurnāla oriģināls un skaitījums saglabāti lokāli `truthguard-yrgrim-intro`. Pārbaudīta Release kompilācija un gala saites ievades. Faktiskie pieci trāpījumi spēlētājam vai pavadoņiem pēc izvietošanas vēl jāpārbauda klientā.
 
 Pēc abu spēles serveru izslēgšanas izvietoju būvi ar SHA-256 `B6C1A15E4D30A448A967E9478245751F3E1EE091A3D1C865064C5F772DFB0727`. Pārbaudīju gan jaunā `SpellAuraEffects.obj` un `shields_rest.obj` sasaisti gala kartē, gan visu četru izvietoto failu identitāti. Ar būvi izvietoti arī ievada un padošanās labojumi. Izvietošanas diagnostika neuzrādīja jaunas avārijas, brīdinājumus vai kļūdas. Aktīvās izspēles palaišanu veic spēlētājs.
+
+No darba mapes izņemti 17 atjaunojami būves un kataloga artefakti, atbrīvojot 2 298 649 283 baitus. Vietējā `cleanup.json` SHA-256 ir `3044D0BF31B96DD0B4E2081C816D18708E72F91888AF4A11B00CB799F6AF1EE3`. Saglabāti diagnostikas oriģināli un iepriekšējās būves atkāpšanās kopija. Pēc tīrīšanas darba izpildfaila kontrolsumma sakrita.
