@@ -26,9 +26,9 @@ constexpr float OriginY = 311.615f;
 
 inline Position VisualOrigin()
 {
-    // At the front, the floor mesh is attached 1.75 yards above the source.
-    // The scaled mesh contributes another 0.089 yards.
-    return {OriginX, OriginY, Floor - 1.8f, 4.470114f};
+    // The broad floor meshes sit 0.5 yards above the source, plus mesh height.
+    // Lowering by the raised front attachments buried the broad meshes in the floor.
+    return {OriginX, OriginY, Floor - 0.4f, 4.470114f};
 }
 
 inline float Along(float x, float y)
