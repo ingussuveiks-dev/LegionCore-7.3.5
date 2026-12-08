@@ -20,6 +20,7 @@
 #include "AlabasCoins.h"
 #include "AlabasLamp.h"
 #include "RavencrestLegacy.h"
+#include "AshranCorpseLoot.h"
 #include "KrolmirStory.h"
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
@@ -12103,7 +12104,13 @@ void Player::RescaleAllItemsIfNeeded(bool keepHPPct /*= false*/)
     Called by remove insignia spell effect    */
 void Player::RemovedInsignia(Player* looterPlr)
 {
-    if (!GetBattlegroundId() && GetMapId() != 1191)
+    if (!GetBattlegroundId() && GetMapId() != AshranCorpseLoot::MapId)
+        return;
+
+    if (GetMapId() == AshranCorpseLoot::MapId &&
+        (!looterPlr || !looterPlr->IsAlive() || !HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE) ||
+            looterPlr->isGameMaster() || looterPlr->GetTeamId() >= TEAM_NEUTRAL || looterPlr->GetTeamId() == GetTeamId() ||
+            !looterPlr->IsWithinDistInMap(this, LOOT_DISTANCE)))
         return;
 
     // If not released spirit, do it !
@@ -12411,28 +12418,56 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
             return;
         }
 
-        loot = &personalLoot[guid];
-
-        if (auto outdoorPvP = GetOutdoorPvP())
-            if (outdoorPvP->GetTypeId() == OutdoorPvPTypes::OUTDOOR_PVP_ASHRAN)
-                outdoorPvP->FillCustomPvPLoots(this, *loot, bones->GetOwnerGUID());
-
-        if (!bones->lootForBody)
+        if (GetMapId() == AshranCorpseLoot::MapId)
         {
-            bones->lootForBody = true;
-            uint32 pLevel = bones->loot.gold;
-            bones->loot.clear();
-            if (GetBattleground())
-                loot->FillLoot(1, LootTemplates_Creature, this, true, false, bones);
-            // It may need a better formula
-            // Now it works like this: lvl10: ~6copper, lvl70: ~9silver
-            bones->loot.gold = uint32(urand(50, 150) * 0.016f * pow(float(pLevel)/5.76f, 2.5f) * (GetMap()->IsDungeon() && sWorld->getBoolConfig(CONFIG_DROP_DUNGEON_ONLY_X1)? 1.0f : sWorld->getRate(RATE_DROP_MONEY)));
-        }
+            if (bones->lootRecipient != this || !IsAlive() || !bones->IsWithinDistInMap(this, LOOT_DISTANCE))
+            {
+                SendLootRelease(guid);
+                return;
+            }
 
-        if (bones->lootRecipient != this)
-            permission = NONE_PERMISSION;
-        else
+            if (!bones->lootForBody)
+            {
+                bones->lootForBody = true;
+                loot = &personalLoot[guid];
+                loot->objGuid = guid;
+                loot->SetSource(guid);
+                loot->SetLootOwner(this);
+                loot->personal = true;
+                loot->isClear = false;
+                loot->GenerateLootGuid(guid);
+
+                if (auto* outdoorPvP = GetOutdoorPvP(); outdoorPvP && outdoorPvP->GetTypeId() == OUTDOOR_PVP_ASHRAN)
+                    outdoorPvP->FillCustomPvPLoots(this, *loot, bones->GetOwnerGUID());
+                sLootMgr->AddLoot(loot);
+            }
+            else
+                loot = GetPersonalLoot(guid);
+
+            if (!loot)
+            {
+                SendLootRelease(guid);
+                return;
+            }
             permission = OWNER_PERMISSION;
+        }
+        else
+        {
+            loot = &personalLoot[guid];
+
+            if (!bones->lootForBody)
+            {
+                bones->lootForBody = true;
+                uint32 pLevel = bones->loot.gold;
+                bones->loot.clear();
+                if (GetBattleground())
+                    loot->FillLoot(1, LootTemplates_Creature, this, true, false, bones);
+                // It may need a better formula
+                // Now it works like this: lvl10: ~6copper, lvl70: ~9silver
+                bones->loot.gold = uint32(urand(50, 150) * 0.016f * pow(float(pLevel)/5.76f, 2.5f) * (GetMap()->IsDungeon() && sWorld->getBoolConfig(CONFIG_DROP_DUNGEON_ONLY_X1)? 1.0f : sWorld->getRate(RATE_DROP_MONEY)));
+            }
+            permission = bones->lootRecipient == this ? OWNER_PERMISSION : NONE_PERMISSION;
+        }
     }
     else
     {
@@ -35092,6 +35127,14 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
 {
     if (!loot || !loot->CanLootQuestObject(this))
         return;
+    bool const ashranCorpseLoot = loot->objGuid.IsCorpse() && loot->objGuid.GetMapId() == AshranCorpseLoot::MapId;
+    if (ashranCorpseLoot)
+    {
+        auto* bones = ObjectAccessor::GetCorpse(*this, loot->objGuid);
+        if (!bones || !IsAlive() || GetPersonalLoot(loot->objGuid) != loot || !loot->isOpen ||
+            !bones->IsWithinDistInMap(this, LOOT_DISTANCE))
+            return;
+    }
     QuestItem* qitem = NULL;
     QuestItem* ffaitem = NULL;
     QuestItem* conditem = NULL;
@@ -35142,6 +35185,8 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
 
         SendNotifyLootItemRemoved(lootSlot, loot);
         currency->is_looted = true;
+        if (ashranCorpseLoot)
+            item->is_looted = true;
         --loot->unlootedCount;
 
         if (loot->personal)

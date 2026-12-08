@@ -17,6 +17,7 @@
  */
 
 #include "LootPackets.h"
+#include "AshranCorpseLoot.h"
 #include "CeremonialDrums.h"
 #include "Corpse.h"
 #include "ChallengeMgr.h"
@@ -68,7 +69,7 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPackets::Loot::AutoStoreLo
                 return;
             }
 
-            loot = &bones->loot;
+            loot = lguid.GetMapId() == AshranCorpseLoot::MapId ? player->GetPersonalLoot(lguid) : &bones->loot;
         }
         else if (lguid.IsLoot())
         {
@@ -379,6 +380,21 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
         Corpse* corpse = ObjectAccessor::GetCorpse(*player, lguid);
         if (!corpse || !corpse->IsWithinDistInMap(_player, LOOT_DISTANCE))
             return;
+
+        if (lguid.GetMapId() == AshranCorpseLoot::MapId)
+        {
+            auto* personal = player->GetPersonalLoot(lguid);
+            if (!personal)
+                return;
+            personal->RemoveLooter(player->GetGUID());
+            personal->isOpen = false;
+            if (personal->isLooted())
+            {
+                player->RemoveLoot(lguid);
+                corpse->RemoveFlag(CORPSE_FIELD_DYNAMIC_FLAGS, CORPSE_DYNFLAG_LOOTABLE);
+            }
+            return;
+        }
 
         loot = &corpse->loot;
 

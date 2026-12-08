@@ -92,7 +92,12 @@ protected:
 class OutdoorPvPAshran : public OutdoorPvP
 {
     using PlayerTimerMap = std::map<ObjectGuid, uint32>;
-    using PlayerCurrencyLoot = std::map<ObjectGuid, uint32>;
+    struct CorpseLoot
+    {
+        uint8 Team;
+        uint32 Fragments;
+        uint32 Token;
+    };
     using AshranVignettesMap = std::map<uint32, ObjectGuid>;
     using ActiveCaptains = std::set<uint32>;
 
@@ -201,7 +206,7 @@ private:
     GuidSet m_PlayersInWar[TEAM_NEUTRAL];
     PlayerTimerMap m_InvitedPlayers[TEAM_NEUTRAL];
     PlayerTimerMap m_PlayersWillBeKick[TEAM_NEUTRAL];
-    PlayerCurrencyLoot m_PlayerCurrencyLoots;
+    std::map<ObjectGuid, CorpseLoot> m_PlayerCorpseLoots;
 
     uint32 m_EnnemiesKilled[TEAM_NEUTRAL];
     uint32 m_EnnemiesKilledMax[TEAM_NEUTRAL];

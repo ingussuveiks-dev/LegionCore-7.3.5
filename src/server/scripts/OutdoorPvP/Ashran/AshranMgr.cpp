@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "AshranMgr.hpp"
+#include "AshranCorpseLoot.h"
 #include "Packets/ChatPackets.h"
 #include "Packets/WorldStatePackets.h"
 
@@ -621,7 +622,7 @@ OutdoorPvPAshran::OutdoorPvPAshran()
     m_GladiatorRespawnTime = 0;
     m_AncientArtifactTime = 0;
 
-    m_PlayerCurrencyLoots.clear();
+    m_PlayerCorpseLoots.clear();
     m_NeutralVignettes.clear();
     m_ActiveCaptains.clear();
 
@@ -798,8 +799,7 @@ void OutdoorPvPAshran::HandlePlayerLeaveMap(ObjectGuid guid, uint32 mapID)
 
     player->RemoveAura(SpellLootable);
 
-    if (m_PlayerCurrencyLoots.find(player->GetGUID()) != m_PlayerCurrencyLoots.end())
-        m_PlayerCurrencyLoots.erase(player->GetGUID());
+    m_PlayerCorpseLoots.erase(player->GetGUID());
 
     for (auto itr : m_NeutralVignettes)
         if (auto vignette = sVignetteStore.LookupEntry(itr.first))
@@ -869,22 +869,27 @@ void OutdoorPvPAshran::HandlePlayerLeaveArea(ObjectGuid guid, uint32 areaID)
 
 void OutdoorPvPAshran::HandlePlayerResurrects(Player* player, uint32 /*zoneID*/)
 {
-    if (m_PlayerCurrencyLoots.find(player->GetGUID()) != m_PlayerCurrencyLoots.end())
-        m_PlayerCurrencyLoots.erase(player->GetGUID());
+    m_PlayerCorpseLoots.erase(player->GetGUID());
 }
 
 void OutdoorPvPAshran::HandlePlayerKilled(Player* player)
 {
-    if (!player)
+    if (!player || player->GetMapId() != AshranMapID || player->IsAlive() ||
+        player->GetTeamId() >= TEAM_NEUTRAL || player->isGameMaster())
         return;
 
-    if (uint32 artifactCount = player->GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT))
-    {
-        artifactCount /= 2;
-        player->ModifyCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT, -int32(artifactCount));
-        m_PlayerCurrencyLoots.insert(std::make_pair(player->GetGUID(), artifactCount / CURRENCY_PRECISION));
-    }
+    // The death callback can repeat before the player releases or resurrects.
+    auto [death, fresh] = m_PlayerCorpseLoots.try_emplace(player->GetGUID(), CorpseLoot{ uint8(player->GetTeamId()), 0, 0 });
+    if (!fresh)
+        return;
 
+    uint32 const lostFragments = player->GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT) / 2;
+    if (lostFragments)
+        player->ModifyCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT, -int32(lostFragments));
+    death->second.Fragments = lostFragments;
+    // The exact retail rate is unavailable. Period observations put this rare drop at 1–5%.
+    if (roll_chance_f(3.0f))
+        death->second.Token = AshranCorpseLoot::TokenForRace(player->getRace());
     player->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE);
 }
 
@@ -1121,11 +1126,21 @@ void OutdoorPvPAshran::SpawnGladiators(uint8 teamID /*= TEAM_NEUTRAL*/, bool p_S
 
 void OutdoorPvPAshran::FillCustomPvPLoots(Player* looter, Loot& loot, ObjectGuid container)
 {
-    if (m_PlayerCurrencyLoots.find(container) == m_PlayerCurrencyLoots.end())
+    auto const death = m_PlayerCorpseLoots.find(container);
+    if (death == m_PlayerCorpseLoots.end() || !looter || looter->GetMapId() != AshranMapID ||
+        !looter->IsAlive() || looter->GetTeamId() >= TEAM_NEUTRAL || looter->GetTeamId() == death->second.Team ||
+        looter->isGameMaster() || looter->GetGUID() == container)
         return;
 
-    loot.AddItem(LootStoreItem(0, CURRENCY_TYPE_ARTIFACT_FRAGMENT, 0, 100.0f, false, 0, 0, m_PlayerCurrencyLoots[container], m_PlayerCurrencyLoots[container]));
-    loot.FillCurrencyLoot(looter);
+    if (death->second.Fragments)
+    {
+        uint32 const count = death->second.Fragments;
+        loot.AddItem(LootStoreItem(0, CURRENCY_TYPE_ARTIFACT_FRAGMENT, 0, 100.0f, false, 0, 0, count, count));
+        loot.FillCurrencyLoot(looter);
+    }
+    if (uint32 const item = death->second.Token; item && loot.AllowedForPlayer(looter, item, 0, LOOT_ITEM_TYPE_ITEM, false))
+        loot.AddItem(LootStoreItem(item, 0, 0, 100.0f, false, 0, 0, 1, 1));
+    death->second.Fragments = death->second.Token = 0;
 }
 
 bool OutdoorPvPAshran::Update(uint32 p_Diff)
