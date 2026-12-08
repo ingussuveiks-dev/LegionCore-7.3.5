@@ -6,12 +6,16 @@ namespace
 constexpr uint32 BrokenIsles = 1220;
 constexpr uint32 SpayedByTheSpade = 40014;
 constexpr uint32 AethrilSample = 40013;
+constexpr uint32 RaggedStripsOfSilk = 40015;
+constexpr uint32 DesperationBreedsIngenuity = 40016;
 constexpr uint32 Node = 244774;
 constexpr uint32 LootKey = 62214;
 constexpr uint32 Herb = 124101;
 constexpr uint32 Sample = 129117;
 constexpr uint32 Pistil = 129128;
 constexpr uint32 Stamen = 129131;
+constexpr uint32 RaggedSilk = 129135;
+constexpr uint32 TornStrip = 129153;
 constexpr uint32 Kuhuine = 92464;
 constexpr uint64 KuhuineSpawn = 272778;
 
@@ -19,20 +23,25 @@ void LoadAethril()
 {
     LoadBarrensQuests(
 #include "NativeAethrilGathers.inc"
-        , 2);
-    auto* quest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(SpayedByTheSpade));
-    auto requirements = WorldDatabase.Query("SELECT RequiredSkillID,RequiredSkillPoints FROM quest_template_addon WHERE ID=40014");
-    Require(bool(requirements), "The original herbalism quest requirements are missing");
-    quest->RequiredSkillId = requirements->Fetch()[0].GetUInt32();
-    quest->RequiredSkillPoints = requirements->Fetch()[1].GetUInt32();
+        , 4);
+    auto requirements = WorldDatabase.Query("SELECT ID,RequiredSkillID,RequiredSkillPoints FROM quest_template_addon WHERE ID BETWEEN 40013 AND 40016");
+    Require(requirements && requirements->GetRowCount() == 4, "The original herbalism quest requirements are missing");
+    do
+    {
+        auto* quest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(requirements->Fetch()[0].GetUInt32()));
+        quest->RequiredSkillId = requirements->Fetch()[1].GetUInt32();
+        quest->RequiredSkillPoints = requirements->Fetch()[2].GetUInt32();
+    } while (requirements->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=272778");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(40013,40014)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(40013,40014)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(272778,266387,266393,266395,266405,266406,266430,266433,266435)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest BETWEEN 40013 AND 40016");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest BETWEEN 40013 AND 40016");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry=244774");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(62214,244774)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=4 AND SourceGroup IN(62214,244774)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Item=129153 AND Entry IN(89801,90318,90379,90380,90389,90390,90616,109826)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
+        "(SourceTypeOrReferenceId=4 AND SourceGroup IN(62214,244774)) OR (SourceTypeOrReferenceId=30 AND SourceEntry=129135)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     Require(sObjectMgr->LoadTrinityStrings(), "Native gathering and reward messages did not load");
     sObjectMgr->LoadItemTemplates();
@@ -46,6 +55,7 @@ void LoadAethril()
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))() >= 1, "Aethril loot did not load");
+    Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() == 8, "The eight original Withered loot rows are missing");
     sConditionMgr->LoadConditions();
     sQuestDataStore->LoadGameObjectForQuests();
     sSpellMgr->LoadSpellBonusess();
@@ -100,7 +110,7 @@ public:
     }
 };
 
-void Gather(Herbalist& player, AethrilPlacement& node, bool questActive)
+void Gather(Herbalist& player, AethrilPlacement& node, bool questActive, bool collectSilk = false)
 {
     Move(player, node.GetPosition());
     Require(player.CastSpell(&node, 2366, false) == SPELL_CAST_OK, "Native Herbalism rejected Aethril");
@@ -117,7 +127,9 @@ void Gather(Herbalist& player, AethrilPlacement& node, bool questActive)
         foundHerb |= id == Herb;
         if (id == Pistil || id == Stamen)
             Require(questActive, "Inactive Aethril quest exposed its collection items");
-        if (id == Pistil || id == Stamen || id == Sample)
+        if (id == RaggedSilk)
+            Require(player.GetQuestRewardStatus(SpayedByTheSpade), "The native rank-two starter appeared before rank one");
+        if (id == Pistil || id == Stamen || id == Sample || (id == RaggedSilk && collectSilk))
         {
             WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
             take.Loot.push_back({loot->GetGUID(), item.LootListID});
@@ -129,6 +141,51 @@ void Gather(Herbalist& player, AethrilPlacement& node, bool questActive)
     WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
     close.Unit = node.GetGUID();
     player.GetSession()->HandleLootRelease(close);
+}
+
+bool TakeStrip(Herbalist& player, Map& map, uint64 guid, bool usePet)
+{
+    auto* data = sObjectMgr->GetCreatureData(guid);
+    Require(data, "The original Withered placement is missing");
+    map.LoadGrid(data->posX, data->posY);
+    auto* enemy = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(BrokenIsles, data->id, guid));
+    Require(enemy && enemy->IsAlive(), "The original Withered did not enter the world");
+    Move(player, enemy->GetPosition());
+    enemy->SetLootRecipient(&player);
+    enemy->LowerPlayerDamageReq(uint32(enemy->GetMaxHealth()));
+    if (usePet)
+    {
+        LootPet pet(player, map);
+        pet.Kill(enemy, false);
+    }
+    else
+        player.Kill(enemy, false);
+    Tick(player, 100);
+
+    WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+    open.Unit = enemy->GetGUID();
+    player.GetSession()->HandleLootUnit(open);
+    auto* loot = player.GetPersonalLoot(enemy->GetGUID());
+    if (!loot || !loot->GetGUID())
+        loot = &enemy->loot;
+    WorldPackets::Loot::LootResponse response;
+    loot->BuildLootResponse(response, &player, ALL_PERMISSION);
+    bool found = false;
+    for (auto const& slot : response.Items)
+        if (slot.Loot.ItemID == TornStrip)
+        {
+            WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+            take.Loot.push_back({loot->GetGUID(), slot.LootListID});
+            player.GetSession()->HandleAutostoreLootItemOpcode(take);
+            player.GetSession()->HandleAutostoreLootItemOpcode(take);
+            found = true;
+            break;
+        }
+    WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+    close.Unit = enemy->GetGUID();
+    player.GetSession()->HandleLootRelease(close);
+    player.RemoveLoot(enemy->GetGUID());
+    return found;
 }
 
 void CheckAethril()
@@ -151,6 +208,10 @@ void CheckAethril()
     auto const* reward = sSpellMgr->GetSpellInfo(193415);
     Require(reward && reward->GetEffect(EFFECT_0)->Effect == SPELL_EFFECT_LEARN_SPELL, "The original Aethril rank reward is missing");
     uint32 const rank = reward->GetEffect(EFFECT_0)->TriggerSpell;
+    auto const* secondReward = sSpellMgr->GetSpellInfo(193416);
+    Require(secondReward && secondReward->GetEffect(EFFECT_0)->Effect == SPELL_EFFECT_LEARN_SPELL, "The original rank-two teaching is missing");
+    uint32 const secondRank = secondReward->GetEffect(EFFECT_0)->TriggerSpell;
+    bool const rankTwoBaseline = std::getenv("AETHRIL_RANK_TWO_BASELINE");
     for (uint8 race : {RACE_HUMAN, RACE_ORC})
     {
         Map map(BrokenIsles, 400140 + race, 0, DIFFICULTY_NONE);
@@ -163,6 +224,10 @@ void CheckAethril()
         Herbalist player(map, 400140 + race, race, kuhuine->GetPosition());
         player.learnSpell(2366, false, 0, false);
         player.SetSkill(SKILL_HERBALISM, 1, 100, 800);
+        Require(player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(RaggedStripsOfSilk), false) == rankTwoBaseline,
+            "The item starter did not mirror the previous rank gate");
+        Require(!TakeStrip(player, map, 266433, race == RACE_ORC), "An unaccepted quest exposed its corpse loot");
+        Move(player, kuhuine->GetPosition());
         Accept(player, *kuhuine, SpayedByTheSpade);
         Require(player.GetQuestStatus(SpayedByTheSpade) == QUEST_STATUS_NONE, "A visitor skipped Aethril Sample");
         {
@@ -188,10 +253,33 @@ void CheckAethril()
             !player.GetItemCount(Pistil) && !player.GetItemCount(Stamen), "Kuhuine did not consume both items and teach the Aethril rank");
         {
             AethrilPlacement source(map, 2);
-            Gather(player, source, false);
+            Gather(player, source, false, true);
         }
+        Require(player.GetQuestStatus(RaggedStripsOfSilk) == QUEST_STATUS_COMPLETE, "The original plant did not start rank two");
+        Move(player, kuhuine->GetPosition());
+        Reward(player, *kuhuine, RaggedStripsOfSilk);
+        Accept(player, *kuhuine, DesperationBreedsIngenuity);
+        Require(player.GetQuestStatus(DesperationBreedsIngenuity) == QUEST_STATUS_INCOMPLETE, "Kuhuine did not start the six-strip quest");
+        uint32 quantity = 0;
+        for (uint64 guid : {266387, 266393, 266395, 266405, 266406, 266430})
+        {
+            Require(TakeStrip(player, map, guid, race == RACE_ORC), "The original Withered did not give its quest loot");
+            ++quantity;
+            Require(player.GetItemCount(TornStrip) == quantity, "A corpse changed the silk count more than once");
+            if (quantity < 6)
+                Require(player.GetQuestStatus(DesperationBreedsIngenuity) == QUEST_STATUS_INCOMPLETE, "The quest completed before six strips");
+        }
+        Require(player.GetQuestStatus(DesperationBreedsIngenuity) == QUEST_STATUS_COMPLETE, "Six genuine strips did not complete rank two");
+        Move(player, kuhuine->GetPosition());
+        Reward(player, *kuhuine, DesperationBreedsIngenuity);
+        Require(player.GetQuestRewardStatus(DesperationBreedsIngenuity) && player.HasSpell(secondRank) && !player.GetItemCount(TornStrip),
+            "Kuhuine did not consume the six strips and teach rank two");
+        Require(!TakeStrip(player, map, 266435, race == RACE_ORC), "A rewarded quest exposed more strips");
     }
-    std::cout << "PASS both factions gathered the Aethril sample, pistil and stamen, then received Kuhuine's rank reward\n";
+    if (rankTwoBaseline)
+        std::cout << "EXPECTED COUNTERFACTUAL: the item quest permitted bypassing rank one, while Withered quest loot worked\n";
+    else
+        std::cout << "PASS both factions gathered Aethril and earned both ranks through native loot and Kuhuine's rewards\n";
 }
 }
 
