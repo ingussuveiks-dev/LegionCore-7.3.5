@@ -7,10 +7,12 @@
 #include "ScriptedCreature.h"
 #include "GameObjectAI.h"
 #include "MoveSpline.h"
+#include "ObjectAccessor.h"
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include "TemporarySummon.h"
 #include "TruthguardSaga.h"
+#include "TruthguardWinds.h"
 #include "Vehicle.h"
 #include "shields_rest.h"
 
@@ -626,6 +628,7 @@ public:
         uint16 startTimer = 0;
         uint32 lifetime = 0;
         bool finished = false;
+        bool truthguardCorridor = false;
 
         void Reset() override {}
         
@@ -634,6 +637,25 @@ public:
             startTimer = 500;
             lifetime = 30000;
             finished = false;
+            auto const* scenario = me->GetMapId() == TruthguardWinds::Map ? sScenarioMgr->GetScenario(me->GetInstanceId()) : nullptr;
+            truthguardCorridor = summoner && summoner->GetEntry() == NPC_SPECTRAL_WINDSHAPER &&
+                scenario && scenario->GetScenarioId() == TruthguardWinds::Scenario && scenario->GetCurrentStep() == 1;
+        }
+
+        void PassengerBoarded(Unit* passenger, int8 /*seat*/, bool apply) override
+        {
+            if (!truthguardCorridor || !apply || passenger->IsPlayer())
+                return;
+
+            ObjectGuid const guid = passenger->GetGUID();
+            me->AddDelayedEvent(1, [tornado = me, guid]()
+            {
+                if (Unit* rider = ObjectAccessor::GetUnit(*tornado, guid); rider && rider->GetVehicleBase() == tornado)
+                {
+                    rider->RemoveAura(SPELL_FIERCE_WINDS_STUN);
+                    rider->ExitVehicle();
+                }
+            });
         }
 
         void MovementInform(uint32 type, uint32 id) override
@@ -671,7 +693,8 @@ public:
                     for (uint8 i = 0; i < 3; i++)
                         if (me->GetDistance(windshaperPos[i]) < 2.0f)
                         {
-                            me->GetMotionMaster()->MovePoint(1, windEndPos[i].GetPositionX(), windEndPos[i].GetPositionY(), windEndPos[i].GetPositionZ(), false);
+                            Position const destination = truthguardCorridor ? TruthguardWinds::LastTornadoCenter(windEndPos[i]) : windEndPos[i];
+                            me->GetMotionMaster()->MovePoint(1, destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ(), false);
                             moving = true;
                             break;
                         }

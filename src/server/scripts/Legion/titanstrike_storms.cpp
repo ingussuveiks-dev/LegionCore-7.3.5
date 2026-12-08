@@ -5,6 +5,7 @@
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include "ObjectAccessor.h"
+#include "TruthguardWinds.h"
 
 // Two overlapping native Spirit Winds boxes share a corridor. Only remove a
 // force owned by this box; an exit must not clear the other box's force.
@@ -12,8 +13,6 @@ struct at_titanstrike_spirit_winds : AreaTriggerAI
 {
     explicit at_titanstrike_spirit_winds(AreaTrigger* trigger) : AreaTriggerAI(trigger) { }
 
-    static constexpr uint64 PaladinLower = 382199;
-    static constexpr uint64 PaladinUpper = 382200;
     uint64 emitter = 0;
 
     bool Active() const
@@ -23,7 +22,7 @@ struct at_titanstrike_spirit_winds : AreaTriggerAI
             return false;
 
         return progress->GetScenarioId() == 1068 ||
-            (progress->GetScenarioId() == 1082 && (emitter == PaladinLower || emitter == PaladinUpper));
+            (progress->GetScenarioId() == TruthguardWinds::Scenario && emitter == TruthguardWinds::Source);
     }
 
     void CalculateDuration(int32& /*duration*/) override
@@ -39,20 +38,14 @@ struct at_titanstrike_spirit_winds : AreaTriggerAI
 
         // Each native kit58494 is the entire corridor, not one force box.
         // The extra copy extends past the tornado endpoints onto the stairs.
-        if (emitter == 365439 || emitter == PaladinLower)
+        if (emitter == 365439)
         {
             at->SetUInt32Value(AREATRIGGER_FIELD_SPELL_FOR_VISUALS, 0);
             at->SetUInt32Value(AREATRIGGER_FIELD_SPELL_XSPELL_VISUAL_ID, 0);
         }
 
-        if (emitter == PaladinUpper)
-        {
-            float const x = at->GetPositionX();
-            float const y = at->GetPositionY();
-            float const floor = helper->GetHeight(x, y, at->GetPositionZ() + 2.0f, true, 6.0f);
-            if (std::isfinite(floor) && floor > INVALID_HEIGHT)
-                at->Relocate(x, y, floor, at->GetOrientation());
-        }
+        if (emitter == TruthguardWinds::Source && helper->GetPhases().count(TruthguardWinds::Phase))
+            at->Relocate(TruthguardWinds::VisualOrigin());
     }
 
     bool CreateUnitList(std::list<Unit*>& units) override
@@ -61,7 +54,7 @@ struct at_titanstrike_spirit_winds : AreaTriggerAI
             if (auto player = ref.getSource())
                 if (at->InSamePhaseId(player) && player->IsAlive())
                     units.push_back(player);
-        return true; // native IsInArea still checks the oriented box
+        return true; // AreaTrigger::IsInArea applies the corridor or native box.
     }
 
     void Remove(Unit* unit)

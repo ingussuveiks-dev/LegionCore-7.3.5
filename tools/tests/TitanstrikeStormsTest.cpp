@@ -4,22 +4,27 @@
 #include <iostream>
 #include <list>
 #include <map>
+#include <set>
 #include <vector>
 #include <algorithm>
-using uint8=uint8_t;using uint16=uint16_t;using uint32=uint32_t;using uint64=uint64_t;using int32=int32_t;
+using int8=int8_t;using uint8=uint8_t;using uint16=uint16_t;using uint32=uint32_t;using uint64=uint64_t;using int32=int32_t;
 constexpr float INVALID_HEIGHT = -100000.0f;
 constexpr uint32 AREATRIGGER_FIELD_SPELL_FOR_VISUALS=201,AREATRIGGER_FIELD_SPELL_XSPELL_VISUAL_ID=202;
 constexpr int REACT_DEFENSIVE=1,REACT_PASSIVE=0,POINT_MOTION_TYPE=8,UNIT_STATE_CASTING=1,SPELL_AURA_DISABLE_MOVEMENT_FORCE=1;
 constexpr uint32 IN_MILLISECONDS=1000,EVENT_1=1,EVENT_2=2;
 struct ObjectGuid {uint64_t n=0;bool IsEmpty()const{return n==0;}bool operator==(ObjectGuid b)const{return n==b.n;}};
 struct Player;struct Creature;
-struct Unit {virtual ~Unit()=default;virtual Player* ToPlayer(){return nullptr;}virtual Creature* ToCreature(){return nullptr;}};
+struct Unit {virtual ~Unit()=default;virtual Player* ToPlayer(){return nullptr;}virtual Creature* ToCreature(){return nullptr;}
+ virtual uint32 GetEntry() const{return 0;}virtual ObjectGuid GetGUID()const{return {};}
+ bool IsPlayer(){return ToPlayer()!=nullptr;}Unit* GetVehicleBase(){return nullptr;}void RemoveAura(uint32){}void ExitVehicle(){}
+};
 struct Ref {Player* p;Player* getSource()const{return p;}};
 struct Map {std::vector<Ref> players;auto const& GetPlayers(){return players;}} world;
 struct Scenario {uint32 id=1068,step=1;uint32 GetScenarioId(){return id;}uint32 GetCurrentStep(){return step;}} progress;
 struct ScenarioMgr {Scenario* GetScenario(uint32){return &progress;}} manager;
 ScenarioMgr* sScenarioMgr=&manager;
 struct Position {float x,y,z,o;Position(float a=0,float b=0,float c=0,float d=0):x(a),y(b),z(c),o(d){}float GetPositionX()const{return x;}float GetPositionY()const{return y;}float GetPositionZ()const{return z;}};
+#include "TruthguardWindGeometry.inc"
 #include "../../src/server/scripts/Scenario/Artifacts/Paladin/ShieldsRest/shields_rest.h"
 // The header's native positions need Position, so they are extracted separately.
 struct AreaTrigger;
@@ -36,6 +41,7 @@ struct AreaTrigger {ObjectGuid guid{2};std::vector<ObjectGuid> affected{{1}};uin
  float GetPositionX() const {return position.x;} float GetPositionY() const {return position.y;}
  float GetPositionZ() const {return position.z;} float GetOrientation() const {return position.o;}
  void Relocate(float x,float y,float z,float orientation){position={x,y,z,orientation};}
+ void Relocate(Position const& other){position=other;}
  Unit* GetCaster(){return caster;}void SetUInt32Value(uint32 field,uint32 value){assert(value==0);if(field==201)visualSpell=value;else{assert(field==202);visual=value;}}
  uint32 GetMapId(){return map;}uint32 GetInstanceId(){return 1;}Map* GetMap(){return &world;}bool InSamePhaseId(Player*){return true;}
  ObjectGuid GetGUID(){return guid;}AreaData GetAreaTriggerInfo(){return {};}auto* GetAffectedPlayers(){return &affected;}
@@ -54,6 +60,9 @@ struct Creature:Unit {float x=0,y=0,z=0;bool combat=false,casting=false,alive=tr
  float GetHeight(float,float,float,bool,float) const {return -28.978f;}
  Creature* ToCreature()override{return this;}
  uint32 GetMapId(){return map;}
+ uint32 GetInstanceId(){return 1;}uint32 GetEntry()const override{return NPC_SPECTRAL_WINDSHAPER;}
+ std::set<uint32> GetPhases()const{return {TruthguardWinds::Phase};}
+ template<class Callback>void AddDelayedEvent(uint32,Callback callback){callback();}
  void SetReactState(int){}float GetDistance(Position p){return std::hypot(x-p.x,y-p.y);}float GetPositionX(){return x;}float GetPositionY(){return y;}float GetPositionZ(){return z;}
  bool isInCombat(){return combat;}bool HasUnitState(int){return casting;}
  void CastSpell(float a,float b,float c,uint32 s,bool){destination={a,b,c};lastSpell=s;++casts;}
@@ -61,8 +70,10 @@ struct Creature:Unit {float x=0,y=0,z=0;bool combat=false,casting=false,alive=tr
  Motion* GetMotionMaster(){return &motion;}Vehicle* GetVehicleKit(){return &vehicle;}void RemoveAllAreaObjects(){++areasRemoved;}void DespawnOrUnsummon(uint32){++despawns;}
  uint32 GetDBTableGUIDLow(){return dbguid;}bool HasAura(uint32 s){assert(s==210880);return hasAura;}void RemoveAurasDueToSpell(uint32 s){assert(s==210880);hasAura=false;}
 };
+namespace ObjectAccessor {Unit* GetUnit(Creature&,ObjectGuid g){for(auto r:world.players)if(r.p->guid==g)return r.p;return nullptr;}}
 #include "TitanstrikeStormArea.inc"
 struct ScriptedAI {Creature* me;bool combatMovement=true;explicit ScriptedAI(Creature* c):me(c){}virtual ~ScriptedAI()=default;virtual void Reset(){}virtual void EnterCombat(Unit*){}virtual void UpdateAI(uint32){}virtual void IsSummonedBy(Unit*){}virtual void MovementInform(uint32,uint32){}
+ virtual void PassengerBoarded(Unit*,int8,bool){}
  void SetCombatMovement(bool enabled){combatMovement=enabled;}
  void DoCast(Unit*,uint32,bool=true){}void DoCastVictim(uint32){}bool UpdateVictim(){return true;}void DoMeleeAttackIfReady(){}
 };
@@ -78,6 +89,7 @@ struct FloorInstance:BaseInstance {Instance* instance;std::vector<ObjectGuid> tr
  uint32 guardAdvanceAttempts=0;
  void TryAdvanceMagnarGuards(){++guardAdvanceAttempts;}
  void UpdateWarriorCryptWinds(){}
+ void UpdateTruthguardWind(){}
 #include "TitanstrikeStormFloor.inc"
 };
 int main(){
@@ -113,12 +125,13 @@ int main(){
  int32 duration=-1;
  entrance.CalculateDuration(duration);
  farEnd.CalculateDuration(duration);
- assert(!paladinEntrance.visual&&!paladinEntrance.visualSpell);
- assert(paladinFarEnd.visual==49393&&paladinFarEnd.position.z==-28.978f);
+ assert(paladinFarEnd.visual==49393&&paladinFarEnd.position.z==TruthguardWinds::VisualOrigin().z);
  entrance.OnUnitEnter(&player);
- assert(player.force==paladinEntrance.guid);
+ assert(player.force.IsEmpty());
+ farEnd.OnUnitEnter(&player);
+ assert(player.force==paladinFarEnd.guid);
  progress.step=2;
- entrance.OnUpdate(1);
+ farEnd.OnUpdate(1);
  assert(player.force.IsEmpty());
  progress.id=1068;
  progress.step=1;

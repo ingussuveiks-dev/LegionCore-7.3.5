@@ -541,26 +541,10 @@ void Object::BuildMovementUpdate(ByteBuffer* data, uint16 flags) const
     if (Stationary)
     {
         auto self = static_cast<WorldObject const*>(this);
-        float x = self->GetStationaryX();
-        float y = self->GetStationaryY();
-        float z = self->GetStationaryZ();
-        float const orientation = self->GetStationaryO();
-
-        if (AreaTrigger const* trigger = ToAreaTrigger(); trigger && trigger->GetMapId() == 1495 &&
-            trigger->GetSpellId() == 210880 && trigger->GetCustomEntry() == 11360)
-            if (Unit const* caster = trigger->GetCaster())
-                if (Creature const* emitter = caster->ToCreature(); emitter && emitter->GetDBTableGUIDLow() == 382200)
-                {
-                    // The stair-end floor meshes in kit 58494 are raised by 1.75 yards.
-                    // Their nominal edge is at y=261.45; the first step meets the floor at y=260.
-                    // Adjust the stationary presentation without moving the server's force box.
-                    constexpr float distanceToStep = 1.5f;
-                    x += std::cos(orientation) * distanceToStep;
-                    y += std::sin(orientation) * distanceToStep;
-                    z -= 1.75f;
-                }
-
-        *data << x << y << z << float(Position::NormalizeOrientation(orientation));
+        *data << float(self->GetStationaryX());
+        *data << float(self->GetStationaryY());
+        *data << float(self->GetStationaryZ());
+        *data << float(Position::NormalizeOrientation(self->GetStationaryO()));
     }
 
     if (CombatVictim)

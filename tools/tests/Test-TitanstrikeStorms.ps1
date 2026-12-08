@@ -6,6 +6,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $source=Get-Content "$repo/src/server/scripts/Legion/titanstrike_storms.cpp" -Raw
 $a=$source.IndexOf('struct at_titanstrike_spirit_winds');$b=$source.IndexOf('void AddSC_titanstrike_storms()',$a)
 [IO.File]::WriteAllText("$out/TitanstrikeStormArea.inc",$source.Substring($a,$b-$a))
+$corridor=Get-Content "$repo/src/server/game/Quests/TruthguardWinds.h" -Raw
+[IO.File]::WriteAllText("$out/TruthguardWindGeometry.inc",($corridor -replace '(?m)^#include "Position.h"\r?\n',''))
 $nativeCreate=Get-Content "$repo/src/server/game/Entities/AreaTrigger/AreaTrigger.cpp" -Raw
 $visualSelection=$nativeCreate.IndexOf('SetUInt32Value(AREATRIGGER_FIELD_SPELL_XSPELL_VISUAL_ID, info->GetSpellXSpellVisualId(caster));')
 $callback=$nativeCreate.IndexOf('_ai->CalculateDuration(_duration);',$visualSelection)

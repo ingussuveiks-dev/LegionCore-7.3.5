@@ -28,6 +28,7 @@
 #include "Vehicle.h"
 #include "VMapFactory.h"
 #include "SharasdalWaveRide.h"
+#include "TruthguardWinds.h"
 
 namespace
 {
@@ -1832,6 +1833,19 @@ bool AreaTrigger::HasSpline() const
 
 bool AreaTrigger::IsInArea(Unit* unit)
 {
+    if (GetMapId() == TruthguardWinds::Map && (GetSpellId() == TruthguardWinds::SpiritWinds || GetSpellId() == TruthguardWinds::FierceWinds))
+        if (auto const* caster = GetCaster(); caster && caster->GetPhases().count(TruthguardWinds::Phase))
+            if (auto const* source = caster->ToCreature())
+            {
+                if (GetSpellId() == TruthguardWinds::SpiritWinds && GetCustomEntry() == 11360 &&
+                    source->GetDBTableGUIDLow() == TruthguardWinds::Source)
+                    return unit->IsPlayer() && TruthguardWinds::InCorridor(*unit);
+
+                if (GetSpellId() == TruthguardWinds::FierceWinds && GetCustomEntry() == 11363 &&
+                    source->GetEntry() == TruthguardWinds::Tornado && (!unit->IsPlayer() || !TruthguardWinds::InCorridor(*unit)))
+                    return false;
+            }
+
     if (atInfo.hasAreaTriggerBox && atInfo.AllowBoxCheck)
         return IsInBox(unit);
 

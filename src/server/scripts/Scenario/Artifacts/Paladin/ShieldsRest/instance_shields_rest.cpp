@@ -13,6 +13,7 @@
 #include "../../Warrior/EarthWarder/earthwarder_crypt.h"
 #include "../../Warrior/EarthWarder/magnar_combat.h"
 #include "TemporarySummon.h"
+#include "TruthguardWinds.h"
 #include <set>
 
 
@@ -249,13 +250,7 @@ public:
                                 if (go->GetDistance(doorPos[0]) < go->GetDistance(doorPos[1]))
                                     HandleGameObject(go->GetGUID(), true);
                             }
-                        if (!trashList.empty())
-                            for (auto trashGuid : trashList)
-                            {
-                                if (trashGuid.GetEntry() == NPC_INVISIBLE_MAN)
-                                    if (Creature* wind = instance->GetCreature(trashGuid))
-                                        wind->CastSpell(wind, SPELL_SPIRIT_WINDS_AT, true);
-                            }
+                        UpdateTruthguardWind();
                     }
                     break;
                 }
@@ -634,6 +629,34 @@ public:
         }
 
         uint32 hunterWindTimer = 0;
+
+        void UpdateTruthguardWind()
+        {
+            auto const* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
+            if (!scenario || scenario->GetScenarioId() != TruthguardWinds::Scenario)
+                return;
+
+            bool const active = scenario->GetCurrentStep() == 1 && cryptstalkersDiedCount >= 2 && windshaperDiedCount < 3;
+            for (auto guid : trashList)
+                if (auto* wind = instance->GetCreature(guid); wind && wind->GetEntry() == TruthguardWinds::Emitter &&
+                    wind->GetDBTableGUIDLow() == TruthguardWinds::Source && wind->GetPhases().count(TruthguardWinds::Phase))
+                {
+                    if (!active && wind->GetAreaObject(SPELL_SPIRIT_WINDS_AT))
+                    {
+                        wind->RemoveAurasDueToSpell(SPELL_SPIRIT_WINDS_AT);
+                        wind->RemoveAreaObject(SPELL_SPIRIT_WINDS_AT);
+                    }
+                    else if (active && !wind->GetAreaObject(SPELL_SPIRIT_WINDS_AT))
+                    {
+                        Position const origin = TruthguardWinds::VisualOrigin();
+                        if (wind->GetExactDist(origin) > 0.01f || wind->GetOrientation() != origin.GetOrientation())
+                            wind->NearTeleportTo(origin);
+                        wind->CastSpell(wind, SPELL_SPIRIT_WINDS_AT, true);
+                    }
+                    return;
+                }
+        }
+
         ObjectGuid pillikGUID;
         ObjectGuid pillikRecipient;
         bool pillikDied = false;
@@ -719,6 +742,7 @@ public:
             hunterWindTimer = 500;
             TryAdvanceMagnarGuards();
             UpdateWarriorCryptWinds();
+            UpdateTruthguardWind();
             auto scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
             if (!scenario || scenario->GetScenarioId() != 1068)
                 return;
