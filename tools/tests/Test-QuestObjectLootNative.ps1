@@ -126,6 +126,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DarkMemento,[switch]$DarkMementoOriginal,
       [switch]$AlabasLamp,[switch]$AlabasLampOriginal,
       [switch]$AlabasUpgrades,[switch]$AlabasUpgradesOriginal,
+      [switch]$GriftahExchanges,[switch]$GriftahExchangesOriginal,
       [switch]$CoinsOfAir,[switch]$QuestCurrencyChange,
       [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$PrimalLeystoneOutcropping,[switch]$LeystoneBasilisks,[switch]$RegionalLeystoneBasilisks,[switch]$StormheimBasiliskBoundary,[switch]$LeywormsWorldQuest,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
@@ -357,6 +358,8 @@ if($AlabasLamp -or $AlabasLampOriginal){++$scopedProbes}
 if($AlabasLamp -and $AlabasLampOriginal){throw 'Select either repaired or original AlAbas data'}
 if($AlabasUpgrades -or $AlabasUpgradesOriginal){++$scopedProbes}
 if($AlabasUpgrades -and $AlabasUpgradesOriginal){throw 'Select either repaired or original AlAbas upgrade offers'}
+if($GriftahExchanges -or $GriftahExchangesOriginal){++$scopedProbes}
+if($GriftahExchanges -and $GriftahExchangesOriginal){throw 'Select either repaired or original Griftah exchange offers'}
 if($CoinsOfAir){++$scopedProbes}
 if($QuestCurrencyChange){++$scopedProbes}
 if($LegionSkinningWorldQuests){++$scopedProbes}
@@ -1628,7 +1631,7 @@ if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343) ORDER BY ID"')
 }
-if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish -or $WispStory -or $TaladorObservicopter -or $TaladorObservicopterOriginal -or $FrostfireOutriders -or $FrostfireOutridersOriginal -or $WalkingInShadows -or $WalkingInShadowsOriginal -or $VendorQuestConditions -or $GriftahLamp -or $GriftahLampOriginal -or $DarkMemento -or $DarkMementoOriginal -or $AlabasLamp -or $AlabasLampOriginal -or $AlabasUpgrades -or $AlabasUpgradesOriginal -or $CoinsOfAir -or $QuestCurrencyChange){
+if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish -or $WispStory -or $TaladorObservicopter -or $TaladorObservicopterOriginal -or $FrostfireOutriders -or $FrostfireOutridersOriginal -or $WalkingInShadows -or $WalkingInShadowsOriginal -or $VendorQuestConditions -or $GriftahLamp -or $GriftahLampOriginal -or $DarkMemento -or $DarkMementoOriginal -or $AlabasLamp -or $AlabasLampOriginal -or $AlabasUpgrades -or $AlabasUpgradesOriginal -or $CoinsOfAir -or $QuestCurrencyChange -or $GriftahExchanges -or $GriftahExchangesOriginal){
  if($FelwortMastery){
   $probeSource = "$PSScriptRoot/FelwortMasteryNative.cpp"
   [IO.File]::WriteAllText("$out/FelwortMastery.inc",$query+' " WHERE ID=40042"')
@@ -1672,6 +1675,10 @@ if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $Highmou
  }elseif($QuestCurrencyChange){
   $probeSource = "$PSScriptRoot/QuestCurrencyChangeNative.cpp"
   [IO.File]::WriteAllText("$out/QuestCurrencyChange.inc",$query+' " WHERE ID IN(33098,36614) ORDER BY ID"')
+ }elseif($GriftahExchanges -or $GriftahExchangesOriginal){
+  $probeSource = "$PSScriptRoot/GriftahExchangeNative.cpp"
+  [IO.File]::WriteAllText("$out/GriftahExchanges.inc",$query+' " WHERE ID IN(47594,47595,47605) ORDER BY ID"')
+  [IO.File]::WriteAllText("$out/GriftahLamp.inc",$query+' " WHERE ID IN(47591,47592) ORDER BY ID"')
  }else{
   $probeSource = "$PSScriptRoot/FrostfireOutridersNative.cpp"
   [IO.File]::WriteAllText("$out/FrostfireOutriders.inc",$query+' " WHERE ID IN(33125,33132,33148,33264,33943) ORDER BY ID"')
@@ -3053,6 +3060,10 @@ if($AlabasUpgrades -or $AlabasUpgradesOriginal){$config+="`r`nAlabasLamp.TestUpg
 if($AlabasUpgrades){
  $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_08_24_alabas_lamp_upgrades.sql").Path.Replace('\','/')
  $config+="`r`nAlabasLamp.Upgrades = `"$migration`""
+}
+if($GriftahExchanges){
+ $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_08_25_griftah_coin_exchanges.sql").Path.Replace('\','/')
+ $config+="`r`nGriftahExchanges.Migration = `"$migration`""
 }
 if($FelwortMastery){
  if($FelwortMode -eq 'OriginalData'){$config+="`r`nFelwortMastery.OriginalData = 1"}

@@ -19614,6 +19614,12 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         (!SealingFate::CanAcquire(*this) || !SatisfyQuestPreviousQuest(quest, msg)))
         return false;
 
+    if (uint32 const id = quest->GetQuestId(); id == AlabasLamp::WeeklyExchange || id == AlabasLamp::AdditionalExchange)
+        if (getClass() != CLASS_ROGUE || getLevel() < 100 || GetMapId() != AlabasLamp::MapId ||
+            GetAreaId() != AlabasLamp::HallOfShadows || !GetQuestRewardStatus(AlabasLamp::CoinIntroduction) ||
+            (id == AlabasLamp::AdditionalExchange && !IsQuestWeekRewarded(AlabasLamp::WeeklyExchange)))
+            return false;
+
     if (auto const* site = TanaanPlanningMap::ForOil(quest->GetQuestId()))
         if (site->Oil[TanaanPlanningMap::Faction(*this)] != quest->GetQuestId() ||
             GetQuestObjectiveData(quest->GetQuestId(), TanaanPlanningMap::OilCredit) != 1)
@@ -20146,7 +20152,10 @@ int32 Player::GetQuestMoneyReward(Quest const* quest) const
     if (quest->RewardMoney < 0)
         return quest->RewardMoney;
 
-    return quest->MoneyValue(getLevel()) * (GetMap()->IsDungeon() && sWorld->getBoolConfig(CONFIG_DROP_DUNGEON_ONLY_X1)  ? 1.0f : sWorld->getRate(RATE_DROP_MONEY));
+    uint32 const id = quest->GetQuestId();
+    uint32 const copper = id == AlabasLamp::WeeklyExchange || id == AlabasLamp::AdditionalExchange ?
+        uint32(quest->RewardMoney) : quest->MoneyValue(getLevel());
+    return copper * (GetMap()->IsDungeon() && sWorld->getBoolConfig(CONFIG_DROP_DUNGEON_ONLY_X1) ? 1.0f : sWorld->getRate(RATE_DROP_MONEY));
 }
 
 uint32 Player::GetQuestXPReward(Quest const* quest)
