@@ -5,11 +5,20 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
 
 from audit_level_quests import (
-    classify_instance_rewards, classify_retired_route, lfg_reward_sources, pvp_reward_sources, scenario_reward_sources,
+    LEGACY_ZERO_OBJECTIVES, classify_instance_rewards, classify_retired_route, lfg_reward_sources, pvp_reward_sources,
+    scenario_reward_sources,
 )
 
 
 class InstanceRewardAuditTest(unittest.TestCase):
+    def test_legacy_zero_objectives_require_exact_quest_row_type_actor_and_amount(self):
+        for key, source in (((40373, 286169, 0, 100166, 0), 39687), ((42449, 284257, 1, 137621, 0), 42448)):
+            self.assertEqual(LEGACY_ZERO_OBJECTIVES.get(key), source)
+            for index in range(len(key)):
+                changed = list(key)
+                changed[index] += 1
+                self.assertNotIn(tuple(changed), LEGACY_ZERO_OBJECTIVES)
+
     def test_only_effective_scenario_reward_steps_are_sources(self):
         steps = {
             1: [50, 20, 0, 0, 101],

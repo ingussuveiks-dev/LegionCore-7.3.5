@@ -40,6 +40,12 @@ GARRISON_MAP_FAMILIES = {1152: 1152, 1153: 1152, 1330: 1152, 1158: 1158, 1159: 1
 # The surviving authoring record points at the released quest, but the item was
 # never obtainable. Require the actual released start before resolving the lead.
 RETIRED_ITEM_STARTERS = {(33544, 111478): 84176}
+# These zero-amount rows survive the Legion quest splits documented in the
+# 90–100 audit. Match the exact objective so a changed requirement is visible.
+LEGACY_ZERO_OBJECTIVES = {
+    (40373, 286169, 0, 100166, 0): 39687,
+    (42449, 284257, 1, 137621, 0): 42448,
+}
 # Confirmed retired and superseded routes, matched by quest ID and category.
 RETIRED_QUESTS = (
     ("quest_info", 85, "Pandaria Challenge Mode season", {31519, 31520, 31522, 31523, 31524, 31525,
@@ -995,6 +1001,10 @@ class Audit:
             detail = {"id": oid, "type": OBJECTIVES[kind] if 0 <= kind < len(OBJECTIVES) else kind,
                       "entry": entry, "amount": amount, "slot": storage, "flags": opt_flags,
                       "description": objective["Description"], "optional": bool(opt_flags & 4)}
+            if source_quest := LEGACY_ZERO_OBJECTIVES.get((quest, oid, kind, entry, amount)):
+                detail["legacy_objective_from_quest"] = source_quest
+                objectives.append(detail)
+                continue
             if amount == 0 and kind in (0, 1, 2, 3) and not detail["optional"]:
                 findings.add("required_objective_zero_amount")
             if storage >= 0 and kind not in (10, 14):
