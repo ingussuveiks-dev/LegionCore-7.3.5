@@ -17,6 +17,7 @@
  */
 
 #include "Player.h"
+#include "AlabasCoins.h"
 #include "AlabasLamp.h"
 #include "KrolmirStory.h"
 #include "BlazeOfGlory.h"
@@ -35116,6 +35117,37 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
         if (loot->personal)
             SendDisplayToast(item->item.CurrencyID, ToastType::CURRENCY, false/*loot->bonusLoot*/, item->count, DisplayToastMethod::DISPLAY_TOAST_ENTRY_LOOT_PERSONAL_1);
 
+        return;
+    }
+
+    if (auto const* reward = loot->loot_type == LOOT_PICKPOCKETING ? AlabasCoins::FindReward(item->item.ItemID) : nullptr)
+    {
+        auto* victim = GetMap()->GetCreature(loot->objGuid);
+        if (item->is_looted || loot->GetLootOwner() != this || !victim || !victim->IsAlive() || IsFriendlyTo(victim) ||
+            !IsWithinDistInMap(victim, LOOT_DISTANCE) || AlabasCoins::LampTier(*this) < reward->RequiredTier ||
+            !sCurrencyTypesStore.LookupEntry(AlabasCoins::Currency))
+        {
+            SendEquipError(EQUIP_ERR_LOOT_GONE);
+            return;
+        }
+
+        if (qitem)
+            qitem->is_looted = true;
+        if (ffaitem)
+            ffaitem->is_looted = true;
+        if (conditem)
+            conditem->is_looted = true;
+        item->is_looted = true;
+        --loot->unlootedCount;
+        SendNotifyLootItemRemoved(lootSlot, loot);
+
+        auto const previous = GetCurrency(AlabasCoins::Currency);
+        ModifyCurrency(AlabasCoins::Currency, int32(item->count * reward->Coins), true);
+        auto const gained = GetCurrency(AlabasCoins::Currency) - previous;
+        if (gained)
+            SendDisplayToast(AlabasCoins::Currency, ToastType::CURRENCY, false, gained, DisplayToastMethod::DISPLAY_TOAST_ENTRY_LOOT_PERSONAL_1);
+        if (reward->QuestSpell && GetQuestStatus(AlabasCoins::TreasureQuest) == QUEST_STATUS_INCOMPLETE)
+            CastSpell(this, reward->QuestSpell, true);
         return;
     }
 

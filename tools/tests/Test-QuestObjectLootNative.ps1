@@ -125,6 +125,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$GriftahLamp,[switch]$GriftahLampOriginal,
       [switch]$DarkMemento,[switch]$DarkMementoOriginal,
       [switch]$AlabasLamp,[switch]$AlabasLampOriginal,
+      [switch]$CoinsOfAir,
       [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$PrimalLeystoneOutcropping,[switch]$LeystoneBasilisks,[switch]$RegionalLeystoneBasilisks,[switch]$StormheimBasiliskBoundary,[switch]$LeywormsWorldQuest,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
@@ -353,6 +354,7 @@ if($DarkMemento -or $DarkMementoOriginal){++$scopedProbes}
 if($DarkMemento -and $DarkMementoOriginal){throw 'Select either repaired or original Dark Memento data'}
 if($AlabasLamp -or $AlabasLampOriginal){++$scopedProbes}
 if($AlabasLamp -and $AlabasLampOriginal){throw 'Select either repaired or original AlAbas data'}
+if($CoinsOfAir){++$scopedProbes}
 if($LegionSkinningWorldQuests){++$scopedProbes}
 if($LegionMiningWorldQuests){++$scopedProbes}
 if($LeystoneBasilisks){++$scopedProbes}
@@ -1622,7 +1624,7 @@ if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343) ORDER BY ID"')
 }
-if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish -or $WispStory -or $TaladorObservicopter -or $TaladorObservicopterOriginal -or $FrostfireOutriders -or $FrostfireOutridersOriginal -or $WalkingInShadows -or $WalkingInShadowsOriginal -or $VendorQuestConditions -or $GriftahLamp -or $GriftahLampOriginal -or $DarkMemento -or $DarkMementoOriginal -or $AlabasLamp -or $AlabasLampOriginal){
+if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish -or $WispStory -or $TaladorObservicopter -or $TaladorObservicopterOriginal -or $FrostfireOutriders -or $FrostfireOutridersOriginal -or $WalkingInShadows -or $WalkingInShadowsOriginal -or $VendorQuestConditions -or $GriftahLamp -or $GriftahLampOriginal -or $DarkMemento -or $DarkMementoOriginal -or $AlabasLamp -or $AlabasLampOriginal -or $CoinsOfAir){
  if($FelwortMastery){
   $probeSource = "$PSScriptRoot/FelwortMasteryNative.cpp"
   [IO.File]::WriteAllText("$out/FelwortMastery.inc",$query+' " WHERE ID=40042"')
@@ -1659,6 +1661,9 @@ if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $Highmou
   $probeSource = "$PSScriptRoot/AlabasLampNative.cpp"
   [IO.File]::WriteAllText("$out/AlabasLamp.inc",$query+' " WHERE ID IN(47591,47592,47603,47604,47605) ORDER BY ID"')
   [IO.File]::WriteAllText("$out/GriftahLamp.inc",$query+' " WHERE ID IN(47591,47592) ORDER BY ID"')
+ }elseif($CoinsOfAir){
+  $probeSource = "$PSScriptRoot/CoinsOfAirNative.cpp"
+  [IO.File]::WriteAllText("$out/CoinsOfAir.inc",$query+' " WHERE ID IN(47605,47606,47607) ORDER BY ID"')
  }else{
   $probeSource = "$PSScriptRoot/FrostfireOutridersNative.cpp"
   [IO.File]::WriteAllText("$out/FrostfireOutriders.inc",$query+' " WHERE ID IN(33125,33132,33148,33264,33943) ORDER BY ID"')

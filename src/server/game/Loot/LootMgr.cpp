@@ -18,6 +18,7 @@
 
 #include "BattlegroundMgr.h"
 #include "LootMgr.h"
+#include "AlabasCoins.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "World.h"
@@ -878,6 +879,9 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
         else
             tab->Process(*this, store.IsRatesAllowed());          // Processing is done there, callback via Loot::AddItem()
     }
+
+    if (&store == &LootTemplates_Pickpocketing)
+        AlabasCoins::FilterPocketLoot(*this, *lootOwner);
 
     if (!isBoss && !strcmp(store.GetName(), "creature_loot_template"))
     {
