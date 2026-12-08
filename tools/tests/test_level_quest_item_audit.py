@@ -34,6 +34,23 @@ class QuestItemAuditTest(unittest.TestCase):
         self.assertTrue(result["on_obtain"][0]["spell_present"])
         self.assertEqual(findings, {"item_use_spell_missing", "item_use_target_gate_requires_manual_review"})
 
+    def test_retired_goren_starter_requires_the_placed_released_questgiver(self):
+        self.audit.items[111478] = {"entry": 111478}
+        self.audit.item_basics[111478] = 12
+        self.audit.item_effects = {}
+        self.audit.quests = {33544: {}}
+        self.audit.relations = {33544: [{"kind": "npc_start", "id": "84176"}]}
+        self.audit.actor = lambda kind, entry: {"spawn_count": 1, "npc_flags": 2}
+        findings = set()
+        item = self.audit.item(111478, 33544, "starter", 1, findings)
+        self.assertEqual(item["retired_starter_with_released_npc"], 84176)
+        self.assertFalse(findings)
+
+        self.audit.actor = lambda kind, entry: {"spawn_count": 0, "npc_flags": 2}
+        item = self.audit.item(111478, 33544, "starter", 1, findings)
+        self.assertNotIn("retired_starter_with_released_npc", item)
+        self.assertEqual(findings, {"item_acquisition_untraced"})
+
 
 if __name__ == "__main__":
     unittest.main()

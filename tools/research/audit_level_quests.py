@@ -36,6 +36,9 @@ TEEMING_CRITERIA_TREES = {47415, 50599, 51246, 51710, 51880, 52278, 52327, 52427
                          57810, 57866, 58715, 60933}
 UNAVAILABLE_LFG_DUNGEONS = {540, 541, 645, 697, 699}
 PVP_MATCH_REWARD_TYPES = range(9)
+# The surviving authoring record points at the released quest, but the item was
+# never obtainable. Require the actual released start before resolving the lead.
+RETIRED_ITEM_STARTERS = {(33544, 111478): 84176}
 # Confirmed retired and superseded routes, matched by quest ID and category.
 RETIRED_QUESTS = (
     ("quest_info", 85, "Pandaria Challenge Mode season", {31519, 31520, 31522, 31523, 31524, 31525,
@@ -762,7 +765,14 @@ class Audit:
             findings.add("item_template_missing")
         if role in ("objective", "starter") and not any((routes, vendors, info["reward_quests"],
                 info["create_item_effects"], info["smart_add_item"], entry == number(self.quests[quest], "StartItem"))):
-            findings.add("item_acquisition_untraced")
+            receiver = RETIRED_ITEM_STARTERS.get((quest, entry)) if role == "starter" else None
+            if receiver and any(row["kind"] == "npc_start" and number(row, "id") == receiver
+                                for row in self.relations.get(quest, [])):
+                actor = self.actor("npc", receiver)
+                if actor.get("spawn_count") and actor.get("npc_flags", 0) & 2:
+                    info["retired_starter_with_released_npc"] = receiver
+            if "retired_starter_with_released_npc" not in info:
+                findings.add("item_acquisition_untraced")
         if role == "objective" and routes and not any(
             (kind not in ("object", "creature", "pickpocket", "skinning") or
              any(self.spawns["go" if kind == "object" else "npc"].get(a) or
