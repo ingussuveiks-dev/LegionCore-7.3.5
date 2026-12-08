@@ -294,6 +294,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            // A Stolen Heart credits the completed escape movement instead of death.
+            if (GarrisonBurningBlade::GetAzukaQuest(*creature))
+                return;
             uint32 const garrisonBattle = GarrisonBurningBlade::GetGuardQuest(*creature);
             if (garrisonBattle && (!GarrisonBurningBlade::OwnsGarrison(*player) || player != _killer ||
                 player->GetMap() != creature->GetMap() || player->GetQuestStatus(garrisonBattle) != QUEST_STATUS_INCOMPLETE))

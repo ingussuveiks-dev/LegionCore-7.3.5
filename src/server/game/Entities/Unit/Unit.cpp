@@ -15156,7 +15156,7 @@ bool MatchesArboretumChallenger(Unit const& trainer, Unit const& participant)
 bool CanTargetGarrisonBattleParticipant(Unit const& attacker, Unit const& target)
 {
     auto const* guard = attacker.ToCreature();
-    if (!guard || !GarrisonBurningBlade::GetGuardQuest(*guard))
+    if (!guard || (!GarrisonBurningBlade::GetGuardQuest(*guard) && !GarrisonBurningBlade::GetAzukaQuest(*guard)))
         return true;
     auto const* player = target.GetCharmerOrOwnerPlayerOrPlayerItself();
     return player && player->GetMap() == guard->GetMap() && GarrisonBurningBlade::OwnsGarrison(*player);

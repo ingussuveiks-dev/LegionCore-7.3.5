@@ -8,6 +8,8 @@ namespace GarrisonBurningBlade
 {
 inline constexpr uint32 LunarfallSmoke = 36161;
 inline constexpr uint32 FrostwallSmoke = 36242;
+inline constexpr uint32 LunarfallHeart = 36162;
+inline constexpr uint32 FrostwallHeart = 36248;
 
 inline uint32 GetBattleQuest(uint32 map)
 {
@@ -49,6 +51,15 @@ inline uint32 GetGuardQuest(Creature const& guard)
         default:
             return 0;
     }
+}
+
+inline uint32 GetAzukaQuest(Creature const& azuka)
+{
+    if (azuka.GetEntry() == 84356 && GetBattleQuest(azuka.GetMapId()) == LunarfallSmoke)
+        return LunarfallHeart;
+    if (azuka.GetEntry() == 84757 && GetBattleQuest(azuka.GetMapId()) == FrostwallSmoke)
+        return FrostwallHeart;
+    return 0;
 }
 }
 

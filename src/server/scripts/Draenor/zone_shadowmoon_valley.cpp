@@ -1083,7 +1083,8 @@ struct npc_lunarfall_smoke_thorn : ScriptedAI
         if (!player || !OwnsGarrison(*player) || GetBattleQuest(player->GetMapId()) != LunarfallSmoke)
             return false;
         if (me->GetEntry() == ThornAfterSmoke)
-            return HasSmokeHandoff(*player);
+            return HasSmokeHandoff(*player) && player->GetQuestStatus(LunarfallHeart) != QUEST_STATUS_COMPLETE &&
+                !player->GetQuestRewardStatus(LunarfallHeart);
         return !HasSmokeHandoff(*player) && (player->GetQuestRewardStatus(RoseCampaignQuest) ||
             player->GetQuestStatus(LunarfallSmoke) == QUEST_STATUS_INCOMPLETE);
     }
@@ -1204,6 +1205,215 @@ void AddSC_garrison_where_there_is_smoke()
     RegisterCreatureAI(npc_garrison_burning_blade_guard);
 }
 
+namespace
+{
+using namespace GarrisonBurningBlade;
+constexpr uint32 BurningBladeRylakDisplay = 53152;
+constexpr uint32 HeartOfGorgorek = 88646;
+constexpr uint32 AzukaTakeoff = 1;
+
+struct npc_lunarfall_azuka_receiver : ScriptedAI
+{
+    explicit npc_lunarfall_azuka_receiver(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        return player && OwnsGarrison(*player) && (player->GetQuestStatus(LunarfallHeart) == QUEST_STATUS_COMPLETE ||
+            player->GetQuestRewardStatus(LunarfallHeart));
+    }
+};
+
+struct npc_garrison_azuka_escape : ScriptedAI
+{
+    explicit npc_garrison_azuka_escape(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        RemoveHeart();
+        _owner.Clear();
+        _receipt.reset();
+        _escaping = false;
+        _escapeTimeout = 0;
+        _attackTimer = 4000;
+        _attackIndex = 0;
+        me->Dismount();
+        me->SetCanFly(false);
+        me->SetDisableGravity(false);
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+        me->SetReactState(REACT_PASSIVE);
+        SetCanSeeEvenInPassiveMode(true);
+    }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        uint32 const quest = GetAzukaQuest(*me);
+        return quest && player && OwnsGarrison(*player) && player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE;
+    }
+
+    bool CanAIAttack(Unit const* attacker) const override
+    {
+        auto const* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        return !_escaping && player && player->IsAlive() && !player->IsSpectator() && player->GetMap() == me->GetMap() &&
+            CanBeVisibleFor(player);
+    }
+
+    void MoveInLineOfSight(Unit* viewer) override
+    {
+        if (viewer && !me->getVictim() && CanAIAttack(viewer) && me->IsWithinDistInMap(viewer, 15.f) &&
+            me->IsWithinLOSInMap(viewer))
+            AttackStart(viewer);
+    }
+
+    void AttackStart(Unit* target) override
+    {
+        if (!CanAIAttack(target))
+            return;
+        auto* player = target->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (!_heart)
+        {
+            Position pos = me->GetHomePosition();
+            me->MovePositionToFirstCollision(pos, 4.f, 3.14159f);
+            if (auto* heart = me->SummonCreature(HeartOfGorgorek, pos, TEMPSUMMON_MANUAL_DESPAWN, 0, 0, player->GetGUID()))
+            {
+                player->BindQuestObject(GetAzukaQuest(*me), heart);
+                heart->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+                _heart = heart->GetGUID();
+            }
+        }
+        ScriptedAI::AttackStart(target);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType) override
+    {
+        if (!CanAIAttack(attacker))
+            damage = 0;
+    }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType) override
+    {
+        if (!CanAIAttack(attacker))
+        {
+            damage = 0;
+            return;
+        }
+
+        uint64 const healthFloor = std::max<uint64>(1, me->CountPctFromMaxHealth(70));
+        uint64 const untilRetreat = me->GetHealth() > healthFloor ? me->GetHealth() - healthFloor : 0;
+        if (!damage || damage < untilRetreat)
+            return;
+
+        auto* player = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+        _receipt = player->GetQuestCancellationReceipt(GetAzukaQuest(*me));
+        if (!_receipt)
+        {
+            damage = 0;
+            return;
+        }
+        damage = uint32(untilRetreat);
+        _owner = player->GetGUID();
+        _escaping = true;
+        _escapeTimeout = 12000;
+        auto receipt = _receipt;
+        me->AddDelayedEvent(1, [this, receipt]
+        {
+            if (!_escaping || receipt != _receipt || receipt->load(std::memory_order_acquire))
+                return;
+            me->CombatStop(true);
+            me->SetReactState(REACT_PASSIVE);
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+            me->Mount(BurningBladeRylakDisplay);
+            me->SetCanFly(true);
+            me->SetDisableGravity(true);
+            me->GetMotionMaster()->MovePoint(AzukaTakeoff, _escapeEnd, false);
+        });
+        _escapeEnd = me->GetPosition();
+        _escapeEnd.RelocateOffset(Position(18.f, 0.f, 25.f));
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE || id != AzukaTakeoff || !_escaping || !me->IsMounted() || !_receipt ||
+            _receipt->load(std::memory_order_acquire) || me->GetExactDist(&_escapeEnd) > 1.f)
+            return;
+
+        uint32 const quest = GetAzukaQuest(*me);
+        auto* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!owner || !OwnsGarrison(*owner) || !owner->IsAlive() || owner->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE ||
+            owner->GetQuestCancellationReceipt(quest) != _receipt || !me->IsWithinDistInMap(owner, 70.f))
+            return;
+
+        owner->KilledMonsterCredit(me->GetEntry(), me->GetGUID());
+        RemoveHeart();
+        me->DespawnOrUnsummon(2000);
+    }
+
+    void JustDied(Unit*) override { RemoveHeart(); }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_escaping)
+        {
+            if (_escapeTimeout <= diff || !_receipt || _receipt->load(std::memory_order_acquire))
+            {
+                Reset();
+                me->SetFullHealth();
+                me->GetMotionMaster()->MoveTargetedHome();
+            }
+            else
+                _escapeTimeout -= diff;
+            return;
+        }
+
+        if (!UpdateVictim())
+            return;
+        if (!CanAIAttack(me->getVictim()))
+        {
+            EnterEvadeMode();
+            return;
+        }
+        if (_attackTimer <= diff && !me->HasUnitState(UNIT_STATE_CASTING))
+        {
+            constexpr std::array<uint32, 3> attacks{166722, 162078, 174509};
+            if (_attackIndex == 2)
+                DoCastVictim(attacks[_attackIndex]);
+            else
+                DoCastSelf(attacks[_attackIndex]);
+            _attackIndex = (_attackIndex + 1) % attacks.size();
+            _attackTimer = 4500;
+        }
+        else if (_attackTimer > diff)
+            _attackTimer -= diff;
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    void RemoveHeart()
+    {
+        if (_heart)
+            if (auto* heart = ObjectAccessor::GetCreature(*me, _heart))
+                heart->DespawnOrUnsummon();
+        _heart.Clear();
+    }
+
+    ObjectGuid _owner;
+    ObjectGuid _heart;
+    bool _escaping = false;
+    uint32 _escapeTimeout = 0;
+    uint32 _attackTimer = 4000;
+    std::size_t _attackIndex = 0;
+    Position _escapeEnd;
+    std::shared_ptr<QuestCancellationReceipt const> _receipt;
+};
+}
+
+void AddSC_garrison_stolen_heart()
+{
+    RegisterCreatureAI(npc_lunarfall_azuka_receiver);
+    RegisterCreatureAI(npc_garrison_azuka_escape);
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -1221,4 +1431,5 @@ void AddSC_wod_shadowmoon_valley()
     RegisterAreaTriggerAI(at_gulvar_shadow_repulsor);
     AddSC_lunarfall_rose();
     AddSC_garrison_where_there_is_smoke();
+    AddSC_garrison_stolen_heart();
 }

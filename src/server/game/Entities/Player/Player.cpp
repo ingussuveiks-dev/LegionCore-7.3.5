@@ -3389,7 +3389,7 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     if (GetMap()->IsGarrison() && creature->GetEntry() == 84270 && !canSeeOrDetect(creature))
         return nullptr;
 
-    if (GetMap()->IsGarrison() && (creature->GetEntry() == 84684 || creature->GetEntry() == 84511) &&
+    if (GetMap()->IsGarrison() && (creature->GetEntry() == 84684 || creature->GetEntry() == 84511 || creature->GetEntry() == 84268) &&
         (!canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
         return nullptr;
 
