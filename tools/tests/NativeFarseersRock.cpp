@@ -27,7 +27,7 @@ void LoadArrival()
 #include "NativeFarseersRock.inc"
         , 5);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=347897 OR guid BETWEEN 25393997 AND 25394002 OR (id=72297 AND map=1116 AND areaId=6784)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=347897 OR guid BETWEEN 25393997 AND 25394004 OR (id=72297 AND map=1116 AND areaId=6784)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32979,32980,32983,32984,33444)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32979,32980,32983,32984,33444)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=74689 OR (Entry=72297 AND Item=102091)");
@@ -47,7 +47,7 @@ void LoadArrival()
     sSpellMgr->LoadSpellPrcoCheck();
     sSpellMgr->LoadSpellScene();
     sObjectMgr->LoadNPCSpellClickSpells();
-    if (std::getenv("FARSEERS_GIANTS_FIXED"))
+    if (std::getenv("FARSEERS_GIANTS_FIXED") || std::getenv("FARSEERS_ASCENT_BASELINE") || std::getenv("FARSEERS_ASCENT_FIXED"))
         sConditionMgr->LoadConditions();
     (LootTemplates_Creature.*Access(LoadLootTableTag{}))();
     if (!std::getenv("FARSEERS_ROCK_BASELINE"))
@@ -344,6 +344,86 @@ void CheckGiants(LootPlayer& player, Creature& rockDraka, Creature& rockFarseer)
     std::cout << "PASS both native rescue clicks, scene replay guards, the original turn-in and both ascent prerequisites\n";
 }
 
+void CheckAscent(LootPlayer& player)
+{
+    constexpr uint32 QuestId = 32984, Exurotus = 72377, DrekCompanion = 74426, DrakaCompanion = 72502;
+    constexpr uint64 AscentFarseerSpawn = 25394000, AnvilFarseerSpawn = 25394003, ExurotusSpawn = 25394004;
+    auto& map = *player.GetMap();
+    auto& base = *Spawn(map, DrekThar, AscentFarseerSpawn);
+    auto findFollowers = [&](uint32 entry)
+    {
+        std::vector<Creature*> followers;
+        for (auto const& guid : *player.GetSummonList(entry))
+            if (auto* creature = map.GetCreature(guid); creature && creature->IsAlive() && !creature->IsDespawn())
+                followers.push_back(creature);
+        return followers;
+    };
+    player.CombatStop(true);
+    Move(player, base.GetPosition());
+    Accept(player, base, QuestId);
+    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE, "Drek'Thar did not admit the Ascent after both prerequisites");
+    base.AI()->MoveInLineOfSight_Safe(&player);
+    if (std::getenv("FARSEERS_ASCENT_BASELINE"))
+    {
+        Require(findFollowers(DrekCompanion).empty() && findFollowers(DrakaCompanion).empty() &&
+            !sObjectMgr->GetCreatureData(ExurotusSpawn) && !sObjectMgr->GetCreatureData(AnvilFarseerSpawn),
+            "The original database already had the Ascent escort and destination");
+        std::cout << "EXPECTED COUNTERFACTUAL: the Ascent opens but has no followers or destination actors\n";
+        return;
+    }
+
+    auto& spirit = *Spawn(map, Exurotus, ExurotusSpawn);
+    auto& farseer = *Spawn(map, 74330, AnvilFarseerSpawn);
+    base.AI()->MoveInLineOfSight_Safe(&player);
+    auto drek = findFollowers(DrekCompanion);
+    auto draka = findFollowers(DrakaCompanion);
+    Require(drek.size() == 1 && draka.size() == 1, "The original follower forms were not summoned exactly once");
+    Require(drek.front()->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE &&
+        draka.front()->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE,
+        "The original forms must enter follow motion");
+    LootPlayer observer(KeepSession(map, "Ascent observer"), map, 329794, base.GetPosition());
+    PrepareVisitor(observer, RACE_ORC);
+    observer.SetLevel(100);
+    Require(!observer.canSeeOrDetect(drek.front()) && !observer.canSeeOrDetect(draka.front()),
+        "Followers leaked into a different player's visit");
+    observer.GetSession()->SetPlayer(nullptr);
+
+    auto atAnvil = [&](Creature& creature)
+    {
+        auto const& position = spirit.GetPosition();
+        map.CreatureRelocation(&creature, position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(),
+            position.GetOrientation());
+        map.MoveAllCreaturesInMoveList();
+    };
+    Move(player, spirit.GetPosition());
+    spirit.AI()->MoveInLineOfSight_Safe(&player);
+    Require(!player.GetQuestObjectiveData(QuestId, Exurotus) && !player.canSeeOrDetect(&farseer),
+        "Reaching the Anvil alone completed the escort");
+    atAnvil(*drek.front());
+    draka.front()->DespawnOrUnsummon();
+    spirit.AI()->MoveInLineOfSight_Safe(&player);
+    Require(!player.GetQuestObjectiveData(QuestId, Exurotus), "The Ascent completed without the other follower");
+    Move(player, base.GetPosition());
+    base.AI()->MoveInLineOfSight_Safe(&player);
+    drek = findFollowers(DrekCompanion);
+    draka = findFollowers(DrakaCompanion);
+    Require(drek.size() == 1 && draka.size() == 1 && drek.front()->GetExactDist(&player) < 10.f &&
+        draka.front()->GetExactDist(&player) < 10.f, "The base did not recover missing or genuinely distant followers");
+    Move(player, spirit.GetPosition());
+    atAnvil(*drek.front());
+    atAnvil(*draka.front());
+    spirit.AI()->MoveInLineOfSight_Safe(&player);
+    spirit.AI()->MoveInLineOfSight_Safe(&player);
+    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE && player.GetQuestObjectiveData(QuestId, Exurotus) == 1 &&
+        findFollowers(DrekCompanion).empty() && findFollowers(DrakaCompanion).empty(),
+        "Arrival with both original followers did not issue exactly one credit and retire the escort");
+    Move(player, farseer.GetPosition());
+    Require(player.canSeeOrDetect(&farseer), "The original receiver is hidden after escort completion");
+    Reward(player, farseer, QuestId);
+    Require(player.GetQuestRewardStatus(QuestId), "The original First Anvil Farseer did not accept the completed escort");
+    std::cout << "PASS the real private followers, regrouping after separation, guarded arrival and native First Anvil turn-in\n";
+}
+
 void CheckArrival()
 {
     LoadArrival();
@@ -419,8 +499,11 @@ void CheckArrival()
         CheckRitual(horde, draka, drekThar);
     if (std::getenv("FARSEERS_MOTES_BASELINE") || std::getenv("FARSEERS_MOTES_FIXED"))
         CheckEatercology(horde, draka);
-    if (std::getenv("FARSEERS_GIANTS_BASELINE") || std::getenv("FARSEERS_GIANTS_FIXED"))
+    if (std::getenv("FARSEERS_GIANTS_BASELINE") || std::getenv("FARSEERS_GIANTS_FIXED") ||
+        std::getenv("FARSEERS_ASCENT_BASELINE") || std::getenv("FARSEERS_ASCENT_FIXED"))
         CheckGiants(horde, draka, drekThar);
+    if (std::getenv("FARSEERS_ASCENT_BASELINE") || std::getenv("FARSEERS_ASCENT_FIXED"))
+        CheckAscent(horde);
     horde.GetSession()->SetPlayer(nullptr);
     std::cout << "PASS Thrall offers the quest, Draka credits the visit once after reaccepting, and the ritual opens with no free credit\n";
 }

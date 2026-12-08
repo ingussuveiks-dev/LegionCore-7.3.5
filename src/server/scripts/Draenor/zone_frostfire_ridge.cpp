@@ -943,6 +943,9 @@ constexpr uint64 FarseersRockDrakaSpawn = 25393997;
 constexpr uint64 FarseersRockDrekTharSpawn = 25393998;
 constexpr uint64 AscentOfFrostfireDrakaSpawn = 25393999;
 constexpr uint64 AscentOfFrostfireDrekTharSpawn = 25394000;
+constexpr uint64 FirstAnvilDrekTharSpawn = 25394003;
+constexpr uint32 Exurotus = 72377;
+constexpr uint64 FirstAnvilExurotusSpawn = 25394004;
 constexpr uint32 GorenShardback = 74689;
 constexpr uint32 FlamingGoren = 74352;
 constexpr uint32 FlamingGorenDeathScene = 145586;
@@ -952,6 +955,64 @@ std::array<Position, 4> const FarseerGorenSpawns{{
     {6584.f, 3986.f, 92.15f, 1.48f}, {6594.f, 3989.f, 93.8f, 2.45f},
     {6575.f, 3988.f, 92.13f, 0.79f}, {6586.f, 3978.f, 92.13f, 1.62f}
 }};
+
+struct AscentCompanion
+{
+    uint32 entry, summonSpell, properties, display;
+    float angle;
+};
+
+constexpr std::array<AscentCompanion, 2> AscentCompanions{{
+    {74426, 149823, 3457, 53609, 2.4f}, {72502, 149822, 3440, 49286, 3.9f}
+}};
+
+bool IsOnAscent(Player const& player)
+{
+    return player.GetMapId() == FrostfireRidge && player.GetTeam() == HORDE &&
+        player.GetQuestStatus(FarseersAscent) == QUEST_STATUS_INCOMPLETE;
+}
+
+Creature* FindAscentCompanion(Player& player, AscentCompanion const& companion)
+{
+    for (auto const& guid : *player.GetSummonList(companion.entry))
+        if (auto* creature = player.GetMap()->GetCreature(guid); creature && creature->IsAlive() &&
+            !creature->IsDespawn() && creature->HasQuestObjectScope() && !creature->IsQuestObjectExpired() &&
+            creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == companion.summonSpell)
+            return creature;
+    return nullptr;
+}
+
+void RegroupAtAscent(Player& player, Creature& farseer)
+{
+    if (!IsOnAscent(player) || !player.IsAlive() || !player.CanContact() || player.IsSpectator() ||
+        player.HasPendingTeleport() || player.isInCombat() || player.IsFlying() || player.GetVehicle() ||
+        !farseer.IsWithinDistInMap(&player, 12.0f) || !farseer.IsWithinLOSInMap(&player))
+        return;
+
+    for (auto const& companion : AscentCompanions)
+    {
+        if (auto* follower = FindAscentCompanion(player, companion))
+        {
+            if (follower->IsWithinDistInMap(&player, 20.0f) && follower->IsWithinLOSInMap(&player))
+                continue;
+            follower->DespawnOrUnsummon();
+        }
+
+        auto const* properties = sSummonPropertiesStore.LookupEntry(companion.properties);
+        if (!properties)
+            continue;
+        Position position = player.GetNearPosition(1.7f, companion.angle);
+        auto* follower = player.GetMap()->SummonCreature(companion.entry, position, properties, 600000,
+            &player, ObjectGuid::Empty, companion.summonSpell, 0, player.GetGUID());
+        if (!follower)
+            continue;
+        player.BindQuestObject(FarseersAscent, follower, false);
+        follower->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+        follower->SetDisplayId(companion.display);
+        follower->SetReactState(REACT_PASSIVE);
+        follower->GetMotionMaster()->MoveFollow(&player, 2.3f, companion.angle);
+    }
+}
 
 struct npc_frostfire_farseers_rock : ScriptedAI
 {
@@ -980,9 +1041,12 @@ struct npc_frostfire_farseers_rock : ScriptedAI
 
         auto const giants = player->GetQuestStatus(FarseersGiants);
         if (farseerAtAscent)
+        {
+            auto const ascent = player->GetQuestStatus(FarseersAscent);
             return player->GetQuestRewardStatus(FarseersRitual) &&
                 (giants == QUEST_STATUS_INCOMPLETE || giants == QUEST_STATUS_COMPLETE ||
-                    (giants == QUEST_STATUS_REWARDED && player->GetQuestStatus(FarseersAscent) == QUEST_STATUS_NONE));
+                    (giants == QUEST_STATUS_REWARDED && (ascent == QUEST_STATUS_NONE || ascent == QUEST_STATUS_INCOMPLETE)));
+        }
         if (IsFarseer() && giants != QUEST_STATUS_NONE)
             return false;
 
@@ -996,6 +1060,11 @@ struct npc_frostfire_farseers_rock : ScriptedAI
         auto* player = who ? who->ToPlayer() : nullptr;
         if (!player || !CanBeVisibleFor(player))
             return;
+        if (me->GetEntry() == FarseersRockDrekThar && me->GetDBTableGUIDLow() == AscentOfFrostfireDrekTharSpawn)
+        {
+            RegroupAtAscent(*player, *me);
+            return;
+        }
 
         if (IsFarseer())
         {
@@ -1375,6 +1444,52 @@ public:
         return true;
     }
 };
+
+struct npc_frostfire_first_anvil : ScriptedAI
+{
+    explicit npc_frostfire_first_anvil(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        if (!IsExurotus() && !(me->GetMapId() == FrostfireRidge && me->GetDBTableGUIDLow() == FirstAnvilDrekTharSpawn))
+            return true;
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        if (!player || player->GetTeam() != HORDE)
+            return false;
+        auto const ascent = player->GetQuestStatus(FarseersAscent);
+        return ascent == QUEST_STATUS_COMPLETE || ascent == QUEST_STATUS_REWARDED ||
+            (IsExurotus() && ascent == QUEST_STATUS_INCOMPLETE);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        auto* player = who ? who->ToPlayer() : nullptr;
+        if (!IsExurotus() || !player || !IsOnAscent(*player) || !player->IsAlive() ||
+            !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->IsFlying() || !me->IsWithinDistInMap(player, 8.0f) || !me->IsWithinLOSInMap(player))
+            return;
+
+        std::array<Creature*, AscentCompanions.size()> followers{};
+        for (size_t i = 0; i < AscentCompanions.size(); ++i)
+        {
+            followers[i] = FindAscentCompanion(*player, AscentCompanions[i]);
+            if (!followers[i] || !me->IsWithinDistInMap(followers[i], 11.0f) || !me->IsWithinLOSInMap(followers[i]))
+                return;
+        }
+
+        player->KilledMonsterCredit(Exurotus, me->GetGUID());
+        if (player->GetQuestObjectiveData(FarseersAscent, Exurotus))
+            for (auto* follower : followers)
+                follower->DespawnOrUnsummon();
+    }
+
+private:
+    bool IsExurotus() const
+    {
+        return me->GetMapId() == FrostfireRidge && me->GetEntry() == Exurotus &&
+            me->GetDBTableGUIDLow() == FirstAnvilExurotusSpawn;
+    }
+};
 }
 
 void AddSC_frostfire_farseers_rock()
@@ -1382,6 +1497,7 @@ void AddSC_frostfire_farseers_rock()
     RegisterCreatureAI(npc_frostfire_farseers_rock);
     RegisterCreatureAI(npc_frostfire_ritual_goren);
     RegisterCreatureAI(npc_frostfire_fury_child);
+    RegisterCreatureAI(npc_frostfire_first_anvil);
     new scene_frostfire_fury_rescue();
 }
 
