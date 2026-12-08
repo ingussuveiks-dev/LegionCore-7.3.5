@@ -20,8 +20,11 @@ foreach($name in @('npc_sr_spectral_windshaperAI','npc_sr_fierce_windsAI')){
 }
 [IO.File]::WriteAllText("$out/TitanstrikeStormActors.inc",$actors)
 $source=Get-Content "$repo/src/server/scripts/Scenario/Artifacts/Paladin/ShieldsRest/instance_shields_rest.cpp" -Raw
-$a=$source.IndexOf('uint32 hunterWindTimer');$b=$source.IndexOf("`n    };",$a)
-[IO.File]::WriteAllText("$out/TitanstrikeStormFloor.inc",$source.Substring($a,$b-$a))
+$timer=[regex]::Match($source,'uint32 hunterWindTimer[^;]+;')
+$a=$source.IndexOf('void Update(uint32 diff) override',$timer.Index)
+$b=$source.IndexOf("`n    };",$a)
+if(!$timer.Success -or $a -lt 0 -or $b -le $a){throw 'Native Hunter wind update missing'}
+[IO.File]::WriteAllText("$out/TitanstrikeStormFloor.inc",$timer.Value+"`n"+$source.Substring($a,$b-$a))
 $source=Get-Content "$repo/src/server/scripts/Scenario/UngaIngoo/unga_ingoo.cpp" -Raw
 $a=$source.IndexOf('class npc_unga_banana_ship_script');$b=$source.IndexOf('// Unga Pirates',$a)
 [IO.File]::WriteAllText("$out/TitanstrikeInvisibleFactory.inc",$source.Substring($a,$b-$a))

@@ -6,7 +6,8 @@
 #include <map>
 #include <vector>
 #include <algorithm>
-using uint8=uint8_t;using uint16=uint16_t;using uint32=uint32_t;using int32=int32_t;
+using uint8=uint8_t;using uint16=uint16_t;using uint32=uint32_t;using uint64=uint64_t;using int32=int32_t;
+constexpr float INVALID_HEIGHT = -100000.0f;
 constexpr uint32 AREATRIGGER_FIELD_SPELL_FOR_VISUALS=201,AREATRIGGER_FIELD_SPELL_XSPELL_VISUAL_ID=202;
 constexpr int REACT_DEFENSIVE=1,REACT_PASSIVE=0,POINT_MOTION_TYPE=8,UNIT_STATE_CASTING=1,SPELL_AURA_DISABLE_MOVEMENT_FORCE=1;
 constexpr uint32 IN_MILLISECONDS=1000,EVENT_1=1,EVENT_2=2;
@@ -30,7 +31,11 @@ struct Player:Unit {
 };
 struct AreaData {float windX=-.508373f,windY=-2.95661f,windZ=0,windSpeed=3;uint32 windType=0;};
 struct AreaTrigger {ObjectGuid guid{2};std::vector<ObjectGuid> affected{{1}};uint32 map=1495;
+ Position position{4840.41f,330.457f,-28.895f,4.54211f};
  Unit* caster=nullptr;uint32 visualSpell=210880,visual=49393;
+ float GetPositionX() const {return position.x;} float GetPositionY() const {return position.y;}
+ float GetPositionZ() const {return position.z;} float GetOrientation() const {return position.o;}
+ void Relocate(float x,float y,float z,float orientation){position={x,y,z,orientation};}
  Unit* GetCaster(){return caster;}void SetUInt32Value(uint32 field,uint32 value){assert(value==0);if(field==201)visualSpell=value;else{assert(field==202);visual=value;}}
  uint32 GetMapId(){return map;}uint32 GetInstanceId(){return 1;}Map* GetMap(){return &world;}bool InSamePhaseId(Player*){return true;}
  ObjectGuid GetGUID(){return guid;}AreaData GetAreaTriggerInfo(){return {};}auto* GetAffectedPlayers(){return &affected;}
@@ -46,6 +51,7 @@ struct EventMap {std::map<uint32,uint32> timers;void Reset(){timers.clear();}voi
 struct Motion {int moves=0;Position destination;void MovePoint(int,float x,float y,float z,bool){++moves;destination={x,y,z};}};
 struct Vehicle {int releases=0;void RemoveAllPassengers(){++releases;}};
 struct Creature:Unit {float x=0,y=0,z=0;bool combat=false,casting=false,alive=true,hasAura=false;uint32 dbguid=0,map=1495;int casts=0,areasRemoved=0,despawns=0;uint32 lastSpell=0;Position destination;Motion motion;Vehicle vehicle;
+ float GetHeight(float,float,float,bool,float) const {return -28.978f;}
  Creature* ToCreature()override{return this;}
  uint32 GetMapId(){return map;}
  void SetReactState(int){}float GetDistance(Position p){return std::hypot(x-p.x,y-p.y);}float GetPositionX(){return x;}float GetPositionY(){return y;}float GetPositionZ(){return z;}
@@ -71,6 +77,7 @@ struct BaseInstance {virtual void Update(uint32){}};
 struct FloorInstance:BaseInstance {Instance* instance;std::vector<ObjectGuid> trashList;uint8 windshaperDiedCount=0;
  uint32 guardAdvanceAttempts=0;
  void TryAdvanceMagnarGuards(){++guardAdvanceAttempts;}
+ void UpdateWarriorCryptWinds(){}
 #include "TitanstrikeStormFloor.inc"
 };
 int main(){
@@ -95,6 +102,26 @@ int main(){
   else assert(visualArea.visual==49393&&visualArea.visualSpell==210880);
   progress.id=1068;progress.step=1;
  }
+ progress.id=1082;
+ Creature paladinLower,paladinUpper;
+ paladinLower.dbguid=382199;
+ paladinUpper.dbguid=382200;
+ AreaTrigger paladinEntrance,paladinFarEnd;
+ paladinEntrance.caster=&paladinLower;
+ paladinFarEnd.caster=&paladinUpper;
+ at_titanstrike_spirit_winds entrance(&paladinEntrance),farEnd(&paladinFarEnd);
+ int32 duration=-1;
+ entrance.CalculateDuration(duration);
+ farEnd.CalculateDuration(duration);
+ assert(!paladinEntrance.visual&&!paladinEntrance.visualSpell);
+ assert(paladinFarEnd.visual==49393&&paladinFarEnd.position.z==-28.978f);
+ entrance.OnUnitEnter(&player);
+ assert(player.force==paladinEntrance.guid);
+ progress.step=2;
+ entrance.OnUpdate(1);
+ assert(player.force.IsEmpty());
+ progress.id=1068;
+ progress.step=1;
  player.applied=player.removed=0;
  std::list<Unit*> tracked;assert(first.CreateUnitList(tracked)&&tracked.size()==1);
  first.OnUnitEnter(&player);assert(player.force==a.guid&&player.applied==1);second.OnUnitEnter(&player);assert(player.applied==1);

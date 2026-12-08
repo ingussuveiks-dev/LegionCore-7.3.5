@@ -12,28 +12,47 @@ struct at_titanstrike_spirit_winds : AreaTriggerAI
 {
     explicit at_titanstrike_spirit_winds(AreaTrigger* trigger) : AreaTriggerAI(trigger) { }
 
+    static constexpr uint64 PaladinLower = 382199;
+    static constexpr uint64 PaladinUpper = 382200;
+    uint64 emitter = 0;
+
     bool Active() const
     {
         auto progress = at->GetMapId() == 1495 ? sScenarioMgr->GetScenario(at->GetInstanceId()) : nullptr;
-        return progress && progress->GetScenarioId() == 1068 && progress->GetCurrentStep() == 1;
+        if (!progress || progress->GetCurrentStep() != 1)
+            return false;
+
+        return progress->GetScenarioId() == 1068 ||
+            (progress->GetScenarioId() == 1082 && (emitter == PaladinLower || emitter == PaladinUpper));
     }
 
     void CalculateDuration(int32& /*duration*/) override
     {
+        auto* caster = at->GetCaster();
+        auto* helper = caster ? caster->ToCreature() : nullptr;
+        if (!helper)
+            return;
+
+        emitter = helper->GetDBTableGUIDLow();
+        if (!Active())
+            return;
+
         // Each native kit58494 is the entire corridor, not one force box.
-        // Keep the upper emitter's visual; a second copy from the lower box
-        // extends past the tornado endpoints onto the entrance stairs.
-        // This callback runs after visual selection and before AddToMap.
-        if (Active())
-            if (auto caster = at->GetCaster())
-                if (auto helper = caster->ToCreature())
-                    if (helper->GetDBTableGUIDLow() == 365439)
-                    {
-                        at->SetUInt32Value(AREATRIGGER_FIELD_SPELL_FOR_VISUALS, 0);
-                        at->SetUInt32Value(AREATRIGGER_FIELD_SPELL_XSPELL_VISUAL_ID, 0);
-                    }
-        // Retain both actual spell210880 force fields, their geometry, native
-        // duration, independent cleanup and the already-correct force vector.
+        // The extra copy extends past the tornado endpoints onto the stairs.
+        if (emitter == 365439 || emitter == PaladinLower)
+        {
+            at->SetUInt32Value(AREATRIGGER_FIELD_SPELL_FOR_VISUALS, 0);
+            at->SetUInt32Value(AREATRIGGER_FIELD_SPELL_XSPELL_VISUAL_ID, 0);
+        }
+
+        if (emitter == PaladinUpper)
+        {
+            float const x = at->GetPositionX();
+            float const y = at->GetPositionY();
+            float const floor = helper->GetHeight(x, y, at->GetPositionZ() + 2.0f, true, 6.0f);
+            if (std::isfinite(floor) && floor > INVALID_HEIGHT)
+                at->Relocate(x, y, floor, at->GetOrientation());
+        }
     }
 
     bool CreateUnitList(std::list<Unit*>& units) override
