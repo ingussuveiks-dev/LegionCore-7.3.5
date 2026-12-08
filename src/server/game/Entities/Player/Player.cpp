@@ -3380,7 +3380,7 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
 
     if (GetMapId() == AlabasLamp::MapId && creature->GetEntry() == AlabasLamp::Genie)
         if (auto* genie = creature->ToTempSummon(); !genie || genie->GetSummonerGUID() != GetGUID() ||
-            !genie->IsInPersonnalVisibilityList(GetGUID()))
+            !genie->IsInPersonnalVisibilityList(GetGUID()) || genie->IsDespawn() || GetAreaId() != AlabasLamp::HallOfShadows)
             return nullptr;
 
     if (GetMap()->IsGarrison() && DraenorInn::IsGuest(creature->GetEntry()) &&

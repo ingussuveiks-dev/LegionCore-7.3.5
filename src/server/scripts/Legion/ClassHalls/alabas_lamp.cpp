@@ -1,5 +1,4 @@
-#include <unordered_set>
-
+#include "AlabasCoins.h"
 #include "AlabasLamp.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -7,12 +6,13 @@
 #include "QuestData.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include <algorithm>
 
 namespace AlabasLamp
 {
-constexpr uint32 HallOfShadows = 8011;
 constexpr uint32 ShiningQuest = 47592, ShiningCredit = 123557, PolishedLamp = 151197;
 constexpr uint32 Introduction = 47603, LandOfMagic = 47604, CoinsOfAir = 47605;
+constexpr uint32 Loyalty = 47606, Lamp = 151131, ShiningLamp = 151143;
 constexpr uint32 PersonalSummonProperties = 161;
 constexpr float FollowDistance = 2.5f;
 
@@ -20,8 +20,7 @@ bool Eligible(Player& player)
 {
     return player.getClass() == CLASS_ROGUE && player.getLevel() >= 100 && player.IsAlive() &&
         player.IsInWorld() && player.CanContact() && !player.IsSpectator() && !player.HasPendingTeleport() &&
-        player.GetMapId() == MapId && player.GetAreaId() == HallOfShadows &&
-        !player.GetQuestRewardStatus(CoinsOfAir);
+        player.GetMapId() == MapId && player.GetAreaId() == HallOfShadows;
 }
 
 bool HasPolishedLamp(Player& player)
@@ -32,8 +31,20 @@ bool HasPolishedLamp(Player& player)
 
 bool ShouldMeetGenie(Player& player)
 {
-    return Eligible(player) && (HasPolishedLamp(player) ||
-        (player.GetQuestRewardStatus(ShiningQuest) && player.GetQuestRewardStatus(Introduction)));
+    if (!Eligible(player))
+        return false;
+    if (!player.GetQuestRewardStatus(CoinsOfAir))
+        return HasPolishedLamp(player) || (player.GetQuestRewardStatus(ShiningQuest) && player.GetQuestRewardStatus(Introduction));
+    if (player.GetQuestRewardStatus(AlabasCoins::TreasureQuest))
+        return false;
+
+    bool const shining = player.GetQuestRewardStatus(Loyalty);
+    if (!player.HasItemCount(shining ? ShiningLamp : Lamp, 1, false))
+        return false;
+
+    auto const quest = shining ? AlabasCoins::TreasureQuest : Loyalty;
+    auto const offers = sQuestDataStore->GetCreatureQuestRelationBounds(Genie);
+    return std::any_of(offers.first, offers.second, [quest](auto const& offer) { return offer.second == quest; });
 }
 
 bool OwnsGenie(Player& player, Creature& genie)
