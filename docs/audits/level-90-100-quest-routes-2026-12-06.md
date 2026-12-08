@@ -191,3 +191,5 @@ Visas 31 auditora regresijas un abi ziemas maršruta datu testi ir sekmīgi. Dar
 ## Atlase pēc Broken Precipice izvietošanas
 
 Darba MySQL tikai lasāmā atkārtotā atlasē paliek 1 477 sākšanas, 204 nodošanas un 591 mērķu ieskaites kandidāts. Tvērumā ir 5 558 kvestu ieraksti, un visu 259 atrasto skriptu nosaukumi ir sasaistītajā izpildfailā. Tie ir datu audita signāli, kuru atbilstība faktiskajiem spēles ceļiem vēl jāpārbauda. Atlases laikā neparādījās jaunas avārijas, servera kļūdas vai `DBErrors.log` ieraksti.
+
+Pēc Foxflower un Dreamleaf labojumu izvietošanas atkārtotā atlasē ir 1 477 sākšanas, 204 nodošanas un 592 ieskaites signāli. Papildu signāls ir *The Last Straw* 40023. Tur’xoran tagad izsauc kristāla C++ skripts, ko statiskais atlasītājs neatpazīst. Abām frakcijām vietējās servera pārbaudes izsekoja kvesta pabeigšanu. Datu atkārtotā nolasīšana beidzās bez jauniem diagnostikas ierakstiem. [Foxflower pārbaude](foxflower-gathering-2026-12-08.md) [Dreamleaf pārbaude](dreamleaf-finale-2026-12-08.md)

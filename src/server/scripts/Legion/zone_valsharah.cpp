@@ -1,3 +1,8 @@
+#include "GameObject.h"
+#include "GameObjectAI.h"
+#include "GossipDef.h"
+#include "Map.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 
@@ -174,8 +179,51 @@ public:
     }
 };
 
+struct go_turxoran_summoning_stone : GameObjectAI
+{
+    using GameObjectAI::GameObjectAI;
+
+    bool GossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        constexpr uint32 Quest = 40023, Turxoran = 98142, Dreamleaf = 124102, Offering = 20;
+        if (menu != 18844 || option != 1 || go->GetEntry() != 244818 ||
+            go->GetDBTableGUIDLow() != 113953 || go->GetMapId() != 1220 ||
+            !player->IsAlive() || player->GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE ||
+            !player->HasItemCount(Dreamleaf, Offering, false) || !go->isSpawned() ||
+            !player->canSeeOrDetect(go) || !player->IsWithinLOSInMap(go) ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()))
+            return false;
+
+        GossipMenu const& shown = player->PlayerTalkClass->GetGossipMenu();
+        if (shown.GetMenuId() != menu || !shown.GetItem(option))
+            return false;
+
+        player->PlayerTalkClass->ClearMenus();
+        player->PlayerTalkClass->SendCloseGossip();
+        if (Creature* existing = go->GetMap()->GetCreature(_summon))
+            if (existing->IsAlive())
+                return true;
+
+        // The encounter is shared. Let the original creature and group kill rules award credit.
+        if (go->FindNearestCreature(Turxoran, 70.0f))
+            return true;
+
+        Position const altar{3643.9f, 6099.42f, 196.98f, 1.05994f};
+        if (Creature* summon = go->SummonCreature(Turxoran, altar, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 60000))
+        {
+            _summon = summon->GetGUID();
+            player->DestroyItemCount(Dreamleaf, Offering, true);
+        }
+        return true;
+    }
+
+private:
+    ObjectGuid _summon;
+};
+
 void AddSC_valsharah()
 {
     new boss_humongris();
     new boss_shartos();
+    RegisterGameObjectAI(go_turxoran_summoning_stone);
 }
