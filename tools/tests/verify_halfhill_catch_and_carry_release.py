@@ -12,6 +12,7 @@ bind = "?BindBag@spell_halfhill_catch_grain@"
 assert symbol(script) in calls("?AddPandariaScripts@@")
 assert b"spell_halfhill_catch_grain\0" in native["binary"]
 assert symbol("?GetQuestCancellationReceipt@Player@@") in calls(bind)
+assert symbol("?GetSpellVisual@SpellInfo@@") in calls("?Validate@spell_halfhill_catch_grain@")
 
 dispatch = calls(update)
 assert symbol("?Write@PlaySpellVisual@Spells@WorldPackets@@") in dispatch

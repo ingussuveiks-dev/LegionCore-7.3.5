@@ -597,6 +597,7 @@ constexpr uint32 ReceiverSpawn = 207128;
 constexpr uint32 Wagon = 213756;
 constexpr uint32 WagonSpawn = 76180;
 constexpr uint32 SackVisual = 27768;
+constexpr uint32 SackVisualSpell = 130207;
 constexpr uint8 MaxSacks = 5;
 constexpr uint32 FlightTime = 2400;
 constexpr uint32 ThrowInterval = 1800;
@@ -642,8 +643,19 @@ class spell_halfhill_catch_grain : public AuraScript
 
     bool Validate(SpellInfo const*) override
     {
-        return ValidateSpellInfo({CatchAndCarry::CarryingGrain}) &&
-            sSpellVisualStore.LookupEntry(CatchAndCarry::SackVisual);
+        using namespace CatchAndCarry;
+        if (!ValidateSpellInfo({CarryingGrain, SackVisualSpell}))
+            return false;
+
+        // The server loads the spell's visual binding, while the client plays the missile.
+        uint32 const loadedVisual = sSpellMgr->GetSpellInfo(SackVisualSpell)->GetSpellVisual();
+        if (loadedVisual != SackVisual)
+        {
+            TC_LOG_ERROR("scripts", "Catch and Carry: spell %u has visual %u, expected %u", SackVisualSpell, loadedVisual, SackVisual);
+            return false;
+        }
+
+        return true;
     }
 
     bool Load() override { return GetUnitOwner()->IsPlayer(); }

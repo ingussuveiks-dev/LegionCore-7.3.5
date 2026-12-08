@@ -15,3 +15,13 @@ Noķertie maisi izmanto sākotnējo 146357 kaudzi ar piecu maisu robežu. Sitien
 - Arhīvā `build-extractors/bin/Release/fixed/2026-12-08-halfhill-catch-and-carry/` ir 224 faili ar pārbaudītām kontrolsummām. Manifesta SHA-256 ir `3097FC3A29A0F5049F6CC2780FE4D5C241D0F83DF9F91A2126937A28E2C5C70A`. Iztīrīti 1 275 815 955 baiti pagaidu būvēs. Iepriekšējā darbīgā izpildfaila un skriptu bibliotēkas kopija saglabāta atjaunošanai.
 
 Klienta pārbaudei paliek maisa trajektorijas attēlojums un faktiskā pārvietošanās starp rampu un vagonu. Oriģinālo piezemēšanās putekļu un zaļās vagona bultas piesaistes vēl nav identificētas.
+
+## Pilnais darba serveru starts
+
+Lietotāja startā `spell_halfhill_catch_grain` validācija meklēja maisa vizuālo efektu tabulā `SpellVisual`, kas darba būvē netiek ielādēta. Tāpēc skripts netika piesaistīts 146349. Tagad validācija izmanto ielādēto `SpellXSpellVisual` ierakstu 56101. Tas sasaista oriģinālo metiena burvestību 130207 ar vizuālo efektu 27768. Pārbaude joprojām prasa gan graudu nēsāšanas burvestību, gan precīzo efekta saiti.
+
+Izolētā regresija tagad izsauc arī `ValidateSpellScripts`. Pēc tās ar īsto maisu pārbaudīta noķeršana, bojājums, absorbēts sitiens, jājamais, pamešana, 20 maisu ieskaite un atlīdzības pakete pie Sungshin. Kanoniskās būves pārbaude apstiprināja gan jauno validācijas izsaukumu, gan septiņas iepriekšējās skriptu saites.
+
+Kanoniskā `worldserver.exe` SHA-256 ir `7072E5B720258FD6DD368EC4750B65DC8A5A1A7D4B2DA0119E6EB70987E4C167`. Abi darba serveri sasniedza gatavību un korekti aizvērās ar kodu 0. Pilnajā startā validēja 4302 skriptus. Nebija jaunu servera brīdinājumu, kļūdu, avāriju, stderr vai `DBErrors.log` ierakstu. Izvietotās SQL migrācijas 33 un 34 atkārtoti nolasītas kā `RELEASED`. Abi spēles serveri pēc pārbaudes palika izslēgti. Graudu trajektorijas attēlojums joprojām jāpārbauda klientā.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-08-quest-startup-repairs/` saglabāti oriģinālie ziņotā starta žurnāli, pārbaudes un abu procesu diagnostika. Pārbaudīti 63 faili. Manifesta SHA-256 ir `B8B5C2292618F5B7142C665F6F521ED1182E59CB3B8A3351AA62034ABA28D952`. Atbrīvoti 1 075 981 805 baiti. Aktīvais 7 053 baitu jauktais `DBErrors.log` saglabāts, jo tajā ir arī agrāki ieraksti.

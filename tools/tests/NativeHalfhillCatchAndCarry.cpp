@@ -70,6 +70,7 @@ void LoadGranary(std::string const& migration)
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
         AddSC_valley_of_the_four_winds();
         sScriptMgr->SwapScriptContext(true);
+        sScriptDataStore->ValidateSpellScripts();
     }
     LoadGameObjectModelList(sWorld->GetDataPath());
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{870,{}}});
