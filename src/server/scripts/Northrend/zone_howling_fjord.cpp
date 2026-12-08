@@ -27,10 +27,16 @@ npc_plaguehound_tracker
 npc_apothecary_hanes
 EndContentData */
 
+#include "DynamicTree.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
+#include "Map.h"
+#include "ModelIgnoreFlags.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
+#include "SpellMgr.h"
 
 /*######
 ## npc_apothecary_hanes
@@ -429,6 +435,103 @@ public:
     }
 };
 
+namespace
+{
+constexpr uint32 Northrend = 571;
+constexpr uint32 HowlingFjord = 495;
+constexpr uint32 EndOfSaga = 42005;
+constexpr uint32 AuraStone = 136710;
+constexpr uint32 TahuCredit = 108669;
+constexpr uint32 CorrectGrave = 251288;
+constexpr uint32 CorrectGraveCredit = 108670;
+constexpr uint32 RitualCredit = 105788;
+constexpr uint32 RitualScene = 1256;
+constexpr uint32 RitualPackage = 1610;
+constexpr uint32 RitualAura = 209705;
+constexpr uint32 RitualCreditSpell = 227470;
+constexpr uint32 SkeletonAura = 209556;
+
+bool IsSagaGrave(GameObject const& grave)
+{
+    if (grave.GetMapId() != Northrend)
+        return false;
+
+    switch (grave.GetDBTableGUIDLow())
+    {
+        case 128050: return grave.GetEntry() == 249044;
+        case 128049: return grave.GetEntry() == 249045;
+        case 128048: return grave.GetEntry() == CorrectGrave;
+        default: return false;
+    }
+}
+
+bool HasActiveSaga(Player& player)
+{
+    return player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        player.getClass() == CLASS_PALADIN && player.GetMapId() == Northrend && player.GetZoneId() == HowlingFjord &&
+        player.GetQuestStatus(EndOfSaga) == QUEST_STATUS_INCOMPLETE;
+}
+
+bool CanReachSagaGrave(Player const& player, GameObject const& grave)
+{
+    if (!player.InSamePhase(&grave) || !grave.IsWithinDistInMap(&player, grave.GetInteractionDistance()))
+        return false;
+
+    // The target's own gravestone mesh can cover the end of the interaction ray.
+    DynamicTreeCallback collision;
+    collision.filter = [&grave](GameObject const* obstacle) { return obstacle != &grave; };
+    auto const contact = grave.GetHitSpherePointFor(player.GetPosition());
+    return player.GetMap()->isInLineOfSight(player.GetPositionX(), player.GetPositionY(), player.GetPositionZ() + 2.f,
+        contact.GetPositionX(), contact.GetPositionY(), contact.GetPositionZ() + 2.f, player.GetPhases(),
+        VMAP::ModelIgnoreFlags::Nothing, &collision, &player);
+}
+
+struct go_truthguard_saga_grave : public GameObjectAI
+{
+    explicit go_truthguard_saga_grave(GameObject* grave) : GameObjectAI(grave) { }
+
+    bool GossipUse(Player* player) override
+    {
+        if (!IsSagaGrave(*go))
+            return false;
+
+        return !player || !HasActiveSaga(*player) || !player->HasItemCount(AuraStone, 1) ||
+            !player->GetQuestObjectiveData(EndOfSaga, TahuCredit) || player->HasAura(RitualAura) ||
+            !CanReachSagaGrave(*player, *go);
+    }
+};
+
+class scene_truthguard_northrend_ritual : public SceneTriggerScript
+{
+public:
+    scene_truthguard_northrend_ritual() : SceneTriggerScript("scene_truthguard_northrend_ritual") { }
+
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string type) override
+    {
+        if (scene->MiscValue != RitualScene || scene->SceneScriptPackageID != RitualPackage)
+            return false;
+
+        if (type == "complete")
+            player->RemoveAurasDueToSpell(SkeletonAura);
+        else if (type == "Send Kill Credit" && HasActiveSaga(*player) && player->HasAura(RitualAura) &&
+            player->GetQuestObjectiveData(EndOfSaga, CorrectGrave) &&
+            player->GetQuestObjectiveData(EndOfSaga, CorrectGraveCredit) &&
+            !player->GetQuestObjectiveData(EndOfSaga, RitualCredit))
+        {
+            if (player->CastSpell(player, RitualCreditSpell, true) != SPELL_CAST_OK)
+                TC_LOG_WARN("scripts", "Truthguard: rejected native ritual credit at Shield Hill for player %u.", player->GetGUIDLow());
+        }
+        return false;
+    }
+};
+}
+
+void AddSC_truthguard_northrend_ritual()
+{
+    RegisterGameObjectAI(go_truthguard_saga_grave);
+    new scene_truthguard_northrend_ritual();
+}
+
 void AddSC_howling_fjord()
 {
     new npc_apothecary_hanes;
@@ -436,4 +539,5 @@ void AddSC_howling_fjord()
     new npc_razael_and_lyana;
     new npc_mcgoyver;
     new npc_daegarn;
- }
+    AddSC_truthguard_northrend_ritual();
+}
