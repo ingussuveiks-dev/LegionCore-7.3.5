@@ -9,6 +9,8 @@
  * acquisition quest/scenario, not in the PlayerChoice response handler.
  */
 
+#include <unordered_set>
+
 #include "ScriptMgr.h"
 #include "Player.h"
 #include "QuestData.h"
@@ -22,6 +24,8 @@
 #include "TemporarySummon.h"
 
 #include <array>
+
+#include "walking_in_shadows.h"
 
 namespace
 {
@@ -442,4 +446,13 @@ void AddSC_class_hall_artifact_onboarding()
     RegisterCreatureAI(npc_dalaran_da_nel);
     RegisterCreatureAI(npc_dalaran_maxwell_tyrosus);
     RegisterSpellScript(spell_dalaran_maxwell_invitation);
+    new WalkingInShadows::PlayerVisit();
+    RegisterCreatureAI(WalkingInShadows::VisitActor);
+    RegisterCreatureAI(WalkingInShadows::Guide);
+    RegisterCreatureAI(WalkingInShadows::ReturnGuide);
+    RegisterSpellScript(WalkingInShadows::Flight);
+    RegisterSpellScript(WalkingInShadows::PlaceShard);
+    RegisterSpellScript(WalkingInShadows::TakeHeart);
+    RegisterSpellScript(WalkingInShadows::ChannelTarget);
+    RegisterAuraScript(WalkingInShadows::ChannelExpiry);
 }
