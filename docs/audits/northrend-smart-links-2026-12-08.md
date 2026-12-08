@@ -1,0 +1,7 @@
+# Forgotten Rifleman un Proto-Drake SmartAI saites
+
+Spēlētāja sesijā žurnāls reģistrēja 39 Forgotten Rifleman (27225) un divus Proto-Drake (23689) ziņojumus par nederīgām saitēm. Rifleman bija četras saites uz parastiem notikumiem, nevis `LINK` rindām. 7.3.5 TDB atsauce apstiprināja sākotnējās sarunas aizvēršanas, uzbrukuma apturēšanas pēc parādīšanās un kaujas fāzes darbības. Pēdējā iestata pirmo fāzi, lai nepalielinātu fāzi vēlreiz pēc jau saglabātā aggro notikuma. Periodiskie Shoot un Concussive Shot darbojas ar saviem taimeriem. Proto-Drake saglabā sekošanu mērķim un fāzes maiņu, kas 7.3.5 atsaucē ir saites beigas.
+
+`NativeNorthrendSmartLinks.cpp` ielādēja faktiskās SmartAI rindas. Sākotnējā pārbaudē NPC parādīšanās un sekošanas apstrāde atkārtoja abus ziņojumus. Pēc divkāršas migrācijas pārbaudītas visas saites, Rifleman parādīšanās bez autoattack un Proto-Drake sekošana izolētā pārbaudē izvietotam sākotnējam Draconis Gastritis mērķim. Labotajā pārbaudē nebija jaunu kļūdu, brīdinājumu vai avāriju. Visa saruna, kauja un Draconis Gastritis kvesta izspēle spēles klientā nav pārbaudīta.
+
+`2026_12_08_38_northrend_smart_links.sql` ir `RELEASED` ar SHA-1 `E6E5FB63492904D29FF45A2C8D9BE8AE5BAD2218`. Darba serveri sasniedza gatavību un aizvērās ar kodu 0 bez jaunām kļūdām. Oriģinālie ziņojumi un pārbaužu diagnostika saglabāti lokāli `build-extractors/bin/Release/fixed/2026-12-08-northrend-models-and-smart-links/`. Arhīva pārbaude un tīrīšana ir fiksēta [modeļu auditā](northrend-display-overrides-2026-12-08.md).
