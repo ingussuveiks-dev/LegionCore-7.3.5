@@ -335,10 +335,12 @@ struct npc_gorgorek_awakening_duurg : ScriptedAI
 
     bool CanBeVisibleFor(WorldObject const* viewer) const override
     {
-        auto const* unit = viewer ? viewer->ToUnit() : nullptr;
-        auto const* player = unit ? unit->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        if (!IsDuurg(*me))
+        // Creature combat queries global visibility without a seer.
+        if (!viewer || !IsDuurg(*me))
             return true;
+
+        auto const* unit = viewer->ToUnit();
+        auto const* player = unit ? unit->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
         if (!player)
             return false;
 

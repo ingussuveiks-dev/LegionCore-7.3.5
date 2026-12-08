@@ -52,6 +52,8 @@ void SetUpPlayer(LootPlayer& player, uint8 race)
 {
     PrepareVisitor(player, race);
     player.SetLevel(100);
+    player.SetMaxHealth(500000);
+    player.SetHealth(500000);
 }
 
 void TakeAwakening(uint32 quest, uint32 prior, uint32 mapId, uint32 entry, uint64 spawn, uint8 race)
@@ -186,6 +188,26 @@ void RunAwakeningRoute(bool alliance)
     player.KilledMonsterCredit(Awakening::Duurg, duurg.GetGUID());
     Require(health > 10 && duurg.GetHealth() == health && !player.GetQuestObjectiveData(questId, Awakening::Duurg),
         "An unmet prerequisite or living Duurg produced progress");
+
+    duurg.AI()->AttackStart(&player);
+    player.DealDamage(&duurg, 10, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    duurg.AddThreat(&player, 10.f);
+    Require(duurg.getVictim() == &player && duurg.isInCombat(), "Duurg did not engage the eligible player");
+    for (unsigned tick = 0; tick < 160 && duurg.isInCombat(); ++tick)
+    {
+        duurg.Update(100);
+        player.Unit::Update(100);
+        map.MoveAllCreaturesInMoveList();
+    }
+    bool const keptFighting = duurg.getVictim() == &player && duurg.isInCombat();
+    if (std::getenv("AWAKENING_EXPECT_DUURG_EVADE"))
+    {
+        Require(!keptFighting, "The previous build no longer reproduced the premature evade");
+        std::cout << "EXPECTED COUNTERFACTUAL: Duurg dropped the eligible target after a normal pull on quest " << questId << '\n';
+        return;
+    }
+    Require(keptFighting && player.IsAlive() && !player.GetQuestObjectiveData(questId, Awakening::Duurg),
+        "Duurg lost his eligible target or awarded credit during live combat");
     if (alliance)
     {
         LootPet pet(player, map);
@@ -223,7 +245,8 @@ void CheckAwakening()
     TakeAwakening(36136, 36248, 1153, 78487, 261202, RACE_ORC);
     RunAwakeningRoute(true);
     RunAwakeningRoute(false);
-    std::cout << "PASS both original sources, scene playback and skip receipts, abandon and fresh retry, real player/pet death credit, group admission, and turn-in\n";
+    if (!std::getenv("AWAKENING_EXPECT_DUURG_EVADE"))
+        std::cout << "PASS both original sources, scene playback and skip receipts, abandon and fresh retry, sustained Duurg combat, real player/pet death credit, group admission, and turn-in\n";
 }
 }
 
