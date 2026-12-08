@@ -7743,6 +7743,16 @@ void AuraEffect::HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster, 
 
     if (triggeredSpellInfo)
     {
+        // Yrgrim's self aura drives five strikes at his current hostile target.
+        if (auraId == 191883 && triggerSpellId == 191884 && effIndex == EFFECT_0 && caster && caster == target &&
+            caster->GetMapId() == 1495 && caster->GetEntry() == 105695)
+        {
+            if (Unit* victim = caster->getVictim(); victim && caster->IsValidAttackTarget(victim) &&
+                triggeredSpellInfo->CheckExplicitTarget(caster, victim) == SPELL_CAST_OK)
+                caster->CastSpell(victim, triggeredSpellInfo, true, castItem, this);
+            return;
+        }
+
         // Nightmares is anchored on its afflicted player, but its hazards are
         // still the Felsworn Infester's hostile spell. Preserve that owner while
         // the native player-only damage condition selects eligible recipients.
