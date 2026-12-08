@@ -26845,6 +26845,12 @@ void Unit::GeneratePersonalLoot(Creature* creature, Player* anyLooter)
     if (goEntry && !go)
         return;
 
+    // Encounter loot uses the same table as opening the chest. Older
+    // encounter chests with an unset loot ID still use the entry as the key.
+    if (go)
+        if (uint32 chestLootId = go->GetGOInfo()->GetLootId())
+            lootid = chestLootId;
+
     // TC_LOG_DEBUG("loot", "Unit::GeneratePersonalLoot spellForRep %i spellForBonusLoot %i lootid %i isPersonalGroup %u GetLootMethod %i", spellForRep, spellForBonusLoot, lootid, isPersonalGroup, anyLooter->GetGroup() ? anyLooter->GetGroup()->GetLootMethod() : -1);
 
     //Generate loot for instance

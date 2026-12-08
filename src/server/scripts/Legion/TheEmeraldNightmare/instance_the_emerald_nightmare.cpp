@@ -122,21 +122,13 @@ public:
 
         void OnGameObjectCreate(GameObject* go) override
         {
+            InstanceScript::OnGameObjectCreate(go);
+
             switch (go->GetEntry())
             {
-                case GO_NYTHENDRA_DOOR_1:
-                case GO_NYTHENDRA_DOOR_2:
-                case GO_NYTHENDRA_DOOR_3:
-                case GO_NYTHENDRA_DOOR_4:
-                case GO_NYTHENDRA_DOOR_5:
-                case GO_NYTHENDRA_DOOR_6:
-                case GO_RENFERAL_DOOR:
-                case GO_ILGYNOTH_DOOR_1:
-                case GO_ILGYNOTH_DOOR_2:
-                case GO_ILGYNOTH_DOOR_3:
-                case GO_URSOC_DOOR_1:
-                case GO_URSOC_DOOR_2:
-                    AddDoor(go, true);
+                case GO_CENARIUS_CHEST:
+                    if (GetBossState(DATA_CENARIUS) == DONE)
+                        go->SetRespawnTime(WEEK);
                     break;
                 case GO_EYE_OF_ILGYNOTH_DOOR:
                     IlgynothDoorGUID = go->GetGUID();
@@ -199,7 +191,7 @@ public:
                 {
                     if (state == DONE)
                         if (auto chest = instance->GetGameObject(GetGuidData(GO_CENARIUS_CHEST)))
-                            chest->SetRespawnTime(604800);
+                            chest->SetRespawnTime(WEEK);
                     break;
                 }
             }

@@ -112,6 +112,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$DraenorDungeonDailies,
       [switch]$LegionWorkOrderObjectives,
+      [switch]$FelwortMastery,[ValidateSet('Fixed','OriginalData','OldLink')][string]$FelwortMode='Fixed',
       [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$PrimalLeystoneOutcropping,[switch]$LeystoneBasilisks,[switch]$RegionalLeystoneBasilisks,[switch]$StormheimBasiliskBoundary,[switch]$LeywormsWorldQuest,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
@@ -321,6 +322,7 @@ if($VignetteTracking){++$scopedProbes}
 if($ArchdruidOfLore){++$scopedProbes}
 if($LegionProfessionWorkOrders){++$scopedProbes}
 if($LegionFishingWorldQuests){++$scopedProbes}
+if($FelwortMastery){++$scopedProbes}
 if($LegionSkinningWorldQuests){++$scopedProbes}
 if($LegionMiningWorldQuests){++$scopedProbes}
 if($LeystoneBasilisks){++$scopedProbes}
@@ -1589,6 +1591,14 @@ if($LegionFishingWorldQuests){
 if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343) ORDER BY ID"')
+}
+if($FelwortMastery){
+ $probeSource = "$PSScriptRoot/FelwortMasteryNative.cpp"
+ [IO.File]::WriteAllText("$out/FelwortMastery.inc",$query+' " WHERE ID=40042"')
+ [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25153,25163,25174,25182,25185) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/LegionFishingWorldQuests.inc",$query+' " WHERE ID IN(40960,41166,41243,41265,41269,41270,41274,41275,41296,41299,41529,41596,41597,41598,41599,41602,41603,41609,41610,41611,41612,41614,41615) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/LegionMiningWorldQuests.inc",$query+' " WHERE ID IN(41204,41694) ORDER BY ID"')
 }
 if($LegionMiningWorldQuests -or $LeystoneBasilisks -or $RegionalLeystoneBasilisks -or $StormheimBasiliskBoundary -or $LeywormsWorldQuest -or $LeystoneRumblers){
  $probeSource = "$PSScriptRoot/LegionMiningWorldQuestsNative.cpp"
@@ -2913,6 +2923,14 @@ $compilerArgs+=($libs|ForEach-Object {'"'+$_+'"'})
 $runtime="$repo/build-extractors/bin/Release"
 $run="$out/run-$(Get-Date -Format yyyyMMdd-HHmmss)";New-Item -ItemType Directory -Force $run|Out-Null
 $config=Get-Content -LiteralPath $(if($FixtureConfig){$FixtureConfig}else{"$runtime/worldserver.conf"}) -Raw
+if($FelwortMastery){
+ if($FelwortMode -eq 'OriginalData'){$config+="`r`nFelwortMastery.OriginalData = 1"}
+ else{
+  $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_08_13_cenarius_felwort_mastery.sql").Path.Replace('\','/')
+  $config+="`r`nFelwortMastery.Migration = `"$migration`""
+  if($FelwortMode -eq 'OldLink'){$config+="`r`nFelwortMastery.OldLink = 1"}
+ }
+}
 if($StarfallEyeBaseline){$config+="`r`nNativeStarfallEye.Baseline = 1"}
 if($ShroudingStonesBaseline){$config+="`r`nNativeStarfallEye.StonesBaseline = 1"}
 if($OminousPortents){$config+="`r`nNativeStarfallEye.Portents = 1"}
