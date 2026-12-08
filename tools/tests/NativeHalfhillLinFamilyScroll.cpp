@@ -24,7 +24,13 @@ constexpr uint32 DefeatGhost = 33107;
 constexpr uint32 ReturnToHalfhill = 33021;
 constexpr uint32 Sha = 56439;
 constexpr uint32 Ghost = 72726;
+constexpr uint32 NoodleSecrets = 33018;
+constexpr uint32 OldSign = 221376;
+constexpr uint32 LinChaoWei = 72426;
+constexpr uint32 Pandaria = 870;
 Position const ScrollApproach{907.f, -2694.f, 193.812f};
+Position const SignApproach{-504.932f, -5333.42f, 6.394f};
+Position const LinApproach{-948.763f, -5070.81f, 2.05555f};
 
 struct Member
 {
@@ -65,22 +71,27 @@ struct Party
     std::array<Player*, 2> Participants;
 };
 
-void LoadScroll(std::string const& migration)
+void LoadScroll(std::string const& migration, bool checkTrail)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowWorldTable("quest_template", "ID IN(33018,33020,33107,33021)");
     ShadowWorldTable("quest_template_addon", "ID IN(33018,33020,33107,33021)");
     ShadowWorldTable("quest_objectives", "QuestID IN(33018,33020,33107,33021)");
-    ShadowWorldTable("gameobject_queststarter", "id=221413 AND quest=33107");
+    ShadowWorldTable("gameobject_queststarter", checkTrail ? "(id,quest) IN((221413,33107),(221376,33018))" : "id=221413 AND quest=33107");
     ShadowWorldTable("gameobject_questender", "id=221413 AND quest=33020");
-    ShadowWorldTable("creature_template", "entry IN(56439,72726,56792)");
-    ShadowWorldTable("creature", "map=960 AND guid=198688");
+    ShadowWorldTable("creature_template", checkTrail ? "entry IN(56439,72726,56792,72426)" : "entry IN(56439,72726,56792)");
+    ShadowWorldTable("creature", checkTrail ? "(map,guid) IN((960,198688),(870,221925))" : "map=960 AND guid=198688");
     ShadowWorldTable("creature_text", "CreatureID=56439");
     ShadowWorldTable("creature_loot_template", "Entry=56439");
     ShadowWorldTable("instance_template", "map=960");
     ShadowWorldTable("instance_encounters", "creditEntry=56439");
-    ShadowWorldTable("gameobject", "map=960 AND guid=106595");
-    ShadowWorldTable("gameobject_template", "entry=221413");
+    ShadowWorldTable("gameobject", checkTrail ? "(map,guid) IN((960,106595),(870,96450))" : "map=960 AND guid=106595");
+    ShadowWorldTable("gameobject_template", checkTrail ? "entry IN(221413,221376)" : "entry=221413");
+    if (checkTrail)
+    {
+        ShadowWorldTable("creature_queststarter", "id=72426 AND quest=33020");
+        ShadowWorldTable("creature_questender", "id=72426 AND quest=33018");
+    }
     ShadowWorldTable("spell_script_names", "spell_id IN(145884,146918)");
     ShadowWorldTable("areatrigger_scripts", "entry IN(5237,5240)");
     ShadowWorldTable("areatrigger_template", "entry IN(1276,1277)");
@@ -104,7 +115,7 @@ void LoadScroll(std::string const& migration)
     sObjectMgr->LoadCreatureClassLevelStats();
     sObjectMgr->LoadCreatureScalingData();
     sObjectMgr->LoadEquipmentTemplates();
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, 198689);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, checkTrail ? 221926 : 198689);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 106596);
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameObjectTemplate();
@@ -115,6 +126,11 @@ void LoadScroll(std::string const& migration)
     sObjectMgr->LoadInstanceEncounters();
     sQuestDataStore->LoadGameobjectQuestRelations();
     sQuestDataStore->LoadGameobjectInvolvedRelations();
+    if (checkTrail)
+    {
+        sQuestDataStore->LoadCreatureQuestRelations();
+        sQuestDataStore->LoadCreatureInvolvedRelations();
+    }
     sCreatureTextMgr->LoadCreatureTexts();
     sSpellMgr->LoadSpellBonusess();
     sSpellMgr->LoadSpellProcs();
@@ -129,8 +145,8 @@ void LoadScroll(std::string const& migration)
     AddSC_instance_temple_of_jade_serpent();
     sScriptMgr->SwapScriptContext(true);
     LoadGameObjectModelList(sWorld->GetDataPath());
-    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{TempleMap,{}}});
-    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{TempleMap,{}}});
+    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{TempleMap,{}}, {Pandaria,{}}});
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{TempleMap,{}}, {Pandaria,{}}});
 }
 
 void Move(LootPlayer& player, Position const& point)
@@ -145,6 +161,49 @@ void Reward(LootPlayer& player, WorldObject& giver, uint32 quest)
     packet.QuestID = quest;
     player.GetSession()->HandleQuestGiverChooseReward(packet);
     Advance(player, 200);
+}
+
+void Accept(LootPlayer& player, WorldObject& giver, uint32 quest)
+{
+    WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    accept.QuestGiverGUID = giver.GetGUID();
+    accept.QuestID = quest;
+    player.GetSession()->HandleQuestGiverAcceptQuest(accept);
+}
+
+void CheckTimelessTrail(uint8 race)
+{
+    Map map(Pandaria, 300, 0, DIFFICULTY_NONE);
+    map.LoadGrid(SignApproach.GetPositionX(), SignApproach.GetPositionY());
+    map.LoadGrid(LinApproach.GetPositionX(), LinApproach.GetPositionY());
+    LootPlayer cook(KeepSession(map, "Timeless Isle cook"), map, 33018 + race, SignApproach);
+    PrepareVisitor(cook, race);
+    cook.SetLevel(89);
+    cook.SetSkill(SKILL_COOKING, 1, 600, 600);
+    auto* sign = cook.FindNearestGameObject(OldSign, 5.f);
+    Require(sign && sign->GetDBTableGUIDLow() == 96450 && sign->hasQuest(NoodleSecrets), "The actual Old Sign Fragment did not load");
+    Accept(cook, *sign, NoodleSecrets);
+    Require(cook.GetQuestStatus(NoodleSecrets) == QUEST_STATUS_NONE, "The Old Sign admitted a player below its minimum level");
+    cook.SetLevel(90);
+    sign->Use(&cook);
+    if (cook.GetQuestStatus(NoodleSecrets) == QUEST_STATUS_NONE)
+        Accept(cook, *sign, NoodleSecrets);
+    Require(cook.GetQuestStatus(NoodleSecrets) == QUEST_STATUS_COMPLETE && !cook.GetQuestRewardStatus(NoodleSecrets),
+        "The actual sign did not start its quest or bypassed the village handoff");
+
+    Move(cook, LinApproach);
+    auto* lin = cook.FindNearestCreature(LinChaoWei, 6.f);
+    Require(lin && lin->GetDBTableGUIDLow() == 221925 && lin->hasInvolvedQuest(NoodleSecrets) && lin->hasQuest(LostSecret),
+        "The original Old Pi'jiu receiver did not load with both relations");
+    Accept(cook, *lin, LostSecret);
+    Require(cook.GetQuestStatus(LostSecret) == QUEST_STATUS_NONE, "The Temple quest was offered before the village handoff");
+    Reward(cook, *lin, NoodleSecrets);
+    Require(cook.GetQuestRewardStatus(NoodleSecrets), "The original village actor could not reward the sign quest");
+    if (cook.GetQuestStatus(LostSecret) == QUEST_STATUS_NONE)
+        Accept(cook, *lin, LostSecret);
+    Require(cook.GetQuestStatus(LostSecret) == QUEST_STATUS_INCOMPLETE && cook.GetQuestObjectiveData(LostSecret, Sha) == 0,
+        "The original village actor did not start Lost Secret with a pending actual Sha encounter");
+    std::cout << "PASS Timeless Isle faction " << uint32(race) << " original sign admission, Lin handoff and native Temple follow-up\n";
 }
 
 Creature* FindGhost(LootPlayer& player)
@@ -237,12 +296,7 @@ void CheckScroll(Difficulty difficulty, uint8 race, bool restored)
     Require(cook.GetQuestRewardStatus(LostSecret), "The ordinary scroll reward packet did not finish Lost Secret");
 
     if (cook.GetQuestStatus(DefeatGhost) == QUEST_STATUS_NONE)
-    {
-        WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
-        accept.QuestGiverGUID = scroll->GetGUID();
-        accept.QuestID = DefeatGhost;
-        cook.GetSession()->HandleQuestGiverAcceptQuest(accept);
-    }
+        Accept(cook, *scroll, DefeatGhost);
     Require(cook.GetQuestStatus(DefeatGhost) == QUEST_STATUS_INCOMPLETE, "The scroll did not offer the original ghost quest");
     if (!restored)
     {
@@ -314,7 +368,13 @@ void CheckScroll(Difficulty difficulty, uint8 race, bool restored)
 void CheckLin()
 {
     auto const migration = sConfigMgr->GetStringDefault("HalfhillLin.Migration", "");
-    LoadScroll(migration);
+    bool const trail = sConfigMgr->GetBoolDefault("HalfhillLin.TimelessTrail", false);
+    LoadScroll(migration, trail);
+    if (trail)
+    {
+        CheckTimelessTrail(RACE_HUMAN);
+        CheckTimelessTrail(RACE_ORC);
+    }
     CheckScroll(DIFFICULTY_NORMAL, RACE_HUMAN, !migration.empty());
     if (!migration.empty())
         CheckScroll(DIFFICULTY_HEROIC, RACE_ORC, true);

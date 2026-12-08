@@ -12,4 +12,10 @@ Spoks izmanto esošās burvestības un runu. Diviem lauka efektiem piesaistītas
 - Izvietotā `worldserver.exe` SHA-256 ir `66EEBA2A682651C292A0638D1093E193F515B125E71C9DEE8041A0E66064D646`. Pārbaudītas Temple reģistrācijas un sešu iepriekšējo labojumu saites. Migrācija reģistrēta kā `RELEASED` ar SHA-1 `9956021873A48F6AB5831FEFAE9398A5A7F34AA1`. Abi spēles serveri palika izslēgti.
 - Arhīvā `build-extractors/bin/Release/fixed/2026-12-08-halfhill-lin-family-scroll/` ir 254 pārbaudīti faili. Manifesta SHA-256 ir `61961DF3A624D0CE683C515AD3D1EBD9F82B17551940D14F381DD555CA84BCA5`. Atbrīvoti 1 235 490 174 baiti. Iepriekšējās būves kopija saglabāta atjaunošanai.
 
-Klientā vēl jāpārbauda pārvietošanās no ruļļa līdz spokam, runas un efektu attēlojums un faktiskā kvesta nodošana. Agrākais 33018 Timeless Isle posms šajā pārbaudē bija sagatavots kā pabeigts priekšnosacījums.
+Klientā vēl jāpārbauda pārvietošanās no ruļļa līdz spokam, runas un efektu attēlojums un faktiskā kvesta nodošana.
+
+## Timeless Isle sākuma posms 33018
+
+Abām frakcijām atsevišķi pārbaudīta sākotnējā zīme 221376 zem salauztā tilta un Lin Chao-Wei 72426 Old Pi’jiu drupās. Zīme noraidīja 89. līmeņa tēlu. Ar 90. līmeni un 600 Cooking iemaņām to varēja izmantot, pēc tam kvestu nodot Lin un pieņemt 33020 ar vēl neieskaitītu Sha of Doubt mērķi. Atkārtoti izpildītas arī abas tempļa grūtības. Vēsturiskie ceļveži atšķiras par prasmju vai recepšu slieksni. Darba datos prasmes ID ir Cooking un punktu slieksnis ir 0, tāpēc pārbaude apstiprina augstāk minēto ceļu. Sākotnējās 26972 prasības pamatojums vēl vajadzīgs atsevišķi. [Zīmes un Lin atrašanās vietas](https://warcraft.wiki.gg/wiki/Noodle_Secrets_Long_Forgotten) · [Perioda norāde par gatavošanas specializācijām](https://www.wowhead.com/ptr-2/guide/wowheads-guide-to-the-timeless-isle-1902)
+
+Gala pārbaudē nebija jaunu servera ziņu, DBErrors ierakstu vai avāriju. `fixed/2026-12-08-halfhill-timeless-trail/` arhīvā ir 17 faili ar pārbaudītām kontrolsummām. Manifesta SHA-256 ir `0BCA4B0C5F49CCBE4B36A9546A19561AB28D30A7B5A756361BE0CF027C782BF5`. Atbrīvoti 151 659 365 baiti.
