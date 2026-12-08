@@ -64,6 +64,7 @@ RETIRED_QUESTS = (
     ("sort", -394, "Obsolete Garrison Menagerie variant", {36570}),
     ("sort", -344, "Draenor REUSEME_40501 placeholder", {40501}),
     ("sort", 6719, "Obsolete Shadowmoon Valley introductions to Karabor", {33028, 33253}),
+    ("sort", 6719, "Unreleased Shadowmoon Valley Worgen storyline", {33840}),
     ("sort", 6720, "Obsolete Frostfire Ridge outrider stories", {33148, 33264, 33943}),
     ("sort", 6721, "Obsolete Gorgrond stories at Bastion Rise and Stonemaul", {34004, 34008}),
     ("sort", 6662, "Superseded Alliance One Step Ahead variant", {34684}),

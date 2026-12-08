@@ -111,7 +111,7 @@ class InstanceRewardAuditTest(unittest.TestCase):
                     "findings": ["quest_start_route_untraced", "quest_turn_in_route_untraced",
                                  "objective_actor_or_credit_route_untraced"]}
         for quest, category in ((36358, -403), (36570, -394), (40501, -344),
-                                (33028, 6719), (33253, 6719), (33148, 6720), (33264, 6720), (33943, 6720),
+                                (33028, 6719), (33253, 6719), (33840, 6719), (33148, 6720), (33264, 6720), (33943, 6720),
                                 (34004, 6721), (34008, 6721), (34684, 6662)):
             with self.subTest(quest=quest):
                 retired = {**baseline, "id": quest, "sort": category}
