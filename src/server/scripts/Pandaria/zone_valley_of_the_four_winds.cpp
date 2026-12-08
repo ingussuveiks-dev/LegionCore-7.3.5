@@ -3,7 +3,9 @@
 #include "GameObject.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
+#include "QuestObjectScope.h"
 #include "SpellInfo.h"
+#include "SpellPackets.h"
 #include "SpellScript.h"
 #include "SunsongRanchTutorial.h"
 #include "TemporarySummon.h"
@@ -577,6 +579,191 @@ class mob_bonobos : public CreatureScript
         };
 };
 
+namespace
+{
+namespace CatchAndCarry
+{
+constexpr uint32 MapId = 870;
+constexpr uint32 Valley = 5805;
+constexpr uint32 Granary = 5982;
+constexpr uint32 QuestId = 33022;
+constexpr uint32 Bag = 102372;
+constexpr uint32 CarryingGrain = 146357;
+constexpr uint32 DeliveryCredit = 72900;
+constexpr uint32 Thrower = 66205;
+constexpr uint32 ThrowerSpawn = 206640;
+constexpr uint32 Receiver = 73309;
+constexpr uint32 ReceiverSpawn = 207128;
+constexpr uint32 Wagon = 213756;
+constexpr uint32 WagonSpawn = 76180;
+constexpr uint32 SackVisual = 27768;
+constexpr uint8 MaxSacks = 5;
+constexpr uint32 FlightTime = 2400;
+constexpr uint32 ThrowInterval = 1800;
+Position const CatchPoints[] =
+{
+    {-559.395f, 633.704f, 138.228f},
+    {-561.402f, 629.966f, 138.197f},
+    {-565.913f, 638.007f, 138.722f}
+};
+
+bool OnFoot(Player const& player)
+{
+    ShapeshiftForm const form = player.GetShapeshiftForm();
+    return player.IsAlive() && !player.IsMounted() && !player.IsFlying() && !player.GetVehicle() &&
+        form != FORM_FLIGHT && form != FORM_FLIGHT_EPIC;
+}
+
+Creature* FindActor(Player& player, uint32 entry, uint32 spawn)
+{
+    Creature* actor = player.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, entry, spawn));
+    if (actor && actor->GetEntry() == entry && actor->GetDBTableGUIDLow() == spawn &&
+        actor->IsInWorld() && actor->IsAlive() && actor->InSamePhase(&player))
+        return actor;
+    return nullptr;
+}
+
+bool IsAtWagon(Player& player)
+{
+    Creature* receiver = FindActor(player, Receiver, ReceiverSpawn);
+    if (!receiver || player.GetExactDist2d(receiver) > 2.2f ||
+        std::abs(player.GetPositionZ() - receiver->GetPositionZ()) > 1.1f || !player.IsWithinLOSInMap(receiver))
+        return false;
+
+    GameObject* wagon = player.GetMap()->GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, Wagon, WagonSpawn));
+    return wagon && wagon->GetEntry() == Wagon && wagon->GetDBTableGUIDLow() == WagonSpawn &&
+        wagon->IsInWorld() && wagon->isSpawned() && wagon->InSamePhase(&player);
+}
+}
+
+class spell_halfhill_catch_grain : public AuraScript
+{
+    PrepareAuraScript(spell_halfhill_catch_grain);
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({CatchAndCarry::CarryingGrain}) &&
+            sSpellVisualStore.LookupEntry(CatchAndCarry::SackVisual);
+    }
+
+    bool Load() override { return GetUnitOwner()->IsPlayer(); }
+
+    void BindBag(AuraEffect const*, AuraEffectHandleModes)
+    {
+        using namespace CatchAndCarry;
+        Player* player = GetTarget()->ToPlayer();
+        if (!player || GetCaster() != player || player->GetMapId() != MapId || player->GetZoneId() != Valley ||
+            player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE || !OnFoot(*player))
+            return;
+
+        _bag = GetAura()->GetCastItemGUID();
+        Item* item = player->GetItemByGuid(_bag);
+        if (item && item->GetEntry() == Bag && Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()))
+            _attempt = player->GetQuestCancellationReceipt(QuestId);
+    }
+
+    void Update(uint32 diff)
+    {
+        using namespace CatchAndCarry;
+        Player* player = GetUnitOwner()->ToPlayer();
+        if (!player->IsInWorld())
+            return;
+
+        Item* item = player->GetItemByGuid(_bag);
+        if (!_attempt || _attempt->load(std::memory_order_acquire) || !item ||
+            !Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()) ||
+            player->GetMapId() != MapId || player->GetZoneId() != Valley || !OnFoot(*player) ||
+            player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE)
+        {
+            GetAura()->Remove(AURA_REMOVE_BY_CANCEL);
+            return;
+        }
+
+        if (player->GetAreaId() != Granary)
+        {
+            player->RemoveAurasDueToSpell(CarryingGrain);
+            _inFlight = false;
+            _timer = 0;
+            return;
+        }
+
+        Aura* carrying = player->GetAura(CarryingGrain, player->GetGUID());
+        if (carrying && IsAtWagon(*player))
+        {
+            uint8 const sacks = carrying->GetStackAmount();
+            carrying->Remove();
+            _inFlight = false;
+            for (uint8 i = 0; i < sacks && player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE; ++i)
+                player->KilledMonsterCredit(DeliveryCredit);
+            return;
+        }
+
+        if (_timer > diff)
+        {
+            _timer -= diff;
+            return;
+        }
+
+        Creature* thrower = FindActor(*player, Thrower, ThrowerSpawn);
+        if (!thrower || thrower->isInCombat() || !player->IsWithinDistInMap(thrower, 32.f) ||
+            !player->HaveAtClient(thrower) || (carrying && carrying->GetStackAmount() >= MaxSacks))
+        {
+            _inFlight = false;
+            _timer = 500;
+            return;
+        }
+
+        Position const& landing = CatchPoints[_point];
+        if (_inFlight)
+        {
+            _inFlight = false;
+            _timer = ThrowInterval;
+            _point = (_point + 1) % std::size(CatchPoints);
+            if (player->GetExactDist2d(landing) <= 2.6f &&
+                std::abs(player->GetPositionZ() - landing.GetPositionZ()) <= 1.6f &&
+                player->IsWithinLOS(landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ() + 1.f))
+                player->CastSpell(player, CarryingGrain, true);
+            return;
+        }
+
+        WorldPackets::Spells::PlaySpellVisual sack;
+        sack.Source = thrower->GetGUID();
+        sack.TargetPosition = landing;
+        sack.SpellVisualID = SackVisual;
+        sack.SpeedAsTime = true;
+        sack.TravelSpeed = FlightTime / 1000.f;
+        player->SendDirectMessage(sack.Write());
+        _inFlight = true;
+        _timer = FlightTime;
+    }
+
+    void SpillGrain(AuraEffect const*, ProcEventInfo& eventInfo)
+    {
+        if (DamageInfo const* damage = eventInfo.GetDamageInfo(); damage && (damage->GetDamage() || damage->GetAbsorb()))
+            GetTarget()->RemoveAurasDueToSpell(CatchAndCarry::CarryingGrain);
+    }
+
+    void RemoveBag(AuraEffect const*, AuraEffectHandleModes)
+    {
+        GetTarget()->RemoveAurasDueToSpell(CatchAndCarry::CarryingGrain);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_halfhill_catch_grain::BindBag, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_halfhill_catch_grain::RemoveBag, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnAuraUpdate += AuraUpdateFn(spell_halfhill_catch_grain::Update);
+        OnEffectProc += AuraEffectProcFn(spell_halfhill_catch_grain::SpillGrain, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+
+    ObjectGuid _bag;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    uint32 _timer = 0;
+    std::size_t _point = 0;
+    bool _inFlight = false;
+};
+}
+
 void AddSC_valley_of_the_four_winds()
 {
     new mob_bonobos();
@@ -586,4 +773,5 @@ void AddSC_valley_of_the_four_winds()
     RegisterSpellScript(spell_sunsong_ranch_harvest);
     RegisterSpellScript(spell_sunsong_scallion_bed);
     RegisterSpellScript(spell_sunsong_harvest_scallions);
+    RegisterAuraScript(spell_halfhill_catch_grain);
 }

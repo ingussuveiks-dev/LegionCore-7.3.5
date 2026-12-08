@@ -12,4 +12,4 @@
         "LogTitle, LogDescription, QuestDescription, AreaDescription, QuestCompletionLog, PortraitGiverText, PortraitGiverName, PortraitTurnInText, PortraitTurnInName, "
         "QuestMaxScalingLevel, "
         "StartScript, CompleteScript, VerifiedBuild"
-        " FROM quest_template" " WHERE ID IN(33022,33024,33026) ORDER BY ID"
+        " FROM quest_template"

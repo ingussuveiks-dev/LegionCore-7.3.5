@@ -1,6 +1,6 @@
 # Halfhill Fatty Turtle Steaks
 
-*The Fatty Turtle Steaks* 33026 varēja pabeigt pēc viena Deluxe Noodle Cart gatavošanas mēģinājuma, jo trūka obligātā 50 steiku mērķa. TDB 735.00 atjaunots mērķis 270891 ar inventāra priekšmetu 101776 un atsevišķu progresa slotu 0. Esošā 73390 ieskaite par ratiņu gatavošanu paliek slotā 1.
+*These Aren't Your Fatty Goatsteaks* 33026 varēja pabeigt pēc viena Deluxe Noodle Cart gatavošanas mēģinājuma, jo trūka obligātā 50 Fatty Turtle Steaks mērķa. TDB 735.00 atjaunots mērķis 270891 ar inventāra priekšmetu 101776 un atsevišķu progresa slotu 0. Esošā 73390 ieskaite par ratiņu gatavošanu paliek slotā 1.
 
 | Timeless Isle laupījuma avots | Priekšmeti | Varbūtība SkyFire 5.4.8 arhīvā |
 | --- | ---: | ---: |

@@ -75,6 +75,7 @@ void LoadRecipes(std::string const& migration)
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadBarrensQuests(
 #include "NativeHalfhillCartQuests.inc"
+        " WHERE ID IN(33022,33024,33026) ORDER BY ID"
         , 3);
     sObjectMgr->LoadScriptNames();
     if (!migration.empty())
