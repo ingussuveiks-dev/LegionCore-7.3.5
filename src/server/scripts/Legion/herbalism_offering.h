@@ -18,6 +18,7 @@ struct HerbalismOffering
     uint32 Boss;
     Position Arrival;
     TempSummonType SummonType;
+    uint32 SummonLifetime = 60000;
 };
 
 class HerbalismOfferingAI : public GameObjectAI
@@ -51,7 +52,7 @@ public:
         if (go->FindNearestCreature(_offering.Boss, 70.0f))
             return true;
 
-        if (Creature* summon = go->SummonCreature(_offering.Boss, _offering.Arrival, _offering.SummonType, 60000))
+        if (Creature* summon = go->SummonCreature(_offering.Boss, _offering.Arrival, _offering.SummonType, _offering.SummonLifetime))
         {
             _summon = summon->GetGUID();
             player->DestroyItemCount(_offering.Item, RequiredHerbs, true);

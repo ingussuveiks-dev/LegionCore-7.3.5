@@ -9,6 +9,7 @@
 #include "grey_shoals.h"
 #include "arcane_infused_egg.h"
 #include "field_medic.h"
+#include "herbalism_offering.h"
 
 enum eSpells
 {
@@ -486,6 +487,17 @@ public:
     }
 };
 
+namespace
+{
+HerbalismOffering const TharillonOffering{40039, 129158, 244850, 108762, 18858, 1, 98214,
+    {687.499f, 6090.03f, 44.1621f, 3.72227f}, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 45000};
+}
+
+struct go_tharillon_pile_of_herbs : HerbalismOfferingAI
+{
+    explicit go_tharillon_pile_of_herbs(GameObject* object) : HerbalismOfferingAI(object, TharillonOffering) { }
+};
+
 void AddSC_azsuna()
 {
     ArcaneEggLoot::Register();
@@ -497,4 +509,5 @@ void AddSC_azsuna()
     new spell_resonance();
     new go_grey_shoals_supplies();
     new npc_grey_shoals();
+    RegisterGameObjectAI(go_tharillon_pile_of_herbs);
 }
