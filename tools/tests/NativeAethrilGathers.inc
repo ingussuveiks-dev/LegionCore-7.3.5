@@ -12,4 +12,4 @@
         "LogTitle, LogDescription, QuestDescription, AreaDescription, QuestCompletionLog, PortraitGiverText, PortraitGiverName, PortraitTurnInText, PortraitTurnInName, "
         "QuestMaxScalingLevel, "
         "StartScript, CompleteScript, VerifiedBuild"
-        " FROM quest_template" " WHERE ID BETWEEN 40013 AND 40016 ORDER BY ID"
+        " FROM quest_template" " WHERE ID BETWEEN 40013 AND 40017 ORDER BY ID"

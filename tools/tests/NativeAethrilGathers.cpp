@@ -8,6 +8,7 @@ constexpr uint32 SpayedByTheSpade = 40014;
 constexpr uint32 AethrilSample = 40013;
 constexpr uint32 RaggedStripsOfSilk = 40015;
 constexpr uint32 DesperationBreedsIngenuity = 40016;
+constexpr uint32 ASlipOfTheHand = 40017;
 constexpr uint32 Node = 244774;
 constexpr uint32 LootKey = 62214;
 constexpr uint32 Herb = 124101;
@@ -23,9 +24,9 @@ void LoadAethril()
 {
     LoadBarrensQuests(
 #include "NativeAethrilGathers.inc"
-        , 4);
-    auto requirements = WorldDatabase.Query("SELECT ID,RequiredSkillID,RequiredSkillPoints FROM quest_template_addon WHERE ID BETWEEN 40013 AND 40016");
-    Require(requirements && requirements->GetRowCount() == 4, "The original herbalism quest requirements are missing");
+        , 5);
+    auto requirements = WorldDatabase.Query("SELECT ID,RequiredSkillID,RequiredSkillPoints FROM quest_template_addon WHERE ID BETWEEN 40013 AND 40017");
+    Require(requirements && requirements->GetRowCount() == 5, "The original herbalism quest requirements are missing");
     do
     {
         auto* quest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(requirements->Fetch()[0].GetUInt32()));
@@ -35,8 +36,8 @@ void LoadAethril()
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(272778,266387,266393,266395,266405,266406,266430,266433,266435)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest BETWEEN 40013 AND 40016");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest BETWEEN 40013 AND 40016");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest BETWEEN 40013 AND 40017");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest BETWEEN 40013 AND 40017");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry=244774");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(62214,244774)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Item=129153 AND Entry IN(89801,90318,90379,90380,90389,90390,90616,109826)");
@@ -110,7 +111,7 @@ public:
     }
 };
 
-void Gather(Herbalist& player, AethrilPlacement& node, bool questActive, bool collectSilk = false)
+void Gather(Herbalist& player, AethrilPlacement& node, bool questActive, bool collectSilk = false, bool collectHerb = false)
 {
     Move(player, node.GetPosition());
     Require(player.CastSpell(&node, 2366, false) == SPELL_CAST_OK, "Native Herbalism rejected Aethril");
@@ -129,7 +130,7 @@ void Gather(Herbalist& player, AethrilPlacement& node, bool questActive, bool co
             Require(questActive, "Inactive Aethril quest exposed its collection items");
         if (id == RaggedSilk)
             Require(player.GetQuestRewardStatus(SpayedByTheSpade), "The native rank-two starter appeared before rank one");
-        if (id == Pistil || id == Stamen || id == Sample || (id == RaggedSilk && collectSilk))
+        if (id == Pistil || id == Stamen || id == Sample || (id == RaggedSilk && collectSilk) || (id == Herb && collectHerb))
         {
             WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
             take.Loot.push_back({loot->GetGUID(), item.LootListID});
@@ -212,6 +213,8 @@ void CheckAethril()
     Require(secondReward && secondReward->GetEffect(EFFECT_0)->Effect == SPELL_EFFECT_LEARN_SPELL, "The original rank-two teaching is missing");
     uint32 const secondRank = secondReward->GetEffect(EFFECT_0)->TriggerSpell;
     bool const rankTwoBaseline = std::getenv("AETHRIL_RANK_TWO_BASELINE");
+    char const* discoveryMode = std::getenv("AETHRIL_DISCOVERY_MODE");
+    bool const expectDiscovery = discoveryMode && std::string_view(discoveryMode) == "fixed";
     for (uint8 race : {RACE_HUMAN, RACE_ORC})
     {
         Map map(BrokenIsles, 400140 + race, 0, DIFFICULTY_NONE);
@@ -232,8 +235,9 @@ void CheckAethril()
         Require(player.GetQuestStatus(SpayedByTheSpade) == QUEST_STATUS_NONE, "A visitor skipped Aethril Sample");
         {
             AethrilPlacement source(map, 0);
-            Gather(player, source, false);
+            Gather(player, source, false, false, discoveryMode != nullptr);
         }
+        Require(player.GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_NONE, "Harvesting before rank two started rank three");
         Move(player, kuhuine->GetPosition());
         Require(player.GetQuestStatus(AethrilSample) == QUEST_STATUS_COMPLETE, "The sample's original quest did not activate");
         Reward(player, *kuhuine, AethrilSample);
@@ -275,8 +279,51 @@ void CheckAethril()
         Require(player.GetQuestRewardStatus(DesperationBreedsIngenuity) && player.HasSpell(secondRank) && !player.GetItemCount(TornStrip),
             "Kuhuine did not consume the six strips and teach rank two");
         Require(!TakeStrip(player, map, 266435, race == RACE_ORC), "A rewarded quest exposed more strips");
+        if (!discoveryMode)
+            continue;
+
+        auto const* finalReward = sSpellMgr->GetSpellInfo(193417);
+        Require(finalReward && finalReward->GetEffect(EFFECT_0)->Effect == SPELL_EFFECT_LEARN_SPELL, "The original rank-three teaching is missing");
+        uint32 const thirdRank = finalReward->GetEffect(EFFECT_0)->TriggerSpell;
+        Require(player.AddItem(Herb, 1) && player.GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_NONE,
+            "An unrelated item receipt started the discovery");
+        {
+            AethrilPlacement source(map, 3);
+            Gather(player, source, false);
+        }
+        Require(player.GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_NONE, "Opening a plant without obtaining Aethril started the discovery");
+        sWorld->setRate(RATE_DROP_ZONE_LOOT, 0.f);
+        {
+            AethrilPlacement source(map, 4);
+            Gather(player, source, false, false, true);
+        }
+        Require(player.GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_NONE, "A failed discovery roll opened the quest");
+        sWorld->setRate(RATE_DROP_ZONE_LOOT, 1000.f);
+        {
+            AethrilPlacement source(map, 5);
+            Gather(player, source, false, false, true);
+        }
+        Require(player.GetQuestStatus(ASlipOfTheHand) == (expectDiscovery ? QUEST_STATUS_COMPLETE : QUEST_STATUS_NONE),
+            "Native Aethril loot gave the wrong discovery result");
+        if (!expectDiscovery)
+            continue;
+
+        Move(player, kuhuine->GetPosition());
+        Require(!player.HasSpell(thirdRank), "The discovery skipped the original turn-in");
+        Reward(player, *kuhuine, ASlipOfTheHand);
+        Require(player.GetQuestRewardStatus(ASlipOfTheHand) && player.HasSpell(thirdRank),
+            "Kuhuine did not reward the actual Aethril discovery");
+        {
+            AethrilPlacement source(map, 6);
+            Gather(player, source, false, false, true);
+        }
+        Require(player.GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_REWARDED, "Harvesting again restarted the rewarded discovery");
     }
-    if (rankTwoBaseline)
+    if (expectDiscovery)
+        std::cout << "PASS both factions discovered and earned the third Aethril rank after storing harvested Aethril\n";
+    else if (discoveryMode)
+        std::cout << "EXPECTED COUNTERFACTUAL: harvesting Aethril after rank two gave neither faction the discovery\n";
+    else if (rankTwoBaseline)
         std::cout << "EXPECTED COUNTERFACTUAL: the item quest permitted bypassing rank one, while Withered quest loot worked\n";
     else
         std::cout << "PASS both factions gathered Aethril and earned both ranks through native loot and Kuhuine's rewards\n";

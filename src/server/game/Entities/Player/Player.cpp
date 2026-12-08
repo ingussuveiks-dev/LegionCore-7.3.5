@@ -35318,6 +35318,28 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
     }
 
     SendNewItem(newitem, uint32(item->count), false, false, true, loot->bonusLoot);
+
+    // A Slip of the Hand is discovered by gathering Aethril directly.
+    // Keep the rare discovery on the successful herb pickup, so opening the
+    // loot window, killing a Withered, or adding herbs from an item cannot roll it.
+    constexpr uint32 AethrilItem = 124101;
+    constexpr uint32 ASlipOfTheHand = 40017;
+    constexpr float AethrilDiscoveryChance = 0.25f;
+    if (ItemID == AethrilItem && loot->loot_type == LOOT_SKINNING && loot->objGuid.IsGameObject() &&
+        GetMapId() == 1220 && IsAlive() && GetQuestRewardStatus(40016) && GetQuestStatus(ASlipOfTheHand) == QUEST_STATUS_NONE)
+    {
+        GameObject const* herb = GetMap()->GetGameObject(loot->objGuid);
+        Quest const* discovery = sQuestDataStore->GetQuestTemplate(ASlipOfTheHand);
+        if (herb && herb->GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE &&
+            herb->GetGOInfo()->gatheringNode.open == 29 && discovery &&
+            CanTakeQuest(discovery, false) && CanAddQuest(discovery, false) &&
+            roll_chance_f(AethrilDiscoveryChance * sWorld->getRate(RATE_DROP_ZONE_LOOT)))
+        {
+            AddQuestAndCheckCompletion(discovery, nullptr);
+            PlayerTalkClass->SendQuestGiverQuestDetails(discovery, GetGUID(), true, true);
+        }
+    }
+
     UpdateAchievementCriteria(CRITERIA_TYPE_LOOT_ITEM, item->item.ItemID, item->count);
     UpdateAchievementCriteria(CRITERIA_TYPE_LOOT_TYPE, loot->loot_type, item->count);
     UpdateAchievementCriteria(CRITERIA_TYPE_LOOT_EPIC_ITEM, item->item.ItemID, item->count);
