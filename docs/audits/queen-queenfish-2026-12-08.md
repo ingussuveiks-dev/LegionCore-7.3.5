@@ -1,0 +1,7 @@
+# Queen Queenfish 41268
+
+Esošā 12 stundu rotācija 10934 izmanto mērķa izvietojuma apgabalu 7621. Radījums 104258 ar GUID 371943 ielādējas ar peldēšanas kustību un pašreizējo 13 punktu maršrutu 1467043705. Visi 13 punkti atrodas apgabalā 7621 starp izvilktās kartes upes gultni un ūdens virsmu. Darba dati jau satur peldēšanas un laupījuma parametrus. [Kvesta un patruļas apraksts](https://www.wowhead.com/quest%3D41268/queen-queenfish)
+
+`Test-QuestObjectLootNative.ps1 -QueenQueenfish -FixtureConfig <ceļš>` abām frakcijām pārbaudīja *Uniting the Isles*, Fishing 74 un 75 robežu un atteikumu Azsunas iebrukuma laikā. Pēc atteikuma saglabātā rotācija bija pieejama. Spēlētāja un peta pēdējais sitiens izmantoja esošo nāves un atliktās ieskaites ceļu līdz atlīdzībai. Pirmais mēģinājums izolētajā testā neielādēja radījuma laupījuma tabulu. Otrajā mēģinājumā pārbaude vēl nesagaidīja atlikto ieskaiti. Pēc datu ielādes un rindas apstrādes abas frakcijas izpildīja uzdevumu ar saglabātajiem darba iestatījumiem. Klienta peldēšanas animācija un cīņa, sekojot faktiskajai patruļai, vēl jāpārbauda spēlē.
+
+Atkārtotā pārbaude ar kanoniskajām saitēm beidzās bez jaunām servera kļūdām, brīdinājumiem vai avārijām. Abi spēles serveri palika izslēgti. No privātās pārbaudes datubāzes noņemti divi testa atlīdzību ieraksti. Arhīvā `fixed/2026-12-08-queen-queenfish/` saglabāti 87 faili ar manifesta SHA-256 `1D8E281EE7D7A0A397736D54C155C21FBC7AFA262AF7ECB055A8DDAA9082F5D0`. Pagaidu būves failu dzēšana atbrīvoja 518 237 583 baitus.

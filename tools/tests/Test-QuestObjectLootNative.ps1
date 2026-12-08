@@ -116,6 +116,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$LegionHerbClusters,
       [switch]$BilgefinFjarnskaggl,
       [switch]$HighmountainSpearfishing,
+      [switch]$QueenQueenfish,
       [switch]$LegionMiningWorldQuests,[switch]$BrightLeystoneDeposits,[switch]$HighmountainLeystoneOutcrops,[switch]$CrudeLeystoneSeams,[switch]$WarmLeystoneDeposits,[switch]$FieryLeystoneDeposits,[switch]$MassiveLeystoneDeposits,[switch]$AzsunaLeystoneDeposits,[switch]$ValsharahLeystoneDeposits,[switch]$StormheimLeystoneDeposits,[switch]$RegionalLeystoneOutcrops,[switch]$RegionalLeystoneSeams,[switch]$PrimalLeystoneOutcropping,[switch]$LeystoneBasilisks,[switch]$RegionalLeystoneBasilisks,[switch]$StormheimBasiliskBoundary,[switch]$LeywormsWorldQuest,[switch]$LeystoneRumblers,[switch]$RumblerCrystalShards,
       [string]$ExternalLibraryDirectory,
       [switch]$AlliedCity,[switch]$AlliedCityBaseline,[switch]$Duskwither,[switch]$DuskwitherBaseline,
@@ -329,6 +330,7 @@ if($FelwortMastery){++$scopedProbes}
 if($LegionHerbClusters){++$scopedProbes}
 if($BilgefinFjarnskaggl){++$scopedProbes}
 if($HighmountainSpearfishing){++$scopedProbes}
+if($QueenQueenfish){++$scopedProbes}
 if($LegionSkinningWorldQuests){++$scopedProbes}
 if($LegionMiningWorldQuests){++$scopedProbes}
 if($LeystoneBasilisks){++$scopedProbes}
@@ -1598,7 +1600,7 @@ if($LegionSkinningWorldQuests){
  $probeSource = "$PSScriptRoot/LegionSkinningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/LegionSkinningWorldQuests.inc",$query+' " WHERE ID IN(41233,41238,41322,41323,41324,41333,41334,41336,41337,41340,41342,41343) ORDER BY ID"')
 }
-if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing){
+if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $HighmountainSpearfishing -or $QueenQueenfish){
  if($FelwortMastery){
   $probeSource = "$PSScriptRoot/FelwortMasteryNative.cpp"
   [IO.File]::WriteAllText("$out/FelwortMastery.inc",$query+' " WHERE ID=40042"')
@@ -1608,9 +1610,12 @@ if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $Highmou
  }elseif($BilgefinFjarnskaggl){
   $probeSource = "$PSScriptRoot/BilgefinFjarnskagglNative.cpp"
   [IO.File]::WriteAllText("$out/BilgefinFjarnskaggl.inc",$query+' " WHERE ID IN(41296,41547,45727) ORDER BY ID"')
- }else{
+ }elseif($HighmountainSpearfishing){
   $probeSource = "$PSScriptRoot/HighmountainSpearfishingNative.cpp"
   [IO.File]::WriteAllText("$out/HighmountainSpearfishing.inc",$query+' " WHERE ID IN(41253,41694) ORDER BY ID"')
+ }else{
+  $probeSource = "$PSScriptRoot/QueenQueenfishNative.cpp"
+  [IO.File]::WriteAllText("$out/QueenQueenfish.inc",$query+' " WHERE ID IN(41268,41694) ORDER BY ID"')
  }
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25153,25163,25174,25182,25185) ORDER BY ID"')
