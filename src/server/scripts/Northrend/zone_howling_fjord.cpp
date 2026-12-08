@@ -33,6 +33,7 @@ EndContentData */
 #include "Map.h"
 #include "ModelIgnoreFlags.h"
 #include "ScriptMgr.h"
+#include "TruthguardSaga.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
@@ -437,39 +438,17 @@ public:
 
 namespace
 {
-constexpr uint32 Northrend = 571;
-constexpr uint32 HowlingFjord = 495;
-constexpr uint32 EndOfSaga = 42005;
-constexpr uint32 AuraStone = 136710;
-constexpr uint32 TahuCredit = 108669;
-constexpr uint32 CorrectGrave = 251288;
+using namespace TruthguardSaga;
+
 constexpr uint32 CorrectGraveCredit = 108670;
-constexpr uint32 RitualCredit = 105788;
 constexpr uint32 RitualScene = 1256;
 constexpr uint32 RitualPackage = 1610;
-constexpr uint32 RitualAura = 209705;
 constexpr uint32 RitualCreditSpell = 227470;
 constexpr uint32 SkeletonAura = 209556;
 
-bool IsSagaGrave(GameObject const& grave)
-{
-    if (grave.GetMapId() != Northrend)
-        return false;
-
-    switch (grave.GetDBTableGUIDLow())
-    {
-        case 128050: return grave.GetEntry() == 249044;
-        case 128049: return grave.GetEntry() == 249045;
-        case 128048: return grave.GetEntry() == CorrectGrave;
-        default: return false;
-    }
-}
-
 bool HasActiveSaga(Player& player)
 {
-    return player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
-        player.getClass() == CLASS_PALADIN && player.GetMapId() == Northrend && player.GetZoneId() == HowlingFjord &&
-        player.GetQuestStatus(EndOfSaga) == QUEST_STATUS_INCOMPLETE;
+    return player.IsAlive() && player.CanContact() && !player.IsSpectator() && HasActiveQuest(player);
 }
 
 bool CanReachSagaGrave(Player const& player, GameObject const& grave)
@@ -492,12 +471,12 @@ struct go_truthguard_saga_grave : public GameObjectAI
 
     bool GossipUse(Player* player) override
     {
-        if (!IsSagaGrave(*go))
+        if (!IsGrave(go->GetMapId(), go->GetEntry(), go->GetDBTableGUIDLow()))
             return false;
 
-        return !player || !HasActiveSaga(*player) || !player->HasItemCount(AuraStone, 1) ||
-            !player->GetQuestObjectiveData(EndOfSaga, TahuCredit) || player->HasAura(RitualAura) ||
-            !CanReachSagaGrave(*player, *go);
+        return !player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() ||
+            IsGraveUseBlocked(*player, go->GetEntry()) || !player->HasItemCount(AuraStone, 1) ||
+            !player->GetQuestObjectiveData(EndOfSaga, TahuCredit) || !CanReachSagaGrave(*player, *go);
     }
 };
 
@@ -512,7 +491,11 @@ public:
             return false;
 
         if (type == "complete")
+        {
             player->RemoveAurasDueToSpell(SkeletonAura);
+            // SceneCompleted removes the ritual aura after this callback.
+            player->AddDelayedEvent(100, [player] { player->UpdateForQuestWorldObjects(); });
+        }
         else if (type == "Send Kill Credit" && HasActiveSaga(*player) && player->HasAura(RitualAura) &&
             player->GetQuestObjectiveData(EndOfSaga, CorrectGrave) &&
             player->GetQuestObjectiveData(EndOfSaga, CorrectGraveCredit) &&

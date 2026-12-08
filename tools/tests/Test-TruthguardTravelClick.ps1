@@ -82,6 +82,12 @@ foreach($name in @('ChildEquipmentSlots','EquipmentSlots','InventorySlots','Inve
 [IO.File]::WriteAllText("$out/Slots.inc",$slots)
 [IO.File]::WriteAllText("$out/ItemCount.inc",(Block (Get-Content "$repo/src/server/game/Entities/Player/Player.cpp" -Raw) 'bool Player::HasItemCount('))
 $playerSource=Get-Content "$repo/src/server/game/Entities/Player/Player.cpp" -Raw
+$routeSource=Get-Content "$repo/src/server/game/Quests/TruthguardSaga.h" -Raw
+$route="namespace TruthguardSaga {`nconstexpr uint32 Shrine=42017, YrgrimEventKey=DATA_YRGRIM_EVENT;`n"
+foreach($function in @('IsDalaranMount','IsShrineMount','CanDepartDalaran')){$route+=(Block $routeSource "inline bool $function(")+"`n"}
+$route+="bool CanReturnFromShrine(Player const&);`n}`n"
+$route+=Block $playerSource 'bool TruthguardSaga::CanReturnFromShrine('
+[IO.File]::WriteAllText("$out/TruthguardRoute.inc",$route)
 $objectSource=Get-Content "$repo/src/server/game/Entities/Object/Object.cpp" -Raw
 $contact=(Block $playerSource 'Creature* Player::GetNPCIfCanInteractWith(')+"`n"+(Block $playerSource 'bool Player::CanContact(')
 foreach($name in @('IsWithinDistInMap','_IsWithinDist')){$contact+="`n"+((Block $objectSource "bool WorldObject::$name(").Replace("WorldObject::$name", "Unit::$name"))}

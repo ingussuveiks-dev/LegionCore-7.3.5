@@ -46,6 +46,7 @@
 #include "MMapManager.h"
 #include "MapManager.h"
 #include "MardumInvasionBanner.h"
+#include "TruthguardSaga.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
 #include "NazgrimFirstborn.h"
@@ -4025,11 +4026,13 @@ void GameObject::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* t
 
     bool campObject = IsAridenCampObject(this);
     bool const invasionBanner = MardumInvasionBanner::IsBanner(*this);
-    bool const personalFlags = campObject || IsQuestLootChest(*this) || invasionBanner;
+    bool const sagaGrave = TruthguardSaga::IsGrave(GetMapId(), GetEntry(), GetDBTableGUIDLow());
+    bool const personalFlags = campObject || IsQuestLootChest(*this) || invasionBanner || sagaGrave;
     bool const bannerUsed = invasionBanner && (target->GetQuestRewardStatus(MardumInvasionBanner::Quest) ||
         target->GetQuestObjectiveData(MardumInvasionBanner::Quest, GetEntry()) > 0);
     bool const unavailable = (campObject && !CanUseAridenCampObject(this, target)) ||
-        QuestLootChest::IsUnavailable(*this, target) || bannerUsed;
+        QuestLootChest::IsUnavailable(*this, target) || bannerUsed ||
+        (sagaGrave && TruthguardSaga::IsGraveUseBlocked(*target, GetEntry()));
     bool forcedFlags = personalFlags || (GetGoType() == GAMEOBJECT_TYPE_CHEST && GetGOInfo()->chest.usegrouplootrules && HasLootRecipient());
     bool targetIsGM = target->isGameMaster();
 

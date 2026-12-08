@@ -146,6 +146,7 @@
 #include "PlayerDefines.h"
 #include "QueryHolder.h"
 #include "QuestData.h"
+#include "TruthguardSaga.h"
 #include "QuestItemObjectUse.h"
 #include "QuestLootChest.h"
 #include "QuestDef.h"
@@ -33442,6 +33443,12 @@ void Player::UpdateForQuestWorldObjects()
             if (!obj)
                 continue;
 
+            if (TruthguardSaga::IsTravelMount(obj->GetMapId(), obj->GetEntry(), obj->GetDBTableGUIDLow()))
+            {
+                obj->BuildValuesUpdateBlockForPlayer(&udata, this);
+                continue;
+            }
+
             // check if this unit requires quest specific flags
             if (obj->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK))
             {
@@ -36067,9 +36074,28 @@ void Player::ResummonPetTemporaryUnSummonedIfAny()
     m_temporaryUnsummonedPetNumber = 0;
 }
 
+bool TruthguardSaga::CanReturnFromShrine(Player const& player)
+{
+    QuestStatus const status = player.GetQuestStatus(Shrine);
+    if (player.getClass() != CLASS_PALADIN || player.GetQuestRewardStatus(Shrine) ||
+        (status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE) ||
+        !player.HasItemCount(128866, 1, true))
+        return false;
+
+    auto* scenario = sScenarioMgr->GetScenario(player.GetInstanceId());
+    auto* instance = player.GetInstanceScript();
+    return scenario && scenario->GetScenarioId() == 1082 && instance && instance->GetData(YrgrimEventKey) == 7;
+}
+
 bool Player::canSeeSpellClickOn(Creature const* c) const
 {
     if (!c->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK))
+        return false;
+
+    if ((TruthguardSaga::IsDalaranMount(c->GetMapId(), c->GetEntry(), c->GetDBTableGUIDLow()) &&
+         !TruthguardSaga::CanDepartDalaran(*this)) ||
+        (TruthguardSaga::IsShrineMount(c->GetMapId(), c->GetEntry(), c->GetDBTableGUIDLow()) &&
+         !TruthguardSaga::CanReturnFromShrine(*this)))
         return false;
 
     SpellClickInfoMapBounds clickPair = sObjectMgr->GetSpellClickInfoMapBounds(c->GetEntry());

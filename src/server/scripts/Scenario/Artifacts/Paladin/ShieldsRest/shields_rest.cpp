@@ -9,8 +9,11 @@
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include "TemporarySummon.h"
+#include "TruthguardSaga.h"
 #include "Vehicle.h"
 #include "shields_rest.h"
+
+static_assert(DATA_YRGRIM_EVENT == TruthguardSaga::YrgrimEventKey);
 
 //Phases: 6363
 
@@ -1218,22 +1221,12 @@ public:
                     return;
                 if (me->GetEntry() == NPC_HIPPOGRYPH_DALARAN && me->GetMapId() == 1220)
                 {
-                    if (status == QUEST_STATUS_INCOMPLETE)
-                    {
+                    if (TruthguardSaga::CanDepartDalaran(*player))
                         SummonForPlayer(player, SPELL_SUMMON_HIPPO);
-                    }
                 }
-                if (me->GetEntry() == NPC_HIPPOGRYPH_SCENARIO && me->GetMapId() == 1495)
-                {
-                    Scenario* scenario = sScenarioMgr->GetScenario(me->GetInstanceId());
-                    if (!scenario || scenario->GetScenarioId() != 1082 || !player->HasItemCount(128866, 1, true))
-                        return;
-                    if (InstanceScript* instance = player->GetInstanceScript())
-                        if (instance->GetData(DATA_YRGRIM_EVENT) == 7)
-                        {
-                            SummonForPlayer(player, SPELL_SUMMON_HIPPO_INST);
-                        }
-                }
+                if (me->GetEntry() == NPC_HIPPOGRYPH_SCENARIO && me->GetMapId() == 1495 &&
+                    TruthguardSaga::CanReturnFromShrine(*player))
+                    SummonForPlayer(player, SPELL_SUMMON_HIPPO_INST);
             }
         }
 
@@ -1388,6 +1381,7 @@ public:
                     instance->DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, 50545); //Step End
                     if (instance->GetData(DATA_YRGRIM_EVENT) == 6)
                         instance->SetData(DATA_YRGRIM_EVENT, 7);
+                    player->UpdateForQuestWorldObjects();
                     player->CastSpell(player, SPELL_TRUTHGUARD_SCENE, true);
                     if (Creature* trigger = go->FindNearestCreature(NPC_TRUTHGUARD_OATHSEEKER, 20.0f, true))
                         trigger->DespawnOrUnsummon();

@@ -137,7 +137,8 @@ struct Player : Unit
     ReputationManager reputation;
     Player* ToPlayer() override { return this; }
     QuestStatus GetQuestStatus(uint32 questId) const { assert(questId==42017); return quest; }
-    InstanceScript* GetInstanceScript() { return hasInstance?&scenarioInstance:nullptr; }
+    InstanceScript* GetInstanceScript() const { return hasInstance?&scenarioInstance:nullptr; }
+    uint32 GetInstanceId() const { return 99; }
     uint32 GetGUIDLow() const { return identity; }
     bool IsAlive() const { return alive; }
     bool GetQuestRewardStatus(uint32 questId) const { assert(questId==42017); return rewarded; }
@@ -171,6 +172,7 @@ struct Creature : Unit
     bool summoned=false,IsAIEnabled=true;
     uint32 hides=0;
     uint32 mapId=1220,instance=99;
+    uint64 spawn = 0;
     bool alive=true,hostile=false,spellclick=true;
     ObjectGuid charmer;
     uint32 npcFlags2=0,unitFlags2=18432;
@@ -181,6 +183,7 @@ struct Creature : Unit
     bool isSummon() const { return summoned; }
     uint32 GetMapId() const { return mapId; }
     uint32 GetInstanceId() const { return instance; }
+    uint64 GetDBTableGUIDLow() const { return spawn; }
     bool IsAlive() const {return alive;}
     Template const* GetCreatureTemplate() const {return &creatureTemplate;}
     ObjectGuid GetCharmerGUID() const {return charmer;}
@@ -208,6 +211,7 @@ namespace ObjectAccessor
     Player* GetPlayer(Creature const&,ObjectGuid identity) { auto found=players.find(identity); return found==players.end()?nullptr:found->second; }
 }
 #include "Contact.inc"
+#include "TruthguardRoute.inc"
 struct Script : BaseAI
 {
     Creature* me;

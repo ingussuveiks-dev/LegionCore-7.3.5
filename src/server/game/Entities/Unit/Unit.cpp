@@ -77,6 +77,7 @@
 #include "Player.h"
 #include "PlayerDefines.h"
 #include "QuestDef.h"
+#include "TruthguardSaga.h"
 #include "ScenarioMgr.h"
 #include "SpectatorAddon.h"
 #include "Spell.h"
@@ -25864,6 +25865,8 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
         visibleFlag |= UF_FLAG_PARTY_MEMBER;
 
     Creature const* creature = ToCreature();
+    bool const truthguardMount = creature &&
+        TruthguardSaga::IsTravelMount(creature->GetMapId(), creature->GetEntry(), creature->GetDBTableGUIDLow());
 
     *data << uint8(blockCount);
     std::size_t maskPos = data->wpos();
@@ -25875,7 +25878,8 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
             ((flags[index] & visibleFlag) & UF_FLAG_SPECIAL_INFO) ||
             ((updateType == UPDATETYPE_VALUES ? _changesMask[index] : m_uint32Values[index]) && (flags[index] & visibleFlag)) ||
             (index == UNIT_FIELD_AURA_STATE && HasFlag(UNIT_FIELD_AURA_STATE, PER_CASTER_AURA_STATE_MASK)) ||
-            (index == OBJECT_FIELD_DYNAMIC_FLAGS && target->needUpdateDynamicFlags))
+            (index == OBJECT_FIELD_DYNAMIC_FLAGS && target->needUpdateDynamicFlags) ||
+            (index == UNIT_FIELD_NPC_FLAGS && truthguardMount))
         {
             UpdateMask::SetUpdateBit(data->contents() + maskPos, index);
 

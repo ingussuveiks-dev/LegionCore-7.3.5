@@ -125,6 +125,7 @@ struct Player : Unit
         assert(item==128866 && count==1); return carried || (includeBank && bank);
     }
     InstanceScript* GetInstanceScript() { return instancePresent?&testInstance:nullptr; }
+    void UpdateForQuestWorldObjects() { }
     Item* GetItemByEntry(uint32 identity) { assert(identity==128866); return carried?&storedItem:nullptr; }
     Item* GetChildItemByGuid(uint32 identity) { return childPresent && identity==childItem.guid?&childItem:nullptr; }
     InventoryResult CanEquipItem(uint32 slot,uint16& destination,Item* item,bool swap)
