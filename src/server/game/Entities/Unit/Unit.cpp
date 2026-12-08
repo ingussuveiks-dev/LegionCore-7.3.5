@@ -24897,6 +24897,8 @@ void Unit::_ExitVehicle(Position const* exitPosition)
     ObjectGuid pirateBoat;
     if (player && (PirateAccuracy::FrostCannonRider(veh) == player || PirateAccuracy::CannonRider(veh, true) == player))
         pirateBoat = veh->GetVehicleBase()->GetGUID();
+    bool const innaDismount = TruthguardSaga::IsInnaDismount(GetMapId(), GetEntry(), veh->GetEntry()) &&
+        IsAlive() && veh->IsAlive() && !veh->GetTransport() && m_vehicle->GetPassenger(0) == this;
     m_vehicle->RemovePassenger(this);
 
     // If player is on mounted duel and exits the mount should immediately lose the duel
@@ -24915,7 +24917,14 @@ void Unit::_ExitVehicle(Position const* exitPosition)
     else
         pos = *exitPosition;
 
-    if (veh->IsCreature() && veh->IsAIEnabled)
+    if (innaDismount)
+    {
+        pos.Relocate(4808.66f, 135.47f, -8.28f, 4.15f);
+        float const floor = GetHeight(pos.GetPositionX(), pos.GetPositionY(), -2.0f, true, 12.0f);
+        if (std::isfinite(floor) && floor > INVALID_HEIGHT)
+            pos.m_positionZ = floor;
+    }
+    else if (veh->IsCreature() && veh->IsAIEnabled)
     {
         if (auto creature = veh->ToCreature())
             creature->AI()->CalcExitVehiclePos(pos);
@@ -24948,9 +24957,22 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         transport->AddPassenger(this);
     }
 
+    if (innaDismount)
+    {
+        SetCanFly(false);
+        SetHover(false);
+        SetDisableGravity(false);
+        SetAnimTier(AnimTier::Ground);
+    }
+
     Movement::MoveSplineInit init(*this);
-    init.MoveTo(x, y, z);
-    init.SetFacing(GetOrientation());
+    init.MoveTo(x, y, z, !innaDismount);
+    if (innaDismount)
+    {
+        // The airborne passenger has a floor destination and one falling spline.
+        init.SetFall();
+    }
+    init.SetFacing(innaDismount ? o : GetOrientation());
     if (!transport)
         init.SetTransportExit();
     else

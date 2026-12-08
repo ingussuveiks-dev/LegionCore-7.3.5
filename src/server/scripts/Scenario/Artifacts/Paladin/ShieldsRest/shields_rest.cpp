@@ -6,6 +6,7 @@
 #include "ArtifactAcquisitionInventory.h"
 #include "ScriptedCreature.h"
 #include "GameObjectAI.h"
+#include "MoveSpline.h"
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include "TemporarySummon.h"
@@ -14,6 +15,7 @@
 #include "shields_rest.h"
 
 static_assert(DATA_YRGRIM_EVENT == TruthguardSaga::YrgrimEventKey);
+static_assert(NPC_INNA_THE_CRYPTSTALKER == TruthguardSaga::Inna && NPC_DRAKE_SHAE == TruthguardSaga::Shae);
 
 //Phases: 6363
 
@@ -388,48 +390,21 @@ public:
                     if (me->GetVehicleKit())
                         me->GetVehicleKit()->RemoveAllPassengers();
                 }
-                else
-                {
-                    Talk(1);
-                    me->SetFacingTo(4.15f);
-                    me->SetReactState(REACT_AGGRESSIVE);
-                    me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NOT_ATTACKABLE_1);
-                    me->SetByteValue(UNIT_FIELD_BYTES_2, 0, SHEATH_STATE_RANGED);
-                    me->SetUInt32Value(UNIT_FIELD_EMOTE_STATE, EMOTE_STATE_READY_BOW);
-                if (Unit* owner = me->GetAnyOwner())
-                    if (Creature* summoner = owner->ToCreature())
-                    {
-                        summoner->SetReactState(REACT_AGGRESSIVE);
-                        summoner->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NOT_ATTACKABLE_1);
-                    }
-                }
             }
         }
 
-        void PassengerBoarded(Unit* who, int8 /*seatId*/, bool apply) override
+        void PassengerBoarded(Unit* who, int8 seatId, bool apply) override
         {
-            if (!apply && me->GetEntry() == NPC_DRAKE_SHAE && who && who->GetEntry() == NPC_INNA_THE_CRYPTSTALKER)
-            {
-                if (Creature* pass = who->ToCreature())
-                    pass->AI()->DoAction(true);
-            }
-        }
-
-        void CalcExitVehiclePos(Position& position) override
-        {
-            if (me->GetEntry() != NPC_DRAKE_SHAE || me->GetMapId() != 1495)
-                return;
-
-            float const x = position.GetPositionX();
-            float const y = position.GetPositionY();
-            float const floor = me->GetHeight(x, y, std::max(0.f, position.GetPositionZ() + 2.0f), true, 30.0f);
-            if (std::isfinite(floor) && floor > INVALID_HEIGHT)
-                position.Relocate(x, y, floor, position.GetOrientation());
+            if (!apply && seatId == 0 && who && who->IsAlive() && me->IsAlive() &&
+                TruthguardSaga::IsInnaDismount(me->GetMapId(), who->GetEntry(), me->GetEntry()))
+                if (Creature* passenger = who->ToCreature(); passenger && passenger->IsAIEnabled)
+                    passenger->AI()->DoAction(ACTION_1);
         }
 
         void DoAction(int32 const action) override
         {
-            events.RescheduleEvent(EVENT_2, 1000); //Inna
+            if (action == ACTION_1 && me->GetEntry() == NPC_INNA_THE_CRYPTSTALKER)
+                events.RescheduleEvent(EVENT_2, 1000);
         }
 
         void SpellHit(Unit* caster, const SpellInfo* spell) override
@@ -465,17 +440,24 @@ public:
                         events.RescheduleEvent(EVENT_3, 3000);
                         break;
                     case EVENT_3: // Inna
-                    {
-                        Position landing(4808.66f, 135.47f, -8.28f, 4.15f);
-                        float const floor = me->GetHeight(landing.GetPositionX(), landing.GetPositionY(), -2.0f, true, 12.0f);
-                        if (std::isfinite(floor) && floor > INVALID_HEIGHT)
-                            landing.Relocate(landing.GetPositionX(), landing.GetPositionY(), floor, landing.GetOrientation());
-                        SetFlyMode(false);
-                        me->SetHover(false);
-                        me->GetMotionMaster()->MovePoint(1, landing);
-                        me->SetHomePosition(landing);
+                        if (!me->movespline->Finalized())
+                        {
+                            events.RescheduleEvent(EVENT_3, 100);
+                            break;
+                        }
+                        Talk(1);
+                        me->SetHomePosition(me->GetPosition());
+                        me->SetReactState(REACT_AGGRESSIVE);
+                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NOT_ATTACKABLE_1);
+                        me->SetByteValue(UNIT_FIELD_BYTES_2, 0, SHEATH_STATE_RANGED);
+                        me->SetUInt32Value(UNIT_FIELD_EMOTE_STATE, EMOTE_STATE_READY_BOW);
+                        if (Unit* owner = me->GetAnyOwner())
+                            if (Creature* summoner = owner->ToCreature())
+                            {
+                                summoner->SetReactState(REACT_AGGRESSIVE);
+                                summoner->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NOT_ATTACKABLE_1);
+                            }
                         break;
-                    }
                     case EVENT_4: //Drake
                         DoCastVictim(SPELL_LIGHTNING_BLAST);
                         events.RescheduleEvent(EVENT_4, 3000);

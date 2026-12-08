@@ -15,6 +15,14 @@ constexpr uint32 RitualCredit = 105788;
 constexpr uint32 RitualAura = 209705;
 constexpr uint32 Shrine = 42017;
 constexpr uint32 YrgrimEventKey = 6;
+constexpr uint32 ShrineMap = 1495;
+constexpr uint32 Inna = 106245;
+constexpr uint32 Shae = 106246;
+
+inline bool IsInnaDismount(uint32 map, uint32 passenger, uint32 vehicle)
+{
+    return map == ShrineMap && passenger == Inna && vehicle == Shae;
+}
 
 inline bool IsDalaranMount(uint32 map, uint32 entry, uint64 spawn)
 {
@@ -23,7 +31,7 @@ inline bool IsDalaranMount(uint32 map, uint32 entry, uint64 spawn)
 
 inline bool IsShrineMount(uint32 map, uint32 entry, uint64 spawn)
 {
-    return map == 1495 && entry == 106203 && spawn == 382186;
+    return map == ShrineMap && entry == 106203 && spawn == 382186;
 }
 
 inline bool IsTravelMount(uint32 map, uint32 entry, uint64 spawn)
