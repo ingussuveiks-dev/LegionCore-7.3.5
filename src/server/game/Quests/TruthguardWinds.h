@@ -35,8 +35,9 @@ inline Position VisualOrigin()
     // The visible texture fades before the model's outer vertices. Align the
     // visible edge with the end of the wind corridor at the foot of the stairs.
     constexpr float transparentEdge = 4.5f;
-    // Keep the 0.5-yard floor attachments above the raised stone in the center.
-    return {OriginX + transparentEdge * ForwardX, OriginY + transparentEdge * ForwardY, Floor - 0.25f, Facing};
+    // At floor height, the lowest 0.5-yard attachment clears the center stone,
+    // which reaches 0.48 yards above the surrounding floor.
+    return {OriginX + transparentEdge * ForwardX, OriginY + transparentEdge * ForwardY, Floor, Facing};
 }
 
 inline float Along(float x, float y)
