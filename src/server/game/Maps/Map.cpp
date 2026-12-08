@@ -57,6 +57,7 @@
 #include "InstanceScript.h"
 #include "LFGMgr.h"
 #include "Map.h"
+#include "BrokenPrecipice.h"
 #include "FelsoulHuntRide.h"
 #include "SurrenderOrElse.h"
 #include "SunsongRanchTutorial.h"
@@ -5225,6 +5226,23 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
                     return nullptr;
     }
 
+    Player* greblinRescuer = nullptr;
+    if (entry == BrokenPrecipice::FallingGreblin && spellId == BrokenPrecipice::Unhook)
+    {
+        using namespace BrokenPrecipice;
+        greblinRescuer = summoner ? summoner->ToPlayer() : nullptr;
+        if (GetId() != MapId || !properties || properties->ID != UnhookSummon || !greblinRescuer ||
+            !greblinRescuer->IsAlive() || greblinRescuer->GetQuestStatus(Rescue) != QUEST_STATUS_INCOMPLETE ||
+            greblinRescuer->GetQuestObjectiveData(Rescue, HangingGreblin) ||
+            pos.GetExactDist(3991.61f, 7059.37f, 70.11f) > 2.0f)
+            return nullptr;
+
+        for (ObjectGuid const& guid : *greblinRescuer->GetSummonList(FallingGreblin))
+            if (Creature* actor = GetCreature(guid); actor && actor->HasQuestObjectScope() &&
+                !actor->IsQuestObjectExpired() && !actor->IsDespawn())
+                return nullptr;
+    }
+
     if (summoner && entry != 114975 && entry != 44548 && entry != 230018 && entry != 230019)  // hack for brawguild
     {
         std::list<Creature*> creatures;
@@ -5723,6 +5741,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE) && scenario && scenario->GetScenarioId() == scenarioId)
             owner->BindQuestObject(questId, summon);
     }
+
+    if (greblinRescuer)
+        greblinRescuer->BindQuestObject(BrokenPrecipice::Rescue, summon);
 
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spellId);
     if (summoner)

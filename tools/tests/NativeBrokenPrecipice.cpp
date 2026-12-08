@@ -1,0 +1,265 @@
+#define LEGION_MINING_DEPOSITS_SUPPORT_ONLY
+#include "LegionMiningWorldQuestsNative.cpp"
+#include "BrokenPrecipice.h"
+#include "DynamicTree.h"
+#include "GameObjectModel.h"
+#include "GameObjectPackets.h"
+#include "GossipData.h"
+
+void AddSC_wod_nagrand();
+
+namespace
+{
+namespace Precipice = BrokenPrecipice;
+constexpr uint32 Preservation = 35970;
+constexpr uint32 Onslaught = 35972;
+constexpr uint32 Dizzy = 37511;
+Position const Trail{3995.0f, 7060.0f, 66.686f, 3.14f};
+
+void LoadPrecipice(std::string const& migration)
+{
+    auto const questIds = std::string("(35945,35970,35972,35973,35985,36117,37511,37516,37517,37671)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    for (auto const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
+        ShadowWorldTable(table, "ID IN" + questIds);
+    ShadowWorldTable("quest_objectives", "QuestID IN" + questIds);
+    ShadowWorldTable("quest_visual_effect", "ID IN (SELECT ID FROM quest_objectives)");
+    ShadowWorldTable("creature", "map=1116 AND id IN(76508,83570,83641,83655,83686,83695,83734,83750,88892)");
+    ShadowWorldTable("creature_template", "entry IN(76508,83570,83641,83655,83686,83695,83734,83750,88892)");
+    ShadowWorldTable("creature_template_addon", "entry IN(76508,83570,83641,83655,83686,83695,83734,83750,88892)");
+    ShadowWorldTable("creature_queststarter", "quest IN" + questIds);
+    ShadowWorldTable("creature_questender", "quest IN" + questIds);
+    ShadowWorldTable("gameobject", "map=1116 AND id IN(232568,233510,233516,233554)");
+    ShadowWorldTable("gameobject_template", "entry IN(232568,233510,233516,233554)");
+    ShadowWorldTable("gameobject_loot_template", "Entry IN(54522,54525,54540)");
+    ShadowWorldTable("conditions", "(SourceTypeOrReferenceId=13 AND SourceEntry=167545) OR (SourceTypeOrReferenceId=19 AND SourceEntry IN" + questIds + ")");
+    if (!migration.empty())
+    {
+        ApplyMigration(migration);
+        ApplyMigration(migration);
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadScriptNames();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadTrinityStrings();
+    sObjectMgr->LoadCreatureTemplates();
+    sObjectMgr->LoadCreatureClassLevelStats();
+    sObjectMgr->LoadCreatureScalingData();
+    sObjectMgr->LoadCreatureTemplateAddons();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadNPCText();
+    sGossipDataStore->LoadGossipMenu();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadGameObjectTemplate();
+    if (!migration.empty())
+    {
+        sConditionMgr->LoadConditions();
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_wod_nagrand();
+        sScriptMgr->SwapScriptContext(true);
+    }
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellPrcoCheck();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 25310671);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 25310674);
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameobjects();
+    Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))() == 3, "The original chest loot tables did not load");
+    LoadGameObjectModelList(sWorld->GetDataPath());
+    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Precipice::MapId, {}}});
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Precipice::MapId, {}}});
+}
+
+void MovePrecipice(LootPlayer& player, Position const& location)
+{
+    auto* map = player.GetMap();
+    map->LoadGrid(location.GetPositionX(), location.GetPositionY());
+    map->PlayerRelocation(&player, location.GetPositionX(), location.GetPositionY(), location.GetPositionZ(), location.GetOrientation());
+    uint32 zone = 0, area = 0;
+    player.GetZoneAndAreaId(zone, area);
+    player.UpdateZone(zone, area);
+}
+
+void ClickPrecipice(LootPlayer& player, GameObject const& object)
+{
+    WorldPackets::GameObject::GameObjectUse use{WorldPacket(CMSG_GAME_OBJ_USE)};
+    use.Guid = object.GetGUID();
+    player.GetSession()->HandleGameObjectUse(use);
+}
+
+void ApproachGlider(LootPlayer& player, GameObject const& glider)
+{
+    unsigned int reachable = 0;
+    for (float distance : {1.5f, 2.5f, 3.5f, 4.5f})
+        for (unsigned int direction = 0; direction < 12; ++direction)
+        {
+            float const angle = float(direction) * float(M_PI) / 6.f;
+            float const x = glider.GetPositionX() + std::cos(angle) * distance;
+            float const y = glider.GetPositionY() + std::sin(angle) * distance;
+            float const z = player.GetHeight(x, y, glider.GetPositionZ() + 1.f);
+            if (std::abs(z - glider.GetPositionZ()) > 7.f)
+                continue;
+            MovePrecipice(player, {x, y, z, angle + float(M_PI)});
+            if (!glider.IsWithinDistInMap(&player, glider.GetInteractionDistance()))
+                continue;
+            ++reachable;
+            DynamicTreeCallback collision;
+            collision.filter = [&glider](GameObject const* obstacle) { return obstacle != &glider; };
+            auto const contact = glider.GetHitSpherePointFor(player.GetPosition());
+            if (player.GetMap()->isInLineOfSight(x, y, z + 2.0f, contact.GetPositionX(), contact.GetPositionY(),
+                contact.GetPositionZ() + 2.0f, player.GetPhases(), VMAP::ModelIgnoreFlags::Nothing, &collision, &player))
+                return;
+        }
+    throw std::runtime_error("No reachable terrain at the glider with line of sight; in range=" + std::to_string(reachable));
+}
+
+void AcceptPrecipice(LootPlayer& player, Creature const& giver, uint32 quest)
+{
+    WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    accept.QuestGiverGUID = giver.GetGUID();
+    accept.QuestID = quest;
+    player.GetSession()->HandleQuestGiverAcceptQuest(accept);
+}
+
+void RewardPrecipice(LootPlayer& player, Creature const& giver, uint32 quest)
+{
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestGiverGUID = giver.GetGUID();
+    reward.QuestID = quest;
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+}
+
+void RewardPrevious(LootPlayer& player, Creature& giver, uint32 quest)
+{
+    auto const* intro = sQuestDataStore->GetQuestTemplate(quest);
+    player.AddQuest(intro, &giver);
+    player.SetQuestStatus(quest, QUEST_STATUS_COMPLETE);
+    RewardPrecipice(player, giver, quest);
+    Require(player.GetQuestRewardStatus(quest), "The matching faction introduction did not turn in at Greblin");
+}
+
+void LootPrecipiceChest(LootPlayer& player, GameObject& source, uint32 item)
+{
+    source.Update(5000);
+    Require(source.ActivateToQuest(&player), "A native chest did not activate for the preservation quest");
+    Require(player.CastSpell(&source, 6477, false) == SPELL_CAST_OK, "The ordinary chest opening cast failed");
+    for (uint32 tick = 0; tick < 40 && player.GetLootGUID() != source.GetGUID(); ++tick)
+        Advance(player, 100);
+    auto* loot = source.IsPersonal() ? player.GetPersonalLoot(source.GetGUID()) : &source.loot;
+    Require(player.GetLootGUID() == source.GetGUID() && loot, "The original opening spell did not reach chest loot");
+    WorldPackets::Loot::LootResponse response;
+    loot->BuildLootResponse(response, &player, OWNER_PERMISSION);
+    Require(response.Items.size() == 1 && response.Items.front().Loot.ItemID == item && response.Items.front().Quantity == 1,
+        "A native chest offered the wrong quest item");
+    WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+    take.Loot.push_back({loot->GetGUID(), response.Items.front().LootListID});
+    player.GetSession()->HandleAutostoreLootItemOpcode(take);
+    Require(player.GetItemCount(item) == 1, "The ordinary loot packet failed to store the relic");
+    WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+    release.Unit = source.GetGUID();
+    player.GetSession()->HandleLootRelease(release);
+}
+
+void CheckPrecipice()
+{
+    auto const migration = sConfigMgr->GetStringDefault("BrokenPrecipice.Migration", "");
+    LoadPrecipice(migration);
+    Map map(Precipice::MapId, 300, 0, DIFFICULTY_NONE);
+    map.LoadGrid(Trail.GetPositionX(), Trail.GetPositionY());
+    LootPlayer alliance(KeepSession(map, "Broken Precipice Alliance"), map, 35945, Trail);
+    LootPlayer horde(KeepSession(map, "Broken Precipice Horde"), map, 35946, Trail);
+    PrepareVisitor(alliance, RACE_HUMAN);
+    PrepareVisitor(horde, RACE_ORC);
+    for (auto* player : {&alliance, &horde})
+    {
+        player->SetLevel(105);
+        MovePrecipice(*player, Trail);
+    }
+
+    auto* hanging = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Precipice::MapId, Precipice::HangingGreblin, Precipice::HangingSpawn));
+    auto* rescued = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Precipice::MapId, Precipice::RescuedGreblin, Precipice::RescuedSpawn));
+    auto* glider = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Precipice::MapId, Precipice::Glider, Precipice::GliderSpawn));
+    Require(hanging && glider, "The original hanged Greblin and glider did not load");
+    glider->Update(5000);
+    RewardPrevious(alliance, *hanging, 35985);
+    RewardPrevious(horde, *hanging, 36117);
+    AcceptPrecipice(alliance, *hanging, Precipice::Rescue);
+    AcceptPrecipice(horde, *hanging, Precipice::Rescue);
+    Require(alliance.GetQuestStatus(Precipice::Rescue) == QUEST_STATUS_INCOMPLETE &&
+        horde.GetQuestStatus(Precipice::Rescue) == QUEST_STATUS_INCOMPLETE, "Alliance or Horde could not accept Greblin's follow-up");
+
+    if (migration.empty())
+    {
+        ClickPrecipice(alliance, *glider);
+        Advance(alliance, 1000);
+        Require(!rescued && !glider->ActivateToQuest(&alliance) &&
+            !WorldDatabase.Query("SELECT 1 FROM gameobject WHERE id IN (233510,233516,233554) LIMIT 1") &&
+            !alliance.GetQuestObjectiveData(Precipice::Rescue, Precipice::HangingGreblin),
+            "The original missing rescue and receiver did not reproduce");
+        std::cout << "BASELINE original glider has no active use and there is no ground receiver or preservation chest\n";
+        return;
+    }
+
+    Require(rescued && alliance.canSeeOrDetect(hanging) && !alliance.canSeeOrDetect(rescued) &&
+        glider->ActivateToQuest(&alliance), "The ground receiver or glider was exposed at the wrong stage");
+    ApproachGlider(alliance, *glider);
+    ClickPrecipice(alliance, *glider);
+    Advance(alliance, 100);
+    Creature* fall = Owned(alliance, Precipice::FallingGreblin);
+    Require(fall, "The original glider did not publish the native fall");
+    Require(fall->HasQuestObjectScope() && alliance.canSeeOrDetect(fall) && !horde.canSeeOrDetect(fall) &&
+        !alliance.GetQuestObjectiveData(Precipice::Rescue, Precipice::HangingGreblin),
+        "The original glider did not start a private native fall with the quest still pending");
+    ClickPrecipice(alliance, *glider);
+    Advance(alliance, 100);
+    Require(Owned(alliance, Precipice::FallingGreblin) == fall &&
+        alliance.GetSummonList(Precipice::FallingGreblin)->size() == 1, "Repeated glider use produced a second actor");
+    for (uint32 tick = 0; tick < 70 && alliance.GetQuestStatus(Precipice::Rescue) == QUEST_STATUS_INCOMPLETE; ++tick)
+    {
+        fall->Update(100);
+        map.MoveAllCreaturesInMoveList();
+    }
+    if (alliance.GetQuestObjectiveData(Precipice::Rescue, Precipice::HangingGreblin) != 1)
+        throw std::runtime_error("The native landing did not award Greblin credit at " +
+            std::to_string(fall->GetPositionX()) + ", " + std::to_string(fall->GetPositionY()) + ", " +
+            std::to_string(fall->GetPositionZ()));
+    Require(alliance.GetQuestStatus(Precipice::Rescue) == QUEST_STATUS_COMPLETE, "Greblin credit did not complete the rescue quest");
+    Require(alliance.canSeeOrDetect(rescued) && !alliance.canSeeOrDetect(hanging) && !glider->ActivateToQuest(&alliance) &&
+        horde.GetQuestStatus(Precipice::Rescue) == QUEST_STATUS_INCOMPLETE && horde.canSeeOrDetect(hanging),
+        "The native landing did not switch only the owner's Greblin and glider interaction");
+
+    MovePrecipice(alliance, Trail);
+    RewardPrecipice(alliance, *rescued, Precipice::Rescue);
+    Require(alliance.GetQuestRewardStatus(Precipice::Rescue) &&
+        alliance.CanTakeQuest(sQuestDataStore->GetQuestTemplate(Preservation), false) &&
+        alliance.CanTakeQuest(sQuestDataStore->GetQuestTemplate(Onslaught), false) &&
+        !alliance.CanTakeQuest(sQuestDataStore->GetQuestTemplate(Dizzy), false),
+        "The rescue must open both branch quests and keep Dizzy locked");
+    AcceptPrecipice(alliance, *rescued, Preservation);
+    Advance(alliance, 2500); // The walk to the first chest outlasts the native rescue phase cast.
+
+    for (auto const& [guid, entry, item] : std::array<std::tuple<uint64, uint32, uint32>, 3>{{
+        {25310671, 233510, 113594}, {25310672, 233554, 113615}, {25310673, 233516, 113603}}})
+    {
+        auto const* placement = sObjectMgr->GetGOData(guid);
+        Require(placement && placement->id == entry && placement->areaId == 7303, "A relic's terrain placement is missing");
+        MovePrecipice(alliance, {placement->posX, placement->posY, placement->posZ, 0.f});
+        auto* chest = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Precipice::MapId, entry, guid));
+        Require(chest && !chest->ActivateToQuest(&horde), "A relic was not published or was active for an ineligible player");
+        LootPrecipiceChest(alliance, *chest, item);
+    }
+    Require(alliance.GetQuestStatus(Preservation) == QUEST_STATUS_COMPLETE, "The three distinct relics did not complete Preservation Capitalization");
+    MovePrecipice(alliance, Trail);
+    RewardPrecipice(alliance, *rescued, Preservation);
+    Require(alliance.GetQuestRewardStatus(Preservation) &&
+        !alliance.CanTakeQuest(sQuestDataStore->GetQuestTemplate(Dizzy), false), "One branch alone unlocked the next campaign quest");
+    std::cout << "PASS native Broken Precipice acceptance for both factions, landing, personal actor, three native relics and branch prerequisites\n";
+}
+}
+
+int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckPrecipice, false); }

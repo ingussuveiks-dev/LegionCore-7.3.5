@@ -9,6 +9,7 @@ void AddSC_bloodmaul_campaign_events();
 void AddSC_seismic_campaign();
 void AddSC_exarch_campaign();
 void AddSC_wod_shadowmoon_valley();
+void AddSC_wod_nagrand();
 
 void AddSC_instance_auchindoun();
 void AddSC_auchindoun();
@@ -90,6 +91,7 @@ void AddDraenorScripts()
     AddSC_seismic_campaign();
     AddSC_exarch_campaign();
     AddSC_wod_shadowmoon_valley();
+    AddSC_wod_nagrand();
 
     AddSC_instance_auchindoun();
     AddSC_auchindoun();

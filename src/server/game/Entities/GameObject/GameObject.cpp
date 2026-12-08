@@ -23,6 +23,7 @@
 #include "BarrierToEntry.h"
 #include "CellImpl.h"
 #include "ChallengeMgr.h"
+#include "BrokenPrecipice.h"
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
 #include "DatabaseEnv.h"
@@ -2151,6 +2152,10 @@ bool Siegebreaker::CanSabotage(GameObject const& engine, Player const& player)
 
 bool GameObject::ActivateToQuest(Player* target) const
 {
+    if (BrokenPrecipice::IsRescueGlider(GetMapId(), GetEntry(), GetDBTableGUIDLow()))
+        return target->GetQuestStatus(BrokenPrecipice::Rescue) == QUEST_STATUS_INCOMPLETE &&
+            !target->GetQuestObjectiveData(BrokenPrecipice::Rescue, BrokenPrecipice::HangingGreblin);
+
     if (IsQuestLootChest(*this))
         return !QuestLootChest::IsUnavailable(*this, target);
 
