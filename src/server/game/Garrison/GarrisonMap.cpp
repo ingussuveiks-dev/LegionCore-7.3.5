@@ -23,7 +23,7 @@
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
 
-GarrisonMap::GarrisonMap(uint32 id, time_t expiry, uint32 instanceId, Map* parent, ObjectGuid const& owner) : InstanceMap(id, expiry, instanceId, DIFFICULTY_NORMAL, parent), _owner(owner)
+GarrisonMap::GarrisonMap(uint32 id, time_t expiry, uint32 instanceId, Map* parent, ObjectGuid const& owner) : InstanceMap(id, expiry, instanceId, DIFFICULTY_NORMAL, parent), _garrison(nullptr), _owner(owner)
 {
     GarrisonMap::InitVisibilityDistance();
 }
