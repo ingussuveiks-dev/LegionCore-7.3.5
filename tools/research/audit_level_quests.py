@@ -63,6 +63,7 @@ RETIRED_QUESTS = (
     ("sort", 6720, "Obsolete Frostfire Ridge outrider stories", {33148, 33264, 33943}),
     ("sort", 6721, "Obsolete Gorgrond stories at Bastion Rise and Stonemaul", {34004, 34008}),
     ("sort", 6662, "Superseded Alliance One Step Ahead variant", {34684}),
+    ("sort", 7541, "Unreleased Inside the Winter Storm variants superseded by Above the Winter Moonlight", {44922, 44940}),
     ("quest_info", 130, "Pre-release Huge Highmountain Salmon variant absent from 26972", {41608}),
     ("sort", -409, "Warlords bonus events at Seer Kazal", {39020, 39021, 39033, 39034, 39040, 39041, 40792}),
     ("sort", 0, "Warlords Sealing Fate purchases using Honor Points", {36057, 37458, 37459}),

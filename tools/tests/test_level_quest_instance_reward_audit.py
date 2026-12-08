@@ -130,6 +130,24 @@ class InstanceRewardAuditTest(unittest.TestCase):
             self.assertEqual(active["findings"], baseline["findings"])
 
 
+    def test_retired_winter_storm_variants_preserve_the_released_faction_chain(self):
+        baseline = {"disabled": False, "sort": 7541, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced", "objective_actor_or_credit_route_untraced"]}
+        for quest in (44922, 44940):
+            retired = {**baseline, "id": quest}
+            classify_retired_route(retired)
+            self.assertIn("retired_route", retired)
+            self.assertEqual(retired["findings"], ["objective_actor_or_credit_route_untraced"])
+            offered = {**baseline, "id": quest, "offer_reference": True}
+            classify_retired_route(offered)
+            self.assertNotIn("retired_route", offered)
+            self.assertEqual(offered["findings"], baseline["findings"])
+        for quest in (38342, 38412, 38617, 38618, 38414):
+            released = {**baseline, "id": quest}
+            classify_retired_route(released)
+            self.assertNotIn("retired_route", released)
+            self.assertEqual(released["findings"], baseline["findings"])
+
     def test_retired_level_100_bonus_events_preserve_legion_weeklies(self):
         baseline = {"sort": -409, "disabled": False, "offer_reference": False,
                     "findings": ["quest_start_route_untraced", "objective_actor_or_credit_route_untraced"]}
