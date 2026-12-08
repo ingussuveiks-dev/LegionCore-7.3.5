@@ -13,3 +13,7 @@ Testa `RavencrestLegacy.inc` veido no `QuestDataStoreMgr::LoadQuests` sākotnēj
 Darba MySQL 26. migrāciju reģistrēja kā `RELEASED` ar SHA-1 `1DA420B83F49B26D0798D2BB424DC3641E7B4F86`. Pārlasīti ieejas un instances iestatījumi, septiņas burvestību saites, trīs piedāvājumi un sākotnējā klikšķa saite. Darba `worldserver.exe` SHA-256 ir `6F777DAE6E10205D326201B2B80BE90095BD5BF658563EC4FC9DF39E101F1C44`. Linkotajā failā pārbaudīts Ravencrest reģistrācijas izsaukums, kā arī saglabātā PvP komplektu un *Obsidian Deathwarder* ieskaite. Abi spēles serveri palika izslēgti.
 
 Ar pārbaudītām kontrolsummām arhivēti 126 diagnostikas faili zem `build-extractors/bin/Release/fixed/2026-12-08-ravencrest-legacy/`. Manifesta SHA-256 ir `2BFCA056F1D99D04B1A6771BEC2AC69A8930E6E0941DE8738046CFD22A901980`. Pagaidu būves failu dzēšana atbrīvoja 1 505 940 604 baitus. Paturēta iepriekšējās būves atjaunošanas kopija.
+
+## Noņemtās izlaišanas izvēlnes nosacījums
+
+Pēc vecās izlaišanas opcijas 20524/0 noņemšanas tās nosacījums joprojām mēģināja sasaistīt 44479 ar dzēsto izvēlni. Tas pilnā startā radīja divus ielādes kļūdu ierakstus. Migrācija 34 dzēš konkrēto nosacījumu tikai tad, ja izvēlnes opcija neeksistē. Izolētā pārbaude apstiprināja, ka atkārtota piemērošana un esošas opcijas nosacījums darbojas pareizi. Pilnais darba servera starts apstiprināja normālu nosacījumu ielādi.
