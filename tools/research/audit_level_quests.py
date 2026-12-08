@@ -263,6 +263,25 @@ class Evidence:
         return {key: value for key, value in records.items()
                 if key not in self.deleted[table.u32(20)]}
 
+    def linked_transmog_tracking(self):
+        map_path = self.binary.with_suffix(".map")
+        if not map_path.is_file():
+            return False
+        with self.binary.open("rb") as stream:
+            stream.seek(0x3c)
+            header = struct.unpack("<I", stream.read(4))[0]
+            stream.seek(header + 8)
+            timestamp = struct.unpack("<I", stream.read(4))[0]
+        with map_path.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                if match := re.search(r"Timestamp is ([0-9a-fA-F]+)", line):
+                    if int(match[1], 16) != timestamp:
+                        return False
+                    break
+            else:
+                return False
+            return any("?RewardTransmogSetTracking@CollectionMgr@@" in line and "game:CollectionMgr.obj" in line for line in stream)
+
 
 def sparse_items(evidence):
     path = evidence.dbc / "ItemSparse.db2"
@@ -564,6 +583,18 @@ class Audit:
                                      lambda r: number(r, "VisibleTrackingQuestID"), layout=0x52E3B381)
             self.tracking_kills = self.vignette_kills(e.rows("creature_vignettes"), vignettes)
         self.tracking_turnins = self.smart_tracking_turnins()
+        self.tracking_sets = {}
+        transmog_tables = ("hotfix_transmog_set", "hotfix_transmog_set_item")
+        if all((e.path / (name + ".tsv")).exists() for name in transmog_tables) and e.linked_transmog_tracking():
+            sets = e.native_rows("TransmogSet", lambda t, i: [t.value(i, 6), t.value(i, 7)],
+                                 "hotfix_transmog_set", lambda r: integers(r, "TrackingQuestID", "ClassMask"),
+                                 index=4, layout=0xBEDFD7D1)
+            pieces = e.native_rows("TransmogSetItem", lambda t, i: t.value(i, 1), "hotfix_transmog_set_item",
+                                   lambda r: number(r, "TransmogSetID"), index=0, layout=0x0E96B3A2)
+            piece_counts = Counter(pieces.values())
+            self.tracking_sets = group(([quest, item_set, class_mask, piece_counts[item_set]]
+                                        for item_set, (quest, class_mask) in sets.items()
+                                        if quest in self.scope and piece_counts[item_set]), lambda row: row[0])
         self.loot = defaultdict(list)
         self.references = defaultdict(list)
         for kind in (*LOOT_SOURCE, "zone"):
@@ -895,6 +926,9 @@ class Audit:
             result["vignette_tracking_kills"] = tracking_kills
         if tracking_turnins := self.tracking_turnins.get(quest):
             result["smart_tracking_turnins"] = tracking_turnins
+        tracking_sets = self.tracking_sets.get(quest) if flags & QUEST_FLAGS_TRACKING and not self.objectives.get(quest) else None
+        if tracking_sets:
+            result["transmog_set_tracking"] = tracking_sets
         rotation = self.rotation_start(quest, row)
         if rotation is not None:
             result["world_quest_rotation"] = rotation
@@ -909,7 +943,7 @@ class Audit:
                                         offer["condition_levels"][0] <= self.max_level
                                         for offer in result["adventure_offers"])
         result["offer_reference"] = bool(any(kind.endswith("_start") for kind, _ in relations) or starter_items or
-                adventure_level_candidate or (rotation and rotation["areas"]) or task_areas or tracking_kills or tracking_turnins or
+                adventure_level_candidate or (rotation and rotation["areas"]) or task_areas or tracking_kills or tracking_turnins or tracking_sets or
                 any(r[1] == 150 for r in result["quest_spells"]) or
                 any(number(s, "action_type") == 7 for s in result["smart_quest"]))
         if not result["offer_reference"]:

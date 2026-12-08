@@ -21,6 +21,7 @@
 #include "TransmogrificationPackets.h"
 #include "DatabaseEnv.h"
 #include "ObjectMgr.h"
+#include "QuestData.h"
 
 ToyBoxData::ToyBoxData(bool _isFavourite, bool _needSave): isFavourite(_isFavourite), needSave(_needSave)
 {
@@ -588,8 +589,19 @@ void CollectionMgr::AddItemAppearance(ItemModifiedAppearanceEntry const* itemMod
 
 void CollectionMgr::AddTransmog(uint32 transmogId, uint32 condition)
 {
-    _transmogs.insert(std::make_pair(transmogId, TransmogData(condition, true)));
-    _saveTransmogs[transmogId] = &_transmogs[transmogId];
+    auto [appearance, inserted] = _transmogs.try_emplace(transmogId, condition, true);
+    if (!inserted)
+    {
+        if (appearance->second.needDelete)
+            appearance->second = TransmogData(condition, true);
+        else
+        {
+            if (!condition && appearance->second.condition)
+                RemoveTransmogCondition(transmogId);
+            return;
+        }
+    }
+    _saveTransmogs[transmogId] = &appearance->second;
 
     if (condition)
         _owner->AddDynamicValue(PLAYER_DYNAMIC_FIELD_CONDITIONAL_TRANSMOG, condition);
@@ -616,10 +628,8 @@ void CollectionMgr::AddTransmog(uint32 transmogId, uint32 condition)
             _owner->UpdateAchievementCriteria(CRITERIA_TYPE_APPEARANCE_UNLOCKED_BY_SLOT, transmogSlot, 1);
     }
 
-    if (auto sets = sDB2Manager.GetTransmogSetsForItemModifiedAppearance(itemModifiedAppearance->ID))
-        for (auto set : *sets)
-            if (IsSetCompleted(set->ID))
-                _owner->UpdateAchievementCriteria(CRITERIA_TYPE_TRANSMOG_SET_UNLOCKED, set->TransmogSetGroupID);
+    if (!condition)
+        UpdateCompletedTransmogSets(transmogId);
 }
 
 void CollectionMgr::AddTransmogSet(uint32 transmogSetId)
@@ -645,7 +655,7 @@ bool CollectionMgr::HasItemAppearance(uint32 transmogId) const
 void CollectionMgr::RemoveTransmogCondition(uint32 transmogId, bool add)
 {
     auto z = _transmogs.find(transmogId);
-    if (z == _transmogs.end())
+    if (z == _transmogs.end() || !z->second.condition)
         return;
 
     _saveTransmogs[transmogId] = &z->second;
@@ -655,6 +665,7 @@ void CollectionMgr::RemoveTransmogCondition(uint32 transmogId, bool add)
     {
         z->second.condition = 0;
         z->second.needSave = true;
+        z->second.needDelete = false;
 
         uint16 offset = uint16(transmogId / 32);
         uint32 fieldMod = offset * 32;
@@ -664,6 +675,7 @@ void CollectionMgr::RemoveTransmogCondition(uint32 transmogId, bool add)
         uint8 field = transmogId - fieldMod;
         transmogField |= (1 << field);
         _owner->SetDynamicValue(PLAYER_DYNAMIC_FIELD_TRANSMOG, offset, transmogField);
+        UpdateCompletedTransmogSets(transmogId);
     }
     else
         z->second.needDelete = true;
@@ -730,10 +742,41 @@ bool CollectionMgr::IsSetCompleted(uint32 transmogSetId) const
         if (transmogSlot < 0 || knownPieces[transmogSlot] == 1)
             continue;
 
-        knownPieces[transmogSlot] = HasItemAppearance(transmogSetItem->ItemModifiedAppearanceID) ? 1 : 0;
+        auto appearance = _transmogs.find(transmogSetItem->ItemModifiedAppearanceID);
+        knownPieces[transmogSlot] = appearance != _transmogs.end() && !appearance->second.condition && !appearance->second.needDelete ? 1 : 0;
     }
 
-    return std::find(knownPieces.begin(), knownPieces.end(), 0) == knownPieces.end();
+    return std::find(knownPieces.begin(), knownPieces.end(), 0) == knownPieces.end() &&
+        std::find(knownPieces.begin(), knownPieces.end(), 1) != knownPieces.end();
+}
+
+void CollectionMgr::RewardTransmogSetTracking(uint32 questId)
+{
+    if (!questId || _owner->GetQuestRewardStatus(questId))
+        return;
+
+    auto const* quest = sQuestDataStore->GetQuestTemplate(questId);
+    if (quest && quest->HasFlag(QUEST_FLAGS_TRACKING) && quest->GetObjectives().empty() && _owner->CanTakeQuest(quest, false))
+        _owner->CompleteQuest(questId);
+}
+
+void CollectionMgr::UpdateCompletedTransmogSets(uint32 appearanceId)
+{
+    if (auto const* sets = sDB2Manager.GetTransmogSetsForItemModifiedAppearance(appearanceId))
+        for (auto const* set : *sets)
+            if ((!set->ClassMask || (set->ClassMask & _owner->getClassMask())) && IsSetCompleted(set->ID))
+            {
+                _owner->UpdateAchievementCriteria(CRITERIA_TYPE_TRANSMOG_SET_UNLOCKED, set->TransmogSetGroupID);
+                RewardTransmogSetTracking(set->TrackingQuestID);
+            }
+}
+
+void CollectionMgr::RefreshTransmogSetTracking()
+{
+    for (auto const* set : sTransmogSetStore)
+        if (set->TrackingQuestID > 0 && !_owner->GetQuestRewardStatus(set->TrackingQuestID) &&
+            (!set->ClassMask || (set->ClassMask & _owner->getClassMask())) && IsSetCompleted(set->ID))
+            RewardTransmogSetTracking(set->TrackingQuestID);
 }
 
 void CollectionMgr::LoadAccountMounts(PreparedQueryResult result)

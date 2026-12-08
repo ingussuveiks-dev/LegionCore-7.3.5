@@ -137,6 +137,7 @@ public:
     void SendFavoriteAppearances() const;
 
     bool IsSetCompleted(uint32 transmogSetId) const;
+    void RefreshTransmogSetTracking();
 
     // Account-wide mounts
     void LoadAccountMounts(PreparedQueryResult result);
@@ -151,6 +152,8 @@ public:
     uint16 GetAccountMountsCount() const { return _mounts.size(); }
 
 private:
+    void UpdateCompletedTransmogSets(uint32 appearanceId);
+    void RewardTransmogSetTracking(uint32 questId);
     Player* _owner;
 
     ToyBoxContainer _toys;

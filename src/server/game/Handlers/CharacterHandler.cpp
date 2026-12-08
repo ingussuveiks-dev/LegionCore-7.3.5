@@ -28,6 +28,7 @@
 #include "CharacterPackets.h"
 #include "Chat.h"
 #include "ClientConfigPackets.h"
+#include "CollectionMgr.h"
 #include "DatabaseEnv.h"
 #include "EbonchillReturn.h"
 #include "GameEventMgr.h"
@@ -1101,6 +1102,7 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder const& holder)
         if (!player->IsStandState() && !player->HasUnitState(UNIT_STATE_STUNNED))
             player->SetStandState(UNIT_STAND_STATE_STAND);
 
+        player->GetCollectionMgr()->RefreshTransmogSetTracking();
         sScriptMgr->OnPlayerLogin(player, firstLogin);
         player->SetChangeMap(false);
         SendInitialPacketsAfterMapLoading();
