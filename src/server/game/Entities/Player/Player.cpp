@@ -12678,6 +12678,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
                     uint32 spell = go->GetGOInfo()->chest.spell;
 
                     if (go->GetGOInfo()->chest.chestPersonalLoot && !DraenorInn::ForChest(*go) && !QuestLootChest::IsEyeHolder(*go) &&
+                        !QuestLootChest::IsBlackMarketShipment(*go) &&
                         !OurLastHope::IsRack(go->GetMapId(), go->GetEntry(), go->GetDBTableGUIDLow()))
                     {
                         if(PersonalLootData const* plData = sObjectMgr->GetPersonalLootData(go->GetEntry()))

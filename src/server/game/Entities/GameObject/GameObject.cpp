@@ -89,6 +89,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
 {
     if (QuestLootChest::IsEyeHolder(object))
         return 38274;
+    if (QuestLootChest::IsBlackMarketShipment(object))
+        return 39278;
     if (object.GetEntry() == 209058 && object.GetMapId() == 1 && object.GetZoneId() == 1637)
         return 29401;
     if (object.GetEntry() == 209242 && object.GetMapId() == 0 && object.GetZoneId() == 1519)
@@ -2127,6 +2129,12 @@ bool QuestLootChest::IsEyeHolder(GameObject const& object)
 {
     return object.GetEntry() == 240570 && object.GetGoType() == GAMEOBJECT_TYPE_CHEST &&
         object.GetMapId() == 1464 && object.GetDBTableGUIDLow();
+}
+
+bool QuestLootChest::IsBlackMarketShipment(GameObject const& object)
+{
+    return object.GetEntry() == 243345 && object.GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+        object.GetMapId() == 1116 && object.GetDBTableGUIDLow() == 25392780;
 }
 
 bool QuestLootChest::IsUnavailable(GameObject const& object, Player* player)
