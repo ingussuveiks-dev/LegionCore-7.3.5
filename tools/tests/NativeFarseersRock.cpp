@@ -1,5 +1,6 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
+#include "LootPackets.h"
 #include "MapInstanced.h"
 
 void AddSC_frostfire_farseers_rock();
@@ -9,6 +10,8 @@ namespace
 constexpr uint32 Draenor = 1116, Frostwall = 1330, Arrival = 32979, Ritual = 32980;
 constexpr uint32 Thrall = 74808, Draka = 72230, DrekThar = 74253;
 constexpr uint64 ThrallSpawn = 347897, DrakaSpawn = 25393997, DrekTharSpawn = 25393998;
+constexpr uint32 Eatercology = 33444, Mote = 102091, Icejaw = 72297;
+constexpr uint64 AscentDrakaSpawn = 25393999;
 
 void LoadArrival()
 {
@@ -16,10 +19,10 @@ void LoadArrival()
 #include "NativeFarseersRock.inc"
         , 4);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(347897,25393997,25393998)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(347897,25393997,25393998,25393999) OR (id=72297 AND map=1116 AND areaId=6784)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32979,32980,32983,33444)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32979,32980,32983,33444)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=74689");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=74689 OR (Entry=72297 AND Item=102091)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(227,230)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(227,230)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -173,6 +176,72 @@ void CheckRitual(LootPlayer& horde, Creature& draka, Creature& farseer)
     std::cout << "PASS the real waves, restart, personal visibility, party credit, pet kill and native turn-in\n";
 }
 
+void CheckEatercology(LootPlayer& player, Creature& rockDraka)
+{
+    auto& map = *rockDraka.GetMap();
+    Move(player, rockDraka.GetPosition());
+    Accept(player, rockDraka, Eatercology);
+    Require(player.GetQuestStatus(Eatercology) == QUEST_STATUS_INCOMPLETE &&
+        !player.GetItemCount(Mote), "Draka did not offer the original ten-mote quest");
+
+    if (std::getenv("FARSEERS_MOTES_BASELINE"))
+    {
+        Require(!sObjectMgr->GetCreatureData(AscentDrakaSpawn), "The original database already had Draka at the Ascent");
+        std::cout << "EXPECTED COUNTERFACTUAL: Eatercology starts at the rock but Draka is absent at the Ascent\n";
+        return;
+    }
+
+    auto const* placement = sObjectMgr->GetCreatureData(AscentDrakaSpawn);
+    Require(placement && placement->id == Draka, "The original Draka did not receive a turn-in placement");
+    auto& receiver = *Spawn(map, Draka, AscentDrakaSpawn);
+    Require(!player.canSeeOrDetect(&rockDraka), "Draka remained visible at the rock after assigning Eatercology");
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = player.FindQuestSlot(Eatercology);
+    player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    Move(player, receiver.GetPosition());
+    Require(!player.canSeeOrDetect(&receiver), "Draka remained visible at the Ascent after abandonment");
+    Move(player, rockDraka.GetPosition());
+    Accept(player, rockDraka, Eatercology);
+    Require(player.GetQuestStatus(Eatercology) == QUEST_STATUS_INCOMPLETE, "Eatercology failed to reopen after abandonment");
+
+    constexpr uint64 gorenPlacements[] = {333845, 333846, 333850, 333851, 333855, 333856, 333860,
+        333861, 333863, 333873, 333874, 333875, 333876, 333880, 333890, 333910, 333911, 333913, 333937,
+        333950, 333957, 333959, 333961, 333964, 333965, 333967, 333969, 333982};
+    for (auto guid : gorenPlacements)
+    {
+        auto& goren = *Spawn(map, Icejaw, guid);
+        Move(player, goren.GetPosition());
+        goren.LowerPlayerDamageReq(goren.GetMaxHealth());
+        player.DealDamage(&goren, uint32(goren.GetHealth()), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+        Require(!goren.IsAlive() && goren.GetLootRecipient() == &player, "Magnarok's original kill did not generate a player corpse tap");
+        Tick(player, 150);
+        WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+        open.Unit = goren.GetGUID();
+        player.GetSession()->HandleLootUnit(open);
+        WorldPackets::Loot::LootResponse response;
+        goren.loot.BuildLootResponse(response, &player, OWNER_PERMISSION);
+        for (auto const& drop : response.Items)
+        {
+            WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+            take.Loot.push_back({goren.loot.GetGUID(), drop.LootListID});
+            player.GetSession()->HandleAutostoreLootItemOpcode(take);
+        }
+        WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+        close.Unit = goren.GetGUID();
+        player.GetSession()->HandleLootRelease(close);
+        if (player.GetQuestStatus(Eatercology) == QUEST_STATUS_COMPLETE)
+            break;
+    }
+    Require(player.GetQuestStatus(Eatercology) == QUEST_STATUS_COMPLETE && player.GetItemCount(Mote) == 10,
+        "Ten actual Magnarok corpse drops did not complete Eatercology");
+    Move(player, receiver.GetPosition());
+    Require(player.canSeeOrDetect(&receiver), "Draka was hidden when ready to receive the motes");
+    Reward(player, receiver, Eatercology);
+    Require(player.GetQuestRewardStatus(Eatercology) && !player.GetItemCount(Mote) && !player.canSeeOrDetect(&receiver),
+        "The native turn-in did not consume the ten motes and retire the Ascent actor");
+    std::cout << "PASS Eatercology is offered at the rock, retries after abandonment and consumes ten original corpse drops at the Ascent\n";
+}
+
 void CheckArrival()
 {
     LoadArrival();
@@ -246,6 +315,8 @@ void CheckArrival()
         !horde.GetQuestObjectiveData(Ritual, 74352), "The normal ritual offer did not retain the three objectives");
     if (std::getenv("FARSEERS_RITUAL_BASELINE") || std::getenv("FARSEERS_RITUAL_FIXED"))
         CheckRitual(horde, draka, drekThar);
+    if (std::getenv("FARSEERS_MOTES_BASELINE") || std::getenv("FARSEERS_MOTES_FIXED"))
+        CheckEatercology(horde, draka);
     horde.GetSession()->SetPlayer(nullptr);
     std::cout << "PASS Thrall offers the quest, Draka credits the visit once after reaccepting, and the ritual opens with no free credit\n";
 }

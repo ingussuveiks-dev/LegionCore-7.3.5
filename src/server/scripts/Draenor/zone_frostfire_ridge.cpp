@@ -934,10 +934,12 @@ namespace
 constexpr uint32 FarseersRockQuest = 32979;
 constexpr uint32 FarseersRitual = 32980;
 constexpr uint32 FarseersAscent = 32984;
+constexpr uint32 FarseersEatercology = 33444;
 constexpr uint32 FarseersRockDraka = 72230;
 constexpr uint32 FarseersRockDrekThar = 74253;
 constexpr uint64 FarseersRockDrakaSpawn = 25393997;
 constexpr uint64 FarseersRockDrekTharSpawn = 25393998;
+constexpr uint64 AscentOfFrostfireDrakaSpawn = 25393999;
 constexpr uint32 GorenShardback = 74689;
 constexpr uint32 FlamingGoren = 74352;
 constexpr uint32 FlamingGorenDeathScene = 145586;
@@ -954,12 +956,20 @@ struct npc_frostfire_farseers_rock : ScriptedAI
 
     bool CanBeVisibleFor(WorldObject const* viewer) const override
     {
-        if (!IsDraka() && !IsFarseer())
+        bool const onRock = IsDraka();
+        bool const atAscent = me->GetEntry() == FarseersRockDraka &&
+            me->GetDBTableGUIDLow() == AscentOfFrostfireDrakaSpawn && me->GetMapId() == FrostfireRidge;
+        if (!onRock && !atAscent && !IsFarseer())
             return true;
 
         auto const* player = viewer ? viewer->ToPlayer() : nullptr;
         if (!player || player->GetTeam() != HORDE)
             return false;
+
+        auto const motes = player->GetQuestStatus(FarseersEatercology);
+        bool const gatheringMotes = motes == QUEST_STATUS_INCOMPLETE || motes == QUEST_STATUS_COMPLETE;
+        if (atAscent || (onRock && gatheringMotes))
+            return atAscent && gatheringMotes && player->GetQuestRewardStatus(FarseersRitual);
 
         auto const arrival = player->GetQuestStatus(FarseersRockQuest);
         return arrival == QUEST_STATUS_INCOMPLETE || arrival == QUEST_STATUS_COMPLETE ||

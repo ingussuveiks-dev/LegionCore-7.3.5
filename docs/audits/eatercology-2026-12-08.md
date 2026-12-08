@@ -1,0 +1,12 @@
+# Eatercology (33444)
+
+Draka offers Eatercology at Farseer's Rock after Eaters of the Elements. The database had the native quest relation and Mote of Frostfire drops from Magnarok goren, but Draka had no turn-in placement at the Ascent of Frostfire. The original turn-in shown by the quest POI and contemporary route is now served by the same Draka entry 72230 at world position `7068.18, 2981.46, 178.924`, terrain area 6782. Her facing was reconstructed. She appears at the Ascent while the player is gathering motes or ready to turn in. Abandoning the quest returns her offer to the rock. The extra placement uses the same quest data and native turn-in.
+
+- [Contemporary Garrison Campaign route](https://www.wow-pro.com/garrison-campaign/)
+- [Eatercology quest and current objectives](https://www.wowhead.com/quest%3D33444/eatercology)
+
+The original native probe accepted Eatercology and demonstrated the missing Ascent placement. The repaired migration applied twice idempotently. The native probe first traversed the previous ritual, then accepted, abandoned and reaccepted Eatercology. It killed actual Magnarok Icejaw Rockbiters, opened their corpses through the normal packet handler, autostored ten quest-only Motes of Frostfire, and turned them in at the Ascent through the usual reward packet. The reward consumed ten motes and retired the quest appearance. This verifies abandonment before gathering and the Icejaw route. Exact client rendering, later chain movement and the other original loot sources remain separate checks.
+
+The canonical build links Draka's updated visibility in the Frostfire object. The deployed worldserver SHA-256 is `AB37D18D7B7DE609DA1BD2744235734AEF3734CEAE54DB833C69AC672A793999`, the link map is `7B587C1C57AD9AAA3794CC989156BF0093BE24E9B1A1527559E1446300341CF7`, and scripts.lib is `43BF474F3AD3927E508404D7B316DF3388678B31C5CE2847B84AFDDF310D9FCA`. Migration `CA203C4385E8531FFEEDBE781969E8FF089377C1` is RELEASED. A live read verified Draka and the three original creature loot rows remained quest-only. Both canonical servers reached readiness and exited gracefully with code 0. No new or changed crash reports or appended warnings, errors, assertions or DBErrors appeared.
+
+The local archive `build-extractors/bin/Release/fixed/2026-12-08-eatercology/` holds 51 verified files, manifest SHA-256 `F3243FFDC3D3421FFD47E5BCC403F978BD4D565E1BCE023642E79528192B546E`. Eleven temporary build files were removed, freeing 1,131,137,063 bytes. The immediate rollback and mixed runtime history remain available.
