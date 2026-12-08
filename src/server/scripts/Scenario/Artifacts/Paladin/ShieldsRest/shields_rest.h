@@ -15,6 +15,8 @@ enum Data
     DATA_STAGE_FINAL            = 5,
 
     DATA_YRGRIM_EVENT,
+    DATA_YRGRIM_CHALLENGE_STARTED,
+    DATA_YRGRIM_RAZOR_ICE,
 };
 
 enum eSpells

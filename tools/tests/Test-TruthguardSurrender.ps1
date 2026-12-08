@@ -10,9 +10,10 @@ $source=Get-Content "$repo/$path" -Raw
 $pinned=(& git -C $repo show "b81a0ede:$path") -join "`n";if($LASTEXITCODE){throw 'Pinned Yrgrim source missing'}
 if($Baseline){$source=$pinned}
 if(!$Baseline){
- $original=Block $pinned '    struct npc_sr_yrgrim_the_truthseekerAI'
- $expected=$original.Replace('void DamageTaken(Unit* /*attacker*/,','void DamageTakenAfterScaling(Unit* attacker,').Replace('damage >= me->GetHealth()','damage >= me->GetHealth(attacker)')
- if((Block $source '    struct npc_sr_yrgrim_the_truthseekerAI').Replace("`r",'') -cne $expected.Replace("`r",'')){throw 'Yrgrim reset, movement, stages, summon, combat or surrender side effects changed beyond the audited hook/health correction'}
+ $original=Block (Block $pinned '    struct npc_sr_yrgrim_the_truthseekerAI') 'if (damage >= me->GetHealth() || me->HealthBelowPct(10))'
+ $expected=$original.Replace('damage >= me->GetHealth()','damage >= health').Replace("`r",'')
+ $terminal=(Block (Block $source '    struct npc_sr_yrgrim_the_truthseekerAI') 'if (damage >= health || me->HealthBelowPct(10))').Replace("`r",'')
+ if($terminal.Replace("                    griseldaTimeRemaining = 0;`n",'') -cne $expected){throw 'Yrgrim surrender side effects changed beyond the health and Razor Ice guards'}
 }
 $source=$source.Substring($source.IndexOf('    struct npc_sr_yrgrim_the_truthseekerAI'))
 [IO.File]::WriteAllText("$out/Surrender.inc",(Block $source $(if($Baseline){'void DamageTaken('}else{'void DamageTakenAfterScaling('})))

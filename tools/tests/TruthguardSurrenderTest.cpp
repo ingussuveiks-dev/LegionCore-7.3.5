@@ -10,6 +10,7 @@ using uint64 = uint64_t;
 using DamageEffectType = uint32;
 enum { EVENT_1=1, UNIT_FIELD_FLAGS=1, UNIT_FLAG_IMMUNE_TO_NPC=1, UNIT_FLAG_IMMUNE_TO_PC=2,
     UNIT_FLAG_NOT_ATTACKABLE_1=4, UNIT_FLAG_NON_ATTACKABLE=8 };
+enum { DATA_STAGE_5=4, NPC_YRGRIM_THE_TRUTHSEEKER=105695 };
 struct Unit;
 struct CreatureAI
 {
@@ -18,22 +19,34 @@ struct CreatureAI
     virtual void DamageTakenAfterScaling(Unit*,uint32&,DamageEffectType) { }
 };
 struct Unit { uint32 kind=0; uint32 Deal(struct Creature*,uint32); };
-struct InstanceScript { void OnCreatureDamageTaken(struct Creature*,Unit*,uint32&) { } };
+struct InstanceScript
+{
+    uint32 stage=DATA_STAGE_5;
+    uint32 getScenarionStep() const { return stage; }
+    void OnCreatureDamageTaken(struct Creature*,Unit*,uint32&) { }
+};
 struct Creature
 {
-    uint64 health=100000, maximum=100000, targetHealth=1000;
+    uint64 health=100000, maximum=100000, targetHealth=1000, targetMaximum=1000;
     float multiplier=0.01f;
     bool alive=true;
+    uint32 entry=NPC_YRGRIM_THE_TRUTHSEEKER;
     uint32 flags=0, faction=14, heals=0, clears=0, homes=0;
+    Creature* griselda=nullptr;
     CreatureAI* primary=nullptr;
     CreatureAI* i_disabledAI=nullptr;
     bool IsAIEnabled=true;
     CreatureAI* AI() { return primary; }
     Creature* ToCreature() { return this; }
+    Creature* GetMap() { return this; }
+    Creature* GetCreature(uint64 guid) { return guid == 1 ? griselda : nullptr; }
+    uint32 GetEntry() const { return entry; }
+    bool IsAlive() const { return alive; }
     InstanceScript* GetInstanceScript() { return nullptr; }
     uint64 GetHealth() const { return health; }
     uint64 GetHealth(Unit* attacker) const { return attacker ? targetHealth : health; }
     uint64 GetMaxHealth() const { return maximum; }
+    uint64 GetMaxHealth(Unit* attacker) const { return attacker ? targetMaximum : maximum; }
     bool HealthBelowPct(uint32 percent) const { return health*100 < maximum*percent; }
     float GetHealthMultiplierForTarget(Unit*) const { return multiplier; }
     void SetHealth(uint64 value) { health=value; ++heals; }
@@ -54,6 +67,9 @@ struct Yrgrim : CreatureAI
 {
     Creature* me;
     bool fightComplete=false;
+    InstanceScript* instance=nullptr;
+    uint64 griseldaGuid=1;
+    uint32 griseldaTimeRemaining=0;
     EventMap events;
     uint32 speech=0, evades=0;
     void Talk(uint32 text) { assert(text==2 && fightComplete); ++speech; }
@@ -120,6 +136,39 @@ int main()
         Unit attacker; Yrgrim ai{ }; ai.me=&actor; actor.primary=&ai;
         assert(attacker.Deal(&actor,finalDamage)==(finalDamage==1000?0u:999u));
         assert(actor.alive && ai.fightComplete==(finalDamage==1000));
+    }
+    for (uint32 kind : {0u, 1u, 2u, 3u})
+    {
+        Creature boss, griselda;
+        InstanceScript instance;
+        Unit attacker;
+        attacker.kind = kind;
+        boss.griselda = &griselda;
+        Yrgrim ai{};
+        ai.me = &boss;
+        ai.instance = &instance;
+        boss.primary = &ai;
+        ai.griseldaTimeRemaining = 1;
+        assert(attacker.Deal(&boss, 20) == 899 && boss.alive && !ai.fightComplete);
+        boss.targetHealth = 101;
+        boss.health = 10100;
+        assert(attacker.Deal(&boss, 20) == 0 && !ai.fightComplete);
+        ai.griseldaTimeRemaining = 0;
+        assert(attacker.Deal(&boss, 20) == 0 && ai.fightComplete && boss.alive && ai.speech == 1);
+    }
+    for (bool missing : {false, true})
+    {
+        Creature boss, griselda;
+        InstanceScript instance;
+        Unit attacker;
+        griselda.alive = false;
+        boss.griselda = missing ? nullptr : &griselda;
+        Yrgrim ai{};
+        ai.me = &boss;
+        ai.instance = &instance;
+        boss.primary = &ai;
+        ai.griseldaTimeRemaining = 1;
+        assert(attacker.Deal(&boss, 20) == 0 && ai.fightComplete && boss.alive);
     }
     Creature actor; Yrgrim ai{ }; ai.me=&actor; uint32 damage=100000;
     ai.DamageTakenAfterScaling(nullptr,damage,0); assert(!damage && ai.fightComplete);

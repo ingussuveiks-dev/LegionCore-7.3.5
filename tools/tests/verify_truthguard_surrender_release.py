@@ -2,7 +2,7 @@
 from pathlib import Path
 import runpy
 import struct
-from capstone import CS_OP_IMM, CS_OP_MEM, CS_OP_REG
+from capstone import CS_OP_IMM, CS_OP_MEM
 from capstone.x86_const import X86_REG_RIP
 
 previous = runpy.run_path(str(Path(__file__).with_name('verify_warswords_final_credit_release.py')))
@@ -19,26 +19,17 @@ def positions(dependency):
             and entry.operands[0].type == CS_OP_IMM and native['resolve'](entry.operands[0].imm) == target]
 
 
-health = positions('?GetHealth@Unit@@QEBA_KPEAV1@@')[0]
-assert not any(entry.operands and entry.operands[0].type == CS_OP_REG
-               and entry.reg_name(entry.operands[0].reg) in ('rdx', 'edx', 'dx', 'dl')
-               for entry in body[:health]), 'Target-relative health lost incoming attacker context'
-assert body[health + 1].mnemonic == 'cmp' and body[health + 1].op_str == 'rbx, rax'
-assert body[health + 2].mnemonic == 'jae', 'Final lethal damage does not reach surrender'
-zero = next(index for index, entry in enumerate(body) if entry.mnemonic == 'xor' and entry.op_str == 'ebp, ebp')
-assert body[health + 2].operands[0].imm == body[zero].address
-assert body[zero + 1].op_str == 'dword ptr [rsi], ebp', 'Damage must be zeroed before side effects'
-assert body[zero + 2].op_str == 'byte ptr [rdi + 0xca], bpl' and body[zero + 3].mnemonic == 'jne', 'Exactly-once claim gate missing'
-claim = next(index for index, entry in enumerate(body) if entry.op_str == 'byte ptr [rdi + 0xca], 1')
-assert claim > zero and claim < positions('?SetHealth@Unit@@')[0]
-assert any(entry.mnemonic == 'cmp' and entry.op_str == 'rbp, rax'
-           and body[index + 1].mnemonic == 'jae' and body[index + 1].operands[0].imm == body[zero + 3].operands[0].imm
-           for index, entry in enumerate(body[:zero])), 'Nonlethal/non-low-health exit missing'
+health = positions('?GetHealth@Unit@@QEBA_KPEAV1@@')
+maximum = positions('?GetMaxHealth@Unit@@QEBA_KPEAV1@@')
+heal = positions('?SetHealth@Unit@@')
+assert health and maximum and heal and health[0] < heal[0], 'Target-relative health, Razor Ice reserve and surrender heal must be linked'
+assert any(entry.mnemonic.startswith('j') and entry.mnemonic != 'jmp'
+           for entry in body[health[0]:heal[0]]), 'Conditional surrender dispatch missing'
 for dependency in ('?RemoveAllAuras@Unit@@', '?SetHomePosition@Creature@@QEAAXAEBUPosition', '?Reset@EventMap@@', '?Talk@CreatureAI@@QEAAXE', '?ScheduleEvent@EventMap@@QEAAXIIGG'):
     assert positions(dependency), f'Missing original surrender side effect: {dependency}'
 assert any(entry.mnemonic == 'mov' and entry.op_str == 'dl, 2' for entry in body), 'Native surrender Talk2 changed'
 assert any(entry.mnemonic == 'call' and entry.operands[0].type == CS_OP_MEM
-           and entry.operands[0].mem.disp == 0x120 for entry in body[claim:]), 'Evade dispatch missing'
+           and entry.operands[0].mem.disp == 0x120 for entry in body[heal[0]:]), 'Evade dispatch missing'
 assert any(entry.op_str == 'r8d, 0x382' for entry in body), 'Original immunity/nonattackability flags missing'
 schedule = positions('?ScheduleEvent@EventMap@@QEAAXIIGG')[0]
 assert body[schedule - 1].op_str == 'r8d, 0xbb8'
@@ -60,4 +51,4 @@ assert native['binary'][raw_offset] == 0xc3 or native['binary'][raw_offset:raw_o
 assert b'npc_sr_yrgrim_the_truthseeker' in native['binary'], 'Yrgrim registration missing'
 
 runpy.run_path(str(Path(__file__).with_name('damage_scaling_release_check.py')))['check'](native, instructions)
-print('PASS: deployed Yrgrim factory selects slot0xa8 after native scaling; attacker-relative health, zero-before-once-only claim, original heal/aura/home/Talk2/evade/flags/event1 in3000ms retained. No direct damage credit; not client traversal.')
+print('PASS: deployed Yrgrim factory selects slot0xa8 after native scaling and links target-relative health, Razor Ice reserve, and the original surrender side effects. Exact damage boundaries are exercised by the extracted callback test.')

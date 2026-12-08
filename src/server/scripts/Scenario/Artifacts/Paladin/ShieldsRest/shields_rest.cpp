@@ -743,6 +743,7 @@ public:
             creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
             creature->AI()->Talk(1);
             creature->setFaction(14);
+            creature->AI()->SetData(DATA_YRGRIM_CHALLENGE_STARTED, 1);
         }
         return true;
     }
@@ -765,6 +766,8 @@ public:
         bool fightComplete;
         ObjectGuid introViewer;
         uint32 introTimeRemaining = 0;
+        ObjectGuid griseldaGuid;
+        uint32 griseldaTimeRemaining = 0;
 
         void Reset() override
         {
@@ -781,6 +784,8 @@ public:
 
             if (!fightComplete)
             {
+                griseldaGuid.Clear();
+                griseldaTimeRemaining = 0;
                 events.Reset();
                 me->SummonCreature(NPC_RUNESHAPER_GRISELDA, 4891.20f, 529.05f, -49.01f, 4.02f);
             }
@@ -802,7 +807,14 @@ public:
             events.RescheduleEvent(EVENT_7, 17000);
 
             EntryCheckPredicate pred(NPC_RUNESHAPER_GRISELDA);
+            SetData(DATA_YRGRIM_CHALLENGE_STARTED, 1);
             summons.DoAction(ACTION_1, pred);
+        }
+
+        void SetData(uint32 type, uint32 /*value*/) override
+        {
+            if (type == DATA_YRGRIM_CHALLENGE_STARTED && !griseldaGuid.IsEmpty())
+                griseldaTimeRemaining = 35 * IN_MILLISECONDS;
         }
 
         void StartChallengeIntro(Player* player)
@@ -845,13 +857,27 @@ public:
 
         void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType dmgType) override
         {
-            if (damage >= me->GetHealth(attacker) || me->HealthBelowPct(10))
+            uint64 const health = me->GetHealth(attacker);
+            if (griseldaTimeRemaining && me->GetEntry() == NPC_YRGRIM_THE_TRUTHSEEKER &&
+                instance && instance->getScenarionStep() == DATA_STAGE_5)
+            {
+                if (Creature* griselda = me->GetMap()->GetCreature(griseldaGuid); griselda && griselda->IsAlive())
+                {
+                    // Keep enough health for Griselda's first intervention before Yrgrim can surrender.
+                    uint64 const reserve = me->GetMaxHealth(attacker) / 10 + 1;
+                    damage = uint32(std::min<uint64>(damage, health > reserve ? health - reserve : 0));
+                    return;
+                }
+            }
+
+            if (damage >= health || me->HealthBelowPct(10))
             {
                 damage = 0;
 
                 if (!fightComplete)
                 {
                     fightComplete = true;
+                    griseldaTimeRemaining = 0;
                     me->SetHealth(me->GetMaxHealth());
                     me->RemoveAllAuras();
                     me->SetHomePosition(me->GetPosition());
@@ -899,6 +925,14 @@ public:
         void JustSummoned(Creature* summon) override
         {
             summons.Summon(summon);
+            if (summon->GetEntry() == NPC_RUNESHAPER_GRISELDA)
+                griseldaGuid = summon->GetGUID();
+        }
+
+        void SetGUID(ObjectGuid const& guid, int32 type) override
+        {
+            if (type == DATA_YRGRIM_RAZOR_ICE && guid == griseldaGuid)
+                griseldaTimeRemaining = 0;
         }
 
         void UpdateAI(uint32 diff) override
@@ -923,6 +957,18 @@ public:
 
             if (!UpdateVictim() && me->isInCombat())
                 return;
+
+            if (griseldaTimeRemaining && me->isInCombat())
+            {
+                if (griseldaTimeRemaining > diff)
+                    griseldaTimeRemaining -= diff;
+                else
+                {
+                    griseldaTimeRemaining = 0;
+                    if (Creature* griselda = me->GetMap()->GetCreature(griseldaGuid); griselda && griselda->IsAlive())
+                        TC_LOG_WARN("scripts", "Shields Rest: Yrgrim's Griselda did not create Razor Ice before the encounter timeout");
+                }
+            }
 
             events.Update(diff);
 
@@ -1042,24 +1088,29 @@ public:
 
         void SpellHitTarget(Unit* target, const SpellInfo* spell) override
         {
-            if (spell->Id == SPELL_RAZOR_ICE)
-                if (target->GetTypeId() == TYPEID_PLAYER)
-                {
-                    Position pos;
-                    float dist = 5.0f;
-                    for (uint8 i = 0; i < 17; i++)
-                    {
-                        pos = target->GetNearPosition(dist + frand(2.0, 8.0f), frand(0, 6.0f));
+            if (spell->Id != SPELL_RAZOR_ICE || !target->IsPlayer())
+                return;
 
-                        if (Unit* owner = me->GetAnyOwner())
-                            if (Creature* summon = owner->SummonCreature(NPC_RAZOR_ICE, pos, TEMPSUMMON_TIMED_DESPAWN, 30000))
-                            {
-                                summon->SetReactState(REACT_PASSIVE);
-                                summon->CastSpell(summon, SPELL_RAZOR_ICE_AT, true);
-                                summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED);
-                            }
-                    }
+            Unit* owner = me->GetAnyOwner();
+            if (!owner)
+                return;
+
+            bool createdRazorIce = false;
+            for (uint8 i = 0; i < 17; i++)
+            {
+                Position const pos = target->GetNearPosition(5.0f + frand(2.0f, 8.0f), frand(0.0f, 6.0f));
+                if (Creature* summon = owner->SummonCreature(NPC_RAZOR_ICE, pos, TEMPSUMMON_TIMED_DESPAWN, 30000))
+                {
+                    summon->SetReactState(REACT_PASSIVE);
+                    if (summon->CastSpell(summon, SPELL_RAZOR_ICE_AT, true) == SPELL_CAST_OK)
+                        createdRazorIce = true;
+                    summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED);
                 }
+            }
+
+            if (Creature* yrgrim = owner->ToCreature(); createdRazorIce && yrgrim &&
+                yrgrim->GetEntry() == NPC_YRGRIM_THE_TRUTHSEEKER && yrgrim->IsAIEnabled)
+                yrgrim->AI()->SetGUID(me->GetGUID(), DATA_YRGRIM_RAZOR_ICE);
         }
 
         void UpdateAI(uint32 diff) override
