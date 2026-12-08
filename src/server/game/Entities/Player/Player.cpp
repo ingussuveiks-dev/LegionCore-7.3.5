@@ -10177,6 +10177,33 @@ bool Player::HasCurrency(uint32 id, uint32 count) const
     return itr != _currencyStorage.end() && itr->second.totalCount >= count;
 }
 
+namespace
+{
+constexpr uint32 WeRequireMoreResources = 34844;
+
+void CreditObtainedCurrency(Player& player, uint32 questId, uint32 currencyId, uint64 amount)
+{
+    if (player.GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE)
+        return;
+
+    auto const* quest = sQuestDataStore->GetQuestTemplate(questId);
+    auto const& objectives = quest->GetObjectives();
+    auto const objective = std::find_if(objectives.begin(), objectives.end(), [currencyId](QuestObjective const& entry)
+    {
+        return entry.Type == QUEST_OBJECTIVE_OBTAIN_CURRENCY && uint32(entry.ObjectID) == currencyId && entry.Amount > 0;
+    });
+    if (objective == objectives.end())
+        return;
+
+    uint32 const previous = std::clamp(player.GetQuestObjectiveData(quest, objective->StorageIndex), 0, objective->Amount);
+    uint32 const progress = std::min<uint64>(previous + amount, objective->Amount);
+    player.SetQuestObjectiveData(quest, &*objective, progress);
+    player.SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, *objective, progress - previous);
+    if (player.CanCompleteQuest(questId))
+        player.CompleteQuest(questId);
+}
+}
+
 void Player::ModifyCurrency(uint32 id, int32 count, bool sendInChat/* = false*/, bool ignoreMultipliers/* = false*/, bool modifyWeek/* = true*/, bool modifySeason/* = true*/, bool sendToast/* = false*/, bool refund/* = false*/)
 {
     if (!count)
@@ -10316,29 +10343,17 @@ void Player::ModifyCurrency(uint32 id, int32 count, bool sendInChat/* = false*/,
 
             CurrencyChanged(id, count);
 
-            if (id == CURRENCY_TYPE_ARTIFACT_FRAGMENT && !refund && uint32(newTotalCount) > oldTotalCount &&
-                GetMapId() == AshranCorpseLoot::MapId)
+            if (!refund && uint32(newTotalCount) > oldTotalCount)
             {
-                uint32 const order = DraenorWarPlanning::AshranOrders[DraenorWarPlanning::Faction(*this)];
-                if (GetQuestStatus(order) == QUEST_STATUS_INCOMPLETE)
+                uint64 const obtained = newTotalCount - oldTotalCount;
+                if (id == CURRENCY_TYPE_GARRISON_RESOURCES)
+                    CreditObtainedCurrency(*this, WeRequireMoreResources, id, obtained);
+                else if (id == CURRENCY_TYPE_ARTIFACT_FRAGMENT && GetMapId() == AshranCorpseLoot::MapId)
                 {
-                    auto const* quest = sQuestDataStore->GetQuestTemplate(order);
-                    auto const& objectives = quest->GetObjectives();
-                    auto const objective = std::find_if(objectives.begin(), objectives.end(), [id](QuestObjective const& entry)
-                    {
-                        return entry.Type == QUEST_OBJECTIVE_OBTAIN_CURRENCY && uint32(entry.ObjectID) == id;
-                    });
-                    if (objective != objectives.end())
-                    {
-                        // The Ashran order stores hundredths of a fragment even when the wallet stores whole fragments.
-                        uint32 const multiplier = uint32(CURRENCY_PRECISION / sDB2Manager.GetCurrencyPrecision(id));
-                        uint32 const previous = GetQuestObjectiveData(quest, objective->StorageIndex);
-                        uint32 const progress = std::min<uint64>(uint64(previous) + uint64(newTotalCount - oldTotalCount) * multiplier, objective->Amount);
-                        SetQuestObjectiveData(quest, &*objective, progress);
-                        SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, *objective, progress - previous);
-                        if (CanCompleteQuest(order))
-                            CompleteQuest(order);
-                    }
+                    // The Ashran order stores hundredths of a fragment even when the wallet stores whole fragments.
+                    uint32 const multiplier = uint32(CURRENCY_PRECISION / sDB2Manager.GetCurrencyPrecision(id));
+                    uint32 const questId = DraenorWarPlanning::AshranOrders[DraenorWarPlanning::Faction(*this)];
+                    CreditObtainedCurrency(*this, questId, id, obtained * multiplier);
                 }
             }
 
@@ -19719,6 +19734,9 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         if (id != DraenorWarPlanning::AshranOrders[DraenorWarPlanning::Faction(*this)] ||
             GetQuestObjectiveData(id, CURRENCY_TYPE_ARTIFACT_FRAGMENT) != DraenorWarPlanning::AshranOrderCredit)
             return false;
+
+    if (quest->GetQuestId() == WeRequireMoreResources && GetQuestObjectiveData(WeRequireMoreResources, CURRENCY_TYPE_GARRISON_RESOURCES) < 50)
+        return false;
 
     if (quest->GetQuestId() == TanithriaTailoring::QuestId && !HasItemCount(TanithriaTailoring::Robe))
     {
