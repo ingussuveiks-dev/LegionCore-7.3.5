@@ -476,7 +476,10 @@ void WorldSession::HandleQuestGiverChooseReward(WorldPackets::Quest::QuestGiverC
 
     Object* object = _player;
 
-    if (!quest->HasFlag(QUEST_FLAGS_AUTOCOMPLETE))
+    // Missing Grunt supports a remote reward and the physical Bloody Blade.
+    // A request naming the Blade must still pass the ordinary giver checks.
+    if (!quest->HasFlag(QUEST_FLAGS_AUTOCOMPLETE) ||
+        (packet.QuestID == 36261 && packet.QuestGiverGUID != _player->GetGUID()))
     {
         object = ObjectAccessor::GetObjectByTypeMask(*_player, packet.QuestGiverGUID, TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT);
         if (!object || !object->hasInvolvedQuest(packet.QuestID))
@@ -620,7 +623,8 @@ void WorldSession::HandleQuestGiverRequestReward(WorldPackets::Quest::QuestGiver
     if (!quest)
         return;
 
-    if (!quest->HasFlag(QUEST_FLAGS_AUTOCOMPLETE))
+    if (!quest->HasFlag(QUEST_FLAGS_AUTOCOMPLETE) ||
+        (packet.QuestID == 36261 && packet.QuestGiverGUID != _player->GetGUID()))
     {
         Object* object = ObjectAccessor::GetObjectByTypeMask(*_player, packet.QuestGiverGUID, TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT);
         if (!object || !object->hasInvolvedQuest(packet.QuestID))

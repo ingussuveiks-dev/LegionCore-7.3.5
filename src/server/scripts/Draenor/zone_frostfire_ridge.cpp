@@ -1703,11 +1703,118 @@ void AddSC_frostfire_farseers_rock()
     new scene_frostfire_fury_rescue();
 }
 
+namespace
+{
+constexpr uint32 MissingGrunt = 36261;
+constexpr uint32 FrostwallSmoke = 36242;
+constexpr uint32 BurningBladeAssassin = 84272;
+
+bool IsFrostwallOwner(Player const* player)
+{
+    return player && player->IsInWorld() && player->GetTeam() == HORDE && player->GetMap()->IsGarrison() &&
+        player->GetInstanceId() == player->GetGUIDLow() &&
+        (player->GetMapId() == 1152 || player->GetMapId() == 1153 || player->GetMapId() == 1330);
+}
+
+class condition_frostwall_campaign_owner : public ConditionScript
+{
+public:
+    condition_frostwall_campaign_owner() : ConditionScript("condition_frostwall_campaign_owner") { }
+
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo& source) override
+    {
+        auto* viewer = source.mConditionTargets[condition->ConditionTarget];
+        auto* player = viewer ? viewer->ToPlayer() : nullptr;
+        return IsFrostwallOwner(player) && (player->GetMapId() != 1152 || condition->SourceEntry == FrostwallSmoke);
+    }
+};
+
+struct npc_frostwall_dulzak : ScriptedAI
+{
+    explicit npc_frostwall_dulzak(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        SetCanSeeEvenInPassiveMode(true);
+        me->SetStandState(UNIT_STAND_STATE_DEAD);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+    }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        return IsFrostwallOwner(player) && (player->GetQuestStatus(MissingGrunt) == QUEST_STATUS_INCOMPLETE ||
+            player->GetQuestStatus(MissingGrunt) == QUEST_STATUS_COMPLETE);
+    }
+
+    void MoveInLineOfSight(Unit* viewer) override
+    {
+        auto* player = viewer ? viewer->ToPlayer() : nullptr;
+        if (!IsFrostwallOwner(player) || !player->IsAlive() || player->IsSpectator() || !player->CanContact() ||
+            player->HasPendingTeleport() || player->GetQuestStatus(MissingGrunt) != QUEST_STATUS_INCOMPLETE ||
+            !me->IsWithinDistInMap(player, 8.f) || !me->IsWithinLOSInMap(player))
+            return;
+
+        std::array<TempSummon*, 2> ambush{};
+        for (std::size_t i = 0; i < ambush.size(); ++i)
+        {
+            Position pos = me->GetPosition();
+            me->MovePositionToFirstCollision(pos, 4.f, i == 0 ? 1.57f : -1.57f);
+            ambush[i] = me->SummonCreature(BurningBladeAssassin, pos, TEMPSUMMON_TIMED_DESPAWN, 60000, 0, player->GetGUID());
+            if (!ambush[i])
+            {
+                if (ambush[0])
+                    ambush[0]->DespawnOrUnsummon();
+                return;
+            }
+            player->BindQuestObject(MissingGrunt, ambush[i]);
+            ambush[i]->setFaction(14);
+        }
+
+        if (!player->TalkedToCreature(me->GetEntry(), me->GetGUID()))
+        {
+            for (auto* assassin : ambush)
+                assassin->DespawnOrUnsummon();
+            return;
+        }
+
+        for (auto* assassin : ambush)
+            assassin->AI()->AttackStart(player);
+    }
+};
+
+struct go_frostwall_bloody_blade : GameObjectAI
+{
+    explicit go_frostwall_bloody_blade(GameObject* object) : GameObjectAI(object) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        if (!IsFrostwallOwner(player))
+            return false;
+        return player->GetQuestStatus(MissingGrunt) == QUEST_STATUS_COMPLETE ||
+            (player->GetQuestRewardStatus(MissingGrunt) && player->GetQuestStatus(FrostwallSmoke) == QUEST_STATUS_NONE);
+    }
+
+    bool GossipUse(Player* player) override { return !CanBeVisibleFor(player); }
+    bool GossipHello(Player* player, bool) override { return GossipUse(player); }
+};
+}
+
+void AddSC_frostwall_missing_grunt()
+{
+    new condition_frostwall_campaign_owner();
+    RegisterCreatureAI(npc_frostwall_dulzak);
+    RegisterGameObjectAI(go_frostwall_bloody_blade);
+}
+
 void AddSC_wod_frostfire_ridge()
 {
     AddSC_frostfire_agurak_harpoon();
     AddSC_frostfire_smeltcraft();
     AddSC_frostfire_farseers_rock();
+    AddSC_frostwall_missing_grunt();
     new npc_frostfire_orolak();
     new condition_frostfire_clefthoof_corpse();
     new spell_frostfire_cut_clefthoof_hide();

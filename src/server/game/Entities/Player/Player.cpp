@@ -3488,6 +3488,9 @@ GameObject* Player::GetGameObjectIfCanInteractWith(ObjectGuid guid, GameobjectTy
     if (HallowsEndCrate::ForCrate(go->GetEntry()) && (go->IsNeverVisible(this) || !IsWithinLOSInMap(go)))
         return nullptr;
 
+    if (GetMap()->IsGarrison() && go->GetEntry() == 233956 && (go->IsNeverVisible(this) || !IsWithinLOSInMap(go)))
+        return nullptr;
+
     if (GetMapId() == BadlandsRhea::MapId && go->GetEntry() == BadlandsRhea::Note &&
         (!go->HasQuestObjectScope() || go->IsNeverVisible(this) || !go->CanTargetQuestObject(this) || !IsWithinLOSInMap(go) ||
             !GetQuestRewardStatus(BadlandsRhea::GiftFor(*this))))
