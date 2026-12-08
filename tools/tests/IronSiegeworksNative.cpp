@@ -9,6 +9,13 @@ constexpr uint32 KullahCredit = 84384;
 constexpr uint32 MineCredit = 88860;
 constexpr uint32 Siegeworks = 6983;
 
+void AddOrder(Player& player)
+{
+    auto const* order = sQuestDataStore->GetQuestTemplate(player.GetTeam() == HORDE ? 36696 : 36674);
+    Require(order, "The faction's Siegeworks order is missing");
+    player.AddQuest(order, nullptr);
+}
+
 struct Variant
 {
     uint32 QuestId;
@@ -38,11 +45,12 @@ void CheckVariant(Variant variant, bool baseline)
         "The world Kullah objective has an unexpected layout or weight");
     Require(progress != quest->Objectives.end(), "The native progress bar is missing");
 
-    // Admission and spawn provenance are separate from this objective-storage test.
-    Map map(1220, 301, 0, DIFFICULTY_NONE);
+    // The full area and spawn checks are separate from this objective-storage test.
+    Map map(1116, 301, 0, DIFFICULTY_NONE);
     DungeonPlayer player(map, variant.Race);
     player.SetLevel(100);
     player.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(player.getLevel()));
+    AddOrder(player);
     player.AddQuest(quest, nullptr);
     Require(player.GetQuestStatus(variant.QuestId) == QUEST_STATUS_INCOMPLETE, "Fixture task was not added");
     player.QuestObjectiveSatisfy(KullahCredit, 1, QUEST_OBJECTIVE_MONSTER);
@@ -69,6 +77,7 @@ void CheckVariant(Variant variant, bool baseline)
 
     DungeonPlayer retry(map, variant.Race, 102);
     retry.SetLevel(100);
+    AddOrder(retry);
     retry.AddQuest(quest, nullptr);
     retry.QuestObjectiveSatisfy(MinorCredit, 3, QUEST_OBJECTIVE_MONSTER);
     Require(retry.GetQuestObjectiveData(quest, 0) == 3 &&
@@ -95,6 +104,13 @@ void CheckAdmission(uint8 race, bool baseline)
         Require(visitor.FindQuestSlot(id) == MAX_QUEST_LOG_SIZE, "Iron Siegeworks admitted a player below level 100");
 
     visitor.SetLevel(100);
+    if (!baseline)
+    {
+        visitor.UpdateAreaQuestTasks(Siegeworks, 0);
+        for (uint32 id : {36822u, 36823u})
+            Require(visitor.FindQuestSlot(id) == MAX_QUEST_LOG_SIZE, "The daily assault opened without an order");
+    }
+    AddOrder(visitor);
     visitor.UpdateAreaQuestTasks(Siegeworks, 0);
     for (uint32 id : {36822u, 36823u, 37585u, 37622u})
     {

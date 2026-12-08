@@ -111,6 +111,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$OwynnGearingUp,[switch]$EmpatheticHerb,[switch]$UnearthedMagic,[switch]$EyeOfKilroggHolders,[switch]$EyeOfKilroggRitual,[switch]$CeremonialDrums,[switch]$MountainstriderRoundup,[switch]$TanaanPlanningMap,[switch]$SealingFate,[switch]$ArmorySeal,[switch]$EchoesOfDeathwing,[switch]$PlunderTheCove,[switch]$RetakeFaronaar,[switch]$ThoseBeyondRedemption,[switch]$TanaanSignalFlight,[switch]$TanaanTaladite,
       [switch]$Aquantion,[switch]$AquantionBaseline,[switch]$Anowyn,[switch]$AnowynBaseline,
       [switch]$DraenorDungeonDailies,
+      [switch]$DraenorWarPlanning,
       [switch]$LegionWorkOrderObjectives,
       [switch]$FelwortMastery,[ValidateSet('Fixed','OriginalData','OldLink')][string]$FelwortMode='Fixed',
       [switch]$LegionHerbClusters,
@@ -310,6 +311,7 @@ if($TanaanTelemetryBeacons){++$scopedProbes}
 if($TanaanSignalFlight){++$scopedProbes}
 if($TanaanTaladite){++$scopedProbes}
 if($DraenorDungeonDailies){++$scopedProbes}
+if($DraenorWarPlanning){++$scopedProbes}
 if($TanaanHunterDailies){++$scopedProbes}
 if($TanaanPressingTheAttack){++$scopedProbes}
 if($OwynnGearingUp){++$scopedProbes}
@@ -602,6 +604,7 @@ if(!$OutputDirectory -and $ClusterCluck){$OutputDirectory="$repo/build-extractor
 if(!$OutputDirectory -and $PoolPony){$OutputDirectory="$repo/build-extractors/runtime-test/quest-pool-pony"}
 if(!$OutputDirectory -and $MinerTroubles){$OutputDirectory="$repo/build-extractors/runtime-test/quest-miner-troubles"}
 if(!$OutputDirectory -and $DreadHead){$OutputDirectory="$repo/build-extractors/runtime-test/quest-dread-head"}
+if(!$OutputDirectory -and $DraenorWarPlanning){$OutputDirectory="$repo/build-extractors/runtime-test/quest-draenor-war-planning"}
 if(!$OutputDirectory -and $CaravanDelivery){$OutputDirectory="$repo/build-extractors/runtime-test/quest-caravan-delivery"}
 if(!$OutputDirectory -and $WebbedResearcher){$OutputDirectory="$repo/build-extractors/runtime-test/quest-webbed-researcher"}
 if(!$OutputDirectory -and $LiFeiDuel){$OutputDirectory="$repo/build-extractors/runtime-test/quest-li-fei-duel"}
@@ -1521,6 +1524,11 @@ if($TanaanTaladite){
 }
 if($DraenorDungeonDailies){
  $probeSource = "$PSScriptRoot/NativeDraenorDungeonDailies.cpp"
+}
+if($DraenorWarPlanning){
+ $probeSource = "$PSScriptRoot/NativeDraenorWarPlanning.cpp"
+ [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
 }
 if($TanaanHunterDailies){
  $probeSource = "$PSScriptRoot/NativeTanaanHunterDailies.cpp"

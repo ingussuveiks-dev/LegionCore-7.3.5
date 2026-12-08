@@ -25,6 +25,7 @@
 #include "ConditionMgr.h"
 #include "EmbassyAllyChoice.h"
 #include "Corpse.h"
+#include "DraenorWarPlanning.h"
 #include "InstancePackets.h"
 #include "LFGMgr.h"
 #include "MiscPackets.h"
@@ -713,6 +714,14 @@ void WorldSession::HandleChoiceResponse(WorldPackets::Misc::ChoiceResponse& pack
     auto playerChoiceResponse = playerChoice->GetResponse(packet.ResponseID);
     if (!playerChoiceResponse)
         return;
+
+    // The prices shown on the war board belong to the quest turn-in.
+    // Only the matching board's current offer may accept an assault order.
+    if (DraenorWarPlanning::IsWarBoardChoice(packet.ChoiceID))
+    {
+        sScriptMgr->OnPlayerChoiceResponse(_player, packet.ChoiceID, packet.ResponseID);
+        return;
+    }
 
     if (packet.ChoiceID == 234) // A New Direction
     {

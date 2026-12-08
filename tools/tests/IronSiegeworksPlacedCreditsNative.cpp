@@ -24,12 +24,18 @@ constexpr uint32 Elite = 87618, Rare = 87621, Kullah = 84384;
 constexpr std::array<ObjectGuid::LowType, 12> Spawns{
     372260, 333157, 372262, 372261, 333061, 333064, 333093, 333128, 333134, 333167, 333215, 333216};
 
-void CheckRoute(uint8 race, std::array<uint32, 2> quests)
+void CheckRoute(uint8 race, uint32 order, std::array<uint32, 2> quests)
 {
     Map map(Draenor, 312, 0, DIFFICULTY_NONE);
     DungeonPlayer visitor(map, race);
     visitor.SetLevel(100);
     visitor.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(visitor.getLevel()));
+    visitor.UpdateAreaQuestTasks(Siegeworks, 0);
+    Require(visitor.GetQuestStatus(quests[0]) == QUEST_STATUS_NONE && visitor.GetQuestStatus(quests[1]) == QUEST_STATUS_INCOMPLETE,
+        "The daily assault requires an order and the independent bonus task begins on arrival");
+    auto const* quest = sQuestDataStore->GetQuestTemplate(order);
+    Require(quest, "The faction's Siegeworks order is missing");
+    visitor.AddQuest(quest, nullptr);
     visitor.UpdateAreaQuestTasks(Siegeworks, 0);
     for (auto quest : quests)
         Require(visitor.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The real faction task did not start in Iron Siegeworks");
@@ -96,8 +102,8 @@ int main(int argc, char** argv)
         std::unordered_map<uint32, std::vector<uint32>> maps{{Draenor, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        CheckRoute(RACE_HUMAN, {36822, 37585});
-        CheckRoute(RACE_ORC, {36823, 37622});
+        CheckRoute(RACE_HUMAN, 36674, {36822, 37585});
+        CheckRoute(RACE_ORC, 36696, {36823, 37622});
     }
     catch (std::exception const& error)
     {

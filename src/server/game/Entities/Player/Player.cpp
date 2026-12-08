@@ -103,6 +103,7 @@
 #include "Garrison.h"
 #include "DraenorInnGuests.h"
 #include "DraenorDungeonDailies.h"
+#include "DraenorWarPlanning.h"
 #include "GlobalFunctional.h"
 #include "GossipData.h"
 #include "GossipDef.h"
@@ -19680,6 +19681,14 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
             GetQuestObjectiveData(quest->GetQuestId(), TanaanPlanningMap::OilCredit) != 1)
             return false;
 
+    if (auto const* site = DraenorWarPlanning::ByOrder(quest->GetQuestId()))
+    {
+        auto const faction = DraenorWarPlanning::Faction(*this);
+        uint32 const id = quest->GetQuestId();
+        if ((id != site->Order[faction] && id != site->Missive[faction]) || GetQuestObjectiveData(id, site->Credit) != 1)
+            return false;
+    }
+
     if (quest->GetQuestId() == TanithriaTailoring::QuestId && !HasItemCount(TanithriaTailoring::Robe))
     {
         if (GetQuestStatus(TanithriaTailoring::QuestId) == QUEST_STATUS_COMPLETE)
@@ -20143,6 +20152,10 @@ void Player::CompleteQuest(uint32 quest_id)
         if (auto const* site = TanaanPlanningMap::ForTask(quest_id))
             if (!TanaanPlanningMap::CanStartTask(*this, *site, quest_id))
                 return;
+
+        if (auto const* site = DraenorWarPlanning::ByTask(quest_id);
+            site && !DraenorWarPlanning::CanBeginTask(*this, *site, quest_id))
+            return;
 
         SetQuestStatus(quest_id, QUEST_STATUS_COMPLETE);
 
@@ -21849,6 +21862,15 @@ void Player::RemoveActiveQuest(uint32 quest_id)
 
     if (quest_id == GorgorekAwakening::QuestFor(*this))
         RemoveAurasDueToSpell(GorgorekAwakening::SceneSpell);
+
+    if (auto const* site = DraenorWarPlanning::ByOrder(quest_id);
+        site && !DraenorWarPlanning::HasUnfinishedOrder(*this, *site))
+    {
+        uint32 const task = site->Task[DraenorWarPlanning::Faction(*this)];
+        if (uint16 slot = FindQuestSlot(task); slot < MAX_QUEST_LOG_SIZE)
+            SetQuestSlot(slot, 0);
+        RemoveActiveQuest(task);
+    }
 
     auto const& primal = PrimalFury::For(*this);
     if (quest_id == primal.Quest)
@@ -34054,6 +34076,11 @@ void Player::UpdateAreaQuestTasks(uint32 newAreaId, uint32 oldAreaId)
             if (tanaan && !TanaanPlanningMap::CanStartTask(*this, *tanaan, quest->GetQuestId()))
                 continue;
 
+            auto const* draenor = DraenorWarPlanning::ByTask(quest->GetQuestId());
+            if (draenor && (DisableMgr::IsDisabledFor(DISABLE_TYPE_QUEST, quest->GetQuestId(), this) ||
+                !DraenorWarPlanning::CanBeginTask(*this, *draenor, quest->GetQuestId())))
+                continue;
+
             if (FindQuestSlot(quest->GetQuestId()) < MAX_QUEST_LOG_SIZE)
             {
                 questAdd.push_back(quest->GetQuestId());
@@ -34091,10 +34118,12 @@ void Player::UpdateAreaQuestTasks(uint32 newAreaId, uint32 oldAreaId)
                     continue;
 
                 // The selected oil quest can remain active across a daily reset.
-                if (!tanaan && !MeetsQuestTaskPrerequisites(*this, *questTask))
+                if (!tanaan && !draenor && !MeetsQuestTaskPrerequisites(*this, *questTask))
                     continue;
 
-                if (CanAddQuest(quest, true) && !IsQuestRewarded(quest->GetQuestId()))
+                // A new missive may require the same assault after today's
+                // order already completed. Its area progress has to start over.
+                if (CanAddQuest(quest, true) && (draenor || !IsQuestRewarded(quest->GetQuestId())))
                 {
                     AddQuest(quest, NULL);
                     UpdateQuestObjectiveData(quest);
