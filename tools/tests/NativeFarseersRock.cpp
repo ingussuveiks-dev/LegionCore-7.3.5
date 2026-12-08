@@ -2,8 +2,16 @@
 #include "BaeldunRescueNative.cpp"
 #include "LootPackets.h"
 #include "MapInstanced.h"
+#include "ScenePackets.h"
 
 void AddSC_frostfire_farseers_rock();
+
+struct FarseerScenes
+{
+    using Type = std::unordered_map<uint32, uint32> Player::*;
+    friend Type Access(FarseerScenes);
+};
+template struct FixtureAccess<FarseerScenes, &Player::m_sceneInstanceID>;
 
 namespace
 {
@@ -17,14 +25,16 @@ void LoadArrival()
 {
     LoadBarrensQuests(
 #include "NativeFarseersRock.inc"
-        , 4);
+        , 5);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(347897,25393997,25393998,25393999) OR (id=72297 AND map=1116 AND areaId=6784)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32979,32980,32983,33444)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32979,32980,32983,33444)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=347897 OR guid BETWEEN 25393997 AND 25394002 OR (id=72297 AND map=1116 AND areaId=6784)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32979,32980,32983,32984,33444)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32979,32980,32983,32984,33444)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry=74689 OR (Entry=72297 AND Item=102091)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(227,230)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(227,230)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(227,230,306)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(227,230,306)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(74589,74591)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=18 AND SourceGroup IN(74589,74591)) OR (SourceTypeOrReferenceId=19 AND SourceEntry=32984)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     Require(sObjectMgr->LoadTrinityStrings(), "Native quest messages could not load");
     sObjectMgr->LoadItemTemplates();
@@ -36,6 +46,9 @@ void LoadArrival()
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
     sSpellMgr->LoadSpellScene();
+    sObjectMgr->LoadNPCSpellClickSpells();
+    if (std::getenv("FARSEERS_GIANTS_FIXED"))
+        sConditionMgr->LoadConditions();
     (LootTemplates_Creature.*Access(LoadLootTableTag{}))();
     if (!std::getenv("FARSEERS_ROCK_BASELINE"))
     {
@@ -242,6 +255,95 @@ void CheckEatercology(LootPlayer& player, Creature& rockDraka)
     std::cout << "PASS Eatercology is offered at the rock, retries after abandonment and consumes ten original corpse drops at the Ascent\n";
 }
 
+void CheckGiants(LootPlayer& player, Creature& rockDraka, Creature& rockFarseer)
+{
+    constexpr uint32 QuestId = 32983, Ascent = 32984, Totem = 101774, Flamrog = 74589, Kindler = 74591, Scene = 306;
+    constexpr uint64 AscentFarseerSpawn = 25394000, FlamrogSpawn = 25394001, KindlerSpawn = 25394002;
+    auto& map = *rockFarseer.GetMap();
+    Move(player, rockFarseer.GetPosition());
+    Accept(player, rockFarseer, QuestId);
+    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE && player.HasItemCount(Totem, 1),
+        "In the Shadow of Giants did not offer the original fire totem and objectives");
+    if (std::getenv("FARSEERS_GIANTS_BASELINE"))
+    {
+        Require(!sObjectMgr->GetCreatureData(FlamrogSpawn) && !sObjectMgr->GetCreatureData(KindlerSpawn) &&
+            !sObjectMgr->GetCreatureData(AscentFarseerSpawn), "The original database already had the rescue actors");
+        std::cout << "EXPECTED COUNTERFACTUAL: the rescue is offered but neither child nor the receiver is placed\n";
+        return;
+    }
+
+    auto& fire = *Spawn(map, Flamrog, FlamrogSpawn);
+    auto& ember = *Spawn(map, Kindler, KindlerSpawn);
+    auto& farseer = *Spawn(map, DrekThar, AscentFarseerSpawn);
+    auto click = [](Player& member, Creature const& child)
+    {
+        WorldPackets::Spells::SpellClick packet{WorldPacket(CMSG_SPELL_CLICK)};
+        packet.SpellClickUnitGuid = child.GetGUID();
+        member.GetSession()->HandleSpellClick(packet);
+    };
+    auto currentScene = [](Player& member)
+    {
+        uint32 latest = 0;
+        for (auto const& [instance, key] : member.*Access(FarseerScenes{}))
+            if (key == Scene)
+                latest = std::max(instance, latest);
+        return latest;
+    };
+    auto event = [](Player& member, uint32 instance, std::string name)
+    {
+        WorldPackets::Scene::SceneTriggerEvent packet{WorldPacket(CMSG_SCENE_TRIGGER_EVENT)};
+        packet.SceneInstanceID = instance;
+        packet.Event = std::move(name);
+        member.GetSession()->HandleSceneTriggerEvent(packet);
+    };
+    auto const* ascent = sQuestDataStore->GetQuestTemplate(Ascent);
+    Require(!player.CanTakeQuest(ascent, false) && !player.canSeeOrDetect(&rockFarseer),
+        "The Ascent opened early or the Farseer did not move to its turn-in");
+    click(player, fire);
+    Require(!currentScene(player), "A distant click opened a rescue scene");
+
+    Move(player, fire.GetPosition());
+    Require(player.canSeeOrDetect(&fire), "Flamrog is hidden for the eligible player");
+    event(player, 999999, "CREDIT");
+    Require(!player.GetQuestObjectiveData(QuestId, Flamrog), "An unissued scene advanced Flamrog");
+    click(player, fire);
+    uint32 first = currentScene(player);
+    Require(first && !player.GetQuestObjectiveData(QuestId, Flamrog), "The click must publish a scene before credit");
+    click(player, fire);
+    Require(first == currentScene(player), "Reclicking published a duplicate scene");
+    WorldPackets::Scene::SceneInstance cancel{WorldPacket(CMSG_SCENE_PLAYBACK_CANCELED)};
+    cancel.SceneInstanceID = first;
+    player.GetSession()->HandleScenePlaybackCanceled(cancel);
+    Require(!currentScene(player) && !player.GetQuestObjectiveData(QuestId, Flamrog), "Canceling granted rescue credit");
+    click(player, fire);
+    uint32 const retry = currentScene(player);
+    Require(retry > first, "Flamrog could not be retried after cancellation");
+    event(player, first, "CREDIT");
+    Require(!player.GetQuestObjectiveData(QuestId, Flamrog), "An earlier canceled scene advanced Flamrog");
+    event(player, retry, "CREDIT");
+    event(player, retry, "CREDIT");
+    Require(player.GetQuestObjectiveData(QuestId, Flamrog) == 1 && !player.GetQuestObjectiveData(QuestId, Kindler),
+        "The first child credited the wrong objective or credited twice");
+
+    Move(player, ember.GetPosition());
+    click(player, ember);
+    uint32 const second = currentScene(player);
+    Require(second > retry, "Kindler did not open a distinct rescue");
+    event(player, retry, "CREDIT");
+    Require(!player.GetQuestObjectiveData(QuestId, Kindler), "A Flamrog scene advanced Kindler");
+    event(player, second, "CREDIT");
+    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE && player.HasItemCount(Totem, 1),
+        "The second native scene credit did not finish the rescue with the source item intact");
+    Move(player, farseer.GetPosition());
+    Require(player.canSeeOrDetect(&farseer), "The original Farseer is hidden at the Ascent");
+    Reward(player, farseer, QuestId);
+    Require(player.GetQuestRewardStatus(QuestId) && !player.HasItemCount(Totem, 1) &&
+        !player.CanTakeQuest(ascent, false), "The rescue turn-in did not preserve the parallel Eatercology prerequisite");
+    CheckEatercology(player, rockDraka);
+    Require(player.CanTakeQuest(ascent, false), "The two completed branches did not unlock The Ascent");
+    std::cout << "PASS both native rescue clicks, scene replay guards, the original turn-in and both ascent prerequisites\n";
+}
+
 void CheckArrival()
 {
     LoadArrival();
@@ -317,6 +419,8 @@ void CheckArrival()
         CheckRitual(horde, draka, drekThar);
     if (std::getenv("FARSEERS_MOTES_BASELINE") || std::getenv("FARSEERS_MOTES_FIXED"))
         CheckEatercology(horde, draka);
+    if (std::getenv("FARSEERS_GIANTS_BASELINE") || std::getenv("FARSEERS_GIANTS_FIXED"))
+        CheckGiants(horde, draka, drekThar);
     horde.GetSession()->SetPlayer(nullptr);
     std::cout << "PASS Thrall offers the quest, Draka credits the visit once after reaccepting, and the ritual opens with no free credit\n";
 }

@@ -9,6 +9,7 @@
 #include "Group.h"
 #include "Item.h"
 #include "SpellMgr.h"
+#include "Timer.h"
 #include <mutex>
 
 namespace
@@ -933,6 +934,7 @@ namespace
 {
 constexpr uint32 FarseersRockQuest = 32979;
 constexpr uint32 FarseersRitual = 32980;
+constexpr uint32 FarseersGiants = 32983;
 constexpr uint32 FarseersAscent = 32984;
 constexpr uint32 FarseersEatercology = 33444;
 constexpr uint32 FarseersRockDraka = 72230;
@@ -940,6 +942,7 @@ constexpr uint32 FarseersRockDrekThar = 74253;
 constexpr uint64 FarseersRockDrakaSpawn = 25393997;
 constexpr uint64 FarseersRockDrekTharSpawn = 25393998;
 constexpr uint64 AscentOfFrostfireDrakaSpawn = 25393999;
+constexpr uint64 AscentOfFrostfireDrekTharSpawn = 25394000;
 constexpr uint32 GorenShardback = 74689;
 constexpr uint32 FlamingGoren = 74352;
 constexpr uint32 FlamingGorenDeathScene = 145586;
@@ -957,9 +960,11 @@ struct npc_frostfire_farseers_rock : ScriptedAI
     bool CanBeVisibleFor(WorldObject const* viewer) const override
     {
         bool const onRock = IsDraka();
-        bool const atAscent = me->GetEntry() == FarseersRockDraka &&
+        bool const drakaAtAscent = me->GetEntry() == FarseersRockDraka &&
             me->GetDBTableGUIDLow() == AscentOfFrostfireDrakaSpawn && me->GetMapId() == FrostfireRidge;
-        if (!onRock && !atAscent && !IsFarseer())
+        bool const farseerAtAscent = me->GetEntry() == FarseersRockDrekThar &&
+            me->GetDBTableGUIDLow() == AscentOfFrostfireDrekTharSpawn && me->GetMapId() == FrostfireRidge;
+        if (!onRock && !drakaAtAscent && !farseerAtAscent && !IsFarseer())
             return true;
 
         auto const* player = viewer ? viewer->ToPlayer() : nullptr;
@@ -968,8 +973,18 @@ struct npc_frostfire_farseers_rock : ScriptedAI
 
         auto const motes = player->GetQuestStatus(FarseersEatercology);
         bool const gatheringMotes = motes == QUEST_STATUS_INCOMPLETE || motes == QUEST_STATUS_COMPLETE;
-        if (atAscent || (onRock && gatheringMotes))
-            return atAscent && gatheringMotes && player->GetQuestRewardStatus(FarseersRitual);
+        if (drakaAtAscent)
+            return gatheringMotes && player->GetQuestRewardStatus(FarseersRitual);
+        if (onRock && gatheringMotes)
+            return false;
+
+        auto const giants = player->GetQuestStatus(FarseersGiants);
+        if (farseerAtAscent)
+            return player->GetQuestRewardStatus(FarseersRitual) &&
+                (giants == QUEST_STATUS_INCOMPLETE || giants == QUEST_STATUS_COMPLETE ||
+                    (giants == QUEST_STATUS_REWARDED && player->GetQuestStatus(FarseersAscent) == QUEST_STATUS_NONE));
+        if (IsFarseer() && giants != QUEST_STATUS_NONE)
+            return false;
 
         auto const arrival = player->GetQuestStatus(FarseersRockQuest);
         return arrival == QUEST_STATUS_INCOMPLETE || arrival == QUEST_STATUS_COMPLETE ||
@@ -1241,12 +1256,133 @@ struct npc_frostfire_ritual_goren : ScriptedAI
             DoMeleeAttackIfReady();
     }
 };
+
+constexpr uint32 FireTotem = 101774;
+constexpr uint32 FuryChildClick = 150305;
+constexpr uint32 FuryRescueScene = 306;
+constexpr uint32 FuryRescueScenePackage = 605;
+constexpr uint32 FuryRescueTimeout = 15000;
+constexpr std::array<std::pair<uint32, uint64>, 2> FuryChildren{{{74589, 25394001}, {74591, 25394002}}};
+
+struct npc_frostfire_fury_child : ScriptedAI
+{
+    explicit npc_frostfire_fury_child(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        if (!IsRescueActor())
+            return true;
+        auto const* player = viewer ? viewer->ToPlayer() : nullptr;
+        return player && NeedsRescue(*player);
+    }
+
+    void OnSpellClick(Unit* clicker) override
+    {
+        auto* player = clicker ? clicker->ToPlayer() : nullptr;
+        if (!player || !IsRescueActor() || !CanRescue(*player))
+            return;
+
+        auto const* scene = sSpellMgr->GetSpellScene(FuryRescueScene);
+        auto receipt = player->GetQuestCancellationReceipt(FarseersGiants);
+        if (!receipt || !scene || scene->SceneScriptPackageID != FuryRescueScenePackage)
+            return;
+
+        auto const previous = _pending.find(player->GetGUID());
+        uint32 const now = getMSTime();
+        if (previous != _pending.end() && previous->second.receipt == receipt &&
+            getMSTimeDiff(previous->second.started, now) < FuryRescueTimeout)
+            return;
+
+        _pending.insert_or_assign(player->GetGUID(), PendingRescue{std::move(receipt), now});
+        Position position = me->GetPosition();
+        player->SendSpellScene(FuryRescueScene, sSpellMgr->GetSpellInfo(FuryChildClick), true, &position);
+    }
+
+    void Acknowledge(Player& player, bool credit)
+    {
+        auto const pending = _pending.find(player.GetGUID());
+        if (pending == _pending.end())
+            return;
+        bool const valid = pending->second.receipt == player.GetQuestCancellationReceipt(FarseersGiants) &&
+            !pending->second.receipt->load(std::memory_order_acquire) &&
+            getMSTimeDiff(pending->second.started, getMSTime()) < FuryRescueTimeout;
+        _pending.erase(pending);
+        if (credit && valid && CanRescue(player))
+            player.KilledMonsterCredit(me->GetEntry(), me->GetGUID());
+    }
+
+    void UpdateAI(uint32) override
+    {
+        uint32 const now = getMSTime();
+        for (auto iter = _pending.begin(); iter != _pending.end();)
+        {
+            if (getMSTimeDiff(iter->second.started, now) >= FuryRescueTimeout ||
+                iter->second.receipt->load(std::memory_order_acquire))
+                iter = _pending.erase(iter);
+            else
+                ++iter;
+        }
+    }
+
+    void Reset() override { _pending.clear(); }
+
+private:
+    struct PendingRescue
+    {
+        std::shared_ptr<QuestCancellationReceipt const> receipt;
+        uint32 started;
+    };
+
+    std::unordered_map<ObjectGuid, PendingRescue> _pending;
+
+    bool IsRescueActor() const
+    {
+        return me->GetMapId() == FrostfireRidge &&
+            std::find(FuryChildren.begin(), FuryChildren.end(),
+                std::pair{me->GetEntry(), me->GetDBTableGUIDLow()}) != FuryChildren.end();
+    }
+
+    bool NeedsRescue(Player const& player) const
+    {
+        return player.GetTeam() == HORDE && player.GetQuestStatus(FarseersGiants) == QUEST_STATUS_INCOMPLETE &&
+            !player.GetQuestObjectiveData(FarseersGiants, me->GetEntry());
+    }
+
+    bool CanRescue(Player& player) const
+    {
+        return NeedsRescue(player) && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+            !player.HasPendingTeleport() && player.HasItemCount(FireTotem, 1) &&
+            me->IsAlive() && me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) && me->IsWithinLOSInMap(&player);
+    }
+};
+
+class scene_frostfire_fury_rescue : public SceneTriggerScript
+{
+public:
+    scene_frostfire_fury_rescue() : SceneTriggerScript("scene_frostfire_fury_rescue") { }
+
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string event) override
+    {
+        if (!player || scene->MiscValue != FuryRescueScene || player->GetMapId() != FrostfireRidge ||
+            (event != "CREDIT" && event != "complete" && event != "cancel"))
+            return false;
+
+        for (auto const& [entry, spawn] : FuryChildren)
+            if (auto* creature = player->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(
+                FrostfireRidge, entry, spawn)); creature && creature->IsWithinDistInMap(player, 12.0f))
+                if (auto* ai = CAST_AI(npc_frostfire_fury_child, creature->AI()))
+                    ai->Acknowledge(*player, event == "CREDIT");
+        return true;
+    }
+};
 }
 
 void AddSC_frostfire_farseers_rock()
 {
     RegisterCreatureAI(npc_frostfire_farseers_rock);
     RegisterCreatureAI(npc_frostfire_ritual_goren);
+    RegisterCreatureAI(npc_frostfire_fury_child);
+    new scene_frostfire_fury_rescue();
 }
 
 void AddSC_wod_frostfire_ridge()
