@@ -1,6 +1,9 @@
 /*==============
 ==============*/
+#include "AreaTriggerAI.h"
+#include "GameObject.h"
 #include "HealingAmount.h"
+#include "temple_of_jade_serpent.h"
 
 enum eBosses
 {
@@ -317,8 +320,237 @@ class mob_figment_of_doubt : public CreatureScript
         };
 };
 
+namespace
+{
+constexpr uint32 BadFeelingWorseResult = 33107;
+constexpr uint32 GhostOfLinDaGu = 72726;
+constexpr uint32 BoilingBroth = 145887;
+constexpr uint32 Noodles = 145884;
+constexpr uint32 DashOfSpice = 146918;
+constexpr uint32 NoodleMissile = 147144;
+constexpr uint32 SpiceMissile = 147146;
+constexpr uint32 NoodleField = 147143;
+constexpr uint32 SpiceField = 147152;
+constexpr uint32 NoodleSlow = 145883;
+constexpr uint32 SpiceBurn = 146919;
+
+enum LinGhostEvent : uint32
+{
+    EventBroth = 1,
+    EventNoodles,
+    EventSpice
+};
+
+struct npc_jade_serpent_lin_da_gu : public ScriptedAI
+{
+    explicit npc_jade_serpent_lin_da_gu(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override { _events.Reset(); }
+
+    void EnterCombat(Unit*) override
+    {
+        me->MonsterYell(75286, LANG_UNIVERSAL, ObjectGuid::Empty);
+        _events.ScheduleEvent(EventBroth, urand(2000, 4000));
+        _events.ScheduleEvent(EventNoodles, urand(5000, 8000));
+        _events.ScheduleEvent(EventSpice, 10000);
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim && victim->IsPlayer())
+            me->MonsterYell(urand(75289, 75290), LANG_UNIVERSAL, ObjectGuid::Empty);
+    }
+
+    void EnterEvadeMode() override
+    {
+        // The scroll is reusable when the party loses the encounter.
+        me->RemoveAllAreaObjects();
+        me->DespawnOrUnsummon();
+    }
+
+    void JustDied(Unit*) override
+    {
+        me->MonsterYell(75291, LANG_UNIVERSAL, ObjectGuid::Empty);
+        me->RemoveAllAreaObjects();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (_events.ExecuteEvent())
+        {
+            case EventBroth:
+                me->MonsterYell(75288, LANG_UNIVERSAL, ObjectGuid::Empty);
+                DoCast(me, BoilingBroth);
+                _events.ScheduleEvent(EventBroth, urand(15000, 25000));
+                break;
+            case EventNoodles:
+                me->MonsterYell(75287, LANG_UNIVERSAL, ObjectGuid::Empty);
+                DoCast(me, Noodles);
+                _events.ScheduleEvent(EventNoodles, urand(12000, 15000));
+                break;
+            case EventSpice:
+                DoCast(me, DashOfSpice);
+                _events.ScheduleEvent(EventSpice, 22000);
+                break;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+};
+
+class spell_jade_serpent_lin_terrace_missiles : public SpellScript
+{
+    PrepareSpellScript(spell_jade_serpent_lin_terrace_missiles);
+
+    bool Validate(SpellInfo const*) override { return ValidateSpellInfo({NoodleMissile, SpiceMissile}); }
+
+    bool Load() override
+    {
+        return GetCaster()->GetEntry() == GhostOfLinDaGu && GetCaster()->GetMapId() == LinFamilyScrollQuest::MapId;
+    }
+
+    void LaunchMissiles()
+    {
+        Unit* caster = GetCaster();
+        bool const noodles = GetSpellInfo()->Id == Noodles;
+        uint32 const missile = noodles ? NoodleMissile : SpiceMissile;
+        float const radius = noodles ? 15.f : 25.f;
+        for (uint8 launched = 0, attempt = 0; launched < 3 && attempt < 12; ++attempt)
+        {
+            Position const landing = caster->GetRandomNearPosition(radius);
+            if (std::abs(landing.GetPositionZ() - caster->GetPositionZ()) > 3.f ||
+                !caster->IsWithinLOS(landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ() + 1.f))
+                continue;
+
+            if (caster->CastSpell(landing, missile, true) == SPELL_CAST_OK)
+                ++launched;
+        }
+    }
+
+    void Register() override { AfterCast += SpellCastFn(spell_jade_serpent_lin_terrace_missiles::LaunchMissiles); }
+};
+
+struct at_jade_serpent_lin_terrace_field : public AreaTriggerAI
+{
+    explicit at_jade_serpent_lin_terrace_field(AreaTrigger* field) : AreaTriggerAI(field) { }
+
+    void OnUnitEnter(Unit* target) override
+    {
+        Unit* ghost = GetGhost();
+        if (uint32 const aura = GetFieldAura(); ghost && aura && target->IsPlayer() && target->IsAlive() &&
+            ghost->IsValidAttackTarget(target))
+            ghost->CastSpell(target, aura, true);
+    }
+
+    void OnUnitExit(Unit* target) override
+    {
+        Unit* ghost = GetGhost();
+        uint32 const aura = GetFieldAura();
+        if (!ghost || !aura || !target->IsPlayer())
+            return;
+
+        std::list<AreaTrigger*> fields;
+        ghost->GetAreaObjectList(fields, at->GetSpellId());
+        for (AreaTrigger* other : fields)
+            if (other != at && other->IsInWorld() && !other->IsPreDelete() && other->GetDuration() != 0 &&
+                other->IsUnitAffected(target->GetGUID()))
+                return;
+        target->RemoveAura(aura, ghost->GetGUID());
+    }
+
+    void BeforeRemove(Unit* target) override { OnUnitExit(target); }
+
+private:
+    Unit* GetGhost() const
+    {
+        Unit* caster = at->GetCaster();
+        return caster && caster->GetEntry() == GhostOfLinDaGu && at->GetMapId() == LinFamilyScrollQuest::MapId ? caster : nullptr;
+    }
+
+    uint32 GetFieldAura() const
+    {
+        switch (at->GetSpellId())
+        {
+            case NoodleField: return NoodleSlow;
+            case SpiceField: return SpiceBurn;
+            default: return 0;
+        }
+    }
+};
+
+class go_jade_serpent_lin_family_scroll : public GameObjectScript
+{
+public:
+    go_jade_serpent_lin_family_scroll() : GameObjectScript("go_jade_serpent_lin_family_scroll") { }
+
+    bool OnGossipHello(Player* player, GameObject* scroll) override
+    {
+        if (!IsOriginalScroll(*scroll))
+            return false;
+        if (!CanRead(*player, *scroll))
+            return true;
+
+        if (player->GetQuestStatus(BadFeelingWorseResult) != QUEST_STATUS_INCOMPLETE)
+            return false;
+
+        SummonGhost(*player, *scroll);
+        return true;
+    }
+
+    bool OnQuestAccept(Player* player, GameObject* scroll, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == BadFeelingWorseResult && CanRead(*player, *scroll))
+            SummonGhost(*player, *scroll);
+        return false;
+    }
+
+private:
+    static bool IsOriginalScroll(GameObject const& scroll)
+    {
+        return scroll.GetEntry() == LinFamilyScrollQuest::Scroll &&
+            scroll.GetDBTableGUIDLow() == LinFamilyScrollQuest::ScrollSpawn &&
+            scroll.GetMapId() == LinFamilyScrollQuest::MapId && scroll.GetInstanceId();
+    }
+
+    static bool CanRead(Player& player, GameObject& scroll)
+    {
+        if (!IsOriginalScroll(scroll) || !scroll.isSpawned() || !player.IsAlive() ||
+            !player.canSeeOrDetect(&scroll) || !scroll.IsWithinDistInMap(&player, scroll.GetInteractionDistance()) ||
+            !player.IsWithinLOS(scroll.GetPositionX(), scroll.GetPositionY(), scroll.GetPositionZ() + 1.f))
+            return false;
+
+        return LinFamilyScrollQuest::HasShaVictory(scroll.GetInstanceScript());
+    }
+
+    static void SummonGhost(Player& player, GameObject& scroll)
+    {
+        if (player.GetQuestStatus(BadFeelingWorseResult) == QUEST_STATUS_INCOMPLETE &&
+            !scroll.FindNearestCreature(GhostOfLinDaGu, 60.f))
+        {
+            Position const terrace{903.f, -2709.f, 192.3f, 1.74f};
+            if (Creature* ghost = scroll.SummonCreature(GhostOfLinDaGu, terrace, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000))
+                ghost->MonsterYell(75285, LANG_UNIVERSAL, ObjectGuid::Empty);
+        }
+    }
+};
+}
+
 void AddSC_boss_sha_of_doubt()
 {
     RegisterCreatureAI(boss_sha_of_doubt);
     new mob_figment_of_doubt();
+    RegisterCreatureAI(npc_jade_serpent_lin_da_gu);
+    RegisterSpellScript(spell_jade_serpent_lin_terrace_missiles);
+    RegisterAreaTriggerAI(at_jade_serpent_lin_terrace_field);
+    new go_jade_serpent_lin_family_scroll();
 }

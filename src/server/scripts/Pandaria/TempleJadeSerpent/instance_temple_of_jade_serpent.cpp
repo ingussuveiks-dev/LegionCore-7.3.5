@@ -159,6 +159,7 @@ public:
         GuidList mobs_liu;
 
         ObjectGuid sha_of_doubt_guid;
+        ObjectGuid linFamilyScroll;
         uint8 countDps;
         uint8 countHeal;
         uint8 countTank;
@@ -220,6 +221,14 @@ public:
                 case GAMEOBJECT_DOOR_LIU_FLAMEHEART:
                     doorLiu = go->GetGUID();
                     break;
+                case LinFamilyScrollQuest::Scroll:
+                    if (go->GetDBTableGUIDLow() == LinFamilyScrollQuest::ScrollSpawn)
+                    {
+                        linFamilyScroll = go->GetGUID();
+                        if (!LinFamilyScrollQuest::HasShaVictory(this))
+                            go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                    }
+                    break;
             }
         }
 
@@ -239,6 +248,12 @@ public:
             OnUnitDeath_lorewalker_stonestep(unit);
             OnUnitDeath_liu_flameheat(unit);
             OnUnitDeath_wise_mari(unit);
+            if (unit->GetGUID() == sha_of_doubt_guid && LinFamilyScrollQuest::HasShaVictory(this))
+            {
+                if (GameObject* linScroll = instance->GetGameObject(linFamilyScroll))
+                    linScroll->RemoveFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                SaveToDB();
+            }
         }
         
         void Update(uint32 diff) override
