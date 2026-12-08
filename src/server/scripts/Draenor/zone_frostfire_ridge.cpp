@@ -23,6 +23,16 @@ constexpr uint32 DurotanStartArea = 7765;
 constexpr uint32 DurotanRideSpell = 158228;
 constexpr uint32 DurotanRideScene = 594;
 constexpr uint32 DurotanRideCredit = 78407;
+constexpr uint32 Smeltcraft = 33838;
+constexpr uint32 NashraMiningPick = 108736;
+constexpr uint32 FomicOreDeposit = 226872;
+constexpr uint32 SmeltcraftSceneAura = 154640;
+constexpr uint32 InitiateNashra = 74977;
+constexpr uint32 WeaponsmithNashra = 76452;
+constexpr uint32 InitiateNashraSpawn = 25310210;
+constexpr uint32 WeaponsmithNashraSpawn = 25310211;
+constexpr uint32 SmeltcraftScene = 444;
+constexpr uint32 SmeltcraftScenePackage = 705;
 constexpr uint32 BonesOfAgurak = 6994;
 constexpr uint32 EndOfYourRope = 34070;
 constexpr uint32 BarbedHarpoon = 109082;
@@ -800,9 +810,127 @@ void AddSC_frostfire_agurak_harpoon()
     RegisterSpellScript(spell_frostfire_agurak_harpoon);
 }
 
+namespace
+{
+bool IsFomicDeposit(GameObject const* ore)
+{
+    return ore && ore->GetEntry() == FomicOreDeposit && ore->GetMapId() == FrostfireRidge && ore->GetZoneId() == FrostfireRidgeZone;
+}
+
+bool CanSeeFomicOre(Player const* player)
+{
+    return player && player->GetQuestStatus(Smeltcraft) == QUEST_STATUS_INCOMPLETE && player->HasItemCount(NashraMiningPick, 1);
+}
+
+bool CanMineFomicOre(Player* player, GameObject const& ore)
+{
+    return CanSeeFomicOre(player) && player->IsAlive() && player->CanContact() && !player->IsSpectator() && ore.isSpawned() &&
+        player->InSamePhase(&ore) && ore.IsWithinDistInMap(player, ore.GetInteractionDistance()) &&
+        player->IsWithinLOSInMap(&ore);
+}
+
+struct npc_frostfire_nashra : public ScriptedAI
+{
+    explicit npc_frostfire_nashra(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        bool const initiate = me->GetEntry() == InitiateNashra && me->GetDBTableGUIDLow() == InitiateNashraSpawn;
+        bool const weaponsmith = me->GetEntry() == WeaponsmithNashra && me->GetDBTableGUIDLow() == WeaponsmithNashraSpawn;
+        if (me->GetMapId() != FrostfireRidge || (!initiate && !weaponsmith))
+            return true;
+
+        auto* player = viewer ? viewer->ToPlayer() : nullptr;
+        if (!player || player->GetTeamId() != TEAM_HORDE)
+            return false;
+
+        bool const smelted = player->GetQuestRewardStatus(Smeltcraft);
+        if (initiate)
+            return !smelted;
+
+        return smelted && !player->HasAura(SmeltcraftSceneAura);
+    }
+};
+
+struct go_frostfire_fomic_ore : public GameObjectAI
+{
+    explicit go_frostfire_fomic_ore(GameObject* object) : GameObjectAI(object) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        return !IsFomicDeposit(go) || CanSeeFomicOre(viewer ? viewer->ToPlayer() : nullptr);
+    }
+
+    bool GossipHello(Player* player, bool) override
+    {
+        return IsFomicDeposit(go) && !CanMineFomicOre(player, *go);
+    }
+};
+
+class spell_frostfire_fomic_ore : public SpellScript
+{
+    PrepareSpellScript(spell_frostfire_fomic_ore);
+
+    SpellCastResult CheckDeposit()
+    {
+        GameObject* ore = GetExplTargetGObj();
+        if (!IsFomicDeposit(ore))
+            return SPELL_CAST_OK;
+
+        Player* player = GetCaster()->ToPlayer();
+        if (!CanMineFomicOre(player, *ore))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        if (!_attempt)
+            _attempt = player->GetQuestCancellationReceipt(Smeltcraft);
+        return _attempt && !_attempt->load(std::memory_order_acquire) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void CheckHit(SpellEffIndex effect)
+    {
+        GameObject* ore = GetHitGObj();
+        if (IsFomicDeposit(ore) && (!_attempt || _attempt->load(std::memory_order_acquire) ||
+            ore != GetExplTargetGObj() || !CanMineFomicOre(GetCaster()->ToPlayer(), *ore)))
+            PreventHitDefaultEffect(effect);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_frostfire_fomic_ore::CheckDeposit);
+        OnEffectHitTarget += SpellEffectFn(spell_frostfire_fomic_ore::CheckHit, EFFECT_0, SPELL_EFFECT_ACTIVATE_OBJECT);
+        OnEffectHitTarget += SpellEffectFn(spell_frostfire_fomic_ore::CheckHit, EFFECT_1, SPELL_EFFECT_OPEN_LOCK);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+
+class scene_frostfire_smeltcraft : public SceneTriggerScript
+{
+public:
+    scene_frostfire_smeltcraft() : SceneTriggerScript("scene_frostfire_smeltcraft") { }
+
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string type) override
+    {
+        if (scene->MiscValue == SmeltcraftScene && scene->SceneScriptPackageID == SmeltcraftScenePackage &&
+            type == "complete" && player->GetMapId() == FrostfireRidge && player->GetQuestRewardStatus(Smeltcraft))
+            player->AddDelayedEvent(200, [player] { player->UpdateObjectVisibility(); });
+        return false;
+    }
+};
+}
+
+void AddSC_frostfire_smeltcraft()
+{
+    RegisterCreatureAI(npc_frostfire_nashra);
+    RegisterGameObjectAI(go_frostfire_fomic_ore);
+    RegisterSpellScript(spell_frostfire_fomic_ore);
+    new scene_frostfire_smeltcraft();
+}
+
 void AddSC_wod_frostfire_ridge()
 {
     AddSC_frostfire_agurak_harpoon();
+    AddSC_frostfire_smeltcraft();
     new npc_frostfire_orolak();
     new condition_frostfire_clefthoof_corpse();
     new spell_frostfire_cut_clefthoof_hide();
