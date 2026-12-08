@@ -159,6 +159,10 @@ for prefix in ('?HandleGameobjectReportUse@WorldSession@@', '?SendLoot@Spell@@')
     assert dispatch_body[invocation].op_str == 'r9' and any(item.op_str == 'rcx, rax' for item in dispatch_body[slot + 1:invocation])
     assert not any(item.op_str.startswith('r9,') for item in dispatch_body[slot + 1:invocation]), f'Loaded AI gossip slot replaced: {prefix}'
 dispatch = '?OnGossipHello@ScriptMgr@@QEAA_NPEAVPlayer@@PEAVGameObject@@'
-assert native['symbol'](dispatch) in native['calls']('?Use@GameObject@@QEAAXPEAVUnit@@')
-assert native['symbol']('?Use@GameObject@@QEAAXPEAVUnit@@') in native['calls']('?HandleGameObjectUse@WorldSession@@')
+use = '?Use@GameObject@@QEAAXPEAVUnit@@@Z'
+use_with_spell = '?Use@GameObject@@QEAAXPEAVUnit@@I@Z'
+assert native['symbol'](use) in native['calls']('?HandleGameObjectUse@WorldSession@@')
+if native['symbol'](dispatch) not in native['calls'](use):
+    assert native['symbol'](use_with_spell) in native['calls'](use), 'Direct use no longer dispatches to the spell-aware implementation'
+    assert native['symbol'](dispatch) in native['calls'](use_with_spell)
 print('PASS: installed Truthguard use/open/report factory and callback require live1495/1082/5/42017 Paladin context and reported/stored completed state plus carried128866. No script grant; source4/live loot data checked separately, equip acknowledgment and client remain pending.')

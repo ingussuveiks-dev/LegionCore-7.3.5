@@ -50,9 +50,17 @@ assert len(positions) == 2 and calls('?SwapItem@Player@@')[0] < positions[0]
 for position, slot, pointer in zip(positions, ('0x10', '0xf'), ('rdi', 'r14')):
     assert any(entry.op_str == f'r8b, {slot}' for entry in body[position - 3:position])
     assert body[position + 1].mnemonic == 'cmp' and body[position + 1].op_str == f'rax, {pointer}'
-    assert body[position + 2].mnemonic == 'jne'
-assert body[positions[0] + 2].operands[0].imm == body[positions[1] + 2].operands[0].imm
-assert body[positions[1] + 3].op_str == 'al, 1', 'No true result after both exact slot pointers'
+parent_slot, child_slot = (body[position + 2] for position in positions)
+assert parent_slot.mnemonic == 'jne', 'A mismatched parent must skip the child slot and fail'
+if child_slot.mnemonic == 'je':
+    failure = body[positions[1] + 3].address
+    success = next(entry for entry in body if entry.address == child_slot.operands[0].imm)
+else:
+    assert child_slot.mnemonic == 'jne'
+    failure = child_slot.operands[0].imm
+    success = body[positions[1] + 3]
+assert parent_slot.operands[0].imm == failure
+assert (success.mnemonic, success.op_str) == ('mov', 'al, 1'), 'No true result after both exact slot pointers'
 callback = instructions('?OnLootStateChanged@go_sr_truthguard@@')
 gate = calls(helper, callback)[0]
 credit = calls('?DoUpdateAchievementCriteria@InstanceScript@@', callback)[0]
