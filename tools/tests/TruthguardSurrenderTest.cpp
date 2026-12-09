@@ -17,7 +17,9 @@ struct CreatureAI
     virtual ~CreatureAI() = default;
     virtual void DamageTaken(Unit*,uint32&,DamageEffectType) { }
     virtual void DamageTakenAfterScaling(Unit*,uint32&,DamageEffectType) { }
+    virtual void SetData(uint32, uint32) { assert(false && "A different encounter received the Yrgrim damage event"); }
 };
+struct SpellInfo { uint32 Id; };
 struct Unit { uint32 kind=0; uint32 Deal(struct Creature*,uint32); };
 struct InstanceScript
 {
@@ -41,6 +43,8 @@ struct Creature
     Creature* GetMap() { return this; }
     Creature* GetCreature(uint64 guid) { return guid == 1 ? griselda : nullptr; }
     uint32 GetEntry() const { return entry; }
+    uint32 GetMapId() const { return 1495; }
+    uint64 GetDBTableGUIDLow() const { return 0; }
     bool IsAlive() const { return alive; }
     InstanceScript* GetInstanceScript() { return nullptr; }
     uint64 GetHealth() const { return health; }
@@ -79,6 +83,7 @@ struct Yrgrim : CreatureAI
 uint32 Unit::Deal(Creature* victim,uint32 damage)
 {
     DamageEffectType damagetype=0;
+    SpellInfo const* spellProto = nullptr;
     if(victim->primary) victim->primary->DamageTaken(this,damage,damagetype);
     if(victim->i_disabledAI && victim->i_disabledAI!=victim->primary) victim->i_disabledAI->DamageTaken(this,damage,damagetype);
     uint64 health=victim->GetHealth(this);
