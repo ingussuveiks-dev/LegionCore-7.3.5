@@ -129,6 +129,16 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         object.GetAreaId() == 7215 && object.GetDBTableGUIDLow() && object.GetGOInfo()->chest.questID == 36287)
         return 36287; // Pilfered Parts at Moonlit Shore.
     if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1116 &&
+        object.GetAreaId() == 7385 && object.GetDBTableGUIDLow())
+    {
+        uint32 const quest = object.GetGOInfo()->chest.questID;
+        uint32 const entry = object.GetEntry();
+        if (quest == 36284 && entry == 234101)
+            return quest; // Spore Sacs at Zangar Shore.
+        if (quest == 36275 && (entry == 234169 || entry == 234176 || entry == 234178))
+            return quest; // Boots, supplies and research journal.
+    }
+    if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1116 &&
         object.GetAreaId() == 6968 && object.GetDBTableGUIDLow() &&
         (object.GetEntry() == 228577 || object.GetEntry() == 228990 || object.GetEntry() == 229019))
         return 34285; // Owynn's equipment in Bloodmaul Stronghold.
