@@ -21,7 +21,7 @@ constexpr std::array<BlueprintRoute, 4> BlueprintRoutes{{
     {1158,34587,231855,39422,36163,77209,0,133282,351727,RACE_HUMAN}
 }};
 
-void LoadBlueprintRoutes()
+void LoadBlueprintRoutes(bool construction = false)
 {
     std::string query =
 #include "NativeGarrisonSmoke.inc"
@@ -29,10 +29,18 @@ void LoadBlueprintRoutes()
     query.replace(query.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(34461,34587,34822,34861)");
     LoadBarrensQuests(query.c_str(), 4);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(344918,261233,347863,351727)");
+    WorldDatabase.DirectExecute(construction
+        ? "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(344918,261233,347863,351727,344883,261234,347857,351736,351768)"
+        : "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(344918,261233,347863,351727)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE id IN(231012,231855)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(231012,231855)");
+    if (!construction)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(231012,231855)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(34461,34587)");
+    if (construction)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(34461,34587)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE mission_quest_link AS SELECT * FROM legion_world.mission_quest_link WHERE QuestID IN(34461,34587,34822,34861)");
+    }
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=17 AND SourceEntry=161384");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE achievement_criteria_data AS SELECT * FROM legion_world.achievement_criteria_data WHERE 0");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -51,6 +59,8 @@ void LoadBlueprintRoutes()
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 25400000);
     sObjectMgr->LoadCreatures();
+    if (construction)
+        sObjectMgr->LoadPageTexts();
     sObjectMgr->LoadGameObjectTemplate();
     sObjectMgr->LoadGameobjects();
     sQuestDataStore->LoadCreatureQuestRelations();
@@ -196,4 +206,6 @@ void CheckBlueprints()
 }
 }
 
+#ifndef BARRACKS_BLUEPRINT_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckBlueprints, false); }
+#endif
