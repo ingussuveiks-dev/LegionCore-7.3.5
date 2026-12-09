@@ -18,6 +18,7 @@
 
 #include "CharacterPackets.h"
 #include "ConditionMgr.h"
+#include "CircleTheWagon.h"
 #include "QuestTaskPrerequisites.h"
 #include "GameEventMgr.h"
 #include "Garrison.h"
@@ -301,6 +302,24 @@ bool Condition::Meets(ConditionSourceInfo& sourceInfo)
         }
         case CONDITION_NEAR_CREATURE:
         {
+            if (SourceType == CONDITION_SOURCE_TYPE_SMART_EVENT &&
+                (SourceEntry == CircleTheWagon::FirstRoadTrigger || SourceEntry == CircleTheWagon::SecondRoadTrigger))
+                if (WorldObject* trigger = sourceInfo.mConditionTargets[1];
+                    trigger && trigger->GetMapId() == CircleTheWagon::MapId && trigger->ToCreature())
+                {
+                    // Track the original raiders for this player's caravan, even when another player's route overlaps.
+                    auto const scope = trigger->GetQuestObjectScope().lock();
+                    Player const* invoker = object->ToPlayer();
+                    if (!scope || !invoker || !invoker->IsAlive() || invoker->GetGUID() != scope->Owner || trigger->IsQuestObjectExpired())
+                        return false;
+                    std::list<Creature*> raiders;
+                    object->GetCreatureListWithEntryInGrid(raiders, ConditionValue1, float(ConditionValue2));
+                    condMeets = std::any_of(raiders.begin(), raiders.end(), [&](Creature const* raider)
+                    {
+                        return raider->IsAlive() && raider->GetQuestObjectScope().lock() == scope;
+                    });
+                    break;
+                }
             condMeets = GetClosestCreatureWithEntry(object, ConditionValue1, static_cast<float>(ConditionValue2)) ? true : false;
             break;
         }

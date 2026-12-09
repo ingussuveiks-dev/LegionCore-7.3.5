@@ -64,6 +64,7 @@
 #include "SunsongRanchTutorial.h"
 #include "UmbralHallsYrel.h"
 #include "EmbaariYrel.h"
+#include "CircleTheWagon.h"
 #include "TanaanKhadgarEscort.h"
 #include "TanaanTankEscort.h"
 #include "TanaanAriokEscort.h"
@@ -4589,6 +4590,26 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         viewerGuid = embaariYrelOwner->GetGUID();
     }
 
+    Player* caravanOwner = nullptr;
+    if (auto const* caravanActor = CircleTheWagon::PublishedActor(spellId))
+    {
+        using namespace CircleTheWagon;
+        caravanOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!caravanOwner || entry != caravanActor->Entry || !properties || properties->ID != caravanActor->Properties ||
+            caravanOwner->GetMap() != this || GetId() != MapId || !caravanOwner->IsAlive() ||
+            caravanOwner->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE || FindActor(*caravanOwner, *caravanActor))
+            return nullptr;
+        if (caravanActor->Properties == 3133)
+        {
+            TempSummon* maraad = FindActor(*caravanOwner, Maraad);
+            if (!maraad || !maraad->IsWithinDistInMap(caravanOwner, 80.0f) || maraad->GetExactDist(pos) > 90.0f)
+                return nullptr;
+        }
+        else if (!CanBegin(*caravanOwner) || pos.GetExactDist(WagonPosition) > 60.0f)
+            return nullptr;
+        viewerGuid = caravanOwner->GetGUID();
+    }
+
     Player* ranchOwner = nullptr;
     uint32 ranchQuest = 0;
     if (GetId() == SunsongRanch::MapId && !viewerGuid.IsEmpty() && properties && properties->ID == SunsongRanch::SummonProperties)
@@ -5525,6 +5546,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         yrelOwner->BindQuestObject(UmbralHallsYrel::QuestFor(*yrelOwner), summon, false);
     if (embaariYrelOwner)
         embaariYrelOwner->BindQuestObject(EmbaariYrel::QuestId, summon, false);
+    if (caravanOwner)
+        caravanOwner->BindQuestObject(CircleTheWagon::QuestId, summon, true);
     if (khadgarOwner)
         khadgarOwner->BindQuestObject(TanaanKhadgarEscort::QuestId, summon, false);
     if (tankEscortOwner)

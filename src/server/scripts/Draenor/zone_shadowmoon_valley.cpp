@@ -1,4 +1,5 @@
 #include "AreaTriggerAI.h"
+#include "CircleTheWagon.h"
 #include "ConditionMgr.h"
 #include "Creature.h"
 #include "CreatureTextMgr.h"
@@ -1593,6 +1594,44 @@ void AddSC_embaari_yrel()
     new player_embaari_yrel();
 }
 
+namespace
+{
+class npc_circle_the_wagon_controller : public SmartAI
+{
+public:
+    explicit npc_circle_the_wagon_controller(Creature* npc) : SmartAI(npc) { }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        SmartAI::MoveInLineOfSight(who);
+        using namespace CircleTheWagon;
+        Player* player = who ? who->ToPlayer() : nullptr;
+        if (!player || me->GetDBTableGUIDLow() != ControllerSpawn || !CanBegin(*player) ||
+            !me->IsWithinDistInMap(player, 20.0f) || !me->IsWithinLOSInMap(player) || FindActor(*player, Maraad))
+            return;
+
+        player->CancelQuestObjects(QuestId);
+        for (CaravanActor const& spec : Caravan)
+        {
+            player->CastSpell(player, spec.Spell, true);
+            if (!FindActor(*player, spec))
+            {
+                player->CancelQuestObjects(QuestId);
+                return;
+            }
+        }
+
+        if (!player->GetQuestObjectiveData(QuestId, LocateCredit))
+            player->KilledMonsterCredit(LocateCredit, ObjectGuid::Empty);
+    }
+};
+}
+
+void AddSC_circle_the_wagon()
+{
+    RegisterCreatureAI(npc_circle_the_wagon_controller);
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -1612,4 +1651,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_garrison_where_there_is_smoke();
     AddSC_garrison_stolen_heart();
     AddSC_embaari_yrel();
+    AddSC_circle_the_wagon();
 }
