@@ -288,7 +288,8 @@ enum eAuchindounDatas
     DataSoulTransport3,
     DataSoulTransport4,
     DataCrystal,
-    DataSoulTransportKills
+    DataSoulTransportKills,
+    DataSoulTransportCancel
 };
 
 enum eAuchindounBosses
@@ -528,6 +529,7 @@ enum eAuchindounObjects
 constexpr std::array<uint32, 4> AuchindounSoulTransportEntries{
     GameobjectSoulTransportStart, GameobjectSoulTransport1, GameobjectSoulTransport2, GameobjectSoulTransport3
 };
+constexpr uint32 AuchindounSoulTransportAura = 164009;
 
 inline bool IsAuchindounSoulTransportOpen(InstanceScript const& instance, uint32 index)
 {

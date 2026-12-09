@@ -5,6 +5,7 @@
 #include "GameObjectPackets.h"
 #include "DisableMgr.h"
 #include "LootMgr.h"
+#include "MoveSpline.h"
 
 void AddSC_instance_auchindoun();
 void AddSC_boss_azzakel();
@@ -16,6 +17,13 @@ struct SoulTransportLootTag
     friend Type Access(SoulTransportLootTag);
 };
 template struct FixtureAccess<SoulTransportLootTag, &LootStore::LoadLootTable>;
+
+struct SoulTransportPetTag
+{
+    using Type = bool Unit::*;
+    friend Type Access(SoulTransportPetTag);
+};
+template struct FixtureAccess<SoulTransportPetTag, &Unit::m_ControlledByPlayer>;
 
 namespace
 {
@@ -34,6 +42,7 @@ public:
         SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(getLevel()));
         for (auto field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
             SetFloatValue(field, 1.f);
+        GetMotionMaster()->Initialize();
         session.SetMap(&map);
     }
 
@@ -79,19 +88,89 @@ void CheckLock(GameObject const& object, bool unlocked)
         unlocked ? "Azzakel or the platform kill did not make its transporter selectable" : "A transporter could be selected before its prerequisite");
 }
 
-void Kill(Player& player, Creature& enemy)
+void Kill(Player& player, Creature& enemy, bool pet = false)
 {
     At(player, enemy.GetPosition());
     Require(enemy.IsAlive() && player.InSamePhase(&enemy) && enemy.IsAIEnabled, "An actual combat actor is unavailable");
-    player.DealDamage(&enemy, enemy.GetHealth());
+    if (pet)
+    {
+        DungeonPet hunterPet(player, *player.GetMap());
+        hunterPet.*Access(SoulTransportPetTag{}) = true;
+        hunterPet.DealDamage(&enemy, enemy.GetHealth());
+    }
+    else
+        player.DealDamage(&enemy, enemy.GetHealth());
     Require(!enemy.IsAlive(), "The real final blow did not kill the actor");
 }
 
-void Click(Player& player, GameObject& source)
+void Click(Player& player, GameObject& source, bool report = false)
 {
-    WorldPackets::GameObject::GameObjectUse use{WorldPacket(CMSG_GAME_OBJ_USE)};
-    use.Guid = source.GetGUID();
-    player.GetSession()->HandleGameObjectUse(use);
+    if (report)
+    {
+        WorldPackets::GameObject::GameObjReportUse use{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
+        use.Guid = source.GetGUID();
+        player.GetSession()->HandleGameobjectReportUse(use);
+    }
+    else
+    {
+        WorldPackets::GameObject::GameObjectUse use{WorldPacket(CMSG_GAME_OBJ_USE)};
+        use.Guid = source.GetGUID();
+        player.GetSession()->HandleGameObjectUse(use);
+    }
+}
+
+void TickFlight(Player& player, uint32 duration)
+{
+    for (uint32 elapsed = 0; elapsed < duration; elapsed += 50)
+    {
+        player.Unit::Update(50);
+        player.GetInstanceScript()->Update(50);
+    }
+}
+
+void CheckFlight(SoulTransportPlayer& player, uint32 index)
+{
+    static std::array<Position const*, 4> const landings{&g_PositionFirstPlatformThirdMove, &g_PositionSecondPlatformThirdMove,
+        &g_PositionThirdPlatformThirdMove, &g_PositionFourthMovement};
+    bool const baseline = std::getenv("AUCHINDOUN_FLIGHT_BASELINE") != nullptr;
+    GameObject& gate = LoadTransport(player, index);
+    Position const departure = player.GetPosition();
+    At(player, {departure.GetPositionX() + 30.f, departure.GetPositionY(), departure.GetPositionZ()});
+    Click(player, gate);
+    Require(!player.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL), "Soul Transport accepted a distant player");
+    At(player, departure);
+
+    if (!baseline && index == 0)
+    {
+        Click(player, gate);
+        Require(!player.movespline->Finalized() && player.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL),
+            "The first Soul Transport did not start before cancellation");
+        TickFlight(player, 400);
+        Require(player.movespline->GetTimePassed() > 0 && !player.movespline->Finalized(), "Soul Transport did not advance before cancellation");
+        sScriptMgr->OnPlayerBeforeLogout(&player);
+        Require(player.movespline->Finalized() && player.GetExactDist(&departure) < 1.f &&
+            !player.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL | UNIT_FLAG_IMMUNE_TO_NPC),
+            "The pre-save logout hook did not restore the launch platform and control");
+    }
+
+    bool const existingImmunity = !baseline && index == 2;
+    if (existingImmunity)
+        player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
+    Click(player, gate, index % 2);
+    Require(player.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL), "A released transporter did not start its flight");
+    uint32 const startedSpline = player.movespline->GetId();
+    Click(player, gate, !(index % 2));
+    Require(player.movespline->GetId() == startedSpline, "A duplicate interaction replaced the current flight");
+    TickFlight(player, 12000);
+    Require(player.movespline->Finalized() && player.GetExactDist(landings[index]) < 1.f, "Soul Transport did not reach its authored landing");
+    float const floor = player.GetMap()->GetHeight(player.GetPositionX(), player.GetPositionY(), player.GetPositionZ() + 2.5f, true, 6.f);
+    Require(std::abs(floor - player.GetPositionZ()) < 2.5f, "The Soul Transport landing is off the platform surface");
+    Require(!player.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL) &&
+        !player.HasFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN) && !player.HasAura(AuchindounSoulTransportAura), "Soul Transport retained client control or its aura after landing");
+    Require(player.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC) == existingImmunity,
+        "Soul Transport did not restore combat immunity at landing");
+    if (existingImmunity)
+        player.RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
 }
 
 void CheckChain(Difficulty difficulty)
@@ -126,9 +205,12 @@ void CheckChain(Difficulty difficulty)
         CheckLock(first, true);
         Require(sObjectMgr->GetScriptName(first.GetScriptId()) == "auchindoun_teronogor_gameobject_soul_transporter_01",
             "The outbound GO does not use its native script binding");
+        bool const checkFlight = std::getenv("AUCHINDOUN_GATES_ONLY") == nullptr;
 
         for (uint32 index = 0; index < WarlockSpawns.size(); ++index)
         {
+            if (checkFlight)
+                CheckFlight(player, index);
             GameObject& gate = LoadTransport(player, index + 1);
             CheckLock(gate, false);
             Click(player, gate);
@@ -137,11 +219,17 @@ void CheckChain(Difficulty difficulty)
             CheckLock(gate, true);
             Require(!player.GetQuestObjectiveData(questId, BossTeronogor), "A platform kill awarded the final boss objective");
         }
+        if (checkFlight)
+        {
+            CheckFlight(player, 3);
+            std::cout << "PASS all four Soul Transport splines reach their landing and restore player control, mode "
+                << uint32(difficulty) << '\n';
+        }
 
         checkpoint = save->GetData();
         if (std::getenv("AUCHINDOUN_CHECK_CREDIT"))
         {
-            Kill(player, LoadCreature(map, 146900174, DataBossTeronogor));
+            Kill(player, LoadCreature(map, 146900174, DataBossTeronogor), difficulty == DIFFICULTY_MYTHIC_DUNGEON);
             for (unsigned tick = 0; tick < 5; ++tick)
                 player.Unit::Update(50);
             Require(instance->GetBossState(DataBossTeronogor) == DONE && player.GetQuestStatus(questId) == QUEST_STATUS_COMPLETE &&

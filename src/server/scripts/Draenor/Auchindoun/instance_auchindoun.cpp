@@ -8,6 +8,8 @@
 
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "auchindoun.hpp"
 
 class instance_auchindoun : public InstanceMapScript
@@ -51,6 +53,16 @@ public:
         ObjectGuid m_FelPortalGuid;
         std::array<ObjectGuid, AuchindounSoulTransportEntries.size()> m_SoulTransporters;
         uint32 m_SoulTransportKills = 0;
+        struct SoulTransportFlight
+        {
+            Position Departure;
+            Position Landing;
+            uint32 SplineId;
+            uint32 Remaining;
+            bool AddedImmunity;
+            bool AddedTurnLock;
+        };
+        std::unordered_map<ObjectGuid, SoulTransportFlight> m_SoulTransportFlights;
         ObjectGuid m_AuchindounCrystal;
         ObjectGuid m_TriggerBubbleMiddleNyamiGuid;
         ObjectGuid m_TriggerAzzakelFelPortalGuid;
@@ -84,6 +96,120 @@ public:
         uint32 GetData(uint32 type) const override
         {
             return type == DataSoulTransportKills ? m_SoulTransportKills : InstanceScript::GetData(type);
+        }
+
+        void SetGuidData(uint32 type, ObjectGuid guid) override
+        {
+            auto* player = ObjectAccessor::FindPlayer(guid);
+            if (!player || player->FindMap() != instance)
+                return;
+
+            if (type == DataSoulTransportCancel)
+                CancelSoulTransport(*player, true);
+            else if (type >= DataSoulTransportStart && type <= DataSoulTransport3)
+                BeginSoulTransport(*player, type - DataSoulTransportStart);
+        }
+
+        void BeginSoulTransport(Player& player, uint32 index)
+        {
+            if (m_SoulTransportFlights.count(player.GetGUID()) || !player.movespline->Finalized() ||
+                player.HasUnitState(UNIT_STATE_NOT_MOVE | UNIT_STATE_CONTROLLED) || player.IsMovementPreventedByCasting() ||
+                player.HasAura(AuchindounSoulTransportAura))
+                return;
+
+            static std::array<std::vector<Position>, 4> const paths{{
+                {g_PositionFirstPlatformFirstMove, g_PositionFirstPlatormSecondMove, g_PositionFirstPlatformThirdMove},
+                {g_PositionSecondPlatformFirstMove, g_PositionSecondPlatformSecondMove, g_PositionSecondPlatformThirdMove},
+                {g_PositionThirdPlatformFirstMove, g_PositionThirdPlatformsSecondMove, g_PositionThirdPlatformThirdMove},
+                {g_PositionFourthMovement}
+            }};
+
+            auto const& path = paths[index];
+            Movement::PointsArray points{{player.GetPositionX(), player.GetPositionY(), player.GetPositionZ()}};
+            for (Position const& point : path)
+                points.emplace_back(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ());
+
+            Movement::MoveSplineInit spline(player);
+            spline.MovebyPath(points);
+            spline.SetFly();
+            spline.SetUncompressed();
+            spline.SetVelocity(60.f);
+            int32 const duration = spline.Launch();
+            if (duration <= 0)
+                return;
+
+            m_SoulTransportFlights.emplace(player.GetGUID(), SoulTransportFlight{player.GetPosition(), path.back(),
+                player.movespline->GetId(), uint32(duration) + 2000, !player.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC),
+                !player.HasFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN)});
+            player.AddAura(AuchindounSoulTransportAura, &player);
+            player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL | UNIT_FLAG_IMMUNE_TO_NPC);
+            player.SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN);
+            player.SetClientControl(&player, false);
+        }
+
+        void ReleaseSoulTransport(Player& player, SoulTransportFlight const& flight, bool returnToDeparture)
+        {
+            if (player.movespline->GetId() == flight.SplineId && !player.movespline->Finalized())
+                Movement::MoveSplineInit(player).Stop();
+
+            if (returnToDeparture && player.IsAlive() && !player.HasPendingTeleport() &&
+                player.GetExactDist(&flight.Landing) > 1.f)
+            {
+                Position const& start = flight.Departure;
+                instance->PlayerRelocation(&player, start.GetPositionX(), start.GetPositionY(), start.GetPositionZ(), start.GetOrientation());
+            }
+
+            player.RemoveAura(AuchindounSoulTransportAura, player.GetGUID());
+            player.RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL);
+            if (flight.AddedImmunity)
+                player.RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
+            if (flight.AddedTurnLock)
+                player.RemoveFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN);
+            if (player.GetUnitBeingMoved() == &player)
+                player.SetClientControl(&player, true);
+        }
+
+        void CancelSoulTransport(Player& player, bool returnToDeparture)
+        {
+            auto const flight = m_SoulTransportFlights.find(player.GetGUID());
+            if (flight == m_SoulTransportFlights.end())
+                return;
+
+            auto const state = flight->second;
+            m_SoulTransportFlights.erase(flight);
+            ReleaseSoulTransport(player, state, returnToDeparture);
+        }
+
+        void OnPlayerLeave(Player* player) override
+        {
+            CancelSoulTransport(*player, false);
+        }
+
+        void Update(uint32 diff) override
+        {
+            for (auto flight = m_SoulTransportFlights.begin(); flight != m_SoulTransportFlights.end();)
+            {
+                auto* player = ObjectAccessor::FindPlayer(flight->first);
+                if (!player || player->FindMap() != instance)
+                {
+                    flight = m_SoulTransportFlights.erase(flight);
+                    continue;
+                }
+
+                auto const& state = flight->second;
+                bool const sameSpline = player->movespline->GetId() == state.SplineId;
+                if (sameSpline && !player->movespline->Finalized() && player->IsAlive() &&
+                    !player->HasPendingTeleport() && diff < state.Remaining)
+                {
+                    flight->second.Remaining -= diff;
+                    ++flight;
+                    continue;
+                }
+
+                auto const finished = state;
+                flight = m_SoulTransportFlights.erase(flight);
+                ReleaseSoulTransport(*player, finished, sameSpline);
+            }
         }
 
         void WriteSaveDataMore(std::ostringstream& data) override

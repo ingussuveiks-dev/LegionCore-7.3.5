@@ -37,7 +37,6 @@ enum eTerongorSpells
     SpellUnstableAffliction                 = 156954,
     SpellWrathCleave                        = 159035,
     SpellWrathStorm                         = 159033,
-    SpellTranscend                          = 164009,
     SpellAfflictionTransform                = 156863,
     SpellDestructionTransform               = 156866,
     SpellDemonologyTransform                = 156919,
@@ -1280,88 +1279,6 @@ public:
     }
 };
 
-/// Teleportation Event
-class auchindoun_soul_transportation_event : public BasicEvent
-{
-public:
-
-    explicit auchindoun_soul_transportation_event(Unit* unit, int value) : BasicEvent(), m_Obj(unit), m_Modifier(value), m_Event(0)
-    {
-    }
-
-    bool Execute(uint64 /*p_CurrTime*/, uint32 /*diff*/) override
-    {
-        if (m_Obj)
-        {
-            if (InstanceScript* m_Instance = m_Obj->GetInstanceScript())
-            {
-                switch (m_Modifier)
-                {
-                    /// First soul transport
-                    case 0:
-                        m_Obj->GetMotionMaster()->MoveCharge(g_PositionFirstPlatformFirstMove.GetPositionX(), g_PositionFirstPlatformFirstMove.GetPositionY(), g_PositionFirstPlatformFirstMove.GetPositionZ(), 60.0f);
-                        m_Obj->m_Events.AddEvent(new auchindoun_soul_transportation_event(m_Obj, 1), m_Obj->m_Events.CalculateTime(3 * IN_MILLISECONDS));
-                        break;
-                    case 1:
-                        m_Obj->GetMotionMaster()->MoveCharge(g_PositionFirstPlatormSecondMove.GetPositionX(), g_PositionFirstPlatormSecondMove.GetPositionY(), g_PositionFirstPlatormSecondMove.GetPositionZ(), 60.0f);
-                        m_Obj->m_Events.AddEvent(new auchindoun_soul_transportation_event(m_Obj, 2), m_Obj->m_Events.CalculateTime(3 * IN_MILLISECONDS));
-                        break;
-                    case 2:
-                        m_Obj->GetMotionMaster()->MoveCharge(g_PositionFirstPlatformThirdMove.GetPositionX(), g_PositionFirstPlatformThirdMove.GetPositionY(), g_PositionFirstPlatformThirdMove.GetPositionZ(), 60.0f);
-                        m_Obj->m_Events.AddEvent(new auchindoun_soul_transportation_event(m_Obj, 100), m_Obj->m_Events.CalculateTime(3 * IN_MILLISECONDS));
-                        break;
-                        /// Second soul transport
-                    case 4:
-                        m_Obj->GetMotionMaster()->MoveCharge(g_PositionSecondPlatformFirstMove.GetPositionX(), g_PositionSecondPlatformFirstMove.GetPositionY(), g_PositionSecondPlatformFirstMove.GetPositionZ(), 60.0f);
-                        m_Obj->m_Events.AddEvent(new auchindoun_soul_transportation_event(m_Obj, 5), m_Obj->m_Events.CalculateTime(3 * IN_MILLISECONDS));
-                        break;
-                    case 5:
-                        m_Obj->GetMotionMaster()->MoveCharge(g_PositionSecondPlatformSecondMove.GetPositionX(), g_PositionSecondPlatformSecondMove.GetPositionY(), g_PositionSecondPlatformSecondMove.GetPositionZ(), 60.0f);
-                        m_Obj->m_Events.AddEvent(new auchindoun_soul_transportation_event(m_Obj, 6), m_Obj->m_Events.CalculateTime(3 * IN_MILLISECONDS));
-                        break;
-                    case 6:
-                        m_Obj->GetMotionMaster()->MoveCharge(g_PositionSecondPlatformThirdMove.GetPositionX(), g_PositionSecondPlatformThirdMove.GetPositionY(), g_PositionSecondPlatformThirdMove.GetPositionZ(), 60.0f);
-                        m_Obj->m_Events.AddEvent(new auchindoun_soul_transportation_event(m_Obj, 100), m_Obj->m_Events.CalculateTime(3 * IN_MILLISECONDS));
-                        break;
-                        /// Third soul transport
-                    case 7:
-                        m_Obj->GetMotionMaster()->MoveCharge(g_PositionThirdPlatformFirstMove.GetPositionX(), g_PositionThirdPlatformFirstMove.GetPositionY(), g_PositionThirdPlatformFirstMove.GetPositionZ(), 60.0f);
-                        m_Obj->m_Events.AddEvent(new auchindoun_soul_transportation_event(m_Obj, 8), m_Obj->m_Events.CalculateTime(3 * IN_MILLISECONDS));
-                        break;
-                    case 8:
-                        m_Obj->GetMotionMaster()->MoveCharge(g_PositionThirdPlatformsSecondMove.GetPositionX(), g_PositionThirdPlatformsSecondMove.GetPositionY(), g_PositionThirdPlatformsSecondMove.GetPositionZ(), 60.0f);
-                        m_Obj->m_Events.AddEvent(new auchindoun_soul_transportation_event(m_Obj, 9), m_Obj->m_Events.CalculateTime(3 * IN_MILLISECONDS));
-                        break;
-                    case 9:
-                        m_Obj->GetMotionMaster()->MoveCharge(g_PositionThirdPlatformThirdMove.GetPositionX(), g_PositionThirdPlatformThirdMove.GetPositionY(), g_PositionThirdPlatformThirdMove.GetPositionZ(), 60.0f);
-                        m_Obj->m_Events.AddEvent(new auchindoun_soul_transportation_event(m_Obj, 100), m_Obj->m_Events.CalculateTime(3 * IN_MILLISECONDS));
-                        break;
-                        /// Fourth soul transport and last
-                    case 10:
-                        m_Obj->GetMotionMaster()->MoveCharge(g_PositionFourthMovement.GetPositionX(), g_PositionFourthMovement.GetPositionY(), g_PositionFourthMovement.GetPositionZ(), 60.0f);
-                        m_Obj->m_Events.AddEvent(new auchindoun_soul_transportation_event(m_Obj, 100), m_Obj->m_Events.CalculateTime(3 * IN_MILLISECONDS));
-                        break;
-                    case 100:
-                        m_Obj->RemoveAura(SpellTranscend);
-                        m_Obj->RemoveUnitMovementFlag(MOVEMENTFLAG_ROOT);
-                        m_Obj->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL);
-                        m_Obj->RemoveFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN);
-                        break;
-                    default:
-                        break;
-                }
-            }
-        }
-
-        return true;
-    }
-
-private:
-    Unit* m_Obj;
-    int m_Modifier;
-    int m_Event;
-};
-
 class auchindoun_soul_transporter : public GameObjectScript
 {
 public:
@@ -1391,12 +1308,7 @@ public:
                 !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !go->IsWithinLOSInMap(player))
                 return true; // Consume rejected clicks without casting the generic spellcaster action.
 
-            constexpr std::array<int, 4> firstEvents{0, 4, 7, 10};
-            player->AddAura(SpellTranscend, player);
-            player->AddUnitMovementFlag(MOVEMENTFLAG_ROOT);
-            player->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN);
-            player->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL | UNIT_FLAG_IMMUNE_TO_NPC);
-            player->m_Events.AddEvent(new auchindoun_soul_transportation_event(player, firstEvents[index]), player->m_Events.CalculateTime(1));
+            instance->SetGuidData(DataSoulTransportStart + index, player->GetGUID());
             return true;
         }
     };
@@ -1404,8 +1316,22 @@ public:
     GameObjectAI* GetAI(GameObject* transporter) const override { return new TransportAI(transporter); }
 };
 
+class player_auchindoun_soul_transport : public PlayerScript
+{
+public:
+    player_auchindoun_soul_transport() : PlayerScript("player_auchindoun_soul_transport") { }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        if (player->FindMap() && player->GetMapId() == 1182)
+            if (auto* instance = player->GetInstanceScript())
+                instance->SetGuidData(DataSoulTransportCancel, player->GetGUID());
+    }
+};
+
 void AddSC_boss_teronogor()
 {
+    new player_auchindoun_soul_transport();
     new boss_teronogor();                                           ///< 77734
     new auchindoun_teronogor_mob_gromkash();                        ///< 77889
     //new auchindoun_teronogor_mob_abyssal();                         ///< 77905
