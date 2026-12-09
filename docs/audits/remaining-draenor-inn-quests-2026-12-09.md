@@ -42,3 +42,4 @@ Saglabāta iepriekšējās būves atrites kopija.
 | Fleet Master Seahorn | The Brass Compass 37155, The Search Continues 37231 | Strange Brass Compass 237463, Iron Docks, Skulloc | 83194426 | B96EDB1B4D324878E2D2DB8E89605A27E9F48A86 |
 | Sunwalker Dezco | Gloriously Incandescent 37158, The Dark Within 37234 | Sun Crystal 237466, Skyreach, High Sage Viryx. Izmantota Legion izvietojuma rinda, kas sakrīt ar darba datiem | 105699 | 6343314E8B36ACEF0C4B28B08CFA7C5EE6F519D9 |
 | Skylord Omnuron | Aviana’s Request 37159, A Plea to the Sky 37235 | Pristine Plumage 237467, Skyreach, High Sage Viryx | 83192925 | 17E8D58497E505330BB3715C850D70A4A83DEDE6 |
+| Finkle Einhorn | Family Traditions 37161, Like Father, Like Son 37236 | Finkle’s Improved Skinner 237468, Upper Blackrock Spire, Warlord Zaela | 5644015 | 0607A8A9DF6D2382916F57490306CCB145BBF421 |
