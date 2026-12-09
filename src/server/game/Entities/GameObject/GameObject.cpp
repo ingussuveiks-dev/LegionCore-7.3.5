@@ -125,6 +125,9 @@ uint32 GetRequiredLootQuest(GameObject const& object)
     if (object.GetEntry() == 235888 && object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1116 &&
         object.GetAreaId() == 6850 && object.GetDBTableGUIDLow() && object.GetGOInfo()->chest.questID == 36516)
         return 36516; // Sootweed at Sootstained Mining Camp.
+    if (object.GetEntry() == 234235 && object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1116 &&
+        object.GetAreaId() == 7215 && object.GetDBTableGUIDLow() && object.GetGOInfo()->chest.questID == 36287)
+        return 36287; // Pilfered Parts at Moonlit Shore.
     if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1116 &&
         object.GetAreaId() == 6968 && object.GetDBTableGUIDLow() &&
         (object.GetEntry() == 228577 || object.GetEntry() == 228990 || object.GetEntry() == 229019))
