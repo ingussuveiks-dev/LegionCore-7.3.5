@@ -1,5 +1,6 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
+#include "DisableMgr.h"
 #include "GameObjectModel.h"
 #include "LootPackets.h"
 #include "MapInstanced.h"
@@ -26,9 +27,14 @@ constexpr std::array<Plot, 3> Plots{{
 
 void LoadRose()
 {
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE disables AS SELECT * FROM legion_world.disables WHERE sourceType=1 AND entry=36160");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    DisableMgr::LoadDisables();
     LoadBarrensQuests(
 #include "NativeLunarfallRose.inc"
         , 1);
+    DisableMgr::CheckQuestDisables();
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(261342,261139,351727,25394010,25394011,25394012)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest=36160");
@@ -114,6 +120,16 @@ void CheckPlot(Plot const& plot)
     owner.SetLevel(100);
     auto& baros = FindBaros(owner, Baros, plot.giver);
     Accept(owner, baros, QuestId);
+    if (std::getenv("LUNARFALL_ROSE_DISABLED_BASELINE"))
+    {
+        Require(DisableMgr::IsDisabledFor(DISABLE_TYPE_QUEST, QuestId, &owner) &&
+            owner.GetQuestStatus(QuestId) == QUEST_STATUS_NONE && sObjectMgr->GetGOData(plot.flower) &&
+            sObjectMgr->GetCreatureData(plot.receiver),
+            "The live disable did not block acceptance with the rose and receivers already present");
+        owner.GetSession()->SetPlayer(nullptr);
+        std::cout << "EXPECTED COUNTERFACTUAL: the stale disable blocks Baros despite the restored quest actors\n";
+        return;
+    }
     if (std::getenv("LUNARFALL_ROSE_BASELINE"))
     {
         Require(owner.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
@@ -181,7 +197,7 @@ void CheckRose()
     for (auto const& plot : Plots)
     {
         CheckPlot(plot);
-        if (std::getenv("LUNARFALL_ROSE_BASELINE"))
+        if (std::getenv("LUNARFALL_ROSE_BASELINE") || std::getenv("LUNARFALL_ROSE_DISABLED_BASELINE"))
             return;
     }
     std::cout << "PASS both released Lunarfall ranks and existing rank-one quest, owner-only rose loot and the original Baros turn-in\n";
