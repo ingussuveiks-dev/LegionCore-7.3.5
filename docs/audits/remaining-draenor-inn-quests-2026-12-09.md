@@ -39,3 +39,4 @@ Saglabāta iepriekšējās būves atrites kopija.
 | --- | --- | --- | --- | --- |
 | Olaf | Time-Lost Vikings 37153, Like A Dwarf In A Mine 37229 | Olaf’s Shield 237461, Bloodmaul Slag Mines, Gug’rokk. Gug’rokk esošais Mythic izvietojums publicēts kopīgajā fāzē | 6730411 | C756FDC7B9FC11CFBE17C6D1639AEBBF88347F54 |
 | Moroes | Feeling A Bit Morose 37157, Bloody Expensive 37230 | Horribly Acidic Solution 237462, Iron Docks, Skulloc | 83194477 | 9E8A1A8BED4469E3B9C0FCE653AA960980283E04 |
+| Fleet Master Seahorn | The Brass Compass 37155, The Search Continues 37231 | Strange Brass Compass 237463, Iron Docks, Skulloc | 83194426 | B96EDB1B4D324878E2D2DB8E89605A27E9F48A86 |
