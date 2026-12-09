@@ -36,3 +36,10 @@ transfer rejection clears the selector and writes a diagnostic.
   confirmation. A repeat entry before artifact pickup follows the same
   admission rules; a player already credited for the artifact cannot reenter
   through this trigger.
+
+A later canonical startup for the Auchindoun follow-up applied migration 43
+and reached world and Battle.net readiness. The live world data confirmed
+trigger 2612 at the Whispering Forest camp with the registered script. Both
+servers shut down cleanly, with no new crash or error. This verified server
+loading. Camp transfer, Travard's dialogue and arrival credit still need a
+player in the 7.3.5 client.
