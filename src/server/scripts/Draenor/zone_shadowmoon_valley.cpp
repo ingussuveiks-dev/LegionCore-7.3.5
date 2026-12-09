@@ -2006,6 +2006,260 @@ void AddSC_elodor_fel_tracking()
     new player_elodor_fel_tracking();
 }
 
+namespace
+{
+constexpr uint32 SpeakerForTheDead = 34789;
+constexpr uint32 RitualMenu = 16690;
+constexpr uint32 RitualNyami = 77582;
+constexpr uint32 RitualChannel = 166253;
+constexpr uint32 Shrakun = 82543;
+constexpr uint32 HataaruSpirit = 82545;
+constexpr uint32 TormentorImp = 82544;
+constexpr uint32 BeginRitualCredit = 82547;
+constexpr uint32 DefendSpiritCredit = 82548;
+constexpr uint64 RitualMaladaarSpawn = 353297;
+constexpr uint64 RitualNyamiSpawn = 353296;
+constexpr float RitualRange = 70.0f;
+
+struct npc_elodor_ritual_maladaar : SmartAI
+{
+    explicit npc_elodor_ritual_maladaar(Creature* creature) : SmartAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        if (me->GetDBTableGUIDLow() != RitualMaladaarSpawn || menu != RitualMenu || option != 0)
+        {
+            SmartAI::sGossipSelect(player, menu, option);
+            return;
+        }
+
+        player->PlayerTalkClass->SendCloseGossip();
+        if (_stage != Stage::Idle || me->GetMapId() != DraenorMap ||
+            player->GetQuestStatus(SpeakerForTheDead) != QUEST_STATUS_INCOMPLETE || !player->IsAlive() ||
+            !player->IsWithinDistInMap(me, INTERACTION_DISTANCE) || !player->IsWithinLOSInMap(me) || !player->HasPhaseId(2550))
+            return;
+
+        auto* nyami = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(DraenorMap, RitualNyami, RitualNyamiSpawn));
+        auto const* imps = sObjectMgr->GetSummonGroup(HataaruSpirit, SUMMONER_TYPE_CREATURE, 0);
+        auto receipt = player->GetQuestCancellationReceipt(SpeakerForTheDead);
+        if (!nyami || !nyami->IsAlive() || !imps || imps->empty() || !receipt || receipt->load())
+            return;
+
+        _owner = player->GetGUID();
+        _receipt = std::move(receipt);
+        _nyami = nyami->GetGUID();
+        _expectedImps = imps->size();
+        _stage = Stage::Opening;
+        _timeout = 180000;
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        SmartAI::sGossipSelect(player, menu, option);
+        CreditRitual(*player, BeginRitualCredit);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        SmartAI::JustSummoned(summon);
+        if (_stage == Stage::Opening && summon->GetEntry() == Shrakun)
+            _shrakun = summon->GetGUID();
+        if (_stage == Stage::Defending && summon->GetEntry() == HataaruSpirit)
+            _spirit = summon->GetGUID();
+    }
+
+    void SetData(uint32 id, uint32 value) override
+    {
+        if (me->GetDBTableGUIDLow() != RitualMaladaarSpawn)
+        {
+            SmartAI::SetData(id, value);
+            return;
+        }
+
+        if (id == 1 && value == 1 && _stage == Stage::Opening && !_shrakun.IsEmpty())
+        {
+            _stage = Stage::Fighting;
+            _openingSpeech = 6500;
+            SmartAI::SetData(id, value);
+        }
+        if (id == 3 && value == 3 && _stage == Stage::Defending && !_spirit.IsEmpty())
+            _spiritFinished = true;
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit* killer) override
+    {
+        if (_stage == Stage::Fighting && summon->GetGUID() == _shrakun)
+        {
+            if (IsEligibleKiller(killer))
+                _shrakunDefeated = true;
+            else
+                _timeout = 0;
+        }
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        if ((_stage == Stage::Opening || (_stage == Stage::Fighting && !_shrakunDefeated)) &&
+            summon->GetGUID() == _shrakun)
+            _timeout = 0;
+        if (_stage == Stage::Defending && summon->GetGUID() == _spirit)
+            _timeout = 0;
+        SmartAI::SummonedCreatureDespawn(summon);
+    }
+
+    void ObserveImp(Creature const& spirit, Creature const& imp)
+    {
+        if (_stage == Stage::Defending && spirit.GetGUID() == _spirit && imp.GetEntry() == TormentorImp)
+            _imps.emplace(imp.GetGUID(), false);
+    }
+
+    void ObserveImpDeath(Creature const& spirit, Creature const& imp, Unit* killer)
+    {
+        if (_stage != Stage::Defending || spirit.GetGUID() != _spirit)
+            return;
+
+        auto entry = _imps.find(imp.GetGUID());
+        if (entry != _imps.end())
+        {
+            if (IsEligibleKiller(killer))
+                entry->second = true;
+            else
+                _timeout = 0;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_stage != Stage::Idle)
+        {
+            auto* owner = ObjectAccessor::GetPlayer(*me, _owner);
+            bool const continuing = owner && owner->IsAlive() && owner->HasPhaseId(2550) &&
+                owner->IsWithinDistInMap(me, RitualRange) && !_receipt->load() &&
+                owner->GetQuestStatus(SpeakerForTheDead) == QUEST_STATUS_INCOMPLETE;
+            if (_timeout <= diff || (_stage != Stage::Closing && !continuing))
+                EndRitual();
+            else
+            {
+                _timeout -= diff;
+                if (_stage == Stage::Fighting)
+                {
+                    _openingSpeech = diff < _openingSpeech ? _openingSpeech - diff : 0;
+                    if (!_openingSpeech && _shrakunDefeated)
+                    {
+                        _stage = Stage::Defending;
+                        SmartAI::SetData(2, 2);
+                    }
+                }
+                if (_stage == Stage::Defending && _spiritFinished && _imps.size() == _expectedImps &&
+                    std::all_of(_imps.begin(), _imps.end(), [](auto const& imp) { return imp.second; }))
+                {
+                    _stage = Stage::Closing;
+                    _timeout = 22500;
+                    SmartAI::SetData(3, 3);
+                    CreditRitual(*owner, DefendSpiritCredit);
+                }
+            }
+        }
+        SmartAI::UpdateAI(diff);
+    }
+
+private:
+    enum class Stage { Idle, Opening, Fighting, Defending, Closing };
+
+    bool IsEligibleKiller(Unit const* killer) const
+    {
+        Player const* actor = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        Player const* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        return actor && owner && actor->IsAlive() && actor->IsWithinDistInMap(me, RitualRange) &&
+            (actor == owner || (owner->GetGroup() && owner->GetGroup() == actor->GetGroup()));
+    }
+
+    void CreditRitual(Player& owner, uint32 credit) const
+    {
+        auto giveCredit = [&](Player& member)
+        {
+            if (member.GetQuestStatus(SpeakerForTheDead) == QUEST_STATUS_INCOMPLETE &&
+                (credit == BeginRitualCredit || member.GetQuestObjectiveData(SpeakerForTheDead, BeginRitualCredit)))
+                member.TalkedToCreature(credit, me->GetGUID());
+        };
+
+        // Creature-sourced RewardPlayerAndGroupAtEvent stops after its first
+        // successful talk objective; every eligible participant needs this receipt.
+        giveCredit(owner);
+        if (Group* party = owner.GetGroup())
+            for (auto* ref = party->GetFirstMember(); ref; ref = ref->next())
+                if (auto* member = ref->getSource(); member && member != &owner && member->IsInWorld() &&
+                    member->InSamePhase(me) && member->IsAtGroupRewardDistance(me) && (member->IsAlive() || !member->GetCorpse()))
+                    giveCredit(*member);
+    }
+
+    void EndRitual()
+    {
+        _stage = Stage::Idle;
+        SmartScriptHolder emptyList;
+        GetScript()->SetScript9(emptyList, 0);
+        me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        me->RemoveFlag(OBJECT_FIELD_DYNAMIC_FLAGS, 256);
+        me->RemoveAurasDueToSpell(RitualChannel);
+        if (auto* nyami = ObjectAccessor::GetCreature(*me, _nyami))
+            nyami->RemoveAurasDueToSpell(RitualChannel);
+
+        for (auto const& imp : _imps)
+            if (auto* creature = ObjectAccessor::GetCreature(*me, imp.first))
+                creature->DespawnOrUnsummon();
+        for (ObjectGuid const& guid : {_shrakun, _spirit})
+            if (auto* creature = ObjectAccessor::GetCreature(*me, guid))
+                creature->DespawnOrUnsummon();
+
+        _imps.clear();
+        _receipt.reset();
+        _owner.Clear();
+        _shrakun.Clear();
+        _spirit.Clear();
+        _nyami.Clear();
+        _shrakunDefeated = _spiritFinished = false;
+    }
+
+    Stage _stage = Stage::Idle;
+    std::shared_ptr<QuestCancellationReceipt const> _receipt;
+    ObjectGuid _owner, _nyami, _shrakun, _spirit;
+    std::map<ObjectGuid, bool> _imps;
+    size_t _expectedImps = 0;
+    uint32 _timeout = 0, _openingSpeech = 0;
+    bool _shrakunDefeated = false, _spiritFinished = false;
+};
+
+struct npc_elodor_ritual_hataaru : SmartAI
+{
+    explicit npc_elodor_ritual_hataaru(Creature* creature) : SmartAI(creature) { }
+
+    void JustSummoned(Creature* summon) override
+    {
+        SmartAI::JustSummoned(summon);
+        if (auto* ritual = FindRitual())
+            ritual->ObserveImp(*me, *summon);
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit* killer) override
+    {
+        if (auto* ritual = FindRitual())
+            ritual->ObserveImpDeath(*me, *summon, killer);
+    }
+
+private:
+    npc_elodor_ritual_maladaar* FindRitual() const
+    {
+        auto* spirit = me->ToTempSummon();
+        auto* summoner = spirit ? spirit->GetSummoner() : nullptr;
+        auto* maladaar = summoner ? summoner->ToCreature() : nullptr;
+        return maladaar ? dynamic_cast<npc_elodor_ritual_maladaar*>(maladaar->AI()) : nullptr;
+    }
+};
+}
+
+void AddSC_elodor_spirit_ritual()
+{
+    RegisterCreatureAI(npc_elodor_ritual_maladaar);
+    RegisterCreatureAI(npc_elodor_ritual_hataaru);
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -2030,4 +2284,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_elodor_defense_witness();
     AddSC_umbrafen_gather_spore();
     AddSC_elodor_fel_tracking();
+    AddSC_elodor_spirit_ritual();
 }
