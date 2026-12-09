@@ -7,6 +7,7 @@
 #include "EmbaariYrel.h"
 #include "GameObjectAI.h"
 #include "GarrisonBurningBlade.h"
+#include "Garrison.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "InvisibleRamparts.h"
@@ -2260,6 +2261,135 @@ void AddSC_elodor_spirit_ritual()
     RegisterCreatureAI(npc_elodor_ritual_hataaru);
 }
 
+namespace
+{
+constexpr uint32 FriendOfTheExarchs = 34788;
+constexpr uint32 ExarchFollowerChoiceCredit = 83451;
+constexpr uint64 ExarchFollowerNaielleSpawn = 353349;
+
+struct ExarchFollowerCandidate
+{
+    uint32 Entry, Menu, SelectionSpell, ChoiceQuest, RewardSpell, Follower;
+    uint64 Spawn;
+};
+
+constexpr ExarchFollowerCandidate ExarchFollowerCandidates[] = {
+    {82489, 16745, 171656, 35626, 166130, 184, 353351}, // Andren
+    {82491, 16741, 171655, 35628, 166135, 185, 353350}, // Chel
+    {82492, 16744, 171657, 35629, 166136, 186, 353352}  // Onaala
+};
+
+ExarchFollowerCandidate const* GetExarchFollowerChoice(Player const& player)
+{
+    ExarchFollowerCandidate const* chosen = nullptr;
+    for (auto const& candidate : ExarchFollowerCandidates)
+    {
+        if (!player.GetQuestRewardStatus(candidate.ChoiceQuest))
+            continue;
+        if (chosen)
+            return nullptr;
+        chosen = &candidate;
+    }
+    return chosen;
+}
+
+void RecruitChosenExarchFollower(Player& player)
+{
+    if (player.GetTeam() != ALLIANCE || !player.GetQuestRewardStatus(FriendOfTheExarchs))
+        return;
+
+    auto const* candidate = GetExarchFollowerChoice(player);
+    auto* garrison = player.GetGarrisonPtr();
+    if (!candidate || !garrison || !garrison->HasGarrison(GARRISON_TYPE_GARRISON))
+        return;
+
+    auto const& followers = garrison->GetFollowers(GARRISON_TYPE_GARRISON);
+    if (std::none_of(followers.begin(), followers.end(), [candidate](auto const& follower)
+        { return follower.second.PacketInfo.GarrFollowerID == candidate->Follower; }))
+        player.CastSpell(&player, candidate->RewardSpell, true);
+}
+
+struct npc_exarch_follower_candidate : ScriptedAI
+{
+    explicit npc_exarch_follower_candidate(Creature* creature) : ScriptedAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        auto candidate = std::find_if(std::begin(ExarchFollowerCandidates), std::end(ExarchFollowerCandidates),
+            [this, menu](auto const& entry)
+            {
+                return entry.Entry == me->GetEntry() && entry.Spawn == me->GetDBTableGUIDLow() && entry.Menu == menu;
+            });
+        if (candidate == std::end(ExarchFollowerCandidates) || option > 1 || me->GetMapId() != DraenorMap)
+            return;
+
+        player->PlayerTalkClass->SendCloseGossip();
+        if (option != 0 || !player->IsAlive() || player->GetTeam() != ALLIANCE || !player->InSamePhase(me) ||
+            !player->IsWithinDistInMap(me, INTERACTION_DISTANCE) || !player->IsWithinLOSInMap(me) ||
+            player->GetQuestStatus(FriendOfTheExarchs) != QUEST_STATUS_INCOMPLETE ||
+            std::any_of(std::begin(ExarchFollowerCandidates), std::end(ExarchFollowerCandidates),
+                [player](auto const& entry) { return player->GetQuestRewardStatus(entry.ChoiceQuest); }))
+            return;
+
+        // The native spell records this applicant's tracking quest and credit.
+        player->CastSpell(player, candidate->SelectionSpell, true);
+    }
+};
+
+struct npc_exarch_follower_naielle : ScriptedAI
+{
+    explicit npc_exarch_follower_naielle(Creature* creature) : ScriptedAI(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == FriendOfTheExarchs && me->GetDBTableGUIDLow() == ExarchFollowerNaielleSpawn &&
+            GetExarchFollowerChoice(*player))
+            player->KilledMonsterCredit(ExarchFollowerChoiceCredit);
+    }
+};
+
+class spell_exarch_finalize_follower_choice : public SpellScript
+{
+    PrepareSpellScript(spell_exarch_finalize_follower_choice);
+
+    bool Validate(SpellInfo const* info) override
+    {
+        auto const* effect = info->GetEffect(EFFECT_0);
+        return effect && effect->Effect == SPELL_EFFECT_SCRIPT_EFFECT &&
+            effect->TargetA.GetTarget() == TARGET_UNIT_CASTER &&
+            ValidateSpellInfo({166130, 166135, 166136, 171655, 171656, 171657});
+    }
+
+    void Finalize(SpellEffIndex effect)
+    {
+        PreventHitDefaultEffect(effect);
+        if (auto* player = GetHitPlayer(); player && player == GetCaster())
+            RecruitChosenExarchFollower(*player);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_exarch_finalize_follower_choice::Finalize, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+class player_exarch_follower_recovery : public PlayerScript
+{
+public:
+    player_exarch_follower_recovery() : PlayerScript("player_exarch_follower_recovery") { }
+
+    void OnLogin(Player* player) override { RecruitChosenExarchFollower(*player); }
+};
+}
+
+void AddSC_exarch_follower_choice()
+{
+    RegisterCreatureAI(npc_exarch_follower_candidate);
+    RegisterCreatureAI(npc_exarch_follower_naielle);
+    RegisterSpellScript(spell_exarch_finalize_follower_choice);
+    new player_exarch_follower_recovery();
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -2285,4 +2415,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_umbrafen_gather_spore();
     AddSC_elodor_fel_tracking();
     AddSC_elodor_spirit_ritual();
+    AddSC_exarch_follower_choice();
 }
