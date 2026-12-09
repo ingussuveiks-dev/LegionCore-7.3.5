@@ -115,7 +115,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$GarrisonResourceQuest,
       [switch]$FrostwallIntro,
       [switch]$FrostwallFieldwork,
-      [switch]$BarracksBlueprint,[switch]$BarracksConstruction,[switch]$FrostwallOlin,[switch]$GarrisonTutorialMissions,[switch]$QianaRecruitment,[switch]$MigrantWorkers,[switch]$EmbaariArrival,[switch]$EmbaariYrel,[switch]$CircleTheWagon,[switch]$InvisibleRamparts,[switch]$Defenstrations,[switch]$UmbrafenSpore,[switch]$ExarchCouncilBranches,[switch]$ElodorTrustNoOne,[switch]$ElodorSpiritRitual,[switch]$ElodorTraitor,[switch]$ExarchFollowerChoice,
+      [switch]$BarracksBlueprint,[switch]$BarracksConstruction,[switch]$FrostwallOlin,[switch]$GarrisonTutorialMissions,[switch]$QianaRecruitment,[switch]$MigrantWorkers,[switch]$EmbaariArrival,[switch]$EmbaariYrel,[switch]$CircleTheWagon,[switch]$InvisibleRamparts,[switch]$Defenstrations,[switch]$UmbrafenSpore,[switch]$ExarchCouncilBranches,[switch]$ElodorTrustNoOne,[switch]$ElodorSpiritRitual,[switch]$ElodorTraitor,[switch]$ExarchFollowerChoice,[switch]$SupplyDrop,
       [switch]$LegionWorkOrderObjectives,
       [switch]$FelwortMastery,[ValidateSet('Fixed','OriginalData','OldLink')][string]$FelwortMode='Fixed',
       [switch]$LegionHerbClusters,
@@ -336,6 +336,7 @@ if($ElodorTrustNoOne){++$scopedProbes}
 if($ElodorSpiritRitual){++$scopedProbes}
 if($ElodorTraitor){++$scopedProbes}
 if($ExarchFollowerChoice){++$scopedProbes}
+if($SupplyDrop){++$scopedProbes}
 if($TanaanHunterDailies){++$scopedProbes}
 if($TanaanPressingTheAttack){++$scopedProbes}
 if($OwynnGearingUp){++$scopedProbes}
@@ -649,6 +650,7 @@ if(!$OutputDirectory -and $ElodorTrustNoOne){$OutputDirectory="$repo/build-extra
 if(!$OutputDirectory -and $ElodorSpiritRitual){$OutputDirectory="$repo/build-extractors/runtime-test/quest-elodor-spirit-ritual"}
 if(!$OutputDirectory -and $ElodorTraitor){$OutputDirectory="$repo/build-extractors/runtime-test/quest-elodor-traitor"}
 if(!$OutputDirectory -and $ExarchFollowerChoice){$OutputDirectory="$repo/build-extractors/runtime-test/quest-exarch-follower-choice"}
+if(!$OutputDirectory -and $SupplyDrop){$OutputDirectory="$repo/build-extractors/runtime-test/quest-supply-drop"}
 if(!$OutputDirectory -and $CaravanDelivery){$OutputDirectory="$repo/build-extractors/runtime-test/quest-caravan-delivery"}
 if(!$OutputDirectory -and $WebbedResearcher){$OutputDirectory="$repo/build-extractors/runtime-test/quest-webbed-researcher"}
 if(!$OutputDirectory -and $LiFeiDuel){$OutputDirectory="$repo/build-extractors/runtime-test/quest-li-fei-duel"}
@@ -1569,7 +1571,7 @@ if($TanaanTaladite){
 if($DraenorDungeonDailies){
  $probeSource = "$PSScriptRoot/NativeDraenorDungeonDailies.cpp"
 }
-if($DraenorWarPlanning -or $GarrisonResourceQuest -or $FrostwallIntro -or $FrostwallFieldwork -or $BarracksBlueprint -or $BarracksConstruction -or $FrostwallOlin -or $GarrisonTutorialMissions -or $QianaRecruitment -or $MigrantWorkers -or $EmbaariArrival -or $EmbaariYrel -or $CircleTheWagon -or $InvisibleRamparts -or $Defenstrations -or $UmbrafenSpore -or $ExarchCouncilBranches -or $ElodorTrustNoOne -or $ElodorSpiritRitual -or $ElodorTraitor -or $ExarchFollowerChoice){
+if($DraenorWarPlanning -or $GarrisonResourceQuest -or $FrostwallIntro -or $FrostwallFieldwork -or $BarracksBlueprint -or $BarracksConstruction -or $FrostwallOlin -or $GarrisonTutorialMissions -or $QianaRecruitment -or $MigrantWorkers -or $EmbaariArrival -or $EmbaariYrel -or $CircleTheWagon -or $InvisibleRamparts -or $Defenstrations -or $UmbrafenSpore -or $ExarchCouncilBranches -or $ElodorTrustNoOne -or $ElodorSpiritRitual -or $ElodorTraitor -or $ExarchFollowerChoice -or $SupplyDrop){
  $probeSource = if($DraenorWarPlanning){"$PSScriptRoot/NativeDraenorWarPlanning.cpp"}
  elseif($FrostwallIntro){"$PSScriptRoot/NativeWhatWeGot.cpp"}
  elseif($FrostwallFieldwork){"$PSScriptRoot/NativeFrostwallFieldwork.cpp"}
@@ -1590,6 +1592,7 @@ if($DraenorWarPlanning -or $GarrisonResourceQuest -or $FrostwallIntro -or $Frost
  elseif($ElodorSpiritRitual){"$PSScriptRoot/NativeElodorSpiritRitual.cpp"}
  elseif($ElodorTraitor){"$PSScriptRoot/NativeElodorTraitor.cpp"}
  elseif($ExarchFollowerChoice){"$PSScriptRoot/NativeExarchFollowerChoice.cpp"}
+ elseif($SupplyDrop){"$PSScriptRoot/NativeSupplyDrop.cpp"}
  else{"$PSScriptRoot/NativeGarrisonResourceQuest.cpp"}
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
