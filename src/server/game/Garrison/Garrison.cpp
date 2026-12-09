@@ -1078,6 +1078,8 @@ DraenorInn::Guest const* DraenorInn::ForChest(GameObject const& chest)
     if (chest.GetMapId() == Guests[1].Dungeon && chest.GetEntry() == Guests[1].LootObject &&
         (spawn == 25700079 || spawn == 25700080))
         return &Guests[1];
+    if (chest.GetMapId() == Guests[2].Dungeon && chest.GetEntry() == Guests[2].LootObject && spawn == ClawSpawn)
+        return &Guests[2];
     return nullptr;
 }
 

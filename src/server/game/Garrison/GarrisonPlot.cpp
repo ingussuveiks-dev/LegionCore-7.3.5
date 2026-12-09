@@ -271,10 +271,15 @@ void Plot::RefreshInnGuests(Player& owner, uint32 dailyGuest)
         if (!wanted)
             continue;
 
-        // The two positions share the entrance floor of each faction's inn model.
+        // The guests use distinct positions on the entrance floor of each inn model.
         bool const ranger = guest.Entry == DraenorInn::Guests.front().Entry;
         float x = owner.GetTeam() == HORDE ? (ranger ? 4.0f : 3.0f) : (ranger ? 4.0f : 2.0f);
         float y = owner.GetTeam() == HORDE ? (ranger ? 3.0f : -4.0f) : (ranger ? -4.0f : 3.0f);
+        if (guest.Entry == DraenorInn::Maximillian)
+        {
+            x = 4.0f;
+            y = 0.0f;
+        }
         float z = 2.5f;
         building->CalculatePassengerPosition(x, y, z);
         z = building->m_model->getHeight(x, y, z, 3.0f, building->GetPhases(), false);

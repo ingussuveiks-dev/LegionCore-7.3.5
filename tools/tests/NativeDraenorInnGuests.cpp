@@ -51,7 +51,7 @@ template struct FixtureAccess<InnGroupGuidTag, &Group::m_guid>;
 namespace
 {
 constexpr uint32 Opening = 3365;
-constexpr time_t RangerDay = 20000 * time_t(DAY);
+constexpr time_t RangerDay = 20004 * time_t(DAY);
 
 struct Route
 {
@@ -65,7 +65,8 @@ struct Route
 
 Route const Routes[] = {
     {DraenorInn::Guests[0], 237471, 105382, 256377, 118626, 118923},
-    {DraenorInn::Guests[1], 237474, 25700080, 147000097, 118643, 118924}
+    {DraenorInn::Guests[1], 237474, 25700080, 147000097, 118643, 118924},
+    {DraenorInn::Guests[2], 237469, DraenorInn::ClawSpawn, 255898, 118624, 118927}
 };
 
 class Inn : public Garrison
@@ -102,8 +103,12 @@ public:
 
     ~InnPlayer()
     {
-        for (uint32 item : {118626u, 118643u, 118923u, 118924u, 119037u})
-            DestroyItemCount(item, GetItemCount(item), true);
+        for (Route const& route : Routes)
+        {
+            DestroyItemCount(route.Item, GetItemCount(route.Item), true);
+            DestroyItemCount(route.IntroReward, GetItemCount(route.IntroReward), true);
+        }
+        DestroyItemCount(119037, GetItemCount(119037), true);
         (this->*Access(InnGarrisonTag{})) = nullptr;
         GetSession()->SetPlayer(nullptr);
     }
@@ -191,7 +196,7 @@ Creature* FindGuest(Plot const& plot, Map& map, uint32 entry)
 
 void SetDay(std::size_t visitor, unsigned cycles = 0)
 {
-    (sWorld->*Access(DailyResetTimeTag{})) = RangerDay + time_t(2 * cycles + visitor) * DAY;
+    (sWorld->*Access(DailyResetTimeTag{})) = RangerDay + time_t(std::size(Routes) * cycles + visitor) * DAY;
 }
 
 void Refresh(InnPlayer& player)
@@ -257,6 +262,11 @@ GameObject& MoveToQuestObject(InnPlayer& player, Route const& route, Map& dungeo
     Require(sources.size() == 1 && sources.front()->IsPersonal(), "The real chest did not publish with personal loot");
     GameObject& source = *sources.front();
     Require(player.InSamePhase(&source), "The original quest container is outside the player's native phase");
+    if (route.Guest.Entry == DraenorInn::Maximillian)
+    {
+        float const floor = dungeon.GetHeight(source.GetPositionX(), source.GetPositionY(), source.GetPositionZ() + 1.f, true, 4.f);
+        Require(std::abs(floor - source.GetPositionZ()) < 1.f, "The historical claw placement is off the stadium floor");
+    }
     return source;
 }
 
@@ -310,15 +320,21 @@ void CheckLayout(uint32 mapId, uint32 plotId, uint8 race, bool baseline)
         auto const firstGuid = first->GetGUID();
         Refresh(player);
         Require(FindGuest(*plot, map, Routes[0].Guest.Entry)->GetGUID() == firstGuid, "Repeating the same-day update replaced the visitor");
-        SetDay(1);
-        Refresh(player);
-        map.RemoveAllObjectsInRemoveList();
-        auto* second = FindGuest(*plot, map, Routes[1].Guest.Entry);
-        Require(!map.GetCreature(firstGuid) && second && building.GetExactDist(second) < 10.f, "The reset did not publish the second guest");
+        auto previous = firstGuid;
+        for (std::size_t visitor = 1; visitor < std::size(Routes); ++visitor)
+        {
+            SetDay(visitor);
+            Refresh(player);
+            map.RemoveAllObjectsInRemoveList();
+            auto* next = FindGuest(*plot, map, Routes[visitor].Guest.Entry);
+            Require(!map.GetCreature(previous) && next && building.GetExactDist(next) < 10.f &&
+                next->IsInPersonnalVisibilityList(player.GetGUID()), "The reset did not publish the next guest on the inn model");
+            previous = next->GetGUID();
+        }
         plot->DeleteGameObject(&map);
         map.RemoveAllObjectsInRemoveList();
     }
-    std::cout << "PASS native inn geometry, personal placement and both reset windows on " << mapId << '/' << plotId << " for three inn levels\n";
+    std::cout << "PASS native inn geometry, personal placement and every reset window on " << mapId << '/' << plotId << " for three inn levels\n";
 }
 
 void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
@@ -404,7 +420,7 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
             if (!mythic)
                 Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE,
                     "Looting the native object completed the quest before the boss");
-            if (quest == Routes[0].Guest.IntroQuest && !mythic)
+            if (!daily && !mythic && (index == 0 || route.Guest.Entry == DraenorInn::Maximillian))
             {
                 WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
                 abandon.Entry = owner.FindQuestSlot(quest);
@@ -421,13 +437,15 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
             Require(owner.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && owner.GetQuestObjectiveData(quest, route.Guest.Boss) == 1,
                 "The actual boss death did not complete the two objectives exactly once");
 
-            SetDay(1 - index);
+            std::size_t const next = (index + 1) % std::size(Routes);
+            SetDay(next);
             owner.MoveTo(estate, anchor);
             owner.SetPhaseId({}, false);
             Refresh(owner);
             auto* receiver = FindGuest(inn, estate, route.Guest.Entry);
+            auto* nextGuest = FindGuest(inn, estate, Routes[next].Guest.Entry);
             auto offer = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_ACCEPT, quest);
-            Require(receiver && FindGuest(inn, estate, Routes[1 - index].Guest.Entry) &&
+            Require(receiver && nextGuest && receiver->GetExactDist(nextGuest) > 1.f &&
                 !offer.empty() && !sConditionMgr->IsObjectMeetToConditions(&owner, offer),
                 "A previous day's receiver could not coexist with today's offer or still issues new offers");
             Reward(owner, *receiver, quest, daily ? 119037 : route.IntroReward);
@@ -448,7 +466,7 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
     }
 }
 
-void CheckSharedDungeon()
+void CheckSharedDungeon(std::size_t visitor)
 {
     constexpr uint32 mapId = 1153, leaderId = 2456093, memberId = 2456094;
     MapInstanced estateParent(mapId, 300);
@@ -460,8 +478,8 @@ void CheckSharedDungeon()
     WorldSession memberSession(0, "Inn dungeon member", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     InnPlayer leader(leaderSession, leaderEstate, leaderId, anchor, RACE_ORC);
     InnPlayer member(memberSession, memberEstate, memberId, anchor, RACE_ORC);
-    auto const& route = Routes[1];
-    SetDay(1);
+    auto const& route = Routes[visitor];
+    SetDay(visitor);
     for (auto* player : {&leader, &member})
     {
         Plot& plot = *player->Estate.GetPlot(22);
@@ -474,7 +492,7 @@ void CheckSharedDungeon()
     }
 
     MapInstanced parent(route.Guest.Dungeon, 300);
-    InstanceMap dungeon(route.Guest.Dungeon, 300, 9905040, DIFFICULTY_HEROIC, &parent);
+    InstanceMap dungeon(route.Guest.Dungeon, 300, 9905040 + uint32(visitor), DIFFICULTY_HEROIC, &parent);
     PrepareInstance(dungeon);
     DungeonVisit leaderVisit{leader, leaderEstate, anchor, dungeon};
     DungeonVisit memberVisit{member, memberEstate, anchor, dungeon};
@@ -528,16 +546,16 @@ void PrepareInputs()
     sScriptMgr->SwapScriptContext(true);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37164,37167,37239,37242,42517)) OR "
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37162,37164,37167,37237,37239,37242,42517)) OR "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=6932 AND SourceEntry=1)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6932");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(256377,147000097)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105382,25700080)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37164,37167,37239,37242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37164,37167,37239,37242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56763,56766)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(76407,80005)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(76407,80005)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255898,256377,147000097)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105382,25700080,25990370)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37162,37164,37167,37237,37239,37242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37162,37164,37167,37237,37239,37242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56761,56763,56766)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(77120,76407,80005)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(77120,76407,80005)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     auto const isolated = CharacterDatabase.Query("SELECT DATABASE()");
     Require(isolated && isolated->Fetch()[0].GetString() == "fixture_char", "Expected the isolated character database");
@@ -556,7 +574,7 @@ void PrepareInputs()
     sGarrisonMgr.Initialize();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 400000);
-    std::unordered_map<uint32, std::vector<uint32>> maps{{1153,{}},{1159,{}},{1330,{}},{1331,{}},{1176,{}},{1208,{}}};
+    std::unordered_map<uint32, std::vector<uint32>> maps{{1153,{}},{1159,{}},{1330,{}},{1331,{}},{1176,{}},{1208,{}},{1358,{}}};
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
 }
@@ -577,7 +595,8 @@ int main(int argc, char** argv)
         {
             CheckRoutes(RACE_HUMAN, 1159, false);
             CheckRoutes(RACE_ORC, 1153, true);
-            CheckSharedDungeon();
+            CheckSharedDungeon(1);
+            CheckSharedDungeon(2);
         }
     }
     catch (std::exception const& error)
