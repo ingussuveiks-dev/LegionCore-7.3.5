@@ -1082,9 +1082,13 @@ DraenorInn::Guest const* DraenorInn::ForChest(GameObject const& chest)
 
 bool DraenorInn::IsDungeonDifficultyAllowed(Player const& player, Guest const& guest)
 {
-    auto const difficulty = player.GetMap()->GetDifficultyID();
-    return guest.NormalOnly ? difficulty == DIFFICULTY_NORMAL :
-        difficulty == DIFFICULTY_HEROIC || difficulty == DIFFICULTY_MYTHIC_DUNGEON;
+    switch (player.GetMap()->GetDifficultyID())
+    {
+        case DIFFICULTY_NORMAL: return guest.LootModes & NormalLoot;
+        case DIFFICULTY_HEROIC: return guest.LootModes & HeroicLoot;
+        case DIFFICULTY_MYTHIC_DUNGEON: return guest.LootModes & MythicLoot;
+        default: return false;
+    }
 }
 
 bool DraenorInn::CanLoot(Player const& player, Guest const& guest)
