@@ -20,7 +20,7 @@ struct Plot
     void getRandTrader(uint32& entry);
     GameObject* CreateGameObject(Map* map, GarrisonFactionIndex faction, Garrison* g);
     void DeleteGameObject(Map* map);
-    bool HasActiveInn() const;
+    bool HasActiveInn(uint8 minimumLevel = 1) const;
     void RefreshInnGuests(Player& owner, uint32 dailyGuest);
     bool HasActiveGemBoutique() const;
     void RefreshGemBoutiqueWorker(Player& owner, uint32 entry, bool wanted);

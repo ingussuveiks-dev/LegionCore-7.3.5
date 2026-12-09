@@ -170,7 +170,7 @@ GameObject* Plot::CreateGameObject(Map* map, GarrisonFactionIndex faction, Garri
         {
             for (auto const& data : *npcList)
             {
-                if (GarrisonMgr::getFirstMap(map->GetId()) != data.mapid)
+                if (data.id == DraenorInn::Millhouse || GarrisonMgr::getFirstMap(map->GetId()) != data.mapid)
                     continue;
 
                 if (data.building && !BuildingInfo.PacketInfo || (BuildingInfo.PacketInfo && BuildingInfo.PacketInfo->Active == data.building))
@@ -233,13 +233,14 @@ void Plot::DeleteGameObject(Map* map)
     BuildingInfo.Guid.Clear();
 }
 
-bool Plot::HasActiveInn() const
+bool Plot::HasActiveInn(uint8 minimumLevel) const
 {
     if (!BuildingInfo.PacketInfo || !BuildingInfo.PacketInfo->Active)
         return false;
 
     auto const* building = sGarrBuildingStore.LookupEntry(BuildingInfo.PacketInfo->GarrBuildingID);
-    return building && building->GarrTypeID == GARRISON_TYPE_GARRISON && building->BuildingType == GARR_BTYPE_TAVERN;
+    return building && building->GarrTypeID == GARRISON_TYPE_GARRISON && building->BuildingType == GARR_BTYPE_TAVERN &&
+        building->UpgradeLevel >= minimumLevel;
 }
 
 void Plot::RefreshInnGuests(Player& owner, uint32 dailyGuest)
@@ -254,8 +255,10 @@ void Plot::RefreshInnGuests(Player& owner, uint32 dailyGuest)
 
     for (auto const& guest : DraenorInn::Guests)
     {
-        bool const wanted = guest.Entry == dailyGuest || owner.GetQuestStatus(guest.IntroQuest) == QUEST_STATUS_COMPLETE ||
-            owner.GetQuestStatus(guest.DailyQuest) == QUEST_STATUS_COMPLETE;
+        bool const millhouse = guest.Entry == DraenorInn::Millhouse;
+        bool const wanted = (!millhouse || HasActiveInn(2)) && (DraenorInn::IsScheduled(guest, dailyGuest) ||
+            (guest.IntroQuest && owner.GetQuestStatus(guest.IntroQuest) == QUEST_STATUS_COMPLETE) ||
+            (guest.DailyQuest && owner.GetQuestStatus(guest.DailyQuest) == QUEST_STATUS_COMPLETE));
         auto current = std::find_if(BuildingInfo.Spawns.begin(), BuildingInfo.Spawns.end(),
             [&guest](ObjectGuid const& guid) { return guid.IsCreature() && guid.GetEntry() == guest.Entry; });
         if (current != BuildingInfo.Spawns.end())
@@ -336,13 +339,36 @@ void Plot::RefreshInnGuests(Player& owner, uint32 dailyGuest)
             y = guest.InnY;
         }
         float z = 2.5f;
-        building->CalculatePassengerPosition(x, y, z);
+        CreatureData const* original = nullptr;
+        if (millhouse)
+        {
+            if (auto const* npcs = sGarrisonMgr.GetNpcSpawnBuilding(PacketInfo.GarrPlotInstanceID, BuildingInfo.PacketInfo->GarrBuildingID))
+                for (auto const& data : *npcs)
+                    if (data.id == guest.Entry && data.mapid == map->GetId())
+                    {
+                        original = &data;
+                        break;
+                    }
+
+            bool const horde = owner.GetTeam() == HORDE;
+            x = horde ? -8.45f : 2.25f;
+            y = horde ? -3.8f : 3.1f;
+            z = horde ? 10.6f : 7.8f;
+        }
+        if (original)
+        {
+            x = original->posX;
+            y = original->posY;
+            z = original->posZ + 0.75f;
+        }
+        else
+            building->CalculatePassengerPosition(x, y, z);
         z = building->m_model->getHeight(x, y, z, 3.0f, building->GetPhases(), false);
         if (!std::isfinite(z))
             continue;
 
         auto actor = std::make_unique<Creature>();
-        float const facing = std::atan2(building->GetPositionY() - y, building->GetPositionX() - x);
+        float const facing = original ? original->orientation : std::atan2(building->GetPositionY() - y, building->GetPositionX() - x);
         if (!actor->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, 1, guest.Entry, 0, 0,
             x, y, z, facing))
             continue;

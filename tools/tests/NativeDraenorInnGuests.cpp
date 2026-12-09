@@ -136,6 +136,10 @@ Route const Routes[] = {
     {DraenorInn::Guests[22], 237475, 25700081, 147000088, 118644, 118937},
     {DraenorInn::Guests[23], 0, 0, 146789504, 118534, 119083}
 };
+static_assert(std::size(Routes) == DraenorInn::RegularVisitorCount);
+
+Route const MillhouseRoute{DraenorInn::Guests.back(), 237476, 105277, 255898, 118645, 118938};
+constexpr std::size_t MillhouseVisit = std::size(Routes) - 1;
 
 class Inn : public Garrison
 {
@@ -171,9 +175,11 @@ public:
 
     ~InnPlayer()
     {
+        for (auto const& guest : DraenorInn::Guests)
+            DestroyItemCount(guest.LootItem, GetItemCount(guest.LootItem), true);
+        DestroyItemCount(MillhouseRoute.IntroReward, GetItemCount(MillhouseRoute.IntroReward), true);
         for (Route const& route : Routes)
         {
-            DestroyItemCount(route.Item, GetItemCount(route.Item), true);
             if (route.IntroReward)
                 DestroyItemCount(route.IntroReward, GetItemCount(route.IntroReward), true);
             DestroyItemCount(route.DailyReward, GetItemCount(route.DailyReward), true);
@@ -439,7 +445,7 @@ GameObject& MoveToQuestObject(InnPlayer& player, Route const& route, Map& dungeo
     if (route.Guest.Entry == DraenorInn::Johnny || route.Guest.Entry == DraenorInn::Lunk ||
         route.Guest.Entry == DraenorInn::Budd || route.Guest.Entry == DraenorInn::Taoshi ||
         route.Guest.Entry == DraenorInn::Oralius || route.Guest.Entry == DraenorInn::Impsy ||
-        route.Guest.Entry == DraenorInn::Mylune || route.Guest.InnX || route.Guest.InnY)
+        route.Guest.Entry == DraenorInn::Mylune || route.Guest.Entry == DraenorInn::Millhouse || route.Guest.InnX || route.Guest.InnY)
     {
         float const floor = dungeon.GetHeight(placement->posX, placement->posY, placement->posZ + 0.5f, true, 12.f);
         Require(std::abs(placement->posZ - floor) < 6.f, "The original quest container has no nearby standing surface");
@@ -570,6 +576,19 @@ void CheckLayout(uint32 mapId, uint32 plotId, uint8 race, bool baseline)
             Require(!map.GetCreature(previous) && next && building.GetExactDist(next) < 10.f &&
                 next->IsInPersonnalVisibilityList(player.GetGUID()), "The reset did not publish the next guest on the inn model");
             previous = next->GetGUID();
+        }
+        auto* millhouse = FindGuest(*plot, map, DraenorInn::Millhouse);
+        Require(bool(millhouse) == (level >= 2), "Only an active level 2 or 3 inn should publish Millhouse");
+        Require(player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(37179), false) == (level >= 2),
+            "Millhouse quest admission did not match the inn level");
+        if (millhouse)
+        {
+            float const localHeight = millhouse->GetPositionZ() - building.GetPositionZ();
+            float const floor = building.m_model->getHeight(millhouse->GetPositionX(), millhouse->GetPositionY(),
+                millhouse->GetPositionZ() + 0.25f, 1.5f, building.GetPhases(), false);
+            Require(millhouse->IsInPersonnalVisibilityList(player.GetGUID()) && std::abs(floor - millhouse->GetPositionZ()) < 0.1f &&
+                (race == RACE_ORC ? localHeight > 9.f && localHeight < 10.f : localHeight > 6.f && localHeight < 7.f),
+                "Millhouse was not published on the actual upper floor for the owner");
         }
         plot->DeleteGameObject(&map);
         map.RemoveAllObjectsInRemoveList();
@@ -740,7 +759,110 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
     }
 }
 
-void CheckSharedDungeon(std::size_t visitor)
+void CheckMillhouseReward(uint8 race, uint32 mapId, bool mythic)
+{
+    constexpr uint32 ownerId = 2456096, outsiderId = 2456097, quest = 37179, followerId = 455;
+    auto const& route = MillhouseRoute;
+    MapInstanced estateParent(mapId, 300);
+    InstanceMap estate(mapId, 300, ownerId, DIFFICULTY_NORMAL, &estateParent);
+    auto const* placement = sGarrisonMgr.GetPlotGameObject(mapId, 22);
+    Position const anchor{placement->Position.X, placement->Position.Y, placement->Position.Z, 0.f};
+    WorldSession ownerSession(0, "Millhouse owner", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    WorldSession outsiderSession(0, "Millhouse guest", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    InnPlayer owner(ownerSession, estate, ownerId, anchor, race);
+    InnPlayer outsider(outsiderSession, estate, outsiderId, anchor, race);
+    auto& inn = *owner.Estate.GetPlot(22);
+    auto const* questInfo = sQuestDataStore->GetQuestTemplate(quest);
+    Require(questInfo, "The native Millhouse quest is missing");
+    auto const* spell = sSpellMgr->GetSpellInfo(questInfo->RewardSpell);
+    Require(!questInfo->IsDaily() && spell && spell->HasEffect(SPELL_EFFECT_ADD_GARRISON_FOLLOWER),
+        "Expected a one-time quest and the native follower reward spell");
+
+    SetDay(MillhouseVisit);
+    BuildInn(owner, inn, 2, false);
+    Refresh(owner);
+    Require(!owner.CanTakeQuest(questInfo, false) && !FindGuest(inn, estate, DraenorInn::Millhouse),
+        "The unfinished level 2 inn admitted Millhouse");
+    inn.DeleteGameObject(&estate);
+    estate.RemoveAllObjectsInRemoveList();
+    BuildInn(owner, inn, mythic ? 3 : 2);
+    Refresh(owner);
+    auto* giver = FindGuest(inn, estate, DraenorInn::Millhouse);
+    Require(giver && !giver->IsInPersonnalVisibilityList(outsider.GetGUID()), "The upstairs visitor was missing or visible to an outsider");
+    Accept(outsider, *giver, quest);
+    Require(outsider.GetQuestStatus(quest) == QUEST_STATUS_NONE, "A visitor accepted the owner's Millhouse quest");
+    Accept(owner, *giver, quest);
+    Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "Millhouse refused a first-time offer at the active inn");
+
+    MapInstanced parent(route.Guest.Dungeon, 300);
+    if (!mythic)
+    {
+        InstanceMap normal(route.Guest.Dungeon, 300, 9905492, DIFFICULTY_NORMAL, &parent);
+        PrepareInstance(normal);
+        DungeonVisit normalVisit{owner, estate, anchor, normal};
+        auto const* star = sObjectMgr->GetGOData(route.LootSpawn);
+        owner.MoveTo(normal, {star->posX, star->posY, star->posZ, star->orientation});
+        std::list<GameObject*> forbidden;
+        owner.GetGameObjectListWithEntryInGrid(forbidden, route.LootObject, 12.f);
+        KillBoss(owner, route, normal, false);
+        Require(forbidden.empty() && !owner.GetQuestObjectiveData(quest, route.Guest.Boss), "Normal mode supplied a Heroic inn objective");
+    }
+    InstanceMap dungeon(route.Guest.Dungeon, 300, 9905490 + mythic, mythic ? DIFFICULTY_MYTHIC_DUNGEON : DIFFICULTY_HEROIC, &parent);
+    PrepareInstance(dungeon);
+    DungeonVisit visit{owner, estate, anchor, dungeon};
+    {
+        DungeonVisit otherVisit{outsider, estate, anchor, dungeon};
+        GameObject& star = MoveToQuestObject(outsider, route, dungeon);
+        outsider.CastSpell(&star, Opening, false);
+        for (uint32 step = 0; step < 20; ++step)
+            outsider.Unit::Update(100);
+        Require(!outsider.GetLootGUID() && !outsider.HasItemCount(route.Item, 1), "An outsider opened Millhouse's quest source");
+    }
+    if (mythic)
+    {
+        KillBoss(owner, route, dungeon, true);
+        Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "Zaela completed Millhouse's quest before the star");
+    }
+    LootQuestObject(owner, route, dungeon);
+    if (!mythic)
+    {
+        Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The star completed Millhouse's quest before Zaela");
+        WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        abandon.Entry = owner.FindQuestSlot(quest);
+        owner.GetSession()->HandleQuestLogRemoveQuest(abandon);
+        Require(owner.GetQuestStatus(quest) == QUEST_STATUS_NONE && !owner.HasItemCount(route.Item, 1),
+            "Abandoning Millhouse's quest left the star behind");
+        Accept(owner, *giver, quest);
+        LootQuestObject(owner, route, dungeon);
+        KillBoss(owner, route, dungeon, false);
+    }
+    Require(owner.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && owner.GetQuestObjectiveData(quest, route.Guest.Boss) == 1,
+        "The star and actual Zaela death failed to complete Millhouse's quest");
+
+    SetDay(0);
+    owner.MoveTo(estate, anchor);
+    Refresh(owner);
+    auto* receiver = FindGuest(inn, estate, DraenorInn::Millhouse);
+    Require(receiver && !owner.Estate.GetFollowerByID(followerId), "An off-day turn-in actor was missing or the follower was already granted");
+    Reward(owner, *receiver, quest, route.IntroReward);
+    auto const& followers = owner.Estate.GetFollowers(GARRISON_TYPE_GARRISON);
+    Require(owner.GetQuestRewardStatus(quest) && !owner.HasItemCount(route.Item, 1) &&
+        std::count_if(followers.begin(), followers.end(), [followerId](auto const& follower)
+        {
+            return follower.second.PacketInfo.GarrFollowerID == followerId;
+        }) == 1, "The native reward did not consume the star and recruit exactly one Millhouse follower");
+    Refresh(owner);
+    estate.RemoveAllObjectsInRemoveList();
+    Require(!FindGuest(inn, estate, DraenorInn::Millhouse), "The completed turn-in left an off-day Millhouse behind");
+    owner.DailyReset();
+    SetDay(MillhouseVisit, 1);
+    Refresh(owner);
+    Require(FindGuest(inn, estate, DraenorInn::Millhouse) && !owner.CanTakeQuest(questInfo, false),
+        "The next visit reopened the one-time follower quest");
+    std::cout << "PASS quest 37179: ordinary item and follower reward, race " << unsigned(race) << '\n';
+}
+
+void CheckSharedDungeon(std::size_t visitor, Route const& route)
 {
     constexpr uint32 mapId = 1153, leaderId = 2456093, memberId = 2456094;
     MapInstanced estateParent(mapId, 300);
@@ -752,13 +874,12 @@ void CheckSharedDungeon(std::size_t visitor)
     WorldSession memberSession(0, "Inn dungeon member", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     InnPlayer leader(leaderSession, leaderEstate, leaderId, anchor, RACE_ORC);
     InnPlayer member(memberSession, memberEstate, memberId, anchor, RACE_ORC);
-    auto const& route = Routes[visitor];
     auto const quest = route.Guest.IntroQuest ? route.Guest.IntroQuest : route.Guest.DailyQuest;
     SetDay(visitor);
     for (auto* player : {&leader, &member})
     {
         Plot& plot = *player->Estate.GetPlot(22);
-        BuildInn(*player, plot, 1);
+        BuildInn(*player, plot, route.Guest.Entry == DraenorInn::Millhouse ? 2 : 1);
         Refresh(*player);
         auto* guest = FindGuest(plot, *player->GetMap(), route.Guest.Entry);
         Require(guest, "The independent garrison did not publish its own visitor");
@@ -767,7 +888,7 @@ void CheckSharedDungeon(std::size_t visitor)
     }
 
     MapInstanced parent(route.Guest.Dungeon, 300);
-    InstanceMap dungeon(route.Guest.Dungeon, 300, 9905400 + uint32(visitor),
+    InstanceMap dungeon(route.Guest.Dungeon, 300, 9905400 + route.Guest.Entry,
         route.Guest.LootModes & DraenorInn::NormalLoot ? DIFFICULTY_NORMAL : DIFFICULTY_HEROIC, &parent);
     PrepareInstance(dungeon);
     DungeonVisit leaderVisit{leader, leaderEstate, anchor, dungeon};
@@ -836,14 +957,14 @@ void PrepareInputs()
     sScriptMgr->SwapScriptContext(true);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37148,37149,37150,37151,37152,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37209,37227,37228,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245,42517)) OR "
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37148,37149,37150,37151,37152,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37179,37209,37227,37228,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245,42517)) OR "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=6932 AND SourceEntry=1)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6932");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255508,255573,255598,255898,256377,256384,256418,256536,256816,261083,146788846,146788013,146789504,146900174,147000088,147000099,147000123,147000124)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105177,105187,105196,105290,105335,105377,105379,105382,105411,105412,105691,105698,105699,106383,106386,106388,25680018,25700080,25700081,25700082,25700083,25700084,25800023,25990370,25990372)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37152,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37209,37227,37228,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37152,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37209,37227,37228,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56753,56754,56755,56756,56757,56758,56759,56760,56761,56762,56763,56764,56765,56766,56767,56769,56770,56771,56772,56773,56774,56775,56776)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105177,105187,105196,105277,105290,105335,105377,105379,105382,105411,105412,105691,105698,105699,106383,106386,106388,25680018,25700080,25700081,25700082,25700083,25700084,25800023,25990370,25990372)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37152,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37179,37209,37227,37228,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37152,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37179,37209,37227,37228,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry BETWEEN 56753 AND 56776");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(74790,75191,76266,77120,76407,77734,80005,82579,83612,83613,83616,83846,84978)");
     WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Item=118534");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(74790,76266,77120,76407,77734,80005,83612,83846)");
@@ -897,20 +1018,11 @@ int main(int argc, char** argv)
         {
             CheckRoutes(RACE_HUMAN, 1159, false);
             CheckRoutes(RACE_ORC, 1153, true);
-            CheckSharedDungeon(1);
-            CheckSharedDungeon(2);
-            CheckSharedDungeon(3);
-            CheckSharedDungeon(4);
-            CheckSharedDungeon(5);
-            CheckSharedDungeon(6);
-            CheckSharedDungeon(7);
-            CheckSharedDungeon(8);
-            CheckSharedDungeon(9);
-            CheckSharedDungeon(10);
-            CheckSharedDungeon(11);
-            CheckSharedDungeon(12);
-            for (std::size_t visitor = 13; visitor < std::size(Routes); ++visitor)
-                CheckSharedDungeon(visitor);
+            CheckMillhouseReward(RACE_HUMAN, 1159, false);
+            CheckMillhouseReward(RACE_ORC, 1153, true);
+            for (std::size_t visitor = 1; visitor < std::size(Routes); ++visitor)
+                CheckSharedDungeon(visitor, Routes[visitor]);
+            CheckSharedDungeon(MillhouseVisit, MillhouseRoute);
         }
     }
     catch (std::exception const& error)

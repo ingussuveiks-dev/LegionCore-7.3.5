@@ -746,10 +746,17 @@ class condition_draenor_inn_guest : public ConditionScript
 public:
     condition_draenor_inn_guest() : ConditionScript("condition_draenor_inn_guest") { }
 
-    bool OnConditionCheck(Condition* condition, ConditionSourceInfo&) override
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo& source) override
     {
         auto const* guest = DraenorInn::ForQuest(condition->SourceEntry);
-        return guest && guest->Entry == Garrison::GetDailyInnGuest();
+        if (!guest || !DraenorInn::IsScheduled(*guest, Garrison::GetDailyInnGuest()))
+            return false;
+        if (guest->Entry != DraenorInn::Millhouse)
+            return true;
+
+        auto* player = source.mConditionTargets[0] ? source.mConditionTargets[0]->ToPlayer() : nullptr;
+        auto* garrison = player ? player->GetGarrisonPtr() : nullptr;
+        return garrison && garrison->CanOfferInnQuest(2);
     }
 };
 

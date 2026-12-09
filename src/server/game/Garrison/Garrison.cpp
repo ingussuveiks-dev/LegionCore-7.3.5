@@ -950,7 +950,15 @@ void Garrison::Leave() const
 uint32 Garrison::GetDailyInnGuest()
 {
     auto const reset = sWorld->GetNextDailyQuestsResetTime();
-    return reset > 0 ? DraenorInn::Guests[(reset / DAY) % DraenorInn::Guests.size()].Entry : 0;
+    return reset > 0 ? DraenorInn::Guests[(reset / DAY) % DraenorInn::RegularVisitorCount].Entry : 0;
+}
+
+bool Garrison::CanOfferInnQuest(uint8 minimumLevel) const
+{
+    return IsInOwnGarrison() && std::any_of(_plots.begin(), _plots.end(), [minimumLevel](auto const& plot)
+    {
+        return plot.second.HasActiveInn(minimumLevel);
+    });
 }
 
 bool Garrison::IsInOwnGarrison() const

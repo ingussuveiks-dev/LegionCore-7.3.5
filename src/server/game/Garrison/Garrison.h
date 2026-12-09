@@ -228,6 +228,7 @@ public:
     uint32 GoBuildValuesUpdate(const GameObject* go, uint16 index, uint32 value);
     GarrisonFactionIndex GetFaction() const;
     static uint32 GetDailyInnGuest();
+    bool CanOfferInnQuest(uint8 minimumLevel) const;
 
     // Plots
     std::vector<Plot*> GetPlots();
