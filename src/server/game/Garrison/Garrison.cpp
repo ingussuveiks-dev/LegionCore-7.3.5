@@ -1080,10 +1080,16 @@ DraenorInn::Guest const* DraenorInn::ForChest(GameObject const& chest)
     return nullptr;
 }
 
-bool DraenorInn::CanLoot(Player const& player, Guest const& guest)
+bool DraenorInn::IsDungeonDifficultyAllowed(Player const& player, Guest const& guest)
 {
     auto const difficulty = player.GetMap()->GetDifficultyID();
-    return (difficulty == DIFFICULTY_HEROIC || difficulty == DIFFICULTY_MYTHIC_DUNGEON) &&
+    return guest.NormalOnly ? difficulty == DIFFICULTY_NORMAL :
+        difficulty == DIFFICULTY_HEROIC || difficulty == DIFFICULTY_MYTHIC_DUNGEON;
+}
+
+bool DraenorInn::CanLoot(Player const& player, Guest const& guest)
+{
+    return IsDungeonDifficultyAllowed(player, guest) &&
         (player.GetQuestStatus(guest.IntroQuest) == QUEST_STATUS_INCOMPLETE ||
             player.GetQuestStatus(guest.DailyQuest) == QUEST_STATUS_INCOMPLETE) && player.HasQuestForItem(guest.LootItem);
 }

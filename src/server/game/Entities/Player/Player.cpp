@@ -22477,7 +22477,7 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
 
         if (auto const* guest = DraenorInn::ForQuest(questid); guest && (entry == guest->Boss || real_entry == guest->Boss))
             if (!killed || killed->IsAlive() || real_entry != guest->Boss || GetMapId() != guest->Dungeon ||
-                (GetMap()->GetDifficultyID() != DIFFICULTY_HEROIC && GetMap()->GetDifficultyID() != DIFFICULTY_MYTHIC_DUNGEON))
+                !DraenorInn::IsDungeonDifficultyAllowed(*this, *guest))
                 continue;
 
         if (questid == 40216 && (entry == 97441 || real_entry == 97441))
