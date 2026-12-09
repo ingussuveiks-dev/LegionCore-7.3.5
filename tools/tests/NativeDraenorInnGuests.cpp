@@ -72,7 +72,6 @@ template struct FixtureAccess<InnGroupGuidTag, &Group::m_guid>;
 namespace
 {
 constexpr uint32 Opening = 3365;
-constexpr time_t RangerDay = 20160 * time_t(DAY);
 
 struct Route
 {
@@ -94,7 +93,8 @@ Route const Routes[] = {
     {DraenorInn::Guests[5], 237479, 25800023, 146900174, 118648, 0, 119042},
     {DraenorInn::Guests[6], 237477, 105411, 146788013, 118646, 0, 119040},
     {DraenorInn::Guests[7], 237478, 105196, 255573, 118647, 0, 119041},
-    {DraenorInn::Guests[8], 237480, 105691, 256816, 118649, 0, 119043}
+    {DraenorInn::Guests[8], 237480, 105691, 256816, 118649, 0, 119043},
+    {DraenorInn::Guests[9], 237481, 105290, 255898, 118650, 118922, 119036}
 };
 
 class Inn : public Garrison
@@ -247,7 +247,9 @@ Creature* FindGuest(Plot const& plot, Map& map, uint32 entry)
 
 void SetDay(std::size_t visitor, unsigned cycles = 0)
 {
-    (sWorld->*Access(DailyResetTimeTag{})) = RangerDay + time_t(std::size(Routes) * cycles + visitor) * DAY;
+    constexpr auto count = std::size(Routes);
+    constexpr auto firstRotation = 20160 / count;
+    (sWorld->*Access(DailyResetTimeTag{})) = time_t(count * (firstRotation + cycles) + visitor) * DAY;
 }
 
 void Refresh(InnPlayer& player)
@@ -336,7 +338,8 @@ GameObject& MoveToQuestObject(InnPlayer& player, Route const& route, Map& dungeo
     GameObject& source = *sources.front();
     Require(player.InSamePhase(&source), "The original quest container is outside the player's native phase");
     if (route.Guest.Entry == DraenorInn::Johnny || route.Guest.Entry == DraenorInn::Lunk ||
-        route.Guest.Entry == DraenorInn::Budd || route.Guest.Entry == DraenorInn::Taoshi)
+        route.Guest.Entry == DraenorInn::Budd || route.Guest.Entry == DraenorInn::Taoshi ||
+        route.Guest.Entry == DraenorInn::Oralius)
     {
         float const floor = dungeon.GetHeight(placement->posX, placement->posY, placement->posZ + 0.5f, true, 12.f);
         Require(std::abs(placement->posZ - floor) < 6.f, "The original quest container has no nearby standing surface");
@@ -465,7 +468,7 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
             Accept(owner, *giver, quest);
             Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The real eligible visitor refused the quest");
 
-            if (!daily || admitsNormal)
+            if ((!daily || admitsNormal) && !(admitsNormal && admitsHeroic && admitsMythic))
             {
                 MapInstanced excludedParent(route.Guest.Dungeon, 300);
                 Difficulty const excludedDifficulty = !admitsNormal ? DIFFICULTY_NORMAL :
@@ -480,16 +483,18 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
                 owner.GetGameObjectListWithEntryInGrid(forbidden, route.LootObject, 12.0f);
                 Require(forbidden.empty(), "The inn quest chest appeared in the excluded difficulty");
                 Require(!DraenorInn::IsDungeonDifficultyAllowed(owner, route.Guest), "An excluded difficulty was allowed for the inn quest");
-                if (excludedDifficulty != DIFFICULTY_MYTHIC_DUNGEON)
+                if (excludedDifficulty != DIFFICULTY_MYTHIC_DUNGEON || route.Guest.Entry == DraenorInn::Oralius)
                     KillBoss(owner, route, excluded, false);
                 Require(!owner.GetQuestObjectiveData(quest, route.Guest.Boss), "An excluded difficulty credited an inn quest");
                 owner.MoveTo(estate, anchor);
             }
 
             MapInstanced parent(route.Guest.Dungeon, 300);
-            Difficulty const difficulty = !mythic ? (admitsNormal ? DIFFICULTY_NORMAL : DIFFICULTY_HEROIC) :
+            Difficulty const preferred = admitsNormal && (!daily || !admitsHeroic || !route.Guest.IntroQuest) ?
+                DIFFICULTY_NORMAL : DIFFICULTY_HEROIC;
+            Difficulty const difficulty = !mythic ? preferred :
                 admitsMythic ? DIFFICULTY_MYTHIC_DUNGEON : admitsHeroic ? DIFFICULTY_HEROIC : DIFFICULTY_NORMAL;
-            InstanceMap dungeon(route.Guest.Dungeon, 300, 9905010 + 2 * (std::size(Routes) * mythic + index) + daily, difficulty, &parent);
+            InstanceMap dungeon(route.Guest.Dungeon, 300, 9905100 + 2 * (std::size(Routes) * mythic + index) + daily, difficulty, &parent);
             PrepareInstance(dungeon);
             DungeonVisit visit{owner, estate, anchor, dungeon};
             if (!daily || admitsNormal)
@@ -587,7 +592,7 @@ void CheckSharedDungeon(std::size_t visitor)
     }
 
     MapInstanced parent(route.Guest.Dungeon, 300);
-    InstanceMap dungeon(route.Guest.Dungeon, 300, 9905040 + uint32(visitor),
+    InstanceMap dungeon(route.Guest.Dungeon, 300, 9905200 + uint32(visitor),
         route.Guest.LootModes & DraenorInn::NormalLoot ? DIFFICULTY_NORMAL : DIFFICULTY_HEROIC, &parent);
     PrepareInstance(dungeon);
     DungeonVisit leaderVisit{leader, leaderEstate, anchor, dungeon};
@@ -648,14 +653,14 @@ void PrepareInputs()
     sScriptMgr->SwapScriptContext(true);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242,42517)) OR "
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37148,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242,37244,42517)) OR "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=6932 AND SourceEntry=1)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6932");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255508,255573,255598,255898,256377,256816,146788013,146789504,146900174,147000097)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105196,105382,105411,105691,25680018,25700080,25800023,25990370,25990372)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56756,56757,56761,56763,56766,56769,56770,56771,56772)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105196,105290,105382,105411,105691,25680018,25700080,25800023,25990370,25990372)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37148,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242,37244)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37148,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242,37244)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56756,56757,56761,56763,56766,56769,56770,56771,56772,56773)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(74790,76266,77120,76407,77734,80005,83612,83613,83616)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(74790,76266,77120,76407,77734,80005,83612)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=76266");
@@ -712,6 +717,7 @@ int main(int argc, char** argv)
             CheckSharedDungeon(6);
             CheckSharedDungeon(7);
             CheckSharedDungeon(8);
+            CheckSharedDungeon(9);
         }
     }
     catch (std::exception const& error)
