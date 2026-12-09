@@ -1,0 +1,11 @@
+# Leorajh, the Enlightened 37168
+
+Darba datos Leorajh 87561 veidne jau piedāvāja un pieņēma 37168. Kvesta atlīdzības burvestība bija 175017, un Apexis Chamber jau bija izvietots Sol-Shaper Valarik 84962. Leorajh izvietojuma trūka.
+
+WoD maršruts novieto Leorajh Spires of Arak kartes punktā 54,2 / 62,91. Otrs apraksts norāda 54,2 / 63,1 un to pašu telpu aiz alas līkuma. 26972 kartes pārveidojums pirmajam punktam dod `-1157.97, 1396.50`. Kartes sadursmju pārbaudē pirmais alas stāvs ir `214.076`, tuvu esošā Valarik `214.394` un redzamības līnijā no viņa telpas. Izvietojums rekonstruēts no WoD maršruta un 26972 alas grīdas. Pagrieziens vērsts uz telpas vidu. [WoD maršruts](https://www.wow-pro.com/neutral-spires-of-arak-guide-source/) · [Alas apraksts un kvesta saņemšana](https://www.wowhead.com/quest%3D37168/leorajh-the-enlightened) · [Valarik un Leorajh telpa](https://www.wowhead.com/npc%3D84962/sol-shaper-valarik)
+
+`NativeLeorajhRecruitment.cpp` pārbaudīja abus ceļus ar sākotnējiem un atjaunotiem izvietojuma datiem. Abām frakcijām serveris noraidīja piedāvājumu 95. līmenī. 96. līmenī īstā pieņemšanas un atlīdzības pakete piešķīra sekotāju 219 tieši vienu reizi, arī pēc atkārtota atlīdzības pieprasījuma. Valarik palika dzīvs. Pirmajās testa palaišanās nebija ielādētas garnizona objektu veidnes vai bija ielādētas ar šo testu nesaistītas misiju saites. Izolētā testa ielāde tagad inicializē vajadzīgās veidnes un izmanto tikai pārbaudītā kvesta saites. Klientā vēl jāpārbauda alas maršruts un Leorajh attēlojums.
+
+Darba MySQL reģistrēja SQL37 kā `RELEASED` ar SHA-1 `E4C5E13D0A9C8663F62D6ACB20DD3E855DB1A616`. Izvietojums sakrita ar atkārtoti piemēroto privāto kopiju. Abi darba serveri sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām kļūdām vai avārijām.
+
+Atsevišķajiem *Leorajh’s Prayer Beads* 37140 un 37181 piedāvājuma saite norāda uz 86964, kas ir Leorajh miesassarga aktieris. Abus kvestus oriģināli atver Personal Wingman rangs. Darba datos Kirox 87656 ir pērlīšu laupījuma tabula, bet nav Kirox izvietojuma. Lai atjaunotu visu posmu, vēl jāpārbauda īpašnieka piesaistītā miesassarga piedāvājums un Skettis kaujas avots. [Alliance variants](https://www.wowhead.com/quest%3D37140/leorajhs-prayer-beads) · [Horde variants](https://www.wowhead.com/quest%3D37181/leorajhs-prayer-beads)
