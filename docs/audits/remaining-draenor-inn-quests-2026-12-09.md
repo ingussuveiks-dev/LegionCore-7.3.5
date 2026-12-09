@@ -46,3 +46,4 @@ Saglabāta iepriekšējās būves atrites kopija.
 | Highlord Darion Mograine | Shadowy Secrets 37163, Secrets of Soulbinding 37238 | Void Totem 237470, Shadowmoon Burial Grounds, Ner’zhul | 19723217 | FD569C389A17DD7F3B3CDE0CF9151B2343C868B0 |
 | Zen’kiki | Cenarion Concerns 37165, The Leaf-Reader 37240 | Strangely-Glowing Frond 237472, The Everbloom, Yalnu | 83194495 | F578661C28818045D7AC7719AFE9E8F424CB1F59 |
 | Lorewalker Cho | Titanic Evolution 37166, Lessons of the Past 37241 | Overgrown Artifact 237473, The Everbloom, Yalnu | 83194494 | 404B3FA61B8F469A19497412261ED91C21C8CCD0 |
+| Gamon | Cleaving Time 37160, An Axe to Grind 37243 | Iron Limbcleaver 237475, Grimrail Depot, Skylord Tovra | 83194318 un 83194319 | 3D1D937C30A1780046BF76F22D900AA9421798FD |
