@@ -38,3 +38,4 @@ Saglabāta iepriekšējās būves atrites kopija.
 | Viesis | Kvesti | Pārbaudītais priekšmeta avots un boss | Vēsturiskā izvietojuma rinda | Darba migrācijas SHA-1 |
 | --- | --- | --- | --- | --- |
 | Olaf | Time-Lost Vikings 37153, Like A Dwarf In A Mine 37229 | Olaf’s Shield 237461, Bloodmaul Slag Mines, Gug’rokk. Gug’rokk esošais Mythic izvietojums publicēts kopīgajā fāzē | 6730411 | C756FDC7B9FC11CFBE17C6D1639AEBBF88347F54 |
+| Moroes | Feeling A Bit Morose 37157, Bloody Expensive 37230 | Horribly Acidic Solution 237462, Iron Docks, Skulloc | 83194477 | 9E8A1A8BED4469E3B9C0FCE653AA960980283E04 |
