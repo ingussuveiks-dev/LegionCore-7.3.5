@@ -23,12 +23,14 @@ struct Guest
 
 inline constexpr uint32 Maximillian = 88001;
 inline constexpr uint32 Leonid = 87997;
+inline constexpr uint32 Lilian = 87996;
 
-inline constexpr std::array<Guest, 4> Guests{{
+inline constexpr std::array<Guest, 5> Guests{{
     {88003, 37164, 37239, 1176, 76407, 237471, 118626, {105382, 0}}, // Cowled Ranger
     {88006, 37167, 37242, 1208, 80005, 237474, 118643, {25700079, 25700080}}, // Lonika Stillblade
     {Maximillian, 37162, 37237, 1358, 77120, 237469, 118624, {25990370, 0}},
-    {Leonid, 37154, 37233, 1182, 77734, 237465, 118620, {25990372, 0}}
+    {Leonid, 37154, 37233, 1182, 77734, 237465, 118620, {25990372, 0}},
+    {Lilian, 37156, 37232, 1182, 77734, 237464, 118619, {25680018, 0}}
 }};
 
 inline Guest const* ForQuest(uint32 quest)

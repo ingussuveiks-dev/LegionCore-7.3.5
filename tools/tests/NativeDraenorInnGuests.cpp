@@ -54,7 +54,7 @@ template struct FixtureAccess<InnGroupGuidTag, &Group::m_guid>;
 namespace
 {
 constexpr uint32 Opening = 3365;
-constexpr time_t RangerDay = 20004 * time_t(DAY);
+constexpr time_t RangerDay = 20000 * time_t(DAY);
 
 struct Route
 {
@@ -70,7 +70,8 @@ Route const Routes[] = {
     {DraenorInn::Guests[0], 237471, 105382, 256377, 118626, 118923},
     {DraenorInn::Guests[1], 237474, 25700080, 147000097, 118643, 118924},
     {DraenorInn::Guests[2], 237469, 25990370, 255898, 118624, 118927},
-    {DraenorInn::Guests[3], 237465, 25990372, 146900174, 118620, 118931}
+    {DraenorInn::Guests[3], 237465, 25990372, 146900174, 118620, 118931},
+    {DraenorInn::Guests[4], 237464, 25680018, 146900174, 118619, 119039}
 };
 
 class Inn : public Garrison
@@ -431,7 +432,8 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
             if (!mythic)
                 Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE,
                     "Looting the native object completed the quest before the boss");
-            if (!daily && !mythic && (index == 0 || route.Guest.Entry == DraenorInn::Maximillian || route.Guest.Entry == DraenorInn::Leonid))
+            if (!daily && !mythic && (index == 0 || route.Guest.Entry == DraenorInn::Maximillian ||
+                route.Guest.Entry == DraenorInn::Leonid || route.Guest.Entry == DraenorInn::Lilian))
             {
                 WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
                 abandon.Entry = owner.FindQuestSlot(quest);
@@ -558,14 +560,14 @@ void PrepareInputs()
     sScriptMgr->SwapScriptContext(true);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37154,37162,37164,37167,37233,37237,37239,37242,42517)) OR "
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37154,37156,37162,37164,37167,37232,37233,37237,37239,37242,42517)) OR "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=6932 AND SourceEntry=1)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6932");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255898,256377,146900174,147000097)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105382,25700080,25990370,25990372)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37154,37162,37164,37167,37233,37237,37239,37242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37154,37162,37164,37167,37233,37237,37239,37242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56757,56761,56763,56766)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105382,25680018,25700080,25990370,25990372)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37154,37156,37162,37164,37167,37232,37233,37237,37239,37242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37154,37156,37162,37164,37167,37232,37233,37237,37239,37242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56756,56757,56761,56763,56766)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(77120,76407,77734,80005)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(77120,76407,77734,80005)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -615,6 +617,7 @@ int main(int argc, char** argv)
             CheckSharedDungeon(1);
             CheckSharedDungeon(2);
             CheckSharedDungeon(3);
+            CheckSharedDungeon(4);
         }
     }
     catch (std::exception const& error)
