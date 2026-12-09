@@ -11,3 +11,5 @@ Skaggit (80225) un Senior Peon II (86775) piedāvāja sarunas izvēli pirms kves
 - `build-extractors/bin/Release/fixed/2026-12-09-frostwall-intro-dialogue/` pārbaudītas 209 diagnostikas kopijas. `manifest.json` SHA-256 ir `A6EC2A19DA0117EB1CEF9384669BB571398FD121074E47ACD978289142B1EBD1`. Izņemti 35 pagaidu faili, atbrīvojot 1 475 717 268 baitus. Darba avāriju mape ir tukša.
 
 Sarunu atskaņošana, izvēlnes attēlojums un faktiskā klienta izspēle paliek atsevišķa pārbaude.
+
+Privātā MariaDB noslēdzās ar parastu `mariadb-admin shutdown`. Tās žurnālā saglabāti divi astoņu pārtrauktu savienojumu ierakstu kopumi tieši abu agrīno testa izņēmumu laikā. Atkārtotās pārbaudes pabeidza savienojumu aizvēršanu bez šiem brīdinājumiem. Neapstrādātie privātās pārbaudes žurnāli un kontrolsummas glabājas tā paša arhīva `fixture-lifetime-0129/` mapē. Tās manifesta SHA-256 ir `AFDD5EF8076B88078EABFF2DADB0960B8FCE5D6A78365CED5313946C35E8A733`. Darba MySQL turpināja darboties.
