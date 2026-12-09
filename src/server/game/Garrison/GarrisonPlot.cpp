@@ -325,6 +325,11 @@ void Plot::RefreshInnGuests(Player& owner, uint32 dailyGuest)
             x = 1.0f;
             y = 1.7f;
         }
+        else if (guest.Entry == DraenorInn::Keeshan)
+        {
+            x = 1.0f;
+            y = -1.95f;
+        }
         float z = 2.5f;
         building->CalculatePassengerPosition(x, y, z);
         z = building->m_model->getHeight(x, y, z, 3.0f, building->GetPhases(), false);

@@ -14,6 +14,19 @@
 #include "LootMgr.h"
 #include "LootPackets.h"
 #include "QuestPackets.h"
+#include "Vehicle.h"
+#include "ScriptPCH.h"
+#include "AreaTriggerAI.h"
+#include "TaskScheduler.h"
+
+namespace Grimrail
+{
+#include "../../src/server/scripts/Draenor/GrimrailDepot/grimrail_depot.hpp"
+}
+#undef InvisibleDisplay
+#undef FriendlyFaction
+#undef HostileFaction
+#undef AttackableYetNotHostileFaction
 
 namespace IronDocks
 {
@@ -41,6 +54,9 @@ void AddSC_instance_skyreach();
 void AddSC_boss_high_sage_viryx();
 void AddSC_instance_the_everbloom();
 void AddSC_boss_yalnu();
+void AddSC_instance_grimrail_depot();
+void AddSC_grimrail_depot();
+void AddSC_boss_skylord_tovra();
 
 struct DailyResetTimeTag
 {
@@ -94,7 +110,7 @@ struct Route
 
 Route const Routes[] = {
     {DraenorInn::Guests[0], 237471, 105382, 256377, 118626, 118923},
-    {DraenorInn::Guests[1], 237474, 25700080, 147000097, 118643, 118924},
+    {DraenorInn::Guests[1], 237474, 25700080, 147000088, 118643, 118924},
     {DraenorInn::Guests[2], 237469, 25990370, 255898, 118624, 118927},
     {DraenorInn::Guests[3], 237465, 25990372, 146900174, 118620, 118931},
     {DraenorInn::Guests[4], 237464, 25680018, 146900174, 118619, 119039},
@@ -104,7 +120,8 @@ Route const Routes[] = {
     {DraenorInn::Guests[8], 237480, 105691, 256816, 118649, 0, 119043},
     {DraenorInn::Guests[9], 237481, 105290, 255898, 118650, 118922, 119036},
     {DraenorInn::Guests[10], 237482, 105379, 256377, 118651, 118936, 119036},
-    {DraenorInn::Guests[11], 237483, 106388, 261083, 118652, 118921, 119036}
+    {DraenorInn::Guests[11], 237483, 106388, 261083, 118652, 118921, 119036},
+    {DraenorInn::Guests[12], 237484, 25700083, 147000088, 118653, 118918, 119036}
 };
 
 class Inn : public Garrison
@@ -234,6 +251,11 @@ void PrepareInstance(InstanceMap& map)
             instance->SetBossState(Everbloom::DATA_PROTECTORS, DONE) &&
             instance->SetBossState(Everbloom::DATA_ARCHMAGE_SOL, DONE), "The Everbloom checkpoints failed to load");
     }
+    if (map.GetId() == 1208)
+    {
+        map.CreateInstanceData(nullptr);
+        Require(map.GetInstanceScript(), "The Grimrail Depot instance script did not load");
+    }
 }
 
 GameObject& BuildInn(InnPlayer& owner, Plot& plot, uint32 level, bool active = true)
@@ -299,16 +321,56 @@ void Reward(InnPlayer& player, Creature& guest, uint32 quest, uint32 expectedIte
     player.DestroyItemCount(expectedItem, 1, true);
 }
 
+Creature& ActivateTovra(InnPlayer& player, InstanceMap& dungeon)
+{
+    auto* instance = dungeon.GetInstanceScript();
+    auto* rakun = dungeon.GetCreature(instance->GetGuidData(Grimrail::DataSkyLordTovraDragon));
+    Require(rakun && rakun->GetVehicleKit(), "The placed Rakun did not load as a vehicle");
+    auto* tovra = dungeon.GetCreature(instance->GetGuidData(Grimrail::DataSkyLordTovra));
+    Require(tovra && tovra->GetEntry() == Grimrail::BossSkylordTovra && tovra->ToTempSummon(),
+        "Rakun did not summon the authentic SkyLord Tovra passenger");
+    for (unsigned tick = 0; tick < 40 && !rakun->GetVehicleKit()->GetPassenger(0); ++tick)
+        tovra->Update(50);
+    Require(rakun->GetVehicleKit()->GetPassenger(0) == tovra, "The authentic SkyLord Tovra passenger did not board Rakun");
+
+    std::list<Creature*> farseers;
+    player.GetCreatureListWithEntryInGrid(farseers, 82579, 80.f);
+    Require(farseers.size() == 3, "The three Grom'kar Farseers at the train end did not load");
+    for (Creature* farseer : farseers)
+    {
+        Require(farseer->IsAlive(), "The train's intro started with a dead Farseer");
+        player.MoveTo(dungeon, farseer->GetPosition());
+        player.DealDamage(farseer, farseer->GetHealth());
+    }
+
+    for (unsigned tick = 0; tick < 360 && tovra->GetVehicle(); ++tick)
+    {
+        rakun->Update(50);
+        tovra->Update(50);
+    }
+    Require(tovra->IsAlive() && !tovra->GetVehicle() &&
+        !tovra->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC), "The native Tovra intro did not reach a fight on the train");
+    player.MoveTo(dungeon, tovra->GetPosition());
+    return *tovra;
+}
+
 void KillBoss(InnPlayer& player, Route const& route, Map& dungeon, bool withPet)
 {
     auto const* placement = sObjectMgr->GetCreatureData(route.BossSpawn);
-    Require(placement && placement->id == route.Guest.Boss && placement->mapid == dungeon.GetId(), "The real dungeon boss has no placement");
+    bool const grimrail = dungeon.GetId() == 1208;
+    Require(placement && placement->id == (grimrail ? Grimrail::CreatureSkylordTovraDragon : route.Guest.Boss) &&
+        placement->mapid == dungeon.GetId(), "The real dungeon boss has no placement");
     player.MoveTo(dungeon, {placement->posX, placement->posY, placement->posZ, placement->orientation});
     ApplyDungeonPhase(player);
     std::list<Creature*> targets;
-    player.GetCreatureListWithEntryInGrid(targets, route.Guest.Boss, 15.0f);
-    std::string const missingBoss = "Boss " + std::to_string(route.Guest.Boss) + " did not publish in the actual dungeon mode and player phase";
-    Require(targets.size() == 1, missingBoss.c_str());
+    if (grimrail)
+        targets.push_back(&ActivateTovra(player, *dungeon.ToInstanceMap()));
+    else
+    {
+        player.GetCreatureListWithEntryInGrid(targets, route.Guest.Boss, 15.0f);
+        std::string const missingBoss = "Boss " + std::to_string(route.Guest.Boss) + " did not publish in the actual dungeon mode and player phase";
+        Require(targets.size() == 1, missingBoss.c_str());
+    }
     Creature& boss = *targets.front();
     Require(boss.IsAlive() && player.InSamePhase(&boss), "The placed dungeon boss is dead or outside the player's native phase");
     if (route.Guest.Entry == DraenorInn::Budd)
@@ -537,7 +599,10 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
                 Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE,
                     "The boss completed the quest without its item");
             }
-            LootQuestObject(owner, route, dungeon);
+            Route lootRoute = route;
+            if (mythic && route.Guest.Entry == DraenorInn::Keeshan)
+                lootRoute.LootSpawn = route.Guest.LootSpawns[1];
+            LootQuestObject(owner, lootRoute, dungeon);
             if (!mythic)
                 Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE,
                     "Looting the native object completed the quest before the boss");
@@ -676,20 +741,25 @@ void PrepareInputs()
     AddSC_boss_high_sage_viryx();
     AddSC_instance_the_everbloom();
     AddSC_boss_yalnu();
+    AddSC_instance_grimrail_depot();
+    AddSC_grimrail_depot();
+    AddSC_boss_skylord_tovra();
     sScriptMgr->SwapScriptContext(true);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37148,37149,37150,37154,37156,37162,37164,37167,37227,37232,37233,37237,37239,37242,37244,37245,42517)) OR "
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37148,37149,37150,37151,37154,37156,37162,37164,37167,37209,37227,37232,37233,37237,37239,37242,37244,37245,42517)) OR "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=6932 AND SourceEntry=1)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6932");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255508,255573,255598,255898,256377,256816,261083,146788013,146789504,146900174,147000097)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105196,105290,105379,105382,105411,105691,106388,25680018,25700080,25800023,25990370,25990372)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37154,37156,37162,37164,37167,37227,37232,37233,37237,37239,37242,37244,37245)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37154,37156,37162,37164,37167,37227,37232,37233,37237,37239,37242,37244,37245)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56756,56757,56761,56763,56766,56769,56770,56771,56772,56773,56774,56775)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(74790,76266,77120,76407,77734,80005,83612,83613,83616,83846)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255508,255573,255598,255898,256377,256816,261083,146788013,146789504,146900174,147000088,147000099,147000123,147000124)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105196,105290,105379,105382,105411,105691,106388,25680018,25700080,25700083,25700084,25800023,25990370,25990372)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37154,37156,37162,37164,37167,37209,37227,37232,37233,37237,37239,37242,37244,37245)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37154,37156,37162,37164,37167,37209,37227,37232,37233,37237,37239,37242,37244,37245)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56756,56757,56761,56763,56766,56769,56770,56771,56772,56773,56774,56775,56776)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(74790,76266,77120,76407,77734,80005,82579,83612,83613,83616,83846)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(74790,76266,77120,76407,77734,80005,83612,83846)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=76266");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(76266,80005)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=80004");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE vehicle_template_accessory AS SELECT * FROM legion_world.vehicle_template_accessory WHERE EntryOrAura=80004");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     auto const isolated = CharacterDatabase.Query("SELECT DATABASE()");
     Require(isolated && isolated->Fetch()[0].GetString() == "fixture_char", "Expected the isolated character database");
@@ -707,6 +777,8 @@ void PrepareInputs()
     sObjectMgr->LoadGameobjects();
     sObjectMgr->LoadInstanceEncounters();
     sCreatureTextMgr->LoadCreatureTexts();
+    sObjectMgr->LoadNPCSpellClickSpells();
+    sObjectMgr->LoadVehicleTemplateAccessories();
     sObjectMgr->LoadPhaseDefinitions();
     sConditionMgr->LoadConditions();
     (LootTemplates_Gameobject.*Access(InnLootTableTag{}))();
@@ -746,6 +818,7 @@ int main(int argc, char** argv)
             CheckSharedDungeon(9);
             CheckSharedDungeon(10);
             CheckSharedDungeon(11);
+            CheckSharedDungeon(12);
         }
     }
     catch (std::exception const& error)
