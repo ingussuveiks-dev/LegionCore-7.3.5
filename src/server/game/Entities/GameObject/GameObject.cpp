@@ -87,6 +87,14 @@ bool IsImperialLotus(GameObject const& object)
 
 uint32 GetRequiredLootQuest(GameObject const& object)
 {
+    if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetDBTableGUIDLow() && object.GetGOInfo()->GetLootId() == 53300)
+    {
+        uint32 const quest = object.GetGOInfo()->chest.questID;
+        if (object.GetEntry() == 231012 && quest == 34461 && (object.GetMapId() == 1152 || object.GetMapId() == 1153 || object.GetMapId() == 1330))
+            return quest;
+        if (object.GetEntry() == 231855 && quest == 34587 && object.GetMapId() == 1158)
+            return quest;
+    }
     if (QuestLootChest::IsEyeHolder(object))
         return 38274;
     if (QuestLootChest::IsBlackMarketShipment(object))
@@ -2142,6 +2150,11 @@ bool QuestLootChest::IsUnavailable(GameObject const& object, Player* player)
     uint32 quest = GetRequiredLootQuest(object);
     if (!quest && !IsQuestGrainSack(object) && !IsImperialLotus(object))
         return false;
+
+    if ((quest == 34461 || quest == 34587) && (!player || player->GetGUIDLow() != object.GetInstanceId() ||
+        (player->GetQuestObjectiveData(quest, quest == 34461 ? 39015 : 39422) &&
+         player->GetQuestObjectiveData(quest, quest == 34461 ? 39012 : 36163))))
+        return true;
 
     return !player || (quest && player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE) ||
         !LootTemplates_Gameobject.HaveQuestLootForPlayer(object.GetGOInfo()->GetLootId(), player);
