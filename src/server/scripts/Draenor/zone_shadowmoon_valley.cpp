@@ -1971,6 +1971,41 @@ void AddSC_umbrafen_gather_spore()
     RegisterSpellScript(spell_umbrafen_gather_spore);
 }
 
+namespace
+{
+constexpr uint32 TrustNoOne = 35552;
+constexpr uint32 VestigesOfFel = 166814;
+
+class player_elodor_fel_tracking : public PlayerScript
+{
+public:
+    player_elodor_fel_tracking() : PlayerScript("player_elodor_fel_tracking") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        // Abandoning the quest does not invoke the reward hook. Removing the
+        // aura also cancels its original tracking scene through the core.
+        if (!player->HasAura(VestigesOfFel))
+            return;
+
+        QuestStatus const status = player->GetQuestStatus(TrustNoOne);
+        if (status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE)
+            player->RemoveAurasDueToSpell(VestigesOfFel);
+    }
+
+    void OnQuestReward(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == TrustNoOne)
+            player->RemoveAurasDueToSpell(VestigesOfFel);
+    }
+};
+}
+
+void AddSC_elodor_fel_tracking()
+{
+    new player_elodor_fel_tracking();
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -1994,4 +2029,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_invisible_ramparts();
     AddSC_elodor_defense_witness();
     AddSC_umbrafen_gather_spore();
+    AddSC_elodor_fel_tracking();
 }
