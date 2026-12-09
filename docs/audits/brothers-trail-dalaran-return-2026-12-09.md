@@ -31,5 +31,10 @@ same conditions. The SQL removes only the superseded timer and its filter.
   implementation from scripts:zone_dragonblight.obj. The previous user
   startup applied updates 40 and 41, reached ready, and left DBErrors.log
   unchanged and the canonical Crashes directory empty.
-- The user-led retest still needs actual proximity credit and turn-in after
-  the new runtime starts. Separate startup and modeled checks were deferred.
+- After repair `9af3fa320`, the user's server applied world update 42 at
+  16:47:18 and reached ready at 16:47:53. The user confirmed the Return to
+  Dalaran objective and turned the quest in to Travard in the client. A
+  read-only database check confirmed the reward record for quest 42377.
+- The post-retest server log had no appended warnings or errors in the
+  reviewed interval. DBErrors.log remained at 14,337 bytes and the canonical
+  Crashes directory stayed empty. No separate startup or modeled checks ran.

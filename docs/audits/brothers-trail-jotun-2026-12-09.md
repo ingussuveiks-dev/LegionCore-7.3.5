@@ -23,7 +23,8 @@ still awards the real objective.
 Source and live read-only world data were reviewed and the affected Release
 translation unit and final worldserver linked. The final map resolves the
 registration from scripts:zone_dragonblight.obj. The ongoing user-led client
-test deferred separate startup, native and modeled tests. A fresh fight from
-Lanigosa must still confirm a lethal-size hit triggers surrender, 1/1 Jotun
-credit and the Spark interaction. Client pet final blows and re-entry are also
-pending.
+test deferred separate startup, native and modeled tests. The user's client
+retest confirmed Jotun credit and the Spark interaction. The user later
+confirmed the return to Dalaran and the Travard turn-in after the follow-up
+repair. The size of the hit that triggered surrender, pet final blows and
+re-entry remain unverified. See the [Dalaran return audit](brothers-trail-dalaran-return-2026-12-09.md).
