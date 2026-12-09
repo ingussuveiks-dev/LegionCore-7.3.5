@@ -753,59 +753,39 @@ public:
         return new npc_q34462AI(creature);
     }
 
-    enum data
-    {
-        NPC_TRIGER = 80578,
-
-    };
     struct npc_q34462AI : public ScriptedAI
     {
         npc_q34462AI(Creature* creature) : ScriptedAI(creature) {}
 
-        ObjectGuid playerGuid;
         EventMap _events;
 
-        void Reset()
-        {
-
-        }
-
-        void IsSummonedBy(Unit* summoner)
+        void IsSummonedBy(Unit* summoner) override
         {
             Player* player = summoner->ToPlayer();
             if (!player)
                 return;
 
             me->PlayOneShotAnimKit(655);
-            me->AddPlayerInPersonnalVisibilityList(summoner->GetGUID());
-            playerGuid = summoner->GetGUID();
+            me->AddPlayerInPersonnalVisibilityList(player->GetGUID());
             sCreatureTextMgr->SendChat(me, TEXT_GENERIC_0);
-            
-            me->DespawnOrUnsummon(15000);            
-            if (Creature *cre = summoner->FindNearestCreature(NPC_TRIGER, 10.0f))
-            {
-                if (Vehicle * ve = cre->GetVehicleKit())
-                    if (Unit* pas = ve->GetPassenger(0))
-                    {
-                        pas->AddToHideList(player->GetGUID());
-                        pas->DestroyForPlayer(player);
-                    }
-                cre->AddToHideList(player->GetGUID());
-            }
+            me->DespawnOrUnsummon(15000);
             _events.RescheduleEvent(EVENT_1, 5000);
         }
 
-        void UpdateAI(uint32 diff)
+        void UpdateAI(uint32 diff) override
         {
             _events.Update(diff);
 
-            while (uint32 eventId = _events.ExecuteEvent())
-            {
+            if (_events.ExecuteEvent() == EVENT_1)
                 me->GetMotionMaster()->MovePoint(1, 5733.759f, 4133.515f, 60.66695f);
-            }
         }
     };
 };
+
+void AddSC_frostwall_olin()
+{
+    new npc_q34462();
+}
 
 void AddSC_frostfire_agurak_harpoon()
 {
@@ -1824,5 +1804,5 @@ void AddSC_wod_frostfire_ridge()
     new sceneTrigger_q33815();
     new go_wod_q34375();
     new mob_wod_q34375();
-    new npc_q34462();
+    AddSC_frostwall_olin();
 }
