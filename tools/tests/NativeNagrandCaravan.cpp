@@ -3,6 +3,7 @@
 #include "ConditionMgr.h"
 #include "CreatureTextMgr.h"
 #include "GameObject.h"
+#include "Group.h"
 #include "LootPackets.h"
 #include "SmartScriptMgr.h"
 
@@ -13,6 +14,16 @@ constexpr uint32 Pyxni = 79310, Greezlex = 79312, Trader = 78991;
 constexpr uint32 Cage = 230115, TraderCredit = 79011, GoodsChest = 230148, StolenGoods = 110719;
 constexpr uint64 PyxniSpawn = 318345, GreezlexSpawn = 318186;
 constexpr uint64 FirstCage = 121021, FirstTrader = 318514;
+
+void OpenCage(LootPlayer& player, GameObject& cage, Creature& trader)
+{
+    player.CastSpell(&cage, 3365, true);
+    for (uint32 time = 0; time < 800; time += 100)
+    {
+        Tick(player, 100);
+        trader.Update(100);
+    }
+}
 
 void LoadCaravan()
 {
@@ -104,8 +115,10 @@ void CheckCaravan()
 {
     LoadCaravan();
     Map field(1116, 0, 0, DIFFICULTY_NONE);
+    Group party;
+    uint8 const race = std::getenv("SABERMAW_HORDE_FIXTURE") ? RACE_ORC : RACE_HUMAN;
     LootPlayer player(KeepSession(field, "Sabermaw caravan"), field, 345980, SpawnPoint(PyxniSpawn));
-    PrepareVisitor(player, RACE_HUMAN);
+    PrepareVisitor(player, race);
     player.SetLevel(110);
     auto& pyxni = FindActor(player, Pyxni, PyxniSpawn);
     Move(player, SpawnPoint(GreezlexSpawn));
@@ -135,14 +148,72 @@ void CheckCaravan()
     auto& cage = OriginalCaravanObject(player, field, Cage, FirstCage);
     auto* trader = field.GetCreature(ObjectGuid::Create<HighGuid::Creature>(1116, Trader, FirstTrader));
     Require(trader, "The original first trader did not publish");
-    player.CastSpell(&cage, 3365, true);
-    for (uint32 time = 0; time < 1200; time += 100)
-    {
-        Tick(player, 100);
-        trader->Update(100);
-    }
+    OpenCage(player, cage, *trader);
     Require(cage.getLootState() == GO_ACTIVATED && player.GetQuestObjectiveData(Gobnapped, Cage) == 1 &&
         player.GetQuestObjectiveData(Gobnapped, TraderCredit) == 1, "The original cage and flare did not free the first trader");
+    if (!original)
+    {
+        bool const oldAttribution = std::getenv("SABERMAW_OPENERS_BASELINE") != nullptr;
+        LootPlayer bystander(KeepSession(field, "Sabermaw bystander"), field, 345981, SpawnPoint(GreezlexSpawn));
+        PrepareVisitor(bystander, race);
+        bystander.SetLevel(110);
+        bystander.SetRewardedQuest(Caravan);
+        Accept(bystander, greezlex, Gobnapped);
+        auto& second = OriginalCaravanObject(player, field, Cage, 121024);
+        auto* secondTrader = field.GetCreature(ObjectGuid::Create<HighGuid::Creature>(1116, Trader, 318518));
+        Require(secondTrader, "The second trader did not publish");
+        Move(bystander, secondTrader->GetPosition());
+        Move(player, Position{second.GetPositionX() + 3.2f, second.GetPositionY(), second.GetPositionZ()});
+        Require(secondTrader->SelectNearestPlayer(5.0f) == &bystander, "The bystander must be the closest player to the trader");
+        OpenCage(player, second, *secondTrader);
+        Require(player.GetQuestObjectiveData(Gobnapped, Cage) == 2 &&
+            player.GetQuestObjectiveData(Gobnapped, TraderCredit) == (oldAttribution ? 1 : 2) &&
+            bystander.GetQuestObjectiveData(Gobnapped, TraderCredit) == (oldAttribution ? 1 : 0), "The cage credited the wrong player");
+        if (oldAttribution)
+        {
+            std::cout << "EXPECTED COUNTERFACTUAL nearer bystander receives the trader; opener receives only cage credit\n";
+            bystander.GetSession()->SetPlayer(nullptr);
+            player.GetSession()->SetPlayer(nullptr);
+            return;
+        }
+        OpenCage(player, second, *secondTrader);
+        Require(player.GetQuestObjectiveData(Gobnapped, Cage) == 2 && player.GetQuestObjectiveData(Gobnapped, TraderCredit) == 2,
+            "Repeating the active cage advanced rescue progress");
+
+        sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 74.0f);
+        party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(345981, 0);
+        for (auto* member : {&player, &bystander})
+        {
+            member->SetGroup(&party, 0);
+            Group::MemberSlot slot;
+            slot.Guid = member->GetGUID();
+            slot.Class = member->getClass();
+            const_cast<Group::MemberSlotList&>(party.GetMemberSlots()).push_back(slot);
+        }
+
+        std::array<std::pair<uint64, uint64>, 4> remaining{{{121027,318523}, {121036,318528}, {121040,318538}, {121071,318557}}};
+        for (size_t i = 0; i < remaining.size(); ++i)
+        {
+            auto const [cageSpawn, traderSpawn] = remaining[i];
+            auto& next = OriginalCaravanObject(player, field, Cage, cageSpawn);
+            auto* nextTrader = field.GetCreature(ObjectGuid::Create<HighGuid::Creature>(1116, Trader, traderSpawn));
+            Require(nextTrader, "An original remaining trader did not publish");
+            Move(bystander, nextTrader->GetPosition());
+            OpenCage(player, next, *nextTrader);
+            Require(player.GetQuestObjectiveData(Gobnapped, TraderCredit) == int32(3 + i) &&
+                bystander.GetQuestObjectiveData(Gobnapped, TraderCredit) == int32(1 + i),
+                "The actual opener and the eligible group member did not each receive one rescue");
+        }
+        player.SetGroup(nullptr);
+        bystander.SetGroup(nullptr);
+        bystander.GetSession()->SetPlayer(nullptr);
+        Require(player.GetQuestStatus(Gobnapped) == QUEST_STATUS_COMPLETE, "Six original traders did not complete Gobnapped");
+        Move(player, SpawnPoint(PyxniSpawn));
+        Reward(player, pyxni, Gobnapped);
+        Require(player.GetQuestRewardStatus(Gobnapped), "Pyxni did not reward Gobnapped after six real rescues");
+        std::cout << "PASS six Sabermaw rescues, bystander exclusion, native group credit and Pyxni reward for "
+            << (race == RACE_ORC ? "Horde" : "Alliance") << '\n';
+    }
     if (original)
         std::cout << "EXPECTED COUNTERFACTUAL both Greezlex offers start before the caravan breadcrumb\n";
     else

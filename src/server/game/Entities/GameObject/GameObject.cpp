@@ -3489,12 +3489,21 @@ SpellCastResult GameObject::CastSpell(Unit* target, uint32 spellId)
     bool self = false;
 
     GameObjectTemplate const* goInfo = GetGOInfo();
+    Player* sabermawOpener = nullptr;
+    if (spellId == 130873 && GetEntry() == 230115 && GetMapId() == 1116 && GetAreaId() == 7052 && GetDBTableGUIDLow() &&
+        goInfo->type == GAMEOBJECT_TYPE_GOOBER && goInfo->goober.questID == 34515 && goInfo->goober.spell == spellId)
+    {
+        sabermawOpener = target ? target->ToPlayer() : nullptr;
+        if (!sabermawOpener || sabermawOpener->GetQuestStatus(34515) != QUEST_STATUS_INCOMPLETE)
+            return SPELL_FAILED_ERROR;
+    }
+
     // The village scroll's credit spell targets the player using the actual goober.
     if (spellId == 104127 && GetMapId() == 860 && goInfo->type == GAMEOBJECT_TYPE_GOOBER && goInfo->goober.questID == 29778 &&
         goInfo->goober.spell == spellId && GetDBTableGUIDLow() &&
         (GetEntry() == 209656 || GetEntry() == 209660 || GetEntry() == 209661 || GetEntry() == 209663))
         self = true;
-    if (goInfo->type != GAMEOBJECT_TYPE_TRAP && target && target->HasAuraType(SPELL_AURA_MOD_STEALTH))
+    if (!sabermawOpener && goInfo->type != GAMEOBJECT_TYPE_TRAP && target && target->HasAuraType(SPELL_AURA_MOD_STEALTH))
         self = true;
 
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
@@ -3541,6 +3550,12 @@ SpellCastResult GameObject::CastSpell(Unit* target, uint32 spellId)
     Creature* trigger = SummonTrigger(GetPositionX(), GetPositionY(), GetPositionZ(), 0, spellInfo->CalcCastTime() + 100);
     if (!trigger)
         return SPELL_FAILED_ERROR;
+    if (sabermawOpener)
+    {
+        // Keep the flare centered on the cage and let SmartAI resolve the actual opener.
+        trigger->SetGuidValue(UNIT_FIELD_CREATED_BY, sabermawOpener->GetGUID());
+        trigger->SetPhaseId(GetPhases(), false);
+    }
 
     if (Unit* owner = GetOwner())
     {
