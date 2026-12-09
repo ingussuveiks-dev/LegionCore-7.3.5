@@ -4,6 +4,7 @@
 #include "Player.h"
 #include "ObjectAccessor.h"
 #include "QuestData.h"
+#include "SmartAI.h"
 
 namespace HighmountainIntro
 {
@@ -67,6 +68,52 @@ public:
     void OnLogin(Player* player) override { HighmountainIntro::WatchFlight(player); }
 };
 
+struct npc_highmountain_dalaran_oro : SmartAI
+{
+    explicit npc_highmountain_dalaran_oro(Creature* creature) : SmartAI(creature) { }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        SmartAI::MoveInLineOfSight(who);
+
+        constexpr uint32 QuestId = 39733;
+        constexpr uint32 ObjectiveId = 279996;
+        constexpr uint32 DalaranOroSpawn = 340576;
+        Player* player = who ? who->ToPlayer() : nullptr;
+        if (me->GetDBTableGUIDLow() != DalaranOroSpawn || me->isInCombat() ||
+            !HighmountainIntro::Ready(player) || player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE ||
+            me->IsHostileTo(player) || !me->IsWithinDistInMap(player, 15.0f) ||
+            !player->canSeeOrDetect(me) || !me->IsWithinLOSInMap(player))
+            return;
+
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(QuestId);
+        if (!quest)
+            return;
+
+        for (QuestObjective const& objective : quest->GetObjectives())
+        {
+            if (objective.ID != ObjectiveId || objective.Type != QUEST_OBJECTIVE_MONSTER ||
+                objective.ObjectID != 97377 || objective.Amount != 1)
+                continue;
+
+            // This credit entry is shared with other scouting quests.
+            if (!player->GetQuestObjectiveData(QuestId, objective.ObjectID))
+            {
+                player->SetQuestObjectiveData(quest, &objective, objective.Amount);
+                if (!player->GetQuestObjectiveData(QuestId, objective.ObjectID))
+                    return;
+                player->SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, objective, objective.Amount);
+            }
+
+            // The observed arrival satisfies this quest's exploration flag.
+            player->CompleteQuest(QuestId);
+            if (player->GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE)
+                player->SendQuestComplete(quest);
+            return;
+        }
+    }
+};
+
 struct npc_highmountain_arrival_oro : ScriptedAI
 {
     npc_highmountain_arrival_oro(Creature* creature) : ScriptedAI(creature) { }
@@ -111,6 +158,7 @@ struct npc_highmountain_poison_idol : ScriptedAI
 void AddSC_highmountain_intro()
 {
     RegisterSpellScript(spell_highmountain_discover_thunder_totem);
+    RegisterCreatureAI(npc_highmountain_dalaran_oro);
     RegisterCreatureAI(npc_highmountain_arrival_oro);
     RegisterCreatureAI(npc_highmountain_poison_idol);
     new player_highmountain_intro();
