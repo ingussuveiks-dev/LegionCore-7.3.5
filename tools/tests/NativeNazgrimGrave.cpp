@@ -5,6 +5,7 @@
 #include "Conversation.h"
 #include "ConversationData.h"
 #include "GameObjectPackets.h"
+#include "QuestPackets.h"
 #include "ScriptsData.h"
 #include "SmartAI.h"
 #include "SmartScriptMgr.h"
@@ -13,18 +14,72 @@
 void AddSC_SmartScripts();
 void AddSC_deathknight_spell_scripts();
 
+struct NazgrimDelayedTeleportTag
+{
+    using Type = void (Player::*)(bool);
+    friend Type Access(NazgrimDelayedTeleportTag);
+};
+template struct FixtureAccess<NazgrimDelayedTeleportTag, &Player::SetDelayedTeleportFlag>;
+
 namespace
 {
 constexpr uint32 Durotar = 1, FirstbornRises = 42484, Grave = 186;
+constexpr uint32 BrokenIsles = 1220, ReturnOfTheHorsemen = 42449, Darion = 93437;
 constexpr uint32 Button = 213932, RaiseNazgrim = 213614, Credit = 107719;
 constexpr ObjectGuid::LowType GraveSpawn = 400344;
 constexpr ObjectGuid::LowType ThassarianSpawn = 11657444;
+constexpr ObjectGuid::LowType DarionSpawn = 339291;
 constexpr uint32 FinaleEnd = 35562 + 4966 + 1000;
 
 void Accept(Player& player)
 {
     player.SetQuestStatus(FirstbornRises, QUEST_STATUS_INCOMPLETE);
     player.SetQuestSlot(0, FirstbornRises);
+}
+
+void Accept(Player& player, Creature const& giver, uint32 quest)
+{
+    WorldPackets::Quest::QuestGiverAcceptQuest packet{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    packet.QuestGiverGUID = giver.GetGUID();
+    packet.QuestID = quest;
+    player.GetSession()->HandleQuestGiverAcceptQuest(packet);
+}
+
+void CheckReward(Player& player, Creature const& receiver, uint32 quest)
+{
+    auto const* info = sQuestDataStore->GetQuestTemplate(quest);
+    int32 const reward = player.GetQuestMoneyReward(info);
+    uint64 const before = player.GetMoney();
+    Require(reward > 0 && player.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && !player.GetQuestRewardStatus(quest),
+        "Expected a completed log entry and an unclaimed native money reward");
+    WorldPackets::Quest::QuestGiverChooseReward packet{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    packet.QuestGiverGUID = receiver.GetGUID();
+    packet.QuestID = quest;
+    player.GetSession()->HandleQuestGiverChooseReward(packet);
+    Require(player.GetQuestRewardStatus(quest) && player.GetMoney() == before + reward,
+        "The original receiver did not grant the quest reward");
+    player.GetSession()->HandleQuestGiverChooseReward(packet);
+    Require(player.GetMoney() == before + reward, "Replaying the original reward packet paid twice");
+}
+
+void Arrive(NativePlayer& player, Map& destination, Position const& position)
+{
+    (player.*Access(NazgrimDelayedTeleportTag{}))(false);
+    player.CastStop();
+    player.Unit::RemoveFromWorld();
+    player.RemoveFromGrid();
+    player.ResetMap();
+    player.SetMap(&destination);
+    player.Relocate(position);
+    destination.LoadGrid(position.GetPositionX(), position.GetPositionY());
+    destination.AddToGrid(static_cast<Player*>(&player), Cell(Trinity::ComputeCellCoord(position.GetPositionX(), position.GetPositionY())));
+    player.Unit::AddToWorld();
+    player.GetSession()->SetMap(&destination);
+    uint32 zone = 0, area = 0;
+    player.GetZoneAndAreaId(zone, area);
+    player.UpdateZone(zone, area);
+    player.GetPhaseMgr().Recalculate();
+    player.GetPhaseMgr().Update();
 }
 
 void UseGate(Player& player, GameObject const& gate)
@@ -79,12 +134,14 @@ void CheckGate(NativePlayer& player, Map& map, GameObject& gate)
     map.PlayerRelocation(&player, origin.GetPositionX(), origin.GetPositionY(), origin.GetPositionZ(), origin.GetOrientation());
 }
 
-void CheckGrave(uint8 race, bool baseline)
+void CheckGrave(uint8 race, bool baseline, bool rewardRoute = false)
 {
     Map map(Durotar, 300, 0, DIFFICULTY_NONE);
+    Map acherus(BrokenIsles, 300, 0, DIFFICULTY_NONE);
     WorldSession session(0, "Nazgrim grave", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     NativePlayer player(&session, map, 101, Position{1179.03f, -4464.97f, 21.3549f, 3.78188f});
     player.SetLevel(100);
+    player.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(player.getLevel()));
     player.SetByteValue(UNIT_FIELD_BYTES_0, 0, race);
     player.SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_DEATH_KNIGHT);
     player.setFactionForRace(race);
@@ -106,10 +163,37 @@ void CheckGrave(uint8 race, bool baseline)
     }
     Require(!player.HasAura(Button) && !grave->ActivatedForPlayer(&player), "An unqualified visit consumed the grave");
 
-    Accept(player);
+    Creature* darion = nullptr;
+    if (rewardRoute)
+    {
+        auto const* spawn = sObjectMgr->GetCreatureData(DarionSpawn);
+        Require(spawn && spawn->id == Darion && spawn->mapid == BrokenIsles, "The original Acherus Darion placement was missing");
+        auto const start = thassarian->GetPosition();
+        Arrive(player, acherus, {spawn->posX, spawn->posY, spawn->posZ, spawn->orientation});
+        darion = acherus.GetCreature(ObjectGuid::Create<HighGuid::Creature>(BrokenIsles, Darion, DarionSpawn));
+        Require(darion && player.InSamePhase(darion), "The original Darion was not visible in Acherus");
+        player.SetRewardedQuest(40715);
+        Accept(player, *darion, ReturnOfTheHorsemen);
+        Require(player.GetQuestStatus(ReturnOfTheHorsemen) == QUEST_STATUS_NONE, "Darion skipped the Acherus story prerequisite");
+        player.SetRewardedQuest(43539);
+        Accept(player, *darion, ReturnOfTheHorsemen);
+        Require(player.GetQuestStatus(ReturnOfTheHorsemen) == QUEST_STATUS_COMPLETE && !player.HasItemCount(137621, 1),
+            "The travel quest did not admit its normal turn-in or required the obsolete Grimoire");
+        Arrive(player, map, start);
+        Require(player.InSamePhase(thassarian), "Returning to Durotar did not expose Thassarian for the travel quest");
+        Accept(player, *thassarian, FirstbornRises);
+        Require(player.GetQuestStatus(FirstbornRises) == QUEST_STATUS_NONE, "Thassarian offered the raise before the travel quest reward");
+        CheckReward(player, *thassarian, ReturnOfTheHorsemen);
+    }
     auto* const conversationGuids = sObjectMgr->GetGenerator<HighGuid::Conversation>();
     auto const introductionGuid = conversationGuids->GetNextAfterMaxUsed();
-    thassarian->AI()->sQuestAccept(&player, sQuestDataStore->GetQuestTemplate(FirstbornRises));
+    if (rewardRoute)
+        Accept(player, *thassarian, FirstbornRises);
+    else
+    {
+        Accept(player);
+        thassarian->AI()->sQuestAccept(&player, sQuestDataStore->GetQuestTemplate(FirstbornRises));
+    }
     auto* const introduction = ObjectAccessor::GetConversation(player, ObjectGuid::Create<HighGuid::Conversation>(Durotar, 2314, introductionGuid));
     Require(introduction && introduction->GetLine(0) && introduction->GetLine(0)->id == 4886,
         "Thassarian did not publish the authored introduction");
@@ -137,11 +221,29 @@ void CheckGrave(uint8 race, bool baseline)
         gravePosition.GetPositionZ(), gravePosition.GetOrientation());
     grave->Update(10);
     Require(player.HasAura(Button), "Returning to the grave did not restore the action");
-    player.RemoveActiveQuest(FirstbornRises);
-    player.SetQuestSlot(0, 0);
+    if (rewardRoute)
+    {
+        WorldPackets::Quest::QuestLogRemoveQuest packet{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        packet.Entry = player.FindQuestSlot(FirstbornRises);
+        session.HandleQuestLogRemoveQuest(packet);
+    }
+    else
+    {
+        player.RemoveActiveQuest(FirstbornRises);
+        player.SetQuestSlot(0, 0);
+    }
     grave->Update(10);
     Require(!player.HasAura(Button) && !grave->ActivatedForPlayer(&player), "Quest abandonment retained the action");
-    Accept(player);
+    if (rewardRoute)
+    {
+        auto const start = thassarian->GetPosition();
+        map.PlayerRelocation(&player, start.GetPositionX(), start.GetPositionY(), start.GetPositionZ(), start.GetOrientation());
+        Accept(player, *thassarian, FirstbornRises);
+        map.PlayerRelocation(&player, gravePosition.GetPositionX(), gravePosition.GetPositionY(),
+            gravePosition.GetPositionZ(), gravePosition.GetOrientation());
+    }
+    else
+        Accept(player);
     grave->Update(10);
     Require(player.HasAura(Button) && !player.GetQuestObjectiveData(FirstbornRises, Credit),
         "Reacceptance did not restore the action or advanced the objective before the cast");
@@ -214,13 +316,29 @@ void CheckGrave(uint8 race, bool baseline)
     }
     grave->Update(10);
     Require(!player.HasAura(Button) && !grave->ActivatedForPlayer(&player), "Finishing the objective retained the action");
-    player.RemoveActiveQuest(FirstbornRises);
+    ObjectGuid gateGuid;
     if (auto* const gate = player.GetGameObject(220016))
+        gateGuid = gate->GetGUID();
+    if (rewardRoute)
     {
-        Require(gate->IsQuestObjectExpired(), "Abandoning left the personal gate usable");
+        auto* const gate = player.GetGameObject(220016);
+        Require(gate && player.HasPendingTeleport(), "The accepted Death Gate did not retain its transfer and scope");
+        Position const landing = player.GetTeleportDest();
+        Arrive(player, acherus, landing);
+        auto const receiver = darion->GetPosition();
+        acherus.PlayerRelocation(&player, receiver.GetPositionX(), receiver.GetPositionY(), receiver.GetPositionZ(), receiver.GetOrientation());
+        Require(player.InSamePhase(darion), "Darion was hidden after the actual Acherus return request");
+        CheckReward(player, *darion, FirstbornRises);
+        std::cout << "PASS Darion to Thassarian and Nazgrim's Death Gate back to Darion, both ordinary rewards, race " << unsigned(race) << '\n';
+    }
+    else
+        player.RemoveActiveQuest(FirstbornRises);
+    if (auto* const gate = map.GetGameObject(gateGuid))
+    {
+        Require(gate->IsQuestObjectExpired(), "Finishing or abandoning left the personal gate usable");
         gate->Update(50);
         map.RemoveAllObjectsInRemoveList();
-        Require(!player.GetGameObject(220016), "The canceled gate did not clean up");
+        Require(!map.GetGameObject(gateGuid), "The canceled gate did not clean up");
     }
     session.SetPlayer(nullptr);
     std::cout << "PASS grave admission, dismount, leave/reenter, abandonment recovery and native raise, race " << unsigned(race) << '\n';
@@ -233,17 +351,26 @@ int main(int argc, char** argv)
     try
     {
         InitializeDungeon(argc, argv);
+        auto const fixture = CharacterDatabase.Query("SELECT DATABASE()");
+        Require(fixture && fixture->Fetch()[0].GetString() == "fixture_char", "Use an isolated character database for quest rewards");
+        CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
         DisableMgr::LoadDisables();
+        Require(sObjectMgr->LoadTrinityStrings(), "The native session messages were not loaded");
         sObjectMgr->LoadItemTemplates();
+        sObjectMgr->LoadPlayerInfo();
         sQuestDataStore->LoadQuests();
         WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE eventobject AS SELECT * FROM legion_world.eventobject WHERE guid=400344");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE eventobject_template AS SELECT * FROM legion_world.eventobject_template WHERE entry=186");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE "
-            "(entryorguid=186 AND source_type=13) OR (entryorguid IN (107554,107597,107602) AND source_type=0)");
+            "(entryorguid=186 AND source_type=13) OR (entryorguid IN (93437,107554,107597,107602) AND source_type=0)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-            "WHERE SourceTypeOrReferenceId=22 AND SourceEntry=186");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid=11657444");
+            "WHERE (SourceTypeOrReferenceId=22 AND SourceEntry=186) OR (SourceTypeOrReferenceId=23 AND SourceGroup IN (14,7679))");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId IN (14,7679)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN (339291,11657444)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN (42449,42484)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN (42449,42484)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_creature AS SELECT * FROM legion_world.conversation_creature WHERE entry IN (2314,2315)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_actor AS SELECT * FROM legion_world.conversation_actor WHERE entry IN (2314,2315)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_data AS SELECT * FROM legion_world.conversation_data WHERE entry IN (2314,2315)");
@@ -261,6 +388,9 @@ int main(int argc, char** argv)
         sEventObjectDataStore->LoadEventObjects();
         sSmartScriptMgr->LoadSmartAIFromDB();
         sConditionMgr->LoadConditions();
+        sObjectMgr->LoadPhaseDefinitions();
+        sQuestDataStore->LoadCreatureQuestRelations();
+        sQuestDataStore->LoadCreatureInvolvedRelations();
         sObjectMgr->LoadNPCSpellClickSpells();
         sObjectMgr->LoadVehicleTemplateAccessories();
         sConversationDataStore->LoadConversationData();
@@ -270,11 +400,16 @@ int main(int argc, char** argv)
         ObjectAccessor::SetGuidSize(HighGuid::EventObject, GraveSpawn + 1);
         auto* const button = sSpellMgr->GetSpellInfo(Button);
         Require(button && sSpellMgr->GetSpellInfo(RaiseNazgrim), "The 7.3.5 grave spells are missing");
-        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Durotar, {}}});
-        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Durotar, {}}});
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Durotar, {}}, {BrokenIsles, {}}});
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Durotar, {}}, {BrokenIsles, {}}});
         auto const baseline = std::getenv("NAZGRIM_GRAVE_BASELINE") != nullptr;
         CheckGrave(RACE_HUMAN, baseline);
         CheckGrave(RACE_ORC, baseline);
+        if (!baseline && !std::getenv("NAZGRIM_DIALOGUE_BASELINE") && !std::getenv("NAZGRIM_GATE_BASELINE"))
+        {
+            CheckGrave(RACE_HUMAN, false, true);
+            CheckGrave(RACE_ORC, false, true);
+        }
     }
     catch (std::exception const& error)
     {
