@@ -7,6 +7,7 @@
 ///  Coded by Davethebrave
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "GameObjectAI.h"
 #include "ScriptedCreature.h"
 #include "auchindoun.hpp"
 
@@ -248,7 +249,7 @@ public:
 
     struct boss_teronogorAI : BossAI
     {
-        boss_teronogorAI(Creature* creature) : BossAI(creature, DataBossTeronogor), m_SecondPhase(false), m_SoulTransport01(false), m_SoulTransport02(false), m_SoulTransport03(false), m_SoulTransport04(false), m_SoulTransport05(false)
+        boss_teronogorAI(Creature* creature) : BossAI(creature, DataBossTeronogor), m_SecondPhase(false)
         {
             m_Instance = me->GetInstanceScript();
             m_Intro = false;
@@ -260,11 +261,6 @@ public:
         bool m_Intro;
         bool m_First;
         bool m_SecondPhase;
-        bool m_SoulTransport01;
-        bool m_SoulTransport02;
-        bool m_SoulTransport03;
-        bool m_SoulTransport04;
-        bool m_SoulTransport05;
         bool m_Death;
 
         void Reset() override
@@ -287,11 +283,6 @@ public:
                 {
                     m_First = false;
 
-                    m_SoulTransport01 = false;
-                    m_SoulTransport02 = false;
-                    m_SoulTransport03 = false;
-                    m_SoulTransport04 = false;
-                    m_SoulTransport05 = false;
 
                     me->AddAura(SpellTeronogorShield, me);
                     me->CastSpell(me, SpellDemonicCircleVisual);
@@ -336,18 +327,6 @@ public:
         {
             switch (actionID)
             {
-                case ActionSoulMove1:
-                    m_SoulTransport01 = true;
-                    break;
-                case ActionSoulMove2:
-                    m_SoulTransport02 = true;
-                    break;
-                case ActionSoulMove3:
-                    m_SoulTransport03 = true;
-                    break;
-                case ActionSoulMove4:
-                    m_SoulTransport04 = true;
-                    break;
                 case ActionChoosePower:
                 {
                     events.Reset();
@@ -1383,227 +1362,46 @@ private:
     int m_Event;
 };
 
-/// Soul Transport Object 01 - 231736
-class auchindoun_teronogor_gameobject_soul_transporter_01 : public GameObjectScript
+class auchindoun_soul_transporter : public GameObjectScript
 {
 public:
+    explicit auchindoun_soul_transporter(char const* name) : GameObjectScript(name) { }
 
-    auchindoun_teronogor_gameobject_soul_transporter_01() : GameObjectScript("auchindoun_teronogor_gameobject_soul_transporter_01") { }
-
-    bool OnGossipHello(Player* p_Player, GameObject* p_Gobject) override
+    struct TransportAI : GameObjectAI
     {
-        if (InstanceScript* m_Instance = p_Gobject->GetInstanceScript())
+        explicit TransportAI(GameObject* transporter) : GameObjectAI(transporter) { }
+
+        bool GossipUse(Player* player) override { return Use(player); }
+        bool GossipHello(Player* player, bool) override { return Use(player); }
+
+        bool Use(Player* player)
         {
-            if (Creature* m_Teronogor = m_Instance->instance->GetCreature(m_Instance->GetGuidData(DataBossTeronogor)))
-            {
-                if (Creature* m_Azzakel = m_Instance->instance->GetCreature(m_Instance->GetGuidData(DataBossAzzakael)))
-                {
-                    if (m_Azzakel->IsAlive())
-                        return false;
+            auto* instance = go->GetInstanceScript();
+            auto const entry = std::find(AuchindounSoulTransportEntries.begin(), AuchindounSoulTransportEntries.end(), go->GetEntry());
+            if (!instance || entry == AuchindounSoulTransportEntries.end())
+                return false;
 
-                    if (boss_teronogor::boss_teronogorAI* l_LinkAI = CAST_AI(boss_teronogor::boss_teronogorAI, m_Teronogor->GetAI()))
-                    {
-                        if (l_LinkAI->m_SoulTransport01)
-                        {
-                            p_Player->AddAura(SpellTranscend, p_Player);
-                            p_Player->AddUnitMovementFlag(MOVEMENTFLAG_ROOT);
-                            p_Player->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN);
-                            p_Player->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL | UNIT_FLAG_IMMUNE_TO_NPC);
-                            p_Player->m_Events.AddEvent(new auchindoun_soul_transportation_event(p_Player, 0), p_Player->m_Events.CalculateTime(1 * IN_MILLISECONDS));
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
+            auto const index = uint32(entry - AuchindounSoulTransportEntries.begin());
+            if (instance->GetGuidData(DataSoulTransportStart + index) != go->GetGUID() ||
+                !IsAuchindounSoulTransportOpen(*instance, index) || !go->isSpawned() ||
+                go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE) ||
+                !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+                player->GetUnitBeingMoved() != player || player->GetVehicle() || player->GetTransport() ||
+                player->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL) ||
+                !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !go->IsWithinLOSInMap(player))
+                return true; // Consume rejected clicks without casting the generic spellcaster action.
 
-        return false;
-    }
-};
-
-/// Soul Transport Object 02 - 231739
-class auchindoun_teronogor_gameobject_soul_transporter_02 : public GameObjectScript
-{
-public:
-
-    auchindoun_teronogor_gameobject_soul_transporter_02() : GameObjectScript("auchindoun_teronogor_gameobject_soul_transporter_02") { }
-
-    bool OnGossipHello(Player* p_Player, GameObject* p_Gobject) override
-    {
-        if (InstanceScript* instance = p_Gobject->GetInstanceScript())
-        {
-            if (Creature* l_Teronogor = instance->instance->GetCreature(instance->GetGuidData(DataBossTeronogor)))
-            {
-                if (Creature* l_Durag = instance->instance->GetCreature(instance->GetGuidData(DataDurag)))
-                {
-                    if (l_Durag->isDead())
-                    {
-                        if (l_Teronogor->IsAIEnabled)
-                        {
-                            if (boss_teronogor::boss_teronogorAI* l_LinkAI = CAST_AI(boss_teronogor::boss_teronogorAI, l_Teronogor->GetAI()))
-                            {
-                                if (l_LinkAI->m_SoulTransport02)
-                                {
-                                    p_Player->AddAura(SpellTranscend, p_Player);
-                                    p_Player->AddUnitMovementFlag(MOVEMENTFLAG_ROOT);
-                                    p_Player->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN);
-                                    p_Player->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL | UNIT_FLAG_IMMUNE_TO_NPC);
-                                    p_Player->m_Events.AddEvent(new auchindoun_soul_transportation_event(p_Player, 4), p_Player->m_Events.CalculateTime(1 * IN_MILLISECONDS));
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        return false;
-    }
-    /*
-    struct auchindoun_teronogor_gameobject_soul_transporter_02AI : public GameObjectAI
-    {
-        auchindoun_teronogor_gameobject_soul_transporter_02AI(GameObject* p_GameObject) : GameObjectAI(p_GameObject) { }
-
-        void Reset() override
-        {
-            if (InstanceScript* instance = go->GetInstanceScript())
-            {
-                if (Creature* l_Teronogor = instance->instance->GetCreature(instance->GetGuidData(DataBossTeronogor)))
-                {
-                    go->SetLootState(GO_READY);
-                    go->UseDoorOrButton(10 * IN_MILLISECONDS, false, l_Teronogor);
-                }
-            }
+            constexpr std::array<int, 4> firstEvents{0, 4, 7, 10};
+            player->AddAura(SpellTranscend, player);
+            player->AddUnitMovementFlag(MOVEMENTFLAG_ROOT);
+            player->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN);
+            player->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL | UNIT_FLAG_IMMUNE_TO_NPC);
+            player->m_Events.AddEvent(new auchindoun_soul_transportation_event(player, firstEvents[index]), player->m_Events.CalculateTime(1));
+            return true;
         }
     };
 
-
-    GameObjectAI* GetAI(GameObject* p_GameObject) const override
-    {
-        return new auchindoun_teronogor_gameobject_soul_transporter_02AI(p_GameObject);
-    }
-    */
-};
-
-/// Soul Transport Object 03 - 231740
-class auchindoun_teronogor_gameobject_soul_transporter_03 : public GameObjectScript
-{
-public:
-
-    auchindoun_teronogor_gameobject_soul_transporter_03() : GameObjectScript("auchindoun_teronogor_gameobject_soul_transporter_03") { }
-
-    bool OnGossipHello(Player* p_Player, GameObject* p_Gobject) override
-    {
-        if (InstanceScript* instance = p_Gobject->GetInstanceScript())
-        {
-            if (Creature* l_Teronogor = instance->instance->GetCreature(instance->GetGuidData(DataBossTeronogor)))
-            {
-                if (l_Teronogor->IsAIEnabled)
-                {
-                    if (boss_teronogor::boss_teronogorAI* l_LinkAI = CAST_AI(boss_teronogor::boss_teronogorAI, l_Teronogor->GetAI()))
-                    {
-                        if (l_LinkAI->m_SoulTransport03)
-                        {
-                            p_Player->AddAura(SpellTranscend, p_Player);
-                            p_Player->AddUnitMovementFlag(MOVEMENTFLAG_ROOT);
-                            p_Player->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN);
-                            p_Player->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL | UNIT_FLAG_IMMUNE_TO_NPC);
-                            p_Player->m_Events.AddEvent(new auchindoun_soul_transportation_event(p_Player, 7), p_Player->m_Events.CalculateTime(1 * IN_MILLISECONDS));
-                            return true;
-                        }
-                    }
-                }
-            }
-
-        }
-
-        return false;
-    }
-    /*
-    struct auchindoun_teronogor_gameobject_soul_transporter_02AI : public GameObjectAI
-    {
-    auchindoun_teronogor_gameobject_soul_transporter_02AI(GameObject* p_GameObject) : GameObjectAI(p_GameObject) { }
-
-    void Reset() override
-    {
-    if (InstanceScript* instance = go->GetInstanceScript())
-    {
-    if (Creature* l_Teronogor = instance->instance->GetCreature(instance->GetGuidData(DataBossTeronogor)))
-    {
-    go->SetLootState(GO_READY);
-    go->UseDoorOrButton(10 * IN_MILLISECONDS, false, l_Teronogor);
-    }
-    }
-    }
-    };
-
-
-    GameObjectAI* GetAI(GameObject* p_GameObject) const override
-    {
-    return new auchindoun_teronogor_gameobject_soul_transporter_02AI(p_GameObject);
-    }
-    */
-};
-
-/// Soul Transport Object 04 - 231741
-class auchindoun_teronogor_gameobject_soul_transporter_04 : public GameObjectScript
-{
-public:
-
-    auchindoun_teronogor_gameobject_soul_transporter_04() : GameObjectScript("auchindoun_teronogor_gameobject_soul_transporter_04") { }
-
-    bool OnGossipHello(Player* p_Player, GameObject* p_Gobject) override
-    {
-        if (InstanceScript* instance = p_Gobject->GetInstanceScript())
-        {
-            if (Creature* l_Teronogor = instance->instance->GetCreature(instance->GetGuidData(DataBossTeronogor)))
-            {
-                if (l_Teronogor->IsAIEnabled)
-                {
-                    if (boss_teronogor::boss_teronogorAI* l_LinkAI = CAST_AI(boss_teronogor::boss_teronogorAI, l_Teronogor->GetAI()))
-                    {
-                        if (l_LinkAI->m_SoulTransport04)
-                        {
-                            p_Player->AddAura(SpellTranscend, p_Player);
-                            p_Player->AddUnitMovementFlag(MOVEMENTFLAG_ROOT);
-                            p_Player->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_DISABLE_TURN);
-                            p_Player->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL | UNIT_FLAG_IMMUNE_TO_NPC);
-                            p_Player->m_Events.AddEvent(new auchindoun_soul_transportation_event(p_Player, 10), p_Player->m_Events.CalculateTime(1 * IN_MILLISECONDS));
-
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-
-        return false;
-    }
-    /*
-    struct auchindoun_teronogor_gameobject_soul_transporter_02AI : public GameObjectAI
-    {
-    auchindoun_teronogor_gameobject_soul_transporter_02AI(GameObject* p_GameObject) : GameObjectAI(p_GameObject) { }
-
-    void Reset() override
-    {
-    if (InstanceScript* instance = go->GetInstanceScript())
-    {
-    if (Creature* l_Teronogor = instance->instance->GetCreature(instance->GetGuidData(DataBossTeronogor)))
-    {
-    go->SetLootState(instance);
-    go->UseDoorOrButton(10 * IN_MILLISECONDS, false, l_Teronogor);
-    }
-    }
-    }
-    };
-
-
-    GameObjectAI* GetAI(GameObject* p_GameObject) const override
-    {
-    return new auchindoun_teronogor_gameobject_soul_transporter_02AI(p_GameObject);
-    }
-    */
+    GameObjectAI* GetAI(GameObject* transporter) const override { return new TransportAI(transporter); }
 };
 
 void AddSC_boss_teronogor()
@@ -1619,8 +1417,8 @@ void AddSC_boss_teronogor()
     //new auchindoun_teronogor_spell_demonic_leap();                  ///< 148969
     new auchindoun_teronogor_spell_seed_of_malevolence();           ///< 156921
     new auchindoun_teronogor_spell_demonic_leap_jump();             ///< 157039
-    new auchindoun_teronogor_gameobject_soul_transporter_01();      ///< 231736
-    new auchindoun_teronogor_gameobject_soul_transporter_02();      ///< 231739
-    new auchindoun_teronogor_gameobject_soul_transporter_03();      ///< 231740
-    new auchindoun_teronogor_gameobject_soul_transporter_04();      ///< 231741
+    new auchindoun_soul_transporter("auchindoun_teronogor_gameobject_soul_transporter_01");
+    new auchindoun_soul_transporter("auchindoun_teronogor_gameobject_soul_transporter_02");
+    new auchindoun_soul_transporter("auchindoun_teronogor_gameobject_soul_transporter_03");
+    new auchindoun_soul_transporter("auchindoun_teronogor_gameobject_soul_transporter_04");
 }

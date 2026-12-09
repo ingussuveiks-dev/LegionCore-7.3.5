@@ -463,12 +463,6 @@ public:
                 m_Instance->DoRemoveAurasDueToSpellOnPlayers(SpellFelSparkPerioidicCreation);
                 m_Instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
 
-                if (GameObject* l_Transport = m_Instance->instance->GetGameObject(m_Instance->GetGuidData(DataSoulTransport1)))
-                {
-                    l_Transport->SetLootState(GO_READY);
-                    l_Transport->UseDoorOrButton(10 * IN_MILLISECONDS, false, me);
-                }
-
                 if (m_Achievement)
                 {
                     if (me->GetMap() && me->GetMap()->IsHeroic())

@@ -9,6 +9,8 @@
 #pragma once
 
 #include "Common.h"
+#include "InstanceScript.h"
+#include <array>
 
 #define DataHeader "AD"
 
@@ -285,7 +287,8 @@ enum eAuchindounDatas
     DataSoulTransport2,
     DataSoulTransport3,
     DataSoulTransport4,
-	DataCrystal
+    DataCrystal,
+    DataSoulTransportKills
 };
 
 enum eAuchindounBosses
@@ -377,11 +380,7 @@ enum eAuchindounActions
     ActionCountPre3StBossKill,
     ActionDeactivateFixation,
     ActionCountPortals,
-    ActionSoulMove1,
-    ActionSoulMove2,
-    ActionSoulMove3,
-    ActionSoulMove4,
-    ActionConfirmTuulaniEvent,
+    ActionConfirmTuulaniEvent = 9,
     ActionDemonSoulsAchievement
 };
 
@@ -518,13 +517,23 @@ enum eAuchindounObjects
     GameobjectDemonicPortal      = 543242,
     GameobjectPuddle             = 237542,
     GameobjectAuchindounWindow   = 233009,
-    GameobjectSoulTransportStart = 231736,
+    GameobjectSoulTransportStart = 231737,
     GameobjectSoulTransport1     = 231739,
     GameobjectSoulTransport2     = 231740,
     GameobjectSoulTransport3     = 231741,
     GameobjectHolyBarrierEntra   = 231679,
 	GameObjectAuchindounCrystal	 = 23524
 };
+
+constexpr std::array<uint32, 4> AuchindounSoulTransportEntries{
+    GameobjectSoulTransportStart, GameobjectSoulTransport1, GameobjectSoulTransport2, GameobjectSoulTransport3
+};
+
+inline bool IsAuchindounSoulTransportOpen(InstanceScript const& instance, uint32 index)
+{
+    uint32 const required = (1u << index) - 1;
+    return instance.GetBossState(DataBossAzzakael) == DONE && (instance.GetData(DataSoulTransportKills) & required) == required;
+}
 
 enum eAuchindounAchievements
 {

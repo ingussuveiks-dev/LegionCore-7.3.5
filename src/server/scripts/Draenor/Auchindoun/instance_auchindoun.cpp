@@ -49,10 +49,8 @@ public:
         ObjectGuid m_WindowGuid;
         ObjectGuid m_FelBarrierAzzakelObjectGuid;
         ObjectGuid m_FelPortalGuid;
-        ObjectGuid m_SoulTransportStartGuid;
-        ObjectGuid m_SoulTransport01Guid;
-        ObjectGuid m_SoulTransport02Guid;
-        ObjectGuid m_SoulTransport03Guid;
+        std::array<ObjectGuid, AuchindounSoulTransportEntries.size()> m_SoulTransporters;
+        uint32 m_SoulTransportKills = 0;
         ObjectGuid m_AuchindounCrystal;
         ObjectGuid m_TriggerBubbleMiddleNyamiGuid;
         ObjectGuid m_TriggerAzzakelFelPortalGuid;
@@ -74,10 +72,64 @@ public:
         {
             bool const changed = InstanceScript::SetBossState(id, state);
             if (changed && id == DataBossAzzakael)
+            {
                 for (ObjectGuid const& guid : m_TeronogorPlatformActors)
                     if (Creature* actor = instance->GetCreature(guid))
                         UpdateTeronogorPlatformPhase(*actor);
+                RefreshSoulTransporters();
+            }
             return changed;
+        }
+
+        uint32 GetData(uint32 type) const override
+        {
+            return type == DataSoulTransportKills ? m_SoulTransportKills : InstanceScript::GetData(type);
+        }
+
+        void WriteSaveDataMore(std::ostringstream& data) override
+        {
+            data << m_SoulTransportKills;
+        }
+
+        void ReadSaveDataMore(std::istringstream& data) override
+        {
+            uint32 kills = 0;
+            if (data >> kills)
+                m_SoulTransportKills = kills & 7;
+            RefreshSoulTransporters();
+        }
+
+        void UpdateSoulTransporter(GameObject& transporter, uint32 index)
+        {
+            transporter.ApplyModFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE, !IsAuchindounSoulTransportOpen(*this, index));
+        }
+
+        void RefreshSoulTransporters()
+        {
+            for (uint32 index = 0; index < m_SoulTransporters.size(); ++index)
+                if (GameObject* transporter = instance->GetGameObject(m_SoulTransporters[index]))
+                    UpdateSoulTransporter(*transporter, index);
+        }
+
+        void RecordPlatformKill(Creature const& creature)
+        {
+            if (GetBossState(DataBossAzzakael) != DONE || !creature.GetDBTableGUIDLow())
+                return;
+
+            uint32 bit = 0;
+            if (creature.GetGUID() == m_DuragGuid)
+                bit = 1u << 0;
+            else if (creature.GetGUID() == m_GulkoshGuid)
+                bit = 1u << 1;
+            else if (creature.GetGUID() == m_GromtashGuid)
+                bit = 1u << 2;
+
+            if (bit && !(m_SoulTransportKills & bit))
+            {
+                m_SoulTransportKills |= bit;
+                RefreshSoulTransporters();
+                SaveToDB();
+            }
         }
 
         void UpdateTeronogorPlatformPhase(Creature& actor)
@@ -91,6 +143,14 @@ public:
         {
             if (gameObject)
             {
+                for (uint32 index = 0; index < AuchindounSoulTransportEntries.size(); ++index)
+                    if (gameObject->GetEntry() == AuchindounSoulTransportEntries[index] && gameObject->GetDBTableGUIDLow())
+                    {
+                        m_SoulTransporters[index] = gameObject->GetGUID();
+                        UpdateSoulTransporter(*gameObject, index);
+                        return;
+                    }
+
                 switch (gameObject->GetEntry())
                 {
                     case GameObjectAuchindounCrystal:
@@ -106,18 +166,6 @@ public:
                         break;
                     case GameobjectFelBarrier:
                         m_FelBarrierAzzakelObjectGuid = gameObject->GetGUID();
-                        break;
-                    case GameobjectSoulTransportStart:
-                        m_SoulTransportStartGuid = gameObject->GetGUID();
-                        break;
-                    case GameobjectSoulTransport1:
-                        m_SoulTransport01Guid = gameObject->GetGUID();
-                        break;
-                    case GameobjectSoulTransport2:
-                        m_SoulTransport02Guid = gameObject->GetGUID();
-                        break;
-                    case GameobjectSoulTransport3:
-                        m_SoulTransport03Guid = gameObject->GetGUID();
                         break;
                     default:
                         break;
@@ -218,6 +266,10 @@ public:
                     default:
                         break;
                 }
+
+                if (creature->isDead() && creature->GetDBTableGUIDLow() &&
+                    instance->GetCreatureRespawnTime(creature->GetDBTableGUIDLow()) > GameTime::GetGameTime())
+                    RecordPlatformKill(*creature);
             }
         }
 
@@ -248,56 +300,14 @@ public:
                     break;
                 }
                 case BossAzaakel:
-                {
                     if (GameObject* l_Felbarrier = instance->GetGameObject(GetGuidData(DataFelBarrier)))
                         l_Felbarrier->Delete();
-
-                    if (instance->GetGameObject(GetGuidData(DataSoulTransportStart)))
-                    {
-                        if (Creature* l_Teronogor = instance->GetCreature(GetGuidData(DataBossTeronogor)))
-                        {
-                            if (l_Teronogor->IsAIEnabled)
-                                l_Teronogor->GetAI()->DoAction(ActionSoulMove1);
-                        }
-                    }
                     break;
-                }
-                /// Soul Transport
                 case CreatureGromtashTheDestructor:
-                    if (instance->GetGameObject(GetGuidData(DataSoulTransport3)))
-                    {
-                        if (Creature* l_Teronogor = instance->GetCreature(GetGuidData(DataBossTeronogor)))
-                        {
-                            if (l_Teronogor->IsAIEnabled)
-                                l_Teronogor->GetAI()->DoAction(ActionSoulMove4);
-                        }
-                    }
-                    break;
                 case CreatureGulkosh:
-                    if (instance->GetGameObject(GetGuidData(DataSoulTransport2)))
-                    {
-                        if (Creature* l_Teronogor = instance->GetCreature(GetGuidData(DataBossTeronogor)))
-                        {
-                            if (l_Teronogor->IsAIEnabled)
-                                l_Teronogor->GetAI()->DoAction(ActionSoulMove3);
-                        }
-                    }
-                    break;
                 case CreatureDuragTheDominator:
-                {
-                    if (instance != nullptr)
-                    {
-                        if (instance->GetGameObject(GetGuidData(DataSoulTransport1)))
-                        {
-                            if (Creature* l_Teronogor = instance->GetCreature(GetGuidData(DataBossTeronogor)))
-                            {
-                                if (l_Teronogor->IsAIEnabled)
-                                    l_Teronogor->GetAI()->DoAction(ActionSoulMove2);
-                            }
-                        }
-                    }
+                    RecordPlatformKill(*creature);
                     break;
-                }
                 case BossTeronogor:
                 {
                     if (creature->GetMap() && creature->GetMap()->IsHeroic())
@@ -337,13 +347,10 @@ public:
                 case DataJorra:
                     return m_JoraGuid;
                 case DataSoulTransportStart:
-                    return m_SoulTransportStartGuid;
                 case DataSoulTransport1:
-                    return m_SoulTransport01Guid;
                 case DataSoulTransport2:
-                    return m_SoulTransport02Guid;
                 case DataSoulTransport3:
-                    return m_SoulTransport03Guid;
+                    return m_SoulTransporters[p_Data - DataSoulTransportStart];
                 case DataHolyBarrier:
                     return m_HolyBarrierKathaarObjectGuid;
                 case DataAuchindounWindow:
