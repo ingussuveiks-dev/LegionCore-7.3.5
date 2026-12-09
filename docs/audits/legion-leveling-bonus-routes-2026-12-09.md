@@ -1,0 +1,19 @@
+# Legion bonusa uzdevumi līdz atlīdzībai
+
+Paplašināju agrāko 27 Order Resources atlīdzību pārbaudi. Šajā atlasē 21 uzdevumam pārbaudīju sākšanu ar 7.3.5 apgabalu grupas datiem, nāves ieskaiti no jau izvietotiem pretiniekiem un vienu automātisku 200 Order Resources atlīdzību abām frakcijām. Alliance ieskaiti deva spēlētāja pēdējais sitiens, Horde mednieka mājdzīvnieka pēdējais sitiens. Testa vide novietoja tēlu pie pretiniekiem un pirms katra reģiona sākšanas nolasīja apgabalu no ielādētās kartes. Tika izmantoti arī DB2 norādītie jau nodotu priekšnoteikumu stāvokļi. Pārbaudītā secība katrā apgabalā izmanto vienu kaujas ceļu līdz pilnai joslai. [Servera regresija](../../tools/tests/NativeLegionBonusObjectiveResources.cpp)
+
+| Reģions | Kvesti |
+| --- | --- |
+| Azsuna | *Tip the Scales* `37779` |
+| Helheim | *Raze Hel* `38343` |
+| Val’sharah | *Wretched Sisters* `38372`, *Black Rook Hold* `38716`, *Ruins of Shala’nir* `38748`, *Faerie Fracas* `38842`, *Defend The Temple* `39029`, *Moonclaw Vale* `39393`, *Flow of the Nightmare* `43241` |
+| Stormheim | *Assault the Drekirjar* `38374`, *A Worthy Challenger* `38442`, abi *Assault on Skold-Ashil* `38939` un `39119`, *Drive Back the Tideskorn* `39998`, *Rout the Bilgefin Invaders* `40111`, *The Brood of Nithogg* `42431` |
+| Highmountain | *Defend the Riverlands* `39274`, *Siege of Crawliac* `39317`, *Shipwreck Cove* `40050`, *The Screeching Crag* `40316`, *Vengeance for the Stonedark* `42373` |
+
+*Raze Hel* izmanto Helheim karti `1463` ar jau pieņemtu *An Unworthy Task* `39837`. To pabeidza Unworthy Combatants un Deepbrine Horrors. *Moonclaw Vale* pārbaudīts pēc *Archdruid of the Vale* `38382` ar esošajām Val’sharah fāzēm, tostarp fāzē redzamajiem Darkfiend Zealot. *Vengeance for the Stonedark* sākās Torok’s Bluff `7810`. Pilnai joslai sekoja obligātā Mellok ieskaite. Šī atlase nepārbauda Helheim gūstekņus, Moonclaw druīdu glābšanu, Torok’s Bluff ieroču statīvus vai citus izvēles avotus. [Helheim maršruts](https://warcraft.wiki.gg/wiki/Raze_Hel) · [Moonclaw priekšnoteikums un pretinieki](https://www.wowhead.com/quest%3D39393/moonclaw-vale) · [Torok’s Bluff vēsturiskais statīvu labojums](https://worldofwarcraft.blizzard.com/en-gb/news/20252902)
+
+*Black Rook Hold* daļai radījumu ar datubāzes apgabalu `7661` ielādētā karte uzrādīja `8332` ārpus kvesta apgabalu grupas. Pārbaudē izmantoju tos sākotnējos izvietojumus, kuri kartē tiešām atrodas kvesta apgabalā. *The Screeching Crag* sākotnējā Horde pārbaude par zemu novērtēja mērogoto nāvējošo sitienu. Atkārtojumā sitiena lielumu aprēķināju no mērķa servera veselības un mērogošanas koeficienta. *Drive Back the Tideskorn* testa aktierim `146705968` vajadzēja aktieru reģistru, kas aptver lielāko ielādēto izvietojuma GUID. Atkārtojumā testā to iestatīju tāpat kā darba ielādē. Pārbaudītais Tideskorn maršruts izmanto kauju. [Iepriekšējā Tideskorn statīvu un apļu pārbaude](stormheim-tideskorn-2026-10-17.json)
+
+Gala pārbaudē izdevās visi 42 reģionu un frakciju gadījumi. Atkārtoti izturēja arī abas *Witches of the Sky* un *A Tainted Vintage* izpildes, kā arī visu 27 bonusa uzdevumu atlīdzības pārbaudes. Nebija jaunu servera brīdinājumu, kļūdu, `DBErrors.log` ierakstu vai avāriju. Darba kvestu dati, pozīcijas un izpildfails pēc šīs papildu atlases nemainījās.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-09-azsuna-bonus/` saglabāti 180 diagnostikas faili ar pārbaudītām SHA-256 kontrolsummām. Noņemti četri testa būves faili ar 192 213 195 baitiem. Nazgrim atlīdzību pārbaudes arhīvā `fixed/2026-12-09-nazgrim-reward/` saglabāti 50 diagnostikas faili. Noņemti vēl četri būves faili ar 193 009 732 baitiem. No privātās pārbaudes datubāzes noņemti 86 sintētisko atlīdzību un 46 valūtas ieraksti. Privātā MariaDB korekti izslēdzās ar kodu `0`. Pēc tīrīšanas darba izpildfailu un konfigurācijas kontrolsummas sakrita.

@@ -29,12 +29,56 @@ constexpr std::array<uint32, 27> Quests{
 constexpr uint32 Witches = 39371, Witchwood = 7769, Egg = 243401;
 constexpr uint32 Vintage = 37965, LostOrchard = 7517, StagwingCredit = 90480;
 
+struct BonusEnemy
+{
+    uint32 Entry, Credit, Count, Points;
+};
+
+struct BonusRoute
+{
+    uint32 Quest, Area;
+    std::vector<BonusEnemy> Enemies;
+    uint32 MapId = Legion;
+};
+
+BonusRoute const RegionalRoutes[] = {
+    {37779, 7365, {{89024, 89025, 20, 4}, {89802, 89802, 2, 10}}},
+    {38343, 7630, {{97443, 97443, 30, 2}, {97445, 97445, 20, 2}}, 1463},
+    {38372, 7605, {{91598, 91598, 8, 3}, {91121, 91121, 8, 3}, {91122, 91122, 7, 3},
+        {94207, 94207, 5, 3}, {94208, 94208, 4, 3}, {91130, 91130, 1, 4}}},
+    {38374, 7608, {{100446, 92240, 30, 3}, {91417, 92239, 5, 2}}},
+    {38442, 7808, {{96129, 96250, 8, 3}, {108306, 96250, 5, 3}, {96135, 96250, 2, 3},
+        {96229, 96249, 8, 2}, {108289, 96249, 8, 2}, {96236, 96249, 5, 2}, {100435, 96249, 2, 2},
+        {108309, 96249, 1, 2}, {90734, 96249, 1, 2}, {108283, 96248, 3, 1}, {100433, 96248, 2, 1}}},
+    {38716, 7661, {{91839, 91839, 8, 5}, {92954, 92954, 9, 3}, {91860, 91860, 5, 3},
+        {93061, 93061, 5, 3}, {95430, 95430, 1, 3}}},
+    {38748, 7665, {{112052, 112052, 10, 5}, {113646, 93074, 10, 5}}},
+    {38842, 7680, {{93444, 93444, 5, 5}, {91474, 93389, 25, 3}}},
+    {38939, 7694, {{93584, 93942, 40, 2}, {94856, 93942, 5, 2}, {92751, 94211, 1, 10}}},
+    {39029, 7667, {{92794, 94205, 7, 6}, {92788, 94204, 10, 6}}},
+    {39119, 7694, {{93584, 94402, 40, 2}, {94856, 94402, 5, 2}, {92751, 94405, 1, 10}}},
+    {39274, 7724, {{95013, 95013, 17, 4}, {96124, 96124, 2, 4}, {94687, 94687, 8, 3}}},
+    {39317, 7755, {{94984, 94983, 10, 5}, {94986, 94986, 5, 10}}},
+    {39393, 7617, {{95599, 98089, 56, 1}, {95318, 98088, 1, 5}, {98141, 98088, 1, 5},
+        {95319, 95319, 1, 5}, {95320, 95320, 1, 5}, {95726, 98087, 8, 3}}},
+    {39998, 7643, {{97816, 97946, 30, 1}, {97851, 97946, 23, 1}, {97821, 97946, 22, 1},
+        {97825, 97947, 8, 2}, {113171, 97947, 2, 2}, {97822, 97948, 1, 3}, {97859, 97948, 1, 3}}},
+    {40050, 7883, {{97919, 97919, 18, 5}, {98311, 98311, 1, 10}}},
+    {40111, 7862, {{98503, 98495, 1, 10}, {98500, 98493, 8, 3}, {110258, 98493, 2, 3},
+        {98498, 98492, 10, 2}, {98501, 98492, 16, 2}, {98502, 98492, 4, 2}}},
+    {40316, 7933, {{95693, 95693, 1, 10}, {94196, 94196, 13, 5}, {94386, 94386, 5, 5}}},
+    {42373, 7810, {{95290, 95290, 14, 6}, {104328, 95290, 3, 6}, {96621, 96621, 1, 0}}},
+    {42431, 8095, {{99223, 99223, 15, 4}, {107258, 107258, 19, 2}, {107455, 107455, 2, 1}}},
+    {43241, 7702, {{110032, 110032, 8, 5}, {95951, 95951, 10, 4}, {110423, 110423, 1, 20}}}
+};
+
 struct BonusPet : DungeonPet
 {
     BonusPet(DungeonPlayer& owner, Map& map) : DungeonPet(owner, map)
     {
         m_ControlledByPlayer = true;
         setFaction(owner.getFaction());
+        SetLevel(owner.getLevel());
     }
 };
 
@@ -66,24 +110,33 @@ GameObject& FindEgg(Map& map, ObjectGuid::LowType spawn)
 Creature& FindEnemy(Map& map, ObjectGuid::LowType spawn)
 {
     auto const* placement = sObjectMgr->GetCreatureData(spawn);
-    Require(placement && placement->mapid == Legion, "An original bonus objective enemy was missing");
+    Require(placement && placement->mapid == map.GetId(), "An original bonus objective enemy was missing");
     map.LoadGrid(placement->posX, placement->posY);
-    auto* victim = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Legion, placement->id, spawn));
-    Require(victim && victim->IsAlive(), "An original bonus objective enemy failed to publish");
+    auto* victim = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(map.GetId(), placement->id, spawn));
+    std::string const missing = "Bonus objective spawn " + std::to_string(spawn) + " (entry " + std::to_string(placement->id) +
+        ") failed to publish alive";
+    Require(victim && victim->IsAlive(), missing.c_str());
     return *victim;
 }
 
 void Kill(DungeonPlayer& player, Map& map, Creature& victim, bool withPet)
 {
     Approach(player, map, victim);
+    auto oneHit = [&victim](Unit& attacker)
+    {
+        double const damage = std::ceil(double(victim.GetHealth(&attacker)) * victim.GetHealthMultiplierForTarget(&attacker)) + 1;
+        Require(damage > 0 && damage <= std::numeric_limits<uint32>::max(), "Invalid scaled one-hit damage");
+        attacker.DealDamage(&victim, uint32(damage));
+    };
     if (withPet)
     {
         BonusPet pet(player, map);
-        pet.DealDamage(&victim, victim.GetHealth());
+        oneHit(pet);
     }
     else
-        player.DealDamage(&victim, victim.GetHealth());
-    Require(!victim.IsAlive(), "The real lethal hit did not kill a bonus objective enemy");
+        oneHit(player);
+    std::string const survivor = "The real lethal hit did not kill bonus objective enemy " + std::to_string(victim.GetEntry());
+    Require(!victim.IsAlive(), survivor.c_str());
     (player.*Access(BonusKillQueueTag{})).Update(100);
 }
 
@@ -213,18 +266,106 @@ void CheckVintage(uint8 race)
     std::cout << "PASS A Tainted Vintage: four vintners and fourteen Orchard kills, including original credit aliases, race " << unsigned(race) << '\n';
 }
 
+void CheckRegionalBonus(BonusRoute const& route, uint8 race)
+{
+    Map map(route.MapId, route.Quest + race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, race, 2456200 + route.Quest * 2 + race);
+    Prepare(player);
+
+    auto const* task = sQuestV2CliTaskStore.LookupEntry(route.Quest);
+    Require(task, "The 7.3.5 regional task admission record is missing");
+    for (int32 prerequisite : task->FiltCompletedQuest)
+        if (prerequisite > 0)
+            player.SetRewardedQuest(prerequisite);
+    if (route.Quest == 38343)
+        player.AddQuest(sQuestDataStore->GetQuestTemplate(39837), nullptr);
+    if (route.Quest == 39393)
+        player.SetRewardedQuest(38382);
+
+    std::string const questName = " for regional task " + std::to_string(route.Quest);
+    auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+    auto const areas = sDB2Manager.GetAreasForGroup(quest->AreaGroupID);
+    uint32 points = 0;
+    uint32 currentArea = 0;
+    for (auto const& enemies : route.Enemies)
+    {
+        auto spawns = WorldDatabase.PQuery("SELECT guid FROM creature WHERE map=%u AND id=%u AND areaId=%u ORDER BY guid",
+            route.MapId, enemies.Entry, route.Area);
+        Require(spawns && spawns->GetRowCount() >= enemies.Count, ("Missing original enemy placements" + questName).c_str());
+        uint32 kills = 0;
+        do
+        {
+            auto& victim = FindEnemy(map, spawns->Fetch()[0].GetUInt64());
+            uint32 zone = 0, area = 0;
+            map.GetZoneAndAreaId(zone, area, victim.GetPositionX(), victim.GetPositionY(), victim.GetPositionZ());
+            if (std::find(areas.begin(), areas.end(), area) == areas.end())
+                continue;
+            Approach(player, map, victim);
+            if (area != currentArea)
+            {
+                if (route.Quest == 39393)
+                {
+                    player.UpdateZone(zone, area);
+                    player.GetPhaseMgr().Recalculate();
+                    player.GetPhaseMgr().Update();
+                }
+                player.UpdateAreaQuestTasks(area, currentArea);
+                Require(player.IsActiveQuest(route.Quest), ("The original area did not start its bonus" + questName).c_str());
+                currentArea = area;
+            }
+            Require(player.InSamePhase(&victim), ("An original enemy was outside the player's story phase" + questName).c_str());
+            if (!enemies.Points)
+                Require(points >= 100 && player.IsActiveQuest(route.Quest) && !player.GetCurrency(OrderResources),
+                    ("The weighted objective paid before the mandatory kill" + questName).c_str());
+            uint32 const before = player.GetQuestObjectiveData(route.Quest, enemies.Credit);
+            Kill(player, map, victim, race == RACE_ORC);
+            ++kills;
+            points += enemies.Points;
+            if (points < 100)
+                Require(player.GetQuestObjectiveData(route.Quest, enemies.Credit) == before + 1 && !player.GetCurrency(OrderResources),
+                    ("A native kill or weighted threshold differed" + questName).c_str());
+        } while (kills < enemies.Count && spawns->NextRow());
+        Require(kills == enemies.Count, ("Not enough actors " + std::to_string(enemies.Entry) +
+            " inside the original area group" + questName).c_str());
+    }
+    Require(points >= 100 && player.GetQuestRewardStatus(route.Quest) && player.GetCurrency(OrderResources) == 200,
+        ("The real area enemies did not grant their original reward" + questName).c_str());
+    player.UpdateAreaQuestTasks(currentArea, 0);
+    Require(!player.IsActiveQuest(route.Quest) && player.GetCurrency(OrderResources) == 200,
+        ("The regional bonus rewarded twice" + questName).c_str());
+    std::cout << "PASS regional bonus " << route.Quest << ": original area and combat through 200 Order Resources, race " << unsigned(race) << '\n';
+}
+
 void LoadBonusPlacements()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(283254,283261,"
-        "266205,266362,266389,266481,266182,266181,266178,266351,266354,266357,266361,266370,266414,266426,266453,266460,266463,266466)");
+    std::string creatures = "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(283254,283261,"
+        "266205,266362,266389,266481,266182,266181,266178,266351,266354,266357,266361,266370,266414,266426,266453,266460,266463,266466)";
+    for (auto const& route : RegionalRoutes)
+    {
+        creatures += " OR (map=" + std::to_string(route.MapId) + " AND areaId=" + std::to_string(route.Area);
+        if (route.Quest != 39393)
+            creatures += " AND phaseId=''";
+        creatures += " AND id IN(0";
+        for (auto const& enemies : route.Enemies)
+            creatures += ',' + std::to_string(enemies.Entry);
+        creatures += "))";
+    }
+    WorldDatabase.DirectExecute(creatures.c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1220 AND id=243401");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
-        "WHERE Entry IN(90480,90526,90537,90541,90542,90547,90985,95270,95310)");
+        "WHERE Entry IN(SELECT DISTINCT id FROM creature)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=7558");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=23 AND SourceGroup=7558");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    auto const largestSpawn = WorldDatabase.Query("SELECT MAX(guid) FROM creature");
+    Require(bool(largestSpawn), "Expected the original creature GUID range");
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, largestSpawn->Fetch()[0].GetUInt64() + 1);
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
+    sObjectMgr->LoadPhaseDefinitions();
+    sConditionMgr->LoadConditions();
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
 }
 
@@ -271,7 +412,7 @@ int main(int argc, char** argv)
         sObjectMgr->LoadItemTemplateAddon();
         sObjectMgr->LoadPlayerInfo();
         sQuestDataStore->LoadQuests();
-        std::unordered_map<uint32, std::vector<uint32>> maps{{Legion, {}}};
+        std::unordered_map<uint32, std::vector<uint32>> maps{{Legion, {}}, {1463, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         bool const baseline = std::getenv("LEGION_BONUS_RESOURCES_BASELINE") != nullptr;
@@ -289,6 +430,19 @@ int main(int argc, char** argv)
                 std::cout << "PASS shared Witchwood egg credit for Sea of Feathers\n";
                 CheckVintage(RACE_HUMAN);
                 CheckVintage(RACE_ORC);
+                bool regionalSucceeded = true;
+                for (auto const& route : RegionalRoutes)
+                    for (uint8 race : {RACE_HUMAN, RACE_ORC})
+                        try
+                        {
+                            CheckRegionalBonus(route, race);
+                        }
+                        catch (std::exception const& error)
+                        {
+                            regionalSucceeded = false;
+                            std::cerr << "Quest " << route.Quest << ", race " << unsigned(race) << ": " << error.what() << '\n';
+                        }
+                Require(regionalSucceeded, "One or more regional bonus checks failed");
             }
         }
     }
