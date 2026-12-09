@@ -37,8 +37,9 @@ inline constexpr uint32 Lunk = 88013;
 inline constexpr uint32 Budd = 88017;
 inline constexpr uint32 Taoshi = 88023;
 inline constexpr uint32 Oralius = 88024;
+inline constexpr uint32 Impsy = 88027;
 
-inline constexpr std::array<Guest, 10> Guests{{
+inline constexpr std::array<Guest, 11> Guests{{
     {88003, 37164, 37239, 1176, 76407, 237471, 118626, {105382, 0}}, // Cowled Ranger
     {88006, 37167, 37242, 1208, 80005, 237474, 118643, {25700079, 25700080}}, // Lonika Stillblade
     {Maximillian, 37162, 37237, 1358, 77120, 237469, 118624, {25990370, 0}},
@@ -48,7 +49,8 @@ inline constexpr std::array<Guest, 10> Guests{{
     {Lunk, 0, 37142, 1175, 74790, 237477, 118646, {105411, 0}, NormalLoot | HeroicLoot},
     {Budd, 0, 37145, 1195, 83612, 237478, 118647, {105196, 0}, NormalLoot},
     {Taoshi, 0, 37147, 1209, 76266, 237480, 118649, {105691, 0}, NormalLoot},
-    {Oralius, 37148, 37244, 1358, 77120, 237481, 118650, {105290, 0}, NormalLoot | HeroicLoot}
+    {Oralius, 37148, 37244, 1358, 77120, 237481, 118650, {105290, 0}, NormalLoot | HeroicLoot},
+    {Impsy, 37149, 37245, 1176, 76407, 237482, 118651, {105379, 0}, NormalLoot | HeroicLoot}
 }};
 
 inline Guest const* ForQuest(uint32 quest)
