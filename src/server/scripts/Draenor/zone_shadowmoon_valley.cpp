@@ -1716,6 +1716,188 @@ void AddSC_invisible_ramparts()
     new player_invisible_ramparts();
 }
 
+namespace
+{
+constexpr uint32 DefenstrationsQuest = 34781;
+constexpr uint32 ExarchCouncilQuest = 34782;
+constexpr uint32 ElodorWitnessEntry = 231016;
+constexpr uint32 ElodorWitnessLifetime = 120000;
+Position const ElodorWitnessPoint{1161.03f, -1508.44f, -5.4362f, 6.28123f};
+
+struct ElodorWitnessActor
+{
+    uint32 Entry;
+    uint32 Spell;
+};
+
+constexpr ElodorWitnessActor ElodorWitnessActors[] =
+{
+    {82288, 165611}, // Hataaru
+    {82291, 165619}, // Enraged Fungal Giant
+    {82287, 165612}  // Naielle
+};
+
+bool IsAtElodorWorkshop(Player const& player)
+{
+    return player.IsInWorld() && player.IsAlive() && player.GetMapId() == DraenorMap && player.GetAreaId() == 7117;
+}
+
+bool CanStartElodorWitness(Player const& player)
+{
+    return IsAtElodorWorkshop(player) && player.HasPhaseId(5088) && !player.isInCombat() &&
+        !player.isInFlight() && !player.GetVehicle() && player.GetQuestRewardStatus(DefenstrationsQuest) &&
+        player.GetQuestStatus(ExarchCouncilQuest) == QUEST_STATUS_NONE &&
+        player.GetExactDist(ElodorWitnessPoint) <= 20.0f &&
+        player.IsWithinLOS(ElodorWitnessPoint.GetPositionX(), ElodorWitnessPoint.GetPositionY(), ElodorWitnessPoint.GetPositionZ());
+}
+
+class npc_elodor_defense_witness : public SmartAI
+{
+public:
+    explicit npc_elodor_defense_witness(Creature* npc) : SmartAI(npc) { }
+
+    bool Start(Player const& player)
+    {
+        TempSummon const* cue = me->ToTempSummon();
+        if (_scope || !cue || !CanStartElodorWitness(player) || cue->GetSummonerGUID() != player.GetGUID())
+            return false;
+
+        _scope = std::make_shared<QuestObjectScope>();
+        _scope->Owner = player.GetGUID();
+        me->BindQuestObjectScope(_scope, true);
+
+        for (ElodorWitnessActor const& spec : ElodorWitnessActors)
+        {
+            me->CastSpell(me, spec.Spell, true);
+            auto const& summons = *me->GetSummonList(spec.Entry);
+            if (summons.size() != 1)
+                return false;
+        }
+        return true;
+    }
+
+    void Retire()
+    {
+        if (_scope)
+            _scope->Cancel();
+        me->DespawnOrUnsummon();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_scope)
+        {
+            Player const* player = ObjectAccessor::GetPlayer(*me, _scope->Owner);
+            if (!player || !IsAtElodorWorkshop(*player) || player->GetMap() != me->GetMap())
+            {
+                Retire();
+                return;
+            }
+        }
+        SmartAI::UpdateAI(diff);
+    }
+
+private:
+    std::shared_ptr<QuestObjectScope> _scope;
+};
+
+class player_elodor_defense_witness : public PlayerScript
+{
+public:
+    player_elodor_defense_witness() : PlayerScript("player_elodor_defense_witness") { }
+
+    void OnUpdate(Player* player, uint32 diff) override
+    {
+        if (!CanStartElodorWitness(*player))
+            return;
+
+        auto const guid = player->GetGUID();
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            Attempt& attempt = _attempts[guid];
+            if (attempt.Marker || attempt.Failures == 3)
+                return;
+            attempt.Elapsed += diff;
+            if (attempt.Elapsed < 1000)
+                return;
+            attempt.Elapsed = 0;
+        }
+
+        Map* map = player->GetMap();
+        for (auto const& existing : *player->GetSummonList(ElodorWitnessEntry))
+            if (Creature* cue = map->GetCreature(existing); cue && cue->HasQuestObjectScope() && !cue->IsQuestObjectExpired() && !cue->IsDespawn())
+            {
+                std::lock_guard<std::mutex> lock(_mutex);
+                _attempts[guid].Marker = existing;
+                return;
+            }
+
+        auto const* properties = sSummonPropertiesStore.LookupEntry(3054);
+        TempSummon* cue = properties ? map->SummonCreature(ElodorWitnessEntry, ElodorWitnessPoint, properties,
+            ElodorWitnessLifetime, player, ObjectGuid::Empty, 0, 0, guid) : nullptr;
+
+        bool started = false;
+        if (cue)
+        {
+            cue->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+            if (auto* witness = dynamic_cast<npc_elodor_defense_witness*>(cue->AI()))
+            {
+                started = witness->Start(*player);
+                if (!started)
+                    witness->Retire();
+            }
+            else
+                cue->DespawnOrUnsummon();
+        }
+
+        std::lock_guard<std::mutex> lock(_mutex);
+        Attempt& attempt = _attempts[guid];
+        if (started)
+            attempt.Marker = cue->GetGUID();
+        else if (++attempt.Failures == 3)
+            TC_LOG_ERROR("scripts", "Defenstrations 34781: failed to publish the personal Elodor aftermath after three attempts");
+    }
+
+    void OnMapChanged(Player* player) override { Forget(*player); }
+    void OnBeforeLogout(Player* player) override { Forget(*player); }
+
+private:
+    struct Attempt
+    {
+        ObjectGuid Marker;
+        uint32 Elapsed = 0;
+        uint8 Failures = 0;
+    };
+
+    void Forget(Player& player)
+    {
+        ObjectGuid marker;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            if (auto const it = _attempts.find(player.GetGUID()); it != _attempts.end())
+            {
+                marker = it->second.Marker;
+                _attempts.erase(it);
+            }
+        }
+
+        if (Map* map = player.FindMap(); map && marker)
+            if (Creature* cue = map->GetCreature(marker))
+                if (auto* witness = dynamic_cast<npc_elodor_defense_witness*>(cue->AI()))
+                    witness->Retire();
+    }
+
+    std::mutex _mutex;
+    std::unordered_map<ObjectGuid, Attempt> _attempts;
+};
+}
+
+void AddSC_elodor_defense_witness()
+{
+    RegisterCreatureAI(npc_elodor_defense_witness);
+    new player_elodor_defense_witness();
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -1737,4 +1919,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_embaari_yrel();
     AddSC_circle_the_wagon();
     AddSC_invisible_ramparts();
+    AddSC_elodor_defense_witness();
 }
