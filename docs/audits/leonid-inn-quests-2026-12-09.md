@@ -1,0 +1,23 @@
+# Leonid un Soulweave Vessel Auchindoun
+
+*The Cure for Death* 37154 un *Vessel of Virtue* 37233 jau bija piesaistīti Leonid 87997 kā piedāvātājam un saņēmējam. Viņš nebija inn rotācijā. Abiem kvestiem saglabāti divi mērķi, viens Soulweave Vessel priekšmets 118620 un viena Teron’gor 77734 nāves ieskaite. Otrs kvests atveras pēc pirmā atlīdzības. [37154 kvesta dati](https://www.wowhead.com/quest%3D37154/the-cure-for-death) · [37233 kvesta dati](https://warcraft.wiki.gg/wiki/Vessel_of_Virtue)
+
+## Soulweave Vessel izvietojums
+
+237465 kartes datos ir seši punkti Auchindoun 6912 pirmā stāva kartē, no 24,4 līdz 24,5 un no 32,4 līdz 32,7. 2014. gada ekrānattēlā trauks atrodas virs grīdas pie violetas loga nišas. Warcraft Wiki šo telpu identificē kā Western Transept. TDB 735.00, TDB 1210.26091, pārbaudītajos WoD un Legion SQL arhīvos un pieejamajā Auchindoun pakešu izvilkumā neatradās 237465 izvietojuma rinda. Sākotnējais servera XYZ un orientācija paliek neapstiprināti. [237465 punkti](https://www.wowhead.com/object%3D237465/soulweave-vessel) · [2014. gada ekrānattēls](https://wow.zamimg.com/uploads/screenshots/normal/427808-soulweave-vessel.jpg) · [Western Transept](https://warcraft.wiki.gg/wiki/Soulweave_Vessel) · [Auchindoun pakešu izvilkums](https://gist.github.com/aquadeus/85c8151e242d596e4f3913e24cd9732f)
+
+Kartes punktu vidus pārveidots pasaules koordinātēs ar 26972 `DungeonMap.db2` rindu 837. Pārveidi pārbaudīja ar atsevišķā objekta 237464 zināmo vēsturisko izvietojumu. VMAP un navigācijas dati apstiprināja augšējo, sauso un sasniedzamo virsmu. Izvietojums 25990372 atrodas kartē 1182 pie `1910.76, 3231.69, 30.45`. Izvēlēta orientācija 0 un 120 sekunžu atjaunošanās intervāls, kas atbilst pārējo inn priekšmetu iestatījumam. Esošā 237465 veidne saglabā slēdzeni 1691 un personīgo laupījumu 56757. Katrs tiesīgais spēlētājs saņem vienu 118620 Heroic vai Mythic režīmā. [237464 kontrole](https://www.wowhead.com/object%3D237464/soulsever-blade)
+
+## Viesu piedāvājums un servera pārbaudes
+
+Leonid pievienots kā ceturtais esošās ikdienas rotācijas viesis. Viņa vieta rekonstruēta uz inn ieejas grīdas. Pabeigta kvesta nodošana pie Leonid ir pieejama arī pēc maiņas. Vēsturiskā rotācijas kārtība un viņa precīzā vieta pie inn nav zināma.
+
+`NativeDraenorInnGuests.cpp` pārbaudīja sešas Lunarfall un Frostwall modeļu vietas katrā no trim inn līmeņiem, astoņus viesu kvestus divos frakciju un grūtības maršrutos un trīs grupas gadījumus. Abiem Leonid kvestiem Alliance Heroic un Horde Mythic pārbaudīta pieņemšana, personīgais priekšmets, Teron’gor ieskaite un parastā atlīdzība ar priekšmeta patēriņu. Pārbaudīta arī Normal režīma nepielaišana, priekšmeta un bosa ieskaite abās secībās, nepiederoša spēlētāja atteikums, atteikšanās un atkārtota pieņemšana, dienas maiņa, vienreizēja atlīdzība un divu grupas biedru ieskaite pēc mājdzīvnieka pēdējā sitiena. Fāzes pārejas labojums pēc Azzakel ir kommitā `4c4375f60`. [Auchindoun fāzes audits](auchindoun-platform-phase-2026-12-09.md)
+
+Pirmais pilnais tests avarēja izolētajā izpildfailā pie Teron’gor sasnieguma. Testa sākotnējā ielāde nebija inicializējusi sasniegumu tabulas. MariaDB reģistrēja astoņus pārtrauktos izolētā testa savienojumus. Pēc servera parastās sasniegumu ielādes pievienošanas testa sagatavošanai abi atkārtotie testi beidzās ar kodu 0. Pēdējā izolētā MariaDB sesija beidzās ar kodu 0 bez brīdinājumiem. Klientā vēl jāapstiprina trauka izskats, pieeja nišai un pilna pazemes gaita pa Soul Transport platformām.
+
+## Izvietošana un diagnostika
+
+Migrācija `2026_12_09_38_leonid_inn_quests.sql` divās piemērošanas reizēs privātajā kopijā atstāja identiskus datus. Darba MySQL 8.4.13 ieraksti sakrita ar privāto kopiju, un atjauninātājs reģistrēja `RELEASED` ar SHA-1 `E45F1A09B4DB95EBC7036F047A7A8E643D3E2DDB`. Pārbaudīta faktiskā sasaiste un izvietotais `worldserver.exe` ar SHA-256 `2471174353E33DD87A74B9957611E950879BF9E6DE15FF2CC87ED06DD63CB5FC`. Abi darba serveri sasniedza gatavību un korekti izslēdzās ar kodu 0. Pēc starta nebija jaunu servera brīdinājumu, kļūdu vai avāriju. Darba `DBErrors.log` saglabāja 14 337 baitus.
+
+Vietējā `fixed/2026-12-09-leonid-soulweave/` arhīvā saglabāti 239 diagnostikas faili ar pārbaudītām SHA-256 kopijām. Diagnostikas manifesta SHA-256 ir `19854B8C6F33E0414BBB1E7666EE11606BB04A88BE2FF7BD68599CFDA132608B`. Dzēsti 30 testa būves faili ar 2 946 138 034 baitiem. Dzēšanas manifesta SHA-256 ir `A8983E4B3ACBBE360AAEE9EF421E8B85984A67E20CAFA6CAB8B3D5D526B79165`. Saglabāti testu avoti, darba izpildfaili un tūlītējā atkopšanas kopija `rollback-before-leonid/`. Pēc tīrīšanas vēlreiz pārbaudītas kanonisko izpildfailu un bibliotēku kontrolsummas. Abi darba serveri un izolētā MariaDB bija apturēti, un darba MySQL palika pieejams.

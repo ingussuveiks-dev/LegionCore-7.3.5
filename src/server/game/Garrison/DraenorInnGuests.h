@@ -18,15 +18,17 @@ struct Guest
     uint32 Boss;
     uint32 LootObject;
     uint32 LootItem;
+    std::array<uint64, 2> LootSpawns;
 };
 
 inline constexpr uint32 Maximillian = 88001;
-inline constexpr uint64 ClawSpawn = 25990370;
+inline constexpr uint32 Leonid = 87997;
 
-inline constexpr std::array<Guest, 3> Guests{{
-    {88003, 37164, 37239, 1176, 76407, 237471, 118626}, // Cowled Ranger
-    {88006, 37167, 37242, 1208, 80005, 237474, 118643}, // Lonika Stillblade
-    {Maximillian, 37162, 37237, 1358, 77120, 237469, 118624}
+inline constexpr std::array<Guest, 4> Guests{{
+    {88003, 37164, 37239, 1176, 76407, 237471, 118626, {105382, 0}}, // Cowled Ranger
+    {88006, 37167, 37242, 1208, 80005, 237474, 118643, {25700079, 25700080}}, // Lonika Stillblade
+    {Maximillian, 37162, 37237, 1358, 77120, 237469, 118624, {25990370, 0}},
+    {Leonid, 37154, 37233, 1182, 77734, 237465, 118620, {25990372, 0}}
 }};
 
 inline Guest const* ForQuest(uint32 quest)

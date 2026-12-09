@@ -1,5 +1,7 @@
 #define HARBARON_NATIVE_SUPPORT_ONLY
 #include "HarbaronFragmentNative.cpp"
+#undef DataHeader
+#include "../../src/server/scripts/Draenor/Auchindoun/auchindoun.hpp"
 #include "ConditionMgr.h"
 #include "DisableMgr.h"
 #include "DraenorInnGuests.h"
@@ -12,6 +14,7 @@
 #include "QuestPackets.h"
 
 void AddSC_garrison_general();
+void AddSC_instance_auchindoun();
 
 struct DailyResetTimeTag
 {
@@ -66,7 +69,8 @@ struct Route
 Route const Routes[] = {
     {DraenorInn::Guests[0], 237471, 105382, 256377, 118626, 118923},
     {DraenorInn::Guests[1], 237474, 25700080, 147000097, 118643, 118924},
-    {DraenorInn::Guests[2], 237469, DraenorInn::ClawSpawn, 255898, 118624, 118927}
+    {DraenorInn::Guests[2], 237469, 25990370, 255898, 118624, 118927},
+    {DraenorInn::Guests[3], 237465, 25990372, 146900174, 118620, 118931}
 };
 
 class Inn : public Garrison
@@ -165,6 +169,12 @@ void PrepareInstance(InstanceMap& map)
 {
     Require(sInstanceSaveMgr->AddInstanceSave(map.GetId(), map.GetInstanceId(), map.GetDifficultyID(), 0, "", 0, true, true),
         "The fixture could not create an isolated dungeon save");
+    if (map.GetId() == 1182)
+    {
+        map.CreateInstanceData(nullptr);
+        auto* instance = map.GetInstanceScript();
+        Require(instance && instance->SetBossState(DataBossAzzakael, DONE), "The Auchindoun phase checkpoint failed to load");
+    }
 }
 
 GameObject& BuildInn(InnPlayer& owner, Plot& plot, uint32 level, bool active = true)
@@ -234,7 +244,8 @@ void KillBoss(InnPlayer& player, Route const& route, Map& dungeon, bool withPet)
     ApplyDungeonPhase(player);
     std::list<Creature*> targets;
     player.GetCreatureListWithEntryInGrid(targets, route.Guest.Boss, 15.0f);
-    Require(targets.size() == 1, "The placed boss did not publish in the actual dungeon mode");
+    std::string const missingBoss = "Boss " + std::to_string(route.Guest.Boss) + " did not publish in the actual dungeon mode and player phase";
+    Require(targets.size() == 1, missingBoss.c_str());
     Creature& boss = *targets.front();
     Require(boss.IsAlive() && player.InSamePhase(&boss), "The placed dungeon boss is dead or outside the player's native phase");
     if (withPet)
@@ -262,10 +273,10 @@ GameObject& MoveToQuestObject(InnPlayer& player, Route const& route, Map& dungeo
     Require(sources.size() == 1 && sources.front()->IsPersonal(), "The real chest did not publish with personal loot");
     GameObject& source = *sources.front();
     Require(player.InSamePhase(&source), "The original quest container is outside the player's native phase");
-    if (route.Guest.Entry == DraenorInn::Maximillian)
+    if (route.Guest.Entry == DraenorInn::Maximillian || route.Guest.Entry == DraenorInn::Leonid)
     {
         float const floor = dungeon.GetHeight(source.GetPositionX(), source.GetPositionY(), source.GetPositionZ() + 1.f, true, 4.f);
-        Require(std::abs(floor - source.GetPositionZ()) < 1.f, "The historical claw placement is off the stadium floor");
+        Require(std::abs(floor - source.GetPositionZ()) < 1.f, "The quest container is off the dungeon floor");
     }
     return source;
 }
@@ -420,7 +431,7 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
             if (!mythic)
                 Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE,
                     "Looting the native object completed the quest before the boss");
-            if (!daily && !mythic && (index == 0 || route.Guest.Entry == DraenorInn::Maximillian))
+            if (!daily && !mythic && (index == 0 || route.Guest.Entry == DraenorInn::Maximillian || route.Guest.Entry == DraenorInn::Leonid))
             {
                 WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
                 abandon.Entry = owner.FindQuestSlot(quest);
@@ -543,19 +554,20 @@ void PrepareInputs()
     sQuestDataStore->LoadQuests();
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_garrison_general();
+    AddSC_instance_auchindoun();
     sScriptMgr->SwapScriptContext(true);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37162,37164,37167,37237,37239,37242,42517)) OR "
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37154,37162,37164,37167,37233,37237,37239,37242,42517)) OR "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=6932 AND SourceEntry=1)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6932");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255898,256377,147000097)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105382,25700080,25990370)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37162,37164,37167,37237,37239,37242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37162,37164,37167,37237,37239,37242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56761,56763,56766)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(77120,76407,80005)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(77120,76407,80005)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255898,256377,146900174,147000097)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105382,25700080,25990370,25990372)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37154,37162,37164,37167,37233,37237,37239,37242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37154,37162,37164,37167,37233,37237,37239,37242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56757,56761,56763,56766)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(77120,76407,77734,80005)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(77120,76407,77734,80005)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     auto const isolated = CharacterDatabase.Query("SELECT DATABASE()");
     Require(isolated && isolated->Fetch()[0].GetString() == "fixture_char", "Expected the isolated character database");
@@ -563,6 +575,11 @@ void PrepareInputs()
     CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    sAchievementMgr->LoadAchievementReferenceList();
+    sAchievementMgr->LoadCriteriaList();
+    sAchievementMgr->LoadAchievementCriteriaData();
+    sAchievementMgr->LoadRewards();
+    sAchievementMgr->LoadCompletedAchievements();
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
@@ -574,7 +591,7 @@ void PrepareInputs()
     sGarrisonMgr.Initialize();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 400000);
-    std::unordered_map<uint32, std::vector<uint32>> maps{{1153,{}},{1159,{}},{1330,{}},{1331,{}},{1176,{}},{1208,{}},{1358,{}}};
+    std::unordered_map<uint32, std::vector<uint32>> maps{{1153,{}},{1159,{}},{1330,{}},{1331,{}},{1176,{}},{1182,{}},{1208,{}},{1358,{}}};
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
 }
@@ -597,6 +614,7 @@ int main(int argc, char** argv)
             CheckRoutes(RACE_ORC, 1153, true);
             CheckSharedDungeon(1);
             CheckSharedDungeon(2);
+            CheckSharedDungeon(3);
         }
     }
     catch (std::exception const& error)

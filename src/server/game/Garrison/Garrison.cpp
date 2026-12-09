@@ -1069,17 +1069,14 @@ void Garrison::RefreshGemBoutique()
 
 DraenorInn::Guest const* DraenorInn::ForChest(GameObject const& chest)
 {
-    if (chest.GetGoType() != GAMEOBJECT_TYPE_CHEST)
+    if (chest.GetGoType() != GAMEOBJECT_TYPE_CHEST || !chest.GetDBTableGUIDLow())
         return nullptr;
 
     auto const spawn = chest.GetDBTableGUIDLow();
-    if (chest.GetMapId() == Guests[0].Dungeon && chest.GetEntry() == Guests[0].LootObject && spawn == 105382)
-        return &Guests[0];
-    if (chest.GetMapId() == Guests[1].Dungeon && chest.GetEntry() == Guests[1].LootObject &&
-        (spawn == 25700079 || spawn == 25700080))
-        return &Guests[1];
-    if (chest.GetMapId() == Guests[2].Dungeon && chest.GetEntry() == Guests[2].LootObject && spawn == ClawSpawn)
-        return &Guests[2];
+    for (Guest const& guest : Guests)
+        if (chest.GetMapId() == guest.Dungeon && chest.GetEntry() == guest.LootObject &&
+            (spawn == guest.LootSpawns[0] || spawn == guest.LootSpawns[1]))
+            return &guest;
     return nullptr;
 }
 
