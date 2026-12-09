@@ -38,6 +38,7 @@
 #include "GameTime.h"
 #include "Garrison.h"
 #include "QuestLootChest.h"
+#include "InvisibleRamparts.h"
 #include "TanaanEyeOfKilrogg.h"
 #include "WorldbreakerTurret.h"
 #include "GridNotifiersImpl.h"
@@ -2173,6 +2174,9 @@ bool Siegebreaker::CanSabotage(GameObject const& engine, Player const& player)
 
 bool GameObject::ActivateToQuest(Player* target) const
 {
+    if (InvisibleRamparts::IsCrystal(GetMapId(), GetEntry(), GetDBTableGUIDLow()))
+        return InvisibleRamparts::CanCarryCrystal(*target);
+
     if (BrokenPrecipice::IsRescueGlider(GetMapId(), GetEntry(), GetDBTableGUIDLow()))
         return target->GetQuestStatus(BrokenPrecipice::Rescue) == QUEST_STATUS_INCOMPLETE &&
             !target->GetQuestObjectiveData(BrokenPrecipice::Rescue, BrokenPrecipice::HangingGreblin);
@@ -2416,6 +2420,15 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    bool const rampartsCrystal = InvisibleRamparts::IsCrystal(GetMapId(), GetEntry(), GetDBTableGUIDLow());
+    if (rampartsCrystal)
+    {
+        Player* player = user->ToPlayer();
+        if (!player || !InvisibleRamparts::CanCarryCrystal(*player) || !isSpawned() || getLootState() != GO_READY ||
+            !IsWithinDistInMap(player, GetInteractionDistance()) || !IsWithinLOSInMap(player))
+            return;
+    }
+
     if (GetEntry() == NazgrimFirstborn::Gate && GetMapId() == NazgrimFirstborn::MapId &&
         GetSpellId() == NazgrimFirstborn::GateSpell && HasQuestObjectScope())
     {
@@ -3444,6 +3457,9 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
         spellCaster->CastSpell(user, spellInfo, triggered);
     else
         CastSpell(user, spellId);
+
+    if (rampartsCrystal && user->HasAura(InvisibleRamparts::Charged))
+        user->ToPlayer()->UpdateForQuestWorldObjects();
 }
 
 SpellCastResult GameObject::CastSpell(Unit* target, uint32 spellId)
@@ -4053,12 +4069,14 @@ void GameObject::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* t
     bool campObject = IsAridenCampObject(this);
     bool const invasionBanner = MardumInvasionBanner::IsBanner(*this);
     bool const sagaGrave = TruthguardSaga::IsGrave(GetMapId(), GetEntry(), GetDBTableGUIDLow());
-    bool const personalFlags = campObject || IsQuestLootChest(*this) || invasionBanner || sagaGrave;
+    bool const rampartsCrystal = InvisibleRamparts::IsCrystal(GetMapId(), GetEntry(), GetDBTableGUIDLow());
+    bool const personalFlags = campObject || IsQuestLootChest(*this) || invasionBanner || sagaGrave || rampartsCrystal;
     bool const bannerUsed = invasionBanner && (target->GetQuestRewardStatus(MardumInvasionBanner::Quest) ||
         target->GetQuestObjectiveData(MardumInvasionBanner::Quest, GetEntry()) > 0);
     bool const unavailable = (campObject && !CanUseAridenCampObject(this, target)) ||
         QuestLootChest::IsUnavailable(*this, target) || bannerUsed ||
-        (sagaGrave && TruthguardSaga::IsGraveUseBlocked(*target, GetEntry()));
+        (sagaGrave && TruthguardSaga::IsGraveUseBlocked(*target, GetEntry())) ||
+        (rampartsCrystal && !InvisibleRamparts::CanCarryCrystal(*target));
     bool forcedFlags = personalFlags || (GetGoType() == GAMEOBJECT_TYPE_CHEST && GetGOInfo()->chest.usegrouplootrules && HasLootRecipient());
     bool targetIsGM = target->isGameMaster();
 
@@ -4102,6 +4120,10 @@ void GameObject::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* t
                     case GAMEOBJECT_TYPE_SPELL_FOCUS:
                         if (ActivateToQuest(target))
                             dynFlags |= GO_DYNFLAG_LO_SPARKLE;
+                        break;
+                    case GAMEOBJECT_TYPE_SPELLCASTER:
+                        if (rampartsCrystal && ActivateToQuest(target))
+                            dynFlags |= GO_DYNFLAG_LO_ACTIVATE | GO_DYNFLAG_LO_SPARKLE;
                         break;
                     case GAMEOBJECT_TYPE_GATHERING_NODE:
                         // Serpentbloom, Blood Nettle and Budding Flowers use quest-only gathering loot.

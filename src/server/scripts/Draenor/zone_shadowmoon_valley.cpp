@@ -9,6 +9,7 @@
 #include "GarrisonBurningBlade.h"
 #include "GossipDef.h"
 #include "Group.h"
+#include "InvisibleRamparts.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -1632,6 +1633,89 @@ void AddSC_circle_the_wagon()
     RegisterCreatureAI(npc_circle_the_wagon_controller);
 }
 
+namespace
+{
+class npc_invisible_ramparts_pylon : public SmartAI
+{
+public:
+    explicit npc_invisible_ramparts_pylon(Creature* npc) : SmartAI(npc) { }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        SmartAI::MoveInLineOfSight(who);
+
+        using namespace InvisibleRamparts;
+        Player* player = who ? who->ToPlayer() : nullptr;
+        TempSummon const* actor = me->ToTempSummon();
+        Pylon const* pylon = FindPylon(me->GetEntry());
+        if (!player || !actor || !pylon || !HasActiveQuest(*player) || !IsPylon(*actor, *player, *pylon) ||
+            !player->HasAura(Charged) || player->GetQuestObjectiveData(QuestId, pylon->Entry) ||
+            !me->IsWithinDistInMap(player, 5.0f) || !me->IsWithinLOSInMap(player))
+            return;
+
+        player->KilledMonsterCredit(pylon->Entry, ObjectGuid::Empty);
+        if (!player->GetQuestObjectiveData(QuestId, pylon->Entry))
+            return;
+
+        player->RemoveAurasDueToSpell(Charged);
+        player->UpdateForQuestWorldObjects();
+        SmartScriptHolder invocation{};
+        SetScript9(invocation, pylon->VisualActionList, player);
+    }
+};
+
+class player_invisible_ramparts : public PlayerScript
+{
+public:
+    player_invisible_ramparts() : PlayerScript("player_invisible_ramparts") { }
+
+    void OnUpdate(Player* player, uint32 diff) override
+    {
+        using namespace InvisibleRamparts;
+        if (player->HasAura(Charged) && !HasActiveQuest(*player))
+        {
+            player->RemoveAurasDueToSpell(Charged);
+            player->UpdateForQuestWorldObjects();
+        }
+
+        if (!HasActiveQuest(*player) || player->GetExactDist(FieldCenter) > 115.0f || player->isInFlight() || player->GetVehicle())
+            return;
+
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            uint32& elapsed = _retry[player->GetGUID()];
+            elapsed += diff;
+            if (elapsed < 1000)
+                return;
+            elapsed = 0;
+        }
+
+        for (Pylon const& pylon : Pylons)
+            if (NeedsPylon(*player, pylon))
+                player->CastSpell(player, pylon.SummonSpell, true);
+    }
+
+    void OnMapChanged(Player* player) override { Forget(player); }
+    void OnLogout(Player* player) override { Forget(player); }
+
+private:
+    void Forget(Player* player)
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        _retry.erase(player->GetGUID());
+    }
+
+    std::mutex _mutex;
+    std::unordered_map<ObjectGuid, uint32> _retry;
+};
+}
+
+void AddSC_invisible_ramparts()
+{
+    RegisterCreatureAI(npc_invisible_ramparts_pylon);
+    new player_invisible_ramparts();
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -1652,4 +1736,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_garrison_stolen_heart();
     AddSC_embaari_yrel();
     AddSC_circle_the_wagon();
+    AddSC_invisible_ramparts();
 }

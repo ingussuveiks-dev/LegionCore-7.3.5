@@ -65,6 +65,7 @@
 #include "UmbralHallsYrel.h"
 #include "EmbaariYrel.h"
 #include "CircleTheWagon.h"
+#include "InvisibleRamparts.h"
 #include "TanaanKhadgarEscort.h"
 #include "TanaanTankEscort.h"
 #include "TanaanAriokEscort.h"
@@ -4610,6 +4611,20 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         viewerGuid = caravanOwner->GetGUID();
     }
 
+    Player* rampartsOwner = nullptr;
+    if (spellId == 161725 || spellId == 161726 || spellId == 161728)
+    {
+        using namespace InvisibleRamparts;
+        auto const* pylon = FindPylon(entry);
+        rampartsOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!pylon || spellId != pylon->SummonSpell || !properties || properties->ID != Properties ||
+            !rampartsOwner || rampartsOwner->GetMap() != this || !HasActiveQuest(*rampartsOwner) ||
+            rampartsOwner->GetExactDist(FieldCenter) > 115.0f || pos.GetExactDist(FieldCenter) > 60.0f ||
+            !NeedsPylon(*rampartsOwner, *pylon))
+            return nullptr;
+        viewerGuid = rampartsOwner->GetGUID();
+    }
+
     Player* ranchOwner = nullptr;
     uint32 ranchQuest = 0;
     if (GetId() == SunsongRanch::MapId && !viewerGuid.IsEmpty() && properties && properties->ID == SunsongRanch::SummonProperties)
@@ -5548,6 +5563,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         embaariYrelOwner->BindQuestObject(EmbaariYrel::QuestId, summon, false);
     if (caravanOwner)
         caravanOwner->BindQuestObject(CircleTheWagon::QuestId, summon, true);
+    if (rampartsOwner)
+        rampartsOwner->BindQuestObject(InvisibleRamparts::QuestId, summon, true);
     if (khadgarOwner)
         khadgarOwner->BindQuestObject(TanaanKhadgarEscort::QuestId, summon, false);
     if (tankEscortOwner)
