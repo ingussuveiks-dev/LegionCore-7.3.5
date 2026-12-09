@@ -1,5 +1,6 @@
 #include "BrokenPrecipice.h"
 #include "DynamicTree.h"
+#include "GossipDef.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "MotionMaster.h"
@@ -7,6 +8,9 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SmartAI.h"
+#include "SmartScript.h"
+#include <array>
 
 namespace
 {
@@ -197,6 +201,77 @@ public:
         return true;
     }
 };
+
+struct npc_wod_ring_of_trials_guzrug : SmartAI
+{
+    explicit npc_wod_ring_of_trials_guzrug(Creature* creature) : SmartAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        if (me->GetDBTableGUIDLow() != 318430 || me->GetMapId() != MapId || menu != 16416 || option >= Opponents.size())
+        {
+            SmartAI::sGossipSelect(player, menu, option);
+            return;
+        }
+
+        player->PlayerTalkClass->SendCloseGossip();
+        if (_expectedOpponent || player->GetQuestStatus(34662 + option) != QUEST_STATUS_INCOMPLETE ||
+            !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            !player->InSamePhase(me) || !player->IsWithinDistInMap(me, INTERACTION_DISTANCE) || !player->IsWithinLOSInMap(me))
+            return;
+
+        _expectedOpponent = Opponents[option];
+        _summonTimeout = 5000;
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        SmartAI::sGossipSelect(player, menu, option);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        SmartAI::JustSummoned(summon);
+        if (_summonTimeout && summon->GetEntry() == _expectedOpponent)
+        {
+            _opponent = summon->GetGUID();
+            _summonTimeout = 0;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SmartAI::UpdateAI(diff);
+        if (!_expectedOpponent)
+            return;
+
+        if (_summonTimeout)
+        {
+            if (diff < _summonTimeout)
+            {
+                _summonTimeout -= diff;
+                return;
+            }
+            SmartScriptHolder emptyList;
+            GetScript()->SetScript9(emptyList, 0);
+        }
+        else if (Creature* opponent = me->GetMap()->GetCreature(_opponent); opponent && opponent->IsAlive() && !opponent->IsDespawn())
+            return;
+
+        _expectedOpponent = 0;
+        _summonTimeout = 0;
+        _opponent.Clear();
+        me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+    }
+
+private:
+    static constexpr std::array<uint32, 5> Opponents{76702, 82670, 86146, 79690, 79490};
+    uint32 _expectedOpponent = 0;
+    uint32 _summonTimeout = 0;
+    ObjectGuid _opponent;
+};
+}
+
+void AddSC_wod_nagrand_ring_of_trials()
+{
+    RegisterCreatureAI(npc_wod_ring_of_trials_guzrug);
 }
 
 void AddSC_wod_nagrand()
@@ -206,4 +281,5 @@ void AddSC_wod_nagrand()
     RegisterGameObjectAI(go_wod_greblin_glider);
     RegisterCreatureAI(npc_wod_brokyo);
     new npc_wod_brokyo_possession();
+    AddSC_wod_nagrand_ring_of_trials();
 }
