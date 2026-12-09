@@ -214,4 +214,6 @@ void CheckOlin()
 }
 }
 
+#ifndef FROSTWALL_OLIN_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckOlin, false); }
+#endif
