@@ -1898,6 +1898,79 @@ void AddSC_elodor_defense_witness()
     new player_elodor_defense_witness();
 }
 
+namespace
+{
+constexpr uint32 FunWithFungus = 34784;
+constexpr uint32 UmbrafenSpore = 82328;
+constexpr uint32 VolatileSporeCredit = 91062;
+constexpr uint32 Shimmershroom = 165892;
+
+bool CanGatherUmbrafenSpore(Player const* player, Creature const* spore)
+{
+    return player && spore && player->IsInWorld() && player->IsAlive() && spore->IsInWorld() && spore->IsAlive() &&
+        spore->GetEntry() == UmbrafenSpore && spore->GetMapId() == DraenorMap && spore->GetAreaId() == 7225 &&
+        spore->GetDBTableGUIDLow() && !spore->IsDespawn() && spore->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) &&
+        player->GetQuestStatus(FunWithFungus) == QUEST_STATUS_INCOMPLETE && player->HasAura(Shimmershroom) &&
+        player->IsWithinDistInMap(spore, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(spore);
+}
+
+class spell_umbrafen_gather_spore : public SpellScript
+{
+    PrepareSpellScript(spell_umbrafen_gather_spore);
+
+    bool Validate(SpellInfo const* info) override
+    {
+        auto const* effect = info->GetEffect(EFFECT_0);
+        return ValidateSpellInfo({Shimmershroom}) && effect && effect->Effect == SPELL_EFFECT_KILL_CREDIT2 &&
+            effect->MiscValue == VolatileSporeCredit && effect->TargetA.GetTarget() == TARGET_UNIT_CASTER_AREA_PARTY;
+    }
+
+    Creature* GetSpore()
+    {
+        if (Unit* target = GetOriginalTarget())
+            return target->ToCreature();
+        return nullptr;
+    }
+
+    SpellCastResult CheckSpore()
+    {
+        return CanGatherUmbrafenSpore(GetCaster()->ToPlayer(), GetSpore()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void SelectCollector(std::list<WorldObject*>& targets)
+    {
+        // The native credit effect already propagates to eligible party members.
+        targets.remove_if([this](WorldObject const* target) { return target != GetCaster(); });
+    }
+
+    void GrantCredit(SpellEffIndex effect)
+    {
+        PreventHitDefaultEffect(effect);
+        Player* player = GetCaster()->ToPlayer();
+        Creature* spore = GetSpore();
+        if (GetHitUnit() != player || !CanGatherUmbrafenSpore(player, spore))
+            return;
+
+        int32 const previous = player->GetQuestObjectiveData(FunWithFungus, VolatileSporeCredit);
+        player->RewardPlayerAndGroupAtEvent(VolatileSporeCredit, player);
+        if (player->GetQuestObjectiveData(FunWithFungus, VolatileSporeCredit) > previous)
+            spore->DespawnOrUnsummon();
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_umbrafen_gather_spore::CheckSpore);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_umbrafen_gather_spore::SelectCollector, EFFECT_0, TARGET_UNIT_CASTER_AREA_PARTY);
+        OnEffectHitTarget += SpellEffectFn(spell_umbrafen_gather_spore::GrantCredit, EFFECT_0, SPELL_EFFECT_KILL_CREDIT2);
+    }
+};
+}
+
+void AddSC_umbrafen_gather_spore()
+{
+    RegisterSpellScript(spell_umbrafen_gather_spore);
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -1920,4 +1993,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_circle_the_wagon();
     AddSC_invisible_ramparts();
     AddSC_elodor_defense_witness();
+    AddSC_umbrafen_gather_spore();
 }
