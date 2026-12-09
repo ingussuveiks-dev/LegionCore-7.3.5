@@ -627,11 +627,39 @@ private:
     ObjectGuid _owner;
     std::shared_ptr<QuestCancellationReceipt const> _attempt;
 };
+
+struct npc_brothers_trail_travard : SmartAI
+{
+    explicit npc_brothers_trail_travard(Creature* creature) : SmartAI(creature) { }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        SmartAI::MoveInLineOfSight(who);
+
+        constexpr uint32 QuestId = 42377;
+        constexpr uint32 SparkClaimed = 107378;
+        constexpr uint32 ReturnedToDalaran = 108801;
+        constexpr uint32 KrasusLandingTravard = 366102;
+
+        Player* player = who ? who->ToPlayer() : nullptr;
+        if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->isInFlight() ||
+            me->GetMapId() != 1220 || me->GetDBTableGUIDLow() != KrasusLandingTravard ||
+            player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE ||
+            !player->GetQuestObjectiveData(QuestId, SparkClaimed) ||
+            player->GetQuestObjectiveData(QuestId, ReturnedToDalaran) ||
+            !me->IsWithinDistInMap(player, 20.0f) ||
+            !player->canSeeOrDetect(me) || !me->IsWithinLOSInMap(player))
+            return;
+
+        player->KilledMonsterCredit(ReturnedToDalaran);
+    }
+};
 }
 
 void AddSC_dragonblight()
 {
     RegisterCreatureAI(npc_brothers_trail_jotun);
+    RegisterCreatureAI(npc_brothers_trail_travard);
     RegisterCreatureAI(npc_dragonblight_thelzan);
     RegisterCreatureAI(npc_dragonblight_yorik);
     new npc_alexstrasza_wr_gate;
