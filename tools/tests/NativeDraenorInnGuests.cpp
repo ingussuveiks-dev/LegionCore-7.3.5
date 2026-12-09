@@ -96,6 +96,8 @@ template struct FixtureAccess<InnGroupGuidTag, &Group::m_guid>;
 namespace
 {
 constexpr uint32 Opening = 3365;
+constexpr ObjectGuid::LowType BloodmaulSlaver = 256384, BloodmaulEnforcer = 256418;
+constexpr ObjectGuid::LowType SecondBloodmaulSlaver = 146788846;
 
 struct Route
 {
@@ -131,7 +133,8 @@ Route const Routes[] = {
     {DraenorInn::Guests[19], 237470, 105377, 256377, 118625, 119003},
     {DraenorInn::Guests[20], 237472, 106386, 261083, 118627, 118935},
     {DraenorInn::Guests[21], 237473, 106383, 261083, 118628, 118930},
-    {DraenorInn::Guests[22], 237475, 25700081, 147000088, 118644, 118937}
+    {DraenorInn::Guests[22], 237475, 25700081, 147000088, 118644, 118937},
+    {DraenorInn::Guests[23], 0, 0, 146789504, 118534, 119083}
 };
 
 class Inn : public Garrison
@@ -450,8 +453,65 @@ GameObject& MoveToQuestObject(InnPlayer& player, Route const& route, Map& dungeo
     return source;
 }
 
+void LootOgreHead(InnPlayer& player, Route const& route, Map& dungeon, ObjectGuid::LowType spawn, bool expected)
+{
+    auto const* placement = sObjectMgr->GetCreatureData(spawn);
+    Require(placement && placement->mapid == dungeon.GetId(), "The real Giant Ogre Head source has no placement");
+    player.MoveTo(dungeon, {placement->posX, placement->posY, placement->posZ, placement->orientation});
+    std::list<Creature*> targets;
+    player.GetCreatureListWithEntryInGrid(targets, placement->id, 12.0f);
+    auto const found = std::find_if(targets.begin(), targets.end(), [spawn](Creature const* actor)
+    {
+        return actor->GetDBTableGUIDLow() == spawn;
+    });
+    std::string const missing = "Bloodmaul spawn " + std::to_string(spawn) + " did not publish in difficulty " +
+        std::to_string(dungeon.GetDifficultyID());
+    Require(found != targets.end(), missing.c_str());
+    Creature* ogre = *found;
+    Require(ogre->IsAlive() && player.CanContact() && !dungeon.GetPlayers().isEmpty(),
+        "Expected a living ogre and a player admitted to native map loot");
+    uint32 const before = player.GetItemCount(route.Item);
+    player.DealDamage(ogre, ogre->GetHealth());
+    Require(!ogre->IsAlive() && ogre->GetLootRecipient() == &player, "The native ogre kill did not establish its loot recipient");
+    WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+    open.Unit = ogre->GetGUID();
+    player.GetSession()->HandleLootUnit(open);
+    std::size_t visibleItems = 0;
+    for (Loot* loot : {&ogre->loot, player.GetPersonalLoot(ogre->GetGUID())})
+    {
+        if (!loot || !loot->isOpen)
+            continue;
+        WorldPackets::Loot::LootResponse response;
+        loot->BuildLootResponse(response, &player, loot->personal ? ALL_PERMISSION : OWNER_PERMISSION);
+        visibleItems += response.Items.size();
+        for (auto const& item : response.Items)
+            if (item.Loot.ItemID == route.Item)
+            {
+                WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+                take.Loot.push_back({loot->GetGUID(), item.LootListID});
+                player.GetSession()->HandleAutostoreLootItemOpcode(take);
+                player.GetSession()->HandleAutostoreLootItemOpcode(take);
+            }
+    }
+    WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+    release.Unit = ogre->GetGUID();
+    player.GetSession()->HandleLootRelease(release);
+    std::string const mismatch = "Giant Ogre Head loot mismatch for spawn " + std::to_string(spawn) + " in difficulty " +
+        std::to_string(dungeon.GetDifficultyID()) + " expected " + std::to_string(expected) + " received " +
+        std::to_string(int(player.GetItemCount(route.Item)) - int(before)) + " across " + std::to_string(visibleItems) +
+        " visible items, quest states " + std::to_string(player.GetQuestStatus(route.Guest.IntroQuest)) + "/" +
+        std::to_string(player.GetQuestStatus(route.Guest.DailyQuest));
+    Require(player.GetItemCount(route.Item) == before + expected, mismatch.c_str());
+}
+
 void LootQuestObject(InnPlayer& player, Route const& route, Map& dungeon)
 {
+    if (!route.LootObject)
+    {
+        LootOgreHead(player, route, dungeon,
+            dungeon.GetDifficultyID() == DIFFICULTY_MYTHIC_DUNGEON ? BloodmaulEnforcer : BloodmaulSlaver, true);
+        return;
+    }
     GameObject& source = MoveToQuestObject(player, route, dungeon);
     Require(player.CastSpell(&source, Opening, false) == SPELL_CAST_OK, "The native opening spell did not start");
     for (unsigned tick = 0; tick < 40 && player.GetLootGUID() != source.GetGUID(); ++tick)
@@ -574,11 +634,17 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
                     excludedDifficulty, &excludedParent);
                 PrepareInstance(excluded);
                 DungeonVisit visit{owner, estate, anchor, excluded};
-                auto const* placement = sObjectMgr->GetGOData(route.LootSpawn);
-                owner.MoveTo(excluded, {placement->posX, placement->posY, placement->posZ, placement->orientation});
-                std::list<GameObject*> forbidden;
-                owner.GetGameObjectListWithEntryInGrid(forbidden, route.LootObject, 12.0f);
-                Require(forbidden.empty(), "The inn quest chest appeared in the excluded difficulty");
+                if (route.LootObject)
+                {
+                    auto const* placement = sObjectMgr->GetGOData(route.LootSpawn);
+                    Require(placement, "The inn quest chest has no placement");
+                    owner.MoveTo(excluded, {placement->posX, placement->posY, placement->posZ, placement->orientation});
+                    std::list<GameObject*> forbidden;
+                    owner.GetGameObjectListWithEntryInGrid(forbidden, route.LootObject, 12.0f);
+                    Require(forbidden.empty(), "The inn quest chest appeared in the excluded difficulty");
+                }
+                else
+                    LootOgreHead(owner, route, excluded, BloodmaulEnforcer, false);
                 Require(!DraenorInn::IsDungeonDifficultyAllowed(owner, route.Guest), "An excluded difficulty was allowed for the inn quest");
                 if (excludedDifficulty != DIFFICULTY_MYTHIC_DUNGEON || (admitsNormal && route.Guest.IntroQuest))
                     KillBoss(owner, route, excluded, false);
@@ -594,7 +660,7 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
             InstanceMap dungeon(route.Guest.Dungeon, 300, 9905100 + 2 * (std::size(Routes) * mythic + index) + daily, difficulty, &parent);
             PrepareInstance(dungeon);
             DungeonVisit visit{owner, estate, anchor, dungeon};
-            if (!daily || admitsNormal)
+            if (route.LootObject && (!daily || admitsNormal))
             {
                 DungeonVisit otherVisit{outsider, estate, anchor, dungeon};
                 GameObject& chest = MoveToQuestObject(outsider, route, dungeon);
@@ -603,6 +669,11 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
                     outsider.Unit::Update(100);
                 Require(!outsider.GetLootGUID() && !outsider.HasItemCount(route.Item, 1, false),
                     "A character without the inn quest could loot its dungeon container");
+            }
+            if (!route.LootObject && difficulty == DIFFICULTY_HEROIC)
+            {
+                DungeonVisit otherVisit{outsider, estate, anchor, dungeon};
+                LootOgreHead(outsider, route, dungeon, BloodmaulEnforcer, false);
             }
             if (mythic)
             {
@@ -629,7 +700,10 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
                 owner.SetPhaseId({}, false);
                 Accept(owner, *giver, quest);
                 Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The visitor refused a legitimate reacceptance");
-                LootQuestObject(owner, route, dungeon);
+                if (route.LootObject)
+                    LootQuestObject(owner, route, dungeon);
+                else
+                    LootOgreHead(owner, route, dungeon, SecondBloodmaulSlaver, true);
             }
             if (!mythic)
                 KillBoss(owner, route, dungeon, daily && route.Guest.Entry != DraenorInn::Budd && route.Guest.Entry != DraenorInn::Taoshi);
@@ -699,7 +773,10 @@ void CheckSharedDungeon(std::size_t visitor)
     DungeonVisit leaderVisit{leader, leaderEstate, anchor, dungeon};
     DungeonVisit memberVisit{member, memberEstate, anchor, dungeon};
     LootQuestObject(leader, route, dungeon);
-    LootQuestObject(member, route, dungeon);
+    if (route.LootObject)
+        LootQuestObject(member, route, dungeon);
+    else
+        LootOgreHead(member, route, dungeon, BloodmaulEnforcer, true);
     Require(leader.HasItemCount(route.Item, 1) && member.HasItemCount(route.Item, 1),
         "The first eligible member consumed the second member's real loot");
 
@@ -734,8 +811,8 @@ void CheckSharedDungeon(std::size_t visitor)
     sGroupMgr->RemoveGroup(&group);
     Require(leader.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE &&
         member.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE, "The native group death did not progress both eligible players");
-    std::cout << "PASS quest " << quest
-        << ": two independent inns, two personal items from one container and pet kill credit to both eligible party members\n";
+    std::cout << "PASS quest " << quest << ": two independent inns, two personal items from "
+        << (route.LootObject ? "one container" : "two ogres") << " and pet kill credit to both eligible party members\n";
 }
 
 void PrepareInputs()
@@ -759,15 +836,16 @@ void PrepareInputs()
     sScriptMgr->SwapScriptContext(true);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37148,37149,37150,37151,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37209,37227,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245,42517)) OR "
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37148,37149,37150,37151,37152,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37209,37227,37228,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245,42517)) OR "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=6932 AND SourceEntry=1)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6932");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255508,255573,255598,255898,256377,256536,256816,261083,146788013,146789504,146900174,147000088,147000099,147000123,147000124)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255508,255573,255598,255898,256377,256384,256418,256536,256816,261083,146788846,146788013,146789504,146900174,147000088,147000099,147000123,147000124)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105177,105187,105196,105290,105335,105377,105379,105382,105411,105412,105691,105698,105699,106383,106386,106388,25680018,25700080,25700081,25700082,25700083,25700084,25800023,25990370,25990372)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37209,37227,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37209,37227,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37152,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37209,37227,37228,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37152,37153,37154,37155,37156,37157,37158,37159,37160,37161,37162,37163,37164,37165,37166,37167,37209,37227,37228,37229,37230,37231,37232,37233,37234,37235,37236,37237,37238,37239,37240,37241,37242,37243,37244,37245)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56753,56754,56755,56756,56757,56758,56759,56760,56761,56762,56763,56764,56765,56766,56767,56769,56770,56771,56772,56773,56774,56775,56776)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(74790,76266,77120,76407,77734,80005,82579,83612,83613,83616,83846)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(74790,75191,76266,77120,76407,77734,80005,82579,83612,83613,83616,83846,84978)");
+    WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Item=118534");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(74790,76266,77120,76407,77734,80005,83612,83846)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(76266,80005)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=80004");

@@ -43,7 +43,7 @@ inline constexpr uint32 Impsy = 88027;
 inline constexpr uint32 Mylune = 88025;
 inline constexpr uint32 Keeshan = 88026;
 
-inline constexpr std::array<Guest, 23> Guests{{
+inline constexpr std::array<Guest, 24> Guests{{
     {88003, 37164, 37239, 1176, 76407, 237471, 118626, {105382, 0}}, // Cowled Ranger
     {88006, 37167, 37242, 1208, 80005, 237474, 118643, {25700079, 25700080}}, // Lonika Stillblade
     {Maximillian, 37162, 37237, 1358, 77120, 237469, 118624, {25990370, 0}},
@@ -66,7 +66,8 @@ inline constexpr std::array<Guest, 23> Guests{{
     {88002, 37163, 37238, 1176, 76407, 237470, 118625, {105377, 0}, HeroicLoot | MythicLoot, 5.0f, -1.0f},
     {88004, 37165, 37240, 1279, 83846, 237472, 118627, {106386, 0}, HeroicLoot | MythicLoot, -1.0f, -1.5f},
     {88005, 37166, 37241, 1279, 83846, 237473, 118628, {106383, 0}, HeroicLoot | MythicLoot, -1.0f, -3.0f},
-    {88007, 37160, 37243, 1208, 80005, 237475, 118644, {25700081, 25700082}, HeroicLoot | MythicLoot, 5.0f, -3.0f}
+    {88007, 37160, 37243, 1208, 80005, 237475, 118644, {25700081, 25700082}, HeroicLoot | MythicLoot, 5.0f, -3.0f},
+    {87991, 37152, 37228, 1175, 74790, 0, 118534, {0, 0}, HeroicLoot | MythicLoot, -1.0f, 3.5f}
 }};
 
 inline Guest const* ForQuest(uint32 quest)
