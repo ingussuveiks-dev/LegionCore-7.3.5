@@ -15,6 +15,8 @@ namespace
 constexpr uint32 Introduction = 34810, Mineralogy = 34809, Help = 34811, Archaeology = 35632, Teamwork = 35663;
 constexpr uint32 Gabby = 80184, Gazmolf = 79201, Trixi = 82658, GoldOMatic = 230882;
 constexpr uint32 Soil = 230866, Core = 111874, Antiquity = 111891, Reliquary = 113272, Beacon = 113217;
+constexpr uint32 GorgeChest = 233036, VaultChest = 233053, ReliquaryLock = 1691;
+constexpr uint64 FirstReliquaryChest = 25990330, LastReliquaryChest = 25990344;
 constexpr uint32 VaultFocus = 232570, PlaceBeacon = 166074, BeaconCredit = 82500, RelicCredit = 82502;
 constexpr uint32 BeaconActor = 82455, RelicActor = 82434;
 constexpr uint64 GabbySpawn = 318329, GazmolfSpawn = 318748, TrixiSpawn = 318746;
@@ -39,9 +41,9 @@ void LoadStonecrag()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(318329,318748,318746) OR (map=1116 AND id IN(80144,79402,82619))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(34809,34810,34811,35632,35663)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(34809,34810,34811,35632,35663)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1116 AND id IN(230866,230882,232570)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1116 AND id IN(230866,230882,232570,233036,233053)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE quest=34809");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=230866");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(230866,233036,233053)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(80144,79402,82619)");
     WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Item IN(111874,113272)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry IN(34809,34810,34811,35632,35663)");
@@ -81,7 +83,7 @@ void LoadStonecrag()
     sQuestDataStore->LoadGameobjectInvolvedRelations();
     if (auto rows = WorldDatabase.Query("SELECT COUNT(*) FROM conditions"); rows && rows->Fetch()[0].GetUInt32())
         sConditionMgr->LoadConditions();
-    Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))() == 1, "The original Loose Soil loot did not load");
+    Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))() == 3, "Stonecrag soil or reliquary loot did not load");
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() >= 3, "The original ore and reliquary loot did not load");
 
     std::unordered_map<uint32, std::vector<uint32>> maps{{1116, {}}};
@@ -253,6 +255,36 @@ void LootStonecragEnemy(LootPlayer& player, uint32 entry, uint64 spawn, uint32 i
     TakeStonecragLoot(player, enemy->GetGUID(), enemy->loot, item);
 }
 
+GameObject& GetReliquaryChest(LootPlayer& player, uint64 spawn)
+{
+    uint32 const entry = spawn < FirstReliquaryChest + 9 ? GorgeChest : VaultChest;
+    auto& chest = GetStonecragObject(player, entry, spawn);
+    Require(chest.GetGoType() == GAMEOBJECT_TYPE_CHEST && chest.GetGOInfo()->GetLockId() == ReliquaryLock &&
+        chest.GetZoneId() == 6755 && (chest.GetAreaId() == 7094 || chest.GetAreaId() == 7267),
+        "A restored reliquary did not publish as a locked Stonecrag Gorge or Vault chest");
+    return chest;
+}
+
+void LootReliquaryChests(LootPlayer& player)
+{
+    // Visit every published chest. Collect from ten, including both templates.
+    for (uint64 spawn = FirstReliquaryChest; spawn <= LastReliquaryChest; ++spawn)
+    {
+        auto& chest = GetReliquaryChest(player, spawn);
+        if (spawn >= FirstReliquaryChest + 5 && spawn < FirstReliquaryChest + 9)
+            continue;
+        if (player.GetQuestStatus(Teamwork) == QUEST_STATUS_COMPLETE)
+            continue;
+        player.CastSpell(&chest, 3365, false);
+        Tick(player, 4000);
+        TakeStonecragLoot(player, chest.GetGUID(), chest.loot, Reliquary);
+        Require(player.GetQuestObjectiveData(Teamwork, Reliquary) == player.GetItemCount(Reliquary, false),
+            "The native chest loot did not update the Teamwork objective");
+    }
+    Require(player.GetQuestStatus(Teamwork) == QUEST_STATUS_COMPLETE, "Ten restored chests did not complete Teamwork");
+    std::cout << "PASS 15 placed Teamwork chests and both native lock and loot paths\n";
+}
+
 void CheckStonecrag()
 {
     LoadStonecrag();
@@ -267,6 +299,7 @@ void CheckStonecrag()
     auto& trixi = FindActor(player, Trixi, TrixiSpawn);
     bool const baseline = std::getenv("STONECRAG_ORIGINAL_DATA") != nullptr;
     bool const observeTrixi = std::getenv("STONECRAG_OBSERVE_TRIXI") != nullptr;
+    bool const chestRoute = std::getenv("STONECRAG_TEAMWORK_CHESTS") != nullptr;
     Accept(player, gazmolf, Mineralogy);
     Accept(player, trixi, Help);
     Accept(player, gazmolf, Archaeology);
@@ -343,9 +376,14 @@ void CheckStonecrag()
         "Gazmolf did not offer both later lessons and the original beacon");
     CheckBeacon(player, gazmolf);
 
-    kills = 0;
-    for (uint64 spawn : {318753u,318762u,318764u,318767u,318768u,318775u,318782u,318787u,318789u,318791u})
-        LootStonecragEnemy(player, 79402, spawn, Reliquary, ++kills % 2 == 0);
+    if (chestRoute)
+        LootReliquaryChests(player);
+    else
+    {
+        kills = 0;
+        for (uint64 spawn : {318753u,318762u,318764u,318767u,318768u,318775u,318782u,318787u,318789u,318791u})
+            LootStonecragEnemy(player, 79402, spawn, Reliquary, ++kills % 2 == 0);
+    }
     Move(player, SpawnPoint(GazmolfSpawn));
     Reward(player, gazmolf, Teamwork);
     Require(player.GetQuestRewardStatus(Teamwork) && !player.GetItemCount(Reliquary, false), "Gazmolf did not reward ten real reliquaries");
