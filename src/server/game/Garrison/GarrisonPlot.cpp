@@ -320,6 +320,11 @@ void Plot::RefreshInnGuests(Player& owner, uint32 dailyGuest)
             x = 2.0f;
             y = -3.75f;
         }
+        else if (guest.Entry == DraenorInn::Mylune)
+        {
+            x = 1.0f;
+            y = 1.7f;
+        }
         float z = 2.5f;
         building->CalculatePassengerPosition(x, y, z);
         z = building->m_model->getHeight(x, y, z, 3.0f, building->GetPhases(), false);
