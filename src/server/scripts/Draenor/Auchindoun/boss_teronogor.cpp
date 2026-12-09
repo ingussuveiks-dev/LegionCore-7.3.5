@@ -457,7 +457,20 @@ public:
             me->GetMotionMaster()->MoveTakeoff(MovementBossDeathSceneStage01, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 4.0f);
 
             me->SummonGameObject(GameobjectChestAucheni, 1891.84f, 2973.80f, 16.844f, 5.664811f, 0, 0, 0, 0, 0);
-            me->SummonCreature(CreatureSoulBinderTuulani01, 1911.65f, 2757.72f, 30.799f, 1.566535f, TEMPSUMMON_MANUAL_DESPAWN);
+
+            // Tuulani appears beside the reward chest on the final platform.
+            constexpr float x = 1895.0f;
+            constexpr float y = 2973.8f;
+            constexpr float platformHeight = 16.844f;
+            float const ground = me->GetHeight(x, y, platformHeight + 4.0f, true, 8.0f);
+            if (std::abs(ground - platformHeight) > 2.0f)
+            {
+                TC_LOG_ERROR("scripts", "Auchindoun finale: no platform floor for Soulbinder Tuulani");
+                return;
+            }
+
+            if (!me->SummonCreature(CreatureSoulBinderTuulani, x, y, ground, float(M_PI), TEMPSUMMON_MANUAL_DESPAWN))
+                TC_LOG_ERROR("scripts", "Auchindoun finale: failed to summon Soulbinder Tuulani");
         }
 
         void UpdateAI(uint32 diff) override

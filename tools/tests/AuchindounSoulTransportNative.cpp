@@ -8,6 +8,7 @@
 #include "MoveSpline.h"
 
 void AddSC_instance_auchindoun();
+void AddSC_auchindoun();
 void AddSC_boss_azzakel();
 void AddSC_boss_teronogor();
 
@@ -229,12 +230,29 @@ void CheckChain(Difficulty difficulty)
         checkpoint = save->GetData();
         if (std::getenv("AUCHINDOUN_CHECK_CREDIT"))
         {
-            Kill(player, LoadCreature(map, 146900174, DataBossTeronogor), difficulty == DIFFICULTY_MYTHIC_DUNGEON);
+            Creature& teronogor = LoadCreature(map, 146900174, DataBossTeronogor);
+            ObjectGuid const entranceTuulani = instance->GetGuidData(DataTuulani);
+            Require(instance->GetGuidData(DataTuulani02).IsEmpty(), "Tuulani appeared before Teron'gor's defeat");
+            Kill(player, teronogor, difficulty == DIFFICULTY_MYTHIC_DUNGEON);
             for (unsigned tick = 0; tick < 5; ++tick)
                 player.Unit::Update(50);
             Require(instance->GetBossState(DataBossTeronogor) == DONE && player.GetQuestStatus(questId) == QUEST_STATUS_COMPLETE &&
                 player.GetQuestObjectiveData(questId, BossTeronogor) == 1, "The real Teron'gor death failed to award the objective exactly once");
             std::cout << "PASS real Teron'gor death credited quest " << questId << " exactly once\n";
+
+            Creature* outro = map.GetCreature(instance->GetGuidData(DataTuulani02));
+            TempSummon* summon = outro ? outro->ToTempSummon() : nullptr;
+            Require(summon && outro->GetEntry() == CreatureSoulBinderTuulani && summon->GetSummonerGUID() == teronogor.GetGUID() &&
+                outro->HasReactState(REACT_PASSIVE) && instance->GetGuidData(DataTuulani) == entranceTuulani,
+                "The final Tuulani is missing or used the entrance actor's state");
+            std::list<GameObject*> chests;
+            outro->GetGameObjectListWithEntryInGrid(chests, GameobjectChestAucheni, 8.0f);
+            Require(chests.size() == 1, "The finale actor is missing the original nearby reward chest");
+            for (unsigned tick = 0; tick < 20; ++tick)
+                outro->Update(1000);
+            Require(outro->GetDistance(chests.front()) < 8.0f && instance->GetGuidData(DataTuulani02) == outro->GetGUID(),
+                "The finale actor tried to run the introduction");
+            std::cout << "PASS post-death Tuulani stands by the original chest without replacing the introduction\n";
         }
     }
 
@@ -260,6 +278,7 @@ void LoadFixture()
     CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_instance_auchindoun();
+    AddSC_auchindoun();
     AddSC_boss_azzakel();
     AddSC_boss_teronogor();
     sScriptMgr->SwapScriptContext(true);

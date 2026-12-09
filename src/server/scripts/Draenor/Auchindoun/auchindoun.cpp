@@ -9,6 +9,7 @@
 #include "ScriptedCreature.h"
 #include "auchindoun.hpp"
 #include "Object.h"
+#include "TemporarySummon.h"
 
 Position const g_PositionKaatharCrystalPosition = {1909.75f, 3188.70f, 66.786f, 5.401960f};
 
@@ -268,15 +269,27 @@ public:
         uint32 m_FirstDiff;
         EventMap events;
 
+        bool IsTeronogorOutro() const
+        {
+            TempSummon const* summon = me->ToTempSummon();
+            return summon && summon->GetSummonerGUID().GetEntry() == BossTeronogor;
+        }
+
         void Reset() override
         {
             events.Reset();
             m_First = false;
             me->setFaction(FriendlyFaction);
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
+            if (IsTeronogorOutro())
+            {
+                me->SetReactState(REACT_PASSIVE);
+                return;
+            }
+
             Talk(TUULANITALK1);
             me->SetSpeed(MOVE_RUN, 1.2f, true);
             me->SetSpeed(MOVE_WALK, 1.2f, true);
-            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
 
             AddDelayedEvent(4 * IN_MILLISECONDS, [this, aiLifetimeGuard = std::weak_ptr<uint8>(_delayedAILifetimeGuard)]() -> void
             {
@@ -285,13 +298,32 @@ public:
             });
         }
 
-        void UpdateAI(uint32 /*diff*/) override
+        void IsSummonedBy(Unit* summoner) override
         {
+            if (!summoner || summoner->IsAlive() || !IsTeronogorOutro() || !m_Instance ||
+                m_Instance->GetBossState(DataBossTeronogor) != DONE || _outroStarted)
+                return;
+
+            _outroStarted = true;
+            me->MonsterYell(81542, LANG_UNIVERSAL, ObjectGuid::Empty);
+            events.ScheduleEvent(81543, 4 * IN_MILLISECONDS);
+            events.ScheduleEvent(81544, 10 * IN_MILLISECONDS);
+            events.ScheduleEvent(81545, 17 * IN_MILLISECONDS);
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            if (!_outroStarted)
+                return;
+
+            events.Update(diff);
+            while (uint32 text = events.ExecuteEvent())
+                me->MonsterSay(int32(text), LANG_UNIVERSAL, ObjectGuid::Empty);
         }
 
         void MovementInform(uint32 /*moveType*/, uint32 id) override
         {
-            if (!m_Instance)
+            if (!m_Instance || IsTeronogorOutro())
                 return;
 
                 switch (id)
@@ -335,6 +367,7 @@ public:
                 }
             }
     private:
+        bool _outroStarted = false;
         // Unit-owned queues may outlive this AI object.
         std::shared_ptr<uint8> _delayedAILifetimeGuard = std::make_shared<uint8>(0);
     };

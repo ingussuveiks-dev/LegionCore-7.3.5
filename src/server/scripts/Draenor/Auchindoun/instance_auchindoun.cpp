@@ -324,9 +324,6 @@ public:
 
                 switch (creature->GetEntry())
                 {
-                    case CreatureSoulBinderTuulani01:
-                        m_Tuulani02Guid = creature->GetGUID();
-                        break;
                     case CreatureIruun:
                         m_IruunGuid = creature->GetGUID();
                         break;
@@ -360,7 +357,11 @@ public:
                         m_TeronogorGuid = creature->GetGUID();
                         break;
                     case CreatureSoulBinderTuulani:
-                        m_TuulaniGuid = creature->GetGUID();
+                        if (TempSummon const* summon = creature->ToTempSummon();
+                            summon && !m_TeronogorGuid.IsEmpty() && summon->GetSummonerGUID() == m_TeronogorGuid)
+                            m_Tuulani02Guid = creature->GetGUID();
+                        else
+                            m_TuulaniGuid = creature->GetGUID();
                         break;
                     case CreatureSoulBinderNyami:
                         m_NyamiGuid = creature->GetGUID();

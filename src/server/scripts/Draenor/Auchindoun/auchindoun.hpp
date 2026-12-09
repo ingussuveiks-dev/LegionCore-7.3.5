@@ -302,7 +302,6 @@ enum eAuchindounBosses
 
 enum eAuchindounCreatures
 {
-    CreatureSoulBinderTuulani01    = 322521,
     CreatureAuchenaiDefenderUnique = 76632,
     CreatureSoulBinderNyami        = 77810,
     CreatureSoulBinderTuulani      = 79248,
