@@ -121,7 +121,8 @@ Route const Routes[] = {
     {DraenorInn::Guests[9], 237481, 105290, 255898, 118650, 118922, 119036},
     {DraenorInn::Guests[10], 237482, 105379, 256377, 118651, 118936, 119036},
     {DraenorInn::Guests[11], 237483, 106388, 261083, 118652, 118921, 119036},
-    {DraenorInn::Guests[12], 237484, 25700083, 147000088, 118653, 118918, 119036}
+    {DraenorInn::Guests[12], 237484, 25700083, 147000088, 118653, 118918, 119036},
+    {DraenorInn::Guests[13], 237461, 105412, 146789504, 118616, 118929}
 };
 
 class Inn : public Garrison
@@ -373,7 +374,7 @@ void KillBoss(InnPlayer& player, Route const& route, Map& dungeon, bool withPet)
     }
     Creature& boss = *targets.front();
     Require(boss.IsAlive() && player.InSamePhase(&boss), "The placed dungeon boss is dead or outside the player's native phase");
-    if (route.Guest.Entry == DraenorInn::Budd)
+    if (dungeon.GetId() == 1195)
     {
         auto* instance = dungeon.ToInstanceMap()->GetInstanceScript();
         for (uint32 entry : {IronDocks::NPC_KORAMAR, IronDocks::NPC_ZOGGOSH})
@@ -385,7 +386,8 @@ void KillBoss(InnPlayer& player, Route const& route, Map& dungeon, bool withPet)
             Require(!crew.front()->IsAlive(), "The real Skulloc crew member did not die");
         }
         Require(instance->GetBossState(IronDocks::DATA_SKULLOC) != DONE &&
-            !player.GetQuestObjectiveData(route.Guest.DailyQuest, IronDocks::NPC_SKULLOC),
+            (!route.Guest.IntroQuest || !player.GetQuestObjectiveData(route.Guest.IntroQuest, IronDocks::NPC_SKULLOC)) &&
+            (!route.Guest.DailyQuest || !player.GetQuestObjectiveData(route.Guest.DailyQuest, IronDocks::NPC_SKULLOC)),
             "Defeating the crew alone completed Skulloc");
     }
     if (withPet)
@@ -400,13 +402,13 @@ void KillBoss(InnPlayer& player, Route const& route, Map& dungeon, bool withPet)
     for (unsigned tick = 0; tick < 5; ++tick)
         player.Unit::Update(50);
     Require(!boss.IsAlive(), "The real player or pet blow did not kill the boss");
-    if (route.Guest.Entry == DraenorInn::Budd)
+    if (dungeon.GetId() == 1195)
         Require(dungeon.ToInstanceMap()->GetInstanceScript()->GetBossState(IronDocks::DATA_SKULLOC) == DONE,
             "The real Iron Docks encounter did not finish after Skulloc and his crew died");
-    if (route.Guest.Entry == DraenorInn::Taoshi)
+    if (dungeon.GetId() == 1209)
         Require(dungeon.ToInstanceMap()->GetInstanceScript()->GetBossState(Skyreach::DATA_VIRYX) == DONE,
             "The real Skyreach encounter did not finish after Viryx died");
-    if (route.Guest.Entry == DraenorInn::Mylune)
+    if (dungeon.GetId() == 1279)
         Require(dungeon.ToInstanceMap()->GetInstanceScript()->GetBossState(Everbloom::DATA_YALNU) == DONE,
             "The real Everbloom encounter did not finish after Yalnu died");
 }
@@ -425,7 +427,7 @@ GameObject& MoveToQuestObject(InnPlayer& player, Route const& route, Map& dungeo
     if (route.Guest.Entry == DraenorInn::Johnny || route.Guest.Entry == DraenorInn::Lunk ||
         route.Guest.Entry == DraenorInn::Budd || route.Guest.Entry == DraenorInn::Taoshi ||
         route.Guest.Entry == DraenorInn::Oralius || route.Guest.Entry == DraenorInn::Impsy ||
-        route.Guest.Entry == DraenorInn::Mylune)
+        route.Guest.Entry == DraenorInn::Mylune || route.Guest.InnX || route.Guest.InnY)
     {
         float const floor = dungeon.GetHeight(placement->posX, placement->posY, placement->posZ + 0.5f, true, 12.f);
         Require(std::abs(placement->posZ - floor) < 6.f, "The original quest container has no nearby standing surface");
@@ -600,14 +602,15 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
                     "The boss completed the quest without its item");
             }
             Route lootRoute = route;
-            if (mythic && route.Guest.Entry == DraenorInn::Keeshan)
+            if (mythic && route.Guest.LootSpawns[1] && route.Guest.Entry != DraenorInn::Guests[1].Entry)
                 lootRoute.LootSpawn = route.Guest.LootSpawns[1];
             LootQuestObject(owner, lootRoute, dungeon);
             if (!mythic)
                 Require(owner.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE,
                     "Looting the native object completed the quest before the boss");
             if (!mythic && (admitsNormal || (!daily && (index == 0 || route.Guest.Entry == DraenorInn::Maximillian ||
-                route.Guest.Entry == DraenorInn::Leonid || route.Guest.Entry == DraenorInn::Lilian))))
+                route.Guest.Entry == DraenorInn::Leonid || route.Guest.Entry == DraenorInn::Lilian ||
+                route.Guest.InnX || route.Guest.InnY))))
             {
                 WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
                 abandon.Entry = owner.FindQuestSlot(quest);
@@ -681,7 +684,7 @@ void CheckSharedDungeon(std::size_t visitor)
     }
 
     MapInstanced parent(route.Guest.Dungeon, 300);
-    InstanceMap dungeon(route.Guest.Dungeon, 300, 9905200 + uint32(visitor),
+    InstanceMap dungeon(route.Guest.Dungeon, 300, 9905400 + uint32(visitor),
         route.Guest.LootModes & DraenorInn::NormalLoot ? DIFFICULTY_NORMAL : DIFFICULTY_HEROIC, &parent);
     PrepareInstance(dungeon);
     DungeonVisit leaderVisit{leader, leaderEstate, anchor, dungeon};
@@ -747,14 +750,14 @@ void PrepareInputs()
     sScriptMgr->SwapScriptContext(true);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37148,37149,37150,37151,37154,37156,37162,37164,37167,37209,37227,37232,37233,37237,37239,37242,37244,37245,42517)) OR "
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37148,37149,37150,37151,37153,37154,37156,37162,37164,37167,37209,37227,37229,37232,37233,37237,37239,37242,37244,37245,42517)) OR "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=6932 AND SourceEntry=1)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6932");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255508,255573,255598,255898,256377,256816,261083,146788013,146789504,146900174,147000088,147000099,147000123,147000124)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105196,105290,105379,105382,105411,105691,106388,25680018,25700080,25700083,25700084,25800023,25990370,25990372)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37154,37156,37162,37164,37167,37209,37227,37232,37233,37237,37239,37242,37244,37245)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37154,37156,37162,37164,37167,37209,37227,37232,37233,37237,37239,37242,37244,37245)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56756,56757,56761,56763,56766,56769,56770,56771,56772,56773,56774,56775,56776)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255508,255573,255598,255898,256377,256536,256816,261083,146788013,146789504,146900174,147000088,147000099,147000123,147000124)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105196,105290,105379,105382,105411,105412,105691,106388,25680018,25700080,25700083,25700084,25800023,25990370,25990372)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37153,37154,37156,37162,37164,37167,37209,37227,37229,37232,37233,37237,37239,37242,37244,37245)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37148,37149,37150,37151,37153,37154,37156,37162,37164,37167,37209,37227,37229,37232,37233,37237,37239,37242,37244,37245)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56753,56756,56757,56761,56763,56766,56769,56770,56771,56772,56773,56774,56775,56776)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(74790,76266,77120,76407,77734,80005,82579,83612,83613,83616,83846)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(74790,76266,77120,76407,77734,80005,83612,83846)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(76266,80005)");
@@ -819,6 +822,8 @@ int main(int argc, char** argv)
             CheckSharedDungeon(10);
             CheckSharedDungeon(11);
             CheckSharedDungeon(12);
+            for (std::size_t visitor = 13; visitor < std::size(Routes); ++visitor)
+                CheckSharedDungeon(visitor);
         }
     }
     catch (std::exception const& error)

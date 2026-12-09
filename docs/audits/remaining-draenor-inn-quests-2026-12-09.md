@@ -1,0 +1,40 @@
+# Draenor viesnīcas atlikušie priekšmetu kvesti
+
+Viesu piedāvājumus atjaunoju Lunarfall un Frostwall rotācijā. Katrs
+pirmreizējais kvests atver sava viesa dienas kvestu pēc atlīdzības.
+Dienas nosacījums paliek spēkā jaunām pieņemšanām. Pabeigtu kvestu
+var nodot pēc viesu maiņas. Viesu stāvvietas un rotācijas dienas ir
+rekonstruētas. Stāvvietu augstumu pārbaudīju abu frakciju ēku
+modeļos visos trīs līmeņos un sešos laukumu variantos.
+[Vēsturiskais viesu un kvestu saraksts](https://www.wowhead.com/guide/garrisons/buildings/guide-to-the-garrison-lunarfall-inn-frostwall-tavern)
+
+Pārbaudīju īstās pieņemšanas, atvēršanas, laupījuma un atlīdzības
+paketes. Alliance ceļi sasniedza abas atlīdzības Heroic režīmā,
+Horde ceļi sasniedza abas Mythic režīmā. Pārbaudīju gan priekšmetu
+pirms bosa, gan bosu pirms priekšmeta, kā arī atmešanu, atkārtotu
+pieņemšanu, dienas atiestati, personīgo priekšmeta laupījumu grupā un
+ieskaiti pēc mājdzīvnieka pēdējā sitiena. Katrā grupas pārbaudē abi
+tiesīgie spēlētāji saņēma savu priekšmetu no viena objekta. Gamon
+pārbaudīti abi *Iron Limbcleaver* izvietojumi, arī avārijas vietā pēc
+testa pārvietošanas. Pilnie cietumu maršruti, kameras un viesu
+attēlojums vēl jāpārbauda klientā.
+[Servera regresija](../../tools/tests/NativeDraenorInnGuests.cpp)
+
+Divas migrāciju piemērošanas izolētajā datubāzē deva vienādu
+rezultātu bez brīdinājumiem. Darba MySQL atkārtotais nolasījums
+sakrita ar pārbaudītajiem datiem. Abi darba serveri un privātā MariaDB
+korekti izslēdzās ar kodu 0, bez jaunām avārijām, kļūdām, brīdinājumiem
+vai `DBErrors.log` ierakstiem. Darba `worldserver.exe` SHA-256 ir
+`EC0E0C7A35131EEDEC3F58600D0E8997A5B7EACF6F3C3CA8D8DD40382459DDA0`.
+
+Arhīvā `fixed/2026-12-09-remaining-inn-quests/` ir 68 pārbaudītas
+kopijas. Manifesta SHA-256 ir
+`F0AC98227B403309779DCAC1F14E51FEA822BD78CF03D602ECE64ABE232C3D6B`.
+Noņēmu 20 pagaidu būves failus, atbrīvojot 2 187 950 213 baitus.
+Dzēšanas manifesta SHA-256 ir
+`D4800250E86FFFB17DA28F776DFFEB9A8D009BCF08FEBEEF6011C18F744B9699`.
+Saglabāta iepriekšējās būves atrites kopija.
+
+| Viesis | Kvesti | Pārbaudītais priekšmeta avots un boss | Vēsturiskā izvietojuma rinda | Darba migrācijas SHA-1 |
+| --- | --- | --- | --- | --- |
+| Olaf | Time-Lost Vikings 37153, Like A Dwarf In A Mine 37229 | Olaf’s Shield 237461, Bloodmaul Slag Mines, Gug’rokk. Gug’rokk esošais Mythic izvietojums publicēts kopīgajā fāzē | 6730411 | C756FDC7B9FC11CFBE17C6D1639AEBBF88347F54 |

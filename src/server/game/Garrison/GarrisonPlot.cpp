@@ -330,6 +330,11 @@ void Plot::RefreshInnGuests(Player& owner, uint32 dailyGuest)
             x = 1.0f;
             y = -1.95f;
         }
+        if (guest.InnX || guest.InnY)
+        {
+            x = guest.InnX;
+            y = guest.InnY;
+        }
         float z = 2.5f;
         building->CalculatePassengerPosition(x, y, z);
         z = building->m_model->getHeight(x, y, z, 3.0f, building->GetPhases(), false);
