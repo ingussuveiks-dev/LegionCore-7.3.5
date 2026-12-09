@@ -113,6 +113,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$DraenorDungeonDailies,
       [switch]$DraenorWarPlanning,
       [switch]$GarrisonResourceQuest,
+      [switch]$FrostwallIntro,
       [switch]$LegionWorkOrderObjectives,
       [switch]$FelwortMastery,[ValidateSet('Fixed','OriginalData','OldLink')][string]$FelwortMode='Fixed',
       [switch]$LegionHerbClusters,
@@ -314,6 +315,7 @@ if($TanaanTaladite){++$scopedProbes}
 if($DraenorDungeonDailies){++$scopedProbes}
 if($DraenorWarPlanning){++$scopedProbes}
 if($GarrisonResourceQuest){++$scopedProbes}
+if($FrostwallIntro){++$scopedProbes}
 if($TanaanHunterDailies){++$scopedProbes}
 if($TanaanPressingTheAttack){++$scopedProbes}
 if($OwynnGearingUp){++$scopedProbes}
@@ -608,6 +610,7 @@ if(!$OutputDirectory -and $MinerTroubles){$OutputDirectory="$repo/build-extracto
 if(!$OutputDirectory -and $DreadHead){$OutputDirectory="$repo/build-extractors/runtime-test/quest-dread-head"}
 if(!$OutputDirectory -and $DraenorWarPlanning){$OutputDirectory="$repo/build-extractors/runtime-test/quest-draenor-war-planning"}
 if(!$OutputDirectory -and $GarrisonResourceQuest){$OutputDirectory="$repo/build-extractors/runtime-test/quest-garrison-resources"}
+if(!$OutputDirectory -and $FrostwallIntro){$OutputDirectory="$repo/build-extractors/runtime-test/quest-frostwall-intro"}
 if(!$OutputDirectory -and $CaravanDelivery){$OutputDirectory="$repo/build-extractors/runtime-test/quest-caravan-delivery"}
 if(!$OutputDirectory -and $WebbedResearcher){$OutputDirectory="$repo/build-extractors/runtime-test/quest-webbed-researcher"}
 if(!$OutputDirectory -and $LiFeiDuel){$OutputDirectory="$repo/build-extractors/runtime-test/quest-li-fei-duel"}
@@ -1528,8 +1531,8 @@ if($TanaanTaladite){
 if($DraenorDungeonDailies){
  $probeSource = "$PSScriptRoot/NativeDraenorDungeonDailies.cpp"
 }
-if($DraenorWarPlanning -or $GarrisonResourceQuest){
- $probeSource = if($DraenorWarPlanning){"$PSScriptRoot/NativeDraenorWarPlanning.cpp"}else{"$PSScriptRoot/NativeGarrisonResourceQuest.cpp"}
+if($DraenorWarPlanning -or $GarrisonResourceQuest -or $FrostwallIntro){
+ $probeSource = if($DraenorWarPlanning){"$PSScriptRoot/NativeDraenorWarPlanning.cpp"}elseif($FrostwallIntro){"$PSScriptRoot/NativeWhatWeGot.cpp"}else{"$PSScriptRoot/NativeGarrisonResourceQuest.cpp"}
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
 }

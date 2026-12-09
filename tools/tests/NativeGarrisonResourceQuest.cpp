@@ -156,4 +156,6 @@ void CheckResourceQuest()
 }
 }
 
+#ifndef GARRISON_RESOURCE_QUEST_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckResourceQuest, false); }
+#endif
