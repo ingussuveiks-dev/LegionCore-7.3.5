@@ -1,11 +1,14 @@
 #define GARRISON_SMOKE_NATIVE_SUPPORT_ONLY
 #include "NativeGarrisonSmoke.cpp"
 #include "GarrisonMap.h"
+#include "GameObject.h"
 #include "LootPackets.h"
 
 namespace
 {
 constexpr uint32 WhatWeNeed = 34822, OgronQuest = 34823, Salvage = 111907, Boar = 80174, Groog = 80167;
+constexpr uint32 SalvageOpening = 6478; // Lock 43 takes the native kneeling opening.
+constexpr uint64 InactiveQuestChest = 25990364;
 constexpr uint64 GazloweSpawn = 344918, RokhanSpawn = 344921, GroogSpawn = 335496;
 constexpr std::array<uint64, 16> BoarSpawns{335385,335388,335390,335396,335399,335402,335407,335504,
     335506,335508,335510,335513,335514,335517,335521,335522};
@@ -22,6 +25,7 @@ void LoadFieldwork()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(344918,344921,335496) OR (id=80174 AND map=1116)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(34822,34823)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(34822,34823)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1116 AND id IN(230879,230880,230881)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     Require(sObjectMgr->LoadTrinityStrings(), "Client strings did not load");
@@ -33,6 +37,10 @@ void LoadFieldwork()
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 26000000);
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sObjectMgr->LoadGameobjects();
     sObjectMgr->LoadCreatures();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
@@ -41,6 +49,9 @@ void LoadFieldwork()
     loot += " WHERE Entry IN (80167,80174)";
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0 && LootTemplates_Creature.HaveQuestLootFor(Boar),
         "Original Pack Boar quest loot is missing");
+    auto& chests = LootTemplates_Gameobject.*Access(LootTableNameTag{});
+    chests += " WHERE Entry IN (230879,230880,230881)";
+    Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))() == 3, "Original Drudgeboat chest loot is missing");
     std::unordered_map<uint32, std::vector<uint32>> maps{{1116, {}}, {1152, {}}};
     auto* vmap = static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
     vmap->InitializeThreadUnsafe(maps);
@@ -62,13 +73,10 @@ void TransferForFieldwork(LootPlayer& player, Map& map, Position const& destinat
     player.GetSession()->SetMap(&map);
 }
 
-void CollectSalvage(LootPlayer& player, Creature& enemy)
+void CollectSalvageLoot(LootPlayer& player, ObjectGuid source, Loot& nativeLoot)
 {
     auto* session = player.GetSession();
-    WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
-    open.Unit = enemy.GetGUID();
-    session->HandleLootUnit(open);
-    for (Loot* loot : {&enemy.loot, player.GetPersonalLoot(enemy.GetGUID())})
+    for (Loot* loot : {&nativeLoot, player.GetPersonalLoot(source)})
     {
         if (!loot || !loot->isOpen)
             continue;
@@ -87,8 +95,31 @@ void CollectSalvage(LootPlayer& player, Creature& enemy)
         }
     }
     WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
-    release.Unit = enemy.GetGUID();
+    release.Unit = source;
     session->HandleLootRelease(release);
+}
+
+GameObject& FindSalvageChest(LootPlayer& player, Map& field, uint64 spawn)
+{
+    auto const* placement = sObjectMgr->GetGOData(spawn);
+    Require(placement, "A restored Drudgeboat chest placement is missing");
+    Move(player, {placement->posX, placement->posY, placement->posZ, placement->orientation});
+    field.LoadGrid(player.GetPositionX(), player.GetPositionY());
+    auto* chest = field.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(1116, placement->id, spawn));
+    Require(chest && chest->GetGoType() == GAMEOBJECT_TYPE_CHEST && chest->GetGOInfo()->GetLockId() == 43 &&
+        chest->GetZoneId() == 6720 && (chest->GetAreaId() == 7062 || chest->GetAreaId() == 7257),
+        "A restored salvage chest did not publish at the glacier or bay");
+    chest->Update(3000);
+    return *chest;
+}
+
+void OpenSalvageChest(LootPlayer& player, GameObject& chest)
+{
+    auto const result = player.CastSpell(&chest, SalvageOpening, false);
+    if (player.IsActiveQuest(WhatWeNeed))
+        Require(result == SPELL_CAST_OK, "The native kneeling opening rejected a Drudgeboat chest");
+    Tick(player, 4000);
+    CollectSalvageLoot(player, chest.GetGUID(), chest.loot);
 }
 
 void GatherSalvage(LootPlayer& player, Map& field, uint32 quantity)
@@ -107,7 +138,10 @@ void GatherSalvage(LootPlayer& player, Map& field, uint32 quantity)
         }
         Require(boar->IsAlive(), "The original Pack Boar did not respawn");
         Defeat(player, *boar);
-        CollectSalvage(player, *boar);
+        WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+        open.Unit = boar->GetGUID();
+        player.GetSession()->HandleLootUnit(open);
+        CollectSalvageLoot(player, boar->GetGUID(), boar->loot);
         Tick(player, 200);
         Require(player.GetQuestObjectiveData(WhatWeNeed, Salvage) == std::min(player.GetItemCount(Salvage, false), 10u),
             "Salvage credit did not match the actual stored items");
@@ -163,14 +197,41 @@ void CheckFieldwork()
     player.GetSession()->HandleQuestLogRemoveQuest(abandon);
     Require(player.GetQuestStatus(WhatWeNeed) == QUEST_STATUS_NONE && !player.HasQuestForItem(Salvage) &&
         player.GetItemCount(Salvage, false) == retained, "A canceled quest still accepted salvage drops or changed the existing inventory");
+    bool const chestRoute = std::getenv("FROSTWALL_DRUDGEBOAT_CHESTS") != nullptr;
+    if (chestRoute)
+    {
+        OpenSalvageChest(player, FindSalvageChest(player, field, InactiveQuestChest));
+        Require(player.GetItemCount(Salvage, false) == retained, "A chest gave quest loot after abandoning What We Need");
+    }
 
     TransferForFieldwork(player, home, gazlowe.GetPosition());
     Accept(player, gazlowe, WhatWeNeed);
     Require(player.GetQuestStatus(WhatWeNeed) == QUEST_STATUS_INCOMPLETE && player.GetQuestObjectiveData(WhatWeNeed, Salvage) == retained,
         "The new What We Need attempt disagreed with the inventory");
     TransferForFieldwork(player, field, SpawnPoint(BoarSpawns.front()));
-    GatherSalvage(player, field, 10);
-    Require(player.GetQuestStatus(WhatWeNeed) == QUEST_STATUS_COMPLETE, "The existing loot did not complete What We Need");
+    if (chestRoute)
+    {
+        std::set<uint32> lootSources;
+        // Start with one available chest of each template before the quest fills.
+        for (uint64 spawn : {25990363u,25990361u,25990355u,25990362u,25990360u,25990359u,25990358u,25990357u,
+            25990356u,25990354u,25990353u,25990352u,25990351u,25990350u})
+        {
+            auto& chest = FindSalvageChest(player, field, spawn);
+            if (player.GetQuestStatus(WhatWeNeed) == QUEST_STATUS_COMPLETE)
+                continue;
+            uint32 const before = player.GetItemCount(Salvage, false);
+            OpenSalvageChest(player, chest);
+            uint32 const stored = player.GetItemCount(Salvage, false);
+            if (stored > before)
+                lootSources.insert(chest.GetEntry());
+            Require(player.GetQuestObjectiveData(WhatWeNeed, Salvage) == stored, "A chest did not update the actual salvage objective");
+        }
+        Require(lootSources.size() == 3, "The restored chest route did not collect from all three native templates");
+        std::cout << "PASS 15 placed Drudgeboat chests, canceled quest admission and all three native loot paths\n";
+    }
+    else
+        GatherSalvage(player, field, 10);
+    Require(player.GetQuestStatus(WhatWeNeed) == QUEST_STATUS_COMPLETE, "Salvage loot did not complete What We Need");
 
     TransferForFieldwork(player, home, gazlowe.GetPosition());
     uint32 const resources = player.GetCurrency(CURRENCY_TYPE_GARRISON_RESOURCES);
