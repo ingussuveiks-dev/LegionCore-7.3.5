@@ -4,6 +4,7 @@
 #include "../../src/server/scripts/Draenor/Auchindoun/auchindoun.hpp"
 #undef DataHeader
 #include "ConditionMgr.h"
+#include "CreatureTextMgr.h"
 #include "DisableMgr.h"
 #include "DraenorInnGuests.h"
 #include "Garrison.h"
@@ -20,10 +21,18 @@ namespace IronDocks
 }
 #undef DataHeader
 
+namespace Skyreach
+{
+#include "../../src/server/scripts/Draenor/Skyreach/skyreach.h"
+}
+#undef DataHeader
+
 void AddSC_garrison_general();
 void AddSC_instance_auchindoun();
 void AddSC_instance_iron_docks();
 void AddSC_boss_skulloc();
+void AddSC_instance_skyreach();
+void AddSC_boss_high_sage_viryx();
 
 struct DailyResetTimeTag
 {
@@ -84,7 +93,8 @@ Route const Routes[] = {
     {DraenorInn::Guests[4], 237464, 25680018, 146900174, 118619, 119039},
     {DraenorInn::Guests[5], 237479, 25800023, 146900174, 118648, 0, 119042},
     {DraenorInn::Guests[6], 237477, 105411, 146788013, 118646, 0, 119040},
-    {DraenorInn::Guests[7], 237478, 105196, 255573, 118647, 0, 119041}
+    {DraenorInn::Guests[7], 237478, 105196, 255573, 118647, 0, 119041},
+    {DraenorInn::Guests[8], 237480, 105691, 256816, 118649, 0, 119043}
 };
 
 class Inn : public Garrison
@@ -198,6 +208,14 @@ void PrepareInstance(InstanceMap& map)
             instance->SetBossState(IronDocks::DATA_G_ENFORCERS, DONE) && instance->SetBossState(IronDocks::DATA_OSHIR, DONE),
             "The Iron Docks checkpoints failed to load");
     }
+    if (map.GetId() == 1209)
+    {
+        map.CreateInstanceData(nullptr);
+        auto* instance = map.GetInstanceScript();
+        Require(instance && instance->SetBossState(Skyreach::DATA_RANJIT, DONE) &&
+            instance->SetBossState(Skyreach::DATA_ARAKNATH, DONE) && instance->SetBossState(Skyreach::DATA_RUKHRAN, DONE),
+            "The Skyreach checkpoints failed to load");
+    }
 }
 
 GameObject& BuildInn(InnPlayer& owner, Plot& plot, uint32 level, bool active = true)
@@ -301,6 +319,9 @@ void KillBoss(InnPlayer& player, Route const& route, Map& dungeon, bool withPet)
     if (route.Guest.Entry == DraenorInn::Budd)
         Require(dungeon.ToInstanceMap()->GetInstanceScript()->GetBossState(IronDocks::DATA_SKULLOC) == DONE,
             "The real Iron Docks encounter did not finish after Skulloc and his crew died");
+    if (route.Guest.Entry == DraenorInn::Taoshi)
+        Require(dungeon.ToInstanceMap()->GetInstanceScript()->GetBossState(Skyreach::DATA_VIRYX) == DONE,
+            "The real Skyreach encounter did not finish after Viryx died");
 }
 
 GameObject& MoveToQuestObject(InnPlayer& player, Route const& route, Map& dungeon)
@@ -314,7 +335,8 @@ GameObject& MoveToQuestObject(InnPlayer& player, Route const& route, Map& dungeo
     Require(sources.size() == 1 && sources.front()->IsPersonal(), "The real chest did not publish with personal loot");
     GameObject& source = *sources.front();
     Require(player.InSamePhase(&source), "The original quest container is outside the player's native phase");
-    if (route.Guest.Entry == DraenorInn::Johnny || route.Guest.Entry == DraenorInn::Lunk || route.Guest.Entry == DraenorInn::Budd)
+    if (route.Guest.Entry == DraenorInn::Johnny || route.Guest.Entry == DraenorInn::Lunk ||
+        route.Guest.Entry == DraenorInn::Budd || route.Guest.Entry == DraenorInn::Taoshi)
     {
         float const floor = dungeon.GetHeight(placement->posX, placement->posY, placement->posZ + 0.5f, true, 12.f);
         Require(std::abs(placement->posZ - floor) < 6.f, "The original quest container has no nearby standing surface");
@@ -504,7 +526,7 @@ void CheckRoutes(uint8 race, uint32 mapId, bool mythic)
                 LootQuestObject(owner, route, dungeon);
             }
             if (!mythic)
-                KillBoss(owner, route, dungeon, daily && route.Guest.Entry != DraenorInn::Budd);
+                KillBoss(owner, route, dungeon, daily && route.Guest.Entry != DraenorInn::Budd && route.Guest.Entry != DraenorInn::Taoshi);
             Require(owner.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && owner.GetQuestObjectiveData(quest, route.Guest.Boss) == 1,
                 "The actual boss death did not complete the two objectives exactly once");
 
@@ -621,19 +643,22 @@ void PrepareInputs()
     AddSC_instance_auchindoun();
     AddSC_instance_iron_docks();
     AddSC_boss_skulloc();
+    AddSC_instance_skyreach();
+    AddSC_boss_high_sage_viryx();
     sScriptMgr->SwapScriptContext(true);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242,42517)) OR "
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(37142,37145,37146,37147,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242,42517)) OR "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=6932 AND SourceEntry=1)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6932");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255508,255573,255598,255898,256377,146788013,146789504,146900174,147000097)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105196,105382,105411,25680018,25700080,25800023,25990370,25990372)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56756,56757,56761,56763,56766,56769,56770,56771)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(74790,77120,76407,77734,80005,83612,83613,83616)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(74790,77120,76407,77734,80005,83612)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(255508,255573,255598,255898,256377,256816,146788013,146789504,146900174,147000097)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(105196,105382,105411,105691,25680018,25700080,25800023,25990370,25990372)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37142,37145,37146,37147,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(37142,37145,37146,37147,37154,37156,37162,37164,37167,37232,37233,37237,37239,37242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(56756,56757,56761,56763,56766,56769,56770,56771,56772)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(74790,76266,77120,76407,77734,80005,83612,83613,83616)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters AS SELECT * FROM legion_world.instance_encounters WHERE creditEntry IN(74790,76266,77120,76407,77734,80005,83612)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=76266");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     auto const isolated = CharacterDatabase.Query("SELECT DATABASE()");
     Require(isolated && isolated->Fetch()[0].GetString() == "fixture_char", "Expected the isolated character database");
@@ -650,6 +675,7 @@ void PrepareInputs()
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
     sObjectMgr->LoadInstanceEncounters();
+    sCreatureTextMgr->LoadCreatureTexts();
     sObjectMgr->LoadPhaseDefinitions();
     sConditionMgr->LoadConditions();
     (LootTemplates_Gameobject.*Access(InnLootTableTag{}))();
@@ -657,7 +683,7 @@ void PrepareInputs()
     sGarrisonMgr.Initialize();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 400000);
-    std::unordered_map<uint32, std::vector<uint32>> maps{{1153,{}},{1159,{}},{1330,{}},{1331,{}},{1175,{}},{1176,{}},{1182,{}},{1195,{}},{1208,{}},{1358,{}}};
+    std::unordered_map<uint32, std::vector<uint32>> maps{{1153,{}},{1159,{}},{1330,{}},{1331,{}},{1175,{}},{1176,{}},{1182,{}},{1195,{}},{1208,{}},{1209,{}},{1358,{}}};
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
 }
@@ -685,6 +711,7 @@ int main(int argc, char** argv)
             CheckSharedDungeon(5);
             CheckSharedDungeon(6);
             CheckSharedDungeon(7);
+            CheckSharedDungeon(8);
         }
     }
     catch (std::exception const& error)
