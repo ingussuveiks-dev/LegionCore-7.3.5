@@ -562,8 +562,76 @@ private:
 };
 }
 
+namespace
+{
+struct npc_brothers_trail_jotun : SmartAI
+{
+    explicit npc_brothers_trail_jotun(Creature* creature) : SmartAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        SmartAI::IsSummonedBy(summoner);
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!player || me->GetMapId() != 571 || player->GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE ||
+            !player->GetQuestObjectiveData(Quest, FoundGalford) || player->GetQuestObjectiveData(Quest, JotunDefeated))
+            return;
+
+        _owner = player->GetGUID();
+        _attempt = player->GetQuestCancellationReceipt(Quest);
+    }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType) override
+    {
+        if (!_attempt)
+            return;
+
+        Player* owner = FindOwner();
+        if (!owner || !attacker || attacker->GetCharmerOrOwnerPlayerOrPlayerItself() != owner)
+        {
+            damage = 0;
+            return;
+        }
+
+        // The native SmartAI sequence surrenders in combat at 40%. Keep the
+        // actor alive until that event can run, using the same units as DealDamage.
+        uint64 const health = me->GetHealth(attacker);
+        uint64 const surrender = std::max<uint64>(1, CalculatePct(me->GetMaxHealth(attacker), 40));
+        damage = health > surrender ? uint32(std::min<uint64>(damage, health - surrender)) : 0;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_attempt && !FindOwner())
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        SmartAI::UpdateAI(diff);
+    }
+
+private:
+    static constexpr uint32 Quest = 42377;
+    static constexpr uint32 FoundGalford = 107357;
+    static constexpr uint32 JotunDefeated = 107360;
+
+    Player* FindOwner() const
+    {
+        Player* player = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!player || !player->IsAlive() || player->GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE ||
+            _attempt->load(std::memory_order_acquire) || player->GetQuestCancellationReceipt(Quest) != _attempt ||
+            !me->IsWithinDistInMap(player, 100.0f))
+            return nullptr;
+        return player;
+    }
+
+    ObjectGuid _owner;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+}
+
 void AddSC_dragonblight()
 {
+    RegisterCreatureAI(npc_brothers_trail_jotun);
     RegisterCreatureAI(npc_dragonblight_thelzan);
     RegisterCreatureAI(npc_dragonblight_yorik);
     new npc_alexstrasza_wr_gate;
