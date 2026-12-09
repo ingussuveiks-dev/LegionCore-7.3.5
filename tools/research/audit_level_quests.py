@@ -73,7 +73,7 @@ RETIRED_QUESTS = (
     ("sort", 6719, "Obsolete Shadowmoon Valley introductions to Karabor", {33028, 33253}),
     ("sort", 6719, "Unreleased Shadowmoon Valley Worgen storyline", {33840}),
     ("sort", 6720, "Obsolete Frostfire Ridge outrider stories", {33148, 33264, 33943}),
-    ("sort", 6721, "Obsolete Gorgrond stories at Bastion Rise and Stonemaul", {34004, 34008}),
+    ("sort", 6721, "Obsolete Gorgrond stories at Bastion Rise and Stonemaul", {34004, 34006, 34008}),
     ("sort", 6662, "Superseded Alliance One Step Ahead variant", {34684}),
     ("sort", 7541, "Unreleased Inside the Winter Storm variants superseded by Above the Winter Moonlight", {44922, 44940}),
     ("quest_info", 130, "Pre-release Huge Highmountain Salmon variant absent from 26972", {41608}),
