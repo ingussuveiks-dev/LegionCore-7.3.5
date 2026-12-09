@@ -115,7 +115,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$GarrisonResourceQuest,
       [switch]$FrostwallIntro,
       [switch]$FrostwallFieldwork,
-      [switch]$BarracksBlueprint,[switch]$BarracksConstruction,[switch]$FrostwallOlin,[switch]$GarrisonTutorialMissions,[switch]$QianaRecruitment,[switch]$MigrantWorkers,
+      [switch]$BarracksBlueprint,[switch]$BarracksConstruction,[switch]$FrostwallOlin,[switch]$GarrisonTutorialMissions,[switch]$QianaRecruitment,[switch]$MigrantWorkers,[switch]$EmbaariArrival,
       [switch]$LegionWorkOrderObjectives,
       [switch]$FelwortMastery,[ValidateSet('Fixed','OriginalData','OldLink')][string]$FelwortMode='Fixed',
       [switch]$LegionHerbClusters,
@@ -325,6 +325,7 @@ if($FrostwallOlin){++$scopedProbes}
 if($GarrisonTutorialMissions){++$scopedProbes}
 if($QianaRecruitment){++$scopedProbes}
 if($MigrantWorkers){++$scopedProbes}
+if($EmbaariArrival){++$scopedProbes}
 if($TanaanHunterDailies){++$scopedProbes}
 if($TanaanPressingTheAttack){++$scopedProbes}
 if($OwynnGearingUp){++$scopedProbes}
@@ -627,6 +628,7 @@ if(!$OutputDirectory -and $FrostwallOlin){$OutputDirectory="$repo/build-extracto
 if(!$OutputDirectory -and $GarrisonTutorialMissions){$OutputDirectory="$repo/build-extractors/runtime-test/quest-garrison-tutorial-missions"}
 if(!$OutputDirectory -and $QianaRecruitment){$OutputDirectory="$repo/build-extractors/runtime-test/quest-qiana-recruitment"}
 if(!$OutputDirectory -and $MigrantWorkers){$OutputDirectory="$repo/build-extractors/runtime-test/quest-migrant-workers"}
+if(!$OutputDirectory -and $EmbaariArrival){$OutputDirectory="$repo/build-extractors/runtime-test/quest-embaari-arrival"}
 if(!$OutputDirectory -and $CaravanDelivery){$OutputDirectory="$repo/build-extractors/runtime-test/quest-caravan-delivery"}
 if(!$OutputDirectory -and $WebbedResearcher){$OutputDirectory="$repo/build-extractors/runtime-test/quest-webbed-researcher"}
 if(!$OutputDirectory -and $LiFeiDuel){$OutputDirectory="$repo/build-extractors/runtime-test/quest-li-fei-duel"}
@@ -1547,7 +1549,7 @@ if($TanaanTaladite){
 if($DraenorDungeonDailies){
  $probeSource = "$PSScriptRoot/NativeDraenorDungeonDailies.cpp"
 }
-if($DraenorWarPlanning -or $GarrisonResourceQuest -or $FrostwallIntro -or $FrostwallFieldwork -or $BarracksBlueprint -or $BarracksConstruction -or $FrostwallOlin -or $GarrisonTutorialMissions -or $QianaRecruitment -or $MigrantWorkers){
+if($DraenorWarPlanning -or $GarrisonResourceQuest -or $FrostwallIntro -or $FrostwallFieldwork -or $BarracksBlueprint -or $BarracksConstruction -or $FrostwallOlin -or $GarrisonTutorialMissions -or $QianaRecruitment -or $MigrantWorkers -or $EmbaariArrival){
  $probeSource = if($DraenorWarPlanning){"$PSScriptRoot/NativeDraenorWarPlanning.cpp"}
  elseif($FrostwallIntro){"$PSScriptRoot/NativeWhatWeGot.cpp"}
  elseif($FrostwallFieldwork){"$PSScriptRoot/NativeFrostwallFieldwork.cpp"}
@@ -1557,6 +1559,7 @@ if($DraenorWarPlanning -or $GarrisonResourceQuest -or $FrostwallIntro -or $Frost
  elseif($GarrisonTutorialMissions){"$PSScriptRoot/NativeGarrisonTutorialMissions.cpp"}
  elseif($QianaRecruitment){"$PSScriptRoot/NativeQianaRecruitment.cpp"}
  elseif($MigrantWorkers){"$PSScriptRoot/NativeMigrantWorkers.cpp"}
+ elseif($EmbaariArrival){"$PSScriptRoot/NativeEmbaariArrival.cpp"}
  else{"$PSScriptRoot/NativeGarrisonResourceQuest.cpp"}
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')

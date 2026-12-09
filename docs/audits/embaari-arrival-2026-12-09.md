@@ -1,0 +1,9 @@
+# A Hero’s Welcome ierašanās
+
+*A Hero’s Welcome* 33075 ierašanos pie Samaara tagad ieskaita dzīvam spēlētājam ar aktīvu kvestu un redzamu Samaara Embaari ciemā. Abiem aktieriem jāatrodas līdz 20 jardu attālumā. Saglabāti ciema novietojumi 352229 un 314149, vietējā 7.3.5 apgabala ieraksts 6923 un ierašanās kredīts 80718. No Samaara noņemti taimeri, kas mēģināja dot visus astoņus slēptos Yrel maršruta kredītus. Slēptie mērķi paliek izvēles mērķi. Yrel sākotnējā pavadīšana ir atsevišķs ceļš. [A Hero’s Welcome](https://www.wowhead.com/quest=33075/a-heros-welcome)
+
+`Test-QuestObjectLootNative.ps1 -EmbaariArrival` ar vecajiem datiem apstiprināja, ka spēlētājs pie īstās Samaara ārpus ciema var saņemt ierašanās ieskaiti. Labotajos datos pārbaudīts priekšnosacījums *Delegating on Draenor*, pieņemšana pie Yrel, ārpusciema un distances atteikums, dažādas fāzes, abas ciema Samaara, kvesta atmešana un atkārtošana, atlīdzība un *Dark Enemies* piedāvājums. Testa spēlētājam izvēlētas aktieru sākotnējās fāzes 4344, 4996 un 4998. Kvesta fāžu faktiskā atjaunošanās spēles klientā un pilna stāsta izspēle paliek atsevišķas pārbaudes.
+
+Migrācija `2026_12_09_11_embaari_village_arrival.sql` atkārtota izolētajā datubāzē bez brīdinājumiem. Darba MySQL reģistrēja stāvokli `RELEASED` un SHA-1 `AD19C55E4E7EAD261F7CB77ECEA719BB88188A16`. Abi darba serveri sasniedza gatavību un korekti izslēdzās ar kodu 0. Avāriju mape tukša. Jaunu servera brīdinājumu vai kļūdu un jaunu `DBErrors.log` ierakstu nebija.
+
+`fixed/2026-12-09-embaari-arrival/` saglabāti 139 diagnostikas faili. Arhīva manifesta SHA-256 ir `B94F8428ADE9FC8C59DAD484DFB9E4F63DDE0AFEDEED0DD850E5E4D056D126EB`. Noņemti 38 pagaidu būves faili ar 2 594 526 108 baitiem. Dzēšanas manifesta SHA-256 ir `0DFDB9CD19DDBB86316F6BF0693F60247EAA9AF5BEF748C84450061A2CD5FC64`.
