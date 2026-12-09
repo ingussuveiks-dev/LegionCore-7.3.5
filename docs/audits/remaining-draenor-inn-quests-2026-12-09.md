@@ -44,3 +44,4 @@ Saglabāta iepriekšējās būves atrites kopija.
 | Skylord Omnuron | Aviana’s Request 37159, A Plea to the Sky 37235 | Pristine Plumage 237467, Skyreach, High Sage Viryx | 83192925 | 17E8D58497E505330BB3715C850D70A4A83DEDE6 |
 | Finkle Einhorn | Family Traditions 37161, Like Father, Like Son 37236 | Finkle’s Improved Skinner 237468, Upper Blackrock Spire, Warlord Zaela | 5644015 | 0607A8A9DF6D2382916F57490306CCB145BBF421 |
 | Highlord Darion Mograine | Shadowy Secrets 37163, Secrets of Soulbinding 37238 | Void Totem 237470, Shadowmoon Burial Grounds, Ner’zhul | 19723217 | FD569C389A17DD7F3B3CDE0CF9151B2343C868B0 |
+| Zen’kiki | Cenarion Concerns 37165, The Leaf-Reader 37240 | Strangely-Glowing Frond 237472, The Everbloom, Yalnu | 83194495 | F578661C28818045D7AC7719AFE9E8F424CB1F59 |
