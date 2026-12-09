@@ -1,0 +1,9 @@
+# English fallback for level 90–100 quests
+
+Some active quests carried their English title only in `quest_template_locale`. The client packet builders fall back to `quest_template` when the selected locale has no match. Migration `2026_12_09_25_quest_90_100_english_fallback.sql` copies matching existing English strings into missing base fields. It targets enabled level 90–100 offers with a known questgiver relation or a native source-item field, and preserves populated base strings. Objective text is restored only when its ID, quest and storage index all match the local English record.
+
+The shadow database check ran the exact migration twice. It restored 1,211 titles and 1,138 objective descriptions from that fixture. Both passes produced zero unexpected text changes, gameplay-field differences or row-count changes. The scripts `tools/tests/fixtures/Quest90To100FallbackBefore.sql` and `Quest90To100FallbackAfter.sql` create and check temporary copies. Run them in one connection as before, migration, after, migration, after. On the canonical database, the same eligible count fell from 1,240 to zero. The fixture and canonical counts reflect their different starting snapshots.
+
+The canonical world applied migration SHA-1 `925F21F7389E19301A6C7161B3DFB5850FEEBF31`. The unchanged Zangar Release executables both reached readiness and exited gracefully with exit code 0. The shadow checks and canonical restart produced no new crash reports, appended DB errors or unexplained diagnostics. Individual localized client quest windows remain available for gameplay verification.
+
+Archived 29 diagnostic files under `build-extractors/bin/Release/fixed/2026-12-09-quest-english-fallback/`. Manifest SHA-256 `EB457CA69A1AEA04861BF5CFE6CA3E98C9C0CF5F920936546883151DDA8C4A60`. The migration and its shadow verification required no temporary server binaries.
