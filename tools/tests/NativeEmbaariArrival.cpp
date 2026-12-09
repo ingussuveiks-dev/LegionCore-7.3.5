@@ -8,7 +8,7 @@ constexpr uint32 Lunarfall = 1158, Shadowmoon = 1116, Welcome = 33075, Mission =
 constexpr uint32 Yrel = 80568, Samaara = 75005, Arrival = 80718, Village = 6923;
 constexpr uint64 YrelSpawn = 1000003, VillageSpawn = 352229, LaterVillageSpawn = 314149, OutsideSpawn = 352508;
 
-void LoadEmbaari()
+void LoadEmbaari(bool escort = false)
 {
     auto characterSchema = CharacterDatabase.Query("SELECT DATABASE()");
     Require(characterSchema && characterSchema->Fetch()[0].GetString() == "fixture_char", "Use an isolated character database for quest rewards");
@@ -25,7 +25,9 @@ void LoadEmbaari()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
         "WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=6719 AND SourceEntry IN(17,35,36,37)) OR (SourceTypeOrReferenceId=22 AND SourceEntry=75005)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid=75005");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=75005");
+    WorldDatabase.DirectExecute(escort
+        ? "CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(75005,76054)"
+        : "CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=75005");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE achievement_criteria_data AS SELECT * FROM legion_world.achievement_criteria_data WHERE 0");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE mission_quest_link AS SELECT * FROM legion_world.mission_quest_link WHERE QuestID IN(33075,34692)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -164,4 +166,6 @@ void CheckEmbaari()
 }
 }
 
+#ifndef EMBAARI_ARRIVAL_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckEmbaari, false); }
+#endif

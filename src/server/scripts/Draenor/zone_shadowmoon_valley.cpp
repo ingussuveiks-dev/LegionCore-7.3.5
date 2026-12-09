@@ -1,7 +1,9 @@
 #include "AreaTriggerAI.h"
 #include "ConditionMgr.h"
 #include "Creature.h"
+#include "CreatureTextMgr.h"
 #include "DB2Stores.h"
+#include "EmbaariYrel.h"
 #include "GameObjectAI.h"
 #include "GarrisonBurningBlade.h"
 #include "GossipDef.h"
@@ -1414,6 +1416,183 @@ void AddSC_garrison_stolen_heart()
     RegisterCreatureAI(npc_garrison_azuka_escape);
 }
 
+namespace
+{
+class npc_embaari_yrel : public ScriptedAI
+{
+public:
+    explicit npc_embaari_yrel(Creature* npc) : ScriptedAI(npc) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+        auto* summon = me->ToTempSummon();
+        if (!owner || !summon || !EmbaariYrel::IsCompanion(*summon, *owner) || !EmbaariYrel::NeedsCompanion(*owner))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        me->SetReactState(REACT_PASSIVE);
+        me->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, float(PET_FOLLOW_ANGLE));
+        if (me->GetMapId() == EmbaariYrel::Lunarfall)
+            Speak(*me, 3, *owner);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        using namespace EmbaariYrel;
+        auto* summon = me->ToTempSummon();
+        Unit* summoner = summon ? summon->GetSummoner() : nullptr;
+        Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || !IsCompanion(*summon, *owner) || !IsOnRoute(*owner) ||
+            (owner->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE &&
+                (owner->GetQuestStatus(QuestId) != QUEST_STATUS_COMPLETE || owner->GetAreaId() != Embaari)))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        if (InGloomshade(*owner))
+        {
+            if (me->IsWithinDistInMap(owner, 20.0f))
+                Speak(*me, 4, *owner);
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        if (!me->IsWithinDistInMap(owner, 55.0f))
+        {
+            PauseFollowing();
+            _separatedFor += diff;
+            if (_separatedFor >= 5000)
+                me->DespawnOrUnsummon();
+            return;
+        }
+        _separatedFor = 0;
+
+        if (_ending)
+            return;
+        _dialogue.Update(diff);
+        if (uint32 event = _dialogue.ExecuteEvent())
+        {
+            if (Creature* sister = ObjectAccessor::GetCreature(*me, _sister);
+                sister && sister->IsWithinDistInMap(owner, 20.0f) && me->IsWithinDistInMap(sister, 20.0f))
+            {
+                if (event == SisterReply)
+                {
+                    Speak(*sister, 0, *owner);
+                    _dialogue.ScheduleEvent(YrelReply, 4000);
+                    return;
+                }
+                Speak(*me, 6, *owner);
+            }
+            _ending = true;
+            me->DespawnOrUnsummon(4500);
+            return;
+        }
+        if (_sister)
+            return;
+
+        if (owner->GetAreaId() == Embaari)
+            if (Creature* sister = FindSamaara(*owner))
+            {
+                _sister = sister->GetGUID();
+                PauseFollowing();
+                me->SetFacingToObject(sister);
+                Speak(*me, 5, *owner);
+                _dialogue.ScheduleEvent(SisterReply, 2500);
+                return;
+            }
+
+        if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+            me->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, float(PET_FOLLOW_ANGLE));
+    }
+
+private:
+    enum Dialogue : uint32
+    {
+        SisterReply = 1,
+        YrelReply
+    };
+
+    static void Speak(Creature& speaker, uint8 group, Player const& owner)
+    {
+        sCreatureTextMgr->SendChat(&speaker, group, owner.GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+    }
+
+    Creature* FindSamaara(Player const& owner) const
+    {
+        using namespace EmbaariYrel;
+        // The two village spawns share a position, so check the owner's phase before choosing the speaker.
+        for (uint64 spawn : {352229ull, 314149ull})
+            if (auto* sister = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(Draenor, Samaara, spawn));
+                sister && sister->IsAlive() && owner.IsWithinDistInMap(sister, 22.0f) &&
+                me->IsWithinDistInMap(sister, 16.0f) && me->IsWithinLOSInMap(sister))
+                return sister;
+        return nullptr;
+    }
+
+    void PauseFollowing()
+    {
+        if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+        {
+            me->GetMotionMaster()->MoveIdle();
+            me->GetMotionMaster()->Clear(false);
+            me->StopMoving();
+        }
+    }
+
+    EventMap _dialogue;
+    ObjectGuid _sister;
+    uint32 _separatedFor = 0;
+    bool _ending = false;
+};
+
+class player_embaari_yrel : public PlayerScript
+{
+public:
+    player_embaari_yrel() : PlayerScript("player_embaari_yrel") { }
+
+    void OnUpdate(Player* player, uint32 diff) override
+    {
+        using namespace EmbaariYrel;
+        if (!NeedsCompanion(*player) || player->isInCombat() || FindCompanion(*player))
+            return;
+
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            uint32& elapsed = _retry[player->GetGUID()];
+            elapsed += diff;
+            if (elapsed < 1000)
+                return;
+            elapsed = 0;
+        }
+
+        player->CastSpell(player, SummonSpell, true);
+    }
+
+    void OnMapChanged(Player* player) override { Forget(player); }
+    void OnLogout(Player* player) override { Forget(player); }
+
+private:
+    void Forget(Player* player)
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        _retry.erase(player->GetGUID());
+    }
+
+    std::mutex _mutex;
+    std::unordered_map<ObjectGuid, uint32> _retry;
+};
+}
+
+void AddSC_embaari_yrel()
+{
+    RegisterCreatureAI(npc_embaari_yrel);
+    new player_embaari_yrel();
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -1432,4 +1611,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_lunarfall_rose();
     AddSC_garrison_where_there_is_smoke();
     AddSC_garrison_stolen_heart();
+    AddSC_embaari_yrel();
 }

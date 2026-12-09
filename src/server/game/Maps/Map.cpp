@@ -63,6 +63,7 @@
 #include "SurrenderOrElse.h"
 #include "SunsongRanchTutorial.h"
 #include "UmbralHallsYrel.h"
+#include "EmbaariYrel.h"
 #include "TanaanKhadgarEscort.h"
 #include "TanaanTankEscort.h"
 #include "TanaanAriokEscort.h"
@@ -4576,6 +4577,18 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         viewerGuid = yrelOwner->GetGUID();
     }
 
+    Player* embaariYrelOwner = nullptr;
+    if (spellId == EmbaariYrel::SummonSpell)
+    {
+        using namespace EmbaariYrel;
+        embaariYrelOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!embaariYrelOwner || entry != Companion || !properties || properties->ID != Properties ||
+            embaariYrelOwner->GetMap() != this || !NeedsCompanion(*embaariYrelOwner) ||
+            embaariYrelOwner->GetExactDist(pos) > 10.0f || FindCompanion(*embaariYrelOwner))
+            return nullptr;
+        viewerGuid = embaariYrelOwner->GetGUID();
+    }
+
     Player* ranchOwner = nullptr;
     uint32 ranchQuest = 0;
     if (GetId() == SunsongRanch::MapId && !viewerGuid.IsEmpty() && properties && properties->ID == SunsongRanch::SummonProperties)
@@ -5510,6 +5523,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (yrelOwner)
         yrelOwner->BindQuestObject(UmbralHallsYrel::QuestFor(*yrelOwner), summon, false);
+    if (embaariYrelOwner)
+        embaariYrelOwner->BindQuestObject(EmbaariYrel::QuestId, summon, false);
     if (khadgarOwner)
         khadgarOwner->BindQuestObject(TanaanKhadgarEscort::QuestId, summon, false);
     if (tankEscortOwner)

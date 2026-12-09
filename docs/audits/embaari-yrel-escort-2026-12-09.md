@@ -1,0 +1,15 @@
+# Yrel ceļā uz Embaari
+
+*A Hero’s Welcome* sākotnējā burvestība 153381 ar īpašībām 3538 izsauc Yrel 76054. Izsaukums ir piesaistīts spēlētāja pieņemtajam kvestam pirms aktora publicēšanas. Yrel seko savam spēlētājam Lunarfall un Shadowmoon Valley. Pie ilgstošas atdalīšanās vai ieiešanas Gloomshade sekošana beidzas, un ārpus Gloomshade aktīva kvesta īpašnieks var atkal satikt pavadoni. Atkārtots izsaukums neveido otru Yrel. Kvesta atmešana vai atlīdzība iztīra personīgo aktieri.
+
+Pie Embaari Yrel apstājas un runā ar spēlētāja fāzē esošo Samaara. Abas Samaara kopijas atrodas vienās koordinātēs, tāpēc pārbauda abus sākotnējos izvietojumus. Izmantoti atbilstošie 7.3.5 `BroadcastText` un balss ieraksti. Starp replikām izvēlēti 2,5 un 4 sekunžu intervāli. Pamanītā ciema ierašanās ieskaite un atlīdzība darbojas arī tad, ja spēlētājs ierodas patstāvīgi. Starpposmu sarunas ar citiem ciema aktieriem un slēptie maršruta mērķi paliek pārbaudāmi atsevišķi. Avoti izmantoti rakstiskā veidā. Audio un ainas faktiskā atveide spēles klientā vēl jāpārbauda. [A Hero’s Welcome](https://www.wowhead.com/quest=33075/a-heros-welcome) · [Ierašanās pārbaude](embaari-arrival-2026-12-09.md)
+
+## Servera pārbaudes
+
+Iepriekšējā būve ļāva pieņemt kvestu pie Yrel, bet pavadoni neizsauca. `Test-QuestObjectLootNative.ps1 -EmbaariYrel` ar laboto būvi pārbaudīja pieņemšanu, sākotnējās burvestības efektu, īpašnieka redzamību, sveša garnizona atteikumu, atkārtotu izsaukumu, pāreju uz Shadowmoon Valley, pārvietošanos pa navigācijas ceļu, pauzi Gloomshade, atmešanu un atkārtotu pieņemšanu. Embaari pārbaudīta apstāšanās pie fāzei atbilstošās Samaara, sarunas taimera norise, sākotnējā ierašanās, atlīdzība un pavadones tīrīšana. Atkārtoti izpildīts arī `-EmbaariArrival` ar darba bibliotēkām. Testa kartes pāreja sagatavoja sākotnējo fāzi 4996. Pirmajā salīdzinājumā viena no abām Samaara kopijām atradās ārpus spēlētāja fāzes, kaut gan bija tajā pašā vietā. Pēdējā pārbaudē atlīdzību pieprasīja pašā sākotnējā aktiera mijiedarbības attālumā.
+
+## Izvietošana un diagnostika
+
+Migrācija `2026_12_09_12_embaari_yrel.sql` atkārtota izolētajā datubāzē bez brīdinājumiem. Darba MySQL reģistrēja stāvokli `RELEASED` un SHA-1 `70E97155C944B420C294E4AEF5907EB9AA1A62A1`. Darba `worldserver.exe` SHA-256 ir `02FB6A4BB4112774408B1668A61BF688BE2EBE16FB82F97779E042C6E5E72985`. Pārbaudīti abi gala saistīšanas ievadi. `game.lib` SHA-256 ir `D9A582C759CDA1F61D74AD0E73AF01085C7E30E1D592E2D8F626AB06B570B835`, un `scripts.lib` SHA-256 ir `3A16D550F7C179FFD9100E46EBCE2082C0A6D5CB0CAD45BFF660AF4234F25FDA`. Abi darba serveri sasniedza gatavību un korekti izslēdzās ar kodu 0. Avāriju mape tukša. Jaunu servera brīdinājumu vai kļūdu un jaunu `DBErrors.log` ierakstu nebija.
+
+`fixed/2026-12-09-embaari-yrel/` saglabāti 213 diagnostikas faili. Arhīva manifesta SHA-256 ir `F8A9C430F0E9D4BF744E5710D08438C78E0A46547BB52515296492D433068E6B`. Noņemts 31 pagaidu būves fails ar 2 864 393 019 baitiem. Dzēšanas manifesta SHA-256 ir `556E5C459EEAF6E2F72D5A74D35C37A54229B0702879BC6BAC29F1FE68C23D54`. Saglabāta iepriekšējās darba būves atkopšanas kopija.
