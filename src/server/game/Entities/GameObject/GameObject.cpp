@@ -2458,19 +2458,32 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 181199;
     bool const coveTreasure = GetEntry() == 241908 && GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
         GetGOInfo()->goober.spell == 223095;
-    if (vaultResearch || coveWeaponRack || coveTreasure)
+    bool const witchwoodEgg = GetEntry() == 243401 && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 2168;
+    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg)
     {
         uint32 const area = GetAreaId();
-        if (GetMapId() != 1220 || (vaultResearch ? area != 7806 && area != 8096 : area != 7348))
+        bool const inQuestArea = witchwoodEgg ? area == 7769 : vaultResearch ? area == 7806 || area == 8096 : area == 7348;
+        if (GetMapId() != 1220 || !inQuestArea)
             return;
 
-        uint32 const quest = vaultResearch ? 39576 : 37495;
         Player* player = user->ToPlayer();
         if (!player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() ||
             !isSpawned() || getLootState() != GO_READY || !player->InSamePhase(this) ||
-            !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this) ||
-            player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(quest) == MAX_QUEST_LOG_SIZE)
+            !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this))
             return;
+
+        if (witchwoodEgg)
+        {
+            // The same egg is an objective of multiple Witchwood tasks.
+            if (!player->HasQuestForGO(GetEntry()))
+                return;
+        }
+        else
+        {
+            uint32 const quest = vaultResearch ? 39576 : 37495;
+            if (player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(quest) == MAX_QUEST_LOG_SIZE)
+                return;
+        }
     }
 
     if (TanaanEyeOfKilrogg::IsRitual(*this))
