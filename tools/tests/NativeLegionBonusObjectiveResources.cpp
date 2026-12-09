@@ -27,6 +27,7 @@ constexpr std::array<uint32, 27> Quests{
     39393, 39576, 39998, 40050, 40111, 40316, 42373, 42431, 43241};
 
 constexpr uint32 Witches = 39371, Witchwood = 7769, Egg = 243401;
+constexpr uint32 Vintage = 37965, LostOrchard = 7517, StagwingCredit = 90480;
 
 struct BonusPet : DungeonPet
 {
@@ -167,12 +168,59 @@ void CheckSharedEgg(uint32 quest)
     Require(player.GetQuestObjectiveData(quest, Egg) == 1, message.c_str());
 }
 
-void LoadWitchwood()
+void CheckVintage(uint8 race)
+{
+    Map map(Legion, 880 + race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, race, 2456150 + race);
+    Prepare(player);
+
+    constexpr std::array<ObjectGuid::LowType, 4> vintners{266205, 266362, 266389, 266481};
+    constexpr std::array<ObjectGuid::LowType, 14> orchard{
+        266182, 266181, 266178, 266351, 266354, 266357, 266361, 266370,
+        266414, 266426, 266453, 266460, 266463, 266466};
+    auto& first = FindEnemy(map, vintners.front());
+    Approach(player, map, first);
+    uint32 zone = 0, area = 0;
+    player.GetZoneAndAreaId(zone, area);
+    Require(area == LostOrchard, "The original vintner did not place the player in the Lost Orchard");
+    player.SetLevel(97);
+    player.UpdateAreaQuestTasks(area, 0);
+    Require(!player.IsActiveQuest(Vintage), "The Lost Orchard admitted a player below its minimum level");
+    player.SetLevel(100);
+    player.UpdateAreaQuestTasks(area, 0);
+    Require(player.IsActiveQuest(Vintage), "The original Lost Orchard area did not start its bonus task");
+
+    for (auto spawn : vintners)
+    {
+        auto& victim = FindEnemy(map, spawn);
+        Kill(player, map, victim, false);
+        Require(player.GetQuestObjectiveData(Vintage, victim.GetEntry()) == 1 && !player.GetCurrency(OrderResources),
+            "An original vintner kill lost its credit or paid the task early");
+    }
+    for (std::size_t i = 0; i < orchard.size(); ++i)
+    {
+        auto& victim = FindEnemy(map, orchard[i]);
+        Kill(player, map, victim, race == RACE_ORC);
+        if (i + 1 < orchard.size())
+            Require(player.GetQuestObjectiveData(Vintage, StagwingCredit) == i + 1 && !player.GetCurrency(OrderResources),
+                "A Lost Laborer, Lost Tormenter or Stagwing gave incorrect credit before 100 points");
+    }
+    Require(player.GetQuestRewardStatus(Vintage) && player.GetCurrency(OrderResources) == 200,
+        "The original vintners and Lost Orchard enemies did not grant the native reward");
+    player.UpdateAreaQuestTasks(zone, area);
+    player.UpdateAreaQuestTasks(area, zone);
+    Require(!player.IsActiveQuest(Vintage) && player.GetCurrency(OrderResources) == 200, "The Lost Orchard reward repeated on re-entry");
+    std::cout << "PASS A Tainted Vintage: four vintners and fourteen Orchard kills, including original credit aliases, race " << unsigned(race) << '\n';
+}
+
+void LoadBonusPlacements()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(283254,283261)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(283254,283261,"
+        "266205,266362,266389,266481,266182,266181,266178,266351,266354,266357,266361,266370,266414,266426,266453,266460,266463,266466)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1220 AND id=243401");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(95270,95310)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
+        "WHERE Entry IN(90480,90526,90537,90541,90542,90547,90985,95270,95310)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadCreatures();
@@ -231,7 +279,7 @@ int main(int argc, char** argv)
         CheckRewards(RACE_ORC, baseline);
         if (!baseline)
         {
-            LoadWitchwood();
+            LoadBonusPlacements();
             bool const eggBaseline = std::getenv("LEGION_WITCHWOOD_EGG_BASELINE") != nullptr;
             CheckWitchwood(RACE_HUMAN, eggBaseline);
             CheckWitchwood(RACE_ORC, eggBaseline);
@@ -239,6 +287,8 @@ int main(int argc, char** argv)
             {
                 CheckSharedEgg(41691);
                 std::cout << "PASS shared Witchwood egg credit for Sea of Feathers\n";
+                CheckVintage(RACE_HUMAN);
+                CheckVintage(RACE_ORC);
             }
         }
     }
