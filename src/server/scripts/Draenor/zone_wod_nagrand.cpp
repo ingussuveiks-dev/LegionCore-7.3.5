@@ -1,16 +1,24 @@
 #include "BrokenPrecipice.h"
+#include "CreatureTextMgr.h"
+#include "DB2Stores.h"
 #include "DynamicTree.h"
 #include "GossipDef.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "Player.h"
+#include "QuestData.h"
+#include "QuestDef.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SmartAI.h"
 #include "SmartScript.h"
+#include "TemporarySummon.h"
 #include <array>
+#include <mutex>
 
 namespace
 {
@@ -267,11 +275,274 @@ private:
     uint32 _summonTimeout = 0;
     ObjectGuid _opponent;
 };
+
+namespace Bazwix
+{
+constexpr uint32 MapId = 1116, Area = 7052, Caravan = 34598, Goods = 34514, Rescue = 34515, QuestId = 34516;
+constexpr uint32 Guide = 79899, Receiver = 79897, Treasure = 230712, SummonGuide = 161280, SummonProperties = 3611;
+constexpr uint32 InspectCredit = 86615, DiscoveryCredit = 79965, DiscoverySpell = 159732, ReachTreasure = 1;
+Position const TreasurePosition{2594.0f, 5069.0f, 137.08f, 0.0f};
+
+bool IsInSabermaw(Player const& player)
+{
+    return player.IsInWorld() && player.GetMapId() == MapId && player.GetAreaId() == Area;
+}
+
+bool HasCaravanAccess(Player const& player)
+{
+    return player.GetQuestRewardStatus(Caravan) &&
+        (player.GetQuestStatus(Goods) != QUEST_STATUS_NONE || player.GetQuestStatus(Rescue) != QUEST_STATUS_NONE);
+}
+
+Creature* FindActor(Player& player, uint32 entry)
+{
+    for (ObjectGuid const& guid : *player.GetSummonList(entry))
+        if (auto* actor = player.GetMap()->GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+            !actor->IsQuestObjectExpired() && player.InSamePhase(actor) && player.IsWithinDistInMap(actor, 65.0f))
+            return actor;
+    return nullptr;
+}
+
+void Speak(Creature* actor, Player* player, uint8 group)
+{
+    sCreatureTextMgr->SendChat(actor, group, player->GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+}
+}
+
+struct npc_wod_bazwix : ScriptedAI
+{
+    explicit npc_wod_bazwix(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        if (Player* player = summoner ? summoner->ToPlayer() : nullptr)
+        {
+            if (player->IsActiveQuest(Bazwix::QuestId))
+                player->BindQuestObject(Bazwix::QuestId, me);
+            if (me->GetEntry() == Bazwix::Guide)
+                me->GetMotionMaster()->MoveFollow(player, 1.8f, float(M_PI));
+        }
+    }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == Bazwix::QuestId && player == GetOwner())
+        {
+            player->BindQuestObject(Bazwix::QuestId, me);
+            Bazwix::Speak(me, player, 4);
+        }
+    }
+
+    void sQuestReward(Player* player, Quest const* quest, uint32 /*choice*/) override
+    {
+        if (quest->GetQuestId() == Bazwix::QuestId && player == GetOwner())
+            Bazwix::Speak(me, player, 0);
+    }
+
+    ObjectGuid GetGUID(int32 entry) override
+    {
+        return entry == Bazwix::Treasure ? _treasure : ObjectGuid::Empty;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        using namespace Bazwix;
+        Player* player = GetOwner();
+        if (!player || !IsInSabermaw(*player) || !player->IsAlive() || !player->InSamePhase(me) || !player->IsWithinDistInMap(me, 65.0f) ||
+            player->GetQuestRewardStatus(QuestId) || IsWrongActor(*player))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (me->GetEntry() != Guide || player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE || !me->HasQuestObjectScope())
+            return;
+
+        if (!player->GetQuestObjectiveData(QuestId, InspectCredit))
+        {
+            if (player->GetExactDist(&TreasurePosition) < 70.0f && !me->GetMap()->GetGameObject(_treasure))
+                PublishTreasure(*player);
+            return;
+        }
+
+        if (player->GetExactDist(&TreasurePosition) > 18.0f)
+        {
+            if (_arrivalTimer || _walkTimer)
+                FollowOwner(*player);
+            return;
+        }
+
+        if (_arrivalTimer)
+        {
+            if (diff < _arrivalTimer)
+            {
+                _arrivalTimer -= diff;
+                return;
+            }
+            _arrivalTimer = 0;
+            Speak(me, player, 6);
+            me->CastSpell(player, DiscoverySpell, true);
+            return;
+        }
+
+        if (_walkTimer)
+        {
+            if (diff < _walkTimer)
+                _walkTimer -= diff;
+            else
+                FollowOwner(*player);
+            return;
+        }
+
+        _walkTimer = 12000;
+        me->GetMotionMaster()->MovePoint(ReachTreasure, TreasurePosition);
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        using namespace Bazwix;
+        if (type != POINT_MOTION_TYPE || point != ReachTreasure || !_walkTimer || me->GetExactDist(&TreasurePosition) > 2.0f)
+            return;
+        _walkTimer = 0;
+        if (Player* player = GetOwner(); player && IsInSabermaw(*player) && player->IsAlive() &&
+            player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE && player->GetExactDist(&TreasurePosition) <= 18.0f &&
+            player->GetQuestObjectiveData(QuestId, InspectCredit) && !player->GetQuestObjectiveData(QuestId, DiscoveryCredit))
+        {
+            Speak(me, player, 5);
+            _arrivalTimer = 1800;
+        }
+    }
+
+private:
+    Player* GetOwner() const
+    {
+        auto* summon = me->ToTempSummon();
+        return summon && summon->GetSummonerGUID().IsPlayer() ? ObjectAccessor::GetPlayer(*me, summon->GetSummonerGUID()) : nullptr;
+    }
+
+    bool IsWrongActor(Player const& player) const
+    {
+        auto status = player.GetQuestStatus(Bazwix::QuestId);
+        if (me->GetEntry() == Bazwix::Receiver)
+            return status != QUEST_STATUS_COMPLETE;
+        return status == QUEST_STATUS_COMPLETE || (status == QUEST_STATUS_NONE && !Bazwix::HasCaravanAccess(player));
+    }
+
+    void FollowOwner(Player& player)
+    {
+        _walkTimer = 0;
+        _arrivalTimer = 0;
+        me->GetMotionMaster()->MoveFollow(&player, 1.8f, float(M_PI));
+    }
+
+    void PublishTreasure(Player& player)
+    {
+        using namespace Bazwix;
+        auto treasure = std::make_unique<GameObject>();
+        Map* map = me->GetMap();
+        if (!treasure->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), Treasure, map, me->GetPhaseMask(),
+            TreasurePosition, G3D::Quat(0, 0, 0, 1), 100, GO_STATE_READY))
+            return;
+
+        treasure->SetPhaseId(me->GetPhases(), false);
+        treasure->SetSummonerGUID(me->GetGUID());
+        treasure->SetSpawnedByDefault(false);
+        treasure->SetRespawnTime(0);
+        player.BindQuestObject(QuestId, treasure.get());
+        if (!treasure->EnableQuestScopedCollision() || !map->AddToMap(treasure.get()))
+        {
+            treasure->CleanupsBeforeDelete();
+            return;
+        }
+        _treasure = treasure.release()->GetGUID();
+    }
+
+    ObjectGuid _treasure;
+    uint32 _walkTimer = 0;
+    uint32 _arrivalTimer = 0;
+};
+
+struct go_wod_bazwix_treasure : GameObjectAI
+{
+    explicit go_wod_bazwix_treasure(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipUse(Player* player) override
+    {
+        using namespace Bazwix;
+        if (!player || !IsInSabermaw(*player) || !player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() ||
+            !go->CanTargetQuestObject(player) || !player->canSeeOrDetect(go) || !player->IsWithinLOSInMap(go) ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE ||
+            player->GetQuestObjectiveData(QuestId, InspectCredit))
+            return true;
+        Creature* guide = FindActor(*player, Guide);
+        return !guide || guide->AI()->GetGUID(Treasure) != go->GetGUID();
+    }
+};
+
+class player_wod_bazwix : public PlayerScript
+{
+public:
+    player_wod_bazwix() : PlayerScript("player_wod_bazwix") { }
+
+    void OnUpdate(Player* player, uint32 diff) override
+    {
+        using namespace Bazwix;
+        if (!IsInSabermaw(*player) || !player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() || player->isInFlight())
+            return;
+        auto const* quest = sQuestDataStore->GetQuestTemplate(QuestId);
+        if (!quest)
+            return;
+        auto const status = player->GetQuestStatus(QuestId);
+        if (status == QUEST_STATUS_NONE && (!HasCaravanAccess(*player) || !player->CanTakeQuest(quest, false)))
+            return;
+        if (status != QUEST_STATUS_NONE && status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE)
+            return;
+        if (status == QUEST_STATUS_COMPLETE && (!player->GetQuestObjectiveData(QuestId, InspectCredit) || !player->GetQuestObjectiveData(QuestId, DiscoveryCredit)))
+            return;
+
+        uint32 const entry = status == QUEST_STATUS_COMPLETE ? Receiver : Guide;
+        if (FindActor(*player, entry))
+            return;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            uint32& elapsed = _retry[player->GetGUID()];
+            elapsed += diff;
+            if (elapsed < 1000)
+                return;
+            elapsed = 0;
+        }
+
+        Position const pos = player->GetNearPosition(2.0f, float(M_PI));
+        if (auto const* properties = sSummonPropertiesStore.LookupEntry(SummonProperties))
+            if (auto* actor = player->GetMap()->SummonCreature(entry, pos, properties, 0, player, ObjectGuid::Empty,
+                entry == Guide ? SummonGuide : 0, 0, player->GetGUID()))
+                actor->SetTempSummonType(TEMPSUMMON_MANUAL_DESPAWN);
+    }
+
+    void OnMapChanged(Player* player) override { Forget(player); }
+    void OnLogout(Player* player) override { Forget(player); }
+
+private:
+    void Forget(Player* player)
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        _retry.erase(player->GetGUID());
+    }
+
+    std::mutex _mutex;
+    std::unordered_map<ObjectGuid, uint32> _retry;
+};
 }
 
 void AddSC_wod_nagrand_ring_of_trials()
 {
     RegisterCreatureAI(npc_wod_ring_of_trials_guzrug);
+}
+
+void AddSC_wod_nagrand_bazwix()
+{
+    RegisterCreatureAI(npc_wod_bazwix);
+    RegisterGameObjectAI(go_wod_bazwix_treasure);
+    new player_wod_bazwix();
 }
 
 void AddSC_wod_nagrand()
@@ -282,4 +553,5 @@ void AddSC_wod_nagrand()
     RegisterCreatureAI(npc_wod_brokyo);
     new npc_wod_brokyo_possession();
     AddSC_wod_nagrand_ring_of_trials();
+    AddSC_wod_nagrand_bazwix();
 }
