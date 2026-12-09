@@ -19,6 +19,7 @@
 #define GarrisonMgr_h__
 
 #include "DB2Stores.h"
+#include "GarrisonGlobal.h"
 
 struct randShipment
 {
@@ -167,7 +168,7 @@ public:
     TradeskillList const * GetTradeSkill(uint32 npcID);
 
     GarrMissionEntry const* GetNextMissionInQuestLine(uint32 missionID);
-    GarrMissionEntry const* GetMissionAtFollowerTaking(uint32 followerID);
+    GarrMissionEntry const* GetMissionAtFollowerTaking(uint32 followerID, GarrisonFactionIndex faction);
 
     GarrShipment const* GetGarrShipment(uint32 entry, ShipmentGetType type, uint8 classID) const;
     uint32 GetShipmentID(GarrShipment const* shipment);

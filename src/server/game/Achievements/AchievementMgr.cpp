@@ -3497,6 +3497,12 @@ bool AchievementMgr<T>::RequirementsSatisfied(CriteriaTree const* tree, Achievem
             break;
         }
         case CRITERIA_TYPE_START_GARRISON_MISSION:
+            // The two introductions use the first mission of their own garrison.
+            if (tree->ID == 35706 || tree->Entry->Parent == 35706)
+                return miscValue1 == 2;  // Gronnlings Abound
+            if (tree->ID == 36180 || tree->Entry->Parent == 36180)
+                return miscValue1 == 66; // Killing the Corrupted
+            return true;
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION:
             return true;
         default:

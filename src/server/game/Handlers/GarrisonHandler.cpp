@@ -192,6 +192,7 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
 
         if (Garrison* garrison = _player->GetGarrison())
         {
+            garrison->RestoreTutorialMission();
             for (const std::pair<uint64, Mission>& mission : garrison->GetMissions(GARRISON_TYPE_GARRISON))
             {
                 // TODO: going from uint64 to int32 (see GarrisonPackets.cpp), will this ever be a problem?

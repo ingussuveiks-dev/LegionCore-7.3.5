@@ -967,9 +967,22 @@ GarrMissionEntry const* GarrisonMgr::GetNextMissionInQuestLine(uint32 missionID)
     return Trinity::Containers::MapGetValuePtr(_nextMission, missionID);
 }
 
-GarrMissionEntry const* GarrisonMgr::GetMissionAtFollowerTaking(uint32 followerID)
+GarrMissionEntry const* GarrisonMgr::GetMissionAtFollowerTaking(uint32 followerID, GarrisonFactionIndex faction)
 {
-    return Trinity::Containers::MapGetValuePtr(_nextMissionByFollower, followerID);
+    auto* mission = Trinity::Containers::MapGetValuePtr(_nextMissionByFollower, followerID);
+    if (!mission)
+        return nullptr;
+
+    uint16 const texture = faction == GARRISON_FACTION_INDEX_HORDE ? 101 : 106;
+    if (mission->UiTextureKitID == texture)
+        return mission;
+
+    // Both factions can use the same follower record. Find the mission for this faction.
+    for (auto const& entry : _MissionLineStore)
+        if (entry.second.Reqfollower && entry.second.Reqfollower->ID == followerID && entry.second.MissionID->UiTextureKitID == texture)
+            return entry.second.MissionID;
+
+    return mission->UiTextureKitID == 101 || mission->UiTextureKitID == 106 ? nullptr : mission;
 }
 
 std::list<GameObjectData> const* GarrisonMgr::GetGoSpawnBuilding(uint32 plotID, uint32 build) const

@@ -413,7 +413,7 @@ bool Garrison::LoadFromDB(PreparedQueryResult const& garrison, PreparedQueryResu
             }
 
             if (_missionIds[foloowerEntry->GarrTypeID].empty())
-                if (auto mission = sGarrisonMgr.GetMissionAtFollowerTaking(followerId))
+                if (auto mission = sGarrisonMgr.GetMissionAtFollowerTaking(followerId, GetFaction()))
                     AddMission(mission->ID);
 
             if (foloowerEntry->Vitality)
@@ -1603,10 +1603,34 @@ void Garrison::AddFollower(uint32 garrFollowerId)
     _owner->UpdateAchievementCriteria(CRITERIA_TYPE_RECRUIT_GARRISON_FOLLOWER, garrFollowerId);
     _owner->UpdateAchievementCriteria(CRITERIA_TYPE_RECRUIT_GARRISON_FOLLOWER_COUNT, garrFollowerId, _followerIds[followerEntry->GarrTypeID].count(garrFollowerId));
 
-    if (auto mission = sGarrisonMgr.GetMissionAtFollowerTaking(garrFollowerId))
+    if (auto mission = sGarrisonMgr.GetMissionAtFollowerTaking(garrFollowerId, GetFaction()))
         AddMission(mission->ID);
 
     _owner->UpdateForQuestWorldObjects();
+}
+
+void Garrison::RestoreTutorialMission()
+{
+    uint32 const follower = 34; // Olin Umberhide and Qiana Moonshadow share this record.
+    bool const horde = GetFaction() == GARRISON_FACTION_INDEX_HORDE;
+    uint32 const quest = horde ? 34775 : 34692;
+    uint32 const recruitment = horde ? 34462 : 34646;
+    uint32 const mission = horde ? 2 : 66;
+    if (!_owner->GetMap()->IsGarrison() || _owner->GetInstanceId() != _owner->GetGUIDLow() ||
+        _owner->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE || !_owner->GetQuestRewardStatus(recruitment) ||
+        !_followerIds[GARRISON_TYPE_GARRISON].count(follower))
+        return;
+
+    if (auto* existing = GetMissionByRecID(mission))
+    {
+        if (existing->PacketInfo.StartTime && existing->PacketInfo.State != MISSION_STATE_AVAILABLE)
+            _owner->AchieveCriteriaCredit(horde ? 35706 : 36180);
+        return;
+    }
+
+    auto* tutorial = sGarrisonMgr.GetMissionAtFollowerTaking(follower, GetFaction());
+    if (tutorial && tutorial->ID == mission)
+        AddMission(mission, false);
 }
 
 //! basic follower has rand 4.  for shaman look at http://ru.wowhead.com/champion=608#english-comments
