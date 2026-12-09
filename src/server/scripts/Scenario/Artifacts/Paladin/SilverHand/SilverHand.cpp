@@ -6,8 +6,11 @@
 #include "ArtifactAcquisitionInventory.h"
 #include "ScriptedCreature.h"
 #include "CreatureTextMgr.h"
+#include "EventObject.h"
 #include "GameObjectAI.h"
 #include "Item.h"
+#include "LFGMgr.h"
+#include "MapManager.h"
 #include "ObjectAccessor.h"
 #include "Scenario.h"
 #include "ScenarioMgr.h"
@@ -51,6 +54,59 @@ namespace SilverHandEntrance
         return scenario && scenario->GetScenarioId() == 1092 && scenario->GetCurrentStep() <= 1;
     }
 }
+
+class eventobject_silver_hand_camp : public EventObjectScript
+{
+public:
+    eventobject_silver_hand_camp() : EventObjectScript("eventobject_silver_hand_camp") { }
+
+    bool IsTriggerMeets(Player* player, EventObject* camp) override
+    {
+        return camp && camp->GetEntry() == 2612 && camp->GetMapId() == 0 &&
+            player && player->IsInWorld() && player->CanContact() && player->IsAlive() &&
+            player->GetMap() == camp->GetMap() && player->getClass() == CLASS_PALADIN &&
+            !player->IsBeingTeleported() && !player->IsFlying() && !player->isInFlight() &&
+            !player->GetVehicle() && !player->GetTransport() && !player->isInCombat() &&
+            !player->GetGroup() && !player->GetScenarioId() &&
+            player->GetQuestStatus(42120) == QUEST_STATUS_INCOMPLETE &&
+            !player->GetQuestRewardStatus(42120) && !player->GetQuestObjectiveData(42120, 106357);
+    }
+
+    bool OnTrigger(Player* player, EventObject* camp, bool enter) override
+    {
+        if (!enter || !IsTriggerMeets(player, camp))
+            return false;
+
+        constexpr uint16 TombMap = 1539;
+        constexpr uint16 ScenarioId = 1092;
+        // The native Holy outdoor safe location is within sight of Travard.
+        WorldSafeLocsEntry const* landing = sWorldSafeLocsStore.LookupEntry(5488);
+        lfg::LFGDungeonData const* route = sLFGMgr->GetLFGDungeon(1249u);
+        if (!landing || landing->MapID != TombMap || !route || !route->dbc ||
+            route->dbc->MapID != TombMap || route->dbc->ScenarioID != ScenarioId ||
+            !sScenarioMgr->GetScenarioSteps(ScenarioId))
+        {
+            TC_LOG_ERROR("scripts", "Silver Hand entry: missing native Holy camp location or scenario route");
+            return false;
+        }
+
+        Position const destination(landing->Loc.X, landing->Loc.Y, landing->Loc.Z, landing->Loc.O * float(M_PI) / 180.0f);
+        if (!MapManager::IsValidMapCoord(TombMap, destination.GetPositionX(), destination.GetPositionY(),
+            destination.GetPositionZ(), destination.GetOrientation()))
+        {
+            TC_LOG_ERROR("scripts", "Silver Hand entry: invalid native Holy camp coordinates");
+            return false;
+        }
+
+        player->SetScenarioId(ScenarioId);
+        if (player->TeleportTo(TombMap, &destination))
+            return true;
+
+        player->SetScenarioId(0);
+        TC_LOG_WARN("scripts", "Silver Hand entry: camp transfer rejected for player %u", player->GetGUIDLow());
+        return false;
+    }
+};
 
 namespace SilverHandProcession
 {
@@ -1846,6 +1902,7 @@ public:
 
 void AddSC_SilverHand()
 {
+    new eventobject_silver_hand_camp();
     new npc_travar_first();
     new npc_travar_second();
     new npc_travar_third();
