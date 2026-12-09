@@ -56,6 +56,8 @@ public:
         ObjectGuid m_AuchindounCrystal;
         ObjectGuid m_TriggerBubbleMiddleNyamiGuid;
         ObjectGuid m_TriggerAzzakelFelPortalGuid;
+        static constexpr uint32 HiddenTeronogorPlatformPhase = 2;
+        GuidUnorderedSet m_TeronogorPlatformActors;
         bool m_KaatharDied;
         bool m_TuulaniSummoned;
 
@@ -66,6 +68,23 @@ public:
             //instance->SetObjectVisibility(150.0f);
 
             SetBossNumber(DataMaxBosses);
+        }
+
+        bool SetBossState(uint32 id, EncounterState state) override
+        {
+            bool const changed = InstanceScript::SetBossState(id, state);
+            if (changed && id == DataBossAzzakael)
+                for (ObjectGuid const& guid : m_TeronogorPlatformActors)
+                    if (Creature* actor = instance->GetCreature(guid))
+                        UpdateTeronogorPlatformPhase(*actor);
+            return changed;
+        }
+
+        void UpdateTeronogorPlatformPhase(Creature& actor)
+        {
+            uint32 const phase = GetBossState(DataBossAzzakael) == DONE ? PHASEMASK_NORMAL : HiddenTeronogorPlatformPhase;
+            if (actor.GetPhaseMask() != phase)
+                actor.SetPhaseMask(phase, true);
         }
 
         void OnGameObjectCreate(GameObject* gameObject) override
@@ -110,6 +129,25 @@ public:
         {
             if (creature)
             {
+                switch (creature->GetEntry())
+                {
+                    case BossTeronogor:
+                    case CreatureZipteq:
+                    case CreatureZashoo:
+                    case CreatureShaadum:
+                    case CreatureGulkosh:
+                    case CreatureGromtashTheDestructor:
+                    case CreatureDurem:
+                        if (auto const* spawn = creature->GetCreatureData(); spawn && spawn->phaseMask == HiddenTeronogorPlatformPhase)
+                        {
+                            m_TeronogorPlatformActors.insert(creature->GetGUID());
+                            UpdateTeronogorPlatformPhase(*creature);
+                        }
+                        break;
+                    default:
+                        break;
+                }
+
                 switch (creature->GetEntry())
                 {
                     case CreatureSoulBinderTuulani01:
@@ -181,6 +219,12 @@ public:
                         break;
                 }
             }
+        }
+
+        void OnCreatureRemove(Creature* creature) override
+        {
+            m_TeronogorPlatformActors.erase(creature->GetGUID());
+            InstanceScript::OnCreatureRemove(creature);
         }
 
         void OnUnitDeath(Unit* unit) override
