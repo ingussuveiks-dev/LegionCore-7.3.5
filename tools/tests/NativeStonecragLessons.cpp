@@ -1,14 +1,22 @@
 #define GARRISON_SMOKE_NATIVE_SUPPORT_ONLY
 #include "NativeGarrisonSmoke.cpp"
 #include "ConditionMgr.h"
+#include "CreatureTextMgr.h"
 #include "GameObject.h"
+#include "Item.h"
 #include "LootPackets.h"
+#include "SmartScriptMgr.h"
+#include "SpellPackets.h"
+
+void AddSC_stonecrag_archaeology();
 
 namespace
 {
 constexpr uint32 Introduction = 34810, Mineralogy = 34809, Help = 34811, Archaeology = 35632, Teamwork = 35663;
 constexpr uint32 Gabby = 80184, Gazmolf = 79201, Trixi = 82658, GoldOMatic = 230882;
 constexpr uint32 Soil = 230866, Core = 111874, Antiquity = 111891, Reliquary = 113272, Beacon = 113217;
+constexpr uint32 VaultFocus = 232570, PlaceBeacon = 166074, BeaconCredit = 82500, RelicCredit = 82502;
+constexpr uint32 BeaconActor = 82455, RelicActor = 82434;
 constexpr uint64 GabbySpawn = 318329, GazmolfSpawn = 318748, TrixiSpawn = 318746;
 
 void LoadStonecrag()
@@ -37,6 +45,10 @@ void LoadStonecrag()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(80144,79402,82619)");
     WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Item IN(111874,113272)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry IN(34809,34810,34811,35632,35663)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid IN(82416,82434,82455,82462,82463,82465)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(82416,82462,82463,82465)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(166074,166160)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position AS SELECT * FROM legion_world.spell_target_position WHERE id=166160");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     Require(sObjectMgr->LoadTrinityStrings(), "Client strings did not load");
@@ -49,6 +61,17 @@ void LoadStonecrag()
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+    sSpellMgr->LoadSpellTargetPositions();
+    sCreatureTextMgr->LoadCreatureTexts();
+    sSmartScriptMgr->LoadSmartAIFromDB();
+    if (!std::getenv("STONECRAG_OBSERVE_BEACON"))
+    {
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_stonecrag_archaeology();
+        sScriptMgr->SwapScriptContext(true);
+        sScriptDataStore->LoadSpellScriptNames();
+        sScriptDataStore->ValidateSpellScripts();
+    }
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 26000000);
     sObjectMgr->LoadCreatures();
@@ -77,6 +100,106 @@ GameObject& GetStonecragObject(LootPlayer& player, uint32 entry, uint64 spawn)
     Require(object, "An original Stonecrag object did not publish");
     object->Update(3000);
     return *object;
+}
+
+void UseBeacon(LootPlayer& player)
+{
+    Item* item = player.GetItemByEntry(Beacon);
+    Require(item && item->IsInWorld(), "The quest beacon is missing from carried inventory");
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.itemGUID = item->GetGUID();
+    use.bagIndex = item->GetBagSlot();
+    use.slot = item->GetSlot();
+    use.Cast.SpellID = PlaceBeacon;
+    player.GetSession()->HandleUseItemOpcode(use);
+}
+
+void ExpireBeaconCooldown(LootPlayer& player)
+{
+    player.GetGlobalCooldownMgr().CancelGlobalCooldown(sSpellMgr->GetSpellInfo(PlaceBeacon));
+    player.RemoveSpellCooldown(PlaceBeacon);
+    for (auto const* effect : sObjectMgr->GetItemTemplate(Beacon)->Effects)
+        if (effect->SpellCategoryID)
+            player.RemoveSpellCategoryCooldown(effect->SpellCategoryID);
+}
+
+void CheckBeacon(LootPlayer& player, Creature& gazmolf)
+{
+    UseBeacon(player);
+    Tick(player, 3500);
+    Require(!player.GetQuestObjectiveData(Archaeology, BeaconCredit) && player.GetSummonList(BeaconActor)->empty(),
+        "The real beacon accepted an item use away from the Vault focus");
+    GetStonecragObject(player, VaultFocus, 120992);
+    UseBeacon(player);
+    Tick(player, 3500);
+    auto const* beacons = player.GetSummonList(BeaconActor);
+    Require(beacons->size() == 1, "The original beacon did not publish for its item owner");
+    Require(player.GetQuestObjectiveData(Archaeology, BeaconCredit) == 1, "The real beacon did not record placement at the Vault focus");
+    Creature* beacon = player.GetMap()->GetCreature(beacons->front());
+    Require(beacon, "The native beacon was missing from the Vault map");
+    if (std::getenv("STONECRAG_OBSERVE_BEACON"))
+    {
+        Require(player.GetQuestObjectiveData(Archaeology, RelicCredit) == 1 && player.GetSummonList(RelicActor)->empty(),
+            "The original data did not reproduce instant credit without a relic");
+        std::cout << "EXPECTED COUNTERFACTUAL the real beacon gave relic credit without a relic or excavation team\n";
+        Move(player, SpawnPoint(GazmolfSpawn));
+        return;
+    }
+
+    Require(beacon->HasQuestObjectScope() && !beacon->IsQuestObjectExpired() &&
+        beacon->ToTempSummon()->GetSummonerGUID() == player.GetGUID() &&
+        !player.GetQuestObjectiveData(Archaeology, RelicCredit), "The private beacon conceded the relic before the excavation");
+    Require(player.CastSpell(&player, 166160, true) != SPELL_CAST_OK && player.GetSummonList(RelicActor)->empty(),
+        "A relic cast outside the team's recovery cue was accepted");
+    ExpireBeaconCooldown(player);
+    UseBeacon(player);
+    Tick(player, 200);
+    Require(beacons->size() == 1, "A repeated item packet duplicated the active scene");
+    beacon->Update(100);
+    Move(player, SpawnPoint(GazmolfSpawn));
+    Reward(player, gazmolf, Archaeology);
+    Require(!player.GetQuestRewardStatus(Archaeology), "Gazmolf gave the reward before the relic was recovered");
+    beacon->Update(100);
+    Require(beacon->IsDespawn(), "A departed owner left the first beacon active");
+    player.GetMap()->RemoveAllObjectsInRemoveList();
+    GetStonecragObject(player, VaultFocus, 120992);
+    ExpireBeaconCooldown(player);
+    UseBeacon(player);
+    Tick(player, 3500);
+    Require(beacons->size() == 1, "The beacon did not restart after re-entering the Vault");
+    beacon = player.GetMap()->GetCreature(beacons->front());
+    Require(beacon && beacon->HasQuestObjectScope(), "The restarted scene lost its quest scope");
+    beacon->Update(100);
+    for (uint32 entry : {82463u,82465u,82462u,82416u})
+    {
+        auto const* crew = beacon->GetSummonList(entry);
+        Require(crew->size() == 1, "A native away team member failed to publish");
+        Creature* member = player.GetMap()->GetCreature(crew->front());
+        Require(member && member->ToTempSummon()->GetSummonerGUID() == beacon->GetGUID() &&
+            member->GetQuestObjectScope().lock() == beacon->GetQuestObjectScope().lock(),
+            "An away team member did not inherit the actual beacon's private quest scope");
+    }
+    for (uint32 i = 0; i < 338; ++i)
+        beacon->Update(100);
+    Require(!player.GetQuestObjectiveData(Archaeology, RelicCredit) && player.GetSummonList(RelicActor)->empty(),
+        "The relic was published before the team's recovery cue");
+    beacon->Update(100);
+    Tick(player, 1000);
+    Require(player.GetQuestObjectiveData(Archaeology, RelicCredit) == 1 && player.GetSummonList(RelicActor)->size() == 1,
+        "The original relic cast did not publish its actor and award credit at the recovery cue");
+    Creature const* relic = player.GetMap()->GetCreature(player.GetSummonList(RelicActor)->front());
+    Require(relic && relic->GetQuestObjectScope().lock() == beacon->GetQuestObjectScope().lock() &&
+        relic->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 166160, "The relic lost its native provenance or quest owner");
+    ExpireBeaconCooldown(player);
+    UseBeacon(player);
+    Tick(player, 200);
+    Require(beacons->size() == 1 && player.GetSummonList(RelicActor)->size() == 1,
+        "A completed excavation accepted another beacon use");
+    Move(player, SpawnPoint(GazmolfSpawn));
+    Reward(player, gazmolf, Archaeology);
+    Require(player.GetQuestRewardStatus(Archaeology) && !player.GetItemCount(Beacon, false),
+        "Gazmolf did not reward the actual excavation and remove the quest item");
+    std::cout << "PASS real beacon, private away team, delayed relic publication, and Gazmolf's reward packet\n";
 }
 
 void TakeStonecragLoot(LootPlayer& player, ObjectGuid source, Loot& nativeLoot, uint32 itemId)
@@ -218,6 +341,7 @@ void CheckStonecrag()
     Accept(player, gazmolf, Teamwork);
     Require(player.GetItemCount(Beacon, false) == 1 && player.IsActiveQuest(Archaeology) && player.IsActiveQuest(Teamwork),
         "Gazmolf did not offer both later lessons and the original beacon");
+    CheckBeacon(player, gazmolf);
 
     kills = 0;
     for (uint64 spawn : {318753u,318762u,318764u,318767u,318768u,318775u,318782u,318787u,318789u,318791u})

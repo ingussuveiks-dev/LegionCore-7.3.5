@@ -59,6 +59,7 @@
 #include "LFGMgr.h"
 #include "Map.h"
 #include "BrokenPrecipice.h"
+#include "StonecragArchaeology.h"
 #include "FelsoulHuntRide.h"
 #include "SurrenderOrElse.h"
 #include "SunsongRanchTutorial.h"
@@ -5809,6 +5810,12 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE) && scenario && scenario->GetScenarioId() == scenarioId)
             owner->BindQuestObject(questId, summon);
     }
+
+    if (GetId() == StonecragArchaeology::VaultMap && summoner &&
+        ((spellId == StonecragArchaeology::PlaceBeacon && entry == StonecragArchaeology::Beacon) ||
+            (spellId == StonecragArchaeology::SummonRelic && entry == StonecragArchaeology::Relic)))
+        if (Player* owner = summoner->ToPlayer())
+            owner->BindQuestObject(StonecragArchaeology::QuestId, summon);
 
     if (greblinRescuer)
         greblinRescuer->BindQuestObject(BrokenPrecipice::Rescue, summon);

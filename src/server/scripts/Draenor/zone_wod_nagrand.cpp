@@ -5,6 +5,7 @@
 #include "GossipDef.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "Item.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -16,6 +17,9 @@
 #include "ScriptedCreature.h"
 #include "SmartAI.h"
 #include "SmartScript.h"
+#include "Spell.h"
+#include "SpellScript.h"
+#include "StonecragArchaeology.h"
 #include "TemporarySummon.h"
 #include <array>
 #include <mutex>
@@ -531,6 +535,237 @@ private:
     std::mutex _mutex;
     std::unordered_map<ObjectGuid, uint32> _retry;
 };
+
+namespace Archaeology
+{
+using namespace StonecragArchaeology;
+
+constexpr uint32 Gazmolf = 82463, Scanner = 82462, Engineer = 82465, RedShirt = 82416;
+constexpr uint32 RelicCue = 84449;
+constexpr uint32 SceneEnd = 56000;
+constexpr uint32 RecoveringRelic = 1;
+
+bool CanExcavate(Player& player)
+{
+    return player.GetMapId() == VaultMap && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        !player.HasPendingTeleport() && !player.GetVehicle() && !player.isInFlight() &&
+        player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(QuestId, RelicCredit);
+}
+
+Creature* FindActor(Unit& owner, uint32 entry, uint32 spell)
+{
+    for (auto const& guid : *owner.GetSummonList(entry))
+        if (Creature* actor = owner.GetMap()->GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+            actor->HasQuestObjectScope() && !actor->IsQuestObjectExpired() &&
+            actor->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == spell)
+            return actor;
+    return nullptr;
+}
+
+struct npc_stonecrag_beacon : ScriptedAI
+{
+    explicit npc_stonecrag_beacon(Creature* creature) : ScriptedAI(creature) { }
+
+    void SetGUID(ObjectGuid const& guid, int32) override
+    {
+        _focus = guid;
+        // The native beacon's 30-second lifetime ends before the recovery line.
+        me->ToTempSummon()->SetTempSummonType(TEMPSUMMON_MANUAL_DESPAWN);
+    }
+    uint32 GetData(uint32 type) const override { return type == RecoveringRelic && _recoveringRelic; }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        TempSummon* beacon = me->ToTempSummon();
+        if (!beacon || me->GetMapId() != VaultMap || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != PlaceBeacon)
+            return;
+
+        Unit* summoner = beacon->GetSummoner();
+        Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || !owner->IsInWorld() || owner->GetMap() != me->GetMap() || !me->HasQuestObjectScope() ||
+            me->IsQuestObjectExpired() || !owner->IsAlive() || owner->HasPendingTeleport() ||
+            !me->IsWithinDistInMap(owner, 40.0f) || !me->InSamePhase(owner))
+        {
+            Retire();
+            return;
+        }
+
+        _elapsed += diff;
+        if (_elapsed >= SceneEnd)
+        {
+            Retire();
+            return;
+        }
+
+        if (!_started)
+        {
+            if (!CanExcavate(*owner) || !owner->GetQuestObjectiveData(QuestId, PlacementCredit) || _focus.IsEmpty())
+            {
+                Retire();
+                return;
+            }
+            _started = true;
+            me->CastSpell(me->GetPosition(), SummonTeam, true);
+            for (std::size_t index = 0; index < Team.size(); ++index)
+            {
+                Creature* actor = FindActor(*me, Team[index], SummonTeam);
+                auto const* text = sCreatureTextMgr->GetTextGroup(Team[index], TEXT_GROUP_TIMER);
+                if (!actor || !text)
+                {
+                    TC_LOG_ERROR("scripts", "Stonecrag archaeology: missing away team actor or dialogue for entry %u", Team[index]);
+                    Retire();
+                    return;
+                }
+                _team[index] = actor->GetGUID();
+            }
+        }
+
+        for (std::size_t index = 0; index < Team.size(); ++index)
+        {
+            Creature* actor = me->GetMap()->GetCreature(_team[index]);
+            auto const* texts = sCreatureTextMgr->GetTextGroup(Team[index], TEXT_GROUP_TIMER);
+            if (!actor || actor->IsDespawn() || !actor->IsAlive() || !texts)
+            {
+                Retire();
+                return;
+            }
+            while (_nextLine[index] < texts->size() && (*texts)[_nextLine[index]].MinTimer <= _elapsed)
+            {
+                auto const& line = (*texts)[_nextLine[index]++];
+                sCreatureTextMgr->SendText(actor, &line, owner->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+                if (line.SpellID)
+                    actor->CastSpell(actor, line.SpellID, true);
+                if (line.BroadcastTextID == RelicCue)
+                    RecoverRelic(*owner);
+            }
+        }
+    }
+
+private:
+    void RecoverRelic(Player& owner)
+    {
+        GameObject* focus = me->GetMap()->GetGameObject(_focus);
+        if (!CanExcavate(owner) || !focus || !focus->isSpawned() || !focus->InSamePhase(&owner) ||
+            !focus->IsWithinDistInMap(&owner, 25.0f))
+            return;
+        _recoveringRelic = true;
+        if (owner.CastSpell(&owner, SummonRelic, true) != SPELL_CAST_OK)
+            TC_LOG_ERROR("scripts", "Stonecrag archaeology: the away team could not cast the relic recovery spell");
+        _recoveringRelic = false;
+    }
+
+    void Retire()
+    {
+        for (uint32 entry : Team)
+            if (Creature* actor = FindActor(*me, entry, SummonTeam))
+                actor->DespawnOrUnsummon();
+        me->DespawnOrUnsummon();
+    }
+
+    static constexpr std::array<uint32, 4> Team{{Gazmolf, Engineer, Scanner, RedShirt}};
+    std::array<ObjectGuid, Team.size()> _team{};
+    std::array<std::size_t, Team.size()> _nextLine{};
+    ObjectGuid _focus;
+    uint32 _elapsed = 0;
+    bool _started = false;
+    bool _recoveringRelic = false;
+};
+
+class spell_stonecrag_place_beacon : public SpellScript
+{
+    PrepareSpellScript(spell_stonecrag_place_beacon);
+
+    SpellCastResult Check()
+    {
+        Player* owner = GetCaster()->ToPlayer();
+        Item* item = GetCastItem();
+        if (!owner || !CanExcavate(*owner) || !item || item->GetEntry() != BeaconItem ||
+            item->GetOwnerGUID() != owner->GetGUID() || FindActor(*owner, Beacon, PlaceBeacon))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        auto attempt = owner->GetQuestCancellationReceipt(QuestId);
+        if (_attempt && _attempt != attempt)
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        _attempt = std::move(attempt);
+        return _attempt && !_attempt->load() ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    }
+
+    void CheckSummon(SpellEffIndex index)
+    {
+        auto const* focus = GetSpell()->GetFocusObject();
+        _publishing = focus && focus->GetEntry() == Focus && focus->GetDBTableGUIDLow() == FocusSpawn &&
+            focus->isSpawned() && focus->InSamePhase(GetCaster()) && Check() == SPELL_CAST_OK;
+        if (!_publishing)
+            PreventHitDefaultEffect(index);
+    }
+
+    void AcknowledgePlacement(SpellEffIndex index)
+    {
+        Player* owner = GetHitPlayer();
+        Creature* actor = owner ? FindActor(*owner, Beacon, PlaceBeacon) : nullptr;
+        auto const* focus = GetSpell()->GetFocusObject();
+        if (!_publishing || !actor || !focus || !actor->IsAIEnabled)
+            PreventHitDefaultEffect(index);
+        else
+            actor->AI()->SetGUID(focus->GetGUID(), 0);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_stonecrag_place_beacon::Check);
+        OnEffectHit += SpellEffectFn(spell_stonecrag_place_beacon::CheckSummon, EFFECT_0, SPELL_EFFECT_SUMMON);
+        OnEffectHitTarget += SpellEffectFn(spell_stonecrag_place_beacon::AcknowledgePlacement, EFFECT_1, SPELL_EFFECT_KILL_CREDIT);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    bool _publishing = false;
+};
+
+class spell_stonecrag_recover_relic : public SpellScript
+{
+    PrepareSpellScript(spell_stonecrag_recover_relic);
+
+    SpellCastResult Check()
+    {
+        Player* owner = GetCaster()->ToPlayer();
+        Creature* beacon = owner && CanExcavate(*owner) ? FindActor(*owner, Beacon, PlaceBeacon) : nullptr;
+        if (!beacon || !beacon->IsAIEnabled || !beacon->AI()->GetData(RecoveringRelic))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        _beacon = beacon->GetGUID();
+        return SPELL_CAST_OK;
+    }
+
+    void AcknowledgeRelic(SpellEffIndex index)
+    {
+        Player* owner = GetHitPlayer();
+        Creature* beacon = owner && CanExcavate(*owner) ? FindActor(*owner, Beacon, PlaceBeacon) : nullptr;
+        Creature* relic = owner ? FindActor(*owner, Relic, SummonRelic) : nullptr;
+        if (!beacon || beacon->GetGUID() != _beacon || !relic ||
+            beacon->GetQuestObjectScope().lock() != relic->GetQuestObjectScope().lock())
+        {
+            TC_LOG_ERROR("scripts", "Stonecrag archaeology: missing recovery acknowledgement (owner %u, beacon %u, relic %u)",
+                uint32(owner != nullptr), uint32(beacon && beacon->GetGUID() == _beacon), uint32(relic != nullptr));
+            PreventHitDefaultEffect(index);
+        }
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_stonecrag_recover_relic::Check);
+        OnEffectHitTarget += SpellEffectFn(spell_stonecrag_recover_relic::AcknowledgeRelic, EFFECT_1, SPELL_EFFECT_KILL_CREDIT);
+    }
+
+    ObjectGuid _beacon;
+};
+}
+}
+
+void AddSC_stonecrag_archaeology()
+{
+    using namespace Archaeology;
+    RegisterCreatureAI(npc_stonecrag_beacon);
+    RegisterSpellScript(spell_stonecrag_place_beacon);
+    RegisterSpellScript(spell_stonecrag_recover_relic);
 }
 
 void AddSC_wod_nagrand_ring_of_trials()
@@ -554,4 +789,5 @@ void AddSC_wod_nagrand()
     new npc_wod_brokyo_possession();
     AddSC_wod_nagrand_ring_of_trials();
     AddSC_wod_nagrand_bazwix();
+    AddSC_stonecrag_archaeology();
 }

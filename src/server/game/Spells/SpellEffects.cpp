@@ -109,6 +109,7 @@
 #include "Vehicle.h"
 #include "GilneasBatFlight.h"
 #include "RunawayShredder.h"
+#include "StonecragArchaeology.h"
 #include "SurrenderOrElse.h"
 #include "WaypointMovementGenerator.h"
 #include "WestfallVision.h"
@@ -4463,8 +4464,11 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
                 }
                 case SUMMON_TYPE_MINIPET:
                 {
-                    // Firestarter checks the native item's provenance during InitSummon.
-                    uint32 const sourceSpell = m_spellInfo->Id == 67410 && entry == 35386 ? m_spellInfo->Id : 0;
+                    // These actors use the source spell to establish their quest ownership on publication.
+                    bool const firestarter = m_spellInfo->Id == 67410 && entry == 35386;
+                    bool const stonecragRelic = m_spellInfo->Id == StonecragArchaeology::SummonRelic &&
+                        entry == StonecragArchaeology::Relic && properties->ID == StonecragArchaeology::RelicProperties;
+                    uint32 const sourceSpell = firestarter || stonecragRelic ? m_spellInfo->Id : 0;
                     summon = m_caster->GetMap()->SummonCreature(entry, *destTarget, properties, duration, m_originalCaster,
                         ObjectGuid::Empty, sourceSpell);
                     if (!summon || !summon->HasUnitTypeMask(UNIT_MASK_MINION))
