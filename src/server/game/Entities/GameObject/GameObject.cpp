@@ -1742,6 +1742,7 @@ constexpr QuestItemObjectUse::Binding QuestItemObjects[] =
     {QuestionTheSlaves::Chain, 0, QuestionTheSlaves::MapId, 0, QuestionTheSlaves::Quest, QuestionTheSlaves::Key,
         QuestionTheSlaves::OpenChain, false, false, 0, true},
     {HotLava::Fissure, 0, HotLava::MapId, HotLava::Area, HotLava::Quest, HotLava::Gift, HotLava::Fill},
+    {231210, 0, 1116, 7072, 35022, 112396, 163349, false, false, 0, true},
     {BarrierToEntry::Mine, 0, 1, 4928, BarrierToEntry::Quest, BarrierToEntry::Kit, BarrierToEntry::Arm},
     {IncendiciteOre::Vein, 0, 0, 0, IncendiciteOre::Quest, IncendiciteOre::Pick, IncendiciteOre::Mine},
     {PricelessTreasures::Deposit, 0, 0, 134, PricelessTreasures::Quest, PricelessTreasures::Pick, PricelessTreasures::Dig, true},
@@ -2065,10 +2066,13 @@ bool QuestItemObjectUse::CanUse(GameObject const* object, Player const* player, 
         object->isSpawned() && !object->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE);
     if (!eligible)
         return false;
-    if (binding.Quest == 5581)
-        return !player->IsSpectator() && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER && object->GetGOInfo()->GetLockId() == 1239 &&
+    if (binding.Quest == 5581 || binding.Quest == 35022)
+    {
+        uint32 const lock = binding.Quest == 35022 ? 2195 : 1239;
+        return !player->IsSpectator() && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER && object->GetGOInfo()->GetLockId() == lock &&
             object->getLootState() == GO_READY && object->InSamePhase(player) &&
             object->IsWithinDistInMap(player, object->GetInteractionDistance()) && player->IsWithinLOSInMap(object);
+    }
     if (binding.Quest == HotLava::Quest)
         return object->GetDBTableGUIDLow() && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
             object->getLootState() == GO_READY && object->InSamePhase(player) &&

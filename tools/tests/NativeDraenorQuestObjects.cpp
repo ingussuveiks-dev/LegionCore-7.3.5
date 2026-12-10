@@ -4,6 +4,7 @@
 
 #include "QuestPackets.h"
 #include "ConditionMgr.h"
+#include "SpellPackets.h"
 
 namespace
 {
@@ -22,19 +23,30 @@ constexpr Route AlliancePaperTrail{RACE_HUMAN, 98, 34597, 0, 35156, OgreResearch
 constexpr Route HordePaperTrail{RACE_ORC, 98, 35156, 0, 34597, OgreResearch, 7067, 43, 8, 316996, 120624};
 constexpr Route AllianceResonators{RACE_HUMAN, 94, 33917, 34981, 0, 229139, 7021, 99, 4, 330835};
 constexpr Route HordeResonators{RACE_ORC, 94, 33917, 34711, 0, 229139, 7021, 99, 4, 330835};
+constexpr uint32 LightingTheDarkness = 35022, CeremonialPyre = 231210, HonorTorch = 112396, LightPyre = 163349;
 
-void LoadPlacements(bool resonators)
+struct PyrePlayer : DungeonPlayer
+{
+    using DungeonPlayer::DungeonPlayer;
+
+    ~PyrePlayer()
+    {
+        // The native test bypasses logout, which normally removes inventory objects from the world.
+        if (uint32 count = GetItemCount(HonorTorch))
+            DestroyItemCount(HonorTorch, count, true);
+    }
+};
+
+void LoadPlacements(bool resonators, bool pyres)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(378822,330781,376910,316996,330835)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(378822,330781,376910,316996,330835,376877)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1116 "
-        "AND ((areaId=6918 AND id=228051) OR (areaId=7067 AND id=231806) OR (areaId=7021 AND id=229139) OR guid=120624)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(228051,231806,231901,229139)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33917,33969,33972)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33917,33969,33972,34597,35156)");
+        "AND ((areaId=6918 AND id=228051) OR (areaId=7067 AND id=231806) OR (areaId=7021 AND id=229139) OR (areaId=7072 AND id=231210) OR guid=120624)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(228051,231806,231901,229139,231210)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33917,33969,33972,35022)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33917,33969,33972,34597,35156,35022)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_queststarter AS SELECT * FROM legion_world.gameobject_queststarter WHERE quest IN(34597,35156)");
-    if (resonators)
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry=33917");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     sObjectMgr->LoadEquipmentTemplates();
@@ -44,8 +56,28 @@ void LoadPlacements(bool resonators)
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sQuestDataStore->LoadGameobjectQuestRelations();
-    if (resonators)
+    if (resonators || pyres)
         sConditionMgr->LoadConditions();
+}
+
+void PrepareQuestData(bool resonators, bool pyres)
+{
+    if (!resonators && !pyres)
+        return;
+
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry IN(33917,35022)");
+    if (pyres)
+        if (char const* migration = std::getenv("LEGION_CEREMONIAL_PYRES_SQL"))
+        {
+            WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon AS SELECT * FROM legion_world.quest_template_addon");
+            std::ifstream sql(migration);
+            Require(bool(sql), "The scoped pyre migration is missing");
+            for (std::string statement; std::getline(sql, statement, ';');)
+                if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 }
 
 GameObject& FindPlacedObject(Map& map, ObjectGuid::LowType guid)
@@ -133,6 +165,101 @@ void CheckRoute(Route const& route, bool baseline)
     Require(money == player.GetMoney(), "The repeated turn-in paid again");
     std::cout << "PASS quest " << route.Quest << " accepted, used " << count << " original objects and received the reward\n";
 }
+
+void CastTorch(DungeonPlayer& player, GameObject const& pyre)
+{
+    Item* torch = player.GetItemByEntry(HonorTorch);
+    Require(torch, "Gar'rok did not issue the carried Honour Torch");
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.bagIndex = torch->GetBagSlot();
+    use.slot = torch->GetSlot();
+    use.itemGUID = torch->GetGUID();
+    use.Cast.SpellID = LightPyre;
+    use.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(Draenor, LightPyre, pyre.GetGUIDLow(), SPELL_CAST_TYPE_NORMAL);
+    use.Cast.Target.Flags = TARGET_FLAG_GAMEOBJECT;
+    use.Cast.Target.Unit = pyre.GetGUID();
+    GameTime::UpdateGameTimers();
+    player.GetSession()->HandleUseItemOpcode(use);
+    for (uint32 t = 0; t < 5000; t += 50)
+        player.Unit::Update(50);
+}
+
+void CheckPyres(uint8 race, bool baseline)
+{
+    Map map(Draenor, LightingTheDarkness + race, 0, DIFFICULTY_NONE);
+    PyrePlayer player(map, race, 2503000 + race);
+    Prepare(player);
+    player.SetLevel(98);
+    auto& garrok = FindEnemy(map, 376877);
+    auto accept = [&]
+    {
+        Approach(player, map, garrok);
+        WorldPackets::Quest::QuestGiverAcceptQuest packet{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+        packet.QuestGiverGUID = garrok.GetGUID();
+        packet.QuestID = LightingTheDarkness;
+        player.GetSession()->HandleQuestGiverAcceptQuest(packet);
+    };
+    accept();
+    Require(!player.IsActiveQuest(LightingTheDarkness), "Gar'rok offered the quest before Spiritual Matters");
+    if (!baseline)
+    {
+        player.SetRewardedQuest(race == RACE_HUMAN ? 35231 : 35393);
+        accept();
+        Require(!player.IsActiveQuest(LightingTheDarkness), "The other faction's Spiritual Matters unlocked the quest");
+    }
+    player.SetRewardedQuest(race == RACE_HUMAN ? 35393 : 35231);
+    accept();
+    if (baseline && race == RACE_HUMAN)
+    {
+        Require(!player.IsActiveQuest(LightingTheDarkness), "The original Alliance admission failure did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL quest 35022 was unavailable after Alliance Spiritual Matters\n";
+        return;
+    }
+    Require(player.GetQuestStatus(LightingTheDarkness) == QUEST_STATUS_INCOMPLETE && player.HasItemCount(HonorTorch, 1),
+        "Gar'rok did not accept the faction quest and issue its original torch");
+
+    auto spawns = WorldDatabase.PQuery("SELECT guid FROM gameobject WHERE id=%u ORDER BY guid", CeremonialPyre);
+    Require(bool(spawns), "The original pyres are missing");
+    uint32 count = 0;
+    do
+    {
+        auto& pyre = FindPlacedObject(map, spawns->Fetch()[0].GetUInt64());
+        Require(pyre.GetAreaId() == 7072 && pyre.GetGoType() == GAMEOBJECT_TYPE_GOOBER && pyre.GetGOInfo()->GetLockId() == 2195,
+            "The familiar pyre's original location or lock changed");
+        if (!count)
+        {
+            Approach(player, map, pyre, 35.f);
+            Use(player, pyre);
+            if (baseline)
+            {
+                Require(player.GetQuestObjectiveData(LightingTheDarkness, CeremonialPyre) == 1, "The original torchless use did not reproduce");
+                std::cout << "EXPECTED COUNTERFACTUAL quest 35022 credited a distant direct request without casting Lighting Pyre\n";
+                return;
+            }
+            Require(pyre.getLootState() == GO_READY && player.GetQuestObjectiveData(LightingTheDarkness, CeremonialPyre) == 0,
+                "A distant use request activated the pyre");
+        }
+        Approach(player, map, pyre);
+        Require(pyre.ActivateToQuest(&player), "The quest owner with Gar'rok's torch cannot interact with the pyre");
+        CastTorch(player, pyre);
+        Require(player.GetQuestObjectiveData(LightingTheDarkness, CeremonialPyre) == ++count, "Lighting Pyre failed to credit the original object");
+        if (count < 6)
+            Require(!pyre.ActivateToQuest(&player), "An already lit pyre still advertises the quest objective");
+    } while (count < 6 && spawns->NextRow());
+    Require(count == 6 && player.GetQuestStatus(LightingTheDarkness) == QUEST_STATUS_COMPLETE, "The six lit pyres did not complete the quest");
+
+    Approach(player, map, garrok);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = LightingTheDarkness;
+    reward.QuestGiverGUID = garrok.GetGUID();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(LightingTheDarkness) && !player.IsActiveQuest(LightingTheDarkness) && !player.HasItemCount(HonorTorch, 1),
+        "Gar'rok did not grant the reward and take back the issued torch");
+    uint64 const money = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetMoney() == money, "The repeat pyre reward paid again");
+    std::cout << "PASS quest 35022 race " << uint32(race) << " accepted, used the issued torch on six original pyres and received the reward\n";
+}
 }
 
 int main(int argc, char** argv)
@@ -148,12 +275,20 @@ int main(int argc, char** argv)
         DisableMgr::LoadDisables();
         sObjectMgr->LoadItemTemplates();
         sObjectMgr->LoadPlayerInfo();
-        sQuestDataStore->LoadQuests();
         bool const resonators = std::getenv("LEGION_BURNING_RESONATORS");
-        LoadPlacements(resonators);
+        bool const pyres = std::getenv("LEGION_CEREMONIAL_PYRES");
+        PrepareQuestData(resonators, pyres);
+        sQuestDataStore->LoadQuests();
+        LoadPlacements(resonators, pyres);
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Draenor, {}}});
-        if (resonators)
+        if (pyres)
+        {
+            bool const baseline = std::getenv("LEGION_CEREMONIAL_PYRES_BASELINE");
+            CheckPyres(RACE_HUMAN, baseline);
+            CheckPyres(RACE_ORC, baseline);
+        }
+        else if (resonators)
         {
             bool const baseline = std::getenv("LEGION_BURNING_RESONATORS_BASELINE");
             Require(sSpellMgr->GetSpellInfo(158262), "The original resonator spell is missing");
