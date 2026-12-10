@@ -2463,8 +2463,9 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 192511;
     bool const faronaarWhelpCage = (GetEntry() == 250265 || GetEntry() == 250266) && GetMapId() == 1220 &&
         (GetAreaId() == 8192 || GetAreaId() == 8194) && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 212748;
-    bool const defilingCrystal = GetEntry() == 228051 && GetMapId() == 1116 && GetAreaId() == 6918 &&
-        GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 99;
+    bool const draenorQuestObject = GetMapId() == 1116 && GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+        ((GetEntry() == 228051 && GetAreaId() == 6918 && GetGOInfo()->GetLockId() == 99) ||
+         (GetEntry() == 231806 && GetAreaId() == 7067 && GetGOInfo()->GetLockId() == 43 && GetGOInfo()->goober.spell == 160224));
     bool const helheimSpoils = GetEntry() == 244565 && GetMapId() == 1463 && GetAreaId() == 7588 &&
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 1691 &&
         GetGOInfo()->goober.questID == 38343 && GetGOInfo()->goober.spell == 192433;
@@ -2480,12 +2481,12 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
     }
 
     if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg || dimensionalAnchor || faronaarWhelpCage ||
-        defilingCrystal || tideskornCredit || helheimSpoils)
+        draenorQuestObject || tideskornCredit || helheimSpoils)
     {
         uint32 const area = GetAreaId();
         bool const inQuestArea = tideskornCredit || dimensionalAnchor || faronaarWhelpCage ||
             (witchwoodEgg ? area == 7769 : vaultResearch ? area == 7806 || area == 8096 : area == 7348);
-        if (!helheimSpoils && !defilingCrystal && (GetMapId() != 1220 || !inQuestArea))
+        if (!helheimSpoils && !draenorQuestObject && (GetMapId() != 1220 || !inQuestArea))
             return;
 
         Player* player = user->ToPlayer();
@@ -2518,7 +2519,7 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             if (!GetDBTableGUIDLow() || !(needsCredit(worldQuest) || (!faronaarWhelpCage && needsCredit(bonusQuest))))
                 return;
         }
-        else if (witchwoodEgg || dimensionalAnchor || defilingCrystal)
+        else if (witchwoodEgg || dimensionalAnchor || draenorQuestObject)
         {
             // Use the active objective, including the shared Witchwood variants.
             if (!player->HasQuestForGO(GetEntry()))

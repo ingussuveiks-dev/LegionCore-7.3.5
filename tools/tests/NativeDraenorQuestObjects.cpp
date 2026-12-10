@@ -6,26 +6,30 @@
 
 namespace
 {
-constexpr uint32 Talador = 1116, DefilingCrystal = 228051;
+constexpr uint32 Draenor = 1116, DefilingCrystal = 228051, OgreResearch = 231806;
 
 struct Route
 {
-    uint8 Race;
-    uint32 Quest, Previous, Other;
-    ObjectGuid::LowType Giver;
+    uint8 Race, Level;
+    uint32 Quest, Previous, Other, Objective, Area, Lock, Count;
+    ObjectGuid::LowType Receiver, OfferObject = 0;
 };
 
-constexpr Route Alliance{RACE_HUMAN, 33969, 34452, 33972, 378822};
-constexpr Route Horde{RACE_ORC, 33972, 34451, 33969, 330781};
+constexpr Route AllianceCrystals{RACE_HUMAN, 94, 33969, 34452, 33972, DefilingCrystal, 6918, 99, 5, 378822};
+constexpr Route HordeCrystals{RACE_ORC, 94, 33972, 34451, 33969, DefilingCrystal, 6918, 99, 5, 330781};
+constexpr Route AlliancePaperTrail{RACE_HUMAN, 98, 34597, 0, 35156, OgreResearch, 7067, 43, 8, 376910, 120624};
+constexpr Route HordePaperTrail{RACE_ORC, 98, 35156, 0, 34597, OgreResearch, 7067, 43, 8, 316996, 120624};
 
 void LoadPlacements()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(378822,330781)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1116 AND areaId=6918 AND id=228051");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry=228051");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(378822,330781,376910,316996)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1116 "
+        "AND ((areaId=6918 AND id=228051) OR (areaId=7067 AND id=231806) OR guid=120624)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(228051,231806,231901)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33969,33972)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33969,33972)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33969,33972,34597,35156)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_queststarter AS SELECT * FROM legion_world.gameobject_queststarter WHERE quest IN(34597,35156)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     sObjectMgr->LoadEquipmentTemplates();
@@ -34,78 +38,90 @@ void LoadPlacements()
     sObjectMgr->LoadGameobjects();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    sQuestDataStore->LoadGameobjectQuestRelations();
+}
+
+GameObject& FindPlacedObject(Map& map, ObjectGuid::LowType guid)
+{
+    auto const* placement = sObjectMgr->GetGOData(guid);
+    Require(placement, "A quest object placement failed to load");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* object = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Draenor, placement->id, guid));
+    Require(object, "The original quest object was not published");
+    object->Update(5000);
+    return *object;
 }
 
 void CheckRoute(Route const& route, bool baseline)
 {
-    Map map(Talador, route.Quest, 0, DIFFICULTY_NONE);
+    Map map(Draenor, route.Quest, 0, DIFFICULTY_NONE);
     DungeonPlayer player(map, route.Race, 2469000 + route.Quest);
     Prepare(player);
-    player.SetLevel(94);
-    auto& giver = FindEnemy(map, route.Giver);
+    player.SetLevel(route.Previous ? route.Level : route.Level - 1);
+    auto& receiver = FindEnemy(map, route.Receiver);
+    WorldObject& giver = route.OfferObject ? static_cast<WorldObject&>(FindPlacedObject(map, route.OfferObject)) : receiver;
     Approach(player, map, giver);
     WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
     accept.QuestGiverGUID = giver.GetGUID();
     accept.QuestID = route.Quest;
     player.GetSession()->HandleQuestGiverAcceptQuest(accept);
-    Require(!player.IsActiveQuest(route.Quest), "Vile Defilers offered without Light's Rest");
-    player.SetRewardedQuest(route.Previous);
+    Require(!player.IsActiveQuest(route.Quest), "The quest offered before the minimum level or previous quest");
+    player.SetLevel(route.Level);
+    if (route.Previous)
+        player.SetRewardedQuest(route.Previous);
+    accept.QuestID = route.Other;
+    player.GetSession()->HandleQuestGiverAcceptQuest(accept);
+    Require(!player.IsActiveQuest(route.Other), "The opposite faction's quest was offered");
+    accept.QuestID = route.Quest;
     player.GetSession()->HandleQuestGiverAcceptQuest(accept);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.IsActiveQuest(route.Other),
-        "The original faction giver did not offer Vile Defilers");
+        "The original source did not offer the faction quest");
 
-    auto const spawns = WorldDatabase.Query("SELECT guid FROM gameobject ORDER BY guid");
-    Require(bool(spawns), "Defiling Crystal placements are missing");
+    auto const spawns = WorldDatabase.PQuery("SELECT guid FROM gameobject WHERE id=%u ORDER BY guid", route.Objective);
+    Require(bool(spawns), "The objective placements are missing");
     uint32 count = 0;
     do
     {
-        auto const guid = spawns->Fetch()[0].GetUInt64();
-        auto const* placement = sObjectMgr->GetGOData(guid);
-        Require(placement, "A Defiling Crystal placement failed to load");
-        map.LoadGrid(placement->posX, placement->posY);
-        auto* crystal = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Talador, DefilingCrystal, guid));
-        Require(crystal && crystal->GetAreaId() == 6918 && crystal->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
-            crystal->GetGOInfo()->GetLockId() == 99, "A Defiling Crystal lost its original lock or area");
-        crystal->Update(5000);
-        Require(crystal->ActivateToQuest(&player), "The original crystal is not usable by the quest participant");
+        auto& object = FindPlacedObject(map, spawns->Fetch()[0].GetUInt64());
+        Require(object.GetAreaId() == route.Area && object.GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+            object.GetGOInfo()->GetLockId() == route.Lock, "The objective lost its original lock or area");
+        Require(object.ActivateToQuest(&player), "The original objective is not usable by the quest participant");
         if (!baseline && !count)
         {
             DungeonPlayer visitor(map, route.Race, 2472000 + route.Quest);
             Prepare(visitor);
-            Approach(visitor, map, *crystal);
-            Require(!crystal->ActivateToQuest(&visitor), "A crystal offered interaction without Vile Defilers");
-            Use(visitor, *crystal);
-            Require(crystal->getLootState() == GO_READY, "An inactive player consumed a Defiling Crystal");
+            Approach(visitor, map, object);
+            Require(!object.ActivateToQuest(&visitor), "The objective offered interaction without its quest");
+            Use(visitor, object);
+            Require(object.getLootState() == GO_READY, "An inactive player consumed the objective");
         }
-        Approach(player, map, *crystal, 30.f);
-        Use(player, *crystal);
+        Approach(player, map, object, 30.f);
+        Use(player, object);
         if (baseline)
         {
-            Require(player.GetQuestObjectiveData(route.Quest, DefilingCrystal) == 1, "The original out-of-range credit did not reproduce");
-            std::cout << "EXPECTED COUNTERFACTUAL the old Defiling Crystal credited an out-of-range request, race "
-                << unsigned(route.Race) << '\n';
+            Require(player.GetQuestObjectiveData(route.Quest, route.Objective) == 1, "The original out-of-range credit did not reproduce");
+            std::cout << "EXPECTED COUNTERFACTUAL quest " << route.Quest << " credited an out-of-range request\n";
             return;
         }
-        Require(crystal->getLootState() == GO_READY && player.GetQuestObjectiveData(route.Quest, DefilingCrystal) == count,
-            "A distant crystal interaction was accepted");
-        Approach(player, map, *crystal);
-        Use(player, *crystal);
-        Use(player, *crystal);
-        Require(player.GetQuestObjectiveData(route.Quest, DefilingCrystal) == ++count, "A crystal failed to credit exactly once");
-    } while (count < 5 && spawns->NextRow());
-    Require(count == 5 && player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "Vile Defilers did not complete after five crystals");
+        Require(object.getLootState() == GO_READY && player.GetQuestObjectiveData(route.Quest, route.Objective) == count,
+            "A distant interaction was accepted");
+        Approach(player, map, object);
+        Use(player, object);
+        Use(player, object);
+        Require(player.GetQuestObjectiveData(route.Quest, route.Objective) == ++count, "An objective failed to credit exactly once");
+    } while (count < route.Count && spawns->NextRow());
+    Require(count == route.Count && player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "The quest did not complete after all objectives");
 
-    Approach(player, map, giver);
+    Approach(player, map, receiver);
     WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
     reward.QuestID = route.Quest;
-    reward.QuestGiverGUID = giver.GetGUID();
+    reward.QuestGiverGUID = receiver.GetGUID();
     player.GetSession()->HandleQuestGiverChooseReward(reward);
     Require(player.GetQuestRewardStatus(route.Quest) && !player.IsActiveQuest(route.Quest), "The original faction receiver did not grant the reward");
     uint64 const money = player.GetMoney();
     player.GetSession()->HandleQuestGiverChooseReward(reward);
     Require(money == player.GetMoney(), "The repeated turn-in paid again");
-    std::cout << "PASS Vile Defilers accepted, used five crystals and rewarded at the original giver, race "
-        << unsigned(route.Race) << '\n';
+    std::cout << "PASS quest " << route.Quest << " accepted, used " << count << " original objects and received the reward\n";
 }
 }
 
@@ -124,11 +140,12 @@ int main(int argc, char** argv)
         sObjectMgr->LoadPlayerInfo();
         sQuestDataStore->LoadQuests();
         LoadPlacements();
-        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Talador, {}}});
-        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Talador, {}}});
-        bool const baseline = std::getenv("LEGION_DEFILING_CRYSTALS_BASELINE");
-        CheckRoute(Alliance, baseline);
-        CheckRoute(Horde, baseline);
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Draenor, {}}});
+        bool const paperTrail = std::getenv("LEGION_PAPER_TRAIL");
+        bool const baseline = std::getenv(paperTrail ? "LEGION_PAPER_TRAIL_BASELINE" : "LEGION_DEFILING_CRYSTALS_BASELINE");
+        CheckRoute(paperTrail ? AlliancePaperTrail : AllianceCrystals, baseline);
+        CheckRoute(paperTrail ? HordePaperTrail : HordeCrystals, baseline);
     }
     catch (std::exception const& error)
     {
