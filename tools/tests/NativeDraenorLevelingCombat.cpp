@@ -19,6 +19,7 @@ constexpr uint16 KetyaPhase = 4231;
 constexpr ObjectGuid::LowType KetyaSpawn = 377223;
 constexpr uint32 HighmaulPortal = 81374, Firebomb = 81632;
 constexpr uint32 MoreLazyPeons = 34808, LazyPeon = 79906;
+constexpr uint32 HordeSupplyRecovery = 34860, AllianceSupplyRecovery = 34977, GarrisonResources = 824;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
 
@@ -31,6 +32,8 @@ struct Route
     std::vector<uint32> Credits;
     uint32 ClickActor = 0;
     uint32 ClickCredit = 0;
+    std::vector<uint32> PhaseHistory = {};
+    ObjectGuid::LowType ObjectSpawn = 0;
 };
 
 std::vector<Route> const Routes =
@@ -108,6 +111,50 @@ std::vector<Route> const CampaignRoutes =
     {36790, RACE_ORC, 96, 324386, 343521, {}, {80447}},
 };
 
+std::vector<Route> const PhasedRoutes =
+{
+    {34829, RACE_HUMAN, 96, 343445, 343445, {34827}, {80178}},
+    {34829, RACE_ORC, 96, 343445, 343445, {34827}, {80178}},
+    {34860, RACE_ORC, 94, 377175, 377175, {34840}, {80323}, 80323},
+    {34885, RACE_HUMAN, 96, 325890, 343440, {34884}, {80224, 78931}, 0, 0, {35611}},
+    {34885, RACE_ORC, 96, 325890, 343440, {34884}, {80224, 78931}, 0, 0, {35611}},
+    {34888, RACE_ORC, 94, 377211, 377211, {34879}, {80294, 80292, 80295}},
+    {34953, RACE_HUMAN, 98, 316531, 376907, {}, {80191}, 0, 0, {34951}},
+    {34977, RACE_HUMAN, 94, 377177, 377177, {34976}, {80957}, 80957},
+    {34979, RACE_HUMAN, 94, 377177, 377177, {34976}, {80294, 80292, 80295}},
+    {34980, RACE_HUMAN, 94, 377177, 377196, {34977, 34978, 34979}, {80335}, 0, 0, {34976}},
+    {35015, RACE_HUMAN, 90, 354437, 354437, {35014}, {80662}},
+    {35027, RACE_ORC, 92, 11752505, 11752505, {}, {80721}, 0, 0, {35016}},
+    {35031, RACE_ORC, 92, 11752505, 11752507, {}, {231229}, 0, 0, {35016}, 117171},
+    {35061, RACE_HUMAN, 98, 321486, 376911, {35060}, {80264}},
+    {35068, RACE_HUMAN, 98, 338239, 320024, {35060}, {80254}},
+    {35079, RACE_HUMAN, 96, 324899, 324899, {}, {81135}, 81135, 0, {35619}},
+    {35079, RACE_ORC, 96, 324899, 324899, {}, {81135}, 81135, 0, {35620}},
+    {35081, RACE_HUMAN, 96, 343409, 343409, {35080}, {81168}},
+    {35081, RACE_ORC, 96, 343409, 343409, {35080}, {81168}},
+    {35097, RACE_ORC, 98, 321486, 321275, {35096}, {80264}},
+    {35100, RACE_ORC, 98, 321484, 321349, {35096}, {80254}},
+    {35128, RACE_HUMAN, 92, 343645, 343647, {36209}, {81043, 81240}, 0, 0, {36508, 36223}},
+    {35128, RACE_ORC, 92, 343651, 343647, {35041}, {81043, 81240}, 0, 0, {35036, 36223}},
+    {35143, RACE_ORC, 98, 316531, 315595, {}, {80191}, 0, 0, {34818}},
+    {35206, RACE_HUMAN, 92, 343611, 343611, {35216}, {81575}, 0, 0, {35212}},
+    {35214, RACE_HUMAN, 92, 343610, 343610, {}, {81617}, 0, 0, {35212}},
+    {35229, RACE_HUMAN, 92, 343615, 343615, {35225}, {81690}},
+    {35432, RACE_ORC, 92, 343570, 343573, {35406}, {81575}, 0, 0, {36474, 35429}},
+    {35433, RACE_ORC, 92, 343573, 343573, {35536}, {81553}, 0, 0, {35429, 35432}},
+    {35507, RACE_ORC, 92, 343576, 343576, {36488}, {81690}},
+    {35524, RACE_ORC, 92, 303341, 343565, {35505}, {82360}, 0, 0, {35707}},
+    {35527, RACE_ORC, 92, 303341, 343565, {35505}, {82372}, 0, 0, {35707}},
+    {35650, RACE_HUMAN, 92, 303341, 343607, {36368}, {82360}, 0, 0, {35652}},
+    {35651, RACE_HUMAN, 92, 303341, 343607, {36368}, {82372}, 0, 0, {35652}},
+    {35656, RACE_HUMAN, 92, 11752485, 11752506, {}, {233046}, 0, 0, {35633}, 25166503},
+    {35693, RACE_HUMAN, 92, 343639, 343639, {35686}, {88169}},
+    {35934, RACE_HUMAN, 92, 343645, 343645, {}, {75091}, 0, 0, {36508}},
+    {35934, RACE_ORC, 92, 343651, 343651, {}, {75091}, 0, 0, {35036}},
+    {36022, RACE_ORC, 96, 343400, 343400, {35924}, {83749, 83706, 83760}},
+    {36023, RACE_HUMAN, 96, 343406, 343406, {35926}, {83749, 83706, 83760}},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -130,14 +177,16 @@ std::string SqlIds(std::set<uint64> const& ids)
     return result;
 }
 
-void LoadCombatFixture(std::vector<Route> const& routes)
+void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
 {
-    std::set<uint64> quests, questgivers, objectives, clickActors;
+    std::set<uint64> quests, questgivers, objectives, clickActors, objectSpawns;
     for (Route const& route : routes)
     {
         quests.insert(route.Quest);
         questgivers.insert({route.Giver, route.Receiver});
         objectives.insert(route.Credits.begin(), route.Credits.end());
+        if (route.ObjectSpawn)
+            objectSpawns.insert(route.ObjectSpawn);
         if (route.ClickActor)
         {
             clickActors.insert(route.ClickActor);
@@ -150,12 +199,14 @@ void LoadCombatFixture(std::vector<Route> const& routes)
     std::string const clickIds = SqlIds(clickActors);
     bool const ketya = objectives.count(Ketya);
     bool const bombs = clickActors.count(Firebomb);
+    char const* phaseZones = "6662,6719,6721,6722,6755";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon AS SELECT * FROM legion_world.quest_template_addon");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
         "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(" + questIds + "))" +
         (ketya ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6662 AND SourceEntry=32)" : "") +
         (bombs ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6722 AND SourceEntry=36)" : "") +
+        (phased ? std::string(" OR (SourceTypeOrReferenceId=23 AND SourceGroup IN(") + phaseZones + "))" : "") +
         (clickIds.empty() ? "" : " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(" + clickIds + ")) "
             "OR (SourceTypeOrReferenceId=18 AND SourceGroup IN(" + clickIds + "))")).c_str());
     if (!clickIds.empty())
@@ -166,7 +217,8 @@ void LoadCombatFixture(std::vector<Route> const& routes)
             "WHERE npc_entry IN(" + clickIds + ")").c_str());
     }
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
-        "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL"})
+        "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL",
+        "LEGION_DRAENOR_SHIPMENTS_SQL"})
         if (char const* migration = std::getenv(setting))
         {
             std::ifstream sql(migration);
@@ -175,15 +227,20 @@ void LoadCombatFixture(std::vector<Route> const& routes)
                 if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
                     WorldDatabase.DirectExecute(statement.c_str());
         }
-    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
-        "WHERE c.map=1116 AND c.phaseId='' AND (c.guid IN(" + giverGuids + ") "
+    WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
+        "WHERE c.map=1116 AND ") + (phased ? "c.phaseMask=1" : "c.phaseId=''") + " AND (c.guid IN(" + giverGuids + ") "
         "OR c.id IN (SELECT w.Entry FROM legion_world.creature_template_wdb w WHERE w.Entry IN(" + objectiveIds + ") "
         "OR w.KillCredit1 IN(" + objectiveIds + ") OR w.KillCredit2 IN(" + objectiveIds + ")))" +
         (ketya ? " OR (c.map=1116 AND c.guid=377223 AND c.id=75986 AND c.phaseId='4231')" : "") +
         (bombs ? " OR (c.map=1116 AND c.id=81632 AND c.areaId=7163 AND c.phaseId='3432')" : "")).c_str());
-    if (ketya || bombs)
+    if (phased)
+        WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId IN(") + phaseZones + ")").c_str());
+    else if (ketya || bombs)
         WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE ") +
             (ketya ? "zoneId=6662 AND entry=32" : "zoneId=6722 AND entry=36")).c_str());
+    if (!objectSpawns.empty())
+        WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1116 "
+            "AND guid IN(" + SqlIds(objectSpawns) + ")").c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
         "WHERE quest IN(" + questIds + ")").c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
@@ -198,10 +255,17 @@ void LoadCombatFixture(std::vector<Route> const& routes)
     ObjectAccessor::SetGuidSize(HighGuid::Creature, largest->Fetch()[0].GetUInt64() + 1);
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadCreatures();
+    if (!objectSpawns.empty())
+    {
+        auto largestObject = WorldDatabase.Query("SELECT MAX(guid) FROM gameobject");
+        Require(bool(largestObject), "The scoped quest object placements are missing");
+        ObjectAccessor::SetGuidSize(HighGuid::GameObject, largestObject->Fetch()[0].GetUInt64() + 1);
+        sObjectMgr->LoadGameobjects();
+    }
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
-    if (ketya || bombs)
+    if (ketya || bombs || phased)
         sObjectMgr->LoadPhaseDefinitions();
     if (!clickIds.empty())
         sObjectMgr->LoadNPCSpellClickSpells();
@@ -378,14 +442,88 @@ void CheckArrowheadAdmission(bool baseline)
     std::cout << "PASS Arrowhead variants require Surprise Party and are exclusive while active in either order\n";
 }
 
-void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateKiller)
+void UpdateQuestPhase(DungeonPlayer& player, Map& map, WorldObject& actor)
+{
+    Approach(player, map, actor);
+    uint32 zone = 0, area = 0;
+    player.GetZoneAndAreaId(zone, area);
+    player.UpdateZone(zone, area);
+    player.GetPhaseMgr().Recalculate();
+    player.GetPhaseMgr().Update();
+}
+
+void UseQuestObject(DungeonPlayer& player, Map& map, ObjectGuid::LowType spawn, QuestObjective const& objective)
+{
+    auto const* placement = sObjectMgr->GetGOData(spawn);
+    Require(placement && placement->id == uint32(objective.ObjectID) && placement->mapid == map.GetId(),
+        "The original quest object placement changed");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* object = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(map.GetId(), placement->id, spawn));
+    Require(object && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER && objective.Amount == 1, "The original quest object was not available");
+    object->Update(5100);
+    UpdateQuestPhase(player, map, *object);
+    Require(player.InSamePhase(object), "The original quest object is outside the player's story phase");
+    Use(player, *object);
+    Require(player.GetQuestObjectiveData(objective.QuestID, objective.ObjectID) == 1, "The original use did not credit the quest");
+}
+
+void CheckShipmentAdmission(Route const& route, bool baseline)
+{
+    Map map(Draenor, route.Quest + 5, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, route.Race, 2700040 + route.Race);
+    Prepare(player);
+    auto& first = FindEnemy(map, route.Race == RACE_ORC ? 377189 : 377182);
+    UpdateQuestPhase(player, map, first);
+    Click(player, first);
+    bool const inactiveConsumed = !first.IsAlive();
+    Require(!inactiveConsumed || baseline, "An inactive player consumed an Iron Horde shipment");
+    auto& giver = FindEnemy(map, route.Giver);
+    for (uint32 prerequisite : route.Prerequisites)
+        player.SetRewardedQuest(prerequisite);
+    UpdateQuestPhase(player, map, giver);
+    Require(player.InSamePhase(&giver), "The shipment questgiver did not enter the original phase");
+    AcceptAt(player, map, giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "Shipment quest acceptance failed");
+    auto& shipment = FindEnemy(map, route.Race == RACE_ORC ? 377190 : 377183);
+    UpdateQuestPhase(player, map, shipment);
+    Require(player.InSamePhase(&shipment), "The original shipment phase did not activate");
+    Approach(player, map, shipment, 35.f);
+    Click(player, shipment);
+    if (baseline)
+    {
+        bool const distantConsumed = !shipment.IsAlive();
+        Require(inactiveConsumed || distantConsumed, "The shipment access bug did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL quest " << route.Quest << " shipment consumed without quest="
+            << inactiveConsumed << " at 35 yards=" << distantConsumed << '\n';
+        return;
+    }
+    Require(shipment.IsAlive() && !player.GetQuestObjectiveData(route.Quest, route.ClickActor), "A distant player used an Iron Horde shipment");
+    Approach(player, map, shipment);
+    Click(player, shipment);
+    Require(!shipment.IsAlive() && player.GetQuestObjectiveData(route.Quest, route.ClickActor) == 1, "The shipment did not grant its native credit");
+    Click(player, shipment);
+    Require(player.GetQuestObjectiveData(route.Quest, route.ClickActor) == 1, "The shipment gave a second credit");
+    std::cout << "PASS quest " << route.Quest << " rejected ineligible shipment clicks and credited the eligible click once\n";
+}
+
+void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateKiller, bool phased)
 {
     Map map(Draenor, route.Quest + route.Race, 0, DIFFICULTY_NONE);
     DungeonPlayer player(map, route.Race, 2620000 + route.Quest * 4 + route.Race);
     Prepare(player);
     player.SetLevel(route.Prerequisites.empty() ? route.Level - 1 : route.Level);
+    for (uint32 prerequisite : route.PhaseHistory)
+        player.SetRewardedQuest(prerequisite);
     auto& giver = FindEnemy(map, route.Giver);
-    auto accept = [&] { AcceptAt(player, map, giver, route.Quest); };
+    auto accept = [&] {
+        if (phased)
+        {
+            UpdateQuestPhase(player, map, giver);
+            if (!player.InSamePhase(&giver))
+                return;
+        }
+        AcceptAt(player, map, giver, route.Quest);
+    };
     bool const engineering = route.Quest == HordeEngineering || route.Quest == AllianceEngineering;
     uint16 const requiredPhase = engineering ? KetyaPhase : route.ClickActor == Firebomb ? FirebombPhase : 0;
     auto const phaseSpawn = engineering ? KetyaSpawn : FirebombSpawn;
@@ -403,6 +541,11 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         Require(!player.IsActiveQuest(route.Quest), "The original giver offered the quest below its minimum level");
     }
     player.SetLevel(route.Level);
+    if (phased)
+    {
+        UpdateQuestPhase(player, map, giver);
+        Require(player.InSamePhase(&giver), "The original questgiver is outside the player's story phase");
+    }
     accept();
     if (baseline && route.Quest == Echoes && route.Race == RACE_HUMAN)
     {
@@ -447,8 +590,14 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     for (QuestObjective const& objective : definition->GetObjectives())
     {
         uint32 const credit = objective.ObjectID;
-        Require(objective.Type == QUEST_OBJECTIVE_MONSTER && std::find(route.Credits.begin(), route.Credits.end(), credit) != route.Credits.end(),
-            "The authored combat credit changed");
+        Require(std::find(route.Credits.begin(), route.Credits.end(), credit) != route.Credits.end(), "The authored objective changed");
+        if (objective.Type == QUEST_OBJECTIVE_GAMEOBJECT && route.ObjectSpawn)
+        {
+            UseQuestObject(player, map, route.ObjectSpawn, objective);
+            ++kills;
+            continue;
+        }
+        Require(objective.Type == QUEST_OBJECTIVE_MONSTER, "The authored combat credit changed");
         bool const usesClick = route.ClickActor && (!route.ClickCredit || route.ClickCredit == credit);
         auto placements = usesClick ? WorldDatabase.PQuery("SELECT guid FROM creature WHERE id=%u ORDER BY guid", route.ClickActor) :
             WorldDatabase.PQuery("SELECT c.guid FROM creature c JOIN creature_template_wdb w ON w.Entry=c.id "
@@ -459,6 +608,12 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         do
         {
             auto& target = FindEnemy(map, placements->Fetch()[0].GetUInt64());
+            if (phased)
+            {
+                UpdateQuestPhase(player, map, target);
+                if (!player.InSamePhase(&target))
+                    continue;
+            }
             if (requiredPhase)
                 Require(player.InSamePhase(&target), "The accepted quest did not expose its original actor");
             uint32 const killer = (kills++ + (alternateKiller ? 2 : route.Race - 1)) % 3;
@@ -494,11 +649,19 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "The native combat objectives did not complete the quest");
 
     auto& receiver = FindEnemy(map, route.Receiver);
-    Approach(player, map, receiver);
+    if (phased)
+    {
+        UpdateQuestPhase(player, map, receiver);
+        Require(player.InSamePhase(&receiver), "The original receiver is outside the player's story phase");
+    }
+    else
+        Approach(player, map, receiver);
     WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
     reward.QuestID = route.Quest;
     reward.QuestGiverGUID = receiver.GetGUID();
     reward.ItemChoiceID = ChooseReward(player, *definition);
+    bool const shipmentQuest = route.Quest == HordeSupplyRecovery || route.Quest == AllianceSupplyRecovery;
+    uint32 const before = shipmentQuest ? player.GetCurrency(GarrisonResources) : 0;
     player.GetSession()->HandleQuestGiverChooseReward(reward);
     bool const rewarded = player.GetQuestRewardStatus(route.Quest) && !player.IsActiveQuest(route.Quest);
     uint64 const money = player.GetMoney();
@@ -509,6 +672,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         if (uint32 count = player.GetItemCount(reward.ItemChoiceID))
             player.DestroyItemCount(reward.ItemChoiceID, count, true);
     Require(rewarded && choiceReceived && !repeated, "The original receiver did not grant the expected reward exactly once");
+    if (shipmentQuest)
+        Require(player.GetCurrency(GarrisonResources) == before + 50, "Supply Recovery did not grant exactly 50 Garrison Resources");
     if (requiredPhase)
     {
         player.GetPhaseMgr().Recalculate();
@@ -525,7 +690,7 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     }
     std::cout << "PASS quest " << route.Quest << " race " << uint32(route.Race) << " credited " << kills <<
         (route.ClickCredit ? " original kill and interaction objectives" :
-            route.ClickActor ? " original interactions" : " original kills") << " and received the reward\n";
+            route.ClickActor || route.ObjectSpawn ? " original interactions" : " original kills") << " and received the reward\n";
 }
 }
 
@@ -548,8 +713,9 @@ int main(int argc, char** argv)
         sSpellMgr->LoadSpellThreats();
         bool const followup = std::getenv("LEGION_DRAENOR_FOLLOWUP_ROUTES");
         bool const campaign = std::getenv("LEGION_DRAENOR_CAMPAIGN_ROUTES");
-        auto const& routes = campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
-        LoadCombatFixture(routes);
+        bool const phased = std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = phased ? PhasedRoutes : campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
+        LoadCombatFixture(routes, phased);
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Draenor, {}}});
         char const* quest = std::getenv("LEGION_DRAENOR_COMBAT_QUEST");
@@ -559,6 +725,7 @@ int main(int argc, char** argv)
         bool const arrowheadBaseline = std::getenv("LEGION_DRAENOR_ARROWHEAD_BASELINE");
         bool const portalBaseline = std::getenv("LEGION_DRAENOR_HIGHMAUL_PORTAL_BASELINE");
         bool const peonBaseline = std::getenv("LEGION_DRAENOR_LAZY_PEON_BASELINE");
+        bool const shipmentsBaseline = std::getenv("LEGION_DRAENOR_SHIPMENTS_BASELINE");
         if (followup && (!selected || selected == ArrowheadOverlook || selected == ArrowheadGarrison))
             CheckArrowheadAdmission(arrowheadBaseline);
         if (campaign && (!selected || selected == 34877 || selected == 35159))
@@ -576,10 +743,17 @@ int main(int argc, char** argv)
             if (!selected || selected == route.Quest)
                 try
                 {
+                    if (phased && (route.Quest == HordeSupplyRecovery || route.Quest == AllianceSupplyRecovery) &&
+                        (shipmentsBaseline || std::getenv("LEGION_DRAENOR_SHIPMENTS_SQL")))
+                    {
+                        CheckShipmentAdmission(route, shipmentsBaseline);
+                        if (shipmentsBaseline)
+                            continue;
+                    }
                     bool const baseline = (route.Quest == Echoes && echoesBaseline) || (route.Quest == BurningSky && burningBaseline);
                     bool const patched = (route.Quest == Echoes && std::getenv("LEGION_DRAENOR_ECHOES_SQL")) ||
                         (route.Quest == BurningSky && std::getenv("LEGION_DRAENOR_BURNING_SKY_SQL"));
-                    CheckRoute(route, baseline, patched, std::getenv("LEGION_DRAENOR_GUARDIAN_FINAL"));
+                    CheckRoute(route, baseline, patched, std::getenv("LEGION_DRAENOR_GUARDIAN_FINAL"), phased);
                 }
                 catch (std::exception const& error)
                 {
