@@ -20,6 +20,7 @@ constexpr ObjectGuid::LowType KetyaSpawn = 377223;
 constexpr uint32 HighmaulPortal = 81374, Firebomb = 81632;
 constexpr uint32 MoreLazyPeons = 34808, LazyPeon = 79906;
 constexpr uint32 HordeSupplyRecovery = 34860, AllianceSupplyRecovery = 34977, GarrisonResources = 824;
+constexpr uint32 SporeBeGone = 35079, SporeTurret = 81135;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
 
@@ -128,8 +129,8 @@ std::vector<Route> const PhasedRoutes =
     {35031, RACE_ORC, 92, 11752505, 11752507, {}, {231229}, 0, 0, {35016}, 117171},
     {35061, RACE_HUMAN, 98, 321486, 376911, {35060}, {80264}},
     {35068, RACE_HUMAN, 98, 338239, 320024, {35060}, {80254}},
-    {35079, RACE_HUMAN, 96, 324899, 324899, {}, {81135}, 81135, 0, {35619}},
-    {35079, RACE_ORC, 96, 324899, 324899, {}, {81135}, 81135, 0, {35620}},
+    {SporeBeGone, RACE_HUMAN, 96, 324899, 324899, {}, {SporeTurret}, SporeTurret, 0, {35619}},
+    {SporeBeGone, RACE_ORC, 96, 324899, 324899, {}, {SporeTurret}, SporeTurret, 0, {35620}},
     {35081, RACE_HUMAN, 96, 343409, 343409, {35080}, {81168}},
     {35081, RACE_ORC, 96, 343409, 343409, {35080}, {81168}},
     {35097, RACE_ORC, 98, 321486, 321275, {35096}, {80264}},
@@ -218,7 +219,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
     }
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
         "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL",
-        "LEGION_DRAENOR_SHIPMENTS_SQL"})
+        "LEGION_DRAENOR_SHIPMENTS_SQL", "LEGION_DRAENOR_SPORE_TURRETS_SQL"})
         if (char const* migration = std::getenv(setting))
         {
             std::ifstream sql(migration);
@@ -506,6 +507,49 @@ void CheckShipmentAdmission(Route const& route, bool baseline)
     std::cout << "PASS quest " << route.Quest << " rejected ineligible shipment clicks and credited the eligible click once\n";
 }
 
+void CheckTurretAdmission(Route const& route, bool baseline)
+{
+    Map map(Draenor, SporeBeGone + route.Race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, route.Race, 2700044 + route.Race);
+    Prepare(player);
+    auto& first = FindEnemy(map, 324734);
+    auto const activated = [](Creature const& turret) { return turret.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE); };
+    Require(!activated(first), "An original turret started in its activated state");
+    Approach(player, map, first);
+    Click(player, first);
+    bool const inactiveActivated = activated(first);
+    for (uint32 prerequisite : route.PhaseHistory)
+        player.SetRewardedQuest(prerequisite);
+    auto& giver = FindEnemy(map, route.Giver);
+    UpdateQuestPhase(player, map, giver);
+    Require(player.InSamePhase(&giver), "Gazwitz did not enter the original phase");
+    AcceptAt(player, map, giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "Gazwitz did not offer Spore-be-Gone");
+    auto& second = FindEnemy(map, 324744);
+    Approach(player, map, second, 35.f);
+    Click(player, second);
+    bool const distantActivated = activated(second);
+    auto const before = player.GetQuestObjectiveData(route.Quest, SporeTurret);
+    auto& third = FindEnemy(map, 324748);
+    Approach(player, map, third);
+    Click(player, third);
+    Require(activated(third) && player.GetQuestObjectiveData(route.Quest, SporeTurret) == before + 1,
+        "A nearby eligible click did not activate and credit the original turret");
+    Click(player, third);
+    bool const repeatedCredit = player.GetQuestObjectiveData(route.Quest, SporeTurret) != before + 1;
+    if (baseline)
+    {
+        Require(inactiveActivated || distantActivated || repeatedCredit, "The original turret interaction defect did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL quest 35079 turret activated without quest=" << inactiveActivated
+            << " at 35 yards=" << distantActivated << " repeated credit=" << repeatedCredit << '\n';
+        return;
+    }
+    Require(!inactiveActivated && !distantActivated && !repeatedCredit, "An ineligible turret click still activated or counted");
+    third.Update(5100);
+    Require(!third.IsVisible(), "The activated turret did not follow its original despawn");
+    std::cout << "PASS quest 35079 rejected ineligible clicks and activated the original turret once\n";
+}
+
 void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateKiller, bool phased)
 {
     Map map(Draenor, route.Quest + route.Race, 0, DIFFICULTY_NONE);
@@ -726,6 +770,7 @@ int main(int argc, char** argv)
         bool const portalBaseline = std::getenv("LEGION_DRAENOR_HIGHMAUL_PORTAL_BASELINE");
         bool const peonBaseline = std::getenv("LEGION_DRAENOR_LAZY_PEON_BASELINE");
         bool const shipmentsBaseline = std::getenv("LEGION_DRAENOR_SHIPMENTS_BASELINE");
+        bool const turretsBaseline = std::getenv("LEGION_DRAENOR_SPORE_TURRETS_BASELINE");
         if (followup && (!selected || selected == ArrowheadOverlook || selected == ArrowheadGarrison))
             CheckArrowheadAdmission(arrowheadBaseline);
         if (campaign && (!selected || selected == 34877 || selected == 35159))
@@ -743,6 +788,12 @@ int main(int argc, char** argv)
             if (!selected || selected == route.Quest)
                 try
                 {
+                    if (phased && route.Quest == SporeBeGone && (turretsBaseline || std::getenv("LEGION_DRAENOR_SPORE_TURRETS_SQL")))
+                    {
+                        CheckTurretAdmission(route, turretsBaseline);
+                        if (turretsBaseline)
+                            continue;
+                    }
                     if (phased && (route.Quest == HordeSupplyRecovery || route.Quest == AllianceSupplyRecovery) &&
                         (shipmentsBaseline || std::getenv("LEGION_DRAENOR_SHIPMENTS_SQL")))
                     {
