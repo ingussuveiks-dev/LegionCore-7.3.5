@@ -4,6 +4,7 @@
 #include "GameObjectPackets.h"
 #include "Group.h"
 #include "LootMgr.h"
+#include <fstream>
 
 struct BonusLootTableTag
 {
@@ -34,6 +35,8 @@ constexpr uint32 BannerCredit = 97947, CircleCredit = 97949;
 constexpr std::array<ObjectGuid::LowType, 22> TideskornObjects{
     115036, 115038, 115048, 115051, 115052, 115056, 115058, 115065, 115067, 115072, 115073, 115075,
     115077, 115079, 115081, 115084, 115102, 115064, 115085, 115090, 115094, 115098};
+constexpr uint32 Helheim = 1463, RazeHel = 38343, RazingHel = 41925, Spoils = 244565, SpoilsCredit = 91926;
+constexpr std::array<ObjectGuid::LowType, 8> HelheimSpoils{127714, 127715, 127716, 127717, 127718, 127719, 127720, 127721};
 
 struct BonusEnemy
 {
@@ -305,6 +308,119 @@ void CheckSharedTideskornObjects()
     std::cout << "PASS shared Gate of Valor banner and circle objectives for world quest 41930\n";
 }
 
+GameObject& FindHelheimSpoils(Map& map, ObjectGuid::LowType spawn)
+{
+    auto const* placement = sObjectMgr->GetGOData(spawn);
+    Require(placement && placement->id == Spoils && placement->mapid == Helheim, "Missing a placed Kvaldir Spoils object");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* object = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Helheim, Spoils, spawn));
+    Require(object && object->GetAreaId() == 7588 && object->GetGOInfo()->GetLockId() == 1691 &&
+        object->GetGOInfo()->goober.spell == 192433, "The original Kvaldir Spoils lock, spell or area is incorrect");
+    object->Update(5000);
+    return *object;
+}
+
+void CheckHelheimSpoils(uint8 race, bool baseline)
+{
+    Map map(Helheim, 1060 + race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, race, 2457310 + race);
+    Prepare(player);
+    auto& first = FindHelheimSpoils(map, HelheimSpoils.front());
+    Approach(player, map, first);
+    uint32 zone = 0, area = 0;
+    player.GetZoneAndAreaId(zone, area);
+    auto const areas = sDB2Manager.GetAreasForGroup(sQuestDataStore->GetQuestTemplate(RazeHel)->AreaGroupID);
+    std::string areaEvidence = "Kvaldir Spoils map area " + std::to_string(area) + ", original Raze Hel areas";
+    for (uint32 taskArea : areas)
+        areaEvidence += " " + std::to_string(taskArea);
+    Require(std::find(areas.begin(), areas.end(), area) != areas.end(), areaEvidence.c_str());
+    player.UpdateAreaQuestTasks(area, 0);
+    Require(!player.IsActiveQuest(RazeHel), "The Raze Hel task started without An Unworthy Task");
+    Use(player, first);
+    Require(first.getLootState() == GO_READY, "Kvaldir Spoils activated before the bonus task was active");
+    auto const* task = sQuestV2CliTaskStore.LookupEntry(RazeHel);
+    Require(task, "Missing native Raze Hel admission record");
+    for (int32 prerequisite : task->FiltCompletedQuest)
+        if (prerequisite > 0)
+            player.SetRewardedQuest(prerequisite);
+    player.AddQuest(sQuestDataStore->GetQuestTemplate(39837), nullptr);
+    player.UpdateAreaQuestTasks(area, 0);
+    Require(player.IsActiveQuest(RazeHel), "The original Helheim prerequisites did not start Raze Hel");
+    if (baseline)
+    {
+        Use(player, first);
+        Require(first.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE) && first.getLootState() == GO_READY &&
+            !player.GetQuestObjectiveData(RazeHel, SpoilsCredit), "The original Kvaldir Spoils blockage did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL the original Kvaldir Spoils flags block eligible use, race " << unsigned(race) << '\n';
+        return;
+    }
+
+    Approach(player, map, first, 25.f);
+    Use(player, first);
+    Require(first.getLootState() == GO_READY && !player.GetQuestObjectiveData(RazeHel, SpoilsCredit),
+        "A distant request used the original Kvaldir Spoils");
+    for (std::size_t i = 0; i < HelheimSpoils.size(); ++i)
+    {
+        auto& spoils = i ? FindHelheimSpoils(map, HelheimSpoils[i]) : first;
+        Approach(player, map, spoils);
+        if (!i)
+        {
+            Require(player.CastSpell(&spoils, 3365, false) == SPELL_CAST_OK, "The original Open spell did not start on Kvaldir Spoils");
+            for (uint32 step = 0; step < 60 && !player.GetQuestObjectiveData(RazeHel, SpoilsCredit); ++step)
+                player.Unit::Update(100);
+        }
+        else
+            Use(player, spoils);
+        Use(player, spoils);
+        Require(player.GetQuestObjectiveData(RazeHel, SpoilsCredit) == i + 1 && !player.GetCurrency(OrderResources),
+            "The original Kvaldir Spoils did not count exactly once before the reward");
+    }
+
+    uint32 kills = 0;
+    auto const spawns = WorldDatabase.Query("SELECT guid FROM creature WHERE map=1463 AND areaId=7630 AND phaseId='' "
+        "AND id IN(97443,97445) ORDER BY guid");
+    Require(bool(spawns), "No original two-point Helheim enemies were loaded");
+    do
+    {
+        auto& victim = FindEnemy(map, spawns->Fetch()[0].GetUInt64());
+        uint32 const victimArea = victim.GetAreaId();
+        if (std::find(areas.begin(), areas.end(), victimArea) == areas.end())
+            continue;
+        if (area != victimArea)
+        {
+            Approach(player, map, victim);
+            player.UpdateAreaQuestTasks(victimArea, area);
+            area = victimArea;
+        }
+        Kill(player, map, victim, race == RACE_ORC);
+        if (++kills < 42)
+            Require(player.IsActiveQuest(RazeHel) && !player.GetCurrency(OrderResources), "Raze Hel paid before 100 points");
+    } while (kills < 42 && spawns->NextRow());
+    Require(kills == 42 && player.GetQuestRewardStatus(RazeHel) && player.GetCurrency(OrderResources) == 200,
+        "Kvaldir Spoils and the original enemies did not grant the Raze Hel reward at 100 points");
+    player.UpdateAreaQuestTasks(area, 0);
+    Require(!player.IsActiveQuest(RazeHel) && player.GetCurrency(OrderResources) == 200, "The Raze Hel reward repeated");
+    std::cout << "PASS Raze Hel: eight original Kvaldir Spoils and 42 kills through 200 Order Resources, race " << unsigned(race) << '\n';
+}
+
+void CheckSharedHelheimSpoils()
+{
+    Map map(Helheim, 1068, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, RACE_HUMAN, 2457360);
+    Prepare(player);
+    player.SetLevel(110);
+    auto const* quest = sQuestDataStore->GetQuestTemplate(RazingHel);
+    Require(quest && quest->IsWorld(), "Missing the world quest Razing Hel");
+    player.AddQuest(quest, nullptr);
+    Require(!player.IsActiveQuest(RazeHel) && player.IsActiveQuest(RazingHel), "Expected only Razing Hel in the log");
+    auto& spoils = FindHelheimSpoils(map, HelheimSpoils.front());
+    Approach(player, map, spoils);
+    Use(player, spoils);
+    Use(player, spoils);
+    Require(player.GetQuestObjectiveData(RazingHel, SpoilsCredit) == 1, "The original Kvaldir Spoils did not credit Razing Hel exactly once");
+    std::cout << "PASS shared Kvaldir Spoils credit for Razing Hel\n";
+}
+
 void CheckWitchwood(uint8 race, bool baseline)
 {
     Map map(Legion, 820 + race, 0, DIFFICULTY_NONE);
@@ -509,8 +625,8 @@ void LoadBonusPlacements()
         creatures += "))";
     }
     WorldDatabase.DirectExecute(creatures.c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1220 "
-        "AND id IN(243401,244703,244704,244729,244730,244731,244733)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE "
+        "(map=1220 AND id IN(243401,244703,244704,244729,244730,244731,244733)) OR (map=1463 AND id=244565)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
         "WHERE Entry IN(SELECT DISTINCT id FROM creature)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=7558");
@@ -525,6 +641,20 @@ void LoadBonusPlacements()
     sObjectMgr->LoadPhaseDefinitions();
     sConditionMgr->LoadConditions();
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
+}
+
+void ApplyHelheimSpoilsMigration(char const* migration)
+{
+    std::ifstream input(migration);
+    Require(bool(input), "The Kvaldir Spoils migration was not readable");
+    std::string const sql{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry=244565");
+    WorldDatabase.DirectExecute(sql.c_str());
+    WorldDatabase.DirectExecute(sql.c_str());
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadGameObjectTemplate();
+    Require(sObjectMgr->GetGameObjectTemplate(Spoils)->flags == 4, "Expected only the initial IN_USE flag removed from Kvaldir Spoils");
 }
 
 void CheckRewards(uint8 race, bool baseline)
@@ -581,17 +711,27 @@ int main(int argc, char** argv)
             LoadBonusPlacements();
             bool const eggBaseline = std::getenv("LEGION_WITCHWOOD_EGG_BASELINE") != nullptr;
             bool const tideskornBaseline = std::getenv("LEGION_TIDESKORN_OBJECT_BASELINE") != nullptr;
-            if (!eggBaseline)
+            bool const spoilsBaseline = std::getenv("LEGION_HELHEIM_SPOILS_BASELINE") != nullptr;
+            if (auto const* migration = std::getenv("LEGION_HELHEIM_SPOILS_MIGRATION"))
+                ApplyHelheimSpoilsMigration(migration);
+            if (spoilsBaseline || !eggBaseline && !tideskornBaseline)
+            {
+                CheckHelheimSpoils(RACE_HUMAN, spoilsBaseline);
+                CheckHelheimSpoils(RACE_ORC, spoilsBaseline);
+                if (!spoilsBaseline)
+                    CheckSharedHelheimSpoils();
+            }
+            if (!eggBaseline && !spoilsBaseline)
             {
                 CheckTideskorn(RACE_HUMAN, tideskornBaseline);
                 CheckTideskorn(RACE_ORC, tideskornBaseline);
             }
-            if (!tideskornBaseline)
+            if (!tideskornBaseline && !spoilsBaseline)
             {
                 CheckWitchwood(RACE_HUMAN, eggBaseline);
                 CheckWitchwood(RACE_ORC, eggBaseline);
             }
-            if (!eggBaseline && !tideskornBaseline)
+            if (!eggBaseline && !tideskornBaseline && !spoilsBaseline)
             {
                 CheckSharedTideskornObjects();
                 CheckSharedEgg(41691);

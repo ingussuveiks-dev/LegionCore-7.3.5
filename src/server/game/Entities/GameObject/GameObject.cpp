@@ -2459,6 +2459,9 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
     bool const coveTreasure = GetEntry() == 241908 && GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
         GetGOInfo()->goober.spell == 223095;
     bool const witchwoodEgg = GetEntry() == 243401 && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 2168;
+    bool const helheimSpoils = GetEntry() == 244565 && GetMapId() == 1463 && GetAreaId() == 7588 &&
+        GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 1691 &&
+        GetGOInfo()->goober.questID == 38343 && GetGOInfo()->goober.spell == 192433;
     uint32 tideskornCredit = 0;
     if (GetMapId() == 1220 && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 1691)
     {
@@ -2470,11 +2473,11 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             tideskornCredit = 97949;
     }
 
-    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg || tideskornCredit)
+    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg || tideskornCredit || helheimSpoils)
     {
         uint32 const area = GetAreaId();
         bool const inQuestArea = tideskornCredit || (witchwoodEgg ? area == 7769 : vaultResearch ? area == 7806 || area == 8096 : area == 7348);
-        if (GetMapId() != 1220 || !inQuestArea)
+        if (!helheimSpoils && (GetMapId() != 1220 || !inQuestArea))
             return;
 
         Player* player = user->ToPlayer();
@@ -2483,10 +2486,11 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this))
             return;
 
-        if (tideskornCredit)
+        if (tideskornCredit || helheimSpoils)
         {
             // The original spells grant monster objective credit for both versions of the activity.
-            auto needsCredit = [player, tideskornCredit](uint32 questId)
+            uint32 const credit = helheimSpoils ? 91926 : tideskornCredit;
+            auto needsCredit = [player, credit](uint32 questId)
             {
                 if (player->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(questId) == MAX_QUEST_LOG_SIZE)
                     return false;
@@ -2496,12 +2500,14 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                     return false;
 
                 for (QuestObjective const& objective : quest->GetObjectives())
-                    if (objective.Type == QUEST_OBJECTIVE_MONSTER && uint32(objective.ObjectID) == tideskornCredit &&
+                    if (objective.Type == QUEST_OBJECTIVE_MONSTER && uint32(objective.ObjectID) == credit &&
                         player->GetQuestObjectiveData(quest, objective.StorageIndex) < objective.Amount)
                         return true;
                 return false;
             };
-            if (!GetDBTableGUIDLow() || (!needsCredit(39998) && !needsCredit(41930)))
+            uint32 const bonusQuest = helheimSpoils ? 38343 : 39998;
+            uint32 const worldQuest = helheimSpoils ? 41925 : 41930;
+            if (!GetDBTableGUIDLow() || (!needsCredit(bonusQuest) && !needsCredit(worldQuest)))
                 return;
         }
         else if (witchwoodEgg)
@@ -2923,7 +2929,7 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                 }
 
                 // possible quest objective for active quests
-                if (!dreadmaulPot && info->goober.questID && sQuestDataStore->GetQuestTemplate(info->goober.questID))
+                if (!dreadmaulPot && !helheimSpoils && info->goober.questID && sQuestDataStore->GetQuestTemplate(info->goober.questID))
                 {
                     //Quest require to be active for GO using
                     if (player->GetQuestStatus(info->goober.questID) != QUEST_STATUS_INCOMPLETE)
