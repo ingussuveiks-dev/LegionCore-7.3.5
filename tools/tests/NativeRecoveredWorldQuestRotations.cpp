@@ -27,6 +27,7 @@ constexpr Route WhereverIMayGloam{43758, 12319, 8368, 111459, 286191, 15};
 constexpr Route WheresTheReef{43759, 12319, 8368, 111474, 286182, 15, 2};
 constexpr Route TempleDefense{41980, 11517, 7667, 110896, 285804, 1, 1, {{{94204, 12}, {92794, 3}}}};
 constexpr Route ReclaimingLlothien{42123, 11603, 7621, 90901, 267541, 1, 1, {{{90313, 10}}}};
+constexpr Route HeadsOfTheFleet{42624, 11765, 8166, 108137, 271402, 1, 1, {{{108212, 1}, {108174, 1}, {108186, 1}}}};
 
 void LoadRotation(Route const& route, char const* migration, char const* peerMigration)
 {
@@ -314,7 +315,7 @@ int main(int argc, char** argv)
         auto const* selected = std::getenv("LEGION_RECOVERED_QUEST");
         Require(selected, "Select a recovered rotation");
         auto const routes = {&Twisted, &Shadowfen, &ClearTheSkies, &WhereverIMayGloam, &WheresTheReef,
-            &TempleDefense, &ReclaimingLlothien};
+            &TempleDefense, &ReclaimingLlothien, &HeadsOfTheFleet};
         auto const choice = std::find_if(routes.begin(), routes.end(),
             [selected](Route const* route) { return std::to_string(route->Quest) == selected; });
         Require(choice != routes.end(), "Unknown recovered rotation");
