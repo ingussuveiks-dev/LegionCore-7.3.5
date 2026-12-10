@@ -4,6 +4,7 @@
 
 #include "QuestPackets.h"
 #include "ConditionMgr.h"
+#include "LootPackets.h"
 #include "SpellPackets.h"
 
 namespace
@@ -25,28 +26,34 @@ constexpr Route AllianceResonators{RACE_HUMAN, 94, 33917, 34981, 0, 229139, 7021
 constexpr Route HordeResonators{RACE_ORC, 94, 33917, 34711, 0, 229139, 7021, 99, 4, 330835};
 constexpr uint32 LightingTheDarkness = 35022, CeremonialPyre = 231210, HonorTorch = 112396, LightPyre = 163349;
 
-struct PyrePlayer : DungeonPlayer
+struct QuestObjectPlayer : DungeonPlayer
 {
     using DungeonPlayer::DungeonPlayer;
+    uint32 RewardItem = 0;
 
-    ~PyrePlayer()
+    ~QuestObjectPlayer()
     {
         // The native test bypasses logout, which normally removes inventory objects from the world.
-        if (uint32 count = GetItemCount(HonorTorch))
-            DestroyItemCount(HonorTorch, count, true);
+        for (uint32 entry : {HonorTorch, 107923u, 107851u, 107856u, 107859u, RewardItem})
+            if (entry)
+                if (uint32 count = GetItemCount(entry))
+                    DestroyItemCount(entry, count, true);
     }
 };
 
-void LoadPlacements(bool resonators, bool pyres)
+void LoadPlacements(bool resonators, bool pyres, bool aruuna)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(378822,330781,376910,316996,330835,376877)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(378822,330781,376910,316996,330835,376877,329640,377216)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1116 "
-        "AND ((areaId=6918 AND id=228051) OR (areaId=7067 AND id=231806) OR (areaId=7021 AND id=229139) OR (areaId=7072 AND id=231210) OR guid=120624)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(228051,231806,231901,229139,231210)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33917,33969,33972,35022)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33917,33969,33972,34597,35156,35022)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_queststarter AS SELECT * FROM legion_world.gameobject_queststarter WHERE quest IN(34597,35156)");
+        "AND ((areaId=6918 AND id=228051) OR (areaId=7067 AND id=231806) OR (areaId=7021 AND id=229139) OR (areaId=7072 AND id=231210) "
+        "OR guid IN(120624,123621,123622,123623,123624,123626,123632,123647))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(228051,231806,231901,229139,231210,225745,225746,225748,225773,225774,225776,225778)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33734,33917,33969,33972,35022)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33734,33761,33917,33969,33972,34597,35156,35022)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_queststarter AS SELECT * FROM legion_world.gameobject_queststarter WHERE quest IN(33761,34597,35156)");
+    if (aruuna)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(225745,225746,225748)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     sObjectMgr->LoadEquipmentTemplates();
@@ -56,6 +63,8 @@ void LoadPlacements(bool resonators, bool pyres)
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sQuestDataStore->LoadGameobjectQuestRelations();
+    if (aruuna)
+        Require((LootTemplates_Gameobject.*Access(BonusLootTableTag{}))() == 3, "The three original Aruuna loot templates did not load");
     if (resonators || pyres)
         sConditionMgr->LoadConditions();
 }
@@ -187,7 +196,7 @@ void CastTorch(DungeonPlayer& player, GameObject const& pyre)
 void CheckPyres(uint8 race, bool baseline)
 {
     Map map(Draenor, LightingTheDarkness + race, 0, DIFFICULTY_NONE);
-    PyrePlayer player(map, race, 2503000 + race);
+    QuestObjectPlayer player(map, race, 2503000 + race);
     Prepare(player);
     player.SetLevel(98);
     auto& garrok = FindEnemy(map, 376877);
@@ -260,6 +269,90 @@ void CheckPyres(uint8 race, bool baseline)
     Require(player.GetMoney() == money, "The repeat pyre reward paid again");
     std::cout << "PASS quest 35022 race " << uint32(race) << " accepted, used the issued torch on six original pyres and received the reward\n";
 }
+
+void CheckAruuna(uint8 race, bool pieces)
+{
+    uint32 const quest = pieces ? 33734 : 33761;
+    Map map(Draenor, quest + race, 0, DIFFICULTY_NONE);
+    QuestObjectPlayer player(map, race, 2503100 + race + (pieces ? 0 : 10));
+    Prepare(player);
+    player.SetLevel(94);
+    WorldObject& giver = pieces ? static_cast<WorldObject&>(FindEnemy(map, 329640)) : FindPlacedObject(map, 123623);
+    Approach(player, map, giver);
+    WorldPackets::Quest::QuestGiverAcceptQuest accept{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    accept.QuestGiverGUID = giver.GetGUID();
+    accept.QuestID = quest;
+    player.GetSession()->HandleQuestGiverAcceptQuest(accept);
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The original Aruuna offer did not get accepted");
+    if (!pieces)
+        Require(player.HasItemCount(107923, 1), "Accepting the notes did not issue Barum's book");
+
+    std::array<ObjectGuid::LowType, 3> const spawns = pieces ? std::array<ObjectGuid::LowType, 3>{123624, 123632, 123647} :
+        std::array<ObjectGuid::LowType, 3>{123622, 123621, 123626};
+    for (auto spawn : spawns)
+    {
+        GameObject& source = FindPlacedObject(map, spawn);
+        Approach(player, map, source);
+        Require(source.ActivateToQuest(&player), "An original Aruuna source does not advertise the objective");
+        if (!pieces)
+        {
+            Use(player, source);
+            Require(player.GetQuestObjectiveData(quest, source.GetEntry()) == 1, "A crystal was not recorded");
+            continue;
+        }
+
+        Require(player.CastSpell(&source, 3365, false) == SPELL_CAST_OK, "The ordinary Opening cast failed for an Aruuna chest");
+        for (uint32 elapsed = 0; elapsed < 6000; elapsed += 50)
+            player.Unit::Update(50);
+        Require(player.GetLootGUID() == source.GetGUID(), "The ordinary Opening cast did not open the original chest");
+        Loot* loot = source.IsPersonal() ? player.GetPersonalLoot(source.GetGUID()) : &source.loot;
+        Require(loot, "The original chest did not publish its loot container");
+        WorldPackets::Loot::LootResponse response;
+        loot->BuildLootResponse(response, &player, ALL_PERMISSION);
+        std::string const missingItem = "The original chest " + std::to_string(source.GetEntry()) + " did not offer its one quest item";
+        Require(response.Items.size() == 1, missingItem.c_str());
+        uint32 const entry = response.Items.front().Loot.ItemID;
+        WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+        take.Loot.push_back({loot->GetGUID(), response.Items.front().LootListID});
+        player.GetSession()->HandleAutostoreLootItemOpcode(take);
+        Require(player.HasItemCount(entry, 1), "The original chest's loot did not enter the carried inventory");
+        WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+        release.Unit = source.GetGUID();
+        player.GetSession()->HandleLootRelease(release);
+    }
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE, "The original Aruuna objectives did not complete the quest");
+
+    auto& receiver = FindEnemy(map, 377216);
+    Approach(player, map, receiver);
+    Quest const* definition = sQuestDataStore->GetQuestTemplate(quest);
+    Require(definition && receiver.hasInvolvedQuest(quest) && player.CanInteractWithQuestGiver(&receiver), "Crystal-Shaper Barum is not a usable receiver");
+    Require(player.CanRewardQuest(definition, false), "The completed Aruuna objectives are not eligible for reward");
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = quest;
+    reward.QuestGiverGUID = receiver.GetGUID();
+    if (definition->PackageID)
+    {
+        if (auto options = sDB2Manager.GetQuestPackageItems(definition->PackageID))
+            for (auto option : *options)
+                if (player.CanSelectQuestPackageItem(option))
+                {
+                    player.RewardItem = option->ItemID;
+                    break;
+                }
+        if (!player.RewardItem)
+            if (auto options = sDB2Manager.GetQuestPackageItemsFallback(definition->PackageID); options && !options->empty())
+                player.RewardItem = options->front()->ItemID;
+        Require(player.RewardItem, "The Aruuna quest package did not offer an eligible reward");
+        reward.ItemChoiceID = player.RewardItem;
+    }
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(quest) && !player.IsActiveQuest(quest), "Crystal-Shaper Barum did not grant the reward");
+    if (player.RewardItem)
+        Require(player.HasItemCount(player.RewardItem, 1), "Crystal-Shaper Barum did not grant the selected package item");
+    for (uint32 item : {107923u, 107851u, 107856u, 107859u})
+        Require(!player.HasItemCount(item, 1), "Crystal-Shaper Barum did not take the required item at turn-in");
+    std::cout << "PASS quest " << quest << " race " << uint32(race) << " accepted, completed three original objectives and received the reward\n";
+}
 }
 
 int main(int argc, char** argv)
@@ -277,12 +370,25 @@ int main(int argc, char** argv)
         sObjectMgr->LoadPlayerInfo();
         bool const resonators = std::getenv("LEGION_BURNING_RESONATORS");
         bool const pyres = std::getenv("LEGION_CEREMONIAL_PYRES");
+        bool const aruuna = std::getenv("LEGION_ARUUNA_QUEST_OBJECTS");
+        if (aruuna)
+        {
+            sSpellMgr->LoadSpellProcEvents();
+            sSpellMgr->LoadSpellProcs();
+        }
         PrepareQuestData(resonators, pyres);
         sQuestDataStore->LoadQuests();
-        LoadPlacements(resonators, pyres);
+        LoadPlacements(resonators, pyres, aruuna);
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Draenor, {}}});
-        if (pyres)
+        if (aruuna)
+        {
+            CheckAruuna(RACE_HUMAN, true);
+            CheckAruuna(RACE_ORC, true);
+            CheckAruuna(RACE_HUMAN, false);
+            CheckAruuna(RACE_ORC, false);
+        }
+        else if (pyres)
         {
             bool const baseline = std::getenv("LEGION_CEREMONIAL_PYRES_BASELINE");
             CheckPyres(RACE_HUMAN, baseline);

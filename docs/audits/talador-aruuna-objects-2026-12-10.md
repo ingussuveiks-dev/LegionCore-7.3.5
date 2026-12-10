@@ -1,0 +1,10 @@
+# Pieces of Us (33734) un Barum’s Notes (33761)
+
+Abi kvesti pārbaudīti izolētā 7.3.5.26972 servera zondē ar Alliance un Horde spēlētājiem. Zonde izmantoja darba kvesta saites, sākotnējos 1116 kartes izvietojumus un parasto atlīdzības pieprasījumu. Šiem diviem kvestiem spēles kodā un darba datos labojumi nebija vajadzīgi. [Talador Alliance maršruts](https://www.wow-pro.com/alliance-talador-source-code/) [Talador Horde maršruts](https://www.wow-pro.com/horde-talador-guide-source/)
+
+- *Pieces of Us* sākas pie Crystal-Shaper Barum 75896. Parastā atvēršanas burvestība 3365 un laupījuma paņemšana no objektiem 225745, 225746 un 225748 ielika somā 107851, 107856 un 107859. Barum 75913 Terokkar Refuge paņēma visus trīs priekšmetus un izsniedza personāžam piemēroto izvēli no atlīdzību komplekta 432.
+- *Barum’s Notes* sākas ar grāmatu 225778, kas pieņemot izsniedza 107923. Oriģinālo kristālu 225773, 225774 un 225776 lietošana ieskaitīja visus trīs mērķus. Barum 75913 saņēma grāmatu un piešķīra atlīdzību.
+
+Sākotnējām zondēm bija trīs nepilnības. Lāžu laupījums jālasa no personīgā konteinera, kvestam 33734 jāizvēlas atlīdzības komplekta priekšmets, un kristālu auru apstrādei zondē jāielādē `SpellProcEvent` un `SpellProc` dati tāpat kā servera parastajā startā. Pēdējās nepilnības dēļ agrīnā zonde beidzās ar `c0000005` pie `SpellMgr::GetSpellProcEvent`. Tajā pašā sekundē izolētā MariaDB reģistrēja astoņus pārtrauktus zondes savienojumus. Zondes steka izdruka ir saglabāta. Sākotnējo pilno MariaDB žurnālu pārrakstīja izolētās instances atkārtota palaišana, un brīdinājumu skaits un laiks tika fiksēts pirms tās. Pēc zondes labojumiem abi kvesti abām frakcijām sasniedza atlīdzību bez jauna avārijas ziņojuma, `DBErrors.log` ieraksta vai servera diagnostikas.
+
+Klientā vēl jāpārbauda dialogs, kristālu vizuālie efekti un pārvietošanās starp Aruuna un Terokkar Refuge. `33579` prizmas un Iskar ainas secība paliek atsevišķs atvērts ieraksts. Diagnostikas arhīvs ir ignorētajā `build-extractors/bin/Release/fixed/2026-12-10-draenor-quest-batches/`.
