@@ -17,6 +17,7 @@ struct Route
     ObjectGuid::LowType BossSpawn;
     uint32 KillCount = 0;
     uint32 StateValue = 1;
+    std::array<std::pair<uint32, uint32>, 3> ExtraKills{};
 };
 
 constexpr Route Twisted{TwistedSouls, 11735, 7341, 107696, 269118};
@@ -24,18 +25,24 @@ constexpr Route Shadowfen{ShadowfenVillage, 11565, 7666, 95123, 285267};
 constexpr Route ClearTheSkies{42151, 11624, 7844, 101900, 274842, 12};
 constexpr Route WhereverIMayGloam{43758, 12319, 8368, 111459, 286191, 15};
 constexpr Route WheresTheReef{43759, 12319, 8368, 111474, 286182, 15, 2};
+constexpr Route TempleDefense{41980, 11517, 7667, 110896, 285804, 1, 1, {{{94204, 12}, {92794, 3}}}};
 
 void LoadRotation(Route const& route, char const* migration, char const* peerMigration)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE recovered_rotation_structure LIKE legion_world.world_quest_update");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update LIKE recovered_rotation_structure");
-    auto const credit = std::to_string(route.Boss);
+    std::string credits = std::to_string(route.Boss);
+    for (auto const& objective : route.ExtraKills)
+        if (objective.first)
+            credits += ',' + std::to_string(objective.first);
+    std::string const matchingCredits = " IN(" + credits + ')';
     auto const entries = route.KillCount ?
-        "SELECT Entry FROM creature_template_wdb WHERE " + credit + " IN(Entry, KillCredit1, KillCredit2)" :
+        "SELECT Entry FROM creature_template_wdb WHERE Entry" + matchingCredits + " OR KillCredit1" + matchingCredits +
+            " OR KillCredit2" + matchingCredits :
         "95123,95138,95152,107624,107625,107628,107629,107696";
     std::string const creatures = "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=1220 "
-        "AND areaId=" + std::to_string(route.Area) + " AND id IN(" + entries + ')';
+        "AND areaId=" + std::to_string(route.Area) + " AND id IN(" + entries + ')' + (route.KillCount ? " AND phaseId=''" : "");
     WorldDatabase.DirectExecute(creatures.c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
         "WHERE Entry IN(SELECT DISTINCT id FROM creature)");
@@ -89,9 +96,11 @@ void ActivateForPlayer(Route const& route, DungeonPlayer& player, Map& map, Crea
     Require(player.IsActiveQuest(route.Quest) && player.CanRewardWorldQuest(quest), "The restored rotation did not offer the world quest");
 }
 
-void CheckDirectKills(Route const& route, DungeonPlayer& player, Map& map, bool usePet)
+void CheckCombatObjective(Route const& route, DungeonPlayer& player, Map& map, bool usePet,
+    uint32 credit, uint32 count, bool lastObjective)
 {
-    auto const spawns = WorldDatabase.Query("SELECT guid FROM creature ORDER BY ROW_NUMBER() OVER(PARTITION BY id ORDER BY guid), id");
+    auto const spawns = WorldDatabase.PQuery("SELECT c.guid FROM creature c JOIN creature_template_wdb w ON w.Entry=c.id "
+        "WHERE %u IN(w.Entry,w.KillCredit1,w.KillCredit2) ORDER BY ROW_NUMBER() OVER(PARTITION BY c.id ORDER BY c.guid), c.id", credit);
     Require(bool(spawns), "The original creature spawns are missing");
 
     uint32 kills = 0;
@@ -104,14 +113,28 @@ void CheckDirectKills(Route const& route, DungeonPlayer& player, Map& map, bool 
         Kill(player, map, enemy, usePet);
         creditedEntries.insert(enemy.GetEntry());
         ++kills;
-        if (kills < route.KillCount)
-            Require(player.GetQuestObjectiveData(route.Quest, route.Boss) == kills && !player.WorldQuestCompleted(route.Quest),
+        if (!lastObjective || kills < count)
+            Require(player.GetQuestObjectiveData(route.Quest, credit) == kills && !player.WorldQuestCompleted(route.Quest),
                 "A qualifying kill failed to grant one credit, or the reward triggered early");
-    } while (kills < route.KillCount && spawns->NextRow());
+    } while (kills < count && spawns->NextRow());
 
-    Require(kills == route.KillCount, "Not enough original creatures in the activity area");
+    Require(kills == count, "Not enough original creatures in the activity area");
     if (route.Quest == WhereverIMayGloam.Quest)
         Require(creditedEntries == std::set<uint32>{111459, 111460, 111461}, "Expected all three original Underlight variants");
+}
+
+void CheckDirectKills(Route const& route, DungeonPlayer& player, Map& map, bool usePet)
+{
+    std::vector<std::pair<uint32, uint32>> objectives;
+    for (auto const& objective : route.ExtraKills)
+        if (objective.first)
+            objectives.push_back(objective);
+    objectives.emplace_back(route.Boss, route.KillCount);
+    if (usePet)
+        std::reverse(objectives.begin(), objectives.end());
+
+    for (std::size_t i = 0; i < objectives.size(); ++i)
+        CheckCombatObjective(route, player, map, usePet, objectives[i].first, objectives[i].second, i + 1 == objectives.size());
 }
 
 void CheckTwistedSouls(DungeonPlayer& player, Map& map, Creature& boss, uint8 race)
@@ -289,7 +312,8 @@ int main(int argc, char** argv)
         sQuestDataStore->LoadQuests();
         auto const* selected = std::getenv("LEGION_RECOVERED_QUEST");
         Require(selected, "Select a recovered rotation");
-        auto const routes = {&Twisted, &Shadowfen, &ClearTheSkies, &WhereverIMayGloam, &WheresTheReef};
+        auto const routes = {&Twisted, &Shadowfen, &ClearTheSkies, &WhereverIMayGloam, &WheresTheReef,
+            &TempleDefense};
         auto const choice = std::find_if(routes.begin(), routes.end(),
             [selected](Route const* route) { return std::to_string(route->Quest) == selected; });
         Require(choice != routes.end(), "Unknown recovered rotation");
