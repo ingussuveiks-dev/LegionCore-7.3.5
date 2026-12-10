@@ -2465,6 +2465,8 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
         (GetAreaId() == 8192 || GetAreaId() == 8194) && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 212748;
     bool const draenorQuestObject = GetMapId() == 1116 && GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
         ((GetEntry() == 228051 && GetAreaId() == 6918 && GetGOInfo()->GetLockId() == 99) ||
+         (GetEntry() == 229139 && GetAreaId() == 7021 && GetGOInfo()->GetLockId() == 99 &&
+          GetGOInfo()->goober.questID == 33917 && GetGOInfo()->goober.spell == 158262) ||
          (GetEntry() == 231806 && GetAreaId() == 7067 && GetGOInfo()->GetLockId() == 43 && GetGOInfo()->goober.spell == 160224));
     bool const helheimSpoils = GetEntry() == 244565 && GetMapId() == 1463 && GetAreaId() == 7588 &&
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 1691 &&

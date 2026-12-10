@@ -3,6 +3,7 @@
 #undef main
 
 #include "QuestPackets.h"
+#include "ConditionMgr.h"
 
 namespace
 {
@@ -19,17 +20,21 @@ constexpr Route AllianceCrystals{RACE_HUMAN, 94, 33969, 34452, 33972, DefilingCr
 constexpr Route HordeCrystals{RACE_ORC, 94, 33972, 34451, 33969, DefilingCrystal, 6918, 99, 5, 330781};
 constexpr Route AlliancePaperTrail{RACE_HUMAN, 98, 34597, 0, 35156, OgreResearch, 7067, 43, 8, 376910, 120624};
 constexpr Route HordePaperTrail{RACE_ORC, 98, 35156, 0, 34597, OgreResearch, 7067, 43, 8, 316996, 120624};
+constexpr Route AllianceResonators{RACE_HUMAN, 94, 33917, 34981, 0, 229139, 7021, 99, 4, 330835};
+constexpr Route HordeResonators{RACE_ORC, 94, 33917, 34711, 0, 229139, 7021, 99, 4, 330835};
 
-void LoadPlacements()
+void LoadPlacements(bool resonators)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(378822,330781,376910,316996)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(378822,330781,376910,316996,330835)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1116 "
-        "AND ((areaId=6918 AND id=228051) OR (areaId=7067 AND id=231806) OR guid=120624)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(228051,231806,231901)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33969,33972)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33969,33972,34597,35156)");
+        "AND ((areaId=6918 AND id=228051) OR (areaId=7067 AND id=231806) OR (areaId=7021 AND id=229139) OR guid=120624)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(228051,231806,231901,229139)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33917,33969,33972)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33917,33969,33972,34597,35156)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_queststarter AS SELECT * FROM legion_world.gameobject_queststarter WHERE quest IN(34597,35156)");
+    if (resonators)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry=33917");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     sObjectMgr->LoadEquipmentTemplates();
@@ -39,6 +44,8 @@ void LoadPlacements()
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sQuestDataStore->LoadGameobjectQuestRelations();
+    if (resonators)
+        sConditionMgr->LoadConditions();
 }
 
 GameObject& FindPlacedObject(Map& map, ObjectGuid::LowType guid)
@@ -55,7 +62,8 @@ GameObject& FindPlacedObject(Map& map, ObjectGuid::LowType guid)
 void CheckRoute(Route const& route, bool baseline)
 {
     Map map(Draenor, route.Quest, 0, DIFFICULTY_NONE);
-    DungeonPlayer player(map, route.Race, 2469000 + route.Quest);
+    uint32 const character = 2469000 + route.Quest + (route.Quest == 33917 ? route.Race * 100 : 0);
+    DungeonPlayer player(map, route.Race, character);
     Prepare(player);
     player.SetLevel(route.Previous ? route.Level : route.Level - 1);
     auto& receiver = FindEnemy(map, route.Receiver);
@@ -69,13 +77,15 @@ void CheckRoute(Route const& route, bool baseline)
     player.SetLevel(route.Level);
     if (route.Previous)
         player.SetRewardedQuest(route.Previous);
-    accept.QuestID = route.Other;
-    player.GetSession()->HandleQuestGiverAcceptQuest(accept);
-    Require(!player.IsActiveQuest(route.Other), "The opposite faction's quest was offered");
+    if (route.Other)
+    {
+        accept.QuestID = route.Other;
+        player.GetSession()->HandleQuestGiverAcceptQuest(accept);
+        Require(!player.IsActiveQuest(route.Other), "The opposite faction's quest was offered");
+    }
     accept.QuestID = route.Quest;
     player.GetSession()->HandleQuestGiverAcceptQuest(accept);
-    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.IsActiveQuest(route.Other),
-        "The original source did not offer the faction quest");
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original source did not offer the quest");
 
     auto const spawns = WorldDatabase.PQuery("SELECT guid FROM gameobject WHERE id=%u ORDER BY guid", route.Objective);
     Require(bool(spawns), "The objective placements are missing");
@@ -88,7 +98,7 @@ void CheckRoute(Route const& route, bool baseline)
         Require(object.ActivateToQuest(&player), "The original objective is not usable by the quest participant");
         if (!baseline && !count)
         {
-            DungeonPlayer visitor(map, route.Race, 2472000 + route.Quest);
+            DungeonPlayer visitor(map, route.Race, character + 3000);
             Prepare(visitor);
             Approach(visitor, map, object);
             Require(!object.ActivateToQuest(&visitor), "The objective offered interaction without its quest");
@@ -139,13 +149,24 @@ int main(int argc, char** argv)
         sObjectMgr->LoadItemTemplates();
         sObjectMgr->LoadPlayerInfo();
         sQuestDataStore->LoadQuests();
-        LoadPlacements();
+        bool const resonators = std::getenv("LEGION_BURNING_RESONATORS");
+        LoadPlacements(resonators);
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Draenor, {}}});
-        bool const paperTrail = std::getenv("LEGION_PAPER_TRAIL");
-        bool const baseline = std::getenv(paperTrail ? "LEGION_PAPER_TRAIL_BASELINE" : "LEGION_DEFILING_CRYSTALS_BASELINE");
-        CheckRoute(paperTrail ? AlliancePaperTrail : AllianceCrystals, baseline);
-        CheckRoute(paperTrail ? HordePaperTrail : HordeCrystals, baseline);
+        if (resonators)
+        {
+            bool const baseline = std::getenv("LEGION_BURNING_RESONATORS_BASELINE");
+            Require(sSpellMgr->GetSpellInfo(158262), "The original resonator spell is missing");
+            CheckRoute(AllianceResonators, baseline);
+            CheckRoute(HordeResonators, baseline);
+        }
+        else
+        {
+            bool const paperTrail = std::getenv("LEGION_PAPER_TRAIL");
+            bool const baseline = std::getenv(paperTrail ? "LEGION_PAPER_TRAIL_BASELINE" : "LEGION_DEFILING_CRYSTALS_BASELINE");
+            CheckRoute(paperTrail ? AlliancePaperTrail : AllianceCrystals, baseline);
+            CheckRoute(paperTrail ? HordePaperTrail : HordeCrystals, baseline);
+        }
     }
     catch (std::exception const& error)
     {
