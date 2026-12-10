@@ -10,6 +10,9 @@ namespace
 constexpr uint32 Draenor = 1116, BurningSky = 33740, Echoes = 35023;
 constexpr uint32 ArrowheadOverlook = 34717, ArrowheadGarrison = 34720, SurpriseParty = 34682;
 constexpr uint32 PlantPruning = 33689;
+constexpr uint32 HordeEngineering = 33730, AllianceEngineering = 34098, Ketya = 75986;
+constexpr uint16 KetyaPhase = 4231;
+constexpr ObjectGuid::LowType KetyaSpawn = 377223;
 
 struct Route
 {
@@ -46,6 +49,8 @@ std::vector<Route> const FollowupRoutes =
 {
     {PlantPruning, RACE_ORC, 92, 305679, 1000024, {}, {81721}},
     {33722, RACE_ORC, 94, 326544, 378783, {33754}, {75752}},
+    {HordeEngineering, RACE_ORC, 94, 377222, 378787, {33729}, {Ketya}},
+    {AllianceEngineering, RACE_HUMAN, 94, 377220, 378795, {34097}, {Ketya}},
     {34122, RACE_ORC, 94, 378826, 338262, {34326}, {77352}},
     {34144, RACE_ORC, 94, 378826, 338262, {34092}, {77489}},
     {34407, RACE_HUMAN, 94, 330962, 330962, {34981}, {76883}},
@@ -105,10 +110,12 @@ void LoadCombatFixture(std::vector<Route> const& routes)
     std::string const questIds = SqlIds(quests);
     std::string const giverGuids = SqlIds(questgivers);
     std::string const objectiveIds = SqlIds(objectives);
+    bool const ketya = objectives.count(Ketya);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon AS SELECT * FROM legion_world.quest_template_addon");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE SourceTypeOrReferenceId=19 AND SourceEntry IN(" + questIds + ")").c_str());
+        "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(" + questIds + "))" +
+        (ketya ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6662 AND SourceEntry=32)" : "")).c_str());
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL"})
         if (char const* migration = std::getenv(setting))
         {
@@ -121,7 +128,10 @@ void LoadCombatFixture(std::vector<Route> const& routes)
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
         "WHERE c.map=1116 AND c.phaseId='' AND (c.guid IN(" + giverGuids + ") "
         "OR c.id IN (SELECT w.Entry FROM legion_world.creature_template_wdb w WHERE w.Entry IN(" + objectiveIds + ") "
-        "OR w.KillCredit1 IN(" + objectiveIds + ") OR w.KillCredit2 IN(" + objectiveIds + ")))").c_str());
+        "OR w.KillCredit1 IN(" + objectiveIds + ") OR w.KillCredit2 IN(" + objectiveIds + ")))" +
+        (ketya ? " OR (c.map=1116 AND c.guid=377223 AND c.id=75986 AND c.phaseId='4231')" : "")).c_str());
+    if (ketya)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6662 AND entry=32");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
         "WHERE quest IN(" + questIds + ")").c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
@@ -139,6 +149,8 @@ void LoadCombatFixture(std::vector<Route> const& routes)
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
+    if (ketya)
+        sObjectMgr->LoadPhaseDefinitions();
     sConditionMgr->LoadConditions();
 }
 
@@ -174,6 +186,20 @@ void AcceptAt(DungeonPlayer& player, Map& map, Creature& giver, uint32 quest)
     packet.QuestGiverGUID = giver.GetGUID();
     packet.QuestID = quest;
     player.GetSession()->HandleQuestGiverAcceptQuest(packet);
+}
+
+void CheckKetyaPhase(DungeonPlayer& player, Map& map, bool visible)
+{
+    auto& ketya = FindEnemy(map, KetyaSpawn);
+    Approach(player, map, ketya);
+    uint32 zone = 0, area = 0;
+    player.GetZoneAndAreaId(zone, area);
+    Require(zone == 6662 && area == 6949, "Ketya's original placement is outside its authored zone and area");
+    player.UpdateZone(zone, area);
+    player.GetPhaseMgr().Recalculate();
+    player.GetPhaseMgr().Update();
+    Require(player.HasPhaseId(KetyaPhase) == visible && player.InSamePhase(&ketya) == visible,
+        "Ketya's native phase did not match the quest state");
 }
 
 void CheckArrowheadAdmission(bool baseline)
@@ -225,6 +251,9 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     player.SetLevel(route.Prerequisites.empty() ? route.Level - 1 : route.Level);
     auto& giver = FindEnemy(map, route.Giver);
     auto accept = [&] { AcceptAt(player, map, giver, route.Quest); };
+    bool const engineering = route.Quest == HordeEngineering || route.Quest == AllianceEngineering;
+    if (engineering)
+        CheckKetyaPhase(player, map, false);
     for (uint32 prerequisite : route.Prerequisites)
     {
         accept();
@@ -252,6 +281,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         accept();
     }
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original actor did not offer the quest");
+    if (engineering)
+        CheckKetyaPhase(player, map, true);
     if (patched && route.Quest == BurningSky)
         for (uint32 id : {33577u, 34685u, 36843u})
         {
@@ -289,6 +320,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         do
         {
             auto& target = FindEnemy(map, placements->Fetch()[0].GetUInt64());
+            if (engineering)
+                Require(player.InSamePhase(&target), "The accepted Engineering quest did not expose Ketya to combat");
             uint32 const killer = (kills++ + (alternateKiller ? 2 : route.Race - 1)) % 3;
             if (killer == 2)
                 KillWithGuardian(player, map, target);
@@ -326,6 +359,12 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         if (uint32 count = player.GetItemCount(reward.ItemChoiceID))
             player.DestroyItemCount(reward.ItemChoiceID, count, true);
     Require(rewarded && choiceReceived && !repeated, "The original receiver did not grant the expected reward exactly once");
+    if (engineering)
+    {
+        player.GetPhaseMgr().Recalculate();
+        player.GetPhaseMgr().Update();
+        Require(!player.HasPhaseId(KetyaPhase), "Ketya's phase survived reward turn-in");
+    }
     if (route.Quest == ArrowheadOverlook || route.Quest == ArrowheadGarrison)
     {
         bool const fromOverlook = route.Quest == ArrowheadOverlook;
