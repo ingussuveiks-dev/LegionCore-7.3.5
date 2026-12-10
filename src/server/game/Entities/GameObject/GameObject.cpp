@@ -2459,10 +2459,21 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
     bool const coveTreasure = GetEntry() == 241908 && GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
         GetGOInfo()->goober.spell == 223095;
     bool const witchwoodEgg = GetEntry() == 243401 && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 2168;
-    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg)
+    uint32 tideskornCredit = 0;
+    if (GetMapId() == 1220 && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 1691)
+    {
+        uint32 const spell = GetGOInfo()->goober.spell;
+        if (GetEntry() == 244704 && spell == 193190 && GetAreaId() == 7643)
+            tideskornCredit = 97947;
+        if ((GetEntry() == 244703 || GetEntry() == 244729 || GetEntry() == 244730 || GetEntry() == 244731 || GetEntry() == 244733) &&
+            spell == 193191 && GetAreaId() == 7643)
+            tideskornCredit = 97949;
+    }
+
+    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg || tideskornCredit)
     {
         uint32 const area = GetAreaId();
-        bool const inQuestArea = witchwoodEgg ? area == 7769 : vaultResearch ? area == 7806 || area == 8096 : area == 7348;
+        bool const inQuestArea = tideskornCredit || (witchwoodEgg ? area == 7769 : vaultResearch ? area == 7806 || area == 8096 : area == 7348);
         if (GetMapId() != 1220 || !inQuestArea)
             return;
 
@@ -2472,7 +2483,28 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this))
             return;
 
-        if (witchwoodEgg)
+        if (tideskornCredit)
+        {
+            // The original spells grant monster objective credit for both versions of the activity.
+            auto needsCredit = [player, tideskornCredit](uint32 questId)
+            {
+                if (player->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(questId) == MAX_QUEST_LOG_SIZE)
+                    return false;
+
+                Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
+                if (!quest || (player->GetGroup() && player->GetGroup()->isRaidGroup() && !quest->IsAllowedInRaid(player->GetMap()->GetDifficultyID())))
+                    return false;
+
+                for (QuestObjective const& objective : quest->GetObjectives())
+                    if (objective.Type == QUEST_OBJECTIVE_MONSTER && uint32(objective.ObjectID) == tideskornCredit &&
+                        player->GetQuestObjectiveData(quest, objective.StorageIndex) < objective.Amount)
+                        return true;
+                return false;
+            };
+            if (!GetDBTableGUIDLow() || (!needsCredit(39998) && !needsCredit(41930)))
+                return;
+        }
+        else if (witchwoodEgg)
         {
             // The same egg is an objective of multiple Witchwood tasks.
             if (!player->HasQuestForGO(GetEntry()))

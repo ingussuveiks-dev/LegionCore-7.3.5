@@ -2,6 +2,7 @@
 #include "HarbaronFragmentNative.cpp"
 #include "DisableMgr.h"
 #include "GameObjectPackets.h"
+#include "Group.h"
 #include "LootMgr.h"
 
 struct BonusLootTableTag
@@ -28,6 +29,11 @@ constexpr std::array<uint32, 27> Quests{
 
 constexpr uint32 Witches = 39371, Witchwood = 7769, Egg = 243401;
 constexpr uint32 Vintage = 37965, LostOrchard = 7517, StagwingCredit = 90480;
+constexpr uint32 Tideskorn = 39998, GateOfValor = 7643, TideskornWorldQuest = 41930;
+constexpr uint32 BannerCredit = 97947, CircleCredit = 97949;
+constexpr std::array<ObjectGuid::LowType, 22> TideskornObjects{
+    115036, 115038, 115048, 115051, 115052, 115056, 115058, 115065, 115067, 115072, 115073, 115075,
+    115077, 115079, 115081, 115084, 115102, 115064, 115085, 115090, 115094, 115098};
 
 struct BonusEnemy
 {
@@ -80,6 +86,29 @@ struct BonusPet : DungeonPet
         setFaction(owner.getFaction());
         SetLevel(owner.getLevel());
     }
+};
+
+struct BonusParty : Group
+{
+    BonusParty(DungeonPlayer& leader, DungeonPlayer& nearby, DungeonPlayer& distant) : Members{&leader, &nearby, &distant}
+    {
+        for (auto* player : Members)
+        {
+            MemberSlot member;
+            member.Guid = player->GetGUID();
+            member.Class = player->getClass();
+            const_cast<MemberSlotList&>(GetMemberSlots()).push_back(member);
+            player->SetGroup(this, 0);
+        }
+    }
+
+    ~BonusParty()
+    {
+        for (auto* player : Members)
+            player->SetGroup(nullptr);
+    }
+
+    std::array<DungeonPlayer*, 3> Members;
 };
 
 void Approach(DungeonPlayer& player, Map& map, WorldObject const& target, float offset = 0.f)
@@ -146,6 +175,134 @@ void Prepare(DungeonPlayer& player)
     player.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(player.getLevel()));
     for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
         player.SetFloatValue(field, 1.0f);
+}
+
+GameObject& FindTideskornObject(Map& map, ObjectGuid::LowType spawn)
+{
+    auto const* placement = sObjectMgr->GetGOData(spawn);
+    Require(placement && placement->areaId == GateOfValor, "A Gate of Valor banner or circle placement is missing");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* object = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Legion, placement->id, spawn));
+    Require(object && object->GetGoType() == GAMEOBJECT_TYPE_GOOBER && object->GetGOInfo()->GetLockId() == 1691 &&
+        object->GetAreaId() == GateOfValor, "A placed Tideskorn object did not load at the Gate of Valor with its original lock");
+    object->Update(5000);
+    return *object;
+}
+
+void StartTideskorn(DungeonPlayer& player)
+{
+    player.SetRewardedQuest(40002);
+    player.UpdateAreaQuestTasks(GateOfValor, 0);
+    Require(player.IsActiveQuest(Tideskorn), "A Familiar Fate did not unlock the original bonus task");
+}
+
+void CheckTideskorn(uint8 race, bool baseline)
+{
+    Map map(Legion, 940 + race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, race, 2457100 + race);
+    Prepare(player);
+    auto& first = FindTideskornObject(map, TideskornObjects.front());
+    Approach(player, map, first);
+    player.UpdateAreaQuestTasks(GateOfValor, 0);
+    Require(!player.IsActiveQuest(Tideskorn), "The Tideskorn task started without A Familiar Fate");
+    Use(player, first);
+    if (baseline)
+    {
+        Require(first.getLootState() == GO_ACTIVATED, "The original server did not reproduce action without a quest");
+        std::cout << "EXPECTED COUNTERFACTUAL a nonparticipant consumes a placed Tideskorn banner, race " << unsigned(race) << '\n';
+        return;
+    }
+    Require(first.getLootState() == GO_READY, "A nonparticipant consumed the original banner");
+    StartTideskorn(player);
+    Approach(player, map, first, 25.f);
+    Use(player, first);
+    Require(first.getLootState() == GO_READY && !player.GetQuestObjectiveData(Tideskorn, BannerCredit),
+        "A distant banner interaction consumed the object or granted credit");
+
+    DungeonPlayer nearby(map, race, 2457120 + race);
+    DungeonPlayer distant(map, race, 2457140 + race);
+    Prepare(nearby);
+    Prepare(distant);
+    StartTideskorn(nearby);
+    StartTideskorn(distant);
+    {
+        BonusParty party(player, nearby, distant);
+        Approach(player, map, first);
+        Approach(nearby, map, first);
+        Approach(distant, map, first, 250.f);
+        Require(player.CastSpell(&first, 3365, false) == SPELL_CAST_OK, "The original Open spell did not start on the placed banner");
+        for (uint32 step = 0; step < 60 && !player.GetQuestObjectiveData(Tideskorn, BannerCredit); ++step)
+            player.Unit::Update(100);
+        Require(player.GetQuestObjectiveData(Tideskorn, BannerCredit) == 1 &&
+            nearby.GetQuestObjectiveData(Tideskorn, BannerCredit) == 1 &&
+            !distant.GetQuestObjectiveData(Tideskorn, BannerCredit),
+            "The original banner spell did not credit the activating player and eligible nearby group member only");
+    }
+
+    uint32 banners = 1, circles = 0;
+    for (auto spawn : TideskornObjects)
+    {
+        auto& object = spawn == TideskornObjects.front() ? first : FindTideskornObject(map, spawn);
+        Approach(player, map, object);
+        Use(player, object);
+        if (spawn != TideskornObjects.front())
+        {
+            if (object.GetEntry() == 244704)
+                ++banners;
+            else
+                ++circles;
+        }
+        Require(object.getLootState() == GO_ACTIVATED, "An eligible player did not activate an original Tideskorn object");
+        Use(player, object);
+        Require(player.GetQuestObjectiveData(Tideskorn, BannerCredit) == banners &&
+            player.GetQuestObjectiveData(Tideskorn, CircleCredit) == circles && !player.GetCurrency(OrderResources),
+            "The native banner or circle did not count exactly once before the activity was complete");
+    }
+    Require(banners == 17 && circles == 5, "Expected 59 progress from the 22 placed objects");
+
+    uint32 kills = 0;
+    auto const spawns = WorldDatabase.Query("SELECT guid FROM creature WHERE map=1220 AND areaId=7643 AND phaseId='' "
+        "AND id IN(97816,97851,97821) ORDER BY guid");
+    Require(bool(spawns), "No original one-point Tideskorn enemies were loaded");
+    do
+    {
+        auto& victim = FindEnemy(map, spawns->Fetch()[0].GetUInt64());
+        if (victim.GetAreaId() != GateOfValor)
+            continue;
+        Kill(player, map, victim, race == RACE_ORC);
+        if (++kills < 41)
+            Require(player.GetQuestObjectiveData(Tideskorn, 97946) == kills && !player.GetCurrency(OrderResources),
+                "A one-point native kill did not count, or the bonus paid early");
+    } while (kills < 41 && spawns->NextRow());
+    Require(kills == 41 && player.GetQuestRewardStatus(Tideskorn) && player.GetCurrency(OrderResources) == 200,
+        "The original Tideskorn objects and combat did not grant the native reward at 100 points");
+    player.UpdateAreaQuestTasks(GateOfValor, 0);
+    Require(!player.IsActiveQuest(Tideskorn) && player.GetCurrency(OrderResources) == 200, "The Tideskorn reward repeated");
+    std::cout << "PASS Gate of Valor: 17 original banners, five circles and 41 kills through 200 Order Resources, race "
+        << unsigned(race) << '\n';
+}
+
+void CheckSharedTideskornObjects()
+{
+    Map map(Legion, 946, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, RACE_HUMAN, 2457160);
+    Prepare(player);
+    player.SetLevel(110);
+    auto const* quest = sQuestDataStore->GetQuestTemplate(TideskornWorldQuest);
+    Require(quest && quest->IsWorld(), "Missing the world quest that shares the Gate of Valor objectives");
+    player.AddQuest(quest, nullptr);
+    Require(player.IsActiveQuest(TideskornWorldQuest) && !player.IsActiveQuest(Tideskorn), "Expected only the world quest in the log");
+    for (auto spawn : {115036, 115064})
+    {
+        auto& object = FindTideskornObject(map, spawn);
+        Approach(player, map, object);
+        Use(player, object);
+        Use(player, object);
+    }
+    Require(player.GetQuestObjectiveData(TideskornWorldQuest, BannerCredit) == 1 &&
+        player.GetQuestObjectiveData(TideskornWorldQuest, CircleCredit) == 1,
+        "The original banner and circle did not count exactly once for the shared world quest");
+    std::cout << "PASS shared Gate of Valor banner and circle objectives for world quest 41930\n";
 }
 
 void CheckWitchwood(uint8 race, bool baseline)
@@ -352,7 +509,8 @@ void LoadBonusPlacements()
         creatures += "))";
     }
     WorldDatabase.DirectExecute(creatures.c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1220 AND id=243401");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1220 "
+        "AND id IN(243401,244703,244704,244729,244730,244731,244733)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
         "WHERE Entry IN(SELECT DISTINCT id FROM creature)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=7558");
@@ -422,10 +580,20 @@ int main(int argc, char** argv)
         {
             LoadBonusPlacements();
             bool const eggBaseline = std::getenv("LEGION_WITCHWOOD_EGG_BASELINE") != nullptr;
-            CheckWitchwood(RACE_HUMAN, eggBaseline);
-            CheckWitchwood(RACE_ORC, eggBaseline);
+            bool const tideskornBaseline = std::getenv("LEGION_TIDESKORN_OBJECT_BASELINE") != nullptr;
             if (!eggBaseline)
             {
+                CheckTideskorn(RACE_HUMAN, tideskornBaseline);
+                CheckTideskorn(RACE_ORC, tideskornBaseline);
+            }
+            if (!tideskornBaseline)
+            {
+                CheckWitchwood(RACE_HUMAN, eggBaseline);
+                CheckWitchwood(RACE_ORC, eggBaseline);
+            }
+            if (!eggBaseline && !tideskornBaseline)
+            {
+                CheckSharedTideskornObjects();
                 CheckSharedEgg(41691);
                 std::cout << "PASS shared Witchwood egg credit for Sea of Feathers\n";
                 CheckVintage(RACE_HUMAN);
