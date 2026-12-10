@@ -8,6 +8,8 @@
 namespace
 {
 constexpr uint32 Draenor = 1116, BurningSky = 33740, Echoes = 35023;
+constexpr uint32 ArrowheadOverlook = 34717, ArrowheadGarrison = 34720, SurpriseParty = 34682;
+constexpr uint32 PlantPruning = 33689;
 
 struct Route
 {
@@ -18,7 +20,7 @@ struct Route
     std::vector<uint32> Credits;
 };
 
-Route const Routes[] =
+std::vector<Route> const Routes =
 {
     {33120, RACE_HUMAN, 90, 308419, 308419, {33113}, {73101}},
     {33582, RACE_HUMAN, 94, 330449, 330449, {33581}, {75353}},
@@ -40,6 +42,35 @@ Route const Routes[] =
     {35644, RACE_HUMAN, 92, 12849319, 12849319, {}, {80721}},
 };
 
+std::vector<Route> const FollowupRoutes =
+{
+    {PlantPruning, RACE_ORC, 92, 305679, 1000024, {}, {81721}},
+    {33722, RACE_ORC, 94, 326544, 378783, {33754}, {75752}},
+    {34122, RACE_ORC, 94, 378826, 338262, {34326}, {77352}},
+    {34144, RACE_ORC, 94, 378826, 338262, {34092}, {77489}},
+    {34407, RACE_HUMAN, 94, 330962, 330962, {34981}, {76883}},
+    {34407, RACE_HUMAN, 94, 330962, 330962, {34711}, {76883}},
+    {34418, RACE_ORC, 94, 330953, 330953, {34696, 34971}, {76883}},
+    {34418, RACE_ORC, 94, 330953, 330953, {34696, 34712}, {76883}},
+    {34572, RACE_HUMAN, 98, 376909, 376910, {35148}, {79023}},
+    {ArrowheadOverlook, RACE_HUMAN, 98, 376905, 376904, {SurpriseParty}, {79744}},
+    {ArrowheadGarrison, RACE_HUMAN, 98, 376904, 376904, {SurpriseParty}, {79744}},
+    {34803, RACE_ORC, 94, 329249, 329249, {34766}, {80053}},
+    {34804, RACE_HUMAN, 94, 329550, 329550, {34773}, {80058}},
+    {34826, RACE_ORC, 98, 315595, 315595, {34818}, {80191}},
+    {34915, RACE_ORC, 98, 318013, 318013, {34914}, {79744}},
+    {34950, RACE_ORC, 94, 378783, 378787, {33722, 35226}, {80576}},
+    {34952, RACE_HUMAN, 98, 376907, 376907, {34769}, {80191}},
+    {34995, RACE_HUMAN, 90, 314584, 314584, {33788}, {80606}},
+    {34996, RACE_HUMAN, 90, 312355, 312355, {}, {80752}},
+    {35155, RACE_ORC, 98, 316890, 316996, {35150}, {79023}},
+    {35227, RACE_HUMAN, 94, 378827, 338264, {34508}, {77352}},
+    {35254, RACE_HUMAN, 94, 378827, 338264, {34092}, {77489}},
+    {35400, RACE_ORC, 92, 369391, 369391, {36474}, {81617}},
+    {35879, RACE_ORC, 96, 326330, 326330, {}, {82722}},
+    {37296, RACE_ORC, 96, 324077, 324077, {37326}, {84866}},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -50,13 +81,35 @@ struct CombatGuardian : DungeonGuardian
     }
 };
 
-void LoadCombatFixture()
+std::string SqlIds(std::set<uint64> const& ids)
 {
+    std::string result;
+    for (uint64 id : ids)
+    {
+        if (!result.empty())
+            result += ',';
+        result += std::to_string(id);
+    }
+    return result;
+}
+
+void LoadCombatFixture(std::vector<Route> const& routes)
+{
+    std::set<uint64> quests, questgivers, objectives;
+    for (Route const& route : routes)
+    {
+        quests.insert(route.Quest);
+        questgivers.insert({route.Giver, route.Receiver});
+        objectives.insert(route.Credits.begin(), route.Credits.end());
+    }
+    std::string const questIds = SqlIds(quests);
+    std::string const giverGuids = SqlIds(questgivers);
+    std::string const objectiveIds = SqlIds(objectives);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon AS SELECT * FROM legion_world.quest_template_addon");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE SourceTypeOrReferenceId=19 AND SourceEntry IN(33120,33582,33740,33828,33884,34066,34075,35023,35024,35259,35640,35644)");
-    for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL"})
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
+        "WHERE SourceTypeOrReferenceId=19 AND SourceEntry IN(" + questIds + ")").c_str());
+    for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL"})
         if (char const* migration = std::getenv(setting))
         {
             std::ifstream sql(migration);
@@ -65,14 +118,14 @@ void LoadCombatFixture()
                 if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
                     WorldDatabase.DirectExecute(statement.c_str());
         }
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
-        "WHERE c.map=1116 AND c.phaseId='' AND (c.guid IN(308419,330449,329640,377216,1000013,331617,333405,376878,376877,323035,323276,303708,12849319) "
-        "OR c.id IN (SELECT w.Entry FROM legion_world.creature_template_wdb w WHERE w.Entry IN(73101,75353,75283,76594,76685,76687,77147,77104,80905,80747,81933,81934,80714,80721) "
-        "OR w.KillCredit1 IN(73101,75283,80905) OR w.KillCredit2 IN(73101,75283,80905)))");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
-        "WHERE quest IN(33120,33582,33740,33828,33884,34066,34075,35023,35024,35259,35640,35644)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
-        "WHERE quest IN(33120,33582,33740,33828,33884,34066,34075,35023,35024,35259,35640,35644)");
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
+        "WHERE c.map=1116 AND c.phaseId='' AND (c.guid IN(" + giverGuids + ") "
+        "OR c.id IN (SELECT w.Entry FROM legion_world.creature_template_wdb w WHERE w.Entry IN(" + objectiveIds + ") "
+        "OR w.KillCredit1 IN(" + objectiveIds + ") OR w.KillCredit2 IN(" + objectiveIds + ")))").c_str());
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
+        "WHERE quest IN(" + questIds + ")").c_str());
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
+        "WHERE quest IN(" + questIds + ")").c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT l.* FROM legion_world.creature_loot_template l "
         "WHERE l.Entry IN(SELECT DISTINCT t.lootid FROM creature c JOIN legion_world.creature_template t ON t.entry=c.id WHERE t.lootid>0)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -114,6 +167,56 @@ uint32 ChooseReward(Player const& player, Quest const& quest)
     return 0;
 }
 
+void AcceptAt(DungeonPlayer& player, Map& map, Creature& giver, uint32 quest)
+{
+    Approach(player, map, giver);
+    WorldPackets::Quest::QuestGiverAcceptQuest packet{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+    packet.QuestGiverGUID = giver.GetGUID();
+    packet.QuestID = quest;
+    player.GetSession()->HandleQuestGiverAcceptQuest(packet);
+}
+
+void CheckArrowheadAdmission(bool baseline)
+{
+    Map map(Draenor, ArrowheadGarrison, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, RACE_HUMAN, 2700010);
+    Prepare(player);
+    player.SetLevel(98);
+    auto& overlook = FindEnemy(map, 376905);
+    auto& garrison = FindEnemy(map, 376904);
+    AcceptAt(player, map, garrison, ArrowheadGarrison);
+    Require(player.IsActiveQuest(ArrowheadGarrison) == baseline, "Unexpected garrison offer before Operation: Surprise Party");
+    player.SetRewardedQuest(SurpriseParty);
+    if (baseline)
+    {
+        AcceptAt(player, map, overlook, ArrowheadOverlook);
+        Require(player.IsActiveQuest(ArrowheadOverlook), "The original simultaneous Arrowhead offers did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL quest 34720 offered before 34682 and coexisted with 34717\n";
+        return;
+    }
+
+    auto abandon = [&](uint32 quest)
+    {
+        WorldPackets::Quest::QuestLogRemoveQuest packet{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        packet.Entry = player.FindQuestSlot(quest);
+        player.GetSession()->HandleQuestLogRemoveQuest(packet);
+        Require(!player.IsActiveQuest(quest), "The active Arrowhead variant could not be abandoned");
+    };
+    AcceptAt(player, map, overlook, ArrowheadOverlook);
+    Require(player.IsActiveQuest(ArrowheadOverlook), "The overlook variant was unavailable after Surprise Party");
+    AcceptAt(player, map, garrison, ArrowheadGarrison);
+    Require(!player.IsActiveQuest(ArrowheadGarrison), "The garrison variant coexisted with the active overlook variant");
+    abandon(ArrowheadOverlook);
+    AcceptAt(player, map, garrison, ArrowheadGarrison);
+    Require(player.IsActiveQuest(ArrowheadGarrison), "The garrison variant was unavailable after abandoning the overlook variant");
+    AcceptAt(player, map, overlook, ArrowheadOverlook);
+    Require(!player.IsActiveQuest(ArrowheadOverlook), "The overlook variant coexisted with the active garrison variant");
+    abandon(ArrowheadGarrison);
+    AcceptAt(player, map, overlook, ArrowheadOverlook);
+    Require(player.IsActiveQuest(ArrowheadOverlook), "The overlook variant was unavailable after abandoning the garrison variant");
+    std::cout << "PASS Arrowhead variants require Surprise Party and are exclusive while active in either order\n";
+}
+
 void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateKiller)
 {
     Map map(Draenor, route.Quest + route.Race, 0, DIFFICULTY_NONE);
@@ -121,14 +224,7 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     Prepare(player);
     player.SetLevel(route.Prerequisites.empty() ? route.Level - 1 : route.Level);
     auto& giver = FindEnemy(map, route.Giver);
-    auto accept = [&]
-    {
-        Approach(player, map, giver);
-        WorldPackets::Quest::QuestGiverAcceptQuest packet{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
-        packet.QuestGiverGUID = giver.GetGUID();
-        packet.QuestID = route.Quest;
-        player.GetSession()->HandleQuestGiverAcceptQuest(packet);
-    };
+    auto accept = [&] { AcceptAt(player, map, giver, route.Quest); };
     for (uint32 prerequisite : route.Prerequisites)
     {
         accept();
@@ -206,6 +302,12 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         } while (count < objective.Amount && placements->NextRow());
         Require(count == objective.Amount, "There are too few original creatures to finish the objective");
     }
+    if (route.Quest == PlantPruning && player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE)
+    {
+        Require(definition->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT), "The Plant Pruning event flag changed");
+        std::cout << "OPEN quest 33689 credited all 12 original kills with the native event still pending\n";
+        return;
+    }
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "The native combat objectives did not complete the quest");
 
     auto& receiver = FindEnemy(map, route.Receiver);
@@ -224,6 +326,14 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         if (uint32 count = player.GetItemCount(reward.ItemChoiceID))
             player.DestroyItemCount(reward.ItemChoiceID, count, true);
     Require(rewarded && choiceReceived && !repeated, "The original receiver did not grant the expected reward exactly once");
+    if (route.Quest == ArrowheadOverlook || route.Quest == ArrowheadGarrison)
+    {
+        bool const fromOverlook = route.Quest == ArrowheadOverlook;
+        auto& alternateGiver = FindEnemy(map, fromOverlook ? 376904 : 376905);
+        uint32 const alternate = fromOverlook ? ArrowheadGarrison : ArrowheadOverlook;
+        AcceptAt(player, map, alternateGiver, alternate);
+        Require(!player.IsActiveQuest(alternate), "A rewarded Arrowhead path still allowed its alternate offer");
+    }
     std::cout << "PASS quest " << route.Quest << " race " << uint32(route.Race) << " credited " << kills << " original kills and received the reward\n";
 }
 }
@@ -245,14 +355,22 @@ int main(int argc, char** argv)
         sSpellMgr->LoadSpellProcs();
         sSpellMgr->LoadSpellBonusess();
         sSpellMgr->LoadSpellThreats();
-        LoadCombatFixture();
+        bool const followup = std::getenv("LEGION_DRAENOR_FOLLOWUP_ROUTES");
+        auto const& routes = followup ? FollowupRoutes : Routes;
+        LoadCombatFixture(routes);
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Draenor, {}}});
         char const* quest = std::getenv("LEGION_DRAENOR_COMBAT_QUEST");
         uint32 const selected = quest ? uint32(std::stoul(quest)) : 0;
         bool const echoesBaseline = std::getenv("LEGION_DRAENOR_ECHOES_BASELINE");
         bool const burningBaseline = std::getenv("LEGION_DRAENOR_BURNING_SKY_BASELINE");
-        for (Route const& route : Routes)
+        bool const arrowheadBaseline = std::getenv("LEGION_DRAENOR_ARROWHEAD_BASELINE");
+        if (followup && (!selected || selected == ArrowheadOverlook || selected == ArrowheadGarrison))
+            CheckArrowheadAdmission(arrowheadBaseline);
+        for (Route const& route : routes)
+        {
+            if (arrowheadBaseline && (route.Quest == ArrowheadOverlook || route.Quest == ArrowheadGarrison))
+                continue;
             if (!selected || selected == route.Quest)
                 try
                 {
@@ -266,6 +384,7 @@ int main(int argc, char** argv)
                     std::cerr << "Quest " << route.Quest << " race " << uint32(route.Race) << ": " << error.what() << '\n';
                     result = EXIT_FAILURE;
                 }
+        }
     }
     catch (std::exception const& error)
     {
