@@ -1,0 +1,290 @@
+#define main RegionalBonusMain
+#include "NativeLegionBonusObjectiveResources.cpp"
+#undef main
+
+#include "ItemEnchantmentMgr.h"
+#include "LootPackets.h"
+#include "WorldStateMgr.h"
+
+namespace
+{
+constexpr uint32 TwistedSouls = 42511, ShadowfenVillage = 42076, ShadowfenValuables = 136785;
+constexpr uint32 VengefulSoulCredit = 107695, WormtalonCredit = 95322;
+
+struct Route
+{
+    uint32 Quest, State, Area, Boss;
+    ObjectGuid::LowType BossSpawn;
+};
+
+constexpr Route Twisted{TwistedSouls, 11735, 7341, 107696, 269118};
+constexpr Route Shadowfen{ShadowfenVillage, 11565, 7666, 95123, 285267};
+
+void LoadRotation(Route const& route, char const* migration)
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE recovered_rotation_structure LIKE legion_world.world_quest_update");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update LIKE recovered_rotation_structure");
+    std::string const creatures = "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=1220 "
+        "AND areaId=" + std::to_string(route.Area) + " AND id IN(95123,95138,95152,107624,107625,107628,107629,107696)";
+    WorldDatabase.DirectExecute(creatures.c_str());
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
+        "WHERE Entry IN(SELECT DISTINCT id FROM creature)");
+    if (migration)
+    {
+        std::ifstream input(migration);
+        Require(bool(input), "The archived rotation migration is unavailable");
+        std::string const sql{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+        WorldDatabase.DirectExecute(sql.c_str());
+        WorldDatabase.DirectExecute(sql.c_str());
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    auto const rows = WorldDatabase.Query("SELECT COUNT(*) FROM world_quest_update");
+    Require(rows && rows->Fetch()[0].GetUInt32() == (migration ? 1u : 0u), "Unexpected scoped rotation row count");
+    CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE recovered_world_quest_structure LIKE world_quest");
+    CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest LIKE recovered_world_quest_structure");
+    CharacterDatabase.Execute("CREATE TEMPORARY TABLE recovered_world_quest_structure LIKE world_quest");
+    CharacterDatabase.Execute("CREATE TEMPORARY TABLE world_quest LIKE recovered_world_quest_structure");
+
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadCreatures();
+    (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
+    sQuestDataStore->LoadWorldQuestTemplates();
+}
+
+void ActivateForPlayer(Route const& route, DungeonPlayer& player, Map& map, Creature& boss)
+{
+    Approach(player, map, boss);
+    Require(player.GetAreaId() == route.Area, "The original boss is outside the task's area");
+    player.SetLevel(110);
+    player.UpdateAreaQuestTasks(route.Area, 0);
+    Require(!player.IsActiveQuest(route.Quest), "The world quest started without Uniting the Isles");
+    uint32 const unlock = 41694;
+    uint32 const bit = sDB2Manager.GetQuestUniqueBitFlag(unlock);
+    Require(bit, "The original Uniting the Isles completion bit is missing");
+    player.SetRewardedQuest(unlock);
+    player.SetQuestCompletedBit(bit, true);
+    player.SetLevel(109);
+    player.UpdateAreaQuestTasks(route.Area, 0);
+    Require(!player.IsActiveQuest(route.Quest), "The world quest started below level 110");
+    player.SetLevel(110);
+    auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+    player.UpdateAreaQuestTasks(quest->QuestSortID, 0);
+    Require(!player.IsActiveQuest(route.Quest), "The task started from the enclosing zone rather than its area");
+    player.UpdateAreaQuestTasks(route.Area, 0);
+    Require(player.IsActiveQuest(route.Quest) && player.CanRewardWorldQuest(quest), "The restored rotation did not offer the world quest");
+}
+
+void CheckTwistedSouls(DungeonPlayer& player, Map& map, Creature& boss, uint8 race)
+{
+    bool const bossFirst = race == RACE_ORC;
+    if (bossFirst)
+    {
+        Kill(player, map, boss, true);
+        Require(player.GetQuestObjectiveData(TwistedSouls, Twisted.Boss) == 1 && !player.WorldQuestCompleted(TwistedSouls),
+            "Lord Tash'irel alone completed the world quest");
+    }
+    constexpr std::array<std::pair<uint32, uint32>, 4> Sources{{{107624, 5}, {107625, 1}, {107628, 5}, {107629, 1}}};
+    uint32 souls = 0;
+    for (auto const& [entry, required] : Sources)
+    {
+        auto spawns = WorldDatabase.PQuery("SELECT guid FROM creature WHERE id=%u ORDER BY guid", entry);
+        Require(bool(spawns), "A Vengeful Soul variant is missing");
+        uint32 variantKills = 0;
+        do
+        {
+            auto& soul = FindEnemy(map, spawns->Fetch()[0].GetUInt64());
+            if (soul.GetAreaId() != Twisted.Area)
+                continue;
+            Kill(player, map, soul, bossFirst);
+            ++variantKills;
+            ++souls;
+            if (!bossFirst || souls < 12)
+                Require(player.GetQuestObjectiveData(TwistedSouls, VengefulSoulCredit) == souls &&
+                    !player.WorldQuestCompleted(TwistedSouls), "A Vengeful Soul variant failed to grant one credit, or the reward triggered early");
+        } while (variantKills < required && spawns->NextRow());
+        Require(variantKills == required, "Not enough original Vengeful Soul spawns within the activity");
+    }
+    Require(souls == 12, "Expected twelve Vengeful Souls");
+    if (!bossFirst)
+        Kill(player, map, boss, false);
+}
+
+bool LootShadowfenValuable(DungeonPlayer& player, Creature& harpy)
+{
+    WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+    open.Unit = harpy.GetGUID();
+    player.GetSession()->HandleLootUnit(open);
+    bool found = false;
+    for (auto* loot : {&harpy.loot, player.GetPersonalLoot(harpy.GetGUID())})
+    {
+        if (!loot || !loot->isOpen)
+            continue;
+        WorldPackets::Loot::LootResponse response;
+        loot->BuildLootResponse(response, &player, loot->personal ? ALL_PERMISSION : OWNER_PERMISSION);
+        for (auto const& item : response.Items)
+            if (item.Loot.ItemID == ShadowfenValuables)
+            {
+                WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+                take.Loot.push_back({loot->GetGUID(), item.LootListID});
+                player.GetSession()->HandleAutostoreLootItemOpcode(take);
+                player.GetSession()->HandleAutostoreLootItemOpcode(take);
+                found = true;
+            }
+    }
+    WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+    release.Unit = harpy.GetGUID();
+    player.GetSession()->HandleLootRelease(release);
+    return found;
+}
+
+void CheckShadowfen(DungeonPlayer& player, Map& map, Creature& boss, uint8 race)
+{
+    // Keep Grelda alive while collecting the original, probabilistic corpse drops.
+    uint32 valuables = 0, kills = 0;
+    for (uint32 round = 0; round < 4 && valuables < 20; ++round)
+    {
+        auto spawns = WorldDatabase.Query("SELECT guid FROM creature WHERE id IN(95138,95152) ORDER BY guid");
+        Require(bool(spawns), "The original Wormtalon positions are missing");
+        do
+        {
+            auto const spawn = spawns->Fetch()[0].GetUInt64();
+            auto const* data = sObjectMgr->GetCreatureData(spawn);
+            Require(data, "A Wormtalon did not load from its original spawn");
+            map.LoadGrid(data->posX, data->posY);
+            auto* harpy = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Legion, data->id, spawn));
+            Require(harpy, "The original Wormtalon was not published");
+            if (!harpy->IsAlive())
+            {
+                if (harpy->getDeathState() == CORPSE)
+                    harpy->RemoveCorpse(false);
+                harpy->Respawn();
+            }
+            if (harpy->GetAreaId() != Shadowfen.Area)
+                continue;
+            Kill(player, map, *harpy, race == RACE_ORC);
+            ++kills;
+            if (LootShadowfenValuable(player, *harpy))
+                ++valuables;
+            Require(player.GetItemCount(ShadowfenValuables) == valuables && !player.WorldQuestCompleted(ShadowfenVillage) &&
+                player.GetQuestObjectiveData(ShadowfenVillage, WormtalonCredit) == std::min(kills, 10u),
+                "A Wormtalon kill or individual loot receipt gave unexpected progress");
+        } while (valuables < 20 && spawns->NextRow());
+    }
+    bool const ready = valuables == 20 && kills >= 10 && !player.WorldQuestCompleted(ShadowfenVillage);
+    if (!ready && valuables)
+        player.DestroyItemCount(ShadowfenValuables, valuables, true);
+    std::string const progress = "Expected twenty valuables before Grelda, got " + std::to_string(valuables) +
+        " after " + std::to_string(kills) + " original Wormtalon kills";
+    Require(ready, progress.c_str());
+    Kill(player, map, boss, race == RACE_ORC);
+    Require(player.GetItemCount(ShadowfenValuables) == 0, "The automatic reward did not consume the twenty original quest items");
+    std::cout << "PASS Shadowfen Village collected twenty native Shadowfen Valuables from " << kills << " original kills, race "
+        << unsigned(race) << '\n';
+}
+
+void CheckReward(Route const& route, WorldQuest const& rotation, uint8 race)
+{
+    Map map(Legion, route.Quest + race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, race, 2458000 + route.Quest * 2 + race);
+    Prepare(player);
+    auto& boss = FindEnemy(map, route.BossSpawn);
+    Require(boss.GetEntry() == route.Boss, "The original named enemy changed");
+    ActivateForPlayer(route, player, map, boss);
+
+    uint32 itemId = 0, itemCount = 0;
+    for (uint8 classId : {uint8(CLASS_NONE), player.getClass()})
+    {
+        auto const& item = rotation.ItemList[classId];
+        itemId = player.GetTeamId() == TEAM_HORDE ? item.ItemIDH : item.ItemIDA;
+        if (itemId)
+        {
+            itemCount = item.ItemCount;
+            break;
+        }
+    }
+    uint64 const money = player.GetMoney();
+    uint32 const baseCurrency = rotation.CurrencyID ? player.GetCurrency(rotation.CurrencyID) : 0;
+    auto const hasReward = [&]()
+    {
+        if (itemId)
+            return player.GetItemCount(itemId) == itemCount;
+        if (rotation.CurrencyID)
+            return player.GetCurrency(rotation.CurrencyID) == baseCurrency + rotation.CurrencyCount;
+        return rotation.Gold > 0 && player.GetMoney() == money + rotation.Gold;
+    };
+
+    if (route.Quest == TwistedSouls)
+        CheckTwistedSouls(player, map, boss, race);
+    else
+        CheckShadowfen(player, map, boss, race);
+    Require(player.WorldQuestCompleted(route.Quest) && player.FindQuestSlot(route.Quest) == MAX_QUEST_LOG_SIZE &&
+        !player.CanRewardWorldQuest(rotation.quest) && hasReward(), "Full objective completion did not grant the selected native reward");
+    player.UpdateAreaQuestTasks(route.Area, 0);
+    player.CompleteQuest(route.Quest);
+    Require(!player.IsActiveQuest(route.Quest) && hasReward(), "Re-entry repeated the world quest reward");
+    if (itemId)
+        player.DestroyItemCount(itemId, itemCount, true);
+    std::cout << "PASS world quest " << route.Quest << " paid once through the original rotation and objectives, race "
+        << unsigned(race) << ", native reward type " << rotation.typeReward << '\n';
+}
+}
+
+int main(int argc, char** argv)
+{
+    int result = EXIT_SUCCESS;
+    try
+    {
+        InitializeDungeon(argc, argv);
+        auto const fixture = CharacterDatabase.Query("SELECT DATABASE()");
+        Require(fixture && fixture->Fetch()[0].GetString() == "fixture_char", "Use an isolated character database for quest rewards");
+        CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+        DisableMgr::LoadDisables();
+        LoadRandomEnchantmentsTable();
+        sObjectMgr->LoadItemTemplates();
+        sObjectMgr->LoadItemTemplateAddon();
+        sObjectMgr->LoadPlayerInfo();
+        sQuestDataStore->LoadQuests();
+        auto const* selected = std::getenv("LEGION_RECOVERED_QUEST");
+        Require(selected && (std::string_view(selected) == "42511" || std::string_view(selected) == "42076"), "Select a recovered rotation");
+        Route const& route = std::string_view(selected) == "42511" ? Twisted : Shadowfen;
+        auto const* migration = std::getenv("LEGION_RECOVERED_ROTATION_MIGRATION");
+        LoadRotation(route, migration);
+        auto const* rotation = sQuestDataStore->GenerateNewWorldQuest(route.Quest, route.State);
+        if (!migration)
+        {
+            Require(!rotation, "The earlier data did not reproduce the missing rotation");
+            std::cout << "EXPECTED COUNTERFACTUAL the earlier data cannot start world quest " << route.Quest << '\n';
+        }
+        else
+        {
+            auto const* tasks = sQuestDataStore->GetWorldQuestTask(route.Area);
+            Require(rotation && rotation->Timer == 86400 && rotation->ResetTime - rotation->StartTime == 86400 &&
+                sWorldStateMgr.GetWorldStateValue(route.State) == 1 && tasks && tasks->count(rotation->quest),
+                "The restored rotation failed to publish the historical state and area");
+            dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Legion, {}}});
+            MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Legion, {}}});
+            CheckReward(route, *rotation, RACE_HUMAN);
+            CheckReward(route, *rotation, RACE_ORC);
+            sQuestDataStore->ResetWorldQuest(route.Quest);
+            auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+            tasks = sQuestDataStore->GetWorldQuestTask(route.Area);
+            Require(!sQuestDataStore->GetWorldQuest(quest) && (!tasks || !tasks->count(quest)) &&
+                sWorldStateMgr.GetWorldStateValue(route.State) == 0, "The finished rotation left an offer or published state");
+            std::cout << "PASS rotation expiry removed the area task and client state for " << route.Quest << '\n';
+        }
+    }
+    catch (std::exception const& error)
+    {
+        std::cerr << error.what() << '\n';
+        result = EXIT_FAILURE;
+    }
+    CharacterDatabase.Close();
+    LoginDatabase.Close();
+    WorldDatabase.Close();
+    HotfixDatabase.Close();
+    MySQL::Library_End();
+    return result;
+}
