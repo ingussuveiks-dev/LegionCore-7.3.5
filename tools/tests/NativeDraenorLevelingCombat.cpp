@@ -3,6 +3,9 @@
 #undef main
 
 #include "ConditionMgr.h"
+#include "GossipData.h"
+#include "GossipDef.h"
+#include "NPCPackets.h"
 #include "QuestPackets.h"
 #include "SmartScriptMgr.h"
 #include "SpellPackets.h"
@@ -21,6 +24,7 @@ constexpr uint32 HighmaulPortal = 81374, Firebomb = 81632;
 constexpr uint32 MoreLazyPeons = 34808, LazyPeon = 79906;
 constexpr uint32 HordeSupplyRecovery = 34860, AllianceSupplyRecovery = 34977, GarrisonResources = 824;
 constexpr uint32 SporeBeGone = 35079, SporeTurret = 81135;
+constexpr uint32 IyunWeald = 36571, ThornyLeafling = 85809, PodlingPunt = 85815;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
 
@@ -35,6 +39,8 @@ struct Route
     uint32 ClickCredit = 0;
     std::vector<uint32> PhaseHistory = {};
     ObjectGuid::LowType ObjectSpawn = 0;
+    bool TalkObjectives = false;
+    uint32 GossipMenu = 0;
 };
 
 std::vector<Route> const Routes =
@@ -156,6 +162,41 @@ std::vector<Route> const PhasedRoutes =
     {36023, RACE_HUMAN, 96, 343406, 343406, {35926}, {83749, 83706, 83760}},
 };
 
+std::vector<Route> const ExplorationRoutes =
+{
+    {35213, RACE_HUMAN, 92, 343612, 343612, {35212}, {81676, 81675, 81659}, 0, 0, {}, 0, true},
+    {35399, RACE_ORC, 92, 343569, 343569, {36474}, {82215, 82217, 82193}, 0, 0, {}, 0, true},
+    {35402, RACE_ORC, 92, 343569, 343569, {36474}, {81634}},
+    {35659, RACE_HUMAN, 92, 11752506, 343582, {35656}, {86282}, 0, 0, {35033}},
+    {36460, RACE_ORC, 92, 302881, 343562, {36434}, {234558}, 0, 0, {}, 117488},
+    {35275, RACE_ORC, 96, 325809, 343371, {35272}, {}, 0, 0, {35671}},
+    {35276, RACE_HUMAN, 96, 343390, 343391, {35274}, {}, 0, 0, {35671}},
+    {35285, RACE_HUMAN, 96, 343409, 343429, {35081, 35082}, {}, 0, 0, {35080}},
+    {35285, RACE_ORC, 96, 343409, 343429, {35081, 35082}, {}, 0, 0, {35080}},
+    {35380, RACE_HUMAN, 96, 343376, 323789, {35353}, {}},
+    {35380, RACE_ORC, 96, 343376, 323789, {35353}, {}},
+    {35596, RACE_HUMAN, 98, 320974, 320974, {}, {}},
+    {35596, RACE_ORC, 98, 320974, 320974, {}, {}},
+    {35611, RACE_HUMAN, 96, 323120, 343440, {35286}, {}},
+    {35611, RACE_ORC, 96, 323120, 343440, {35277}, {}},
+    {35718, RACE_ORC, 96, 326330, 325680, {35706}, {}},
+    {36165, RACE_HUMAN, 96, 343407, 343404, {36048}, {84289}, 84261, 84289, {36029}, 0, false, 16854},
+    {36166, RACE_ORC, 96, 343401, 343398, {36047}, {84289}, 84259, 84289, {36028, 37328}, 0, false, 16855},
+};
+
+std::vector<Route> const AreaRoutes =
+{
+    {35379, 0, 98, 0, 0, {}, {81902, 82202, 82205, 82209}},
+    {36480, 0, 92, 0, 0, {}, {81246, 81775, 85567}},
+    {36504, 0, 92, 0, 0, {35064, 35149}, {81575, 82062, 81553}},
+    {IyunWeald, 0, 92, 0, 0, {}, {80744, PodlingPunt, 85807}, ThornyLeafling, PodlingPunt},
+    {36603, 0, 92, 0, 0, {}, {85924, 85960, 85942}},
+    {36792, 0, 96, 0, 0, {}, {86399, 86294, 86455, 86461, 86482, 86524}},
+    {37280, 0, 98, 0, 0, {}, {88511, 88361, 88819}},
+    {37421, 0, 94, 0, 0, {34567, 34561}, {80072, 80013}},
+    {37422, 0, 94, 0, 0, {34568, 34560}, {79335, 79333}},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -180,17 +221,23 @@ std::string SqlIds(std::set<uint64> const& ids)
 
 void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
 {
-    std::set<uint64> quests, questgivers, objectives, clickActors, objectSpawns;
+    std::set<uint64> quests, questgivers, objectives, clickActors, smartActors, objectSpawns, gossipMenus;
     for (Route const& route : routes)
     {
         quests.insert(route.Quest);
         questgivers.insert({route.Giver, route.Receiver});
         objectives.insert(route.Credits.begin(), route.Credits.end());
+        if (route.TalkObjectives)
+            smartActors.insert(route.Credits.begin(), route.Credits.end());
         if (route.ObjectSpawn)
             objectSpawns.insert(route.ObjectSpawn);
         if (route.ClickActor)
         {
-            clickActors.insert(route.ClickActor);
+            if (route.GossipMenu)
+                gossipMenus.insert(route.GossipMenu);
+            else
+                clickActors.insert(route.ClickActor);
+            smartActors.insert(route.ClickActor);
             objectives.insert(route.ClickActor);
         }
     }
@@ -200,7 +247,9 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
     std::string const clickIds = SqlIds(clickActors);
     bool const ketya = objectives.count(Ketya);
     bool const bombs = clickActors.count(Firebomb);
-    char const* phaseZones = "6662,6719,6721,6722,6755";
+    char const* phaseZones = "6662,6719,6721,6722,6755,6878,7270,7299,7317";
+    std::string const smartIds = SqlIds(smartActors);
+    std::string const gossipIds = SqlIds(gossipMenus);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon AS SELECT * FROM legion_world.quest_template_addon");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
@@ -208,18 +257,23 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
         (ketya ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6662 AND SourceEntry=32)" : "") +
         (bombs ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6722 AND SourceEntry=36)" : "") +
         (phased ? std::string(" OR (SourceTypeOrReferenceId=23 AND SourceGroup IN(") + phaseZones + "))" : "") +
-        (clickIds.empty() ? "" : " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(" + clickIds + ")) "
-            "OR (SourceTypeOrReferenceId=18 AND SourceGroup IN(" + clickIds + "))")).c_str());
-    if (!clickIds.empty())
-    {
+        (smartIds.empty() ? "" : " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(" + smartIds + "))") +
+        (gossipIds.empty() ? "" : " OR (SourceTypeOrReferenceId=15 AND SourceGroup IN(" + gossipIds + "))") +
+        (clickIds.empty() ? "" : " OR (SourceTypeOrReferenceId=18 AND SourceGroup IN(" + clickIds + "))")).c_str());
+    if (!smartIds.empty())
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts "
-            "WHERE source_type=0 AND entryorguid IN(" + clickIds + ")").c_str());
+            "WHERE source_type=0 AND entryorguid IN(" + smartIds + ")").c_str());
+    if (!clickIds.empty())
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells "
             "WHERE npc_entry IN(" + clickIds + ")").c_str());
+    if (!gossipIds.empty())
+    {
+        WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(" + gossipIds + ")").c_str());
+        WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(" + gossipIds + ")").c_str());
     }
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
         "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL",
-        "LEGION_DRAENOR_SHIPMENTS_SQL", "LEGION_DRAENOR_SPORE_TURRETS_SQL"})
+        "LEGION_DRAENOR_SHIPMENTS_SQL", "LEGION_DRAENOR_SPORE_TURRETS_SQL", "LEGION_DRAENOR_LEAFLING_SQL"})
         if (char const* migration = std::getenv(setting))
         {
             std::ifstream sql(migration);
@@ -263,15 +317,24 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
         ObjectAccessor::SetGuidSize(HighGuid::GameObject, largestObject->Fetch()[0].GetUInt64() + 1);
         sObjectMgr->LoadGameobjects();
     }
-    sQuestDataStore->LoadCreatureQuestRelations();
-    sQuestDataStore->LoadCreatureInvolvedRelations();
+    if (*questgivers.rbegin())
+    {
+        sQuestDataStore->LoadCreatureQuestRelations();
+        sQuestDataStore->LoadCreatureInvolvedRelations();
+    }
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
     if (ketya || bombs || phased)
         sObjectMgr->LoadPhaseDefinitions();
     if (!clickIds.empty())
         sObjectMgr->LoadNPCSpellClickSpells();
+    if (!gossipIds.empty())
+    {
+        sObjectMgr->LoadNPCText();
+        sGossipDataStore->LoadGossipMenuItems();
+        sGossipDataStore->LoadGossipMenu();
+    }
     sConditionMgr->LoadConditions();
-    if (!clickIds.empty())
+    if (!smartIds.empty())
     {
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
         AddSC_SmartScripts();
@@ -468,6 +531,164 @@ void UseQuestObject(DungeonPlayer& player, Map& map, ObjectGuid::LowType spawn, 
     Require(player.GetQuestObjectiveData(objective.QuestID, objective.ObjectID) == 1, "The original use did not credit the quest");
 }
 
+void TalkToObjective(DungeonPlayer& player, Map& map, QuestObjective const& objective)
+{
+    auto placement = WorldDatabase.PQuery("SELECT guid FROM creature WHERE id=%u ORDER BY guid LIMIT 1", objective.ObjectID);
+    Require(bool(placement), "The original conversation actor is missing");
+    auto& actor = FindEnemy(map, placement->Fetch()[0].GetUInt64());
+    UpdateQuestPhase(player, map, actor);
+    Require(player.InSamePhase(&actor), "The original conversation actor is outside the player's story phase");
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = actor.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+    Require(player.GetQuestObjectiveData(objective.QuestID, objective.ObjectID) == 1, "The original conversation did not credit the quest");
+}
+
+void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId)
+{
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = target.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+    GossipMenu& menu = player.PlayerTalkClass->GetGossipMenu();
+    Require(menu.GetMenuId() == menuId && menu.GetItem(0), "The original dialogue choice was not offered");
+    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+    select.GossipUnit = target.GetGUID();
+    select.GossipID = menuId;
+    select.GossipIndex = 0;
+    player.GetSession()->HandleGossipSelectOption(select);
+    for (uint32 t = 0; t < 6000; t += 50)
+        player.Unit::Update(50);
+}
+
+void CheckAreaRoute(Route const& route, uint8 race)
+{
+    Map map(Draenor, route.Quest + race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, race, 2620000 + route.Quest * 4 + race);
+    Prepare(player);
+    player.SetLevel(route.Level);
+    auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+    Require(quest && quest->Type == QUEST_TYPE_TASK && !quest->IsWorld() && quest->AreaGroupID, "The original regional task is missing");
+    auto const* task = sQuestV2CliTaskStore.LookupEntry(route.Quest);
+    if (!route.Prerequisites.empty())
+    {
+        uint32 const prerequisite = route.Prerequisites.at(race == RACE_ORC ? 1 : 0);
+        player.SetRewardedQuest(prerequisite);
+        player.SetQuestCompletedBit(sDB2Manager.GetQuestUniqueBitFlag(prerequisite), true);
+    }
+    if (task)
+        for (int32 prerequisite : task->FiltCompletedQuest)
+            if (prerequisite > 0)
+                player.SetRewardedQuest(prerequisite);
+    auto const areas = sDB2Manager.GetAreasForGroup(quest->AreaGroupID);
+    Require(!areas.empty(), "The 7.3.5 task has no areas in its group");
+    uint32 currentArea = 0, kills = 0;
+    uint64 const before = player.GetMoney();
+    for (auto const& objective : quest->GetObjectives())
+    {
+        uint32 const credit = objective.ObjectID;
+        Require(objective.Type == QUEST_OBJECTIVE_MONSTER && std::find(route.Credits.begin(), route.Credits.end(), credit) != route.Credits.end(),
+            "The original area has an objective that requires a different interaction");
+        int32 count = player.GetQuestObjectiveData(route.Quest, credit);
+        if (count >= objective.Amount)
+            continue;
+        bool const usesClick = route.ClickActor && credit == route.ClickCredit;
+        auto placements = usesClick ? WorldDatabase.PQuery("SELECT guid FROM creature WHERE id=%u ORDER BY guid", route.ClickActor) :
+            WorldDatabase.PQuery("SELECT c.guid FROM creature c JOIN creature_template_wdb w ON w.Entry=c.id "
+            "WHERE (c.id=%u OR w.KillCredit1=%u OR w.KillCredit2=%u) "
+            "ORDER BY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY c.guid), c.id", credit, credit, credit);
+        std::string const failure = "Original actors for credit " + std::to_string(credit);
+        Require(bool(placements), (failure + " are missing").c_str());
+        do
+        {
+            auto& target = FindEnemy(map, placements->Fetch()[0].GetUInt64());
+            uint32 zone = 0, area = 0;
+            target.GetZoneAndAreaId(zone, area);
+            if (std::find(areas.begin(), areas.end(), area) == areas.end())
+                continue;
+            UpdateQuestPhase(player, map, target);
+            if (!player.InSamePhase(&target))
+                continue;
+            if (area != currentArea)
+            {
+                player.UpdateAreaQuestTasks(area, currentArea);
+                Require(player.IsActiveQuest(route.Quest), "The original area did not start its bonus task");
+                currentArea = area;
+            }
+            if (usesClick)
+            {
+                Click(player, target);
+                ++kills;
+            }
+            else if (kills++ % 3 == 2)
+                KillWithGuardian(player, map, target);
+            else
+                Kill(player, map, target, kills % 3 == 1);
+            ++count;
+            if (!player.GetQuestRewardStatus(route.Quest))
+                Require(player.GetQuestObjectiveData(route.Quest, credit) == count,
+                    (failure + " failed to award the next objective receipt").c_str());
+        } while (count < objective.Amount && placements->NextRow());
+        Require(count == objective.Amount, (failure + " supplied only " + std::to_string(count) +
+            " out of " + std::to_string(objective.Amount) + " within the original visible areas").c_str());
+    }
+    Require(player.GetQuestRewardStatus(route.Quest) && player.GetMoney() > before, "The ordinary area task did not grant its reward");
+    uint64 const paid = player.GetMoney();
+    player.UpdateAreaQuestTasks(0, currentArea);
+    player.UpdateAreaQuestTasks(currentArea, 0);
+    Require(!player.IsActiveQuest(route.Quest) && player.GetMoney() == paid, "An area task started or paid twice");
+    std::cout << "PASS quest " << route.Quest << " race " << unsigned(race) << " credited " << kills <<
+        " original area objectives and received the reward of " << paid - before << " copper\n";
+}
+
+void CheckLeaflingAdmission(uint8 race, bool baseline)
+{
+    Map map(Draenor, IyunWeald + race, 0, DIFFICULTY_NONE);
+    DungeonPlayer visitor(map, race, 2700060 + race);
+    DungeonPlayer clicker(map, race, 2700062 + race);
+    DungeonPlayer nearby(map, race, 2700064 + race);
+    Prepare(visitor);
+    Prepare(clicker);
+    Prepare(nearby);
+    visitor.SetLevel(91);
+    clicker.SetLevel(92);
+    nearby.SetLevel(92);
+    auto& first = FindEnemy(map, 303722);
+    UpdateQuestPhase(visitor, map, first);
+    Require(!visitor.IsActiveQuest(IyunWeald), "The below-level visitor entered the Iyun Weald objective");
+    Click(visitor, first);
+    first.Update(5100);
+    bool const inactiveConsumed = !first.IsVisible();
+    auto& actor = FindEnemy(map, 303728);
+    for (DungeonPlayer* participant : {&nearby, &clicker})
+    {
+        UpdateQuestPhase(*participant, map, actor);
+        participant->UpdateAreaQuestTasks(6893, 0);
+        Require(participant->IsActiveQuest(IyunWeald), "The original Iyun Weald task did not start");
+    }
+    Approach(visitor, map, first);
+    Approach(clicker, map, actor, 2.f);
+    Click(clicker, actor);
+    auto const clickerCredit = clicker.GetQuestObjectiveData(IyunWeald, PodlingPunt);
+    auto const nearbyCredit = nearby.GetQuestObjectiveData(IyunWeald, PodlingPunt);
+    std::string const status = "Leafling clicker credit=" + std::to_string(clickerCredit) +
+        " nearby credit=" + std::to_string(nearbyCredit) + " inactive consumption=" + std::to_string(inactiveConsumed);
+    Require(baseline ? clickerCredit + nearbyCredit == 1 : clickerCredit == 1 && nearbyCredit == 0, status.c_str());
+    Click(clicker, actor);
+    bool const repeated = clicker.GetQuestObjectiveData(IyunWeald, PodlingPunt) > 1 ||
+        nearby.GetQuestObjectiveData(IyunWeald, PodlingPunt) > 1;
+    if (baseline)
+    {
+        Require(nearbyCredit || inactiveConsumed || repeated, "The original Leafling interaction defect did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL quest 36571 race " << unsigned(race) << ' ' << status <<
+            " repeated credit=" << repeated << '\n';
+        return;
+    }
+    Require(!inactiveConsumed && !repeated, "An ineligible or repeated Leafling click consumed or credited the actor");
+    actor.Update(5100);
+    Require(!actor.IsVisible(), "The successfully punted Leafling did not follow its original despawn");
+    std::cout << "PASS quest 36571 credited the actual clicker once and rejected an inactive visitor\n";
+}
+
 void CheckShipmentAdmission(Route const& route, bool baseline)
 {
     Map map(Draenor, route.Quest + 5, 0, DIFFICULTY_NONE);
@@ -559,6 +780,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     for (uint32 prerequisite : route.PhaseHistory)
         player.SetRewardedQuest(prerequisite);
     auto& giver = FindEnemy(map, route.Giver);
+    Quest const* definition = sQuestDataStore->GetQuestTemplate(route.Quest);
+    Require(definition, "The original quest definition is missing");
     auto accept = [&] {
         if (phased)
         {
@@ -604,7 +827,10 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         player.SetRewardedQuest(34685);
         accept();
     }
-    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original actor did not offer the quest");
+    QuestStatus const expected = definition->GetObjectives().empty() ? QUEST_STATUS_COMPLETE : QUEST_STATUS_INCOMPLETE;
+    Require(player.GetQuestStatus(route.Quest) == expected, "The original actor did not offer the quest in its expected state");
+    if (route.GossipMenu && definition->SourceItemId)
+        Require(player.HasItemCount(definition->SourceItemId, 1), "Quest acceptance did not issue the original quest item");
     if (requiredPhase)
         CheckActorPhase(player, map, phaseSpawn, requiredPhase, true);
     if (patched && route.Quest == BurningSky)
@@ -628,7 +854,6 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         Require(!otherTeamHistory.IsActiveQuest(route.Quest), "The other faction's Spiritual Matters unlocked the quest");
     }
 
-    Quest const* definition = sQuestDataStore->GetQuestTemplate(route.Quest);
     Require(definition && definition->GetObjectives().size() == route.Credits.size(), "The authored combat objective set changed");
     uint32 kills = 0;
     for (QuestObjective const& objective : definition->GetObjectives())
@@ -638,6 +863,12 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         if (objective.Type == QUEST_OBJECTIVE_GAMEOBJECT && route.ObjectSpawn)
         {
             UseQuestObject(player, map, route.ObjectSpawn, objective);
+            ++kills;
+            continue;
+        }
+        if (objective.Type == QUEST_OBJECTIVE_TALKTO && route.TalkObjectives)
+        {
+            TalkToObjective(player, map, objective);
             ++kills;
             continue;
         }
@@ -670,7 +901,10 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
                     Require(player.GetQuestObjectiveData(route.Quest, credit) == count, "A distant player used the Highmaul portal");
                 }
                 Approach(player, map, target);
-                Click(player, target);
+                if (route.GossipMenu)
+                    SelectQuestDialogue(player, target, route.GossipMenu);
+                else
+                    Click(player, target);
             }
             else if (killer == 2)
                 KillWithGuardian(player, map, target);
@@ -704,6 +938,10 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     reward.QuestID = route.Quest;
     reward.QuestGiverGUID = receiver.GetGUID();
     reward.ItemChoiceID = ChooseReward(player, *definition);
+    std::array<uint32, QUEST_ITEM_COUNT> previousItems{};
+    for (size_t i = 0; i < previousItems.size(); ++i)
+        if (uint32 item = definition->RewardItemId[i])
+            previousItems[i] = player.GetItemCount(item);
     bool const shipmentQuest = route.Quest == HordeSupplyRecovery || route.Quest == AllianceSupplyRecovery;
     uint32 const before = shipmentQuest ? player.GetCurrency(GarrisonResources) : 0;
     player.GetSession()->HandleQuestGiverChooseReward(reward);
@@ -715,7 +953,19 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     if (reward.ItemChoiceID)
         if (uint32 count = player.GetItemCount(reward.ItemChoiceID))
             player.DestroyItemCount(reward.ItemChoiceID, count, true);
+    bool fixedItemsReceived = true;
+    for (size_t i = 0; i < previousItems.size(); ++i)
+        if (uint32 item = definition->RewardItemId[i])
+        {
+            uint32 const count = player.GetItemCount(item);
+            fixedItemsReceived &= count == previousItems[i] + definition->RewardItemCount[i];
+            if (count > previousItems[i])
+                player.DestroyItemCount(item, count - previousItems[i], true);
+        }
     Require(rewarded && choiceReceived && !repeated, "The original receiver did not grant the expected reward exactly once");
+    Require(fixedItemsReceived, "The original fixed item reward was missing or duplicated");
+    if (route.GossipMenu && definition->SourceItemId)
+        Require(!player.HasItemCount(definition->SourceItemId, 1), "Quest turn-in did not consume the issued quest item");
     if (shipmentQuest)
         Require(player.GetCurrency(GarrisonResources) == before + 50, "Supply Recovery did not grant exactly 50 Garrison Resources");
     if (requiredPhase)
@@ -733,8 +983,9 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         Require(!player.IsActiveQuest(alternate), "A rewarded Arrowhead path still allowed its alternate offer");
     }
     std::cout << "PASS quest " << route.Quest << " race " << uint32(route.Race) << " credited " << kills <<
-        (route.ClickCredit ? " original kill and interaction objectives" :
-            route.ClickActor || route.ObjectSpawn ? " original interactions" : " original kills") << " and received the reward\n";
+        (route.ClickCredit && !route.GossipMenu ? " original kill and interaction objectives" :
+            route.ClickActor || route.ObjectSpawn || route.TalkObjectives ? " original interactions" :
+            definition->GetObjectives().empty() ? " required objectives" : " original kills") << " and received the reward\n";
 }
 }
 
@@ -757,8 +1008,11 @@ int main(int argc, char** argv)
         sSpellMgr->LoadSpellThreats();
         bool const followup = std::getenv("LEGION_DRAENOR_FOLLOWUP_ROUTES");
         bool const campaign = std::getenv("LEGION_DRAENOR_CAMPAIGN_ROUTES");
-        bool const phased = std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = phased ? PhasedRoutes : campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
+        bool const explore = std::getenv("LEGION_DRAENOR_EXPLORATION_ROUTES");
+        bool const area = std::getenv("LEGION_DRAENOR_AREA_ROUTES");
+        bool const phased = explore || area || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+            campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         LoadCombatFixture(routes, phased);
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Draenor, {}}});
@@ -771,6 +1025,7 @@ int main(int argc, char** argv)
         bool const peonBaseline = std::getenv("LEGION_DRAENOR_LAZY_PEON_BASELINE");
         bool const shipmentsBaseline = std::getenv("LEGION_DRAENOR_SHIPMENTS_BASELINE");
         bool const turretsBaseline = std::getenv("LEGION_DRAENOR_SPORE_TURRETS_BASELINE");
+        bool const leaflingBaseline = std::getenv("LEGION_DRAENOR_LEAFLING_BASELINE");
         if (followup && (!selected || selected == ArrowheadOverlook || selected == ArrowheadGarrison))
             CheckArrowheadAdmission(arrowheadBaseline);
         if (campaign && (!selected || selected == 34877 || selected == 35159))
@@ -788,6 +1043,19 @@ int main(int argc, char** argv)
             if (!selected || selected == route.Quest)
                 try
                 {
+                    if (area)
+                    {
+                        if (route.Quest == IyunWeald && (leaflingBaseline || std::getenv("LEGION_DRAENOR_LEAFLING_SQL")))
+                        {
+                            CheckLeaflingAdmission(RACE_HUMAN, leaflingBaseline);
+                            CheckLeaflingAdmission(RACE_ORC, leaflingBaseline);
+                            if (leaflingBaseline)
+                                continue;
+                        }
+                        CheckAreaRoute(route, RACE_HUMAN);
+                        CheckAreaRoute(route, RACE_ORC);
+                        continue;
+                    }
                     if (phased && route.Quest == SporeBeGone && (turretsBaseline || std::getenv("LEGION_DRAENOR_SPORE_TURRETS_SQL")))
                     {
                         CheckTurretAdmission(route, turretsBaseline);
