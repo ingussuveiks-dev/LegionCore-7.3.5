@@ -11,3 +11,5 @@ Pirmslabojuma zonde abām frakcijām atkārtoja atteikumu ar vajadzīgo aktīvo 
 Darba MySQL reģistrēja migrāciju kā `RELEASED` ar SHA-1 `A10ED56B93785470C7C24601918C7D1001E86583`. Pārlinkotais `worldserver.exe` ar SHA-256 `7222DF1F0F664BA18212B4173034BE0056C20D4ED0FF2A4D73A44BC5F0726DD5` un darba `bnetserver.exe` sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, brīdinājumiem, kļūdām vai `DBErrors.log` ierakstiem.
 
 Klientā jāapstiprina objektu mirdzums, iznīcināšanas efekts un atjaunošanās. Četriem esošajiem *Unworthy Soul* 91818 izvietojumiem vajadzīga pierādāma saite ar katru atbilstošo būri vai siekstu, atbrīvošanas darbību un ieskaiti. Atsevišķais Colborn būris 241778 atsaucas uz 39837. 192433 sasaistīts ar Kvaldir Spoils. [Vēsturiskais gūstekņu maršruts](https://www.wow-pro.com/stormheim-horde/)
+
+Vēlāk atrasta un pārbaudīta sākotnējā *Free Soul* mijiedarbība trim parastajiem gūstekņiem. Būru un siekstu pilnais maršruts joprojām ir atvērts. [Free Soul audits](helheim-free-soul-2026-12-10.md)

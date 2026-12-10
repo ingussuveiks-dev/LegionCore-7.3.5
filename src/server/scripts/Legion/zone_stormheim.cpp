@@ -16,6 +16,7 @@
 #include "stormheim_assault_souls.h"
 #include "stormheim_assault_murlocs.h"
 #include "herbalism_offering.h"
+#include "CreatureTextMgr.h"
 
 enum eSpells
 {
@@ -672,6 +673,69 @@ struct go_wind_worn_cairn : HerbalismOfferingAI
     explicit go_wind_worn_cairn(GameObject* object) : HerbalismOfferingAI(object, TorgusOffering) { }
 };
 
+// Free Soul is the original click spell on the ordinary Helheim prisoners.
+class spell_helheim_free_soul : public SpellScript
+{
+    PrepareSpellScript(spell_helheim_free_soul);
+
+    static bool IsPrisoner(Creature const* soul)
+    {
+        if (!soul || soul->GetEntry() != 91818 || soul->GetMapId() != 1463)
+            return false;
+
+        auto const spawn = soul->GetDBTableGUIDLow();
+        return spawn == 11546716 || spawn == 11546717 || spawn == 11546718;
+    }
+
+    static bool CanFree(Player* player, Creature* soul)
+    {
+        if (!player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->HasPhaseId(8306) || !soul->IsAlive() || !soul->IsInWorld() || soul->IsDespawn() ||
+            !soul->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) || !player->InSamePhase(soul) ||
+            !player->IsWithinDistInMap(soul, INTERACTION_DISTANCE) || !player->IsWithinLOSInMap(soul))
+            return false;
+
+        auto active = [player](uint32 quest)
+        {
+            return player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player->FindQuestSlot(quest) != MAX_QUEST_LOG_SIZE;
+        };
+        return active(39837) || active(38343) ||
+            (active(41925) && player->CanRewardWorldQuest(sQuestDataStore->GetQuestTemplate(41925)));
+    }
+
+    SpellCastResult Check()
+    {
+        auto* target = GetExplTargetUnit();
+        auto* soul = target ? target->ToCreature() : nullptr;
+        return !IsPrisoner(soul) || CanFree(GetCaster()->ToPlayer(), soul) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Release(SpellEffIndex)
+    {
+        auto* soul = GetHitCreature();
+        auto* player = GetCaster()->ToPlayer();
+        if (!IsPrisoner(soul) || !CanFree(player, soul))
+            return;
+
+        soul->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        sCreatureTextMgr->SendChat(soul, 1, player->GetGUID());
+        // Use the virtual progress objective and the same group dispatch as the related native credit spell.
+        player->RewardPlayerAndGroupAtEvent(91926, player);
+        soul->DespawnOrUnsummon();
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_helheim_free_soul::Check);
+        OnEffectHitTarget += SpellEffectFn(spell_helheim_free_soul::Release, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+void AddSC_helheim_free_soul()
+{
+    RegisterSpellScript(spell_helheim_free_soul);
+}
+
 void AddSC_stormheim()
 {
     new condition_stormheim_assault_attempt();
@@ -681,6 +745,7 @@ void AddSC_stormheim()
     new condition_stormheim_zemorath();
     new player_stormheim_murloc_assault();
     RegisterSpellScript(spell_stormheim_burn_murloc_supplies);
+    AddSC_helheim_free_soul();
     new npc_vrekt();
     new npc_vrekt_scene();
     new eventobject_stormheim_conquest();
