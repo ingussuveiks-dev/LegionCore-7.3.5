@@ -4,6 +4,10 @@
 
 #include "ConditionMgr.h"
 #include "QuestPackets.h"
+#include "SmartScriptMgr.h"
+#include "SpellPackets.h"
+
+void AddSC_SmartScripts();
 
 namespace
 {
@@ -13,6 +17,9 @@ constexpr uint32 PlantPruning = 33689;
 constexpr uint32 HordeEngineering = 33730, AllianceEngineering = 34098, Ketya = 75986;
 constexpr uint16 KetyaPhase = 4231;
 constexpr ObjectGuid::LowType KetyaSpawn = 377223;
+constexpr uint32 HighmaulPortal = 81374, Firebomb = 81632;
+constexpr uint16 FirebombPhase = 3432;
+constexpr ObjectGuid::LowType FirebombSpawn = 343431;
 
 struct Route
 {
@@ -21,6 +28,7 @@ struct Route
     ObjectGuid::LowType Giver, Receiver;
     std::vector<uint32> Prerequisites;
     std::vector<uint32> Credits;
+    uint32 ClickActor = 0;
 };
 
 std::vector<Route> const Routes =
@@ -76,6 +84,26 @@ std::vector<Route> const FollowupRoutes =
     {37296, RACE_ORC, 96, 324077, 324077, {37326}, {84866}},
 };
 
+std::vector<Route> const CampaignRoutes =
+{
+    {34234, RACE_HUMAN, 94, 378825, 378825, {34240}, {77022}},
+    {34234, RACE_ORC, 94, 378825, 378825, {34242}, {77022}},
+    {34612, RACE_HUMAN, 94, 338167, 338167, {34815}, {79330}, 79330},
+    {34619, RACE_HUMAN, 94, 338167, 338167, {34815}, {79389}, 79390},
+    {34636, RACE_ORC, 94, 338137, 338137, {34814}, {79389}, 79390},
+    {34877, RACE_HUMAN, 98, 376910, 317828, {34572, 34593}, {80357}, HighmaulPortal},
+    {34893, RACE_HUMAN, 98, 319758, 319758, {35331}, {80374, 80375, 80376, 80377}},
+    {34893, RACE_ORC, 98, 319758, 319758, {34965}, {80374, 80375, 80376, 80377}},
+    {35159, RACE_ORC, 98, 316996, 315602, {35155, 35157}, {HighmaulPortal}, HighmaulPortal},
+    {35170, RACE_ORC, 98, 319864, 321352, {35167}, {82702}},
+    {35211, RACE_HUMAN, 96, 324571, 324571, {35089, 35090, 36384}, {Firebomb}, Firebomb},
+    {35211, RACE_ORC, 96, 324571, 324571, {35089, 35090, 36384}, {Firebomb}, Firebomb},
+    {36273, RACE_HUMAN, 98, 318370, 318370, {}, {84832}},
+    {36273, RACE_ORC, 98, 318370, 318370, {}, {84832}},
+    {36790, RACE_HUMAN, 96, 324386, 343521, {}, {80447}},
+    {36790, RACE_ORC, 96, 324386, 343521, {}, {80447}},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -100,23 +128,41 @@ std::string SqlIds(std::set<uint64> const& ids)
 
 void LoadCombatFixture(std::vector<Route> const& routes)
 {
-    std::set<uint64> quests, questgivers, objectives;
+    std::set<uint64> quests, questgivers, objectives, clickActors;
     for (Route const& route : routes)
     {
         quests.insert(route.Quest);
         questgivers.insert({route.Giver, route.Receiver});
         objectives.insert(route.Credits.begin(), route.Credits.end());
+        if (route.ClickActor)
+        {
+            clickActors.insert(route.ClickActor);
+            objectives.insert(route.ClickActor);
+        }
     }
     std::string const questIds = SqlIds(quests);
     std::string const giverGuids = SqlIds(questgivers);
     std::string const objectiveIds = SqlIds(objectives);
+    std::string const clickIds = SqlIds(clickActors);
     bool const ketya = objectives.count(Ketya);
+    bool const bombs = clickActors.count(Firebomb);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon AS SELECT * FROM legion_world.quest_template_addon");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
         "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(" + questIds + "))" +
-        (ketya ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6662 AND SourceEntry=32)" : "")).c_str());
-    for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL"})
+        (ketya ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6662 AND SourceEntry=32)" : "") +
+        (bombs ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6722 AND SourceEntry=36)" : "") +
+        (clickIds.empty() ? "" : " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(" + clickIds + ")) "
+            "OR (SourceTypeOrReferenceId=18 AND SourceGroup IN(" + clickIds + "))")).c_str());
+    if (!clickIds.empty())
+    {
+        WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts "
+            "WHERE source_type=0 AND entryorguid IN(" + clickIds + ")").c_str());
+        WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells "
+            "WHERE npc_entry IN(" + clickIds + ")").c_str());
+    }
+    for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
+        "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL"})
         if (char const* migration = std::getenv(setting))
         {
             std::ifstream sql(migration);
@@ -129,9 +175,11 @@ void LoadCombatFixture(std::vector<Route> const& routes)
         "WHERE c.map=1116 AND c.phaseId='' AND (c.guid IN(" + giverGuids + ") "
         "OR c.id IN (SELECT w.Entry FROM legion_world.creature_template_wdb w WHERE w.Entry IN(" + objectiveIds + ") "
         "OR w.KillCredit1 IN(" + objectiveIds + ") OR w.KillCredit2 IN(" + objectiveIds + ")))" +
-        (ketya ? " OR (c.map=1116 AND c.guid=377223 AND c.id=75986 AND c.phaseId='4231')" : "")).c_str());
-    if (ketya)
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6662 AND entry=32");
+        (ketya ? " OR (c.map=1116 AND c.guid=377223 AND c.id=75986 AND c.phaseId='4231')" : "") +
+        (bombs ? " OR (c.map=1116 AND c.id=81632 AND c.areaId=7163 AND c.phaseId='3432')" : "")).c_str());
+    if (ketya || bombs)
+        WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE ") +
+            (ketya ? "zoneId=6662 AND entry=32" : "zoneId=6722 AND entry=36")).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
         "WHERE quest IN(" + questIds + ")").c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
@@ -149,9 +197,18 @@ void LoadCombatFixture(std::vector<Route> const& routes)
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
-    if (ketya)
+    if (ketya || bombs)
         sObjectMgr->LoadPhaseDefinitions();
+    if (!clickIds.empty())
+        sObjectMgr->LoadNPCSpellClickSpells();
     sConditionMgr->LoadConditions();
+    if (!clickIds.empty())
+    {
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_SmartScripts();
+        sScriptMgr->SwapScriptContext(true);
+        sSmartScriptMgr->LoadSmartAIFromDB();
+    }
 }
 
 void KillWithGuardian(DungeonPlayer& player, Map& map, Creature& enemy)
@@ -188,18 +245,51 @@ void AcceptAt(DungeonPlayer& player, Map& map, Creature& giver, uint32 quest)
     player.GetSession()->HandleQuestGiverAcceptQuest(packet);
 }
 
-void CheckKetyaPhase(DungeonPlayer& player, Map& map, bool visible)
+void Click(DungeonPlayer& player, Creature& target)
 {
-    auto& ketya = FindEnemy(map, KetyaSpawn);
-    Approach(player, map, ketya);
+    WorldPackets::Spells::SpellClick packet{WorldPacket(CMSG_SPELL_CLICK)};
+    packet.SpellClickUnitGuid = target.GetGUID();
+    GameTime::UpdateGameTimers();
+    player.GetSession()->HandleSpellClick(packet);
+    for (uint32 t = 0; t < 6000; t += 50)
+        player.Unit::Update(50);
+}
+
+void CheckPortalAdmission(bool baseline)
+{
+    Map map(Draenor, 35159, 0, DIFFICULTY_NONE);
+    DungeonPlayer visitor(map, RACE_HUMAN, 2700021);
+    Prepare(visitor);
+    auto& portal = FindEnemy(map, 317011);
+    auto guid = portal.GetGUID();
+    Approach(visitor, map, portal);
+    Click(visitor, portal);
+    Creature* active = map.GetCreature(guid);
+    Require(active, "The original portal disappeared without its delay");
+    active->Update(5100);
+    map.RemoveAllObjectsInRemoveList();
+    Creature const* remaining = map.GetCreature(guid);
+    bool const available = remaining && remaining->IsVisible() && remaining->IsAlive();
+    Require(available != baseline, "Unexpected Highmaul portal availability after a click without either quest");
+    if (baseline)
+        std::cout << "EXPECTED COUNTERFACTUAL the shared Highmaul portal was consumed by a visitor without either quest\n";
+    else
+        std::cout << "PASS shared Highmaul portal stayed available after a visit without either quest\n";
+}
+
+void CheckActorPhase(DungeonPlayer& player, Map& map, ObjectGuid::LowType spawn, uint16 phase, bool visible)
+{
+    auto& actor = FindEnemy(map, spawn);
+    auto const* placement = sObjectMgr->GetCreatureData(spawn);
+    Approach(player, map, actor);
     uint32 zone = 0, area = 0;
     player.GetZoneAndAreaId(zone, area);
-    Require(zone == 6662 && area == 6949, "Ketya's original placement is outside its authored zone and area");
+    Require(zone == placement->zoneId && area == placement->areaId, "The phased actor is outside its authored zone and area");
     player.UpdateZone(zone, area);
     player.GetPhaseMgr().Recalculate();
     player.GetPhaseMgr().Update();
-    Require(player.HasPhaseId(KetyaPhase) == visible && player.InSamePhase(&ketya) == visible,
-        "Ketya's native phase did not match the quest state");
+    Require(player.HasPhaseId(phase) == visible && player.InSamePhase(&actor) == visible,
+        "The native phase did not match the quest state");
 }
 
 void CheckArrowheadAdmission(bool baseline)
@@ -252,8 +342,10 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     auto& giver = FindEnemy(map, route.Giver);
     auto accept = [&] { AcceptAt(player, map, giver, route.Quest); };
     bool const engineering = route.Quest == HordeEngineering || route.Quest == AllianceEngineering;
-    if (engineering)
-        CheckKetyaPhase(player, map, false);
+    uint16 const requiredPhase = engineering ? KetyaPhase : route.ClickActor == Firebomb ? FirebombPhase : 0;
+    auto const phaseSpawn = engineering ? KetyaSpawn : FirebombSpawn;
+    if (requiredPhase)
+        CheckActorPhase(player, map, phaseSpawn, requiredPhase, false);
     for (uint32 prerequisite : route.Prerequisites)
     {
         accept();
@@ -281,8 +373,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         accept();
     }
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original actor did not offer the quest");
-    if (engineering)
-        CheckKetyaPhase(player, map, true);
+    if (requiredPhase)
+        CheckActorPhase(player, map, phaseSpawn, requiredPhase, true);
     if (patched && route.Quest == BurningSky)
         for (uint32 id : {33577u, 34685u, 36843u})
         {
@@ -312,24 +404,36 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         uint32 const credit = objective.ObjectID;
         Require(objective.Type == QUEST_OBJECTIVE_MONSTER && std::find(route.Credits.begin(), route.Credits.end(), credit) != route.Credits.end(),
             "The authored combat credit changed");
-        auto placements = WorldDatabase.PQuery("SELECT c.guid FROM creature c JOIN creature_template_wdb w ON w.Entry=c.id "
-            "WHERE c.id=%u OR w.KillCredit1=%u OR w.KillCredit2=%u "
-            "ORDER BY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY c.guid), c.id", credit, credit, credit);
+        auto placements = route.ClickActor ? WorldDatabase.PQuery("SELECT guid FROM creature WHERE id=%u ORDER BY guid", route.ClickActor) :
+            WorldDatabase.PQuery("SELECT c.guid FROM creature c JOIN creature_template_wdb w ON w.Entry=c.id "
+                "WHERE c.id=%u OR w.KillCredit1=%u OR w.KillCredit2=%u "
+                "ORDER BY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY c.guid), c.id", credit, credit, credit);
         Require(bool(placements), "No original creature supplies the combat credit");
         int32 count = 0;
         do
         {
             auto& target = FindEnemy(map, placements->Fetch()[0].GetUInt64());
-            if (engineering)
-                Require(player.InSamePhase(&target), "The accepted Engineering quest did not expose Ketya to combat");
+            if (requiredPhase)
+                Require(player.InSamePhase(&target), "The accepted quest did not expose its original actor");
             uint32 const killer = (kills++ + (alternateKiller ? 2 : route.Race - 1)) % 3;
-            if (killer == 2)
+            if (route.ClickActor)
+            {
+                if (route.ClickActor == HighmaulPortal)
+                {
+                    Approach(player, map, target, 35.f);
+                    Click(player, target);
+                    Require(player.GetQuestObjectiveData(route.Quest, credit) == count, "A distant player used the Highmaul portal");
+                }
+                Approach(player, map, target);
+                Click(player, target);
+            }
+            else if (killer == 2)
                 KillWithGuardian(player, map, target);
             else
                 Kill(player, map, target, killer == 1);
             int32 const received = player.GetQuestObjectiveData(route.Quest, credit);
-            std::string const message = "Killer " + std::to_string(killer) + " got " + std::to_string(received) +
-                " credits after killing " + std::to_string(target.GetEntry()) + " with alias " +
+            std::string const message = "Action " + std::to_string(killer) + " got " + std::to_string(received) +
+                " credits at creature " + std::to_string(target.GetEntry()) + " with alias " +
                 std::to_string(target.GetCreatureTemplate()->KillCredit[0]) + ", expected " + std::to_string(++count);
             Require(received == count, message.c_str());
         } while (count < objective.Amount && placements->NextRow());
@@ -359,11 +463,11 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         if (uint32 count = player.GetItemCount(reward.ItemChoiceID))
             player.DestroyItemCount(reward.ItemChoiceID, count, true);
     Require(rewarded && choiceReceived && !repeated, "The original receiver did not grant the expected reward exactly once");
-    if (engineering)
+    if (requiredPhase)
     {
         player.GetPhaseMgr().Recalculate();
         player.GetPhaseMgr().Update();
-        Require(!player.HasPhaseId(KetyaPhase), "Ketya's phase survived reward turn-in");
+        Require(!player.HasPhaseId(requiredPhase), "The quest phase survived reward turn-in");
     }
     if (route.Quest == ArrowheadOverlook || route.Quest == ArrowheadGarrison)
     {
@@ -373,7 +477,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         AcceptAt(player, map, alternateGiver, alternate);
         Require(!player.IsActiveQuest(alternate), "A rewarded Arrowhead path still allowed its alternate offer");
     }
-    std::cout << "PASS quest " << route.Quest << " race " << uint32(route.Race) << " credited " << kills << " original kills and received the reward\n";
+    std::cout << "PASS quest " << route.Quest << " race " << uint32(route.Race) << " credited " << kills <<
+        (route.ClickActor ? " original interactions" : " original kills") << " and received the reward\n";
 }
 }
 
@@ -395,7 +500,8 @@ int main(int argc, char** argv)
         sSpellMgr->LoadSpellBonusess();
         sSpellMgr->LoadSpellThreats();
         bool const followup = std::getenv("LEGION_DRAENOR_FOLLOWUP_ROUTES");
-        auto const& routes = followup ? FollowupRoutes : Routes;
+        bool const campaign = std::getenv("LEGION_DRAENOR_CAMPAIGN_ROUTES");
+        auto const& routes = campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         LoadCombatFixture(routes);
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Draenor, {}}});
@@ -404,11 +510,16 @@ int main(int argc, char** argv)
         bool const echoesBaseline = std::getenv("LEGION_DRAENOR_ECHOES_BASELINE");
         bool const burningBaseline = std::getenv("LEGION_DRAENOR_BURNING_SKY_BASELINE");
         bool const arrowheadBaseline = std::getenv("LEGION_DRAENOR_ARROWHEAD_BASELINE");
+        bool const portalBaseline = std::getenv("LEGION_DRAENOR_HIGHMAUL_PORTAL_BASELINE");
         if (followup && (!selected || selected == ArrowheadOverlook || selected == ArrowheadGarrison))
             CheckArrowheadAdmission(arrowheadBaseline);
+        if (campaign && (!selected || selected == 34877 || selected == 35159))
+            CheckPortalAdmission(portalBaseline);
         for (Route const& route : routes)
         {
             if (arrowheadBaseline && (route.Quest == ArrowheadOverlook || route.Quest == ArrowheadGarrison))
+                continue;
+            if (portalBaseline && route.ClickActor == HighmaulPortal)
                 continue;
             if (!selected || selected == route.Quest)
                 try
