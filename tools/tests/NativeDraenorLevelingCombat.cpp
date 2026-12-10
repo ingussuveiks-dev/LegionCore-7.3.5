@@ -18,6 +18,7 @@ constexpr uint32 HordeEngineering = 33730, AllianceEngineering = 34098, Ketya = 
 constexpr uint16 KetyaPhase = 4231;
 constexpr ObjectGuid::LowType KetyaSpawn = 377223;
 constexpr uint32 HighmaulPortal = 81374, Firebomb = 81632;
+constexpr uint32 MoreLazyPeons = 34808, LazyPeon = 79906;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
 
@@ -29,6 +30,7 @@ struct Route
     std::vector<uint32> Prerequisites;
     std::vector<uint32> Credits;
     uint32 ClickActor = 0;
+    uint32 ClickCredit = 0;
 };
 
 std::vector<Route> const Routes =
@@ -91,9 +93,11 @@ std::vector<Route> const CampaignRoutes =
     {34612, RACE_HUMAN, 94, 338167, 338167, {34815}, {79330}, 79330},
     {34619, RACE_HUMAN, 94, 338167, 338167, {34815}, {79389}, 79390},
     {34636, RACE_ORC, 94, 338137, 338137, {34814}, {79389}, 79390},
+    {MoreLazyPeons, RACE_ORC, 98, 315595, 315602, {34795}, {LazyPeon}, LazyPeon},
     {34877, RACE_HUMAN, 98, 376910, 317828, {34572, 34593}, {80357}, HighmaulPortal},
     {34893, RACE_HUMAN, 98, 319758, 319758, {35331}, {80374, 80375, 80376, 80377}},
     {34893, RACE_ORC, 98, 319758, 319758, {34965}, {80374, 80375, 80376, 80377}},
+    {34918, RACE_ORC, 98, 318013, 315595, {34915}, {79839, 80457}, 80457, 80457},
     {35159, RACE_ORC, 98, 316996, 315602, {35155, 35157}, {HighmaulPortal}, HighmaulPortal},
     {35170, RACE_ORC, 98, 319864, 321352, {35167}, {82702}},
     {35211, RACE_HUMAN, 96, 324571, 324571, {35089, 35090, 36384}, {Firebomb}, Firebomb},
@@ -162,7 +166,7 @@ void LoadCombatFixture(std::vector<Route> const& routes)
             "WHERE npc_entry IN(" + clickIds + ")").c_str());
     }
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
-        "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL"})
+        "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL"})
         if (char const* migration = std::getenv(setting))
         {
             std::ifstream sql(migration);
@@ -275,6 +279,47 @@ void CheckPortalAdmission(bool baseline)
         std::cout << "EXPECTED COUNTERFACTUAL the shared Highmaul portal was consumed by a visitor without either quest\n";
     else
         std::cout << "PASS shared Highmaul portal stayed available after a visit without either quest\n";
+}
+
+void CheckPeonAdmission(bool baseline)
+{
+    Map map(Draenor, MoreLazyPeons, 0, DIFFICULTY_NONE);
+    DungeonPlayer visitor(map, RACE_ORC, 2700021);
+    DungeonPlayer actor(map, RACE_ORC, 2700022);
+    DungeonPlayer bystander(map, RACE_ORC, 2700023);
+    Prepare(visitor);
+    Prepare(actor);
+    Prepare(bystander);
+    auto& first = FindEnemy(map, 315601);
+    Approach(visitor, map, first);
+    Click(visitor, first);
+    first.Update(5100);
+    Require(first.IsVisible() != baseline, "Unexpected Lazy Peon availability after clicking without a quest");
+    auto& giver = FindEnemy(map, 315595);
+    for (DungeonPlayer* participant : {&actor, &bystander})
+    {
+        participant->SetRewardedQuest(34795);
+        AcceptAt(*participant, map, giver, MoreLazyPeons);
+        Require(participant->GetQuestStatus(MoreLazyPeons) == QUEST_STATUS_INCOMPLETE, "Thrall did not offer More Lazy Peons");
+    }
+    auto& peon = FindEnemy(map, 315603);
+    Approach(visitor, map, giver);
+    Approach(bystander, map, peon);
+    Approach(actor, map, peon, 2.f);
+    Click(actor, peon);
+    Require(actor.GetQuestObjectiveData(MoreLazyPeons, LazyPeon) == (baseline ? 0 : 1) &&
+        bystander.GetQuestObjectiveData(MoreLazyPeons, LazyPeon) == (baseline ? 1 : 0),
+        "Lazy Peon did not credit the expected player with a closer unrelated participant");
+    if (baseline)
+        std::cout << "EXPECTED COUNTERFACTUAL an unrelated visitor consumed a Lazy Peon and the closest player took another clicker's credit\n";
+    else
+    {
+        Click(actor, peon);
+        Require(actor.GetQuestObjectiveData(MoreLazyPeons, LazyPeon) == 1, "The same Lazy Peon was counted twice");
+        peon.Update(5100);
+        Require(!peon.IsVisible(), "A successfully handled Lazy Peon did not follow its original despawn");
+        std::cout << "PASS Lazy Peon rejected a visitor and credited the actual clicker once\n";
+    }
 }
 
 void CheckActorPhase(DungeonPlayer& player, Map& map, ObjectGuid::LowType spawn, uint16 phase, bool visible)
@@ -404,7 +449,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         uint32 const credit = objective.ObjectID;
         Require(objective.Type == QUEST_OBJECTIVE_MONSTER && std::find(route.Credits.begin(), route.Credits.end(), credit) != route.Credits.end(),
             "The authored combat credit changed");
-        auto placements = route.ClickActor ? WorldDatabase.PQuery("SELECT guid FROM creature WHERE id=%u ORDER BY guid", route.ClickActor) :
+        bool const usesClick = route.ClickActor && (!route.ClickCredit || route.ClickCredit == credit);
+        auto placements = usesClick ? WorldDatabase.PQuery("SELECT guid FROM creature WHERE id=%u ORDER BY guid", route.ClickActor) :
             WorldDatabase.PQuery("SELECT c.guid FROM creature c JOIN creature_template_wdb w ON w.Entry=c.id "
                 "WHERE c.id=%u OR w.KillCredit1=%u OR w.KillCredit2=%u "
                 "ORDER BY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY c.guid), c.id", credit, credit, credit);
@@ -416,7 +462,7 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
             if (requiredPhase)
                 Require(player.InSamePhase(&target), "The accepted quest did not expose its original actor");
             uint32 const killer = (kills++ + (alternateKiller ? 2 : route.Race - 1)) % 3;
-            if (route.ClickActor)
+            if (usesClick)
             {
                 if (route.ClickActor == HighmaulPortal)
                 {
@@ -478,7 +524,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         Require(!player.IsActiveQuest(alternate), "A rewarded Arrowhead path still allowed its alternate offer");
     }
     std::cout << "PASS quest " << route.Quest << " race " << uint32(route.Race) << " credited " << kills <<
-        (route.ClickActor ? " original interactions" : " original kills") << " and received the reward\n";
+        (route.ClickCredit ? " original kill and interaction objectives" :
+            route.ClickActor ? " original interactions" : " original kills") << " and received the reward\n";
 }
 }
 
@@ -511,15 +558,20 @@ int main(int argc, char** argv)
         bool const burningBaseline = std::getenv("LEGION_DRAENOR_BURNING_SKY_BASELINE");
         bool const arrowheadBaseline = std::getenv("LEGION_DRAENOR_ARROWHEAD_BASELINE");
         bool const portalBaseline = std::getenv("LEGION_DRAENOR_HIGHMAUL_PORTAL_BASELINE");
+        bool const peonBaseline = std::getenv("LEGION_DRAENOR_LAZY_PEON_BASELINE");
         if (followup && (!selected || selected == ArrowheadOverlook || selected == ArrowheadGarrison))
             CheckArrowheadAdmission(arrowheadBaseline);
         if (campaign && (!selected || selected == 34877 || selected == 35159))
             CheckPortalAdmission(portalBaseline);
+        if (campaign && (!selected || selected == MoreLazyPeons))
+            CheckPeonAdmission(peonBaseline);
         for (Route const& route : routes)
         {
             if (arrowheadBaseline && (route.Quest == ArrowheadOverlook || route.Quest == ArrowheadGarrison))
                 continue;
             if (portalBaseline && route.ClickActor == HighmaulPortal)
+                continue;
+            if (peonBaseline && route.Quest == MoreLazyPeons)
                 continue;
             if (!selected || selected == route.Quest)
                 try
