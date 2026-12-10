@@ -15,18 +15,21 @@ struct Route
 {
     uint32 Quest, State, Area, Boss;
     ObjectGuid::LowType BossSpawn;
+    uint32 KillCount = 0;
 };
 
 constexpr Route Twisted{TwistedSouls, 11735, 7341, 107696, 269118};
 constexpr Route Shadowfen{ShadowfenVillage, 11565, 7666, 95123, 285267};
+constexpr Route ClearTheSkies{42151, 11624, 7844, 101900, 274842, 12};
 
 void LoadRotation(Route const& route, char const* migration)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE recovered_rotation_structure LIKE legion_world.world_quest_update");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update LIKE recovered_rotation_structure");
+    auto const entries = route.KillCount ? std::to_string(route.Boss) : "95123,95138,95152,107624,107625,107628,107629,107696";
     std::string const creatures = "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=1220 "
-        "AND areaId=" + std::to_string(route.Area) + " AND id IN(95123,95138,95152,107624,107625,107628,107629,107696)";
+        "AND areaId=" + std::to_string(route.Area) + " AND id IN(" + entries + ')';
     WorldDatabase.DirectExecute(creatures.c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
         "WHERE Entry IN(SELECT DISTINCT id FROM creature)");
@@ -74,6 +77,27 @@ void ActivateForPlayer(Route const& route, DungeonPlayer& player, Map& map, Crea
     Require(!player.IsActiveQuest(route.Quest), "The task started from the enclosing zone rather than its area");
     player.UpdateAreaQuestTasks(route.Area, 0);
     Require(player.IsActiveQuest(route.Quest) && player.CanRewardWorldQuest(quest), "The restored rotation did not offer the world quest");
+}
+
+void CheckDirectKills(Route const& route, DungeonPlayer& player, Map& map, bool usePet)
+{
+    auto const spawns = WorldDatabase.PQuery("SELECT guid FROM creature WHERE id=%u ORDER BY guid", route.Boss);
+    Require(bool(spawns), "The original creature spawns are missing");
+
+    uint32 kills = 0;
+    do
+    {
+        auto& enemy = FindEnemy(map, spawns->Fetch()[0].GetUInt64());
+        if (enemy.GetAreaId() != route.Area)
+            continue;
+        Kill(player, map, enemy, usePet);
+        ++kills;
+        if (kills < route.KillCount)
+            Require(player.GetQuestObjectiveData(route.Quest, route.Boss) == kills && !player.WorldQuestCompleted(route.Quest),
+                "A qualifying kill failed to grant one credit, or the reward triggered early");
+    } while (kills < route.KillCount && spawns->NextRow());
+
+    Require(kills == route.KillCount, "Not enough original creatures in the activity area");
 }
 
 void CheckTwistedSouls(DungeonPlayer& player, Map& map, Creature& boss, uint8 race)
@@ -215,7 +239,9 @@ void CheckReward(Route const& route, WorldQuest const& rotation, uint8 race)
         return rotation.Gold > 0 && player.GetMoney() == money + rotation.Gold;
     };
 
-    if (route.Quest == TwistedSouls)
+    if (route.KillCount)
+        CheckDirectKills(route, player, map, race == RACE_ORC);
+    else if (route.Quest == TwistedSouls)
         CheckTwistedSouls(player, map, boss, race);
     else
         CheckShadowfen(player, map, boss, race);
@@ -248,8 +274,12 @@ int main(int argc, char** argv)
         sObjectMgr->LoadPlayerInfo();
         sQuestDataStore->LoadQuests();
         auto const* selected = std::getenv("LEGION_RECOVERED_QUEST");
-        Require(selected && (std::string_view(selected) == "42511" || std::string_view(selected) == "42076"), "Select a recovered rotation");
-        Route const& route = std::string_view(selected) == "42511" ? Twisted : Shadowfen;
+        Require(selected, "Select a recovered rotation");
+        auto const routes = {&Twisted, &Shadowfen, &ClearTheSkies};
+        auto const choice = std::find_if(routes.begin(), routes.end(),
+            [selected](Route const* route) { return std::to_string(route->Quest) == selected; });
+        Require(choice != routes.end(), "Unknown recovered rotation");
+        Route const& route = **choice;
         auto const* migration = std::getenv("LEGION_RECOVERED_ROTATION_MIGRATION");
         LoadRotation(route, migration);
         auto const* rotation = sQuestDataStore->GenerateNewWorldQuest(route.Quest, route.State);
