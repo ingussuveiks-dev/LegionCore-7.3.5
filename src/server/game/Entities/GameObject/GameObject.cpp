@@ -2459,6 +2459,8 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
     bool const coveTreasure = GetEntry() == 241908 && GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
         GetGOInfo()->goober.spell == 223095;
     bool const witchwoodEgg = GetEntry() == 243401 && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 2168;
+    bool const dimensionalAnchor = GetEntry() == 250375 && GetMapId() == 1220 && GetAreaId() == 8195 &&
+        GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 192511;
     bool const helheimSpoils = GetEntry() == 244565 && GetMapId() == 1463 && GetAreaId() == 7588 &&
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 1691 &&
         GetGOInfo()->goober.questID == 38343 && GetGOInfo()->goober.spell == 192433;
@@ -2473,10 +2475,11 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             tideskornCredit = 97949;
     }
 
-    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg || tideskornCredit || helheimSpoils)
+    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg || dimensionalAnchor || tideskornCredit || helheimSpoils)
     {
         uint32 const area = GetAreaId();
-        bool const inQuestArea = tideskornCredit || (witchwoodEgg ? area == 7769 : vaultResearch ? area == 7806 || area == 8096 : area == 7348);
+        bool const inQuestArea = tideskornCredit || dimensionalAnchor ||
+            (witchwoodEgg ? area == 7769 : vaultResearch ? area == 7806 || area == 8096 : area == 7348);
         if (!helheimSpoils && (GetMapId() != 1220 || !inQuestArea))
             return;
 
@@ -2510,9 +2513,9 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             if (!GetDBTableGUIDLow() || (!needsCredit(bonusQuest) && !needsCredit(worldQuest)))
                 return;
         }
-        else if (witchwoodEgg)
+        else if (witchwoodEgg || dimensionalAnchor)
         {
-            // The same egg is an objective of multiple Witchwood tasks.
+            // Use the active objective, including the shared Witchwood variants.
             if (!player->HasQuestForGO(GetEntry()))
                 return;
         }

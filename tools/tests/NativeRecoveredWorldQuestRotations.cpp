@@ -28,6 +28,8 @@ constexpr Route WheresTheReef{43759, 12319, 8368, 111474, 286182, 15, 2};
 constexpr Route TempleDefense{41980, 11517, 7667, 110896, 285804, 1, 1, {{{94204, 12}, {92794, 3}}}};
 constexpr Route ReclaimingLlothien{42123, 11603, 7621, 90901, 267541, 1, 1, {{{90313, 10}}}};
 constexpr Route HeadsOfTheFleet{42624, 11765, 8166, 108137, 271402, 1, 1, {{{108212, 1}, {108174, 1}, {108186, 1}}}};
+constexpr Route NotOnMyWatch{42275, 11703, 8195, 107363, 269453, 0, 1, {{{107375, 12}}}};
+constexpr uint32 DimensionalAnchor = 250375;
 
 void LoadRotation(Route const& route, char const* migration, char const* peerMigration)
 {
@@ -39,13 +41,18 @@ void LoadRotation(Route const& route, char const* migration, char const* peerMig
         if (objective.first)
             credits += ',' + std::to_string(objective.first);
     std::string const matchingCredits = " IN(" + credits + ')';
-    auto const entries = route.KillCount ?
+    auto const entries = (route.KillCount || route.ExtraKills.front().first) ?
         "SELECT Entry FROM creature_template_wdb WHERE Entry" + matchingCredits + " OR KillCredit1" + matchingCredits +
             " OR KillCredit2" + matchingCredits :
         "95123,95138,95152,107624,107625,107628,107629,107696";
     std::string const creatures = "CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=1220 "
         "AND areaId=" + std::to_string(route.Area) + " AND id IN(" + entries + ')' + (route.KillCount ? " AND phaseId=''" : "");
     WorldDatabase.DirectExecute(creatures.c_str());
+    if (route.Quest == NotOnMyWatch.Quest)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1220 AND areaId=8195 AND id=250375");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry=250375");
+    }
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
         "WHERE Entry IN(SELECT DISTINCT id FROM creature)");
     uint32 expectedRotations = 0;
@@ -71,6 +78,11 @@ void LoadRotation(Route const& route, char const* migration, char const* peerMig
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadCreatures();
+    if (route.Quest == NotOnMyWatch.Quest)
+    {
+        sObjectMgr->LoadGameObjectTemplate();
+        sObjectMgr->LoadGameobjects();
+    }
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
     sQuestDataStore->LoadWorldQuestTemplates();
 }
@@ -131,12 +143,47 @@ void CheckDirectKills(Route const& route, DungeonPlayer& player, Map& map, bool 
     for (auto const& objective : route.ExtraKills)
         if (objective.first)
             objectives.push_back(objective);
-    objectives.emplace_back(route.Boss, route.KillCount);
+    if (route.KillCount)
+        objectives.emplace_back(route.Boss, route.KillCount);
     if (usePet)
         std::reverse(objectives.begin(), objectives.end());
 
     for (std::size_t i = 0; i < objectives.size(); ++i)
         CheckCombatObjective(route, player, map, usePet, objectives[i].first, objectives[i].second, i + 1 == objectives.size());
+}
+
+void CheckDimensionalAnchors(DungeonPlayer& player, Map& map, bool active)
+{
+    auto const spawns = WorldDatabase.Query("SELECT guid FROM gameobject ORDER BY guid");
+    Require(bool(spawns), "The original dimensional anchors are missing");
+    uint32 used = 0;
+    do
+    {
+        auto const spawn = spawns->Fetch()[0].GetUInt64();
+        auto const* placement = sObjectMgr->GetGOData(spawn);
+        Require(placement, "A dimensional anchor did not load from its original spawn");
+        map.LoadGrid(placement->posX, placement->posY);
+        auto* anchor = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Legion, DimensionalAnchor, spawn));
+        Require(anchor && anchor->GetGoType() == GAMEOBJECT_TYPE_GOOBER && anchor->GetGOInfo()->goober.spell == 192511,
+            "The original dimensional anchor or its interaction is missing");
+        anchor->Update(5000);
+        if (!active)
+        {
+            Approach(player, map, *anchor);
+            Use(player, *anchor);
+            Require(anchor->getLootState() == GO_READY, "An inactive player consumed an anchor");
+            return;
+        }
+        Approach(player, map, *anchor, 30.f);
+        Use(player, *anchor);
+        Require(player.GetQuestObjectiveData(NotOnMyWatch.Quest, DimensionalAnchor) == used, "A distant anchor use gave credit");
+        Approach(player, map, *anchor);
+        Use(player, *anchor);
+        Use(player, *anchor);
+        Require(player.GetQuestObjectiveData(NotOnMyWatch.Quest, DimensionalAnchor) == ++used &&
+            !player.WorldQuestCompleted(NotOnMyWatch.Quest), "A nearby original anchor did not give exactly one credit");
+    } while (spawns->NextRow());
+    Require(used == 4, "Expected four original dimensional anchors");
 }
 
 void CheckTwistedSouls(DungeonPlayer& player, Map& map, Creature& boss, uint8 race)
@@ -254,6 +301,8 @@ void CheckReward(Route const& route, WorldQuest const& rotation, uint8 race)
     Prepare(player);
     auto& boss = FindEnemy(map, route.BossSpawn);
     Require(boss.GetEntry() == route.Boss, "The original named enemy changed");
+    if (route.Quest == NotOnMyWatch.Quest)
+        CheckDimensionalAnchors(player, map, false);
     ActivateForPlayer(route, player, map, boss);
 
     uint32 itemId = 0, itemCount = 0;
@@ -278,7 +327,12 @@ void CheckReward(Route const& route, WorldQuest const& rotation, uint8 race)
         return rotation.Gold > 0 && player.GetMoney() == money + rotation.Gold;
     };
 
-    if (route.KillCount)
+    if (route.Quest == NotOnMyWatch.Quest)
+    {
+        CheckDimensionalAnchors(player, map, true);
+        CheckDirectKills(route, player, map, race == RACE_ORC);
+    }
+    else if (route.KillCount)
         CheckDirectKills(route, player, map, race == RACE_ORC);
     else if (route.Quest == TwistedSouls)
         CheckTwistedSouls(player, map, boss, race);
@@ -315,7 +369,7 @@ int main(int argc, char** argv)
         auto const* selected = std::getenv("LEGION_RECOVERED_QUEST");
         Require(selected, "Select a recovered rotation");
         auto const routes = {&Twisted, &Shadowfen, &ClearTheSkies, &WhereverIMayGloam, &WheresTheReef,
-            &TempleDefense, &ReclaimingLlothien, &HeadsOfTheFleet};
+            &TempleDefense, &ReclaimingLlothien, &HeadsOfTheFleet, &NotOnMyWatch};
         auto const choice = std::find_if(routes.begin(), routes.end(),
             [selected](Route const* route) { return std::to_string(route->Quest) == selected; });
         Require(choice != routes.end(), "Unknown recovered rotation");
