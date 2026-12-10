@@ -3,8 +3,10 @@
 #undef main
 
 #include "CreatureTextMgr.h"
+#include "ItemEnchantmentMgr.h"
 #include "ScriptsData.h"
 #include "SpellPackets.h"
+#include "WorldStateMgr.h"
 
 void AddSC_helheim_free_soul();
 
@@ -237,6 +239,148 @@ void CheckWarriorPhase()
     Require(CanStillClick(soul) && !player.GetQuestObjectiveData(RazeHel, SpoilsCredit), "The Helheim bonus consumed the warrior captive");
     std::cout << "PASS the original Free Soul cast on the separate warrior captive remains unchanged\n";
 }
+
+void LoadRazingHelRotation(char const* migration)
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE helheim_rotation_structure LIKE legion_world.world_quest_update");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update LIKE helheim_rotation_structure");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1463 AND id=244565");
+    if (migration)
+    {
+        std::ifstream input(migration);
+        Require(bool(input), "The Razing Hel rotation migration is unavailable");
+        std::string const sql{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+        WorldDatabase.DirectExecute(sql.c_str());
+        WorldDatabase.DirectExecute(sql.c_str());
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    auto const rows = WorldDatabase.Query("SELECT COUNT(*) FROM world_quest_update");
+    Require(rows && rows->Fetch()[0].GetUInt32() == (migration ? 1u : 0u), "Unexpected scoped rotation row count");
+    CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE helheim_world_quest_structure LIKE world_quest");
+    CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest LIKE helheim_world_quest_structure");
+    CharacterDatabase.Execute("CREATE TEMPORARY TABLE helheim_world_quest_structure LIKE world_quest");
+    CharacterDatabase.Execute("CREATE TEMPORARY TABLE world_quest LIKE helheim_world_quest_structure");
+    sObjectMgr->LoadGameobjects();
+    sQuestDataStore->LoadWorldQuestTemplates();
+}
+
+void UnlockRazingHel(DungeonPlayer& player)
+{
+    uint32 const access = 41694;
+    uint32 const bit = sDB2Manager.GetQuestUniqueBitFlag(access);
+    Require(bit, "The original Uniting the Isles completion bit is missing");
+    player.SetRewardedQuest(access);
+    player.SetQuestCompletedBit(bit, true);
+}
+
+void CheckRotationReward(DungeonPlayer& player, Map& map, WorldQuest const& rotation)
+{
+    auto const* quest = rotation.quest;
+    auto& first = FindEnemy(map, Prisoners.front());
+    Approach(player, map, first);
+    player.SetLevel(110);
+    player.UpdateAreaQuestTasks(HelheimArea, 0);
+    Require(!player.IsActiveQuest(RazingHel), "The world quest started without Uniting the Isles");
+    UnlockRazingHel(player);
+    player.SetLevel(109);
+    player.UpdateAreaQuestTasks(HelheimArea, 0);
+    Require(!player.IsActiveQuest(RazingHel), "The world quest started below level 110");
+    player.SetLevel(110);
+    player.UpdateAreaQuestTasks(7541, 0);
+    Require(!player.IsActiveQuest(RazingHel), "The outer Stormheim map marker started Razing Hel");
+    player.AddQuest(sQuestDataStore->GetQuestTemplate(RazeHel), nullptr);
+    player.UpdateAreaQuestTasks(HelheimArea, 0);
+    Require(!player.IsActiveQuest(RazingHel), "Razing Hel started while the leveling bonus was still in the quest log");
+    player.SetQuestSlot(player.FindQuestSlot(RazeHel), 0);
+    player.RemoveActiveQuest(RazeHel);
+    player.UpdateAreaQuestTasks(HelheimArea, 0);
+    Require(player.IsActiveQuest(RazingHel) && player.CanRewardWorldQuest(quest), "The restored rotation did not offer Razing Hel at the original prisoner");
+
+    uint32 expectedItem = 0, expectedCount = 0;
+    for (uint8 classId : {uint8(CLASS_NONE), player.getClass()})
+    {
+        auto const& item = rotation.ItemList[classId];
+        expectedItem = player.GetTeamId() == TEAM_HORDE ? item.ItemIDH : item.ItemIDA;
+        if (expectedItem)
+        {
+            expectedCount = item.ItemCount;
+            break;
+        }
+    }
+    uint64 const money = player.GetMoney();
+    uint32 const currency = rotation.CurrencyID ? player.GetCurrency(rotation.CurrencyID) : 0;
+    auto const rewardReceived = [&]()
+    {
+        if (expectedItem)
+            return player.GetItemCount(expectedItem) == expectedCount;
+        if (rotation.CurrencyID)
+            return player.GetCurrency(rotation.CurrencyID) == currency + rotation.CurrencyCount;
+        return rotation.Gold > 0 && player.GetMoney() == money + rotation.Gold;
+    };
+
+    uint32 credits = 0;
+    for (auto spawn : Prisoners)
+    {
+        auto& prisoner = spawn == Prisoners.front() ? first : FindEnemy(map, spawn);
+        Approach(player, map, prisoner);
+        ClickSoul(player, prisoner.GetGUID());
+        Require(player.GetQuestObjectiveData(RazingHel, SpoilsCredit) == ++credits && !rewardReceived() &&
+            !player.WorldQuestCompleted(RazingHel), "A prisoner gave incorrect progress or paid the task early");
+    }
+    for (std::size_t i = 0; i < 7; ++i)
+    {
+        auto& spoils = FindHelheimSpoils(map, HelheimSpoils[i]);
+        Approach(player, map, spoils);
+        Use(player, spoils);
+        ++credits;
+        if (i < 6)
+            Require(player.GetQuestObjectiveData(RazingHel, SpoilsCredit) == credits && !rewardReceived() &&
+                !player.WorldQuestCompleted(RazingHel), "Kvaldir Spoils gave incorrect progress or paid the task early");
+    }
+    Require(credits == 10 && player.WorldQuestCompleted(RazingHel) && rewardReceived() &&
+        player.FindQuestSlot(RazingHel) == MAX_QUEST_LOG_SIZE, "Three original prisoners and seven spoils did not grant the selected rotation reward");
+    player.UpdateAreaQuestTasks(HelheimArea, 0);
+    player.CompleteQuest(RazingHel);
+    Require(!player.IsActiveQuest(RazingHel) && rewardReceived(), "The Razing Hel reward repeated on re-entry");
+    if (expectedItem)
+        player.DestroyItemCount(expectedItem, expectedCount, true);
+    std::cout << "PASS Razing Hel started from the restored rotation and paid once after ten original objectives, race "
+        << unsigned(player.getRace()) << ", native reward type " << rotation.typeReward << '\n';
+}
+
+void CheckRazingHelRotation(bool baseline)
+{
+    constexpr uint32 state = 11447;
+    auto const* rotation = sQuestDataStore->GenerateNewWorldQuest(RazingHel, state);
+    if (baseline)
+    {
+        Require(!rotation, "The original data did not reproduce the missing rotation");
+        std::cout << "EXPECTED COUNTERFACTUAL the original data cannot start Razing Hel\n";
+        return;
+    }
+    Require(rotation && rotation->Timer == 86400 && rotation->ResetTime - rotation->StartTime == 86400 &&
+        sWorldStateMgr.GetWorldStateValue(state) == 1, "The original day-long rotation or client state was not generated");
+    for (uint32 area : {7588u, 7629u, 7630u})
+    {
+        auto const* tasks = sQuestDataStore->GetWorldQuestTask(area);
+        Require(tasks && tasks->count(rotation->quest), "A native Helheim area group member was not registered");
+    }
+    for (uint8 race : {RACE_HUMAN, RACE_ORC})
+    {
+        Map map(Helheim, 1090 + race, 0, DIFFICULTY_NONE);
+        DungeonPlayer player(map, race, 2457660 + race);
+        Prepare(player);
+        CheckRotationReward(player, map, *rotation);
+    }
+
+    sQuestDataStore->ResetWorldQuest(RazingHel);
+    auto const* tasks = sQuestDataStore->GetWorldQuestTask(HelheimArea);
+    auto const* quest = sQuestDataStore->GetQuestTemplate(RazingHel);
+    Require(!sQuestDataStore->GetWorldQuest(quest) && (!tasks || !tasks->count(quest)) &&
+        sWorldStateMgr.GetWorldStateValue(state) == 0, "The expired rotation left an offer or published client state");
+    std::cout << "PASS the Razing Hel rotation reset removes the area task and original state\n";
+}
 }
 
 int main(int argc, char** argv)
@@ -250,6 +394,10 @@ int main(int argc, char** argv)
         CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
         CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
         DisableMgr::LoadDisables();
+        auto const* rotation = std::getenv("LEGION_RAZING_HEL_ROTATION_MIGRATION");
+        bool const rotationBaseline = std::getenv("LEGION_RAZING_HEL_ROTATION_BASELINE") != nullptr;
+        if (rotation || rotationBaseline)
+            LoadRandomEnchantmentsTable();
         sObjectMgr->LoadItemTemplates();
         sObjectMgr->LoadItemTemplateAddon();
         sObjectMgr->LoadPlayerInfo();
@@ -258,13 +406,24 @@ int main(int argc, char** argv)
         LoadPrisoners(migration);
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Helheim, {}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Helheim, {}}});
-        CheckRescue(RACE_HUMAN, !migration);
-        CheckRescue(RACE_ORC, !migration);
-        if (migration)
+        if (rotation || rotationBaseline)
         {
-            CheckSharedQuest();
-            CheckColbornQuest();
-            CheckWarriorPhase();
+            auto const* spoilsMigration = std::getenv("LEGION_HELHEIM_SPOILS_MIGRATION");
+            Require(spoilsMigration, "The isolated rotation requires the released Kvaldir Spoils data");
+            ApplyHelheimSpoilsMigration(spoilsMigration);
+            LoadRazingHelRotation(rotation);
+            CheckRazingHelRotation(rotationBaseline);
+        }
+        else
+        {
+            CheckRescue(RACE_HUMAN, !migration);
+            CheckRescue(RACE_ORC, !migration);
+            if (migration)
+            {
+                CheckSharedQuest();
+                CheckColbornQuest();
+                CheckWarriorPhase();
+            }
         }
     }
     catch (std::exception const& error)

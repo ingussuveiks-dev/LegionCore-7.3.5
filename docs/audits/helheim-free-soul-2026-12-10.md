@@ -14,7 +14,13 @@ Pirmslabojuma salīdzinājumā abām frakcijām *Free Soul* sākās, bet gūstek
 
 ## Atvērtie soļi
 
-Darba datos *Razing Hel* 41925 nav `world_quest_update` rindas. Izolētais tests pārbauda atbrīvošanas ieskaiti pie aktīvas rotācijas. Darba rotācijas piedāvājumam un tās pilnai atlīdzībai vēl vajadzīgs atbilstošs rotācijas avots. Parastajiem būriem un siekstiem vēl vajadzīga pierādāma saite ar katru 7.3.5 gūstekni, atvēršanas animāciju un uzvedību pēc atbrīvošanas. Trīs esošie klikšķināmie aktieri izmanto dokumentēto atbrīvošanas ieskaiti un servera atjaunošanos. Pilna klienta izspēle vēl jāapstiprina. [Legion maršruta apraksts](https://www.youtube.com/watch?v=g3mNwoSP7Pw)
+Izolētais *Free Soul* tests sākotnēji pārbaudīja tikai atbrīvošanas ieskaiti pie aktīvas testa rotācijas. Vēlāk atrasta vēsturiskā 41925 rotācijas rinda un atsevišķi pārbaudīta piedāvājuma un atlīdzības ķēde. [Razing Hel rotācija](razing-hel-rotation-2026-12-10.md)
+
+Parastajiem būriem un siekstiem vēl vajadzīga pierādāma saite ar katru 7.3.5 gūstekni, atvēršanas animāciju un uzvedību pēc atbrīvošanas. Trīs esošie klikšķināmie aktieri izmanto dokumentēto atbrīvošanas ieskaiti un servera atjaunošanos. Pilna klienta izspēle vēl jāapstiprina. [Legion maršruta apraksts](https://www.youtube.com/watch?v=g3mNwoSP7Pw)
+
+### Esošo būru izvietojumu salīdzinājums
+
+Darba datos tuvākās atbilstoši nosauktās būru veidnes no trim parastajiem aktieriem ir 20,664 līdz 28,608 jardu attālumā. 26972 modelim 7469 robežas ir aptuveni 4,64 × 4,86 × 4,28 jardi, un lielākais pārbaudītais veidnes mērogs ir 1,3. Parastajam izvietojumam 11546717 tuvumā ir *Cursed Bones* 240586. Vienīgais gūsteknis esošā būra iekšpusē ir karotāja fāzes aktieris 12743000 pie 241779, 0,854 jardu attālumā. Parastajiem būriem nebija darbības rindu, kas norādītu atbrīvojamo 91818. Šiem novietojumiem vajadzīgs 7.3.5 avots, kas sasaista būra klikšķi ar konkrēto aktieri vai apstiprina citu atbrīvošanas avotu.
 
 ## Izvietošana un diagnostika
 
