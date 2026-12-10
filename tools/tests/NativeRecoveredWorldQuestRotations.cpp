@@ -32,6 +32,7 @@ constexpr Route NotOnMyWatch{42275, 11703, 8195, 107363, 269453, 0, 1, {{{107375
 // These routes satisfy the native progress bars with existing combat objectives.
 constexpr Route Interlopers{42277, 11705, 8191, 113987, 269313, 0, 1, {{{107381, 3}, {107383, 8}}}};
 constexpr Route PurgeOfTheNightmare{43336, 12173, 7702, 92383, 285304, 10, 1, {{{95951, 7}}}};
+constexpr Route ShatteredLocus{42082, 11573, 8158, 105554, 273962, 9, 1, {{{105613, 4}}}};
 constexpr uint32 DimensionalAnchor = 250375;
 
 void LoadRotation(Route const& route, char const* migration, char const* peerMigration)
@@ -372,7 +373,7 @@ int main(int argc, char** argv)
         auto const* selected = std::getenv("LEGION_RECOVERED_QUEST");
         Require(selected, "Select a recovered rotation");
         auto const routes = {&Twisted, &Shadowfen, &ClearTheSkies, &WhereverIMayGloam, &WheresTheReef,
-            &TempleDefense, &ReclaimingLlothien, &HeadsOfTheFleet, &NotOnMyWatch, &Interlopers, &PurgeOfTheNightmare};
+            &TempleDefense, &ReclaimingLlothien, &HeadsOfTheFleet, &NotOnMyWatch, &Interlopers, &PurgeOfTheNightmare, &ShatteredLocus};
         auto const choice = std::find_if(routes.begin(), routes.end(),
             [selected](Route const* route) { return std::to_string(route->Quest) == selected; });
         Require(choice != routes.end(), "Unknown recovered rotation");
