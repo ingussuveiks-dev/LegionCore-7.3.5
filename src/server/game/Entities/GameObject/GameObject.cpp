@@ -2461,6 +2461,8 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
     bool const witchwoodEgg = GetEntry() == 243401 && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 2168;
     bool const dimensionalAnchor = GetEntry() == 250375 && GetMapId() == 1220 && GetAreaId() == 8195 &&
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 192511;
+    bool const faronaarWhelpCage = (GetEntry() == 250265 || GetEntry() == 250266) && GetMapId() == 1220 &&
+        (GetAreaId() == 8192 || GetAreaId() == 8194) && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 212748;
     bool const helheimSpoils = GetEntry() == 244565 && GetMapId() == 1463 && GetAreaId() == 7588 &&
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 1691 &&
         GetGOInfo()->goober.questID == 38343 && GetGOInfo()->goober.spell == 192433;
@@ -2475,10 +2477,10 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             tideskornCredit = 97949;
     }
 
-    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg || dimensionalAnchor || tideskornCredit || helheimSpoils)
+    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg || dimensionalAnchor || faronaarWhelpCage || tideskornCredit || helheimSpoils)
     {
         uint32 const area = GetAreaId();
-        bool const inQuestArea = tideskornCredit || dimensionalAnchor ||
+        bool const inQuestArea = tideskornCredit || dimensionalAnchor || faronaarWhelpCage ||
             (witchwoodEgg ? area == 7769 : vaultResearch ? area == 7806 || area == 8096 : area == 7348);
         if (!helheimSpoils && (GetMapId() != 1220 || !inQuestArea))
             return;
@@ -2489,10 +2491,10 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this))
             return;
 
-        if (tideskornCredit || helheimSpoils)
+        if (tideskornCredit || helheimSpoils || faronaarWhelpCage)
         {
             // The original spells grant monster objective credit for both versions of the activity.
-            uint32 const credit = helheimSpoils ? 91926 : tideskornCredit;
+            uint32 const credit = faronaarWhelpCage ? 107171 : helheimSpoils ? 91926 : tideskornCredit;
             auto needsCredit = [player, credit](uint32 questId)
             {
                 if (player->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(questId) == MAX_QUEST_LOG_SIZE)
@@ -2509,8 +2511,8 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                 return false;
             };
             uint32 const bonusQuest = helheimSpoils ? 38343 : 39998;
-            uint32 const worldQuest = helheimSpoils ? 41925 : 41930;
-            if (!GetDBTableGUIDLow() || (!needsCredit(bonusQuest) && !needsCredit(worldQuest)))
+            uint32 const worldQuest = faronaarWhelpCage ? 42274 : helheimSpoils ? 41925 : 41930;
+            if (!GetDBTableGUIDLow() || !(needsCredit(worldQuest) || (!faronaarWhelpCage && needsCredit(bonusQuest))))
                 return;
         }
         else if (witchwoodEgg || dimensionalAnchor)

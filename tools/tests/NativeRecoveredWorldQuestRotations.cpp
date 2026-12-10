@@ -33,6 +33,7 @@ constexpr Route NotOnMyWatch{42275, 11703, 8195, 107363, 269453, 0, 1, {{{107375
 constexpr Route Interlopers{42277, 11705, 8191, 113987, 269313, 0, 1, {{{107381, 3}, {107383, 8}}}};
 constexpr Route PurgeOfTheNightmare{43336, 12173, 7702, 92383, 285304, 10, 1, {{{95951, 7}}}};
 constexpr Route ShatteredLocus{42082, 11573, 8158, 105554, 273962, 9, 1, {{{105613, 4}}}};
+constexpr Route FaronaarWhelps{42274, 11702, 8192, 107216, 269216, 1};
 constexpr uint32 DimensionalAnchor = 250375;
 
 void LoadRotation(Route const& route, char const* migration, char const* peerMigration)
@@ -41,6 +42,8 @@ void LoadRotation(Route const& route, char const* migration, char const* peerMig
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE recovered_rotation_structure LIKE legion_world.world_quest_update");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest_update LIKE recovered_rotation_structure");
     std::string credits = std::to_string(route.Boss);
+    if (route.Quest == FaronaarWhelps.Quest)
+        credits += ",107171";
     for (auto const& objective : route.ExtraKills)
         if (objective.first)
             credits += ',' + std::to_string(objective.first);
@@ -56,6 +59,11 @@ void LoadRotation(Route const& route, char const* migration, char const* peerMig
     {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1220 AND areaId=8195 AND id=250375");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry=250375");
+    }
+    if (route.Quest == FaronaarWhelps.Quest)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1220 AND areaId=8192 AND id IN(250265,250266)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(250265,250266)");
     }
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
         "WHERE Entry IN(SELECT DISTINCT id FROM creature)");
@@ -82,7 +90,7 @@ void LoadRotation(Route const& route, char const* migration, char const* peerMig
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadCreatures();
-    if (route.Quest == NotOnMyWatch.Quest)
+    if (route.Quest == NotOnMyWatch.Quest || route.Quest == FaronaarWhelps.Quest)
     {
         sObjectMgr->LoadGameObjectTemplate();
         sObjectMgr->LoadGameobjects();
@@ -188,6 +196,48 @@ void CheckDimensionalAnchors(DungeonPlayer& player, Map& map, bool active)
             !player.WorldQuestCompleted(NotOnMyWatch.Quest), "A nearby original anchor did not give exactly one credit");
     } while (spawns->NextRow());
     Require(used == 4, "Expected four original dimensional anchors");
+}
+
+void CheckWhelpCages(DungeonPlayer& player, Map& map, bool active)
+{
+    auto const spawns = WorldDatabase.Query("SELECT id,guid FROM gameobject ORDER BY ROW_NUMBER() OVER(PARTITION BY id ORDER BY guid),id");
+    Require(bool(spawns), "The original whelp cages are missing");
+
+    uint32 released = 0;
+    std::set<uint32> usedEntries;
+    do
+    {
+        auto const entry = spawns->Fetch()[0].GetUInt32();
+        auto const spawn = spawns->Fetch()[1].GetUInt64();
+        auto const* placement = sObjectMgr->GetGOData(spawn);
+        Require(placement, "A whelp cage did not load from its original spawn");
+        map.LoadGrid(placement->posX, placement->posY);
+        auto* cage = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Legion, entry, spawn));
+        Require(cage && cage->GetGoType() == GAMEOBJECT_TYPE_GOOBER && cage->GetGOInfo()->goober.spell == 212748 &&
+            cage->GetAreaId() == FaronaarWhelps.Area, "A whelp cage or its original interaction is missing");
+        cage->Update(5000);
+        if (!active)
+        {
+            Approach(player, map, *cage);
+            Use(player, *cage);
+            Require(cage->getLootState() == GO_READY, "An inactive player consumed a whelp cage");
+            return;
+        }
+
+        Approach(player, map, *cage, 30.f);
+        Use(player, *cage);
+        Require(cage->getLootState() == GO_READY && player.GetQuestObjectiveData(FaronaarWhelps.Quest, 107171) == released,
+            "A distant player used a whelp cage");
+        Approach(player, map, *cage);
+        Use(player, *cage);
+        Use(player, *cage);
+        ++released;
+        usedEntries.insert(entry);
+        Require(player.GetQuestObjectiveData(FaronaarWhelps.Quest, 107171) == released &&
+            !player.WorldQuestCompleted(FaronaarWhelps.Quest), "The native whelp spell did not give one rescue per cage");
+    } while (released < 10 && spawns->NextRow());
+
+    Require(released == 10 && usedEntries.size() == 2, "Expected ten rescues using both original cage templates");
 }
 
 void CheckTwistedSouls(DungeonPlayer& player, Map& map, Creature& boss, uint8 race)
@@ -307,6 +357,8 @@ void CheckReward(Route const& route, WorldQuest const& rotation, uint8 race)
     Require(boss.GetEntry() == route.Boss, "The original named enemy changed");
     if (route.Quest == NotOnMyWatch.Quest)
         CheckDimensionalAnchors(player, map, false);
+    if (route.Quest == FaronaarWhelps.Quest && !std::getenv("LEGION_WHELP_CAGES_BASELINE"))
+        CheckWhelpCages(player, map, false);
     ActivateForPlayer(route, player, map, boss);
 
     uint32 itemId = 0, itemCount = 0;
@@ -334,6 +386,11 @@ void CheckReward(Route const& route, WorldQuest const& rotation, uint8 race)
     if (route.Quest == NotOnMyWatch.Quest)
     {
         CheckDimensionalAnchors(player, map, true);
+        CheckDirectKills(route, player, map, race == RACE_ORC);
+    }
+    else if (route.Quest == FaronaarWhelps.Quest)
+    {
+        CheckWhelpCages(player, map, true);
         CheckDirectKills(route, player, map, race == RACE_ORC);
     }
     else if (route.KillCount || route.ExtraKills.front().first)
@@ -373,7 +430,8 @@ int main(int argc, char** argv)
         auto const* selected = std::getenv("LEGION_RECOVERED_QUEST");
         Require(selected, "Select a recovered rotation");
         auto const routes = {&Twisted, &Shadowfen, &ClearTheSkies, &WhereverIMayGloam, &WheresTheReef,
-            &TempleDefense, &ReclaimingLlothien, &HeadsOfTheFleet, &NotOnMyWatch, &Interlopers, &PurgeOfTheNightmare, &ShatteredLocus};
+            &TempleDefense, &ReclaimingLlothien, &HeadsOfTheFleet, &NotOnMyWatch, &Interlopers, &PurgeOfTheNightmare, &ShatteredLocus,
+            &FaronaarWhelps};
         auto const choice = std::find_if(routes.begin(), routes.end(),
             [selected](Route const* route) { return std::to_string(route->Quest) == selected; });
         Require(choice != routes.end(), "Unknown recovered rotation");
