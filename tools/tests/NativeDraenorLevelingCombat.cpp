@@ -7,7 +7,7 @@
 
 namespace
 {
-constexpr uint32 Draenor = 1116, Echoes = 35023;
+constexpr uint32 Draenor = 1116, BurningSky = 33740, Echoes = 35023;
 
 struct Route
 {
@@ -23,8 +23,8 @@ Route const Routes[] =
     {33120, RACE_HUMAN, 90, 308419, 308419, {33113}, {73101}},
     {33582, RACE_HUMAN, 94, 330449, 330449, {33581}, {75353}},
     {33582, RACE_ORC, 94, 330449, 330449, {33581}, {75353}},
-    {33740, RACE_HUMAN, 94, 329640, 377216, {}, {75283}},
-    {33740, RACE_ORC, 94, 329640, 377216, {}, {75283}},
+    {BurningSky, RACE_HUMAN, 94, 329640, 377216, {}, {75283}},
+    {BurningSky, RACE_ORC, 94, 329640, 377216, {}, {75283}},
     {33828, RACE_ORC, 90, 1000013, 1000013, {33785, 33826}, {76594}},
     {33884, RACE_HUMAN, 94, 331617, 331617, {}, {76685, 76687}},
     {33884, RACE_ORC, 94, 331617, 331617, {}, {76685, 76687}},
@@ -50,20 +50,21 @@ struct CombatGuardian : DungeonGuardian
     }
 };
 
-void LoadCombatFixture(char const* migration)
+void LoadCombatFixture()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon AS SELECT * FROM legion_world.quest_template_addon");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
         "WHERE SourceTypeOrReferenceId=19 AND SourceEntry IN(33120,33582,33740,33828,33884,34066,34075,35023,35024,35259,35640,35644)");
-    if (migration)
-    {
-        std::ifstream sql(migration);
-        Require(bool(sql), "The scoped Echoes migration is missing");
-        for (std::string statement; std::getline(sql, statement, ';');)
-            if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
-                WorldDatabase.DirectExecute(statement.c_str());
-    }
+    for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL"})
+        if (char const* migration = std::getenv(setting))
+        {
+            std::ifstream sql(migration);
+            Require(bool(sql), "A scoped quest migration is missing");
+            for (std::string statement; std::getline(sql, statement, ';');)
+                if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
         "WHERE c.map=1116 AND c.phaseId='' AND (c.guid IN(308419,330449,329640,377216,1000013,331617,333405,376878,376877,323035,323276,303708,12849319) "
         "OR c.id IN (SELECT w.Entry FROM legion_world.creature_template_wdb w WHERE w.Entry IN(73101,75353,75283,76594,76685,76687,77147,77104,80905,80747,81933,81934,80714,80721) "
@@ -141,13 +142,27 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     }
     player.SetLevel(route.Level);
     accept();
-    if (baseline && route.Race == RACE_HUMAN)
+    if (baseline && route.Quest == Echoes && route.Race == RACE_HUMAN)
     {
         Require(!player.IsActiveQuest(route.Quest), "The original Alliance admission failure did not reproduce");
         std::cout << "EXPECTED COUNTERFACTUAL quest 35023 was unavailable after Alliance Spiritual Matters\n";
         return;
     }
+    if (baseline && route.Quest == BurningSky)
+    {
+        Require(!player.IsActiveQuest(route.Quest), "The original breadcrumb lockout did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL quest 33740 race " << uint32(route.Race) << " required a breadcrumb reward\n";
+        player.SetRewardedQuest(34685);
+        accept();
+    }
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original actor did not offer the quest");
+    if (patched && route.Quest == BurningSky)
+        for (uint32 id : {33577u, 34685u, 36843u})
+        {
+            Quest const* breadcrumb = sQuestDataStore->GetQuestTemplate(id);
+            Require(breadcrumb && breadcrumb->NextQuestIdChain == BurningSky && !breadcrumb->NextQuestID,
+                "A breadcrumb no longer points to the original follow-up or still requires its reward");
+        }
     if (patched && route.Quest == Echoes)
     {
         DungeonPlayer otherTeamHistory(map, route.Race, 2700000 + route.Race);
@@ -171,7 +186,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         Require(objective.Type == QUEST_OBJECTIVE_MONSTER && std::find(route.Credits.begin(), route.Credits.end(), credit) != route.Credits.end(),
             "The authored combat credit changed");
         auto placements = WorldDatabase.PQuery("SELECT c.guid FROM creature c JOIN creature_template_wdb w ON w.Entry=c.id "
-            "WHERE c.id=%u OR w.KillCredit1=%u OR w.KillCredit2=%u ORDER BY c.id= %u, c.id, c.guid", credit, credit, credit, credit);
+            "WHERE c.id=%u OR w.KillCredit1=%u OR w.KillCredit2=%u "
+            "ORDER BY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY c.guid), c.id", credit, credit, credit);
         Require(bool(placements), "No original creature supplies the combat credit");
         int32 count = 0;
         do
@@ -227,18 +243,23 @@ int main(int argc, char** argv)
         sObjectMgr->LoadPlayerInfo();
         sSpellMgr->LoadSpellProcEvents();
         sSpellMgr->LoadSpellProcs();
-        char const* migration = std::getenv("LEGION_DRAENOR_ECHOES_SQL");
-        LoadCombatFixture(migration);
+        sSpellMgr->LoadSpellBonusess();
+        sSpellMgr->LoadSpellThreats();
+        LoadCombatFixture();
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Draenor, {}}});
         char const* quest = std::getenv("LEGION_DRAENOR_COMBAT_QUEST");
         uint32 const selected = quest ? uint32(std::stoul(quest)) : 0;
-        bool const baseline = std::getenv("LEGION_DRAENOR_ECHOES_BASELINE");
+        bool const echoesBaseline = std::getenv("LEGION_DRAENOR_ECHOES_BASELINE");
+        bool const burningBaseline = std::getenv("LEGION_DRAENOR_BURNING_SKY_BASELINE");
         for (Route const& route : Routes)
             if (!selected || selected == route.Quest)
                 try
                 {
-                    CheckRoute(route, baseline && route.Quest == Echoes, migration, std::getenv("LEGION_DRAENOR_GUARDIAN_FINAL"));
+                    bool const baseline = (route.Quest == Echoes && echoesBaseline) || (route.Quest == BurningSky && burningBaseline);
+                    bool const patched = (route.Quest == Echoes && std::getenv("LEGION_DRAENOR_ECHOES_SQL")) ||
+                        (route.Quest == BurningSky && std::getenv("LEGION_DRAENOR_BURNING_SKY_SQL"));
+                    CheckRoute(route, baseline, patched, std::getenv("LEGION_DRAENOR_GUARDIAN_FINAL"));
                 }
                 catch (std::exception const& error)
                 {
