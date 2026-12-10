@@ -2463,6 +2463,8 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 192511;
     bool const faronaarWhelpCage = (GetEntry() == 250265 || GetEntry() == 250266) && GetMapId() == 1220 &&
         (GetAreaId() == 8192 || GetAreaId() == 8194) && GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->goober.spell == 212748;
+    bool const defilingCrystal = GetEntry() == 228051 && GetMapId() == 1116 && GetAreaId() == 6918 &&
+        GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 99;
     bool const helheimSpoils = GetEntry() == 244565 && GetMapId() == 1463 && GetAreaId() == 7588 &&
         GetGoType() == GAMEOBJECT_TYPE_GOOBER && GetGOInfo()->GetLockId() == 1691 &&
         GetGOInfo()->goober.questID == 38343 && GetGOInfo()->goober.spell == 192433;
@@ -2477,12 +2479,13 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             tideskornCredit = 97949;
     }
 
-    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg || dimensionalAnchor || faronaarWhelpCage || tideskornCredit || helheimSpoils)
+    if (vaultResearch || coveWeaponRack || coveTreasure || witchwoodEgg || dimensionalAnchor || faronaarWhelpCage ||
+        defilingCrystal || tideskornCredit || helheimSpoils)
     {
         uint32 const area = GetAreaId();
         bool const inQuestArea = tideskornCredit || dimensionalAnchor || faronaarWhelpCage ||
             (witchwoodEgg ? area == 7769 : vaultResearch ? area == 7806 || area == 8096 : area == 7348);
-        if (!helheimSpoils && (GetMapId() != 1220 || !inQuestArea))
+        if (!helheimSpoils && !defilingCrystal && (GetMapId() != 1220 || !inQuestArea))
             return;
 
         Player* player = user->ToPlayer();
@@ -2515,7 +2518,7 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             if (!GetDBTableGUIDLow() || !(needsCredit(worldQuest) || (!faronaarWhelpCage && needsCredit(bonusQuest))))
                 return;
         }
-        else if (witchwoodEgg || dimensionalAnchor)
+        else if (witchwoodEgg || dimensionalAnchor || defilingCrystal)
         {
             // Use the active objective, including the shared Witchwood variants.
             if (!player->HasQuestForGO(GetEntry()))
