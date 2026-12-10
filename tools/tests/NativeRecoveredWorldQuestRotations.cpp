@@ -16,14 +16,16 @@ struct Route
     uint32 Quest, State, Area, Boss;
     ObjectGuid::LowType BossSpawn;
     uint32 KillCount = 0;
+    uint32 StateValue = 1;
 };
 
 constexpr Route Twisted{TwistedSouls, 11735, 7341, 107696, 269118};
 constexpr Route Shadowfen{ShadowfenVillage, 11565, 7666, 95123, 285267};
 constexpr Route ClearTheSkies{42151, 11624, 7844, 101900, 274842, 12};
 constexpr Route WhereverIMayGloam{43758, 12319, 8368, 111459, 286191, 15};
+constexpr Route WheresTheReef{43759, 12319, 8368, 111474, 286182, 15, 2};
 
-void LoadRotation(Route const& route, char const* migration)
+void LoadRotation(Route const& route, char const* migration, char const* peerMigration)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE recovered_rotation_structure LIKE legion_world.world_quest_update");
@@ -37,17 +39,21 @@ void LoadRotation(Route const& route, char const* migration)
     WorldDatabase.DirectExecute(creatures.c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
         "WHERE Entry IN(SELECT DISTINCT id FROM creature)");
-    if (migration)
+    uint32 expectedRotations = 0;
+    for (auto const* path : {migration, peerMigration})
     {
-        std::ifstream input(migration);
+        if (!path)
+            continue;
+        std::ifstream input(path);
         Require(bool(input), "The archived rotation migration is unavailable");
         std::string const sql{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
         WorldDatabase.DirectExecute(sql.c_str());
         WorldDatabase.DirectExecute(sql.c_str());
+        ++expectedRotations;
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     auto const rows = WorldDatabase.Query("SELECT COUNT(*) FROM world_quest_update");
-    Require(rows && rows->Fetch()[0].GetUInt32() == (migration ? 1u : 0u), "Unexpected scoped rotation row count");
+    Require(rows && rows->Fetch()[0].GetUInt32() == expectedRotations, "Unexpected scoped rotation row count");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE recovered_world_quest_structure LIKE world_quest");
     CharacterDatabase.DirectExecute("CREATE TEMPORARY TABLE world_quest LIKE recovered_world_quest_structure");
     CharacterDatabase.Execute("CREATE TEMPORARY TABLE recovered_world_quest_structure LIKE world_quest");
@@ -283,25 +289,44 @@ int main(int argc, char** argv)
         sQuestDataStore->LoadQuests();
         auto const* selected = std::getenv("LEGION_RECOVERED_QUEST");
         Require(selected, "Select a recovered rotation");
-        auto const routes = {&Twisted, &Shadowfen, &ClearTheSkies, &WhereverIMayGloam};
+        auto const routes = {&Twisted, &Shadowfen, &ClearTheSkies, &WhereverIMayGloam, &WheresTheReef};
         auto const choice = std::find_if(routes.begin(), routes.end(),
             [selected](Route const* route) { return std::to_string(route->Quest) == selected; });
         Require(choice != routes.end(), "Unknown recovered rotation");
         Route const& route = **choice;
         auto const* migration = std::getenv("LEGION_RECOVERED_ROTATION_MIGRATION");
-        LoadRotation(route, migration);
+        auto const* peerMigration = std::getenv("LEGION_RECOVERED_PEER_MIGRATION");
+        auto const* peer = peerMigration ?
+            (route.Quest == WheresTheReef.Quest ? &WhereverIMayGloam : &WheresTheReef) : nullptr;
+        Require(!peer || (migration && route.State == peer->State), "Peer migrations require the shared Gloaming Reef selector");
+        LoadRotation(route, migration, peerMigration);
         auto const* rotation = sQuestDataStore->GenerateNewWorldQuest(route.Quest, route.State);
         if (!migration)
         {
             Require(!rotation, "The earlier data did not reproduce the missing rotation");
             std::cout << "EXPECTED COUNTERFACTUAL the earlier data cannot start world quest " << route.Quest << '\n';
         }
+        else if (std::getenv("LEGION_RECOVERED_EXPECT_SELECTOR_OVERLAP"))
+        {
+            Require(peer && rotation, "The selector counterfactual requires both Gloaming Reef rotations");
+            auto const* overlap = sQuestDataStore->GenerateNewWorldQuest(peer->Quest, peer->State);
+            Require(overlap && sWorldStateMgr.GetWorldStateValue(route.State) == peer->StateValue,
+                "The old selector did not reproduce the competing state");
+            std::cout << "EXPECTED COUNTERFACTUAL the earlier selector allows both Reef rotations and overwrites their state\n";
+        }
         else
         {
             auto const* tasks = sQuestDataStore->GetWorldQuestTask(route.Area);
             Require(rotation && rotation->Timer == 86400 && rotation->ResetTime - rotation->StartTime == 86400 &&
-                sWorldStateMgr.GetWorldStateValue(route.State) == 1 && tasks && tasks->count(rotation->quest),
+                sWorldStateMgr.GetWorldStateValue(route.State) == route.StateValue && tasks && tasks->count(rotation->quest),
                 "The restored rotation failed to publish the historical state and area");
+            if (peer)
+            {
+                Require(!sQuestDataStore->GenerateNewWorldQuest(peer->Quest, peer->State) &&
+                    !tasks->count(sQuestDataStore->GetQuestTemplate(peer->Quest)) &&
+                    sWorldStateMgr.GetWorldStateValue(route.State) == route.StateValue,
+                    "The inactive Reef rotation displaced the live state or published its task");
+            }
             dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Legion, {}}});
             MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Legion, {}}});
             CheckReward(route, *rotation, RACE_HUMAN);
@@ -312,6 +337,16 @@ int main(int argc, char** argv)
             Require(!sQuestDataStore->GetWorldQuest(quest) && (!tasks || !tasks->count(quest)) &&
                 sWorldStateMgr.GetWorldStateValue(route.State) == 0, "The finished rotation left an offer or published state");
             std::cout << "PASS rotation expiry removed the area task and client state for " << route.Quest << '\n';
+            if (peer)
+            {
+                auto const* successor = sQuestDataStore->GenerateNewWorldQuest(peer->Quest, peer->State);
+                tasks = sQuestDataStore->GetWorldQuestTask(peer->Area);
+                Require(successor && tasks && tasks->count(successor->quest) && !tasks->count(quest) &&
+                    sWorldStateMgr.GetWorldStateValue(peer->State) == peer->StateValue,
+                    "The other Reef rotation did not recover after the first ended");
+                sQuestDataStore->ResetWorldQuest(peer->Quest);
+                std::cout << "PASS Gloaming Reef state " << route.StateValue << " was exclusive and handed off to " << peer->StateValue << '\n';
+            }
         }
     }
     catch (std::exception const& error)

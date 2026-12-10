@@ -3274,6 +3274,7 @@ bool QuestDataStoreMgr::HasConflictingWorldQuestState(WorldQuestUpdate const& qu
     uint32 alternativeValue = 0;
     switch (variableId)
     {
+        case 12319: // The Gloaming Reef activities require different values of the same state.
         case 12678: // Helarjar landings share one state selector.
             break;
         case 13114: // An active lich quest hides the Wailing Dead's phase 7061.
