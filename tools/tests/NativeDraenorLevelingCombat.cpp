@@ -450,6 +450,11 @@ std::vector<Route> const FinalStepRoute =
     {FinalStep, RACE_ORC, 100, 377211, 377212, {34887, 34888, 34889}, {80335, 112196}, 0, 0, {34879}, 124433},
 };
 
+std::vector<Route> const WolfRoute =
+{
+    {33826, RACE_ORC, 94, 347609, 0, {32993}, {72864, 72500}},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -1409,6 +1414,154 @@ int32 AvailableQuestPackageReward(Player const& player, Quest const& quest)
     return 0;
 }
 
+void LoadWolfFixture()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(347609,347684,333598,1000013)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32993,33826)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32993,33826)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6720 AND entry IN(48,49)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE (source_type=0 AND entryorguid IN(72373,72500,72864,73097)) OR (source_type=9 AND entryorguid IN(7286400,7309700,7309701,7309702,7309703))");
+    if (char const* migration = std::getenv("LEGION_DRAENOR_WOLF_SQL"))
+    {
+        std::ifstream sql(migration);
+        Require(bool(sql), "The scoped Torash migration is missing");
+        for (std::string statement; std::getline(sql, statement, ';');)
+            if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+    }
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells AS SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=72500");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=6720 AND SourceEntry IN(48,49)) OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(72373,72500,72864,73097)) OR (SourceTypeOrReferenceId=13 AND SourceGroup=1 AND SourceEntry=149340) OR (SourceTypeOrReferenceId=18 AND SourceGroup=72500) OR (SourceTypeOrReferenceId=19 AND SourceEntry IN(32993,33826))");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sQuestDataStore->LoadQuests();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 1000014);
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadNPCSpellClickSpells();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sObjectMgr->LoadPhaseDefinitions();
+    sConditionMgr->LoadConditions();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_SmartScripts();
+    sScriptMgr->SwapScriptContext(true);
+    sSmartScriptMgr->LoadSmartAIFromDB();
+}
+
+void CheckWolf(bool guardianKiller, bool baseline)
+{
+    constexpr uint32 Prior = 32993, Quest = 33826, Durkath = 73097, Torash = 72864, Nerok = 72500;
+    Map map(Draenor, Quest, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, RACE_ORC, guardianKiller ? 2790027 : 2790026);
+    Prepare(player);
+    player.SetLevel(94);
+    player.SetRewardedQuest(32992);
+    auto* prior = sQuestDataStore->GetQuestTemplate(Prior);
+    player.AddQuestAndCheckCompletion(prior, nullptr);
+    // Begin at the earlier quest's handoff with its located-Karg objective already earned.
+    player.SetQuestObjectiveData(prior, &prior->GetObjectives().front(), 1);
+    player.CompleteQuest(Prior);
+    auto& karg = FindEnemy(map, 347609);
+    UpdateQuestPhase(player, map, karg);
+    Require(player.InSamePhase(&karg) && karg.hasInvolvedQuest(Prior), "The original preceding Karg handoff is unavailable");
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = Prior;
+    reward.QuestGiverGUID = karg.GetGUID();
+    auto const* items = sDB2Manager.GetQuestPackageItems(prior->PackageID);
+    if (items)
+        for (auto item : *items)
+            if (player.CanSelectQuestPackageItem(item))
+            {
+                reward.ItemChoiceID = item->ItemID;
+                break;
+            }
+    if (!reward.ItemChoiceID)
+        if (auto* const fallback = sDB2Manager.GetQuestPackageItemsFallback(prior->PackageID); fallback && !fallback->empty())
+            reward.ItemChoiceID = fallback->front()->ItemID;
+    struct RemoveEarlierReward
+    {
+        DungeonPlayer& Player;
+        uint32 Item;
+        ~RemoveEarlierReward()
+        {
+            if (Item && Player.HasItemCount(Item, 1))
+                Player.DestroyItemCount(Item, Player.GetItemCount(Item), true);
+        }
+    } earlier{player, uint32(reward.ItemChoiceID)};
+    Require(reward.ItemChoiceID, "There is no original reward choice for the Karg handoff");
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(Prior), "The preceding original Karg turn-in was not rewarded");
+    Creature* companion = nullptr;
+    for (uint32 t = 0; t < 12000 && !companion; t += 50)
+    {
+        player.Unit::Update(50);
+        for (auto guid : *player.GetSummonList(Durkath))
+            if (auto* spawned = map.GetCreature(guid); spawned && spawned->IsAlive())
+            {
+                companion = spawned;
+                break;
+            }
+    }
+    Require(companion && companion->GetOwnerGUID() == player.GetGUID(), "The real Karg reward did not produce the private companion");
+    auto const companionGuid = companion->GetGUID();
+    AcceptAt(player, map, *companion, Quest);
+    Require(player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE, "Durkath did not offer Where's My Wolf?!");
+    auto& cage = FindEnemy(map, 347684);
+    UpdateQuestPhase(player, map, cage);
+    Require(!player.InSamePhase(&cage), "Nerok was visible before Torash's defeat");
+    auto& master = FindEnemy(map, 333598);
+    UpdateQuestPhase(player, map, master);
+    CombatGuardian guardian(player, map);
+    Unit& attacker = guardianKiller ? static_cast<Unit&>(guardian) : static_cast<Unit&>(player);
+    master.AI()->AttackStart(&attacker);
+    Require(master.getVictim() == &attacker, "Torash did not engage the actual attacker");
+    double const damage = std::ceil(double(master.GetHealth(&attacker)) * master.GetHealthMultiplierForTarget(&attacker)) + 1;
+    if (!guardianKiller)
+        attacker.DealDamage(&master, 1);
+    attacker.DealDamage(&master, uint32(damage));
+    for (uint32 t = 0; t < 23000 && master.IsAlive(); t += 50)
+    {
+        master.Update(50);
+        player.Unit::Update(50);
+        if (auto* active = map.GetCreature(companionGuid))
+            active->Update(50);
+    }
+    (player.*Access(BonusKillQueueTag{})).Update(100);
+    Require(!master.IsAlive(), "The scripted Torash surrender did not end his encounter");
+    if (baseline)
+    {
+        Require(!player.GetQuestObjectiveData(Quest, Torash), "The original Torash credit failure did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL Torash surrendered and died without credit\n";
+        return;
+    }
+    Require(player.GetQuestObjectiveData(Quest, Torash) == 1, "The original Beastmaster did not give Torash credit");
+    UpdateQuestPhase(player, map, cage);
+    Require(player.InSamePhase(&cage), "Nerok did not appear after Torash's defeat");
+    Click(player, cage);
+    for (uint32 t = 0; t < 5000; t += 50)
+        player.Unit::Update(50);
+    Require(player.GetQuestObjectiveData(Quest, Nerok) == 1 && player.GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE,
+        "Clicking the original Nerok did not give rescue credit");
+    auto const* wolves = player.GetSummonList(76528);
+    Require(std::any_of(wolves->begin(), wolves->end(), [&](auto guid)
+    {
+        auto* wolf = map.GetCreature(guid);
+        return wolf && wolf->IsAlive() && wolf->GetOwnerGUID() == player.GetGUID();
+    }), "The original click did not summon the player's Nerok");
+    companion = map.GetCreature(companionGuid);
+    Require(companion && companion->IsAlive(), "The same private companion is missing at turn-in");
+    UpdateQuestPhase(player, map, *companion);
+    reward.QuestID = Quest;
+    reward.QuestGiverGUID = companionGuid;
+    reward.ItemChoiceID = 0;
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    uint64 const money = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(Quest) && !player.IsActiveQuest(Quest) && player.GetMoney() == money, "Durkath did not give one reward");
+    std::cout << "PASS original Karg reward, Torash " << (guardianKiller ? "guardian" : "player")
+        << ", Nerok freeing and one reward\n";
+}
+
 void CheckFinalStep(Route const& route)
 {
     constexpr uint32 NexusLoot = 112196, Morkurk = 80335, Scroll = 112542;
@@ -2110,11 +2263,15 @@ int main(int argc, char** argv)
         bool const potentialAlly = std::getenv("LEGION_DRAENOR_POTENTIAL_ALLY_ROUTES");
         bool const outpostChoice = std::getenv("LEGION_DRAENOR_OUTPOST_CHOICE_ROUTE");
         bool const copter = std::getenv("LEGION_DRAENOR_SURPRISE_PARTY");
+        bool const wolf = std::getenv("LEGION_DRAENOR_WOLF");
         bool const finalStep = std::getenv("LEGION_DRAENOR_FINAL_STEP");
         bool const phased = finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        auto const& routes = wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
-        LoadCombatFixture(routes, phased, itemStart, naturalItemLoot);
+        if (wolf)
+            LoadWolfFixture();
+        else
+            LoadCombatFixture(routes, phased, itemStart, naturalItemLoot);
         std::unordered_map<uint32, std::vector<uint32>> mapTiles{{routes.front().MapId, {}}};
         if (homeStretch)
             mapTiles.emplace(Draenor, std::vector<uint32>{});
@@ -2147,6 +2304,13 @@ int main(int argc, char** argv)
             if (!selected || selected == route.Quest)
                 try
                 {
+                    if (wolf)
+                    {
+                        bool const baseline = std::getenv("LEGION_DRAENOR_WOLF_BASELINE");
+                        CheckWolf(false, baseline);
+                        CheckWolf(true, baseline);
+                        continue;
+                    }
                     if (finalStep)
                     {
                         CheckFinalStep(route);
