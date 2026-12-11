@@ -5,6 +5,7 @@
 #include "ConditionMgr.h"
 #include "GossipData.h"
 #include "GossipDef.h"
+#include "LootPackets.h"
 #include "NPCPackets.h"
 #include "QuestPackets.h"
 #include "SmartScriptMgr.h"
@@ -25,6 +26,7 @@ constexpr uint32 MoreLazyPeons = 34808, LazyPeon = 79906;
 constexpr uint32 HordeSupplyRecovery = 34860, AllianceSupplyRecovery = 34977, GarrisonResources = 824;
 constexpr uint32 SporeBeGone = 35079, SporeTurret = 81135;
 constexpr uint32 IyunWeald = 36571, ThornyLeafling = 85809, PodlingPunt = 85815;
+constexpr uint32 SteamwheedlePreservation = 1711;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
 
@@ -197,6 +199,64 @@ std::vector<Route> const AreaRoutes =
     {37422, 0, 94, 0, 0, {34568, 34560}, {79335, 79333}},
 };
 
+std::vector<Route> const DeliveryRoutes =
+{
+    {33586, RACE_HUMAN, 90, 11075607, 309860, {33059, 33081}, {}},
+    {34240, RACE_HUMAN, 94, 378821, 378823, {33958, 33967, 33969}, {}},
+    {34242, RACE_ORC, 94, 330779, 378823, {33970, 33971, 33972}, {}},
+    {34326, RACE_HUMAN, 94, 332008, 378828, {33976}, {}},
+    {34326, RACE_ORC, 94, 332008, 378828, {33976}, {}},
+    {34451, RACE_ORC, 94, 330953, 330779, {33530, 33917, 33920, 34351, 34418}, {}},
+    {34508, RACE_HUMAN, 94, 378823, 332008, {34240}, {}},
+    {34508, RACE_ORC, 94, 378823, 332008, {34242}, {}},
+    {34578, RACE_HUMAN, 94, 377178, 377176, {34624}, {}, 0, 0, {35045}},
+    {34631, RACE_HUMAN, 94, 377171, 377200, {34558}, {}},
+    {34635, RACE_ORC, 94, 338137, 338137, {34814}, {79330}, 79330},
+    {34657, RACE_HUMAN, 96, 323121, 323121, {34655}, {79598}},
+    {34657, RACE_ORC, 96, 323121, 323121, {34655}, {79598}},
+    {34707, RACE_HUMAN, 94, 338264, 378816, {}, {}},
+    {34810, RACE_HUMAN, 98, 318329, 318748, {}, {}},
+    {34810, RACE_ORC, 98, 318329, 318748, {}, {}},
+    {34818, RACE_ORC, 98, 315602, 316531, {34808}, {}},
+    {34855, RACE_ORC, 94, 377175, 377175, {34840}, {80294, 80292, 80295}},
+    {34910, RACE_HUMAN, 94, 377205, 377205, {34913}, {80294, 80292, 80295}},
+    {34914, RACE_ORC, 98, 315597, 318013, {34899}, {}},
+    {34938, RACE_HUMAN, 96, 325049, 343518, {34922, 34923}, {80502}, 0, 0, {34921}},
+    {34938, RACE_ORC, 96, 325049, 343518, {34922, 34923}, {80502}, 0, 0, {34921}},
+    {34959, RACE_HUMAN, 94, 378795, 378795, {34088}, {80576}},
+    {35000, RACE_HUMAN, 96, 326363, 326363, {34998}, {80759}},
+    {35000, RACE_ORC, 96, 326363, 326363, {34998}, {80759}},
+    {35004, RACE_HUMAN, 96, 343499, 343501, {}, {80640, 80638}, 0, 0, {35001, 35002}},
+    {35004, RACE_ORC, 96, 343499, 343501, {}, {80640, 80638}, 0, 0, {35001, 35002}},
+    {35096, RACE_ORC, 98, 321275, 321486, {35095}, {}},
+    {35144, RACE_ORC, 98, 376766, 376766, {35232}, {83662}},
+    {35145, RACE_ORC, 98, 376766, 376766, {35232}, {81309, 83712}},
+    {35148, RACE_HUMAN, 98, 376907, 376909, {34769}, {}},
+    {35150, RACE_ORC, 98, 315607, 316890, {34899}, {}},
+    {35167, RACE_HUMAN, 98, 321352, 319864, {}, {}},
+    {35167, RACE_ORC, 98, 321352, 319864, {}, {}},
+    {35248, RACE_ORC, 92, 301833, 301833, {35880}, {88169}},
+    {35922, RACE_ORC, 98, 315651, 318290, {}, {}},
+    {36062, RACE_HUMAN, 96, 343437, 343437, {35298}, {}},
+    {36062, RACE_ORC, 96, 343437, 343437, {35298}, {}},
+    {37327, RACE_HUMAN, 96, 343394, 324077, {35286}, {}},
+    {37328, RACE_ORC, 96, 324077, 323911, {37296}, {}},
+    {37329, RACE_HUMAN, 96, 324077, 343394, {37296}, {}},
+};
+
+std::vector<Route> const TrophyRoutes =
+{
+    {37210, 0, 98, 322078, 322078, {}, {86774}},
+    {37211, 0, 98, 322078, 322078, {}, {86732}},
+    {37221, 0, 98, 322078, 322078, {}, {86743}},
+    {37222, 0, 98, 322078, 322078, {}, {86729}},
+    {37223, 0, 98, 322078, 322078, {}, {86771}},
+    {37224, 0, 98, 322078, 322078, {}, {87666}},
+    {37225, 0, 98, 322078, 322078, {}, {86750}},
+    {37226, 0, 98, 322078, 322078, {}, {86835}},
+    {37520, 0, 98, 322078, 322078, {}, {88951}},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -273,7 +333,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
     }
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
         "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL",
-        "LEGION_DRAENOR_SHIPMENTS_SQL", "LEGION_DRAENOR_SPORE_TURRETS_SQL", "LEGION_DRAENOR_LEAFLING_SQL"})
+        "LEGION_DRAENOR_SHIPMENTS_SQL", "LEGION_DRAENOR_SPORE_TURRETS_SQL", "LEGION_DRAENOR_LEAFLING_SQL",
+        "LEGION_DRAENOR_TROPHIES_SQL"})
         if (char const* migration = std::getenv(setting))
         {
             std::ifstream sql(migration);
@@ -333,7 +394,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
         sGossipDataStore->LoadGossipMenuItems();
         sGossipDataStore->LoadGossipMenu();
     }
-    sConditionMgr->LoadConditions();
+    if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
+        sConditionMgr->LoadConditions();
     if (!smartIds.empty())
     {
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
@@ -352,6 +414,104 @@ void KillWithGuardian(DungeonPlayer& player, Map& map, Creature& enemy)
     guardian.DealDamage(&enemy, uint32(damage));
     Require(!enemy.IsAlive(), "The guardian did not deal the lethal hit");
     (player.*Access(BonusKillQueueTag{})).Update(100);
+}
+
+bool TakeTrophy(DungeonPlayer& player, Creature& source, uint32 itemId)
+{
+    WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+    open.Unit = source.GetGUID();
+    player.GetSession()->HandleLootUnit(open);
+    uint32 const before = player.GetItemCount(itemId);
+    for (Loot* loot : {&source.loot, player.GetPersonalLoot(source.GetGUID())})
+    {
+        if (!loot || !loot->isOpen)
+            continue;
+        WorldPackets::Loot::LootResponse response;
+        loot->BuildLootResponse(response, &player, loot->personal ? ALL_PERMISSION : OWNER_PERMISSION);
+        for (auto const& item : response.Items)
+            if (item.Loot.ItemID == itemId)
+            {
+                WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+                take.Loot.push_back({loot->GetGUID(), item.LootListID});
+                player.GetSession()->HandleAutostoreLootItemOpcode(take);
+            }
+    }
+    WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+    release.Unit = source.GetGUID();
+    player.GetSession()->HandleLootRelease(release);
+    uint32 const after = player.GetItemCount(itemId);
+    Require(after <= before + 1, "The original creature generated multiple copies of a trophy");
+    return after == before + 1;
+}
+
+void CheckTrophyRoute(Route const& route, uint8 race, bool baseline)
+{
+    Map map(Draenor, route.Quest + race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, race, 2620000 + route.Quest * 4 + race);
+    Prepare(player);
+    player.SetLevel(route.Level);
+    player.GetReputationMgr().LoadFromDB({});
+    auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+    Require(quest && quest->IsAutoComplete() && quest->GetObjectives().size() == 1, "The original trophy turn-in shape changed");
+    auto const& objective = quest->GetObjectives().front();
+    Require(objective.Type == QUEST_OBJECTIVE_ITEM && objective.Amount == 1, "A trophy turn-in did not require one carried item");
+    auto spawn = WorldDatabase.PQuery("SELECT guid FROM creature WHERE id=%u ORDER BY guid LIMIT 1", route.Credits.front());
+    Require(bool(spawn), "The matching rare spawn is missing");
+    auto& rare = FindEnemy(map, spawn->Fetch()[0].GetUInt64());
+    auto& gazmolf = FindEnemy(map, route.Receiver);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = route.Quest;
+    reward.QuestGiverGUID = gazmolf.GetGUID();
+    uint64 const money = player.GetMoney();
+    int32 const reputation = player.GetReputationMgr().GetReputation(SteamwheedlePreservation);
+    auto turnIn = [&] {
+        Approach(player, map, gazmolf);
+        player.GetSession()->HandleQuestGiverChooseReward(reward);
+    };
+    turnIn();
+    Require(player.GetMoney() == money && player.GetReputationMgr().GetReputation(SteamwheedlePreservation) == reputation,
+        "Gazmolf granted a reward before the trophy was carried");
+    for (unsigned delivery = 1; delivery <= 2; ++delivery)
+    {
+        // The production loot odds stay intact. A failed roll can be retried on a fresh spawn of the same rare.
+        bool looted = false;
+        for (unsigned roll = 0; roll < 4 && !looted; ++roll)
+        {
+            if (!rare.IsAlive())
+            {
+                rare.RemoveCorpse(false);
+                rare.Respawn(false);
+            }
+            Require(rare.IsAlive(), "The original rare was unavailable for a fresh loot roll");
+            if (delivery == 2)
+                KillWithGuardian(player, map, rare);
+            else
+                Kill(player, map, rare, race == RACE_ORC);
+            looted = TakeTrophy(player, rare, objective.ObjectID);
+        }
+        Require(looted, "The native rare corpse did not deliver the matching trophy");
+        uint64 const before = player.GetMoney();
+        int32 const beforeRep = player.GetReputationMgr().GetReputation(SteamwheedlePreservation);
+        turnIn();
+        uint64 const paid = player.GetMoney();
+        int32 const afterRep = player.GetReputationMgr().GetReputation(SteamwheedlePreservation);
+        if (delivery == 2 && baseline)
+        {
+            Require(player.HasItemCount(objective.ObjectID, 1) && paid == before && afterRep == beforeRep,
+                "The original one-time trophy restriction did not reproduce");
+            player.DestroyItemCount(objective.ObjectID, 1, true);
+            std::cout << "EXPECTED COUNTERFACTUAL quest " << route.Quest << " race " << unsigned(race) <<
+                " blocked a genuine second trophy at Gazmolf\n";
+            return;
+        }
+        Require(!player.HasItemCount(objective.ObjectID, 1) && paid > before && afterRep == beforeRep + 500,
+            "Gazmolf did not exchange one actual trophy for money and 500 reputation");
+        turnIn();
+        Require(player.GetMoney() == paid && player.GetReputationMgr().GetReputation(SteamwheedlePreservation) == afterRep,
+            "A repeated request paid for an already consumed trophy");
+    }
+    std::cout << "PASS quest " << route.Quest << " race " << unsigned(race) <<
+        " credited 2 trophy turn-ins and received the reward\n";
 }
 
 uint32 ChooseReward(Player const& player, Quest const& quest)
@@ -1010,8 +1170,10 @@ int main(int argc, char** argv)
         bool const campaign = std::getenv("LEGION_DRAENOR_CAMPAIGN_ROUTES");
         bool const explore = std::getenv("LEGION_DRAENOR_EXPLORATION_ROUTES");
         bool const area = std::getenv("LEGION_DRAENOR_AREA_ROUTES");
-        bool const phased = explore || area || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const delivery = std::getenv("LEGION_DRAENOR_DELIVERY_ROUTES");
+        bool const trophy = std::getenv("LEGION_DRAENOR_TROPHY_ROUTES");
+        bool const phased = explore || area || delivery || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = trophy ? TrophyRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         LoadCombatFixture(routes, phased);
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
@@ -1043,6 +1205,13 @@ int main(int argc, char** argv)
             if (!selected || selected == route.Quest)
                 try
                 {
+                    if (trophy)
+                    {
+                        bool const baseline = std::getenv("LEGION_DRAENOR_TROPHIES_BASELINE");
+                        CheckTrophyRoute(route, RACE_HUMAN, baseline);
+                        CheckTrophyRoute(route, RACE_ORC, baseline);
+                        continue;
+                    }
                     if (area)
                     {
                         if (route.Quest == IyunWeald && (leaflingBaseline || std::getenv("LEGION_DRAENOR_LEAFLING_SQL")))
