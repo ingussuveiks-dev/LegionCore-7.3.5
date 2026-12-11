@@ -32,7 +32,7 @@ Katram ID salīdzinātas sākšanas un nodošanas saites ar abu vietējo Trinity
 | 35459 The Southern Wilds | 232397 (0 v., objekts), 232400 (0 v., objekts) → 76200 (1 v.) | Saruna vai stāsta notikums | Sākšanas objekti 232397 un 232400 ir garnizona variants. Jāiziet no atbilstošās Lunarfall instances līdz Reenu un jāpārbauda šī varianta atlīdzība. |
 | 33807 Free Our Brothers and Sisters | 74507 (11 v., fāzēts), 79415 (1 v., fāzēts) → 74651 (1 v., fāzēts) | NPC 74544 × 6 (6 v., tikai fāzēti) | Jāpārbauda mērķu 74544 ieskaite un atlīdzība pie 74651 (1 v., fāzēts). |
 | 33816 Honor Has Its Rewards | 80456 (1 v., fāzēts) → 74272 (1 v., fāzēts), 76616 (0 v.), 80456 (1 v., fāzēts) | NPC 76411 × 1 (2 v., tikai fāzēti) | Jāpārbauda mērķu 76411 ieskaite un atlīdzība pie 74272 (1 v., fāzēts), 76616 (0 v.), 80456 (1 v., fāzēts). |
-| 34073 Burn Them Down | 77210 (1 v.) → 77210 (1 v.) | NPC 77539 × 1 (1 v.), NPC 77702 × 1 (1 v.), NPC 77703 × 1 (1 v.) | Jāpārbauda mērķu 77539, 77702, 77703 ieskaite un atlīdzība pie 77210 (1 v.). |
+| 34073 Burn Them Down | 77210 (1 v.) → 77210 (1 v.) | NPC 77539, 77702 un 77703, katram × 1 | **Atvērts.** Pēc īstās pieņemšanas un bumbas izsniegšanas katrs metiens un būra klikšķis atstāja mērķi pie 0/1. Jāatrod sākotnējā saite no bumbas trāpījuma līdz būra iznīcināšanai un ieskaitei. [Servera pārbaude](frostfire-burn-them-down-2026-12-11.md) |
 
 ## 3. grupa
 
