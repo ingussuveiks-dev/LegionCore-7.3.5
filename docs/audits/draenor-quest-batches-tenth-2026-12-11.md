@@ -86,6 +86,8 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 
 ## Šķēršļu izmeklēšana
 
+WoD pilno katalogu, arhīvu un abu frakciju video papildu pārbaude dokumentēta atsevišķi. [Prepare for Battle 168172 izmeklēšana](tanaan-prepare-for-battle-168172-2026-12-11.md)
+
 Abu *Prepare for Battle* variantu tests saņēma 30 × 112337 no 81357/81367 un atlīdzības paketi. 7.3.5 `SpellEffect.db2` rindā 238031 burvestības 159390 otrajam efektam ir 140 (Force Cast) ar mērķi 168172. Šim ID nav `Spell.db2` nosaukuma vai efekta un servera žurnālā ir divi tieši šīs trūkstošās burvestības paziņojumi. TDB 735.00 hotfix arhīvā atbilstoša ieraksta nav, 12.1 arhīvā sastaptais 168172 ir *BroadcastText* citas tēmas dialogam. WoD ceļvedis un komentāri apraksta ieročus un NPC virzīšanos, bet nenosauc šo efektu. Tāpēc nepieciešams vecāks WoD burvestības izvilkums vai īsts nodošanas pakešu ieraksts. [Kvestu ceļvedis](https://www.wowhead.com/guide/quests/guide-to-questing-in-tanaan-jungle) · [Alliance nodošanas apraksts](https://www.wowhead.com/quest%3D35019/prepare-for-battle)
 
 *Bled Dry* abām frakcijām sākotnēji atvēra būri ar 6477 bez ainas un ieskaites. Atjaunota faktiskās slēdzenes atvēršanas pāreja uz atbrīvošanas skriptu. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md)
