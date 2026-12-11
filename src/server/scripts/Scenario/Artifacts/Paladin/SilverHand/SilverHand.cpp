@@ -4,6 +4,7 @@
 
 #include "ScriptMgr.h"
 #include "ArtifactAcquisitionInventory.h"
+#include "ConditionMgr.h"
 #include "ScriptedCreature.h"
 #include "CreatureTextMgr.h"
 #include "EventObject.h"
@@ -17,12 +18,14 @@
 #include "SpellMgr.h"
 #include "SilverHandParty.h"
 #include "TemporarySummon.h"
+#include "Vehicle.h"
 #include "WaypointManager.h"
 #include "WaypointMovementGenerator.h"
 #include "silver_hand_first_fight.h"
 #include "silver_hand_first_path.h"
 #include "silver_hand_first_room.h"
 #include "silver_hand_procession.h"
+#include "silver_hand_return.h"
 
 
 namespace SilverHandCompanion
@@ -1937,6 +1940,172 @@ public:
     }
 };
 
+namespace SilverHandReturn
+{
+    constexpr uint32 QuestId = 42120;
+    constexpr uint32 CampBird = 106421;
+    constexpr uint32 RidingBird = 106833;
+    constexpr uint32 SummonRide = 211980;
+    constexpr uint32 ReturnToDalaran = 210360;
+    constexpr uint32 AcrossLake = 1;
+    constexpr uint32 BackToCamp = 2;
+
+    // Positions converted from the Legion camp and lake coordinates shown on the zone map.
+    Position const Camp{2108.33f, 2443.18f, 119.28f, 4.93f};
+    Position const Lake{2129.41f, 2355.52f, 139.28f};
+
+    bool CanReturn(Player* player)
+    {
+        if (!player || !player->IsInWorld() || player->IsPreDelete() || !player->CanContact() || !player->IsAlive() ||
+            player->IsBeingTeleported() || player->getClass() != CLASS_PALADIN || player->GetMapId() != 1539 ||
+            player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE || player->GetQuestRewardStatus(QuestId) ||
+            !player->GetQuestObjectiveData(QuestId, 106357) || !ArtifactAcquisitionInventory::Ready(player, 128823))
+            return false;
+
+        Scenario* scenario = sScenarioMgr->GetScenario(player->GetInstanceId());
+        return scenario && scenario->GetScenarioId() == 1092 && scenario->IsCompleted(false);
+    }
+
+    void UpdateCampBird(Player* player, ObjectGuid& guid)
+    {
+        if (!guid.IsEmpty() || !CanReturn(player) || !player->IsInDist(&Camp, 65.0f))
+            return;
+
+        Position position = Camp;
+        float height = player->GetMap()->GetHeight(player->GetPhases(), position.GetPositionX(), position.GetPositionY(),
+            position.GetPositionZ() + 4.0f, true, 12.0f);
+        if (height <= INVALID_HEIGHT || std::abs(height - Camp.GetPositionZ()) > 8.0f)
+        {
+            SpellTargetPosition const* exit = sSpellMgr->GetSpellTargetPosition(211867);
+            if (!exit || exit->target_mapId != 1539)
+                return;
+            position.Relocate(exit->target_X, exit->target_Y, exit->target_Z, Camp.GetOrientation());
+        }
+        else
+            position.m_positionZ = height;
+
+        if (TempSummon* bird = player->SummonCreature(CampBird, position, TEMPSUMMON_MANUAL_DESPAWN, 0, 0, player->GetGUID()))
+        {
+            player->BindQuestObject(QuestId, bird);
+            guid = bird->GetGUID();
+        }
+    }
+}
+
+class condition_silver_hand_board_hippogryph : public ConditionScript
+{
+public:
+    condition_silver_hand_board_hippogryph() : ConditionScript("condition_silver_hand_board_hippogryph") { }
+
+    bool OnConditionCheck(Condition*, ConditionSourceInfo& source) override
+    {
+        using namespace SilverHandReturn;
+        Player* player = source.mConditionTargets[0] ? source.mConditionTargets[0]->ToPlayer() : nullptr;
+        Creature* bird = source.mConditionTargets[1] ? source.mConditionTargets[1]->ToCreature() : nullptr;
+        TempSummon* summon = bird ? bird->ToTempSummon() : nullptr;
+        if (!CanReturn(player) || player->GetVehicle() || !summon || summon->GetEntry() != CampBird ||
+            summon->GetSummonerGUID() != player->GetGUID() || !summon->IsAlive() || summon->IsDespawn() ||
+            !player->InSamePhase(summon) || !player->IsWithinDistInMap(summon, INTERACTION_DISTANCE) ||
+            !player->IsWithinLOSInMap(summon) || !player->canSeeOrDetect(summon))
+            return false;
+
+        for (ObjectGuid const& guid : *player->GetSummonList(RidingBird))
+            if (Creature* ride = player->GetMap()->GetCreature(guid); ride && !ride->IsDespawn())
+                return false;
+        return true;
+    }
+};
+
+struct npc_silver_hand_hippogryph : public ScriptedAI
+{
+    explicit npc_silver_hand_hippogryph(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        using namespace SilverHandReturn;
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!CanReturn(player) || player->GetVehicle() || !me->GetVehicleKit() ||
+            me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonRide || !player->IsInDist(&Camp, 65.0f))
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+
+        _rider = player->GetGUID();
+        _origin = me->GetPosition();
+        player->BindQuestObject(QuestId, me);
+        if (SpellCastResult result = player->CastSpell(me, 52391, true); result != SPELL_CAST_OK)
+        {
+            TC_LOG_WARN("scripts", "Silver Hand hippogryph: boarding spell 52391 failed with result %u", uint32(result));
+            me->DespawnOrUnsummon(1);
+        }
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        using namespace SilverHandReturn;
+        if (seat != 0 || !passenger || passenger->GetGUID() != _rider)
+            return;
+        if (!apply)
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+        if (_departed || !CanReturn(passenger->ToPlayer()))
+            return;
+
+        _departed = true;
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+        me->GetMotionMaster()->MoveSmoothFlyPath(AcrossLake, Lake, 17.0f);
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        using namespace SilverHandReturn;
+        if (type != EFFECT_MOTION_TYPE)
+            return;
+        if (point == BackToCamp && me->IsInDist(&_origin, 2.0f))
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+        if (point != AcrossLake || !_departed || _arrivalAttempted || !me->IsInDist(&Lake, 2.0f))
+            return;
+
+        Unit* passenger = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(0) : nullptr;
+        if (!passenger || passenger->GetGUID() != _rider || passenger->GetVehicleBase() != me || !CanReturn(passenger->ToPlayer()))
+            return;
+
+        _arrivalAttempted = true;
+        if (SpellCastResult result = passenger->CastSpell(passenger, ReturnToDalaran, true); result != SPELL_CAST_OK)
+        {
+            TC_LOG_WARN("scripts", "Silver Hand hippogryph: Dalaran spell 210360 failed with result %u", uint32(result));
+            me->GetMotionMaster()->MoveSmoothFlyPath(BackToCamp, _origin, 17.0f);
+        }
+        else
+            me->DespawnOrUnsummon(500);
+    }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        if (!_departed)
+        {
+            if (_boardingTimeout <= diff)
+                me->DespawnOrUnsummon(1);
+            else
+                _boardingTimeout -= diff;
+        }
+    }
+
+private:
+    Position _origin;
+    ObjectGuid _rider;
+    uint32 _boardingTimeout = 5000;
+    bool _departed = false;
+    bool _arrivalAttempted = false;
+};
+
 namespace SilverHandPresentation
 {
     bool Complete(Player* player, SpellScene const* scene, std::string const& trigger)
@@ -2001,4 +2170,6 @@ void AddSC_SilverHand()
     new go_art_silverhand();
     new scene_silver_hand_pickup();
     new scene_silver_hand_collapse();
+    new condition_silver_hand_board_hippogryph();
+    RegisterCreatureAI(npc_silver_hand_hippogryph);
 };

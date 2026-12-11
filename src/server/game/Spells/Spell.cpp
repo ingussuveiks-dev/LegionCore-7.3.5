@@ -1038,6 +1038,24 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
         if (Player* player = m_caster->ToPlayer(); player && PirateAccuracy::CanSwitchCannons(*player, *m_targets.GetDstPos()))
             return; // A live handoff starts at the old boat's actual water position.
 
+    // The departure spell must summon at the clicked camp bird after implicit target normalization.
+    if (m_spellInfo->Id == 211980 && effIndex == EFFECT_0 && targetType.GetTarget() == TARGET_DEST_NEARBY_ENTRY &&
+        m_caster->GetMapId() == 1539)
+    {
+        Creature* actor = m_caster->GetMap()->GetCreature(m_originalTargetGUID);
+        TempSummon* bird = actor ? actor->ToTempSummon() : nullptr;
+        if (bird && bird->GetEntry() == 106421 && bird->GetSummonerGUID() == m_caster->GetGUID() &&
+            bird->IsAlive() && !bird->IsDespawn() && bird->HasQuestObjectScope() && !bird->IsQuestObjectExpired() &&
+            m_caster->InSamePhase(bird) && m_caster->IsWithinDistInMap(bird, INTERACTION_DISTANCE) && m_caster->IsWithinLOSInMap(bird))
+            m_targets.SetDst(*bird);
+        else
+        {
+            SendCastResult(SPELL_FAILED_BAD_IMPLICIT_TARGETS);
+            finish(false);
+        }
+        return;
+    }
+
     // Overheating is self-range, but effect 1 addresses the worker pushing
     // this core's cart. Resolve that actual actor before the nearby search.
     if (m_spellInfo->Id == 68380 && effIndex == EFFECT_1 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY &&

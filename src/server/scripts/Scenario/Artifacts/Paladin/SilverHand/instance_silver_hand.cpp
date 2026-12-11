@@ -14,6 +14,7 @@
 #include "MapManager.h"
 #include "silver_hand_first_fight.h"
 #include "silver_hand_first_path.h"
+#include "silver_hand_return.h"
 #include "../../Priest/slaghammer_handoff.h"
 
 
@@ -48,6 +49,7 @@ public:
         ObjectGuid _prisonMordoth;
         ObjectGuid _ritualTravard;
         ObjectGuid _ritualMordoth;
+        ObjectGuid _campHippogryph;
         GuidSet _ritualEnemies;
         uint32 _finaleRetryTimer = 0;
         uint8 _finaleAttempts = 0;
@@ -102,6 +104,7 @@ public:
                     continue;
 
                 RefreshParty(player, scenario->GetCurrentStep());
+                SilverHandReturn::UpdateCampBird(player, _campHippogryph);
                 break;
             }
         }
@@ -256,6 +259,9 @@ public:
 
         void OnPlayerLeave(Player* player) override
         {
+            if (Creature* bird = instance->GetCreature(_campHippogryph))
+                if (TempSummon* summon = bird->ToTempSummon(); summon && summon->GetSummonerGUID() == player->GetGUID())
+                    summon->UnSummon();
             if (_partyOwner != player->GetGUID())
                 return;
             bool hadCompanions = _partyRoster != Companions{};
@@ -331,6 +337,8 @@ public:
         void OnCreatureRemove(Creature* creature) override
         {
             InstanceScript::OnCreatureRemove(creature);
+            if (creature->GetGUID() == _campHippogryph)
+                _campHippogryph.Clear();
             _ritualEnemies.erase(creature->GetGUID());
             for (auto& actors : _companionActors)
                 for (ObjectGuid& guid : actors)
