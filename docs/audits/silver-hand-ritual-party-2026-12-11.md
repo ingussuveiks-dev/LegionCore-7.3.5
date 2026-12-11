@@ -38,6 +38,12 @@ At 10% ritual progress, the player's screenshot shows all three available defend
 
 The inspected 15:21:00–15:21:27 log window contained no warning or error. The crash directory was empty and DBErrors remained at 14,337 bytes. No additional runtime test was launched for this observation.
 
+### Ritual progress in the Darkwalk and crypt
+
+Two client screenshots show 39% in the Darkwalk, first with Mordoth alive and then after the player killed him. The read-only saved position in the same instance was about 67 yards from ritual Travard in straight-line distance and about 19 yards below him. A saved position cannot establish the exact live line of sight. After the player returned to the ritual room in the Tomb of Tyr, the client showed 42% and then 54% while the player stood still and Mordoth remained dead.
+
+Once the ritual starts, Travard can dispatch the existing event 51838 once per second while his AI is able to perform the ritual and an eligible player is within 100 yards and in his line of sight. Mordoth's death does not advance this counter. The observed recovery is consistent with the participant being out of Travard's line of sight in the lower passage. Legion gameplay accounts describe staying in the crypt until the ritual finishes. No gameplay or runtime changes were made for the 39% report. These frames confirm progress resumed during the same encounter. [Blizzplanet walkthrough](https://warcraft.blizzplanet.com/the-silver-hand/) · [Blizzard Watch walkthrough](https://blizzardwatch.com/2016/06/13/lightsworn-silver-hand-artifact-questline/)
+
 ## Release
 
 The combined Release link used the new Group, GroupHandler, SpellEffects and instance objects. The worldserver, link map and two canonical build archives matched the staged hashes after offline promotion. The worldserver SHA-256 is `8C159471707B0925997F3B15CA187F55B98CC9ACA65B9AA9FC315D500DDE3DE1`. Fourteen superseded or duplicate build files totaling 2,141,952,241 bytes were removed. The rollback, deleted-file manifest and final link evidence remain in `.codex/silver-hand-ritual-party-2026-12-11/`. The prior crash directory was empty and DBErrors remained at 14,337 bytes. No validation server was launched for the active client repair.
