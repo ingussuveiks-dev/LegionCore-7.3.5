@@ -1,0 +1,7 @@
+# The Lord of the Gordunni priekšnoteikumi
+
+Morketh Bladehowl piedāvāja 34870 pēc *Punching Through* 34855 un *Prized Repossessions* 34858, kamēr *Supply Recovery* 34860 vēl bija nepabeigts. Visi trīs kvesta atzari darba datos norāda uz 34870, un WoD Horde maršruts dokumentē visus trīs kā priekšnoteikumus. Migrācija `2026_12_11_20_gordunni_supply_recovery_gate.sql` pievieno 34860 esošajai pieņemšanas nosacījumu grupai. [WoD Horde Talador maršruts](https://www.wow-pro.com/horde-talador-guide-source/)
+
+Sākotnējā zonde reproducēja priekšlaicīgo pieņemšanu. Ar novērsto kļūdu pieņemšana izdevās pēc visu trīs priekšnoteikumu izpildes pie Morketh 80339. Pārbaudīta Witch Lord Morkurk 80335 nāves ieskaite, priekšmeta 112308 paņemšana no viņa līķa un viena atlīdzība pie fāzētā Morketh 80342. Pirmajā zondē priekšmeta pārbaude vēlreiz pieprasīja, lai tas pats jau sakautais Morkurk ir dzīvs. Pēc zondes pielāgošanas oriģinālā līķa laupījums darbojās ar esošo laupījuma ierakstu. Izspēle klientā vēl jāapstiprina.
+
+Kanoniskie bnetserver un worldserver startēja un korekti beidza darbu ar kodu 0 bez jaunas kļūdu diagnostikas. Darba MySQL reģistrēja migrāciju kā `RELEASED` ar SHA-1 `DD317268202BD73545F7F5C420D6EC6B11419489`. Nolasīti 34855, 34858 un 34860 vienā pieņemšanas nosacījumu grupā. Sākumstāvokļa un labotā maršruta zondes saglabātas mapēs `gordunni-baseline` un `morkurk-loot-baseline` zem `.codex/draenor-remaining26-2026-12-11/`.
