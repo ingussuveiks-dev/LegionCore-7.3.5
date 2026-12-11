@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa 20 kvestu turpinājums
 
-No 20 kvestiem 12 pārbaudīti līdz atlīdzībai un attiecīgajām servera sižeta pārejām. Astoņi paliek atvērti. Trijos no tiem atlīdzība pārbaudīta, bet vēl trūkst sākotnējās burvestības vai sižeta pārejas pierādījuma.
+No 20 kvestiem 12 pārbaudīti līdz atlīdzībai un attiecīgajām servera sižeta pārejām. Tajā kārtā astoņi palika atvērti. Nākamajā kārtā abi *Born to Shred* pārbaudīti līdz atlīdzībai, un seši kvesti vēl ir atvērti. [Astoņu kvestu turpinājums](draenor-open-eight-2026-12-11.md)
 
 ## Pabeigtās servera pārbaudes
 
