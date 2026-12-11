@@ -1464,8 +1464,13 @@ SmartScript* SmartGameObjectAI::GetScript()
 }
 
 // Called when a player opens a gossip dialog with the gameobject.
-bool SmartGameObjectAI::GossipHello(Player* player, bool /*isUse*/)
+bool SmartGameObjectAI::GossipHello(Player* player, bool isUse)
 {
+    // The Final Shadow chair starts its conversation on Use, together with the seating spell.
+    // ReportUse for the same click must not run the chair's gossip event a second time.
+    if (!isUse && go->GetEntry() == 246670 && go->GetDBTableGUIDLow() == 110658 && go->GetMapId() == 1220)
+        return false;
+
     TC_LOG_DEBUG("scripts.ai", "SmartGameObjectAI::GossipHello");
     GetScript()->ProcessEventsFor(SMART_EVENT_GOSSIP_HELLO, player, 0, 0, false, nullptr, go);
     return false;
