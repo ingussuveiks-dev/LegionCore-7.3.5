@@ -38,6 +38,8 @@ Darba datos ir Gazlowe 77191, Thaelin 77192, Khadgar 77195 un Iron Star 86671 ve
 
 ## Your Second Blacksmithing Work Order 35172
 
+Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
+
 Darba `Garrison.cpp` izsekojams kalves 17. tipa pirmā pasūtījuma nosacījums. Tas pieprasa Alliance 35168 vai Horde 37569 un pamācībā izvēlas attiecīgi 113 vai 123. Kad pirmais kvests ir atalgots, pasūtījumu apstrādā darba vietas parastie 103 un 123 ar burvestībām 171959 un 173066. Šajā ceļā neizmanto 35172 vai tā `QuestV2` līdzinieku 37587. `CompleteShipments` pabeigto pasūtījumu savāc un izsniedz materiālus. Šiem diviem pasūtījumiem `OnCompleteSpellID` ir 0, un savākšana neizsauc tipu 182 konteinera 49 vai 58 kritērijam. 35172 darba veidnei nav `SourceSpell` vai sākuma NPC saites. Vēsturiskajos ierakstos apstiprināti Yulia Samras 77792 un Kinja 79817 kā nodošanas aktieri. Vajadzīgs otrā piedāvājuma sākotnējais avots un abu frakciju ieskaite ar faktisko savākšanas darbību. [WoD NPC avots](https://github.com/TrinityCore/TrinityCore/issues/15294) · [Otrā pasūtījuma apraksts](https://legacyofwarcraft.com/db/tww/quest/35172.html)
 
 ## The Final Step 34890

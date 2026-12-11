@@ -113,7 +113,7 @@ uint32 getProgressShipment(uint32 questID)
         case 37575: return 136;
         //GARR_BTYPE_FORGE
         case 35168: return 113;
-        case 37569: return 123;
+        case 37569: return 124;
         //GARR_BTYPE_TANNERY
         case 36642: return 119;
         case 37574: return 134;
@@ -3232,6 +3232,10 @@ void Garrison::CreateShipment(ObjectGuid const& guid, uint32 count)
 
 void Garrison::CreateGarrisonShipment(uint32 shipmentID)
 {
+    // Both Forge tutorials cast 171885, whose effect names the Alliance order.
+    if (shipmentID == 113 && GetFaction() == GARRISON_FACTION_INDEX_HORDE)
+        shipmentID = 124;
+
     uint64 dbID = PlaceShipment(shipmentID, GameTime::GetGameTime());
 
     WorldPackets::Garrison::CreateShipmentResponse shipmentResponse;

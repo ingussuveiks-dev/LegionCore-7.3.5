@@ -1,0 +1,287 @@
+#define GARRISON_RESOURCE_QUEST_NATIVE_SUPPORT_ONLY
+#include "NativeGarrisonResourceQuest.cpp"
+#include "AchievementMgr.h"
+#include "GarrisonMgr.h"
+#include "GarrisonPackets.h"
+#include "MapManager.h"
+
+namespace
+{
+constexpr uint32 SecondOrder = 35172;
+constexpr uint32 HordeSecondOrder = 37587;
+constexpr uint32 WorkOrderStarted = 81669;
+constexpr uint32 TutorialDelivery = 112971;
+constexpr uint32 TruesteelIngot = 108257;
+
+struct ForgeRoute
+{
+    uint32 MapId, Site, Tier, PlotId, Quest, Giver, Worker, Chest, Tutorial, Normal;
+    uint8 Race;
+};
+
+constexpr ForgeRoute AllianceForge{1159, SITE_ID_GARRISON_ALLIANCE, 3, 18, 35168, 77359, 77792, 236640, 113, 103, RACE_HUMAN};
+constexpr ForgeRoute HordeForge{1330, SITE_ID_GARRISON_HORDE, 2, 18, 37569, 79867, 79817, 237123, 124, 123, RACE_ORC};
+
+class ForgeGarrison : public Garrison
+{
+public:
+    explicit ForgeGarrison(Player& owner) : Garrison(&owner) { }
+
+    Plot& LoadForge(ForgeRoute const& route)
+    {
+        _siteLevel[GARRISON_TYPE_GARRISON] = sGarrisonMgr.GetGarrSiteLevelEntry(route.Site, route.Tier);
+        InitializePlots(GARRISON_TYPE_GARRISON);
+        auto* plot = GetPlot(route.PlotId);
+        Require(plot && GetGarrisonMapID() == int32(route.MapId), "The selected native Forge plot did not load");
+        WorldPackets::Garrison::GarrisonBuildingInfo building;
+        building.GarrPlotInstanceID = route.PlotId;
+        building.GarrBuildingID = 60;
+        building.Active = true;
+        plot->SetBuildingInfo(building, _owner);
+        return *plot;
+    }
+
+    ShipmentSet& Orders() { return _shipments[GARR_BTYPE_FORGE]; }
+
+    ShipmentSet& PrepareCompletedOrders(uint32 shipmentId, uint32 containerId)
+    {
+        auto const* shipment = sCharShipmentStore.LookupEntry(shipmentId);
+        auto const* container = sCharShipmentContainerStore.LookupEntry(containerId);
+        Require(shipment && container && shipment->ContainerID == containerId, "The shared shipment template changed");
+        auto& queue = _shipments[container->GarrBuildingType];
+        for (uint32 sequence : {1u, 2u})
+        {
+            WorldPackets::Garrison::Shipment order;
+            order.ShipmentID = 800000000 + shipmentId * 10 + sequence;
+            order.ShipmentRecID = shipmentId;
+            order.end = GameTime::GetGameTime();
+            queue.push_back(order);
+        }
+        return queue;
+    }
+};
+
+void LoadForgeData()
+{
+    auto schema = CharacterDatabase.Query("SELECT DATABASE()");
+    Require(schema && schema->Fetch()[0].GetString() == "fixture_char", "Use a private character schema for the Forge test");
+    CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35168,37569,35172,37587)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(35168,37569,35172,37587)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE achievement_criteria_data AS SELECT * FROM legion_world.achievement_criteria_data WHERE 0");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE mission_quest_link AS SELECT * FROM legion_world.mission_quest_link WHERE QuestID IN(35168,37569,35172)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_building_creature AS SELECT * FROM legion_world.garrison_building_creature WHERE BuildID=60 AND id IN(77359,77792,79867,79817)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_building_gameobject AS SELECT * FROM legion_world.garrison_building_gameobject WHERE BuildID=60 AND id IN(236640,237123)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_shipment AS SELECT * FROM legion_world.garrison_shipment WHERE ContainerID IN(49,58)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    std::string questQuery =
+#include "NativeGarrisonSmoke.inc"
+        ;
+    questQuery.replace(questQuery.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35168,37569,35172)");
+    LoadBarrensQuests(questQuery.c_str(), 3);
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sAchievementMgr->LoadCriteriaList();
+    sAchievementMgr->LoadAchievementReferenceList();
+    sAchievementMgr->LoadAchievementCriteriaData();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 400000);
+    sGarrisonMgr.Initialize();
+    std::unordered_map<uint32, std::vector<uint32>> maps{{AllianceForge.MapId, {}}, {HordeForge.MapId, {}}};
+    auto* vmap = static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
+    vmap->InitializeThreadUnsafe(maps);
+    vmap->GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+}
+
+void Order(LootPlayer& player, Creature const& worker)
+{
+    Move(player, worker.GetPosition());
+    WorldPackets::Garrison::CreateShipment packet{WorldPacket(CMSG_CREATE_SHIPMENT)};
+    packet.NpcGUID = worker.GetGUID();
+    packet.Count = 1;
+    player.GetSession()->HandleCreateShipment(packet);
+    Advance(player, 1500);
+}
+
+void Collect(LootPlayer& player, GameObject& chest)
+{
+    Move(player, chest.GetPosition());
+    WorldPackets::GameObject::GameObjReportUse packet{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
+    packet.Guid = chest.GetGUID();
+    player.GetSession()->HandleGameobjectReportUse(packet);
+    Advance(player, 1500);
+}
+
+void CheckSharedShipmentLoot(LootPlayer& player, ForgeGarrison& estate)
+{
+    struct LootRoute
+    {
+        uint32 Chest, Container, Shipment;
+        std::array<uint32, 2> Items;
+    };
+    constexpr LootRoute routes[]{
+        {235886, 56, 110, {109119, 109118}},
+        {235885, 55, 109, {109125, 109124}},
+        {239067, 77, 175, {113681, 0}},
+        {233832, 36, 71, {0, 0}},
+        {237027, 66, 138, {0, 0}}
+    };
+    sWorld->setRate(RATE_DROP_CURRENCY_AMOUNT, 1.f);
+    Map* map = player.GetMap();
+    for (LootRoute const& route : routes)
+    {
+        auto* chest = new GameObject;
+        Require(chest->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), route.Chest, map,
+            1, player.GetPosition(), G3D::Quat(), 255, GO_STATE_READY) && map->AddToMap(chest), "The shared shipment chest did not publish");
+        auto& queue = estate.PrepareCompletedOrders(route.Shipment, route.Container);
+        estate.Update(120000);
+        uint32 const resources = player.GetCurrency(CURRENCY_TYPE_GARRISON_RESOURCES);
+        uint32 const firstItem = route.Items[0] ? player.GetItemCount(route.Items[0]) : 0;
+        uint32 const secondItem = route.Items[1] ? player.GetItemCount(route.Items[1]) : 0;
+        Collect(player, *chest);
+        Collect(player, *chest);
+        Require(queue.empty(), "Collecting the shared chest did not clear its finished orders");
+        if (route.Items[0])
+        {
+            Require(player.GetItemCount(route.Items[0]) == firstItem + 2, "The shared chest did not pay both orders");
+            if (route.Items[1])
+                Require(player.GetItemCount(route.Items[1]) == secondItem + 2, "The paired shipment material was missing");
+        }
+        else
+            Require(player.GetCurrency(CURRENCY_TYPE_GARRISON_RESOURCES) == resources + 60,
+                "Two finished resource orders did not give exactly sixty resources");
+        map->RemoveFromMap(chest, true);
+    }
+    std::cout << "PASS shared shipment item pairs, seals and resource payouts through native chest collection\n";
+}
+
+void CheckForge(ForgeRoute const& route)
+{
+    uint32 const playerId = 2821000 + route.Race;
+    MapInstanced parent(route.MapId, 0);
+    GarrisonMap home(route.MapId, 0, playerId, &parent, ObjectGuid::Create<HighGuid::Player>(playerId));
+    Position const arrival = route.Race == RACE_ORC ? Position{5642.63f, 4507.24f, 119.89f} : Position{1820.90f, 232.568f, 72.9462f};
+    LootPlayer player(KeepSession(home, "Blacksmithing Forge owner"), home, playerId, arrival);
+    PrepareVisitor(player, route.Race);
+    player.SetLevel(91);
+    player.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(player.getLevel()));
+    player.GetAchievementMgr()->CheckAllAchievementCriteria(&player);
+    ForgeGarrison estate(player);
+    player.*Access(ResourceGarrisonTag{}) = &estate;
+    struct Detach
+    {
+        LootPlayer& Player;
+        ~Detach()
+        {
+            for (uint32 item : {109119u, 109118u, 109125u, 109124u, 113681u, TutorialDelivery, TruesteelIngot})
+                Player.DestroyItemCount(item, Player.GetItemCount(item), true);
+            Player.*Access(ResourceGarrisonTag{}) = nullptr;
+            Player.GetSession()->SetPlayer(nullptr);
+        }
+    } detach{player};
+
+    Plot& plot = estate.LoadForge(route);
+    auto* building = plot.CreateGameObject(&home, estate.GetFaction(), &estate);
+    Require(building && home.AddToMap(building), "The native Forge failed to publish");
+
+    Creature* giver = nullptr;
+    Creature* worker = nullptr;
+    GameObject* chest = nullptr;
+    for (auto const& guid : plot.BuildingInfo.Spawns)
+    {
+        if (guid.IsCreature() && guid.GetEntry() == route.Giver)
+            giver = home.GetCreature(guid);
+        if (guid.IsCreature() && guid.GetEntry() == route.Worker)
+            worker = home.GetCreature(guid);
+        if (guid.IsGameObject() && guid.GetEntry() == route.Chest)
+            chest = home.GetGameObject(guid);
+    }
+    Require(giver && worker && chest, "The Forge did not publish its original questgiver, worker and shipment chest");
+    Move(player, giver->GetPosition());
+    Accept(player, *giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The first blacksmithing work order could not be accepted");
+    player.AddItem(109119, 20);
+    player.AddItem(109118, 20);
+    Order(player, *worker);
+    Require(estate.Orders().size() == 1, "The worker did not queue a single order");
+
+    if (std::getenv("LEGION_FORGE_HORDE_COUNTERFACTUAL") && route.Race == RACE_ORC)
+    {
+        Require(estate.Orders().front().ShipmentRecID == route.Normal && !player.GetQuestObjectiveData(route.Quest, WorkOrderStarted),
+            "The old Horde path did not reproduce the normal order and missing tutorial credit");
+        std::cout << "EXPECTED COUNTERFACTUAL Kinja queued 123 and omitted first-order credit\n";
+        return;
+    }
+
+    Require(estate.Orders().front().ShipmentRecID == route.Tutorial && !estate.Orders().front().ShipmentDuration &&
+        player.GetQuestObjectiveData(route.Quest, WorkOrderStarted) == 1, "The faction-specific instant tutorial order or start credit was missing");
+    Require(!player.HasItemCount(TutorialDelivery), "The tutorial delivery appeared before collection");
+    estate.Update(120000);
+    Require(estate.Orders().front().finished, "The tutorial order did not mature");
+    Collect(player, *chest);
+    if (std::getenv("LEGION_FORGE_COLLECTION_COUNTERFACTUAL"))
+    {
+        Require(estate.Orders().empty() && !player.HasItemCount(TutorialDelivery) && player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
+            "The old zero-count shipment loot did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL the finished Forge order disappeared without its delivery item\n";
+        return;
+    }
+    Require(estate.Orders().empty() && player.GetItemCount(TutorialDelivery) == 1 && player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE,
+        "The native shipment chest did not complete the first quest");
+    Collect(player, *chest);
+    Require(player.GetItemCount(TutorialDelivery) == 1, "The empty shipment chest reissued the tutorial delivery");
+    Move(player, worker->GetPosition());
+    Reward(player, *worker, route.Quest);
+    Require(player.GetQuestRewardStatus(route.Quest) && player.GetItemCount(TruesteelIngot) == 5 && !player.HasItemCount(TutorialDelivery),
+        "The worker did not exchange the tutorial delivery for five ingots");
+    Reward(player, *worker, route.Quest);
+    Require(player.GetItemCount(TruesteelIngot) == 5, "The first order issued its quest reward twice");
+    for (auto quest : {SecondOrder, HordeSecondOrder})
+    {
+        Require(!worker->hasQuest(quest) && !giver->hasQuest(quest), "The Forge published a beta quest offer");
+        if (sQuestDataStore->GetQuestTemplate(quest))
+        {
+            Accept(player, *worker, quest);
+            Require(!player.IsActiveQuest(quest), "The worker accepted a beta quest without a starter");
+        }
+    }
+    Order(player, *worker);
+    Require(estate.Orders().size() == 1 && estate.Orders().front().ShipmentRecID == route.Normal &&
+        estate.Orders().front().ShipmentDuration == 14400, "Rewarding the tutorial did not return the Forge to its standard shipment");
+    estate.Update(120000);
+    Collect(player, *chest);
+    Require(estate.Orders().size() == 1 && player.GetItemCount(TruesteelIngot) == 5, "An unfinished order was collected");
+    // Let the server's normal update find a four-hour order whose end time has passed.
+    estate.Orders().front().end = GameTime::GetGameTime();
+    estate.Update(120000);
+    Collect(player, *chest);
+    Collect(player, *chest);
+    Require(estate.Orders().empty() && player.GetItemCount(TruesteelIngot) == 6 && !player.IsActiveQuest(SecondOrder),
+        "The finished ordinary order did not grant one ingot without starting the beta quest");
+    std::cout << "PASS first Forge order, original NPC reward and subsequent ordinary order for quest " << route.Quest << '\n';
+    if (route.Race == RACE_ORC)
+        CheckSharedShipmentLoot(player, estate);
+}
+
+void CheckBlacksmithing()
+{
+    LoadForgeData();
+    CheckForge(AllianceForge);
+    CheckForge(HordeForge);
+}
+}
+
+int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckBlacksmithing, false); }
