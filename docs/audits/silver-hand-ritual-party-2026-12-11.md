@@ -32,6 +32,12 @@ The player reported starting The Maw of the Beast with all three companions. At 
 
 The local encounter schedules the loss after a hit leaves the boss below half health. The boss kills the two prison companions, and the roster removes them on its next refresh. The screenshot and log confirm the three prison companions were published and that Travard remained after the scripted deaths. They do not measure original retail timing, verify individual attacks or heals, or show completion of the encounter. Passive inspection found no crash report or warning/error in the roster-change window. No gameplay changes were needed for this observed sequence.
 
+## Stage 10 client observation
+
+At 10% ritual progress, the player's screenshot shows all three available defenders in the client party and healing frames: Shieldbearer Anak in the tank slot, Lyanae and Kelissa Stilwell. Travard's departure from the party and his ritual command appear in chat. At 15:21:08 on 2026-12-11, the server published zero companions at scenario step index 9. It published three at 15:21:09. The client confirms that the ritual roster arrived after the phase change with individual health displayed and Anak selectable. The combat text shows healing on Kelissa. This frame does not establish whether the heal was cast by clicking her frame, whether all three attack, or whether the ritual and artifact pickup finish. Helda's placement remains open below.
+
+The inspected 15:21:00–15:21:27 log window contained no warning or error. The crash directory was empty and DBErrors remained at 14,337 bytes. No additional runtime test was launched for this observation.
+
 ## Release
 
 The combined Release link used the new Group, GroupHandler, SpellEffects and instance objects. The worldserver, link map and two canonical build archives matched the staged hashes after offline promotion. The worldserver SHA-256 is `8C159471707B0925997F3B15CA187F55B98CC9ACA65B9AA9FC315D500DDE3DE1`. Fourteen superseded or duplicate build files totaling 2,141,952,241 bytes were removed. The rollback, deleted-file manifest and final link evidence remain in `.codex/silver-hand-ritual-party-2026-12-11/`. The prior crash directory was empty and DBErrors remained at 14,337 bytes. No validation server was launched for the active client repair.
