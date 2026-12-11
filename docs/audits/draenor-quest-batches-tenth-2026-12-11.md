@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **32 kvesti pa 44 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **15** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **34 kvesti pa 46 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **13** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -63,7 +63,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 34437 | The Prodigal Frostwolf | 79917 → 78996 | — | **Līdz atlīdzībai.** Alliance, Horde. Ga’nar un Drek’Thar pie Blackrock Quarry pārbaudīti pēc 34925 ar abu frakciju vēsturi. |
 | 34439 | The Battle of the Forge | 78430 → 78996 | NPC 80786 ×15, NPC 80775 ×3 | **Līdz atlīdzībai.** Alliance, Horde. Cordana fāzē 3268, 15 Blackrock Orcs un 3 Ogron Warcrushers, atlīdzība pie Drek’Thar abām frakcijām. |
 | 34442 | Ga'nar of the Frostwolf | 78996 → 79917 | — | **Līdz atlīdzībai.** Horde. |
-| 34446 | The Home Stretch | 80521 → 78563 | NPC 81024 ×1 | **Atvērts.** Khadgar 81024 ierašanās ieskaite pie dokiem. Vēl jāpārbauda Alliance pāreja un nodošana pēc 34445 no pareizās fāzes. |
+| 34446 | The Home Stretch | 80521 → 78563 | NPC 81024 ×1 | **Līdz atlīdzībai.** Horde. Pēc 34445 īstā 167421 aura pie dokiem iedeva 81024. Pēc vienas atlīdzības 167212 publicēja ainu 817, un 167220 aizveda uz karti 1116. |
 | 34478 | A Potential Ally | 78560 → 79537 | NPC 79537 ×1 | **Atvērts.** Frostflurry Focus 159993. Jāapstiprina īstais Exarch Maladaar 79537 atbrīvošanas mērķis un fāze, kurā iespējams nodot. |
 | 34737 | Masters of Shadow | 79661 → 79675 | NPC 79583 ×1, NPC 79585 ×1, NPC 79593 ×1 | **Līdz atlīdzībai.** Horde. |
 | 34739 | The Shadowmoon Clan | 78553 → 79315 | NPC 79589 ×10 | **Līdz atlīdzībai.** Horde. |
@@ -80,7 +80,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 35240 | Bled Dry | 81762 → 78559 | NPC 82871 ×1, NPC 85142 ×1 | **Līdz atlīdzībai.** Alliance. Abu būru atvēršana ar 6477, ieskaites 82871 un 85142, ainas 625 un 624, atlīdzība pie Khadgar. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md) |
 | 35241 | Vengeance for the Fallen | 81761 → 78553 | NPC 78507 ×6 | **Līdz atlīdzībai.** Horde. Seši Bleeding Hollow orki un nodošana Thrall asins bedres fāzē 3264. |
 | 35242 | Vengeance for the Fallen | 81763 → 78554 | NPC 78507 ×6 | **Līdz atlīdzībai.** Alliance. Seši Bleeding Hollow orki un nodošana Maraad asins bedres fāzē 3264. |
-| 35884 | The Home Stretch | 80521 → 78563 | NPC 81024 ×1 | **Atvērts.** Pēc 34445 jāsasaista reāla ierašanās pie 81024, Horde 167212 un saņēmējs 78563. Klienta fināla aina vēl atvērta. |
+| 35884 | The Home Stretch | 80521 → 78563 | NPC 81024 ×1 | **Līdz atlīdzībai.** Alliance. Pārbaudīta faktiskā ierašanās un nodošana pie Khadgar. 167213 publicēja ainu 818, un 167221 aizveda uz karti 1116. |
 | 35933 | Azeroth's Last Stand | 78558 → — | priekšmets 113579 ×1 | **Līdz atlīdzībai.** Alliance, Horde. Sākotnējais kvests pēc 34398. Iron Horde Missive 113579 no īsta sākuma radījuma un atlīdzība pie Khadgar. |
 | 36881 | The Dark Portal | 78423 → 78558 | NPC 78419 ×1 | **Atvērts.** Piedāvātājs 78423 un saņēmējs 78558. Jāpierāda, kad darbojas šis atsevišķais sākuma variants un kas izpilda 167771/78419. |
 
