@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **34 kvesti pa 46 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **13** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **36 kvesti pa 48 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **11** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -52,7 +52,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 34398 | The Dark Portal | O206109, O206111, O206116, O206294, O207320, O207323 → 78558 | NPC 78419 ×1 | **Atvērts.** Seši sākuma dēļi un Adventure Journal ieraksti 107/108. Jāpārbauda īstais ceļš no sākuma līdz 167771/78419 un Khadgar 78558 fāzei 3263 kartē 1265. |
 | 34420 | The Cost of War | 78558 → 78559 | — | **Līdz atlīdzībai.** Alliance, Horde. Īsts ainas 621/806 apstiprinājums vai izlaišana un atlīdzība. Atsevišķi pārbaudīta atkārtota pieslēgšanās. [Aina](tanaan-cost-of-war-scene-2026-12-11.md) · [Atkārtota pieslēgšanās](tanaan-cost-of-war-reentry-2026-12-11.md) |
 | 34421 | Bled Dry | 78573 → 78559 | NPC 78529 ×1, NPC 85141 ×1 | **Līdz atlīdzībai.** Horde. Abu būru atvēršana ar 6477, ieskaites 85141 un 78529, ainas 625 un 624, atlīdzība pie Khadgar. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md) |
-| 34427 | A Potential Ally | 78560 → 78996 | NPC 78996 ×1 | **Atvērts.** Frostflurry Focus 159993 ir sākotnējā ieskaite. Jāizseko precīzs lietošanas mērķis pie ugunskura līdz Drek'Thar 78996 fāzei un atlīdzībai. |
+| 34427 | A Potential Ally | 78560 → 78996 | NPC 78996 ×1 | **Līdz atlīdzībai.** Horde. Īsts Frostflurry Focus lietojums uguns aplī, ainas 648 izlaišana, 159993 un atlīdzība pie Drek'Thar. [Frostflurry audits](tanaan-potential-ally-frostflurry-2026-12-11.md) |
 | 34431 | Masters of Shadow | 79661 → 79537 | NPC 79583 ×1, NPC 79585 ×1, NPC 79593 ×1 | **Līdz atlīdzībai.** Alliance. |
 
 ## 4. grupa
@@ -64,7 +64,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 34439 | The Battle of the Forge | 78430 → 78996 | NPC 80786 ×15, NPC 80775 ×3 | **Līdz atlīdzībai.** Alliance, Horde. Cordana fāzē 3268, 15 Blackrock Orcs un 3 Ogron Warcrushers, atlīdzība pie Drek’Thar abām frakcijām. |
 | 34442 | Ga'nar of the Frostwolf | 78996 → 79917 | — | **Līdz atlīdzībai.** Horde. |
 | 34446 | The Home Stretch | 80521 → 78563 | NPC 81024 ×1 | **Līdz atlīdzībai.** Horde. Pēc 34445 īstā 167421 aura pie dokiem iedeva 81024. Pēc vienas atlīdzības 167212 publicēja ainu 817, un 167220 aizveda uz karti 1116. |
-| 34478 | A Potential Ally | 78560 → 79537 | NPC 79537 ×1 | **Atvērts.** Frostflurry Focus 159993. Jāapstiprina īstais Exarch Maladaar 79537 atbrīvošanas mērķis un fāze, kurā iespējams nodot. |
+| 34478 | A Potential Ally | 78560 → 79537 | NPC 79537 ×1 | **Līdz atlīdzībai.** Alliance. Īsts Frostflurry Focus lietojums uguns aplī, ainas 648 pabeigšana, 159993 un atlīdzība pie Maladaar. [Frostflurry audits](tanaan-potential-ally-frostflurry-2026-12-11.md) |
 | 34737 | Masters of Shadow | 79661 → 79675 | NPC 79583 ×1, NPC 79585 ×1, NPC 79593 ×1 | **Līdz atlīdzībai.** Horde. |
 | 34739 | The Shadowmoon Clan | 78553 → 79315 | NPC 79589 ×10 | **Līdz atlīdzībai.** Horde. |
 | 34925 | Polishing the Iron Throne | 79917 → 79917 | priekšmets 112243 ×1 | **Līdz atlīdzībai.** Alliance, Horde. Pēc Yrel 34434 vai 34740 Gotrigg 80574 ir fāzē 3351. Abas frakcijas ieguva atslēgu 112243 un nodeva to Ga’nar. |

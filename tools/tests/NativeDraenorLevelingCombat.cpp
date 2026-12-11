@@ -46,6 +46,7 @@ constexpr uint32 SteamwheedlePreservation = 1711;
 constexpr uint32 CrippledCaravan = 33786, Fiona = 76204;
 constexpr uint32 GunpowderPlot = 34987;
 constexpr uint32 HordeHomeStretch = 34446, AllianceHomeStretch = 35884, KhadgarWatch = 167421;
+constexpr uint32 HordePotentialAlly = 34427, AlliancePotentialAlly = 34478;
 constexpr ObjectGuid::LowType PowderKeg = 105947, MakeshiftPlunger = 105949;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
@@ -421,6 +422,14 @@ std::vector<Route> const HomeStretchRoutes =
         0, false, 0, TanaanIntro},
 };
 
+std::vector<Route> const PotentialAllyRoutes =
+{
+    {HordePotentialAlly, RACE_ORC, 90, 258695, 258738, {34425}, {78996}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423}, 0, false, 0, TanaanIntro},
+    {AlliancePotentialAlly, RACE_HUMAN, 90, 258695, 258737, {34425}, {79537}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423}, 0, false, 0, TanaanIntro},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -467,6 +476,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     }
     bool const costOfWar = quests.count(CostOfWar);
     bool const homeStretch = quests.count(HordeHomeStretch) || quests.count(AllianceHomeStretch);
+    bool const potentialAlly = quests.count(HordePotentialAlly) || quests.count(AlliancePotentialAlly);
     if (quests.count(CrippledCaravan))
         smartActors.insert(Fiona);
     if (costOfWar)
@@ -494,6 +504,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(" + questIds + "))" +
         " OR (SourceTypeOrReferenceId=1 AND SourceEntry IN(" + objectiveIds + "))" +
         (costOfWar ? " OR (SourceTypeOrReferenceId=17 AND SourceEntry=158985)" : "") +
+        (potentialAlly ? " OR (SourceTypeOrReferenceId=17 AND SourceEntry=159942)" : "") +
         (ketya ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6662 AND SourceEntry=32)" : "") +
         (bombs ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6722 AND SourceEntry=36)" : "") +
         (phased ? std::string(" OR (SourceTypeOrReferenceId=23 AND SourceGroup IN(") + phaseZones + "))" : "") +
@@ -522,10 +533,17 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(740,817,818)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id=167421");
     }
+    if (potentialAlly)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN(159904,159942)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue=648");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue=648");
+    }
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
         "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL",
         "LEGION_DRAENOR_SHIPMENTS_SQL", "LEGION_DRAENOR_SPORE_TURRETS_SQL", "LEGION_DRAENOR_LEAFLING_SQL",
-        "LEGION_DRAENOR_TROPHIES_SQL", "LEGION_DRAENOR_COST_OF_WAR_SQL", "LEGION_DRAENOR_COST_OF_WAR_REENTRY_SQL"})
+        "LEGION_DRAENOR_TROPHIES_SQL", "LEGION_DRAENOR_COST_OF_WAR_SQL", "LEGION_DRAENOR_COST_OF_WAR_REENTRY_SQL",
+        "LEGION_DRAENOR_POTENTIAL_ALLY_SQL"})
         if (char const* migration = std::getenv(setting))
         {
             std::ifstream sql(migration);
@@ -587,9 +605,9 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             sQuestDataStore->LoadCreatureQuestRelations();
         sQuestDataStore->LoadCreatureInvolvedRelations();
     }
-    if (gazloweTelescope || costOfWar || bledDry || homeStretch)
+    if (gazloweTelescope || costOfWar || bledDry || homeStretch || potentialAlly)
         sSpellMgr->LoadSpellScene();
-    if (costOfWar || homeStretch)
+    if (costOfWar || homeStretch || potentialAlly)
         sSpellMgr->LoadSpellAreas();
     if (homeStretch)
         sScriptDataStore->LoadSpellScriptNames();
@@ -1506,6 +1524,17 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     }
     bool const bledDry = route.Quest == HordeBledDry || route.Quest == AllianceBledDry;
     bool const homeStretch = route.Quest == HordeHomeStretch || route.Quest == AllianceHomeStretch;
+    bool const potentialAlly = route.Quest == HordePotentialAlly || route.Quest == AlliancePotentialAlly;
+    struct RemoveTestFocus
+    {
+        DungeonPlayer& Player;
+        bool Issued;
+        ~RemoveTestFocus()
+        {
+            if (Issued && Player.HasItemCount(110799, 1))
+                Player.DestroyItemCount(110799, Player.GetItemCount(110799), true);
+        }
+    } const cleanup{player, potentialAlly};
     if (bledDry)
         UseBleedingHollowCage(player, map, definition->GetObjectives().front());
     accept();
@@ -1576,6 +1605,68 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
             map.PlayerRelocation(&player, 3554.205f, -2120.661f, 19.31005f, 0.f);
             player.Unit::Update(2000);
             Require(player.GetQuestObjectiveData(route.Quest, credit) == 1, "Khadgar's Watch did not credit the original dock");
+            ++kills;
+            continue;
+        }
+        if (potentialAlly)
+        {
+            constexpr uint32 FrostflurryFocus = 110799, Frostflurry = 159904, RingScene = 648;
+            bool const baseline = std::getenv("LEGION_DRAENOR_POTENTIAL_ALLY_BASELINE");
+            Item* focus = player.GetItemByEntry(FrostflurryFocus);
+            Require(focus, "Khadgar did not issue the original Frostflurry Focus");
+            WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+            use.itemGUID = focus->GetGUID();
+            use.bagIndex = focus->GetBagSlot();
+            use.slot = focus->GetSlot();
+            use.Cast.SpellID = Frostflurry;
+            auto const useFocus = [&]
+            {
+                player.GetSession()->HandleUseItemOpcode(use);
+                for (uint32 t = 0; t < 3000; t += 50)
+                    player.Unit::Update(50);
+            };
+            if (!baseline)
+            {
+                map.PlayerRelocation(&player, 4066.427f, -2372.571f, 94.68f, 0.f);
+                uint32 zone = 0, area = 0;
+                player.GetZoneAndAreaId(zone, area);
+                player.UpdateZone(zone, area);
+                Require(area != 7040, "The outside-ring test position is inside the Proving Grounds");
+                useFocus();
+                Require(!player.HasAura(Frostflurry) && !player.HasSceneStatus(RingScene, SCENE_LAUNCH),
+                    "Frostflurry opened the ring outside the Proving Grounds");
+            }
+            map.PlayerRelocation(&player, 4298.f, -2716.f, 9.f, 0.f);
+            uint32 zone = 0, area = 0;
+            player.GetZoneAndAreaId(zone, area);
+            player.UpdateZone(zone, area);
+            Require(zone == 7025 && area == 7040, "The original Frostflurry position is outside the ring area");
+            Require(!player.HasSceneStatus(RingScene, SCENE_LAUNCH) && !player.GetQuestObjectiveData(route.Quest, credit),
+                "The ring opened before the player used Frostflurry Focus");
+            useFocus();
+            Require(player.HasAura(Frostflurry), "The original item packet did not apply Frostflurry");
+            if (baseline)
+            {
+                Require(!player.HasSceneStatus(RingScene, SCENE_LAUNCH) && !player.GetQuestObjectiveData(route.Quest, credit),
+                    "The original Frostflurry scene failure did not reproduce");
+                std::cout << "EXPECTED COUNTERFACTUAL quest " << route.Quest << " Frostflurry activated at area " << area <<
+                    " without its original scene\n";
+                return;
+            }
+            uint32 instance = 0;
+            for (auto const& [id, activeScene] : player.*Access(CostOfWarSceneInstancesTag{}))
+                if (activeScene == RingScene)
+                    instance = std::max(instance, id);
+            Require(instance && !player.GetQuestObjectiveData(route.Quest, credit), "Frostflurry did not open only its own scene");
+            WorldPackets::Scene::SceneInstance playback{WorldPacket(CMSG_SCENE_PLAYBACK_COMPLETE)};
+            playback.SceneInstanceID = instance;
+            if (route.Race == RACE_ORC)
+                player.GetSession()->HandleScenePlaybackCanceled(playback);
+            else
+                player.GetSession()->HandleScenePlaybackComplete(playback);
+            player.GetSession()->HandleScenePlaybackComplete(playback);
+            Require(player.GetQuestObjectiveData(route.Quest, credit) == 1 && player.HasSceneStatus(RingScene, SCENE_COMPLETE),
+                "The completed ring scene did not acknowledge the rescued ally once");
             ++kills;
             continue;
         }
@@ -1762,7 +1853,7 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         (route.Quest == GunpowderPlot ? " original loot and interaction objectives" :
             !remainingQuestItems.empty() ? " original looted items" :
             route.ClickCredit && !route.GossipMenu ? " original kill and interaction objectives" :
-            route.ClickActor || route.ObjectSpawn || route.TalkObjectives || route.Quest == CrippledCaravan || homeStretch ? " original interactions" :
+            route.ClickActor || route.ObjectSpawn || route.TalkObjectives || route.Quest == CrippledCaravan || homeStretch || potentialAlly ? " original interactions" :
             definition->GetObjectives().empty() ? " required objectives" : " original kills") << " and received the reward\n";
 }
 }
@@ -1796,8 +1887,9 @@ int main(int argc, char** argv)
         bool const tanaanStory = std::getenv("LEGION_DRAENOR_TANAAN_STORY_ROUTES");
         bool const tanaanIntro = std::getenv("LEGION_DRAENOR_TANAAN_INTRO_ROUTES");
         bool const homeStretch = std::getenv("LEGION_DRAENOR_HOME_STRETCH_ROUTES");
-        bool const phased = explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const potentialAlly = std::getenv("LEGION_DRAENOR_POTENTIAL_ALLY_ROUTES");
+        bool const phased = explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         LoadCombatFixture(routes, phased, itemStart, naturalItemLoot);
         std::unordered_map<uint32, std::vector<uint32>> mapTiles{{routes.front().MapId, {}}};
