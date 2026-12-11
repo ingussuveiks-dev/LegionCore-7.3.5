@@ -17,6 +17,7 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "WaypointManager.h"
+#include "WaypointMovementGenerator.h"
 #include "silver_hand_first_fight.h"
 #include "silver_hand_first_path.h"
 #include "silver_hand_first_room.h"
@@ -402,6 +403,29 @@ public:
             }
         }
 
+        void ResumeFirstPathAfterCombat()
+        {
+            if (!_firstPath.requested || _firstPath.observed || !firstwp)
+                return;
+            Scenario* scenario = SilverHandFirstPath::Context(me);
+            if (!scenario || scenario->GetCurrentStep() != 1)
+                return;
+            Unit* victim = me->getVictim();
+            if (victim && victim->IsAlive() && victim->IsInWorld())
+                return;
+
+            MotionMaster* motion = me->GetMotionMaster();
+            if (motion->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE ||
+                motion->GetMotionSlotType(MOTION_SLOT_IDLE) != WAYPOINT_MOTION_TYPE)
+                return;
+            auto const* path = static_cast<WaypointMovementGenerator<Creature> const*>(motion->GetMotionSlot(MOTION_SLOT_IDLE));
+            if (path->GetPathId() != 10993804)
+                return;
+
+            // A chase can keep the idle path suspended while its old target's corpse remains in world.
+            motion->MovementExpired();
+        }
+
         void UpdateLifecycle(uint32 diff) override
         {
             SilverHandCompanion::Recover(me, _pendingHealRecovery, wait_heal);
@@ -567,7 +591,9 @@ public:
             CompleteFirstPath();
             CompleteFirstRoom();
 
-            if (!UpdateVictim())
+            bool const hasVictim = UpdateVictim();
+            ResumeFirstPathAfterCombat();
+            if (!hasVictim)
                 return;
 
             events.Update(diff);
@@ -596,16 +622,24 @@ public:
         {
             std::list<Creature*> adds;
             GetCreatureListWithEntryInGrid(adds, me, 106094, 10.0f);
-            if (!adds.empty())
-                for (std::list<Creature*>::iterator itr = adds.begin(); itr != adds.end(); ++itr)
+            for (Creature* visual : adds)
+                if (visual->GetDBTableGUIDLow() == SilverHandFirstPath::EntranceWallVisualSpawn)
                 {
-                    (*itr)->RemoveAura(200181);
-                    (*itr)->RemoveAura(204891);
+                    visual->RemoveAura(200181);
+                    visual->RemoveAura(204891);
+                    break;
                 }
 
-            // 251349
-            if (GameObject* go = me->FindNearestGameObject(251349, 30.0f))
-                go->SetPhaseMask(2, true); // hide
+            std::list<GameObject*> barriers;
+            GetGameObjectListWithEntryInGrid(barriers, me, 251349, 30.0f);
+            for (GameObject* barrier : barriers)
+                if (barrier->GetDBTableGUIDLow() == SilverHandFirstPath::EntranceBlockerSpawn)
+                {
+                    barrier->SetGoState(GO_STATE_ACTIVE);
+                    barrier->SetPhaseMask(2, true);
+                    return;
+                }
+            TC_LOG_WARN("scripts", "Silver Hand first path: could not find entrance blocker spawn 134273 after 50766");
         }
     };
 };

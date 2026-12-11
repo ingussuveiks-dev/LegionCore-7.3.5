@@ -7,6 +7,9 @@
 
 namespace SilverHandFirstPath
 {
+    constexpr uint64 EntranceBlockerSpawn = 134273;
+    constexpr uint64 EntranceWallVisualSpawn = 361932;
+
     inline Scenario* Context(Creature* actor)
     {
         if (!actor || !actor->IsInWorld() || actor->IsPreDelete() || !actor->IsAlive() ||

@@ -4,10 +4,12 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "GameObject.h"
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include "MapManager.h"
 #include "silver_hand_first_fight.h"
+#include "silver_hand_first_path.h"
 #include "../../Priest/slaghammer_handoff.h"
 
 
@@ -30,11 +32,31 @@ public:
             slaghammer.Rejoin(player);
         }
 
+        bool IsEntranceOpen() const
+        {
+            Scenario* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
+            return scenario && scenario->GetScenarioId() == 1092 && scenario->GetCurrentStep() >= 2;
+        }
+
+        void OnGameObjectCreate(GameObject* object) override
+        {
+            if (object->GetEntry() == 251349 && object->GetDBTableGUIDLow() == SilverHandFirstPath::EntranceBlockerSpawn && IsEntranceOpen())
+            {
+                object->SetGoState(GO_STATE_ACTIVE);
+                object->SetPhaseMask(2, false);
+            }
+        }
+
         void OnCreatureCreate(Creature* creature) override
         {
             switch (creature->GetEntry())
             {
                 case 106094:
+                    if (creature->GetDBTableGUIDLow() == SilverHandFirstPath::EntranceWallVisualSpawn && IsEntranceOpen())
+                    {
+                        creature->RemoveAura(200181);
+                        creature->RemoveAura(204891);
+                    }
                     if (creature->HasAura(211502))
                         creature->SetVisible(false);
                     break;
