@@ -1,0 +1,11 @@
+# Born to Shred abu frakciju 100 ieskaites un nodošana
+
+Horde 33729 pieņemts pie Gazlowe 75941/377222. Alliance 34097 pieņemts pie Thaelin 75874/377220. Īstie sākuma prototipi 75721/378790 un 75721/378801 pirms pieņemšanas neielaida pilotu. Pēc pieņemšanas sākotnējais klikšķis 153073 ar 153074 izsauca 75942 ar Vehicle 3156. Pilots ieņēma 0. sēdvietu un saņēma vienu 75942 ieskaiti.
+
+`vehicle_template_accessory` darba dati piesaista kvesta saņēmēju 75968 prototipam 75942 1. sēdvietā. Tas pats ieraksts saglabāts vietējā `uwow/2015_09_27_00_world_vehicle_template_accessory.sql`. Servera `Vehicle::Reset` izsauc un ieplāno pasažieri, un 75968 paliek pie tā paša prototipa no iekāpšanas līdz nodošanai. Pirms kvesta pabeigšanas pasažieris atlīdzību nepiešķīra. Burvestības 153149 un 153150 veido datu katalogā atrodamu alternatīvu izsaukumu. Šajā darba servera ceļā to ierosinātājs nebija vajadzīgs un pārbaudē netika izsaukts. [Horde maršruts](https://warcraft.wiki.gg/wiki/Born_to_Shred_(Horde)) · [Alliance maršruts](https://www.wowhead.com/quest=34097/born-to-shred)
+
+`NativeBornToShred` izmantoja esošos Tuurem radījumus kartē 1116, apgabalā 6949. Ar prototipa Electrostatic Distortion 173000, AreaTrigger 3184 un 173015 abas frakcijas ieguva 100 × 75948 dabiskajā spēlētāja ieskaites ceļā. AreaTrigger varēja reizē skart vairākus radījumus. Pārbaude pārvietoja to pašu braucamo prototipu starp esošajiem kaujas punktiem un darbināja servera laika soļus. Klienta kustības un abu spēju vizuālais attēlojums paliek atsevišķa pārbaude.
+
+Katrs pilots, paliekot savā sēdvietā, nodeva kvestu tam pašam 75968. Darba 7.3.5 kvesta definīcija paredz 35 Garrison Resources, un tie tika saņemti precīzi vienreiz. Tas pats aktieris pieņēma 33730 Horde un 34098 Alliance. Pilnais *Engineering Her Demise* lidojums nebija šīs pārbaudes daļa.
+
+Darba datu pārbaudes `born-to-shred-real-accessory` un `born-to-shred-retained-catalog-reward` ar izolētiem tēliem pabeidzās bez jauniem brīdinājumiem, kļūdām vai avāriju ziņojumiem. Sākotnējai pārbaudei trūka pabeigtas atsevišķā pasažiera atjaunināšanas, un tā mēģināja atkārtoti atrast jau ar laukuma efektu sakautu radījumu kā dzīvu. Atlīdzības pārbaudes agrīnais pieņēmums par 75 resursiem aizstāts ar servera kvesta definīcijā ierakstīto daudzumu. Kvestu dati un spēles kods netika mainīti.

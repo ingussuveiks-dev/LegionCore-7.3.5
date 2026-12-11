@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīts **41 kvests pa 55 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **6** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **43 kvesti pa 57 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **4** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -15,11 +15,11 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
 | --- | --- | --- | --- | --- |
 | 33728 | An Eye for a Spy | 75941 → 75941 | NPC 88847 ×1 | **Līdz atlīdzībai.** Horde. Gazlowe teleskops 225762/123203, burvestība 155477, aina 476/739 un ieskaite 88847. |
-| 33729 | Born to Shred | 75941 → 75941, 75968 | NPC 75948 ×100, NPC 75942 ×1 | **Atvērts.** Horde iekāpšana 75942 sākotnējā sēdvietā, 75942 ieskaite un viena 75948 ieskaite no Electrostatic Distortion pārbaudītas. Vēl jāpārbauda visi 100 mērķi un jāatrod 153149 ierosinātājs nodošanai pie 75968. |
+| 33729 | Born to Shred | 75941 → 75941, 75968 | NPC 75948 ×100, NPC 75942 ×1 | **Līdz atlīdzībai.** Horde. Īstais pilots, 100 prototipa kaujas ieskaites, atlīdzība pie 75968 pasažiera un nākamā kvesta pieņemšana. [Born to Shred audits](talador-born-to-shred-2026-12-11.md) |
 | 33731 | The Battle for Shattrath | 75805 → 79604 | kritērijs 35001 ×1 | **Atvērts.** Horde scenārijs 331 kartē 1207. Kritēriju kokam 35001 trūkst darbojošas instances un tās dalībnieku. Saņēmējs Durotan 79604 fāzē 4228. |
 | 33754 | Through the Looking Glass | 75806 → 75806 | NPC 88849 ×1 | **Līdz atlīdzībai.** Horde. Teleskops 225769/122884, burvestība 155137, aina 465/730 un ieskaite 88849. |
 | 34088 | Too Many Irons in the Fire | 75803 → 75803 | NPC 75752 ×15 | **Līdz atlīdzībai.** Alliance. |
-| 34097 | Born to Shred | 75874 → 75874, 75968 | NPC 75942 ×1, NPC 75948 ×100 | **Atvērts.** Alliance iekāpšana 75942 sākotnējā sēdvietā, 75942 ieskaite un viena 75948 ieskaite no Electrostatic Distortion pārbaudītas. Vēl jāpārbauda visi 100 mērķi un jāatrod 153149 ierosinātājs nodošanai pie 75968. |
+| 34097 | Born to Shred | 75874 → 75874, 75968 | NPC 75942 ×1, NPC 75948 ×100 | **Līdz atlīdzībai.** Alliance. Īstais pilots, 100 prototipa kaujas ieskaites, atlīdzība pie 75968 pasažiera un nākamā kvesta pieņemšana. [Born to Shred audits](talador-born-to-shred-2026-12-11.md) |
 | 34099 | The Battle for Shattrath | 75805 → 79608 | kritērijs 34999 ×1 | **Atvērts.** Alliance scenārijs 331 kartē 1207. Kritēriju kokam 34999 trūkst darbojošas instances un tās dalībnieku. Saņēmēja Yrel 79608 fāzē 4229. |
 | 34685 | As the Smoke Rises | 79573 → 75896 | — | **Līdz atlīdzībai.** Alliance, Horde. |
 | 34711 | Due Cause to Celebrate | 80608, 80617 → 80672 | — | **Līdz atlīdzībai.** Alliance. |
@@ -92,7 +92,7 @@ Abu *Prepare for Battle* variantu tests saņēma 30 × 112337 no 81357/81367 un 
 
 *Bled Dry* abām frakcijām sākotnēji atvēra būri ar 6477 bez ainas un ieskaites. Atjaunota faktiskās slēdzenes atvēršanas pāreja uz atbrīvošanas skriptu. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md)
 
-*Born to Shred* laikmeta avots apraksta spēlētāja iekāpšanu prototipā, 100 pretinieku sakaušanu un nodošanu, paliekot transportā. Fāzētajam klikšķa objektam 75721 abām frakcijām ir 153073 ar kvesta nosacījumu un 153074 iedarbināšanu. Braucamais aktieris 75942 lieto Vehicle 3156 un prasmes 173000/173021. Nodošanas aktieris 75968 ir 153150 izsaukums ar parametru 3463. Servera pārbaudē abas frakcijas iekāpa un ar Electrostatic Distortion sakāva vienu sākotnējo 75948. Atliek 100 mērķu pārbaude un 75968 atvēršana abām frakcijām. [Horde Talador ceļvedis](https://www.wow-pro.com/horde-talador-guide-source/) · [Alliance un Horde prototipa uzvedība](https://warcraft.wiki.gg/wiki/Born_to_Shred)
+Abiem *Born to Shred* kvestiem pārbaudītas 100 ieskaites. Aktieri 75968 izsauc prototipa 75942 pasažiera konfigurācija, kas saglabāta arī 2015. gada arhīvā. Abas frakcijas nodeva kvestu, paliekot transportā. [Born to Shred audits](talador-born-to-shred-2026-12-11.md)
 
 *Dark Enemies* laika ceļvedī seko 33075, taču abos TDB arhīvos 33765 nav `quest_template_addon` priekšnoteikuma. Izolētā pārbaude bez 33075 parādīja atvērtu piedāvājumu. Atkārtota pārbaude ar 33075 sagatavoja paredzēto stāsta posmu. Nepieciešams 7.3.5 pierādījums, lai noteiktu, vai agrā piedāvājuma cēlonis ir trūkstošs obligāts priekšnoteikums vai agrāk pieejams NPC. [Shadowmoon Valley maršruts](https://www.wow-pro.com/alliance-shadowmoon-valley-draenor-source-code/)
 
