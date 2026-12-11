@@ -215,6 +215,7 @@ std::vector<Route> const DeliveryRoutes =
     {34657, RACE_HUMAN, 96, 323121, 323121, {34655}, {79598}},
     {34657, RACE_ORC, 96, 323121, 323121, {34655}, {79598}},
     {34707, RACE_HUMAN, 94, 338264, 378816, {}, {}},
+    {34751, RACE_ORC, 94, 330353, 330353, {}, {111637}},
     {34810, RACE_HUMAN, 98, 318329, 318748, {}, {}},
     {34810, RACE_ORC, 98, 318329, 318748, {}, {}},
     {34818, RACE_ORC, 98, 315602, 316531, {34808}, {}},
@@ -223,6 +224,7 @@ std::vector<Route> const DeliveryRoutes =
     {34914, RACE_ORC, 98, 315597, 318013, {34899}, {}},
     {34938, RACE_HUMAN, 96, 325049, 343518, {34922, 34923}, {80502}, 0, 0, {34921}},
     {34938, RACE_ORC, 96, 325049, 343518, {34922, 34923}, {80502}, 0, 0, {34921}},
+    {34954, RACE_HUMAN, 98, 316531, 316531, {34951}, {111938}},
     {34959, RACE_HUMAN, 94, 378795, 378795, {34088}, {80576}},
     {35000, RACE_HUMAN, 96, 326363, 326363, {34998}, {80759}},
     {35000, RACE_ORC, 96, 326363, 326363, {34998}, {80759}},
@@ -236,6 +238,11 @@ std::vector<Route> const DeliveryRoutes =
     {35167, RACE_HUMAN, 98, 321352, 319864, {}, {}},
     {35167, RACE_ORC, 98, 321352, 319864, {}, {}},
     {35248, RACE_ORC, 92, 301833, 301833, {35880}, {88169}},
+    {34094, RACE_HUMAN, 94, 377220, 377220, {34091}, {107843}},
+    {34264, RACE_ORC, 90, 333405, 333405, {}, {109055}},
+    {35202, RACE_ORC, 92, 343652, 343652, {35036}, {112786}},
+    {35375, RACE_ORC, 98, 315612, 315612, {35374}, {113105}},
+    {35378, RACE_ORC, 98, 315613, 315613, {35377}, {113104}},
     {35922, RACE_ORC, 98, 315651, 318290, {}, {}},
     {36062, RACE_HUMAN, 96, 343437, 343437, {35298}, {}},
     {36062, RACE_ORC, 96, 343437, 343437, {35298}, {}},
@@ -314,6 +321,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon AS SELECT * FROM legion_world.quest_template_addon");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
         "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(" + questIds + "))" +
+        " OR (SourceTypeOrReferenceId=1 AND SourceEntry IN(" + objectiveIds + "))" +
         (ketya ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6662 AND SourceEntry=32)" : "") +
         (bombs ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6722 AND SourceEntry=36)" : "") +
         (phased ? std::string(" OR (SourceTypeOrReferenceId=23 AND SourceGroup IN(") + phaseZones + "))" : "") +
@@ -346,7 +354,9 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
         "WHERE c.map=1116 AND ") + (phased ? "c.phaseMask=1" : "c.phaseId=''") + " AND (c.guid IN(" + giverGuids + ") "
         "OR c.id IN (SELECT w.Entry FROM legion_world.creature_template_wdb w WHERE w.Entry IN(" + objectiveIds + ") "
-        "OR w.KillCredit1 IN(" + objectiveIds + ") OR w.KillCredit2 IN(" + objectiveIds + ")))" +
+        "OR w.KillCredit1 IN(" + objectiveIds + ") OR w.KillCredit2 IN(" + objectiveIds + ")) "
+        "OR c.id IN (SELECT t.Entry FROM legion_world.creature_template t JOIN legion_world.creature_loot_template l ON l.Entry=t.lootid "
+        "WHERE l.Item IN (SELECT ObjectID FROM legion_world.quest_objectives WHERE Type=1 AND QuestID IN(" + questIds + "))))" +
         (ketya ? " OR (c.map=1116 AND c.guid=377223 AND c.id=75986 AND c.phaseId='4231')" : "") +
         (bombs ? " OR (c.map=1116 AND c.id=81632 AND c.areaId=7163 AND c.phaseId='3432')" : "")).c_str());
     if (phased)
@@ -416,7 +426,7 @@ void KillWithGuardian(DungeonPlayer& player, Map& map, Creature& enemy)
     (player.*Access(BonusKillQueueTag{})).Update(100);
 }
 
-bool TakeTrophy(DungeonPlayer& player, Creature& source, uint32 itemId)
+uint32 LootCreatureItem(DungeonPlayer& player, Creature& source, uint32 itemId)
 {
     WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
     open.Unit = source.GetGUID();
@@ -439,9 +449,7 @@ bool TakeTrophy(DungeonPlayer& player, Creature& source, uint32 itemId)
     WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
     release.Unit = source.GetGUID();
     player.GetSession()->HandleLootRelease(release);
-    uint32 const after = player.GetItemCount(itemId);
-    Require(after <= before + 1, "The original creature generated multiple copies of a trophy");
-    return after == before + 1;
+    return player.GetItemCount(itemId) - before;
 }
 
 void CheckTrophyRoute(Route const& route, uint8 race, bool baseline)
@@ -487,7 +495,9 @@ void CheckTrophyRoute(Route const& route, uint8 race, bool baseline)
                 KillWithGuardian(player, map, rare);
             else
                 Kill(player, map, rare, race == RACE_ORC);
-            looted = TakeTrophy(player, rare, objective.ObjectID);
+            uint32 const count = LootCreatureItem(player, rare, objective.ObjectID);
+            Require(count <= 1, "The original creature generated multiple copies of a trophy");
+            looted = count == 1;
         }
         Require(looted, "The native rare corpse did not deliver the matching trophy");
         uint64 const before = player.GetMoney();
@@ -674,6 +684,44 @@ void UpdateQuestPhase(DungeonPlayer& player, Map& map, WorldObject& actor)
     player.UpdateZone(zone, area);
     player.GetPhaseMgr().Recalculate();
     player.GetPhaseMgr().Update();
+}
+
+void CollectQuestItems(DungeonPlayer& player, Map& map, QuestObjective const& objective)
+{
+    uint32 const item = objective.ObjectID;
+    auto placements = WorldDatabase.PQuery("SELECT DISTINCT c.guid FROM creature c "
+        "JOIN legion_world.creature_template t ON t.Entry=c.id JOIN creature_loot_template l ON l.Entry=t.lootid "
+        "WHERE l.Item=%u ORDER BY c.guid", item);
+    Require(bool(placements), "The original quest item has no loaded loot source");
+    std::vector<Creature*> sources;
+    do
+        sources.push_back(&FindEnemy(map, placements->Fetch()[0].GetUInt64()));
+    while (placements->NextRow());
+    uint32 const required = uint32(objective.Amount);
+    uint32 count = player.GetItemCount(item);
+    // Retry genuine deaths at their original spawns when the ordinary loot rolls fall short.
+    for (unsigned attempt = 0; attempt < 12 && count < required; ++attempt)
+    {
+        for (Creature* creature : sources)
+        {
+            Creature& source = *creature;
+            UpdateQuestPhase(player, map, source);
+            if (!player.InSamePhase(&source))
+                continue;
+            if (!source.IsAlive())
+            {
+                source.RemoveCorpse(false);
+                source.Respawn(false);
+            }
+            Kill(player, map, source, attempt % 2 == 1);
+            count += LootCreatureItem(player, source, item);
+            if (count >= required)
+                break;
+        }
+    }
+    if (count && count < required)
+        player.DestroyItemCount(item, count, true);
+    Require(count >= required, "The original loot sources did not provide the required quantity");
 }
 
 void UseQuestObject(DungeonPlayer& player, Map& map, ObjectGuid::LowType spawn, QuestObjective const& objective)
@@ -1016,10 +1064,18 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
 
     Require(definition && definition->GetObjectives().size() == route.Credits.size(), "The authored combat objective set changed");
     uint32 kills = 0;
+    std::vector<std::pair<uint32, uint32>> remainingQuestItems;
     for (QuestObjective const& objective : definition->GetObjectives())
     {
         uint32 const credit = objective.ObjectID;
         Require(std::find(route.Credits.begin(), route.Credits.end(), credit) != route.Credits.end(), "The authored objective changed");
+        if (objective.Type == QUEST_OBJECTIVE_ITEM)
+        {
+            CollectQuestItems(player, map, objective);
+            remainingQuestItems.emplace_back(credit, player.GetItemCount(credit) - uint32(objective.Amount));
+            kills += objective.Amount;
+            continue;
+        }
         if (objective.Type == QUEST_OBJECTIVE_GAMEOBJECT && route.ObjectSpawn)
         {
             UseQuestObject(player, map, route.ObjectSpawn, objective);
@@ -1122,8 +1178,17 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
             if (count > previousItems[i])
                 player.DestroyItemCount(item, count - previousItems[i], true);
         }
+    bool questItemsConsumed = true;
+    for (auto const& [item, expectedRemainder] : remainingQuestItems)
+    {
+        uint32 const remaining = player.GetItemCount(item);
+        questItemsConsumed &= remaining == expectedRemainder;
+        if (remaining)
+            player.DestroyItemCount(item, remaining, true);
+    }
     Require(rewarded && choiceReceived && !repeated, "The original receiver did not grant the expected reward exactly once");
     Require(fixedItemsReceived, "The original fixed item reward was missing or duplicated");
+    Require(questItemsConsumed, "Quest turn-in did not consume the required quantity of quest items");
     if (route.GossipMenu && definition->SourceItemId)
         Require(!player.HasItemCount(definition->SourceItemId, 1), "Quest turn-in did not consume the issued quest item");
     if (shipmentQuest)
@@ -1143,7 +1208,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         Require(!player.IsActiveQuest(alternate), "A rewarded Arrowhead path still allowed its alternate offer");
     }
     std::cout << "PASS quest " << route.Quest << " race " << uint32(route.Race) << " credited " << kills <<
-        (route.ClickCredit && !route.GossipMenu ? " original kill and interaction objectives" :
+        (!remainingQuestItems.empty() ? " original looted items" :
+            route.ClickCredit && !route.GossipMenu ? " original kill and interaction objectives" :
             route.ClickActor || route.ObjectSpawn || route.TalkObjectives ? " original interactions" :
             definition->GetObjectives().empty() ? " required objectives" : " original kills") << " and received the reward\n";
 }
