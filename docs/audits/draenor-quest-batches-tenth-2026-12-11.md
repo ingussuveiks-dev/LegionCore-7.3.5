@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **40 kvesti pa 54 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **7** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīts **41 kvests pa 55 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **6** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -15,12 +15,12 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
 | --- | --- | --- | --- | --- |
 | 33728 | An Eye for a Spy | 75941 → 75941 | NPC 88847 ×1 | **Līdz atlīdzībai.** Horde. Gazlowe teleskops 225762/123203, burvestība 155477, aina 476/739 un ieskaite 88847. |
-| 33729 | Born to Shred | 75941 → 75941, 75968 | NPC 75948 ×100, NPC 75942 ×1 | **Atvērts.** Horde prototipa piedāvātājs ir Gazlowe 75941. Jāapstiprina spēlētāja iekāpšana ar 75942, 100 ieskaites 75948 no paša transporta uzbrukumiem un nodošana 75968 vai Gazlowe. |
-| 33731 | The Battle for Shattrath | 75805 → 79604 | kritērijs 35001 ×1 | **Atvērts.** Sākums pie Khadgar 75805. Jāiziet kritēriju koks 35001 un pēc tā jāapstiprina Yrel 79604 fāze 4228. |
+| 33729 | Born to Shred | 75941 → 75941, 75968 | NPC 75948 ×100, NPC 75942 ×1 | **Atvērts.** Horde iekāpšana 75942 sākotnējā sēdvietā, 75942 ieskaite un viena 75948 ieskaite no Electrostatic Distortion pārbaudītas. Vēl jāpārbauda visi 100 mērķi un jāatrod 153149 ierosinātājs nodošanai pie 75968. |
+| 33731 | The Battle for Shattrath | 75805 → 79604 | kritērijs 35001 ×1 | **Atvērts.** Horde scenārijs 331 kartē 1207. Kritēriju kokam 35001 trūkst darbojošas instances un tās dalībnieku. Saņēmējs Durotan 79604 fāzē 4228. |
 | 33754 | Through the Looking Glass | 75806 → 75806 | NPC 88849 ×1 | **Līdz atlīdzībai.** Horde. Teleskops 225769/122884, burvestība 155137, aina 465/730 un ieskaite 88849. |
 | 34088 | Too Many Irons in the Fire | 75803 → 75803 | NPC 75752 ×15 | **Līdz atlīdzībai.** Alliance. |
-| 34097 | Born to Shred | 75874 → 75874, 75968 | NPC 75942 ×1, NPC 75948 ×100 | **Atvērts.** Alliance prototipa piedāvātājs ir Thaelin 75874. Jāapstiprina 75942 un 75948 ar oriģinālo pilotu un jāsaņem atlīdzība pie 75968 vai Thaelin. |
-| 34099 | The Battle for Shattrath | 75805 → 79608 | kritērijs 34999 ×1 | **Atvērts.** Sākums pie Khadgar 75805. Jāiziet kritēriju koks 34999 un jāapstiprina Durotan 79608 fāze 4229. |
+| 34097 | Born to Shred | 75874 → 75874, 75968 | NPC 75942 ×1, NPC 75948 ×100 | **Atvērts.** Alliance iekāpšana 75942 sākotnējā sēdvietā, 75942 ieskaite un viena 75948 ieskaite no Electrostatic Distortion pārbaudītas. Vēl jāpārbauda visi 100 mērķi un jāatrod 153149 ierosinātājs nodošanai pie 75968. |
+| 34099 | The Battle for Shattrath | 75805 → 79608 | kritērijs 34999 ×1 | **Atvērts.** Alliance scenārijs 331 kartē 1207. Kritēriju kokam 34999 trūkst darbojošas instances un tās dalībnieku. Saņēmēja Yrel 79608 fāzē 4229. |
 | 34685 | As the Smoke Rises | 79573 → 75896 | — | **Līdz atlīdzībai.** Alliance, Horde. |
 | 34711 | Due Cause to Celebrate | 80608, 80617 → 80672 | — | **Līdz atlīdzībai.** Alliance. |
 | 34712 | Due Cause to Celebrate | 80389, 80390 → 80553 | — | **Līdz atlīdzībai.** Horde. |
@@ -33,7 +33,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 36843 | They Came From Above | 86522 → 75896 | — | **Līdz atlīdzībai.** Alliance, Horde. |
 | 33786 | Crippled Caravan | 76200 → 76204 | NPC 76225 ×1 | **Līdz atlīdzībai.** Alliance. No Reenu izvietojuma 312116 līdz Fiona 314581 fāzē 2570. Ieskaiti deva Fiona esošais SmartAI notikums, un sākotnējā atlīdzība izmaksāta vienreiz. |
 | 33454 | The Cure | 74635 → 74635 | NPC 74672 ×5 | **Līdz atlīdzībai.** Alliance, Horde. |
-| 33826 | Where's My Wolf?! | 73097 → 73097 | NPC 72864 ×1, NPC 72500 ×1 | **Atvērts.** Piedāvātāju un saņēmēju Durkath 73097 izsauc 146766. Jāpārbauda viņa ierašanās, Torash 72864 un Nerok 72500 atbrīvošanas ieskaite, pēc tam jānodod pie paša izsauktā aktiera. |
+| 33826 | Where's My Wolf?! | 73097 → 73097 | NPC 72864 ×1, NPC 72500 ×1 | **Līdz atlīdzībai.** Pēc Karg 32993 atlīdzības Durkath parādījās, Torash padošanās ieskaite atjaunota, un Nerok atbrīvošana un nodošana pārbaudīta. [Torash audits](frostfire-torash-surrender-2026-12-11.md) |
 | 34378 | Establish Your Garrison | 78466 → 78466 | NPC 79757 ×1 | **Līdz atlīdzībai.** Horde. Pie Gazlowe 344774 serveris noraidīja piedāvājumu pirms 34765 un pieņēma pēc tās atlīdzības. Īstais Master Surveyor, būvniecības aina un Frostwall pārcelšanās apstiprinājums veda līdz Hearthstone pie Gazlowe 344918. [Frostwall audits](establish-frostwall-garrison-2026-12-03.md) |
 | 35026 | On the Mend | 82832 → 81674 | priekšmets 113009 ×100 | **Līdz atlīdzībai.** Alliance, Horde. Abas Rexxar fāzes 3850/3864. No sākotnējiem Steamfury 81685/83458 saņemti 100 ūdeņi 113009 un nodoti Nisha 81674. |
 | 36368 | Lost Lumberjack | 82575 → 82569 | — | **Līdz atlīdzībai.** Alliance. |
@@ -48,7 +48,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 35231 | Spiritual Matters | 81335 → 80864 | — | **Līdz atlīdzībai.** Horde. |
 | 35393 | Spiritual Matters | 82179 → 80864 | — | **Līdz atlīdzībai.** Alliance. Pēc 35372 pārbaudīts līdz atlīdzībai pie Gar'rok 80864. Vēsturiskā pašsaite 35393 šajā pārbaudē pāreju nebloķēja. |
 | 33765 | Dark Enemies | 75005 → 74043 | NPC 80162 ×8 | **Līdz atlīdzībai.** Alliance. Pārbaude sākta pēc A Hero's Welcome 33075. Darba datos Samaara piedāvā 33765 arī bez šīs atlīdzības. Esošie avoti pierāda stāsta secību, bet nenosaka prasības servera pārbaudi. |
-| 35172 | Your Second Blacksmithing Work Order | — → 77792, 79817 | kritērijs 38535 ×1 | **Atvērts.** 38535 jāsaņem no savā garnizonā pabeigta kalēja pasūtījuma. Jāatrod pirmais īstais pasūtījuma ierosinātājs un jāpārbauda nodošana 77792 vai 79817. |
+| 35172 | Your Second Blacksmithing Work Order | — → 77792, 79817 | kritērijs 38535 ×1 | **Atvērts.** Atrasti kalēja konteineri 49/58 un pasūtījumi 103/123. Serveris neapstrādā kritērija tipu 182, un datos trūkst kvesta sākuma avota. |
 | 34398 | The Dark Portal | O206109, O206111, O206116, O206294, O207320, O207323 → 78558 | NPC 78419 ×1 | **Līdz atlīdzībai.** Alliance cilvēks pieņēma no Hero's Call Board 206111. Khadgar izvēle, filmas apstiprinājums, 167771/78419, īsts worldport uz 1265 un atlīdzība pārbaudīti. Pārējiem pieciem dēļiem un Adventure Journal ierakstiem 107/108 sākums vēl nav atkārtots. |
 | 34420 | The Cost of War | 78558 → 78559 | — | **Līdz atlīdzībai.** Alliance, Horde. Īsts ainas 621/806 apstiprinājums vai izlaišana un atlīdzība. Atsevišķi pārbaudīta atkārtota pieslēgšanās. [Aina](tanaan-cost-of-war-scene-2026-12-11.md) · [Atkārtota pieslēgšanās](tanaan-cost-of-war-reentry-2026-12-11.md) |
 | 34421 | Bled Dry | 78573 → 78559 | NPC 78529 ×1, NPC 85141 ×1 | **Līdz atlīdzībai.** Horde. Abu būru atvēršana ar 6477, ieskaites 85141 un 78529, ainas 625 un 624, atlīdzība pie Khadgar. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md) |
@@ -92,7 +92,7 @@ Abu *Prepare for Battle* variantu tests saņēma 30 × 112337 no 81357/81367 un 
 
 *Bled Dry* abām frakcijām sākotnēji atvēra būri ar 6477 bez ainas un ieskaites. Atjaunota faktiskās slēdzenes atvēršanas pāreja uz atbrīvošanas skriptu. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md)
 
-*Born to Shred* laikmeta avots apraksta spēlētāja iekāpšanu prototipā, 100 pretinieku sakaušanu un nodošanu, paliekot transportā. Fāzētajam klikšķa objektam 75721 abām frakcijām ir 153073 ar kvesta nosacījumu un 153074 iedarbināšanu. Braucamais aktieris 75942 lieto Vehicle 3156 un prasmes 173000/173021. Nodošanas aktieris 75968 ir 153150 izsaukums ar parametru 3463. Jāpārbauda pāreja no īstas iekāpšanas līdz transporta ieskaitei un faktiskā 75968 atvēršana abām frakcijām. [Horde Talador ceļvedis](https://www.wow-pro.com/horde-talador-guide-source/) · [Alliance un Horde prototipa uzvedība](https://warcraft.wiki.gg/wiki/Born_to_Shred)
+*Born to Shred* laikmeta avots apraksta spēlētāja iekāpšanu prototipā, 100 pretinieku sakaušanu un nodošanu, paliekot transportā. Fāzētajam klikšķa objektam 75721 abām frakcijām ir 153073 ar kvesta nosacījumu un 153074 iedarbināšanu. Braucamais aktieris 75942 lieto Vehicle 3156 un prasmes 173000/173021. Nodošanas aktieris 75968 ir 153150 izsaukums ar parametru 3463. Servera pārbaudē abas frakcijas iekāpa un ar Electrostatic Distortion sakāva vienu sākotnējo 75948. Atliek 100 mērķu pārbaude un 75968 atvēršana abām frakcijām. [Horde Talador ceļvedis](https://www.wow-pro.com/horde-talador-guide-source/) · [Alliance un Horde prototipa uzvedība](https://warcraft.wiki.gg/wiki/Born_to_Shred)
 
 *Dark Enemies* laika ceļvedī seko 33075, taču abos TDB arhīvos 33765 nav `quest_template_addon` priekšnoteikuma. Izolētā pārbaude bez 33075 parādīja atvērtu piedāvājumu. Atkārtota pārbaude ar 33075 sagatavoja paredzēto stāsta posmu. Nepieciešams 7.3.5 pierādījums, lai noteiktu, vai agrā piedāvājuma cēlonis ir trūkstošs obligāts priekšnoteikums vai agrāk pieejams NPC. [Shadowmoon Valley maršruts](https://www.wow-pro.com/alliance-shadowmoon-valley-draenor-source-code/)
 
@@ -103,4 +103,4 @@ Darba pasaules un autentifikācijas serveri sasniedza gatavību un korekti beidz
 428 diagnostikas failu kopiju SHA-256 pārbaudītas arhīvā `build-extractors/bin/Release/fixed/2026-12-11-draenor-quest-batches-tenth`. Starp pagaidu būvēm noņemtas 12 datnes, kopā 1 563 536 792 baiti. Konkrētie ceļi un summas saglabāti `cleanup.json`. Saglabāta viena pēdējā kanonisko bināro datņu atgriešanas kopija un `remaining-tanaan` neizlabotā 168172 pierādījumi. Kanoniskā `Crashes` mape ir tukša. Iepriekšējais 14 337 baitu `DBErrors.log` saglabāts.
 
 
-[The Dark Portal pārbaude](tanaan-dark-portal-admission-2026-12-11.md)
+[Pārējo 20 kvestu turpinājums un šķēršļi](draenor-open-twenty-2026-12-11.md) · [The Dark Portal pārbaude](tanaan-dark-portal-admission-2026-12-11.md)
