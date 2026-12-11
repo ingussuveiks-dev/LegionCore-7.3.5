@@ -4031,6 +4031,17 @@ void Spell::EffectOpenLock(SpellEffIndex effIndex)
         return;
     }
 
+    // The Bleeding Hollow cages use the ordinary tinkering lock. Their goober
+    // fallback cannot invoke the authored slave-release callback.
+    if (gameObjTarget && m_spellInfo->Id == 6477 && lockId == 93 &&
+        gameObjTarget->GetMapId() == 1265 && gameObjTarget->GetZoneId() == 7025 &&
+        ((gameObjTarget->GetEntry() == 229352 && gameObjTarget->GetDBTableGUIDLow() == 105871) ||
+         (gameObjTarget->GetEntry() == 229353 && gameObjTarget->GetDBTableGUIDLow() == 105872)) &&
+        gameObjTarget->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+        sObjectMgr->GetScriptName(gameObjTarget->GetScriptId()) == "go_wod_slaves_cage" &&
+        gameObjTarget->AI()->GossipHello(player, true))
+        return;
+
     // Impalement Insurance must consume its goober only after the native
     // opening spell and lock validation succeed. Direct GO Use cannot prove
     // that the client's dismantling cast completed.

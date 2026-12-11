@@ -13,6 +13,7 @@
 #include "SpellPackets.h"
 
 void AddSC_SmartScripts();
+void AddSC_wod_bleeding_hollow_cages();
 
 struct CostOfWarSceneInstancesTag
 {
@@ -27,6 +28,8 @@ constexpr uint32 Draenor = 1116, BurningSky = 33740, Echoes = 35023;
 constexpr uint32 Tanaan = 1464;
 constexpr uint32 TanaanIntro = 1265;
 constexpr uint32 CostOfWar = 34420, RunAway = 158985, RunAwayScene = 621, BlazeOfGlory = 34422;
+constexpr uint32 HordeBledDry = 34421, AllianceBledDry = 35240;
+constexpr ObjectGuid::LowType SouthCage = 105871, EastCage = 105872;
 constexpr uint32 ArrowheadOverlook = 34717, ArrowheadGarrison = 34720, SurpriseParty = 34682;
 constexpr uint32 PlantPruning = 33689;
 constexpr uint32 HordeEngineering = 33730, AllianceEngineering = 34098, Ketya = 75986;
@@ -361,6 +364,8 @@ std::vector<Route> const TanaanIntroRoutes =
 {
     {34420, RACE_HUMAN, 90, 258186, 258487, {34393}, {}, 0, 0, {35933, 34392}, 0, false, 0, TanaanIntro},
     {34420, RACE_ORC, 90, 258186, 258487, {34393}, {}, 0, 0, {35933, 34392}, 0, false, 0, TanaanIntro},
+    {HordeBledDry, RACE_ORC, 90, 259642, 258487, {}, {78529, 85141}, 0, 0,
+        {35933, 34392, 34393, 34420}, SouthCage, false, 0, TanaanIntro},
     {34431, RACE_HUMAN, 90, 258874, 259655, {34429}, {79583, 79585, 79593}, 0, 0,
         {35933, 34392, 34393, 34420, 34422, 34423, 34425}, 0, false, 0, TanaanIntro},
     {34432, RACE_HUMAN, 90, 258870, 259654, {34429}, {79589}, 0, 0,
@@ -387,6 +392,8 @@ std::vector<Route> const TanaanIntroRoutes =
         {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34436, 35019, 34442}, 0, false, 0, TanaanIntro},
     {34958, RACE_ORC, 90, 259313, 259313, {34439}, {117978}, 0, 0,
         {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34741, 35005, 34442}, 0, false, 0, TanaanIntro},
+    {AllianceBledDry, RACE_HUMAN, 90, 259643, 258487, {}, {82871, 85142}, 0, 0,
+        {35933, 34392, 34393, 34420}, SouthCage, false, 0, TanaanIntro},
     {35241, RACE_ORC, 90, 259641, 258486, {}, {78507}, 0, 0, {35933, 34392, 34393, 34420}, 0, false, 0, TanaanIntro},
     {35242, RACE_HUMAN, 90, 259644, 258483, {}, {78507}, 0, 0, {35933, 34392, 34393, 34420}, 0, false, 0, TanaanIntro},
     {35933, RACE_HUMAN, 90, 258186, 258186, {34398}, {113579}, 0, 0, {}, 0, false, 0, TanaanIntro},
@@ -447,6 +454,9 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     bool const ketya = objectives.count(Ketya);
     bool const bombs = clickActors.count(Firebomb);
     bool const gazloweTelescope = objectSpawns.count(123203) || objectSpawns.count(122884);
+    bool const bledDry = objectSpawns.count(SouthCage);
+    if (bledDry)
+        objectSpawns.insert(EastCage);
     uint32 const mapId = routes.front().MapId;
     char const* phaseZones = mapId == Tanaan ? "6723" : mapId == TanaanIntro ? "7025" : "6662,6719,6721,6722,6755,6878,7270,7299,7317";
     std::string const smartIds = SqlIds(smartActors);
@@ -475,10 +485,9 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(" + gossipIds + ")").c_str());
     }
     if (costOfWar)
-    {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=158985");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue=621");
-    }
+    if (costOfWar || bledDry)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(621,624,625)");
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
         "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL",
         "LEGION_DRAENOR_SHIPMENTS_SQL", "LEGION_DRAENOR_SPORE_TURRETS_SQL", "LEGION_DRAENOR_LEAFLING_SQL",
@@ -542,7 +551,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             sQuestDataStore->LoadCreatureQuestRelations();
         sQuestDataStore->LoadCreatureInvolvedRelations();
     }
-    if (gazloweTelescope || costOfWar)
+    if (gazloweTelescope || costOfWar || bledDry)
         sSpellMgr->LoadSpellScene();
     if (costOfWar)
         sSpellMgr->LoadSpellAreas();
@@ -559,13 +568,17 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     }
     if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
         sConditionMgr->LoadConditions();
-    if (!smartIds.empty())
+    if (!smartIds.empty() || bledDry)
     {
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
-        AddSC_SmartScripts();
+        if (!smartIds.empty())
+            AddSC_SmartScripts();
+        if (bledDry)
+            AddSC_wod_bleeding_hollow_cages();
         sScriptMgr->SwapScriptContext(true);
-        sSmartScriptMgr->LoadSmartAIFromDB();
     }
+    if (!smartIds.empty())
+        sSmartScriptMgr->LoadSmartAIFromDB();
 }
 
 void KillWithGuardian(DungeonPlayer& player, Map& map, Creature& enemy)
@@ -1074,6 +1087,61 @@ void UseGazloweTelescope(DungeonPlayer& player, Map& map, ObjectGuid::LowType sp
         player.HasSceneStatus(scene->MiscValue, SCENE_LAUNCH), "The original telescope did not publish its scene and quest credit");
 }
 
+void UseBleedingHollowCage(DungeonPlayer& player, Map& map, QuestObjective const& objective)
+{
+    bool const south = objective.ObjectID == 82871 || objective.ObjectID == 85141;
+    ObjectGuid::LowType const spawn = south ? SouthCage : EastCage;
+    uint32 const entry = south ? 229352 : 229353;
+    uint32 const scene = south ? 625 : 624;
+    auto const* placement = sObjectMgr->GetGOData(spawn);
+    Require(placement && placement->id == entry && placement->mapid == map.GetId(), "The original slave cage placement is missing");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* cage = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(map.GetId(), entry, spawn));
+    Require(cage && cage->GetGoType() == GAMEOBJECT_TYPE_GOOBER && cage->GetGOInfo()->GetLockId() == 93 && objective.Amount == 1,
+        "The original slave cage is not available");
+    cage->Update(5100);
+    UpdateQuestPhase(player, map, *cage);
+    Require(player.InSamePhase(cage), "The original slave cage is outside the player's story phase");
+    auto const sceneCount = [&]
+    {
+        auto const& instances = player.*Access(CostOfWarSceneInstancesTag{});
+        return std::count_if(instances.begin(), instances.end(), [scene](auto const& instance) { return instance.second == scene; });
+    };
+    auto const opening = [&]
+    {
+        constexpr uint32 Tinkering = 6477;
+        WorldPackets::Spells::CastSpell packet{WorldPacket(CMSG_CAST_SPELL)};
+        packet.Cast.SpellID = Tinkering;
+        packet.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(map.GetId(), Tinkering,
+            sObjectMgr->GetGenerator<HighGuid::Cast>()->Generate(), SPELL_CAST_TYPE_NORMAL);
+        packet.Cast.Target.Flags = TARGET_FLAG_GAMEOBJECT;
+        packet.Cast.Target.Unit = cage->GetGUID();
+        player.GetSession()->HandleCastSpellOpcode(packet);
+        for (uint32 t = 0; t < 6000; t += 50)
+            player.Unit::Update(50);
+    };
+    auto const credit = [&] { return player.GetQuestObjectiveData(objective.QuestID, objective.ObjectID); };
+    Approach(player, map, *cage, 35.f);
+    opening();
+    Require(!credit() && !sceneCount(), "A distant cast opened the original slave cage");
+    Approach(player, map, *cage);
+    Use(player, *cage);
+    WorldPackets::GameObject::GameObjReportUse report{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
+    report.Guid = cage->GetGUID();
+    player.GetSession()->HandleGameobjectReportUse(report);
+    Require(!credit() && !sceneCount() && cage->getLootState() == GO_READY, "A click bypassed the cage lock");
+    opening();
+    if (!player.IsActiveQuest(objective.QuestID))
+    {
+        Require(!credit() && !sceneCount() && cage->getLootState() == GO_READY, "The cage opened before quest acceptance");
+        return;
+    }
+    Require(credit() == 1 && sceneCount() == 1 && player.HasSceneStatus(scene, SCENE_LAUNCH),
+        "The original opening spell did not publish the slave scene and quest credit");
+    opening();
+    Require(credit() == 1 && sceneCount() == 1, "The cage opening repeated a scene or quest credit");
+}
+
 void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId)
 {
     WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
@@ -1343,6 +1411,9 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         UpdateQuestPhase(player, map, giver);
         Require(player.InSamePhase(&giver), "The original questgiver is outside the player's story phase");
     }
+    bool const bledDry = route.Quest == HordeBledDry || route.Quest == AllianceBledDry;
+    if (bledDry)
+        UseBleedingHollowCage(player, map, definition->GetObjectives().front());
     accept();
     if (baseline && route.Quest == Echoes && route.Race == RACE_HUMAN)
     {
@@ -1406,7 +1477,10 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         }
         if (objective.Type == QUEST_OBJECTIVE_MONSTER && route.ObjectSpawn)
         {
-            UseGazloweTelescope(player, map, route.ObjectSpawn, objective);
+            if (bledDry)
+                UseBleedingHollowCage(player, map, objective);
+            else
+                UseGazloweTelescope(player, map, route.ObjectSpawn, objective);
             ++kills;
             continue;
         }

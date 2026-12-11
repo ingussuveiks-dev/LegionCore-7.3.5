@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **27 kvesti pa 38 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **20** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **29 kvesti pa 40 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **18** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -51,7 +51,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 35172 | Your Second Blacksmithing Work Order | — → 77792, 79817 | kritērijs 38535 ×1 | **Atvērts.** 38535 jāsaņem no savā garnizonā pabeigta kalēja pasūtījuma. Jāatrod pirmais īstais pasūtījuma ierosinātājs un jāpārbauda nodošana 77792 vai 79817. |
 | 34398 | The Dark Portal | O206109, O206111, O206116, O206294, O207320, O207323 → 78558 | NPC 78419 ×1 | **Atvērts.** Seši sākuma dēļi un Adventure Journal ieraksti 107/108. Jāpārbauda īstais ceļš no sākuma līdz 167771/78419 un Khadgar 78558 fāzei 3263 kartē 1265. |
 | 34420 | The Cost of War | 78558 → 78559 | — | **Līdz atlīdzībai.** Alliance, Horde. Īsts ainas 621/806 apstiprinājums vai izlaišana un atlīdzība. Atsevišķi pārbaudīta atkārtota pieslēgšanās. [Aina](tanaan-cost-of-war-scene-2026-12-11.md) · [Atkārtota pieslēgšanās](tanaan-cost-of-war-reentry-2026-12-11.md) |
-| 34421 | Bled Dry | 78573 → 78559 | NPC 78529 ×1, NPC 85141 ×1 | **Atvērts.** Abas slēgtās būra veidnes 229352/229353, 93. slēdzene, izvietojumi 105871/105872. Ainas 625/624. Jāapstiprina klienta atvēršanas pakete un tās pāreja uz skripta ieskaiti 85141/78529. |
+| 34421 | Bled Dry | 78573 → 78559 | NPC 78529 ×1, NPC 85141 ×1 | **Līdz atlīdzībai.** Horde. Abu būru atvēršana ar 6477, ieskaites 85141 un 78529, ainas 625 un 624, atlīdzība pie Khadgar. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md) |
 | 34427 | A Potential Ally | 78560 → 78996 | NPC 78996 ×1 | **Atvērts.** Frostflurry Focus 159993 ir sākotnējā ieskaite. Jāizseko precīzs lietošanas mērķis pie ugunskura līdz Drek'Thar 78996 fāzei un atlīdzībai. |
 | 34431 | Masters of Shadow | 79661 → 79537 | NPC 79583 ×1, NPC 79585 ×1, NPC 79593 ×1 | **Līdz atlīdzībai.** Alliance. |
 
@@ -77,7 +77,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 34987 | The Gunpowder Plot | 78569 → 78569 | priekšmets 112323 ×1, NPC 80520 ×1 | **Atvērts.** Blackrock Powder Keg 231119/105947 dod 112323. Jāpārbauda laupīšana, 162575 faktiskā ieskaite 80520 un nodošana Hansel. |
 | 35005 | Prepare for Battle | 78553 → 78553 | priekšmets 112337 ×30 | **Daļēji.** Horde savāca 30 ieročus un saņēma naudas atlīdzību. Atlīdzības 159390 izsauktais 168172 rada kļūdu. Oriģinālā efekta definīcija vēl jāatrod. |
 | 35019 | Prepare for Battle | 78554 → 78554 | priekšmets 112337 ×30 | **Daļēji.** Alliance savāca 30 ieročus un saņēma naudas atlīdzību. Atlīdzības 159390 izsauktais 168172 rada kļūdu. Oriģinālā efekta definīcija vēl jāatrod. |
-| 35240 | Bled Dry | 81762 → 78559 | NPC 82871 ×1, NPC 85142 ×1 | **Atvērts.** Būri 229352/229353 dod Alliance ieskaites 82871/85142. Parasta lietošanas pakete izolētā pārbaudē neizsauca vajadzīgo ainu un ieskaiti. Jānoskaidro īstā atvēršanas secība. |
+| 35240 | Bled Dry | 81762 → 78559 | NPC 82871 ×1, NPC 85142 ×1 | **Līdz atlīdzībai.** Alliance. Abu būru atvēršana ar 6477, ieskaites 82871 un 85142, ainas 625 un 624, atlīdzība pie Khadgar. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md) |
 | 35241 | Vengeance for the Fallen | 81761 → 78553 | NPC 78507 ×6 | **Līdz atlīdzībai.** Horde. Seši Bleeding Hollow orki un nodošana Thrall asins bedres fāzē 3264. |
 | 35242 | Vengeance for the Fallen | 81763 → 78554 | NPC 78507 ×6 | **Līdz atlīdzībai.** Alliance. Seši Bleeding Hollow orki un nodošana Maraad asins bedres fāzē 3264. |
 | 35884 | The Home Stretch | 80521 → 78563 | NPC 81024 ×1 | **Atvērts.** Pēc 34445 jāsasaista reāla ierašanās pie 81024, Horde 167212 un saņēmējs 78563. Klienta fināla aina vēl atvērta. |
@@ -88,7 +88,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 
 Abu *Prepare for Battle* variantu tests saņēma 30 × 112337 no 81357/81367 un atlīdzības paketi. 7.3.5 `SpellEffect.db2` rindā 238031 burvestības 159390 otrajam efektam ir 140 (Force Cast) ar mērķi 168172. Šim ID nav `Spell.db2` nosaukuma vai efekta un servera žurnālā ir divi tieši šīs trūkstošās burvestības paziņojumi. TDB 735.00 hotfix arhīvā atbilstoša ieraksta nav, 12.1 arhīvā sastaptais 168172 ir *BroadcastText* citas tēmas dialogam. WoD ceļvedis un komentāri apraksta ieročus un NPC virzīšanos, bet nenosauc šo efektu. Tāpēc nepieciešams vecāks WoD burvestības izvilkums vai īsts nodošanas pakešu ieraksts. [Kvestu ceļvedis](https://www.wowhead.com/guide/quests/guide-to-questing-in-tanaan-jungle) · [Alliance nodošanas apraksts](https://www.wowhead.com/quest%3D35019/prepare-for-battle)
 
-*Bled Dry* abām frakcijām sākotnēji atvēra būri ar 6477 bez ainas un ieskaites. Aina un ieskaite palika nullē arī pēc sākotnējā būra skripta izolētas reģistrācijas un parastās slēdzenes 93 atvēršanas paketes. `go_wod_slaves_cage` atbrīvošanu izpildīja tikai ar `GossipHello(true)`. Goober ceļš izsauca `GameObject::Use` un `GossipUse`, savukārt report-use izsauca `GossipHello(false)`.
+*Bled Dry* abām frakcijām sākotnēji atvēra būri ar 6477 bez ainas un ieskaites. Atjaunota faktiskās slēdzenes atvēršanas pāreja uz atbrīvošanas skriptu. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md)
 
 *Born to Shred* laikmeta avots apraksta spēlētāja iekāpšanu prototipā, 100 pretinieku sakaušanu un nodošanu, paliekot transportā. Fāzētajam klikšķa objektam 75721 abām frakcijām ir 153073 ar kvesta nosacījumu un 153074 iedarbināšanu. Braucamais aktieris 75942 lieto Vehicle 3156 un prasmes 173000/173021. Nodošanas aktieris 75968 ir 153150 izsaukums ar parametru 3463. Jāpārbauda pāreja no īstas iekāpšanas līdz transporta ieskaitei un faktiskā 75968 atvēršana abām frakcijām. [Horde Talador ceļvedis](https://www.wow-pro.com/horde-talador-guide-source/) · [Alliance un Horde prototipa uzvedība](https://warcraft.wiki.gg/wiki/Born_to_Shred)
 

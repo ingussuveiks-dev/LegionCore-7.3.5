@@ -434,28 +434,23 @@ public:
 
         }
         
-        enum data
-        {
-            SOUTH_SCENE = 159127,
-            EASTERN_SCENE = 159126
-        };
+        bool GossipUse(Player* /*player*/) override { return true; }
+
         bool GossipHello(Player* player, bool isUse) override
         {
-            if (!isUse)
+            if (!isUse || !player->IsAlive() || !go->isSpawned() || !player->InSamePhase(go) ||
+                !go->IsWithinDistInMap(player, go->GetInteractionDistance()))
                 return true;
 
-            if (go->GetEntry() == 229353)
-            {
-                player->CastSpell(player, EASTERN_SCENE, true);
-                player->KilledMonsterCredit(85142, ObjectGuid::Empty);
-                player->KilledMonsterCredit(78529, ObjectGuid::Empty);
-            }
-            else
-            {
-                player->CastSpell(player, SOUTH_SCENE, true);
-                player->KilledMonsterCredit(82871, ObjectGuid::Empty);
-                player->KilledMonsterCredit(85141, ObjectGuid::Empty);
-            }
+            bool const alliance = player->GetTeam() == ALLIANCE;
+            uint32 const quest = alliance ? 35240 : 34421;
+            bool const eastern = go->GetEntry() == 229353;
+            uint32 const credit = alliance ? (eastern ? 85142 : 82871) : (eastern ? 78529 : 85141);
+            uint32 const sceneSpell = eastern ? 159126 : 159127;
+            if (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE &&
+                !player->GetQuestObjectiveData(quest, credit) &&
+                player->CastSpell(player, sceneSpell, true) == SPELL_CAST_OK)
+                player->KilledMonsterCredit(credit, ObjectGuid::Empty);
 
             return true;
         }
@@ -2226,6 +2221,11 @@ public:
     void OnLogout(Player* player) override { ClearBlazeCast(*player); }
 };
 
+void AddSC_wod_bleeding_hollow_cages()
+{
+    new go_wod_slaves_cage();
+}
+
 void AddSC_wod_dark_portal()
 {
     new mob_wod_thrall();
@@ -2235,7 +2235,7 @@ void AddSC_wod_dark_portal()
     new mob_wod_intro_enemy_at_portal();
     new mob_wod_intro_guldan();
     new mob_wod_frostwolf_slave();
-    new go_wod_slaves_cage();
+    AddSC_wod_bleeding_hollow_cages();
     new mob_wod_ariok();
     new mob_wod_ariok_mover();
     new npc_wod_blood_ritual_orb();
