@@ -42,6 +42,7 @@ public:
         std::array<bool, SilverHandParty::CompanionCount> _prisonCompanionDead{};
         Companions _partyRoster{};
         ObjectGuid _partyOwner;
+        ObjectGuid _standaloneParty;
         std::array<std::pair<int32, int32>, SilverHandParty::CompanionCount> _partyHealth{};
         uint32 _partyUpdateTimer = 0;
         bool _escortPartyStarted = false;
@@ -58,6 +59,8 @@ public:
                 return _partyRoster[type - SilverHandParty::FirstCompanionGuid];
             if (type == SilverHandParty::PartyOwnerGuid)
                 return _partyOwner;
+            if (type == SilverHandParty::StandalonePartyGuid)
+                return _standaloneParty;
             return InstanceScript::GetGuidData(type);
         }
 
@@ -77,21 +80,21 @@ public:
             for (auto const& reference : instance->GetPlayers())
             {
                 Player* player = reference.getSource();
-                if (!player || !player->CanContact() || player->getClass() != CLASS_PALADIN)
-                    continue;
-                Group* group = player->GetGroup();
-                if (!group || !group->isLFGGroup() || group->GetMembersCount() != 1)
+                if (!player || !player->CanContact() || player->getClass() != CLASS_PALADIN ||
+                    (player->GetQuestStatus(42120) != QUEST_STATUS_INCOMPLETE && player->GetGUID() != _partyOwner))
                     continue;
 
-                RefreshParty(player, group, scenario->GetCurrentStep());
+                RefreshParty(player, scenario->GetCurrentStep());
                 break;
             }
         }
 
-        void RefreshParty(Player* player, Group* group, uint32 step)
+        void RefreshParty(Player* player, uint32 step)
         {
+            Group* group = player->GetGroup();
             Companions roster{};
-            if (player->GetQuestStatus(42120) == QUEST_STATUS_INCOMPLETE && !player->GetQuestRewardStatus(42120) &&
+            if ((!group || (group->isLFGGroup() && group->GetMembersCount() == 1)) &&
+                player->GetQuestStatus(42120) == QUEST_STATUS_INCOMPLETE && !player->GetQuestRewardStatus(42120) &&
                 step >= 1 && step <= 8 && (_escortPartyStarted || step >= 2))
             {
                 uint32 section = step <= 3 ? 0 : step == 4 ? 1 : 2;
@@ -107,14 +110,29 @@ public:
                 }
             }
 
-            if (_partyRoster != roster || _partyOwner != player->GetGUID())
+            // The camp teleports a solo player directly. Use a distinct Party
+            // GUID subtype for the instance roster without creating a Group.
+            ObjectGuid standaloneParty;
+            if (!group && roster != Companions{})
+                standaloneParty = ObjectGuid::Create<HighGuid::Party>(instance->GetInstanceId(), 1);
+
+            if (_partyRoster != roster || _partyOwner != player->GetGUID() || _standaloneParty != standaloneParty)
             {
-                bool sendRoster = _partyRoster != roster;
+                ObjectGuid previousStandaloneParty = _standaloneParty;
+                bool sendRoster = _partyRoster != roster || previousStandaloneParty != standaloneParty;
                 _partyOwner = player->GetGUID();
                 _partyRoster = roster;
+                _standaloneParty = standaloneParty;
                 _partyHealth = {};
+                if (!previousStandaloneParty.IsEmpty() && standaloneParty.IsEmpty())
+                    SilverHandParty::ClearStandaloneRoster(player, previousStandaloneParty);
                 if (sendRoster)
-                    group->SendUpdateToPlayer(_partyOwner);
+                {
+                    if (group)
+                        group->SendUpdateToPlayer(_partyOwner);
+                    else if (!standaloneParty.IsEmpty() && SilverHandParty::SendStandaloneRoster(player))
+                        TC_LOG_INFO("scripts", "Silver Hand: sent solo companion roster for instance %u at step %u", instance->GetInstanceId(), step);
+                }
             }
 
             auto companions = SilverHandParty::GetCompanions(player);
@@ -144,8 +162,12 @@ public:
             if (_partyOwner != player->GetGUID())
                 return;
             bool hadCompanions = _partyRoster != Companions{};
+            ObjectGuid standaloneParty = _standaloneParty;
             _partyOwner.Clear();
             _partyRoster = {};
+            _standaloneParty.Clear();
+            if (!standaloneParty.IsEmpty())
+                SilverHandParty::ClearStandaloneRoster(player, standaloneParty);
             if (Group* group = player->GetGroup(); group && hadCompanions)
                 group->SendUpdateToPlayer(player->GetGUID());
         }

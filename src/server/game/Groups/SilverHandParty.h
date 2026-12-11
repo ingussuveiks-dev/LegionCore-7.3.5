@@ -5,6 +5,7 @@
 #include <array>
 
 class Creature;
+class ObjectGuid;
 class Player;
 class Unit;
 
@@ -14,9 +15,12 @@ namespace SilverHandParty
     constexpr uint32 FirstCompanionGuid = 109201;
     constexpr uint32 CompanionCount = 3;
     constexpr uint32 PartyOwnerGuid = FirstCompanionGuid + CompanionCount;
+    constexpr uint32 StandalonePartyGuid = PartyOwnerGuid + 1;
 
     std::array<Creature*, CompanionCount> GetCompanions(Player const* player);
     bool IsCompanion(Player const* player, Unit const* unit);
+    bool SendStandaloneRoster(Player* player);
+    void ClearStandaloneRoster(Player* player, ObjectGuid const& partyGuid);
 }
 
 #endif

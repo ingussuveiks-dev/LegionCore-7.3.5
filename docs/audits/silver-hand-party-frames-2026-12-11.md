@@ -13,3 +13,5 @@ Five translation units compiled in Release. The final link selected the verified
 Client verification remains open for selection from all three frames, a real health change after healing, and roster updates on phase changes, companion deaths and exit. The active gameplay workflow deferred standalone native, regression and startup tests.
 
 Seven intermediate objects and archives totaling 597,694,480 bytes were removed after the roster build. The roster shipped with the Keeper's Rest route repair in the combined worldserver. The deployment identity, rollback and cleanup are recorded in the [Keeper's Rest audit](silver-hand-keepers-rest-route-2026-12-11.md).
+
+The subsequent client retest found that the Tirisfal camp's direct solo entry never creates the LFG group expected by this first implementation. The [solo party audit](silver-hand-solo-party-2026-12-11.md) records the cause and the corrected publication path.

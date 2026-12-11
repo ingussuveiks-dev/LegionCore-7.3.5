@@ -1782,7 +1782,7 @@ std::array<Creature*, SilverHandParty::CompanionCount> SilverHandParty::GetCompa
 
     Group const* group = player->GetGroup();
     InstanceScript* script = player->GetInstanceScript();
-    if (!group || !group->isLFGGroup() || group->GetMembersCount() != 1 || !script ||
+    if ((group && (!group->isLFGGroup() || group->GetMembersCount() != 1)) || !script ||
         script->GetGuidData(PartyOwnerGuid) != player->GetGUID())
         return companions;
 
@@ -1803,6 +1803,75 @@ bool SilverHandParty::IsCompanion(Player const* player, Unit const* unit)
         return false;
     auto companions = GetCompanions(player);
     return std::find(companions.begin(), companions.end(), unit) != companions.end();
+}
+
+static void AppendSilverHandCompanions(WorldPackets::Party::PartyUpdate& packet, Player const* player)
+{
+    auto companions = SilverHandParty::GetCompanions(player);
+    for (uint32 i = 0; i < companions.size(); ++i)
+        if (Creature* actor = companions[i])
+        {
+            WorldPackets::Party::GroupPlayerInfos companion;
+            companion.GUID = actor->GetGUID();
+            companion.Name = actor->GetName();
+            companion.Class = CLASS_PALADIN;
+            companion.Status = MEMBER_STATUS_ONLINE;
+            companion.RolesAssigned = i == 0 ? lfg::PLAYER_ROLE_TANK : lfg::PLAYER_ROLE_DAMAGE;
+            packet.PlayerList.push_back(companion);
+            packet.PartyFlags &= ~GROUP_FLAG_ONE_PERSON_PARTY;
+        }
+}
+
+bool SilverHandParty::SendStandaloneRoster(Player* player)
+{
+    if (!player->IsInWorld() || player->GetMapId() != 1539 || player->GetGroup())
+        return false;
+    InstanceScript* script = player->GetInstanceScript();
+    if (!script || script->GetGuidData(PartyOwnerGuid) != player->GetGUID())
+        return false;
+    ObjectGuid partyGuid = script->GetGuidData(StandalonePartyGuid);
+    if (partyGuid.IsEmpty())
+        return false;
+
+    WorldPackets::Party::PartyUpdate packet;
+    packet.PartyIndex = GROUP_CATEGORY_INSTANCE;
+    packet.PartyType = GROUP_TYPE_NORMAL;
+    packet.PartyGUID = partyGuid;
+    packet.LeaderGUID = player->GetGUID();
+    packet.MyIndex = 0;
+    auto& owner = packet.PlayerList.emplace_back();
+    owner.GUID = player->GetGUID();
+    owner.Name = player->GetName();
+    owner.Class = player->getClass();
+    owner.Status = MEMBER_STATUS_ONLINE;
+    AppendSilverHandCompanions(packet, player);
+    if (packet.PlayerList.size() == 1)
+        return false;
+
+    packet.DifficultySettings.emplace();
+    packet.DifficultySettings->DungeonDifficultyID = player->GetMap()->GetDifficultyID();
+    packet.LootSettings.emplace();
+    packet.LootSettings->Method = PERSONAL_LOOT;
+    player->SetPartyType(GROUP_CATEGORY_INSTANCE, GROUP_TYPE_NORMAL);
+    packet.SequenceNum = player->NextGroupUpdateSequenceNumber(GROUP_CATEGORY_INSTANCE);
+    player->SendDirectMessage(packet.Write());
+    return true;
+}
+
+void SilverHandParty::ClearStandaloneRoster(Player* player, ObjectGuid const& partyGuid)
+{
+    if (Group const* group = player->GetGroup(); group && group->GetGroupCategory() == GROUP_CATEGORY_INSTANCE)
+        return;
+
+    player->SetPartyType(GROUP_CATEGORY_INSTANCE, GROUP_TYPE_NONE);
+    WorldPackets::Party::PartyUpdate packet;
+    packet.PartyIndex = GROUP_CATEGORY_INSTANCE;
+    packet.PartyType = GROUP_TYPE_NONE;
+    packet.PartyFlags = GROUP_FLAG_DESTROYED;
+    packet.PartyGUID = partyGuid;
+    packet.MyIndex = -1;
+    packet.SequenceNum = player->NextGroupUpdateSequenceNumber(GROUP_CATEGORY_INSTANCE);
+    player->SendDirectMessage(packet.Write());
 }
 
 void Group::SendUpdateToPlayer(ObjectGuid playerGUID, MemberSlot* slot /*= nullptr*/)
@@ -1860,19 +1929,7 @@ void Group::SendUpdateToPlayer(ObjectGuid playerGUID, MemberSlot* slot /*= nullp
         partyUpdate.PlayerList.push_back(playerInfos);
     }
 
-    auto companions = SilverHandParty::GetCompanions(player);
-    for (uint32 i = 0; i < companions.size(); ++i)
-        if (Creature* actor = companions[i])
-        {
-            WorldPackets::Party::GroupPlayerInfos companion;
-            companion.GUID = actor->GetGUID();
-            companion.Name = actor->GetName();
-            companion.Class = CLASS_PALADIN;
-            companion.Status = MEMBER_STATUS_ONLINE;
-            companion.RolesAssigned = i == 0 ? lfg::PLAYER_ROLE_TANK : lfg::PLAYER_ROLE_DAMAGE;
-            partyUpdate.PlayerList.push_back(companion);
-            partyUpdate.PartyFlags &= ~GROUP_FLAG_ONE_PERSON_PARTY;
-        }
+    AppendSilverHandCompanions(partyUpdate, player);
 
     if (GetMembersCount())
     {

@@ -545,7 +545,11 @@ void WorldSession::HandleRequestPartyJoinUpdates(WorldPackets::Party::RequestPar
 {
     Group* group = GetPlayer()->GetGroup();
     if (!group)
+    {
+        if (packet.PartyIndex == GROUP_CATEGORY_INSTANCE)
+            SilverHandParty::SendStandaloneRoster(GetPlayer());
         return;
+    }
 
     group->SendUpdate();
     group->SendTargetIconList(packet.PartyIndex);
