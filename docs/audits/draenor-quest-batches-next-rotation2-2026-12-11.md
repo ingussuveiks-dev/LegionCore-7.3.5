@@ -1,5 +1,7 @@
 # Draenor 90.–100. līmeņa kvesti — otrā 10×10 pārbaudes kārta
 
+Atkārtotie testi apstiprināja atlīdzību 13 no šajā kārtā atvērtajiem 26 kvestiem. [Atkārtotās pārbaudes rezultāti](draenor-remaining26-2026-12-11.md)
+
 No 498 kandidātiem atlasīti 100 unikāli kvesti desmit grupās. Atlase sākta pēc iepriekšējās 100 kvestu kārtas un pabeigtajiem individuālajiem labojumiem. Servera pārbaudēs līdz atlīdzībai iziets **91 frakciju maršruts**, aptverot **74 kvestus**. Tabulā norādīti šķēršļi **26** kvestiem bez apstiprinātas atlīdzības. Papildus pārbaudīts *THAELIN!* 35140 kā saistīts 35141 priekšnoteikums.
 
 TDB 735.00 un 12.1.0.26091 izmantoti sākšanas un nodošanas saišu pārbaudei. Attiecīgi sakrita 202 un 202 saites. Pārbaudēs izmantota spēles servera pieņemšana un atlīdzības apstrāde, oriģinālie izvietojumi, mērķu ieskaite un laupījums. Izolētiem tēliem, kur tas nepieciešams, sagatavota priekšvēsture. Klienta izspēle šajā kārtā vēl jāapstiprina.
