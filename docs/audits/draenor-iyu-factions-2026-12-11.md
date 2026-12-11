@@ -1,0 +1,5 @@
+# Iyu un Power of the Genesaur frakciju piedāvājumi
+
+Alliance kvestiem *Iyu* 35235 un *Power of the Genesaur* 35255 vietējā datubāzē bija visu rasu maska. Sākotnējā servera pārbaudē Horde spēlētājs ar Alliance ķēdes priekšnoteikumiem varēja pieņemt abus. Šai ķēdei ir savi Horde kvesti 35510 un 35416. [Alliance Iyu](https://warcraft.wiki.gg/wiki/Iyu_%28Alliance%29), [Alliance turpinājums](https://warcraft.wiki.gg/wiki/Power_of_the_Genesaur_%28Alliance%29), [Horde Iyu](https://www.wowhead.com/quest%3D35510/iyu), [Horde turpinājums](https://www.wowhead.com/quest%3D35416/power-of-the-genesaur)
+
+Ar migrāciju `2026_12_11_10_iyu_alliance_quest_factions.sql` Horde pieņemšana tika noraidīta abiem Alliance ierakstiem. Alliance maršrutā pēc pieņemšanas parādījās Iyu 78819 izvietojums 383449, viņa nāve ieskaitījās un Yrel izsniedza 35235 atlīdzību. Pārbaudīta arī 35255 atlīdzība Alliance un 35416 atlīdzība Horde. Abi darba serveri startēja un korekti aizvērās ar kodu 0. Pēc pārbaudēm nebija jaunu servera kļūdu, brīdinājumu vai avāriju. Izspēle klientā paliek pārbaudāma atsevišķi.
