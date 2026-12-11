@@ -566,7 +566,7 @@ void WorldSession::HandleRequestPartyMemberStats(WorldPackets::Party::RequestPar
             {
                 auto& stats = partyMemberStats.MemberStats;
                 stats.GUID = actor->GetGUID();
-                stats.Status = MEMBER_STATUS_ONLINE;
+                stats.Status = MEMBER_STATUS_ONLINE | (actor->IsAlive() ? 0 : MEMBER_STATUS_DEAD);
                 stats.Level = actor->getLevel();
                 stats.CurrentHealth = actor->GetHealth();
                 stats.MaxHealth = actor->GetMaxHealth();

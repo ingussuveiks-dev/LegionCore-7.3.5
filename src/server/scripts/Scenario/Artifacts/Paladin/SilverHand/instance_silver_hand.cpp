@@ -8,6 +8,7 @@
 #include "Group.h"
 #include "PartyPackets.h"
 #include "SilverHandParty.h"
+#include "TemporarySummon.h"
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include "MapManager.h"
@@ -31,18 +32,21 @@ public:
         instance_silver_hand_InstanceMapScript(InstanceMap* map) : InstanceScript(map) {}
 
         using Companions = std::array<ObjectGuid, SilverHandParty::CompanionCount>;
-        static constexpr uint64 CompanionSpawns[3][SilverHandParty::CompanionCount] =
+        static constexpr uint64 CompanionSpawns[4][SilverHandParty::CompanionCount] =
         {
             {361895, 361893, 361894}, // Travard, Efrina, Duvall at the entrance
             {361991, 361986, 361987}, // At the broken ritual
-            {362006, 362008, 362009}  // In the prison
+            {362006, 362008, 362009}, // In the prison
+            {362046, SilverHandParty::RitualLyanaeSpawn, 371010} // Anak, Lyanae, Kelissa at the ritual
         };
 
-        std::array<Companions, 3> _companionActors{};
+        std::array<Companions, 4> _companionActors{};
         std::array<bool, SilverHandParty::CompanionCount> _prisonCompanionDead{};
         Companions _partyRoster{};
         ObjectGuid _partyOwner;
         ObjectGuid _standaloneParty;
+        ObjectGuid _ritualTravard;
+        GuidSet _ritualEnemies;
         std::array<std::pair<int32, int32>, SilverHandParty::CompanionCount> _partyHealth{};
         uint32 _partyUpdateTimer = 0;
         bool _escortPartyStarted = false;
@@ -51,6 +55,8 @@ public:
         {
             if (type == SilverHandParty::StartEscortParty && value == 1)
                 _escortPartyStarted = true;
+            if (type == SilverHandParty::RefreshRitualParty && value == 1)
+                _partyUpdateTimer = 0;
         }
 
         ObjectGuid GetGuidData(uint32 type) const override
@@ -95,16 +101,17 @@ public:
             Companions roster{};
             if ((!group || (group->isLFGGroup() && group->GetMembersCount() == 1)) &&
                 player->GetQuestStatus(42120) == QUEST_STATUS_INCOMPLETE && !player->GetQuestRewardStatus(42120) &&
-                step >= 1 && step <= 8 && (_escortPartyStarted || step >= 2))
+                step >= 1 && step <= 10 && (_escortPartyStarted || step >= 2) &&
+                !player->GetQuestObjectiveData(42120, 106357))
             {
-                uint32 section = step <= 3 ? 0 : step == 4 ? 1 : 2;
+                uint32 section = step <= 3 ? 0 : step == 4 ? 1 : step < 9 ? 2 : 3;
                 for (uint32 i = 0; i < roster.size(); ++i)
                 {
                     if (section == 2 && _prisonCompanionDead[i])
                         continue;
                     ObjectGuid guid = _companionActors[section][i];
                     Creature* actor = guid.IsEmpty() ? nullptr : instance->GetCreature(guid);
-                    if (actor && actor->IsInWorld() && !actor->IsPreDelete() && actor->IsAlive() &&
+                    if (actor && actor->IsInWorld() && !actor->IsPreDelete() && (actor->IsAlive() || step >= 9) &&
                         player->InSamePhase(actor) && !player->IsHostileTo(actor))
                         roster[i] = guid;
                 }
@@ -136,6 +143,7 @@ public:
             }
 
             auto companions = SilverHandParty::GetCompanions(player);
+            AssistCompanionCombat(player, companions, step);
             for (uint32 i = 0; i < companions.size(); ++i)
                 if (Creature* actor = companions[i])
                 {
@@ -146,10 +154,73 @@ public:
 
                     WorldPackets::Party::PartyMemberStatseUpdate update;
                     update.MemberState.GUID = actor->GetGUID();
+                    update.MemberState.Status = MEMBER_STATUS_ONLINE | (actor->IsAlive() ? 0 : MEMBER_STATUS_DEAD);
                     update.MemberState.CurrentHealth = health.first;
                     update.MemberState.MaxHealth = health.second;
                     player->SendDirectMessage(update.Write());
                 }
+        }
+
+        static bool IsEscortOpponent(Unit const* unit, uint32 step)
+        {
+            if (!unit || !unit->IsCreature())
+                return false;
+            switch (unit->GetEntry())
+            {
+                case 106578: // Flesh Spawn
+                case 106579: // Masterless Faceless One
+                case 106580: // Faceless Corruptor
+                    return step == 1 || step == 2 || step == 4 || step == 5;
+                case 106624: // G'norz the Crazed
+                    return step == 2;
+                case 106669: // Horrific Aberration
+                    return step == 5;
+                default:
+                    return false;
+            }
+        }
+
+        void AssistCompanionCombat(Player* player, std::array<Creature*, SilverHandParty::CompanionCount> const& companions, uint32 step)
+        {
+            if (step != 1 && step != 2 && step != 4 && step != 5 && step != 9)
+                return;
+
+            for (Creature* actor : companions)
+            {
+                if (!actor || !actor->IsAlive() || !actor->IsAIEnabled || !actor->GetCharmerGUID().IsEmpty() ||
+                    actor->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CASTING))
+                    continue;
+                if (Unit const* victim = actor->getVictim(); victim && victim->IsAlive() && victim->IsInWorld())
+                    continue;
+
+                auto attack = [actor](Unit* target)
+                {
+                    if (!target || !target->IsAlive() || !target->IsInWorld() || !actor->IsWithinDistInMap(target, 70.0f) ||
+                        !actor->IsWithinLOSInMap(target) || !actor->IsValidAttackTarget(target))
+                        return false;
+                    actor->AI()->AttackStart(target);
+                    return actor->getVictim() == target;
+                };
+
+                if (step == 9)
+                {
+                    for (ObjectGuid const& guid : _ritualEnemies)
+                        if (attack(instance->GetCreature(guid)))
+                            break;
+                    continue;
+                }
+
+                Unit* opponent = player->getAttackerForHelper();
+                if (IsEscortOpponent(opponent, step) && attack(opponent))
+                    continue;
+                for (Creature* ally : companions)
+                    if (ally && ally->IsAlive())
+                    {
+                        opponent = ally->getAttackerForHelper();
+                        if (IsEscortOpponent(opponent, step) && attack(opponent))
+                            break;
+                    }
+            }
         }
 
         void OnPlayerEnter(Player* player) override
@@ -189,10 +260,18 @@ public:
 
         void OnCreatureCreate(Creature* creature) override
         {
+            if (creature->GetEntry() == 114242 && creature->GetPhases().count(7003))
+                _companionActors[3][3] = creature->GetGUID();
+
             uint64 spawn = creature->GetDBTableGUIDLow();
+            if (spawn == 362048 && creature->GetEntry() == 106777)
+                _ritualTravard = creature->GetGUID();
+            if (!_ritualTravard.IsEmpty() && (creature->GetEntry() == 106578 || creature->GetEntry() == 106580 || creature->GetEntry() == 106719))
+                if (TempSummon* waveEnemy = creature->ToTempSummon(); waveEnemy && waveEnemy->GetSummonerGUID() == _ritualTravard)
+                    _ritualEnemies.insert(creature->GetGUID());
             for (uint32 section = 0; section < _companionActors.size(); ++section)
                 for (uint32 i = 0; i < SilverHandParty::CompanionCount; ++i)
-                    if (spawn == CompanionSpawns[section][i])
+                    if (spawn && spawn == CompanionSpawns[section][i])
                         _companionActors[section][i] = creature->GetGUID();
 
             switch (creature->GetEntry())
@@ -212,6 +291,7 @@ public:
         void OnCreatureRemove(Creature* creature) override
         {
             InstanceScript::OnCreatureRemove(creature);
+            _ritualEnemies.erase(creature->GetGUID());
             for (auto& actors : _companionActors)
                 for (ObjectGuid& guid : actors)
                     if (guid == creature->GetGUID())
@@ -222,6 +302,7 @@ public:
 
         void CreatureDies(Creature* creature, Unit* /*killer*/) override
         {
+            _ritualEnemies.erase(creature->GetGUID());
             for (uint32 i = 1; i < SilverHandParty::CompanionCount; ++i)
                 if (_companionActors[2][i] == creature->GetGUID())
                     _prisonCompanionDead[i] = true;

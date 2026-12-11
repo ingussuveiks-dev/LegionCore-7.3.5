@@ -27,6 +27,8 @@
 #include "Group.h"
 #include "SilverHandParty.h"
 #include "InstanceScript.h"
+#include "Scenario.h"
+#include "ScenarioMgr.h"
 #include <utility>
 #include "Formulas.h"
 #include "ObjectAccessor.h"
@@ -1790,7 +1792,7 @@ std::array<Creature*, SilverHandParty::CompanionCount> SilverHandParty::GetCompa
     {
         ObjectGuid guid = script->GetGuidData(FirstCompanionGuid + i);
         Creature* actor = guid.IsEmpty() ? nullptr : player->GetMap()->GetCreature(guid);
-        if (actor && actor->IsInWorld() && !actor->IsPreDelete() && actor->IsAlive() &&
+        if (actor && actor->IsInWorld() && !actor->IsPreDelete() &&
             player->InSamePhase(actor) && !player->IsHostileTo(actor))
             companions[i] = actor;
     }
@@ -1805,6 +1807,22 @@ bool SilverHandParty::IsCompanion(Player const* player, Unit const* unit)
     return std::find(companions.begin(), companions.end(), unit) != companions.end();
 }
 
+bool SilverHandParty::JoinRitualParty(Player* player, Creature* actor)
+{
+    if (actor->GetEntry() != 106775 || actor->GetDBTableGUIDLow() != RitualLyanaeSpawn ||
+        actor->GetMapId() != 1539 || !actor->IsInMap(player) || !actor->InSamePhase(player) ||
+        player->getClass() != CLASS_PALADIN || player->GetQuestStatus(42120) != QUEST_STATUS_INCOMPLETE ||
+        player->GetQuestRewardStatus(42120))
+        return false;
+    InstanceScript* script = actor->GetInstanceScript();
+    Scenario* scenario = sScenarioMgr->GetScenario(actor->GetInstanceId());
+    if (!script || !scenario || scenario->GetScenarioId() != 1092)
+        return false;
+
+    script->SetData(RefreshRitualParty, 1);
+    return true;
+}
+
 static void AppendSilverHandCompanions(WorldPackets::Party::PartyUpdate& packet, Player const* player)
 {
     auto companions = SilverHandParty::GetCompanions(player);
@@ -1815,7 +1833,7 @@ static void AppendSilverHandCompanions(WorldPackets::Party::PartyUpdate& packet,
             companion.GUID = actor->GetGUID();
             companion.Name = actor->GetName();
             companion.Class = CLASS_PALADIN;
-            companion.Status = MEMBER_STATUS_ONLINE;
+            companion.Status = MEMBER_STATUS_ONLINE | (actor->IsAlive() ? 0 : MEMBER_STATUS_DEAD);
             companion.RolesAssigned = i == 0 ? lfg::PLAYER_ROLE_TANK : lfg::PLAYER_ROLE_DAMAGE;
             packet.PlayerList.push_back(companion);
             packet.PartyFlags &= ~GROUP_FLAG_ONE_PERSON_PARTY;

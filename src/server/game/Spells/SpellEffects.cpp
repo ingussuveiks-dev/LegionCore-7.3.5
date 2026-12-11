@@ -46,6 +46,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "SilverHandParty.h"
 #include "GroupMgr.h"
 #include "Guild.h"
 #include "GuildMgr.h"
@@ -10008,6 +10009,9 @@ void Spell::EffectJoinOrLeavePlayerParty(SpellEffIndex effIndex)
     Creature* creature = m_caster->ToCreature();
     if (!creature)
        return;
+
+    if (m_spellInfo->Id == 212162 && SilverHandParty::JoinRitualParty(player, creature))
+        return;
 
     if (!group)
     {
