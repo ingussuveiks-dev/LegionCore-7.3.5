@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **36 kvesti pa 48 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **11** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **38 kvesti pa 51 ceļu**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **9** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -49,7 +49,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 35393 | Spiritual Matters | 82179 → 80864 | — | **Līdz atlīdzībai.** Alliance. Pēc 35372 pārbaudīts līdz atlīdzībai pie Gar'rok 80864. Vēsturiskā pašsaite 35393 šajā pārbaudē pāreju nebloķēja. |
 | 33765 | Dark Enemies | 75005 → 74043 | NPC 80162 ×8 | **Līdz atlīdzībai.** Alliance. Pārbaude sākta pēc A Hero's Welcome 33075. Darba datos Samaara piedāvā 33765 arī bez šīs atlīdzības. Esošie avoti pierāda stāsta secību, bet nenosaka prasības servera pārbaudi. |
 | 35172 | Your Second Blacksmithing Work Order | — → 77792, 79817 | kritērijs 38535 ×1 | **Atvērts.** 38535 jāsaņem no savā garnizonā pabeigta kalēja pasūtījuma. Jāatrod pirmais īstais pasūtījuma ierosinātājs un jāpārbauda nodošana 77792 vai 79817. |
-| 34398 | The Dark Portal | O206109, O206111, O206116, O206294, O207320, O207323 → 78558 | NPC 78419 ×1 | **Atvērts.** Seši sākuma dēļi un Adventure Journal ieraksti 107/108. Jāpārbauda īstais ceļš no sākuma līdz 167771/78419 un Khadgar 78558 fāzei 3263 kartē 1265. |
+| 34398 | The Dark Portal | O206109, O206111, O206116, O206294, O207320, O207323 → 78558 | NPC 78419 ×1 | **Līdz atlīdzībai.** Alliance cilvēks pieņēma no Hero's Call Board 206111. Khadgar izvēle, filmas apstiprinājums, 167771/78419, īsts worldport uz 1265 un atlīdzība pārbaudīti. Pārējiem pieciem dēļiem un Adventure Journal ierakstiem 107/108 sākums vēl nav atkārtots. |
 | 34420 | The Cost of War | 78558 → 78559 | — | **Līdz atlīdzībai.** Alliance, Horde. Īsts ainas 621/806 apstiprinājums vai izlaišana un atlīdzība. Atsevišķi pārbaudīta atkārtota pieslēgšanās. [Aina](tanaan-cost-of-war-scene-2026-12-11.md) · [Atkārtota pieslēgšanās](tanaan-cost-of-war-reentry-2026-12-11.md) |
 | 34421 | Bled Dry | 78573 → 78559 | NPC 78529 ×1, NPC 85141 ×1 | **Līdz atlīdzībai.** Horde. Abu būru atvēršana ar 6477, ieskaites 85141 un 78529, ainas 625 un 624, atlīdzība pie Khadgar. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md) |
 | 34427 | A Potential Ally | 78560 → 78996 | NPC 78996 ×1 | **Līdz atlīdzībai.** Horde. Īsts Frostflurry Focus lietojums uguns aplī, ainas 648 izlaišana, 159993 un atlīdzība pie Drek'Thar. [Frostflurry audits](tanaan-potential-ally-frostflurry-2026-12-11.md) |
@@ -82,7 +82,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 35242 | Vengeance for the Fallen | 81763 → 78554 | NPC 78507 ×6 | **Līdz atlīdzībai.** Alliance. Seši Bleeding Hollow orki un nodošana Maraad asins bedres fāzē 3264. |
 | 35884 | The Home Stretch | 80521 → 78563 | NPC 81024 ×1 | **Līdz atlīdzībai.** Alliance. Pārbaudīta faktiskā ierašanās un nodošana pie Khadgar. 167213 publicēja ainu 818, un 167221 aizveda uz karti 1116. |
 | 35933 | Azeroth's Last Stand | 78558 → — | priekšmets 113579 ×1 | **Līdz atlīdzībai.** Alliance, Horde. Sākotnējais kvests pēc 34398. Iron Horde Missive 113579 no īsta sākuma radījuma un atlīdzība pie Khadgar. |
-| 36881 | The Dark Portal | 78423 → 78558 | NPC 78419 ×1 | **Atvērts.** Piedāvātājs 78423 un saņēmējs 78558. Jāpierāda, kad darbojas šis atsevišķais sākuma variants un kas izpilda 167771/78419. |
+| 36881 | The Dark Portal | 78423 → 78558 | NPC 78419 ×1 | **Līdz atlīdzībai.** Alliance cilvēks un Horde orks pieņēma no Khadgar 78423. Īstā saruna, filmas apstiprinājums un worldport deva 78419 ieskaiti. Tanaan Khadgar 78558 deva vienu atlīdzību un piedāvāja 35933. |
 
 ## Šķēršļu izmeklēšana
 
@@ -101,3 +101,6 @@ Abu *Prepare for Battle* variantu tests saņēma 30 × 112337 no 81357/81367 un 
 Darba pasaules un autentifikācijas serveri sasniedza gatavību un korekti beidza darbu ar kodu 0. Pēc atkārtotajiem testiem nav jaunu avāriju, brīdinājumu vai darba DBErrors ierakstu. Izolētā MariaDB beidza darbu ar kodu 0, un pārbaudes tēlu priekšmetu un atlīdzību atlikums ir nulle. Astoņi savienojumu pārtraukumi sekoja agrās *The Cost of War* pārbaudes zondes avārijai uz nederīga tukša `IN ()`. Zondē salabots vaicājums un veiksmīgi atkārtots gan sākotnējais pretpiemērs, gan labotais ceļš.
 
 428 diagnostikas failu kopiju SHA-256 pārbaudītas arhīvā `build-extractors/bin/Release/fixed/2026-12-11-draenor-quest-batches-tenth`. Starp pagaidu būvēm noņemtas 12 datnes, kopā 1 563 536 792 baiti. Konkrētie ceļi un summas saglabāti `cleanup.json`. Saglabāta viena pēdējā kanonisko bināro datņu atgriešanas kopija un `remaining-tanaan` neizlabotā 168172 pierādījumi. Kanoniskā `Crashes` mape ir tukša. Iepriekšējais 14 337 baitu `DBErrors.log` saglabāts.
+
+
+[The Dark Portal pārbaude](tanaan-dark-portal-admission-2026-12-11.md)
