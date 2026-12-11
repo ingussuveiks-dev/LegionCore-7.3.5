@@ -8,15 +8,25 @@
 #include "LootPackets.h"
 #include "NPCPackets.h"
 #include "QuestPackets.h"
+#include "ScenePackets.h"
 #include "SmartScriptMgr.h"
 #include "SpellPackets.h"
 
 void AddSC_SmartScripts();
 
+struct CostOfWarSceneInstancesTag
+{
+    using Type = std::unordered_map<uint32, uint32> Player::*;
+    friend Type Access(CostOfWarSceneInstancesTag);
+};
+template struct FixtureAccess<CostOfWarSceneInstancesTag, &Player::m_sceneInstanceID>;
+
 namespace
 {
 constexpr uint32 Draenor = 1116, BurningSky = 33740, Echoes = 35023;
 constexpr uint32 Tanaan = 1464;
+constexpr uint32 TanaanIntro = 1265;
+constexpr uint32 CostOfWar = 34420, RunAway = 158985, RunAwayScene = 621, BlazeOfGlory = 34422;
 constexpr uint32 ArrowheadOverlook = 34717, ArrowheadGarrison = 34720, SurpriseParty = 34682;
 constexpr uint32 PlantPruning = 33689;
 constexpr uint32 HordeEngineering = 33730, AllianceEngineering = 34098, Ketya = 75986;
@@ -328,6 +338,12 @@ std::vector<Route> const TanaanStoryRoutes =
     {38581, RACE_HUMAN, 100, 299518, 297955, {38445}, {90960, 91935}, 0, 0, {}, 0, true, 0, Tanaan},
 };
 
+std::vector<Route> const TanaanIntroRoutes =
+{
+    {34420, RACE_HUMAN, 90, 258186, 258487, {34393}, {}, 0, 0, {35933, 34392}, 0, false, 0, TanaanIntro},
+    {34420, RACE_ORC, 90, 258186, 258487, {34393}, {}, 0, 0, {35933, 34392}, 0, false, 0, TanaanIntro},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -372,14 +388,17 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             objectives.insert(route.ClickActor);
         }
     }
+    bool const costOfWar = quests.count(CostOfWar);
+    if (costOfWar)
+        quests.insert(BlazeOfGlory);
     std::string const questIds = SqlIds(quests);
     std::string const giverGuids = SqlIds(questgivers);
-    std::string const objectiveIds = SqlIds(objectives);
+    std::string const objectiveIds = objectives.empty() ? "0" : SqlIds(objectives);
     std::string const clickIds = SqlIds(clickActors);
     bool const ketya = objectives.count(Ketya);
     bool const bombs = clickActors.count(Firebomb);
     uint32 const mapId = routes.front().MapId;
-    char const* phaseZones = mapId == Tanaan ? "6723" : "6662,6719,6721,6722,6755,6878,7270,7299,7317";
+    char const* phaseZones = mapId == Tanaan ? "6723" : mapId == TanaanIntro ? "7025" : "6662,6719,6721,6722,6755,6878,7270,7299,7317";
     std::string const smartIds = SqlIds(smartActors);
     std::string const gossipIds = SqlIds(gossipMenus);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -387,6 +406,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
         "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(" + questIds + "))" +
         " OR (SourceTypeOrReferenceId=1 AND SourceEntry IN(" + objectiveIds + "))" +
+        (costOfWar ? " OR (SourceTypeOrReferenceId=17 AND SourceEntry=158985)" : "") +
         (ketya ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6662 AND SourceEntry=32)" : "") +
         (bombs ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6722 AND SourceEntry=36)" : "") +
         (phased ? std::string(" OR (SourceTypeOrReferenceId=23 AND SourceGroup IN(") + phaseZones + "))" : "") +
@@ -404,10 +424,15 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE gossip_menu AS SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(" + gossipIds + ")").c_str());
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(" + gossipIds + ")").c_str());
     }
+    if (costOfWar)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=158985");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue=621");
+    }
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
         "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL",
         "LEGION_DRAENOR_SHIPMENTS_SQL", "LEGION_DRAENOR_SPORE_TURRETS_SQL", "LEGION_DRAENOR_LEAFLING_SQL",
-        "LEGION_DRAENOR_TROPHIES_SQL"})
+        "LEGION_DRAENOR_TROPHIES_SQL", "LEGION_DRAENOR_COST_OF_WAR_SQL"})
         if (char const* migration = std::getenv(setting))
         {
             std::ifstream sql(migration);
@@ -465,6 +490,10 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             sQuestDataStore->LoadCreatureQuestRelations();
         sQuestDataStore->LoadCreatureInvolvedRelations();
     }
+    if (costOfWar)
+        sSpellMgr->LoadSpellScene();
+    if (costOfWar)
+        sSpellMgr->LoadSpellAreas();
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
     if (ketya || bombs || phased)
         sObjectMgr->LoadPhaseDefinitions();
@@ -756,6 +785,73 @@ void UpdateQuestPhase(DungeonPlayer& player, Map& map, WorldObject& actor)
     player.UpdateZone(zone, area);
     player.GetPhaseMgr().Recalculate();
     player.GetPhaseMgr().Update();
+}
+
+void CheckCostOfWar(Route const& route, bool baseline)
+{
+    Map map(TanaanIntro, route.Quest + route.Race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, route.Race, 2620000 + route.Quest * 4 + route.Race);
+    Prepare(player);
+    player.SetLevel(route.Level);
+    for (uint32 prerequisite : route.PhaseHistory)
+        player.SetRewardedQuest(prerequisite);
+
+    Creature& giver = FindEnemy(map, route.Giver);
+    UpdateQuestPhase(player, map, giver);
+    AcceptAt(player, map, giver, CostOfWar);
+    Require(!player.IsActiveQuest(CostOfWar) && !player.HasSceneStatus(RunAwayScene, SCENE_LAUNCH),
+        "Cost of War began before the Portal's Power reward");
+    player.SetRewardedQuest(route.Prerequisites.front());
+    UpdateQuestPhase(player, map, giver);
+    Require(player.InSamePhase(&giver) && !player.HasSceneStatus(RunAwayScene, SCENE_LAUNCH),
+        "The initial Khadgar phase or quest admission changed");
+    AcceptAt(player, map, giver, CostOfWar);
+    Require(player.GetQuestStatus(CostOfWar) == QUEST_STATUS_COMPLETE && player.GetQuestStatus(BlazeOfGlory) == QUEST_STATUS_NONE,
+        "Khadgar did not accept the original Cost of War quest before Blaze of Glory");
+
+    Creature& receiver = FindEnemy(map, route.Receiver);
+    UpdateQuestPhase(player, map, receiver);
+    Require(!player.InSamePhase(&receiver), "The destination Khadgar appeared without a completed scene");
+    if (baseline)
+    {
+        Require(!player.HasAura(RunAway) && !player.HasSceneStatus(RunAwayScene, SCENE_LAUNCH),
+            "The expected old Run Away scene lockout did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL quest 34420 race " << uint32(route.Race) <<
+            " Khadgar remains hidden when Blaze of Glory is not started\n";
+        return;
+    }
+
+    Require(player.HasAura(RunAway) && player.HasSceneStatus(RunAwayScene, SCENE_LAUNCH),
+        "The original Run Away scene did not launch");
+    uint32 instance = 0;
+    for (auto const& [id, scene] : player.*Access(CostOfWarSceneInstancesTag{}))
+        if (scene == RunAwayScene)
+            instance = std::max(instance, id);
+    Require(instance != 0, "No original Run Away scene instance was published to the player");
+    WorldPackets::Scene::SceneInstance playback{WorldPacket(CMSG_SCENE_PLAYBACK_COMPLETE)};
+    playback.SceneInstanceID = instance;
+    if (route.Race == RACE_ORC)
+        player.GetSession()->HandleScenePlaybackCanceled(playback);
+    else
+        player.GetSession()->HandleScenePlaybackComplete(playback);
+    UpdateQuestPhase(player, map, receiver);
+    Require(player.HasSceneStatus(RunAwayScene, SCENE_COMPLETE) && !player.HasAura(RunAway) && player.InSamePhase(&receiver),
+        "The acknowledged Run Away scene did not reveal the original destination Khadgar");
+
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = CostOfWar;
+    reward.QuestGiverGUID = receiver.GetGUID();
+    uint64 const before = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    uint64 const after = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(CostOfWar) && after > before && player.GetMoney() == after,
+        "The original Khadgar did not reward Cost of War exactly once");
+    AcceptAt(player, map, receiver, BlazeOfGlory);
+    Require(player.IsActiveQuest(BlazeOfGlory) && !player.HasAura(RunAway),
+        "The normal Blaze of Glory follow-up was not available after the reward");
+    std::cout << "PASS quest 34420 race " << uint32(route.Race) <<
+        " credited 1 original scene and received the reward\n";
 }
 
 void CheckItemStartRoute(Route const& route, bool naturalItemLoot)
@@ -1368,8 +1464,9 @@ int main(int argc, char** argv)
         bool const naturalItemLoot = itemStart && std::getenv("LEGION_DRAENOR_NATURAL_ITEM_LOOT");
         bool const additionalStory = std::getenv("LEGION_DRAENOR_ADDITIONAL_STORY_ROUTES");
         bool const tanaanStory = std::getenv("LEGION_DRAENOR_TANAAN_STORY_ROUTES");
-        bool const phased = explore || area || delivery || itemStart || additionalStory || tanaanStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const tanaanIntro = std::getenv("LEGION_DRAENOR_TANAAN_INTRO_ROUTES");
+        bool const phased = explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         LoadCombatFixture(routes, phased, itemStart, naturalItemLoot);
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{routes.front().MapId, {}}});
@@ -1401,6 +1498,11 @@ int main(int argc, char** argv)
             if (!selected || selected == route.Quest)
                 try
                 {
+                    if (route.Quest == CostOfWar)
+                    {
+                        CheckCostOfWar(route, std::getenv("LEGION_DRAENOR_COST_OF_WAR_BASELINE"));
+                        continue;
+                    }
                     if (itemStart)
                     {
                         CheckItemStartRoute(route, naturalItemLoot);

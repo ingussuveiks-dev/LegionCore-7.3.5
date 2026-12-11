@@ -1,0 +1,9 @@
+# The Cost of War aina un nodošana
+
+Tanaan ievada kartē 1265 kvesta 34420 nodošanas Khadgar izvietojums `258487` kļūst redzams fāzē 3264 pēc oriģinālās *Run Away* ainas `621/806` atzīmes. Darba `spell_area` ieraksts burvestībai `158985` prasīja aizsāktu vai jau atlīdzinātu *Blaze of Glory* 34422. Sākotnējā stāstā Khadgar vispirms pieņem *The Cost of War* un tad piedāvā *Blaze of Glory*. Izolētā sākotnējo datu pārbaudē pēc pieņemšanas aina nepalaidās un Khadgar fāzē 3264 nebija redzams abām frakcijām. [WoD ievada secība](https://www.wow-pro.com/assault-on-the-dark-portal/)
+
+Migrācija `2026_12_11_01_tanaan_cost_of_war_scene.sql` ierobežo `158985` ar aktīvu 34420 un izņem 34422 prasību. Saglabāta sākotnējā zona 7025, ainas pakotne un esošā burvestības pārbaude pret jau pabeigtu ainu. Nepabeigts priekšnoteikums nelaiž ainu, un vienkārša ierašanās bez ainas atzīmes nepadara nodošanas Khadgar redzamu.
+
+`NativeDraenorLevelingCombat.cpp` režīmā `LEGION_DRAENOR_TANAAN_INTRO_ROUTES` abām frakcijām pārbaudīta pieņemšana pie sākotnējā Khadgar `258186`, īstā ainas instance, fāzes maiņa, vienreizēja atlīdzība pie `258487` un faktiskā 34422 pieņemšana. Alliance apstiprināja ainas pabeigšanu, bet Horde izmantoja klienta ainas izlaišanas paketi. Abi izmantoja servera izsniegto instanci. Sākotnējo datu kontrolpārbaude atkārtoja bloķējumu. Klienta ainas attēlojums, skaņa un pilnā iešana no portāla līdz Blood Bowl vēl jāpārbauda.
+
+Darba migrācijas statuss ir `RELEASED` ar atjauninātāja SHA-1 `09C2B193C65507EF8F90E880C7D2ABC77070698C`. Pēc migrācijas abi darba serveri sasniedza gatavību un noslēdzās ar kodu 0 bez jaunām avārijām, neizskaidrotiem brīdinājumiem vai papildu `DBErrors.log` ierakstiem. Testa diagnostikas kopijas saglabātas `build-extractors/bin/Release/fixed/2026-12-11-draenor-quest-batches-tenth/`.
