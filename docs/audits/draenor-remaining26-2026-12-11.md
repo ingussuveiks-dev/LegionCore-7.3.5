@@ -2,6 +2,8 @@
 
 Atkārtoti izskatīti visi 26 kvesti no iepriekšējās 10×10 kārtas. Līdz atlīdzībai serverī apstiprināti **13 kvesti** pa **13 frakciju maršrutiem**. Tabulā aprakstīti pārējie **13**. Klienta izspēle un ainu attēlojums vēl jāapstiprina. [Sākotnējā 10×10 kārta](draenor-quest-batches-next-rotation2-2026-12-11.md)
 
+No šiem 13 kvestiem nākamajā pārbaudē seši sasniedza atlīdzību serverī. Atjauninātie šķēršļi, video laiki un vēsturiskie izvietojumi apkopoti turpinājumā. [13 kvestu turpinājums](draenor-video13-2026-12-12.md)
+
 | Kvests | Rezultāts |
 |---|---|
 | 33530 *Nightmare in the Tomb* | **Atvērts.** Pārbaudīti atšķirīgie 34458 un 35249 frakciju priekšnoteikumi. Tuvums pie Tagar 76745 nedeva 75112 ieskaiti, lai gan 7674500 izsauc 154933 un burvestības otrajā efektā ir 75112. Jāpārbauda 156394 ainas un Teron’gor dzīves cikla mijiedarbība ar šo skriptu. |
