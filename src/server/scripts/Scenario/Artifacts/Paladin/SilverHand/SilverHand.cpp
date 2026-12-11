@@ -26,6 +26,8 @@
 
 namespace SilverHandCompanion
 {
+    constexpr int32 StartEntranceSwim = 10993804;
+
     void Recover(Creature* actor, bool& pendingHeal, bool& waitHeal)
     {
         if (!pendingHeal)
@@ -261,6 +263,11 @@ public:
             player->PlayerTalkClass->ClearMenus();
             player->CLOSE_GOSSIP_MENU();
             me->GetMotionMaster()->MovePath(10993804, false);
+
+            for (uint32 entry : {106371u, 106370u})
+                if (Creature* companion = me->FindNearestCreature(entry, 50.0f, true))
+                    if (companion->IsAIEnabled)
+                        companion->AI()->SetGUID(me->GetGUID(), SilverHandCompanion::StartEntranceSwim);
         }
 
         void CompleteEntranceArrival()
@@ -1326,6 +1333,42 @@ public:
         EventMap events;
         bool wait_heal;
         bool _pendingHealRecovery = false;
+        ObjectGuid _entranceLeader;
+
+        void SetGUID(ObjectGuid const& guid, int32 id) override
+        {
+            if (id != SilverHandCompanion::StartEntranceSwim || !_entranceLeader.IsEmpty() ||
+                (me->GetDBTableGUIDLow() != 361893 && me->GetDBTableGUIDLow() != 361894))
+                return;
+            Creature* travard = ObjectAccessor::GetCreature(*me, guid);
+            Scenario* scenario = SilverHandFirstPath::Context(travard);
+            if (!scenario || scenario->GetCurrentStep() != 1 || !me->InSamePhase(travard))
+                return;
+
+            _entranceLeader = guid;
+            // Following a moving target can cut the bend and choose the surface above the tunnel.
+            me->GetMotionMaster()->MovePath(10993804, false);
+        }
+
+        void FinishEntranceSwim()
+        {
+            if (_entranceLeader.IsEmpty())
+                return;
+            MotionMaster* motion = me->GetMotionMaster();
+            if (motion->GetMotionSlotType(MOTION_SLOT_IDLE) != WAYPOINT_MOTION_TYPE)
+                return;
+            auto const* path = static_cast<WaypointMovementGenerator<Creature> const*>(motion->GetMotionSlot(MOTION_SLOT_IDLE));
+            if (path->GetPathId() != 10993804 || !path->IsPathComplete())
+                return;
+            Creature* travard = ObjectAccessor::GetCreature(*me, _entranceLeader);
+            Scenario* scenario = SilverHandFirstPath::Context(travard);
+            if (!scenario || scenario->GetCurrentStep() < 1 || scenario->GetCurrentStep() > 3 || !me->InSamePhase(travard))
+                return;
+
+            _entranceLeader.Clear();
+            float angle = me->GetEntry() == 106371 ? -PET_FOLLOW_ANGLE : PET_FOLLOW_ANGLE;
+            motion->MoveFollow(travard, PET_FOLLOW_DIST, angle, MOTION_SLOT_IDLE);
+        }
 
         void Reset() override
         {
@@ -1378,6 +1421,7 @@ public:
             if (me->HasUnitState(UNIT_STATE_STUNNED))
                 return;
 
+            FinishEntranceSwim();
             if (!UpdateVictim())
                 return;
 
