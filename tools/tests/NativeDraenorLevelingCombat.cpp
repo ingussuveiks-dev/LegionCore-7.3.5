@@ -42,6 +42,8 @@ constexpr uint32 SporeBeGone = 35079, SporeTurret = 81135;
 constexpr uint32 IyunWeald = 36571, ThornyLeafling = 85809, PodlingPunt = 85815;
 constexpr uint32 SteamwheedlePreservation = 1711;
 constexpr uint32 CrippledCaravan = 33786, Fiona = 76204;
+constexpr uint32 GunpowderPlot = 34987;
+constexpr ObjectGuid::LowType PowderKeg = 105947, MakeshiftPlunger = 105949;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
 
@@ -394,6 +396,10 @@ std::vector<Route> const TanaanIntroRoutes =
         {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34436, 35019, 34442}, 0, false, 0, TanaanIntro},
     {34958, RACE_ORC, 90, 259313, 259313, {34439}, {117978}, 0, 0,
         {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34741, 35005, 34442}, 0, false, 0, TanaanIntro},
+    {GunpowderPlot, RACE_HUMAN, 90, 259262, 259262, {34439}, {112323, 80520}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34434, 34436, 35019, 34442}, PowderKeg, false, 0, TanaanIntro},
+    {GunpowderPlot, RACE_ORC, 90, 259262, 259262, {34439}, {112323, 80520}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34740, 34741, 35005, 34442}, PowderKeg, false, 0, TanaanIntro},
     {AllianceBledDry, RACE_HUMAN, 90, 259643, 258487, {}, {82871, 85142}, 0, 0,
         {35933, 34392, 34393, 34420}, SouthCage, false, 0, TanaanIntro},
     {35241, RACE_ORC, 90, 259641, 258486, {}, {78507}, 0, 0, {35933, 34392, 34393, 34420}, 0, false, 0, TanaanIntro},
@@ -461,6 +467,9 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     bool const bledDry = objectSpawns.count(SouthCage);
     if (bledDry)
         objectSpawns.insert(EastCage);
+    bool const gunpowder = objectSpawns.count(PowderKeg);
+    if (gunpowder)
+        objectSpawns.insert(MakeshiftPlunger);
     uint32 const mapId = routes.front().MapId;
     char const* phaseZones = mapId == Tanaan ? "6723" : mapId == TanaanIntro ? "7025" : "6662,6719,6721,6722,6755,6878,7270,7299,7317";
     std::string const smartIds = SqlIds(smartActors);
@@ -520,6 +529,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     if (!objectSpawns.empty())
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=" +
             std::to_string(mapId) + " AND guid IN(" + SqlIds(objectSpawns) + ")").c_str());
+    if (gunpowder)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=231119");
     if (gazloweTelescope)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(465,476)");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
@@ -560,6 +571,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     if (costOfWar)
         sSpellMgr->LoadSpellAreas();
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
+    if (gunpowder)
+        (LootTemplates_Gameobject.*Access(BonusLootTableTag{}))();
     if (ketya || bombs || phased)
         sObjectMgr->LoadPhaseDefinitions();
     if (!clickIds.empty())
@@ -1146,6 +1159,55 @@ void UseBleedingHollowCage(DungeonPlayer& player, Map& map, QuestObjective const
     Require(credit() == 1 && sceneCount() == 1, "The cage opening repeated a scene or quest credit");
 }
 
+GameObject& FindOriginalGameObject(Map& map, ObjectGuid::LowType spawn, uint32 entry)
+{
+    auto const* placement = sObjectMgr->GetGOData(spawn);
+    Require(placement && placement->id == entry && placement->mapid == map.GetId(), "The original object placement is missing");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* object = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(map.GetId(), entry, spawn));
+    Require(object, "The original object is unavailable");
+    object->Update(5100);
+    return *object;
+}
+
+void OpenQuestObject(DungeonPlayer& player, GameObject& object, uint32 spell)
+{
+    WorldPackets::Spells::CastSpell packet{WorldPacket(CMSG_CAST_SPELL)};
+    packet.Cast.SpellID = spell;
+    packet.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(object.GetMapId(), spell,
+        sObjectMgr->GetGenerator<HighGuid::Cast>()->Generate(), SPELL_CAST_TYPE_NORMAL);
+    packet.Cast.Target.Flags = TARGET_FLAG_GAMEOBJECT;
+    packet.Cast.Target.Unit = object.GetGUID();
+    player.GetSession()->HandleCastSpellOpcode(packet);
+    for (uint32 t = 0; t < 6000; t += 50)
+        player.Unit::Update(50);
+}
+
+void TakeQuestObjectLoot(DungeonPlayer& player, Map& map, GameObject& chest, uint32 item)
+{
+    UpdateQuestPhase(player, map, chest);
+    Require(chest.GetGoType() == GAMEOBJECT_TYPE_CHEST && chest.GetGOInfo()->GetLockId() == 43 &&
+        player.InSamePhase(&chest), "The original quest chest is outside the player's story phase");
+    OpenQuestObject(player, chest, 6478);
+    Require(player.GetLootGUID() == chest.GetGUID() && chest.getLootState() == GO_ACTIVATED,
+        "The original chest did not publish its loot");
+    auto* loot = chest.IsPersonal() ? player.GetPersonalLoot(chest.GetGUID()) : &chest.loot;
+    Require(loot, "The original chest had no loot container");
+    WorldPackets::Loot::LootResponse response;
+    loot->BuildLootResponse(response, &player, ALL_PERMISSION);
+    auto slot = std::find_if(response.Items.begin(), response.Items.end(),
+        [item](auto const& loot) { return loot.Loot.ItemID == item; });
+    Require(slot != response.Items.end() && slot->Quantity == 1, "The original chest did not contain the quest item");
+    uint32 const before = player.GetItemCount(item);
+    WorldPackets::Loot::AutoStoreLootItem request{WorldPacket(CMSG_LOOT_ITEM)};
+    request.Loot.push_back({loot->GetGUID(), slot->LootListID});
+    player.GetSession()->HandleAutostoreLootItemOpcode(request);
+    Require(player.GetItemCount(item) == before + 1, "The original chest item was not stored");
+    WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+    release.Unit = chest.GetGUID();
+    player.GetSession()->HandleLootRelease(release);
+}
+
 void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId)
 {
     WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
@@ -1478,7 +1540,10 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         }
         if (objective.Type == QUEST_OBJECTIVE_ITEM)
         {
-            CollectQuestItems(player, map, objective);
+            if (route.Quest == GunpowderPlot)
+                TakeQuestObjectLoot(player, map, FindOriginalGameObject(map, PowderKeg, 231119), credit);
+            else
+                CollectQuestItems(player, map, objective);
             remainingQuestItems.emplace_back(credit, player.GetItemCount(credit) - uint32(objective.Amount));
             kills += objective.Amount;
             continue;
@@ -1493,6 +1558,14 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         {
             if (bledDry)
                 UseBleedingHollowCage(player, map, objective);
+            else if (route.Quest == GunpowderPlot)
+            {
+                auto& plunger = FindOriginalGameObject(map, MakeshiftPlunger, 231066);
+                UpdateQuestPhase(player, map, plunger);
+                Require(player.InSamePhase(&plunger) && plunger.GetGOInfo()->GetLockId() == 93, "The original plunger is unavailable");
+                OpenQuestObject(player, plunger, 6477);
+                Require(player.GetQuestObjectiveData(route.Quest, credit) == 1, "The original plunger did not credit Assist the Dwarves");
+            }
             else
                 UseGazloweTelescope(player, map, route.ObjectSpawn, objective);
             ++kills;
@@ -1624,7 +1697,8 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         Require(!player.IsActiveQuest(alternate), "A rewarded Arrowhead path still allowed its alternate offer");
     }
     std::cout << "PASS quest " << route.Quest << " race " << uint32(route.Race) << " credited " << kills <<
-        (!remainingQuestItems.empty() ? " original looted items" :
+        (route.Quest == GunpowderPlot ? " original loot and interaction objectives" :
+            !remainingQuestItems.empty() ? " original looted items" :
             route.ClickCredit && !route.GossipMenu ? " original kill and interaction objectives" :
             route.ClickActor || route.ObjectSpawn || route.TalkObjectives || route.Quest == CrippledCaravan ? " original interactions" :
             definition->GetObjectives().empty() ? " required objectives" : " original kills") << " and received the reward\n";

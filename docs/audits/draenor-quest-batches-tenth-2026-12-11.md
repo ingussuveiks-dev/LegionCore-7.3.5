@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **30 kvesti pa 41 ceļam**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **17** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīts **31 kvests pa 43 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **16** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -74,7 +74,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 
 | ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
 | --- | --- | --- | --- | --- |
-| 34987 | The Gunpowder Plot | 78569 → 78569 | priekšmets 112323 ×1, NPC 80520 ×1 | **Atvērts.** Blackrock Powder Keg 231119/105947 dod 112323. Jāpārbauda laupīšana, 162575 faktiskā ieskaite 80520 un nodošana Hansel. |
+| 34987 | The Gunpowder Plot | 78569 → 78569 | priekšmets 112323 ×1, NPC 80520 ×1 | **Līdz atlīdzībai.** Abas frakcijas atvēra 231119/105947 ar 6478, pārnesa īsto 112323 un iedarbināja 231066/105949 ar 6477. Native 162575 piešķīra 80520, katrs ceļš deva vienu atlīdzību pie Hansel 259262. Klientā vēl jāpārbauda pulvera taka un aina. |
 | 35005 | Prepare for Battle | 78553 → 78553 | priekšmets 112337 ×30 | **Daļēji.** Horde savāca 30 ieročus un saņēma naudas atlīdzību. Atlīdzības 159390 izsauktais 168172 rada kļūdu. Oriģinālā efekta definīcija vēl jāatrod. |
 | 35019 | Prepare for Battle | 78554 → 78554 | priekšmets 112337 ×30 | **Daļēji.** Alliance savāca 30 ieročus un saņēma naudas atlīdzību. Atlīdzības 159390 izsauktais 168172 rada kļūdu. Oriģinālā efekta definīcija vēl jāatrod. |
 | 35240 | Bled Dry | 81762 → 78559 | NPC 82871 ×1, NPC 85142 ×1 | **Līdz atlīdzībai.** Alliance. Abu būru atvēršana ar 6477, ieskaites 82871 un 85142, ainas 625 un 624, atlīdzība pie Khadgar. [Bled Dry audits](tanaan-bled-dry-2026-12-11.md) |
