@@ -13,7 +13,7 @@ The player reached Ritual Defense and showed only a Lyanae frame, with Lyanae de
 | 5. Into the Dark | Phase 7000 replaces the trio with their procession copies. These copies can assist against the crypt enemies. |
 | 6. The Maw of the Beast | Phase 7002 replaces the trio with their prison copies. They can assist against the Horrific Aberration. The native scripted deaths remove Efrina and Duvall from the party. |
 | 7. Escaping the Prison | Travard remains after the siblings' deaths. The retreat does not acquire targets through the new assist code. |
-| 8. Aid to the Fallen | Travard remains. The four phase-7001 Paladins are the separate heal and cleanse targets. Their existing rescue scripts remain responsible for their progression. |
+| 8. Aid to the Fallen | Travard remains. The four phase-7001 Paladins are the separate heal and cleanse targets. Their existing rescue scripts remain responsible for their progression. The separate prison Mordoth can engage Travard, as recorded in the [Mordoth audit](silver-hand-ritual-mordoth-2026-12-11.md). |
 | 9. Something is Coming | Travard leads the return to the crypt. The escort assist does not start a fight during this move. |
 | 10. Ritual Defense | Shieldbearer Anak is the tank. The live phase 7003 contains Anak 106774/362046, Lyanae 106775/362045 and Kelissa Stilwell 114243/371010. They respond to the ritual's actual owned summons when they have no living target. The ritual's Travard is channeling. |
 | 11. The Silver Hand | Ritual defenders remain in the roster until the artifact is acquired or the player exits. Existing wave and artifact advancement remain separate from party membership. |

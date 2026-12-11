@@ -45,8 +45,15 @@ public:
         Companions _partyRoster{};
         ObjectGuid _partyOwner;
         ObjectGuid _standaloneParty;
+        ObjectGuid _prisonMordoth;
         ObjectGuid _ritualTravard;
+        ObjectGuid _ritualMordoth;
         GuidSet _ritualEnemies;
+        uint32 _finaleRetryTimer = 0;
+        uint8 _finaleAttempts = 0;
+        bool _finaleSpoken = false;
+        bool _mordothDefeated = false;
+        bool _mordothBound = false;
         std::array<std::pair<int32, int32>, SilverHandParty::CompanionCount> _partyHealth{};
         uint32 _partyUpdateTimer = 0;
         bool _escortPartyStarted = false;
@@ -72,6 +79,7 @@ public:
 
         void Update(uint32 diff) override
         {
+            _finaleRetryTimer = _finaleRetryTimer > diff ? _finaleRetryTimer - diff : 0;
             if (_partyUpdateTimer > diff)
             {
                 _partyUpdateTimer -= diff;
@@ -82,6 +90,9 @@ public:
             Scenario* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
             if (!scenario || scenario->GetScenarioId() != 1092)
                 return;
+
+            if (scenario->GetCurrentStep() == 10 && !_finaleRetryTimer)
+                DispatchFinale();
 
             for (auto const& reference : instance->GetPlayers())
             {
@@ -182,6 +193,16 @@ public:
 
         void AssistCompanionCombat(Player* player, std::array<Creature*, SilverHandParty::CompanionCount> const& companions, uint32 step)
         {
+            if (step == 7)
+            {
+                Creature* travard = companions[0];
+                Creature* mordoth = _prisonMordoth.IsEmpty() ? nullptr : instance->GetCreature(_prisonMordoth);
+                if (travard && travard->IsAlive() && mordoth && mordoth->IsAlive() && mordoth->IsAIEnabled &&
+                    !mordoth->getVictim() && mordoth->IsWithinDistInMap(travard, 70.0f) &&
+                    mordoth->IsWithinLOSInMap(travard) && mordoth->IsValidAttackTarget(travard))
+                    mordoth->AI()->AttackStart(travard);
+                return;
+            }
             if (step != 1 && step != 2 && step != 4 && step != 5 && step != 9)
                 return;
 
@@ -226,6 +247,8 @@ public:
         void OnPlayerEnter(Player* player) override
         {
             slaghammer.Rejoin(player);
+            _finaleAttempts = 0;
+            _finaleRetryTimer = 0;
         }
 
         void OnPlayerLeave(Player* player) override
@@ -264,11 +287,25 @@ public:
                 _companionActors[3][3] = creature->GetGUID();
 
             uint64 spawn = creature->GetDBTableGUIDLow();
+            if (spawn == 362044 && creature->GetEntry() == 106719)
+                _prisonMordoth = creature->GetGUID();
             if (spawn == 362048 && creature->GetEntry() == 106777)
+            {
                 _ritualTravard = creature->GetGUID();
+                _finaleAttempts = 0;
+            }
             if (!_ritualTravard.IsEmpty() && (creature->GetEntry() == 106578 || creature->GetEntry() == 106580 || creature->GetEntry() == 106719))
                 if (TempSummon* waveEnemy = creature->ToTempSummon(); waveEnemy && waveEnemy->GetSummonerGUID() == _ritualTravard)
+                {
                     _ritualEnemies.insert(creature->GetGUID());
+                    if (creature->GetEntry() == 106719)
+                    {
+                        _ritualMordoth = creature->GetGUID();
+                        _mordothDefeated = false;
+                        _mordothBound = false;
+                        _finaleAttempts = 0;
+                    }
+                }
             for (uint32 section = 0; section < _companionActors.size(); ++section)
                 for (uint32 i = 0; i < SilverHandParty::CompanionCount; ++i)
                     if (spawn && spawn == CompanionSpawns[section][i])
@@ -303,6 +340,11 @@ public:
         void CreatureDies(Creature* creature, Unit* /*killer*/) override
         {
             _ritualEnemies.erase(creature->GetGUID());
+            if (creature->GetGUID() == _ritualMordoth)
+            {
+                _mordothDefeated = true;
+                _finaleAttempts = 0;
+            }
             for (uint32 i = 1; i < SilverHandParty::CompanionCount; ++i)
                 if (_companionActors[2][i] == creature->GetGUID())
                     _prisonCompanionDead[i] = true;
@@ -374,53 +416,60 @@ public:
             return &loc_res_pla;
         }
         
-        GuidSet _finaleActorsStarted;
-        bool _finaleDiscoveryPending = false;
-
-        void QueueFinaleDiscovery()
+        void DispatchFinale()
         {
-            if (_finaleDiscoveryPending)
+            _finaleRetryTimer = 1000;
+            if ((_finaleSpoken && (_mordothBound || _mordothDefeated)) || _finaleAttempts >= 30)
                 return;
 
-            _finaleDiscoveryPending = true;
-            TC_LOG_WARN("scripts", "Silver Hand finale: missing actors; retry discovery in1000ms");
-            AddDelayedEvent(1000, [this]() -> void
+            bool hasParticipant = false;
+            for (auto const& reference : instance->GetPlayers())
             {
-                _finaleDiscoveryPending = false;
-                Scenario* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
-                if (!scenario || scenario->GetScenarioId() != 1092 || scenario->GetCurrentStep() != 10)
+                Player* player = reference.getSource();
+                if (player && player->IsInWorld() && player->CanContact() && player->getClass() == CLASS_PALADIN &&
+                    player->GetQuestStatus(42120) == QUEST_STATUS_INCOMPLETE && !player->GetQuestRewardStatus(42120))
                 {
-                    TC_LOG_WARN("scripts", "Silver Hand finale: dropping stale actor discovery");
-                    return;
+                    hasParticipant = true;
+                    break;
                 }
-                onScenarionNextStep(10);
-            });
-        }
-
-        void CastBlindingLight(Creature* boss)
-        {
-            SpellCastResult result = boss->CastSpell(boss, 215260);
-            boss->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC| UNIT_FLAG_IMMUNE_TO_NPC | UNIT_FLAG_NOT_ATTACKABLE_1);
-            if (result == SPELL_CAST_OK)
+            }
+            if (!hasParticipant)
                 return;
 
-            ObjectGuid guid = boss->GetGUID();
-            TC_LOG_WARN("scripts", "Silver Hand finale: Blinding Light failed with result %u; retry in1000ms", uint32(result));
-            AddDelayedEvent(1000, [this, guid]() -> void
+            if (!_finaleSpoken)
             {
-                Scenario* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
-                Creature* boss = instance->GetCreature(guid);
-                if (!scenario || scenario->GetScenarioId() != 1092 || scenario->GetCurrentStep() != 10 ||
-                    !boss || boss->GetGUID() != guid || !boss->IsInWorld() || boss->IsPreDelete() || !boss->IsAlive() ||
-                    boss->GetEntry() != 106719 || boss->GetMapId() != 1539 || boss->GetMap() != instance)
+                Creature* travard = _ritualTravard.IsEmpty() ? nullptr : instance->GetCreature(_ritualTravard);
+                if (travard && travard->IsInWorld() && !travard->IsPreDelete() && travard->IsAlive() && travard->IsAIEnabled)
                 {
-                    _finaleActorsStarted.erase(guid);
-                    TC_LOG_WARN("scripts", "Silver Hand finale: dropping stale Blinding Light retry");
-                    return;
+                    _finaleSpoken = true;
+                    travard->AI()->Talk(3);
                 }
-                CastBlindingLight(boss);
-            });
+            }
+
+            int32 spellResult = -1;
+            if (!_mordothDefeated && !_mordothBound)
+            {
+                Creature* mordoth = _ritualMordoth.IsEmpty() ? nullptr : instance->GetCreature(_ritualMordoth);
+                if (mordoth && mordoth->IsInWorld() && !mordoth->IsPreDelete() && mordoth->IsAlive())
+                {
+                    SpellCastResult result = mordoth->CastSpell(mordoth, 215260);
+                    mordoth->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC | UNIT_FLAG_NOT_ATTACKABLE_1);
+                    spellResult = int32(result);
+                    _mordothBound = result == SPELL_CAST_OK;
+                }
+            }
+
+            if (_finaleSpoken && (_mordothBound || _mordothDefeated))
+                return;
+
+            ++_finaleAttempts;
+            if (_finaleAttempts == 1 || _finaleAttempts == 30)
+                TC_LOG_WARN("scripts", "Silver Hand finale: instance %u, Travard speech %s, Mordoth %s, Blinding Light result %d, attempt %u/30",
+                    instance->GetInstanceId(), _finaleSpoken ? "delivered" : "waiting",
+                    _mordothDefeated ? "dead" : _mordothBound ? "bound" : _ritualMordoth.IsEmpty() ? "unregistered" : "waiting",
+                    spellResult, uint32(_finaleAttempts));
         }
+
 
         void onScenarionNextStep(uint32 newStep) override
         {
@@ -448,48 +497,8 @@ public:
                     }
                 }
             }
-            if (newStep == 10)
-            {
-                Map::PlayerList const &PlList = instance->GetPlayers();
-
-                if (PlList.isEmpty())
-                {
-                    QueueFinaleDiscovery();
-                    return;
-                }
-
-                bool travardFound = false;
-                bool mordothFound = false;
-                for (Map::PlayerList::const_iterator i = PlList.begin(); i != PlList.end(); ++i)
-                {
-                    Player* player = i->getSource();
-                    if (!player || !player->CanContact())
-                        continue;
-
-                    if (!travardFound)
-                    {
-                        if (Creature* travar = player->FindNearestCreature(106777, 70.0f, true))
-                        {
-                            travardFound = true;
-                            if (_finaleActorsStarted.insert(travar->GetGUID()).second)
-                                travar->AI()->Talk(3);
-                        }
-                    }
-                    if (!mordothFound)
-                    {
-                        if (Creature* boss = player->FindNearestCreature(106719, 70.0f, true))
-                        {
-                            mordothFound = true;
-                            if (_finaleActorsStarted.insert(boss->GetGUID()).second)
-                                CastBlindingLight(boss);
-                        }
-                    }
-                    if (travardFound && mordothFound)
-                        break;
-                }
-                if (!travardFound || !mordothFound)
-                    QueueFinaleDiscovery();
-            }
+            if (newStep == 10 && scenario->GetCurrentStep() == 10)
+                DispatchFinale();
         }
     };
 };
