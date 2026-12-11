@@ -1,0 +1,26 @@
+# Gorgrond priekšmetu kvesti un Draenor stāsta atlīdzības
+
+## Trofejas, sarunas un stāsta fāzes
+
+Pārbaudīti 25 kvesti pa 28 frakciju ceļiem. `NativeDraenorLevelingCombat.cpp` izmanto sākotnējos aktierus, reālās kvestu un laupījuma paketes un servera fāžu aprēķinu. Agrāko stāsta kvestu atlīdzības zonde vajadzības gadījumā ielādē pirms pieņemšanas. [Desmit grupu audits](draenor-quest-batches-ninth-2026-12-11.md)
+
+Zondes režīmi ir `LEGION_DRAENOR_ADDITIONAL_STORY_ROUTES`, `LEGION_DRAENOR_TANAAN_STORY_ROUTES` un `LEGION_DRAENOR_ITEM_START_ROUTES`. Pēdējam režīmam `LEGION_DRAENOR_NATURAL_ITEM_LOOT` saglabā darba krišanas iespēju, un `LEGION_DRAENOR_COMBAT_QUEST` atlasa vienu kvestu.
+
+- *Trophy of Glory* 35813, 35816, 36502 un 36503 pārbaudīti arī ar darba krišanas iespējām. Līķa laupījums atver pareizās frakcijas kvestu no `ItemSparse` norādītā priekšmeta, pieņemšanā to patērē un ļauj nodošanā saņemt atlīdzību vienreiz. Ar garantētu testa laupījumu atkārtota radījuma nāve pēc nodošanas vairs nedeva sākuma priekšmetu. [Gorgrond reto radījumu ceļvedis](https://www.wowhead.com/guide/exploration/wod/rares-and-treasures-in-gorgrond)
+- *The Only Way to Travel* 34971 un 34981 pārbaudīti no atbilstošā priekšnoteikuma līdz īstajam fāzētajam nodevējam. Alliance nodevējs 80968 ir izvietojums 377199 ar `phaseMask=65535`. Izolētā testa atlase tagad ielādē precīzi norādītos nodevējus arī ar šo masku. Klientā vēl jāpārbauda pārvietošanās un ainas attēlojums.
+- *Sporicide* 35091 prasa 35089, 35090 un 36384. Pēc šo atlīdzību ielādes abām frakcijām pierādīta sešu Spore Shambler ieskaite un atlīdzība. *Punishable by Death* 35407 abām frakcijām saņem astoņas kaujas ieskaites un atlīdzību. *The Pale Threat* un *Dark Binding* Alliance ceļi izmanto īstos Oshu’gun mērķus un atbilstošo fāzēto nodevēju.
+- Tanaan 1464 kartē *The Battle for the West* 38581 izmanto Skyguard Thann un Exarch Maladaar sarunas. *Commander in the Field!* 38001 un 38446 katra frakcija saņem trīs īstas SmartAI sarunu ieskaites no aktieriem fāzēs 2034 un 2036 un atlīdzību pie Draka vai Yrel. Zonde lieto `CMSG_TALK_TO_GOSSIP` un nodošanas paketi.
+
+## Atvērtais Champion’s Honor posms
+
+22 *Proof of Strength* kvestiem pārbaudīta esošā secība no sākuma priekšmeta iegūšanas no līķa līdz atlīdzībai pie Rangari Jonaa vai Limbflayer. Zonde apstiprina 26972 `ItemSparse.StartQuestID`, darba laupījuma ierakstu un vienreizēju atlīdzību. Izolētajā laupījuma tabulā šai pārbaudei palielināta tikai izvēlētā pozitīvā krišanas iespēja. Ar darba krišanas iespēju abi *Goren Tooth* varianti 35944 un 35948 izkrita no 81775 pēc uzbrukuma bez čempiona. WoD apraksti saista šos priekšmetus ar arēnas priekšposteni un sava *Champion’s Honor* čempiona trāpījumu. Pārbaudīts atlīdzības ceļš, un sākotnējais laupījuma priekšnoteikums paliek atvērts. [Priekšposteņu ceļvedis](https://www.wowhead.com/guide/garrisons/buildings/garrison-outpost-guide-zone-wide-perks-quests-followers) · [Prove Your Strength](https://warcraft.wiki.gg/wiki/Prove_Your_Strength)
+
+Izvilktajos 26972 datos sākuma burvestība 164012 ir `DUMMY`. Atrastas čempionu izsaukšanas burvestības 163869, 164107, 164123, 164139, 164151, 164213, 164221, 164407, 164415 un 164420 ar izsaukuma īpašībām 3528. Darba datos šīm burvestībām un 164012 nav `spell_script_names` vai `spell_area` sasaistes, attiecīgajiem aktieriem nav kaujas SmartAI, un 22 pārbaudītajiem sākuma priekšmetiem nav laupījuma nosacījumu, kas pārbaudītu čempiona trāpījumu. Paliek jāpierāda, kā savas frakcijas priekšpostenis 7.3.5 piešķir pogu, izvēlas čempionu un sasaista čempiona trāpījumu ar konkrētā spēlētāja laupījumu. Spējas un laupījuma noteikumi darba serverī šajā kārtā netika mainīti. [Champion’s Honor izsaukuma piemērs](https://www.wowhead.com/spell%3D163869/champions-honor)
+
+## Serveri un diagnostika
+
+Sekmīgas 21 stāsta un kaujas, trīs Tanaan, 26 priekšmetu sākšanas un sešas atkārtotas pārbaudes ar darba krišanas iespējām. Atkārtoti izpildīti arī visi iepriekšējās atlases 48 pieņemšanas un atlīdzības ceļi. Sākotnējā priekšmetu testa brīdinājumu izraisīja NPC piedāvājumu lasīšana apzināti tukšā testa tabulā. Sākotnējā stāsta pārbaudē precizēti priekšnoteikumi, izvietojumi un ārpus izvēlētās kartes esošie nodevēji. Sākotnējo mēģinājumu žurnāli saglabāti kopā ar sekmīgajiem atkārtojumiem. Klienta izspēle šajā kārtā nav veikta.
+
+Abi kanoniskie spēles serveri sasniedza gatavību un noslēdzās ar kodu 0. Arī izolētā MariaDB noslēdzās ar kodu 0 pēc sintētisko atlīdzību un priekšmetu izņemšanas. Gala pārbaudēs nebija jaunu vai mainītu avāriju, servera brīdinājumu vai papildinājumu `DBErrors.log`. Kanoniskā avāriju mape bija tukša, un `DBErrors.log` palika 14 337 baiti.
+
+Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-11-draenor-quest-batches-ninth/` saglabātas 252 pārbaudītas diagnostikas kopijas. Manifesta SHA-256 ir `56584774ED95BEA8A8C4D127B14EF6097431F40EA895BD21502FE813EBAF52CF`. Izdzēsti šīs pārbaudes `probe.exe`, `probe.map`, `probe.obj` un `probe.pdb`, atbrīvojot 193 342 025 baitus. Dzēšanas manifesta SHA-256 ir `470CDFDCFE520EA0BC2FB6B85928F6E5F1B28F95AE21F3C34DB6A30C18A22BF9`. Pēc tīrīšanas pārbaudītas kanonisko būvējumu, konfigurācijas un diagnostikas kontrolsummas.

@@ -16,6 +16,7 @@ void AddSC_SmartScripts();
 namespace
 {
 constexpr uint32 Draenor = 1116, BurningSky = 33740, Echoes = 35023;
+constexpr uint32 Tanaan = 1464;
 constexpr uint32 ArrowheadOverlook = 34717, ArrowheadGarrison = 34720, SurpriseParty = 34682;
 constexpr uint32 PlantPruning = 33689;
 constexpr uint32 HordeEngineering = 33730, AllianceEngineering = 34098, Ketya = 75986;
@@ -43,6 +44,7 @@ struct Route
     ObjectGuid::LowType ObjectSpawn = 0;
     bool TalkObjectives = false;
     uint32 GossipMenu = 0;
+    uint32 MapId = Draenor;
 };
 
 std::vector<Route> const Routes =
@@ -264,6 +266,68 @@ std::vector<Route> const TrophyRoutes =
     {37520, 0, 98, 322078, 322078, {}, {88951}},
 };
 
+std::vector<Route> const AdditionalStoryRoutes =
+{
+    {34452, RACE_HUMAN, 94, 330962, 378821, {33530, 33917, 33920, 34351, 34407}, {}},
+    {34696, RACE_ORC, 94, 378815, 330953, {34971}, {}},
+    {34697, RACE_ORC, 92, 343637, 343622, {}, {}, 0, 0, {35151}},
+    {34701, RACE_HUMAN, 94, 378816, 330962, {34981}, {}},
+    {34704, RACE_HUMAN, 92, 343636, 343623, {}, {}, 0, 0, {35063}},
+    {34971, RACE_ORC, 94, 377197, 377198, {34870}, {}},
+    {34981, RACE_HUMAN, 94, 377196, 377199, {34980}, {}},
+    {35091, RACE_HUMAN, 96, 343430, 343430, {35089, 35090, 36384}, {82265}},
+    {35091, RACE_ORC, 96, 343430, 343430, {35089, 35090, 36384}, {82265}},
+    {35293, RACE_HUMAN, 96, 343393, 343395, {35286}, {}},
+    {35407, RACE_HUMAN, 96, 323789, 323789, {35380}, {82230}, 0, 0, {35353}},
+    {35407, RACE_ORC, 96, 323789, 323789, {35380}, {82230}, 0, 0, {35353}},
+    {35430, RACE_ORC, 92, 343569, 343572, {35406}, {}, 0, 0, {36474}},
+    {35397, RACE_HUMAN, 98, 376769, 376770, {35372}, {81309, 83712}},
+    {35398, RACE_HUMAN, 98, 376769, 376769, {35372}, {83662}},
+    {35450, RACE_HUMAN, 90, 352237, 312116, {33256}, {}, 0, 0, {34054}},
+    {36434, RACE_HUMAN, 92, 343555, 302881, {33593}, {}, 0, 0, {33544}},
+    {36434, RACE_ORC, 92, 343555, 302881, {33593}, {}, 0, 0, {33544}},
+    {36474, RACE_ORC, 92, 343563, 369391, {35151}, {}},
+    {36488, RACE_ORC, 92, 343575, 343576, {35429, 35433, 35434}, {}, 0, 0, {35432}},
+    {37326, RACE_ORC, 96, 323911, 324077, {35277}, {}},
+};
+
+std::vector<Route> const ItemStartRoutes =
+{
+    {35813, RACE_HUMAN, 92, 300853, 303888, {}, {113453}, 0, 0, {}},
+    {35816, RACE_HUMAN, 92, 300823, 303888, {}, {113457}, 0, 0, {}},
+    {35944, RACE_HUMAN, 92, 305128, 343636, {}, {113586}, 0, 0, {35063}},
+    {35948, RACE_ORC, 92, 305128, 343637, {}, {113590}, 0, 0, {35151}},
+    {36075, RACE_HUMAN, 92, 305149, 343636, {}, {114018}, 0, 0, {35063}},
+    {36076, RACE_ORC, 92, 305149, 343637, {}, {114019}, 0, 0, {35151}},
+    {36078, RACE_HUMAN, 92, 301835, 343636, {}, {114020}, 0, 0, {35063}},
+    {36080, RACE_ORC, 92, 301835, 343637, {}, {114021}, 0, 0, {35151}},
+    {36081, RACE_HUMAN, 92, 301665, 343636, {}, {114022}, 0, 0, {35063}},
+    {36083, RACE_ORC, 92, 301665, 343637, {}, {114023}, 0, 0, {35151}},
+    {36084, RACE_HUMAN, 92, 301829, 343636, {}, {114024}, 0, 0, {35063}},
+    {36086, RACE_ORC, 92, 301829, 343637, {}, {114025}, 0, 0, {35151}},
+    {36090, RACE_HUMAN, 92, 302668, 343636, {}, {114026}, 0, 0, {35063}},
+    {36091, RACE_ORC, 92, 302668, 343637, {}, {114027}, 0, 0, {35151}},
+    {36092, RACE_HUMAN, 92, 302670, 343636, {}, {114029}, 0, 0, {35063}},
+    {36094, RACE_ORC, 92, 302670, 343637, {}, {114030}, 0, 0, {35151}},
+    {36096, RACE_HUMAN, 92, 302658, 343636, {}, {114031}, 0, 0, {35063}},
+    {36097, RACE_ORC, 92, 302658, 343637, {}, {114032}, 0, 0, {35151}},
+    {36098, RACE_HUMAN, 92, 303009, 343636, {}, {114033}, 0, 0, {35063}},
+    {36101, RACE_ORC, 92, 303009, 343637, {}, {114034}, 0, 0, {35151}},
+    {36103, RACE_HUMAN, 92, 303019, 343636, {}, {114035}, 0, 0, {35063}},
+    {36104, RACE_ORC, 92, 303019, 343637, {}, {114036}, 0, 0, {35151}},
+    {36105, RACE_HUMAN, 92, 301700, 343636, {}, {114037}, 0, 0, {35063}},
+    {36106, RACE_ORC, 92, 301700, 343637, {}, {114038}, 0, 0, {35151}},
+    {36502, RACE_HUMAN, 92, 303524, 303888, {}, {116159}, 0, 0, {}},
+    {36503, RACE_ORC, 92, 303524, 369393, {}, {116160}, 0, 0, {}},
+};
+
+std::vector<Route> const TanaanStoryRoutes =
+{
+    {38001, RACE_ORC, 100, 297987, 299610, {38577}, {90581, 90563, 90548}, 0, 0, {}, 0, true, 0, Tanaan},
+    {38446, RACE_HUMAN, 100, 297955, 299518, {38581}, {91942, 91945, 91968}, 0, 0, {}, 0, true, 0, Tanaan},
+    {38581, RACE_HUMAN, 100, 299518, 297955, {38445}, {90960, 91935}, 0, 0, {}, 0, true, 0, Tanaan},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -286,7 +350,7 @@ std::string SqlIds(std::set<uint64> const& ids)
     return result;
 }
 
-void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
+void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemStart, bool naturalItemLoot)
 {
     std::set<uint64> quests, questgivers, objectives, clickActors, smartActors, objectSpawns, gossipMenus;
     for (Route const& route : routes)
@@ -314,7 +378,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
     std::string const clickIds = SqlIds(clickActors);
     bool const ketya = objectives.count(Ketya);
     bool const bombs = clickActors.count(Firebomb);
-    char const* phaseZones = "6662,6719,6721,6722,6755,6878,7270,7299,7317";
+    uint32 const mapId = routes.front().MapId;
+    char const* phaseZones = mapId == Tanaan ? "6723" : "6662,6719,6721,6722,6755,6878,7270,7299,7317";
     std::string const smartIds = SqlIds(smartActors);
     std::string const gossipIds = SqlIds(gossipMenus);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -352,11 +417,11 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
                     WorldDatabase.DirectExecute(statement.c_str());
         }
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
-        "WHERE c.map=1116 AND ") + (phased ? "c.phaseMask=1" : "c.phaseId=''") + " AND (c.guid IN(" + giverGuids + ") "
-        "OR c.id IN (SELECT w.Entry FROM legion_world.creature_template_wdb w WHERE w.Entry IN(" + objectiveIds + ") "
+        "WHERE c.map=") + std::to_string(mapId) + " AND (c.guid IN(" + giverGuids + ") OR (" + (phased ? "c.phaseMask=1" : "c.phaseId=''") +
+        " AND (c.id IN (SELECT w.Entry FROM legion_world.creature_template_wdb w WHERE w.Entry IN(" + objectiveIds + ") "
         "OR w.KillCredit1 IN(" + objectiveIds + ") OR w.KillCredit2 IN(" + objectiveIds + ")) "
         "OR c.id IN (SELECT t.Entry FROM legion_world.creature_template t JOIN legion_world.creature_loot_template l ON l.Entry=t.lootid "
-        "WHERE l.Item IN (SELECT ObjectID FROM legion_world.quest_objectives WHERE Type=1 AND QuestID IN(" + questIds + "))))" +
+        "WHERE l.Item IN (SELECT ObjectID FROM legion_world.quest_objectives WHERE Type=1 AND QuestID IN(" + questIds + "))))))" +
         (ketya ? " OR (c.map=1116 AND c.guid=377223 AND c.id=75986 AND c.phaseId='4231')" : "") +
         (bombs ? " OR (c.map=1116 AND c.id=81632 AND c.areaId=7163 AND c.phaseId='3432')" : "")).c_str());
     if (phased)
@@ -373,6 +438,12 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
         "WHERE quest IN(" + questIds + ")").c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT l.* FROM legion_world.creature_loot_template l "
         "WHERE l.Entry IN(SELECT DISTINCT t.lootid FROM creature c JOIN legion_world.creature_template t ON t.entry=c.id WHERE t.lootid>0)");
+    if (itemStart && !naturalItemLoot)
+        // Make the original positive loot rolls deterministic in this session's temporary table.
+        for (Route const& route : routes)
+            WorldDatabase.DirectPExecute("UPDATE creature_loot_template l JOIN legion_world.creature_template t ON l.Entry=t.lootid "
+                "JOIN creature c ON c.id=t.Entry SET l.Chance=100 WHERE c.guid=%llu AND l.Item=%u "
+                "AND l.Reference=0 AND l.QuestRequired=0 AND l.Chance>0", uint64(route.Giver), route.Credits.front());
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     sQuestDataStore->LoadQuests();
@@ -390,7 +461,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased)
     }
     if (*questgivers.rbegin())
     {
-        sQuestDataStore->LoadCreatureQuestRelations();
+        if (!itemStart)
+            sQuestDataStore->LoadCreatureQuestRelations();
         sQuestDataStore->LoadCreatureInvolvedRelations();
     }
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
@@ -684,6 +756,60 @@ void UpdateQuestPhase(DungeonPlayer& player, Map& map, WorldObject& actor)
     player.UpdateZone(zone, area);
     player.GetPhaseMgr().Recalculate();
     player.GetPhaseMgr().Update();
+}
+
+void CheckItemStartRoute(Route const& route, bool naturalItemLoot)
+{
+    Map map(Draenor, route.Quest + route.Race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, route.Race, 2620000 + route.Quest * 4 + route.Race);
+    Prepare(player);
+    player.SetLevel(route.Level);
+    for (uint32 prerequisite : route.PhaseHistory)
+        player.SetRewardedQuest(prerequisite);
+
+    Quest const* definition = sQuestDataStore->GetQuestTemplate(route.Quest);
+    uint32 const itemId = route.Credits.front();
+    ItemTemplate const* item = sObjectMgr->GetItemTemplate(itemId);
+    Require(definition && definition->GetObjectives().empty() && definition->SourceItemId == itemId &&
+        item && item->GetStartQuestID() == route.Quest, "The native quest-starting item relationship changed");
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The quest was active before looting its starter");
+
+    Creature& source = FindEnemy(map, route.Giver);
+    UpdateQuestPhase(player, map, source);
+    Require(player.InSamePhase(&source), "The original loot source is outside the player's story phase");
+    unsigned const attempts = naturalItemLoot ? 48 : 1;
+    for (unsigned attempt = 0; attempt < attempts && !player.IsActiveQuest(route.Quest); ++attempt)
+    {
+        if (!source.IsAlive())
+        {
+            source.RemoveCorpse(false);
+            source.Respawn(false);
+        }
+        Kill(player, map, source, route.Race == RACE_ORC);
+        LootCreatureItem(player, source, itemId);
+    }
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && !player.HasItemCount(itemId, 1),
+        "Native loot did not start the quest and consume the original starter");
+
+    Creature& receiver = FindEnemy(map, route.Receiver);
+    UpdateQuestPhase(player, map, receiver);
+    Require(player.InSamePhase(&receiver), "The original quest receiver is outside its story phase");
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = route.Quest;
+    reward.QuestGiverGUID = receiver.GetGUID();
+    uint64 const before = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    uint64 const after = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(route.Quest) && !player.IsActiveQuest(route.Quest) && after > before &&
+        player.GetMoney() == after, "The original actor did not grant the item-started reward exactly once");
+    source.RemoveCorpse(false);
+    source.Respawn(false);
+    Kill(player, map, source, route.Race != RACE_ORC);
+    LootCreatureItem(player, source, itemId);
+    Require(!player.IsActiveQuest(route.Quest) && !player.HasItemCount(itemId, 1), "The rewarded starter dropped again");
+    std::cout << "PASS quest " << route.Quest << " race " << uint32(route.Race) <<
+        " credited 1 original quest starter and received the reward\n";
 }
 
 void CollectQuestItems(DungeonPlayer& player, Map& map, QuestObjective const& objective)
@@ -981,7 +1107,7 @@ void CheckTurretAdmission(Route const& route, bool baseline)
 
 void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateKiller, bool phased)
 {
-    Map map(Draenor, route.Quest + route.Race, 0, DIFFICULTY_NONE);
+    Map map(route.MapId, route.Quest + route.Race, 0, DIFFICULTY_NONE);
     DungeonPlayer player(map, route.Race, 2620000 + route.Quest * 4 + route.Race);
     Prepare(player);
     player.SetLevel(route.Prerequisites.empty() ? route.Level - 1 : route.Level);
@@ -1238,12 +1364,16 @@ int main(int argc, char** argv)
         bool const area = std::getenv("LEGION_DRAENOR_AREA_ROUTES");
         bool const delivery = std::getenv("LEGION_DRAENOR_DELIVERY_ROUTES");
         bool const trophy = std::getenv("LEGION_DRAENOR_TROPHY_ROUTES");
-        bool const phased = explore || area || delivery || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = trophy ? TrophyRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const itemStart = std::getenv("LEGION_DRAENOR_ITEM_START_ROUTES");
+        bool const naturalItemLoot = itemStart && std::getenv("LEGION_DRAENOR_NATURAL_ITEM_LOOT");
+        bool const additionalStory = std::getenv("LEGION_DRAENOR_ADDITIONAL_STORY_ROUTES");
+        bool const tanaanStory = std::getenv("LEGION_DRAENOR_TANAAN_STORY_ROUTES");
+        bool const phased = explore || area || delivery || itemStart || additionalStory || tanaanStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
-        LoadCombatFixture(routes, phased);
-        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Draenor, {}}});
-        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Draenor, {}}});
+        LoadCombatFixture(routes, phased, itemStart, naturalItemLoot);
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{routes.front().MapId, {}}});
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{routes.front().MapId, {}}});
         char const* quest = std::getenv("LEGION_DRAENOR_COMBAT_QUEST");
         uint32 const selected = quest ? uint32(std::stoul(quest)) : 0;
         bool const echoesBaseline = std::getenv("LEGION_DRAENOR_ECHOES_BASELINE");
@@ -1271,6 +1401,11 @@ int main(int argc, char** argv)
             if (!selected || selected == route.Quest)
                 try
                 {
+                    if (itemStart)
+                    {
+                        CheckItemStartRoute(route, naturalItemLoot);
+                        continue;
+                    }
                     if (trophy)
                     {
                         bool const baseline = std::getenv("LEGION_DRAENOR_TROPHIES_BASELINE");
