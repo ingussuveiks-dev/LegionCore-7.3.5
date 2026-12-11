@@ -8,8 +8,8 @@ The instance begins publishing the escort roster after the validated entry gossi
 
 ## Build and client handoff
 
-Five translation units compiled in Release. The final link selected the verified replacements for Group, GroupHandler, Unit, SilverHand and instance_silver_hand, with one archive member for each. The final map resolves the roster refresh and member-state request to those objects. The staged world executable SHA-256 is `D41483D86D1174F6215AD6C727D226A3B5672FBC167CBFEE90CC211E862BC4F8`. Existing Unit.cpp signedness warnings remain visible. Passive production inspection found no new crash report or appended DBErrors. No server was started for the active client repair. Promotion requires the user's running worldserver to stop.
+Five translation units compiled in Release. The final link selected the verified replacements for Group, GroupHandler, Unit, SilverHand and instance_silver_hand, with one archive member for each. The final map resolves the roster refresh and member-state request to those objects. The roster-only executable SHA-256 was `D41483D86D1174F6215AD6C727D226A3B5672FBC167CBFEE90CC211E862BC4F8`. Existing Unit.cpp signedness warnings remain visible. Passive production inspection found no new crash report or appended DBErrors. No server was started for the active client repair.
 
 Client verification remains open for selection from all three frames, a real health change after healing, and roster updates on phase changes, companion deaths and exit. The active gameplay workflow deferred standalone native, regression and startup tests.
 
-Seven intermediate objects and archives totaling 597,694,480 bytes were removed after the final link. The staged executable, link map, two final archives and local diagnostics are retained for deployment.
+Seven intermediate objects and archives totaling 597,694,480 bytes were removed after the roster build. The roster shipped with the Keeper's Rest route repair in the combined worldserver. The deployment identity, rollback and cleanup are recorded in the [Keeper's Rest audit](silver-hand-keepers-rest-route-2026-12-11.md).

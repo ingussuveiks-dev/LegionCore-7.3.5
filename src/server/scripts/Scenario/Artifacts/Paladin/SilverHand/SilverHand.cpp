@@ -413,12 +413,19 @@ public:
             }
         }
 
-        void ResumeFirstPathAfterCombat()
+        void ResumeEscortPathAfterCombat()
         {
-            if (!_firstPath.requested || _firstPath.observed || !firstwp)
+            if (!_firstPath.requested)
                 return;
             Scenario* scenario = SilverHandFirstPath::Context(me);
-            if (!scenario || scenario->GetCurrentStep() != 1)
+            if (!scenario)
+                return;
+            uint32 expectedPath = 0;
+            if (firstwp && !_firstPath.observed && scenario->GetCurrentStep() == 1)
+                expectedPath = 10993804;
+            else if (secondwp && _firstPath.departed && scenario->GetCurrentStep() == 2)
+                expectedPath = 10993805;
+            if (!expectedPath)
                 return;
             Unit* victim = me->getVictim();
             if (victim && victim->IsAlive() && victim->IsInWorld())
@@ -429,7 +436,7 @@ public:
                 motion->GetMotionSlotType(MOTION_SLOT_IDLE) != WAYPOINT_MOTION_TYPE)
                 return;
             auto const* path = static_cast<WaypointMovementGenerator<Creature> const*>(motion->GetMotionSlot(MOTION_SLOT_IDLE));
-            if (path->GetPathId() != 10993804)
+            if (path->GetPathId() != expectedPath || path->IsPathComplete())
                 return;
 
             // A chase can keep the idle path suspended while its old target's corpse remains in world.
@@ -602,7 +609,7 @@ public:
             CompleteFirstRoom();
 
             bool const hasVictim = UpdateVictim();
-            ResumeFirstPathAfterCombat();
+            ResumeEscortPathAfterCombat();
             if (!hasVictim)
                 return;
 
