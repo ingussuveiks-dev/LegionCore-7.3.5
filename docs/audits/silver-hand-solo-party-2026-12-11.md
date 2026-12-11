@@ -14,4 +14,4 @@ The existing full member-state request, live health deltas and scoped party spel
 
 Release compilation passed for Group, GroupHandler and instance_silver_hand. The linked map resolves creation and clearing of the solo roster to the new Group object and the stage refresh to the new instance object. Each modified archive member is unique. The staged world executable SHA-256 is `CAD073071F81081D712E53122AA6B06A006B805C69D4AB2901FC7CBDE4B7898D`. Passive inspection found no new crash report or appended DBErrors. No standalone validation server or regression was run during the active client session.
 
-Five intermediate files totaling 598,102,406 bytes were removed. The final package and link data are retained until the user's worldserver is stopped and the package can be promoted.
+Five intermediate files totaling 598,102,406 bytes were removed. The solo roster was deployed as part of the [combined ritual and phase-handoff release](silver-hand-ritual-party-2026-12-11.md), which superseded this staged package.

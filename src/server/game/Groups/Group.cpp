@@ -1854,6 +1854,7 @@ bool SilverHandParty::SendStandaloneRoster(Player* player)
     WorldPackets::Party::PartyUpdate packet;
     packet.PartyIndex = GROUP_CATEGORY_INSTANCE;
     packet.PartyType = GROUP_TYPE_NORMAL;
+    packet.PartyFlags = GROUP_FLAG_ONE_PERSON_PARTY;
     packet.PartyGUID = partyGuid;
     packet.LeaderGUID = player->GetGUID();
     packet.MyIndex = 0;
@@ -1863,8 +1864,6 @@ bool SilverHandParty::SendStandaloneRoster(Player* player)
     owner.Class = player->getClass();
     owner.Status = MEMBER_STATUS_ONLINE;
     AppendSilverHandCompanions(packet, player);
-    if (packet.PlayerList.size() == 1)
-        return false;
 
     packet.DifficultySettings.emplace();
     packet.DifficultySettings->DungeonDifficultyID = player->GetMap()->GetDifficultyID();

@@ -22,6 +22,14 @@ The escort assist uses the player or an active companion's actual foe and admits
 
 Lyanae's exact ritual join effect refreshes the same scenario roster as the other defenders, retaining its native second spell effect. It no longer creates a persistent one-player group for that spawn. During the ritual, dead admitted allies have a dead frame with real health, and ordinary spell eligibility still applies. The core normally clears persisted one-member non-LFG groups at startup, including the observed legacy group.
 
+## Phase transitions
+
+The live phase definitions select 7005 for scenario indices 0–3, 7000 for 4, 7002 for 5–8 and 7003 for 9–10. Phase 7001 independently admits the rescue actors at index 7. The escort and ritual rosters use the actual full GUIDs of the relevant actor copies. They remove the previous phase's GUIDs and publish the next actors as they become eligible. The temporary solo party keeps its identity during a short phase gap. If no replacement has appeared yet, the roster can temporarily carry only the player and then add the new companions to the same party. It is destroyed only when the solo escort is no longer active or the player leaves. Client rendering during each phase switch remains unverified.
+
+## Release
+
+The combined Release link used the new Group, GroupHandler, SpellEffects and instance objects. The worldserver, link map and two canonical build archives matched the staged hashes after offline promotion. The worldserver SHA-256 is `8C159471707B0925997F3B15CA187F55B98CC9ACA65B9AA9FC315D500DDE3DE1`. Fourteen superseded or duplicate build files totaling 2,141,952,241 bytes were removed. The rollback, deleted-file manifest and final link evidence remain in `.codex/silver-hand-ritual-party-2026-12-11/`. The prior crash directory was empty and DBErrors remained at 14,337 bytes. No validation server was launched for the active client repair.
+
 ## Helda placement blocker
 
 The Legion quest account names Helda the Breaker as the fourth defender. The live data has her creature name for entry 114242 and lacks a server template and spawn. The local matching Legion base and TrinityCore 735.00 and 1210.26091 archives confirm her identity and display models without a matching creature placement. No 7.3.5 packet or verified coordinates were found. The ritual roster recognizes a real phase-7003 Helda when data supplies her. This repair contains no guessed spawn or combat loadout for her. [Legion scenario walkthrough](https://warcraft.wiki.gg/wiki/The_Silver_Hand_%28quest%29)

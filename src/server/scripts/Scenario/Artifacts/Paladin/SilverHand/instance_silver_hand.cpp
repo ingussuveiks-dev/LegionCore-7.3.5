@@ -110,10 +110,11 @@ public:
         {
             Group* group = player->GetGroup();
             Companions roster{};
-            if ((!group || (group->isLFGGroup() && group->GetMembersCount() == 1)) &&
+            bool const escortActive = (!group || (group->isLFGGroup() && group->GetMembersCount() == 1)) &&
                 player->GetQuestStatus(42120) == QUEST_STATUS_INCOMPLETE && !player->GetQuestRewardStatus(42120) &&
                 step >= 1 && step <= 10 && (_escortPartyStarted || step >= 2) &&
-                !player->GetQuestObjectiveData(42120, 106357))
+                !player->GetQuestObjectiveData(42120, 106357);
+            if (escortActive)
             {
                 uint32 section = step <= 3 ? 0 : step == 4 ? 1 : step < 9 ? 2 : 3;
                 for (uint32 i = 0; i < roster.size(); ++i)
@@ -129,9 +130,10 @@ public:
             }
 
             // The camp teleports a solo player directly. Use a distinct Party
-            // GUID subtype for the instance roster without creating a Group.
+            // GUID subtype and keep that roster while the next phase loads.
             ObjectGuid standaloneParty;
-            if (!group && roster != Companions{})
+            bool const existingParty = _partyOwner == player->GetGUID() && !_standaloneParty.IsEmpty();
+            if (!group && escortActive && (existingParty || roster != Companions{}))
                 standaloneParty = ObjectGuid::Create<HighGuid::Party>(instance->GetInstanceId(), 1);
 
             if (_partyRoster != roster || _partyOwner != player->GetGUID() || _standaloneParty != standaloneParty)
@@ -149,7 +151,8 @@ public:
                     if (group)
                         group->SendUpdateToPlayer(_partyOwner);
                     else if (!standaloneParty.IsEmpty() && SilverHandParty::SendStandaloneRoster(player))
-                        TC_LOG_INFO("scripts", "Silver Hand: sent solo companion roster for instance %u at step %u", instance->GetInstanceId(), step);
+                        TC_LOG_INFO("scripts", "Silver Hand: sent solo companion roster for instance %u at step %u with %u companions",
+                            instance->GetInstanceId(), step, uint32(std::count_if(roster.begin(), roster.end(), [](ObjectGuid const& guid) { return !guid.IsEmpty(); })));
                 }
             }
 
