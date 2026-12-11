@@ -9058,6 +9058,7 @@ void AuraEffect::HandleAuraActivateScene(AuraApplication const* aurApp, uint8 mo
     if (!apply && aurApp->GetRemoveMode() == AURA_REMOVE_BY_EXPIRE)
     {
         uint32 expectedMap = 0, expectedPackage = 0;
+        uint8 expectedClass = CLASS_WARRIOR;
         if (GetId() == 205443 && GetMiscValue() == 1218)
         {
             expectedMap = 1511;
@@ -9068,9 +9069,15 @@ void AuraEffect::HandleAuraActivateScene(AuraApplication const* aurApp, uint8 mo
             expectedMap = 1495;
             expectedPackage = 1575;
         }
+        else if (GetId() == 211838 && GetMiscValue() == 1267)
+        {
+            expectedMap = 1539;
+            expectedPackage = 1618;
+            expectedClass = CLASS_PALADIN;
+        }
         Player* player = target->ToPlayer();
         SpellScene const* scene = expectedMap ? sSpellMgr->GetSpellScene(GetMiscValue()) : nullptr;
-        if (scene && player->getClass() == CLASS_WARRIOR && player->GetMapId() == expectedMap &&
+        if (scene && player->getClass() == expectedClass && player->GetMapId() == expectedMap &&
             scene->SceneScriptPackageID == expectedPackage && scene->PlaybackFlags == 21 && !scene->CustomDuration)
             player->CompleteActiveSpellScene(GetMiscValue());
     }
