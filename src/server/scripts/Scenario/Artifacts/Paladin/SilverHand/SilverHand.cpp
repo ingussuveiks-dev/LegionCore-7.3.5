@@ -15,6 +15,7 @@
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include "SpellMgr.h"
+#include "SilverHandParty.h"
 #include "TemporarySummon.h"
 #include "WaypointManager.h"
 #include "WaypointMovementGenerator.h"
@@ -262,6 +263,8 @@ public:
             me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
             player->PlayerTalkClass->ClearMenus();
             player->CLOSE_GOSSIP_MENU();
+            if (InstanceScript* script = me->GetInstanceScript())
+                script->SetData(SilverHandParty::StartEscortParty, 1);
             me->GetMotionMaster()->MovePath(10993804, false);
 
             for (uint32 entry : {106371u, 106370u})

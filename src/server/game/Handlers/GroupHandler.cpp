@@ -17,6 +17,7 @@
 */
 
 #include "PartyPackets.h"
+#include "SilverHandParty.h"
 #include "GlobalFunctional.h"
 #include "GroupMgr.h"
 #include "SocialMgr.h"
@@ -554,6 +555,27 @@ void WorldSession::HandleRequestPartyJoinUpdates(WorldPackets::Party::RequestPar
 void WorldSession::HandleRequestPartyMemberStats(WorldPackets::Party::RequestPartyMemberStats& packet)
 {
     WorldPackets::Party::PartyMemberStats partyMemberStats;
+
+    if (packet.TargetGUID.IsCreature())
+        for (Creature* actor : SilverHandParty::GetCompanions(GetPlayer()))
+            if (actor && actor->GetGUID() == packet.TargetGUID)
+            {
+                auto& stats = partyMemberStats.MemberStats;
+                stats.GUID = actor->GetGUID();
+                stats.Status = MEMBER_STATUS_ONLINE;
+                stats.Level = actor->getLevel();
+                stats.CurrentHealth = actor->GetHealth();
+                stats.MaxHealth = actor->GetMaxHealth();
+                stats.PowerType = actor->GetPowerType();
+                stats.CurrentPower = actor->GetPower(actor->GetPowerType());
+                stats.MaxPower = actor->GetMaxPower(actor->GetPowerType());
+                stats.ZoneID = actor->GetCurrentZoneID();
+                stats.PositionX = int16(actor->GetPositionX());
+                stats.PositionY = int16(actor->GetPositionY());
+                stats.PositionZ = int16(actor->GetPositionZ());
+                SendPacket(partyMemberStats.Write());
+                return;
+            }
 
     Player* player = ObjectAccessor::FindPlayer(packet.TargetGUID);
     if (!player)

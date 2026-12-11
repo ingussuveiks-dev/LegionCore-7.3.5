@@ -5,6 +5,9 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "GameObject.h"
+#include "Group.h"
+#include "PartyPackets.h"
+#include "SilverHandParty.h"
 #include "Scenario.h"
 #include "ScenarioMgr.h"
 #include "MapManager.h"
@@ -27,9 +30,124 @@ public:
     {
         instance_silver_hand_InstanceMapScript(InstanceMap* map) : InstanceScript(map) {}
 
+        using Companions = std::array<ObjectGuid, SilverHandParty::CompanionCount>;
+        static constexpr uint64 CompanionSpawns[3][SilverHandParty::CompanionCount] =
+        {
+            {361895, 361893, 361894}, // Travard, Efrina, Duvall at the entrance
+            {361991, 361986, 361987}, // At the broken ritual
+            {362006, 362008, 362009}  // In the prison
+        };
+
+        std::array<Companions, 3> _companionActors{};
+        std::array<bool, SilverHandParty::CompanionCount> _prisonCompanionDead{};
+        Companions _partyRoster{};
+        ObjectGuid _partyOwner;
+        std::array<std::pair<int32, int32>, SilverHandParty::CompanionCount> _partyHealth{};
+        uint32 _partyUpdateTimer = 0;
+        bool _escortPartyStarted = false;
+
+        void SetData(uint32 type, uint32 value) override
+        {
+            if (type == SilverHandParty::StartEscortParty && value == 1)
+                _escortPartyStarted = true;
+        }
+
+        ObjectGuid GetGuidData(uint32 type) const override
+        {
+            if (type >= SilverHandParty::FirstCompanionGuid && type < SilverHandParty::PartyOwnerGuid)
+                return _partyRoster[type - SilverHandParty::FirstCompanionGuid];
+            if (type == SilverHandParty::PartyOwnerGuid)
+                return _partyOwner;
+            return InstanceScript::GetGuidData(type);
+        }
+
+        void Update(uint32 diff) override
+        {
+            if (_partyUpdateTimer > diff)
+            {
+                _partyUpdateTimer -= diff;
+                return;
+            }
+            _partyUpdateTimer = 250;
+
+            Scenario* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
+            if (!scenario || scenario->GetScenarioId() != 1092)
+                return;
+
+            for (auto const& reference : instance->GetPlayers())
+            {
+                Player* player = reference.getSource();
+                if (!player || !player->CanContact() || player->getClass() != CLASS_PALADIN)
+                    continue;
+                Group* group = player->GetGroup();
+                if (!group || !group->isLFGGroup() || group->GetMembersCount() != 1)
+                    continue;
+
+                RefreshParty(player, group, scenario->GetCurrentStep());
+                break;
+            }
+        }
+
+        void RefreshParty(Player* player, Group* group, uint32 step)
+        {
+            Companions roster{};
+            if (player->GetQuestStatus(42120) == QUEST_STATUS_INCOMPLETE && !player->GetQuestRewardStatus(42120) &&
+                step >= 1 && step <= 8 && (_escortPartyStarted || step >= 2))
+            {
+                uint32 section = step <= 3 ? 0 : step == 4 ? 1 : 2;
+                for (uint32 i = 0; i < roster.size(); ++i)
+                {
+                    if (section == 2 && _prisonCompanionDead[i])
+                        continue;
+                    ObjectGuid guid = _companionActors[section][i];
+                    Creature* actor = guid.IsEmpty() ? nullptr : instance->GetCreature(guid);
+                    if (actor && actor->IsInWorld() && !actor->IsPreDelete() && actor->IsAlive() &&
+                        player->InSamePhase(actor) && !player->IsHostileTo(actor))
+                        roster[i] = guid;
+                }
+            }
+
+            if (_partyRoster != roster || _partyOwner != player->GetGUID())
+            {
+                bool sendRoster = _partyRoster != roster;
+                _partyOwner = player->GetGUID();
+                _partyRoster = roster;
+                _partyHealth = {};
+                if (sendRoster)
+                    group->SendUpdateToPlayer(_partyOwner);
+            }
+
+            auto companions = SilverHandParty::GetCompanions(player);
+            for (uint32 i = 0; i < companions.size(); ++i)
+                if (Creature* actor = companions[i])
+                {
+                    std::pair<int32, int32> health{int32(actor->GetHealth()), int32(actor->GetMaxHealth())};
+                    if (_partyHealth[i] == health)
+                        continue;
+                    _partyHealth[i] = health;
+
+                    WorldPackets::Party::PartyMemberStatseUpdate update;
+                    update.MemberState.GUID = actor->GetGUID();
+                    update.MemberState.CurrentHealth = health.first;
+                    update.MemberState.MaxHealth = health.second;
+                    player->SendDirectMessage(update.Write());
+                }
+        }
+
         void OnPlayerEnter(Player* player) override
         {
             slaghammer.Rejoin(player);
+        }
+
+        void OnPlayerLeave(Player* player) override
+        {
+            if (_partyOwner != player->GetGUID())
+                return;
+            bool hadCompanions = _partyRoster != Companions{};
+            _partyOwner.Clear();
+            _partyRoster = {};
+            if (Group* group = player->GetGroup(); group && hadCompanions)
+                group->SendUpdateToPlayer(player->GetGUID());
         }
 
         bool IsEntranceOpen() const
@@ -49,6 +167,12 @@ public:
 
         void OnCreatureCreate(Creature* creature) override
         {
+            uint64 spawn = creature->GetDBTableGUIDLow();
+            for (uint32 section = 0; section < _companionActors.size(); ++section)
+                for (uint32 i = 0; i < SilverHandParty::CompanionCount; ++i)
+                    if (spawn == CompanionSpawns[section][i])
+                        _companionActors[section][i] = creature->GetGUID();
+
             switch (creature->GetEntry())
             {
                 case 106094:
@@ -63,10 +187,22 @@ public:
             }
         }
 
+        void OnCreatureRemove(Creature* creature) override
+        {
+            InstanceScript::OnCreatureRemove(creature);
+            for (auto& actors : _companionActors)
+                for (ObjectGuid& guid : actors)
+                    if (guid == creature->GetGUID())
+                        guid.Clear();
+        }
+
         WorldLocation loc_res_pla;
 
         void CreatureDies(Creature* creature, Unit* /*killer*/) override
         {
+            for (uint32 i = 1; i < SilverHandParty::CompanionCount; ++i)
+                if (_companionActors[2][i] == creature->GetGUID())
+                    _prisonCompanionDead[i] = true;
             SilverHandFirstFight::DeliverDeath(creature);
         }
 

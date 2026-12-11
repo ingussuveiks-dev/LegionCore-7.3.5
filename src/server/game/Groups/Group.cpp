@@ -25,6 +25,8 @@
 #include "ObjectMgr.h"
 #include "GroupMgr.h"
 #include "Group.h"
+#include "SilverHandParty.h"
+#include "InstanceScript.h"
 #include <utility>
 #include "Formulas.h"
 #include "ObjectAccessor.h"
@@ -1771,6 +1773,38 @@ void Group::SendUpdate()
         SendUpdateToPlayer(itr.Guid, &itr);
 }
 
+std::array<Creature*, SilverHandParty::CompanionCount> SilverHandParty::GetCompanions(Player const* player)
+{
+    std::array<Creature*, CompanionCount> companions{};
+    if (!player || !player->IsInWorld() || player->GetMapId() != 1539 || player->getClass() != CLASS_PALADIN ||
+        player->GetQuestStatus(42120) != QUEST_STATUS_INCOMPLETE || player->GetQuestRewardStatus(42120))
+        return companions;
+
+    Group const* group = player->GetGroup();
+    InstanceScript* script = player->GetInstanceScript();
+    if (!group || !group->isLFGGroup() || group->GetMembersCount() != 1 || !script ||
+        script->GetGuidData(PartyOwnerGuid) != player->GetGUID())
+        return companions;
+
+    for (uint32 i = 0; i < CompanionCount; ++i)
+    {
+        ObjectGuid guid = script->GetGuidData(FirstCompanionGuid + i);
+        Creature* actor = guid.IsEmpty() ? nullptr : player->GetMap()->GetCreature(guid);
+        if (actor && actor->IsInWorld() && !actor->IsPreDelete() && actor->IsAlive() &&
+            player->InSamePhase(actor) && !player->IsHostileTo(actor))
+            companions[i] = actor;
+    }
+    return companions;
+}
+
+bool SilverHandParty::IsCompanion(Player const* player, Unit const* unit)
+{
+    if (!unit->IsCreature() || unit->GetMapId() != 1539)
+        return false;
+    auto companions = GetCompanions(player);
+    return std::find(companions.begin(), companions.end(), unit) != companions.end();
+}
+
 void Group::SendUpdateToPlayer(ObjectGuid playerGUID, MemberSlot* slot /*= nullptr*/)
 {
     if (!playerGUID.IsPlayer())
@@ -1825,6 +1859,20 @@ void Group::SendUpdateToPlayer(ObjectGuid playerGUID, MemberSlot* slot /*= nullp
 
         partyUpdate.PlayerList.push_back(playerInfos);
     }
+
+    auto companions = SilverHandParty::GetCompanions(player);
+    for (uint32 i = 0; i < companions.size(); ++i)
+        if (Creature* actor = companions[i])
+        {
+            WorldPackets::Party::GroupPlayerInfos companion;
+            companion.GUID = actor->GetGUID();
+            companion.Name = actor->GetName();
+            companion.Class = CLASS_PALADIN;
+            companion.Status = MEMBER_STATUS_ONLINE;
+            companion.RolesAssigned = i == 0 ? lfg::PLAYER_ROLE_TANK : lfg::PLAYER_ROLE_DAMAGE;
+            partyUpdate.PlayerList.push_back(companion);
+            partyUpdate.PartyFlags &= ~GROUP_FLAG_ONE_PERSON_PARTY;
+        }
 
     if (GetMembersCount())
     {
