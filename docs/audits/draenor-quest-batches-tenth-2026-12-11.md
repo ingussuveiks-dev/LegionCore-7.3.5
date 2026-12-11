@@ -16,11 +16,11 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | --- | --- | --- | --- | --- |
 | 33728 | An Eye for a Spy | 75941 → 75941 | NPC 88847 ×1 | **Līdz atlīdzībai.** Horde. Gazlowe teleskops 225762/123203, burvestība 155477, aina 476/739 un ieskaite 88847. |
 | 33729 | Born to Shred | 75941 → 75941, 75968 | NPC 75948 ×100, NPC 75942 ×1 | **Līdz atlīdzībai.** Horde. Īstais pilots, 100 prototipa kaujas ieskaites, atlīdzība pie 75968 pasažiera un nākamā kvesta pieņemšana. [Born to Shred audits](talador-born-to-shred-2026-12-11.md) |
-| 33731 | The Battle for Shattrath | 75805 → 79604 | kritērijs 35001 ×1 | **Atvērts.** Horde scenārijs 331 kartē 1207. Kritēriju kokam 35001 trūkst darbojošas instances un tās dalībnieku. Saņēmējs Durotan 79604 fāzē 4228. |
+| 33731 | The Battle for Shattrath | 75805 → 79604 | kritērijs 35001 ×1 | **Atvērts.** Izolēti pārbaudīta 331 fināla ieskaite un atlīdzība pie Durotan pēc testa ievadītiem notikumiem. Darba kartē 1207 trūkst ieejas un aktieru. [Pārbaude](draenor-open-six-2026-12-11.md#the-battle-for-shattrath-33731-un-34099) |
 | 33754 | Through the Looking Glass | 75806 → 75806 | NPC 88849 ×1 | **Līdz atlīdzībai.** Horde. Teleskops 225769/122884, burvestība 155137, aina 465/730 un ieskaite 88849. |
 | 34088 | Too Many Irons in the Fire | 75803 → 75803 | NPC 75752 ×15 | **Līdz atlīdzībai.** Alliance. |
 | 34097 | Born to Shred | 75874 → 75874, 75968 | NPC 75942 ×1, NPC 75948 ×100 | **Līdz atlīdzībai.** Alliance. Īstais pilots, 100 prototipa kaujas ieskaites, atlīdzība pie 75968 pasažiera un nākamā kvesta pieņemšana. [Born to Shred audits](talador-born-to-shred-2026-12-11.md) |
-| 34099 | The Battle for Shattrath | 75805 → 79608 | kritērijs 34999 ×1 | **Atvērts.** Alliance scenārijs 331 kartē 1207. Kritēriju kokam 34999 trūkst darbojošas instances un tās dalībnieku. Saņēmēja Yrel 79608 fāzē 4229. |
+| 34099 | The Battle for Shattrath | 75805 → 79608 | kritērijs 34999 ×1 | **Atvērts.** Izolēti pārbaudīta 331 fināla ieskaite un atlīdzība pie Yrel pēc testa ievadītiem notikumiem. Darba kartē 1207 trūkst ieejas un aktieru. [Pārbaude](draenor-open-six-2026-12-11.md#the-battle-for-shattrath-33731-un-34099) |
 | 34685 | As the Smoke Rises | 79573 → 75896 | — | **Līdz atlīdzībai.** Alliance, Horde. |
 | 34711 | Due Cause to Celebrate | 80608, 80617 → 80672 | — | **Līdz atlīdzībai.** Alliance. |
 | 34712 | Due Cause to Celebrate | 80389, 80390 → 80553 | — | **Līdz atlīdzībai.** Horde. |
