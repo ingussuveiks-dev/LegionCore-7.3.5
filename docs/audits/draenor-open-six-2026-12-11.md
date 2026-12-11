@@ -44,6 +44,8 @@ Darba `Garrison.cpp` izsekojams kalves 17. tipa pirmā pasūtījuma nosacījums.
 
 ## The Final Step 34890
 
+Turpinājumā apstiprināti Horde pastiprinājuma paziņojuma aktieris 81507 un vairoga brīdinājuma aktieris 81505. Krelas aprakstā pievienojas jau iepriekšējā kvestu posmā. Izolēti apstiprināta 40876 palaišana pie iesaistīta Morkurk un atlīdzība pie statiskā Krelas. Ruļļa pastiprinājuma izsaukums vēl ir atvērts. [Ruļļa pārbaude](talador-final-step-reward-2026-12-11.md#ruļļa-pastiprinājums-un-krelas)
+
 Horde ruļļa 112542 burvestības 164202 apraksts sasaista pastiprinājumu ar lietošanu pie Morkurk un notikumu 40876. Alliance 112543 ceļš lieto 164203 un 40877. Abiem notikumiem darba `event_scripts` ir tukšs. Horde stāsta tekstā norādi par pastiprinājumu dod Vol’jin’s Pride Grunt. Darba WDB atgriež vairākas šā nosaukuma veidnes, un darba `creature_text` nav attiecīgās norādes rindas, ar ko sasaistīt vienu izvietoto aktieri ar notikumu. 162568 definīcija izsauc 80516, 80548 un 80549. Vēl jāatrod, kādu aktieru kopu izsauc 40876 un kā tas konkrētajā fāzē sasaistīts ar Krelas parādīšanos. Atlīdzība pie statiskā 80390 ir pārbaudīta iepriekš. [164202 apraksts un efekts](https://www.wowhead.com/es/spell=164202/pergamino-de-teletransporte-en-masa) · [Horde stāsta gaita](https://warcraft.wiki.gg/wiki/The_Final_Step_(Horde)) · [Atlīdzības pārbaude](talador-final-step-reward-2026-12-11.md)
 
 ## Prepare for Battle 35005 un 35019
