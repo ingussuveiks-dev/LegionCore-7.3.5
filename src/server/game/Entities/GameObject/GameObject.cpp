@@ -23,6 +23,7 @@
 #include "BarrierToEntry.h"
 #include "CellImpl.h"
 #include "ChallengeMgr.h"
+#include "CharmingDeception.h"
 #include "BrokenPrecipice.h"
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
@@ -2922,6 +2923,9 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             if (user->IsPlayer())
             {
                 Player* player = user->ToPlayer();
+                if (CharmingDeception::IsCharm(*this) &&
+                    (!player->IsAlive() || player->GetQuestStatus(CharmingDeception::Quest) != QUEST_STATUS_INCOMPLETE))
+                    return;
                 Creature* liberationCaptive = nullptr;
                 if (GetEntry() == LiberationDay::Chain && !(liberationCaptive = FindLiberationCaptive(*this)))
                     return;
@@ -3555,6 +3559,7 @@ SpellCastResult GameObject::CastSpell(Unit* target, uint32 spellId)
     bool self = false;
 
     GameObjectTemplate const* goInfo = GetGOInfo();
+    bool const illusionCharm = spellId == CharmingDeception::Illusion && CharmingDeception::IsCharm(*this);
     Player* sabermawOpener = nullptr;
     if (spellId == 130873 && GetEntry() == 230115 && GetMapId() == 1116 && GetAreaId() == 7052 && GetDBTableGUIDLow() &&
         goInfo->type == GAMEOBJECT_TYPE_GOOBER && goInfo->goober.questID == 34515 && goInfo->goober.spell == spellId)
@@ -3569,7 +3574,7 @@ SpellCastResult GameObject::CastSpell(Unit* target, uint32 spellId)
         goInfo->goober.spell == spellId && GetDBTableGUIDLow() &&
         (GetEntry() == 209656 || GetEntry() == 209660 || GetEntry() == 209661 || GetEntry() == 209663))
         self = true;
-    if (!sabermawOpener && goInfo->type != GAMEOBJECT_TYPE_TRAP && target && target->HasAuraType(SPELL_AURA_MOD_STEALTH))
+    if (!illusionCharm && !sabermawOpener && goInfo->type != GAMEOBJECT_TYPE_TRAP && target && target->HasAuraType(SPELL_AURA_MOD_STEALTH))
         self = true;
 
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
@@ -3616,6 +3621,8 @@ SpellCastResult GameObject::CastSpell(Unit* target, uint32 spellId)
     Creature* trigger = SummonTrigger(GetPositionX(), GetPositionY(), GetPositionZ(), 0, spellInfo->CalcCastTime() + 100);
     if (!trigger)
         return SPELL_FAILED_ERROR;
+    if (illusionCharm)
+        trigger->SetGuidValue(UNIT_FIELD_CREATED_BY, GetGUID());
     if (sabermawOpener)
     {
         // Keep the flare centered on the cage and let SmartAI resolve the actual opener.

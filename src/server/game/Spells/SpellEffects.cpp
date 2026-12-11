@@ -86,6 +86,7 @@
 #include "SocialMgr.h"
 #include "Spell.h"
 #include "PrimalFury.h"
+#include "CharmingDeception.h"
 #include <typeinfo>
 #include "HealingAmount.h"
 #include "SpellAuraEffects.h"
@@ -1977,6 +1978,23 @@ void Spell::EffectForceCast(SpellEffIndex effIndex)
 
     // normal case
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(triggered_spell_id);
+
+    // The Illusion Charm retained its server-only ForceCast reference. Use the
+    // client-defined summon for the Harrier that responds to the real charm.
+    if (!spellInfo && m_spellInfo->Id == CharmingDeception::Illusion && effIndex == EFFECT_2 &&
+        triggered_spell_id == CharmingDeception::MissingAmbush && m_caster->GetEntry() == WORLD_TRIGGER)
+    {
+        Player* player = unitTarget->ToPlayer();
+        auto* source = m_caster->GetMap()->GetGameObject(m_caster->GetGuidValue(UNIT_FIELD_CREATED_BY));
+        if (CharmingDeception::CanAmbush(player) && m_originalCasterGUID == player->GetGUID() &&
+            source && CharmingDeception::IsCharm(*source) && source->getLootState() == GO_ACTIVATED &&
+            source->InSamePhase(player) && source->IsWithinDistInMap(player, INTERACTION_DISTANCE) &&
+            sSpellMgr->GetSpellInfo(CharmingDeception::SummonHarrier))
+        {
+            player->CastSpell(player, CharmingDeception::SummonHarrier, true);
+            return;
+        }
+    }
 
     // The original Soul of Flame still refers to a removed self-kill spell.
     // Use the client's native self-kill for the actual sacrificing initiate.
@@ -4294,6 +4312,29 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
     int32 duration = m_spellInfo->GetDuration(m_diffMode);
     if (Player* modOwner = m_originalCaster->GetSpellModOwner())
         modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_DURATION, duration);
+
+    if (m_spellInfo->Id == CharmingDeception::SummonHarrier && entry == CharmingDeception::Harrier)
+    {
+        Player* player = m_originalCaster->ToPlayer();
+        if (!CharmingDeception::CanAmbush(player) || m_caster != player || !destTarget ||
+            properties->ID != CharmingDeception::SummonProperties)
+            return;
+
+        uint32 const lifetime = duration > 0 ? uint32(duration) : 60000;
+        if (TempSummon* harrier = player->SummonCreature(entry, *destTarget, player->GetGUID(),
+            TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, lifetime, m_spellInfo->Id, properties))
+        {
+            if (CreatureAI* ai = harrier->AI())
+            {
+                ai->Talk(3, player->GetGUID());
+                ai->AttackStart(player);
+            }
+            ExecuteLogEffectSummonObject(effIndex, harrier);
+        }
+        else
+            TC_LOG_ERROR("spells", "Illusion Charm: spell %u could not publish Harrier %u", m_spellInfo->Id, entry);
+        return;
+    }
 
     if (m_spellInfo->Id == WoodsEndCoffer::SummonTracker)
     {
@@ -9191,10 +9232,18 @@ void Spell::EffectRemoveAura(SpellEffIndex effIndex)
     // Deley operations from 227615
     uint32 triggered_spell_id = m_spellInfo->GetEffect(effIndex, m_diffMode)->TriggerSpell;
     Unit* target = unitTarget;
-    unitTarget->AddDelayedEvent(10, [target, triggered_spell_id]() -> void
+    bool const breakIllusion = m_spellInfo->Id == CharmingDeception::BreakIllusion &&
+        triggered_spell_id == CharmingDeception::Illusion && unitTarget == m_caster;
+    unitTarget->AddDelayedEvent(10, [target, triggered_spell_id, breakIllusion]() -> void
     {
         if (target)
+        {
+            bool const shatter = breakIllusion && target->HasAura(triggered_spell_id) &&
+                CharmingDeception::CanAmbush(target->ToPlayer());
             target->RemoveAurasDueToSpell(triggered_spell_id);
+            if (shatter && !target->HasAura(triggered_spell_id))
+                target->CastSpell(target, CharmingDeception::Shatter, true);
+        }
     });
 }
 

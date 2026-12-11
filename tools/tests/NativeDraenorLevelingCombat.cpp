@@ -55,6 +55,7 @@ constexpr ObjectGuid::LowType DraftingTableSpawn = 139538;
 constexpr ObjectGuid::LowType PowderKeg = 105947, MakeshiftPlunger = 105949;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
+constexpr uint32 CharmingDeceptionQuest = 34756, IllusionCharm = 230714;
 
 struct Route
 {
@@ -70,6 +71,12 @@ struct Route
     bool TalkObjectives = false;
     uint32 GossipMenu = 0;
     uint32 MapId = Draenor;
+};
+
+std::vector<Route> const CharmingDeceptionRoutes =
+{
+    {CharmingDeceptionQuest, RACE_HUMAN, 96, 326147, 343366, {34659}, {IllusionCharm}, 0, 0, {35668}, 122696},
+    {CharmingDeceptionQuest, RACE_ORC, 96, 326147, 343366, {34659}, {IllusionCharm}, 0, 0, {35668}, 122696},
 };
 
 std::vector<Route> const Routes =
@@ -533,6 +540,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         objectSpawns.insert(EastCage);
     bool const gunpowder = objectSpawns.count(PowderKeg);
     bool const finalStep = quests.count(FinalStep);
+    bool const charmingDeception = quests.count(CharmingDeceptionQuest);
     if (gunpowder)
         objectSpawns.insert(MakeshiftPlunger);
     uint32 const mapId = routes.front().MapId;
@@ -617,7 +625,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             (ketya ? "zoneId=6662 AND entry=32" : "zoneId=6722 AND entry=36")).c_str());
     if (!objectSpawns.empty())
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=" +
-            std::to_string(mapId) + " AND guid IN(" + SqlIds(objectSpawns) + ")").c_str());
+            std::to_string(mapId) + " AND (guid IN(" + SqlIds(objectSpawns) + ")" +
+            (charmingDeception ? " OR id=230714" : "") + ")").c_str());
     if (gunpowder)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=231119");
     if (finalStep)
@@ -1882,6 +1891,60 @@ void CheckTurretAdmission(Route const& route, bool baseline)
     std::cout << "PASS quest 35079 rejected ineligible clicks and activated the original turret once\n";
 }
 
+void CheckIllusionCharm(DungeonPlayer& player, Map& map, QuestObjective const& objective)
+{
+    constexpr uint32 Harrier = 82563;
+    constexpr uint32 Illusion = 166203, BreakIllusion = 166212;
+    player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+    DungeonPlayer outsider(map, player.getRace(), 2620000 + CharmingDeceptionQuest * 4 + 3);
+    Prepare(outsider);
+    auto placements = WorldDatabase.PQuery("SELECT guid FROM gameobject WHERE id=%u ORDER BY guid", IllusionCharm);
+    Require(bool(placements), "No original Illusion Charm placements were loaded");
+    auto& first = FindOriginalGameObject(map, placements->Fetch()[0].GetUInt64(), IllusionCharm);
+    UpdateQuestPhase(outsider, map, first);
+    Require(first.GetGOInfo()->GetLockId() == 1690, "The Illusion Charm lock changed");
+    OpenQuestObject(outsider, first, 3365);
+    Require(!outsider.HasAura(Illusion) && outsider.GetSummonList(Harrier)->empty(), "An outsider triggered the quest ambush");
+
+    int32 credits = 0;
+    do
+    {
+        auto& charm = FindOriginalGameObject(map, placements->Fetch()[0].GetUInt64(), IllusionCharm);
+        UpdateQuestPhase(player, map, charm);
+        UpdateQuestPhase(outsider, map, charm);
+        std::set<ObjectGuid> before(player.GetSummonList(Harrier)->begin(), player.GetSummonList(Harrier)->end());
+        Require(charm.GetGOInfo()->GetLockId() == 1690, "The Illusion Charm lock changed");
+        OpenQuestObject(player, charm, 3365);
+        Require(player.GetQuestObjectiveData(CharmingDeceptionQuest, IllusionCharm) == ++credits, "The original charm did not add one objective");
+        Require(player.HasAura(Illusion), "The original charm did not apply the Reshad illusion");
+
+        Creature* ambusher = nullptr;
+        for (auto const& guid : *player.GetSummonList(Harrier))
+            if (!before.count(guid))
+            {
+                Require(!ambusher, "One Illusion Charm spawned multiple Harriers");
+                ambusher = map.GetCreature(guid);
+            }
+        Require(ambusher && ambusher->HasQuestObjectScope() && ambusher->AI() && ambusher->getVictim() == &player &&
+            ambusher->CanTargetQuestObject(&player) && !ambusher->CanTargetQuestObject(&outsider),
+            "The original summon did not attack its own player privately");
+
+        auto const count = player.GetSummonList(Harrier)->size();
+        OpenQuestObject(player, charm, 3365);
+        Require(player.GetQuestObjectiveData(CharmingDeceptionQuest, IllusionCharm) == credits && player.GetSummonList(Harrier)->size() == count,
+            "Repeating the same active charm gave duplicate credit or combat");
+
+        Approach(player, map, *ambusher, 2.f);
+        player.CastSpell(&player, BreakIllusion, true);
+        player.Unit::Update(200);
+        Require(!player.HasAura(Illusion) && (!ambusher->IsAlive() || ambusher->HasAura(166211)),
+            "Shatter Illusion did not end the disguise and stop its Harrier");
+        if (ambusher->IsAlive())
+            Kill(player, map, *ambusher, credits % 2 == 0);
+    } while (credits < objective.Amount && placements->NextRow());
+    Require(credits == objective.Amount, "There were not enough original charms for completion");
+}
+
 void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateKiller, bool phased)
 {
     Map map(route.MapId, route.Quest + route.Race, 0, DIFFICULTY_NONE);
@@ -2092,8 +2155,11 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         }
         if (objective.Type == QUEST_OBJECTIVE_GAMEOBJECT && route.ObjectSpawn)
         {
-            UseQuestObject(player, map, route.ObjectSpawn, objective);
-            ++kills;
+            if (route.Quest == CharmingDeceptionQuest)
+                CheckIllusionCharm(player, map, objective);
+            else
+                UseQuestObject(player, map, route.ObjectSpawn, objective);
+            kills += objective.Amount;
             continue;
         }
         if (objective.Type == QUEST_OBJECTIVE_MONSTER && route.ObjectSpawn)
@@ -2319,8 +2385,9 @@ int main(int argc, char** argv)
         bool const wolf = std::getenv("LEGION_DRAENOR_WOLF");
         bool const finalStep = std::getenv("LEGION_DRAENOR_FINAL_STEP");
         bool const resumedStory = std::getenv("LEGION_DRAENOR_RESUMED_STORY_ROUTES");
-        bool const phased = finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || resumedStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = resumedStory ? ResumedStoryRoutes : wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const charmingDeception = std::getenv("LEGION_DRAENOR_CHARMING_DECEPTION");
+        bool const phased = charmingDeception || finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || resumedStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = charmingDeception ? CharmingDeceptionRoutes : resumedStory ? ResumedStoryRoutes : wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         if (wolf)
             LoadWolfFixture();

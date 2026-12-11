@@ -66,6 +66,7 @@
 #include "UmbralHallsYrel.h"
 #include "EmbaariYrel.h"
 #include "CircleTheWagon.h"
+#include "CharmingDeception.h"
 #include "InvisibleRamparts.h"
 #include "TanaanKhadgarEscort.h"
 #include "TanaanTankEscort.h"
@@ -4416,6 +4417,16 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* illusionBearer = nullptr;
+    if (entry == CharmingDeception::Harrier && spellId == CharmingDeception::SummonHarrier)
+    {
+        illusionBearer = summoner ? summoner->ToPlayer() : nullptr;
+        if (!CharmingDeception::CanAmbush(illusionBearer) || illusionBearer->GetMap() != this || !properties ||
+            properties->ID != CharmingDeception::SummonProperties || targetGuid != illusionBearer->GetGUID())
+            return nullptr;
+        viewerGuid = illusionBearer->GetGUID();
+    }
+
     Player* primalPlayer = nullptr;
     if ((spellId == PrimalFury::Alliance.SummonGuide && entry == PrimalFury::Alliance.Guide) ||
         (spellId == PrimalFury::Horde.SummonGuide && entry == PrimalFury::Horde.Guide))
@@ -5822,6 +5833,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (primalPlayer)
         primalPlayer->BindQuestObject(PrimalFury::For(*primalPlayer).Quest, summon);
+    if (illusionBearer)
+        illusionBearer->BindQuestObject(CharmingDeception::Quest, summon);
 
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spellId);
     if (summoner)
@@ -5841,6 +5854,11 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     if (badlandsLeadOwner)
         badlandsLeadOwner->UnsummonPetTemporaryIfAny();
     summon->InitStats(duration);
+    if (illusionBearer)
+    {
+        summon->setFaction(CharmingDeception::AdherentFaction);
+        summon->SetReactState(REACT_AGGRESSIVE);
+    }
 
     if (!viewerGuid.IsEmpty())
         summon->AddPlayerInPersonnalVisibilityList(viewerGuid);
@@ -5863,6 +5881,12 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         summon->SetDisableGravity(true);
     }
     bool const added = AddToMap(summon->ToCreature());
+    if (!added && illusionBearer)
+    {
+        illusionBearer->GetSummonList(entry)->remove(summon->GetGUID());
+        delete summon;
+        return nullptr;
+    }
     if (toastingRogue)
     {
         if (!added)

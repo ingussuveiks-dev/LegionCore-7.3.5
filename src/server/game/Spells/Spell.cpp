@@ -58,6 +58,7 @@
 #include "SharedDefines.h"
 #include "SpectatorAddon.h"
 #include "Spell.h"
+#include "CharmingDeception.h"
 #include "PrimalFury.h"
 #include "OutOfDarkness.h"
 #include "ArboretumSerpent.h"
@@ -1524,6 +1525,17 @@ void Spell::SelectImplicitAreaTargets(SpellEffIndex effIndex, SpellImplicitTarge
     bool allowTargetObjSize = targetType.GetTarget() != TARGET_UNIT_SRC_AREA_ALLY;
 
     SearchAreaTargets(targets, radius, center, referer, targetType.GetObjectType(), targetType.GetCheckType(), m_spellInfo->Effects[effIndex]->ImplicitTargetConditions, allowTargetObjSize);
+
+    if (m_spellInfo->Id == CharmingDeception::Shatter)
+        targets.remove_if([this](WorldObject const* target)
+        {
+            Creature const* creature = target ? target->ToCreature() : nullptr;
+            auto const* harrier = creature ? creature->ToTempSummon() : nullptr;
+            return !harrier || harrier->GetEntry() != CharmingDeception::Harrier ||
+                harrier->GetSummonerGUID() != m_caster->GetGUID() || !harrier->HasQuestObjectScope() ||
+                harrier->IsQuestObjectExpired() ||
+                harrier->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != CharmingDeception::SummonHarrier;
+        });
 
     TC_LOG_DEBUG("spells", "Spell::SelectImplicitAreaTargets %u, radius %f, GetObjectType %u, targets count %zu, effIndex %i",
         m_spellInfo->Id, radius, targetType.GetObjectType(), targets.size(), effIndex);
