@@ -336,6 +336,15 @@ std::vector<Route> const AdditionalStoryRoutes =
     {37326, RACE_ORC, 96, 323911, 324077, {35277}, {}},
 };
 
+constexpr uint32 FarmerGehaarBreadcrumb = 35444;
+constexpr ObjectGuid::LowType AncestorsTotem = 118731;
+
+std::vector<Route> const ResumedStoryRoutes =
+{
+    {FarmerGehaarBreadcrumb, RACE_HUMAN, 90, 314800, 312116, {}, {}},
+    {33082, RACE_HUMAN, 90, 309860, 356729, {33586}, {76224}, 0, 0, {}, AncestorsTotem},
+};
+
 std::vector<Route> const ItemStartRoutes =
 {
     {35813, RACE_HUMAN, 92, 300853, 303888, {}, {113453}, 0, 0, {}},
@@ -508,6 +517,9 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         smartActors.insert(Fiona);
     if (costOfWar)
         quests.insert(BlazeOfGlory);
+    bool const farmerGehaar = quests.count(FarmerGehaarBreadcrumb);
+    if (farmerGehaar)
+        quests.insert({CrippledCaravan, 35450});
     std::string const questIds = SqlIds(quests);
     std::string const giverGuids = SqlIds(questgivers);
     std::string const objectiveIds = objectives.empty() ? "0" : SqlIds(objectives);
@@ -515,6 +527,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     bool const ketya = objectives.count(Ketya);
     bool const bombs = clickActors.count(Firebomb);
     bool const gazloweTelescope = objectSpawns.count(123203) || objectSpawns.count(122884);
+    bool const ancestorsTotem = objectSpawns.count(AncestorsTotem);
     bool const bledDry = objectSpawns.count(SouthCage);
     if (bledDry)
         objectSpawns.insert(EastCage);
@@ -533,6 +546,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         " OR (SourceTypeOrReferenceId=1 AND SourceEntry IN(" + objectiveIds + "))" +
         (costOfWar ? " OR (SourceTypeOrReferenceId=17 AND SourceEntry=158985)" : "") +
         (potentialAlly ? " OR (SourceTypeOrReferenceId=17 AND SourceEntry=159942)" : "") +
+        (ancestorsTotem ? " OR (SourceTypeOrReferenceId=17 AND SourceEntry=153947)" : "") +
         (ketya ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6662 AND SourceEntry=32)" : "") +
         (bombs ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6722 AND SourceEntry=36)" : "") +
         (phased ? std::string(" OR (SourceTypeOrReferenceId=23 AND SourceGroup IN(") + phaseZones + "))" : "") +
@@ -610,10 +624,25 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=231056");
     if (gazloweTelescope)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(465,476)");
+    if (ancestorsTotem)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue=424");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
         "WHERE quest IN(" + questIds + ")").c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
         "WHERE quest IN(" + questIds + ")").c_str());
+    if (farmerGehaar)
+        if (char const* migration = std::getenv("LEGION_DRAENOR_SOUTHERN_WILDS_SQL"))
+        {
+            std::ifstream sql(migration);
+            Require(bool(sql), "The Southern Wilds migration is missing");
+            std::stringstream statements;
+            for (std::string line; std::getline(sql, line);)
+                if (line.compare(0, 2, "--") != 0)
+                    statements << line << '\n';
+            for (std::string statement; std::getline(statements, statement, ';');)
+                if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT l.* FROM legion_world.creature_loot_template l "
         "WHERE l.Entry IN(SELECT DISTINCT t.lootid FROM creature c JOIN legion_world.creature_template t ON t.entry=c.id WHERE t.lootid>0)");
     if (itemStart && !naturalItemLoot)
@@ -647,7 +676,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             sQuestDataStore->LoadCreatureQuestRelations();
         sQuestDataStore->LoadCreatureInvolvedRelations();
     }
-    if (gazloweTelescope || costOfWar || bledDry || homeStretch || potentialAlly)
+    if (gazloweTelescope || ancestorsTotem || costOfWar || bledDry || homeStretch || potentialAlly)
         sSpellMgr->LoadSpellScene();
     if (costOfWar || homeStretch || potentialAlly)
         sSpellMgr->LoadSpellAreas();
@@ -1864,6 +1893,14 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     auto& giver = FindEnemy(map, route.Giver);
     Quest const* definition = sQuestDataStore->GetQuestTemplate(route.Quest);
     Require(definition, "The original quest definition is missing");
+    if (route.Quest == FarmerGehaarBreadcrumb)
+    {
+        player.SetLevel(route.Level);
+        auto& reenu = FindEnemy(map, route.Receiver);
+        AcceptAt(player, map, reenu, CrippledCaravan);
+        Require(!player.IsActiveQuest(CrippledCaravan), "Reenu offered the caravan before the breadcrumb reward");
+        player.SetLevel(route.Level - 1);
+    }
     auto accept = [&] {
         if (phased)
         {
@@ -2063,6 +2100,15 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         {
             if (bledDry)
                 UseBleedingHollowCage(player, map, objective);
+            else if (route.ObjectSpawn == AncestorsTotem)
+            {
+                auto& totem = FindOriginalGameObject(map, AncestorsTotem, 225918);
+                UpdateQuestPhase(player, map, totem);
+                Require(player.InSamePhase(&totem) && totem.GetGOInfo()->GetLockId() == 93, "The original Ancestor's Totem is unavailable");
+                OpenQuestObject(player, totem, 6477);
+                Require(player.GetQuestObjectiveData(route.Quest, credit) == 1 && player.HasSceneStatus(424, SCENE_LAUNCH),
+                    "The original totem did not publish Rulkan's scene and credit");
+            }
             else if (route.Quest == GunpowderPlot)
             {
                 auto& plunger = FindOriginalGameObject(map, MakeshiftPlunger, 231066);
@@ -2154,6 +2200,7 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
             previousItems[i] = player.GetItemCount(item);
     bool const shipmentQuest = route.Quest == HordeSupplyRecovery || route.Quest == AllianceSupplyRecovery;
     uint32 const before = shipmentQuest ? player.GetCurrency(GarrisonResources) : 0;
+    uint64 const moneyBefore = player.GetMoney();
     player.GetSession()->HandleQuestGiverChooseReward(reward);
     bool const rewarded = player.GetQuestRewardStatus(route.Quest) && !player.IsActiveQuest(route.Quest);
     uint64 const money = player.GetMoney();
@@ -2204,6 +2251,12 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     }
     Require(fixedItemsReceived, "The original fixed item reward was missing or duplicated");
     Require(questItemsConsumed, "Quest turn-in did not consume the required quantity of quest items");
+    if (route.Quest == FarmerGehaarBreadcrumb)
+    {
+        Require(money > moneyBefore, "Reenu did not grant the breadcrumb's money reward");
+        AcceptAt(player, map, receiver, CrippledCaravan);
+        Require(player.IsActiveQuest(CrippledCaravan), "Reenu did not offer the caravan after the breadcrumb reward");
+    }
     if (route.GossipMenu && definition->SourceItemId)
         Require(!player.HasItemCount(definition->SourceItemId, 1), "Quest turn-in did not consume the issued quest item");
     if (shipmentQuest)
@@ -2265,8 +2318,9 @@ int main(int argc, char** argv)
         bool const copter = std::getenv("LEGION_DRAENOR_SURPRISE_PARTY");
         bool const wolf = std::getenv("LEGION_DRAENOR_WOLF");
         bool const finalStep = std::getenv("LEGION_DRAENOR_FINAL_STEP");
-        bool const phased = finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const resumedStory = std::getenv("LEGION_DRAENOR_RESUMED_STORY_ROUTES");
+        bool const phased = finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || resumedStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = resumedStory ? ResumedStoryRoutes : wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         if (wolf)
             LoadWolfFixture();
