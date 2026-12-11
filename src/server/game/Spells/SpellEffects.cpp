@@ -86,6 +86,7 @@
 #include "SocialMgr.h"
 #include "Spell.h"
 #include "PrimalFury.h"
+#include "PlantPruning.h"
 #include "CharmingDeception.h"
 #include <typeinfo>
 #include "HealingAmount.h"
@@ -7752,6 +7753,19 @@ void Spell::EffectQuestComplete(SpellEffIndex effIndex)
         uint16 logSlot = player->FindQuestSlot(questId);
         if (logSlot < MAX_QUEST_LOG_SIZE)
         {
+            if (m_spellInfo->Id == PlantPruning::Completion && questId == PlantPruning::Quest)
+            {
+                if (player == m_caster && player->GetMapId() == PlantPruning::Map &&
+                    player->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE &&
+                    player->GetQuestObjectiveData(questId, PlantPruning::Defender) >= PlantPruning::RequiredDefenders)
+                {
+                    player->CompleteQuest(questId);
+                    if (player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
+                        player->SendQuestComplete(quest);
+                }
+                return;
+            }
+
             // Alterac Valley casts this native credit on the team that killed the opposing general.
             if (m_spellInfo->Id == SPELL_AV_QUEST_KILLED_BOSS && (questId == 7141 || questId == 7142) &&
                 quest->GetObjectives().empty() && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT))

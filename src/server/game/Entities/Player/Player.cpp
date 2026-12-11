@@ -93,6 +93,7 @@
 #include "Dozercism.h"
 #include "GorgorekAwakening.h"
 #include "PrimalFury.h"
+#include "PlantPruning.h"
 #include "DuelPackets.h"
 #include "EquipmentSetPackets.h"
 #include "Formulas.h"
@@ -22320,6 +22321,15 @@ void Player::KilledMonster(CreatureTemplate const* cInfo, ObjectGuid guid, uint3
     for (uint8 i = 0; i < MAX_KILL_CREDIT; ++i)
         if (cInfo->KillCredit[i])
             KilledMonsterCredit(cInfo->KillCredit[i], ObjectGuid::Empty, 0, cInfo->Entry);
+
+    // Both defenders use native kill credit, including Primal Growth's alias.
+    // Evaluate the final event for each player after their own credit is recorded.
+    if ((cInfo->Entry == PlantPruning::Defender || cInfo->Entry == PlantPruning::PrimalGrowth) &&
+        GetMapId() == PlantPruning::Map && GetQuestStatus(PlantPruning::Quest) == QUEST_STATUS_INCOMPLETE &&
+        GetQuestObjectiveData(PlantPruning::Quest, PlantPruning::Defender) >= PlantPruning::RequiredDefenders)
+        if (Creature const* defender = GetMap()->GetCreature(guid); defender && !defender->IsAlive() &&
+            defender->GetZoneId() == PlantPruning::Gorgrond && InSamePhase(defender))
+            CastSpell(this, PlantPruning::Completion, true);
 }
 
 namespace SkyholdArtifactReturn

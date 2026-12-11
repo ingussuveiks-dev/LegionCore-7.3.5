@@ -2213,7 +2213,13 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
             }
             if (requiredPhase)
                 Require(player.InSamePhase(&target), "The accepted quest did not expose its original actor");
-            uint32 const killer = (kills++ + (alternateKiller ? 2 : route.Race - 1)) % 3;
+            uint32 killer = (kills++ + (alternateKiller ? 2 : route.Race - 1)) % 3;
+            if (route.Quest == PlantPruning && count + 1 == objective.Amount)
+                if (char const* finalKiller = std::getenv("LEGION_DRAENOR_PLANT_PRUNING_KILLER"))
+                {
+                    killer = std::stoul(finalKiller);
+                    Require(killer < 3, "Plant Pruning final killer must be player, pet or guardian");
+                }
             if (usesClick)
             {
                 if (route.ClickActor == HighmaulPortal)
@@ -2237,15 +2243,30 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
                 " credits at creature " + std::to_string(target.GetEntry()) + " with alias " +
                 std::to_string(target.GetCreatureTemplate()->KillCredit[0]) + ", expected " + std::to_string(++count);
             Require(received == count, message.c_str());
+            if (route.Quest == PlantPruning)
+            {
+                for (uint32 elapsed = 0; elapsed < 1000; elapsed += 50)
+                    player.Unit::Update(50);
+                if (count + 1 == objective.Amount)
+                {
+                    player.CastSpell(&player, 152565, true);
+                    for (uint32 elapsed = 0; elapsed < 1000; elapsed += 50)
+                        player.Unit::Update(50);
+                    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
+                        "Plant Pruning's native event accepted eleven defenders");
+                }
+                if (count == objective.Amount)
+                {
+                    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE,
+                        "The twelfth defender did not acknowledge the native completion event");
+                    std::cout << "PASS Plant Pruning twelfth defender " << target.GetEntry() << " killer mode " << killer << '\n';
+                }
+            }
         } while (count < objective.Amount && placements->NextRow());
         Require(count == objective.Amount, "There are too few original creatures to finish the objective");
     }
-    if (route.Quest == PlantPruning && player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE)
-    {
+    if (route.Quest == PlantPruning)
         Require(definition->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT), "The Plant Pruning event flag changed");
-        std::cout << "OPEN quest 33689 credited all 12 original kills with the native event still pending\n";
-        return;
-    }
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "The native combat objectives did not complete the quest");
 
     auto& receiver = FindEnemy(map, route.Receiver);
