@@ -13,6 +13,7 @@
 #include "ScriptsData.h"
 #include "SmartScriptMgr.h"
 #include "SpellPackets.h"
+#include "Vehicle.h"
 
 void AddSC_SmartScripts();
 void AddSC_wod_bleeding_hollow_cages();
@@ -438,6 +439,11 @@ std::vector<Route> const OutpostChoiceRoute =
     {OutpostChoice, RACE_HUMAN, 100, 317828, 376904, {34746}, {79679}, 0, 0, {}, DraftingTableSpawn},
 };
 
+std::vector<Route> const CopterRoute =
+{
+    {SurpriseParty, RACE_HUMAN, 100, 317828, 376905, {34678}, {79677}, 79676, 79676, {}, 0, true},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -486,6 +492,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     bool const homeStretch = quests.count(HordeHomeStretch) || quests.count(AllianceHomeStretch);
     bool const potentialAlly = quests.count(HordePotentialAlly) || quests.count(AlliancePotentialAlly);
     bool const outpostChoice = quests.count(OutpostChoice);
+    bool const copter = quests.count(SurpriseParty) && clickActors.count(79676);
     if (quests.count(CrippledCaravan))
         smartActors.insert(Fiona);
     if (costOfWar)
@@ -520,6 +527,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         (smartIds.empty() ? "" : " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(" + smartIds + "))") +
         (gossipIds.empty() ? "" : " OR (SourceTypeOrReferenceId=15 AND SourceGroup IN(" + gossipIds + "))") +
         (clickIds.empty() ? "" : " OR (SourceTypeOrReferenceId=18 AND SourceGroup IN(" + clickIds + "))")).c_str());
+    if (copter)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints AS SELECT * FROM legion_world.waypoints WHERE entry=79677");
     if (!smartIds.empty())
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts "
             "WHERE source_type=0 AND entryorguid IN(" + smartIds + ")").c_str());
@@ -604,6 +613,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     sQuestDataStore->LoadQuests();
     if (outpostChoice)
         sObjectMgr->LoadDisplayChoiceData();
+    if (copter)
+        sSmartWaypointMgr->LoadFromDB();
     auto largest = WorldDatabase.Query("SELECT MAX(guid) FROM creature");
     Require(bool(largest), "The scoped native creature placements are missing");
     ObjectAccessor::SetGuidSize(HighGuid::Creature, largest->Fetch()[0].GetUInt64() + 1);
@@ -1322,6 +1333,62 @@ void CheckDraftingTable(Route const& route, uint32 response, uint32 chosen, uint
     std::cout << "PASS choice quest " << OutpostChoice << " response " << response << " was rewarded\n";
 }
 
+void CheckCopter(Route const& route)
+{
+    constexpr uint32 Copter = 79677;
+    Map map(Draenor, SurpriseParty, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, RACE_HUMAN, 2790082);
+    Prepare(player);
+    player.SetLevel(route.Level);
+    auto& thaelin = FindEnemy(map, route.Giver);
+    UpdateQuestPhase(player, map, thaelin);
+    AcceptAt(player, map, thaelin, SurpriseParty);
+    Require(!player.IsActiveQuest(SurpriseParty), "Thaelin allowed the operation before 34678");
+    player.SetRewardedQuest(route.Prerequisites.front());
+    player.SetRewardedQuest(34674);
+    AcceptAt(player, map, thaelin, SurpriseParty);
+    Require(player.GetQuestStatus(SurpriseParty) == QUEST_STATUS_INCOMPLETE, "Thaelin did not offer the operation");
+    auto& launch = FindEnemy(map, 317829);
+    UpdateQuestPhase(player, map, launch);
+    Require(player.InSamePhase(&launch), "The original copter is not available in phase 3282");
+    auto const* path = sSmartWaypointMgr->GetPath(Copter);
+    Require(path && path->size() == 8, "The original copter route does not have eight waypoints");
+    Click(player, launch);
+    bool boarded = false;
+    bool released = false;
+    for (uint32 t = 0; t < 95000; t += 50)
+    {
+        player.Unit::Update(50);
+        auto const summoned = *player.GetSummonList(Copter);
+        for (auto guid : summoned)
+            if (auto* aircraft = map.GetCreature(guid))
+                aircraft->Update(50);
+        map.MoveAllCreaturesInMoveList();
+        auto* vehicle = player.GetVehicleCreatureBase();
+        if (vehicle && vehicle->GetEntry() == Copter && vehicle->GetVehicleKit() &&
+            vehicle->GetVehicleKit()->GetPassenger(0) == &player)
+            boarded = true;
+        if (boarded && !player.GetVehicleBase())
+        {
+            released = true;
+            break;
+        }
+    }
+    Require(boarded && released && player.GetDistance2d(2312.75f, 5603.13f) < 35.0f,
+        "Thaelin's copter did not board the owner and dismount at its original endpoint");
+    Require(player.GetQuestObjectiveData(SurpriseParty, route.ClickCredit) == 1, "The original route did not give one copter credit");
+    auto& receiver = FindEnemy(map, route.Receiver);
+    UpdateQuestPhase(player, map, receiver);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = SurpriseParty;
+    reward.QuestGiverGUID = receiver.GetGUID();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    uint64 const money = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(SurpriseParty) && !player.IsActiveQuest(SurpriseParty) && player.GetMoney() == money, "Ogir did not give one reward");
+    std::cout << "PASS the original copter boarding, movement, dismount and reward\n";
+}
+
 void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId)
 {
     WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
@@ -1958,8 +2025,9 @@ int main(int argc, char** argv)
         bool const homeStretch = std::getenv("LEGION_DRAENOR_HOME_STRETCH_ROUTES");
         bool const potentialAlly = std::getenv("LEGION_DRAENOR_POTENTIAL_ALLY_ROUTES");
         bool const outpostChoice = std::getenv("LEGION_DRAENOR_OUTPOST_CHOICE_ROUTE");
-        bool const phased = outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const copter = std::getenv("LEGION_DRAENOR_SURPRISE_PARTY");
+        bool const phased = copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         LoadCombatFixture(routes, phased, itemStart, naturalItemLoot);
         std::unordered_map<uint32, std::vector<uint32>> mapTiles{{routes.front().MapId, {}}};
@@ -1994,6 +2062,11 @@ int main(int argc, char** argv)
             if (!selected || selected == route.Quest)
                 try
                 {
+                    if (copter)
+                    {
+                        CheckCopter(route);
+                        continue;
+                    }
                     if (route.Quest == OutpostChoice)
                     {
                         CheckDraftingTable(route, 123, 34679, 34680);

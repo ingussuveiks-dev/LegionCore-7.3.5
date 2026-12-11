@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **39 kvesti pa 53 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **8** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **40 kvesti pa 54 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **7** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -38,7 +38,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 35026 | On the Mend | 82832 → 81674 | priekšmets 113009 ×100 | **Līdz atlīdzībai.** Alliance, Horde. Abas Rexxar fāzes 3850/3864. No sākotnējiem Steamfury 81685/83458 saņemti 100 ūdeņi 113009 un nodoti Nisha 81674. |
 | 36368 | Lost Lumberjack | 82575 → 82569 | — | **Līdz atlīdzībai.** Alliance. |
 | 36179 | Unwanted Pests | 85062 → 81128 | NPC 81138 ×10 | **Līdz atlīdzībai.** Alliance, Horde. |
-| 34682 | Operation: Surprise Party | 79674 → 79722 | NPC 79676 ×1 | **Atvērts.** Copter 79677 SmartAI rinda 14 sūta 79676 ieskaiti īpašniekam. Jāpārbauda oriģinālā iekāpšana, lidojums, ierašanās pie Rangari Overlook un nodošana. |
+| 34682 | Operation: Surprise Party | 79674 → 79722 | NPC 79676 ×1 | **Līdz atlīdzībai.** Pārbaudīta sākotnējā 79676 lietošana, spēlētāja sēdvieta 79677, astoņu punktu lidojums, izkāpšana pie Rangari Overlook, viena ieskaite un atlīdzība pie Ogir. |
 
 ## 3. grupa
 
