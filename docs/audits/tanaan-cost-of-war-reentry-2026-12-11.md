@@ -1,0 +1,7 @@
+# Blood Bowl nodošanas fāze pēc atkārtotas pieslēgšanās
+
+Kad *The Cost of War* 34420 jau ir nodots, atlīdzība glabājas tēla datos. *Run Away* ainas 621 pabeigšanas atzīme glabājas tikai pašreizējā sesijā. Pēc atkārtotas pieslēgšanās un pirms *Blaze of Glory* pieņemšanas fāzei 3264 trūka saglabāta ierašanās nosacījuma, tāpēc agrākais Khadgar pazuda. Izolētā pārbaudē ar ainas labojumu un bez atgriešanās migrācijas tas atkārtojās abu frakciju jaunās sesijās.
+
+Migrācija `2026_12_11_02_tanaan_cost_of_war_reentry.sql` pievieno otru ierašanās atzaru esošajai fāzes definīcijai 9 zonā 7025. Tā prasa 34420 atlīdzību, vēl nesāktu 34422 un vēl nesaņemtu 34423 atlīdzību. Sākotnējais ainas atzars joprojām darbojas. Jauna sesija ar šādu saglabāto stāvokli redz sākotnējo Khadgar `258487`, var pieņemt 34422 un pēc pieņemšanas vairs nesaņem īslaicīgo atgriešanās fāzi. *Run Away* aina netiek atkārtota.
+
+Pārbaudītas abas frakcijas, arī īstā 34420 atlīdzība iepriekšējā sesijā un jaunas sesijas stāvoklis ar ielādētu atlīdzības atzīmi. Darba migrācijas statuss ir `RELEASED` ar atjauninātāja SHA-1 `24F2F419EE4377450FB92EC6C51D2E089DBD61AB`. Darba `worldserver` un `bnetserver` sasniedza gatavību un korekti beidza darbu ar kodu 0. Gala pārbaudēs nebija jaunu vai mainītu avāriju, servera brīdinājumu vai papildu `DBErrors.log` ierakstu. Paliek jāpārbauda iziešana un atgriešanās ar spēles klientu. [Ainas labojums](tanaan-cost-of-war-scene-2026-12-11.md)

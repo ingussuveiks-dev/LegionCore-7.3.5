@@ -432,7 +432,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
         "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL",
         "LEGION_DRAENOR_SHIPMENTS_SQL", "LEGION_DRAENOR_SPORE_TURRETS_SQL", "LEGION_DRAENOR_LEAFLING_SQL",
-        "LEGION_DRAENOR_TROPHIES_SQL", "LEGION_DRAENOR_COST_OF_WAR_SQL"})
+        "LEGION_DRAENOR_TROPHIES_SQL", "LEGION_DRAENOR_COST_OF_WAR_SQL", "LEGION_DRAENOR_COST_OF_WAR_REENTRY_SQL"})
         if (char const* migration = std::getenv(setting))
         {
             std::ifstream sql(migration);
@@ -850,6 +850,29 @@ void CheckCostOfWar(Route const& route, bool baseline)
     AcceptAt(player, map, receiver, BlazeOfGlory);
     Require(player.IsActiveQuest(BlazeOfGlory) && !player.HasAura(RunAway),
         "The normal Blaze of Glory follow-up was not available after the reward");
+
+    DungeonPlayer returning(map, route.Race, 2700071 + route.Race);
+    Prepare(returning);
+    returning.SetLevel(route.Level);
+    for (uint32 prerequisite : route.PhaseHistory)
+        returning.SetRewardedQuest(prerequisite);
+    returning.SetRewardedQuest(route.Prerequisites.front());
+    returning.SetRewardedQuest(CostOfWar);
+    UpdateQuestPhase(returning, map, receiver);
+    Require(!returning.HasSceneStatus(RunAwayScene, SCENE_LAUNCH), "A rewarded quest replayed the Run Away scene on entry");
+    if (std::getenv("LEGION_DRAENOR_COST_OF_WAR_REENTRY_BASELINE"))
+    {
+        Require(!returning.InSamePhase(&receiver), "The expected old Khadgar re-entry lockout did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL quest 34420 race " << uint32(route.Race) <<
+            " Khadgar is hidden after re-entry with a rewarded quest and no scene receipt\n";
+        return;
+    }
+    Require(returning.InSamePhase(&receiver), "A player who already rewarded Cost of War cannot see the follow-up on re-entry");
+    AcceptAt(returning, map, receiver, BlazeOfGlory);
+    Require(returning.IsActiveQuest(BlazeOfGlory), "A returning player could not accept Blaze of Glory");
+    UpdateQuestPhase(returning, map, receiver);
+    Require(!returning.InSamePhase(&receiver) && !returning.HasAura(RunAway),
+        "The restored handoff phase remained after the returned player began Blaze of Glory");
     std::cout << "PASS quest 34420 race " << uint32(route.Race) <<
         " credited 1 original scene and received the reward\n";
 }
