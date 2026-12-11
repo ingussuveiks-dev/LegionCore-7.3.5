@@ -6,6 +6,7 @@
 #include "GossipData.h"
 #include "GossipDef.h"
 #include "LootPackets.h"
+#include "MiscPackets.h"
 #include "NPCPackets.h"
 #include "QuestPackets.h"
 #include "ScenePackets.h"
@@ -47,6 +48,8 @@ constexpr uint32 CrippledCaravan = 33786, Fiona = 76204;
 constexpr uint32 GunpowderPlot = 34987;
 constexpr uint32 HordeHomeStretch = 34446, AllianceHomeStretch = 35884, KhadgarWatch = 167421;
 constexpr uint32 HordePotentialAlly = 34427, AlliancePotentialAlly = 34478;
+constexpr uint32 OutpostChoice = 34769, DraftingTable = 230741;
+constexpr ObjectGuid::LowType DraftingTableSpawn = 139538;
 constexpr ObjectGuid::LowType PowderKeg = 105947, MakeshiftPlunger = 105949;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
@@ -430,6 +433,11 @@ std::vector<Route> const PotentialAllyRoutes =
         {35933, 34392, 34393, 34420, 34422, 34423}, 0, false, 0, TanaanIntro},
 };
 
+std::vector<Route> const OutpostChoiceRoute =
+{
+    {OutpostChoice, RACE_HUMAN, 100, 317828, 376904, {34746}, {79679}, 0, 0, {}, DraftingTableSpawn},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -477,6 +485,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     bool const costOfWar = quests.count(CostOfWar);
     bool const homeStretch = quests.count(HordeHomeStretch) || quests.count(AllianceHomeStretch);
     bool const potentialAlly = quests.count(HordePotentialAlly) || quests.count(AlliancePotentialAlly);
+    bool const outpostChoice = quests.count(OutpostChoice);
     if (quests.count(CrippledCaravan))
         smartActors.insert(Fiona);
     if (costOfWar)
@@ -539,6 +548,12 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue=648");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue=648");
     }
+    if (outpostChoice)
+    {
+        for (char const* table : {"playerchoice", "playerchoice_response", "playerchoice_response_reward",
+            "playerchoice_response_reward_item", "playerchoice_response_reward_currency", "playerchoice_response_reward_faction"})
+            WorldDatabase.DirectPExecute("CREATE TEMPORARY TABLE %s AS SELECT * FROM legion_world.%s WHERE ChoiceId=53", table, table);
+    }
     for (char const* setting : {"LEGION_DRAENOR_ECHOES_SQL", "LEGION_DRAENOR_BURNING_SKY_SQL", "LEGION_DRAENOR_ARROWHEAD_SQL",
         "LEGION_DRAENOR_HIGHMAUL_PORTAL_SQL", "LEGION_DRAENOR_LAZY_PEON_SQL",
         "LEGION_DRAENOR_SHIPMENTS_SQL", "LEGION_DRAENOR_SPORE_TURRETS_SQL", "LEGION_DRAENOR_LEAFLING_SQL",
@@ -587,6 +602,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     sQuestDataStore->LoadQuests();
+    if (outpostChoice)
+        sObjectMgr->LoadDisplayChoiceData();
     auto largest = WorldDatabase.Query("SELECT MAX(guid) FROM creature");
     Require(bool(largest), "The scoped native creature placements are missing");
     ObjectAccessor::SetGuidSize(HighGuid::Creature, largest->Fetch()[0].GetUInt64() + 1);
@@ -1253,6 +1270,58 @@ void TakeQuestObjectLoot(DungeonPlayer& player, Map& map, GameObject& chest, uin
     player.GetSession()->HandleLootRelease(release);
 }
 
+void CheckDraftingTable(Route const& route, uint32 response, uint32 chosen, uint32 alternative)
+{
+    Map map(Draenor, OutpostChoice + response, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, RACE_HUMAN, 2790000 + response);
+    Prepare(player);
+    player.SetLevel(route.Level);
+    constexpr uint32 ChoiceCredit = 79679;
+    struct RemoveRewardItem
+    {
+        DungeonPlayer& Player;
+        ~RemoveRewardItem()
+        {
+            if (Player.HasItemCount(116395, 1))
+                Player.DestroyItemCount(116395, Player.GetItemCount(116395), true);
+        }
+    } cleanup{player};
+    auto& thaelin = FindEnemy(map, route.Giver);
+    UpdateQuestPhase(player, map, thaelin);
+    AcceptAt(player, map, thaelin, OutpostChoice);
+    Require(!player.IsActiveQuest(OutpostChoice), "Thaelin allowed the choice before its quest prerequisite");
+    player.SetRewardedQuest(route.Prerequisites.front());
+    AcceptAt(player, map, thaelin, OutpostChoice);
+    Require(player.GetQuestStatus(OutpostChoice) == QUEST_STATUS_INCOMPLETE, "Thaelin did not offer A Choice to Make");
+    auto& table = FindOriginalGameObject(map, route.ObjectSpawn, DraftingTable);
+    UpdateQuestPhase(player, map, table);
+    Require(player.InSamePhase(&table) && table.GetGoType() == GAMEOBJECT_TYPE_GOOBER && table.GetGOInfo()->GetLockId() == 93 &&
+        table.GetGOInfo()->goober.spell == 160921, "The original drafting table is not available");
+    OpenQuestObject(player, table, 6477);
+    Require(table.getLootState() == GO_ACTIVATED, "The original spell did not open the table");
+    Require(player.GetQuestObjectiveData(OutpostChoice, ChoiceCredit) == 0, "Opening the choice was credited as selection");
+    WorldPackets::Misc::ChoiceResponse selection{WorldPacket(CMSG_CHOICE_RESPONSE)};
+    selection.ChoiceID = 53;
+    selection.ResponseID = response;
+    player.GetSession()->HandleChoiceResponse(selection);
+    for (uint32 t = 0; t < 3000; t += 50)
+        player.Unit::Update(50);
+    Require(player.GetQuestObjectiveData(OutpostChoice, ChoiceCredit) == 1 &&
+        player.GetQuestStatus(OutpostChoice) == QUEST_STATUS_COMPLETE, "The original selection did not complete A Choice to Make");
+    auto& receiver = FindEnemy(map, route.Receiver);
+    UpdateQuestPhase(player, map, receiver);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = OutpostChoice;
+    reward.QuestGiverGUID = receiver.GetGUID();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    uint64 const money = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(OutpostChoice) && !player.IsActiveQuest(OutpostChoice) && player.GetMoney() == money, "D'kaan did not give one reward");
+    Require(player.GetQuestRewardStatus(chosen) && player.GetQuestStatus(alternative) == QUEST_STATUS_NONE,
+        "The table choice did not persist just the selected outpost");
+    std::cout << "PASS choice quest " << OutpostChoice << " response " << response << " was rewarded\n";
+}
+
 void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId)
 {
     WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
@@ -1888,8 +1957,9 @@ int main(int argc, char** argv)
         bool const tanaanIntro = std::getenv("LEGION_DRAENOR_TANAAN_INTRO_ROUTES");
         bool const homeStretch = std::getenv("LEGION_DRAENOR_HOME_STRETCH_ROUTES");
         bool const potentialAlly = std::getenv("LEGION_DRAENOR_POTENTIAL_ALLY_ROUTES");
-        bool const phased = explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const outpostChoice = std::getenv("LEGION_DRAENOR_OUTPOST_CHOICE_ROUTE");
+        bool const phased = outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         LoadCombatFixture(routes, phased, itemStart, naturalItemLoot);
         std::unordered_map<uint32, std::vector<uint32>> mapTiles{{routes.front().MapId, {}}};
@@ -1924,6 +1994,12 @@ int main(int argc, char** argv)
             if (!selected || selected == route.Quest)
                 try
                 {
+                    if (route.Quest == OutpostChoice)
+                    {
+                        CheckDraftingTable(route, 123, 34679, 34680);
+                        CheckDraftingTable(route, 124, 34680, 34679);
+                        continue;
+                    }
                     if (route.Quest == CostOfWar)
                     {
                         CheckCostOfWar(route, std::getenv("LEGION_DRAENOR_COST_OF_WAR_BASELINE"));

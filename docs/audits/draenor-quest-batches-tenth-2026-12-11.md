@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **38 kvesti pa 51 ceļu**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **9** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **39 kvesti pa 53 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **8** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -44,7 +44,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 
 | ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
 | --- | --- | --- | --- | --- |
-| 34769 | A Choice to Make | 79674 → 79576 | NPC 79679 ×1 | **Atvērts.** Izvēles burvestības 160919 un 160920 dod 79679. Jāpierāda abu Drafting Table izvēļu fāzes un ēku maiņas līdz nodošanai pie 79576. |
+| 34769 | A Choice to Make | 79674 → 79576 | NPC 79679 ×1 | **Līdz atlīdzībai.** Sākotnējais Drafting Table objekts 230741, abas izvēles 123/124, 79679 ieskaite un attiecīgais 34679/34680 marķieris pārbaudīti līdz atlīdzībai pie 79576. Ēku izskats un spējas vēl jāpārbauda klientā. |
 | 35231 | Spiritual Matters | 81335 → 80864 | — | **Līdz atlīdzībai.** Horde. |
 | 35393 | Spiritual Matters | 82179 → 80864 | — | **Līdz atlīdzībai.** Alliance. Pēc 35372 pārbaudīts līdz atlīdzībai pie Gar'rok 80864. Vēsturiskā pašsaite 35393 šajā pārbaudē pāreju nebloķēja. |
 | 33765 | Dark Enemies | 75005 → 74043 | NPC 80162 ×8 | **Līdz atlīdzībai.** Alliance. Pārbaude sākta pēc A Hero's Welcome 33075. Darba datos Samaara piedāvā 33765 arī bez šīs atlīdzības. Esošie avoti pierāda stāsta secību, bet nenosaka prasības servera pārbaudi. |
