@@ -13,3 +13,7 @@ After selecting a combat target, Travard can now expire a stale active chase whe
 Both modified translation units compiled in Release. The staged final link uses the patched scripts archive with one member for each modified translation unit and the canonical game archive. The deployed world executable matches the staged SHA-256 `C844DBAC058F748DB61A3F417B141B76D049083EAD34D7ADD4E16E51955BF1BC`. Backups of the previous executable and link map were verified before promotion while both game-server processes were stopped. The inspected crash directory was empty. Existing DBErrors were retained. No character or scenario state was edited.
 
 The active client workflow deferred standalone native, regression and startup tests. The client must still confirm that Travard resumes after the entrance fight, the barrier releases and *Keeper's Rest* begins. The exact barrier strike animation remains unidentified.
+
+## Purple wall
+
+The matching client supplies self auras 200181 (*Shadow Wall*) and 204891 (*Cosmetic - Shadow Wall Flame*). Travard already removed both during the opening. The phase-5738 visual actor 106094, spawn 361932, lies beside the first blocker and had neither a spawn addon nor inherited auras. The migration initializes these two auras only on that spawn and preserves any pre-existing addon fields and unrelated auras. MySQL prepared the migration statement successfully without executing it. The canonical world updater is enabled. Rendering and disappearance after the opening remain part of the client retest.
