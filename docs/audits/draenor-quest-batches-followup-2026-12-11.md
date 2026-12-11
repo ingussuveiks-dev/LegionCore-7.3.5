@@ -2,6 +2,8 @@
 
 Atlasīti 100 kvesti no iepriekšējo auditu atvērtajām rindām. Serverī atlīdzību saņēma **78 kvestos pa 91 frakciju ceļiem**, tostarp 13 kvestos abām frakcijām. Pārējiem **22** ierakstīti atlikušie soļi. Tabulā norādīti arī gadījumi, kad abām frakcijām bija dažādi rezultāti.
 
+Pārējo 22 kvestu atkārtotā pārbaude un darba datu labojumi ir aprakstīti [turpinājuma auditā](draenor-open22-remediation-2026-12-11.md).
+
 Priekšroku devu ierakstiem ar redzamiem aktieriem un pārbaudāmu ieskaites avotu. Darba MySQL pasaules dati lasīti bez pastāvīgiem ierakstiem. Testa tēli un atlīdzības izmantoja privāto MariaDB. Vajadzīgie agrākie stāsta kvesti tika ielādēti kā priekšvēsture. Zonde lietoja servera pieņemšanas un atlīdzības paketes, oriģinālos radījumus un laupījuma iespējas. Klienta pārvietošanās, attēls un audio paliek atsevišķa pārbaude.
 
 Ar TDB 735.00 sakrita 204 darba sākšanas un nodošanas saites. Ar TDB 12.1.0.26091 sakrita 204. Arhīvu saites palīdz identificēt aktierus un objektus. Fāzes un ieskaites pārbaudītas pret darba 7.3.5 datiem.
