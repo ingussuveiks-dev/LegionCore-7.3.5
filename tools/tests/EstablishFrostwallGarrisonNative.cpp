@@ -10,11 +10,12 @@ namespace
 {
 constexpr uint32 Frostfire = 1116, Zone = 6720, Valley = 7004, QuestId = 34378, AllianceQuest = 34586;
 constexpr uint32 Surveyor = 233664, SurveyorGuid = 129531, Gazlowe = 78466, FrostwallGazlowe = 344918;
+constexpr uint32 ValleyGazlowe = 344774;
 constexpr uint32 ConstructionScene = 833, FirstTime = 175536;
 
 void LoadEstablishGarrison()
 {
-    auto const questCount = WorldDatabase.Query("SELECT COUNT(*), MAX(ID) FROM quest_template WHERE ID IN(34375,34376,34378,34586,34765,36793) OR ID IN (SELECT QuestID FROM mission_quest_link)");
+    auto const questCount = WorldDatabase.Query("SELECT COUNT(*), MAX(ID) FROM quest_template WHERE ID IN(34364,34375,34376,34378,34586,34765,36793) OR ID IN (SELECT QuestID FROM mission_quest_link)");
     Require(bool(questCount), "The garrison mission quest dependencies are missing");
     LoadBarrensQuests(
 #include "NativeEstablishGarrison.inc"
@@ -28,6 +29,11 @@ void LoadEstablishGarrison()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(344774,344918)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN (34378,34586)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN (34378,34586)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions "
+        "WHERE zoneId=6720 AND entry IN(6,11,12,13)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
+        "WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=6720 AND SourceEntry IN(6,11,12,13)) "
+        "OR (SourceTypeOrReferenceId=19 AND SourceEntry=34378)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sScriptDataStore->LoadSpellScriptNames();
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
@@ -49,6 +55,8 @@ void LoadEstablishGarrison()
     ObjectAccessor::SetGuidSize(HighGuid::Creature, FrostwallGazlowe + 1);
     sObjectMgr->LoadGameobjects();
     sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadPhaseDefinitions();
+    sConditionMgr->LoadConditions();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sGarrisonMgr.Initialize();
@@ -152,10 +160,27 @@ void CheckEstablishGarrison()
     LootPlayer traveler(KeepSession(map, "Horde Frostwall transfer probe"), map, 605, site);
     PrepareVisitor(traveler, RACE_ORC);
     traveler.SetLevel(90);
-    traveler.SetPhaseId({3197,3887}, false);
+    auto const starterData = sObjectMgr->GetCreatureData(ValleyGazlowe);
+    Require(starterData && starterData->id == Gazlowe && starterData->mapid == Frostfire,
+        "Frostwall's original field Gazlowe placement is missing");
+    map.LoadGrid(starterData->posX, starterData->posY);
+    auto* starter = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Frostfire, Gazlowe, ValleyGazlowe));
+    Require(starter, "Frostwall's original field Gazlowe failed to load");
+    traveler.SetRewardedQuest(34364);
+    Move(traveler, *starter);
     traveler.UpdateZone(Zone, Valley);
-    traveler.SetQuestStatus(QuestId, QUEST_STATUS_INCOMPLETE);
-    traveler.SetQuestSlot(0, QuestId);
+    traveler.GetPhaseMgr().Recalculate();
+    traveler.GetPhaseMgr().Update();
+    Require(traveler.InSamePhase(starter), "Gazlowe is outside the Horde introduction phase");
+    Accept(traveler, *starter, QuestId);
+    Require(!traveler.IsActiveQuest(QuestId), "Gazlowe offered construction before The Den of Skog");
+    traveler.SetRewardedQuest(34765);
+    Accept(traveler, *starter, QuestId);
+    Require(traveler.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE, "Gazlowe did not offer construction after The Den of Skog");
+    Move(traveler, site);
+    traveler.UpdateZone(Zone, Valley);
+    traveler.GetPhaseMgr().Recalculate();
+    traveler.GetPhaseMgr().Update();
     auto& sessions = const_cast<SessionMap&>(sWorld->GetAllSessions());
     Require(sessions.emplace(0, WorldSessionPtr(traveler.GetSession(), [](WorldSession*) {})).second,
         "The Frostwall test session ID is already in use");
@@ -192,7 +217,7 @@ void CheckEstablishGarrison()
     Require(traveler.GetQuestRewardStatus(QuestId) && traveler.HasItemCount(110560, 1, false), "Frostwall's native receiver did not award the Hearthstone");
     traveler.UpdateArea(7096);
     Require(!traveler.HasAura(FirstTime), "The First Time marker remained active after reward");
-    std::cout << "PASS Master Surveyor native objective, scene, retry, duplicate, phase, distance, shared Alliance credit and Frostwall turn-in\n";
+    std::cout << "PASS Gazlowe admission, Master Surveyor native objective, scene, retry, duplicate, phase, distance, shared Alliance credit and Frostwall turn-in\n";
 }
 }
 

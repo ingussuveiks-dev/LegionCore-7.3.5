@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīts **31 kvests pa 43 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **16** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **32 kvesti pa 44 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **15** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -34,7 +34,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | 33786 | Crippled Caravan | 76200 → 76204 | NPC 76225 ×1 | **Līdz atlīdzībai.** Alliance. No Reenu izvietojuma 312116 līdz Fiona 314581 fāzē 2570. Ieskaiti deva Fiona esošais SmartAI notikums, un sākotnējā atlīdzība izmaksāta vienreiz. |
 | 33454 | The Cure | 74635 → 74635 | NPC 74672 ×5 | **Līdz atlīdzībai.** Alliance, Horde. |
 | 33826 | Where's My Wolf?! | 73097 → 73097 | NPC 72864 ×1, NPC 72500 ×1 | **Atvērts.** Piedāvātāju un saņēmēju Durkath 73097 izsauc 146766. Jāpārbauda viņa ierašanās, Torash 72864 un Nerok 72500 atbrīvošanas ieskaite, pēc tam jānodod pie paša izsauktā aktiera. |
-| 34378 | Establish Your Garrison | 78466 → 78466 | NPC 79757 ×1 | **Atvērts.** Garnizona būvniecības scenārijs sākas pie 78466. Jāiziet reāla pagrīdes stāvokļa maiņa ar Master Surveyor un 161033, kas dod 79757. |
+| 34378 | Establish Your Garrison | 78466 → 78466 | NPC 79757 ×1 | **Līdz atlīdzībai.** Horde. Pie Gazlowe 344774 serveris noraidīja piedāvājumu pirms 34765 un pieņēma pēc tās atlīdzības. Īstais Master Surveyor, būvniecības aina un Frostwall pārcelšanās apstiprinājums veda līdz Hearthstone pie Gazlowe 344918. [Frostwall audits](establish-frostwall-garrison-2026-12-03.md) |
 | 35026 | On the Mend | 82832 → 81674 | priekšmets 113009 ×100 | **Līdz atlīdzībai.** Alliance, Horde. Abas Rexxar fāzes 3850/3864. No sākotnējiem Steamfury 81685/83458 saņemti 100 ūdeņi 113009 un nodoti Nisha 81674. |
 | 36368 | Lost Lumberjack | 82575 → 82569 | — | **Līdz atlīdzībai.** Alliance. |
 | 36179 | Unwanted Pests | 85062 → 81128 | NPC 81138 ×10 | **Līdz atlīdzībai.** Alliance, Horde. |

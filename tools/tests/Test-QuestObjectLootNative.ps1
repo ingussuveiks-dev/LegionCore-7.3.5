@@ -1440,7 +1440,7 @@ if($UmbralHallsYrel){
 }
 if($EstablishFrostwallGarrison){
  $probeSource = "$PSScriptRoot/EstablishFrostwallGarrisonNative.cpp"
- [IO.File]::WriteAllText("$out/NativeEstablishGarrison.inc",$query+' " WHERE ID IN(34375,34376,34378,34586,34765,36793) OR ID IN(SELECT QuestID FROM mission_quest_link) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeEstablishGarrison.inc",$query+' " WHERE ID IN(34364,34375,34376,34378,34586,34765,36793) OR ID IN(SELECT QuestID FROM mission_quest_link) ORDER BY ID"')
 }
 if($KelidanExit){
  $probeSource = "$PSScriptRoot/KelidanExitNative.cpp"
