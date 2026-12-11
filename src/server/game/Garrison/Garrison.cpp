@@ -3387,25 +3387,25 @@ void Garrison::CompleteShipments(GameObject *go)
             //Mine Shipment
             case 116055:
             {
-                loot->AddOrReplaceItem(109119, data.second, false);
-                loot->AddOrReplaceItem(109118, data.second, false);
+                loot->AddOrReplaceItem(109119, 0, data.second);
+                loot->AddOrReplaceItem(109118, 0, data.second);
                 break;
             }
             //Garden Shipment
             case 116054:
-                loot->AddOrReplaceItem(109125, data.second, false);
-                loot->AddOrReplaceItem(109124, data.second, false);
+                loot->AddOrReplaceItem(109125, 0, data.second);
+                loot->AddOrReplaceItem(109124, 0, data.second);
                 break;
             case 114677:
             case 118111:
-                loot->AddOrReplaceItem(CURRENCY_TYPE_GARRISON_RESOURCES, data.second * 30, true);
+                loot->AddOrReplaceItem(0, CURRENCY_TYPE_GARRISON_RESOURCES, data.second * 30, true);
                 break;
             //WarMill
             case 120204:
-                loot->AddOrReplaceItem(113681, data.second, false);
+                loot->AddOrReplaceItem(113681, 0, data.second);
                 break;
             default:
-                loot->AddOrReplaceItem(data.first, data.second, false);
+                loot->AddOrReplaceItem(data.first, 0, data.second);
                 break;
         }
     }
@@ -3414,7 +3414,7 @@ void Garrison::CompleteShipments(GameObject *go)
     {
         if (item.currency)
         {
-            _owner->ModifyCurrency(item.item.ItemID, item.count, true);
+            _owner->ModifyCurrency(item.item.CurrencyID, item.count, true);
             continue;
         }
 
