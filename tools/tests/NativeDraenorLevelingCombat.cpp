@@ -41,6 +41,7 @@ constexpr uint32 HordeSupplyRecovery = 34860, AllianceSupplyRecovery = 34977, Ga
 constexpr uint32 SporeBeGone = 35079, SporeTurret = 81135;
 constexpr uint32 IyunWeald = 36571, ThornyLeafling = 85809, PodlingPunt = 85815;
 constexpr uint32 SteamwheedlePreservation = 1711;
+constexpr uint32 CrippledCaravan = 33786, Fiona = 76204;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
 
@@ -283,6 +284,7 @@ std::vector<Route> const AdditionalStoryRoutes =
 {
     {33454, RACE_HUMAN, 90, 1000015, 1000015, {33450}, {74672}},
     {33454, RACE_ORC, 90, 1000015, 1000015, {33450}, {74672}},
+    {CrippledCaravan, RACE_HUMAN, 90, 312116, 314581, {}, {76225}, 0, 0, {33075, 34019, 35450}},
     {33765, RACE_HUMAN, 90, 314149, 352534, {}, {80162}, 0, 0, {33075}},
     {33728, RACE_ORC, 94, 377222, 377222, {33724}, {88847}, 0, 0, {}, 123203},
     {33754, RACE_ORC, 94, 326544, 326544, {34683}, {88849}, 0, 0, {}, 122884},
@@ -445,6 +447,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         }
     }
     bool const costOfWar = quests.count(CostOfWar);
+    if (quests.count(CrippledCaravan))
+        smartActors.insert(Fiona);
     if (costOfWar)
         quests.insert(BlazeOfGlory);
     std::string const questIds = SqlIds(quests);
@@ -1462,6 +1466,16 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     {
         uint32 const credit = objective.ObjectID;
         Require(std::find(route.Credits.begin(), route.Credits.end(), credit) != route.Credits.end(), "The authored objective changed");
+        if (route.Quest == CrippledCaravan)
+        {
+            auto& fiona = FindEnemy(map, route.Receiver);
+            UpdateQuestPhase(player, map, fiona);
+            Require(player.InSamePhase(&fiona), "Fiona is outside the player's story phase");
+            fiona.Update(1200);
+            Require(player.GetQuestObjectiveData(route.Quest, credit) == 1, "Fiona did not credit the original arrival");
+            ++kills;
+            continue;
+        }
         if (objective.Type == QUEST_OBJECTIVE_ITEM)
         {
             CollectQuestItems(player, map, objective);
@@ -1612,7 +1626,7 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
     std::cout << "PASS quest " << route.Quest << " race " << uint32(route.Race) << " credited " << kills <<
         (!remainingQuestItems.empty() ? " original looted items" :
             route.ClickCredit && !route.GossipMenu ? " original kill and interaction objectives" :
-            route.ClickActor || route.ObjectSpawn || route.TalkObjectives ? " original interactions" :
+            route.ClickActor || route.ObjectSpawn || route.TalkObjectives || route.Quest == CrippledCaravan ? " original interactions" :
             definition->GetObjectives().empty() ? " required objectives" : " original kills") << " and received the reward\n";
 }
 }

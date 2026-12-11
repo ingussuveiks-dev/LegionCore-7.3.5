@@ -1,6 +1,6 @@
 # Draenor 90.–100. līmeņa atlikušie kvesti
 
-Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **29 kvesti pa 40 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **18** pārējiem ierakstīti atvērtie soļi.
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **30 kvesti pa 41 ceļam**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **17** pārējiem ierakstīti atvērtie soļi.
 
 Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
 
@@ -31,7 +31,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 | --- | --- | --- | --- | --- |
 | 34890 | The Final Step | 80389, 80390 → 80389, 80390 | NPC 80335 ×1, priekšmets 112196 ×1 | **Atvērts.** Morkurk 80335 atrodas pie Gordal Fortress. Arcane Nexus 112196 iegūstams no objekta 231056. Jāiziet abi mērķi un jānošķir statiskais 80390 un izsauktais 80389. |
 | 36843 | They Came From Above | 86522 → 75896 | — | **Līdz atlīdzībai.** Alliance, Horde. |
-| 33786 | Crippled Caravan | 76200 → 76204 | NPC 76225 ×1 | **Atvērts.** Fiona 76204 ir fāzē 2570. SmartAI 76204/0 dod 76225 tuvumā, un datos ir arī 153806. Jāpārbauda īstā fāzes pāreja no Reenu 76200 līdz karavānai un atlīdzībai. |
+| 33786 | Crippled Caravan | 76200 → 76204 | NPC 76225 ×1 | **Līdz atlīdzībai.** Alliance. No Reenu izvietojuma 312116 līdz Fiona 314581 fāzē 2570. Ieskaiti deva Fiona esošais SmartAI notikums, un sākotnējā atlīdzība izmaksāta vienreiz. |
 | 33454 | The Cure | 74635 → 74635 | NPC 74672 ×5 | **Līdz atlīdzībai.** Alliance, Horde. |
 | 33826 | Where's My Wolf?! | 73097 → 73097 | NPC 72864 ×1, NPC 72500 ×1 | **Atvērts.** Piedāvātāju un saņēmēju Durkath 73097 izsauc 146766. Jāpārbauda viņa ierašanās, Torash 72864 un Nerok 72500 atbrīvošanas ieskaite, pēc tam jānodod pie paša izsauktā aktiera. |
 | 34378 | Establish Your Garrison | 78466 → 78466 | NPC 79757 ×1 | **Atvērts.** Garnizona būvniecības scenārijs sākas pie 78466. Jāiziet reāla pagrīdes stāvokļa maiņa ar Master Surveyor un 161033, kas dod 79757. |
