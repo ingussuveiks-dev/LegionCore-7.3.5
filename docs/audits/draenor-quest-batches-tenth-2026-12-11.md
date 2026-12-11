@@ -29,7 +29,7 @@ NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, m
 
 | ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
 | --- | --- | --- | --- | --- |
-| 34890 | The Final Step | 80389, 80390 → 80389, 80390 | NPC 80335 ×1, priekšmets 112196 ×1 | **Atvērts.** Morkurk 80335 atrodas pie Gordal Fortress. Arcane Nexus 112196 iegūstams no objekta 231056. Jāiziet abi mērķi un jānošķir statiskais 80390 un izsauktais 80389. |
+| 34890 | The Final Step | 80389, 80390 → 80389, 80390 | NPC 80335 ×1, priekšmets 112196 ×1 | **Atlīdzība pārbaudīta.** Morkurk 80335 nāve no spēlētāja aizbildņa, īstā Arcane Nexus 231056 atvēršana un atlīdzības izvēle no statiskā 80390 pārbaudītas. Ruļļa notikumam 40876 darba datos trūkst izpildes, un izsauktā 80389 ceļš paliek atvērts. |
 | 36843 | They Came From Above | 86522 → 75896 | — | **Līdz atlīdzībai.** Alliance, Horde. |
 | 33786 | Crippled Caravan | 76200 → 76204 | NPC 76225 ×1 | **Līdz atlīdzībai.** Alliance. No Reenu izvietojuma 312116 līdz Fiona 314581 fāzē 2570. Ieskaiti deva Fiona esošais SmartAI notikums, un sākotnējā atlīdzība izmaksāta vienreiz. |
 | 33454 | The Cure | 74635 → 74635 | NPC 74672 ×5 | **Līdz atlīdzībai.** Alliance, Horde. |

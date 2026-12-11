@@ -50,6 +50,7 @@ constexpr uint32 GunpowderPlot = 34987;
 constexpr uint32 HordeHomeStretch = 34446, AllianceHomeStretch = 35884, KhadgarWatch = 167421;
 constexpr uint32 HordePotentialAlly = 34427, AlliancePotentialAlly = 34478;
 constexpr uint32 OutpostChoice = 34769, DraftingTable = 230741;
+constexpr uint32 FinalStep = 34890, ArcaneNexus = 231056;
 constexpr ObjectGuid::LowType DraftingTableSpawn = 139538;
 constexpr ObjectGuid::LowType PowderKeg = 105947, MakeshiftPlunger = 105949;
 constexpr uint16 FirebombPhase = 3432;
@@ -444,6 +445,11 @@ std::vector<Route> const CopterRoute =
     {SurpriseParty, RACE_HUMAN, 100, 317828, 376905, {34678}, {79677}, 79676, 79676, {}, 0, true},
 };
 
+std::vector<Route> const FinalStepRoute =
+{
+    {FinalStep, RACE_ORC, 100, 377211, 377212, {34887, 34888, 34889}, {80335, 112196}, 0, 0, {34879}, 124433},
+};
+
 struct CombatGuardian : DungeonGuardian
 {
     CombatGuardian(DungeonPlayer& owner, Map& map) : DungeonGuardian(owner, map)
@@ -508,6 +514,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     if (bledDry)
         objectSpawns.insert(EastCage);
     bool const gunpowder = objectSpawns.count(PowderKeg);
+    bool const finalStep = quests.count(FinalStep);
     if (gunpowder)
         objectSpawns.insert(MakeshiftPlunger);
     uint32 const mapId = routes.front().MapId;
@@ -594,6 +601,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             std::to_string(mapId) + " AND guid IN(" + SqlIds(objectSpawns) + ")").c_str());
     if (gunpowder)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=231119");
+    if (finalStep)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=231056");
     if (gazloweTelescope)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(465,476)");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
@@ -640,7 +649,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     if (homeStretch)
         sScriptDataStore->LoadSpellScriptNames();
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
-    if (gunpowder)
+    if (gunpowder || finalStep)
         (LootTemplates_Gameobject.*Access(BonusLootTableTag{}))();
     if (ketya || bombs || phased)
         sObjectMgr->LoadPhaseDefinitions();
@@ -1389,6 +1398,81 @@ void CheckCopter(Route const& route)
     std::cout << "PASS the original copter boarding, movement, dismount and reward\n";
 }
 
+int32 AvailableQuestPackageReward(Player const& player, Quest const& quest)
+{
+    if (auto const* items = sDB2Manager.GetQuestPackageItems(quest.PackageID))
+        for (auto item : *items)
+            if (player.CanSelectQuestPackageItem(item))
+                return item->ItemID;
+    if (auto const* fallback = sDB2Manager.GetQuestPackageItemsFallback(quest.PackageID); fallback && !fallback->empty())
+        return fallback->front()->ItemID;
+    return 0;
+}
+
+void CheckFinalStep(Route const& route)
+{
+    constexpr uint32 NexusLoot = 112196, Morkurk = 80335, Scroll = 112542;
+    Map map(Draenor, FinalStep, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, route.Race, 2790090);
+    Prepare(player);
+    player.SetLevel(route.Level);
+    struct RemoveTestItems
+    {
+        DungeonPlayer& Player;
+        uint32 Reward = 0;
+        ~RemoveTestItems()
+        {
+            for (uint32 item : {Scroll, NexusLoot, Reward})
+                if (item && Player.HasItemCount(item, 1))
+                    Player.DestroyItemCount(item, Player.GetItemCount(item), true);
+        }
+    } cleanup{player};
+    for (uint32 history : route.PhaseHistory)
+        player.SetRewardedQuest(history);
+    auto& krelas = FindEnemy(map, route.Giver);
+    UpdateQuestPhase(player, map, krelas);
+    Require(player.InSamePhase(&krelas), "The original Krelas was outside the quest phase");
+    for (uint32 prerequisite : route.Prerequisites)
+        player.SetRewardedQuest(prerequisite);
+    AcceptAt(player, map, krelas, FinalStep);
+    Require(player.GetQuestStatus(FinalStep) == QUEST_STATUS_INCOMPLETE, "Krelas did not offer The Final Step");
+    auto& boss = FindEnemy(map, 378813);
+    UpdateQuestPhase(player, map, boss);
+    Item* scroll = player.GetItemByEntry(Scroll);
+    Require(scroll, "The original quest did not provide the Mass Teleportation scroll");
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.itemGUID = scroll->GetGUID();
+    use.bagIndex = scroll->GetBagSlot();
+    use.slot = scroll->GetSlot();
+    use.Cast.SpellID = 164202;
+    player.GetSession()->HandleUseItemOpcode(use);
+    for (uint32 t = 0; t < 3500; t += 50)
+        player.Unit::Update(50);
+
+    KillWithGuardian(player, map, boss);
+    Require(player.GetQuestObjectiveData(FinalStep, Morkurk) == 1 &&
+        player.GetQuestStatus(FinalStep) == QUEST_STATUS_INCOMPLETE, "Morkurk credit or two-objective gate is missing");
+    TakeQuestObjectLoot(player, map, FindOriginalGameObject(map, route.ObjectSpawn, ArcaneNexus), NexusLoot);
+    Require(player.GetQuestStatus(FinalStep) == QUEST_STATUS_COMPLETE, "Morkurk and the Arcane Nexus did not complete the quest");
+    auto& receiver = FindEnemy(map, route.Receiver);
+    UpdateQuestPhase(player, map, receiver);
+    Require(player.InSamePhase(&receiver), "The original post-combat Krelas was not visible");
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.ItemChoiceID = AvailableQuestPackageReward(player, *sQuestDataStore->GetQuestTemplate(FinalStep));
+    Require(reward.ItemChoiceID, "No original class-eligible QuestPackageItem for The Final Step");
+    cleanup.Reward = uint32(reward.ItemChoiceID);
+    reward.QuestID = FinalStep;
+    reward.QuestGiverGUID = receiver.GetGUID();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    uint64 const money = player.GetMoney();
+    uint32 const items = player.GetItemCount(cleanup.Reward);
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(FinalStep) && player.GetMoney() == money && !player.HasItemCount(NexusLoot, 1) &&
+        items == 1 && player.GetItemCount(cleanup.Reward) == items, "The original post-combat Krelas did not take the Nexus and give one reward");
+    std::cout << "PASS The Final Step original Krelas, guardian kill, Arcane Nexus and one reward\n";
+    std::cout << "OPEN Scroll of Mass Teleportation event 40876 and the summoned ally route\n";
+}
+
 void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId)
 {
     WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
@@ -2026,8 +2110,9 @@ int main(int argc, char** argv)
         bool const potentialAlly = std::getenv("LEGION_DRAENOR_POTENTIAL_ALLY_ROUTES");
         bool const outpostChoice = std::getenv("LEGION_DRAENOR_OUTPOST_CHOICE_ROUTE");
         bool const copter = std::getenv("LEGION_DRAENOR_SURPRISE_PARTY");
-        bool const phased = copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const finalStep = std::getenv("LEGION_DRAENOR_FINAL_STEP");
+        bool const phased = finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         LoadCombatFixture(routes, phased, itemStart, naturalItemLoot);
         std::unordered_map<uint32, std::vector<uint32>> mapTiles{{routes.front().MapId, {}}};
@@ -2062,6 +2147,11 @@ int main(int argc, char** argv)
             if (!selected || selected == route.Quest)
                 try
                 {
+                    if (finalStep)
+                    {
+                        CheckFinalStep(route);
+                        continue;
+                    }
                     if (copter)
                     {
                         CheckCopter(route);
