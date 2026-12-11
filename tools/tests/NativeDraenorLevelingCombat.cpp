@@ -278,26 +278,45 @@ std::vector<Route> const TrophyRoutes =
 
 std::vector<Route> const AdditionalStoryRoutes =
 {
+    {33454, RACE_HUMAN, 90, 1000015, 1000015, {33450}, {74672}},
+    {33454, RACE_ORC, 90, 1000015, 1000015, {33450}, {74672}},
+    {33765, RACE_HUMAN, 90, 314149, 352534, {}, {80162}, 0, 0, {33075}},
+    {33728, RACE_ORC, 94, 377222, 377222, {33724}, {88847}, 0, 0, {}, 123203},
+    {33754, RACE_ORC, 94, 326544, 326544, {34683}, {88849}, 0, 0, {}, 122884},
+    {34088, RACE_HUMAN, 94, 378795, 378795, {34087}, {75752}},
     {34452, RACE_HUMAN, 94, 330962, 378821, {33530, 33917, 33920, 34351, 34407}, {}},
+    {34685, RACE_HUMAN, 94, 377215, 329640, {}, {}},
+    {34685, RACE_ORC, 94, 377214, 329640, {}, {}},
     {34696, RACE_ORC, 94, 378815, 330953, {34971}, {}},
     {34697, RACE_ORC, 92, 343637, 343622, {}, {}, 0, 0, {35151}},
     {34701, RACE_HUMAN, 94, 378816, 330962, {34981}, {}},
     {34704, RACE_HUMAN, 92, 343636, 343623, {}, {}, 0, 0, {35063}},
+    {34711, RACE_HUMAN, 94, 377206, 377207, {34912}, {}},
+    {34712, RACE_ORC, 94, 377212, 377213, {34890}, {}},
     {34971, RACE_ORC, 94, 377197, 377198, {34870}, {}},
     {34981, RACE_HUMAN, 94, 377196, 377199, {34980}, {}},
+    {35026, RACE_HUMAN, 92, 343641, 343643, {35730}, {113009}, 0, 0, {35665}},
+    {35026, RACE_ORC, 92, 343649, 343643, {35730}, {113009}, 0, 0, {35025}},
     {35091, RACE_HUMAN, 96, 343430, 343430, {35089, 35090, 36384}, {82265}},
     {35091, RACE_ORC, 96, 343430, 343430, {35089, 35090, 36384}, {82265}},
+    {35231, RACE_ORC, 98, 376766, 376877, {35232}, {}},
     {35293, RACE_HUMAN, 96, 343393, 343395, {35286}, {}},
+    {35393, RACE_HUMAN, 98, 376769, 376877, {35372}, {}},
     {35407, RACE_HUMAN, 96, 323789, 323789, {35380}, {82230}, 0, 0, {35353}},
     {35407, RACE_ORC, 96, 323789, 323789, {35380}, {82230}, 0, 0, {35353}},
     {35430, RACE_ORC, 92, 343569, 343572, {35406}, {}, 0, 0, {36474}},
     {35397, RACE_HUMAN, 98, 376769, 376770, {35372}, {81309, 83712}},
     {35398, RACE_HUMAN, 98, 376769, 376769, {35372}, {83662}},
     {35450, RACE_HUMAN, 90, 352237, 312116, {33256}, {}, 0, 0, {34054}},
+    {36179, RACE_HUMAN, 96, 324860, 324899, {}, {81138}, 0, 0, {35619}},
+    {36179, RACE_ORC, 96, 324860, 324899, {}, {81138}, 0, 0, {35620}},
+    {36368, RACE_HUMAN, 92, 343605, 303341, {35708}, {}},
     {36434, RACE_HUMAN, 92, 343555, 302881, {33593}, {}, 0, 0, {33544}},
     {36434, RACE_ORC, 92, 343555, 302881, {33593}, {}, 0, 0, {33544}},
     {36474, RACE_ORC, 92, 343563, 369391, {35151}, {}},
     {36488, RACE_ORC, 92, 343575, 343576, {35429, 35433, 35434}, {}, 0, 0, {35432}},
+    {36843, RACE_HUMAN, 94, 328934, 329640, {}, {}},
+    {36843, RACE_ORC, 94, 328934, 329640, {}, {}},
     {37326, RACE_ORC, 96, 323911, 324077, {35277}, {}},
 };
 
@@ -342,6 +361,36 @@ std::vector<Route> const TanaanIntroRoutes =
 {
     {34420, RACE_HUMAN, 90, 258186, 258487, {34393}, {}, 0, 0, {35933, 34392}, 0, false, 0, TanaanIntro},
     {34420, RACE_ORC, 90, 258186, 258487, {34393}, {}, 0, 0, {35933, 34392}, 0, false, 0, TanaanIntro},
+    {34431, RACE_HUMAN, 90, 258874, 259655, {34429}, {79583, 79585, 79593}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425}, 0, false, 0, TanaanIntro},
+    {34432, RACE_HUMAN, 90, 258870, 259654, {34429}, {79589}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425}, 0, false, 0, TanaanIntro},
+    {34437, RACE_HUMAN, 90, 11075371, 259221, {34925}, {}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34434, 34436, 35019, 34439, 34442}, 0, false, 0, TanaanIntro},
+    {34437, RACE_ORC, 90, 11075371, 259221, {34925}, {}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34740, 34741, 35005, 34439, 34442}, 0, false, 0, TanaanIntro},
+    {34439, RACE_HUMAN, 90, 258964, 259221, {}, {80786, 80775}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34434, 34436, 35019}, 0, false, 0, TanaanIntro},
+    {34439, RACE_ORC, 90, 258964, 259221, {}, {80786, 80775}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34740, 34741, 35005}, 0, false, 0, TanaanIntro},
+    {34442, RACE_ORC, 90, 259221, 11075371, {34439}, {}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34741, 35005}, 0, false, 0, TanaanIntro},
+    {34737, RACE_ORC, 90, 258874, 258900, {34429}, {79583, 79585, 79593}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425}, 0, false, 0, TanaanIntro},
+    {34739, RACE_ORC, 90, 258876, 258895, {34429}, {79589}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425}, 0, false, 0, TanaanIntro},
+    {34925, RACE_HUMAN, 90, 11075371, 11075371, {34442}, {112243}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34434, 34436, 35019, 34439}, 0, false, 0, TanaanIntro},
+    {34925, RACE_ORC, 90, 11075371, 11075371, {34442}, {112243}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34740, 34741, 35005, 34439}, 0, false, 0, TanaanIntro},
+    {34958, RACE_HUMAN, 90, 259313, 259313, {34439}, {117978}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34436, 35019, 34442}, 0, false, 0, TanaanIntro},
+    {34958, RACE_ORC, 90, 259313, 259313, {34439}, {117978}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34741, 35005, 34442}, 0, false, 0, TanaanIntro},
+    {35241, RACE_ORC, 90, 259641, 258486, {}, {78507}, 0, 0, {35933, 34392, 34393, 34420}, 0, false, 0, TanaanIntro},
+    {35242, RACE_HUMAN, 90, 259644, 258483, {}, {78507}, 0, 0, {35933, 34392, 34393, 34420}, 0, false, 0, TanaanIntro},
+    {35933, RACE_HUMAN, 90, 258186, 258186, {34398}, {113579}, 0, 0, {}, 0, false, 0, TanaanIntro},
+    {35933, RACE_ORC, 90, 258186, 258186, {34398}, {113579}, 0, 0, {}, 0, false, 0, TanaanIntro},
 };
 
 struct CombatGuardian : DungeonGuardian
@@ -397,6 +446,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     std::string const clickIds = SqlIds(clickActors);
     bool const ketya = objectives.count(Ketya);
     bool const bombs = clickActors.count(Firebomb);
+    bool const gazloweTelescope = objectSpawns.count(123203) || objectSpawns.count(122884);
     uint32 const mapId = routes.front().MapId;
     char const* phaseZones = mapId == Tanaan ? "6723" : mapId == TanaanIntro ? "7025" : "6662,6719,6721,6722,6755,6878,7270,7299,7317";
     std::string const smartIds = SqlIds(smartActors);
@@ -455,8 +505,10 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE ") +
             (ketya ? "zoneId=6662 AND entry=32" : "zoneId=6722 AND entry=36")).c_str());
     if (!objectSpawns.empty())
-        WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1116 "
-            "AND guid IN(" + SqlIds(objectSpawns) + ")").c_str());
+        WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=" +
+            std::to_string(mapId) + " AND guid IN(" + SqlIds(objectSpawns) + ")").c_str());
+    if (gazloweTelescope)
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(465,476)");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter "
         "WHERE quest IN(" + questIds + ")").c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
@@ -490,7 +542,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             sQuestDataStore->LoadCreatureQuestRelations();
         sQuestDataStore->LoadCreatureInvolvedRelations();
     }
-    if (costOfWar)
+    if (gazloweTelescope || costOfWar)
         sSpellMgr->LoadSpellScene();
     if (costOfWar)
         sSpellMgr->LoadSpellAreas();
@@ -997,6 +1049,31 @@ void TalkToObjective(DungeonPlayer& player, Map& map, QuestObjective const& obje
     Require(player.GetQuestObjectiveData(objective.QuestID, objective.ObjectID) == 1, "The original conversation did not credit the quest");
 }
 
+void UseGazloweTelescope(DungeonPlayer& player, Map& map, ObjectGuid::LowType spawn, QuestObjective const& objective)
+{
+    auto const* placement = sObjectMgr->GetGOData(spawn);
+    Require(placement && placement->mapid == map.GetId(), "The original telescope placement is missing");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* telescope = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(map.GetId(), placement->id, spawn));
+    Require(telescope && telescope->GetGoType() == GAMEOBJECT_TYPE_GOOBER && objective.Amount == 1,
+        "The original telescope is not available");
+    auto const& goober = telescope->GetGOInfo()->goober;
+    auto const* spell = sSpellMgr->GetSpellInfo(goober.spell);
+    auto const* scene = spell ? spell->GetEffect(EFFECT_0) : nullptr;
+    auto const* credit = spell ? spell->GetEffect(EFFECT_1) : nullptr;
+    Require(goober.questID == int32(objective.QuestID) && scene && scene->ApplyAuraName == SPELL_AURA_ACTIVATE_SCENE &&
+        credit && credit->Effect == SPELL_EFFECT_KILL_CREDIT && credit->MiscValue == objective.ObjectID,
+        "The original telescope spell does not match the scene and objective");
+    telescope->Update(5100);
+    UpdateQuestPhase(player, map, *telescope);
+    Require(player.InSamePhase(telescope), "The original telescope is outside the player's story phase");
+    Use(player, *telescope);
+    for (uint32 t = 0; t < 5000 && player.IsNonMeleeSpellCast(false); t += 50)
+        player.Unit::Update(50);
+    Require(player.GetQuestObjectiveData(objective.QuestID, objective.ObjectID) == 1 &&
+        player.HasSceneStatus(scene->MiscValue, SCENE_LAUNCH), "The original telescope did not publish its scene and quest credit");
+}
+
 void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId)
 {
     WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
@@ -1324,6 +1401,12 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
         if (objective.Type == QUEST_OBJECTIVE_GAMEOBJECT && route.ObjectSpawn)
         {
             UseQuestObject(player, map, route.ObjectSpawn, objective);
+            ++kills;
+            continue;
+        }
+        if (objective.Type == QUEST_OBJECTIVE_MONSTER && route.ObjectSpawn)
+        {
+            UseGazloweTelescope(player, map, route.ObjectSpawn, objective);
             ++kills;
             continue;
         }

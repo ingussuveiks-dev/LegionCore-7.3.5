@@ -1,0 +1,101 @@
+# Draenor 90.–100. līmeņa atlikušie kvesti
+
+Atlasīti 49 līdz šim atsevišķi nepārbaudīti kvesti piecās grupās. Serverī līdz atlīdzībai pārbaudīti **27 kvesti pa 38 ceļiem**. Vēl **2** sasniedza atlīdzību ar burvestības kļūdu. **20** pārējiem ierakstīti atvērtie soļi.
+
+Atlase salīdzināta ar iepriekšējo auditu kvestu ID, spēles 7.3.5 definīcijām un darba datubāzi. Ar vietējiem TDB 735.00 un 12.1 arhīviem sakrita 101 sākuma un nodošanas saites 48 kvestiem. Atlasē iekļauti arī ārpus Draenor sākti ievada kvesti, kuru mērķi atrodas Tanaan ievada kartē 1265.
+
+No atlases izņemti iepriekš jau pārbaudītie kvesti un seši iekšējie atlīdzību ieraksti 35957, 35958, 35960, 35961, 35962 un 36277. Dēļa ierakstam 49545 avots norāda 8.0.1. Ierakstam 49562 darba datos ir versijas atzīme 26124, bet nav oriģināli pārbaudāma piedāvājuma. [49545 versiju vēsture](https://www.wowhead.com/quest%3D49545/warchiefs-command-frostfire-ridge) · [49562 ieraksts](https://www.wowhead.com/quest%3D49562/heros-call-shadowmoon-valley)
+
+## Servera pārbaudes
+
+NativeDraenorLevelingCombat pārbaudīja pieņemšanu no sākotnējā aktiera, mērķu ieskaiti un tieši vienu īsto atlīdzību. Iepriekšējo sižeta posmu stāvokļi izmantoti fāžu sagatavošanai. Kaujas un laupījuma pārbaudes izmanto esošos radījumus un parastās laupījuma varbūtības. Ainu pārbaudēs apstiprināta servera publicēšana. *The Cost of War* pārbaudē izpildīta arī klienta apstiprinājuma paketes apstrāde. Klienta pārvietošanās, animācijas un audio šajā kārtā netika pārbaudīti.
+
+## 1. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+| --- | --- | --- | --- | --- |
+| 33728 | An Eye for a Spy | 75941 → 75941 | NPC 88847 ×1 | **Līdz atlīdzībai.** Horde. Gazlowe teleskops 225762/123203, burvestība 155477, aina 476/739 un ieskaite 88847. |
+| 33729 | Born to Shred | 75941 → 75941, 75968 | NPC 75948 ×100, NPC 75942 ×1 | **Atvērts.** Horde prototipa piedāvātājs ir Gazlowe 75941. Jāapstiprina spēlētāja iekāpšana ar 75942, 100 ieskaites 75948 no paša transporta uzbrukumiem un nodošana 75968 vai Gazlowe. |
+| 33731 | The Battle for Shattrath | 75805 → 79604 | kritērijs 35001 ×1 | **Atvērts.** Sākums pie Khadgar 75805. Jāiziet kritēriju koks 35001 un pēc tā jāapstiprina Yrel 79604 fāze 4228. |
+| 33754 | Through the Looking Glass | 75806 → 75806 | NPC 88849 ×1 | **Līdz atlīdzībai.** Horde. Teleskops 225769/122884, burvestība 155137, aina 465/730 un ieskaite 88849. |
+| 34088 | Too Many Irons in the Fire | 75803 → 75803 | NPC 75752 ×15 | **Līdz atlīdzībai.** Alliance. |
+| 34097 | Born to Shred | 75874 → 75874, 75968 | NPC 75942 ×1, NPC 75948 ×100 | **Atvērts.** Alliance prototipa piedāvātājs ir Thaelin 75874. Jāapstiprina 75942 un 75948 ar oriģinālo pilotu un jāsaņem atlīdzība pie 75968 vai Thaelin. |
+| 34099 | The Battle for Shattrath | 75805 → 79608 | kritērijs 34999 ×1 | **Atvērts.** Sākums pie Khadgar 75805. Jāiziet kritēriju koks 34999 un jāapstiprina Durotan 79608 fāze 4229. |
+| 34685 | As the Smoke Rises | 79573 → 75896 | — | **Līdz atlīdzībai.** Alliance, Horde. |
+| 34711 | Due Cause to Celebrate | 80608, 80617 → 80672 | — | **Līdz atlīdzībai.** Alliance. |
+| 34712 | Due Cause to Celebrate | 80389, 80390 → 80553 | — | **Līdz atlīdzībai.** Horde. |
+
+## 2. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+| --- | --- | --- | --- | --- |
+| 34890 | The Final Step | 80389, 80390 → 80389, 80390 | NPC 80335 ×1, priekšmets 112196 ×1 | **Atvērts.** Morkurk 80335 atrodas pie Gordal Fortress. Arcane Nexus 112196 iegūstams no objekta 231056. Jāiziet abi mērķi un jānošķir statiskais 80390 un izsauktais 80389. |
+| 36843 | They Came From Above | 86522 → 75896 | — | **Līdz atlīdzībai.** Alliance, Horde. |
+| 33786 | Crippled Caravan | 76200 → 76204 | NPC 76225 ×1 | **Atvērts.** Fiona 76204 ir fāzē 2570. SmartAI 76204/0 dod 76225 tuvumā, un datos ir arī 153806. Jāpārbauda īstā fāzes pāreja no Reenu 76200 līdz karavānai un atlīdzībai. |
+| 33454 | The Cure | 74635 → 74635 | NPC 74672 ×5 | **Līdz atlīdzībai.** Alliance, Horde. |
+| 33826 | Where's My Wolf?! | 73097 → 73097 | NPC 72864 ×1, NPC 72500 ×1 | **Atvērts.** Piedāvātāju un saņēmēju Durkath 73097 izsauc 146766. Jāpārbauda viņa ierašanās, Torash 72864 un Nerok 72500 atbrīvošanas ieskaite, pēc tam jānodod pie paša izsauktā aktiera. |
+| 34378 | Establish Your Garrison | 78466 → 78466 | NPC 79757 ×1 | **Atvērts.** Garnizona būvniecības scenārijs sākas pie 78466. Jāiziet reāla pagrīdes stāvokļa maiņa ar Master Surveyor un 161033, kas dod 79757. |
+| 35026 | On the Mend | 82832 → 81674 | priekšmets 113009 ×100 | **Līdz atlīdzībai.** Alliance, Horde. Abas Rexxar fāzes 3850/3864. No sākotnējiem Steamfury 81685/83458 saņemti 100 ūdeņi 113009 un nodoti Nisha 81674. |
+| 36368 | Lost Lumberjack | 82575 → 82569 | — | **Līdz atlīdzībai.** Alliance. |
+| 36179 | Unwanted Pests | 85062 → 81128 | NPC 81138 ×10 | **Līdz atlīdzībai.** Alliance, Horde. |
+| 34682 | Operation: Surprise Party | 79674 → 79722 | NPC 79676 ×1 | **Atvērts.** Copter 79677 SmartAI rinda 14 sūta 79676 ieskaiti īpašniekam. Jāpārbauda oriģinālā iekāpšana, lidojums, ierašanās pie Rangari Overlook un nodošana. |
+
+## 3. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+| --- | --- | --- | --- | --- |
+| 34769 | A Choice to Make | 79674 → 79576 | NPC 79679 ×1 | **Atvērts.** Izvēles burvestības 160919 un 160920 dod 79679. Jāpierāda abu Drafting Table izvēļu fāzes un ēku maiņas līdz nodošanai pie 79576. |
+| 35231 | Spiritual Matters | 81335 → 80864 | — | **Līdz atlīdzībai.** Horde. |
+| 35393 | Spiritual Matters | 82179 → 80864 | — | **Līdz atlīdzībai.** Alliance. Pēc 35372 pārbaudīts līdz atlīdzībai pie Gar'rok 80864. Vēsturiskā pašsaite 35393 šajā pārbaudē pāreju nebloķēja. |
+| 33765 | Dark Enemies | 75005 → 74043 | NPC 80162 ×8 | **Līdz atlīdzībai.** Alliance. Pārbaude sākta pēc A Hero's Welcome 33075. Darba datos Samaara piedāvā 33765 arī bez šīs atlīdzības. Esošie avoti pierāda stāsta secību, bet nenosaka prasības servera pārbaudi. |
+| 35172 | Your Second Blacksmithing Work Order | — → 77792, 79817 | kritērijs 38535 ×1 | **Atvērts.** 38535 jāsaņem no savā garnizonā pabeigta kalēja pasūtījuma. Jāatrod pirmais īstais pasūtījuma ierosinātājs un jāpārbauda nodošana 77792 vai 79817. |
+| 34398 | The Dark Portal | O206109, O206111, O206116, O206294, O207320, O207323 → 78558 | NPC 78419 ×1 | **Atvērts.** Seši sākuma dēļi un Adventure Journal ieraksti 107/108. Jāpārbauda īstais ceļš no sākuma līdz 167771/78419 un Khadgar 78558 fāzei 3263 kartē 1265. |
+| 34420 | The Cost of War | 78558 → 78559 | — | **Līdz atlīdzībai.** Alliance, Horde. Īsts ainas 621/806 apstiprinājums vai izlaišana un atlīdzība. Atsevišķi pārbaudīta atkārtota pieslēgšanās. [Aina](tanaan-cost-of-war-scene-2026-12-11.md) · [Atkārtota pieslēgšanās](tanaan-cost-of-war-reentry-2026-12-11.md) |
+| 34421 | Bled Dry | 78573 → 78559 | NPC 78529 ×1, NPC 85141 ×1 | **Atvērts.** Abas slēgtās būra veidnes 229352/229353, 93. slēdzene, izvietojumi 105871/105872. Ainas 625/624. Jāapstiprina klienta atvēršanas pakete un tās pāreja uz skripta ieskaiti 85141/78529. |
+| 34427 | A Potential Ally | 78560 → 78996 | NPC 78996 ×1 | **Atvērts.** Frostflurry Focus 159993 ir sākotnējā ieskaite. Jāizseko precīzs lietošanas mērķis pie ugunskura līdz Drek'Thar 78996 fāzei un atlīdzībai. |
+| 34431 | Masters of Shadow | 79661 → 79537 | NPC 79583 ×1, NPC 79585 ×1, NPC 79593 ×1 | **Līdz atlīdzībai.** Alliance. |
+
+## 4. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+| --- | --- | --- | --- | --- |
+| 34432 | The Shadowmoon Clan | 78554 → 79316 | NPC 79589 ×10 | **Līdz atlīdzībai.** Alliance. |
+| 34437 | The Prodigal Frostwolf | 79917 → 78996 | — | **Līdz atlīdzībai.** Alliance, Horde. Ga’nar un Drek’Thar pie Blackrock Quarry pārbaudīti pēc 34925 ar abu frakciju vēsturi. |
+| 34439 | The Battle of the Forge | 78430 → 78996 | NPC 80786 ×15, NPC 80775 ×3 | **Līdz atlīdzībai.** Alliance, Horde. Cordana fāzē 3268, 15 Blackrock Orcs un 3 Ogron Warcrushers, atlīdzība pie Drek’Thar abām frakcijām. |
+| 34442 | Ga'nar of the Frostwolf | 78996 → 79917 | — | **Līdz atlīdzībai.** Horde. |
+| 34446 | The Home Stretch | 80521 → 78563 | NPC 81024 ×1 | **Atvērts.** Khadgar 81024 ierašanās ieskaite pie dokiem. Vēl jāpārbauda Alliance pāreja un nodošana pēc 34445 no pareizās fāzes. |
+| 34478 | A Potential Ally | 78560 → 79537 | NPC 79537 ×1 | **Atvērts.** Frostflurry Focus 159993. Jāapstiprina īstais Exarch Maladaar 79537 atbrīvošanas mērķis un fāze, kurā iespējams nodot. |
+| 34737 | Masters of Shadow | 79661 → 79675 | NPC 79583 ×1, NPC 79585 ×1, NPC 79593 ×1 | **Līdz atlīdzībai.** Horde. |
+| 34739 | The Shadowmoon Clan | 78553 → 79315 | NPC 79589 ×10 | **Līdz atlīdzībai.** Horde. |
+| 34925 | Polishing the Iron Throne | 79917 → 79917 | priekšmets 112243 ×1 | **Līdz atlīdzībai.** Alliance, Horde. Pēc Yrel 34434 vai 34740 Gotrigg 80574 ir fāzē 3351. Abas frakcijas ieguva atslēgu 112243 un nodeva to Ga’nar. |
+| 34958 | The Shadow of the Worldbreaker | 78568 → 78568 | priekšmets 117978 ×1 | **Līdz atlīdzībai.** Alliance, Horde. Shēmas 117978 no sākotnējiem Blackrock Quarry radījumiem un atlīdzība pie Thaelin 78568 abām frakcijām. |
+
+## 5. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+| --- | --- | --- | --- | --- |
+| 34987 | The Gunpowder Plot | 78569 → 78569 | priekšmets 112323 ×1, NPC 80520 ×1 | **Atvērts.** Blackrock Powder Keg 231119/105947 dod 112323. Jāpārbauda laupīšana, 162575 faktiskā ieskaite 80520 un nodošana Hansel. |
+| 35005 | Prepare for Battle | 78553 → 78553 | priekšmets 112337 ×30 | **Daļēji.** Horde savāca 30 ieročus un saņēma naudas atlīdzību. Atlīdzības 159390 izsauktais 168172 rada kļūdu. Oriģinālā efekta definīcija vēl jāatrod. |
+| 35019 | Prepare for Battle | 78554 → 78554 | priekšmets 112337 ×30 | **Daļēji.** Alliance savāca 30 ieročus un saņēma naudas atlīdzību. Atlīdzības 159390 izsauktais 168172 rada kļūdu. Oriģinālā efekta definīcija vēl jāatrod. |
+| 35240 | Bled Dry | 81762 → 78559 | NPC 82871 ×1, NPC 85142 ×1 | **Atvērts.** Būri 229352/229353 dod Alliance ieskaites 82871/85142. Parasta lietošanas pakete izolētā pārbaudē neizsauca vajadzīgo ainu un ieskaiti. Jānoskaidro īstā atvēršanas secība. |
+| 35241 | Vengeance for the Fallen | 81761 → 78553 | NPC 78507 ×6 | **Līdz atlīdzībai.** Horde. Seši Bleeding Hollow orki un nodošana Thrall asins bedres fāzē 3264. |
+| 35242 | Vengeance for the Fallen | 81763 → 78554 | NPC 78507 ×6 | **Līdz atlīdzībai.** Alliance. Seši Bleeding Hollow orki un nodošana Maraad asins bedres fāzē 3264. |
+| 35884 | The Home Stretch | 80521 → 78563 | NPC 81024 ×1 | **Atvērts.** Pēc 34445 jāsasaista reāla ierašanās pie 81024, Horde 167212 un saņēmējs 78563. Klienta fināla aina vēl atvērta. |
+| 35933 | Azeroth's Last Stand | 78558 → — | priekšmets 113579 ×1 | **Līdz atlīdzībai.** Alliance, Horde. Sākotnējais kvests pēc 34398. Iron Horde Missive 113579 no īsta sākuma radījuma un atlīdzība pie Khadgar. |
+| 36881 | The Dark Portal | 78423 → 78558 | NPC 78419 ×1 | **Atvērts.** Piedāvātājs 78423 un saņēmējs 78558. Jāpierāda, kad darbojas šis atsevišķais sākuma variants un kas izpilda 167771/78419. |
+
+## Šķēršļu izmeklēšana
+
+Abu *Prepare for Battle* variantu tests saņēma 30 × 112337 no 81357/81367 un atlīdzības paketi. 7.3.5 `SpellEffect.db2` rindā 238031 burvestības 159390 otrajam efektam ir 140 (Force Cast) ar mērķi 168172. Šim ID nav `Spell.db2` nosaukuma vai efekta un servera žurnālā ir divi tieši šīs trūkstošās burvestības paziņojumi. TDB 735.00 hotfix arhīvā atbilstoša ieraksta nav, 12.1 arhīvā sastaptais 168172 ir *BroadcastText* citas tēmas dialogam. WoD ceļvedis un komentāri apraksta ieročus un NPC virzīšanos, bet nenosauc šo efektu. Tāpēc nepieciešams vecāks WoD burvestības izvilkums vai īsts nodošanas pakešu ieraksts. [Kvestu ceļvedis](https://www.wowhead.com/guide/quests/guide-to-questing-in-tanaan-jungle) · [Alliance nodošanas apraksts](https://www.wowhead.com/quest%3D35019/prepare-for-battle)
+
+*Bled Dry* abām frakcijām sākotnēji atvēra būri ar 6477 bez ainas un ieskaites. Aina un ieskaite palika nullē arī pēc sākotnējā būra skripta izolētas reģistrācijas un parastās slēdzenes 93 atvēršanas paketes. `go_wod_slaves_cage` atbrīvošanu izpildīja tikai ar `GossipHello(true)`. Goober ceļš izsauca `GameObject::Use` un `GossipUse`, savukārt report-use izsauca `GossipHello(false)`.
+
+*Born to Shred* laikmeta avots apraksta spēlētāja iekāpšanu prototipā, 100 pretinieku sakaušanu un nodošanu, paliekot transportā. Fāzētajam klikšķa objektam 75721 abām frakcijām ir 153073 ar kvesta nosacījumu un 153074 iedarbināšanu. Braucamais aktieris 75942 lieto Vehicle 3156 un prasmes 173000/173021. Nodošanas aktieris 75968 ir 153150 izsaukums ar parametru 3463. Jāpārbauda pāreja no īstas iekāpšanas līdz transporta ieskaitei un faktiskā 75968 atvēršana abām frakcijām. [Horde Talador ceļvedis](https://www.wow-pro.com/horde-talador-guide-source/) · [Alliance un Horde prototipa uzvedība](https://warcraft.wiki.gg/wiki/Born_to_Shred)
+
+*Dark Enemies* laika ceļvedī seko 33075, taču abos TDB arhīvos 33765 nav `quest_template_addon` priekšnoteikuma. Izolētā pārbaude bez 33075 parādīja atvērtu piedāvājumu. Atkārtota pārbaude ar 33075 sagatavoja paredzēto stāsta posmu. Nepieciešams 7.3.5 pierādījums, lai noteiktu, vai agrā piedāvājuma cēlonis ir trūkstošs obligāts priekšnoteikums vai agrāk pieejams NPC. [Shadowmoon Valley maršruts](https://www.wow-pro.com/alliance-shadowmoon-valley-draenor-source-code/)
+
+## Diagnostika un pagaidu faili
+
+Darba pasaules un autentifikācijas serveri sasniedza gatavību un korekti beidza darbu ar kodu 0. Pēc atkārtotajiem testiem nav jaunu avāriju, brīdinājumu vai darba DBErrors ierakstu. Izolētā MariaDB beidza darbu ar kodu 0, un pārbaudes tēlu priekšmetu un atlīdzību atlikums ir nulle. Astoņi savienojumu pārtraukumi sekoja agrās *The Cost of War* pārbaudes zondes avārijai uz nederīga tukša `IN ()`. Zondē salabots vaicājums un veiksmīgi atkārtots gan sākotnējais pretpiemērs, gan labotais ceļš.
+
+428 diagnostikas failu kopiju SHA-256 pārbaudītas arhīvā `build-extractors/bin/Release/fixed/2026-12-11-draenor-quest-batches-tenth`. Starp pagaidu būvēm noņemtas 12 datnes, kopā 1 563 536 792 baiti. Konkrētie ceļi un summas saglabāti `cleanup.json`. Saglabāta viena pēdējā kanonisko bināro datņu atgriešanas kopija un `remaining-tanaan` neizlabotā 168172 pierādījumi. Kanoniskā `Crashes` mape ir tukša. Iepriekšējais 14 337 baitu `DBErrors.log` saglabāts.
