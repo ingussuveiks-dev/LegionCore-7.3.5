@@ -2,6 +2,8 @@
 
 Pārbaudīti visi 13 kvesti, kas palika atvērti iepriekšējā pārbaudē. Sešiem kvestiem pārbaudīta atlīdzība serverī, septiņiem saglabāti atlikušie progresijas šķēršļi. Ierakstiem norādīti faktiski apskatītie posmi. Servera zondes izmantoja klienta pakešu apstrādātājus, izolētus testa tēlus un darba pasaules datu kopas. [Iepriekšējā pārbaude](draenor-remaining26-2026-12-11.md)
 
+Nākamajā pārbaudē līdz atlīdzībai salabots 33530 un abi *Chains of Iron* varianti. [Septiņu atvērto kvestu turpinājums](draenor-seven-2026-12-12.md)
+
 | Kvests | Pārbaudes rezultāts |
 |---|---|
 | 33530 *Nightmare in the Tomb* | Atvērts abām frakcijām. Ap 1:09 WoD video jau rāda tikai Tagar kaujas mērķi, un ap 1:14 sākas cīņa. Zondē 156394 no Yuuri nostrādā, savukārt Tagar 76745 tuvošanās abām frakcijām neizsauca 154933 un 75112 palika 0. Arī 7674500 taimera izmēģinājums abos kaujas stāvokļos ieskaiti neatjaunoja. Jāizseko 7674500 aktivizēšana un 457 ainas pakotnes saite. Papildu zondē trūka izolēti ielādēta Teron’gor 7675902 ceļa. [WoD izspēle](https://www.youtube.com/watch?v=_OaT2jE2x_k&t=69s) |
