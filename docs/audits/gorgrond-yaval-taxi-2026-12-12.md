@@ -1,0 +1,7 @@
+# The Secrets of Gorgrond 36632 un Rangari Yaval
+
+26972 kvesta marķieri 36632/274999 norāda Rangari Yaval 84507 pie `(4553, 1272)`. Bastion Rise lidojuma punkts 1511 atrodas pie `(4552.27, 1274.56, 144.928)` un vietējās kartes zemes augstums ir `145.355`. Izvietojums atjaunots pie šī izmērītā lidojuma punkta apgabalā 6878. Oriģinālā NPC precīzā pozīcija un virziens pakešu datos vēl nav apstiprināti. Migrācija saglabā jau esošu tuvumā izvietotu Yaval. [Kvesta gaita](https://warcraft.wiki.gg/wiki/The_Secrets_of_Gorgrond_(Alliance))
+
+Servera zonde Alliance varonim pieņēma kvestu pie Kolaan 86088/302100. Parastā Yaval lidojumu izvēlne atklāja izbraukšanas punktu 1511 un Wildwood Wash 1518. Izvēlnes atvēršana atstāja mērķi 0/1. Oriģinālais lidojums 4594 pēc klienta lidojuma pieprasījuma ieskaitīja 84507 līdz 1/1, pabeidza maršrutu pie Yrel 80978/303889, un parastā atlīdzības izvēle to saglabāja. Sākotnējā zonde bez NPC izvietojuma apstājās pirms lidojuma. Atkārtotajās posma zondēs pārbaudīts augsnes augstums, lidojuma pabeigšana un atlīdzība.
+
+Zondes izmantoja nodalītu 26972 testa pasauli un testa varoņa shēmu. Pārbaudītajos skrējienos jauni avāriju ziņojumi, `DBErrors` ieraksti un servera brīdinājumi netika konstatēti. Kanoniskās `worldserver.exe` kopijas SHA-256 ir `D229774B14FE3B80F3EB8EE2D3C2FA8F64027D35F6C2F8CB199CF91B3D899D81`, ar atjaunināto `TaxiHandler` gala sasaistē. Darba MySQL pakalpojums bija apturēts. Darba migrācijas nolasījums, kanoniskā palaišana un klienta skats vēl jāpārbauda.

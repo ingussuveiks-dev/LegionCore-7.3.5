@@ -28,12 +28,15 @@
 namespace
 {
 constexpr uint32 SecretsOfGorgrond = 33533;
+constexpr uint32 SecretsFromBastionRise = 36632;
 constexpr uint32 DungarLongdrink = 81103;
+constexpr uint32 RangariYaval = 84507;
 constexpr uint32 DiscoverWildwoodWash = 171127;
 constexpr uint32 LunarfallTaxiNode = 1476;
+constexpr uint32 BastionRiseTaxiNode = 1511;
 constexpr uint32 WildwoodWashTaxiNode = 1518;
 
-bool IsGorgrondFlightMaster(Creature const& creature)
+bool IsLunarfallDungar(Creature const& creature)
 {
     if (creature.GetEntry() != DungarLongdrink)
         return false;
@@ -47,15 +50,25 @@ bool IsGorgrondFlightMaster(Creature const& creature)
     }
 }
 
-void CreditGorgrondFlight(Player& player, Creature const& flightMaster)
+uint32 GetGorgrondFlightQuest(Creature const& flightMaster, uint32 departureNode)
 {
-    Quest const* quest = sQuestDataStore->GetQuestTemplate(SecretsOfGorgrond);
+    if (departureNode == LunarfallTaxiNode && IsLunarfallDungar(flightMaster))
+        return SecretsOfGorgrond;
+    if (departureNode == BastionRiseTaxiNode && flightMaster.GetMapId() == 1116 &&
+        flightMaster.GetEntry() == RangariYaval)
+        return SecretsFromBastionRise;
+    return 0;
+}
+
+void CreditGorgrondFlight(Player& player, Creature const& flightMaster, uint32 questId)
+{
+    Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
     if (!quest)
         return;
 
     for (QuestObjective const& objective : quest->GetObjectives())
     {
-        if (objective.ObjectID != DungarLongdrink || objective.Type != QUEST_OBJECTIVE_TALKTO ||
+        if (objective.ObjectID != int32(flightMaster.GetEntry()) || objective.Type != QUEST_OBJECTIVE_TALKTO ||
             !(objective.Flags & QUEST_OBJECTIVE_FLAG_OPTIONAL) || objective.Amount != 1)
             continue;
 
@@ -123,8 +136,9 @@ void WorldSession::SendTaxiMenu(Creature* unit)
     if (!curloc)
         return;
 
-    if (curloc == LunarfallTaxiNode && IsGorgrondFlightMaster(*unit) &&
-        GetPlayer()->IsActiveQuest(SecretsOfGorgrond) && !GetPlayer()->m_taxi.IsTaximaskNodeKnown(WildwoodWashTaxiNode))
+    uint32 const gorgrondQuest = GetGorgrondFlightQuest(*unit, curloc);
+    if (gorgrondQuest && GetPlayer()->IsActiveQuest(gorgrondQuest) &&
+        !GetPlayer()->m_taxi.IsTaximaskNodeKnown(WildwoodWashTaxiNode))
         GetPlayer()->CastSpell(GetPlayer(), DiscoverWildwoodWash, true);
 
     bool lastTaxiCheaterState = GetPlayer()->isTaxiCheater();
@@ -244,10 +258,9 @@ void WorldSession::HandleActivateTaxi(WorldPackets::Taxi::ActivateTaxi& activate
 
     std::vector<uint32> nodes;
     sTaxiPathGraph.GetCompleteNodeRoute(from, to, GetPlayer(), nodes);
-    if (GetPlayer()->ActivateTaxiPathTo(nodes, unit, 0, preferredMountDisplay) &&
-        curloc == LunarfallTaxiNode && to->ID == WildwoodWashTaxiNode &&
-        IsGorgrondFlightMaster(*unit) && GetPlayer()->IsActiveQuest(SecretsOfGorgrond))
-        CreditGorgrondFlight(*GetPlayer(), *unit);
+    if (GetPlayer()->ActivateTaxiPathTo(nodes, unit, 0, preferredMountDisplay) && to->ID == WildwoodWashTaxiNode)
+        if (uint32 gorgrondQuest = GetGorgrondFlightQuest(*unit, curloc); gorgrondQuest && GetPlayer()->IsActiveQuest(gorgrondQuest))
+            CreditGorgrondFlight(*GetPlayer(), *unit, gorgrondQuest);
 }
 
 void WorldSession::SendActivateTaxiReply(ActivateTaxiReply reply)
