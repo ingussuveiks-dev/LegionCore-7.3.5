@@ -87,6 +87,12 @@ bool IsImperialLotus(GameObject const& object)
         object.GetMapId() == 870 && object.GetZoneId() == 6134 && object.GetDBTableGUIDLow();
 }
 
+bool IsHeartOfTheMagnaron(GameObject const& object)
+{
+    return object.GetEntry() == 231775 && object.GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+        object.GetMapId() == 1116 && object.GetDBTableGUIDLow() == 141123;
+}
+
 uint32 GetRequiredLootQuest(GameObject const& object)
 {
     if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetDBTableGUIDLow() && object.GetGOInfo()->GetLootId() == 53300)
@@ -181,7 +187,7 @@ uint32 GetRequiredLootQuest(GameObject const& object)
 
 bool IsQuestLootChest(GameObject const& object)
 {
-    return IsQuestGrainSack(object) || IsImperialLotus(object) || GetRequiredLootQuest(object) != 0;
+    return IsQuestGrainSack(object) || IsImperialLotus(object) || IsHeartOfTheMagnaron(object) || GetRequiredLootQuest(object) != 0;
 }
 
 bool IsAridenCampObject(GameObject const* object)
@@ -2167,6 +2173,15 @@ bool QuestLootChest::IsBlackMarketShipment(GameObject const& object)
 bool QuestLootChest::IsUnavailable(GameObject const& object, Player* player)
 {
     uint32 quest = GetRequiredLootQuest(object);
+    if (IsHeartOfTheMagnaron(object))
+    {
+        if (!player)
+            return true;
+
+        quest = player->GetTeam() == HORDE ? 35136 : 35702;
+        if (!player->GetQuestObjectiveData(quest, 81254))
+            return true;
+    }
     if (!quest && !IsQuestGrainSack(object) && !IsImperialLotus(object))
         return false;
 
