@@ -39,6 +39,67 @@ constexpr uint64 BrokyoSpawn = 322405;
 constexpr uint64 PossessionSpawn = 322399;
 constexpr uint32 BrokyoLanding = 1;
 
+struct npc_wod_garrok_farewell : SmartAI
+{
+    explicit npc_wod_garrok_farewell(Creature* creature) : SmartAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        if (Player* owner = summoner ? summoner->ToPlayer() : nullptr)
+            if (me->GetMapId() == MapId && me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SummonGarrok)
+                attempt = owner->GetQuestCancellationReceipt(QuestId);
+        SmartAI::IsSummonedBy(summoner);
+    }
+
+    void SetData(uint32 type, uint32 value) override
+    {
+        SmartAI::SetData(type, value);
+        if (type != WitnessCue || value != 1 || !attempt || attempt->load(std::memory_order_acquire))
+            return;
+
+        auto* summon = me->ToTempSummon();
+        Unit* summoner = summon ? summon->GetSummoner() : nullptr;
+        Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || !owner->IsAlive() || owner->HasPendingTeleport() || !me->IsWithinDistInMap(owner, 30.0f) ||
+            !owner->InSamePhase(me) || owner->GetQuestStatus(QuestId) != QUEST_STATUS_COMPLETE ||
+            owner->GetQuestCancellationReceipt(QuestId) != attempt ||
+            !owner->GetQuestObjectiveData(QuestId, StartedFarewell) || owner->GetQuestObjectiveData(QuestId, WitnessCredit))
+            return;
+
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(QuestId);
+        if (!quest)
+            return;
+
+        for (QuestObjective const& objective : quest->GetObjectives())
+        {
+            if (objective.ObjectID != WitnessCredit || objective.Type != QUEST_OBJECTIVE_MONSTER ||
+                objective.Amount != 1 || !(objective.Flags & QUEST_OBJECTIVE_FLAG_OPTIONAL))
+                continue;
+
+            if (owner->CastSpell(owner, WitnessSpell, true) != SPELL_CAST_OK)
+                return;
+
+            // The first conversation objective already completes the quest. Normal kill credit
+            // only advances incomplete quests, so publish this optional receipt for its witness.
+            if (!owner->GetQuestObjectiveData(QuestId, WitnessCredit))
+            {
+                owner->SetQuestObjectiveData(quest, &objective, 1);
+                owner->SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, objective, 1);
+            }
+            return;
+        }
+    }
+
+private:
+    static constexpr uint32 QuestId = 34941;
+    static constexpr uint32 StartedFarewell = 80540;
+    static constexpr uint32 SummonGarrok = 162645;
+    static constexpr uint32 WitnessCue = 7;
+    static constexpr uint32 WitnessCredit = 80658;
+    static constexpr uint32 WitnessSpell = 162990;
+    std::shared_ptr<QuestCancellationReceipt const> attempt;
+};
+
 bool HasRescuedGreblin(Player const& player)
 {
     return player.GetQuestRewardStatus(Rescue) || player.GetQuestObjectiveData(Rescue, HangingGreblin) > 0;
@@ -782,6 +843,7 @@ void AddSC_wod_nagrand_bazwix()
 
 void AddSC_wod_nagrand()
 {
+    RegisterCreatureAI(npc_wod_garrok_farewell);
     RegisterCreatureAI(npc_wod_greblin_actors);
     RegisterCreatureAI(npc_wod_greblin_fall);
     RegisterGameObjectAI(go_wod_greblin_glider);
