@@ -5,6 +5,7 @@
 #include "ScriptedGossip.h"
 #include "SpellMgr.h"
 #include "WorldSession.h"
+#include "Player.h"
 
 enum eSpells
 {
@@ -440,6 +441,29 @@ public:
 };
 }
 
+struct npc_birchus_ambassador : ScriptedAI
+{
+    explicit npc_birchus_ambassador(Creature* creature) : ScriptedAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menuId, uint32 option) override
+    {
+        constexpr uint32 finalMenu = 16665;
+        if (menuId != finalMenu || option != 0)
+            return;
+
+        auto const& menu = player->PlayerTalkClass->GetGossipMenu();
+        if (menu.GetMenuId() != finalMenu || !menu.GetItem(option))
+            return;
+
+        if (player->GetQuestStatus(33685) == QUEST_STATUS_INCOMPLETE ||
+            player->GetQuestStatus(36437) == QUEST_STATUS_INCOMPLETE)
+            player->KilledMonsterCredit(me->GetEntry(), me->GetGUID());
+
+        player->PlayerTalkClass->ClearMenus();
+        player->PlayerTalkClass->SendCloseGossip();
+    }
+};
+
 void AddSC_wod_gorgrond()
 {
     new boss_drov();
@@ -449,4 +473,5 @@ void AddSC_wod_gorgrond()
     new scene_gorgorek_awakening();
     RegisterCreatureAI(npc_gorgorek_awakening_duurg);
     RegisterCreatureAI(npc_gorgorek_awakening_sleeper);
+    RegisterCreatureAI(npc_birchus_ambassador);
 }
