@@ -8784,6 +8784,9 @@ void Spell::EffectKillCreditPersonal(SpellEffIndex effIndex)
     if (m_spellInfo->Id == 66393) // The owning driver receives the Hot Rod key credit on actual boarding.
         return;
 
+    if (m_spellInfo->Id == 150340 && effIndex == EFFECT_1)
+        return; // The Bladespire taxi grants this credit when it accepts the departure.
+
     if (m_spellInfo->Id == BlackrockWeaponBreak::Spell)
     {
         Player* player = unitTarget->ToPlayer();

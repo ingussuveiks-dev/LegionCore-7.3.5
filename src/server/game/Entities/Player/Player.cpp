@@ -30047,8 +30047,17 @@ void Player::RemovePetitionsAndSigns(ObjectGuid guid)
 
 namespace
 {
-void RecordBronQuestDeparture(Player& player, uint32 spellId, uint32 pathId)
+void RecordDraenorQuestTaxiDeparture(Player& player, uint32 spellId, uint32 pathId)
 {
+    if (spellId == 150340 && pathId == 4038)
+    {
+        // Pul's taxi spell carries a required credit. Grant it only after the fare and taxi checks pass.
+        if (player.GetMapId() == 1116 && player.GetQuestStatus(33473) == QUEST_STATUS_INCOMPLETE &&
+            player.FindNearestCreature(76782, INTERACTION_DISTANCE))
+            player.KilledMonsterCredit(24378);
+        return;
+    }
+
     uint32 questId;
     uint32 credit;
     if (spellId == 164201 && pathId == 4263)
@@ -30234,7 +30243,7 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
     // prevent stealth flight
     //RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TALK);
 
-    RecordBronQuestDeparture(*this, spellid, sourcepath);
+    RecordDraenorQuestTaxiDeparture(*this, spellid, sourcepath);
 
     if (sWorld->getBoolConfig(CONFIG_INSTANT_TAXI))
     {
