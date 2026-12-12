@@ -1,5 +1,8 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "Player.h"
+#include "SmartAI.h"
+#include "TemporarySummon.h"
 
 enum eSpells
 {
@@ -285,8 +288,79 @@ public:
     }
 };
 
+namespace WhenAllIsAligned
+{
+enum : uint32
+{
+    Map = 1116,
+    Quest = 35704,
+    FlightAura = 174121,
+    SummonFlight = 174120,
+    ElderRaven = 87023,
+    Adherents = 82806,
+    RequiredAdherents = 80,
+    DawnPhase = 3767
+};
+
+struct npc_aligned_kaalu : public SmartAI
+{
+    explicit npc_aligned_kaalu(Creature* creature) : SmartAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        SmartAI::IsSummonedBy(summoner);
+        TempSummon* flight = summoner ? summoner->ToTempSummon() : nullptr;
+        if (!flight || flight->GetMapId() != Map || flight->GetEntry() != ElderRaven ||
+            flight->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonFlight)
+            return;
+
+        Unit* owner = flight->GetSummoner();
+        Player* player = owner ? owner->ToPlayer() : nullptr;
+        if (!player || player->GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE || !player->HasAura(FlightAura))
+            return;
+
+        _flight = flight->GetGUID();
+        std::set<uint32> phases = me->GetPhases();
+        phases.insert(DawnPhase);
+        me->SetPhaseId(phases, true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SmartAI::UpdateAI(diff);
+        if (_flight.IsEmpty())
+            return;
+
+        Creature* flight = ObjectAccessor::GetCreature(*me, _flight);
+        if (!flight)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        Unit* owner = flight->ToTempSummon()->GetSummoner();
+        Player* player = owner ? owner->ToPlayer() : nullptr;
+        if (!player || !player->IsAlive() || player->GetVehicleBase() != me || !player->HasAura(FlightAura) ||
+            player->GetQuestStatus(Quest) != QUEST_STATUS_COMPLETE || player->GetQuestObjectiveData(Quest, Adherents) != RequiredAdherents)
+            return;
+
+        if (!_returnStarted && flight->AI())
+        {
+            _returnStarted = true;
+            flight->AI()->SetData(3, 3);
+        }
+    }
+
+private:
+    ObjectGuid _flight;
+    bool _returnStarted = false;
+};
+}
+
 void AddSC_wod_spires_of_arak()
 {
     new boss_ruhamar();
     new npc_energized_phoenix();
+    using WhenAllIsAligned::npc_aligned_kaalu;
+    RegisterCreatureAI(npc_aligned_kaalu);
 }
