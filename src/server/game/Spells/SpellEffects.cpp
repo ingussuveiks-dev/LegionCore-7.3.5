@@ -4314,6 +4314,14 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
     if (Player* modOwner = m_originalCaster->GetSpellModOwner())
         modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_DURATION, duration);
 
+    // Making Acquaintances needs the Gatekeeper alive until its reply after
+    // Khadgar finishes speaking. Extend only this summon, not the spell aura.
+    if (m_spellInfo->Id == 161751 && entry == 80183 && m_originalCaster->GetMapId() == 1116 && duration > 0)
+        if (Player const* player = m_originalCaster->ToPlayer())
+            if (player->GetQuestStatus(34814) == QUEST_STATUS_INCOMPLETE ||
+                player->GetQuestStatus(34815) == QUEST_STATUS_INCOMPLETE)
+                duration = std::max(duration, 35000);
+
     if (m_spellInfo->Id == CharmingDeception::SummonHarrier && entry == CharmingDeception::Harrier)
     {
         Player* player = m_originalCaster->ToPlayer();
