@@ -1,6 +1,7 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "GorgorekAwakening.h"
+#include "CreatureTextMgr.h"
 #include "DB2Stores.h"
 #include "ScriptedGossip.h"
 #include "SpellMgr.h"
@@ -464,6 +465,145 @@ struct npc_birchus_ambassador : ScriptedAI
     }
 };
 
+namespace
+{
+constexpr uint32 DionorAllianceQuest = 36443;
+constexpr uint32 DionorHordeQuest = 33706;
+constexpr uint32 DionorRitualCredit = 82384;
+constexpr uint32 BirchusRitualAura = 177446;
+constexpr uint32 SummonDionor = 165863;
+constexpr uint32 DionorSpirit = 82383;
+constexpr uint32 DionorBody = 81724;
+constexpr uint64 DionorBodySpawn = 305402;
+constexpr uint32 BirchusRitualGiver = 82302;
+constexpr uint64 BirchusRitualSpawn = 1000020;
+constexpr uint32 RaiseDionor = 1;
+constexpr uint32 LayDionorToRest = 2;
+constexpr uint32 EndDionorRitual = 3;
+
+class npc_birchus_ritual_giver : public ScriptedAI
+{
+public:
+    explicit npc_birchus_ritual_giver(Creature* creature) : ScriptedAI(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        uint32 const questId = quest->GetQuestId();
+        if (me->GetMapId() == 1116 && me->GetDBTableGUIDLow() == BirchusRitualSpawn &&
+            (questId == DionorAllianceQuest || questId == DionorHordeQuest) &&
+            player->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE)
+        {
+            player->RemoveAurasDueToSpell(BirchusRitualAura);
+            player->CastSpell(player, BirchusRitualAura, true);
+        }
+    }
+};
+
+class npc_birchus_ritual_summon : public ScriptedAI
+{
+public:
+    explicit npc_birchus_ritual_summon(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || owner->GetMapId() != 1116 || !owner->HasAura(BirchusRitualAura))
+            return;
+
+        _quest = owner->GetQuestStatus(DionorAllianceQuest) == QUEST_STATUS_INCOMPLETE ? DionorAllianceQuest : DionorHordeQuest;
+        if (owner->GetQuestStatus(_quest) != QUEST_STATUS_INCOMPLETE)
+            return;
+
+        Creature const* giver = me->FindNearestCreature(BirchusRitualGiver, 15.0f);
+        Creature const* body = me->FindNearestCreature(DionorBody, 55.0f, false);
+        if (!body)
+            body = me->FindNearestCreature(DionorBody, 55.0f);
+        if (!giver || giver->GetDBTableGUIDLow() != BirchusRitualSpawn || !body || body->GetDBTableGUIDLow() != DionorBodySpawn)
+            return;
+
+        _owner = owner->GetGUID();
+        _giver = giver->GetGUID();
+        _bodyPosition = body->GetPosition();
+        _receipt = owner->GetQuestCancellationReceipt(_quest);
+        sCreatureTextMgr->SendChat(me, 0, _owner, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+        _ritual.ScheduleEvent(RaiseDionor, 500);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_receipt)
+            return;
+
+        Player* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!owner || !owner->IsAlive() || me->GetDistance(owner) > 55.0f ||
+            (_receipt->load(std::memory_order_acquire) && !owner->GetQuestRewardStatus(_quest)))
+        {
+            Finish(owner);
+            return;
+        }
+
+        _ritual.Update(diff);
+        switch (_ritual.ExecuteEvent())
+        {
+            case RaiseDionor:
+                if (owner->GetQuestStatus(_quest) != QUEST_STATUS_INCOMPLETE)
+                {
+                    Finish(owner);
+                    return;
+                }
+                owner->CastSpell(_bodyPosition, SummonDionor, true);
+                for (ObjectGuid const& guid : *owner->GetSummonList(DionorSpirit))
+                    if (Creature* spirit = ObjectAccessor::GetCreature(*me, guid); spirit && spirit->IsAlive() &&
+                        spirit->GetExactDist(_bodyPosition) < 3.0f)
+                    {
+                        _spirit = guid;
+                        owner->KilledMonsterCredit(DionorRitualCredit, ObjectGuid::Empty);
+                        _ritual.ScheduleEvent(LayDionorToRest, 13500);
+                        return;
+                    }
+                Finish(owner);
+                break;
+            case LayDionorToRest:
+                if (Creature* giver = ObjectAccessor::GetCreature(*me, _giver))
+                    sCreatureTextMgr->SendChat(giver, 3, _owner, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+                _ritual.ScheduleEvent(EndDionorRitual, 17000);
+                break;
+            case EndDionorRitual:
+                if (Creature* spirit = ObjectAccessor::GetCreature(*me, _spirit))
+                    spirit->Kill(spirit);
+                _spirit.Clear();
+                Finish(owner);
+                break;
+        }
+    }
+
+private:
+    void Finish(Player* owner)
+    {
+        if (Creature* spirit = ObjectAccessor::GetCreature(*me, _spirit))
+            spirit->DespawnOrUnsummon();
+        if (owner && owner->HasAura(BirchusRitualAura))
+            owner->RemoveAurasDueToSpell(BirchusRitualAura);
+        else
+            me->DespawnOrUnsummon();
+    }
+
+    uint32 _quest = 0;
+    ObjectGuid _owner;
+    ObjectGuid _giver;
+    ObjectGuid _spirit;
+    Position _bodyPosition;
+    EventMap _ritual;
+    std::shared_ptr<QuestCancellationReceipt const> _receipt;
+};
+}
+
+void AddSC_gorgrond_dionor_ritual()
+{
+    RegisterCreatureAI(npc_birchus_ritual_giver);
+    RegisterCreatureAI(npc_birchus_ritual_summon);
+}
+
 void AddSC_wod_gorgrond()
 {
     new boss_drov();
@@ -474,4 +614,5 @@ void AddSC_wod_gorgrond()
     RegisterCreatureAI(npc_gorgorek_awakening_duurg);
     RegisterCreatureAI(npc_gorgorek_awakening_sleeper);
     RegisterCreatureAI(npc_birchus_ambassador);
+    AddSC_gorgrond_dionor_ritual();
 }

@@ -1,0 +1,9 @@
+# Laying Dionor to Rest 36443 un 33706
+
+WoD ierakstā apskatīti kadri no piedāvājuma līdz atlīdzībai. Ap 0:04 vēl redzams Alliance piedāvājums 36443. Ap 0:05 jau ir pirmā Birchus replika un 1/1. Ap 0:10 parādās zaļais rituāla efekts, ap 0:21 seko noslēguma replika, un ap 0:30 Dionor joprojām ir dzīvs un neitrāls. Ap 0:45 redzams saņemtais apmetnis. Spēlētājam ieskaitei pietiek piedalīties rituālā, kura sākumu ierosina pieņemšana. [WoD izspēles ieraksts](https://www.youtube.com/watch?v=TEust0L73qU)
+
+Rituāls izmanto 177446 un 168365, kas izsauc personīgo Birchus 84200, un 165863, kas izsauc Dionor 82383 pie esošā ķermeņa 81724/305402 `(7027.85,975.029,89.078)`. Abiem variantiem 82384 ieskaitās pēc dzīva Dionor publicēšanas. Pirmās replikas avots ir 84200, noslēguma replikas avots ir īstais 82302. Dionor atgriežas mierā un personīgais rituāla izsaukums tiek noņemts. Repliku un noslēguma gaidīšanas laiki rekonstruēti pēc redzamās norises.
+
+Būvju 6.0.1.18738, 6.0.3.19116, 6.2.3.20779, 6.2.4.21742 un 7.3.5.26972 datos `159390` atsaucas uz `168172`; pašas 168172 efekta ieraksts trūkst. Saglabāta diagnostika, kā arī atrastās atsevišķās rituāla burvestības un kustības atskaites punkti. Sākotnējā zaļā efekta precīza atainošana klientā vēl jāpārbauda.
+
+Izolētajā serverī abām frakcijām pārbaudīta pieņemšana pie 82302/1000020, sākotnēji 0/1, viens personīgs 84200, dzīvs Dionor pie īstā ķermeņa, 82384 ieskaite 1/1 un rituāla auras noņemšana, kam seko īstā Birchus atlīdzības izvēle. Abiem skrējieniem tīrs izejas statuss, bez jaunām avārijām, `DBErrors` ierakstiem vai servera brīdinājumiem. Kanoniskās `worldserver.exe` kopijas SHA-256 ir `E63A2B7FFBE5A000E35B06481D12AC76BA8DECE466A6BE5F1B42368C328B355F`. Darba MySQL pakalpojums bija apturēts, tāpēc migrācijas nolasījums un darba servera palaišana vēl gaida.
