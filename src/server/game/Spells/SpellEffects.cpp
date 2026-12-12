@@ -7766,6 +7766,20 @@ void Spell::EffectQuestComplete(SpellEffIndex effIndex)
                 return;
             }
 
+            // Velen's third waypoint first records the escort objective, then casts the native completion spell.
+            if (m_spellInfo->Id == 178783 && questId == 34582)
+            {
+                if (player == m_caster && player->GetMapId() == 1116 &&
+                    player->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE &&
+                    player->GetQuestObjectiveData(questId, 79697) >= 1)
+                {
+                    player->CompleteQuest(questId);
+                    if (player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
+                        player->SendQuestComplete(quest);
+                }
+                return;
+            }
+
             // Alterac Valley casts this native credit on the team that killed the opposing general.
             if (m_spellInfo->Id == SPELL_AV_QUEST_KILLED_BOSS && (questId == 7141 || questId == 7142) &&
                 quest->GetObjectives().empty() && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT))
