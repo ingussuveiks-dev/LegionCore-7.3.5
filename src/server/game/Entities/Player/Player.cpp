@@ -30045,6 +30045,43 @@ void Player::RemovePetitionsAndSigns(ObjectGuid guid)
     CharacterDatabase.CommitTransaction(trans);
 }
 
+namespace
+{
+void RecordBronQuestDeparture(Player& player, uint32 spellId, uint32 pathId)
+{
+    uint32 questId;
+    uint32 credit;
+    if (spellId == 164201 && pathId == 4263)
+    {
+        questId = 34681;
+        credit = 81426;
+    }
+    else if (spellId == 164317 && pathId == 4270)
+    {
+        questId = 34794;
+        credit = 81563;
+    }
+    else
+        return;
+
+    if (player.GetTeam() != HORDE || !player.GetMap()->IsGarrison() ||
+        player.GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || !player.IsActiveQuest(questId) ||
+        player.GetQuestObjectiveData(questId, credit) || !player.FindNearestCreature(79407, INTERACTION_DISTANCE))
+        return;
+
+    // Both flight objectives are optional, so normal spell credit skips their already complete quests.
+    if (Quest const* quest = sQuestDataStore->GetQuestTemplate(questId))
+        for (QuestObjective const& objective : quest->GetObjectives())
+            if (objective.ObjectID == credit && objective.Type == QUEST_OBJECTIVE_MONSTER &&
+                (objective.Flags & QUEST_OBJECTIVE_FLAG_OPTIONAL) && objective.Amount == 1)
+            {
+                player.SetQuestObjectiveData(quest, &objective, 1);
+                player.SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, objective, 1);
+                return;
+            }
+}
+}
+
 bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc /*= NULL*/, uint32 spellid /*= 0*/, uint32 preferredMountDisplay /*= 0*/)
 {
     if (nodes.size() < 2)
@@ -30196,6 +30233,8 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
 
     // prevent stealth flight
     //RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TALK);
+
+    RecordBronQuestDeparture(*this, spellid, sourcepath);
 
     if (sWorld->getBoolConfig(CONFIG_INSTANT_TAXI))
     {
