@@ -1,0 +1,7 @@
+# Gas Guzzlers 34579 un 34624
+
+Darba datos priekšmets 111910 lieto burvestību 161775. Burvestības mērķu nosacījumi atļauj 79190, 80013 un 80345. Radījumam 80013 jau bija paredzēta despawn darbība pēc 161775 trāpījuma, bet burvestības C++ pārbaude pieņēma tikai 79190 un 80345. Tagad arī miris 80013 iziet to pašu mērķa pārbaudi. [Kvesta apraksts](https://warcraft.wiki.gg/wiki/Gas_Guzzlers) · [Alliance variants](https://www.wowhead.com/quest=34624/gas-guzzlers)
+
+Salīdzinājuma pārbaudē pirms labojuma pirmā 80013 līķa lietošana atstāja skaitītāju pie nulles abām frakcijām. Ar labojumu izolētie Horde un Alliance tēli pieņēma kvestus un ar parasto priekšmeta paketi savāca sešus paraugus no atšķirīgiem, esošiem 80013, 80345 un 79190 izvietojumiem. Goren nogalināšanā pēdējo sitienu veica spēlētāja aizbildnis. Serveris izmaksāja atlīdzības pie Zang 79356 un Miall 79329. Atsevišķa 7.3.5 klienta pārbaude vajadzīga kanāla noformējumam un lādiņa lietošanai spēlē.
+
+Ar `Test-GorenGasExtractorData.ps1` pārbaudīta burvestības piesaiste, trīs radījumu ieraksti, 80013 despawn un abu kvestu mērķi darba datubāzē. Kanoniskās būves faktiskajā saitē ir atjaunotais `spell_item.obj`. `worldserver.exe` SHA-256 ir `32A747884B3CA59117C44A057CDC23FA6F75D089FF93EA02AB50CE5F0D9B60CE`. `bnetserver` un `worldserver` sasniedza gatavību un izslēdzās ar kodu 0. Tīrajā salīdzinājuma, labotās būves un darba datu pārbaudē nebija jaunu servera diagnostikas kļūdu vai avāriju.
