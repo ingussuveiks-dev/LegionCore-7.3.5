@@ -18,11 +18,13 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestDef.h"
+#include "QuestObjectScope.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SmartAI.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
@@ -31,6 +33,137 @@ namespace
 {
 constexpr uint32 CatchingHisEye = 33062;
 constexpr uint32 DraenorMap = 1116;
+
+namespace RighteousMarch
+{
+constexpr uint32 Quest = 33255;
+constexpr uint32 Maraad = 75145;
+constexpr uint64 LightsFallMaraad = 357510;
+constexpr uint32 Flight = 149625;
+constexpr uint32 Scene = 720;
+constexpr uint32 Package = 898;
+constexpr uint32 Landing = 165484;
+constexpr uint32 SiegeCredit = 72458;
+
+bool CanStart(Player const& player)
+{
+    if (!player.IsAlive() || player.GetMapId() != DraenorMap ||
+        player.GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE || player.IsBeingTeleported())
+        return false;
+
+    Creature const* maraad = player.FindNearestCreature(Maraad, INTERACTION_DISTANCE);
+    return maraad && maraad->GetDBTableGUIDLow() == LightsFallMaraad && player.IsWithinLOSInMap(maraad);
+}
+
+bool HasLanding(Player& player)
+{
+    SpellTargetPosition const* landing = sSpellMgr->GetSpellTargetPosition(Landing);
+    WorldLocation const& destination = player.GetTeleportDest();
+    return landing && landing->target_mapId == DraenorMap && player.IsBeingTeleportedNear() &&
+        destination.GetMapId() == landing->target_mapId &&
+        destination.GetExactDistSq(landing->target_X, landing->target_Y, landing->target_Z) < 0.01f;
+}
+
+struct Attempt
+{
+    std::shared_ptr<QuestCancellationReceipt const> receipt;
+    bool defeatedSiege = false;
+};
+
+std::mutex AttemptsLock;
+std::unordered_map<ObjectGuid, Attempt> Attempts;
+
+class flight_spell : public SpellScript
+{
+    PrepareSpellScript(flight_spell);
+
+    SpellCastResult Check()
+    {
+        Player const* player = GetCaster()->ToPlayer();
+        return player && !player->HasAura(Flight) && CanStart(*player) ? SPELL_CAST_OK : SPELL_FAILED_NOT_READY;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(flight_spell::Check);
+    }
+};
+
+class flight_aura : public AuraScript
+{
+    PrepareAuraScript(flight_aura);
+
+    void Start(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (Player* player = GetTarget()->ToPlayer())
+        {
+            auto receipt = player->GetQuestCancellationReceipt(Quest);
+            if (receipt && CanStart(*player))
+            {
+                std::lock_guard lock(AttemptsLock);
+                Attempts.insert_or_assign(player->GetGUID(), Attempt{std::move(receipt)});
+            }
+        }
+    }
+
+    void Stop(AuraEffect const*, AuraEffectHandleModes)
+    {
+        std::lock_guard lock(AttemptsLock);
+        Attempts.erase(GetTarget()->GetGUID());
+    }
+
+    void Update(uint32)
+    {
+        Player* player = GetUnitOwner()->ToPlayer();
+        if (player && !CanStart(*player) && !HasLanding(*player))
+            Remove();
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(flight_aura::Start, EFFECT_0, SPELL_AURA_ACTIVATE_SCENE, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(flight_aura::Stop, EFFECT_0, SPELL_AURA_ACTIVATE_SCENE, AURA_EFFECT_HANDLE_REAL);
+        OnAuraUpdate += AuraUpdateFn(flight_aura::Update);
+    }
+};
+
+class flight_scene : public SceneTriggerScript
+{
+public:
+    flight_scene() : SceneTriggerScript("scene_righteous_march_flight") { }
+
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string event) override
+    {
+        if (scene->MiscValue != Scene || scene->SceneScriptPackageID != Package ||
+            (event != "Credit" && event != "Teleport") || !player->HasAura(Flight) || !CanStart(*player))
+            return true;
+
+        auto receipt = player->GetQuestCancellationReceipt(Quest);
+        {
+            std::lock_guard lock(AttemptsLock);
+            auto attempt = Attempts.find(player->GetGUID());
+            if (attempt == Attempts.end() || !receipt || attempt->second.receipt != receipt || receipt->load())
+                return true;
+
+            if (event == "Credit")
+            {
+                // Package 898 runs the aerial combat locally, including its kill counter.
+                attempt->second.defeatedSiege = true;
+                return true;
+            }
+
+            if (!attempt->second.defeatedSiege)
+                return true;
+        }
+
+        player->CastSpell(player, Landing, true);
+        if (HasLanding(*player))
+            player->KilledMonsterCredit(SiegeCredit);
+        return true;
+    }
+};
+}
+
 constexpr uint32 AllSeeingEye = 72783;
 constexpr uint32 OutpostCordana = 72789;
 constexpr uint32 CaveCordana = 72806;
@@ -2399,6 +2532,9 @@ void AddSC_wod_shadowmoon_valley()
     RegisterCreatureAI(npc_starfall_compulsion);
     RegisterSpellScript(spell_starfall_compulsion_action);
     new scene_starfall_portents();
+    RegisterSpellScript(RighteousMarch::flight_spell);
+    RegisterAuraScript(RighteousMarch::flight_aura);
+    new RighteousMarch::flight_scene();
     new player_starfall_portents();
     RegisterCreatureAI(npc_gulvar_shadow_guldan);
     RegisterCreatureAI(npc_gulvar_shadow_razuun);
