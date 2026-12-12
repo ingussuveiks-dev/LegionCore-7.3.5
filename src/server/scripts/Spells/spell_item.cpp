@@ -4717,8 +4717,53 @@ public:
 	}
 };
 
+namespace
+{
+class spell_gordal_smoke_grenade_artillery : public SpellScript
+{
+    PrepareSpellScript(spell_gordal_smoke_grenade_artillery);
+
+    void CreditCatapult(SpellEffIndex /*effect*/)
+    {
+        Unit* caster = GetOriginalCaster();
+        Player* player = caster ? caster->ToPlayer() : nullptr;
+        Creature const* target = GetHitCreature();
+        if (!player || !target || player->GetMapId() != 1116 || !player->HasItemCount(112091) ||
+            (!player->IsActiveQuest(34840) && !player->IsActiveQuest(34976)))
+            return;
+
+        switch (target->GetDBTableGUIDLow())
+        {
+            case 377173:
+                if (target->GetEntry() == 80237)
+                    player->KilledMonsterCredit(80237, target->GetGUID());
+                break;
+            case 330185:
+                if (target->GetEntry() == 80245)
+                    player->KilledMonsterCredit(80245, target->GetGUID());
+                break;
+            case 330079:
+                if (target->GetEntry() == 80246)
+                    player->KilledMonsterCredit(80246, target->GetGUID());
+                break;
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_gordal_smoke_grenade_artillery::CreditCatapult, EFFECT_2, SPELL_EFFECT_DUMMY);
+    }
+};
+}
+
+void AddSC_gordal_smoke_grenade()
+{
+    RegisterSpellScript(spell_gordal_smoke_grenade_artillery);
+}
+
 void AddSC_item_spell_scripts()
 {
+    AddSC_gordal_smoke_grenade();
     // 23074 Arcanite Dragonling
     new spell_item_trigger_spell("spell_item_arcanite_dragonling", SPELL_ARCANITE_DRAGONLING);
     // 23133 Gnomish Battle Chicken
