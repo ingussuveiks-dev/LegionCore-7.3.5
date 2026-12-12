@@ -1,0 +1,9 @@
+# On Ebon Wings 36085 — piezemēšanās Windswept Terrace
+
+Ka’alu 77857/343522 izvēle 16703/0 ieskaita sarunu un izsauc spēlētāja transportu 84025 ar 168470. Vecajos datos SmartAI atkārtoti iedarbināja 84025 ceļu un pēc 27 sekundēm pielietoja 65785. Zondē, kurā bija ielādēts īstais `spell_gen_eject_all_passengers`, spēlētājs tika izlaists pirms pēdējā punkta. Pirmais mēģinājums piesaistīt izkāpšanu tikai ceļa beigu notikumam izlaida spēlētāju vēl agrāk, jo atkārtotais starts apturēja nepabeigto ceļu.
+
+Labojums iedarbina oriģinālo ceļu vienreiz. Pabeidzot ceļu 84025, tā 1. punkta beigu notikums palaiž oriģinālo 8402500 sarakstu. 65785 izpilda pats Ka’alu, tādēļ burvestība izlaiž pasažierus no viņa sēdvietām arī tad, ja sākotnējais pasažieris pa šo laiku ir izkāpis. Saglabāti oriģinālie pavadoņu signāli un to noņemšana, ceļš, izsaukums, sarunas ieskaite un kaujas mērķi.
+
+Abām frakcijām vietējā zondē pārbaudīts Reshad 84276/343523 piedāvājums, Ka’alu saruna, reāla iekāpšana, oriģinālais lidojums, automātiska izkāpšana pie terases, astoņu Adherents 84111 un Windkeeper Koreyx 84001 nāves ieskaites un atlīdzība pie Reshad 84262/343526. Cīņas ietvēra sarga pēdējo sitienu. Video pārbaudīti atsevišķi fragmenti, kas parāda sarunu ap 0:05, tuvošanos terasei ap 0:53, kauju pēc nolaišanās un nodošanas logu ap 2:55. Šis salīdzinājums apstiprina notikumu kārtību. 7.3.5 klienta kameras un lidojuma pilnas trajektorijas pārbaude vēl atvērta. [WoD izspēles ieraksts](https://www.youtube.com/watch?v=OWGXuXeD8q4)
+
+Kanoniskais `worldserver` piemēroja migrāciju, pēc kuras abas frakcijas zondē atkārtoti sasniedza atlīdzību, lasot migrētos darba datus. Abi spēles serveri izslēdzās ar kodu 0. Pēc starta un abiem maršrutiem nebija jaunu vai mainītu avāriju, `DBErrors` ierakstu vai neizskaidrotu brīdinājumu. *When All Is Aligned* 35704 izmanto atsevišķu terases transportu.
