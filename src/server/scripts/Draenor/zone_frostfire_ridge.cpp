@@ -570,29 +570,115 @@ public:
 };
 }
 
+namespace
+{
+constexpr uint32 SongOfFrostAndFire = 33815;
+constexpr uint32 DurotanIntroduction = 578;
+constexpr uint32 DurotanIntroductionPackage = 771;
+constexpr uint32 FirstDurotan = 78272;
+constexpr uint64 FirstDurotanSpawn = 344679;
+constexpr uint8 DurotanGreeting = 3;
+Position const IntroductionStart(5540.101563f, 5012.244629f, 12.881217f, 5.009095f);
+
+struct DurotanIntroductionAttempt
+{
+    std::weak_ptr<QuestCancellationReceipt const> Receipt;
+    bool LeftCamp = false;
+    bool IntroductionSignaled = false;
+};
+
+std::mutex IntroductionAttemptsMutex;
+std::unordered_map<ObjectGuid, DurotanIntroductionAttempt> IntroductionAttempts;
+
+class player_durotan_introduction : public PlayerScript
+{
+public:
+    player_durotan_introduction() : PlayerScript("player_durotan_introduction") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        bool const active = player->GetMapId() == FrostfireRidge && player->IsActiveQuest(SongOfFrostAndFire);
+        if (!active && !player->HasSceneStatus(DurotanIntroduction, SCENE_LAUNCH))
+            return;
+
+        auto const receipt = active ? player->GetQuestCancellationReceipt(SongOfFrostAndFire) : nullptr;
+        std::lock_guard lock(IntroductionAttemptsMutex);
+        auto attempt = IntroductionAttempts.find(player->GetGUID());
+        if (attempt != IntroductionAttempts.end() && (!receipt || attempt->second.Receipt.lock() != receipt))
+        {
+            player->SendSpellScene(DurotanIntroduction, nullptr, false, nullptr);
+            IntroductionAttempts.erase(attempt);
+            attempt = IntroductionAttempts.end();
+        }
+
+        if (!receipt || !player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->GetQuestStatus(SongOfFrostAndFire) != QUEST_STATUS_INCOMPLETE)
+            return;
+
+        if (attempt != IntroductionAttempts.end() && attempt->second.IntroductionSignaled &&
+            player->GetExactDist(RideStart) <= 30.0f)
+        {
+            Creature* durotan = player->FindNearestCreature(FirstDurotan, 35.0f);
+            if (durotan && durotan->GetDBTableGUIDLow() == FirstDurotanSpawn && player->InSamePhase(durotan))
+            {
+                player->KilledMonsterCredit(FirstDurotan, ObjectGuid::Empty);
+                sCreatureTextMgr->SendChat(durotan, DurotanGreeting, player->GetGUID(),
+                    CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+                return;
+            }
+        }
+
+        float const distance = player->GetExactDist(IntroductionStart);
+        if (attempt != IntroductionAttempts.end() && distance > 40.0f)
+            attempt->second.LeftCamp = true;
+        if (distance > 15.0f || (attempt != IntroductionAttempts.end() && !attempt->second.LeftCamp))
+            return;
+
+        SpellScene const* scene = sSpellMgr->GetSpellScene(DurotanIntroduction);
+        if (!scene || scene->SceneScriptPackageID != DurotanIntroductionPackage)
+            return;
+
+        player->SendSpellScene(DurotanIntroduction, nullptr, false, nullptr);
+        Position start = IntroductionStart;
+        player->SendSpellScene(DurotanIntroduction, nullptr, true, &start);
+        IntroductionAttempts[player->GetGUID()] = {receipt};
+    }
+
+    void OnLogout(Player* player) override
+    {
+        std::lock_guard lock(IntroductionAttemptsMutex);
+        IntroductionAttempts.erase(player->GetGUID());
+    }
+};
+
 class sceneTrigger_q33815 : public SceneTriggerScript
 {
 public:
-    sceneTrigger_q33815() : SceneTriggerScript("sceneTrigger_q33815")
-    {}
+    sceneTrigger_q33815() : SceneTriggerScript("sceneTrigger_q33815") { }
 
-    enum data
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string type) override
     {
-        CREDIT_ = 78272,
-        NPC__ = 78272,
-    };
+        if (type != "durotanIntroduced" || scene->MiscValue != DurotanIntroduction ||
+            scene->SceneScriptPackageID != DurotanIntroductionPackage || player->GetMapId() != FrostfireRidge ||
+            !player->IsAlive() || player->HasPendingTeleport() ||
+            player->GetQuestStatus(SongOfFrostAndFire) != QUEST_STATUS_INCOMPLETE)
+            return true;
 
-    bool OnTrigger(Player* player, SpellScene const* trigger, std::string type) override
-    {
-        if (type == "durotanIntroduced")
-        {
-            player->KilledMonsterCredit(CREDIT_, ObjectGuid::Empty);
-            if (Creature *c = player->FindNearestCreature(NPC__, 100.0f))
-                sCreatureTextMgr->SendChat(c, TEXT_GENERIC_0, player->GetGUID());
-        }
+        auto const receipt = player->GetQuestCancellationReceipt(SongOfFrostAndFire);
+        std::lock_guard lock(IntroductionAttemptsMutex);
+        auto const attempt = IntroductionAttempts.find(player->GetGUID());
+        if (receipt && attempt != IntroductionAttempts.end() && attempt->second.Receipt.lock() == receipt)
+            attempt->second.IntroductionSignaled = true;
         return true;
     }
 };
+}
+
+void AddSC_frostfire_durotan_introduction()
+{
+    new player_durotan_introduction();
+    new sceneTrigger_q33815();
+}
 
 // 230527
 class go_wod_q34375 : public GameObjectScript
@@ -1801,7 +1887,7 @@ void AddSC_wod_frostfire_ridge()
     new spell_frostfire_durotan_ride();
     new scene_durotan_ride();
     new player_durotan_ride();
-    new sceneTrigger_q33815();
+    AddSC_frostfire_durotan_introduction();
     new go_wod_q34375();
     new mob_wod_q34375();
     AddSC_frostwall_olin();
