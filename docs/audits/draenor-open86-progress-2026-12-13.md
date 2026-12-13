@@ -1,12 +1,13 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **15 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **16 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
 | 33112 Ominous Portents | Iepriekšējā servera pārbaude aptvēra Starfall gūstekņa sarunu, piecas lasīšanas, īsto ainas beigu paketi, Khadgar atlīdzību un 33066 piedāvājumu. Šis jau pārbaudītais kvests iepriekšējā simtnieka auditā bija atkārtoti atzīmēts kā atvērts. [Rituāla pārbaude](shadowmoon-ominous-portents-2026-12-04.md) |
 | 33461 Gloomshade Game Hunter | Alliance. No saraksta 230865 visos trīs Lunarfall līmeņos līdz Arsenio atlīdzībai. Izvietotie 74169, 74175 un 74176 ar parasto laupījumu deva attiecīgi 5, 5 un 3 priekšmetus. Starp kartēm lietoti kontrolpunkti. Āra Lost Packmule piedāvājums šajā pārbaudē netika izmantots. [WoD piedāvājumi un sastāvdaļas](https://www.wowhead.com/quest%3D33461/gloomshade-game-hunter) |
 | 33874 Aruumel’s Rest | Abas frakcijas. 108749 → 155161 uzlika 3015. Pārbaudīta viena ieskaite ar spēlētāja un aizbildņa izšķirošo sitienu, viena atlīdzība un auras noņemšana. Labojums `f770380a6`. [Atjaunotais izvietojums](talador-aruumel-spirit-world-2026-12-13.md) |
+| 33898 Slaying Slavers | Horde pēc 33657. Gol’kosh atjaunots WoD arhīva vietā. Pārbaudītas divpadsmit atsevišķas ogres un viena atlīdzība. Alliance piedāvājums noraidīts. [Frostfire pārbaude](frostfire-golkosh-slaying-slavers-2026-12-13.md) |
 | 34154 un 34564 Destination: Unknown | Alliance un Horde. Abu vārtu burvestības deva pa vienai ieskaitei un pieprasīja sākotnējās koordinātas. Gul’dan saruna izsauca vienu Mongrethod. Pēc kaujas pavadoņa un aizbildņa izšķirošajiem sitieniem pārbaudīta Tuulani atlīdzība. [Xandros pārbaude](talador-xandros-destination-unknown-2026-12-13.md) |
 | 34761 Clear! | Alliance. Torben pieņemšana, seši oriģinālā 79636 laupījuma priekšmeti un 161285 pie nodošanas. Labojums `846fd12f6`. [Torben izvietojums](talador-clear-torben-2026-12-13.md) |
 | 34806 Prune the Podlings | Alliance. Pēc 33263 Ryan piedāvājums alā, 15 dažādu podlingu nāves un atlīdzība no kvesta žurnāla. Labojums `7e622e34e`. [Ryan izvietojums](shadowmoon-prune-podlings-ryan-2026-12-13.md) |
@@ -20,4 +21,4 @@
 
 35172 otrais kalves pasūtījums joprojām ir beta ieraksts. Pirmais pasūtījums, parastais pasūtījums un abu frakciju savākšana jau ir pārbaudīta. Lai šo ierakstu attiecinātu uz 7.3.5 spēlējamo saturu, vajadzīgs pierādīts otrā pasūtījuma piedāvājums. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
 
-Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 71 ierakstus.
+Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 70 ierakstus.
