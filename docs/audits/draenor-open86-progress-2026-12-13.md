@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **51 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **52 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
@@ -9,6 +9,7 @@
 | 33331 Captured Critters | Alliance. 149007 palaida sākotnējo 149010 piedāvājumu. Piecas atsevišķas atbrīvošanas un žurnāla atlīdzība deva trīs īstos Critter Buddies. [Gloomshade Grove pārbaude](shadowmoon-captured-critters-2026-12-13.md) |
 | 33461 Gloomshade Game Hunter | Alliance. No saraksta 230865 visos trīs Lunarfall līmeņos līdz Arsenio atlīdzībai. Izvietotie 74169, 74175 un 74176 ar parasto laupījumu deva attiecīgi 5, 5 un 3 priekšmetus. Starp kartēm lietoti kontrolpunkti. Āra Lost Packmule piedāvājums šajā pārbaudē netika izmantots. [WoD piedāvājumi un sastāvdaļas](https://www.wowhead.com/quest%3D33461/gloomshade-game-hunter) |
 | 33484 The Slavemaster’s Demise un 34732 Mulverick’s Offer of Service | Horde. Ar 33483 savāktas īstās mantas un lietots būris. Pēc glābšanas atjaunotais 79047 piedāvāja abus kvestus. Pārbaudīta Guse atlīdzība un viens garnizona sekotājs 182. [Mulverick glābšana](frostfire-mulverick-rescue-2026-12-13.md) |
+| 33785 Karg Unchained | Horde. 32993 īstā atlīdzība izsauca personīgo Karg, kurš piedāvāja kvestu un pēc 25 nāvēm izsniedza vienu atlīdzību. Hunter’s Hall rezerves saņēmēja fāze paliek atvērta. [Karg pārbaude](frostfire-karg-unchained-2026-12-14.md) |
 | 33871 un 34721 Seek Out the Seer | Alliance un Horde. Atjaunots Elumm gājiens, piedāvājums katrai frakcijai un viena Seer Malune atlīdzība par katru variantu. [Elumm pārbaude](talador-elumm-road-patrol-2026-12-14.md) |
 | 33874 Aruumel’s Rest | Abas frakcijas. 108749 → 155161 uzlika 3015. Pārbaudīta viena ieskaite ar spēlētāja un aizbildņa izšķirošo sitienu, viena atlīdzība un auras noņemšana. Labojums `f770380a6`. [Atjaunotais izvietojums](talador-aruumel-spirit-world-2026-12-13.md) |
 | 33882 Just Peachicky | Abas frakcijas. Septiņi īstie klikšķi publicēja septiņus pavadoņus un septiņas ieskaites. Pie Caleb pārbaudīta viena atlīdzība ar *Mommy?*. [Peachick pārbaude](talador-just-peachicky-2026-12-13.md) |
@@ -47,7 +48,7 @@
 
 33731 un 34099 WoD izspēles arhīvā atrasti 689 kartes 1207 aktieru izvietojumi. 7.3.5 ieejas darbība un abu frakciju aktieru publikācijas vēl jāapstiprina. [Shattrath izvietojumi un trūkstošais pierādījums](draenor-open-six-2026-12-11.md#wod-izspēles-arhīvā-atrastie-aktieru-izvietojumi)
 
-Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 35 ierakstus.
+Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 34 ierakstus.
 
 Zondes sākotnējais Xandros piekļuves izņēmums 22.20 izraisīja četrus pārtrauktu privātās MariaDB savienojumu brīdinājumus. Atkārtotā zonde ar pareizu instanci un ielādētiem avotiem tos neatkārtoja. MariaDB beidza darbu ar kodu 0, un darba MySQL palika ieslēgts. Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-13-draenor-open86-first-round/` saglabāti 873 diagnostikas faili ar pārbaudītām summām. Dzēsti septiņi aizstāti Gorgrond testa būves un vecākās atjaunošanas kopijas faili, kopā 777 293 560 baiti. Paturēta jaunākā atjaunošanas būve un aktuālā zondes saistīšanas bibliotēka. `manifest.json` SHA-256 ir `8F1B176BD55F4F363402026744653BBF401682AB82C789E96281FA52D84CAC1C`. `cleanup.json` SHA-256 ir `F5ADA06A59413BB63D1BD539F8FF3C0064518CEF00D73B775B222613D147524C`.
 
