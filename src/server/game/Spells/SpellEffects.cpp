@@ -8153,7 +8153,51 @@ void Spell::EffectSendTaxi(SpellEffIndex effIndex)
     if (!unitTarget || !unitTarget->IsPlayer())
         return;
 
-    unitTarget->ToPlayer()->ActivateTaxiPathTo(m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue, m_spellInfo->Id);
+    Player* player = unitTarget->ToPlayer();
+    uint32 const path = m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue;
+    uint32 const departureMap = player->GetMapId();
+    if (!player->ActivateTaxiPathTo(path, m_spellInfo->Id))
+        return;
+
+    // Dungar's optional objectives can be credited after the quest is ready to turn in.
+    if (departureMap != 1158 && departureMap != 1159 && departureMap != 1331)
+        return;
+
+    struct DungarFlight
+    {
+        uint32 Spell;
+        uint32 Path;
+        uint32 Credit;
+        uint32 Quests[2];
+    };
+    static constexpr DungarFlight Flights[] = {
+        {164244, 4266, 81488, {34676, 37183}},
+        {164269, 4269, 81525, {34674, 37184}}
+    };
+
+    for (DungarFlight const& flight : Flights)
+    {
+        if (flight.Spell != m_spellInfo->Id || flight.Path != path)
+            continue;
+
+        for (uint32 questId : flight.Quests)
+        {
+            Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
+            if (!quest || player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || player->GetQuestRewardStatus(questId))
+                continue;
+
+            for (QuestObjective const& objective : quest->GetObjectives())
+                if (objective.Type == QUEST_OBJECTIVE_MONSTER && objective.ObjectID == int32(flight.Credit) &&
+                    objective.Amount == 1 && (objective.Flags & QUEST_OBJECTIVE_FLAG_OPTIONAL) &&
+                    !player->GetQuestObjectiveData(quest, objective.StorageIndex))
+                {
+                    player->SetQuestObjectiveData(quest, &objective, 1);
+                    player->SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, objective, 1);
+                    break;
+                }
+        }
+        return;
+    }
 }
 
 void Spell::EffectPullTowards(SpellEffIndex effIndex)
