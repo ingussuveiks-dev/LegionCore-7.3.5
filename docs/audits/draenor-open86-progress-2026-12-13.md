@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **52 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **53 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
@@ -43,12 +43,13 @@
 | 36832 Get the Xuk Outta Here! | Horde. Dzīvā Xuk izvēle palaida 863. ainu un deva ieskaiti. Gars 85980 pēc 35247 nodošanas piedāvāja 36832 un izsniedza 212 sekotāju. [Xuk pārbaude](gorgrond-xuk-spirit-follower-2026-12-13.md) |
 | 36833 May I Be of Service? | Alliance. Pēc sagatavota 35702 stāvokļa Erdanii 85278 piedāvāja kvestu un izsniedza 212 sekotāju. [Erdanii pārbaude](gorgrond-rangari-erdanii-follower-2026-12-13.md) |
 | 37276 un 37281 Standing United | Horde un Alliance. Pēc katras frakcijas alus darītavas stāsta priekšnoteikuma attiecīgā Velonara vai Hulda izsniedza 453 sekotāju. [Abu frakciju pārbaude](spires-standing-united-followers-2026-12-13.md) |
+| 38428 A Fel Puppy of My Own | Abas frakcijas. Pēc Ceraxas nāves parādījās viens kucēns un izsniedza vienu kaklasiksnu. Pārbaudīta izsaukuma termiņa izbeigšanās un nākamā nāve. [Ceraxas pārbaude](tanaan-abandoned-fel-pup-2026-12-14.md) |
 
 35172 otrais kalves pasūtījums joprojām ir beta ieraksts. Pirmais pasūtījums, parastais pasūtījums un abu frakciju savākšana jau ir pārbaudīta. Lai šo ierakstu attiecinātu uz 7.3.5 spēlējamo saturu, vajadzīgs pierādīts otrā pasūtījuma piedāvājums. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
 
 33731 un 34099 WoD izspēles arhīvā atrasti 689 kartes 1207 aktieru izvietojumi. 7.3.5 ieejas darbība un abu frakciju aktieru publikācijas vēl jāapstiprina. [Shattrath izvietojumi un trūkstošais pierādījums](draenor-open-six-2026-12-11.md#wod-izspēles-arhīvā-atrastie-aktieru-izvietojumi)
 
-Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 34 ierakstus.
+Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 33 ierakstus.
 
 Zondes sākotnējais Xandros piekļuves izņēmums 22.20 izraisīja četrus pārtrauktu privātās MariaDB savienojumu brīdinājumus. Atkārtotā zonde ar pareizu instanci un ielādētiem avotiem tos neatkārtoja. MariaDB beidza darbu ar kodu 0, un darba MySQL palika ieslēgts. Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-13-draenor-open86-first-round/` saglabāti 873 diagnostikas faili ar pārbaudītām summām. Dzēsti septiņi aizstāti Gorgrond testa būves un vecākās atjaunošanas kopijas faili, kopā 777 293 560 baiti. Paturēta jaunākā atjaunošanas būve un aktuālā zondes saistīšanas bibliotēka. `manifest.json` SHA-256 ir `8F1B176BD55F4F363402026744653BBF401682AB82C789E96281FA52D84CAC1C`. `cleanup.json` SHA-256 ir `F5ADA06A59413BB63D1BD539F8FF3C0064518CEF00D73B775B222613D147524C`.
 
