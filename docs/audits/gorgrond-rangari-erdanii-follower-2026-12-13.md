@@ -1,0 +1,5 @@
+# May I Be of Service? 36833
+
+Rangari Erdanii 85278 atjaunota punktā `6334.36, 707.63, 113.864` Gorgrond apgabalā 7158 pēc Hellscream 6.x ieraksta `@CGUID+13599`. Fāze 3399 aktieri rāda Alliance pēc *Chains of Iron* 35702 atlīdzības un līdz 36833 nodošanai. WoD apraksts atrod 85278 tajā pašā priekšpostenī un apliecina 35702 pēctecību. Konkrētais fāzes slēdzis rekonstruēts no šiem avotiem. [Erdanii piedāvājums un aiziešana](https://warcraft.wiki.gg/wiki/May_I_Be_of_Service%3F) · [Sākotnējā aktiera saite](https://github.com/TrinityCore/TrinityCore/issues/15417)
+
+Izolēts Alliance tēls pārbaudīja atteikumu pirms 35702 atlīdzības, pēc kontrolēti sagatavotā 35702 stāvokļa pieņēma 36833 no 85278 un nodeva to turpat. 172916 parastajā atlīdzības ceļā pievienoja vienu 212 sekotāju. Pēc nodošanas piedāvājuma aktieris pazuda no tēla fāzes, un atkārtota atlīdzības pakotne nenopelnīja papildu atlīdzību. Gan darba zonde, gan kanoniskā palaišana beidzās bez jauniem diagnostikas ierakstiem. 35702 kauja un Erdanii aiziešana ar 172933 šajā pārbaudē netika izspēlēta klientā.
