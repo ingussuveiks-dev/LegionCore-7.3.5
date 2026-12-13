@@ -2960,6 +2960,13 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                 if (GetEntry() == 228029 && GetMapId() == 1116 && GetDBTableGUIDLow() == 126073 &&
                     (!player->HasItemCount(106237, 1) || !player->GetQuestObjectiveData(34227, 89137)))
                     return;
+                // Telmor's body piles require the torch looted from the forge and a fresh pile.
+                if (GetEntry() == 227525 && GetMapId() == 1116 && GetAreaId() == 6920 && GetDBTableGUIDLow() &&
+                    (!player->IsAlive() || player->GetQuestStatus(33988) != QUEST_STATUS_INCOMPLETE ||
+                     !player->HasItemCount(108886, 1) || getLootState() != GO_READY || !isSpawned() ||
+                     !player->InSamePhase(this) || !IsWithinDistInMap(player, GetInteractionDistance()) ||
+                     !player->IsWithinLOSInMap(this)))
+                    return;
                 Creature* liberationCaptive = nullptr;
                 if (GetEntry() == LiberationDay::Chain && !(liberationCaptive = FindLiberationCaptive(*this)))
                     return;
