@@ -2607,6 +2607,27 @@ void Spell::EffectApplyAura(SpellEffIndex effIndex)
     if (_triggeredCastFlags & TRIGGERED_CASTED_BY_AREATRIGGER)
         m_spellAura->SetAuraAttribute(AURA_ATTR_FROM_AREATRIGGER);
 
+    if (m_spellInfo->Id == 149007 && effIndex == EFFECT_0 && m_originalCaster)
+    {
+        // The freeing aura carries the original clicker even when the critter cast it.
+        Player* player = m_originalCaster->ToPlayer();
+        Creature* critter = unitTarget->ToCreature();
+        if (player && critter && critter->GetMapId() == 1116 && critter->GetZoneId() == 6719 &&
+            (critter->GetEntry() == 73973 || critter->GetEntry() == 77270) && critter->GetDBTableGUIDLow() &&
+            player->IsAlive() && player->GetTeam() == ALLIANCE && !player->IsSpectator() &&
+            critter->IsAlive() && !critter->IsDespawn() && critter->IsWithinDistInMap(player, INTERACTION_DISTANCE) &&
+            critter->IsWithinLOSInMap(player) && critter->GetAura(149007, player->GetGUID()) == m_spellAura)
+        {
+            if (player->GetQuestStatus(33331) == QUEST_STATUS_NONE)
+                player->CastSpell(player, m_spellInfo->GetEffect(effIndex, m_diffMode)->TriggerSpell, true);
+            else if (player->GetQuestStatus(33331) == QUEST_STATUS_INCOMPLETE)
+            {
+                critter->DespawnOrUnsummon(1000);
+                player->KilledMonsterCredit(73973, critter->GetGUID());
+            }
+        }
+    }
+
     if (m_spellInfo->Id == IronforgeRations::WellFed)
         if (Player* owner = m_caster->ToPlayer(); owner && unitTarget == m_targets.GetUnitTarget() &&
             unitTarget->GetAura(IronforgeRations::WellFed, owner->GetGUID()) == m_spellAura)

@@ -1,0 +1,9 @@
+# Captured Critters 33331
+
+Hellscream 6.x izspēles arhīvs novieto 77270 Gloomshade Grove pie 1949.35, −831.438, 6.43332 un satur 33 pārējos 73973 izvietojumus apkārtējā pļavā un krastā. Ieejas koordinātas sakrīt ar 22908 kvesta marķieri pie 1949, −831. Visi 34 punkti atrodas 6855. apgabalā, un to augstums no 26972 karšu virsmas atšķiras ne vairāk par 0,16 jardiem. Izvietojumu atjaunošanās iestatīta uz divām minūtēm. Arhīva SHA-256 ir `AF70FFD31A6D8575A01CBDC8A480DE456821D24114814CD14F95C2B36CE3BF2A`. [Gloomshade Grove kvesta pieraksti](https://www.wowhead.com/quest%3D33331/captured-critters)
+
+Sākotnējam 149007 klikšķim uz abām veidnēm jau bija auras efekts ar 149010 kā izsaucamo burvestību. Trūka darbības pēc auras uzlikšanas. Pēc veiksmīgi uzliktas auras tuvumā esošais Alliance klikšķinātājs saņem īsto 149010 piedāvājumu. Ja kvests ir aktīvs, klikšķis ieskaita vienu atbrīvošanu un aptur atkārtotu tā paša radījuma ieskaiti līdz atjaunošanās brīdim. Atlīdzība no kvesta žurnāla saglabā sākotnējo 148850, kas izsauc trīs radījumus 73974.
+
+Zonde ar atjaunotiem izvietojumiem un sākotnējo izpildkodu atkārtoja trūkstošo burvestības piedāvājumu. Pēc labojuma servera paketes apstiprināja īsto piedāvājumu, tā pieņemšanu, attālas darbības noraidījumu, piecas atbrīvošanas, atkārtotu viena un tā paša aktiera mijiedarbību bez jaunas ieskaites un trīs tēlam piesaistītus atlīdzības radījumus. Pārbaudīts arī Horde atteikums un vienreizēja atlīdzība. Gorgrond abu tuneļu kvestu pārbaude ar šo būvi atkārtoti izturēja visus braucienus.
+
+Darba worldserver un bnetserver pēc uzlikšanas sasniedza gatavību un pašu palaistie procesi apstājās ar kodu 0. Darba worldserver SHA-256 ir `C4894186C9295DDF089F6AF40C229180D29455B2CBFAA5DE9566229860AF0CEB`. Galīgajās zondēs un palaišanā nebija jaunu brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Darba MySQL saglabāja darbību. Klientā vēl jāpārbauda atbrīvošanas attēlojums un īslaicīgo radījumu kustība pēc atlīdzības.
