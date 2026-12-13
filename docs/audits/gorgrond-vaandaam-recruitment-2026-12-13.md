@@ -1,0 +1,9 @@
+# The Fists of Vaandaam 35883 — Alliance piedāvājums
+
+Darba datos Pitfighter Vaandaam 79337 bija 35883 nodošanas aktieris bez sākuma saites. Horde analogs 35882 sākas un beidzas pie Bruto 77014 pēc `The Axe of Kor'gall` 34703. Warcraft Wiki apstiprina Vaandaam abos galos un norāda 34703 kā iepriekšējo kvestu. WoW-Pro ceļvedis rāda piedāvājumu pie arēnas, kā arī vēlāku nodošanu pie Highpass. [Vēsturiskā kvesta gaita](https://warcraft.wiki.gg/wiki/The_Fists_of_Vaandaam) · [Alliance Gorgrond ceļvedis](https://www.wow-pro.com/alliance-gorgrond-source-code/)
+
+Pārlūkā apskatītas `The Axe of Kor'gall` kaujas, atgriešanās un nodošanas daļas, tostarp arēnas kadri no 2:18, kā arī `The Fists of Vaandaam` 20 sekunžu ieraksta sākums, atlīdzība un karte. Vaandaam ieraksts sākas ar jau atvērtu nodošanas logu. Tas apstiprina aktieri un atlīdzību tajā pašā arēnas vietā. Piedāvājuma avotu apstiprina rakstītie avoti. [Kor’gall ieraksts](https://www.youtube.com/watch?v=rust3ptzZzk&t=138s) · [Vaandaam ieraksts](https://www.youtube.com/watch?v=ymzEfqu0I4g)
+
+`2026_12_13_11_vaandaam_recruitment_offer.sql` atjauno 79337 piedāvājumu ar 34703 atlīdzības priekšnoteikumu. Tiek izmantots esošais Alliance rases ierobežojums, aktiera fāzes un izvietojumi, kā arī 26972 atlīdzības burvestība 167225, kuras efekts pievieno garrison follower 176.
+
+`vaandaam-missing-offer-baseline` atkārtoja trūkstošo piedāvājumu pie aktiera 79337/343633 ar 34703 atlīdzību. Izolētais `vaandaam-candidate` un darba datu `vaandaam-authoritative-live` apstiprināja, ka Alliance tēls saņem piedāvājumu pēc 34703 un iegūst sekotāju vienu reizi. Pirms 34703 atlīdzības kvests nav pieejams, un Horde mēģinājums noraidīts arī pēc 34703. Pārbaudīts ar sagatavotu stāsta priekšvēsturi. Highpass nodošanas un esoša sekotāja gadījumi nav izspēlēti klientā.
