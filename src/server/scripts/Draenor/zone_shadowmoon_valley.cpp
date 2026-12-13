@@ -12,6 +12,7 @@
 #include "Group.h"
 #include "InvisibleRamparts.h"
 #include "Log.h"
+#include "LunarfallPortal.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -2523,6 +2524,197 @@ void AddSC_exarch_follower_choice()
     new player_exarch_follower_recovery();
 }
 
+namespace LunarfallPortal
+{
+constexpr uint32 Banner = 230280;
+constexpr uint32 BannerSpawn = 131831;
+constexpr uint32 PlantBannerCredit = 169455;
+constexpr uint32 OpenPortalCredit = 178588;
+constexpr uint32 KhadgarSpawn = 351622;
+constexpr uint32 BarosSpawn = 351649;
+constexpr uint32 ArrivalPoint = 1;
+
+bool NeedsPortal(Player const& player)
+{
+    return player.IsInWorld() && player.IsAlive() && player.GetTeam() == ALLIANCE && !player.IsSpectator() &&
+        !player.HasPendingTeleport() && player.GetMapId() == DraenorMap && player.IsActiveQuest(QuestId) &&
+        !player.GetQuestObjectiveData(QuestId, PortalCredit);
+}
+
+TempSummon* SummonActor(Player& player, uint32 spellId, Position const& position, Milliseconds lifetime = 45s)
+{
+    auto const* spell = sSpellMgr->GetSpellInfo(spellId);
+    auto const* effect = spell ? spell->GetEffect(EFFECT_0) : nullptr;
+    if (!effect || effect->Effect != SPELL_EFFECT_SUMMON)
+        return nullptr;
+
+    auto const* properties = sSummonPropertiesStore.LookupEntry(effect->MiscValueB);
+    if (!properties)
+        return nullptr;
+
+    if (auto* actor = player.GetMap()->SummonCreature(effect->MiscValue, position, properties, uint32(lifetime.count()), &player,
+        player.GetGUID(), spellId, 0, player.GetGUID()))
+    {
+        player.BindQuestObject(QuestId, actor);
+        actor->SetReactState(REACT_PASSIVE);
+        return actor;
+    }
+    return nullptr;
+}
+
+Position AtSpawn(CreatureData const& placement)
+{
+    return {placement.posX, placement.posY, placement.posZ, placement.orientation};
+}
+
+struct npc_lunarfall_portal_khadgar : ScriptedAI
+{
+    explicit npc_lunarfall_portal_khadgar(Creature* khadgar) : ScriptedAI(khadgar) { }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        auto* summon = me->ToTempSummon();
+        if (!summon || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != 165242)
+            return;
+
+        auto* owner = summon->GetSummoner();
+        auto* player = owner ? owner->ToPlayer() : nullptr;
+        if (!player || !NeedsPortal(*player) || !me->HasQuestObjectScope() || me->IsQuestObjectExpired() ||
+            !me->IsWithinDistInMap(player, 45.0f))
+        {
+            TC_LOG_DEBUG("scripts.ai", "Lunarfall portal: Khadgar lost the eligible player or quest scope");
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (!_greeted)
+        {
+            sCreatureTextMgr->SendChat(me, 3, player->GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+            _greeted = true;
+        }
+        if (_opened || _remaining > diff)
+        {
+            if (!_opened)
+                _remaining -= diff;
+            return;
+        }
+        _opened = true;
+        auto const* barosForm = sObjectMgr->GetCreatureData(BarosSpawn);
+        if (!barosForm || barosForm->mapid != DraenorMap)
+        {
+            TC_LOG_DEBUG("scripts.ai", "Lunarfall portal: the camp placement for Baros is missing");
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        Position const destination = AtSpawn(*barosForm);
+        // The film places the portal between Khadgar and Baros's camp position.
+        // Use the two captured camp anchors and project the midpoint onto the local terrain.
+        Position portal((me->GetPositionX() + destination.GetPositionX()) * 0.5f,
+            (me->GetPositionY() + destination.GetPositionY()) * 0.5f, me->GetPositionZ());
+        float const ground = player->GetHeight(portal.GetPositionX(), portal.GetPositionY(), portal.GetPositionZ() + 2.0f, true, 6.0f);
+        if (ground <= INVALID_HEIGHT || std::abs(ground - portal.GetPositionZ()) > 4.0f)
+        {
+            TC_LOG_DEBUG("scripts.ai", "Lunarfall portal: invalid terrain height %.2f near camp height %.2f", ground, portal.GetPositionZ());
+            me->DespawnOrUnsummon();
+            return;
+        }
+        portal.Relocate(portal.GetPositionX(), portal.GetPositionY(), ground, portal.GetAngle(&destination));
+
+        auto* effect = SummonActor(*player, 160429, portal, 15s);
+        if (!effect)
+        {
+            TC_LOG_DEBUG("scripts.ai", "Lunarfall portal: the Stormwind portal actor could not be summoned");
+            me->DespawnOrUnsummon();
+            return;
+        }
+        effect->SetDisplayId(55085); // This model is the original Stormwind portal on template 79429.
+
+        if (auto* foreman = SummonActor(*player, 160417, portal))
+        {
+            sCreatureTextMgr->SendChat(foreman, 0, player->GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+            foreman->GetMotionMaster()->MovePoint(ArrivalPoint, destination);
+        }
+        if (auto* baros = SummonActor(*player, 160419, portal))
+            baros->GetMotionMaster()->MovePoint(ArrivalPoint, destination);
+        else
+        {
+            TC_LOG_DEBUG("scripts.ai", "Lunarfall portal: Baros could not be summoned");
+            effect->DespawnOrUnsummon();
+            me->DespawnOrUnsummon();
+        }
+    }
+
+private:
+    uint32 _remaining = 4500;
+    bool _greeted = false;
+    bool _opened = false;
+};
+
+struct npc_lunarfall_portal_baros : ScriptedAI
+{
+    explicit npc_lunarfall_portal_baros(Creature* baros) : ScriptedAI(baros) { }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE || id != ArrivalPoint || !me->HasQuestObjectScope() || me->IsQuestObjectExpired() ||
+            me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != 160419)
+            return;
+
+        auto* summon = me->ToTempSummon();
+        auto* owner = summon ? summon->GetSummoner() : nullptr;
+        auto* player = owner ? owner->ToPlayer() : nullptr;
+        auto const* destination = sObjectMgr->GetCreatureData(BarosSpawn);
+        if (!player || !NeedsPortal(*player) || !player->GetQuestObjectiveData(QuestId, BannerCredit) || !destination ||
+            me->GetExactDist(AtSpawn(*destination)) > 2.0f || !me->IsWithinDistInMap(player, 45.0f))
+            return;
+
+        sCreatureTextMgr->SendChat(me, 0, player->GetGUID(), CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+        player->CastSpell(player, OpenPortalCredit, true);
+        player->UpdateForQuestWorldObjects();
+        me->DespawnOrUnsummon(1s);
+    }
+};
+
+struct go_lunarfall_portal_banner : GameObjectAI
+{
+    explicit go_lunarfall_portal_banner(GameObject* banner) : GameObjectAI(banner) { }
+
+    bool GossipHello(Player* player, bool) override { return GossipUse(player); }
+
+    bool GossipUse(Player* player) override
+    {
+        if (go->GetMapId() != DraenorMap || go->GetEntry() != Banner || go->GetDBTableGUIDLow() != BannerSpawn)
+            return false;
+        if (!player || !NeedsPortal(*player) || !go->isSpawned() || !player->canSeeOrDetect(go) ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !go->IsWithinLOSInMap(player))
+            return true;
+
+        // A saved banner-only quest from an older server can already be COMPLETE.
+        if (player->GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE)
+            player->IncompleteQuest(QuestId);
+
+        for (auto const& guid : *player->GetSummonList(82125))
+            if (auto* khadgar = player->GetMap()->GetCreature(guid); khadgar && khadgar->HasQuestObjectScope() && !khadgar->IsDespawn())
+                return true;
+
+        if (!player->GetQuestObjectiveData(QuestId, BannerCredit))
+            player->CastSpell(player, PlantBannerCredit, true);
+        auto const* khadgarForm = sObjectMgr->GetCreatureData(KhadgarSpawn);
+        if (khadgarForm && khadgarForm->mapid == DraenorMap && player->GetQuestObjectiveData(QuestId, BannerCredit))
+            SummonActor(*player, 165242, AtSpawn(*khadgarForm));
+        return true;
+    }
+};
+}
+
+void AddSC_lunarfall_portal()
+{
+    using namespace LunarfallPortal;
+    RegisterGameObjectAI(go_lunarfall_portal_banner);
+    RegisterCreatureAI(npc_lunarfall_portal_khadgar);
+    RegisterCreatureAI(npc_lunarfall_portal_baros);
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -2552,4 +2744,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_elodor_fel_tracking();
     AddSC_elodor_spirit_ritual();
     AddSC_exarch_follower_choice();
+    AddSC_lunarfall_portal();
 }

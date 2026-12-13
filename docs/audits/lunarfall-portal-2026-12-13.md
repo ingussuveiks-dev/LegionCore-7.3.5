@@ -1,0 +1,11 @@
+# For the Alliance! 34583
+
+Pēc `34582` īstā karoga `230280/131831` lietošana dod native `169455 → 84778` ieskaiti un sāk personīgo Lunarfall ainu. 26972 `160405` atrodami Khadgar `165242/82125`, Stormwind portāla aktiera `160429/79429`, Baros `160419/79436` un meistara Zipfizzle `160417/82098` izsaukumi. Portālam izmantots tā veidnes `CreatureDisplayInfo 55085 → CreatureModelData 2987 → FileDataID 197051`, kas norāda uz `mageportal_stormwind.m2`.
+
+WoD ierakstā apskatīta pieņemšana, karogs, Khadgar izsauktais portāls, Baros runa un atlīdzība. Šajā izpildījumā portāla vieta rekonstruēta starp zināmajiem Khadgar un Baros nometnes punktiem, pārbaudot grunts augstumu. Izmantots 4,5 sekunžu gaidīšanas laiks, un Baros soļo līdz darba datos esošajai `79243/351649` vietai. Paša vēsturiskā aktieru ceļa, taiminga un pārējo `160405` pavadoņu izvietojumu ieraksts paliek neatrasts. [WoD izspēle](https://www.youtube.com/watch?v=T6ZjEA6haeQ)
+
+Slēptā mērķa `273766/79433` karogi paliek autentiski. Kvesta pabeigšana un atlīdzība pārbauda šo ieskaiti, jo vispārīgā kvesta pabeigšanas cilpa izlaiž mērķus ar `HIDE_ITEM_GAINS`. Ja vecajā saglabātajā progresā ir tikai karoga ieskaite un stāvoklis `COMPLETE`, īstā karoga atkārtota lietošana atver aktīvo kvestu un palaiž ainu. Portāla aktieri izmanto pieņemšanas mēģinājuma tvērumu. Portāla dzīves laiks tiek uzlikts izsaucot, jo atlikta `DespawnOrUnsummon` izsaukšana aktieri tūlīt atzīmē kā aizejošu. Baros dod `178588 → 79433` pēc īstas ierašanās.
+
+Zondē izmantotas abas klienta karoga paketes. Karogs deva 84778, bet 79433 palika 0 un atlīdzības pārbaude bija liegta. Atkārtots klikšķis saglabāja to pašu Khadgar aktieri. Pēc portāla un Baros izsaukuma 79433 joprojām bija 0. Baros aizgāja līdz nometnei, ieskaite kļuva 1, un parastā izvēles pakete saņēma atlīdzību pie oriģinālā Baros. Pārbaude atkārtota ar publicētajām darba datu rindām. Kanoniskie spēles serveri palaidās un korekti izslēdzās ar kodu 0. Jaunu avāriju, `DBErrors.log` ierakstu vai servera brīdinājumu nebija. `worldserver.exe` SHA‑256 `968C0BB14A6623CF96E9BEF2122086136DA96EC63E7A1BD43C2B0668FA4DD569`.
+
+Klientā vēl jāapstiprina portāla izskats, runa, aktieru kustība, vizuālais taimings un atkārtota ieiešana ainā pēc pārtraukuma.

@@ -106,6 +106,7 @@
 #include "DraenorDungeonDailies.h"
 #include "DraenorWarPlanning.h"
 #include "DenOfWolves.h"
+#include "LunarfallPortal.h"
 #include "GlobalFunctional.h"
 #include "GossipData.h"
 #include "GossipDef.h"
@@ -19612,6 +19613,9 @@ bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const&
 
 bool Player::CanCompleteQuest(uint32 quest_id)
 {
+    if (quest_id == LunarfallPortal::QuestId && !GetQuestObjectiveData(quest_id, LunarfallPortal::PortalCredit))
+        return false;
+
     if (quest_id == TanithriaTailoring::QuestId && !HasItemCount(TanithriaTailoring::Robe))
         return false;
 
@@ -19699,6 +19703,11 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == LunarfallPortal::QuestId &&
+        (!GetQuestObjectiveData(LunarfallPortal::QuestId, LunarfallPortal::BannerCredit) ||
+         !GetQuestObjectiveData(LunarfallPortal::QuestId, LunarfallPortal::PortalCredit)))
+        return false;
+
     if (auto const* dungeon = DraenorDungeonDailies::ForQuest(quest->GetQuestId()))
     {
         auto const* progress = getQuestStatus(quest->GetQuestId());
