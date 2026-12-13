@@ -29,6 +29,8 @@ Pārbaudēs izmantota klienta būve 26972, repo vēsturiskie pasaules arhīvi un
 
 ## Diagnostika un darba serveris
 
+[2026. gada 13. decembra atkārtotajā pārbaudē](draenor-open9-followup-2026-12-13.md) apstiprināta darba MySQL palaišana, četru migrāciju ielāde un sešu labojumu darbība ar darba pasaules datiem.
+
 Seši sākotnējā saraksta kvesti pārbaudīti līdz atlīdzībai ar parastajiem servera mijiedarbības apstrādātājiem. Deviņi saraksta kvesti paliek atvērti. Noslēdzošajās labojumu zondēs netika konstatētas jaunas avārijas, papildināti `DBErrors` ieraksti vai servera brīdinājumi. Atsevišķi saglabātas negatīvās kontroles un starprezultāti, tai skaitā Dungar zondes privātās pieteikšanās shēmas rakstīšanas atteikums un Durotan zondes neatbilstošā citu Frostfire skriptu reģistrācija. Pēc zondes labojumiem faktiskie scenāriju soļi pārbaudīti atkārtoti. Savas testa datubāzes process korekti izslēdzās ar kodu 0, un testa atlīdzību, priekšmetu un pieteikšanās ieraksti iztīrīti no nodalītās shēmas.
 
 Kanoniskajā `build-extractors/bin/Release` uzlikta `worldserver.exe` būve ar SHA‑256 `8B9629EF3FBE97A7A5F354439407307AB59990611337455736BA1733C07990D8`. Kopijas kontrolsumma pārbaudīta pēc uzlikšanas un pēc tīrīšanas. Darba `wampmysqld64` joprojām bija apturēts, un Windows atteica pakalpojuma palaišanu ar pašreizējā procesa tiesībām. `worldserver` un `bnetserver` gatavība ar darba datubāzi un aktuālo migrāciju nolasījums tādēļ paliek atvērti. Arī faktiskā klienta izspēle paliek atsevišķa pārbaude.
