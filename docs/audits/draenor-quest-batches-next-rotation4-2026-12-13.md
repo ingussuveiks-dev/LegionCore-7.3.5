@@ -1,0 +1,167 @@
+# Draenor 90.–100. līmeņa kvesti — ceturtā 10×10 pārbaudes kārta
+
+Pārskatīti 100 kvesti desmit grupās. Līdz atlīdzībai serverī apstiprināti **25 kvesti pa 32 frakciju maršrutiem**. **75** kvestiem paliek atvērta vismaz viena darbība vai frakcijas ceļš. [Iepriekšējā 10×10 kārta](draenor-quest-batches-next-rotation3-2026-12-12.md)
+
+Atlasē ir 7 kvesti ārpus iepriekšējo partiju tabulām un agrāk statiski apskatīti maršruti bez atrastas pilnas atlīdzības pārbaudes. Izmantota darba MySQL datubāze un Legion klienta būves 26972 dati. Ar TDB 735.00 un 12.1 arhīviem sakrita 186 un 186 sākuma un nodošanas saites. Iepriekšējo kvestu stāvoklis zondē sagatavots pēc darba priekšnoteikumiem. Klienta attēlojums un faktiskā pārvietošanās paliek atsevišķa pārbaude.
+
+## 1. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+|---|---|---|---|---|
+| 33944 | And the Elekk Too?! | obj. 226987 → 76826 | priekšmets 108747 × 1 | **Atvērts.** Jāpārbauda sākuma objekta 226987 mijiedarbība. |
+| 34090 | Thaelin's Quick Fix | 75874 → 75874 | NPC 75894 × 1, NPC 75895 × 1, NPC 75892 × 1 | **Atvērts.** Thaelin 75874 abos galos. Trijiem 75894/75895/75892 avotiem vajadzīgas atsevišķas lādiņa darbības, tāpat kā Gazlowe atzarā ar 152958. |
+| 34154 | Destination: Unknown | 77582 → 79434 | NPC 77579 × 1, NPC 79171 × 1, NPC 79173 × 1 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. 26972 ieskaites burvestības 159326 → 79171, 159720 → 79173, 176096 → 77579. |
+| 34564 | Destination: Unknown | 77582 → 79434 | NPC 79171 × 1, NPC 77579 × 1, NPC 79173 × 1 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. 26972 ieskaites burvestības 159326 → 79171, 159720 → 79173, 176096 → 77579. |
+| 34634 | Creating the Ink | 79393 → 79393, 80193 | priekšmets 111322 × 30 | **Līdz atlīdzībai.** Horde. Savākti 30 priekšmeti 111322 no darba laupījuma un nodoti Magister Krelas pēc 34814. [Horde Talador ceļvedis](https://www.wow-pro.com/horde-talador-guide-source/) |
+| 34706 | Come Together | 77580 → 79612 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Horde. Horde sākums pie Liadrin 77580 un atlīdzība pie Durotan 79612. [Horde Talador ceļvedis](https://www.wow-pro.com/horde-talador-guide-source/) |
+| 34874 | Next Steps | 79393 → 80965 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Horde. Pēc 34634, 34635 un 34636 pārbaudīta Krelas pieņemšana un 80965 atlīdzība. Pārvietošanās līdz nodevējam pārbaudē veikta servera pusē. [Horde Talador ceļvedis](https://www.wow-pro.com/horde-talador-guide-source/) |
+| 34879 | Dropping In | 80396 → 80390 | NPC 80399 × 3, NPC 80413 × 1, NPC 80418 × 1 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. 26972 ieskaites burvestības 162384 → 80413, 162394 → 80418, 162792 → 80418. Jāizpilda SmartAI ieskaites rindas 80396/0, 80396/1, 80396/2, 80607/0, 80607/1, 80607/2 un citas. |
+| 34913 | Dropping In | 80607 → 80608 | NPC 80399 × 3, NPC 80612 × 1, NPC 80418 × 1 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. 26972 ieskaites burvestības 162394 → 80418, 162791 → 80612, 162792 → 80418. Jāizpilda SmartAI ieskaites rindas 80396/0, 80396/1, 80396/2, 80607/0, 80607/1, 80607/2 un citas. |
+| 34947 | Shredder Manual | 75874 → obj. 225726 | Bez skaitāma mērķa | **Atvērts.** Jāpārbauda nodošanas objekta 225726 mijiedarbība. |
+
+## 2. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+|---|---|---|---|---|
+| 34948 | Shredder Manual | 75924 → obj. 225726 | Bez skaitāma mērķa | **Atvērts.** Jāpārbauda nodošanas objekta 225726 mijiedarbība. |
+| 35226 | Old Friends, New Enemies | 75806 → 75958 | NPC 81733 × 1, NPC 81704 × 1, NPC 81699 × 1 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. 26972 ieskaites burvestības 164522 → 81733, 164517 → 81699. Jāizpilda SmartAI ieskaites rindas 8173300/0, 8169801/0, 8169800/7. |
+| 35554 | News from Spires of Arak | 79618 → 81492 | Bez skaitāma mērķa | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda piedāvājums un nodošana. |
+| 36353 | For Old Times' Sake | 85080 → 85080 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 85080 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 85080 izsaukšana ar kvestu. |
+| 36518 | The True Path | 79978 → 79978 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 79978 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 79978 izsaukšana ar kvestu. |
+| 36519 | The True Path | 79979 → 79979 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 79979 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 79979 izsaukšana ar kvestu. |
+| 36522 | Solidarity in Death | 85777 → 85777 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 85777 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 85777 izsaukšana ar kvestu. |
+| 39570 | Secrets of the Shadow Council | 90974 → 90974 | priekšmets 128432 × 20 | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda mērķu 128432 avoti. |
+| 39571 | Disarming Sha'naar | 90974 → 90974 | priekšmets 128433 × 8 | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda mērķu 128433 avoti. |
+| 39573 | Harnessing Their Power | 90974 → 90974 | priekšmets 128434 × 1 | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda mērķu 128434 avoti. |
+
+## 3. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+|---|---|---|---|---|
+| 33078 | The Dark that Blinds Us | 74121 → 74121 | NPC 73473 × 1, NPC 75106 × 1, NPC 75108 × 1, NPC 75107 × 1 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. 26972 ieskaites burvestības 147737 → 73473, 147738 → 75106, 147742 → 75107, 147743 → 75108. |
+| 33111 | Bounty: Twisted Ancient | obj. 232397, obj. 232400 → 77209 | priekšmets 112334 × 1 | **Atvērts.** Jāpārbauda sākuma objekta 232397, 232400 mijiedarbība. |
+| 33788 | Cooking With Unstable Herbs | 76204 → 76204 | NPC 76256 × 1, NPC 76995 × 1, saruna 80862 × 1, NPC 76265 × 5 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. 26972 ieskaites burvestības 153951 → 76995. Jāizpilda SmartAI ieskaites rindas 7626505/3, 80862/0, 7626501/1, 7626502/1, 7626503/1, 7626504/1 un citas. |
+| 33813 | In Need of a Hero | 71502 → 71502 | NPC 80187 × 1, NPC 76345 × 1, NPC 80186 × 1 | **Atvērts.** Vajadzīga vēl viena īstā stāsta pāreja, lai parādītos sākuma aktieris. Jāizpilda SmartAI ieskaites rindas -352338/0, -352335/0, -352344/0. |
+| 33814 | Fast Expansion | 81152, 81153 → 77209, 88223 | Bez skaitāma mērķa | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda piedāvājums un nodošana. |
+| 33833 | Wanted: Kuu'rat's Tusks | obj. 237016 → 76447 | priekšmets 108481 × 1 | **Atvērts.** Jāpārbauda sākuma objekta 237016 mijiedarbība. |
+| 33834 | Wanted: Kliaa's Stinger | obj. 237021 → 81292 | priekšmets 108484 × 1 | **Atvērts.** Jāpārbauda sākuma objekta 237021 mijiedarbība. |
+| 33836 | Wanted: Maa'run's Hoof | obj. 232405 → 82227 | priekšmets 108490 × 1 | **Atvērts.** Jāpārbauda sākuma objekta 232405 mijiedarbība. |
+| 34575 | Step Three: Prophet! | — → 79206 | Bez skaitāma mērķa | **Atvērts.** Jāatrod sākuma avots. |
+| 34676 | The Critical Path | obj. 232397, obj. 232400 → 79133 | NPC 81488 × 1 | **Atvērts.** Jāpārbauda sākuma objekta 232397, 232400 mijiedarbība. 26972 ieskaites burvestības 164244 → 81488. |
+
+## 4. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+|---|---|---|---|---|
+| 34997 | Slumberbloom | 80707 → — | NPC 80720 × 8 | **Atvērts.** Jāatrod nodošanas avots. Jāizpilda SmartAI ieskaites rindas 80642/0. |
+| 35006 | Poison Paralysis | 76204 → 76204 | NPC 80894 × 1, NPC 80903 × 1, NPC 80906 × 1 | **Atvērts.** Darba izvietojumi nedeva pilnu ieskaiti. Jāizpilda SmartAI ieskaites rindas 80894/0, 80903/0, 80906/0. |
+| 35032 | Into Anguish | 77282 → 77282 | NPC 80741 × 1, NPC 80742 × 1, NPC 80743 × 1, NPC 80873 × 1 | **Atvērts.** Darba izvietojumi nedeva pilnu ieskaiti. 26972 ieskaites burvestības 163144 → 80741, 163163 → 80742, 163346 → 80743, 163516 → 80873. |
+| 35459 | The Southern Wilds | obj. 232397, obj. 232400 → 76200 | Bez skaitāma mērķa | **Atvērts.** Jāpārbauda sākuma objekta 232397, 232400 mijiedarbība. |
+| 32791 | Let the Hunt Begin! | 70909 → 70878, 74000 | NPC 71846 × 1, NPC 71765 × 1, NPC 70909 × 1, NPC 70878 × 1 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. Jāizpilda SmartAI ieskaites rindas 7087802/1, 7087802/5, 7087801/6, 7087800/0. |
+| 32796 | To the Garrison | 70941 → 74163 | Bez skaitāma mērķa | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda piedāvājums un nodošana pēc 32795. |
+| 32994 | Enfilade | 73097 → 73097 | objekts 222870 × 5 | **Atvērts.** Jāsasaista sākuma aktiera 73097 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 73097 izsaukšana ar kvestu. |
+| 33010 | The Iron Wolf | 74163 → 76720 | NPC 74225 × 1 | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda mērķu 74225 avoti pēc 37291. |
+| 33493 | Return to the Pack | 72940 → 74163 | Bez skaitāma mērķa | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda piedāvājums un nodošana pēc 33828. |
+| 33657 | Moving In | 75188 → 70860 | NPC 75560 × 1 | **Atvērts.** Jāsasaista sākuma aktiera 75188 izsaukšana ar kvestu. Jāizpilda SmartAI ieskaites rindas 75362/3. |
+
+## 5. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+|---|---|---|---|---|
+| 33868 | The Home of the Frostwolves | — → 76411 | Bez skaitāma mērķa | **Atvērts.** Jāatrod sākuma avots. |
+| 33918 | Wanted: Grondo's Bounty | obj. 232416, obj. 233291, obj. 237022 → 78487 | NPC 76848 × 1 | **Atvērts.** Jāpārbauda sākuma objekta 232416, 233291, 237022 mijiedarbība. |
+| 33919 | Wanted: Gutsmash the Destroyer | obj. 226961 → 76746 | NPC 76846 × 1 | **Atvērts.** Jāpārbauda sākuma objekta 226961 mijiedarbība. |
+| 34067 | A Collection of Coils | — → 77210 | priekšmets 109055 × 5 | **Atvērts.** Jāpārbauda sākšana ar priekšmetu 109121. |
+| 34073 | Burn Them Down | 77210 → 77210 | NPC 77539 × 1, NPC 77702 × 1, NPC 77703 × 1 | **Atvērts.** Darba izvietojumi nedeva pilnu ieskaiti. 26972 ieskaites burvestības 156372 → 77539, 156711 → 77702, 156712 → 77703. |
+| 34293 | Eliminate the Shadow Council | 73480 → 72836 | NPC 73899 × 12 | **Atvērts.** Jāsasaista sākuma aktiera 73480 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 72836 izsaukšana ar kvestu. |
+| 34380 | Rally the Frostwolves | 70860 → 76557 | saruna 78971 × 1 | **Atvērts.** Jāsasaista nodošanas aktiera 76557 izsaukšana ar kvestu. Jāizpilda SmartAI ieskaites rindas 78971/1. |
+| 34733 | Services of Dagg | 79492 → 79492, 79607 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 79492 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 79492, 79607 izsaukšana ar kvestu. |
+| 34960 | The Land Provides | obj. 231100 → 78466 | Bez skaitāma mērķa | **Atvērts.** Jāpārbauda sākuma objekta 231100 mijiedarbība. |
+| 35883 | The Fists of Vaandaam | — → 79337 | Bez skaitāma mērķa | **Atvērts.** Jāatrod sākuma avots. |
+
+## 6. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+|---|---|---|---|---|
+| 33660 | The Sacking of the Saberon | obj. 234474 → 82222, 82225 | priekšmets 115442 × 8 | **Atvērts.** Jāpārbauda sākuma objekta 234474 mijiedarbība. |
+| 34699 | Getting Gladiators | 79322 → 77014 | objekts 233308 × 1, objekts 233317 × 1, objekts 233284 × 1 | **Līdz atlīdzībai.** Alliance, Horde. Oriģinālie trīs slēdzeņu 43 objekti ar 6478 dod mērķus. Pārbaudīti gan Akaani Alliance, gan Horde priekšnoteikumi un atlīdzība pie Bruto. Atbrīvoto aktieru ainas paliek klienta pārbaude. [Kvesta norise](https://www.wowhead.com/quest%3D34699/getting-gladiators) |
+| 34867 | The Secrets of Gorgrond | 76484 → 74594 | Bez skaitāma mērķa | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda piedāvājums un nodošana pēc 34124. |
+| 35021 | Mysterious Pod | — → 80757 | Bez skaitāma mērķa | **Atvērts.** Jāpārbauda sākšana ar priekšmetu 112378. |
+| 35036 | Is This One of Yours? | 83569 → 84743 | NPC 83569 × 1 | **Atvērts.** Jāsasaista sākuma aktiera 83569 izsaukšana ar kvestu. 26972 ieskaites burvestības 167575 → 83569. |
+| 35041 | Xuk It! | 84743 → 80856 | NPC 81646 × 1, NPC 81647 × 1, NPC 81648 × 1, priekšmets 114963 × 1, NPC 88151 × 1, NPC 86022 × 1 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. 26972 ieskaites burvestības 171988 → 86022, 164361 → 88151. Jāizpilda SmartAI ieskaites rindas 8149300/0, 8160700/0, 8160800/0, 11496300/1. |
+| 35218 | Iron Horde Orders | 80856 → obj. 233391 | Bez skaitāma mērķa | **Atvērts.** Jāpārbauda nodošanas objekta 233391 mijiedarbība. |
+| 35536 | Secrets of the Botani | 82274 → 82228 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 82274 izsaukšana ar kvestu. |
+| 35557 | The Secrets of Gorgrond | obj. 232416, obj. 233291, obj. 237022 → 74594 | Bez skaitāma mērķa | **Atvērts.** Jāpārbauda sākuma objekta 232416, 233291, 237022 mijiedarbība. |
+| 35642 | Mysterious Pod | 113260 → 82476 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Alliance. Priekšmets `113260` no `80714/300912` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+
+## 7. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+|---|---|---|---|---|
+| 35807 | Trophy of Glory: Erosian | 113444 → 74594 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Horde. Priekšmets `113444` no `81540/304513` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35808 | Trophy of Glory: Erosian | 113445 → 75127 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Alliance. Priekšmets `113445` no `81540/304513` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35809 | Trophy of Glory: Dessicus | 113446 → 75127 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Alliance. Priekšmets `113446` no `81529/301507` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35810 | Trophy of Glory: Dessicus | 113447 → 74594 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Horde. Priekšmets `113447` no `81529/301507` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35811 | Trophy of Glory: Crater Lord Igneous | 113448 → 74594 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Horde. Priekšmets `113448` no `81528/301593` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35812 | Trophy of Glory: Crater Lord Igneous | 113449 → 75127 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Alliance. Priekšmets `113449` no `81528/301593` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35814 | Trophy of Glory: Fungal Praetorian | 113454 → 74594 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Horde. Priekšmets `113454` no `80785/300853` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35815 | Trophy of Glory: Charl Doomwing | 113456 → 74594 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Horde. Priekšmets `113456` no `81548/300823` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35817 | Trophy of Glory: Roardan the Sky Terror | 113458 → 75127 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Alliance. Priekšmets `113458` no `77093/300852` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35818 | Trophy of Glory: Roardan the Sky Terror | 113459 → 74594 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Horde. Priekšmets `113459` no `77093/300852` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+
+## 8. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+|---|---|---|---|---|
+| 35819 | Trophy of Glory: Khargax the Devourer | 113460 → 74594 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Horde. Priekšmets `113460` no `81537/302885` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35820 | Trophy of Glory: Khargax the Devourer | 113461 → 75127 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Alliance. Priekšmets `113461` no `81537/302885` ar darba krišanas iespēju, pēc tam oriģinālais nodevējs. |
+| 35828 | I Drew Aggro...culture | 80874 → 75136 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 80874 izsaukšana ar kvestu. |
+| 36037 | A Centurion Without a Cause | — → 83820 | Bez skaitāma mērķa | **Atvērts.** Jāatrod sākuma avots. |
+| 36209 | What's Under There? | 82610 → 82610 | NPC 81646 × 1, NPC 86022 × 1, NPC 81648 × 1, priekšmets 114963 × 1, NPC 88151 × 1, NPC 81647 × 1 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. 26972 ieskaites burvestības 171988 → 86022, 164361 → 88151. Jāizpilda SmartAI ieskaites rindas 8149300/0, 8160800/0, 11496300/1, 8160700/0. |
+| 36495 | News from Talador | 75127 → 81492 | Bez skaitāma mērķa | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda piedāvājums un nodošana pēc 36576. |
+| 36832 | Get the Xuk Outta Here! | 85980 → 85980 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 85980 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 85980 izsaukšana ar kvestu. |
+| 36833 | May I Be of Service? | 85278 → 85278 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 85278 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 85278 izsaukšana ar kvestu. |
+| 35001 | Gaze of the Raven God | 80758 → obj. 231183 | NPC 86435 × 4 | **Atvērts.** Jāpārbauda nodošanas objekta 231183 mijiedarbība. Jāizpilda SmartAI ieskaites rindas 86435/0. |
+| 35003 | Ritual Severance | 80648, 86355 → 86355 | NPC 80817 × 1, NPC 81033 × 1, NPC 81034 × 1 | **Atvērts.** Darba izvietojumi nedeva pilnu ieskaiti. 26972 ieskaites burvestības 163551 → 80817, 163648 → 81033, 163649 → 81034. |
+
+## 9. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+|---|---|---|---|---|
+| 35257 | Power Unearthed | 85598 → 80157 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Alliance, Horde. Pēc 34882, 34883 un iepriekšējās fāzes prasības pārbaudīta pieņemšana pie Raastok 85598 un nodošana pie 80157. Eliksīra ceļš pārbaudīts citā auditā, šeit izmantota sagatavota priekšvēsture. [Kvesta norise](https://www.wowhead.com/quest%3D35257/power-unearthed) |
+| 36316 | Victory is Within Reach | 81770 → 81770 | NPC 75964 × 1, NPC 76141 × 1, NPC 76143 × 1, NPC 76266 × 1 | **Atvērts.** Mērķim jāatrod īstā mijiedarbība, ainas ieskaite vai izsauktais aktieris. |
+| 36601 | News from Nagrand | 80153 → 81492 | Bez skaitāma mērķa | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda piedāvājums un nodošana. |
+| 36606 | News from Nagrand | 81929 → 81492 | Bez skaitāma mērķa | **Atvērts.** Trūkst sākuma vai nodošanas aktiera pārbaudāma izvietojuma šim maršrutam. Jāpārbauda piedāvājums un nodošana. |
+| 36951 | Arakkoa Exodus | obj. 232400, obj. 232416, obj. 233291, obj. 237022 → 79539 | Bez skaitāma mērķa | **Atvērts.** Jāpārbauda sākuma objekta 232400, 232416, 233291, 237022 mijiedarbība. |
+| 37177 | Call of the Talon King | — → 84122 | Bez skaitāma mērķa | **Atvērts.** Jāatrod sākuma avots. |
+| 37276 | Standing United | 88179 → 88173, 88179 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 88179 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 88173, 88179 izsaukšana ar kvestu. |
+| 37281 | Standing United | 88195 → 88193, 88195 | Bez skaitāma mērķa | **Atvērts.** Jāsasaista sākuma aktiera 88195 izsaukšana ar kvestu. Jāsasaista nodošanas aktiera 88193, 88195 izsaukšana ar kvestu. |
+| 38428 | A Fel Puppy Of My Own | — → 90426 | Bez skaitāma mērķa | **Atvērts.** Jāatrod sākuma avots. Jāsasaista nodošanas aktiera 90426 izsaukšana ar kvestu. |
+| 38577 | The Battle for the West | 90481 → 90553 | saruna 90550 × 1, saruna 90553 × 1 | **Atvērts.** Tests apstājās pie pirmās sarunas ieskaites. Jāpārbauda 90550 sarunas izsaukums pirms 90553 un pareizais Horde nodevēja stāvoklis. |
+
+## 10. grupa
+
+| ID | Kvests | Sākums → nodošana | Mērķi | Rezultāts |
+|---|---|---|---|---|
+| 39432 | Unknowable Power | 95424 → 95424 | priekšmets 128346 × 1 | **Līdz atlīdzībai.** Alliance, Horde. Oriģinālais 128346 laupījums un atlīdzība pie 95424. |
+| 39433 | Unseen Influence | 95424 → 95424 | priekšmets 128346 × 10 | **Līdz atlīdzībai.** Alliance, Horde. Desmit 128346 no oriģinālā laupījuma un atlīdzība pie 95424. |
+| 33928 | A Wrong of Earth and Fire | — → 80593 | Bez skaitāma mērķa | **Atvērts.** Jāpārbauda sākšana ar priekšmetu 113080. |
+| 34674 | Taking the Fight to Nagrand | obj. 232400 → 79263 | NPC 81525 × 1 | **Atvērts.** Jāpārbauda sākuma objekta 232400 mijiedarbība. 26972 ieskaites burvestības 164269 → 81525. |
+| 34718 | The Others | 79743 → 79743 | NPC 79761 × 1, NPC 79758 × 1, NPC 79762 × 1 | **Atvērts.** Darba izvietojumi nedeva pilnu ieskaiti. 26972 ieskaites burvestības 166671 → 79761. Jāizpilda SmartAI ieskaites rindas 79761/0, 7976600/1, 7976200/1. |
+| 34900 | New Babies | 81955 → 81955 | NPC 80361 × 5 | **Līdz atlīdzībai.** Alliance, Horde. Piecas ieskaites iegūtas, ar klikšķi uz 78459 palaižot 165073, un atlīdzība pie Digrem. Daļai pārbaudīto klikšķu ieskaite nepieauga. Atlases nosacījumi, sekošana un atkārtota tā paša dzīvnieka lietošana vēl jāpārbauda. [Nagrand ceļvedis](https://www.wow-pro.com/alliance-nagrand-source-code/) |
+| 35085 | Through the Nether | obj. 233263 → obj. 233263 | objekts 232147 × 1 | **Līdz atlīdzībai.** Alliance, Horde. Pēc 35083 un 35084 pārbaudīts Shamanstone piedāvājums, 232147 lietošana ar slēdzenes burvestību un 162427 pāreja maskā 2. Saņemta atlīdzība pie Shamanstone un atvērās 35086. [Nagrand maršruts](https://www.wow-pro.com/alliance-nagrand-source-code/) |
+| 35086 | The Void March | obj. 233263 → obj. 233263 | NPC 81216 × 10, NPC 81230 × 15 | **Līdz atlīdzībai.** Alliance, Horde. Pēc Shamanstone 233263 piedāvājuma 35085 un klikšķa uz Nether Beacon 232147 pārbaudīta aura 162427 un maska 2. Pēc 35085 atlīdzības apstiprināti 10 Void Terror un 15 Void Tendril ar spēlētāja, mājdzīvnieka un aizbildņa ieskaiti. Otrs Nether Beacon 233389 pēc atlīdzības atjauno masku 1. [Nagrand maršruts](https://www.wow-pro.com/alliance-nagrand-source-code/) |
+| 35356 | Someone's Missing Arrow | 113107 → 82094 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Alliance. 113107 no Breezestrider, pēc tam Rangari Laara 82094. Frakcijai piesaistīts gan laupījums, gan piedāvājums. [Alliance maršruts](https://www.wowhead.com/ptr-2/achievement%3D8927/nagrandeur) |
+| 35377 | Someone's Missing Axe | 113109 → 82080 | Bez skaitāma mērķa | **Līdz atlīdzībai.** Horde. 113109 no Breezestrider, pēc tam Stalker Ogka 82080. Frakcijai piesaistīts gan laupījums, gan piedāvājums. [Horde maršruts](https://warcraft.wiki.gg/wiki/Someone%27s_Missing_Axe) |
+
+## Labojums un diagnostika
+
+Nagrand sākuma priekšmetu frakciju labojums `ffca55d26` publicēts atsevišķi. Abas paredzētās frakcijas zondē sasniedza atlīdzību, un otra frakcija nevarēja saņemt attiecīgo priekšmetu vai sākt kvestu. Pārbaudes tabulā krišanas iespēja bija garantēta. Darba MySQL visas sešas sākotnējās krišanas iespējas un atlīdzības tika pārlasītas pēc migrācijas. [Atsevišķais audits](nagrand-talbuk-starters-2026-12-13.md)
+
+Gorgrond 12 *Trophy of Glory* kvestiem un 35642 pārbaudē izmantotas darba krišanas iespējas. *Getting Gladiators* apstiprināti trīs atsevišķi slēdzeņu `43` klikšķi un atlīdzība Bruto alā abām frakcijām. *New Babies* pārbaudē daļa klikšķu palika bez ieskaites. Abas frakcijas sasniedza atlīdzību, lietojot vairākus atšķirīgus dzīvos 78459.
+
+Pirmā zonde nolasīja SmartAI 76265 bez tā esošā ceļa. Pēc ceļa iekļaušanas zondes atlasē kļūda vairs neatkārtojās. Sākotnējā Nether zondē objektu saites ielādējās pirms kvestiem un testā trūka maskas 2 radījumu. Pēc šo zondes ielādes soļu sakārtošanas `35085 → 35086` pārbaude sasniedza abas atlīdzības un iziešanu bez jaunām kļūdām.
+
+Kanoniskie `worldserver` un `bnetserver` ar darba migrāciju sasniedza gatavību un noslēdzās ar kodu 0. Darba MySQL palika ieslēgts. Izolētais MariaDB pēc sintētisko testa ierakstu tīrīšanas beidza darbu ar kodu 0. Gala pārbaudēs nebija jaunu vai mainītu avāriju, servera brīdinājumu vai `DBErrors.log` ierakstu. Kanoniskajā `Crashes` mapē bija 0 failu.
+
+`build-extractors/bin/Release/fixed/2026-12-13-draenor-next10x10-rotation4/manifest.json` reģistrē 199 diagnostikas failus ar pārbaudītām kontrolsummām. `cleanup.json` uzskaita 6 noņemtus pagaidu būves failus, kopā 205 244 786 baitus. Pārbaudes avoti un atvērto gadījumu izvade palika `.codex/draenor-next10x10-rotation4-2026-12-13/`. Pēc tīrīšanas kanonisko izpildfailu un konfigurācijas kontrolsummas sakrita ar pārbaudītajām.

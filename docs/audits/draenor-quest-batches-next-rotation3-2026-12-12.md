@@ -1,5 +1,7 @@
 # Draenor 90.–100. līmeņa kvesti — trešā 10×10 pārbaudes kārta
 
+[Ceturtā 10×10 kārta](draenor-quest-batches-next-rotation4-2026-12-13.md)
+
 Pārskatīti 100 citi kvesti desmit grupās. Līdz atlīdzībai apstiprināti **8 kvesti pa 11 frakciju maršrutiem**. Pārējiem **92** tabulā norādīts atvērtais solis. [Iepriekšējā 10×10 kārta](draenor-quest-batches-next-rotation2-2026-12-11.md)
 
 Atlasei izmantoti darba dati un iepriekšējie auditi. Ar TDB 735.00 un 12.1 arhīviem sakrita attiecīgi 207 un 207 sākuma un nodošanas saites. Pieņemšana un atlīdzība pārbaudītas izolēti ar parastajiem servera pakešu apstrādātājiem. Klientā vēl jāpārbauda ainas, attēlojums un faktiskā pārvietošanās.
