@@ -9974,7 +9974,10 @@ void Spell::EffectHealBattlePetPct(SpellEffIndex /*effIndex*/)
 //! Based on SPELL_EFFECT_ACTIVATE_SCENE3 spell 117790
 void Spell::SendScene(SpellEffIndex effIndex)
 {
-    if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET || !m_caster->IsPlayer())
+    // Both Thunderlord cage scenes select a destination and have no unit hit for this effect.
+    bool const daggRescue = m_caster->GetMapId() == 1116 && (m_spellInfo->Id == 160520 || m_spellInfo->Id == 160588);
+    SpellEffectHandleMode const sceneMode = daggRescue ? SPELL_EFFECT_HANDLE_HIT : SPELL_EFFECT_HANDLE_HIT_TARGET;
+    if (effectHandleMode != sceneMode || !m_caster->IsPlayer() || (daggRescue && !m_targets.HasDst()))
         return;
 
     Position pos;
