@@ -5,9 +5,12 @@
 #include "ScriptedEscortAI.h"
 #include "CreatureTextMgr.h"
 #include "ConditionMgr.h"
+#include "DenOfWolves.h"
 #include "GameObjectAI.h"
 #include "Group.h"
 #include "Item.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "SpellMgr.h"
 #include "Timer.h"
 #include <mutex>
@@ -1866,6 +1869,277 @@ struct go_frostwall_bloody_blade : GameObjectAI
     bool GossipUse(Player* player) override { return !CanBeVisibleFor(player); }
     bool GossipHello(Player* player, bool) override { return GossipUse(player); }
 };
+
+namespace DenFlight
+{
+using namespace DenOfWolves;
+
+TaxiPathNodeList const* Route()
+{
+    if (FlightPath >= sTaxiPathNodesByPath.size())
+        return nullptr;
+
+    auto const& nodes = sTaxiPathNodesByPath[FlightPath];
+    if (nodes.size() != 14 || std::any_of(nodes.begin(), nodes.end(), [](TaxiPathNodeEntry const* node)
+        { return !node || node->ContinentID != WorldMap; }))
+        return nullptr;
+    return &nodes;
+}
+
+bool IsDepartureRylak(Creature const& rylak)
+{
+    switch (rylak.GetMapId())
+    {
+        case 1152: return rylak.GetDBTableGUIDLow() == 344877;
+        case 1153: return rylak.GetDBTableGUIDLow() == 261196;
+        case 1330: return rylak.GetDBTableGUIDLow() == 347891;
+        default: return false;
+    }
+}
+
+struct npc_den_of_wolves_departure : ScriptedAI
+{
+    explicit npc_den_of_wolves_departure(Creature* rylak) : ScriptedAI(rylak) { }
+
+    void OnSpellClick(Unit* clicker) override
+    {
+        auto* player = clicker ? clicker->ToPlayer() : nullptr;
+        if (!IsFrostwallOwner(player) || !IsDepartureRylak(*me) || !NeedsRide(*player) || !player->CanContact() ||
+            player->HasPendingTeleport() || player->GetVehicle() || player->IsFlying() || player->isInCombat() ||
+            !player->InSamePhase(me) || !player->IsWithinDistInMap(me, INTERACTION_DISTANCE) || !player->IsWithinLOSInMap(me))
+            return;
+
+        auto const* route = Route();
+        if (!route || !BeginDeparture(*player))
+            return;
+
+        auto const* start = route->front();
+        if (!player->TeleportTo(WorldMap, start->Loc.X, start->Loc.Y, start->Loc.Z, me->GetOrientation(), TELE_TO_SEAMLESS))
+            EndDeparture(*player);
+    }
+};
+
+class spell_den_of_wolves_ride : public SpellScript
+{
+    PrepareSpellScript(spell_den_of_wolves_ride);
+
+    SpellCastResult CheckDeparture()
+    {
+        auto const* player = GetCaster()->ToPlayer();
+        return player && player->GetMapId() == WorldMap && NeedsRide(*player) && HasDeparture(*player)
+            ? SPELL_CAST_OK : SPELL_FAILED_DONT_REPORT;
+    }
+
+    void Defer(SpellEffIndex index) { PreventHitDefaultEffect(index); }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_den_of_wolves_ride::CheckDeparture);
+        OnEffectHitTarget += SpellEffectFn(spell_den_of_wolves_ride::Defer, EFFECT_1, SPELL_EFFECT_KILL_CREDIT);
+        OnEffectHitTarget += SpellEffectFn(spell_den_of_wolves_ride::Defer, EFFECT_2, SPELL_EFFECT_TRIGGER_SPELL);
+        OnEffectHitTarget += SpellEffectFn(spell_den_of_wolves_ride::Defer, EFFECT_3, SPELL_EFFECT_DISCOVER_TAXI);
+    }
+};
+
+struct npc_den_of_wolves_flight : ScriptedAI
+{
+    explicit npc_den_of_wolves_flight(Creature* rylak) : ScriptedAI(rylak) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        if (!me->HasQuestObjectScope() || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonSpell)
+            return;
+
+        auto* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || !NeedsRide(*owner) || !HasDeparture(*owner) || !me->GetVehicleKit() ||
+            !me->IsWithinDistInMap(owner, INTERACTION_DISTANCE))
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+
+        _owner = owner->GetGUID();
+        _start = owner->GetPosition();
+        me->SetReactState(REACT_PASSIVE);
+        me->setActive(true);
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+        owner->EnterVehicle(me, 0, true);
+    }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        if (_owner.IsEmpty())
+            return;
+
+        auto* owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!owner || !owner->CanContact() || !NeedsRide(*owner) || !HasDeparture(*owner) || me->IsQuestObjectExpired() ||
+            owner->HasPendingTeleport() || _remaining <= diff)
+        {
+            Abort(owner);
+            return;
+        }
+        _remaining -= diff;
+
+        if (!me->GetVehicleKit() || me->GetVehicleKit()->GetPassenger(0) != owner)
+        {
+            if (_spline)
+                Abort(owner);
+            return;
+        }
+
+        if (!_spline)
+        {
+            if (!me->NeedChangeAI && !Launch(*owner))
+                Abort(owner);
+            return;
+        }
+
+        if (me->movespline->GetId() != _spline)
+            Abort(owner);
+        else if (me->movespline->Finalized())
+        {
+            if (me->GetExactDist(_landing) > 3.0f)
+            {
+                Abort(owner);
+                return;
+            }
+            owner->ExitVehicle(&_landing);
+            owner->KilledMonsterCredit(ParkedRylak);
+            owner->GetSession()->SendDiscoverNewTaxiNode(WorGolFlightPoint);
+            EndDeparture(*owner);
+            owner->RemoveAurasDueToSpell(RideSpell);
+            _owner.Clear();
+            me->DespawnOrUnsummon(1);
+        }
+    }
+
+    void Abort(Player* owner)
+    {
+        _owner.Clear();
+        if (owner)
+        {
+            if (owner->GetVehicleBase() == me)
+                owner->ExitVehicle(&_start);
+            owner->RemoveAurasDueToSpell(FlightScene);
+            owner->RemoveAurasDueToSpell(RideSpell);
+            EndDeparture(*owner);
+        }
+        me->DespawnOrUnsummon(1);
+    }
+
+    Position const& DeparturePosition() const { return _start; }
+
+private:
+    bool Launch(Player& owner)
+    {
+        auto const* route = Route();
+        if (!route)
+            return false;
+
+        Movement::PointsArray points;
+        for (auto const* node : *route)
+            points.emplace_back(node->Loc.X, node->Loc.Y, node->Loc.Z);
+        auto const& last = points.back();
+        _landing.Relocate(last.x, last.y, last.z, me->GetOrientation());
+
+        owner.SetClientControl(me, false);
+        Movement::MoveSplineInit spline(*me);
+        spline.MovebyPath(points);
+        spline.SetSmooth();
+        spline.SetFly();
+        spline.SetUncompressed();
+        spline.SetVelocity(30.0f);
+        int32 const duration = spline.Launch();
+        if (duration <= 0)
+            return false;
+
+        _remaining = duration + 5000;
+        _spline = me->movespline->GetId();
+        owner.CastSpell(&owner, FlightScene, true);
+        return true;
+    }
+
+    ObjectGuid _owner;
+    Position _start;
+    Position _landing;
+    uint32 _remaining = 5000;
+    uint32 _spline = 0;
+};
+
+class player_den_of_wolves : public PlayerScript
+{
+public:
+    player_den_of_wolves() : PlayerScript("player_den_of_wolves") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        if (player->GetMapId() != WorldMap || !player->IsInWorld() || player->HasPendingTeleport() ||
+            !NeedsRide(*player) || !HasDeparture(*player))
+            return;
+
+        auto const* route = Route();
+        if (!route)
+            return;
+        auto const* start = route->front();
+        if (player->GetExactDist(start->Loc.X, start->Loc.Y, start->Loc.Z) > 6.0f || !StartRide(*player))
+            return;
+
+        player->CastSpell(player, RideSpell, true);
+        for (auto const& guid : *player->GetSummonList(FlyingRylak))
+            if (auto* ride = player->GetMap()->GetCreature(guid); ride && !ride->IsDespawn() && ride->HasQuestObjectScope())
+                return;
+
+        // The shipped summon uses a nearby-entry target at a spot with no such target.
+        // The worldport has proved the exact first path point, so publish the same
+        // native summon there using its original identity and properties.
+        auto const* nativeSummon = sSpellMgr->GetSpellInfo(SummonSpell);
+        auto const* effect = nativeSummon ? nativeSummon->GetEffect(EFFECT_0) : nullptr;
+        if (effect && effect->Effect == SPELL_EFFECT_SUMMON && effect->MiscValue == FlyingRylak &&
+            effect->MiscValueB == SummonProperties)
+            if (auto const* properties = sSummonPropertiesStore.LookupEntry(SummonProperties))
+                if (player->GetMap()->SummonCreature(FlyingRylak, player->GetPosition(), properties, 100000,
+                    player, player->GetGUID(), SummonSpell, 0, player->GetGUID()))
+                    return;
+
+        player->RemoveAurasDueToSpell(RideSpell);
+        EndDeparture(*player);
+    }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        if (auto* base = player->GetVehicleBase(); base && base->GetEntry() == FlyingRylak && base->HasQuestObjectScope())
+            if (auto* ai = CAST_AI(npc_den_of_wolves_flight, base->GetDisabledAI() ? base->GetDisabledAI() : base->GetAI()))
+            {
+                Position const start = ai->DeparturePosition();
+                ai->Abort(player);
+                player->Relocate(start);
+            }
+        EndDeparture(*player);
+    }
+};
+
+class scene_den_of_wolves : public SceneTriggerScript
+{
+public:
+    scene_den_of_wolves() : SceneTriggerScript("scene_den_of_wolves") { }
+
+    bool OnTrigger(Player* player, SpellScene const*, std::string type) override
+    {
+        auto const* route = Route();
+        if (type != "PlayGanarScene" || !route || player->GetMapId() != WorldMap || !player->IsAlive() ||
+            player->GetVehicle() || !player->IsActiveQuest(DenOfWolves::Quest) ||
+            !player->GetQuestObjectiveData(DenOfWolves::Quest, ParkedRylak))
+            return false;
+
+        auto const* end = route->back();
+        if (player->GetExactDist(end->Loc.X, end->Loc.Y, end->Loc.Z) <= 65.0f && player->HasAura(FlightScene) &&
+            !player->HasSceneStatus(438, SCENE_LAUNCH))
+            player->CastSpell(player, 154446, true);
+        return false;
+    }
+};
+}
 }
 
 void AddSC_frostwall_missing_grunt()
@@ -1875,12 +2149,23 @@ void AddSC_frostwall_missing_grunt()
     RegisterGameObjectAI(go_frostwall_bloody_blade);
 }
 
+void AddSC_den_of_wolves()
+{
+    using namespace DenFlight;
+    RegisterCreatureAI(npc_den_of_wolves_departure);
+    RegisterCreatureAI(npc_den_of_wolves_flight);
+    RegisterSpellScript(spell_den_of_wolves_ride);
+    new player_den_of_wolves();
+    new scene_den_of_wolves();
+}
+
 void AddSC_wod_frostfire_ridge()
 {
     AddSC_frostfire_agurak_harpoon();
     AddSC_frostfire_smeltcraft();
     AddSC_frostfire_farseers_rock();
     AddSC_frostwall_missing_grunt();
+    AddSC_den_of_wolves();
     new npc_frostfire_orolak();
     new condition_frostfire_clefthoof_corpse();
     new spell_frostfire_cut_clefthoof_hide();

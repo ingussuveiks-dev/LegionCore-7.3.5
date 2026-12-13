@@ -105,6 +105,7 @@
 #include "DraenorInnGuests.h"
 #include "DraenorDungeonDailies.h"
 #include "DraenorWarPlanning.h"
+#include "DenOfWolves.h"
 #include "GlobalFunctional.h"
 #include "GossipData.h"
 #include "GossipDef.h"
@@ -10566,7 +10567,8 @@ void Player::UpdateArea(uint32 newArea)
         //remove from garrison
         TeleportTo(1116, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation(), TELE_TO_SEAMLESS);
     }
-    else if (!GetMap()->IsGarrison() && Garrison::GetAreaIdForTeam(GetTeam(), area)) // Add to garrison.
+    else if (!GetMap()->IsGarrison() && Garrison::GetAreaIdForTeam(GetTeam(), area) &&
+        !(GetMapId() == DenOfWolves::WorldMap && DenOfWolves::HasDeparture(*this))) // Add to garrison.
     {
         if (Garrison* garr = GetGarrisonPtr())
         {

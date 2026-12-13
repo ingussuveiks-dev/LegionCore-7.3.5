@@ -61,6 +61,7 @@
 #include "BrokenPrecipice.h"
 #include "StonecragArchaeology.h"
 #include "FelsoulHuntRide.h"
+#include "DenOfWolves.h"
 #include "SurrenderOrElse.h"
 #include "SunsongRanchTutorial.h"
 #include "UmbralHallsYrel.h"
@@ -4458,6 +4459,21 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         }
     }
 
+    Player* denRider = nullptr;
+    if (spellId == DenOfWolves::SummonSpell && entry == DenOfWolves::FlyingRylak)
+    {
+        denRider = summoner ? summoner->ToPlayer() : nullptr;
+        if (!denRider || denRider->GetMap() != this || GetId() != DenOfWolves::WorldMap ||
+            !DenOfWolves::NeedsRide(*denRider) || !DenOfWolves::HasDeparture(*denRider) || denRider->GetVehicle() ||
+            !properties || properties->ID != DenOfWolves::SummonProperties)
+            return nullptr;
+
+        for (auto const& guid : *denRider->GetSummonList(entry))
+            if (auto* existing = GetCreature(guid); existing && existing->IsAlive() && !existing->IsDespawn())
+                return nullptr;
+        viewerGuid = denRider->GetGUID();
+    }
+
     Player* felsoulRider = nullptr;
     uint32 felsoulQuest = 0;
     if (spellId == FelsoulHuntRide::Summon && entry == FelsoulHuntRide::Bat)
@@ -5463,6 +5479,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         borosOwner->BindQuestObject(outOfDarkness, summon, false); // The Niskaran Executioner is a shared actor.
     if (felsoulRider)
         felsoulRider->BindQuestObject(felsoulQuest, summon);
+    if (denRider)
+        denRider->BindQuestObject(DenOfWolves::Quest, summon);
 
     if (GetId() == KrolmirStory::Map)
     {
