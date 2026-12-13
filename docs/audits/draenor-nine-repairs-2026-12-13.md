@@ -8,6 +8,8 @@ Pārbaudēm izmantoti klienta 26972 dati, darba MySQL pasaules un hotfix dati un
 
 ## Turpmāk pārbaudāmie maršruti
 
+[Septiņu maršrutu turpinājums](draenor-open-seven-2026-12-13.md)
+
 | ID | Atrastais un atlikušais šķērslis |
 |---|---|
 | 33059 · The Fate of Karabor | 450. scenārija 26972 secība ir sekošana Velen (`40063`), Krull 79560 nāve, Commander Vorka ierašanās (`40093`) un saruna ar Velen (`40075`). Kvestam `161135` dod 79802, un `161144` sasaista ainu 674 ar ieskaiti 79803. Darba kartē 1277 ir Velen `79522/355801`, Krull `79560/356085` un abi kristāla stāvokļi `230530` un `231084`. Abiem scenārijiem `LfgDungeonID=0`; nav 818 vai 819 ieejas ierakstu. WoD aprakstā pēc Krull nāves Vorka ierodas uz rylak un izsauc triecienu kristālam. Jāpiesaista tieši 450. scenārija ieeja, notikumu izsaukumi un atgriešanās. [Karabor secība](https://warcraft.wiki.gg/wiki/The_Fate_of_Karabor) [Vorka ierašanās](https://warcraft.wiki.gg/wiki/Commander_Vorka) |
