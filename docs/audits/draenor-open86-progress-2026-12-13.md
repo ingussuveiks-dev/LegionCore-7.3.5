@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **36 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **38 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
@@ -14,6 +14,8 @@
 | 33898 Slaying Slavers | Horde pēc 33657. Gol’kosh atjaunots WoD arhīva vietā. Pārbaudītas divpadsmit atsevišķas ogres un viena atlīdzība. Alliance piedāvājums noraidīts. [Frostfire pārbaude](frostfire-golkosh-slaying-slavers-2026-12-13.md) |
 | 34154 un 34564 Destination: Unknown | Alliance un Horde. Abu vārtu burvestības deva pa vienai ieskaitei un pieprasīja sākotnējās koordinātas. Gul’dan saruna izsauca vienu Mongrethod. Pēc kaujas pavadoņa un aizbildņa izšķirošajiem sitieniem pārbaudīta Tuulani atlīdzība. [Xandros pārbaude](talador-xandros-destination-unknown-2026-12-13.md) |
 | 34228, 34229, 34230, 34278 un 34292 | Horde. Atjaunoti trīs Throm’var stāsta aktieri. Pārbaudītas faktiskās nogalināšanas, 109700 laupījums un viena atlīdzība katrā kvestā. [Throm’var pārbaude](frostfire-thromvar-campaign-actors-2026-12-13.md) |
+| 34277 Stop the Flow | Horde. Septiņi īsti 147478 trāpījumi 73372 apļiem un viena Cordana atlīdzība. [Apļu pārbaude](frostfire-stop-the-flow-circles-2026-12-13.md) |
+| 34280 All is Revealed | Horde. Khadgar saruna publicēja 561. ainu. Tās pabeigšana deva vienu 73832 ieskaiti, un atkārtotā apskate izmantoja 611. ainu. Pārbaudīta viena atlīdzība. [Ainas pārbaude](frostfire-all-is-revealed-scene-2026-12-13.md) |
 | 34403 Arcane Essence un 34415 An’dure The Giant | Alliance. Atjaunota Elandra, pārbaudīts sākotnējais laupījums un viena atlīdzība par katru kvestu. Horde tajā pašā vietā saglabā savu Manduil piedāvājumu. [Raktuvju pārbaude](talador-archmage-elandra-mine-2026-12-13.md) |
 | 34761 Clear! | Alliance. Torben pieņemšana, seši oriģinālā 79636 laupījuma priekšmeti un 161285 pie nodošanas. Labojums `846fd12f6`. [Torben izvietojums](talador-clear-torben-2026-12-13.md) |
 | 34806 Prune the Podlings | Alliance. Pēc 33263 Ryan piedāvājums alā, 15 dažādu podlingu nāves un atlīdzība no kvesta žurnāla. Labojums `7e622e34e`. [Ryan izvietojums](shadowmoon-prune-podlings-ryan-2026-12-13.md) |
@@ -35,6 +37,6 @@
 
 33731 un 34099 WoD izspēles arhīvā atrasti 689 kartes 1207 aktieru izvietojumi. 7.3.5 ieejas darbība un abu frakciju aktieru publikācijas vēl jāapstiprina. [Shattrath izvietojumi un trūkstošais pierādījums](draenor-open-six-2026-12-11.md#wod-izspēles-arhīvā-atrastie-aktieru-izvietojumi)
 
-Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 50 ierakstus.
+Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 48 ierakstus.
 
 Zondes sākotnējais Xandros piekļuves izņēmums 22.20 izraisīja četrus pārtrauktu privātās MariaDB savienojumu brīdinājumus. Atkārtotā zonde ar pareizu instanci un ielādētiem avotiem tos neatkārtoja. MariaDB beidza darbu ar kodu 0, un darba MySQL palika ieslēgts. Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-13-draenor-open86-first-round/` saglabāti 873 diagnostikas faili ar pārbaudītām summām. Dzēsti septiņi aizstāti Gorgrond testa būves un vecākās atjaunošanas kopijas faili, kopā 777 293 560 baiti. Paturēta jaunākā atjaunošanas būve un aktuālā zondes saistīšanas bibliotēka. `manifest.json` SHA-256 ir `8F1B176BD55F4F363402026744653BBF401682AB82C789E96281FA52D84CAC1C`. `cleanup.json` SHA-256 ir `F5ADA06A59413BB63D1BD539F8FF3C0064518CEF00D73B775B222613D147524C`.
