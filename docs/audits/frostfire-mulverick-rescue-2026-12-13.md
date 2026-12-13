@@ -1,0 +1,9 @@
+# Mulverick glābšana un sekotāja atlīdzība
+
+Frostfire darba datos bija ieslodzītais Mulverick 72890 un viņa būris 225826/125908, bet trūka atbrīvotā Mulverick 79047. WoD arhīva `creature.sql` un `creature.sql.from_quest_run` 79047 atrod pie `6584.72, 5625.34, 167.111` kartē 1116. Tur viņš piedāvā *The Slavemaster’s Demise* 33484 un *Mulverick’s Offer of Service* 34732 pēc glābšanas. [Guse uzdevums](https://warcraft.wiki.gg/wiki/The_Slavemaster%27s_Demise) · [Sekotāja piedāvājums](https://warcraft.wiki.gg/wiki/Quest%3AMulverick%27s_Offer_of_Service)
+
+Atjaunots 79047 arhīva punktā. Divas darba serverī iepriekš neizmantotas 26972 fāzes 3407 un 3411 pārslēdz aktierus, kad pabeigti visi 33483 mērķi. Nodošanu atbrīvotajam Mulverick var veikt arī pēc atkārtotas ierašanās. 34732 piedāvājumu atver 33483 atlīdzība. WoD izspēles avots apliecina atrašanās vietu, bet attiecīgie 7.3.5 fāžu slēdži ir rekonstruēti no kvesta stāvokļa.
+
+Servera zonde Horde tēlam pieņēma 33483 no ieslodzītā 72890, savāca 107075 un divus 107066 no faktiskajiem laupījuma avotiem un lietoja īsto 225826. Ar mantām vien atbrīvotais aktieris vēl nebija redzams. Būra ieskaite ar sākotnējo kvesta fāzes paziņojumu pārslēdza aktierus. Pēc 33483 nodošanas abas pārbaudāmās ķēdes bija pieejamas. Guse 78222 izsniedza 33484 atlīdzību, un 34732 burvestība 159622 pievienoja tieši vienu sekotāju 182. Atkārtoti atlīdzības pieprasījumi neatkārtoja atlīdzības.
+
+Sākotnējā zonde pierādīja trūkstošo aktieri. Kandidāta zondei pievienota parastā 100 ms fāzes paziņojuma izpilde un izolētā 108955 atlīdzības priekšmeta izņemšana pirms testa tēla iznīcināšanas. Pēc tam kandidāts un darba dati izturēja pārbaudi bez jauniem brīdinājumiem, kļūdām vai avārijām. Abi kanoniskie serveri ielādējās un korekti beidza darbu ar kodu 0. Klientā vēl jāapstiprina pārejas vizuālais brīdis, pavadteksts un sekotāja rādīšana garnizona saskarnē.

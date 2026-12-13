@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **22 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **24 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
@@ -8,6 +8,7 @@
 | 33135 un 33269 Cleaning Up Gul’var | Alliance. Abi sākotnējie piedāvātāji, divdesmit atsevišķu Gul’var orku ieskaites un viena Cordana atlīdzība katrā variantā. [Cordana izvietojums](shadowmoon-gulvar-cordana-2026-12-13.md) |
 | 33331 Captured Critters | Alliance. 149007 palaida sākotnējo 149010 piedāvājumu. Piecas atsevišķas atbrīvošanas un žurnāla atlīdzība deva trīs īstos Critter Buddies. [Gloomshade Grove pārbaude](shadowmoon-captured-critters-2026-12-13.md) |
 | 33461 Gloomshade Game Hunter | Alliance. No saraksta 230865 visos trīs Lunarfall līmeņos līdz Arsenio atlīdzībai. Izvietotie 74169, 74175 un 74176 ar parasto laupījumu deva attiecīgi 5, 5 un 3 priekšmetus. Starp kartēm lietoti kontrolpunkti. Āra Lost Packmule piedāvājums šajā pārbaudē netika izmantots. [WoD piedāvājumi un sastāvdaļas](https://www.wowhead.com/quest%3D33461/gloomshade-game-hunter) |
+| 33484 The Slavemaster’s Demise un 34732 Mulverick’s Offer of Service | Horde. Ar 33483 savāktas īstās mantas un lietots būris. Pēc glābšanas atjaunotais 79047 piedāvāja abus kvestus. Pārbaudīta Guse atlīdzība un viens garnizona sekotājs 182. [Mulverick glābšana](frostfire-mulverick-rescue-2026-12-13.md) |
 | 33874 Aruumel’s Rest | Abas frakcijas. 108749 → 155161 uzlika 3015. Pārbaudīta viena ieskaite ar spēlētāja un aizbildņa izšķirošo sitienu, viena atlīdzība un auras noņemšana. Labojums `f770380a6`. [Atjaunotais izvietojums](talador-aruumel-spirit-world-2026-12-13.md) |
 | 33882 Just Peachicky | Abas frakcijas. Septiņi īstie klikšķi publicēja septiņus pavadoņus un septiņas ieskaites. Pie Caleb pārbaudīta viena atlīdzība ar *Mommy?*. [Peachick pārbaude](talador-just-peachicky-2026-12-13.md) |
 | 33898 Slaying Slavers | Horde pēc 33657. Gol’kosh atjaunots WoD arhīva vietā. Pārbaudītas divpadsmit atsevišķas ogres un viena atlīdzība. Alliance piedāvājums noraidīts. [Frostfire pārbaude](frostfire-golkosh-slaying-slavers-2026-12-13.md) |
@@ -25,4 +26,8 @@
 
 35172 otrais kalves pasūtījums joprojām ir beta ieraksts. Pirmais pasūtījums, parastais pasūtījums un abu frakciju savākšana jau ir pārbaudīta. Lai šo ierakstu attiecinātu uz 7.3.5 spēlējamo saturu, vajadzīgs pierādīts otrā pasūtījuma piedāvājums. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
 
-Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 64 ierakstus.
+33731 un 34099 WoD izspēles arhīvā atrasti 689 kartes 1207 aktieru izvietojumi. 7.3.5 ieejas darbība un abu frakciju aktieru publikācijas vēl jāapstiprina. [Shattrath izvietojumi un trūkstošais pierādījums](draenor-open-six-2026-12-11.md#wod-izspēles-arhīvā-atrastie-aktieru-izvietojumi)
+
+Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 62 ierakstus.
+
+Zondes sākotnējais Xandros piekļuves izņēmums 22.20 izraisīja četrus pārtrauktu privātās MariaDB savienojumu brīdinājumus. Atkārtotā zonde ar pareizu instanci un ielādētiem avotiem tos neatkārtoja. MariaDB beidza darbu ar kodu 0, un darba MySQL palika ieslēgts. Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-13-draenor-open86-first-round/` saglabāti 873 diagnostikas faili ar pārbaudītām summām. Dzēsti septiņi aizstāti Gorgrond testa būves un vecākās atjaunošanas kopijas faili, kopā 777 293 560 baiti. Paturēta jaunākā atjaunošanas būve un aktuālā zondes saistīšanas bibliotēka. `manifest.json` SHA-256 ir `8F1B176BD55F4F363402026744653BBF401682AB82C789E96281FA52D84CAC1C`. `cleanup.json` SHA-256 ir `F5ADA06A59413BB63D1BD539F8FF3C0064518CEF00D73B775B222613D147524C`.
