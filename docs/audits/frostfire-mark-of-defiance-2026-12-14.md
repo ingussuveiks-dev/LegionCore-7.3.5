@@ -1,0 +1,9 @@
+# The Mark of Defiance 34102
+
+Kvestu sāk `227806` Battle-Worn Frostwolf Banner vietā 5428.11, 2453.44, 170.801. Izvietojums atgūts no WoD *Hellscream gameobject* arhīva un sakrīt ar 26972 kartes augstumu 0,001 jarda robežās. Piedāvājums pārbauda abus ceļvedī minētos priekšnoteikumus 34070 un 34072. Sākuma karogs ir Bones of Agurak 6994. Priekšmeta 109196 `ItemEffect` sāk *Place Banner* 156222, kam 26972 ir apgabalu grupa 3783. Tās vienīgais apgabals ir Agurak’s Fall 6995, kur arī jāsavāc ieskaites. [WoD maršruts](https://www.wow-pro.com/horde-frostfire-ridge/) · [Kvesta mērķis](https://www.wowhead.com/quest%3D34102/the-mark-of-defiance)
+
+156222 izvēlas tuvumā esošu īsta 77045 Sky-Slasher līķi. 156223 134. efekts dod sākotnējo 77427 ieskaiti ar spēlētāja un tuvumā esošās grupas noteikumiem. Trūkstošais sestais dzīvais Sky-Slasher atjaunots vēsturiskajā `@CGUID+47024` vietā 5233.83, 2428.79, 121.89. 77046 Hogbreaker lieto pastāvīgu viltus nāves auru 145363. Viena Sky-Slasher nāve ieskaitās vienreiz. Klienta karoga attēlojums virs līķa vēl jāapstiprina.
+
+Sākotnējā zonde atrada karoga izvietojuma trūkumu. Izmēģinājumi noteica, ka faktiskajam priekšmetam jāpalaiž 156222 un tikai pēc atbilstoša līķa atrašanas jāpāriet uz 156223. 156223 bija jāatļauj trāpīt mirušam mērķim. Oriģinālā priekšmeta pakete tika pārbaudīta uz dzīva mērķa, viena līķa atkārtotas lietošanas un sešiem dažādiem līķiem. Nāves izraisīja gan spēlētājs, gan mājdzīvnieks. Pārbaudīta viena Ruk’Gan atlīdzība un Alliance piedāvājuma noraidīšana.
+
+Kandidāts un uzliktā migrācija izturēja pārbaudi. Kanoniskie serveri sasniedza gatavību un tika korekti apturēti ar kodu 0. Galīgajiem mēģinājumiem nepievienojās avāriju, kļūdu, brīdinājumu vai `DBErrors.log` ierakstu. Mēģinājuma zondes liekā datu ielāde un nenovākts testa priekšmets pēc izņēmuma ir diagnosticēti un novērsti zondē. [Sākotnējo un saglabāto pārbaužu uzskaite](draenor-open86-progress-2026-12-13.md)

@@ -1279,6 +1279,13 @@ void Spell::EffectDummy(SpellEffIndex effIndex)
     if (!unitTarget && !gameObjTarget && !itemTarget)
         return;
 
+    if (m_spellInfo->Id == 156222 && effIndex == EFFECT_0 && unitTarget && m_CastItem &&
+        m_CastItem->GetEntry() == 109196 && m_caster->IsPlayer())
+    {
+        m_caster->CastSpell(unitTarget, 156223, true, m_CastItem);
+        return;
+    }
+
     if (m_spellInfo->Id == PirateAccuracy::FireImpact)
     {
         Player* player = PirateAccuracy::CannonRider(m_caster, true);
@@ -8940,6 +8947,27 @@ void Spell::EffectKillCredit(SpellEffIndex effIndex)
 {
     if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET)
         return;
+
+    // The Mark of Defiance credits the banner's owner after a hit on an actual Thunderlord corpse.
+    if (m_spellInfo->Id == 156223 && effIndex == EFFECT_0)
+    {
+        Player* owner = m_caster->ToPlayer();
+        Creature* corpse = unitTarget ? unitTarget->ToCreature() : nullptr;
+        if (!owner || !owner->IsAlive() || !m_CastItem || m_CastItem->GetEntry() != 109196 ||
+            m_CastItem->GetOwnerGUID() != owner->GetGUID() || owner->GetQuestStatus(34102) != QUEST_STATUS_INCOMPLETE ||
+            !corpse || corpse->getDeathState() != CORPSE ||
+            corpse->GetMapId() != 1116 || corpse->GetAreaId() != 6995 || corpse->GetEntry() != 77045 ||
+            !owner->InSamePhase(corpse))
+            return;
+
+        uint32 const death = corpse->GetRemoveCorpseDelay();
+        if (!death || corpse->GetCustomData() == death)
+            return;
+
+        corpse->SetCustomData(death);
+        owner->RewardPlayerAndGroupAtEvent(77427, owner);
+        return;
+    }
 
     if (!unitTarget || !unitTarget->IsPlayer())
         return;

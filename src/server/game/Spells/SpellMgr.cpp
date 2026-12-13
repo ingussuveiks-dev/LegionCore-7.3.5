@@ -3652,6 +3652,12 @@ void SpellMgr::LoadSpellCustomAttr()
         spellInfo->GetMisc()->MiscData.Attributes[2] |= SPELL_ATTR2_CAN_TARGET_DEAD;
     });
 
+    // Place Banner's credit effect hits the selected Thunderlord corpse.
+    ApplySpellFix({156223}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->GetMisc()->MiscData.Attributes[2] |= SPELL_ATTR2_CAN_TARGET_DEAD;
+    });
+
     // Ancient Rubble is the placed game object used by Shatter Rubble.
     ApplySpellFix({68182}, [](SpellInfo* spellInfo)
     {
