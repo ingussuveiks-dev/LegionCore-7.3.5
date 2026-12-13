@@ -1,0 +1,5 @@
+# For Old Times’ Sake 36353
+
+Admiral Taylor 85080 atjaunots Southport punktā `-1066.83, 2258.36, 7.69354` no Hellscream 6.x izspēles ieraksta `@CGUID+28494`. Pēc *Honoring a Hero* 35549 atlīdzības Alliance redz 85080 ar 26972 fāzi 3397. Kvesta priekšnoteikums saglabājas arī pie paša pieņemšanas pieprasījuma. Fāzes slēdzis rekonstruēts no WoD apraksta un darba 35549 stāvokļa. [Southport stāsts](https://warcraft.wiki.gg/wiki/For_Old_Times%27_Sake) · [Priekšnoteikums](https://warcraft.wiki.gg/wiki/Honoring_a_Hero_%28Spires_of_Arak%29)
+
+Zonde no atjaunotā Taylor piedāvājumu pirms priekšnoteikuma nesaņēma. Pēc sagatavota 35482 stāvokļa īstais Jasper Fel 82403 piedāvāja 35549 un Lieutenant Willem 81929 to pieņēma. Pēc tam 85080 izsniedza 36353, un 169987 pievienoja vienu sekotāju 204. Atkārtots atlīdzības pieprasījums atlīdzību nedublēja, un piedāvājuma aktieris pēc nodošanas vairs nebija tēla fāzē. Gan darba zonde, gan kanoniskā palaišana beidzās bez jauniem diagnostikas ierakstiem. Klientā vēl jāpārbauda Taylor runa un pēcatlīdzības aiziešana ar 169991.
