@@ -1,5 +1,7 @@
 # Draenor darba servera pārbaude un deviņi atvērtie kvesti
 
+[Vēlākie labojumi un atlikušo septiņu kvestu šķēršļi](draenor-nine-repairs-2026-12-13.md)
+
 2026. gada 13. decembrī pārbaudīta `origin/main` versija `1b07319b8` ar klienta datiem 26972 un darba MySQL 8.4.13. Wamp pakalpojums `wampmysqld64` klausījās uz `127.0.0.1:3306`. Servera zondes izmantoja darba pasaules un hotfix datus kopā ar izolētām autentifikācijas un varoņu shēmām. [Iepriekšējais audits](draenor-open15-followup-2026-12-12.md)
 
 ## Palaišana un atlīdzības
