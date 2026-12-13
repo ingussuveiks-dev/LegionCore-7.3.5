@@ -36,6 +36,10 @@ Klienta `AreaTrigger.db2` ir 3 717 ieraksti, tostarp 199 kartē 1116 un 0 kartē
 
 Darba datos ir Gazlowe 77191, Thaelin 77192, Khadgar 77195 un Iron Star 86671 veidnes. Thaelin izvēlne 17094 sasaistīta ar `BroadcastText` 88735 par došanos uz ostu, un 77195 izvēlnes 16850 opcija izmanto 99356. Abām opcijām `VerifiedBuild` un `ActionMenuID` ir 0, un aktieriem nav izvietojuma vai SmartAI darbības. Šie ieraksti ir pieturas punkti turpmākam salīdzinājumam. Lai pabeigtu kvestus, joprojām vajadzīgs ieraksts ar pāreju uz 1207 un aktieru parādīšanos, sākot no ieejas ar aktīvu 33731 vai 34099. Nolasījumi saglabāti lokāli `packet-followup-*.txt` un `packet-followup-*.tsv` mapē `.codex/draenor-open-six-2026-12-11/`.
 
+### WoD izspēles arhīvā atrastie aktieru izvietojumi
+
+Vietējā Hellscream 6.x arhīva `old/6X/spawn/creature.sql.from_quest_run` ir 689 dažādi kartes 1207 izvietojumi 44 radījumu veidnēm. Faila SHA-256 ir `AF70FFD31A6D8575A01CBDC8A480DE456821D24114814CD14F95C2B36CE3BF2A`. Ieejas tuvumā ir Gazlowe 77191 pie `3038.81, 2823.00, 67.1969`, Thaelin 77192 pie `3042.79, 2823.98, 67.1028` un Iron Star 86671 pie `3040.50, 2826.12, 67.1028`. Arhīvā ir arī divi Khadgar 77195 punkti tālāk ostā un uz kuģa. Rindās Gazlowe un Thaelin saglabāti vienā grūtības un fāzes variantā. Šis WoD momentuzņēmums nepierāda, kuros posmos katrs aktieris ir redzams Legion 26972, un nesatur pāreju no kartes 1116 uz 1207. Izvietojumu izraksts glabājas lokāli `.codex/draenor-open86-2026-12-13/shattrath-wod-map1207.txt`. Lai atjaunotu abas versijas, joprojām vajadzīgs 7.3.5 ieraksts par ieejas aktivizēšanu un aktieru publicēšanu katrai frakcijai.
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
