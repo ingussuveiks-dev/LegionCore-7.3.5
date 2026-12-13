@@ -2623,7 +2623,7 @@ void Spell::EffectApplyAura(SpellEffIndex effIndex)
             else if (player->GetQuestStatus(33331) == QUEST_STATUS_INCOMPLETE)
             {
                 critter->DespawnOrUnsummon(1000);
-                player->KilledMonsterCredit(73973, critter->GetGUID());
+                player->KilledMonsterCredit(73973);
             }
         }
     }
