@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **24 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **25 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
@@ -16,6 +16,7 @@
 | 34403 Arcane Essence un 34415 An’dure The Giant | Alliance. Atjaunota Elandra, pārbaudīts sākotnējais laupījums un viena atlīdzība par katru kvestu. Horde tajā pašā vietā saglabā savu Manduil piedāvājumu. [Raktuvju pārbaude](talador-archmage-elandra-mine-2026-12-13.md) |
 | 34761 Clear! | Alliance. Torben pieņemšana, seši oriģinālā 79636 laupījuma priekšmeti un 161285 pie nodošanas. Labojums `846fd12f6`. [Torben izvietojums](talador-clear-torben-2026-12-13.md) |
 | 34806 Prune the Podlings | Alliance. Pēc 33263 Ryan piedāvājums alā, 15 dažādu podlingu nāves un atlīdzība no kvesta žurnāla. Labojums `7e622e34e`. [Ryan izvietojums](shadowmoon-prune-podlings-ryan-2026-12-13.md) |
+| 34897 Rangari Roundup | Alliance. Atjaunots Navra piedāvājums un arhīva Nightmarsh glābšanas punkti. Pieci dažādi klikšķi un viena Veka atlīdzība. [Nightmarsh pārbaude](shadowmoon-rangari-roundup-2026-12-13.md) |
 | 34898 Ikky | Abas frakcijas. 85320 piedāvājums pēc 34886. Kvesta atlīdzība pievienoja tieši vienu Ikky žurnālā. Labojums `56ff7e624`. [Ikky pārbaude](spires-ikky-reward-2026-12-13.md) |
 | 34998 Talon Watch | Abas frakcijas. Reshad izsniedza 115273. Meshaal jaunā izvēle palaida 169588 un pilnu 4442 lidojumu līdz nolaišanās pakotnei. Kurekk izsniedza vienu atlīdzību. Labojums `07e083d4f`. [Lidojuma audits](spires-talon-watch-meshaal-flight-2026-12-13.md) |
 | 35013 Lithic’s Gift | Abas frakcijas pēc 35003, 35004 un 35011. 86475/343500 izsniedza 117493. Pienākot Memory of Lithic 80834/343515, tās redzesloka darbība un 8083400 deva vienu ierašanās ieskaiti. Izsniegta viena atlīdzība. |
@@ -28,6 +29,6 @@
 
 33731 un 34099 WoD izspēles arhīvā atrasti 689 kartes 1207 aktieru izvietojumi. 7.3.5 ieejas darbība un abu frakciju aktieru publikācijas vēl jāapstiprina. [Shattrath izvietojumi un trūkstošais pierādījums](draenor-open-six-2026-12-11.md#wod-izspēles-arhīvā-atrastie-aktieru-izvietojumi)
 
-Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 62 ierakstus.
+Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 61 ierakstu.
 
 Zondes sākotnējais Xandros piekļuves izņēmums 22.20 izraisīja četrus pārtrauktu privātās MariaDB savienojumu brīdinājumus. Atkārtotā zonde ar pareizu instanci un ielādētiem avotiem tos neatkārtoja. MariaDB beidza darbu ar kodu 0, un darba MySQL palika ieslēgts. Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-13-draenor-open86-first-round/` saglabāti 873 diagnostikas faili ar pārbaudītām summām. Dzēsti septiņi aizstāti Gorgrond testa būves un vecākās atjaunošanas kopijas faili, kopā 777 293 560 baiti. Paturēta jaunākā atjaunošanas būve un aktuālā zondes saistīšanas bibliotēka. `manifest.json` SHA-256 ir `8F1B176BD55F4F363402026744653BBF401682AB82C789E96281FA52D84CAC1C`. `cleanup.json` SHA-256 ir `F5ADA06A59413BB63D1BD539F8FF3C0064518CEF00D73B775B222613D147524C`.

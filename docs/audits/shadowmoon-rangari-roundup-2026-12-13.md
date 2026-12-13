@@ -1,0 +1,7 @@
+# Rangari Roundup 34897
+
+Nightmarsh nebija izvietota Rangari Navra 80378 un paslēptie Rangari 80387. Atjaunoti visi deviņi kartes 1116 punkti no Hellscream 6.x izspēles arhīva `creature.sql.from_quest_run` rindām 5069–5229. 26972 kartē visiem ir Nightmarsh apgabals 7049. Paslēpto Rangari arhīva augstumi no kartes virsmas atšķiras par 0,08–0,21 jardu. Navra arhīva augstums ir apmēram vienu jardu virs tās. WoD ceļvedis apstiprina Navra sākumu, piecas glābšanas un nodošanu Rangari Veka. [WoD maršruts](https://www.wow-pro.com/alliance-shadowmoon-valley-draenor-source-code/)
+
+Darba datos jau bija 155071 klikšķis un trīs SmartAI darbības ieskaitei, tekstam un aiziešanai. Tās saglabātas. Ieskaiti var ierosināt dzīvs spēlētājs ar aktīvu kvestu pie dzīva Rangari piecu jardu attālumā. Tās pašas prasības ir gan pie burvestības, gan pie SmartAI notikuma, jo kodols var izsaukt SmartAI arī tad, kad burvestības nosacījumi nav izpildīti. Atkārtots klikšķis vienam aktierim pirms aiziešanas otru ieskaiti nedod.
+
+Ar darba migrāciju Alliance tēls pieņēma no Navra, saņēma pa vienai ieskaitei no pieciem atšķirīgiem aktieriem un saņēma vienu 34897 atlīdzību no Veka 73425/313681. Klikšķi bez kvesta un no attāluma ieskaiti nedeva. Horde tēlam Navra kvestu nepiedāvāja. Kandidāta un darba zonde pabeidzās bez jauniem diagnostikas ierakstiem. Abi kanoniskie serveri ielādējās un beidza darbu ar kodu 0. Klientā vēl jāpārbauda paslēpto Rangari izskats, runa un aiziešana pēc klikšķa.
