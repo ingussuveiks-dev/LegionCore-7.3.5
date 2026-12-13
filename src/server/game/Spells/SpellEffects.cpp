@@ -61,6 +61,7 @@
 #include "NazgrimFirstborn.h"
 #include "PirateAccuracy.h"
 #include "GorenTunnels.h"
+#include "PeachickRescue.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
@@ -4391,6 +4392,32 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
         return;
     }
 
+    if (m_spellInfo->Id == PeachickRescue::RescueSpell && entry == PeachickRescue::Rescued &&
+        properties->ID == PeachickRescue::SummonProperties)
+    {
+        Player* player = m_originalCaster->ToPlayer();
+        Creature* frightened = m_caster->ToCreature();
+        if (!player || !frightened || !destTarget || frightened->GetEntry() != PeachickRescue::Frightened ||
+            frightened->GetMapId() != PeachickRescue::MapId || frightened->GetZoneId() != PeachickRescue::ZoneId ||
+            !frightened->GetDBTableGUIDLow() || !frightened->IsAlive() || frightened->IsDespawn() ||
+            !player->IsAlive() || player->IsSpectator() || player->GetQuestStatus(PeachickRescue::Quest) != QUEST_STATUS_INCOMPLETE ||
+            !frightened->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !frightened->IsWithinLOSInMap(player))
+            return;
+
+        uint32 const lifetime = duration > 0 ? uint32(duration) : 600000;
+        if (TempSummon* rescued = player->GetMap()->SummonCreature(entry, *destTarget, properties, lifetime,
+            player, frightened->GetGUID(), m_spellInfo->Id, 0, player->GetGUID()))
+        {
+            rescued->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+            uint32 const alreadyRescued = player->GetQuestObjectiveData(PeachickRescue::Quest, PeachickRescue::Credit);
+            rescued->GetMotionMaster()->MoveFollow(player, 1.5f + 0.6f * alreadyRescued, PET_FOLLOW_ANGLE);
+            frightened->DespawnOrUnsummon(1000);
+            player->KilledMonsterCredit(PeachickRescue::Credit);
+            ExecuteLogEffectSummonObject(effIndex, rescued);
+        }
+        return;
+    }
+
     TempSummon* summon = nullptr;
 
     // determine how many units should be summoned
@@ -4590,6 +4617,10 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
                         summon = m_originalCaster->SummonCreature(entry, *destTarget, m_originalTargetGUID ? m_originalTargetGUID : targetGUID, summonType, duration, m_spellInfo->Id, properties);
                         if (!summon)
                             continue;
+
+                        if (m_spellInfo->Id == PeachickRescue::RewardSummon && entry == PeachickRescue::Confused &&
+                            properties->ID == PeachickRescue::SummonProperties && m_originalCaster->IsPlayer())
+                            summon->GetMotionMaster()->MoveFollow(m_originalCaster, PET_FOLLOW_DIST, PET_FOLLOW_ANGLE);
 
                         switch (properties->ID)
                         {

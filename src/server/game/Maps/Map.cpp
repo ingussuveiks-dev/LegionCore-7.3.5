@@ -60,6 +60,7 @@
 #include "Map.h"
 #include "BrokenPrecipice.h"
 #include "GorenTunnels.h"
+#include "PeachickRescue.h"
 #include "StonecragArchaeology.h"
 #include "FelsoulHuntRide.h"
 #include "DenOfWolves.h"
@@ -5486,6 +5487,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         felsoulRider->BindQuestObject(felsoulQuest, summon);
     if (denRider)
         denRider->BindQuestObject(DenOfWolves::Quest, summon);
+    if (GetId() == PeachickRescue::MapId && spellId == PeachickRescue::RescueSpell && entry == PeachickRescue::Rescued &&
+        properties && properties->ID == PeachickRescue::SummonProperties && summoner && summoner->IsPlayer())
+        summoner->ToPlayer()->BindQuestObject(PeachickRescue::Quest, summon);
 
     if (GetId() == KrolmirStory::Map)
     {
