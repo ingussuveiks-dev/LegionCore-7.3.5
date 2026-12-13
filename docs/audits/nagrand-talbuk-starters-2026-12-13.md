@@ -1,0 +1,9 @@
+# Someone’s Missing Arrow un Someone’s Missing Axe
+
+Alliance bulta `113107` sāk `35356`, ko nodod Rangari Laara `82094`. Horde cirvis `113109` sāk `35377`, ko nodod Stalker Ogka `82080`. Abi priekšmeti glabājās tajās pašās trīs Breezestrider laupījuma tabulās `78277`, `78278` un `78279`. Sākotnējā zondē Horde saņēma bultu un sāka Alliance kvestu. Axe kvesta piedāvājumam jau bija Horde nosacījums, taču Alliance varonis dabūja pašu cirvi. [Alliance maršruts](https://www.wowhead.com/ptr-2/achievement%3D8927/nagrandeur) [Horde maršruts](https://warcraft.wiki.gg/wiki/Someone%27s_Missing_Axe)
+
+Migrācija `2026_12_13_03_nagrand_talbuk_starter_factions.sql` piešķir abiem kvestiem paredzētās frakcijas rasu masku un sasaista sešas konkrētās laupījuma rindas ar attiecīgās frakcijas nosacījumu. Darba krišanas iespējas un atlīdzības saglabā savu vērtību.
+
+Pirmslabojuma zonde ar īstām Breezestrider nāvēm, līķu laupījuma paketēm un atlīdzības paketi atkārtoja abus pretējās frakcijas gadījumus. Pirmajā mēģinājumā Alliance testa somā palika saņemtais cirvis, un zondes tīrīšana reģistrēja `Object::~Object` diagnostiku. Atkārtojumā sintētisko priekšmetu izņēma pirms zondes varoņa slēgšanas, un abi sākotnējie gadījumi atkārtojās bez kļūdām. Kandidāta un darba datubāzes zondēs Alliance saņēma bultu un Rangari Laara atlīdzību, Horde saņēma cirvi un Stalker Ogka atlīdzību. Abām frakcijām otrs priekšmets un kvests palika nepieejams. Atkārtota nodošana atlīdzību nedeva. Precīzo laupījuma uzvedības pārbaudi veica ar garantētu iespēju pagaidu tabulā. Darba datos visas sešas iespējas salīdzinātas ar pirmspārbaudes vērtībām.
+
+Darba MySQL reģistrēja migrāciju kā `RELEASED`. Abi kanoniskie serveri sasniedza gatavību un noslēdzās ar kodu 0. Pēc starta un darba datu zondes nebija jaunu vai mainītu avāriju, servera brīdinājumu vai `DBErrors.log` ierakstu. Klientā vēl jāpārbauda laupījuma lodziņš un piedāvājuma attēlojums.
