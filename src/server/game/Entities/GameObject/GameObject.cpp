@@ -38,6 +38,7 @@
 #include "GameObjectPackets.h"
 #include "GameTime.h"
 #include "Garrison.h"
+#include "GorenTunnels.h"
 #include "QuestLootChest.h"
 #include "InvisibleRamparts.h"
 #include "TanaanEyeOfKilrogg.h"
@@ -73,6 +74,17 @@
 
 namespace
 {
+uint32 GetGooberQuestForPlayer(GameObject const& object, Player const& player)
+{
+    uint32 const quest = object.GetGOInfo()->goober.questID;
+    // The four shared Gorgrond tunnels list only the Alliance quest in their templates.
+    if (quest == GorenTunnels::AllianceQuest && object.GetMapId() == GorenTunnels::MapId && object.GetZoneId() == GorenTunnels::ZoneId &&
+        object.GetEntry() >= 231880 && object.GetEntry() <= 231883 && player.GetTeam() == HORDE)
+        return GorenTunnels::HordeQuest;
+
+    return quest;
+}
+
 bool IsQuestGrainSack(GameObject const& object)
 {
     // Pandaria's Stolen Malt Sack and the two quest-only roasted grain chests.
@@ -2298,9 +2310,12 @@ bool GameObject::ActivateToQuest(Player* target) const
                 return true;
             break;
         case GAMEOBJECT_TYPE_GOOBER:
-            if (GetGOInfo()->goober.questID == -1 || target->GetQuestStatus(GetGOInfo()->goober.questID) == QUEST_STATUS_INCOMPLETE)
+        {
+            uint32 const quest = GetGooberQuestForPlayer(*this, *target);
+            if (GetGOInfo()->goober.questID == -1 || target->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE)
                 return true;
             break;
+        }
         case GAMEOBJECT_TYPE_SPELL_FOCUS:
             if (GetGOInfo()->spellFocus.questID == -1 || target->GetQuestStatus(GetGOInfo()->spellFocus.questID) == QUEST_STATUS_INCOMPLETE)
                 return true;
@@ -2963,10 +2978,11 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                 }
 
                 // possible quest objective for active quests
-                if (!dreadmaulPot && !helheimSpoils && info->goober.questID && sQuestDataStore->GetQuestTemplate(info->goober.questID))
+                uint32 const gooberQuest = GetGooberQuestForPlayer(*this, *player);
+                if (!dreadmaulPot && !helheimSpoils && gooberQuest && sQuestDataStore->GetQuestTemplate(gooberQuest))
                 {
                     //Quest require to be active for GO using
-                    if (player->GetQuestStatus(info->goober.questID) != QUEST_STATUS_INCOMPLETE)
+                    if (player->GetQuestStatus(gooberQuest) != QUEST_STATUS_INCOMPLETE)
                         break;
                 }
 

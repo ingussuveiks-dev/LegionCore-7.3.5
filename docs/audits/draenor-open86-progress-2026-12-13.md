@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **13 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **15 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
@@ -14,9 +14,10 @@
 | 34998 Talon Watch | Abas frakcijas. Reshad izsniedza 115273. Meshaal jaunā izvēle palaida 169588 un pilnu 4442 lidojumu līdz nolaišanās pakotnei. Kurekk izsniedza vienu atlīdzību. Labojums `07e083d4f`. [Lidojuma audits](spires-talon-watch-meshaal-flight-2026-12-13.md) |
 | 35013 Lithic’s Gift | Abas frakcijas pēc 35003, 35004 un 35011. 86475/343500 izsniedza 117493. Pienākot Memory of Lithic 80834/343515, tās redzesloka darbība un 8083400 deva vienu ierašanās ieskaiti. Izsniegta viena atlīdzība. |
 | 35035 Seedbearers of Bad News | Horde pēc 35880. Bony Xuk 81202/301833 izsniedza 114967. Pieci sākotnējie Seedbearer 82392 klikšķi ar 167108 deva piecas atsevišķas ieskaites. Xuk izsniedza vienu atlīdzību. [WoD maršruts](https://www.wow-pro.com/horde-grogond-source-code/) |
+| 35041 Xuk It! un 36209 What's Under There? | Horde un Alliance. Abi varianti pārbaudīti ar četriem braucieniem līdz sākotnējiem galapunktiem, Rylak, vēstules laupījumu un atlīdzības burvestību, kas noņem maskēšanos. [Gorgrond tuneļu pārbaude](gorgrond-goren-tunnels-2026-12-13.md) |
 | 35101 Terror of Nagrand | Horde. Īstais Fallen Horde Soldier, Shagor kaklasiksna un nodošana Ehanes. Alliance tēlam Horde piedāvājums noraidīts. Labojums `d18cba880`. [Nagrand pārbaude](nagrand-terror-horde-fallen-soldier-2026-12-13.md) |
 | 35166 Ship Salvage | Alliance. Baros Alexston piedāvājums pēc 34586 visos trīs Lunarfall līmeņos. Pasaules sākotnējās lādes un piekrastes laupījums deva 15 priekšmetus 112696. Ziņojums par atlīdzību atkārtoti to neizmaksāja. Starp kartēm lietoti kontrolpunkti. [Savākšanas avoti](https://www.wow-pro.com/alliance-shadowmoon-valley-draenor-source-code/) |
 
 35172 otrais kalves pasūtījums joprojām ir beta ieraksts. Pirmais pasūtījums, parastais pasūtījums un abu frakciju savākšana jau ir pārbaudīta. Lai šo ierakstu attiecinātu uz 7.3.5 spēlējamo saturu, vajadzīgs pierādīts otrā pasūtījuma piedāvājums. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
 
-Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 73 ierakstus.
+Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Šis audits papildināms, turpinot pārējos 71 ierakstus.

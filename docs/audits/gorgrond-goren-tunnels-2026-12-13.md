@@ -1,0 +1,11 @@
+# Gorgrond tuneļi 35041 un 36209
+
+Visiem četriem kopīgajiem tuneļiem 231880–231883 `goober.questID` norādīja uz Alliance 36209. Horde tēlam ar pieņemtu 35041 šī pārbaude bloķēja pirmo braucienu. Tagad lietošanas un kvesta objekta aktivizācijas pārbaudes šiem četriem tuneļiem Gorgrondā izvēlas Horde 35041, ja braucējs ir Horde. Abas frakcijas turpina lietot sākotnējās 164250, 164359, 164360 un 164361 burvestības un izkāpšanas punktus.
+
+Pirmā tuneļa izsaukums izmantoja īslaicīgo spēles objekta starpnieku 12999 kā braucamā izsaucēju. Uz braucamā lietotājs tika uzsēdināts kā paredzēts, bet pēc brauciena parādījās `SetMinion` īpašnieka kļūda. Četri konkrētie izsaukumi ar īpašībām 488 saglabā objekta dotās koordinātas un braucēju piesaista kā īsto izsaucēju. Tie saglabā parastu transportlīdzekļa sēdvietu un sākotnējās SmartAI darbības bez mājdzīvnieka vietas lietošanas. Pirmo trīs galapunktos ieskaita 81646, 81647 un 81648. Ceturtā tuneļa burvestība ieskaita 88151 un aizved līdz Breaker’s Crown.
+
+Servera zonde pārbaudīja atteikumu pirms kvesta un priekšnoteikumiem, izsniegtā 112958 maskas priekšmeta lietošanu, visu četru braucamo reālu uzsēdināšanu, pārvietošanos un izkāpšanu, 86022 Rylak patērēšanu un 114963 vēstules laupījumu no 234065/117776. Horde nodeva Rexxar 80856/343651 un Alliance nodeva Rangari Erdanii 82610/343644. Atkārtots atlīdzības pieprasījums neko neizmaksāja. Abiem 164453 pēc paredzētās īsās aiztures noņēma 164332 masku. [Horde maršruts](https://warcraft.wiki.gg/wiki/Xuk_It%21) · [Alliance maršruts](https://warcraft.wiki.gg/wiki/What%27s_Under_There%3F)
+
+`goren-horde-original-clean` apstiprināja sākotnējo atteikumu. Galīgais `goren-patched-player-summoner` izpildīja abus maršrutus ar kodu 0 bez jaunām avārijām, kļūdām, brīdinājumiem vai `DBErrors.log` ierakstiem. Galīgā saite izmantoja pārbūvētos `GameObject.obj`, `Map.obj` un `SpellEffects.obj`. Darba `worldserver.exe` kontrolsumma ir `EDF7174040CACFD2830AB5B40C042ABF397208B49C4484F0E879B0B2CEC6DE1E`. Darba worldserver un bnetserver abi sasniedza gatavību un pašu palaistie procesi korekti apstājās ar kodu 0. Darba MySQL palika ieslēgts.
+
+Klientā vēl jāpārbauda maskas un pārvietošanās attēlojums, kameras uzvedība, iziešana no spēles brauciena vidū un vēlāka spēles atsākšana.

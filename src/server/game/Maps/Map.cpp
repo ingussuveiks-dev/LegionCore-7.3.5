@@ -59,6 +59,7 @@
 #include "LFGMgr.h"
 #include "Map.h"
 #include "BrokenPrecipice.h"
+#include "GorenTunnels.h"
 #include "StonecragArchaeology.h"
 #include "FelsoulHuntRide.h"
 #include "DenOfWolves.h"
@@ -5368,13 +5369,17 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
                 mask = UNIT_MASK_PUPPET;
                 break;
             case SUMMON_CATEGORY_VEHICLE:
-                // This carrier must survive the owner's native move from its
-                // initial passenger seat to the separate mounted cannon.
-                if (properties->ID == 3384 || pirateRider)
+            {
+                // Gorgrond's tunnel vehicles finish at their waypoint and keep the original
+                // summoner for credit. They do not occupy a minion slot or a pet bar.
+                bool const gorenTunnel = GorenTunnels::IsRide(GetId(), properties->ID, entry, spellId);
+                // The carrier with properties 3384 also needs to survive a seat change.
+                if (properties->ID == 3384 || pirateRider || gorenTunnel)
                     mask = UNIT_MASK_SUMMON;
                 else
                     mask = UNIT_MASK_MINION;
                 break;
+            }
             case SUMMON_CATEGORY_WILD:
             case SUMMON_CATEGORY_ALLY:
             case SUMMON_CATEGORY_UNK:

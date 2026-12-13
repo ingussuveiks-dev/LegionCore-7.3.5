@@ -60,6 +60,7 @@
 #include "MarleyFlight.h"
 #include "NazgrimFirstborn.h"
 #include "PirateAccuracy.h"
+#include "GorenTunnels.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
@@ -4668,7 +4669,14 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
                     summon->SetWaterWalking(true);
             }
             else
-                summon = m_originalCaster->GetMap()->SummonCreature(entry, *destTarget, properties, duration, m_caster, targetGUID, m_spellInfo->Id);
+            {
+                // A tunnel's gameobject trigger supplies its position. The rider owns
+                // the vehicle for personal visibility and the final waypoint credit.
+                Unit* summoner = m_caster;
+                if (m_originalCaster->IsPlayer() && GorenTunnels::IsRide(m_originalCaster->GetMapId(), properties->ID, entry, m_spellInfo->Id))
+                    summoner = m_originalCaster;
+                summon = m_originalCaster->GetMap()->SummonCreature(entry, *destTarget, properties, duration, summoner, targetGUID, m_spellInfo->Id);
+            }
             if (!summon || !summon->IsVehicle())
                 return;
 
