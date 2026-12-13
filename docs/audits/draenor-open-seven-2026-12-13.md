@@ -2,6 +2,8 @@
 
 Šīs pārbaudes papildina [septiņu maršrutu sākotnējo auditu](draenor-nine-repairs-2026-12-13.md). Pārbaudīti darba pasaules dati un Legion klienta būves 26972 burvestību un scenāriju dati. Saglabātie vaicājumi un rezultāti atrodas `.codex/draenor-open-seven-2026-12-13/`.
 
+**35896 · The Avatar of Terokk.** Arēnas labojums ir uzlikts. Alliance un Horde servera pārbaudes ar darba pasaules datiem sasniedza Reshad atlīdzību. [Arēnas audits](terokk-avatar-arena-2026-12-13.md)
+
 | Kvests | Atrastais un atlikušais šķērslis |
 |---|---|
 | 33059 · The Fate of Karabor | Noslēguma aina `674` izmanto pakotni `862`. Darba datos Commander Vorka `74023/356284` ir īstais aktieris kristāla apšaudei. Viņa `BroadcastText` 81625 pavēl šaut uz kristālu. `74715` dialogi attiecas uz atsevišķu kaujas zaru. Kartē 1277 atrasti Velen, Krull un apšaudes palīgaktieri `59113–59115`. 450. scenārijam joprojām vajadzīgs pārbaudāms ieejas ierosinātājs un secība no Krull nāves līdz Vorka uzbrukumam un `161144` atgriešanās ainai. [Karabor gaita](https://warcraft.wiki.gg/wiki/The_Fate_of_Karabor) |
@@ -10,3 +12,19 @@
 | 35171 · And Justice for Thrall (Horde) | Arī Horde maršrutam trūkst `82133` izvietojuma. Pirmais vārtu Durotan `81414` darba kartē neparādās, un `81415` ir atsevišķais nodošanas aktieris. Vajag `81414` un Aggra aktivizēšanu pie vārtiem, kā arī noslēguma ainas apstiprinājumu, kas izpilda `177101 → 164204`. [Horde secība](https://warcraft.wiki.gg/wiki/And_Justice_for_Thrall_%28Horde%29) |
 | 35895 · Terokk’s Fall | Oriģinālais Effigy `82813/343496`, izvēle `16737/1`, pārcelšanas burvestība `167316` un apgabala autocast `167335` ievada transportlīdzekli `83554/3552` ar komplektu `3728`. `167335` pirmais efekts ņem izsaucēja atrašanās vietu. Darba `spell_target_position` rindas aizdomīgais Z vēl nepierāda nepareizu izsaukšanu. Atrasti sargu `167522` un `167574` efekti un stāstītāja divas pārejas uz Terokk formu un atpakaļ. Vajag stāstītāja `83557` izsaukšanu un tiešu Eye of Anzu aktivizāciju. Esošais stāstītāja LOS noteikums pats nepierāda Eye mijiedarbību. [WoD maršruts](https://warcraft.wiki.gg/wiki/Terokk%27s_Fall) |
 | 36576 · Strike While the Iron is Hot | Četras oriģinālās Commander Gar `85571` replikas saista Goc, Gronnlings un Iron Stars ar 723. scenāriju. `85580` ir Goc kandidāts ar `172606` Smash. Darba kartē 1402 joprojām ir nulle radījumu un objektu. Vajag Rajess ierašanās saiti ar 723, viļņu un aktieru izvietojumus un notikumu `42413–42416` avotus. Pirms atlīdzības pārbaudes jāpierāda scenārija `38398` pabeigšanas ieskaite. [Lumber Mill scenārijs](https://warcraft.wiki.gg/wiki/Strike_While_the_Iron_is_Hot_%28Lumber_Mill%29) |
+
+## Terokk’s Fall papildu pārbaude
+
+WoD ieraksta kadros no pieņemšanas līdz atgriešanās epizodei redzamas divas atsevišķas pārejas. Pie Lithic mainās Terokk forma un spēju josla. Pēc kaujas spēlētājs izmanto Eye of Anzu pie koka un saņem `1/1` ieskaiti. Tālāk redzams ekrāna aptumšojums, pēdējā stāstījuma rinda un atgriešanās pie Reshad. Izpētītajos kadros izkāpšanas ievade nebija nolasāma. WoD spēlētāju ziņojumi piemin arī manuālu izkāpšanu. [WoD izspēle](https://www.youtube.com/watch?v=LFyghbpkfvA) [Ziņojumi par izkāpšanu](https://www.wowhead.com/quest=35895/terokks-fall)
+
+Darba Eye of Anzu ir `233382/25147045`, fāzē 3841 pie `(-445.451, 624.094, 56.1726)`. Esošais transportlīdzekļa `CMSG_GAME_OBJ_REPORT_USE` zars to novirza uz vietējo objekta `Use` un `274161` mērķi. Darba datos pie Eye trūkst stāstītāja aktivizēšanas ieraksta.
+
+Alliance un Horde servera zonde pieņēma kvestu pie Effigy, izmantoja `16737/1`, apstiprināja `167316` pārcelšanu un iekāpa `83554`. Oriģinālais Lithic ir redzams fāzē 3841. Zonde konstatēja divus `83554` izsaukumus, tuvumā trūka `83557`, un Lithic ieskaite palika `0/1`. Jāatrod `83557` izsaukšanas avots vai jāatjauno pierādāma personīgā stāstījuma secība, pēc tam jāpārbauda abas pārejas ar pilnu kaujas progresu.
+
+Atsevišķā zondē Eye atradās tajā pašā fāzē un apgabalā `6722/7145`. Pēc zondes tiešās pārvietošanas līdz Eye abām frakcijām vairs nebija aktīva transportlīdzekļa, tāpēc pārbaude beidzās pirms `ReportUse`. Joprojām vajadzīgs parastās braukšanas ceļa un klikšķa tests. Šķēršļu atkārtojumos jaunu avāriju, servera brīdinājumu vai `DBErrors.log` ierakstu nebija. Izvade saglabāta `live-terokk-fall-entry/`, `live-terokk-fall-eye/` un `live-terokk-fall-eye-area/` zem audita darba mapes.
+
+## Serveri un tīrīšana
+
+Kanoniskie `worldserver` un `bnetserver` ar labojumu `0a7a99fa3` sasniedza gatavību un korekti beidza darbu ar kodu 0. Darba MySQL palika ieslēgts. Izolētais MariaDB pēc testa ierakstu tīrīšanas beidza darbu ar kodu 0. Kanoniskajā `Crashes` mapē pēc testiem un tīrīšanas bija 0 failu, un `DBErrors.log` kontrolsumma tīrīšanas laikā sakrita.
+
+`build-extractors/bin/Release/fixed/2026-12-13-draenor-open-seven/manifest.json` reģistrē 99 arhivētus diagnostikas failus ar pārbaudītām kontrolsummām. `cleanup.json` uzskaita 13 noņemtus pagaidu būves un zondes failus, kopā 1 143 519 297 baitus. Pārbaudes avots un 35895 neatrisinātā gadījuma izvade palika darba mapē. Tūlītējās atjaunošanas kopija ir `rollback-before-terokk/`. Pēc tīrīšanas abu kanonisko izpildfailu kontrolsummas sakrita ar pārbaudītajām.
