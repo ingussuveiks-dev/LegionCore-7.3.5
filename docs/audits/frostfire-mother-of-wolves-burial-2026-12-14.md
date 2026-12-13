@@ -1,0 +1,5 @@
+# What Must Be Done 34227
+
+*Grave Mound* 228029/126073 piešķīra apbedīšanas ieskaiti pirms Mother of Wolves mirstīgo atlieku ieguves. 26972 priekšmeta 106237 otrā iegūšanas burvestība ir 178397, kas dod sākotnējo 89137 ieskaiti. Tās darbība apstiprināta ar reālu 73205/336941 laupījumu. Labojums konkrētajam kapa objektam prasa gan 106237 somā, gan 89137 ieskaiti. Sākotnējais kvests, kapa mijiedarbība un atlīdzības ceļš saglabāts. [WoD apbedīšanas gaita](https://www.wowhead.com/quest%3D34227/what-must-be-done)
+
+Darba zondē priekšlaicīgais klikšķis ieskaiti vairs nedeva. Aizbildnis veica izšķirošo sitienu pret Mother of Wolves, reālais laupījums deva 106237 un 89137, un tas pats kaps pēc tam ieskaitīja apbedīšanu. Khadgar saņēma nodošanu un izsniedza vienu atlīdzību. Ar to pašu labojuma bibliotēku atkārtoti pārbaudīti četri Gorgrond tuneļi un atlīdzība abām frakcijām. Kanoniskā būve `2B70C44E53ED10ED7466B6D775F14A7758F1FFBC56D10B468C020562F9CE5FB7` ielādējās bez jauniem diagnostikas ierakstiem. Abi serveri izslēdzās ar kodu 0. Klientā vēl jāpārbauda kapa animācija.

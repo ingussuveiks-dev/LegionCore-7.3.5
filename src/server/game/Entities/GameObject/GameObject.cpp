@@ -2956,6 +2956,10 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
                 if (CharmingDeception::IsCharm(*this) &&
                     (!player->IsAlive() || player->GetQuestStatus(CharmingDeception::Quest) != QUEST_STATUS_INCOMPLETE))
                     return;
+                // Grave Mound requires the Mother of Wolves' remains collected by the active quest.
+                if (GetEntry() == 228029 && GetMapId() == 1116 && GetDBTableGUIDLow() == 126073 &&
+                    (!player->HasItemCount(106237, 1) || !player->GetQuestObjectiveData(34227, 89137)))
+                    return;
                 Creature* liberationCaptive = nullptr;
                 if (GetEntry() == LiberationDay::Chain && !(liberationCaptive = FindLiberationCaptive(*this)))
                     return;
