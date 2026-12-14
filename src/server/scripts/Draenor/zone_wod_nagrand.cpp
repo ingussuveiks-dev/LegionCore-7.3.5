@@ -5,7 +5,9 @@
 #include "GossipDef.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "Group.h"
 #include "Item.h"
+#include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -13,6 +15,8 @@
 #include "Player.h"
 #include "QuestData.h"
 #include "QuestDef.h"
+#include "Scenario.h"
+#include "ScenarioMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SmartAI.h"
@@ -841,6 +845,8 @@ void AddSC_wod_nagrand_bazwix()
     new player_wod_bazwix();
 }
 
+#include "nagrand_grommashar.h"
+
 void AddSC_wod_nagrand()
 {
     RegisterCreatureAI(npc_wod_garrok_farewell);
@@ -851,5 +857,6 @@ void AddSC_wod_nagrand()
     new npc_wod_brokyo_possession();
     AddSC_wod_nagrand_ring_of_trials();
     AddSC_wod_nagrand_bazwix();
+    AddSC_grommashar_quests();
     AddSC_stonecrag_archaeology();
 }

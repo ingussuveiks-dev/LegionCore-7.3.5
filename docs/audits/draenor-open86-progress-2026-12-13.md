@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **80 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **82 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
@@ -52,6 +52,7 @@
 | 34890 The Final Step | Horde. Sākotnējais Krelas izsniedza rulli. Īstais 40876 izsauca WoD arhīva papildspēkus. Pārbaudīts Morkurk, Arcane Nexus un viena Krelas atlīdzība. [Talador pārbaude](talador-final-step-reward-2026-12-11.md) |
 | 35101 Terror of Nagrand | Horde. Īstais Fallen Horde Soldier, Shagor kaklasiksna un nodošana Ehanes. Alliance tēlam Horde piedāvājums noraidīts. Labojums `d18cba880`. [Nagrand pārbaude](nagrand-terror-horde-fallen-soldier-2026-12-13.md) |
 | 35166 Ship Salvage | Alliance. Baros Alexston piedāvājums pēc 34586 visos trīs Lunarfall līmeņos. Pasaules sākotnējās lādes un piekrastes laupījums deva 15 priekšmetus 112696. Ziņojums par atlīdzību atkārtoti to neizmaksāja. Starp kartēm lietoti kontrolpunkti. [Savākšanas avoti](https://www.wow-pro.com/alliance-shadowmoon-valley-draenor-source-code/) |
+| 35169 un 35171 And Justice for Thrall | Abām frakcijām pārbaudīta sākotnējā pieņemšana, ieeja pie Grommashar vārtiem, septiņi posmi, 177. filmas apstiprinājums, atgriešanās un viena Yrel vai Durotana atlīdzība. Divu spēlētāju grupā katram ir sava filma, atgriešanās un atlīdzība. [Grommashar pārbaude](nagrand-grommashar-scenario-1329-2026-12-14.md) |
 | 35226 Old Friends, New Enemies | Horde. Orunai saruna un Dilka īstā nāve ieskaitās stāsta dalībniekam. Alas Durotans izsniedza vienu atlīdzību arī tad, kad Dilka tika pieveikta ārpus agrākā 10 jardu ieskaites rādiusa. [Orunai pārbaude](talador-orunai-old-friends-2026-12-14.md) |
 | 35536 Secrets of the Botani | Horde. Personīgais Cutter sāka sekot, seši īstie līķi un Green Ogron ļāva nodot priekšnoteikumus. Kaz izmaksāja atlīdzību un noņēma Cutter izsaukumu. [Cutter pārbaude](gorgrond-cutter-secrets-of-the-botani-2026-12-13.md) |
 | 35895 Terokk’s Fall | Abas frakcijas. Sākotnējais Effigy, Lithic pārvērtība, pieci sargi, divdesmit Outcast nāves un Eye klikšķis atvēra atgriešanos un Reshad atlīdzību. [Atmiņas pārbaude](spires-terokk-fall-memory-2026-12-14.md) |
@@ -68,7 +69,7 @@
 
 33731 un 34099 WoD izspēles arhīvā atrasti 689 kartes 1207 aktieru izvietojumi. 7.3.5 ieejas darbība un abu frakciju aktieru publikācijas vēl jāapstiprina. [Shattrath izvietojumi un trūkstošais pierādījums](draenor-open-six-2026-12-11.md#wod-izspēles-arhīvā-atrastie-aktieru-izvietojumi)
 
-Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Pēc viena beta gadījuma slēgšanas atvērti paliek 5 kvestu ieraksti.
+Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Pēc viena beta gadījuma slēgšanas atvērti paliek trīs ieraksti. Abiem Shattrath kvestiem vajadzīgi 7.3.5 pakešu pierādījumi, bet *Prepare for Battle* 35005 ir pārbaudīts līdz atlīdzībai ar neatgūtu 168172 papildu efektu. [Tanaan burvestības audits](tanaan-prepare-for-battle-168172-2026-12-11.md)
 
 Zondes sākotnējais Xandros piekļuves izņēmums 22.20 izraisīja četrus pārtrauktu privātās MariaDB savienojumu brīdinājumus. Atkārtotā zonde ar pareizu instanci un ielādētiem avotiem tos neatkārtoja. MariaDB beidza darbu ar kodu 0, un darba MySQL palika ieslēgts. Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-13-draenor-open86-first-round/` saglabāti 873 diagnostikas faili ar pārbaudītām summām. Dzēsti septiņi aizstāti Gorgrond testa būves un vecākās atjaunošanas kopijas faili, kopā 777 293 560 baiti. Paturēta jaunākā atjaunošanas būve un aktuālā zondes saistīšanas bibliotēka. `manifest.json` SHA-256 ir `8F1B176BD55F4F363402026744653BBF401682AB82C789E96281FA52D84CAC1C`. `cleanup.json` SHA-256 ir `F5ADA06A59413BB63D1BD539F8FF3C0064518CEF00D73B775B222613D147524C`.
 
