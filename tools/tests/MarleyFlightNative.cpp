@@ -379,6 +379,7 @@ int RunBarrensNativeProbe(int argc, char** argv, void (*check)(), bool registerB
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     SetUnhandledExceptionFilter(CrashTrace);
     int status = 0;
+    bool fixturePoolsConfigured = false;
     try
     {
         InitializeNative(argc, argv);
@@ -394,8 +395,9 @@ int RunBarrensNativeProbe(int argc, char** argv, void (*check)(), bool registerB
         Require(login.substr(login.find_last_of(';') + 1) == "fixture_auth" &&
             chars.substr(chars.find_last_of(';') + 1) == "fixture_char", "Use private Marley fixture databases");
         LoginDatabase.SetConnectionInfo(login, 1, 1);
-        Require(!LoginDatabase.Open() && LoginDatabase.PrepareStatements(), "Private login pool failed");
         CharacterDatabase.SetConnectionInfo(chars, 1, 1);
+        fixturePoolsConfigured = true;
+        Require(!LoginDatabase.Open() && LoginDatabase.PrepareStatements(), "Private login pool failed");
         Require(!CharacterDatabase.Open() && CharacterDatabase.PrepareStatements(), "Private character pool failed");
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{1,{}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{1,{}}});
@@ -409,8 +411,11 @@ int RunBarrensNativeProbe(int argc, char** argv, void (*check)(), bool registerB
         std::cerr << error.what() << '\n';
         status = 1;
     }
-    CharacterDatabase.Close();
-    LoginDatabase.Close();
+    if (fixturePoolsConfigured)
+    {
+        CharacterDatabase.Close();
+        LoginDatabase.Close();
+    }
     HotfixDatabase.Close();
     WorldDatabase.Close();
     return status;
