@@ -78,6 +78,21 @@ bool UseNarsholaWardFromVehicle(Player& player, ObjectGuid guid)
         ward->Use(&player);
     return true;
 }
+
+bool UseEyeOfAnzuFromVehicle(Player& player, ObjectGuid guid)
+{
+    if (guid.GetEntry() != 233382 || player.GetMapId() != 1116)
+        return false;
+    auto* eye = player.GetMap()->GetGameObject(guid);
+    if (!eye || eye->GetDBTableGUIDLow() != 25147045)
+        return false;
+
+    auto* avatar = player.GetVehicleCreatureBase();
+    if (player.IsAlive() && player.CanContact() && !player.IsSpectator() && avatar &&
+        avatar->GetEntry() == 83554 && avatar == player.GetUnitBeingMoved() && player.InSamePhase(eye))
+        eye->Use(&player);
+    return true;
+}
 }
 
 void WorldSession::HandleUseItemOpcode(WorldPackets::Spells::ItemUse& cast)
@@ -204,7 +219,7 @@ void WorldSession::HandleUseItemOpcode(WorldPackets::Spells::ItemUse& cast)
 void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& packet)
 {
     if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid) ||
-        UseNarsholaWardFromVehicle(*_player, packet.Guid))
+        UseNarsholaWardFromVehicle(*_player, packet.Guid) || UseEyeOfAnzuFromVehicle(*_player, packet.Guid))
         return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameObjectUse packet: mover_self=%u contact=%u spectator=%u instance=%u",
@@ -231,7 +246,7 @@ void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& 
 void WorldSession::HandleGameobjectReportUse(WorldPackets::GameObject::GameObjReportUse& packet)
 {
     if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid) ||
-        UseNarsholaWardFromVehicle(*_player, packet.Guid))
+        UseNarsholaWardFromVehicle(*_player, packet.Guid) || UseEyeOfAnzuFromVehicle(*_player, packet.Guid))
         return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameobjectReportUse packet: mover_self=%u contact=%u spectator=%u instance=%u",

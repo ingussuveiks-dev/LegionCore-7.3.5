@@ -1,6 +1,7 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "CreatureTextMgr.h"
+#include "GameObjectAI.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -11,6 +12,7 @@
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
+#include "Vehicle.h"
 
 enum eSpells
 {
@@ -735,6 +737,456 @@ void AddSC_terokk_arena()
     RegisterSpellScript(spell_terokk_arena_finisher);
 }
 
+namespace TerokkFall
+{
+constexpr uint32 Quest = 35895;
+constexpr uint32 Draenor = 1116;
+constexpr uint32 SethekkHollow = 7145;
+constexpr uint32 MemoryPhase = 3841;
+constexpr uint32 Avatar = 83554;
+constexpr uint32 Narrator = 83557;
+constexpr uint32 Lithic = 83599;
+constexpr uint32 Outcast = 83600;
+constexpr uint32 Guard = 83647;
+constexpr uint32 RalliedGuard = 83716;
+constexpr uint32 RallyGuard = 167574;
+constexpr uint32 SummonAvatar = 167335;
+constexpr uint32 Transform = 167408;
+constexpr uint32 Blackout = 167901;
+constexpr uint32 Command = 167522;
+constexpr uint32 Eye = 233382;
+constexpr uint32 ReturnSpell = 167162;
+constexpr std::array<uint32, 4> Attacks{167458, 167883, 167884, 167885};
+constexpr std::array<ObjectGuid::LowType, 7> GuardSpawns{11297179, 11297189, 11297195, 11297200, 11297201, 11297207, 11297214};
+
+bool InMemory(Player const& player)
+{
+    return player.IsInWorld() && player.IsAlive() && !player.IsSpectator() && player.GetMapId() == Draenor &&
+        player.GetAreaId() == SethekkHollow && player.HasPhaseId(MemoryPhase) && player.IsActiveQuest(Quest);
+}
+
+Creature* RiddenAvatar(Player& player)
+{
+    auto* avatar = player.GetVehicleCreatureBase();
+    if (!avatar || avatar->GetEntry() != Avatar || !avatar->HasQuestObjectScope() || avatar->IsQuestObjectExpired() ||
+        avatar->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonAvatar)
+        return nullptr;
+    auto* summon = avatar->ToTempSummon();
+    return summon && summon->GetSummonerGUID() == player.GetGUID() ? avatar : nullptr;
+}
+
+class spell_terokk_fall_summon : public SpellScript
+{
+    PrepareSpellScript(spell_terokk_fall_summon);
+
+    void AllowOneAvatar(SpellEffIndex index)
+    {
+        auto* player = GetCaster()->ToPlayer();
+        if (!player || player->GetMapId() != Draenor || player->GetAreaId() != SethekkHollow ||
+            !player->IsActiveQuest(Quest) || player->GetVehicle() || player->HasPendingTeleport())
+        {
+            PreventHitDefaultEffect(index);
+            return;
+        }
+        // The native area autocast runs before the queued area phase update.
+        if (!player->HasPhaseId(MemoryPhase))
+        {
+            player->GetPhaseMgr().Recalculate();
+            player->GetPhaseMgr().Update();
+        }
+        if (!InMemory(*player))
+        {
+            PreventHitDefaultEffect(index);
+            return;
+        }
+        for (auto const& guid : *player->GetSummonList(Avatar))
+            if (auto* creature = player->GetMap()->GetCreature(guid); creature && creature->IsAlive() &&
+                !creature->IsDespawn() && creature->HasQuestObjectScope() && !creature->IsQuestObjectExpired())
+            {
+                PreventHitDefaultEffect(index);
+                return;
+            }
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_terokk_fall_summon::AllowOneAvatar, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
+struct npc_terokk_fall_guard : ScriptedAI
+{
+    explicit npc_terokk_fall_guard(Creature* actor) : ScriptedAI(actor) { }
+    bool CanBeVisibleFor(WorldObject const*) const override { return me->HasQuestObjectScope(); }
+};
+
+struct npc_terokk_fall_ally : ScriptedAI
+{
+    explicit npc_terokk_fall_ally(Creature* actor) : ScriptedAI(actor) { }
+
+    void UpdateAI(uint32) override
+    {
+        auto* summon = me->ToTempSummon();
+        auto* owner = summon ? summon->GetSummoner() : nullptr;
+        auto* player = owner ? owner->ToPlayer() : nullptr;
+        auto* avatar = player && InMemory(*player) ? RiddenAvatar(*player) : nullptr;
+        if (!avatar)
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+        auto* target = avatar->getAttackerForHelper();
+        if (target && target->GetEntry() == Outcast && me->IsWithinDistInMap(target, 20.0f))
+        {
+            if (me->getVictim() != target)
+                AttackStart(target);
+            DoMeleeAttackIfReady();
+        }
+    }
+};
+
+struct npc_terokk_fall_avatar : ScriptedAI
+{
+    explicit npc_terokk_fall_avatar(Creature* actor) : ScriptedAI(actor) { }
+
+    enum Event : uint32
+    {
+        FirstLine = 1, SecondLine, ThirdLine, ChangeForm, RemoveBlackout, Ready,
+        GuardLine, OutcastLine, AnzuLine, FarewellLine, Return
+    };
+
+    bool IsReady() const { return _ready && !_outro; }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        if (!me->HasQuestObjectScope())
+            return;
+        auto* summon = me->ToTempSummon();
+        auto* unit = summon ? summon->GetSummoner() : nullptr;
+        auto* player = unit ? unit->ToPlayer() : nullptr;
+        if (!player || !InMemory(*player) || RiddenAvatar(*player) != me)
+        {
+            if (_boarded)
+            {
+                FinishRide(player, diff);
+            }
+            else if ((_waitingForRider += diff) >= 5000)
+                me->DespawnOrUnsummon(1);
+            return;
+        }
+        if (!_boarded)
+            Begin(*player);
+
+        if (!_outro && !_foundLithic && _introductionDone)
+            if (auto* lithic = me->FindNearestCreature(Lithic, 10.0f, true);
+                lithic && lithic->GetDBTableGUIDLow() == 11297175 && me->IsWithinLOSInMap(lithic))
+            {
+                _foundLithic = true;
+                player->KilledMonsterCredit(Lithic, lithic->GetGUID());
+                Speak(*player, 3);
+                player->CastSpell(player, Blackout, true);
+                _events.ScheduleEvent(RemoveBlackout, 12000);
+                _events.ScheduleEvent(ChangeForm, 15900);
+                _events.ScheduleEvent(Ready, 16000);
+            }
+
+        if (_ready && !_outro && !_toldOutcast && player->GetQuestObjectiveData(Quest, Outcast) == 20)
+        {
+            _toldOutcast = true;
+            _events.ScheduleEvent(OutcastLine, 1000);
+        }
+        _events.Update(diff);
+        while (uint32 event = _events.ExecuteEvent())
+            Advance(*player, event);
+    }
+
+    void StartOutro(Player& player)
+    {
+        if (!IsReady())
+            return;
+        _outro = true;
+        _events.Reset();
+        Speak(player, 14);
+        player.CastSpell(&player, Blackout, true);
+        _events.ScheduleEvent(AnzuLine, 12000);
+        _events.ScheduleEvent(FarewellLine, 24000);
+        _events.ScheduleEvent(Return, 34000);
+    }
+
+    void PublishGuardLine()
+    {
+        if (!_toldGuards)
+        {
+            _toldGuards = true;
+            _events.ScheduleEvent(GuardLine, 1000);
+        }
+    }
+
+private:
+    void Begin(Player& player)
+    {
+        _boarded = true;
+        me->ToTempSummon()->SetTempSummonType(TEMPSUMMON_MANUAL_DESPAWN);
+        std::fill(std::begin(me->m_templateSpells), std::end(me->m_templateSpells), 0);
+        player.VehicleSpellInitialize();
+        if (auto* narrator = me->GetMap()->SummonCreature(Narrator, me->GetPosition(), nullptr, 0,
+            me, player.GetGUID(), 0, 0, player.GetGUID()))
+            _narrator = narrator->GetGUID();
+        else
+            TC_LOG_WARN("scripts", "Terokk's Fall: the personal narrator could not be published");
+        Speak(player, 0);
+        _events.ScheduleEvent(FirstLine, 3000);
+        _events.ScheduleEvent(SecondLine, 8000);
+        _events.ScheduleEvent(ThirdLine, 14000);
+        if (player.GetQuestObjectiveData(Quest, Lithic))
+        {
+            _foundLithic = true;
+            _events.ScheduleEvent(ChangeForm, 1);
+            _events.ScheduleEvent(Ready, 1000);
+        }
+    }
+
+    void Advance(Player& player, uint32 event)
+    {
+        switch (event)
+        {
+            case FirstLine: player.CastSpell(&player, 164329, true); break;
+            case SecondLine: Speak(player, 1); break;
+            case ThirdLine: Speak(player, 2); _introductionDone = true; break;
+            case ChangeForm: me->CastSpell(me, Transform, true); break;
+            case RemoveBlackout: player.RemoveAurasDueToSpell(Blackout); Speak(player, 4); break;
+            case Ready:
+                _ready = me->HasAura(Transform);
+                if (_ready)
+                {
+                    // A client can reconnect after clicking the Eye and before the return.
+                    if (player.GetQuestObjectiveData(Quest, Eye))
+                    {
+                        StartOutro(player);
+                        break;
+                    }
+                    Speak(player, 5);
+                    me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
+                    me->m_templateSpells[0] = Trinity::Containers::SelectRandomContainerElement(Attacks);
+                    me->m_templateSpells[1] = Command;
+                    player.VehicleSpellInitialize();
+                    PublishGuards(player);
+                }
+                else
+                    TC_LOG_WARN("scripts", "Terokk's Fall: avatar transformation was not acknowledged");
+                break;
+            case GuardLine: Speak(player, 12); break;
+            case OutcastLine: Speak(player, 13); break;
+            case AnzuLine: Speak(player, 15); break;
+            case FarewellLine: Speak(player, 16); break;
+            case Return:
+                player.ExitVehicle();
+                FinishRide(&player, 0);
+                break;
+        }
+    }
+
+    void PublishGuards(Player& player)
+    {
+        for (auto const guid : GuardSpawns)
+        {
+            auto const* placement = sObjectMgr->GetCreatureData(guid);
+            if (!placement || placement->mapid != Draenor || placement->id != Guard)
+            {
+                TC_LOG_WARN("scripts", "Terokk's Fall: missing village guard placement " UI64FMTD, guid);
+                continue;
+            }
+            Position const position{placement->posX, placement->posY, placement->posZ, placement->orientation};
+            if (auto* guard = me->GetMap()->SummonCreature(Guard, position, nullptr, 0,
+                me, player.GetGUID(), 0, 0, player.GetGUID()))
+                _guards.push_back(guard->GetGUID());
+        }
+    }
+
+    void Speak(Player const& player, uint8 group)
+    {
+        if (auto* narrator = ObjectAccessor::GetCreature(*me, _narrator))
+            sCreatureTextMgr->SendChat(narrator, group, player.GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+    }
+
+    void ClearActors()
+    {
+        if (auto* narrator = ObjectAccessor::GetCreature(*me, _narrator))
+            narrator->DespawnOrUnsummon(1);
+        for (auto const& guid : _guards)
+            if (auto* guard = ObjectAccessor::GetCreature(*me, guid))
+                guard->DespawnOrUnsummon(1);
+    }
+
+    void FinishRide(Player* player, uint32 diff)
+    {
+        if (player && InMemory(*player) && !player->GetVehicle() && !player->HasPendingTeleport())
+        {
+            if (_returnDelay > diff)
+            {
+                _returnDelay -= diff;
+                return;
+            }
+            player->RemoveAurasDueToSpell(Blackout);
+            player->RemoveAurasDueToSpell(164329);
+            player->CastSpell(player, ReturnSpell, true);
+            if (!player->HasPendingTeleport())
+            {
+                if (++_returnAttempts < 3)
+                {
+                    _returnDelay = 1000;
+                    return;
+                }
+                TC_LOG_WARN("scripts", "Terokk's Fall: the native return did not request a teleport");
+            }
+        }
+        ClearActors();
+        me->DespawnOrUnsummon(1);
+    }
+
+    EventMap _events;
+    ObjectGuid _narrator;
+    std::vector<ObjectGuid> _guards;
+    uint32 _waitingForRider = 0;
+    uint32 _returnDelay = 0;
+    uint8 _returnAttempts = 0;
+    bool _boarded = false;
+    bool _introductionDone = false;
+    bool _foundLithic = false;
+    bool _toldGuards = false;
+    bool _toldOutcast = false;
+    bool _ready = false;
+    bool _outro = false;
+};
+
+npc_terokk_fall_avatar* Story(Creature* actor)
+{
+    return actor ? CAST_AI(npc_terokk_fall_avatar, actor->GetDisabledAI() ? actor->GetDisabledAI() : actor->GetAI()) : nullptr;
+}
+
+class spell_terokk_fall_command : public SpellScript
+{
+    PrepareSpellScript(spell_terokk_fall_command);
+
+    Creature* FindGuard() const
+    {
+        auto* avatar = GetCaster()->ToCreature();
+        auto* rider = avatar && avatar->GetVehicleKit() ? avatar->GetVehicleKit()->GetPassenger(0) : nullptr;
+        auto* player = rider ? rider->ToPlayer() : nullptr;
+        auto* story = Story(avatar);
+        if (!player || !InMemory(*player) || RiddenAvatar(*player) != avatar || !story || !story->IsReady() ||
+            player->GetQuestObjectiveData(Quest, Guard) >= 5)
+            return nullptr;
+
+        std::list<Creature*> targets;
+        avatar->GetCreatureListWithEntryInGrid(targets, Guard, 10.0f);
+        auto scope = avatar->GetQuestObjectScope().lock();
+        targets.remove_if([&](Creature* actor)
+        {
+            return !actor->IsAlive() || actor->IsDespawn() || actor->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE) ||
+                actor->IsQuestObjectExpired() ||
+                actor->GetQuestObjectScope().lock() != scope || !avatar->IsWithinLOSInMap(actor);
+        });
+        if (targets.empty())
+            return nullptr;
+        targets.sort([&](Creature const* left, Creature const* right) { return avatar->GetExactDist(left) < avatar->GetExactDist(right); });
+        return targets.front();
+    }
+
+    SpellCastResult CheckCast() { return FindGuard() ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS; }
+
+    void Rally(SpellEffIndex)
+    {
+        auto* guard = FindGuard();
+        if (!guard)
+            return;
+        auto* avatar = GetCaster()->ToCreature();
+        auto* player = avatar->GetVehicleKit()->GetPassenger(0)->ToPlayer();
+        auto const* spell = sSpellMgr->GetSpellInfo(RallyGuard);
+        auto const* summon = spell ? spell->GetEffect(EFFECT_0, DIFFICULTY_NONE) : nullptr;
+        auto const* properties = summon ? sSummonPropertiesStore.LookupEntry(summon->MiscValueB) : nullptr;
+        if (!properties || !summon || summon->MiscValue != RalliedGuard)
+            return;
+        if (auto* ally = avatar->GetMap()->SummonCreature(summon->MiscValue, guard->GetPosition(), properties,
+            120000, player, avatar->GetGUID(), RallyGuard, 0, player->GetGUID()))
+        {
+            ally->setFaction(player->getFaction());
+            ally->GetMotionMaster()->MoveFollow(avatar, 2.0f, float(PET_FOLLOW_ANGLE));
+            guard->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+            guard->DespawnOrUnsummon(1);
+            player->KilledMonsterCredit(Guard, guard->GetGUID());
+            if (player->GetQuestObjectiveData(Quest, Guard) == 5)
+                Story(avatar)->PublishGuardLine();
+        }
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_terokk_fall_command::CheckCast);
+        OnEffectHit += SpellEffectFn(spell_terokk_fall_command::Rally, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+class spell_terokk_fall_attack : public SpellScript
+{
+    PrepareSpellScript(spell_terokk_fall_attack);
+
+    void RefreshAttack()
+    {
+        auto* avatar = GetCaster()->ToCreature();
+        auto* story = Story(avatar);
+        if (!story || !story->IsReady() || GetSpell()->IsTriggered() || avatar->m_templateSpells[0] != GetSpellInfo()->Id)
+            return;
+        auto* rider = avatar->GetVehicleKit()->GetPassenger(0);
+        if (auto* player = rider ? rider->ToPlayer() : nullptr; player && RiddenAvatar(*player) == avatar)
+        {
+            avatar->m_templateSpells[0] = Trinity::Containers::SelectRandomContainerElement(Attacks);
+            player->VehicleSpellInitialize();
+        }
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_terokk_fall_attack::RefreshAttack);
+    }
+};
+
+struct go_terokk_fall_eye : GameObjectAI
+{
+    explicit go_terokk_fall_eye(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipUse(Player* player) override
+    {
+        if (go->GetMapId() != Draenor || go->GetDBTableGUIDLow() != 25147045)
+            return false;
+        auto* avatar = RiddenAvatar(*player);
+        auto* story = Story(avatar);
+        if (!InMemory(*player) || player->HasPendingTeleport() || !story || !story->IsReady() || !go->isSpawned() ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()) ||
+            !player->IsWithinLOSInMap(go) || player->GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE ||
+            !player->GetQuestObjectiveData(Quest, Lithic) || player->GetQuestObjectiveData(Quest, Guard) != 5 ||
+            player->GetQuestObjectiveData(Quest, Outcast) != 20)
+            return true;
+        player->KillCreditGO(Eye, go->GetGUID());
+        if (player->GetQuestObjectiveData(Quest, Eye))
+            story->StartOutro(*player);
+        return true;
+    }
+};
+}
+
+void AddSC_terokk_fall()
+{
+    using namespace TerokkFall;
+    RegisterCreatureAI(npc_terokk_fall_avatar);
+    RegisterCreatureAI(npc_terokk_fall_guard);
+    RegisterCreatureAI(npc_terokk_fall_ally);
+    RegisterSpellScript(spell_terokk_fall_summon);
+    RegisterSpellScript(spell_terokk_fall_command);
+    RegisterSpellScript(spell_terokk_fall_attack);
+    RegisterGameObjectAI(go_terokk_fall_eye);
+}
+
 void AddSC_wod_spires_of_arak()
 {
     new boss_ruhamar();
@@ -742,4 +1194,5 @@ void AddSC_wod_spires_of_arak()
     using WhenAllIsAligned::npc_aligned_kaalu;
     RegisterCreatureAI(npc_aligned_kaalu);
     AddSC_terokk_arena();
+    AddSC_terokk_fall();
 }

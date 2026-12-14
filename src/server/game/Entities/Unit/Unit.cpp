@@ -24772,6 +24772,19 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
         }
     }
 
+    if (base->GetEntry() == 83554 && base->GetMapId() == 1116 && base->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 167335)
+    {
+        auto* summon = base->ToTempSummon();
+        auto* player = ToPlayer();
+        if (!summon || !player || summon->GetSummonerGUID() != GetGUID() || !base->HasQuestObjectScope() ||
+            base->IsQuestObjectExpired() || !player->IsActiveQuest(35895) || player->GetAreaId() != 7145 ||
+            (seatId >= 0 && seatId != 0))
+        {
+            base->RemoveAura(const_cast<AuraApplication*>(aurApp));
+            return;
+        }
+    }
+
     if (RunawayShredder::IsReprogrammed(*base) && !RunawayShredder::CanBoard(this, base->ToTempSummon(), seatId))
     {
         base->RemoveAura(const_cast<AuraApplication*>(aurApp));

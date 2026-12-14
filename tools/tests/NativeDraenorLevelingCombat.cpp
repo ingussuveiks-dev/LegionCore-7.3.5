@@ -3,6 +3,7 @@
 #undef main
 
 #include "ConditionMgr.h"
+#include "CreatureTextMgr.h"
 #include "GossipData.h"
 #include "GossipDef.h"
 #include "LootPackets.h"
@@ -17,6 +18,7 @@
 
 void AddSC_SmartScripts();
 void AddSC_gorgrond_beatface_boulder();
+void AddSC_terokk_fall();
 void AddSC_wod_bleeding_hollow_cages();
 void AddSC_wod_dark_portal();
 
@@ -57,6 +59,7 @@ constexpr ObjectGuid::LowType PowderKeg = 105947, MakeshiftPlunger = 105949;
 constexpr uint16 FirebombPhase = 3432;
 constexpr ObjectGuid::LowType FirebombSpawn = 343431;
 constexpr uint32 CharmingDeceptionQuest = 34756, IllusionCharm = 230714;
+constexpr uint32 TerokkFall = 35895;
 
 struct Route
 {
@@ -78,6 +81,12 @@ std::vector<Route> const CharmingDeceptionRoutes =
 {
     {CharmingDeceptionQuest, RACE_HUMAN, 96, 326147, 343366, {34659}, {IllusionCharm}, 0, 0, {35668}, 122696},
     {CharmingDeceptionQuest, RACE_ORC, 96, 326147, 343366, {34659}, {IllusionCharm}, 0, 0, {35668}, 122696},
+};
+
+std::vector<Route> const TerokkFallRoutes =
+{
+    {TerokkFall, RACE_HUMAN, 96, 343496, 343366, {35734, 35897}, {83599, 83647, 83600, 233382}, 0, 0, {34942, 35668}, 25147045},
+    {TerokkFall, RACE_ORC, 96, 343496, 343366, {35734, 35897}, {83599, 83647, 83600, 233382}, 0, 0, {34942, 35668}, 25147045},
 };
 
 std::vector<Route> const Routes =
@@ -548,10 +557,16 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     bool const gunpowder = objectSpawns.count(PowderKeg);
     bool const finalStep = quests.count(FinalStep);
     bool const charmingDeception = quests.count(CharmingDeceptionQuest);
+    bool const terokkFall = quests.count(TerokkFall);
+    if (terokkFall)
+    {
+        gossipMenus.insert(16737);
+        smartActors.insert({81770, 82813, 83557, 83599, 83647});
+    }
     if (gunpowder)
         objectSpawns.insert(MakeshiftPlunger);
     uint32 const mapId = routes.front().MapId;
-    char const* phaseZones = mapId == Tanaan ? "6723" : mapId == TanaanIntro ? "7025" : "6662,6719,6721,6722,6755,6878,7270,7299,7317";
+    char const* phaseZones = terokkFall ? "6720,6722" : mapId == Tanaan ? "6723" : mapId == TanaanIntro ? "7025" : "6662,6719,6721,6722,6755,6878,7270,7299,7317";
     std::string const smartIds = SqlIds(smartActors);
     std::string const gossipIds = SqlIds(gossipMenus);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -583,6 +598,12 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     }
     if (costOfWar)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell=158985");
+    if (terokkFall)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (167316,167335,167317,178403)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN (167335,167522,167458,167883,167884,167885)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=83557");
+    }
     if (costOfWar || bledDry)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(621,624,625)");
     if (homeStretch)
@@ -694,9 +715,11 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     }
     if (gazloweTelescope || ancestorsTotem || costOfWar || bledDry || homeStretch || potentialAlly)
         sSpellMgr->LoadSpellScene();
-    if (costOfWar || homeStretch || potentialAlly)
+    if (terokkFall)
+        sSpellMgr->LoadSpellTargetPositions();
+    if (costOfWar || homeStretch || potentialAlly || terokkFall)
         sSpellMgr->LoadSpellAreas();
-    if (homeStretch)
+    if (homeStretch || terokkFall)
         sScriptDataStore->LoadSpellScriptNames();
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
     if (gunpowder || finalStep)
@@ -724,10 +747,14 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             AddSC_wod_dark_portal();
         if (quests.count(33662))
             AddSC_gorgrond_beatface_boulder();
+        if (terokkFall)
+            AddSC_terokk_fall();
         sScriptMgr->SwapScriptContext(true);
     }
-    if (homeStretch)
+    if (homeStretch || terokkFall)
         sScriptDataStore->ValidateSpellScripts();
+    if (terokkFall)
+        sCreatureTextMgr->LoadCreatureTexts();
     if (!smartIds.empty())
         sSmartScriptMgr->LoadSmartAIFromDB();
 }
@@ -1799,20 +1826,190 @@ void CheckFinalStep(Route const& route)
     std::cout << "OPEN Scroll of Mass Teleportation event 40876 and the summoned ally route\n";
 }
 
-void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId)
+void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId, uint32 option = 0)
 {
     WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
     hello.Unit = target.GetGUID();
     player.GetSession()->HandleGossipHelloOpcode(hello);
     GossipMenu& menu = player.PlayerTalkClass->GetGossipMenu();
-    Require(menu.GetMenuId() == menuId && menu.GetItem(0), "The original dialogue choice was not offered");
+    Require(menu.GetMenuId() == menuId && menu.GetItem(option), "The original dialogue choice was not offered");
     WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
     select.GossipUnit = target.GetGUID();
     select.GossipID = menuId;
-    select.GossipIndex = 0;
+    select.GossipIndex = option;
     player.GetSession()->HandleGossipSelectOption(select);
     for (uint32 t = 0; t < 6000; t += 50)
         player.Unit::Update(50);
+}
+
+void CheckTerokkFall(Route const& route)
+{
+    constexpr uint32 Avatar = 83554, Guide = 83557, Lithic = 83599, Outcast = 83600, Guard = 83647, Eye = 233382;
+    uint32 const questId = route.Quest;
+    Map map(Draenor, 300, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, route.Race, 2620000 + questId * 4 + route.Race);
+    Prepare(player);
+    player.SetLevel(route.Level);
+    for (auto prior : route.Prerequisites)
+        player.SetRewardedQuest(prior);
+    for (auto prior : route.PhaseHistory)
+        player.SetRewardedQuest(prior);
+    auto& effigy = FindEnemy(map, route.Giver);
+    UpdateQuestPhase(player, map, effigy);
+    AcceptAt(player, map, effigy, questId);
+    Require(player.IsActiveQuest(questId), "Effigy did not offer Terokk's Fall");
+    auto acknowledge = [&]
+    {
+        if (player.IsBeingTeleportedNear())
+        {
+            WorldPackets::Movement::MoveTeleportAck ack{WorldPacket(CMSG_MOVE_TELEPORT_ACK)};
+            ack.MoverGUID = player.GetGUID();
+            player.GetSession()->HandleMoveTeleportAck(ack);
+        }
+    };
+    SelectQuestDialogue(player, effigy, 16737, 1);
+    acknowledge();
+    Require(player.GetExactDist(-176.038f, 857.701f, 122.305f) < 5.0f, "Original Effigy did not teleport into the memory");
+    Creature* avatar = nullptr;
+    auto tick = [&](uint32 duration)
+    {
+        for (auto elapsed = 0u; elapsed < duration; elapsed += 50)
+        {
+            GameTime::UpdateGameTimers();
+            player.Unit::Update(50);
+            if (avatar && avatar->IsInWorld() && !avatar->IsDespawn())
+                avatar->Update(50);
+            map.MoveAllCreaturesInMoveList();
+        }
+    };
+    tick(2000);
+    avatar = player.GetVehicleCreatureBase();
+    auto const avatarGuid = avatar ? avatar->GetGUID() : ObjectGuid::Empty;
+    Require(avatar && avatar->GetEntry() == Avatar && avatar->HasQuestObjectScope() &&
+        player.GetSummonList(Avatar)->size() == 1, "The native ride did not publish exactly one scoped Terokk");
+    tick(1000);
+    Require(player.FindNearestCreature(Guide, 150.f, true), "The native ride did not publish its narrator");
+    player.CastSpell(&player, 167335, true);
+    tick(1000);
+    Require(player.GetVehicleCreatureBase() == avatar && player.GetSummonList(Avatar)->size() == 1,
+        "An area autocast replaced or duplicated the vehicle");
+    auto rideTo = [&](WorldObject const& point)
+    {
+        map.LoadGrid(point.GetPositionX(), point.GetPositionY());
+        map.CreatureRelocation(avatar, point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), point.GetOrientation());
+        map.MoveAllCreaturesInMoveList();
+        map.PlayerRelocation(&player, point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), point.GetOrientation());
+        uint32 zone = 0, area = 0;
+        player.GetZoneAndAreaId(zone, area);
+        player.UpdateZone(zone, area);
+        player.GetPhaseMgr().Recalculate();
+        player.GetPhaseMgr().Update();
+        Require(player.GetVehicleCreatureBase() == avatar && player.InSamePhase(&point), "The native memory lost its ride or phase");
+    };
+    auto& eye = FindOriginalGameObject(map, 25147045, Eye);
+    auto clickEye = [&]
+    {
+        WorldPackets::GameObject::GameObjReportUse report{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
+        report.Guid = eye.GetGUID();
+        player.GetSession()->HandleGameobjectReportUse(report);
+    };
+    rideTo(eye);
+    clickEye();
+    Require(!player.GetQuestObjectiveData(questId, Eye), "The Eye granted credit before the required milestones");
+    auto& lithic = FindEnemy(map, 11297175);
+    rideTo(lithic);
+    tick(30000);
+    Require(avatar->HasAura(167408) && player.GetQuestObjectiveData(questId, Lithic) == 1 &&
+        avatar->m_templateSpells[0] && avatar->m_templateSpells[1] == 167522 && !avatar->m_templateSpells[2],
+        "The actual Lithic arrival did not transform the vehicle and publish the two abilities");
+    unsigned rallied = 0;
+    for (auto spawn : {11297179u, 11297189u, 11297195u, 11297200u, 11297201u})
+    {
+        auto& marker = FindEnemy(map, spawn);
+        rideTo(marker);
+        avatar->RemoveCreatureSpellCooldown(167522);
+        auto const result = avatar->CastSpell(avatar, 167522, true);
+        tick(100);
+        Require(result == SPELL_CAST_OK && player.GetQuestObjectiveData(questId, Guard) == ++rallied,
+            "Talon King's Command did not rally the nearby personal guard");
+    }
+    Creature* ally = nullptr;
+    for (auto const& guid : *player.GetSummonList(83716))
+        if (auto* creature = map.GetCreature(guid); creature && creature->IsAlive())
+        {
+            ally = creature;
+            break;
+        }
+    Require(ally && ally->HasQuestObjectScope(), "The player has no original rallied guard");
+
+    constexpr uint32 enemies[]{11297176, 11297177, 11297178, 11297180, 11297181, 11297182, 11297183,
+        11297186, 11297188, 11297190, 11297191, 11297196, 11297197, 11297198, 11297199, 11297202, 11297203,
+        11297204, 11297205, 11297206};
+    auto damage = [](Creature& enemy, Unit& dealer)
+    {
+        double const scaled = std::ceil(double(enemy.GetHealth(&dealer)) * enemy.GetHealthMultiplierForTarget(&dealer)) + 1;
+        return uint32(std::min<double>(scaled, std::numeric_limits<uint32>::max()));
+    };
+    unsigned killed = 0;
+    for (auto spawn : enemies)
+    {
+        auto& enemy = FindEnemy(map, spawn);
+        rideTo(enemy);
+        if (!killed)
+        {
+            enemy.AI()->AttackStart(avatar);
+            ally->GetMotionMaster()->Clear();
+            ally->StopMoving();
+            map.CreatureRelocation(ally, enemy.GetPositionX() + 1.0f, enemy.GetPositionY(), enemy.GetPositionZ(), enemy.GetOrientation());
+            map.MoveAllCreaturesInMoveList();
+            for (auto elapsed = 0u; elapsed < 2500 && ally->getVictim() != &enemy; elapsed += 50)
+                ally->Update(50);
+            Require(ally->getVictim() == &enemy, "A real rallied guard did not help the avatar in combat");
+            ally->DealDamage(&enemy, damage(enemy, *ally));
+        }
+        else if (killed == 1)
+        {
+            CombatGuardian guardian(player, map);
+            guardian.DealDamage(&enemy, damage(enemy, guardian));
+        }
+        else
+            avatar->DealDamage(&enemy, damage(enemy, *avatar));
+        (player.*Access(BonusKillQueueTag{})).Update(100);
+        ++killed;
+        Require(!enemy.IsAlive() && player.GetQuestObjectiveData(questId, Outcast) == killed,
+            "An actual Outcast death did not count for the rider");
+    }
+    rideTo(eye);
+    if (route.Race == RACE_ORC)
+    {
+        WorldPackets::GameObject::GameObjectUse use{WorldPacket(CMSG_GAME_OBJ_USE)};
+        use.Guid = eye.GetGUID();
+        player.GetSession()->HandleGameObjectUse(use);
+    }
+    else
+        clickEye();
+    clickEye();
+    Require(player.GetQuestObjectiveData(questId, Eye) == 1 && player.GetQuestStatus(questId) == QUEST_STATUS_COMPLETE,
+        "The native Eye interaction did not grant exactly one final objective");
+    tick(36000);
+    Require(!player.GetVehicle() && player.IsBeingTeleportedNear(), "The actual outro did not dismount and request the return");
+    acknowledge();
+    Require(player.GetExactDist(-503.786f, 1858.94f, 44.7815f) < 4.0f && !player.HasAura(167901),
+        "The native return did not land back outside the memory");
+    map.RemoveAllObjectsInRemoveList();
+    Require(!map.GetCreature(avatarGuid), "The avatar survived the private memory cleanup");
+    auto& receiver = FindEnemy(map, route.Receiver);
+    UpdateQuestPhase(player, map, receiver);
+    Require(player.InSamePhase(&receiver) && receiver.hasInvolvedQuest(questId), "Reshad or his turn-in phase was missing");
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = questId;
+    reward.QuestGiverGUID = receiver.GetGUID();
+    reward.ItemChoiceID = ChooseReward(player, *sQuestDataStore->GetQuestTemplate(questId));
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    auto const money = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(questId) && player.GetMoney() == money, "Reshad did not reward exactly once");
+    std::cout << "PASS quest 35895 race " << int(route.Race) << " native Effigy, one ride, Lithic, five guards, twenty deaths, Eye, return and Reshad reward\n";
 }
 
 void CheckAreaRoute(Route const& route, uint8 race)
@@ -2541,10 +2738,11 @@ int main(int argc, char** argv)
         bool const wolf = std::getenv("LEGION_DRAENOR_WOLF");
         bool const finalStep = std::getenv("LEGION_DRAENOR_FINAL_STEP");
         bool const beatface = std::getenv("LEGION_DRAENOR_BEATFACE");
+        bool const terokkFall = std::getenv("LEGION_DRAENOR_TEROKK_FALL");
         bool const resumedStory = std::getenv("LEGION_DRAENOR_RESUMED_STORY_ROUTES");
         bool const charmingDeception = std::getenv("LEGION_DRAENOR_CHARMING_DECEPTION");
-        bool const phased = charmingDeception || beatface || finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || resumedStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = beatface ? BeatfaceRoutes : charmingDeception ? CharmingDeceptionRoutes : resumedStory ? ResumedStoryRoutes : wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const phased = terokkFall || charmingDeception || beatface || finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || resumedStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = terokkFall ? TerokkFallRoutes : beatface ? BeatfaceRoutes : charmingDeception ? CharmingDeceptionRoutes : resumedStory ? ResumedStoryRoutes : wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         if (wolf)
             LoadWolfFixture();
@@ -2597,6 +2795,11 @@ int main(int argc, char** argv)
                     if (beatface)
                     {
                         CheckBeatface(route);
+                        continue;
+                    }
+                    if (terokkFall)
+                    {
+                        CheckTerokkFall(route);
                         continue;
                     }
                     if (copter)

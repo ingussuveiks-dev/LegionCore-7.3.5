@@ -5426,6 +5426,12 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 	if (sWorld->getBoolConfig(CONFIG_PLAYER_CONTROL_GUARDIAN_PETS) && (entry == 121661 || entry == 69791 || entry == 69792))
 		mask = UNIT_MASK_GUARDIAN;
 
+    // The rallied Talon Guard must use native player-owned damage and kill credit.
+    if (GetId() == 1116 && spellId == 167574 && entry == 83716 && properties && properties->ID == 3231 && summoner)
+        if (auto* player = summoner->ToPlayer(); player && player->GetAreaId() == 7145 &&
+            player->HasPhaseId(3841) && player->IsActiveQuest(35895))
+            mask = UNIT_MASK_GUARDIAN;
+
     uint32 phase = PHASEMASK_NORMAL;
     uint32 team = 0;
     std::set<uint32> phaseIds;
@@ -5488,6 +5494,13 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         felsoulRider->BindQuestObject(felsoulQuest, summon);
     if (denRider)
         denRider->BindQuestObject(DenOfWolves::Quest, summon);
+    if (GetId() == 1116 && properties && summoner &&
+        ((spellId == 167335 && entry == 83554 && properties->ID == 3552) ||
+         (spellId == 167574 && entry == 83716 && properties->ID == 3231)))
+        if (auto* player = summoner->ToPlayer(); player && player->GetAreaId() == 7145 &&
+            player->HasPhaseId(3841) && player->IsActiveQuest(35895))
+            player->BindQuestObject(35895, summon, false); // The riders and guards fight the original shared Outcasts.
+
     // Calling Beatface from the personal quest barrier must preserve ownership before publication.
     if (GetId() == 1116 && spellId == 165805 && entry == 82296 && properties && properties->ID == 3054 && summoner && summoner->IsPlayer())
     {
