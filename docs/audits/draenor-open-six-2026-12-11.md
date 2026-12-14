@@ -175,6 +175,14 @@ Pirmais mēģinājums atklāja, ka pēc Khadgar pārvietošanas citā kartes re�
 
 Atkārtoti izturēja abi savienotie maršruti, abu frakciju ostas un flagkuģa pārbaudes un sešas pirmā kuģa pārbaudes ar spēlētāju, pavadoni vai aizbildni. Gala pārbaudēs nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Septiņās privātajās tabulās testa ierakstu atlikums ir 0, un testa MariaDB korekti beidza darbu ar kodu 0. Darba binārā faila SHA-256 palika `7E8E300C606164CF814588CDDCDCC9F970038E1608305B1539D0DE0A8B4D13E7`. Iepriekšējie šamaņa avārijas faili paliek gaidīt klienta pārbaudi. Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-15-shattrath-connected/` pēc SHA-256 salīdzinājuma saglabāti 162 faili, arī pārbaudītie kandidātu avoti. Arhīva saraksta SHA-256 ir `4C83F8D661C13F5DCC6E5E3CC42464E4585F3197AA5B225BDB23E7FA4CC23BF0`. Noņemti četri atjaunojami zondes būves faili, kopā 193 241 804 baiti.
 
+### Thaelin gatavošanās saruna
+
+Darba datos Thaelin 77192 ir izvēlne 17094, un tās nulles opcija izmanto 88735 *Yeah thanks. I will meet them in the harbor.* Kartē 1207 trūkst aktiera izvietojuma. Privātajā instancē izmantota WoD arhīva vieta `(3037.05, 2835.58, 67.02)`. Abiem variantiem 42809 ieskaitīja īstā opcijas izvēles pakete pēc atvērtas sarunas. Izvēle no attāluma, bez atvērtas sarunas, ar otras frakcijas kvestu vai nepareizu opciju posmu nemainīja. Atkārtota izvēle to vairs nepārcēla.
+
+Tas pats tēls no Thaelin sarunas turpināja līdz Durotan vai Yrel atlīdzībai. Zonde izveidoja aktīvu kvestu un instanci, pārvietoja spēlētājus starp kontrolpunktiem un joprojām ievadīja Blackhand 41842. Darba Khadgar 75805 abiem kvestiem saglabā savu pieņemšanas repliku. 33731 piedāvājumu atver 34962 atlīdzība, un 34099 piedāvājumu atver 34963 atlīdzība. Darba datos joprojām trūkst 1207 instances veidnes, ieejas un izvietojuma. Arka un LFG ieejas risinājums Reforged ir atsauce 7.3.5 ieejas atjaunošanai.
+
+Abas pārbaudes beidzās bez jauniem servera brīdinājumiem, kļūdām, avārijām vai `DBErrors.log` ierakstiem. Septiņās privātajās tabulās testa ierakstu atlikums pēc divu atlīdzību izņemšanas ir 0. MariaDB beidza darbu ar kodu 0. Ar SHA-256 pārbaudīts 21 fails mapē `build-extractors/bin/Release/fixed/2026-12-15-shattrath-preparations/`. Saraksta SHA-256 ir `3162332AC7C482CEAFB391BB5C1B0DD5E7A13801202650777D6C93EDD9930223`. Noņemti četri atjaunojami zondes būves faili, kopā 193 201 157 baiti. Darba servera izvietošana un klienta tests ir atvērti.
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)

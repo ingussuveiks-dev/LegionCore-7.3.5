@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. Kvesta ID salīdzinājums ar sākotnējo kohortu apstiprina 82 tabulā uzskaitītus ceļus līdz servera atlīdzībai un vēl vienu kvestu ar neatgūtu papildu efektu. Abiem Shattrath kvestiem izolētā instancē savienots ceļš no Iron Star līdz atlīdzībai, un joprojām jāatjauno ieeja un sākotnējo aktieru un posmu sasaiste. Viens sākotnējā saraksta ieraksts palika beta saturā. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. Kvesta ID salīdzinājums ar sākotnējo kohortu apstiprina 82 tabulā uzskaitītus ceļus līdz servera atlīdzībai un vēl vienu kvestu ar neatgūtu papildu efektu. Abiem Shattrath kvestiem izolētā instancē savienots ceļš no Thaelin sagatavošanās sarunas līdz atlīdzībai. Joprojām jāatjauno ieeja, aktieru izvietojums un Blackhand tuvināšanās. Viens sākotnējā saraksta ieraksts palika beta saturā. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
@@ -69,8 +69,8 @@ Pārējie četri ID no sākotnējā 86 kvestu saraksta ir uzskaitīti zemāk. Ka
 
 | Kvests | Servera rezultāts | Atlikušais pierādījums |
 |---|---|---|
-| 33731 The Battle for Shattrath | Horde vienā instancē pārbaudīts ceļš no Iron Star klikšķa, caur ostu, abiem kuģiem un portālu līdz vienai Durotan atlīdzībai. B’randt nogalināja spēlētāja pavadonis. | Ieeja no Draenor, Thaelin gatavošanās, Blackhand tuvināšanās, darba servera sasaiste un klienta gaita. Zondē lietoti kontrolpunkti un ievadīti divi sākotnējie notikumi. [Savienotā pārbaude](draenor-open-six-2026-12-11.md#vienas-instances-pārbaude-no-iron-star-līdz-atlīdzībai) |
-| 34099 The Battle for Shattrath | Alliance izgāja to pašu secību līdz vienai Yrel atlīdzībai. B’randt nogalināja spēlētājs. | Tie paši ieejas, posmu un spēles gaitas jautājumi Alliance variantā. [Savienotā pārbaude](draenor-open-six-2026-12-11.md#vienas-instances-pārbaude-no-iron-star-līdz-atlīdzībai) |
+| 33731 The Battle for Shattrath | Horde vienā instancē pārbaudīts ceļš no Thaelin sarunas caur Iron Star, ostu, abiem kuģiem un portālu līdz vienai Durotan atlīdzībai. B’randt nogalināja spēlētāja pavadonis. | Ieeja no Draenor, Blackhand tuvināšanās, darba servera sasaiste un klienta gaita. Zondē lietoti kontrolpunkti un ievadīts 41842. [Thaelin pārbaude](draenor-open-six-2026-12-11.md#thaelin-gatavošanās-saruna) |
+| 34099 The Battle for Shattrath | Alliance izgāja to pašu secību līdz vienai Yrel atlīdzībai. B’randt nogalināja spēlētājs. | Tie paši ieejas, posmu un spēles gaitas jautājumi Alliance variantā. [Thaelin pārbaude](draenor-open-six-2026-12-11.md#thaelin-gatavošanās-saruna) |
 | 35005 Prepare for Battle | Horde 35005 un Alliance 35019 zondē izgāja *Cave to Ridge* pabeigšanas pakotni, kvesta pieņemšanu, 30 ieroču savākšanu, vienu priekšmeta un naudas atlīdzību, savas frakcijas *Arming Prisoners* ainu un *The Battle of the Forge* pieņemšanu. Migrācijas 38 un 39 ielādētas darba serverī. | Klienta pārbaude abām frakcijām. Atlīdzības izsauktā 168172 efekta definīcija un pārbaude. [Tanaan burvestības audits](tanaan-prepare-for-battle-168172-2026-12-11.md) |
 | 35172 Your Second Blacksmithing Work Order | Otrais kvests palika WoD beta saturā. Izlaistā pirmā kvesta atlīdzība un parastā pasūtījuma savākšana pārbaudīta abām frakcijām. | 35172 netiek ieskaitīts servera atlīdzību kopsummā. [Kalves audits](blacksmithing-work-orders-2026-12-11.md) |
 
