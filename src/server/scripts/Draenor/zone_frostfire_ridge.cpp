@@ -11,6 +11,7 @@
 #include "Item.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
+#include "SmartAI.h"
 #include "SpellMgr.h"
 #include "Timer.h"
 #include <mutex>
@@ -2159,6 +2160,193 @@ void AddSC_den_of_wolves()
     new scene_den_of_wolves();
 }
 
+namespace
+{
+constexpr uint32 HuntQuest = 32791;
+constexpr uint32 HuntStartSpawn = 347044;
+constexpr uint32 HuntControllerSpawn = 385174;
+constexpr uint32 HuntController = 231006;
+constexpr uint32 HuntEscort = 70878;
+constexpr uint32 HuntConfrontation = 70909;
+constexpr uint32 HuntHerald = 71716;
+constexpr uint32 HuntSnowfury = 73755;
+constexpr uint32 HuntSkal = 73998;
+constexpr uint32 HuntKalgor = 74199;
+constexpr uint32 HuntLigra = 74202;
+constexpr uint32 HuntKalgorCredit = 71846;
+constexpr uint32 HuntLigraCredit = 71765;
+constexpr uint32 HuntMap = 1116;
+constexpr uint32 HuntLifetime = 300000;
+constexpr uint32 HuntReadyMenu = 17053;
+
+TempSummon* SummonHuntActor(Player& owner, uint32 entry, Position const& position)
+{
+    auto summon = std::make_unique<TempSummon>(nullptr, &owner, false);
+    if (!summon->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), owner.GetMap(), owner.GetPhaseMask(),
+        entry, 0, owner.GetTeam(), position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(), position.GetOrientation()))
+        return nullptr;
+
+    owner.BindQuestObject(HuntQuest, summon.get());
+    summon->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+    summon->InitStats(HuntLifetime);
+    if (!owner.GetMap()->AddToMap(static_cast<Creature*>(summon.get())))
+        return nullptr;
+    summon->InitSummon();
+    return summon.release();
+}
+
+struct npc_frostfire_ganar_hunt_start : SmartAI
+{
+    explicit npc_frostfire_ganar_hunt_start(Creature* creature) : SmartAI(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        SmartAI::sQuestAccept(player, quest);
+        if (quest->GetQuestId() == HuntQuest && me->GetMapId() == HuntMap && me->GetDBTableGUIDLow() == HuntStartSpawn)
+            if (auto* controller = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(HuntMap, HuntController, HuntControllerSpawn));
+                controller && controller->IsAlive() && controller->GetExactDist(me) <= 5.0f && controller->AI())
+                controller->AI()->MoveInLineOfSight_Safe(player);
+    }
+};
+
+struct npc_frostfire_ganar_hunt_controller : SmartAI
+{
+    explicit npc_frostfire_ganar_hunt_controller(Creature* creature) : SmartAI(creature) { }
+
+    void MoveInLineOfSight(Unit* unit) override
+    {
+        SmartAI::MoveInLineOfSight(unit);
+        TryStart(unit->ToPlayer());
+    }
+
+private:
+    void TryStart(Player* player)
+    {
+        if (!player || !player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() || player->GetTeam() != HORDE ||
+            player->GetQuestStatus(HuntQuest) != QUEST_STATUS_INCOMPLETE || me->GetMapId() != HuntMap ||
+            me->GetDBTableGUIDLow() != HuntControllerSpawn || !me->IsWithinDistInMap(player, 8.0f) || !me->IsWithinLOSInMap(player))
+            return;
+
+        std::list<Creature*> escorts;
+        player->GetCreatureListWithEntryInGrid(escorts, HuntEscort, 95.0f);
+        for (Creature* escort : escorts)
+            if (auto* summon = escort->ToTempSummon(); summon && summon->GetSummonerGUID() == player->GetGUID() &&
+                summon->HasQuestObjectScope() && !summon->IsQuestObjectExpired() && !summon->IsDespawn())
+                return;
+
+        player->CancelQuestObjects(HuntQuest);
+        auto* wolf = SummonHuntActor(*player, HuntSnowfury, {7223.02f, 5614.62f, 125.878f, 2.55402f});
+        auto* prisoner = SummonHuntActor(*player, HuntSkal, {7220.0f, 5616.53f, 126.178f, 5.83489f});
+        auto* escort = wolf && prisoner ? SummonHuntActor(*player, HuntEscort, {7221.95f, 5617.12f, 125.878f, 2.6933f}) : nullptr;
+        if (!escort)
+            player->CancelQuestObjects(HuntQuest);
+    }
+};
+
+struct npc_frostfire_ganar_hunt_escort : SmartAI
+{
+    explicit npc_frostfire_ganar_hunt_escort(Creature* creature) : SmartAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        if (menu != HuntReadyMenu || option != 0)
+        {
+            SmartAI::sGossipSelect(player, menu, option);
+            return;
+        }
+        if (_started || Owner() != player || !player->IsAlive() || player->HasPendingTeleport() ||
+            !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !me->IsWithinLOSInMap(player))
+            return;
+
+        _started = true;
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        player->PlayerTalkClass->SendCloseGossip();
+        SmartAI::sGossipSelect(player, menu, option);
+    }
+
+    void SetData(uint32 field, uint32 value) override
+    {
+        if (field == HuntQuest && value == HuntConfrontation)
+        {
+            if (Creature* herald = me->FindNearestCreature(HuntHerald, 55.0f); herald &&
+                herald->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock())
+                Credit(HuntConfrontation);
+            return;
+        }
+        SmartAI::SetData(field, value);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        SmartAI::JustSummoned(summon);
+        if (!Owner() || summon->GetQuestObjectScope().lock() != me->GetQuestObjectScope().lock())
+            return;
+
+        switch (summon->GetEntry())
+        {
+            case HuntKalgor:
+                Credit(HuntKalgorCredit);
+                break;
+            case HuntLigra:
+                sCreatureTextMgr->SendChat(summon, 3);
+                Credit(HuntLigraCredit);
+                break;
+            case 70900:
+            case 78644:
+            case 78645:
+                if (auto* owner = Owner(); owner && summon->IsValidAttackTarget(owner) && summon->AI())
+                    summon->AI()->AttackStart(owner);
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (me->HasQuestObjectScope() && _started)
+        {
+            if (auto* owner = Owner(); owner && (!owner->IsAlive() || !me->IsWithinDistInMap(owner, 110.0f)))
+            {
+                _lostTime += diff;
+                if (_lostTime >= 12000)
+                {
+                    owner->CancelQuestObjects(HuntQuest);
+                    return;
+                }
+            }
+            else
+                _lostTime = 0;
+        }
+        SmartAI::UpdateAI(diff);
+    }
+
+private:
+    Player* Owner() const
+    {
+        auto scope = me->GetQuestObjectScope().lock();
+        if (!scope || scope->Cancelled)
+            return nullptr;
+        auto* owner = ObjectAccessor::GetPlayer(*me, scope->Owner);
+        return owner && owner->GetQuestStatus(HuntQuest) == QUEST_STATUS_INCOMPLETE ? owner : nullptr;
+    }
+
+    void Credit(uint32 entry)
+    {
+        if (auto* owner = Owner(); owner && owner->IsAlive() && owner->IsAtGroupRewardDistance(me))
+            owner->RewardPlayerAndGroupAtEvent(entry, me);
+    }
+
+    bool _started = false;
+    uint32 _lostTime = 0;
+};
+}
+
+void AddSC_frostfire_ganar_hunt()
+{
+    RegisterCreatureAI(npc_frostfire_ganar_hunt_start);
+    RegisterCreatureAI(npc_frostfire_ganar_hunt_controller);
+    RegisterCreatureAI(npc_frostfire_ganar_hunt_escort);
+}
+
 void AddSC_wod_frostfire_ridge()
 {
     AddSC_frostfire_agurak_harpoon();
@@ -2173,6 +2361,7 @@ void AddSC_wod_frostfire_ridge()
     new scene_durotan_ride();
     new player_durotan_ride();
     AddSC_frostfire_durotan_introduction();
+    AddSC_frostfire_ganar_hunt();
     new go_wod_q34375();
     new mob_wod_q34375();
     AddSC_frostwall_olin();
