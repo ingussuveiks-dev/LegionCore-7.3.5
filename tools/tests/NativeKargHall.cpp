@@ -63,7 +63,7 @@ void LoadKargFixture()
     sSmartScriptMgr->LoadSmartAIFromDB();
 }
 
-void CheckKargHall(bool baseline)
+void CheckKargHall(bool baseline, bool missingCompanion)
 {
     Map map(Draenor, 300, 0, DIFFICULTY_NONE);
     DungeonPlayer player(map, RACE_ORC, 2620000 + KargQuest * 4 + RACE_ORC);
@@ -128,13 +128,44 @@ void CheckKargHall(bool baseline)
     Require(companion, "The original reward did not publish the private Karg");
     AcceptAt(player, map, *companion, KargQuest);
     Require(player.IsActiveQuest(KargQuest), "The original personal Karg did not offer the quest");
-    companion->DespawnOrUnsummon();
+
+    auto first = WorldDatabase.Query("SELECT MAX(guid) FROM creature WHERE guid NOT IN(347609,348833)");
+    Require(first && !first->Fetch()[0].IsNull(), "The fixture needs an original Thunderlord to verify progress reset");
+    uint64 const partialKillSpawn = first->Fetch()[0].GetUInt64();
+    Kill(player, map, FindEnemy(map, partialKillSpawn), false);
+    Require(player.GetQuestObjectiveData(KargQuest, ThunderlordCredit) == 1, "Expected one real death before abandoning");
+
     player.SetRewardedQuest(33493);
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = player.FindQuestSlot(KargQuest);
+    player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    Require(!player.IsActiveQuest(KargQuest) && !player.GetQuestRewardStatus(KargQuest),
+        "The abandon packet did not clear the active, unrewarded attempt");
+
+    if (missingCompanion)
+    {
+        auto const guid = companion->GetGUID();
+        companion->DespawnOrUnsummon();
+        map.RemoveAllObjectsInRemoveList();
+        Require(!map.GetCreature(guid), "The lost-companion control still has its original Karg actor");
+        player.SetRewardedQuest(33010);
+        AcceptAt(player, map, hall, KargQuest);
+        Require(!player.IsActiveQuest(KargQuest) && !player.GetQuestRewardStatus(KargQuest),
+            "Hunter's Hall unexpectedly started an abandoned quest without an authored starter relation");
+        std::cout << "OPEN quest 33785 actual abandonment after saved Return to the Pack; Hunter's Hall cannot reoffer after companion loss\n";
+        return;
+    }
+
+    AcceptAt(player, map, *companion, KargQuest);
+    Require(player.IsActiveQuest(KargQuest) && player.GetQuestObjectiveData(KargQuest, ThunderlordCredit) == 0,
+        "The retained personal Karg did not reoffer the quest with a clean counter after Return to the Pack");
+    companion->DespawnOrUnsummon();
     player.SetRewardedQuest(33010);
     claim(hall, *quest);
     Require(!player.GetQuestRewardStatus(KargQuest), "Hunter's Hall rewarded an unfinished quest");
 
-    auto enemies = WorldDatabase.Query("SELECT guid FROM creature WHERE guid NOT IN(347609,348833) ORDER BY guid LIMIT 25");
+    auto enemies = WorldDatabase.PQuery("SELECT guid FROM creature WHERE guid NOT IN(347609,348833,%llu) ORDER BY guid LIMIT 25",
+        static_cast<unsigned long long>(partialKillSpawn));
     Require(bool(enemies), "The Hunter's Hall fixture has no authored Thunderlord placements");
     uint32 count = 0;
     do
@@ -161,7 +192,7 @@ void CheckKargHall(bool baseline)
     claim(hall, *quest);
     Require(player.GetQuestRewardStatus(KargQuest) != baseline, "Unexpected native Hunter's Hall reward result");
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL Karg blocked by the missing flag\n" :
-        "PASS original Karg offer, 25 distinct actual Thunderlord deaths, and one Hunter's Hall reward\n");
+        "PASS original Karg offer and reaccept after saved Return to the Pack, clean counter, 25 distinct actual Thunderlord deaths and one Hunter's Hall reward\n");
 }
 }
 
@@ -189,7 +220,7 @@ int main(int argc, char** argv)
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         LoadKargFixture();
-        CheckKargHall(std::getenv("NAZGRIM_GRAVE_BASELINE") != nullptr);
+        CheckKargHall(std::getenv("NAZGRIM_GRAVE_BASELINE") != nullptr, std::getenv("LEGION_KARG_LOST_COMPANION") != nullptr);
     }
     catch (std::exception const& error)
     {
