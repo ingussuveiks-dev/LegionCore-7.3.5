@@ -1432,7 +1432,7 @@ elseif($CloudSerpentRings){
 }
 if($DraenorIntroVisuals){
  $probeSource = "$PSScriptRoot/DraenorIntroVisualSpellAreasNative.cpp"
- [IO.File]::WriteAllText("$out/NativeDraenorIntroVisuals.inc",$query+' " WHERE ID IN(34420,34436,34741,34439,34987,34446,35884,34437) ORDER BY ID"')
+ [IO.File]::WriteAllText("$out/NativeDraenorIntroVisuals.inc",$query+' " WHERE ID IN(34420,34436,34741,34439,34987,34446,35884,34437,35005,35019) ORDER BY ID"')
 }
 if($UmbralHallsYrel){
  $probeSource = "$PSScriptRoot/UmbralHallsYrelNative.cpp"

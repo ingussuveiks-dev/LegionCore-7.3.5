@@ -1,6 +1,10 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
 
+#include <fstream>
+#include <sstream>
+#include <tuple>
+
 namespace
 {
 constexpr uint32 TanaanIntro = 1265, TanaanZone = 7025, BloodBowl = 7041, UmbralHalls = 7042;
@@ -13,9 +17,49 @@ void CheckScene(LootPlayer& player, uint32 spell, uint32 package, bool expected,
     auto scene = effect ? sSpellMgr->GetSpellScene(effect->MiscValue) : nullptr;
     Require(effect && effect->ApplyAuraName == SPELL_AURA_ACTIVATE_SCENE && scene && scene->SceneScriptPackageID == int32(package) &&
         scene->scriptID == script, "The original scene binding is missing");
-    Require(player.HasAura(spell) == expected, "Native area update applied the wrong scene aura");
+    if (player.HasAura(spell) != expected)
+        throw std::runtime_error("Native area update set scene aura " + std::to_string(spell) +
+            (expected ? " inactive" : " active") + " for race " + std::to_string(player.getRace()));
     if (expected)
         Require(player.HasSceneStatus(effect->MiscValue, SCENE_LAUNCH), "Native spell aura did not publish its scene");
+}
+
+void CheckArmingPrisoners(Map& map, bool baseline)
+{
+    Position const yrel(4613.97f, -2223.53f, 9.63803f, 1.28408f);
+    Position const thrall(4627.54f, -2259.73f, 19.4881f, 2.37951f);
+    for (auto const& [race, before, prepare, guid, arrival] : {
+        std::tuple{RACE_HUMAN, 34436u, 35019u, 546u, yrel}, std::tuple{RACE_ORC, 34741u, 35005u, 547u, thrall}})
+    {
+        LootPlayer player(KeepSession(map, "Blackrock arming prisoners probe"), map, guid, arrival);
+        PrepareVisitor(player, race);
+        player.SetLevel(90);
+        player.SetRewardedQuest(before);
+        player.UpdateZone(TanaanZone, BlackrockQuarry);
+        Require(player.GetAreaId() == BlackrockQuarry, "The original Prepare for Battle quest giver must be in Blackrock Quarry");
+        CheckScene(player, 163770, 922, !baseline);
+        CheckScene(player, 163246, 906, false);
+
+        player.SetQuestStatus(prepare, QUEST_STATUS_COMPLETE);
+        player.SetQuestSlot(0, prepare);
+        player.SetQuestUpdate(prepare);
+        CheckScene(player, 163246, 906, false);
+
+        player.RemoveActiveQuest(prepare);
+        player.SetQuestSlot(0, 0);
+        player.SetRewardedQuest(prepare);
+        player.SetQuestUpdate(prepare);
+        CheckScene(player, 163770, 922, baseline);
+        CheckScene(player, 163246, 906, !baseline);
+        Require(player.GetQuestStatus(34439) == QUEST_STATUS_NONE, "Arming Prisoners started The Battle of the Forge");
+
+        player.SetQuestStatus(34439, QUEST_STATUS_INCOMPLETE);
+        player.SetQuestSlot(0, 34439);
+        player.SetQuestUpdate(34439);
+        CheckScene(player, 163246, 906, baseline);
+    }
+    std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: Blackrock transit scene starts only after reward and Arming Prisoners waits for the next quest\n" :
+        "PASS both Blackrock reward-state transitions from Cave to Ridge to Arming Prisoners and cleanup at The Battle of the Forge\n");
 }
 
 void CheckDraenorVisuals()
@@ -23,13 +67,26 @@ void CheckDraenorVisuals()
     bool const repaired = !sConfigMgr->GetBoolDefault("NativeDraenorIntroVisuals.Baseline", false);
     bool const blackrockRepaired = !sConfigMgr->GetBoolDefault("NativeDraenorIntroVisuals.BlackrockBaseline", false);
     bool const prodigalRepaired = !sConfigMgr->GetBoolDefault("NativeDraenorIntroVisuals.ProdigalBaseline", false);
+    bool const prepareBaseline = std::getenv("LEGION_TANAAN_PREPARE_BASELINE") != nullptr;
     LoadBarrensQuests(
 #include "NativeDraenorIntroVisuals.inc"
-        , 8);
+        , 10);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (159176,159177,161119,162676,163263,163452,163618,178256)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (628,629,672,723,730,736,740)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (628,629,672,723,730,736,740)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (159176,159177,161119,162676,163246,163263,163452,163618,163770,178256)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (628,629,672,723,729,730,736,740,753)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (628,629,672,723,729,730,736,740,753)");
+    if (auto const* path = std::getenv("LEGION_TANAAN_PREPARE_SQL"))
+    {
+        auto shadow = WorldDatabase.Query("SHOW CREATE TABLE spell_area");
+        Require(shadow && shadow->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+            "The candidate requires a private spell_area table");
+        std::ifstream file(path);
+        Require(bool(file), "The Blackrock Prepare for Battle migration could not be opened");
+        std::ostringstream sql;
+        sql << file.rdbuf();
+        WorldDatabase.DirectExecute(sql.str().c_str());
+        WorldDatabase.DirectExecute(sql.str().c_str());
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sSpellMgr->LoadSpellScene();
     sSpellMgr->LoadSpellAreas();
@@ -163,6 +220,8 @@ void CheckDraenorVisuals()
     Require(!horde.HasAura(prodigalSpell), "The Prodigal Frostwolf scene aura remained after turn-in");
     std::cout << (prodigalRepaired ? "PASS native Prodigal Frostwolf scene entry, terminal receipt and aura cleanup\n" :
         "EXPECTED COUNTERFACTUAL: original Prodigal Frostwolf rules suppress the existing scene\n");
+
+    CheckArmingPrisoners(map, prepareBaseline);
 }
 }
 
