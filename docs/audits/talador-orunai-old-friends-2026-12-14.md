@@ -1,0 +1,9 @@
+# Old Friends, New Enemies (35226)
+
+Horde pēc 33754 atlīdzības pieņem 35226 pie Durotana 75806/326544. Atsevišķais Durotans 81733/378806 Orunai Village fāzē 4240 dod ierašanos un ar 164519 izsauc personīgo sarunas aktieri 81698. Sākotnējās 164514, 164520 un 164524 secīgi publicē Lieutenant Dilka 81700, Orgrim 81699 un Iron Boat 81701. Pēc sarunas Durotana rīcības saraksts ieskaita konfrontāciju un palaiž Dilka kauju. Īstā Dilka nāve atgriež signālu Durotanam un dod 81704. Atlīdzību izsniedz 75958/378783 alā. [WoD maršruts](https://www.wow-pro.com/horde-talador-guide-source/) [Kaujas un alas apraksts](https://www.wowhead.com/quest=35226/old-friends-new-enemies)
+
+Agrāk konfrontācijas un Dilka ieskaites darbības izvēlējās tuvāko spēlētāju attiecīgi 15 un 10 jardu rādiusā ap personīgo Durotanu. Zondē mājdzīvnieks nogalināja Dilka, kamēr īpašnieks atradās vairāk nekā 10 jardus no Durotana. Nāves ieskaite palika 0. Abas ieskaites tagad izmanto personīgā aktiera izsaucēju. Esošā saruna un īstās nāves signāls joprojām iedarbina abas darbības.
+
+Kandidāta un darba zondēs pārbaudīta saruna, reāla Dilka kaujas aktivizēšanās un mājdzīvnieka pēdējais sitiens. Ieskaiti pārbaudīja pie Durotana un ārpus agrākā 10 jardu rādiusa. Abos gadījumos alas Durotans izmaksāja vienu atlīdzību. Pirms 33754 atlīdzības 35226 nebija pieejams, un Alliance tēlam Horde piedāvājums tika noraidīts. Zonde lietoja sagatavotu 33754 atlīdzības ierakstu un pārvietoja spēlētāju līdzi Durotana gaitai. Orgrima faktisko iekāpšanu laivā un aizbraukšanu, stāsta balsis un divu vienlaicīgu spēlētāju ainu vēl jāpārbauda klientā.
+
+Abi darba serveri sasniedza gatavību un pabeidza darbu ar kodu 0. Atkārtotajās zondēs nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Diagnostikas 106 faili saglabāti `fixed/2026-12-14-draenor-open86-orunai-owner-credit/`. `manifest.json` SHA-256 ir `1693985CA70C9C2CEFF0903BDB442AFAF605588EABE2CA4049A7BDD0DC79D4B4`.
