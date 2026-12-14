@@ -6,6 +6,8 @@
 #include "ObjectAccessor.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SmartAI.h"
+#include "SpellInfo.h"
 
 namespace
 {
@@ -16,6 +18,76 @@ constexpr uint32 TaladorMap = 1116;
 constexpr uint32 AuchenaiPrecipice = 7114;
 constexpr uint32 FactionHostile = 14;
 constexpr uint32 MonsterHostileToMineWorkers = 2634;
+
+constexpr uint32 KaelynaraAlliance = 34448;
+constexpr uint32 KaelynaraHorde = 34447;
+constexpr uint32 KaelynaraAudience = 78703;
+constexpr uint32 KaelynaraVictory = 78501;
+constexpr uint32 JoruneDeparture = 158496;
+constexpr uint32 JoruneReturn = 158500;
+constexpr uint32 JoruneReturnMenu = 16367;
+Position const JoruneGardenArrival{2531.7f, 2719.86f, 234.954f, 0.767945f};
+
+struct JoruneMage
+{
+    uint32 Quest;
+    uint32 MineSpawn;
+    uint32 GardenSpawn;
+    uint32 MineMenu;
+};
+
+JoruneMage const Elandra{KaelynaraAlliance, 146980514, 146980558, 16357};
+JoruneMage const Manduil{KaelynaraHorde, 330546, 146980559, 16356};
+
+void ConfirmJoruneArrival(Player& player, uint32 quest,
+    std::shared_ptr<QuestCancellationReceipt const> const& receipt, uint8 checks)
+{
+    if (!player.IsAlive() || player.GetQuestCancellationReceipt(quest) != receipt ||
+        player.GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE || player.GetQuestObjectiveData(quest, KaelynaraAudience))
+        return;
+    if (!player.HasPendingTeleport() && player.GetMapId() == TaladorMap && player.GetExactDist(JoruneGardenArrival) <= 25.0f)
+    {
+        player.KilledMonsterCredit(KaelynaraAudience);
+        return;
+    }
+    if (checks)
+        player.AddDelayedEvent(500, [&player, quest, receipt, checks] { ConfirmJoruneArrival(player, quest, receipt, checks - 1); });
+}
+
+struct npc_talador_jorune_mage : SmartAI
+{
+    explicit npc_talador_jorune_mage(Creature* creature) : SmartAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        JoruneMage const& mage = player->GetTeam() == ALLIANCE ? Elandra : Manduil;
+        if (option != 0 || (menu != mage.MineMenu && menu != JoruneReturnMenu))
+        {
+            SmartAI::sGossipSelect(player, menu, option);
+            return;
+        }
+        if (!player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() || player->isInCombat() ||
+            me->GetMapId() != TaladorMap || !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !me->IsWithinLOSInMap(player))
+            return;
+
+        if (menu == mage.MineMenu && me->GetDBTableGUIDLow() == mage.MineSpawn &&
+            player->GetQuestStatus(mage.Quest) == QUEST_STATUS_INCOMPLETE)
+        {
+            auto receipt = player->GetQuestCancellationReceipt(mage.Quest);
+            if (!receipt)
+                return;
+            player->PlayerTalkClass->SendCloseGossip();
+            if (player->CastSpell(player, JoruneDeparture, true) == SPELL_CAST_OK)
+                ConfirmJoruneArrival(*player, mage.Quest, receipt, 20);
+        }
+        else if (menu == JoruneReturnMenu && me->GetDBTableGUIDLow() == mage.GardenSpawn &&
+            player->GetQuestStatus(mage.Quest) == QUEST_STATUS_COMPLETE && player->GetQuestObjectiveData(mage.Quest, KaelynaraVictory))
+        {
+            player->PlayerTalkClass->SendCloseGossip();
+            player->CastSpell(player, JoruneReturn, true);
+        }
+    }
+};
 
 struct MineRescuePair
 {
@@ -292,5 +364,6 @@ void AddSC_wod_talador()
 {
     RegisterCreatureAI(npc_talador_auchindoun_gatekeeper);
     RegisterCreatureAI(npc_talador_mine_attacker);
+    RegisterCreatureAI(npc_talador_jorune_mage);
     new condition_talador_has_garrison();
 }
