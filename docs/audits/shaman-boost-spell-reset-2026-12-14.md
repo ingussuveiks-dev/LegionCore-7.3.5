@@ -1,0 +1,9 @@
+# Burvestību atiestatīšana pēc 100. līmeņa uzlabojuma
+
+14. decembra avārijā kuģa kartē 1557 ielogošanās apstrāde izsauca `Player::resetSpells`. Avārijas izmetne un atbilstošā darba būves saišu karte novieto piekļuves izņēmumu šīs funkcijas sākotnējā burvestību iterācijā. `removeSpell` drīkst izdzēst tikko iemācītu ierakstu un tā atkarības. Vecais cikls pēc dzēšanas turpināja izmantot to pašu iteratoru. Steka izsekojumā ir ielogošanās apstrāde. Talantu logs tika atvērts tajā pašā laikā. Iepriekšējs 60. līmenis dod papildu apgūtas burvestības un var atklāt kļūdu arī šajā ceļā.
+
+Atiestatīšana atlasa burvestību ID pirms saraksta mainīšanas. Profesiju, jāšanas un ģildes burvestību atlases noteikumi un parastā atkārtotās apgūšanas secība saglabāti. Atiestatīšanas prasība atmiņā tiek noņemta pēc apgūšanas, un saglabāšanas cikls to raksta kopā ar burvestību stāvokli. Kuģa apmācības filtrs paliek tajā pašā ceļā.
+
+Kontrolētajā pārbaudē izpildīts aktuālais `Player::resetSpells` kods ar pārbaudītiem MSVC iteratoriem, dzēšot arī atkarīgo ierakstu. Pārbaudīta profesiju, jāšanas un ģildes spēju saglabāšana, secīga apgūšana un atkārtojums pēc pārtrauktas apgūšanas. Atjaunotajā darba Release izpildfailā saišu karte identificē jauno `Player.obj`. Abi darba serveri sasniedza gatavību un korekti beidza pārbaudi ar kodu 0. Pēc pārbaudēm nebija jaunu servera diagnostikas rindu, avāriju vai papildinājumu `DBErrors.log`.
+
+Avārijas dēļ viena saglabāta šamaņa burvestību atiestatīšanas atzīme jau bija nodzēsta. Apturētā serverī ar mērķētu, pārbaudītu transakciju atjaunota tikai šī atzīme. Datu bāzes pārbaude apstiprināja saglabāto kuģa atrašanās vietu un specializāciju. Oriģinālā avārijas izmetne un steks paliek aktīvajā `Crashes` mapē līdz ielogošanās pārbaudei. Cilvēka pārbaudei klientā paliek kuģa ielāde, talantu logs un parasto burvestību parādīšanās uz salas.

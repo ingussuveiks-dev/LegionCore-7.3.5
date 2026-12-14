@@ -32861,14 +32861,14 @@ void Player::SetItemCooldown(Item* pItem, uint32 cooldown)
 
 void Player::resetSpells()
 {
-    // not need after this call
-    if (HasAtLoginFlag(AT_LOGIN_RESET_SPELLS))
-        RemoveAtLoginFlag(AT_LOGIN_RESET_SPELLS, true);
-
-    for (PlayerSpellMap::iterator iter = m_spells.begin(); iter != m_spells.end(); ++iter)
+    // Removing a spell may erase it and other spells it taught. Keep only IDs
+    // so the removal pass never advances an invalidated spellbook iterator.
+    std::vector<uint32> resettableSpells;
+    resettableSpells.reserve(m_spells.size());
+    for (auto const& spell : m_spells)
     {
         bool isSkill = false;
-        SkillLineAbilityMapBounds spellBounds = sSpellMgr->GetSkillLineAbilityMapBounds(iter->first);
+        SkillLineAbilityMapBounds spellBounds = sSpellMgr->GetSkillLineAbilityMapBounds(spell.first);
         for (SkillLineAbilityMap::const_iterator spell_idx = spellBounds.first; spell_idx != spellBounds.second; ++spell_idx)
         {
             uint32 skill = spell_idx->second->SkillLine;
@@ -32880,13 +32880,19 @@ void Player::resetSpells()
         }
 
         if (!isSkill)
-            removeSpell(iter->first, false, false);           // only iter->first can be accessed, object by iter->second can be deleted already
+            resettableSpells.push_back(spell.first);
     }
+
+    for (uint32 spellId : resettableSpells)
+        removeSpell(spellId, false, false);
 
     LearnDefaultSkills();
     LearnCustomSpells();
     learnQuestRewardedSpells();
     UpdateSkillsForLevel();
+
+    // Persist the cleared request with the rebuilt spellbook on the next save.
+    RemoveAtLoginFlag(AT_LOGIN_RESET_SPELLS);
 }
 
 void Player::UpdateSkillsForLevel()
