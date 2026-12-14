@@ -1,0 +1,205 @@
+#define DRAENOR_LEVELING_COMBAT_SUPPORT_ONLY
+#include "NativeDraenorLevelingCombat.cpp"
+
+#include "AchievementMgr.h"
+#include "LootMgr.h"
+
+namespace
+{
+constexpr uint32 KargQuest = 33785;
+constexpr uint32 ThunderlordCredit = 74186;
+constexpr uint32 HallKarg = 74238;
+constexpr uint64 HallSpawn = 348833;
+
+void LoadKargFixture()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
+        "JOIN legion_world.creature_template_wdb w ON w.Entry=c.id WHERE c.map=1116 AND "
+        "(c.guid IN(347609,348833) OR (c.areaId IN(6867,6868,6779) AND w.KillCredit1=74186 AND c.PhaseId='' AND c.spawntimesecs>0))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT l.* FROM legion_world.creature_loot_template l "
+        "WHERE l.Entry IN(SELECT t.lootid FROM creature c JOIN legion_world.creature_template t ON t.entry=c.id WHERE t.lootid>0)");
+    if (auto const* path = std::getenv("LEGION_KARG_HALL_SQL"))
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE karg_hall_template_seed AS SELECT * FROM legion_world.creature_template");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template LIKE karg_hall_template_seed");
+        auto table = WorldDatabase.Query("SHOW CREATE TABLE creature_template");
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+            "The candidate requires a private creature template table");
+        WorldDatabase.DirectExecute("INSERT INTO creature_template SELECT * FROM karg_hall_template_seed");
+        std::ifstream file(path);
+        Require(bool(file), "The Karg hall migration could not be opened");
+        std::ostringstream sql;
+        sql << file.rdbuf();
+        WorldDatabase.DirectExecute(sql.str().c_str());
+        WorldDatabase.DirectExecute(sql.str().c_str());
+        sObjectMgr->LoadCreatureTemplates();
+    }
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts "
+        "WHERE (source_type=0 AND entryorguid IN(72373,73097)) OR (source_type=9 AND entryorguid BETWEEN 7309700 AND 7309703)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6720");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
+        "WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=6720) OR (SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(32993,33785)) "
+        "OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(72373,73097,7309700,7309701,7309702,7309703))");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    LootIdSet lootIds, referenceIds;
+    LootTemplates_Creature.LoadAndCollectLootIds(lootIds);
+    LootTemplates_Reference.LoadAndCollectLootIds(referenceIds);
+    LootTemplates_Creature.CheckLootRefs();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 2000000);
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadPhaseDefinitions();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sConditionMgr->LoadConditions();
+    sAchievementMgr->LoadCriteriaList();
+    sAchievementMgr->LoadAchievementCriteriaData();
+    sAchievementMgr->LoadAchievementReferenceList();
+    sAchievementMgr->LoadCompletedAchievements();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_SmartScripts();
+    sScriptMgr->SwapScriptContext(true);
+    sSmartScriptMgr->LoadSmartAIFromDB();
+}
+
+void CheckKargHall(bool baseline)
+{
+    Map map(Draenor, 300, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, RACE_ORC, 2620000 + KargQuest * 4 + RACE_ORC);
+    Prepare(player);
+    player.SetLevel(92);
+    player.GetReputationMgr().LoadFromDB(nullptr);
+    player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+    auto& hall = FindEnemy(map, HallSpawn);
+    Require(hall.GetEntry() == HallKarg && hall.hasInvolvedQuest(KargQuest) && !hall.hasQuest(KargQuest),
+        "The existing Hunter's Hall quest relation changed");
+    Require(hall.isQuestGiver() != baseline,
+        "Hunter's Hall did not load the expected questgiver flag");
+    auto const* quest = sQuestDataStore->GetQuestTemplate(KargQuest);
+    Require(quest, "The authored Karg quest was not loaded");
+    auto claim = [&](Creature& giver, Quest const& rewardQuest)
+    {
+        UpdateQuestPhase(player, map, giver);
+        WorldPackets::Quest::QuestGiverChooseReward packet{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+        packet.QuestID = rewardQuest.GetQuestId();
+        packet.QuestGiverGUID = giver.GetGUID();
+        packet.ItemChoiceID = ChooseReward(player, rewardQuest);
+        player.GetSession()->HandleQuestGiverChooseReward(packet);
+        auto const money = player.GetMoney();
+        auto const experience = player.GetUInt32Value(PLAYER_FIELD_XP);
+        auto const faction = rewardQuest.RewardFactionId[0];
+        auto const reputation = faction ? player.GetReputationMgr().GetReputation(faction) : 0;
+        player.GetSession()->HandleQuestGiverChooseReward(packet);
+        Require(player.GetMoney() == money && player.GetUInt32Value(PLAYER_FIELD_XP) == experience &&
+            (!faction || player.GetReputationMgr().GetReputation(faction) == reputation), "A duplicate turn-in granted another reward");
+        if (packet.ItemChoiceID && player.GetItemCount(packet.ItemChoiceID))
+            player.DestroyItemCount(packet.ItemChoiceID, player.GetItemCount(packet.ItemChoiceID), true);
+    };
+
+    AcceptAt(player, map, hall, KargQuest);
+    claim(hall, *quest);
+    Require(!player.IsActiveQuest(KargQuest) && !player.GetQuestRewardStatus(KargQuest),
+        "The ender offered or automatically rewarded the quest");
+
+    player.SetRewardedQuest(32992);
+    auto const* previous = sQuestDataStore->GetQuestTemplate(32993);
+    Require(previous && !previous->GetObjectives().empty(), "The preceding Karg quest was missing");
+    player.AddQuestAndCheckCompletion(previous, nullptr);
+    player.SetQuestObjectiveData(previous, &previous->GetObjectives().front(), 1);
+    player.CompleteQuest(32993);
+    auto& original = FindEnemy(map, 347609);
+    claim(original, *previous);
+    Require(player.GetQuestRewardStatus(32993), "The preceding quest could not be turned in");
+    for (uint32 t = 0; t < 5000; t += 100)
+    {
+        original.Update(100);
+        player.Unit::Update(100);
+        map.MoveAllCreaturesInMoveList();
+    }
+    Creature* companion = nullptr;
+    if (auto const* summons = player.GetSummonList(73097))
+        for (auto guid : *summons)
+            if (auto* creature = map.GetCreature(guid); creature && creature->IsAlive())
+            {
+                companion = creature;
+                break;
+            }
+    Require(companion, "The original reward did not publish the private Karg");
+    AcceptAt(player, map, *companion, KargQuest);
+    Require(player.IsActiveQuest(KargQuest), "The original personal Karg did not offer the quest");
+    companion->DespawnOrUnsummon();
+    player.SetRewardedQuest(33493);
+    player.SetRewardedQuest(33010);
+    claim(hall, *quest);
+    Require(!player.GetQuestRewardStatus(KargQuest), "Hunter's Hall rewarded an unfinished quest");
+
+    auto enemies = WorldDatabase.Query("SELECT guid FROM creature WHERE guid NOT IN(347609,348833) ORDER BY guid LIMIT 25");
+    Require(bool(enemies), "The Hunter's Hall fixture has no authored Thunderlord placements");
+    uint32 count = 0;
+    do
+    {
+        auto& enemy = FindEnemy(map, enemies->Fetch()[0].GetUInt64());
+        if (count % 3 == 2)
+            KillWithGuardian(player, map, enemy);
+        else
+            Kill(player, map, enemy, count % 3 == 1);
+        Require(player.GetQuestObjectiveData(KargQuest, ThunderlordCredit) == ++count,
+            "An original Thunderlord death failed to credit the quest");
+    } while (enemies->NextRow());
+    Require(count == 25 && player.GetQuestStatus(KargQuest) == QUEST_STATUS_COMPLETE,
+        "The real deaths did not finish Karg Unchained");
+
+    UpdateQuestPhase(player, map, hall);
+    Require(player.CanInteractWithQuestGiver(&hall) != baseline, "Unexpected native questgiver interaction result");
+    if (!baseline)
+    {
+        auto const marker = player.GetQuestDialogStatus(&hall);
+        Require(marker == QuestGiverStatus::RewardCompleteNoPOI || marker == QuestGiverStatus::RewardCompletePOI,
+            "Hunter's Hall did not publish the completed quest marker");
+    }
+    claim(hall, *quest);
+    Require(player.GetQuestRewardStatus(KargQuest) != baseline, "Unexpected native Hunter's Hall reward result");
+    std::cout << (baseline ? "EXPECTED COUNTERFACTUAL Karg blocked by the missing flag\n" :
+        "PASS original Karg offer, 25 distinct actual Thunderlord deaths, and one Hunter's Hall reward\n");
+}
+}
+
+int main(int argc, char** argv)
+{
+    int result = EXIT_SUCCESS;
+    try
+    {
+        InitializeDungeon(argc, argv);
+        auto chars = CharacterDatabase.Query("SELECT DATABASE()");
+        auto auth = LoginDatabase.Query("SELECT DATABASE()");
+        Require(chars && chars->Fetch()[0].GetString() == "fixture_char" && auth &&
+            auth->Fetch()[0].GetString() == "fixture_auth", "Use isolated character and login schemas");
+        CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+        DisableMgr::LoadDisables();
+        sObjectMgr->LoadItemTemplates();
+        sObjectMgr->LoadPlayerInfo();
+        sSpellMgr->LoadSpellProcEvents();
+        sSpellMgr->LoadSpellProcs();
+        sSpellMgr->LoadSpellPrcoCheck();
+        sSpellMgr->LoadSpellBonusess();
+        sSpellMgr->LoadSpellThreats();
+        std::unordered_map<uint32, std::vector<uint32>> const maps{{Draenor, {}}};
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+        LoadKargFixture();
+        CheckKargHall(std::getenv("NAZGRIM_GRAVE_BASELINE") != nullptr);
+    }
+    catch (std::exception const& error)
+    {
+        std::cerr << error.what() << '\n';
+        result = EXIT_FAILURE;
+    }
+    CharacterDatabase.Close();
+    LoginDatabase.Close();
+    WorldDatabase.Close();
+    HotfixDatabase.Close();
+    MySQL::Library_End();
+    return result;
+}
