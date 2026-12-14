@@ -1,0 +1,178 @@
+#define DRAENOR_LEVELING_COMBAT_SUPPORT_ONLY
+#include "NativeDraenorLevelingCombat.cpp"
+
+namespace
+{
+constexpr uint32 PrepareWeapons = 112337;
+constexpr uint32 CaveToRidge = 163770, ArmingPrisoners = 163246;
+constexpr uint32 BattleOfTheForge = 34439;
+
+std::vector<Route> const PrepareBattleRoutes =
+{
+    {35019, RACE_HUMAN, 90, 258958, 258958, {34436}, {PrepareWeapons}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34434}, 0, false, 0, TanaanIntro},
+    {35005, RACE_ORC, 90, 258959, 258959, {34741}, {PrepareWeapons}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34740}, 0, false, 0, TanaanIntro},
+    {BattleOfTheForge, RACE_HUMAN, 90, 258964, 258964, {}, {}, 0, 0, {}, 0, false, 0, TanaanIntro}
+};
+
+void LoadPrepareBattleScenes()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (163246,163770)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (729,753)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (729,753)");
+    if (auto const* path = std::getenv("LEGION_TANAAN_PREPARE_SQL"))
+    {
+        auto shadow = WorldDatabase.Query("SHOW CREATE TABLE spell_area");
+        Require(shadow && shadow->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+            "The candidate requires a private spell_area table");
+        std::ifstream file(path);
+        Require(bool(file), "The Blackrock Prepare for Battle migration could not be opened");
+        std::ostringstream sql;
+        sql << file.rdbuf();
+        WorldDatabase.DirectExecute(sql.str().c_str());
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sSpellMgr->LoadSpellScene();
+    sSpellMgr->LoadSpellAreas();
+}
+
+void AcknowledgeScene(DungeonPlayer& player, uint32 sceneId)
+{
+    uint32 instance = 0;
+    for (auto const& [id, scene] : player.*Access(CostOfWarSceneInstancesTag{}))
+        if (scene == sceneId)
+            instance = std::max(instance, id);
+    Require(instance != 0, "The original scene did not publish an active instance");
+    WorldPackets::Scene::SceneInstance playback{WorldPacket(CMSG_SCENE_PLAYBACK_COMPLETE)};
+    playback.SceneInstanceID = instance;
+    player.GetSession()->HandleScenePlaybackComplete(playback);
+    Require(player.HasSceneStatus(sceneId, SCENE_COMPLETE), "The native playback acknowledgement was not recorded");
+}
+
+void CheckPrepareBattle(Route const& route, bool baseline)
+{
+    Map map(TanaanIntro, route.Quest + route.Race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, route.Race, 2620000 + route.Quest * 4 + route.Race);
+    Prepare(player);
+    player.SetLevel(route.Level);
+    for (uint32 prerequisite : route.PhaseHistory)
+        player.SetRewardedQuest(prerequisite);
+
+    Creature& giver = FindEnemy(map, route.Giver);
+    UpdateQuestPhase(player, map, giver);
+    AcceptAt(player, map, giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "Prepare for Battle ignored its prerequisite");
+    player.SetRewardedQuest(route.Prerequisites.front());
+    UpdateQuestPhase(player, map, giver);
+    Require(player.GetAreaId() == 7043, "The original questgiver is outside Blackrock Quarry");
+    Require(player.HasAura(CaveToRidge) != baseline && player.HasSceneStatus(753, SCENE_LAUNCH) != baseline,
+        "Unexpected Cave to Ridge state before acceptance");
+    Require(!player.InSamePhase(&giver), "The quarry actor appeared before the arrival scene completed");
+    AcceptAt(player, map, giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The quarry quest was available before the arrival scene completed");
+    if (baseline)
+    {
+        std::cout << "EXPECTED COUNTERFACTUAL quest " << route.Quest <<
+            " Cave to Ridge does not launch and the arrival-phase giver remains hidden\n";
+        return;
+    }
+
+    AcknowledgeScene(player, 753);
+    UpdateQuestPhase(player, map, giver);
+    Require(player.HasSceneStatus(753, SCENE_COMPLETE) && !player.HasAura(CaveToRidge),
+        "Quarry area refresh replayed the acknowledged arrival scene");
+    Require(player.InSamePhase(&giver), "The arrival scene acknowledgement did not reveal the original questgiver");
+    AcceptAt(player, map, giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original giver did not offer Prepare for Battle");
+    Quest const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+    Require(quest && quest->GetObjectives().size() == 1, "The original weapon objective is missing");
+    auto const& objective = quest->GetObjectives().front();
+    Require(objective.Type == QUEST_OBJECTIVE_ITEM && objective.ObjectID == PrepareWeapons && objective.Amount == 30,
+        "The original weapon requirement changed");
+    CollectQuestItems(player, map, objective);
+    UpdateQuestPhase(player, map, giver);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && !player.HasAura(ArmingPrisoners),
+        "Arming Prisoners started before the weapon reward or item credit failed");
+
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = route.Quest;
+    reward.QuestGiverGUID = giver.GetGUID();
+    reward.ItemChoiceID = ChooseReward(player, *quest);
+    Require(reward.ItemChoiceID && !player.GetItemCount(reward.ItemChoiceID), "The original reward choice is missing or already present");
+    auto moneyBefore = player.GetMoney();
+    auto weaponsBefore = player.GetItemCount(PrepareWeapons);
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(route.Quest) && player.GetMoney() > moneyBefore &&
+        player.GetItemCount(PrepareWeapons) == weaponsBefore - objective.Amount, "Native reward did not consume 30 weapons or grant money");
+    Require(player.GetQuestStatus(BattleOfTheForge) == QUEST_STATUS_NONE, "The next quest was accepted automatically");
+    auto moneyAfter = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    auto rewardCount = player.GetItemCount(reward.ItemChoiceID);
+    if (rewardCount)
+        player.DestroyItemCount(reward.ItemChoiceID, rewardCount, true);
+    Require(player.GetMoney() == moneyAfter && rewardCount == 1, "The native reward failed to award exactly one choice and one money reward");
+    Require(!player.HasAura(CaveToRidge) && player.HasAura(ArmingPrisoners) &&
+        player.HasSceneStatus(729, SCENE_LAUNCH), "The native reward did not switch the scene");
+
+    Creature& cordana = FindEnemy(map, PrepareBattleRoutes.back().Giver);
+    AcknowledgeScene(player, 729);
+    UpdateQuestPhase(player, map, cordana);
+    Require(player.HasSceneStatus(729, SCENE_COMPLETE) && !player.HasAura(ArmingPrisoners),
+        "Quarry area refresh replayed Arming Prisoners");
+    AcceptAt(player, map, cordana, BattleOfTheForge);
+    Require(player.GetQuestStatus(BattleOfTheForge) == QUEST_STATUS_INCOMPLETE &&
+        !player.HasAura(ArmingPrisoners), "The real follow-up acceptance did not stop the scene");
+    if (player.GetItemCount(PrepareWeapons))
+        player.DestroyItemCount(PrepareWeapons, player.GetItemCount(PrepareWeapons), true);
+    std::cout << "PASS quest " << route.Quest <<
+        " original acceptance, 30 looted weapons, one reward and follow-up scene transitions\n";
+}
+}
+
+int main(int argc, char** argv)
+{
+    bool initialized = false;
+    int result = EXIT_SUCCESS;
+    try
+    {
+        InitializeDungeon(argc, argv);
+        initialized = true;
+        auto chars = CharacterDatabase.Query("SELECT DATABASE()");
+        auto auth = LoginDatabase.Query("SELECT DATABASE()");
+        Require(chars && chars->Fetch()[0].GetString() == "fixture_char" && auth &&
+            auth->Fetch()[0].GetString() == "fixture_auth", "Use isolated character and login schemas");
+        CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+        DisableMgr::LoadDisables();
+        sObjectMgr->LoadItemTemplates();
+        sObjectMgr->LoadPlayerInfo();
+        sSpellMgr->LoadSpellProcEvents();
+        sSpellMgr->LoadSpellProcs();
+        sSpellMgr->LoadSpellBonusess();
+        sSpellMgr->LoadSpellThreats();
+        std::unordered_map<uint32, std::vector<uint32>> const maps{{TanaanIntro, {}}};
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+        LoadCombatFixture(PrepareBattleRoutes, true, false, false);
+        LoadPrepareBattleScenes();
+        for (auto const& route : PrepareBattleRoutes)
+            if (route.Quest != BattleOfTheForge)
+                CheckPrepareBattle(route, std::getenv("LEGION_TANAAN_PREPARE_BASELINE") != nullptr);
+    }
+    catch (std::exception const& error)
+    {
+        std::cerr << error.what() << '\n';
+        result = EXIT_FAILURE;
+    }
+    if (initialized)
+    {
+        CharacterDatabase.Close();
+        LoginDatabase.Close();
+        WorldDatabase.Close();
+        HotfixDatabase.Close();
+        MySQL::Library_End();
+    }
+    return result;
+}

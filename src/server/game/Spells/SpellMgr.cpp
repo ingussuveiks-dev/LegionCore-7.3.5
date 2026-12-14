@@ -1162,6 +1162,13 @@ bool SpellArea::IsFitToRequirements(Player const* player, uint32 newZone, uint32
             (player->GetMapId() != FrenzyheartCamp::Map || !FrenzyheartCamp::HasAccess(*player)))
             return false;
 
+        // Completing a Blackrock Quarry scene removes its aura. A new copy
+        // would replace the completion status used by the destination phase.
+        if (autocast && areaId == 7043 && player->GetMapId() == 1265 &&
+            ((spellId == 163770 && player->HasSceneStatus(753, SCENE_COMPLETE)) ||
+             (spellId == 163246 && player->HasSceneStatus(729, SCENE_COMPLETE))))
+            return false;
+
         if (areaId < 0)
             if (player->GetMapId() != abs(areaId))
                 return false;
