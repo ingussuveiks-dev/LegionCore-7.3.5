@@ -17,6 +17,36 @@
 #include "ScriptsData.h"
 #include "KingslayersGuardProgress.h"
 
+namespace
+{
+Position const WindRitualistHome{-8343.12f, 270.484f, 155.43f, 3.76786f};
+// Shift the full wind volume toward the blue floor stripe, along the ritualist's facing.
+Position const FelWindCenter{-8353.49f, 262.98f, 155.43f, 3.76786f};
+}
+
+class spell_kingslayers_fel_wind : public SpellScript
+{
+    PrepareSpellScript(spell_kingslayers_fel_wind);
+
+    bool Load() override
+    {
+        Creature const* ritualist = GetCaster()->ToCreature();
+        return ritualist && ritualist->GetMapId() == 1620 && ritualist->GetEntry() == 108333 &&
+            ritualist->GetDBTableGUIDLow() == 360962;
+    }
+
+    void SetWindCenter(SpellEffIndex)
+    {
+        if (WorldLocation* destination = GetHitDest())
+            destination->Relocate(FelWindCenter);
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_kingslayers_fel_wind::SetWindCenter, EFFECT_1, SPELL_EFFECT_CREATE_AREATRIGGER);
+    }
+};
+
 // 107979 108015
 class npc_garona_halforcen : public CreatureScript
 {
@@ -1477,6 +1507,34 @@ public:
             return destination.GetMapId() == 1620 && destination.GetExactDist(-8342.62f, 271.15f, 155.34f) < 0.1f;
         }
 
+        Creature* FindWindRitualist() const
+        {
+            if (InstanceScript* instance = me->GetInstanceScript())
+                return me->GetMap()->GetCreature(instance->GetGuidData(360962));
+            return nullptr;
+        }
+
+        void PrepareFelWind(Player const* player)
+        {
+            Creature* ritualist = FindWindRitualist();
+            if (!ritualist || !ritualist->IsInWorld() || ritualist->IsPreDelete() || !ritualist->IsAlive() ||
+                !ritualist->InSamePhase(player) || !ritualist->CanTargetQuestObject(player) || !player->CanTargetQuestObject(ritualist))
+                return;
+
+            ritualist->SetReactState(REACT_PASSIVE);
+            if (!ritualist->GetAreaObject(215125))
+                ritualist->CastSpell(ritualist, 215125, true);
+            if (!ritualist->HasAura(215142) && !ritualist->HasUnitState(UNIT_STATE_CASTING))
+                ritualist->CastSpell(ritualist, 215142, false);
+        }
+
+        bool IsPastFelWind(Player const* player) const
+        {
+            // The ritualist faces the throne room. Keep the crossing boundary fixed if he dies.
+            return std::abs(player->GetPositionZ() - WindRitualistHome.GetPositionZ()) < 4.0f &&
+                !WindRitualistHome.HasInArc(static_cast<float>(M_PI), player);
+        }
+
         void IntroCancel()
         {
             introRecipient.Clear();
@@ -1533,6 +1591,12 @@ public:
                 return;
             }
             introDone = true;
+            if (InstanceScript* instance = me->GetInstanceScript())
+                if (GameObject* firewall = me->GetMap()->GetGameObject(instance->GetGuidData(134045)))
+                {
+                    firewall->SetGoState(GO_STATE_READY);
+                    firewall->SetPhaseMask(1, true);
+                }
             player = IntroPlayer(ObjectAccessor::GetPlayer(*me, introRecipient), true, false);
             uint32 const companionEntries[2] = {108333, 64367};
             if (player && IntroDestination(player))
@@ -1541,7 +1605,11 @@ public:
                         if (actor->GetEntry() == companionEntries[i] && actor->IsInWorld() && actor->IsAlive() &&
                             !actor->IsPreDelete() && !actor->IsQuestObjectExpired() && actor->InSamePhase(player) &&
                             actor->CanTargetQuestObject(player) && player->CanTargetQuestObject(actor))
+                        {
+                            if (actor->GetEntry() == 108333)
+                                actor->RemoveAllAreaObjects();
                             actor->DespawnOrUnsummon();
+                        }
             IntroCancel();
         }
 
@@ -1568,6 +1636,7 @@ public:
                 for (Player* candidate : players)
                     if (IntroPlayer(candidate))
                     {
+                        PrepareFelWind(candidate);
                         introRecipient = candidate->GetGUID();
                         introDelay = 5000;
                         IntroPresentation(candidate);
@@ -1590,6 +1659,11 @@ public:
                 IntroCommit(player); // Retry a refused native event, never reissue the accepted travel.
                 return;
             }
+            if (!IsPastFelWind(player))
+            {
+                PrepareFelWind(player);
+                return;
+            }
             IntroScene(player);
             // Cast/factory callbacks may change admission. Re-resolve the full GUID.
             player = IntroPlayer(ObjectAccessor::GetPlayer(*me, introRecipient));
@@ -1597,8 +1671,8 @@ public:
             for (uint32 i = 0; i < 2; ++i)
             {
                 introCompanions[i].Clear();
-                if (Creature* actor = player->FindNearestCreature(companionEntries[i], 50.0f, true))
-                    if (actor->InSamePhase(player) && actor->CanTargetQuestObject(player) && player->CanTargetQuestObject(actor))
+                if (Creature* actor = i == 0 ? FindWindRitualist() : player->FindNearestCreature(companionEntries[i], 50.0f, true))
+                    if (actor->IsAlive() && actor->InSamePhase(player) && actor->CanTargetQuestObject(player) && player->CanTargetQuestObject(actor))
                         introCompanions[i] = actor->GetGUID();
             }
             bool accepted = player->TeleportTo(1620, -8342.62f, 271.15f, 155.34f, 0.0f);
@@ -1950,7 +2024,11 @@ namespace KingslayersAcquisition
             if (Creature* actor = WorldOutro(owner, guid, instance))
             {
                 actor->GetMotionMaster()->MovePoint(0, -8332.05f, 274.51f, 156.83f);
-                if (GameObject* doors = actor->FindNearestGameObject(251106, 60.0f)) doors->SetPhaseMask(2, true);
+                if (GameObject* doors = actor->FindNearestGameObject(251106, 60.0f); doors && doors->GetDBTableGUIDLow() == 134045)
+                {
+                    doors->SetGoState(GO_STATE_ACTIVE);
+                    doors->SetPhaseMask(2, true);
+                }
                 if (Creature* garona = actor->FindNearestCreature(108222, 70.0f, true))
                 {
                     garona->GetMotionMaster()->MovePoint(0, -8426.63f, 213.47f, 155.34f);
@@ -2080,6 +2158,7 @@ void AddSC_Kingslayers()
     new npc_kingslayers_small_events();
 
     new spell_kingslayers_smoke_bomb();
+    RegisterSpellScript(spell_kingslayers_fel_wind);
     new go_kingslayers_door();
     new npc_sister_althea_ebonlocke();
     new npc_merlis_malagan();

@@ -1,0 +1,49 @@
+# The Unseen Blade dārza ieeja
+
+Lietotājs sasniedza rūnas zāli un redzēja Melris Malagan ainu pirms Fel Wind šķērsošanas. ZaFrostPet ieraksta kadros 11:49 un 12:10 rūna jau ir redzama, scenārijs vēl ir 7. posmā, un tālāk durvīs redzams vējš ar kanālu no Fatigued Ritualist. Shadowstep uz Ritualistu ļauj nokļūt viņam aiz muguras. Laikabiedru aprakstos minēta arī izskriešana cauri vējam ar Sprint. [Izspēles fragments](https://www.youtube.com/watch?v=OKF2rJsFHzo&t=709s) · [Scenārija apraksts](https://warcraft.wiki.gg/wiki/The_Unseen_Blade#Stage_7:_On_the_Trail)
+
+Darba datos Fatigued Ritualist 108333 jau atrodas 1620 kartē ar izvietojumu 360962 un skatās uz rūnas zāli. 26972 burvestība 215125 izveido apgabalu 7337, kura darba veidnē saglabāts vizuālis 57062 un vēja virziens ar spēku 9. Ritualists nepalaida burvestību. 215142 ir saistītais Fel Wind kanāls ar vizuāli 57066. 26972 Shadowstep 36554 palaiž 36563, kam ir mērķis aiz iezīmētā aktiera. Melris skripts pārbaudīja attālumu līdz bosam un piecu sekunžu kavējumu, tāpēc pārslēdza posmu, arī kamēr spēlētājs vēl atradās rūnas pusē.
+
+Labojums palaiž vietējo vēja burvestību un kanālu no esošā Ritualista. Melris esošā aina un 51614 ieskaite gaida, līdz tiesīgais spēlētājs nonāk dārza pusē. Robeža rekonstruēta no Ritualista saglabātā izvietojuma un orientācijas. Precīzs oriģinālais paketes aktivizācijas apgabals nav atrasts.
+
+Sasaistē izmantota esošā Release `game-iron-approach.lib` un `scripts.lib` ar pārkompilētu Kingslayers objektu. Pēc korektas darba serveru apstāšanās gatavā EXE un MAP kopētas uz kanonisko Release mapi un pārbaudītas pret sagatavoto būvi. EXE SHA-256 ir `34E2811C49AC04F4EC098CA04F8124FA7648C7A5FA75CE7735E2F7AA1E6831C7`. Migrācija pārvietota uz atjauninātāja mapi pēc EXE kopēšanas. Saglabāta iepriekšējā EXE un MAP kopija, kā arī žurnālu un avāriju metadati mapē `kingslayers-wind-stage`.
+
+Pirmā lietotāja palaišana sasniedza gatavību pēc 32 sekundēm, bet migrācija 34 pievienoja divas rindas ar nederīgu `spellId=0`. Ielādētājs abas noraidīja, un `DBErrors.log` pieauga par 320 baitiem. Esošā 7337 veidne automātiski veido kustības darbības 100 un 101 no `windSpeed`. Migrācija 35 izdzēš tieši abas liekās rindas. Tās atlase pārbaudīta pret darba datiem, un no žurnāla atdalīta precīza jaunā daļa ar SHA-256 `C5014D743DD02D67E5719C57802FD91D81D061AA72EAB275F8F568C569DE7759`. Pilnais žurnāls saglabāts.
+
+Lietotāja otrajā palaišanā migrācija 35 ielādējās ar SHA-1 `751F2CB4B18AAF2142E91DB8BBA21A36E670203E`. Abas rindas darba datubāzē bija noņemtas. Serveris sasniedza gatavību pēc 35 sekundēm bez jaunām servera kļūdām, brīdinājumiem, `DBErrors.log` ierakstiem vai avāriju failiem. Iepriekšējās palaišanas 320 baiti arhivēti ar pārbaudītu SHA-256 mapē `build-extractors/bin/Release/fixed/2026-12-14-kingslayers-fel-wind-loader/`. Jauktais aktīvais `DBErrors.log` saglabāts pilnā garumā.
+
+Atbilstoši lietotāja aktīvās izspēles režīmam atsevišķa aģenta servera palaišana un automatizēta klienta zonde netika veikta. Vēl jāpārbauda vēja un kanāla attēlojums, vēja pretestība, Shadowstep nolaišanās un ainas sākšanās aiz Ritualista. Publicēšana gaida šo izspēli.
+
+## Atkārtotā klienta izspēle
+
+Lietotājs 7. posmā pie durvīm redzēja Fatigued Ritualist un zaļo uguns sienu, bet neredzēja Fel Wind. Iepriekšējais labojums veidoja Ritualista GUID no datubāzes izvietojuma numura 360962. `Creature::LoadCreatureFromDB` instancē piešķir citu runtime GUID. `instance_kingslayers` tagad saglabā faktisko šī izvietojuma GUID un noņem atsauci, ja aktieri izņem. Merlis izmanto šo pašu aktieri vējam un pēc ainas to notīra. Saglabātie 7.3.5 burvestību efekti ir 215125/179 ar laukuma ID 7337 un atsevišķs 215142 kanāls.
+
+Zaļā siena ir novietotās `Firewall` durvis 251106/134045. Mērķa serverī tās sākās aizvērtas redzamajā fāzē 1. Instance pirms 8. posma ielādē šīs konkrētās durvis atvērtas esošajā slēptajā fāzē 2. Atvērtais stāvoklis novērš neredzamu durvju sadursmi, jo dinamiskā sadursmju pārbaude izmanto fāžu ID un durvju stāvokli. Pēc atzītās pārejas uz Melris ainu skripts aizver durvis un rāda tās fāzē 1. Vēlākā izejas aina tās atver un paslēpj. Lietotājs apstiprināja paredzēto secību, kur vispirms šķērso vēju, tad sākas aina un parādās siena.
+
+Pārkompilēti `Kingslayers.cpp` un `instance_kingslayers.cpp`. Pārbaudīti abi aizstātie `scripts.lib` locekļi un to simboli galīgajā saitē. Pēc lietotāja apstiprinātās servera apstāšanās EXE un MAP uzlikti kanoniskajā Release mapē un pārbaudīti pret sagatavoto būvi. EXE SHA-256 ir `5C2B23FB926F04919E050CFBE4D69DC8FE99A1B12064DEAEE3F08941620DB37A`. Būve ietver iepriekš pārbaudīto Krelas auras noņemšanu pēc *The Final Step* atlīdzības. Jaunām izmaiņām SQL nav vajadzīgs. Iepriekšējā EXE un MAP kopija un pirms palaišanas nolasītie žurnālu metadati saglabāti `kingslayers-wind-firewall-stage`. `DBErrors.log` pirms pārbaudes bija 15 374 baiti, un `Crashes` bija tukša. Vēja, sienas un ainas secības klienta pārbaude vēl gaidāma.
+
+Lietotāja palaistais worldserver sasniedza gatavību pēc 35 sekundēm. Palaišanas laikā `DBErrors.log` saglabāja sākotnējo izmēru, `Crashes` palika tukša, un jaunajā servera žurnāla daļā nebija brīdinājumu, kļūdu vai apgalvojumu kļūmju.
+
+Lietotājs 7. posmā sasniedza rūnas zāli un apstiprināja Fel Wind redzamību. Ekrānattēlā Fatigued Ritualist ir iezīmēts aiz durvīm, vējš ir redzams uz grīdas un zaļā siena vēl nav parādījusies. `DBErrors.log` saglabāja 15 374 baitu izmēru, un `Crashes` joprojām bija tukša. Shadowstep nolaišanās un sienas parādīšanās pie Melris ainas paliek atsevišķa klienta pārbaude.
+
+## Vēja laukums un Shadowstep nolaišanās
+
+Lietotājs pēc Shadowstep nonāca vēja laukuma iekšpusē un tika aizpūsts atpakaļ. 215125 otrais efekts izmanto `TARGET_DEST_CASTER_FRONT` un trīs jardu attālumu. Esošā 7337 taisnstūra pusgarums 9,5 jardi aizsniedz zonu aiz Ritualista. Tagad precīzajam 108333/360962 aktierim galamērķi pārbīda 8,5 jardus uz rūnas zāles pusi. Migrācija 37 saīsina pusgarumu līdz sešiem jardiem, saglabājot šķērsizmēru un vēja spēku 9. Garā ass beidzas apmēram 2,5 jardus pirms Ritualista. Pēc `Sw_Keep.wmo` ģeometrijas pie centra un abām malām grīdas Z ir aptuveni 155,347. Šie lielumi rekonstruēti pēc durvju novietojuma un lietotāja dotajiem video kadriem.
+
+Darba Release EXE un MAP uzlikti pēc worldserver apstāšanās un pārbaudīti pret sagatavoto būvi. EXE SHA-256 ir `9A92F87EAAB01DDBFE51FDC9FC59ED81A50A900FC93C3AD3E3E6A9C89088D252`. Migrācija 37 ar SHA-1 `8797254E469D4E5F731BF9498DA5A628B2525843` ievietota atjauninātāja mapē pēc EXE kopēšanas. Iepriekšējā būve un pirms palaišanas nolasītā diagnostika saglabāta `kingslayers-wind-placement-stage`. Atsevišķa aģenta servera palaišana vai Rogue automatizētā zonde netika veikta. Vizuālā robeža un Shadowstep līdz Melris ainai vēl jāapstiprina spēlē.
+
+Lietotāja palaistais worldserver sasniedza gatavību 15.21.53 pēc 29 sekundēm. Darba atjauninātājs reģistrēja 37. migrāciju ar normalizētā faila SHA-1 `4C112B8CB75A07A5FC27C065F8797F4E1DFF81FB`. Darba datos 7337 abi horizontālie izmēri un augstums ir 6, vēja spēks ir 9, un 215125 piesaistīts `spell_kingslayers_fel_wind`. `DBErrors.log` saglabāja 15 374 baitus, `Crashes` palika tukša, un jaunajā palaišanas žurnāla daļā nebija brīdinājumu vai kļūdu.
+
+## Vēja pārbīde uz rūnas zāli
+
+Lietotājs ar Shadowstep piezemējās aiz Fatigued Ritualist bez atgrūšanas. No dārza puses vēl bija redzams vējš aiz Ritualista. Lietotājs lūdza abus efektus pārbīdīt pilnā garumā uz rūnas zāles pusi, lai arī Ritualista priekšā būtu brīva vieta.
+
+Klienta 26972 `SpellVisualEvent` sasaista 215125 vizuāli 57062 ar komplektu 69412. Deviņi `SpellVisualKitModelAttach` ieraksti izvieto modeļus garenvirzienā līdz 12 jardiem. Laukuma 7337 izmēra maiņa šīs nobīdes nemaina. Labojums pārbīda visas deviņas modeļu piesaistes par 4,3 jardiem Ritualista skatiena virzienā un saglabā to mērogu un savstarpējo izvietojumu. Komplektu pirms publicēšanas klientam pārbauda pēc tā ID, pielikuma punkta un abiem efekta modeļu ID. 215142 kanālam ir atsevišķs komplekts 69416.
+
+Pārvietojot 7337 centru no `(-8350.01, 265.50)` uz `(-8353.49, 262.98)`, gareniskā nobīde ir 4,297 jardi un šķērseniskā nobīde ir 0,002 jardi. Pie iepriekšējā sešu jardu pusgaruma laukums sākas ap 18,8 jardus no Ritualista pie zilās grīdas līnijas un beidzas ap 6,8 jardus viņa priekšā. Darba datos pārbaudīti izmēri un vēja spēks 9. Papildu SQL migrācija šai pārbīdei nav vajadzīga.
+
+Pārkompilēti `Kingslayers.cpp` un `DB2Stores.cpp`. Galīgajā saitē pārbaudīti abi aizstātie objekti un iepriekš pārbaudītais Blackrock Quarry `SpellMgr.cpp`. Pēc darba worldserver apstāšanās uzlikts EXE ar SHA-256 `B96EF77E0AFE196AAB7B50178415FFAC7318EEC582A72812CAC339DE4EC2401E`. EXE un MAP kopiju identitāte pārbaudīta. Pirms palaišanas `DBErrors.log` bija 15 374 baiti un `Crashes` bija tukša. Atjaunošanas kopija un žurnālu metadati saglabāti `kingslayers-wind-corridor-stage`. Lietotāja izspēles režīmam atsevišķa servera palaišana vai zonde netika veikta. Klienta renderētā vēja robeža, atgrūšana un pāreja uz Melris ainu vēl jāapstiprina spēlē.
+
+Lietotājs jaunajā būvē parādīja vēju gaitenī un apstiprināja, ka ar Shadowstep tika aiz Fatigued Ritualist un sākās Melris aina. Serveris sasniedza gatavību pēc 26 sekundēm. No palaišanas līdz lietotāja pārbaudei nebija jaunu servera brīdinājumu vai kļūdu. `DBErrors.log` palika 15 374 baiti, un `Crashes` palika tukša. Precīzu redzamās malas un atgrūšanas sākuma sakritību, iešanu cauri bez Shadowstep un vēlākās izejas ceļu šis mēģinājums atsevišķi nemērīja.
+
+Pēc uzliktās EXE un MAP kopiju kontrolsummu salīdzinājuma no sagataves izņemti trīs atjaunojami faili ar kopējo apjomu 559 191 363 baiti. Saraksts ar kontrolsummām saglabāts `kingslayers-wind-corridor-stage/stage-cleanup.json`. Saglabāta iepriekšējās būves atjaunošanas kopija un sasaistes bibliotēkas, kuras nepieciešamas jau sagatavotajam Blackrock Quarry labojumam.

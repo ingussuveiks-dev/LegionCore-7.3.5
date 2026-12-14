@@ -5,6 +5,7 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "KingslayersGuardProgress.h"
+#include "GameObject.h"
 #include "Map.h"
 #include "MapManager.h"
 #include "Scenario.h"
@@ -31,6 +32,8 @@ public:
             bool defeated = false;
         };
         mutable GuardState altheaGuards[3];
+        ObjectGuid windRitualist;
+        ObjectGuid keepFirewall;
 
         uint32 GuardSlot(Creature* creature) const
         {
@@ -44,6 +47,8 @@ public:
         void OnCreatureCreateForScript(Creature* creature) override
         {
             InstanceScript::OnCreatureCreateForScript(creature);
+            if (creature->GetEntry() == 108333 && creature->GetDBTableGUIDLow() == 360962)
+                windRitualist = creature->GetGUID();
             uint32 slot = GuardSlot(creature);
             if (slot < 3)
             {
@@ -55,10 +60,27 @@ public:
 
         void OnCreatureRemoveForScript(Creature* creature) override
         {
+            if (windRitualist == creature->GetGUID())
+                windRitualist.Clear();
             uint32 slot = GuardSlot(creature);
             if (slot < 3 && altheaGuards[slot].guid == creature->GetGUID() && creature->IsAlive())
                 altheaGuards[slot].defeated = false;
             InstanceScript::OnCreatureRemoveForScript(creature);
+        }
+
+        void OnGameObjectCreateForScript(GameObject* object) override
+        {
+            InstanceScript::OnGameObjectCreateForScript(object);
+            if (object->GetEntry() != 251106 || object->GetDBTableGUIDLow() != 134045)
+                return;
+
+            keepFirewall = object->GetGUID();
+            Scenario* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
+            if (!scenario || scenario->GetScenarioId() != 1123 || scenario->GetCurrentStep() < 7)
+            {
+                object->SetGoState(GO_STATE_ACTIVE);
+                object->SetPhaseMask(2, false);
+            }
         }
 
         void CreatureDiesForScript(Creature* creature, Unit* killer) override
@@ -73,6 +95,10 @@ public:
 
         ObjectGuid GetGuidData(uint32 type) const override
         {
+            if (type == 360962)
+                return windRitualist;
+            if (type == 134045)
+                return keepFirewall;
             for (uint32 i = 0; i < 3; ++i)
                 if (type == KingslayersGuards::Spawns[i])
                     return altheaGuards[i].guid;

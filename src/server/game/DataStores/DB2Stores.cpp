@@ -2474,6 +2474,27 @@ void DB2Manager::LoadingExtraHotfixData()
             std::all_of(std::begin(tint->PrevQuestID), std::end(tint->PrevQuestID), [](uint32 quest) { return !quest; }))
             playerConditionHotfixes.ApplyHotfix(tint->ID, setQuest->second, true);
     }
+
+    // Slide the Fel Wind aura's ground attachments along the ritualist's facing.
+    // The ritualist's channel uses a separate kit and keeps its native attachments.
+    std::initializer_list<uint32> const felWindAttachments =
+        { 325712, 325713, 325716, 325717, 325718, 325729, 325731, 325732, 325733 };
+    bool const nativeFelWindKit = std::all_of(felWindAttachments.begin(), felWindAttachments.end(), [](uint32 id)
+    {
+        auto const* attachment = sSpellVisualKitModelAttachStore.LookupEntry(id);
+        return attachment && attachment->kit == 69412 && attachment->value.AttachmentID == 19 &&
+            (attachment->value.SpellVisualEffectNameID == 21691 || attachment->value.SpellVisualEffectNameID == 24409);
+    });
+    if (nativeFelWindKit)
+    {
+        DB2HotfixGenerator<StromkarBladeVisual::Attachment> hotfixes(sSpellVisualKitModelAttachStore);
+        hotfixes.ApplyHotfix(felWindAttachments, [](StromkarBladeVisual::Attachment* attachment)
+        {
+            attachment->value.Offset[0] += 4.3f;
+        }, true);
+    }
+    else
+        TC_LOG_ERROR("sql.sql", "Kingslayers Fel Wind model attachments do not match native kit 69412; corridor visual correction not applied");
 }
 
 void DB2Manager::LoadHotfixData()
