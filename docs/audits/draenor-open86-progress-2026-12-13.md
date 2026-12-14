@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **82 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. Kvesta ID salīdzinājums ar sākotnējo kohortu apstiprina 82 tabulā uzskaitītas servera atlīdzības un vēl vienu atlīdzību kvestam 35005 ar neatgūtu papildu efektu. Divi Shattrath kvesti gaida sākotnējā scenārija pierādījumus. Viens sākotnējā saraksta ieraksts palika beta saturā. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
