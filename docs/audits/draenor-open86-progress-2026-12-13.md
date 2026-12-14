@@ -65,9 +65,14 @@
 | 37276 un 37281 Standing United | Horde un Alliance. Pēc katras frakcijas alus darītavas stāsta priekšnoteikuma attiecīgā Velonara vai Hulda izsniedza 453 sekotāju. [Abu frakciju pārbaude](spires-standing-united-followers-2026-12-13.md) |
 | 38428 A Fel Puppy of My Own | Abas frakcijas. Pēc Ceraxas nāves parādījās viens kucēns un izsniedza vienu kaklasiksnu. Pārbaudīta izsaukuma termiņa izbeigšanās un nākamā nāve. [Ceraxas pārbaude](tanaan-abandoned-fel-pup-2026-12-14.md) |
 
-35172 otrais kalves pasūtījums ir izpētīts līdz slēdzienam. Abi otrā pasūtījuma ID palika WoD beta saturā. Serverī abām frakcijām pārbaudīta pirmā kvesta atlīdzība un parastā pasūtījuma savākšana. Beta ieraksts atrodas ārpus pārbaudīto kvesta atlīdzību kopsummas. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
+Pārējie četri ID no sākotnējā 86 kvestu saraksta ir uzskaitīti zemāk. Katrs no 86 ID parādās vienreiz abās tabulās kopā.
 
-33731 un 34099 WoD izspēles arhīvā atrasti 689 kartes 1207 aktieru izvietojumi. 7.3.5 ieejas darbība un abu frakciju aktieru publikācijas vēl jāapstiprina. [Shattrath izvietojumi un trūkstošais pierādījums](draenor-open-six-2026-12-11.md#wod-izspēles-arhīvā-atrastie-aktieru-izvietojumi)
+| Kvests | Servera rezultāts | Atlikušais pierādījums |
+|---|---|---|
+| 33731 The Battle for Shattrath | Horde zonde ar ievadītiem scenārija notikumiem sasniedza vienu Durotan atlīdzību. | 7.3.5 ieraksts par ieejas aktivizēšanu un aktieru publicēšanu kartē 1207. Pēc atjaunošanas jāpārbauda īstā ieeja, visi seši posmi, atgriešanās un atlīdzība. [Shattrath audits](draenor-open-six-2026-12-11.md#the-battle-for-shattrath-33731-un-34099) |
+| 34099 The Battle for Shattrath | Alliance zonde ar ievadītiem scenārija notikumiem sasniedza vienu Yrel atlīdzību. | 7.3.5 ieraksts par Alliance ieeju un aktieriem. WoD arhīvā abām frakcijām ir 689 izvietojumi kopā. [Izvietojumu audits](draenor-open-six-2026-12-11.md#wod-izspēles-arhīvā-atrastie-aktieru-izvietojumi) |
+| 35005 Prepare for Battle | Horde savāca 30 ieročus un saņēma naudas atlīdzību. | Atlīdzības izsauktā 168172 efekta definīcija un pārbaude. [Tanaan burvestības audits](tanaan-prepare-for-battle-168172-2026-12-11.md) |
+| 35172 Your Second Blacksmithing Work Order | Otrais kvests palika WoD beta saturā. Izlaistā pirmā kvesta atlīdzība un parastā pasūtījuma savākšana pārbaudīta abām frakcijām. | 35172 netiek ieskaitīts servera atlīdzību kopsummā. [Kalves audits](blacksmithing-work-orders-2026-12-11.md) |
 
 Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Pēc viena beta gadījuma slēgšanas atvērti paliek trīs ieraksti. Abiem Shattrath kvestiem vajadzīgi 7.3.5 pakešu pierādījumi, bet *Prepare for Battle* 35005 ir pārbaudīts līdz atlīdzībai ar neatgūtu 168172 papildu efektu. [Tanaan burvestības audits](tanaan-prepare-for-battle-168172-2026-12-11.md)
 

@@ -2,6 +2,8 @@
 
 Pārskatīti 100 atvērtie kvestu ieraksti. **14 serverī sasniedza atlīdzību**, tostarp divi iepriekš atvērti Dungara izvēles lidojumi. Pārējiem 86 tabulās norādīts, kur pietrūkst avota vai faktiskās secības pārbaudes. Dungara kampaņas varianti 37183 un 37184 veiksmīgi pārbaudīti papildus šim simtniekam.
 
+Šīs desmit tabulas saglabā sākotnējo sadalījumu. Turpmāko labojumu, servera atlīdzību un klientā vēl pārbaudāmo posmu statuss ir [86 kvestu turpinājuma auditā](draenor-open86-progress-2026-12-13.md).
+
 Sākuma un nodošanas saites salīdzinātas ar darba MySQL, vietējo Legion TDB 735.00 un jaunāko vietējo TrinityCore TDB 1210.26091. Katrs arhīvs uzrādīja 194 attiecības 96 no 100 kvestiem. Izvietojumi, fāzes, apgabalu uzdevumi, laupījums, mijiedarbības un ieskaites pārbaudītas pret darba datiem un atbilstošo 26972 burvestību katalogu. Tabulā svītra norāda, ka darba datos nav attiecīgās NPC vai objekta saites.
 
 Izolētie tēli lietoja servera parasto piedāvājuma, klikšķa, kaujas, laupījuma un atlīdzības apstrādi. Iepriekšējo kvestu stāvokli sagatavoja zonde. Starpkaršu pārbaudēs pārvietošanos līdz nākamajai vietai aizstāja kontrolpunkts. Astoņas iepriekš apstiprinātas ķēdes atkārtoti izturēja pārbaudi ārpus simtnieka uzskaites. [Iepriekšējie rezultāti](draenor-open22-remediation-2026-12-11.md) · [Papildu kontroles rezultāts](draenor-five-followup-2026-12-11.md)

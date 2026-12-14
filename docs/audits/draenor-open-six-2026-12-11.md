@@ -60,6 +60,8 @@ TDB 735.00 un 1210.26091 abas glabā to pašu portāla 231620 veidni ar tipu 22,
 
 No vietējā 26972 klienta WDB kešiem nolasīti 3629 objektu, 5319 radījumu un 604 kvestu vaicājumi. Neatradās 231620 vai 33731 un 34099. No 49 meklētajām aktieru veidnēm atradās tikai daudzās kartēs lietotās `Generic Bunny` veidnes 54638 un 59113. Kešā nav šo aktieru XYZ vai kartes pārejas. Jaunākajā vietējā ADB kešā ir 12 217 labojumu ieraksti. Starp `Spell`, `SpellMisc` un `SpellEffect` rindām nebija 163623. Nolasījumi saglabāti lokāli `remaining-evidence/`. Ieejai un aktieru izvietojumam joprojām vajadzīgs 7.3.5 pakešu ieraksts. Portālam papildus vajadzīga 163623 definīcija vai sākotnējais lietošanas un pārejas ieraksts.
 
+2017. gada 25. maijā publicēts emulatora ielādes žurnāls identificē tieši 22. tipa objektu 231620 ar atsauci uz 163623. Arī šajā ielādē atsauce tika noraidīta, jo burvestība nebija pieejama. Žurnālā nav klienta būvējuma identifikatora, portāla izmantošanas vai spēlētāja pārejas. Tas ir tālaika apstiprinājums datu atsaucei, un atgriešanās darbības pierādījums joprojām vajadzīgs. [2017. gada ielādes žurnāls](https://gist.github.com/HannibalRoG/e89c609a41fe5237686d677f651aba70)
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
