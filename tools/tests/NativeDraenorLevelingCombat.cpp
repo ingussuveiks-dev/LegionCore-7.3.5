@@ -1991,6 +1991,7 @@ void CheckFinalStep(Route const& route)
         size_t count = 0;
         for (auto const& guid : *player.GetSummonList(entry))
             if (auto* creature = map.GetCreature(guid); creature && creature->IsAlive() && creature->HasQuestObjectScope() &&
+                !creature->IsQuestObjectExpired() &&
                 creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == spell)
             {
                 found = creature;
@@ -2004,21 +2005,65 @@ void CheckFinalStep(Route const& route)
     Require(player.HasAura(162326) && owns(80389, 162328), "The accepted quest did not publish the real Krelas companion");
     auto& boss = FindEnemy(map, 378813);
     UpdateQuestPhase(player, map, boss);
-    Item* scroll = player.GetItemByEntry(Scroll);
-    Require(scroll, "The original quest did not provide the Mass Teleportation scroll");
-    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
-    use.itemGUID = scroll->GetGUID();
-    use.bagIndex = scroll->GetBagSlot();
-    use.slot = scroll->GetSlot();
-    use.Cast.SpellID = 164202;
+    auto readScroll = [&]()
+    {
+        Item* scroll = player.GetItemByEntry(Scroll);
+        Require(scroll, "The original quest did not provide the Mass Teleportation scroll");
+        WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+        use.itemGUID = scroll->GetGUID();
+        use.bagIndex = scroll->GetBagSlot();
+        use.slot = scroll->GetSlot();
+        use.Cast.SpellID = 164202;
+        player.GetSession()->HandleUseItemOpcode(use);
+        for (uint32 t = 0; t < 3500; t += 50)
+            player.Unit::Update(50);
+    };
+    auto const roster = {81500u,81503u,81504u,81505u,81507u,81508u,81509u,81511u,81512u,81513u,81434u};
+    if (std::getenv("LEGION_DRAENOR_FINAL_STEP_RETRY"))
+    {
+        readScroll();
+        auto* firstKrelas = owns(80389, 162328);
+        Require(firstKrelas, "Krelas did not appear before abandoning");
+        auto const firstKrelasGuid = firstKrelas->GetGUID();
+        std::vector<ObjectGuid> firstRoster;
+        for (auto entry : roster)
+        {
+            auto* ally = owns(entry, 164202);
+            Require(ally, "First acceptance did not publish the complete roster");
+            firstRoster.push_back(ally->GetGUID());
+        }
+
+        WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        abandon.Entry = player.FindQuestSlot(FinalStep);
+        player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+        Require(!player.IsActiveQuest(FinalStep) && !player.HasItemCount(Scroll, 1),
+            "Abandonment retained the quest or its scroll");
+        auto canceled = [&](ObjectGuid const& guid)
+        {
+            auto const* actor = map.GetCreature(guid);
+            return !actor || actor->IsQuestObjectExpired();
+        };
+        Require(canceled(firstKrelasGuid) && std::all_of(firstRoster.begin(), firstRoster.end(), canceled),
+            "Abandonment retained a live first-attempt actor scope");
+
+        UpdateQuestPhase(player, map, krelas);
+        AcceptAt(player, map, krelas, FinalStep);
+        for (uint32 t = 0; t < 1000; t += 50)
+            player.Unit::Update(50);
+        auto* newKrelas = owns(80389, 162328);
+        Require(newKrelas && newKrelas->GetGUID() != firstKrelasGuid && player.HasAura(162326),
+            "Reacceptance did not publish a new Krelas companion");
+        UpdateQuestPhase(player, map, boss);
+        Require(!player.GetQuestObjectiveData(FinalStep, Morkurk),
+            "Reacceptance carried over old Morkurk credit");
+        std::cout << "PASS The Final Step abandonment cleared the old actor scopes and reacceptance supplied fresh Krelas and scroll\n";
+    }
+
     bool const guardianFinisher = !std::getenv("LEGION_DRAENOR_FINAL_STEP_PLAYER_KILL");
     if (guardianFinisher)
         boss.AI()->AttackStart(&player);
-    player.GetSession()->HandleUseItemOpcode(use);
-    for (uint32 t = 0; t < 3500; t += 50)
-        player.Unit::Update(50);
+    readScroll();
 
-    auto const roster = {81500u,81503u,81504u,81505u,81507u,81508u,81509u,81511u,81512u,81513u,81434u};
     for (auto entry : roster)
         Require(owns(entry, 164202), "The native 40876 event did not publish the original Horde roster");
     auto* grunt = owns(81507, 164202);
@@ -2026,9 +2071,7 @@ void CheckFinalStep(Route const& route)
     Require(grunt && grunt->GetExactDist(1178.24f, 1993.77f, 356.69f) < 1.0f &&
         shield && shield->GetExactDist(1170.92f, 1996.84f, 356.691f) < 1.0f, "The Horde anchor positions changed");
     auto const originalGrunt = grunt->GetGUID();
-    player.GetSession()->HandleUseItemOpcode(use);
-    for (uint32 t = 0; t < 3500; t += 50)
-        player.Unit::Update(50);
+    readScroll();
     Require(owns(81507, 164202) && owns(81507, 164202)->GetGUID() == originalGrunt,
         "Repeating the scroll replaced the active reinforcement");
     Require(player.CastSpell(&player, 164202, false) != SPELL_CAST_OK, "The scroll cast accepted an absent item");
