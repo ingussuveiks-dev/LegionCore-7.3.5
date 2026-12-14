@@ -35,6 +35,7 @@
 #include "Vehicle.h"
 #include "WaypointManager.h"
 
+#include "karabor_defense.h"
 #include "karabor_vision.h"
 
 namespace
@@ -67,7 +68,7 @@ bool HasLanding(Player& player)
 {
     SpellTargetPosition const* landing = sSpellMgr->GetSpellTargetPosition(Landing);
     WorldLocation const& destination = player.GetTeleportDest();
-    return landing && landing->target_mapId == DraenorMap && player.IsBeingTeleportedNear() &&
+    return landing && landing->target_mapId == KaraborDefense::MapId && player.IsBeingTeleportedFar() &&
         destination.GetMapId() == landing->target_mapId &&
         destination.GetExactDistSq(landing->target_X, landing->target_Y, landing->target_Z) < 0.01f;
 }
@@ -164,9 +165,13 @@ public:
                 return true;
         }
 
+        uint32 const previousScenario = player->GetScenarioId();
+        player->SetScenarioId(KaraborDefense::ScenarioId);
         player->CastSpell(player, Landing, true);
         if (HasLanding(*player))
             player->KilledMonsterCredit(SiegeCredit);
+        else
+            player->SetScenarioId(previousScenario);
         return true;
     }
 };
@@ -2753,4 +2758,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_exarch_follower_choice();
     AddSC_lunarfall_portal();
     KaraborVision::Register();
+    KaraborDefense::Register();
 }

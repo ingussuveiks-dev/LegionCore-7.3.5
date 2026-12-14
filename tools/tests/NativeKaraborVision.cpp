@@ -318,6 +318,7 @@ void CheckKaraborVision()
 
 }
 
+#ifndef KARABOR_VISION_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     int result = EXIT_SUCCESS;
@@ -350,3 +351,4 @@ int main(int argc, char** argv)
     MySQL::Library_End();
     return result;
 }
+#endif

@@ -95,7 +95,9 @@ bool BeginTransfer(Player& player, bool returning)
 
 struct instance_karabor_vision : InstanceScript
 {
-    explicit instance_karabor_vision(InstanceMap* map) : InstanceScript(map) { }
+    explicit instance_karabor_vision(InstanceMap* map) : InstanceScript(map), Defense(*map) { }
+
+    KaraborDefense::Progress Defense;
 
     uint32 GetData(uint32 type) const override
     {
@@ -107,8 +109,18 @@ struct instance_karabor_vision : InstanceScript
 
     WorldLocation* GetClosestGraveYard(float, float, float) override
     {
-        auto const* graveyard = sWorldSafeLocsStore.LookupEntry(GraveyardSafeLocation);
-        if (!graveyard || GetData(ScenarioId) != ScenarioId)
+        uint32 const selected = GetData(ScenarioId);
+        uint16 location = GraveyardSafeLocation;
+        if (selected == KaraborDefense::ScenarioId)
+        {
+            auto* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
+            location = scenario->GetCurrentStep() < KaraborDefense::AtKara ?
+                KaraborDefense::FirstGraveyard : KaraborDefense::HarborGraveyard;
+        }
+        else if (selected != ScenarioId)
+            return nullptr;
+        auto const* graveyard = sWorldSafeLocsStore.LookupEntry(location);
+        if (!graveyard)
             return nullptr;
         _graveyard.WorldRelocate(graveyard->MapID, graveyard->Loc.X, graveyard->Loc.Y, graveyard->Loc.Z, 4.712389f);
         return &_graveyard;
@@ -116,11 +128,31 @@ struct instance_karabor_vision : InstanceScript
 
     void OnPlayerEnter(Player* player) override
     {
+        Defense.OnPlayerEnter(*player);
         if (GetScenario(*player) && player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
             _owner.IsEmpty())
             _owner = player->GetGUID();
         if (player->GetGUID() == _owner && !player->HasSceneStatus(EpilogueScene, SCENE_LAUNCH))
             _epilogueRequested = false;
+    }
+
+    void OnPlayerLeave(Player* player) override
+    {
+        if (KaraborDefense::GetScenario(*player))
+            Defense.OnPlayerLeave(*player);
+    }
+
+    void OnCreatureCreate(Creature* actor) override
+    {
+        InstanceScript::OnCreatureCreate(actor);
+        if (GetData(ScenarioId) == KaraborDefense::ScenarioId)
+            Defense.OnCreatureCreate(*actor);
+    }
+
+    void OnUnitDeath(Unit* victim) override
+    {
+        if (GetData(ScenarioId) == KaraborDefense::ScenarioId)
+            Defense.OnUnitDeath(*victim);
     }
 
     Player* GetViewer() const
@@ -168,6 +200,11 @@ struct instance_karabor_vision : InstanceScript
 
     void Update(uint32 diff) override
     {
+        if (GetData(ScenarioId) == KaraborDefense::ScenarioId)
+        {
+            Defense.Update(diff);
+            return;
+        }
         if (_returnTimer > diff)
         {
             _returnTimer -= diff;
@@ -565,6 +602,12 @@ void Register()
     RegisterCreatureAI(npc_karabor_vision_krull);
     RegisterCreatureAI(npc_karabor_vision_velen);
 }
+}
+
+inline KaraborDefense::Progress* KaraborDefense::GetProgress(WorldObject const& actor)
+{
+    auto* instance = KaraborVision::Vision(actor);
+    return instance && instance->GetData(KaraborVision::ScenarioId) == ScenarioId ? &instance->Defense : nullptr;
 }
 
 #endif

@@ -19613,6 +19613,11 @@ bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const&
 
 bool Player::CanCompleteQuest(uint32 quest_id)
 {
+    // The scenario objective hides gain notifications but still requires the
+    // victory receipt assigned after K'ara's Triumph.
+    if (quest_id == 33256 && !GetQuestObjectiveData(quest_id, 73772))
+        return false;
+
     if (quest_id == LunarfallPortal::QuestId && !GetQuestObjectiveData(quest_id, LunarfallPortal::PortalCredit))
         return false;
 
@@ -19703,6 +19708,9 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == 33256 && !GetQuestObjectiveData(33256, 73772))
+        return false;
+
     if (quest->GetQuestId() == LunarfallPortal::QuestId &&
         (!GetQuestObjectiveData(LunarfallPortal::QuestId, LunarfallPortal::BannerCredit) ||
          !GetQuestObjectiveData(LunarfallPortal::QuestId, LunarfallPortal::PortalCredit)))

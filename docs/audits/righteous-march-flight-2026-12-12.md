@@ -15,3 +15,5 @@ Privātā Alliance zonde izmantoja īsto Maraad izvēli, servera publicēto aina
 Kanoniskais `worldserver.exe` ar SHA-256 `8A1879EC44D7D57EDC29D82F8ADE5E53336010F15FB5038EB1AC9062AB5996E3` un `bnetserver` sasniedza gatavību un korekti izslēdzās ar kodu 0. Pēc starta, datu nolasījuma un zondēm nebija jaunu vai mainītu avāriju, papildinātu `DBErrors` vai jaunu brīdinājumu.
 
 Klienta pārbaudē vēl jāapstiprina darbību joslas izskats, trāpījumi 3D ainā, atgriešanās pie K’ara vadība un īsto klienta ziņojumu secība līdz nolaišanās brīdim. Zonde nosūtīja būves 26972 datos atrastos notikumus un pārbaudīja servera atbildi.
+
+Ar 2026. gada 14. decembra aizsardzības labojumu 165484 izmanto 449. scenārija ieeju 4729 kartē 1277. Righteous March lidojuma zonde lietoja tos pašus `Credit` un `Teleport` notikumus, saņēma kartes ierašanās apstiprinājumu un nodeva kvestu oriģinālajam Akama 72413/357516 instancē. [Karabor aizsardzības pārbaude](shadowmoon-karabor-scenarios-2026-12-14.md)
