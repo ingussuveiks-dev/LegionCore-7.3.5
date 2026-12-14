@@ -34,7 +34,7 @@ Izolētie tēli lietoja servera parasto piedāvājuma, klikšķa, kaujas, laupī
 | 34293 Eliminate the Shadow Council | 73480 → 72836 | **Atvērts.** 73899 ienaidnieku izvietojumi ir pieejami. Piedāvātājs 73480 un saņēmējs 72836 nav izvietoti darba datos, tāpēc nevar pārbaudīt faktiskās 12 ieskaites šim variantam. |
 | 34447 Kaelynara Sunchaser | 78515 → 78538 | **Atvērts.** 78515 ir pieejams un nodošanas 78538 ir izvietots. No aprakstītās Manduil sarunas jāizseko 78703 un 78501 faktiskie avoti pareizajā fāzē. |
 | 34733 Services of Dagg | 79492 → 79492 / 79607 | **Atvērts.** Piedāvājuma 79492 un atlīdzības 79492 vai 79607 attiecības ir abos arhīvos. Darba datos trūkst attiecīgā Dagg parādīšanās pēc atbrīvošanas un sarunas, tāpēc sekotāja saņemšana nav pārbaudīta. |
-| 34890 The Final Step | 80389 / 80390 → 80389 / 80390 | **Atvērts.** Krelas 80390 statiskā nodošana jau pierādīta. 112542 → 164202 sūta 40876. Darba datos un abos arhīvos tam joprojām trūkst notikuma darbību, kas sasaista 162568, trīs palīgus un personīgo Krelas 80389. [Līdzšinējā pārbaude](talador-final-step-reward-2026-12-11.md) |
+| 34890 The Final Step | 80390/377211 → 80390/377212 | **Pārbaudīts līdz atlīdzībai.** Īstā ruļļa 40876 notikums izsauca Horde papildspēkus arhīva vietās. Pārbaudīts Krelas pavadonis, Morkurk, Arcane Nexus un viena atlīdzība. [Pārbaude](talador-final-step-reward-2026-12-11.md) |
 
 ## 3. grupa
 

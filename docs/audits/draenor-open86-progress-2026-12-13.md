@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **78 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **79 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
@@ -48,6 +48,7 @@
 | 35013 Lithic’s Gift | Abas frakcijas pēc 35003, 35004 un 35011. 86475/343500 izsniedza 117493. Pienākot Memory of Lithic 80834/343515, tās redzesloka darbība un 8083400 deva vienu ierašanās ieskaiti. Izsniegta viena atlīdzība. |
 | 35035 Seedbearers of Bad News | Horde pēc 35880. Bony Xuk 81202/301833 izsniedza 114967. Pieci sākotnējie Seedbearer 82392 klikšķi ar 167108 deva piecas atsevišķas ieskaites. Xuk izsniedza vienu atlīdzību. [WoD maršruts](https://www.wow-pro.com/horde-grogond-source-code/) |
 | 35041 Xuk It! un 36209 What's Under There? | Horde un Alliance. Abi varianti pārbaudīti ar četriem braucieniem līdz sākotnējiem galapunktiem, Rylak, vēstules laupījumu un atlīdzības burvestību, kas noņem maskēšanos. [Gorgrond tuneļu pārbaude](gorgrond-goren-tunnels-2026-12-13.md) |
+| 34890 The Final Step | Horde. Sākotnējais Krelas izsniedza rulli. Īstais 40876 izsauca WoD arhīva papildspēkus. Pārbaudīts Morkurk, Arcane Nexus un viena Krelas atlīdzība. [Talador pārbaude](talador-final-step-reward-2026-12-11.md) |
 | 35101 Terror of Nagrand | Horde. Īstais Fallen Horde Soldier, Shagor kaklasiksna un nodošana Ehanes. Alliance tēlam Horde piedāvājums noraidīts. Labojums `d18cba880`. [Nagrand pārbaude](nagrand-terror-horde-fallen-soldier-2026-12-13.md) |
 | 35166 Ship Salvage | Alliance. Baros Alexston piedāvājums pēc 34586 visos trīs Lunarfall līmeņos. Pasaules sākotnējās lādes un piekrastes laupījums deva 15 priekšmetus 112696. Ziņojums par atlīdzību atkārtoti to neizmaksāja. Starp kartēm lietoti kontrolpunkti. [Savākšanas avoti](https://www.wow-pro.com/alliance-shadowmoon-valley-draenor-source-code/) |
 | 35226 Old Friends, New Enemies | Horde. Orunai saruna un Dilka īstā nāve ieskaitās stāsta dalībniekam. Alas Durotans izsniedza vienu atlīdzību arī tad, kad Dilka tika pieveikta ārpus agrākā 10 jardu ieskaites rādiusa. [Orunai pārbaude](talador-orunai-old-friends-2026-12-14.md) |
@@ -66,7 +67,7 @@
 
 33731 un 34099 WoD izspēles arhīvā atrasti 689 kartes 1207 aktieru izvietojumi. 7.3.5 ieejas darbība un abu frakciju aktieru publikācijas vēl jāapstiprina. [Shattrath izvietojumi un trūkstošais pierādījums](draenor-open-six-2026-12-11.md#wod-izspēles-arhīvā-atrastie-aktieru-izvietojumi)
 
-Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Pēc viena beta gadījuma slēgšanas atvērti paliek 7 kvestu ieraksti.
+Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Pēc viena beta gadījuma slēgšanas atvērti paliek 6 kvestu ieraksti.
 
 Zondes sākotnējais Xandros piekļuves izņēmums 22.20 izraisīja četrus pārtrauktu privātās MariaDB savienojumu brīdinājumus. Atkārtotā zonde ar pareizu instanci un ielādētiem avotiem tos neatkārtoja. MariaDB beidza darbu ar kodu 0, un darba MySQL palika ieslēgts. Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-13-draenor-open86-first-round/` saglabāti 873 diagnostikas faili ar pārbaudītām summām. Dzēsti septiņi aizstāti Gorgrond testa būves un vecākās atjaunošanas kopijas faili, kopā 777 293 560 baiti. Paturēta jaunākā atjaunošanas būve un aktuālā zondes saistīšanas bibliotēka. `manifest.json` SHA-256 ir `8F1B176BD55F4F363402026744653BBF401682AB82C789E96281FA52D84CAC1C`. `cleanup.json` SHA-256 ir `F5ADA06A59413BB63D1BD539F8FF3C0064518CEF00D73B775B222613D147524C`.
 

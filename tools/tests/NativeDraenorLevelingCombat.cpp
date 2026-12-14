@@ -3,6 +3,7 @@
 #undef main
 
 #include "ConditionMgr.h"
+#include "AreaTriggerData.h"
 #include "CreatureTextMgr.h"
 #include "GossipData.h"
 #include "GossipDef.h"
@@ -19,6 +20,7 @@
 void AddSC_SmartScripts();
 void AddSC_gorgrond_beatface_boulder();
 void AddSC_terokk_fall();
+void AddSC_talador_final_step();
 void AddSC_wod_bleeding_hollow_cages();
 void AddSC_wod_dark_portal();
 
@@ -658,7 +660,32 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     if (gunpowder)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=231119");
     if (finalStep)
+    {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=231056");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template AS SELECT * FROM legion_world.creature_template");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(164202,162329,162328)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(80335,80389,81505,81507)");
+        if (char const* migration = std::getenv("LEGION_DRAENOR_FINAL_STEP_SQL"))
+        {
+            for (auto table : {"creature_template", "spell_script_names"})
+            {
+                auto result = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+                Require(result && result->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                    "The Final Step migration requires isolated SQL shadow tables");
+            }
+            std::ifstream sql(migration);
+            Require(bool(sql), "The Final Step migration is missing");
+            std::stringstream statements;
+            for (std::string line; std::getline(sql, line);)
+                if (!line.starts_with("--"))
+                    statements << line << '\n';
+            for (std::string statement; std::getline(statements, statement, ';');)
+                if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
+        sObjectMgr->LoadScriptNames();
+        sObjectMgr->LoadCreatureTemplates();
+    }
     if (gazloweTelescope)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(465,476)");
     if (ancestorsTotem)
@@ -719,8 +746,13 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         sSpellMgr->LoadSpellTargetPositions();
     if (costOfWar || homeStretch || potentialAlly || terokkFall)
         sSpellMgr->LoadSpellAreas();
-    if (homeStretch || terokkFall)
+    if (homeStretch || terokkFall || finalStep)
         sScriptDataStore->LoadSpellScriptNames();
+    if (finalStep)
+    {
+        ObjectAccessor::SetGuidSize(HighGuid::AreaTrigger, 2000000);
+        sAreaTriggerDataStore->LoadAreaTriggerActionsAndData();
+    }
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
     if (gunpowder || finalStep)
         (LootTemplates_Gameobject.*Access(BonusLootTableTag{}))();
@@ -736,7 +768,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     }
     if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
         sConditionMgr->LoadConditions();
-    if (!smartIds.empty() || bledDry || homeStretch || quests.count(33662))
+    if (!smartIds.empty() || bledDry || homeStretch || quests.count(33662) || finalStep)
     {
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
         if (!smartIds.empty())
@@ -749,11 +781,13 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             AddSC_gorgrond_beatface_boulder();
         if (terokkFall)
             AddSC_terokk_fall();
+        if (finalStep)
+            AddSC_talador_final_step();
         sScriptMgr->SwapScriptContext(true);
     }
-    if (homeStretch || terokkFall)
+    if (homeStretch || terokkFall || finalStep)
         sScriptDataStore->ValidateSpellScripts();
-    if (terokkFall)
+    if (terokkFall || finalStep)
         sCreatureTextMgr->LoadCreatureTexts();
     if (!smartIds.empty())
         sSmartScriptMgr->LoadSmartAIFromDB();
@@ -1789,6 +1823,23 @@ void CheckFinalStep(Route const& route)
         player.SetRewardedQuest(prerequisite);
     AcceptAt(player, map, krelas, FinalStep);
     Require(player.GetQuestStatus(FinalStep) == QUEST_STATUS_INCOMPLETE, "Krelas did not offer The Final Step");
+    auto owns = [&](uint32 entry, uint32 spell)
+    {
+        Creature* found = nullptr;
+        size_t count = 0;
+        for (auto const& guid : *player.GetSummonList(entry))
+            if (auto* creature = map.GetCreature(guid); creature && creature->IsAlive() && creature->HasQuestObjectScope() &&
+                creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == spell)
+            {
+                found = creature;
+                ++count;
+            }
+        Require(count <= 1, "The Final Step duplicated a player-owned actor");
+        return found;
+    };
+    for (uint32 t = 0; t < 1000; t += 50)
+        player.Unit::Update(50);
+    Require(player.HasAura(162326) && owns(80389, 162328), "The accepted quest did not publish the real Krelas companion");
     auto& boss = FindEnemy(map, 378813);
     UpdateQuestPhase(player, map, boss);
     Item* scroll = player.GetItemByEntry(Scroll);
@@ -1798,11 +1849,41 @@ void CheckFinalStep(Route const& route)
     use.bagIndex = scroll->GetBagSlot();
     use.slot = scroll->GetSlot();
     use.Cast.SpellID = 164202;
+    bool const guardianFinisher = !std::getenv("LEGION_DRAENOR_FINAL_STEP_PLAYER_KILL");
+    if (guardianFinisher)
+        boss.AI()->AttackStart(&player);
     player.GetSession()->HandleUseItemOpcode(use);
     for (uint32 t = 0; t < 3500; t += 50)
         player.Unit::Update(50);
 
-    KillWithGuardian(player, map, boss);
+    auto const roster = {81500u,81503u,81504u,81505u,81507u,81508u,81509u,81511u,81512u,81513u,81434u};
+    for (auto entry : roster)
+        Require(owns(entry, 164202), "The native 40876 event did not publish the original Horde roster");
+    auto* grunt = owns(81507, 164202);
+    auto* shield = owns(81434, 164202);
+    Require(grunt && grunt->GetExactDist(1178.24f, 1993.77f, 356.69f) < 1.0f &&
+        shield && shield->GetExactDist(1170.92f, 1996.84f, 356.691f) < 1.0f, "The Horde anchor positions changed");
+    auto const originalGrunt = grunt->GetGUID();
+    player.GetSession()->HandleUseItemOpcode(use);
+    for (uint32 t = 0; t < 3500; t += 50)
+        player.Unit::Update(50);
+    Require(owns(81507, 164202) && owns(81507, 164202)->GetGUID() == originalGrunt,
+        "Repeating the scroll replaced the active reinforcement");
+    Require(player.CastSpell(&player, 164202, false) != SPELL_CAST_OK, "The scroll cast accepted an absent item");
+    if (!guardianFinisher)
+        boss.AI()->AttackStart(&player);
+    grunt->Update(500);
+    Require(grunt->getVictim() == &boss || grunt->isInCombat(), "The real Horde reinforcement did not join the boss fight");
+    if (guardianFinisher)
+        KillWithGuardian(player, map, boss);
+    else
+    {
+        Approach(player, map, boss);
+        double const damage = std::ceil(double(boss.GetHealth(&player)) * boss.GetHealthMultiplierForTarget(&player)) + 1;
+        Require(damage > 0 && damage <= std::numeric_limits<uint32>::max(), "Invalid scaled Morkurk damage");
+        player.DealDamage(&boss, uint32(damage));
+        (player.*Access(BonusKillQueueTag{})).Update(100);
+    }
     Require(player.GetQuestObjectiveData(FinalStep, Morkurk) == 1 &&
         player.GetQuestStatus(FinalStep) == QUEST_STATUS_INCOMPLETE, "Morkurk credit or two-objective gate is missing");
     TakeQuestObjectLoot(player, map, FindOriginalGameObject(map, route.ObjectSpawn, ArcaneNexus), NexusLoot);
@@ -1822,8 +1903,8 @@ void CheckFinalStep(Route const& route)
     player.GetSession()->HandleQuestGiverChooseReward(reward);
     Require(player.GetQuestRewardStatus(FinalStep) && player.GetMoney() == money && !player.HasItemCount(NexusLoot, 1) &&
         items == 1 && player.GetItemCount(cleanup.Reward) == items, "The original post-combat Krelas did not take the Nexus and give one reward");
-    std::cout << "PASS The Final Step original Krelas, guardian kill, Arcane Nexus and one reward\n";
-    std::cout << "OPEN Scroll of Mass Teleportation event 40876 and the summoned ally route\n";
+    Require(!player.HasAura(162326), "Krelas's summon controller remained after the original reward");
+    std::cout << "PASS The Final Step real scroll, Horde roster, Krelas, Morkurk, Arcane Nexus and one reward\n";
 }
 
 void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId, uint32 option = 0)

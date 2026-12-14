@@ -4,8 +4,11 @@
 #include "Garrison.h"
 #include "GossipDef.h"
 #include "Group.h"
+#include "Item.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
+#include "Player.h"
 #include "QuestData.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -540,6 +543,8 @@ public:
 };
 }
 
+#include "talador_final_step.h"
+
 void AddSC_wod_talador()
 {
     RegisterCreatureAI(npc_talador_auchindoun_gatekeeper);
@@ -549,5 +554,6 @@ void AddSC_wod_talador()
     RegisterGameObjectAI(go_talador_gordal_catapult);
     RegisterGameObjectAI(go_talador_gordal_portal);
     RegisterSpellScript(spell_talador_gordal_portal_credit);
+    AddSC_talador_final_step();
     new condition_talador_has_garrison();
 }

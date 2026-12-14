@@ -1,5 +1,21 @@
 # The Final Step atlīdzība un Mass Teleportation
 
+## Atjaunotais Horde ceļš
+
+WoD Hellscream izspēles SQL arhīva `creature.sql.from_quest_run` rindās 43308–43318 atrasti vienpadsmit izvietojumi pie Morkurk un pie viņa torņa. Ierašanās runātājs 81507 stāv pie `(1178.24,1993.77,356.69)`, vairoga brīdinājuma runātājs 81505 pie `(1169.15,1996.77,356.69)`, vairoga izsaucējs 81434 pie `(1170.92,1996.84,356.691)` un demolisher 81513 pie `(1184.44,1947.66,351.912)`. Avota SHA-256 ir `AF70FFD31A6D8575A01CBDC8A480DE456821D24114814CD14F95C2B36CE3BF2A`. Ierašanās un vairoga brīdinājuma teksti 84321 un 83506, kā arī Krelas uzvaras teksts 82825 sakrīt ar 26972 datiem. [Horde izspēles apraksts](https://warcraft.wiki.gg/wiki/The_Final_Step_(Horde)) · [WoD maršruts](https://www.wow-pro.com/horde-talador-guide-source/)
+
+Īstais rullis 112542 palaiž 164202 efektu bez tieša mērķa. Tā 40876 apstrādē atjaunoti arhīva Horde papildspēki konkrētā kvesta dalībniekam. Krelas pieņemšanā izmanto sākotnējo 162329 → 162326 → 162328 ar 80389 un īpašībām 3525. Vairoga pieprasījums izmanto 162625. Sabiedrotie iesaistās īstā Morkurk kaujā. Izšķirošo sitienu var izdarīt spēlētājs vai viņa aizbildnis. Horde papildspēku izsaukums ir piesaistīts 34890. Morkurk turpina izpildīt sākotnējo Serena nāves darbību Alliance ceļam.
+
+Zondes ar pagaidu tabulām un pēc migrācijas arī ar darba pasaules datiem pārbaudīja pieņemšanu no 80390/377211, Krelas īpašnieku un auru, īsto ruļļa lietošanas pakotni pirms un pēc iesaistes kaujā, visu vienpadsmit aktieru publikāciju, divas pozīcijas un viena kareivja iesaisti. Otra lietošanas pakotne saglabāja sākotnējo kareivi. Gan spēlētāja, gan aizbildņa izšķirošais sitiens deva Morkurk ieskaiti. Arcane Nexus izsniedza 112196, un Krelas 80390/377212 izsniedza vienu 430. komplekta atlīdzību, paņēma kvesta priekšmetu un noņēma pavadoņa auru. Atkārtota atlīdzības pakotne neko nepavairoja.
+
+Sākotnējā zonde atrada nepareizi pieslēgtu efekta apstrādes vietu. Pēc pārejas uz efektu bez tieša mērķa zondes un darba serveru palaišana beidzās bez jauniem brīdinājumiem, kļūdām, avāriju ziņojumiem vai `DBErrors.log` pieauguma. Abi palaistie serveri korekti apstājās ar kodu 0. Darba MySQL palika ieslēgts. `worldserver.exe` SHA-256 ir `F8039F4778B47B367C643D98CDDF311E774DE845D72086363DB1A5DDF06E076F`. Migrācijas SHA-1, ko ierakstīja atjauninātājs, ir `BF6AECF627F88EAC9A8586DD2B5949D157C0EDF9`.
+
+Sākotnējais 40876 darbību ieraksts joprojām nav atrasts. Precīzu artilērijas ritmu, balss un vairoga vizuālo efektu, secību pēc pamešanas un divu vienlaicīgu spēlētāju redzamību jāpārbauda klientā. Papildspēku kaujas darbības un taimauti ir atjaunoti no pieejamajiem aktieriem un burvestībām.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-14-draenor-open86-final-step/` saglabāti 108 diagnostikas faili. `manifest.json` SHA-256 ir `B5275B59905BA6B17A244DB0DFBE0D8E7323613694B0E671570E57A02029B401`. Pēc darba būves un divu jaunāko atkāpšanās kopiju pārbaudes dzēsti astoņi aizstāti būves faili, kopā 739 087 188 baiti. `cleanup.json` SHA-256 ir `39AC2688EBA8CC3D417874D54524B66DECCF53D819EC76D644BC563ED9DB8667`.
+
+## Sākotnējā diagnostika
+
 Horde kvestu 34890 pārbaudīja ar sākotnējo Magister Krelas 80390/377211 pēc 34887, 34888 un 34889. Tas izsniedza Scroll of Mass Teleportation 112542. Spēlētāja aizbildnis sakāva Morkurk 80335/378813 un deva spēlētājam ieskaiti. Arcane Nexus objekts 231056/124433 atvērās ar 6478. Sākotnējā laupījuma tabula izsniedza 112196 ar parasto varbūtību. Abi mērķi kopā pabeidza kvestu. Krelas 80390/377212 fāzē 4217 pieņēma Arcane Nexus un izsniedza vienu no 430. atlīdzības komplekta priekšmetiem. Atkārtots mēģinājums naudu vai priekšmetu nepavairoja. Pirmā pārbaude bija nosūtījusi tukšu atlīdzības izvēli. Pārbaudes ievade tagad izmanto 7.3.5 atlīdzības komplekta datus.
 
 Pārbaudēs `final-step-package-reward` un `final-step-retained-reward` izmantoti darba pasaules dati un izolēti tēli. Pēdējā pārbaude `LEGION_DRAENOR_FINAL_STEP` pabeigta bez jauniem brīdinājumiem, kļūdām vai avāriju ziņojumiem.
