@@ -2,6 +2,7 @@
 #include "Garrison.h"
 #include "GossipDef.h"
 #include "Group.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -14,6 +15,117 @@ constexpr uint32 GatekeepersHorde = 34776;
 constexpr uint32 TaladorMap = 1116;
 constexpr uint32 AuchenaiPrecipice = 7114;
 constexpr uint32 FactionHostile = 14;
+constexpr uint32 MonsterHostileToMineWorkers = 2634;
+
+struct MineRescuePair
+{
+    uint32 Attacker;
+    uint32 Miner;
+    uint32 MinerEntry;
+};
+
+// Match the adjacent original spawns. The other wraiths and ragers in the mine
+// still provide their ordinary combat and Arcane Essence loot.
+constexpr MineRescuePair MineRescuePairs[] = {
+    {327558, 327560, 78353}, {327571, 327573, 78353}, {327576, 327580, 78354},
+    {327577, 327578, 78354}, {327582, 327583, 78354}, {327586, 327585, 78353},
+    {327591, 327592, 78354}, {327594, 327595, 78353}, {327596, 327599, 78354},
+    {327597, 327598, 78353}, {327600, 327604, 78354}, {327601, 327602, 78353},
+    {327610, 327613, 78354}, {327615, 327618, 78353}, {327620, 327622, 78353}
+};
+
+struct npc_talador_mine_attacker : ScriptedAI
+{
+    explicit npc_talador_mine_attacker(Creature* creature) : ScriptedAI(creature)
+    {
+        if (me->GetMapId() == TaladorMap)
+            for (auto const& pair : MineRescuePairs)
+                if (pair.Attacker == me->GetDBTableGUIDLow())
+                    _minerGuid = ObjectGuid::Create<HighGuid::Creature>(TaladorMap, pair.MinerEntry, pair.Miner);
+    }
+
+    void Reset() override
+    {
+        _threatened = false;
+        if (!_minerGuid.IsEmpty())
+            me->setFaction(MonsterHostileToMineWorkers);
+        if (auto* miner = FindMiner())
+            miner->SetStandState(UNIT_STAND_STATE_KNEEL);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        ThreatenMiner();
+        if (_minerGuid.IsEmpty() || who->GetCharmerOrOwnerPlayerOrPlayerItself())
+            ScriptedAI::MoveInLineOfSight(who);
+    }
+
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType) override
+    {
+        if (!_minerGuid.IsEmpty() && victim->GetGUID() == _minerGuid)
+            damage = uint32(std::min<uint64>(damage, victim->GetHealth() - 1));
+    }
+
+    void DamageTaken(Unit* attacker, uint32&, DamageEffectType) override
+    {
+        if (!_threatened || !attacker || !attacker->GetCharmerOrOwnerPlayerOrPlayerItself())
+            return;
+        if (Unit* victim = me->getVictim(); victim && victim->GetGUID() == _minerGuid)
+            AttackStart(attacker);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        if (!_threatened || !killer || !killer->GetCharmerOrOwnerPlayerOrPlayerItself())
+            return;
+        Creature* miner = FindMiner();
+        if (!miner)
+            return;
+
+        // The attacking templates' original KillCredit1 delivers 78442 through the native death handler.
+        miner->SetStandState(UNIT_STAND_STATE_STAND);
+        if (Player* recipient = me->GetLootRecipient())
+            miner->AI()->Talk(3, recipient->GetGUID());
+        miner->SetWalk(false);
+        float x, y, z;
+        miner->GetClosePoint(x, y, z, 0.0f, 8.0f);
+        miner->GetMotionMaster()->MovePoint(1, x, y, z);
+        miner->DespawnOrUnsummon(6000);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        ThreatenMiner();
+        if (Unit* victim = me->getVictim(); victim && victim->GetGUID() == _minerGuid)
+            DoMeleeAttackIfReady();
+        else
+            ScriptedAI::UpdateAI(diff);
+    }
+
+private:
+    Creature* FindMiner() const
+    {
+        if (_minerGuid.IsEmpty())
+            return nullptr;
+        auto* miner = me->GetMap()->GetCreature(_minerGuid);
+        return miner && miner->IsAlive() ? miner : nullptr;
+    }
+
+    void ThreatenMiner()
+    {
+        if (me->getVictim() || !me->IsAlive())
+            return;
+        if (Creature* miner = FindMiner(); miner && me->IsWithinDistInMap(miner, 15.0f) && me->IsWithinLOSInMap(miner))
+        {
+            miner->SetStandState(UNIT_STAND_STATE_KNEEL);
+            AttackStart(miner);
+            _threatened = me->getVictim() == miner;
+        }
+    }
+
+    ObjectGuid _minerGuid;
+    bool _threatened = false;
+};
 
 struct npc_talador_auchindoun_gatekeeper : ScriptedAI
 {
@@ -179,5 +291,6 @@ public:
 void AddSC_wod_talador()
 {
     RegisterCreatureAI(npc_talador_auchindoun_gatekeeper);
+    RegisterCreatureAI(npc_talador_mine_attacker);
     new condition_talador_has_garrison();
 }

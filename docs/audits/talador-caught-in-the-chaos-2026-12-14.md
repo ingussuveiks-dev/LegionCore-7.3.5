@@ -1,0 +1,13 @@
+# Caught In The Chaos (34406)
+
+Alliance kvestu piedāvā un pieņem Archmage Elandra 78513/146980514. Raktuvēs ir 15 sākotnēji izvietoti pāri. Katrs īpašā Arcane Wraith 78451 vai Crystal Rager 78452 izvietojums atrodas 2,81–3,67 jardus no viena ievainotā kalnrača 78353 vai 78354. Abi uzbrucēju šabloni jau satur 78442 ieskaites aizstājēju. Parastajiem raktuvju 78326 un 78327 šādas ieskaites nav. [Elandra izvietojums](talador-archmage-elandra-mine-2026-12-13.md) [WoD apraksts par ievainoto aizstāvēšanu](https://www.wowhead.com/quest=34406/caught-in-the-chaos)
+
+Sākotnējā zondē īpašā uzbrucēja nāve deva ieskaiti, bet uzbrucējs un kalnracis savā starpā necīnījās. Pāris tagad izmanto tās pašas būves 26972 ienaidnieku frakciju 2634. Tā ir naidīga civiliedzīvotāju frakcijai 31 un abām spēlētāju frakcijām. Katrs uzbrucējs apdraud savu izvietoto kalnraci un var pārslēgties uz spēlētāju vai tā kontrolēto vienību. Pēc īstās nāves kalnracis runā savu saglabāto frāzi un aizskrien. Ieskaiti, grupas attālumu un laupījumu apstrādā sākotnējais nāves mehānisms. Kalnrača īsais atkāpšanās virziens ir lokāla rekonstrukcija.
+
+Pārbaudīti astoņi dažādi glābšanas pāri ar spēlētāja, mājdzīvnieka un sarga pēdējiem sitieniem. Tuvais grupas dalībnieks saņēma astoņas ieskaites, tālais nesaņēma nevienu. Parastā Arcane Wraith nāve glābšanu neieskaitīja. Elandra izsniedza vienu atlīdzību 94. līmeņa Alliance tēlam un noraidīja 93. līmeņa tēlu un Horde. Klientā vēl jāapstiprina sarunas, redzamā cīņa, kalnrača aizskriešana un atkārtojums pēc abu tēlu atdzimšanas.
+
+Agrīnajās zondēs pārbaudīts sākotnējais ieskaites aizstājējs, izsekota savstarpējās frakcijas saderība un konstatēta atliktā grupas ieskaites rinda. Noslēdzošajā kandidāta zondē nebija papildu `DBErrors.log` ierakstu, servera brīdinājumu vai avāriju.
+
+Pēc migrācijas atkārtota astoņu kalnraču izglābšana un Elandra atlīdzība ar darba datiem. Atkārtoti izpildītas arī abu frakciju Auchindoun dueļa un savervēšanas un *Safe Passage* pārbaudes. Abi darba serveri sasniedza gatavību un pabeidza darbu ar kodu 0 bez jaunām kļūdām, brīdinājumiem un avāriju failiem. Darba `worldserver.exe` SHA-256 ir `2C99FA2BFA6F145E781D7A5D46BDB6620638B5B95317DF42EEB111AB8CF64ED0`.
+
+Vietējā `fixed/2026-12-14-draenor-open86-telmore-mine-rescue/` arhīvā pārbaudīts 181 diagnostikas fails. Pēc bināro summu pārbaudes dzēsti seši aizstāti būves faili, kopā 730 659 961 baits. Paturētas divas jaunākās atjaunošanas kopijas un aktuālā zondes saistīšanas bibliotēka. `manifest.json` SHA-256 ir `C369B9342972497497CA13BC7A916B15B2A5DAE2B9E96A9EB97AC68FF59BE269`, `cleanup.json` SHA-256 ir `09370A4F38595720AB3CB514EB94DB100377223090BD55782A1796AC2233C9FB`.
