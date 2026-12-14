@@ -16,6 +16,7 @@
 #include "Vehicle.h"
 
 void AddSC_SmartScripts();
+void AddSC_gorgrond_beatface_boulder();
 void AddSC_wod_bleeding_hollow_cages();
 void AddSC_wod_dark_portal();
 
@@ -461,6 +462,12 @@ std::vector<Route> const CopterRoute =
     {SurpriseParty, RACE_HUMAN, 100, 317828, 376905, {34678}, {79677}, 79676, 79676, {}, 0, true},
 };
 
+std::vector<Route> const BeatfaceRoutes =
+{
+    {33662, RACE_ORC, 94, 1000024, 1000018, {33685, 33689}, {82368}, 0, 0, {}, 117663},
+    {36438, RACE_HUMAN, 94, 146980574, 146980574, {36437, 36436}, {82368}, 0, 0, {}, 117663},
+};
+
 std::vector<Route> const FinalStepRoute =
 {
     {FinalStep, RACE_ORC, 100, 377211, 377212, {34887, 34888, 34889}, {80335, 112196}, 0, 0, {34879}, 124433},
@@ -706,7 +713,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     }
     if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
         sConditionMgr->LoadConditions();
-    if (!smartIds.empty() || bledDry || homeStretch)
+    if (!smartIds.empty() || bledDry || homeStretch || quests.count(33662))
     {
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
         if (!smartIds.empty())
@@ -715,6 +722,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             AddSC_wod_bleeding_hollow_cages();
         if (homeStretch)
             AddSC_wod_dark_portal();
+        if (quests.count(33662))
+            AddSC_gorgrond_beatface_boulder();
         sScriptMgr->SwapScriptContext(true);
     }
     if (homeStretch)
@@ -1600,6 +1609,132 @@ void CheckWolf(bool guardianKiller, bool baseline)
         << ", Nerok freeing and one reward\n";
 }
 
+void CheckBeatface(Route const& route)
+{
+    constexpr uint32 Boulder = 232258, Beatface = 82296, Breach = 82368;
+    Position const approach{6787.30f, 919.80f, 145.5f, 1.9f};
+    Position const camp{6788.28f, 904.531f, 148.969f, 1.90987f};
+    Map map(Draenor, 300, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, route.Race, 2620000 + route.Quest * 4 + route.Race);
+    DungeonPlayer visitor(map, route.Race, 2620000 + route.Quest * 4 + route.Race + 24);
+    Prepare(player);
+    Prepare(visitor);
+    player.SetLevel(route.Level);
+    visitor.SetLevel(route.Level);
+    auto& guide = FindEnemy(map, route.Giver);
+    UpdateQuestPhase(player, map, guide);
+    AcceptAt(player, map, guide, route.Quest);
+    Require(!player.IsActiveQuest(route.Quest), "Beatface was offered without its prerequisites");
+    for (uint32 prerequisite : route.Prerequisites)
+        player.SetRewardedQuest(prerequisite);
+    AcceptAt(player, map, guide, route.Quest);
+    Require(player.IsActiveQuest(route.Quest), "The original guide did not offer Beatface");
+
+    auto enter = [&](DungeonPlayer& actor, Position const& position)
+    {
+        map.LoadGrid(position.GetPositionX(), position.GetPositionY());
+        map.PlayerRelocation(&actor, position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(), position.GetOrientation());
+        uint32 zone = 0, area = 0;
+        actor.GetZoneAndAreaId(zone, area);
+        actor.UpdateZone(zone, area);
+        actor.GetPhaseMgr().Recalculate();
+        actor.GetPhaseMgr().Update();
+        sScriptMgr->OnUpdate(&actor, 500);
+    };
+    auto findStone = [&]()
+    {
+        std::list<GameObject*> stones;
+        player.GetGameObjectListWithEntryInGrid(stones, Boulder, 12.0f);
+        for (auto* stone : stones)
+            if (auto scope = stone->GetQuestObjectScope().lock(); scope && scope->Owner == player.GetGUID())
+                return stone;
+        return static_cast<GameObject*>(nullptr);
+    };
+    auto report = [](DungeonPlayer& actor, ObjectGuid guid)
+    {
+        WorldPackets::GameObject::GameObjReportUse request{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
+        request.Guid = guid;
+        actor.GetSession()->HandleGameobjectReportUse(request);
+    };
+    auto tick = [&](uint32 duration)
+    {
+        for (uint32 passed = 0; passed < duration; passed += 50)
+        {
+            GameTime::UpdateGameTimers();
+            player.Unit::Update(50);
+            std::list<Creature*> beatfaces;
+            player.GetCreatureListWithEntryInGrid(beatfaces, Beatface, 32.0f);
+            for (auto* actor : beatfaces)
+                actor->Update(50);
+            map.MoveAllCreaturesInMoveList();
+            map.RemoveAllObjectsInRemoveList();
+        }
+    };
+
+    enter(player, approach);
+    enter(visitor, approach);
+    auto* stone = findStone();
+    Require(stone && stone->CanCollideWith(&player) && !stone->CanCollideWith(&visitor),
+        "The original boulder must provide collision only to its quest owner");
+    ObjectGuid const first = stone->GetGUID();
+    report(visitor, first);
+    Require(visitor.GetSummonList(Beatface)->empty(), "A bystander used another player's boulder");
+    WorldPackets::GameObject::GameObjectUse use{WorldPacket(CMSG_GAME_OBJ_USE)};
+    use.Guid = first;
+    player.GetSession()->HandleGameObjectUse(use);
+    report(player, first);
+    tick(250);
+    auto const* summons = player.GetSummonList(Beatface);
+    Require(summons->size() == 1, "The two interaction packets must publish exactly one native Beatface");
+    auto* ally = map.GetCreature(*summons->begin());
+    Require(ally && ally->HasQuestObjectScope() && !player.GetQuestObjectiveData(route.Quest, Breach),
+        "The boulder must wait for the real scoped ally's impact");
+
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = player.FindQuestSlot(route.Quest);
+    player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    tick(2000);
+    Require(!map.GetGameObject(first) && !player.IsActiveQuest(route.Quest), "Abandonment retained the quest boulder");
+
+    UpdateQuestPhase(player, map, guide);
+    AcceptAt(player, map, guide, route.Quest);
+    enter(player, approach);
+    stone = findStone();
+    Require(stone && stone->GetGUID() != first, "A new quest attempt did not publish its own boulder");
+    auto const retry = stone->GetGUID();
+    report(player, retry);
+    tick(5000);
+    Require(!map.GetGameObject(retry) && player.GetQuestObjectiveData(route.Quest, Breach) == 1 &&
+        player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "Beatface's completed movement and impact did not open the path");
+    report(player, retry);
+    enter(player, camp);
+    uint32 const receiverEntry = route.Quest == 33662 ? 82222 : 85431;
+    std::list<Creature*> receivers;
+    player.GetCreatureListWithEntryInGrid(receivers, receiverEntry, 12.0f);
+    auto receiver = std::find_if(receivers.begin(), receivers.end(), [&](Creature* actor)
+    {
+        auto* summon = actor->ToTempSummon();
+        return summon && summon->GetSummonerGUID() == player.GetGUID() && actor->hasInvolvedQuest(route.Quest);
+    });
+    Require(receiver != receivers.end(), "The original quest receiver was missing behind the boulder");
+    UpdateQuestPhase(player, map, **receiver);
+    auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = route.Quest;
+    reward.QuestGiverGUID = (*receiver)->GetGUID();
+    reward.ItemChoiceID = ChooseReward(player, *quest);
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    auto const money = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(route.Quest) && player.GetMoney() == money, "Beatface did not reward exactly once");
+    for (uint32 item : quest->RewardItemId)
+        if (item && player.GetItemCount(item))
+            player.DestroyItemCount(item, player.GetItemCount(item), true);
+    if (reward.ItemChoiceID && player.GetItemCount(reward.ItemChoiceID))
+        player.DestroyItemCount(reward.ItemChoiceID, player.GetItemCount(reward.ItemChoiceID), true);
+    std::cout << "PASS quest " << route.Quest << " authentic boulder, native summon, movement, abandon/retry and original reward\n";
+}
+
 void CheckFinalStep(Route const& route)
 {
     constexpr uint32 NexusLoot = 112196, Morkurk = 80335, Scroll = 112542;
@@ -2405,10 +2540,11 @@ int main(int argc, char** argv)
         bool const copter = std::getenv("LEGION_DRAENOR_SURPRISE_PARTY");
         bool const wolf = std::getenv("LEGION_DRAENOR_WOLF");
         bool const finalStep = std::getenv("LEGION_DRAENOR_FINAL_STEP");
+        bool const beatface = std::getenv("LEGION_DRAENOR_BEATFACE");
         bool const resumedStory = std::getenv("LEGION_DRAENOR_RESUMED_STORY_ROUTES");
         bool const charmingDeception = std::getenv("LEGION_DRAENOR_CHARMING_DECEPTION");
-        bool const phased = charmingDeception || finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || resumedStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = charmingDeception ? CharmingDeceptionRoutes : resumedStory ? ResumedStoryRoutes : wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const phased = charmingDeception || beatface || finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || resumedStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = beatface ? BeatfaceRoutes : charmingDeception ? CharmingDeceptionRoutes : resumedStory ? ResumedStoryRoutes : wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         if (wolf)
             LoadWolfFixture();
@@ -2456,6 +2592,11 @@ int main(int argc, char** argv)
                     if (finalStep)
                     {
                         CheckFinalStep(route);
+                        continue;
+                    }
+                    if (beatface)
+                    {
+                        CheckBeatface(route);
                         continue;
                     }
                     if (copter)

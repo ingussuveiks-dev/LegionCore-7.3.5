@@ -5,6 +5,12 @@
 #include "DB2Stores.h"
 #include "Garrison.h"
 #include "Group.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
+#include "Map.h"
+#include "MotionMaster.h"
+#include "ObjectMgr.h"
+#include "TemporarySummon.h"
 #include "ObjectAccessor.h"
 #include "ScriptedGossip.h"
 #include "SpellMgr.h"
@@ -842,6 +848,218 @@ void AddSC_gorgrond_dionor_ritual()
     RegisterCreatureAI(npc_birchus_ritual_summon);
 }
 
+namespace GorgrondBeatface
+{
+constexpr uint32 MapId = 1116;
+constexpr uint32 HordeQuest = 33662;
+constexpr uint32 AllianceQuest = 36438;
+constexpr uint32 Boulder = 232258;
+constexpr uint32 Beatface = 82296;
+constexpr uint32 CallBeatface = 169222;
+constexpr uint32 BreachCredit = 82368;
+Position const Stone{6786.29f, 922.773f, 143.883f, 1.90987f};
+Position const Camp{6788.28f, 904.531f, 148.969f, 1.90987f};
+
+uint32 QuestFor(Player const& player)
+{
+    return player.GetTeam() == HORDE ? HordeQuest : AllianceQuest;
+}
+
+bool Owns(Player& owner, WorldObject const& object, uint32 quest)
+{
+    auto scope = object.GetQuestObjectScope().lock();
+    return scope && !scope->Cancelled && scope->Owner == owner.GetGUID() &&
+        scope->CancellationReceipt() == owner.GetQuestCancellationReceipt(quest);
+}
+
+GameObject* FindBoulder(Player& owner, uint32 quest)
+{
+    std::list<GameObject*> stones;
+    owner.GetGameObjectListWithEntryInGrid(stones, Boulder, 42.0f);
+    for (auto* stone : stones)
+        if (Owns(owner, *stone, quest))
+            return stone;
+    return nullptr;
+}
+
+Creature* FindBeatface(Player& owner, uint32 quest)
+{
+    std::list<Creature*> allies;
+    owner.GetCreatureListWithEntryInGrid(allies, Beatface, 25.0f);
+    for (auto* ally : allies)
+        if (ally->IsAlive() && !ally->IsDespawn() && Owns(owner, *ally, quest))
+            return ally;
+    return nullptr;
+}
+
+bool Eligible(Player const& player)
+{
+    return player.IsAlive() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+        player.GetMapId() == MapId && player.GetQuestStatus(QuestFor(player)) == QUEST_STATUS_INCOMPLETE;
+}
+
+void PublishBoulder(Player& owner, uint32 quest)
+{
+    auto stone = std::make_unique<GameObject>();
+    Map* map = owner.GetMap();
+    if (!stone->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), Boulder, map, owner.GetPhaseMask(),
+        Stone, G3D::Quat(0, 0, std::sin(Stone.GetOrientation()/2), std::cos(Stone.GetOrientation()/2)), 255, GO_STATE_READY))
+        return;
+    stone->SetPhaseId(owner.GetPhases(), false);
+    stone->SetSpawnedByDefault(false);
+    stone->SetRespawnTime(0);
+    owner.BindQuestObject(quest, stone.get());
+    if (!stone->EnableQuestScopedCollision() || !map->AddToMap(stone.get()))
+    {
+        stone->CleanupsBeforeDelete();
+        return;
+    }
+    stone.release();
+}
+
+class player_gorgrond_beatface : public PlayerScript
+{
+public:
+    player_gorgrond_beatface() : PlayerScript("player_gorgrond_beatface") { }
+
+    void OnUpdate(Player* player, uint32) override
+    {
+        if (!player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() || player->GetMapId() != MapId ||
+            !player->GetPosition().IsInDist(&Stone, 35.0f))
+            return;
+        uint32 const quest = QuestFor(*player);
+        if (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(quest, BreachCredit) &&
+            !FindBoulder(*player, quest))
+            PublishBoulder(*player, quest);
+
+        if (player->GetQuestStatus(quest) != QUEST_STATUS_COMPLETE && !player->GetQuestRewardStatus(quest))
+            return;
+        uint32 const entry = player->GetTeam() == HORDE ? 82222 : 85431;
+        std::list<Creature*> receivers;
+        player->GetCreatureListWithEntryInGrid(receivers, entry, 23.0f);
+        for (auto* receiver : receivers)
+            if (auto* summon = receiver->ToTempSummon(); summon && summon->GetSummonerGUID() == player->GetGUID() && !summon->IsDespawn())
+                return;
+        auto* receiver = player->SummonCreature(entry, Camp, TEMPSUMMON_TIMED_DESPAWN, 120000, 0, player->GetGUID());
+        if (receiver && player->GetQuestStatus(quest) == QUEST_STATUS_COMPLETE)
+            player->BindQuestObject(quest, receiver);
+    }
+};
+
+struct go_gorgrond_beatface_boulder : GameObjectAI
+{
+    explicit go_gorgrond_beatface_boulder(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipHello(Player* player, bool) override { return GossipUse(player); }
+
+    bool GossipUse(Player* player) override
+    {
+        if (!go->HasQuestObjectScope())
+            return false;
+        uint32 const quest = QuestFor(*player);
+        if (_pendingSummon || !Eligible(*player) || !Owns(*player, *go, quest) ||
+            !player->IsWithinDistInMap(go, 6.0f) || !player->IsWithinLOSInMap(go) || FindBeatface(*player, quest))
+            return true;
+        // The trigger spell is dispatched by the caster's delayed event queue.
+        _pendingSummon = 3000;
+        if (player->CastSpell(player, CallBeatface, true) != SPELL_CAST_OK)
+            _pendingSummon = 0;
+        return true;
+    }
+
+    uint32 GetData(uint32 type) override { return type == CallBeatface && _pendingSummon; }
+
+    void SetData(uint32 type, uint32 value) override
+    {
+        if (type == CallBeatface && !value)
+            _pendingSummon = 0;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _pendingSummon -= std::min(diff, _pendingSummon);
+    }
+
+private:
+    uint32 _pendingSummon = 0;
+};
+
+struct npc_gorgrond_beatface_boulder : ScriptedAI
+{
+    explicit npc_gorgrond_beatface_boulder(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        auto* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || !Eligible(*owner) || !Owns(*owner, *me, QuestFor(*owner)))
+            return;
+        auto* stone = FindBoulder(*owner, QuestFor(*owner));
+        if (!stone)
+            return;
+        _stone = stone->GetGUID();
+        me->SetReactState(REACT_PASSIVE);
+        Position const hit = stone->GetNearPosition(2.5f, stone->GetAngle(owner) - stone->GetOrientation());
+        me->GetMotionMaster()->MovePoint(1, hit);
+        me->DespawnOrUnsummon(10000);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE || id != 1 || _swung || !_stone)
+            return;
+        auto* stone = ObjectAccessor::GetGameObject(*me, _stone);
+        if (!stone || !me->IsWithinDistInMap(stone, 6.0f))
+            return;
+        _swung = true;
+        me->SetFacingToObject(stone);
+        me->HandleEmoteCommand(EMOTE_ONESHOT_ATTACK2HTIGHT);
+        _impactTimer = 600;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_impactTimer)
+            return;
+        if (_impactTimer > diff)
+        {
+            _impactTimer -= diff;
+            return;
+        }
+        _impactTimer = 0;
+        auto* summon = me->ToTempSummon();
+        auto* actor = summon ? summon->GetSummoner() : nullptr;
+        auto* owner = actor ? actor->ToPlayer() : nullptr;
+        auto* stone = ObjectAccessor::GetGameObject(*me, _stone);
+        if (!owner || !stone || !Eligible(*owner))
+            return;
+        uint32 const quest = QuestFor(*owner);
+        if (!Owns(*owner, *me, quest) || !Owns(*owner, *stone, quest) || !me->IsWithinDistInMap(stone, 6.0f) ||
+            !owner->IsWithinDistInMap(stone, 20.0f) || owner->GetQuestObjectiveData(quest, BreachCredit))
+            return;
+        // The objective uses the barrier credit entry. A Beatface GUID would
+        // make the native kill handler substitute the ally's creature entry.
+        owner->KilledMonsterCredit(BreachCredit);
+        if (owner->GetQuestObjectiveData(quest, BreachCredit))
+            stone->Delete();
+        me->DespawnOrUnsummon(1500);
+    }
+
+private:
+    ObjectGuid _stone;
+    uint32 _impactTimer = 0;
+    bool _swung = false;
+};
+}
+
+void AddSC_gorgrond_beatface_boulder()
+{
+    using namespace GorgrondBeatface;
+    RegisterGameObjectAI(go_gorgrond_beatface_boulder);
+    RegisterCreatureAI(npc_gorgrond_beatface_boulder);
+    new player_gorgrond_beatface();
+}
+
+
 void AddSC_wod_gorgrond()
 {
     new boss_drov();
@@ -854,4 +1072,5 @@ void AddSC_wod_gorgrond()
     RegisterCreatureAI(npc_birchus_ambassador);
     AddSC_gorgrond_dionor_ritual();
     AddSC_gorgrond_tormmok_defense();
+    AddSC_gorgrond_beatface_boulder();
 }

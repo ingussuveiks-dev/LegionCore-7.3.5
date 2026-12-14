@@ -84,6 +84,7 @@
 #include "MapManager.h"
 #include "MiscPackets.h"
 #include "MMapFactory.h"
+#include "GameObjectAI.h"
 #include "ObjectAccessor.h"
 #include "ObjectGridLoader.h"
 #include "ObjectMgr.h"
@@ -5487,6 +5488,30 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         felsoulRider->BindQuestObject(felsoulQuest, summon);
     if (denRider)
         denRider->BindQuestObject(DenOfWolves::Quest, summon);
+    // Calling Beatface from the personal quest barrier must preserve ownership before publication.
+    if (GetId() == 1116 && spellId == 165805 && entry == 82296 && properties && properties->ID == 3054 && summoner && summoner->IsPlayer())
+    {
+        Player* owner = summoner->ToPlayer();
+        uint32 const quest = owner->GetTeam() == HORDE ? 33662 : 36438;
+        if (owner->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE)
+        {
+            auto receipt = owner->GetQuestCancellationReceipt(quest);
+            std::list<GameObject*> stones;
+            owner->GetGameObjectListWithEntryInGrid(stones, 232258, 8.0f);
+            for (auto* callingStone : stones)
+            {
+                auto scope = callingStone->GetQuestObjectScope().lock();
+                if (scope && !scope->Cancelled && scope->Owner == owner->GetGUID() && scope->CancellationReceipt() == receipt &&
+                    callingStone->AI() && callingStone->AI()->GetData(169222))
+                {
+                    owner->BindQuestObject(quest, summon);
+                    callingStone->AI()->SetData(169222, 0);
+                    break;
+                }
+            }
+        }
+    }
+
     if (GetId() == PeachickRescue::MapId && spellId == PeachickRescue::RescueSpell && entry == PeachickRescue::Rescued &&
         properties && properties->ID == PeachickRescue::SummonProperties && summoner && summoner->IsPlayer())
         summoner->ToPlayer()->BindQuestObject(PeachickRescue::Quest, summon);
