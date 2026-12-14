@@ -83,6 +83,14 @@ No vietējā 26972 klienta WDB kešiem nolasīti 3629 objektu, 5319 radījumu un
 
 2017. gada 25. maijā publicēts emulatora ielādes žurnāls identificē tieši 22. tipa objektu 231620 ar atsauci uz 163623. Arī šajā ielādē atsauce tika noraidīta, jo burvestība nebija pieejama. Žurnālā nav klienta būvējuma identifikatora, portāla izmantošanas vai spēlētāja pārejas. Tas ir tālaika apstiprinājums datu atsaucei, un atgriešanās darbības pierādījums joprojām vajadzīgs. [2017. gada ielādes žurnāls](https://gist.github.com/HannibalRoG/e89c609a41fe5237686d677f651aba70)
 
+### Blackhand fināla četri Iron Star aizsegi
+
+WoD kartes 1207 radījumu arhīvā ir Blackhand 77256 pie `(3650.51, 3044.71, 18.146)` un tieši četri *Iron Star* 84170 izvietojumi ar klāja augstumu 18,146. Tie atrodas pie `(3657.18, 3063.18)`, `(3674.37, 3075.38)`, `(3669.17, 3043.10)` un `(3687.12, 3054.93)`. Avots ir tas pats 2015. gada aprīļa `creature.sql.from_quest_run` fails ar SHA-256 `AF70FFD31A6D8575A01CBDC8A480DE456821D24114814CD14F95C2B36CE3BF2A`. Ieejas *Iron Star* 86671 ir cits aktieris.
+
+26972 katalogā *Marked for Death* 168261 ir 8 sekunžu kustības aura ar efektu 238167, un *Impaling Throw* 168273 ir bojājuma efekts 238184. 168347 ir atsevišķa 8 sekunžu palīgaura ar efektu 238278 un vizuāli 41828. Tās `Spell` ieraksts ir WDC1 kopiju tabulā. *Cancel Marked for Death* 169065 noņem abas auras. Wowhead apraksts 168261 apstiprina 8 sekundes līdz metienam un trāpījumu pirmajam šķērslim. Legion līmeņa spēlētāja aprakstā četri aizsegi pēc kārtas absorbēja metienus pirms filmas. 2018. gada oktobra un novembra BfA kļūdu ziņojumi apraksta pretējo simptomu un vēlāku pabeigšanu pie pazeminātas Blackhand veselības. Veselības slieksnis un kaitējuma skaitļi no šiem ziņojumiem nav pietiekami precīzi 7.3.5 atjaunošanai. [168261 apraksts](https://www.wowhead.com/spell=168261/marked-for-death) · [Spēlētāju ziņojumi par finālu](https://www.wowhead.com/quest=33731/the-battle-for-shattrath#comments) · [2018. gada kļūdas ziņojums](https://us.forums.blizzard.com/en/wow/t/battle-for-shattrath-bug/7412)
+
+Legion sestā posma kokā joprojām vajadzīgi divi atšķirīgi notikumi 40688 un 42038. Vietējie burvestību un notikumu dati nesasaista nevienu no tiem ar 168273 trāpījumu, katra 84170 pazušanu vai filmas pabeigšanu. Sagaidāmajā pilnajā pārbaudē jāizseko trāpījumam aizsegā, spēlētājam bez aizsega un tikai vienreizējai pēdējā aizsega ieskaitei. 7.3.5 ieejas un aktieru pakešu pierādījumi paliek nepieciešami pirms izvietošanas.
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
