@@ -35,6 +35,7 @@
 #include "VashjirBattlemaiden.h"
 #include "WardensBreakingOut.h"
 #include "OurLastHope.h"
+#include "KingslayersLoot.h"
 #include "TanithriaTailoring.h"
 #include "HonoringSuccess.h"
 #include "DominationPointSiege.h"
@@ -35616,6 +35617,16 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
             CastSpell(this, MainHandGlaive.EquipSpell, true);
         else if (ItemID == OffHandGlaive.ItemEntry)
             CastSpell(this, OffHandGlaive.EquipSpell, true);
+    }
+
+    // The native receipt exists after a successful store, even when the loot
+    // window never sends a release for this chest.
+    if (ItemID == KingslayersLoot::Weapon && newitem->GetOwnerGUID() == GetGUID() &&
+        GetMapId() == KingslayersLoot::Map && loot->objGuid.IsGameObject() && loot->objEntry == KingslayersLoot::Chest)
+    {
+        if (GameObject* source = GetMap()->GetGameObject(loot->objGuid); source && source->GetEntry() == KingslayersLoot::Chest &&
+            &source->loot == loot && source->getLootState() == GO_ACTIVATED && source->IsWithinDistInMap(this, INTERACTION_DISTANCE))
+            source->AI()->SetGUID(GetGUID(), KingslayersLoot::Stored);
     }
 
 	sScriptMgr->OnLootItem(this, newitem, item->count);

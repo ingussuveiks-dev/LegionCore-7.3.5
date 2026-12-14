@@ -16,6 +16,7 @@
 #include "MapManager.h"
 #include "ScriptsData.h"
 #include "KingslayersGuardProgress.h"
+#include "KingslayersLoot.h"
 
 namespace
 {
@@ -2049,7 +2050,7 @@ class go_the_kingslayers : public GameObjectScript
         ObjectGuid claimant;
         std::weak_ptr<uint8> lifetime;
         uint32 quest = 0, elapsed = 0, retry = 0, creditRetry = 0;
-        bool finished = false, busy = false, warned = false, creditWarned = false;
+        bool finished = false, busy = false, warned = false, creditWarned = false, storedAtSource = false;
         void Cancel() { claimant.Clear(); lifetime.reset(); }
         bool GossipHello(Player* player, bool) override
         {
@@ -2057,16 +2058,18 @@ class go_the_kingslayers : public GameObjectScript
         }
         ObjectGuid GetGUID(int32 = 0) override { return claimant; }
         uint32 GetData(uint32) override { return finished; }
-        void SetGUID(ObjectGuid const& guid, int32 = 0) override
+        void SetGUID(ObjectGuid const& guid, int32 type = 0) override
         {
             if (finished || busy || !claimant.IsEmpty()) return;
             Player* player = ObjectAccessor::GetPlayer(*go, guid);
-            if (!KingslayersAcquisition::CanTake(player, go) || !player->GetItemByEntry(128870)) return;
+            bool const nativeStore = type == KingslayersLoot::Stored;
+            if (!KingslayersAcquisition::CanTake(player, go, !nativeStore) || !player->GetItemByEntry(128870)) return;
             quest = KingslayersAcquisition::Quest(player);
             QuestStatusData* status = player->getQuestStatus(quest);
             if (!status) return;
             if (!status->ScriptLifetime) status->ScriptLifetime = std::make_shared<uint8>();
             claimant = guid; lifetime = status->ScriptLifetime; elapsed = creditRetry = 0;
+            storedAtSource = nativeStore;
             SpellCastResult result = player->CastSpell(player, 215112, true);
             if (result != SPELL_CAST_OK)
             {
@@ -2080,7 +2083,7 @@ class go_the_kingslayers : public GameObjectScript
             Player* player = ObjectAccessor::GetPlayer(*go, claimant);
             QuestStatusData* status = player ? player->getQuestStatus(quest) : nullptr;
             if (lifetime.expired() || !status || status->ScriptLifetime != lifetime.lock() ||
-                !KingslayersAcquisition::CanTake(player, go, !finished) || !player->GetItemByEntry(128870))
+                !KingslayersAcquisition::CanTake(player, go, !finished && !storedAtSource) || !player->GetItemByEntry(128870))
             { Cancel(); return; }
             busy = true;
             struct Release { bool& flag; ~Release() { flag = false; } } release{busy};
@@ -2143,10 +2146,14 @@ public:
     void OnLootStateChanged(GameObject* object, uint32 state, Unit* target) override
     {
         Player* player = target ? target->ToPlayer() : nullptr;
-        if (!object || state != GO_JUST_DEACTIVATED || object->getLootState() != GO_JUST_DEACTIVATED ||
-            !KingslayersAcquisition::CanTake(player, object) || !player->GetItemByEntry(128870)) return;
+        if (!player || !object || state != GO_JUST_DEACTIVATED || object->getLootState() != GO_JUST_DEACTIVATED)
+            return;
+        bool const activeClaim = object->AI()->GetGUID(0) == player->GetGUID();
+        if (!KingslayersAcquisition::CanTake(player, object, !activeClaim) || !player->GetItemByEntry(128870))
+            return;
         object->SetLootState(GO_READY); // hold summoned object across native equip/retry
-        object->AI()->SetGUID(player->GetGUID(), 0);
+        if (!activeClaim)
+            object->AI()->SetGUID(player->GetGUID(), 0);
     }
 };
 

@@ -1,4 +1,5 @@
 #include "ArtifactInventoryOutcomeHost.h"
+#include "KingslayersLoot.h"
 #include <cassert>
 #include <cstdint>
 #include <functional>
@@ -15,12 +16,13 @@ enum {QUEST_STATUS_NONE=0,CLASS_ROGUE=4,QUEST_STATUS_INCOMPLETE=3,QUEST_STATUS_C
 #include "CriteriaTypes.inc"
 uint32 warnings=0;
 #define TC_LOG_WARN(...) (++warnings)
-struct ObjectGuid{uint32 value=0;bool IsEmpty()const{return !value;}void Clear(){value=0;}bool operator==(ObjectGuid b)const{return value==b.value;}bool operator!=(ObjectGuid b)const{return value!=b.value;}bool operator<(ObjectGuid b)const{return value<b.value;}};
-struct Position{float x,y,z,o;};struct Creature;struct Map{Creature*GetCreature(ObjectGuid); } liveMap,otherMap;
+struct ObjectGuid{uint32 value=0;bool IsEmpty()const{return !value;}bool IsGameObject()const{return value==90;}void Clear(){value=0;}bool operator==(ObjectGuid b)const{return value==b.value;}bool operator!=(ObjectGuid b)const{return value!=b.value;}bool operator<(ObjectGuid b)const{return value<b.value;}};
+struct Position{float x,y,z,o;};struct Creature;struct GameObject;
+struct Map{Creature*GetCreature(ObjectGuid);GameObject* lootSource=nullptr;GameObject* GetGameObject(ObjectGuid guid){return guid.IsGameObject()?lootSource:nullptr;} } liveMap,otherMap;
 struct Player;struct GameObject;struct Creature;
 struct QuestStatusData{uint32 Status=3;std::shared_ptr<uint8> ScriptLifetime=std::make_shared<uint8>();};
 struct Unit{virtual Player* ToPlayer(){return nullptr;}virtual ~Unit()=default;virtual uint32 GetTypeId(){return 3;}ObjectGuid guid{1};ObjectGuid GetGUID()const{return guid;}uint32 CastSpell(Unit*,uint32,bool);virtual Creature*SummonCreature(uint32,float,float,float,float);};
-struct Item{uint32 entry=128870;ObjectGuid guid{21},child{22};uint32 GetEntry(){return entry;}ObjectGuid GetChildItem(){return child;}ObjectGuid GetGUID(){return guid;}};
+struct Item{uint32 entry=128870;ObjectGuid guid{21},child{22},owner{1};uint32 GetEntry(){return entry;}ObjectGuid GetChildItem(){return child;}ObjectGuid GetGUID(){return guid;}ObjectGuid GetOwnerGUID(){return owner;}};
 struct CriteriaProgress{uint32 Counter=0;};
 struct Scenario{uint32 id=1123,step=8;bool accept=true;std::map<uint32,CriteriaProgress> progress{{48589,{1}}};uint32 GetScenarioId(){return id;}uint32 GetCurrentStep(){return step;}Scenario& GetAchievementMgr(){return *this;}auto const* GetCriteriaProgressMap(){return &progress;}};
 struct Manager{Scenario scenario;bool present=true;Scenario* GetScenario(uint32 instance){return present&&instance==42?&scenario:nullptr;}} manager;
@@ -29,7 +31,7 @@ enum InventoryResult{EQUIP_ERR_OK,EQUIP_ERR_INVENTORY_FULL};
 constexpr InventoryResult EQUIP_ERR_INV_FULL=EQUIP_ERR_INVENTORY_FULL;
 
 struct LootItem{struct{uint32 ItemID=128870,RandomPropertiesID=0;struct{std::vector<uint32> BonusListIDs;uint32 Context=0;}ItemBonus;}item;uint32 count=1;bool freeforall=false,is_looted=false;std::set<uint32> GetAllowedLooters(){return {};}};
-struct Loot{uint32 objGuid=0;LootItem item;uint32 gold=0,unlootedCount=1;
+struct Loot{ObjectGuid objGuid;LootItem item;uint32 objEntry=KingslayersLoot::Chest,gold=0,unlootedCount=1;
 #include "IsLooted.inc"
 };
 struct GameObject;struct Unit;
@@ -59,10 +61,7 @@ struct Player:Unit{
  void Advance(uint64_t diff);
  void CreateConversation(uint32 id){conversations.push_back(id);}void KilledMonsterCredit(uint32){++directCredits;}
  Creature*SummonCreature(uint32,float,float,float,float)override;
- void StoreLootItem(Loot* loot){LootItem* item=&loot->item;void* qitem=nullptr;
-#include "StoreInventory.inc"
-#include "ConsumeLoot.inc"
- }
+ void StoreLootItem(Loot* loot);
 };
 uint32 Unit::CastSpell(Unit* target,uint32 spell,bool triggered){assert(target==this&&spell==215112&&triggered);auto* p=ToPlayer();assert(p);++p->casts;return p->castResult;}
 struct Motion{std::vector<Position>moves;void MovePoint(uint32,float x,float y,float z){moves.push_back({x,y,z,0});}};
@@ -78,12 +77,27 @@ struct GameObject{
  bool world=true,spawned=true,notSelectable=false;uint32 phase=1;void SetPhaseMask(uint32 p,bool){phase=p;}uint32 entry=251107,mapId=1620,instance=42,m_lootState=GO_READY,failEntry=0,spawnCount=0;Map* map=&liveMap;GameObjectAI* ai=nullptr;
  bool IsInWorld(){return world;}bool isSpawned(){return spawned;}uint32 GetEntry(){return entry;}uint32 GetMapId(){return mapId;}Map* GetMap(){return map;}uint32 GetInstanceId(){return instance;}
  float GetInteractionDistance(){return 5;}bool HasFlag(uint32,uint32){return notSelectable;}uint32 getLootState(){return m_lootState;}GameObjectAI* AI(){return ai;}
+ Loot loot;
+ uint32 GetDBTableGUIDLow(){return 134045;}
+ void SetGoState(uint32 state){assert(state==0);}
+ bool IsWithinDistInMap(Player* player,float range){return player->distance<=range;}
  void SetLootState(LootState,Unit* =nullptr);uint32 GetGoType(){return 3;}
  Creature* SummonCreature(uint32 id,Position){if(id==failEntry)return nullptr;auto& c=actors[{++serial}];c.guid={serial};c.entry=id;++spawnCount;return &c;}
  Creature* SummonCreature(uint32 id,float x,float y,float z,float o){return SummonCreature(id,{x,y,z,o});}
  Creature* visual=nullptr;Creature* FindNearestCreature(uint32 id,float distance){assert(id==105843&&distance==10);return visual;}
 };
 struct GameObjectAI{GameObject* go;explicit GameObjectAI(GameObject* g):go(g){}virtual ~GameObjectAI()=default;virtual bool GossipHello(Player*,bool){return false;}virtual void OnStateChanged(uint32,Unit*){}virtual ObjectGuid GetGUID(int32){return {};}virtual void SetGUID(ObjectGuid const&,int32){}virtual uint32 GetData(uint32){return 0;}virtual void UpdateAI(uint32){};};
+constexpr float INTERACTION_DISTANCE=5;
+constexpr uint32 GO_STATE_ACTIVE=0;
+void Player::StoreLootItem(Loot* loot)
+{
+    LootItem* item=&loot->item;
+    void* qitem=nullptr;
+    [[maybe_unused]] uint32 ItemID=item->item.ItemID;
+#include "StoreInventory.inc"
+#include "ConsumeLoot.inc"
+#include "StoreReceipt.inc"
+}
 struct GameObjectScript{explicit GameObjectScript(char const*){}virtual ~GameObjectScript()=default;virtual GameObjectAI* GetAI(GameObject* g)const{return new GameObjectAI(g);}virtual bool OnGossipHello(Player*,GameObject*){return false;}virtual void OnLootStateChanged(GameObject*,uint32,Unit*){}};
 GameObjectScript* currentScript;
 void ScriptMgr::OnGameObjectLootStateChanged(GameObject* g,uint32 s,Unit* u){currentScript->OnLootStateChanged(g,s,u);}
@@ -103,12 +117,15 @@ struct Conversation{bool CreateConversation(uint32,uint32 id,Unit*,void*,Unit&){
 bool CompletedLoot(Loot* loot,GameObject* go){
 #include "CompleteLoot.inc"
 }
-struct Fixture{Player p;GameObject go;go_the_kingslayers script;std::unique_ptr<GameObjectAI> ai;Fixture(){manager={};maps.present=true;actors.clear();players.clear();p.guid={1};players[p.guid]=&p;currentScript=&script;ai.reset(script.GetAI(&go));go.ai=ai.get();}void LootWeapon(){Loot loot;p.StoreLootItem(&loot);if(CompletedLoot(&loot,&go))go.SetLootState(GO_JUST_DEACTIVATED,&p);}void Finish(){p.paired=true;ai->UpdateAI(2000);}};
+struct Fixture{Player p;GameObject go;go_the_kingslayers script;std::unique_ptr<GameObjectAI> ai;Fixture(){manager={};maps.present=true;actors.clear();players.clear();p.guid={1};players[p.guid]=&p;currentScript=&script;ai.reset(script.GetAI(&go));go.ai=ai.get();liveMap.lootSource=&go;}void LootWeapon(){Loot loot;p.StoreLootItem(&loot);if(CompletedLoot(&loot,&go))go.SetLootState(GO_JUST_DEACTIVATED,&p);}void Finish(){p.paired=true;ai->UpdateAI(2000);}};
 
 int main(){
 #ifdef BASELINE
  Fixture f;f.p.room=false;f.go.SetLootState(GO_ACTIVATED,&f.p);assert(!f.p.owned&&f.p.events==1&&f.p.explicitRewards==1&&f.p.grants==1&&f.p.casts==1&&f.p.directCredits==3);std::cout<<"COUNTERFACTUAL pinned8cb3e9cb activation grants51616/explicit1123 and quest credits before failed AddItem; native loot/equip absent.\n";
 #else
+ {Fixture f;f.go.SetLootState(GO_ACTIVATED,&f.p);f.go.loot.objGuid={90};f.p.StoreLootItem(&f.go.loot);assert(f.p.owned&&f.p.casts==1);f.p.los=false;f.p.distance=8;f.Finish();assert(f.p.events==1&&manager.scenario.step==9);}
+ {Fixture f;f.go.SetLootState(GO_ACTIVATED,&f.p);Loot differentLoot;differentLoot.objGuid={90};f.p.StoreLootItem(&differentLoot);assert(f.p.owned&&!f.p.casts&&!f.p.events);}
+ {Fixture f;f.go.SetLootState(GO_ACTIVATED,&f.p);f.go.loot.objGuid={90};f.p.room=false;f.p.StoreLootItem(&f.go.loot);assert(!f.p.owned&&!f.p.casts&&!f.p.events);f.p.room=true;f.p.StoreLootItem(&f.go.loot);f.go.SetLootState(GO_JUST_DEACTIVATED,&f.p);assert(f.go.getLootState()==GO_READY&&f.p.casts==1);f.Finish();assert(f.p.events==1);}
  for(uint32 quest:{42504u,42627u}){
   {Fixture f;f.p.questId=quest;f.p.room=false;f.LootWeapon();assert(!f.p.events&&!f.p.owned);f.p.room=true;f.LootWeapon();assert(f.p.owned&&f.p.casts==1&&!f.p.events&&f.go.m_lootState==GO_READY);f.p.paired=true;f.ai->UpdateAI(2000);assert(f.p.events==1&&manager.scenario.step==9&&!f.p.explicitRewards&&!f.p.directCredits&&!f.p.grants);assert(f.p.tasks.size()==2);f.p.Advance(6999);assert(f.p.conversations.empty());f.p.Advance(1);assert(f.p.conversations==std::vector<uint32>{2452});f.p.Advance(6000);assert(f.p.conversations==std::vector<uint32>({2452,2453}));f.p.Advance(14000);assert(door.phase==2&&garona.delay==15000);f.ai->UpdateAI(10000);assert(f.p.events==1);}
   for(int failure=0;failure<4;++failure){Fixture f;f.p.questId=quest;if(failure==0)f.p.storage=false;if(failure==1)f.p.castResult=1;if(failure==2)f.p.bank=true;if(failure==3)f.p.room=false;if(failure==2)f.script.OnGossipHello(&f.p,&f.go);else f.LootWeapon();assert(!f.p.events&&!f.p.grants);f.p.storage=f.p.room=true;f.p.bank=false;f.p.castResult=0;if(f.p.owned)f.script.OnGossipHello(&f.p,&f.go);else f.LootWeapon();f.p.paired=true;f.ai->UpdateAI(2000);assert(f.p.events==1);}

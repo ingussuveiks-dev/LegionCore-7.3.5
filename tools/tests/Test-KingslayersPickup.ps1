@@ -15,18 +15,24 @@ function Block([string]$source,[string]$start){$first=$source.IndexOf($start);if
  [IO.File]::WriteAllText("$out/SetLootState.inc",$native.Substring($first,$last-$first)+"}`n")
  [IO.File]::WriteAllText("$out/QuestQueue.inc",(Block (Get-Content "$repo/src/server/game/Entities/Player/Player.cpp" -Raw) 'void Player::AddQuestDelayedEvent('))
  $store=Block (Get-Content "$repo/src/server/game/Entities/Player/Player.cpp" -Raw) 'void Player::StoreLootItem('
- $first=$store.IndexOf('    ItemPosCountVec dest;');$last=$store.IndexOf('    if (qitem)',$first)
+ $first=$store.IndexOf('    ItemPosCountVec dest;');$last=$store.IndexOf('        return;',$store.IndexOf('    if (!newitem)'))+'        return;'.Length
  [IO.File]::WriteAllText("$out/StoreInventory.inc",$store.Substring($first,$last-$first))
  $first=$store.IndexOf('    if (!item->freeforall)');$last=$store.IndexOf('    --loot->unlootedCount;',$first)
  [IO.File]::WriteAllText("$out/ConsumeLoot.inc",$store.Substring($first,$last-$first)+'    --loot->unlootedCount;')
+ $receipt=if($Baseline){''}else{Block $store 'if (ItemID == KingslayersLoot::Weapon'}
+ [IO.File]::WriteAllText("$out/StoreReceipt.inc",$receipt)
  [IO.File]::WriteAllText("$out/IsLooted.inc",(Block (Get-Content "$repo/src/server/game/Loot/LootMgr.h" -Raw) 'bool isLooted() const'))
  $release=Get-Content "$repo/src/server/game/Handlers/LootHandler.cpp" -Raw
  $predicate=[regex]::Match($release,'else if \((loot->isLooted\(\) \|\| go->GetGoType\(\) == GAMEOBJECT_TYPE_FISHINGNODE)\)')
  if(!$predicate.Success -or !$release.Contains('go->SetLootState(GO_JUST_DEACTIVATED, static_cast<Unit*>(player));')){throw 'Native completed release missing'}
  [IO.File]::WriteAllText("$out/CompleteLoot.inc",'return '+$predicate.Groups[1].Value+';')
- $vs=& "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+ $setup=''
+ if(!(Get-Command cl.exe -ErrorAction SilentlyContinue)){
+  $vs=& "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+  $setup="call `"$vs/VC/Auxiliary/Build/vcvars64.bat`" >nul`n"
+ }
  $definition=if($Baseline){'/DBASELINE'}else{''};if($AddressSanitizer){$definition+=' /fsanitize=address /Zi'}
- [IO.File]::WriteAllText("$out/run.cmd","@echo off`ncall `"$vs/VC/Auxiliary/Build/vcvars64.bat`" >nul`ncl /nologo /EHsc /std:c++17 /W4 $definition /I`"$out`" `"$PSScriptRoot/KingslayersPickupTest.cpp`" /Fe`"$out/test.exe`" /Fo`"$out/test.obj`" /Fd`"$out/test.pdb`"`nif errorlevel 1 exit /b 1`n`"$out/test.exe`"`nexit /b %errorlevel%`n")
+ [IO.File]::WriteAllText("$out/run.cmd","@echo off`n${setup}cl /nologo /EHsc /std:c++17 /W4 $definition /I`"$out`" /I`"$repo/src/common`" /I`"$repo/src/server/game/Quests`" `"$PSScriptRoot/KingslayersPickupTest.cpp`" /Fe`"$out/test.exe`" /Fo`"$out/test.obj`" /Fd`"$out/test.pdb`"`nif errorlevel 1 exit /b 1`n`"$out/test.exe`"`nexit /b %errorlevel%`n")
  & "$out/run.cmd";if($LASTEXITCODE){throw 'Kingslayers pickup regression failed'}
  if($VerifyNativeCatalog){
   $previous=$env:LEGION_DIALOGUE_CONFIG
