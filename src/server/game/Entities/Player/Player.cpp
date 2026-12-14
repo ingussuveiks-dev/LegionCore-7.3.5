@@ -17,6 +17,7 @@
  */
 
 #include "Player.h"
+#include "IronApproachQuest.h"
 #include "BlackMarketeering.h"
 #include "AlabasCoins.h"
 #include "AlabasLamp.h"
@@ -19618,6 +19619,9 @@ bool Player::CanCompleteQuest(uint32 quest_id)
     if (quest_id == 33256 && !GetQuestObjectiveData(quest_id, 73772))
         return false;
 
+    if (uint32 criteria = IronApproach::VictoryCriteria(quest_id); criteria && !GetQuestObjectiveData(quest_id, criteria))
+        return false;
+
     if (quest_id == LunarfallPortal::QuestId && !GetQuestObjectiveData(quest_id, LunarfallPortal::PortalCredit))
         return false;
 
@@ -19709,6 +19713,10 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
     if (quest->GetQuestId() == 33256 && !GetQuestObjectiveData(33256, 73772))
+        return false;
+
+    if (uint32 criteria = IronApproach::VictoryCriteria(quest->GetQuestId());
+        criteria && !GetQuestObjectiveData(quest->GetQuestId(), criteria))
         return false;
 
     if (quest->GetQuestId() == LunarfallPortal::QuestId &&

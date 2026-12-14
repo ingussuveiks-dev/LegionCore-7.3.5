@@ -1,5 +1,13 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "Conversation.h"
+#include "InstanceScript.h"
+#include "IronApproachQuest.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
+#include "Scenario.h"
+#include "ScenarioMgr.h"
+#include "Vehicle.h"
 #include "GorgorekAwakening.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
@@ -1060,6 +1068,8 @@ void AddSC_gorgrond_beatface_boulder()
 }
 
 
+#include "gorgrond_iron_approach.h"
+
 void AddSC_wod_gorgrond()
 {
     new boss_drov();
@@ -1073,4 +1083,5 @@ void AddSC_wod_gorgrond()
     AddSC_gorgrond_dionor_ritual();
     AddSC_gorgrond_tormmok_defense();
     AddSC_gorgrond_beatface_boulder();
+    AddSC_gorgrond_iron_approach();
 }

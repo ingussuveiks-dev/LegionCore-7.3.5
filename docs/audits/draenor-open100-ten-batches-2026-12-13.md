@@ -55,10 +55,10 @@ Izolētie tēli lietoja servera parasto piedāvājuma, klikšķa, kaujas, laupī
 
 | Kvests | Darba piedāvājums → nodošana | Rezultāts |
 |---|---|---|
-| 36573 Strike While the Iron is Hot | 74594 → 74594 | **Atvērts.** Horde attiecīgais 74594 zars pēc 35136 atsaucas uz lidojuma ieskaiti 81055 un scenārija kritēriju 38400. Trūkst pilnas maršruta sasaistes no 81055 līdz 723. scenārija variantam. |
-| 36574 Strike While the Iron is Hot | 74594 → 74594 | **Atvērts.** Horde otrs priekšposteņa zars pēc 35416 izmanto to pašu 81055 un kritēriju 38411. Jāpierāda izvēle un instances variants, kas ieskaita tieši 38411. |
-| 36575 Strike While the Iron is Hot | 75127 → 75127 | **Atvērts.** Alliance pēc 35255. 81074 kandidāta saruna 166454 apkalpo citu lidojumu. Jāpierāda 171589 un 171598 pārejas sasaiste ar kritēriju 38396. [Iepriekšējie dati](draenor-seven-2026-12-12.md) |
-| 36576 Strike While the Iron is Hot | 75127 → 75127 | **Atvērts.** Alliance pēc 35702. Jāpierāda 81074 darbība, kas atver šim variantam atbilstošo 723. scenāriju un izpilda 38398. |
+| 36573 Strike While the Iron is Hot | 74594 → 74594 | **Pārbaudīts līdz atlīdzībai.** Horde pēc 35136. Lidojums 4577, Heart of the Magnaron un 723 kritērijs 38400. [Iron Approach pārbaude](gorgrond-iron-approach-2026-12-14.md) |
+| 36574 Strike While the Iron is Hot | 74594 → 74594 | **Pārbaudīts līdz atlīdzībai.** Horde pēc 35416. Lidojums 4577, Will of the Genesaur un 723 kritērijs 38411. [Iron Approach pārbaude](gorgrond-iron-approach-2026-12-14.md) |
+| 36575 Strike While the Iron is Hot | 75127 → 75127 | **Pārbaudīts līdz atlīdzībai.** Alliance pēc 35255. Lidojums 4578, Will of the Genesaur un 723 kritērijs 38396. [Iron Approach pārbaude](gorgrond-iron-approach-2026-12-14.md) |
+| 36576 Strike While the Iron is Hot | 75127 → 75127 | **Pārbaudīts līdz atlīdzībai.** Alliance pēc 35702. Lidojums 4578, Heart of the Magnaron un 723 kritērijs 38398. [Iron Approach pārbaude](gorgrond-iron-approach-2026-12-14.md) |
 | 36832 Get the Xuk Outta Here! | 85980 → 85980 | **Atvērts.** Pēc 35247 kvesta saite ir ar 85980. Nav izvietojuma vai apstiprināta brīža, kurā oriģinālais Xuk kļūst pieejams abām mijiedarbībām. |
 | 36833 May I Be of Service? | 85278 → 85278 | **Atvērts.** 85278 saite atrodama abos galos. Trūkst 85278 parādīšanās pie attiecīgās stāsta izvēles, kas ļautu pārbaudīt atlīdzību. |
 | 37276 Standing United | 88179 → 88173 / 88179 | **Atvērts.** 88179 ir piedāvātājs, un 88173/88179 pieņem nodošanu. Trūkst šo aktieru publikācijas un stāsta pārejas pierādījuma. |
