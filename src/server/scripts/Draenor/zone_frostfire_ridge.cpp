@@ -6,6 +6,7 @@
 #include "CreatureTextMgr.h"
 #include "ConditionMgr.h"
 #include "DenOfWolves.h"
+#include "GameObject.h"
 #include "GameObjectAI.h"
 #include "Group.h"
 #include "Item.h"
@@ -13,6 +14,7 @@
 #include "MoveSplineInit.h"
 #include "SmartAI.h"
 #include "SpellMgr.h"
+#include "SpellScript.h"
 #include "Timer.h"
 #include <mutex>
 
@@ -2347,6 +2349,226 @@ void AddSC_frostfire_ganar_hunt()
     RegisterCreatureAI(npc_frostfire_ganar_hunt_escort);
 }
 
+namespace GloomspireCrystals
+{
+constexpr uint32 MapId = 1116;
+constexpr uint32 Quest = 34294;
+constexpr uint32 HeartItem = 110545;
+constexpr uint32 HeartClick = 149036;
+constexpr uint32 HeartUse = 149073;
+constexpr uint32 Wall = 229364;
+constexpr uint32 Barrier = 78635;
+constexpr uint32 BarrierSpawn = 336754;
+constexpr uint32 BarrierBurst = 149046;
+Position const WallPosition{7672.72f, 6283.67f, 43.4122f, 4.90819f};
+
+struct Crystal
+{
+    uint32 Entry;
+    uint64 Spawn;
+    uint32 Burst;
+};
+
+Crystal const Crystals[] = {{78652, 336755, 148913}, {78653, 336762, 148925}, {78656, 336772, 149029}};
+
+Crystal const* For(uint32 entry)
+{
+    for (auto const& crystal : Crystals)
+        if (crystal.Entry == entry)
+            return &crystal;
+    return nullptr;
+}
+
+bool Eligible(Player const& player)
+{
+    return player.IsAlive() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+        player.GetMapId() == MapId && player.GetTeam() == HORDE && player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE;
+}
+
+bool OwnsActor(Player const& owner, Creature const& actor)
+{
+    auto scope = actor.GetQuestObjectScope().lock();
+    return scope && !scope->Cancelled && scope->Owner == owner.GetGUID() && actor.IsAlive() && !actor.IsDespawn();
+}
+
+Creature* FindActor(Player const& owner, uint32 entry, float radius)
+{
+    std::list<Creature*> actors;
+    owner.GetCreatureListWithEntryInGrid(actors, entry, radius);
+    for (Creature* actor : actors)
+        if (OwnsActor(owner, *actor))
+            return actor;
+    return nullptr;
+}
+
+TempSummon* PublishActor(Player& owner, Creature& anchor)
+{
+    auto actor = std::make_unique<TempSummon>(nullptr, &owner, false);
+    if (!actor->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), owner.GetMap(), owner.GetPhaseMask(),
+        anchor.GetEntry(), 0, owner.GetTeam(), anchor.GetPositionX(), anchor.GetPositionY(), anchor.GetPositionZ(), anchor.GetOrientation()))
+        return nullptr;
+    owner.BindQuestObject(Quest, actor.get());
+    actor->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+    actor->InitStats(300000);
+    if (!owner.GetMap()->AddToMap(static_cast<Creature*>(actor.get())))
+        return nullptr;
+    actor->InitSummon();
+    return actor.release();
+}
+
+void PublishBarrier(Player& owner, Creature& anchor)
+{
+    std::list<GameObject*> walls;
+    anchor.GetGameObjectListWithEntryInGrid(walls, Wall, 3.0f);
+    for (auto* existing : walls)
+        if (auto scope = existing->GetQuestObjectScope().lock(); scope && !scope->Cancelled && scope->Owner == owner.GetGUID())
+        {
+            PublishActor(owner, anchor);
+            return;
+        }
+
+    auto wall = std::make_unique<GameObject>();
+    Map* map = owner.GetMap();
+    if (!wall->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), Wall, map, owner.GetPhaseMask(),
+        WallPosition, G3D::Quat(0, 0, 0, 1), 255, GO_STATE_READY))
+        return;
+    wall->SetSpawnedByDefault(false);
+    wall->SetRespawnTime(0);
+    owner.BindQuestObject(Quest, wall.get());
+    if (!wall->EnableQuestScopedCollision() || !map->AddToMap(wall.get()))
+    {
+        wall->CleanupsBeforeDelete();
+        return;
+    }
+    if (!PublishActor(owner, anchor))
+    {
+        wall.release()->Delete();
+        return;
+    }
+    wall.release();
+}
+
+struct npc_frostfire_gloomspire_crystal_anchor : ScriptedAI
+{
+    explicit npc_frostfire_gloomspire_crystal_anchor(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        auto const* crystal = For(me->GetEntry());
+        _anchor = me->GetMapId() == MapId && me->GetDBTableGUIDLow() == (crystal ? crystal->Spawn : BarrierSpawn);
+        if (_anchor)
+            me->SetVisible(false);
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_anchor)
+            return;
+        if (_poll > diff)
+        {
+            _poll -= diff;
+            return;
+        }
+        _poll = 500;
+        std::list<Player*> visitors;
+        me->GetPlayerListInGrid(visitors, 35.0f);
+        for (auto* player : visitors)
+        {
+            if (!Eligible(*player) || player->GetQuestObjectiveData(Quest, me->GetEntry()) || FindActor(*player, me->GetEntry(), 40.0f))
+                continue;
+            if (me->GetEntry() == Barrier)
+                PublishBarrier(*player, *me);
+            else
+                PublishActor(*player, *me);
+        }
+    }
+
+private:
+    uint32 _poll = 0;
+    bool _anchor = false;
+};
+
+class spell_frostfire_heart_of_fernus : public SpellScript
+{
+    PrepareSpellScript(spell_frostfire_heart_of_fernus);
+
+    bool CanDestroy(Player const& player, Creature const& crystal) const
+    {
+        return Eligible(player) && For(crystal.GetEntry()) && OwnsActor(player, crystal) &&
+            player.IsWithinDistInMap(&crystal, 5.0f) && player.IsWithinLOSInMap(&crystal) &&
+            !player.GetQuestObjectiveData(Quest, crystal.GetEntry());
+    }
+
+    SpellCastResult Check()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (!player || !Eligible(*player) || !player->HasItemCount(HeartItem, 1))
+            return SPELL_FAILED_BAD_TARGETS;
+        if (m_scriptSpellId == HeartClick)
+        {
+            Unit* explicitTarget = GetOriginalTarget();
+            if (auto* crystal = explicitTarget ? explicitTarget->ToCreature() : nullptr; crystal && CanDestroy(*player, *crystal))
+                return Remember(*player, *crystal);
+            return SPELL_FAILED_BAD_TARGETS;
+        }
+
+        if (!GetCastItem() || GetCastItem()->GetEntry() != HeartItem)
+            return SPELL_FAILED_BAD_TARGETS;
+        for (auto const& crystal : Crystals)
+            if (auto* actor = FindActor(*player, crystal.Entry, 5.0f); actor && CanDestroy(*player, *actor))
+                return Remember(*player, *actor);
+        return SPELL_FAILED_NO_VALID_TARGETS;
+    }
+
+    SpellCastResult Remember(Player& player, Creature& crystal)
+    {
+        if (_receipt && (_receipt != player.GetQuestCancellationReceipt(Quest) || _target != crystal.GetGUID()))
+            return SPELL_FAILED_BAD_TARGETS;
+        _target = crystal.GetGUID();
+        _receipt = player.GetQuestCancellationReceipt(Quest);
+        return _receipt ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Shatter()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        if (!player || !_receipt || _receipt != player->GetQuestCancellationReceipt(Quest))
+            return;
+        auto* crystal = ObjectAccessor::GetCreature(*player, _target);
+        if (!crystal || !CanDestroy(*player, *crystal))
+            return;
+
+        auto const* definition = For(crystal->GetEntry());
+        player->CastSpell(crystal, definition->Burst, true);
+        player->KilledMonsterCredit(definition->Entry, crystal->GetGUID());
+        crystal->DespawnOrUnsummon(1500);
+        if (player->GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE)
+        {
+            if (auto* barrier = FindActor(*player, Barrier, 90.0f))
+                player->CastSpell(barrier, BarrierBurst, true);
+            player->AddQuestDelayedEvent(Quest, 1500, [player] { player->CancelQuestObjects(Quest); });
+        }
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_frostfire_heart_of_fernus::Check);
+        AfterCast += SpellCastFn(spell_frostfire_heart_of_fernus::Shatter);
+    }
+
+    ObjectGuid _target;
+    std::shared_ptr<QuestCancellationReceipt const> _receipt;
+};
+}
+
+void AddSC_frostfire_gloomspire_crystals()
+{
+    using namespace GloomspireCrystals;
+    RegisterCreatureAI(npc_frostfire_gloomspire_crystal_anchor);
+    RegisterSpellScript(spell_frostfire_heart_of_fernus);
+}
+
 void AddSC_wod_frostfire_ridge()
 {
     AddSC_frostfire_agurak_harpoon();
@@ -2362,6 +2584,7 @@ void AddSC_wod_frostfire_ridge()
     new player_durotan_ride();
     AddSC_frostfire_durotan_introduction();
     AddSC_frostfire_ganar_hunt();
+    AddSC_frostfire_gloomspire_crystals();
     new go_wod_q34375();
     new mob_wod_q34375();
     AddSC_frostwall_olin();
