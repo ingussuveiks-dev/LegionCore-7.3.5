@@ -2401,13 +2401,15 @@ Creature* FindActor(Player const& owner, uint32 entry, float radius)
     return nullptr;
 }
 
-TempSummon* PublishActor(Player& owner, Creature& anchor)
+TempSummon* PublishActor(Player& owner, Creature& anchor, uint32 quest = Quest)
 {
     auto actor = std::make_unique<TempSummon>(nullptr, &owner, false);
     if (!actor->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), owner.GetMap(), owner.GetPhaseMask(),
         anchor.GetEntry(), 0, owner.GetTeam(), anchor.GetPositionX(), anchor.GetPositionY(), anchor.GetPositionZ(), anchor.GetOrientation()))
         return nullptr;
-    owner.BindQuestObject(Quest, actor.get());
+    actor->SetHomePosition(anchor.GetPosition());
+    actor->SetPhaseId(owner.GetPhases(), false);
+    owner.BindQuestObject(quest, actor.get());
     actor->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
     actor->InitStats(300000);
     if (!owner.GetMap()->AddToMap(static_cast<Creature*>(actor.get())))
@@ -2569,6 +2571,233 @@ void AddSC_frostfire_gloomspire_crystals()
     RegisterSpellScript(spell_frostfire_heart_of_fernus);
 }
 
+namespace GloomspireConfrontation
+{
+constexpr uint32 Quest = 34295;
+constexpr uint32 Guldan = 74749;
+constexpr uint32 Giselda = 75933;
+constexpr uint32 Repulsor = 149085;
+constexpr uint32 Transformation = 149080;
+
+enum Event : uint32
+{
+    Refuse = 1,
+    Threaten,
+    CallGiselda,
+    Transform,
+    ConfirmTransformation,
+    Farewell,
+    Depart
+};
+
+struct npc_frostfire_gloomspire_confrontation : ScriptedAI
+{
+    explicit npc_frostfire_gloomspire_confrontation(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _anchor = me->GetMapId() == GloomspireCrystals::MapId &&
+            me->GetDBTableGUIDLow() == (me->GetEntry() == Guldan ? 336823 : 336809);
+        if (_anchor)
+            me->SetVisible(false);
+        me->SetReactState(REACT_PASSIVE);
+        if (me->GetEntry() == Giselda)
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+        _events.Reset();
+        _started = false;
+        _released = false;
+        _tries = 0;
+    }
+
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType) override
+    {
+        auto* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (me->GetEntry() == Guldan)
+        {
+            damage = 0;
+            if (player)
+                Begin(*player);
+        }
+        else if (!_released || !player || Owner() != player)
+            damage = 0;
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        if (me->GetEntry() != Giselda || !_released)
+            return;
+        if (auto* owner = Owner(); owner && killer && killer->GetCharmerOrOwnerPlayerOrPlayerItself() == owner)
+            if (auto* guldan = GloomspireCrystals::FindActor(*owner, Guldan, 65.0f))
+                guldan->AI()->DoAction(Farewell);
+    }
+
+    void EnterEvadeMode() override
+    {
+        if (me->GetEntry() == Giselda && _released)
+        {
+            auto* summon = me->ToTempSummon();
+            auto* summoner = summon ? summon->GetSummoner() : nullptr;
+            if (auto* owner = summoner ? summoner->ToPlayer() : nullptr)
+                if (auto* guldan = GloomspireCrystals::FindActor(*owner, Guldan, 65.0f))
+                    guldan->AI()->Reset();
+        }
+        ScriptedAI::EnterEvadeMode();
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == Farewell && _started && !_released)
+        {
+            _released = true;
+            Talk(15);
+            _events.ScheduleEvent(Farewell, 5000);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_anchor)
+        {
+            if (_poll > diff)
+            {
+                _poll -= diff;
+                return;
+            }
+            _poll = 500;
+            std::list<Player*> visitors;
+            me->GetPlayerListInGrid(visitors, 35.0f);
+            for (auto* player : visitors)
+                if (Eligible(*player) && !player->GetQuestObjectiveData(Quest, me->GetEntry()) &&
+                    !GloomspireCrystals::FindActor(*player, me->GetEntry(), 65.0f))
+                    GloomspireCrystals::PublishActor(*player, *me, Quest);
+            return;
+        }
+
+        auto* owner = Owner();
+        if (!owner)
+            return;
+        if (me->GetEntry() == Giselda)
+        {
+            if (_released && UpdateVictim())
+                DoMeleeAttackIfReady();
+            return;
+        }
+        if (!_started && me->IsWithinDistInMap(owner, 12.0f))
+            Begin(*owner);
+        _events.Update(diff);
+        if (uint32 event = _events.ExecuteEvent())
+            Advance(*owner, event);
+    }
+
+private:
+    static bool Eligible(Player const& player)
+    {
+        return player.IsAlive() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+            player.GetMapId() == GloomspireCrystals::MapId && player.GetTeam() == HORDE &&
+            player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE;
+    }
+
+    Player* Owner() const
+    {
+        auto* summon = me->ToTempSummon();
+        auto* actor = summon ? summon->GetSummoner() : nullptr;
+        auto* owner = actor ? actor->ToPlayer() : nullptr;
+        auto scope = me->GetQuestObjectScope().lock();
+        return owner && Eligible(*owner) && scope && !scope->Cancelled && scope->Owner == owner->GetGUID() ? owner : nullptr;
+    }
+
+    void Begin(Player& owner)
+    {
+        if (_started || Owner() != &owner || !me->IsWithinDistInMap(&owner, 30.0f) || !me->IsWithinLOSInMap(&owner))
+            return;
+        _started = true;
+        if (owner.GetQuestObjectiveData(Quest, Giselda))
+        {
+            DoAction(Farewell);
+            return;
+        }
+        Talk(10);
+        me->CastSpell(me, Repulsor, true);
+        _events.ScheduleEvent(Refuse, 3500);
+    }
+
+    void Advance(Player& owner, uint32 event)
+    {
+        switch (event)
+        {
+            case Refuse:
+                Talk(11);
+                _events.ScheduleEvent(Threaten, 5000);
+                break;
+            case Threaten:
+                Talk(12);
+                _events.ScheduleEvent(CallGiselda, 7000);
+                break;
+            case CallGiselda:
+                Talk(13);
+                _events.ScheduleEvent(Transform, 3500);
+                break;
+            case Transform:
+            case ConfirmTransformation:
+            {
+                auto* giselda = GloomspireCrystals::FindActor(owner, Giselda, 65.0f);
+                if (giselda && event == Transform)
+                {
+                    giselda->AI()->Talk(10);
+                    Talk(14);
+                }
+                if (giselda && !giselda->HasAura(Transformation))
+                    giselda->CastSpell(giselda, Transformation, true);
+                if (giselda && giselda->HasAura(Transformation))
+                {
+                    auto* ai = CAST_AI(npc_frostfire_gloomspire_confrontation, giselda->AI());
+                    if (!ai)
+                        return;
+                    ai->_released = true;
+                    ai->Talk(11);
+                    giselda->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_IMMUNE_TO_NPC | UNIT_FLAG_IMMUNE_TO_PC);
+                    giselda->SetReactState(REACT_AGGRESSIVE);
+                    giselda->AddThreat(&owner, 1.0f);
+                    ai->AttackStart(&owner);
+                }
+                else if (++_tries < 5)
+                    _events.ScheduleEvent(ConfirmTransformation, 1000);
+                else
+                {
+                    TC_LOG_WARN("scripts", "Gloomspire: Giselda did not receive Demonic Transformation after five attempts");
+                    me->DespawnOrUnsummon();
+                }
+                break;
+            }
+            case Farewell:
+                Talk(16);
+                _events.ScheduleEvent(Depart, 4500);
+                break;
+            case Depart:
+                if (owner.GetQuestObjectiveData(Quest, Giselda))
+                    owner.KilledMonsterCredit(Guldan, me->GetGUID());
+                me->DespawnOrUnsummon();
+                break;
+        }
+    }
+
+    EventMap _events;
+    uint32 _poll = 0;
+    uint8 _tries = 0;
+    bool _anchor = false;
+    bool _started = false;
+    bool _released = false;
+};
+}
+
+void AddSC_frostfire_gloomspire_confrontation()
+{
+    using namespace GloomspireConfrontation;
+    RegisterCreatureAI(npc_frostfire_gloomspire_confrontation);
+}
+
+
 void AddSC_wod_frostfire_ridge()
 {
     AddSC_frostfire_agurak_harpoon();
@@ -2585,6 +2814,7 @@ void AddSC_wod_frostfire_ridge()
     AddSC_frostfire_durotan_introduction();
     AddSC_frostfire_ganar_hunt();
     AddSC_frostfire_gloomspire_crystals();
+    AddSC_frostfire_gloomspire_confrontation();
     new go_wod_q34375();
     new mob_wod_q34375();
     AddSC_frostwall_olin();
