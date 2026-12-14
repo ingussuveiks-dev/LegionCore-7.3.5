@@ -1069,6 +1069,7 @@ void AddSC_gorgrond_beatface_boulder()
 
 
 #include "gorgrond_iron_approach.h"
+#include "gorgrond_saberon_vines.h"
 
 void AddSC_wod_gorgrond()
 {
@@ -1084,4 +1085,5 @@ void AddSC_wod_gorgrond()
     AddSC_gorgrond_tormmok_defense();
     AddSC_gorgrond_beatface_boulder();
     AddSC_gorgrond_iron_approach();
+    AddSC_gorgrond_saberon_vines();
 }

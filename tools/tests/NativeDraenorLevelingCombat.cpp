@@ -19,6 +19,7 @@
 
 void AddSC_SmartScripts();
 void AddSC_gorgrond_beatface_boulder();
+void AddSC_gorgrond_saberon_vines();
 void AddSC_terokk_fall();
 void AddSC_talador_final_step();
 void AddSC_wod_bleeding_hollow_cages();
@@ -479,6 +480,11 @@ std::vector<Route> const BeatfaceRoutes =
     {36438, RACE_HUMAN, 94, 146980574, 146980574, {36437, 36436}, {82368}, 0, 0, {}, 117663},
 };
 
+std::vector<Route> const SaberonVinesRoute =
+{
+    {33663, RACE_ORC, 94, 1000024, 1000018, {33685, 33689}, {82369}},
+};
+
 std::vector<Route> const FinalStepRoute =
 {
     {FinalStep, RACE_ORC, 100, 377211, 377212, {34887, 34888, 34889}, {80335, 112196}, 0, 0, {34879}, 124433},
@@ -558,6 +564,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         objectSpawns.insert(EastCage);
     bool const gunpowder = objectSpawns.count(PowderKeg);
     bool const finalStep = quests.count(FinalStep);
+    bool const saberonVines = quests.count(33663);
     bool const charmingDeception = quests.count(CharmingDeceptionQuest);
     bool const terokkFall = quests.count(TerokkFall);
     if (terokkFall)
@@ -576,6 +583,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
         "WHERE (SourceTypeOrReferenceId=19 AND SourceEntry IN(" + questIds + "))" +
         " OR (SourceTypeOrReferenceId=1 AND SourceEntry IN(" + objectiveIds + "))" +
+        (saberonVines ? " OR (SourceTypeOrReferenceId=13 AND SourceEntry=170025)" : "") +
         (costOfWar ? " OR (SourceTypeOrReferenceId=17 AND SourceEntry=158985)" : "") +
         (potentialAlly ? " OR (SourceTypeOrReferenceId=17 AND SourceEntry=159942)" : "") +
         (ancestorsTotem ? " OR (SourceTypeOrReferenceId=17 AND SourceEntry=153947)" : "") +
@@ -659,6 +667,34 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             (charmingDeception ? " OR id=230714" : "") + ")").c_str());
     if (gunpowder)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=231119");
+    if (saberonVines)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid=117663");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template AS SELECT * FROM legion_world.creature_template");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(170688,170026,170025)");
+        if (char const* migration = std::getenv("LEGION_DRAENOR_SABERON_SQL"))
+        {
+            for (auto table : {"gameobject", "gameobject_template", "creature_template", "spell_script_names", "conditions"})
+            {
+                auto result = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+                Require(result && result->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                    "The Saberon migration requires isolated SQL shadow tables");
+            }
+            std::ifstream sql(migration);
+            Require(bool(sql), "The Saberon migration is missing");
+            std::stringstream statements;
+            for (std::string line; std::getline(sql, line);)
+                if (!line.starts_with("--"))
+                    statements << line << '\n';
+            for (std::string statement; std::getline(statements, statement, ';');)
+                if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
+        sObjectMgr->LoadScriptNames();
+        sObjectMgr->LoadCreatureTemplates();
+        sObjectMgr->LoadGameObjectTemplate();
+    }
     if (finalStep)
     {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=231056");
@@ -746,7 +782,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         sSpellMgr->LoadSpellTargetPositions();
     if (costOfWar || homeStretch || potentialAlly || terokkFall)
         sSpellMgr->LoadSpellAreas();
-    if (homeStretch || terokkFall || finalStep)
+    if (homeStretch || terokkFall || finalStep || saberonVines)
         sScriptDataStore->LoadSpellScriptNames();
     if (finalStep)
     {
@@ -768,7 +804,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     }
     if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
         sConditionMgr->LoadConditions();
-    if (!smartIds.empty() || bledDry || homeStretch || quests.count(33662) || finalStep)
+    if (!smartIds.empty() || bledDry || homeStretch || quests.count(33662) || finalStep || saberonVines)
     {
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
         if (!smartIds.empty())
@@ -779,13 +815,15 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             AddSC_wod_dark_portal();
         if (quests.count(33662))
             AddSC_gorgrond_beatface_boulder();
+        if (saberonVines)
+            AddSC_gorgrond_saberon_vines();
         if (terokkFall)
             AddSC_terokk_fall();
         if (finalStep)
             AddSC_talador_final_step();
         sScriptMgr->SwapScriptContext(true);
     }
-    if (homeStretch || terokkFall || finalStep)
+    if (homeStretch || terokkFall || finalStep || saberonVines)
         sScriptDataStore->ValidateSpellScripts();
     if (terokkFall || finalStep)
         sCreatureTextMgr->LoadCreatureTexts();
@@ -1794,6 +1832,130 @@ void CheckBeatface(Route const& route)
     if (reward.ItemChoiceID && player.GetItemCount(reward.ItemChoiceID))
         player.DestroyItemCount(reward.ItemChoiceID, player.GetItemCount(reward.ItemChoiceID), true);
     std::cout << "PASS quest " << route.Quest << " authentic boulder, native summon, movement, abandon/retry and original reward\n";
+}
+
+void CheckSaberonVines(Route const& route)
+{
+    constexpr uint32 Vine = 235381, Shredder = 85275, Breach = 82369;
+    Position const approach{6940.5f, 795.0f, 148.8f, 3.4f};
+    Position const camp{6921.21f, 789.775f, 155.946f, 1.87658f};
+    Map map(Draenor, route.Quest, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, route.Race, 2877010);
+    DungeonPlayer visitor(map, route.Race, 2877011);
+    Prepare(player);
+    Prepare(visitor);
+    player.SetLevel(route.Level);
+    visitor.SetLevel(route.Level);
+    auto& guide = FindEnemy(map, route.Giver);
+    UpdateQuestPhase(player, map, guide);
+    AcceptAt(player, map, guide, route.Quest);
+    Require(!player.IsActiveQuest(route.Quest), "The original Shredder offer lacks its prerequisites");
+    for (uint32 prerequisite : route.Prerequisites)
+    {
+        player.SetRewardedQuest(prerequisite);
+        visitor.SetRewardedQuest(prerequisite);
+    }
+    AcceptAt(player, map, guide, route.Quest);
+    Require(player.IsActiveQuest(route.Quest), "The original Shredder offer is missing");
+    UpdateQuestPhase(visitor, map, guide);
+    AcceptAt(visitor, map, guide, route.Quest);
+    Require(visitor.IsActiveQuest(route.Quest), "The second player could not accept the same quest");
+    auto enter = [&](DungeonPlayer& actor, Position const& point)
+    {
+        map.LoadGrid(point.GetPositionX(), point.GetPositionY());
+        map.PlayerRelocation(&actor, point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), point.GetOrientation());
+        uint32 zone = 0, area = 0;
+        actor.GetZoneAndAreaId(zone, area);
+        actor.UpdateZone(zone, area);
+        actor.GetPhaseMgr().Recalculate();
+        actor.GetPhaseMgr().Update();
+        sScriptMgr->OnUpdate(&actor, 500);
+    };
+    auto findVines = [&](DungeonPlayer& owner)
+    {
+        std::list<GameObject*> barriers;
+        owner.GetGameObjectListWithEntryInGrid(barriers, Vine, 12.0f);
+        auto it = std::find_if(barriers.begin(), barriers.end(), [&](GameObject const* barrier)
+        {
+            auto scope = barrier->GetQuestObjectScope().lock();
+            return scope && scope->Owner == owner.GetGUID() && !scope->Cancelled;
+        });
+        return it == barriers.end() ? nullptr : *it;
+    };
+    auto tick = [&](uint32 duration)
+    {
+        bool satInVehicle = false;
+        for (uint32 passed = 0; passed < duration; passed += 50)
+        {
+            GameTime::UpdateGameTimers();
+            player.Unit::Update(50);
+            if (auto* vehicle = player.GetVehicle(); vehicle && vehicle->GetBase()->GetEntry() == Shredder &&
+                vehicle->GetPassenger(0) == &player)
+                satInVehicle = true;
+            std::list<Creature*> shredders;
+            player.GetCreatureListWithEntryInGrid(shredders, Shredder, 36.0f);
+            for (auto* shredder : shredders)
+                shredder->Update(50);
+            map.MoveAllCreaturesInMoveList();
+            map.RemoveAllObjectsInRemoveList();
+        }
+        return satInVehicle;
+    };
+    auto use = [](DungeonPlayer& actor, GameObject const& barrier)
+    {
+        WorldPackets::GameObject::GameObjReportUse report{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
+        report.Guid = barrier.GetGUID();
+        actor.GetSession()->HandleGameobjectReportUse(report);
+    };
+
+    enter(player, camp);
+    Require(!player.GetQuestObjectiveData(route.Quest, Breach), "Entering without cutting granted credit");
+    enter(player, approach);
+    enter(visitor, approach);
+    auto* barrier = findVines(player);
+    auto* visitorBarrier = findVines(visitor);
+    Require(barrier && barrier->CanCollideWith(&player) && !barrier->CanCollideWith(&visitor),
+        "The original vine placement needs owner-only collision");
+    Require(visitorBarrier && visitorBarrier->CanCollideWith(&visitor) && !visitorBarrier->CanCollideWith(&player),
+        "The second player has no independent vine barrier");
+    use(visitor, *barrier);
+    Require(visitor.GetSummonList(Shredder)->empty(), "A visitor used another player's vine barrier");
+    ObjectGuid const abandoned = barrier->GetGUID();
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = player.FindQuestSlot(route.Quest);
+    player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    tick(250);
+    Require(!map.GetGameObject(abandoned), "Abandonment retained the old vines");
+    UpdateQuestPhase(player, map, guide);
+    AcceptAt(player, map, guide, route.Quest);
+    enter(player, approach);
+    barrier = findVines(player);
+    Require(barrier && barrier->GetGUID() != abandoned, "Retry did not publish new vines");
+    auto const cutBarrier = barrier->GetGUID();
+    use(player, *barrier);
+    use(player, *barrier);
+    Require(tick(3500), "The original click did not seat the player in the Shredder");
+    barrier = map.GetGameObject(cutBarrier);
+    Require(barrier && barrier->GetGoState() == GO_STATE_ACTIVE && barrier->GetCustomData() == 170025 &&
+        !player.GetVehicle() && player.GetSummonList(Shredder)->empty(),
+        "Cutting did not open the vines and dismount the Shredder");
+    Require(!player.GetQuestObjectiveData(route.Quest, Breach), "Cutting without entering the camp granted credit");
+    Require(visitorBarrier->GetGoState() == GO_STATE_READY && !visitor.GetQuestObjectiveData(route.Quest, Breach),
+        "Opening the owner's vines affected a second player's barrier");
+
+    enter(player, camp);
+    Require(player.GetQuestObjectiveData(route.Quest, Breach) == 1 &&
+        player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "Entering after the cut did not give one credit");
+    auto& receiver = FindEnemy(map, route.Receiver);
+    UpdateQuestPhase(player, map, receiver);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = route.Quest;
+    reward.QuestGiverGUID = receiver.GetGUID();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    auto const money = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(route.Quest) && player.GetMoney() == money, "Rakthoth did not reward the quest exactly once");
+    std::cout << "PASS Shredder vs. Saberon original click, real seat, private cut, camp credit and Rakthoth reward\n";
 }
 
 void CheckFinalStep(Route const& route)
@@ -2820,11 +2982,12 @@ int main(int argc, char** argv)
         bool const wolf = std::getenv("LEGION_DRAENOR_WOLF");
         bool const finalStep = std::getenv("LEGION_DRAENOR_FINAL_STEP");
         bool const beatface = std::getenv("LEGION_DRAENOR_BEATFACE");
+        bool const saberonVines = std::getenv("LEGION_DRAENOR_SABERON");
         bool const terokkFall = std::getenv("LEGION_DRAENOR_TEROKK_FALL");
         bool const resumedStory = std::getenv("LEGION_DRAENOR_RESUMED_STORY_ROUTES");
         bool const charmingDeception = std::getenv("LEGION_DRAENOR_CHARMING_DECEPTION");
-        bool const phased = terokkFall || charmingDeception || beatface || finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || resumedStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
-        auto const& routes = terokkFall ? TerokkFallRoutes : beatface ? BeatfaceRoutes : charmingDeception ? CharmingDeceptionRoutes : resumedStory ? ResumedStoryRoutes : wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
+        bool const phased = terokkFall || charmingDeception || beatface || saberonVines || finalStep || copter || outpostChoice || explore || area || delivery || itemStart || additionalStory || tanaanStory || tanaanIntro || homeStretch || potentialAlly || resumedStory || std::getenv("LEGION_DRAENOR_PHASED_ROUTES");
+        auto const& routes = terokkFall ? TerokkFallRoutes : beatface ? BeatfaceRoutes : saberonVines ? SaberonVinesRoute : charmingDeception ? CharmingDeceptionRoutes : resumedStory ? ResumedStoryRoutes : wolf ? WolfRoute : finalStep ? FinalStepRoute : copter ? CopterRoute : outpostChoice ? OutpostChoiceRoute : potentialAlly ? PotentialAllyRoutes : homeStretch ? HomeStretchRoutes : tanaanIntro ? TanaanIntroRoutes : tanaanStory ? TanaanStoryRoutes : itemStart ? ItemStartRoutes : trophy ? TrophyRoutes : additionalStory ? AdditionalStoryRoutes : delivery ? DeliveryRoutes : area ? AreaRoutes : explore ? ExplorationRoutes : phased ? PhasedRoutes :
             campaign ? CampaignRoutes : followup ? FollowupRoutes : Routes;
         if (wolf)
             LoadWolfFixture();
@@ -2872,6 +3035,11 @@ int main(int argc, char** argv)
                     if (finalStep)
                     {
                         CheckFinalStep(route);
+                        continue;
+                    }
+                    if (saberonVines)
+                    {
+                        CheckSaberonVines(route);
                         continue;
                     }
                     if (beatface)
