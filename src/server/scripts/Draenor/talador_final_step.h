@@ -281,11 +281,17 @@ public:
         return false;
     }
 
-    bool OnQuestReward(Player* player, Creature*, Quest const* quest, uint32) override
+};
+
+class player_talador_final_krelas : public PlayerScript
+{
+public:
+    player_talador_final_krelas() : PlayerScript("player_talador_final_krelas") { }
+
+    void OnQuestReward(Player* player, Quest const* quest) override
     {
         if (quest->GetQuestId() == QuestId)
             player->RemoveAurasDueToSpell(CompanionAura);
-        return false;
     }
 };
 }
@@ -299,6 +305,7 @@ void AddSC_talador_final_step()
     RegisterSpellScript(spell_talador_final_krelas);
     RegisterSpellScript(spell_talador_final_krelas_summon);
     new npc_talador_final_krelas_offer();
+    new player_talador_final_krelas();
 }
 
 #endif

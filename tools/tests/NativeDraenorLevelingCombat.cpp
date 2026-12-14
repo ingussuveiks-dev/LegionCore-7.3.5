@@ -2093,15 +2093,17 @@ void CheckFinalStep(Route const& route)
         player.GetQuestStatus(FinalStep) == QUEST_STATUS_INCOMPLETE, "Morkurk credit or two-objective gate is missing");
     TakeQuestObjectLoot(player, map, FindOriginalGameObject(map, route.ObjectSpawn, ArcaneNexus), NexusLoot);
     Require(player.GetQuestStatus(FinalStep) == QUEST_STATUS_COMPLETE, "Morkurk and the Arcane Nexus did not complete the quest");
-    auto& receiver = FindEnemy(map, route.Receiver);
-    UpdateQuestPhase(player, map, receiver);
-    Require(player.InSamePhase(&receiver), "The original post-combat Krelas was not visible");
+    bool const useCompanion = std::getenv("LEGION_DRAENOR_FINAL_STEP_COMPANION_REWARD") != nullptr;
+    Creature* receiver = useCompanion ? owns(80389, 162328) : &FindEnemy(map, route.Receiver);
+    Require(receiver && receiver->hasInvolvedQuest(FinalStep), "The original post-combat Krelas had no turn-in");
+    UpdateQuestPhase(player, map, *receiver);
+    Require(player.InSamePhase(receiver), "The original post-combat Krelas was not visible");
     WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
     reward.ItemChoiceID = AvailableQuestPackageReward(player, *sQuestDataStore->GetQuestTemplate(FinalStep));
     Require(reward.ItemChoiceID, "No original class-eligible QuestPackageItem for The Final Step");
     cleanup.Reward = uint32(reward.ItemChoiceID);
     reward.QuestID = FinalStep;
-    reward.QuestGiverGUID = receiver.GetGUID();
+    reward.QuestGiverGUID = receiver->GetGUID();
     player.GetSession()->HandleQuestGiverChooseReward(reward);
     uint64 const money = player.GetMoney();
     uint32 const items = player.GetItemCount(cleanup.Reward);
@@ -2110,6 +2112,8 @@ void CheckFinalStep(Route const& route)
         items == 1 && player.GetItemCount(cleanup.Reward) == items, "The original post-combat Krelas did not take the Nexus and give one reward");
     Require(!player.HasAura(162326), "Krelas's summon controller remained after the original reward");
     std::cout << "PASS The Final Step real scroll, Horde roster, Krelas, Morkurk, Arcane Nexus and one reward\n";
+    if (useCompanion)
+        std::cout << "PASS The Final Step accepted one reward from the player's summoned Krelas\n";
 }
 
 void SelectQuestDialogue(DungeonPlayer& player, Creature& target, uint32 menuId, uint32 option = 0)
