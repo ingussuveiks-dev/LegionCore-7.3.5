@@ -11,6 +11,8 @@
 #include "GossipDef.h"
 #include "Group.h"
 #include "InvisibleRamparts.h"
+#include "InstanceScript.h"
+#include "Item.h"
 #include "Log.h"
 #include "LunarfallPortal.h"
 #include "Map.h"
@@ -20,6 +22,8 @@
 #include "Player.h"
 #include "QuestDef.h"
 #include "QuestObjectScope.h"
+#include "Scenario.h"
+#include "ScenarioMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SmartAI.h"
@@ -29,6 +33,9 @@
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
+#include "WaypointManager.h"
+
+#include "karabor_vision.h"
 
 namespace
 {
@@ -2745,4 +2752,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_elodor_spirit_ritual();
     AddSC_exarch_follower_choice();
     AddSC_lunarfall_portal();
+    KaraborVision::Register();
 }

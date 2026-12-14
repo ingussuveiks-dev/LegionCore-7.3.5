@@ -2703,6 +2703,7 @@ void CheckRoute(Route const& route, bool baseline, bool patched, bool alternateK
 }
 }
 
+#ifndef DRAENOR_LEVELING_COMBAT_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     int result = EXIT_SUCCESS;
@@ -2880,3 +2881,4 @@ int main(int argc, char** argv)
     MySQL::Library_End();
     return result;
 }
+#endif

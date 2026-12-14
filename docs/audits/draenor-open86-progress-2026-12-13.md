@@ -1,10 +1,11 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **72 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. **73 no tiem** līdz šim ir apstiprināta servera atlīdzība ar sākotnējiem piedāvājumiem un mērķiem. Tālāk minēts, kuros posmos tika izmantota kontrolēta pārcelšana un kuri novērojumi paliek klientam.
 
 | Kvests | Pārbaudītais ceļš |
 |---|---|
 | 32791 Let the Hunt Begin! | Horde. Ga’nar eskorts izgāja sākotnējos ceļus līdz Grotan, abiem pastiprinājumiem un atlīdzībai. Pārbaudīta atkārtota sākšana pēc eskorta pazaudēšanas. [Daggermaw pārbaude](frostfire-ganar-hunt-2026-12-14.md) |
+| 33059 The Fate of Karabor | Alliance. Velen izsniedza eliksīru pēc 33076. Pārbaudīta ieeja 450. scenārijā, visi četri posmi, atgriešanās Moonwillow un viena Twilight Glade Velen atlīdzība. Pārbaudīta arī atmešana ar atgriešanos un bez ieskaites. [Karabor pārbaude](shadowmoon-karabor-scenarios-2026-12-14.md) |
 | 33112 Ominous Portents | Iepriekšējā servera pārbaude aptvēra Starfall gūstekņa sarunu, piecas lasīšanas, īsto ainas beigu paketi, Khadgar atlīdzību un 33066 piedāvājumu. Šis jau pārbaudītais kvests iepriekšējā simtnieka auditā bija atkārtoti atzīmēts kā atvērts. [Rituāla pārbaude](shadowmoon-ominous-portents-2026-12-04.md) |
 | 33135 un 33269 Cleaning Up Gul’var | Alliance. Abi sākotnējie piedāvātāji, divdesmit atsevišķu Gul’var orku ieskaites un viena Cordana atlīdzība katrā variantā. [Cordana izvietojums](shadowmoon-gulvar-cordana-2026-12-13.md) |
 | 33331 Captured Critters | Alliance. 149007 palaida sākotnējo 149010 piedāvājumu. Piecas atsevišķas atbrīvošanas un žurnāla atlīdzība deva trīs īstos Critter Buddies. [Gloomshade Grove pārbaude](shadowmoon-captured-critters-2026-12-13.md) |
@@ -63,9 +64,9 @@
 
 33731 un 34099 WoD izspēles arhīvā atrasti 689 kartes 1207 aktieru izvietojumi. 7.3.5 ieejas darbība un abu frakciju aktieru publikācijas vēl jāapstiprina. [Shattrath izvietojumi un trūkstošais pierādījums](draenor-open-six-2026-12-11.md#wod-izspēles-arhīvā-atrastie-aktieru-izvietojumi)
 
-33059 *The Fate of Karabor*. 26972 satur 450. scenārija četrus soļus 864, 866, 865, 868. Darba datos gan 450, gan *Defense of Karabor* 449 norāda uz 1277 karti un vienādiem atlases laukiem. 111591 izsauc 161135, kas ieskaita eliksīru un uzliek ekrāna efektu 922. Esošā `spell_linked_spell` rinda uzreiz izsauc 161144, kas publicē epilogu 862 un ieskaita 79803. Ainu datiem ir atsevišķa kamera 856 un orku uzbrukums 859. Trūkst 7.3.5 pierādījuma par 450. scenārija ieejas sasaisti ar eliksīru un par pēdējo kaujas notikumu, pēc kura sākas epilogs. 33256 *Defense of Karabor* saglabāts atvērts tajā pašā 1277 kartē ar savu scenārija 449 ieeju un pēdējo kritēriju. [WoD 33059 secība](https://warcraft.wiki.gg/wiki/The_Fate_of_Karabor)
+33256 *Defense of Karabor* saglabāts atvērts. 26972 dati apstiprina 449. scenārija atsevišķo ieeju un oriģinālā Raindash klikšķa 877. ainu. Turpinās pārbaude no 33255 nolaišanās līdz K’ara aizsardzībai, Vorka nāvei un atgriešanās ieskaitei. [Karabor scenāriju pārbaude](shadowmoon-karabor-scenarios-2026-12-14.md)
 
-Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Atvērti paliek 14 ieraksti.
+Galīgajās maršrutu zondēs un kanoniskajās palaišanās nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Sākotnējām zondēm bija nepilnīga fāžu vai NPC un objektu tabulu atlase. Xandros pārbaudei vajadzēja parastas grūtības instanci un Mongrethod laupījuma tabulu. Atvērti paliek 13 ieraksti.
 
 Zondes sākotnējais Xandros piekļuves izņēmums 22.20 izraisīja četrus pārtrauktu privātās MariaDB savienojumu brīdinājumus. Atkārtotā zonde ar pareizu instanci un ielādētiem avotiem tos neatkārtoja. MariaDB beidza darbu ar kodu 0, un darba MySQL palika ieslēgts. Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-13-draenor-open86-first-round/` saglabāti 873 diagnostikas faili ar pārbaudītām summām. Dzēsti septiņi aizstāti Gorgrond testa būves un vecākās atjaunošanas kopijas faili, kopā 777 293 560 baiti. Paturēta jaunākā atjaunošanas būve un aktuālā zondes saistīšanas bibliotēka. `manifest.json` SHA-256 ir `8F1B176BD55F4F363402026744653BBF401682AB82C789E96281FA52D84CAC1C`. `cleanup.json` SHA-256 ir `F5ADA06A59413BB63D1BD539F8FF3C0064518CEF00D73B775B222613D147524C`.
 
