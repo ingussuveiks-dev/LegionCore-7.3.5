@@ -3,6 +3,9 @@
 #include "GorgorekAwakening.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
+#include "Garrison.h"
+#include "Group.h"
+#include "ObjectAccessor.h"
 #include "ScriptedGossip.h"
 #include "SpellMgr.h"
 #include "WorldSession.h"
@@ -598,6 +601,241 @@ private:
 };
 }
 
+namespace
+{
+constexpr uint32 CenturionQuest = 36037;
+constexpr uint32 TormmokSpawn = 300762;
+constexpr uint32 Woodfist = 83871;
+constexpr uint32 TormmokOfferAura = 167837;
+constexpr uint32 CenturionIntroduction = 16793;
+constexpr uint32 CenturionExile = 16792;
+constexpr uint32 CenturionRecruitment = 16791;
+
+struct CenturionAttacker
+{
+    uint32 Entry;
+    Position Spawn;
+};
+
+// Positions captured on the approach to the centurion during WoD.
+CenturionAttacker const CenturionThorncasters[] = {
+    {83826, {4850.38f, 1373.62f, 142.348f, 1.58154f}},
+    {83826, {4854.15f, 1370.71f, 140.935f, 1.69418f}}
+};
+CenturionAttacker const CenturionInfested[] = {
+    {83824, {4856.25f, 1355.74f, 134.406f, 1.5708f}},
+    {83824, {4856.79f, 1353.35f, 133.626f, 2.15834f}}
+};
+CenturionAttacker const CenturionWoodfist{Woodfist, {4868.02f, 1332.1f, 125.034f, 1.81588f}};
+
+struct npc_gorgrond_tormmok_defense : ScriptedAI
+{
+    explicit npc_gorgrond_tormmok_defense(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        ClearAttackers();
+        _contributors.clear();
+        _wave = 0;
+        me->RestoreFaction();
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+    }
+
+    void MoveInLineOfSight(Unit* visitor) override
+    {
+        auto* player = visitor->ToPlayer();
+        if (!_wave && me->GetMapId() == 1116 && me->GetDBTableGUIDLow() == TormmokSpawn &&
+            player && CanRecruit(*player) && me->IsWithinDistInMap(player, 55.0f) && me->IsWithinLOSInMap(player))
+            StartWave();
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit* killer) override
+    {
+        if (!_attackers.erase(summon->GetGUID()))
+            return;
+        if (Player* winner = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr)
+        {
+            RememberContributor(*winner, *summon);
+            if (auto* party = winner->GetGroup())
+                party->BroadcastWorker([&](Player* member)
+                {
+                    if (member && member != winner)
+                        RememberContributor(*member, *summon);
+                });
+        }
+        if (summon->GetEntry() == Woodfist)
+            summon->AI()->Talk(4);
+        if (_attackers.empty())
+            _events.ScheduleEvent(NextWave, 2500);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        if (_attackers.erase(summon->GetGUID()))
+            _events.ScheduleEvent(ResetEncounter, 1);
+    }
+
+    void JustDied(Unit*) override
+    {
+        Talk(5);
+        ClearAttackers();
+    }
+
+    void OpenRecruitment(Player& player)
+    {
+        if (_wave == Recruited && CanRecruit(player) && me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) &&
+            (_contributors.count(player.GetGUID()) || player.HasAura(TormmokOfferAura) || player.IsActiveQuest(CenturionQuest)))
+            SendRecruitmentMenu(player, player.HasAura(TormmokOfferAura) || player.IsActiveQuest(CenturionQuest)
+                ? CenturionRecruitment : CenturionIntroduction);
+    }
+
+    void ContinueRecruitment(Player& player, uint32 menu)
+    {
+        if (_wave != Recruited || !CanRecruit(player) || !_contributors.count(player.GetGUID()) ||
+            !me->IsWithinDistInMap(&player, INTERACTION_DISTANCE))
+            return;
+        if (menu == CenturionIntroduction)
+            SendRecruitmentMenu(player, CenturionExile);
+        if (menu == CenturionExile)
+        {
+            player.CastSpell(&player, TormmokOfferAura, true);
+            if (player.HasAura(TormmokOfferAura))
+                SendRecruitmentMenu(player, CenturionRecruitment);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+        switch (_events.ExecuteEvent())
+        {
+            case NextWave:
+                if (_wave < 3)
+                    StartWave();
+                else
+                {
+                    _wave = Recruited;
+                    me->CombatStop();
+                    me->setFaction(35);
+                    me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+                    Talk(4);
+                    _events.ScheduleEvent(ResetEncounter, 120000);
+                }
+                break;
+            case ResetEncounter:
+                EnterEvadeMode();
+                break;
+            default:
+                break;
+        }
+        if (me->getVictim())
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    static constexpr uint8 Recruited = 4;
+    enum : uint32 { NextWave = 1, ResetEncounter };
+
+    static bool CanRecruit(Player& player)
+    {
+        auto* garrison = player.GetGarrisonPtr();
+        return player.IsInWorld() && player.IsAlive() && !player.IsSpectator() && player.getLevel() >= 92 &&
+            !player.GetQuestRewardStatus(CenturionQuest) && garrison && garrison->HasGarrison(GARRISON_TYPE_GARRISON);
+    }
+
+    void RememberContributor(Player& player, Creature const& defeated)
+    {
+        if (CanRecruit(player) && player.InSamePhase(&defeated) && player.IsAtGroupRewardDistance(&defeated))
+            _contributors.insert(player.GetGUID());
+    }
+
+    void SendRecruitmentMenu(Player& player, uint32 menu)
+    {
+        player.PrepareGossipMenu(me, menu, menu == CenturionRecruitment);
+        player.SendPreparedGossip(me);
+    }
+
+    void ClearAttackers()
+    {
+        auto attackers = std::move(_attackers);
+        _attackers.clear();
+        for (auto guid : attackers)
+            if (auto* attacker = ObjectAccessor::GetCreature(*me, guid))
+                attacker->DespawnOrUnsummon();
+    }
+
+    void StartWave()
+    {
+        Talk(_wave);
+        ++_wave;
+        auto summonAttacker = [&](CenturionAttacker const& source)
+        {
+            if (auto* attacker = me->SummonCreature(source.Entry, source.Spawn, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120000))
+            {
+                _attackers.insert(attacker->GetGUID());
+                if (source.Entry == Woodfist)
+                    attacker->AI()->Talk(3);
+                attacker->AI()->AttackStart(me);
+                if (!me->getVictim())
+                    AttackStart(attacker);
+                return true;
+            }
+            return false;
+        };
+        bool published = true;
+        for (auto const& infested : CenturionInfested)
+            published &= summonAttacker(infested);
+        if (_wave == 3)
+        {
+            Talk(3);
+            published &= summonAttacker(CenturionWoodfist);
+        }
+        else
+            for (auto const& thorncaster : CenturionThorncasters)
+                published &= summonAttacker(thorncaster);
+        if (!published)
+            _events.ScheduleEvent(ResetEncounter, 1);
+    }
+
+    EventMap _events;
+    GuidSet _attackers;
+    GuidSet _contributors;
+    uint8 _wave = 0;
+};
+
+class npc_gorgrond_tormmok : public CreatureScript
+{
+public:
+    npc_gorgrond_tormmok() : CreatureScript("npc_gorgrond_tormmok") { }
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        return new npc_gorgrond_tormmok_defense(creature);
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (auto* defense = CAST_AI(npc_gorgrond_tormmok_defense, creature->AI()))
+            defense->OpenRecruitment(*player);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32, uint32) override
+    {
+        if (auto* defense = CAST_AI(npc_gorgrond_tormmok_defense, creature->AI()))
+            defense->ContinueRecruitment(*player, player->PlayerTalkClass->GetGossipMenu().GetMenuId());
+        return true;
+    }
+};
+}
+
+void AddSC_gorgrond_tormmok_defense()
+{
+    new npc_gorgrond_tormmok();
+}
+
 void AddSC_gorgrond_dionor_ritual()
 {
     RegisterCreatureAI(npc_birchus_ritual_giver);
@@ -615,4 +853,5 @@ void AddSC_wod_gorgrond()
     RegisterCreatureAI(npc_gorgorek_awakening_sleeper);
     RegisterCreatureAI(npc_birchus_ambassador);
     AddSC_gorgrond_dionor_ritual();
+    AddSC_gorgrond_tormmok_defense();
 }
