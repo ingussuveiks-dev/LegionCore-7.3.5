@@ -56,6 +56,10 @@ WoD `old/6X/spawn/gameobject.sql` rinda 12082 dod kartes 1207 *Portal to Talador
 
 Pārbaudītā D diska Legion rezerves kopija satur to pašu 331 552 baitu 26972 veikala ierakstu ar identisku SHA-256 un 69 paketēm, kā arī vienu tukšu ierakstu. Veikala failā nav arī `SMSG_SPELL_GO`, `SMSG_SPELL_START` vai `SMSG_TRIGGER_MOVIE`. TrinityCore 2026. gada februāra atbildē apstiprināts, ka viņu pakešu arhīvs ir pieejams oficiālajiem izstrādātājiem. Darba servera scenārija dati šajā pārbaudē netika mainīti. [TrinityCore pakešu arhīva pieejamība](https://talk.trinitycore.org/t/is-there-still-a-sniff-archive/33537)
 
+TDB 735.00 un 1210.26091 abas glabā to pašu portāla 231620 veidni ar tipu 22, modeli 20842 un `Data0=163623`. Pirmajā avotā veidnes `VerifiedBuild` ir 19342, otrajā 27602. Šīs rindas apstiprina burvestības sasaisti ar objektu. Abos pasaules arhīvos trūkst 163623 galamērķa un skripta sasaistes. TDB 735.00 hotfix tabulām `spell`, `spell_misc` un `spell_effect` nav eksportētu datu rindu. TDB 1210.26091 attiecīgajās hotfix tabulās un `spell_name` 163623 nav atrasta. Kodols ielādes laikā pārbauda spellcaster burvestības esamību, un klikšķis izmanto tieši veidnes `Data0`. Ar sākotnējo veidni vien vēl nevar atjaunot atgriešanos.
+
+No vietējā 26972 klienta WDB kešiem nolasīti 3629 objektu, 5319 radījumu un 604 kvestu vaicājumi. Neatradās 231620 vai 33731 un 34099. No 49 meklētajām aktieru veidnēm atradās tikai daudzās kartēs lietotās `Generic Bunny` veidnes 54638 un 59113. Kešā nav šo aktieru XYZ vai kartes pārejas. Jaunākajā vietējā ADB kešā ir 12 217 labojumu ieraksti. Starp `Spell`, `SpellMisc` un `SpellEffect` rindām nebija 163623. Nolasījumi saglabāti lokāli `remaining-evidence/`. Ieejai un aktieru izvietojumam joprojām vajadzīgs 7.3.5 pakešu ieraksts. Portālam papildus vajadzīga 163623 definīcija vai sākotnējais lietošanas un pārejas ieraksts.
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
