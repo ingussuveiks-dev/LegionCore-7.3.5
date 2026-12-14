@@ -6,6 +6,7 @@ void AddSC_wod_tanaan_jungle();
 void AddSC_edge_of_reality();
 void AddSC_wod_dark_portal();
 void AddSC_wod_frostfire_ridge();
+void AddSC_frostfire_safe_passage();
 void AddSC_draenor_campaign_recovery();
 void AddSC_bloodmaul_campaign_events();
 void AddSC_seismic_campaign();
@@ -91,6 +92,7 @@ void AddDraenorScripts()
     AddSC_edge_of_reality();
     AddSC_wod_dark_portal();
     AddSC_wod_frostfire_ridge();
+    AddSC_frostfire_safe_passage();
     AddSC_draenor_campaign_recovery();
     AddSC_bloodmaul_campaign_events();
     AddSC_seismic_campaign();
