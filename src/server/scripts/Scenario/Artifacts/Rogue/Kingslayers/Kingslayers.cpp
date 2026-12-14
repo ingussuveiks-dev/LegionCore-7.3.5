@@ -240,6 +240,17 @@ public:
         bool gateOrderBusy = false, gateOrderWarning = false;
         bool smokeOfferWarning = false;
         EventMap lucasEvents;
+        ObjectGuid lucasHammer;
+        bool lucasAnnouncedHammer = false;
+        uint32 lucasApproachCheck = 0;
+
+        enum LucasBridgeEvent : uint32
+        {
+            LucasApproach = 1,
+            LucasThrowHammer,
+            LucasPulseHammer,
+            LucasBridgePoint = 108399
+        };
 
         // Both authored callers share the actual Clay actor's one-shot receipt.
         class GateConversation final : public Conversation
@@ -376,18 +387,8 @@ public:
             }
             if (introDone)
                 return;
-            if (me->GetEntry() == 108399 && me->GetExactDist2d(who) <= 130.0f)
-            {
-                introDone = true;
-                Conversation* conversation = new Conversation;
-                if (!conversation->CreateConversation(sObjectMgr->GetGenerator<HighGuid::Conversation>()->Generate(), 2483, who, NULL, *who))
-                    delete conversation;
-
-                // This cue belongs to this AI, which native AIM_Initialize can
-                // destroy while the Creature's delayed-function queue survives.
-                lucasEvents.ScheduleEvent(1, 5000);
+            if (me->GetEntry() == 108399)
                 return;
-            }
 
             if (me->GetExactDist2d(who) >= 14.0f)
                 return;
@@ -439,15 +440,106 @@ public:
             me->SetReactState(REACT_AGGRESSIVE);
         }
 
+        bool LucasBridgeActive() const
+        {
+            if (me->GetEntry() != 108399 || me->GetMapId() != 1620 || me->GetDBTableGUIDLow() != 360913 || !me->IsAlive())
+                return false;
+            Scenario const* scenario = sScenarioMgr->GetScenario(me->GetInstanceId());
+            return scenario && scenario->GetScenarioId() == 1123 && scenario->CanUpdateCriteria(48587);
+        }
+
+        void CheckLucasApproach(uint32 diff)
+        {
+            if (introDone || !LucasBridgeActive())
+                return;
+            if (lucasApproachCheck > diff)
+            {
+                lucasApproachCheck -= diff;
+                return;
+            }
+            lucasApproachCheck = 500;
+            for (auto const& reference : me->GetMap()->GetPlayers())
+            {
+                Player* player = reference.getSource();
+                if (!player || !player->IsInWorld() || player->IsPreDelete() || !player->IsAlive() || !player->CanContact() ||
+                    player->getClass() != CLASS_ROGUE || player->isGameMaster() || player->HasPendingTeleport() ||
+                    !player->InSamePhase(me) || !player->InSamePhaseId(me) ||
+                    player->GetExactDist2d(-8527.94f, 442.0f) > 85.0f || player->GetPositionZ() < 90.0f)
+                    continue;
+                if (player->GetQuestStatus(42504) != QUEST_STATUS_INCOMPLETE && player->GetQuestStatus(42627) != QUEST_STATUS_INCOMPLETE)
+                    continue;
+
+                // The tactical warning is heard from the canal while the rogue is still stealthed.
+                auto conversation = new Conversation;
+                if (!conversation->CreateConversation(sObjectMgr->GetGenerator<HighGuid::Conversation>()->Generate(), 2483, player, nullptr, *player))
+                    delete conversation;
+                introDone = true;
+                lucasEvents.ScheduleEvent(LucasApproach, 5000);
+                break;
+            }
+        }
+
+        void MovementInform(uint32 type, uint32 id) override
+        {
+            if (type == POINT_MOTION_TYPE && id == LucasBridgePoint && LucasBridgeActive() && lucasHammer.IsEmpty())
+                lucasEvents.RescheduleEvent(LucasThrowHammer, 1);
+        }
+
+        void JustSummoned(Creature* summon) override
+        {
+            if (summon->GetEntry() != 108476 || !LucasBridgeActive())
+                return;
+            if (!lucasHammer.IsEmpty())
+            {
+                summon->DespawnOrUnsummon();
+                return;
+            }
+            lucasHammer = summon->GetGUID();
+            lucasEvents.RescheduleEvent(LucasPulseHammer, 1);
+        }
+
         void UpdateLucas(uint32 diff)
         {
             lucasEvents.Update(diff);
-            if (lucasEvents.ExecuteEvent() != 1)
-                return;
-            Conversation* conversation = new Conversation;
-            if (!conversation->CreateConversation(sObjectMgr->GetGenerator<HighGuid::Conversation>()->Generate(), 2476, me, NULL, *me))
-                delete conversation;
-            me->GetMotionMaster()->MovePoint(0, -8527.94f, 442.00f, 106.01f);
+            switch (lucasEvents.ExecuteEvent())
+            {
+                case LucasApproach:
+                {
+                    Conversation* conversation = new Conversation;
+                    if (!conversation->CreateConversation(sObjectMgr->GetGenerator<HighGuid::Conversation>()->Generate(), 2476, me, nullptr, *me))
+                        delete conversation;
+                    me->SetWalk(false);
+                    me->GetMotionMaster()->MovePoint(LucasBridgePoint, -8527.94f, 442.00f, 106.01f);
+                    break;
+                }
+                case LucasThrowHammer:
+                    if (LucasBridgeActive() && lucasHammer.IsEmpty())
+                    {
+                        if (!lucasAnnouncedHammer)
+                        {
+                            me->MonsterSay(114050, LANG_UNIVERSAL, ObjectGuid::Empty);
+                            lucasAnnouncedHammer = true;
+                        }
+                        me->CastSpell(me, 215382, false);
+                    }
+                    break;
+                case LucasPulseHammer:
+                    if (Creature* hammer = ObjectAccessor::GetCreature(*me, lucasHammer))
+                    {
+                        if (LucasBridgeActive())
+                        {
+                            hammer->CastSpell(hammer, 215386, true);
+                            lucasEvents.ScheduleEvent(LucasPulseHammer, 6000);
+                        }
+                        else
+                        {
+                            hammer->RemoveAllAreaObjects();
+                            hammer->DespawnOrUnsummon();
+                            lucasHammer.Clear();
+                        }
+                    }
+                    break;
+            }
         }
 
         void UpdateSmokeOffer(uint32 diff)
@@ -497,6 +589,7 @@ public:
         void UpdateAI(uint32 diff) override
         {
             UpdateLucas(diff);
+            CheckLucasApproach(diff);
             ScriptedAI::UpdateAI(diff);
             UpdateGateOrder(diff);
 
