@@ -1,13 +1,18 @@
 #include "ConditionMgr.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
 #include "Garrison.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "QuestData.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SmartAI.h"
 #include "SpellInfo.h"
+#include "SpellScript.h"
+#include <bit>
 
 namespace
 {
@@ -86,6 +91,181 @@ struct npc_talador_jorune_mage : SmartAI
             player->PlayerTalkClass->SendCloseGossip();
             player->CastSpell(player, JoruneReturn, true);
         }
+    }
+};
+
+namespace GordalDroppingIn
+{
+constexpr uint32 Catapult = 230978;
+constexpr uint32 CatapultMark = 162515;
+constexpr uint32 CatapultCredit = 80399;
+constexpr uint32 PortalCredit = 80418;
+constexpr uint32 AllCatapults = 0b111;
+constexpr uint32 StartGateWalk = 1;
+
+struct Route
+{
+    uint32 Quest;
+    uint32 MageSpawn;
+    uint32 GateCredit;
+    uint32 Portal;
+    uint64 PortalSpawn;
+    uint32 PortalSpell;
+    Position Landing;
+};
+
+Route const Krelas{34879, 377210, 80413, 235824, 146980563, 162394, {1630.2f, 1745.43f, 309.246f, 0.0f}};
+Route const Serena{34913, 377204, 80612, 231105, 146980564, 162792, {1666.69f, 1675.32f, 304.048f, 0.0f}};
+
+Route const& For(Player const& player)
+{
+    return player.GetTeam() == ALLIANCE ? Serena : Krelas;
+}
+
+bool CanInteract(Player const& player, WorldObject const& actor, float distance)
+{
+    return player.IsAlive() && !player.IsSpectator() && !player.HasPendingTeleport() && !player.GetVehicle() &&
+        player.GetMapId() == TaladorMap && player.IsWithinDistInMap(&actor, distance) && player.IsWithinLOSInMap(&actor) &&
+        player.canSeeOrDetect(&actor) && player.GetQuestStatus(For(player).Quest) == QUEST_STATUS_INCOMPLETE;
+}
+
+bool CanUse(Player const& player, GameObject const& object)
+{
+    return object.isSpawned() && !object.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE) &&
+        CanInteract(player, object, object.GetInteractionDistance());
+}
+
+void ConfirmPortalArrival(Player& player, Route const& route,
+    std::shared_ptr<QuestCancellationReceipt const> const& receipt, uint8 checks)
+{
+    if (!player.IsAlive() || player.GetQuestStatus(route.Quest) != QUEST_STATUS_INCOMPLETE ||
+        player.GetQuestCancellationReceipt(route.Quest) != receipt || player.GetQuestObjectiveData(route.Quest, PortalCredit))
+        return;
+    if (!player.HasPendingTeleport() && player.GetMapId() == TaladorMap && player.GetExactDist(route.Landing) <= 8.0f)
+    {
+        player.KilledMonsterCredit(PortalCredit);
+        return;
+    }
+    if (checks)
+        player.AddDelayedEvent(500, [&player, route, receipt, checks] { ConfirmPortalArrival(player, route, receipt, checks - 1); });
+}
+}
+
+struct npc_talador_gordal_gate_mage : SmartAI
+{
+    explicit npc_talador_gordal_gate_mage(Creature* creature) : SmartAI(creature) { }
+
+    void MoveInLineOfSight(Unit* unit) override
+    {
+        using namespace GordalDroppingIn;
+        SmartAI::MoveInLineOfSight(unit);
+        Player* player = unit->ToPlayer();
+        if (!player || !me->IsAlive() || !CanInteract(*player, *me, 5.0f))
+            return;
+
+        auto const& route = For(*player);
+        if (me->GetDBTableGUIDLow() != route.MageSpawn || player->GetQuestObjectiveData(route.Quest, route.GateCredit) ||
+            player->GetQuestObjectiveData(route.Quest, Catapult) != AllCatapults)
+            return;
+
+        player->KilledMonsterCredit(route.GateCredit);
+        if (!_walkStarted)
+        {
+            _walkStarted = true;
+            GetScript()->ProcessEventsFor(SMART_EVENT_DATA_SET, player, StartGateWalk, 1);
+        }
+    }
+
+private:
+    bool _walkStarted = false;
+};
+
+struct go_talador_gordal_catapult : GameObjectAI
+{
+    explicit go_talador_gordal_catapult(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipHello(Player* player, bool) override { return GossipUse(player); }
+
+    bool GossipUse(Player* player) override
+    {
+        using namespace GordalDroppingIn;
+        uint32 mark = 0;
+        switch (go->GetDBTableGUIDLow())
+        {
+            case 146980560: mark = 0b001; break;
+            case 146980561: mark = 0b010; break;
+            case 146980562: mark = 0b100; break;
+            default: return false;
+        }
+        if (!CanUse(*player, *go))
+            return true;
+
+        auto const& route = For(*player);
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+        if (!quest)
+            return true;
+        auto const& objectives = quest->GetObjectives();
+        auto ledger = std::find_if(objectives.begin(), objectives.end(), [](QuestObjective const& objective)
+        {
+            return objective.ObjectID == Catapult && objective.Type == QUEST_OBJECTIVE_GAMEOBJECT &&
+                objective.Amount == AllCatapults && (objective.Flags & QUEST_OBJECTIVE_FLAG_HIDDEN);
+        });
+        auto counter = std::find_if(objectives.begin(), objectives.end(), [](QuestObjective const& objective)
+        {
+            return objective.ObjectID == CatapultCredit && objective.Type == QUEST_OBJECTIVE_MONSTER && objective.Amount == 3;
+        });
+        if (ledger == objectives.end() || counter == objectives.end())
+            return true;
+
+        uint32 const previous = player->GetQuestObjectiveData(route.Quest, Catapult);
+        if ((previous & mark) || player->CastSpell(player, CatapultMark, true) != SPELL_CAST_OK)
+            return true;
+
+        uint32 const updated = previous | mark;
+        uint32 const count = std::popcount(updated);
+        player->SetQuestObjectiveData(quest, &*ledger, updated);
+        player->SetQuestObjectiveData(quest, &*counter, count);
+        player->SendQuestUpdateAddCredit(quest, go->GetGUID(), *counter, count);
+        return true;
+    }
+};
+
+struct go_talador_gordal_portal : GameObjectAI
+{
+    explicit go_talador_gordal_portal(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipHello(Player* player, bool) override { return GossipUse(player); }
+
+    bool GossipUse(Player* player) override
+    {
+        using namespace GordalDroppingIn;
+        auto const& route = For(*player);
+        if (go->GetEntry() != route.Portal || go->GetDBTableGUIDLow() != route.PortalSpawn || !CanUse(*player, *go) ||
+            !player->GetQuestObjectiveData(route.Quest, route.GateCredit) || player->GetQuestObjectiveData(route.Quest, PortalCredit) ||
+            player->GetQuestObjectiveData(route.Quest, Catapult) != AllCatapults)
+            return true;
+
+        auto receipt = player->GetQuestCancellationReceipt(route.Quest);
+        // The template spell only schedules the transfer. Cast its native teleport here
+        // so the accepted attempt and the actual movement request stay in the same update.
+        if (receipt && player->CastSpell(player, route.PortalSpell, true) == SPELL_CAST_OK && player->HasPendingTeleport())
+            ConfirmPortalArrival(*player, route, receipt, 20);
+        return true;
+    }
+};
+
+class spell_talador_gordal_portal_credit : public SpellScript
+{
+    PrepareSpellScript(spell_talador_gordal_portal_credit);
+
+    void BeforeArrival(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_talador_gordal_portal_credit::BeforeArrival, EFFECT_1, SPELL_EFFECT_KILL_CREDIT);
     }
 };
 
@@ -365,5 +545,9 @@ void AddSC_wod_talador()
     RegisterCreatureAI(npc_talador_auchindoun_gatekeeper);
     RegisterCreatureAI(npc_talador_mine_attacker);
     RegisterCreatureAI(npc_talador_jorune_mage);
+    RegisterCreatureAI(npc_talador_gordal_gate_mage);
+    RegisterGameObjectAI(go_talador_gordal_catapult);
+    RegisterGameObjectAI(go_talador_gordal_portal);
+    RegisterSpellScript(spell_talador_gordal_portal_credit);
     new condition_talador_has_garrison();
 }
