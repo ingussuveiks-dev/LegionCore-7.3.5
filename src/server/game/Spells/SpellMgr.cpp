@@ -1166,7 +1166,8 @@ bool SpellArea::IsFitToRequirements(Player const* player, uint32 newZone, uint32
         // would replace the completion status used by the destination phase.
         if (autocast && areaId == 7043 && player->GetMapId() == 1265 &&
             ((spellId == 163770 && player->HasSceneStatus(753, SCENE_COMPLETE)) ||
-             (spellId == 163246 && player->HasSceneStatus(729, SCENE_COMPLETE))))
+             (spellId == 163246 && player->HasSceneStatus(729, SCENE_COMPLETE)) ||
+             (spellId == 167887 && player->HasSceneStatus(831, SCENE_COMPLETE))))
             return false;
 
         if (areaId < 0)

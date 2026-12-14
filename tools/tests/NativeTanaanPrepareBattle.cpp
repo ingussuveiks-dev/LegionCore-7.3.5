@@ -4,7 +4,9 @@
 namespace
 {
 constexpr uint32 PrepareWeapons = 112337;
-constexpr uint32 CaveToRidge = 163770, ArmingPrisoners = 163246;
+constexpr uint32 CaveToRidge = 163770;
+constexpr uint32 AllianceArmingPrisoners = 167887, HordeArmingPrisoners = 163246;
+constexpr uint32 AllianceArmingScene = 831, HordeArmingScene = 729;
 constexpr uint32 BattleOfTheForge = 34439;
 
 std::vector<Route> const PrepareBattleRoutes =
@@ -19,11 +21,14 @@ std::vector<Route> const PrepareBattleRoutes =
 void LoadPrepareBattleScenes()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (163246,163770)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (729,753)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (729,753)");
-    if (auto const* path = std::getenv("LEGION_TANAAN_PREPARE_SQL"))
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (163246,163770,167887)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (729,753,831)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (729,753,831)");
+    for (char const* candidate : {"LEGION_TANAAN_PREPARE_SQL", "LEGION_TANAAN_ARMING_ALLIANCE_SQL"})
     {
+        auto const* path = std::getenv(candidate);
+        if (!path)
+            continue;
         auto shadow = WorldDatabase.Query("SHOW CREATE TABLE spell_area");
         Require(shadow && shadow->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
             "The candidate requires a private spell_area table");
@@ -53,6 +58,11 @@ void AcknowledgeScene(DungeonPlayer& player, uint32 sceneId)
 
 void CheckPrepareBattle(Route const& route, bool baseline)
 {
+    bool const alliance = route.Race == RACE_HUMAN;
+    uint32 const armingAura = alliance ? AllianceArmingPrisoners : HordeArmingPrisoners;
+    uint32 const armingScene = alliance ? AllianceArmingScene : HordeArmingScene;
+    uint32 const otherArmingAura = alliance ? HordeArmingPrisoners : AllianceArmingPrisoners;
+    uint32 const otherArmingScene = alliance ? HordeArmingScene : AllianceArmingScene;
     Map map(TanaanIntro, route.Quest + route.Race, 0, DIFFICULTY_NONE);
     DungeonPlayer player(map, route.Race, 2620000 + route.Quest * 4 + route.Race);
     Prepare(player);
@@ -93,7 +103,7 @@ void CheckPrepareBattle(Route const& route, bool baseline)
         "The original weapon requirement changed");
     CollectQuestItems(player, map, objective);
     UpdateQuestPhase(player, map, giver);
-    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && !player.HasAura(ArmingPrisoners),
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && !player.HasAura(armingAura) && !player.HasAura(otherArmingAura),
         "Arming Prisoners started before the weapon reward or item credit failed");
 
     WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
@@ -113,21 +123,32 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     if (rewardCount)
         player.DestroyItemCount(reward.ItemChoiceID, rewardCount, true);
     Require(player.GetMoney() == moneyAfter && rewardCount == 1, "The native reward failed to award exactly one choice and one money reward");
-    Require(!player.HasAura(CaveToRidge) && player.HasAura(ArmingPrisoners) &&
-        player.HasSceneStatus(729, SCENE_LAUNCH), "The native reward did not switch the scene");
+    Require(!player.HasAura(CaveToRidge), "The arrival aura remained active after reward");
+    if (alliance && std::getenv("LEGION_TANAAN_EXPECT_SHARED_ARMING"))
+    {
+        Require(player.HasAura(HordeArmingPrisoners) && player.HasSceneStatus(HordeArmingScene, SCENE_LAUNCH) &&
+            !player.HasAura(AllianceArmingPrisoners), "The prior Alliance reward did not reproduce the Horde scene");
+        if (uint32 leftovers = player.GetItemCount(PrepareWeapons))
+            player.DestroyItemCount(PrepareWeapons, leftovers, true);
+        std::cout << "EXPECTED COUNTERFACTUAL quest 35019 published Horde scene 729 instead of Alliance scene 831\n";
+        return;
+    }
+    Require(player.HasAura(armingAura) && player.HasSceneStatus(armingScene, SCENE_LAUNCH) &&
+        !player.HasAura(otherArmingAura) && !player.HasSceneStatus(otherArmingScene, SCENE_LAUNCH),
+        "The native reward did not start the faction's arming scene exclusively");
 
     Creature& cordana = FindEnemy(map, PrepareBattleRoutes.back().Giver);
-    AcknowledgeScene(player, 729);
+    AcknowledgeScene(player, armingScene);
     UpdateQuestPhase(player, map, cordana);
-    Require(player.HasSceneStatus(729, SCENE_COMPLETE) && !player.HasAura(ArmingPrisoners),
+    Require(player.HasSceneStatus(armingScene, SCENE_COMPLETE) && !player.HasAura(armingAura),
         "Quarry area refresh replayed Arming Prisoners");
     AcceptAt(player, map, cordana, BattleOfTheForge);
     Require(player.GetQuestStatus(BattleOfTheForge) == QUEST_STATUS_INCOMPLETE &&
-        !player.HasAura(ArmingPrisoners), "The real follow-up acceptance did not stop the scene");
+        !player.HasAura(armingAura), "The real follow-up acceptance did not stop the scene");
     if (player.GetItemCount(PrepareWeapons))
         player.DestroyItemCount(PrepareWeapons, player.GetItemCount(PrepareWeapons), true);
     std::cout << "PASS quest " << route.Quest <<
-        " original acceptance, 30 looted weapons, one reward and follow-up scene transitions\n";
+        " original acceptance, 30 looted weapons, one reward, acknowledged scene " << armingScene << " and follow-up acceptance\n";
 }
 }
 

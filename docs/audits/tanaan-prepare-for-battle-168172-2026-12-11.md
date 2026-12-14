@@ -61,3 +61,21 @@ Sākotnējā integrācijas testa tēlu inventārā pēc pārbaudes palika saņem
 Saglabātas 89 diagnostikas datnes mapē `build-extractors/bin/Release/fixed/2026-12-14-tanaan-quarry-scene-replay/`. No jauktā sākotnējā žurnāla atsevišķi kopētas tikai atrisinātās testa priekšmeta iznīcināšanas rindas. Arhīva saraksta SHA-256 ir `4DEDFB8994E46BE72FE3210505B0FF328376D99364C26B669849EF0D25B6D734`. Dzēsti astoņi atjaunojami būves faili, kopā 611 587 806 baiti. Dzēšanas saraksta SHA-256 ir `4359058621D6D26C7F544FDB920CF4B40CDCA626C685E713B0DD96A66A6E3339`.
 
 Jaunā Release būve ir sagatavota `tanaan-prepare-reward-world`. EXE SHA-256 ir `B74A918992FD5CCB86E3F05E1FD71D29BE017ABFDCD9DE9F02C35D12DA285556`. Gala saitē pārbaudīts viens jaunais `SpellMgr.obj` un izpildfailā tajā patiešām ir abi ainu pabeigšanas pārbaudījumi. Darba lietotāja worldserver turpina darboties ar iepriekšējo EXE, tāpēc jaunās būves pārcelšana un darba palaišanas pārbaude gaida korektu apstāšanos.
+
+Pēc worldserver apstāšanās pārbaudītais `SpellMgr.obj` tika sasaistīts kopīgajā darba Release būvē ar Kingslayers vēja labojumu. Darba `worldserver.exe` SHA-256 ir `B96EF77E0AFE196AAB7B50178415FFAC7318EEC582A72812CAC339DE4EC2401E`. Migrācija 38 jau atrodas atjauninātāja mapē. Tās ielāde darba datubāzē vēl jāapstiprina pēc palaišanas.
+
+Papildu 26972 datu salīdzinājums apstiprināja divas atsevišķas *Arming Prisoners* ainas. Horde ir `163246`/efekts `229576` ar `SpellScene` ierakstu 729 un pakotni 906. Alliance ir `167887`/efekts `237604` ar `SpellScene` ierakstu 831 un pakotni 981. Iepriekšējā zonde abās frakcijās apstiprināja atlīdzības ceļu ar pašreizējo 729 ainu. Alliance 831 pieslēgšanai vēl jāpārbauda fāžu un nākamā kvesta nosacījumi ar 831 pabeigšanas pakotni. 168172 efekta atrašana paliek atvērta.
+
+## Frakciju ainu pārbaude
+
+Lietotāja palaistais worldserver 16.25.47 ielādēja 38. migrāciju ar SHA-1 `40BC1FA9BCC7FAAEA1C2D7A55D149C6A5F42569C` un 16.26.14 sasniedza gatavību. Palaišanas žurnālā nebija jaunu servera kļūdu vai brīdinājumu. `DBErrors.log` saglabāja 15 374 baitus, un `Crashes` palika tukša.
+
+Darba fāžu nosacījumi 729 vai 831 tieši nepieprasa. Abām frakcijām paliek sākotnējais kvestu un fāžu ceļš pie Cordana 78430, izvietojuma 258964. 39. migrācijas kandidāts maina tikai 35019 atlīdzības rindas burvestību no 163246 uz 167887. `SpellArea::IsFitToRequirements` atzīst īsto Alliance 831 pabeigšanu tāpat kā pārbaudīto Horde 729, kamēr spēlētājs vēl ir Blackrock Quarry.
+
+Ar 38. migrācijas darba datiem zonde reproducēja 35019 kļūdu un saņēma Horde ainu 729. Ar kandidātu privātajā `spell_area` tabulā katra frakcija no īstā piedāvātāja izpildīja 30 ieroču prasību, izvēlējās tieši vienu atlīdzību, saņēma savas frakcijas ainu un to pabeidza ar parasto klienta notikuma pakotni. Apgabala pārrēķins ainu nepalaida vēlreiz. Cordana pieņēma 34439 abās frakcijās. Pārvietošanos līdz aktieriem aizstāja pārbaudes kontrolpunkti. Agrākie kvesti bija sagatavoti un klienta atskaņošanas attēls, skaņa, ceļš un atkārtota ielogošanās nav pārbaudīti.
+
+Abi izpildfaili beidzās ar kodu 0. Katrā zondē reģistrētas divas iepriekšējās 159390 izsauktā nezināmā 168172 kļūdas. Diagnostikas pārbaude šo iemeslu dēļ atgrieza kļūdas kodu. Citu brīdinājumu, kļūdu, jaunu `DBErrors.log` rindu vai avāriju nebija. Izolētais MariaDB beidza darbu ar kodu 0, un testa priekšmetu un atlīdzības ierakstu atlikums ir 0. Pilnie jauktie žurnāli saglabāti `tanaan-arming-alliance-stage/prior-data` un `tanaan-arming-alliance-stage/repaired`.
+
+Sagatavotās `tanaan-arming-alliance-stage/worldserver.exe` būves SHA-256 ir `767ED19790CF4857479E5D6FB8CD55BB820232721520AF6875EDDBFFB7AAE378`. Galīgajā saitē pārbaudīts viens `SpellMgr.obj`, un izpildfailā pārbaudīti trīs faktiskie 753., 729. un 831. ainas pabeigšanas izsaukumi. Kandidāta SQL glabājas lokālajā sagataves mapē līdz darba būves izvietošanai.
+
+Kopīgajā darba Release būvē ielinkots pārbaudītais `SpellMgr.obj`. Darba worldserver ielādēja 39. migrāciju `88E9611`, sasniedza gatavību un beidza pārbaudi ar kodu 0. Nebija jaunu avāriju, servera brīdinājumu vai papildinājumu `DBErrors.log`. Abām frakcijām klienta pārbaude vēl vajadzīga. Papildu 168172 efekta pierādījums joprojām vajadzīgs.
