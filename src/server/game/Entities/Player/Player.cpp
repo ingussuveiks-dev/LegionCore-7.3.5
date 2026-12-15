@@ -26394,6 +26394,24 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
         }
         while (result->NextRow());
     }
+
+    // Collecting a Forge shipment saves its criterion with the payout. The
+    // objective can reload from that criterion before the delayed quest
+    // completion from the previous session had time to run.
+    constexpr uint32 SecondBlacksmithingOrder = 35172;
+    constexpr uint32 ForgeShipmentTree = 38535;
+    if (GetQuestStatus(SecondBlacksmithingOrder) == QUEST_STATUS_INCOMPLETE &&
+        GetQuestObjectiveData(SecondBlacksmithingOrder, ForgeShipmentTree) > 0)
+    {
+        CriteriaTree const* tree = sAchievementMgr->GetCriteriaTree(ForgeShipmentTree);
+        if (tree && m_achievementMgr->IsCompletedCriteriaTree(tree))
+            AddQuestDelayedEvent(SecondBlacksmithingOrder, 1000, [this]
+            {
+                if (GetQuestObjectiveData(SecondBlacksmithingOrder, ForgeShipmentTree) > 0 &&
+                    CanCompleteQuest(SecondBlacksmithingOrder))
+                    CompleteQuest(SecondBlacksmithingOrder);
+            });
+    }
 }
 
 void Player::_LoadDailyScallionBed(PreparedQueryResult result)

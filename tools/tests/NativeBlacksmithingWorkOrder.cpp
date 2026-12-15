@@ -7,6 +7,23 @@
 
 #include <thread>
 
+template <unsigned Index>
+struct ForgeLoadQuestRows
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(ForgeLoadQuestRows<Index>);
+};
+template struct FixtureAccess<ForgeLoadQuestRows<0>, &Player::_LoadQuestStatus>;
+template struct FixtureAccess<ForgeLoadQuestRows<1>, &Player::_LoadQuestStatusObjectives>;
+template struct FixtureAccess<ForgeLoadQuestRows<2>, &Player::_LoadQuestStatusRewarded>;
+
+struct ForgeSaveQuestRows
+{
+    using Type = void (Player::*)(CharacterDatabaseTransaction&);
+    friend Type Access(ForgeSaveQuestRows);
+};
+template struct FixtureAccess<ForgeSaveQuestRows, &Player::_SaveQuestStatus>;
+
 namespace
 {
 constexpr uint32 SecondOrder = 35172;
@@ -32,6 +49,19 @@ struct ForgeRoute
 
 constexpr ForgeRoute AllianceForge{1159, SITE_ID_GARRISON_ALLIANCE, 3, 18, 35168, 77359, 77792, 236640, 113, 103, RACE_HUMAN};
 constexpr ForgeRoute HordeForge{1330, SITE_ID_GARRISON_HORDE, 2, 18, 37569, 79867, 79817, 237123, 124, 123, RACE_ORC};
+
+class ForgePlayer : public LootPlayer
+{
+public:
+    using LootPlayer::LootPlayer;
+    ~ForgePlayer()
+    {
+        for (uint32 item : {109119u, 109118u, 109125u, 109124u, 113681u, TutorialDelivery, TruesteelIngot, FillerSword})
+            DestroyItemCount(item, GetItemCount(item), true);
+        this->*Access(ResourceGarrisonTag{}) = nullptr;
+        GetSession()->SetPlayer(nullptr);
+    }
+};
 
 class ForgeGarrison : public Garrison
 {
@@ -92,6 +122,21 @@ PreparedQueryResult ReadForgeRows(CharacterDatabaseStatements statementId, Objec
     auto* statement = CharacterDatabase.GetPreparedStatement(statementId);
     statement->setUInt64(0, playerId);
     return ReadForgeRows(statement);
+}
+
+PreparedQueryResult ReadForgeQuestRows(Player const& player, CharacterDatabaseStatements statementId)
+{
+    auto* statement = CharacterDatabase.GetPreparedStatement(statementId);
+    statement->setUInt32(0, player.GetSession()->GetAccountId());
+    statement->setUInt64(1, player.GetGUIDLow());
+    return ReadForgeRows(statement);
+}
+
+void SaveForgeQuestRows(Player& player)
+{
+    auto transaction = CharacterDatabase.BeginTransaction();
+    (player.*Access(ForgeSaveQuestRows{}))(transaction);
+    CharacterDatabase.CommitTransaction(transaction);
 }
 
 void LoadForgeData()
@@ -156,13 +201,13 @@ void Order(LootPlayer& player, Creature const& worker)
     Advance(player, 1500);
 }
 
-void Collect(LootPlayer& player, GameObject& chest)
+void Collect(LootPlayer& player, GameObject& chest, uint32 updateMs = 1500)
 {
     Move(player, chest.GetPosition());
     WorldPackets::GameObject::GameObjReportUse packet{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
     packet.Guid = chest.GetGUID();
     player.GetSession()->HandleGameobjectReportUse(packet);
-    Advance(player, 1500);
+    Advance(player, updateMs);
 }
 
 void FillBackpack(LootPlayer& player)
@@ -320,6 +365,7 @@ void CheckForge(ForgeRoute const& route)
 {
     bool const missingCredit = std::getenv("LEGION_FORGE_CRITERIA_COUNTERFACTUAL") != nullptr;
     bool const fixtureSecondOrder = route.Race == RACE_HUMAN && std::getenv("LEGION_FORGE_BETA_OBJECTIVE_FIXTURE");
+    bool const reconnect = fixtureSecondOrder && std::getenv("LEGION_FORGE_BETA_RECONNECT");
     uint32 const shipmentTree = route.Race == RACE_ORC ? 41397 : 38563;
     uint32 const nextShipmentTree = route.Race == RACE_ORC ? 41405 : 38576;
     uint32 const otherShipmentTree = route.Race == RACE_ORC ? 38563 : 41397;
@@ -327,24 +373,14 @@ void CheckForge(ForgeRoute const& route)
     MapInstanced parent(route.MapId, 0);
     GarrisonMap home(route.MapId, 0, playerId, &parent, ObjectGuid::Create<HighGuid::Player>(playerId));
     Position const arrival = route.Race == RACE_ORC ? Position{5642.63f, 4507.24f, 119.89f} : Position{1820.90f, 232.568f, 72.9462f};
-    LootPlayer player(KeepSession(home, "Blacksmithing Forge owner"), home, playerId, arrival);
+    auto owner = std::make_unique<ForgePlayer>(KeepSession(home, "Blacksmithing Forge owner"), home, playerId, arrival);
+    auto& player = *owner;
     PrepareVisitor(player, route.Race);
     player.SetLevel(91);
     player.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(player.getLevel()));
     player.GetAchievementMgr()->CheckAllAchievementCriteria(&player);
     auto estate = std::make_unique<ForgeGarrison>(player);
     player.*Access(ResourceGarrisonTag{}) = estate.get();
-    struct Detach
-    {
-        LootPlayer& Player;
-        ~Detach()
-        {
-            for (uint32 item : {109119u, 109118u, 109125u, 109124u, 113681u, TutorialDelivery, TruesteelIngot, FillerSword})
-                Player.DestroyItemCount(item, Player.GetItemCount(item), true);
-            Player.*Access(ResourceGarrisonTag{}) = nullptr;
-            Player.GetSession()->SetPlayer(nullptr);
-        }
-    } detach{player};
 
     Plot& plot = estate->LoadForge(route);
     auto* building = plot.CreateGameObject(&home, estate->GetFaction(), estate.get());
@@ -506,6 +542,61 @@ void CheckForge(ForgeRoute const& route)
     estate->Orders().front().end = GameTime::GetGameTime();
     estate->Update(120000);
     FillBackpack(player);
+    if (reconnect)
+    {
+        auto shipmentSave = CharacterDatabase.BeginTransaction();
+        estate->SaveToDB(shipmentSave);
+        CharacterDatabase.CommitTransaction(shipmentSave);
+        auto shipment = ReadForgeRows(CHAR_SEL_CHARACTER_GARRISON_SHIPMENTS, playerId);
+        Require(shipment && shipment->GetRowCount() == 1 && shipment->Fetch()[0].GetUInt64() == estate->Orders().front().ShipmentID,
+            "The reconnect fixture did not persist the actual shipment before collection");
+        bool const collected = !std::getenv("LEGION_FORGE_BETA_RECONNECT_WITHOUT_COLLECTION");
+        if (collected)
+            Collect(player, *chest, 0);
+        Require(estate->Orders().empty() == collected && player.GetItemCount(TruesteelIngot) == (collected ? 6 : 5) &&
+            player.GetQuestStatus(SecondOrder) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(SecondOrder, SecondOrderTree),
+            "The prior session must end before delayed quest credit with the expected shipment payout");
+        Require(bool(ReadForgeRows(CHAR_SEL_CHARACTER_GARRISON_SHIPMENTS, playerId)) != collected,
+            "The persistent shipment did not match its actual collection state on logout");
+        SaveForgeQuestRows(player);
+        owner.reset();
+
+        ForgePlayer returned(KeepSession(home, "Returning Forge owner"), home, playerId, worker->GetPosition());
+        PrepareVisitor(returned, route.Race);
+        returned.SetLevel(91);
+        returned.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(returned.getLevel()));
+        auto achievements = ReadForgeRows(CHAR_SEL_CHARACTER_ACHIEVEMENTS, playerId);
+        auto criteria = ReadForgeRows(CHAR_SEL_CHARACTER_CRITERIAPROGRESS, playerId);
+        returned.GetAchievementMgr()->LoadFromDB(std::move(achievements), std::move(criteria), {}, {});
+        (returned.*Access(ForgeLoadQuestRows<0>{}))(ReadForgeQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUS));
+        Require(returned.GetQuestStatus(SecondOrder) == QUEST_STATUS_INCOMPLETE,
+            "The saved quest did not preserve the pre-credit status");
+        (returned.*Access(ForgeLoadQuestRows<1>{}))(ReadForgeQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES));
+        (returned.*Access(ForgeLoadQuestRows<2>{}))(ReadForgeQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUSREW));
+        Require(returned.GetQuestObjectiveData(SecondOrder, SecondOrderTree) == int32(collected),
+            "The Forge objective did not reload according to the actual shipment payout");
+        Advance(returned, 1500);
+        returned.PrepareQuestMenu(worker->GetGUID());
+        Require(returned.PlayerTalkClass->GetQuestMenu().HasItem(SecondOrder) &&
+            returned.CanRewardQuest(sQuestDataStore->GetQuestTemplate(SecondOrder), false) == collected,
+            "The worker's reward offer did not match the actual shipment payout after reconnect");
+        auto const money = returned.GetMoney();
+        Reward(returned, *worker, SecondOrder);
+        if (!collected)
+        {
+            Require(returned.GetQuestStatus(SecondOrder) == QUEST_STATUS_INCOMPLETE && returned.GetMoney() == money,
+                "The reconnected worker awarded the quest without collecting the shipment");
+            std::cout << "PASS 35172 did not award an uncollected shipment after reconnect in the historical fixture\n";
+            return;
+        }
+        Require(returned.GetQuestRewardStatus(SecondOrder) && returned.GetMoney() > money,
+            "The reconnected worker did not award the second order");
+        auto const rewardedMoney = returned.GetMoney();
+        Reward(returned, *worker, SecondOrder);
+        Require(returned.GetMoney() == rewardedMoney, "The reconnected quest paid twice");
+        std::cout << "PASS 35172 restored a paid shipment and rewarded once after immediate reconnect in the historical fixture\n";
+        return;
+    }
     Collect(player, *chest);
     Collect(player, *chest);
     Require(estate->Orders().empty() && player.GetItemCount(TruesteelIngot) == 6,
