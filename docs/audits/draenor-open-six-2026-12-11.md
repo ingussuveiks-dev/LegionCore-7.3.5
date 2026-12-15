@@ -227,6 +227,18 @@ Abās galīgajās zondēs nebija jaunu servera brīdinājumu, kļūdu, avāriju 
 
 Sagatavotās Release būves SHA-256 ir `5746014ECF1BDFB536FF6FDAA746828F48A127E82FB4D598B3A6BB9816A91BAD`. Gala saites karte parāda jauno `OnPlayerEnter` un skripta reģistrāciju no `zone_talador.obj`. Kopīgais Shattrath kandidāts vēl gaida darba servera izvietošanu. Atkarīgais SQL joprojām glabājas ārpus darba atjauninātāja mapēm.
 
+### Orgrim aina uz flagkuģa un darba servera palaišana
+
+Tālaika Alliance ieraksta kadros 4.56 redzama pārcelšanās burbulī, 5.01 spēlētājs pieiet flagkuģa priekšgalam, 5.06 Blackhand saka savu otro repliku un 5.09 Durotans reaģē uz Orgrim nāvi. 5.15 jau redzams spēlētāja uzbrukums, un 6.06 uz klāja deg aizsegs. Pārbaudīti izvēlēti kadri ar izslēgtu skaņu. Teksta gājiens apstiprina, ka nāvējošais trieciens notiek uz flagkuģa pēc pārcelšanās un pirms spēlētāja cīņas. [Alliance ieraksts no pārcelšanās](https://www.youtube.com/watch?v=kM7jsK2K6NM&t=296s) · [Scenārija gājiena apraksts](https://warcraft.wiki.gg/wiki/The_Battle_for_Shattrath#Final_Stage:_Blackhand)
+
+26972 burvestības 177698 254571. efekts ir tuvākā radījuma atgrūšana, tāpēc tas pats efekts vēl nenogalina aktieri. Darba datos pārbaudīti Blackhand teksti 85883 un 85879, Durotana atbilde 80392 un to balss identifikatori. Instance pēc īstas ierašanās apstiprinājuma atskaņo pirmo repliku un izsauc 177698 ar šīs instances Orgrim. Tikai īsts trāpījums, kas sāk atgrūšanas kustību, un kustības beigas ļauj Blackhand pabeigt ainu un sākt *Marked for Death*. Piestātnes sadursmē Orgrim paliek dzīvs. Neveiksmīgs trāpījums tiek atkārtots līdz trim mēģinājumiem un atstāj konkrētu diagnostiku.
+
+Abas solo un abas divu spēlētāju grupas zondes pārbaudīja atteikumu pārāk agrīnam 177698, tā paša Blackhand aktieri abās sadursmēs, īstu Orgrim atgrūšanu un nāvi pēc flagkuģa pārejas, filmu 188, izejas portālu un katra tēla vienu atlīdzību. Horde B’randt nogalināja pavadonis, Alliance spēlētājs. Kvesta, kaujas un kustības pakotnes tika apstrādātas serverī, un spēlētāja pārvietošanai izmantoti kontrolpunkti. Nepārtraukta braukšana ar Iron Star, kuģu pārcelšanās burbuļa noformējums, papildu kaujas uzvedība, visas instances atiestatīšana un pilna klienta izspēle vēl jāpārbauda.
+
+Darba serveris ielādēja migrāciju `2026_12_15_01_battle_for_shattrath_scenario.sql` ar atjauninātāja SHA-1 `1FD96C184FB140DE9892D808146A630C47FBB590`. Kanoniskās būves SHA-256 ir `0D05D6E13FEC44CDA6E06B699FD8CB9905994919B5716E985599AB339D459A1B`. Gala saišu karte sasaista ieejas un Killing Blow apstrādi ar jauno `zone_talador.obj`. Astoņas `tools/tests/Verify-ShattrathWorld.sql` pārbaudes izgāja darba datubāzē. Abi darba serveri sasniedza gatavību un tika korekti apturēti ar kodu 0. Zondēs un palaišanā nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` rindu. Privātais MariaDB beidza darbu ar kodu 0, un testa tēlu, atlīdzību un grupu ierakstu atlikums ir 0.
+
+69 pārbaudīti diagnostikas faili saglabāti `build-extractors/bin/Release/fixed/2026-12-15-shattrath-flagship-release/`. Saraksta SHA-256 ir `B73967FF998C0B7D82141B16693F8322D6348B3A22C7EE456DA54404182F1D85`. Iztīrīti astoņi aizstāti zondes un starpbūves faili, kopā 754 988 862 baiti. Dzēšanas saraksta SHA-256 ir `259331FDEEBBB184BB05D86BBCE774A279DD24DF1728220277E77C4160902CAF`. Paturēta iepriekšējās darba būves un skarto datu rindu atjaunošanas kopija.
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
