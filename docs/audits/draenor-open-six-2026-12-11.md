@@ -239,6 +239,18 @@ Darba serveris ielādēja migrāciju `2026_12_15_01_battle_for_shattrath_scenari
 
 69 pārbaudīti diagnostikas faili saglabāti `build-extractors/bin/Release/fixed/2026-12-15-shattrath-flagship-release/`. Saraksta SHA-256 ir `B73967FF998C0B7D82141B16693F8322D6348B3A22C7EE456DA54404182F1D85`. Iztīrīti astoņi aizstāti zondes un starpbūves faili, kopā 754 988 862 baiti. Dzēšanas saraksta SHA-256 ir `259331FDEEBBB184BB05D86BBCE774A279DD24DF1728220277E77C4160902CAF`. Paturēta iepriekšējās darba būves un skarto datu rindu atjaunošanas kopija.
 
+### Nepārtraukta Iron Star vadība līdz ostai
+
+Tālaika Alliance ierakstā 0.55 Iron Star brauc pa pilsētas ielu, 1.05 piebrauc pie arkas un 1.09 redzama piekļuve ostas laukumam. Izmantoti atsevišķi kadri ar izslēgtu skaņu. Tie apstiprina brauciena un ostas secību. Precīzu braukšanas trajektoriju noteica ar 26972 kartes navigācijas un reljefa datiem. [Alliance brauciena ieraksts no 0.55](https://www.youtube.com/watch?v=kM7jsK2K6NM&t=55s)
+
+Privātā 1207 instance izsauca sākotnējo vadāmo 86712 ar 173524. Testā to pārvietoja tikai parastais kustības pakotņu apstrādātājs no izsaukuma vietas līdz ostai. Viena garā navigācijas vaicājuma vietā kartes ceļš pārbaudīts septiņos posmos. Pagrieziens pie kāpnēm ir ap `3037.92, 3108.47`. Iepriekš par tiešā maršruta šķērsli atzīmēto vietu pie `3243.23, 3112.21` apbrauca caur `3251, 3088`. Katrā posmā izmantots kartes grīdas un sadursmes vaicājums pirms pakotnes. Vienā braucienā bija 487 pakotnes, aptuveni 631 jards kopējā navigācijas ceļa un izkāpšana pie `3379.77, 3108.47, 19.67`. 42032 ieskaitījās pēc īsta pārvietošanas apstiprinājuma. No izkāpšanas vietas spēlētājs ar parastām kustības paketēm sasniedza Khadgar un izvēlējās ostas sarunu.
+
+Abās frakcijās solo un grupas gājiens turpinājās līdz katra tēla sākotnējai atlīdzībai. Kopējā gājiena vēlākajos posmos zonde izmantoja kontrolpunktus. Klienta kamera, vadības sajūta, kustība reāllaikā, sadursme ar pilna izmēra Iron Star modeli, pārcelšanās burbuļi un pilna klienta izspēle vēl jāpārbauda. Darba būvei šajā pārbaudē izmaiņas nebija vajadzīgas. Tās SHA-256 ir `0D05D6E13FEC44CDA6E06B699FD8CB9905994919B5716E985599AB339D459A1B`.
+
+Sākotnējā zonde pēc noraidīta braukšanas punkta slēdza testa tēlu ar vēl piesaistītu Iron Star un izraisīja divus vadības atbrīvošanas diagnostikas ierakstus. Testa tīrīšana tagad izsauc parasto atbrīvošanas ceļu. Galīgajos solo un grupas gājienos nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` rindu. Privātā datubāze apstājās ar kodu 0, un testa atlīdzību, tēlu un grupu ierakstu atlikums ir 0.
+
+95 pārbaudīti faili un pilnais zondes avots ir arhīvā `build-extractors/bin/Release/fixed/2026-12-15-shattrath-continuous-iron-star/`. Saraksta SHA-256 ir `045B5B08E8FCA3FE7D2D4A6E665A765FCD455BE298EFAF7B169EDDFC145E0E5E`. Dzēsti četri atjaunojami zondes būves faili, kopā 194 197 604 baiti. Dzēšanas saraksta SHA-256 ir `6BD7C1863E0BB8C090E053EE84BE12D60B0A235911AE55B121C8E6FB086D0521`.
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
