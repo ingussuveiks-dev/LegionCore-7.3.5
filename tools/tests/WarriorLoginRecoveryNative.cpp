@@ -4,6 +4,7 @@
 #include "AltheaIntroNative.cpp"
 #include "LFGMgr.h"
 #include "AreaTriggerData.h"
+#include "BrokenShoreArrival.h"
 #include "MapManager.h"
 #include "WarriorScenarioRoute.h"
 #include "AcquisitionScenarioRoute.h"

@@ -291,7 +291,7 @@ if($HunterRecovery){
  if($HunterRecoveryBaseline){$exit='/* pinned handler has no owned-claim exit */'}else{$exit=Block $scenarioSource 'bool Player::ExitCompletedTalonclawLogin()';$a=$exit.IndexOf('{')+1;$exit=$exit.Substring($a,$exit.LastIndexOf('}')-$a)}
  [IO.File]::WriteAllText("$out/TalonclawLoginExitNative.inc",$exit)
  $handler=if($HunterRecoveryBaseline){(& git -C $repo show '0af584162:src/server/game/Handlers/CharacterHandler.cpp') -join "`n"}else{Get-Content "$repo/src/server/game/Handlers/CharacterHandler.cpp" -Raw}
- $condition=[regex]::Match($handler,'(?m)^\s*if \((!validLoginMap .*?)\)\s*$').Groups[1].Value
+ $condition=[regex]::Match($handler,'(?m)^\s*if \((!validLoginMap [^{]+?)\)\s*$').Groups[1].Value
  if(!$condition){throw 'Actual invalid-login exit chain missing'}
  [IO.File]::WriteAllText("$out/HunterLoginCaller.inc",'return '+$condition+';')
  $inputs+=@("$repo/tools/tests/SurvivalLoginRecoveryNative.cpp","$repo/src/server/game/Handlers/CharacterHandler.cpp","$out/SurvivalBindingNative.inc","$out/TalonclawLoginExitNative.inc","$out/HunterLoginCaller.inc")

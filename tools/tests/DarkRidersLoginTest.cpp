@@ -32,8 +32,11 @@ struct Player{
  void SetScenarioId(uint32 id){selector=id;}bool ExitCompletedDarkRidersLogin();
  bool ExitCompletedBrokenShoreLogin(){return false;} // This fixture is scoped to map1533.
  bool ExitCompletedSheilunLogin(){return false;} // The separate map1541 recovery is not a Dark Riders grant.
+ bool ExitCompletedTalonclawLogin(){return false;}
+ bool ExitCompletedShattrathLogin(){return false;}
  Map*GetMap(){return &map;}bool CheckInstanceLoginValid(){return access;}float GetOrientation(){return 2;}uint32 GetGUIDLow(){return 1;}
 };
+bool ExitCompletedEbonchillLogin(Player&){return false;}
 #include "ObjectiveLookup.inc"
 #include "CompletedExit.inc"
 void login(Player* player){

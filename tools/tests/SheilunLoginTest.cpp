@@ -43,8 +43,10 @@ struct Player {
  bool TeleportTo(uint32 target,float a,float b,float c,float d){++teleports;destination=target;x=a;y=b;z=c;o=d;return teleportSuccess;}
  void SetScenarioId(uint32 id){selector=id;}bool ExitCompletedSheilunLogin();bool HasPendingSheilunReturn()const;
  bool ExitCompletedBrokenShoreLogin(){return false;}bool ExitCompletedDarkRidersLogin(){return false;}bool ExitCompletedTalonclawLogin(){return false;}
+ bool ExitCompletedShattrathLogin(){return false;}
  Map*GetMap(){return &map;}bool CheckInstanceLoginValid(){return access;}float GetOrientation(){return 2;}uint32 GetGUIDLow(){return 1;}ObjectGuid GetGUID()const{return guid;}
 };
+bool ExitCompletedEbonchillLogin(Player&){return false;}
 #include "Inventory.inc"
 #include "Objective.inc"
 #include "Recovery.inc"

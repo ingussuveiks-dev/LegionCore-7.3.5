@@ -12,6 +12,7 @@
 #include "WarriorScenarioRoute.h"
 #include "AcquisitionScenarioRoute.h"
 #include "QuestData.h"
+#include "ShattrathReturnRoute.h"
 
 namespace
 {
@@ -425,6 +426,34 @@ bool Player::ExitCompletedTalonclawLogin()
     m_scenarioLoginId = m_scenarioLoginInstance = 0;
     SetScenarioId(0);
     TC_LOG_INFO("entities.player", "Talonclaw: login returns claimed artifact owner %u through native Dalaran exit", GetGUIDLow());
+    return true;
+}
+
+bool Player::ExitCompletedShattrathLogin()
+{
+    // A completed quest can outlive its instance. Return it to the same
+    // outdoor route as the quay portal when there is no saved live outro.
+    if (!HasPendingShattrathReturn() || m_scenarioLoginInstance ||
+        (m_scenarioLoginId && m_scenarioLoginId != 331) ||
+        (m_scenarioResume.scenario && (m_scenarioResume.scenario != 331 || m_scenarioResume.map != GetMapId())))
+        return false;
+
+    if (auto* progress = sScenarioMgr->GetScenario(GetInstanceId());
+        progress && (progress->GetMap() != GetMap() || progress->GetScenarioId() != 331))
+        return false;
+
+    auto const& exit = ShattrathReturnRoute::Destination(GetTeam());
+    if (HasPendingTeleport())
+        return IsBeingTeleportedFar() && GetTeleportDest().GetMapId() == ShattrathReturnRoute::Talador &&
+            GetTeleportDest().GetExactDist(&exit) < 0.1f;
+    if (!MapManager::IsValidMapCoord(ShattrathReturnRoute::Talador, exit.GetPositionX(), exit.GetPositionY(),
+        exit.GetPositionZ(), exit.GetOrientation()) || !TeleportTo(ShattrathReturnRoute::Talador, &exit))
+        return false;
+
+    m_scenarioResume = {};
+    m_scenarioLoginId = m_scenarioLoginInstance = 0;
+    SetScenarioId(0);
+    TC_LOG_INFO("entities.player", "Shattrath: login returns player %u with a completed battle to Talador", GetGUIDLow());
     return true;
 }
 

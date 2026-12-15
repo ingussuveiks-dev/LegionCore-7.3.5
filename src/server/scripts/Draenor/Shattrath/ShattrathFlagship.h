@@ -4,6 +4,7 @@
 #include "GameObject.h"
 #include "QuestObjectScope.h"
 #include "ShattrathIronStarSteering.h"
+#include "ShattrathReturnRoute.h"
 #include "ShattrathShipFlight.h"
 
 namespace ShattrathFlagship
@@ -24,11 +25,8 @@ namespace ShattrathFlagship
     constexpr uint32 Eruption = 169045;
     constexpr uint32 MovieSpell = 176320;
     constexpr uint32 PortalEntry = 231620;
-    constexpr uint32 Talador = 1116;
     inline Position const Landing{3696.30f, 3076.92f, 18.0655f, 3.775f};
     inline Position const PortalPosition{3598.40f, 3058.71f, 1.94938f, 5.82349f};
-    inline Position const HordeExit{3252.60f, 1577.10f, 162.30f, 0.f};
-    inline Position const AllianceExit{3590.36f, 1676.60f, 173.27f, 3.14f};
 
     class Finale
     {
@@ -213,8 +211,8 @@ namespace ShattrathFlagship
         {
             if (!CanUseExit(player, portal))
                 return false;
-            Position const& destination = player.GetTeam() == HORDE ? HordeExit : AllianceExit;
-            return player.TeleportTo(Talador, &destination) && player.IsBeingTeleportedFar();
+            Position const& destination = ShattrathReturnRoute::Destination(player.GetTeam());
+            return player.TeleportTo(ShattrathReturnRoute::Talador, &destination) && player.IsBeingTeleportedFar();
         }
 
     private:

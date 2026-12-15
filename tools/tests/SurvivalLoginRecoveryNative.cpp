@@ -32,6 +32,8 @@ struct HunterPlayer : RecoveryPlayer {
 #pragma pop_macro("sMapMgr")
 #endif
  }
+ bool ExitCompletedShattrathLogin(){return false;}
+ static bool ExitCompletedEbonchillLogin(Player&){return false;}
  bool Rejected(bool validLoginMap){auto player=this;
 #include "HunterLoginCaller.inc"
  }
