@@ -20,15 +20,16 @@ assert match
 address=int(match[1],16)
 assert address in refs(factory)
 assert n['symbol'](update) in struct.unpack_from('<100Q',n['binary'],n['offset'](address))
-for prefix in ('?SetClientControl@Player@@','?SetCanFly@Unit@@','?SetDisableGravity@Unit@@','?MovePoint@MotionMaster@@','?EnterVehicle@Unit@@','?CastSpell@Unit@@'):
+for prefix in ('?SetClientControl@Player@@','?SetCanFly@Unit@@','?SetDisableGravity@Unit@@','?MovePoint@MotionMaster@@','?EnterVehicle@Unit@@','?CastSpell@Unit@@','?JoinLfg@LFGMgr@@'):
  needs(update,prefix)
 body=ins(update)
 def sites(prefix):return [i for i,x in enumerate(body) if x.mnemonic=='call' and x.operands[0].type==CS_OP_IMM and n['resolve'](x.operands[0].imm) in targets(prefix)]
 takeoff=sites('?MovePoint@MotionMaster@@')
 assert len(takeoff)==1
 fly=sites('?SetCanFly@Unit@@');gravity=sites('?SetDisableGravity@Unit@@');control=sites('?SetClientControl@Player@@')
-assert len(fly)==len(gravity)==2
-assert any(c<fly[-1]<gravity[-1]<takeoff[0] for c in control),'Missing actual post-control flight rearm before takeoff'
+assert len(fly)==2
+assert any(c<fly[-1]<g<takeoff[0] for c in control for g in gravity),'Missing actual post-control flight rearm before takeoff'
+needs('?HandleScriptEffect@spell_q42740_SpellScript@spell_q42740@@','?AcknowledgeDepartureQueue@BoostExperience@@')
 needs('?UpdateMovementFlags@Creature@@','?SetDisableGravity@Unit@@')
 needs('?UpdateMovementFlags@Creature@@','?GetMovementTemplate@Creature@@')
 needs('?DoInitialize@?$PointMovementGenerator@VCreature@@@@','??0MoveSplineInit@Movement@@')

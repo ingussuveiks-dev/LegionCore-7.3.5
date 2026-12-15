@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 #include "ScriptMgr.h"
 #include "Creature.h"
@@ -27,6 +28,8 @@
 #include "Vehicle.h"
 #include "QuestData.h"
 #include "CharacterService.h"
+#include "BoostDeparture.h"
+#include "LFGMgr.h"
 
 namespace BoostExperience
 {
@@ -1386,6 +1389,42 @@ public:
     }
 };
 
+namespace
+{
+    std::mutex departureRidersMutex;
+    std::unordered_map<ObjectGuid, bool> departureRiders;
+
+    void HoldDepartureRider(Player& player)
+    {
+        bool const restoreGravity = !player.HasUnitMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
+        {
+            std::lock_guard lock(departureRidersMutex);
+            departureRiders.emplace(player.GetGUID(), restoreGravity);
+        }
+        if (restoreGravity)
+            player.SetDisableGravity(true);
+        player.SetClientControl(&player, false);
+    }
+
+    bool ReleaseDepartureRider(Player& player)
+    {
+        bool restoreGravity;
+        {
+            std::lock_guard lock(departureRidersMutex);
+            auto rider = departureRiders.find(player.GetGUID());
+            if (rider == departureRiders.end())
+                return false;
+            restoreGravity = rider->second;
+            departureRiders.erase(rider);
+        }
+        if (restoreGravity)
+            player.SetDisableGravity(false);
+        if (player.GetUnitBeingMoved() == &player)
+            player.SetClientControl(&player, true);
+        return true;
+    }
+}
+
 class npc_boost_exit : public CreatureScript
 {
 public:
@@ -1415,10 +1454,15 @@ public:
     struct DepartureAI : public ScriptedAI
     {
         DepartureAI(Creature* creature) : ScriptedAI(creature) { }
+        enum class Stage { Board, Seat, Flight, Dismount, Queue, Transfer };
+
         ObjectGuid rider;
         uint32 timer = 0;
-        uint8 phase = 0;
-        uint32 boardingWait = 0;
+        uint32 remaining = 0;
+        Stage stage = Stage::Board;
+        Position landing;
+        bool flightArrived = false;
+        bool queueRequested = false;
 
         void RestoreRiderControl(Player* player)
         {
@@ -1435,6 +1479,20 @@ public:
             if (!apply)
                 if (Player* player = passenger->ToPlayer())
                     RestoreRiderControl(player);
+        }
+
+        void MovementInform(uint32 type, uint32 id) override
+        {
+            if (stage == Stage::Flight && type == POINT_MOTION_TYPE && id == 1 &&
+                me->GetExactDist(&landing) < 1.f && me->movespline->GetTimePassed() == me->movespline->Duration())
+                flightArrived = true;
+        }
+
+        void AcknowledgeQueue(Player const& player)
+        {
+            if (stage == Stage::Dismount && player.GetGUID() == rider && me->GetVehicleKit() &&
+                me->GetVehicleKit()->GetPassenger(0) == &player)
+                queueRequested = true;
         }
 
         void SetGUID(ObjectGuid const& guid, int32 /*id*/ = 0) override
@@ -1460,20 +1518,63 @@ public:
             timer = 500;
         }
 
+        void ReleaseRider(Player* player)
+        {
+            if (!ReleaseDepartureRider(*player))
+                RestoreRiderControl(player);
+        }
+
+        void Recover(Player* player, char const* reason)
+        {
+            TC_LOG_WARN("scripts", "Boost tutorial departure for %s stopped during stage %u: %s",
+                player->GetName(), uint32(stage), reason);
+            ReleaseRider(player);
+            if (player->GetVehicleBase() == me)
+                player->ExitVehicle();
+            if (player->IsAlive() && !player->HasPendingTeleport() && !player->GetVehicleBase())
+            {
+                // Both captains have the normal embarkation gossip.
+                if (player->GetTeam() == ALLIANCE)
+                    player->TeleportTo(0, -8336.22f, 1377.07f, 11.3572f, 0.34331f);
+                else
+                    player->TeleportTo(1, 1438.67f, -5017.09f, 12.1109f, 1.29683f);
+            }
+            me->DespawnOrUnsummon(1000);
+        }
+
         void UpdateAI(uint32 diff) override
         {
             if (!timer)
                 return;
+            remaining -= std::min(diff, remaining);
             if (timer > diff)
             {
                 timer -= diff;
                 return;
             }
-            timer = 0;
+            timer = 100;
             Player* player = ObjectAccessor::GetPlayer(*me, rider);
             if (!player)
+            {
+                timer = 0;
+                me->DespawnOrUnsummon(1000);
                 return;
-            if (phase == 0)
+            }
+            if (player->HasPendingTeleport())
+            {
+                timer = 0;
+                ReleaseRider(player);
+                me->DespawnOrUnsummon(1000);
+                return;
+            }
+            if (!player->IsAlive() || (stage != Stage::Board && !remaining))
+            {
+                timer = 0;
+                Recover(player, !player->IsAlive() ? "rider died" : "the current step timed out");
+                return;
+            }
+
+            if (stage == Stage::Board)
             {
                 me->SetCanFly(true);
                 me->SetDisableGravity(true);
@@ -1482,23 +1583,13 @@ public:
                     transport->RemovePassenger(player);
                 player->EnterVehicle(me, 0, true);
                 // Wait for VehicleJoinEvent AND its boarding spline to finish.
-                phase = 1;
-                boardingWait = 0;
-                timer = 100;
+                stage = Stage::Seat;
+                remaining = 10000;
             }
-            else if (phase == 1)
+            else if (stage == Stage::Seat)
             {
                 if (player->GetVehicleBase() != me || !player->movespline->Finalized())
-                {
-                    boardingWait += 100;
-                    if (boardingWait >= 10000)
-                    {
-                        TC_LOG_ERROR("scripts", "Boost tutorial boarding did not complete for %s", player->GetName());
-                        phase = 3;
-                    }
-                    timer = 100;
                     return;
-                }
                 TC_LOG_INFO("scripts", "Boost tutorial departure bird %s boarded by %s; starting flight",
                     me->GetGUID().ToString().c_str(), player->GetName());
                 // This seat is a passenger seat, not a controllable vehicle.
@@ -1518,14 +1609,22 @@ public:
                 // only now, so the native point spline starts with Fly too.
                 me->SetCanFly(true);
                 me->SetDisableGravity(true);
-                me->GetMotionMaster()->MovePoint(1, me->GetPositionX() + 60.0f,
-                    me->GetPositionY() + 40.0f, me->GetPositionZ() + 45.0f, false);
-                phase = 2;
-                timer = 10000;
+                landing.Relocate(me->GetPositionX() + 60.0f, me->GetPositionY() + 40.0f, me->GetPositionZ() + 45.0f);
+                stage = Stage::Flight;
+                remaining = 30000;
+                me->GetMotionMaster()->MovePoint(1, landing, false);
             }
-            else if (phase == 2)
+            else if (stage == Stage::Flight)
             {
-                RestoreRiderControl(player);
+                if (player->GetVehicleBase() != me)
+                {
+                    timer = 0;
+                    Recover(player, "the rider left before the flight ended");
+                    return;
+                }
+                if (!flightArrived)
+                    return;
+
                 // Once per successful tutorial departure, after all lessons and
                 // talent learning. Re-entry/login must keep later manual layouts.
                 sCharacterService->ArrangeBoostActionBar(player);
@@ -1537,31 +1636,59 @@ public:
                     if (Quest const* quest = sQuestDataStore->GetQuestTemplate(questId))
                         if (player->CanAddQuest(quest, false))
                             player->AddQuest(quest, nullptr);
-                // 219912 targets passenger 0, not the caster. Casting it on the
-                // player silently missed the queue spell and left them stranded.
-                if (player->GetVehicleBase() == me)
-                    me->CastSpell(me, SPELL_LEAVE_TUTORIAL, true);
-                phase = 3;
-                timer = 15000;
+                // The native cast runs all passenger effects while the seat is
+                // occupied. Its queue effect acknowledges this bird's handoff.
+                stage = Stage::Dismount;
+                remaining = 6000;
+                auto result = me->CastSpell(me, SPELL_LEAVE_TUTORIAL, true);
+                TC_LOG_INFO("scripts", "Boost tutorial bird reached its endpoint for %s; departure spell result %u, queue request %u",
+                    player->GetName(), uint32(result), uint32(queueRequested));
             }
-            else
+            else if (stage == Stage::Dismount)
             {
-                // If the Broken Shore queue cannot launch, recover at the faction
-                // capital intro instead of leaving a character on a despawned bird.
-                RestoreRiderControl(player);
-                player->ExitVehicle();
-                bool alliance = player->GetTeam() == ALLIANCE;
-                player->TeleportTo(alliance ? 0 : 1,
-                    alliance ? -8833.38f : 1569.59f,
-                    alliance ? 628.62f : -4397.63f,
-                    alliance ? 94.00f : 16.06f, alliance ? 1.06f : 0.54f);
-                me->DespawnOrUnsummon(1000);
+                if (!queueRequested)
+                    return;
+                if (player->GetVehicleBase() && player->GetVehicleBase() != me)
+                {
+                    timer = 0;
+                    Recover(player, "the rider switched vehicles");
+                    return;
+                }
+                // Keep the rider suspended and locked to the exit spline until
+                // the LFG transfer is issued. PassengerBoarded sees the self mover.
+                HoldDepartureRider(*player);
+                if (player->GetVehicleBase() == me)
+                    player->ExitVehicle();
+                stage = Stage::Queue;
+                remaining = 6000;
+                timer = 1000;
+            }
+            else if (stage == Stage::Queue && !player->GetVehicleBase() && player->movespline->Finalized())
+            {
+                TC_LOG_INFO("scripts", "Boost tutorial dismount completed for %s before Broken Shore queue; spline finalized: 1", player->GetName());
+                stage = Stage::Transfer;
+                remaining = 15000;
+                std::set<uint32> slots{908};
+                sLFGMgr->JoinLfg(player, player->GetSpecializationRoleMaskForGroup(), slots);
             }
         }
     };
 
     CreatureAI* GetAI(Creature* creature) const override { return new DepartureAI(creature); }
 };
+
+bool BoostExperience::IsTutorialShip(Player const& player)
+{
+    return player.GetMapId() == MAP_ALLIANCE || player.GetMapId() == MAP_HORDE;
+}
+
+void BoostExperience::AcknowledgeDepartureQueue(Player& player)
+{
+    auto* bird = player.GetVehicleCreatureBase();
+    if (bird && (bird->GetEntry() == NPC_ALLIANCE_EXIT || bird->GetEntry() == NPC_HORDE_EXIT))
+        if (auto* departure = CAST_AI(npc_boost_exit::DepartureAI, bird->AI()))
+            departure->AcknowledgeQueue(player);
+}
 
 struct npc_boost_training_dummy : public ScriptedAI
 {
@@ -1646,9 +1773,16 @@ public:
     player_boost_tutorial_bars() : PlayerScript("player_boost_tutorial_bars") { }
     void OnMapChanged(Player* player) override
     {
+        if (!BoostExperience::IsTutorialShip(*player))
+            ReleaseDepartureRider(*player);
         // Outside the tutorial SendActionButtons uses the untouched full layout.
         // This also covers teleports, disconnect recovery and the skip route.
         player->SendActionButtons(1);
+    }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        ReleaseDepartureRider(*player);
     }
 };
 

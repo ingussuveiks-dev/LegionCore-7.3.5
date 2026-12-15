@@ -3,6 +3,9 @@ $ErrorActionPreference='Stop';$repo=[IO.Path]::GetFullPath("$PSScriptRoot/../.."
 function Block([string]$s,[string]$marker){$a=$s.IndexOf($marker);if($a -lt 0){throw "Missing $marker"};$b=$s.IndexOf('{',$a)+1;$depth=1;while($depth){if($s[$b] -eq '{'){++$depth};if($s[$b] -eq '}'){--$depth};++$b};$s.Substring($a,$b-$a)}
 & "$PSScriptRoot/Invoke-WithRuntimeDiagnostics.ps1" -EvidenceDirectory $out -RuntimeDirectories $out -Test {
  $boost=Get-Content "$repo/src/server/scripts/Scenario/BoostExperience/boost_experience.cpp" -Raw
+ $departureRiders=[regex]::Match($boost,'namespace\s*\{\s*std::mutex departureRidersMutex')
+ if(!$departureRiders.Success){throw 'Missing departure rider state'}
+ [IO.File]::WriteAllText("$out/DepartureRiders.inc",(Block ($boost.Substring($departureRiders.Index)) 'namespace'))
  [IO.File]::WriteAllText("$out/Departure.inc",(Block $boost 'struct DepartureAI :')+';')
  $creature=Get-Content "$repo/src/server/game/Entities/Creature/Creature.cpp" -Raw
  [IO.File]::WriteAllText("$out/MovementDefaults.inc",(Block $creature 'CreatureMovementData::CreatureMovementData()'))
