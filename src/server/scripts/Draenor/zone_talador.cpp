@@ -1,3 +1,4 @@
+#include "ChatTextBuilder.h"
 #include "ConditionMgr.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
@@ -14,7 +15,10 @@
 #include "ScriptedCreature.h"
 #include "SmartAI.h"
 #include "SpellInfo.h"
+#include "SpellPackets.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
+#include <array>
 #include <bit>
 
 namespace
@@ -34,7 +38,12 @@ constexpr uint32 KaelynaraVictory = 78501;
 constexpr uint32 JoruneDeparture = 158496;
 constexpr uint32 JoruneReturn = 158500;
 constexpr uint32 JoruneReturnMenu = 16367;
-Position const JoruneGardenArrival{2531.7f, 2719.86f, 234.954f, 0.767945f};
+constexpr uint32 MineKaelynara = 78346, MineDoruu = 78538;
+constexpr uint32 MineKaelynaraSpawn = 330541, MineDoruuSpawn = 327611;
+constexpr uint32 SceneKaelynara = 78704, SceneCrystal = 78707;
+constexpr uint32 ArcaneBarrier = 163518, WardVisual = 78775, ChannelVisual = 156062;
+constexpr uint32 WardSceneLifetime = 30000, WardChannelDuration = 6500;
+Position const JoruneCrystalPosition{2438.0f, 2724.4f, 118.607f, 5.35842f};
 
 struct JoruneMage
 {
@@ -42,24 +51,60 @@ struct JoruneMage
     uint32 MineSpawn;
     uint32 GardenSpawn;
     uint32 MineMenu;
+    uint32 SceneMage;
+    uint32 SummonMage;
+    uint32 Preparation;
+    uint32 Challenge;
 };
 
-JoruneMage const Elandra{KaelynaraAlliance, 146980514, 146980558, 16357};
-JoruneMage const Manduil{KaelynaraHorde, 330546, 146980559, 16356};
+JoruneMage const Elandra{KaelynaraAlliance, 146980514, 146980558, 16357, 78706, 158932, 81155, 81156};
+JoruneMage const Manduil{KaelynaraHorde, 330546, 146980559, 16356, 78705, 158930, 81186, 81187};
 
-void ConfirmJoruneArrival(Player& player, uint32 quest,
-    std::shared_ptr<QuestCancellationReceipt const> const& receipt, uint8 checks)
+TempSummon* MakeJoruneActor(Player& player, uint32 quest, uint32 entry, uint32 spell, uint32 propertiesId, Position const& position)
 {
-    if (!player.IsAlive() || player.GetQuestCancellationReceipt(quest) != receipt ||
-        player.GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE || player.GetQuestObjectiveData(quest, KaelynaraAudience))
+    SummonPropertiesEntry const* properties = sSummonPropertiesStore.LookupEntry(propertiesId);
+    if (!properties || !sSpellMgr->GetSpellInfo(spell))
+        return nullptr;
+
+    auto actor = std::make_unique<TempSummon>(properties, &player, false);
+    Map* map = player.GetMap();
+    if (!actor->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, player.GetPhaseMask(), entry, 0,
+        player.GetTeam(), position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(), position.GetOrientation()))
+        return nullptr;
+
+    actor->SetPhaseId(player.GetPhases(), false);
+    actor->SetHomePosition(position);
+    actor->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spell);
+    actor->AddPlayerInPersonnalVisibilityList(player.GetGUID());
+    player.BindQuestObject(quest, actor.get());
+    if (!actor->HasQuestObjectScope())
+        return nullptr;
+
+    actor->SetUInt32Value(UNIT_FIELD_NPC_FLAGS, 0);
+    actor->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+    actor->SetReactState(REACT_PASSIVE);
+    actor->InitStats(WardSceneLifetime);
+    actor->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+    if (!map->AddToMap(static_cast<Creature*>(actor.get())))
+        return nullptr;
+
+    auto* published = actor.release();
+    published->InitSummon();
+    return published;
+}
+
+void SendJoruneLine(Player& player, Creature& actor, uint32 line, ChatMsg type)
+{
+    BroadcastTextEntry const* text = sBroadcastTextStore.LookupEntry(line);
+    if (!text)
         return;
-    if (!player.HasPendingTeleport() && player.GetMapId() == TaladorMap && player.GetExactDist(JoruneGardenArrival) <= 25.0f)
-    {
-        player.KilledMonsterCredit(KaelynaraAudience);
-        return;
-    }
-    if (checks)
-        player.AddDelayedEvent(500, [&player, quest, receipt, checks] { ConfirmJoruneArrival(player, quest, receipt, checks - 1); });
+
+    LocaleConstant const locale = player.GetSession()->GetSessionDbcLocale();
+    Trinity::BroadcastTextBuilder builder(&actor, type, line, &player);
+    std::unique_ptr<WorldPackets::Packet> packet(builder(locale));
+    player.SendDirectMessage(packet->Write());
+    if (uint32 sound = text->SoundEntriesID[actor.getGender() == GENDER_FEMALE && text->SoundEntriesID[1] ? 1 : 0])
+        actor.PlayDirectSound(sound, &player);
 }
 
 struct npc_talador_jorune_mage : SmartAI
@@ -80,14 +125,7 @@ struct npc_talador_jorune_mage : SmartAI
 
         if (menu == mage.MineMenu && me->GetDBTableGUIDLow() == mage.MineSpawn &&
             player->GetQuestStatus(mage.Quest) == QUEST_STATUS_INCOMPLETE)
-        {
-            auto receipt = player->GetQuestCancellationReceipt(mage.Quest);
-            if (!receipt)
-                return;
-            player->PlayerTalkClass->SendCloseGossip();
-            if (player->CastSpell(player, JoruneDeparture, true) == SPELL_CAST_OK)
-                ConfirmJoruneArrival(*player, mage.Quest, receipt, 20);
-        }
+            BeginWardScene(*player, mage);
         else if (menu == JoruneReturnMenu && me->GetDBTableGUIDLow() == mage.GardenSpawn &&
             player->GetQuestStatus(mage.Quest) == QUEST_STATUS_COMPLETE && player->GetQuestObjectiveData(mage.Quest, KaelynaraVictory))
         {
@@ -95,6 +133,169 @@ struct npc_talador_jorune_mage : SmartAI
             player->CastSpell(player, JoruneReturn, true);
         }
     }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        for (auto scene = _scenes.begin(); scene != _scenes.end();)
+        {
+            Player* player = ObjectAccessor::GetPlayer(*me, scene->first);
+            if (player && AdvanceWardScene(*player, scene->second, diff))
+            {
+                ++scene;
+                continue;
+            }
+
+            FinishWardScene(scene->first, scene->second, player);
+            scene = _scenes.erase(scene);
+        }
+    }
+
+private:
+    struct WardScene
+    {
+        JoruneMage const& Route;
+        std::shared_ptr<QuestCancellationReceipt const> Receipt;
+        ObjectGuid OriginalWard;
+        std::array<ObjectGuid, 3> Actors;
+        uint32 Delay = 4000;
+        uint8 Step = 0;
+    };
+
+    void BeginWardScene(Player& player, JoruneMage const& mage)
+    {
+        if (_scenes.count(player.GetGUID()) || !player.canSeeOrDetect(me) || !player.InSamePhase(me))
+            return;
+
+        auto receipt = player.GetQuestCancellationReceipt(mage.Quest);
+        // The mine mage is faction-phased. The ward and Doruu are shared spawns.
+        Creature* original = FindMineActor(MineKaelynara, MineKaelynaraSpawn, 50.0f);
+        Creature* doruu = FindMineActor(MineDoruu, MineDoruuSpawn, 12.0f);
+        if (!receipt || receipt->load() || !original || !doruu || original->ShouldHideFor(player.GetGUID()))
+            return;
+
+        TempSummon* speaker = MakeJoruneActor(player, mage.Quest, mage.SceneMage, mage.SummonMage, 3485, me->GetPosition());
+        TempSummon* ward = MakeJoruneActor(player, mage.Quest, SceneKaelynara, 158937, 719, original->GetPosition());
+        TempSummon* crystal = MakeJoruneActor(player, mage.Quest, SceneCrystal, 158933, 3485, JoruneCrystalPosition);
+        if (!speaker || !ward || !crystal)
+        {
+            for (auto* actor : {speaker, ward, crystal})
+                if (actor)
+                    actor->DespawnOrUnsummon();
+            return;
+        }
+
+        ward->CastSpell(ward, ArcaneBarrier, true);
+        ward->CastSpell(ward, WardVisual, true);
+        _scenes.emplace(player.GetGUID(), WardScene{mage, std::move(receipt), original->GetGUID(),
+            {speaker->GetGUID(), ward->GetGUID(), crystal->GetGUID()}});
+        me->AddToHideList(player.GetGUID());
+        original->AddToHideList(player.GetGUID());
+        player.UpdateVisibilityOf(me);
+        player.UpdateVisibilityOf(original);
+        player.PlayerTalkClass->SendCloseGossip();
+        SendJoruneLine(player, *speaker, mage.Preparation, CHAT_MSG_MONSTER_SAY);
+        if (!player.GetQuestObjectiveData(mage.Quest, KaelynaraAudience))
+            player.KilledMonsterCredit(KaelynaraAudience);
+    }
+
+    Creature* FindMineActor(uint32 entry, uint32 spawn, float range) const
+    {
+        Creature* actor = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(TaladorMap, entry, spawn));
+        return actor && actor->IsAlive() && !actor->IsDespawn() && me->GetExactDist(actor) <= range ? actor : nullptr;
+    }
+
+    bool AdvanceWardScene(Player& player, WardScene& scene, uint32 diff) const
+    {
+        if (scene.Receipt->load() || !player.IsAlive() || player.IsSpectator() || !player.CanContact() ||
+            player.HasPendingTeleport() || player.isInCombat() || player.GetQuestStatus(scene.Route.Quest) != QUEST_STATUS_INCOMPLETE ||
+            !player.GetQuestObjectiveData(scene.Route.Quest, KaelynaraAudience) ||
+            !player.InSamePhase(me) || !player.IsWithinDistInMap(me, 25.0f))
+            return false;
+
+        auto* map = me->GetMap();
+        Creature* speaker = map->GetCreature(scene.Actors[0]);
+        Creature* ward = map->GetCreature(scene.Actors[1]);
+        Creature* crystal = map->GetCreature(scene.Actors[2]);
+        for (auto* actor : {speaker, ward, crystal})
+            if (!actor || !actor->IsAlive() || actor->IsDespawn() || actor->IsQuestObjectExpired())
+                return false;
+
+        if (scene.Delay > diff)
+        {
+            scene.Delay -= diff;
+            return true;
+        }
+
+        switch (scene.Step++)
+        {
+            case 0:
+                if (Creature* doruu = FindMineActor(MineDoruu, MineDoruuSpawn, 12.0f))
+                    SendJoruneLine(player, *doruu, 81159, CHAT_MSG_MONSTER_SAY);
+                else
+                    return false;
+                scene.Delay = 3500;
+                return true;
+            case 1:
+                if (!StartWardChannel(player, *speaker, *crystal))
+                    return false;
+                SendJoruneLine(player, *speaker, scene.Route.Challenge, CHAT_MSG_MONSTER_YELL);
+                scene.Delay = 2500;
+                return true;
+            case 2:
+                SendJoruneLine(player, *ward, 81160, CHAT_MSG_MONSTER_YELL);
+                scene.Delay = WardChannelDuration - 2500;
+                return true;
+            case 3:
+                speaker->ClearDynamicValue(UNIT_DYNAMIC_FIELD_CHANNEL_OBJECTS);
+                speaker->SetChannelSpellId(0);
+                speaker->SetChannelSpellXSpellVisualId(0);
+                ward->RemoveAurasDueToSpell(ArcaneBarrier);
+                ward->RemoveAurasDueToSpell(WardVisual);
+                scene.Delay = 1300;
+                return true;
+            default:
+                player.CastSpell(&player, JoruneDeparture, true);
+                return false;
+        }
+    }
+
+    static bool StartWardChannel(Player& player, Creature& mage, Creature& crystal)
+    {
+        SpellInfo const* spell = sSpellMgr->GetSpellInfo(ChannelVisual);
+        uint32 const visual = spell ? spell->GetSpellXSpellVisualId(&mage, &crystal) : 0;
+        if (!visual)
+            return false;
+
+        mage.SetFacingToObject(&crystal);
+        mage.AddChannelObject(crystal.GetGUID());
+        mage.SetChannelSpellId(ChannelVisual);
+        mage.SetChannelSpellXSpellVisualId(visual);
+        WorldPackets::Spells::SpellChannelStart channel;
+        channel.CasterGUID = mage.GetGUID();
+        channel.SpellID = ChannelVisual;
+        channel.SpellXSpellVisualID = visual;
+        channel.ChannelDuration = WardChannelDuration;
+        player.SendDirectMessage(channel.Write());
+        return true;
+    }
+
+    void FinishWardScene(ObjectGuid owner, WardScene const& scene, Player* player) const
+    {
+        Map* map = me->GetMap();
+        for (ObjectGuid actorId : scene.Actors)
+            if (Creature* actor = map->GetCreature(actorId))
+                actor->DespawnOrUnsummon();
+        for (Creature* original : {me, map->GetCreature(scene.OriginalWard)})
+        {
+            if (!original)
+                continue;
+            original->RemoveFromHideList(owner);
+            if (player)
+                player->UpdateVisibilityOf(original);
+        }
+    }
+
+    std::unordered_map<ObjectGuid, WardScene> _scenes;
 };
 
 namespace GordalDroppingIn
