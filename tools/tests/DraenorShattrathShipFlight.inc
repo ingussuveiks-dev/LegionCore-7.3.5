@@ -1,5 +1,50 @@
 #include "ShattrathShipFlightMovement.h"
 
+void CheckOuterShipDepartureGeometry(DungeonPlayer& rider, Creature& guide, G3D::Vector3 const& launch)
+{
+    auto& map = *rider.GetMap();
+    Position const origin = rider.GetPosition();
+    uint32 visible = 0;
+    uint32 obstructed = 0;
+    Position obstructedDeparture;
+    for (int dx = -12; dx <= 12; ++dx)
+        for (int dy = -12; dy <= 12; ++dy)
+        {
+            float const x = origin.GetPositionX() + 0.5f * dx;
+            float const y = origin.GetPositionY() + 0.5f * dy;
+            float const z = map.GetHeight(x, y, origin.GetPositionZ());
+            if (std::abs(z - origin.GetPositionZ()) > 0.5f)
+                continue;
+
+            map.PlayerRelocation(&rider, x, y, z, origin.GetOrientation());
+            if (!rider.IsWithinDistInMap(&guide, INTERACTION_DISTANCE))
+                continue;
+
+            bool const seesGuide = rider.IsWithinLOSInMap(&guide);
+            if (seesGuide)
+                ++visible;
+
+            if (!map.isInLineOfSight(x, y, z + 0.5f, launch.x, launch.y, launch.z + 0.5f, rider.GetPhases(),
+                VMAP::ModelIgnoreFlags::Nothing, nullptr, &rider))
+            {
+                Require(!seesGuide, "An admitted outer ship departure crosses the pier model");
+                ++obstructed;
+                obstructedDeparture = rider.GetPosition();
+            }
+        }
+
+    Require(visible && obstructed, "The boarding survey did not cover both open and obstructed geometry");
+    map.PlayerRelocation(&rider, obstructedDeparture.GetPositionX(), obstructedDeparture.GetPositionY(),
+        obstructedDeparture.GetPositionZ(), obstructedDeparture.GetOrientation());
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = guide.GetGUID();
+    rider.GetSession()->HandleGossipHelloOpcode(hello);
+    Require(!rider.PlayerTalkClass->GetGossipMenu().GetItem(0) && !rider.HasAura(ShattrathShipFlight::OuterDisplacement),
+        "Blocked geometry still offered the ship flight");
+    map.PlayerRelocation(&rider, origin.GetPositionX(), origin.GetPositionY(), origin.GetPositionZ(), origin.GetOrientation());
+    std::cout << "PASS outer ship geometry checked " << visible << " visible and " << obstructed << " obstructed starts\n";
+}
+
 void WaitForShipFlight(DungeonPlayer& rider, InstanceScript& script, Position const& landing, uint32 aura)
 {
     Position const origin = rider.GetPosition();
