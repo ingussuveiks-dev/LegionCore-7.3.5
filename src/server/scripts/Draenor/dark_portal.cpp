@@ -115,6 +115,25 @@ public:
         {
         }
 
+        void OnQuestReward(Player* player, Quest const* quest) override
+        {
+            constexpr uint32 PrepareForBattle = 35005;
+            constexpr uint32 TanaanIntro = 1265;
+            constexpr uint64 QuarryThrall = 258959;
+            constexpr uint32 DrekThar = 78996;
+            constexpr uint64 QuarryDrekThar = 258955;
+            constexpr uint8 RallyText = 3;
+
+            if (quest->GetQuestId() != PrepareForBattle || me->GetMapId() != TanaanIntro ||
+                me->GetDBTableGUIDLow() != QuarryThrall || player->GetTeam() != HORDE)
+                return;
+
+            ObjectGuid const speakerGuid = ObjectGuid::Create<HighGuid::Creature>(TanaanIntro, DrekThar, QuarryDrekThar);
+            Creature* speaker = me->GetMap()->GetCreature(speakerGuid);
+            if (speaker && speaker->IsAlive() && player->InSamePhase(speaker))
+                sCreatureTextMgr->SendChat(speaker, RallyText, player->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+        }
+
         void UpdateAI(uint32 diff) override
         {
             UpdateVictim();

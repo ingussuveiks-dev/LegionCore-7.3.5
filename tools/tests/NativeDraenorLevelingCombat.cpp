@@ -517,7 +517,8 @@ std::string SqlIds(std::set<uint64> const& ids)
     return result;
 }
 
-void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemStart, bool naturalItemLoot)
+void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemStart, bool naturalItemLoot,
+    std::initializer_list<uint64> additionalCreatureSpawns = {})
 {
     std::set<uint64> quests, questgivers, objectives, clickActors, smartActors, objectSpawns, gossipMenus;
     for (Route const& route : routes)
@@ -552,7 +553,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     if (farmerGehaar)
         quests.insert({CrippledCaravan, 35450});
     std::string const questIds = SqlIds(quests);
-    std::string const giverGuids = SqlIds(questgivers);
+    auto spawnGuids = questgivers;
+    spawnGuids.insert(additionalCreatureSpawns);
     std::string const objectiveIds = objectives.empty() ? "0" : SqlIds(objectives);
     std::string const clickIds = SqlIds(clickActors);
     bool const ketya = objectives.count(Ketya);
@@ -649,7 +651,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
                     WorldDatabase.DirectExecute(statement.c_str());
         }
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
-        "WHERE c.map=") + std::to_string(mapId) + " AND (c.guid IN(" + giverGuids + ") OR (" + (phased ? "c.phaseMask=1" : "c.phaseId=''") +
+        "WHERE c.map=") + std::to_string(mapId) + " AND (c.guid IN(" + SqlIds(spawnGuids) + ") OR (" + (phased ? "c.phaseMask=1" : "c.phaseId=''") +
         " AND (c.id IN (SELECT w.Entry FROM legion_world.creature_template_wdb w WHERE w.Entry IN(" + objectiveIds + ") "
         "OR w.KillCredit1 IN(" + objectiveIds + ") OR w.KillCredit2 IN(" + objectiveIds + ")) "
         "OR c.id IN (SELECT t.Entry FROM legion_world.creature_template t JOIN legion_world.creature_loot_template l ON l.Entry=t.lootid "

@@ -1,6 +1,13 @@
 #define DRAENOR_LEVELING_COMBAT_SUPPORT_ONLY
 #include "NativeDraenorLevelingCombat.cpp"
 
+struct QuarryTextReceiptTag
+{
+    using Type = CreatureTextRepeatMap CreatureTextMgr::*;
+    friend Type Access(QuarryTextReceiptTag);
+};
+template struct FixtureAccess<QuarryTextReceiptTag, &CreatureTextMgr::mTextRepeatMap>;
+
 namespace
 {
 constexpr uint32 PrepareWeapons = 112337;
@@ -9,6 +16,8 @@ constexpr uint32 AllianceArmingPrisoners = 167887, HordeArmingPrisoners = 163246
 constexpr uint32 AllianceArmingScene = 831, HordeArmingScene = 729;
 constexpr uint32 BattleOfTheForge = 34439;
 constexpr uint32 ForgePhase = 162685, BlackhandReveal = 162540, BlackhandRevealScene = 719;
+constexpr uint32 DrekThar = 78996, DrekTharSpawn = 258955;
+constexpr uint8 RallyText = 3;
 
 std::vector<Route> const PrepareBattleRoutes =
 {
@@ -26,6 +35,7 @@ void LoadPrepareBattleScenes()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (719,729,753,831)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (719,729,753,831)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=162685 AND spell_effect=162540");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID=78996");
     Require(sSpellMgr->GetSpellInfo(ForgePhase) && sSpellMgr->GetSpellInfo(BlackhandReveal), "The native Forge phase and reveal spells must exist before loading the link");
     for (char const* candidate : {"LEGION_TANAAN_PREPARE_SQL", "LEGION_TANAAN_ARMING_ALLIANCE_SQL"})
     {
@@ -45,6 +55,10 @@ void LoadPrepareBattleScenes()
     sSpellMgr->LoadSpellScene();
     sSpellMgr->LoadSpellLinked();
     sSpellMgr->LoadSpellAreas();
+    sCreatureTextMgr->LoadCreatureTexts();
+    auto const* text = sCreatureTextMgr->GetTextGroup(DrekThar, RallyText);
+    Require(text && !text->empty() && text->front().BroadcastTextID == 83381 &&
+        text->front().type == CHAT_MSG_MONSTER_YELL, "The original Drek'Thar rally yell is missing");
 }
 
 void AcknowledgeScene(DungeonPlayer& player, uint32 sceneId)
@@ -75,6 +89,9 @@ void CheckPrepareBattle(Route const& route, bool baseline)
         player.SetRewardedQuest(prerequisite);
 
     Creature& giver = FindEnemy(map, route.Giver);
+    Creature& drekThar = FindEnemy(map, DrekTharSpawn);
+    auto& textReceipts = sCreatureTextMgr->*Access(QuarryTextReceiptTag{});
+    textReceipts.erase(drekThar.GetGUIDLow());
     UpdateQuestPhase(player, map, giver);
     AcceptAt(player, map, giver, route.Quest);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "Prepare for Battle ignored its prerequisite");
@@ -117,7 +134,12 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     Require(reward.ItemChoiceID && !player.GetItemCount(reward.ItemChoiceID), "The original reward choice is missing or already present");
     auto moneyBefore = player.GetMoney();
     auto weaponsBefore = player.GetItemCount(PrepareWeapons);
+    Require(!textReceipts.contains(drekThar.GetGUIDLow()), "Drek'Thar rallied before the native reward");
+    Require(player.InSamePhase(&drekThar), "The original speaker was not visible at the quarry reward");
     player.GetSession()->HandleQuestGiverChooseReward(reward);
+    auto const rally = textReceipts.find(drekThar.GetGUIDLow());
+    bool const rallied = rally != textReceipts.end() && rally->second.contains(RallyText);
+    textReceipts.erase(drekThar.GetGUIDLow());
     Require(player.GetQuestRewardStatus(route.Quest) && player.GetMoney() > moneyBefore &&
         player.GetItemCount(PrepareWeapons) == weaponsBefore - objective.Amount, "Native reward did not consume 30 weapons or grant money");
     Require(player.GetQuestStatus(BattleOfTheForge) == QUEST_STATUS_NONE, "The next quest was accepted automatically");
@@ -127,6 +149,12 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     if (rewardCount)
         player.DestroyItemCount(reward.ItemChoiceID, rewardCount, true);
     Require(player.GetMoney() == moneyAfter && rewardCount == 1, "The native reward failed to award exactly one choice and one money reward");
+    Require(!textReceipts.contains(drekThar.GetGUIDLow()), "Repeating the reward packet replayed Drek'Thar's yell");
+    bool const expectMissingRally = std::getenv("LEGION_TANAAN_EXPECT_MISSING_RALLY") != nullptr;
+    Require(rallied == (!alliance && !expectMissingRally), "Unexpected Drek'Thar yell at the native reward");
+    if (!alliance)
+        std::cout << (expectMissingRally ? "EXPECTED COUNTERFACTUAL" : "PASS")
+            << " Horde 35005 Drek'Thar's native yell " << (rallied ? "dispatched once" : "was missing") << '\n';
     Require(!player.HasAura(CaveToRidge), "The arrival aura remained active after reward");
     if (alliance && std::getenv("LEGION_TANAAN_EXPECT_SHARED_ARMING"))
     {
@@ -186,8 +214,11 @@ int main(int argc, char** argv)
         std::unordered_map<uint32, std::vector<uint32>> const maps{{TanaanIntro, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        LoadCombatFixture(PrepareBattleRoutes, true, false, false);
+        LoadCombatFixture(PrepareBattleRoutes, true, false, false, {DrekTharSpawn});
         LoadPrepareBattleScenes();
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_wod_dark_portal();
+        sScriptMgr->SwapScriptContext(true);
         for (auto const& route : PrepareBattleRoutes)
             if (route.Quest != BattleOfTheForge)
                 CheckPrepareBattle(route, std::getenv("LEGION_TANAAN_PREPARE_BASELINE") != nullptr);
