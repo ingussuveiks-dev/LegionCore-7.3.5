@@ -170,3 +170,19 @@ void WaitForFlagshipFlightAcrossVictory(DungeonPlayer& rider, InstanceScript& sc
         ShattrathShipFlight::HoldsMovement(rider) && !rider.isWatchingMovie(),
         "The flight across victory did not wait for the real deck acknowledgement");
 }
+
+bool CheckPierCatchupGuide(DungeonPlayer& rider, Creature* guide, Creature const& deckGuide)
+{
+    Require(rider.GetExactDist(&deckGuide) > INTERACTION_DISTANCE && !rider.HasPendingTeleport(),
+        "The waiting group member was not left on the pier");
+    if (std::getenv("NAZGRIM_GRAVE_BASELINE"))
+    {
+        Require(!guide, "The old build unexpectedly retained the first flight after B'randt died");
+        std::cout << "EXPECTED COUNTERFACTUAL the waiting party member lost the pier guide for race "
+            << unsigned(rider.getRace()) << '\n';
+        return false;
+    }
+    Require(guide && guide->GetGUID() != deckGuide.GetGUID() && rider.GetExactDist(guide) < 3.f,
+        "The pier guide did not remain available for the waiting party member");
+    return true;
+}

@@ -113,7 +113,7 @@ public:
         if (step == ShattrathBattleship::WeaponStep)
             UpdateBattleship(diff);
         if (step >= ShattrathFlagship::Step)
-            UpdateFlagship(diff);
+            UpdateFlagship(*scenario, diff);
         if (!scenario->IsCompleted(false) && (step > HarborStep || (step == HarborStep && HarborReached(*scenario))))
             BringWaitingPlayersToGroup(step);
     }
@@ -152,6 +152,8 @@ public:
             !player.IsWithinLOSInMap(&guide))
             return 0;
 
+        if (_battleship && _battleship->CanBeginTransfer(player, guide, _pierGuide))
+            return BattleshipMenu;
         if (scenario->IsCompleted(false))
             return _finale && _finale->CanBeginTransfer(player, guide) ? FlagshipMenu : 0;
         if (!Admitted(player))
@@ -164,8 +166,6 @@ public:
             return 0;
         if (step == HarborStep && HarborReached(*scenario))
             return HarborMenu;
-        if (_battleship && _battleship->CanBeginTransfer(player, guide))
-            return BattleshipMenu;
         if (_finale && _finale->CanBeginTransfer(player, guide))
             return FlagshipMenu;
         return 0;
@@ -186,7 +186,7 @@ public:
                 scenario->UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, 42109, 1, 0, &guide, &player);
                 break;
             case BattleshipMenu:
-                _battleship->BeginTransfer(player, guide);
+                _battleship->BeginTransfer(player, guide, _pierGuide);
                 break;
             case FlagshipMenu:
                 _finale->BeginTransfer(player, guide);
@@ -545,9 +545,19 @@ private:
                     _boundGuards.set(i);
     }
 
-    void UpdateFlagship(uint32 diff)
+    void UpdateFlagship(Scenario& scenario, uint32 diff)
     {
         using namespace ShattrathFlagship;
+        if (_battleship && !instance->GetCreature(_pierGuide))
+            for (auto const& ref : instance->GetPlayers())
+                if (auto* player = ref.getSource(); player && player->GetExactDist(&ShattrathConfrontation::Pier) < 20.f &&
+                    _battleship->CanCatchUp(*player, scenario))
+                {
+                    // Keep the first authored flight available after the main guide moves to the outer deck.
+                    Publish(_pierGuide, ShattrathBattleship::KhadgarEntry, ShattrathConfrontation::Pier);
+                    break;
+                }
+
         auto* blackhand = instance->GetCreature(_blackhand);
         if (!blackhand)
             return;
@@ -564,7 +574,7 @@ private:
             _finale = std::make_unique<Finale>(*instance, _blackhand, _khadgar);
         }
         _finale->Update(diff);
-        if (!GetBattle()->IsCompleted(false))
+        if (!scenario.IsCompleted(false))
         {
             PublishCovers();
             if (!UpdateFlagshipIntro(*blackhand, diff))
@@ -686,7 +696,7 @@ private:
     }
 
     ObjectGuid _thaelin, _gazlowe, _starSource, _starRider, _riddenStar, _landingRider;
-    ObjectGuid _khadgar, _blackhand, _orgrim, _yrel, _maraad, _durotan, _cannon, _fighter, _portal;
+    ObjectGuid _khadgar, _pierGuide, _blackhand, _orgrim, _yrel, _maraad, _durotan, _cannon, _fighter, _portal;
     HarborArrival _arrival;
     std::unique_ptr<ShattrathConfrontation::Exchange> _exchange;
     std::unique_ptr<ShattrathBattleship::Encounter> _battleship;

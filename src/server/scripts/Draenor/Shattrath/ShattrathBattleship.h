@@ -54,14 +54,26 @@ namespace ShattrathBattleship
             return true;
         }
 
-        bool CanBeginTransfer(Player& rider, Creature const& guide) const
+        bool CanBeginTransfer(Player& rider, Creature const& guide, ObjectGuid const& pierGuide) const
         {
-            auto* scenario = GetWeaponStep();
+            auto* scenario = GetScenario();
+            if (!scenario)
+                return false;
+
+            bool const weapons = scenario->GetCurrentStep() == WeaponStep;
             auto const* confrontation = sAchievementMgr->GetCriteriaTree(ConfrontationTree);
-            return scenario && confrontation && scenario->GetAchievementMgr().IsCompletedCriteriaTree(confrontation) &&
-                guide.GetMap() == &_map && guide.GetEntry() == KhadgarEntry && guide.GetGUID() == _guide &&
+            return confrontation && scenario->GetAchievementMgr().IsCompletedCriteriaTree(confrontation) &&
+                guide.GetMap() == &_map && guide.GetEntry() == KhadgarEntry && guide.GetGUID() == (weapons ? _guide : pierGuide) &&
                 guide.IsAlive() && rider.InSamePhase(&guide) && rider.IsWithinDistInMap(&guide, INTERACTION_DISTANCE) &&
-                IsEligible(rider) && _transfers.CanBegin(rider);
+                (weapons ? IsEligible(rider) : CanCatchUp(rider, *scenario)) && _transfers.CanBegin(rider);
+        }
+
+        bool CanCatchUp(Player& rider, Scenario const& scenario) const
+        {
+            if (!_defeated || scenario.GetCurrentStep() <= WeaponStep || !IsPresent(rider))
+                return false;
+
+            return scenario.IsCompleted(false) ? rider.HasPendingShattrathReturn() : ShattrathIronStarSteering::HasBattleQuest(rider);
         }
 
         bool IsBoarded(Player& player) const
@@ -75,20 +87,28 @@ namespace ShattrathBattleship
             return boarded != _boarded.end() && StillAccepted(player, boarded->second) ? &boarded->second : nullptr;
         }
 
-        bool BeginTransfer(Player& rider, Creature const& guide)
+        bool BeginTransfer(Player& rider, Creature const& guide, ObjectGuid const& pierGuide)
         {
-            return CanBeginTransfer(rider, guide) && _transfers.Begin(rider, QuestFor(rider));
+            return CanBeginTransfer(rider, guide, pierGuide) && _transfers.Begin(rider, QuestFor(rider));
         }
 
         bool FinishTransfer(Player& rider, uint32 diff = 0)
         {
             auto receipt = _transfers.Update(rider, diff);
-            auto* scenario = GetWeaponStep();
-            if (!scenario || !receipt || !IsEligible(rider) || !StillAccepted(rider, receipt))
+            if (!receipt || !StillAccepted(rider, receipt))
+                return false;
+
+            auto* scenario = GetScenario();
+            if (!scenario)
+                return false;
+
+            bool const weapons = scenario->GetCurrentStep() == WeaponStep;
+            if (!(weapons ? IsEligible(rider) : CanCatchUp(rider, *scenario)))
                 return false;
 
             _boarded.insert_or_assign(rider.GetGUID(), std::move(receipt));
-            scenario->UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, ReachBattleshipEvent, 1, 0, &rider, &rider);
+            if (weapons)
+                scenario->UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, ReachBattleshipEvent, 1, 0, &rider, &rider);
             return true;
         }
 
@@ -308,19 +328,29 @@ namespace ShattrathBattleship
             return receipt && !receipt->load(std::memory_order_acquire) && receipt == player.GetQuestCancellationReceipt(QuestFor(player));
         }
 
-        bool IsEligible(Player& player) const
+        bool IsPresent(Player& player) const
         {
             return player.IsInWorld() && player.GetMap() == &_map && player.IsAlive() && player.CanContact() &&
-                !player.IsSpectator() && ShattrathIronStarSteering::HasBattleQuest(player);
+                !player.IsSpectator();
         }
 
-        Scenario* GetWeaponStep() const
+        bool IsEligible(Player& player) const
+        {
+            return IsPresent(player) && ShattrathIronStarSteering::HasBattleQuest(player);
+        }
+
+        Scenario* GetScenario() const
         {
             if (_map.GetId() != ShattrathIronStarSteering::MapId)
                 return nullptr;
             auto* scenario = sScenarioMgr->GetScenario(_map.GetInstanceId());
-            return scenario && scenario->GetScenarioId() == ShattrathIronStarSteering::ScenarioId &&
-                scenario->GetCurrentStep() == WeaponStep ? scenario : nullptr;
+            return scenario && scenario->GetMap() == &_map && scenario->GetScenarioId() == ShattrathIronStarSteering::ScenarioId ? scenario : nullptr;
+        }
+
+        Scenario* GetWeaponStep() const
+        {
+            auto* scenario = GetScenario();
+            return scenario && scenario->GetCurrentStep() == WeaponStep ? scenario : nullptr;
         }
 
         Map& _map;

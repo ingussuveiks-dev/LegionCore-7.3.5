@@ -1,4 +1,4 @@
-"""Verify the completed scenario's flagship menu and arrival in the linked PE."""
+"""Verify both late Shattrath ship transfers in the linked PE."""
 
 from pathlib import Path
 import runpy
@@ -22,3 +22,14 @@ assert {completed, symbol("?Update@Transfers@ShattrathShipFlight@@")} <= calls(
 )
 
 print("PASS linked Shattrath menu requires earned victory after completion and retains the native flight update")
+
+pier_admission = "?CanBeginTransfer@Encounter@ShattrathBattleship@@"
+can_catch_up = "?CanCatchUp@Encounter@ShattrathBattleship@@"
+assert symbol(pier_admission) in calls("?MenuFor@Instance@BattleForShattrath@@")
+assert symbol(can_catch_up) in calls(pier_admission)
+assert {completed, earned_return} <= calls(can_catch_up)
+assert {symbol(can_catch_up), symbol("?Publish@Instance@BattleForShattrath@@")} <= calls(
+    "?UpdateFlagship@Instance@BattleForShattrath@@"
+)
+
+print("PASS linked outer ship menu and pier guide use the late-rider admission check")
