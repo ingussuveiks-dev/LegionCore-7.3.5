@@ -148,7 +148,17 @@ void LoadForgeData()
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35168,37569,35172,37587)");
     if (std::getenv("LEGION_FORGE_BETA_OBJECTIVE_FIXTURE"))
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon AS SELECT * FROM legion_world.quest_template_addon WHERE ID IN(35168,37569,35172)");
+        WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=35168 WHERE ID=35172 AND PrevQuestID=0");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template AS SELECT * FROM legion_world.quest_template WHERE ID IN(35168,37569,35172)");
+        WorldDatabase.DirectExecute("UPDATE quest_template AS quest "
+            "JOIN quest_template_locale AS loc ON loc.ID=quest.ID AND loc.locale='enUS' "
+            "SET quest.LogTitle=COALESCE(NULLIF(quest.LogTitle,''),loc.LogTitle), "
+            "quest.LogDescription=COALESCE(NULLIF(quest.LogDescription,''),loc.LogDescription), "
+            "quest.QuestDescription=COALESCE(NULLIF(quest.QuestDescription,''),loc.QuestDescription) WHERE quest.ID=35172");
         WorldDatabase.DirectExecute("INSERT INTO creature_queststarter (id, quest) VALUES (77359, 35172)");
+    }
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(35168,37569,35172,37587)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE achievement_criteria_data AS SELECT * FROM legion_world.achievement_criteria_data WHERE 0");
     // The shipment ranks have no separate reward. Keep a real title reward so
@@ -361,6 +371,18 @@ void CheckShipmentAchievementRanks(LootPlayer& player, ForgeGarrison& estate, Ga
     map->RemoveFromMap(mineChest, true);
 }
 
+void CheckSecondOrderUnavailable(LootPlayer& player, Creature const& giver)
+{
+    QuestStatus const previous = player.GetQuestStatus(SecondOrder);
+    Move(player, giver.GetPosition());
+    player.PrepareQuestMenu(giver.GetGUID());
+    Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(SecondOrder),
+        "Auria offered the second order outside its eligible quest state");
+    Accept(player, giver, SecondOrder);
+    Require(player.GetQuestStatus(SecondOrder) == previous && !player.IsActiveQuest(SecondOrder),
+        "Auria accepted the second order outside its eligible quest state");
+}
+
 void CheckForge(ForgeRoute const& route)
 {
     bool const missingCredit = std::getenv("LEGION_FORGE_CRITERIA_COUNTERFACTUAL") != nullptr;
@@ -415,8 +437,18 @@ void CheckForge(ForgeRoute const& route)
     Require(player.PlayerTalkClass->GetQuestMenu().HasItem(route.Quest), "The first work order is missing from the actual quest menu");
     Require(!hasClientCompletionBit(firstOrderBit) && !hasClientCompletionBit(secondOrderBit),
         "An unplayed Forge quest was already flagged in the client completion field");
+    if (fixtureSecondOrder)
+    {
+        auto const* quest = sQuestDataStore->GetQuestTemplate(SecondOrder);
+        Require(quest && quest->prevQuests.size() == 1 && quest->prevQuests.front() == int32(route.Quest) &&
+            quest->LogTitle == "Your Second Blacksmithing Work Order" && !quest->LogDescription.empty() && !quest->QuestDescription.empty(),
+            "The historical fixture did not load the first order prerequisite and existing English quest text");
+        CheckSecondOrderUnavailable(player, *giver);
+    }
     Accept(player, *giver, route.Quest);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The first blacksmithing work order could not be accepted");
+    if (fixtureSecondOrder)
+        CheckSecondOrderUnavailable(player, *giver);
     player.AddItem(109119, 20);
     player.AddItem(109118, 20);
     Order(player, *worker);
@@ -500,6 +532,8 @@ void CheckForge(ForgeRoute const& route)
         "The tutorial shipment did not count exactly once for the player's own container");
     Require(!hasClientCompletionBit(firstOrderBit) && !hasClientCompletionBit(secondOrderBit),
         "Collecting the tutorial order set a completion bit before quest turn-in");
+    if (fixtureSecondOrder)
+        CheckSecondOrderUnavailable(player, *giver);
     player.DestroyItemCount(FillerSword, 1, true);
     Move(player, worker->GetPosition());
     player.PrepareQuestMenu(worker->GetGUID());
@@ -530,6 +564,7 @@ void CheckForge(ForgeRoute const& route)
         Accept(player, *giver, SecondOrder);
         Require(player.GetQuestStatus(SecondOrder) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(SecondOrder, SecondOrderTree),
             "The second order reused collection credit earned before acceptance");
+        std::cout << "PASS Auria required the first order reward before offering the second order with English text\n";
     }
     Order(player, *worker);
     Require(estate->Orders().size() == 1 && estate->Orders().front().ShipmentRecID == route.Normal &&
@@ -639,6 +674,7 @@ void CheckForge(ForgeRoute const& route)
         auto const rewardedMoney = player.GetMoney();
         Reward(player, *worker, SecondOrder);
         Require(player.GetMoney() == rewardedMoney, "The fixture's second quest paid twice");
+        CheckSecondOrderUnavailable(player, *giver);
         std::cout << "PASS active 35172 reached native reward with the historical beta starter in the fixture only\n";
     }
     player.DestroyItemCount(FillerSword, player.GetItemCount(FillerSword), true);
