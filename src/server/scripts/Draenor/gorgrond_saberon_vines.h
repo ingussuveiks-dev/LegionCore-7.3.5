@@ -6,6 +6,7 @@ namespace GorgrondSaberon
 constexpr uint32 MapId = 1116;
 constexpr uint32 HordeQuest = 33663;
 constexpr uint32 AllianceQuest = 36439;
+constexpr uint32 Altauur = 85431;
 constexpr uint32 Vine = 235381;
 constexpr uint32 Shredder = 85275;
 constexpr uint32 RideCheck = 170688;
@@ -75,6 +76,27 @@ void PublishBarrier(Player& player)
     barrier.release();
 }
 
+void EnsureAltauur(Player& player)
+{
+    if (player.GetTeam() != ALLIANCE || !player.GetPosition().IsInDist(&Camp, 16.0f))
+        return;
+
+    bool const ready = player.GetQuestStatus(AllianceQuest) == QUEST_STATUS_COMPLETE &&
+        player.GetQuestObjectiveData(AllianceQuest, Breach);
+    if (!ready && !player.GetQuestRewardStatus(AllianceQuest))
+        return;
+
+    std::list<Creature*> receivers;
+    player.GetCreatureListWithEntryInGrid(receivers, Altauur, 20.0f);
+    for (auto* receiver : receivers)
+        if (auto* summon = receiver->ToTempSummon(); summon && summon->GetSummonerGUID() == player.GetGUID() &&
+            summon->IsAlive() && !summon->IsDespawn() && player.canSeeOrDetect(summon))
+            return;
+
+    if (auto* receiver = player.SummonCreature(Altauur, Camp, TEMPSUMMON_TIMED_DESPAWN, 120000, 0, player.GetGUID()); receiver && ready)
+        player.BindQuestObject(AllianceQuest, receiver);
+}
+
 class player_gorgrond_saberon_vines : public PlayerScript
 {
 public:
@@ -82,8 +104,14 @@ public:
 
     void OnUpdate(Player* player, uint32) override
     {
-        if (!Eligible(*player) || !player->GetPosition().IsInDist(&Barrier, 36.0f))
+        if (player->GetMapId() != MapId || !player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() ||
+            !player->GetPosition().IsInDist(&Barrier, 36.0f))
             return;
+        if (!Eligible(*player))
+        {
+            EnsureAltauur(*player);
+            return;
+        }
         if (auto* barrier = FindBarrier(*player))
         {
             if (barrier->GetCustomData() == Cut && !player->GetVehicle() &&

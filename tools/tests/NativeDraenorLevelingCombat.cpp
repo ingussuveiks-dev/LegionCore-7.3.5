@@ -11,7 +11,9 @@
 #include "GroupMgr.h"
 #include "LootPackets.h"
 #include "MiscPackets.h"
+#include "MoveSplineInit.h"
 #include "NPCPackets.h"
+#include "PathGenerator.h"
 #include "QuestPackets.h"
 #include "ScenePackets.h"
 #include "ScriptsData.h"
@@ -478,13 +480,14 @@ std::vector<Route> const CopterRoute =
 
 std::vector<Route> const BeatfaceRoutes =
 {
-    {33662, RACE_ORC, 94, 1000024, 1000018, {33685, 33689}, {82368}, 0, 0, {}, 117663},
-    {36438, RACE_HUMAN, 94, 146980574, 146980574, {36437, 36436}, {82368}, 0, 0, {}, 117663},
+    {33662, RACE_ORC, 94, 1000024, 1000018, {33685, 33689}, {82368}},
+    {36438, RACE_HUMAN, 94, 146980574, 146980574, {36437, 36436}, {82368}},
 };
 
 std::vector<Route> const SaberonVinesRoute =
 {
     {33663, RACE_ORC, 94, 1000024, 1000018, {33685, 33689}, {82369}},
+    {36439, RACE_HUMAN, 94, 146980574, 0, {36437, 36436}, {82369}},
 };
 
 std::vector<Route> const FinalStepRoute =
@@ -569,7 +572,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         objectSpawns.insert(EastCage);
     bool const gunpowder = objectSpawns.count(PowderKeg);
     bool const finalStep = quests.count(FinalStep);
-    bool const saberonVines = quests.count(33663);
+    bool const saberonVines = quests.count(33663) || quests.count(36439);
     bool const charmingDeception = quests.count(CharmingDeceptionQuest);
     bool const terokkFall = quests.count(TerokkFall);
     if (terokkFall)
@@ -1852,7 +1855,8 @@ void CheckBeatface(Route const& route)
 
 void CheckSaberonVines(Route const& route)
 {
-    constexpr uint32 Vine = 235381, Shredder = 85275, Breach = 82369;
+    constexpr uint32 Vine = 235381, Shredder = 85275, Breach = 82369, Altauur = 85431;
+    bool const alliance = route.Race == RACE_HUMAN;
     Position const approach{6940.5f, 795.0f, 148.8f, 3.4f};
     Position const camp{6921.21f, 789.775f, 155.946f, 1.87658f};
     Map map(Draenor, route.Quest, 0, DIFFICULTY_NONE);
@@ -1923,9 +1927,19 @@ void CheckSaberonVines(Route const& route)
         report.Guid = barrier.GetGUID();
         actor.GetSession()->HandleGameobjectReportUse(report);
     };
+    auto findAltauur = [&](DungeonPlayer& owner) -> Creature*
+    {
+        std::list<Creature*> receivers;
+        owner.GetCreatureListWithEntryInGrid(receivers, Altauur, 20.0f);
+        for (auto* receiver : receivers)
+            if (owner.canSeeOrDetect(receiver) && receiver->IsAlive() && !receiver->IsDespawn())
+                return receiver;
+        return nullptr;
+    };
 
     enter(player, camp);
     Require(!player.GetQuestObjectiveData(route.Quest, Breach), "Entering without cutting granted credit");
+    Require(!alliance || !findAltauur(player), "Altauur appeared before camp entry with a real breach");
     enter(player, approach);
     enter(visitor, approach);
     auto* barrier = findVines(player);
@@ -1959,19 +1973,63 @@ void CheckSaberonVines(Route const& route)
     Require(visitorBarrier->GetGoState() == GO_STATE_READY && !visitor.GetQuestObjectiveData(route.Quest, Breach),
         "Opening the owner's vines affected a second player's barrier");
 
-    enter(player, camp);
+    PathGenerator wayIntoCamp(&player);
+    Require(wayIntoCamp.CalculatePath(camp) && (wayIntoCamp.GetPathType() & PATHFIND_NORMAL) &&
+        !(wayIntoCamp.GetPathType() & (PATHFIND_SHORTCUT | PATHFIND_NOT_USING_PATH)),
+        "The original vine entrance did not lead into Steamscar Rise by a ground route");
+    auto const end = wayIntoCamp.GetActualEndPosition();
+    Require(camp.GetExactDist(end.x, end.y, end.z) < 3.0f && wayIntoCamp.GetTotalLength() > 10.0f,
+        "The ground route did not reach the camp beyond the barrier");
+    Movement::MoveSplineInit walk(player);
+    walk.MovebyPath(wayIntoCamp.GetPath());
+    walk.SetVelocity(player.GetSpeed(MOVE_WALK));
+    auto const duration = walk.Launch();
+    Require(duration > 0, "The ground approach spline did not launch");
+    for (uint32 elapsed = 0; elapsed < uint32(duration) + 100; elapsed += 50)
+    {
+        tick(50);
+        sScriptMgr->OnUpdate(&player, 50);
+    }
+    Require(player.GetExactDist(&camp) < 3.0f, "The movement spline did not carry the player into the camp");
     Require(player.GetQuestObjectiveData(route.Quest, Breach) == 1 &&
         player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "Entering after the cut did not give one credit");
-    auto& receiver = FindEnemy(map, route.Receiver);
-    UpdateQuestPhase(player, map, receiver);
+    Creature* firstReceiver = alliance ? findAltauur(player) : nullptr;
+    ObjectGuid const firstReceiverGuid = firstReceiver ? firstReceiver->GetGUID() : ObjectGuid::Empty;
+    enter(player, guide.GetPosition());
+    Require(player.GetAreaId() != 7304 && player.GetQuestObjectiveData(route.Quest, Breach) == 1,
+        "Leaving Steamscar Rise lost earned quest credit");
+    if (firstReceiver)
+    {
+        firstReceiver->Update(120100);
+        map.RemoveAllObjectsInRemoveList();
+        Require(!map.GetCreature(firstReceiverGuid), "The first personal turn-in actor did not expire while the player was away");
+    }
+    enter(player, camp);
+    Creature* receiver = alliance ? findAltauur(player) : &FindEnemy(map, route.Receiver);
+    if (alliance && std::getenv("LEGION_DRAENOR_SABERON_RECEIVER_BASELINE"))
+    {
+        Require(!receiver, "The prior server unexpectedly published an Altauur receiver for the vine path");
+        std::cout << "EXPECTED COUNTERFACTUAL quest 36439 retained the camp credit but had no receiver\n";
+        return;
+    }
+    Require(receiver && player.IsWithinDistInMap(receiver, INTERACTION_DISTANCE),
+        "The faction turn-in actor was absent after coming back to the camp");
+    if (alliance)
+    {
+        Require(receiver->ToTempSummon() && receiver->ToTempSummon()->GetSummonerGUID() == player.GetGUID() &&
+            firstReceiverGuid && receiver->GetGUID() != firstReceiverGuid && !visitor.canSeeOrDetect(receiver),
+            "The original player did not regain a new private Altauur after leaving");
+        sScriptMgr->OnUpdate(&player, 50);
+        Require(findAltauur(player) == receiver, "Rechecking Camp replaced the current personal receiver");
+    }
     WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
     reward.QuestID = route.Quest;
-    reward.QuestGiverGUID = receiver.GetGUID();
+    reward.QuestGiverGUID = receiver->GetGUID();
     player.GetSession()->HandleQuestGiverChooseReward(reward);
     auto const money = player.GetMoney();
     player.GetSession()->HandleQuestGiverChooseReward(reward);
-    Require(player.GetQuestRewardStatus(route.Quest) && player.GetMoney() == money, "Rakthoth did not reward the quest exactly once");
-    std::cout << "PASS Shredder vs. Saberon original click, real seat, private cut, camp credit and Rakthoth reward\n";
+    Require(player.GetQuestRewardStatus(route.Quest) && player.GetMoney() == money, "The faction receiver did not reward the quest exactly once");
+    std::cout << "PASS quest " << route.Quest << " real Shredder seat, private cut, native ground route, return to camp and one faction reward\n";
 }
 
 void CheckMorkurkCombat(Creature& boss, DungeonPlayer& protectedPlayer, DungeonPlayer& exposedPlayer,
