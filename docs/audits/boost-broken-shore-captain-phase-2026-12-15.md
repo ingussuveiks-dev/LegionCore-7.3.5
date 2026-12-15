@@ -7,3 +7,5 @@ Captain Russo 113118, izvietojums 350370, ostā izmanto fāzes 7554 un 7553 no D
 Migrācija pievieno otru grupu tai pašai fāzes definīcijai. Tā darbojas Horde tēlam ar nepabeigtu 40518 pašā Bladefist Bay apgabalā 374. Parastā sagatavošanās grupa paliek spēkā. Saruna 20306 un scenārija pāreja saglabā savu esošo darbību. Kvesta mērķi un atlīdzība paliek dzimtās scenārija gaitas pārziņā.
 
 Pārbaudīti izvietojuma un kartes punkta darba dati, fāzes nosacījumi, apgabala maiņas pārrēķins un servera žurnāla 43926 ieraksts. Saskaņā ar aktīvās izspēles kārtību atsevišķa automātiska zonde un pārbaudes serveris netika palaisti. Klientā vēl jāpārbauda kapteiņa redzamība un iekāpšanas izvēlne pēc datu ielādes.
+
+Pēc worldserver apstāšanās migrācija uzlikta darba datubāzē. Lasīšanas pārbaude apstiprināja visas trīs sākotnējās un visas trīs jaunās fāzes nosacījumu rindas. Pirms lietotāja palaišanas `Crashes` bija tukša, `DBErrors.log` saglabāja 15 517 baitus, un `Server.log` bija 101 565 696 baiti.
