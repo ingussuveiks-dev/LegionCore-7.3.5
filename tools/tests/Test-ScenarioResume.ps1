@@ -9,6 +9,10 @@ $source=if($LoginBaseline){(& git -C $repo show '5ec346c8e:src/server/game/Entit
 if(!$source){throw 'Actual/pinned scenario source missing'}
 $a=$source.IndexOf('namespace');$b=$source.IndexOf('bool Player::ExitCompletedBrokenShoreLogin()', $a)
 [IO.File]::WriteAllText("$output/Resume.inc",$source.Substring($a,$b-$a))
+$arrival=Get-Content "$repo/src/server/game/Scenarios/BrokenShoreArrival.h" -Raw
+$a=$arrival.IndexOf('namespace BrokenShoreArrival')
+$b=$arrival.LastIndexOf('#endif')
+[IO.File]::WriteAllText("$output/BrokenShoreArrival.inc",$arrival.Substring($a,$b-$a))
 $player=if($LoginBaseline){(& git -C $repo show '5ec346c8e:src/server/game/Entities/Player/Player.cpp') -join "`n"}else{Get-Content "$repo/src/server/game/Entities/Player/Player.cpp" -Raw}
 $a=$player.IndexOf('    // Restore before the stale-transport fallback');$b=$player.IndexOf('    if(m_atLoginFlags & AT_LOGIN_UNLOCK)',$a)
 if($a -lt 0 -or $b -le $a){throw 'Actual early Warrior/transport block missing'}

@@ -9,14 +9,18 @@ using uint32=uint32_t;using uint16=uint16_t;using uint64=uint64_t;
 #endif
 constexpr int SCENARIO_TYPE_CHALLENGE_MODE=1;
 constexpr int QUEST_STATUS_INCOMPLETE=3,QUEST_STATUS_COMPLETE=1,ALLIANCE=0,CLASS_WARRIOR=1,CLASS_HUNTER=3,CLASS_PRIEST=5,CLASS_SHAMAN=7,CLASS_WARLOCK=9,CLASS_MONK=10;
+constexpr uint32 HORDE=1, MAP_ALL_LIQUIDS=15, LIQUID_MAP_NO_WATER=0;
 constexpr unsigned AT_LOGIN_UNLOCK=1;constexpr int PLAYER_LOGIN_QUERY_LOADQUESTSTATUS=0;
 struct SpellTargetPosition {uint32 target_mapId;float target_X,target_Y,target_Z,target_Orientation;};
 struct SpellManager {std::map<uint32,SpellTargetPosition> targets;SpellTargetPosition const* GetSpellTargetPosition(uint32 id){auto i=targets.find(id);return i==targets.end()?nullptr:&i->second;}} spellManager;
 auto sSpellMgr=&spellManager;
 struct Position {
     float x=10,y=20,z=30,o=1;
+    Position()=default;
+    Position(float a,float b,float c,float d=0):x(a),y(b),z(c),o(d){}
     float GetPositionX()const{return x;}float GetPositionY()const{return y;}
     float GetPositionZ()const{return z;}float GetOrientation()const{return o;}
+    float GetExactDist(Position const& other)const{return std::hypot(x-other.x,y-other.y,z-other.z);}
     void Relocate(float a,float b,float c,float d){x=a;y=b;z=c;o=d;}
 };
 struct MapEntry {
@@ -38,6 +42,8 @@ struct Map {
     uint32 instance=42;uint32 GetInstanceId()const{return instance;}
     uint32 GetId()const{return entry.ID;}bool IsScenario()const{return entry.IsScenario();}
     MapEntry const* GetEntry()const{return &entry;}
+    float GetHeight(float,float,float z)const{return z;}
+    uint32 getLiquidStatus(float,float,float,uint32)const{return LIQUID_MAP_NO_WATER;}
 };
 struct Scenario {
     Map* map;uint32 id=777,step=0;bool completed=false;
@@ -55,6 +61,7 @@ struct LfgManager {
     lfg::LFGDungeonData data;
     bool missing=false,shared=false,fallbackAlways=false;
     lfg::LFGDungeonData const* GetLFGDungeon(uint16 scenario,uint16 map){return missing||shared||scenario!=data.dbc->ScenarioID||map!=data.map?nullptr:&data;}
+    lfg::LFGDungeonData const* GetLFGDungeon(uint32 dungeon,uint32){return missing||dungeon!=data.id?nullptr:&data;}
     lfg::LFGDungeonData const* GetLFGDungeon(uint32 map,Difficulty,uint32){return missing||(!shared&&!fallbackAlways)||map!=data.map?nullptr:&data;}
 } lfgManager;
 auto sLFGMgr=&lfgManager;
@@ -64,7 +71,9 @@ auto sObjectMgr=&objects;
 namespace GameTime {uint64 GetStartTime(){return 1000;}}
 struct MapManager {
     static bool IsValidMapCoord(uint32,float x,float y,float z,float o){return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(z)&&std::isfinite(o)&&std::abs(x)<17000&&std::abs(y)<17000&&std::abs(z)<17000;}
-};
+    Map* CreateBaseMap(uint32){return nullptr;}
+} mapManager;
+auto sMapMgr=&mapManager;
 struct Player {
     ScenarioResume m_scenarioResume;
     uint32 m_scenarioLoginId=0,m_scenarioLoginInstance=0,selector=0,instance=42,cls=1,team=1;bool pendingSheilun=false;
@@ -89,10 +98,13 @@ struct Player {
     bool IsQuestRewarded(int){return false;}uint32 GetScenarioId(){return selector;}
     bool IsInWorld(){return inWorld;}bool GetTransport(){return transport;}bool GetVehicle(){return vehicle;}
     Position GetPosition(){return pos;}void SetScenarioId(uint16 id){selector=id;}
+    float GetPositionX()const{return pos.x;}float GetPositionY()const{return pos.y;}float GetPositionZ()const{return pos.z;}
+    float GetExactDist2d(float x,float y)const{return std::hypot(pos.x-x,pos.y-y);}
     void Relocate(float x,float y,float z,float o){pos.Relocate(x,y,z,o);relocated=true;}
     void PrepareScenarioLogin(uint32,uint32);bool CanResumeScenarioLogin(uint32)const;void RecordScenarioEntrance();
 };
 #include "../../src/server/game/Scenarios/BrokenShoreClassRoute.h"
+#include "BrokenShoreArrival.inc"
 #include "../../src/server/game/Scenarios/WarriorScenarioRoute.h"
 #include "../../src/server/game/Scenarios/AcquisitionScenarioRoute.h"
 #include "Resume.inc"
