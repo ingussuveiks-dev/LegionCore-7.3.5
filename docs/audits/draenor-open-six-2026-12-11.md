@@ -287,6 +287,16 @@ Darba EXE SHA-256 ir `767E0184E6B1C8BAAE7F294E0EFFA053B94E09AE10BB97824612B3A7D4
 
 Ar SHA-256 pārbaudīti 78 diagnostikas faili mapē `build-extractors/bin/Release/fixed/2026-12-15-shattrath-final-cover/`. Manifesta SHA-256 ir `7C837E8423D0FEF15223EAFA515B45C7FC385686C5FA3BBA7DBC298815FFB7AE`. Dzēsti pieci atjaunojami faili, kopā 243 947 996 baiti. Paturēta pirmslabojuma darba būve, pārbaudītais gala saites objekts un zondes avots. Tīrīšanas manifesta SHA-256 ir `51FA79404A61ED115C23ECF5D8E6177764BB05F961945CFE0D1FD4A5D6E15450`.
 
+## B’randt bumbas trāpījums un netrāpījums
+
+26972 `SpellCategories` rinda 43312 bumbas sprādzienam 168118 nosaka maģijas aizsardzības tipu 1. `SpellMisc` rindā 142030 nav trāpījuma pārbaudes ignorēšanas karoga. Izolētajā zondē efektīvais izsaucēja līmenis bija 95 un spēlētāja līmenis bija 96, ar servera aprēķinātu 3% pamata netrāpījuma iespēju. Bumbas četru sekunžu degļa un četru jardu zonas apraksts atbilst 26972 iedarbības datiem un publicētajam sastapšanās aprakstam. [Bumbas apraksts](https://www.wowhead.com/spell=168373/blackrock-bomb) · [Kaujas secība](https://warcraft.wiki.gg/wiki/The_Battle_for_Shattrath)
+
+Vienā atkārtotajā solo gaitā Horde tēlam degļa beigās tiešām nebija bojājuma. Novērotājs reģistrēja sprādziena iznākumu, tāpēc pārbaude varēja turpināties. Ar nemainītu precizitāti no tā paša aktiera 256 atkārtotos 168118 izsaukumos Horde bija 250 trāpījumi un seši reģistrēti `SPELL_MISS_MISS`, Alliance bija 246 trāpījumi un desmit netrāpījumi. Katrā netrāpījumā veselība palika nemainīga. Tas atkārto agrāk novēroto simptomu ar konkrētu mehānismu. Paša agrākā sprādziena trāpījuma rezultāts žurnālā nebija saglabāts.
+
+Servera regresija ar divām testā kontrolētām precizitātes vērtībām pārbaudīja, ka tā pati reģistrētā bumba vienā vietā var netrāpīt vai nodarīt bojājumu. Abas frakcijas pēc pārbaudes izgāja finālu un saņēma atlīdzību solo un divu spēlētāju grupā. Otrs grupas dalībnieks astoņu jardu attālumā bojājumu nesaņēma. Darba izpildfails saglabāja SHA-256 `767E0184E6B1C8BAAE7F294E0EFFA053B94E09AE10BB97824612B3A7D49A807F`. Klienta sprādziena animācija vēl jāpārbauda.
+
+Četri zondes palaidieni un privātā MariaDB beidzās ar kodu 0. Nebija jaunu servera brīdinājumu vai kļūdu, avāriju vai `DBErrors.log` papildinājumu. Testa priekšmetu un atlīdzību atlikums bija 0. Ar pārbaudītām summām saglabāti 63 faili `build-extractors/bin/Release/fixed/2026-12-15-shattrath-bomb-hit-results/`. Manifesta SHA-256 ir `F83474A63239F8EE52E29EDFE6CDDB1C107F421FB558816175882AC0C9E3541C`. Dzēsti divi atjaunojami zondes faili ar kopā 35 520 382 baitiem. Tīrīšanas manifesta SHA-256 ir `87FEAEB2B1BE7688B0F4B8B0244F2C346AE5ACCF7DD9869606617C7052C17CA8`.
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
