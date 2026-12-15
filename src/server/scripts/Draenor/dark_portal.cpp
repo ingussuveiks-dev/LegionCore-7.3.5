@@ -52,6 +52,19 @@ enum __data
 
 const uint32 spells[3] = { SPELL_CHAIN_LIGHT, SPELL_COMMAND_EARTH, SPELL_COMMAND_LIGHT };
 
+namespace
+{
+    constexpr uint32 TanaanIntroMap = 1265;
+
+    void SendQuarryRally(Player& player, uint32 entry, ObjectGuid::LowType spawn)
+    {
+        ObjectGuid const speakerGuid = ObjectGuid::Create<HighGuid::Creature>(TanaanIntroMap, entry, spawn);
+        Creature* speaker = player.GetMap()->GetCreature(speakerGuid);
+        if (speaker && speaker->IsAlive() && player.InSamePhase(speaker))
+            sCreatureTextMgr->SendChat(speaker, 3, player.GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+    }
+}
+
 struct arena_friendly_classAI : public ScriptedAI
 {
     EventMap events;
@@ -117,21 +130,9 @@ public:
 
         void OnQuestReward(Player* player, Quest const* quest) override
         {
-            constexpr uint32 PrepareForBattle = 35005;
-            constexpr uint32 TanaanIntro = 1265;
-            constexpr uint64 QuarryThrall = 258959;
-            constexpr uint32 DrekThar = 78996;
-            constexpr uint64 QuarryDrekThar = 258955;
-            constexpr uint8 RallyText = 3;
-
-            if (quest->GetQuestId() != PrepareForBattle || me->GetMapId() != TanaanIntro ||
-                me->GetDBTableGUIDLow() != QuarryThrall || player->GetTeam() != HORDE)
-                return;
-
-            ObjectGuid const speakerGuid = ObjectGuid::Create<HighGuid::Creature>(TanaanIntro, DrekThar, QuarryDrekThar);
-            Creature* speaker = me->GetMap()->GetCreature(speakerGuid);
-            if (speaker && speaker->IsAlive() && player->InSamePhase(speaker))
-                sCreatureTextMgr->SendChat(speaker, RallyText, player->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+            if (quest->GetQuestId() == 35005 && me->GetMapId() == TanaanIntroMap &&
+                me->GetDBTableGUIDLow() == 258959 && player->GetTeam() == HORDE)
+                SendQuarryRally(*player, 78996, 258955);
         }
 
         void UpdateAI(uint32 diff) override
@@ -164,6 +165,20 @@ public:
             DoMeleeAttackIfReady();
         }
     };
+};
+
+class npc_tanaan_quarry_maraad : public CreatureScript
+{
+public:
+    npc_tanaan_quarry_maraad() : CreatureScript("npc_tanaan_quarry_maraad") { }
+
+    bool OnQuestReward(Player* player, Creature* creature, Quest const* quest, uint32 /*reward*/) override
+    {
+        if (quest->GetQuestId() == 35019 && creature->GetMapId() == TanaanIntroMap &&
+            creature->GetDBTableGUIDLow() == 258958 && player->GetTeam() == ALLIANCE)
+            SendQuarryRally(*player, 79537, 258990);
+        return false;
+    }
 };
 
 class mob_wod_cordona_welsong : public CreatureScript
@@ -2248,6 +2263,7 @@ void AddSC_wod_bleeding_hollow_cages()
 void AddSC_wod_dark_portal()
 {
     new mob_wod_thrall();
+    new npc_tanaan_quarry_maraad();
     new mob_wod_cordona_welsong();
     new mob_wod_archimage_khadgar();
     new mob_wod_olin_oberhind();
