@@ -39,6 +39,8 @@ constexpr uint32 QuarryBlackhand = 83949;
 constexpr uint32 QuarryThrallSpawn = 258959, QuarryPrisonerSpawn = 258952, QuarrySecondPrisonerSpawn = 258956;
 constexpr uint32 LooseWeapon = 231818, MediumWeaponRack = 231816, LargeWeaponRack = 231817;
 constexpr uint32 LooseWeaponSpawn = 105920, MediumWeaponRackSpawn = 105935, LargeWeaponRackSpawn = 105932;
+constexpr uint32 Slaghauler = 81357, Forgeworker = 81367;
+constexpr uint32 SlaghaulerSpawn = 259004, ForgeworkerSpawn = 259007;
 constexpr uint32 KneelingLock = 43, TinkeringLock = 93;
 constexpr uint32 OpenKneeling = 6478, OpenTinkering = 6477;
 std::vector<uint32> const QuarryBlessingOrder{169097, 169096, 169095, 169098};
@@ -59,6 +61,20 @@ void CollectQuarryWeaponObjects(DungeonPlayer& player, Map& map)
     Require(player.GetItemCount(PrepareWeapons) == 11, "The original quarry objects did not provide their different quantities");
     std::cout << "PASS quest " << (player.GetTeam() == ALLIANCE ? 35019 : 35005)
         << " used the original tinkering and kneeling locks to gather eleven weapons\n";
+}
+
+uint32 LootQuarryWorker(DungeonPlayer& player, Map& map, uint32 spawn, uint32 entry, bool withPet)
+{
+    auto& worker = FindEnemy(map, spawn);
+    UpdateQuestPhase(player, map, worker);
+    Require(worker.GetEntry() == entry && player.InSamePhase(&worker), "The original quarry worker is unavailable");
+    Kill(player, map, worker, withPet);
+    uint32 const weapons = LootCreatureItem(player, worker, PrepareWeapons);
+    Require(!LootCreatureItem(player, worker, PrepareWeapons), "Reopening the same corpse duplicated quarry weapons");
+    worker.RemoveCorpse(false);
+    worker.Respawn(false);
+    Require(worker.IsAlive(), "The test worker did not respawn for the next quarry check");
+    return weapons;
 }
 
 struct QuarryBlessingObserver : CreatureAI
@@ -323,6 +339,9 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     Require(player.HasSceneStatus(753, SCENE_COMPLETE) && !player.HasAura(CaveToRidge),
         "Quarry area refresh replayed the acknowledged arrival scene");
     Require(player.InSamePhase(&giver), "The arrival scene acknowledgement did not reveal the original questgiver");
+    Require(!LootQuarryWorker(player, map, SlaghaulerSpawn, Slaghauler, true) &&
+        !LootQuarryWorker(player, map, ForgeworkerSpawn, Forgeworker, false),
+        "A quarry worker gave quest weapons before Prepare for Battle was accepted");
     Creature& thrall = FindEnemy(map, QuarryThrallSpawn);
     Require(player.InSamePhase(&thrall), "Quarry Thrall was not visible after the faction's arrival scene");
     std::vector<QuarryBlessingObserver*> observers;
@@ -375,6 +394,17 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     CollectQuarryWeaponObjects(player, map);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
         "Eleven weapons from the original racks and ground item completed the quest");
+    uint32 slaghaulerWeapons = 0;
+    uint32 forgeworkerWeapons = 0;
+    for (unsigned attempt = 0; attempt < 8 && !slaghaulerWeapons; ++attempt)
+        slaghaulerWeapons = LootQuarryWorker(player, map, SlaghaulerSpawn, Slaghauler, !alliance);
+    for (unsigned attempt = 0; attempt < 8 && !forgeworkerWeapons; ++attempt)
+        forgeworkerWeapons = LootQuarryWorker(player, map, ForgeworkerSpawn, Forgeworker, alliance);
+    Require(slaghaulerWeapons == 1 && forgeworkerWeapons >= 1 && forgeworkerWeapons <= 5 &&
+        player.GetItemCount(PrepareWeapons) == 11 + slaghaulerWeapons + forgeworkerWeapons,
+        "The original quarry workers did not supply their configured weapon quantities");
+    std::cout << "PASS quest " << route.Quest << " looted " << slaghaulerWeapons << " from the Slaghauler and "
+        << forgeworkerWeapons << " from the Forgeworker with active quest, player and pet kills, and no repeated corpse loot\n";
     CollectQuestItems(player, map, objective);
     UpdateQuestPhase(player, map, giver);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && !player.HasAura(armingAura) && !player.HasAura(otherArmingAura),
