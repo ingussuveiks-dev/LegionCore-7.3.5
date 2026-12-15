@@ -61,7 +61,7 @@
 | 36522 Solidarity in Death | Abas frakcijas. Pārbaudīta Dying Wish atlīdzība un Ahm piedāvājums katrā garnizona līmenī. 171244 pievienoja vienu 208 sekotāju. [Ahm pārbaude](talador-ahm-garrison-recruitment-2026-12-14.md) |
 | 36573–36576 Strike While the Iron is Hot | Abi Horde un abi Alliance varianti. Pārbaudīti abi pilnie 7.3.5 izlidošanas maršruti, pieci posmi, atbilstošais artefakta izsaukums, Nisha atpakaļceļš un katra sākotnējā aktiera atlīdzība. [Iron Approach pārbaude](gorgrond-iron-approach-2026-12-14.md) |
 | 36832 Get the Xuk Outta Here! | Horde. Dzīvā Xuk izvēle palaida 863. ainu un deva ieskaiti. Gars 85980 pēc 35247 nodošanas piedāvāja 36832 un izsniedza 212 sekotāju. [Xuk pārbaude](gorgrond-xuk-spirit-follower-2026-12-13.md) |
-| 36833 May I Be of Service? | Alliance. Pēc sagatavota 35702 stāvokļa Erdanii 85278 piedāvāja kvestu un izsniedza 212 sekotāju. [Erdanii pārbaude](gorgrond-rangari-erdanii-follower-2026-12-13.md) |
+| 36833 May I Be of Service? | Alliance. Pēc parastas 35702 atlīdzības tam pašam tēlam Erdanii 85278 piedāvāja kvestu un pievienoja vienu 212 sekotāju. Serveris izveidoja aiziešanas aktieri. Dialogs un kustība vēl jāpārbauda klientā. [Erdanii pārbaude](gorgrond-rangari-erdanii-follower-2026-12-13.md) |
 | 37276 un 37281 Standing United | Horde un Alliance. Pēc katras frakcijas alus darītavas stāsta priekšnoteikuma attiecīgā Velonara vai Hulda izsniedza 453 sekotāju. [Abu frakciju pārbaude](spires-standing-united-followers-2026-12-13.md) |
 | 38428 A Fel Puppy of My Own | Abas frakcijas. Pēc Ceraxas nāves parādījās viens kucēns un izsniedza vienu kaklasiksnu. Pārbaudīta izsaukuma termiņa izbeigšanās un nākamā nāve. [Ceraxas pārbaude](tanaan-abandoned-fel-pup-2026-12-14.md) |
 
