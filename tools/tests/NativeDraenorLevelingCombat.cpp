@@ -3,6 +3,7 @@
 #undef main
 
 #include "ConditionMgr.h"
+#include "AreaTrigger.h"
 #include "AreaTriggerData.h"
 #include "CreatureTextMgr.h"
 #include "GossipData.h"
@@ -708,9 +709,11 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template AS SELECT * FROM legion_world.creature_template");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(164202,162329,162328)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(80335,80389,81505,81507)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_scripts AS SELECT * FROM legion_world.areatrigger_scripts WHERE entry IN(6969,6973)");
+        WorldDatabase.DirectExecute("ALTER TABLE areatrigger_scripts ADD PRIMARY KEY (entry)");
         if (char const* migration = std::getenv("LEGION_DRAENOR_FINAL_STEP_SQL"))
         {
-            for (auto table : {"creature_template", "spell_script_names"})
+            for (auto table : {"creature_template", "spell_script_names", "areatrigger_scripts"})
             {
                 auto result = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
                 Require(result && result->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
@@ -795,6 +798,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     {
         ObjectAccessor::SetGuidSize(HighGuid::AreaTrigger, 2000000);
         sAreaTriggerDataStore->LoadAreaTriggerActionsAndData();
+        sAreaTriggerDataStore->LoadAreaTriggerScripts();
     }
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
     if (gunpowder || finalStep)
@@ -1965,9 +1969,95 @@ void CheckSaberonVines(Route const& route)
     std::cout << "PASS Shredder vs. Saberon original click, real seat, private cut, camp credit and Rakthoth reward\n";
 }
 
+void CheckMorkurkCombat(Creature& boss, DungeonPlayer& protectedPlayer, DungeonPlayer& exposedPlayer,
+    DungeonPlayer& outsider, Creature& protectedEmitter, Creature& exposedEmitter)
+{
+    constexpr uint32 Warning = 162586, Annihilation = 162597, Shield = 162625;
+    Require(!protectedEmitter.GetAreaObject(Shield) && !exposedEmitter.GetAreaObject(Shield),
+        "Morkurk's shields appeared as soon as the scroll was read");
+
+    Map& map = *boss.GetMap();
+    auto const originalEmitter = protectedEmitter.GetPosition();
+    auto const arenaCenter = boss.GetPosition();
+    // Sample genuine damage protection with an explicit overlap, even when the
+    // original dome is completely outside the polygon at this facing.
+    map.CreatureRelocation(&protectedEmitter, arenaCenter.GetPositionX() + 8.0f, arenaCenter.GetPositionY(),
+        arenaCenter.GetPositionZ(), originalEmitter.GetOrientation());
+    map.MoveAllCreaturesInMoveList();
+    Approach(protectedPlayer, map, protectedEmitter);
+    Approach(exposedPlayer, map, boss, -4.0f);
+    Approach(outsider, map, boss, -3.0f);
+    for (auto* subject : {&protectedPlayer, &exposedPlayer, &outsider})
+    {
+        subject->SetMaxHealth(10000000);
+        subject->SetFullHealth();
+    }
+
+    boss.AddThreat(&protectedPlayer, 100.0f);
+    boss.AddThreat(&exposedPlayer, 1.0f);
+    boss.CombatStart(&protectedPlayer);
+    auto advanceToAnnihilation = [&]()
+    {
+        for (uint32 t = 0; t < 45000; t += 100)
+        {
+            boss.Unit::Update(100);
+            boss.AI()->UpdateAI(100);
+            if (auto* cast = boss.GetCurrentSpell(CURRENT_GENERIC_SPELL); cast &&
+                cast->getState() == SPELL_STATE_PREPARING && cast->GetSpellInfo()->Id == Annihilation)
+                return;
+        }
+        Require(false, "Morkurk did not begin his native five-second attack");
+    };
+
+    advanceToAnnihilation();
+    auto* warning = boss.GetAreaObject(Warning);
+    auto* shield = protectedEmitter.GetAreaObject(Shield);
+    auto* otherShield = exposedEmitter.GetAreaObject(Shield);
+    Require(warning, "Morkurk's cast did not publish its warning before impact");
+    Require(shield && otherShield && shield->GetRealEntry() == 2403 && otherShield->GetRealEntry() == 2403,
+        "Morkurk did not create both engaged players' native domes");
+    Require(shield->GetDuration() == 6000 && shield->HasQuestObjectScope(),
+        "The dome did not receive its finite duration and owner's scope");
+    Require(protectedPlayer.canSeeOrDetect(shield) && !exposedPlayer.canSeeOrDetect(shield) &&
+        !outsider.canSeeOrDetect(shield) && exposedPlayer.canSeeOrDetect(otherShield) &&
+        protectedPlayer.canSeeOrDetect(warning), "A dome was visible outside its owning player's scope");
+
+    Require(shield->IsInArea(&protectedPlayer) && !otherShield->IsInArea(&exposedPlayer),
+        "The fixture did not place one combatant inside a dome and the other outside");
+
+    auto const protectedHealth = protectedPlayer.GetHealth();
+    auto const exposedHealth = exposedPlayer.GetHealth();
+    auto const outsiderHealth = outsider.GetHealth();
+    for (uint32 t = 0; t < 6000 && !boss.GetAreaObject(Annihilation); t += 100)
+        boss.Unit::Update(100);
+    auto* impact = boss.GetAreaObject(Annihilation);
+    Require(impact && impact->IsInArea(&protectedPlayer) && impact->IsInArea(&exposedPlayer) && impact->IsInArea(&outsider),
+        "The actual impact did not cover the protected, exposed and unrelated players");
+    Require(protectedPlayer.GetHealth() == protectedHealth && exposedPlayer.IsAlive() &&
+        exposedPlayer.GetHealth() < exposedHealth && outsider.GetHealth() == outsiderHealth &&
+        !protectedEmitter.GetAreaObject(Shield) && !exposedEmitter.GetAreaObject(Shield),
+        "The actual impact did not hit only the exposed combatant or left a completed cast's shield active");
+    std::cout << "PASS Morkurk's real impact hit only the exposed combatant inside the native polygon\n";
+
+    advanceToAnnihilation();
+    Require(boss.GetAreaObject(Warning) && protectedEmitter.GetAreaObject(Shield) && exposedEmitter.GetAreaObject(Shield),
+        "Morkurk could not create fresh domes for the next cast");
+    auto const beforeInterrupt = exposedPlayer.GetHealth();
+    boss.InterruptNonMeleeSpells(false, Annihilation);
+    boss.AI()->UpdateAI(100);
+    for (uint32 t = 0; t < 500; t += 50)
+        boss.Unit::Update(50);
+    Require(!boss.GetAreaObject(Warning) && !protectedEmitter.GetAreaObject(Shield) && !exposedEmitter.GetAreaObject(Shield) &&
+        exposedPlayer.GetHealth() == beforeInterrupt, "The interrupted cast did damage or left an active area");
+    map.CreatureRelocation(&protectedEmitter, originalEmitter.GetPositionX(), originalEmitter.GetPositionY(),
+        originalEmitter.GetPositionZ(), originalEmitter.GetOrientation());
+    map.MoveAllCreaturesInMoveList();
+    std::cout << "PASS interrupting Morkurk removed the warning and both private domes\n";
+}
+
 void CheckFinalStep(Route const& route)
 {
-    constexpr uint32 NexusLoot = 112196, Morkurk = 80335, Scroll = 112542;
+    constexpr uint32 NexusLoot = 112196, Morkurk = 80335, Scroll = 112542, ScrollSpell = 164202;
     Map map(Draenor, FinalStep, 0, DIFFICULTY_NONE);
     DungeonPlayer player(map, route.Race, 2790090);
     std::unique_ptr<DungeonPlayer> member;
@@ -2052,7 +2142,7 @@ void CheckFinalStep(Route const& route)
         use.itemGUID = scroll->GetGUID();
         use.bagIndex = scroll->GetBagSlot();
         use.slot = scroll->GetSlot();
-        use.Cast.SpellID = 164202;
+        use.Cast.SpellID = ScrollSpell;
         subject.GetSession()->HandleUseItemOpcode(use);
         for (uint32 t = 0; t < 3500; t += 50)
             subject.Unit::Update(50);
@@ -2130,6 +2220,9 @@ void CheckFinalStep(Route const& route)
             "The native quest interaction accepted the other player's invisible Krelas");
         UpdateQuestPhase(player, map, boss);
         std::cout << "PASS The Final Step quest interaction refused the other player's Krelas\n";
+
+        if (std::getenv("LEGION_DRAENOR_FINAL_STEP_COMBAT"))
+            CheckMorkurkCombat(boss, player, *member, *outsider, *owns(81434, ScrollSpell), *findOwned(*member, 81434, ScrollSpell));
     }
 
     for (auto entry : roster)

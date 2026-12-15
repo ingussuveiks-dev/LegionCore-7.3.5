@@ -1,3 +1,5 @@
+#include "AreaTrigger.h"
+#include "AreaTriggerAI.h"
 #include "ChatTextBuilder.h"
 #include "ConditionMgr.h"
 #include "GameObject.h"
@@ -14,10 +16,13 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SmartAI.h"
+#include "Spell.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "SpellPackets.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
+#include "ThreatManager.h"
 #include <array>
 #include <bit>
 

@@ -16,6 +16,13 @@ constexpr uint32 ShieldCaster = 81434;
 constexpr uint32 Shield = 162625;
 constexpr uint32 ArrivalSpeaker = 81507;
 constexpr uint32 ShieldSpeaker = 81505;
+constexpr uint32 AstralWarning = 162586;
+constexpr uint32 AstralAnnihilation = 162597;
+constexpr uint32 AstralDamage = 162599;
+constexpr uint32 ArcaneEruption = 168636;
+constexpr uint32 DestructiveForce = 168770;
+constexpr uint32 AstralImpactTrigger = 2400;
+constexpr uint32 ShieldTrigger = 2403;
 
 struct Reinforcement
 {
@@ -174,10 +181,6 @@ class spell_talador_final_scroll : public SpellScript
         SummonKrelas(*player);
         if (auto* speaker = FindOwned(*player, ArrivalSpeaker, ScrollSpell))
             speaker->MonsterYell(84321, LANG_UNIVERSAL, player->GetGUID());
-        if (auto* shield = FindOwned(*player, ShieldCaster, ScrollSpell))
-            if (shield->CastSpell(shield, Shield, true) == SPELL_CAST_OK)
-                if (auto* speaker = FindOwned(*player, ShieldSpeaker, ScrollSpell))
-                    speaker->MonsterYell(83506, LANG_UNIVERSAL, player->GetGUID());
     }
 
     void Register() override
@@ -239,10 +242,97 @@ struct npc_talador_final_morkurk : SmartAI
 {
     explicit npc_talador_final_morkurk(Creature* actor) : SmartAI(actor) { }
 
+    void EnterCombat(Unit* enemy) override
+    {
+        SmartAI::EnterCombat(enemy);
+        if (!IsOriginalMorkurk() || !me->isInCombat())
+            return;
+
+        _attacks.Reset();
+        _attacks.ScheduleEvent(ArcaneEruption, 5s);
+        _attacks.ScheduleEvent(DestructiveForce, 9s);
+        _attacks.ScheduleEvent(AstralAnnihilation, 15s);
+    }
+
+    void Reset() override
+    {
+        _attacks.Reset();
+        ClearAnnihilation();
+        SmartAI::Reset();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SmartAI::UpdateAI(diff);
+        if (!IsOriginalMorkurk() || !me->getVictim() || !me->isInCombat() || me->IsInEvadeMode())
+            return;
+
+        if (_castingAnnihilation)
+        {
+            if (_impactWindow > diff)
+                _impactWindow -= diff;
+            else
+            {
+                auto const* cast = me->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                if (_impactWindow || !cast || cast->GetSpellInfo()->Id != AstralAnnihilation)
+                    ClearAnnihilation();
+            }
+        }
+
+        _attacks.Update(diff);
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (_attacks.ExecuteEvent())
+        {
+            case ArcaneEruption:
+                me->CastSpell(me, ArcaneEruption, false);
+                _attacks.ScheduleEvent(ArcaneEruption, 12s);
+                break;
+            case DestructiveForce:
+                me->SetFacingToObject(me->getVictim());
+                me->CastSpell(me, DestructiveForce, false);
+                _attacks.ScheduleEvent(DestructiveForce, 16s);
+                break;
+            case AstralAnnihilation:
+                _attacks.ScheduleEvent(AstralAnnihilation, StartAnnihilation() ? 25s : 5s);
+                break;
+        }
+    }
+
+    void SpellFinishCast(SpellInfo const* spell) override
+    {
+        if (_castingAnnihilation && spell->Id == AstralAnnihilation)
+            _impactWindow = 1000;
+    }
+
+    void ResolveAnnihilation(AreaTrigger& impact)
+    {
+        if (!_castingAnnihilation || !me->isInCombat())
+            return;
+
+        for (auto const& guid : Combatants())
+        {
+            auto* player = ObjectAccessor::GetPlayer(*me, guid);
+            if (!player || !impact.IsInArea(player))
+                continue;
+
+            auto* emitter = HasAttempt(*player) ? FindOwned(*player, ShieldCaster, ScrollSpell) : nullptr;
+            auto* shield = emitter ? emitter->GetAreaObject(Shield) : nullptr;
+            auto scope = shield ? shield->GetQuestObjectScope().lock() : nullptr;
+            if (!shield || !shield->IsInWorld() || !scope || scope->Cancelled || scope->Owner != guid || !shield->IsInArea(player))
+                me->CastSpell(player, AstralDamage, true);
+        }
+
+        ClearAnnihilation();
+    }
+
     void JustDied(Unit* killer) override
     {
+        _attacks.Reset();
+        ClearAnnihilation();
         SmartAI::JustDied(killer);
-        if (me->GetMapId() != MapId || me->GetDBTableGUIDLow() != MorkurkSpawn || !killer)
+        if (!IsOriginalMorkurk() || !killer)
             return;
         auto* player = killer->GetCharmerOrOwnerPlayerOrPlayerItself();
         if (!player)
@@ -265,6 +355,111 @@ struct npc_talador_final_morkurk : SmartAI
                 if (member && member != player)
                     finish(*member);
             });
+    }
+
+private:
+    bool IsOriginalMorkurk() const
+    {
+        return me->GetMapId() == MapId && me->GetDBTableGUIDLow() == MorkurkSpawn;
+    }
+
+    GuidUnorderedSet Combatants() const
+    {
+        GuidUnorderedSet participants;
+        for (auto const* reference : me->getThreatManager().getThreatList())
+            if (auto* target = reference->getTarget())
+                if (auto* player = target->GetCharmerOrOwnerPlayerOrPlayerItself(); player && player->IsAlive() &&
+                    !player->IsSpectator() && player->InSamePhase(me) && me->IsWithinDistInMap(player, 55.0f) &&
+                    std::abs(player->GetPositionZ() - me->GetPositionZ()) < 6.0f)
+                    participants.insert(player->GetGUID());
+        return participants;
+    }
+
+    bool StartAnnihilation()
+    {
+        if (me->CastSpell(me, AstralAnnihilation, false) != SPELL_CAST_OK)
+            return false;
+
+        auto const* visual = sSpellMgr->GetSpellInfo(AstralWarning);
+        auto const* effect = visual ? visual->GetEffect(EFFECT_0) : nullptr;
+        auto warning = std::make_unique<AreaTrigger>();
+        auto const position = me->GetPosition();
+        if (!effect || effect->Effect != SPELL_EFFECT_CREATE_AREATRIGGER ||
+            !warning->CreateAreaTrigger(sObjectMgr->GetGenerator<HighGuid::AreaTrigger>()->Generate(),
+                effect->MiscValue, me, visual, position, position))
+        {
+            me->InterruptNonMeleeSpells(false, AstralAnnihilation);
+            TC_LOG_WARN("scripts", "Morkurk could not create the Astral Annihilation warning");
+            return false;
+        }
+
+        warning.release();
+        _castingAnnihilation = true;
+        for (auto const& guid : Combatants())
+        {
+            auto* player = ObjectAccessor::GetPlayer(*me, guid);
+            auto* emitter = player && HasAttempt(*player) ? FindOwned(*player, ShieldCaster, ScrollSpell) : nullptr;
+            if (!emitter || emitter->CastSpell(emitter, Shield, true) != SPELL_CAST_OK)
+                continue;
+            auto* shield = emitter->GetAreaObject(Shield);
+            if (!shield || !shield->HasQuestObjectScope())
+                continue;
+
+            _shieldEmitters.push_back(emitter->GetGUID());
+            if (auto* speaker = FindOwned(*player, ShieldSpeaker, ScrollSpell))
+                speaker->MonsterYell(83506, LANG_UNIVERSAL, guid);
+        }
+        return true;
+    }
+
+    void ClearAnnihilation()
+    {
+        if (!_castingAnnihilation)
+            return;
+
+        _castingAnnihilation = false;
+        _impactWindow = 0;
+        me->RemoveAreaObject(AstralWarning);
+        for (auto const& guid : _shieldEmitters)
+            if (auto* emitter = me->GetMap()->GetCreature(guid))
+                emitter->RemoveAreaObject(Shield);
+        _shieldEmitters.clear();
+    }
+
+    EventMap _attacks;
+    std::vector<ObjectGuid> _shieldEmitters;
+    uint32 _impactWindow = 0;
+    bool _castingAnnihilation = false;
+};
+
+struct at_talador_astral_annihilation : AreaTriggerAI
+{
+    explicit at_talador_astral_annihilation(AreaTrigger* actor) : AreaTriggerAI(actor) { }
+
+    void OnCreate() override
+    {
+        auto* caster = at->GetCaster();
+        auto* boss = caster ? caster->ToCreature() : nullptr;
+        if (at->GetMapId() == MapId && at->GetRealEntry() == AstralImpactTrigger &&
+            at->GetSpellId() == AstralAnnihilation && boss && boss->GetEntry() == Morkurk &&
+            boss->GetDBTableGUIDLow() == MorkurkSpawn)
+            if (auto* ai = CAST_AI(npc_talador_final_morkurk, boss->AI()))
+                ai->ResolveAnnihilation(*at);
+    }
+};
+
+struct at_talador_anti_magic_zone : AreaTriggerAI
+{
+    explicit at_talador_anti_magic_zone(AreaTrigger* actor) : AreaTriggerAI(actor) { }
+
+    void CalculateDuration(int32& duration) override
+    {
+        auto* caster = at->GetCaster();
+        if (at->GetMapId() == MapId && at->GetRealEntry() == ShieldTrigger && at->GetSpellId() == Shield &&
+            caster && caster->GetEntry() == ShieldCaster &&
+            caster->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == ScrollSpell &&
+            at->InheritQuestObjectScope(caster) && at->HasQuestObjectScope())
+            duration = 6000;
     }
 };
 
@@ -300,6 +495,8 @@ void AddSC_talador_final_step()
     using namespace TaladorFinalStep;
     RegisterCreatureAI(npc_talador_final_ally);
     RegisterCreatureAI(npc_talador_final_morkurk);
+    RegisterAreaTriggerAI(at_talador_astral_annihilation);
+    RegisterAreaTriggerAI(at_talador_anti_magic_zone);
     RegisterSpellScript(spell_talador_final_scroll);
     RegisterSpellScript(spell_talador_final_krelas);
     RegisterSpellScript(spell_talador_final_krelas_summon);
