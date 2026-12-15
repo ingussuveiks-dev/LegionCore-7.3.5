@@ -8,6 +8,7 @@ constexpr uint32 CaveToRidge = 163770;
 constexpr uint32 AllianceArmingPrisoners = 167887, HordeArmingPrisoners = 163246;
 constexpr uint32 AllianceArmingScene = 831, HordeArmingScene = 729;
 constexpr uint32 BattleOfTheForge = 34439;
+constexpr uint32 ForgePhase = 162685, BlackhandReveal = 162540, BlackhandRevealScene = 719;
 
 std::vector<Route> const PrepareBattleRoutes =
 {
@@ -21,9 +22,11 @@ std::vector<Route> const PrepareBattleRoutes =
 void LoadPrepareBattleScenes()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (163246,163770,167887)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (729,753,831)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (729,753,831)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (162685,163246,163770,167887)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (719,729,753,831)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (719,729,753,831)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=162685 AND spell_effect=162540");
+    Require(sSpellMgr->GetSpellInfo(ForgePhase) && sSpellMgr->GetSpellInfo(BlackhandReveal), "The native Forge phase and reveal spells must exist before loading the link");
     for (char const* candidate : {"LEGION_TANAAN_PREPARE_SQL", "LEGION_TANAAN_ARMING_ALLIANCE_SQL"})
     {
         auto const* path = std::getenv(candidate);
@@ -40,6 +43,7 @@ void LoadPrepareBattleScenes()
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sSpellMgr->LoadSpellScene();
+    sSpellMgr->LoadSpellLinked();
     sSpellMgr->LoadSpellAreas();
 }
 
@@ -136,6 +140,8 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     Require(player.HasAura(armingAura) && player.HasSceneStatus(armingScene, SCENE_LAUNCH) &&
         !player.HasAura(otherArmingAura) && !player.HasSceneStatus(otherArmingScene, SCENE_LAUNCH),
         "The native reward did not start the faction's arming scene exclusively");
+    Require(!player.HasAura(ForgePhase) && !player.HasSceneStatus(BlackhandRevealScene, SCENE_LAUNCH),
+        "The Blackhand reveal started during the weapon reward without accepting The Battle of the Forge");
 
     Creature& cordana = FindEnemy(map, PrepareBattleRoutes.back().Giver);
     AcknowledgeScene(player, armingScene);
@@ -143,12 +149,16 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     Require(player.HasSceneStatus(armingScene, SCENE_COMPLETE) && !player.HasAura(armingAura),
         "Quarry area refresh replayed Arming Prisoners");
     AcceptAt(player, map, cordana, BattleOfTheForge);
+    for (uint32 elapsed = 0; elapsed < 1000 && !player.HasSceneStatus(BlackhandRevealScene, SCENE_LAUNCH); elapsed += 50)
+        player.Unit::Update(50);
     Require(player.GetQuestStatus(BattleOfTheForge) == QUEST_STATUS_INCOMPLETE &&
-        !player.HasAura(armingAura), "The real follow-up acceptance did not stop the scene");
+        !player.HasAura(armingAura) && !player.HasAura(otherArmingAura), "The real follow-up acceptance did not stop the arming scenes");
+    Require(player.HasAura(ForgePhase) && player.HasSceneStatus(BlackhandRevealScene, SCENE_LAUNCH),
+        "The real follow-up acceptance did not publish the linked Blackhand reveal");
     if (player.GetItemCount(PrepareWeapons))
         player.DestroyItemCount(PrepareWeapons, player.GetItemCount(PrepareWeapons), true);
     std::cout << "PASS quest " << route.Quest <<
-        " original acceptance, 30 looted weapons, one reward, acknowledged scene " << armingScene << " and follow-up acceptance\n";
+        " original acceptance, 30 looted weapons, one reward, acknowledged scene " << armingScene << " and native linked Blackhand reveal after the follow-up acceptance\n";
 }
 }
 
