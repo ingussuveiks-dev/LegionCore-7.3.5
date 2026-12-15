@@ -2,6 +2,8 @@
 
 Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. Kvesta ID salīdzinājums ar sākotnējo sarakstu apstiprina 82 tabulā uzskaitītus ceļus līdz servera atlīdzībai. Atsevišķi uzskaitīti divi Shattrath kvesti, kas izgāja servera pārbaudes solo un grupā līdz atlīdzībai un ir izvietoti darba būvē, kā arī viens kvests ar pārbaudītu atlīdzību un neatgūtu papildu efektu. Viens ieraksts palika beta saturā. Tālāk minēts, kuros posmos zonde izmantoja kontrolpunktus un kuri novērojumi paliek klientam.
 
+## Servera pārbaudes līdz atlīdzībai
+
 | Kvests | Pārbaudītais ceļš |
 |---|---|
 | 32791 Let the Hunt Begin! | Horde. Ga’nar eskorts izgāja sākotnējos ceļus līdz Grotan, abiem pastiprinājumiem un atlīdzībai. Pārbaudīta atkārtota sākšana pēc eskorta pazaudēšanas. [Daggermaw pārbaude](frostfire-ganar-hunt-2026-12-14.md) |
@@ -65,6 +67,8 @@
 | 37276 un 37281 Standing United | Horde un Alliance. Pēc katras frakcijas alus darītavas stāsta priekšnoteikuma attiecīgā Velonara vai Hulda izsniedza 453 sekotāju. [Abu frakciju pārbaude](spires-standing-united-followers-2026-12-13.md) |
 | 38428 A Fel Puppy of My Own | Abas frakcijas. Pēc Ceraxas nāves parādījās viens kucēns un izsniedza vienu kaklasiksnu. Pārbaudīta izsaukuma termiņa izbeigšanās un nākamā nāve. [Ceraxas pārbaude](tanaan-abandoned-fel-pup-2026-12-14.md) |
 
+## Shattrath, Tanaan un otrais kalves pasūtījums
+
 Pārējie četri ID no sākotnējā 86 kvestu saraksta ir uzskaitīti zemāk. Katrs no 86 ID parādās vienreiz abās tabulās kopā.
 
 | Kvests | Servera rezultāts | Atlikušais pierādījums |
@@ -86,11 +90,27 @@ Pēc uzvaras abās frakcijās pārbaudīta atgriešanās tajā pašā instancē 
 
 Kad Shattrath instance ir slēgta, solo zonde abās frakcijās atgrieza spēlētāju ar īsto uzvaras ieskaiti viņa Talador galamērķī un pārbaudīja vienu atlīdzību. Abās frakcijās dzīvā grupas instance saglabāja filmu un manuālo portālu. Darba būve ir izvietota un palaista bez jaunas kļūdu diagnostikas. Īsta klienta atvienošana un pieteikšanās pēc instances slēgšanas vēl jāpārbauda. [Slēgtas Shattrath instances pārbaude](draenor-open-six-2026-12-11.md#atgriešanās-shattrath-pēc-instances-slēgšanas)
 
-Salīdzinot turpinājuma rindas ar sākotnējo sarakstu kommitā `69b13f5bf`, visi 86 sākotnēji atvērtie ID ir uzskaitīti pa vienai reizei. Ar darba pasaules saitēm 85 sasniedza atlīdzību, ieskaitot 35005 ar neatgūto 168172 papildu efektu. 35172 atlīdzība sasniegta izolēti, testa savienojumā pievienojot WoD beta avotā dokumentēto sākuma saiti. Izlaistās versijas piedāvājums paliek atvērts. Sākotnējā audita pašreizējā versija papildus atzīmē 35895 kā pārbaudītu pēc tā labojuma.
+Salīdzinot abas tabulas ar sākotnējā audita kommitu `69b13f5bf`, visi 86 sākotnēji atvērtie ID ir uzskaitīti pa vienai reizei. Ar darba pasaules saitēm 85 sasniedza atlīdzību, ieskaitot 35005 ar neatgūto 168172 papildu efektu. 35172 atlīdzība sasniegta izolēti, testa savienojumā pievienojot WoD beta avotā dokumentēto sākuma saiti. Darba MySQL ir visas 100 sākotnējā audita veidnes. 35172 ir ieskaites mērķis 275010 → 38535, un nav NPC, objekta vai apgabala piedāvājuma saites. [Visu desmit grupu servera statuss](draenor-open100-ten-batches-2026-12-13.md)
 
 Horde 35005 un saistītajam Alliance 35019 abas karjera ainas atjaunojās pēc pagaidu ainu stāvokļa zuduma. Zondes sasniedza vienu atlīdzību un nākamo kvestu arī pēc atkārtotas ainas apstiprināšanas. Abas frakcijas sasniedza atlīdzību arī tad, kad 11 no vajadzīgajiem 30 ieročiem bija savākti no statīviem un zemes. Savākšana un atkārtota ielogošanās ar spēles klientu vēl jāpārbauda. Papildu 168172 izsaukums ir redzams diagnostikā, un tā darbību jaunie saskarnes un hotfix avoti vēl neapstiprina. [Karjera ainu un atlīdzības pārbaude](tanaan-prepare-for-battle-168172-2026-12-11.md#karjera-ainu-atjaunošanās) · [Ieroču savākšanas pārbaude](tanaan-prepare-for-battle-168172-2026-12-11.md#ieroču-statīvi-un-zemē-noliktie-ieroči)
 
 Abu frakciju gūstekņu apbruņošanās un promiešana ir saglabāta 7.3.5 ainu skriptos, kas sakrīt ar WoD 6.0.3.19243 katalogu. Zondēs nākamā kvesta pieņemšana aizvēra arī vēl aktīvu gūstekņu ainu un izveidoja vienu Blackhand ainu. Novēlots iepriekšējās ainas apstiprinājums pāreju neatcēla. Gūstekņu faktiskais attēlojums joprojām prasa klienta pārbaudi. [Gūstekņu ainas un pārejas pārbaude](tanaan-prepare-for-battle-168172-2026-12-11.md#gūstekņu-apbruņošanās-un-pāreja-uz-blackhand-ainu)
+
+## Novērojumi, kas vēl vajadzīgi spēles klientā
+
+| Maršruts | Vēl jāpārbauda 7.3.5 klientā |
+|---|---|
+| Shattrath 33731 un 34099 | Abi klāju lidojumi, kamera un aura, Blackhand uzbrukumi un reāla atkārtota pieslēgšanās pēc iziešanas vai instances slēgšanas. [Shattrath lidojumu audits](shattrath-ship-transfer-evidence-2026-12-15.md) |
+| Blackrock Quarry 35005 un 35019 | Ieroču statīvu mijiedarbība, atsevišķa Forgeworker laupījuma daudzums, ainu vizuālā norise un saglabātā stāvokļa atjaunošanās. [Karjera audits](tanaan-prepare-for-battle-168172-2026-12-11.md#ieroču-laupījums-no-karjera-strādniekiem) |
+| Karg Unchained 33785 | Hunter’s Hall aktiera parādīšanās brīdis, gājiens pēc pavadoņa pazušanas un pilna klienta ielogošanās pirms un pēc nodošanas. [Pavadoņa zaudēšanas pārbaude](frostfire-karg-unchained-2026-12-14.md#saglabātais-mēģinājums-pēc-pavadoņa-zaudēšanas) |
+| Kalves otrais pasūtījums 35172 | Piedāvājuma parādīšanās izlaistajā 7.3.5 pēc pirmā pasūtījuma. Izolētā beta piedāvājuma pārbaude aptver servera atlīdzību, un klienta piedāvājuma pierādījums joprojām jāiegūst. [Kalves piedāvājuma pārbaude](blacksmithing-work-orders-2026-12-11.md#auria-piedāvājuma-priekšnoteikums) |
+| Gloomshade 33461, Spires 35013, Gorgrond 35035 un Lunarfall 35166 | Pilni gājieni starp devēju, mērķiem un saņēmēju. Spēlētāja pārvietošanās un klienta animācijas jānovēro arī tur, kur servera zonde izmantoja pozīciju kontrolpunktus. |
+
+Pārējo maršrutu klienta novērojumi ir pie to pārbaudes saitēm. Zondes sasniegta atlīdzība apliecina pārbaudīto servera ceļu attiecīgajos kontrolpunktos un sagatavotajos priekšnoteikumos.
+
+## Saglabātie servera protokoli
+
+Atkārtoti nolasīti trīs agrāko zondes palaidienu protokoli. `packmule-native` ir četras 33461 atlīdzības pārbaudes. `alliance-collection-and-orders-authoritative` ir trīs 35166 atkārtojumi. `gorgrond-spires-actions-authoritative` ir 35035 Horde un 35013 abu frakciju atlīdzības. Visos trijos protokolos diagnostika apstiprināja veiksmīgu pabeigšanu bez jaunām avārijām, `DBErrors.log` rindām vai servera kļūdām un brīdinājumiem. Vietējās `.codex/draenor-open86-2026-12-13/` mapes `stdout.log` SHA-256 ir attiecīgi `94BDD868D46FEABAE4A8A0FC2E38B318EDFBF3E47E3311C0D9B756604E38086D`, `9926793FF4952025C8670FE31CDF24C1821F020E0CC21422888FC8D0FA3CD5E2` un `2F04B29954C57FF6992F1AEE9066A0D807B0D6AD6549D29629C1FE7CAB71F4A8`.
 
 Zondes sākotnējais Xandros piekļuves izņēmums 22.20 izraisīja četrus pārtrauktu privātās MariaDB savienojumu brīdinājumus. Atkārtotā zonde ar pareizu instanci un ielādētiem avotiem tos neatkārtoja. MariaDB beidza darbu ar kodu 0, un darba MySQL palika ieslēgts. Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-13-draenor-open86-first-round/` saglabāti 873 diagnostikas faili ar pārbaudītām summām. Dzēsti septiņi aizstāti Gorgrond testa būves un vecākās atjaunošanas kopijas faili, kopā 777 293 560 baiti. Paturēta jaunākā atjaunošanas būve un aktuālā zondes saistīšanas bibliotēka. `manifest.json` SHA-256 ir `8F1B176BD55F4F363402026744653BBF401682AB82C789E96281FA52D84CAC1C`. `cleanup.json` SHA-256 ir `F5ADA06A59413BB63D1BD539F8FF3C0064518CEF00D73B775B222613D147524C`.
 
