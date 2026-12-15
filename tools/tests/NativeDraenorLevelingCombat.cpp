@@ -7,6 +7,7 @@
 #include "CreatureTextMgr.h"
 #include "GossipData.h"
 #include "GossipDef.h"
+#include "GroupMgr.h"
 #include "LootPackets.h"
 #include "MiscPackets.h"
 #include "NPCPackets.h"
@@ -1969,33 +1970,64 @@ void CheckFinalStep(Route const& route)
     constexpr uint32 NexusLoot = 112196, Morkurk = 80335, Scroll = 112542;
     Map map(Draenor, FinalStep, 0, DIFFICULTY_NONE);
     DungeonPlayer player(map, route.Race, 2790090);
+    std::unique_ptr<DungeonPlayer> member;
+    std::unique_ptr<DungeonPlayer> outsider;
+    std::unique_ptr<Group, decltype([](Group* group) { group->Disband(true); })> party;
     Prepare(player);
     player.SetLevel(route.Level);
     struct RemoveTestItems
     {
-        DungeonPlayer& Player;
+        DungeonPlayer* Player;
         uint32 Reward = 0;
         ~RemoveTestItems()
         {
-            for (uint32 item : {Scroll, NexusLoot, Reward})
-                if (item && Player.HasItemCount(item, 1))
-                    Player.DestroyItemCount(item, Player.GetItemCount(item), true);
+            if (Player)
+                for (uint32 item : {Scroll, NexusLoot, Reward})
+                    if (item && Player->HasItemCount(item, 1))
+                        Player->DestroyItemCount(item, Player->GetItemCount(item), true);
         }
-    } cleanup{player};
-    for (uint32 history : route.PhaseHistory)
-        player.SetRewardedQuest(history);
+    } cleanup{&player};
     auto& krelas = FindEnemy(map, route.Giver);
-    UpdateQuestPhase(player, map, krelas);
-    Require(player.InSamePhase(&krelas), "The original Krelas was outside the quest phase");
-    for (uint32 prerequisite : route.Prerequisites)
-        player.SetRewardedQuest(prerequisite);
-    AcceptAt(player, map, krelas, FinalStep);
-    Require(player.GetQuestStatus(FinalStep) == QUEST_STATUS_INCOMPLETE, "Krelas did not offer The Final Step");
-    auto owns = [&](uint32 entry, uint32 spell)
+    auto accept = [&](DungeonPlayer& subject)
+    {
+        for (uint32 history : route.PhaseHistory)
+            subject.SetRewardedQuest(history);
+        UpdateQuestPhase(subject, map, krelas);
+        Require(subject.InSamePhase(&krelas), "The original Krelas was outside the quest phase");
+        for (uint32 prerequisite : route.Prerequisites)
+            subject.SetRewardedQuest(prerequisite);
+        AcceptAt(subject, map, krelas, FinalStep);
+        Require(subject.GetQuestStatus(FinalStep) == QUEST_STATUS_INCOMPLETE, "Krelas did not offer The Final Step");
+    };
+    if (std::getenv("LEGION_DRAENOR_FINAL_STEP_PARTY"))
+    {
+        member = std::make_unique<DungeonPlayer>(map, route.Race, 2790091);
+        outsider = std::make_unique<DungeonPlayer>(map, route.Race, 2790092);
+        Prepare(*member);
+        Prepare(*outsider);
+        member->SetLevel(route.Level);
+        outsider->SetLevel(route.Level);
+        player.SetName("TaladorLeader");
+        member->SetName("TaladorMember");
+        for (auto* subject : {&player, member.get()})
+            sWorld->AddCharacterInfo(subject->GetGUID(), subject->GetSession()->GetAccountId(), subject->GetName(),
+                GENDER_MALE, subject->getRace(), subject->getClass(), route.Level);
+        auto group = std::make_unique<Group>();
+        Require(group->Create(&player), "Could not create the isolated Talador party");
+        sGroupMgr->AddGroup(group.get());
+        party.reset(group.release());
+        Require(party->AddMember(member.get()), "Could not add the second player to the Talador party");
+        accept(*member);
+        accept(*outsider);
+    }
+    RemoveTestItems memberCleanup{member.get()};
+    RemoveTestItems outsiderCleanup{outsider.get()};
+    accept(player);
+    auto findOwned = [&](DungeonPlayer& owner, uint32 entry, uint32 spell)
     {
         Creature* found = nullptr;
         size_t count = 0;
-        for (auto const& guid : *player.GetSummonList(entry))
+        for (auto const& guid : *owner.GetSummonList(entry))
             if (auto* creature = map.GetCreature(guid); creature && creature->IsAlive() && creature->HasQuestObjectScope() &&
                 !creature->IsQuestObjectExpired() &&
                 creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == spell)
@@ -2006,28 +2038,29 @@ void CheckFinalStep(Route const& route)
         Require(count <= 1, "The Final Step duplicated a player-owned actor");
         return found;
     };
+    auto owns = [&](uint32 entry, uint32 spell) { return findOwned(player, entry, spell); };
     for (uint32 t = 0; t < 1000; t += 50)
         player.Unit::Update(50);
     Require(player.HasAura(162326) && owns(80389, 162328), "The accepted quest did not publish the real Krelas companion");
     auto& boss = FindEnemy(map, 378813);
     UpdateQuestPhase(player, map, boss);
-    auto readScroll = [&]()
+    auto readScroll = [&](DungeonPlayer& subject)
     {
-        Item* scroll = player.GetItemByEntry(Scroll);
+        Item* scroll = subject.GetItemByEntry(Scroll);
         Require(scroll, "The original quest did not provide the Mass Teleportation scroll");
         WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
         use.itemGUID = scroll->GetGUID();
         use.bagIndex = scroll->GetBagSlot();
         use.slot = scroll->GetSlot();
         use.Cast.SpellID = 164202;
-        player.GetSession()->HandleUseItemOpcode(use);
+        subject.GetSession()->HandleUseItemOpcode(use);
         for (uint32 t = 0; t < 3500; t += 50)
-            player.Unit::Update(50);
+            subject.Unit::Update(50);
     };
     auto const roster = {81500u,81503u,81504u,81505u,81507u,81508u,81509u,81511u,81512u,81513u,81434u};
     if (std::getenv("LEGION_DRAENOR_FINAL_STEP_RETRY"))
     {
-        readScroll();
+        readScroll(player);
         auto* firstKrelas = owns(80389, 162328);
         Require(firstKrelas, "Krelas did not appear before abandoning");
         auto const firstKrelasGuid = firstKrelas->GetGUID();
@@ -2068,7 +2101,36 @@ void CheckFinalStep(Route const& route)
     bool const guardianFinisher = !std::getenv("LEGION_DRAENOR_FINAL_STEP_PLAYER_KILL");
     if (guardianFinisher)
         boss.AI()->AttackStart(&player);
-    readScroll();
+    readScroll(player);
+    if (member)
+    {
+        UpdateQuestPhase(*member, map, boss);
+        UpdateQuestPhase(*outsider, map, boss);
+        readScroll(*member);
+        auto checkVisibility = [&](uint32 entry, uint32 spell)
+        {
+            auto* leaderActor = owns(entry, spell);
+            auto* memberActor = findOwned(*member, entry, spell);
+            Require(leaderActor && memberActor && leaderActor != memberActor &&
+                player.canSeeOrDetect(leaderActor) && member->canSeeOrDetect(memberActor) &&
+                !player.canSeeOrDetect(memberActor) && !member->canSeeOrDetect(leaderActor) &&
+                !outsider->canSeeOrDetect(leaderActor) && !outsider->canSeeOrDetect(memberActor),
+                "The Talador actors did not stay visible only to their owners");
+        };
+        checkVisibility(80389, 162328);
+        for (uint32 entry : roster)
+            checkVisibility(entry, 164202);
+        std::cout << "PASS The Final Step party sees each own Krelas and eleven allies, including the shield emitter\n";
+
+        auto* memberKrelas = findOwned(*member, 80389, 162328);
+        UpdateQuestPhase(player, map, *memberKrelas);
+        Require(player.IsWithinDistInMap(memberKrelas, INTERACTION_DISTANCE) && player.InSamePhase(memberKrelas),
+            "The other player's Krelas must be nearby in the shared phase to check interaction ownership");
+        Require(!player.CanInteractWithQuestGiver(memberKrelas),
+            "The native quest interaction accepted the other player's invisible Krelas");
+        UpdateQuestPhase(player, map, boss);
+        std::cout << "PASS The Final Step quest interaction refused the other player's Krelas\n";
+    }
 
     for (auto entry : roster)
         Require(owns(entry, 164202), "The native 40876 event did not publish the original Horde roster");
@@ -2077,7 +2139,7 @@ void CheckFinalStep(Route const& route)
     Require(grunt && grunt->GetExactDist(1178.24f, 1993.77f, 356.69f) < 1.0f &&
         shield && shield->GetExactDist(1170.92f, 1996.84f, 356.691f) < 1.0f, "The Horde anchor positions changed");
     auto const originalGrunt = grunt->GetGUID();
-    readScroll();
+    readScroll(player);
     Require(owns(81507, 164202) && owns(81507, 164202)->GetGUID() == originalGrunt,
         "Repeating the scroll replaced the active reinforcement");
     Require(player.CastSpell(&player, 164202, false) != SPELL_CAST_OK, "The scroll cast accepted an absent item");
@@ -2097,6 +2159,16 @@ void CheckFinalStep(Route const& route)
     }
     Require(player.GetQuestObjectiveData(FinalStep, Morkurk) == 1 &&
         player.GetQuestStatus(FinalStep) == QUEST_STATUS_INCOMPLETE, "Morkurk credit or two-objective gate is missing");
+    if (member)
+    {
+        (member.get()->*Access(BonusKillQueueTag{})).Update(100);
+        (outsider.get()->*Access(BonusKillQueueTag{})).Update(100);
+        Require(member->GetQuestObjectiveData(FinalStep, Morkurk) == 1 &&
+            member->GetQuestStatus(FinalStep) == QUEST_STATUS_INCOMPLETE &&
+            !outsider->GetQuestObjectiveData(FinalStep, Morkurk),
+            "The native Morkurk death did not distinguish an eligible member and a nearby unrelated player");
+        std::cout << "PASS The Final Step awarded one Morkurk credit to each eligible party member\n";
+    }
     TakeQuestObjectLoot(player, map, FindOriginalGameObject(map, route.ObjectSpawn, ArcaneNexus), NexusLoot);
     Require(player.GetQuestStatus(FinalStep) == QUEST_STATUS_COMPLETE, "Morkurk and the Arcane Nexus did not complete the quest");
     bool const useCompanion = std::getenv("LEGION_DRAENOR_FINAL_STEP_COMPANION_REWARD") != nullptr;
@@ -2117,6 +2189,27 @@ void CheckFinalStep(Route const& route)
     Require(player.GetQuestRewardStatus(FinalStep) && player.GetMoney() == money && !player.HasItemCount(NexusLoot, 1) &&
         items == 1 && player.GetItemCount(cleanup.Reward) == items, "The original post-combat Krelas did not take the Nexus and give one reward");
     Require(!player.HasAura(162326), "Krelas's summon controller remained after the original reward");
+    if (member)
+    {
+        TakeQuestObjectLoot(*member, map, FindOriginalGameObject(map, route.ObjectSpawn, ArcaneNexus), NexusLoot);
+        Require(member->GetQuestStatus(FinalStep) == QUEST_STATUS_COMPLETE,
+            "The second player could not complete the shared fight with their own Nexus");
+        auto* ownReceiver = findOwned(*member, 80389, 162328);
+        Require(ownReceiver && ownReceiver->hasInvolvedQuest(FinalStep), "The party member had no personal Krelas turn-in");
+        UpdateQuestPhase(*member, map, *ownReceiver);
+        reward.QuestGiverGUID = ownReceiver->GetGUID();
+        reward.ItemChoiceID = AvailableQuestPackageReward(*member, *sQuestDataStore->GetQuestTemplate(FinalStep));
+        Require(reward.ItemChoiceID, "The party member had no native reward choice");
+        memberCleanup.Reward = uint32(reward.ItemChoiceID);
+        member->GetSession()->HandleQuestGiverChooseReward(reward);
+        auto const memberMoney = member->GetMoney();
+        member->GetSession()->HandleQuestGiverChooseReward(reward);
+        Require(member->GetQuestRewardStatus(FinalStep) && !member->HasAura(162326) &&
+            member->GetItemCount(memberCleanup.Reward) == 1 && member->GetMoney() == memberMoney &&
+            !member->HasItemCount(NexusLoot, 1) && !outsider->GetQuestRewardStatus(FinalStep),
+            "Party reward or personal companion cleanup did not occur exactly once per eligible player");
+        std::cout << "PASS The Final Step party members each collected a Nexus and one quest reward\n";
+    }
     std::cout << "PASS The Final Step real scroll, Horde roster, Krelas, Morkurk, Arcane Nexus and one reward\n";
     if (useCompanion)
         std::cout << "PASS The Final Step accepted one reward from the player's summoned Krelas\n";

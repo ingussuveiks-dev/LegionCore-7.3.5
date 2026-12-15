@@ -1,16 +1,15 @@
 #ifndef LEGIONCORE_TALADOR_FINAL_STEP_H
 #define LEGIONCORE_TALADOR_FINAL_STEP_H
 
+#include "TaladorFinalStepActors.h"
+
 namespace TaladorFinalStep
 {
-constexpr uint32 MapId = 1116;
 constexpr uint32 QuestId = 34890;
 constexpr uint32 Scroll = 112542;
 constexpr uint32 ScrollSpell = 164202;
 constexpr uint32 Morkurk = 80335;
 constexpr uint64 MorkurkSpawn = 378813;
-constexpr uint32 Companion = 80389;
-constexpr uint32 SummonCompanion = 162328;
 constexpr uint32 CompanionAura = 162326;
 constexpr uint32 CompanionRequest = 162329;
 constexpr uint32 ShieldCaster = 81434;
