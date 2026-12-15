@@ -65,10 +65,8 @@ public:
     }
 };
 
-PreparedQueryResult ReadForgeRows(CharacterDatabaseStatements statementId, ObjectGuid::LowType playerId)
+PreparedQueryResult ReadForgeRows(CharacterDatabasePreparedStatement* statement)
 {
-    auto* statement = CharacterDatabase.GetPreparedStatement(statementId);
-    statement->setUInt64(0, playerId);
     PreparedQueryResult result;
     auto query = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback(
         [&](PreparedQueryResult rows) { result = std::move(rows); });
@@ -79,6 +77,13 @@ PreparedQueryResult ReadForgeRows(CharacterDatabaseStatements statementId, Objec
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     return result;
+}
+
+PreparedQueryResult ReadForgeRows(CharacterDatabaseStatements statementId, ObjectGuid::LowType playerId)
+{
+    auto* statement = CharacterDatabase.GetPreparedStatement(statementId);
+    statement->setUInt64(0, playerId);
+    return ReadForgeRows(statement);
 }
 
 void LoadForgeData()
@@ -237,7 +242,22 @@ void CheckForge(ForgeRoute const& route)
             chest = home.GetGameObject(guid);
     }
     Require(giver && worker && chest, "The Forge did not publish its original questgiver, worker and shipment chest");
+    uint32 const firstOrderBit = sDB2Manager.GetQuestUniqueBitFlag(route.Quest);
+    uint32 const secondOrderBit = sDB2Manager.GetQuestUniqueBitFlag(SecondOrder);
+    Require(firstOrderBit == 16783 && sDB2Manager.GetQuestUniqueBitFlag(35168) == firstOrderBit &&
+        sDB2Manager.GetQuestUniqueBitFlag(37564) == firstOrderBit && sDB2Manager.GetQuestUniqueBitFlag(37569) == firstOrderBit &&
+        secondOrderBit == 16787 && sDB2Manager.GetQuestUniqueBitFlag(HordeSecondOrder) == secondOrderBit,
+        "The first and second Forge orders do not map to the expected 26972 completion bits");
+    auto const hasClientCompletionBit = [&player](uint32 bit)
+    {
+        uint32 const index = bit - 1;
+        return player.HasFlag(PLAYER_FIELD_QUEST_COMPLETED + (index / 32), uint32{1} << (index % 32));
+    };
     Move(player, giver->GetPosition());
+    player.PrepareQuestMenu(giver->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(route.Quest), "The first work order is missing from the actual quest menu");
+    Require(!hasClientCompletionBit(firstOrderBit) && !hasClientCompletionBit(secondOrderBit),
+        "An unplayed Forge quest was already flagged in the client completion field");
     Accept(player, *giver, route.Quest);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The first blacksmithing work order could not be accepted");
     player.AddItem(109119, 20);
@@ -317,13 +337,19 @@ void CheckForge(ForgeRoute const& route)
         "The collection deleted the order without persisting one delivery in the player's inventory");
     Collect(player, *chest);
     Require(player.GetItemCount(TutorialDelivery) == 1, "The empty shipment chest reissued the tutorial delivery");
+    Require(!hasClientCompletionBit(firstOrderBit) && !hasClientCompletionBit(secondOrderBit),
+        "Collecting the tutorial order set a completion bit before quest turn-in");
     player.DestroyItemCount(FillerSword, 1, true);
     Move(player, worker->GetPosition());
+    player.PrepareQuestMenu(worker->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(route.Quest), "The finished tutorial is missing from the worker's quest menu");
     Reward(player, *worker, route.Quest);
     Require(player.GetQuestRewardStatus(route.Quest) && player.GetItemCount(TruesteelIngot) == 5 && !player.HasItemCount(TutorialDelivery),
         "The worker did not exchange the tutorial delivery for five ingots");
     Reward(player, *worker, route.Quest);
     Require(player.GetItemCount(TruesteelIngot) == 5, "The first order issued its quest reward twice");
+    Require(hasClientCompletionBit(firstOrderBit) && !hasClientCompletionBit(secondOrderBit),
+        "Rewarding the tutorial wrote the wrong client completion bit");
     for (auto quest : {SecondOrder, HordeSecondOrder})
     {
         Require(!worker->hasQuest(quest) && !giver->hasQuest(quest), "The Forge published a beta quest offer");
@@ -345,8 +371,26 @@ void CheckForge(ForgeRoute const& route)
     FillBackpack(player);
     Collect(player, *chest);
     Collect(player, *chest);
-    Require(estate->Orders().empty() && player.GetItemCount(TruesteelIngot) == 6 && !player.IsActiveQuest(SecondOrder),
-        "The finished ordinary order did not grant one ingot without starting the beta quest");
+    Require(estate->Orders().empty() && player.GetItemCount(TruesteelIngot) == 6,
+        "The finished ordinary order did not grant exactly one ingot");
+    for (Creature const* actor : {giver, worker})
+    {
+        Move(player, actor->GetPosition());
+        player.PrepareQuestMenu(actor->GetGUID());
+        auto const& menu = player.PlayerTalkClass->GetQuestMenu();
+        Require(!menu.HasItem(SecondOrder) && !menu.HasItem(HordeSecondOrder),
+            "Collecting the ordinary order unexpectedly exposed a second quest in the menu");
+    }
+    Require(hasClientCompletionBit(firstOrderBit) && !hasClientCompletionBit(secondOrderBit) &&
+        player.GetQuestStatus(SecondOrder) == QUEST_STATUS_NONE && player.GetQuestStatus(HordeSecondOrder) == QUEST_STATUS_NONE,
+        "Collecting the ordinary order unexpectedly advanced a second quest");
+    auto* rewardedQuery = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_QUESTSTATUSREW);
+    rewardedQuery->setUInt32(0, player.GetSession()->GetAccountId());
+    rewardedQuery->setUInt64(1, playerId);
+    auto questRewards = ReadForgeRows(rewardedQuery);
+    Require(questRewards && questRewards->GetRowCount() == 1 && questRewards->Fetch()[0].GetUInt32() == route.Quest &&
+        questRewards->Fetch()[1].GetUInt64() == playerId,
+        "The first order's shared client completion bit did not match one persistent reward for the specific quest");
     player.DestroyItemCount(FillerSword, player.GetItemCount(FillerSword), true);
     std::cout << "PASS persisted order reload, full-backpack retry, durable delivery, original NPC reward and subsequent stackable order for quest " << route.Quest << '\n';
     if (route.Race == RACE_ORC)
