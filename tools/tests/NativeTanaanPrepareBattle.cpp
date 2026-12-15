@@ -446,16 +446,20 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     Require(player.HasAura(armingAura) && player.HasSceneStatus(armingScene, SCENE_LAUNCH) &&
         !player.HasAura(otherArmingAura) && !player.HasSceneStatus(otherArmingScene, SCENE_LAUNCH),
         "The native reward did not start the faction's arming scene exclusively");
+    auto const* armingPackage = sSpellMgr->GetSpellScene(armingScene);
+    Require(armingPackage && armingPackage->SceneScriptPackageID == (alliance ? 981 : 906),
+        "The faction's scene does not reference its native prisoner choreography");
     Require(!player.HasAura(ForgePhase) && !player.HasSceneStatus(BlackhandRevealScene, SCENE_LAUNCH),
         "The Blackhand reveal started during the weapon reward without accepting The Battle of the Forge");
 
     Creature& cordana = FindEnemy(map, PrepareBattleRoutes.back().Giver);
-    AcknowledgeScene(player, armingScene);
-    UpdateQuestPhase(player, map, cordana);
-    Require(player.HasSceneStatus(armingScene, SCENE_COMPLETE) && !player.HasAura(armingAura),
-        "Quarry area refresh replayed Arming Prisoners");
+    uint32 const armingInstance = FindSceneInstance(player, armingScene);
     if (reloadScenes)
     {
+        AcknowledgeScene(player, armingScene);
+        UpdateQuestPhase(player, map, cordana);
+        Require(player.HasSceneStatus(armingScene, SCENE_COMPLETE) && !player.HasAura(armingAura),
+            "Quarry area refresh replayed Arming Prisoners");
         CheckQuarrySceneAfterReload(player, map, cordana, armingAura, armingScene);
         player.GetSession()->HandleQuestGiverChooseReward(reward);
         Require(player.GetQuestRewardStatus(route.Quest) && player.GetMoney() == moneyAfter &&
@@ -464,6 +468,14 @@ void CheckPrepareBattle(Route const& route, bool baseline)
         std::cout << "PASS quest " << route.Quest
             << " reconstructed both quarry presentations from the surviving quest states without duplicate rewards\n";
     }
+    else
+    {
+        UpdateQuestPhase(player, map, cordana);
+        Require(player.HasAura(armingAura) && !player.HasSceneStatus(armingScene, SCENE_COMPLETE) &&
+            FindSceneInstance(player, armingScene) == armingInstance,
+            "The looping prisoner scene stopped or restarted before the player accepted the next quest");
+    }
+
     AcceptAt(player, map, cordana, BattleOfTheForge);
     for (uint32 elapsed = 0; elapsed < 1000 && !player.HasSceneStatus(BlackhandRevealScene, SCENE_LAUNCH); elapsed += 50)
         player.Unit::Update(50);
@@ -471,10 +483,27 @@ void CheckPrepareBattle(Route const& route, bool baseline)
         !player.HasAura(armingAura) && !player.HasAura(otherArmingAura), "The real follow-up acceptance did not stop the arming scenes");
     Require(player.HasAura(ForgePhase) && player.HasSceneStatus(BlackhandRevealScene, SCENE_LAUNCH),
         "The real follow-up acceptance did not publish the linked Blackhand reveal");
+    auto const* revealPackage = sSpellMgr->GetSpellScene(BlackhandRevealScene);
+    Require(revealPackage && revealPackage->SceneScriptPackageID == 896, "The Blackhand reveal package is incorrect");
+    auto const revealInstance = FindSceneInstance(player, BlackhandRevealScene);
+    auto const& activeScenes = player.*Access(CostOfWarSceneInstancesTag{});
+    Require(std::none_of(activeScenes.begin(), activeScenes.end(), [armingScene](auto const& scene)
+        { return scene.second == armingScene; }), "The original prisoner scene instance survived the handoff");
+    Require(std::count_if(activeScenes.begin(), activeScenes.end(), [](auto const& scene)
+        { return scene.second == BlackhandRevealScene; }) == 1, "The handoff created multiple Blackhand reveal instances");
+    WorldPackets::Scene::SceneInstance stalePlayback{WorldPacket(CMSG_SCENE_PLAYBACK_CANCELED)};
+    stalePlayback.SceneInstanceID = armingInstance;
+    player.GetSession()->HandleScenePlaybackCanceled(stalePlayback);
+    player.GetSession()->HandleScenePlaybackComplete(stalePlayback);
+    UpdateQuestPhase(player, map, cordana);
+    Require(!player.HasAura(armingAura) && FindSceneInstance(player, BlackhandRevealScene) == revealInstance &&
+        !player.HasSceneStatus(BlackhandRevealScene, SCENE_COMPLETE),
+        "A stale prisoner scene acknowledgement altered the new Blackhand reveal");
     if (player.GetItemCount(PrepareWeapons))
         player.DestroyItemCount(PrepareWeapons, player.GetItemCount(PrepareWeapons), true);
     std::cout << "PASS quest " << route.Quest <<
-        " original acceptance, 30 looted weapons, one reward, acknowledged scene " << armingScene << " and native linked Blackhand reveal after the follow-up acceptance\n";
+        " original acceptance, 30 looted weapons, one reward, arming scene " << armingScene <<
+        " retired on the handoff, and one native Blackhand reveal\n";
 }
 }
 
