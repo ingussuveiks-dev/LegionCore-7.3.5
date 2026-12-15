@@ -19,3 +19,5 @@ Spēlētājs sasniedza Vanesas padošanos, bet sarunas izvēlnē pie Jorach jaut
 Kad atbilstošajam aktīvajam kvestam kamerā ir 210531, serveris piešķir 106260 vienreiz ar parasto personīgo mērķa ieskaiti. Ja agrākā spēles versijā visi pārējie mērķi pabeigti, saruna ar īsto Jorach kamerā atjauno vienīgi slēpto skaitītāju. Tādējādi esošajam tēlam nav jāatkārto cīņa. Parastā atlīdzības pārbaude joprojām izmanto pabeigtā kvesta statusu un nodošanu.
 
 Kompilēts `Player.cpp`, pārbaudīts gala arhīva ieraksts, saites karte un darba `worldserver.exe` SHA-256 `46D21F161FE3E569F62C5C2D26839A5B8D450E7B051677A410AB12A8E08957A1`. Avāriju mapē pirms lietotāja starta nebija ziņojumu. Šoreiz atsevišķa zonde netika palaista. Ieskaites atjaunošana, ikonas krāsa un faktiska nodošana pēc jaunā starta vēl jāpārbauda klientā.
+
+Pēc lietotāja starta spēlētājs attēlā apstiprināja oranžu jautājuma zīmi Jorach sarunas izvēlnē un *Ready for turn-in* kvesta sekotājā. Darba datubāzē 40950 tika nolasīts atlīdzināto kvestu sarakstā. Tas apstiprina gan attēlojumu, gan faktisko nodošanu jau iesāktam kvestam.
