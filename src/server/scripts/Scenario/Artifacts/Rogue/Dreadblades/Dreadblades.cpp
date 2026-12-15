@@ -555,9 +555,53 @@ public:
         bool intro;
         bool outro;
         bool introRequested = false;
+        bool chainsReleased = false;
+        uint32 chainRetry = 0;
         uint32 eventtimer;
         uint8 eventphase;
         EventMap events;
+
+        static constexpr uint32 ChainLeft = 201792;
+        static constexpr uint32 ChainRight = 201793;
+
+        void UpdateChains(uint32 diff)
+        {
+            if (chainsReleased || me->GetMapId() != 1545 || me->GetDBTableGUIDLow() != 360405)
+                return;
+            if (chainRetry > diff)
+            {
+                chainRetry -= diff;
+                return;
+            }
+            chainRetry = 1000;
+
+            auto* scenario = sScenarioMgr->GetScenario(me->GetInstanceId());
+            if (!scenario || scenario->GetScenarioId() != 1012 || scenario->GetCurrentStep() > 2)
+                return;
+
+            std::list<Creature*> anchors;
+            GetCreatureListWithEntryInGrid(anchors, me, 54638, 35.f);
+            for (auto* anchor : anchors)
+            {
+                uint32 chain = 0;
+                switch (anchor->GetDBTableGUIDLow())
+                {
+                    case 360447: chain = ChainLeft; break;
+                    case 360450: chain = ChainRight; break;
+                    default: continue;
+                }
+                if (anchor->IsInWorld() && anchor->IsAlive() && me->InSamePhase(anchor) && me->InSamePhaseId(anchor) &&
+                    !me->HasAura(chain, anchor->GetGUID()))
+                    anchor->AddAura(chain, me);
+            }
+        }
+
+        void ReleaseChains()
+        {
+            chainsReleased = true;
+            me->RemoveAurasDueToSpell(ChainLeft);
+            me->RemoveAurasDueToSpell(ChainRight);
+        }
         
         void Reset() override
         {
@@ -658,6 +702,7 @@ public:
                 return;
             }
 
+            UpdateChains(diff);
             if (intro)
             {
                 if (eventtimer <= diff)
@@ -679,6 +724,8 @@ public:
                     }
                     else if (eventphase == 2)
                     {
+                        if (me->GetMapId() == 1545 && me->GetDBTableGUIDLow() == 360405)
+                            ReleaseChains();
                         if(Creature* sayer = me->FindNearestCreature(102256, 50.0f, true))
                         {
                             sayer->AI()->Talk(1);
