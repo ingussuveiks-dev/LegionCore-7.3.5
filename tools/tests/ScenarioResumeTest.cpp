@@ -81,7 +81,7 @@ struct Player {
     struct Session {bool loading=false;bool PlayerLoading(){return loading;}} session;
     Session* GetSession(){return &session;}
     Map* GetMap()const{return const_cast<Map*>(&map);}uint32 GetMapId()const{return map.GetId();}
-    uint32 GetGUIDLow(){return 1;}uint32 GetInstanceId(){return instance;}
+    uint32 GetGUIDLow(){return 1;}uint32 GetInstanceId()const{return instance;}
     int questStatus=3,acceptedQuest=0;unsigned claim=0;bool rewarded=false,earnedReturn=false;
     bool HasEarnedMarksmanshipReturn(bool = true)const{return earnedReturn;}
     unsigned m_atLoginFlags=0,loads=0;bool validPosition=true;
@@ -90,7 +90,7 @@ struct Player {
     bool IsPositionValid()const{return validPosition;}
     void _LoadQuestStatus(int status){questStatus=status;++loads;}
     bool earlyWarrior();void normalQuest(bool scenarioQuestStatusLoaded);
-    uint32 GetTeam()const{return team;}uint32 getClass()const{return cls;}int GetQuestStatus(int id)const{return (!acceptedQuest||acceptedQuest==id)&&(id==39191||id==40043||id==41105||id==40385||id==40419)?questStatus:0;}bool GetQuestRewardStatus(int)const{return rewarded;}
+    uint32 GetTeam()const{return team;}uint32 getClass()const{return cls;}int GetQuestStatus(int id)const{return (!acceptedQuest||acceptedQuest==id)&&(id==39191||id==40043||id==41105||id==40385||id==40419||id==33731||id==34099)?questStatus:0;}bool GetQuestRewardStatus(int)const{return rewarded;}
     unsigned GetQuestObjectiveData(uint32,int)const{return claim;}
     // The real owned-item/native-objective predicate is independently compiled
     // and exercised by Test-SheilunLogin; this host controls only its admission result.
@@ -102,6 +102,7 @@ struct Player {
     float GetExactDist2d(float x,float y)const{return std::hypot(pos.x-x,pos.y-y);}
     void Relocate(float x,float y,float z,float o){pos.Relocate(x,y,z,o);relocated=true;}
     void PrepareScenarioLogin(uint32,uint32);bool CanResumeScenarioLogin(uint32)const;void RecordScenarioEntrance();
+    bool HasPendingShattrathReturn()const;
 };
 #include "../../src/server/game/Scenarios/BrokenShoreClassRoute.h"
 #include "BrokenShoreArrival.inc"
@@ -360,6 +361,30 @@ int main()
         assert(!lateArrival.m_scenarioResume.scenario);
     }
     std::cout << "PASS Shattrath 778 late entry, exact live resume, fresh entrance and missing/wrong-map source refusal\n";
+
+    for (uint32 team : {uint32(ALLIANCE), HORDE})
+        for (unsigned changed = 0; changed < 5; ++changed)
+        {
+            Player returning;
+            returning.team = team;
+            returning.map.entry.ID = 1207;
+            returning.pos = {3696.3f, 3076.92f, 18.0655f};
+            returning.m_scenarioResume = checkpoint;
+            returning.questStatus = QUEST_STATUS_COMPLETE;
+            returning.acceptedQuest = team == HORDE ? 33731 : 34099;
+            returning.claim = 1;
+            liveShattrath.map = &returning.map;
+            liveShattrath.completed = true;
+            if (changed == 1) returning.claim = 0;
+            if (changed == 2) returning.rewarded = true;
+            if (changed == 3) returning.acceptedQuest = team == HORDE ? 34099 : 33731;
+            if (changed == 4) returning.m_scenarioResume.boot--;
+            returning.PrepareScenarioLogin(1207, 42);
+            assert((returning.m_scenarioLoginInstance == 42) == (changed != 4));
+            assert(allowed(&returning, 1207) == (changed == 0));
+            assert(returning.HasPendingShattrathReturn() == (changed == 0 || changed == 4));
+        }
+    std::cout << "PASS Shattrath completed return requires native victory, the correct faction quest and the exact instance\n";
 #endif
     return 0;
 }

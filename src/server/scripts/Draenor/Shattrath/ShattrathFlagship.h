@@ -171,17 +171,23 @@ namespace ShattrathFlagship
         bool BeginMovie(Player& player)
         {
             auto* scenario = GetScenario();
-            uint32 const victory = player.GetTeam() == HORDE ? 35001 : 34999;
             // Scenario completion queues the native quest credit separately. A fast skip must not move its owner away first.
             if (!scenario || !scenario->IsCompleted(false) || !_broken.all() ||
-                !HasActiveQuest(player) || !IsBoarded(player) || player.GetQuestStatus(QuestFor(player)) != QUEST_STATUS_COMPLETE ||
-                player.GetQuestObjectiveData(QuestFor(player), victory) < 1 || player.isWatchingMovie() || player.HasPendingTeleport() ||
+                !HasActiveQuest(player) || !IsBoarded(player) || !player.HasPendingShattrathReturn() ||
+                player.isWatchingMovie() || player.HasPendingTeleport() ||
                 _movie.count(player.GetGUID()) || _finishedMovie.count(player.GetGUID()))
                 return false;
             if (player.CastSpell(&player, MovieSpell, true) != SPELL_CAST_OK || !player.isWatchingMovie())
                 return false;
             _movie.insert(player.GetGUID());
             return true;
+        }
+
+        void InterruptMovieForLogout(Player& player)
+        {
+            // The new connection must receive its own copy of an unfinished movie.
+            if (player.isWatchingMovie())
+                _movie.erase(player.GetGUID());
         }
 
         bool FinishMovie(Player& player)

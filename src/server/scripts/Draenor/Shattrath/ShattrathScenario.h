@@ -66,7 +66,15 @@ public:
     {
         CancelShipTransfer(player, true);
         if (player.HasPendingTeleport())
-            return;
+        {
+            // SaveToDB drops the instance ID of a pending teleport. Keep the ship
+            // position and issue the already earned quay transfer after login.
+            if (!player.IsBeingTeleportedNear() || !_returnToPier.contains(player.GetGUID()) ||
+                player.GetTeleportDest().GetMapId() != MapId ||
+                player.GetTeleportDest().GetExactDist(&ShattrathFlagship::PortalPosition) >= 0.1f)
+                return;
+            player.SetSemaphoreTeleportNear(false);
+        }
 
         // A live instance can retain boarding while the saved player loses transient quest objects.
         auto const* receipt = _finale ? _finale->GetBoardingReceipt(player) : nullptr;
@@ -74,6 +82,11 @@ public:
             receipt = _battleship->GetBoardingReceipt(player);
         if (receipt)
             _boardedLogouts.insert_or_assign(player.GetGUID(), *receipt);
+        if (_finale && _finale->IsBoarded(player) && player.HasPendingShattrathReturn())
+        {
+            _finale->InterruptMovieForLogout(player);
+            player.RecordScenarioEntrance();
+        }
     }
 
     void Update(uint32 diff) override
@@ -567,15 +580,20 @@ private:
         }
 
         for (auto const& ref : instance->GetPlayers())
-            if (auto* player = ref.getSource(); player && !player->HasPendingTeleport())
+            if (auto* player = ref.getSource(); player && player->CanContact() && !player->HasPendingTeleport())
             {
                 if (_finale->FinishMovie(*player))
                     _returnToPier.insert(player->GetGUID());
                 else
                     _finale->BeginMovie(*player);
                 // The authored exit portal is on the quay below the flagship.
-                if (_returnToPier.count(player->GetGUID()) && player->TeleportTo(MapId, &PortalPosition))
-                    _returnToPier.erase(player->GetGUID());
+                if (auto returning = _returnToPier.find(player->GetGUID()); returning != _returnToPier.end())
+                {
+                    if (!player->HasPendingShattrathReturn() || !_finale->IsBoarded(*player) || player->GetExactDist(&PortalPosition) < 3.f)
+                        _returnToPier.erase(returning);
+                    else
+                        player->TeleportTo(MapId, &PortalPosition);
+                }
             }
         if (!_portal)
         {

@@ -165,9 +165,11 @@ void Player::PrepareScenarioLogin(uint32 mapId, uint32 instanceId)
         instanceId == m_scenarioResume.instance ? sScenarioMgr->GetScenario(instanceId) : nullptr;
     if (live && live->GetMap()->GetId() == mapId && live->GetScenarioId() == m_scenarioLoginId)
     {
-        // Inventory/quest rows load later. Tentatively keep this exact saved
-        // Monk outro; post-AddPlayer admission revalidates the owned pickup.
-        if (live->IsCompleted(false) && !(mapId == 1541 && m_scenarioLoginId == 1007 && getClass() == CLASS_MONK))
+        // Quest rows load later. Keep these exact live outros provisionally;
+        // post-AddPlayer admission revalidates the earned return.
+        bool const hasOutro = (mapId == 1541 && m_scenarioLoginId == 1007 && getClass() == CLASS_MONK) ||
+            (mapId == 1207 && m_scenarioLoginId == 331);
+        if (live->IsCompleted(false) && !hasOutro)
         {
             m_scenarioResume = {};
             m_scenarioLoginId = 0;
@@ -214,6 +216,9 @@ bool Player::CanResumeScenarioLogin(uint32 scenarioId) const
             !HasEarnedMarksmanshipReturn(false))
             return false;
     }
+    if (scenarioId == 331 && GetMapId() == 1207 && HasPendingShattrathReturn() &&
+        (!m_scenarioLoginInstance || m_scenarioLoginInstance != GetInstanceId()))
+        return false;
     return m_scenarioLoginId && m_scenarioLoginId == scenarioId &&
         m_scenarioResume.map == GetMapId() && Resumable(GetMap()->GetEntry(),scenarioId);
 }
@@ -223,7 +228,8 @@ void Player::RecordScenarioEntrance()
     if (!IsInWorld() || !GetMap()) return;
     Scenario* progress = GetMap()->IsScenario() ? sScenarioMgr->GetScenario(GetInstanceId()) : nullptr;
     if (!progress || !Resumable(GetMap()->GetEntry(),progress->GetScenarioId()) ||
-        (progress->IsCompleted(false) && !(progress->GetScenarioId() == 1007 && HasPendingSheilunReturn())))
+        (progress->IsCompleted(false) && !(progress->GetScenarioId() == 1007 && HasPendingSheilunReturn()) &&
+            !(progress->GetScenarioId() == 331 && HasPendingShattrathReturn())))
     {
         m_scenarioResume = {};
         m_scenarioLoginId = m_scenarioLoginInstance = 0;
@@ -288,6 +294,14 @@ void Player::RecordScenarioEntrance()
     m_scenarioResume.instance = GetInstanceId();
     m_scenarioResume.boot = uint64(GameTime::GetStartTime());
     if (m_scenarioLoginId == progress->GetScenarioId()) SetScenarioId(0);
+}
+
+bool Player::HasPendingShattrathReturn() const
+{
+    uint32 const quest = GetTeam() == HORDE ? 33731 : 34099;
+    uint32 const victory = GetTeam() == HORDE ? 35001 : 34999;
+    return GetMapId() == 1207 && !GetQuestRewardStatus(quest) &&
+        GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && GetQuestObjectiveData(quest, victory) >= 1;
 }
 
 bool Player::ExitCompletedBrokenShoreLogin()
