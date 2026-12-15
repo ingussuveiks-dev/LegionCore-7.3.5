@@ -5,6 +5,8 @@
 #include "GarrisonPackets.h"
 #include "MapManager.h"
 
+#include <thread>
+
 namespace
 {
 constexpr uint32 SecondOrder = 35172;
@@ -39,6 +41,7 @@ public:
         building.GarrBuildingID = 60;
         building.Active = true;
         plot->SetBuildingInfo(building, _owner);
+        _MissionGen = GameTime::GetGameTime() + DAY;
         return *plot;
     }
 
@@ -61,6 +64,22 @@ public:
         return queue;
     }
 };
+
+PreparedQueryResult ReadForgeRows(CharacterDatabaseStatements statementId, ObjectGuid::LowType playerId)
+{
+    auto* statement = CharacterDatabase.GetPreparedStatement(statementId);
+    statement->setUInt64(0, playerId);
+    PreparedQueryResult result;
+    auto query = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback(
+        [&](PreparedQueryResult rows) { result = std::move(rows); });
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!query.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Forge database read did not finish");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return result;
+}
 
 void LoadForgeData()
 {
@@ -187,8 +206,8 @@ void CheckForge(ForgeRoute const& route)
     player.SetLevel(91);
     player.SetUInt32Value(PLAYER_FIELD_NEXT_LEVEL_XP, sObjectMgr->GetXPForLevel(player.getLevel()));
     player.GetAchievementMgr()->CheckAllAchievementCriteria(&player);
-    ForgeGarrison estate(player);
-    player.*Access(ResourceGarrisonTag{}) = &estate;
+    auto estate = std::make_unique<ForgeGarrison>(player);
+    player.*Access(ResourceGarrisonTag{}) = estate.get();
     struct Detach
     {
         LootPlayer& Player;
@@ -201,8 +220,8 @@ void CheckForge(ForgeRoute const& route)
         }
     } detach{player};
 
-    Plot& plot = estate.LoadForge(route);
-    auto* building = plot.CreateGameObject(&home, estate.GetFaction(), &estate);
+    Plot& plot = estate->LoadForge(route);
+    auto* building = plot.CreateGameObject(&home, estate->GetFaction(), estate.get());
     Require(building && home.AddToMap(building), "The native Forge failed to publish");
 
     Creature* giver = nullptr;
@@ -224,52 +243,78 @@ void CheckForge(ForgeRoute const& route)
     player.AddItem(109119, 20);
     player.AddItem(109118, 20);
     Order(player, *worker);
-    Require(estate.Orders().size() == 1, "The worker did not queue a single order");
+    Require(estate->Orders().size() == 1, "The worker did not queue a single order");
 
     if (std::getenv("LEGION_FORGE_HORDE_COUNTERFACTUAL") && route.Race == RACE_ORC)
     {
-        Require(estate.Orders().front().ShipmentRecID == route.Normal && !player.GetQuestObjectiveData(route.Quest, WorkOrderStarted),
+        Require(estate->Orders().front().ShipmentRecID == route.Normal && !player.GetQuestObjectiveData(route.Quest, WorkOrderStarted),
             "The old Horde path did not reproduce the normal order and missing tutorial credit");
         std::cout << "EXPECTED COUNTERFACTUAL Kinja queued 123 and omitted first-order credit\n";
         return;
     }
 
-    Require(estate.Orders().front().ShipmentRecID == route.Tutorial && !estate.Orders().front().ShipmentDuration &&
+    Require(estate->Orders().front().ShipmentRecID == route.Tutorial && !estate->Orders().front().ShipmentDuration &&
         player.GetQuestObjectiveData(route.Quest, WorkOrderStarted) == 1, "The faction-specific instant tutorial order or start credit was missing");
     Require(!player.HasItemCount(TutorialDelivery), "The tutorial delivery appeared before collection");
-    estate.Update(120000);
-    Require(estate.Orders().front().finished, "The tutorial order did not mature");
+    estate->Update(120000);
+    Require(estate->Orders().front().finished, "The tutorial order did not mature");
     if (!std::getenv("LEGION_FORGE_COLLECTION_COUNTERFACTUAL"))
     {
         FillBackpack(player);
         ItemPosCountVec destinations;
         Require(player.CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, TutorialDelivery, 1) == EQUIP_ERR_INV_FULL,
             "The Forge test backpack has space for the delivery");
-        auto const orderId = estate.Orders().front().ShipmentID;
+        auto const orderId = estate->Orders().front().ShipmentID;
+        auto save = CharacterDatabase.BeginTransaction();
+        estate->SaveToDB(save);
+        CharacterDatabase.CommitTransaction(save);
+        auto sites = ReadForgeRows(CHAR_SEL_CHARACTER_GARRISON, playerId);
+        auto buildings = ReadForgeRows(CHAR_SEL_CHARACTER_GARRISON_BUILDINGS, playerId);
+        Require(sites && buildings, "The fixture Forge could not be saved before collection");
         Collect(player, *chest);
         Collect(player, *chest);
         Require(!player.HasItemCount(TutorialDelivery) && player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
             "A full backpack received the tutorial delivery or quest credit");
         if (std::getenv("LEGION_FORGE_FULL_BACKPACK_COUNTERFACTUAL"))
         {
-            Require(estate.Orders().empty(), "The previous Forge build did not reproduce a lost finished order");
+            Require(estate->Orders().empty(), "The previous Forge build did not reproduce a lost finished order");
+            Require(!ReadForgeRows(CHAR_SEL_CHARACTER_GARRISON_SHIPMENTS, playerId),
+                "The old Forge failure did not delete the persisted order");
             std::cout << "EXPECTED COUNTERFACTUAL a full backpack consumed finished order for quest " << route.Quest << '\n';
             return;
         }
-        Require(estate.Orders().size() == 1 && estate.Orders().front().finished && estate.Orders().front().ShipmentID == orderId,
+        Require(estate->Orders().size() == 1 && estate->Orders().front().finished && estate->Orders().front().ShipmentID == orderId,
             "A full backpack lost or recreated the finished order");
+        auto orders = ReadForgeRows(CHAR_SEL_CHARACTER_GARRISON_SHIPMENTS, playerId);
+        Require(orders && orders->GetRowCount() == 1 && orders->Fetch()[0].GetUInt64() == orderId,
+            "The failed collections removed or changed the saved order");
+        auto restored = std::make_unique<ForgeGarrison>(player);
+        Require(restored->LoadFromDB(sites, {}, buildings, {}, {}, {}, orders, {}),
+            "Could not reload the native Forge and shipment rows");
+        restored->Update(120000);
+        Require(restored->Orders().size() == 1 && restored->Orders().front().finished &&
+            restored->Orders().front().ShipmentID == orderId, "The restored order was not ready for retry");
+        player.*Access(ResourceGarrisonTag{}) = restored.get();
+        estate = std::move(restored);
         player.DestroyItemCount(FillerSword, 1, true);
     }
     Collect(player, *chest);
     if (std::getenv("LEGION_FORGE_COLLECTION_COUNTERFACTUAL"))
     {
-        Require(estate.Orders().empty() && !player.HasItemCount(TutorialDelivery) && player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
+        Require(estate->Orders().empty() && !player.HasItemCount(TutorialDelivery) && player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
             "The old zero-count shipment loot did not reproduce");
         std::cout << "EXPECTED COUNTERFACTUAL the finished Forge order disappeared without its delivery item\n";
         return;
     }
-    Require(estate.Orders().empty() && player.GetItemCount(TutorialDelivery) == 1 && player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE,
+    Require(estate->Orders().empty() && player.GetItemCount(TutorialDelivery) == 1 && player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE,
         "The native shipment chest did not complete the first quest");
+    Require(!ReadForgeRows(CHAR_SEL_CHARACTER_GARRISON_SHIPMENTS, playerId),
+        "The successful collection did not remove the persisted order");
+    auto receipt = CharacterDatabase.PQuery("SELECT COALESCE(SUM(i.count), 0) FROM item_instance i "
+        "JOIN character_inventory ci ON ci.item=i.guid AND ci.guid=i.owner_guid "
+        "WHERE i.owner_guid=%u AND i.itemEntry=%u", playerId, TutorialDelivery);
+    Require(receipt && receipt->Fetch()[0].GetUInt64() == 1,
+        "The collection deleted the order without persisting one delivery in the player's inventory");
     Collect(player, *chest);
     Require(player.GetItemCount(TutorialDelivery) == 1, "The empty shipment chest reissued the tutorial delivery");
     player.DestroyItemCount(FillerSword, 1, true);
@@ -289,23 +334,23 @@ void CheckForge(ForgeRoute const& route)
         }
     }
     Order(player, *worker);
-    Require(estate.Orders().size() == 1 && estate.Orders().front().ShipmentRecID == route.Normal &&
-        estate.Orders().front().ShipmentDuration == 14400, "Rewarding the tutorial did not return the Forge to its standard shipment");
-    estate.Update(120000);
+    Require(estate->Orders().size() == 1 && estate->Orders().front().ShipmentRecID == route.Normal &&
+        estate->Orders().front().ShipmentDuration == 14400, "Rewarding the tutorial did not return the Forge to its standard shipment");
+    estate->Update(120000);
     Collect(player, *chest);
-    Require(estate.Orders().size() == 1 && player.GetItemCount(TruesteelIngot) == 5, "An unfinished order was collected");
+    Require(estate->Orders().size() == 1 && player.GetItemCount(TruesteelIngot) == 5, "An unfinished order was collected");
     // Let the server's normal update find a four-hour order whose end time has passed.
-    estate.Orders().front().end = GameTime::GetGameTime();
-    estate.Update(120000);
+    estate->Orders().front().end = GameTime::GetGameTime();
+    estate->Update(120000);
     FillBackpack(player);
     Collect(player, *chest);
     Collect(player, *chest);
-    Require(estate.Orders().empty() && player.GetItemCount(TruesteelIngot) == 6 && !player.IsActiveQuest(SecondOrder),
+    Require(estate->Orders().empty() && player.GetItemCount(TruesteelIngot) == 6 && !player.IsActiveQuest(SecondOrder),
         "The finished ordinary order did not grant one ingot without starting the beta quest");
     player.DestroyItemCount(FillerSword, player.GetItemCount(FillerSword), true);
-    std::cout << "PASS full-backpack retry, original NPC reward and subsequent stackable order for quest " << route.Quest << '\n';
+    std::cout << "PASS persisted order reload, full-backpack retry, durable delivery, original NPC reward and subsequent stackable order for quest " << route.Quest << '\n';
     if (route.Race == RACE_ORC)
-        CheckSharedShipmentLoot(player, estate);
+        CheckSharedShipmentLoot(player, *estate);
 }
 
 void CheckBlacksmithing()
