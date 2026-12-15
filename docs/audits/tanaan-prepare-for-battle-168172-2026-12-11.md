@@ -2,6 +2,12 @@
 
 *Prepare for Battle* 35005 un 35019 serverī ieskaita 30 ieročus un izsniedz atlīdzību. Atlīdzības burvestība 159390 izsauc 168172 un serveris ziņo, ka šo burvestību nepazīst. Tās sākotnējais efekts paliek atvērts.
 
+## Papildu 26972 atsauču pārbaude
+
+168172 meklēta vēl desmit klienta tabulu burvestību laukos. Pārbaudīti darbību joslas iestatījumi (`SpellActionBarPref` un `SpellActivationOverlay`), klases burvestība un nākamā burvestība (`SpellClassOptions`), ekipējuma prasības, burvestību etiķešu saites un apgūstamā vai aizstājamā burvestība. Pārbaudīti arī spēka izmaksu vecākieraksts un prasītā aura, reaģenti, mērogošana un piesaiste apraksta mainīgajiem. Nevienā no šo tabulu pārbaudītajiem burvestību laukiem nav 168172.
+
+Tā paša lasītāja kontroli apstiprina 26972 `SpellEffect` 150. efekta ieraksti, kuri sāk nāves bruņinieka 40714 un maga 41035 uzdevumu. Pārbaudes kataloga rezultāta SHA-256 ir `076DF6B442F3DF1E7CE3C5BB75C156DD91FD5B9EDD1B2EDDDB5704CA6A62163A`. Šī pārbaude aptver alternatīvas klienta metadatu saites. Joprojām vajadzīgs avots, kas nosaka pašu 168172 efektu atlīdzības brīdī.
+
 ## WoD katalogi un pakešu pierādījumi
 
 Pārbaudīju pilnus `Spell.dbc` un `SpellEffect.dbc` failu pārus WoD būvēs 18379, 18738, 19034, 19116, 19243, 19678, 19865, 20779 un 21742. Katrā failā salīdzināju galvenē norādīto rindu un virkņu izmēru ar faktisko garumu. 18379 ir 159390 rinda 223246 ar efektu 215 un bāzes vērtību 4. 18738 un vēlākajās pārbaudītajās būvēs tai pievienota rinda 238031 ar efektu 140, spēlētāja mērķi 25 un `EffectTriggerSpell=168172`. Nevienā no pilnajiem pāriem nav 168172 burvestības vai efektu ar šo vecākburvestības ID. 19116 un 19243 attiecīgie faili ir identiski. [18379 efekti](https://wago.tools/api/casc/801787?download&version=6.0.1.18379) · [18738 efekti](https://wago.tools/api/casc/801787?download&version=6.0.1.18738) · [21742 burvestības](https://wago.tools/api/casc/841662?download&version=6.2.4.21742) · [21742 efekti](https://wago.tools/api/casc/801787?download&version=6.2.4.21742)
