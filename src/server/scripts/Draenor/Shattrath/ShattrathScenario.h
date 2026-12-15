@@ -147,9 +147,14 @@ public:
     uint32 MenuFor(Player& player, Creature const& guide) const
     {
         auto* scenario = GetBattle();
-        if (!scenario || !Admitted(player) || !guide.IsAlive() || player.HasPendingTeleport() ||
+        if (!scenario || !guide.IsAlive() || player.HasPendingTeleport() ||
             !player.InSamePhase(&guide) || !player.IsWithinDistInMap(&guide, INTERACTION_DISTANCE) ||
             !player.IsWithinLOSInMap(&guide))
+            return 0;
+
+        if (scenario->IsCompleted(false))
+            return _finale && _finale->CanBeginTransfer(player, guide) ? FlagshipMenu : 0;
+        if (!Admitted(player))
             return 0;
 
         auto const step = scenario->GetCurrentStep();

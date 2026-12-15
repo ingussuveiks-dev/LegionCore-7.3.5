@@ -129,3 +129,44 @@ void CheckShipReturnToGuide(DungeonPlayer& rider, InstanceScript& script, Positi
     CheckShipFlightReleased(rider, aura);
     Require(rider.GetExactDist(&start) < 1.f, "The interrupted transfer did not return to the guide");
 }
+
+bool FlagshipGossipOffered(DungeonPlayer& rider, Creature& guide)
+{
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = guide.GetGUID();
+    rider.GetSession()->HandleGossipHelloOpcode(hello);
+    auto const& menu = rider.PlayerTalkClass->GetGossipMenu();
+    return menu.GetMenuId() == 65014 && menu.GetItem(0);
+}
+
+bool CheckCompletedFlagshipOffer(DungeonPlayer& rider, Creature& guide, Scenario const& scenario)
+{
+    Require(scenario.IsCompleted(false) && rider.HasPendingShattrathReturn() && !rider.isWatchingMovie() &&
+        rider.GetExactDist(&guide) < 1.f && !rider.HasPendingTeleport(),
+        "The waiting group member did not earn native victory while still with Khadgar");
+    bool const offered = FlagshipGossipOffered(rider, guide);
+    if (std::getenv("NAZGRIM_GRAVE_BASELINE"))
+    {
+        Require(!offered, "The old build unexpectedly offered the completed group's second flight");
+        std::cout << "EXPECTED COUNTERFACTUAL Khadgar stranded an eligible party member after the group's victory for race "
+            << unsigned(rider.getRace()) << '\n';
+        return false;
+    }
+    Require(offered, "Khadgar did not offer the second flight to a waiting member with earned victory");
+    return true;
+}
+
+void WaitForFlagshipFlightAcrossVictory(DungeonPlayer& rider, InstanceScript& script, Position const& landing)
+{
+    Require(rider.HasPendingShattrathReturn() && ShattrathShipFlight::HoldsMovement(rider) &&
+        !rider.IsBeingTeleportedNear() && !rider.movespline->Finalized() && !rider.isWatchingMovie(),
+        "The group victory did not occur during the second flight");
+    for (uint32 t = 0; t <= uint32(rider.movespline->Duration()) && !rider.IsBeingTeleportedNear(); t += 50)
+    {
+        rider.Unit::Update(50);
+        script.Update(50);
+    }
+    Require(rider.IsBeingTeleportedNear() && rider.GetExactDist(&landing) < 1.f &&
+        ShattrathShipFlight::HoldsMovement(rider) && !rider.isWatchingMovie(),
+        "The flight across victory did not wait for the real deck acknowledgement");
+}

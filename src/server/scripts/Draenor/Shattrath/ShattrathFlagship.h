@@ -52,7 +52,12 @@ namespace ShattrathFlagship
 
         bool CanBeginTransfer(Player& player, Creature const& khadgar) const
         {
-            return ActiveStep() && HasActiveQuest(player) && khadgar.GetGUID() == _khadgar && khadgar.GetEntry() == Khadgar &&
+            auto* scenario = GetScenario();
+            if (!scenario || (scenario->GetCurrentStep() != Step &&
+                (!scenario->IsCompleted(false) || !player.HasPendingShattrathReturn() || IsBoarded(player))))
+                return false;
+
+            return HasActiveQuest(player) && khadgar.GetGUID() == _khadgar && khadgar.GetEntry() == Khadgar &&
                 khadgar.GetMap() == &_map && khadgar.IsAlive() && player.InSamePhase(&khadgar) &&
                 player.IsWithinDistInMap(&khadgar, INTERACTION_DISTANCE) && _transfers.CanBegin(player);
         }
@@ -65,11 +70,14 @@ namespace ShattrathFlagship
         bool FinishTransfer(Player& player, uint32 diff = 0)
         {
             auto receipt = _transfers.Update(player, diff);
-            auto* scenario = ActiveStep();
-            if (!scenario || !receipt || !HasActiveQuest(player) || !StillAccepted(player, receipt))
+            auto* scenario = GetScenario();
+            if (!scenario || (scenario->GetCurrentStep() != Step && !scenario->IsCompleted(false)) ||
+                !receipt || !HasActiveQuest(player) || !StillAccepted(player, receipt))
                 return false;
             _boarded.insert_or_assign(player.GetGUID(), std::move(receipt));
-            scenario->UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, BoardEvent, 1, 0, &player, &player);
+            // Victory can arrive while a group member is in flight. Accept their own landing for the outro.
+            if (scenario->GetCurrentStep() == Step)
+                scenario->UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, BoardEvent, 1, 0, &player, &player);
             return true;
         }
 
