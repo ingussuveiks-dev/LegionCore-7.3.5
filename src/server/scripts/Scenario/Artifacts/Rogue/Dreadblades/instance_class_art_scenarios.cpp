@@ -18,6 +18,7 @@
 #include "SmartAI.h"
 #include "SmartScriptMgr.h"
 #include "VioletHoldBarrier.h"
+#include "dreadblades_temple.h"
 #include "bilaal_death.h"
 #include "bilaal_portal.h"
 #include "faronaar_ritual.h"
@@ -27,6 +28,7 @@
 #include "../../Monk/Intro/hait_opening.h"
 #include "../../Monk/Intro/nine_czi_arrival.h"
 #include "../../Monk/Intro/nine_czi_rescue.h"
+#include <bitset>
 
 struct npc_azuregos_aluneth_rift_ride : SmartAI
 {
@@ -181,8 +183,50 @@ private:
 struct instance_dreadblades : public InstanceScript
 {
     instance_dreadblades(InstanceMap* map) : InstanceScript(map) {}
-    
+
     WorldLocation loc_res_pla;
+
+    void OnGameObjectCreate(GameObject* object) override
+    {
+        InstanceScript::OnGameObjectCreate(object);
+        if (IsTempleDebris(*object))
+        {
+            _templeDebris.insert(object->GetGUID());
+            object->SetVisible(_defeatedSquallshapers.all());
+        }
+    }
+
+    void OnGameObjectRemove(GameObject* object) override
+    {
+        InstanceScript::OnGameObjectRemove(object);
+        if (IsTempleDebris(*object))
+            _templeDebris.erase(object->GetGUID());
+    }
+
+    void OnUnitDeath(Unit* unit) override
+    {
+        using namespace DreadbladesTemple;
+        auto* squallshaper = unit ? unit->ToCreature() : nullptr;
+        if (!squallshaper || squallshaper->GetEntry() != Squallshaper || _defeatedSquallshapers.all())
+            return;
+        auto const spawn = squallshaper->GetDBTableGUIDLow();
+        if (spawn < 360454 || spawn > 360456)
+            return;
+        auto* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
+        if (!scenario || scenario->GetScenarioId() != ScenarioId || scenario->GetCurrentStep() != PursuitStep)
+            return;
+
+        _defeatedSquallshapers.set(spawn - 360454);
+        if (_defeatedSquallshapers.all())
+            for (auto const& guid : _templeDebris)
+                if (auto* object = instance->GetGameObject(guid))
+                    object->SetVisible(true);
+    }
+
+    uint32 GetData(uint32 type) const override
+    {
+        return type == DreadbladesTemple::SquallshapersDefeated ? _defeatedSquallshapers.all() : InstanceScript::GetData(type);
+    }
 
     WorldLocation* GetClosestGraveYard(float /*x*/, float /*y*/, float /*z*/) override
     {
@@ -204,6 +248,16 @@ struct instance_dreadblades : public InstanceScript
         loc_res_pla.WorldRelocate(1545, gy->Loc.X, gy->Loc.Y, gy->Loc.Z, gy->Loc.O * float(M_PI) / 180.0f);
         return &loc_res_pla;
     }
+
+private:
+    static bool IsTempleDebris(GameObject const& object)
+    {
+        auto const spawn = object.GetDBTableGUIDLow();
+        return spawn >= 133682 && spawn <= 133703 && object.GetEntry() >= 247353 && object.GetEntry() <= 247355;
+    }
+
+    std::bitset<3> _defeatedSquallshapers;
+    GuidSet _templeDebris;
 };
 
 // mage violethold 1494

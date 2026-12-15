@@ -12,6 +12,7 @@
 #include "Item.h"
 #include "ArtifactAcquisitionInventory.h"
 #include "dreadblades_scout.h"
+#include "dreadblades_temple.h"
 
 namespace DreadbladesAcquisition
 {
@@ -826,8 +827,11 @@ public:
                         events.RescheduleEvent(EVENT_1, 20000);
                         break;
                     case EVENT_2:
-                        if (!me->FindNearestCreature(102298, 22.0f, true))
+                        if (me->GetMapId() == DreadbladesTemple::MapId && me->GetDBTableGUIDLow() == 360457 &&
+                            me->GetInstanceScript() && me->GetInstanceScript()->GetData(DreadbladesTemple::SquallshapersDefeated))
                         {
+                            me->RemoveAurasDueToSpell(201981);
+                            me->RemoveAurasDueToSpell(201992);
                             me->Kill(me);
                             Conversation* conversation = new Conversation;
                             if (!conversation->CreateConversation(sObjectMgr->GetGenerator<HighGuid::Conversation>()->Generate(), 1160, me, NULL, *me))
