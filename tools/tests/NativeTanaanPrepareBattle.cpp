@@ -25,6 +25,9 @@ namespace
 {
 constexpr uint32 PrepareWeapons = 112337;
 constexpr uint32 CaveToRidge = 163770;
+constexpr uint32 Kelidan = 79702, KelidanSpawn = 258918, KelidanReceiver = 259057;
+constexpr uint32 KelidanAlliance = 34436, KelidanHorde = 34741, KelidanReveal = 801;
+constexpr uint32 KelidanAllianceGiver = 259655, KelidanHordeGiver = 258900;
 constexpr uint32 AllianceArmingPrisoners = 167887, HordeArmingPrisoners = 163246;
 constexpr uint32 AllianceArmingScene = 831, HordeArmingScene = 729;
 constexpr uint32 BattleOfTheForge = 34439;
@@ -75,10 +78,10 @@ struct QuarryBlessingObserver : CreatureAI
 
 std::vector<Route> const PrepareBattleRoutes =
 {
-    {35019, RACE_HUMAN, 90, 258958, 258958, {34436}, {PrepareWeapons}, 0, 0,
-        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34434}, 0, false, 0, TanaanIntro},
-    {35005, RACE_ORC, 90, 258959, 258959, {34741}, {PrepareWeapons}, 0, 0,
-        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34740}, 0, false, 0, TanaanIntro},
+    {35019, RACE_HUMAN, 90, 258958, 258958, {KelidanAlliance}, {PrepareWeapons}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34431, 34432, 34434}, 0, false, 0, TanaanIntro},
+    {35005, RACE_ORC, 90, 258959, 258959, {KelidanHorde}, {PrepareWeapons}, 0, 0,
+        {35933, 34392, 34393, 34420, 34422, 34423, 34425, 34429, 34737, 34739, 34740}, 0, false, 0, TanaanIntro},
     {BattleOfTheForge, RACE_HUMAN, 90, 258964, 258964, {}, {}, 0, 0, {}, 0, false, 0, TanaanIntro}
 };
 
@@ -102,11 +105,11 @@ void ApplyQuarryBlessingConditionCandidate()
 void LoadPrepareBattleScenes()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (162685,163246,163770,167887)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (719,729,753,831)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (719,729,753,831)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (161119,161140,161183,162685,163246,163770,163772,167887)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (672,673,686,719,729,753,801,831)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (672,673,686,719,729,753,801,831)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=162685 AND spell_effect=162540");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN (78996,79537,83949)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN (78996,79537,79702,83949)");
     Require(sSpellMgr->GetSpellInfo(ForgePhase) && sSpellMgr->GetSpellInfo(BlackhandReveal), "The native Forge phase and reveal spells must exist before loading the link");
     for (char const* candidate : {"LEGION_TANAAN_PREPARE_SQL", "LEGION_TANAAN_ARMING_ALLIANCE_SQL"})
     {
@@ -165,17 +168,71 @@ void LoadAllianceRally()
     sObjectMgr->LoadCreatureTemplates();
 }
 
-void AcknowledgeScene(DungeonPlayer& player, uint32 sceneId)
+uint32 FindSceneInstance(DungeonPlayer const& player, uint32 sceneId)
 {
     uint32 instance = 0;
     for (auto const& [id, scene] : player.*Access(CostOfWarSceneInstancesTag{}))
         if (scene == sceneId)
             instance = std::max(instance, id);
     Require(instance != 0, "The original scene did not publish an active instance");
+    return instance;
+}
+
+void AcknowledgeScene(DungeonPlayer& player, uint32 sceneId)
+{
     WorldPackets::Scene::SceneInstance playback{WorldPacket(CMSG_SCENE_PLAYBACK_COMPLETE)};
-    playback.SceneInstanceID = instance;
+    playback.SceneInstanceID = FindSceneInstance(player, sceneId);
     player.GetSession()->HandleScenePlaybackComplete(playback);
     Require(player.HasSceneStatus(sceneId, SCENE_COMPLETE), "The native playback acknowledgement was not recorded");
+}
+
+void CompleteKelidan(DungeonPlayer& player, Map& map, uint32 quest)
+{
+    bool const alliance = quest == KelidanAlliance;
+    Creature& giver = FindEnemy(map, alliance ? KelidanAllianceGiver : KelidanHordeGiver);
+    UpdateQuestPhase(player, map, giver);
+    Require(player.InSamePhase(&giver), "The original cave questgiver was not visible after the preceding quests");
+    AcceptAt(player, map, giver, quest);
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The cave questgiver did not offer Keli'dan");
+
+    Creature& boss = FindEnemy(map, KelidanSpawn);
+    UpdateQuestPhase(player, map, boss);
+    Require(player.InSamePhase(&boss), "Keli'dan was unavailable to the faction after acceptance");
+    if (alliance)
+    {
+        boss.LowerPlayerDamageReq(uint32(boss.GetMaxHealth()));
+        boss.SetLootRecipient(&player);
+        player.Kill(&boss, false);
+        (player.*Access(BonusKillQueueTag{})).Update(100);
+    }
+    else
+        KillWithGuardian(player, map, boss);
+    Require(!boss.IsAlive() && player.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE &&
+        player.GetQuestObjectiveData(quest, Kelidan) == 1, "The genuine Keli'dan kill did not complete the cave quest");
+
+    player.UpdateArea(player.GetAreaId());
+    WorldPackets::Scene::SceneTriggerEvent escape{WorldPacket(CMSG_SCENE_TRIGGER_EVENT)};
+    escape.SceneInstanceID = FindSceneInstance(player, KelidanReveal);
+    escape.Event = "Teleport";
+    player.GetSession()->HandleSceneTriggerEvent(escape);
+    Require(player.IsBeingTeleportedNear(), "The real Keli'dan victory scene did not request the quarry transfer");
+    WorldPackets::Movement::MoveTeleportAck arrival{WorldPacket(CMSG_MOVE_TELEPORT_ACK)};
+    arrival.MoverGUID = player.GetGUID();
+    player.GetSession()->HandleMoveTeleportAck(arrival);
+    Require(!player.IsBeingTeleportedNear() && player.GetExactDist(4519.2f, -2294.0f, 33.8118f) < 0.1f,
+        "The cave transfer did not land outside the quarry on its own acknowledgement");
+
+    Creature& khadgar = FindEnemy(map, KelidanReceiver);
+    UpdateQuestPhase(player, map, khadgar);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = quest;
+    reward.QuestGiverGUID = khadgar.GetGUID();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(quest), "Khadgar did not reward the player who fought Keli'dan and arrived");
+    auto const money = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetMoney() == money, "Repeating the Keli'dan turn-in rewarded money again");
+    std::cout << "PASS quest " << quest << " original Keli'dan kill, scene transfer and Khadgar reward\n";
 }
 
 void CheckQuarrySceneAfterReload(DungeonPlayer& player, Map& map, Creature& actor, uint32 aura, uint32 scene)
@@ -243,7 +300,10 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     UpdateQuestPhase(player, map, giver);
     AcceptAt(player, map, giver, route.Quest);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "Prepare for Battle ignored its prerequisite");
-    player.SetRewardedQuest(route.Prerequisites.front());
+    if (baseline)
+        player.SetRewardedQuest(route.Prerequisites.front());
+    else
+        CompleteKelidan(player, map, route.Prerequisites.front());
     UpdateQuestPhase(player, map, giver);
     Require(player.GetAreaId() == 7043, "The original questgiver is outside Blackrock Quarry");
     Require(player.HasAura(CaveToRidge) != baseline && player.HasSceneStatus(753, SCENE_LAUNCH) != baseline,
@@ -442,8 +502,11 @@ int main(int argc, char** argv)
         std::unordered_map<uint32, std::vector<uint32>> const maps{{TanaanIntro, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        LoadCombatFixture(PrepareBattleRoutes, true, false, false,
-            {DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn},
+        auto fixtureRoutes = PrepareBattleRoutes;
+        fixtureRoutes.push_back({KelidanAlliance, RACE_HUMAN, 90, KelidanAllianceGiver, KelidanReceiver, {}, {Kelidan}, 0, 0, {}, 0, false, 0, TanaanIntro});
+        fixtureRoutes.push_back({KelidanHorde, RACE_ORC, 90, KelidanHordeGiver, KelidanReceiver, {}, {Kelidan}, 0, 0, {}, 0, false, 0, TanaanIntro});
+        LoadCombatFixture(fixtureRoutes, true, false, false,
+            {DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn, KelidanSpawn},
             {169095, 169096, 169097, 169098}, ApplyQuarryBlessingConditionCandidate,
             {LooseWeaponSpawn, MediumWeaponRackSpawn, LargeWeaponRackSpawn});
         LoadAllianceRally();
