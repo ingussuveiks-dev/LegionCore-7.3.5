@@ -173,6 +173,8 @@ public:
             player.HasAura(ShattrathBattleship::CarryBomb) && player.HasAura(ShattrathBattleship::AimBomb);
     }
 
+    ShattrathBattleship::Encounter* GetBattleship() const { return _battleship.get(); }
+
     static void ClearBombAuras(Player& player)
     {
         player.RemoveAurasDueToSpell(ShattrathBattleship::CarryBomb);
@@ -451,7 +453,10 @@ private:
             if (auto* fighter = _battleship->TryLaunchMachinist())
                 _fighter = fighter->GetGUID();
         if (auto* fighter = instance->GetCreature(_fighter))
+        {
             _battleship->FinishJump(*fighter);
+            _battleship->UpdateMachinist(*fighter, diff);
+        }
     }
 
     void PublishDeckBombs()
@@ -495,6 +500,8 @@ private:
             return;
         if (!_finale)
         {
+            if (_battleship)
+                _battleship->ClearMachinistBombs();
             for (auto const& guid : _deckBombs)
                 if (auto* bomb = instance->GetCreature(guid))
                     bomb->DespawnOrUnsummon();
@@ -818,6 +825,147 @@ class spell_shattrath_throw_bomb : public SpellScript
     }
 };
 
+class spell_shattrath_lob_bomb : public SpellScript
+{
+    PrepareSpellScript(spell_shattrath_lob_bomb);
+
+    bool Load() override { return GetCaster()->GetMapId() == MapId && GetCaster()->GetEntry() == ShattrathBattleship::MachinistEntry; }
+
+    void Land(SpellEffIndex effect)
+    {
+        auto* controller = GetController(*GetCaster());
+        auto* impact = GetHitDest();
+        if (auto* encounter = controller ? controller->GetBattleship() : nullptr; encounter && impact)
+        {
+            PreventHitDefaultEffect(effect);
+            encounter->ArmBomb(*GetCaster()->ToCreature(), *impact);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_shattrath_lob_bomb::Land, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+class spell_shattrath_bomb_frenzy : public AuraScript
+{
+    PrepareAuraScript(spell_shattrath_bomb_frenzy);
+
+    bool Load() override { return GetUnitOwner()->GetMapId() == MapId; }
+
+    void Throw(AuraEffect const*)
+    {
+        auto* caster = GetCaster();
+        auto* fighter = caster ? caster->ToCreature() : nullptr;
+        auto* controller = fighter ? GetController(*fighter) : nullptr;
+        if (auto* encounter = controller ? controller->GetBattleship() : nullptr)
+            encounter->LobAt(*fighter, *GetTarget(), true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_shattrath_bomb_frenzy::Throw, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+class spell_shattrath_bomb_fuse : public AuraScript
+{
+    PrepareAuraScript(spell_shattrath_bomb_fuse);
+
+    bool Load() override { return GetUnitOwner()->GetMapId() == MapId && GetUnitOwner()->GetEntry() == ShattrathBattleship::MachinistBomb; }
+
+    void Detonate(AuraEffect const*, AuraEffectHandleModes)
+    {
+        auto* bomb = GetTarget()->ToCreature();
+        auto* controller = bomb ? GetController(*bomb) : nullptr;
+        auto* encounter = controller ? controller->GetBattleship() : nullptr;
+        if (encounter && GetTargetApplication()->GetRemoveMode() == AURA_REMOVE_BY_EXPIRE && encounter->IsArmedBomb(*bomb))
+        {
+            SpellCastTargets targets;
+            targets.SetCaster(bomb);
+            targets.SetSrc(*bomb);
+            bomb->CastSpell(targets, sSpellMgr->GetSpellInfo(ShattrathBattleship::BombExplosion), nullptr,
+                TRIGGERED_FULL_MASK);
+        }
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_shattrath_bomb_fuse::Detonate, EFFECT_0,
+            SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+class spell_shattrath_machinist_bomb_damage : public SpellScript
+{
+    PrepareSpellScript(spell_shattrath_machinist_bomb_damage);
+
+    bool Load() override { return GetCaster()->GetMapId() == MapId && GetCaster()->GetEntry() == ShattrathBattleship::MachinistBomb; }
+
+    void Filter(std::list<WorldObject*>& targets)
+    {
+        auto* bomb = GetCaster()->ToCreature();
+        auto* controller = bomb ? GetController(*bomb) : nullptr;
+        auto* encounter = controller ? controller->GetBattleship() : nullptr;
+        if (!encounter || !encounter->IsArmedBomb(*bomb))
+        {
+            targets.clear();
+            return;
+        }
+        float const radius = GetSpellInfo()->GetEffect(EFFECT_0)->CalcRadius(bomb);
+        targets.remove_if([encounter, bomb, radius](WorldObject* object)
+        {
+            auto* target = object->ToUnit();
+            return !target || bomb->GetExactDist(target) > radius || !bomb->IsWithinLOSInMap(target) ||
+                !encounter->IsMachinistTarget(*bomb, *target);
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_shattrath_machinist_bomb_damage::Filter,
+            EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
+
+class spell_shattrath_machinist_napalm : public SpellScript
+{
+    PrepareSpellScript(spell_shattrath_machinist_napalm);
+
+    bool Load() override { return GetCaster()->GetMapId() == MapId && GetCaster()->GetEntry() == ShattrathBattleship::MachinistEntry; }
+
+    void SelectTargets(std::list<WorldObject*>& targets)
+    {
+        targets.clear();
+        auto* fighter = GetCaster()->ToCreature();
+        auto* controller = fighter ? GetController(*fighter) : nullptr;
+        auto* encounter = controller ? controller->GetBattleship() : nullptr;
+        if (!encounter || !encounter->IsMachinistFighting(*fighter))
+            return;
+
+        // The generic between-target selector treats ConeDegrees as a yaw
+        // offset. The Machinist's flame follows the direction of the nozzle.
+        float const radius = GetSpellInfo()->GetEffect(EFFECT_0)->CalcRadius(fighter);
+        float const halfWidth = GetSpellInfo()->TargetRestrictions.Width * 0.5f;
+        Position end;
+        fighter->GetNearPoint2D(end, radius, 0.f);
+        std::list<Unit*> nearby;
+        fighter->GetAttackableUnitListInRange(nearby, radius);
+        for (auto* target : nearby)
+            if (encounter->IsMachinistTarget(*fighter, *target) && fighter->GetExactDist(target) <= radius &&
+                target->IsInBetween(fighter, end.GetPositionX(), end.GetPositionY(), halfWidth) &&
+                fighter->IsWithinLOSInMap(target))
+                targets.push_back(target);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_shattrath_machinist_napalm::SelectTargets,
+            EFFECT_0, TARGET_UNIT_ENEMY_BETWEEN_DEST);
+    }
+};
+
 struct go_shattrath_talador_portal : GameObjectAI
 {
     explicit go_shattrath_talador_portal(GameObject* object) : GameObjectAI(object) {}
@@ -846,6 +994,11 @@ void AddSC_battle_for_shattrath()
     RegisterSpellScript(spell_shattrath_killing_blow);
     RegisterSpellScript(spell_shattrath_pick_up_bomb);
     RegisterSpellScript(spell_shattrath_throw_bomb);
+    RegisterSpellScript(spell_shattrath_lob_bomb);
+    RegisterAuraScript(spell_shattrath_bomb_frenzy);
+    RegisterAuraScript(spell_shattrath_bomb_fuse);
+    RegisterSpellScript(spell_shattrath_machinist_bomb_damage);
+    RegisterSpellScript(spell_shattrath_machinist_napalm);
     RegisterCreatureAI(npc_shattrath_deck_bomb);
     RegisterGameObjectAI(go_shattrath_talador_portal);
 }

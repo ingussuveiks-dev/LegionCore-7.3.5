@@ -22,6 +22,15 @@ namespace ShattrathBattleship
     constexpr uint32 AimBomb = 169013;
     constexpr uint32 PlayerBombEntry = 84092;
     constexpr uint32 PlayerBombSummon = 168112;
+    constexpr uint32 MachinistBomb = 84206;
+    constexpr uint32 BombExplosion = 168118;
+    constexpr uint32 NapalmBurn = 168126;
+    constexpr uint32 NapalmThrower = 168127;
+    constexpr uint32 BombFrenzy = 168367;
+    constexpr uint32 SummonMachinistBomb = 168370;
+    constexpr uint32 BombFuse = 168373;
+    constexpr uint32 LobBomb = 168386;
+    constexpr uint32 BombSummonProperties = 64;
     constexpr uint32 LockedFlags = UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC | UNIT_FLAG_NOT_SELECTABLE;
     inline Position const DeckLanding{3912.f, 2858.f, 19.0521f, 1.253f};
     inline Position const MachinistLanding{3918.f, 2952.f, 18.963f, 3.343f};
@@ -133,10 +142,13 @@ namespace ShattrathBattleship
                 passenger->GetEntry() != MachinistEntry || !passenger->HasUnitTypeMask(UNIT_MASK_ACCESSORY))
                 return nullptr;
 
-            auto* fighter = cannon->SummonCreature(MachinistEntry, passenger->GetPosition(), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 60000);
+            // The cannon supplies the jump origin. The fighter must resolve
+            // combat with his own level and hit chance after leaving it.
+            auto* fighter = _map.SummonCreature(MachinistEntry, passenger->GetPosition(), nullptr, 60000);
             if (!fighter)
                 return nullptr;
 
+            fighter->SetTempSummonType(TEMPSUMMON_CORPSE_TIMED_DESPAWN);
             fighter->SetFlag(UNIT_FIELD_FLAGS, LockedFlags);
             fighter->SetReactState(REACT_PASSIVE);
             _fighter = fighter->GetGUID();
@@ -157,6 +169,122 @@ namespace ShattrathBattleship
             fighter.RemoveFlag(UNIT_FIELD_FLAGS, LockedFlags);
             fighter.SetReactState(REACT_AGGRESSIVE);
             return true;
+        }
+
+        bool IsMachinistFighting(Creature const& fighter) const
+        {
+            return _landed && !_defeated && fighter.GetGUID() == _fighter && fighter.GetMap() == &_map &&
+                fighter.IsAlive() && fighter.isInCombat() && GetWeaponStep();
+        }
+
+        void UpdateMachinist(Creature& fighter, uint32 diff)
+        {
+            auto* victim = fighter.getVictim();
+            if (!IsMachinistFighting(fighter) || !victim || !IsMachinistTarget(fighter, *victim))
+            {
+                if (_machinistEngaged)
+                {
+                    _machinistEngaged = false;
+                    if (auto* target = ObjectAccessor::GetUnit(fighter, _frenzyTarget))
+                        target->RemoveAurasDueToSpell(BombFrenzy, fighter.GetGUID());
+                    _frenzyTarget.Clear();
+                    ClearMachinistBombs();
+                }
+                return;
+            }
+
+            if (!_machinistEngaged)
+            {
+                _machinistEngaged = true;
+                _napalmTimer = 6000;
+                _bombTimer = 10000;
+                _frenzyRetry = 0;
+            }
+            std::erase_if(_machinistBombs, [this](ObjectGuid const& guid) { return !_map.GetCreature(guid); });
+            _napalmTimer -= std::min(_napalmTimer, diff);
+            _bombTimer -= std::min(_bombTimer, diff);
+            _frenzyRetry -= std::min(_frenzyRetry, diff);
+            if (fighter.HasUnitState(UNIT_STATE_CASTING))
+                return;
+
+            if (!_frenzyTarget && !_frenzyRetry && fighter.HealthBelowPct(20))
+            {
+                if (fighter.CastSpell(victim, BombFrenzy, false) == SPELL_CAST_OK)
+                {
+                    _frenzyTarget = victim->GetGUID();
+                    fighter.AI()->Talk(4);
+                    return;
+                }
+                _frenzyRetry = 1000;
+            }
+
+            if (!_napalmTimer && fighter.GetExactDist(victim) <= sSpellMgr->GetSpellInfo(NapalmBurn)->GetEffect(EFFECT_0)->CalcRadius(&fighter))
+            {
+                fighter.StopMoving();
+                fighter.SetFacingTo(victim);
+                if (fighter.CastSpell(&fighter, NapalmThrower, false) == SPELL_CAST_OK)
+                {
+                    _napalmTimer = 15000;
+                    return;
+                }
+                _napalmTimer = 1000;
+            }
+            if (!_bombTimer)
+                _bombTimer = LobAt(fighter, *victim) ? urand(10000, 12000) : 1000;
+        }
+
+        bool LobAt(Creature& fighter, Unit& victim, bool triggered = false) const
+        {
+            if (!IsMachinistFighting(fighter) || !IsMachinistTarget(fighter, victim) ||
+                !fighter.IsWithinDistInMap(&victim, 40.f) || !fighter.IsWithinLOSInMap(&victim))
+                return false;
+            return fighter.CastSpell(victim.GetPosition(), LobBomb, triggered) == SPELL_CAST_OK;
+        }
+
+        void ArmBomb(Creature& fighter, Position const& impact)
+        {
+            if (!IsMachinistFighting(fighter) || !_machinistEngaged)
+                return;
+
+            auto const* properties = sSummonPropertiesStore.LookupEntry(BombSummonProperties);
+            auto* bomb = properties ? _map.SummonCreature(MachinistBomb, impact, properties, 8000, &fighter,
+                ObjectGuid::Empty, SummonMachinistBomb) : nullptr;
+            if (!bomb)
+                return;
+
+            bomb->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+            bomb->SetReactState(REACT_PASSIVE);
+            _machinistBombs.insert(bomb->GetGUID());
+            // The lob has already landed. Apply the fuse to the resulting actor,
+            // instead of launching the projectile spell again at the bomb itself.
+            if (!bomb->AddAura(BombFuse, bomb))
+            {
+                _machinistBombs.erase(bomb->GetGUID());
+                bomb->DespawnOrUnsummon();
+                return;
+            }
+            bomb->SetFlag(UNIT_FIELD_FLAGS, LockedFlags);
+        }
+
+        bool IsArmedBomb(Creature const& bomb) const
+        {
+            auto* fighter = _map.GetCreature(_fighter);
+            return fighter && IsMachinistFighting(*fighter) && _machinistEngaged &&
+                bomb.GetMap() == &_map && _machinistBombs.contains(bomb.GetGUID());
+        }
+
+        bool IsMachinistTarget(WorldObject const& source, Unit& target) const
+        {
+            auto* owner = target.GetCharmerOrOwnerPlayerOrPlayerItself();
+            return target.IsAlive() && owner && IsBoarded(*owner) && source.InSamePhase(&target);
+        }
+
+        void ClearMachinistBombs()
+        {
+            for (auto const& guid : _machinistBombs)
+                if (auto* bomb = _map.GetCreature(guid))
+                    bomb->DespawnOrUnsummon();
+            _machinistBombs.clear();
         }
 
     private:
@@ -208,6 +336,12 @@ namespace ShattrathBattleship
         std::bitset<6> _guardDeaths;
         std::unordered_map<ObjectGuid, std::shared_ptr<QuestCancellationReceipt const>> _transfers;
         std::unordered_map<ObjectGuid, std::shared_ptr<QuestCancellationReceipt const>> _boarded;
+        std::unordered_set<ObjectGuid> _machinistBombs;
+        uint32 _napalmTimer = 0;
+        uint32 _bombTimer = 0;
+        uint32 _frenzyRetry = 0;
+        bool _machinistEngaged = false;
+        ObjectGuid _frenzyTarget;
         bool _landed = false;
         bool _defeated = false;
     };

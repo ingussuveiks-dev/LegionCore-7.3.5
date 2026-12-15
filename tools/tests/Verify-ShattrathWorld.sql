@@ -45,4 +45,10 @@ WHERE bomb.entry = 79443 AND bomb.ScriptName = 'npc_shattrath_deck_bomb'
 UNION ALL
 SELECT 'Deck bomb pickup and throw guards', COUNT(*) = 2
 FROM spell_script_names
-WHERE (spell_id,ScriptName) IN ((169014,'spell_shattrath_pick_up_bomb'),(169016,'spell_shattrath_throw_bomb'));
+WHERE (spell_id,ScriptName) IN ((169014,'spell_shattrath_pick_up_bomb'),(169016,'spell_shattrath_throw_bomb'))
+UNION ALL
+SELECT 'Machinist bomb and napalm bindings', COUNT(*) = 5
+FROM spell_script_names
+WHERE (spell_id,ScriptName) IN ((168386,'spell_shattrath_lob_bomb'),(168367,'spell_shattrath_bomb_frenzy'),
+    (168373,'spell_shattrath_bomb_fuse'),(168118,'spell_shattrath_machinist_bomb_damage'),
+    (168126,'spell_shattrath_machinist_napalm'));
