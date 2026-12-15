@@ -10,8 +10,10 @@ struct QuarryTextReceiptTag
 template struct FixtureAccess<QuarryTextReceiptTag, &CreatureTextMgr::mTextRepeatMap>;
 struct QuarrySaveTag { using Type = void (Player::*)(CharacterDatabaseTransaction&); friend Type Access(QuarrySaveTag); };
 struct QuarryLoadTag { using Type = void (Player::*)(PreparedQueryResult); friend Type Access(QuarryLoadTag); };
+struct QuarryFunctionsTag { using Type = FunctionProcessor Unit::*; friend Type Access(QuarryFunctionsTag); };
 template struct FixtureAccess<QuarrySaveTag, &Player::_SaveQuestStatus>;
 template struct FixtureAccess<QuarryLoadTag, &Player::_LoadQuestStatusObjectives>;
+template struct FixtureAccess<QuarryFunctionsTag, &Unit::m_Functions>;
 
 namespace
 {
@@ -25,6 +27,23 @@ constexpr uint32 DrekThar = 78996, DrekTharSpawn = 258955;
 constexpr uint32 Maladaar = 79537, MaladaarSpawn = 258990;
 constexpr uint8 RallyText = 3;
 constexpr uint32 QuarryBlackhand = 83949;
+constexpr uint32 QuarryThrallSpawn = 258959, QuarryPrisonerSpawn = 258952, QuarrySecondPrisonerSpawn = 258956;
+std::vector<uint32> const QuarryBlessingOrder{169097, 169096, 169095, 169098};
+
+struct QuarryBlessingObserver : CreatureAI
+{
+    using CreatureAI::CreatureAI;
+    std::vector<uint32> Hits;
+    void UpdateAI(uint32 /*diff*/) override { }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        Creature const* thrall = caster ? caster->ToCreature() : nullptr;
+        if (thrall && thrall->GetDBTableGUIDLow() == QuarryThrallSpawn &&
+            std::find(QuarryBlessingOrder.begin(), QuarryBlessingOrder.end(), spell->Id) != QuarryBlessingOrder.end())
+            Hits.push_back(spell->Id);
+    }
+};
 
 std::vector<Route> const PrepareBattleRoutes =
 {
@@ -43,6 +62,19 @@ void LoadPrepareBattleScenes()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (719,729,753,831)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=162685 AND spell_effect=162540");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN (78996,79537,83949)");
+    if (char const* path = std::getenv("LEGION_TANAAN_BLESSING_TARGET_SQL"))
+    {
+        auto shadow = WorldDatabase.Query("SHOW CREATE TABLE conditions");
+        Require(shadow && shadow->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The blessing migration requires private conditions");
+        WorldDatabase.DirectExecute("ALTER TABLE conditions ADD PRIMARY KEY (SourceTypeOrReferenceId, SourceGroup, SourceEntry, SourceId, "
+            "ElseGroup, ConditionTypeOrReference, ConditionTarget, ConditionValue1, ConditionValue2, ConditionValue3)");
+        std::ifstream file(path);
+        Require(bool(file), "The blessing target migration could not be opened");
+        std::ostringstream sql;
+        sql << file.rdbuf();
+        WorldDatabase.DirectExecute(sql.str().c_str());
+        WorldDatabase.DirectExecute(sql.str().c_str());
+    }
     Require(sSpellMgr->GetSpellInfo(ForgePhase) && sSpellMgr->GetSpellInfo(BlackhandReveal), "The native Forge phase and reveal spells must exist before loading the link");
     for (char const* candidate : {"LEGION_TANAAN_PREPARE_SQL", "LEGION_TANAAN_ARMING_ALLIANCE_SQL"})
     {
@@ -62,6 +94,7 @@ void LoadPrepareBattleScenes()
     sSpellMgr->LoadSpellScene();
     sSpellMgr->LoadSpellLinked();
     sSpellMgr->LoadSpellAreas();
+    sConditionMgr->LoadConditions();
     sCreatureTextMgr->LoadCreatureTexts();
     for (auto const& [speaker, broadcast] : {std::pair{DrekThar, 83381u}, std::pair{Maladaar, 83382u}})
     {
@@ -181,8 +214,40 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     Require(player.HasSceneStatus(753, SCENE_COMPLETE) && !player.HasAura(CaveToRidge),
         "Quarry area refresh replayed the acknowledged arrival scene");
     Require(player.InSamePhase(&giver), "The arrival scene acknowledgement did not reveal the original questgiver");
+    Creature& thrall = FindEnemy(map, QuarryThrallSpawn);
+    Require(player.InSamePhase(&thrall), "Quarry Thrall was not visible after the faction's arrival scene");
+    std::vector<QuarryBlessingObserver*> observers;
+    for (uint32 spawn : {QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn, DrekTharSpawn})
+    {
+        Creature& target = FindEnemy(map, spawn);
+        Require(player.InSamePhase(&target), "The blessing target fixture is outside the quest phase");
+        auto* observer = new QuarryBlessingObserver(&target);
+        Require(target.AIM_Initialize(observer), "Could not bind the blessing target observer");
+        observers.push_back(observer);
+    }
     AcceptAt(player, map, giver, route.Quest);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original giver did not offer Prepare for Battle");
+    auto& scheduled = player.*Access(QuarryFunctionsTag{});
+    bool const expectMissingBlessing = std::getenv("LEGION_TANAAN_EXPECT_MISSING_BLESSINGS") != nullptr;
+    scheduled.Update(1000);
+    auto const firstBlessing = expectMissingBlessing ? std::vector<uint32>{} : std::vector<uint32>{169097};
+    Require(observers[0]->Hits == firstBlessing && observers[1]->Hits == firstBlessing && observers[2]->Hits.empty(),
+        "The first blessing did not reach both prisoner entries exclusively");
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = player.FindQuestSlot(route.Quest);
+    player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    scheduled.Update(15000);
+    Require(observers[0]->Hits == firstBlessing && observers[1]->Hits == firstBlessing, "An abandoned quest continued the blessings");
+    for (auto* observer : observers)
+        observer->Hits.clear();
+    AcceptAt(player, map, giver, route.Quest);
+    for (uint32 delay : {1000, 4000, 4000, 4000, 4000})
+        scheduled.Update(delay);
+    auto const expectedBlessings = expectMissingBlessing ? std::vector<uint32>{} : QuarryBlessingOrder;
+    Require(observers[0]->Hits == expectedBlessings && observers[1]->Hits == expectedBlessings && observers[2]->Hits.empty(),
+        "The native spell chain did not deliver the expected four blessings exactly once to each prisoner");
+    std::cout << (expectMissingBlessing ? "EXPECTED COUNTERFACTUAL" : "PASS") << " quest " << route.Quest <<
+        " original Thrall blessings " << (expectMissingBlessing ? "were absent" : "reached both prisoner entries in order and canceled on abandon") << '\n';
     Quest const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
     Require(quest && quest->GetObjectives().size() == 1, "The original weapon objective is missing");
     auto const& objective = quest->GetObjectives().front();
@@ -307,7 +372,8 @@ int main(int argc, char** argv)
         std::unordered_map<uint32, std::vector<uint32>> const maps{{TanaanIntro, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        LoadCombatFixture(PrepareBattleRoutes, true, false, false, {DrekTharSpawn, MaladaarSpawn});
+        LoadCombatFixture(PrepareBattleRoutes, true, false, false,
+            {DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn}, {169095, 169096, 169097, 169098});
         LoadAllianceRally();
         LoadPrepareBattleScenes();
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());

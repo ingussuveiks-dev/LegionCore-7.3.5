@@ -57,6 +57,42 @@ const uint32 spells[3] = { SPELL_CHAIN_LIGHT, SPELL_COMMAND_EARTH, SPELL_COMMAND
 namespace
 {
     constexpr uint32 TanaanIntroMap = 1265;
+    constexpr uint32 QuarryThrall = 78553;
+    constexpr ObjectGuid::LowType QuarryThrallSpawn = 258959;
+
+    void StartQuarryBlessings(Player& player, Creature const& giver, uint32 questId)
+    {
+        using namespace BlackrockQuarryWarning;
+        bool const horde = player.GetTeam() == HORDE;
+        if (questId != (horde ? HordeQuest : AllianceQuest) || giver.GetMapId() != TanaanIntroMap ||
+            giver.GetDBTableGUIDLow() != (horde ? QuarryThrallSpawn : 258958))
+            return;
+
+        struct Blessing { uint32 Spell; uint32 Broadcast; uint32 Delay; };
+        constexpr Blessing blessings[] = {{169097, 86025, 1000}, {169096, 86026, 5000},
+            {169095, 86027, 9000}, {169098, 86028, 13000}};
+
+        for (auto blessing : blessings)
+            player.AddQuestDelayedEvent(questId, blessing.Delay, [recipient = &player, questId, blessing]()
+            {
+                if (!recipient->IsInWorld() || !recipient->IsAlive() || recipient->GetMapId() != TanaanIntroMap ||
+                    recipient->GetAreaId() != 7043 || recipient->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE)
+                    return;
+
+                ObjectGuid const thrallGuid = ObjectGuid::Create<HighGuid::Creature>(TanaanIntroMap, QuarryThrall, QuarryThrallSpawn);
+                Creature* thrall = recipient->GetMap()->GetCreature(thrallGuid);
+                if (!thrall || !thrall->IsAlive() || thrall->isInCombat() || !recipient->IsWithinDistInMap(thrall, 60.0f))
+                    return;
+
+                if (thrall->CastSpell(thrall, blessing.Spell, true) != SPELL_CAST_OK)
+                    return;
+
+                CreatureTextEntry line{};
+                line.BroadcastTextID = blessing.Broadcast;
+                line.type = CHAT_MSG_MONSTER_YELL;
+                sCreatureTextMgr->SendText(thrall, &line, recipient->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+            });
+    }
 
     void SendQuarryRally(Player& player, uint32 entry, ObjectGuid::LowType spawn)
     {
@@ -169,6 +205,11 @@ public:
         {
         }
 
+        void sQuestAccept(Player* player, Quest const* quest) override
+        {
+            StartQuarryBlessings(*player, *me, quest->GetQuestId());
+        }
+
         void OnQuestReward(Player* player, Quest const* quest) override
         {
             if (quest->GetQuestId() == 35005 && me->GetMapId() == TanaanIntroMap &&
@@ -212,6 +253,12 @@ class npc_tanaan_quarry_maraad : public CreatureScript
 {
 public:
     npc_tanaan_quarry_maraad() : CreatureScript("npc_tanaan_quarry_maraad") { }
+
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+    {
+        StartQuarryBlessings(*player, *creature, quest->GetQuestId());
+        return false;
+    }
 
     bool OnQuestReward(Player* player, Creature* creature, Quest const* quest, uint32 /*reward*/) override
     {

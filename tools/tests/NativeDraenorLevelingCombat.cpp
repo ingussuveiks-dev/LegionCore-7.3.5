@@ -518,7 +518,7 @@ std::string SqlIds(std::set<uint64> const& ids)
 }
 
 void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemStart, bool naturalItemLoot,
-    std::initializer_list<uint64> additionalCreatureSpawns = {})
+    std::initializer_list<uint64> additionalCreatureSpawns = {}, std::set<uint64> const& additionalSpellTargets = {})
 {
     std::set<uint64> quests, questgivers, objectives, clickActors, smartActors, objectSpawns, gossipMenus;
     for (Route const& route : routes)
@@ -592,6 +592,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         (ketya ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6662 AND SourceEntry=32)" : "") +
         (bombs ? " OR (SourceTypeOrReferenceId=23 AND SourceGroup=6722 AND SourceEntry=36)" : "") +
         (phased ? std::string(" OR (SourceTypeOrReferenceId=23 AND SourceGroup IN(") + phaseZones + "))" : "") +
+        (additionalSpellTargets.empty() ? "" : " OR (SourceTypeOrReferenceId=13 AND SourceEntry IN(" + SqlIds(additionalSpellTargets) + "))") +
         (smartIds.empty() ? "" : " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(" + smartIds + "))") +
         (gossipIds.empty() ? "" : " OR (SourceTypeOrReferenceId=15 AND SourceGroup IN(" + gossipIds + "))") +
         (clickIds.empty() ? "" : " OR (SourceTypeOrReferenceId=18 AND SourceGroup IN(" + clickIds + "))")).c_str());
