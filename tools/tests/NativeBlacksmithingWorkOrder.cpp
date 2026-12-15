@@ -5,6 +5,7 @@
 #include "GarrisonPackets.h"
 #include "MapManager.h"
 
+#include <fstream>
 #include <thread>
 
 template <unsigned Index>
@@ -52,6 +53,14 @@ constexpr ForgeRoute AllianceForge{1159, SITE_ID_GARRISON_ALLIANCE, 3, 18, 35168
 constexpr ForgeRoute HordeForge{1330, SITE_ID_GARRISON_HORDE, 2, 18, 37569, 79867, 79817, 237123, 124, 123, RACE_ORC};
 constexpr ForgeRoute AllianceUpgradedForge{1159, SITE_ID_GARRISON_ALLIANCE, 3, 18, 35168, 77359, 77792, 236403, 113, 103, RACE_HUMAN, 117};
 constexpr ForgeRoute HordeUpgradedForge{1330, SITE_ID_GARRISON_HORDE, 2, 19, 37569, 79867, 79817, 237127, 124, 123, RACE_ORC, 117};
+constexpr ForgeRoute LevelThreeForgeRoutes[] = {
+    {1159, SITE_ID_GARRISON_ALLIANCE, 3, 18, 35168, 77359, 77792, 236641, 113, 103, RACE_HUMAN, 118},
+    {1159, SITE_ID_GARRISON_ALLIANCE, 3, 19, 35168, 77359, 77792, 236641, 113, 103, RACE_HUMAN, 118},
+    {1159, SITE_ID_GARRISON_ALLIANCE, 3, 20, 35168, 77359, 77792, 236641, 113, 103, RACE_HUMAN, 118},
+    {1153, SITE_ID_GARRISON_HORDE, 3, 18, 37569, 79867, 79817, 237131, 124, 123, RACE_ORC, 118},
+    {1153, SITE_ID_GARRISON_HORDE, 3, 19, 37569, 79867, 79817, 237131, 124, 123, RACE_ORC, 118},
+    {1153, SITE_ID_GARRISON_HORDE, 3, 20, 37569, 79867, 79817, 237131, 124, 123, RACE_ORC, 118}
+};
 
 class ForgePlayer : public LootPlayer
 {
@@ -168,8 +177,44 @@ void LoadForgeData()
     // the native loader can initialize the reward catalog in this small fixture.
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE achievement_reward AS SELECT * FROM legion_world.achievement_reward WHERE entry IN(46,9405,9406,9407)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE mission_quest_link AS SELECT * FROM legion_world.mission_quest_link WHERE QuestID IN(35168,37569,35172)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_building_creature AS SELECT * FROM legion_world.garrison_building_creature WHERE BuildID IN(60,117) AND id IN(77359,77792,79867,79817)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_building_gameobject AS SELECT * FROM legion_world.garrison_building_gameobject WHERE BuildID IN(60,117) AND id IN(236640,237123,236403,237127)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_building_creature AS SELECT * FROM legion_world.garrison_building_creature WHERE BuildID IN(60,117,118) AND id IN(77359,77792,79867,79817)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_building_gameobject AS SELECT * FROM legion_world.garrison_building_gameobject WHERE BuildID IN(60,117,118) AND id IN(236640,237123,236403,237127,236641,237131)");
+    if (char const* placement = std::getenv("LEGION_FORGE_LEVEL_THREE_SQL"))
+    {
+        for (auto const* table : {"garrison_building_creature", "garrison_building_gameobject"})
+        {
+            auto result = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+            Require(result && result->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                "The Forge placement candidate requires a private spawn table");
+            WorldDatabase.DirectPExecute("ALTER TABLE %s MODIFY COLUMN idx INT NOT NULL AUTO_INCREMENT PRIMARY KEY", table);
+        }
+        std::ifstream input(placement);
+        Require(bool(input), "Could not open the Forge placement candidate");
+        std::vector<std::string> statements;
+        for (std::string statement; std::getline(input, statement, ';');)
+            if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                statements.push_back(std::move(statement));
+        Require(statements.size() == 2, "Expected separate level-three Forge actor and chest inserts");
+        // MySQL cannot read a temporary table again while inserting into it.
+        // Mirror the current fixture rows for the migration's existing-row check.
+        std::array<char const*, 2> const tables{"garrison_building_creature", "garrison_building_gameobject"};
+        for (unsigned attempt = 0; attempt < 2; ++attempt)
+            for (std::size_t i = 0; i < tables.size(); ++i)
+            {
+                std::string sql = statements[i];
+                std::string const existing = "FROM `" + std::string(tables[i]) + "` AS existing";
+                auto const start = sql.find(existing);
+                Require(start != std::string::npos, "The Forge insert is missing its existing-placement check");
+                sql.replace(start, existing.size(), "FROM `forge_level_three_existing` AS existing");
+                WorldDatabase.DirectPExecute("CREATE TEMPORARY TABLE forge_level_three_existing AS SELECT * FROM %s", tables[i]);
+                WorldDatabase.DirectExecute(sql.c_str());
+                WorldDatabase.DirectExecute("DROP TEMPORARY TABLE forge_level_three_existing");
+            }
+        auto actors = WorldDatabase.Query("SELECT COUNT(*) FROM garrison_building_creature WHERE BuildID=118");
+        auto chests = WorldDatabase.Query("SELECT COUNT(*) FROM garrison_building_gameobject WHERE BuildID=118");
+        Require(actors && actors->Fetch()[0].GetUInt64() == 12 && chests && chests->Fetch()[0].GetUInt64() == 6,
+            "Applying the Forge placement twice did not produce two actors and one chest per plot");
+    }
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_shipment AS SELECT * FROM legion_world.garrison_shipment WHERE ContainerID IN(49,58)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -197,16 +242,16 @@ void LoadForgeData()
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 400000);
     sGarrisonMgr.Initialize();
-    std::unordered_map<uint32, std::vector<uint32>> maps{{AllianceForge.MapId, {}}, {HordeForge.MapId, {}}};
+    std::unordered_map<uint32, std::vector<uint32>> maps{{AllianceForge.MapId, {}}, {HordeForge.MapId, {}}, {1153, {}}};
     auto* vmap = static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
     vmap->InitializeThreadUnsafe(maps);
     vmap->GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
 }
 
-void Order(LootPlayer& player, Creature const& worker)
+void Order(LootPlayer& player, Creature const& worker, Position const* approach = nullptr)
 {
-    Move(player, worker.GetPosition());
+    Move(player, approach ? *approach : worker.GetPosition());
     WorldPackets::Garrison::CreateShipment packet{WorldPacket(CMSG_CREATE_SHIPMENT)};
     packet.NpcGUID = worker.GetGUID();
     packet.Count = 1;
@@ -214,13 +259,36 @@ void Order(LootPlayer& player, Creature const& worker)
     Advance(player, 1500);
 }
 
-void Collect(LootPlayer& player, GameObject& chest, uint32 updateMs = 1500)
+void Collect(LootPlayer& player, GameObject& chest, uint32 updateMs = 1500, Position const* approach = nullptr)
 {
-    Move(player, chest.GetPosition());
+    Move(player, approach ? *approach : chest.GetPosition());
     WorldPackets::GameObject::GameObjReportUse packet{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
     packet.Guid = chest.GetGUID();
     player.GetSession()->HandleGameobjectReportUse(packet);
     Advance(player, updateMs);
+}
+
+Position CheckForgeInteractionPosition(LootPlayer& player, WorldObject const& target)
+{
+    auto* home = player.GetMap();
+    auto const& phases = player.GetPhases();
+    float const x = target.GetPositionX();
+    float const y = target.GetPositionY();
+    float const z = target.GetPositionZ();
+    float const floor = home->GetHeight(phases, x, y, z + 1.0f, true, 6.0f, nullptr, &player);
+    std::cout << "Forge position " << home->GetId() << ' ' << target.GetEntry() << ' ' << x << ' ' << y << ' ' << z << " floor " << floor << '\n';
+    Require(std::abs(floor - z) < 1.25f, "The Forge actor or chest is not on its native floor");
+    for (unsigned direction = 0; direction < 12; ++direction)
+    {
+        float const angle = float(direction) * float(M_PI) / 6.0f;
+        float const px = x + 2.75f * std::cos(angle);
+        float const py = y + 2.75f * std::sin(angle);
+        float const pz = home->GetHeight(phases, px, py, z + 1.0f, true, 6.0f, nullptr, &player);
+        if (std::abs(pz - floor) < 0.8f && home->isInLineOfSight(px, py, pz + 1.3f, x, y, z + 1.3f,
+            phases, VMAP::ModelIgnoreFlags::Nothing, nullptr, &player))
+            return Position{px, py, pz, angle + float(M_PI)};
+    }
+    throw std::runtime_error("No visible standing point was found beside the Forge actor or chest");
 }
 
 void FillBackpack(LootPlayer& player)
@@ -394,7 +462,9 @@ void CheckForge(ForgeRoute const& route, bool skipTutorial = false)
     uint32 const shipmentTree = route.Race == RACE_ORC ? 41397 : 38563;
     uint32 const nextShipmentTree = route.Race == RACE_ORC ? 41405 : 38576;
     uint32 const otherShipmentTree = route.Race == RACE_ORC ? 38563 : 41397;
-    uint32 const playerId = (route.Building == 60 ? 2821000 : 2821010) + route.Race;
+    bool const levelThree = route.Building == 118;
+    uint32 const playerId = levelThree ? (skipTutorial ? 2821100 : 2821120) + route.Race * 10 + route.PlotId :
+        (route.Building == 60 ? 2821000 : 2821010) + route.Race;
     MapInstanced parent(route.MapId, 0);
     GarrisonMap home(route.MapId, 0, playerId, &parent, ObjectGuid::Create<HighGuid::Player>(playerId));
     Position const arrival = route.Race == RACE_ORC ? Position{5642.63f, 4507.24f, 119.89f} : Position{1820.90f, 232.568f, 72.9462f};
@@ -423,6 +493,12 @@ void CheckForge(ForgeRoute const& route, bool skipTutorial = false)
         if (guid.IsGameObject() && guid.GetEntry() == route.Chest)
             chest = home.GetGameObject(guid);
     }
+    if (levelThree && std::getenv("NAZGRIM_GRAVE_BASELINE"))
+    {
+        Require(!giver && !worker && !chest, "The existing level-three Forge unexpectedly published its original shipment actors");
+        std::cout << "EXPECTED COUNTERFACTUAL level-three Forge has no shipment actors on map " << route.MapId << " plot " << route.PlotId << '\n';
+        return;
+    }
     Require(giver && worker && chest, "The Forge did not publish its original questgiver, worker and shipment chest");
     uint32 const firstOrderBit = sDB2Manager.GetQuestUniqueBitFlag(route.Quest);
     uint32 const secondOrderBit = sDB2Manager.GetQuestUniqueBitFlag(SecondOrder);
@@ -449,31 +525,40 @@ void CheckForge(ForgeRoute const& route, bool skipTutorial = false)
             return;
         }
 
+        Position workerApproach, chestApproach;
+        if (levelThree)
+        {
+            CheckForgeInteractionPosition(player, *giver);
+            workerApproach = CheckForgeInteractionPosition(player, *worker);
+            chestApproach = CheckForgeInteractionPosition(player, *chest);
+        }
+
         player.AddItem(109119, 20);
         player.AddItem(109118, 20);
         plot.BuildingInfo.PacketInfo->Active = false;
         Require(!estate->canAddShipmentOrder(worker), "An inactive Forge still offered shipments");
-        Order(player, *worker);
+        Order(player, *worker, levelThree ? &workerApproach : nullptr);
         Require(estate->Orders().empty(), "An inactive Forge queued an order");
         plot.BuildingInfo.PacketInfo->Active = true;
-        Require(estate->canAddShipmentOrder(worker), "The original rank-two worker did not offer orders without the tutorial");
+        Require(estate->canAddShipmentOrder(worker), "The upgraded Forge worker did not offer orders without the tutorial");
         estate->OnGossipSelect(worker);
         WorldPackets::Garrison::GarrisonRequestShipmentInfo info{WorldPacket(CMSG_GARRISON_REQUEST_SHIPMENT_INFO)};
         info.NpcGUID = worker->GetGUID();
         player.GetSession()->HandleGarrisonRequestShipmentInfo(info);
-        Order(player, *worker);
+        Order(player, *worker, levelThree ? &workerApproach : nullptr);
         auto& queue = estate->Orders();
         Require(queue.size() == 1 && queue.front().ShipmentRecID == route.Normal && queue.front().ShipmentDuration == 14400,
             "The upgraded Forge did not queue its original four-hour order");
         queue.front().end = GameTime::GetGameTime();
         estate->Update(120000);
-        Collect(player, *chest);
-        Collect(player, *chest);
+        Collect(player, *chest, 1500, levelThree ? &chestApproach : nullptr);
+        Collect(player, *chest, 1500, levelThree ? &chestApproach : nullptr);
         Require(queue.empty() && player.GetItemCount(TruesteelIngot) == 1 && !player.HasItemCount(TutorialDelivery) &&
             ShipmentProgress(player, shipmentTree) == 1, "The upgraded Forge did not pay one ordinary order exactly once");
         Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE && player.GetQuestStatus(SecondOrder) == QUEST_STATUS_NONE &&
             !hasClientCompletionBit(firstOrderBit) && !hasClientCompletionBit(secondOrderBit), "Skipping a tutorial wrote quest progress or completion");
-        std::cout << "PASS upgraded Forge ordered and collected shipment " << route.Normal << " without quest " << route.Quest << '\n';
+        std::cout << "PASS upgraded Forge " << route.Building << " map " << route.MapId << " plot " << route.PlotId
+            << " ordered and collected shipment " << route.Normal << " without quest " << route.Quest << '\n';
         return;
     }
     if (route.Building == 60)
@@ -721,7 +806,9 @@ void CheckForge(ForgeRoute const& route, bool skipTutorial = false)
     player.DestroyItemCount(FillerSword, player.GetItemCount(FillerSword), true);
     if (route.Race == RACE_HUMAN && std::getenv("LEGION_FORGE_ACHIEVEMENT_RANKS"))
         CheckShipmentAchievementRanks(player, *estate, *chest);
-    std::cout << "PASS persisted order reload, full-backpack retry, durable delivery, original NPC reward and subsequent stackable order for quest " << route.Quest << '\n';
+    std::cout << "PASS Forge " << route.Building << " map " << route.MapId << " plot " << route.PlotId
+        << " persisted order reload, full-backpack retry, durable delivery, original NPC reward and subsequent stackable order for quest "
+        << route.Quest << '\n';
     if (missingCredit)
         std::cout << "EXPECTED COUNTERFACTUAL the native chest paid without crediting its shipment criteria\n";
     if (route.Race == RACE_ORC)
@@ -731,6 +818,13 @@ void CheckForge(ForgeRoute const& route, bool skipTutorial = false)
 void CheckBlacksmithing()
 {
     LoadForgeData();
+    if (std::getenv("LEGION_FORGE_LEVEL_THREE"))
+    {
+        bool const skipTutorial = !std::getenv("LEGION_FORGE_LEVEL_THREE_TUTORIAL");
+        for (ForgeRoute const& route : LevelThreeForgeRoutes)
+            CheckForge(route, skipTutorial);
+        return;
+    }
     if (std::getenv("LEGION_FORGE_SKIPPED_TUTORIAL"))
     {
         CheckForge(AllianceUpgradedForge, true);
