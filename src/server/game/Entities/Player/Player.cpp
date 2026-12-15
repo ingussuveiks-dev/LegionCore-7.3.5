@@ -19293,7 +19293,7 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
     for (QuestRelations::const_iterator i = objectQR.first; i != objectQR.second; ++i)
     {
         uint32 quest_id = i->second;
-        if (!source->hasQuest(quest_id))
+        if (!source->hasQuest(quest_id) || !CanStartQuestAt(*source, quest_id))
             continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(quest_id);
         if (!quest)
@@ -19328,7 +19328,7 @@ void Player::SendPreparedQuest(WorldObject* source)
                 PlayerTalkClass->SendQuestGiverRequestItems(quest, source->GetGUID(), CanRewardQuest(quest, false), true);
             // Send completable on repeatable and autoCompletable quest if player don't have quest
             /// @todo verify if check for !quest->IsDaily() is really correct (possibly not)
-            else if (!source->hasQuest(questId) && !source->hasInvolvedQuest(questId))
+            else if ((!source->hasQuest(questId) && !source->hasInvolvedQuest(questId)) || !CanStartQuestAt(*source, questId))
                 PlayerTalkClass->SendCloseGossip();
             else
             {
@@ -19371,6 +19371,18 @@ bool Player::IsActiveQuest(uint32 quest_id) const
     return m_QuestStatus.find(quest_id) != m_QuestStatus.end();
 }
 
+bool Player::CanStartQuestAt(Object const& questgiver, uint32 questId) const
+{
+    constexpr uint32 KargUnchained = 33785;
+    constexpr uint32 HallKarg = 74238;
+    constexpr uint32 TheStrengthOfOurBonds = 32993;
+    constexpr uint32 ReturnToThePack = 33493;
+    if (questId != KargUnchained || !questgiver.ToCreature() || questgiver.GetEntry() != HallKarg)
+        return true;
+
+    return GetTeam() == HORDE && GetQuestRewardStatus(TheStrengthOfOurBonds) && GetQuestRewardStatus(ReturnToThePack);
+}
+
 Quest const* Player::GetNextQuest(ObjectGuid guid, Quest const* quest)
 {
     QuestRelationBounds objectQR;
@@ -19394,6 +19406,8 @@ Quest const* Player::GetNextQuest(ObjectGuid guid, Quest const* quest)
             if (quest->GetQuestId() == 39597 && nextQuestID == 38473 && GetTeam() == HORDE &&
                 GetMapId() == 1220 && GetZoneId() == 7541 && creature->GetEntry() == 96254)
                 nextQuestID = 38611;
+            if (!CanStartQuestAt(*creature, nextQuestID))
+                return nullptr;
         }
         else
             return nullptr;
@@ -23697,7 +23711,7 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
     for (auto i = qr.first; i != qr.second; ++i)
     {
         uint32 questId = i->second;
-        if (!questgiver->hasQuest(questId))
+        if (!questgiver->hasQuest(questId) || !CanStartQuestAt(*questgiver, questId))
             continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
         if (!quest)

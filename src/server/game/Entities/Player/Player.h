@@ -1942,6 +1942,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         Quest const* GetNextQuest(ObjectGuid guid, Quest const* quest);
         bool CanSeeStartQuest(Quest const* quest);
         bool CanTakeQuest(Quest const* quest, bool msg);
+        bool CanStartQuestAt(Object const& questgiver, uint32 questId) const;
         bool CanAddQuest(Quest const* quest, bool msg);
         void AutoCompleteObjectives(Quest const* quest, bool onlyBugged);
         bool HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const& obj);

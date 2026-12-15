@@ -41,6 +41,24 @@ void LoadKargFixture()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
         "WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=6720) OR (SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(32993,33785)) "
         "OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(72373,73097,7309700,7309701,7309702,7309703))");
+    if (auto const* path = std::getenv("LEGION_KARG_RECOVERY_SQL"))
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE karg_hall_starter_seed LIKE legion_world.creature_queststarter");
+        WorldDatabase.DirectExecute("INSERT INTO karg_hall_starter_seed SELECT * FROM legion_world.creature_queststarter");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter LIKE karg_hall_starter_seed");
+        auto table = WorldDatabase.Query("SHOW CREATE TABLE creature_queststarter");
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+            "The recovery migration requires a private quest starter table");
+        WorldDatabase.DirectExecute("INSERT INTO creature_queststarter SELECT * FROM karg_hall_starter_seed");
+        std::ifstream file(path);
+        Require(bool(file), "The Karg recovery migration could not be opened");
+        std::ostringstream sql;
+        sql << file.rdbuf();
+        WorldDatabase.DirectExecute(sql.str().c_str());
+        WorldDatabase.DirectExecute(sql.str().c_str());
+        auto relation = WorldDatabase.Query("SELECT COUNT(*) FROM creature_queststarter WHERE id=74238 AND quest=33785");
+        Require(relation && relation->Fetch()[0].GetUInt64() == 1, "The recovery migration did not install exactly one Hall relation");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LootIdSet lootIds, referenceIds;
     LootTemplates_Creature.LoadAndCollectLootIds(lootIds);
@@ -63,7 +81,7 @@ void LoadKargFixture()
     sSmartScriptMgr->LoadSmartAIFromDB();
 }
 
-void CheckKargHall(bool baseline, bool missingCompanion)
+void CheckKargHall(bool baseline, bool missingCompanion, bool recovery)
 {
     Map map(Draenor, 300, 0, DIFFICULTY_NONE);
     DungeonPlayer player(map, RACE_ORC, 2620000 + KargQuest * 4 + RACE_ORC);
@@ -72,8 +90,8 @@ void CheckKargHall(bool baseline, bool missingCompanion)
     player.GetReputationMgr().LoadFromDB(nullptr);
     player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
     auto& hall = FindEnemy(map, HallSpawn);
-    Require(hall.GetEntry() == HallKarg && hall.hasInvolvedQuest(KargQuest) && !hall.hasQuest(KargQuest),
-        "The existing Hunter's Hall quest relation changed");
+    Require(hall.GetEntry() == HallKarg && hall.hasInvolvedQuest(KargQuest) && hall.hasQuest(KargQuest) == recovery,
+        "Unexpected Hunter's Hall quest relation");
     Require(hall.isQuestGiver() != baseline,
         "Hunter's Hall did not load the expected questgiver flag");
     auto const* quest = sQuestDataStore->GetQuestTemplate(KargQuest);
@@ -97,7 +115,25 @@ void CheckKargHall(bool baseline, bool missingCompanion)
             player.DestroyItemCount(packet.ItemChoiceID, player.GetItemCount(packet.ItemChoiceID), true);
     };
 
-    AcceptAt(player, map, hall, KargQuest);
+    auto rejectHallOffer = [&](DungeonPlayer& candidate)
+    {
+        UpdateQuestPhase(candidate, map, hall);
+        Require(candidate.GetQuestDialogStatus(&hall) == QuestGiverStatus::None, "Ineligible character saw a Hall Karg marker");
+        candidate.PrepareQuestMenu(hall.GetGUID());
+        Require(candidate.PlayerTalkClass->GetQuestMenu().Empty(), "Ineligible character saw a Hall Karg offer");
+        AcceptAt(candidate, map, hall, KargQuest);
+        Require(!candidate.IsActiveQuest(KargQuest), "Hall Karg accepted an ineligible character");
+    };
+    rejectHallOffer(player);
+    if (recovery)
+    {
+        DungeonPlayer alliance(map, RACE_HUMAN, 2620000 + KargQuest * 4 + RACE_HUMAN);
+        Prepare(alliance);
+        alliance.SetLevel(92);
+        alliance.SetRewardedQuest(32993);
+        alliance.SetRewardedQuest(33493);
+        rejectHallOffer(alliance);
+    }
     claim(hall, *quest);
     Require(!player.IsActiveQuest(KargQuest) && !player.GetQuestRewardStatus(KargQuest),
         "The ender offered or automatically rewarded the quest");
@@ -111,6 +147,9 @@ void CheckKargHall(bool baseline, bool missingCompanion)
     auto& original = FindEnemy(map, 347609);
     claim(original, *previous);
     Require(player.GetQuestRewardStatus(32993), "The preceding quest could not be turned in");
+    if (recovery)
+        rejectHallOffer(player);
+    UpdateQuestPhase(player, map, original);
     for (uint32 t = 0; t < 5000; t += 100)
     {
         original.Update(100);
@@ -148,19 +187,36 @@ void CheckKargHall(bool baseline, bool missingCompanion)
         companion->DespawnOrUnsummon();
         map.RemoveAllObjectsInRemoveList();
         Require(!map.GetCreature(guid), "The lost-companion control still has its original Karg actor");
-        player.SetRewardedQuest(33010);
+        UpdateQuestPhase(player, map, hall);
+        if (recovery)
+        {
+            Require(!player.GetQuestRewardStatus(33010), "The retry should work immediately after Return to the Pack");
+            auto const marker = player.GetQuestDialogStatus(&hall);
+            Require(marker == QuestGiverStatus::Quest || marker == QuestGiverStatus::Trivial,
+                "Hunter's Hall did not publish the eligible quest marker");
+            player.PrepareQuestMenu(hall.GetGUID());
+            Require(player.PlayerTalkClass->GetQuestMenu().GetMenuItemCount() == 1 &&
+                player.PlayerTalkClass->GetQuestMenu().GetItem(0).QuestId == KargQuest,
+                "Hunter's Hall did not publish the eligible quest menu");
+        }
         AcceptAt(player, map, hall, KargQuest);
-        Require(!player.IsActiveQuest(KargQuest) && !player.GetQuestRewardStatus(KargQuest),
-            "Hunter's Hall unexpectedly started an abandoned quest without an authored starter relation");
-        std::cout << "OPEN quest 33785 actual abandonment after saved Return to the Pack; Hunter's Hall cannot reoffer after companion loss\n";
-        return;
+        if (!recovery)
+        {
+            Require(!player.IsActiveQuest(KargQuest) && !player.GetQuestRewardStatus(KargQuest),
+                "Hunter's Hall unexpectedly started an abandoned quest without a starter relation");
+            std::cout << "EXPECTED COUNTERFACTUAL quest 33785 cannot reaccept at Hunter's Hall after companion loss\n";
+            return;
+        }
     }
-
-    AcceptAt(player, map, *companion, KargQuest);
+    else
+    {
+        AcceptAt(player, map, *companion, KargQuest);
+        companion->DespawnOrUnsummon();
+    }
     Require(player.IsActiveQuest(KargQuest) && player.GetQuestObjectiveData(KargQuest, ThunderlordCredit) == 0,
-        "The retained personal Karg did not reoffer the quest with a clean counter after Return to the Pack");
-    companion->DespawnOrUnsummon();
-    player.SetRewardedQuest(33010);
+        "The quest did not restart with a clean counter after Return to the Pack");
+    if (!missingCompanion)
+        player.SetRewardedQuest(33010);
     claim(hall, *quest);
     Require(!player.GetQuestRewardStatus(KargQuest), "Hunter's Hall rewarded an unfinished quest");
 
@@ -191,7 +247,10 @@ void CheckKargHall(bool baseline, bool missingCompanion)
     }
     claim(hall, *quest);
     Require(player.GetQuestRewardStatus(KargQuest) != baseline, "Unexpected native Hunter's Hall reward result");
+    if (!baseline)
+        rejectHallOffer(player);
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL Karg blocked by the missing flag\n" :
+        missingCompanion ? "PASS Hunter's Hall reaccept after companion loss and saved Return to the Pack, clean counter, 25 deaths and one reward\n" :
         "PASS original Karg offer and reaccept after saved Return to the Pack, clean counter, 25 distinct actual Thunderlord deaths and one Hunter's Hall reward\n");
 }
 }
@@ -220,7 +279,8 @@ int main(int argc, char** argv)
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         LoadKargFixture();
-        CheckKargHall(std::getenv("NAZGRIM_GRAVE_BASELINE") != nullptr, std::getenv("LEGION_KARG_LOST_COMPANION") != nullptr);
+        bool const recovery = std::getenv("LEGION_KARG_RECOVERY_SQL") || std::getenv("LEGION_KARG_RECOVERY_DEPLOYED");
+        CheckKargHall(std::getenv("NAZGRIM_GRAVE_BASELINE") != nullptr, std::getenv("LEGION_KARG_LOST_COMPANION") != nullptr, recovery);
     }
     catch (std::exception const& error)
     {
