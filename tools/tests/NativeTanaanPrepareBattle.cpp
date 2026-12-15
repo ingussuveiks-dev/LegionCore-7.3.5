@@ -11,9 +11,15 @@ template struct FixtureAccess<QuarryTextReceiptTag, &CreatureTextMgr::mTextRepea
 struct QuarrySaveTag { using Type = void (Player::*)(CharacterDatabaseTransaction&); friend Type Access(QuarrySaveTag); };
 struct QuarryLoadTag { using Type = void (Player::*)(PreparedQueryResult); friend Type Access(QuarryLoadTag); };
 struct QuarryFunctionsTag { using Type = FunctionProcessor Unit::*; friend Type Access(QuarryFunctionsTag); };
+struct QuarrySceneStatusTag
+{
+    using Type = std::unordered_map<uint32, SceneEventStatus> Player::*;
+    friend Type Access(QuarrySceneStatusTag);
+};
 template struct FixtureAccess<QuarrySaveTag, &Player::_SaveQuestStatus>;
 template struct FixtureAccess<QuarryLoadTag, &Player::_LoadQuestStatusObjectives>;
 template struct FixtureAccess<QuarryFunctionsTag, &Unit::m_Functions>;
+template struct FixtureAccess<QuarrySceneStatusTag, &Player::m_sceneStatus>;
 
 namespace
 {
@@ -54,14 +60,8 @@ std::vector<Route> const PrepareBattleRoutes =
     {BattleOfTheForge, RACE_HUMAN, 90, 258964, 258964, {}, {}, 0, 0, {}, 0, false, 0, TanaanIntro}
 };
 
-void LoadPrepareBattleScenes()
+void ApplyQuarryBlessingConditionCandidate()
 {
-    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (162685,163246,163770,167887)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (719,729,753,831)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (719,729,753,831)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=162685 AND spell_effect=162540");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN (78996,79537,83949)");
     if (char const* path = std::getenv("LEGION_TANAAN_BLESSING_TARGET_SQL"))
     {
         auto shadow = WorldDatabase.Query("SHOW CREATE TABLE conditions");
@@ -75,6 +75,16 @@ void LoadPrepareBattleScenes()
         WorldDatabase.DirectExecute(sql.str().c_str());
         WorldDatabase.DirectExecute(sql.str().c_str());
     }
+}
+
+void LoadPrepareBattleScenes()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (162685,163246,163770,167887)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (719,729,753,831)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (719,729,753,831)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=162685 AND spell_effect=162540");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN (78996,79537,83949)");
     Require(sSpellMgr->GetSpellInfo(ForgePhase) && sSpellMgr->GetSpellInfo(BlackhandReveal), "The native Forge phase and reveal spells must exist before loading the link");
     for (char const* candidate : {"LEGION_TANAAN_PREPARE_SQL", "LEGION_TANAAN_ARMING_ALLIANCE_SQL"})
     {
@@ -94,7 +104,6 @@ void LoadPrepareBattleScenes()
     sSpellMgr->LoadSpellScene();
     sSpellMgr->LoadSpellLinked();
     sSpellMgr->LoadSpellAreas();
-    sConditionMgr->LoadConditions();
     sCreatureTextMgr->LoadCreatureTexts();
     for (auto const& [speaker, broadcast] : {std::pair{DrekThar, 83381u}, std::pair{Maladaar, 83382u}})
     {
@@ -145,6 +154,24 @@ void AcknowledgeScene(DungeonPlayer& player, uint32 sceneId)
     playback.SceneInstanceID = instance;
     player.GetSession()->HandleScenePlaybackComplete(playback);
     Require(player.HasSceneStatus(sceneId, SCENE_COMPLETE), "The native playback acknowledgement was not recorded");
+}
+
+void CheckQuarrySceneAfterReload(DungeonPlayer& player, Map& map, Creature& actor, uint32 aura, uint32 scene)
+{
+    Require(player.HasSceneStatus(scene, SCENE_COMPLETE) && !player.HasAura(aura),
+        "The reload requires an acknowledged scene with its presentation aura removed");
+
+    // The scenario presentation is transient. Preserve the accepted quest and
+    // inventory while reconstructing the corresponding state of a new login.
+    (player.*Access(QuarrySceneStatusTag{})).clear();
+    (player.*Access(CostOfWarSceneInstancesTag{})).clear();
+    UpdateQuestPhase(player, map, actor);
+    Require(player.HasAura(aura) && player.HasSceneStatus(scene, SCENE_LAUNCH),
+        "The quarry phase did not reconstruct its presentation after scene state was lost");
+    AcknowledgeScene(player, scene);
+    UpdateQuestPhase(player, map, actor);
+    Require(player.HasSceneStatus(scene, SCENE_COMPLETE) && !player.HasAura(aura) && player.InSamePhase(&actor),
+        "The rebuilt scene did not bring the player back to the original quest actor");
 }
 
 void CheckWarningReload(DungeonPlayer& player, uint32 questId)
@@ -253,6 +280,14 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     auto const& objective = quest->GetObjectives().front();
     Require(objective.Type == QUEST_OBJECTIVE_ITEM && objective.ObjectID == PrepareWeapons && objective.Amount == 30,
         "The original weapon requirement changed");
+    bool const reloadScenes = std::getenv("LEGION_TANAAN_RELOAD_QUARRY_SCENES");
+    if (reloadScenes)
+    {
+        CheckQuarrySceneAfterReload(player, map, giver, CaveToRidge, 753);
+        Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE &&
+            !player.GetQuestRewardStatus(route.Quest) && !player.GetItemCount(PrepareWeapons),
+            "Reconstructing the arrival presentation changed quest or weapon progress");
+    }
     sScriptMgr->OnUpdate(&player, 50);
     Require(!player.HasHeardBlackrockQuarryWarning(route.Quest), "Blackhand yelled before the player collected the weapons");
     CollectQuestItems(player, map, objective);
@@ -334,6 +369,16 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     UpdateQuestPhase(player, map, cordana);
     Require(player.HasSceneStatus(armingScene, SCENE_COMPLETE) && !player.HasAura(armingAura),
         "Quarry area refresh replayed Arming Prisoners");
+    if (reloadScenes)
+    {
+        CheckQuarrySceneAfterReload(player, map, cordana, armingAura, armingScene);
+        player.GetSession()->HandleQuestGiverChooseReward(reward);
+        Require(player.GetQuestRewardStatus(route.Quest) && player.GetMoney() == moneyAfter &&
+            !player.GetItemCount(reward.ItemChoiceID) && !player.HasAura(otherArmingAura),
+            "Reconstructing the faction presentation duplicated the previous reward or selected the other scene");
+        std::cout << "PASS quest " << route.Quest
+            << " reconstructed both quarry presentations from the surviving quest states without duplicate rewards\n";
+    }
     AcceptAt(player, map, cordana, BattleOfTheForge);
     for (uint32 elapsed = 0; elapsed < 1000 && !player.HasSceneStatus(BlackhandRevealScene, SCENE_LAUNCH); elapsed += 50)
         player.Unit::Update(50);
@@ -373,7 +418,8 @@ int main(int argc, char** argv)
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         LoadCombatFixture(PrepareBattleRoutes, true, false, false,
-            {DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn}, {169095, 169096, 169097, 169098});
+            {DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn},
+            {169095, 169096, 169097, 169098}, ApplyQuarryBlessingConditionCandidate);
         LoadAllianceRally();
         LoadPrepareBattleScenes();
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());

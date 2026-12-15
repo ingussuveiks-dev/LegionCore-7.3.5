@@ -518,7 +518,8 @@ std::string SqlIds(std::set<uint64> const& ids)
 }
 
 void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemStart, bool naturalItemLoot,
-    std::initializer_list<uint64> additionalCreatureSpawns = {}, std::set<uint64> const& additionalSpellTargets = {})
+    std::initializer_list<uint64> additionalCreatureSpawns = {}, std::set<uint64> const& additionalSpellTargets = {},
+    void (*prepareConditions)() = nullptr)
 {
     std::set<uint64> quests, questgivers, objectives, clickActors, smartActors, objectSpawns, gossipMenus;
     for (Route const& route : routes)
@@ -596,6 +597,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         (smartIds.empty() ? "" : " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(" + smartIds + "))") +
         (gossipIds.empty() ? "" : " OR (SourceTypeOrReferenceId=15 AND SourceGroup IN(" + gossipIds + "))") +
         (clickIds.empty() ? "" : " OR (SourceTypeOrReferenceId=18 AND SourceGroup IN(" + clickIds + "))")).c_str());
+    if (prepareConditions)
+        prepareConditions();
     if (copter)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints AS SELECT * FROM legion_world.waypoints WHERE entry=79677");
     if (!smartIds.empty())
