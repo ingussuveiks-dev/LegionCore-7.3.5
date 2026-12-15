@@ -45,7 +45,16 @@ public:
 
     void OnPlayerLeave(Player* player) override
     {
+        CancelShipTransfer(*player, false);
         ClearBombAuras(*player);
+    }
+
+    void CancelShipTransfer(Player& player, bool loggingOut)
+    {
+        if (_battleship)
+            _battleship->CancelTransfer(player, loggingOut);
+        if (_finale)
+            _finale->CancelTransfer(player, loggingOut);
     }
 
     void Update(uint32 diff) override
@@ -53,6 +62,16 @@ public:
         auto* scenario = GetBattle();
         if (!scenario)
             return;
+
+        if (_battleship || _finale)
+            for (auto const& ref : instance->GetPlayers())
+                if (auto* player = ref.getSource())
+                {
+                    if (_battleship)
+                        _battleship->FinishTransfer(*player, diff);
+                    if (_finale)
+                        _finale->FinishTransfer(*player, diff);
+                }
 
         auto const step = scenario->GetCurrentStep();
         if (step <= HarborStep)
@@ -446,9 +465,6 @@ private:
         }
         PublishDeckBombs();
         PublishDeckGuards();
-        for (auto const& ref : instance->GetPlayers())
-            if (auto* player = ref.getSource(); player && !player->HasPendingTeleport())
-                _battleship->FinishTransfer(*player);
         if (!_fighter)
             if (auto* fighter = _battleship->TryLaunchMachinist())
                 _fighter = fighter->GetGUID();
@@ -513,9 +529,6 @@ private:
         _finale->Update(diff);
         if (!GetBattle()->IsCompleted(false))
         {
-            for (auto const& ref : instance->GetPlayers())
-                if (auto* player = ref.getSource(); player && !player->HasPendingTeleport())
-                    _finale->FinishTransfer(*player);
             PublishCovers();
             if (!UpdateFlagshipIntro(*blackhand, diff))
                 return;
@@ -982,6 +995,19 @@ struct go_shattrath_talador_portal : GameObjectAI
         return false;
     }
 };
+
+class player_shattrath_ship_flight : public PlayerScript
+{
+public:
+    player_shattrath_ship_flight() : PlayerScript("player_shattrath_ship_flight") { }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        if (player->FindMap() && player->GetMapId() == MapId)
+            if (auto* battle = GetController(*player))
+                battle->CancelShipTransfer(*player, true);
+    }
+};
 }
 
 void AddSC_battle_for_shattrath()
@@ -990,6 +1016,7 @@ void AddSC_battle_for_shattrath()
     new ShattrathEntry::ArchTrigger();
     new instance_battle_for_shattrath();
     new npc_shattrath_scenario_guide();
+    new player_shattrath_ship_flight();
     RegisterAuraScript(spell_shattrath_marked_for_death);
     RegisterSpellScript(spell_shattrath_killing_blow);
     RegisterSpellScript(spell_shattrath_pick_up_bomb);

@@ -4,6 +4,7 @@
 #include "GameObject.h"
 #include "QuestObjectScope.h"
 #include "ShattrathIronStarSteering.h"
+#include "ShattrathShipFlight.h"
 
 namespace ShattrathFlagship
 {
@@ -55,36 +56,28 @@ namespace ShattrathFlagship
         {
             return ActiveStep() && HasActiveQuest(player) && khadgar.GetGUID() == _khadgar && khadgar.GetEntry() == Khadgar &&
                 khadgar.GetMap() == &_map && khadgar.IsAlive() && player.InSamePhase(&khadgar) &&
-                player.IsWithinDistInMap(&khadgar, INTERACTION_DISTANCE) && !player.HasPendingTeleport() &&
-                player.GetUnitBeingMoved() == &player;
+                player.IsWithinDistInMap(&khadgar, INTERACTION_DISTANCE) && _transfers.CanBegin(player);
         }
 
         bool BeginTransfer(Player& player, Creature const& khadgar)
         {
-            if (!CanBeginTransfer(player, khadgar))
-                return false;
-            auto receipt = player.GetQuestCancellationReceipt(QuestFor(player));
-            if (!receipt || receipt->load(std::memory_order_acquire) || !player.TeleportTo(_map.GetId(), &Landing) ||
-                !player.IsBeingTeleportedNear())
-                return false;
-            _transfers.insert_or_assign(player.GetGUID(), std::move(receipt));
-            return true;
+            return CanBeginTransfer(player, khadgar) && _transfers.Begin(player, QuestFor(player));
         }
 
-        bool FinishTransfer(Player& player)
+        bool FinishTransfer(Player& player, uint32 diff = 0)
         {
-            auto transfer = _transfers.find(player.GetGUID());
-            if (transfer == _transfers.end() || player.HasPendingTeleport())
-                return false;
-            auto receipt = std::move(transfer->second);
-            _transfers.erase(transfer);
+            auto receipt = _transfers.Update(player, diff);
             auto* scenario = ActiveStep();
-            if (!scenario || !HasActiveQuest(player) || !StillAccepted(player, receipt) ||
-                player.GetExactDist(&Landing) > 1.f)
+            if (!scenario || !receipt || !HasActiveQuest(player) || !StillAccepted(player, receipt))
                 return false;
             _boarded.insert_or_assign(player.GetGUID(), std::move(receipt));
             scenario->UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, BoardEvent, 1, 0, &player, &player);
             return true;
+        }
+
+        void CancelTransfer(Player& player, bool loggingOut)
+        {
+            _transfers.Cancel(player, loggingOut, loggingOut);
         }
 
         bool BeginMark(Creature& blackhand, Player& target)
@@ -275,7 +268,7 @@ namespace ShattrathFlagship
         uint32 _eruptionRemaining = 0;
         std::array<ObjectGuid, 4> _cover{};
         std::bitset<4> _broken;
-        std::unordered_map<ObjectGuid, std::shared_ptr<QuestCancellationReceipt const>> _transfers;
+        ShattrathShipFlight::Transfers _transfers{ShattrathShipFlight::Ship::Flagship, Landing};
         std::unordered_map<ObjectGuid, std::shared_ptr<QuestCancellationReceipt const>> _boarded;
         std::unordered_set<ObjectGuid> _movie;
         std::unordered_set<ObjectGuid> _finishedMovie;

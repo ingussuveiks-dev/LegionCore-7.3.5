@@ -2,6 +2,7 @@
 
 #include "QuestObjectScope.h"
 #include "ShattrathIronStarSteering.h"
+#include "ShattrathShipFlight.h"
 #include "MoveSpline.h"
 #include "Vehicle.h"
 #include <bitset>
@@ -60,7 +61,7 @@ namespace ShattrathBattleship
             return scenario && confrontation && scenario->GetAchievementMgr().IsCompletedCriteriaTree(confrontation) &&
                 guide.GetMap() == &_map && guide.GetEntry() == KhadgarEntry && guide.GetGUID() == _guide &&
                 guide.IsAlive() && rider.InSamePhase(&guide) && rider.IsWithinDistInMap(&guide, INTERACTION_DISTANCE) &&
-                IsEligible(rider) && !rider.HasPendingTeleport() && rider.GetUnitBeingMoved() == &rider;
+                IsEligible(rider) && _transfers.CanBegin(rider);
         }
 
         bool IsBoarded(Player& player) const
@@ -72,34 +73,24 @@ namespace ShattrathBattleship
 
         bool BeginTransfer(Player& rider, Creature const& guide)
         {
-            if (!CanBeginTransfer(rider, guide))
-                return false;
-
-            auto receipt = rider.GetQuestCancellationReceipt(QuestFor(rider));
-            if (!receipt || receipt->load(std::memory_order_acquire) ||
-                !rider.TeleportTo(_map.GetId(), &DeckLanding) || !rider.IsBeingTeleportedNear())
-                return false;
-
-            _transfers.insert_or_assign(rider.GetGUID(), std::move(receipt));
-            return true;
+            return CanBeginTransfer(rider, guide) && _transfers.Begin(rider, QuestFor(rider));
         }
 
-        bool FinishTransfer(Player& rider)
+        bool FinishTransfer(Player& rider, uint32 diff = 0)
         {
-            auto transfer = _transfers.find(rider.GetGUID());
-            if (transfer == _transfers.end() || rider.HasPendingTeleport())
-                return false;
-
-            auto receipt = std::move(transfer->second);
-            _transfers.erase(transfer);
+            auto receipt = _transfers.Update(rider, diff);
             auto* scenario = GetWeaponStep();
-            if (!scenario || !IsEligible(rider) || !StillAccepted(rider, receipt) ||
-                rider.GetExactDist(&DeckLanding) > 1.f)
+            if (!scenario || !receipt || !IsEligible(rider) || !StillAccepted(rider, receipt))
                 return false;
 
             _boarded.insert_or_assign(rider.GetGUID(), std::move(receipt));
             scenario->UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, ReachBattleshipEvent, 1, 0, &rider, &rider);
             return true;
+        }
+
+        void CancelTransfer(Player& rider, bool loggingOut)
+        {
+            _transfers.Cancel(rider, loggingOut, loggingOut);
         }
 
         void OnDeath(Creature& actor, Unit* killer)
@@ -334,7 +325,7 @@ namespace ShattrathBattleship
         ObjectGuid _fighter;
         std::array<ObjectGuid, 6> _guards{};
         std::bitset<6> _guardDeaths;
-        std::unordered_map<ObjectGuid, std::shared_ptr<QuestCancellationReceipt const>> _transfers;
+        ShattrathShipFlight::Transfers _transfers{ShattrathShipFlight::Ship::Outer, DeckLanding};
         std::unordered_map<ObjectGuid, std::shared_ptr<QuestCancellationReceipt const>> _boarded;
         std::unordered_set<ObjectGuid> _machinistBombs;
         uint32 _napalmTimer = 0;

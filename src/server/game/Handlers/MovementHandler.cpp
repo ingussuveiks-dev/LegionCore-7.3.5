@@ -28,6 +28,7 @@
 #include "BrokenShoreRavenSeat.h"
 #include "CouncilArtifactGift.h"
 #include "QuestData.h"
+#include "ShattrathShipFlightMovement.h"
 #include "TimeSync.h"
 #include "SpellMgr.h"
 #include "Timer.h"
@@ -310,7 +311,8 @@ void WorldSession::HandleMovementOpcode(OpcodeClient opcode, MovementInfo& movem
                 if (charmer->IsPlayer())
                     plrMover = charmer->ToPlayer();
 
-    if (plrMover && (plrMover->IsBeingTeleported() || plrMover->IsMapObjectArrivalProtected() || plrMover->IsMovieMovementHeld()))
+    if (plrMover && (plrMover->IsBeingTeleported() || plrMover->IsMapObjectArrivalProtected() ||
+        plrMover->IsMovieMovementHeld() || ShattrathShipFlight::HoldsMovement(*plrMover)))
         return;
 
     GetPlayer()->ValidateMovementInfo(&movementInfo);
@@ -588,6 +590,8 @@ void WorldSession::HandleMoveTimeSkipped(WorldPackets::Movement::MoveTimeSkipped
 void WorldSession::HandleMoveSplineDone(WorldPackets::Movement::MoveSplineDone& packet)
 {
     Player* player = GetPlayer();
+    if (ShattrathShipFlight::HoldsMovement(*player))
+        return;
     MovementInfo movementInfo = packet.movementInfo;
     _player->ValidateMovementInfo(&movementInfo);
 
@@ -749,7 +753,7 @@ void WorldSession::RelocateMover(MovementInfo &movementInfo)
     // ACKs still pass validation/anticheat bookkeeping in their handlers, but
     // stale pre-arrival movement must not replace the protected flags/position.
     if (Player* player = mover->ToPlayer())
-        if (player->IsMapObjectArrivalProtected() || player->IsMovieMovementHeld())
+        if (player->IsMapObjectArrivalProtected() || player->IsMovieMovementHeld() || ShattrathShipFlight::HoldsMovement(*player))
             return;
 
     Map* map = mover->GetMap();
