@@ -65,7 +65,8 @@ enum Spells : uint32
     SPELL_LEAVE_TUTORIAL = 219912,
     SPELL_LESSON_FIREBALL = 209368,
     SPELL_DIVINE_SHIELD = 642,
-    SPELL_FROST_NOVA = 122
+    SPELL_FROST_NOVA = 122,
+    SPELL_HEX = 51514
 };
 
 // CreatureTemplateWDB 112639 also lists 11686, its invisible display.
@@ -80,7 +81,9 @@ enum Criteria : uint32
 
 enum InstanceData : uint32
 {
-    DATA_SPAR_SURRENDER = 1
+    DATA_SPAR_SURRENDER = 1,
+    DATA_HEX_TARGET,
+    DATA_TRAINEE
 };
 
 enum class CombatStage : uint8
@@ -133,6 +136,41 @@ struct BoostDeckDefenderAI : public ScriptedAI
         if (UpdateVictim())
             DoMeleeAttackIfReady();
     }
+};
+
+bool IsAppliedLessonHex(Player const* player, Unit const* target)
+{
+    if (!player || !target || !player->IsAlive() || !target->IsAlive() || !player->GetTransport() ||
+        player->GetTransport() != target->GetTransport() || player->GetMap() != target->GetMap())
+        return false;
+
+    InstanceScript const* instance = player->GetInstanceScript();
+    return instance && instance->GetGuidData(DATA_TRAINEE) == player->GetGUID() &&
+        instance->GetGuidData(DATA_HEX_TARGET) == target->GetGUID() && target->HasAura(SPELL_HEX, player->GetGUID());
+}
+
+struct BoostHexTargetAI : ScriptedAI
+{
+    explicit BoostHexTargetAI(Creature* creature) : ScriptedAI(creature) { }
+
+    void AttackStart(Unit*) override { }
+    void UpdateAI(uint32) override { }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        Player* player = caster ? caster->ToPlayer() : nullptr;
+        if (spell->Id == SPELL_HEX && IsAppliedLessonHex(player, me))
+            if (Scenario* scenario = sScenarioMgr->GetScenario(me->GetInstanceId()))
+                scenario->UpdateAchievementCriteria(CRITERIA_TYPE_CAST_SPELL, SPELL_HEX, 0, 0, me, player);
+    }
+};
+
+class achievement_boost_lesson_hex : public AchievementCriteriaScript
+{
+public:
+    achievement_boost_lesson_hex() : AchievementCriteriaScript("achievement_boost_lesson_hex") { }
+
+    bool OnCheck(Player* player, Unit* target) override { return IsAppliedLessonHex(player, target); }
 };
 
 // WorldSafeLocs 5219 and 5752 are transport-local boost spawn positions.
@@ -256,7 +294,7 @@ public:
     {
         instance_boost_experience_InstanceScript(InstanceMap* map, bool alliance) :
             InstanceScript(map), _alliance(alliance), _setupTimer(500), _setupComplete(false),
-            _visibilityTimer(0), _trainingDummySpawned(false), _lastCombatStep(0xFF), _exitSpawned(false) { }
+            _visibilityTimer(0), _lastCombatStep(0xFF), _exitSpawned(false) { }
 
         bool _alliance;
         uint32 _setupTimer;
@@ -264,13 +302,13 @@ public:
         bool _foreignScenarioReported = false;
         bool _arrivalBarsPending = false;
         uint32 _visibilityTimer;
-        bool _trainingDummySpawned;
+        uint32 _practiceTargetEntry = 0;
         uint8 _lastCombatStep;
         bool _exitSpawned;
         ObjectGuid _transportGuid;
         ObjectGuid _trainerGuid;
         ObjectGuid _traineeGuid;
-        ObjectGuid _trainingDummyGuid;
+        ObjectGuid _practiceTargetGuid;
         WorldLocation _graveyard;
         std::vector<ObjectGuid> _passengerGuids;
         std::vector<ObjectGuid> _defenderGuids;
@@ -309,6 +347,11 @@ public:
                 return;
 
             ObjectGuid guid = creature->GetGUID();
+            if (guid == GetGuidData(DATA_HEX_TARGET))
+            {
+                damage = 0;
+                return;
+            }
             if (std::find(_constructGuids.begin(), _constructGuids.end(), guid) != _constructGuids.end())
             {
                 // Real, killable lesson actors. Only the trainee and their
@@ -356,6 +399,15 @@ public:
             creature->MonsterSay("I yield!", LANG_UNIVERSAL, ObjectGuid::Empty);
             creature->DespawnOrUnsummon(5000);
             SetGuidData(DATA_SPAR_SURRENDER, guid);
+        }
+
+        ObjectGuid GetGuidData(uint32 type) const override
+        {
+            if (type == DATA_TRAINEE)
+                return _traineeGuid;
+            if (type == DATA_HEX_TARGET && _practiceTargetEntry && _practiceTargetEntry != NPC_TRAINING_DUMMY)
+                return _practiceTargetGuid;
+            return InstanceScript::GetGuidData(type);
         }
 
         void SetGuidData(uint32 type, ObjectGuid guid) override
@@ -655,45 +707,59 @@ public:
                 SetArcaneConstructsForStep(GetPlayer(), scenario->GetCurrentStep(), scenario->GetStepCount(false));
         }
 
-        void SetTrainingDummyForStep(Player* player, uint32 step, uint8 stepCount)
+        void SetPracticeTargetForStep(Player* player, uint32 step, uint8 stepCount)
         {
             SetArcaneConstructsForStep(player, step, stepCount);
             Scenario* scenario = sScenarioMgr->GetScenario(instance->GetInstanceId());
             CriteriaTree const* tree = scenario ? sAchievementMgr->GetCriteriaTree(scenario->GetScenarioCriteriaByStep(step)) : nullptr;
             // Ordinary target lessons keep one immortal dummy. AoE/kill-based
             // lessons replace it with actual destructible constructs.
-            bool shouldSpawn = player && stepCount >= 5 &&
-                step >= GetFirstTargetLesson(GetScenarioFor(player)) && step < uint32(stepCount - 4) && !NeedsArcaneConstructs(tree);
+            bool const needsTarget = player && scenario && stepCount >= 5 &&
+                step >= GetFirstTargetLesson(scenario->GetScenarioId()) && step < uint32(stepCount - 4) && !NeedsArcaneConstructs(tree);
+            uint32 entry = 0;
+            if (needsTarget)
+                entry = HasLessonCriterion(tree, CRITERIA_TYPE_CAST_SPELL, SPELL_HEX) ?
+                    (_alliance ? NPC_ALLIANCE_SPAR : NPC_HORDE_SPAR) : NPC_TRAINING_DUMMY;
 
-            if (_trainingDummySpawned == shouldSpawn)
+            Creature* previousTarget = instance->GetCreature(_practiceTargetGuid);
+            if (_practiceTargetEntry == entry && (!entry || (previousTarget && previousTarget->IsAlive())))
                 return;
 
-            if (!_trainingDummyGuid.IsEmpty())
+            if (!_practiceTargetGuid.IsEmpty())
             {
-                if (Creature* dummy = instance->GetCreature(_trainingDummyGuid))
-                    dummy->DespawnOrUnsummon();
+                if (previousTarget)
+                {
+                    if (_practiceTargetEntry == NPC_TRAINING_DUMMY)
+                        previousTarget->DespawnOrUnsummon();
+                    else
+                    {
+                        // Give the successful transformation time to appear on the client.
+                        previousTarget->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                        previousTarget->DespawnOrUnsummon(2500);
+                    }
+                }
 
                 _passengerGuids.erase(std::remove(_passengerGuids.begin(), _passengerGuids.end(),
-                    _trainingDummyGuid), _passengerGuids.end());
-                _trainingDummyGuid.Clear();
+                    _practiceTargetGuid), _passengerGuids.end());
+                _practiceTargetGuid.Clear();
             }
 
-            _trainingDummySpawned = false;
-            if (!shouldSpawn)
+            _practiceTargetEntry = 0;
+            if (!entry)
                 return;
 
             // Keep the target on the lesson deck beside the trainer, facing
             // across the lesson area. Both factions use the same local layout.
-            Position const dummyPosition = Offset(Deck(), 5.0f, -8.0f, 0.0f, 1.5708f);
+            Position const targetPosition = Offset(Deck(), 5.0f, -8.0f, 0.0f, 1.5708f);
             if (Transport* transport = GetGunship())
-                if (TempSummon* dummy = SummonPassenger(transport, NPC_TRAINING_DUMMY, dummyPosition))
+                if (TempSummon* target = SummonPassenger(transport, entry, targetPosition))
                 {
-                    dummy->SetReactState(REACT_PASSIVE);
-                    // Fear still applies for the lesson criterion, but its
-                    // fleeing motion must not move a shipboard training dummy.
-                    dummy->SetControlled(true, UNIT_STATE_ROOT);
-                    _trainingDummyGuid = dummy->GetGUID();
-                    _trainingDummySpawned = true;
+                    target->setFaction(14);
+                    target->SetReactState(REACT_PASSIVE);
+                    // Keep the practice target aboard through crowd control.
+                    target->SetControlled(true, UNIT_STATE_ROOT);
+                    _practiceTargetGuid = target->GetGUID();
+                    _practiceTargetEntry = entry;
                     _visibilityTimer = 500;
                 }
         }
@@ -775,7 +841,7 @@ public:
             if (!_setupComplete)
                 SpawnStaticPassengers(transport, *player);
 
-            SetTrainingDummyForStep(player, scenario->GetCurrentStep(), scenario->GetStepCount(false));
+            SetPracticeTargetForStep(player, scenario->GetCurrentStep(), scenario->GetStepCount(false));
             EnsureDoomguardShard(player, scenario->GetCurrentStep());
             scenario->SendStepUpdate(player, true);
             player->SendActionButtons(1);
@@ -796,6 +862,12 @@ public:
         void OnCreatureCreate(Creature* creature) override
         {
             InstanceScript::OnCreatureCreate(creature);
+            if (creature->GetGUID() == GetGuidData(DATA_HEX_TARGET))
+            {
+                if (!creature->AIM_Initialize(new BoostHexTargetAI(creature)))
+                    TC_LOG_ERROR("scripts", "Boost tutorial Hex target %u failed to initialize its AI", creature->GetEntry());
+                return;
+            }
             if (creature->GetGUID() != _trainerGuid)
                 return;
 
@@ -1142,7 +1214,7 @@ public:
                 return;
 
             uint8 stepCount = scenario->GetStepCount(false);
-            SetTrainingDummyForStep(GetPlayer(), newStep, stepCount);
+            SetPracticeTargetForStep(GetPlayer(), newStep, stepCount);
             switch (GetCombatStage(newStep, stepCount))
             {
                 case CombatStage::OneOpponent:
@@ -1588,5 +1660,6 @@ void AddSC_boost_experience()
     new npc_boost_exit();
     RegisterCreatureAI(npc_boost_training_dummy);
     new npc_boost_sparring_opponent();
+    new achievement_boost_lesson_hex();
     new player_boost_tutorial_bars();
 }
