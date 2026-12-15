@@ -1,4 +1,6 @@
 #include "ShattrathShipFlightMovement.h"
+#include "SpellAuras.h"
+#include "SpellPackets.h"
 
 void CheckOuterShipDepartureGeometry(DungeonPlayer& rider, Creature& guide, G3D::Vector3 const& launch)
 {
@@ -49,10 +51,20 @@ void WaitForShipFlight(DungeonPlayer& rider, InstanceScript& script, Position co
 {
     Position const origin = rider.GetPosition();
     int32 const duration = rider.movespline->Duration();
+    AuraApplication* displacement = rider.GetAuraApplication(aura, rider.GetGUID());
     Require(!rider.HasPendingTeleport() && !rider.movespline->Finalized() &&
-        rider.HasAura(aura, rider.GetGUID()) && ShattrathShipFlight::HoldsMovement(rider),
+        displacement && ShattrathShipFlight::HoldsMovement(rider),
         "Khadgar did not launch the native displacement spline before teleport");
     Require(duration >= 8000 && duration < 25000, "The ship flight duration was outside the observed sequence");
+
+    WorldPackets::Spells::AuraUpdate visualPacket;
+    visualPacket.UnitGUID = rider.GetGUID();
+    auto& auraInfo = visualPacket.Auras.emplace_back();
+    displacement->BuildUpdatePacket(auraInfo, false);
+    uint32 const expectedLink = aura == ShattrathShipFlight::OuterDisplacement ? 73546 : 72266;
+    Require(auraInfo.AuraData && auraInfo.AuraData->SpellID == aura &&
+        auraInfo.AuraData->SpellXSpellVisualID == expectedLink && visualPacket.Write()->size() > 0,
+        "The displacement aura packet did not contain its native arcane orb visual link");
 
     WorldPackets::Movement::MoveTeleportAck ack{WorldPacket(CMSG_MOVE_TELEPORT_ACK)};
     ack.MoverGUID = rider.GetGUID();
@@ -84,7 +96,8 @@ void WaitForShipFlight(DungeonPlayer& rider, InstanceScript& script, Position co
     script.Update(50);
     Require(rider.IsBeingTeleportedNear() && ShattrathShipFlight::HoldsMovement(rider),
         "An acknowledgement for the wrong mover unlocked the ship transfer");
-    std::cout << "PASS displacement " << aura << " flew for " << duration << " ms and waited for its rider's deck ACK\n";
+    std::cout << "PASS displacement " << aura << " sent visual link " << expectedLink << ", flew for " << duration
+        << " ms and waited for its rider's deck ACK\n";
 }
 
 void CheckShipFlightReleased(DungeonPlayer& rider, uint32 aura)
