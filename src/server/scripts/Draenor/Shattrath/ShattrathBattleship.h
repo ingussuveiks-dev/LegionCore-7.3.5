@@ -66,9 +66,13 @@ namespace ShattrathBattleship
 
         bool IsBoarded(Player& player) const
         {
+            return GetWeaponStep() && IsEligible(player) && !player.HasPendingTeleport() && GetBoardingReceipt(player);
+        }
+
+        ShattrathShipFlight::Transfers::Receipt const* GetBoardingReceipt(Player& player) const
+        {
             auto const boarded = _boarded.find(player.GetGUID());
-            return GetWeaponStep() && IsEligible(player) && boarded != _boarded.end() &&
-                StillAccepted(player, boarded->second) && !player.HasPendingTeleport();
+            return boarded != _boarded.end() && StillAccepted(player, boarded->second) ? &boarded->second : nullptr;
         }
 
         bool BeginTransfer(Player& rider, Creature const& guide)

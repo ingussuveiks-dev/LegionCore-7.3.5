@@ -32,7 +32,7 @@ struct ScenarioEntry {int Type=0;};
 enum Difficulty : uint32 { DIFFICULTY_NORMAL_SCENARIO=12,DIFFICULTY_N_SCENARIO=12 };
 constexpr uint32 LFG_FLAG_USER_TELEPORT_NOT_ALLOWED=0x0800;
 struct WorldSafeLocsEntry {uint32 ID=5480,MapID=1489;struct {float X=-43.1440964f,Y=1160.33679f,Z=-74.353569f,O=27.7250366f;}Loc;};
-struct SafeStore {WorldSafeLocsEntry value;bool missing=false;WorldSafeLocsEntry const* LookupEntry(uint32 id){return missing||id!=5480?nullptr:&value;}} sWorldSafeLocsStore;
+struct SafeStore {WorldSafeLocsEntry value;bool missing=false;WorldSafeLocsEntry const* LookupEntry(uint32 id){return missing||id!=value.ID?nullptr:&value;}} sWorldSafeLocsStore;
 struct MapDifficultyEntry {uint32 DifficultyID=12;};
 struct DB2Manager {MapDifficultyEntry value;bool missing=false;MapDifficultyEntry const* GetDefaultMapDifficulty(uint32){return missing?nullptr:&value;}} sDB2Manager;
 struct ScenarioStore {ScenarioEntry value;bool missing=false;ScenarioEntry const* LookupEntry(uint32 id){return missing||!id?nullptr:&value;}} sScenarioStore;
@@ -317,6 +317,49 @@ int main()
     SharedWarriorEntrances();
 #ifndef WARRIOR_RESUME_BASELINE
     WarriorEarlyLogin();
+#endif
+#if !defined(WARRIOR_RESUME_BASELINE) && !defined(WARRIOR_LOGIN_SOURCE_BASELINE)
+    // The party can first enter after the Iron Star arrives. LFG 778 has no port coordinates.
+    lfgManager.missing = false;
+    lfgManager.shared = false;
+    lfgManager.fallbackAlways = false;
+    lfgManager.data.dbc = &lfgManager.data.entry;
+    lfgManager.data.entry.ScenarioID = 331;
+    lfgManager.data.id = 778;
+    lfgManager.data.map = sMapStore.value.ID = 1207;
+    lfgManager.data.x = lfgManager.data.y = lfgManager.data.z = 0;
+    sWorldSafeLocsStore.missing = false;
+    sWorldSafeLocsStore.value = {4697, 1207, {3029.214355f, 2806.744873f, 67.415016f, 84.982239f}};
+    Player lateArrival;
+    lateArrival.map.entry.ID = 1207;
+    lateArrival.pos = {3912.f, 2858.f, 19.0521f};
+    Scenario liveShattrath{&lateArrival.map, 331, 4};
+    scenarios.entries[42] = &liveShattrath;
+    lateArrival.RecordScenarioEntrance();
+    ScenarioResume const checkpoint = lateArrival.m_scenarioResume;
+    assert(checkpoint.instance == 42 && checkpoint.scenario == 331 && checkpoint.map == 1207);
+    assert(checkpoint.x == sWorldSafeLocsStore.value.Loc.X && checkpoint.y == sWorldSafeLocsStore.value.Loc.Y &&
+        checkpoint.z == sWorldSafeLocsStore.value.Loc.Z && std::abs(checkpoint.o - 1.48322f) < 0.001f);
+    lateArrival.PrepareScenarioLogin(1207, 42);
+    assert(lateArrival.GetPositionX() == 3912.f && lateArrival.m_scenarioLoginInstance == 42);
+
+    Player fresh;
+    fresh.map.entry.ID = 1207;
+    fresh.pos = lateArrival.pos;
+    fresh.m_scenarioResume = checkpoint;
+    fresh.m_scenarioResume.boot--;
+    fresh.PrepareScenarioLogin(1207, 42);
+    assert(fresh.GetPositionX() == checkpoint.x && !fresh.m_scenarioLoginInstance && fresh.GetScenarioId() == 331);
+
+    for (bool missing : {false, true})
+    {
+        sWorldSafeLocsStore.missing = missing;
+        sWorldSafeLocsStore.value.MapID = 1116;
+        lateArrival.m_scenarioResume = {};
+        lateArrival.RecordScenarioEntrance();
+        assert(!lateArrival.m_scenarioResume.scenario);
+    }
+    std::cout << "PASS Shattrath 778 late entry, exact live resume, fresh entrance and missing/wrong-map source refusal\n";
 #endif
     return 0;
 }

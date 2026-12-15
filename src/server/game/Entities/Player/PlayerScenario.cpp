@@ -261,6 +261,15 @@ void Player::RecordScenarioEntrance()
                     !MapManager::IsValidMapCoord(GetMapId(),target->target_X,target->target_Y,target->target_Z,target->target_Orientation)) return;
                 entrance.Relocate(target->target_X,target->target_Y,target->target_Z,target->target_Orientation);
             }
+            else if (data->id == 778 && GetMapId() == 1207 && progress->GetScenarioId() == 331)
+            {
+                // Late additions to Shattrath enter through the same safe location as the first player.
+                // The native quest scenario has no player-operated LFG teleport coordinates.
+                auto const* safe = sWorldSafeLocsStore.LookupEntry(4697);
+                if (!safe || safe->MapID != GetMapId())
+                    return;
+                entrance.Relocate(safe->Loc.X, safe->Loc.Y, safe->Loc.Z, safe->Loc.O * 0.01745329251994329577f);
+            }
             else
             {
                 if ((!data->x && !data->y && !data->z) ||

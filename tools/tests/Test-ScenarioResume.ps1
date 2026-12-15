@@ -33,7 +33,7 @@ $vs=& "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -
 $instrument=if($AddressSanitizer){"/fsanitize=address /Zi /Fd`"$output/compiler.pdb`""}else{''}
 if($LoginBaseline){$instrument+=' /DWARRIOR_LOGIN_SOURCE_BASELINE'}
 if($WarriorBaseline){$instrument+=' /DWARRIOR_RESUME_BASELINE'}
-$cmd="@echo off`r`ncall `"$vs/VC/Auxiliary/Build/vcvars64.bat`" >nul`r`ncl /nologo /EHsc /std:c++17 /W4 $instrument /I`"$output`" /I`"$repo/src/server/game/Scenarios`" `"$PSScriptRoot/ScenarioResumeTest.cpp`" /Fe`"$output/test.exe`" /Fo`"$output/test.obj`"`r`nif errorlevel 1 exit /b 1`r`n`"$output/test.exe`"`r`n"
+$cmd="@echo off`r`ncall `"$vs/VC/Auxiliary/Build/vcvars64.bat`" >nul || exit /b 1`r`ncl /nologo /EHsc /std:c++17 /W4 $instrument /I`"$output`" /I`"$repo/src/server/game/Scenarios`" `"$PSScriptRoot/ScenarioResumeTest.cpp`" /Fe`"$output/test.exe`" /Fo`"$output/test.obj`" || exit /b 1`r`n`"$output/test.exe`"`r`n"
 [IO.File]::WriteAllText("$output/run.cmd",$cmd)
 & "$output/run.cmd"
 if($LASTEXITCODE){throw 'Scenario resume production handler tests failed'}

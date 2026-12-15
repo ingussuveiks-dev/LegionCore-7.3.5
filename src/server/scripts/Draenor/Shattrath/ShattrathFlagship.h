@@ -159,8 +159,13 @@ namespace ShattrathFlagship
 
         bool IsBoarded(Player& player) const
         {
+            return GetBoardingReceipt(player);
+        }
+
+        ShattrathShipFlight::Transfers::Receipt const* GetBoardingReceipt(Player& player) const
+        {
             auto found = _boarded.find(player.GetGUID());
-            return found != _boarded.end() && StillAccepted(player, found->second);
+            return found != _boarded.end() && StillAccepted(player, found->second) ? &found->second : nullptr;
         }
 
         bool BeginMovie(Player& player)

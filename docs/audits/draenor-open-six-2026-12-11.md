@@ -297,6 +297,18 @@ Servera regresija ar divām testā kontrolētām precizitātes vērtībām pārb
 
 Četri zondes palaidieni un privātā MariaDB beidzās ar kodu 0. Nebija jaunu servera brīdinājumu vai kļūdu, avāriju vai `DBErrors.log` papildinājumu. Testa priekšmetu un atlīdzību atlikums bija 0. Ar pārbaudītām summām saglabāti 63 faili `build-extractors/bin/Release/fixed/2026-12-15-shattrath-bomb-hit-results/`. Manifesta SHA-256 ir `F83474A63239F8EE52E29EDFE6CDDB1C107F421FB558816175882AC0C9E3541C`. Dzēsti divi atjaunojami zondes faili ar kopā 35 520 382 baitiem. Tīrīšanas manifesta SHA-256 ir `87FEAEB2B1BE7688B0F4B8B0244F2C346AE5ACCF7DD9869606617C7052C17CA8`.
 
+## Atgriešanās uz klāja aktīvā Shattrath instancē
+
+Pēc apstiprinātas ierašanās uz klāja serveris saglabāja spēlētāja pozīciju, bet ielādētais kvesta stāvoklis ieguva jaunu pagaidu identitāti. Tā atšķīrās no jau apstiprinātās uzkāpšanas ieraksta instancē. Iepriekšējās būves kontrolpārbaudē Horde tēls atgriezās uz ārējā kuģa tajā pašā instancē un uzkāpšanas apstiprinājumu zaudēja. Grupas papildu pārbaude atklāja, ka spēlētājam, kas pievienojās jau sāktam scenārijam, vispār nebija sākuma kontrolpunkta. Sākotnējais LFG 778 ieraksts liedz spēlētāja LFG teleportu, un darba datos tam nav šā teleporta koordinātu. 26972 `WorldSafeLocs` punkts 4697 atbilst tam pašam 1207 kartes sākumpunktam, kuru lieto, ienākot caur arku.
+
+Labojums piesaista spēlētājam viņa iepriekš apstiprināto uzkāpšanu tikai autentiskā ielogošanās ceļā tajā pašā saglabātajā instancē. Nepabeigts lidojums joprojām atgriež tēlu pie Khadgara un prasa atkārtotu lidojumu. Vēlākam grupas dalībniekam saglabā 4697 kā scenārija sākumpunktu. Servera zonde izmantoja parasto izlogošanās āķi, noņemšanu no kartes, ielogošanās izvēli un instances uzņemšanu. Testa tēlam zondē tika rekonstruēts pagaidu kvesta stāvoklis. Atsevišķā pirmkoda pārbaudē izturēja cita servera palaidiena atgriešanos pie 4697 un kontrolpunkta noraidīšanu, ja sākumpunkts trūka vai piederēja citai kartei.
+
+Abām frakcijām solo zonde apstiprināja atgriešanos uz ārējā klāja un flagmaņa pirms fināla pabeigšanas. Divu spēlētāju grupā vēlāk pievienotais dalībnieks atgriezās uz flagmaņa pēc sava lidojuma apstiprinājuma. Abos maršrutos izspēlēta kauja, katra tēla filmas apstiprinājums, portāla klikšķis un viena atlīdzība Taladorā. Klientā vēl jāpārbauda tīkla atvienošanās un savienošanās. Atvienošanās pēc scenārija uzvaras filmas vai portāla laikā paliek atsevišķi pārbaudāma.
+
+Darba EXE SHA-256 ir `822140BFA26515B2042B77FF98C4DEB94412E12A0B83E6F60DFFBD3FE3E0EB8B`. Gala saitē pārbaudīti `zone_talador.obj` un `PlayerScenario.obj`. Abi darba serveri sasniedza gatavību un beidza pārbaudi ar kodu 0. `Test-ScenarioResume.ps1 -VerifyReleaseBinary` izturēja pārbaudi ar atjaunotu Broken Shore testa ietvara atkarību un Shattrath sākumpunkta gadījumiem. Galīgajās zondēs un palaišanā nebija jaunu servera brīdinājumu vai kļūdu, avāriju vai papildinājumu `DBErrors.log`. Testa datubāze beidza darbu ar kodu 0, un testa priekšmetu un atlīdzību atlikums bija 0.
+
+Ar SHA-256 pārbaudīti 114 diagnostikas faili mapē `build-extractors/bin/Release/fixed/2026-12-15-shattrath-deck-relog/`. Manifesta SHA-256 ir `06F37FF9EB438D74243B25FEC55D36D82ABAB69F2C0C2C91F526B4A5FD89516F`. Dzēsti astoņi atjaunojami faili ar kopā 278 517 989 baitiem. Paturēta pirmslabojuma darba būve, abi jaunie gala saites objekti un zondes avots. Tīrīšanas manifesta SHA-256 ir `756829FF60015BB76EBFBBB627E906A04D3EA987D12FCD67A907CC8F6F0394C4`.
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)

@@ -41,6 +41,11 @@ public:
         // The Scenario constructor consumes this selector for the first arrival only.
         if (player->GetScenarioId() == ScenarioId && GetBattle())
             player->SetScenarioId(0);
+
+        auto savedBoarding = _boardedLogouts.extract(player->GetGUID());
+        if (savedBoarding && player->GetSession()->PlayerLoading() && player->GetScenarioLoginInstance() == instance->GetInstanceId())
+            player->AdoptQuestCancellationReceipt(player->GetTeam() == HORDE ? ShattrathEntry::HordeQuest : ShattrathEntry::AllianceQuest,
+                savedBoarding.mapped());
     }
 
     void OnPlayerLeave(Player* player) override
@@ -55,6 +60,20 @@ public:
             _battleship->CancelTransfer(player, loggingOut);
         if (_finale)
             _finale->CancelTransfer(player, loggingOut);
+    }
+
+    void BeforeLogout(Player& player)
+    {
+        CancelShipTransfer(player, true);
+        if (player.HasPendingTeleport())
+            return;
+
+        // A live instance can retain boarding while the saved player loses transient quest objects.
+        auto const* receipt = _finale ? _finale->GetBoardingReceipt(player) : nullptr;
+        if (!receipt && _battleship)
+            receipt = _battleship->GetBoardingReceipt(player);
+        if (receipt)
+            _boardedLogouts.insert_or_assign(player.GetGUID(), *receipt);
     }
 
     void Update(uint32 diff) override
@@ -649,6 +668,7 @@ private:
     std::unique_ptr<ShattrathConfrontation::Exchange> _exchange;
     std::unique_ptr<ShattrathBattleship::Encounter> _battleship;
     std::unique_ptr<ShattrathFlagship::Finale> _finale;
+    std::unordered_map<ObjectGuid, ShattrathShipFlight::Transfers::Receipt> _boardedLogouts;
     std::array<ObjectGuid, 6> _guards{};
     std::array<ObjectGuid, 9> _deckBombs{};
     std::array<ObjectGuid, 4> _covers{};
@@ -1005,7 +1025,7 @@ public:
     {
         if (player->FindMap() && player->GetMapId() == MapId)
             if (auto* battle = GetController(*player))
-                battle->CancelShipTransfer(*player, true);
+                battle->BeforeLogout(*player);
     }
 };
 }
