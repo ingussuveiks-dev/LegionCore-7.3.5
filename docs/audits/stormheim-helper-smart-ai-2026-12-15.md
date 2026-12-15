@@ -1,0 +1,5 @@
+# SmartAI palīga 35845 aizvākšana
+
+2026-12-15 plkst. 14:20:34 `DBErrors.log` reģistrēja atteiktu SmartAI darbību aktoram 35845. Tā veidne norādīja `npc_stormheim_might_actor` ar tukšu `AIName`. Skripts manto `SmartAI`, nesaistītās sastapšanās deleģē to bāzes klasei, bet `SMART_ACTION_FORCE_DESPAWN` pārbauda `AIName` pirms aizvākšanas. Palīgam ir vietējās aizvākšanas rindas gan DATA 2/2 ceļam, gan pēc Maelstrom Pillar 192362 un 205591. Žurnāla rinda nesatur kartes vai spawna ID.
+
+Migrācija vienai veidnei pievieno `AIName='SmartAI'`, saglabājot reģistrēto skriptu. AI izvēlē reģistrētais skripts ir pirmais, tāpēc Stormheim īpašā uzvedība turpina izmantot to pašu klasi. Pārējās veidnes saglabā savu konfigurāciju. Izmaiņa uzlikta apturētam worldserver un nolasīta no darba datubāzes. `Crashes` pirms klienta pārbaudes bija tukšs. Jauktais `DBErrors.log` saglabāts. Atsevišķs pārbaudes serveris aktīvās izspēles laikā netika palaists. Kļūdas neatkārtošanās pēc reālas pīlāra darbības vēl jāapstiprina.
