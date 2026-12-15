@@ -7,3 +7,7 @@ Tagad prasījums sākas, kad parastā laupījuma izsniegšana patiešām ielikus
 Kontrolētajā servera koda pārbaudē īstais laupījuma glabāšanas fragments sasniedza ainu bez laupījuma aizvēršanas. Pārbaudīta arī identitātes neatbilstība, pilna soma un atkārtota aizvēršana, abi kvestu ID, posma un kvesta nosacījumi, pēcspēles dialogs un pasaules sakopšana. Darba build saistīts ar jaunajiem `Player.obj` un `Kingslayers.obj`. Darba serveru palaišanā nebija jaunu servera kļūdu, avāriju vai rindu `DBErrors.log`.
 
 Pēc spēlētāja lūguma apturētā serverī izņemts konkrētais uzvilktais Kingslayers pamatduncis un tam piesaistītais otrs duncis. Pārbaudītais saglabātais ieejas punkts tagad atver jaunu scenārija instanci, un kvesta 42627 žurnāla ieraksts ir aktīvs ar atiestatītiem šī kvesta mērķiem. Pārbaudīts, ka ierakstā vairs nav neviena no abiem dunčiem. Sākuma posma atvēršana, devītā posma aina un portāls vēl jāpārbauda klientā.
+
+## Pārbaude spēles klientā
+
+15. decembrī spēlētājs atkārtotā izspēlē sasniedza devīto posmu. Ekrānattēlā redzams pareizais 108325 dunču izskats pirms laupījuma paņemšanas. Spēlētājs apstiprināja, ka paņemšanas animācija atskaņojās un mērķis ieskaitījās. Pēc portāla izmantošanas spēlētājs nonāca Dalaran. Darba `Crashes` mapē nebija avāriju un `DBErrors.log` saglabāja 15 374 baitus. Kvesta nodošana Dalaran un konkrētais laupījuma aizvēršanas pakotņu brīdis šajā pārbaudē nav apstiprināti.
