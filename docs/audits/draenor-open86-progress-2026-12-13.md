@@ -102,6 +102,8 @@ Horde 35005 un saistītajam Alliance 35019 abas karjera ainas atjaunojās pēc p
 
 Abu frakciju gūstekņu apbruņošanās un promiešana ir saglabāta 7.3.5 ainu skriptos, kas sakrīt ar WoD 6.0.3.19243 katalogu. Zondēs nākamā kvesta pieņemšana aizvēra arī vēl aktīvu gūstekņu ainu un izveidoja vienu Blackhand ainu. Novēlots iepriekšējās ainas apstiprinājums pāreju neatcēla. Gūstekņu faktiskais attēlojums joprojām prasa klienta pārbaudi. [Gūstekņu ainas un pārejas pārbaude](tanaan-prepare-for-battle-168172-2026-12-11.md#gūstekņu-apbruņošanās-un-pāreja-uz-blackhand-ainu)
 
+2015. gada Alliance ierakstā pēc 35019 atlīdzības redzamās *Cooldowns* spējas precīzi sakrīt ar WoD Survival komplektu. Tas pats komplekts 7.3.5 datos satur citu spēju. Spēju paziņojuma vēsturiskā pārbaude atstāj atvērtu 168172 efekta definīciju un 7.3.5 klienta novērojumus. [Ieraksta un spēju katalogu salīdzinājums](tanaan-prepare-for-battle-168172-2026-12-11.md#spēju-pakāpes-paziņojums-un-hotfix-ierakstu-identitāte)
+
 ## Novērojumi, kas vēl vajadzīgi spēles klientā
 
 | Maršruts | Vēl jāpārbauda 7.3.5 klientā |
