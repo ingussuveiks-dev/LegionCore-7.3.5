@@ -23,12 +23,14 @@
 #include "GameObjectAI.h"
 #include "GossipDef.h"
 #include "BlazeOfGlory.h"
+#include "BlackrockQuarryWarning.h"
 #include "ConditionMgr.h"
 #include "QuestData.h"
 #include "UmbralHallsYrel.h"
 #include "TanaanKhadgarEscort.h"
 #include "TanaanTankEscort.h"
 #include "TanaanAriokEscort.h"
+#include "TemporarySummon.h"
 #include "Timer.h"
 #include "WorldbreakerTurret.h"
 
@@ -64,6 +66,45 @@ namespace
             sCreatureTextMgr->SendChat(speaker, 3, player.GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
     }
 }
+
+class player_blackrock_quarry_warning : public PlayerScript
+{
+public:
+    player_blackrock_quarry_warning() : PlayerScript("player_blackrock_quarry_warning") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        using namespace BlackrockQuarryWarning;
+        if (player->GetMapId() != TanaanIntroMap || player->GetAreaId() != 7043 || !player->IsInWorld() ||
+            !player->IsAlive() || player->HasPendingTeleport() || player->GetSession()->PlayerLoading() || player->GetSession()->PlayerLogout())
+            return;
+
+        bool const alliance = player->GetTeam() == ALLIANCE;
+        uint32 const questId = alliance ? AllianceQuest : HordeQuest;
+        if (player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || player->HasHeardBlackrockQuarryWarning(questId) ||
+            !player->HasItemCount(112337, 30))
+            return;
+
+        // The original warning is heard on the approach back to the quarry questgiver.
+        ObjectGuid const giverGuid = ObjectGuid::Create<HighGuid::Creature>(TanaanIntroMap,
+            alliance ? 78554 : 78553, alliance ? 258958 : 258959);
+        Creature const* giver = player->GetMap()->GetCreature(giverGuid);
+        if (!giver || !giver->IsAlive() || !player->IsWithinDistInMap(giver, 65.0f))
+            return;
+
+        constexpr uint32 blackhand = 83949;
+        uint8 warningGroup = 0;
+        if (!sCreatureTextMgr->HasBroadCastText(blackhand, 85429, warningGroup))
+            return;
+
+        if (TempSummon* speaker = player->SummonCreature(blackhand, *player, TEMPSUMMON_TIMED_DESPAWN, 5000, 0, player->GetGUID()))
+        {
+            player->BindQuestObject(questId, speaker);
+            sCreatureTextMgr->SendChat(speaker, warningGroup, player->GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+            player->RecordBlackrockQuarryWarning(questId);
+        }
+    }
+};
 
 struct arena_friendly_classAI : public ScriptedAI
 {
@@ -2262,6 +2303,7 @@ void AddSC_wod_bleeding_hollow_cages()
 
 void AddSC_wod_dark_portal()
 {
+    new player_blackrock_quarry_warning();
     new mob_wod_thrall();
     new npc_tanaan_quarry_maraad();
     new mob_wod_cordona_welsong();

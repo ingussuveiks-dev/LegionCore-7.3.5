@@ -2040,6 +2040,8 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         bool HasUncreditedDreadmaulPot(GameObject const& pot) const;
         bool CreditDreadmaulPot(GameObject const& pot);
         uint32 GetAriokProgress() const;
+        bool HasHeardBlackrockQuarryWarning(uint32 questId) const;
+        void RecordBlackrockQuarryWarning(uint32 questId);
         bool MarkAriokProgress(uint32 milestone);
         uint32 GetScallionBedProgress() const;
     uint32 GetVashjirOrderProgress(uint32 questId) const;

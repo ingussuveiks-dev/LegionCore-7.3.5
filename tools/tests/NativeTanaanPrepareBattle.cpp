@@ -1,5 +1,6 @@
 #define DRAENOR_LEVELING_COMBAT_SUPPORT_ONLY
 #include "NativeDraenorLevelingCombat.cpp"
+#include "BlackrockQuarryWarning.h"
 
 struct QuarryTextReceiptTag
 {
@@ -7,6 +8,10 @@ struct QuarryTextReceiptTag
     friend Type Access(QuarryTextReceiptTag);
 };
 template struct FixtureAccess<QuarryTextReceiptTag, &CreatureTextMgr::mTextRepeatMap>;
+struct QuarrySaveTag { using Type = void (Player::*)(CharacterDatabaseTransaction&); friend Type Access(QuarrySaveTag); };
+struct QuarryLoadTag { using Type = void (Player::*)(PreparedQueryResult); friend Type Access(QuarryLoadTag); };
+template struct FixtureAccess<QuarrySaveTag, &Player::_SaveQuestStatus>;
+template struct FixtureAccess<QuarryLoadTag, &Player::_LoadQuestStatusObjectives>;
 
 namespace
 {
@@ -19,6 +24,7 @@ constexpr uint32 ForgePhase = 162685, BlackhandReveal = 162540, BlackhandRevealS
 constexpr uint32 DrekThar = 78996, DrekTharSpawn = 258955;
 constexpr uint32 Maladaar = 79537, MaladaarSpawn = 258990;
 constexpr uint8 RallyText = 3;
+constexpr uint32 QuarryBlackhand = 83949;
 
 std::vector<Route> const PrepareBattleRoutes =
 {
@@ -36,7 +42,7 @@ void LoadPrepareBattleScenes()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (719,729,753,831)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (719,729,753,831)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=162685 AND spell_effect=162540");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN (78996,79537)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN (78996,79537,83949)");
     Require(sSpellMgr->GetSpellInfo(ForgePhase) && sSpellMgr->GetSpellInfo(BlackhandReveal), "The native Forge phase and reveal spells must exist before loading the link");
     for (char const* candidate : {"LEGION_TANAAN_PREPARE_SQL", "LEGION_TANAAN_ARMING_ALLIANCE_SQL"})
     {
@@ -63,6 +69,12 @@ void LoadPrepareBattleScenes()
         Require(text && !text->empty() && text->front().BroadcastTextID == broadcast &&
             text->front().type == CHAT_MSG_MONSTER_YELL, "The original faction rally yell is missing");
     }
+    uint8 warningGroup = 0;
+    auto warning = WorldDatabase.Query("SELECT Type, Sound FROM creature_text WHERE CreatureID=83949 AND GroupID=0 AND BroadcastTextId=85429");
+    Require(sCreatureTextMgr->HasBroadCastText(QuarryBlackhand, 85429, warningGroup) && warningGroup == 0 &&
+        warning && warning->GetRowCount() == 1 && warning->Fetch()[0].GetUInt8() == CHAT_MSG_MONSTER_YELL &&
+        warning->Fetch()[1].GetUInt32() == 45472,
+        "The original Blackhand warning is missing");
 }
 
 void LoadAllianceRally()
@@ -100,6 +112,30 @@ void AcknowledgeScene(DungeonPlayer& player, uint32 sceneId)
     playback.SceneInstanceID = instance;
     player.GetSession()->HandleScenePlaybackComplete(playback);
     Require(player.HasSceneStatus(sceneId, SCENE_COMPLETE), "The native playback acknowledgement was not recorded");
+}
+
+void CheckWarningReload(DungeonPlayer& player, uint32 questId)
+{
+    auto save = CharacterDatabase.BeginTransaction();
+    (player.*Access(QuarrySaveTag{}))(save);
+    CharacterDatabase.CommitTransaction(save);
+    auto* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES);
+    stmt->setUInt32(0, player.GetSession()->GetAccountId());
+    stmt->setUInt64(1, player.GetGUIDLow());
+    auto callback = CharacterDatabase.AsyncQuery(stmt);
+    callback.WithPreparedCallback([&](PreparedQueryResult result)
+    {
+        Require(bool(result), "The Blackhand warning was not saved with the quest");
+        player.getQuestStatus(questId)->SavedScriptData = 0;
+        (player.*Access(QuarryLoadTag{}))(result);
+        Require(player.HasHeardBlackrockQuarryWarning(questId), "Relog did not restore the personal Blackhand warning receipt");
+    });
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!callback.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out loading the Blackhand warning receipt");
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
 }
 
 void CheckPrepareBattle(Route const& route, bool baseline)
@@ -152,10 +188,35 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     auto const& objective = quest->GetObjectives().front();
     Require(objective.Type == QUEST_OBJECTIVE_ITEM && objective.ObjectID == PrepareWeapons && objective.Amount == 30,
         "The original weapon requirement changed");
+    sScriptMgr->OnUpdate(&player, 50);
+    Require(!player.HasHeardBlackrockQuarryWarning(route.Quest), "Blackhand yelled before the player collected the weapons");
     CollectQuestItems(player, map, objective);
     UpdateQuestPhase(player, map, giver);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && !player.HasAura(armingAura) && !player.HasAura(otherArmingAura),
         "Arming Prisoners started before the weapon reward or item credit failed");
+    bool const expectMissingWarning = std::getenv("LEGION_TANAAN_EXPECT_MISSING_BLACKHAND_WARNING");
+    map.PlayerRelocation(&player, giver.GetPositionX() - 80.0f, giver.GetPositionY(), giver.GetPositionZ(), 0.0f);
+    sScriptMgr->OnUpdate(&player, 50);
+    Require(!player.HasHeardBlackrockQuarryWarning(route.Quest), "Blackhand yelled away from the return approach");
+    UpdateQuestPhase(player, map, giver);
+    sScriptMgr->OnUpdate(&player, 50);
+    Require(player.HasHeardBlackrockQuarryWarning(route.Quest) != expectMissingWarning, "Unexpected Blackhand warning at the return approach");
+    if (!expectMissingWarning)
+    {
+        auto* warningSpeaker = player.FindNearestCreature(QuarryBlackhand, 10.0f);
+        Require(warningSpeaker && player.canSeeOrDetect(warningSpeaker) && warningSpeaker->HasQuestObjectScope(),
+            "The native Blackhand narrator was not published for the player");
+        DungeonPlayer bystander(map, route.Race, player.GetGUIDLow() + 1);
+        UpdateQuestPhase(bystander, map, giver);
+        Require(!bystander.canSeeOrDetect(warningSpeaker), "The original narrator was published to a nearby bystander");
+        CheckWarningReload(player, route.Quest);
+        player.CancelQuestObjects(route.Quest);
+        sScriptMgr->OnUpdate(&player, 50);
+        auto* after = player.FindNearestCreature(QuarryBlackhand, 10.0f);
+        Require(!after || after == warningSpeaker, "A completed quest replayed the Blackhand warning");
+    }
+    std::cout << (expectMissingWarning ? "EXPECTED COUNTERFACTUAL" : "PASS") << " quest " << route.Quest <<
+        " personal Blackhand warning " << (expectMissingWarning ? "was missing" : "on approach and persisted once") << '\n';
 
     WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
     reward.QuestID = route.Quest;

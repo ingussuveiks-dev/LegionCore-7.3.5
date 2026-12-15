@@ -26,6 +26,7 @@
 #include "KrolmirStory.h"
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
+#include "BlackrockQuarryWarning.h"
 #include "TanaanEyeOfKilrogg.h"
 #include "TanaanPlanningMap.h"
 #include "SealingFate.h"
@@ -21769,6 +21770,22 @@ uint32 Player::GetAriokProgress() const
     return status != m_QuestStatus.end() ? status->second.SavedScriptData : 0;
 }
 
+bool Player::HasHeardBlackrockQuarryWarning(uint32 questId) const
+{
+    auto const status = m_QuestStatus.find(questId);
+    return BlackrockQuarryWarning::IsQuest(questId) && status != m_QuestStatus.end() && status->second.SavedScriptData == 1;
+}
+
+void Player::RecordBlackrockQuarryWarning(uint32 questId)
+{
+    if (auto* status = getQuestStatus(questId); BlackrockQuarryWarning::IsQuest(questId) &&
+        status && status->Status == QUEST_STATUS_COMPLETE)
+    {
+        status->SavedScriptData = 1;
+        m_QuestStatusSave[questId] = QUEST_DEFAULT_SAVE_TYPE;
+    }
+}
+
 bool Player::MarkAriokProgress(uint32 milestone)
 {
     using namespace TanaanAriokEscort;
@@ -26306,6 +26323,12 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
                 int8 objectiveIndex = fields[1].GetInt8();
                 int32 data = fields[2].GetInt32();
 
+                if (BlackrockQuarryWarning::IsQuest(questID) && objectiveIndex == BlackrockQuarryWarning::SaveSlot)
+                {
+                    status->SavedScriptData = data == 1;
+                    continue;
+                }
+
                 if (questID == BlazeOfGlory::QuestId && objectiveIndex == BlazeOfGlory::HutSaveSlot)
                 {
                     if (data >= 0 && data <= BlazeOfGlory::AllHuts)
@@ -28368,12 +28391,13 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId ||
                     saveItr->first == RavencrestLegacy::RedAxe || saveItr->first == SunsongRanch::GinasVote || saveItr->first == ArboretumSerpent::RingTraining ||
                     saveItr->first == ArboretumSerpent::CheckpointTraining || saveItr->first == VashjirBattlemaiden::DevoutAssembly ||
-                    saveItr->first == VashjirBattlemaiden::HerLadysHand)
+                    saveItr->first == VashjirBattlemaiden::HerLadysHand || BlackrockQuarryWarning::IsQuest(saveItr->first))
                 {
                     static_assert(BlazeOfGlory::HutSaveSlot == TanaanAriokEscort::ProgressSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == SunsongRanch::ScallionBedSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == ArboretumSerpent::TrainingProgressSaveSlot &&
-                        BlazeOfGlory::HutSaveSlot == VashjirBattlemaiden::OrderProgressSaveSlot, "Scripted progress uses a shared storage slot");
+                        BlazeOfGlory::HutSaveSlot == VashjirBattlemaiden::OrderProgressSaveSlot &&
+                        BlazeOfGlory::HutSaveSlot == BlackrockQuarryWarning::SaveSlot, "Scripted progress uses a shared storage slot");
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_QUESTSTATUS_OBJECTIVES);
                     stmt->setUInt64(0, guid);
                     stmt->setUInt32(1, saveItr->first);
