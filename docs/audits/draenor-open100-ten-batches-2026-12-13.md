@@ -89,7 +89,7 @@ Izolētie tēli lietoja servera parasto piedāvājuma, klikšķa, kaujas, laupī
 |---|---|---|
 | 33662 Beatface vs. Boulder | 85089 → 82222 | **Atvērts.** 85089 un 82222 ir izvietoti. Jāpārbauda, kā Beatface sakauj vai sašķeļ šķērsli un dod 82368 pareizā sabiedrotā stāsta zarā. |
 | 33784 Gormaul Tower | 76557 → 73886 / 76240 | **Atvērts.** 154500 izsauc 76557; 162072 vai 162117 dod ierašanos 76183. Pēc 34380 trūkst pārbaudītas izsaukuma ķēdes uz 78969 un 78970 aizsardzības notikumiem un 76208 uzvaru. |
-| 33785 Karg Unchained | 73097 → 73097 / 74238 | **Atvērts.** 146766 izsauc Karg 73097 ar īpašībām 3443. Jāapstiprina izsaukuma darbība, 25 ieskaites 74186 un atšķirība starp Karg nodošanu un 74238. |
+| 33785 Karg Unchained | 73097 / 74238 → 73097 / 74238 | **Serverī pārbaudīts līdz atlīdzībai.** Pārbaudīts sākotnējais Karg izsaukums, 25 ieskaites un rezerves nodošana Hunter’s Hall pēc pavadoņa zaudēšanas. Saglabātie kvesta dati atjauno gan nepabeigtu gājienu, gan saņemto atlīdzību. 74238 parādīšanās nosacījums izlaistajā versijā vēl jāapstiprina. [Karg pārbaude](frostfire-karg-unchained-2026-12-14.md#saglabātais-mēģinājums-pēc-pavadoņa-zaudēšanas) |
 | 33871 Seek Out the Seer | 79724 → 76665 | **Atvērts.** 79724 trūkst izvietojuma, un 76665 ir sasniedzams citā kartes fāzes stāvoklī. Jāpierāda piedāvātāja izsaukums šim variantam. |
 | 33874 Aruumel's Rest | 76665 → 76665 | **Atvērts.** Pēc 33872 76665 ir abos galos. Jāapstiprina ar atbilstošā stāvokļa 76824 saistītā saruna vai mijiedarbība, pirms iespējams pierādīt atlīdzību. |
 | 33882 Just Peachicky | 76826 → 76826 | **Atvērts.** 76826 pieņemšana un saņēmējs ir izvietoti. Vēl jāpārbauda, kā sākotnējā darbība bailīgajiem cāļiem ieskaita visas septiņas 76922 glābšanas. |

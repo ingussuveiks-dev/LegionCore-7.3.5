@@ -4,12 +4,45 @@
 #include "AchievementMgr.h"
 #include "LootMgr.h"
 
+struct KargSaveQuestRows
+{
+    using Type = void (Player::*)(CharacterDatabaseTransaction&);
+    friend Type Access(KargSaveQuestRows);
+};
+template struct FixtureAccess<KargSaveQuestRows, &Player::_SaveQuestStatus>;
+
+template<unsigned Index> struct KargLoadQuestRows
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(KargLoadQuestRows<Index>);
+};
+template struct FixtureAccess<KargLoadQuestRows<0>, &Player::_LoadQuestStatus>;
+template struct FixtureAccess<KargLoadQuestRows<1>, &Player::_LoadQuestStatusObjectives>;
+template struct FixtureAccess<KargLoadQuestRows<2>, &Player::_LoadQuestStatusRewarded>;
+
 namespace
 {
 constexpr uint32 KargQuest = 33785;
 constexpr uint32 ThunderlordCredit = 74186;
 constexpr uint32 HallKarg = 74238;
 constexpr uint64 HallSpawn = 348833;
+
+PreparedQueryResult ReadKargQuestRows(Player const& player, CharacterDatabaseStatements statementId)
+{
+    auto* statement = CharacterDatabase.GetPreparedStatement(statementId);
+    statement->setUInt32(0, player.GetSession()->GetAccountId());
+    statement->setUInt64(1, player.GetGUIDLow());
+    PreparedQueryResult result;
+    auto callback = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback(
+        [&](PreparedQueryResult rows) { result = std::move(rows); });
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!callback.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Karg quest rows did not load from the fixture");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return result;
+}
 
 void LoadKargFixture()
 {
@@ -81,14 +114,36 @@ void LoadKargFixture()
     sSmartScriptMgr->LoadSmartAIFromDB();
 }
 
-void CheckKargHall(bool baseline, bool missingCompanion, bool recovery)
+void CheckKargHall(bool baseline, bool missingCompanion, bool recovery, bool reconnect)
 {
+    Require(!reconnect || (!baseline && missingCompanion && recovery), "Reconnect requires the Hall recovery path");
     Map map(Draenor, 300, 0, DIFFICULTY_NONE);
-    DungeonPlayer player(map, RACE_ORC, 2620000 + KargQuest * 4 + RACE_ORC);
-    Prepare(player);
-    player.SetLevel(92);
-    player.GetReputationMgr().LoadFromDB(nullptr);
-    player.SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+    auto enter = [&map]
+    {
+        auto candidate = std::make_unique<DungeonPlayer>(map, RACE_ORC, 2620000 + KargQuest * 4 + RACE_ORC);
+        Prepare(*candidate);
+        candidate->SetLevel(92);
+        candidate->GetReputationMgr().LoadFromDB(nullptr);
+        candidate->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+        return candidate;
+    };
+    auto currentPlayer = enter();
+    DungeonPlayer& player = *currentPlayer;
+    auto reload = [&]
+    {
+        auto transaction = CharacterDatabase.BeginTransaction();
+        (currentPlayer.get()->*Access(KargSaveQuestRows{}))(transaction);
+        CharacterDatabase.CommitTransaction(transaction);
+        currentPlayer.reset();
+        currentPlayer = enter();
+        DungeonPlayer& returned = *currentPlayer;
+        (returned.*Access(KargLoadQuestRows<0>{}))(ReadKargQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUS));
+        (returned.*Access(KargLoadQuestRows<1>{}))(ReadKargQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES));
+        (returned.*Access(KargLoadQuestRows<2>{}))(ReadKargQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUSREW));
+        Require(returned.GetQuestRewardStatus(32993) && returned.GetQuestRewardStatus(33493) &&
+            !returned.GetQuestRewardStatus(33010) && returned.GetSummonList(73097)->empty(),
+            "The returning character did not load the expected history without Karg");
+    };
     auto& hall = FindEnemy(map, HallSpawn);
     Require(hall.GetEntry() == HallKarg && hall.hasInvolvedQuest(KargQuest) && hall.hasQuest(KargQuest) == recovery,
         "Unexpected Hunter's Hall quest relation");
@@ -96,23 +151,23 @@ void CheckKargHall(bool baseline, bool missingCompanion, bool recovery)
         "Hunter's Hall did not load the expected questgiver flag");
     auto const* quest = sQuestDataStore->GetQuestTemplate(KargQuest);
     Require(quest, "The authored Karg quest was not loaded");
-    auto claim = [&](Creature& giver, Quest const& rewardQuest)
+    auto claim = [&map](DungeonPlayer& candidate, Creature& giver, Quest const& rewardQuest)
     {
-        UpdateQuestPhase(player, map, giver);
+        UpdateQuestPhase(candidate, map, giver);
         WorldPackets::Quest::QuestGiverChooseReward packet{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
         packet.QuestID = rewardQuest.GetQuestId();
         packet.QuestGiverGUID = giver.GetGUID();
-        packet.ItemChoiceID = ChooseReward(player, rewardQuest);
-        player.GetSession()->HandleQuestGiverChooseReward(packet);
-        auto const money = player.GetMoney();
-        auto const experience = player.GetUInt32Value(PLAYER_FIELD_XP);
+        packet.ItemChoiceID = ChooseReward(candidate, rewardQuest);
+        candidate.GetSession()->HandleQuestGiverChooseReward(packet);
+        auto const money = candidate.GetMoney();
+        auto const experience = candidate.GetUInt32Value(PLAYER_FIELD_XP);
         auto const faction = rewardQuest.RewardFactionId[0];
-        auto const reputation = faction ? player.GetReputationMgr().GetReputation(faction) : 0;
-        player.GetSession()->HandleQuestGiverChooseReward(packet);
-        Require(player.GetMoney() == money && player.GetUInt32Value(PLAYER_FIELD_XP) == experience &&
-            (!faction || player.GetReputationMgr().GetReputation(faction) == reputation), "A duplicate turn-in granted another reward");
-        if (packet.ItemChoiceID && player.GetItemCount(packet.ItemChoiceID))
-            player.DestroyItemCount(packet.ItemChoiceID, player.GetItemCount(packet.ItemChoiceID), true);
+        auto const reputation = faction ? candidate.GetReputationMgr().GetReputation(faction) : 0;
+        candidate.GetSession()->HandleQuestGiverChooseReward(packet);
+        Require(candidate.GetMoney() == money && candidate.GetUInt32Value(PLAYER_FIELD_XP) == experience &&
+            (!faction || candidate.GetReputationMgr().GetReputation(faction) == reputation), "A duplicate turn-in granted another reward");
+        if (packet.ItemChoiceID && candidate.GetItemCount(packet.ItemChoiceID))
+            candidate.DestroyItemCount(packet.ItemChoiceID, candidate.GetItemCount(packet.ItemChoiceID), true);
     };
 
     auto rejectHallOffer = [&](DungeonPlayer& candidate)
@@ -134,7 +189,7 @@ void CheckKargHall(bool baseline, bool missingCompanion, bool recovery)
         alliance.SetRewardedQuest(33493);
         rejectHallOffer(alliance);
     }
-    claim(hall, *quest);
+    claim(player, hall, *quest);
     Require(!player.IsActiveQuest(KargQuest) && !player.GetQuestRewardStatus(KargQuest),
         "The ender offered or automatically rewarded the quest");
 
@@ -145,7 +200,7 @@ void CheckKargHall(bool baseline, bool missingCompanion, bool recovery)
     player.SetQuestObjectiveData(previous, &previous->GetObjectives().front(), 1);
     player.CompleteQuest(32993);
     auto& original = FindEnemy(map, 347609);
-    claim(original, *previous);
+    claim(player, original, *previous);
     Require(player.GetQuestRewardStatus(32993), "The preceding quest could not be turned in");
     if (recovery)
         rejectHallOffer(player);
@@ -217,7 +272,7 @@ void CheckKargHall(bool baseline, bool missingCompanion, bool recovery)
         "The quest did not restart with a clean counter after Return to the Pack");
     if (!missingCompanion)
         player.SetRewardedQuest(33010);
-    claim(hall, *quest);
+    claim(player, hall, *quest);
     Require(!player.GetQuestRewardStatus(KargQuest), "Hunter's Hall rewarded an unfinished quest");
 
     auto enemies = WorldDatabase.PQuery("SELECT guid FROM creature WHERE guid NOT IN(347609,348833,%llu) ORDER BY guid LIMIT 25",
@@ -228,27 +283,53 @@ void CheckKargHall(bool baseline, bool missingCompanion, bool recovery)
     {
         auto& enemy = FindEnemy(map, enemies->Fetch()[0].GetUInt64());
         if (count % 3 == 2)
-            KillWithGuardian(player, map, enemy);
+            KillWithGuardian(*currentPlayer, map, enemy);
         else
-            Kill(player, map, enemy, count % 3 == 1);
-        Require(player.GetQuestObjectiveData(KargQuest, ThunderlordCredit) == ++count,
+            Kill(*currentPlayer, map, enemy, count % 3 == 1);
+        Require(currentPlayer->GetQuestObjectiveData(KargQuest, ThunderlordCredit) == ++count,
             "An original Thunderlord death failed to credit the quest");
+        if (reconnect && count == 1)
+        {
+            reload();
+            Require(currentPlayer->GetQuestStatus(KargQuest) == QUEST_STATUS_INCOMPLETE &&
+                currentPlayer->GetQuestObjectiveData(KargQuest, ThunderlordCredit) == 1,
+                "Reconnect did not preserve the new attempt's one kill");
+            claim(*currentPlayer, hall, *quest);
+            Require(!currentPlayer->GetQuestRewardStatus(KargQuest), "Hall Karg rewarded a reconnected but unfinished attempt");
+        }
     } while (enemies->NextRow());
-    Require(count == 25 && player.GetQuestStatus(KargQuest) == QUEST_STATUS_COMPLETE,
+    Require(count == 25 && currentPlayer->GetQuestStatus(KargQuest) == QUEST_STATUS_COMPLETE,
         "The real deaths did not finish Karg Unchained");
+    if (reconnect)
+    {
+        reload();
+        Require(currentPlayer->GetQuestStatus(KargQuest) == QUEST_STATUS_COMPLETE &&
+            currentPlayer->GetQuestObjectiveData(KargQuest, ThunderlordCredit) == 25,
+            "Reconnect did not preserve the finished but unrewarded attempt");
+    }
 
-    UpdateQuestPhase(player, map, hall);
-    Require(player.CanInteractWithQuestGiver(&hall) != baseline, "Unexpected native questgiver interaction result");
+    UpdateQuestPhase(*currentPlayer, map, hall);
+    Require(currentPlayer->CanInteractWithQuestGiver(&hall) != baseline, "Unexpected native questgiver interaction result");
     if (!baseline)
     {
-        auto const marker = player.GetQuestDialogStatus(&hall);
+        auto const marker = currentPlayer->GetQuestDialogStatus(&hall);
         Require(marker == QuestGiverStatus::RewardCompleteNoPOI || marker == QuestGiverStatus::RewardCompletePOI,
             "Hunter's Hall did not publish the completed quest marker");
     }
-    claim(hall, *quest);
-    Require(player.GetQuestRewardStatus(KargQuest) != baseline, "Unexpected native Hunter's Hall reward result");
+    claim(*currentPlayer, hall, *quest);
+    Require(currentPlayer->GetQuestRewardStatus(KargQuest) != baseline, "Unexpected native Hunter's Hall reward result");
     if (!baseline)
-        rejectHallOffer(player);
+        rejectHallOffer(*currentPlayer);
+    if (reconnect)
+    {
+        reload();
+        Require(currentPlayer->GetQuestRewardStatus(KargQuest), "Reconnect did not preserve the Hall reward");
+        rejectHallOffer(*currentPlayer);
+        auto const money = currentPlayer->GetMoney();
+        claim(*currentPlayer, hall, *quest);
+        Require(currentPlayer->GetMoney() == money, "Hall Karg paid again after the reward was reloaded");
+        std::cout << "PASS Hunter's Hall restored a partial attempt, a completed attempt and its single reward from saved quest rows\n";
+    }
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL Karg blocked by the missing flag\n" :
         missingCompanion ? "PASS Hunter's Hall reaccept after companion loss and saved Return to the Pack, clean counter, 25 deaths and one reward\n" :
         "PASS original Karg offer and reaccept after saved Return to the Pack, clean counter, 25 distinct actual Thunderlord deaths and one Hunter's Hall reward\n");
@@ -280,7 +361,8 @@ int main(int argc, char** argv)
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         LoadKargFixture();
         bool const recovery = std::getenv("LEGION_KARG_RECOVERY_SQL") || std::getenv("LEGION_KARG_RECOVERY_DEPLOYED");
-        CheckKargHall(std::getenv("NAZGRIM_GRAVE_BASELINE") != nullptr, std::getenv("LEGION_KARG_LOST_COMPANION") != nullptr, recovery);
+        CheckKargHall(std::getenv("NAZGRIM_GRAVE_BASELINE") != nullptr, std::getenv("LEGION_KARG_LOST_COMPANION") != nullptr,
+            recovery, std::getenv("LEGION_KARG_RECONNECT") != nullptr);
     }
     catch (std::exception const& error)
     {
