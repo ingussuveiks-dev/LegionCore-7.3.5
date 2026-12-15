@@ -139,6 +139,47 @@ uint32 getProgressShipment(uint32 questID)
     return 0;
 }
 
+namespace
+{
+constexpr uint8 SmallGarrisonPlotType = 0;
+
+uint32 GetAvailableShipment(Player* owner, GarrShipment const& shipment, GarrSiteLevelEntry const* site, Plot const* plot)
+{
+    if (!site)
+        return 0;
+
+    GarrBuildingEntry const* building = nullptr;
+    if (shipment.cEntry->GarrTypeID == GARRISON_TYPE_GARRISON)
+    {
+        if (!plot || !plot->BuildingInfo.PacketInfo || !plot->BuildingInfo.PacketInfo->Active)
+            return 0;
+        building = sGarrBuildingStore.AssertEntry(plot->BuildingInfo.PacketInfo->GarrBuildingID);
+    }
+    else if (shipment.cEntry->GarrTypeID != GARRISON_TYPE_CLASS_ORDER)
+        return 0;
+
+    if (uint32 const questId = getQuestIdReqForShipment(site->GarrSiteID, shipment.cEntry->GarrBuildingType))
+    {
+        QuestStatus const status = owner->GetQuestStatus(questId);
+        if (status == QUEST_STATUS_NONE)
+        {
+            // WoD 6.2: an upgraded small building can place regular orders without the tier-one tutorial.
+            if (!building || building->UpgradeLevel < 2 || plot->PacketInfo.PlotType != SmallGarrisonPlotType)
+                return 0;
+        }
+        else if (status != QUEST_STATUS_REWARDED)
+        {
+            if (uint32 const tutorialOrder = getProgressShipment(questId))
+                return tutorialOrder;
+        }
+    }
+
+    if (auto const shipmentId = sGarrisonMgr.GetShipmentID(&shipment))
+        return shipmentId;
+    return shipment.selectShipment(owner);
+}
+}
+
 Garrison::Garrison(Player* owner) : _owner(owner), _followerActivationsRemainingToday(1), _lastResTaken(0)
 {
     updateTimer.SetInterval(15 * IN_MILLISECONDS);
@@ -2857,24 +2898,8 @@ bool Garrison::canAddShipmentOrder(Creature* source)
     if (!data || !data->cEntry)
         return false;
 
-    auto site = _siteLevel[data->cEntry->GarrTypeID];
-    if (!site)
-        return false;
-
-    if (uint32 questID = getQuestIdReqForShipment(site->GarrSiteID, data->cEntry->GarrBuildingType))
-        if (_owner->GetQuestStatus(questID) == QUEST_STATUS_NONE)
-            return false;
-
-    if (!data->selectShipment(_owner))
-        return false;
-
-    // check if we have aready build building.
-    for (auto const& p : _plots)
-        if (p.second.BuildingInfo.PacketInfo && p.second.BuildingInfo.PacketInfo->Active)
-            if (sGarrBuildingStore.AssertEntry(p.second.BuildingInfo.PacketInfo->GarrBuildingID)->BuildingType == data->cEntry->GarrBuildingType)
-                return true;
-
-    return data->cEntry->GarrTypeID == GARRISON_TYPE_CLASS_ORDER;
+    return GetAvailableShipment(_owner, *data, _siteLevel[data->cEntry->GarrTypeID],
+        GetPlotWithBuildingType(data->cEntry->GarrBuildingType)) != 0;
 }
 
 bool Garrison::canStartUpgrade()
@@ -3094,17 +3119,11 @@ void Garrison::OnGossipSelect(WorldObject* source)
         return;
 
     auto data = sGarrisonMgr.GetGarrShipment(source->GetEntry(), SHIPMENT_GET_BY_NPC, _owner->getClass());
-    if (!data)
+    if (!data || !data->cEntry)
         return;
 
-    //! GarrShipment should have garrType.
-    auto site = _siteLevel[data->cEntry->GarrTypeID];
-
-    if (uint32 questID = getQuestIdReqForShipment(site->GarrSiteID, data->cEntry->GarrBuildingType))
-        if (_owner->GetQuestStatus(questID) == QUEST_STATUS_NONE)
-            return;
-
-    if (!data->selectShipment(_owner))
+    if (!GetAvailableShipment(_owner, *data, _siteLevel[data->cEntry->GarrTypeID],
+        GetPlotWithBuildingType(data->cEntry->GarrBuildingType)))
         return;
 
     WorldPackets::Garrison::OpenShipmentNPCFromGossip openShipment;
@@ -3115,43 +3134,26 @@ void Garrison::OnGossipSelect(WorldObject* source)
 
 void Garrison::SendShipmentInfo(ObjectGuid const& guid)
 {
-    GarrShipment const* shipment = sGarrisonMgr.GetGarrShipment(guid.GetEntry(), SHIPMENT_GET_BY_NPC, _owner->getClass());
-    const Plot* plot = GetPlotWithBuildingType(shipment->cEntry->GarrBuildingType);
-
-    auto site = _siteLevel[shipment->cEntry->GarrTypeID];
-
-    uint32 questID = getQuestIdReqForShipment(site->GarrSiteID, shipment->cEntry->GarrBuildingType);
-    uint32 shipmentID = sGarrisonMgr.GetShipmentID(shipment);
-
-    if (!shipmentID)
-        shipmentID = shipment->selectShipment(_owner);
-
-    //SMSG_GET_SHIPMENT_INFO_RESPONSE
     WorldPackets::Garrison::GetShipmentInfoResponse shipmentResponse;
-    shipmentResponse.Success = shipment && (plot || shipment->cEntry->GarrTypeID == GARRISON_TYPE_CLASS_ORDER) && (!questID || questID && _owner->GetQuestStatus(questID) != QUEST_STATUS_NONE);
-
-    //! placeholder for check is allowed shipment.
-    uint32 sh = shipment->ShipmentID;
-    sh = sGarrisonMgr.GetShipmentID(shipment);
-    if (!sh)
-        sh = shipment->selectShipment(_owner);
-
-    auto shipmentEntry = sCharShipmentStore.LookupEntry(sh);
-    if (shipmentEntry)
-        shipmentResponse.Success = _owner->CheckShipment(shipmentEntry);
-
-    if (shipmentResponse.Success)
+    GarrShipment const* shipment = sGarrisonMgr.GetGarrShipment(guid.GetEntry(), SHIPMENT_GET_BY_NPC, _owner->getClass());
+    if (shipment && shipment->cEntry)
     {
-        // check if has finish quest for activate. if rewardet - use usual state. if in progress - send 
-        shipmentResponse.ShipmentID = (!questID || _owner->GetQuestStatus(questID) == QUEST_STATUS_REWARDED) ? shipmentID : getProgressShipment(questID);
-        shipmentResponse.Shipments.assign(_shipments[idxShipment(shipment->cEntry)].begin(), _shipments[idxShipment(shipment->cEntry)].end());
-
-        if (shipment->cEntry->GarrTypeID == GARRISON_TYPE_CLASS_ORDER && shipmentEntry)
-            shipmentResponse.MaxShipments = shipmentEntry->MaxShipments;
-        else
+        auto const* plot = GetPlotWithBuildingType(shipment->cEntry->GarrBuildingType);
+        auto const shipmentId = GetAvailableShipment(_owner, *shipment, _siteLevel[shipment->cEntry->GarrTypeID], plot);
+        auto const* entry = sCharShipmentStore.LookupEntry(shipmentId);
+        if (entry && _owner->CheckShipment(entry))
         {
-            shipmentResponse.MaxShipments = sGarrBuildingStore.AssertEntry(plot->BuildingInfo.PacketInfo->GarrBuildingID)->ShipmentCapacity + GetShipmentMaxMod();
-            shipmentResponse.PlotInstanceID = plot->BuildingInfo.PacketInfo->GarrPlotInstanceID;
+            shipmentResponse.Success = true;
+            shipmentResponse.ShipmentID = shipmentId;
+            auto const& queue = _shipments[idxShipment(shipment->cEntry)];
+            shipmentResponse.Shipments.assign(queue.begin(), queue.end());
+            if (shipment->cEntry->GarrTypeID == GARRISON_TYPE_CLASS_ORDER)
+                shipmentResponse.MaxShipments = entry->MaxShipments;
+            else
+            {
+                shipmentResponse.MaxShipments = sGarrBuildingStore.AssertEntry(plot->BuildingInfo.PacketInfo->GarrBuildingID)->ShipmentCapacity + GetShipmentMaxMod();
+                shipmentResponse.PlotInstanceID = plot->BuildingInfo.PacketInfo->GarrPlotInstanceID;
+            }
         }
     }
 
@@ -3161,24 +3163,11 @@ void Garrison::SendShipmentInfo(ObjectGuid const& guid)
 void Garrison::CreateShipment(ObjectGuid const& guid, uint32 count)
 {
     auto shipment = sGarrisonMgr.GetGarrShipment(guid.GetEntry(), SHIPMENT_GET_BY_NPC, _owner->getClass());
-    if (!shipment)
+    if (!shipment || !shipment->cEntry)
         return;
-
-    auto site = _siteLevel[shipment->cEntry->GarrTypeID];
 
     const Plot* plot = GetPlotWithBuildingType(shipment->cEntry->GarrBuildingType);
-    if (!plot && shipment->cEntry->GarrTypeID == GARRISON_TYPE_GARRISON)
-        return;
-
-    uint32 sh = shipment->ShipmentID;
-    sh = sGarrisonMgr.GetShipmentID(shipment);
-
-    if (uint32 questID = getQuestIdReqForShipment(site->GarrSiteID, shipment->cEntry->GarrBuildingType))
-        if (_owner->GetQuestStatus(questID) != QUEST_STATUS_REWARDED)
-            sh = getProgressShipment(questID);
-
-    if (!sh)
-        sh = shipment->selectShipment(_owner);
+    uint32 const sh = GetAvailableShipment(_owner, *shipment, _siteLevel[shipment->cEntry->GarrTypeID], plot);
 
     CharShipmentEntry const* shipmentEntry = sCharShipmentStore.LookupEntry(sh);
     if (!shipmentEntry)
