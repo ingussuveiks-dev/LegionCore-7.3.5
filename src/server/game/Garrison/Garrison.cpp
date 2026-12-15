@@ -3338,8 +3338,10 @@ void Garrison::CompleteShipments(GameObject *go)
     if (!shipmentConteinerEntry)
         return;
 
+    uint32 const buildingType = idxShipment(shipmentConteinerEntry);
+    bool const isForge = buildingType == GARR_BTYPE_FORGE;
     std::map<uint32, uint32> loot_items;
-    for (auto const& sh : _shipments[idxShipment(shipmentConteinerEntry)])
+    for (auto const& sh : _shipments[buildingType])
         if (sh.finished)
         {
             if (CharShipmentEntry const* shipmentEntry = sCharShipmentStore.LookupEntry(sh.ShipmentRecID))
@@ -3361,14 +3363,14 @@ void Garrison::CompleteShipments(GameObject *go)
 
     if (loot_items.empty() && loot->items.empty())
     {
-        FreeShipmentChest(idxShipment(shipmentConteinerEntry));
+        FreeShipmentChest(buildingType);
         //go->SetLootState(GO_ACTIVATED, _owner);
         go->ForceValuesUpdateAtIndex(GAMEOBJECT_FIELD_DISPLAY_ID);
         go->ForceValuesUpdateAtIndex(GAMEOBJECT_FIELD_SPELL_VISUAL_ID);
         return;
     }
 
-    loot->shipmentBuildingType = idxShipment(shipmentConteinerEntry);
+    loot->shipmentBuildingType = buildingType;
 
     // fill loot only once... after we should add only continue.
     bool update = !loot->items.empty();
@@ -3414,7 +3416,8 @@ void Garrison::CompleteShipments(GameObject *go)
         }
     }
 
-    for (auto item : loot->items)
+    std::set<uint32> deferredItems;
+    for (auto const& item : loot->items)
     {
         if (item.currency)
         {
@@ -3424,21 +3427,32 @@ void Garrison::CompleteShipments(GameObject *go)
 
         ItemPosCountVec dest;
         InventoryResult msg = _owner->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item.item.ItemID, item.count);
-        if (msg == EQUIP_ERR_OK)
+        Item* stored = msg == EQUIP_ERR_OK ? _owner->StoreNewItem(dest, item.item.ItemID, true,
+            item.item.RandomPropertiesID, GuidSet(), item.item.ItemBonus.BonusListIDs, item.item.ItemBonus.Context) : nullptr;
+        if (stored)
+            _owner->SendNewItem(stored, item.count, false, false, true);
+        else if (isForge)
         {
-            if (Item* pItem = _owner->StoreNewItem(dest, item.item.ItemID, true, item.item.RandomPropertiesID, GuidSet(), item.item.ItemBonus.BonusListIDs, item.item.ItemBonus.Context))
-                _owner->SendNewItem(pItem, item.count, false, false, true);
-        }
-        else
-        {
-            //send by mail.
-            //! ToDo
-            //Item* pItem = Item::CreateItem(item.item.ItemID, item.count, _owner);
+            // Both native Forge deliveries award one material per finished order.
+            // Keep the orders for this material ready until it is actually stored.
+            deferredItems.insert(item.item.ItemID);
+            _owner->SendEquipError(msg == EQUIP_ERR_OK ? EQUIP_ERR_ITEM_NOT_FOUND : msg, nullptr, nullptr, item.item.ItemID);
         }
     }
 
     loot->clear();
-    FreeShipmentChest(idxShipment(shipmentConteinerEntry));
+    if (isForge)
+    {
+        CharacterDatabaseTransaction transaction = CharacterDatabase.BeginTransaction();
+        FreeShipmentChest(buildingType, deferredItems, transaction);
+        if (transaction->GetSize())
+        {
+            _owner->SaveInventoryAndGoldToDB(transaction);
+            CharacterDatabase.CommitTransaction(transaction);
+        }
+    }
+    else
+        FreeShipmentChest(buildingType);
     //go->SetGoState(GO_STATE_ACTIVE);
     go->ForceValuesUpdateAtIndex(GAMEOBJECT_FIELD_DISPLAY_ID);
     go->ForceValuesUpdateAtIndex(GAMEOBJECT_FIELD_SPELL_VISUAL_ID);
@@ -3446,6 +3460,12 @@ void Garrison::CompleteShipments(GameObject *go)
 }
 
 void Garrison::FreeShipmentChest(uint32 idx)
+{
+    FreeShipmentChest(idx, {}, {});
+}
+
+void Garrison::FreeShipmentChest(uint32 idx, std::set<uint32> const& deferredItems,
+    CharacterDatabaseTransaction const& collectTransaction)
 {
     if (!GetSpecialSpawnBuildingTime(idx))
         SetBuildingData(idx, BUILDING_DATA_SPECIAL_SPAWN, GameTime::GetGameTime() + DAY);
@@ -3455,9 +3475,20 @@ void Garrison::FreeShipmentChest(uint32 idx)
     {
         if (itr->finished)
         {
+            if (!deferredItems.empty())
+                if (auto const* shipment = sCharShipmentStore.LookupEntry(itr->ShipmentRecID);
+                    shipment && deferredItems.count(shipment->DummyItemID))
+                {
+                    ++itr;
+                    continue;
+                }
+
             CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHARACTER_GARRISON_SHIPMENTS_DBID);
             stmt->setUInt64(0, itr->ShipmentID);
-            CharacterDatabase.Execute(stmt);
+            if (collectTransaction)
+                collectTransaction->Append(stmt);
+            else
+                CharacterDatabase.Execute(stmt);
 
             // possible is better to delete it by delay, but i not understand why... it's complext to understand, but no need to delete it by delay.
             //! but, i set it in any way.

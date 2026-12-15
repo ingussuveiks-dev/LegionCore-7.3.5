@@ -315,6 +315,8 @@ public:
     void SendGarrisonShipmentLandingPage();
     void CompleteShipments(GameObject *go);
     void FreeShipmentChest(uint32 shipment);
+    void FreeShipmentChest(uint32 shipment, std::set<uint32> const& deferredItems,
+        CharacterDatabaseTransaction const& collectTransaction);
     uint32 GetShipmentMaxMod();
 
     //TradeSkill

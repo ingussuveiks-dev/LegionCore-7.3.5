@@ -12,6 +12,7 @@ constexpr uint32 HordeSecondOrder = 37587;
 constexpr uint32 WorkOrderStarted = 81669;
 constexpr uint32 TutorialDelivery = 112971;
 constexpr uint32 TruesteelIngot = 108257;
+constexpr uint32 FillerSword = 25;
 
 struct ForgeRoute
 {
@@ -125,6 +126,13 @@ void Collect(LootPlayer& player, GameObject& chest)
     Advance(player, 1500);
 }
 
+void FillBackpack(LootPlayer& player)
+{
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < player.GetInventoryEndSlot(); ++slot)
+        if (!player.GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            Require(player.AddItem(FillerSword, 1), "Could not fill a native inventory slot");
+}
+
 void CheckSharedShipmentLoot(LootPlayer& player, ForgeGarrison& estate)
 {
     struct LootRoute
@@ -186,7 +194,7 @@ void CheckForge(ForgeRoute const& route)
         LootPlayer& Player;
         ~Detach()
         {
-            for (uint32 item : {109119u, 109118u, 109125u, 109124u, 113681u, TutorialDelivery, TruesteelIngot})
+            for (uint32 item : {109119u, 109118u, 109125u, 109124u, 113681u, TutorialDelivery, TruesteelIngot, FillerSword})
                 Player.DestroyItemCount(item, Player.GetItemCount(item), true);
             Player.*Access(ResourceGarrisonTag{}) = nullptr;
             Player.GetSession()->SetPlayer(nullptr);
@@ -231,6 +239,27 @@ void CheckForge(ForgeRoute const& route)
     Require(!player.HasItemCount(TutorialDelivery), "The tutorial delivery appeared before collection");
     estate.Update(120000);
     Require(estate.Orders().front().finished, "The tutorial order did not mature");
+    if (!std::getenv("LEGION_FORGE_COLLECTION_COUNTERFACTUAL"))
+    {
+        FillBackpack(player);
+        ItemPosCountVec destinations;
+        Require(player.CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, TutorialDelivery, 1) == EQUIP_ERR_INV_FULL,
+            "The Forge test backpack has space for the delivery");
+        auto const orderId = estate.Orders().front().ShipmentID;
+        Collect(player, *chest);
+        Collect(player, *chest);
+        Require(!player.HasItemCount(TutorialDelivery) && player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
+            "A full backpack received the tutorial delivery or quest credit");
+        if (std::getenv("LEGION_FORGE_FULL_BACKPACK_COUNTERFACTUAL"))
+        {
+            Require(estate.Orders().empty(), "The previous Forge build did not reproduce a lost finished order");
+            std::cout << "EXPECTED COUNTERFACTUAL a full backpack consumed finished order for quest " << route.Quest << '\n';
+            return;
+        }
+        Require(estate.Orders().size() == 1 && estate.Orders().front().finished && estate.Orders().front().ShipmentID == orderId,
+            "A full backpack lost or recreated the finished order");
+        player.DestroyItemCount(FillerSword, 1, true);
+    }
     Collect(player, *chest);
     if (std::getenv("LEGION_FORGE_COLLECTION_COUNTERFACTUAL"))
     {
@@ -243,6 +272,7 @@ void CheckForge(ForgeRoute const& route)
         "The native shipment chest did not complete the first quest");
     Collect(player, *chest);
     Require(player.GetItemCount(TutorialDelivery) == 1, "The empty shipment chest reissued the tutorial delivery");
+    player.DestroyItemCount(FillerSword, 1, true);
     Move(player, worker->GetPosition());
     Reward(player, *worker, route.Quest);
     Require(player.GetQuestRewardStatus(route.Quest) && player.GetItemCount(TruesteelIngot) == 5 && !player.HasItemCount(TutorialDelivery),
@@ -267,11 +297,13 @@ void CheckForge(ForgeRoute const& route)
     // Let the server's normal update find a four-hour order whose end time has passed.
     estate.Orders().front().end = GameTime::GetGameTime();
     estate.Update(120000);
+    FillBackpack(player);
     Collect(player, *chest);
     Collect(player, *chest);
     Require(estate.Orders().empty() && player.GetItemCount(TruesteelIngot) == 6 && !player.IsActiveQuest(SecondOrder),
         "The finished ordinary order did not grant one ingot without starting the beta quest");
-    std::cout << "PASS first Forge order, original NPC reward and subsequent ordinary order for quest " << route.Quest << '\n';
+    player.DestroyItemCount(FillerSword, player.GetItemCount(FillerSword), true);
+    std::cout << "PASS full-backpack retry, original NPC reward and subsequent stackable order for quest " << route.Quest << '\n';
     if (route.Race == RACE_ORC)
         CheckSharedShipmentLoot(player, estate);
 }
