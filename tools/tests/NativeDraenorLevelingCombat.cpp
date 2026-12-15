@@ -521,7 +521,7 @@ std::string SqlIds(std::set<uint64> const& ids)
 
 void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemStart, bool naturalItemLoot,
     std::initializer_list<uint64> additionalCreatureSpawns = {}, std::set<uint64> const& additionalSpellTargets = {},
-    void (*prepareConditions)() = nullptr)
+    void (*prepareConditions)() = nullptr, std::set<uint64> const& additionalObjectSpawns = {})
 {
     std::set<uint64> quests, questgivers, objectives, clickActors, smartActors, objectSpawns, gossipMenus;
     for (Route const& route : routes)
@@ -579,6 +579,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
     }
     if (gunpowder)
         objectSpawns.insert(MakeshiftPlunger);
+    objectSpawns.insert(additionalObjectSpawns.begin(), additionalObjectSpawns.end());
     uint32 const mapId = routes.front().MapId;
     char const* phaseZones = terokkFall ? "6720,6722" : mapId == Tanaan ? "6723" : mapId == TanaanIntro ? "7025" : "6662,6719,6721,6722,6755,6878,7270,7299,7317";
     std::string const smartIds = SqlIds(smartActors);
@@ -732,6 +733,9 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         sObjectMgr->LoadScriptNames();
         sObjectMgr->LoadCreatureTemplates();
     }
+    if (!additionalObjectSpawns.empty())
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT l.* FROM legion_world.gameobject_loot_template l "
+            "WHERE l.Entry IN(SELECT DISTINCT t.Data1 FROM gameobject g JOIN legion_world.gameobject_template t ON t.entry=g.id WHERE t.type=3)");
     if (gazloweTelescope)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(465,476)");
     if (ancestorsTotem)
@@ -801,7 +805,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         sAreaTriggerDataStore->LoadAreaTriggerScripts();
     }
     (LootTemplates_Creature.*Access(BonusLootTableTag{}))();
-    if (gunpowder || finalStep)
+    if (gunpowder || finalStep || !additionalObjectSpawns.empty())
         (LootTemplates_Gameobject.*Access(BonusLootTableTag{}))();
     if (ketya || bombs || phased)
         sObjectMgr->LoadPhaseDefinitions();
@@ -1427,12 +1431,13 @@ void OpenQuestObject(DungeonPlayer& player, GameObject& object, uint32 spell)
         player.Unit::Update(50);
 }
 
-void TakeQuestObjectLoot(DungeonPlayer& player, Map& map, GameObject& chest, uint32 item)
+void TakeQuestObjectLoot(DungeonPlayer& player, Map& map, GameObject& chest, uint32 item,
+    uint32 quantity = 1, uint32 lock = 43, uint32 openSpell = 6478)
 {
     UpdateQuestPhase(player, map, chest);
-    Require(chest.GetGoType() == GAMEOBJECT_TYPE_CHEST && chest.GetGOInfo()->GetLockId() == 43 &&
+    Require(chest.GetGoType() == GAMEOBJECT_TYPE_CHEST && chest.GetGOInfo()->GetLockId() == lock &&
         player.InSamePhase(&chest), "The original quest chest is outside the player's story phase");
-    OpenQuestObject(player, chest, 6478);
+    OpenQuestObject(player, chest, openSpell);
     Require(player.GetLootGUID() == chest.GetGUID() && chest.getLootState() == GO_ACTIVATED,
         "The original chest did not publish its loot");
     auto* loot = chest.IsPersonal() ? player.GetPersonalLoot(chest.GetGUID()) : &chest.loot;
@@ -1441,12 +1446,12 @@ void TakeQuestObjectLoot(DungeonPlayer& player, Map& map, GameObject& chest, uin
     loot->BuildLootResponse(response, &player, ALL_PERMISSION);
     auto slot = std::find_if(response.Items.begin(), response.Items.end(),
         [item](auto const& loot) { return loot.Loot.ItemID == item; });
-    Require(slot != response.Items.end() && slot->Quantity == 1, "The original chest did not contain the quest item");
+    Require(slot != response.Items.end() && slot->Quantity == quantity, "The original chest did not contain the expected quest items");
     uint32 const before = player.GetItemCount(item);
     WorldPackets::Loot::AutoStoreLootItem request{WorldPacket(CMSG_LOOT_ITEM)};
     request.Loot.push_back({loot->GetGUID(), slot->LootListID});
     player.GetSession()->HandleAutostoreLootItemOpcode(request);
-    Require(player.GetItemCount(item) == before + 1, "The original chest item was not stored");
+    Require(player.GetItemCount(item) == before + quantity, "The original chest items were not stored");
     WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
     release.Unit = chest.GetGUID();
     player.GetSession()->HandleLootRelease(release);

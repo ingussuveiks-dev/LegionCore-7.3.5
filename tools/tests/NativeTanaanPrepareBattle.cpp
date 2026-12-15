@@ -34,7 +34,29 @@ constexpr uint32 Maladaar = 79537, MaladaarSpawn = 258990;
 constexpr uint8 RallyText = 3;
 constexpr uint32 QuarryBlackhand = 83949;
 constexpr uint32 QuarryThrallSpawn = 258959, QuarryPrisonerSpawn = 258952, QuarrySecondPrisonerSpawn = 258956;
+constexpr uint32 LooseWeapon = 231818, MediumWeaponRack = 231816, LargeWeaponRack = 231817;
+constexpr uint32 LooseWeaponSpawn = 105920, MediumWeaponRackSpawn = 105935, LargeWeaponRackSpawn = 105932;
+constexpr uint32 KneelingLock = 43, TinkeringLock = 93;
+constexpr uint32 OpenKneeling = 6478, OpenTinkering = 6477;
 std::vector<uint32> const QuarryBlessingOrder{169097, 169096, 169095, 169098};
+
+void CollectQuarryWeaponObjects(DungeonPlayer& player, Map& map)
+{
+    auto& largeRack = FindOriginalGameObject(map, LargeWeaponRackSpawn, LargeWeaponRack);
+    UpdateQuestPhase(player, map, largeRack);
+    OpenQuestObject(player, largeRack, OpenKneeling);
+    Require(player.GetLootGUID() != largeRack.GetGUID() && largeRack.getLootState() == GO_READY,
+        "The kneeling spell opened a rack that required the native tinkering lock");
+
+    TakeQuestObjectLoot(player, map, largeRack, PrepareWeapons, 6, TinkeringLock, OpenTinkering);
+    TakeQuestObjectLoot(player, map, FindOriginalGameObject(map, MediumWeaponRackSpawn, MediumWeaponRack),
+        PrepareWeapons, 4, TinkeringLock, OpenTinkering);
+    TakeQuestObjectLoot(player, map, FindOriginalGameObject(map, LooseWeaponSpawn, LooseWeapon),
+        PrepareWeapons, 1, KneelingLock, OpenKneeling);
+    Require(player.GetItemCount(PrepareWeapons) == 11, "The original quarry objects did not provide their different quantities");
+    std::cout << "PASS quest " << (player.GetTeam() == ALLIANCE ? 35019 : 35005)
+        << " used the original tinkering and kneeling locks to gather eleven weapons\n";
+}
 
 struct QuarryBlessingObserver : CreatureAI
 {
@@ -290,6 +312,9 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     }
     sScriptMgr->OnUpdate(&player, 50);
     Require(!player.HasHeardBlackrockQuarryWarning(route.Quest), "Blackhand yelled before the player collected the weapons");
+    CollectQuarryWeaponObjects(player, map);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
+        "Eleven weapons from the original racks and ground item completed the quest");
     CollectQuestItems(player, map, objective);
     UpdateQuestPhase(player, map, giver);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && !player.HasAura(armingAura) && !player.HasAura(otherArmingAura),
@@ -419,7 +444,8 @@ int main(int argc, char** argv)
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         LoadCombatFixture(PrepareBattleRoutes, true, false, false,
             {DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn},
-            {169095, 169096, 169097, 169098}, ApplyQuarryBlessingConditionCandidate);
+            {169095, 169096, 169097, 169098}, ApplyQuarryBlessingConditionCandidate,
+            {LooseWeaponSpawn, MediumWeaponRackSpawn, LargeWeaponRackSpawn});
         LoadAllianceRally();
         LoadPrepareBattleScenes();
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
