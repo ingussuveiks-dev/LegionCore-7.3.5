@@ -1,3 +1,10 @@
+struct ErdaniiTextRepeatTag
+{
+    using Type = CreatureTextRepeatIds (CreatureTextMgr::*)(Creature*, uint8);
+    friend Type Access(ErdaniiTextRepeatTag);
+};
+template struct FixtureAccess<ErdaniiTextRepeatTag, &CreatureTextMgr::GetRepeatGroup>;
+
 void CheckErdaniiRecruitment(DungeonPlayer& player, Map& map)
 {
     constexpr uint32 ChainsOfIron = 35702;
@@ -33,11 +40,50 @@ void CheckErdaniiRecruitment(DungeonPlayer& player, Map& map)
     Require(!player.InSamePhase(&erdanii), "Erdanii still offers recruitment after joining the garrison");
 
     auto const departures = *player.GetSummonList(DepartureActor);
-    std::cout << "OPEN Erdanii departure actors: " << departures.size() << '\n';
-    for (ObjectGuid const& guid : departures)
-        if (auto* creature = map.GetCreature(guid))
-            if (auto* summon = creature->ToTempSummon())
-                summon->UnSummon();
-    map.RemoveAllObjectsInRemoveList();
-    std::cout << "PASS Chains of Iron and Erdanii awarded the same Alliance character one follower\n";
+    Require(departures.size() == 1, "The recruitment reward must summon one Erdanii departure actor");
+    ObjectGuid const departureGuid = departures.front();
+    Creature* departure = map.GetCreature(departureGuid);
+    Require(departure && departure->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 172933,
+        "The original reward spell must create the departure actor");
+    Require(departure->IsInPersonnalVisibilityList(player.GetGUID()),
+        "The original departure summon must remain personal");
+    if (std::getenv("LEGION_ERDANII_EXPECT_STOCK"))
+    {
+        Require(departure->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE,
+            "The original departure was expected to remain stationary");
+        departure->ToTempSummon()->UnSummon();
+        map.RemoveAllObjectsInRemoveList();
+        std::cout << "EXPECTED BASELINE: Erdanii stays stationary after the real reward\n";
+        return;
+    }
+
+    uint8 farewell = 0;
+    Require(sCreatureTextMgr->HasBroadCastText(DepartureActor, 88246, farewell) && farewell == 3,
+        "Missing original Erdanii farewell broadcast");
+    auto spoken = [&] { return (sCreatureTextMgr->*Access(ErdaniiTextRepeatTag{}))(departure, farewell); };
+    auto tick = [&]
+    {
+        Require(map.GetCreature(departureGuid) == departure, "Erdanii disappeared before the departure tick");
+        departure->Update(50);
+        map.MoveAllCreaturesInMoveList();
+        map.RemoveAllObjectsInRemoveList();
+    };
+    Require(departure->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE &&
+        !departure->IsWalking() && spoken().empty(), "Erdanii did not start running before the farewell");
+    float const startX = departure->GetPositionX();
+    for (uint32 elapsed = 0; elapsed < 2500; elapsed += 50)
+        tick();
+    std::cout << "Erdanii departure X " << startX << " -> " << departure->GetPositionX()
+              << ", spline X " << departure->movespline->FinalDestination().x << '\n';
+    Require(spoken().size() == 1, "Erdanii did not send the native farewell after departure");
+    Require(departure->GetPositionX() < startX - 6.0f, "Erdanii did not move south along the departure path");
+    for (uint32 elapsed = 0; elapsed < 2500; elapsed += 50)
+        tick();
+    Require(departure->GetPositionX() < 6307.0f && spoken().size() == 1,
+        "Erdanii did not reach the south approach or repeated the farewell");
+    for (uint32 elapsed = 0; elapsed < 6000 && map.GetCreature(departureGuid); elapsed += 50)
+        tick();
+    Require(!map.GetCreature(departureGuid) && player.GetSummonList(DepartureActor)->empty(),
+        "The permanent-duration departure summon was not cleaned up");
+    std::cout << "PASS Chains of Iron, one Erdanii follower, southbound farewell and cleanup\n";
 }

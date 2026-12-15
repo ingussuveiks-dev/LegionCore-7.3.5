@@ -1067,6 +1067,59 @@ void AddSC_gorgrond_beatface_boulder()
     new player_gorgrond_beatface();
 }
 
+namespace
+{
+struct npc_gorgrond_erdanii_departure : ScriptedAI
+{
+    explicit npc_gorgrond_erdanii_departure(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        if (me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != 172933)
+            return;
+
+        static Position const Highpass{6334.36f, 707.63f, 113.864f};
+        static Position const SouthPath{6296.18f, 694.139f, 117.13f};
+        me->DespawnOrUnsummon(10000);
+        Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || owner->GetTeam() != ALLIANCE || me->GetMapId() != 1116 ||
+            me->GetExactDist(&Highpass) > 15.0f || !owner->GetQuestRewardStatus(36833))
+            return;
+        Garrison* garrison = owner->GetGarrison();
+        if (!garrison || !garrison->GetFollowerByID(212))
+            return;
+
+        _owner = owner->GetGUID();
+        _farewellTimer = 2000;
+        me->SetReactState(REACT_PASSIVE);
+        me->SetWalk(false);
+        me->GetMotionMaster()->MovePoint(1, SouthPath);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_farewellTimer)
+            return;
+        if (_farewellTimer > diff)
+        {
+            _farewellTimer -= diff;
+            return;
+        }
+
+        _farewellTimer = 0;
+        sCreatureTextMgr->SendChat(me, 3, _owner, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+    }
+
+private:
+    ObjectGuid _owner;
+    uint32 _farewellTimer = 0;
+};
+}
+
+void AddSC_gorgrond_erdanii_departure()
+{
+    RegisterCreatureAI(npc_gorgrond_erdanii_departure);
+}
 
 #include "gorgrond_iron_approach.h"
 #include "gorgrond_saberon_vines.h"
@@ -1081,6 +1134,7 @@ void AddSC_wod_gorgrond()
     RegisterCreatureAI(npc_gorgorek_awakening_duurg);
     RegisterCreatureAI(npc_gorgorek_awakening_sleeper);
     RegisterCreatureAI(npc_birchus_ambassador);
+    AddSC_gorgrond_erdanii_departure();
     AddSC_gorgrond_dionor_ritual();
     AddSC_gorgrond_tormmok_defense();
     AddSC_gorgrond_beatface_boulder();
