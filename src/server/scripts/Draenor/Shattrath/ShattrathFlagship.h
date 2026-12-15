@@ -82,7 +82,7 @@ namespace ShattrathFlagship
 
         bool BeginMark(Creature& blackhand, Player& target)
         {
-            if (_marked || _erupting || !ActiveStep() || !CanMark(blackhand, target) ||
+            if (_marked || _erupting || _broken.all() || !ActiveStep() || !CanMark(blackhand, target) ||
                 std::any_of(_cover.begin(), _cover.end(), [](ObjectGuid const& guid) { return !guid; }))
                 return false;
             if (blackhand.CastSpell(&target, MarkedForDeath, true) != SPELL_CAST_OK ||
@@ -114,17 +114,26 @@ namespace ShattrathFlagship
             if (blocker->CastSpell(blocker, Eruption, true) != SPELL_CAST_OK)
                 return;
             _erupting = blocker->GetGUID();
-            _lastTarget = target.GetGUID();
             _eruptionRemaining = 2000;
         }
 
         void Update(uint32 diff)
         {
+            auto* scenario = ActiveStep();
+            if (!scenario)
+            {
+                _erupting.Clear();
+                return;
+            }
+            if (_broken.all())
+            {
+                ReportSurvival(*scenario);
+                return;
+            }
             if (!_erupting)
                 return;
-            auto* scenario = ActiveStep();
             auto* blocker = _map.GetCreature(_erupting);
-            if (!scenario || !blocker)
+            if (!blocker)
             {
                 _erupting.Clear();
                 return;
@@ -145,9 +154,7 @@ namespace ShattrathFlagship
             _erupting.Clear();
             _broken.set(slot);
             if (_broken.all())
-                if (auto* blackhand = _map.GetCreature(_blackhand))
-                    if (auto* target = ObjectAccessor::GetPlayer(*blackhand, _lastTarget); target && CanMark(*blackhand, *target))
-                        scenario->UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, SurviveEvent, 1, 0, blackhand, target);
+                ReportSurvival(*scenario);
         }
 
         bool IsBoarded(Player& player) const
@@ -221,6 +228,18 @@ namespace ShattrathFlagship
                 blackhand.InSamePhase(&target) && blackhand.GetExactDist(&target) < 45.f;
         }
 
+        void ReportSurvival(Scenario& scenario)
+        {
+            // The fourth eruption is irreversible. Keep its result until a boarded player can witness it.
+            if (auto* blackhand = _map.GetCreature(_blackhand))
+                for (auto const& ref : _map.GetPlayers())
+                    if (auto* witness = ref.getSource(); witness && CanMark(*blackhand, *witness))
+                    {
+                        scenario.UpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, SurviveEvent, 1, 0, blackhand, witness);
+                        return;
+                    }
+        }
+
         Creature* FirstCover(Creature& blackhand, Player& target) const
         {
             std::array<ObjectGuid, 4> cylinders{};
@@ -264,7 +283,6 @@ namespace ShattrathFlagship
         ObjectGuid _khadgar;
         ObjectGuid _marked;
         ObjectGuid _erupting;
-        ObjectGuid _lastTarget;
         uint32 _eruptionRemaining = 0;
         std::array<ObjectGuid, 4> _cover{};
         std::bitset<4> _broken;

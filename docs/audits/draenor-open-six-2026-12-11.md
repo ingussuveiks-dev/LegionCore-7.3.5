@@ -275,6 +275,18 @@ Darba serveris ielādēja migrāciju `2026_12_15_03_shattrath_machinist_bombs.sq
 
 Vietējā arhīvā `build-extractors/bin/Release/fixed/2026-12-15-shattrath-machinist/` saglabāti 357 faili ar SHA-256 pārbaudēm. `manifest.json` SHA-256 ir `FFCF86337B63299EAEFBFAF043F7018BDAEBCECBCE3DE989C4A2E84928794AEE`. Izņemti 10 atjaunojami būves faili, kopā 831 898 228 baiti. Paturēta iepriekšējā darba būve atjaunošanai un pārbaudītā saistīšanas bibliotēka nākamajai būvei. `cleanup.json` SHA-256 ir `068B0C7BB8E949A9BCD3F04BA4F05B610B26A340DC0FAABA4A8712453EB76DB3`.
 
+## Shattrath ceturtā aizsega ieskaite
+
+33731 un 34099 pēdējā posmā vajadzīga uzkāpšana uz flagmaņa (42038) un Blackhand uzbrukuma pārdzīvošana (40688). Pēc ceturtās *Eruption* sadursmes zuduma visas četras aizsega atzīmes ir neatgriezeniskas. Iepriekš kods pārbaudīja tikai pēdējā metiena mērķi tajā pašā atjauninājumā. Ja mērķis izgāja no ieskaites attāluma, nākamajos atjauninājumos vairs nebija ko saspridzināt un 40688 palika atvērts. Kvestu secība salīdzināta ar 26972 kritērijiem un WoD kaujas aprakstu. [Sastapšanās secība](https://warcraft.wiki.gg/wiki/The_Battle_for_Shattrath)
+
+Pēc labojuma instance saglabā ceturtā aizsega rezultātu līdz brīdim, kad Blackhand tuvumā ir dzīvs spēlētājs tajā pašā fāzē ar īstu uzkāpšanu un to pašu aktīvo kvestu. Tad parastais 40688 notikums pabeidz scenāriju. Zonde pārvietoja solo tēlu ārpus ieskaites attāluma pēc pēdējās *Eruption* aktivizēšanās un sadursmes noņemšanas, pirms instance reģistrēja rezultātu. Iepriekšējās būves kontrolpārbaudē Horde pēc atgriešanās palika bez ieskaites. Labotajā būvē abām frakcijām ārpus attāluma ieskaite palika atvērta, bet pēc atgriešanās spēlētājs saņēma ieskaiti, apstiprināja filmu, izgāja caur portālu un saņēma vienu atlīdzību Taladorā. Parastā divu spēlētāju grupas izspēlē abām frakcijām pārbaudīta katra dalībnieka filma, portāls un viena atlīdzība.
+
+Atsevišķā sākotnējā B’randt pārbaudē beidzās bumbas degļa aura, bet mērķa veselība nemainījās. Tās žurnāls saglabāts vietējā `shattrath-final-cover-baseline` mapē. Labotās būves papildu pārbaudē ar burvestību diagnostiku abām frakcijām reģistrēts *Napalm Thrower* bojājums, bumbas bojājums un viena sešu metienu *Bomb Frenzy* sērija. Sākotnējā bojājuma iztrūkuma cēlonis vēl nav apstiprināts. Klientā paliek pārbaudāma visa kustība uz flagmaņa, aizsega attēlojums un faktiskā atvienošanās.
+
+Darba EXE SHA-256 ir `767E0184E6B1C8BAAE7F294E0EFFA053B94E09AE10BB97824612B3A7D49A807F`. Gala saites karte sasaista `ReportSurvival` ar jauno `zone_talador.obj`. Kanoniskie serveri sasniedza gatavību un beidza pārbaudi ar kodu 0. Galīgajās zondēs un palaišanā nebija jaunu servera brīdinājumu vai kļūdu, avāriju un papildinājumu `DBErrors.log`. Izolētajās datubāzēs testa priekšmetu un atlīdzību atlikums bija 0. Abas sesijas beidzās ar kodu 0.
+
+Ar SHA-256 pārbaudīti 78 diagnostikas faili mapē `build-extractors/bin/Release/fixed/2026-12-15-shattrath-final-cover/`. Manifesta SHA-256 ir `7C837E8423D0FEF15223EAFA515B45C7FC385686C5FA3BBA7DBC298815FFB7AE`. Dzēsti pieci atjaunojami faili, kopā 243 947 996 baiti. Paturēta pirmslabojuma darba būve, pārbaudītais gala saites objekts un zondes avots. Tīrīšanas manifesta SHA-256 ir `51FA79404A61ED115C23ECF5D8E6177764BB05F961945CFE0D1FD4A5D6E15450`.
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)
