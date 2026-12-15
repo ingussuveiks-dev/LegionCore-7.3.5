@@ -48,3 +48,26 @@ void CheckShipFlightReleased(DungeonPlayer& rider, uint32 aura)
         !rider.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_REMOVE_CLIENT_CONTROL) && rider.GetUnitBeingMoved() == &rider,
         "The real deck acknowledgement did not release the displacement aura and rider control");
 }
+
+void AdvanceShipFlightPartway(DungeonPlayer& rider, InstanceScript& script, Position const& start, uint32 aura)
+{
+    for (uint32 elapsed = 0; elapsed < 4000; elapsed += 50)
+    {
+        rider.Unit::Update(50);
+        script.Update(50);
+    }
+    Require(rider.HasAura(aura, rider.GetGUID()) && !rider.HasPendingTeleport() &&
+        !rider.movespline->Finalized() && rider.GetExactDist(&start) > 20.f, "The interrupt fixture did not reach midflight");
+}
+
+void CheckShipReturnToGuide(DungeonPlayer& rider, InstanceScript& script, Position const& start, uint32 aura)
+{
+    Require(rider.IsBeingTeleportedNear() && rider.GetTeleportDest().GetExactDist(&start) < 1.f &&
+        !rider.HasAura(aura, rider.GetGUID()), "The interrupted transfer did not replace the deck request with a return to the guide");
+    WorldPackets::Movement::MoveTeleportAck ack{WorldPacket(CMSG_MOVE_TELEPORT_ACK)};
+    ack.MoverGUID = rider.GetGUID();
+    rider.GetSession()->HandleMoveTeleportAck(ack);
+    script.Update(50);
+    CheckShipFlightReleased(rider, aura);
+    Require(rider.GetExactDist(&start) < 1.f, "The interrupted transfer did not return to the guide");
+}
