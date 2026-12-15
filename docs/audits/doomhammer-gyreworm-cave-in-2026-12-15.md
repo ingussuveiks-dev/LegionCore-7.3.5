@@ -1,0 +1,7 @@
+# Corrupted Gyreworm alas aizbirums
+
+Lietotāja atsauces kadros (2:37–2:39) akmeņi sāk birt 4. posma *Cleansing the Earth* sākumā, kad *Corrupted Gyreworm* izlaužas ejā. Vietējā klientā eja bija vaļā vēl pirms šā notikuma. Pārbaudīti lietotāja trīs kadri un vietējie scenārija dati. Pilns video šajā pārbaudē netika skatīts.
+
+Esošais *Cave-In* 244942 spawns 136982 kartē 1503 bija privātajā fāzē 5325. Šajā scenārijā 7955/7956 fāzes datos spēlētājam to nepiešķir, savukārt Gyreworm 98382 un tā SmartAI izmanto kartes pamata fāzi. Akmeņi pārcelti uz to pašu fāzi. Durvju objekta gatavais stāvoklis, sākotnējais modelis un sadursmes konfigurācija saglabāti. Tā vienīgajai veidnei noņemta automātiskā aizvēršana pēc trim sekundēm, lai eja paliktu vaļā līdz instances beigām.
+
+Pārbaudīju Mylras jau esošo 3. posma nosacījumu un 1/1 signālu, kas sasniedz 98382. Tas sāk oriģinālo ceļu, atver 4. posmu ar 9769 un aktivizē *Cave-In* 244942. Gyreworm ceļa punkts sāk uzbrukumu un īsta nāve dod 46971. Sākuma stāvoklis, fāze un atvēršanas laiks nolasīti no darba datubāzes pēc uzlikšanas apturētam worldserver. Iepriekšējā palaišanā nebija jaunu `DBErrors.log` rindu vai crash failu. Pirms nākamās lietotāja pārbaudes saglabāti žurnālu garumi un avāriju direktorija stāvoklis. Atsevišķu testserveri un automatizētu klienta aizstājēju aktīvās izspēles laikā nepalaidu. Akmeņu redzamība, sadursme un animācija klientā vēl jāapstiprina.
