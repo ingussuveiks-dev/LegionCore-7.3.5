@@ -11,10 +11,18 @@ namespace
 {
 constexpr uint32 SecondOrder = 35172;
 constexpr uint32 HordeSecondOrder = 37587;
+constexpr uint32 SecondOrderTree = 38535;
 constexpr uint32 WorkOrderStarted = 81669;
 constexpr uint32 TutorialDelivery = 112971;
 constexpr uint32 TruesteelIngot = 108257;
 constexpr uint32 FillerSword = 25;
+
+uint64 ShipmentProgress(Player& player, uint32 tree)
+{
+    auto const& progress = *player.GetAchievementMgr()->GetCriteriaProgressMap();
+    auto const it = progress.find(tree);
+    return it != progress.end() ? it->second.Counter : 0;
+}
 
 struct ForgeRoute
 {
@@ -94,6 +102,8 @@ void LoadForgeData()
     CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35168,37569,35172,37587)");
+    if (std::getenv("LEGION_FORGE_BETA_OBJECTIVE_FIXTURE"))
+        WorldDatabase.DirectExecute("INSERT INTO creature_queststarter (id, quest) VALUES (77359, 35172)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(35168,37569,35172,37587)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE achievement_criteria_data AS SELECT * FROM legion_world.achievement_criteria_data WHERE 0");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE mission_quest_link AS SELECT * FROM legion_world.mission_quest_link WHERE QuestID IN(35168,37569,35172)");
@@ -161,16 +171,17 @@ void CheckSharedShipmentLoot(LootPlayer& player, ForgeGarrison& estate)
 {
     struct LootRoute
     {
-        uint32 Chest, Container, Shipment;
+        uint32 Chest, Container, Shipment, FirstAchievementTree;
         std::array<uint32, 2> Items;
     };
     constexpr LootRoute routes[]{
-        {235886, 56, 110, {109119, 109118}},
-        {235885, 55, 109, {109125, 109124}},
-        {239067, 77, 175, {113681, 0}},
-        {233832, 36, 71, {0, 0}},
-        {237027, 66, 138, {0, 0}}
+        {235886, 56, 110, 38560, {109119, 109118}},
+        {235885, 55, 109, 38561, {109125, 109124}},
+        {239067, 77, 175, 42657, {113681, 0}},
+        {233832, 36, 71, 38571, {0, 0}},
+        {237027, 66, 138, 42661, {0, 0}}
     };
+    bool const missingCredit = std::getenv("LEGION_FORGE_CRITERIA_COUNTERFACTUAL") != nullptr;
     sWorld->setRate(RATE_DROP_CURRENCY_AMOUNT, 1.f);
     Map* map = player.GetMap();
     for (LootRoute const& route : routes)
@@ -183,6 +194,7 @@ void CheckSharedShipmentLoot(LootPlayer& player, ForgeGarrison& estate)
         uint32 const resources = player.GetCurrency(CURRENCY_TYPE_GARRISON_RESOURCES);
         uint32 const firstItem = route.Items[0] ? player.GetItemCount(route.Items[0]) : 0;
         uint32 const secondItem = route.Items[1] ? player.GetItemCount(route.Items[1]) : 0;
+        auto const progressBefore = ShipmentProgress(player, route.FirstAchievementTree);
         Collect(player, *chest);
         Collect(player, *chest);
         Require(queue.empty(), "Collecting the shared chest did not clear its finished orders");
@@ -195,6 +207,8 @@ void CheckSharedShipmentLoot(LootPlayer& player, ForgeGarrison& estate)
         else
             Require(player.GetCurrency(CURRENCY_TYPE_GARRISON_RESOURCES) == resources + 60,
                 "Two finished resource orders did not give exactly sixty resources");
+        Require(ShipmentProgress(player, route.FirstAchievementTree) == progressBefore + (missingCredit ? 0 : 2),
+            "The shared chest did not count each fully paid order exactly once");
         map->RemoveFromMap(chest, true);
     }
     std::cout << "PASS shared shipment item pairs, seals and resource payouts through native chest collection\n";
@@ -202,6 +216,11 @@ void CheckSharedShipmentLoot(LootPlayer& player, ForgeGarrison& estate)
 
 void CheckForge(ForgeRoute const& route)
 {
+    bool const missingCredit = std::getenv("LEGION_FORGE_CRITERIA_COUNTERFACTUAL") != nullptr;
+    bool const fixtureSecondOrder = route.Race == RACE_HUMAN && std::getenv("LEGION_FORGE_BETA_OBJECTIVE_FIXTURE");
+    uint32 const shipmentTree = route.Race == RACE_ORC ? 41397 : 38563;
+    uint32 const nextShipmentTree = route.Race == RACE_ORC ? 41405 : 38576;
+    uint32 const otherShipmentTree = route.Race == RACE_ORC ? 38563 : 41397;
     uint32 const playerId = 2821000 + route.Race;
     MapInstanced parent(route.MapId, 0);
     GarrisonMap home(route.MapId, 0, playerId, &parent, ObjectGuid::Create<HighGuid::Player>(playerId));
@@ -278,6 +297,7 @@ void CheckForge(ForgeRoute const& route)
     Require(!player.HasItemCount(TutorialDelivery), "The tutorial delivery appeared before collection");
     estate->Update(120000);
     Require(estate->Orders().front().finished, "The tutorial order did not mature");
+    Require(!ShipmentProgress(player, shipmentTree), "Maturing an order counted before payout");
     if (!std::getenv("LEGION_FORGE_COLLECTION_COUNTERFACTUAL"))
     {
         FillBackpack(player);
@@ -295,6 +315,7 @@ void CheckForge(ForgeRoute const& route)
         Collect(player, *chest);
         Require(!player.HasItemCount(TutorialDelivery) && player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
             "A full backpack received the tutorial delivery or quest credit");
+        Require(!ShipmentProgress(player, shipmentTree), "A full backpack counted an undelivered tutorial order");
         if (std::getenv("LEGION_FORGE_FULL_BACKPACK_COUNTERFACTUAL"))
         {
             Require(estate->Orders().empty(), "The previous Forge build did not reproduce a lost finished order");
@@ -337,6 +358,8 @@ void CheckForge(ForgeRoute const& route)
         "The collection deleted the order without persisting one delivery in the player's inventory");
     Collect(player, *chest);
     Require(player.GetItemCount(TutorialDelivery) == 1, "The empty shipment chest reissued the tutorial delivery");
+    Require(ShipmentProgress(player, shipmentTree) == (missingCredit ? 0 : 1) && !ShipmentProgress(player, otherShipmentTree),
+        "The tutorial shipment did not count exactly once for the player's own container");
     Require(!hasClientCompletionBit(firstOrderBit) && !hasClientCompletionBit(secondOrderBit),
         "Collecting the tutorial order set a completion bit before quest turn-in");
     player.DestroyItemCount(FillerSword, 1, true);
@@ -352,6 +375,8 @@ void CheckForge(ForgeRoute const& route)
         "Rewarding the tutorial wrote the wrong client completion bit");
     for (auto quest : {SecondOrder, HordeSecondOrder})
     {
+        if (fixtureSecondOrder && quest == SecondOrder)
+            continue;
         Require(!worker->hasQuest(quest) && !giver->hasQuest(quest), "The Forge published a beta quest offer");
         if (sQuestDataStore->GetQuestTemplate(quest))
         {
@@ -359,12 +384,22 @@ void CheckForge(ForgeRoute const& route)
             Require(!player.IsActiveQuest(quest), "The worker accepted a beta quest without a starter");
         }
     }
+    if (fixtureSecondOrder)
+    {
+        Move(player, giver->GetPosition());
+        player.PrepareQuestMenu(giver->GetGUID());
+        Require(player.PlayerTalkClass->GetQuestMenu().HasItem(SecondOrder), "The fixture's historical second order was not offered");
+        Accept(player, *giver, SecondOrder);
+        Require(player.GetQuestStatus(SecondOrder) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(SecondOrder, SecondOrderTree),
+            "The second order reused collection credit earned before acceptance");
+    }
     Order(player, *worker);
     Require(estate->Orders().size() == 1 && estate->Orders().front().ShipmentRecID == route.Normal &&
         estate->Orders().front().ShipmentDuration == 14400, "Rewarding the tutorial did not return the Forge to its standard shipment");
     estate->Update(120000);
     Collect(player, *chest);
     Require(estate->Orders().size() == 1 && player.GetItemCount(TruesteelIngot) == 5, "An unfinished order was collected");
+    Require(ShipmentProgress(player, shipmentTree) == (missingCredit ? 0 : 1), "An unfinished order counted for achievement progress");
     // Let the server's normal update find a four-hour order whose end time has passed.
     estate->Orders().front().end = GameTime::GetGameTime();
     estate->Update(120000);
@@ -373,17 +408,27 @@ void CheckForge(ForgeRoute const& route)
     Collect(player, *chest);
     Require(estate->Orders().empty() && player.GetItemCount(TruesteelIngot) == 6,
         "The finished ordinary order did not grant exactly one ingot");
+    Require(ShipmentProgress(player, shipmentTree) == (missingCredit ? 0 : 2) &&
+        ShipmentProgress(player, nextShipmentTree) == (missingCredit ? 0 : 2) && !ShipmentProgress(player, otherShipmentTree),
+        "Ordinary collection did not advance both achievement ranks exactly once for the actual container");
+    Require(!ReadForgeRows(CHAR_SEL_CHARACTER_GARRISON_SHIPMENTS, playerId),
+        "The ordinary shipment remained in persistent storage after collection");
+    auto criteriaRow = CharacterDatabase.PQuery("SELECT counter FROM character_achievement_progress WHERE guid=%u AND criteria=%u",
+        playerId, nextShipmentTree);
+    Require(missingCredit ? !criteriaRow : criteriaRow && criteriaRow->Fetch()[0].GetUInt64() == 2,
+        "The durable collection did not save progress for the next achievement rank");
     for (Creature const* actor : {giver, worker})
     {
         Move(player, actor->GetPosition());
         player.PrepareQuestMenu(actor->GetGUID());
         auto const& menu = player.PlayerTalkClass->GetQuestMenu();
-        Require(!menu.HasItem(SecondOrder) && !menu.HasItem(HordeSecondOrder),
-            "Collecting the ordinary order unexpectedly exposed a second quest in the menu");
+        Require(menu.HasItem(SecondOrder) == (fixtureSecondOrder && actor == worker) && !menu.HasItem(HordeSecondOrder),
+            "The second quest menu did not reflect the fixture and completed collect objective");
     }
     Require(hasClientCompletionBit(firstOrderBit) && !hasClientCompletionBit(secondOrderBit) &&
-        player.GetQuestStatus(SecondOrder) == QUEST_STATUS_NONE && player.GetQuestStatus(HordeSecondOrder) == QUEST_STATUS_NONE,
-        "Collecting the ordinary order unexpectedly advanced a second quest");
+        player.GetQuestStatus(SecondOrder) == (fixtureSecondOrder ? QUEST_STATUS_COMPLETE : QUEST_STATUS_NONE) &&
+        player.GetQuestStatus(HordeSecondOrder) == QUEST_STATUS_NONE,
+        "Only the accepted fixture's second order should advance before turn-in");
     auto* rewardedQuery = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_QUESTSTATUSREW);
     rewardedQuery->setUInt32(0, player.GetSession()->GetAccountId());
     rewardedQuery->setUInt64(1, playerId);
@@ -391,8 +436,22 @@ void CheckForge(ForgeRoute const& route)
     Require(questRewards && questRewards->GetRowCount() == 1 && questRewards->Fetch()[0].GetUInt32() == route.Quest &&
         questRewards->Fetch()[1].GetUInt64() == playerId,
         "The first order's shared client completion bit did not match one persistent reward for the specific quest");
+    if (fixtureSecondOrder)
+    {
+        Require(player.GetQuestObjectiveData(SecondOrder, SecondOrderTree) == 1, "The ordinary shipment did not complete the native 38535 tree once");
+        auto const money = player.GetMoney();
+        Reward(player, *worker, SecondOrder);
+        Require(player.GetQuestRewardStatus(SecondOrder) && hasClientCompletionBit(secondOrderBit) && player.GetMoney() > money,
+            "The fixture's second order did not pay at the original turn-in NPC");
+        auto const rewardedMoney = player.GetMoney();
+        Reward(player, *worker, SecondOrder);
+        Require(player.GetMoney() == rewardedMoney, "The fixture's second quest paid twice");
+        std::cout << "PASS active 35172 reached native reward with the historical beta starter in the fixture only\n";
+    }
     player.DestroyItemCount(FillerSword, player.GetItemCount(FillerSword), true);
     std::cout << "PASS persisted order reload, full-backpack retry, durable delivery, original NPC reward and subsequent stackable order for quest " << route.Quest << '\n';
+    if (missingCredit)
+        std::cout << "EXPECTED COUNTERFACTUAL the native chest paid without crediting its shipment criteria\n";
     if (route.Race == RACE_ORC)
         CheckSharedShipmentLoot(player, *estate);
 }

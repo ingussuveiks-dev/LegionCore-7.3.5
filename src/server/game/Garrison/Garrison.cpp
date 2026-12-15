@@ -16,6 +16,7 @@
  */
 
 #include "Garrison.h"
+#include "AchievementMgr.h"
 #include "DraenorGemBoutique.h"
 #include "DraenorInnGuests.h"
 #include "Creature.h"
@@ -3341,13 +3342,18 @@ void Garrison::CompleteShipments(GameObject *go)
     uint32 const buildingType = idxShipment(shipmentConteinerEntry);
     bool const isForge = buildingType == GARR_BTYPE_FORGE;
     std::map<uint32, uint32> loot_items;
+    std::map<uint32, uint32> ordersForContainer;
     for (auto const& sh : _shipments[buildingType])
         if (sh.finished)
         {
             if (CharShipmentEntry const* shipmentEntry = sCharShipmentStore.LookupEntry(sh.ShipmentRecID))
             {
                 if (shipmentEntry->DummyItemID)
+                {
                     ++loot_items[shipmentEntry->DummyItemID];
+                    if (shipmentEntry->ContainerID == shipmentConteinerEntry->ID)
+                        ++ordersForContainer[shipmentEntry->DummyItemID];
+                }
 
                 // cast at get. kill redits and etc.
                 if (shipmentEntry->OnCompleteSpellID)
@@ -3385,43 +3391,44 @@ void Garrison::CompleteShipments(GameObject *go)
     else
         loot_items.clear();
 
-    for (auto data : loot_items)
+    std::map<uint32, std::array<uint32, 2>> shipmentPayouts;
+    for (auto const& [dummyItem, count] : loot_items)
     {
-        //HARDCORE.
-        switch (data.first)
+        auto& items = shipmentPayouts[dummyItem];
+        switch (dummyItem)
         {
-            //Mine Shipment
-            case 116055:
-            {
-                loot->AddOrReplaceItem(109119, 0, data.second);
-                loot->AddOrReplaceItem(109118, 0, data.second);
+            case 116055: // Mine shipment
+                items = {109119, 109118};
                 break;
-            }
-            //Garden Shipment
-            case 116054:
-                loot->AddOrReplaceItem(109125, 0, data.second);
-                loot->AddOrReplaceItem(109124, 0, data.second);
+            case 116054: // Garden shipment
+                items = {109125, 109124};
                 break;
             case 114677:
             case 118111:
-                loot->AddOrReplaceItem(0, CURRENCY_TYPE_GARRISON_RESOURCES, data.second * 30, true);
+                loot->AddOrReplaceItem(0, CURRENCY_TYPE_GARRISON_RESOURCES, count * 30, true);
                 break;
-            //WarMill
-            case 120204:
-                loot->AddOrReplaceItem(113681, 0, data.second);
+            case 120204: // War Mill shipment
+                items = {113681, 0};
                 break;
             default:
-                loot->AddOrReplaceItem(data.first, 0, data.second);
+                items = {dummyItem, 0};
                 break;
         }
+        for (uint32 item : items)
+            if (item)
+                loot->AddOrReplaceItem(item, 0, count);
     }
 
     std::set<uint32> deferredItems;
+    std::unordered_map<uint32, uint32> deliveredItems;
+    uint32 deliveredResources = 0;
     for (auto const& item : loot->items)
     {
         if (item.currency)
         {
             _owner->ModifyCurrency(item.item.CurrencyID, item.count, true);
+            if (item.item.CurrencyID == CURRENCY_TYPE_GARRISON_RESOURCES)
+                deliveredResources += item.count;
             continue;
         }
 
@@ -3430,7 +3437,10 @@ void Garrison::CompleteShipments(GameObject *go)
         Item* stored = msg == EQUIP_ERR_OK ? _owner->StoreNewItem(dest, item.item.ItemID, true,
             item.item.RandomPropertiesID, GuidSet(), item.item.ItemBonus.BonusListIDs, item.item.ItemBonus.Context) : nullptr;
         if (stored)
+        {
+            deliveredItems[item.item.ItemID] += item.count;
             _owner->SendNewItem(stored, item.count, false, false, true);
+        }
         else if (isForge)
         {
             // Both native Forge deliveries award one material per finished order.
@@ -3441,13 +3451,44 @@ void Garrison::CompleteShipments(GameObject *go)
     }
 
     loot->clear();
-    if (isForge)
+    uint32 collectedOrders = 0;
+    for (auto const& [dummyItem, items] : shipmentPayouts)
+    {
+        uint32 const count = loot_items.at(dummyItem);
+        uint32 paid = count;
+        if (!items[0])
+        {
+            paid = std::min(paid, deliveredResources / 30);
+            deliveredResources -= paid * 30;
+        }
+        else
+        {
+            for (uint32 item : items)
+                if (item)
+                    paid = std::min(paid, deliveredItems[item]);
+            for (uint32 item : items)
+                if (item)
+                    deliveredItems[item] -= paid;
+        }
+        // A shared queue can contain orders for a different container. A partial
+        // payout only proves the matching orders were paid after those are covered.
+        uint32 const otherOrders = count - ordersForContainer[dummyItem];
+        if (paid > otherOrders)
+            collectedOrders += paid - otherOrders;
+    }
+
+    if (collectedOrders)
+        _owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_SHIPMENT, shipmentConteinerEntry->ID, collectedOrders);
+
+    if (isForge || collectedOrders)
     {
         CharacterDatabaseTransaction transaction = CharacterDatabase.BeginTransaction();
         FreeShipmentChest(buildingType, deferredItems, transaction);
         if (transaction->GetSize())
         {
             _owner->SaveInventoryAndGoldToDB(transaction);
+            if (collectedOrders)
+                _owner->GetAchievementMgr()->SaveToDB(transaction);
             CharacterDatabase.CommitTransaction(transaction);
         }
     }

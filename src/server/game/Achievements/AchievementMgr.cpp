@@ -768,8 +768,11 @@ void AchievementMgr<Player>::SaveToDB(CharacterDatabaseTransaction& trans)
 
             // store data only for real progress
             bool hasAchieve = false;
+            // Work-order ranks use lifetime totals, including orders collected before the previous rank.
+            bool const cumulativeShipment = progress->criteria && progress->criteria->Type == CRITERIA_TYPE_COMPLETE_GARRISON_SHIPMENT;
             if (achievement)
-                hasAchieve = HasAchieved(achievement->ID, GetOwner()->GetGUIDLow()) || (achievement->Supercedes && !HasAchieved(achievement->Supercedes, GetOwner()->GetGUIDLow()));
+                hasAchieve = HasAchieved(achievement->ID, GetOwner()->GetGUIDLow()) ||
+                    (!cumulativeShipment && achievement->Supercedes && !HasAchieved(achievement->Supercedes, GetOwner()->GetGUIDLow()));
 
             if (progress->Counter != 0 && !hasAchieve)
             {
@@ -1766,6 +1769,7 @@ void AchievementMgr<T>::UpdateAchievementCriteria(AchievementCachePtr cachePtr, 
             case CRITERIA_TYPE_COMPLETE_SCENARIO:
             case CRITERIA_TYPE_RECRUIT_TRANSPORT_FOLLOWER:
             case CRITERIA_TYPE_APPEARANCE_UNLOCKED_BY_SLOT:
+            case CRITERIA_TYPE_COMPLETE_GARRISON_SHIPMENT:
                 canComplete = SetCriteriaProgress(tree, miscValue2, referencePlayer, PROGRESS_ACCUMULATE);
                 break;
             case CRITERIA_TYPE_RECRUIT_GARRISON_FOLLOWER_COUNT:
@@ -1984,7 +1988,6 @@ void AchievementMgr<T>::UpdateAchievementCriteria(AchievementCachePtr cachePtr, 
             case CRITERIA_TYPE_UPGRADE_GARRISON:
             // case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT:
             case CRITERIA_TYPE_LEARN_GARRISON_BLUEPRINT_COUNT:
-            case CRITERIA_TYPE_COMPLETE_GARRISON_SHIPMENT:
             case CRITERIA_TYPE_RAISE_GARRISON_FOLLOWER_ITEM_LEVEL:
             case CRITERIA_TYPE_RAISE_GARRISON_FOLLOWER_LEVEL:
                 break;                                   // Not implemented yet :(
@@ -2178,6 +2181,7 @@ bool AchievementMgr<T>::IsCompletedCriteria(CriteriaTree const* tree, uint64 req
         case CRITERIA_TYPE_START_GARRISON_MISSION:
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION:
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT:
+        case CRITERIA_TYPE_COMPLETE_GARRISON_SHIPMENT:
         case CRITERIA_TYPE_OWN_HEIRLOOMS:
         case CRITERIA_TYPE_COMPLETE_SCENARIO:
         case CRITERIA_TYPE_COMPLETE_SCENARIO_COUNT:
@@ -3390,6 +3394,11 @@ bool AchievementMgr<T>::RequirementsSatisfied(CriteriaTree const* tree, Achievem
                 return false;
 
             if (!referencePlayer->HasSpell(criteria->Asset))
+                return false;
+            break;
+        case CRITERIA_TYPE_COMPLETE_GARRISON_SHIPMENT:
+            // Only a collected order reports its shipment container and count.
+            if (!miscValue1 || !miscValue2 || miscValue1 != criteria->Asset)
                 return false;
             break;
         case CRITERIA_TYPE_LOOT_TYPE:
