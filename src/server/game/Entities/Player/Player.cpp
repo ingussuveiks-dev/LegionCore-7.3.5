@@ -19561,6 +19561,16 @@ void Player::AutoCompleteObjectives(Quest const* quest, bool onlyBugged)
 
 namespace
 {
+uint32 ShattrathVictoryTree(uint32 questId)
+{
+    switch (questId)
+    {
+        case 33731: return 35001;
+        case 34099: return 34999;
+        default: return 0;
+    }
+}
+
 uint64 RequiredQuestMoney(Quest const& quest)
 {
     uint64 required = quest.RewardMoney < 0 ? uint64(-int64(quest.RewardMoney)) : 0;
@@ -19615,6 +19625,10 @@ bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const&
 
 bool Player::CanCompleteQuest(uint32 quest_id)
 {
+    // Both Shattrath objectives hide gain notifications but still require scenario victory.
+    if (uint32 tree = ShattrathVictoryTree(quest_id); tree && GetQuestObjectiveData(quest_id, tree) < 1)
+        return false;
+
     // The scenario objective hides gain notifications but still requires the
     // victory receipt assigned after K'ara's Triumph.
     if (quest_id == 33256 && !GetQuestObjectiveData(quest_id, 73772))
@@ -19906,6 +19920,14 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
     if (quest->GetQuestId() == 42771 &&
         (GetQuestObjectiveData(42771, 108815) < 9 || GetQuestObjectiveData(42771, 110635) < 1))
         return false;
+
+    uint32 const questId = quest->GetQuestId();
+    if (uint32 tree = ShattrathVictoryTree(questId); tree && GetQuestObjectiveData(questId, tree) < 1)
+    {
+        if (GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
+            IncompleteQuest(questId);
+        return false;
+    }
 
     // not auto complete quest and not completed quest (only cheating case, then ignore without message)
     if (!quest->IsDFQuest() && !quest->IsAutoComplete() && GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_COMPLETE)
@@ -35900,6 +35922,12 @@ void Player::HandleFall(MovementInfo const& movementInfo)
 
 void Player::UpdateAchievementCriteria(CriteriaTypes type, uint32 miscValue1 /*= 0*/, uint32 miscValue2 /*= 0*/, uint32 miscValue3 /*= 0*/, Unit* unit /*= NULL*/, bool ignoreGroup /*=false*/)
 {
+    // The scenario criteria can update only incomplete quest slots. Repair old saves before the real finale.
+    if (type == CRITERIA_TYPE_COMPLETE_SCENARIO && miscValue1 == 331 && miscValue2 && GetMapId() == 1207)
+        for (uint32 questId : {33731u, 34099u})
+            if (GetQuestStatus(questId) == QUEST_STATUS_COMPLETE && GetQuestObjectiveData(questId, ShattrathVictoryTree(questId)) < 1)
+                IncompleteQuest(questId);
+
     AchievementCachePtr referenceCache = std::make_shared<AchievementCache>(this, unit, type, miscValue1, miscValue2, miscValue3);
 
     Map* map = GetMap();
