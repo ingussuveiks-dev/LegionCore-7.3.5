@@ -1,0 +1,9 @@
+# Doomhammer alas un Geth’xun aina
+
+Agrim sasniedza zaļā *Corrupted Gyreworm* eju ar 3. posma *Hot on the Trail* skaitītāju 0/1. Geth’xun ainas dialogs jau bija parādījies. Blakus Thrall bija redzami *Fel Blood* spawni un *Stonehearth Prospectors*.
+
+Klienta 7.3.5 dati kartes 1503 scenārijam 950 saista trešo posmu ar 45923 un 9769. Mylra 98378 atrod 98382 un nosūta DATA 1/1. Gyreworm sāk ceļu, zaudē *not selectable* karogu, dod 9769 un aktivizē 244942. Īsta 98382 nāve dod 46971 un izsauc nākamo Thrall. 5. posms izmanto atsevišķu 194353 ainu un 194362 pabeigšanas burvestību. Gyreworm uzbrukums, nāves ķēde un vēlākais artefakta saņemšanas ceļš šajā labojumā netika mainīti. [The Hammer in the Deep — posmu secība](https://warcraft.wiki.gg/wiki/The_Hammer_in_the_Deep)
+
+Divi 194353 trigeri atrodas pie vienām koordinātām. Fel Blood spawna 369208 saknes rindai nebija posma nosacījuma, savukārt EventObject 512 posma nosacījumam bija Scene avota tips 10. Darbojošā EventObject avota tips ir 13. Abas rindas pēc ainas izsaukuma sūta DATA 4/4 Mylrai, kuras rinda 26 sāk aizvākšanu. Tas izskaidro novēroto priekšlaicīgo ainu un var atstāt Gyreworm bez 3. posma palaišanas. Avota rindas tagad pieprasa 5. posmu, dzīvu spēlētāju ar aktīvu 40224 un neesošu 194353 ainas auru. Fel Blood saites 1 norāde uz neesošu 2 izbeidzas pēc esošās DATA darbības. Atsauces skaidrojums balstīts vietējā DB2, SmartAI un wiki posmu secībā. Video netika izmantots kā pārbaudes pierādījums.
+
+Migrācija uzlikta 2026-12-15 laikā, kad worldserver bija apturēts. Pārbaudītas abu trigeru četras nosacījumu rindas, saites beigas un Gyreworm esošā DATA, ceļa un nāves ķēde. Pirms klienta pārbaudes kanoniskajā `Crashes` nebija failu. Tika fiksēti `DBErrors.log` un `Server.log` garumi. Saskaņā ar aktīvās izspēles kārtību nepalaidu atsevišķu testserveri vai regresijas zondi. 3.–5. posms, jau iestrēguša mēģinājuma atjaunošanās un pārējā izspēle vēl jāapstiprina klientā.
