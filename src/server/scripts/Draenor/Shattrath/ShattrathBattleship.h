@@ -17,6 +17,9 @@ namespace ShattrathBattleship
     constexpr uint32 MachinistEntry = 80962;
     constexpr uint32 VanguardEntry = 77202;
     constexpr uint32 GrenadierEntry = 84630;
+    constexpr uint32 DeckBombEntry = 79443;
+    constexpr uint32 CarryBomb = 169014;
+    constexpr uint32 AimBomb = 169013;
     constexpr uint32 PlayerBombEntry = 84092;
     constexpr uint32 PlayerBombSummon = 168112;
     constexpr uint32 LockedFlags = UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC | UNIT_FLAG_NOT_SELECTABLE;
@@ -49,6 +52,13 @@ namespace ShattrathBattleship
                 guide.GetMap() == &_map && guide.GetEntry() == KhadgarEntry && guide.GetGUID() == _guide &&
                 guide.IsAlive() && rider.InSamePhase(&guide) && rider.IsWithinDistInMap(&guide, INTERACTION_DISTANCE) &&
                 IsEligible(rider) && !rider.HasPendingTeleport() && rider.GetUnitBeingMoved() == &rider;
+        }
+
+        bool IsBoarded(Player& player) const
+        {
+            auto const boarded = _boarded.find(player.GetGUID());
+            return GetWeaponStep() && IsEligible(player) && boarded != _boarded.end() &&
+                StillAccepted(player, boarded->second) && !player.HasPendingTeleport();
         }
 
         bool BeginTransfer(Player& rider, Creature const& guide)
@@ -91,8 +101,7 @@ namespace ShattrathBattleship
                 !IsEligible(*player) || !player->InSamePhase(&actor) || !player->IsWithinDistInMap(&actor, 100.f))
                 return;
 
-            auto boarded = _boarded.find(player->GetGUID());
-            if (boarded == _boarded.end() || !StillAccepted(*player, boarded->second))
+            if (!IsBoarded(*player))
                 return;
 
             if (actor.GetGUID() == _fighter && _landed && !_defeated)

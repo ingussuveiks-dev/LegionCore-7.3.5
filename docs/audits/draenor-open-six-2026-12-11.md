@@ -251,6 +251,18 @@ Sākotnējā zonde pēc noraidīta braukšanas punkta slēdza testa tēlu ar vē
 
 95 pārbaudīti faili un pilnais zondes avots ir arhīvā `build-extractors/bin/Release/fixed/2026-12-15-shattrath-continuous-iron-star/`. Saraksta SHA-256 ir `045B5B08E8FCA3FE7D2D4A6E665A765FCD455BE298EFAF7B169EDDFC145E0E5E`. Dzēsti četri atjaunojami zondes būves faili, kopā 194 197 604 baiti. Dzēšanas saraksta SHA-256 ir `6BD7C1863E0BB8C090E053EE84BE12D60B0A235911AE55B121C8E6FB086D0521`.
 
+### Karakuģa klāja bumbu paņemšana un mešana
+
+2015. gada WoD radījumu arhīvā karakuģa klājam ir deviņi 79443 izvietojumi. Tā paša arhīva klikšķa rinda un darba dati sasaista 79443 ar 169014. 26972 burvestības apraksts apstiprina, ka 169014 ir spēlētāja paņemtā bumba. Tās aura 169013 pievieno pagaidu darbību 169016, kas met bumbu uz norādītu vietu un izsauc bojājumu 169015. Darba sākotnējā zondē 169014 uzlikās pašam klāja aktierim, un spēlētājam mešanas darbība neparādījās. Spēlētāja paņemtās bumbas ceļš un B’randt paša mestās bumbas izmanto atšķirīgas burvestības. [Klāja bumbu apraksts](https://warcraft.wiki.gg/wiki/The_Battle_for_Shattrath_%28Alliance%29) · [B’randt bumbas katalogs](https://www.wowhead.com/spell=168373/blackrock-bomb)
+
+Instance publicē deviņus sākotnējos klāja aktierus un pārbauda attālumu, redzamību, fāzi, aktīvo kvestu un īsto uzkāpšanas apstiprinājumu. Pēc sekmīgas auras uzlikšanas tā liedz atkārtotu klikšķi un izņem savākto bumbu nākamajā instances atjaunināšanā. Tieša aizvākšana klikšķa apstrādātājā priekšlaicīgi atbrīvoja vēl apstrādātus aktiera notikumus un izraisīja testa procesa atmiņas kļūdu. Mešana patērē abas pagaidu auras un līdz ar tām noņem pagaidu mešanas darbību. Izejot no instances vai sākoties flagkuģa posmam, atlikušās auras tiek noņemtas.
+
+Abās frakcijās pārbaudīts sākotnējais klikšķis, pagaidu mešanas darbība, 169015 sprādziens pēc mērķēšanas paketes un sarga nāve. Kopā ar atlikušo piecu sargu nāvi sprādziens atvēra B’randt kauju un parasto gājienu līdz katra tēla atlīdzībai. Grupā spēlētājs pirms uzkāpšanas apstiprinājuma nevarēja paņemt bumbu. Tāda paša tipa zondes aktieris ārpus instances reģistrētajiem izvietojumiem neizsniedza bumbu. Klienta mērķēšanas kursors, animācija un B’randt paša mestās bumbas vēl jāpārbauda.
+
+Darba serveris ielādēja `2026_12_15_02_shattrath_deck_bombs.sql` ar atjauninātāja SHA-1 `D71A18E5B04C47B50C5B43BDC136F7E0139C2AFF`. Kanoniskās būves SHA-256 ir `A9757D98CA48D6D12FB3BB236AF050047B59A0D0961AA37C88AD875D32C8543F`. Darba datubāzē izgāja visas desmit `tools/tests/Verify-ShattrathWorld.sql` pārbaudes. Abi serveri sasniedza gatavību un tika apturēti ar kodu 0. Galīgajā grupas zondē, abos solo gājienos un palaišanā nebija jaunu servera brīdinājumu, kļūdu, avāriju failu vai `DBErrors.log` rindu. Privātais MariaDB beidza darbu ar kodu 0. Tā žurnālā saglabāti četru agrāko pārtraukto kandidāta procesu 32 savienojumu brīdinājumi. Pēc savākšanas atlikto aktieru izņemšanas labojuma tie neatkārtojās. Testa tēlu, atlīdzību un grupas ierakstu atlikums ir 0.
+
+159 pārbaudīti diagnostikas faili saglabāti `build-extractors/bin/Release/fixed/2026-12-15-shattrath-deck-bombs/`. Saraksta SHA-256 ir `7608697D05A8F98C043360194523F21BF9EA1B2B4460F679A94804B49B730314`. Dzēsti astoņi aizstāti zondes un starpbūves faili, kopā 755 185 328 baiti. Dzēšanas saraksta SHA-256 ir `20A6AC634B5E18AC5B0A19E0E396A08CCC25B9618FF58F76BFDBE263176F2D82`.
+
 ## Your Second Blacksmithing Work Order 35172
 
 Turpinājumā atrasts vēsturiskais beta satura statuss. Izlaistie pirmie pasūtījumi un turpmākā materiālu savākšana izlabota un pārbaudīta abām frakcijām. [Kalves pārbaude](blacksmithing-work-orders-2026-12-11.md)

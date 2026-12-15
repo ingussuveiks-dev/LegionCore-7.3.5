@@ -43,6 +43,11 @@ public:
             player->SetScenarioId(0);
     }
 
+    void OnPlayerLeave(Player* player) override
+    {
+        ClearBombAuras(*player);
+    }
+
     void Update(uint32 diff) override
     {
         auto* scenario = GetBattle();
@@ -143,6 +148,37 @@ public:
             _finale->RemoveMark(blackhand, target, expired);
     }
 
+    bool CanPickUpBomb(Creature const& bomb, Player& player) const
+    {
+        return _battleship && _battleship->IsBoarded(player) && IsDeckBomb(bomb) &&
+            bomb.IsAlive() && bomb.IsInWorld() && bomb.HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) &&
+            !player.HasAura(ShattrathBattleship::CarryBomb) && !player.HasAura(ShattrathBattleship::AimBomb) &&
+            player.InSamePhase(&bomb) && player.IsWithinDistInMap(&bomb, INTERACTION_DISTANCE) && player.IsWithinLOSInMap(&bomb);
+    }
+
+    void PickUpBomb(Creature& bomb, Player& player)
+    {
+        if (!CanPickUpBomb(bomb, player))
+            return;
+        auto const result = player.CastSpell(&player, ShattrathBattleship::CarryBomb, true);
+        if (result == SPELL_CAST_OK && player.HasAura(ShattrathBattleship::CarryBomb))
+        {
+            bomb.RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        }
+    }
+
+    bool CanThrowBomb(Player& player) const
+    {
+        return _battleship && _battleship->IsBoarded(player) &&
+            player.HasAura(ShattrathBattleship::CarryBomb) && player.HasAura(ShattrathBattleship::AimBomb);
+    }
+
+    static void ClearBombAuras(Player& player)
+    {
+        player.RemoveAurasDueToSpell(ShattrathBattleship::CarryBomb);
+        player.RemoveAurasDueToSpell(ShattrathBattleship::AimBomb);
+    }
+
     Creature* KillingBlowTarget(Unit const& caster) const
     {
         if (_flagshipIntro != FlagshipIntro::Casting || caster.GetGUID() != _blackhand)
@@ -164,6 +200,12 @@ public:
 
 private:
     enum class FlagshipIntro { Waiting, Warned, Casting, KnockedBack, Finished, Failed };
+
+    bool IsDeckBomb(Creature const& bomb) const
+    {
+        return bomb.GetMap() == instance && bomb.GetEntry() == ShattrathBattleship::DeckBombEntry &&
+            std::find(_deckBombs.begin(), _deckBombs.end(), bomb.GetGUID()) != _deckBombs.end();
+    }
 
     void BringWaitingPlayersToGroup(uint32 step)
     {
@@ -400,6 +442,7 @@ private:
                 return;
             _battleship = std::make_unique<ShattrathBattleship::Encounter>(*instance, _khadgar, _cannon);
         }
+        PublishDeckBombs();
         PublishDeckGuards();
         for (auto const& ref : instance->GetPlayers())
             if (auto* player = ref.getSource(); player && !player->HasPendingTeleport())
@@ -409,6 +452,23 @@ private:
                 _fighter = fighter->GetGUID();
         if (auto* fighter = instance->GetCreature(_fighter))
             _battleship->FinishJump(*fighter);
+    }
+
+    void PublishDeckBombs()
+    {
+        static std::array<Position, 9> const positions{{
+            {3920.92f, 2874.69f, 21.691f, 0.f}, {3908.14f, 2902.05f, 19.2355f, 5.21494f},
+            {3905.92f, 2924.09f, 18.7794f, 5.21494f}, {3933.95f, 2930.09f, 19.2051f, 5.21494f},
+            {3921.05f, 2877.67f, 18.7825f, 5.21494f}, {3935.16f, 2916.70f, 19.8329f, 5.21494f},
+            {3942.24f, 2880.23f, 19.9324f, 5.21494f}, {3940.39f, 2883.12f, 18.7794f, 0.f},
+            {3944.70f, 2910.12f, 18.7794f, 5.21494f}
+        }};
+        for (size_t i = 0; i < positions.size(); ++i)
+            if (!_deckBombs[i])
+                Publish(_deckBombs[i], ShattrathBattleship::DeckBombEntry, positions[i]);
+            else if (auto* bomb = instance->GetCreature(_deckBombs[i]); bomb &&
+                !bomb->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK))
+                bomb->DespawnOrUnsummon();
     }
 
     void PublishDeckGuards()
@@ -434,7 +494,15 @@ private:
         if (!blackhand)
             return;
         if (!_finale)
+        {
+            for (auto const& guid : _deckBombs)
+                if (auto* bomb = instance->GetCreature(guid))
+                    bomb->DespawnOrUnsummon();
+            for (auto const& ref : instance->GetPlayers())
+                if (auto* player = ref.getSource())
+                    ClearBombAuras(*player);
             _finale = std::make_unique<Finale>(*instance, _blackhand, _khadgar);
+        }
         _finale->Update(diff);
         if (!GetBattle()->IsCompleted(false))
         {
@@ -562,6 +630,7 @@ private:
     std::unique_ptr<ShattrathBattleship::Encounter> _battleship;
     std::unique_ptr<ShattrathFlagship::Finale> _finale;
     std::array<ObjectGuid, 6> _guards{};
+    std::array<ObjectGuid, 9> _deckBombs{};
     std::array<ObjectGuid, 4> _covers{};
     std::bitset<6> _boundGuards;
     std::bitset<4> _boundCover;
@@ -691,6 +760,64 @@ class spell_shattrath_killing_blow : public SpellScript
     }
 };
 
+class spell_shattrath_pick_up_bomb : public SpellScript
+{
+    PrepareSpellScript(spell_shattrath_pick_up_bomb);
+
+    bool Load() override { return GetCaster()->GetMapId() == MapId; }
+
+    SpellCastResult CheckPickup()
+    {
+        // The historical click row casts on the prop. The owned click handler
+        // applies the aura to the player after checking the actual deck actor.
+        return GetCaster()->IsPlayer() ? SPELL_CAST_OK : SPELL_FAILED_DONT_REPORT;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_shattrath_pick_up_bomb::CheckPickup);
+    }
+};
+
+struct npc_shattrath_deck_bomb : NullCreatureAI
+{
+    explicit npc_shattrath_deck_bomb(Creature* creature) : NullCreatureAI(creature) {}
+
+    void OnSpellClick(Unit* clicker) override
+    {
+        if (auto* player = clicker ? clicker->ToPlayer() : nullptr)
+            if (auto* controller = GetController(*me))
+                controller->PickUpBomb(*me, *player);
+    }
+};
+
+class spell_shattrath_throw_bomb : public SpellScript
+{
+    PrepareSpellScript(spell_shattrath_throw_bomb);
+
+    bool Load() override { return GetCaster()->GetMapId() == MapId; }
+
+    SpellCastResult CheckThrow()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto* controller = GetController(*GetCaster());
+        return player && controller && GetExplTargetDest() && controller->CanThrowBomb(*player) ?
+            SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Consume()
+    {
+        if (auto* player = GetCaster()->ToPlayer())
+            Instance::ClearBombAuras(*player);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_shattrath_throw_bomb::CheckThrow);
+        AfterCast += SpellCastFn(spell_shattrath_throw_bomb::Consume);
+    }
+};
+
 struct go_shattrath_talador_portal : GameObjectAI
 {
     explicit go_shattrath_talador_portal(GameObject* object) : GameObjectAI(object) {}
@@ -717,5 +844,8 @@ void AddSC_battle_for_shattrath()
     new npc_shattrath_scenario_guide();
     RegisterAuraScript(spell_shattrath_marked_for_death);
     RegisterSpellScript(spell_shattrath_killing_blow);
+    RegisterSpellScript(spell_shattrath_pick_up_bomb);
+    RegisterSpellScript(spell_shattrath_throw_bomb);
+    RegisterCreatureAI(npc_shattrath_deck_bomb);
     RegisterGameObjectAI(go_shattrath_talador_portal);
 }

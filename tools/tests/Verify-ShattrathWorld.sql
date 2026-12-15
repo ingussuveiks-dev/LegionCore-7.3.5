@@ -35,4 +35,14 @@ SELECT 'Flagship story dialogue',
        COUNT(*) = 3 AND SUM((CreatureID,GroupID,ID,BroadcastTextID) IN
            ((77256,12,0,85883),(77256,13,0,85879),(77193,12,0,80392))) = 3
 FROM creature_text
-WHERE (CreatureID,GroupID,ID) IN ((77256,12,0),(77256,13,0),(77193,12,0));
+WHERE (CreatureID,GroupID,ID) IN ((77256,12,0),(77256,13,0),(77193,12,0))
+UNION ALL
+SELECT 'Original deck bomb and click', COUNT(*) = 1
+FROM creature_template AS bomb
+JOIN npc_spellclick_spells AS click ON click.npc_entry = bomb.entry
+WHERE bomb.entry = 79443 AND bomb.ScriptName = 'npc_shattrath_deck_bomb'
+    AND click.spell_id = 169014 AND click.cast_flags = 0
+UNION ALL
+SELECT 'Deck bomb pickup and throw guards', COUNT(*) = 2
+FROM spell_script_names
+WHERE (spell_id,ScriptName) IN ((169014,'spell_shattrath_pick_up_bomb'),(169016,'spell_shattrath_throw_bomb'));
