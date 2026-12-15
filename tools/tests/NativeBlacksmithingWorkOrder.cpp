@@ -55,13 +55,13 @@ public:
 
     ShipmentSet& Orders() { return _shipments[GARR_BTYPE_FORGE]; }
 
-    ShipmentSet& PrepareCompletedOrders(uint32 shipmentId, uint32 containerId)
+    ShipmentSet& PrepareCompletedOrders(uint32 shipmentId, uint32 containerId, uint32 count = 2)
     {
         auto const* shipment = sCharShipmentStore.LookupEntry(shipmentId);
         auto const* container = sCharShipmentContainerStore.LookupEntry(containerId);
         Require(shipment && container && shipment->ContainerID == containerId, "The shared shipment template changed");
         auto& queue = _shipments[container->GarrBuildingType];
-        for (uint32 sequence : {1u, 2u})
+        for (uint32 sequence = 1; sequence <= count; ++sequence)
         {
             WorldPackets::Garrison::Shipment order;
             order.ShipmentID = 800000000 + shipmentId * 10 + sequence;
@@ -106,6 +106,9 @@ void LoadForgeData()
         WorldDatabase.DirectExecute("INSERT INTO creature_queststarter (id, quest) VALUES (77359, 35172)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(35168,37569,35172,37587)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE achievement_criteria_data AS SELECT * FROM legion_world.achievement_criteria_data WHERE 0");
+    // The shipment ranks have no separate reward. Keep a real title reward so
+    // the native loader can initialize the reward catalog in this small fixture.
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE achievement_reward AS SELECT * FROM legion_world.achievement_reward WHERE entry IN(46,9405,9406,9407)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE mission_quest_link AS SELECT * FROM legion_world.mission_quest_link WHERE QuestID IN(35168,37569,35172)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_building_creature AS SELECT * FROM legion_world.garrison_building_creature WHERE BuildID=60 AND id IN(77359,77792,79867,79817)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_building_gameobject AS SELECT * FROM legion_world.garrison_building_gameobject WHERE BuildID=60 AND id IN(236640,237123)");
@@ -125,8 +128,10 @@ void LoadForgeData()
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sAchievementMgr->LoadCriteriaList();
+    sAchievementMgr->LoadCompletedAchievements();
     sAchievementMgr->LoadAchievementReferenceList();
     sAchievementMgr->LoadAchievementCriteriaData();
+    sAchievementMgr->LoadRewards();
     sSpellMgr->LoadSpellBonusess();
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
@@ -212,6 +217,103 @@ void CheckSharedShipmentLoot(LootPlayer& player, ForgeGarrison& estate)
         map->RemoveFromMap(chest, true);
     }
     std::cout << "PASS shared shipment item pairs, seals and resource payouts through native chest collection\n";
+}
+
+void CheckShipmentAchievementRanks(LootPlayer& player, ForgeGarrison& estate, GameObject& forgeChest)
+{
+    constexpr std::array<uint32, 3> achievements{9405, 9406, 9407};
+    constexpr std::array<uint32, 3> thresholds{125, 250, 750};
+    constexpr std::array<uint32, 3> forgeTrees{38563, 38576, 38586};
+    constexpr std::array<uint32, 3> mineTrees{38560, 38573, 38595};
+    constexpr uint32 mineChestEntry = 235886;
+    constexpr uint32 mineOrder = 110;
+    constexpr uint32 mineContainer = 56;
+    constexpr uint32 forgeContainer = 49;
+    constexpr uint32 blackrockOre = 109118;
+    constexpr uint32 trueIronOre = 109119;
+    Require(ShipmentProgress(player, forgeTrees.front()) == 2, "Rank check needs the two earlier Forge collections");
+    Map* map = player.GetMap();
+    auto* mineChest = new GameObject;
+    Require(mineChest->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), mineChestEntry,
+        map, 1, player.GetPosition(), G3D::Quat(), 255, GO_STATE_READY) && map->AddToMap(mineChest),
+        "The mine chest did not publish for the rank check");
+
+    uint32 forgeCount = 2;
+    uint32 mineCount = 0;
+    uint32 const startingIngots = player.GetItemCount(TruesteelIngot);
+    uint32 const startingBlackrockOre = player.GetItemCount(blackrockOre);
+    uint32 const startingTrueIronOre = player.GetItemCount(trueIronOre);
+    auto collect = [&](GameObject& chest, uint32 shipment, uint32 container, uint32 amount)
+    {
+        uint32 const beforeIngots = player.GetItemCount(TruesteelIngot);
+        uint32 const beforeBlackrockOre = player.GetItemCount(blackrockOre);
+        uint32 const beforeTrueIronOre = player.GetItemCount(trueIronOre);
+        auto& queue = estate.PrepareCompletedOrders(shipment, container, amount);
+        estate.Update(120000);
+        Collect(player, chest);
+        Require(queue.empty(), "The rank check left mature work orders in a collected chest");
+        if (container == forgeContainer)
+            Require(player.GetItemCount(TruesteelIngot) == beforeIngots + amount,
+                "The Forge rank batch did not deliver an ingot per order");
+        else
+            Require(player.GetItemCount(blackrockOre) == beforeBlackrockOre + amount &&
+                player.GetItemCount(trueIronOre) == beforeTrueIronOre + amount,
+                "The mine rank batch did not deliver both ores per order");
+    };
+
+    for (size_t rank = 0; rank < thresholds.size(); ++rank)
+    {
+        while (forgeCount + mineCount < thresholds[rank] - 1)
+        {
+            uint32 const batch = std::min(5u, thresholds[rank] - 1 - forgeCount - mineCount);
+            if (forgeCount <= mineCount)
+            {
+                collect(forgeChest, AllianceForge.Normal, forgeContainer, batch);
+                forgeCount += batch;
+            }
+            else
+            {
+                collect(*mineChest, mineOrder, mineContainer, batch);
+                mineCount += batch;
+            }
+        }
+
+        auto const guid = player.GetGUIDLow();
+        auto savedAchievements = ReadForgeRows(CHAR_SEL_CHARACTER_ACHIEVEMENTS, guid);
+        auto savedCriteria = ReadForgeRows(CHAR_SEL_CHARACTER_CRITERIAPROGRESS, guid);
+        AchievementMgr<Player> reloaded(&player);
+        reloaded.LoadFromDB(std::move(savedAchievements), std::move(savedCriteria));
+        auto const& savedProgress = *reloaded.GetCriteriaProgressMap();
+        Require(savedProgress.at(forgeTrees[rank]).Counter == forgeCount &&
+            savedProgress.at(mineTrees[rank]).Counter == mineCount,
+            "The pending rank did not reload both container totals");
+        for (size_t index = 0; index < achievements.size(); ++index)
+            Require(reloaded.HasAchieved(achievements[index], guid) == (index < rank),
+                "The saved ranks do not match the threshold minus one");
+        Require(!player.GetAchievementMgr()->HasAchieved(achievements[rank], guid),
+            "The current rank unlocked early");
+
+        collect(forgeChest, AllianceForge.Normal, forgeContainer, 1);
+        ++forgeCount;
+        Collect(player, forgeChest);
+        Require(player.GetAchievementMgr()->HasAchieved(achievements[rank], guid),
+            "The current rank did not unlock at its threshold");
+        auto persisted = ReadForgeRows(CHAR_SEL_CHARACTER_ACHIEVEMENTS, guid);
+        bool found = false;
+        if (persisted)
+            do
+                found |= persisted->Fetch()[0].GetUInt32() == achievements[rank];
+            while (persisted->NextRow());
+        Require(found, "The collected threshold was not saved as an achievement");
+        std::cout << "PASS shipment achievement " << achievements[rank] << " at " << thresholds[rank]
+            << " orders, with both totals reloaded at the preceding order\n";
+    }
+
+    Require(player.GetItemCount(TruesteelIngot) == startingIngots + forgeCount - 2 &&
+        player.GetItemCount(blackrockOre) == startingBlackrockOre + mineCount &&
+        player.GetItemCount(trueIronOre) == startingTrueIronOre + mineCount,
+        "Achievement thresholds did not match the actual shipment payouts");
+    map->RemoveFromMap(mineChest, true);
 }
 
 void CheckForge(ForgeRoute const& route)
@@ -449,6 +551,8 @@ void CheckForge(ForgeRoute const& route)
         std::cout << "PASS active 35172 reached native reward with the historical beta starter in the fixture only\n";
     }
     player.DestroyItemCount(FillerSword, player.GetItemCount(FillerSword), true);
+    if (route.Race == RACE_HUMAN && std::getenv("LEGION_FORGE_ACHIEVEMENT_RANKS"))
+        CheckShipmentAchievementRanks(player, *estate, *chest);
     std::cout << "PASS persisted order reload, full-backpack retry, durable delivery, original NPC reward and subsequent stackable order for quest " << route.Quest << '\n';
     if (missingCredit)
         std::cout << "EXPECTED COUNTERFACTUAL the native chest paid without crediting its shipment criteria\n";
