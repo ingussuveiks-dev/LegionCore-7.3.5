@@ -11,3 +11,11 @@ Kanoniskajā `build-extractors/bin/Release` nomainīts tikai `worldserver.exe` u
 Pēc Wampserver MySQL palaišanas darba atjauninātājs ielādēja migrāciju ar paredzēto SHA-1 un stāvokli `RELEASED`. Tikai lasāmā darba datubāzes pārbaude apstiprināja salaboto 210531 apgabala ierakstu. Kopīgais kontrolstarts un pagaidu būvju tīrīšana dokumentēta [90.–100. līmeņa auditā](level-90-100-quests-2026-12-04.md#darba-servera-pārbaude-5-decembrī). Klientā vēl jāpārbauda grauzdiņa pogas attēlojums, audio, cīņas norise un atgriešanās pēc īstas izlogošanās.
 
 Arhīvā `fixed/2026-12-05-honoring-success/` saglabāti un pēc SHA-256 pārbaudīti 52 pārbaudes un izvietošanas diagnostikas faili. Arhīva manifesta SHA-256 ir `AF6950BFCB9CDAF1B37FD8E5F9178F2107660FFC52240F09726B71273F1DDC3E`.
+
+## 15. decembra klienta pārbaude
+
+Spēlētājs sasniedza Vanesas padošanos, bet sarunas izvēlnē pie Jorach jautājuma zīme bija pelēka, lai gan virs NPC tā bija oranža. Darba datubāzē 40950 bija `COMPLETE`, un bija ieskaitīti īstie 106265, 106257 un 102534 mērķi. Trūka slēptā mērķa 106260 *Able to Raise Glass*. 26972 datu burvestības 210520 sākotnējais efekts 90 piešķir tieši šo ieskaiti, bet 210531 nodrošina grauzdiņa pogu.
+
+Kad atbilstošajam aktīvajam kvestam kamerā ir 210531, serveris piešķir 106260 vienreiz ar parasto personīgo mērķa ieskaiti. Ja agrākā spēles versijā visi pārējie mērķi pabeigti, saruna ar īsto Jorach kamerā atjauno vienīgi slēpto skaitītāju. Tādējādi esošajam tēlam nav jāatkārto cīņa. Parastā atlīdzības pārbaude joprojām izmanto pabeigtā kvesta statusu un nodošanu.
+
+Kompilēts `Player.cpp`, pārbaudīts gala arhīva ieraksts, saites karte un darba `worldserver.exe` SHA-256 `46D21F161FE3E569F62C5C2D26839A5B8D450E7B051677A410AB12A8E08957A1`. Avāriju mapē pirms lietotāja starta nebija ziņojumu. Šoreiz atsevišķa zonde netika palaista. Ieskaites atjaunošana, ikonas krāsa un faktiska nodošana pēc jaunā starta vēl jāpārbauda klientā.

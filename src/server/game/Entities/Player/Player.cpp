@@ -19282,6 +19282,23 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
         if (quest_id == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*source))
             continue;
         QuestStatus status = GetQuestStatus(quest_id);
+        // Earlier toasts could complete this quest without the hidden readiness credit.
+        if (quest_id == HonoringSuccess::QuestId && status == QUEST_STATUS_COMPLETE &&
+            source->ToCreature() && source->GetEntry() == HonoringSuccess::Jorach &&
+            GetMapId() == HonoringSuccess::MapId && GetAreaId() == HonoringSuccess::AreaId &&
+            getClass() == CLASS_ROGUE && IsActiveQuest(quest_id) &&
+            HonoringSuccess::CanRecover(*this) && GetQuestObjectiveData(quest_id, HonoringSuccess::Vanessa) &&
+            !GetQuestObjectiveData(quest_id, HonoringSuccess::ReadyCredit))
+        {
+            if (Quest const* quest = sQuestDataStore->GetQuestTemplate(quest_id))
+                for (QuestObjective const& objective : quest->GetObjectives())
+                    if (objective.ObjectID == HonoringSuccess::ReadyCredit && objective.Type == QUEST_OBJECTIVE_MONSTER && objective.Amount == 1)
+                    {
+                        SetQuestObjectiveData(quest, &objective, 1);
+                        SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, objective, 1);
+                        break;
+                    }
+        }
         if (status == QUEST_STATUS_COMPLETE)
             qm.AddMenuItem(quest_id, 4);
         else if (status == QUEST_STATUS_INCOMPLETE)
@@ -34218,6 +34235,10 @@ void Player::UpdateAreaDependentAuras(uint32 newArea)
                     continue;
                 CastSpell(this, itr->second->spellId, true);
             }
+
+    if (inToastChamber && HasAura(HonoringSuccess::Ready) &&
+        !GetQuestObjectiveData(HonoringSuccess::QuestId, HonoringSuccess::ReadyCredit))
+        KilledMonsterCredit(HonoringSuccess::ReadyCredit, ObjectGuid::Empty, HonoringSuccess::ReadyCreditSpell);
 
     if (hasToastEncounter)
         RemoveAurasDueToSpell(HonoringSuccess::Ready);

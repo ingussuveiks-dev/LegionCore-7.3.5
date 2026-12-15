@@ -10,6 +10,7 @@ namespace HonoringSuccess
 constexpr uint32 MapId = 1220, AreaId = 8012, QuestId = 40950;
 constexpr uint32 Vanessa = 102534, Ready = 210531, Toast = 210519, ToastEvent = 50640;
 constexpr uint32 Raised = 106265, Celebrated = 106257;
+constexpr uint32 Jorach = 101513, ReadyCredit = 106260, ReadyCreditSpell = 210520;
 
 inline bool IsInChamber(Player const* player)
 {
