@@ -445,11 +445,20 @@ void Scenario::Reward(bool bonus, uint32 rewardStep)
     if (!pvpMap && !map)
         return;
 
+    // The MoP Heroic Deeds proxy is credit for finishing a combat scenario.
+    // The one-player noodle shift also uses difficulty 11 but has its own quest.
+    bool const heroicDeeds = !bonus && !steps.empty() && map && dungeonData && dungeonData->dbc && dungeonData->dbc->IsScenario() &&
+        map->GetDifficultyID() == DIFFICULTY_HC_SCENARIO && dungeonData->dbc->DifficultyID == DIFFICULTY_HC_SCENARIO &&
+        dungeonData->map == map->GetId() && dungeonData->dbc->ScenarioID == scenarioId &&
+        dungeonData->dbc->ExpansionLevel == EXPANSION_MISTS_OF_PANDARIA && dungeonData->dbc->CountDamage == 3 &&
+        (IsCompleted(false) || IsCompleted(true) || rewardStep + 1 == GetStepCount(false));
+
     // Scenario 962 ends at the gateway, but its quest is turned in to
     // Calydus in Dalaran. Do not consume it as an automatic scenario reward.
     // Stormheim missions retain their choice rewards and world quest givers.
     // Their scripted finale credits the objective only after arrival in Stormheim.
-    Quest const* quest = scenarioId == 962 || scenarioId == 824 || scenarioId == 826 ? nullptr : sQuestDataStore->GetQuestTemplate(steps[rewardStep]->RewardQuestID);
+    Quest const* quest = scenarioId == 962 || scenarioId == 824 || scenarioId == 826 || rewardStep >= steps.size() ?
+        nullptr : sQuestDataStore->GetQuestTemplate(steps[rewardStep]->RewardQuestID);
 
     if (pvpMap)
     {
@@ -474,7 +483,7 @@ void Scenario::Reward(bool bonus, uint32 rewardStep)
     }
     else if (map)
     {
-        map->ApplyOnEveryPlayer([&groupGuid, this, quest](Player* player)
+        map->ApplyOnEveryPlayer([&groupGuid, this, quest, heroicDeeds](Player* player)
         {
             if (player->CanContact())
             {
@@ -486,6 +495,10 @@ void Scenario::Reward(bool bonus, uint32 rewardStep)
 
                 if (quest)
                     player->AddDelayedEvent(100, [player, quest]() -> void { if (player) player->RewardQuest(quest, 0, nullptr, false); });
+
+                uint32 const deedsQuest = player->GetTeam() == HORDE ? 32901 : 32900;
+                if (heroicDeeds && !player->IsSpectator() && player->GetQuestStatus(deedsQuest) == QUEST_STATUS_INCOMPLETE)
+                    player->KilledMonsterCredit(71496);
 
                 player->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_SCENARIO, scenarioId, 1);
                 player->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_SCENARIO_COUNT, 1);
