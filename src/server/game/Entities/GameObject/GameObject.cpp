@@ -2468,6 +2468,18 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    if (GetEntry() == 218084)
+    {
+        Player* player = user->ToPlayer();
+        uint32 const quest = player && player->GetTeam() == HORDE ? 32676 : 32607;
+        if (GetMapId() != 1064 || GetDBTableGUIDLow() != 100102 || GetGoType() != GAMEOBJECT_TYPE_SPELLCASTER ||
+            !player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE || player->HasItemCount(95371, 1, false) ||
+            !isSpawned() || !player->canSeeOrDetect(this) || !IsWithinDistInMap(player, GetInteractionDistance()) ||
+            !IsWithinLOSInMap(player))
+            return;
+    }
+
     // Both bonus objective props use ordinary goober credit after a validated interaction.
     if (GetEntry() == 234433 || GetEntry() == 240566)
     {
