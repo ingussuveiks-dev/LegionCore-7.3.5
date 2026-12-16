@@ -13,12 +13,12 @@
 
 Šie labojumi ir darba serverī. Katra dzimtā pārbaude sasniedza attiecīgā kvesta atlīdzību, un izlaides palaišanas pārbaudēs nebija jaunu servera kļūdu vai avāriju. Visu uzskaitīto ainu pilna izspēle spēles klientā nav apstiprināta.
 
-## Gatavi izvietošanai pēc worldserver apturēšanas
+## Pēc lietotāja apstiprinātās apturēšanas
 
 - **29730 *Scouting Report: Hostile Natives*.** Riko piedāvājums, apstiprināta pārvietošana, Gorrok vadības sēdvieta, zīme, statuja, privātā atraitnes sarunas izvēle, atgriešanās un Riko atlīdzība. Zonde pārbaudīja arī brīvprātīgu izkāpšanu un atkārtotu sarunu ar Riko. Vietējā 5.4.8 atsauce izmantota aktieru pozīcijām, Legion 26972 sēdeklis 0 izmantots vadībai. Dialoga vizuālā norise un atteikšanās no kvesta klientā vēl nav izspēlēta. [Kvesta norise](https://warcraft.wiki.gg/wiki/Scouting_Report%3A_Hostile_Natives)
 - **31745 izvēles lidojums.** Pie Twinspire Keep atjaunots vietējā 5.4.8 arhīva novietojums 67067. Legion 131866 un 131868 sasaista lidaparātu 67068 un Xhu’daggab 67069. Lidaparāta burvestību datos ir izpletnis 96038. Lidojuma līkne un stara vizuālais moments rekonstruēti, nolaišanās augstums pārbaudīts pret 26972 karti. Pārbaudīts īsts iekāpšanas klikšķis, pasažiera sēdvieta, atgriešanās pēc agras izkāpšanas, izpletnis, ieskaite pēc nolaišanās un Rogers atlīdzība. [Lidojuma apraksts](https://warcraft.wiki.gg/wiki/Rell%27s_Gyrocopter)
 
-Abu zondes pabeigtas bez jaunas diagnostikas. Apvienotā būvējuma SHA-256 ir `E020C843B2671BAAA9DA76E95935520F37B2E5BE7AD25F978B1B489BB1825A36`. Kandidāts un divas sasaistītās SQL migrācijas ir lokālajā `.codex/level-audit-status-2026-12-16/` mapē. Tās ielādē pēc attiecīgā darba izpildfaila aizstāšanas.
+Abu zondes pabeigtas bez jaunas diagnostikas. Darba izpildfails ietver arī lietotāja novēroto Chen un Li Li padošanās labojumu. SHA-256 ir `F12CCE33F62667A14F206BC535EAC98FDB0BB339151674D79B1691127C141529`. Abu migrācijas un pārbaudītais Ravenholdt Courier dialoga labojums ir kopēti darba atjauninātāja mapē. Lietotāja nākamajā palaišanā vēl jāpārbauda migrāciju ielāde. [Chen un Li Li](shaman-white-tiger-surrender-2026-12-16.md) [Riko](jade-forest-riko-report-2026-12-16.md) [Rell lidojums](jade-forest-pawdon-flight-2026-12-16.md) [Kurjers](ravenholdt-courier-farewell-2026-12-16.md)
 
 ## Atvērtie ieraksti
 
