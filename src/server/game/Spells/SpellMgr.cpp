@@ -6661,6 +6661,12 @@ void SpellMgr::LoadSpellCustomAttr()
         spellInfo->GetMisc()->MiscData.Attributes[5] |= SPELL_ATTR5_USABLE_WHILE_MOVING;
     });
 
+    // Wandering Keg: Chen carries the attached area trigger while rolling.
+    ApplySpellFix({197332}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->GetMisc()->MiscData.Attributes[5] |= SPELL_ATTR5_USABLE_WHILE_MOVING;
+    });
+
     // Cauterize
     ApplySpellFix({86949}, [](SpellInfo* spellInfo)
     {

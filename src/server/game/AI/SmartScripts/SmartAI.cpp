@@ -32,6 +32,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
+#include "PointMovementGenerator.h"
 #include "RunawayShredder.h"
 #include "Scenario.h"
 #include "ScenarioMgr.h"
@@ -45,12 +46,15 @@
 namespace
 {
 constexpr uint32 VoiceOfThunderSigurd = 100363;
+constexpr uint32 VoiceOfThunderChen = 100307;
+constexpr uint32 WanderingKeg = 197332;
+constexpr uint32 VoiceOfThunderQuest = 39771;
 
 bool IsVoiceOfThunderDuel(Creature const& fighter)
 {
     uint32 const entry = fighter.GetEntry();
     if (fighter.GetMapId() != 1526 || fighter.getFaction() != 14 ||
-        (entry != VoiceOfThunderSigurd && entry != 100307 && entry != 100308))
+        (entry != VoiceOfThunderSigurd && entry != VoiceOfThunderChen && entry != 100308))
         return false;
 
     Scenario const* scenario = sScenarioMgr->GetScenario(fighter.GetInstanceId());
@@ -69,7 +73,7 @@ Player* GetVoiceOfThunderDuelPlayer(Unit* attacker, Creature const& fighter)
     Player* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     if (!player || !player->IsInWorld() || !player->IsAlive() || player->IsSpectator() ||
         !player->IsInMap(&fighter) || !player->InSamePhase(&fighter) ||
-        player->GetQuestStatus(39771) != QUEST_STATUS_INCOMPLETE)
+        player->GetQuestStatus(VoiceOfThunderQuest) != QUEST_STATUS_INCOMPLETE)
         return nullptr;
 
     return player;
@@ -869,6 +873,21 @@ void SmartAI::UpdateAI(uint32 diff)
     if (!UpdateVictim())
         return;
 
+    if (me->GetEntry() == VoiceOfThunderChen && me->HasAura(WanderingKeg) && IsVoiceOfThunderDuel(*me))
+    {
+        MotionMaster* motion = me->GetMotionMaster();
+        MovementGeneratorType const movement = motion->GetCurrentMovementGeneratorType();
+        if (me->GetHealth() > 1 && (movement == IDLE_MOTION_TYPE || movement == CHASE_MOTION_TYPE) &&
+            !me->HasUnitState(UNIT_STATE_NOT_MOVE) && !me->IsMovementPreventedByCasting())
+        {
+            if (Player* target = GetVoiceOfThunderDuelPlayer(me->getVictim(), *me))
+                if (me->IsWithinDistInMap(target, 35.0f) && me->GetExactDist2d(target) > 0.75f &&
+                    me->IsWithinLOSInMap(target))
+                    motion->MovePoint(WanderingKeg, target->GetPosition(), true);
+        }
+        return;
+    }
+
     if (mCanAutoAttack)
         DoMeleeAttackIfReady();
 }
@@ -1263,6 +1282,11 @@ void SmartAI::DamageTakenAfterScaling(Unit* doneBy, uint32& damage, DamageEffect
     if (me->GetEntry() == VoiceOfThunderSigurd)
         GetScript()->mLastInvoker = player->GetGUID();
     me->SetHealth(1);
+    if (me->GetEntry() == VoiceOfThunderChen && me->HasAura(WanderingKeg))
+    {
+        me->InterruptNonMeleeSpells(false, WanderingKeg);
+        me->RemoveAurasDueToSpell(WanderingKeg);
+    }
 }
 
 void SmartAI::HealReceived(Unit* doneBy, uint64& addhealth)
@@ -1498,6 +1522,23 @@ void SmartAI::OnSpellClick(Unit* clicker)
 void SmartAI::OnApplyOrRemoveAura(uint32 spellId, AuraRemoveMode mode, bool apply)
 {
     GetScript()->ProcessEventsFor(SMART_EVENT_ON_APPLY_OR_REMOVE_AURA, nullptr, spellId, mode, apply);
+    if (apply || spellId != WanderingKeg || me->GetEntry() != VoiceOfThunderChen || me->GetMapId() != 1526)
+        return;
+
+    MotionMaster* motion = me->GetMotionMaster();
+    MovementGeneratorType const movement = motion->GetCurrentMovementGeneratorType();
+    bool const rolling = movement == POINT_MOTION_TYPE &&
+        static_cast<PointMovementGenerator<Creature>*>(motion->top())->GetMovementId() == WanderingKeg;
+    if (!rolling && movement != IDLE_MOTION_TYPE)
+        return;
+
+    if (rolling)
+    {
+        me->StopMoving();
+        motion->MovementExpired(false);
+    }
+    if (me->GetHealth() > 1 && me->isInCombat() && mCanCombatMove && me->getVictim())
+        motion->MoveChase(me->getVictim());
 }
 
 int SmartGameObjectAI::Permissible(const GameObject* g)
