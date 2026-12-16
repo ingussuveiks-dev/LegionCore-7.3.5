@@ -1989,6 +1989,28 @@ void Spell::EffectForceCast(SpellEffIndex effIndex)
     // normal case
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(triggered_spell_id);
 
+    // The Warlords reward references a spell absent from the client data.
+    // Reconcile the faction's Arming Prisoners transition through its quest auras.
+    if (!spellInfo && m_spellInfo->Id == 159390 && effIndex == EFFECT_1 && triggered_spell_id == 168172)
+    {
+        if (Player* player = unitTarget->ToPlayer(); player && player->GetMapId() == 1265 &&
+            player->GetMap() == m_caster->GetMap() && m_caster->ToCreature())
+        {
+            bool const alliance = player->GetTeam() == ALLIANCE;
+            uint32 const quest = alliance ? 35019 : 35005;
+            uint32 const rewardGiver = alliance ? 78554 : 78553;
+            if (m_caster->GetEntry() == rewardGiver && player->GetQuestRewardStatus(quest))
+            {
+                player->SetQuestUpdate(quest);
+                uint32 const armingAura = alliance ? 167887 : 163246;
+                uint32 const armingScene = alliance ? 831 : 729;
+                if (player->HasAura(armingAura) || player->HasSceneStatus(armingScene, SCENE_COMPLETE) ||
+                    player->GetQuestStatus(34439) != QUEST_STATUS_NONE)
+                    return;
+            }
+        }
+    }
+
     // The Illusion Charm retained its server-only ForceCast reference. Use the
     // client-defined summon for the Harrier that responds to the real charm.
     if (!spellInfo && m_spellInfo->Id == CharmingDeception::Illusion && effIndex == EFFECT_2 &&

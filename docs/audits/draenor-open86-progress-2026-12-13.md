@@ -1,6 +1,6 @@
 # Draenor 86 atvērto kvestu turpinājums
 
-Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. Servera pārbaudēs ar darba pasaules datiem visi 86 sasniedza atlīdzību. Tabulās uzskaitīti 82 maršruti, abi Shattrath kvesti, Tanaan 35005 un kalves 35172. Tanaan papildu efekts 168172 paliek neatrisināts. Kalves kvestam 35172 izmantots dokumentēts WoD beta Alliance piedāvājums. Tālāk minēti zondes kontrolpunkti un vēl vajadzīgie klienta novērojumi.
+Šis ir [desmit grupu auditā](draenor-open100-ten-batches-2026-12-13.md) atstāto 86 ierakstu turpinājums. Servera pārbaudēs ar darba pasaules datiem visi 86 sasniedza atlīdzību. Tabulās uzskaitīti 82 maršruti, abi Shattrath kvesti, Tanaan 35005 un kalves 35172. Tanaan 35005 atlīdzības pārejas labojums pārbaudīts abās frakcijās. Kalves kvestam 35172 izmantots dokumentēts WoD beta Alliance piedāvājums. Tālāk minēti zondes kontrolpunkti un vēl vajadzīgie klienta novērojumi.
 
 ## Servera pārbaudes līdz atlīdzībai
 
@@ -126,7 +126,7 @@ Pārējo maršrutu klienta novērojumi ir pie to pārbaudes saitēm. Zondes sasn
 
 No `69b13f5bf` sākotnējām 100 rindām atsevišķi atlasīti 86 atvērtie ID un 14 jau pārbaudītie ID. Salīdzinājumā ar turpinājuma tabulām katrs atvērtais ID ir pārstāvēts vienu reizi, un darba `quest_template` ir visas 100 veidnes. Pārbaudīti saglabātie atlīdzību protokoli un to sasaistes ar maršrutu auditiem. Piemēram, 33112 zonde pārbauda Khadgar atlīdzību un 33066 piedāvājumu. 34733 un 36522 pārbauda tieši viena sekotāja saņemšanu, bet 38428 pārbauda vienu kaklasiksnu. 33785 atlīdzības pārbaude ir atsevišķa no 33493 pārbaudes, kurā Karg kvests ir izvēles uzdevums. [33112 pirmkods](../../tools/tests/NativeStarfallEye.cpp) · [Dagg](frostfire-dagg-cages-and-recruitment-2026-12-14.md) · [Ahm](talador-ahm-garrison-recruitment-2026-12-14.md) · [Fel Pup](tanaan-abandoned-fel-pup-2026-12-14.md) · [Karg](frostfire-karg-unchained-2026-12-14.md)
 
-35005 sākotnējā audita uzdevums bija pieņemt kvestu pēc 34741 un iesniegt 30 ieročus tajā pašā Horde variantā. Zonde apstiprināja abas darbības, vienu atlīdzību un nākamā kvesta ainu. Saglabātajā protokolā abas frakcijas pēc atlīdzības joprojām uzrādīja `159390 → 168172` kļūdu. Papildu izsaukuma izcelsmes un darbības izmeklēšana paliek atvērta. [Tanaan atlīdzības pārbaude](tanaan-prepare-for-battle-168172-2026-12-11.md#pāreja-no-kelidan-alas-līdz-karjera-atlīdzībai)
+35005 sākotnējā audita uzdevums bija pieņemt kvestu pēc 34741 un iesniegt 30 ieročus tajā pašā Horde variantā. Zonde apstiprināja abas darbības, vienu atlīdzību un nākamā kvesta ainu. Vēlāk labotajā būvē abi varianti sasniedza vienu atlīdzību un savas frakcijas gūstekņu ainu bez `159390 → 168172` kļūdas. Oriģinālā 168172 definīcija joprojām nav iegūta. [Tanaan atlīdzības pārejas pārbaude](tanaan-prepare-for-battle-168172-2026-12-11.md#atlīdzības-pāreja-uz-gūstekņu-ainu)
 
 Pēc 35172 publicēšanas salīdzinātas 95 pasaules migrācijas, kas pievienotas vai mainītas kopš sākotnējā audita komita. Darba MySQL visas bija `RELEASED`. 68 failu SHA-1 sakrita tieši. Pārējās 27 kontrolsummas sakrita pēc LF un CRLF rindu beigu formāta salīdzinājuma. 35172 pārbaudītā migrācija un zonde publicēta komitā `f1b39a3e4`. [35172 darba datu un servera pārbaudes](blacksmithing-work-orders-2026-12-11.md#vēsturiskā-alliance-piedāvājuma-atjaunošana)
 

@@ -32,6 +32,7 @@ constexpr uint32 KelidanAlliance = 34436, KelidanHorde = 34741, KelidanReveal = 
 constexpr uint32 KelidanAllianceGiver = 259655, KelidanHordeGiver = 258900;
 constexpr uint32 AllianceArmingPrisoners = 167887, HordeArmingPrisoners = 163246;
 constexpr uint32 AllianceArmingScene = 831, HordeArmingScene = 729;
+constexpr uint32 PrepareBattleRewardSpell = 159390;
 constexpr uint32 BattleOfTheForge = 34439;
 constexpr uint32 AllianceForgeFollowers = 161074, HordeForgeFollowers = 161168;
 constexpr uint32 ForgeGrunt = 80786, ForgeWarcrusher = 80775;
@@ -834,10 +835,26 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     uint32 const armingInstance = FindSceneInstance(player, armingScene);
     if (reloadScenes)
     {
+        // Lose the transient presentation while the original giver is still in
+        // the reward phase, then drive the reward spell before an area refresh.
+        Require(player.InSamePhase(&giver) && player.IsWithinDistInMap(&giver, INTERACTION_DISTANCE),
+            "The reward spell check requires the original turn-in phase");
+        player.RemoveAurasDueToSpell(armingAura);
+        (player.*Access(QuarrySceneStatusTag{})).erase(armingScene);
+        giver.CastSpell(&player, PrepareBattleRewardSpell, true);
+        Require(player.HasAura(armingAura) && player.HasSceneStatus(armingScene, SCENE_LAUNCH) && !player.HasAura(otherArmingAura),
+            "The reward spell did not restore the faction's Arming Prisoners scene");
+        auto const restoredScene = FindSceneInstance(player, armingScene);
+        Require(restoredScene != armingInstance, "The reward spell retained an instance after its aura was lost");
+        giver.CastSpell(&player, PrepareBattleRewardSpell, true);
+        Require(FindSceneInstance(player, armingScene) == restoredScene,
+            "Repeating the reward spell replaced the restored scene instance");
         AcknowledgeScene(player, armingScene);
+        giver.CastSpell(&player, PrepareBattleRewardSpell, true);
         UpdateQuestPhase(player, map, cordana);
         Require(player.HasSceneStatus(armingScene, SCENE_COMPLETE) && !player.HasAura(armingAura),
-            "Quarry area refresh replayed Arming Prisoners");
+            "The reward spell or area refresh replayed the acknowledged scene");
+        std::cout << "PASS quest " << route.Quest << " reward spell restored the faction scene without replaying it\n";
         CheckQuarrySceneAfterReload(player, map, cordana, armingAura, armingScene);
         player.GetSession()->HandleQuestGiverChooseReward(reward);
         Require(player.GetQuestRewardStatus(route.Quest) && player.GetMoney() == moneyAfter &&
