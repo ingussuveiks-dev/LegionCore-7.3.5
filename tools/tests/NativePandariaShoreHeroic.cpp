@@ -23,6 +23,10 @@ namespace BloodData
 {
 #include "../../src/server/scripts/Scenario/BloodInTheSnow/blood_in_the_snow.h"
 }
+namespace RagefireData
+{
+#include "../../src/server/scripts/Scenario/TheSecretsOfRagefire/the_secrets_of_ragefire.h"
+}
 
 void AddSC_a_brewing_storm();
 void AddSC_instance_a_brewing_storm();
@@ -30,6 +34,8 @@ void AddSC_crypt_of_forgotten_kings();
 void AddSC_instance_crypt_of_forgotten_kings();
 void AddSC_blood_in_the_snow();
 void AddSC_instance_blood_in_the_snow();
+void AddSC_the_secrets_of_ragefire();
+void AddSC_instance_the_secrets_of_ragefire();
 
 struct PandariaCreditQueue
 {
@@ -46,6 +52,7 @@ constexpr uint32 Taoshi = 69413, HeroicCredit = 71496, BrewingStorm = 1005;
 constexpr uint32 BossGuid = 147001043, Crypt = 1030, AbominationGuid = 147003086;
 constexpr uint32 CryptChamberTrigger = 8340, DestroyTheSha = 3;
 constexpr uint32 BloodInTheSnow = 1130, HekimaGuid = 147014080, MoiraGuid = 147014081;
+constexpr uint32 Ragefire = 1131, ElagloGuid = 147015038;
 
 struct Route
 {
@@ -99,16 +106,16 @@ void LoadPandaria()
     }
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map IN(1005,1030,1130) OR guid IN(220068,220693,216822,25312740,25312741,231605,231127)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map IN(1005,1030,1130) OR guid=100102");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map IN(1005,1030,1130,1131) OR guid IN(220068,220693,216822,25312740,25312741,231605,231127)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map IN(1005,1030,1130,1131) OR guid=100102");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(218084,218815) OR entry IN(SELECT DISTINCT id FROM gameobject)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32607,32676,32900,32901)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32607,32676,32900,32901)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template AS SELECT * FROM legion_world.instance_template WHERE map IN(1005,1030,1130)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(58739,58740,61707,61766,61783) OR CreatureID IN(SELECT DISTINCT id FROM creature WHERE map=1130)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template AS SELECT * FROM legion_world.instance_template WHERE map IN(1005,1030,1130,1131)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(58739,58740,61707,61766,61783) OR CreatureID IN(SELECT DISTINCT id FROM creature WHERE map IN(1130,1131))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(69201,69272)");
 
-    std::unordered_map<uint32, std::vector<uint32>> maps{{Pandaria,{}},{Isle,{}},{BrewingStorm,{}},{ShipMap,{}},{Crypt,{}},{BloodInTheSnow,{}}};
+    std::unordered_map<uint32, std::vector<uint32>> maps{{Pandaria,{}},{Isle,{}},{BrewingStorm,{}},{ShipMap,{}},{Crypt,{}},{BloodInTheSnow,{}},{Ragefire,{}}};
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
 
@@ -155,10 +162,12 @@ void LoadPandaria()
     AddSC_instance_crypt_of_forgotten_kings();
     AddSC_blood_in_the_snow();
     AddSC_instance_blood_in_the_snow();
+    AddSC_the_secrets_of_ragefire();
+    AddSC_instance_the_secrets_of_ragefire();
     sScriptMgr->SwapScriptContext(true);
 
     ObjectAccessor::SetGuidSize(HighGuid::Player, 705);
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, MoiraGuid);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, ElagloGuid);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 147030000);
 }
 
@@ -525,9 +534,113 @@ void CheckBloodInTheSnow(Route const& route, uint32 dungeonId, Difficulty diffic
         << " via original deaths, native troll poll and correct difficulty credit\n";
 }
 
+void CheckRagefire(Route const& route, uint32 dungeonId, Difficulty difficulty)
+{
+    using namespace RagefireData;
+    auto const* dungeon = sLFGMgr->GetLFGDungeon(dungeonId, route.Race == RACE_ORC ? HORDE : ALLIANCE);
+    Require(dungeon && dungeon->map == Ragefire && dungeon->difficulty == difficulty, "The original Ragefire queue is required");
+    Map shrines(Pandaria, 300, 0, DIFFICULTY_NONE);
+    MapInstanced parent(Ragefire, 300);
+    InstanceMap scenarioMap(Ragefire, 300, 331000 + dungeonId, difficulty, &parent);
+    scenarioMap.CreateInstanceData(nullptr);
+    auto* instance = scenarioMap.GetInstanceScript();
+    Require(instance, "The Ragefire instance controller is required");
+    auto& giver = LoadActor(shrines, route.DeedsNpc, route.DeedsGuid);
+    LootPlayer player(KeepSession(shrines, "The Secrets of Ragefire"), shrines, 702, giver.GetPosition());
+    Ready(player, route.Race);
+    Accept(player, giver, route.DeedsQuest);
+    Require(player.IsActiveQuest(route.DeedsQuest), "The original giver did not offer Heroic Deeds");
+    ChangeMap(player, scenarioMap, Position(dungeon->x, dungeon->y, dungeon->z, dungeon->o));
+    {
+        MapMember member(player, scenarioMap);
+        auto* scenario = sScenarioMgr->AddScenario(&scenarioMap, dungeon, &player);
+        Require(scenario && scenario->GetScenarioId() == 219, "The native Ragefire criteria were not selected");
+        auto const* spawn = sObjectMgr->GetCreatureData(ElagloGuid);
+        Require(spawn && spawn->id == NPC_OVERSEER_ELAGLO, "The actual Elaglo spawn is missing");
+        Move(player, Position(spawn->posX, spawn->posY, spawn->posZ, spawn->orientation));
+        auto* boss = scenarioMap.GetCreature(instance->GetGuidData(NPC_OVERSEER_ELAGLO));
+        Require(boss && boss->GetDBTableGUIDLow() == ElagloGuid && !player.IsValidAttackTarget(boss),
+            "Elaglo must remain protected before The Holdout");
+        instance->SetData(DATA_SEALED_GATE, DONE);
+        Require(scenario->GetCurrentStep() == DATA_HOLDOUT, "Sealed Gate did not open The Holdout");
+        boss->AI()->DoAction(RagefireData::ACTION_START_INTRO);
+        boss->AI()->UpdateAI(4000);
+        Require(instance->GetData(DATA_HOLDOUT) == IN_PROGRESS, "Elaglo did not start the native waves");
+
+        auto advanceJump = [&](Creature& actor)
+        {
+            for (uint32 ms = 0; ms < 8000 && actor.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC); ms += 100)
+            {
+                actor.Unit::Update(100);
+                scenarioMap.MoveAllCreaturesInMoveList();
+            }
+        };
+
+        for (size_t size : {invKorkronAssault1.size(), invKorkronAssault2.size(), invKorkronAssault3.size(), invKorkronAssault4.size()})
+        {
+            std::list<Creature*> enemies;
+            for (auto entry : {NPC_FLAME_HOUND, NPC_KORKRON_DARK_SHAMAN, NPC_KORKRON_DIRE_SOLDER, NPC_KORKRON_EMBERGUARD, NPC_KORKRON_SHADOWBLADE})
+                GetCreatureListWithEntryInGrid(enemies, boss, entry, 220.0f);
+            enemies.remove_if([boss](Creature* enemy)
+            {
+                return !enemy->IsAlive() || !enemy->ToTempSummon() || enemy->ToTempSummon()->GetSummonerGUID() != boss->GetGUID();
+            });
+            Require(enemies.size() == size && boss->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC),
+                "A native wave is missing or Elaglo became vulnerable early");
+            for (auto* enemy : enemies)
+            {
+                advanceJump(*enemy);
+                Move(player, enemy->GetPosition());
+                Require(!enemy->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC) && player.IsValidAttackTarget(enemy),
+                    "A wave member did not finish its entrance jump");
+                player.DealDamage(enemy, uint32(enemy->GetHealth()));
+                Require(!enemy->IsAlive(), "A wave member survived");
+            }
+            FlushCredit(player);
+            Require(!player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit), "Clearing a wave granted premature credit");
+        }
+
+        advanceJump(*boss);
+        Move(player, boss->GetPosition());
+        Require(!boss->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC) && player.IsValidAttackTarget(boss),
+            "Elaglo did not land and become attackable after all four waves");
+        if (route.Race == RACE_ORC)
+        {
+            RoutePet pet(player, scenarioMap);
+            pet.DealDamage(boss, uint32(boss->GetHealth()));
+        }
+        else
+            player.DealDamage(boss, uint32(boss->GetHealth()));
+        FlushCredit(player);
+        uint32 const expected = difficulty == DIFFICULTY_HC_SCENARIO ? 1 : 0;
+        Require(!boss->IsAlive() && instance->GetData(DATA_HOLDOUT) == DONE &&
+            player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit) == expected, "Elaglo's actual death did not complete the eligible Heroic route");
+        instance->SetData(DATA_HOLDOUT, DONE);
+        FlushCredit(player);
+        Require(player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit) == expected, "A repeat finale gave extra credit");
+        sScenarioMgr->RemoveScenario(scenarioMap.GetInstanceId());
+    }
+    ChangeMap(player, shrines, giver.GetPosition());
+    if (difficulty == DIFFICULTY_HC_SCENARIO)
+    {
+        Reward(player, giver, route.DeedsQuest);
+        Require(player.GetQuestStatus(route.DeedsQuest) == QUEST_STATUS_REWARDED, "The original giver did not reward Heroic Deeds");
+    }
+    else
+        Require(player.GetQuestStatus(route.DeedsQuest) == QUEST_STATUS_INCOMPLETE, "Normal Ragefire advanced Heroic Deeds");
+    std::cout << "PASS Ragefire LFG " << dungeonId << " all four waves, actual Elaglo death and correct difficulty credit\n";
+}
+
 void CheckPandaria()
 {
     LoadPandaria();
+    if (std::getenv("PANDARIA_RAGEFIRE_ONLY"))
+    {
+        CheckRagefire(Alliance, 625, DIFFICULTY_HC_SCENARIO);
+        CheckRagefire(Horde, 808, DIFFICULTY_HC_SCENARIO);
+        CheckRagefire(Alliance, 649, DIFFICULTY_N_SCENARIO);
+        return;
+    }
     if (std::getenv("PANDARIA_SNOW_BASELINE"))
     {
         CheckBloodInTheSnow(Horde, 809, DIFFICULTY_HC_SCENARIO, false, true);
