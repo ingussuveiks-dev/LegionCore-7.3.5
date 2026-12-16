@@ -44,24 +44,35 @@
 
 namespace
 {
+constexpr uint32 VoiceOfThunderSigurd = 100363;
+
 bool IsVoiceOfThunderDuel(Creature const& fighter)
 {
+    uint32 const entry = fighter.GetEntry();
     if (fighter.GetMapId() != 1526 || fighter.getFaction() != 14 ||
-        (fighter.GetEntry() != 100307 && fighter.GetEntry() != 100308))
+        (entry != VoiceOfThunderSigurd && entry != 100307 && entry != 100308))
         return false;
 
-    TempSummon const* summon = fighter.ToTempSummon();
     Scenario const* scenario = sScenarioMgr->GetScenario(fighter.GetInstanceId());
-    return summon && summon->GetSummonerGUID().GetEntry() == fighter.GetEntry() &&
-        scenario && scenario->GetScenarioId() == 976 && scenario->GetCurrentStep() == 2;
+    if (!scenario || scenario->GetScenarioId() != 976)
+        return false;
+
+    if (entry == VoiceOfThunderSigurd)
+        return scenario->GetCurrentStep() == 1 && fighter.GetDBTableGUIDLow() == 371085 && !fighter.ToTempSummon();
+
+    TempSummon const* summon = fighter.ToTempSummon();
+    return scenario->GetCurrentStep() == 2 && summon && summon->GetSummonerGUID().GetEntry() == entry;
 }
 
-bool CanFightVoiceOfThunderDuel(Unit* attacker, Creature const& fighter)
+Player* GetVoiceOfThunderDuelPlayer(Unit* attacker, Creature const& fighter)
 {
     Player* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-    return player && player->IsInWorld() && player->IsAlive() && !player->IsSpectator() &&
-        player->IsInMap(&fighter) && player->InSamePhase(&fighter) &&
-        player->GetQuestStatus(39771) == QUEST_STATUS_INCOMPLETE;
+    if (!player || !player->IsInWorld() || !player->IsAlive() || player->IsSpectator() ||
+        !player->IsInMap(&fighter) || !player->InSamePhase(&fighter) ||
+        player->GetQuestStatus(39771) != QUEST_STATUS_INCOMPLETE)
+        return nullptr;
+
+    return player;
 }
 
 void TryReturnMountainstrider(Creature& liza, Unit& visitor)
@@ -1203,14 +1214,22 @@ void SmartAI::DamageTaken(Unit* doneBy, uint32& damage, DamageEffectType dmgType
         damage = 0;
         return;
     }
-    if (IsVoiceOfThunderDuel(*me) && !CanFightVoiceOfThunderDuel(doneBy, *me))
+    bool const voiceOfThunderDuel = IsVoiceOfThunderDuel(*me);
+    if (voiceOfThunderDuel)
     {
-        damage = 0;
-        return;
+        Player const* player = GetVoiceOfThunderDuelPlayer(doneBy, *me);
+        if (!player)
+        {
+            damage = 0;
+            return;
+        }
+
+        if (damage && me->GetEntry() == VoiceOfThunderSigurd)
+            GetScript()->mLastInvoker = player->GetGUID();
     }
 
     GetScript()->ProcessEventsFor(SMART_EVENT_DAMAGED, doneBy, damage);
-    if ((damage >= me->GetHealth(doneBy) - mInvincibilityHpLevel) && (mInvincibilityHpLevel > 0))
+    if (!voiceOfThunderDuel && mInvincibilityHpLevel > 0 && damage >= me->GetHealth(doneBy) - mInvincibilityHpLevel)
     {
         damage = 0;
         me->SetHealth(mInvincibilityHpLevel);
@@ -1219,14 +1238,31 @@ void SmartAI::DamageTaken(Unit* doneBy, uint32& damage, DamageEffectType dmgType
 
 void SmartAI::DamageTakenAfterScaling(Unit* doneBy, uint32& damage, DamageEffectType)
 {
-    if (!IsVoiceOfThunderDuel(*me) || damage < me->GetHealth() - 1)
+    if (!IsVoiceOfThunderDuel(*me))
         return;
 
-    // Both opponents surrender at low health. The native SmartAI rows send the
-    // scenario credits and farewell after the actual health threshold is reached.
+    // DealDamage compares the final damage with health scaled for the attacker.
+    // Preserve one actual hit point even if that threshold is lower.
+    uint64 const health = std::min(me->GetHealth(), me->GetHealth(doneBy));
+    if (uint64(damage) + 1 < health)
+        return;
+
     damage = 0;
-    if (CanFightVoiceOfThunderDuel(doneBy, *me))
-        me->SetHealth(1);
+    Player const* player = GetVoiceOfThunderDuelPlayer(doneBy, *me);
+    if (!player)
+        return;
+
+    // The native low-health SmartAI events run in combat, also for the first hit.
+    if (!me->isInCombat())
+    {
+        me->SetInCombatWith(doneBy);
+        doneBy->SetInCombatWith(me);
+        me->AddThreat(doneBy, 0.0f);
+    }
+
+    if (me->GetEntry() == VoiceOfThunderSigurd)
+        GetScript()->mLastInvoker = player->GetGUID();
+    me->SetHealth(1);
 }
 
 void SmartAI::HealReceived(Unit* doneBy, uint64& addhealth)
