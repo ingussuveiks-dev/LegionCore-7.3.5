@@ -200,6 +200,7 @@ class TC_GAME_API SmartAI : public CreatureAI
         void RemoveAuras();
 
         void OnSpellClick(Unit* clicker) override;
+        bool CanBeVisibleFor(WorldObject const* seer) const override;
 
         void OnApplyOrRemoveAura(uint32 spellId, AuraRemoveMode mode, bool apply)  override;
 

@@ -20298,7 +20298,8 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
         PhaseUpdateData phaseUdateData;
         phaseUdateData.AddQuestUpdate(quest_id);
         GetPhaseMgr().NotifyConditionChanged(phaseUdateData);
-        if (quest_id == 29402 || quest_id == 29426 || HallowsEndCrate::RefreshVisibility(quest_id))
+        if (quest_id == 29402 || quest_id == 29426 || HallowsEndCrate::RefreshVisibility(quest_id) ||
+            (quest_id == 39771 && GetMapId() == 1469))
             UpdateVisibilityForPlayer();
         UpdateForQuestWorldObjects();
     });
@@ -21652,7 +21653,8 @@ void Player::SetQuestStatus(uint32 quest_id, QuestStatus status)
         phaseUdateData.AddQuestUpdate(quest_id);
         GetPhaseMgr().NotifyConditionChanged(phaseUdateData);
         if (quest_id == 29402 || quest_id == 29426 || HallowsEndCrate::RefreshVisibility(quest_id) ||
-            (quest_id == 42477 && GetMapId() == 0 && GetAreaId() == 73))
+            (quest_id == 42477 && GetMapId() == 0 && GetAreaId() == 73) ||
+            (quest_id == 39771 && GetMapId() == 1469))
             UpdateVisibilityForPlayer();
         UpdateForQuestWorldObjects();
     });
@@ -22085,7 +22087,8 @@ void Player::RemoveActiveQuest(uint32 quest_id)
         PhaseUpdateData phaseUdateData;
         phaseUdateData.AddQuestUpdate(quest_id);
         GetPhaseMgr().NotifyConditionChanged(phaseUdateData);
-        if (quest_id == 29402 || quest_id == 29426 || HallowsEndCrate::RefreshVisibility(quest_id))
+        if (quest_id == 29402 || quest_id == 29426 || HallowsEndCrate::RefreshVisibility(quest_id) ||
+            (quest_id == 39771 && GetMapId() == 1469))
             UpdateVisibilityForPlayer();
         // Static camp props remain visible across the artifact handoff. Refresh
         // their per-player interaction flags after reward/abandonment too.

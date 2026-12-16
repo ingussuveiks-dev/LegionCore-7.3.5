@@ -79,6 +79,17 @@ Player* GetVoiceOfThunderDuelPlayer(Unit* attacker, Creature const& fighter)
     return player;
 }
 
+bool IsVoiceOfThunderTransport(Creature const& creature)
+{
+    return creature.GetEntry() == 103863 && creature.GetDBTableGUIDLow() == 371052 && creature.GetMapId() == 1469;
+}
+
+bool NeedsVoiceOfThunderTransport(Player const& player)
+{
+    return player.GetQuestStatus(VoiceOfThunderQuest) == QUEST_STATUS_INCOMPLETE &&
+        !player.GetQuestObjectiveData(VoiceOfThunderQuest, 100546);
+}
+
 void TryReturnMountainstrider(Creature& liza, Unit& visitor)
 {
     using namespace MountainstriderRoundup;
@@ -1517,6 +1528,31 @@ void SmartAI::StartDespawn()
 void SmartAI::OnSpellClick(Unit* clicker)
 {
     GetScript()->ProcessEventsFor(SMART_EVENT_ON_SPELLCLICK, clicker);
+}
+
+bool SmartAI::CanBeVisibleFor(WorldObject const* seer) const
+{
+    if (me->GetMapId() != 1469 || (me->GetEntry() != 103863 && me->GetEntry() != 96541))
+        return true;
+
+    Player const* player = seer ? seer->ToPlayer() : nullptr;
+    if (!player || player->GetMap() != me->GetMap())
+        return true;
+
+    if (IsVoiceOfThunderTransport(*me))
+        return player->GetVehicleBase() == me || NeedsVoiceOfThunderTransport(*player);
+
+    if (me->GetEntry() == 96541)
+    {
+        Unit const* base = me->GetVehicleBase();
+        Creature const* mount = base ? base->ToCreature() : nullptr;
+        if (mount && IsVoiceOfThunderTransport(*mount))
+            return player->GetVehicleBase() == mount || NeedsVoiceOfThunderTransport(*player);
+
+        if (me->GetDBTableGUIDLow() == 371053)
+            return !NeedsVoiceOfThunderTransport(*player);
+    }
+    return true;
 }
 
 void SmartAI::OnApplyOrRemoveAura(uint32 spellId, AuraRemoveMode mode, bool apply)
