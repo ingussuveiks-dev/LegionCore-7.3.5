@@ -1,0 +1,7 @@
+# The Right Tool For The Job 31735
+
+Kvesta ierocim 89624 bija burvestība 130546. Darba kartē trūka mērķu 66383, 66384 un Ga’trul 66396. Atjaunoti vietējā 5.4.8 arhīva novietojumi, saglabājot leģiona burvestības un mērķus. Faktiski trāpījumi ar Sully uzdevuma ieroci iedarbina 130562 un atsevišķi atzīmē abas barikādes. Tikai pēc abu barikāžu ieskaites parādās spēlētāja privātais Ga’trul. Sākot sarunu, aktrise izpilda dzimto 130623 ieskaiti un pabeidz tikšanos.
+
+NativeJadeForestBarricades pārbaudīja Rell oriģinālo pieņemšanu, Ga’trul bloķēšanu pirms uzdevuma, divus reālus šāvienus, aizsardzību pret atkārtotu skaitīšanu, 130623 un Rell atlīdzību. Pretpārbaudē ar vecajiem datiem vajadzīgo mērķu nebija. Dekoratīvo nocietinājuma objektu vizuālā sabrukšana un klienta izspēle vēl jāapstiprina.
+
+Darba migrācija `2026_12_16_18_jade_forest_garroshar_barricades.sql` ir RELEASED ar SHA-1 `E53D309DB9AE964198335236BAF3E8E1898B2925`. Pārbaudītais un izvietotais worldserver SHA-256 ir `04E9C79385E0AC3D1EC16727DAE3DBD5BD88835F134C1BE546A2F2FDAB4B05EB`. Saites karte apstiprina jaunā AI un burvestības reģistrāciju. Abi darba serveri sasniedza gatavību un noslēdzās ar kodu 0. Gala izolētajās un darba pārbaudēs nebija jaunu servera brīdinājumu vai kļūdu, avāriju vai DBErrors ierakstu. Lokālajā `build-extractors/bin/Release/fixed/2026-12-16-jade-forest-barricades/` ir 48 pārbaudīti faili. Manifesta SHA-256 ir `DCBC70736B6322EE03415967F534D6EE8580AB8D8BFF7E67FA716E09C0D21172`.

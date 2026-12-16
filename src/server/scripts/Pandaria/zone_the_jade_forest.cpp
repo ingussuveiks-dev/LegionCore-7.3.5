@@ -2940,6 +2940,106 @@ private:
 };
 }
 
+namespace
+{
+constexpr uint32 RightToolForTheJob = 31735;
+constexpr uint32 SullyFlaregun = 89624;
+constexpr uint32 FirstBarricade = 66383;
+constexpr uint32 SecondBarricade = 66384;
+constexpr uint32 GatrulMarker = 66396;
+constexpr uint32 GatrulActor = 66406;
+constexpr uint32 ConfrontGatrul = 130623;
+
+bool CanClearBarricades(Player& player)
+{
+    return player.GetMapId() == MapId && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        !player.HasPendingTeleport() && player.GetQuestStatus(RightToolForTheJob) == QUEST_STATUS_INCOMPLETE;
+}
+
+class spell_jade_forest_sully_flaregun : public SpellScript
+{
+    PrepareSpellScript(spell_jade_forest_sully_flaregun);
+
+    SpellCastResult CheckFlaregun()
+    {
+        auto item = GetCastItem();
+        if (!item || item->GetEntry() != SullyFlaregun)
+            return SPELL_CAST_OK;
+        auto player = GetCaster()->ToPlayer();
+        return player && CanClearBarricades(*player) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void RememberFlaregun()
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto item = GetCastItem();
+        if (player && item && item->GetEntry() == SullyFlaregun && CanClearBarricades(*player))
+            _attempt = player->GetQuestCancellationReceipt(RightToolForTheJob);
+    }
+
+    void HitBarricade(SpellEffIndex)
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto target = GetHitCreature();
+        if (!_attempt || !player || !CanClearBarricades(*player) || player->GetQuestCancellationReceipt(RightToolForTheJob) != _attempt ||
+            !target || !target->IsAlive() || !player->IsWithinLOSInMap(target))
+            return;
+        uint32 const entry = target->GetEntry();
+        uint64 const placement = target->GetDBTableGUIDLow();
+        if ((entry != FirstBarricade || placement != 19616250) && (entry != SecondBarricade || placement != 19616251))
+            return;
+        if (player->GetQuestObjectiveData(RightToolForTheJob, entry))
+            return;
+        if (target->CastSpell(target, 130562, true) == SPELL_CAST_OK && target->HasAura(130562))
+            player->KilledMonsterCredit(entry, target->GetGUID());
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_jade_forest_sully_flaregun::CheckFlaregun);
+        BeforeCast += SpellCastFn(spell_jade_forest_sully_flaregun::RememberFlaregun);
+        OnEffectHitTarget += SpellEffectFn(spell_jade_forest_sully_flaregun::HitBarricade, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+
+struct npc_jade_forest_gatrul_confrontation : ScriptedAI
+{
+    explicit npc_jade_forest_gatrul_confrontation(Creature* npc) : ScriptedAI(npc) { }
+
+    void MoveInLineOfSight(Unit* unit) override
+    {
+        auto player = unit->ToPlayer();
+        if (!player || !CanClearBarricades(*player) || !me->IsWithinDistInMap(player, 10.f) || !me->IsWithinLOSInMap(player) ||
+            !player->GetQuestObjectiveData(RightToolForTheJob, FirstBarricade) ||
+            !player->GetQuestObjectiveData(RightToolForTheJob, SecondBarricade) || player->GetQuestObjectiveData(RightToolForTheJob, GatrulMarker))
+            return;
+
+        if (me->GetEntry() == GatrulActor)
+        {
+            auto actor = me->ToTempSummon();
+            if (actor && actor->GetSummonerGUID() == player->GetGUID() && me->HasQuestObjectScope() && !me->IsQuestObjectExpired() &&
+                player->CastSpell(player, ConfrontGatrul, true) == SPELL_CAST_OK && player->GetQuestObjectiveData(RightToolForTheJob, GatrulMarker))
+            {
+                me->CastSpell(me, 130625, true);
+                me->DespawnOrUnsummon(2000);
+            }
+            return;
+        }
+
+        if (me->GetDBTableGUIDLow() != 19616252)
+            return;
+        for (auto const& guid : *player->GetSummonList(GatrulActor))
+            if (auto actor = ObjectAccessor::GetCreature(*me, guid); actor && actor->HasQuestObjectScope() &&
+                !actor->IsQuestObjectExpired() && !actor->IsDespawn() && actor->IsAlive())
+                return;
+        if (auto actor = MakeJadeForestQuestActor(*player, me->GetPosition(), RightToolForTheJob, GatrulActor, 130626, 719, 20000))
+            actor->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+    }
+};
+}
+
 void AddSC_the_jade_forest()
 {
     RegisterCreatureAI(npc_jade_forest_cho_escort_giver);
@@ -2950,6 +3050,8 @@ void AddSC_the_jade_forest()
     RegisterSpellScript(spell_jade_forest_tan_chao_energize);
     new player_jade_forest_tan_chao();
     RegisterCreatureAI(npc_jade_forest_pawdon_rogers);
+    RegisterCreatureAI(npc_jade_forest_gatrul_confrontation);
+    RegisterSpellScript(spell_jade_forest_sully_flaregun);
     new npc_arboretum_skythorn();
     RegisterCreatureAI(npc_arboretum_hatching_view);
     RegisterCreatureAI(npc_arboretum_windblade);
