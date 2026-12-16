@@ -2,6 +2,7 @@
 #include "AreaTriggerAI.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
+#include "GameObjectAI.h"
 #include "Group.h"
 #include "Item.h"
 #include "Map.h"
@@ -16,6 +17,7 @@
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
+#include "Timer.h"
 #include "Vehicle.h"
 
 namespace
@@ -29,6 +31,15 @@ using ArboretumSerpent::SkyRace;
 using ArboretumSerpent::FinishLine;
 using ArboretumSerpent::FlightPennants;
 constexpr uint32 Hatching = 30142;
+constexpr uint32 StayAWhile = 31121;
+constexpr uint32 ChoTeapot = 212900;
+constexpr uint64 ChoTeapotSpawn = 85772;
+constexpr uint32 ChoTeaAura = 123246;
+constexpr uint32 ChoTeaSceneSpell = 123312;
+constexpr uint32 ChoTeaScene = 106;
+constexpr uint32 ChoTeaCredit = 63114;
+constexpr uint32 ChoTeaTimeout = 2 * MINUTE * IN_MILLISECONDS;
+constexpr float ChoTeaSceneRange = 24.f;
 constexpr uint32 Growing = 30143;
 constexpr uint32 GrowthScene = 218;
 constexpr uint32 Windblade = 58420;
@@ -1926,6 +1937,117 @@ class spell_arboretum_feed_hatchling : public SpellScript
         OnEffectHitTarget += SpellEffectFn(spell_arboretum_feed_hatchling::Feed, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
+
+struct go_jade_forest_cho_teapot : GameObjectAI
+{
+    explicit go_jade_forest_cho_teapot(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipHello(Player* player, bool) override { return GossipUse(player); }
+
+    bool GossipUse(Player* player) override
+    {
+        if (go->GetMapId() != MapId || go->GetDBTableGUIDLow() != ChoTeapotSpawn)
+            return false;
+
+        if (!CanWatch(*player) || player->GetUnitBeingMoved() != player || !go->isSpawned() ||
+            go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !player->IsWithinLOSInMap(go))
+            return true;
+
+        auto attempt = player->GetQuestCancellationReceipt(StayAWhile);
+        auto pending = _waiting.find(player->GetGUID());
+        if (pending != _waiting.end() && pending->second.Attempt == attempt &&
+            GetMSTimeDiffToNow(pending->second.Start) < ChoTeaTimeout)
+            return true;
+
+        auto scene = sSpellMgr->GetSpellScene(ChoTeaScene);
+        auto sceneSpell = sSpellMgr->GetSpellInfo(ChoTeaSceneSpell);
+        if (!attempt || !scene || !sceneSpell || go->CastSpell(player, ChoTeaAura) != SPELL_CAST_OK)
+            return true;
+
+        _waiting[player->GetGUID()] = {std::move(attempt), getMSTime()};
+        Position position = player->GetPosition();
+        // The native scene spell uses destination targets and no unit hit.
+        player->SendSpellScene(ChoTeaScene, sceneSpell, true, &position);
+        return true;
+    }
+
+    void Finish(Player& player)
+    {
+        auto pending = _waiting.find(player.GetGUID());
+        if (pending == _waiting.end())
+            return;
+
+        auto const attempt = pending->second.Attempt;
+        bool const inTime = GetMSTimeDiffToNow(pending->second.Start) < ChoTeaTimeout;
+        _waiting.erase(pending);
+        if (inTime && CanWatch(player) && player.GetQuestCancellationReceipt(StayAWhile) == attempt)
+        {
+            player.RemoveAurasDueToSpell(ChoTeaAura);
+            player.KilledMonsterCredit(ChoTeaCredit);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_checkTimer > diff)
+        {
+            _checkTimer -= diff;
+            return;
+        }
+        _checkTimer = 1000;
+
+        for (auto pending = _waiting.begin(); pending != _waiting.end();)
+        {
+            auto player = ObjectAccessor::GetPlayer(*go, pending->first);
+            if (player && CanWatch(*player) && GetMSTimeDiffToNow(pending->second.Start) < ChoTeaTimeout &&
+                player->GetQuestCancellationReceipt(StayAWhile) == pending->second.Attempt)
+            {
+                ++pending;
+                continue;
+            }
+            pending = _waiting.erase(pending);
+            if (player)
+            {
+                Position position = player->GetPosition();
+                player->SendSpellScene(ChoTeaScene, nullptr, false, &position);
+                player->RemoveAurasDueToSpell(ChoTeaAura);
+            }
+        }
+    }
+
+private:
+    bool CanWatch(Player const& player) const
+    {
+        return player.IsAlive() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+            player.GetQuestStatus(StayAWhile) == QUEST_STATUS_INCOMPLETE && go->IsWithinDistInMap(&player, ChoTeaSceneRange);
+    }
+
+    struct PendingScene
+    {
+        std::shared_ptr<QuestCancellationReceipt const> Attempt;
+        uint32 Start = 0;
+    };
+    std::unordered_map<ObjectGuid, PendingScene> _waiting;
+    uint32 _checkTimer = 1000;
+};
+
+class scene_jade_forest_cho_tea : public SceneTriggerScript
+{
+public:
+    scene_jade_forest_cho_tea() : SceneTriggerScript("scene_jade_forest_cho_tea") { }
+
+    bool OnTrigger(Player* player, SpellScene const*, std::string event) override
+    {
+        if (event != "complete" || !player->HasSceneStatus(ChoTeaScene, SCENE_COMPLETE) || player->GetMapId() != MapId)
+            return true;
+
+        if (auto teapot = player->FindNearestGameObject(ChoTeapot, ChoTeaSceneRange))
+            if (auto ai = dynamic_cast<go_jade_forest_cho_teapot*>(teapot->AI()))
+                ai->Finish(*player);
+        return true;
+    }
+};
 }
 
 void AddSC_the_jade_forest()
@@ -1949,4 +2071,6 @@ void AddSC_the_jade_forest()
     new player_arboretum_pen_serpent();
     RegisterAuraScript(spell_arboretum_feeding_companion);
     RegisterSpellScript(spell_arboretum_feed_hatchling);
+    RegisterGameObjectAI(go_jade_forest_cho_teapot);
+    new scene_jade_forest_cho_tea();
 }
