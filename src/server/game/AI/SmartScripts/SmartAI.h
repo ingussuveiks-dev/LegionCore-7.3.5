@@ -112,6 +112,7 @@ class TC_GAME_API SmartAI : public CreatureAI
 
         // Called at any Damage from any attacker (before damage apply)
         void DamageTaken(Unit* doneBy, uint32& damage, DamageEffectType dmgType) override;
+        void DamageTakenAfterScaling(Unit* doneBy, uint32& damage, DamageEffectType dmgType) override;
 
         // Called when the creature receives heal
         void HealReceived(Unit* doneBy, uint64& addhealth) override;

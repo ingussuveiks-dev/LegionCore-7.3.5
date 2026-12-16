@@ -44,6 +44,26 @@
 
 namespace
 {
+bool IsVoiceOfThunderDuel(Creature const& fighter)
+{
+    if (fighter.GetMapId() != 1526 || fighter.getFaction() != 14 ||
+        (fighter.GetEntry() != 100307 && fighter.GetEntry() != 100308))
+        return false;
+
+    TempSummon const* summon = fighter.ToTempSummon();
+    Scenario const* scenario = sScenarioMgr->GetScenario(fighter.GetInstanceId());
+    return summon && summon->GetSummonerGUID().GetEntry() == fighter.GetEntry() &&
+        scenario && scenario->GetScenarioId() == 976 && scenario->GetCurrentStep() == 2;
+}
+
+bool CanFightVoiceOfThunderDuel(Unit* attacker, Creature const& fighter)
+{
+    Player* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    return player && player->IsInWorld() && player->IsAlive() && !player->IsSpectator() &&
+        player->IsInMap(&fighter) && player->InSamePhase(&fighter) &&
+        player->GetQuestStatus(39771) == QUEST_STATUS_INCOMPLETE;
+}
+
 void TryReturnMountainstrider(Creature& liza, Unit& visitor)
 {
     using namespace MountainstriderRoundup;
@@ -1183,12 +1203,30 @@ void SmartAI::DamageTaken(Unit* doneBy, uint32& damage, DamageEffectType dmgType
         damage = 0;
         return;
     }
+    if (IsVoiceOfThunderDuel(*me) && !CanFightVoiceOfThunderDuel(doneBy, *me))
+    {
+        damage = 0;
+        return;
+    }
+
     GetScript()->ProcessEventsFor(SMART_EVENT_DAMAGED, doneBy, damage);
     if ((damage >= me->GetHealth(doneBy) - mInvincibilityHpLevel) && (mInvincibilityHpLevel > 0))
     {
         damage = 0;
         me->SetHealth(mInvincibilityHpLevel);
     }
+}
+
+void SmartAI::DamageTakenAfterScaling(Unit* doneBy, uint32& damage, DamageEffectType)
+{
+    if (!IsVoiceOfThunderDuel(*me) || damage < me->GetHealth() - 1)
+        return;
+
+    // Both opponents surrender at low health. The native SmartAI rows send the
+    // scenario credits and farewell after the actual health threshold is reached.
+    damage = 0;
+    if (CanFightVoiceOfThunderDuel(doneBy, *me))
+        me->SetHealth(1);
 }
 
 void SmartAI::HealReceived(Unit* doneBy, uint64& addhealth)
