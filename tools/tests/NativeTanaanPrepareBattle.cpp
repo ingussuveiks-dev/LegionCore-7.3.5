@@ -50,6 +50,8 @@ constexpr uint32 KneelingLock = 43, TinkeringLock = 93;
 constexpr uint32 OpenKneeling = 6478, OpenTinkering = 6477;
 std::vector<uint32> const QuarryBlessingOrder{169097, 169096, 169095, 169098};
 
+void AcknowledgeScene(DungeonPlayer& player, uint32 sceneId);
+
 void CollectQuarryWeaponObjects(DungeonPlayer& player, Map& map)
 {
     auto& largeRack = FindOriginalGameObject(map, LargeWeaponRackSpawn, LargeWeaponRack);
@@ -68,6 +70,20 @@ void CollectQuarryWeaponObjects(DungeonPlayer& player, Map& map)
         << " used the original tinkering and kneeling locks to gather eleven weapons\n";
 }
 
+void RespawnQuarryWorker(Creature& worker, Map& map)
+{
+    worker.RemoveCorpse(false);
+    map.MoveAllCreaturesInMoveList();
+    worker.Respawn(false);
+    Require(worker.IsAlive(), "The test worker did not respawn for the next quarry check");
+    if (worker.GetDBTableGUIDLow() == ForgeworkerCarrier)
+        for (unsigned tick = 0; tick < 120 && !worker.HasAura(BlackrockForgeworker::CarryingWeapons); ++tick)
+        {
+            worker.Update(50); // Publish the ordinary throttled respawn callback.
+            map.MoveAllCreaturesInMoveList();
+        }
+}
+
 uint32 LootQuarryWorker(DungeonPlayer& player, Map& map, uint32 spawn, uint32 entry, bool withPet)
 {
     auto& worker = FindEnemy(map, spawn);
@@ -76,16 +92,7 @@ uint32 LootQuarryWorker(DungeonPlayer& player, Map& map, uint32 spawn, uint32 en
     Kill(player, map, worker, withPet);
     uint32 const weapons = LootCreatureItem(player, worker, PrepareWeapons);
     Require(!LootCreatureItem(player, worker, PrepareWeapons), "Reopening the same corpse duplicated quarry weapons");
-    worker.RemoveCorpse(false);
-    map.MoveAllCreaturesInMoveList();
-    worker.Respawn(false);
-    Require(worker.IsAlive(), "The test worker did not respawn for the next quarry check");
-    if (spawn == ForgeworkerCarrier)
-        for (unsigned tick = 0; tick < 120 && !worker.HasAura(BlackrockForgeworker::CarryingWeapons); ++tick)
-        {
-            worker.Update(50); // Publish the ordinary throttled respawn callback.
-            map.MoveAllCreaturesInMoveList();
-        }
+    RespawnQuarryWorker(worker, map);
     return weapons;
 }
 
@@ -215,6 +222,75 @@ void CheckForgeworkerBundleLoot(DungeonPlayer& player, Map& map, bool alliance)
     }
     std::cout << (counterfactual ? "EXPECTED COUNTERFACTUAL: visible Forgeworker bundle with stock loot gave one weapon\n" :
         "PASS native Forgeworker patrol pickup, unloading, evade and respawn; player and pet kills yielded five or one quest weapons\n");
+}
+
+void CheckForgeworkerPartyLoot(DungeonPlayer& leader, Map& map, Route const& route, Creature& giver)
+{
+    DungeonPlayer member(map, route.Race, leader.GetGUIDLow() + 100);
+    DungeonPlayer observer(map, route.Race, leader.GetGUIDLow() + 101);
+    struct RemoveMemberWeapons
+    {
+        DungeonPlayer& Member;
+        DungeonPlayer& Observer;
+
+        ~RemoveMemberWeapons()
+        {
+            for (auto* subject : {&Member, &Observer})
+                if (uint32 count = subject->GetItemCount(PrepareWeapons))
+                    subject->DestroyItemCount(PrepareWeapons, count, true);
+        }
+    } cleanup{member, observer};
+
+    leader.SetName("QuarryLeader");
+    member.SetName("QuarryMember");
+    observer.SetName("QuarryObserver");
+    for (auto* subject : {&member, &observer})
+    {
+        Prepare(*subject);
+        subject->SetLevel(route.Level);
+        for (uint32 quest : route.PhaseHistory)
+            subject->SetRewardedQuest(quest);
+        for (uint32 quest : route.Prerequisites)
+            subject->SetRewardedQuest(quest);
+        UpdateQuestPhase(*subject, map, giver);
+        AcknowledgeScene(*subject, 753);
+        UpdateQuestPhase(*subject, map, giver);
+    }
+    AcceptAt(member, map, giver, route.Quest);
+    Require(member.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && observer.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE,
+        "The same-party fixture must have one questing member and one member without the quest");
+
+    for (auto* subject : {&leader, &member, &observer})
+        sWorld->AddCharacterInfo(subject->GetGUID(), subject->GetSession()->GetAccountId(), subject->GetName(),
+            GENDER_MALE, subject->getRace(), subject->getClass(), route.Level);
+    auto group = std::make_unique<Group>();
+    Require(group->Create(&leader), "Could not create the isolated quarry party");
+    sGroupMgr->AddGroup(group.get());
+    std::unique_ptr<Group, decltype([](Group* party) { party->Disband(true); })> party(group.release());
+    Require(party->AddMember(&member) && party->AddMember(&observer) && party->GetLootMethod() == PERSONAL_LOOT,
+        "The isolated quarry party did not use the native personal loot method");
+
+    auto& worker = WaitForForgeworkerBundle(map, true);
+    for (auto* subject : {&leader, &member, &observer})
+    {
+        UpdateQuestPhase(*subject, map, worker);
+        Require(subject->InSamePhase(&worker) && subject->IsAtGroupRewardDistance(&worker),
+            "All quarry party members must see the same corpse and be in loot range");
+    }
+    Kill(leader, map, worker, route.Race == RACE_ORC);
+
+    Require(!LootCreatureItem(observer, worker, PrepareWeapons) && !observer.GetItemCount(PrepareWeapons),
+        "The carried bundle granted a quest item to a party member without the quest");
+    for (auto* subject : {&member, &leader})
+    {
+        uint32 const before = subject->GetItemCount(PrepareWeapons);
+        Require(LootCreatureItem(*subject, worker, PrepareWeapons) == BlackrockForgeworker::WeaponsPerBundle &&
+            subject->GetItemCount(PrepareWeapons) == before + BlackrockForgeworker::WeaponsPerBundle,
+            "Each eligible party member must receive one complete carried bundle");
+        Require(!LootCreatureItem(*subject, worker, PrepareWeapons), "Reopening the party corpse duplicated quarry weapons");
+    }
+    RespawnQuarryWorker(worker, map);
+    std::cout << "PASS personal loot gave five weapons to each eligible member and none without the quest for " << route.Quest << '\n';
 }
 
 void CheckForgeworkerPaths(char const* migration, bool baseline)
@@ -635,7 +711,11 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     std::cout << "PASS quest " << route.Quest << " looted " << slaghaulerWeapons << " from the Slaghauler and "
         << forgeworkerWeapons << " from the Forgeworker with active quest, player and pet kills, and no repeated corpse loot\n";
     if (checkBundles)
+    {
         CheckForgeworkerBundleLoot(player, map, alliance);
+        if (std::getenv("LEGION_TANAAN_FORGEWORKER_PARTY"))
+            CheckForgeworkerPartyLoot(player, map, route, giver);
+    }
     CollectQuestItems(player, map, objective);
     UpdateQuestPhase(player, map, giver);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && !player.HasAura(armingAura) && !player.HasAura(otherArmingAura),
