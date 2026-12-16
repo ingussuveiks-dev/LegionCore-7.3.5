@@ -523,7 +523,7 @@ std::string SqlIds(std::set<uint64> const& ids)
 }
 
 void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemStart, bool naturalItemLoot,
-    std::initializer_list<uint64> additionalCreatureSpawns = {}, std::set<uint64> const& additionalSpellTargets = {},
+    std::set<uint64> const& additionalCreatureSpawns = {}, std::set<uint64> const& additionalSpellTargets = {},
     void (*prepareConditions)() = nullptr, std::set<uint64> const& additionalObjectSpawns = {},
     void (*prepareContent)() = nullptr, std::set<uint64> const& additionalSpellCasts = {})
 {
@@ -561,7 +561,7 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
         quests.insert({CrippledCaravan, 35450});
     std::string const questIds = SqlIds(quests);
     auto spawnGuids = questgivers;
-    spawnGuids.insert(additionalCreatureSpawns);
+    spawnGuids.insert(additionalCreatureSpawns.begin(), additionalCreatureSpawns.end());
     std::string const objectiveIds = objectives.empty() ? "0" : SqlIds(objectives);
     std::string const clickIds = SqlIds(clickActors);
     bool const ketya = objectives.count(Ketya);

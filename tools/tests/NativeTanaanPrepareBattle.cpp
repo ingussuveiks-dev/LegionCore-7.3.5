@@ -34,6 +34,14 @@ constexpr uint32 AllianceArmingPrisoners = 167887, HordeArmingPrisoners = 163246
 constexpr uint32 AllianceArmingScene = 831, HordeArmingScene = 729;
 constexpr uint32 BattleOfTheForge = 34439;
 constexpr uint32 AllianceForgeFollowers = 161074, HordeForgeFollowers = 161168;
+constexpr uint32 ForgeGrunt = 80786, ForgeWarcrusher = 80775;
+constexpr uint32 ForgeReceiver = 259221, ExtraForgeReceiver = 260549;
+constexpr uint32 DamExplosionScene = 732;
+std::array<uint32, 15> const ForgeGruntSpawns{
+    259058, 259061, 259062, 259065, 259071, 259077, 259079, 259080, 259082, 259086,
+    259087, 259088, 259092, 259094, 259101
+};
+std::array<uint32, 3> const ForgeWarcrusherSpawns{259056, 259060, 259067};
 constexpr uint32 ForgePhase = 162685, BlackhandReveal = 162540, BlackhandRevealScene = 719;
 constexpr uint32 DrekThar = 78996, DrekTharSpawn = 258955;
 constexpr uint32 Maladaar = 79537, MaladaarSpawn = 258990;
@@ -406,8 +414,8 @@ void LoadPrepareBattleScenes()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (161074,161119,161140,161168,161183,162685,163246,163770,163772,167887)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (672,673,686,719,729,753,801,831)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (672,673,686,719,729,753,801,831)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (672,673,686,719,729,730,732,753,801,831)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (672,673,686,719,729,730,732,753,801,831)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=162685 AND spell_effect=162540");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN (78996,79537,79702,83949)");
     Require(sSpellMgr->GetSpellInfo(ForgePhase) && sSpellMgr->GetSpellInfo(BlackhandReveal), "The native Forge phase and reveal spells must exist before loading the link");
@@ -446,6 +454,31 @@ void LoadPrepareBattleScenes()
         warning && warning->GetRowCount() == 1 && warning->Fetch()[0].GetUInt8() == CHAT_MSG_MONSTER_YELL &&
         warning->Fetch()[1].GetUInt32() == 45472,
         "The original Blackhand warning is missing");
+}
+
+void ApplyForgeReceiverCandidate()
+{
+    auto const* path = std::getenv("LEGION_TANAAN_FORGE_RECEIVER_SQL");
+    if (!path)
+        return;
+    auto shadow = WorldDatabase.Query("SHOW CREATE TABLE creature");
+    Require(shadow && shadow->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+        "The duplicate receiver test requires a connection-local creature table");
+    std::ifstream input(path);
+    Require(bool(input), "The duplicate receiver migration is missing");
+    std::stringstream sql;
+    for (std::string line; std::getline(input, line);)
+        if (!line.starts_with("--"))
+            sql << line << '\n';
+    for (unsigned pass = 0; pass < 2; ++pass)
+    {
+        std::istringstream statements(sql.str());
+        for (std::string statement; std::getline(statements, statement, ';');)
+            if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+        auto state = WorldDatabase.Query("SELECT COUNT(*) FROM creature WHERE guid IN(259221,260549) AND id=78996");
+        Require(state && state->Fetch()[0].GetUInt32() == 1, "The migration did not preserve exactly one high-ground receiver");
+    }
 }
 
 void LoadAllianceRally()
@@ -847,6 +880,35 @@ void CheckPrepareBattle(Route const& route, bool baseline)
         " retired on the handoff, and one native Blackhand reveal\n";
 }
 
+std::array<uint32, 3> ForgeCompanionEntries(Player const& player)
+{
+    return {player.GetTeam() == ALLIANCE ? 79767u : 79315u, 78430, 79675};
+}
+
+void CheckForgeCompanions(DungeonPlayer& player, bool expected)
+{
+    Map& map = *player.GetMap();
+    player.Unit::Update(50);
+    map.MoveAllCreaturesInMoveList();
+    map.RemoveAllObjectsInRemoveList();
+    auto const entries = ForgeCompanionEntries(player);
+    for (uint32 entry : entries)
+    {
+        auto const& summons = *player.GetSummonList(entry);
+        Require(summons.size() == (expected ? 1u : 0u), "The Forge aura failed to publish or remove exactly one owned companion");
+        if (expected)
+        {
+            Creature* companion = map.GetCreature(summons.front());
+            Require(companion && companion->IsAlive() && companion->InSamePhase(&player) && companion->ToTempSummon() &&
+                companion->ToTempSummon()->GetSummonerGUID() == player.GetGUID() &&
+                companion->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE,
+                "A Forge companion did not enter the owner's phase and start following");
+        }
+    }
+    uint32 const otherFaction = entries[0] == 79767 ? 79315 : 79767;
+    Require(player.GetSummonList(otherFaction)->empty(), "The other faction's Forge companion appeared");
+}
+
 void CheckForgeFollowers(bool baseline)
 {
     auto const* quest = sQuestDataStore->GetQuestTemplate(BattleOfTheForge);
@@ -887,6 +949,7 @@ void CheckForgeFollowers(bool baseline)
                         "The original Forge summon-controller effect is missing or belongs to the other faction");
                 }
             }
+            CheckForgeCompanions(player, expected);
         };
 
         checkFollowerAura(false, "before acceptance");
@@ -910,7 +973,84 @@ void CheckForgeFollowers(bool baseline)
         checkFollowerAura(false, "objectives complete");
     }
     std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: all four allied races can accept The Battle of the Forge but have no summon aura\n" :
-        "PASS native Forge acceptance, faction summon aura and its three controller effects, re-entry, retry and cleanup for eight races\n");
+        "PASS native Forge acceptance, three owned faction companions following, re-entry, retry and cleanup for eight races\n");
+}
+
+void CheckForgeBattle(Route const& prepare, bool originalDuplicate)
+{
+    Map map(TanaanIntro, BattleOfTheForge + prepare.Race, 0, DIFFICULTY_NONE);
+    DungeonPlayer player(map, prepare.Race, 2700040 + prepare.Race);
+    Prepare(player);
+    player.SetLevel(90);
+    for (uint32 prerequisite : prepare.PhaseHistory)
+        player.SetRewardedQuest(prerequisite);
+    player.SetRewardedQuest(prepare.Prerequisites.front());
+    player.SetRewardedQuest(prepare.Quest);
+
+    Creature& cordana = FindEnemy(map, PrepareBattleRoutes.back().Giver);
+    UpdateQuestPhase(player, map, cordana);
+    AcceptAt(player, map, cordana, BattleOfTheForge);
+    Require(player.GetQuestStatus(BattleOfTheForge) == QUEST_STATUS_INCOMPLETE, "Cordana did not start the Forge battle");
+    CheckForgeCompanions(player, true);
+
+    auto defeat = [&](auto const& spawns, uint32 entry)
+    {
+        uint32 credited = 0;
+        for (auto spawn : spawns)
+        {
+            Creature& enemy = FindEnemy(map, spawn);
+            UpdateQuestPhase(player, map, enemy);
+            Require(enemy.GetEntry() == entry && enemy.InSamePhase(&player) && player.GetAreaId() == 7043,
+                "The Forge did not publish its original enemy in the active battle phase");
+            if (credited == 0)
+            {
+                auto const& cordanaSummons = *player.GetSummonList(78430);
+                Require(cordanaSummons.size() == 1, "The active battle lost its summoned Cordana");
+                auto* companion = map.GetCreature(cordanaSummons.front());
+                Require(companion && companion->IsAlive(), "The active battle lost its actual companion actor");
+                // Bring the fixture follower within melee reach before exercising her native kill dispatch.
+                map.CreatureRelocation(companion, enemy.GetPositionX() + 1.0f, enemy.GetPositionY(), enemy.GetPositionZ(),
+                    enemy.GetOrientation());
+                map.MoveAllCreaturesInMoveList();
+                uint32 const damage = uint32(std::ceil(double(enemy.GetHealth(companion)) *
+                    enemy.GetHealthMultiplierForTarget(companion))) + 1;
+                companion->DealDamage(&enemy, damage);
+                (player.*Access(BonusKillQueueTag{})).Update(100);
+            }
+            else
+                Kill(player, map, enemy, false);
+            Require(!enemy.IsAlive() && player.GetQuestObjectiveData(BattleOfTheForge, entry) == ++credited,
+                "A real Blackrock kill did not provide the next quest credit");
+        }
+    };
+    defeat(ForgeGruntSpawns, ForgeGrunt);
+    defeat(ForgeWarcrusherSpawns, ForgeWarcrusher);
+    Require(player.GetQuestStatus(BattleOfTheForge) == QUEST_STATUS_COMPLETE, "The native Forge objectives did not complete");
+    CheckForgeCompanions(player, false);
+
+    Creature& drek = FindEnemy(map, ForgeReceiver);
+    UpdateQuestPhase(player, map, drek);
+    Require(drek.InSamePhase(&player) && drek.hasInvolvedQuest(BattleOfTheForge), "The original high-ground receiver is unavailable");
+    auto const* duplicate = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(TanaanIntro, DrekThar, ExtraForgeReceiver));
+    bool const duplicateVisible = duplicate && duplicate->IsAlive() && duplicate->InSamePhase(&player);
+    Require(duplicateVisible == originalDuplicate, "Unexpected duplicate Farseer Drek'Thar on the Forge high ground");
+
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = BattleOfTheForge;
+    reward.QuestGiverGUID = drek.GetGUID();
+    reward.ItemChoiceID = ChooseReward(player, *sQuestDataStore->GetQuestTemplate(BattleOfTheForge));
+    uint64 const before = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    uint64 const after = player.GetMoney();
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(BattleOfTheForge) && after > before && player.GetMoney() == after,
+        "Farseer Drek'Thar did not issue one native Forge battle reward");
+    Require(player.HasSceneStatus(DamExplosionScene, SCENE_LAUNCH), "The native Forge reward did not publish Dam Explosion");
+    AcknowledgeScene(player, DamExplosionScene);
+    if (reward.ItemChoiceID)
+        player.DestroyItemCount(reward.ItemChoiceID, player.GetItemCount(reward.ItemChoiceID), true);
+    std::cout << (originalDuplicate ? "EXPECTED COUNTERFACTUAL: two visible Drek'Thar spawns at the active Forge turn-in\n" :
+        "PASS Forge companion/player kills, one high-ground receiver, one reward and the Dam Explosion scene\n");
 }
 }
 
@@ -947,13 +1087,26 @@ int main(int argc, char** argv)
             fixtureRoutes.push_back({KelidanAlliance, RACE_HUMAN, 90, KelidanAllianceGiver, KelidanReceiver, {}, {Kelidan}, 0, 0, {}, 0, false, 0, TanaanIntro});
             fixtureRoutes.push_back({KelidanHorde, RACE_ORC, 90, KelidanHordeGiver, KelidanReceiver, {}, {Kelidan}, 0, 0, {}, 0, false, 0, TanaanIntro});
             bool const checkBundles = std::getenv("LEGION_TANAAN_FORGEWORKER_BUNDLE") != nullptr;
+            bool const checkForgeBattle = std::getenv("LEGION_TANAAN_FORGE_BATTLE") != nullptr;
+            std::set<uint64> extraCreatures{DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn, KelidanSpawn};
+            if (checkForgeBattle)
+            {
+                extraCreatures.insert({ForgeReceiver, ExtraForgeReceiver});
+                extraCreatures.insert(ForgeGruntSpawns.begin(), ForgeGruntSpawns.end());
+                extraCreatures.insert(ForgeWarcrusherSpawns.begin(), ForgeWarcrusherSpawns.end());
+            }
             std::set<uint64> objectSpawns{LooseWeaponSpawn, MediumWeaponRackSpawn, LargeWeaponRackSpawn};
             if (checkBundles)
                 objectSpawns.insert(CarrierRack);
             LoadCombatFixture(fixtureRoutes, true, false, false,
-                {DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn, KelidanSpawn},
+                extraCreatures,
                 {169095, 169096, 169097, 169098}, ApplyQuarryBlessingConditionCandidate,
-                objectSpawns, checkBundles ? PrepareForgeworkerBundleData : nullptr);
+                objectSpawns, []
+                {
+                    if (std::getenv("LEGION_TANAAN_FORGEWORKER_BUNDLE"))
+                        PrepareForgeworkerBundleData();
+                    ApplyForgeReceiverCandidate();
+                });
             if (checkBundles)
             {
                 Require(sObjectMgr->GetCreatureData(ForgeworkerCarrier), "The Forgeworker bundle fixture has no carrier spawn");
@@ -967,7 +1120,11 @@ int main(int argc, char** argv)
             sScriptMgr->SwapScriptContext(true);
             bool const forgeFollowersBaseline = std::getenv("LEGION_TANAAN_FORGE_FOLLOWERS_BASELINE") != nullptr;
             CheckForgeFollowers(forgeFollowersBaseline);
-            if (!forgeFollowersBaseline)
+            if (checkForgeBattle)
+                for (auto const& route : PrepareBattleRoutes)
+                    if (route.Quest != BattleOfTheForge)
+                        CheckForgeBattle(route, std::getenv("LEGION_TANAAN_FORGE_DUPLICATE_BASELINE") != nullptr);
+            if (!forgeFollowersBaseline && !checkForgeBattle)
                 for (auto const& route : PrepareBattleRoutes)
                     if (route.Quest != BattleOfTheForge)
                         CheckPrepareBattle(route, std::getenv("LEGION_TANAAN_PREPARE_BASELINE") != nullptr);
