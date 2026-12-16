@@ -9,6 +9,7 @@
 #include "ScenarioMgr.h"
 #include "Vehicle.h"
 #include "GorgorekAwakening.h"
+#include "GorgrondSeedbearerTorch.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
 #include "Garrison.h"
@@ -22,6 +23,7 @@
 #include "ObjectAccessor.h"
 #include "ScriptedGossip.h"
 #include "SpellMgr.h"
+#include "SpellScript.h"
 #include "WorldSession.h"
 #include "Player.h"
 
@@ -1121,6 +1123,62 @@ void AddSC_gorgrond_erdanii_departure()
     RegisterCreatureAI(npc_gorgrond_erdanii_departure);
 }
 
+namespace
+{
+class spell_gorgrond_seedbearer_torch : public SpellScript
+{
+    PrepareSpellScript(spell_gorgrond_seedbearer_torch);
+
+    SpellCastResult CheckCast()
+    {
+        return GorgrondSeedbearerTorch::FindCorpse(GetCaster()->ToPlayer(), GetExplTargetUnit()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Burn(SpellEffIndex)
+    {
+        if (Creature* corpse = GorgrondSeedbearerTorch::FindCorpse(GetCaster()->ToPlayer(), GetHitUnit()))
+            GetCaster()->CastSpell(corpse, GorgrondSeedbearerTorch::BurnCorpse, true);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_gorgrond_seedbearer_torch::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_gorgrond_seedbearer_torch::Burn, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+class spell_gorgrond_seedbearer_burn : public SpellScript
+{
+    PrepareSpellScript(spell_gorgrond_seedbearer_burn);
+
+    SpellCastResult CheckCast()
+    {
+        return GorgrondSeedbearerTorch::FindCorpse(GetCaster()->ToPlayer(), GetExplTargetUnit()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void ClaimCorpse(SpellEffIndex effect)
+    {
+        // SmartAI despawns the corpse after the hit. Consume the interaction before the native group credit.
+        if (Creature* corpse = GorgrondSeedbearerTorch::FindCorpse(GetCaster()->ToPlayer(), GetExplTargetUnit()))
+            corpse->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        else
+            PreventHitDefaultEffect(effect);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_gorgrond_seedbearer_burn::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_gorgrond_seedbearer_burn::ClaimCorpse, EFFECT_1, SPELL_EFFECT_KILL_CREDIT2);
+    }
+};
+}
+
+void AddSC_gorgrond_seedbearer_torch()
+{
+    RegisterSpellScript(spell_gorgrond_seedbearer_torch);
+    RegisterSpellScript(spell_gorgrond_seedbearer_burn);
+}
+
 #include "gorgrond_iron_approach.h"
 #include "gorgrond_saberon_vines.h"
 
@@ -1140,4 +1198,5 @@ void AddSC_wod_gorgrond()
     AddSC_gorgrond_beatface_boulder();
     AddSC_gorgrond_iron_approach();
     AddSC_gorgrond_saberon_vines();
+    AddSC_gorgrond_seedbearer_torch();
 }

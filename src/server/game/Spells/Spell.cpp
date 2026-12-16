@@ -65,6 +65,7 @@
 #include "BarrierToEntry.h"
 #include "BlackrockWeaponBreak.h"
 #include "GilneasBatFlight.h"
+#include "GorgrondSeedbearerTorch.h"
 #include "HealingAmount.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
@@ -108,6 +109,27 @@ uint32 BlackrockWeaponBreak::ActiveQuest(Player const* player)
 bool BlackrockWeaponBreak::IsAnvil(GameObject const& object)
 {
     return object.GetEntry() == 172911 && object.GetDBTableGUIDLow() == 104461 && object.GetMapId() == 230;
+}
+
+uint32 GorgrondSeedbearerTorch::ActiveQuest(Player const* player)
+{
+    if (!player || !player->IsAlive() || player->IsSpectator() || player->GetMapId() != 1116)
+        return 0;
+
+    uint32 const quest = player->GetTeam() == ALLIANCE ? 35664 : 35035;
+    return player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE ? quest : 0;
+}
+
+Creature* GorgrondSeedbearerTorch::FindCorpse(Player const* player, Unit* target)
+{
+    Creature* corpse = target ? target->ToCreature() : nullptr;
+    if (!ActiveQuest(player) || !corpse || corpse->GetEntry() != 82392 || corpse->GetAreaId() != 6899 ||
+        !corpse->IsInWorld() || !corpse->IsVisible() || !corpse->HasAura(159474) ||
+        !corpse->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) ||
+        player->GetMap() != corpse->GetMap() || !player->InSamePhase(corpse))
+        return nullptr;
+
+    return corpse;
 }
 
 namespace
@@ -349,6 +371,10 @@ m_skipCheck(triggerData.skipCheck), m_spellMissMask(0), m_auraScaleMask(0), m_cu
             case Volcanoth::Fire:
                 if (m_CastItem->GetEntry() == Volcanoth::Bootzooka)
                     quest = Volcanoth::Quest;
+                break;
+            case GorgrondSeedbearerTorch::ThrowTorch:
+                if (m_CastItem->GetEntry() == GorgrondSeedbearerTorch::Torch && m_CastItem->GetOwnerGUID() == player->GetGUID())
+                    quest = GorgrondSeedbearerTorch::ActiveQuest(player);
                 break;
             case NoTanks::ThrowGrenade:
                 if (m_CastItem->GetEntry() == NoTanks::Grenade)
@@ -3697,6 +3723,11 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
     if (!unit || !effectMask)
         return SPELL_MISS_EVADE;
 
+    bool const seedbearerTorch = m_spellInfo->Id == GorgrondSeedbearerTorch::ThrowTorch;
+    if (seedbearerTorch && (!m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+        unit != m_targets.GetUnitTarget() || !GorgrondSeedbearerTorch::FindCorpse(m_caster->ToPlayer(), unit)))
+        return SPELL_MISS_EVADE;
+
     // These missiles must still belong to the quest attempt that launched them.
     if ((m_spellInfo->Id == 65580 || m_spellInfo->Id == 67917 || m_spellInfo->Id == 69228) &&
         (!m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire)))
@@ -3826,8 +3857,9 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
 
     if (m_caster != unit)
     {
-        // Recheck  UNIT_FLAG_NON_ATTACKABLE for delayed spells
-        if (m_spellInfo->GetMisc(m_diffMode)->MiscData.Speed > 0.0f && unit->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE) && unit->GetCharmerOrOwnerGUID() != m_caster->GetGUID())
+        // The Torch intentionally lands on the non-attackable quest corpse validated above.
+        if (!seedbearerTorch && m_spellInfo->GetMisc(m_diffMode)->MiscData.Speed > 0.0f &&
+            unit->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE) && unit->GetCharmerOrOwnerGUID() != m_caster->GetGUID())
             return SPELL_MISS_EVADE;
 
         if (m_caster->_IsValidAttackTarget(unit, m_spellInfo) && !unit->IsPlayer())
