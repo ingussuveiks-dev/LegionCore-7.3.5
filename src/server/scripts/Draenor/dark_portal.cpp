@@ -23,7 +23,9 @@
 #include "GameObjectAI.h"
 #include "GossipDef.h"
 #include "BlazeOfGlory.h"
+#include "BlackrockForgeworker.h"
 #include "BlackrockQuarryWarning.h"
+#include "CombatAI.h"
 #include "ConditionMgr.h"
 #include "QuestData.h"
 #include "UmbralHallsYrel.h"
@@ -102,6 +104,68 @@ namespace
             sCreatureTextMgr->SendChat(speaker, 3, player.GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
     }
 }
+
+class npc_tanaan_quarry_forgeworker : public CreatureScript
+{
+    static constexpr uint32 CarrierSpawn = 259005;
+    static constexpr uint32 PickupPoint = 0;
+    static constexpr uint32 RackPoint = 6;
+
+    struct CarrierAI : AggressorAI
+    {
+        using AggressorAI::AggressorAI;
+
+        void InitializeAI() override
+        {
+            AggressorAI::InitializeAI();
+            TakeWeapons();
+        }
+
+        void JustRespawned() override
+        {
+            AggressorAI::JustRespawned();
+            TakeWeapons();
+        }
+
+        void EnterEvadeMode() override
+        {
+            bool const carrying = me->HasAura(BlackrockForgeworker::CarryingWeapons);
+            AggressorAI::EnterEvadeMode();
+            if (carrying && !me->isInCombat())
+                TakeWeapons();
+        }
+
+        void MovementInform(uint32 type, uint32 point) override
+        {
+            if (type != WAYPOINT_MOTION_TYPE || me->GetWaypointPath() != CarrierSpawn)
+                return;
+
+            if (point == PickupPoint)
+                TakeWeapons();
+            else if (point == RackPoint) // Recorded arrival beside weapon rack spawn 105934.
+                me->RemoveAurasDueToSpell(BlackrockForgeworker::CarryingWeapons);
+        }
+
+    private:
+        void TakeWeapons()
+        {
+            if (me->IsAlive() && !me->HasAura(BlackrockForgeworker::CarryingWeapons) &&
+                me->CastSpell(me, BlackrockForgeworker::CarryingWeapons, true) != SPELL_CAST_OK)
+                TC_LOG_WARN("scripts", "Blackrock Forgeworker %u could not apply the carried weapon bundle", me->GetGUIDLow());
+        }
+    };
+
+public:
+    npc_tanaan_quarry_forgeworker() : CreatureScript("npc_tanaan_quarry_forgeworker") { }
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        if (creature->GetMapId() == BlackrockForgeworker::MapId && creature->GetDBTableGUIDLow() == CarrierSpawn &&
+            creature->GetWaypointPath() == CarrierSpawn)
+            return new CarrierAI(creature);
+        return nullptr;
+    }
+};
 
 class player_blackrock_quarry_warning : public PlayerScript
 {
@@ -2350,6 +2414,7 @@ void AddSC_wod_bleeding_hollow_cages()
 
 void AddSC_wod_dark_portal()
 {
+    new npc_tanaan_quarry_forgeworker();
     new player_blackrock_quarry_warning();
     new mob_wod_thrall();
     new npc_tanaan_quarry_maraad();

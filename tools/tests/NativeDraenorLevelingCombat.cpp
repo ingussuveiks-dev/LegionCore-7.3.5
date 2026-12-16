@@ -524,7 +524,8 @@ std::string SqlIds(std::set<uint64> const& ids)
 
 void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemStart, bool naturalItemLoot,
     std::initializer_list<uint64> additionalCreatureSpawns = {}, std::set<uint64> const& additionalSpellTargets = {},
-    void (*prepareConditions)() = nullptr, std::set<uint64> const& additionalObjectSpawns = {})
+    void (*prepareConditions)() = nullptr, std::set<uint64> const& additionalObjectSpawns = {},
+    void (*prepareContent)() = nullptr)
 {
     std::set<uint64> quests, questgivers, objectives, clickActors, smartActors, objectSpawns, gossipMenus;
     for (Route const& route : routes)
@@ -768,6 +769,8 @@ void LoadCombatFixture(std::vector<Route> const& routes, bool phased, bool itemS
             WorldDatabase.DirectPExecute("UPDATE creature_loot_template l JOIN legion_world.creature_template t ON l.Entry=t.lootid "
                 "JOIN creature c ON c.id=t.Entry SET l.Chance=100 WHERE c.guid=%llu AND l.Item=%u "
                 "AND l.Reference=0 AND l.QuestRequired=0 AND l.Chance>0", uint64(route.Giver), route.Credits.front());
+    if (prepareContent)
+        prepareContent();
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     sQuestDataStore->LoadQuests();

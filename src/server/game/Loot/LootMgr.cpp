@@ -19,6 +19,7 @@
 #include "BattlegroundMgr.h"
 #include "LootMgr.h"
 #include "AlabasCoins.h"
+#include "BlackrockForgeworker.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "World.h"
@@ -879,6 +880,14 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
         else
             tab->Process(*this, store.IsRatesAllowed());          // Processing is done there, callback via Loot::AddItem()
     }
+
+    // Corpse loot is generated before death removes the worker's visible bundle.
+    if (&store == &LootTemplates_Creature && lootId == BlackrockForgeworker::Entry && creature &&
+        creature->GetEntry() == BlackrockForgeworker::Entry && creature->GetMapId() == BlackrockForgeworker::MapId &&
+        creature->HasAura(BlackrockForgeworker::CarryingWeapons))
+        for (auto& item : quest_items)
+            if (item.item.ItemID == BlackrockForgeworker::BlackrockWeapon)
+                item.count = BlackrockForgeworker::WeaponsPerBundle;
 
     if (&store == &LootTemplates_Pickpocketing)
         AlabasCoins::FilterPocketLoot(*this, *lootOwner);

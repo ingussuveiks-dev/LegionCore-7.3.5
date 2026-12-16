@@ -1,5 +1,6 @@
 #define DRAENOR_LEVELING_COMBAT_SUPPORT_ONLY
 #include "NativeDraenorLevelingCombat.cpp"
+#include "BlackrockForgeworker.h"
 #include "BlackrockQuarryWarning.h"
 #include "WaypointManager.h"
 
@@ -43,6 +44,8 @@ constexpr uint32 LooseWeapon = 231818, MediumWeaponRack = 231816, LargeWeaponRac
 constexpr uint32 LooseWeaponSpawn = 105920, MediumWeaponRackSpawn = 105935, LargeWeaponRackSpawn = 105932;
 constexpr uint32 Slaghauler = 81357, Forgeworker = 81367;
 constexpr uint32 SlaghaulerSpawn = 259004, ForgeworkerSpawn = 259007;
+constexpr uint32 ForgeworkerCarrier = 259005;
+constexpr uint32 CarrierRack = 105934, CarrierRackEntry = 231815;
 constexpr uint32 KneelingLock = 43, TinkeringLock = 93;
 constexpr uint32 OpenKneeling = 6478, OpenTinkering = 6477;
 std::vector<uint32> const QuarryBlessingOrder{169097, 169096, 169095, 169098};
@@ -74,9 +77,107 @@ uint32 LootQuarryWorker(DungeonPlayer& player, Map& map, uint32 spawn, uint32 en
     uint32 const weapons = LootCreatureItem(player, worker, PrepareWeapons);
     Require(!LootCreatureItem(player, worker, PrepareWeapons), "Reopening the same corpse duplicated quarry weapons");
     worker.RemoveCorpse(false);
+    map.MoveAllCreaturesInMoveList();
     worker.Respawn(false);
     Require(worker.IsAlive(), "The test worker did not respawn for the next quarry check");
+    if (spawn == ForgeworkerCarrier)
+        for (unsigned tick = 0; tick < 120 && !worker.HasAura(BlackrockForgeworker::CarryingWeapons); ++tick)
+        {
+            worker.Update(50); // Publish the ordinary throttled respawn callback.
+            map.MoveAllCreaturesInMoveList();
+        }
     return weapons;
+}
+
+void PrepareForgeworkerBundleData()
+{
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE guid = 259005");
+    if (char const* migration = std::getenv("LEGION_TANAAN_FORGEWORKER_BUNDLE_SQL"))
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template AS SELECT * FROM legion_world.creature_template");
+        for (auto const* table : {"creature_template", "creature_loot_template"})
+        {
+            auto shadow = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+            Require(shadow && shadow->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                "The Forgeworker bundle migration requires private template and loot tables");
+        }
+        std::ifstream file(migration);
+        Require(bool(file), "The Forgeworker bundle migration could not be opened");
+        std::stringstream sql;
+        for (std::string line; std::getline(file, line);)
+            if (!line.starts_with("--"))
+                sql << line << '\n';
+        auto const commands = sql.str();
+        for (unsigned pass = 0; pass < 2; ++pass)
+        {
+            std::istringstream input(commands);
+            for (std::string statement; std::getline(input, statement, ';');)
+                if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
+        sObjectMgr->LoadScriptNames();
+        sObjectMgr->LoadCreatureTemplates();
+    }
+    auto config = WorldDatabase.Query("SELECT c.ScriptName, l.MinCount, l.MaxCount FROM creature_template c "
+        "JOIN creature_loot_template l ON l.Entry = c.lootid WHERE c.entry = 81367 AND l.Item = 112337 AND l.QuestRequired = 1");
+    Require(config && config->GetRowCount() == 1 && config->Fetch()[0].GetString() == "npc_tanaan_quarry_forgeworker" &&
+        config->Fetch()[1].GetUInt32() == 1 && config->Fetch()[2].GetUInt32() == 1,
+        "The Forgeworker bundle script and ordinary one-weapon drop are not configured");
+}
+
+Creature& WaitForForgeworkerBundle(Map& map, bool carrying)
+{
+    auto& worker = FindEnemy(map, ForgeworkerCarrier);
+    Require(worker.GetWaypointPath() == ForgeworkerCarrier && worker.GetEntry() == Forgeworker,
+        "The weapon carrier did not use the original quarry patrol");
+    for (uint32 tick = 0; tick < 600 && worker.HasAura(BlackrockForgeworker::CarryingWeapons) != carrying; ++tick)
+    {
+        worker.Update(50);
+        map.MoveAllCreaturesInMoveList();
+    }
+    Require(worker.HasAura(BlackrockForgeworker::CarryingWeapons) == carrying,
+        carrying ? "The Forgeworker did not pick up a bundle" : "The Forgeworker did not unload at the rack");
+    return worker;
+}
+
+void CheckForgeworkerBundleLoot(DungeonPlayer& player, Map& map, bool alliance)
+{
+    auto& rack = FindOriginalGameObject(map, CarrierRack, CarrierRackEntry);
+    auto& carrier = FindEnemy(map, ForgeworkerCarrier);
+    Require(carrier.HasAura(BlackrockForgeworker::CarryingWeapons), "The carrier was missing its bundle before the rack approach");
+    auto& returned = WaitForForgeworkerBundle(map, false);
+    if (returned.GetExactDist(&rack) >= 3.0f)
+        throw std::runtime_error("The original bundle disappeared at waypoint " + std::to_string(returned.GetCurrentWaypointID()) +
+            " (" + returned.GetPosition().ToString() + "); rack is at " + rack.GetPosition().ToString());
+    WaitForForgeworkerBundle(map, true);
+
+    bool const counterfactual = std::getenv("LEGION_TANAAN_FORGEWORKER_STOCK_LOOT") != nullptr;
+    for (bool carrying : {true, false})
+    {
+        uint32 quantity = 0;
+        uint32 const before = player.GetItemCount(PrepareWeapons);
+        for (unsigned attempt = 0; attempt < 8 && !quantity; ++attempt)
+        {
+            auto& worker = WaitForForgeworkerBundle(map, carrying);
+            worker.AI()->EnterEvadeMode();
+            Require(worker.HasAura(BlackrockForgeworker::CarryingWeapons) == carrying,
+                "Evade reset the bundle independently of the patrol");
+            for (uint32 tick = 0; tick < 300 && worker.HasUnitState(UNIT_STATE_EVADE); ++tick)
+            {
+                worker.Update(50);
+                map.MoveAllCreaturesInMoveList();
+            }
+            Require(!worker.HasUnitState(UNIT_STATE_EVADE), "The Forgeworker did not return from evade");
+            WaitForForgeworkerBundle(map, carrying);
+            quantity = LootQuarryWorker(player, map, ForgeworkerCarrier, Forgeworker, carrying == alliance);
+            Require(worker.HasAura(BlackrockForgeworker::CarryingWeapons), "The respawned Forgeworker did not pick up its bundle");
+        }
+        uint32 const expected = carrying && !counterfactual ? BlackrockForgeworker::WeaponsPerBundle : 1;
+        Require(quantity == expected && player.GetItemCount(PrepareWeapons) == before + expected,
+            "The corpse's native quest loot did not reflect the visible bundle when killed");
+    }
+    std::cout << (counterfactual ? "EXPECTED COUNTERFACTUAL: visible Forgeworker bundle with stock loot gave one weapon\n" :
+        "PASS native Forgeworker patrol pickup, unloading, evade and respawn; player and pet kills yielded five or one quest weapons\n");
 }
 
 void CheckForgeworkerPaths(char const* migration, bool baseline)
@@ -376,6 +477,15 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     uint32 const otherArmingScene = alliance ? HordeArmingScene : AllianceArmingScene;
     Map map(TanaanIntro, route.Quest + route.Race, 0, DIFFICULTY_NONE);
     DungeonPlayer player(map, route.Race, 2620000 + route.Quest * 4 + route.Race);
+    struct RemoveTestWeapons
+    {
+        DungeonPlayer& Player;
+        ~RemoveTestWeapons()
+        {
+            if (uint32 count = Player.GetItemCount(PrepareWeapons))
+                Player.DestroyItemCount(PrepareWeapons, count, true);
+        }
+    } cleanup{player};
     Prepare(player);
     player.SetLevel(route.Level);
     for (uint32 prerequisite : route.PhaseHistory)
@@ -416,6 +526,14 @@ void CheckPrepareBattle(Route const& route, bool baseline)
     Require(!LootQuarryWorker(player, map, SlaghaulerSpawn, Slaghauler, true) &&
         !LootQuarryWorker(player, map, ForgeworkerSpawn, Forgeworker, false),
         "A quarry worker gave quest weapons before Prepare for Battle was accepted");
+    bool const checkBundles = std::getenv("LEGION_TANAAN_FORGEWORKER_BUNDLE") != nullptr;
+    if (checkBundles)
+    {
+        Require(FindEnemy(map, ForgeworkerCarrier).HasAura(BlackrockForgeworker::CarryingWeapons),
+            "The original Forgeworker did not spawn with its visible weapon bundle");
+        Require(!LootQuarryWorker(player, map, ForgeworkerCarrier, Forgeworker, true),
+            "A carried bundle gave weapons before quest acceptance");
+    }
     Creature& thrall = FindEnemy(map, QuarryThrallSpawn);
     Require(player.InSamePhase(&thrall), "Quarry Thrall was not visible after the faction's arrival scene");
     std::vector<QuarryBlessingObserver*> observers;
@@ -474,11 +592,13 @@ void CheckPrepareBattle(Route const& route, bool baseline)
         slaghaulerWeapons = LootQuarryWorker(player, map, SlaghaulerSpawn, Slaghauler, !alliance);
     for (unsigned attempt = 0; attempt < 8 && !forgeworkerWeapons; ++attempt)
         forgeworkerWeapons = LootQuarryWorker(player, map, ForgeworkerSpawn, Forgeworker, alliance);
-    Require(slaghaulerWeapons == 1 && forgeworkerWeapons >= 1 && forgeworkerWeapons <= 5 &&
+    Require(slaghaulerWeapons == 1 && forgeworkerWeapons >= 1 && forgeworkerWeapons <= (checkBundles ? 1u : 5u) &&
         player.GetItemCount(PrepareWeapons) == 11 + slaghaulerWeapons + forgeworkerWeapons,
         "The original quarry workers did not supply their configured weapon quantities");
     std::cout << "PASS quest " << route.Quest << " looted " << slaghaulerWeapons << " from the Slaghauler and "
         << forgeworkerWeapons << " from the Forgeworker with active quest, player and pet kills, and no repeated corpse loot\n";
+    if (checkBundles)
+        CheckForgeworkerBundleLoot(player, map, alliance);
     CollectQuestItems(player, map, objective);
     UpdateQuestPhase(player, map, giver);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && !player.HasAura(armingAura) && !player.HasAura(otherArmingAura),
@@ -709,10 +829,20 @@ int main(int argc, char** argv)
             auto fixtureRoutes = PrepareBattleRoutes;
             fixtureRoutes.push_back({KelidanAlliance, RACE_HUMAN, 90, KelidanAllianceGiver, KelidanReceiver, {}, {Kelidan}, 0, 0, {}, 0, false, 0, TanaanIntro});
             fixtureRoutes.push_back({KelidanHorde, RACE_ORC, 90, KelidanHordeGiver, KelidanReceiver, {}, {Kelidan}, 0, 0, {}, 0, false, 0, TanaanIntro});
+            bool const checkBundles = std::getenv("LEGION_TANAAN_FORGEWORKER_BUNDLE") != nullptr;
+            std::set<uint64> objectSpawns{LooseWeaponSpawn, MediumWeaponRackSpawn, LargeWeaponRackSpawn};
+            if (checkBundles)
+                objectSpawns.insert(CarrierRack);
             LoadCombatFixture(fixtureRoutes, true, false, false,
                 {DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn, KelidanSpawn},
                 {169095, 169096, 169097, 169098}, ApplyQuarryBlessingConditionCandidate,
-                {LooseWeaponSpawn, MediumWeaponRackSpawn, LargeWeaponRackSpawn});
+                objectSpawns, checkBundles ? PrepareForgeworkerBundleData : nullptr);
+            if (checkBundles)
+            {
+                Require(sObjectMgr->GetCreatureData(ForgeworkerCarrier), "The Forgeworker bundle fixture has no carrier spawn");
+                sObjectMgr->LoadCreatureAddons();
+                sWaypointMgr->Load();
+            }
             LoadAllianceRally();
             LoadPrepareBattleScenes();
             sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
