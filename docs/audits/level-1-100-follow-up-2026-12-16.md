@@ -24,6 +24,10 @@ Abu zondes pabeigtas bez jaunas diagnostikas. Darba izpildfails ietver arī liet
 
 Darba karstajos labojumos uzlikta sešu protestētāju, darbu vadītāja un runājošā strādnieka aina. Abas frakcijas ar īsto atlīdzības paketi izsauca visus astoņus aktierus bez jaunas diagnostikas. Sestā protestētāja vieta atjaunota pēc 26972 datiem, bet sākotnējā 161990 definīcija un ainas attēlojums klientā vēl nav apstiprināti. [Trixi pārbaude](stonecrag-lessons-2026-12-09.md#atlīdzības-ainas-labojums)
 
+## Servera žurnāla pārbaude
+
+Darba datos labota Corrupted Rooksguard 120156 saite ar trūkstošo SmartAI notikumu 3. Abām frakcijām ar īstu klikšķa paketi pārbaudītas trīs atbrīvošanas, pa vienai ieskaitei no katra sarga un aizsardzība pret atkārtotu klikšķi. Darba jauktais žurnāls saglabāts. Pilna 46107 izspēle un kaujas variants vēl nav pārbaudīti. [Rooksguard audits](rooksguard-release-2026-12-16.md)
+
 ## Atvērtie ieraksti
 - **Shattrath Harbor 234433 un *The Broken Academy* 240566.** Pārbaudītie kaujas un glābšanas ceļi sasniedz atlīdzību. Abu izvēles objektu identitātei, izvietojumam un darbībai vēl vajag pierādījumu. [Avotu pārbaude](level-90-100-quests-2026-12-04.md#abu-izvēles-objektu-atkārtotā-avotu-pārbaude)
 - **Echoes of Deathwing 243948, 243950 un 104733.** Pārbaudīts kaujas ceļš līdz atlīdzībai. Vēl nav sasaistīti divu izvēles objektu un agrīnā pretinieka izvietojumi ar atbilstošo Legion kartes vietu. [Alas avotu audits](echoes-of-deathwing-2026-12-07.md)

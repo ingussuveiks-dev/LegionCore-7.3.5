@@ -119,7 +119,7 @@ param([switch]$Baseline,[string]$OutputDirectory='',[string]$BaselineDirectory='
       [switch]$LegionWorkOrderObjectives,
       [switch]$FelwortMastery,[ValidateSet('Fixed','OriginalData','OldLink')][string]$FelwortMode='Fixed',
       [switch]$LegionHerbClusters,
-      [switch]$BilgefinFjarnskaggl,
+      [switch]$BilgefinFjarnskaggl,[switch]$CorruptedRooksguard,[switch]$CorruptedRooksguardOriginal,[switch]$CorruptedRooksguardHorde,
       [switch]$HighmountainSpearfishing,
       [switch]$QueenQueenfish,
       [switch]$WispStory,
@@ -376,6 +376,8 @@ if($LegionFishingWorldQuests){++$scopedProbes}
 if($FelwortMastery){++$scopedProbes}
 if($LegionHerbClusters){++$scopedProbes}
 if($BilgefinFjarnskaggl){++$scopedProbes}
+if($CorruptedRooksguard -or $CorruptedRooksguardOriginal){++$scopedProbes}
+if($CorruptedRooksguard -and $CorruptedRooksguardOriginal){throw 'Select either repaired or original Rooksguard data'}
 if($HighmountainSpearfishing){++$scopedProbes}
 if($QueenQueenfish){++$scopedProbes}
 if($WispStory){++$scopedProbes}
@@ -1790,11 +1792,14 @@ if($FelwortMastery -or $LegionHerbClusters -or $BilgefinFjarnskaggl -or $Highmou
  [IO.File]::WriteAllText("$out/LegionFishingWorldQuests.inc",$query+' " WHERE ID IN(40960,41166,41243,41265,41269,41270,41274,41275,41296,41299,41529,41596,41597,41598,41599,41602,41603,41609,41610,41611,41612,41614,41615) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/LegionMiningWorldQuests.inc",$query+' " WHERE ID IN(41204,41694) ORDER BY ID"')
 }
-if($LegionMiningWorldQuests -or $LeystoneBasilisks -or $RegionalLeystoneBasilisks -or $StormheimBasiliskBoundary -or $LeywormsWorldQuest -or $LeystoneRumblers){
+if($LegionMiningWorldQuests -or $LeystoneBasilisks -or $RegionalLeystoneBasilisks -or $StormheimBasiliskBoundary -or $LeywormsWorldQuest -or $LeystoneRumblers -or $CorruptedRooksguard -or $CorruptedRooksguardOriginal){
  $probeSource = "$PSScriptRoot/LegionMiningWorldQuestsNative.cpp"
  [IO.File]::WriteAllText("$out/NativeMarleyFlight.inc",$query+' " WHERE ID IN(25106,25108,25120,25151,25175) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/NativeBaeldunRescue.inc",$query+' " WHERE ID IN(25120,25153,25163,25174,25182) ORDER BY ID"')
  [IO.File]::WriteAllText("$out/LegionMiningWorldQuests.inc",$query+' " WHERE ID IN(41200,41201,41202,41203,41204,41205,41432,41433,41434,41435,41437,41438,41439,41440,41441,41442,41443,41444,41445,41454,41455,41457,41458,41459,41460,41495,41496,41497,41694,45727) ORDER BY ID"')
+}
+if($CorruptedRooksguard -or $CorruptedRooksguardOriginal){
+ $probeSource = "$PSScriptRoot/NativeCorruptedRooksguard.cpp"
 }
 if($LeystoneBasilisks -or $LeywormsWorldQuest -or $LeystoneRumblers){
  $probeSource = "$PSScriptRoot/LegionMiningCreaturesNative.cpp"
@@ -3123,6 +3128,12 @@ if($BilgefinFjarnskaggl){
  $inland=(Resolve-Path "$repo/sql/updates/world/2026_12_06_10_fjarnskaggl_cluster_rotation.sql").Path.Replace('\','/')
  $config+="`r`nBilgefinFjarnskaggl.Migration = `"$migration`"`r`nBilgefinFjarnskaggl.InlandMigration = `"$inland`""
 }
+if($CorruptedRooksguard -or $CorruptedRooksguardOriginal){
+ $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_16_23_rooksguard_release.sql").Path.Replace('\','/')
+ $config+="`r`nCorruptedRooksguard.Migration = `"$migration`""
+ if($CorruptedRooksguardOriginal){$config+="`r`nCorruptedRooksguard.Original = 1"}
+ if($CorruptedRooksguardHorde){$config+="`r`nCorruptedRooksguard.Horde = 1"}
+}
 if($HighmountainSpearfishing){
  $migration=(Resolve-Path "$repo/sql/updates/world/2026_12_08_16_highmountain_spearfishing.sql").Path.Replace('\','/')
  $config+="`r`nHighmountainSpearfishing.Migration = `"$migration`""
@@ -3384,6 +3395,8 @@ $expectedPortalDiagnostic = $DreadlordsPrizePortalBaseline -and
 $spiderlingDiagnostic = 'ERROR [sql.sql] SmartScript::ProcessAction: Entry 42689 SourceType 0, Event 0, Link Event 1 not found or invalid, skipped.'
 $expectedSpiderlingDiagnostic = $SkitteringSpiderlingBaseline -and
     ($dbErrors -creplace '^\d{4}-\d\d-\d\d_\d\d:\d\d:\d\d ', '') -ceq $spiderlingDiagnostic
+$rooksguardDiagnostic = 'ERROR [sql.sql] SmartScript::ProcessAction: Entry 120156 SourceType 0, Event 0, Link Event 3 not found or invalid, skipped.'
+$expectedRooksguardDiagnostic = $CorruptedRooksguardOriginal -and [IO.File]::ReadAllText("$run/stderr.log").Trim() -ceq $rooksguardDiagnostic
 $ritualDiagnostic = 'ERROR [sql.sql] SmartScript::ProcessAction: Entry {0} SourceType 0, Event 0, Link Event 1 not found or invalid, skipped.'
 $ritualErrors = ((33127,33313,33978 | ForEach-Object {$ritualDiagnostic -f $_}) -join "`n")
 $expectedRitualErrors = $RitualMaterialsBaseline -and
@@ -3393,7 +3406,7 @@ $muddlecapErrors = @(($dbErrors -creplace '(?m)^\d{4}-\d\d-\d\d_\d\d:\d\d:\d\d '
 $expectedMuddlecapErrors = $MuddlecapBaseline -and $muddlecapErrors.Count -ge 1 -and
     @($muddlecapErrors | Where-Object {$_ -cne $muddlecapDiagnostic}).Count -eq 0 -and
     [IO.File]::ReadAllText("$run/stderr.log").Trim().Replace("`r`n", "`n") -ceq ($muddlecapErrors -join "`n")
-if($exit -or ((Get-Item "$run/stderr.log").Length -and !$expectedAmaniDiagnostic -and
+if($exit -or ((Get-Item "$run/stderr.log").Length -and !$expectedAmaniDiagnostic -and !$expectedRooksguardDiagnostic -and
     !$expectedMuddlecapErrors -and
     !($expectedPortalDiagnostic -and [IO.File]::ReadAllText("$run/stderr.log").Trim() -ceq $portalDiagnostic) -and
     !($expectedSpiderlingDiagnostic -and [IO.File]::ReadAllText("$run/stderr.log").Trim() -ceq $spiderlingDiagnostic) -and
@@ -3401,6 +3414,7 @@ if($exit -or ((Get-Item "$run/stderr.log").Length -and !$expectedAmaniDiagnostic
  Get-Content "$run/stderr.log" -Tail 12;throw "Native quest-object loot exit=$exit or stderr"
 }
 if($expectedAmaniDiagnostic){Get-Content "$run/stderr.log"}
+if($CorruptedRooksguardOriginal -and !$expectedRooksguardDiagnostic){throw 'The original Rooksguard did not reproduce exactly one expected LINK error'}
 if($DreadlordsPrizePortalBaseline -and !$expectedPortalDiagnostic){throw 'The pre-migration portal did not reproduce exactly one expected DB error'}
 if($SkitteringSpiderlingBaseline -and !$expectedSpiderlingDiagnostic){throw 'The original spiderling did not reproduce exactly one expected DB error'}
 if($RitualMaterialsBaseline -and !$expectedRitualErrors){throw 'The original fixture did not reproduce the three expected ritual LINK errors'}
