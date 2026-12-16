@@ -40,6 +40,22 @@ constexpr uint32 ChoTeaScene = 106;
 constexpr uint32 ChoTeaCredit = 63114;
 constexpr uint32 ChoTeaTimeout = 2 * MINUTE * IN_MILLISECONDS;
 constexpr float ChoTeaSceneRange = 24.f;
+constexpr uint32 AcidRain = 29827;
+constexpr uint32 ParkedGyrocopter = 55674;
+constexpr uint64 ParkedGyrocopterSpawn = 14672490;
+constexpr uint32 FlyingGyrocopter = 55676;
+constexpr uint32 GyrocopterTakeoff = 104364;
+constexpr uint32 GyrocopterProperties = 3166;
+constexpr int8 GyrocopterPilotSeat = 1;
+constexpr uint32 GyrocopterLifetime = 10 * MINUTE * IN_MILLISECONDS;
+constexpr uint32 Nibstabber = 55701;
+constexpr uint32 Gutripper = 55707;
+// Reconstructed patrol over the archived Nook Nook placements.
+std::array<Position, 7> const AcidRainPatrol{{
+    {2470.f, -490.f, 380.f, 0.f}, {2380.f, -490.f, 380.f, 0.f}, {2315.f, -510.f, 385.f, 0.f},
+    {2290.f, -600.f, 395.f, 0.f}, {2350.f, -650.f, 395.f, 0.f}, {2410.f, -610.f, 385.f, 0.f},
+    {2400.f, -550.f, 380.f, 0.f}
+}};
 constexpr uint32 Growing = 30143;
 constexpr uint32 GrowthScene = 218;
 constexpr uint32 Windblade = 58420;
@@ -2048,6 +2064,265 @@ public:
         return true;
     }
 };
+
+Creature* FindParkedGyrocopter(Player* player)
+{
+    if (!player || player->GetMapId() != MapId || !player->IsAlive() || !player->CanContact() || player->IsSpectator() ||
+        player->HasPendingTeleport() || player->GetVehicle() || player->isInCombat() ||
+        player->GetQuestStatus(AcidRain) != QUEST_STATUS_INCOMPLETE)
+        return nullptr;
+
+    auto source = player->FindNearestCreature(ParkedGyrocopter, INTERACTION_DISTANCE);
+    return source && source->GetDBTableGUIDLow() == ParkedGyrocopterSpawn && player->IsWithinLOSInMap(source) ? source : nullptr;
+}
+
+struct npc_jade_forest_acid_rain_gyrocopter : ScriptedAI
+{
+    explicit npc_jade_forest_acid_rain_gyrocopter(Creature* creature) : ScriptedAI(creature) { }
+
+    void OnCharmed(bool) override { }
+
+    void IsSummonedBy(Unit*) override
+    {
+        _landing = me->GetPosition();
+        _departure = _landing;
+        _departure.m_positionZ += 38.f;
+        me->SetReactState(REACT_PASSIVE);
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        auto pilot = passenger->ToPlayer();
+        auto summon = me->ToTempSummon();
+        if (!pilot || !summon || summon->GetSummonerGUID() != pilot->GetGUID() || seat != GyrocopterPilotSeat)
+            return;
+
+        if (apply)
+        {
+            _boarded = true;
+            return;
+        }
+
+        if (!_boarded)
+            return;
+        _boarded = false;
+        pilot->RemoveAurasDueToSpell(GyrocopterTakeoff);
+        if (!_landed && pilot->IsAlive() && !pilot->HasPendingTeleport())
+            pilot->AddDelayedEvent(200, [pilot, landing = _landing]
+            {
+                if (pilot->GetMapId() == MapId && pilot->IsAlive() && !pilot->GetVehicle() && !pilot->HasPendingTeleport())
+                    pilot->NearTeleportTo(landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ(), landing.GetOrientation());
+            });
+        me->DespawnOrUnsummon(300);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_boarded)
+        {
+            if (_boardTimeout <= diff)
+                me->DespawnOrUnsummon();
+            else
+                _boardTimeout -= diff;
+            return;
+        }
+
+        auto passenger = me->GetVehicleKit()->GetPassenger(GyrocopterPilotSeat);
+        auto pilot = passenger ? passenger->ToPlayer() : nullptr;
+        if (!pilot)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (!pilot->IsAlive() || pilot->HasPendingTeleport() || me->IsQuestObjectExpired())
+        {
+            pilot->ExitVehicle();
+            return;
+        }
+        if (_departureDelay > diff)
+        {
+            _departureDelay -= diff;
+            return;
+        }
+        _departureDelay = 0;
+        if (!me->movespline->Finalized())
+            return;
+
+        if (_descending)
+        {
+            _landed = true;
+            pilot->ExitVehicle();
+            return;
+        }
+        if (_returning)
+        {
+            _descending = true;
+            FlyTo(_landing);
+            return;
+        }
+        if (pilot->GetQuestStatus(AcidRain) != QUEST_STATUS_INCOMPLETE || me->ToTempSummon()->GetTimer() < 45000)
+        {
+            _returning = true;
+            FlyTo(_departure);
+            return;
+        }
+        if (!_departed)
+        {
+            _departed = true;
+            FlyTo(_departure);
+            return;
+        }
+
+        FlyTo(AcidRainPatrol[_nextPoint]);
+        _nextPoint = (_nextPoint + 1) % AcidRainPatrol.size();
+    }
+
+private:
+    void FlyTo(Position const& point)
+    {
+        Movement::MoveSplineInit flight(*me);
+        flight.MoveTo(point, false);
+        flight.SetFly();
+        flight.SetSmooth();
+        flight.SetUncompressed();
+        flight.SetVelocity(10.f);
+        flight.Launch();
+    }
+
+    Position _landing;
+    Position _departure;
+    uint32 _boardTimeout = 5000;
+    uint32 _departureDelay = 1000;
+    size_t _nextPoint = 0;
+    bool _boarded = false;
+    bool _departed = false;
+    bool _returning = false;
+    bool _descending = false;
+    bool _landed = false;
+};
+
+class spell_jade_forest_acid_rain_takeoff : public SpellScript
+{
+    PrepareSpellScript(spell_jade_forest_acid_rain_takeoff);
+
+    SpellCastResult CheckBoarding()
+    {
+        return FindParkedGyrocopter(GetCaster()->ToPlayer()) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Board(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        Player* player = GetCaster()->ToPlayer();
+        auto source = FindParkedGyrocopter(player);
+        auto properties = sSummonPropertiesStore.LookupEntry(GyrocopterProperties);
+        if (!source || !properties)
+            return;
+
+        for (auto const& guid : *player->GetSummonList(FlyingGyrocopter))
+            if (auto existing = ObjectAccessor::GetCreature(*player, guid); existing && !existing->IsDespawn())
+                return;
+
+        _vehicle = player->GetMap()->SummonCreature(FlyingGyrocopter, source->GetPosition(), properties,
+            GyrocopterLifetime, player, source->GetGUID(), GyrocopterTakeoff, 0, player->GetGUID());
+        if (!_vehicle)
+            return;
+
+        player->BindQuestObject(AcidRain, _vehicle, true);
+        player->UpdateVisibilityOf(_vehicle);
+        if (!_vehicle->GetVehicleKit() || !player->HaveAtClient(_vehicle) || !_vehicle->HandleSpellClick(player, GyrocopterPilotSeat))
+        {
+            _vehicle->DespawnOrUnsummon();
+            _vehicle = nullptr;
+        }
+    }
+
+    void ClearFailedTakeoff()
+    {
+        if (!_vehicle)
+            GetCaster()->RemoveAurasDueToSpell(GyrocopterTakeoff);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_jade_forest_acid_rain_takeoff::CheckBoarding);
+        OnEffectHit += SpellEffectFn(spell_jade_forest_acid_rain_takeoff::Board, EFFECT_0, SPELL_EFFECT_SUMMON);
+        AfterCast += SpellCastFn(spell_jade_forest_acid_rain_takeoff::ClearFailedTakeoff);
+    }
+
+    TempSummon* _vehicle = nullptr;
+};
+
+Player* AcidRainPilot(Unit* caster)
+{
+    // The native action-bar spells can use the cast-by-charmer attribute.
+    auto player = caster->ToPlayer();
+    auto vehicle = player ? player->GetVehicleCreatureBase() : caster->ToCreature();
+    if (!vehicle || vehicle->GetEntry() != FlyingGyrocopter || vehicle->GetMapId() != MapId || !vehicle->GetVehicleKit() ||
+        !vehicle->HasQuestObjectScope() || vehicle->IsQuestObjectExpired())
+        return nullptr;
+
+    auto passenger = vehicle->GetVehicleKit()->GetPassenger(GyrocopterPilotSeat);
+    auto pilot = passenger ? passenger->ToPlayer() : nullptr;
+    return pilot && (!player || player == pilot) && pilot->IsAlive() && vehicle->CanTargetQuestObject(pilot) &&
+        pilot->GetQuestStatus(AcidRain) == QUEST_STATUS_INCOMPLETE ? pilot : nullptr;
+}
+
+void HitAcidRainTarget(Player& pilot, Unit& vehicle, Creature* target, SpellInfo const* spell)
+{
+    if (!target || (target->GetEntry() != Nibstabber && target->GetEntry() != Gutripper) ||
+        !target->IsAlive() || !vehicle.IsWithinDistInMap(target, 100.f) || !vehicle.IsWithinLOSInMap(target) ||
+        !pilot.IsValidAttackTarget(target))
+        return;
+
+    pilot.DealDamage(target, std::max(target->GetHealth(), target->GetHealth(&pilot)), nullptr,
+        DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NATURE, spell, false);
+}
+
+class spell_jade_forest_acid_rain_throw : public SpellScript
+{
+    PrepareSpellScript(spell_jade_forest_acid_rain_throw);
+
+    void Hit(SpellEffIndex)
+    {
+        if (auto pilot = AcidRainPilot(GetCaster()))
+            HitAcidRainTarget(*pilot, *pilot->GetVehicleBase(), GetHitCreature(), GetSpellInfo());
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_jade_forest_acid_rain_throw::Hit, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+class spell_jade_forest_acid_rain_blossom : public SpellScript
+{
+    PrepareSpellScript(spell_jade_forest_acid_rain_blossom);
+
+    void Hit(SpellEffIndex)
+    {
+        Player* pilot = AcidRainPilot(GetCaster());
+        if (!pilot)
+            return;
+        Unit* vehicle = pilot->GetVehicleBase();
+
+        for (uint32 entry : {Nibstabber, Gutripper})
+        {
+            std::list<Creature*> targets;
+            GetCreatureListWithEntryInGrid(targets, vehicle, entry, 100.f);
+            for (auto target : targets)
+                if (vehicle->GetExactDist2d(target) <= 18.f)
+                    HitAcidRainTarget(*pilot, *vehicle, target, GetSpellInfo());
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_jade_forest_acid_rain_blossom::Hit, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_the_jade_forest()
@@ -2073,4 +2348,8 @@ void AddSC_the_jade_forest()
     RegisterSpellScript(spell_arboretum_feed_hatchling);
     RegisterGameObjectAI(go_jade_forest_cho_teapot);
     new scene_jade_forest_cho_tea();
+    RegisterCreatureAI(npc_jade_forest_acid_rain_gyrocopter);
+    RegisterSpellScript(spell_jade_forest_acid_rain_takeoff);
+    RegisterSpellScript(spell_jade_forest_acid_rain_throw);
+    RegisterSpellScript(spell_jade_forest_acid_rain_blossom);
 }
