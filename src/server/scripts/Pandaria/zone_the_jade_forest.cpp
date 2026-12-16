@@ -3040,6 +3040,256 @@ struct npc_jade_forest_gatrul_confrontation : ScriptedAI
 };
 }
 
+namespace
+{
+constexpr uint32 HostileNatives = 29730;
+constexpr uint32 Riko = 55648, Gorrok = 55671, JadeStatue = 55378, Widow = 55381, WarningSign = 209615;
+constexpr uint32 RikoSpawn = 230927, WarningSignSpawn = 78983;
+Position const ReportStart{1456.87f, -1341.66f, 247.242f, 0.0f};
+Position const StatueSite{1502.18f, -1260.24f, 244.135f, 0.0f};
+Position const WidowSite{1503.43f, -1302.06f, 249.613f, 3.0f};
+constexpr uint32 ReportLifetime = 20 * MINUTE * IN_MILLISECONDS;
+
+bool CanTakePartInReport(Player& player)
+{
+    return player.IsInWorld() && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        player.GetMapId() == MapId && player.GetQuestStatus(HostileNatives) == QUEST_STATUS_INCOMPLETE;
+}
+
+Creature* GetReportVehicle(Player& player)
+{
+    auto vehicle = player.GetVehicleCreatureBase();
+    auto status = player.getQuestStatus(HostileNatives);
+    if (!CanTakePartInReport(player) || player.HasPendingTeleport() || !vehicle || vehicle->GetEntry() != Gorrok ||
+        player.GetUnitBeingMoved() != vehicle || !status || !status->ScriptObjects ||
+        !vehicle->IsAlive() || vehicle->IsQuestObjectExpired() || vehicle->GetVehicleKit()->GetPassenger(0) != &player ||
+        vehicle->GetQuestObjectScope().lock() != status->ScriptObjects || TrainingOwner(*vehicle) != &player)
+        return nullptr;
+    return vehicle;
+}
+
+bool CanInspectReportActor(Player& player, Creature& actor)
+{
+    auto vehicle = GetReportVehicle(player);
+    return vehicle && actor.IsAlive() && TrainingOwner(actor) == &player && !actor.IsQuestObjectExpired() &&
+        actor.GetQuestObjectScope().lock() == vehicle->GetQuestObjectScope().lock() &&
+        actor.IsWithinDistInMap(&player, INTERACTION_DISTANCE) && player.IsWithinLOSInMap(&actor);
+}
+
+struct npc_jade_forest_riko_report_gorrok : ScriptedAI
+{
+    explicit npc_jade_forest_riko_report_gorrok(Creature* npc) : ScriptedAI(npc) { }
+
+    void OnCharmed(bool) override { }
+
+    void PassengerBoarded(Unit* unit, int8 seat, bool apply) override
+    {
+        Player* player = unit->ToPlayer();
+        if (!player || seat != 0 || !me->ToTempSummon() || me->ToTempSummon()->GetSummonerGUID() != player->GetGUID())
+            return;
+
+        if (apply)
+        {
+            _boarded = true;
+            if (auto statue = MakeJadeForestQuestActor(*player, StatueSite, HostileNatives, JadeStatue, 0, 64, ReportLifetime))
+                _statue = statue->GetGUID();
+            if (auto widow = MakeJadeForestQuestActor(*player, WidowSite, HostileNatives, Widow, 104119, 3147, ReportLifetime))
+            {
+                widow->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                _widow = widow->GetGUID();
+            }
+            if (!_statue || !_widow)
+                _ending = 1;
+            return;
+        }
+
+        for (auto const& guid : {_statue, _widow})
+            if (auto actor = ObjectAccessor::GetCreature(*me, guid))
+                actor->DespawnOrUnsummon();
+        me->DespawnOrUnsummon(200);
+        auto const spawn = sObjectMgr->GetCreatureData(RikoSpawn);
+        if (!_boarded || !spawn || spawn->id != Riko || spawn->mapid != MapId)
+            return;
+        Position const departure = player->GetPosition();
+        Position const destination{spawn->posX, spawn->posY, spawn->posZ, spawn->orientation};
+        player->AddDelayedEvent(200, [player, departure, destination]
+        {
+            if (player->IsInWorld() && player->IsAlive() && player->CanContact() && !player->GetVehicle() &&
+                player->GetMapId() == MapId && !player->HasPendingTeleport() && player->GetExactDist(&departure) < 20.0f)
+                player->NearTeleportTo(destination);
+        });
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == 1 && !_ending)
+        {
+            me->SetDisplayId(43669);
+            me->StopMoving();
+            _ending = 2400;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto player = TrainingOwner(*me);
+        if (!player || me->IsQuestObjectExpired() || !player->IsAlive())
+        {
+            if (player && player->GetVehicleBase() == me)
+                player->ExitVehicle();
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (_ending)
+        {
+            if (_ending > diff)
+                _ending -= diff;
+            else if (player->GetVehicleBase() == me)
+            {
+                _ending = 0;
+                player->ExitVehicle();
+            }
+            return;
+        }
+        if (_boarded)
+            return;
+        if (_boardingWindow <= diff)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        _boardingWindow -= diff;
+        if (_retry > diff)
+        {
+            _retry -= diff;
+            return;
+        }
+        if (!CanTakePartInReport(*player) || player->GetVehicle() || player->HasPendingTeleport() ||
+            !me->IsWithinDistInMap(player, INTERACTION_DISTANCE))
+            return;
+        _retry = 1000;
+        player->EnterVehicle(me, 0);
+    }
+
+private:
+    ObjectGuid _statue, _widow;
+    uint32 _boardingWindow = 15000;
+    uint32 _retry = 0;
+    uint32 _ending = 0;
+    bool _boarded = false;
+};
+
+struct npc_jade_forest_riko_report : ScriptedAI
+{
+    explicit npc_jade_forest_riko_report(Creature* npc) : ScriptedAI(npc) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == HostileNatives)
+            Begin(*player);
+    }
+
+    void sGossipHello(Player* player) override
+    {
+        if (me->GetDBTableGUIDLow() != RikoSpawn || !CanTakePartInReport(*player) || player->GetVehicle())
+            return;
+        auto& menu = player->PlayerTalkClass->GetGossipMenu();
+        menu.SetMenuId(Riko);
+        menu.AddMenuItem(0, GossipOptionNpc::None, "Continue Riko's report.", 0, 0, "", 0);
+        player->PlayerTalkClass->SendGossipMenu(0, me->GetGUID());
+    }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 choice) override
+    {
+        auto const& options = player->PlayerTalkClass->GetGossipMenu();
+        if (menu == Riko && choice == 0 && options.GetMenuId() == menu && options.GetItem(choice))
+            Begin(*player);
+    }
+
+private:
+    void Begin(Player& player)
+    {
+        if (me->GetDBTableGUIDLow() != RikoSpawn || !CanTakePartInReport(player) || player.GetVehicle() ||
+            player.HasPendingTeleport() || !me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) || !player.IsWithinLOSInMap(me))
+            return;
+        for (auto const& guid : *player.GetSummonList(Gorrok))
+            if (auto actor = ObjectAccessor::GetCreature(player, guid); actor && actor->HasQuestObjectScope() &&
+                TrainingOwner(*actor) == &player && !actor->IsQuestObjectExpired() && !actor->IsDespawn())
+                return;
+        auto gorrok = MakeJadeForestQuestActor(player, ReportStart, HostileNatives, Gorrok, 104348, 3090, ReportLifetime);
+        if (!gorrok)
+            return;
+        if (!gorrok->GetVehicleKit())
+        {
+            gorrok->DespawnOrUnsummon();
+            return;
+        }
+        gorrok->setActive(true);
+        player.PlayerTalkClass->SendCloseGossip();
+        player.NearTeleportTo(ReportStart);
+    }
+};
+
+struct go_jade_forest_riko_report_sign : GameObjectAI
+{
+    explicit go_jade_forest_riko_report_sign(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipUse(Player* player) override
+    {
+        if (go->GetMapId() != MapId || go->GetDBTableGUIDLow() != WarningSignSpawn)
+            return false;
+        if (auto vehicle = GetReportVehicle(*player); vehicle && go->isSpawned() && player->InSamePhase(go) &&
+            go->IsWithinDistInMap(player, go->GetInteractionDistance()) && player->IsWithinLOSInMap(go) &&
+            !player->GetQuestObjectiveData(HostileNatives, WarningSign))
+            player->KillCreditGO(WarningSign, go->GetGUID());
+        return true;
+    }
+
+    bool GossipHello(Player* player, bool) override { return GossipUse(player); }
+};
+
+struct npc_jade_forest_riko_report_statue : ScriptedAI
+{
+    explicit npc_jade_forest_riko_report_statue(Creature* npc) : ScriptedAI(npc) { }
+
+    void OnSpellClick(Unit* unit) override
+    {
+        auto player = unit->ToPlayer();
+        if (player && CanInspectReportActor(*player, *me) && player->GetQuestObjectiveData(HostileNatives, WarningSign) &&
+            !player->GetQuestObjectiveData(HostileNatives, JadeStatue))
+            player->KilledMonsterCredit(JadeStatue, me->GetGUID());
+    }
+};
+
+struct npc_jade_forest_riko_report_widow : ScriptedAI
+{
+    explicit npc_jade_forest_riko_report_widow(Creature* npc) : ScriptedAI(npc) { }
+
+    void sGossipHello(Player* player) override
+    {
+        if (!CanInspectReportActor(*player, *me) || !player->GetQuestObjectiveData(HostileNatives, JadeStatue))
+            return;
+        auto& menu = player->PlayerTalkClass->GetGossipMenu();
+        menu.SetMenuId(Widow);
+        menu.AddMenuItem(0, GossipOptionNpc::None, "Ask about the jade statues.", 0, 0, "", 0);
+        player->PlayerTalkClass->SendGossipMenu(0, me->GetGUID());
+    }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 choice) override
+    {
+        auto const& options = player->PlayerTalkClass->GetGossipMenu();
+        if (menu != Widow || choice != 0 || options.GetMenuId() != menu || !options.GetItem(choice) ||
+            !CanInspectReportActor(*player, *me) || !player->GetQuestObjectiveData(HostileNatives, JadeStatue) ||
+            player->GetQuestObjectiveData(HostileNatives, Widow))
+            return;
+        auto vehicle = player->GetVehicleCreatureBase();
+        player->PlayerTalkClass->SendCloseGossip();
+        player->KilledMonsterCredit(Widow, me->GetGUID());
+        vehicle->AI()->DoAction(1);
+    }
+};
+}
+
 void AddSC_the_jade_forest()
 {
     RegisterCreatureAI(npc_jade_forest_cho_escort_giver);
@@ -3050,6 +3300,11 @@ void AddSC_the_jade_forest()
     RegisterSpellScript(spell_jade_forest_tan_chao_energize);
     new player_jade_forest_tan_chao();
     RegisterCreatureAI(npc_jade_forest_pawdon_rogers);
+    RegisterCreatureAI(npc_jade_forest_riko_report);
+    RegisterCreatureAI(npc_jade_forest_riko_report_gorrok);
+    RegisterCreatureAI(npc_jade_forest_riko_report_statue);
+    RegisterCreatureAI(npc_jade_forest_riko_report_widow);
+    RegisterGameObjectAI(go_jade_forest_riko_report_sign);
     RegisterCreatureAI(npc_jade_forest_gatrul_confrontation);
     RegisterSpellScript(spell_jade_forest_sully_flaregun);
     new npc_arboretum_skythorn();

@@ -79,6 +79,21 @@ bool UseNarsholaWardFromVehicle(Player& player, ObjectGuid guid)
     return true;
 }
 
+bool UseJadeForestReportSign(Player& player, ObjectGuid guid)
+{
+    if (guid.GetEntry() != 209615 || player.GetMapId() != 870)
+        return false;
+    auto gorrok = player.GetVehicleCreatureBase();
+    if (!gorrok || gorrok->GetEntry() != 55671 || gorrok != player.GetUnitBeingMoved() ||
+        !gorrok->HasQuestObjectScope() || !player.IsAlive() || !player.CanContact() || player.IsSpectator())
+        return false;
+    if (auto sign = player.GetMap()->GetGameObject(guid); sign && sign->GetDBTableGUIDLow() == 78983 &&
+        player.InSamePhase(sign) && sign->IsWithinDistInMap(&player, sign->GetInteractionDistance()) &&
+        player.IsWithinLOSInMap(sign))
+        sign->Use(&player);
+    return true;
+}
+
 bool UseEyeOfAnzuFromVehicle(Player& player, ObjectGuid guid)
 {
     if (guid.GetEntry() != 233382 || player.GetMapId() != 1116)
@@ -219,7 +234,7 @@ void WorldSession::HandleUseItemOpcode(WorldPackets::Spells::ItemUse& cast)
 void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& packet)
 {
     if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid) ||
-        UseNarsholaWardFromVehicle(*_player, packet.Guid) || UseEyeOfAnzuFromVehicle(*_player, packet.Guid))
+        UseNarsholaWardFromVehicle(*_player, packet.Guid) || UseEyeOfAnzuFromVehicle(*_player, packet.Guid) || UseJadeForestReportSign(*_player, packet.Guid))
         return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameObjectUse packet: mover_self=%u contact=%u spectator=%u instance=%u",
@@ -246,7 +261,7 @@ void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& 
 void WorldSession::HandleGameobjectReportUse(WorldPackets::GameObject::GameObjReportUse& packet)
 {
     if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid) ||
-        UseNarsholaWardFromVehicle(*_player, packet.Guid) || UseEyeOfAnzuFromVehicle(*_player, packet.Guid))
+        UseNarsholaWardFromVehicle(*_player, packet.Guid) || UseEyeOfAnzuFromVehicle(*_player, packet.Guid) || UseJadeForestReportSign(*_player, packet.Guid))
         return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameobjectReportUse packet: mover_self=%u contact=%u spectator=%u instance=%u",

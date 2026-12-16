@@ -1,0 +1,7 @@
+# Scouting Report: Hostile Natives 29730
+
+Riko piedāvāja kvestu, bet trūka Gorrok vadības un abu privāto aktieru. Brīdinājuma zīmei jau bija izvietojums 78983. Legion 26972 dati sasaista Gorrok 55671 ar izsaukumu 104348 un atraitni 55381 ar 104119. Legion 1793 transportlīdzeklim ir tikai sēdeklis 0. Vietējā vecākā scenārija pozīcijas palīdzēja ievietot darbības aktierus. [Secība un atkārtota sākšana pie Riko](https://warcraft.wiki.gg/wiki/Scouting_Report%3A_Hostile_Natives)
+
+Pieņemšana vai Riko izvēlnes atkārtojums sāk privātu braucienu. Pēc atzītas pārvietošanas vadības sēdvietu ieņem tikai šī mēģinājuma īpašnieks. Īstā zīmes pakete, statujas klikšķis un atraitnes sarunas izvēle ieskaitās secīgi. Abas mijiedarbības paketes apkalpo konkrēto zīmi arī tad, kad spēlētājs vada Gorrok. Ainas beigās Gorrok pārvēršas par nefrīta statuju, un spēlētājs atgriežas pie Riko. Dzimtā pārbaude sasniedza atlīdzību, atkārtoja ceļu pēc agras izkāpšanas un pārbaudīja nepareizu secību un atkārtotus klikšķus. Klientā paliek pārbaudāma kameras, balsu, atmešanas un atkārtotas pieslēgšanās norise.
+
+Gala izolētajā pārbaudē nebija jaunu servera kļūdu, brīdinājumu vai avāriju. Pārbaudes dati ir lokālajā `.codex/level-audit-status-2026-12-16/riko-native-retry-native-fixed/`. Darba būvējums un `2026_12_16_20_jade_forest_riko_report.sql` kopēti pēc lietotāja apstiprinātās apturēšanas. Darba SHA-256 ir `F12CCE33F62667A14F206BC535EAC98FDB0BB339151674D79B1691127C141529`. Lietotāja palaišanas migrācijas ielāde vēl jāapstiprina žurnālā.
