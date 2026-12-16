@@ -36,7 +36,12 @@ struct Creature:Unit{bool hasGroup=true;Creature*ToCreature()override{return thi
 Creature*Map::SummonCreature(uint32,Position){return peer;}Creature*Unit::GetCreature(Unit&,ObjectGuid){return peer;}
 struct Instance{void SendEncounterUnit(uint32,Unit*,uint32=0,uint32=0){}void SetData(uint32,uint32){}ObjectGuid GetGuidData(uint32){return {};}void SetGuidData(uint32,ObjectGuid g){rec.target=g;}void SetBossState(uint32,uint32){}void SaveToDB(){}void DoRemoveAurasDueToSpellOnPlayers(uint32){++rec.cleanup;}template<class...T>void DoUpdateAchievementCriteria(T...){++rec.credits;}};
 using InstanceScript=Instance;
-struct OutdoorPvPAshran{ObjectGuid GetFactionGenericMoP(uint32){return {};}void HandleFactionBossDeath(Creature const&){++rec.actions;}};
+struct OutdoorPvPAshran
+{
+    ObjectGuid GetFactionGenericMoP(uint32) { return {}; }
+    void HandleFactionBossDeath(uint32) { ++rec.actions; }
+    void HandleFactionBossDeath(Creature const&) { ++rec.actions; }
+};
 struct Accessor{static Creature*GetCreature(Unit&,ObjectGuid){return peer;}static Creature*FindCreature(ObjectGuid){return peer;}};using ObjectAccessor=Accessor;Accessor accessor;auto sObjectAccessor=&accessor;
 namespace MS{namespace ScriptUtils{Player*SelectRandomPlayerIncludedTank(Unit*){return selected;}}}
 struct Text{void SendChat(Creature*,uint32){++rec.talks;}}text;auto sCreatureTextMgr=&text;
