@@ -104,6 +104,8 @@ Abu frakciju gūstekņu apbruņošanās un promiešana ir saglabāta 7.3.5 ainu 
 
 2015. gada Alliance ierakstā pēc 35019 atlīdzības redzamās *Cooldowns* spējas precīzi sakrīt ar WoD Survival komplektu. Tas pats komplekts 7.3.5 datos satur citu spēju. Spēju paziņojuma vēsturiskā pārbaude atstāj atvērtu 168172 efekta definīciju un 7.3.5 klienta novērojumus. [Ieraksta un spēju katalogu salīdzinājums](tanaan-prepare-for-battle-168172-2026-12-11.md#spēju-pakāpes-paziņojums-un-hotfix-ierakstu-identitāte)
 
+Pēc abu atlīdzību sekojošajā 34439 *The Battle of the Forge* darba serverī atjaunoti izsaukšanas auru rasu nosacījumi. Četras sabiedroto rases tagad saņem savas frakcijas auru pie kvesta pieņemšanas. Pavadoņu publicēšana, pārvietošanās un cīņa paliek atsevišķi atvērti novērojumi. [Auru pārbaude un darba servera ielāde](blackrock-intro-scenes-2026-12-03.md#the-battle-of-the-forge-pavadoņu-auras-735-sabiedroto-rasēm)
+
 ## Novērojumi, kas vēl vajadzīgi spēles klientā
 
 | Maršruts | Vēl jāpārbauda 7.3.5 klientā |

@@ -31,6 +31,7 @@ constexpr uint32 KelidanAllianceGiver = 259655, KelidanHordeGiver = 258900;
 constexpr uint32 AllianceArmingPrisoners = 167887, HordeArmingPrisoners = 163246;
 constexpr uint32 AllianceArmingScene = 831, HordeArmingScene = 729;
 constexpr uint32 BattleOfTheForge = 34439;
+constexpr uint32 AllianceForgeFollowers = 161074, HordeForgeFollowers = 161168;
 constexpr uint32 ForgePhase = 162685, BlackhandReveal = 162540, BlackhandRevealScene = 719;
 constexpr uint32 DrekThar = 78996, DrekTharSpawn = 258955;
 constexpr uint32 Maladaar = 79537, MaladaarSpawn = 258990;
@@ -121,24 +122,28 @@ void ApplyQuarryBlessingConditionCandidate()
 void LoadPrepareBattleScenes()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (161119,161140,161183,162685,163246,163770,163772,167887)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area AS SELECT * FROM legion_world.spell_area WHERE spell IN (161074,161119,161140,161168,161183,162685,163246,163770,163772,167887)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene AS SELECT * FROM legion_world.spell_scene WHERE MiscValue IN (672,673,686,719,729,753,801,831)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event AS SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN (672,673,686,719,729,753,801,831)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell AS SELECT * FROM legion_world.spell_linked_spell WHERE spell_trigger=162685 AND spell_effect=162540");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN (78996,79537,79702,83949)");
     Require(sSpellMgr->GetSpellInfo(ForgePhase) && sSpellMgr->GetSpellInfo(BlackhandReveal), "The native Forge phase and reveal spells must exist before loading the link");
-    for (char const* candidate : {"LEGION_TANAAN_PREPARE_SQL", "LEGION_TANAAN_ARMING_ALLIANCE_SQL"})
+    auto shadow = WorldDatabase.Query("SHOW CREATE TABLE spell_area");
+    Require(shadow && shadow->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+        "The Blackrock scene checks require a private spell_area table");
+    if (std::getenv("LEGION_TANAAN_FORGE_FOLLOWERS_BASELINE"))
+        WorldDatabase.DirectExecute("UPDATE spell_area SET racemask = CASE spell WHEN 161074 THEN 18875469 WHEN 161168 THEN 33555378 END "
+            "WHERE (spell,racemask) IN ((161074,824181837),(161168,234881970)) AND area=7043 AND quest_start=34439 AND quest_start_status=8");
+    for (char const* candidate : {"LEGION_TANAAN_PREPARE_SQL", "LEGION_TANAAN_ARMING_ALLIANCE_SQL", "LEGION_TANAAN_FORGE_FOLLOWERS_SQL"})
     {
         auto const* path = std::getenv(candidate);
         if (!path)
             continue;
-        auto shadow = WorldDatabase.Query("SHOW CREATE TABLE spell_area");
-        Require(shadow && shadow->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
-            "The candidate requires a private spell_area table");
         std::ifstream file(path);
         Require(bool(file), "The Blackrock Prepare for Battle migration could not be opened");
         std::ostringstream sql;
         sql << file.rdbuf();
+        WorldDatabase.DirectExecute(sql.str().c_str());
         WorldDatabase.DirectExecute(sql.str().c_str());
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -535,6 +540,72 @@ void CheckPrepareBattle(Route const& route, bool baseline)
         " original acceptance, 30 looted weapons, one reward, arming scene " << armingScene <<
         " retired on the handoff, and one native Blackhand reveal\n";
 }
+
+void CheckForgeFollowers(bool baseline)
+{
+    auto const* quest = sQuestDataStore->GetQuestTemplate(BattleOfTheForge);
+    Require(quest != nullptr, "The original Battle of the Forge quest is missing");
+    for (Races race : {RACE_HUMAN, RACE_ORC, RACE_PANDAREN_ALLIANCE, RACE_PANDAREN_HORDE,
+        RACE_VOID_ELF, RACE_LIGHTFORGED_DRAENEI, RACE_NIGHTBORNE, RACE_HIGHMOUNTAIN_TAUREN})
+    {
+        Map map(TanaanIntro, BattleOfTheForge + race, 0, DIFFICULTY_NONE);
+        DungeonPlayer player(map, race, 2700000 + race);
+        Prepare(player);
+        player.SetLevel(90);
+        bool const alliance = player.GetTeam() == ALLIANCE;
+        Route const& prepare = PrepareBattleRoutes[alliance ? 0 : 1];
+        for (uint32 prerequisite : prepare.PhaseHistory)
+            player.SetRewardedQuest(prerequisite);
+        player.SetRewardedQuest(prepare.Prerequisites.front());
+        player.SetRewardedQuest(prepare.Quest);
+
+        Creature& cordana = FindEnemy(map, PrepareBattleRoutes.back().Giver);
+        UpdateQuestPhase(player, map, cordana);
+        Require(player.GetAreaId() == 7043, "The Forge follower probe must start in Blackrock Quarry");
+        bool const wereMissing = baseline && race >= RACE_NIGHTBORNE;
+        auto checkFollowerAura = [&](bool expected, char const* stage)
+        {
+            uint32 const factionAura = alliance ? AllianceForgeFollowers : HordeForgeFollowers;
+            uint32 const otherAura = alliance ? HordeForgeFollowers : AllianceForgeFollowers;
+            AuraApplication const* aura = player.GetAuraApplication(factionAura);
+            if (bool(aura) != expected || player.HasAura(otherAura))
+                throw std::runtime_error("Forge follower aura mismatch for race " + std::to_string(race) +
+                    " at " + stage + ": expected " + std::to_string(expected) + ", found " + std::to_string(bool(aura)));
+            if (aura)
+            {
+                std::array<uint32, 3> const summonSpells{alliance ? 158818u : 161166u, 161065, 161167};
+                for (uint8 i = 0; i < summonSpells.size(); ++i)
+                {
+                    auto const* effect = aura->GetBase()->GetSpellInfo()->GetEffect(SpellEffIndex(i));
+                    Require(aura->HasEffect(i) && effect->ApplyAuraName == SPELL_AURA_SUMMON_CONTROLLER && effect->TriggerSpell == summonSpells[i],
+                        "The original Forge summon-controller effect is missing or belongs to the other faction");
+                }
+            }
+        };
+
+        checkFollowerAura(false, "before acceptance");
+        AcceptAt(player, map, cordana, BattleOfTheForge);
+        Require(player.GetQuestStatus(BattleOfTheForge) == QUEST_STATUS_INCOMPLETE, "The faction could not accept The Battle of the Forge");
+        checkFollowerAura(!wereMissing, "acceptance");
+        player.UpdateArea(7043);
+        checkFollowerAura(!wereMissing, "refresh");
+        player.UpdateArea(7042);
+        checkFollowerAura(false, "departure");
+        UpdateQuestPhase(player, map, cordana);
+        checkFollowerAura(!wereMissing, "re-entry");
+        player.RemoveActiveQuest(BattleOfTheForge);
+        player.SetQuestSlot(0, 0);
+        UpdateQuestPhase(player, map, cordana);
+        checkFollowerAura(false, "abandonment");
+        AcceptAt(player, map, cordana, BattleOfTheForge);
+        checkFollowerAura(!wereMissing, "retry");
+        player.SetQuestStatus(BattleOfTheForge, QUEST_STATUS_COMPLETE);
+        player.SetQuestUpdate(BattleOfTheForge);
+        checkFollowerAura(false, "objectives complete");
+    }
+    std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: all four allied races can accept The Battle of the Forge but have no summon aura\n" :
+        "PASS native Forge acceptance, faction summon aura and its three controller effects, re-entry, retry and cleanup for eight races\n");
+}
 }
 
 int main(int argc, char** argv)
@@ -573,9 +644,12 @@ int main(int argc, char** argv)
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
         AddSC_wod_dark_portal();
         sScriptMgr->SwapScriptContext(true);
-        for (auto const& route : PrepareBattleRoutes)
-            if (route.Quest != BattleOfTheForge)
-                CheckPrepareBattle(route, std::getenv("LEGION_TANAAN_PREPARE_BASELINE") != nullptr);
+        bool const forgeFollowersBaseline = std::getenv("LEGION_TANAAN_FORGE_FOLLOWERS_BASELINE") != nullptr;
+        CheckForgeFollowers(forgeFollowersBaseline);
+        if (!forgeFollowersBaseline)
+            for (auto const& route : PrepareBattleRoutes)
+                if (route.Quest != BattleOfTheForge)
+                    CheckPrepareBattle(route, std::getenv("LEGION_TANAAN_PREPARE_BASELINE") != nullptr);
     }
     catch (std::exception const& error)
     {
