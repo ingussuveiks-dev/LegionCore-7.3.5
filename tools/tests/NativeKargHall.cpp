@@ -2,6 +2,8 @@
 #include "NativeDraenorLevelingCombat.cpp"
 
 #include "AchievementMgr.h"
+#include "Conversation.h"
+#include "ConversationData.h"
 #include "Garrison.h"
 #include "GarrisonMap.h"
 #include "LootMgr.h"
@@ -45,8 +47,9 @@ constexpr uint32 KargQuest = 33785;
 constexpr uint32 ThunderlordCredit = 74186;
 constexpr uint32 HallKarg = 74238;
 constexpr uint64 HallSpawn = 348833;
-constexpr uint32 Frostwall = 1152, MasterSiegesmith = 33828, ReturnToThePack = 33493, WheresMyWolf = 33826;
-constexpr uint64 ChampionSpawn = 1000013, UratokSpawn = 334922, DurotanSpawn = 338288;
+constexpr uint32 Frostwall = 1152, FrostwallTierTwo = 1330, FrostwallTierThree = 1153;
+constexpr uint32 MasterSiegesmith = 33828, ReturnToThePack = 33493, WheresMyWolf = 33826, ThunderlordInvasion = 37291;
+constexpr uint64 ChampionSpawn = 1000013, UratokSpawn = 334922;
 
 PreparedQueryResult ReadKargQuestRows(Player const& player, CharacterDatabaseStatements statementId)
 {
@@ -65,10 +68,54 @@ PreparedQueryResult ReadKargQuestRows(Player const& player, CharacterDatabaseSta
     return result;
 }
 
+void TestFrostwallMigration(char const* path)
+{
+    for (auto const* name : {"creature", "conditions"})
+    {
+        auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+            "The Frostwall migration requires private creature and condition tables");
+    }
+
+    std::ifstream file(path);
+    Require(bool(file), "The Frostwall camp migration could not be opened");
+    std::ostringstream text;
+    text << file.rdbuf();
+    std::string sql = text.str();
+    // MySQL cannot reopen the same temporary table during its INSERT.
+    for (auto const& [original, shadow] : std::array<std::pair<std::string_view, std::string_view>, 3>{{
+        {"FROM `creature` AS source", "FROM karg_camp_donors AS source"},
+        {"FROM `creature` AS resident", "FROM karg_camp_residents AS resident"},
+        {"FROM `conditions` WHERE", "FROM karg_camp_conditions WHERE"}}})
+    {
+        auto const index = sql.find(original);
+        Require(index != std::string::npos, "The Frostwall migration read changed");
+        sql.replace(index, original.size(), shadow);
+    }
+    for (unsigned attempt = 0; attempt < 2; ++attempt)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE karg_camp_donors AS SELECT * FROM creature WHERE map=1330");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE karg_camp_residents AS SELECT * FROM creature WHERE map=1153");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE karg_camp_conditions AS SELECT * FROM conditions WHERE SourceEntry=37291");
+        std::istringstream input(sql);
+        for (std::string statement; std::getline(input, statement, ';');)
+            if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+        WorldDatabase.DirectExecute("DROP TEMPORARY TABLE karg_camp_donors, karg_camp_residents, karg_camp_conditions");
+        auto camp = WorldDatabase.Query("SELECT COUNT(*) FROM creature WHERE map=1153 AND guid BETWEEN 146980575 AND 146980577");
+        auto gate = WorldDatabase.Query("SELECT COUNT(*) FROM conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry=37291 "
+            "AND ConditionTypeOrReference=22 AND ConditionValue1=1153 AND NegativeCondition=1");
+        Require(camp && camp->Fetch()[0].GetUInt64() == 3 && gate && gate->Fetch()[0].GetUInt64() == 1,
+            "The Frostwall camp or invasion gate did not load exactly once");
+    }
+}
+
 void LoadKargFixture(bool returnChain)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    std::string const questActors = returnChain ? "347609,348833,1000013,334922,338288" : "347609,348833";
+    std::string const questActors = returnChain ?
+        "347609,348833,1000013,334922,338288,344886,344934,347888,347897,347902,261232,146980575,146980576,146980577" :
+        "347609,348833";
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature AS SELECT c.* FROM legion_world.creature c "
         "JOIN legion_world.creature_template_wdb w ON w.Entry=c.id WHERE c.guid IN(" + questActors + ") OR "
         "(c.map=1116 AND c.areaId IN(6867,6868,6779) AND w.KillCredit1=74186 AND c.PhaseId='' AND c.spawntimesecs>0)").c_str());
@@ -94,7 +141,7 @@ void LoadKargFixture(bool returnChain)
         "WHERE (source_type=0 AND entryorguid IN(72373,73097)) OR (source_type=9 AND entryorguid BETWEEN 7309700 AND 7309703)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions AS SELECT * FROM legion_world.phase_definitions WHERE zoneId=6720");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
-        "WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=6720) OR (SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(32993,33493,33785,33828)) "
+        "WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=6720) OR (SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(32993,33493,33785,33828,37291)) "
         "OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(72373,73097,7309700,7309701,7309702,7309703))");
     if (auto const* path = std::getenv("LEGION_KARG_RETURN_SQL"))
     {
@@ -132,14 +179,22 @@ void LoadKargFixture(bool returnChain)
         auto relation = WorldDatabase.Query("SELECT COUNT(*) FROM creature_queststarter WHERE id=74238 AND quest=33785");
         Require(relation && relation->Fetch()[0].GetUInt64() == 1, "The recovery migration did not install exactly one Hall relation");
     }
+    if (auto const* path = std::getenv("LEGION_KARG_UPGRADED_SQL"))
+        TestFrostwallMigration(path);
     if (returnChain)
+    {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id=171253");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_data AS SELECT * FROM legion_world.conversation_data WHERE entry=160");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_creature AS SELECT * FROM legion_world.conversation_creature WHERE entry=160");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conversation_actor AS SELECT * FROM legion_world.conversation_actor WHERE entry=160");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LootIdSet lootIds, referenceIds;
     LootTemplates_Creature.LoadAndCollectLootIds(lootIds);
     LootTemplates_Reference.LoadAndCollectLootIds(referenceIds);
     LootTemplates_Creature.CheckLootRefs();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 2000000);
+    ObjectAccessor::SetGuidSize(HighGuid::Conversation, 1000);
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadPhaseDefinitions();
     sQuestDataStore->LoadQuests();
@@ -156,6 +211,7 @@ void LoadKargFixture(bool returnChain)
     {
         AddSC_garrison_general();
         sScriptDataStore->LoadSpellScriptNames();
+        sConversationDataStore->LoadConversationData();
     }
     sScriptMgr->SwapScriptContext(true);
     if (returnChain)
@@ -182,12 +238,15 @@ void ClaimRouteReward(DungeonPlayer& player, Map& map, Creature& giver, Quest co
         player.DestroyItemCount(packet.ItemChoiceID, player.GetItemCount(packet.ItemChoiceID), true);
 }
 
-void VisitFrostwall(DungeonPlayer& player, Map& world, MapInstanced& parent, GarrisonMap& home, Quest const& quest)
+bool VisitFrostwall(DungeonPlayer& player, Map& world, MapInstanced& parent, GarrisonMap& home, Quest const& quest)
 {
+    uint32 const mapId = home.GetId();
+    bool const missingCamp = std::getenv("LEGION_KARG_TIER3_BASELINE") != nullptr;
+    Require(!missingCamp || mapId == FrostwallTierThree, "The missing camp baseline requires tier-three Frostwall");
     auto& maps = sMapMgr->*Access(KargMapRegistry{});
-    Require(!maps.at(Draenor) && !maps.at(Frostwall), "The private Frostwall map slots are occupied");
+    Require(!maps.at(Draenor) && !maps.at(mapId), "The private Frostwall map slots are occupied");
     maps.at(Draenor) = &world;
-    maps.at(Frostwall) = &parent;
+    maps.at(mapId) = &parent;
     parent.m_GarrisonedMaps.emplace(player.GetGUIDLow(), &home);
     struct Detach
     {
@@ -196,19 +255,19 @@ void VisitFrostwall(DungeonPlayer& player, Map& world, MapInstanced& parent, Gar
         MapInstanced& Parent;
         ~Detach()
         {
-            Player.UnbindInstance(Frostwall, DIFFICULTY_NORMAL);
+            Player.UnbindInstance(Parent.GetId(), DIFFICULTY_NORMAL);
             sInstanceSaveMgr->UnloadInstanceSave(Player.GetGUIDLow());
             Parent.m_GarrisonedMaps.erase(Player.GetGUIDLow());
-            Maps.at(Frostwall) = nullptr;
+            Maps.at(Parent.GetId()) = nullptr;
             Maps.at(Draenor) = nullptr;
         }
     } detach{player, maps, parent};
     Garrison* estate = player.GetGarrisonPtr();
     Require(estate, "The player's native garrison state is missing");
     for (auto const* level : sGarrSiteLevelStore)
-        if (level->MapID == Frostwall)
+        if (level->MapID == mapId)
             (estate->*Access(KargGarrisonSite{}))[GARRISON_TYPE_GARRISON] = level;
-    Require(estate->GetGarrisonMapID() == Frostwall, "The matching first-tier Frostwall site did not load");
+    Require(estate->GetGarrisonMapID() == mapId, "The matching Frostwall site did not load");
     player.GetSession()->SetServerControlledPlayer();
     player.GetSession()->SetMap(&world);
     player.CombatStop(true);
@@ -216,27 +275,82 @@ void VisitFrostwall(DungeonPlayer& player, Map& world, MapInstanced& parent, Gar
     for (uint32 t = 0; t < 15000 && !player.IsBeingTeleportedFar(); t += 100)
         player.Unit::Update(100);
     Require(player.IsBeingTeleportedFar() && !player.IsBeingTeleportedSeamlessly() &&
-        player.GetTeleportDest().GetMapId() == Frostwall, "The Hearthstone did not request the owned Frostwall map");
+        player.GetTeleportDest().GetMapId() == mapId, "The Hearthstone did not request the owned Frostwall map");
     WorldPackets::Movement::SuspendTokenResponse suspend{WorldPacket(CMSG_SUSPEND_TOKEN_RESPONSE)};
     player.GetSession()->HandleSuspendTokenResponse(suspend);
     WorldPackets::Movement::WorldPortResponse load{WorldPacket(CMSG_WORLD_PORT_RESPONSE)};
     player.GetSession()->HandleWorldPortResponse(load);
     Require(player.GetMap() == &home && player.IsInWorld() && home.GetGarrison() == estate, "The Hearthstone did not arrive in the owner's Frostwall");
 
-    auto const* placement = sObjectMgr->GetCreatureData(DurotanSpawn);
-    Require(placement && placement->mapid == Frostwall && placement->id == 74163, "Frostwall's Durotan placement is missing");
+    uint64 const campSpawn = mapId == FrostwallTierThree ? 146980575 : (mapId == FrostwallTierTwo ? 347888 : 338288);
+    uint64 const actorSpawn = missingCamp ? 261232 : campSpawn;
+    auto const* placement = sObjectMgr->GetCreatureData(actorSpawn);
+    Require(placement && placement->mapid == mapId && placement->id == (missingCamp ? 92401 : 74163),
+        "The expected Durotan placement is missing");
     home.LoadGrid(placement->posX, placement->posY);
     home.PlayerRelocation(&player, placement->posX, placement->posY, placement->posZ, placement->orientation);
     std::list<Creature*> targets;
     player.GetCreatureListWithEntryInGrid(targets, placement->id, 15.f);
-    auto const durotan = std::find_if(targets.begin(), targets.end(), [](Creature* actor)
+    auto const durotan = std::find_if(targets.begin(), targets.end(), [actorSpawn](Creature* actor)
     {
-        return actor->GetDBTableGUIDLow() == DurotanSpawn && actor->IsAlive() && actor->hasInvolvedQuest(ReturnToThePack);
+        return actor->GetDBTableGUIDLow() == actorSpawn && actor->IsAlive();
     });
-    Require(durotan != targets.end(), "Frostwall's original Durotan is missing");
-    ClaimRouteReward(player, home, **durotan, quest);
-    Require(player.GetQuestRewardStatus(ReturnToThePack) && !player.GetQuestRewardStatus(KargQuest),
-        "Durotan did not reward Return to the Pack independently of Karg");
+    Require(durotan != targets.end(), "Frostwall's expected Durotan did not spawn");
+    Creature& giver = **durotan;
+    if (missingCamp)
+    {
+        Require(!sObjectMgr->GetCreatureData(campSpawn) && !giver.hasInvolvedQuest(ReturnToThePack),
+            "The baseline has a valid story receiver");
+        ClaimRouteReward(player, home, giver, quest);
+        Require(player.GetQuestStatus(ReturnToThePack) == QUEST_STATUS_COMPLETE && !player.GetQuestRewardStatus(ReturnToThePack),
+            "The shipyard Durotan unexpectedly awarded Return to the Pack");
+    }
+    else
+    {
+        Position const stand{placement->posX - 2.f, placement->posY, placement->posZ, placement->orientation};
+        float const ground = home.GetHeight(stand.GetPositionX(), stand.GetPositionY(), stand.GetPositionZ() + 1.f, true, 5.f);
+        Require(ground > INVALID_HEIGHT && std::abs(ground - stand.GetPositionZ()) < 1.f, "The Frostwall camp has no nearby walkable ground");
+        home.PlayerRelocation(&player, stand.GetPositionX(), stand.GetPositionY(), ground + 0.1f, stand.GetOrientation());
+        Require(player.IsWithinLOSInMap(&giver) && giver.hasInvolvedQuest(ReturnToThePack), "The camp receiver is not reachable");
+        auto* const conversations = sObjectMgr->GetGenerator<HighGuid::Conversation>();
+        auto const first = conversations->GetNextAfterMaxUsed();
+        ClaimRouteReward(player, home, giver, quest);
+        Require(player.GetQuestRewardStatus(ReturnToThePack) && !player.GetQuestRewardStatus(KargQuest),
+            "Durotan did not reward Return to the Pack independently of Karg");
+
+        auto const guid = ObjectGuid::Create<HighGuid::Conversation>(mapId, 160, first);
+        Conversation* conversation = ObjectAccessor::GetConversation(player, guid);
+        for (uint32 t = 0; t < 2000 && !conversation; t += 100)
+        {
+            player.Unit::Update(100);
+            giver.Update(100);
+            conversation = ObjectAccessor::GetConversation(player, guid);
+        }
+        Require(conversations->GetNextAfterMaxUsed() == first + 1 && conversation &&
+            conversation->IsInWorld() && conversation->GetCasterGUID() == giver.GetGUID(),
+            "Return to the Pack did not publish its native conversation exactly once");
+        conversation->Remove();
+        home.RemoveAllObjectsInRemoveList();
+
+        if (mapId != Frostwall)
+        {
+            bool const invasionAvailable = mapId == FrostwallTierTwo;
+            auto const* invasion = sQuestDataStore->GetQuestTemplate(ThunderlordInvasion);
+            Require(invasion && giver.hasQuest(ThunderlordInvasion) && player.CanTakeQuest(invasion, false) == invasionAvailable,
+                "Unexpected native invasion admission after returning to Frostwall");
+            player.PrepareQuestMenu(giver.GetGUID());
+            auto const& menu = player.PlayerTalkClass->GetQuestMenu();
+            bool offered = false;
+            for (uint32 i = 0; i < menu.GetMenuItemCount(); ++i)
+                offered |= menu.GetItem(i).QuestId == ThunderlordInvasion;
+            Require(offered == invasionAvailable, "Unexpected invasion offer in Durotan's menu");
+            if (!invasionAvailable)
+            {
+                AcceptAt(player, home, giver, ThunderlordInvasion);
+                Require(!player.IsActiveQuest(ThunderlordInvasion), "Tier-three Frostwall accepted the tier-two invasion");
+            }
+        }
+    }
 
     // Use the nearby Frostwall area boundary. Its area decision and seamless
     // acknowledgement go through the ordinary movement and map handlers.
@@ -255,7 +369,11 @@ void VisitFrostwall(DungeonPlayer& player, Map& world, MapInstanced& parent, Gar
         "Frostwall did not request the normal seamless departure");
     player.GetSession()->HandleSuspendTokenResponse(suspend);
     Require(player.GetMap() == &world && player.IsInWorld(), "Frostwall departure did not restore the world map");
-    std::cout << "PASS 33493 Hearthstone transfer, Durotan reward and Frostwall departure without 33785 reward\n";
+    if (missingCamp)
+        std::cout << "EXPECTED COUNTERFACTUAL tier-three shipyard Durotan cannot reward 33493 without the story camp\n";
+    else
+        std::cout << "PASS 33493 Hearthstone transfer, native conversation, Durotan reward and departure on map " << mapId << '\n';
+    return !missingCamp;
 }
 
 bool CompleteReturnToThePack(DungeonPlayer& player, Map& map, MapInstanced& parent, GarrisonMap& home, bool baseline)
@@ -295,17 +413,16 @@ bool CompleteReturnToThePack(DungeonPlayer& player, Map& map, MapInstanced& pare
     Require(player.GetQuestRewardStatus(MasterSiegesmith), "The siege quest did not award its native reward");
     AcceptAt(player, map, champion, ReturnToThePack);
     Require(player.GetQuestStatus(ReturnToThePack) == QUEST_STATUS_COMPLETE, "The original Frostwall breadcrumb did not start");
-    VisitFrostwall(player, map, parent, home, *breadcrumb);
-    return true;
+    return VisitFrostwall(player, map, parent, home, *breadcrumb);
 }
 
-void CheckKargHall(bool baseline, bool missingCompanion, bool recovery, bool reconnect, bool returnChain)
+void CheckKargHall(bool baseline, bool missingCompanion, bool recovery, bool reconnect, bool returnChain, uint32 homeMap)
 {
     Require(!reconnect || (!baseline && missingCompanion && recovery), "Reconnect requires the Hall recovery path");
     constexpr uint32 Character = 2620000 + KargQuest * 4 + RACE_ORC;
     Map map(Draenor, 300, 0, DIFFICULTY_NONE);
-    MapInstanced parent(Frostwall, 300);
-    GarrisonMap home(Frostwall, 300, Character, &parent, ObjectGuid::Create<HighGuid::Player>(Character));
+    MapInstanced parent(homeMap, 300);
+    GarrisonMap home(homeMap, 300, Character, &parent, ObjectGuid::Create<HighGuid::Player>(Character));
     auto enter = [&map]
     {
         auto candidate = std::make_unique<DungeonPlayer>(map, RACE_ORC, Character);
@@ -397,7 +514,8 @@ void CheckKargHall(bool baseline, bool missingCompanion, bool recovery, bool rec
     AcceptAt(player, map, *companion, KargQuest);
     Require(player.IsActiveQuest(KargQuest), "The original personal Karg did not offer the quest");
 
-    auto first = WorldDatabase.Query("SELECT MAX(guid) FROM creature WHERE guid NOT IN(347609,348833,1000013,334922,338288)");
+    auto first = WorldDatabase.Query("SELECT MAX(c.guid) FROM creature c JOIN legion_world.creature_template_wdb w ON w.Entry=c.id "
+        "WHERE c.map=1116 AND w.KillCredit1=74186");
     Require(first && !first->Fetch()[0].IsNull(), "The fixture needs an original Thunderlord to verify progress reset");
     uint64 const partialKillSpawn = first->Fetch()[0].GetUInt64();
     Kill(player, map, FindEnemy(map, partialKillSpawn), false);
@@ -452,7 +570,8 @@ void CheckKargHall(bool baseline, bool missingCompanion, bool recovery, bool rec
     claim(player, hall, *quest);
     Require(!player.GetQuestRewardStatus(KargQuest), "Hunter's Hall rewarded an unfinished quest");
 
-    auto enemies = WorldDatabase.PQuery("SELECT guid FROM creature WHERE guid NOT IN(347609,348833,1000013,334922,338288,%llu) ORDER BY guid LIMIT 25",
+    auto enemies = WorldDatabase.PQuery("SELECT c.guid FROM creature c JOIN legion_world.creature_template_wdb w ON w.Entry=c.id "
+        "WHERE c.map=1116 AND w.KillCredit1=74186 AND c.guid<>%llu ORDER BY c.guid LIMIT 25",
         static_cast<unsigned long long>(partialKillSpawn));
     Require(bool(enemies), "The Hunter's Hall fixture has no authored Thunderlord placements");
     uint32 count = 0;
@@ -535,13 +654,19 @@ int main(int argc, char** argv)
         sSpellMgr->LoadSpellBonusess();
         sSpellMgr->LoadSpellThreats();
         bool const returnChain = std::getenv("LEGION_KARG_RETURN_CHAIN") || std::getenv("LEGION_KARG_RETURN_SQL");
-        std::unordered_map<uint32, std::vector<uint32>> const maps{{Draenor, {}}, {Frostwall, {}}};
+        uint32 homeMap = Frostwall;
+        if (auto const* map = std::getenv("LEGION_KARG_FROSTWALL"))
+        {
+            homeMap = std::stoul(map);
+            Require(homeMap == Frostwall || homeMap == FrostwallTierTwo || homeMap == FrostwallTierThree, "Unknown Frostwall map");
+        }
+        std::unordered_map<uint32, std::vector<uint32>> const maps{{Draenor, {}}, {homeMap, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         LoadKargFixture(returnChain);
         bool const recovery = std::getenv("LEGION_KARG_RECOVERY_SQL") || std::getenv("LEGION_KARG_RECOVERY_DEPLOYED");
         CheckKargHall(std::getenv("NAZGRIM_GRAVE_BASELINE") != nullptr, std::getenv("LEGION_KARG_LOST_COMPANION") != nullptr,
-            recovery, std::getenv("LEGION_KARG_RECONNECT") != nullptr, returnChain);
+            recovery, std::getenv("LEGION_KARG_RECONNECT") != nullptr, returnChain, homeMap);
     }
     catch (std::exception const& error)
     {
