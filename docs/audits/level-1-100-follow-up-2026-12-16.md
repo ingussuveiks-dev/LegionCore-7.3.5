@@ -20,9 +20,11 @@
 
 Abu zondes pabeigtas bez jaunas diagnostikas. Darba izpildfails ietver arī lietotāja novēroto Chen un Li Li padošanās labojumu. SHA-256 ir `F12CCE33F62667A14F206BC535EAC98FDB0BB339151674D79B1691127C141529`. Abu migrācijas un pārbaudītais Ravenholdt Courier dialoga labojums ir kopēti darba atjauninātāja mapē. Lietotāja nākamajā palaišanā vēl jāpārbauda migrāciju ielāde. [Chen un Li Li](shaman-white-tiger-surrender-2026-12-16.md) [Riko](jade-forest-riko-report-2026-12-16.md) [Rell lidojums](jade-forest-pawdon-flight-2026-12-16.md) [Kurjers](ravenholdt-courier-farewell-2026-12-16.md)
 
-## Atvērtie ieraksti
+## Trixi atlīdzības aina
 
-- **Trixi 34811.** Abu frakciju atlīdzība serverī pārbaudīta. Astoņu atsauču ķēdē viena norāda uz 161990, kura definīcijas pārbaudītajos WoD un Legion datos nav. Nav apstiprināts, kuru darbību tā sākotnēji izpildīja. Kļūdas ieraksts paliek saglabāts. [Trixi audita meklējums](stonecrag-lessons-2026-12-09.md#161990-meklējuma-turpinājums)
+Darba karstajos labojumos uzlikta sešu protestētāju, darbu vadītāja un runājošā strādnieka aina. Abas frakcijas ar īsto atlīdzības paketi izsauca visus astoņus aktierus bez jaunas diagnostikas. Sestā protestētāja vieta atjaunota pēc 26972 datiem, bet sākotnējā 161990 definīcija un ainas attēlojums klientā vēl nav apstiprināti. [Trixi pārbaude](stonecrag-lessons-2026-12-09.md#atlīdzības-ainas-labojums)
+
+## Atvērtie ieraksti
 - **Shattrath Harbor 234433 un *The Broken Academy* 240566.** Pārbaudītie kaujas un glābšanas ceļi sasniedz atlīdzību. Abu izvēles objektu identitātei, izvietojumam un darbībai vēl vajag pierādījumu. [Avotu pārbaude](level-90-100-quests-2026-12-04.md#abu-izvēles-objektu-atkārtotā-avotu-pārbaude)
 - **Echoes of Deathwing 243948, 243950 un 104733.** Pārbaudīts kaujas ceļš līdz atlīdzībai. Vēl nav sasaistīti divu izvēles objektu un agrīnā pretinieka izvietojumi ar atbilstošo Legion kartes vietu. [Alas avotu audits](echoes-of-deathwing-2026-12-07.md)
 

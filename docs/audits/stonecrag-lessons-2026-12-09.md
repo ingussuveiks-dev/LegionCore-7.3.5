@@ -57,3 +57,15 @@ Ar abām frakcijām pārbaudīta īstā bāka ārpus fokusa un pie tā, atkārto
 Darba MySQL reģistrēja 32. migrāciju kā `RELEASED` ar SHA-1 `DC8C1B8669537BD82AF6F3164DF25605DFB46562`. Atkārtoti nolasīta bāka, abas burvestību sasaistes, fokusa galamērķis un vecās tūlītējās ieskaites rindas neesamība. Testa bibliotēku kontrolsummas sakrita ar izvietotajām. Gala saites kartē pārbaudīti `Map`, `SpellEffects` un Nagrand skripta objekti. Kanoniskā `worldserver.exe` SHA-256 ir `4135D78E7872F7C8F7CE5FB1A640DB79BAD22276A4238A8A77EF2298E66AF193`. Abi darba serveri sasniedza gatavību un noslēdzās ar kodu 0. Privātā MariaDB arī korekti izslēdzās. Kanoniskajā avāriju mapē nav failu, un darba `DBErrors.log` saglabāts bez jauniem ierakstiem.
 
 Arhīvā `build-extractors/bin/Release/fixed/2026-12-09-stonecrag-archaeology/` ir 349 pārbaudītas diagnostikas kopijas. `manifest.json` SHA-256 ir `AABBB2F503E5BFBDC5D1E419836AC5D967D427A4E19CCC02435EFEEDD9BE54EE`. Pēc pārbaudes izņemti 104 pagaidu faili ar 6 698 373 877 baitiem. Dzēšanas manifesta SHA-256 ir `B3BEFDCC527D090F8E01E1F267C7C0C9E41F6486F06C86C1FC488A0E7F48F104`. Saglabāta iepriekšējās darba būves atrites kopija. Kļūdas 161990 diagnostika paliek iepriekš norādītajā neatrisinātās ainas mapē.
+
+## Atlīdzības ainas labojums
+
+26972 `Spell.db2` pieci ainas protestētāju izsaukumi ir pamata burvestības 161958 kopiju rindas. 161958 izsauc 80266, kura modelis atbilst vienam no sešiem pie Foreman Thazwix izvietotajiem stāvošajiem strādniekiem. Pārējie pieci modeļi atbilst jau izmantotajiem izsaukumiem. Sākotnējā 161990 definīcija joprojām nav atrasta. Šis pamatojums ļauj rekonstruēt sesto protestētāju bez jaunas burvestības vai aktiera.
+
+Karstais labojums maina `SpellEffect` 227370 atsauci uz 161958. Tas saglabā pārējos efektus un sākotnējo izsaukšanas secību. Izolētajā datubāzē divkārša migrācijas izpilde atstāja vienu efekta rindu un vienu `hotfix_data` paziņojumu.
+
+Dzimtajā pārbaudē ar esošajiem izlaides sasaistes ievades failiem sākotnējā atlīdzība izsauca septiņus aktierus un vienreiz ziņoja par 161990. Pēc labojuma gan Alliance, gan Horde savāca astoņas senlietas, nodeva tās ar `QuestGiverChooseReward` un izsauca visus astoņus aktierus ar pārbaudītu īpašnieku un burvestības ID. Abi salabotā varianta procesi beidza darbu ar kodu 0 bez jaunām servera kļūdām, brīdinājumiem vai avārijām. Izolētā MariaDB apstājās ar kodu 0.
+
+Kamēr `worldserver` bija apturēts, ierakstīta un nolasīta 227370 rinda darba `legion_hotfixes` kopā ar vienu paziņojumu. Darba izpildfaila SHA-256 palika `F12CCE33F62667A14F206BC535EAC98FDB0BB339151674D79B1691127C141529`. Darba servera nākamā ielāde un ainas attēlojums klientā vēl jāpārbauda.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-16-stonecrag-strike/` saglabātas 46 pārbaudītas diagnostikas kopijas. Manifesta SHA-256 ir `E440BBD3CD211A892660755B8C1F04E155FAAF7F51A63541EA88CFA4618920EB`. No šīs pārbaudes būves izņemti deviņi pagaidu faili ar 375 218 527 baitiem. Darba žurnālā saglabāta citu gadījumu diagnostika.

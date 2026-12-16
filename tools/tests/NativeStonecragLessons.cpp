@@ -331,11 +331,37 @@ void CheckStonecrag()
             Tick(player, 200);
             TakeStonecragLoot(player, looseSoil.GetGUID(), looseSoil.loot, Antiquity);
         }
+        bool const originalStrike = std::getenv("STONECRAG_ORIGINAL_STRIKE") != nullptr;
+        auto const strike = sSpellMgr->GetSpellInfo(161977);
+        Require(strike && strike->GetEffect(EFFECT_7)->TriggerSpell == (originalStrike ? 161990 : 161958),
+            "The original reward did not load the expected last Strike Broken Scene effect");
         Move(player, SpawnPoint(TrixiSpawn));
         Reward(player, trixi, Help);
         Require(player.GetQuestRewardStatus(Help) && !player.GetItemCount(Antiquity, false),
             "Trixi did not accept eight original antiquities");
-        std::cout << "PASS Trixi consumed the eight real antiquities and recorded the reward; inspect spell diagnostics\n";
+        Tick(player, 150);
+        auto checkSummon = [&](uint32 entry, uint32 spell, bool present)
+        {
+            auto const summons = player.GetSummonList(entry);
+            Require(summons->size() == (present ? 1 : 0), ("Unexpected reward-scene actor " + std::to_string(entry)).c_str());
+            if (present)
+            {
+                Creature const* actor = field.GetCreature(summons->front());
+                Require(actor && actor->ToTempSummon() && actor->ToTempSummon()->GetSummonerGUID() == player.GetGUID() &&
+                    actor->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == spell,
+                    "The reward actor lost its native summon provenance");
+            }
+        };
+        checkSummon(80280, 161965, true);
+        checkSummon(80272, 161964, true);
+        checkSummon(80271, 161962, true);
+        checkSummon(80269, 161961, true);
+        checkSummon(80268, 161960, true);
+        checkSummon(80267, 161959, true);
+        checkSummon(80214, 161829, true);
+        checkSummon(80266, 161958, !originalStrike);
+        std::cout << (originalStrike ? "EXPECTED COUNTERFACTUAL Trixi rewards the eight antiquities and publishes seven actors; the orphan reference omits the sixth protester\n"
+            : "PASS Trixi rewards eight actual antiquities and the native spell publishes all eight scene actors\n");
         player.GetSession()->SetPlayer(nullptr);
         return;
     }
