@@ -24,3 +24,5 @@ Paplašinātā `NativePandariaShoreHeroic.cpp` zonde ierosināja pirmo divu noda
 Pirmajā zondē sintētiskajam mājdzīvniekam trūka īpašnieka frakcijas, ko spēlē piešķir `Pet` ielāde. Pēc zondes labojuma nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` rindu. Privātās datubāzes testa dati atjaunoti, un process noslēdzās ar kodu 0. Darba servera izpildfails un dati šajā pārbaudē saglabāja iepriekšējās versijas.
 
 Arhīvā `build-extractors/bin/Release/fixed/2026-12-16-crypt-heroic-deeds/` ir 36 pārbaudītas diagnostikas kopijas. Pierādījumu manifesta SHA-256 ir `029BCE85F5869B1654D27B28F04FB5BE2179991E4ABC5437290F1E071C405D26`. Izņemti seši pagaidu būves faili jeb 154 423 282 baiti. Dzēsto failu manifesta SHA-256 ir `EE3780ED1A3804139AF35DCE8E2268D8C5BFD9A1C51F030BD280ABFDC028C581`.
+
+Turpmākajā *Blood in the Snow* pārbaudē salabots mājdzīvnieka pēdējais sitiens. Pārbaudīta Hekimas sakāve un troļļu iztīrīšana abās secībās, abu frakciju atlīdzības un Normal režīms. [Blood in the Snow pārbaude](blood-in-the-snow-heroic-deeds-2026-12-16.md)

@@ -19,11 +19,17 @@ namespace CryptData
 {
 #include "../../src/server/scripts/Scenario/CryptOfForgottenKings/crypt_of_forgotten_kings.h"
 }
+namespace BloodData
+{
+#include "../../src/server/scripts/Scenario/BloodInTheSnow/blood_in_the_snow.h"
+}
 
 void AddSC_a_brewing_storm();
 void AddSC_instance_a_brewing_storm();
 void AddSC_crypt_of_forgotten_kings();
 void AddSC_instance_crypt_of_forgotten_kings();
+void AddSC_blood_in_the_snow();
+void AddSC_instance_blood_in_the_snow();
 
 struct PandariaCreditQueue
 {
@@ -39,6 +45,7 @@ constexpr uint32 Orders = 218084, OrdersItem = 95371, Uzan = 69272, Tukwa = 6920
 constexpr uint32 Taoshi = 69413, HeroicCredit = 71496, BrewingStorm = 1005;
 constexpr uint32 BossGuid = 147001043, Crypt = 1030, AbominationGuid = 147003086;
 constexpr uint32 CryptChamberTrigger = 8340, DestroyTheSha = 3;
+constexpr uint32 BloodInTheSnow = 1130, HekimaGuid = 147014080, MoiraGuid = 147014081;
 
 struct Route
 {
@@ -92,16 +99,16 @@ void LoadPandaria()
     }
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map IN(1005,1030) OR guid IN(220068,220693,216822,25312740,25312741,231605,231127)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map IN(1005,1030) OR guid=100102");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map IN(1005,1030,1130) OR guid IN(220068,220693,216822,25312740,25312741,231605,231127)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map IN(1005,1030,1130) OR guid=100102");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(218084,218815) OR entry IN(SELECT DISTINCT id FROM gameobject)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32607,32676,32900,32901)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32607,32676,32900,32901)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template AS SELECT * FROM legion_world.instance_template WHERE map IN(1005,1030)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(58739,58740,61707,61766,61783)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template AS SELECT * FROM legion_world.instance_template WHERE map IN(1005,1030,1130)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(58739,58740,61707,61766,61783) OR CreatureID IN(SELECT DISTINCT id FROM creature WHERE map=1130)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(69201,69272)");
 
-    std::unordered_map<uint32, std::vector<uint32>> maps{{Pandaria,{}},{Isle,{}},{BrewingStorm,{}},{ShipMap,{}},{Crypt,{}}};
+    std::unordered_map<uint32, std::vector<uint32>> maps{{Pandaria,{}},{Isle,{}},{BrewingStorm,{}},{ShipMap,{}},{Crypt,{}},{BloodInTheSnow,{}}};
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
 
@@ -146,10 +153,12 @@ void LoadPandaria()
     AddSC_instance_a_brewing_storm();
     AddSC_crypt_of_forgotten_kings();
     AddSC_instance_crypt_of_forgotten_kings();
+    AddSC_blood_in_the_snow();
+    AddSC_instance_blood_in_the_snow();
     sScriptMgr->SwapScriptContext(true);
 
     ObjectAccessor::SetGuidSize(HighGuid::Player, 705);
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, AbominationGuid);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, MoiraGuid);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 147030000);
 }
 
@@ -388,9 +397,142 @@ void CheckDeeds(Route const& route, uint32 dungeonId, Difficulty difficulty, boo
     }
 }
 
+void CheckBloodInTheSnow(Route const& route, uint32 dungeonId, Difficulty difficulty, bool bossFirst, bool baseline = false)
+{
+    using namespace BloodData;
+    auto const* dungeon = sLFGMgr->GetLFGDungeon(dungeonId, route.Race == RACE_ORC ? HORDE : ALLIANCE);
+    Require(dungeon && dungeon->map == BloodInTheSnow && dungeon->difficulty == difficulty, "The original Blood in the Snow queue is required");
+    Map shrines(Pandaria, 300, 0, DIFFICULTY_NONE);
+    MapInstanced parent(BloodInTheSnow, 300);
+    InstanceMap scenarioMap(BloodInTheSnow, 300, 330000 + dungeonId, difficulty, &parent);
+    scenarioMap.CreateInstanceData(nullptr);
+    auto* instance = scenarioMap.GetInstanceScript();
+    Require(instance, "The original Blood in the Snow instance controller is required");
+    auto& giver = LoadActor(shrines, route.DeedsNpc, route.DeedsGuid);
+    LootPlayer player(KeepSession(shrines, "Blood in the Snow"), shrines, 702, giver.GetPosition());
+    Ready(player, route.Race);
+    Accept(player, giver, route.DeedsQuest);
+    Require(player.IsActiveQuest(route.DeedsQuest), "The original giver did not offer Heroic Deeds");
+    ChangeMap(player, scenarioMap, Position(dungeon->x, dungeon->y, dungeon->z, dungeon->o));
+    {
+        MapMember member(player, scenarioMap);
+        auto* scenario = sScenarioMgr->AddScenario(&scenarioMap, dungeon, &player);
+        Require(scenario && scenario->GetScenarioId() == 210, "The native Blood in the Snow criteria were not selected");
+        auto const* spawn = sObjectMgr->GetCreatureData(HekimaGuid);
+        Require(spawn && spawn->id == NPC_HEKIMA_THE_WISE, "The actual Hekima spawn is missing");
+        Move(player, Position(spawn->posX, spawn->posY, spawn->posZ, spawn->orientation));
+        auto* boss = scenarioMap.GetCreature(instance->GetGuidData(NPC_HEKIMA_THE_WISE));
+        auto* moira = scenarioMap.GetCreature(instance->GetGuidData(NPC_MOIRA_THAURISSAN + 1));
+        Require(boss && boss->GetDBTableGUIDLow() == HekimaGuid && moira && moira->GetDBTableGUIDLow() == MoiraGuid,
+            "The original Hekima and final Moira did not publish");
+        instance->SetData(DATA_COLD_CAVE, DONE);
+        Require(scenario->GetCurrentStep() == DATA_VICTORY_OF_DEATH && player.IsValidAttackTarget(boss),
+            "Cold Cave did not open the actual finale");
+
+        std::list<Creature*> trolls;
+        for (auto entry : {NPC_FROSTMANE_SNOWSTALKER, NPC_FROSTMANE_BERSERKER, NPC_FROSTMANE_BONECHILLER})
+            GetCreatureListWithEntryInGrid(trolls, moira, entry, 35.0f);
+        Require(trolls.size() == 16 && std::all_of(trolls.begin(), trolls.end(), [](Creature* troll) { return troll->IsAlive(); }),
+            "The actual sixteen trolls near Moira did not load");
+        instance->Update(2000);
+        Require(instance->GetData(DATA_VICTORY_OF_DEATH) == 0, "The troll poll completed with its targets alive");
+
+        auto defeatBoss = [&]
+        {
+            Move(player, boss->GetPosition());
+            uint64 const lowerHealth = boss->CountPctFromMaxHealth(60);
+            if (!baseline)
+            {
+                moira->DealDamage(boss, uint32(boss->GetHealth()));
+                Require(boss->IsAlive() && boss->GetHealth() == boss->CountPctFromMaxHealth(65),
+                    "An NPC's large hit crossed the companion health floor");
+            }
+            player.DealDamage(boss, uint32(boss->GetHealth() - lowerHealth));
+            Require(boss->GetHealth() == lowerHealth, "The player could not continue Hekima below 65 percent");
+            moira->DealDamage(boss, uint32(boss->GetHealth()));
+            Require(boss->GetHealth() == lowerHealth, "An NPC could finish Hekima below 65 percent");
+            if (route.Race == RACE_ORC)
+            {
+                RoutePet pet(player, scenarioMap);
+                pet.DealDamage(boss, uint32(boss->GetHealth()));
+                if (baseline)
+                {
+                    Require(boss->GetHealth() == lowerHealth, "The prior script did not reproduce the pet blockage");
+                    std::cout << "EXPECTED COUNTERFACTUAL Hekima rejected the player's pet below 65 percent\n";
+                    player.DealDamage(boss, uint32(boss->GetHealth()));
+                }
+            }
+            else
+                player.DealDamage(boss, uint32(boss->GetHealth()));
+            Require(!boss->IsAlive(), "The controlled unit failed to finish Hekima");
+        };
+
+        auto clearTrolls = [&]
+        {
+            std::set<uint32> petTargets;
+            for (auto* troll : trolls)
+            {
+                Move(player, troll->GetPosition());
+                Require(player.IsValidAttackTarget(troll), "A finale troll could not be attacked");
+                uint32 const entry = troll->GetEntry();
+                if (!baseline && route.Race == RACE_ORC &&
+                    (entry == NPC_FROSTMANE_BERSERKER || entry == NPC_FROSTMANE_BONECHILLER) && petTargets.insert(entry).second)
+                {
+                    moira->DealDamage(troll, uint32(troll->GetHealth()));
+                    Require(troll->IsAlive() && troll->GetHealth() == troll->CountPctFromMaxHealth(65),
+                        "An NPC one-hit crossed the protected troll's health floor");
+                    player.DealDamage(troll, uint32(troll->GetHealth() - troll->CountPctFromMaxHealth(60)));
+                    RoutePet pet(player, scenarioMap);
+                    pet.DealDamage(troll, uint32(troll->GetHealth()));
+                }
+                else
+                    player.DealDamage(troll, uint32(troll->GetHealth()));
+                Require(!troll->IsAlive(), "A finale troll survived the clear");
+            }
+            instance->Update(2000);
+        };
+
+        if (bossFirst)
+            defeatBoss();
+        else
+            clearTrolls();
+        FlushCredit(player);
+        Require(instance->GetData(DATA_VICTORY_OF_DEATH) == (bossFirst ? 1u : 2u) &&
+            !player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit), "One of the two objectives granted early credit");
+
+        if (bossFirst)
+            clearTrolls();
+        else
+            defeatBoss();
+        FlushCredit(player);
+        uint32 const expected = difficulty == DIFFICULTY_HC_SCENARIO ? 1 : 0;
+        Require(instance->GetData(DATA_VICTORY_OF_DEATH) == DONE &&
+            player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit) == expected, "Both objectives must complete together and credit only Heroic");
+        instance->Update(4000);
+        FlushCredit(player);
+        Require(player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit) == expected, "The troll poll credited completion twice");
+        sScenarioMgr->RemoveScenario(scenarioMap.GetInstanceId());
+    }
+    ChangeMap(player, shrines, giver.GetPosition());
+    if (difficulty == DIFFICULTY_HC_SCENARIO)
+    {
+        Reward(player, giver, route.DeedsQuest);
+        Require(player.GetQuestStatus(route.DeedsQuest) == QUEST_STATUS_REWARDED, "The original questgiver did not award Heroic Deeds");
+    }
+    else
+        Require(player.GetQuestStatus(route.DeedsQuest) == QUEST_STATUS_INCOMPLETE, "Normal advanced Heroic Deeds");
+    std::cout << "PASS Blood in the Snow LFG " << dungeonId << (bossFirst ? " Hekima first" : " trolls first")
+        << " via original deaths, native troll poll and correct difficulty credit\n";
+}
+
 void CheckPandaria()
 {
     LoadPandaria();
+    if (std::getenv("PANDARIA_SNOW_BASELINE"))
+    {
+        CheckBloodInTheSnow(Horde, 809, DIFFICULTY_HC_SCENARIO, false, true);
+        return;
+    }
     if (std::getenv("PANDARIA_DEEDS_BASELINE"))
     {
         CheckDeeds(Alliance, 639, DIFFICULTY_HC_SCENARIO, true);
@@ -404,6 +546,9 @@ void CheckPandaria()
     CheckDeeds(Alliance, 504, DIFFICULTY_N_SCENARIO, false);
     CheckDeeds(Alliance, 648, DIFFICULTY_HC_SCENARIO, false);
     CheckDeeds(Horde, 813, DIFFICULTY_HC_SCENARIO, false);
+    CheckBloodInTheSnow(Alliance, 637, DIFFICULTY_HC_SCENARIO, true);
+    CheckBloodInTheSnow(Horde, 809, DIFFICULTY_HC_SCENARIO, false);
+    CheckBloodInTheSnow(Alliance, 646, DIFFICULTY_N_SCENARIO, true);
 }
 }
 

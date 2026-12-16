@@ -79,6 +79,16 @@ struct BloodSnowCreatureAI : public ScriptedAI
     }
 
 protected:
+    void LimitNpcDamage(Unit* attacker, uint32& damage) const
+    {
+        if (!attacker || attacker->GetAffectingPlayer())
+            return;
+
+        uint64 const healthFloor = std::max<uint64>(1, me->CountPctFromMaxHealth(65));
+        uint64 const health = me->GetHealth();
+        damage = health > healthFloor ? uint32(std::min<uint64>(damage, health - healthFloor)) : 0;
+    }
+
     EventMap events;
     SummonList summons;
 };
@@ -701,8 +711,7 @@ struct npc_bloodsnow_frostmane_berserker : public BloodSnowCreatureAI
 
     void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*damageType*/) override
     {
-        if (HealthBelowPct(65) && attacker && attacker->GetTypeId() != TYPEID_PLAYER)
-            damage = 0;
+        LimitNpcDamage(attacker, damage);
     }
 
     void UpdateAI(uint32 diff) override
@@ -779,8 +788,7 @@ struct npc_bloodsnow_frostmane_bonechiller : public BloodSnowCreatureAI
 
     void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*damageType*/) override
     {
-        if (HealthBelowPct(65) && attacker && !attacker->GetAffectingPlayer())
-            damage = 0;
+        LimitNpcDamage(attacker, damage);
 
         if (HealthBelowPct(50) && !hasElementalTriggered)
         {
@@ -928,8 +936,7 @@ struct npc_bloodsnow_hekima_the_wise : public BloodSnowCreatureAI
 
     void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*damageType*/) override
     {
-        if (HealthBelowPct(65) && attacker && attacker->GetTypeId() != TYPEID_PLAYER)
-            damage = 0;
+        LimitNpcDamage(attacker, damage);
 
         if (!hasYell1 && HealthBelowPct(60))
         {
