@@ -1745,6 +1745,8 @@ void Player::Update(uint32 p_time)
                     UpdateZone(newzone, newarea);                // also update area
                 else if (m_areaId != newarea)
                     UpdateArea(newarea);
+                else if (GetMap()->IsGarrison() && GetMap()->GetParentMap() == 1116)
+                    UpdateDraenorGarrisonMap(newarea);
             }
 
             if (m_zoneId == StormheimZone && m_areaId == StormheimZone)
@@ -10570,30 +10572,50 @@ uint32 Player::GetLevelFromDB(ObjectGuid guid)
     return nameData->Level;
 }
 
+void Player::UpdateDraenorGarrisonMap(uint32 areaId)
+{
+    constexpr uint32 Draenor = 1116;
+    if (HasPendingTeleport())
+        return;
+
+    Map* map = GetMap();
+    if (map->IsGarrison())
+    {
+        if (GetSession()->PlayerLoading())
+            return;
+
+        if (map->GetParentMap() == Draenor)
+        {
+            // Both maps must use the same boundary. The level-three garrison
+            // tiles can keep reporting the garrison area out past that boundary.
+            Map* draenor = sMapMgr->CreateBaseMap(Draenor);
+            areaId = draenor->GetAreaId(GetPositionX(), GetPositionY(), GetPositionZ());
+            if (!areaId)
+                return;
+        }
+
+        if (!Garrison::GetAreaIdForTeam(GetTeam(), sAreaTableStore.LookupEntry(areaId)))
+            TeleportTo(Draenor, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation(), TELE_TO_SEAMLESS);
+        return;
+    }
+
+    if (map->GetId() != Draenor || !Garrison::GetAreaIdForTeam(GetTeam(), sAreaTableStore.LookupEntry(areaId)) ||
+        DenOfWolves::HasDeparture(*this))
+        return;
+
+    Garrison* garrison = GetGarrisonPtr();
+    if (!garrison || garrison->GetGarrisonMapID() < 0)
+        return;
+
+    Map* destination = sMapMgr->CreateMap(garrison->GetGarrisonMapID(), this);
+    if (destination && destination->CanEnter(this))
+        TeleportTo(destination->GetId(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation(), TELE_TO_SEAMLESS);
+}
+
 void Player::UpdateArea(uint32 newArea)
 {
+    UpdateDraenorGarrisonMap(newArea);
     AreaTableEntry const* area = sAreaTableStore.LookupEntry(newArea);
-    
-    //! new area on garrison not has flag2 - 0x20
-    if (GetMap()->IsGarrison() && !Garrison::GetAreaIdForTeam(GetTeam(), area) && !GetSession()->PlayerLoading())
-    {
-        //remove from garrison
-        TeleportTo(1116, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation(), TELE_TO_SEAMLESS);
-    }
-    else if (!GetMap()->IsGarrison() && Garrison::GetAreaIdForTeam(GetTeam(), area) &&
-        !(GetMapId() == DenOfWolves::WorldMap && DenOfWolves::HasDeparture(*this))) // Add to garrison.
-    {
-        if (Garrison* garr = GetGarrisonPtr())
-        {
-            if (garr->GetGarrisonMapID() != -1 && garr->GetGarrisonMapID() != GetMap()->GetId())
-            {
-                // As some area in garrison not in same place.
-                Map* newMap = sMapMgr->CreateMap(garr->GetGarrisonMapID(), this);
-                if (newMap && newMap->CanEnter(this))
-                    TeleportTo(garr->GetGarrisonMapID(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation(), TELE_TO_SEAMLESS);
-            }
-        }
-    }
 
     ChaeckSeamlessTeleport(newArea, true);
 
