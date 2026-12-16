@@ -2468,6 +2468,22 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    // Both bonus objective props use ordinary goober credit after a validated interaction.
+    if (GetEntry() == 234433 || GetEntry() == 240566)
+    {
+        Player* player = user->ToPlayer();
+        uint32 const area = GetAreaId();
+        bool const inQuestArea = GetEntry() == 234433
+            ? GetMapId() == 1116 && (area == 7418 || area == 7420)
+            : GetMapId() == 1220 && area == 7366;
+        if (!inQuestArea || GetGoType() != GAMEOBJECT_TYPE_GOOBER || !GetDBTableGUIDLow() ||
+            !player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            !isSpawned() || getLootState() != GO_READY || !player->canSeeOrDetect(this) ||
+            !IsWithinDistInMap(player, GetInteractionDistance()) || !IsWithinLOSInMap(player) ||
+            !player->HasQuestForGO(GetEntry()))
+            return;
+    }
+
     bool const rampartsCrystal = InvisibleRamparts::IsCrystal(GetMapId(), GetEntry(), GetDBTableGUIDLow());
     if (rampartsCrystal)
     {
