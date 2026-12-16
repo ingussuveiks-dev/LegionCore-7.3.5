@@ -5,6 +5,7 @@
 #include "MoveSpline.h"
 #include "ScenePackets.h"
 #include "SmartScriptMgr.h"
+#include <fstream>
 
 void AddSC_the_jade_forest();
 
@@ -27,7 +28,7 @@ constexpr std::array<uint32, 3> SceneHatchling{58324, 58325, 58326};
 constexpr std::array<uint32, 3> PenHatchling{65669, 65670, 65671};
 constexpr std::array<uint32, 3> PenAdult{65672, 65673, 65674};
 
-void LoadEggs(bool original, bool pen, bool growth = false)
+void LoadEggs(bool original, bool pen, bool growth = false, bool field = false)
 {
     LoadBarrensQuests(
 #include "NativeCloudSerpentEgg.inc"
@@ -65,6 +66,8 @@ void LoadEggs(bool original, bool pen, bool growth = false)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE "
         "(SourceTypeOrReferenceId=15 AND SourceGroup IN(58225,58420)) OR (SourceTypeOrReferenceId=22 AND SourceEntry=58225) OR "
         "(SourceTypeOrReferenceId=19 AND SourceEntry BETWEEN 30135 AND 30142) OR SourceTypeOrReferenceId=-301380");
+    if (field)
+        WorldDatabase.DirectExecute("DELETE FROM conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup=58420 AND SourceEntry=1");
     if (pen)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
             "WHERE Entry IN(65711,67084) AND Item IN(89052,89053)");
@@ -523,8 +526,110 @@ void CheckEggRoute(Map& map, Creature& tong, Creature& skythorn, uint8 color, bo
         CheckPen(player, map, color, growth);
 }
 
+void CheckAdultFieldSources(bool baseline)
+{
+    constexpr uint32 Pile = 214863, Bag = 89053, FirstSpawn = 19616260, LastSpawn = 19616279;
+    LoadEggs(false, false, false, true);
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE pooped_gameobject LIKE legion_world.gameobject");
+    WorldDatabase.DirectExecute("INSERT INTO pooped_gameobject SELECT * FROM legion_world.gameobject WHERE id=214863 AND guid NOT BETWEEN 19616260 AND 19616279");
+    WorldDatabase.DirectExecute("ALTER TABLE pooped_gameobject RENAME TO gameobject");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template AS SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=43370");
+    if (!baseline)
+    {
+        std::ifstream input(sConfigMgr->GetStringDefault("NativeChoTea.Migration", ""));
+        Require(input.good(), "The adult serpent field migration is missing");
+        std::string sql;
+        for (std::string line; std::getline(input, line);)
+            if (line.rfind("--", 0) != 0)
+                sql += line + '\n';
+        for (unsigned pass = 0; pass < 2; ++pass)
+        {
+            std::istringstream commands(sql);
+            for (std::string command; std::getline(commands, command, ';');)
+                if (command.find_first_not_of(" \t\r\n") != std::string::npos)
+                    WorldDatabase.DirectExecute(command.c_str());
+        }
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    Require((LootTemplates_Gameobject.*Access(LoadLootTableTag{}))() == 1, "The original adult pile loot was not loaded");
+    auto spawnCount = WorldDatabase.Query("SELECT COUNT(*) FROM gameobject WHERE id=214863 AND map=870 AND areaId=5931");
+    Require(bool(spawnCount) && spawnCount->Fetch()[0].GetUInt64() == (baseline ? 0 : 20), "Unexpected adult field source count after migration replay");
+    if (baseline)
+    {
+        std::cout << "EXPECTED COUNTERFACTUAL: the pre-repair world has no full-size Arboretum piles\n";
+        return;
+    }
+
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sQuestDataStore->LoadGameObjectForQuests();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sSpellMgr->LoadSpellTriggered();
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, LastSpawn + 1);
+    sObjectMgr->LoadGameobjects();
+    Map map(870, 403, 0, DIFFICULTY_NONE);
+    auto adult = FindPenSerpent(map, PenAdult.front());
+    LootPlayer player(KeepSession(map, "Adult field source probe"), map, 787, adult->GetPosition());
+    PrepareVisitor(player, RACE_HUMAN);
+    player.SetLevel(90);
+    player.SetRewardedQuest(Hatching);
+    player.SetRewardedQuest(Growing);
+    player.SetRewardedQuest(Journey.front());
+    player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(1271), 21000);
+    player.UpdateZone(player.GetZoneId(), player.GetAreaId());
+    Accept(player, *adult, AdultPooped);
+    Require(player.GetQuestStatus(AdultPooped) == QUEST_STATUS_INCOMPLETE, "The appropriate adult did not offer the original daily");
+
+    LootPlayer visitor(KeepSession(map, "Visitor without adult daily"), map, 788, adult->GetPosition());
+    PrepareVisitor(visitor, RACE_HUMAN);
+    visitor.SetLevel(90);
+    for (uint32 guid = FirstSpawn; guid <= LastSpawn; ++guid)
+    {
+        auto data = sObjectMgr->GetGOData(guid);
+        Require(data && data->id == Pile && data->spawntimesecs == 300, "The adult field spawn did not load");
+        if (guid >= FirstSpawn + 5)
+            continue;
+        map.LoadGrid(data->posX, data->posY);
+        auto pile = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(870, Pile, guid));
+        Require(pile && pile->GetGOInfo()->GetLockId() == 1852, "The adult pile does not have its original lock");
+        Move(player, pile->GetPosition());
+        Move(visitor, pile->GetPosition());
+        for (unsigned elapsed = 0; pile->getLootState() == GO_NOT_READY && elapsed < 20000; elapsed += 500)
+            pile->Update(500);
+        Require(pile->ActivateToQuest(&player) && !pile->ActivateToQuest(&visitor), "The quest-only pile is available to the wrong player");
+        Require(player.CastSpell(pile, 3365, false) == SPELL_CAST_OK, "The original opening spell did not start");
+        Tick(player, 6000);
+        Require(player.GetLootGUID() == pile->GetGUID(), "Opening did not create an actual loot session");
+        WorldPackets::Loot::LootResponse response;
+        pile->loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+        Require(response.Items.size() == 1 && response.Items.front().Loot.ItemID == Bag && response.Items.front().Quantity == 1,
+            "The original pile did not provide exactly one large bag");
+        WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+        take.Loot.emplace_back(pile->loot.GetGUID(), response.Items.front().LootListID);
+        player.GetSession()->HandleAutostoreLootItemOpcode(take);
+        player.GetSession()->HandleAutostoreLootItemOpcode(take);
+        Require(player.GetItemCount(Bag) == guid - FirstSpawn + 1, "A repeated loot packet changed the count");
+        player.GetSession()->DoLootRelease(pile->GetGUID());
+    }
+    Require(player.GetQuestStatus(AdultPooped) == QUEST_STATUS_COMPLETE, "Five bags did not complete the original daily");
+    Move(player, adult->GetPosition());
+    Reward(player, *adult, AdultPooped);
+    Require(player.GetQuestStatus(AdultPooped) == QUEST_STATUS_REWARDED && !player.HasItemCount(Bag, 1),
+        "The original adult did not consume the bags at reward");
+    std::cout << "PASS 20 restored field objects, visitor quest lock, five native opening and loot packets, duplicate rejection and daily reward\n";
+}
+
 void RunEggs()
 {
+    if (!sConfigMgr->GetStringDefault("NativeChoTea.Migration", "").empty())
+    {
+        CheckAdultFieldSources(sConfigMgr->GetBoolDefault("NativeChoTea.Baseline", false));
+        return;
+    }
     bool const baseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.Baseline", false);
     bool const hatchingBaseline = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.HatchingBaseline", false);
     bool const pen = sConfigMgr->GetBoolDefault("NativeCloudSerpentEgg.Pen", false);
