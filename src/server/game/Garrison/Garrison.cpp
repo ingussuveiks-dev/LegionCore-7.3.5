@@ -120,7 +120,7 @@ uint32 getProgressShipment(uint32 questID)
         case 37574: return 134;
         //GARR_BTYPE_GEM
         case 36644: return 118;
-        case 37573: return 131;
+        case 37573: return 132;
         //GARR_BTYPE_ENCHANTERS
         case 36645: return 115;
         case 37570: return 126;
@@ -3330,8 +3330,15 @@ void Garrison::CompleteShipments(GameObject *go)
 
     uint32 const buildingType = idxShipment(shipmentConteinerEntry);
     bool const isForge = buildingType == GARR_BTYPE_FORGE;
+    uint32 tutorialOrder = 0;
+    if (shipmentConteinerEntry->GarrTypeID == GARRISON_TYPE_GARRISON)
+        if (auto const* site = _siteLevel[GARRISON_TYPE_GARRISON])
+            if (uint32 const questId = getQuestIdReqForShipment(site->GarrSiteID, buildingType))
+                tutorialOrder = getProgressShipment(questId);
+
     std::map<uint32, uint32> loot_items;
     std::map<uint32, uint32> ordersForContainer;
+    std::set<uint32> tutorialItems;
     for (auto const& sh : _shipments[buildingType])
         if (sh.finished)
         {
@@ -3341,7 +3348,11 @@ void Garrison::CompleteShipments(GameObject *go)
                 {
                     ++loot_items[shipmentEntry->DummyItemID];
                     if (shipmentEntry->ContainerID == shipmentConteinerEntry->ID)
+                    {
                         ++ordersForContainer[shipmentEntry->DummyItemID];
+                        if (sh.ShipmentRecID == tutorialOrder)
+                            tutorialItems.insert(shipmentEntry->DummyItemID);
+                    }
                 }
 
                 // cast at get. kill redits and etc.
@@ -3430,10 +3441,9 @@ void Garrison::CompleteShipments(GameObject *go)
             deliveredItems[item.item.ItemID] += item.count;
             _owner->SendNewItem(stored, item.count, false, false, true);
         }
-        else if (isForge)
+        else if (isForge || tutorialItems.contains(item.item.ItemID))
         {
-            // Both native Forge deliveries award one material per finished order.
-            // Keep the orders for this material ready until it is actually stored.
+            // Keep a finished Forge or tutorial delivery ready until its item fits.
             deferredItems.insert(item.item.ItemID);
             _owner->SendEquipError(msg == EQUIP_ERR_OK ? EQUIP_ERR_ITEM_NOT_FOUND : msg, nullptr, nullptr, item.item.ItemID);
         }
@@ -3469,7 +3479,7 @@ void Garrison::CompleteShipments(GameObject *go)
     if (collectedOrders)
         _owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_SHIPMENT, shipmentConteinerEntry->ID, collectedOrders);
 
-    if (isForge || collectedOrders)
+    if (isForge || !tutorialItems.empty() || collectedOrders)
     {
         CharacterDatabaseTransaction transaction = CharacterDatabase.BeginTransaction();
         FreeShipmentChest(buildingType, deferredItems, transaction);
