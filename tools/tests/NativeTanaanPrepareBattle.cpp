@@ -50,6 +50,7 @@ constexpr uint32 QuarryBlackhand = 83949;
 constexpr uint32 QuarryThrallSpawn = 258959, QuarryPrisonerSpawn = 258952, QuarrySecondPrisonerSpawn = 258956;
 constexpr uint32 LooseWeapon = 231818, MediumWeaponRack = 231816, LargeWeaponRack = 231817;
 constexpr uint32 LooseWeaponSpawn = 105920, MediumWeaponRackSpawn = 105935, LargeWeaponRackSpawn = 105932;
+constexpr uint32 FiveWeaponRack = 231815, FiveWeaponRackSpawn = 105937;
 constexpr uint32 Slaghauler = 81357, Forgeworker = 81367;
 constexpr uint32 SlaghaulerSpawn = 259004, ForgeworkerSpawn = 259007;
 constexpr uint32 ForgeworkerCarrier = 259005;
@@ -749,6 +750,9 @@ void CheckPrepareBattle(Route const& route, bool baseline)
         if (std::getenv("LEGION_TANAAN_FORGEWORKER_PARTY"))
             CheckForgeworkerPartyLoot(player, map, route, giver);
     }
+    auto& fiveWeaponRack = FindOriginalGameObject(map, FiveWeaponRackSpawn, FiveWeaponRack);
+    TakeQuestObjectLoot(player, map, fiveWeaponRack, PrepareWeapons, 5, TinkeringLock, OpenTinkering);
+    std::cout << "PASS quest " << route.Quest << " received five weapons from the northern Iron Horde rack\n";
     CollectQuestItems(player, map, objective);
     UpdateQuestPhase(player, map, giver);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && !player.HasAura(armingAura) && !player.HasAura(otherArmingAura),
@@ -1095,7 +1099,7 @@ int main(int argc, char** argv)
                 extraCreatures.insert(ForgeGruntSpawns.begin(), ForgeGruntSpawns.end());
                 extraCreatures.insert(ForgeWarcrusherSpawns.begin(), ForgeWarcrusherSpawns.end());
             }
-            std::set<uint64> objectSpawns{LooseWeaponSpawn, MediumWeaponRackSpawn, LargeWeaponRackSpawn};
+            std::set<uint64> objectSpawns{LooseWeaponSpawn, MediumWeaponRackSpawn, LargeWeaponRackSpawn, FiveWeaponRackSpawn};
             if (checkBundles)
                 objectSpawns.insert(CarrierRack);
             LoadCombatFixture(fixtureRoutes, true, false, false,
