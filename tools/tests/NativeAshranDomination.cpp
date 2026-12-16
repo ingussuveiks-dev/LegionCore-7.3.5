@@ -38,9 +38,9 @@ void CompleteDominationQuest(TestAshran& ashran, LootPlayer& player, Creature& g
 
     ashran.InitializeEvents();
     auto const& timers = ashran.*Access(AshranEventTimersTag{});
-    Require(timers[EventKorlokTheOgreKing] && timers[EventStadiumRacing] > timers[EventKorlokTheOgreKing] &&
-        !timers[EventCollectEmpoweredOre] && !timers[EventRisenSpirits] && !timers[EventOgreFires],
-        "Stadium Racing was skipped at initialization");
+    Require(timers[EventKorlokTheOgreKing] && std::is_sorted(timers, timers + MaxEvents) &&
+        std::adjacent_find(timers, timers + MaxEvents) == timers + MaxEvents,
+        "Ashran event timers are missing or overlap at initialization");
 
     auto const& flag = g_RacingFlagsPos[alliance ? 0 : 6];
     Position const stadium{flag.x, flag.y, flag.z};
@@ -121,7 +121,7 @@ void CheckDomination(uint8 race, uint32 first, uint32 firstCriterion, uint32 fol
     map.OutdoorPvPList = nullptr;
 }
 
-void LoadDomination()
+void LoadDominationData()
 {
     std::string quests =
 #include "NativeAshranReportingQuests.inc"
@@ -160,9 +160,16 @@ void LoadDomination()
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{AshranMapID, {}}});
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 300000);
     HashMapHolder<Pet>::SetSize(10000);
+}
+
+void LoadDomination()
+{
+    LoadDominationData();
     CheckDomination(RACE_HUMAN, 38925, 46085, 38926, 46087, {82909, 257475, 0});
     CheckDomination(RACE_ORC, 38923, 46081, 38924, 46083, {83869, 257915, 0});
 }
 }
 
+#ifndef ASHRAN_DOMINATION_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, LoadDomination, false); }
+#endif

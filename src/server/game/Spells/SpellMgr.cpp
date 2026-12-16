@@ -3648,6 +3648,12 @@ void SpellMgr::LoadSpellCustomAttr()
                     effect->MiscValue = 127;
     }
 
+    // Ashran carry state is owned by a running event in a single map instance.
+    ApplySpellFix({166579, 177585, 186312}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesCu[0] |= SPELL_ATTR0_CU_CANT_BE_SAVED_IN_DB;
+    });
+
     // Clarice's Pendant uses the kneeling lock on Yuriv's Tombstone.
     ApplySpellFix({8001}, [](SpellInfo* spellInfo)
     {

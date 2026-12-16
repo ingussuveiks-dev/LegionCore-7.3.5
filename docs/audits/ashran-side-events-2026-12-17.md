@@ -1,0 +1,21 @@
+# Ashran side events
+
+The four missing map 1191 events now start from the instance timer and award their individual objective and Domination credit to the winning faction's roster in the event area. The victory path closes the event before it grants credit. A canceled or expired event clears its actors, carriers and counters without advancing the quest.
+
+| Event | Victory | Legion data used |
+| --- | --- | --- |
+| Collect Empowered Ore | Bring 20 ore to the matching faction cart | Objects 233143 and 233168, carts 82718 and 82719, aura 166579, world states 9274 and 1581–1582 |
+| Risen Spirits | Hold 20 captured spirits across eligible players | Creature 81225, native capture button 177583, channel 177584, required target aura 165112, carry aura 177585, world states 9199–9201 |
+| Ogre Fires | Reach 1,500 points by controlling the bonfires | Five placed Brute's Rise bonfires 238907, 238928, 238930, 238932 and 238934, world states 9414, 9418–9419 and 9782–9784 |
+| Ashran Excavation | Deliver 30 Apexis Marks of Redemption to Rukmaz | Marked Apexis Windwraith 91919, Rukmaz 94113, aura 186312, WMO 9717 with vault group 46102, world states 10287 and 10290–10292 |
+
+The thresholds use the local Legion client display, the WoD hotfix that raised ore and spirit goals to 20, and the later reduction from 50 to 30 marks. Brute's Rise uses the five existing bonfire locations, a 1–50 points-per-second curve of 1, 5, 10, 25 and 50, and existing faction banners as ownership cues. The quarry, burial and mine placements were reconstructed from walkable map coordinates and cave geometry. The intermediate fire rates, banner presentation and actor placement are reconstruction choices. [Blizzard's 30-mark hotfix](https://worldofwarcraft.blizzard.com/en-gb/news/19803855/patch-62-hotfixes-august-26) [20 ore and spirit goals](https://www.wowhead.com/news/patch-6-2-official-patch-notes-downtime-tuesday-6-2-news-roundup-248029?page=2) [Legion-era event guide](https://www.wowhead.com/guide/world-events/pvp/comprehensive-ashran-guide)
+
+## Verification
+
+- The isolated native regression ran all four events for Alliance and Horde. It used the real quest log, map, spell, aura, object and creature paths. It covered a spent ore object, the wrong cart, a death drop picked up by the rival, leaving with ore or spirits, an interrupted spirit channel, tied capture pressure, the 1,500-point finish, alternating player and pet final blows, replayed kill callbacks, mark stacks, Rukmaz deposits and canceled-event credit. Both winners received four generic quest credits and the rival received zero.
+- The retained Stadium and commander regression passed through original reward delivery for quests 38923, 38924, 38925 and 38926. The isolated snapshot initially lacked world migration 2026_12_16_37 and denied the Horde follow-up. Loading the matching migration made the same test pass. The initial spirit-channel failure exposed the real 165112 requirement. A later fixture retry accounted for wall-clock spell cooldowns while advancing event timers directly. The modeled instance lifecycle regression also passed.
+- The final link includes the compiled Ashran controller and report-use packet handler. The canonical worldserver SHA-256 is `701200F744AD75E0C4B515A73A650E405083AF00FFA9F9102108DC77A8AD9F53`. An owned canonical start applied world migration 2026_12_17_01 and reached ready. It shut down normally with exit 0. Read-only verification confirmed both object bindings, the spell binding and level 100 for Marked Apexis Windwraith on the live world schema.
+- The final native, retained and canonical checks produced no new or changed crash reports, appended DBErrors, warnings or assertions. The existing mixed DBErrors file remains 15,659 bytes. Cleanup reclaimed 359,860,140 bytes from 30 temporary build files. The local archive under `build-extractors/bin/Release/fixed/ashran-side-events-2026-12-17` holds the evidence, SHA-256 receipts, deletion manifest and the previous canonical executable for rollback.
+
+Actual client testing remains open for event and extra-action visuals, original ghost stealth and patrol behavior, battle timing with multiple clients, the exact capture presentation and standalone bonus rewards. The scripted follow-up and native regressions cover quest progression and the original Domination reward paths.

@@ -197,6 +197,7 @@ enum eAshranEvents
     EventRisenSpirits,
     EventOgreFires,
     EventStadiumRacing,
+    EventAshranExcavation,
     MaxEvents
 };
 
@@ -1436,7 +1437,7 @@ uint32 const g_EventWarnTexts[MaxEvents] =
     //TrinityStrings::LangAshranReserved2,
     //TrinityStrings::LangAshranReserved3,
     //TrinityStrings::LangSendStadiumRacingEvent
-    0,0,0,0,0
+    0,0,0,0,0,0
 };
 
 creature_type const g_Korlok            = { KorlokTheOgreKing, TEAM_OTHER, AshranMapID, 4533.17f, -4446.13f, 28.3867f, 1.56182f };

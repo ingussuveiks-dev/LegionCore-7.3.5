@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "AshranMgr.hpp"
+#include "AshranSideEvents.hpp"
 #include "SpellScript.h"
 
 /// Blade Twister - 178795
@@ -927,6 +928,7 @@ class spell_ashran_horde_and_alliance_racer : public SpellScriptLoader
 
 void AddSC_AshranSpells()
 {
+    AddSC_AshranSideEvents();
     new spell_ashran_blade_twister();
     new spell_ashran_emberfall_living_bomb();
     new spell_ashran_faction_rewards();

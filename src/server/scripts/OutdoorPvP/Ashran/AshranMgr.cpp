@@ -8,6 +8,7 @@
 
 #include "AshranMgr.hpp"
 #include "AshranCorpseLoot.h"
+#include "AshranSideEvents.hpp"
 #include "Packets/ChatPackets.h"
 #include "Packets/WorldStatePackets.h"
 
@@ -607,7 +608,7 @@ uint8 OPvPCapturePoint_Graveyard::GetGraveyardState() const
     return m_GraveyardState;
 }
 
-OutdoorPvPAshran::OutdoorPvPAshran()
+OutdoorPvPAshran::OutdoorPvPAshran() : m_SideEvents(std::make_unique<AshranSideEvents>(*this))
 {
     m_GraveYard = nullptr;
     std::fill(std::begin(m_ControlPoints), std::end(m_ControlPoints), nullptr);
@@ -782,6 +783,7 @@ void OutdoorPvPAshran::HandlePlayerLeaveMap(ObjectGuid guid, uint32 mapID)
     if (!player)
         return;
 
+    m_SideEvents->Leave(*player, 0, false);
     if (player->GetTeamId() < TEAM_NEUTRAL)
     {
         m_InvitedPlayers[player->GetTeamId()].erase(player->GetGUID());
@@ -843,6 +845,7 @@ void OutdoorPvPAshran::HandlePlayerLeaveArea(ObjectGuid guid, uint32 areaID)
     if (!player)
         return;
 
+    m_SideEvents->Leave(*player, areaID, false);
     if (player->GetMapId() == AshranNeutralMapID)
     {
         if (areaID == AshranPreAreaHorde || areaID == AshranPreAreaAlliance)
@@ -878,6 +881,7 @@ void OutdoorPvPAshran::HandlePlayerKilled(Player* player)
         player->GetTeamId() >= TEAM_NEUTRAL || player->isGameMaster())
         return;
 
+    m_SideEvents->Leave(*player, 0, true);
     // The death callback can repeat before the player releases or resurrects.
     auto [death, fresh] = m_PlayerCorpseLoots.try_emplace(player->GetGUID(), CorpseLoot{ uint8(player->GetTeamId()), 0, 0 });
     if (!fresh)
@@ -895,6 +899,7 @@ void OutdoorPvPAshran::HandlePlayerKilled(Player* player)
 
 void OutdoorPvPAshran::HandleKill(Player* killer, Unit* killed)
 {
+    m_SideEvents->HandleKill(*killer, *killed);
     std::string l_Str = killer->GetSession()->GetTrinityString(LangDisplaySlainCounter);
     uint8 l_SlayCount = 0;
 
@@ -1185,6 +1190,7 @@ bool OutdoorPvPAshran::Update(uint32 p_Diff)
     ScheduleNextBattle(p_Diff);
     ScheduleEndOfBattle(p_Diff);
     ScheduleInitPoints(p_Diff);
+    m_SideEvents->Update(p_Diff);
     ScheduleEventsUpdate(p_Diff);
     ScheduleGladiatorRespawn(p_Diff);
 
@@ -1335,7 +1341,10 @@ void OutdoorPvPAshran::ScheduleEventsUpdate(uint32 p_Diff)
         if (m_AshranEvents[l_Index] <= l_TimeForWarn && !m_AshranEventsWarned[l_Index])
         {
             m_AshranEventsWarned[l_Index] = true;
-            SendEventWarningToPlayers(g_EventWarnTexts[l_Index]);
+            if (AshranSideEvents::Handles(l_Index))
+                m_SideEvents->Warn(l_Index);
+            else
+                SendEventWarningToPlayers(g_EventWarnTexts[l_Index]);
         }
 
         if (m_AshranEvents[l_Index] <= p_Diff)
@@ -1365,10 +1374,16 @@ void OutdoorPvPAshran::ScheduleGladiatorRespawn(uint32 p_Diff)
 
 void OutdoorPvPAshran::StartEvent(uint8 p_EventID)
 {
-    if (p_EventID >= MaxEvents)
+    if (p_EventID >= MaxEvents || m_AshranEventsLaunched[p_EventID])
         return;
 
     m_AshranEventsLaunched[p_EventID] = true;
+
+    if (AshranSideEvents::Handles(p_EventID))
+    {
+        m_SideEvents->Start(p_EventID);
+        return;
+    }
 
     switch (p_EventID)
     {
@@ -1408,6 +1423,13 @@ void OutdoorPvPAshran::EndEvent(uint8 p_EventID, bool p_ScheduleNext /*= true*/)
 
     if (p_ScheduleNext)
         m_AshranEvents[p_EventID] = AshranEventTimer * MINUTE * IN_MILLISECONDS;
+
+    if (AshranSideEvents::Handles(p_EventID))
+    {
+        m_AshranEventsLaunched[p_EventID] = false;
+        m_SideEvents->Stop(p_EventID);
+        return;
+    }
 
     switch (p_EventID)
     {
@@ -1546,17 +1568,7 @@ void OutdoorPvPAshran::FillInitialWorldStates(WorldPackets::WorldState::InitWorl
     packet.Worldstates.emplace_back(WorldStateLapsAlliance, int32(WorldStateDisabled));
     packet.Worldstates.emplace_back(WorldStateLapsHorde, int32(WorldStateDisabled));
 
-    packet.Worldstates.emplace_back(WorldStateOreCollectedAlliance, int32(WorldStateDisabled));
-    packet.Worldstates.emplace_back(WorldStateOreCollectedHorde, int32(WorldStateDisabled));
-    packet.Worldstates.emplace_back(WorldStateEnableOreCollection, int32(WorldStateDisabled));
-
-    packet.Worldstates.emplace_back(WorldStateFiresScoringAlliance, int32(WorldStateDisabled));
-    packet.Worldstates.emplace_back(WorldStateFiresScoringHorde, int32(WorldStateDisabled));
-    packet.Worldstates.emplace_back(WorldStateFiresScoringEnabled, int32(WorldStateDisabled));
-
-    packet.Worldstates.emplace_back(WorldStateRisenSpiritsCapturedAlliance, int32(WorldStateDisabled));
-    packet.Worldstates.emplace_back(WorldStateRisenSpiritsCapturedHorde, int32(WorldStateDisabled));
-    packet.Worldstates.emplace_back(WorldStateRisenSpiritsCaptureEnabled, int32(WorldStateDisabled));
+    m_SideEvents->FillWorldStates(packet);
 
     if (m_GraveYard)
     {
@@ -1653,15 +1665,7 @@ void OutdoorPvPAshran::SendRemoveWorldStates(Player* player)
     player->SendUpdateWorldState(WorldStateEnableLapsEvent, 0);
     player->SendUpdateWorldState(WorldStateLapsAlliance, 0);
     player->SendUpdateWorldState(WorldStateLapsHorde, 0);
-    player->SendUpdateWorldState(WorldStateOreCollectedAlliance, 0);
-    player->SendUpdateWorldState(WorldStateOreCollectedHorde, 0);
-    player->SendUpdateWorldState(WorldStateEnableOreCollection, 0);
-    player->SendUpdateWorldState(WorldStateFiresScoringAlliance, 0);
-    player->SendUpdateWorldState(WorldStateFiresScoringHorde, 0);
-    player->SendUpdateWorldState(WorldStateFiresScoringEnabled, 0);
-    player->SendUpdateWorldState(WorldStateRisenSpiritsCapturedAlliance, 0);
-    player->SendUpdateWorldState(WorldStateRisenSpiritsCapturedHorde, 0);
-    player->SendUpdateWorldState(WorldStateRisenSpiritsCaptureEnabled, 0);
+    m_SideEvents->RemoveWorldStates(*player);
     player->SendUpdateWorldState(WorldStateNextBattleTimestamp, 0);
     player->SendUpdateWorldState(WorldStateNextBattleEnabled, 0);
     player->SendUpdateWorldState(WorldStateTimeRemainingForBoss, 0);
@@ -1696,6 +1700,13 @@ void OutdoorPvPAshran::HandleBFMGREntryInviteResponse(bool accepted, Player* pla
 
 bool OutdoorPvPAshran::HandleOpenGo(Player* player, ObjectGuid guid)
 {
+    if (guid.GetEntry() == 233143 || guid.GetEntry() == 233168)
+    {
+        if (GameObject* ore = m_map->GetGameObject(guid))
+            m_SideEvents->TakeOre(*player, *ore);
+        return true;
+    }
+
     if (m_Objects[AncientArtifactSpawn] == guid)
     {
         if (Aura* aura = player->AddAura(SpellAncientArtifact, player))
@@ -1956,9 +1967,6 @@ void OutdoorPvPAshran::InitializeEvents()
     for (uint8 l_Index = 0; l_Index < MaxEvents; ++l_Index)
     {
         l_Timer += l_TimerInterval;
-        if (l_Index != EventKorlokTheOgreKing && l_Index != EventStadiumRacing)
-            continue;
-
         m_AshranEvents[l_Index] = l_Timer;
     }
 }

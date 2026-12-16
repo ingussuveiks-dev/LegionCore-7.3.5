@@ -89,8 +89,11 @@ protected:
     uint32 m_ControlTime;
 };
 
+class AshranSideEvents;
+
 class OutdoorPvPAshran : public OutdoorPvP
 {
+    friend class AshranSideEvents;
     using PlayerTimerMap = std::map<ObjectGuid, uint32>;
     struct CorpseLoot
     {
@@ -135,6 +138,7 @@ public:
     void EndEvent(uint8 p_EventID, bool p_ScheduleNext = true);
     void SendEventWarningToPlayers(uint32 p_LangID);
     void SetEventData(uint8 p_EventID, uint8 teamID, uint32 p_Data);
+    AshranSideEvents& SideEvents() { return *m_SideEvents; }
 
     void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override;
     void SendRemoveWorldStates(Player* player) override;
@@ -189,6 +193,7 @@ public:
 
 private:
 
+    std::unique_ptr<AshranSideEvents> m_SideEvents;
     OPvPCapturePoint_Graveyard* m_GraveYard;
     OPvPCapturePoint_Middle* m_ControlPoints[MaxBattleType];
     ObjectGuid m_GenericMoPGuids[MaxBattleType];
