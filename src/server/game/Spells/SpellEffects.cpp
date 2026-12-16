@@ -80,6 +80,8 @@
 #include "TanaanPlanningMap.h"
 #include "EmbassyAllyChoice.h"
 #include "QuestData.h"
+#include "Scenario.h"
+#include "ScenarioMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptsData.h"
 #include "SharedDefines.h"
@@ -2190,6 +2192,19 @@ void Spell::EffectJump(SpellEffIndex effIndex)
         m_caster->GetMotionMaster()->MoveJump(*unitTarget, speedXY, speedZ, m_spellInfo->Id, false, &arrivalCast);
 }
 
+namespace
+{
+bool IsVoiceOfThunderPickup(Unit const* caster)
+{
+    Player const* player = caster->ToPlayer();
+    if (!player || player->GetMapId() != 1526 || player->GetQuestStatus(39771) != QUEST_STATUS_INCOMPLETE)
+        return false;
+
+    Scenario const* scenario = sScenarioMgr->GetScenario(player->GetInstanceId());
+    return scenario && scenario->GetScenarioId() == 976 && scenario->GetCurrentStep() == 3;
+}
+}
+
 void Spell::EffectJumpDest(SpellEffIndex effIndex)
 {
     if (effectHandleMode != SPELL_EFFECT_HANDLE_LAUNCH)
@@ -2270,7 +2285,10 @@ void Spell::EffectJumpDest(SpellEffIndex effIndex)
     float speedXY, speedZ;
     float distance = m_caster->GetExactDist(x, y, z);
     CalculateJumpSpeeds(effIndex, distance, speedXY, speedZ);
-    if (councilGiftJump)
+    bool const fistOfRaDenPickup = m_spellInfo->Id == 199859 && triggered_spell_id == 199862;
+    if (fistOfRaDenPickup && !IsVoiceOfThunderPickup(m_caster))
+        return;
+    if (councilGiftJump || fistOfRaDenPickup)
         speedXY = std::max(speedXY, 0.01f); // A retry may start on the exact landing point.
     m_caster->SetSplineTimer(0);
 
@@ -2294,7 +2312,8 @@ void Spell::EffectJumpDest(SpellEffIndex effIndex)
         m_spellInfo->Id == 209683 && arrivalCast.SpellId == 209684;
     bool warswordsLanding = m_caster->GetMapId() == 1511 &&
         m_spellInfo->Id == 205744 && arrivalCast.SpellId == 191477;
-    if (m_caster->IsPlayer() && (skyholdDeparture || stromkarExecution || stromkarRecoil || sharasdalAcquisition || warswordsLanding || councilGiftJump))
+    if (m_caster->IsPlayer() && (skyholdDeparture || stromkarExecution || stromkarRecoil || sharasdalAcquisition || warswordsLanding ||
+        councilGiftJump || fistOfRaDenPickup))
         arrivalCast.Target = m_caster->GetGUID();
     if (!arrivalCast.SpellId && delayCast)
     {
@@ -10024,10 +10043,14 @@ void Spell::EffectHealBattlePetPct(SpellEffIndex /*effIndex*/)
 //! Based on SPELL_EFFECT_ACTIVATE_SCENE3 spell 117790
 void Spell::SendScene(SpellEffIndex effIndex)
 {
-    // Both Thunderlord cage scenes select a destination and have no unit hit for this effect.
+    // These destination scenes have no unit hit for this effect.
     bool const daggRescue = m_caster->GetMapId() == 1116 && (m_spellInfo->Id == 160520 || m_spellInfo->Id == 160588);
-    SpellEffectHandleMode const sceneMode = daggRescue ? SPELL_EFFECT_HANDLE_HIT : SPELL_EFFECT_HANDLE_HIT_TARGET;
-    if (effectHandleMode != sceneMode || !m_caster->IsPlayer() || (daggRescue && !m_targets.HasDst()))
+    bool const fistOfRaDenPickup = m_spellInfo->Id == 199862;
+    if (fistOfRaDenPickup && !IsVoiceOfThunderPickup(m_caster))
+        return;
+    bool const destinationScene = daggRescue || fistOfRaDenPickup;
+    SpellEffectHandleMode const sceneMode = destinationScene ? SPELL_EFFECT_HANDLE_HIT : SPELL_EFFECT_HANDLE_HIT_TARGET;
+    if (effectHandleMode != sceneMode || !m_caster->IsPlayer() || (destinationScene && !m_targets.HasDst()))
         return;
 
     Position pos;
