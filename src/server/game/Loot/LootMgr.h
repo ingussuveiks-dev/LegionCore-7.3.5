@@ -308,7 +308,7 @@ class LootTemplate
         // Adds an entry to the group (at loading stage)
         void AddEntry(LootStoreItem& item);
         // Rolls for every item in the template and adds the rolled items the the loot
-        void Process(Loot& loot, bool rate, uint8 groupId = 0) const;
+        void Process(Loot& loot, bool rate, uint8 groupId = 0, bool carryingForgeworkerBundle = false) const;
         void ProcessOploteChest(Loot& loot) const;
         void ProcessChallengeChest(Loot& loot, uint32 lootId, Challenge* _challenge) const;
         void ProcessItemLoot(Loot& loot) const;

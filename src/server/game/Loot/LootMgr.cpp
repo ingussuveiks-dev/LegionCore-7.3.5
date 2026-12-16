@@ -878,16 +878,14 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
         else if(personal && isRareOrGo)
             tab->ProcessRareOrGoLoot(*this);
         else
-            tab->Process(*this, store.IsRatesAllowed());          // Processing is done there, callback via Loot::AddItem()
+        {
+            // Corpse loot is generated before death removes the worker's visible bundle.
+            bool const carryingForgeworkerBundle = &store == &LootTemplates_Creature && lootId == BlackrockForgeworker::Entry &&
+                creature && creature->GetEntry() == BlackrockForgeworker::Entry && creature->GetMapId() == BlackrockForgeworker::MapId &&
+                creature->HasAura(BlackrockForgeworker::CarryingWeapons);
+            tab->Process(*this, store.IsRatesAllowed(), 0, carryingForgeworkerBundle);
+        }
     }
-
-    // Corpse loot is generated before death removes the worker's visible bundle.
-    if (&store == &LootTemplates_Creature && lootId == BlackrockForgeworker::Entry && creature &&
-        creature->GetEntry() == BlackrockForgeworker::Entry && creature->GetMapId() == BlackrockForgeworker::MapId &&
-        creature->HasAura(BlackrockForgeworker::CarryingWeapons))
-        for (auto& item : quest_items)
-            if (item.item.ItemID == BlackrockForgeworker::BlackrockWeapon)
-                item.count = BlackrockForgeworker::WeaponsPerBundle;
 
     if (&store == &LootTemplates_Pickpocketing)
         AlabasCoins::FilterPocketLoot(*this, *lootOwner);
@@ -2674,7 +2672,7 @@ void LootTemplate::CopyConditions(ConditionList conditions)
 }
 
 // Rolls for every item in the template and adds the rolled items the the loot
-void LootTemplate::Process(Loot& loot, bool rate, uint8 groupId) const
+void LootTemplate::Process(Loot& loot, bool rate, uint8 groupId, bool carryingForgeworkerBundle) const
 {
     if (groupId)                                            // Group reference uses own processing of the group
     {
@@ -2698,7 +2696,9 @@ void LootTemplate::Process(Loot& loot, bool rate, uint8 groupId) const
         if (i->ClassificationMask && !(i->ClassificationMask & loot._ClassificationMask))
             continue;
 
-        if (!i->Roll(rate, lootOwner->GetMap()->IsDungeon(), _isZoneLoot))
+        bool const bundleDrop = carryingForgeworkerBundle && i->needs_quest && i->itemid == BlackrockForgeworker::BlackrockWeapon &&
+            i->type == LOOT_ITEM_TYPE_ITEM && !i->reference;
+        if (!bundleDrop && !i->Roll(rate, lootOwner->GetMap()->IsDungeon(), _isZoneLoot))
             continue;                                         // Bad luck for the entry
 
         if (!CheckItemCondition(lootOwner, i->itemid, i->type))
@@ -2737,6 +2737,13 @@ void LootTemplate::Process(Loot& loot, bool rate, uint8 groupId) const
             uint32 maxcount = uint32(float(i->maxcount) * sWorld->getRate(RATE_DROP_ITEM_REFERENCED_AMOUNT));
             for (uint32 loop = 0; loop < maxcount; ++loop)    // Ref multiplicator
                 Referenced->Process(loot, rate, i->groupid);
+        }
+        else if (bundleDrop)
+        {
+            LootStoreItem bundle = *i;
+            bundle.mincount = BlackrockForgeworker::WeaponsPerBundle;
+            bundle.maxcount = BlackrockForgeworker::WeaponsPerBundle;
+            loot.AddItem(bundle);
         }
         else                                                  // Plain entries (not a reference, not grouped)
             loot.AddItem(*i);                                 // Chance is already checked, just add

@@ -140,6 +140,41 @@ Creature& WaitForForgeworkerBundle(Map& map, bool carrying)
     return worker;
 }
 
+void CheckForgeworkerBundleWithFailedRoll(DungeonPlayer& player, Map& map, bool alliance)
+{
+    auto const* item = sObjectMgr->GetItemTemplate(PrepareWeapons);
+    Require(item && item->GetQuality() == ITEM_QUALITY_NORMAL, "The quarry weapon fixture must use the normal item loot rate");
+
+    struct RestoreLootRates
+    {
+        float NormalRate = sWorld->getRate(RATE_DROP_ITEM_NORMAL);
+        bool DungeonOnlyX1 = sWorld->getBoolConfig(CONFIG_DROP_DUNGEON_ONLY_X1);
+        ~RestoreLootRates()
+        {
+            sWorld->setRate(RATE_DROP_ITEM_NORMAL, NormalRate);
+            sWorld->setBoolConfig(CONFIG_DROP_DUNGEON_ONLY_X1, DungeonOnlyX1);
+        }
+    } restore;
+
+    sWorld->setRate(RATE_DROP_ITEM_NORMAL, 0.0f);
+    sWorld->setBoolConfig(CONFIG_DROP_DUNGEON_ONLY_X1, false);
+    Require(LootTemplates_Creature.IsRatesAllowed() &&
+        !LootStoreItem(PrepareWeapons, 0, 0, 97.3495f, true, 0, 0, 1, 1).Roll(true, map.IsDungeon()),
+        "The ordinary corpse's weapon roll must fail in this check");
+
+    uint32 const before = player.GetItemCount(PrepareWeapons);
+    WaitForForgeworkerBundle(map, false);
+    Require(!LootQuarryWorker(player, map, ForgeworkerCarrier, Forgeworker, !alliance) &&
+        player.GetItemCount(PrepareWeapons) == before,
+        "The unloaded carrier ignored the failed weapon roll");
+    WaitForForgeworkerBundle(map, true);
+    Require(LootQuarryWorker(player, map, ForgeworkerCarrier, Forgeworker, alliance) == BlackrockForgeworker::WeaponsPerBundle &&
+        player.GetItemCount(PrepareWeapons) == before + BlackrockForgeworker::WeaponsPerBundle,
+        "A carried bundle must yield five weapons even when the ordinary roll fails");
+    std::cout << "PASS five quest weapons from a carried bundle with the ordinary roll disabled for race "
+        << unsigned(player.getRace()) << '\n';
+}
+
 void CheckForgeworkerBundleLoot(DungeonPlayer& player, Map& map, bool alliance)
 {
     auto& rack = FindOriginalGameObject(map, CarrierRack, CarrierRackEntry);
@@ -152,6 +187,8 @@ void CheckForgeworkerBundleLoot(DungeonPlayer& player, Map& map, bool alliance)
     WaitForForgeworkerBundle(map, true);
 
     bool const counterfactual = std::getenv("LEGION_TANAAN_FORGEWORKER_STOCK_LOOT") != nullptr;
+    if (!counterfactual)
+        CheckForgeworkerBundleWithFailedRoll(player, map, alliance);
     for (bool carrying : {true, false})
     {
         uint32 quantity = 0;
