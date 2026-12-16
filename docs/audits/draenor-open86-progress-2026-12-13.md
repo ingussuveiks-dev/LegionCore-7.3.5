@@ -110,6 +110,8 @@ Pēc abu atlīdzību sekojošajā 34439 *The Battle of the Forge* darba serverī
 
 ## Novērojumi, kas vēl vajadzīgi spēles klientā
 
+Servera kartei atjaunoti 35 tukši piedāvājuma punkti 26 šī audita kvestiem. Kvestu 33461, 35166, 35013 un 35035 esošie mērķu punkti sakrīt ar 26972 katalogu. Kartes attēlojums un pilnie gājieni joprojām jāpārbauda spēles klientā. [Piedāvājumu kartes datu pārbaude](draenor-offer-map-points-2026-12-16.md)
+
 | Maršruts | Vēl jāpārbauda 7.3.5 klientā |
 |---|---|
 | Shattrath 33731 un 34099 | Abi klāju lidojumi, kamera un aura, Blackhand uzbrukumi un reāla atkārtota pieslēgšanās pēc iziešanas vai instances slēgšanas. [Shattrath lidojumu audits](shattrath-ship-transfer-evidence-2026-12-15.md) |
