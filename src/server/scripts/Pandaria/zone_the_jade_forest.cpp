@@ -2908,6 +2908,38 @@ public:
 };
 }
 
+namespace
+{
+constexpr uint32 OnwardAndInward = 31745;
+constexpr uint32 PawdonArrival = 67070;
+constexpr uint64 PawdonRogersSpawn = 19616246;
+
+struct npc_jade_forest_pawdon_rogers : ScriptedAI
+{
+    explicit npc_jade_forest_pawdon_rogers(Creature* npc) : ScriptedAI(npc) { }
+
+    void MoveInLineOfSight(Unit* unit) override
+    {
+        if (auto player = unit->ToPlayer())
+            Arrive(*player);
+        ScriptedAI::MoveInLineOfSight(unit);
+    }
+
+    void sGossipHello(Player* player) override { Arrive(*player); }
+
+private:
+    void Arrive(Player& player)
+    {
+        if (me->GetMapId() == MapId && me->GetDBTableGUIDLow() == PawdonRogersSpawn && player.IsAlive() &&
+            player.CanContact() && !player.IsSpectator() && !player.HasPendingTeleport() && !player.GetVehicle() &&
+            !player.isInFlight() && !player.IsFlying() && !player.IsFalling() &&
+            player.GetQuestStatus(OnwardAndInward) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(OnwardAndInward, PawdonArrival) &&
+            me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) && player.IsWithinLOSInMap(me))
+            player.KilledMonsterCredit(PawdonArrival);
+    }
+};
+}
+
 void AddSC_the_jade_forest()
 {
     RegisterCreatureAI(npc_jade_forest_cho_escort_giver);
@@ -2917,6 +2949,7 @@ void AddSC_the_jade_forest()
     RegisterCreatureAI(npc_jade_forest_pei_zhi_ritual);
     RegisterSpellScript(spell_jade_forest_tan_chao_energize);
     new player_jade_forest_tan_chao();
+    RegisterCreatureAI(npc_jade_forest_pawdon_rogers);
     new npc_arboretum_skythorn();
     RegisterCreatureAI(npc_arboretum_hatching_view);
     RegisterCreatureAI(npc_arboretum_windblade);
