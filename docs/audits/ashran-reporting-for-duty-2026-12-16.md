@@ -15,3 +15,9 @@ Alliance 36130 sarunu tagad ieskaita novietotais Misirin Stouttoe 88682. Horde 3
 Migrācija `2026_12_16_34_ashran_reporting_for_duty.sql` ir `RELEASED` ar SHA-1 `1B60863B144918238D2223E1186658EE912FB8C6`. Kanoniskais `worldserver.exe` sasniedza gatavību un pabeidza darbu ar kodu 0. Tā SHA-256 ir `A320D8E6299EB2BCF9DEB90080A748794BF21829F3750D0ED9DE0E34C90C0EDA`. Linkera karte apstiprina `MapInstanced.obj`, `Map.obj`, `Player.obj`, `AshranNPCAlliance.obj` un `AshranQuest.obj`. Iepriekšējais 15 659 baitu jauktais kļūdu žurnāls ir saglabāts.
 
 `build-extractors/bin/Release/fixed/2026-12-16-ashran-reporting-for-duty/` glabā 241 ar kontrolsummām pārbaudītu pierādījumu failu. Arhīva manifesta SHA-256 ir `DDA643D4DC3C2E70606768CD7C56600F8060CA433FC660CD95F9E5B443999255`. Noņemti 23 atjaunojami būves faili, kopā 502 029 101 baits. Dzēšanas manifesta SHA-256 ir `3CE764B5F62F3DC3E6CBD27363D22D603345735534CB11D66B324543C1CA4FD3`. Iepriekšējās kanoniskās būves kopija ar pārbaudītu kontrolsummu saglabāta vietējā uzdevuma atjaunošanas mapē.
+
+## Fragmentu nodošanas pārbaude
+
+Paplašinātais `NativeAshranReporting.cpp` pārbaudīja 36133 un 36198 no sākotnējā piedāvājuma līdz Ecilam un Fura atlīdzībai. Testa pretiniekam ielika fragmentus testa sākuma stāvoklī. Spēlētājs pēc tam paņēma 499 un vēl vienu no diviem pretinieku līķiem ar parasto Ashran laupījuma paketi. Atkārtota nāves vai laupījuma apstrāde piešķīrumu nedublēja. Pie 499 kvestu vēl nevarēja nodot. Pie 500 sākotnējais NPC piešķīra atlīdzību un izņēma 500 fragmentus. Spēles kodu mainīt nevajadzēja.
+
+Pārbaudē `fragments-02` saistīti arī faktiskie `Player.obj`, `Map.obj` un `MapInstanced.obj`, lai aptvertu 25. režīma izvēli. Izejas kods 0. Pēc pārbaudes nebija jaunu vai mainītu avāriju, jaunu `DBErrors.log` rindu vai servera brīdinājumu un kļūdu. Pārbaude aptver PvP laupījumu un atlīdzības paketes. Spēlētāja vadīta izspēle un PvE fragmentu avoti ir atsevišķas pārbaudes.

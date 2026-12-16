@@ -1,7 +1,9 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
 #include "AshranMgr.hpp"
+#include "Corpse.h"
 #include "CreatureTextMgr.h"
+#include "LootPackets.h"
 #include "MapInstanced.h"
 #include "MapManager.h"
 
@@ -46,7 +48,46 @@ void TalkTo(LootPlayer& player, Creature& actor)
     player.Unit::Update(300);
 }
 
-void CheckBriefing(Map& map, Briefing const& route, bool baseline)
+void CollectFragments(OutdoorPvPAshran& ashran, LootPlayer& player, Creature& receiver, uint8 opposingRace,
+    uint32 low, uint32 amount)
+{
+    Map& map = *player.GetMap();
+    LootPlayer victim(KeepSession(map, "Ashran fragment source"), map, low, receiver.GetPosition());
+    PrepareVisitor(victim, opposingRace);
+    victim.SetLevel(100);
+    victim.SetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT, amount * 2 + 1, false);
+    victim.setDeathState(DEAD);
+    ashran.HandlePlayerKilled(&victim);
+    ashran.HandlePlayerKilled(&victim);
+    Require(victim.GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT) == amount + 1, "The original death did not deduct one fragment share");
+
+    auto* body = new Corpse(CORPSE_RESURRECTABLE_PVP);
+    Require(body->Create(low, &victim), "The Ashran fragment corpse did not initialize");
+    sObjectAccessor->AddCorpse(body);
+    Require(map.AddToMap(body), "The Ashran fragment corpse did not enter the battlefield");
+    victim.RemovedInsignia(&player);
+    auto const guid = ObjectGuid::Create<HighGuid::Corpse>(map.GetId(), 0, low);
+    auto* bones = ObjectAccessor::GetCorpse(player, guid);
+    auto* loot = player.GetPersonalLoot(guid);
+    Require(bones && loot && loot->isOpen && loot->GetLootOwner() == &player, "The native corpse did not publish owned fragment loot");
+    auto fragment = std::find_if(loot->items.begin(), loot->items.end(), [](LootItem const& item)
+        { return item.item.CurrencyID == CURRENCY_TYPE_ARTIFACT_FRAGMENT; });
+    Require(fragment != loot->items.end() && fragment->count == amount, "The native corpse published the wrong fragment share");
+    WorldPackets::Loot::AutoStoreLootItem request{WorldPacket(CMSG_LOOT_ITEM)};
+    request.Loot.emplace_back();
+    request.Loot.back().Object = loot->GetGUID();
+    request.Loot.back().LootListID = uint32(std::distance(loot->items.begin(), fragment) + 1);
+    auto const before = player.GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT);
+    player.GetSession()->HandleAutostoreLootItemOpcode(request);
+    player.GetSession()->HandleAutostoreLootItemOpcode(request);
+    Require(player.GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT) == before + amount, "The native loot packet did not pay the fragment share exactly once");
+    player.GetSession()->DoLootRelease(guid);
+    player.RemoveLoot(guid);
+    map.RemoveFromMap(bones, true);
+    ashran.HandlePlayerResurrects(&victim, AshranZoneID);
+}
+
+void CheckBriefing(Map& map, OutdoorPvPAshran& ashran, Briefing const& route, bool baseline)
 {
     auto giver = FindContact(map, route.Giver);
     Require(giver && giver->IsAlive(), "The original Reporting For Duty giver did not publish");
@@ -109,6 +150,18 @@ void CheckBriefing(Map& map, Briefing const& route, bool baseline)
     auto receiver = FindContact(map, route.Receiver);
     Require(receiver && receiver->IsAlive(), "The original fragment receiver did not publish");
     std::cout << "PASS Ashran quest " << route.Quest << " three original gossip packets and reward; fragment offer " << route.FollowUp << '\n';
+    Move(player, receiver->GetPosition());
+    uint8 const opposingRace = route.Race == RACE_ORC ? RACE_HUMAN : RACE_ORC;
+    CollectFragments(ashran, player, *receiver, opposingRace, route.FollowUp * 10, 499);
+    Require(player.GetQuestStatus(route.FollowUp) == QUEST_STATUS_INCOMPLETE &&
+        !player.CanRewardQuest(sQuestDataStore->GetQuestTemplate(route.FollowUp), false),
+        "499 fragments incorrectly qualified for turn-in");
+    CollectFragments(ashran, player, *receiver, opposingRace, route.FollowUp * 10 + 1, 1);
+    Require(player.GetQuestStatus(route.FollowUp) == QUEST_STATUS_COMPLETE, "500 looted fragments did not complete the quest");
+    Reward(player, *receiver, route.FollowUp);
+    Require(player.GetQuestRewardStatus(route.FollowUp) && !player.GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT),
+        "The original receiver did not reward the quest and consume 500 fragments");
+    std::cout << "PASS Ashran fragment quest " << route.FollowUp << " original PvP corpse loot, exact threshold and reward\n";
 }
 
 void CheckAshran()
@@ -145,6 +198,7 @@ void CheckAshran()
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{AshranMapID, {}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{AshranMapID, {}}});
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 14770345);
+    ObjectAccessor::SetGuidSize(HighGuid::Corpse, 362000);
     bool const baseline = std::getenv("ASHRAN_REPORTING_BASELINE") != nullptr;
     Difficulty const difficulty = baseline ? DIFFICULTY_PVEVP_SCENARIO : DIFFICULTY_WORLD_PVP_SCENARIO;
     Require(sDB2Manager.GetMapDifficultyData(AshranMapID, DIFFICULTY_WORLD_PVP_SCENARIO) != nullptr &&
@@ -169,12 +223,18 @@ void CheckAshran()
             "The old briefing spawn mask mismatch did not reproduce");
         std::cout << "EXPECTED COUNTERFACTUAL both givers absent in Ashran difficulty " << uint32(difficulty) << '\n';
         InstanceMap legacy(AshranMapID, 300, 0, DIFFICULTY_WORLD_PVP_SCENARIO, nullptr);
-        CheckBriefing(legacy, Alliance, true);
-        CheckBriefing(legacy, Horde, true);
+        OutdoorPvPAshran ashran;
+        CheckBriefing(legacy, ashran, Alliance, true);
+        CheckBriefing(legacy, ashran, Horde, true);
         return;
     }
-    CheckBriefing(map, Alliance, baseline);
-    CheckBriefing(map, Horde, baseline);
+    OutdoorPvPAshran ashran;
+    ashran.SetMap(&map);
+    std::set<OutdoorPvP*> controllers{&ashran};
+    map.OutdoorPvPList = &controllers;
+    CheckBriefing(map, ashran, Alliance, baseline);
+    CheckBriefing(map, ashran, Horde, baseline);
+    map.OutdoorPvPList = nullptr;
 }
 }
 
