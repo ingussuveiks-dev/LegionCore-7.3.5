@@ -1,0 +1,11 @@
+# Garrison Proving Grounds
+
+Lieutenant Thorn 79953 and Warmaster Zog 79740 now expose the existing solo queue 658 for their faction’s garrison quest. The original Arena option comes from gossip menu 16450. Map 1148 in scenario difficulty 12 checks the matching LFG group before recording arrival 72319. The real trial controller records the quest’s own Bronze criterion, 40585 for Alliance or 40589 for Horde, after a Bronze victory and a recorded arrival.
+
+The local 26972 criterion trees expect one of three Bronze spell signals that are missing from the installed spell catalogue. The instance uses the native quest criteria API when its Bronze trial actually completes. It does so for DPS, healer and tank Bronze. The existing controller still owns the waves, failure and achievement handling, and still supports the two Pandaria introductions.
+
+`NativeProvingGroundsIntroduction.cpp` used the placed Thorn and Zog, both existing Pandaria introductions and interior Rotun, native quest acceptance and reward packets, and the original trial controller. For each garrison faction it checked a missing queue, a matching queue, repeat arrival, a failed trial and all five real DPS Bronze illusion waves. Real creature deaths advanced the waves. The original garrison NPC then rewarded the quest. The server test set the matching group’s queue state directly and drove wave timing. Client matchmaking, camera and dialogue presentation, plus healer and tank combat, remain separate checks.
+
+The successful run `proving-07` and canonical startup showed no newly appended warnings, errors, assertions, crash reports or DB errors. Earlier controlled probe failures came from a generic map used for a garrison, global achievement state missing from the fixture, and a queue lookup that consulted group records for a player GUID. The successful run used the actual garrison map and initialized achievement state. The NPC now checks the player’s state in queue 658.
+
+The migration `2026_12_16_36_garrison_proving_grounds.sql` is `RELEASED` with SHA-1 `53BB2D169FFE3DD41392EFD7579C24A1CDD67DF2`. Both placements’ templates showed the new registration after the matching Release binary reached ready and shut down cleanly.

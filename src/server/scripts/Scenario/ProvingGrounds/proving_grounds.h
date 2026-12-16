@@ -22,6 +22,9 @@
 #include "ScenarioPackets.h"
 
 constexpr uint32 ProvingGroundsQueue = 658;
+constexpr uint32 ProvingGroundsArrival = 72319;
+constexpr uint32 AllianceProvingGroundsQuest = 37433;
+constexpr uint32 HordeProvingGroundsQuest = 37434;
 
 namespace ChallengeMedals
 {

@@ -24,8 +24,18 @@
 
 namespace
 {
-constexpr uint32 ProvingGroundsArrival = 72319;
-constexpr std::array<uint32, 2> ProvingGroundsIntroductions{33248, 33249};
+constexpr std::array<uint32, 4> ProvingGroundsIntroductions{
+    33248, 33249, AllianceProvingGroundsQuest, HordeProvingGroundsQuest
+};
+
+void CreditGarrisonBronzeTrial(Player& player)
+{
+    bool const alliance = player.GetTeam() == ALLIANCE;
+    uint32 const quest = alliance ? AllianceProvingGroundsQuest : HordeProvingGroundsQuest;
+    if (player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE &&
+        player.GetQuestObjectiveData(quest, ProvingGroundsArrival))
+        player.AchieveCriteriaCredit(alliance ? 40585 : 40589);
+}
 }
 
 class instance_proving_grounds : public InstanceMapScript
@@ -86,7 +96,8 @@ class instance_proving_grounds : public InstanceMapScript
 
                 // Rotun's queue opens the trial before the inside questgiver can take the introduction.
                 Group* group = player->GetGroup();
-                if (!group || !group->isLFGGroup() || sLFGMgr->GetDungeon(group->GetGUID()) != ProvingGroundsQueue)
+                if (instance->GetDifficultyID() != DIFFICULTY_N_SCENARIO || !group || !group->isLFGGroup() ||
+                    sLFGMgr->GetDungeon(group->GetGUID()) != ProvingGroundsQueue)
                     return;
 
                 for (uint32 quest : ProvingGroundsIntroductions)
@@ -188,6 +199,10 @@ class instance_proving_grounds : public InstanceMapScript
 
                                     if (Player* trialOwner = ObjectAccessor::FindPlayer(GetGuidData(PLAYER_DATA)))
                                     {
+                                        if (trialOwner->GetMap() == instance && instance->GetDifficultyID() == DIFFICULTY_N_SCENARIO &&
+                                            (trialEntry == TRIAL_DD_BRONZE || trialEntry == TRIAL_TANK_BRONZE || trialEntry == TRIAL_HEAL_BRONZE))
+                                            CreditGarrisonBronzeTrial(*trialOwner);
+
                                         if (trialEntry < TRIAL_DD_ENDLESS)
                                         {
                                             AchievementEntry const* AchievProveYourself = sAchievementStore.LookupEntry(invRewardType.find(trialEntry)->second);

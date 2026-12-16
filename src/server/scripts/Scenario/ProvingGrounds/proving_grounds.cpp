@@ -3339,9 +3339,29 @@ struct npc_proving_grounds_sikari_the_mistweaver : public customCreatureAI
         }
 };
 
-// Trial Master Rotun Queue 72536
+// Outdoor Rotun and the Draenor garrison questgivers share the solo trial queue.
 class npc_proving_grounds_trial_master_rotun_queue : public CreatureScript
 {
+    static bool CanEnter(Player* player, Creature* creature)
+    {
+        if (player->GetGroup() || sLFGMgr->GetState(player->GetGUID(), ProvingGroundsQueue) != lfg::LFG_STATE_NONE)
+            return false;
+
+        switch (creature->GetEntry())
+        {
+            case 72536:
+                return true;
+            case 79953:
+                return player->GetTeam() == ALLIANCE &&
+                    (player->GetQuestStatus(AllianceProvingGroundsQuest) != QUEST_STATUS_NONE);
+            case 79740:
+                return player->GetTeam() == HORDE &&
+                    (player->GetQuestStatus(HordeProvingGroundsQuest) != QUEST_STATUS_NONE);
+            default:
+                return false;
+        }
+    }
+
     public:
         npc_proving_grounds_trial_master_rotun_queue() : CreatureScript("npc_proving_grounds_trial_master_rotun_queue") { }
 
@@ -3349,7 +3369,7 @@ class npc_proving_grounds_trial_master_rotun_queue : public CreatureScript
         {
             player->PlayerTalkClass->ClearMenus();
 
-            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+            if (action == GOSSIP_ACTION_INFO_DEF + 1 && CanEnter(player, creature))
             {
                 lfg::LfgDungeonSet scenario = { ProvingGroundsQueue };
                 sLFGMgr->JoinLfg(player, lfg::PLAYER_ROLE_DAMAGE, scenario);
@@ -3365,8 +3385,11 @@ class npc_proving_grounds_trial_master_rotun_queue : public CreatureScript
             if (creature->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER))
                 player->PrepareQuestMenu(creature->GetGUID());
 
-            if (!player->GetGroup() && !sLFGMgr->GetQueueId(player->GetGUID()))
-                player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(creature), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            if (CanEnter(player, creature))
+            {
+                uint32 const menu = creature->GetEntry() == 79953 ? 16450 : player->GetDefaultGossipMenuForSource(creature);
+                player->ADD_GOSSIP_ITEM_DB(menu, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            }
 
             player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
             return true;

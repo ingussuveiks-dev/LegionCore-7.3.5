@@ -1,10 +1,13 @@
 #define BAELDUN_RESCUE_NATIVE_SUPPORT_ONLY
 #include "BaeldunRescueNative.cpp"
 #include "GroupMgr.h"
+#include "GarrisonMap.h"
+#include "GossipData.h"
 #include "DB2Stores.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
 #include "MapInstanced.h"
+#include "Scenario/ProvingGrounds/proving_grounds.h"
 
 void AddSC_instance_proving_grounds();
 void AddSC_proving_grounds();
@@ -24,9 +27,11 @@ constexpr uint32 Pandaria = 870, ProvingGrounds = 1148, ProvingQueue = 658, Arri
 
 void LoadIntroductions()
 {
-    LoadBarrensQuests(
+    std::string quests =
 #include "NativeProvingGroundsIntroduction.inc"
-        , 2);
+        ;
+    quests.replace(quests.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(33248,33249,37433,37434)");
+    LoadBarrensQuests(quests.c_str(), 4);
     auto nativeTrial = sLfgDungeonsStore.LookupEntry(ProvingQueue);
     auto nativeBasic = sLfgDungeonsStore.LookupEntry(640);
     for (auto entry : {nativeTrial, nativeBasic})
@@ -45,10 +50,11 @@ void LoadIntroductions()
             "The native map lookup did not expose the restored solo difficulty");
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(231605,231127,147040003)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33248,33249)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33248,33249)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(231605,231127,261244,261340,147040003,147040006)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(33248,33249,37433,37434)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(33248,33249,37433,37434)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template AS SELECT * FROM legion_world.instance_template WHERE map=1148");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option AS SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=16450");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
@@ -62,8 +68,14 @@ void LoadIntroductions()
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
-    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{Pandaria,{}},{ProvingGrounds,{}}});
-    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{Pandaria,{}},{ProvingGrounds,{}}});
+    sAchievementMgr->LoadCriteriaList();
+    sAchievementMgr->LoadCompletedAchievements();
+    sAchievementMgr->LoadRewards();
+    sGossipDataStore->LoadGossipMenuItems();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 147040007);
+    std::unordered_map<uint32, std::vector<uint32>> maps{{Pandaria, {}}, {ProvingGrounds, {}}, {1153, {}}, {1159, {}}};
+    dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_proving_grounds();
     AddSC_instance_proving_grounds();
@@ -145,6 +157,91 @@ void CheckIntroduction(uint32 quest, uint8 race, uint64 spawn)
     Require(player.GetQuestRewardStatus(quest), "Re-entry modified a previously rewarded introduction");
 }
 
+void CheckGarrisonTrial(uint32 quest, uint32 bronzeCriteria, uint8 race, uint32 home, uint64 spawn)
+{
+    MapInstanced garrisonParent(home, 336);
+    GarrisonMap outdoor(home, 336, 0, &garrisonParent, ObjectGuid::Create<HighGuid::Player>(quest));
+    MapInstanced parent(ProvingGrounds, 336);
+    InstanceMap trial(ProvingGrounds, 336, quest, DIFFICULTY_N_SCENARIO, &parent);
+    trial.CreateInstanceData(nullptr);
+    auto* script = trial.GetInstanceScript();
+    Creature& giver = Actor(outdoor, spawn);
+    Creature& rotun = InteriorRotun(trial);
+    auto const* placement = sObjectMgr->GetCreatureData(147040006);
+    Require(placement, "The original trial controller placement is missing");
+    trial.LoadGrid(placement->posX, placement->posY);
+    Creature* activeController = trial.GetCreature(script->GetGuidData(NPC_PROVING_GROUNDS_2));
+    Require(activeController && activeController->AI() && activeController->GetDBTableGUIDLow() == 147040006,
+        "The real trial controller is missing");
+    Creature& controller = *activeController;
+    LootPlayer player(KeepSession(outdoor, "Garrison Proving Grounds"), outdoor, quest, giver.GetPosition());
+    PrepareVisitor(player, race);
+    player.SetLevel(100);
+    Accept(player, giver, quest);
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The garrison trial quest could not be accepted");
+    Require(sScriptMgr->OnGossipHello(&player, &giver) && !player.PlayerTalkClass->GetGossipMenu().Empty(),
+        "The original garrison questgiver did not offer the arena queue");
+    Arrive(player, trial, rotun.GetPosition());
+    script->OnPlayerEnter(&player);
+    Require(!player.GetQuestObjectiveData(quest, Arrival), "An unqueued garrison arrival granted credit");
+
+    Group group;
+    group.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(quest, 0);
+    group.*Access(ProvingGroupFlags{}) = GROUP_FLAG_LFG;
+    sGroupMgr->AddGroup(&group);
+    player.SetGroup(&group, 0);
+    auto detach = [&player](Group* linked)
+    {
+        player.SetGroup(nullptr);
+        sGroupMgr->RemoveGroup(linked);
+    };
+    auto ownership = std::unique_ptr<Group, decltype(detach)>(&group, detach);
+    (sLFGMgr->*Access(ProvingSetDungeon{}))(group.GetGUID(), ProvingQueue);
+    script->OnPlayerEnter(&player);
+    script->OnPlayerEnter(&player);
+    Require(player.GetQuestObjectiveData(quest, Arrival) == 1 && player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE,
+        "The matching queue did not give one arrival objective before Bronze");
+    controller.AI()->DoAction(ACTION_DD_BRONZE_TRIAL);
+    controller.AI()->DoAction(ACTION_FAIL_TRIAL);
+    Require(!player.GetQuestObjectiveData(quest, bronzeCriteria), "A failed Bronze trial gave victory credit");
+    controller.AI()->DoAction(ACTION_DD_BRONZE_TRIAL);
+
+    uint32 nextWaveMs = 10000;
+    for (uint32 wave = 1; wave <= 5; ++wave)
+    {
+        controller.AI()->UpdateAI(nextWaveMs);
+        Require(controller.AI()->GetData(WAVE_DATA) == wave, "The original Bronze wave did not start");
+        std::set<Creature*> targets;
+        auto const& entries = invBronzeTrial.at(wave);
+        for (auto const& [entry, position] : entries)
+        {
+            std::list<Creature*> nearby;
+            controller.GetCreatureListWithEntryInGrid(nearby, entry, 100.0f);
+            for (auto* creature : nearby)
+                if (creature->IsAlive() && creature->ToTempSummon() &&
+                    creature->ToTempSummon()->GetSummonerGUID() == controller.GetGUID())
+                    targets.insert(creature);
+        }
+        Require(targets.size() == entries.size(), "The original trial did not produce the authored wave");
+        for (auto* target : targets)
+            player.Kill(target);
+        Require(!player.GetQuestObjectiveData(quest, bronzeCriteria), "An unfinished wave granted victory credit");
+        nextWaveMs = (20 + wave * 10) * IN_MILLISECONDS;
+    }
+
+    controller.AI()->UpdateAI(nextWaveMs);
+    player.Unit::Update(1500);
+    Require(player.GetQuestObjectiveData(quest, bronzeCriteria) == 1 && player.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE,
+        "Five real Bronze waves did not give one native quest criterion");
+    script->OnPlayerEnter(&player);
+    Require(player.GetQuestObjectiveData(quest, bronzeCriteria) == 1, "Re-entering duplicated the Bronze criterion");
+    ownership.reset();
+    Arrive(player, outdoor, giver.GetPosition());
+    Reward(player, giver, quest);
+    Require(player.GetQuestRewardStatus(quest), "The original questgiver did not reward Bronze");
+    std::cout << "PASS Garrison Proving Grounds " << quest << " real Bronze damage waves and original reward\n";
+}
+
 void CheckProvingGrounds()
 {
     LoadIntroductions();
@@ -158,6 +255,8 @@ void CheckProvingGrounds()
     CheckIntroduction(33248, RACE_HUMAN, 231605);
     CheckIntroduction(33249, RACE_ORC, 231127);
     std::cout << "PASS native Proving Grounds matched arrival, single credit and interior Rotun reward for both factions\n";
+    CheckGarrisonTrial(AllianceProvingGroundsQuest, 40585, RACE_HUMAN, 1159, 261340);
+    CheckGarrisonTrial(HordeProvingGroundsQuest, 40589, RACE_ORC, 1153, 261244);
 }
 }
 
