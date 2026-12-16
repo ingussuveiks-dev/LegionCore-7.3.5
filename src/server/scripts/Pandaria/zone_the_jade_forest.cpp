@@ -3290,6 +3290,210 @@ struct npc_jade_forest_riko_report_widow : ScriptedAI
 };
 }
 
+namespace
+{
+constexpr uint32 RellParkedGyro = 67067, RellFlyingGyro = 67068, Xhudaggab = 67069;
+constexpr uint64 RellGyroSpawn = 19616280;
+constexpr uint32 RellGyroSummon = 131866, XhudaggabSummon = 131868, RellParachute = 96038;
+Position const PawdonDrop{ -282.651f, -1759.68f, 109.0f, 4.32968f };
+Position const PawdonGround{ -282.651f, -1759.68f, 61.5941f, 4.32968f };
+Position const XhudaggabSite{ -259.8f, -1727.71f, 104.0f, 4.32968f };
+
+bool CanFlyToPawdon(Player& player)
+{
+    return player.IsInWorld() && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        player.GetMapId() == MapId && !player.HasPendingTeleport() &&
+        player.GetQuestStatus(OnwardAndInward) == QUEST_STATUS_INCOMPLETE;
+}
+
+struct npc_jade_forest_rell_gyrocopter : ScriptedAI
+{
+    explicit npc_jade_forest_rell_gyrocopter(Creature* npc) : ScriptedAI(npc) { }
+
+    void IsSummonedBy(Unit*) override
+    {
+        _start = me->GetPosition();
+        _climb = _start;
+        _climb.m_positionZ += 46.0f;
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+        me->setActive(true);
+    }
+
+    void OnCharmed(bool) override { }
+
+    void PassengerBoarded(Unit* unit, int8 seat, bool apply) override
+    {
+        auto player = unit->ToPlayer();
+        if (!player || TrainingOwner(*me) != player || seat != 0)
+            return;
+        if (apply && _stage == Waiting)
+        {
+            _stage = Climbing;
+            FlyTo(_climb);
+        }
+        else if (!apply && _stage != Dropping)
+        {
+            _stage = Stopping;
+            if (player->IsAlive() && !player->HasPendingTeleport())
+                player->AddDelayedEvent(200, [player, start = _start]
+                {
+                    if (player->IsInWorld() && player->GetMapId() == MapId && player->IsAlive() &&
+                        !player->GetVehicle() && !player->HasPendingTeleport())
+                        player->NearTeleportTo(start);
+                });
+            me->DespawnOrUnsummon(300);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto player = TrainingOwner(*me);
+        if (!player || !CanFlyToPawdon(*player) || me->IsQuestObjectExpired() || _budget <= diff)
+        {
+            if (player && player->GetVehicleBase() == me)
+                player->ExitVehicle();
+            RemoveAttacker();
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        _budget -= diff;
+        if (_stage == Waiting && _budget < 55000)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (_stage == Dropping)
+        {
+            if (player->movespline->Finalized() && !player->GetVehicle() && !player->IsFalling() &&
+                player->GetExactDist(&PawdonGround) < 3.0f)
+            {
+                player->RemoveAurasDueToSpell(RellParachute);
+                if (!player->GetQuestObjectiveData(OnwardAndInward, PawdonArrival))
+                    player->KilledMonsterCredit(PawdonArrival);
+                RemoveAttacker();
+                me->DespawnOrUnsummon();
+            }
+            return;
+        }
+        if (player->GetVehicleBase() != me || !me->movespline->Finalized())
+            return;
+        if (_stage == Climbing && me->GetExactDist(&_climb) < 3.0f)
+        {
+            _stage = EnRoute;
+            FlyTo(PawdonDrop);
+            return;
+        }
+        if (_stage == EnRoute && me->GetExactDist(&PawdonDrop) < 3.0f)
+        {
+            if (auto sha = MakeJadeForestQuestActor(*player, XhudaggabSite, OnwardAndInward,
+                    Xhudaggab, XhudaggabSummon, 2993, 14000))
+            {
+                _sha = sha->GetGUID();
+                sha->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                sCreatureTextMgr->SendChat(sha, 3, player->GetGUID(), CHAT_MSG_MONSTER_YELL, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+                sha->CastSpell(me, 130538, true);
+            }
+            _stage = Struck;
+            _strike = 1400;
+        }
+        else if (_stage == Struck && _strike > diff)
+            _strike -= diff;
+        else if (_stage == Struck)
+        {
+            if (me->CastSpell(player, RellParachute, true) != SPELL_CAST_OK || !player->HasAura(RellParachute))
+            {
+                player->ExitVehicle();
+                return;
+            }
+            _stage = Dropping;
+            player->ExitVehicle();
+            me->SetVisible(false);
+            Movement::MoveSplineInit chute(*player);
+            chute.MoveTo(PawdonGround, false);
+            chute.SetUncompressed();
+            chute.SetSmooth();
+            chute.SetVelocity(7.f);
+            chute.Launch();
+        }
+    }
+
+private:
+    void FlyTo(Position const& site)
+    {
+        Movement::MoveSplineInit flight(*me);
+        flight.MoveTo(site, false);
+        flight.SetFly();
+        flight.SetSmooth();
+        flight.SetUncompressed();
+        flight.SetVelocity(17.f);
+        flight.Launch();
+    }
+
+    void RemoveAttacker()
+    {
+        if (auto sha = ObjectAccessor::GetCreature(*me, _sha))
+            sha->DespawnOrUnsummon();
+    }
+
+    enum Stage : uint8 { Waiting, Climbing, EnRoute, Struck, Dropping, Stopping };
+    Stage _stage = Waiting;
+    Position _start, _climb;
+    ObjectGuid _sha;
+    uint32 _budget = 60000;
+    uint32 _strike = 0;
+};
+
+class spell_jade_forest_rell_gyrocopter : public SpellScript
+{
+    PrepareSpellScript(spell_jade_forest_rell_gyrocopter);
+
+    SpellCastResult CheckRoute()
+    {
+        auto player = GetOriginalCaster() ? GetOriginalCaster()->ToPlayer() : nullptr;
+        auto source = GetCaster()->ToCreature();
+        if (!player || !source || source->GetEntry() != RellParkedGyro || source->GetDBTableGUIDLow() != RellGyroSpawn ||
+            !source->IsAlive() || !CanFlyToPawdon(*player) || player->GetVehicle() || player->isInCombat() ||
+            !player->InSamePhase(source) || !source->IsWithinDistInMap(player, INTERACTION_DISTANCE) ||
+            !player->IsWithinLOSInMap(source))
+            return SPELL_FAILED_BAD_TARGETS;
+        return SPELL_CAST_OK;
+    }
+
+    void Board(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        if (CheckRoute() != SPELL_CAST_OK)
+            return;
+        auto player = GetOriginalCaster()->ToPlayer();
+        for (auto const& guid : *player->GetSummonList(RellFlyingGyro))
+            if (auto flight = ObjectAccessor::GetCreature(*player, guid); flight && !flight->IsDespawn() &&
+                flight->HasQuestObjectScope() && !flight->IsQuestObjectExpired())
+                return;
+        auto aircraft = MakeJadeForestQuestActor(*player, GetCaster()->GetPosition(), OnwardAndInward,
+            RellFlyingGyro, RellGyroSummon, 3053, 60000);
+        if (!aircraft)
+            return;
+        player->UpdateVisibilityOf(aircraft);
+        if (aircraft->GetVehicleKit() && player->HaveAtClient(aircraft))
+            player->EnterVehicle(aircraft, 0);
+        else
+            aircraft->DespawnOrUnsummon();
+    }
+
+    void KeepSourceIdle(SpellEffIndex index) { PreventHitDefaultEffect(index); }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_jade_forest_rell_gyrocopter::CheckRoute);
+        OnEffectHit += SpellEffectFn(spell_jade_forest_rell_gyrocopter::Board, EFFECT_0, SPELL_EFFECT_SUMMON);
+        OnEffectHitTarget += SpellEffectFn(spell_jade_forest_rell_gyrocopter::KeepSourceIdle, EFFECT_1, SPELL_EFFECT_APPLY_AURA);
+        OnEffectHit += SpellEffectFn(spell_jade_forest_rell_gyrocopter::KeepSourceIdle, EFFECT_2, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+}
+
 void AddSC_the_jade_forest()
 {
     RegisterCreatureAI(npc_jade_forest_cho_escort_giver);
@@ -3300,6 +3504,8 @@ void AddSC_the_jade_forest()
     RegisterSpellScript(spell_jade_forest_tan_chao_energize);
     new player_jade_forest_tan_chao();
     RegisterCreatureAI(npc_jade_forest_pawdon_rogers);
+    RegisterCreatureAI(npc_jade_forest_rell_gyrocopter);
+    RegisterSpellScript(spell_jade_forest_rell_gyrocopter);
     RegisterCreatureAI(npc_jade_forest_riko_report);
     RegisterCreatureAI(npc_jade_forest_riko_report_gorrok);
     RegisterCreatureAI(npc_jade_forest_riko_report_statue);
