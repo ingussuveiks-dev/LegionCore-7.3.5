@@ -122,6 +122,14 @@ Servera kartei atjaunoti 35 tukši piedāvājuma punkti 26 šī audita kvestiem.
 
 Pārējo maršrutu klienta novērojumi ir pie to pārbaudes saitēm. Zondes sasniegta atlīdzība apliecina pārbaudīto servera ceļu attiecīgajos kontrolpunktos un sagatavotajos priekšnoteikumos.
 
+## Noslēguma pārbaude
+
+No `69b13f5bf` sākotnējām 100 rindām atsevišķi atlasīti 86 atvērtie ID un 14 jau pārbaudītie ID. Salīdzinājumā ar turpinājuma tabulām katrs atvērtais ID ir pārstāvēts vienu reizi, un darba `quest_template` ir visas 100 veidnes. Pārbaudīti saglabātie atlīdzību protokoli un to sasaistes ar maršrutu auditiem. Piemēram, 33112 zonde pārbauda Khadgar atlīdzību un 33066 piedāvājumu. 34733 un 36522 pārbauda tieši viena sekotāja saņemšanu, bet 38428 pārbauda vienu kaklasiksnu. 33785 atlīdzības pārbaude ir atsevišķa no 33493 pārbaudes, kurā Karg kvests ir izvēles uzdevums. [33112 pirmkods](../../tools/tests/NativeStarfallEye.cpp) · [Dagg](frostfire-dagg-cages-and-recruitment-2026-12-14.md) · [Ahm](talador-ahm-garrison-recruitment-2026-12-14.md) · [Fel Pup](tanaan-abandoned-fel-pup-2026-12-14.md) · [Karg](frostfire-karg-unchained-2026-12-14.md)
+
+35005 sākotnējā audita uzdevums bija pieņemt kvestu pēc 34741 un iesniegt 30 ieročus tajā pašā Horde variantā. Zonde apstiprināja abas darbības, vienu atlīdzību un nākamā kvesta ainu. Saglabātajā protokolā abas frakcijas pēc atlīdzības joprojām uzrādīja `159390 → 168172` kļūdu. Papildu izsaukuma izcelsmes un darbības izmeklēšana paliek atvērta. [Tanaan atlīdzības pārbaude](tanaan-prepare-for-battle-168172-2026-12-11.md#pāreja-no-kelidan-alas-līdz-karjera-atlīdzībai)
+
+Pēc 35172 publicēšanas salīdzinātas 95 pasaules migrācijas, kas pievienotas vai mainītas kopš sākotnējā audita komita. Darba MySQL visas bija `RELEASED`. 68 failu SHA-1 sakrita tieši. Pārējās 27 kontrolsummas sakrita pēc LF un CRLF rindu beigu formāta salīdzinājuma. 35172 pārbaudītā migrācija un zonde publicēta komitā `f1b39a3e4`. [35172 darba datu un servera pārbaudes](blacksmithing-work-orders-2026-12-11.md#vēsturiskā-alliance-piedāvājuma-atjaunošana)
+
 ## Saglabātie servera protokoli
 
 Atkārtoti nolasīti trīs agrāko zondes palaidienu protokoli. `packmule-native` ir četras 33461 atlīdzības pārbaudes. `alliance-collection-and-orders-authoritative` ir trīs 35166 atkārtojumi. `gorgrond-spires-actions-authoritative` ir 35035 Horde un 35013 abu frakciju atlīdzības. Visos trijos protokolos diagnostika apstiprināja veiksmīgu pabeigšanu bez jaunām avārijām, `DBErrors.log` rindām vai servera kļūdām un brīdinājumiem. Vietējās `.codex/draenor-open86-2026-12-13/` mapes `stdout.log` SHA-256 ir attiecīgi `94BDD868D46FEABAE4A8A0FC2E38B318EDFBF3E47E3311C0D9B756604E38086D`, `9926793FF4952025C8670FE31CDF24C1821F020E0CC21422888FC8D0FA3CD5E2` un `2F04B29954C57FF6992F1AEE9066A0D807B0D6AD6549D29629C1FE7CAB71F4A8`.
