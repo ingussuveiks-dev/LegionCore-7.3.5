@@ -170,7 +170,7 @@ bool CanWatchHatching(Player& player, Creature const& guide)
         guide.IsWithinDistInMap(&player, 24.0f) && player.IsWithinLOSInMap(&guide);
 }
 
-TempSummon* MakeSerpentQuestActor(Player& player, Position const& position, uint32 quest, uint32 entry, uint32 spell,
+TempSummon* MakeJadeForestQuestActor(Player& player, Position const& position, uint32 quest, uint32 entry, uint32 spell,
     uint32 summonProperties, uint32 lifetime)
 {
     auto properties = sSummonPropertiesStore.LookupEntry(summonProperties);
@@ -221,7 +221,7 @@ TempSummon* MakeTrainingActor(Player& player, Position const& position, uint32 q
     auto effect = summonSpell ? summonSpell->GetEffect(EFFECT_0) : nullptr;
     if (!effect || effect->Effect != SPELL_EFFECT_SUMMON)
         return nullptr;
-    return MakeSerpentQuestActor(player, position, quest, effect->MiscValue, spell, effect->MiscValueB, lifetime);
+    return MakeJadeForestQuestActor(player, position, quest, effect->MiscValue, spell, effect->MiscValueB, lifetime);
 }
 
 bool ReadFlightMarker(uint64 spawn, uint32 entry, Position& site)
@@ -764,7 +764,7 @@ private:
             if (!me->GetMap()->isInLineOfSight(from.GetPositionX(), from.GetPositionY(), from.GetPositionZ(),
                 site.GetPositionX(), site.GetPositionY(), site.GetPositionZ(), me->GetPhases(), VMAP::ModelIgnoreFlags::Nothing, nullptr, me))
                 continue;
-            if (auto ring = MakeSerpentQuestActor(owner, site, SkyRace, CloudRingActor, CloudRingField, 64, RaceLifetime))
+            if (auto ring = MakeJadeForestQuestActor(owner, site, SkyRace, CloudRingActor, CloudRingField, 64, RaceLifetime))
             {
                 _rings.push_back(ring->GetGUID());
                 if (auto controller = dynamic_cast<npc_arboretum_training_ring*>(ring->AI()))
@@ -1010,7 +1010,7 @@ private:
             Position const site((from.GetPositionX() + to.GetPositionX()) / 2.0f,
                 (from.GetPositionY() + to.GetPositionY()) / 2.0f, (from.GetPositionZ() + to.GetPositionZ()) / 2.0f,
                 from.GetAngle(to.GetPositionX(), to.GetPositionY()));
-            auto ring = MakeSerpentQuestActor(owner, site, _quest, CloudRingActor, CloudRingField, 64, 0);
+            auto ring = MakeJadeForestQuestActor(owner, site, _quest, CloudRingActor, CloudRingField, 64, 0);
             if (ring)
                 if (auto controller = dynamic_cast<npc_arboretum_training_ring*>(ring->AI()))
                 {
@@ -1325,7 +1325,7 @@ struct npc_arboretum_ceremony_windblade : ScriptedAI
                 site.m_positionZ = me->GetMap()->GetHeight(me->GetPhases(), site.GetPositionX(), site.GetPositionY(),
                     site.GetPositionZ() + 4.0f, true, 12.0f, nullptr, me) + actor.Offset.GetPositionZ();
             auto pilgrim = actor.Spell ? MakeTrainingActor(owner, site, quest, actor.Spell) :
-                MakeSerpentQuestActor(owner, site, quest, actor.Entry, 0, CeremonySummonProperties, CeremonyLifetime);
+                MakeJadeForestQuestActor(owner, site, quest, actor.Entry, 0, CeremonySummonProperties, CeremonyLifetime);
             if (!pilgrim)
                 return false;
             _actors[index] = pilgrim->GetGUID();
@@ -1546,7 +1546,7 @@ struct npc_arboretum_hatching_view : ScriptedAI
         if (_elapsed < 19500)
             return;
 
-        if (MakeSerpentQuestActor(*player, egg->GetPosition(), Hatching, _color->Hatchling, _color->SummonHatchling, HatchSummonProperties, 8000))
+        if (MakeJadeForestQuestActor(*player, egg->GetPosition(), Hatching, _color->Hatchling, _color->SummonHatchling, HatchSummonProperties, 8000))
         {
             egg->DespawnOrUnsummon();
             player->KilledMonsterCredit(HatchInstructor);
@@ -1590,11 +1590,11 @@ void StartHatching(Player& player, Creature& sky)
     };
     Position eggPosition = grounded(7.0f);
     Position guidePosition = grounded(3.0f);
-    auto egg = MakeSerpentQuestActor(player, eggPosition, Hatching, color->Egg, color->SummonEgg, HatchSummonProperties, 30000);
+    auto egg = MakeJadeForestQuestActor(player, eggPosition, Hatching, color->Egg, color->SummonEgg, HatchSummonProperties, 30000);
     if (!egg)
         return;
 
-    auto guide = MakeSerpentQuestActor(player, guidePosition, Hatching, HatchInstructor, HatchInstructorSpell, HatchSummonProperties, 30000);
+    auto guide = MakeJadeForestQuestActor(player, guidePosition, Hatching, HatchInstructor, HatchInstructorSpell, HatchSummonProperties, 30000);
     if (guide)
         if (auto ai = dynamic_cast<npc_arboretum_hatching_view*>(guide->AI()))
         {
@@ -1742,11 +1742,11 @@ struct npc_arboretum_windblade : ScriptedAI
         auto const index = color ? uint32(color - SerpentEggs.data()) : 2;
         Position const approach(1709.67f, -2667.93f, 165.56f, 2.96f);
         player->SendSpellScene(GrowthScene, nullptr, false, player);
-        auto trainer = MakeSerpentQuestActor(*player, me->GetPosition(), Growing, GrowthInstructor,
+        auto trainer = MakeJadeForestQuestActor(*player, me->GetPosition(), Growing, GrowthInstructor,
             SummonGrowthInstructor, HatchSummonProperties, GrowthSceneTimeout + 2000);
         if (!trainer)
             return;
-        auto grown = MakeSerpentQuestActor(*player, approach, Growing, 58526 + index,
+        auto grown = MakeJadeForestQuestActor(*player, approach, Growing, 58526 + index,
             110857 + index, 64, GrowthSceneTimeout + 2000);
         auto ai = dynamic_cast<npc_arboretum_growth_instructor*>(trainer->AI());
         if (!grown || !ai)
@@ -1878,7 +1878,7 @@ class spell_arboretum_feeding_companion : public AuraScript
         if (!summonEffect || !summonEffect->IsEffect(SPELL_EFFECT_SUMMON) || uint32(summonEffect->MiscValue) != color->FieldHatchling)
             return;
 
-        if (TempSummon* follower = MakeSerpentQuestActor(*player, player->GetNearPosition(2.f, float(M_PI)), FeedingTime,
+        if (TempSummon* follower = MakeJadeForestQuestActor(*player, player->GetNearPosition(2.f, float(M_PI)), FeedingTime,
             color->FieldHatchling, color->SummonFieldHatchling, summonEffect->MiscValueB, 0))
         {
             _companion = follower->GetGUID();
@@ -2325,8 +2325,190 @@ class spell_jade_forest_acid_rain_blossom : public SpellScript
 };
 }
 
+namespace
+{
+constexpr uint32 PeeringIntoThePast = 31152;
+constexpr uint32 ChoEscortCredit = 63305;
+constexpr uint32 ChoAtTheCircle = 63307;
+constexpr uint32 GreatBlackTurtle = 127295;
+constexpr uint64 ChoAtTheStartSpawn = 369647;
+constexpr uint64 ChoAtTheCircleSpawn = 372243;
+constexpr uint32 ChoEscortLifetime = 5 * MINUTE * IN_MILLISECONDS;
+
+Position const EscortMeetingPoint{2056.32f, -710.23f, 354.46f, 0.f};
+Position const EscortStonePoint{2137.39f, -561.47f, 391.45f, 0.f};
+Position const EscortCircleCenter{2137.19f, -572.76f, 391.45f, 0.f};
+std::array<Position, 12> const EscortTurtlePath{{
+    {2045.17f, -720.93f, 353.33f, 0.f}, {2030.78f, -742.55f, 346.36f, 0.f},
+    {2049.20f, -750.36f, 350.19f, 0.f}, {2074.65f, -753.58f, 357.92f, 0.f},
+    {2102.10f, -741.96f, 364.83f, 0.f}, {2120.04f, -728.94f, 364.63f, 0.f},
+    {2135.04f, -695.76f, 363.00f, 0.f}, {2151.62f, -675.04f, 364.75f, 0.f},
+    {2177.04f, -660.55f, 368.26f, 0.f}, {2182.10f, -642.13f, 371.53f, 0.f},
+    {2162.28f, -608.32f, 385.98f, 0.f}, {2146.39f, -582.56f, 391.44f, 0.f}
+}};
+
+bool CanEscortCho(Player& player)
+{
+    return player.GetMapId() == MapId && player.IsAlive() && !player.IsSpectator() && player.CanContact() &&
+        !player.HasPendingTeleport() && !player.GetVehicle() && !player.isInFlight() &&
+        player.GetQuestStatus(PeeringIntoThePast) == QUEST_STATUS_INCOMPLETE;
+}
+
+Creature* FindChoEscort(Player& player)
+{
+    for (auto const& guid : *player.GetSummonList(ChoAtTheCircle))
+        if (auto cho = ObjectAccessor::GetCreature(player, guid); cho && cho->HasQuestObjectScope() &&
+            !cho->IsQuestObjectExpired() && !cho->IsDespawn() && cho->IsAlive())
+            return cho;
+    return nullptr;
+}
+
+struct npc_jade_forest_cho_escort : ScriptedAI
+{
+    explicit npc_jade_forest_cho_escort(Creature* cho) : ScriptedAI(cho) { }
+
+    void IsSummonedBy(Unit* owner) override
+    {
+        if (!owner || !owner->IsPlayer() || !me->HasQuestObjectScope())
+            return;
+        _owner = owner->GetGUID();
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+        me->SetWalk(true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_owner.IsEmpty())
+            return;
+        auto owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!owner || owner->GetMap() != me->GetMap() || !CanEscortCho(*owner) || me->IsQuestObjectExpired())
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (!me->IsWithinDistInMap(owner, 60.f))
+        {
+            if (_lostTime >= 10000)
+                me->DespawnOrUnsummon();
+            else
+                _lostTime += diff;
+            return;
+        }
+        _lostTime = 0;
+        if (_arrived || !me->movespline->Finalized())
+            return;
+        if (_destination && me->GetExactDist(_destination) > 2.f)
+        {
+            WalkTo(*_destination);
+            return;
+        }
+        if (!me->IsWithinDistInMap(owner, 24.f))
+            return;
+
+        switch (_leg)
+        {
+            case 0:
+                WalkTo(EscortMeetingPoint);
+                break;
+            case 1:
+            {
+                if (me->CastSpell(me, GreatBlackTurtle, true) != SPELL_CAST_OK || !me->HasAura(GreatBlackTurtle))
+                {
+                    me->DespawnOrUnsummon();
+                    return;
+                }
+                Movement::MoveSplineInit route(*me);
+                route.Path().push_back(G3D::Vector3(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ()));
+                for (Position const& point : EscortTurtlePath)
+                    route.Path().push_back(G3D::Vector3(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ()));
+                route.SetUncompressed();
+                route.SetVelocity(6.5f);
+                route.Launch();
+                _destination = &EscortTurtlePath.back();
+                break;
+            }
+            case 2:
+                me->RemoveAurasDueToSpell(GreatBlackTurtle);
+                WalkTo(EscortStonePoint);
+                break;
+            case 3:
+                WalkTo(EscortCircleCenter);
+                break;
+            case 4:
+                _arrived = true;
+                me->SetFacingToObject(owner);
+                break;
+        }
+        ++_leg;
+    }
+
+    bool CanReportArrival(Player const& player) const
+    {
+        return _arrived && me->GetExactDist(&EscortCircleCenter) <= 2.f && me->IsWithinDistInMap(&player, 24.f) &&
+            me->CanTargetQuestObject(&player) && _owner == player.GetGUID();
+    }
+
+private:
+    void WalkTo(Position const& destination)
+    {
+        Movement::MoveSplineInit route(*me);
+        route.MoveTo(destination, false);
+        route.SetWalk(true);
+        route.Launch();
+        _destination = &destination;
+    }
+
+    ObjectGuid _owner;
+    Position const* _destination = nullptr;
+    uint32 _lostTime = 0;
+    unsigned _leg = 0;
+    bool _arrived = false;
+};
+
+struct npc_jade_forest_cho_escort_giver : ScriptedAI
+{
+    explicit npc_jade_forest_cho_escort_giver(Creature* cho) : ScriptedAI(cho) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == PeeringIntoThePast)
+            StartEscort(*player);
+    }
+
+    void sGossipHello(Player* player) override { StartEscort(*player); }
+
+private:
+    void StartEscort(Player& player)
+    {
+        if (me->GetDBTableGUIDLow() == ChoAtTheStartSpawn && CanEscortCho(player) &&
+            me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) && player.IsWithinLOSInMap(me) && !FindChoEscort(player))
+            MakeJadeForestQuestActor(player, me->GetPosition(), PeeringIntoThePast, ChoAtTheCircle, 0, 64, ChoEscortLifetime);
+    }
+};
+
+struct npc_jade_forest_cho_escort_receiver : npc_jade_forest_cho_escort
+{
+    explicit npc_jade_forest_cho_escort_receiver(Creature* cho) : npc_jade_forest_cho_escort(cho) { }
+
+    void sGossipHello(Player* player) override
+    {
+        if (me->GetDBTableGUIDLow() != ChoAtTheCircleSpawn || !CanEscortCho(*player) ||
+            !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !player->IsWithinLOSInMap(me))
+            return;
+        if (auto cho = FindChoEscort(*player))
+            if (auto escort = dynamic_cast<npc_jade_forest_cho_escort*>(cho->AI()); escort && escort->CanReportArrival(*player))
+            {
+                player->KilledMonsterCredit(ChoEscortCredit);
+                cho->DespawnOrUnsummon();
+            }
+    }
+};
+}
+
 void AddSC_the_jade_forest()
 {
+    RegisterCreatureAI(npc_jade_forest_cho_escort_giver);
+    RegisterCreatureAI(npc_jade_forest_cho_escort_receiver);
     new npc_arboretum_skythorn();
     RegisterCreatureAI(npc_arboretum_hatching_view);
     RegisterCreatureAI(npc_arboretum_windblade);

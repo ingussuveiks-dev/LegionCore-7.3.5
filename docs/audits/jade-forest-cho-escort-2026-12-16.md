@@ -1,0 +1,11 @@
+# Peering Into the Past 31152
+
+Izolētā sākotnējo datu pārbaudē Cho 63217 pieņēma kvestu, bet eskorts nesākās. Darba dati jau saturēja starta izvietojumu 369647, saņēmēja izvietojumu 372243 un mērķi 63305. Vietējā `Legends-of-Azeroth-Pandaria-5.4.8` avotā saglabāts bruņurupuča maršruts ar divpadsmit punktiem un trim pieturvietām. Burvestība 127295 un abi Cho aktieri pārbaudīti pret Legion 26972 datiem.
+
+Pieņemšana izsauc spēlētājam privātu Cho. Sākuma Cho saruna atjauno pazudušu eskortu, kamēr tas pats kvests ir aktīvs. Aktieris veic pastaigu līdz pirmajai pieturai, lieto 127295, iziet bruņurupuča maršrutu un nokāpj Circle of Stone. Saņēmēja saruna dod 63305, kad attiecīgā spēlētāja eskorts ir pabeidzis maršrutu un atrodas aplī. Ierašanās tiek pārbaudīta pēc faktiskās kustības un atrašanās vietas. Kvesta atmešana, spēlētāja pazušana un ilgāka attālināšanās beidz pagaidu eskortu. Nav verificēti oriģinālie 7.3.5 dialogi, balsis un klienta renderējums.
+
+`NativeJadeForestChoEscort.cpp` pārbaudīja pieņemšanu no sākotnējā aktiera, aizliegumu sākt pirms kvesta, viena aktiera ierobežojumu, atmešanu un atkārtotu pieņemšanu, priekšlaicīgas nodošanas atteikumu, bruņurupuča auru, faktisko ierašanos pa kustības līkni, vienu ieskaiti un parasto atlīdzību. Pārbaudē spēlētājs tika pārvietots līdzi aktierim. Gājiena ceļš spēles klientā, ilgāka pazušana un divu spēlētāju vienlaicīgs eskorts vēl jāpārbauda.
+
+Izolētajā zondē sākumā nebija ielādētas instances veidnes, kuras 127295 montēšanās pārbaude lasa, un sašaurinātajā skriptu tabulā trūka iepriekšējā Acid Rain reģistrācija. Zondē atjaunota nepieciešamā veidņu ielāde un iekļauti jau reģistrētie Jade Forest skripti. Gala zonde un privātā MariaDB noslēdzās ar kodu 0. Darba migrācija `2026_12_16_14_jade_forest_cho_escort.sql` ir `RELEASED`. Abi darba serveri sasniedza gatavību un noslēdzās ar kodu 0. Pēc gala pārbaudēm nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Darba `worldserver.exe` SHA-256 ir `673F26372D969A589D18E7771BB0113CA544E42BA4936489B4934261224E079B`. Gala saites karte parāda reģistrāciju no `zone_the_jade_forest.obj`.
+
+Lokālajā `build-extractors/bin/Release/fixed/2026-12-16-jade-forest-cho-escort/` saglabāti 64 pārbaudīti diagnostikas faili. Arhīva manifesta SHA-256 ir `10289C5BB10F8496A272B938D8BCDC96FED442854008A9E5AA8BDC099757D8F1`.
