@@ -14,3 +14,13 @@ Native zonde izmantoja `A Brewing Storm` agrāko nodaļu pabeigšanas notikumus,
 - Arhīvā `build-extractors/bin/Release/fixed/2026-12-16-shore-leave-heroic-deeds/` ir 175 pārbaudītas diagnostikas kopijas. Pierādījumu manifesta SHA-256 ir `E419FD19EF825377875A2045FC91A97CDFA636EB89476E6B2FC02124E2A34E13`. Izņemti 20 pagaidu būves faili jeb 644 438 133 baiti. Dzēsto failu manifesta SHA-256 ir `79F0B3B3A1E28896C326E6E7A0031D50B705B1C780A57091E13C5E0CC4D76BA8`. Saglabāta iepriekšējās darba būves rezerves kopija.
 
 Turpinājumā pārbaudīti un salaboti *Battle on the High Seas* abu frakciju posmi astoņiem grūtību un rindas ierakstiem. [Kuģu kaujas atlases pārbaude](high-seas-faction-routes-2026-12-16.md)
+
+## Crypt of Forgotten Kings un pārējie fināli
+
+Paplašinātā `NativePandariaShoreHeroic.cpp` zonde ierosināja pirmo divu nodaļu pabeigšanas notikumus un tālāk izmantoja klienta ieejas paketi un īsto bosa nāvi. Pakete ārpus 8340 tilpuma neatvēra pēdējo posmu. Ieeja tajā pārslēdza *Search the Crypt* uz *Destroy the Sha*, un atkārtota pakete posmu vairs nemainīja. Abomination of Anger 61707 nāve Heroic 648 un 813 ieskaitīja abus frakciju kvestus un ļāva saņemt atlīdzību. Horde pēdējo sitienu deva mājdzīvnieks. Normal 504, atkārtots fināla paziņojums un bonuss papildu ieskaiti nedeva. *A Brewing Storm* un *Extended Shore Leave* regresijas arī izturēja pārbaudi.
+
+*Blood in the Snow*, *The Secrets of Ragefire* un *Dark Heart of Pandaria* darba datos ir uzstādīti pareizie instances skripti. 26972 posmu katalogā finālu kārtas numuri 5, 3 un 4 sakrīt ar attiecīgo skriptu pabeigšanas ceļiem. Šī ir koda un datu pārbaude. Vispirms jāpārbauda *Blood in the Snow* kauja, jo atlīdzībai vajag gan bosa sakāvi, gan trolļu grupas iztīrīšanu pie Moiras. Visu šo scenāriju pilna izspēle klientā paliek atvērta.
+
+Pirmajā zondē sintētiskajam mājdzīvniekam trūka īpašnieka frakcijas, ko spēlē piešķir `Pet` ielāde. Pēc zondes labojuma nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` rindu. Privātās datubāzes testa dati atjaunoti, un process noslēdzās ar kodu 0. Darba servera izpildfails un dati šajā pārbaudē saglabāja iepriekšējās versijas.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-16-crypt-heroic-deeds/` ir 36 pārbaudītas diagnostikas kopijas. Pierādījumu manifesta SHA-256 ir `029BCE85F5869B1654D27B28F04FB5BE2179991E4ABC5437290F1E071C405D26`. Izņemti seši pagaidu būves faili jeb 154 423 282 baiti. Dzēsto failu manifesta SHA-256 ir `EE3780ED1A3804139AF35DCE8E2268D8C5BFD9A1C51F030BD280ABFDC028C581`.

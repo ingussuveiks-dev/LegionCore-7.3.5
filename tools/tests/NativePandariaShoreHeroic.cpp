@@ -9,14 +9,21 @@
 #include "LFGMgr.h"
 #include "LootMgr.h"
 #include "MapInstanced.h"
+#include "MiscPackets.h"
 #include "MovementPackets.h"
 #include "ScenarioMgr.h"
 #include "Transport.h"
 #include "TransportMgr.h"
 #include "../../src/server/scripts/Scenario/ABrewingStorm/a_brewing_storm.h"
+namespace CryptData
+{
+#include "../../src/server/scripts/Scenario/CryptOfForgottenKings/crypt_of_forgotten_kings.h"
+}
 
 void AddSC_a_brewing_storm();
 void AddSC_instance_a_brewing_storm();
+void AddSC_crypt_of_forgotten_kings();
+void AddSC_instance_crypt_of_forgotten_kings();
 
 struct PandariaCreditQueue
 {
@@ -30,7 +37,8 @@ namespace
 constexpr uint32 Pandaria = 870, Isle = 1064, ShipMap = 1133, Ship = 218815;
 constexpr uint32 Orders = 218084, OrdersItem = 95371, Uzan = 69272, Tukwa = 69201;
 constexpr uint32 Taoshi = 69413, HeroicCredit = 71496, BrewingStorm = 1005;
-constexpr uint32 BossGuid = 147001043;
+constexpr uint32 BossGuid = 147001043, Crypt = 1030, AbominationGuid = 147003086;
+constexpr uint32 CryptChamberTrigger = 8340, DestroyTheSha = 3;
 
 struct Route
 {
@@ -44,7 +52,11 @@ constexpr Route Horde{RACE_ORC, 32676, 67990, 216822, Tukwa, 25312741, 32901, 66
 class RoutePet : public LootPet
 {
 public:
-    RoutePet(LootPlayer& owner, Map& map) : LootPet(owner, map) { m_ControlledByPlayer = true; }
+    RoutePet(LootPlayer& owner, Map& map) : LootPet(owner, map)
+    {
+        setFaction(owner.getFaction());
+        m_ControlledByPlayer = true;
+    }
 };
 
 struct MapMember
@@ -80,16 +92,16 @@ void LoadPandaria()
     }
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=1005 OR guid IN(220068,220693,216822,25312740,25312741,231605,231127)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=1005 OR guid=100102");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map IN(1005,1030) OR guid IN(220068,220693,216822,25312740,25312741,231605,231127)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map IN(1005,1030) OR guid=100102");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(218084,218815) OR entry IN(SELECT DISTINCT id FROM gameobject)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(32607,32676,32900,32901)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(32607,32676,32900,32901)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template AS SELECT * FROM legion_world.instance_template WHERE map=1005");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(58739,58740)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template AS SELECT * FROM legion_world.instance_template WHERE map IN(1005,1030)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(58739,58740,61707,61766,61783)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(69201,69272)");
 
-    std::unordered_map<uint32, std::vector<uint32>> maps{{Pandaria,{}},{Isle,{}},{BrewingStorm,{}},{ShipMap,{}}};
+    std::unordered_map<uint32, std::vector<uint32>> maps{{Pandaria,{}},{Isle,{}},{BrewingStorm,{}},{ShipMap,{}},{Crypt,{}}};
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
 
@@ -120,6 +132,7 @@ void LoadPandaria()
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
     sCreatureTextMgr->LoadCreatureTexts();
+    sAreaTriggerDataStore->LoadAreaTriggerScripts();
     sAreaTriggerDataStore->LoadAreaTriggerTeleports();
     sLFGMgr->LoadLFGDungeons();
     sAchievementMgr->LoadAchievementReferenceList();
@@ -131,10 +144,12 @@ void LoadPandaria()
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_a_brewing_storm();
     AddSC_instance_a_brewing_storm();
+    AddSC_crypt_of_forgotten_kings();
+    AddSC_instance_crypt_of_forgotten_kings();
     sScriptMgr->SwapScriptContext(true);
 
     ObjectAccessor::SetGuidSize(HighGuid::Player, 705);
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, BossGuid);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, AbominationGuid);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 147030000);
 }
 
@@ -276,14 +291,18 @@ void ChangeMap(LootPlayer& player, Map& destination, Position const& position)
 
 void CheckDeeds(Route const& route, uint32 dungeonId, Difficulty difficulty, bool baseline)
 {
+    auto const* dungeon = sLFGMgr->GetLFGDungeon(dungeonId, route.Race == RACE_ORC ? HORDE : ALLIANCE);
+    Require(dungeon && (dungeon->map == BrewingStorm || dungeon->map == Crypt) && dungeon->difficulty == difficulty,
+        "The original LFG entrance is required");
+    bool const crypt = dungeon->map == Crypt;
+    uint32 const bossGuid = crypt ? AbominationGuid : BossGuid;
+    uint32 const bossEntry = crypt ? uint32(CryptData::NPC_ABOMINATION_OF_ANGER) : uint32(NPC_BOROKHULA_THE_DESTROYER);
     Map shrines(Pandaria, 300, 0, DIFFICULTY_NONE);
-    MapInstanced parent(BrewingStorm, 300);
-    InstanceMap scenarioMap(BrewingStorm, 300, 329000 + route.Race + dungeonId, difficulty, &parent);
+    MapInstanced parent(dungeon->map, 300);
+    InstanceMap scenarioMap(dungeon->map, 300, 329000 + route.Race + dungeonId, difficulty, &parent);
     scenarioMap.CreateInstanceData(nullptr);
     auto* instance = scenarioMap.GetInstanceScript();
-    auto const* dungeon = sLFGMgr->GetLFGDungeon(dungeonId, route.Race == RACE_ORC ? HORDE : ALLIANCE);
-    Require(instance && dungeon && dungeon->map == BrewingStorm && dungeon->difficulty == difficulty,
-        "The original brewing scenario and its LFG entrance are required");
+    Require(instance, "The original instance controller is required");
     auto& giver = LoadActor(shrines, route.DeedsNpc, route.DeedsGuid);
     LootPlayer player(KeepSession(shrines, "Heroic Deeds"), shrines, 702, giver.GetPosition());
     Ready(player, route.Race);
@@ -294,26 +313,48 @@ void CheckDeeds(Route const& route, uint32 dungeonId, Difficulty difficulty, boo
     {
         MapMember member(player, scenarioMap);
         auto* scenario = sScenarioMgr->AddScenario(&scenarioMap, dungeon, &player);
-        Require(scenario && scenario->GetScenarioId() == 65, "The actual A Brewing Storm scenario did not create its criteria");
+        Require(scenario && scenario->GetScenarioId() == (crypt ? 39u : 65u), "The actual scenario did not create its criteria");
         scenario->Reward(true, 0);
         Require(!player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit), "A bonus reward granted Heroic Deeds early");
-        auto const* spawn = sObjectMgr->GetCreatureData(BossGuid);
-        Require(spawn && spawn->id == NPC_BOROKHULA_THE_DESTROYER, "The original finale spawn is missing");
-        Move(player, Position(spawn->posX, spawn->posY, spawn->posZ, spawn->orientation));
-        auto* boss = player.FindNearestCreature(NPC_BOROKHULA_THE_DESTROYER, INTERACTION_DISTANCE);
-        Require(boss && boss->GetDBTableGUIDLow() == BossGuid, "The original finale actor did not publish in the instance grid");
-        instance->SetData(DATA_MAKE_BOOMERS_BREW, DONE);
-        instance->SetData(DATA_ROAD_TO_THUNDERPAW, DONE);
-        Require(scenario->GetCurrentStep() == DATA_SAVE_THUNDERPAW_REFUGE && !player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit),
-            "The earlier stages wrongly finished Heroic Deeds");
-        for (uint32 elapsed = 0; elapsed < 10000 && boss->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC); elapsed += 100)
+        auto const* spawn = sObjectMgr->GetCreatureData(bossGuid);
+        Require(spawn && spawn->id == bossEntry, "The original finale spawn is missing");
+        if (crypt)
         {
-            boss->Unit::Update(100);
-            scenarioMap.MoveAllCreaturesInMoveList();
+            instance->SetData(CryptData::DATA_JIN_IRONFIST, DONE);
+            instance->SetData(CryptData::DATA_POOL_OF_LIFE, DONE);
+            Require(scenario->GetCurrentStep() == CryptData::DATA_ABOMINATION_OF_ANGER, "The pool must open Search the Crypt");
         }
+        Move(player, Position(spawn->posX, spawn->posY, spawn->posZ, spawn->orientation));
+        auto* boss = player.FindNearestCreature(bossEntry, INTERACTION_DISTANCE);
+        Require(boss && boss->GetDBTableGUIDLow() == bossGuid, "The original finale actor did not publish in the instance grid");
+        if (crypt)
+        {
+            WorldPackets::Misc::AreaTrigger packet{WorldPacket(CMSG_AREA_TRIGGER)};
+            packet.AreaTriggerID = CryptChamberTrigger;
+            packet.Entered = true;
+            Move(player, Position(spawn->posX, spawn->posY, spawn->posZ + 30.0f, spawn->orientation));
+            player.GetSession()->HandleAreaTrigger(packet);
+            Require(scenario->GetCurrentStep() == CryptData::DATA_ABOMINATION_OF_ANGER, "A player outside the chamber volume advanced the finale");
+            Move(player, boss->GetPosition());
+            player.GetSession()->HandleAreaTrigger(packet);
+            player.GetSession()->HandleAreaTrigger(packet);
+            Require(scenario->GetCurrentStep() == DestroyTheSha, "The native chamber entrance did not open Destroy the Sha");
+        }
+        else
+        {
+            instance->SetData(DATA_MAKE_BOOMERS_BREW, DONE);
+            instance->SetData(DATA_ROAD_TO_THUNDERPAW, DONE);
+            for (uint32 elapsed = 0; elapsed < 10000 && boss->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC); elapsed += 100)
+            {
+                boss->Unit::Update(100);
+                scenarioMap.MoveAllCreaturesInMoveList();
+            }
+            Require(scenario->GetCurrentStep() == DATA_SAVE_THUNDERPAW_REFUGE, "The brewing finale step was not entered");
+        }
+        Require(!player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit), "The earlier stages wrongly finished Heroic Deeds");
         Move(player, boss->GetPosition());
         Require(!boss->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC) && player.IsValidAttackTarget(boss),
-            "Borokhula did not become attackable after the native jump");
+            "The boss did not become attackable after the native activation");
         if (route.Race == RACE_ORC)
         {
             RoutePet pet(player, scenarioMap);
@@ -323,10 +364,11 @@ void CheckDeeds(Route const& route, uint32 dungeonId, Difficulty difficulty, boo
             player.DealDamage(boss, 1000000000);
         FlushCredit(player);
         uint32 const expected = !baseline && difficulty == DIFFICULTY_HC_SCENARIO ? 1 : 0;
-        Require(!boss->IsAlive() && instance->GetData(DATA_SAVE_THUNDERPAW_REFUGE) == DONE &&
+        uint32 const chapter = crypt ? uint32(CryptData::DATA_ABOMINATION_OF_ANGER) : uint32(DATA_SAVE_THUNDERPAW_REFUGE);
+        Require(!boss->IsAlive() && instance->GetData(chapter) == DONE &&
             player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit) == expected,
             "Actual scenario finale did not respect the Heroic Deeds difficulty gate");
-        scenario->Reward(false, DATA_SAVE_THUNDERPAW_REFUGE);
+        scenario->Reward(false, crypt ? DestroyTheSha : uint32(DATA_SAVE_THUNDERPAW_REFUGE));
         Require(player.GetQuestObjectiveData(route.DeedsQuest, HeroicCredit) == expected, "A repeated finale changed Heroic Deeds credit");
         sScenarioMgr->RemoveScenario(scenarioMap.GetInstanceId());
     }
@@ -336,13 +378,13 @@ void CheckDeeds(Route const& route, uint32 dungeonId, Difficulty difficulty, boo
         Require(player.GetQuestStatus(route.DeedsQuest) == QUEST_STATUS_COMPLETE, "The quest is not ready for its original giver");
         Reward(player, giver, route.DeedsQuest);
         Require(player.GetQuestStatus(route.DeedsQuest) == QUEST_STATUS_REWARDED, "The original giver did not reward Heroic Deeds");
-        std::cout << "PASS quest " << route.DeedsQuest << " actual Heroic boss death, one completion receipt and original turn-in\n";
+        std::cout << "PASS quest " << route.DeedsQuest << " in LFG " << dungeonId << " actual Heroic boss death, one completion receipt and original turn-in\n";
     }
     else
     {
         Require(player.GetQuestStatus(route.DeedsQuest) == QUEST_STATUS_INCOMPLETE, "The quest advanced without an eligible Heroic finish");
         std::cout << (baseline ? "EXPECTED COUNTERFACTUAL original Heroic boss gave no Deeds credit" :
-            "PASS actual Normal boss gave no Deeds credit") << '\n';
+            "PASS actual Normal boss gave no Deeds credit") << " in LFG " << dungeonId << '\n';
     }
 }
 
@@ -359,6 +401,9 @@ void CheckPandaria()
     CheckDeeds(Alliance, 517, DIFFICULTY_N_SCENARIO, false);
     CheckDeeds(Alliance, 639, DIFFICULTY_HC_SCENARIO, false);
     CheckDeeds(Horde, 810, DIFFICULTY_HC_SCENARIO, false);
+    CheckDeeds(Alliance, 504, DIFFICULTY_N_SCENARIO, false);
+    CheckDeeds(Alliance, 648, DIFFICULTY_HC_SCENARIO, false);
+    CheckDeeds(Horde, 813, DIFFICULTY_HC_SCENARIO, false);
 }
 }
 
