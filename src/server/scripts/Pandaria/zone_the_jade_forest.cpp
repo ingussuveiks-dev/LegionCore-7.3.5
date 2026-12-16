@@ -2612,11 +2612,311 @@ class spell_jade_forest_twinspire_airstrike : public SpellScript
 };
 }
 
+namespace
+{
+constexpr uint32 BridgeEarthAndSky = 29754;
+constexpr uint32 PeiZhiEscort = 55963;
+constexpr uint64 PeiZhiStartSpawn = 372223;
+constexpr uint32 TanChaoCredit = 55964;
+constexpr uint32 Spiritclaw = 55902;
+constexpr uint32 TanChaoActor = 56017;
+constexpr uint32 JitongOutro = 56116;
+constexpr uint32 JitongGate = 56175;
+constexpr uint32 PeiZhiOutro = 56095;
+constexpr uint32 RitualBar = 105015;
+constexpr uint32 OpeningTanChao = 105117;
+constexpr uint32 RitualLifetime = 5 * MINUTE * IN_MILLISECONDS;
+Position const TanChaoAltar{3068.6f, -1606.68f, 222.765f, 0.f};
+
+bool CanProtectPeiZhi(Player& player)
+{
+    return player.GetMapId() == MapId && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        !player.HasPendingTeleport() && !player.GetVehicle() && !player.isInFlight() &&
+        player.GetQuestStatus(BridgeEarthAndSky) == QUEST_STATUS_INCOMPLETE;
+}
+
+Creature* FindRitualEscort(Player& player)
+{
+    for (auto const& guid : *player.GetSummonList(PeiZhiEscort))
+        if (auto actor = ObjectAccessor::GetCreature(player, guid); actor && actor->HasQuestObjectScope() &&
+            !actor->IsQuestObjectExpired() && !actor->IsDespawn() && actor->IsAlive())
+            return actor;
+    return nullptr;
+}
+
+struct npc_jade_forest_pei_zhi_start : ScriptedAI
+{
+    explicit npc_jade_forest_pei_zhi_start(Creature* npc) : ScriptedAI(npc) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == BridgeEarthAndSky)
+            StartRitual(*player);
+    }
+
+    void sGossipHello(Player* player) override { StartRitual(*player); }
+
+private:
+    void StartRitual(Player& player)
+    {
+        if (me->GetDBTableGUIDLow() == PeiZhiStartSpawn && CanProtectPeiZhi(player) &&
+            me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) && player.IsWithinLOSInMap(me) && !FindRitualEscort(player))
+            MakeJadeForestQuestActor(player, me->GetPosition(), BridgeEarthAndSky, PeiZhiEscort, 105016, 2993, RitualLifetime);
+    }
+};
+
+struct npc_jade_forest_pei_zhi_ritual : ScriptedAI
+{
+    explicit npc_jade_forest_pei_zhi_ritual(Creature* npc) : ScriptedAI(npc) { }
+
+    void IsSummonedBy(Unit* owner) override
+    {
+        if (owner && owner->IsPlayer() && me->HasQuestObjectScope())
+        {
+            _owner = owner->GetGUID();
+            me->setActive(true);
+        }
+    }
+
+    void JustDied(Unit*) override { Stop(); }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto owner = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!owner || !CanProtectPeiZhi(*owner) || me->IsQuestObjectExpired())
+        {
+            Stop();
+            return;
+        }
+        if (!me->IsWithinDistInMap(owner, 55.f))
+        {
+            _away += diff;
+            if (_away >= 10000)
+                Stop();
+            return;
+        }
+        _away = 0;
+        if (_outro)
+        {
+            if (_outro <= diff)
+                PullCaptive(*owner);
+            else
+                _outro -= diff;
+            return;
+        }
+        if (!_captive.IsEmpty())
+        {
+            auto captive = ObjectAccessor::GetCreature(*me, _captive);
+            auto gate = ObjectAccessor::GetCreature(*me, _gate);
+            if (!captive || !gate || !captive->HasAura(105304))
+                Stop();
+            else if (captive->movespline->Finalized())
+            {
+                if (captive->GetExactDist(gate) <= 2.f)
+                {
+                    gate->CastSpell(gate, 105239, true);
+                    Finish(*owner);
+                }
+                else
+                    Stop();
+            }
+            return;
+        }
+        if (!_opening)
+        {
+            if (me->GetExactDist(&TanChaoAltar) > 3.f)
+            {
+                if (me->movespline->Finalized())
+                    me->GetMotionMaster()->MovePoint(1, TanChaoAltar);
+                return;
+            }
+            if (!me->IsWithinDistInMap(owner, 24.f))
+                return;
+            Begin(*owner);
+            return;
+        }
+        if (!owner->HasAura(RitualBar, me->GetGUID()) || !me->HasAura(OpeningTanChao))
+        {
+            Stop();
+            return;
+        }
+        if (owner->GetMaxPower(POWER_ALTERNATE) == 100 && owner->GetPower(POWER_ALTERNATE) == 100)
+        {
+            BeginOutro(*owner);
+            return;
+        }
+        if (_wave <= diff)
+        {
+            CallAttacker(*owner);
+            _wave = 17500;
+        }
+        else
+            _wave -= diff;
+    }
+
+private:
+    Creature* Spawn(Player& owner, uint32 entry, uint32 spell, uint32 props, Position const& position, uint32 lifetime)
+    {
+        auto actor = MakeJadeForestQuestActor(owner, position, BridgeEarthAndSky, entry, spell, props, lifetime);
+        if (actor)
+            _actors.push_back(actor->GetGUID());
+        return actor;
+    }
+
+    void Begin(Player& owner)
+    {
+        me->CastSpell(&owner, RitualBar, true);
+        me->SetPhaseId(owner.GetPhases(), false);
+        auto altar = Spawn(owner, TanChaoActor, 105092, 719, TanChaoAltar, RitualLifetime);
+        if (!altar || !owner.HasAura(RitualBar, me->GetGUID()) || me->CastSpell(me, OpeningTanChao, true) != SPELL_CAST_OK ||
+            !me->HasAura(OpeningTanChao))
+        {
+            Stop();
+            return;
+        }
+        _altar = altar->GetGUID();
+        altar->CastSpell(altar, 105071, true);
+        _opening = true;
+    }
+
+    void CallAttacker(Player& owner)
+    {
+        Position approach = me->GetNearPosition(10.f, float(M_PI));
+        auto attacker = Spawn(owner, Spiritclaw, 104986, 64, approach, 55000);
+        if (!attacker)
+        {
+            Stop();
+            return;
+        }
+        attacker->SetReactState(REACT_AGGRESSIVE);
+        attacker->AI()->AttackStart(me);
+    }
+
+    void BeginOutro(Player& owner)
+    {
+        auto altar = ObjectAccessor::GetCreature(*me, _altar);
+        if (!altar)
+        {
+            Stop();
+            return;
+        }
+        me->RemoveAurasDueToSpell(OpeningTanChao);
+        altar->RemoveAurasDueToSpell(105071);
+        altar->CastSpell(altar, 105182, true);
+        altar->CastSpell(altar, 105188, true);
+        for (auto guid : _actors)
+            if (auto actor = ObjectAccessor::GetCreature(*me, guid); actor && actor->GetEntry() == Spiritclaw)
+                actor->DespawnOrUnsummon();
+
+        Position portalSite = me->GetNearPosition(8.f, 0.f);
+        auto gate = Spawn(owner, JitongGate, 105364, 2993, portalSite, 16000);
+        auto jitong = Spawn(owner, JitongOutro, 105251, 2993, portalSite, 16000);
+        auto captive = Spawn(owner, PeiZhiOutro, 105252, 2993, me->GetPosition(), 16000);
+        if (!gate || !jitong || !captive || jitong->CastSpell(captive, 105302, true) != SPELL_CAST_OK ||
+            captive->CastSpell(captive, 105304, true) != SPELL_CAST_OK || !captive->HasAura(105304))
+        {
+            Stop();
+            return;
+        }
+        gate->CastSpell(gate, 102918, true);
+        _captive = captive->GetGUID();
+        _gate = gate->GetGUID();
+        me->SetVisible(false);
+        _outro = 5500;
+    }
+
+    void PullCaptive(Player& owner)
+    {
+        _outro = 0;
+        auto captive = ObjectAccessor::GetCreature(*me, _captive);
+        auto gate = ObjectAccessor::GetCreature(*me, _gate);
+        if (!captive || !gate || !owner.HasAura(RitualBar, me->GetGUID()))
+        {
+            Stop();
+            return;
+        }
+        Movement::MoveSplineInit pull(*captive);
+        pull.MoveTo(gate->GetPosition(), false);
+        pull.SetVelocity(3.5f);
+        pull.Launch();
+    }
+
+    void Finish(Player& owner)
+    {
+        if (owner.HasAura(RitualBar, me->GetGUID()) && owner.GetPower(POWER_ALTERNATE) == 100 && me->IsWithinDistInMap(&owner, 24.f))
+            owner.KilledMonsterCredit(TanChaoCredit);
+        Stop();
+    }
+
+    void Stop()
+    {
+        if (auto owner = ObjectAccessor::GetPlayer(*me, _owner))
+            owner->RemoveAurasDueToSpell(RitualBar, me->GetGUID());
+        for (auto guid : _actors)
+            if (auto actor = ObjectAccessor::GetCreature(*me, guid))
+                actor->DespawnOrUnsummon();
+        _actors.clear();
+        me->DespawnOrUnsummon();
+    }
+
+    ObjectGuid _owner;
+    ObjectGuid _altar;
+    ObjectGuid _captive;
+    ObjectGuid _gate;
+    std::vector<ObjectGuid> _actors;
+    uint32 _away = 0;
+    uint32 _wave = 15000;
+    uint32 _outro = 0;
+    bool _opening = false;
+};
+
+class spell_jade_forest_tan_chao_energize : public SpellScript
+{
+    PrepareSpellScript(spell_jade_forest_tan_chao_energize);
+
+    void SelectOwner(std::list<WorldObject*>& targets)
+    {
+        auto summon = GetCaster()->ToTempSummon();
+        if (!summon || summon->GetEntry() != PeiZhiEscort || !summon->HasQuestObjectScope())
+            return;
+        targets.remove_if([summon](WorldObject* target)
+        {
+            auto player = target ? target->ToPlayer() : nullptr;
+            return !player || player->GetGUID() != summon->GetSummonerGUID() || !CanProtectPeiZhi(*player) ||
+                !player->HasAura(RitualBar, summon->GetGUID()) || summon->IsQuestObjectExpired();
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_jade_forest_tan_chao_energize::SelectOwner, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
+    }
+};
+
+class player_jade_forest_tan_chao : public PlayerScript
+{
+public:
+    player_jade_forest_tan_chao() : PlayerScript("player_jade_forest_tan_chao") { }
+
+    void OnBeforeLogout(Player* player) override { player->RemoveAurasDueToSpell(RitualBar); }
+
+    void OnLogin(Player* player, bool) override
+    {
+        if (player->HasAura(RitualBar) && !FindRitualEscort(*player))
+            player->RemoveAurasDueToSpell(RitualBar);
+    }
+};
+}
+
 void AddSC_the_jade_forest()
 {
     RegisterCreatureAI(npc_jade_forest_cho_escort_giver);
     RegisterCreatureAI(npc_jade_forest_cho_escort_receiver);
     RegisterSpellScript(spell_jade_forest_twinspire_airstrike);
+    RegisterCreatureAI(npc_jade_forest_pei_zhi_start);
+    RegisterCreatureAI(npc_jade_forest_pei_zhi_ritual);
+    RegisterSpellScript(spell_jade_forest_tan_chao_energize);
+    new player_jade_forest_tan_chao();
     new npc_arboretum_skythorn();
     RegisterCreatureAI(npc_arboretum_hatching_view);
     RegisterCreatureAI(npc_arboretum_windblade);

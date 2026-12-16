@@ -1,0 +1,11 @@
+# To Bridge Earth and Sky 29754
+
+Sākotnējā zondē Pei-Zhi 55614 piedāvāja kvestu, bet privātais rituāls nesākās. Legion 26972 dati sasaista 105016 ar Pei-Zhi aktieri 55963, 105015 ar progresa joslu 94 un 105117 ar 105120 piecu sekunžu impulsiem. 104986 izsauc Shan’ze Spiritclaw 55902. Noslēguma aktieri ir 56116, 56095 un 56175. Vecākā 5.4.8 izvietojuma pozīcija `3068.6, -1606.68, 222.765` sakrīt ar Legion Jade Forest kartes vietu `43.8 / 12.5`. Spēles aprakstā rituālam seko Shan Jitong un Pei-Zhi aizvilkšana portālā. [Rituāla secība](https://warcraft.wiki.gg/wiki/To_Bridge_Earth_and_Sky)
+
+Kvests sāk privātu gājienu līdz altārim. Aizstāvēšana sākas pēc ierašanās un izmanto dzimto jaudas pieaugumu spēlētājam, kurš pieņēmis konkrēto mēģinājumu. Sasniedzot 100, tiek publicēti noslēguma aktieri un iedarbināta saķēdētā Pei-Zhi kustība uz portālu. Mērķi 55964 piešķir pēc šīs ierašanās. Pārtraukums un izrakstīšanās iztīra zaudēto stāvokli un progresa auru. Ienaidnieku pieejas punkts un noslēguma kustības temps ir rekonstruēti. Pilna oriģinālā dialoga, balsu, kameras un efektu norise 7.3.5 klientā vēl nav pārbaudīta.
+
+`NativeJadeForestRitual.cpp` pārbaudīja parasto pieņemšanu, atmešanu un atkārtotu pieņemšanu, privāto Pei-Zhi, ceļu līdz altārim, dzimto alternatīvo resursu līdz 100, vairākus reālus uzbrucējus, sasaisti, ierašanos pie portāla un atlīdzību no žurnāla. Zondē spēlētājs tika pārvietots līdzi aktierim un uzbrucēji tika nogalināti ar servera kaujas funkciju. Zondes pirmajos mēģinājumos pietrūka normālās kaujas ielādes tabulu. Pēc to ielādes gala zondes un privātā MariaDB noslēdzās ar kodu 0. Petu kauja, grupas izspēle un klienta izrakstīšanās nav pārbaudītas.
+
+Darba migrācija `2026_12_16_16_jade_forest_tan_chao_ritual.sql` ir `RELEASED`. Abi darba serveri sasniedza gatavību un noslēdzās ar kodu 0. Pēc gala pārbaudēm nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Darba `worldserver.exe` SHA-256 ir `CD83D45AB1BB6184EAB499D65380ECA2FCA233C5A35A00AACAD17E8CB4B7E02B`. Gala saites karte parāda reģistrāciju no `zone_the_jade_forest.obj`.
+
+Lokālajā `build-extractors/bin/Release/fixed/2026-12-16-jade-forest-tan-chao/` saglabāti 80 pārbaudīti diagnostikas faili. Arhīva manifesta SHA-256 ir `C15B86427E1DCAE52A2BFB6EEFC5EA030A2FF234E901635342D940A61DFA0977`.
