@@ -41,3 +41,11 @@ Pēc diagnostikas arhīvu pārbaudes izņemti 22 pagaidu faili ar kopējo apjomu
 - **243948, 243950 un 104733.** Pārbaudītais 1220 statiskais VMAP modeļu katalogs alas vietai nepiesaista kristāla lodes vai naga modeli. Interaktīvi izvietojumi var pastāvēt atsevišķos servera datos. 39576 kartes punktam ir 108014, savukārt 41757 un 41758 saglabā vecās 104733 mērķa norādes bez drošas aktiera vietas. Publiskais 49,07 / 83,35 punkts apstiprina 125951 atjaunotās vietas apkārtni. Abiem objektiem un vecajam 104733 joprojām trūkst avota, kas sasaista precīzo ID ar izvietojumu. [Karte un 125951 punkts](obsidian-deathwarder-2026-12-07.md) [Alas audits](echoes-of-deathwing-2026-12-07.md)
 
 Šajā atkārtotajā avotu pārbaudē darba quest dati bija tikai lasāmi. Agrākie kvestu pamata gaitu testi paliek spēkā. [Tempļa un Maelstrom labojumi](shaman-white-tiger-surrender-2026-12-16.md)
+
+### Rezerves kopiju un vecā 104733 mērķa reģiona pārbaude
+
+- Pārbaudīti darba pasaules SQL dublējumi no 20. oktobra, 2. decembra un 3. decembra, sākotnējais LegionCore 26972 SQL, TrinityCore 735.00 un 1210.26091 pasaules dati. Trīs dublējumos un sākotnējā LegionCore ir 243948, 243950 un 104733 veidnes bez izvietojumiem. 234433 un 240566 veidnes un izvietojumi nav atgūti. Dublētā 26972 `GameObjects.db2` un klienta 26972 karsto labojumu keša kontrolsummas sakrīt ar jau pārbaudītajām darba kopijām.
+- 104733 mērķiem 41757 un 41758 saglabāts viens un tas pats septiņu punktu laukums. Tā X robežas ir 3373–3644, Y robežas ir 4209–4383. 125951 dzega (X 3034,600, Y 4220,640) ir vismaz 338 jardus ārpus šī laukuma. Vecais laukums vietu sašaurina, bet nedod precīzu XYZ, augstumu vai apliecinājumu, ka 125951 uzvara bija domāta kā 104733 ieskaite. [125951 izvietojuma audits](obsidian-deathwarder-2026-12-07.md)
+- Publiskajā arhīvā ir 2025. gada 11. maija ieraksts par WoW.tools kešu ZIP kopiju. Datnes sākuma diapazona pieprasījums beidzās bez datiem, un indeksā WARC datne un nobīde nav pieejamas. Neviens no šīs kopijas iespējamajiem papilddatiem nav pārbaudīts. [Publiskais arhīva indekss](https://web.archive.org/cdx/search/cdx?url=archive.wow.tools%2Fcaches.zip&output=json)
+
+Izvietojumu un ieskaites dati darba serverī šajā pārbaudē netika mainīti. Ja izmanto projektam izstrādātu variantu, tā jaunais izvietojums un ieskaites avots jāreģistrē atsevišķi no vēsturiskajiem datiem.
