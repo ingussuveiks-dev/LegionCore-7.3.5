@@ -4218,6 +4218,8 @@ bool Map::IsCanScale() const
 {
     switch (i_difficulty)
     {
+        case DIFFICULTY_WORLD_PVP_SCENARIO:
+            return GetId() == 1191;
         case DIFFICULTY_NORMAL:
         case DIFFICULTY_HC_SCENARIO:
         case DIFFICULTY_N_SCENARIO:

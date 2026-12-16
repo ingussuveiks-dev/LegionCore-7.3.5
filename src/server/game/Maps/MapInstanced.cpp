@@ -262,7 +262,7 @@ Map* MapInstanced::CreateInstanceForPlayer(const uint32 mapId, Player* player)
         for (auto const& pair : m_InstancedMaps)
             if (pair.second && !pair.second->IsMapUnload())
                 return pair.second;
-        return CreateInstance(sMapMgr->GenerateInstanceId(), nullptr, DIFFICULTY_PVEVP_SCENARIO);
+        return CreateInstance(sMapMgr->GenerateInstanceId(), nullptr, DIFFICULTY_WORLD_PVP_SCENARIO);
     }
 
     if (IsBattlegroundOrArena())

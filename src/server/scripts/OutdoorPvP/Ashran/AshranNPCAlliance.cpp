@@ -341,6 +341,15 @@ class npc_ashran_misirin_stouttoe : public CreatureScript
 public:
     npc_ashran_misirin_stouttoe() : CreatureScript("npc_ashran_misirin_stouttoe") { }
 
+    bool OnGossipHello(Player* player, Creature* /*creature*/) override
+    {
+        if (player->GetMapId() == AshranMapID && player->GetTeamId() == TEAM_ALLIANCE &&
+            player->GetQuestStatus(36130) == QUEST_STATUS_INCOMPLETE)
+            player->KilledMonsterCredit(84226);
+
+        return false;
+    }
+
     enum eTalks
     {
         First,

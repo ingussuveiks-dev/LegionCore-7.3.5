@@ -12,7 +12,7 @@ using ObjectGuid = uint64_t;
 constexpr uint32 AshranMapID = 1191, AshranNeutralMapID = 1116, AshranZoneID = 8485, PlayerMinLevel = 110;
 constexpr uint32 AshranPreAreaAlliance = 7332, AshranPreAreaHorde = 7333;
 constexpr uint32 TEAM_ALLIANCE = 0, TEAM_HORDE = 1, TEAM_NEUTRAL = 2, QUEST_STATUS_NONE = 0, MAX_QUEST_LOG_SIZE = 25;
-constexpr uint32 QUEST_FLAGS_EX_REMOVE_QUEST_ON_WEEKLY_RESET = 2097152, DIFFICULTY_PVEVP_SCENARIO = 25;
+constexpr uint32 QUEST_FLAGS_EX_REMOVE_QUEST_ON_WEEKLY_RESET = 2097152, DIFFICULTY_WORLD_PVP_SCENARIO = 25;
 struct Quest
 {
     uint32 id;

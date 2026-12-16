@@ -124,20 +124,6 @@ class npc_ashran_harrison_jones : public CreatureScript
 public:
     npc_ashran_harrison_jones() : CreatureScript("npc_ashran_harrison_jones") { }
 
-    enum eDatas
-    {
-        ReportingForDuty = 36130,
-        HarrisonJones = 84226
-    };
-
-    bool OnGossipHello(Player* player, Creature* /*creature*/) override
-    {
-        if (player->GetQuestStatus(ReportingForDuty) == QUEST_STATUS_INCOMPLETE)
-            player->KilledMonsterCredit(HarrisonJones);
-
-        return false;
-    }
-
     struct npc_ashran_harrison_jonesAI : public ScriptedAI
     {
         npc_ashran_harrison_jonesAI(Creature* creature) : ScriptedAI(creature) { }
@@ -186,20 +172,6 @@ class npc_ashran_belloc_brightblade : public CreatureScript
 public:
     npc_ashran_belloc_brightblade() : CreatureScript("npc_ashran_belloc_brightblade") { }
 
-    enum eDatas
-    {
-        ReportingForDuty = 36197,
-        BellocBrightblade = 84474
-    };
-
-    bool OnGossipHello(Player* player, Creature* /*creature*/) override
-    {
-        if (player->GetQuestStatus(ReportingForDuty) == QUEST_STATUS_INCOMPLETE)
-            player->KilledMonsterCredit(BellocBrightblade);
-
-        return false;
-    }
-
     struct npc_ashran_belloc_brightbladeAI : public ScriptedAI
     {
         npc_ashran_belloc_brightbladeAI(Creature* creature) : ScriptedAI(creature) { }
@@ -239,6 +211,22 @@ public:
     CreatureAI* GetAI(Creature* creature) const override
     {
         return new npc_ashran_belloc_brightbladeAI(creature);
+    }
+};
+
+/// Cymre Brightblade <The Reliquary> - 94864
+class npc_ashran_cymre_brightblade : public CreatureScript
+{
+public:
+    npc_ashran_cymre_brightblade() : CreatureScript("npc_ashran_cymre_brightblade") { }
+
+    bool OnGossipHello(Player* player, Creature* /*creature*/) override
+    {
+        if (player->GetMapId() == AshranMapID && player->GetTeamId() == TEAM_HORDE &&
+            player->GetQuestStatus(36197) == QUEST_STATUS_INCOMPLETE)
+            player->KilledMonsterCredit(84474);
+
+        return false;
     }
 };
 
@@ -297,6 +285,7 @@ void AddSC_AshranQuest()
     new npc_ashran_chris_clarkie();
     new npc_ashran_harrison_jones();
     new npc_ashran_belloc_brightblade();
+    new npc_ashran_cymre_brightblade();
     new npc_ashran_angry_zurge();
     new npc_ashran_mare_wildrunner();
 }

@@ -11,7 +11,7 @@ public:
         TC_LOG_INFO("server", "ASHRAN_PROBE: begin actual instance lifecycle");
         Map* parent = sMapMgr->CreateBaseMap(AshranMapID);
         auto map =
-            new InstanceMap(AshranMapID, 300000, sMapMgr->GenerateInstanceId(), DIFFICULTY_PVEVP_SCENARIO, parent);
+            new InstanceMap(AshranMapID, 300000, sMapMgr->GenerateInstanceId(), DIFFICULTY_WORLD_PVP_SCENARIO, parent);
         map->CreateInstanceData(nullptr);
         auto script = static_cast<instance_ashran::instance_ashran_InstanceScript*>(map->GetInstanceScript());
         ASSERT(script);

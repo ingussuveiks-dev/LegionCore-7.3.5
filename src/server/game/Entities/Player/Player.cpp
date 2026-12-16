@@ -39050,7 +39050,7 @@ void Player::SetSummonPoint(uint32 mapid, float x, float y, float z)
 Difficulty Player::GetDifficultyID(MapEntry const* mapEntry) const
 {
     if (mapEntry->ID == 1191)
-        return DIFFICULTY_PVEVP_SCENARIO;
+        return DIFFICULTY_WORLD_PVP_SCENARIO;
 
     if (m_scenarioId)
         if (lfg::LFGDungeonData const* data = sLFGMgr->GetLFGDungeon(m_scenarioId, (uint16)mapEntry->ID))
