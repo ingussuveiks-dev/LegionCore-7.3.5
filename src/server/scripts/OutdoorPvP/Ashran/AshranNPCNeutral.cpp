@@ -187,7 +187,7 @@ public:
                 if (Creature* l_GenericMoP = sObjectAccessor->FindCreature(l_GenericGuid))
                     l_GenericMoP->AI()->DoAction(me->GetEntry() == GrandMarshalTremblade ? AnnounceHordeKillBoss : AnnounceAllianceKillBoss);
 
-                l_Ashran->HandleFactionBossDeath(me->GetEntry() == GrandMarshalTremblade ? TEAM_HORDE : TEAM_ALLIANCE);
+                l_Ashran->HandleFactionBossDeath(*me);
             }
 
             /// Upon successfully defeating the enemy leader, those present receive 50 Honor and 250 Conquest

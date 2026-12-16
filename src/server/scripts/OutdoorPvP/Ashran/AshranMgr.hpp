@@ -163,7 +163,7 @@ public:
 
     uint32 GetCurrentBattleType() const;
 
-    void HandleFactionBossDeath(uint8 p_Faction);
+    void HandleFactionBossDeath(Creature const& boss);
     void HandleCaptainDeath(uint32 type);
 
     OPvPCapturePoint_Middle* GetCapturePoint(uint8 p_Index) const;

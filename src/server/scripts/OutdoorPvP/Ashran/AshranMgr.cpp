@@ -1955,10 +1955,10 @@ void OutdoorPvPAshran::InitializeEvents()
     uint32 l_TimerInterval = AshranEventTimer * MINUTE * IN_MILLISECONDS / MaxEvents;
     for (uint8 l_Index = 0; l_Index < MaxEvents; ++l_Index)
     {
-        if (l_Index != EventKorlokTheOgreKing && l_Index != EventStadiumRacing)
-            break;
-
         l_Timer += l_TimerInterval;
+        if (l_Index != EventKorlokTheOgreKing && l_Index != EventStadiumRacing)
+            continue;
+
         m_AshranEvents[l_Index] = l_Timer;
     }
 }
@@ -2092,18 +2092,24 @@ uint32 OutdoorPvPAshran::GetCurrentBattleType() const
     }
 }
 
-void OutdoorPvPAshran::HandleFactionBossDeath(uint8 p_Faction)
+void OutdoorPvPAshran::HandleFactionBossDeath(Creature const& boss)
 {
-    if (m_CurrentBattleState == WorldStateHighWarlordVolrath)
+    if (!m_IsInitialized || m_WillBeReset || boss.IsAlive() || boss.GetMap() != m_map)
+        return;
+
+    uint8 winner;
+    if (m_CurrentBattleState == WorldStateHighWarlordVolrath && boss.GetGUID() == m_HighWarlordVolrath)
     {
+        winner = TEAM_ALLIANCE;
         SendUpdateWorldState(WorldStateSlayVolrath, WorldStateDisabled);
         SendUpdateWorldState(WorldStateHighWarlordVolrath, WorldStateDisabled);
 
         if (Creature* l_Tremblade = sObjectAccessor->FindCreature(m_GrandMasrhalTremblade))
             l_Tremblade->AI()->DoAction(StormshieldVictory);
     }
-    else if (m_CurrentBattleState == WorldStateGrandMarshalTrembladeBattle)
+    else if (m_CurrentBattleState == WorldStateGrandMarshalTrembladeBattle && boss.GetGUID() == m_GrandMasrhalTremblade)
     {
+        winner = TEAM_HORDE;
         SendUpdateWorldState(WorldStateSlayTremblade, WorldStateDisabled);
         SendUpdateWorldState(WorldStateGrandMarshalTrembladeBattle, WorldStateDisabled);
 
@@ -2120,17 +2126,27 @@ void OutdoorPvPAshran::HandleFactionBossDeath(uint8 p_Faction)
     m_WillBeReset = true;
     SetBattleState(WorldStateTheCrossroadsBattle);
 
+    // The enemy commander is a battlefield objective shared by eligible nearby players.
+    // The original quest trees use an invisible credit creature rather than the boss entry.
+    uint32 const dominance = winner == TEAM_ALLIANCE ? 46085 : 46081;
+    uint32 const continuation = winner == TEAM_ALLIANCE ? 46087 : 46083;
+    for (ObjectGuid guid : m_PlayersInWar[winner])
+        if (Player* player = ObjectAccessor::GetObjectInMap(guid, m_map, (Player*)nullptr))
+            if (player->GetTeamId() == winner && player->IsWithinDistInMap(&boss, 100.0f))
+            {
+                player->AchieveCriteriaCredit(dominance);
+                player->AchieveCriteriaCredit(continuation);
+            }
+
     for (uint8 l_I = 0; l_I < MaxTaxiToBases; ++l_I)
     {
         DelCreature(AllianceTaxiToBase1 + l_I);
         DelCreature(HordeTaxiToBase1 + l_I);
 
-        if (p_Faction == TEAM_ALLIANCE)
-            AddCreature(AllianceTaxiToBase1 + l_I, g_FactionTaxisToBase[p_Faction][l_I], 5 * MINUTE);
-        else if (p_Faction == TEAM_HORDE)
-            AddCreature(HordeTaxiToBase1 + l_I, g_FactionTaxisToBase[p_Faction][l_I], 5 * MINUTE);
+        if (winner == TEAM_ALLIANCE)
+            AddCreature(AllianceTaxiToBase1 + l_I, g_FactionTaxisToBase[winner][l_I], 5 * MINUTE);
         else
-            return;
+            AddCreature(HordeTaxiToBase1 + l_I, g_FactionTaxisToBase[winner][l_I], 5 * MINUTE);
     }
 }
 

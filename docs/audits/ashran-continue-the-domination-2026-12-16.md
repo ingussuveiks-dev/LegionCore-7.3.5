@@ -1,0 +1,15 @@
+# Continue the Domination
+
+The Ashran event timer setup stopped when it encountered the first event without a controller. Stadium Racing therefore never received its initial timer. The scheduler now reaches both implemented events and places Stadium Racing in its original timer slot.
+
+The commander victory now requires the actual enemy commander in the matching battle state. Nearby members of the winning faction’s battlefield roster receive the existing quest criteria. A real creature death handles the objective regardless of whether a player or their pet lands the final blow. Alive commanders and duplicate death callbacks do not grant an extra criterion.
+
+The instance already offered the weekly Ashran Dominance quests when qualified players entered. The Horde weekly lacked the link to 38924. Both follow-up quests checked the permanent reward list for a weekly reward. The repair connects the Horde chain and recognizes each weekly quest’s normal reward record. Earlier permanent records remain valid.
+
+`NativeAshranDomination.cpp` used the real Ashran entry offer, placed questgivers and reward packets. In an isolated battle instance it drove the native Stadium score callbacks through four separate wins for each quest and killed the actual enemy commander using the player on Alliance and a pet on Horde. The test rejected the follow-up before the weekly reward, a partial race score and a living commander. Both original weeklies, 38923 and 38925, and both follow-ups, 38924 and 38926, reached reward. The retained Ashran lifecycle regression also passed.
+
+This verifies the server’s Stadium Racing route through both quest chains. Risen Spirits, Collect Empowered Ore, Ogre Fires and the Excavation still lack complete Legion event controllers in the local server. Their real players, start conditions and victory callbacks need separate evidence and implementation. The controlled test called the race scoring handler directly, leaving actual racer movement, schedule cadence and multi-client participation as client checks. [Original Ashran event guide](https://www.wowhead.com/guide/world-events/pvp/comprehensive-ashran-guide) [Blizzard’s quest and Excavation description](https://worldofwarcraft.blizzard.com/en-us/news/19366714/patch-62-preview-ashran-updates)
+
+The final native run `domination-08` and canonical startup showed no newly appended DB errors, server warnings, assertions or changed crash reports. The isolated lifecycle test’s compiler reported the existing shadowed variable warning. Earlier probes exposed the weekly admission issue and missing spell-proc initialization in the test. The complete route passed after both were corrected.
+
+Canonical `worldserver.exe` SHA-256 `0219DF22E41641F2F8F88EBEB08E7A561B6AF7333A19D9860A709F1990F0818F` contains the rebuilt `Player.obj`, `AshranMgr.obj` and `AshranNPCNeutral.obj`. The process reached ready and shut down with exit code 0. MySQL recorded `2026_12_16_37_ashran_domination.sql` as `RELEASED` with SHA-1 `3F211D99CA368C5EA6562751FD29AB853B16E3D9`.

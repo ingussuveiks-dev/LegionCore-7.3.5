@@ -21126,6 +21126,7 @@ bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg)
     if (qInfo->prevQuests.empty())
         return true;
 
+    bool const ashranDomination = qInfo->GetQuestId() == 38924 || qInfo->GetQuestId() == 38926;
     for (PrevQuests::const_iterator iter = qInfo->prevQuests.begin(); iter != qInfo->prevQuests.end(); ++iter)
     {
         uint32 prevId = abs(*iter);
@@ -21133,9 +21134,15 @@ bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg)
         if (!qPrevInfo)
             continue;
 
-        // If any of the positive previous quests completed, return true
-        if (*iter > 0 && (SealingFate::IsPaidQuest(qInfo->GetQuestId()) ? IsQuestWeekRewarded(prevId) :
-            m_RewardedQuests.find(prevId) != m_RewardedQuests.end()))
+        // A weekly Ashran reward is saved in the weekly log. Also accept
+        // permanent reward records left by earlier versions of this chain.
+        bool rewarded = m_RewardedQuests.find(prevId) != m_RewardedQuests.end();
+        if (SealingFate::IsPaidQuest(qInfo->GetQuestId()))
+            rewarded = IsQuestWeekRewarded(prevId);
+        else if (ashranDomination && qPrevInfo->IsWeekly())
+            rewarded = rewarded || IsQuestWeekRewarded(prevId);
+
+        if (*iter > 0 && rewarded)
         {
             // skip one-from-all exclusive group
             if (qPrevInfo->ExclusiveGroup >= 0)
