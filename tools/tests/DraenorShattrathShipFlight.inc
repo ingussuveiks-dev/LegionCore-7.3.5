@@ -55,13 +55,16 @@ void WaitForShipFlight(DungeonPlayer& rider, InstanceScript& script, Position co
     Require(!rider.HasPendingTeleport() && !rider.movespline->Finalized() &&
         displacement && ShattrathShipFlight::HoldsMovement(rider),
         "Khadgar did not launch the native displacement spline before teleport");
-    Require(duration >= 8000 && duration < 25000, "The ship flight duration was outside the observed sequence");
+    bool const outer = aura == ShattrathShipFlight::OuterDisplacement;
+    if (outer ? (duration < 14000 || duration > 18500) : (duration < 6000 || duration > 8000))
+        throw std::runtime_error(std::string(outer ? "Outer ship" : "Flagship") + " flight took " +
+            std::to_string(duration) + " ms, outside its observed approach");
 
     WorldPackets::Spells::AuraUpdate visualPacket;
     visualPacket.UnitGUID = rider.GetGUID();
     auto& auraInfo = visualPacket.Auras.emplace_back();
     displacement->BuildUpdatePacket(auraInfo, false);
-    uint32 const expectedLink = aura == ShattrathShipFlight::OuterDisplacement ? 73546 : 72266;
+    uint32 const expectedLink = outer ? 73546 : 72266;
     Require(auraInfo.AuraData && auraInfo.AuraData->SpellID == aura &&
         auraInfo.AuraData->SpellXSpellVisualID == expectedLink && visualPacket.Write()->size() > 0,
         "The displacement aura packet did not contain its native arcane orb visual link");

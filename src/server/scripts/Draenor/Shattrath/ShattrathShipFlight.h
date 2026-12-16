@@ -64,7 +64,8 @@ namespace ShattrathShipFlight
             spline.MovebyPath(path);
             spline.SetFly();
             spline.SetUncompressed();
-            spline.SetVelocity(_ship == Ship::Outer ? 21.f : 26.f);
+            // The WoD recording reaches the outer deck in about sixteen seconds and the flagship in seven.
+            spline.SetVelocity(_ship == Ship::Outer ? 24.f : 36.f);
             spline.SetFacing(_landing.GetOrientation());
             int32 const duration = spline.Launch();
             if (duration <= 0)
