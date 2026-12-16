@@ -1,6 +1,7 @@
 #define DRAENOR_LEVELING_COMBAT_SUPPORT_ONLY
 #include "NativeDraenorLevelingCombat.cpp"
 #include "BlackrockQuarryWarning.h"
+#include "WaypointManager.h"
 
 struct QuarryTextReceiptTag
 {
@@ -76,6 +77,74 @@ uint32 LootQuarryWorker(DungeonPlayer& player, Map& map, uint32 spawn, uint32 en
     worker.Respawn(false);
     Require(worker.IsAlive(), "The test worker did not respawn for the next quarry check");
     return weapons;
+}
+
+void CheckForgeworkerPaths(char const* migration, bool baseline)
+{
+    std::array<std::pair<uint32, std::size_t>, 6> const routes{{
+        {258941, 5}, {259005, 8}, {259008, 10}, {259020, 5}, {259021, 10}, {259250, 9}
+    }};
+    std::string const spawns = "258941,259005,259008,259020,259021,259250,259007";
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN (" + spawns + ")").c_str());
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon AS SELECT * FROM legion_world.creature_template_addon WHERE entry = 81367");
+    std::string const addonFilter = baseline ? "0" : "guid IN (" + spawns + ")";
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_addon AS SELECT * FROM legion_world.creature_addon WHERE " + addonFilter).c_str());
+    WorldDatabase.DirectExecute("ALTER TABLE creature_addon ADD PRIMARY KEY (guid)");
+    if (migration)
+    {
+        auto shadow = WorldDatabase.Query("SHOW CREATE TABLE creature_addon");
+        Require(shadow && shadow->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The Forgeworker migration requires a private addon table");
+        std::ifstream file(migration);
+        Require(bool(file), "The Forgeworker path migration could not be opened");
+        std::ostringstream sql;
+        sql << file.rdbuf();
+        WorldDatabase.DirectExecute(sql.str().c_str());
+        WorldDatabase.DirectExecute(sql.str().c_str());
+    }
+    auto rows = WorldDatabase.Query("SELECT COUNT(*) FROM creature_addon");
+    Require(rows && rows->Fetch()[0].GetUInt64() == (baseline ? 0u : routes.size()), "The scoped Forgeworker addon row count is wrong");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 259251);
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadCreatureTemplateAddons();
+    sObjectMgr->LoadCreatureAddons();
+    sWaypointMgr->Load();
+
+    Map map(TanaanIntro, 259005, 0, DIFFICULTY_NONE);
+    for (auto const& [spawn, nodes] : routes)
+    {
+        auto const* path = sWaypointMgr->GetPath(spawn);
+        Require(path && path->size() == nodes, "The recorded Forgeworker path is incomplete");
+        for (auto const& waypoint : *path)
+            map.LoadGrid(waypoint.x, waypoint.y);
+        auto& worker = FindEnemy(map, spawn);
+        Require(worker.GetEntry() == Forgeworker, "The recorded path is attached to a different creature");
+        Require(worker.GetWaypointPath() == (baseline ? 0 : spawn), "The original Forgeworker did not load the expected path");
+        Position const original = worker.GetPosition();
+        bool reachedEnd = false;
+        bool returnedToStart = false;
+        uint32 maxWaypoint = 0;
+        for (unsigned tick = 0; tick < (baseline ? 120u : 2400u) && !returnedToStart; ++tick)
+        {
+            worker.Update(50);
+            map.MoveAllCreaturesInMoveList();
+            uint32 const waypoint = worker.GetCurrentWaypointID();
+            maxWaypoint = std::max(maxWaypoint, waypoint);
+            reachedEnd |= waypoint == nodes - 1;
+            returnedToStart = reachedEnd && waypoint == 0;
+        }
+        if (baseline)
+            Require(worker.GetExactDist(&original) < 0.25f && !reachedEnd, "A Forgeworker moved without a path assignment");
+        else if (!reachedEnd || !returnedToStart)
+            throw std::runtime_error("Forgeworker " + std::to_string(spawn) + " did not traverse and loop its recorded path. Highest node " +
+                std::to_string(maxWaypoint) + ", current node " + std::to_string(worker.GetCurrentWaypointID()) +
+                ", position " + worker.GetPosition().ToString());
+    }
+    Require(FindEnemy(map, ForgeworkerSpawn).GetWaypointPath() == 0, "The stationary Forgeworker received a path");
+    std::cout << (baseline ? "EXPECTED COUNTERFACTUAL: all six recorded Forgeworker paths are disconnected\n" :
+        "PASS six original Forgeworkers loaded, traversed and looped their recorded paths; the stationary spawn stayed independent\n");
 }
 
 struct QuarryBlessingObserver : CreatureAI
@@ -632,24 +701,30 @@ int main(int argc, char** argv)
         std::unordered_map<uint32, std::vector<uint32>> const maps{{TanaanIntro, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        auto fixtureRoutes = PrepareBattleRoutes;
-        fixtureRoutes.push_back({KelidanAlliance, RACE_HUMAN, 90, KelidanAllianceGiver, KelidanReceiver, {}, {Kelidan}, 0, 0, {}, 0, false, 0, TanaanIntro});
-        fixtureRoutes.push_back({KelidanHorde, RACE_ORC, 90, KelidanHordeGiver, KelidanReceiver, {}, {Kelidan}, 0, 0, {}, 0, false, 0, TanaanIntro});
-        LoadCombatFixture(fixtureRoutes, true, false, false,
-            {DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn, KelidanSpawn},
-            {169095, 169096, 169097, 169098}, ApplyQuarryBlessingConditionCandidate,
-            {LooseWeaponSpawn, MediumWeaponRackSpawn, LargeWeaponRackSpawn});
-        LoadAllianceRally();
-        LoadPrepareBattleScenes();
-        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
-        AddSC_wod_dark_portal();
-        sScriptMgr->SwapScriptContext(true);
-        bool const forgeFollowersBaseline = std::getenv("LEGION_TANAAN_FORGE_FOLLOWERS_BASELINE") != nullptr;
-        CheckForgeFollowers(forgeFollowersBaseline);
-        if (!forgeFollowersBaseline)
-            for (auto const& route : PrepareBattleRoutes)
-                if (route.Quest != BattleOfTheForge)
-                    CheckPrepareBattle(route, std::getenv("LEGION_TANAAN_PREPARE_BASELINE") != nullptr);
+        if (std::getenv("LEGION_TANAAN_FORGEWORKER_PATHS"))
+            CheckForgeworkerPaths(std::getenv("LEGION_TANAAN_FORGEWORKER_PATHS_SQL"),
+                std::getenv("LEGION_TANAAN_FORGEWORKER_PATHS_BASELINE") != nullptr);
+        else
+        {
+            auto fixtureRoutes = PrepareBattleRoutes;
+            fixtureRoutes.push_back({KelidanAlliance, RACE_HUMAN, 90, KelidanAllianceGiver, KelidanReceiver, {}, {Kelidan}, 0, 0, {}, 0, false, 0, TanaanIntro});
+            fixtureRoutes.push_back({KelidanHorde, RACE_ORC, 90, KelidanHordeGiver, KelidanReceiver, {}, {Kelidan}, 0, 0, {}, 0, false, 0, TanaanIntro});
+            LoadCombatFixture(fixtureRoutes, true, false, false,
+                {DrekTharSpawn, MaladaarSpawn, QuarryPrisonerSpawn, QuarrySecondPrisonerSpawn, KelidanSpawn},
+                {169095, 169096, 169097, 169098}, ApplyQuarryBlessingConditionCandidate,
+                {LooseWeaponSpawn, MediumWeaponRackSpawn, LargeWeaponRackSpawn});
+            LoadAllianceRally();
+            LoadPrepareBattleScenes();
+            sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+            AddSC_wod_dark_portal();
+            sScriptMgr->SwapScriptContext(true);
+            bool const forgeFollowersBaseline = std::getenv("LEGION_TANAAN_FORGE_FOLLOWERS_BASELINE") != nullptr;
+            CheckForgeFollowers(forgeFollowersBaseline);
+            if (!forgeFollowersBaseline)
+                for (auto const& route : PrepareBattleRoutes)
+                    if (route.Quest != BattleOfTheForge)
+                        CheckPrepareBattle(route, std::getenv("LEGION_TANAAN_PREPARE_BASELINE") != nullptr);
+        }
     }
     catch (std::exception const& error)
     {
