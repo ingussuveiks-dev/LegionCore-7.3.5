@@ -1,0 +1,11 @@
+# Smoke Before Fire 31743
+
+Rell Nightwind sākotnēji izsniedza signālraķeti 89602 un tā radīja dzimto 130373 laukuma efektu. Darba datos nebija neviena no četriem mērķu veidiem. Atjaunoti seši lokālā 5.4.8 arhīva `world_548_20240722.sql` mērķu izvietojumi ar Legion veidnēm 66301–66304. Legion 26972 `SceneScriptPackage` apstiprina četras Twinspire Keep pakotnes 221–224, un darba `spell_scene` jau pareizi savieno tās ar ierakstiem 81–84.
+
+Ieskaiti ierosina īsts 89602 trāpījums, kad dzimtais 130373 ir publicējis jaunu signālraķetes objektu un attiecīgais mērķis ir tā septiņu jardu rādiusā. Ainas pakotne tiek publicēta kopā ar tai atbilstošo ieskaiti. Atkārtots trāpījums jau ieskaitītajā mērķī ieskaiti nedublē, un atcelts kvesta mēģinājums nevar saņemt novēlotu ieskaiti. Pats 130373 izsaukums bez kvesta priekšmeta saglabā savu laukuma efektu. Tajā gadījumā kvesta mērķis netiek ieskaitīts.
+
+`NativeJadeForestTwinspire.cpp` pārbaudīja parasto pieņemšanu no Rell, priekšmetu, kļūdainu mērķēšanas vietu, tiešu burvestību bez priekšmeta, atkārtotu trāpījumu, visus četrus 89602 lietošanas pieprasījumus, katras ainas publicēšanu un Sully atlīdzību. Izolētā zonde mērķu vietām piegāja ar kontrolētu pārvietošanu un starp lietošanas pieprasījumiem saīsināja atdzišanu. Faktiskā ainu renderēšana un maršruts klientā vēl nav pārbaudīti.
+
+Pirmajā kandidāta zondē jauno skriptu nereģistrēja, jo skriptu vārdu katalogs bija ielādēts pirms izolētās migrācijas. Otrais mēģinājums izšķīra raķetes palaišanu un vēlāko laukuma objekta publicēšanu pie trāpījuma. Labojums piesaista ieskaiti šim faktiskajam objektam. Gala sākotnējā un labotā zonde un privātā MariaDB noslēdzās ar kodu 0. Darba migrācija `2026_12_16_15_jade_forest_twinspire_airstrike.sql` ir `RELEASED`. Abi darba serveri sasniedza gatavību un noslēdzās ar kodu 0. Pēc gala pārbaudēm nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. Darba `worldserver.exe` SHA-256 ir `957503B3D55042A9DB870A8933A77E173E35BC1347656B5F2613A6453B3ECD38`, un saites karte parāda skriptu no `zone_the_jade_forest.obj`.
+
+Lokālajā `build-extractors/bin/Release/fixed/2026-12-16-jade-forest-twinspire/` saglabāti 64 pārbaudīti diagnostikas faili. Arhīva manifesta SHA-256 ir `51EF7FEF557B0AEF19A424F90A39D6CBCB99DE7517BD7799F25A8AE605FAFF83`.

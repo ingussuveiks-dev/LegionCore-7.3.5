@@ -1,3 +1,6 @@
+#include "DynamicObject.h"
+#include "Item.h"
+#include "Spell.h"
 #include "ArboretumSerpent.h"
 #include "AreaTriggerAI.h"
 #include "CreatureTextMgr.h"
@@ -2505,10 +2508,115 @@ struct npc_jade_forest_cho_escort_receiver : npc_jade_forest_cho_escort
 };
 }
 
+namespace
+{
+constexpr uint32 SmokeBeforeFire = 31743;
+constexpr uint32 AllianceFlare = 89602;
+constexpr uint32 CallInAirstrike = 130373;
+
+struct TwinspireTarget
+{
+    uint32 Entry;
+    uint32 Scene;
+    uint32 Package;
+};
+
+constexpr std::array<TwinspireTarget, 4> TwinspireTargets{{
+    {66301, 81, 221}, {66302, 82, 222}, {66303, 83, 223}, {66304, 84, 224}
+}};
+
+bool CanMarkTwinspire(Player& player)
+{
+    return player.GetMapId() == MapId && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        !player.HasPendingTeleport() && player.GetQuestStatus(SmokeBeforeFire) == QUEST_STATUS_INCOMPLETE;
+}
+
+class spell_jade_forest_twinspire_airstrike : public SpellScript
+{
+    PrepareSpellScript(spell_jade_forest_twinspire_airstrike);
+
+    SpellCastResult CheckFlare()
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto item = GetCastItem();
+        if (!item || item->GetEntry() != AllianceFlare)
+            return SPELL_CAST_OK;
+        return player && CanMarkTwinspire(*player) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void RememberFlare()
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto item = GetCastItem();
+        if (player && item && item->GetEntry() == AllianceFlare && CanMarkTwinspire(*player))
+            _attempt = player->GetQuestCancellationReceipt(SmokeBeforeFire);
+    }
+
+    void MarkTargets(SpellEffIndex)
+    {
+        auto player = GetCaster()->ToPlayer();
+        auto destination = GetHitDest();
+        if (!player || !destination || !_attempt || !CanMarkTwinspire(*player) || player->GetQuestCancellationReceipt(SmokeBeforeFire) != _attempt)
+            return;
+
+        std::list<DynamicObject*> priorMarks;
+        player->GetDynObjectList(priorMarks, CallInAirstrike);
+        GuidUnorderedSet previous;
+        for (auto mark : priorMarks)
+            previous.insert(mark->GetGUID());
+
+        // The missile creates its persistent ground flare immediately after this effect hook.
+        player->AddDelayedEvent(1000, [player, attempt = _attempt, position = Position(*destination), previous = std::move(previous)]
+        {
+            if (!CanMarkTwinspire(*player) || player->GetQuestCancellationReceipt(SmokeBeforeFire) != attempt)
+                return;
+            std::list<DynamicObject*> marks;
+            player->GetDynObjectList(marks, CallInAirstrike);
+            auto found = std::find_if(marks.begin(), marks.end(), [&previous, &position](DynamicObject const* mark)
+            {
+                return !previous.count(mark->GetGUID()) && mark->IsInWorld() && mark->GetExactDist(&position) < 1.f && mark->GetRadius() > 0.f;
+            });
+            if (found == marks.end())
+                return;
+            auto mark = *found;
+
+            for (auto target : TwinspireTargets)
+            {
+                auto scene = sSpellMgr->GetSpellScene(target.Scene);
+                if (!scene || scene->SceneScriptPackageID != target.Package || player->GetQuestObjectiveData(SmokeBeforeFire, target.Entry))
+                    continue;
+                std::list<Creature*> targets;
+                GetCreatureListWithEntryInGrid(targets, mark, target.Entry, mark->GetRadius());
+                auto anchor = std::find_if(targets.begin(), targets.end(), [mark, player](Creature const* actor)
+                {
+                    return actor->GetDBTableGUIDLow() >= 19616240 && actor->GetDBTableGUIDLow() <= 19616245 &&
+                        actor->IsAlive() && player->InSamePhase(actor) && player->IsWithinDistInMap(actor, 80.f) && mark->IsWithinLOSInMap(actor);
+                });
+                if (anchor == targets.end())
+                    continue;
+                Position center = (*anchor)->GetPosition();
+                player->SendSpellScene(target.Scene, sSpellMgr->GetSpellInfo(CallInAirstrike), true, &center);
+                player->KilledMonsterCredit(target.Entry, (*anchor)->GetGUID());
+            }
+        });
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_jade_forest_twinspire_airstrike::CheckFlare);
+        BeforeCast += SpellCastFn(spell_jade_forest_twinspire_airstrike::RememberFlare);
+        OnEffectHit += SpellEffectFn(spell_jade_forest_twinspire_airstrike::MarkTargets, EFFECT_0, SPELL_EFFECT_PERSISTENT_AREA_AURA);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+}
+
 void AddSC_the_jade_forest()
 {
     RegisterCreatureAI(npc_jade_forest_cho_escort_giver);
     RegisterCreatureAI(npc_jade_forest_cho_escort_receiver);
+    RegisterSpellScript(spell_jade_forest_twinspire_airstrike);
     new npc_arboretum_skythorn();
     RegisterCreatureAI(npc_arboretum_hatching_view);
     RegisterCreatureAI(npc_arboretum_windblade);
