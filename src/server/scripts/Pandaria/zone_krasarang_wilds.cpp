@@ -1,9 +1,11 @@
 #include "ScriptedEscortAI.h"
 #include "DominationPointSiege.h"
+#include "Item.h"
 #include "Map.h"
 #include "Player.h"
 #include "QuestObjectScope.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include <mutex>
 
 enum eArnessSpells
@@ -290,6 +292,82 @@ public:
     void OnMapChanged(Player* player) override { EndSiegePlayback(*player); }
     void OnLogout(Player* player) override { EndSiegePlayback(*player); }
 };
+
+class spell_krasarang_bug_off_sprayer : public SpellScript
+{
+    PrepareSpellScript(spell_krasarang_bug_off_sprayer);
+
+    static constexpr uint32 Quest = 32236;
+    static constexpr uint32 Sprayer = 93026;
+    static constexpr uint32 Dig = 6371;
+    static constexpr uint32 Spider = 67759;
+    static constexpr uint32 SprayCredit = 67641;
+    static constexpr uint32 Shard = 68653;
+    static constexpr uint32 SummonShard = 135226;
+    static constexpr std::size_t ShardCount = 3;
+
+    bool Validate(SpellInfo const*) override { return ValidateSpellInfo({SummonShard}); }
+
+    SpellCastResult CheckCast()
+    {
+        Player const* player = GetCaster()->ToPlayer();
+        Item const* item = GetCastItem();
+        if (!player || !item || item->GetEntry() != Sprayer || item->GetOwnerGUID() != player->GetGUID() ||
+            !player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() || player->GetTeam() != HORDE ||
+            player->GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(Quest) >= MAX_QUEST_LOG_SIZE)
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        if (player->GetMapId() != 870 || player->GetAreaId() != Dig)
+            return SPELL_FAILED_NOT_HERE;
+        return SPELL_CAST_OK;
+    }
+
+    void Spray(SpellEffIndex)
+    {
+        if (CheckCast() != SPELL_CAST_OK)
+            return;
+
+        auto* player = GetCaster()->ToPlayer();
+        auto* spider = GetHitCreature();
+        if (!spider || spider->GetEntry() != Spider || spider->GetAreaId() != Dig || !spider->GetDBTableGUIDLow() ||
+            !spider->IsAlive() || spider->IsDespawn() || !player->canSeeOrDetect(spider) ||
+            !player->IsWithinLOSInMap(spider) || !player->IsWithinDistInMap(spider, GetSpellInfo()->GetMaxRange()))
+            return;
+
+        GuidList const previous = *spider->GetSummonList(Shard);
+        for (std::size_t slot = 0; slot < ShardCount; ++slot)
+            spider->CastSpell(spider->GetPosition(), SummonShard, true);
+
+        std::vector<TempSummon*> shards;
+        for (ObjectGuid const& guid : *spider->GetSummonList(Shard))
+            if (std::find(previous.begin(), previous.end(), guid) == previous.end())
+                if (auto* creature = spider->GetMap()->GetCreature(guid); creature && creature->IsAlive() && creature->IsInWorld())
+                    if (auto* shard = creature->ToTempSummon(); shard && shard->GetSummonerGUID() == spider->GetGUID())
+                        shards.push_back(shard);
+
+        if (shards.size() != ShardCount)
+        {
+            for (auto* shard : shards)
+                shard->DespawnOrUnsummon();
+            TC_LOG_ERROR("scripts", "Bug Off: spell %u published %zu of %zu Shale Shards for spider %u",
+                SummonShard, shards.size(), ShardCount, spider->GetDBTableGUIDLow());
+            return;
+        }
+
+        for (auto* shard : shards)
+            if (shard->AI())
+                shard->AI()->AttackStart(player);
+
+        // The visible spider is not the credit entry on the quest objective.
+        player->KilledMonsterCredit(SprayCredit);
+        spider->DespawnOrUnsummon();
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_krasarang_bug_off_sprayer::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_krasarang_bug_off_sprayer::Spray, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_krasarang_wilds()
@@ -298,5 +376,6 @@ void AddSC_krasarang_wilds()
     new npc_krasarang_siege_scout();
     new scene_krasarang_siege_scout();
     RegisterSpellScript(spell_krasarang_siege_scout_credit);
+    RegisterSpellScript(spell_krasarang_bug_off_sprayer);
     new krasarang_siege_playback();
 }
