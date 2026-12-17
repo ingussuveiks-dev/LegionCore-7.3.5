@@ -2489,6 +2489,20 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    if (GetMapId() == 1064 && GetEntry() >= 218731 && GetEntry() <= 218736)
+    {
+        Player* player = user->ToPlayer();
+        bool const alliance = GetEntry() <= 218733;
+        uint32 const quest = alliance ? 32635 : 32300;
+        if (!player || player->GetTeam() != (alliance ? ALLIANCE : HORDE) || !player->IsAlive() ||
+            !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            GetGoType() != GAMEOBJECT_TYPE_GOOBER || GetGOInfo()->goober.questID != quest || !GetGOData() ||
+            !isSpawned() || getLootState() != GO_READY || !player->canSeeOrDetect(this) ||
+            !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this) ||
+            player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE || !player->HasQuestForGO(GetEntry()))
+            return;
+    }
+
     if (GetEntry() == 218084)
     {
         Player* player = user->ToPlayer();
