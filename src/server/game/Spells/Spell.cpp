@@ -64,6 +64,7 @@
 #include "ArboretumSerpent.h"
 #include "BarrierToEntry.h"
 #include "BlackrockWeaponBreak.h"
+#include "Overpowered.h"
 #include "GilneasBatFlight.h"
 #include "GorgrondSeedbearerTorch.h"
 #include "SageLiao.h"
@@ -111,6 +112,15 @@ uint32 BlackrockWeaponBreak::ActiveQuest(Player const* player)
 bool BlackrockWeaponBreak::IsAnvil(GameObject const& object)
 {
     return object.GetEntry() == 172911 && object.GetDBTableGUIDLow() == 104461 && object.GetMapId() == 230;
+}
+
+bool Overpowered::CanDestroy(Player const& player, GameObject const& device, Objective const& objective, float range)
+{
+    return player.IsAlive() && !player.IsSpectator() && player.GetTeam() == objective.Faction &&
+        player.GetMapId() == 1064 && player.GetQuestStatus(objective.Quest) == QUEST_STATUS_INCOMPLETE &&
+        device.GetEntry() == objective.Device && device.GetGOData() && device.IsInWorld() && device.isSpawned() &&
+        device.getLootState() == GO_READY && player.IsWithinDistInMap(&device, range) &&
+        player.InSamePhase(&device) && player.CanTargetQuestObject(&device) && player.IsWithinLOSInMap(&device);
 }
 
 uint32 GorgrondSeedbearerTorch::ActiveQuest(Player const* player)
@@ -423,6 +433,8 @@ m_skipCheck(triggerData.skipCheck), m_spellMissMask(0), m_auraScaleMask(0), m_cu
             quest = assembly->IncompleteQuest(*player);
         if (m_spellInfo->Id == BlackrockWeaponBreak::Spell && m_CastItem->GetEntry() == BlackrockWeaponBreak::Weapon)
             quest = BlackrockWeaponBreak::ActiveQuest(player);
+        if (auto objective = Overpowered::ForSpell(m_spellInfo->Id); objective && m_CastItem->GetEntry() == objective->Crystal)
+            quest = objective->Quest;
         if (quest && (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE ||
             ((quest == KneeDeep::Quest || (binding && binding->Quest == quest && binding->AllowsCompletedQuest)) &&
                 player->GetQuestStatus(quest) == QUEST_STATUS_COMPLETE)))
@@ -1035,6 +1047,15 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     if (targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_CASTER && targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_DEST)
     {
         ASSERT(false && "Spell::SelectImplicitNearbyTargets: received not implemented target reference type");
+        return;
+    }
+
+    if (Overpowered::ForSpell(m_spellInfo->Id))
+    {
+        if (effIndex == EFFECT_0 && targetType.GetTarget() == TARGET_GAMEOBJECT_NEARBY_ENTRY)
+            if (GameObject* device = m_caster->GetMap()->GetGameObject(m_originalTargetGUID))
+                AddGOTarget(device, effMask);
+        // The second effect is a dummy. Its original creature is only a credit ID.
         return;
     }
 
@@ -7356,6 +7377,26 @@ bool Spell::CheckEffFromDummy(Unit* target, uint32 eff)
 
 SpellCastResult Spell::CheckCast(bool strict)
 {
+    if (auto objective = Overpowered::ForSpell(m_spellInfo->Id))
+    {
+        auto player = m_caster->ToPlayer();
+        if (!player || !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+            player->GetQuestCancellationReceipt(objective->Quest) != m_questItemCastReceipt)
+            return SPELL_FAILED_BAD_TARGETS;
+        auto item = player->GetItemByGuid(m_castItemGUID);
+        if (!item || item->GetEntry() != objective->Crystal || !Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        float range = m_spellInfo->GetMaxRange(m_spellInfo->IsPositive(), player, this);
+        auto conditions = m_spellInfo->Effects[EFFECT_0]->ImplicitTargetConditions;
+        if (strict && conditions && !conditions->empty())
+            if (auto device = SearchNearbyTarget(range, TARGET_OBJECT_TYPE_GOBJ, TARGET_CHECK_ENTRY, conditions))
+                m_originalTargetGUID = device->GetGUID();
+        auto device = player->GetMap()->GetGameObject(m_originalTargetGUID);
+        if (!device || !Overpowered::CanDestroy(*player, *device, *objective, range))
+            return SPELL_FAILED_BAD_TARGETS;
+    }
+
     if (m_spellInfo->Id == TotalWar::Smash || m_spellInfo->Id == TotalWar::BreakKeg)
     {
         Player* player = m_caster->ToPlayer();
@@ -11712,6 +11753,14 @@ bool WorldObjectSpellTargetCheck::operator()(WorldObject* target)
 {
     if (!_caster->CanTargetQuestObject(target))
         return false;
+    if (auto objective = Overpowered::ForSpell(_spellInfo->Id))
+    {
+        auto player = _caster->ToPlayer();
+        auto device = target->ToGameObject();
+        if (!player || !device || !Overpowered::CanDestroy(*player, *device, *objective,
+            _spellInfo->GetMaxRange(_spellInfo->IsPositive())))
+            return false;
+    }
     SpellCastResult res = _spellInfo->CheckTarget(_caster, target, true);
     if (_condSrcInfo)
     {

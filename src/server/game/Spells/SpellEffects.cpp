@@ -104,6 +104,7 @@
 #include "StratholmeWeaponPlans.h"
 #include "BarrierToEntry.h"
 #include "BlackrockWeaponBreak.h"
+#include "Overpowered.h"
 #include "PerfumedGuardAnalysis.h"
 #include "SkyholdDeparture.h"
 #include "WorldbreakerTurret.h"
@@ -7055,6 +7056,24 @@ void Spell::EffectActivateObject(SpellEffIndex effIndex)
 
     if (!gameObjTarget || m_spellInfo->Id == gameObjTarget->GetGOInfo()->GetSpell())
         return;
+
+    if (auto objective = Overpowered::ForSpell(m_spellInfo->Id))
+    {
+        auto player = m_caster->ToPlayer();
+        if (effIndex != EFFECT_0 || !player || gameObjTarget->GetGUID() != m_originalTargetGUID ||
+            !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+            player->GetQuestCancellationReceipt(objective->Quest) != m_questItemCastReceipt ||
+            !Overpowered::CanDestroy(*player, *gameObjTarget, *objective,
+                m_spellInfo->GetMaxRange(m_spellInfo->IsPositive(), player, this)))
+            return;
+
+        auto item = player->GetItemByGuid(m_castItemGUID);
+        if (!item || item->GetEntry() != objective->Crystal || !Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()))
+            return;
+        gameObjTarget->SetLootState(GO_JUST_DEACTIVATED, player);
+        player->KilledMonsterCredit(objective->Credit);
+        return;
+    }
 
     if (m_spellInfo->Id == TotalWar::BreakKeg)
     {
