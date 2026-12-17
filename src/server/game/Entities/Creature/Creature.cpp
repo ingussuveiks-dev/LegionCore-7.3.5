@@ -17,6 +17,7 @@
  */
 
 #include "Creature.h"
+#include "BadYak.h"
 #include "BlackMarketeering.h"
 #include "PlaguelandsCaravan.h"
 #include "Dozercism.h"
@@ -2417,6 +2418,8 @@ void Creature::SetSpawnHealth()
 
 bool Creature::hasQuest(uint32 quest_id) const
 {
+    if (!BadYak::IsQuestGiver(*this, quest_id))
+        return false;
     if (!PlaguelandsCaravan::IsQuestActorAtStation(*this, quest_id, false))
         return false;
 
@@ -2430,6 +2433,8 @@ bool Creature::hasQuest(uint32 quest_id) const
 
 bool Creature::hasInvolvedQuest(uint32 quest_id) const
 {
+    if (!BadYak::IsQuestGiver(*this, quest_id))
+        return false;
     if (!PlaguelandsCaravan::IsQuestActorAtStation(*this, quest_id, true))
         return false;
 

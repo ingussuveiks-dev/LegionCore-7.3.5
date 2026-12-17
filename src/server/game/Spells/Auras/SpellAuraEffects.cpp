@@ -40,6 +40,7 @@
 #include "ScriptMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "BadYak.h"
 #include "HealingAmount.h"
 #include "SpellMgr.h"
 #include "SpellPackets.h"
@@ -2323,6 +2324,16 @@ void AuraEffect::CleanupTriggeredSpells(Unit* target)
 
     if (tProto->GetDuration(m_diffMode) != -1)
         return;
+
+    // Completing a native vehicle join interrupts the rider's approach channel.
+    // Once that exact seat is occupied, the scripted ejection owns the ride aura.
+    if (GetId() == BadYak::Approach && tSpellId == BadYak::Board &&
+        target->GetMapId() == BadYak::MapId && target->GetEntry() == BadYak::Ruthers &&
+        target->HasQuestObjectScope() && !target->IsQuestObjectExpired() && target->GetCreatorGUID() == GetCasterGUID())
+        if (auto* seat = target->GetVehicleKit(); seat && seat->GetPassenger(0) == GetCaster())
+            if (auto* rider = GetCaster() ? GetCaster()->ToPlayer() : nullptr; rider &&
+                rider->GetVehicleBase() == target && rider->GetQuestStatus(BadYak::QuestId) == QUEST_STATUS_INCOMPLETE)
+                return;
 
     // needed for spell 43680, maybe others
     // TODO: is there a spell flag, which can solve this in a more sophisticated way?
