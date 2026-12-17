@@ -77,6 +77,41 @@ Unit* GetScriptCreditCaster(Unit* invoker, SpellInfo const* spell)
     return invoker;
 }
 
+constexpr uint32 RitualOfTidesQuest = 42114;
+constexpr uint32 RitualOfTidesStarted = 106343;
+constexpr uint32 RitualOfTidesConversation = 2048;
+
+void PlayRitualOfTides(Player* player, Position const& totemPosition, uint8 attemptsLeft)
+{
+    if (!player->IsInWorld() || !player->CanContact() || !player->IsAlive() || player->IsBeingTeleported() ||
+        player->GetMapId() != 1469 || player->GetAreaId() != 7753 || player->GetExactDist(&totemPosition) > 25.0f)
+        return;
+
+    QuestStatus const status = player->GetQuestStatus(RitualOfTidesQuest);
+    if ((status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE) ||
+        !player->GetQuestObjectiveData(RitualOfTidesQuest, RitualOfTidesStarted))
+        return;
+
+    if (player->GetPhases().count(5354))
+    {
+        auto conversation = std::make_unique<Conversation>();
+        if (conversation->CreateConversation(sObjectMgr->GetGenerator<HighGuid::Conversation>()->Generate(),
+                RitualOfTidesConversation, player, nullptr, player->GetPosition()))
+        {
+            conversation.release();
+            return;
+        }
+    }
+
+    if (attemptsLeft > 1)
+        player->AddQuestDelayedEvent(RitualOfTidesQuest, 400, [player, totemPosition, attemptsLeft]
+        {
+            PlayRitualOfTides(player, totemPosition, attemptsLeft - 1);
+        });
+    else
+        TC_LOG_WARN("scripts.ai", "The Ritual of Tides (42114): conversation 2048 could not start after the ritual phase update.");
+}
+
 bool CanHandleHogtiedRazormane(Player const* player)
 {
     return player && player->IsInWorld() && player->IsAlive() && player->GetMapId() == 1 &&
@@ -3190,6 +3225,23 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             if (!GetBaseObject())
                 break;
+
+            if (me && me->GetMapId() == 1469 && e.entryOrGuid == 106346 &&
+                (me->GetDBTableGUIDLow() == 11377885 || me->GetDBTableGUIDLow() == 11377893) &&
+                e.event_id == 3 && e.GetEventType() == SMART_EVENT_LINK &&
+                e.action.conversation.id == RitualOfTidesConversation && e.GetTargetType() == SMART_TARGET_ACTION_INVOKER)
+            {
+                if (Player* player = unit ? unit->ToPlayer() : nullptr)
+                {
+                    // Ritual credit switches the invoker to the phase containing the real speakers on a later update.
+                    Position const totemPosition = me->GetHomePosition();
+                    player->AddQuestDelayedEvent(RitualOfTidesQuest, 400, [player, totemPosition]
+                    {
+                        PlayRitualOfTides(player, totemPosition, 4);
+                    });
+                }
+                break;
+            }
 
             TC_LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_SUMMON_CONVERSATION: Conversation %d", e.action.conversation.id);
 
