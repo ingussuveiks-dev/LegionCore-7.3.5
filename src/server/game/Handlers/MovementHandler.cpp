@@ -25,6 +25,7 @@
 #include "PlayerDefines.h"
 #include "InstancePackets.h"
 #include "Vehicle.h"
+#include "HeartlandKite.h"
 #include "BrokenShoreRavenSeat.h"
 #include "CouncilArtifactGift.h"
 #include "QuestData.h"
@@ -301,7 +302,7 @@ void WorldSession::HandleMovementOpcode(OpcodeClient opcode, MovementInfo& movem
 {
     Unit* mover = _player->GetUnitBeingMoved();
 
-    if (!mover)
+    if (!mover || HeartlandKite::OwnsRoute(*_player, *mover))
         return;
 
     Player* plrMover = mover->ToPlayer();
@@ -744,7 +745,7 @@ void WorldSession::RelocateMover(MovementInfo &movementInfo)
 
     // The raven's seat and boarding spline own the rider's position. Client
     // movement and acknowledgements must not replace their local coordinates.
-    if (AssaultBrokenShore::IsArcaneRavenRider(*mover))
+    if (AssaultBrokenShore::IsArcaneRavenRider(*mover) || HeartlandKite::OwnsRoute(*_player, *mover))
     {
         movementInfo = mover->m_movementInfo;
         return;

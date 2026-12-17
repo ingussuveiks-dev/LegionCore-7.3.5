@@ -33,6 +33,7 @@
 #include "SealingFate.h"
 #include "GarrisonMgr.h"
 #include "SunsongRanchGarden.h"
+#include "HeartlandKite.h"
 #include "ArboretumSerpent.h"
 #include "SkullcrusherTheMountain.h"
 #include "VashjirBattlemaiden.h"
@@ -21969,6 +21970,11 @@ void Player::SetSunsongGardenBed(std::size_t plot, SunsongRanch::GardenBed const
 
 void Player::CancelQuestObjects(uint32 questId)
 {
+    if (questId == HeartlandKite::QuestId)
+        if (auto* ride = HeartlandKite::RideOf(*this))
+            if (auto* pilot = ride->GetDisabledAI() ? ride->GetDisabledAI() : ride->GetAI())
+                pilot->DoAction(HeartlandKite::EndFlight);
+
     if (questId == MountainstriderRoundup::QuestId)
     {
         using namespace MountainstriderRoundup;

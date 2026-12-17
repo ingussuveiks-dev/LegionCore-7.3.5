@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **25** — atvērts.
-- **47** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **24** — atvērts.
+- **48** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -94,7 +94,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 26827 | Rallying the Earthen Ring | NPC 43809 (vietas 1) → NPC 43065 (vietas 1) | NPC/ieskaite 44133 × 5 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](deepholm-rally-2026-12-17.md) |
 | 30078 | Cleaning House | NPC 56133 (vietas 1) → NPC 56133 (vietas 1) | NPC/ieskaite 58014 × 1 (bez tieša darba avota); NPC/ieskaite 58015 × 1 (bez tieša darba avota); NPC/ieskaite 58017 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017. |
 | 30174 | For Family | NPC 58607 (vietas 1) → NPC 58607 (vietas 1) | NPC/ieskaite 58224 × 1 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ruins-of-korja-2026-12-17.md) |
-| 30317 | Water, Water Everywhere | NPC 57298 (vietas 1) → NPC 57298 (vietas 1) | NPC/ieskaite 59574 × 35 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Dusty Spots watered (59574). |
+| 30317 | Water, Water Everywhere | NPC 57298 (vietas 1) → NPC 57298 (vietas 1) | NPC/ieskaite 59574 × 35 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Visas četras pūķa versijas, 35 laistīšanas un nodošana pie Farmer Fung. [Audits](heartland-water-kite-2026-12-17.md) |
 | 30359 | The Lord Reclaimer | NPC 58745 (vietas 2) → NPC 58745 (vietas 2) | NPC/ieskaite 58224 × 1 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ruins-of-korja-2026-12-17.md) |
 | 30527 | Haohan's Vote IV: Melons For Felons | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 66736 × 4 (bez tieša darba avota); NPC/ieskaite 66910 × 4 (2 burv., 0 SmartAI); priekšmets 74848 × 20 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
 
@@ -160,7 +160,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f9102108dc77a8ad9f53`.
 
-## Vēl atvērti (25)
+## Vēl atvērti (24)
 
 - **38351 Portable Portals**. Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals)
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
@@ -181,7 +181,6 @@ Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f91
 - **30821 The Burlap Grind**. Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737).
 - **30991 Do a Barrel Roll!**. Jāizseko īstajai ieskaitei. Mērķi 60455, 60483.
 - **30078 Cleaning House**. Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017.
-- **30317 Water, Water Everywhere**. Jāizseko īstajai ieskaitei. Mērķi Dusty Spots watered (59574).
 - **30534 A Second Hand**. Jāizseko īstajai ieskaitei. Mērķi Hired a farm hand (59674).
 - **32381 To Catch A Spy**. Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529).
 - **29555 The White Pawn**. Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603.
