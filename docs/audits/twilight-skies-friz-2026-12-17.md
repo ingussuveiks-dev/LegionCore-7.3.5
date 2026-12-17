@@ -1,0 +1,9 @@
+# Twilight Skies uzdevuma nodošana pie Friz
+
+Krazz jau piedāvāja 28849, taču Friz Groundspin 50367 nebija novietots Southern Rocketway Terminus. TrinityCore 12.1 arhīvs saglabājis platformas koordinātas un Horde Zeppelin Event fāzi 236. 26972 kartē pārbaudīts Azshara 16, Southern Rocketway Terminus 4828. Atjaunots GUID 14620005 un Ordas izlidošanas fāzes nosacījumi. [Migrācija](../../sql/updates/world/2026_12_17_04_twilight_skies_friz.sql) · [28849 nodošanas vieta](https://www.wowhead.com/quest%3D28849/twilight-skies) · [Pāreja uz 26388](https://www.wow-pro.com/source-code-twilight-highlands-horde/)
+
+Friz ir pieejams ar aktīvu vai pabeigtu 28849, pēc tā atlīdzības vai pēc 26372 atlīdzības. 26388 atlīdzība slēdz izlidošanas fāzi. Esošās 26388 SmartAI darbības un kvesta saites saglabātas. Paša 26388 lidojuma secība joprojām pārbaudāma atsevišķi.
+
+[Izolētā servera regresija](../../tools/tests/NativeTwilightSkiesFriz.cpp) apstiprināja, ka Friz sākotnēji nebija. Labotajā versijā pārbaudīti abi fāzes ceļi, nepieejamība pirms priekšnosacījumiem, īstā Krazz un Friz kvesta pakete, 26388 pieejamība, fāzes noņemšana pēc 26388 atlīdzības un fāzes liegums Aliansei. Alternatīvā 26372 un pēclidojuma atlīdzība testā sagatavota. Spēlētājs pārvietots starp īstajiem novietojumiem, un aktivizāciju pārbaudīja servera fāžu pārvaldnieks.
+
+Pirmajā salīdzinājuma testā tukša izolētā nosacījumu izlase izraisīja ielādētāja ziņu. Koriģētais salīdzinājums pārbaudīja sākotnējo novietojumu, un labotais tests ielādēja visas 12 rindas. Abas gala pārbaudes beidzās bez jauniem diagnostikas ierakstiem. Migrācija divreiz izpildīta izolētajā datubāzē. Darba MySQL reģistrācija ir `RELEASED` ar servera SHA-1 `2443993804E4041CEA6626530185B99401289AF7`. Dzīvajos datos apstiprināti GUID, fāze un 12 nosacījumi. Darba serveris ar PID 13968 sasniedza gatavību un pabeidza darbu ar kodu 0 bez jaunām kļūdām, brīdinājumiem vai avārijām.
