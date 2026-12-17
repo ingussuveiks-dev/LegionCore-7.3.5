@@ -1,5 +1,7 @@
 # Turpinājums 115 atvērtajiem kvestiem
 
+Turpmākā pārbaudē pabeigti vēl četri ieraksti, un atvērti paliek 99. [Jaunākais audits](quest-open-103-follow-up-2026-12-17.md)
+
 No sākotnējiem **115** atvērtajiem ierakstiem **11 salaboti un pārbaudīti** un **viens pārbaudīts ar jau esošajiem datiem**. Atvērti paliek **103**. Skaitļi attiecas uz audita ierakstiem. Spēlētāja pilna izspēle klientā vēl jāpārbauda.
 
 | Sākotnējā kārta | Sākumā atvērti | Šajā turpinājumā pārbaudīti | Vēl atvērti |
