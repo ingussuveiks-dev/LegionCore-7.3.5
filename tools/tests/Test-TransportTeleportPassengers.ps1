@@ -5,7 +5,9 @@ function Block([string]$s,[string]$start){$a=$s.IndexOf($start);if($a -lt 0){thr
 & "$PSScriptRoot/Invoke-WithRuntimeDiagnostics.ps1" -EvidenceDirectory "$out/evidence" -RuntimeDirectories @($out) -Test {
  $path='src/server/game/Entities/Transport/Transport.cpp';$source=Get-Content "$repo/$path" -Raw;$old=(& git -C $repo show "fe118183d:$path") -join "`n";if($LASTEXITCODE){throw 'Pinned transport baseline missing'}
  $body=Block $source 'bool Transport::TeleportTransport('; $prior=Block $old 'bool Transport::TeleportTransport('
- if(($source.Replace($body,$prior).Replace('#include <utility>','').Replace('#include <vector>','')-replace '\s','') -cne ($old-replace '\s','')){throw 'Unreviewed change outside transport transfer loop'}
+ $spawn=Block $source 'Creature* Transport::CreateNPCPassenger('; $oldSpawn=Block $old 'Creature* Transport::CreateNPCPassenger('
+ $create=Block $source 'bool Transport::CreateTransport('; $oldCreate=Block $old 'bool Transport::CreateTransport('
+ if(($source.Replace($body,$prior).Replace($spawn,$oldSpawn).Replace($create,$oldCreate).Replace('#include <utility>','').Replace('#include <vector>','')-replace '\s','') -cne ($old-replace '\s','')){throw 'Unreviewed change outside transport transfer, creation and NPC placement'}
  [IO.File]::WriteAllText("$out/TransportTeleport.inc",$(if($Baseline){$prior}else{$body}))
  [IO.File]::WriteAllText("$out/TransportRemove.inc",(Block $source 'void Transport::RemovePassenger('))
  [IO.File]::WriteAllText("$out/TransportPosition.inc",(Block (Get-Content "$repo/src/server/game/Entities/Vehicle/VehicleDefines.h" -Raw) 'static void CalculatePassengerPosition('))

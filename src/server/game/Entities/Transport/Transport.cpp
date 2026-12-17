@@ -335,9 +335,8 @@ Creature* Transport::CreateNPCPassenger(ObjectGuid::LowType guid, CreatureData c
     creature->m_movementInfo.transport.Pos.Relocate(x, y, z, o);
     creature->m_movementInfo.transport.VehicleSeatIndex = -1;
     CalculatePassengerPosition(x, y, z, &o);
-    creature->Relocate(creature->m_movementInfo.transport.Pos);
-    // creature->SetHomePosition(creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(), creature->GetOrientation());
-    creature->SetHomePosition(creature->m_movementInfo.transport.Pos);
+    creature->Relocate(x, y, z, o);
+    creature->SetHomePosition(x, y, z, o);
     creature->SetTransportHomePosition(creature->m_movementInfo.transport.Pos);
 
     if (!creature->IsPositionValid())
