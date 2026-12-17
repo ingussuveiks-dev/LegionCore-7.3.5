@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **24** — atvērts.
-- **48** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **23** — atvērts.
+- **49** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -102,7 +102,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
-| 30534 | A Second Hand | obj. 215705 (vietas 1) → obj. 215705 (vietas 1) | NPC/ieskaite 59674 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Hired a farm hand (59674). |
+| 30534 | A Second Hand | obj. 215705 (vietas 1) → obj. 215705 (vietas 1) | NPC/ieskaite 59674 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Drauga izvēle, privātais palīgs un nodošana pie svētnīcas pārbaudīta visiem desmit variantiem. [Audits](sunsong-farmhand-2026-12-17.md) |
 | 31340 | Oh Sheepie... | NPC 58709 (vietas 1) → NPC 58709 (vietas 1) | saruna 64391 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](pandaria-quest-targets-2026-12-17.md) |
 | 31538 | A Worthy Brew | NPC 58647 (vietas 1) → NPC 58647 (vietas 1) | NPC/ieskaite 64945 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](a-worthy-brew-2026-12-17.md) |
 | 31669 | The Cabbage Test | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65479 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
@@ -160,7 +160,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f9102108dc77a8ad9f53`.
 
-## Vēl atvērti (24)
+## Vēl atvērti (23)
 
 - **38351 Portable Portals**. Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals)
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
@@ -181,7 +181,6 @@ Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f91
 - **30821 The Burlap Grind**. Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737).
 - **30991 Do a Barrel Roll!**. Jāizseko īstajai ieskaitei. Mērķi 60455, 60483.
 - **30078 Cleaning House**. Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017.
-- **30534 A Second Hand**. Jāizseko īstajai ieskaitei. Mērķi Hired a farm hand (59674).
 - **32381 To Catch A Spy**. Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529).
 - **29555 The White Pawn**. Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603.
 - **30151 Catch!**. Jāizseko īstajai ieskaitei. Mērķi Balls caught (58395).
