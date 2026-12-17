@@ -28,3 +28,5 @@
 - [31084 Bind the Glamour](bind-the-glamour-2026-12-17.md)
 - [31085 Fires and Fears of Old](fires-and-fears-of-old-2026-12-17.md)
 - [31190 The Mariner’s Revenge](the-mariners-revenge-2026-12-17.md)
+
+Pēc Mariner’s Revenge uzlikšanas un starta pārbaudes dzēsti sešu vecāku būvju `worldserver.exe` un `worldserver.map` dublikāti. Atbrīvoti 1 057 191 441 baiti. Paturētas divas jaunākās atjaunošanas kopijas, visu sešu labojumu avoti, SQL un diagnostika. Vietējā dzēšanas manifesta `fixed/2026-12-17-the-mariners-revenge/diagnostics/removed-obsolete-rollbacks.json` SHA-256 ir `6348B10593C7E2A7D7E5A454613519793C38D68185EAA19E601748DEA3354218`.
