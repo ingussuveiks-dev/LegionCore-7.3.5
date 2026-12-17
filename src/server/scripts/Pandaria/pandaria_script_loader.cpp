@@ -96,6 +96,7 @@ void AddSC_krasarang_wilds();
 void AddSC_zone_dread_wastes();
 void AddSC_bind_the_glamour();
 void AddSC_fires_and_fears_of_old();
+void AddSC_the_mariners_revenge();
 void AddSC_kun_lai_summit();
 void AddSC_the_jade_forest();
 
@@ -203,6 +204,7 @@ void AddPandariaScripts()
     AddSC_zone_dread_wastes();
     AddSC_bind_the_glamour();
     AddSC_fires_and_fears_of_old();
+    AddSC_the_mariners_revenge();
     AddSC_kun_lai_summit();
 
     AddSC_WanderingIsland();
