@@ -42,6 +42,7 @@
 #include "VermillionBattle.h"
 #include "DreamgroveJourney.h"
 #include "TanaanEyeOfKilrogg.h"
+#include "XarilBombingRun.h"
 
 namespace
 {
@@ -137,7 +138,9 @@ KillRewarder::KillRewarder(Player* killer, Unit* victim, bool isBattleGround, Gu
 {
     _killer = killer;
     _victim = victim;
-    _group = killer->GetGroup();
+    // Xaril's private targets belong to a single pilot, who can be above the ordinary group reward range.
+    Creature const* creature = victim->ToCreature();
+    _group = creature && XarilBombingRun::IsPrivateTarget(*creature) ? nullptr : killer->GetGroup();
     _darkmoonRecipients = darkmoonRecipients;
     _killingSpellId = killingSpellId;
     _groupRate = 1.0f;
@@ -326,6 +329,15 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 !player->GetQuestObjectiveData(DreamgroveJourney::QuestId, DreamgroveJourney::EscortGuide)))
                 return;
             auto dreamwayReceipt = dreamwayBlight ? player->GetQuestCancellationReceipt(DreamgroveJourney::QuestId) : nullptr;
+            bool const xarilTarget = XarilBombingRun::IsPrivateTarget(*creature);
+            auto* flyer = xarilTarget ? player->GetVehicleCreatureBase() : nullptr;
+            uint32 const xarilQuest = XarilBombingRun::FlightQuest(flyer);
+            if (xarilTarget && (player != _killer || !xarilQuest || flyer->GetGUID() != creature->GetCreatorGUID() ||
+                !creature->CanTargetQuestObject(player) || creature->GetQuestObjectScope().lock() != flyer->GetQuestObjectScope().lock() ||
+                player->GetQuestStatus(xarilQuest) != QUEST_STATUS_INCOMPLETE))
+                return;
+            auto xarilReceipt = xarilQuest ? player->GetQuestCancellationReceipt(xarilQuest) : nullptr;
+            ObjectGuid const xarilFlyer = flyer ? flyer->GetGUID() : ObjectGuid::Empty;
             uint32 const visionQuest = VashjirBattlemaiden::VisionKillQuest(*creature);
             if (visionQuest && (!VashjirBattlemaiden::GetBattlemaidenForKill(*_killer, visionQuest) ||
                 !VashjirBattlemaiden::GetBattlemaidenForKill(*player, visionQuest) || !player->InSamePhase(creature) ||
@@ -395,6 +407,10 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                     return;
                 if (dreamwayBlight && (!dreamwayReceipt || dreamwayReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(DreamgroveJourney::QuestId) != dreamwayReceipt))
+                    return;
+                if (xarilTarget && (!xarilReceipt || xarilReceipt->load(std::memory_order_acquire) ||
+                    player->GetQuestCancellationReceipt(xarilQuest) != xarilReceipt || !player->GetVehicleBase() ||
+                    player->GetVehicleBase()->GetGUID() != xarilFlyer))
                     return;
                 if (visionQuest && (!visionReceipt || visionReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(visionQuest) != visionReceipt))

@@ -34,6 +34,7 @@
 #include "GarrisonMgr.h"
 #include "SunsongRanchGarden.h"
 #include "HeartlandKite.h"
+#include "XarilBombingRun.h"
 #include "ArboretumSerpent.h"
 #include "SkullcrusherTheMountain.h"
 #include "VashjirBattlemaiden.h"
@@ -21970,6 +21971,11 @@ void Player::SetSunsongGardenBed(std::size_t plot, SunsongRanch::GardenBed const
 
 void Player::CancelQuestObjects(uint32 questId)
 {
+    if (questId == XarilBombingRun::Story || questId == XarilBombingRun::Daily)
+        if (auto* ride = GetVehicleCreatureBase(); XarilBombingRun::FlightQuest(ride) == questId)
+            if (auto* pilot = ride->GetDisabledAI() ? ride->GetDisabledAI() : ride->GetAI())
+                pilot->DoAction(XarilBombingRun::RecoverPassenger);
+
     if (questId == HeartlandKite::QuestId)
         if (auto* ride = HeartlandKite::RideOf(*this))
             if (auto* pilot = ride->GetDisabledAI() ? ride->GetDisabledAI() : ride->GetAI())
