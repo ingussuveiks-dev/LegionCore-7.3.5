@@ -10108,9 +10108,10 @@ void Spell::SendScene(SpellEffIndex effIndex)
     // These destination scenes have no unit hit for this effect.
     bool const daggRescue = m_caster->GetMapId() == 1116 && (m_spellInfo->Id == 160520 || m_spellInfo->Id == 160588);
     bool const fistOfRaDenPickup = m_spellInfo->Id == 199862;
+    bool const rikkitunParade = m_caster->GetMapId() == 870 && m_spellInfo->Id == 130243;
     if (fistOfRaDenPickup && !IsVoiceOfThunderPickup(m_caster))
         return;
-    bool const destinationScene = daggRescue || fistOfRaDenPickup;
+    bool const destinationScene = daggRescue || fistOfRaDenPickup || rikkitunParade;
     SpellEffectHandleMode const sceneMode = destinationScene ? SPELL_EFFECT_HANDLE_HIT : SPELL_EFFECT_HANDLE_HIT_TARGET;
     if (effectHandleMode != sceneMode || !m_caster->IsPlayer() || (destinationScene && !m_targets.HasDst()))
         return;

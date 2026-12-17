@@ -2,10 +2,10 @@
 
 | Sākotnējais saraksts | Atvērti darba sākumā | Pārbaudīti līdz atlīdzībai un uzlikti | Vēl atvērti |
 | --- | ---: | ---: | ---: |
-| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 38 | 21 |
+| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 39 | 20 |
 | [2. kārta](quest-ten-by-ten-2026-12-17-2.md) | 31 | 0 | 31 |
 | [3. kārta](quest-ten-by-ten-2026-12-17-3.md) | 2 | 0 | 2 |
-| Kopā | 92 | 38 | 54 |
+| Kopā | 92 | 39 | 53 |
 
 - [30650 un 30655 Pandaren Prisoners](ordo-pandaren-prisoners-2026-12-17.md)
 - [32305 un 32637 Overpowered](isle-overpowered-2026-12-17.md)
@@ -25,3 +25,4 @@
 - [30534 A Second Hand](sunsong-farmhand-2026-12-17.md)
 - [30261 Roll Club: Serpent’s Spine](serpent-spine-roll-2026-12-17.md)
 - [30277 The Crumbling Hall](crumbling-hall-2026-12-17.md)
+- [31084 Bind the Glamour](bind-the-glamour-2026-12-17.md)
