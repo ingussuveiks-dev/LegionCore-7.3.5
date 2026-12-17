@@ -49,6 +49,18 @@ constexpr uint32 VoiceOfThunderSigurd = 100363;
 constexpr uint32 VoiceOfThunderChen = 100307;
 constexpr uint32 WanderingKeg = 197332;
 constexpr uint32 VoiceOfThunderQuest = 39771;
+constexpr uint32 PortalOverloadQuest = 27659;
+
+bool IsPortalOverloadController(GameObject const& controller)
+{
+    if (controller.GetMapId() != 0)
+        return false;
+
+    uint64 const spawn = controller.GetDBTableGUIDLow();
+    return (controller.GetEntry() == 206017 && spawn == 63635) ||
+        (controller.GetEntry() == 206018 && spawn == 63634) ||
+        (controller.GetEntry() == 206019 && spawn == 63636);
+}
 
 bool IsVoiceOfThunderDuel(Creature const& fighter)
 {
@@ -1617,6 +1629,14 @@ SmartScript* SmartGameObjectAI::GetScript()
 // Called when a player opens a gossip dialog with the gameobject.
 bool SmartGameObjectAI::GossipHello(Player* player, bool isUse)
 {
+    // Both use opcodes can reach SmartAI before the generic goober quest check.
+    if (IsPortalOverloadController(*go) &&
+        (!player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->isInCombat() ||
+         player->GetQuestStatus(PortalOverloadQuest) != QUEST_STATUS_INCOMPLETE || !go->isSpawned() ||
+         go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+         !player->canSeeOrDetect(go) || !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !player->IsWithinLOSInMap(go)))
+        return true;
+
     // The Final Shadow chair starts its conversation on Use, together with the seating spell.
     // ReportUse for the same click must not run the chair's gossip event a second time.
     if (!isUse && go->GetEntry() == 246670 && go->GetDBTableGUIDLow() == 110658 && go->GetMapId() == 1220)

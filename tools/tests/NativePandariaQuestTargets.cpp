@@ -81,6 +81,7 @@ void CheckPandaria()
     if (!baseline)
         sConditionMgr->LoadConditions();
     sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
     sAchievementMgr->LoadCriteriaList();
