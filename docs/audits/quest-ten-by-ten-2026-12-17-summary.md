@@ -1,5 +1,7 @@
 # Trīs 10 × 10 kvesta pārbaudes kārtas
 
+Pēc turpmākajām pārbaudēm no sākotnējiem 115 atvērti paliek **103**. Šīs lapas tabula rāda stāvokli pēc sākotnējām trim kārtām. [Turpinājuma audits](quest-open-115-follow-up-2026-12-17.md)
+
 Atlasīti 300 atšķirīgi ieslēgti kvesti no 1.–100. līmeņa uzdevumu kataloga. Katra kārta aptver desmit grupas ar desmit kvestiem. Atlasītie ID nepārklājas ar iepriekšējām Markdown audita tabulām. Šajā izlasē izmantota darba bāze, Legion 26972 klienta dati, TDB 735.00 un attiecīgajiem gadījumiem vietējais SkyFire vai jaunākas TrinityCore bāzes arhīvs.
 
 | Kārta | Kvesti | Pārbaudīti ar šīs kārtas labojumu | Pārbaudīti ar esošajiem datiem | Iepriekšējās servera pārbaudes | Atrasta pamata saite vai priekšmeta avots | Atvērti |
@@ -16,7 +18,7 @@ Atlasīti 300 atšķirīgi ieslēgti kvesti no 1.–100. līmeņa uzdevumu katal
 
 Vēl divi ceļi izgāja izolēto pārbaudi ar esošajiem datiem. **14478** sākas pie oriģinālā Wrenchmen plakāta un tiek nodots Commander Molotov. Pārbaudīts arī Alianses liegums. **41395** pieņem pēc 41394, ieskaita Wilson 206028/104099 un izmanto attālināto nodošanu. Šajā testā 41394 atlīdzības stāvoklis bija sagatavots un tika pārbaudīta nodošanas pakete, savukārt pasta saņemšana paliek atsevišķa pārbaude. [Pārbaudes kods](../../tools/tests/NativeQuestAuditTravel.cpp)
 
-Atvērti paliek **115** audita ieraksti. Detalizētais saraksts ir katras kārtas beigās. 72 ierakstiem trūkst galvenokārt mērķa ieskaites, 41 ierakstā vēl jāizseko saņēmēja parādīšanās, fāze vai pārējais kvesta ceļš, un **37644/37645** vēl nav izsekots 116378 iegūšanas ceļš caur garnizona petu kaujām. Pilna klienta izspēle paliek atsevišķa pārbaude.
+Pēc sākotnējām kārtām bija atvērti **115** audita ieraksti. Detalizētais saraksts ir katras kārtas beigās. 72 ierakstiem trūka galvenokārt mērķa ieskaites, 41 ierakstā vēl bija jāizseko saņēmēja parādīšanās, fāze vai pārējais kvesta ceļš, un **37644/37645** vēl bija jāizseko 116378 iegūšanas ceļš caur garnizona petu kaujām. Pilna klienta izspēle paliek atsevišķa pārbaude.
 
 Visas trīs migrācijas RELEASED. Katra darba servera pārbaude sasniedza gatavību un pabeidza darbu ar kodu 0 bez jaunām avārijām, kļūdām vai brīdinājumiem. Vecais jauktais DBErrors.log saglabāts. Darba izpildfails palika ar SHA-256 701200F744AD75E0C4B515A73A650E405083AF00FFA9F9102108DC77A8AD9F53.
 
