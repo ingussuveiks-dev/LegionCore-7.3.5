@@ -1,4 +1,6 @@
 #include "ScriptedEscortAI.h"
+#include "SageLiao.h"
+#include "SmartAI.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
 
@@ -463,11 +465,61 @@ public:
 };
 
 
+namespace
+{
+class npc_kun_lai_sage_liao : public CreatureScript
+{
+public:
+    npc_kun_lai_sage_liao() : CreatureScript("npc_kun_lai_sage_liao") { }
+
+    struct QuestAI : SmartAI
+    {
+        explicit QuestAI(Creature* actor) : SmartAI(actor) { }
+
+        bool CanBeVisibleFor(WorldObject const* seer) const override
+        {
+            if (!seer)
+                return SmartAI::CanBeVisibleFor(seer);
+
+            Unit const* unit = seer->ToUnit();
+            Player const* viewer = unit ? unit->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            if (!viewer)
+                return me->GetEntry() == SageLiao::Injured;
+
+            QuestStatus const status = viewer->GetQuestStatus(SageLiao::Quest);
+            bool const healed = status == QUEST_STATUS_COMPLETE || status == QUEST_STATUS_REWARDED;
+            return (me->GetEntry() == SageLiao::Recovered) == healed && SmartAI::CanBeVisibleFor(seer);
+        }
+
+        void HealReceived(Unit* healer, uint64& amount) override
+        {
+            if (me->GetEntry() != SageLiao::Injured || !amount)
+                return;
+
+            Player* player = healer ? healer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            if (player && player->IsAlive() && player->GetQuestStatus(SageLiao::Quest) == QUEST_STATUS_INCOMPLETE &&
+                player->canSeeOrDetect(me) && player->IsWithinDistInMap(me, 40.0f))
+                me->CastSpell(player, SageLiao::HealCredit, true);
+        }
+    };
+
+    CreatureAI* GetAI(Creature* actor) const override
+    {
+        if (SageLiao::IsQuestActor(actor->GetMapId(), actor->GetEntry(), actor->GetDBTableGUIDLow()))
+            return new QuestAI(actor);
+        if (actor->GetEntry() == SageLiao::Injured)
+            return new SmartAI(actor);
+        return new ScriptedAI(actor);
+    }
+};
+}
+
 void AddSC_kun_lai_summit()
 {
     new mob_nessos_the_oracle();
     new mob_ski_thik();
     new mob_mogujia_soul_caller();
     new spell_monk_exp_buff();
+    new npc_kun_lai_sage_liao();
     RegisterCreatureAI(npc_master_cheng_q31840);
 }

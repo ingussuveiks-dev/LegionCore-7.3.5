@@ -66,6 +66,7 @@
 #include "BlackrockWeaponBreak.h"
 #include "GilneasBatFlight.h"
 #include "GorgrondSeedbearerTorch.h"
+#include "SageLiao.h"
 #include "HealingAmount.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
@@ -236,6 +237,15 @@ bool CanFireSfg(Player const* player, Creature const* target)
         target->IsAlive() && !target->IsDespawn() && (!target->hasLootRecipient() || target->isTappedBy(player));
 }
 
+bool CanApplyLiaoDraught(Player const* player, Unit const* target)
+{
+    Creature const* liao = target ? target->ToCreature() : nullptr;
+    return player && player->IsAlive() && liao && liao->IsAlive() && !liao->IsDespawn() &&
+        liao->GetMapId() == SageLiao::Map && liao->GetEntry() == SageLiao::Injured &&
+        liao->GetDBTableGUIDLow() == SageLiao::InjuredSpawn && player->GetMap() == liao->GetMap() &&
+        player->GetQuestStatus(SageLiao::Quest) == QUEST_STATUS_INCOMPLETE && player->canSeeOrDetect(liao);
+}
+
 bool IsGilneasTunnel(WorldObject const& object)
 {
     uint32 area = object.GetAreaId();
@@ -376,6 +386,10 @@ m_skipCheck(triggerData.skipCheck), m_spellMissMask(0), m_auraScaleMask(0), m_cu
             case GorgrondSeedbearerTorch::ThrowTorch:
                 if (m_CastItem->GetEntry() == GorgrondSeedbearerTorch::Torch && m_CastItem->GetOwnerGUID() == player->GetGUID())
                     quest = GorgrondSeedbearerTorch::ActiveQuest(player);
+                break;
+            case SageLiao::ApplyDraught:
+                if (m_CastItem->GetEntry() == SageLiao::Draught && m_CastItem->GetOwnerGUID() == player->GetGUID())
+                    quest = SageLiao::Quest;
                 break;
             case NoTanks::ThrowGrenade:
                 if (m_CastItem->GetEntry() == NoTanks::Grenade)
@@ -3744,6 +3758,11 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
         unit != m_targets.GetUnitTarget() || !GorgrondSeedbearerTorch::FindCorpse(m_caster->ToPlayer(), unit)))
         return SPELL_MISS_EVADE;
 
+    bool const liaoDraught = m_spellInfo->Id == SageLiao::ApplyDraught;
+    if (liaoDraught && (!m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+        unit != m_targets.GetUnitTarget() || !CanApplyLiaoDraught(m_caster->ToPlayer(), unit)))
+        return SPELL_MISS_EVADE;
+
     // These missiles must still belong to the quest attempt that launched them.
     if ((m_spellInfo->Id == 65580 || m_spellInfo->Id == 67917 || m_spellInfo->Id == 69228) &&
         (!m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire)))
@@ -3873,8 +3892,8 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
 
     if (m_caster != unit)
     {
-        // The Torch intentionally lands on the non-attackable quest corpse validated above.
-        if (!seedbearerTorch && m_spellInfo->GetMisc(m_diffMode)->MiscData.Speed > 0.0f &&
+        // The quest torch and draught land on the specific non-attackable actors validated above.
+        if (!seedbearerTorch && !liaoDraught && m_spellInfo->GetMisc(m_diffMode)->MiscData.Speed > 0.0f &&
             unit->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE) && unit->GetCharmerOrOwnerGUID() != m_caster->GetGUID())
             return SPELL_MISS_EVADE;
 
@@ -7349,6 +7368,10 @@ SpellCastResult Spell::CheckCast(bool strict)
 
     if (m_spellInfo->Id == HonoringSuccess::Toast && !HonoringSuccess::CanToast(m_caster->ToPlayer()))
         return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+    if (m_spellInfo->Id == SageLiao::ApplyDraught && (!m_CastItem || !m_questItemCastReceipt ||
+        m_questItemCastReceipt->load(std::memory_order_acquire) || !CanApplyLiaoDraught(m_caster->ToPlayer(), m_targets.GetUnitTarget())))
+        return SPELL_FAILED_BAD_TARGETS;
 
     if (m_spellInfo->Id == NetherwingFeeding::Place && !NetherwingFeeding::CanPlace(m_caster->ToPlayer(), m_CastItem))
         return SPELL_FAILED_BAD_TARGETS;
