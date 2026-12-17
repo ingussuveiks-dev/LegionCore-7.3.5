@@ -266,6 +266,7 @@ void AddSC_westfall();
 void AddSC_zone_vashjir();
 void AddSC_twilight_citadel_escort();
 void AddSC_twilight_shores();
+void AddSC_glopgut_rescue();
 void AddSC_elementium_depths_goldmine();
 void AddSC_elementium_depths_runes();
 void AddSC_elementium_depths_fire_portal();
@@ -528,6 +529,7 @@ void AddEasternKingdomsScripts()
     AddSC_zone_vashjir();
     AddSC_twilight_citadel_escort();
     AddSC_twilight_shores();
+    AddSC_glopgut_rescue();
     AddSC_elementium_depths_goldmine();
     AddSC_elementium_depths_runes();
     AddSC_elementium_depths_fire_portal();
