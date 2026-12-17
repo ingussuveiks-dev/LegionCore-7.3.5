@@ -2,10 +2,10 @@
 
 | Sākotnējais saraksts | Atvērti darba sākumā | Pārbaudīti līdz atlīdzībai un uzlikti | Vēl atvērti |
 | --- | ---: | ---: | ---: |
-| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 43 | 16 |
+| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 44 | 15 |
 | [2. kārta](quest-ten-by-ten-2026-12-17-2.md) | 31 | 0 | 31 |
 | [3. kārta](quest-ten-by-ten-2026-12-17-3.md) | 2 | 0 | 2 |
-| Kopā | 92 | 43 | 49 |
+| Kopā | 92 | 44 | 48 |
 
 - [30650 un 30655 Pandaren Prisoners](ordo-pandaren-prisoners-2026-12-17.md)
 - [32305 un 32637 Overpowered](isle-overpowered-2026-12-17.md)
@@ -29,5 +29,6 @@
 - [31085 Fires and Fears of Old](fires-and-fears-of-old-2026-12-17.md)
 - [31190 The Mariner’s Revenge](the-mariners-revenge-2026-12-17.md)
 - [31211 The Poisoned Mind un 31216 Dark Skies](xaril-bombing-run-2026-12-17.md)
+- [31808 Rampage Against the Machine](kovok-rampage-2026-12-18.md)
 
 Pēc Mariner’s Revenge uzlikšanas un starta pārbaudes dzēsti sešu vecāku būvju `worldserver.exe` un `worldserver.map` dublikāti. Atbrīvoti 1 057 191 441 baiti. Paturētas divas jaunākās atjaunošanas kopijas, visu sešu labojumu avoti, SQL un diagnostika. Vietējā dzēšanas manifesta `fixed/2026-12-17-the-mariners-revenge/diagnostics/removed-obsolete-rollbacks.json` SHA-256 ir `6348B10593C7E2A7D7E5A454613519793C38D68185EAA19E601748DEA3354218`.

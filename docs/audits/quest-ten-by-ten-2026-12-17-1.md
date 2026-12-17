@@ -73,7 +73,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
 | 31216 | Dark Skies | Xaril 62151 Klaxxi’vess → Xaril 62151 Klaxxi’vess | Saruna 62151, mantīdi 63613 × 200, kunchong vai behemoti 63625 × 3 | 2 sakrīt | **Pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas pabeidza dienas lidojumu un saņēma atlīdzību. Pārbaudīta arī atmešana lidojumā un atkārtota pieņemšana. [Audits](xaril-bombing-run-2026-12-17.md) |
-| 31808 | Rampage Against the Machine | NPC 63758 (vietas 1) → NPC 63758 (vietas 1) | saruna 63765 × 1; NPC/ieskaite 67034 × 200 (ir aizstājēji) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Locate Kovok near the Clutches of Shek'zeer (63765), Mantid slain (67034). |
+| 31808 | Rampage Against the Machine | Kaz’tik 63758 → Kaz’tik 63758 | Iekāpšana pie Kovok 63765, mantīdi 67034 × 200 | 2 sakrīt | **Pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas pabeidza braucienu un saņēma atlīdzību. Pārbaudīta arī atkārtota iekāpšana, atmešana un dienas rotācija ar Dark Skies. [Audits](kovok-rampage-2026-12-18.md) |
 | 27778 | Hacking the Wibson | obj. 206293 (vietas 1) → NPC 46750 (vietas 1) | NPC/ieskaite 47028 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstā konsoles mijiedarbība dod 47028 ieskaiti. [Regresija](hacking-the-wibson-2026-12-04.md) |
 | 27779 | Gnomebliteration | NPC 46750 (vietas 1) → NPC 46750 (vietas 1) | NPC/ieskaite 46394 × 1000 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Ugunslodes brauciens ieskaita sakautos rūķus un atļauj atlīdzību. [Regresija](uldum-gnomebliteration-2026-12-04.md) |
 | 30929 | Bad Yak | NPC 61161 (vietas 1) → NPC 61161 (vietas 1) | NPC/ieskaite 61606 × 1 (bez tieša darba avota); NPC/ieskaite 61607 × 1 (bez tieša darba avota); NPC/ieskaite 61608 × 1 (bez tieša darba avota); NPC/ieskaite 61609 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Gently pet Ruthers (61606), Offer Ruthers an apple (61607), Lightly nudge Ruthers (61608), Attempt to mount Ruthers (61609). |
@@ -158,7 +158,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 10866 | Zuluhed the Whacked | NPC 22112 (vietas 1) → NPC 22112 (vietas 1) | NPC/ieskaite 22112 × 1 (0 burv., 1 SmartAI); NPC/ieskaite 11980 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īsta Zuluhed nāve, atslēgas laupījums, 38790 uz ķēdēm un Karynaku ieskaite/nodošana. [Regresija](level-60-70-quests-2026-12-01.md#zuluhed-the-whacked-10866) |
 | 11020 | A Slow Death | NPC 23141 (vietas 1) → NPC 23141 (vietas 1) | NPC/ieskaite 23209 × 12 (bez tieša darba avota); priekšmets 32503 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** 12 burvestības 40468 izmantošanas ar īstu mutton 185893, 23209 kredīts un Yarzill nodošana. [Regresija](level-60-70-quests-2026-12-01.md#a-slow-death-11020) |
 
-Darba servera būves SHA-256 ir `D70FADAB0C281438D8FDC14419D0FA999F0797B90852F07240FF36FE474A0492`.
+Darba servera būves SHA-256 ir `A8BC2D1D8DD7F1ACE7E508A2A844E07FC06F94B5F5D43D9A981024C99500AB00`.
 
 ## Vēl atvērti (19)
 
@@ -166,7 +166,6 @@ Darba servera būves SHA-256 ir `D70FADAB0C281438D8FDC14419D0FA999F0797B90852F07
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
 - **29299 Some Like It Hot**. Jāizseko īstajai ieskaitei. Mērķi Help the Crimson Lasher Drink from Ember Pools (53263).
 - **29326 The Nordrassil Summit**. Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306).
-- **31808 Rampage Against the Machine**. Jāizseko īstajai ieskaitei. Mērķi Locate Kovok near the Clutches of Shek'zeer (63765), Mantid slain (67034).
 - **30929 Bad Yak**. Jāizseko īstajai ieskaitei. Mērķi Gently pet Ruthers (61606), Offer Ruthers an apple (61607), Lightly nudge Ruthers (61608), Attempt to mount Ruthers (61609).
 - **30978 Hostile Skies**. Jāizseko īstajai ieskaitei. Mērķi Kor'thik Swarmers shot down (62300), Voress'thalik shot down (62269).
 - **30612 The Leader Hozen**. Jāizseko īstajai ieskaitei. Mērķi Enrage Chomp Chomp (59419), 60188.

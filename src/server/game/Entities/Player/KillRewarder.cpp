@@ -43,6 +43,7 @@
 #include "DreamgroveJourney.h"
 #include "TanaanEyeOfKilrogg.h"
 #include "XarilBombingRun.h"
+#include "KovokRampage.h"
 
 namespace
 {
@@ -56,6 +57,11 @@ constexpr uint32 ServantCredit = 35843;
 constexpr uint32 TheldurinStory = 27713;
 constexpr uint32 ObsidianDeathwarder = 125951;
 constexpr uint32 ObsidianDeathwarderTracking = 48381;
+
+bool IsPrivateKlaxxiTarget(Creature const& creature)
+{
+    return XarilBombingRun::IsPrivateTarget(creature) || KovokRampage::IsPrivateTarget(creature);
+}
 
 bool IsPlaguewoodEngineer(Creature const& creature)
 {
@@ -138,9 +144,9 @@ KillRewarder::KillRewarder(Player* killer, Unit* victim, bool isBattleGround, Gu
 {
     _killer = killer;
     _victim = victim;
-    // Xaril's private targets belong to a single pilot, who can be above the ordinary group reward range.
+    // The Klaxxi vehicle targets belong to a single rider, who can be outside normal group reward range.
     Creature const* creature = victim->ToCreature();
-    _group = creature && XarilBombingRun::IsPrivateTarget(*creature) ? nullptr : killer->GetGroup();
+    _group = creature && IsPrivateKlaxxiTarget(*creature) ? nullptr : killer->GetGroup();
     _darkmoonRecipients = darkmoonRecipients;
     _killingSpellId = killingSpellId;
     _groupRate = 1.0f;
@@ -329,15 +335,15 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 !player->GetQuestObjectiveData(DreamgroveJourney::QuestId, DreamgroveJourney::EscortGuide)))
                 return;
             auto dreamwayReceipt = dreamwayBlight ? player->GetQuestCancellationReceipt(DreamgroveJourney::QuestId) : nullptr;
-            bool const xarilTarget = XarilBombingRun::IsPrivateTarget(*creature);
-            auto* flyer = xarilTarget ? player->GetVehicleCreatureBase() : nullptr;
-            uint32 const xarilQuest = XarilBombingRun::FlightQuest(flyer);
-            if (xarilTarget && (player != _killer || !xarilQuest || flyer->GetGUID() != creature->GetCreatorGUID() ||
-                !creature->CanTargetQuestObject(player) || creature->GetQuestObjectScope().lock() != flyer->GetQuestObjectScope().lock() ||
-                player->GetQuestStatus(xarilQuest) != QUEST_STATUS_INCOMPLETE))
+            bool const klaxxiTarget = IsPrivateKlaxxiTarget(*creature);
+            auto* klaxxiRide = klaxxiTarget ? player->GetVehicleCreatureBase() : nullptr;
+            uint32 const klaxxiQuest = KovokRampage::IsRide(klaxxiRide) ? KovokRampage::QuestId : XarilBombingRun::FlightQuest(klaxxiRide);
+            if (klaxxiTarget && (player != _killer || !klaxxiQuest || klaxxiRide->GetGUID() != creature->GetCreatorGUID() ||
+                !creature->CanTargetQuestObject(player) || creature->GetQuestObjectScope().lock() != klaxxiRide->GetQuestObjectScope().lock() ||
+                player->GetQuestStatus(klaxxiQuest) != QUEST_STATUS_INCOMPLETE))
                 return;
-            auto xarilReceipt = xarilQuest ? player->GetQuestCancellationReceipt(xarilQuest) : nullptr;
-            ObjectGuid const xarilFlyer = flyer ? flyer->GetGUID() : ObjectGuid::Empty;
+            auto klaxxiReceipt = klaxxiQuest ? player->GetQuestCancellationReceipt(klaxxiQuest) : nullptr;
+            ObjectGuid const klaxxiVehicle = klaxxiRide ? klaxxiRide->GetGUID() : ObjectGuid::Empty;
             uint32 const visionQuest = VashjirBattlemaiden::VisionKillQuest(*creature);
             if (visionQuest && (!VashjirBattlemaiden::GetBattlemaidenForKill(*_killer, visionQuest) ||
                 !VashjirBattlemaiden::GetBattlemaidenForKill(*player, visionQuest) || !player->InSamePhase(creature) ||
@@ -408,9 +414,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 if (dreamwayBlight && (!dreamwayReceipt || dreamwayReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(DreamgroveJourney::QuestId) != dreamwayReceipt))
                     return;
-                if (xarilTarget && (!xarilReceipt || xarilReceipt->load(std::memory_order_acquire) ||
-                    player->GetQuestCancellationReceipt(xarilQuest) != xarilReceipt || !player->GetVehicleBase() ||
-                    player->GetVehicleBase()->GetGUID() != xarilFlyer))
+                if (klaxxiTarget && (!klaxxiReceipt || klaxxiReceipt->load(std::memory_order_acquire) ||
+                    player->GetQuestCancellationReceipt(klaxxiQuest) != klaxxiReceipt || !player->GetVehicleBase() ||
+                    player->GetVehicleBase()->GetGUID() != klaxxiVehicle))
                     return;
                 if (visionQuest && (!visionReceipt || visionReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(visionQuest) != visionReceipt))
