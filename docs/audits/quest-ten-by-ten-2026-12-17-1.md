@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **39** — atvērts.
-- **33** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **38** — atvērts.
+- **34** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -58,7 +58,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
 | 28409 | Something Brewed | Lachlan 48367 → Hammelhand 48758 → Lachlan | Karavāna sasniedz Kirthaven, ieskaite 48762 × 1 | 2 sakrīt | **pārbaudīts serverī līdz atlīdzībai un uzlikts.** [Audits](kirthaven-caravan-2026-12-17.md) |
-| 28758 | Battle of Life and Death | NPC 49810 (vietas 1) → NPC 47605 (vietas 1) | NPC/ieskaite 49873 × 8 (bez tieša darba avota) | 2 sakrīt | **atvērts.** TDB 12.1 ir 22 Shadowdrake 49873 vietas. Jāpārbauda 26972 Vermillion Vanguard iekāpšana, abu fāžu mērķi un faktiskā astoņu nāvju ieskaite. |
+| 28758 | Battle of Life and Death | NPC 49810 (vietas 1) → NPC 47605 (vietas 1) | NPC/ieskaite 49873 × 8 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](vermillion-vanguard-2026-12-17.md) |
 | 28864 | Beer Run | Colin 46591 → Hammelhand 48758 → Colin | Karavāna sasniedz Kirthaven, ieskaite 48762 × 1 | 2 sakrīt | **pārbaudīts serverī līdz dienas atlīdzībai un uzlikts.** [Audits](kirthaven-caravan-2026-12-17.md) |
 | 28872 | Total War | NPC 46318 (vietas 1) → NPC 46318 (vietas 1) | NPC/ieskaite 46551 × 10 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](total-war-kegs-2026-12-17.md) |
 | 28885 | Mr. Goldmine's Wild Ride | NPC 46243 (vietas 1) → NPC 46513 (vietas 1, izsaukšanas saites 2) | NPC/ieskaite 46472 × 1; NPC/ieskaite 46459 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstais ratiņu brauciens piešķir 46459 ieskaiti. [Regresija](elementium-depths-goldmine-2026-12-04.md) |
@@ -160,7 +160,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f9102108dc77a8ad9f53`.
 
-## Vēl atvērti (39)
+## Vēl atvērti (38)
 
 - **38351 Portable Portals**. Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals)
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
@@ -168,7 +168,6 @@ Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f91
 - **29326 The Nordrassil Summit**. Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306).
 - **30261 Roll Club: Serpent's Spine**. Jāizseko īstajai ieskaitei. Mērķi Speak to Kelari Featherfoot (58704), Serpent's Spine Roll Course finished (64897).
 - **30277 The Crumbling Hall**. Jāizseko īstajai ieskaitei. Mērķi Deactivate Spirit Wall (65286), 87790.
-- **28758 Battle of Life and Death**. TDB 12.1 ir 22 Shadowdrake 49873 vietas. Jāpārbauda 26972 Vermillion Vanguard iekāpšana, abu fāžu mērķi un faktiskā astoņu nāvju ieskaite.
 - **31084 Bind the Glamour**. Jāizseko īstajai ieskaitei. Mērķi Allow Chief Rikkitun to enchant the forked blade (63119).
 - **31085 Fires and Fears of Old**. Jāizseko īstajai ieskaitei. Mērķi Use Ruining Fork on Iyyokuk the Lucid (63107), Protect Iyyokuk the Lucid until he escapes (63108).
 - **31190 The Mariner's Revenge**. Jāizseko īstajai ieskaitei. Mērķi Bow Hits (64222), Port Side Hits (64228), Starboard Side Hits (64229), Stern Hits (64230).

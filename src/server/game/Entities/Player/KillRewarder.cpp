@@ -39,6 +39,7 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "VashjirBattlemaiden.h"
+#include "VermillionBattle.h"
 #include "DreamgroveJourney.h"
 #include "TanaanEyeOfKilrogg.h"
 
@@ -295,6 +296,11 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            bool const vermillionDeath = VermillionBattle::IsBattleEnemy(creature);
+            if (vermillionDeath && (!VermillionBattle::HasActiveQuest(*player) || !VermillionBattle::RideOf(*player) ||
+                !player->InSamePhase(creature)))
+                return;
+            auto vermillionReceipt = vermillionDeath ? player->GetQuestCancellationReceipt(VermillionBattle::QuestId) : nullptr;
             // A Stolen Heart credits the completed escape movement instead of death.
             if (GarrisonBurningBlade::GetAzukaQuest(*creature))
                 return;
@@ -375,6 +381,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
 
             player->AddDelayedEvent(50, [=]() -> void
             {
+                if (vermillionDeath && (!vermillionReceipt || vermillionReceipt->load(std::memory_order_acquire) ||
+                    player->GetQuestCancellationReceipt(VermillionBattle::QuestId) != vermillionReceipt))
+                    return;
                 if (garrisonBattle && (!garrisonBattleReceipt || garrisonBattleReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(garrisonBattle) != garrisonBattleReceipt))
                     return;

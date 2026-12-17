@@ -272,6 +272,7 @@ void AddSC_skullcrusher_the_mountain();
 void AddSC_firebeards_patrol();
 void AddSC_following_the_young_home();
 void AddSC_kirthaven_caravan();
+void AddSC_vermillion_battle();
 void AddSC_glopgut_rescue();
 void AddSC_elementium_depths_goldmine();
 void AddSC_elementium_depths_runes();
@@ -541,6 +542,7 @@ void AddEasternKingdomsScripts()
     AddSC_firebeards_patrol();
     AddSC_following_the_young_home();
     AddSC_kirthaven_caravan();
+    AddSC_vermillion_battle();
     AddSC_glopgut_rescue();
     AddSC_elementium_depths_goldmine();
     AddSC_elementium_depths_runes();
