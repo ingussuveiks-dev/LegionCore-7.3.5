@@ -8,4 +8,4 @@ Darba `worldserver.exe` sasaistes kartē `Player::GetQuestDialogStatus` nāk no 
 
 Izmantota lietotāja aktīvās spēles darbplūsma. Veikta kompilācija, pārbaudīti sasaistes ievaddati, darba dati un kopijas kontrolsumma. Sākotnējā labojuma nodošanas reizē atsevišķa servera palaišana un automātiska spēles pārbaude netika veikta.
 
-2026-12-17 spēlētājs apstiprināja Duke Hydraxis marķieri spēles klientā. Ekrānattēlā virs Hydraxis redzama dzeltena jautājuma zīme, kamēr atvērts **Champion: Duke Hydraxis** atlīdzības dialogs ar pogu **Complete Quest**. Hydraxis atlīdzības saņemšana šajā kadrā vēl nav redzama. **Rise, Champions** žurnālā Mylra ir ieskaitīta, un viņas jautājuma zīmes attēlojums pēc labojuma vēl jāpārbauda.
+2026-12-17 spēlētājs apstiprināja Duke Hydraxis marķieri spēles klientā. Virs Hydraxis bija dzeltena jautājuma zīme, kamēr atvērts **Champion: Duke Hydraxis** atlīdzības dialogs ar pogu **Complete Quest**. Nākamajā ekrānattēlā čatā redzama Hydraxis pieņemšana, **Rise, Champions** nodošana ar atlīdzību un nākamā kvesta **Summoner Morn** pieņemšana. Mylra bija ieskaitīta pirms Hydraxis, un viņas jautājuma zīmes attēlojums pēc labojuma vēl jāpārbauda.
