@@ -75,6 +75,7 @@
 #include "SpellPackets.h"
 #include "SpellScript.h"
 #include "QuestItemObjectUse.h"
+#include "SkullcrusherTheMountain.h"
 #include "StormheimAssaultActors.h"
 #include "PerfumedGuardAnalysis.h"
 #include "GameEventMgr.h"
@@ -1205,6 +1206,22 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
             member->GetQuestObjectScope().lock() == m_caster->GetQuestObjectScope().lock() &&
             m_caster->InSamePhase(member) && m_caster->IsWithinDistInMap(member, 55.0f) && m_caster->IsWithinLOSInMap(member))
             AddUnitTarget(member, effMask, false, false);
+        return;
+    }
+
+    // Skullcrusher's backhand belongs to the mirror created for this accepted scene.
+    if (m_spellInfo->Id == SkullcrusherTheMountain::Backhand && effIndex == EFFECT_0 &&
+        targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY && m_caster->GetMapId() == 0 &&
+        m_caster->GetEntry() == SkullcrusherTheMountain::IntroGronn && m_caster->HasQuestObjectScope() &&
+        m_caster->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SkullcrusherTheMountain::GronnSummon)
+    {
+        Unit* mirror = ObjectAccessor::GetUnit(*m_caster, m_originalTargetGUID);
+        auto scope = m_caster->GetQuestObjectScope().lock();
+        if (mirror && mirror->GetEntry() == SkullcrusherTheMountain::Mirror && mirror->IsAlive() && scope && !scope->Cancelled &&
+            mirror->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SkullcrusherTheMountain::MirrorSummon &&
+            mirror->GetQuestObjectScope().lock() == scope && m_caster->InSamePhase(mirror) &&
+            m_caster->IsWithinDistInMap(mirror, 25.0f) && m_caster->IsWithinLOSInMap(mirror))
+            AddUnitTarget(mirror, effMask, false, false);
         return;
     }
 

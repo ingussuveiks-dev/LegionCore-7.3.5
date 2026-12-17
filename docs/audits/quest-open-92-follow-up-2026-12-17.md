@@ -2,10 +2,10 @@
 
 | Sākotnējais saraksts | Atvērti darba sākumā | Pārbaudīti līdz atlīdzībai un uzlikti | Vēl atvērti |
 | --- | ---: | ---: | ---: |
-| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 14 | 45 |
+| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 16 | 43 |
 | [2. kārta](quest-ten-by-ten-2026-12-17-2.md) | 31 | 0 | 31 |
 | [3. kārta](quest-ten-by-ten-2026-12-17-3.md) | 2 | 0 | 2 |
-| Kopā | 92 | 14 | 78 |
+| Kopā | 92 | 16 | 76 |
 
 - [30650 un 30655 Pandaren Prisoners](ordo-pandaren-prisoners-2026-12-17.md)
 - [32305 un 32637 Overpowered](isle-overpowered-2026-12-17.md)
@@ -15,3 +15,4 @@
 - [32537 De-Constructed un kopīgā Ordas atgūšanas gaita 32255](isle-deconstructed-2026-12-17.md)
 - [27468 Siege Tank Rescue](siege-tank-rescue-2026-12-17.md)
 - [27622 Mo’ Better Shredder](mo-better-shredder-2026-12-17.md)
+- [27787 un 27788 Skullcrusher the Mountain](skullcrusher-the-mountain-2026-12-17.md)

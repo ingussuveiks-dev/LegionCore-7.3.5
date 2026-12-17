@@ -34,6 +34,7 @@
 #include "GarrisonMgr.h"
 #include "SunsongRanchTutorial.h"
 #include "ArboretumSerpent.h"
+#include "SkullcrusherTheMountain.h"
 #include "VashjirBattlemaiden.h"
 #include "WardensBreakingOut.h"
 #include "OurLastHope.h"
@@ -2987,6 +2988,10 @@ void Player::RemoveFromWorld()
 {
     EndMapObjectArrival();
     EndMovieMovement();
+    if (IsInWorld() && GetMapId() == 0)
+        if (auto* viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == SkullcrusherTheMountain::Camera &&
+            viewpoint->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SkullcrusherTheMountain::CameraSummon)
+            CancelQuestObjects(GetTeam() == ALLIANCE ? SkullcrusherTheMountain::AllianceQuest : SkullcrusherTheMountain::HordeQuest);
     if (IsInWorld() && GetMapId() == ArboretumSerpent::MapId)
     {
         CancelQuestObjects(ArboretumSerpent::SkyRace);
@@ -21958,6 +21963,17 @@ void Player::CancelQuestObjects(uint32 questId)
 
     if (QuestStatusData* status = getQuestStatus(questId); status && status->ScriptObjects)
     {
+        if (IsInWorld() && SkullcrusherTheMountain::IsQuest(questId))
+            if (auto* viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == SkullcrusherTheMountain::Camera &&
+                viewpoint->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SkullcrusherTheMountain::CameraSummon &&
+                viewpoint->GetQuestObjectScope().lock() == status->ScriptObjects)
+            {
+                SetViewpoint(viewpoint, false);
+                if (!GetVehicle())
+                    SetClientControl(this, true);
+                UpdateVisibilityForPlayer();
+            }
+
         if (IsInWorld() && ArboretumSerpent::IsCeremonyQuest(questId))
             if (auto viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == ArboretumSerpent::CeremonyCamera &&
                 viewpoint->GetQuestObjectScope().lock() == status->ScriptObjects)
@@ -22422,6 +22438,7 @@ void Player::ItemRemovedQuestCheck(uint32 entry, uint32 count)
         uint32 questid = GetQuestSlotQuestId(i);
         if (!questid)
             continue;
+
         Quest const* qInfo = sQuestDataStore->GetQuestTemplate(questid);
         if (!qInfo || !qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER))
             continue;
@@ -22633,6 +22650,26 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
         uint32 questid = GetQuestSlotQuestId(i);
         if (!questid)
             continue;
+
+        uint32 objectiveEntry = real_entry;
+        if (SkullcrusherTheMountain::IsQuest(questid))
+        {
+            using namespace SkullcrusherTheMountain;
+            if (entry == BackhandCredit)
+            {
+                auto const* status = getQuestStatus(questid);
+                if (!status || !killed || killed->GetEntry() != Camera || killed->GetMapId() != 0 ||
+                    killed->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != CameraSummon || killed->GetCustomData() != Backhand ||
+                    killed->IsQuestObjectExpired() || !killed->CanTargetQuestObject(this) ||
+                    killed->GetQuestObjectScope().lock() != status->ScriptObjects)
+                    continue;
+                objectiveEntry = BackhandCredit;
+            }
+            if (entry == Boss && (!killed || killed->GetEntry() != Boss || killed->IsAlive() || killed->GetMapId() != 0 ||
+                killed->GetCustomData() != RallyAcknowledged || !killed->HasQuestObjectScope() || killed->IsQuestObjectExpired() ||
+                !killed->IsInPersonnalVisibilityList(GetGUID()) || !InSamePhase(killed) || !GetQuestObjectiveData(questid, BackhandCredit)))
+                continue;
+        }
 
         if (real_entry == TanaanPlanningMap::OilCredit)
             if (auto const* site = TanaanPlanningMap::ForOil(questid);
@@ -22885,7 +22922,7 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
 
                     uint32 reqkill = obj.ObjectID;
 
-                    if (reqkill == real_entry)
+                    if (reqkill == objectiveEntry)
                     {
                         // Tanaan's general kill objectives cover actors without their own weighted objective.
                         if (aliasSource && GetMapId() == TanaanPlanningMap::MapId &&
