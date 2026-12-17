@@ -6447,6 +6447,169 @@ class spell_isle_thunder_weekly_tracking : public SpellScript
     }
 };
 
+namespace
+{
+constexpr uint32 SaurokCloak = 136626;
+constexpr uint32 SaurokCloakField = 136627;
+constexpr uint32 SaurokCloakSparkles = 136628;
+constexpr uint32 SkinOfTheSaurok = 136461;
+constexpr uint32 IhgalukCrag = 6580;
+constexpr float SaurokCloakRadius = 10.0f;
+
+struct SaurokMagister
+{
+    uint32 Beacon;
+    uint32 Entry;
+    uint32 Quest;
+    uint32 Text;
+    TeamId Team;
+};
+
+constexpr SaurokMagister SaurokMagisters[] =
+{
+    {69304, 69293, 32254, 71556, TEAM_HORDE},
+    {69307, 69309, 32254, 71561, TEAM_HORDE},
+    {69308, 69310, 32254, 71564, TEAM_HORDE},
+    {69681, 69682, 32536, 71554, TEAM_ALLIANCE},
+    {69683, 69684, 32536, 71560, TEAM_ALLIANCE},
+    {69685, 69686, 32536, 71565, TEAM_ALLIANCE},
+};
+
+SaurokMagister const* FindSaurokMagister(uint32 entry)
+{
+    for (auto const& magister : SaurokMagisters)
+        if (magister.Beacon == entry || magister.Entry == entry)
+            return &magister;
+    return nullptr;
+}
+
+bool IsInSaurokCloak(Player const& player, Unit const& beacon)
+{
+    auto const* site = FindSaurokMagister(beacon.GetEntry());
+    if (!site || site->Beacon != beacon.GetEntry() || beacon.GetMapId() != ThunderIsleMap || !beacon.IsAlive() ||
+        !player.IsAlive() || player.GetTeamId() != site->Team || !player.IsInMap(&beacon) || !player.InSamePhase(&beacon) ||
+        !player.IsWithinDistInMap(&beacon, SaurokCloakRadius, true, false) || !player.IsWithinLOSInMap(&beacon))
+        return false;
+
+    auto const status = player.GetQuestStatus(site->Quest);
+    return status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE;
+}
+}
+
+struct npc_iot_saurok_beacon : ScriptedAI
+{
+    explicit npc_iot_saurok_beacon(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        DoCastSelf(SaurokCloakSparkles, true);
+        DoCastSelf(SaurokCloakField, true);
+        _scanTimer = 250;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_scanTimer > diff)
+        {
+            _scanTimer -= diff;
+            return;
+        }
+        _scanTimer = 250;
+
+        auto* vehicle = me->GetVehicleKit();
+        auto* magister = vehicle ? vehicle->GetPassenger(0) : nullptr;
+        auto const* site = FindSaurokMagister(me->GetEntry());
+        if (!site || !magister || magister->GetEntry() != site->Entry || !magister->IsAlive())
+            return;
+
+        std::list<Player*> nearby;
+        me->GetPlayerListInGrid(nearby, SaurokCloakRadius);
+        for (auto* player : nearby)
+            if (!player->HasAura(SaurokCloak) && IsInSaurokCloak(*player, *me))
+                me->AddAura(SaurokCloak, player);
+    }
+
+private:
+    uint32 _scanTimer = 250;
+};
+
+class npc_iot_saurok_magister : public CreatureScript
+{
+public:
+    npc_iot_saurok_magister() : CreatureScript("npc_iot_saurok_magister") { }
+
+    struct MagisterAI : ScriptedAI
+    {
+        explicit MagisterAI(Creature* creature) : ScriptedAI(creature) { }
+
+        void Reset() override
+        {
+            me->SetReactState(REACT_PASSIVE);
+            // Cloaked players and the magister need to detect each other's invisibility type.
+            DoCastSelf(SaurokCloak, true);
+        }
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override { return new MagisterAI(creature); }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        auto const* site = FindSaurokMagister(creature->GetEntry());
+        auto* beacon = creature->GetVehicleBase();
+        if (!site || !beacon || beacon->GetEntry() != site->Beacon || !IsInSaurokCloak(*player, *beacon) ||
+            !player->HasAura(SaurokCloak, beacon->GetGUID()) || !player->IsWithinLOSInMap(creature) ||
+            !player->IsWithinDistInMap(creature, INTERACTION_DISTANCE) || !player->canSeeOrDetect(creature))
+            return true;
+
+        if (player->GetQuestStatus(site->Quest) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(site->Quest, site->Entry))
+            player->KilledMonsterCredit(site->Entry, creature->GetGUID());
+        player->PlayerTalkClass->ClearMenus();
+        player->PlayerTalkClass->SendGossipMenu(site->Text, creature->GetGUID());
+        return true;
+    }
+};
+
+class spell_iot_saurok_cloak : public AuraScript
+{
+    PrepareAuraScript(spell_iot_saurok_cloak);
+
+    bool Load() override { return GetUnitOwner()->IsPlayer(); }
+
+    void EnterCloak(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (Unit* target = GetTarget(); target->HasAura(SkinOfTheSaurok))
+        {
+            _hadDisguise = true;
+            target->RemoveAurasDueToSpell(SkinOfTheSaurok);
+        }
+    }
+
+    void CheckCloak(AuraEffect const*)
+    {
+        Player const* player = GetTarget()->ToPlayer();
+        Unit const* beacon = GetCaster();
+        if (!player || !beacon || !IsInSaurokCloak(*player, *beacon))
+            Remove();
+    }
+
+    void LeaveCloak(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (Unit* player = GetTarget(); _hadDisguise && player->IsInWorld() && player->IsAlive() &&
+            player->GetMapId() == ThunderIsleMap && player->GetAreaId() == IhgalukCrag)
+            player->CastSpell(player, SkinOfTheSaurok, true);
+    }
+
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_iot_saurok_cloak::EnterCloak, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_iot_saurok_cloak::CheckCloak, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_iot_saurok_cloak::LeaveCloak, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    bool _hadDisguise = false;
+};
+
 // 69234
 struct npc_iot_roach : public ScriptedAI
 {
@@ -7800,6 +7963,13 @@ void AddSC_isle_thunder_rituals()
     RegisterSpellScript(spell_isle_thunder_weekly_tracking);
 }
 
+void AddSC_isle_thunder_saurok()
+{
+    RegisterCreatureAI(npc_iot_saurok_beacon);
+    new npc_iot_saurok_magister();
+    RegisterAuraScript(spell_iot_saurok_cloak);
+}
+
 void AddSC_npcs_special()
 {
     new npc_hallows_end_hired_courier();
@@ -7884,6 +8054,7 @@ void AddSC_npcs_special()
     RegisterCreatureAI(npc_flamewaker_shaman);
     RegisterCreatureAI(npc_psyfiend_pvp);
     AddSC_isle_thunder_rituals();
+    AddSC_isle_thunder_saurok();
     RegisterCreatureAI(npc_iot_roach);
     RegisterCreatureAI(npc_iot_defence_crystal);
     RegisterCreatureAI(npc_acquire_achievement_nl);
