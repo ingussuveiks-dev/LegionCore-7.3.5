@@ -3428,6 +3428,13 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
             !MarleyFlight::CanSeeWounded(*this) || !IsWithinLOSInMap(wounded))
             return nullptr;
 
+    // Bwemba's native summon is visible only to the player she accompanies.
+    if (creature->GetEntry() == 52234 && creature->GetMapId() == 0 &&
+        creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 96591)
+        if (TempSummon const* spirit = creature->ToTempSummon(); !spirit || spirit->GetSummonerGUID() != GetGUID() ||
+            !spirit->IsInPersonnalVisibilityList(GetGUID()))
+            return nullptr;
+
     if (creature->GetEntry() == KrolmirStory::Thorim && creature->GetMapId() == KrolmirStory::Map && creature->ToTempSummon() &&
         !creature->IsInPersonnalVisibilityList(GetGUID()))
         return nullptr;
