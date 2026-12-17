@@ -12,7 +12,7 @@ Pārbaudītas visas 112 rindas ar 25 dažādiem ziņojumiem no 26. novembra līd
 | SmartAI EventObject 502, saite 1 | 5 | Uzlikts a7189eee8. Darba dati apstiprina laboto saiti un saglabāto 113244 ieskaiti. Atkārtota pieeja objektam klientā vēl nav apstiprināta. [Audits](rogue-artifact-event-502-2026-12-15.md) |
 | SmartAI 116409, Raest viļņi | 4 | Uzlikts f4950387b. Timed list izpilda reģistrētais SmartAI atvasinājums. Klienta cīņas atkārtojums vēl nav apstiprināts. [Audits](mage-tower-twins-raest-timed-list-2026-11-30.md) |
 | SmartAI 35845, palīga aizvākšana | 1 | Uzlikts 4e9810d5c. Darba veidnei nolasīts `AIName=SmartAI` un saglabātais Stormheim skripts. Darbības atkārtojums klientā vēl nav apstiprināts. [Audits](stormheim-helper-smart-ai-2026-12-15.md) |
-| SmartAI 106346, totēma saite 3 | 1 | Uzlikts d97bdb711. Jaunā saite, Neptulona novietojums un izpildāmais fails pārbaudīti. Gaida klienta pārbaudi. [Audits](maelstrom-ritual-of-tides-2026-12-17.md) |
+| SmartAI 106346, totēma saite 3 | 1 | Uzlikts d97bdb711. Spēlētājs pie Neptulona atvēra atlīdzības logu, un darba datubāzē ir saglabāta atlīdzības ieskaite. Jauna rituāla izsaukuma saruna līdz pēdējai replikai vēl jāpārbauda klientā. [Audits](maelstrom-ritual-of-tides-2026-12-17.md) |
 | Nepiesaistīts `npc_spirit_bomb` | 1 | Atjaunota Lich King Spirit Bomb piesaiste. Darba veidne 39189 joprojām to izmanto. [Audits](marley-final-flight-2026-12-01.md) |
 | Nepiesaistīts `scene_frostfire_fury_rescue` | 1 | Migrācija `RELEASED`. Ainas 605/306 piesaiste pārbaudīta darbībā. [Audits](in-the-shadow-of-giants-2026-12-08.md) |
 | Kvestam 38039 trūka repeatable karoga | 1 | Uzlikts aefc293fa. Darba datos nolasīts `SpecialFlags=3` ar vajadzīgo bitu. [Audits](tanaan-planning-map-2026-12-07.md) |

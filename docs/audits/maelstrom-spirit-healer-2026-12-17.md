@@ -4,4 +4,4 @@ The client reported releasing a spirit in the Maelstrom without a Spirit Healer.
 
 The database readback on 2026-12-17 confirmed one new spawn, 14690050, at (823.793, 1081.41, 49.1878), with template NPC flags 16385. The graveyard link remains neutral and uses the original safe location. The change did not modify any character or corpse records.
 
-The user-led resurrection check and post-startup diagnostics are pending. The deployment did not start a separate server or run an automated gameplay check.
+On 2026-12-17 the player confirmed that the Spirit Healer appeared at the graveyard and resurrected their character in the client. The deployment did not start a separate server or run an automated gameplay check.
