@@ -588,7 +588,7 @@ namespace WorldPackets
         class GarrisonCompleteMissionResult final : public ServerPacket
         {
         public:
-            GarrisonCompleteMissionResult() : ServerPacket(SMSG_GARRISON_COMPLETE_MISSION_RESULT, sizeof(GarrisonMission) + 4 + 4 + 1) { }
+            GarrisonCompleteMissionResult() : ServerPacket(SMSG_GARRISON_COMPLETE_MISSION_RESULT_NEW, sizeof(GarrisonMission) + 4 + 4 + 4 + 1) { }
 
             WorldPacket const* Write() override;
 

@@ -1,5 +1,7 @@
 # Maelstrom misiju atlīdzības lāde
 
+Spēlētāja atkārtotā pārbaude parādīja, ka zemāk aprakstītā `0x2909` izvēle neder 26972 klientam. Saglabātā misijas stāvokļa labojums nostrādāja. [Atkārtotā pārbaude un 26972 labojums](maelstrom-mission-reward-26972-2026-12-17.md)
+
 Spēlētājam pie misiju galda iestrēga **Hunting the Pillars** (`645`) atlīdzības lāde. Pēc servera apturēšanas tēla datubāzē misija bija saglabāta kā `IN_PROGRESS`, ar beigušos 60 sekunžu taimeri un piesaistītu sekotāju. Legion misiju datos `645` nav papildu atlīdzības komplekta. Tās pamata atlīdzības priekšmets ir `127916`. Atsevišķajai **Morn Needs Help** (`900`) misijai darba datos ir ieskaite `105479` kvesta **Summoner Morn** (`42141`) mērķim `283747`.
 
 Pabeigšanas atbilde tika sūtīta ar `0x2908`. Legion 7.3.5 klients gaida `SMSG_GARRISON_COMPLETE_MISSION_RESULT` ar `0x2909`, misijas datiem, sekotāju sarakstu un izdošanās bitu. Sekotāju saraksts pārcelts uz paketi ar atbilstošo kodu. [Legion paketes kodi](https://raw.githubusercontent.com/TrinityCore/WowPacketParser/master/WowPacketParser/Enums/Version/V7_3_5_25848/Opcodes.cs), [Legion paketes formāts](https://raw.githubusercontent.com/TrinityCore/WowPacketParser/master/WowPacketParserModule.V7_0_3_22248/Parsers/GarrisonHandler.cs), [7.3.5 klienta misiju saskarne](https://raw.githubusercontent.com/Gethe/wow-ui-source/7.3.5/AddOns/Blizzard_GarrisonTemplates/Blizzard_GarrisonMissionTemplates.lua)

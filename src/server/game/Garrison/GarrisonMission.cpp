@@ -178,11 +178,12 @@ void Mission::Complete(Player* owner)
     {
         PacketInfo.State = MISSION_STATE_WAITING_BONUS;
 
-        if (PacketInfo.SuccesChance > 100 && roll_chance_f(PacketInfo.SuccesChance - 100))
+        if (PacketInfo.SuccesChance > 100 && sGarrisonMgr.GetMissionOwermaxRewardByRecID(PacketInfo.RecID) &&
+            roll_chance_f(PacketInfo.SuccesChance - 100))
             PacketInfo.State = MISSION_STATE_WAITING_OWERMAX_BONUS;
     }
     else
-        PacketInfo.State = MISSION_STATE_COMPLETED;
+        PacketInfo.State = MISSION_STATE_REWARD_CLAIMED;
     DbState = DB_STATE_CHANGED;
 
     for (auto f : CurrentFollowerDBIDs)
@@ -239,7 +240,7 @@ void Mission::Complete(Player* owner)
 
     for (auto followerID : CurrentFollowerDBIDs)
     {
-        if (auto follower = garrison->GetFollower(followerID))
+        if (auto follower = garrison->GetFollower(followerID); follower && follower->DbState != DB_STATE_REMOVED)
         {
             WorldPackets::Garrison::GarrisonFollowerChangedXP data;
             data.TotalXp = missionEntry->BaseFollowerXP;
@@ -275,61 +276,18 @@ void Mission::BonusRoll(Player* owner)
     if (!garrison || !IsMissionRewardPending(*this))
         return;
 
-    PacketInfo.State = PacketInfo.State == MISSION_STATE_WAITING_BONUS ? MISSION_STATE_COMPLETED : MISSION_STATE_COMPLETED_OWERMAX;
-
-    WorldPackets::Garrison::GarrisonMissionBonusRollResult res;
-    res.MissionData = PacketInfo;
-    res.MissionRecID = PacketInfo.RecID;
-    res.Result = GARRISON_SUCCESS;
-    owner->SendDirectMessage(res.Write());
+    bool const overmax = PacketInfo.State == MISSION_STATE_WAITING_OWERMAX_BONUS;
+    PacketInfo.State = overmax ? MISSION_STATE_OWERMAX_REWARD_CLAIMED : MISSION_STATE_REWARD_CLAIMED;
 
     auto missionRewardEntry = sGarrisonMgr.GetMissionRewardByRecID(PacketInfo.RecID);
     for (auto f : CurrentFollowerDBIDs)
     {
         auto follower = garrison->GetFollower(f);
-        if (!follower)
+        if (!follower || follower->DbState == DB_STATE_REMOVED)
             continue;
 
         follower->DbState = DB_STATE_CHANGED;
         follower->PacketInfo.CurrentMissionID = 0;
-
-        auto followerEntry = sGarrFollowerStore.LookupEntry(follower->PacketInfo.GarrFollowerID);
-        if (followerEntry->Vitality)
-        {
-            if (follower->PacketInfo.Vitality > 0)
-                follower->PacketInfo.Vitality -= 1;
-
-            //remove.
-            if (follower->PacketInfo.Vitality <= 0)
-            {
-                ASSERT(followerEntry->Vitality < 5);
-                garrison->DecrementTroopCount(followerEntry->Vitality);
-
-                //! unlock 
-                for (auto& v : garrison->GetFollowers(GARRISON_TYPE_CLASS_ORDER))
-                {
-                    if (v.second.PacketInfo.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE)
-                    {
-                        v.second.PacketInfo.FollowerStatus = v.second.PacketInfo.FollowerStatus & ~GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE;
-                        v.second.DbState = DB_STATE_CHANGED;
-
-                        WorldPackets::Garrison::GarrisonFollowerChangedAbilities followers;
-                        followers.Follower = v.second.PacketInfo;
-                        owner->SendDirectMessage(followers.Write());
-                        break;
-                    }
-                }
-
-                WorldPackets::Garrison::GarrisonRemoveFollowerResult removeFollowerResult;
-                removeFollowerResult.FollowerDBID = follower->PacketInfo.DbID;
-                removeFollowerResult.GarrTypeID = followerEntry->GarrTypeID;
-                removeFollowerResult.Result = 3;
-                removeFollowerResult.Destroyed = 0;
-                owner->SendDirectMessage(removeFollowerResult.Write());
-
-                follower->DbState = DB_STATE_REMOVED;
-            }
-        }
 
         if (!missionRewardEntry || follower->PacketInfo.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_NO_XP_GAIN)
             continue;
@@ -350,14 +308,16 @@ void Mission::BonusRoll(Player* owner)
 
     CurrentFollowerDBIDs.clear();
 
-    WorldPackets::Garrison::GarrisonOpenMissionNpc packet;
-    packet.PreventXmlOpenMissionEvent = true;
-    packet.GarrTypeID = GARRISON_TYPE_CLASS_ORDER;
-    owner->SendDirectMessage(packet.Write());
-
     garrison->RewardMission(PacketInfo.RecID);
-    if (PacketInfo.State == MISSION_STATE_COMPLETED_OWERMAX)
+    if (overmax)
         garrison->RewardMission(PacketInfo.RecID, true);
+
+    WorldPackets::Garrison::GarrisonMissionBonusRollResult result;
+    result.MissionData = PacketInfo;
+    result.MissionRecID = PacketInfo.RecID;
+    result.Result = GARRISON_SUCCESS;
+    owner->SendDirectMessage(result.Write());
+
     garrison->RemoveMissionByGuid(PacketInfo.DbID);
     garrison->SendMissionListUpdate(true);
 }
