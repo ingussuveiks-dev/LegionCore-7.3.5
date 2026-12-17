@@ -6,4 +6,6 @@ Spēlētājs pie Duke Hydraxis redzēja izsaukuma zīmi, kamēr atvērtajā Cham
 
 Darba `worldserver.exe` sasaistes kartē `Player::GetQuestDialogStatus` nāk no pārbūvētā `Player.obj`. Pārējie sasaistes objekti ņemti no iepriekšējās darba būves, ieskaitot Isle of Thunder rituālus. Pēc servera apturēšanas izpildāmais fails kopēts ar SHA-256 `97958B9A256F96572ABA8CA182FC93341B4E3279FD0E26A0345910DA449BE214`. Iepriekšējais izpildāmais fails, karte un diagnostika saglabāti `build-extractors/bin/Release/fixed/2026-12-17-maelstrom-champion-markers/`. `DBErrors.log` pirms nodošanas joprojām bija 15 804 baiti ar sākotnējo kontrolsummu.
 
-Izmantota lietotāja aktīvās spēles darbplūsma. Veikta kompilācija, pārbaudīti sasaistes ievaddati, darba dati un kopijas kontrolsumma. Atsevišķa servera palaišana vai automātiska spēles pārbaude netika veikta. Abu jautājuma zīmju attēlojums klientā vēl jāpārbauda.
+Izmantota lietotāja aktīvās spēles darbplūsma. Veikta kompilācija, pārbaudīti sasaistes ievaddati, darba dati un kopijas kontrolsumma. Sākotnējā labojuma nodošanas reizē atsevišķa servera palaišana un automātiska spēles pārbaude netika veikta.
+
+2026-12-17 spēlētājs apstiprināja Duke Hydraxis marķieri spēles klientā. Ekrānattēlā virs Hydraxis redzama dzeltena jautājuma zīme, kamēr atvērts **Champion: Duke Hydraxis** atlīdzības dialogs ar pogu **Complete Quest**. Hydraxis atlīdzības saņemšana šajā kadrā vēl nav redzama. **Rise, Champions** žurnālā Mylra ir ieskaitīta, un viņas jautājuma zīmes attēlojums pēc labojuma vēl jāpārbauda.
