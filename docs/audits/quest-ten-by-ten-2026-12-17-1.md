@@ -3,7 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **72** — atvērts.
+- **39** — atvērts.
+- **33** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -18,23 +19,23 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 29326 | The Nordrassil Summit | NPC 54313 (vietas 2) → NPC 54312 (vietas 1) | NPC/ieskaite 54306 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306). |
 | 30261 | Roll Club: Serpent's Spine | NPC 58704 (vietas 1) → NPC 58704 (vietas 1) | NPC/ieskaite 58704 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 64897 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Speak to Kelari Featherfoot (58704), Serpent's Spine Roll Course finished (64897). |
 | 30277 | The Crumbling Hall | NPC 58919 (vietas 1) → NPC 58919 (vietas 1) | NPC/ieskaite 65286 × 1 (bez tieša darba avota); priekšmets 87790 × 1 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Deactivate Spirit Wall (65286), 87790. |
-| 32254 | Manipulating the Saurok | NPC 67660 (vietas 3) → NPC 67660 (vietas 3) | NPC/ieskaite 69293 × 1; NPC/ieskaite 69309 × 1 (bez tieša darba avota); NPC/ieskaite 69310 × 1 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Speak with Magister Arlan (69293), Speak with Magister Sarien (69309), Speak with Magistrix Vesara (69310). |
-| 32300 | Disarming Irony | NPC 67663 (vietas 2) → NPC 67663 (vietas 2) | objekts 218734 × 1 (bez tieša darba avota); objekts 218735 × 1 (bez tieša darba avota); objekts 218736 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Pārbaudīti visi 218734–218736 Tactical Mana Bomb veidņu ID. Darba datos nevienam no trim nav statiska novietojuma vai atrasta sasaiste ar izsaukumu. |
-| 32305 | Overpowered | NPC 67663 (vietas 2) → NPC 67663 (vietas 2) | NPC/ieskaite 70273 × 7 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Kirin Tor Mana Foci destroyed (70273). |
+| 32254 | Manipulating the Saurok | NPC 67660 (vietas 3) → NPC 67660 (vietas 3) | NPC/ieskaite 69293 × 1; NPC/ieskaite 69309 × 1 (bez tieša darba avota); NPC/ieskaite 69310 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-saurok-magisters-2026-12-17.md) |
+| 32300 | Disarming Irony | NPC 67663 (vietas 2) → NPC 67663 (vietas 2) | objekts 218734 × 1 (bez tieša darba avota); objekts 218735 × 1 (bez tieša darba avota); objekts 218736 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-mana-bombs-2026-12-17.md) |
+| 32305 | Overpowered | NPC 67663 (vietas 2) → NPC 67663 (vietas 2) | NPC/ieskaite 70273 × 7 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-overpowered-2026-12-17.md) |
 
 ## 2. grupa
 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
-| 32536 | Manipulating the Saurok | NPC 67996 (vietas 1) → NPC 67996 (vietas 1) | NPC/ieskaite 69682 × 1 (bez tieša darba avota); NPC/ieskaite 69684 × 1 (bez tieša darba avota); NPC/ieskaite 69686 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Speak with Magister Yalis (69682), Speak with Magister Lyanis (69684), Speak with Magistrix Sanal (69686). |
-| 32537 | De-Constructed | NPC 67996 (vietas 1) → NPC 67996 (vietas 1) | NPC/ieskaite 69693 × 1 (bez tieša darba avota); NPC/ieskaite 69688 × 1 (bez tieša darba avota); NPC/ieskaite 69695 × 1 (bez tieša darba avota); NPC/ieskaite 69697 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Recover Disabled Construct (69693), Recover Buried Construct (69688), Recover Distressed Construct (69695), Recover Malfunctioning Construct (69697). |
-| 32635 | Enough with the Bombs! | NPC 67992 (vietas 1) → NPC 67992 (vietas 1) | objekts 218731 × 1 (bez tieša darba avota); objekts 218732 × 1 (bez tieša darba avota); objekts 218733 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** 218731–218733 Tactical Mana Bomb veidnes saglabātas. Darba datos trūkst visu trīs novietojumu un pagaidām nav atrasts izsaukuma ceļš. |
-| 32637 | Overpowered | NPC 67992 (vietas 1) → NPC 67992 (vietas 1) | NPC/ieskaite 70272 × 7 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Sunreaver Mana Collectors destroyed (70272). |
-| 32640 | Champions of the Thunder King | NPC 70160 (vietas 1) → NPC 70160 (vietas 1) | NPC/ieskaite 69471 × 1; NPC/ieskaite 69339 × 1 (ir aizstājēji); NPC/ieskaite 69347 × 1 (ir aizstājēji) | 2 sakrīt | **atvērts.** Trīs kategorijas izmanto sākotnējo 138054 un npc_iot_ritual_stone. Pieejami trīs reāli boss ID un to varianti ar KillCredit1. Vēl jāpārbauda akmeņu patēriņš, priekšnoteikumi, visi izsaukumi un grupas ieskaite Alianses iknedēļas kvestā. |
-| 32641 | Champions of the Thunder King | NPC 70160 (vietas 1) → NPC 70160 (vietas 1) | NPC/ieskaite 69471 × 1; NPC/ieskaite 69339 × 1 (ir aizstājēji); NPC/ieskaite 69347 × 1 (ir aizstājēji) | 2 sakrīt | **atvērts.** 138054 un trīs kategoriju boss varianti ir darba datos. Vēl jāpārbauda izsaukumu, mājdzīvnieku un grupas ieskaite Ordas iknedēļas kvestā. |
-| 32708 | Setting the Trap | NPC 70160 (vietas 1) → NPC 70160 (vietas 1) | NPC/ieskaite 70514 × 1 (bez tieša darba avota); NPC/ieskaite 69341 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Rituāls 138054 pie GUID 14578474 izsauc Echo of Kros 69341. Esošajā izsaukšanas zarā nav atrasta 70514 ieskaites darbība. Jāpārbauda sākuma ķēde, trīs akmeņu patēriņš un abu mērķu pārņemšana grupā. [Sākotnējais kvests](https://www.wowhead.com/quest=32708/setting-the-trap) |
-| 26374 | Ready the Ground Troops | NPC 42641 (vietas 1) → NPC 42641 (vietas 1) | NPC/ieskaite 42893 × 12 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi AWOL Grunt Disciplined (42893). |
-| 27468 | Siege Tank Rescue | NPC 45168 (vietas 1) → NPC 45168 (vietas 1) | NPC/ieskaite 45580 × 1 (bez tieša darba avota); NPC/ieskaite 45581 × 1 (bez tieša darba avota); priekšmets 61282 × 1 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Siege Tank Commander Spoken To (45580), Siege Tank Defended (45581), 61282. |
+| 32536 | Manipulating the Saurok | NPC 67996 (vietas 1) → NPC 67996 (vietas 1) | NPC/ieskaite 69682 × 1 (bez tieša darba avota); NPC/ieskaite 69684 × 1 (bez tieša darba avota); NPC/ieskaite 69686 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-saurok-magisters-2026-12-17.md) |
+| 32537 | De-Constructed | NPC 67996 (vietas 1) → NPC 67996 (vietas 1) | NPC/ieskaite 69693 × 1 (bez tieša darba avota); NPC/ieskaite 69688 × 1 (bez tieša darba avota); NPC/ieskaite 69695 × 1 (bez tieša darba avota); NPC/ieskaite 69697 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-deconstructed-2026-12-17.md) |
+| 32635 | Enough with the Bombs! | NPC 67992 (vietas 1) → NPC 67992 (vietas 1) | objekts 218731 × 1 (bez tieša darba avota); objekts 218732 × 1 (bez tieša darba avota); objekts 218733 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-mana-bombs-2026-12-17.md) |
+| 32637 | Overpowered | NPC 67992 (vietas 1) → NPC 67992 (vietas 1) | NPC/ieskaite 70272 × 7 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-overpowered-2026-12-17.md) |
+| 32640 | Champions of the Thunder King | NPC 70160 (vietas 1) → NPC 70160 (vietas 1) | NPC/ieskaite 69471 × 1; NPC/ieskaite 69339 × 1 (ir aizstājēji); NPC/ieskaite 69347 × 1 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-thunder-rituals-2026-12-17.md) |
+| 32641 | Champions of the Thunder King | NPC 70160 (vietas 1) → NPC 70160 (vietas 1) | NPC/ieskaite 69471 × 1; NPC/ieskaite 69339 × 1 (ir aizstājēji); NPC/ieskaite 69347 × 1 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-thunder-rituals-2026-12-17.md) |
+| 32708 | Setting the Trap | NPC 70160 (vietas 1) → NPC 70160 (vietas 1) | NPC/ieskaite 70514 × 1 (bez tieša darba avota); NPC/ieskaite 69341 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-thunder-rituals-2026-12-17.md) |
+| 26374 | Ready the Ground Troops | NPC 42641 (vietas 1) → NPC 42641 (vietas 1) | NPC/ieskaite 42893 × 12 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](bilgewater-ground-troops-2026-12-17.md) |
+| 27468 | Siege Tank Rescue | NPC 45168 (vietas 1) → NPC 45168 (vietas 1) | NPC/ieskaite 45580 × 1 (bez tieša darba avota); NPC/ieskaite 45581 × 1 (bez tieša darba avota); priekšmets 61282 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](siege-tank-rescue-2026-12-17.md) |
 | 27502 | Up to the Citadel | NPC 45669 (vietas 1) → NPC 45796 (vietas 1) | NPC/ieskaite 46076 × 1; NPC/ieskaite 46121 × 1 (bez tieša darba avota) | 1 sakrīt | **iepriekš pārbaudīts.** Abu frakciju komandieri, pavadīšanas beigas un īstā 46121 ieskaite. [Regresija](twilight-citadel-escort-2026-12-04.md) |
 
 ## 3. grupa
@@ -42,15 +43,15 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
 | 27503 | Up to the Citadel | NPC 45665 (vietas 1) → NPC 45675 (vietas 2) | NPC/ieskaite 46117 × 1; NPC/ieskaite 46121 × 1 (bez tieša darba avota) | 1 sakrīt | **iepriekš pārbaudīts.** Abu frakciju komandieri, pavadīšanas beigas un īstā 46121 ieskaite. [Regresija](twilight-citadel-escort-2026-12-04.md) |
-| 27622 | Mo' Better Shredder | NPC 46090 (vietas 1) → NPC 46090 (vietas 1) | NPC/ieskaite 46108 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 46109 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Salvageable Shredder Located (46108), Salvageable Shredder Defended (46109). |
-| 27659 | Portal Overload | NPC 46242 (vietas 1) → NPC 46242 (vietas 1) | NPC/ieskaite 46273 × 1 (bez tieša darba avota); NPC/ieskaite 46270 × 1 (bez tieša darba avota); NPC/ieskaite 46272 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 46273, 46270, 46272. |
+| 27622 | Mo' Better Shredder | NPC 46090 (vietas 1) → NPC 46090 (vietas 1) | NPC/ieskaite 46108 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 46109 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](mo-better-shredder-2026-12-17.md) |
+| 27659 | Portal Overload | NPC 46242 (vietas 1) → NPC 46242 (vietas 1) | NPC/ieskaite 46273 × 1 (bez tieša darba avota); NPC/ieskaite 46270 × 1 (bez tieša darba avota); NPC/ieskaite 46272 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](twilight-portal-overload-2026-12-17.md) |
 | 27720 | Mr. Goldmine's Wild Ride | NPC 46243 (vietas 1) → NPC 46513 (vietas 1, izsaukšanas saites 2) | NPC/ieskaite 46472 × 1; NPC/ieskaite 46459 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstais ratiņu brauciens piešķir 46459 ieskaiti. [Regresija](elementium-depths-goldmine-2026-12-04.md) |
-| 27747 | Total War | NPC 46318 (vietas 1) → NPC 46318 (vietas 1) | NPC/ieskaite 46551 × 10 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Wildhammer Kegs Smashed (46551). |
+| 27747 | Total War | NPC 46318 (vietas 1) → NPC 46318 (vietas 1) | NPC/ieskaite 46551 × 10 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](total-war-kegs-2026-12-17.md) |
 | 27787 | Skullcrusher the Mountain | NPC 46717 → Kurdran 46895 | Piezemēšanās pēc īstā sitiena 46967 × 1, Skullcrusher 46732 × 1 | 2 sakrīt | **Pārbaudīts līdz atlīdzībai un uzlikts.** [Pārbaude](skullcrusher-the-mountain-2026-12-17.md) |
 | 27788 | Skullcrusher the Mountain | NPC 46717 → Zaela 46897 | Piezemēšanās pēc īstā sitiena 46967 × 1, Skullcrusher 46732 × 1 | 2 sakrīt | **Pārbaudīts līdz atlīdzībai un uzlikts.** [Pārbaude](skullcrusher-the-mountain-2026-12-17.md) |
 | 27804 | The Only Homes We Have | Keegan Firebeard 46804 → Keegan Firebeard 46804 | Ar 62508 nodzēstas 50 ugunis 46849 | 2 sakrīt | **Pārbaudīts līdz atlīdzībai un uzlikts.** [Pārbaude](firebeards-patrol-2026-12-17.md) |
 | 28176 | Following the Young Home | NPC 47902 → alas NPC 47905 | Izšķilšanās 47855 × 1 un alas ierašanās 47874 × 1 | 2 sakrīt | **pārbaudīts serverī līdz atlīdzībai un uzlikts.** [Audits](following-the-young-home-2026-12-17.md) |
-| 28378 | Find Fanny | NPC 46591 (vietas 1), NPC 48472 (vietas 1) → NPC 48472 (vietas 1) | NPC/ieskaite 48489 × 1 (bez tieša darba avota) | 3 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Fanny Thundermar Rescued (48489). |
+| 28378 | Find Fanny | NPC 46591 (vietas 1), NPC 48472 (vietas 1) → NPC 48472 (vietas 1) | NPC/ieskaite 48489 × 1 (bez tieša darba avota) | 3 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](find-fanny-2026-12-17.md) |
 
 ## 4. grupa
 
@@ -59,9 +60,9 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 28409 | Something Brewed | Lachlan 48367 → Hammelhand 48758 → Lachlan | Karavāna sasniedz Kirthaven, ieskaite 48762 × 1 | 2 sakrīt | **pārbaudīts serverī līdz atlīdzībai un uzlikts.** [Audits](kirthaven-caravan-2026-12-17.md) |
 | 28758 | Battle of Life and Death | NPC 49810 (vietas 1) → NPC 47605 (vietas 1) | NPC/ieskaite 49873 × 8 (bez tieša darba avota) | 2 sakrīt | **atvērts.** TDB 12.1 ir 22 Shadowdrake 49873 vietas. Jāpārbauda 26972 Vermillion Vanguard iekāpšana, abu fāžu mērķi un faktiskā astoņu nāvju ieskaite. |
 | 28864 | Beer Run | Colin 46591 → Hammelhand 48758 → Colin | Karavāna sasniedz Kirthaven, ieskaite 48762 × 1 | 2 sakrīt | **pārbaudīts serverī līdz dienas atlīdzībai un uzlikts.** [Audits](kirthaven-caravan-2026-12-17.md) |
-| 28872 | Total War | NPC 46318 (vietas 1) → NPC 46318 (vietas 1) | NPC/ieskaite 46551 × 10 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Wildhammer Kegs Smashed (46551). |
+| 28872 | Total War | NPC 46318 (vietas 1) → NPC 46318 (vietas 1) | NPC/ieskaite 46551 × 10 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](total-war-kegs-2026-12-17.md) |
 | 28885 | Mr. Goldmine's Wild Ride | NPC 46243 (vietas 1) → NPC 46513 (vietas 1, izsaukšanas saites 2) | NPC/ieskaite 46472 × 1; NPC/ieskaite 46459 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstais ratiņu brauciens piešķir 46459 ieskaiti. [Regresija](elementium-depths-goldmine-2026-12-04.md) |
-| 31067 | The Heavens Hum With War | NPC 62666 (vietas 1) → NPC 62666 (vietas 1) | NPC/ieskaite 62843 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 62843. |
+| 31067 | The Heavens Hum With War | NPC 62666 (vietas 1) → NPC 62666 (vietas 1) | NPC/ieskaite 62843 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](pandaria-quest-targets-2026-12-17.md) |
 | 31084 | Bind the Glamour | NPC 62771 (vietas 1) → NPC 62771 (vietas 1) | NPC/ieskaite 63119 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Allow Chief Rikkitun to enchant the forked blade (63119). |
 | 31085 | Fires and Fears of Old | NPC 62667 (vietas 1) → NPC 62667 (vietas 1) | NPC/ieskaite 63107 × 1 (bez tieša darba avota); NPC/ieskaite 63108 × 1 (0 burv., 1 SmartAI) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Use Ruining Fork on Iyyokuk the Lucid (63107), Protect Iyyokuk the Lucid until he escapes (63108). |
 | 31190 | The Mariner's Revenge | NPC 63317 (vietas 1) → NPC 63317 (vietas 1) | NPC/ieskaite 64222 × 20 (bez tieša darba avota); NPC/ieskaite 64228 × 20 (bez tieša darba avota); NPC/ieskaite 64229 × 20 (bez tieša darba avota); NPC/ieskaite 64230 × 20 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Bow Hits (64222), Port Side Hits (64228), Starboard Side Hits (64229), Stern Hits (64230). |
@@ -78,8 +79,8 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 30929 | Bad Yak | NPC 61161 (vietas 1) → NPC 61161 (vietas 1) | NPC/ieskaite 61606 × 1 (bez tieša darba avota); NPC/ieskaite 61607 × 1 (bez tieša darba avota); NPC/ieskaite 61608 × 1 (bez tieša darba avota); NPC/ieskaite 61609 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Gently pet Ruthers (61606), Offer Ruthers an apple (61607), Lightly nudge Ruthers (61608), Attempt to mount Ruthers (61609). |
 | 30978 | Hostile Skies | NPC 61020 (vietas 1) → NPC 61020 (vietas 1) | NPC/ieskaite 62300 × 50 (bez tieša darba avota); NPC/ieskaite 62269 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Kor'thik Swarmers shot down (62300), Voress'thalik shot down (62269). |
 | 30612 | The Leader Hozen | NPC 59452 (vietas 4) → NPC 59452 (vietas 4) | NPC/ieskaite 59419 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 60188 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Enrage Chomp Chomp (59419), 60188. |
-| 30650 | Pandaren Prisoners | NPC 63542 (vietas 3) → NPC 59441 (vietas 2) | NPC/ieskaite 60038 × 8 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Pandaren Prisoners rescued (60038). |
-| 30655 | Pandaren Prisoners | NPC 63535 (vietas 3) → NPC 59442 (vietas 2) | NPC/ieskaite 60038 × 8 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Pandaren Prisoners rescued (60038). |
+| 30650 | Pandaren Prisoners | NPC 63542 (vietas 3) → NPC 59441 (vietas 2) | NPC/ieskaite 60038 × 8 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ordo-pandaren-prisoners-2026-12-17.md) |
+| 30655 | Pandaren Prisoners | NPC 63535 (vietas 3) → NPC 59442 (vietas 2) | NPC/ieskaite 60038 × 8 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ordo-pandaren-prisoners-2026-12-17.md) |
 | 30747 | The Burlap Grind | NPC 60679 (vietas 2) → NPC 60679 (vietas 2) | NPC/ieskaite 60737 × 100 (ir aizstājēji) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737). |
 
 ## 6. grupa
@@ -89,12 +90,12 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 30821 | The Burlap Grind | NPC 60679 (vietas 2) → NPC 60679 (vietas 2) | NPC/ieskaite 60737 × 100 (ir aizstājēji) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737). |
 | 30991 | Do a Barrel Roll! | NPC 61820 (vietas 1) → NPC 61820 (vietas 1) | NPC/ieskaite 60455 × 50; NPC/ieskaite 60483 × 4 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 60455, 60483. |
 | 26261 | Question the Slaves | NPC 43065 (vietas 1) → NPC 43065 (vietas 1) | NPC/ieskaite 44772 × 6 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstās atslēgas lietošana un ieslodzīto atbrīvošana dod 44772 ieskaiti. [Regresija](deepholm-question-the-slaves-2026-12-04.md) |
-| 26755 | Keep Them off the Front | NPC 43897 (vietas 1) → NPC 43897 (vietas 1) | NPC/ieskaite 43978 × 30 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Reinforcements bombarded (43978). |
-| 26827 | Rallying the Earthen Ring | NPC 43809 (vietas 1) → NPC 43065 (vietas 1) | NPC/ieskaite 44133 × 5 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Earthen Ring rallied (44133). |
+| 26755 | Keep Them off the Front | NPC 43897 (vietas 1) → NPC 43897 (vietas 1) | NPC/ieskaite 43978 × 30 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](needlerock-catapult-2026-12-17.md) |
+| 26827 | Rallying the Earthen Ring | NPC 43809 (vietas 1) → NPC 43065 (vietas 1) | NPC/ieskaite 44133 × 5 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](deepholm-rally-2026-12-17.md) |
 | 30078 | Cleaning House | NPC 56133 (vietas 1) → NPC 56133 (vietas 1) | NPC/ieskaite 58014 × 1 (bez tieša darba avota); NPC/ieskaite 58015 × 1 (bez tieša darba avota); NPC/ieskaite 58017 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017. |
-| 30174 | For Family | NPC 58607 (vietas 1) → NPC 58607 (vietas 1) | NPC/ieskaite 58224 × 1 (ir aizstājēji) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 58224. |
+| 30174 | For Family | NPC 58607 (vietas 1) → NPC 58607 (vietas 1) | NPC/ieskaite 58224 × 1 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ruins-of-korja-2026-12-17.md) |
 | 30317 | Water, Water Everywhere | NPC 57298 (vietas 1) → NPC 57298 (vietas 1) | NPC/ieskaite 59574 × 35 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Dusty Spots watered (59574). |
-| 30359 | The Lord Reclaimer | NPC 58745 (vietas 2) → NPC 58745 (vietas 2) | NPC/ieskaite 58224 × 1 (ir aizstājēji) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 58224. |
+| 30359 | The Lord Reclaimer | NPC 58745 (vietas 2) → NPC 58745 (vietas 2) | NPC/ieskaite 58224 × 1 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ruins-of-korja-2026-12-17.md) |
 | 30527 | Haohan's Vote IV: Melons For Felons | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 66736 × 4 (bez tieša darba avota); NPC/ieskaite 66910 × 4 (2 burv., 0 SmartAI); priekšmets 74848 × 20 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Striped Melons (66736), Harvest Ripe Striped Melons (66910), 74848. |
 
 ## 7. grupa
@@ -102,8 +103,8 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
 | 30534 | A Second Hand | obj. 215705 (vietas 1) → obj. 215705 (vietas 1) | NPC/ieskaite 59674 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Hired a farm hand (59674). |
-| 31340 | Oh Sheepie... | NPC 58709 (vietas 1) → NPC 58709 (vietas 1) | saruna 64391 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Sheepie found (64391). |
-| 31538 | A Worthy Brew | NPC 58647 (vietas 1) → NPC 58647 (vietas 1) | NPC/ieskaite 64945 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Chen Stormstout tasted (64945). |
+| 31340 | Oh Sheepie... | NPC 58709 (vietas 1) → NPC 58709 (vietas 1) | saruna 64391 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](pandaria-quest-targets-2026-12-17.md) |
+| 31538 | A Worthy Brew | NPC 58647 (vietas 1) → NPC 58647 (vietas 1) | NPC/ieskaite 64945 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](a-worthy-brew-2026-12-17.md) |
 | 31669 | The Cabbage Test | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65479 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Green Cabbage Seeds (65479). |
 | 31670 | That Dangling Carrot | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65480 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Juicycrunch Carrot Seeds (65480). |
 | 31671 | Why Not Scallions? | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65481 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Sīpola iestādīšana personīgajā dobē dod 65481. [Regresija](sunsong-daily-scallions-2026-12-04.md) |
@@ -152,14 +153,14 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 10330 | Shutting Down Manaforge Coruu | NPC 19840 (vietas 1) → NPC 19840 (vietas 1) | NPC/ieskaite 20417 × 1 (bez tieša darba avota); priekšmets 29396 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** Abi kristāla varianti, konsoles izsauktais vadītājs, tehniķu apturēšana, gala ieskaite un nodošana. [Regresija](level-60-70-quests-2026-12-01.md) |
 | 10338 | Shutting Down Manaforge Duro | NPC 19468 (vietas 1) → NPC 19468 (vietas 1) | NPC/ieskaite 20418 × 1 (bez tieša darba avota); priekšmets 29397 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** Abi kristāla varianti, konsoles izsauktais vadītājs, tehniķu apturēšana, gala ieskaite un nodošana. [Regresija](level-60-70-quests-2026-12-01.md) |
 | 10365 | Shutting Down Manaforge Ara | NPC 19468 (vietas 1) → NPC 19468 (vietas 1) | NPC/ieskaite 20440 × 1 (bez tieša darba avota); priekšmets 29411 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** Abi kristāla varianti, konsoles izsauktais vadītājs, tehniķu apturēšana, gala ieskaite un nodošana. [Regresija](level-60-70-quests-2026-12-01.md) |
-| 10426 | Flora of the Eco-Domes | NPC 20871 (vietas 1) → NPC 20871 (vietas 1) | NPC/ieskaite 20983 × 10 (bez tieša darba avota); priekšmets 29818 × 1 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Test Energy Modulator (20983), 29818. |
+| 10426 | Flora of the Eco-Domes | NPC 20871 (vietas 1) → NPC 20871 (vietas 1) | NPC/ieskaite 20983 × 10 (bez tieša darba avota); priekšmets 29818 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](quest-open-115-follow-up-2026-12-17.md) |
 | 10804 | Kindness | NPC 22113 (vietas 1) → NPC 22113 (vietas 1) | NPC/ieskaite 22131 × 8 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Astoņi atsevišķi draki pieņēma liemeni no izliktā objekta 185155, ieskaitījās un Mordenai pieņēma kvestu. [Regresija](level-60-70-quests-2026-12-01.md#kindness-10804) |
 | 10866 | Zuluhed the Whacked | NPC 22112 (vietas 1) → NPC 22112 (vietas 1) | NPC/ieskaite 22112 × 1 (0 burv., 1 SmartAI); NPC/ieskaite 11980 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īsta Zuluhed nāve, atslēgas laupījums, 38790 uz ķēdēm un Karynaku ieskaite/nodošana. [Regresija](level-60-70-quests-2026-12-01.md#zuluhed-the-whacked-10866) |
 | 11020 | A Slow Death | NPC 23141 (vietas 1) → NPC 23141 (vietas 1) | NPC/ieskaite 23209 × 12 (bez tieša darba avota); priekšmets 32503 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** 12 burvestības 40468 izmantošanas ar īstu mutton 185893, 23209 kredīts un Yarzill nodošana. [Regresija](level-60-70-quests-2026-12-01.md#a-slow-death-11020) |
 
 Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f9102108dc77a8ad9f53`.
 
-## Vēl atvērti (72)
+## Vēl atvērti (39)
 
 - **38351 Portable Portals**. Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals)
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
@@ -167,25 +168,7 @@ Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f91
 - **29326 The Nordrassil Summit**. Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306).
 - **30261 Roll Club: Serpent's Spine**. Jāizseko īstajai ieskaitei. Mērķi Speak to Kelari Featherfoot (58704), Serpent's Spine Roll Course finished (64897).
 - **30277 The Crumbling Hall**. Jāizseko īstajai ieskaitei. Mērķi Deactivate Spirit Wall (65286), 87790.
-- **32254 Manipulating the Saurok**. Jāizseko īstajai ieskaitei. Mērķi Speak with Magister Arlan (69293), Speak with Magister Sarien (69309), Speak with Magistrix Vesara (69310).
-- **32300 Disarming Irony**. Pārbaudīti visi 218734–218736 Tactical Mana Bomb veidņu ID. Darba datos nevienam no trim nav statiska novietojuma vai atrasta sasaiste ar izsaukumu.
-- **32305 Overpowered**. Jāizseko īstajai ieskaitei. Mērķi Kirin Tor Mana Foci destroyed (70273).
-- **32536 Manipulating the Saurok**. Jāizseko īstajai ieskaitei. Mērķi Speak with Magister Yalis (69682), Speak with Magister Lyanis (69684), Speak with Magistrix Sanal (69686).
-- **32537 De-Constructed**. Jāizseko īstajai ieskaitei. Mērķi Recover Disabled Construct (69693), Recover Buried Construct (69688), Recover Distressed Construct (69695), Recover Malfunctioning Construct (69697).
-- **32635 Enough with the Bombs!**. 218731–218733 Tactical Mana Bomb veidnes saglabātas. Darba datos trūkst visu trīs novietojumu un pagaidām nav atrasts izsaukuma ceļš.
-- **32637 Overpowered**. Jāizseko īstajai ieskaitei. Mērķi Sunreaver Mana Collectors destroyed (70272).
-- **32640 Champions of the Thunder King**. Trīs kategorijas izmanto sākotnējo 138054 un npc_iot_ritual_stone. Pieejami trīs reāli boss ID un to varianti ar KillCredit1. Vēl jāpārbauda akmeņu patēriņš, priekšnoteikumi, visi izsaukumi un grupas ieskaite Alianses iknedēļas kvestā.
-- **32641 Champions of the Thunder King**. 138054 un trīs kategoriju boss varianti ir darba datos. Vēl jāpārbauda izsaukumu, mājdzīvnieku un grupas ieskaite Ordas iknedēļas kvestā.
-- **32708 Setting the Trap**. Rituāls 138054 pie GUID 14578474 izsauc Echo of Kros 69341. Esošajā izsaukšanas zarā nav atrasta 70514 ieskaites darbība. Jāpārbauda sākuma ķēde, trīs akmeņu patēriņš un abu mērķu pārņemšana grupā. [Sākotnējais kvests](https://www.wowhead.com/quest=32708/setting-the-trap)
-- **26374 Ready the Ground Troops**. Jāizseko īstajai ieskaitei. Mērķi AWOL Grunt Disciplined (42893).
-- **27468 Siege Tank Rescue**. Jāizseko īstajai ieskaitei. Mērķi Siege Tank Commander Spoken To (45580), Siege Tank Defended (45581), 61282.
-- **27622 Mo' Better Shredder**. Jāizseko īstajai ieskaitei. Mērķi Salvageable Shredder Located (46108), Salvageable Shredder Defended (46109).
-- **27659 Portal Overload**. Jāizseko īstajai ieskaitei. Mērķi 46273, 46270, 46272.
-- **27747 Total War**. Jāizseko īstajai ieskaitei. Mērķi Wildhammer Kegs Smashed (46551).
-- **28378 Find Fanny**. Jāizseko īstajai ieskaitei. Mērķi Fanny Thundermar Rescued (48489).
 - **28758 Battle of Life and Death**. TDB 12.1 ir 22 Shadowdrake 49873 vietas. Jāpārbauda 26972 Vermillion Vanguard iekāpšana, abu fāžu mērķi un faktiskā astoņu nāvju ieskaite.
-- **28872 Total War**. Jāizseko īstajai ieskaitei. Mērķi Wildhammer Kegs Smashed (46551).
-- **31067 The Heavens Hum With War**. Jāizseko īstajai ieskaitei. Mērķi 62843.
 - **31084 Bind the Glamour**. Jāizseko īstajai ieskaitei. Mērķi Allow Chief Rikkitun to enchant the forked blade (63119).
 - **31085 Fires and Fears of Old**. Jāizseko īstajai ieskaitei. Mērķi Use Ruining Fork on Iyyokuk the Lucid (63107), Protect Iyyokuk the Lucid until he escapes (63108).
 - **31190 The Mariner's Revenge**. Jāizseko īstajai ieskaitei. Mērķi Bow Hits (64222), Port Side Hits (64228), Starboard Side Hits (64229), Stern Hits (64230).
@@ -195,21 +178,13 @@ Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f91
 - **30929 Bad Yak**. Jāizseko īstajai ieskaitei. Mērķi Gently pet Ruthers (61606), Offer Ruthers an apple (61607), Lightly nudge Ruthers (61608), Attempt to mount Ruthers (61609).
 - **30978 Hostile Skies**. Jāizseko īstajai ieskaitei. Mērķi Kor'thik Swarmers shot down (62300), Voress'thalik shot down (62269).
 - **30612 The Leader Hozen**. Jāizseko īstajai ieskaitei. Mērķi Enrage Chomp Chomp (59419), 60188.
-- **30650 Pandaren Prisoners**. Jāizseko īstajai ieskaitei. Mērķi Pandaren Prisoners rescued (60038).
-- **30655 Pandaren Prisoners**. Jāizseko īstajai ieskaitei. Mērķi Pandaren Prisoners rescued (60038).
 - **30747 The Burlap Grind**. Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737).
 - **30821 The Burlap Grind**. Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737).
 - **30991 Do a Barrel Roll!**. Jāizseko īstajai ieskaitei. Mērķi 60455, 60483.
-- **26755 Keep Them off the Front**. Jāizseko īstajai ieskaitei. Mērķi Reinforcements bombarded (43978).
-- **26827 Rallying the Earthen Ring**. Jāizseko īstajai ieskaitei. Mērķi Earthen Ring rallied (44133).
 - **30078 Cleaning House**. Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017.
-- **30174 For Family**. Jāizseko īstajai ieskaitei. Mērķi 58224.
 - **30317 Water, Water Everywhere**. Jāizseko īstajai ieskaitei. Mērķi Dusty Spots watered (59574).
-- **30359 The Lord Reclaimer**. Jāizseko īstajai ieskaitei. Mērķi 58224.
 - **30527 Haohan's Vote IV: Melons For Felons**. Jāizseko īstajai ieskaitei. Mērķi Plant Striped Melons (66736), Harvest Ripe Striped Melons (66910), 74848.
 - **30534 A Second Hand**. Jāizseko īstajai ieskaitei. Mērķi Hired a farm hand (59674).
-- **31340 Oh Sheepie...**. Jāizseko īstajai ieskaitei. Mērķi Sheepie found (64391).
-- **31538 A Worthy Brew**. Jāizseko īstajai ieskaitei. Mērķi Chen Stormstout tasted (64945).
 - **31669 The Cabbage Test**. Jāizseko īstajai ieskaitei. Mērķi Plant Green Cabbage Seeds (65479).
 - **31670 That Dangling Carrot**. Jāizseko īstajai ieskaitei. Mērķi Plant Juicycrunch Carrot Seeds (65480).
 - **31672 A Pumpkin-y Perfume**. Jāizseko īstajai ieskaitei. Mērķi Plant Mogu Pumpkin Seeds (65482).
@@ -226,4 +201,3 @@ Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f91
 - **29555 The White Pawn**. Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603.
 - **30151 Catch!**. Jāizseko īstajai ieskaitei. Mērķi Balls caught (58395).
 - **31732 Unleash Hell**. Jāizseko īstajai ieskaitei. Mērķi Garrosh'ar Horde slain (66398), 66397, Bladefist Reaper sunk (66400), Stygian Scar sunk (66401).
-- **10426 Flora of the Eco-Domes**. Jāizseko īstajai ieskaitei. Mērķi Test Energy Modulator (20983), 29818.
