@@ -1,0 +1,7 @@
+# A Worthy Brew
+
+Ella izsniedza priekšmetu 87763, bet Halfhill krogā trūka īstā Chen Stormstout 64946. Šo NPC apstiprina viņam piesaistītā vēsturiskā replika. Vieta pie galda un skata virziens rekonstruēti pēc kvesta marķiera, vietējiem aktoriem un Legion 26972 kartes. Nogaršošanu ieskaita sākotnējā priekšmeta burvestība 127141 tikai tad, ja dzira izmantota uz atbilstošā Chen un spēlētājam ir aktīvs 31538. Replika izmanto sākotnējo klienta teksta ierakstu 65916. [Chen avots](https://www.wowhead.com/mop-classic/npc=64946/chen-stormstout) · [Kvesta gaita](https://www.wowhead.com/quest=31538/a-worthy-brew) · [Migrācija](../../sql/updates/world/2026_12_17_11_a_worthy_brew.sql)
+
+Izolētā pārbaudē sākotnējā būve izsniedza dziru, un degustācijas NPC nebija. Gala pārbaudē Alianses un Ordas tēli saņēma dziru no Ellas, lietoja to pie Chen un nodeva kvestu Ellai. Pārbaudīts, ka burvestību nevar izsaukt bez īstā priekšmeta, nepareizs mērķis dziru nepatērē, Ella nedod atlīdzību pirms degustācijas un kvesta atmešana noņem dziru un paslēpj Chen. Atkārtoti izgāja arī *Emergency Care* pārbaude. Pozas un replikas atveide vēl jāpārbauda klientā. [Regresijas kods](../../tools/tests/NativeHalfhillWorthyBrew.cpp)
+
+Darba binārais fails sasniedza gatavību un pabeidza darbu ar kodu 0 bez jaunām avārijām, `DBErrors.log` ierakstiem vai neizskaidrotiem brīdinājumiem. Binārā faila SHA-256 ir `4264911CCC0FF38D0F95A5E12FBD568F93FFADB2C7D9C7938E73ABA4293CCE49`. Darba MySQL reģistrēja migrāciju 11 kā `RELEASED` ar SHA-1 `381BC0A183831776E002EC2D21CE21C860F33FD4`.

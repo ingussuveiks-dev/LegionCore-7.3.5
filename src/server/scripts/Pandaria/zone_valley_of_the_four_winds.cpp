@@ -1,6 +1,7 @@
 #include "ScriptedEscortAI.h"
 #include "DB2Stores.h"
 #include "GameObject.h"
+#include "HalfhillEllaBrew.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
 #include "QuestObjectScope.h"
@@ -776,6 +777,79 @@ class spell_halfhill_catch_grain : public AuraScript
 };
 }
 
+namespace
+{
+class npc_halfhill_ella_chen : public CreatureScript
+{
+public:
+    npc_halfhill_ella_chen() : CreatureScript("npc_halfhill_ella_chen") { }
+
+    struct AI : ScriptedAI
+    {
+        explicit AI(Creature* actor) : ScriptedAI(actor) { }
+
+        void Reset() override { me->SetStandState(UNIT_STAND_STATE_SIT_CHAIR); }
+
+        bool CanBeVisibleFor(WorldObject const* seer) const override
+        {
+            if (!seer)
+                return ScriptedAI::CanBeVisibleFor(seer);
+            auto unit = seer->ToUnit();
+            auto player = unit ? unit->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            return player && player->IsActiveQuest(HalfhillEllaBrew::QuestId) && ScriptedAI::CanBeVisibleFor(seer);
+        }
+    };
+
+    CreatureAI* GetAI(Creature* actor) const override
+    {
+        if (actor->GetMapId() == HalfhillEllaBrew::MapId && actor->GetDBTableGUIDLow() == HalfhillEllaBrew::ChenSpawn)
+            return new AI(actor);
+        return new ScriptedAI(actor);
+    }
+};
+
+class spell_halfhill_ella_brew : public SpellScript
+{
+    PrepareSpellScript(spell_halfhill_ella_brew);
+
+    bool CanOffer(Player const* player, Creature const* chen)
+    {
+        using namespace HalfhillEllaBrew;
+        auto item = GetCastItem();
+        return player && player->IsAlive() && player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
+            item && item->GetEntry() == Brew && item->GetOwnerGUID() == player->GetGUID() &&
+            Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()) &&
+            chen && chen->IsAlive() && !chen->IsDespawn() && chen->GetEntry() == Chen &&
+            chen->GetMapId() == MapId && chen->GetDBTableGUIDLow() == ChenSpawn &&
+            player->canSeeOrDetect(chen) && player->IsWithinLOSInMap(chen);
+    }
+
+    SpellCastResult CheckOffer()
+    {
+        return CanOffer(GetCaster()->ToPlayer(), GetExplTargetUnit() ? GetExplTargetUnit()->ToCreature() : nullptr)
+            ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Taste(SpellEffIndex)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Creature* chen = GetHitCreature();
+        if (!CanOffer(player, chen))
+            return;
+
+        player->KilledMonsterCredit(HalfhillEllaBrew::Credit);
+        if (player->GetQuestStatus(HalfhillEllaBrew::QuestId) == QUEST_STATUS_COMPLETE && chen->IsAIEnabled)
+            chen->AI()->Talk(0, player->GetGUID());
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_halfhill_ella_brew::CheckOffer);
+        OnEffectHitTarget += SpellEffectFn(spell_halfhill_ella_brew::Taste, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+}
+
 void AddSC_valley_of_the_four_winds()
 {
     new mob_bonobos();
@@ -786,4 +860,6 @@ void AddSC_valley_of_the_four_winds()
     RegisterSpellScript(spell_sunsong_scallion_bed);
     RegisterSpellScript(spell_sunsong_harvest_scallions);
     RegisterAuraScript(spell_halfhill_catch_grain);
+    new npc_halfhill_ella_chen();
+    RegisterSpellScript(spell_halfhill_ella_brew);
 }

@@ -166,6 +166,7 @@
 #include "RestMgr.h"
 #include "ScenarioMgr.h"
 #include "SageLiao.h"
+#include "HalfhillEllaBrew.h"
 #include "Conversation.h"
 #include "ScenePackets.h"
 #include "ScriptsData.h"
@@ -21672,6 +21673,7 @@ void Player::SetQuestStatus(uint32 quest_id, QuestStatus status)
         GetPhaseMgr().NotifyConditionChanged(phaseUdateData);
         if (quest_id == 29402 || quest_id == 29426 || HallowsEndCrate::RefreshVisibility(quest_id) ||
             (quest_id == SageLiao::Quest && GetMapId() == SageLiao::Map) ||
+            (quest_id == HalfhillEllaBrew::QuestId && GetMapId() == HalfhillEllaBrew::MapId) ||
             (quest_id == 42477 && GetMapId() == 0 && GetAreaId() == 73) ||
             (quest_id == 39771 && GetMapId() == 1469))
             UpdateVisibilityForPlayer();
@@ -22108,6 +22110,7 @@ void Player::RemoveActiveQuest(uint32 quest_id)
         GetPhaseMgr().NotifyConditionChanged(phaseUdateData);
         if (quest_id == 29402 || quest_id == 29426 || HallowsEndCrate::RefreshVisibility(quest_id) ||
             (quest_id == SageLiao::Quest && GetMapId() == SageLiao::Map) ||
+            (quest_id == HalfhillEllaBrew::QuestId && GetMapId() == HalfhillEllaBrew::MapId) ||
             (quest_id == 39771 && GetMapId() == 1469))
             UpdateVisibilityForPlayer();
         // Static camp props remain visible across the artifact handoff. Refresh
