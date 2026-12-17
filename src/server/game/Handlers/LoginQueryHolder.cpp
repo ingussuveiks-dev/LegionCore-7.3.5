@@ -328,5 +328,9 @@ bool LoginQueryHolder::Initialize()
     stmt->setUInt64(0, lowGuid);
     res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_LOAD_SUNSONG_SCALLION_BED, stmt);
 
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_SUNSONG_GARDEN);
+    stmt->setUInt64(0, lowGuid);
+    res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_LOAD_SUNSONG_GARDEN, stmt);
+
     return res;
 }

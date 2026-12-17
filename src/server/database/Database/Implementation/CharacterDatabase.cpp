@@ -866,6 +866,9 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     PrepareStatement(CHAR_SEL_SUNSONG_SCALLION_BED, "SELECT progress FROM character_sunsong_scallion_bed WHERE guid = ?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_REP_SUNSONG_SCALLION_BED, "REPLACE INTO character_sunsong_scallion_bed (guid, progress) VALUES (?, ?)", CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_SUNSONG_SCALLION_BED, "DELETE FROM character_sunsong_scallion_bed WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_SUNSONG_GARDEN, "SELECT plot, seed, readyAt FROM character_sunsong_garden WHERE guid = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_SUNSONG_GARDEN_BED, "INSERT INTO character_sunsong_garden (guid, plot, seed, readyAt) VALUES (?, ?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_SUNSONG_GARDEN, "DELETE FROM character_sunsong_garden WHERE guid = ?", CONNECTION_ASYNC);
 }
 
 CharacterDatabaseConnection::CharacterDatabaseConnection(MySQLConnectionInfo& connInfo, ConnectionFlags connectionFlags) : MySQLConnection(connInfo, connectionFlags)

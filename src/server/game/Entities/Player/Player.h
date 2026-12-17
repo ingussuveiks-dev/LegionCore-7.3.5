@@ -706,6 +706,8 @@ class Spell;
 class Item;
 class WorldSession;
 
+namespace SunsongRanch { struct GardenBed; }
+
 enum PlayerSlots
 {
     // first slot for item stored (in any way in player m_items data)
@@ -1058,6 +1060,7 @@ enum PlayerLoginQueryIndex
     PLAYER_LOGIN_QUERY_LOAD_PET_SLOTS,
     PLAYER_LOGIN_QUERY_LOAD_SPELL_CHARGES,
     PLAYER_LOGIN_QUERY_LOAD_SUNSONG_SCALLION_BED,
+    PLAYER_LOGIN_QUERY_LOAD_SUNSONG_GARDEN,
 
     MAX_PLAYER_LOGIN_QUERY
 };
@@ -2049,6 +2052,8 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
     bool CreditVashjirOrder(uint32 questId, uint32 bit, uint32 credit, ObjectGuid actor);
         void SetScallionBedProgress(uint32 progress);
         uint32 GetDailyScallionBedProgress() const;
+        SunsongRanch::GardenBed GetSunsongGardenBed(std::size_t plot) const;
+        void SetSunsongGardenBed(std::size_t plot, SunsongRanch::GardenBed const& bed);
         void SetDailyScallionBedProgress(uint32 progress);
         void UpdateForQuestWorldObjects();
         void UpdateAvailableQuestLines();
@@ -3392,6 +3397,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void _LoadQuestStatus(PreparedQueryResult result);
         void _LoadQuestStatusObjectives(PreparedQueryResult result);
         void _LoadDailyScallionBed(PreparedQueryResult result);
+        void _LoadSunsongGarden(PreparedQueryResult result);
         void _LoadQuestStatusRewarded(PreparedQueryResult result);
         void _LoadDailyQuestStatus(PreparedQueryResult result);
         void _LoadWeeklyQuestStatus(PreparedQueryResult result);
@@ -3431,6 +3437,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void _SaveMail(CharacterDatabaseTransaction& trans);
         void _SaveQuestStatus(CharacterDatabaseTransaction& trans);
         void _SaveDailyScallionBed(CharacterDatabaseTransaction& trans);
+        void _SaveSunsongGarden(CharacterDatabaseTransaction& trans);
         void _SaveDailyQuestStatus(CharacterDatabaseTransaction& trans);
         void _SaveWeeklyQuestStatus(CharacterDatabaseTransaction& trans);
         void _SaveSeasonalQuestStatus(CharacterDatabaseTransaction& trans);

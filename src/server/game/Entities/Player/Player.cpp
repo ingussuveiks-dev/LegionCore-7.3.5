@@ -32,7 +32,7 @@
 #include "TanaanPlanningMap.h"
 #include "SealingFate.h"
 #include "GarrisonMgr.h"
-#include "SunsongRanchTutorial.h"
+#include "SunsongRanchGarden.h"
 #include "ArboretumSerpent.h"
 #include "SkullcrusherTheMountain.h"
 #include "VashjirBattlemaiden.h"
@@ -205,6 +205,9 @@ namespace
 {
 std::mutex DailyScallionBedsMutex;
 std::unordered_map<Player const*, uint32> DailyScallionBeds;
+std::mutex SunsongGardenMutex;
+using Garden = std::array<SunsongRanch::GardenBed, SunsongRanch::GardenPlots.size()>;
+std::unordered_map<Player const*, Garden> SunsongGardens;
 
 
 struct WarglaiveObjective
@@ -582,6 +585,10 @@ Player::~Player()
     {
         std::lock_guard guard(DailyScallionBedsMutex);
         DailyScallionBeds.erase(this);
+    }
+    {
+        std::lock_guard guard(SunsongGardenMutex);
+        SunsongGardens.erase(this);
     }
 
     // it must be unloaded already in PlayerLogout and accessed only for loggined player
@@ -7067,6 +7074,10 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
             trans->Append(stmt);
 
             stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_SUNSONG_SCALLION_BED);
+            stmt->setUInt64(0, guid);
+            trans->Append(stmt);
+
+            stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_SUNSONG_GARDEN);
             stmt->setUInt64(0, guid);
             trans->Append(stmt);
 
@@ -21941,6 +21952,21 @@ void Player::SetDailyScallionBedProgress(uint32 progress)
     DailyScallionBeds.insert_or_assign(this, progress);
 }
 
+SunsongRanch::GardenBed Player::GetSunsongGardenBed(std::size_t plot) const
+{
+    std::lock_guard guard(SunsongGardenMutex);
+    auto const garden = SunsongGardens.find(this);
+    return garden != SunsongGardens.end() && plot < garden->second.size() ? garden->second[plot] : SunsongRanch::GardenBed{};
+}
+
+void Player::SetSunsongGardenBed(std::size_t plot, SunsongRanch::GardenBed const& bed)
+{
+    if (plot >= SunsongRanch::GardenPlots.size())
+        return;
+    std::lock_guard guard(SunsongGardenMutex);
+    SunsongGardens[this][plot] = bed;
+}
+
 void Player::CancelQuestObjects(uint32 questId)
 {
     if (questId == MountainstriderRoundup::QuestId)
@@ -24873,6 +24899,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
         _LoadQuestStatus(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOADQUESTSTATUS));
     _LoadQuestStatusObjectives(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_OBJECTIVES));
     _LoadDailyScallionBed(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_SUNSONG_SCALLION_BED));
+    _LoadSunsongGarden(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_SUNSONG_GARDEN));
     _LoadQuestStatusRewarded(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOADQUESTSTATUSREW));
     AlliedRaceCityBoard::RestoreIncompleteQuests(*this);
     AmaniCatacombs::RestoreIncompleteQuest(*this);
@@ -26514,6 +26541,24 @@ void Player::_LoadDailyScallionBed(PreparedQueryResult result)
         SetDailyScallionBedProgress(result->Fetch()[0].GetUInt32());
 }
 
+void Player::_LoadSunsongGarden(PreparedQueryResult result)
+{
+    if (!result)
+        return;
+    Garden garden{};
+    do
+    {
+        Field* fields = result->Fetch();
+        std::size_t const plot = fields[0].GetUInt8();
+        uint32 const seed = fields[1].GetUInt32();
+        if (plot < garden.size() && (!seed || SunsongRanch::FindVegetable(seed)))
+            garden[plot] = {seed, fields[2].GetUInt64(), true};
+    } while (result->NextRow());
+
+    std::lock_guard guard(SunsongGardenMutex);
+    SunsongGardens.insert_or_assign(this, garden);
+}
+
 void Player::_LoadQuestStatusRewarded(PreparedQueryResult result)
 {
     // SELECT quest, guid FROM character_queststatus_rewarded WHERE account = ?
@@ -27829,6 +27874,7 @@ void Player::SaveToDB(bool create /*=false*/)
     _SaveVoidStorage(trans);
     _SaveQuestStatus(trans);
     _SaveDailyScallionBed(trans);
+    _SaveSunsongGarden(trans);
     _SaveDailyQuestStatus(trans);
     _SaveWeeklyQuestStatus(trans);
     _SaveSeasonalQuestStatus(trans);
@@ -28476,6 +28522,34 @@ void Player::_SaveDailyScallionBed(CharacterDatabaseTransaction& trans)
     if (progress)
         stmt->setUInt32(1, progress);
     trans->Append(stmt);
+}
+
+void Player::_SaveSunsongGarden(CharacterDatabaseTransaction& trans)
+{
+    Garden garden;
+    {
+        std::lock_guard guard(SunsongGardenMutex);
+        auto const saved = SunsongGardens.find(this);
+        if (saved == SunsongGardens.end())
+            return;
+        garden = saved->second;
+    }
+
+    auto remove = CharacterDatabase.GetPreparedStatement(CHAR_DEL_SUNSONG_GARDEN);
+    remove->setUInt64(0, GetGUIDLow());
+    trans->Append(remove);
+    for (std::size_t plot = 0; plot < garden.size(); ++plot)
+    {
+        Garden::const_reference bed = garden[plot];
+        if (!bed.Tilled)
+            continue;
+        auto insert = CharacterDatabase.GetPreparedStatement(CHAR_INS_SUNSONG_GARDEN_BED);
+        insert->setUInt64(0, GetGUIDLow());
+        insert->setUInt8(1, uint8(plot));
+        insert->setUInt32(2, bed.Seed);
+        insert->setUInt64(3, bed.ReadyAt);
+        trans->Append(insert);
+    }
 }
 
 void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)

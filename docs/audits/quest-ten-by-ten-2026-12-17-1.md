@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **38** — atvērts.
-- **34** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **25** — atvērts.
+- **47** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -96,7 +96,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 30174 | For Family | NPC 58607 (vietas 1) → NPC 58607 (vietas 1) | NPC/ieskaite 58224 × 1 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ruins-of-korja-2026-12-17.md) |
 | 30317 | Water, Water Everywhere | NPC 57298 (vietas 1) → NPC 57298 (vietas 1) | NPC/ieskaite 59574 × 35 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Dusty Spots watered (59574). |
 | 30359 | The Lord Reclaimer | NPC 58745 (vietas 2) → NPC 58745 (vietas 2) | NPC/ieskaite 58224 × 1 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ruins-of-korja-2026-12-17.md) |
-| 30527 | Haohan's Vote IV: Melons For Felons | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 66736 × 4 (bez tieša darba avota); NPC/ieskaite 66910 × 4 (2 burv., 0 SmartAI); priekšmets 74848 × 20 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Striped Melons (66736), Harvest Ripe Striped Melons (66910), 74848. |
+| 30527 | Haohan's Vote IV: Melons For Felons | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 66736 × 4 (bez tieša darba avota); NPC/ieskaite 66910 × 4 (2 burv., 0 SmartAI); priekšmets 74848 × 20 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
 
 ## 7. grupa
 
@@ -105,25 +105,25 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 30534 | A Second Hand | obj. 215705 (vietas 1) → obj. 215705 (vietas 1) | NPC/ieskaite 59674 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Hired a farm hand (59674). |
 | 31340 | Oh Sheepie... | NPC 58709 (vietas 1) → NPC 58709 (vietas 1) | saruna 64391 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](pandaria-quest-targets-2026-12-17.md) |
 | 31538 | A Worthy Brew | NPC 58647 (vietas 1) → NPC 58647 (vietas 1) | NPC/ieskaite 64945 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](a-worthy-brew-2026-12-17.md) |
-| 31669 | The Cabbage Test | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65479 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Green Cabbage Seeds (65479). |
-| 31670 | That Dangling Carrot | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65480 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Juicycrunch Carrot Seeds (65480). |
+| 31669 | The Cabbage Test | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65479 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
+| 31670 | That Dangling Carrot | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65480 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
 | 31671 | Why Not Scallions? | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65481 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Sīpola iestādīšana personīgajā dobē dod 65481. [Regresija](sunsong-daily-scallions-2026-12-04.md) |
-| 31672 | A Pumpkin-y Perfume | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65482 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Mogu Pumpkin Seeds (65482). |
-| 31673 | Red Blossom Leeks, You Make the Croc-in' World Go Down | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65483 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Red Blossom Leek Seeds (65483). |
-| 31674 | The Pink Turnip Challenge | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65484 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Pink Turnip Seeds (65484). |
-| 31675 | The White Turnip Treatment | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65485 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant White Turnip Seeds (65485). |
+| 31672 | A Pumpkin-y Perfume | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65482 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
+| 31673 | Red Blossom Leeks, You Make the Croc-in' World Go Down | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65483 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
+| 31674 | The Pink Turnip Challenge | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65484 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
+| 31675 | The White Turnip Treatment | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 65485 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
 
 ## 8. grupa
 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
-| 31941 | Squash Those Foul Odors | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 66735 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Jade Squash Seeds (66735). |
-| 31942 | It's Melon Time | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 66736 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Striped Melon Seeds (66736). |
-| 31943 | Which Berries? Witchberries. | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 66737 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Witchberry Seeds (66737). |
+| 31941 | Squash Those Foul Odors | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 66735 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
+| 31942 | It's Melon Time | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 66736 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
+| 31943 | Which Berries? Witchberries. | NPC 58646 (vietas 1) → NPC 58646 (vietas 1) | NPC/ieskaite 66737 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
 | 31945 | Learn and Grow VI: Gina's Vote | NPC 58706 (vietas 1) → NPC 58706 (vietas 1) | NPC/ieskaite 65481 × 1 (bez tieša darba avota); NPC/ieskaite 66906 × 1 (2 burv., 0 SmartAI); priekšmets 74843 × 5 | 2 sakrīt | **iepriekš pārbaudīts.** Sīpolu stādīšana, raža un nodošana Gina. [Regresija](sunsong-scallion-harvest-2026-12-04.md) |
-| 31946 | Mung-Mung's Vote III: The Great Carrot Caper | NPC 57401 (vietas 1) → NPC 57401 (vietas 1) | NPC/ieskaite 65480 × 2 (bez tieša darba avota); NPC/ieskaite 66907 × 2 (2 burv., 0 SmartAI); priekšmets 74841 × 10 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Juicycrunch Carrot Seed (65480), Harvest Ripe Juicycrunch Carrots (66907), 74841. |
-| 31947 | Farmer Fung's Vote III: Crazy For Cabbage | NPC 57298 (vietas 1) → NPC 57298 (vietas 1) | NPC/ieskaite 65479 × 3 (bez tieša darba avota); NPC/ieskaite 66908 × 3 (2 burv., 0 SmartAI); priekšmets 74840 × 15 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Green Cabbage Seeds (65479), Harvest Ripe Green Cabbages (66908), 74840. |
-| 31949 | Nana's Vote III: Witchberry Julep | NPC 64597 (vietas 1) → NPC 64597 (vietas 1) | NPC/ieskaite 66737 × 3 (bez tieša darba avota); NPC/ieskaite 66909 × 3 (2 burv., 0 SmartAI); priekšmets 74846 × 15 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Plant Witchberry Seeds (66737), Harvest Ripe Witchberries (66909), 74846. |
+| 31946 | Mung-Mung's Vote III: The Great Carrot Caper | NPC 57401 (vietas 1) → NPC 57401 (vietas 1) | NPC/ieskaite 65480 × 2 (bez tieša darba avota); NPC/ieskaite 66907 × 2 (2 burv., 0 SmartAI); priekšmets 74841 × 10 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
+| 31947 | Farmer Fung's Vote III: Crazy For Cabbage | NPC 57298 (vietas 1) → NPC 57298 (vietas 1) | NPC/ieskaite 65479 × 3 (bez tieša darba avota); NPC/ieskaite 66908 × 3 (2 burv., 0 SmartAI); priekšmets 74840 × 15 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
+| 31949 | Nana's Vote III: Witchberry Julep | NPC 64597 (vietas 1) → NPC 64597 (vietas 1) | NPC/ieskaite 66737 × 3 (bez tieša darba avota); NPC/ieskaite 66909 × 3 (2 burv., 0 SmartAI); priekšmets 74846 × 15 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
 | 32381 | To Catch A Spy | NPC 68526 (vietas 4) → NPC 68526 (vietas 4) | NPC/ieskaite 68527 × 1 (bez tieša darba avota); NPC/ieskaite 68528 × 1 (bez tieša darba avota); NPC/ieskaite 68529 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529). |
 | 25965 | Gauging Success | NPC 40916 (vietas 1) → NPC 40916 (vietas 1) | NPC/ieskaite 41304 × 1 (bez tieša darba avota); NPC/ieskaite 41303 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Abu ieeju apmeklējums dod 41304 un 41303. [Regresija](vashjir-scouting-2026-12-04.md) |
 | 26034 | The Twilight Destroyer | NPC 40429 (vietas 1) → NPC 27990 (vietas 1) | NPC/ieskaite 39863 × 1 (bez tieša darba avota) | 2 sakrīt | **izsekota pamata saite.** Ruby Sanctum kontrolieris izsauc 39863 ar HalionSpawnPos. Atsevišķā 40142 Halion forma izmanto saistītu nāves apstrādi. Joprojām atsevišķi jāpārbauda kvesta ieskaite abos fināla veidos. [Bosa nāves apstrāde](third-five-ten-2026-11-11/17-boss_twilight_halion-death.json) |
@@ -160,7 +160,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f9102108dc77a8ad9f53`.
 
-## Vēl atvērti (38)
+## Vēl atvērti (25)
 
 - **38351 Portable Portals**. Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals)
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
@@ -182,20 +182,7 @@ Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f91
 - **30991 Do a Barrel Roll!**. Jāizseko īstajai ieskaitei. Mērķi 60455, 60483.
 - **30078 Cleaning House**. Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017.
 - **30317 Water, Water Everywhere**. Jāizseko īstajai ieskaitei. Mērķi Dusty Spots watered (59574).
-- **30527 Haohan's Vote IV: Melons For Felons**. Jāizseko īstajai ieskaitei. Mērķi Plant Striped Melons (66736), Harvest Ripe Striped Melons (66910), 74848.
 - **30534 A Second Hand**. Jāizseko īstajai ieskaitei. Mērķi Hired a farm hand (59674).
-- **31669 The Cabbage Test**. Jāizseko īstajai ieskaitei. Mērķi Plant Green Cabbage Seeds (65479).
-- **31670 That Dangling Carrot**. Jāizseko īstajai ieskaitei. Mērķi Plant Juicycrunch Carrot Seeds (65480).
-- **31672 A Pumpkin-y Perfume**. Jāizseko īstajai ieskaitei. Mērķi Plant Mogu Pumpkin Seeds (65482).
-- **31673 Red Blossom Leeks, You Make the Croc-in' World Go Down**. Jāizseko īstajai ieskaitei. Mērķi Plant Red Blossom Leek Seeds (65483).
-- **31674 The Pink Turnip Challenge**. Jāizseko īstajai ieskaitei. Mērķi Plant Pink Turnip Seeds (65484).
-- **31675 The White Turnip Treatment**. Jāizseko īstajai ieskaitei. Mērķi Plant White Turnip Seeds (65485).
-- **31941 Squash Those Foul Odors**. Jāizseko īstajai ieskaitei. Mērķi Plant Jade Squash Seeds (66735).
-- **31942 It's Melon Time**. Jāizseko īstajai ieskaitei. Mērķi Plant Striped Melon Seeds (66736).
-- **31943 Which Berries? Witchberries.**. Jāizseko īstajai ieskaitei. Mērķi Plant Witchberry Seeds (66737).
-- **31946 Mung-Mung's Vote III: The Great Carrot Caper**. Jāizseko īstajai ieskaitei. Mērķi Plant Juicycrunch Carrot Seed (65480), Harvest Ripe Juicycrunch Carrots (66907), 74841.
-- **31947 Farmer Fung's Vote III: Crazy For Cabbage**. Jāizseko īstajai ieskaitei. Mērķi Plant Green Cabbage Seeds (65479), Harvest Ripe Green Cabbages (66908), 74840.
-- **31949 Nana's Vote III: Witchberry Julep**. Jāizseko īstajai ieskaitei. Mērķi Plant Witchberry Seeds (66737), Harvest Ripe Witchberries (66909), 74846.
 - **32381 To Catch A Spy**. Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529).
 - **29555 The White Pawn**. Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603.
 - **30151 Catch!**. Jāizseko īstajai ieskaitei. Mērķi Balls caught (58395).
