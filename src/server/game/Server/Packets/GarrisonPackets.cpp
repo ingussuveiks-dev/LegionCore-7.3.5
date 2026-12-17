@@ -525,17 +525,6 @@ WorldPacket const* WorldPackets::Garrison::GarrisonCompleteMissionResult::Write(
     _worldPacket << Result;
     _worldPacket << MissionData;
     _worldPacket << MissionRecID;
-    _worldPacket.WriteBit(Succeeded);
-    _worldPacket.FlushBits();
-
-    return &_worldPacket;
-}
-
-WorldPacket const* WorldPackets::Garrison::GarrisonCompleteMissionResultNew::Write()
-{
-    _worldPacket << Result;
-    _worldPacket << MissionData;
-    _worldPacket << MissionRecID;
     _worldPacket << static_cast<uint32>(followerData.size());
     for (auto data : followerData)
     {

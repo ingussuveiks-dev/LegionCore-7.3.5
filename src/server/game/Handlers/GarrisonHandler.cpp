@@ -92,7 +92,7 @@ void WorldSession::HandleGarrisonMissionBonusRoll(WorldPackets::Garrison::Garris
         WorldPackets::Garrison::GarrisonMissionBonusRollResult res;
         res.MissionData = mission->PacketInfo;
         res.MissionRecID = mission->PacketInfo.RecID;
-        res.Result = GARRISON_SUCCESS; // which code thre?
+        res.Result = GARRISON_ERROR_MISSION_NOT_COMPLETE;
         _player->SendDirectMessage(res.Write());
     }
 }
@@ -140,16 +140,9 @@ void WorldSession::HandleGarrisonCompleteMission(WorldPackets::Garrison::Garriso
         return;
 
     if (Garrison* garrison = _player->GetGarrison())
-    {
         if (Mission* mission = garrison->GetMissionByRecID(packet.MissionRecID))
-        {
-            if (mission->PacketInfo.State != MISSION_STATE_IN_PROGRESS)
-                return;
-
-            if (mission->PacketInfo.StartTime + mission->PacketInfo.Duration <= GameTime::GetGameTime())
+            if (mission->PacketInfo.StartTime && mission->PacketInfo.StartTime + mission->PacketInfo.Duration <= GameTime::GetGameTime())
                 mission->Complete(_player);
-        }
-    }
 }
 
 void WorldSession::HandleCreateShipment(WorldPackets::Garrison::CreateShipment& packet)

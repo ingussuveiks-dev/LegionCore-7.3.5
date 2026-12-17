@@ -127,6 +127,29 @@ void Mission::Start(Player* owner, std::vector<uint64> const &followers)
     owner->UpdateAchievementCriteria(CRITERIA_TYPE_START_GARRISON_MISSION, PacketInfo.RecID);
 }
 
+namespace
+{
+bool IsMissionRewardPending(Mission const& mission)
+{
+    return mission.PacketInfo.State == MISSION_STATE_WAITING_BONUS ||
+        mission.PacketInfo.State == MISSION_STATE_WAITING_OWERMAX_BONUS;
+}
+
+void SendMissionCompletion(Player& owner, Garrison& garrison, Mission const& mission, bool succeeded)
+{
+    WorldPackets::Garrison::GarrisonCompleteMissionResult result;
+    result.Result = GARRISON_SUCCESS;
+    result.MissionData = mission.PacketInfo;
+    result.MissionRecID = mission.PacketInfo.RecID;
+    result.Succeeded = succeeded;
+    for (auto followerID : mission.CurrentFollowerDBIDs)
+        if (auto* follower = garrison.GetFollower(followerID))
+            result.followerData.push_back({follower->PacketInfo.DbID, 0});
+
+    owner.SendDirectMessage(result.Write());
+}
+}
+
 void Mission::Complete(Player* owner)
 {
     auto garrison = owner->GetGarrisonPtr();
@@ -135,6 +158,15 @@ void Mission::Complete(Player* owner)
 
     auto missionEntry = sGarrMissionStore.LookupEntry(PacketInfo.RecID);
     if (!missionEntry)
+        return;
+
+    if (IsMissionRewardPending(*this))
+    {
+        SendMissionCompletion(*owner, *garrison, *this, true);
+        return;
+    }
+
+    if (PacketInfo.State != MISSION_STATE_IN_PROGRESS)
         return;
 
     //! just do it. should never do it.
@@ -151,22 +183,13 @@ void Mission::Complete(Player* owner)
     }
     else
         PacketInfo.State = MISSION_STATE_COMPLETED;
-
-    WorldPackets::Garrison::GarrisonCompleteMissionResultNew completeMissionResult;
-    completeMissionResult.Result = GARRISON_SUCCESS;
-    completeMissionResult.MissionData = PacketInfo;
-    completeMissionResult.MissionRecID = PacketInfo.RecID;
-    completeMissionResult.Succeeded = bonus;
+    DbState = DB_STATE_CHANGED;
 
     for (auto f : CurrentFollowerDBIDs)
     {
         if (auto follower = garrison->GetFollower(f))
         {
             follower->DbState = DB_STATE_CHANGED;
-
-            completeMissionResult.followerData.emplace_back();
-            auto& data = completeMissionResult.followerData.back();
-            data.FollowerDbID = follower->PacketInfo.DbID;
 
             if (!bonus)
                 follower->PacketInfo.CurrentMissionID = 0;
@@ -212,7 +235,7 @@ void Mission::Complete(Player* owner)
         }
     }
 
-    owner->SendDirectMessage(completeMissionResult.Write());
+    SendMissionCompletion(*owner, *garrison, *this, bonus);
 
     for (auto followerID : CurrentFollowerDBIDs)
     {
@@ -230,15 +253,15 @@ void Mission::Complete(Player* owner)
         }
     }
 
+    owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION, PacketInfo.RecID);
+    owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT, true);
+
     if (!bonus)
     {
         CurrentFollowerDBIDs.clear();
         garrison->RemoveMissionByGuid(PacketInfo.DbID);
         garrison->SendMissionListUpdate(true);
     }
-
-    owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION, PacketInfo.RecID);
-    owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT, true);
 }
 
 bool Mission::HasBonusRoll()
@@ -249,7 +272,7 @@ bool Mission::HasBonusRoll()
 void Mission::BonusRoll(Player* owner)
 {
     auto garrison = owner->GetGarrisonPtr();
-    if (!garrison)
+    if (!garrison || !IsMissionRewardPending(*this))
         return;
 
     PacketInfo.State = PacketInfo.State == MISSION_STATE_WAITING_BONUS ? MISSION_STATE_COMPLETED : MISSION_STATE_COMPLETED_OWERMAX;

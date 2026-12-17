@@ -591,20 +591,6 @@ namespace WorldPackets
             GarrisonCompleteMissionResult() : ServerPacket(SMSG_GARRISON_COMPLETE_MISSION_RESULT, sizeof(GarrisonMission) + 4 + 4 + 1) { }
 
             WorldPacket const* Write() override;
-            
-            GarrisonMission MissionData;
-            uint32 Result = 0;
-            uint32 MissionRecID = 0;
-            bool Succeeded = false;
-        };
-
-        //!  SMSG_GARRISON_UNK_2  was. Possible SMSG_GARRISON_MISSION_REWARD_RESPONSE?
-        class GarrisonCompleteMissionResultNew final : public ServerPacket
-        {
-        public:
-            GarrisonCompleteMissionResultNew() : ServerPacket(SMSG_GARRISON_COMPLETE_MISSION_RESULT_NEW, sizeof(GarrisonMission) + 4 + 4 + 1) { }
-
-            WorldPacket const* Write() override;
 
             std::vector<GarrMissionFollowerData> followerData;
             GarrisonMission MissionData;
