@@ -56,9 +56,9 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
-| 28409 | Something Brewed | NPC 48367 (vietas 1) → NPC 48367 (vietas 1) | NPC/ieskaite 48762 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Supply Caravan Escorted (48762). |
+| 28409 | Something Brewed | Lachlan 48367 → Hammelhand 48758 → Lachlan | Karavāna sasniedz Kirthaven, ieskaite 48762 × 1 | 2 sakrīt | **pārbaudīts serverī līdz atlīdzībai un uzlikts.** [Audits](kirthaven-caravan-2026-12-17.md) |
 | 28758 | Battle of Life and Death | NPC 49810 (vietas 1) → NPC 47605 (vietas 1) | NPC/ieskaite 49873 × 8 (bez tieša darba avota) | 2 sakrīt | **atvērts.** TDB 12.1 ir 22 Shadowdrake 49873 vietas. Jāpārbauda 26972 Vermillion Vanguard iekāpšana, abu fāžu mērķi un faktiskā astoņu nāvju ieskaite. |
-| 28864 | Beer Run | NPC 46591 (vietas 1) → NPC 46591 (vietas 1) | NPC/ieskaite 48762 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Supply Caravan Escorted (48762). |
+| 28864 | Beer Run | Colin 46591 → Hammelhand 48758 → Colin | Karavāna sasniedz Kirthaven, ieskaite 48762 × 1 | 2 sakrīt | **pārbaudīts serverī līdz dienas atlīdzībai un uzlikts.** [Audits](kirthaven-caravan-2026-12-17.md) |
 | 28872 | Total War | NPC 46318 (vietas 1) → NPC 46318 (vietas 1) | NPC/ieskaite 46551 × 10 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Wildhammer Kegs Smashed (46551). |
 | 28885 | Mr. Goldmine's Wild Ride | NPC 46243 (vietas 1) → NPC 46513 (vietas 1, izsaukšanas saites 2) | NPC/ieskaite 46472 × 1; NPC/ieskaite 46459 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstais ratiņu brauciens piešķir 46459 ieskaiti. [Regresija](elementium-depths-goldmine-2026-12-04.md) |
 | 31067 | The Heavens Hum With War | NPC 62666 (vietas 1) → NPC 62666 (vietas 1) | NPC/ieskaite 62843 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 62843. |
@@ -183,9 +183,7 @@ Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f91
 - **27659 Portal Overload**. Jāizseko īstajai ieskaitei. Mērķi 46273, 46270, 46272.
 - **27747 Total War**. Jāizseko īstajai ieskaitei. Mērķi Wildhammer Kegs Smashed (46551).
 - **28378 Find Fanny**. Jāizseko īstajai ieskaitei. Mērķi Fanny Thundermar Rescued (48489).
-- **28409 Something Brewed**. Jāizseko īstajai ieskaitei. Mērķi Supply Caravan Escorted (48762).
 - **28758 Battle of Life and Death**. TDB 12.1 ir 22 Shadowdrake 49873 vietas. Jāpārbauda 26972 Vermillion Vanguard iekāpšana, abu fāžu mērķi un faktiskā astoņu nāvju ieskaite.
-- **28864 Beer Run**. Jāizseko īstajai ieskaitei. Mērķi Supply Caravan Escorted (48762).
 - **28872 Total War**. Jāizseko īstajai ieskaitei. Mērķi Wildhammer Kegs Smashed (46551).
 - **31067 The Heavens Hum With War**. Jāizseko īstajai ieskaitei. Mērķi 62843.
 - **31084 Bind the Glamour**. Jāizseko īstajai ieskaitei. Mērķi Allow Chief Rikkitun to enchant the forked blade (63119).
