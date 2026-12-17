@@ -80,6 +80,7 @@
 #include "LyndrasTailoring.h"
 #include "TanithriaTailoring.h"
 #include "TradeData.h"
+#include "TotalWar.h"
 #include "Unit.h"
 #include "UpdateData.h"
 #include "Util.h"
@@ -594,6 +595,14 @@ void Spell::InitExplicitTargets(SpellCastTargets const& targets)
     m_targets = targets;
     m_originalTarget = targets.GetUnitTarget();
     m_originalTargetGUID = m_originalTarget ? m_originalTarget->GetGUID() : ObjectGuid::Empty;
+    if (m_spellInfo->Id == TotalWar::Smash || m_spellInfo->Id == TotalWar::BreakKeg)
+        if (GameObject const* keg = targets.GetGOTarget())
+        {
+            m_originalTargetGUID = keg->GetGUID();
+            if (m_spellInfo->Id == TotalWar::Smash)
+                if (Player* player = m_caster->ToPlayer(); TotalWar::CanSmash(keg, player))
+                    m_questItemCastReceipt = player->GetQuestCancellationReceipt(TotalWar::ActiveQuest(player));
+        }
     // this function tries to correct spell explicit targets for spell
     // client doesn't send explicit targets correctly sometimes - we need to fix such spells serverside
     // this also makes sure that we correctly send explicit targets to client (removes redundant data)
@@ -1473,6 +1482,13 @@ void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTarge
 
 void Spell::SelectImplicitAreaTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32 effMask)
 {
+    if (m_spellInfo->Id == TotalWar::BreakKeg && effIndex == EFFECT_0 && targetType.GetTarget() == TARGET_GAMEOBJECT_SRC_AREA)
+    {
+        if (GameObject* keg = m_caster->GetMap()->GetGameObject(m_originalTargetGUID); TotalWar::CanSmash(keg, m_caster->ToPlayer()))
+            AddGOTarget(keg, effMask);
+        return;
+    }
+
     if (m_spellInfo->Id == HotLava::Fill && effIndex == EFFECT_0)
     {
         if (auto fissure = m_targets.GetGOTarget())
@@ -7321,6 +7337,16 @@ bool Spell::CheckEffFromDummy(Unit* target, uint32 eff)
 
 SpellCastResult Spell::CheckCast(bool strict)
 {
+    if (m_spellInfo->Id == TotalWar::Smash || m_spellInfo->Id == TotalWar::BreakKeg)
+    {
+        Player* player = m_caster->ToPlayer();
+        GameObject* keg = player && player->GetMap() ? player->GetMap()->GetGameObject(m_originalTargetGUID) : nullptr;
+        if (!TotalWar::CanSmash(keg, player) || (m_spellInfo->Id == TotalWar::Smash &&
+            (!m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+             player->GetQuestCancellationReceipt(TotalWar::ActiveQuest(player)) != m_questItemCastReceipt)))
+            return SPELL_FAILED_BAD_TARGETS;
+    }
+
     if (m_spellInfo->Id == HonoringSuccess::Toast && !HonoringSuccess::CanToast(m_caster->ToPlayer()))
         return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
 

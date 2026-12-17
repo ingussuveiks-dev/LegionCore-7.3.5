@@ -78,6 +78,7 @@
 #include "BattlePetStableService.h"
 #include "Player.h"
 #include "TanaanPlanningMap.h"
+#include "TotalWar.h"
 #include "EmbassyAllyChoice.h"
 #include "QuestData.h"
 #include "Scenario.h"
@@ -1990,6 +1991,21 @@ void Spell::EffectForceCast(SpellEffIndex effIndex)
 
     // normal case
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(triggered_spell_id);
+
+    if (m_spellInfo->Id == TotalWar::Smash && effIndex == EFFECT_1 && triggered_spell_id == TotalWar::BreakKeg)
+    {
+        Player* player = unitTarget == m_caster ? unitTarget->ToPlayer() : nullptr;
+        GameObject* keg = player ? player->GetMap()->GetGameObject(m_originalTargetGUID) : nullptr;
+        if (TotalWar::CanSmash(keg, player) && m_questItemCastReceipt &&
+            player->GetQuestCancellationReceipt(TotalWar::ActiveQuest(player)) == m_questItemCastReceipt &&
+            !m_questItemCastReceipt->load(std::memory_order_acquire))
+            player->CastSpell(keg, TotalWar::BreakKeg, true);
+        return;
+    }
+
+    // BreakKeg grants the credit for the actual keg in place of the absent spell.
+    if (!spellInfo && m_spellInfo->Id == TotalWar::Smash && effIndex == EFFECT_2 && triggered_spell_id == TotalWar::MissingCreditSpell)
+        return;
 
     // The Warlords reward references a spell absent from the client data.
     // Reconcile the faction's Arming Prisoners transition through its quest auras.
@@ -7039,6 +7055,17 @@ void Spell::EffectActivateObject(SpellEffIndex effIndex)
 
     if (!gameObjTarget || m_spellInfo->Id == gameObjTarget->GetGOInfo()->GetSpell())
         return;
+
+    if (m_spellInfo->Id == TotalWar::BreakKeg)
+    {
+        if (Player* player = m_caster->ToPlayer(); gameObjTarget->GetGUID() == m_originalTargetGUID &&
+            TotalWar::CanSmash(gameObjTarget, player))
+        {
+            gameObjTarget->SetLootState(GO_JUST_DEACTIVATED, player);
+            player->KilledMonsterCredit(TotalWar::Credit);
+        }
+        return;
+    }
 
     if (m_spellInfo->Id == PirateAccuracy::FrostShot)
     {

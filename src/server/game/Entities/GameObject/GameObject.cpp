@@ -68,9 +68,30 @@
 #include "SpellMgr.h"
 #include "QuestItemObjectUse.h"
 #include "StratholmeWeaponPlans.h"
+#include "TotalWar.h"
 #include "Unit.h"
 #include "UpdateFieldFlags.h"
 #include "World.h"
+
+uint32 TotalWar::ActiveQuest(Player const* player)
+{
+    if (!player || !player->IsAlive() || player->GetTeam() != HORDE)
+        return 0;
+
+    for (uint32 quest : {27747u, 28872u})
+        if (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE)
+            return quest;
+    return 0;
+}
+
+bool TotalWar::CanSmash(GameObject const* keg, Player const* player)
+{
+    return ActiveQuest(player) && keg && keg->GetEntry() == Keg && keg->GetMapId() == 0 && keg->GetZoneId() == 4922 &&
+        keg->GetDBTableGUIDLow() && keg->GetGoType() == GAMEOBJECT_TYPE_SPELLCASTER && keg->GetGOInfo()->spellCaster.spell == Smash &&
+        keg->isSpawned() && keg->getLootState() == GO_READY &&
+        !keg->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) &&
+        player->canSeeOrDetect(keg) && keg->IsWithinDistInMap(player, keg->GetInteractionDistance()) && player->IsWithinLOSInMap(keg);
+}
 
 namespace
 {
@@ -3270,6 +3291,17 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             GameObjectTemplate const* info = GetGOInfo();
             if (!info)
                 return;
+
+            if (GetEntry() == TotalWar::Keg)
+            {
+                if (auto player = user->ToPlayer(); TotalWar::CanSmash(this, player))
+                {
+                    if (player->NeedDismount())
+                        player->RemoveAurasByType(SPELL_AURA_MOUNTED);
+                    player->CastSpell(this, TotalWar::Smash, false);
+                }
+                return;
+            }
 
             if (info->spellCaster.partyOnly)
             {
