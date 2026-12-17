@@ -2,10 +2,10 @@
 
 | Sākotnējais saraksts | Atvērti darba sākumā | Pārbaudīti līdz atlīdzībai un uzlikti | Vēl atvērti |
 | --- | ---: | ---: | ---: |
-| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 36 | 23 |
+| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 37 | 22 |
 | [2. kārta](quest-ten-by-ten-2026-12-17-2.md) | 31 | 0 | 31 |
 | [3. kārta](quest-ten-by-ten-2026-12-17-3.md) | 2 | 0 | 2 |
-| Kopā | 92 | 36 | 56 |
+| Kopā | 92 | 37 | 55 |
 
 - [30650 un 30655 Pandaren Prisoners](ordo-pandaren-prisoners-2026-12-17.md)
 - [32305 un 32637 Overpowered](isle-overpowered-2026-12-17.md)
@@ -23,3 +23,4 @@
 - [13 Sunsong Ranch stādīšanas un ražas kvesti](sunsong-garden-2026-12-17.md)
 - [30317 Water, Water Everywhere](heartland-water-kite-2026-12-17.md)
 - [30534 A Second Hand](sunsong-farmhand-2026-12-17.md)
+- [30261 Roll Club: Serpent’s Spine](serpent-spine-roll-2026-12-17.md)

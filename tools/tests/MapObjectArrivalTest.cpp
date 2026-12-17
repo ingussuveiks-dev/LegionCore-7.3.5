@@ -72,7 +72,7 @@ struct Player:WorldObject {
     uint32 flags=0,state=0;
     bool alive=true,vehicle=false,rootAura=false,gravityAura=false,selfCreateProtected=false,farTeleport=false,nearTeleport=false;
     int visibilityRefreshes=0,gravityOrders=0,rootOrders=0;
-    bool ravenRider=false;
+    bool ravenRider=false, kiteRider=false, shipMovementHeld=false;
     MovementInfo m_movementInfo;
     Destination dest;
     int32 _mapObjectArrivalMap=-1,_mapObjectArrivalLoadedMap=-1;
@@ -175,6 +175,14 @@ namespace AssaultBrokenShore
 {
     bool IsArcaneRavenRider(Player const& player) { return player.ravenRider; }
 }
+namespace HeartlandKite
+{
+    bool OwnsRoute(Player const& player, Unit const& mover) { return &player==&mover && player.kiteRider; }
+}
+namespace ShattrathShipFlight
+{
+    bool HoldsMovement(Player const& player) { return player.shipMovementHeld; }
+}
 struct WorldSession {
     Player* _player;int relocations=0;
     void RelocateMover(MovementInfo& movementInfo){
@@ -262,6 +270,13 @@ int main(){
     near.m_movementInfo.flags=MOVEMENTFLAG_ROOT;
     session.RelocateMover(stale);
     assert(session.relocations==1&&stale.flags==MOVEMENTFLAG_ROOT);
+    near.ravenRider=false;near.kiteRider=true;stale.flags=0;
+    session.RelocateMover(stale);
+    assert(session.relocations==1&&stale.flags==MOVEMENTFLAG_ROOT);
+    near.kiteRider=false;near.shipMovementHeld=true;stale.flags=0;
+    session.RelocateMover(stale);
+    assert(session.relocations==1&&stale.flags==0);
+    near.shipMovementHeld=false;
     // Short movement on an already-visible platform must not root combat blinks.
     near.x=dest.x;auto visits=nearMap.loadingVisits;UpdateData shortBlink(0);nearMap.BuildPlayerArrivalObjects(&near,dest,shortBlink,true);
     assert(!near.IsMapObjectArrivalProtected()&&shortBlink.objects.empty());

@@ -1190,11 +1190,13 @@ class spell_halfhill_ella_brew : public SpellScript
 
 void AddSC_heartland_kite();
 void AddSC_sunsong_farmhand();
+void AddSC_serpent_spine_roll();
 
 void AddSC_valley_of_the_four_winds()
 {
     AddSC_heartland_kite();
     AddSC_sunsong_farmhand();
+    AddSC_serpent_spine_roll();
     new mob_bonobos();
     new player_sunsong_ranch_tutorial();
     RegisterSpellScript(spell_sunsong_ranch_till_and_plant);
