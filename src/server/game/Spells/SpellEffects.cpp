@@ -4201,6 +4201,14 @@ void Spell::EffectOpenLock(SpellEffIndex effIndex)
         gameObjTarget->AI()->GossipHello(player, true))
         return;
 
+    // The final Guo-Lai wall switch opens only after the native lock cast.
+    if (gameObjTarget && m_spellInfo->Id == 3365 && lockId == 1691 &&
+        gameObjTarget->GetEntry() == 214477 && gameObjTarget->GetMapId() == 870 &&
+        gameObjTarget->GetDBTableGUIDLow() == 97135 && gameObjTarget->GetGoType() == GAMEOBJECT_TYPE_GOOBER &&
+        sObjectMgr->GetScriptName(gameObjTarget->GetScriptId()) == "go_crumbling_hall_switch" &&
+        gameObjTarget->AI()->GossipHello(player, true))
+        return;
+
     // Tuure's native goober bypasses SendLoot's GossipHello(true) dispatch.
     // Admit only the completed Opening hit after the ordinary lock check.
     if (gameObjTarget && m_spellInfo->Id == 3365 && gameObjTarget->GetMapId() == 1489 &&

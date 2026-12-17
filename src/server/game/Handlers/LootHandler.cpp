@@ -221,8 +221,10 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
         lootPesonal = player->GetPersonalLoot(lguid);
         loot = &go->loot;
 
-        // A failed store leaves the owner's drum available for another attempt.
-        if (CeremonialDrums::IsSmallDrop(*go) && !loot->isLooted())
+        // Keep a pending quest drop available when the player opens it again after freeing a slot.
+        bool const crumblingHallArtifact = go->GetEntry() == 214394 && go->GetMapId() == 870 &&
+            go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->HasQuestObjectScope() && go->GetOwnerGUID() == player->GetGUID();
+        if ((CeremonialDrums::IsSmallDrop(*go) || crumblingHallArtifact) && !loot->isLooted())
         {
             loot->RemoveLooter(player->GetGUID());
             loot->isOpen = false;

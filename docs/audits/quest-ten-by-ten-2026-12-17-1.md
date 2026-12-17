@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **22** — atvērts.
-- **50** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **21** — atvērts.
+- **51** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -18,7 +18,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 29299 | Some Like It Hot | NPC 52489 (vietas 1) → NPC 52489 (vietas 1) | NPC/ieskaite 53263 × 6 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Help the Crimson Lasher Drink from Ember Pools (53263). |
 | 29326 | The Nordrassil Summit | NPC 54313 (vietas 2) → NPC 54312 (vietas 1) | NPC/ieskaite 54306 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306). |
 | 30261 | Roll Club: Serpent's Spine | NPC 58704 (vietas 1) → NPC 58704 (vietas 1) | NPC/ieskaite 58704 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 64897 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Kelari saruna, vietējais ripošanas transports, trases finišs, 70 sekunžu sasniegums un atlīdzība abām frakcijām. [Audits](serpent-spine-roll-2026-12-17.md) |
-| 30277 | The Crumbling Hall | NPC 58919 (vietas 1) → NPC 58919 (vietas 1) | NPC/ieskaite 65286 × 1 (bez tieša darba avota); priekšmets 87790 × 1 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Deactivate Spirit Wall (65286), 87790. |
+| 30277 | The Crumbling Hall | NPC 58919 (vietas 1) → NPC 58919 (vietas 1) | Gala slēdža Opening 3365 un 65286 × 1, personīgā relikvija 87790 × 1 | 2 sakrīt | **Pārbaudīts un uzlikts.** Abas frakcijas atvēra savu sienu, izņēma relikviju un saņēma atlīdzību no Anji. Pārbaudīta arī atkārtota atvēršana pēc pilnas somas. [Audits](crumbling-hall-2026-12-17.md) |
 | 32254 | Manipulating the Saurok | NPC 67660 (vietas 3) → NPC 67660 (vietas 3) | NPC/ieskaite 69293 × 1; NPC/ieskaite 69309 × 1 (bez tieša darba avota); NPC/ieskaite 69310 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-saurok-magisters-2026-12-17.md) |
 | 32300 | Disarming Irony | NPC 67663 (vietas 2) → NPC 67663 (vietas 2) | objekts 218734 × 1 (bez tieša darba avota); objekts 218735 × 1 (bez tieša darba avota); objekts 218736 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-mana-bombs-2026-12-17.md) |
 | 32305 | Overpowered | NPC 67663 (vietas 2) → NPC 67663 (vietas 2) | NPC/ieskaite 70273 × 7 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-overpowered-2026-12-17.md) |
@@ -160,13 +160,12 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f9102108dc77a8ad9f53`.
 
-## Vēl atvērti (22)
+## Vēl atvērti (21)
 
 - **38351 Portable Portals**. Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals)
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
 - **29299 Some Like It Hot**. Jāizseko īstajai ieskaitei. Mērķi Help the Crimson Lasher Drink from Ember Pools (53263).
 - **29326 The Nordrassil Summit**. Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306).
-- **30277 The Crumbling Hall**. Jāizseko īstajai ieskaitei. Mērķi Deactivate Spirit Wall (65286), 87790.
 - **31084 Bind the Glamour**. Jāizseko īstajai ieskaitei. Mērķi Allow Chief Rikkitun to enchant the forked blade (63119).
 - **31085 Fires and Fears of Old**. Jāizseko īstajai ieskaitei. Mērķi Use Ruining Fork on Iyyokuk the Lucid (63107), Protect Iyyokuk the Lucid until he escapes (63108).
 - **31190 The Mariner's Revenge**. Jāizseko īstajai ieskaitei. Mērķi Bow Hits (64222), Port Side Hits (64228), Starboard Side Hits (64229), Stern Hits (64230).

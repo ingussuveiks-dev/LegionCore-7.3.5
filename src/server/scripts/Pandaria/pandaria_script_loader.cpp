@@ -91,6 +91,7 @@ void AddSC_boss_paragons_of_the_klaxxi();
 void AddSC_boss_garrosh_hellscream();
 
 void AddSC_valley_of_the_four_winds();
+void AddSC_crumbling_hall();
 void AddSC_krasarang_wilds();
 void AddSC_zone_dread_wastes();
 void AddSC_kun_lai_summit();
@@ -195,6 +196,7 @@ void AddPandariaScripts()
     AddSC_boss_garrosh_hellscream();
 
     AddSC_valley_of_the_four_winds();
+    AddSC_crumbling_hall();
     AddSC_krasarang_wilds();
     AddSC_zone_dread_wastes();
     AddSC_kun_lai_summit();
