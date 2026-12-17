@@ -151,6 +151,7 @@ void AddSC_instance_zulfarrak();            //Zul'Farrak instance script
 
 void AddSC_ashenvale();
 void AddSC_azshara();
+void AddSC_awol_grunts();
 void AddSC_azuremyst_isle();
 void AddSC_bloodmyst_isle();
 void AddSC_darkshore();
@@ -330,6 +331,7 @@ void AddKalimdorScripts()
 
     AddSC_ashenvale();
     AddSC_azshara();
+    AddSC_awol_grunts();
     AddSC_azuremyst_isle();
     AddSC_bloodmyst_isle();
     AddSC_darkshore();
