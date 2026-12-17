@@ -48,7 +48,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 27747 | Total War | NPC 46318 (vietas 1) → NPC 46318 (vietas 1) | NPC/ieskaite 46551 × 10 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Wildhammer Kegs Smashed (46551). |
 | 27787 | Skullcrusher the Mountain | NPC 46717 → Kurdran 46895 | Piezemēšanās pēc īstā sitiena 46967 × 1, Skullcrusher 46732 × 1 | 2 sakrīt | **Pārbaudīts līdz atlīdzībai un uzlikts.** [Pārbaude](skullcrusher-the-mountain-2026-12-17.md) |
 | 27788 | Skullcrusher the Mountain | NPC 46717 → Zaela 46897 | Piezemēšanās pēc īstā sitiena 46967 × 1, Skullcrusher 46732 × 1 | 2 sakrīt | **Pārbaudīts līdz atlīdzībai un uzlikts.** [Pārbaude](skullcrusher-the-mountain-2026-12-17.md) |
-| 27804 | The Only Homes We Have | NPC 46804 (vietas 1) → NPC 46804 (vietas 1) | NPC/ieskaite 46849 × 50 (bez tieša darba avota) | 2 sakrīt | **atvērts.** TDB 12.1 ir 129 uguns aktora 46849 vietas. Jāsalīdzina 26972 kartes, ūdens priekšmeta un ugunsdzēšanas mijiedarbības dati, pirms atjauno izvietojumu un ieskaiti. |
+| 27804 | The Only Homes We Have | Keegan Firebeard 46804 → Keegan Firebeard 46804 | Ar 62508 nodzēstas 50 ugunis 46849 | 2 sakrīt | **Pārbaudīts līdz atlīdzībai un uzlikts.** [Pārbaude](firebeards-patrol-2026-12-17.md) |
 | 28176 | Following the Young Home | NPC 47902 (vietas 1) → NPC 47905 (vietas 1) | NPC/ieskaite 47855 × 1 (bez tieša darba avota); NPC/ieskaite 47874 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** TDB 12.1 saglabājis piecas 47855 vietas un 47874 galapunktu. Jāatjauno 7.3.5 olu atvēršana, izšķilšanās, sekošana un patiesais alas ierašanās notikums. |
 | 28378 | Find Fanny | NPC 46591 (vietas 1), NPC 48472 (vietas 1) → NPC 48472 (vietas 1) | NPC/ieskaite 48489 × 1 (bez tieša darba avota) | 3 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Fanny Thundermar Rescued (48489). |
 
@@ -182,7 +182,6 @@ Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f91
 - **27622 Mo' Better Shredder**. Jāizseko īstajai ieskaitei. Mērķi Salvageable Shredder Located (46108), Salvageable Shredder Defended (46109).
 - **27659 Portal Overload**. Jāizseko īstajai ieskaitei. Mērķi 46273, 46270, 46272.
 - **27747 Total War**. Jāizseko īstajai ieskaitei. Mērķi Wildhammer Kegs Smashed (46551).
-- **27804 The Only Homes We Have**. TDB 12.1 ir 129 uguns aktora 46849 vietas. Jāsalīdzina 26972 kartes, ūdens priekšmeta un ugunsdzēšanas mijiedarbības dati, pirms atjauno izvietojumu un ieskaiti.
 - **28176 Following the Young Home**. TDB 12.1 saglabājis piecas 47855 vietas un 47874 galapunktu. Jāatjauno 7.3.5 olu atvēršana, izšķilšanās, sekošana un patiesais alas ierašanās notikums.
 - **28378 Find Fanny**. Jāizseko īstajai ieskaitei. Mērķi Fanny Thundermar Rescued (48489).
 - **28409 Something Brewed**. Jāizseko īstajai ieskaitei. Mērķi Supply Caravan Escorted (48762).
