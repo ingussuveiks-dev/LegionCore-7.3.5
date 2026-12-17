@@ -6281,38 +6281,56 @@ struct npc_psyfiend_pvp : public AnyPetAI
     }
 };
 
-// 70197 70199
-enum Ids
+namespace
 {
-    spell_ritual = 138054,
-    stone_lighting = 70197,
-    stone_primal = 70199,
+constexpr uint32 ThunderIsleMap = 1064;
+constexpr uint32 PerformRitual = 138054;
+constexpr uint32 ShanzeRitualStone = 94221;
+constexpr uint32 RitualStoneCost = 3;
+constexpr uint32 EchoOfKros = 69341;
+constexpr uint32 SummoningRitualCredit = 70514;
 
-    npc_collosus = 69347,
-    npc_akilamon = 70080,
-    npc_cera = 69396,
-    npc_mogu_guard = 69767,
-    npc_qinor = 69749,
-    npc_jule = 69339,
-    npc_kordok = 69633,
-    npc_wl_teng = 69471,
-    npc_kros = 69341,
+struct RitualSummon
+{
+    uint32 Stone;
+    uint32 Champion;
+    Position Location;
 };
 
-Position const sumPos[9] =
+RitualSummon const RitualSummons[] =
 {
-    { 7582.f, 5600.72f, 33.37f, 3.57f },
-{ 7087.83f, 4791.36f, 9.0f, 4.3f },
-{ 5992.25f, 5280.99f, 7.2f, 4.1f },
-
-{ 6838.29f, 5441.10f, 29.57f, 2.33f },
-{ 7440.25f, 5677.70f, 49.62f, 4.63f },
-{ 6473.03f, 5808.09f, 28.52f, 5.52f },
-
-{ 6522.24f, 6372.65f, 8.12f, 0.06f },
-{ 6382.93f, 6179.49f, -4.29f, 1.61f },
-{ 5740.23f, 5370.30f, 3.49f, 1.64f },
+    {70197, 69767, {6838.29f, 5441.10f, 29.57f, 2.33f}}, // Ancient Mogu Guardian
+    {70196, 69749, {7440.25f, 5677.70f, 49.62f, 4.63f}}, // Qi'nor
+    {69770, 69339, {6473.03f, 5808.09f, 28.52f, 5.52f}}, // Electromancer Ju'le
+    {70204, 69633, {6522.24f, 6372.65f,  8.12f, 0.06f}}, // Kor'dok
+    {70201, 69471, {6382.93f, 6179.49f, -4.29f, 1.61f}}, // Spirit of Warlord Teng
+    {70203, EchoOfKros, {5740.23f, 5370.30f, 3.49f, 1.64f}},
+    {70198, 70080, {7087.83f, 4791.36f,  9.00f, 4.30f}}, // Windweaver Akil'amon
+    {70200, 69347, {7582.00f, 5600.72f, 33.37f, 3.57f}}, // Incomplete Drakkari Colossus
+    {70199, 69396, {5992.25f, 5280.99f,  7.20f, 4.10f}}, // Cera
+    {70614, 69396, {6889.84f, 6244.11f,  1.42f, 1.94f}}, // Cera at Diremoor
 };
+
+RitualSummon const* FindRitualSummon(Creature const* stone)
+{
+    if (!stone || stone->GetMapId() != ThunderIsleMap || !stone->GetDBTableGUIDLow())
+        return nullptr;
+
+    for (RitualSummon const& ritual : RitualSummons)
+        if (ritual.Stone == stone->GetEntry())
+            return &ritual;
+
+    return nullptr;
+}
+
+bool CanPerformRitual(Player* player, Creature const* stone)
+{
+    return FindRitualSummon(stone) && player && player->IsAlive() && player->CanContact() &&
+        stone->IsAlive() && stone->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) &&
+        player->IsWithinDistInMap(stone, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(stone) &&
+        stone->IsAIEnabled && !stone->AI()->GetData(PerformRitual);
+}
+}
 
 struct npc_iot_ritual_stone : public ScriptedAI
 {
@@ -6321,36 +6339,111 @@ struct npc_iot_ritual_stone : public ScriptedAI
         me->SetReactState(REACT_PASSIVE);
     }
 
-    void SpellHit(Unit* caster, const SpellInfo* spell) override
+    uint32 GetData(uint32 id) const override
     {
-        if (spell->Id == spell_ritual)
+        if (id == PerformRitual)
+            if (Creature const* champion = ObjectAccessor::GetCreature(*me, _champion))
+                return champion->IsAlive();
+        return 0;
+    }
+
+    bool SummonChampion(Player* player)
+    {
+        if (!CanPerformRitual(player, me))
+            return false;
+
+        RitualSummon const& ritual = *FindRitualSummon(me);
+        Creature* champion = me->SummonCreature(ritual.Champion, ritual.Location,
+            TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5 * MINUTE * IN_MILLISECONDS);
+        if (!champion)
         {
-            switch (me->GetEntry())
-            {
-            case stone_lighting:
-                if (me->GetPositionX() == 6851.24f && me->GetPositionY() == 5457.84f)
-                    me->SummonCreature(npc_mogu_guard, sumPos[3]);
-                if (me->GetPositionX() == 7431.16f && me->GetPositionY() == 5672.9f)
-                    me->SummonCreature(npc_qinor, sumPos[4]);
-                if (me->GetPositionX() == 6465.76f && me->GetPositionY() == 5815.12f)
-                    me->SummonCreature(npc_jule, sumPos[5]);
-                if (me->GetPositionX() == 6533.31f && me->GetPositionY() == 6384.15f)
-                    me->SummonCreature(npc_kordok, sumPos[6]);
-                if (me->GetPositionX() == 6377.94f && me->GetPositionY() == 6180.04f)
-                    me->SummonCreature(npc_wl_teng, sumPos[7]);
-                if (me->GetPositionX() == 5723.88f && me->GetPositionY() == 5383.63f)
-                    me->SummonCreature(npc_kros, sumPos[8]);
-                break;
-            case stone_primal:
-                if (me->GetPositionX() == 7577.93f && me->GetPositionY() == 5588.54f)
-                    me->SummonCreature(npc_collosus, sumPos[0]);
-                if (me->GetPositionX() == 7080.54f && me->GetPositionY() == 4795.18f)
-                    me->SummonCreature(npc_akilamon, sumPos[1]);
-                if (me->GetPositionX() == 5964.52f && (me->GetPositionY() <= 5262.f && me->GetPositionY() >= 5261.f))
-                    me->SummonCreature(npc_cera, sumPos[2]);
-                break;
-            }
+            TC_LOG_ERROR("scripts.ai", "Isle of Thunder ritual stone %u could not summon champion %u.",
+                uint32(me->GetDBTableGUIDLow()), ritual.Champion);
+            return false;
         }
+
+        _champion = champion->GetGUID();
+        if (ritual.Champion == EchoOfKros)
+            player->RewardPlayerAndGroupAtEvent(SummoningRitualCredit, player);
+        return true;
+    }
+
+private:
+    ObjectGuid _champion;
+};
+
+class spell_isle_thunder_perform_ritual : public SpellScript
+{
+    PrepareSpellScript(spell_isle_thunder_perform_ritual);
+
+    Creature* GetSelectedStone()
+    {
+        return ObjectAccessor::GetCreature(*GetCaster(), GetOriginalTargetGUID());
+    }
+
+    SpellCastResult CheckCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (GetSpell()->IsTriggered() || !CanPerformRitual(player, GetSelectedStone()))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        // The native spell skips the generic item check, but still takes its reagents.
+        if (!player->HasItemCount(ShanzeRitualStone, RitualStoneCost))
+            return SPELL_FAILED_REAGENTS;
+
+        return SPELL_CAST_OK;
+    }
+
+    void SelectStone(WorldObject*& target)
+    {
+        // The native nearby-entry search does not preserve the clicked actor.
+        Creature* stone = GetSelectedStone();
+        target = CanPerformRitual(GetCaster()->ToPlayer(), stone) ? stone : nullptr;
+    }
+
+    void PerformSummon(SpellEffIndex)
+    {
+        Creature* stone = GetHitCreature();
+        if (stone && stone == GetSelectedStone())
+            if (auto* ritual = dynamic_cast<npc_iot_ritual_stone*>(stone->AI()))
+                _summoned = ritual->SummonChampion(GetCaster()->ToPlayer());
+    }
+
+    void PreserveReagentsOnFailure()
+    {
+        // Perform Ritual has an immediate hit. Its ordinary reagent charge runs after this hook.
+        if (!_summoned)
+            GetSpell()->SetTriggeredCastFlags(GetSpell()->GetTriggeredCastFlags() | TRIGGERED_IGNORE_POWER_AND_REAGENT_COST);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_isle_thunder_perform_ritual::CheckCast);
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_isle_thunder_perform_ritual::SelectStone,
+            EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
+        OnEffectHitTarget += SpellEffectFn(spell_isle_thunder_perform_ritual::PerformSummon, EFFECT_0, SPELL_EFFECT_DUMMY);
+        AfterCast += SpellCastFn(spell_isle_thunder_perform_ritual::PreserveReagentsOnFailure);
+    }
+
+    bool _summoned = false;
+};
+
+class spell_isle_thunder_weekly_tracking : public SpellScript
+{
+    PrepareSpellScript(spell_isle_thunder_weekly_tracking);
+
+    void KeepChampionObjectives(SpellEffIndex index)
+    {
+        // This build points the tracking spell at the visible weekly quests.
+        PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_isle_thunder_weekly_tracking::KeepChampionObjectives,
+            EFFECT_0, SPELL_EFFECT_QUEST_COMPLETE);
+        OnEffectHitTarget += SpellEffectFn(spell_isle_thunder_weekly_tracking::KeepChampionObjectives,
+            EFFECT_1, SPELL_EFFECT_QUEST_COMPLETE);
     }
 };
 
@@ -7700,6 +7793,13 @@ private:
     uint32 _quest = 0;
 };
 
+void AddSC_isle_thunder_rituals()
+{
+    RegisterCreatureAI(npc_iot_ritual_stone);
+    RegisterSpellScript(spell_isle_thunder_perform_ritual);
+    RegisterSpellScript(spell_isle_thunder_weekly_tracking);
+}
+
 void AddSC_npcs_special()
 {
     new npc_hallows_end_hired_courier();
@@ -7783,7 +7883,7 @@ void AddSC_npcs_special()
     RegisterCreatureAI(npc_flamewaker_sentinel);
     RegisterCreatureAI(npc_flamewaker_shaman);
     RegisterCreatureAI(npc_psyfiend_pvp);
-    RegisterCreatureAI(npc_iot_ritual_stone);
+    AddSC_isle_thunder_rituals();
     RegisterCreatureAI(npc_iot_roach);
     RegisterCreatureAI(npc_iot_defence_crystal);
     RegisterCreatureAI(npc_acquire_achievement_nl);
