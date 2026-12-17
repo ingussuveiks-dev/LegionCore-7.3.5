@@ -6610,6 +6610,225 @@ class spell_iot_saurok_cloak : public AuraScript
     bool _hadDisguise = false;
 };
 
+namespace
+{
+constexpr uint32 ConstructInteraction = 104080;
+constexpr uint32 ConstructSummonProperties = 3348;
+
+struct ConstructRecovery
+{
+    uint32 Source;
+    uint32 Spell;
+    uint32 Recovered;
+    uint32 Quest;
+    uint32 BuriedVehicle;
+    uint32 FirstLine;
+    uint8 OpeningLines;
+    uint32 DepartureLine;
+    TeamId Team;
+};
+
+constexpr ConstructRecovery ConstructRecoveries[] =
+{
+    {69287, 136994, 69439, 32255,     0, 71580, 3, 71583, TEAM_HORDE},
+    {69288, 136996, 69440, 32255, 69291, 71571, 1, 71570, TEAM_HORDE},
+    {69290, 136998, 69442, 32255,     0, 71572, 5, 71577, TEAM_HORDE},
+    {69289, 136997, 69441, 32255,     0, 71566, 3, 71569, TEAM_HORDE},
+    {69693, 137688, 69692, 32537,     0, 71580, 3, 71583, TEAM_ALLIANCE},
+    {69688, 137672, 69691, 32537, 69690, 71571, 1, 71570, TEAM_ALLIANCE},
+    {69695, 137695, 69694, 32537,     0, 71572, 5, 71577, TEAM_ALLIANCE},
+    {69697, 137701, 69698, 32537,     0, 71566, 3, 71569, TEAM_ALLIANCE},
+};
+
+ConstructRecovery const* FindConstructRecovery(uint32 entry)
+{
+    for (auto const& recovery : ConstructRecoveries)
+        if (recovery.Source == entry || recovery.Recovered == entry)
+            return &recovery;
+    return nullptr;
+}
+
+bool NeedsConstruct(Player const& player, ConstructRecovery const& recovery)
+{
+    return player.GetTeamId() == recovery.Team && player.GetQuestStatus(recovery.Quest) == QUEST_STATUS_INCOMPLETE &&
+        !player.GetQuestObjectiveData(recovery.Quest, recovery.Source);
+}
+
+Unit const* ConstructSurface(Creature const& source, ConstructRecovery const& recovery)
+{
+    if (!recovery.BuriedVehicle)
+        return source.GetDBTableGUIDLow() ? &source : nullptr;
+
+    Creature const* vehicle = source.GetVehicleCreatureBase();
+    return vehicle && vehicle->GetEntry() == recovery.BuriedVehicle && vehicle->GetDBTableGUIDLow() &&
+        vehicle->GetVehicleKit() && vehicle->GetVehicleKit()->GetPassenger(0) == &source ? vehicle : nullptr;
+}
+
+Unit const* CanRecoverConstruct(Player* player, Creature const* source, ConstructRecovery const& recovery)
+{
+    if (!player || !source || source->GetEntry() != recovery.Source || source->GetMapId() != ThunderIsleMap ||
+        !source->IsAlive() || source->IsDespawn() || !player->IsAlive() || !player->CanContact() || player->IsSpectator() ||
+        !NeedsConstruct(*player, recovery) || !player->InSamePhase(source))
+        return nullptr;
+
+    Unit const* surface = ConstructSurface(*source, recovery);
+    return surface && player->IsWithinDistInMap(surface, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(surface) ? surface : nullptr;
+}
+}
+
+struct npc_iot_construct_site : ScriptedAI
+{
+    explicit npc_iot_construct_site(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override { me->SetReactState(REACT_PASSIVE); }
+
+    bool CanBeVisibleFor(WorldObject const* seer) const override
+    {
+        auto const* player = seer ? seer->ToPlayer() : nullptr;
+        auto const* recovery = FindConstructRecovery(me->GetEntry());
+        return !player || (recovery && NeedsConstruct(*player, *recovery));
+    }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        if (spell->Id != ConstructInteraction)
+            return;
+
+        auto const* recovery = FindConstructRecovery(me->GetEntry());
+        if (recovery && CanRecoverConstruct(caster->ToPlayer(), me, *recovery))
+            caster->CastSpell(me, recovery->Spell, true);
+    }
+};
+
+struct npc_iot_construct_return : ScriptedAI
+{
+    explicit npc_iot_construct_return(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override { me->SetReactState(REACT_PASSIVE); }
+
+    void StartRecovery(Player& owner, ConstructRecovery const& recovery)
+    {
+        ObjectGuid const ownerGuid = owner.GetGUID();
+        uint32 const lineDelay = recovery.BuriedVehicle ? 3500 : 1400;
+        Speak(recovery.FirstLine, ownerGuid);
+        for (uint8 index = 1; index < recovery.OpeningLines; ++index)
+            me->AddDelayedEvent(lineDelay * index, [this, ownerGuid, line = recovery.FirstLine + index]
+            {
+                if (!me->IsQuestObjectExpired())
+                    Speak(line, ownerGuid);
+            });
+
+        me->AddDelayedEvent(lineDelay * recovery.OpeningLines, [this, ownerGuid, recovery]
+        {
+            Player* player = ObjectAccessor::GetPlayer(*me, ownerGuid);
+            if (!player || !player->IsAlive() || !player->CanContact() || me->IsQuestObjectExpired())
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+
+            Speak(recovery.DepartureLine, ownerGuid);
+            Position const camp = recovery.Team == TEAM_ALLIANCE ? Position{6083.35f, 5902.18f} : Position{6304.87f, 5717.07f};
+            Position destination = me->GetPosition();
+            me->MovePositionToFirstCollision(destination, 18.0f, me->GetRelativeAngle(&camp));
+            me->GetMotionMaster()->MovePoint(1, destination);
+        });
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        if (type == POINT_MOTION_TYPE && point == 1)
+            me->DespawnOrUnsummon(2000);
+    }
+
+private:
+    void Speak(uint32 broadcast, ObjectGuid listener)
+    {
+        CreatureTextEntry line{};
+        line.BroadcastTextID = broadcast;
+        sCreatureTextMgr->SendText(me, &line, listener, CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
+    }
+};
+
+class spell_iot_recover_construct : public SpellScript
+{
+    PrepareSpellScript(spell_iot_recover_construct);
+
+    Creature* GetSource()
+    {
+        return ObjectAccessor::GetCreature(*GetCaster(), GetOriginalTargetGUID());
+    }
+
+    SpellCastResult CheckRecovery()
+    {
+        Creature const* source = GetSource();
+        auto const* recovery = source ? FindConstructRecovery(source->GetEntry()) : nullptr;
+        return recovery && recovery->Spell == GetSpellInfo()->Id && CanRecoverConstruct(GetCaster()->ToPlayer(), source, *recovery)
+            ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void SelectSource(WorldObject*& target)
+    {
+        target = CheckRecovery() == SPELL_CAST_OK ? GetSource() : nullptr;
+    }
+
+    void Recover(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        if (CheckRecovery() != SPELL_CAST_OK)
+            return;
+
+        Player& player = *GetCaster()->ToPlayer();
+        Creature& source = *GetSource();
+        auto const& recovery = *FindConstructRecovery(source.GetEntry());
+        Unit const& surface = *ConstructSurface(source, recovery);
+        auto const* effect = GetSpellInfo()->GetEffect(index, DIFFICULTY_NONE);
+        auto const* props = sSummonPropertiesStore.LookupEntry(effect->MiscValueB);
+        if (!props || props->ID != ConstructSummonProperties || effect->MiscValue != int32(recovery.Recovered))
+            return;
+
+        uint32 const duration = GetSpellInfo()->GetDuration(DIFFICULTY_NONE);
+        auto* recovered = player.GetMap()->SummonCreature(recovery.Recovered, surface.GetPosition(), props,
+            duration, &player, source.GetGUID(), recovery.Spell, 0, player.GetGUID());
+        if (!recovered)
+        {
+            TC_LOG_ERROR("scripts.ai", "Ihgaluk Crag construct %u failed to publish recovery %u", recovery.Source, recovery.Recovered);
+            return;
+        }
+
+        auto* controller = dynamic_cast<npc_iot_construct_return*>(recovered->AI());
+        if (!controller)
+        {
+            recovered->DespawnOrUnsummon();
+            TC_LOG_ERROR("scripts.ai", "Ihgaluk Crag recovery %u lacks its return script", recovery.Recovered);
+            return;
+        }
+
+        recovered->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+        player.BindQuestObject(recovery.Quest, recovered);
+        player.KilledMonsterCredit(recovery.Source, source.GetGUID());
+        player.UpdateVisibilityOf(&source);
+        controller->StartRecovery(player, recovery);
+        _recovered = true;
+    }
+
+    void ClearFailedRecovery()
+    {
+        if (!_recovered)
+            GetCaster()->RemoveAurasDueToSpell(GetSpellInfo()->Id);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_iot_recover_construct::CheckRecovery);
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_iot_recover_construct::SelectSource, EFFECT_0, TARGET_DEST_NEARBY_ENTRY);
+        OnEffectHit += SpellEffectFn(spell_iot_recover_construct::Recover, EFFECT_0, SPELL_EFFECT_SUMMON);
+        AfterCast += SpellCastFn(spell_iot_recover_construct::ClearFailedRecovery);
+    }
+
+    bool _recovered = false;
+};
+
 // 69234
 struct npc_iot_roach : public ScriptedAI
 {
@@ -7970,6 +8189,13 @@ void AddSC_isle_thunder_saurok()
     RegisterAuraScript(spell_iot_saurok_cloak);
 }
 
+void AddSC_isle_thunder_constructs()
+{
+    RegisterCreatureAI(npc_iot_construct_site);
+    RegisterCreatureAI(npc_iot_construct_return);
+    RegisterSpellScript(spell_iot_recover_construct);
+}
+
 void AddSC_npcs_special()
 {
     new npc_hallows_end_hired_courier();
@@ -8055,6 +8281,7 @@ void AddSC_npcs_special()
     RegisterCreatureAI(npc_psyfiend_pvp);
     AddSC_isle_thunder_rituals();
     AddSC_isle_thunder_saurok();
+    AddSC_isle_thunder_constructs();
     RegisterCreatureAI(npc_iot_roach);
     RegisterCreatureAI(npc_iot_defence_crystal);
     RegisterCreatureAI(npc_acquire_achievement_nl);
