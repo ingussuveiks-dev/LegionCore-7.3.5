@@ -6220,6 +6220,12 @@ void SpellMgr::LoadSpellCustomAttr()
         spellInfo->Effects[EFFECT_1]->Effect = 0;
     });
 
+    // Mother's Flame activates the egg traps around the player.
+    ApplySpellFix({89008}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_0]->TargetA = TARGET_GAMEOBJECT_SRC_AREA;
+    });
+
     // Ling-Ting's Herbal Journey
     ApplySpellFix({115037}, [](SpellInfo* spellInfo)
     {

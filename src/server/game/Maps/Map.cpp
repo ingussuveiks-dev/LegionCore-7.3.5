@@ -65,6 +65,7 @@
 #include "FelsoulHuntRide.h"
 #include "DenOfWolves.h"
 #include "SurrenderOrElse.h"
+#include "FollowingTheYoungHome.h"
 #include "SunsongRanchTutorial.h"
 #include "UmbralHallsYrel.h"
 #include "EmbaariYrel.h"
@@ -4760,6 +4761,26 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
                 return nullptr;
     }
 
+    Player* whelpOwner = nullptr;
+    if (spellId == FollowingTheYoungHome::SummonWhelp && entry == FollowingTheYoungHome::Whelp)
+    {
+        using namespace FollowingTheYoungHome;
+        whelpOwner = summoner ? summoner->ToPlayer() : nullptr;
+        auto* egg = GetGameObject(targetGuid);
+        if (!properties || properties->ID != WhelpProperties || !CanOpen(whelpOwner, egg) || egg->GetExactDist(pos) > 3.0f)
+            return nullptr;
+
+        uint32 count = 0;
+        for (auto const& guid : *whelpOwner->GetSummonList(Whelp))
+            if (auto* hatchling = GetCreature(guid); hatchling && hatchling->IsAlive() &&
+                hatchling->HasQuestObjectScope() && !hatchling->IsQuestObjectExpired() && !hatchling->IsDespawn() &&
+                hatchling->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SummonWhelp)
+                ++count;
+        if (count >= WhelpsPerAttempt)
+            return nullptr;
+        viewerGuid = whelpOwner->GetGUID();
+    }
+
     Player* surrenderOwner = nullptr;
     if (spellId == SurrenderOrElse::SummonAce || spellId == SurrenderOrElse::SummonHatchlings)
     {
@@ -5635,6 +5656,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (surrenderOwner)
         surrenderOwner->BindQuestObject(SurrenderOrElse::Quest, summon);
+
+    if (whelpOwner)
+        whelpOwner->BindQuestObject(FollowingTheYoungHome::QuestId, summon);
 
     if (yrelOwner)
         yrelOwner->BindQuestObject(UmbralHallsYrel::QuestFor(*yrelOwner), summon, false);

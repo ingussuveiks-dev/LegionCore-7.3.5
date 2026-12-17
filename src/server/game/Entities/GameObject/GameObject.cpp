@@ -31,6 +31,7 @@
 #include "DreadscarRitualLoot.h"
 #include "DreadmaulPots.h"
 #include "DustwallowEggs.h"
+#include "FollowingTheYoungHome.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
 #include <typeinfo>
@@ -2489,6 +2490,10 @@ void GameObject::Use(Unit* user)
 
 void GameObject::Use(Unit* user, uint32 activationSpell)
 {
+    if (FollowingTheYoungHome::IsEgg(this) &&
+        (activationSpell != FollowingTheYoungHome::Flame || !FollowingTheYoungHome::CanOpen(user->ToPlayer(), this)))
+        return;
+
     if (GetMapId() == 1064 && GetEntry() >= 218731 && GetEntry() <= 218736)
     {
         Player* player = user->ToPlayer();
@@ -3738,6 +3743,8 @@ SpellCastResult GameObject::CastSpell(Unit* target, uint32 spellId)
     if (!trigger)
         return SPELL_FAILED_ERROR;
     if (illusionCharm)
+        trigger->SetGuidValue(UNIT_FIELD_CREATED_BY, GetGUID());
+    if (spellId == FollowingTheYoungHome::SummonWhelp && FollowingTheYoungHome::IsEgg(this))
         trigger->SetGuidValue(UNIT_FIELD_CREATED_BY, GetGUID());
     if (sabermawOpener)
     {

@@ -55,6 +55,7 @@
 #include "NetherwingFeeding.h"
 #include "Language.h"
 #include "DustwallowEggs.h"
+#include "FollowingTheYoungHome.h"
 #include "Log.h"
 #include "MapManager.h"
 #include "MarleyFlight.h"
@@ -4488,6 +4489,9 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
     // determine how many units should be summoned
     uint32 numSummons = 1;
     ObjectGuid targetGUID = m_targets.GetUnitTargetGUID();
+    bool const obsidianWhelp = m_spellInfo->Id == FollowingTheYoungHome::SummonWhelp && entry == FollowingTheYoungHome::Whelp;
+    if (obsidianWhelp)
+        targetGUID = m_caster->GetGuidValue(UNIT_FIELD_CREATED_BY);
 
     // some spells need to summon many units, for those spells number of summons is stored in effect value
     // however so far noone found a generic check to find all of those (there's no related data in summonproperties.dbc
@@ -4679,7 +4683,8 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
                         //    // randomize position for multiple summons
                         //    m_caster->GetRandomPoint(*destTarget, radius, pos);
 
-                        summon = m_originalCaster->SummonCreature(entry, *destTarget, m_originalTargetGUID ? m_originalTargetGUID : targetGUID, summonType, duration, m_spellInfo->Id, properties);
+                        ObjectGuid const source = m_originalTargetGUID && !obsidianWhelp ? m_originalTargetGUID : targetGUID;
+                        summon = m_originalCaster->SummonCreature(entry, *destTarget, source, summonType, duration, m_spellInfo->Id, properties);
                         if (!summon)
                             continue;
 
@@ -7165,7 +7170,10 @@ void Spell::EffectActivateObject(SpellEffIndex effIndex)
         //gameObjTarget->SendCustomAnim();
         break;
     case GameObjectActions::Disturb: // Disturb // Triggers trap
-        gameObjTarget->Use(m_caster);
+        if (m_spellInfo->Id == FollowingTheYoungHome::Flame)
+            gameObjTarget->Use(m_caster, m_spellInfo->Id);
+        else
+            gameObjTarget->Use(m_caster);
         break;
     case GameObjectActions::Unlock: // Unlock // Resets GO_FLAG_LOCKED
         gameObjTarget->RemoveFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_LOCKED);
