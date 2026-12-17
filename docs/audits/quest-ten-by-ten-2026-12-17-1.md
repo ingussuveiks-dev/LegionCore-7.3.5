@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **19** — atvērts.
-- **53** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **18** — atvērts.
+- **54** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -77,7 +77,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 27778 | Hacking the Wibson | obj. 206293 (vietas 1) → NPC 46750 (vietas 1) | NPC/ieskaite 47028 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstā konsoles mijiedarbība dod 47028 ieskaiti. [Regresija](hacking-the-wibson-2026-12-04.md) |
 | 27779 | Gnomebliteration | NPC 46750 (vietas 1) → NPC 46750 (vietas 1) | NPC/ieskaite 46394 × 1000 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Ugunslodes brauciens ieskaita sakautos rūķus un atļauj atlīdzību. [Regresija](uldum-gnomebliteration-2026-12-04.md) |
 | 30929 | Bad Yak | Bluesaddle Niuzao templī → Bluesaddle Niuzao templī | Ruthers 61606–61609 × 1 katrai darbībai | 2 sakrīt | **Pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas pabeidza visas četras darbības un varēja saņemt atlīdzību. Pārbaudīta arī atkārtota pieņemšana un Pick a Yak pieejamība. [Audits](bad-yak-2026-12-18.md) |
-| 30978 | Hostile Skies | NPC 61020 (vietas 1) → NPC 61020 (vietas 1) | NPC/ieskaite 62300 × 50 (bez tieša darba avota); NPC/ieskaite 62269 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Kor'thik Swarmers shot down (62300), Voress'thalik shot down (62269). |
+| 30978 | Hostile Skies | NPC 61020 (vietas 1) → NPC 61020 (vietas 1) | NPC/ieskaite 62300 × 50 (bez tieša darba avota); NPC/ieskaite 62269 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abu frakciju spēlētāji ar lielgabalu notrieca 50 mērķus un Voress’thalik, izkāpa un saņēma atlīdzību pie Nurong. [Regresija](hostile-skies-2026-12-18.md) |
 | 30612 | The Leader Hozen | NPC 59452 (vietas 4) → NPC 59452 (vietas 4) | NPC/ieskaite 59419 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 60188 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Enrage Chomp Chomp (59419), 60188. |
 | 30650 | Pandaren Prisoners | NPC 63542 (vietas 3) → NPC 59441 (vietas 2) | NPC/ieskaite 60038 × 8 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ordo-pandaren-prisoners-2026-12-17.md) |
 | 30655 | Pandaren Prisoners | NPC 63535 (vietas 3) → NPC 59442 (vietas 2) | NPC/ieskaite 60038 × 8 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ordo-pandaren-prisoners-2026-12-17.md) |
@@ -166,7 +166,6 @@ Darba servera būves SHA-256 ir `C51EEBF9C9D7013F9DD5C2DD453CEB893DD03E0ABBDA0C3
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
 - **29299 Some Like It Hot**. Jāizseko īstajai ieskaitei. Mērķi Help the Crimson Lasher Drink from Ember Pools (53263).
 - **29326 The Nordrassil Summit**. Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306).
-- **30978 Hostile Skies**. Jāizseko īstajai ieskaitei. Mērķi Kor'thik Swarmers shot down (62300), Voress'thalik shot down (62269).
 - **30612 The Leader Hozen**. Jāizseko īstajai ieskaitei. Mērķi Enrage Chomp Chomp (59419), 60188.
 - **30747 The Burlap Grind**. Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737).
 - **30821 The Burlap Grind**. Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737).

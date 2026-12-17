@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **31** — atvērts.
-- **10** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **30** — atvērts.
+- **11** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
 - **7** — salabots un pārbaudīts.
@@ -136,7 +136,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | --- | --- | --- | --- | --- | --- |
 | 28613 | See You on the Other Side! | NPC 48698 (vietas 1) → NPC 47158 (vietas 0) | — | 2 sakrīt | **atvērts.** Sākums Harrison Jones 48698 zonā 5034. Nodošana vēl jāizseko. |
 | 30968 | The Sha of Hatred | NPC 62275 (vietas 1) → NPC 62796 (vietas 0), NPC 62802 (vietas 0, izsaukšanas saites 1) | NPC/ieskaite 62541 × 1 | 3 sakrīt | **atvērts.** Sākums Taran Zhu 62275 zonā 5842. Nodošana vēl jāizseko. |
-| 30979 | Devastation Below | NPC 61020 (vietas 1) → NPC 62786 (vietas 0) | NPC/ieskaite 62270 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Sākums Hawkmaster Nurong 61020 zonā 5842. Nodošana vēl jāizseko. |
+| 30979 | Devastation Below | NPC 61020 (vietas 1) → NPC 62786 (vietas 0) | NPC/ieskaite 62270 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Pēc ierašanās kanjonā Nurong iesaista Voress’thalik. Ieskaitās spēlētāja un pavadoņa pēdējais sitiens. Abas frakcijas saņēma atlīdzību kanjonā. [Regresija](hostile-skies-2026-12-18.md) |
 | 30487 | Comin' Round the Mountain | NPC 59696 (vietas 1) → NPC 60175 (vietas 0) | saruna 60094 × 1 (bez tieša darba avota); NPC/ieskaite 60022 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** Sākums Uncle Cloverleaf 59696 zonā 5841. Nodošana vēl jāizseko. |
 | 30592 | The Burlap Trail: To Burlap Waystation | NPC 59701 (vietas 1) → NPC 59703 (vietas 0) | NPC/ieskaite 59527 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** SkyFire 5.4.8 saglabājis Brother Trailscenter 59703 vietu kartē 870. Ar saņēmēja atjaunošanu vien nepietiek, jo jāizseko pašam Trail Packer pavadīšanas 59527 kredītam. |
 | 30794 | Emergency Care | NPC 60694 (vietas 1) → NPC 60785 (vietas 0) | NPC/ieskaite 60720 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](emergency-care-2026-12-17.md) |
@@ -182,7 +182,6 @@ Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f91
 - **28403 Bad Datas**. Sākums Harrison Jones 48528 zonā 5034. Nodošana vēl jāizseko.
 - **28613 See You on the Other Side!**. Sākums Harrison Jones 48698 zonā 5034. Nodošana vēl jāizseko.
 - **30968 The Sha of Hatred**. Sākums Taran Zhu 62275 zonā 5842. Nodošana vēl jāizseko.
-- **30979 Devastation Below**. Sākums Hawkmaster Nurong 61020 zonā 5842. Nodošana vēl jāizseko.
 - **30487 Comin' Round the Mountain**. Sākums Uncle Cloverleaf 59696 zonā 5841. Nodošana vēl jāizseko.
 - **30592 The Burlap Trail: To Burlap Waystation**. SkyFire 5.4.8 saglabājis Brother Trailscenter 59703 vietu kartē 870. Ar saņēmēja atjaunošanu vien nepietiek, jo jāizseko pašam Trail Packer pavadīšanas 59527 kredītam.
 - **32118 Taking Advantage**. Sākums Belloc Brightblade 67847 zonā 6134. Nodošana vēl jāizseko.

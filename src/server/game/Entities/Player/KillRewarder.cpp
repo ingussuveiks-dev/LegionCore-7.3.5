@@ -44,6 +44,7 @@
 #include "TanaanEyeOfKilrogg.h"
 #include "XarilBombingRun.h"
 #include "KovokRampage.h"
+#include "HostileSkies.h"
 
 namespace
 {
@@ -144,9 +145,10 @@ KillRewarder::KillRewarder(Player* killer, Unit* victim, bool isBattleGround, Gu
 {
     _killer = killer;
     _victim = victim;
-    // The Klaxxi vehicle targets belong to a single rider, who can be outside normal group reward range.
+    // Targets in the personal Klaxxi and Nurong encounters belong to the participant.
     Creature const* creature = victim->ToCreature();
-    _group = creature && IsPrivateKlaxxiTarget(*creature) ? nullptr : killer->GetGroup();
+    bool const nurongTarget = creature && HostileSkies::IsPrivateKill(*creature);
+    _group = (creature && IsPrivateKlaxxiTarget(*creature)) || nurongTarget ? nullptr : killer->GetGroup();
     _darkmoonRecipients = darkmoonRecipients;
     _killingSpellId = killingSpellId;
     _groupRate = 1.0f;
@@ -344,6 +346,12 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 return;
             auto klaxxiReceipt = klaxxiQuest ? player->GetQuestCancellationReceipt(klaxxiQuest) : nullptr;
             ObjectGuid const klaxxiVehicle = klaxxiRide ? klaxxiRide->GetGUID() : ObjectGuid::Empty;
+            uint32 const nurongQuest = !HostileSkies::IsPrivateKill(*creature) ? 0 :
+                victimEntry == HostileSkies::Swarmer ? HostileSkies::Gallery : HostileSkies::Canyon;
+            if (nurongQuest && (player != _killer || !creature->CanTargetQuestObject(player) ||
+                player->GetQuestStatus(nurongQuest) != QUEST_STATUS_INCOMPLETE))
+                return;
+            auto nurongReceipt = nurongQuest ? player->GetQuestCancellationReceipt(nurongQuest) : nullptr;
             uint32 const visionQuest = VashjirBattlemaiden::VisionKillQuest(*creature);
             if (visionQuest && (!VashjirBattlemaiden::GetBattlemaidenForKill(*_killer, visionQuest) ||
                 !VashjirBattlemaiden::GetBattlemaidenForKill(*player, visionQuest) || !player->InSamePhase(creature) ||
@@ -417,6 +425,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 if (klaxxiTarget && (!klaxxiReceipt || klaxxiReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(klaxxiQuest) != klaxxiReceipt || !player->GetVehicleBase() ||
                     player->GetVehicleBase()->GetGUID() != klaxxiVehicle))
+                    return;
+                if (nurongQuest && (!nurongReceipt || nurongReceipt->load(std::memory_order_acquire) ||
+                    player->GetQuestCancellationReceipt(nurongQuest) != nurongReceipt))
                     return;
                 if (visionQuest && (!visionReceipt || visionReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(visionQuest) != visionReceipt))

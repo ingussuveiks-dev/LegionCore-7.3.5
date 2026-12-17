@@ -100,6 +100,7 @@ void AddSC_the_mariners_revenge();
 void AddSC_xaril_bombing_run();
 void AddSC_kovok_rampage();
 void AddSC_bad_yak();
+void AddSC_hostile_skies();
 void AddSC_kun_lai_summit();
 void AddSC_the_jade_forest();
 
@@ -211,6 +212,7 @@ void AddPandariaScripts()
     AddSC_xaril_bombing_run();
     AddSC_kovok_rampage();
     AddSC_bad_yak();
+    AddSC_hostile_skies();
     AddSC_kun_lai_summit();
 
     AddSC_WanderingIsland();
