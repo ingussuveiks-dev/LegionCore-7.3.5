@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **20** — atvērts.
-- **52** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **19** — atvērts.
+- **53** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -64,7 +64,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 28885 | Mr. Goldmine's Wild Ride | NPC 46243 (vietas 1) → NPC 46513 (vietas 1, izsaukšanas saites 2) | NPC/ieskaite 46472 × 1; NPC/ieskaite 46459 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstais ratiņu brauciens piešķir 46459 ieskaiti. [Regresija](elementium-depths-goldmine-2026-12-04.md) |
 | 31067 | The Heavens Hum With War | NPC 62666 (vietas 1) → NPC 62666 (vietas 1) | NPC/ieskaite 62843 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](pandaria-quest-targets-2026-12-17.md) |
 | 31084 | Bind the Glamour | NPC 62771 (vietas 1) → NPC 62771 (vietas 1) | Personīgais Chief Rikkitun 63118 un ieskaite 63119 pēc rituāla | 2 sakrīt | **Pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas izsauca rituālu sarunā, sekoja Chief Rikkitun un nodeva kvestu pēc viņa atgriešanās. [Audits](bind-the-glamour-2026-12-17.md) |
-| 31085 | Fires and Fears of Old | NPC 62667 (vietas 1) → NPC 62667 (vietas 1) | NPC/ieskaite 63107 × 1 (bez tieša darba avota); NPC/ieskaite 63108 × 1 (0 burv., 1 SmartAI) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Use Ruining Fork on Iyyokuk the Lucid (63107), Protect Iyyokuk the Lucid until he escapes (63108). |
+| 31085 | Fires and Fears of Old | NPC 62667 (vietas 1) → NPC 62667 (vietas 1) | NPC/ieskaite 63107 × 1 (bez tieša darba avota); NPC/ieskaite 63108 × 1 (0 burv., 1 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abās frakcijās pārbaudīts Ruining Fork, personīgā cīņa, Iyyokuk nokļūšana līdz izejai un atlīdzība pie Lya. [Audits](fires-and-fears-of-old-2026-12-17.md) |
 | 31190 | The Mariner's Revenge | NPC 63317 (vietas 1) → NPC 63317 (vietas 1) | NPC/ieskaite 64222 × 20 (bez tieša darba avota); NPC/ieskaite 64228 × 20 (bez tieša darba avota); NPC/ieskaite 64229 × 20 (bez tieša darba avota); NPC/ieskaite 64230 × 20 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Bow Hits (64222), Port Side Hits (64228), Starboard Side Hits (64229), Stern Hits (64230). |
 | 31211 | The Poisoned Mind | NPC 62151 (vietas 1) → NPC 62151 (vietas 1) | saruna 62151 × 1; NPC/ieskaite 63613 × 200 (ir aizstājēji); NPC/ieskaite 63625 × 3 (ir aizstājēji) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Speak to Xaril the Poisoned Mind (62151), Mantid slain (63613), Kunchong slain (63625). |
 
@@ -158,15 +158,14 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 10866 | Zuluhed the Whacked | NPC 22112 (vietas 1) → NPC 22112 (vietas 1) | NPC/ieskaite 22112 × 1 (0 burv., 1 SmartAI); NPC/ieskaite 11980 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īsta Zuluhed nāve, atslēgas laupījums, 38790 uz ķēdēm un Karynaku ieskaite/nodošana. [Regresija](level-60-70-quests-2026-12-01.md#zuluhed-the-whacked-10866) |
 | 11020 | A Slow Death | NPC 23141 (vietas 1) → NPC 23141 (vietas 1) | NPC/ieskaite 23209 × 12 (bez tieša darba avota); priekšmets 32503 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** 12 burvestības 40468 izmantošanas ar īstu mutton 185893, 23209 kredīts un Yarzill nodošana. [Regresija](level-60-70-quests-2026-12-01.md#a-slow-death-11020) |
 
-Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f9102108dc77a8ad9f53`.
+Darba servera būves SHA-256 ir `C9875E1B447275A4FC56ED6E87C4FCE15CDC262867871AC4057956F1E2474E3E`.
 
-## Vēl atvērti (20)
+## Vēl atvērti (19)
 
 - **38351 Portable Portals**. Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals)
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
 - **29299 Some Like It Hot**. Jāizseko īstajai ieskaitei. Mērķi Help the Crimson Lasher Drink from Ember Pools (53263).
 - **29326 The Nordrassil Summit**. Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306).
-- **31085 Fires and Fears of Old**. Jāizseko īstajai ieskaitei. Mērķi Use Ruining Fork on Iyyokuk the Lucid (63107), Protect Iyyokuk the Lucid until he escapes (63108).
 - **31190 The Mariner's Revenge**. Jāizseko īstajai ieskaitei. Mērķi Bow Hits (64222), Port Side Hits (64228), Starboard Side Hits (64229), Stern Hits (64230).
 - **31211 The Poisoned Mind**. Jāizseko īstajai ieskaitei. Mērķi Speak to Xaril the Poisoned Mind (62151), Mantid slain (63613), Kunchong slain (63625).
 - **31216 Dark Skies**. Jāizseko īstajai ieskaitei. Mērķi Speak to Xaril the Poisoned Mind (62151), Mantid slain (63613), Kunchong or Dread Behemoths slain (63625).
