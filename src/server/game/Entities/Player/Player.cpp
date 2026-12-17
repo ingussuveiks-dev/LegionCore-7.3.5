@@ -23818,6 +23818,15 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
 
         if (GetQuestStatus(questId) == QUEST_STATUS_NONE)
         {
+            // These objective-free recruitment quests open the reward dialog
+            // from the same NPC that advertises them, without a quest log entry.
+            if ((questId == 42197 || questId == 42198) && quest->IsAutoComplete() &&
+                questgiver->hasInvolvedQuest(questId) && CanTakeQuest(quest, false) && CanRewardQuest(quest, false))
+            {
+                result |= quest->HasFlag(QUEST_FLAGS_HIDE_REWARD_POI) ? QuestGiverStatus::RewardCompleteNoPOI : QuestGiverStatus::RewardCompletePOI;
+                continue;
+            }
+
             if (CanSeeStartQuest(quest))
             {
                 if (SatisfyQuestLevel(quest, false))
