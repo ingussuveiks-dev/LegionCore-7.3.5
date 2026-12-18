@@ -126,6 +126,7 @@
 #include "WaypointMovementGenerator.h"
 #include "WestfallVision.h"
 #include "RavenskarArrival.h"
+#include "ToTheDeeps.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include <G3D/Quat.h>
@@ -2517,6 +2518,9 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
             player->CancelQuestObjects(40729);
 
         uint32 options = unitTarget == m_caster ? TELE_TO_SPELL | TELE_TO_NOT_LEAVE_COMBAT : 0;
+        if (m_spellInfo->Id == ToTheDeeps::Travel && unitTarget == m_caster && mapid == ToTheDeeps::Vashjir &&
+            ToTheDeeps::CanUseBubble(*player, player->GetMap()->GetCreature(m_originalCasterGUID)))
+            options |= ToTheDeeps::FarTeleport;
         if (m_spellInfo->Id == 211454 && player == m_caster && player->IsAlive() &&
             player->getClass() == CLASS_WARLOCK && player->GetMapId() == 1107 && mapid == 1107 &&
             player->FindNearestCreature(106619, INTERACTION_DISTANCE, true))
@@ -6133,6 +6137,17 @@ void Spell::EffectScriptEffect(SpellEffIndex effIndex)
 
     if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET)
         return;
+
+    if (m_spellInfo->Id == ToTheDeeps::BubbleClick)
+    {
+        Player* player = m_caster->ToPlayer();
+        if (!player || unitTarget != player)
+            return;
+        Creature const* bubble = player->GetMap()->GetCreature(m_originalTargetGUID);
+        if (ToTheDeeps::CanUseBubble(*player, bubble))
+            player->CastSpell(player, ToTheDeeps::Travel, true, nullptr, nullptr, bubble->GetGUID());
+        return;
+    }
 
     if (m_spellInfo->Id == PerfumedGuardAnalysis::Analysis)
     {

@@ -33,6 +33,7 @@
 #include "TimeSync.h"
 #include "SpellMgr.h"
 #include "Timer.h"
+#include "ToTheDeeps.h"
 
 void WorldSession::HandleWorldPortResponse(WorldPackets::Movement::WorldPortResponse& /*packet*/)
 {
@@ -61,6 +62,8 @@ void WorldSession::HandleWorldPortAck()
 
     Map* oldMap = player->GetMap();
     WorldLocation const loc = player->GetTeleportDest();
+    bool const toTheDeepsArrival = (player->GetTeleportOptions() & ToTheDeeps::FarTeleport) &&
+        oldMap->GetId() == ToTheDeeps::Maelstrom && loc.GetMapId() == ToTheDeeps::Vashjir;
     if (!MapManager::IsValidMapCoord(loc))
     {
         player->SetChangeMap(false);
@@ -199,6 +202,23 @@ void WorldSession::HandleWorldPortAck()
     player->SetLastWorldStateUpdateTime(time_t(0));
     player->SetChangeMap(false);
     SendInitialPacketsAfterMapLoading();
+
+    // Both Shaman quests use creature credit 105805. This arrival is only for 43644.
+    if (toTheDeepsArrival && ToTheDeeps::NeedsArrival(*player))
+        if (SpellTargetPosition const* landing = sSpellMgr->GetSpellTargetPosition(ToTheDeeps::Travel);
+            landing && player->GetMapId() == landing->target_mapId &&
+            player->GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 1.0f)
+            if (Quest const* quest = sQuestDataStore->GetQuestTemplate(ToTheDeeps::Quest))
+                for (QuestObjective const& objective : quest->GetObjectives())
+                    if (objective.ID == ToTheDeeps::ArrivalObjective && objective.ObjectID == ToTheDeeps::ArrivalCredit &&
+                        objective.Type == QUEST_OBJECTIVE_MONSTER && objective.Amount == 1)
+                    {
+                        player->SetQuestObjectiveData(quest, &objective, 1);
+                        player->SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, objective, 1);
+                        if (player->CanCompleteQuest(ToTheDeeps::Quest))
+                            player->CompleteQuest(ToTheDeeps::Quest);
+                        break;
+                    }
 }
 
 void WorldSession::HandleMoveTeleportAck(WorldPackets::Movement::MoveTeleportAck& packet)
