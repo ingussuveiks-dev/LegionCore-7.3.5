@@ -47,6 +47,7 @@
 #include "TanithriaTailoring.h"
 #include "HonoringSuccess.h"
 #include "DominationPointSiege.h"
+#include "WarlordCouncil.h"
 #include "DreadmaulPots.h"
 #include "DreadscarRitualLoot.h"
 #include "BronzebeardFlight.h"
@@ -39602,7 +39603,7 @@ void Player::SceneCanceled(uint32 instance)
     if (active == m_sceneInstanceID.end())
         return;
 
-    if (!DominationPointSiege::ForScene(active->second))
+    if (!DominationPointSiege::ForScene(active->second) && active->second != WarlordCouncil::Scene)
     {
         SceneCompleted(instance);
         return;

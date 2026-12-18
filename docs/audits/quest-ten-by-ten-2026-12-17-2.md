@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **27** — atvērts.
-- **14** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **26** — atvērts.
+- **15** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
 - **7** — salabots un pārbaudīts.
@@ -92,7 +92,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 34450 | Rylak Rescue | NPC 78258 (vietas 1) → NPC 78937 (vietas 0) | NPC/ieskaite 78973 × 1; saruna 78678 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Nisha, Ricketroz, matriarhes atbrīvošana, nodošana salā un Rexxar pasta atlīdzība pārbaudīta serverī. [Regresija](rylak-rescue-2026-12-18.md) |
 | 35194 | Facing Demons | NPC 81530 (vietas 2) → obj. 231918 (vietas 0) | NPC/ieskaite 81697 × 1; NPC/ieskaite 88396 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Pārbaudīta Invokaz nogalināšana, īstais lādiņš, nodošana ritulim un nākamā kvesta pieņemšana. [Regresija](facing-demons-2026-12-18.md) |
 | 35837 | Garrison Campaign: Deep Recon | NPC 81492 (vietas 3) → NPC 83051 (vietas 0) | — | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](uldum-draenor-delivery-receivers-2026-12-17.md) |
-| 35844 | The Warlord's Council | NPC 83052 (vietas 1) → NPC 83054 (vietas 0) | NPC/ieskaite 83395 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** Sākums Shadow Hunter Zasta 83052 zonā 6755. Nodošana vēl jāizseko. |
+| 35844 | The Warlord's Council | NPC 83052 (vietas 1) → NPC 83054 (vietas 0) | NPC/ieskaite 83395 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **vēlāk pārbaudīts līdz atlīdzībai un uzlikts.** Pārbaudīta sagūstīšana, oriģinālā apspriede, atbrīvošana un nodošana Kajassa. Kopīgais labojums pārbaudīts arī Alianses kvestam 35838. [Pārbaude](warlord-council-2026-12-18.md) |
 | 35861 | Garrison Campaign: Darktide Roost | NPC 81492 (vietas 3) → NPC 77982 (vietas 0) | — | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](uldum-draenor-delivery-receivers-2026-12-17.md) |
 | 35876 | Garrison Campaign: Darktide Roost | NPC 78487 (vietas 4) → NPC 77982 (vietas 0) | — | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](uldum-draenor-delivery-receivers-2026-12-17.md) |
 | 36219 | Garrison Campaign: The Ring of Blood | obj. 234243 (vietas 1) → NPC 84637 (vietas 0) | — | 2 sakrīt | **atvērts.** Sākums Overly Gaudy Note 234243 zonā 7078. Nodošana vēl jāizseko. |
@@ -164,7 +164,6 @@ Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE431
 
 ## Vēl atvērti (27)
 
-- **35844 The Warlord's Council**. Sākums Shadow Hunter Zasta 83052 zonā 6755. Nodošana vēl jāizseko.
 - **36219 Garrison Campaign: The Ring of Blood**. Sākums Overly Gaudy Note 234243 zonā 7078. Nodošana vēl jāizseko.
 - **36280 Garrison Campaign: The Ring of Blood**. Sākums Overly Gaudy Note 234243 zonā 7078. Nodošana vēl jāizseko.
 - **36281 Garrison Campaign: The Ring of Blood**. Sākums Overly Gaudy Note 234243 zonā 7078. Nodošana vēl jāizseko.
