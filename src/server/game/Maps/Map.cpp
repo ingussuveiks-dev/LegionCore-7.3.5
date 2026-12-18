@@ -78,6 +78,7 @@
 #include "TanaanEyeOfKilrogg.h"
 #include "DreamgroveJourney.h"
 #include "WolfKodoFable.h"
+#include "WardensWatching.h"
 #include "BadlandsCompanions.h"
 #include "GameObjectModel.h"
 #include "MapDefines.h"
@@ -4741,6 +4742,20 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             return nullptr;
     }
 
+    Player* wardenOwner = nullptr;
+    if (spellId == WardensWatching::SummonWarden)
+    {
+        using namespace WardensWatching;
+        wardenOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (GetId() != MapId || entry != WardenEntry || !properties || properties->ID != WardenProperties ||
+            !wardenOwner || !wardenOwner->IsAlive() || wardenOwner->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE)
+            return nullptr;
+        for (auto const& guid : *wardenOwner->GetSummonList(WardenEntry))
+            if (auto* existing = GetCreature(guid); existing && existing->IsAlive() && !existing->IsDespawn() &&
+                existing->HasQuestObjectScope() && !existing->IsQuestObjectExpired())
+                return nullptr;
+    }
+
     Player* fableRider = nullptr;
     if (spellId == WolfKodoFable::SummonWolf)
     {
@@ -5697,6 +5712,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (fableRider)
         fableRider->BindQuestObject(WolfKodoFable::Quest, summon);
+
+    if (wardenOwner)
+        wardenOwner->BindQuestObject(WardensWatching::QuestId, summon, false);
 
     if (wildlifeRider)
         wildlifeRider->BindQuestObject(DarkshoreWildlifeFlight::QuestId, summon, false);

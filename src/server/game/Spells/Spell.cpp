@@ -63,6 +63,7 @@
 #include "OutOfDarkness.h"
 #include "ArboretumSerpent.h"
 #include "BarrierToEntry.h"
+#include "WardensWatching.h"
 #include "BlackrockWeaponBreak.h"
 #include "Overpowered.h"
 #include "GilneasBatFlight.h"
@@ -1080,6 +1081,17 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
             player->IsAlive() && player->CanContact() && player->GetTeam() == ALLIANCE && player->GetQuestRewardStatus(QuestId) &&
             player->InSamePhase(ride) && player->IsWithinDistInMap(ride, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(ride))
             AddUnitTarget(ride, effMask, false, false);
+        return;
+    }
+
+    if (m_spellInfo->Id == WardensWatching::TrapRoot && m_caster->GetMapId() == WardensWatching::MapId &&
+        effIndex == EFFECT_0 && targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY)
+    {
+        Unit* warden = m_originalCaster;
+        auto* trap = warden ? warden->GetGameObject(WardensWatching::SetTrap) : nullptr;
+        if (trap)
+            if (auto* captive = WardensWatching::GetTrapVictim(*trap); captive && captive->GetGUID() == m_originalTargetGUID)
+                AddUnitTarget(captive, effMask, false, false);
         return;
     }
 

@@ -19,6 +19,7 @@
 #include "AnowynCrystal.h"
 #include "ArtifactPackets.h"
 #include "BaeldunRescue.h"
+#include "WardensWatching.h"
 #include "BattlegroundAlteracValley.h"
 #include "BarrierToEntry.h"
 #include "CellImpl.h"
@@ -652,6 +653,40 @@ GameObject* GameObject::CreateGameObject(uint32 entry, Map* map, Position const&
     return go;
 }
 
+Player* WardensWatching::GetOwner(Unit const* warden)
+{
+    auto const* summon = warden ? warden->ToTempSummon() : nullptr;
+    if (!summon || summon->GetEntry() != WardenEntry || summon->GetMapId() != MapId ||
+        summon->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonWarden || !summon->IsAlive() ||
+        !summon->HasQuestObjectScope() || summon->IsQuestObjectExpired() || summon->IsDespawn())
+        return nullptr;
+
+    Unit* summoner = summon->GetSummoner();
+    Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+    return owner && owner->IsAlive() && owner->IsInMap(summon) && owner->InSamePhase(summon) &&
+        owner->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE ? owner : nullptr;
+}
+
+Creature* WardensWatching::GetTrapVictim(GameObject const& trap)
+{
+    Unit* warden = trap.GetOwner();
+    Player* owner = GetOwner(warden);
+    if (!owner || trap.GetEntry() != Trap || trap.GetSpellId() != SetTrap || trap.IsQuestObjectExpired() ||
+        trap.GetQuestObjectScope().lock() != warden->GetQuestObjectScope().lock())
+        return nullptr;
+
+    auto* victim = trap.GetMap()->GetCreature(trap.AI()->GetGUID(0));
+    if (!victim || !IsDruid(victim->GetEntry()) || !victim->IsAlive() || !victim->isInCombat() ||
+        victim->HealthAbovePct(CaptureHealth) || victim->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE) ||
+        !trap.InSamePhase(victim) || trap.GetExactDist(victim) > TrapRadius || !trap.IsWithinLOSInMap(victim))
+        return nullptr;
+
+    if (victim->hasLootRecipient() ? !victim->isTappedBy(owner) :
+        (victim->getVictim() != owner && victim->getVictim() != warden))
+        return nullptr;
+    return victim;
+}
+
 void GameObject::Update(uint32 diff)
 {
     if (IsQuestObjectExpired())
@@ -836,6 +871,14 @@ void GameObject::Update(uint32 diff)
                     {
                         m_isUpdate = false;
                         return;
+                    }
+
+                    if (GetEntry() == WardensWatching::Trap && GetSpellId() == WardensWatching::SetTrap)
+                    {
+                        if (auto* victim = WardensWatching::GetTrapVictim(*this);
+                            victim && CastSpell(victim, goInfo->trap.spell) == SPELL_CAST_OK && victim->HasAura(WardensWatching::TrapRoot))
+                            SetLootState(GO_JUST_DEACTIVATED);
+                        break;
                     }
 
                     // Type 2 - Bomb (will go away after casting it's spell)
@@ -2905,6 +2948,9 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
         }
         case GAMEOBJECT_TYPE_TRAP:                          //6
         {
+            if (GetEntry() == WardensWatching::Trap && GetSpellId() == WardensWatching::SetTrap)
+                return;
+
             GameObjectTemplate const* goInfo = GetGOInfo();
             if (!sConditionMgr->IsPlayerMeetingCondition(user, goInfo->trap.conditionID1))
                 return;

@@ -104,6 +104,7 @@
 #include "KrolmirStory.h"
 #include "StratholmeWeaponPlans.h"
 #include "BarrierToEntry.h"
+#include "WardensWatching.h"
 #include "BlackrockWeaponBreak.h"
 #include "Overpowered.h"
 #include "PerfumedGuardAnalysis.h"
@@ -7459,6 +7460,14 @@ void Spell::EffectSummonObject(SpellEffIndex effIndex)
     uint32 go_id = m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue;
     Player* questOwner = nullptr;
     uint32 summonQuest = 0;
+    bool const isWardenTrap = m_spellInfo->Id == WardensWatching::SetTrap;
+    if (isWardenTrap)
+    {
+        questOwner = WardensWatching::GetOwner(m_caster);
+        summonQuest = WardensWatching::QuestId;
+        if (!questOwner || go_id != WardensWatching::Trap)
+            return;
+    }
     bool const isMarshLily = m_spellInfo->Id == SunsongRanch::SummonMarshLily;
     bool const isCeremonialDrum = m_spellInfo->Id == CeremonialDrums::SummonDrum;
     if (isCeremonialDrum)
@@ -7537,7 +7546,8 @@ void Spell::EffectSummonObject(SpellEffIndex effIndex)
     pGameObj->SetSpellId(m_spellInfo->Id);
     if (questOwner)
     {
-        questOwner->BindQuestObject(summonQuest, pGameObj);
+        Unit* objectOwner = isWardenTrap ? m_caster : questOwner;
+        questOwner->BindQuestObject(summonQuest, pGameObj, !isWardenTrap);
         if (!pGameObj->EnableQuestScopedCollision())
         {
             delete pGameObj;
@@ -7553,11 +7563,11 @@ void Spell::EffectSummonObject(SpellEffIndex effIndex)
             pGameObj->AddDelayedEvent(duration, [pGameObj] { pGameObj->SetLootState(GO_JUST_DEACTIVATED); });
         }
         else
-            questOwner->AddGameObject(pGameObj);
+            objectOwner->AddGameObject(pGameObj);
         if (!map->AddToMap(pGameObj))
         {
             if (!isCeremonialDrum)
-                questOwner->RemoveGameObject(pGameObj, false);
+                objectOwner->RemoveGameObject(pGameObj, false);
             delete pGameObj;
             return;
         }

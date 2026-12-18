@@ -5,6 +5,7 @@ void AddSC_boss_aku_mai();
 void AddSC_instance_blackfathom_deeps();
 
 void AddSC_hyjal();                          //CoT Battle for Mt. Hyjal
+void AddSC_molten_front_wardens();
 void AddSC_boss_archimonde();
 void AddSC_instance_mount_hyjal();
 void AddSC_hyjal_trash();
@@ -185,6 +186,7 @@ void AddKalimdorScripts()
     AddSC_instance_blackfathom_deeps();
 
     AddSC_hyjal();                          //CoT Battle for Mt. Hyjal
+    AddSC_molten_front_wardens();
     AddSC_boss_archimonde();
     AddSC_instance_mount_hyjal();
     AddSC_hyjal_trash();
