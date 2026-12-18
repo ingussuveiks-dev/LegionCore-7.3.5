@@ -179,6 +179,7 @@ void AddSC_zone_uldum();
 void AddSC_uldum_fusion_core();
 void AddSC_uldum_chamber_of_stars();
 void AddSC_uldum_bad_datas();
+void AddSC_uldum_makers_ascent();
 void AddSC_question_the_slaves();
 void AddSC_winterspring();
 
@@ -365,6 +366,7 @@ void AddKalimdorScripts()
     AddSC_uldum_fusion_core();
     AddSC_uldum_chamber_of_stars();
     AddSC_uldum_bad_datas();
+    AddSC_uldum_makers_ascent();
     AddSC_question_the_slaves();
     AddSC_winterspring();
 }

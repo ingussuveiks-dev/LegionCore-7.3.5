@@ -52,6 +52,7 @@
 #include "SlashingWinds.h"
 #include "IsleElsiaBreadcrumbs.h"
 #include "UldumChamberOfStars.h"
+#include "MakersAscent.h"
 #include "DreadmaulPots.h"
 #include "DreadscarRitualLoot.h"
 #include "BronzebeardFlight.h"
@@ -3011,6 +3012,9 @@ void Player::RemoveFromWorld()
     if (IsInWorld() && GetMapId() == UldumChamberOfStars::MapId)
         if (auto* viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == UldumChamberOfStars::Camera && viewpoint->HasQuestObjectScope())
             CancelQuestObjects(UldumChamberOfStars::QuestId);
+    if (IsInWorld())
+        if (auto* viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == MakersAscent::Camera && viewpoint->HasQuestObjectScope())
+            CancelQuestObjects(MakersAscent::QuestId);
     if (IsInWorld() && GetMapId() == 0)
         if (auto* viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == SkullcrusherTheMountain::Camera &&
             viewpoint->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SkullcrusherTheMountain::CameraSummon)
@@ -22068,6 +22072,8 @@ void Player::CancelQuestObjects(uint32 questId)
             ceremonyCamera = NordrassilSummit::Camera;
         else if (questId == UldumChamberOfStars::QuestId)
             ceremonyCamera = UldumChamberOfStars::Camera;
+        else if (questId == MakersAscent::QuestId)
+            ceremonyCamera = MakersAscent::Camera;
         if (IsInWorld() && ceremonyCamera)
             if (auto viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == ceremonyCamera &&
                 viewpoint->GetQuestObjectScope().lock() == status->ScriptObjects)
