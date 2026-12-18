@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **16** — atvērts.
-- **24** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **15** — atvērts.
+- **25** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **1** — izņemts beta piedāvājums, dalībnieku ceļš izlaistajā kampaņā pārbaudīts līdz atlīdzībai.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
@@ -126,7 +126,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 27660 | Spirit of the Loch | NPC 46242 (vietas 1) → NPC 46413 (vietas 0) | — | 2 sakrīt | **salabots un pārbaudīts.** Atjaunota Countess Verrall GUID 14620004 Loch Verrall 5563. Pārbaudīta abu frakciju pieņemšana un nodošana. [Labojums](twilight-highlands-receivers-2026-12-17.md) |
 | 28849 | Twilight Skies | NPC 42640 (vietas 1) → NPC 50367 (vietas 0) | — | 2 sakrīt | **salabots un pārbaudīts.** Atjaunots Friz GUID 14620005 un Ordas izlidošanas fāze 236. Izolēti abi fāzes piedāvājuma ceļi, Krazz pieņemšana, Friz atlīdzība un 26388 pieejamība. [Labojums](twilight-skies-friz-2026-12-17.md) |
 | 31959 | The Empress' Gambit | NPC 62774 (vietas 2, izsaukšanas saites 1) → NPC 66776 (vietas 0) | NPC/ieskaite 66776 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Pārbaudīts 66776 atgriešanās un ieskaites ceļš. [Regresija](empress-gambit-2026-12-04.md) |
-| 27669 | Do the Honors | NPC 45296 (vietas 1) → NPC 48034 (vietas 0) | NPC/ieskaite 46283 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** Sākums Harrison Jones 45296 zonā 5034. Nodošana vēl jāizseko. |
+| 27669 | Do the Honors | NPC 45296 (vietas 1) → NPC 48034 (vietas 0) | NPC/ieskaite 46283 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas lietoja Orbs of the Stars pie mehānisma, izgāja ainu un nodeva kvestu Harrison ārpus obeliska. [Pārbaude](uldum-chamber-of-stars-2026-12-18.md) |
 | 27899 | That Gleam in his Eye | NPC 47005 (vietas 1) → NPC 46978 (vietas 0) | — | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](uldum-draenor-delivery-receivers-2026-12-17.md) |
 | 28198 | The Weakest Link | NPC 46134 (vietas 1) → NPC 46883 (vietas 0) | — | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](uldum-draenor-delivery-receivers-2026-12-17.md) |
 | 28403 | Bad Datas | NPC 48528 (vietas 1) → NPC 48558 (vietas 0) | NPC/ieskaite 48547 × 1 (1 burv., 1 SmartAI) | 2 sakrīt | **atvērts.** Sākums Harrison Jones 48528 zonā 5034. Nodošana vēl jāizseko. |
@@ -163,9 +163,8 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE43189E7C2E544CD6090BE595F10D72B3232BE1A4AD9509AF025D8`.
 
-## Vēl atvērti (16)
+## Vēl atvērti (15)
 
-- **27669 Do the Honors**. Sākums Harrison Jones 45296 zonā 5034. Nodošana vēl jāizseko.
 - **28403 Bad Datas**. Sākums Harrison Jones 48528 zonā 5034. Nodošana vēl jāizseko.
 - **28613 See You on the Other Side!**. Sākums Harrison Jones 48698 zonā 5034. Nodošana vēl jāizseko.
 - **30968 The Sha of Hatred**. Sākums Taran Zhu 62275 zonā 5842. Nodošana vēl jāizseko.
