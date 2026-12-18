@@ -3435,6 +3435,14 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
         creature->MustBeVisibleOnlyForSomePlayers() && !creature->IsInPersonnalVisibilityList(GetGUID()))
         return nullptr;
 
+    if (GetMap()->IsGarrison() && (creature->GetEntry() == 79836 || creature->GetEntry() == 77367 ||
+        creature->GetEntry() == 91577 || creature->GetEntry() == 91582))
+    {
+        auto* garrison = GetGarrisonPtr();
+        if (!garrison || !garrison->OwnsMageTowerActor(guid))
+            return nullptr;
+    }
+
     if (GetMapId() == BadlandsCompanions::MapId && creature->ToTempSummon())
     {
         uint32 const spell = creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL);

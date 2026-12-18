@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **14** — atvērts.
-- **58** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **13** — atvērts.
+- **59** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -13,7 +13,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
 | 36352 | Locating the Lapidarist | NPC 84967 (vietas 3) → NPC 85106 (vietas 2) | NPC/ieskaite 85323 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** 85106 atpazīst īsto kulonu un dod 85323. Pārbaudīta nodošana abās fāzēs. [Regresija](frostfire-orolak-lapidary-2026-12-04.md) |
-| 38351 | Portable Portals | NPC 79836 (vietas 1) → NPC 79836 (vietas 1) | NPC/ieskaite 91574 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals) |
+| 38351 | Portable Portals | NPC 79836 (vietas 1) → NPC 79836 (vietas 1) | NPC/ieskaite 91574 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Ordas un Alianses (`38354`) mācekļi atver īsto pasūtījumu logu un dod ieskaiti aktīvajā ēkā. Pārbaudīti visi trīs ēkas līmeņi. [Audits](portable-portals-2026-12-18.md) |
 | 29192 | The Wardens are Watching | NPC 52494 (vietas 1) → NPC 52493 (vietas 1), NPC 52494 (vietas 1) | NPC/ieskaite 52815 × 1 (bez tieša darba avota) | 3 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815). |
 | 29299 | Some Like It Hot | NPC 52489 (vietas 1) → NPC 52489 (vietas 1) | NPC/ieskaite 53263 × 6 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Help the Crimson Lasher Drink from Ember Pools (53263). |
 | 29326 | The Nordrassil Summit | NPC 54313 (vietas 2) → NPC 54312 (vietas 1) | NPC/ieskaite 54306 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306). |
@@ -158,11 +158,10 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 10866 | Zuluhed the Whacked | NPC 22112 (vietas 1) → NPC 22112 (vietas 1) | NPC/ieskaite 22112 × 1 (0 burv., 1 SmartAI); NPC/ieskaite 11980 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īsta Zuluhed nāve, atslēgas laupījums, 38790 uz ķēdēm un Karynaku ieskaite/nodošana. [Regresija](level-60-70-quests-2026-12-01.md#zuluhed-the-whacked-10866) |
 | 11020 | A Slow Death | NPC 23141 (vietas 1) → NPC 23141 (vietas 1) | NPC/ieskaite 23209 × 12 (bez tieša darba avota); priekšmets 32503 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** 12 burvestības 40468 izmantošanas ar īstu mutton 185893, 23209 kredīts un Yarzill nodošana. [Regresija](level-60-70-quests-2026-12-01.md#a-slow-death-11020) |
 
-Darba servera būves SHA-256 pēc Catch! labojuma ir `3C108D6C41ECB43B74D36615484C0250D1BE88BA5F3151B8FEAA0D9B936F703E`.
+Darba servera būves SHA-256 pēc Portable Portals labojuma ir `2E1AE23400C9C7A309F4F70F528EAF174E89E02453F2A34B664B039A7ACEB520`.
 
-## Vēl atvērti (8)
+## Vēl atvērti (7)
 
-- **38351 Portable Portals**. Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals)
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
 - **29299 Some Like It Hot**. Jāizseko īstajai ieskaitei. Mērķi Help the Crimson Lasher Drink from Ember Pools (53263).
 - **29326 The Nordrassil Summit**. Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306).

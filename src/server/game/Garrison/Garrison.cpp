@@ -2898,6 +2898,9 @@ bool Garrison::canAddShipmentOrder(Creature* source)
     if (!data || !data->cEntry)
         return false;
 
+    if (data->cEntry->GarrBuildingType == GARR_BTYPE_MAGETOWER && !OwnsMageTowerActor(source->GetGUID()))
+        return false;
+
     return GetAvailableShipment(_owner, *data, _siteLevel[data->cEntry->GarrTypeID],
         GetPlotWithBuildingType(data->cEntry->GarrBuildingType)) != 0;
 }
@@ -3113,6 +3116,14 @@ uint32 Garrison::GetPlotInstanceForBuildingType(uint32 type) const
     return 0;
 }
 
+bool Garrison::OwnsMageTowerActor(ObjectGuid const& actor)
+{
+    auto const* plot = GetPlotWithBuildingType(GARR_BTYPE_MAGETOWER);
+    return _owner->IsInWorld() && int32(_owner->GetMapId()) == GetGarrisonMapID() &&
+        plot && plot->BuildingInfo.PacketInfo && plot->BuildingInfo.PacketInfo->Active &&
+        plot->BuildingInfo.Spawns.count(actor);
+}
+
 void Garrison::OnGossipSelect(WorldObject* source)
 {
     if (!source->HasFlag(UNIT_FIELD_NPC_FLAGS2, UNIT_NPC_FLAG2_AI_OBSTACLE | UNIT_NPC_FLAG2_RECRUITER))
@@ -3120,6 +3131,10 @@ void Garrison::OnGossipSelect(WorldObject* source)
 
     auto data = sGarrisonMgr.GetGarrShipment(source->GetEntry(), SHIPMENT_GET_BY_NPC, _owner->getClass());
     if (!data || !data->cEntry)
+        return;
+
+    bool const isMageTower = data->cEntry->GarrBuildingType == GARR_BTYPE_MAGETOWER;
+    if (isMageTower && (!_owner->IsAlive() || !OwnsMageTowerActor(source->GetGUID())))
         return;
 
     if (!GetAvailableShipment(_owner, *data, _siteLevel[data->cEntry->GarrTypeID],
@@ -3130,13 +3145,24 @@ void Garrison::OnGossipSelect(WorldObject* source)
     openShipment.NpcGUID = source->GetGUID();
     openShipment.CharShipmentContainerID = data->ContainerID;
     _owner->SendDirectMessage(openShipment.Write());
+
+    // The tutorial objective is the conversation that opens the work orders.
+    if (isMageTower)
+    {
+        bool const horde = GetFaction() == GARRISON_FACTION_INDEX_HORDE;
+        uint32 const quest = horde ? 38351 : 38354;
+        uint32 const worker = horde ? 91577 : 91582;
+        if (source->GetEntry() == worker && _owner->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE)
+            _owner->KilledMonsterCredit(91574);
+    }
 }
 
 void Garrison::SendShipmentInfo(ObjectGuid const& guid)
 {
     WorldPackets::Garrison::GetShipmentInfoResponse shipmentResponse;
     GarrShipment const* shipment = sGarrisonMgr.GetGarrShipment(guid.GetEntry(), SHIPMENT_GET_BY_NPC, _owner->getClass());
-    if (shipment && shipment->cEntry)
+    if (shipment && shipment->cEntry &&
+        (shipment->cEntry->GarrBuildingType != GARR_BTYPE_MAGETOWER || OwnsMageTowerActor(guid)))
     {
         auto const* plot = GetPlotWithBuildingType(shipment->cEntry->GarrBuildingType);
         auto const shipmentId = GetAvailableShipment(_owner, *shipment, _siteLevel[shipment->cEntry->GarrTypeID], plot);
@@ -3164,6 +3190,9 @@ void Garrison::CreateShipment(ObjectGuid const& guid, uint32 count)
 {
     auto shipment = sGarrisonMgr.GetGarrShipment(guid.GetEntry(), SHIPMENT_GET_BY_NPC, _owner->getClass());
     if (!shipment || !shipment->cEntry)
+        return;
+
+    if (shipment->cEntry->GarrBuildingType == GARR_BTYPE_MAGETOWER && !OwnsMageTowerActor(guid))
         return;
 
     const Plot* plot = GetPlotWithBuildingType(shipment->cEntry->GarrBuildingType);

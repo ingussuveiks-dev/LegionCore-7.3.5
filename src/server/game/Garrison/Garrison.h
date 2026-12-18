@@ -235,6 +235,7 @@ public:
     Plot* GetPlot(uint32 garrPlotInstanceId);
     Plot const* GetPlot(uint32 garrPlotInstanceId) const;
     Plot* GetPlotWithBuildingType(uint32 BuildingTypeID);
+    bool OwnsMageTowerActor(ObjectGuid const& actor);
     Plot* GetPlotWithNpc(uint32 entry);
 
     // Buildings

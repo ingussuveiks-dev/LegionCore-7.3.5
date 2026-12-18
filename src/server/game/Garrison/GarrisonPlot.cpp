@@ -10,6 +10,70 @@
 
 #define RESP_GO_LOOT (12 * HOUR * MINUTE)
 
+namespace
+{
+Position MageTowerStand(GameObject& building, Map& map, float forward, float side)
+{
+    float z = 4.0f;
+    building.CalculatePassengerPosition(forward, side, z);
+    float floor = map.GetHeight(forward, side, z, true, 8.0f);
+    if (building.m_model)
+        floor = std::max(floor, building.m_model->getHeight(forward, side, z, 8.0f, building.GetPhases(), false));
+
+    return Position(forward, side, floor, building.GetOrientation());
+}
+
+void PlaceMageTowerActors(Plot& plot, Map& map, GameObject& building, GarrisonFactionIndex faction)
+{
+    bool const horde = faction == GARRISON_FACTION_INDEX_HORDE;
+    auto& spawns = plot.BuildingInfo.Spawns;
+    auto const alreadyPlaced = [&spawns](uint32 entry)
+    {
+        return std::any_of(spawns.begin(), spawns.end(), [entry](ObjectGuid const& guid) { return guid.GetEntry() == entry; });
+    };
+
+    // Keep the existing Gez'la and order pickup when this plot already supplies them.
+    uint32 const questGiver = horde ? 79836 : 77367;
+    uint32 const worker = horde ? 91577 : 91582;
+    for (uint32 entry : {questGiver, worker})
+    {
+        if (alreadyPlaced(entry))
+            continue;
+
+        bool const isWorker = entry == worker;
+        Position const stand = MageTowerStand(building, map, isWorker ? 16.0f : 6.4f, isWorker ? 2.8f : 0.0f);
+        if (!std::isfinite(stand.GetPositionZ()) || std::abs(stand.GetPositionZ() - building.GetPositionZ()) > 4.0f)
+            continue;
+
+        auto creature = std::make_unique<Creature>();
+        if (creature->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), &map, 1, entry, 0, 0,
+            stand.GetPositionX(), stand.GetPositionY(), stand.GetPositionZ(), stand.GetOrientation()) &&
+            creature->IsPositionValid() && map.AddToMap(creature.get()))
+            spawns.insert(creature.release()->GetGUID());
+    }
+
+    uint32 const shipmentChest = horde ? 240601 : 240602;
+    if (alreadyPlaced(shipmentChest))
+        return;
+
+    Position const stand = MageTowerStand(building, map, 16.0f, 6.8f);
+    if (!std::isfinite(stand.GetPositionZ()) || std::abs(stand.GetPositionZ() - building.GetPositionZ()) > 4.0f)
+        return;
+
+    auto chest = std::make_unique<GameObject>();
+    float const halfOrientation = stand.GetOrientation() * 0.5f;
+    G3D::Quat const rotation(0.0f, 0.0f, std::sin(halfOrientation), std::cos(halfOrientation));
+    if (chest->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), shipmentChest, &map, 1,
+        stand, rotation, 255, GO_STATE_READY) && chest->IsPositionValid())
+    {
+        chest->garrBuildingType = GARR_BTYPE_MAGETOWER;
+        chest->SetRespawnDelayTime(RESP_GO_LOOT);
+        if (map.AddToMap(chest.get()))
+            spawns.insert(chest.release()->GetGUID());
+    }
+}
+}
+
 bool Building::CanActivate() const
 {
     if (PacketInfo && PacketInfo->TimeBuilt + sGarrBuildingStore.AssertEntry(PacketInfo->GarrBuildingID)->BuildSeconds <= GameTime::GetGameTime())
@@ -196,6 +260,9 @@ GameObject* Plot::CreateGameObject(Map* map, GarrisonFactionIndex faction, Garri
             }
         }
     }
+
+    if (buildingEtry && buildingEtry->BuildingType == GARR_BTYPE_MAGETOWER && BuildingInfo.PacketInfo->Active)
+        PlaceMageTowerActors(*this, *map, *building, faction);
 
     BuildingInfo.Guid = building->GetGUID();
     return building;
