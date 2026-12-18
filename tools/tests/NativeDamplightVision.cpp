@@ -83,7 +83,14 @@ void LoadDamplight(bool defense = false, bool pursuit = false)
             WorldDatabase.DirectExecute("ALTER TABLE smart_scripts ADD PRIMARY KEY(entryorguid,source_type,id,link)");
             ApplyFixtureMigration(defenseMigration);
             if (char const* pursuitMigration = std::getenv("LEGION_VASHJIR_RUNDOWN_MIGRATION"))
+            {
                 ApplyFixtureMigration(pursuitMigration);
+                if (char const* placements = std::getenv("LEGION_VASHJIR_RUNDOWN_PLACEMENTS"))
+                {
+                    WorldDatabase.DirectExecute("DELETE FROM creature WHERE map=0 AND id IN(39877,40174)");
+                    ApplyFixtureMigration(placements, 1);
+                }
+            }
         }
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");

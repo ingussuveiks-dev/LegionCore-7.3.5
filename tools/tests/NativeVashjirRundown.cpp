@@ -79,12 +79,22 @@ void CheckRundown()
             << " objective=" << player.GetQuestObjectiveData(RundownQuest, FleeingAttacker) << '\n';
         std::cout << "EXPECTED COUNTERFACTUAL original no-target use failed, only ten fleeing stalkers were placed, and Toshe had no coastal receiver\n";
     }
+    else if (std::getenv("LEGION_VASHJIR_RUNDOWN_PARTIAL"))
+    {
+        auto placements = WorldDatabase.Query("SELECT COUNT(*) FROM creature WHERE map=0 AND id=40174");
+        auto receivers = WorldDatabase.Query("SELECT COUNT(*) FROM creature WHERE map=0 AND id=39877");
+        Require(attacker.GetHealth() < health && placements && placements->Fetch()[0].GetUInt32() == 12 &&
+            receivers && receivers->Fetch()[0].GetUInt32() == 1, "The deployed partial migration no longer matches the original readback");
+        std::cout << "EXPECTED COUNTERFACTUAL the deployed spell worked, but GUID collisions left twelve stalkers and no coastal receiver\n";
+    }
     else
     {
         Require(attacker.GetHealth() < health && player.IsMounted(), "The native spear did not hit a nearby fleeing stalker while mounted");
         auto placements = WorldDatabase.Query("SELECT guid,areaId FROM creature WHERE map=0 AND id=40174 ORDER BY guid");
         Require(placements && placements->GetRowCount() == 28, "The pursuit does not have the full restored group of twenty-eight stalkers");
-        auto& receiver = Actor(map, 39877, 299165);
+        auto coast = WorldDatabase.Query("SELECT guid FROM creature WHERE map=0 AND id=39877 AND areaId=5008 AND ABS(position_x+5825.9)<0.05 AND ABS(position_y-4097.08)<0.05");
+        Require(coast && coast->GetRowCount() == 1, "The original coastal Toshe placement must be present exactly once");
+        auto& receiver = Actor(map, 39877, coast->Fetch()[0].GetUInt64());
         auto const& returnPoint = receiver.GetPosition();
         std::cout << "POINT return " << map.GetZoneId(returnPoint.GetPositionX(), returnPoint.GetPositionY(), returnPoint.GetPositionZ())
             << ' ' << map.GetAreaId(returnPoint.GetPositionX(), returnPoint.GetPositionY(), returnPoint.GetPositionZ()) << '\n';
@@ -97,7 +107,7 @@ void CheckRundown()
             uint32 const area = map.GetAreaId(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ());
             auto const liquid = map.getLiquidStatus(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), MAP_ALL_LIQUIDS);
             std::cout << "POINT spawn " << target.GetDBTableGUIDLow() << ' ' << zone << ' ' << area << ' ' << liquid << '\n';
-            if (target.GetDBTableGUIDLow() >= 299166)
+            if (target.GetDBTableGUIDLow() >= 240130)
                 Require(zone == 5144 && area == placements->Fetch()[1].GetUInt32() && (liquid & LIQUID_MAP_UNDER_WATER),
                     "A restored stalker did not publish at its recorded underwater area");
             targets.push_back(&target);
