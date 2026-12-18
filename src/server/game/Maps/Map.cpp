@@ -58,6 +58,7 @@
 #include "InstanceScript.h"
 #include "LFGMgr.h"
 #include "Map.h"
+#include "NespirahContact.h"
 #include "WakeOfDestruction.h"
 #include "BrokenPrecipice.h"
 #include "GorenTunnels.h"
@@ -4427,6 +4428,21 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* nespirahListener = nullptr;
+    uint32 nespirahQuest = 0;
+    if (entry == NespirahContact::Voice && spellId == NespirahContact::SummonVoice)
+    {
+        nespirahListener = summoner ? summoner->ToPlayer() : nullptr;
+        if (!nespirahListener || GetId() != 0 || !nespirahListener->IsAlive() || nespirahListener->GetAreaId() != 4962 ||
+            !properties || properties->ID != 492 || !nespirahListener->IsWithinDist3d(&pos, 20.0f))
+            return nullptr;
+        nespirahQuest = nespirahListener->GetTeam() == HORDE ? NespirahContact::HordeRitual : NespirahContact::AllianceRitual;
+        if (nespirahListener->GetQuestStatus(nespirahQuest) != QUEST_STATUS_INCOMPLETE ||
+            nespirahListener->GetQuestObjectiveData(nespirahQuest, NespirahContact::Duarn))
+            return nullptr;
+        viewerGuid = nespirahListener->GetGUID();
+    }
+
     Player* illusionBearer = nullptr;
     if (entry == CharmingDeception::Harrier && spellId == CharmingDeception::SummonHarrier)
     {
@@ -5786,6 +5802,13 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (northpassRider)
         northpassRider->BindQuestObject(PlaguelandsCaravan::Ride, summon);
+
+    if (nespirahListener)
+    {
+        nespirahListener->BindQuestObject(nespirahQuest, summon);
+        summon->setFaction(2167);
+        summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+    }
 
     if (pirateRider)
         pirateRider->BindQuestObject(pirateQuest, summon);

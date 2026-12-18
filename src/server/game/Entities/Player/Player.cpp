@@ -19869,10 +19869,11 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
-    if (quest->GetQuestId() == NespirahContact::QuestId && !GetQuestObjectiveData(NespirahContact::QuestId, NespirahContact::Duarn))
+    if (NespirahContact::IsDialogueQuest(quest->GetQuestId()) &&
+        !GetQuestObjectiveData(quest->GetQuestId(), NespirahContact::Duarn))
     {
-        if (GetQuestStatus(NespirahContact::QuestId) == QUEST_STATUS_COMPLETE)
-            IncompleteQuest(NespirahContact::QuestId);
+        if (GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_COMPLETE)
+            IncompleteQuest(quest->GetQuestId());
         return false;
     }
 
@@ -23211,8 +23212,8 @@ bool Player::TalkedToCreature(uint32 entry, ObjectGuid guid)
         if (!questid)
             continue;
 
-        // Duarn's gossip event delivers this objective after his last reply.
-        if (questid == NespirahContact::QuestId && entry == NespirahContact::Duarn)
+        // Duarn's conversations award their objectives after the final line.
+        if (NespirahContact::IsDialogueQuest(questid) && entry == NespirahContact::Duarn)
             continue;
 
         if (questid == 40003 && ((entry >= 97983 && entry <= 97985) || entry == 98186))

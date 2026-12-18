@@ -11,16 +11,18 @@ constexpr uint32 SlaveLabor = 25907;
 constexpr uint32 StickItToThem = 25908;
 constexpr uint32 GossipMenu = 11525;
 
-void LoadContact(char const* migration, bool includeQuarry = false, char const* quarryMigration = nullptr, char const* captureMigration = nullptr)
+void LoadContact(char const* migration, bool includeQuarry = false, char const* quarryMigration = nullptr,
+    char const* captureMigration = nullptr, char const* ritualMigration = nullptr)
 {
-    std::string const questList = includeQuarry ? "(25442,25890,25900,25907,25908,25909,25916,25989,25990)" :
+    std::string const questList = includeQuarry ? "(25442,25890,25900,25907,25908,25909,25916,25917,25919,25989,25990,25991,25993)" :
         "(25442,25890,25900,25907,25908)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     std::string const spawns = "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(160678,160680)";
-    WorldDatabase.DirectExecute((spawns + (includeQuarry ? " OR (map=0 AND areaId=4962 AND id IN(41466,41467,41494,41495,41520))" : "")).c_str());
+    WorldDatabase.DirectExecute((spawns + (includeQuarry ? " OR (map=0 AND areaId=4962 AND id IN(41466,41467,41494,41495,41520,41540,41810))" : "")).c_str());
     std::string const templates = "CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template WHERE "
         "entry IN(39397,39875,40161,40162,40163,40398,41531,42013)";
-    WorldDatabase.DirectExecute((templates + (includeQuarry ? " OR entry IN(39179,41466,41467,41494,41495,41520,41555)" : "")).c_str());
+    WorldDatabase.DirectExecute((templates + (includeQuarry ? " OR entry IN(39179,41466,41467,41494,41495,41520,41540,41555,41633,41810)" :
+        captureMigration ? " OR entry=41520" : "")).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + questList).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + questList).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_objectives SELECT * FROM legion_world.quest_objectives WHERE QuestID IN" + questList).c_str());
@@ -31,7 +33,7 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
         " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(41494,41495,41520))" : "")).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(0,11525)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(0,11525)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(41531,40398)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(41531,40398,41633)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names");
 
     for (char const* table : {"creature_template", "quest_objectives", "conditions", "gossip_menu_option", "creature_text", "spell_script_names"})
@@ -58,7 +60,7 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
         "(78296,'spell_vashjir_eat_naga'),(78297,'spell_vashjir_shark_return')");
     if (migration)
         ApplyFixtureMigration(migration);
-    if (includeQuarry)
+    if (includeQuarry || captureMigration)
     {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE "
             "source_type=0 AND entryorguid IN(41466,41467,41494,41495,41520)");
@@ -77,15 +79,27 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
         if (captureMigration)
             ApplyFixtureMigration(captureMigration);
     }
+    if (ritualMigration)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position SELECT * FROM legion_world.spell_target_position WHERE ID=77621");
+        auto result = WorldDatabase.Query("SHOW CREATE TABLE spell_target_position");
+        Require(result && result->Fetch()[1].GetString().find("CREATE TEMPORARY TABLE") == 0,
+            "The ritual test only writes connection-local destinations");
+        WorldDatabase.DirectExecute("ALTER TABLE spell_target_position ADD PRIMARY KEY(ID)");
+        ApplyFixtureMigration(ritualMigration);
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     std::string query =
 #include "NativeAshranReportingQuests.inc"
         ;
     query.replace(query.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN" + questList);
-    LoadBarrensQuests(query.c_str(), includeQuarry ? 9 : 5);
+    LoadBarrensQuests(query.c_str(), includeQuarry ? 13 : 5);
     if (migration)
         const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(QuestId))->SetSpecialFlag(QUEST_SPECIAL_FLAGS_SPEAKTO);
+    if (ritualMigration)
+        for (uint32 id : {AllianceRitual, HordeRitual})
+            const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(id))->SetSpecialFlag(QUEST_SPECIAL_FLAGS_SPEAKTO);
     if (includeQuarry)
         for (uint32 id : {SlaveLabor, 25909u, 25989u})
         {
@@ -123,6 +137,8 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
     sCreatureTextMgr->LoadCreatureTexts();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    if (ritualMigration)
+        sSpellMgr->LoadSpellTargetPositions();
     sConditionMgr->LoadConditions();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 300000);
     sObjectMgr->LoadCreatures();
@@ -150,13 +166,13 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{0,{}}});
 }
 
-void BeginContact(LootPlayer& player, Creature& duarn, bool expected)
+void BeginContact(LootPlayer& player, Creature& duarn, bool expected, uint32 option = 0)
 {
     WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
     hello.Unit = duarn.GetGUID();
     player.GetSession()->HandleGossipHelloOpcode(hello);
     auto& gossip = player.PlayerTalkClass->GetGossipMenu();
-    bool const available = gossip.GetMenuId() == GossipMenu && gossip.GetItem(0);
+    bool const available = gossip.GetMenuId() == GossipMenu && gossip.GetItem(option);
     Require(available == expected, "Duarn's original option does not match the quest attempt");
     if (!available)
         return;
@@ -164,7 +180,7 @@ void BeginContact(LootPlayer& player, Creature& duarn, bool expected)
     WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
     select.GossipUnit = duarn.GetGUID();
     select.GossipID = gossip.GetMenuId();
-    select.GossipIndex = 0;
+    select.GossipIndex = option;
     player.GetSession()->HandleGossipSelectOption(select);
 }
 
@@ -172,7 +188,7 @@ void CheckContact()
 {
     char const* migration = std::getenv("LEGION_NESPIRAH_CONTACT_MIGRATION");
     bool const fixed = migration && *migration;
-    LoadContact(fixed ? migration : nullptr);
+    LoadContact(fixed ? migration : nullptr, false, nullptr, std::getenv("LEGION_NESPIRAH_CAPTURE_MIGRATION"));
     Map map(0, 0, 0, DIFFICULTY_NONE);
     auto& guide = Actor(map, 39875, 160678);
     auto& duarn = Actor(map, Duarn, 160680);
