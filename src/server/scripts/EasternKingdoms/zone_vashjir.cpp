@@ -21,6 +21,8 @@
 #include "Spell.h"
 #include "SpellScript.h"
 #include "VashjirBattlemaiden.h"
+#include "WakeOfDestruction.h"
+#include "Vehicle.h"
 
 namespace
 {
@@ -783,6 +785,7 @@ public:
 };
 
 #include "vashjir_rise_from_deep.h"
+#include "vashjir_wake_of_destruction.h"
 
 class vashjir_first_vision : public PlayerScript
 {
@@ -849,6 +852,10 @@ void AddSC_zone_vashjir()
     new npc_vashjir_varkul();
     new go_vashjir_narshola_ward();
     new vashjir_first_vision();
+    RegisterCreatureAI(npc_vashjir_dominated_shark);
+    RegisterSpellAndAuraScriptPair(spell_vashjir_orb_of_suggestion, spell_vashjir_orb_of_suggestion_aura);
+    RegisterSpellScript(spell_vashjir_eat_naga);
+    RegisterSpellScript(spell_vashjir_shark_return);
     RegisterSpellScript(spell_vashjir_battlemaiden_blade);
     RegisterSpellScript(spell_vashjir_battlemaiden_avatar);
     RegisterSpellScript(spell_vashjir_first_vision_reward);

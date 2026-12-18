@@ -58,6 +58,7 @@
 #include "InstanceScript.h"
 #include "LFGMgr.h"
 #include "Map.h"
+#include "WakeOfDestruction.h"
 #include "BrokenPrecipice.h"
 #include "GorenTunnels.h"
 #include "PeachickRescue.h"
@@ -5219,6 +5220,21 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             return nullptr;
     }
 
+    Player* clutchSharkRider = nullptr;
+    if (entry == WakeOfDestruction::Shark && spellId == WakeOfDestruction::SummonShark)
+    {
+        using namespace WakeOfDestruction;
+        clutchSharkRider = summoner ? summoner->ToPlayer() : nullptr;
+        if (!clutchSharkRider || GetId() != MapId || clutchSharkRider->GetZoneId() != ZoneId ||
+            !properties || properties->ID != SharkProperties || !clutchSharkRider->IsAlive() || clutchSharkRider->GetVehicle() ||
+            clutchSharkRider->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE || !clutchSharkRider->HasItemCount(Orb))
+            return nullptr;
+
+        for (ObjectGuid const& guid : *clutchSharkRider->GetSummonList(Shark))
+            if (Creature const* shark = GetCreature(guid); shark && shark->IsAlive() && !shark->IsDespawn() && !shark->IsQuestObjectExpired())
+                return nullptr;
+    }
+
     Player* vortexRider = nullptr;
     if (entry == DesolaceVortexFlight::Vortex && spellId == DesolaceVortexFlight::Summon)
     {
@@ -5675,6 +5691,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     // Keep the miner and his spell-summoned cart personal while retaining combat with the cavern.
     if (minerOwner)
         minerOwner->BindQuestObject(14021, summon, false);
+    if (clutchSharkRider)
+        clutchSharkRider->BindQuestObject(WakeOfDestruction::QuestId, summon, false);
     if (vortexRider)
         vortexRider->BindQuestObject(DesolaceVortexFlight::Quest, summon, false);
 
