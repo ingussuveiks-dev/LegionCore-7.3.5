@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **20** — atvērts.
-- **20** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **19** — atvērts.
+- **21** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **1** — izņemts beta piedāvājums, dalībnieku ceļš izlaistajā kampaņā pārbaudīts līdz atlīdzībai.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
@@ -111,7 +111,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 41395 | Due Reward | NPC 52562 (vietas 1) → NPC 47870 (vietas 0) | NPC/ieskaite 104099 × 1 (1 burv., 0 SmartAI) | nav NPC/objektu saišu | **pārbaudīts šajā kārtā.** Pēc 41394 pārbaudīts Johnny piedāvājums, 206028 no Wilson 104110, viena 104099 ieskaite un attālinātā atlīdzības pakete. [Sākotnējais kvesta maršruts](https://warcraft.wiki.gg/wiki/Due_Reward) |
 | 36457 | Bypassing Security | NPC 85439 (vietas 1) → NPC 85440 (vietas 0) | NPC/ieskaite 85486 × 1 (bez tieša darba avota) | 2 sakrīt | **vēlāk pārbaudīts līdz atlīdzībai un uzlikts.** Raleigh izsniedz maskēšanās karti. Nicholaus Grom’gar piešķir ieskaiti un atlīdzību. [Pārbaude](bypassing-security-2026-12-18.md) |
 | 29236 | To Hardwrench Hideaway | NPC 1387 (vietas 1), NPC 53008 (vietas 0) → NPC 52234 (vietas 0, izsaukšanas saites 1) | NPC/ieskaite 52762 × 1 (1 burv., 2 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](hardwrench-bwemba-arrival-2026-12-17.md) |
-| 29335 | Into Slashing Winds | NPC 54312 (vietas 1) → NPC 53524 (vietas 0) | — | 2 sakrīt | **atvērts.** Sākums Aggra 54312 zonā 616. Nodošana vēl jāizseko. |
+| 29335 | Into Slashing Winds | NPC 54312 (vietas 1) → NPC 53524 (vietas 0) | — | 2 sakrīt | **vēlāk pārbaudīts līdz atlīdzībai un uzlikts.** Pārbaudīta Aggra pārvietošana uz Uldum un atlīdzība pie Cyclonas abām frakcijām. [Pārbaude](slashing-winds-2026-12-18.md) |
 | 32523 | The Beast Pens | NPC 67660 (vietas 3), NPC 67989 (vietas 5), NPC 67990 (vietas 2), NPC 70520 (vietas 3) → NPC 67985 (vietas 0) | NPC/ieskaite 67985 × 1 (1 burv., 0 SmartAI) | 5 sakrīt | **atvērts.** Sākums Archmage Aethas Sunreaver 67660 zonā 6507,6677. Grand Magister Rommath 67989 zonā 6507,6677. Lor'themar Theron 67990 zonā 6507,6677. Halduron Brightwing 70520 zonā 6507,6677. Nodošana vēl jāizseko. |
 | 32524 | The Beating of Troll Drums | NPC 67660 (vietas 3), NPC 67989 (vietas 5), NPC 67990 (vietas 2), NPC 70520 (vietas 3) → NPC 67985 (vietas 0) | — | 5 sakrīt | **atvērts.** Sākums Archmage Aethas Sunreaver 67660 zonā 6507,6677. Grand Magister Rommath 67989 zonā 6507,6677. Lor'themar Theron 67990 zonā 6507,6677. Halduron Brightwing 70520 zonā 6507,6677. Nodošana vēl jāizseko. |
 | 27378 | The Worldbreaker | NPC 48051 (vietas 1, izsaukšanas saites 1) → NPC 48059 (vietas 0) | NPC/ieskaite 48161 × 1 (2 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** TDB 12.1 ir Yevaa 48059 vieta fāzē 327. Jāizseko 26972 Deathwing ainas 89606/89657 ieskaite un fāzes maiņa pirms saņēmēja atjaunošanas. |
@@ -163,9 +163,8 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE43189E7C2E544CD6090BE595F10D72B3232BE1A4AD9509AF025D8`.
 
-## Vēl atvērti (20)
+## Vēl atvērti (19)
 
-- **29335 Into Slashing Winds**. Sākums Aggra 54312 zonā 616. Nodošana vēl jāizseko.
 - **32523 The Beast Pens**. Sākums Archmage Aethas Sunreaver 67660 zonā 6507,6677. Grand Magister Rommath 67989 zonā 6507,6677. Lor'themar Theron 67990 zonā 6507,6677. Halduron Brightwing 70520 zonā 6507,6677. Nodošana vēl jāizseko.
 - **32524 The Beating of Troll Drums**. Sākums Archmage Aethas Sunreaver 67660 zonā 6507,6677. Grand Magister Rommath 67989 zonā 6507,6677. Lor'themar Theron 67990 zonā 6507,6677. Halduron Brightwing 70520 zonā 6507,6677. Nodošana vēl jāizseko.
 - **27378 The Worldbreaker**. TDB 12.1 ir Yevaa 48059 vieta fāzē 327. Jāizseko 26972 Deathwing ainas 89606/89657 ieskaite un fāzes maiņa pirms saņēmēja atjaunošanas.

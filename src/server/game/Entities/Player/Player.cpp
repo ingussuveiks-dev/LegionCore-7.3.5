@@ -49,6 +49,7 @@
 #include "DominationPointSiege.h"
 #include "WarlordCouncil.h"
 #include "BypassingSecurity.h"
+#include "SlashingWinds.h"
 #include "DreadmaulPots.h"
 #include "DreadscarRitualLoot.h"
 #include "BronzebeardFlight.h"
@@ -3429,6 +3430,10 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
         return nullptr;
 
     if (BypassingSecurity::IsMasterScribe(creature->GetMapId(), creature->GetEntry(), creature->GetDBTableGUIDLow()) &&
+        !canSeeOrDetect(creature))
+        return nullptr;
+
+    if (SlashingWinds::IsBluffActor(creature->GetMapId(), creature->GetEntry(), creature->GetDBTableGUIDLow()) &&
         !canSeeOrDetect(creature))
         return nullptr;
 
