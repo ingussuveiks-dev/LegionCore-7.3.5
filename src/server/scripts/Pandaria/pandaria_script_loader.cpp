@@ -114,6 +114,7 @@ void AddSC_the_jade_forest();
 void AddSC_WanderingIsland();
 void AddSC_timeless_isle();
 void AddSC_isle_elsia_breadcrumbs();
+void AddSC_townlong_sha_of_hatred();
 
 void AddPandariaScripts()
 {
@@ -234,4 +235,5 @@ void AddPandariaScripts()
     AddSC_the_jade_forest();
     AddSC_timeless_isle();
     AddSC_isle_elsia_breadcrumbs();
+    AddSC_townlong_sha_of_hatred();
 }
