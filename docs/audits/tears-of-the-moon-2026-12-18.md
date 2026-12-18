@@ -1,0 +1,7 @@
+# Tears of the Moon (2518)
+
+Priestess A’moora (7313) bija saglabāts piedāvājums, bet to bloķēja izņemtais ievads 2519 ar saiti abos virzienos. TDB 735.00 un Cataclysm laikmeta maršruts rāda 2518 tiešu piedāvājumu. Noņemtas abas vecās priekšnoteikuma saites. Lady Sathrah (7319) un tās 8344 laupījuma rinda jau bija pieejama. Vēsturiskajam *Sathrah’s Sacrifice* (2520) darba datos nav piedāvājuma. [Teldrassil maršruts](https://warcraft.wiki.gg/wiki/Teldrassil_storyline) [Vēsturiskais turpinājums](https://warcraft.wiki.gg/wiki/Sathrah%27s_Sacrifice_%28quest%29)
+
+`NativeTeldrassilDesolaceOffers.cpp` sākuma variantā atveidoja atteikumu. Pēc divkāršas migrācijas piemērošanas izolētajā variantā nakts elfs pieņēma kvestu, paņēma īsto zirnekļa laupījumu un nodeva to A’moora. Atsevišķi pārbaudīta spēlētāja un peta nogalēšana. Sākotnējā zonde peta variantu mēģināja sākt uzreiz pēc spēlētāja cīņas ar vēl neatdzimušu testa aktieri. Noslēdzošie mēģinājumi palaiž abus variantus ar svaigu izvietojumu. Parastā izspēle klientā paliek atvērta.
+
+Darba migrācijas statuss ir `RELEASED` ar SHA-1 `CB5E4C2591871BFA0FAD3AD986274D9F01091A58` un faila SHA-256 `9E08B32EF3B19586666D1066D6DFF6E099BC964324651EDF89B2E3BCD3687455`. Darba `worldserver.exe` SHA-256 ir `D50B4A4CC2185EAEF031873F9B2DEAB15D0444C844055C631E6C862332745D2A`. Kontrolstarts un korekta izslēgšanās beidzās bez jauniem brīdinājumiem, kļūdām vai avāriju pārskatiem. [Kopīgais diagnostikas arhīvs un dzēšanas manifests](rite-of-wisdom-2026-12-18.md)
