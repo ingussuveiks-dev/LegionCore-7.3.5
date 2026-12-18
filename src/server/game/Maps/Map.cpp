@@ -79,6 +79,7 @@
 #include "DreamgroveJourney.h"
 #include "WolfKodoFable.h"
 #include "WardensWatching.h"
+#include "SomeLikeItHot.h"
 #include "BadlandsCompanions.h"
 #include "GameObjectModel.h"
 #include "MapDefines.h"
@@ -4742,6 +4743,23 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             return nullptr;
     }
 
+    Player* lasherOwner = nullptr;
+    if (GetId() == SomeLikeItHot::MapId && spellId == SomeLikeItHot::SummonLasher && entry == SomeLikeItHot::Lasher)
+    {
+        using namespace SomeLikeItHot;
+        auto* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (owner && owner->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE)
+        {
+            if (!owner->IsAlive() || !properties || properties->ID != LasherProperties)
+                return nullptr;
+            for (auto const& guid : *owner->GetSummonList(Lasher))
+                if (auto* existing = GetCreature(guid); existing && existing->IsAlive() && !existing->IsDespawn() &&
+                    existing->HasQuestObjectScope() && !existing->IsQuestObjectExpired())
+                    return nullptr;
+            lasherOwner = owner;
+        }
+    }
+
     Player* wardenOwner = nullptr;
     if (spellId == WardensWatching::SummonWarden)
     {
@@ -5715,6 +5733,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (wardenOwner)
         wardenOwner->BindQuestObject(WardensWatching::QuestId, summon, false);
+
+    if (lasherOwner)
+        lasherOwner->BindQuestObject(SomeLikeItHot::QuestId, summon, false);
 
     if (wildlifeRider)
         wildlifeRider->BindQuestObject(DarkshoreWildlifeFlight::QuestId, summon, false);

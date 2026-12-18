@@ -105,6 +105,7 @@
 #include "StratholmeWeaponPlans.h"
 #include "BarrierToEntry.h"
 #include "WardensWatching.h"
+#include "SomeLikeItHot.h"
 #include "BlackrockWeaponBreak.h"
 #include "Overpowered.h"
 #include "PerfumedGuardAnalysis.h"
@@ -1994,6 +1995,14 @@ void Spell::EffectForceCast(SpellEffIndex effIndex)
 
     // normal case
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(triggered_spell_id);
+
+    if (m_spellInfo->Id == SomeLikeItHot::SpitEmber && m_caster->GetEntry() == SomeLikeItHot::Scorpion &&
+        m_caster->GetMapId() == SomeLikeItHot::MapId && triggered_spell_id == SomeLikeItHot::SummonPool)
+    {
+        if (spellInfo && unitTarget->IsAlive() && m_caster->InSamePhase(unitTarget))
+            unitTarget->CastSpell(unitTarget, spellInfo, true, nullptr, nullptr, m_caster->GetGUID());
+        return;
+    }
 
     if (m_spellInfo->Id == TotalWar::Smash && effIndex == EFFECT_1 && triggered_spell_id == TotalWar::BreakKeg)
     {
