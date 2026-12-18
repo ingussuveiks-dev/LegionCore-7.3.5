@@ -153,7 +153,8 @@ class AreaTrigger_at_stormwright_shelf : public AreaTriggerScript
 
 enum eScentLarkorwi
 {
-    QUEST_SCENT_OF_LARKORWI                     = 4291,
+    QUEST_LEGACY_SCENT_OF_LARKORWI              = 4291,
+    QUEST_SCENT_OF_LARKORWI                     = 24732,
     NPC_LARKORWI_MATE                           = 9683
 };
 
@@ -166,13 +167,19 @@ class AreaTrigger_at_scent_larkorwi : public AreaTriggerScript
         {
         }
 
-        bool OnTrigger(Player* player, AreaTriggerEntry const* /*trigger*/, bool /*enter*/) override
+        bool OnTrigger(Player* player, AreaTriggerEntry const* trigger, bool enter) override
         {
-            if (!player->isDead() && player->GetQuestStatus(QUEST_SCENT_OF_LARKORWI) == QUEST_STATUS_INCOMPLETE)
-            {
-                if (!player->FindNearestCreature(NPC_LARKORWI_MATE, 15))
-                    player->SummonCreature(NPC_LARKORWI_MATE, player->GetPositionX()+5, player->GetPositionY(), player->GetPositionZ(), 3.3f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 100000);
-            }
+            if (!enter || !player->IsAlive() || player->GetMapId() != 1 || player->GetZoneId() != 490 ||
+                !player->IsInAreaTriggerRadius(trigger))
+                return false;
+
+            if (player->GetQuestStatus(QUEST_SCENT_OF_LARKORWI) != QUEST_STATUS_INCOMPLETE &&
+                player->GetQuestStatus(QUEST_LEGACY_SCENT_OF_LARKORWI) != QUEST_STATUS_INCOMPLETE)
+                return false;
+
+            if (!player->FindNearestCreature(NPC_LARKORWI_MATE, 15.0f))
+                player->SummonCreature(NPC_LARKORWI_MATE, player->GetPositionX() + 5.0f, player->GetPositionY(),
+                    player->GetPositionZ(), 3.3f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 100000);
 
             return false;
         }
