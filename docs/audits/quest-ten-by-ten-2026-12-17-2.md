@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **6** — atvērts.
-- **34** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **0** — atvērts.
+- **40** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **1** — izņemts beta piedāvājums, dalībnieku ceļš izlaistajā kampaņā pārbaudīts līdz atlīdzībai.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
@@ -151,23 +151,18 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
 | 32143 | A Kind of Magic | NPC 67976 (vietas 1) → NPC 67387 (vietas 0) | NPC/ieskaite 67544 × 1 (1 burv., 1 SmartAI); NPC/ieskaite 67546 × 1 (1 burv., 1 SmartAI); NPC/ieskaite 67547 × 1 (1 burv., 1 SmartAI) | 2 sakrīt | **iepriekš pārbaudīts.** Pārbaudīta ierīce un tās saistītā nodošana. [Regresija](domination-point-scout-o-meters-2026-12-04.md) |
-| 32190 | To Mogujia | NPC 67939 (vietas 1) → NPC 67581 (vietas 0) | NPC/ieskaite 68721 × 1 | 2 sakrīt | **atvērts.** Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko. |
-| 32193 | To Mogujia | NPC 67940 (vietas 1) → NPC 67682 (vietas 0) | NPC/ieskaite 68743 × 1 | 2 sakrīt | **atvērts.** Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko. |
-| 32256 | Rise Of An Empire | NPC 67939 (vietas 1) → NPC 67840 (vietas 0) | NPC/ieskaite 68719 × 1 | 2 sakrīt | **atvērts.** Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko. |
-| 32315 | Anduin's Plea | NPC 67940 (vietas 1) → NPC 67948 (vietas 0) | NPC/ieskaite 68744 × 1 | 2 sakrīt | **atvērts.** Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko. |
+| 32190 | To Mogujia | NPC 67939 (vietas 1) → NPC 67581 (vietas 0) | NPC/ieskaite 68721 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Pārbaudīts oriģinālais lidojums, ejamais ceļš no nolaišanās līdz saņēmējam un atlīdzība. [Regresija](krasarang-campaign-kites-2026-12-18.md) |
+| 32193 | To Mogujia | NPC 67940 (vietas 1) → NPC 67682 (vietas 0) | NPC/ieskaite 68743 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Pārbaudīts oriģinālais lidojums, ejamais ceļš no nolaišanās līdz saņēmējam un atlīdzība. [Regresija](krasarang-campaign-kites-2026-12-18.md) |
+| 32256 | Rise Of An Empire | NPC 67939 (vietas 1) → NPC 67840 (vietas 0) | NPC/ieskaite 68719 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Pārbaudīts oriģinālais lidojums, ejamais ceļš no nolaišanās līdz saņēmējam un atlīdzība. [Regresija](krasarang-campaign-kites-2026-12-18.md) |
+| 32315 | Anduin's Plea | NPC 67940 (vietas 1) → NPC 67948 (vietas 0) | NPC/ieskaite 68744 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Pārbaudīts oriģinālais lidojums, ejamais ceļš no nolaišanās līdz saņēmējam un atlīdzība. [Regresija](krasarang-campaign-kites-2026-12-18.md) |
 | 32326 | Insertion | NPC 67939 (vietas 1) → NPC 68077 (vietas 0) | NPC/ieskaite 69046 × 1 (2 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Īstā pārcelšanās caur Sunreaver Portal aktivizē ieskaiti un aizsargfāzi. Fanlyr nodrošina atlīdzību un nākamo uzdevumu. [Regresija](krasarang-campaign-portals-2026-12-18.md) |
 | 32330 | What's in the Box? | NPC 16802 (vietas 1) → NPC 68084 (vietas 0) | NPC/ieskaite 68086 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 68085 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 68259 × 1 (bez tieša darba avota); saruna 68430 × 1 (bez tieša darba avota) | 1 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Darbojas Arcanis Mechanica, abi magi, privātais Intensifier Disc, Concentrated Sha un Lor’themar. [Regresija](silvermoon-intensifier-2026-12-18.md) |
 | 32331 | The Kirin Tor | NPC 67940 (vietas 1) → NPC 68106 (vietas 0) | NPC/ieskaite 68106 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Īstā pārcelšanās uz Purple Parlor atver Anduin nodošanu un The Fate of Dalaran. [Regresija](krasarang-campaign-portals-2026-12-18.md) |
-| 32351 | Echoes of Thunder | NPC 67939 (vietas 1) → NPC 68287 (vietas 0) | NPC/ieskaite 68723 × 1 | 2 sakrīt | **atvērts.** Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko. |
-| 32355 | The Harmonic Mallet | NPC 67940 (vietas 1) → NPC 68004 (vietas 0) | NPC/ieskaite 68747 × 1 | 2 sakrīt | **atvērts.** Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko. |
+| 32351 | Echoes of Thunder | NPC 67939 (vietas 1) → NPC 68287 (vietas 0) | NPC/ieskaite 68723 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Pārbaudīts oriģinālais lidojums, ejamais ceļš no nolaišanās līdz saņēmējam un atlīdzība. [Regresija](krasarang-campaign-kites-2026-12-18.md) |
+| 32355 | The Harmonic Mallet | NPC 67940 (vietas 1) → NPC 68004 (vietas 0) | NPC/ieskaite 68747 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Pārbaudīts oriģinālais lidojums, ejamais ceļš no nolaišanās līdz saņēmējam un atlīdzība. [Regresija](krasarang-campaign-kites-2026-12-18.md) |
 
 Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE43189E7C2E544CD6090BE595F10D72B3232BE1A4AD9509AF025D8`.
 
-## Vēl atvērti (11)
+## Vēl atvērti (0)
 
-- **32190 To Mogujia**. Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko.
-- **32193 To Mogujia**. Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko.
-- **32256 Rise Of An Empire**. Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko.
-- **32315 Anduin's Plea**. Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko.
-- **32351 Echoes of Thunder**. Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko.
-- **32355 The Harmonic Mallet**. Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko.
+Visi šīs kārtas atvērtie ieraksti pabeigti.
