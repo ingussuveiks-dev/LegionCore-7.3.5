@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **12** — atvērts.
-- **28** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **11** — atvērts.
+- **29** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **1** — izņemts beta piedāvājums, dalībnieku ceļš izlaistajā kampaņā pārbaudīts līdz atlīdzībai.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
@@ -138,7 +138,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 28613 | See You on the Other Side! | NPC 48698 (vietas 1) → NPC 47158 (vietas 0) | — | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Atjaunota kamera un Harrison Jones pie Maker’s Ascent. Abas frakcijas pēc ierašanās saņēma atlīdzību un pieņēma Fortune and Glory. [Pārbaude](uldum-makers-ascent-2026-12-18.md) |
 | 30968 | The Sha of Hatred | NPC 62275 (vietas 1) → NPC 62796 (vietas 0), NPC 62802 (vietas 0, izsaukšanas saites 1) | NPC/ieskaite 62541 × 1 | 3 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Taran atver alas durvis, īstā Sha nāve ieskaita uzvaru un Taoshi pieņem kvestu arī pēc sākotnējā aktora pazušanas. [Pārbaude](townlong-sha-of-hatred-2026-12-18.md) |
 | 30979 | Devastation Below | NPC 61020 (vietas 1) → NPC 62786 (vietas 0) | NPC/ieskaite 62270 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Pēc ierašanās kanjonā Nurong iesaista Voress’thalik. Ieskaitās spēlētāja un pavadoņa pēdējais sitiens. Abas frakcijas saņēma atlīdzību kanjonā. [Regresija](hostile-skies-2026-12-18.md) |
-| 30487 | Comin' Round the Mountain | NPC 59696 (vietas 1) → NPC 60175 (vietas 0) | saruna 60094 × 1 (bez tieša darba avota); NPC/ieskaite 60022 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** Sākums Uncle Cloverleaf 59696 zonā 5841. Nodošana vēl jāizseko. |
+| 30487 | Comin' Round the Mountain | NPC 59696 (vietas 1) → NPC 60175 (vietas 0) | saruna 60094 × 1 (bez tieša darba avota); NPC/ieskaite 60022 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Oriģinālie Ji-Lu rati ieskaita īstu iekāpšanu un ierašanos pie Lucky Bluestring pēc hozenu un Yeti posmiem. [Pārbaude](kun-lai-neverest-cart-2026-12-18.md) |
 | 30592 | The Burlap Trail: To Burlap Waystation | NPC 59701 (vietas 1) → NPC 59703 (vietas 0) | NPC/ieskaite 59527 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** SkyFire 5.4.8 saglabājis Brother Trailscenter 59703 vietu kartē 870. Ar saņēmēja atjaunošanu vien nepietiek, jo jāizseko pašam Trail Packer pavadīšanas 59527 kredītam. |
 | 30794 | Emergency Care | NPC 60694 (vietas 1) → NPC 60785 (vietas 0) | NPC/ieskaite 60720 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](emergency-care-2026-12-17.md) |
 | 26247 | Diplomacy First | NPC 43065 (vietas 1) → NPC 42684 (vietas 0) | — | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](deepholm-diplomacy-2026-12-17.md) |
@@ -163,9 +163,8 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE43189E7C2E544CD6090BE595F10D72B3232BE1A4AD9509AF025D8`.
 
-## Vēl atvērti (12)
+## Vēl atvērti (11)
 
-- **30487 Comin' Round the Mountain**. Sākums Uncle Cloverleaf 59696 zonā 5841. Nodošana vēl jāizseko.
 - **30592 The Burlap Trail: To Burlap Waystation**. SkyFire 5.4.8 saglabājis Brother Trailscenter 59703 vietu kartē 870. Ar saņēmēja atjaunošanu vien nepietiek, jo jāizseko pašam Trail Packer pavadīšanas 59527 kredītam.
 - **32118 Taking Advantage**. Sākums Belloc Brightblade 67847 zonā 6134. Nodošana vēl jāizseko.
 - **32190 To Mogujia**. Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko.
