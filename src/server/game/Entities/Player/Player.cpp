@@ -50,6 +50,7 @@
 #include "WarlordCouncil.h"
 #include "BypassingSecurity.h"
 #include "SlashingWinds.h"
+#include "IsleElsiaBreadcrumbs.h"
 #include "DreadmaulPots.h"
 #include "DreadscarRitualLoot.h"
 #include "BronzebeardFlight.h"
@@ -3435,6 +3436,10 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
 
     if (SlashingWinds::IsBluffActor(creature->GetMapId(), creature->GetEntry(), creature->GetDBTableGUIDLow()) &&
         !canSeeOrDetect(creature))
+        return nullptr;
+
+    if (creature->GetMapId() == IsleElsiaBreadcrumbs::MapId && creature->GetEntry() == IsleElsiaBreadcrumbs::Elsia &&
+        IsleElsiaBreadcrumbs::QuestForSpawn(creature->GetDBTableGUIDLow()) && !canSeeOrDetect(creature))
         return nullptr;
 
     // Baros's Lunarfall campaign turn-in is visible only to the garrison owner.

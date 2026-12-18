@@ -3,9 +3,9 @@
 | Sākotnējais saraksts | Atvērti darba sākumā | Pārbaudīti un pabeigti | Vēl atvērti |
 | --- | ---: | ---: | ---: |
 | [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 59 | 0 |
-| [2. kārta](quest-ten-by-ten-2026-12-17-2.md) | 31 | 12 | 19 |
+| [2. kārta](quest-ten-by-ten-2026-12-17-2.md) | 31 | 14 | 17 |
 | [3. kārta](quest-ten-by-ten-2026-12-17-3.md) | 2 | 0 | 2 |
-| Kopā | 92 | 71 | 21 |
+| Kopā | 92 | 73 | 19 |
 
 - [30650 un 30655 Pandaren Prisoners](ordo-pandaren-prisoners-2026-12-17.md)
 - [32305 un 32637 Overpowered](isle-overpowered-2026-12-17.md)
@@ -52,5 +52,6 @@
 - [41018 Agent of Aid un izlaistās kampaņas Actions on Azeroth atlīdzība](priest-campaign-handoff-2026-12-18.md)
 - [36457 Bypassing Security](bypassing-security-2026-12-18.md)
 - [29335 Into Slashing Winds](slashing-winds-2026-12-18.md)
+- [32523 The Beast Pens un 32524 The Beating of Troll Drums](isle-elsia-breadcrumbs-2026-12-18.md)
 
 Pēc Mariner’s Revenge uzlikšanas un starta pārbaudes dzēsti sešu vecāku būvju `worldserver.exe` un `worldserver.map` dublikāti. Atbrīvoti 1 057 191 441 baiti. Paturētas divas jaunākās atjaunošanas kopijas, visu sešu labojumu avoti, SQL un diagnostika. Vietējā dzēšanas manifesta `fixed/2026-12-17-the-mariners-revenge/diagnostics/removed-obsolete-rollbacks.json` SHA-256 ir `6348B10593C7E2A7D7E5A454613519793C38D68185EAA19E601748DEA3354218`.

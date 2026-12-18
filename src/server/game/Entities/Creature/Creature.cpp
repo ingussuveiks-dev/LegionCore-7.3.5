@@ -17,6 +17,7 @@
  */
 
 #include "Creature.h"
+#include "IsleElsiaBreadcrumbs.h"
 #include "BadYak.h"
 #include "LeaderHozen.h"
 #include "BurlapGrind.h"
@@ -2442,6 +2443,11 @@ bool Creature::hasQuest(uint32 quest_id) const
 
 bool Creature::hasInvolvedQuest(uint32 quest_id) const
 {
+    if (GetMapId() == IsleElsiaBreadcrumbs::MapId && GetEntry() == IsleElsiaBreadcrumbs::Elsia &&
+        (quest_id == IsleElsiaBreadcrumbs::BeastPens || quest_id == IsleElsiaBreadcrumbs::TrollDrums) &&
+        IsleElsiaBreadcrumbs::QuestForSpawn(GetDBTableGUIDLow()) != quest_id)
+        return false;
+
     if (!BadYak::IsQuestGiver(*this, quest_id))
         return false;
     if (!PlaguelandsCaravan::IsQuestActorAtStation(*this, quest_id, true))

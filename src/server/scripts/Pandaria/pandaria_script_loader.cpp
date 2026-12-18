@@ -113,6 +113,7 @@ void AddSC_the_jade_forest();
 
 void AddSC_WanderingIsland();
 void AddSC_timeless_isle();
+void AddSC_isle_elsia_breadcrumbs();
 
 void AddPandariaScripts()
 {
@@ -232,4 +233,5 @@ void AddPandariaScripts()
     AddSC_WanderingIsland();
     AddSC_the_jade_forest();
     AddSC_timeless_isle();
+    AddSC_isle_elsia_breadcrumbs();
 }
