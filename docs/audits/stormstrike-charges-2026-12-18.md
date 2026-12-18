@@ -1,0 +1,7 @@
+# Stormstrike 51876 charges
+
+The reported worldserver diagnostic came from the damage-taken proc for spell 51876. The extracted Legion 7.3.5.26972 records identify effect 69721 as the 20% Nature damage-taken aura, with trigger ID 0, and aura-options record 5393 gives two charges, 100% chance and victim event mask 139944. Effects 69722 and 69723 are immediate cast effects for 188435 and 188436. Those are part of the original attack. The live world data had no corresponding proc-event, proc, spell-trigger or script override.
+
+The legacy damage-taken handler now reports a successful charge-only proc for 51876 on a resolved Nature hit with positive damage. The native proc dispatcher spends one charge per qualifying event and removes the aura on the second. Its event gates remain in force. Physical attacks, cast notifications, misses and fully absorbed hits leave the charges alone. The handler retains the existing fallback and missing-trigger diagnostic for other auras. The repair needs no SQL.
+
+The Release link map attributes the handler to the separately compiled `Unit.obj`. The built executable SHA-256 is `137B5EC44E46CAACF219F33EA55DFAFD6F4E526D13C854E55DAD1876B671B900`. The pre-deployment server log contained 163 matching diagnostics, the active crash directory was empty and `DBErrors.log` was 16,058 bytes. The affected flow is user-led, so separate runtime, native and modeled tests were skipped. Combat charge consumption and post-fix diagnostics remain pending a user replay of an actual 51876 cast.

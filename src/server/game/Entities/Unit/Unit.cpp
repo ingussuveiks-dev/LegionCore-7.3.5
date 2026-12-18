@@ -10342,6 +10342,11 @@ bool Unit::HandleObsModEnergyAuraProc(Unit* victim, DamageInfo* /*dmgInfoProc*/,
 bool Unit::HandleModDamagePctTakenAuraProc(Unit* victim, DamageInfo* dmgInfoProc, AuraEffect* triggeredByAura, SpellInfo const* procSpell, uint32 procFlags, uint32 procEx, double cooldown)
 {
     SpellInfo const* dummySpell = triggeredByAura->GetSpellInfo();
+    // Stormstrike amplifies two Nature hits. A qualifying hit spends a charge without casting a spell.
+    if (dummySpell->Id == 51876)
+        return (procFlags & PROC_FLAG_TAKEN_DAMAGE) && !(procEx & PROC_EX_ON_CAST) &&
+            (dmgInfoProc->GetSchoolMask() & SPELL_SCHOOL_MASK_NATURE) && dmgInfoProc->GetDamage() > 0;
+
     // Shadow Shield's effect 0 only reduces incoming damage. Effect 1 already
     // triggers 115234 and consumes a shield stack through its spell script.
     // Do not try to trigger spell 0 (or trigger 115234 a second time) here.
