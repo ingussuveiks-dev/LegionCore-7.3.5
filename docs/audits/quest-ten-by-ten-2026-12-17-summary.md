@@ -1,6 +1,6 @@
 # Trīs 10 × 10 kvesta pārbaudes kārtas
 
-Pēc turpmākajām pārbaudēm no sākotnējiem 115 atvērti paliek **103**. Šīs lapas tabula rāda stāvokli pēc sākotnējām trim kārtām. [Turpinājuma audits](quest-open-115-follow-up-2026-12-17.md)
+Pēc turpmākajām servera pārbaudēm no sākotnējiem 115 ierakstiem palikuši **0 atvērti**. Šīs lapas tabula rāda stāvokli pēc sākotnējām trim kārtām. [Pēdējo 92 ierakstu audits](quest-open-92-follow-up-2026-12-17.md)
 
 Atlasīti 300 atšķirīgi ieslēgti kvesti no 1.–100. līmeņa uzdevumu kataloga. Katra kārta aptver desmit grupas ar desmit kvestiem. Atlasītie ID nepārklājas ar iepriekšējām Markdown audita tabulām. Šajā izlasē izmantota darba bāze, Legion 26972 klienta dati, TDB 735.00 un attiecīgajiem gadījumiem vietējais SkyFire vai jaunākas TrinityCore bāzes arhīvs.
 

@@ -54,6 +54,15 @@ bool GarrisonMap::AddPlayerToMap(Player* player, bool initPlayer /*= true*/)
     return InstanceMap::AddPlayerToMap(player, initPlayer);
 }
 
+void GarrisonMap::RemovePlayerFromMap(Player* player, bool remove)
+{
+    if (player->GetGUID() == _owner)
+        if (auto* garrison = player->GetGarrisonPtr())
+            garrison->RemoveMenagerieActors(*this);
+
+    InstanceMap::RemovePlayerFromMap(player, remove);
+}
+
 bool GarrisonMap::onEnsureGridLoaded(NGrid* grid, Cell const& _cell)
 {
     if (!_garrison)

@@ -4,7 +4,8 @@
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
 - **95** — izsekots avots.
-- **2** — atvērts.
+- **0** — atvērts.
+- **2** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **2** — izsekojams dinamiskais avots.
 - **1** — izsekojams īpašas grūtības avots.
 
@@ -160,7 +161,6 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f9102108dc77a8ad9f53`.
 
-## Vēl atvērti (2)
+## Vēl atvērti (0)
 
-- **37644 Mastering the Menagerie**. Mark of Pet Mastery 116378 jānopelna, uzvarot garnizona dienas viesi. Trūkst pilna 7.3.5 rotācijas aktora, kaujas un priekšmeta piešķiršanas ceļa. [Alianses kvests](https://www.wowhead.com/quest=37644/mastering-the-menagerie)
-- **37645 Mastering the Menagerie**. Tas pats 116378 rotācijas un faktiskas uzvaras ceļš jāpārbauda Ordas garnizonam. [Ordas kvests](https://www.wowhead.com/quest=37645/mastering-the-menagerie)
+Visi šīs kārtas atvērtie ieraksti pabeigti.

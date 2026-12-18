@@ -4,8 +4,8 @@
 | --- | ---: | ---: | ---: |
 | [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 59 | 0 |
 | [2. kārta](quest-ten-by-ten-2026-12-17-2.md) | 31 | 31 | 0 |
-| [3. kārta](quest-ten-by-ten-2026-12-17-3.md) | 2 | 0 | 2 |
-| Kopā | 92 | 90 | 2 |
+| [3. kārta](quest-ten-by-ten-2026-12-17-3.md) | 2 | 2 | 0 |
+| Kopā | 92 | 92 | 0 |
 
 - [30650 un 30655 Pandaren Prisoners](ordo-pandaren-prisoners-2026-12-17.md)
 - [32305 un 32637 Overpowered](isle-overpowered-2026-12-17.md)
@@ -64,5 +64,6 @@
 - [32330 What’s in the Box?](silvermoon-intensifier-2026-12-18.md)
 - [32326 Insertion un 32331 The Kirin Tor](krasarang-campaign-portals-2026-12-18.md)
 - [32190, 32193, 32256, 32315, 32351 un 32355 Krasarang kampaņas lidojumi](krasarang-campaign-kites-2026-12-18.md)
+- [37644 un 37645 Mastering the Menagerie](draenor-menagerie-2026-12-18.md)
 
 Pēc Mariner’s Revenge uzlikšanas un starta pārbaudes dzēsti sešu vecāku būvju `worldserver.exe` un `worldserver.map` dublikāti. Atbrīvoti 1 057 191 441 baiti. Paturētas divas jaunākās atjaunošanas kopijas, visu sešu labojumu avoti, SQL un diagnostika. Vietējā dzēšanas manifesta `fixed/2026-12-17-the-mariners-revenge/diagnostics/removed-obsolete-rollbacks.json` SHA-256 ir `6348B10593C7E2A7D7E5A454613519793C38D68185EAA19E601748DEA3354218`.

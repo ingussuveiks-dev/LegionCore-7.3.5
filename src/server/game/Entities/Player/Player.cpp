@@ -19731,6 +19731,7 @@ bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const&
             return scale >= 100.0f;
         }
         case QUEST_OBJECTIVE_PET_TRAINER_DEFEAT:
+        case QUEST_OBJECTIVE_DEFEATBATTLEPET:
         case QUEST_OBJECTIVE_MONSTER:
         case QUEST_OBJECTIVE_ITEM:
         case QUEST_OBJECTIVE_GAMEOBJECT:

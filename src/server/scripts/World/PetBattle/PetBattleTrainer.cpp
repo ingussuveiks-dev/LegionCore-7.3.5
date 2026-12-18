@@ -12,6 +12,9 @@
 #include "BattlePetData.h"
 #include "QuestData.h"
 #include "PetBattleSystem.h"
+#include "Garrison.h"
+#include "ConditionMgr.h"
+#include "World.h"
 
 enum
 {
@@ -52,6 +55,19 @@ public:
 
         void UpdateAI(uint32 /*diff*/) override { }
 
+        void OnSpellClick(Unit* clicker) override
+        {
+            auto* player = clicker->ToPlayer();
+            auto* garrison = player ? player->GetGarrisonPtr() : nullptr;
+            if (!garrison || !sWorld->getBoolConfig(CONFIG_PET_BATTLES) ||
+                player->GetVehicle() || player->HasPendingTeleport() || player->IsSpectator())
+                return;
+
+            uint32 quest = 0;
+            if (auto const* challenge = garrison->GetMenagerieChallenge(*me, quest))
+                Fight(player, me, PetBattleTrainerFightActionID, challenge, quest);
+        }
+
         void sGossipHello(Player* player) override
         {
             if (me->isQuestGiver())
@@ -78,6 +94,12 @@ public:
 
     bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
     {
+        return Fight(player, creature, action);
+    }
+
+    static bool Fight(Player* player, Creature* creature, uint32 action,
+        DraenorMenagerie::Challenge const* challenge = nullptr, uint32 menagerieQuest = 0)
+    {
         player->PlayerTalkClass->ClearMenus();
 
         if (action == PetBattleTrainerFightActionID)
@@ -88,13 +110,13 @@ public:
             if (isBert && player->GetQuestStatus(BertsBots) != QUEST_STATUS_INCOMPLETE)
                 return true;
 
-            static float distance = 10.0f;
+            float const distance = challenge ? 6.0f : 10.0f;
 
             float l_X = creature->m_positionX + (std::cos(creature->GetOrientation()) * distance);
             float l_Y = creature->m_positionY + (std::sin(creature->GetOrientation()) * distance);
             auto getBattleFloor = [&](float x, float y)
             {
-                if (isBert)
+                if (isBert || challenge)
                     return player->GetMap()->GetHeight(player->GetPhases(), x, y, creature->GetPositionZ() + 2.0f, true, 5.0f, nullptr, player);
                 return player->GetMap()->GetHeight(x, y, MAX_HEIGHT);
             };
@@ -108,7 +130,7 @@ public:
 
             Position battleCenterPosition = Position((playerPosition.m_positionX + trainerPosition.m_positionX) / 2, (playerPosition.m_positionY + trainerPosition.m_positionY) / 2, 0.0f, trainerPosition.GetOrientation() + M_PI);
             battleCenterPosition.m_positionZ = getBattleFloor(battleCenterPosition.m_positionX, battleCenterPosition.m_positionY);
-            if (isBert && (std::abs(l_Z - creature->GetPositionZ()) > 2.0f ||
+            if ((isBert || challenge) && (std::abs(l_Z - creature->GetPositionZ()) > 2.0f ||
                 std::abs(battleCenterPosition.GetPositionZ() - creature->GetPositionZ()) > 2.0f))
             {
                 player->GetSession()->SendPetBattleRequestFailed(PETBATTLE_REQUEST_NOT_HERE_UNEVEN_GROUND);
@@ -146,7 +168,27 @@ public:
                     if (petSlots[slot])
                         highestLevel = std::max<uint8>(highestLevel, petSlots[slot]->Level);
 
-            auto team = sBattlePetDataStore->GetPetBattleTrainerTeam(creature->GetEntry());
+            std::vector<BattlePetNpcTeamMember> team;
+            if (challenge)
+            {
+                for (uint32 species : challenge->Species)
+                    if (species)
+                    {
+                        if (!sBattlePetSpeciesStore.LookupEntry(species))
+                        {
+                            sPetBattleSystem->RemoveRequest(battleRequest->RequesterGuid);
+                            return true;
+                        }
+                        BattlePetNpcTeamMember member{};
+                        member.Specie = species;
+                        member.minlevel = member.maxlevel = 25;
+                        member.minquality = 3;
+                        member.BreedIDs.insert(3);
+                        team.push_back(member);
+                    }
+            }
+            else
+                team = sBattlePetDataStore->GetPetBattleTrainerTeam(creature->GetEntry());
             if (isBert)
                 std::sort(team.begin(), team.end(), [](auto const& left, auto const& right) { return left.Specie > right.Specie; });
             uint32 wildsPetCount = 0;
@@ -188,9 +230,11 @@ public:
                 uint8 randQuality = sBattlePetDataStore->GetRandomQuailty();
                 battlePetInstance->Quality = v.minquality > randQuality ? v.minquality : randQuality;
                 battlePetInstance->Breed = sBattlePetDataStore->GetRandomBreedID(v.BreedIDs);
-                if (isBert)
+                if (isBert || challenge)
                 {
-                    battlePetInstance->Level = highestLevel;
+                    battlePetInstance->Level = challenge ? v.minlevel : highestLevel;
+                    if (challenge)
+                        battlePetInstance->Quality = v.minquality;
                     battlePetInstance->UpdateAbilities();
                 }
                 else
@@ -243,6 +287,8 @@ public:
             petBattle->PveBattleType = PVE_PETBATTLE_TRAINER;
             if (isBert)
                 petBattle->TrainerQuestAttempt = player->GetQuestCancellationReceipt(BertsBots);
+            if (menagerieQuest)
+                petBattle->TrainerQuestAttempt = player->GetQuestCancellationReceipt(menagerieQuest);
 
             player->_petBattleId = petBattle->ID;
 
@@ -271,7 +317,21 @@ public:
     }
 };
 
+class condition_draenor_menagerie_quest : public ConditionScript
+{
+public:
+    condition_draenor_menagerie_quest() : ConditionScript("condition_draenor_menagerie_quest") { }
+
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo& source) override
+    {
+        auto* player = source.mConditionTargets[0] ? source.mConditionTargets[0]->ToPlayer() : nullptr;
+        auto* garrison = player ? player->GetGarrisonPtr() : nullptr;
+        return garrison && garrison->CanOfferMenagerieQuest(condition->SourceEntry);
+    }
+};
+
 void AddSC_npc_PetBattleTrainer()
 {
     new npc_PetBattleTrainer;
+    new condition_draenor_menagerie_quest;
 }

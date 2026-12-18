@@ -33,6 +33,7 @@ public:
     void InitVisibilityDistance() override;
 
     bool AddPlayerToMap(Player* player, bool initPlayer = true) override;
+    void RemovePlayerFromMap(Player* player, bool remove) override;
 
 private:
     bool onEnsureGridLoaded(NGrid* grid, Cell const& cell) override;

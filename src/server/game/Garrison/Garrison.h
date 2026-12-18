@@ -25,6 +25,7 @@
 #include "GarrisonFollower.h"
 #include "GarrisonMission.h"
 #include "GarrisonPlot.h"
+#include "DraenorMenagerie.h"
 
 #define MAX_BUILDING_SAVE_DATA 5
 
@@ -229,6 +230,9 @@ public:
     GarrisonFactionIndex GetFaction() const;
     static uint32 GetDailyInnGuest();
     bool CanOfferInnQuest(uint8 minimumLevel) const;
+    bool CanOfferMenagerieQuest(uint32 questId) const;
+    DraenorMenagerie::Challenge const* GetMenagerieChallenge(Creature const& actor, uint32& questId) const;
+    void RemoveMenagerieActors(Map& map);
 
     // Plots
     std::vector<Plot*> GetPlots();
@@ -341,6 +345,8 @@ protected:
     bool IsInOwnGarrison() const;
     Follower const* FindGemBoutiqueFollower() const;
     void RefreshGemBoutique();
+    void RefreshMenagerie();
+    uint8 GetActiveMenagerieLevel() const;
     Map* FindMap() const;
     void InitializePlots(uint8 type);
     GarrisonError CheckBuildingPlacement(uint32 garrPlotInstanceId, uint32 garrBuildingId, bool byQuest = false) const;
@@ -364,6 +370,8 @@ protected:
     TalentSet _classHallTalentStore;
     uint32 talentResearchTimer = 0;
     IntervalTimer updateTimer;
+    std::array<ObjectGuid, 4> _menagerieActors;
+    uint64 _menagerieReset = 0;
 };
 
 #endif // Garrison_h__

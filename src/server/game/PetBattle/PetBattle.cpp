@@ -21,6 +21,7 @@
 #include "BattlePetPackets.h"
 #include "InstanceScript.h"
 #include "QuestObjectScope.h"
+#include "Garrison.h"
 
 #define PETBATTLE_UPDATE_INTERVAL 300
 
@@ -1490,6 +1491,21 @@ void PetBattle::Finish(uint32 winnerTeamID, bool aborted, bool ignoreAbandonPena
                 if (auto trainer = ObjectAccessor::GetObjectInOrOutOfWorld(Teams[PETBATTLE_PVE_TEAM_ID]->OwnerGuid, static_cast<Creature*>(nullptr)))
                 {
                     player->QuestObjectiveSatisfy(trainer->GetEntry(), 1, QUEST_OBJECTIVE_PET_TRAINER_DEFEAT, trainer->GetGUID());
+
+                    if (TrainerQuestAttempt)
+                        if (auto* garrison = player->GetGarrisonPtr())
+                        {
+                            uint32 currentQuest = 0;
+                            auto const* challenge = garrison->GetMenagerieChallenge(*trainer, currentQuest);
+                            if (challenge && currentQuest && player->GetQuestStatus(currentQuest) == QUEST_STATUS_INCOMPLETE &&
+                                TrainerQuestAttempt == player->GetQuestCancellationReceipt(currentQuest))
+                            {
+                                if (currentQuest == DraenorMenagerie::AllianceUnlock || currentQuest == DraenorMenagerie::HordeUnlock)
+                                    player->QuestObjectiveSatisfy(challenge->Species[0], 1, QUEST_OBJECTIVE_DEFEATBATTLEPET, trainer->GetGUID());
+                                else if (player->HasQuestForItem(DraenorMenagerie::Mark) && !player->GetItemCount(DraenorMenagerie::Mark, true))
+                                    player->AddItem(DraenorMenagerie::Mark, 1);
+                            }
+                        }
 
                     // Scenario pet-battle objectives need the winning player,
                     // which ordinary quest objective credit does not expose.

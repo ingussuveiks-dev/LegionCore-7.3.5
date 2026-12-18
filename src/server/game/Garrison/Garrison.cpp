@@ -24,6 +24,7 @@
 #include "GarrisonMgr.h"
 #include "MapManager.h"
 #include "ObjectMgr.h"
+#include "QuestData.h"
 #include "VehicleDefines.h"
 #include "MiscPackets.h"
 #include "InstanceScript.h"
@@ -1009,6 +1010,159 @@ bool Garrison::IsInOwnGarrison() const
         _owner->GetInstanceId() == _owner->GetGUIDLow();
 }
 
+uint8 Garrison::GetActiveMenagerieLevel() const
+{
+    for (auto const& [id, plot] : _plots)
+        if (plot.BuildingInfo.PacketInfo && plot.BuildingInfo.PacketInfo->Active)
+            if (auto const* building = sGarrBuildingStore.LookupEntry(plot.BuildingInfo.PacketInfo->GarrBuildingID);
+                building && building->GarrTypeID == GARRISON_TYPE_GARRISON && building->BuildingType == GARR_BTYPE_MENAGERIE)
+                return building->UpgradeLevel;
+    return 0;
+}
+
+bool Garrison::CanOfferMenagerieQuest(uint32 questId) const
+{
+    using namespace DraenorMenagerie;
+    if (!IsInOwnGarrison() || GetGarrisonLevel() < 3)
+        return false;
+
+    bool const horde = _owner->GetTeam() == HORDE;
+    uint32 const unlock = horde ? HordeUnlock : AllianceUnlock;
+    uint32 const basic = horde ? HordeDaily : AllianceDaily;
+    uint32 const mastery = horde ? HordeMastery : AllianceMastery;
+    uint8 const level = GetActiveMenagerieLevel();
+    if (questId == unlock)
+        return !level;
+    if (!level || questId != (level >= 3 ? mastery : basic))
+        return false;
+
+    uint32 const other = questId == mastery ? basic : mastery;
+    auto const* alternate = sQuestDataStore->GetQuestTemplate(other);
+    return alternate && !_owner->IsActiveQuest(other) && _owner->SatisfyQuestDay(alternate, false);
+}
+
+DraenorMenagerie::Challenge const* Garrison::GetMenagerieChallenge(Creature const& actor, uint32& questId) const
+{
+    using namespace DraenorMenagerie;
+    if (!IsInOwnGarrison() || GetGarrisonLevel() < 3 || _owner->GetMap() != actor.GetMap() || !actor.IsAlive() || actor.IsDespawn())
+        return nullptr;
+
+    bool const horde = _owner->GetTeam() == HORDE;
+    if (GetActiveMenagerieLevel())
+    {
+        uint64 const reset = sWorld->GetNextDailyQuestsResetTime();
+        auto const& challenge = Rotation[(reset / DAY) % Rotation.size()];
+        if (reset && reset == _menagerieReset && actor.GetGUID() == _menagerieActors[0] && actor.GetEntry() == challenge.Actor)
+        {
+            uint32 const basic = horde ? HordeDaily : AllianceDaily;
+            uint32 const mastery = horde ? HordeMastery : AllianceMastery;
+            questId = _owner->IsActiveQuest(mastery) ? mastery : _owner->IsActiveQuest(basic) ? basic : 0;
+            if (questId)
+            {
+                auto const* alternate = sQuestDataStore->GetQuestTemplate(questId == mastery ? basic : mastery);
+                if (!alternate || !_owner->SatisfyQuestDay(alternate, false))
+                    questId = 0;
+            }
+            return &challenge;
+        }
+        return nullptr;
+    }
+
+    questId = horde ? HordeUnlock : AllianceUnlock;
+    if (_owner->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE)
+        return nullptr;
+    auto const& pests = horde ? HordePests : AlliancePests;
+    for (size_t i = 0; i != pests.size(); ++i)
+        if (actor.GetGUID() == _menagerieActors[i + 1] && actor.GetEntry() == pests[i].Actor)
+            return &pests[i];
+    return nullptr;
+}
+
+void Garrison::RefreshMenagerie()
+{
+    using namespace DraenorMenagerie;
+    if (GetGarrisonLevel() < 3)
+        return;
+
+    Map& map = *_owner->GetMap();
+    bool const horde = _owner->GetTeam() == HORDE;
+    bool const active = GetActiveMenagerieLevel() != 0;
+    uint32 const unlock = horde ? HordeUnlock : AllianceUnlock;
+    uint64 const reset = sWorld->GetNextDailyQuestsResetTime();
+    std::array<uint32, 4> desired{};
+    if (active && reset)
+    {
+        auto const& challenge = Rotation[(reset / DAY) % Rotation.size()];
+        desired[0] = challenge.Actor;
+        if (challenge.Species[1])
+            for (size_t i = 0; i != challenge.Species.size(); ++i)
+                if (auto const* species = sBattlePetSpeciesStore.LookupEntry(challenge.Species[i]))
+                    desired[i + 1] = species->CreatureID;
+    }
+    else if (!active && !_owner->GetQuestRewardStatus(unlock))
+    {
+        auto const& pests = horde ? HordePests : AlliancePests;
+        for (size_t i = 0; i != pests.size(); ++i)
+            desired[i + 1] = pests[i].Actor;
+    }
+
+    Position const site = horde ? Position(5623.56f, 4653.67f, 142.46f, float(M_PI)) :
+        Position(1909.03f, 350.80f, 88.97f, float(M_PI));
+    if (!_owner->IsWithinDist2d(&site, 90.f))
+        return;
+
+    for (size_t i = 0; i != desired.size(); ++i)
+    {
+        if (auto* existing = map.GetCreature(_menagerieActors[i]))
+        {
+            if (existing->GetEntry() == desired[i] && (!active || _menagerieReset == reset))
+                continue;
+            existing->AddObjectToRemoveList();
+        }
+        _menagerieActors[i].Clear();
+        if (!desired[i])
+            continue;
+
+        Position stand = site;
+        if (i)
+        {
+            stand.m_positionX += 4.f;
+            stand.m_positionY += (float(i) - 2.f) * 3.f;
+        }
+        float const floor = map.GetHeight(_owner->GetPhases(), stand.GetPositionX(), stand.GetPositionY(),
+            site.GetPositionZ() + 2.f, true, 6.f, nullptr, _owner);
+        if (!std::isfinite(floor) || std::abs(floor - site.GetPositionZ()) > 2.f)
+            continue;
+        stand.m_positionZ = floor;
+        auto actor = std::make_unique<Creature>();
+        if (!actor->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), &map, _owner->GetPhaseMask(), desired[i], 0, 0,
+            stand.GetPositionX(), stand.GetPositionY(), stand.GetPositionZ(), stand.GetOrientation()))
+            continue;
+        actor->SetHomePosition(stand);
+        actor->SetPhaseId(_owner->GetPhases(), false);
+        actor->AddPlayerInPersonnalVisibilityList(_owner->GetGUID());
+        actor->SetReactState(REACT_PASSIVE);
+        actor->setFaction(35);
+        actor->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_WILD_BATTLE_PET | UNIT_NPC_FLAG_SPELLCLICK);
+        if (!active || !i)
+            actor->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        if (map.AddToMap(actor.get()))
+            _menagerieActors[i] = actor.release()->GetGUID();
+    }
+    _menagerieReset = reset;
+}
+
+void Garrison::RemoveMenagerieActors(Map& map)
+{
+    for (ObjectGuid& guid : _menagerieActors)
+    {
+        if (auto* actor = map.GetCreature(guid))
+            actor->AddObjectToRemoveList();
+        guid.Clear();
+    }
+    _menagerieReset = 0;
+}
+
 Follower const* Garrison::FindGemBoutiqueFollower() const
 {
     for (auto const& [id, follower] : _followers[GARRISON_TYPE_GARRISON])
@@ -1158,7 +1312,10 @@ void Garrison::Update(uint32 diff)
 
     bool const inOwnGarrison = IsInOwnGarrison();
     if (inOwnGarrison)
+    {
         RefreshGemBoutique();
+        RefreshMenagerie();
+    }
     uint32 const dailyGuest = inOwnGarrison ? GetDailyInnGuest() : 0;
     for (std::pair<const uint32, Plot>& plot : _plots)
     {
@@ -2879,9 +3036,10 @@ void Garrison::OnQuestReward(uint32 questID)
             PlaceBuilding(67, 64, true);
             break;
         // Open Pet Menagerie PlotID = 81 & BuildID = 42
-        case 36483:
-        case 36662:
-            PlaceBuilding(81, 42, true);
+        case DraenorMenagerie::AllianceUnlock:
+        case DraenorMenagerie::HordeUnlock:
+            if (!GetActiveMenagerieLevel())
+                PlaceBuilding(81, 42, true);
             break;
         default:
             break;
