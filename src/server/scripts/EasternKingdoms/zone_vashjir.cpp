@@ -9,6 +9,7 @@
 #include "Item.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "NespirahContact.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -788,6 +789,7 @@ public:
 #include "vashjir_wake_of_destruction.h"
 #include "vashjir_damplight_vision.h"
 #include "vashjir_damplight_defense.h"
+#include "vashjir_nespirah_contact.h"
 
 class vashjir_first_vision : public PlayerScript
 {
@@ -865,6 +867,7 @@ void AddSC_zone_vashjir()
     RegisterCreatureAI(npc_vashjir_damplight_fathom_lord);
     RegisterSpellScript(spell_vashjir_damplight_tsunami);
     new player_vashjir_damplight_defense();
+    new npc_vashjir_earthmender_duarn();
     RegisterSpellScript(spell_vashjir_battlemaiden_blade);
     RegisterSpellScript(spell_vashjir_battlemaiden_avatar);
     RegisterSpellScript(spell_vashjir_first_vision_reward);

@@ -176,6 +176,7 @@
 #include "QuestLootChest.h"
 #include "QuestDef.h"
 #include "QuestArrival.h"
+#include "NespirahContact.h"
 #include "UnGoroPylons.h"
 #include "UnGoroObservations.h"
 #include "StormheimAssaultActors.h"
@@ -19868,6 +19869,13 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == NespirahContact::QuestId && !GetQuestObjectiveData(NespirahContact::QuestId, NespirahContact::Duarn))
+    {
+        if (GetQuestStatus(NespirahContact::QuestId) == QUEST_STATUS_COMPLETE)
+            IncompleteQuest(NespirahContact::QuestId);
+        return false;
+    }
+
     if (quest->GetQuestId() == MokMorokkChallenge::QuestId)
     {
         auto const* progress = getQuestStatus(MokMorokkChallenge::QuestId);
@@ -23201,6 +23209,10 @@ bool Player::TalkedToCreature(uint32 entry, ObjectGuid guid)
     {
         uint32 questid = GetQuestSlotQuestId(i);
         if (!questid)
+            continue;
+
+        // Duarn's gossip event delivers this objective after his last reply.
+        if (questid == NespirahContact::QuestId && entry == NespirahContact::Duarn)
             continue;
 
         if (questid == 40003 && ((entry >= 97983 && entry <= 97985) || entry == 98186))
