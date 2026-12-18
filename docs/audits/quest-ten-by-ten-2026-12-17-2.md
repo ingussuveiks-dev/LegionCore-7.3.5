@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **9** — atvērts.
-- **31** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **8** — atvērts.
+- **32** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **1** — izņemts beta piedāvājums, dalībnieku ceļš izlaistajā kampaņā pārbaudīts līdz atlīdzībai.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
@@ -156,7 +156,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 32256 | Rise Of An Empire | NPC 67939 (vietas 1) → NPC 67840 (vietas 0) | NPC/ieskaite 68719 × 1 | 2 sakrīt | **atvērts.** Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko. |
 | 32315 | Anduin's Plea | NPC 67940 (vietas 1) → NPC 67948 (vietas 0) | NPC/ieskaite 68744 × 1 | 2 sakrīt | **atvērts.** Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko. |
 | 32326 | Insertion | NPC 67939 (vietas 1) → NPC 68077 (vietas 0) | NPC/ieskaite 69046 × 1 (2 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko. |
-| 32330 | What's in the Box? | NPC 16802 (vietas 1) → NPC 68084 (vietas 0) | NPC/ieskaite 68086 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 68085 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 68259 × 1 (bez tieša darba avota); saruna 68430 × 1 (bez tieša darba avota) | 1 sakrīt | **atvērts.** TDB735 ir 68084 un 68430 precīzās vietas. Jāizseko dialogam un pašas kastes atklāšanas rituāla kredītam, pirms atjauno stāsta aktorus. |
+| 32330 | What's in the Box? | NPC 16802 (vietas 1) → NPC 68084 (vietas 0) | NPC/ieskaite 68086 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 68085 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 68259 × 1 (bez tieša darba avota); saruna 68430 × 1 (bez tieša darba avota) | 1 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Darbojas Arcanis Mechanica, abi magi, privātais Intensifier Disc, Concentrated Sha un Lor’themar. [Regresija](silvermoon-intensifier-2026-12-18.md) |
 | 32331 | The Kirin Tor | NPC 67940 (vietas 1) → NPC 68106 (vietas 0) | NPC/ieskaite 68106 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko. |
 | 32351 | Echoes of Thunder | NPC 67939 (vietas 1) → NPC 68287 (vietas 0) | NPC/ieskaite 68723 × 1 | 2 sakrīt | **atvērts.** Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko. |
 | 32355 | The Harmonic Mallet | NPC 67940 (vietas 1) → NPC 68004 (vietas 0) | NPC/ieskaite 68747 × 1 | 2 sakrīt | **atvērts.** Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko. |
@@ -170,7 +170,6 @@ Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE431
 - **32256 Rise Of An Empire**. Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko.
 - **32315 Anduin's Plea**. Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko.
 - **32326 Insertion**. Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko.
-- **32330 What's in the Box?**. TDB735 ir 68084 un 68430 precīzās vietas. Jāizseko dialogam un pašas kastes atklāšanas rituāla kredītam, pirms atjauno stāsta aktorus.
 - **32331 The Kirin Tor**. Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko.
 - **32351 Echoes of Thunder**. Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko.
 - **32355 The Harmonic Mallet**. Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko.

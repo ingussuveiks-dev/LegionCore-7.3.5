@@ -255,6 +255,7 @@ void AddSC_isle_of_queldanas();
 void AddSC_loch_modan();
 void AddSC_redridge_mountains();
 void AddSC_silvermoon_city();
+void AddSC_silvermoon_intensifier();
 void AddSC_silverpine_forest();
 void AddSC_stormwind_city();
 void AddSC_stranglethorn_vale();
@@ -526,6 +527,7 @@ void AddEasternKingdomsScripts()
     AddSC_loch_modan();
     AddSC_redridge_mountains();
     AddSC_silvermoon_city();
+    AddSC_silvermoon_intensifier();
     AddSC_silverpine_forest();
     AddSC_stormwind_city();
     AddSC_stranglethorn_vale();
