@@ -5,12 +5,32 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
 
 from audit_level_quests import (
-    LEGACY_ZERO_OBJECTIVES, classify_instance_rewards, classify_retired_route, lfg_reward_sources, pvp_reward_sources,
-    scenario_reward_sources,
+    LEGACY_ZERO_OBJECTIVES, audit_prerequisites, classify_instance_rewards, classify_retired_route,
+    lfg_reward_sources, pvp_reward_sources, quest_prerequisites, scenario_reward_sources,
 )
 
 
 class InstanceRewardAuditTest(unittest.TestCase):
+    def test_prerequisites_include_direct_and_reverse_links_with_native_status(self):
+        quests = {6541: {}, 13612: {}, 28493: {}, 28876: {}, 30000: {"RewardNextQuest": 13612}}
+        addons = {
+            6541: {"NextQuestID": 13612}, 13612: {"PrevQuestID": 6541},
+            28493: {"NextQuestID": 13612}, 28876: {"NextQuestID": -13612},
+            30000: {"PrevQuestID": 50000, "NextQuestID": 50000}, 50000: {"NextQuestID": 13612},
+        }
+        links = quest_prerequisites(quests, addons)
+        self.assertEqual(links, {13612: {6541, 28493, -28876}})
+        routes, finding = audit_prerequisites(links[13612], {6541})
+        self.assertEqual(finding, "previous_quest_disabled_with_alternative")
+        self.assertEqual(routes, [
+            {"quest": 6541, "status": "rewarded", "disabled": True},
+            {"quest": 28493, "status": "rewarded", "disabled": False},
+            {"quest": 28876, "status": "status_not_none", "disabled": False},
+        ])
+        self.assertEqual(audit_prerequisites(links[13612], {6541, 28493, 28876})[1], "previous_quest_disabled")
+        self.assertIsNone(audit_prerequisites(links[13612], set())[1])
+        self.assertEqual(audit_prerequisites((), {6541}), ([], None))
+
     def test_legacy_zero_objectives_require_exact_quest_row_type_actor_and_amount(self):
         for key, source in (((40373, 286169, 0, 100166, 0), 39687), ((42449, 284257, 1, 137621, 0), 42448)):
             self.assertEqual(LEGACY_ZERO_OBJECTIVES.get(key), source)

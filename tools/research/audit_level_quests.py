@@ -106,6 +106,31 @@ def integers(row, *keys):
     return [number(row, key) for key in keys]
 
 
+def quest_prerequisites(quests, addons):
+    # QuestDataStore loads direct PrevQuestID and reverse NextQuestID as
+    # alternative prerequisite links. Admission may also require an exclusive group.
+    prerequisites = defaultdict(set)
+    for quest, addon in addons.items():
+        if quest not in quests:
+            continue
+        previous, successor = integers(addon, "PrevQuestID", "NextQuestID")
+        if previous and abs(previous) in quests:
+            prerequisites[quest].add(previous)
+        if successor and abs(successor) in quests:
+            prerequisites[abs(successor)].add(quest if successor > 0 else -quest)
+    return prerequisites
+
+
+def audit_prerequisites(links, disabled):
+    routes = [{"quest": abs(link), "status": "rewarded" if link > 0 else "status_not_none",
+               "disabled": abs(link) in disabled} for link in sorted(links, key=lambda link: (abs(link), link))]
+    if not any(route["disabled"] for route in routes):
+        return routes, None
+    if all(route["disabled"] for route in routes):
+        return routes, "previous_quest_disabled"
+    return routes, "previous_quest_disabled_with_alternative"
+
+
 def trace_self_turnin_offers(records, quests):
     # A self turn-in can publish RewardNextQuest or accept it automatically.
     # Start with known offers so a chain without an entry does not hide a gap.
@@ -373,6 +398,7 @@ class Audit:
         self.max_level = max_level
         self.quests = {number(r, "ID"): r for r in e.rows("quests")}
         self.addons = {number(r, "ID"): r for r in e.rows("addons")}
+        self.prerequisites = quest_prerequisites(self.quests, self.addons)
         self.primary_scope = {q for q, r in self.quests.items()
                               if any(min_level <= number(r, k) <= max_level for k in ("QuestLevel", "MinLevel"))}
         self.scope = self.primary_scope.copy()
@@ -914,8 +940,11 @@ class Audit:
         for value in [*integers(addon, "PrevQuestID", "NextQuestID"), number(row, "RewardNextQuest")]:
             if value and abs(value) not in self.quests:
                 findings.add("chain_link_template_missing")
-        if number(addon, "PrevQuestID") > 0 and number(addon, "PrevQuestID") in self.disabled:
-            findings.add("previous_quest_disabled")
+        prerequisites, finding = audit_prerequisites(self.prerequisites.get(quest, ()), self.disabled)
+        if prerequisites:
+            result["prerequisites"] = prerequisites
+        if finding:
+            findings.add(finding)
         relations = []
         for relation in self.relations.get(quest, []):
             kind, entry = relation["kind"], number(relation, "id")
