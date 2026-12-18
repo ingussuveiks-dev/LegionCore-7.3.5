@@ -141,6 +141,7 @@
 #include "LFGListMgr.h"
 #include "LFGMgr.h"
 #include "Language.h"
+#include "MokMorokkChallenge.h"
 #include "Log.h"
 #include "LootPackets.h"
 #include "MailPackets.h"
@@ -19864,6 +19865,17 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == MokMorokkChallenge::QuestId)
+    {
+        auto const* progress = getQuestStatus(MokMorokkChallenge::QuestId);
+        if (!progress || !(progress->SavedScriptData & MokMorokkChallenge::Victory))
+        {
+            if (GetQuestStatus(MokMorokkChallenge::QuestId) == QUEST_STATUS_COMPLETE)
+                IncompleteQuest(MokMorokkChallenge::QuestId);
+            return false;
+        }
+    }
+
     if (quest->GetQuestId() == 33256 && !GetQuestObjectiveData(33256, 73772))
         return false;
 
@@ -26540,6 +26552,12 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
                     continue;
                 }
 
+                if (questID == MokMorokkChallenge::QuestId && objectiveIndex == MokMorokkChallenge::SaveSlot)
+                {
+                    status->SavedScriptData = data == MokMorokkChallenge::Victory ? MokMorokkChallenge::Victory : 0;
+                    continue;
+                }
+
                 if (questID == BlazeOfGlory::QuestId && objectiveIndex == BlazeOfGlory::HutSaveSlot)
                 {
                     if (data >= 0 && data <= BlazeOfGlory::AllHuts)
@@ -28667,13 +28685,15 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId ||
                     saveItr->first == RavencrestLegacy::RedAxe || saveItr->first == SunsongRanch::GinasVote || saveItr->first == ArboretumSerpent::RingTraining ||
                     saveItr->first == ArboretumSerpent::CheckpointTraining || saveItr->first == VashjirBattlemaiden::DevoutAssembly ||
-                    saveItr->first == VashjirBattlemaiden::HerLadysHand || BlackrockQuarryWarning::IsQuest(saveItr->first))
+                    saveItr->first == VashjirBattlemaiden::HerLadysHand || BlackrockQuarryWarning::IsQuest(saveItr->first) ||
+                    saveItr->first == MokMorokkChallenge::QuestId)
                 {
                     static_assert(BlazeOfGlory::HutSaveSlot == TanaanAriokEscort::ProgressSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == SunsongRanch::ScallionBedSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == ArboretumSerpent::TrainingProgressSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == VashjirBattlemaiden::OrderProgressSaveSlot &&
-                        BlazeOfGlory::HutSaveSlot == BlackrockQuarryWarning::SaveSlot, "Scripted progress uses a shared storage slot");
+                        BlazeOfGlory::HutSaveSlot == BlackrockQuarryWarning::SaveSlot &&
+                        BlazeOfGlory::HutSaveSlot == MokMorokkChallenge::SaveSlot, "Scripted progress uses a shared storage slot");
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_QUESTSTATUS_OBJECTIVES);
                     stmt->setUInt64(0, guid);
                     stmt->setUInt32(1, saveItr->first);

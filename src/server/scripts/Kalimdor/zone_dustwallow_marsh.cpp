@@ -29,11 +29,19 @@ go_blackhoof_cage
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "Group.h"
+#include "MokMorokkChallenge.h"
+#include "MotionMaster.h"
+#include "MoveSplineInit.h"
+#include "ObjectAccessor.h"
+#include "QuestData.h"
+#include "QuestObjectScope.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
 #include "SpellScript.h"
 #include "ScriptSystem.h"
+#include "SmartAI.h"
 
 /*######
 ## npc_stinky
@@ -384,6 +392,218 @@ public:
 };
 }
 
+namespace
+{
+using namespace MokMorokkChallenge;
+constexpr uint32 MokMorokk = 4500;
+constexpr uint32 MokMorokkSpawn = 92199;
+constexpr uint32 MokMorokkChallengeText = 1515;
+constexpr uint32 MokMorokkRetreatText = 1523;
+constexpr uint32 IntroDelay = 3000;
+constexpr uint32 DuelTimeout = 180000;
+constexpr float DuelRange = 60.0f;
+
+struct npc_dustwallow_mok_morokk : SmartAI
+{
+    explicit npc_dustwallow_mok_morokk(Creature* creature) : SmartAI(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        SmartAI::sQuestAccept(player, quest);
+        if (quest->GetQuestId() == QuestId)
+            BeginChallenge(*player);
+    }
+
+    void sGossipHello(Player* player) override
+    {
+        BeginChallenge(*player);
+        SmartAI::sGossipHello(player);
+    }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType type) override
+    {
+        if (_owner.IsEmpty())
+        {
+            SmartAI::DamageTakenAfterScaling(attacker, damage, type);
+            return;
+        }
+
+        Player* owner = FindOwner();
+        Player* participant = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!participant && attacker)
+            if (Unit* controller = attacker->GetAnyOwner())
+                participant = controller->GetCharmerOrOwnerPlayerOrPlayerItself();
+
+        if (_stage != Stage::Fighting || !owner || !participant || !CanParticipate(*participant) ||
+            (participant != owner && !participant->IsInSameGroupWith(owner)))
+        {
+            damage = 0;
+            return;
+        }
+
+        uint64 const health = me->GetHealth(attacker);
+        uint64 const threshold = std::max<uint64>(1, me->GetMaxHealth(attacker) / 4);
+        if (!damage || (health > threshold && damage < health - threshold))
+            return;
+
+        damage = 0;
+        Surrender(*owner);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_owner.IsEmpty())
+        {
+            SmartAI::UpdateAI(diff);
+            return;
+        }
+
+        if (_stage == Stage::Retreating)
+        {
+            if (diff >= _remaining)
+                EnterEvadeMode();
+            else
+                _remaining -= diff;
+            return;
+        }
+
+        Player* owner = FindOwner();
+        if (!owner || (_stage == Stage::Fighting && diff >= _remaining))
+        {
+            EnterEvadeMode();
+            return;
+        }
+
+        if (_stage == Stage::Intro && diff >= _remaining)
+        {
+            _stage = Stage::Fighting;
+            _remaining = DuelTimeout;
+            me->setFaction(16);
+            AttackStart(owner);
+            if (me->getVictim() != owner)
+                EnterEvadeMode();
+            return;
+        }
+
+        _remaining -= diff;
+        if (_stage == Stage::Fighting)
+            SmartAI::UpdateAI(diff);
+    }
+
+    void EnterEvadeMode() override
+    {
+        if (!_owner.IsEmpty())
+        {
+            _owner.Clear();
+            _attempt.reset();
+            me->RestoreFaction();
+            if (_addedRetreatProtection)
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+            _addedRetreatProtection = false;
+            me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
+            me->SetFullHealth();
+        }
+        SmartAI::EnterEvadeMode();
+    }
+
+private:
+    enum class Stage { Intro, Fighting, Retreating };
+
+    bool CanParticipate(Player const& player) const
+    {
+        Group const* group = player.GetGroup();
+        return player.IsAlive() && !player.IsSpectator() && player.GetTeam() == HORDE &&
+            player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE && player.FindQuestSlot(QuestId) < MAX_QUEST_LOG_SIZE &&
+            me->IsWithinDistInMap(&player, DuelRange) &&
+            me->GetHomePosition().GetExactDist(&player) <= DuelRange &&
+            (!group || !group->isRaidGroup());
+    }
+
+    void BeginChallenge(Player& player)
+    {
+        if (me->GetEntry() != MokMorokk || me->GetDBTableGUIDLow() != MokMorokkSpawn || me->GetMapId() != 1 ||
+            !_owner.IsEmpty() || me->isInCombat() || me->HasUnitState(UNIT_STATE_EVADE) ||
+            !me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) || !me->IsWithinLOSInMap(&player))
+            return;
+
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(QuestId);
+        if (!quest || !quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT) || !quest->GetObjectives().empty())
+            return;
+        if (auto const* progress = player.getQuestStatus(QuestId); progress && progress->Status == QUEST_STATUS_COMPLETE &&
+            !(progress->SavedScriptData & Victory))
+            player.IncompleteQuest(QuestId);
+
+        if (!CanParticipate(player))
+            return;
+
+        _attempt = player.GetQuestCancellationReceipt(QuestId);
+        if (!_attempt || _attempt->load())
+            return;
+
+        _owner = player.GetGUID();
+        _stage = Stage::Intro;
+        _remaining = IntroDelay;
+        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
+        me->MonsterSay(MokMorokkChallengeText, LANG_UNIVERSAL, _owner);
+    }
+
+    Player* FindOwner() const
+    {
+        Player* owner = _attempt && !_attempt->load() ? ObjectAccessor::GetPlayer(*me, _owner) : nullptr;
+        return owner && CanParticipate(*owner) ? owner : nullptr;
+    }
+
+    void Surrender(Player& owner)
+    {
+        _stage = Stage::Retreating;
+        _addedRetreatProtection = !me->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+        me->CombatStop(true);
+        me->getThreatManager().clearReferences();
+        me->RemoveAllAuras();
+        me->RestoreFaction();
+        me->SetHealth(std::min(me->GetHealth(), std::max<uint64>(1, me->GetMaxHealth() / 4)));
+        me->MonsterYell(MokMorokkRetreatText, LANG_UNIVERSAL, _owner);
+
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(QuestId);
+        auto complete = [quest](Player& player)
+        {
+            if (QuestStatusData* progress = player.getQuestStatus(QuestId))
+            {
+                progress->SavedScriptData |= Victory;
+                player.CompleteQuest(QuestId);
+                if (player.GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE)
+                    player.SendQuestComplete(quest);
+            }
+        };
+        if (Group* group = owner.GetGroup())
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                if (Player* member = ref->getSource(); member && member != &owner && CanParticipate(*member) &&
+                    member->IsAtGroupRewardDistance(me))
+                    complete(*member);
+        complete(owner);
+
+        me->GetMotionMaster()->Clear(false);
+        me->GetMotionMaster()->MoveIdle();
+        Movement::MoveSplineInit retreat(*me);
+        retreat.Path() = {{}, {-3138.49f, -2864.64f, 34.76f}, {-3128.08f, -2847.37f, 34.72f}, {-3108.94f, -2839.60f, 34.28f}};
+        retreat.SetWalk(false);
+        _remaining = retreat.Launch() + 500;
+    }
+
+    ObjectGuid _owner;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    Stage _stage = Stage::Intro;
+    uint32 _remaining = 0;
+    bool _addedRetreatProtection = false;
+};
+}
+
+void AddSC_dustwallow_mok_morokk()
+{
+    RegisterCreatureAI(npc_dustwallow_mok_morokk);
+}
+
 void AddSC_dustwallow_marsh()
 {
     new npc_stinky();
@@ -391,5 +611,6 @@ void AddSC_dustwallow_marsh()
     new spell_ooze_zap_channel_end();
     new spell_energize_aoe();
     new npc_theramore_court_travel();
+    AddSC_dustwallow_mok_morokk();
     //new go_blackhoof_cage();
 }
