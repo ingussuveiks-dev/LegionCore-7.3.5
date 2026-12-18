@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **17** — atvērts.
-- **23** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **16** — atvērts.
+- **24** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **1** — izņemts beta piedāvājums, dalībnieku ceļš izlaistajā kampaņā pārbaudīts līdz atlīdzībai.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
@@ -114,7 +114,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 29335 | Into Slashing Winds | NPC 54312 (vietas 1) → NPC 53524 (vietas 0) | — | 2 sakrīt | **vēlāk pārbaudīts līdz atlīdzībai un uzlikts.** Pārbaudīta Aggra pārvietošana uz Uldum un atlīdzība pie Cyclonas abām frakcijām. [Pārbaude](slashing-winds-2026-12-18.md) |
 | 32523 | The Beast Pens | NPC 67660 (vietas 3), NPC 67989 (vietas 5), NPC 67990 (vietas 2), NPC 70520 (vietas 3) → NPC 67985 (vietas 0) | NPC/ieskaite 67985 × 1 (1 burv., 0 SmartAI) | 5 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Elsia Beast Pens pieņem kvestu pēc oriģinālās iepazīšanās ieskaites. [Pārbaude](isle-elsia-breadcrumbs-2026-12-18.md) |
 | 32524 | The Beating of Troll Drums | NPC 67660 (vietas 3), NPC 67989 (vietas 5), NPC 67990 (vietas 2), NPC 70520 (vietas 3) → NPC 67985 (vietas 0) | — | 5 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Elsia Conqueror’s Terrace pieņem pabeigto kvestu. [Pārbaude](isle-elsia-breadcrumbs-2026-12-18.md) |
-| 27378 | The Worldbreaker | NPC 48051 (vietas 1, izsaukšanas saites 1) → NPC 48059 (vietas 0) | NPC/ieskaite 48161 × 1 (2 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** TDB 12.1 ir Yevaa 48059 vieta fāzē 327. Jāizseko 26972 Deathwing ainas 89606/89657 ieskaite un fāzes maiņa pirms saņēmēja atjaunošanas. |
+| 27378 | The Worldbreaker | NPC 48051 (vietas 1, izsaukšanas saites 1) → NPC 48059 (vietas 0) | NPC/ieskaite 48161 × 1 (2 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas pēc Deathwing ainas pamodās pie Yevaa, saņēma atlīdzību un pieņēma nākamo kvestu. [Pārbaude](isorath-nightmare-2026-12-18.md) |
 
 ## 8. grupa
 
@@ -163,9 +163,8 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE43189E7C2E544CD6090BE595F10D72B3232BE1A4AD9509AF025D8`.
 
-## Vēl atvērti (17)
+## Vēl atvērti (16)
 
-- **27378 The Worldbreaker**. TDB 12.1 ir Yevaa 48059 vieta fāzē 327. Jāizseko 26972 Deathwing ainas 89606/89657 ieskaite un fāzes maiņa pirms saņēmēja atjaunošanas.
 - **27669 Do the Honors**. Sākums Harrison Jones 45296 zonā 5034. Nodošana vēl jāizseko.
 - **28403 Bad Datas**. Sākums Harrison Jones 48528 zonā 5034. Nodošana vēl jāizseko.
 - **28613 See You on the Other Side!**. Sākums Harrison Jones 48698 zonā 5034. Nodošana vēl jāizseko.

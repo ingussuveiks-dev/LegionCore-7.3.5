@@ -274,6 +274,7 @@ void AddSC_following_the_young_home();
 void AddSC_kirthaven_caravan();
 void AddSC_vermillion_battle();
 void AddSC_glopgut_rescue();
+void AddSC_isorath_nightmare();
 void AddSC_elementium_depths_goldmine();
 void AddSC_elementium_depths_runes();
 void AddSC_elementium_depths_fire_portal();
@@ -544,6 +545,7 @@ void AddEasternKingdomsScripts()
     AddSC_kirthaven_caravan();
     AddSC_vermillion_battle();
     AddSC_glopgut_rescue();
+    AddSC_isorath_nightmare();
     AddSC_elementium_depths_goldmine();
     AddSC_elementium_depths_runes();
     AddSC_elementium_depths_fire_portal();
