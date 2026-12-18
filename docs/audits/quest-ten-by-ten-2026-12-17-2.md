@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **30** — atvērts.
-- **11** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **29** — atvērts.
+- **12** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
 - **7** — salabots un pārbaudīts.
@@ -83,7 +83,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 43412 | A Hero's Weapon | NPC 110482 (vietas 1), NPC 400003 (vietas 1) → NPC 110482 (vietas 1), NPC 110485 (vietas 0) | NPC/ieskaite 110366 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **izsekota pamata saite.** Sāk Kayn Sunfury 110482 zonā 8022, Illidari Acolyte 400003 zonā 8022. Nodod Kayn Sunfury 110482 zonā 8022. |
 | 34026 | Garrison Campaign: Seismic Matters | NPC 77209 (vietas 3) → NPC 77217 (vietas 0) | — | 2 sakrīt | **izsekota pamata saite.** player_seismic_campaign atjauno privātu 77217 spēlētājam ar aktīvu 34026. Jāpārbauda faktiskais kvestu piedāvājums un pieņemšana garnizona instancē. |
 | 34034 | Garrison Campaign: Grinding Gears | NPC 78487 (vietas 4) → NPC 77928 (vietas 0) | priekšmets 109747 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](uldum-draenor-delivery-receivers-2026-12-17.md) |
-| 34337 | The Giant Cauldron | NPC 78187 (vietas 1) → NPC 78251 (vietas 0) | NPC/ieskaite 78240 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** Sākums Thisalee Crow 78187 zonā 6721. Nodošana vēl jāizseko. |
+| 34337 | The Giant Cauldron | NPC 78187 (vietas 1) → NPC 78251 (vietas 0) | NPC/ieskaite 78240 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abās frakcijās pārbaudīts Choluna lidojums, piezemēšanās, Thisalee atlīdzība un trīs turpinājumi. [Audits](cragplume-cauldron-2026-12-18.md) |
 
 ## 6. grupa
 
@@ -160,11 +160,10 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 32351 | Echoes of Thunder | NPC 67939 (vietas 1) → NPC 68287 (vietas 0) | NPC/ieskaite 68723 × 1 | 2 sakrīt | **atvērts.** Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko. |
 | 32355 | The Harmonic Mallet | NPC 67940 (vietas 1) → NPC 68004 (vietas 0) | NPC/ieskaite 68747 × 1 | 2 sakrīt | **atvērts.** Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko. |
 
-Darba servera būves SHA-256 ir `701200f744ad75e0c4b515a73a650e405083af00ffa9f9102108dc77a8ad9f53`.
+Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE43189E7C2E544CD6090BE595F10D72B3232BE1A4AD9509AF025D8`.
 
-## Vēl atvērti (31)
+## Vēl atvērti (29)
 
-- **34337 The Giant Cauldron**. Sākums Thisalee Crow 78187 zonā 6721. Nodošana vēl jāizseko.
 - **34450 Rylak Rescue**. Sākums Rexxar 78258 zonā 6719. Nodošana vēl jāizseko.
 - **35194 Facing Demons**. Sākums Anchorite Laanda 81530 zonā 6719. Nodošana vēl jāizseko.
 - **35844 The Warlord's Council**. Sākums Shadow Hunter Zasta 83052 zonā 6755. Nodošana vēl jāizseko.

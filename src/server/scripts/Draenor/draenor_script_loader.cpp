@@ -1,4 +1,5 @@
 void AddSC_wod_gorgrond();
+void AddSC_cragplume_cauldron();
 void AddSC_garrison_primal_fury();
 void AddSC_garrison_war_planning();
 void AddSC_wod_spires_of_arak();
@@ -85,6 +86,7 @@ void AddSC_upper_blackrock_spire();
 void AddDraenorScripts()
 {
     AddSC_wod_gorgrond();
+    AddSC_cragplume_cauldron();
     AddSC_garrison_primal_fury();
     AddSC_garrison_war_planning();
     AddSC_wod_spires_of_arak();
