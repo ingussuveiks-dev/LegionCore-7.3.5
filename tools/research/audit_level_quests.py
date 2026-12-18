@@ -49,6 +49,12 @@ RETIRED_BLOCKED_ROUTES = {
     3091: (-81, 747, "rewarded", "Tauren class trainer referral before Legion"),
     3093: (-82, 747, "rewarded", "Tauren class trainer referral before Legion"),
     3094: (-263, 747, "rewarded", "Tauren class trainer referral before Legion"),
+    3374: (8, 3373, "rewarded", "Sunken Temple Eranikus continuation before Cataclysm"),
+    4103: (361, 4101, "rewarded", "Felwood Cenarion Beacon exchanges before Cataclysm"),
+    4104: (361, 4101, "rewarded", "Felwood Cenarion Beacon exchanges before Cataclysm"),
+    4105: (361, 4101, "rewarded", "Felwood Cenarion Beacon exchanges before Cataclysm"),
+    4106: (361, 4101, "rewarded", "Felwood Cenarion Beacon exchanges before Cataclysm"),
+    4107: (361, 4101, "rewarded", "Felwood Cenarion Beacon exchanges before Cataclysm"),
     6546: (331, 6543, "status_not_none", "Warsong field reports before Cataclysm"),
     10762: (3483, 10754, "rewarded", "Shattered Halls attunement before Cataclysm"),
 }
