@@ -1,0 +1,7 @@
+# Slave Labor 25907
+
+Esošie 7.3.5 dati abām frakcijām darbojas. Duarn pēc *Making Contact* piedāvāja 25907 un ielika somā īsto virvi 56178. Virve ar 77664 pati atrada tuvāko atbilstošo ieslodzīto. Abas ieslodzīto veidnes 41494 un 41495 saņēma auru un izmantoja esošo SmartAI ķēdi, kas piešķir 41555 ieskaiti, pārlec pie spēlētāja un pēc tam aizvāc aktieri. Abu frakciju pārbaudēs četri katra veida ieslodzītie deva astoņas atšķirīgas ieskaites. Duarn izsniedza atlīdzību un izņēma virvi no somas. [Servera pārbaudes avots](../../tools/tests/NativeNespirahMiners.cpp)
+
+Pirmajā apvienotajā zondē, kur pirms virves lietošanas pārbaudīja arī veco savvaļas krabja klikšķi, pirmais virves metiens nedeva ieskaiti. Atsevišķā zondē pārbaudīts gan tas pats ieslodzītais no tās pašas pozīcijas, gan pārējie septiņi no neliela attāluma. Visas astoņas dabiskās darbības un atlīdzība izdevās abām frakcijām. Kvesta, virves vai ieslodzīto darba dati netika mainīti. Klienta mērķēšanas attēlojums un kustība vēl jāpārbauda.
+
+Gala pārbaudēs nebija jaunu avāriju, kļūdu vai brīdinājumu. Arhīvā `build-extractors/bin/Release/fixed/2026-12-18-vashjir-nespirah-miners/` pārbaudītas 60 failu kontrolsummas. Manifesta SHA-256 ir `20DDB126926F2D911F51BE6096CD92EFAD913DACE2E402810CE809E45596E273`. Izņemti četri būves faili ar 198 519 884 baitiem. Dzēšanas manifesta SHA-256 ir `41B16D539D3825DCA60B47EE32BAA7DA6FDBACA07B585D5350A30ACE970AE040`.
