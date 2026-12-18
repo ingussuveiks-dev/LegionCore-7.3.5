@@ -103,6 +103,7 @@ void AddSC_bad_yak();
 void AddSC_hostile_skies();
 void AddSC_the_leader_hozen();
 void AddSC_the_burlap_grind();
+void AddSC_cleaning_house();
 void AddSC_do_a_barrel_roll();
 void AddSC_kun_lai_summit();
 void AddSC_the_jade_forest();
@@ -218,6 +219,7 @@ void AddPandariaScripts()
     AddSC_hostile_skies();
     AddSC_the_leader_hozen();
     AddSC_the_burlap_grind();
+    AddSC_cleaning_house();
     AddSC_do_a_barrel_roll();
     AddSC_kun_lai_summit();
 

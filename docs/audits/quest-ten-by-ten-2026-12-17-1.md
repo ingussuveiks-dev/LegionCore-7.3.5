@@ -92,7 +92,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 26261 | Question the Slaves | NPC 43065 (vietas 1) → NPC 43065 (vietas 1) | NPC/ieskaite 44772 × 6 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstās atslēgas lietošana un ieslodzīto atbrīvošana dod 44772 ieskaiti. [Regresija](deepholm-question-the-slaves-2026-12-04.md) |
 | 26755 | Keep Them off the Front | NPC 43897 (vietas 1) → NPC 43897 (vietas 1) | NPC/ieskaite 43978 × 30 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](needlerock-catapult-2026-12-17.md) |
 | 26827 | Rallying the Earthen Ring | NPC 43809 (vietas 1) → NPC 43065 (vietas 1) | NPC/ieskaite 44133 × 5 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](deepholm-rally-2026-12-17.md) |
-| 30078 | Cleaning House | NPC 56133 (vietas 1) → NPC 56133 (vietas 1) | NPC/ieskaite 58014 × 1 (bez tieša darba avota); NPC/ieskaite 58015 × 1 (bez tieša darba avota); NPC/ieskaite 58017 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017. |
+| 30078 | Cleaning House | Chen Stormstout 56133 → trīs alus darītavas cīņas → Chen 56133 | Eddy 58014, Jooga 58015 un Fizzy Yellow Alemental 58017 | 2 sakrīt | **pārbaudīts serverī līdz atlīdzībai un uzlikts.** Abās frakcijās pārbaudītas trīs cīņas un nodošana pie Chen. [Audits](cleaning-house-2026-12-18.md) |
 | 30174 | For Family | NPC 58607 (vietas 1) → NPC 58607 (vietas 1) | NPC/ieskaite 58224 × 1 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ruins-of-korja-2026-12-17.md) |
 | 30317 | Water, Water Everywhere | NPC 57298 (vietas 1) → NPC 57298 (vietas 1) | NPC/ieskaite 59574 × 35 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Visas četras pūķa versijas, 35 laistīšanas un nodošana pie Farmer Fung. [Audits](heartland-water-kite-2026-12-17.md) |
 | 30359 | The Lord Reclaimer | NPC 58745 (vietas 2) → NPC 58745 (vietas 2) | NPC/ieskaite 58224 × 1 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ruins-of-korja-2026-12-17.md) |
@@ -158,11 +158,10 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 10866 | Zuluhed the Whacked | NPC 22112 (vietas 1) → NPC 22112 (vietas 1) | NPC/ieskaite 22112 × 1 (0 burv., 1 SmartAI); NPC/ieskaite 11980 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īsta Zuluhed nāve, atslēgas laupījums, 38790 uz ķēdēm un Karynaku ieskaite/nodošana. [Regresija](level-60-70-quests-2026-12-01.md#zuluhed-the-whacked-10866) |
 | 11020 | A Slow Death | NPC 23141 (vietas 1) → NPC 23141 (vietas 1) | NPC/ieskaite 23209 × 12 (bez tieša darba avota); priekšmets 32503 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** 12 burvestības 40468 izmantošanas ar īstu mutton 185893, 23209 kredīts un Yarzill nodošana. [Regresija](level-60-70-quests-2026-12-01.md#a-slow-death-11020) |
 
-Darba servera būves SHA-256 pēc The Nordrassil Summit labojuma ir `B76A30F56E92914F33EC118E07C4F945252B2D316A68AC8C45FBA4FFA483CDB0`.
+Darba servera būves SHA-256 pēc Cleaning House labojuma ir `55EE0397B303A0F4207CE0FEFC98A145B957CAB8F55A0C7755E2AC5DDC0B4528`.
 
 ## Vēl atvērti (4)
 
-- **30078 Cleaning House**. Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017.
 - **32381 To Catch A Spy**. Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529).
 - **29555 The White Pawn**. Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603.
 - **31732 Unleash Hell**. Jāizseko īstajai ieskaitei. Mērķi Garrosh'ar Horde slain (66398), 66397, Bladefist Reaper sunk (66400), Stygian Scar sunk (66401).

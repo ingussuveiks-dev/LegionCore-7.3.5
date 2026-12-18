@@ -2,10 +2,10 @@
 
 | Sākotnējais saraksts | Atvērti darba sākumā | Pārbaudīti līdz atlīdzībai un uzlikti | Vēl atvērti |
 | --- | ---: | ---: | ---: |
-| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 55 | 4 |
+| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 56 | 3 |
 | [2. kārta](quest-ten-by-ten-2026-12-17-2.md) | 31 | 1 | 30 |
 | [3. kārta](quest-ten-by-ten-2026-12-17-3.md) | 2 | 0 | 2 |
-| Kopā | 92 | 56 | 36 |
+| Kopā | 92 | 57 | 35 |
 
 - [30650 un 30655 Pandaren Prisoners](ordo-pandaren-prisoners-2026-12-17.md)
 - [32305 un 32637 Overpowered](isle-overpowered-2026-12-17.md)
@@ -39,6 +39,7 @@
 - [38351 un 38354 Portable Portals](portable-portals-2026-12-18.md)
 - [29299 Some Like It Hot](some-like-it-hot-2026-12-18.md)
 - [29326 The Nordrassil Summit](nordrassil-summit-2026-12-18.md)
+- [30078 Cleaning House](cleaning-house-2026-12-18.md)
 - [29192 The Wardens are Watching](wardens-watching-2026-12-18.md)
 
 Pēc Mariner’s Revenge uzlikšanas un starta pārbaudes dzēsti sešu vecāku būvju `worldserver.exe` un `worldserver.map` dublikāti. Atbrīvoti 1 057 191 441 baiti. Paturētas divas jaunākās atjaunošanas kopijas, visu sešu labojumu avoti, SQL un diagnostika. Vietējā dzēšanas manifesta `fixed/2026-12-17-the-mariners-revenge/diagnostics/removed-obsolete-rollbacks.json` SHA-256 ir `6348B10593C7E2A7D7E5A454613519793C38D68185EAA19E601748DEA3354218`.

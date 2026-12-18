@@ -25,6 +25,7 @@
 #include "GuildMgr.h"
 #include "InstanceScript.h"
 #include "KillRewarder.h"
+#include "CleaningHouse.h"
 #include "Dozercism.h"
 #include "DesolaceVortexFlight.h"
 #include "AgamandExtraction.h"
@@ -357,6 +358,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 personalQuest = victimEntry == HostileSkies::Swarmer ? HostileSkies::Gallery : HostileSkies::Canyon;
             else if (LeaderHozen::IsPersonalBoss(*creature))
                 personalQuest = LeaderHozen::QuestId;
+            else if (creature->GetMapId() == CleaningHouse::MapId && creature->HasQuestObjectScope() &&
+                (victimEntry == CleaningHouse::Eddy || victimEntry == CleaningHouse::Jooga || victimEntry == CleaningHouse::Alemental))
+                personalQuest = CleaningHouse::QuestId;
             else if (burlapTarget)
             {
                 if (!BurlapGrind::IsRide(kota) || !player->HasAura(BurlapGrind::BeginRide) ||
