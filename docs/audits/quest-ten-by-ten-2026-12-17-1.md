@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **17** — atvērts.
-- **55** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **15** — atvērts.
+- **57** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -81,13 +81,13 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 30612 | The Leader Hozen | NPC 59452 (vietas 4) → NPC 59452 (vietas 4) | NPC/ieskaite 59419 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 60188 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Tassle aizvilina Chomp Chomp, tad jāuzveic Ook of Dook. Abas frakcijas saņēma atlīdzību pie Rabbitsfoot, ko norāda kvesta karte. [Regresija](the-leader-hozen-2026-12-18.md) |
 | 30650 | Pandaren Prisoners | NPC 63542 (vietas 3) → NPC 59441 (vietas 2) | NPC/ieskaite 60038 × 8 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ordo-pandaren-prisoners-2026-12-17.md) |
 | 30655 | Pandaren Prisoners | NPC 63535 (vietas 3) → NPC 59442 (vietas 2) | NPC/ieskaite 60038 × 8 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](ordo-pandaren-prisoners-2026-12-17.md) |
-| 30747 | The Burlap Grind | NPC 60679 (vietas 2) → NPC 60679 (vietas 2) | NPC/ieskaite 60737 × 100 (ir aizstājēji) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737). |
+| 30747 | The Burlap Grind | NPC 60679 (vietas 2) → NPC 60679 (vietas 2) | NPC/ieskaite 60737 × 100 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas ar Kota Kon sakāva 100 Hozen un saņēma atlīdzību pie Burrberry. [Regresija](the-burlap-grind-2026-12-18.md) |
 
 ## 6. grupa
 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
-| 30821 | The Burlap Grind | NPC 60679 (vietas 2) → NPC 60679 (vietas 2) | NPC/ieskaite 60737 × 100 (ir aizstājēji) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737). |
+| 30821 | The Burlap Grind | NPC 60679 (vietas 2) → NPC 60679 (vietas 2) | NPC/ieskaite 60737 × 100 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas pabeidza 100 Hozen dienas braucienu. Pabeigšana saglabāta datubāzē. [Regresija](the-burlap-grind-2026-12-18.md) |
 | 30991 | Do a Barrel Roll! | NPC 61820 (vietas 1) → NPC 61820 (vietas 1) | NPC/ieskaite 60455 × 50; NPC/ieskaite 60483 × 4 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 60455, 60483. |
 | 26261 | Question the Slaves | NPC 43065 (vietas 1) → NPC 43065 (vietas 1) | NPC/ieskaite 44772 × 6 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstās atslēgas lietošana un ieslodzīto atbrīvošana dod 44772 ieskaiti. [Regresija](deepholm-question-the-slaves-2026-12-04.md) |
 | 26755 | Keep Them off the Front | NPC 43897 (vietas 1) → NPC 43897 (vietas 1) | NPC/ieskaite 43978 × 30 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](needlerock-catapult-2026-12-17.md) |
@@ -166,8 +166,6 @@ Darba servera būves SHA-256 ir `C51EEBF9C9D7013F9DD5C2DD453CEB893DD03E0ABBDA0C3
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
 - **29299 Some Like It Hot**. Jāizseko īstajai ieskaitei. Mērķi Help the Crimson Lasher Drink from Ember Pools (53263).
 - **29326 The Nordrassil Summit**. Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306).
-- **30747 The Burlap Grind**. Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737).
-- **30821 The Burlap Grind**. Jāizseko īstajai ieskaitei. Mērķi Burlap Trail Hozen Slain (60737).
 - **30991 Do a Barrel Roll!**. Jāizseko īstajai ieskaitei. Mērķi 60455, 60483.
 - **30078 Cleaning House**. Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017.
 - **32381 To Catch A Spy**. Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529).

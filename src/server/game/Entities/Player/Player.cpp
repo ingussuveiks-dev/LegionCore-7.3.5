@@ -36,6 +36,7 @@
 #include "HeartlandKite.h"
 #include "XarilBombingRun.h"
 #include "KovokRampage.h"
+#include "BurlapGrind.h"
 #include "ArboretumSerpent.h"
 #include "SkullcrusherTheMountain.h"
 #include "VashjirBattlemaiden.h"
@@ -20994,8 +20995,9 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     // survive a restart while the chosen reward still awaited the next save.
     SaveInventoryAndGoldToDB(rewardTrans);
     _SaveQuestStatus(rewardTrans);
-    // Oil and the follow-up rewards must survive a restart with their daily cooldown.
-    if (TanaanPlanningMap::ForOil(quest_id) || TanaanPlanningMap::ForTask(quest_id) || TanaanPlanningMap::IsFollowup(quest_id))
+    // Keep these daily lockouts in the same transaction as their rewards.
+    if (TanaanPlanningMap::ForOil(quest_id) || TanaanPlanningMap::ForTask(quest_id) || TanaanPlanningMap::IsFollowup(quest_id) ||
+        quest_id == BurlapGrind::DailyQuest)
         _SaveDailyQuestStatus(rewardTrans);
     if (SealingFate::IsPaidQuest(quest_id) || quest_id == SealingFate::ArmoryTracker)
         _SaveWeeklyQuestStatus(rewardTrans);
@@ -21982,6 +21984,11 @@ void Player::CancelQuestObjects(uint32 questId)
             if (auto* pilot = ride->GetDisabledAI() ? ride->GetDisabledAI() : ride->GetAI())
                 pilot->DoAction(XarilBombingRun::RecoverPassenger);
 
+    if (BurlapGrind::IsQuest(questId))
+        if (auto* ride = GetVehicleCreatureBase(); BurlapGrind::IsRide(ride) && ride->GetCustomData() == questId)
+            if (auto* pilot = ride->GetDisabledAI() ? ride->GetDisabledAI() : ride->GetAI())
+                pilot->DoAction(BurlapGrind::EndRideAction);
+
     if (questId == HeartlandKite::QuestId)
         if (auto* ride = HeartlandKite::RideOf(*this))
             if (auto* pilot = ride->GetDisabledAI() ? ride->GetDisabledAI() : ride->GetAI())
@@ -22696,6 +22703,9 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
             continue;
 
         uint32 objectiveEntry = real_entry;
+        if (entry == BurlapGrind::Credit && BurlapGrind::IsHozen(aliasSource) && BurlapGrind::IsQuest(questid))
+            if (auto* ride = GetVehicleCreatureBase(); !BurlapGrind::IsRide(ride) || ride->GetCustomData() != questid)
+                continue;
         if (SkullcrusherTheMountain::IsQuest(questid))
         {
             using namespace SkullcrusherTheMountain;

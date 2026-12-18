@@ -17,6 +17,7 @@
  */
 
 #include "PointMovementGenerator.h"
+#include "BurlapGrind.h"
 #include "SkyholdDeparture.h"
 #include "Creature.h"
 #include "CreatureAI.h"
@@ -178,7 +179,18 @@ void EffectMovementGenerator::MovementInform(Unit& owner)
     // The native Skyhold return uses a delayed216016 from spell_trigger_delay.
     // Finalize on interrupted/replaced movement is not a completed ascent.
     bool skyholdReturn = _arrivalMapId != uint32(-1);
-    if (_arrivalSpellId && (_pointId != 94954 || _arrivalSpellId != 52174 || _arrived) &&
+    bool const kotaLeap = _pointId == BurlapGrind::Leap && _arrivalSpellId == BurlapGrind::LeapImpact &&
+        BurlapGrind::IsRide(owner.ToCreature());
+    if (kotaLeap)
+    {
+        // The native landing spell needs a location. This jump has no unit target.
+        if (_arrived && owner.IsAlive() && !owner.IsQuestObjectExpired())
+        {
+            auto const destination = owner.movespline->FinalDestination();
+            owner.CastSpell(destination.x, destination.y, destination.z, _arrivalSpellId, true);
+        }
+    }
+    else if (_arrivalSpellId && (_pointId != 94954 || _arrivalSpellId != 52174 || _arrived) &&
         (!skyholdDeparture || (_arrived && owner.IsAlive() && owner.GetMapId() == 1479)) &&
         (!stromkarExecution || (_arrived && owner.IsAlive() && owner.GetMapId() == 1539)) &&
         (!stromkarRecoil || (_arrived && owner.IsAlive() && owner.GetMapId() == 1539)) &&

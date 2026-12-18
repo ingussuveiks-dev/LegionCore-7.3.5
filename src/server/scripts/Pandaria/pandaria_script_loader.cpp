@@ -102,6 +102,7 @@ void AddSC_kovok_rampage();
 void AddSC_bad_yak();
 void AddSC_hostile_skies();
 void AddSC_the_leader_hozen();
+void AddSC_the_burlap_grind();
 void AddSC_kun_lai_summit();
 void AddSC_the_jade_forest();
 
@@ -215,6 +216,7 @@ void AddPandariaScripts()
     AddSC_bad_yak();
     AddSC_hostile_skies();
     AddSC_the_leader_hozen();
+    AddSC_the_burlap_grind();
     AddSC_kun_lai_summit();
 
     AddSC_WanderingIsland();

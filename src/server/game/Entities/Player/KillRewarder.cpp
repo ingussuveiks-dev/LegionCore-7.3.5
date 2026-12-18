@@ -46,6 +46,7 @@
 #include "KovokRampage.h"
 #include "HostileSkies.h"
 #include "LeaderHozen.h"
+#include "BurlapGrind.h"
 
 namespace
 {
@@ -149,7 +150,7 @@ KillRewarder::KillRewarder(Player* killer, Unit* victim, bool isBattleGround, Gu
     // Targets in personal encounters belong to the participant.
     Creature const* creature = victim->ToCreature();
     bool const personalTarget = creature && (IsPrivateKlaxxiTarget(*creature) ||
-        HostileSkies::IsPrivateKill(*creature) || LeaderHozen::IsPersonalBoss(*creature));
+        HostileSkies::IsPrivateKill(*creature) || LeaderHozen::IsPersonalBoss(*creature) || BurlapGrind::IsPersonalTarget(*creature));
     _group = personalTarget ? nullptr : killer->GetGroup();
     _darkmoonRecipients = darkmoonRecipients;
     _killingSpellId = killingSpellId;
@@ -349,10 +350,19 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
             auto klaxxiReceipt = klaxxiQuest ? player->GetQuestCancellationReceipt(klaxxiQuest) : nullptr;
             ObjectGuid const klaxxiVehicle = klaxxiRide ? klaxxiRide->GetGUID() : ObjectGuid::Empty;
             uint32 personalQuest = 0;
+            bool const burlapTarget = BurlapGrind::IsPersonalTarget(*creature);
+            auto* kota = burlapTarget ? player->GetVehicleCreatureBase() : nullptr;
             if (HostileSkies::IsPrivateKill(*creature))
                 personalQuest = victimEntry == HostileSkies::Swarmer ? HostileSkies::Gallery : HostileSkies::Canyon;
             else if (LeaderHozen::IsPersonalBoss(*creature))
                 personalQuest = LeaderHozen::QuestId;
+            else if (burlapTarget)
+            {
+                if (!BurlapGrind::IsRide(kota) || !player->HasAura(BurlapGrind::BeginRide) ||
+                    kota->GetQuestObjectScope().lock() != creature->GetQuestObjectScope().lock())
+                    return;
+                personalQuest = kota->GetCustomData();
+            }
             if (personalQuest && (player != _killer || !creature->CanTargetQuestObject(player) ||
                 player->GetQuestStatus(personalQuest) != QUEST_STATUS_INCOMPLETE))
                 return;
@@ -433,6 +443,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                     return;
                 if (personalQuest && (!personalReceipt || personalReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(personalQuest) != personalReceipt))
+                    return;
+                if (burlapTarget && (!BurlapGrind::IsRide(player->GetVehicleCreatureBase()) ||
+                    player->GetVehicleCreatureBase()->GetCustomData() != personalQuest))
                     return;
                 if (visionQuest && (!visionReceipt || visionReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(visionQuest) != visionReceipt))
