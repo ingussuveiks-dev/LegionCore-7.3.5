@@ -16,14 +16,14 @@ constexpr uint32 LoomingThreat = 25334;
 constexpr uint32 SpiritVision = 75492;
 constexpr uint32 SpiritCredit = 40307;
 
-void LoadDamplight(bool defense = false)
+void LoadDamplight(bool defense = false, bool pursuit = false)
 {
     std::string query =
 #include "NativeAshranReportingQuests.inc"
         ;
-    query.replace(query.find(" WHERE ID IN"), std::string::npos, defense ? " WHERE ID IN(25164,25221,25884,27708,25471,25334)" :
-        " WHERE ID IN(25884,27708,25471,25334)");
-    LoadBarrensQuests(query.c_str(), defense ? 6 : 4);
+    query.replace(query.find(" WHERE ID IN"), std::string::npos, pursuit ? " WHERE ID IN(25164,25221,25222,25884,27708,25471,25334)" :
+        defense ? " WHERE ID IN(25164,25221,25884,27708,25471,25334)" : " WHERE ID IN(25884,27708,25471,25334)");
+    LoadBarrensQuests(query.c_str(), pursuit ? 7 : defense ? 6 : 4);
     if (defense)
     {
         auto provided = WorldDatabase.Query("SELECT ProvidedItemCount FROM quest_template_addon WHERE ID=25221");
@@ -31,18 +31,23 @@ void LoadDamplight(bool defense = false)
         const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(25221))->SourceItemIdCount = provided->Fetch()[0].GetUInt32();
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE "
-        "guid IN(160633,160634,160656,160657,160658,160659,160765,161107,161402,161904,161927,259907) OR guid BETWEEN 164119 AND 164126");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template WHERE "
-        "entry IN(39226,39387,39389,39397,39411,39874,39877,40161,40162,40163,40307,40375,40398,40830,40831,41341,41344,41530,41896,42013)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(25164,25221,27708,25471,25334)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(25164,25221,27708,25471,25334)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
+    std::string const spawnQuery = "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE "
+        "guid IN(160633,160634,160656,160657,160658,160659,160765,161107,161402,161904,161927,259907) OR guid BETWEEN 164119 AND 164126";
+    WorldDatabase.DirectExecute((spawnQuery + (pursuit ? " OR (map=0 AND (id=40174 OR guid=161928))" : "")).c_str());
+    std::string const templateQuery = "CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template WHERE "
+        "entry IN(39226,39387,39389,39397,39411,39874,39877,40161,40162,40163,40307,40375,40398,40830,40831,41341,41344,41530,41896,42013)";
+    WorldDatabase.DirectExecute((templateQuery + (pursuit ? " OR entry IN(40054,40174,40382)" : "")).c_str());
+    std::string const relationSet = pursuit ? " WHERE quest IN(25164,25221,25222,27708,25471,25334)" :
+        " WHERE quest IN(25164,25221,27708,25471,25334)";
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter" + relationSet).c_str());
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender" + relationSet).c_str());
+    std::string const conditionQuery = "CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(25164,25221,27708,25471,25334)) OR "
         "(SourceTypeOrReferenceId IN(14,15) AND SourceGroup=39226) OR "
         "(SourceTypeOrReferenceId=22 AND SourceEntry IN(39226,40398,4039800)) OR "
         "(SourceTypeOrReferenceId=23 AND SourceGroup IN(5006,5047,5144,5145)) OR "
-        "(SourceTypeOrReferenceId=13 AND SourceEntry IN(78290,78296))");
+        "(SourceTypeOrReferenceId=13 AND SourceEntry IN(78290,78296))";
+    WorldDatabase.DirectExecute((conditionQuery + (pursuit ? " OR (SourceTypeOrReferenceId IN(13,17) AND SourceEntry=75342)" : "")).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE zoneId IN(5006,5047,5144,5145)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_phase SELECT * FROM legion_world.spell_phase WHERE id IN(74391,74858,75492,81811,74848,74385,74849)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(0,39226)");
@@ -54,8 +59,9 @@ void LoadDamplight(bool defense = false)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position SELECT * FROM legion_world.spell_target_position WHERE ID IN(74391,75492)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell SELECT * FROM legion_world.spell_linked_spell WHERE "
         "ABS(spell_trigger) IN(74391,74858,75492,81811) OR ABS(spell_effect) IN(74391,74858,75492,81811)");
-    WorldDatabase.DirectExecute(defense ? "CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template "
-        "WHERE Entry IN(39397,40161,40162,41530)" : "CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry=41530");
+    std::string const lootQuery = "CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template";
+    WorldDatabase.DirectExecute((lootQuery + (pursuit ? " WHERE Entry IN(39397,40161,40162,40174,40382,41530)" :
+        defense ? " WHERE Entry IN(39397,40161,40162,41530)" : " WHERE Entry=41530")).c_str());
     char const* migration = std::getenv("LEGION_DAMPLIGHT_MIGRATION");
     if (migration)
     {
@@ -76,6 +82,8 @@ void LoadDamplight(bool defense = false)
             WorldDatabase.DirectExecute("ALTER TABLE creature_text ADD PRIMARY KEY(CreatureID,GroupID,ID,Text(64))");
             WorldDatabase.DirectExecute("ALTER TABLE smart_scripts ADD PRIMARY KEY(entryorguid,source_type,id,link)");
             ApplyFixtureMigration(defenseMigration);
+            if (char const* pursuitMigration = std::getenv("LEGION_VASHJIR_RUNDOWN_MIGRATION"))
+                ApplyFixtureMigration(pursuitMigration);
         }
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -86,6 +94,8 @@ void LoadDamplight(bool defense = false)
     sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
+    if (pursuit)
+        sObjectMgr->LoadInstanceTemplate();
     sObjectMgr->LoadNPCText();
     sGossipDataStore->LoadGossipMenu();
     sGossipDataStore->LoadGossipMenuItems();
