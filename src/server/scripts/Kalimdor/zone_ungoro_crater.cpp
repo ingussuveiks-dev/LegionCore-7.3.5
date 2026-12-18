@@ -30,7 +30,9 @@ EndContentData */
 #include "Creature.h"
 #include "Item.h"
 #include "Player.h"
+#include "ScriptedGossip.h"
 #include "SpellScript.h"
+#include "UnGoroPylons.h"
 #include "../Spells/QuestCorpseGathering.h"
 
 namespace
@@ -40,6 +42,44 @@ constexpr uint32 GarlsNet = 50441;
 constexpr uint32 BloodpetalSeedCreature = 38202;
 constexpr uint32 BloodpetalSeed = 50253;
 constexpr uint32 CreateSeed = 71353;
+
+class npc_ithis_pylon_guide : public CreatureScript
+{
+public:
+    npc_ithis_pylon_guide() : CreatureScript("npc_ithis_pylon_guide") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (!CanGuide(player, creature))
+            return false;
+
+        player->PrepareQuestMenu(creature->GetGUID());
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, "Send me to the eastern pylon.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || action != GOSSIP_ACTION_INFO_DEF || !CanGuide(player, creature))
+            return false;
+
+        if (creature->CastSpell(player, 72244, true) == SPELL_CAST_OK) // Ithis' Twister
+            player->CLOSE_GOSSIP_MENU();
+        return true;
+    }
+
+private:
+    static bool CanGuide(Player const* player, Creature const* creature)
+    {
+        return creature->GetEntry() == 38263 && creature->GetDBTableGUIDLow() == 239968 &&
+            creature->GetMapId() == UnGoroPylons::MapId && creature->GetZoneId() == UnGoroPylons::ZoneId &&
+            creature->IsAlive() && player->IsAlive() && player->InSamePhase(creature) &&
+            creature->IsWithinDistInMap(player, INTERACTION_DISTANCE) &&
+            player->GetQuestStatus(UnGoroPylons::EasternQuest) == QUEST_STATUS_INCOMPLETE &&
+            player->FindQuestSlot(UnGoroPylons::EasternQuest) < MAX_QUEST_LOG_SIZE;
+    }
+};
 
 class spell_garls_net : public SpellScript
 {
@@ -107,6 +147,7 @@ class spell_taras_tar_scraper : public QuestCorpseGathering::GatherSpell
 
 void AddSC_ungoro_crater()
 {
+    new npc_ithis_pylon_guide();
     RegisterSpellScript(spell_garls_net);
     RegisterCreatureAI(npc_ungoro_tar_source);
     RegisterSpellScript(spell_taras_tar_scraper);

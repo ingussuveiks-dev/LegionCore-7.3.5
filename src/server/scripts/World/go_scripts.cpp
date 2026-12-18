@@ -58,6 +58,7 @@ EndContentData */
 #include "GameObjectAI.h"
 #include "Spell.h"
 #include "QuestData.h"
+#include "UnGoroPylons.h"
 #include "../QuestItemChestAI.h"
 
 /*######
@@ -84,6 +85,40 @@ public:
 /*######
 ## go_crystal_pylons (3x)
 ######*/
+namespace
+{
+bool InspectCrystalPylon(Player* player, GameObject* go, uint32 questId, uint32 legacyQuest)
+{
+    if (!player->IsAlive() || go->GetGoType() != GAMEOBJECT_TYPE_QUESTGIVER ||
+        go->GetEntry() != UnGoroPylons::PylonForQuest(questId) || go->GetMapId() != UnGoroPylons::MapId ||
+        go->GetZoneId() != UnGoroPylons::ZoneId || !go->isSpawned() ||
+        go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+        !player->InSamePhase(go) || !go->IsWithinDistInMap(player, go->GetInteractionDistance()))
+        return true;
+
+    player->PrepareQuestMenu(go->GetGUID());
+    player->SendPreparedQuest(go);
+
+    if (player->FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE)
+    {
+        // Old objective-free saves may already be COMPLETE. A real inspection can recover them.
+        if (player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE && !player->GetQuestObjectiveData(questId, go->GetEntry()))
+            player->IncompleteQuest(questId);
+        player->KillCreditGO(go->GetEntry(), go->GetGUID());
+    }
+
+    if (player->GetQuestStatus(legacyQuest) == QUEST_STATUS_INCOMPLETE)
+        if (auto const* legacy = sQuestDataStore->GetQuestTemplate(legacyQuest); legacy && legacy->GetObjectives().empty() &&
+            legacy->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT))
+        {
+            player->CompleteQuest(legacyQuest);
+            if (player->GetQuestStatus(legacyQuest) == QUEST_STATUS_COMPLETE)
+                player->SendQuestComplete(legacy);
+        }
+    return true;
+}
+}
+
 class go_northern_crystal_pylon : public GameObjectScript
 {
 public:
@@ -91,16 +126,7 @@ public:
 
     bool OnGossipHello(Player* player, GameObject* go) override
     {
-        if (go->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER)
-        {
-            player->PrepareQuestMenu(go->GetGUID());
-            player->SendPreparedQuest(go);
-        }
-
-        if (player->GetQuestStatus(4285) == QUEST_STATUS_INCOMPLETE)
-            player->AreaExploredOrEventHappens(4285);
-
-        return true;
+        return InspectCrystalPylon(player, go, 24722, 4285);
     }
 };
 
@@ -111,16 +137,7 @@ public:
 
     bool OnGossipHello(Player* player, GameObject* go) override
     {
-        if (go->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER)
-        {
-            player->PrepareQuestMenu(go->GetGUID());
-            player->SendPreparedQuest(go);
-        }
-
-        if (player->GetQuestStatus(4287) == QUEST_STATUS_INCOMPLETE)
-            player->AreaExploredOrEventHappens(4287);
-
-        return true;
+        return InspectCrystalPylon(player, go, UnGoroPylons::EasternQuest, 4287);
     }
 };
 
@@ -131,16 +148,7 @@ public:
 
     bool OnGossipHello(Player* player, GameObject* go) override
     {
-        if (go->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER)
-        {
-            player->PrepareQuestMenu(go->GetGUID());
-            player->SendPreparedQuest(go);
-        }
-
-        if (player->GetQuestStatus(4288) == QUEST_STATUS_INCOMPLETE)
-            player->AreaExploredOrEventHappens(4288);
-
-        return true;
+        return InspectCrystalPylon(player, go, 24723, 4288);
     }
 };
 

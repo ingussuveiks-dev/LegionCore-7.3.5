@@ -176,6 +176,7 @@
 #include "QuestLootChest.h"
 #include "QuestDef.h"
 #include "QuestArrival.h"
+#include "UnGoroPylons.h"
 #include "StormheimAssaultActors.h"
 #include "QuestPackets.h"
 #include "RestMgr.h"
@@ -20014,6 +20015,9 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         return false;
 
     if (auto const* arrival = QuestArrival::GetObjective(*quest); arrival && !HasQuestObjectiveComplete(quest, *arrival))
+        return false;
+
+    if (uint32 pylon = UnGoroPylons::PylonForQuest(quest->GetQuestId()); pylon && !GetQuestObjectiveData(quest->GetQuestId(), pylon))
         return false;
 
     // A saved COMPLETE from the old zero-count objective proves no board visit.
