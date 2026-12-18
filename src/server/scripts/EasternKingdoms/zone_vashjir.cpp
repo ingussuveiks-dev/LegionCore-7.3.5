@@ -786,6 +786,7 @@ public:
 
 #include "vashjir_rise_from_deep.h"
 #include "vashjir_wake_of_destruction.h"
+#include "vashjir_damplight_vision.h"
 
 class vashjir_first_vision : public PlayerScript
 {
@@ -856,6 +857,8 @@ void AddSC_zone_vashjir()
     RegisterSpellAndAuraScriptPair(spell_vashjir_orb_of_suggestion, spell_vashjir_orb_of_suggestion_aura);
     RegisterSpellScript(spell_vashjir_eat_naga);
     RegisterSpellScript(spell_vashjir_shark_return);
+    RegisterCreatureAI(npc_vashjir_gadra_spirit);
+    new player_vashjir_damplight_vision();
     RegisterSpellScript(spell_vashjir_battlemaiden_blade);
     RegisterSpellScript(spell_vashjir_battlemaiden_avatar);
     RegisterSpellScript(spell_vashjir_first_vision_reward);
