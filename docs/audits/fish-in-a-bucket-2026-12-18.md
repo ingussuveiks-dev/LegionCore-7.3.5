@@ -1,0 +1,7 @@
+# Fish in a Bucket (5421)
+
+Jinar’Zillen (11317) atkārtojamo čaulu apmaiņu bloķēja prasība pēc aktīva, izņemta *Catch of the Day* (5386). TDB 735.00 saglabā 5421 atkārtojamības karogu un tiešu piedāvājumu. Migrācija noņem tikai veco prasību 5421. Sākotnējā slazda 176582 slēdzene 43 un darba laupījuma rinda 13545 saglabājas, tostarp viena līdz divas čaulas vienā laupījumā. [Catch of the Day izņemšana](https://warcraft.wiki.gg/wiki/Quest%3ACatch_of_the_Day) [Slazdu vēsturiskā uzvedība](https://www.wowhead.com/mop-classic/quest%3D5421/fish-in-a-bucket)
+
+`NativeTeldrassilDesolaceOffers.cpp` sākuma variantā atveidoja pieņemšanas atteikumu. Salabotajā variantā parastais slēdzenes atvēršanas ceļš deva čaulas reālo slazdu laupījuma logos. Jinar’Zillen paņēma tieši piecas čaulas, deva vienu Bloodbelly Fish un pieņēma jaunu atkārtojumu. Pirmajā zondē trūka parastā kartes atjauninājuma, kas slazdu pārslēdz gatavā stāvoklī. Gala pārbaude to izpildīja un ņēma vērā likumīgu vienas vai divu čaulu daudzumu. Klienta pelde, slazdu marķieri un parastā izspēle paliek atsevišķi.
+
+Darba migrācijas statuss ir `RELEASED` ar SHA-1 `689CC82911655E4842C77164FEE1E1868368A1E2` un faila SHA-256 `9D16F9DE70A212EA26211D8C2A766710E3314E25B5DD4D080E934D8FE802F7BA`. Darba `worldserver.exe` SHA-256 ir `D50B4A4CC2185EAEF031873F9B2DEAB15D0444C844055C631E6C862332745D2A`. Kontrolstarts un korekta izslēgšanās beidzās bez jauniem brīdinājumiem, kļūdām vai avāriju pārskatiem. [Kopīgais diagnostikas arhīvs un dzēšanas manifests](rite-of-wisdom-2026-12-18.md)
