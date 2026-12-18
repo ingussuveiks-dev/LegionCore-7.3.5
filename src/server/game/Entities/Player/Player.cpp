@@ -175,6 +175,7 @@
 #include "QuestItemObjectUse.h"
 #include "QuestLootChest.h"
 #include "QuestDef.h"
+#include "QuestArrival.h"
 #include "StormheimAssaultActors.h"
 #include "QuestPackets.h"
 #include "RestMgr.h"
@@ -19810,9 +19811,9 @@ bool Player::CanCompleteQuest(uint32 quest_id)
         if (!q_status)
             return false;
 
-        // The catacombs store exploration in a real objective. Requiring an
-        // already complete legacy event here would prevent either objective order.
-        if (quest_id != AmaniCatacombs::Quest && qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT) && q_status->Status != QUEST_STATUS_COMPLETE)
+        // These quests record exploration as an objective checked below.
+        if (quest_id != AmaniCatacombs::Quest && qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT) &&
+            q_status->Status != QUEST_STATUS_COMPLETE && !QuestArrival::GetObjective(*qInfo))
             return false;
 
         if (q_status->Status == QUEST_STATUS_INCOMPLETE)
@@ -20010,6 +20011,9 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
     }
 
     if (quest->SourceItemId == LovelyCharmCollectorKit && !IsHolidayActive(HOLIDAY_LOVE_IS_IN_THE_AIR))
+        return false;
+
+    if (auto const* arrival = QuestArrival::GetObjective(*quest); arrival && !HasQuestObjectiveComplete(quest, *arrival))
         return false;
 
     // A saved COMPLETE from the old zero-count objective proves no board visit.

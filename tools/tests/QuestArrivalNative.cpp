@@ -54,8 +54,11 @@ void LoadInputs()
             }
         }
         else
+        {
             Require(row[2].GetUInt8() == QUEST_OBJECTIVE_AREATRIGGER && row[4].GetInt32() == -1,
                 "The native arrival objective type or entry changed");
+            quest->SetSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT);
+        }
         quest->LoadQuestObjective(row);
     } while (objectives->NextRow());
     for (auto [quest, previous] : {std::pair{25622u, 25621u}, {25930u, 25925u}, {25931u, 25930u}, {27220u, 27219u},

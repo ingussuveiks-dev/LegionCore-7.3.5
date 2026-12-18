@@ -40,6 +40,7 @@ EndContentData */
 #include "InstanceScript.h"
 #include "Map.h"
 #include "ObjectMgr.h"
+#include "QuestArrival.h"
 #include "QuestData.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -630,28 +631,25 @@ public:
 
     bool OnTrigger(Player* player, AreaTriggerEntry const* trigger, bool enter) override
     {
-        uint32 questId;
-        switch (trigger->ID)
-        {
-            case 5881: questId = 25621; break; // Field Test: Gnomecorder
-            case 5940: questId = 25930; break; // Ascending the Vale
-            case 6571: questId = 28635; break; // A Haunting in Hillsbrad
-            default: return false;
-        }
-        if (!enter || !player->IsAlive() || !player->IsInAreaTriggerRadius(trigger) ||
-            player->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE || player->FindQuestSlot(questId) >= MAX_QUEST_LOG_SIZE)
+        auto const* route = std::find_if(std::begin(QuestArrival::Routes), std::end(QuestArrival::Routes),
+            [trigger](QuestArrival::Route const& route) { return route.Trigger == trigger->ID; });
+        if (route == std::end(QuestArrival::Routes))
+            return false;
+
+        uint32 const questId = route->QuestId;
+        QuestStatus const status = player->GetQuestStatus(questId);
+        if (!enter || !player->IsAlive() || !player->IsInAreaTriggerRadius(trigger) || player->FindQuestSlot(questId) >= MAX_QUEST_LOG_SIZE ||
+            (status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE))
             return true;
 
-        auto quest = sQuestDataStore->GetQuestTemplate(questId);
-        if (!quest || quest->GetObjectives().size() != 1)
-            return true;
-        auto const& objective = quest->GetObjectives().front();
-        if (objective.Type != QUEST_OBJECTIVE_AREATRIGGER || objective.ObjectID != -1)
+        auto const* quest = sQuestDataStore->GetQuestTemplate(questId);
+        auto const* objective = quest ? QuestArrival::GetObjective(*quest) : nullptr;
+        if (!objective)
             return true;
 
-        if (!player->HasQuestObjectiveComplete(quest, objective))
-            player->SetQuestObjectiveData(quest, &objective, 1);
-        if (player->CanCompleteQuest(questId))
+        if (!player->HasQuestObjectiveComplete(quest, *objective))
+            player->SetQuestObjectiveData(quest, objective, 1);
+        if (status == QUEST_STATUS_INCOMPLETE && player->CanCompleteQuest(questId))
         {
             player->CompleteQuest(questId);
             if (player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
