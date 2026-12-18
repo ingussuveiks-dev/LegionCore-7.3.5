@@ -124,7 +124,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 31946 | Mung-Mung's Vote III: The Great Carrot Caper | NPC 57401 (vietas 1) → NPC 57401 (vietas 1) | NPC/ieskaite 65480 × 2 (bez tieša darba avota); NPC/ieskaite 66907 × 2 (2 burv., 0 SmartAI); priekšmets 74841 × 10 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
 | 31947 | Farmer Fung's Vote III: Crazy For Cabbage | NPC 57298 (vietas 1) → NPC 57298 (vietas 1) | NPC/ieskaite 65479 × 3 (bez tieša darba avota); NPC/ieskaite 66908 × 3 (2 burv., 0 SmartAI); priekšmets 74840 × 15 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
 | 31949 | Nana's Vote III: Witchberry Julep | NPC 64597 (vietas 1) → NPC 64597 (vietas 1) | NPC/ieskaite 66737 × 3 (bez tieša darba avota); NPC/ieskaite 66909 × 3 (2 burv., 0 SmartAI); priekšmets 74846 × 15 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](sunsong-garden-2026-12-17.md) |
-| 32381 | To Catch A Spy | NPC 68526 (vietas 4) → NPC 68526 (vietas 4) | NPC/ieskaite 68527 × 1 (bez tieša darba avota); NPC/ieskaite 68528 × 1 (bez tieša darba avota); NPC/ieskaite 68529 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529). |
+| 32381 | To Catch A Spy | Townsley 68526 → trīs Brawlpub apmeklētāji → Townsley | Pink Marmot 68527, Rusty Dagger 68528, Mogu Melon Twist 68529 | 2 sakrīt | **pārbaudīts serverī līdz atlīdzībai un uzlikts.** Trīs īstas piegādes pie pareizajiem saņēmējiem atver Stirred, Not Shaken. [Audits](to-catch-a-spy-2026-12-18.md) |
 | 25965 | Gauging Success | NPC 40916 (vietas 1) → NPC 40916 (vietas 1) | NPC/ieskaite 41304 × 1 (bez tieša darba avota); NPC/ieskaite 41303 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Abu ieeju apmeklējums dod 41304 un 41303. [Regresija](vashjir-scouting-2026-12-04.md) |
 | 26034 | The Twilight Destroyer | NPC 40429 (vietas 1) → NPC 27990 (vietas 1) | NPC/ieskaite 39863 × 1 (bez tieša darba avota) | 2 sakrīt | **izsekota pamata saite.** Ruby Sanctum kontrolieris izsauc 39863 ar HalionSpawnPos. Atsevišķā 40142 Halion forma izmanto saistītu nāves apstrādi. Joprojām atsevišķi jāpārbauda kvesta ieskaite abos fināla veidos. [Bosa nāves apstrāde](third-five-ten-2026-11-11/17-boss_twilight_halion-death.json) |
 
@@ -158,10 +158,9 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 10866 | Zuluhed the Whacked | NPC 22112 (vietas 1) → NPC 22112 (vietas 1) | NPC/ieskaite 22112 × 1 (0 burv., 1 SmartAI); NPC/ieskaite 11980 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īsta Zuluhed nāve, atslēgas laupījums, 38790 uz ķēdēm un Karynaku ieskaite/nodošana. [Regresija](level-60-70-quests-2026-12-01.md#zuluhed-the-whacked-10866) |
 | 11020 | A Slow Death | NPC 23141 (vietas 1) → NPC 23141 (vietas 1) | NPC/ieskaite 23209 × 12 (bez tieša darba avota); priekšmets 32503 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** 12 burvestības 40468 izmantošanas ar īstu mutton 185893, 23209 kredīts un Yarzill nodošana. [Regresija](level-60-70-quests-2026-12-01.md#a-slow-death-11020) |
 
-Darba servera būves SHA-256 pēc Cleaning House labojuma ir `55EE0397B303A0F4207CE0FEFC98A145B957CAB8F55A0C7755E2AC5DDC0B4528`.
+Darba servera būves SHA-256 pēc To Catch A Spy labojuma ir `2F12C97F91B58B80C3258781C544039DA39FB2280F85FB385D3D021D753E14BD`.
 
 ## Vēl atvērti (4)
 
-- **32381 To Catch A Spy**. Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529).
 - **29555 The White Pawn**. Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603.
 - **31732 Unleash Hell**. Jāizseko īstajai ieskaitei. Mērķi Garrosh'ar Horde slain (66398), 66397, Bladefist Reaper sunk (66400), Stygian Scar sunk (66401).
