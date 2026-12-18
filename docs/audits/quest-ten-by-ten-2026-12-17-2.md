@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **21** — atvērts.
-- **19** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **20** — atvērts.
+- **20** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **1** — izņemts beta piedāvājums, dalībnieku ceļš izlaistajā kampaņā pārbaudīts līdz atlīdzībai.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
@@ -109,7 +109,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 38753 | The Demon's Trail | NPC 92710 (vietas 1) → NPC 102938 (vietas 0) | NPC/ieskaite 92804 × 1 (1 burv., 0 SmartAI) | 1 sakrīt | **iepriekš pārbaudīts.** 206723 → 473 → 218440 → 1350/1676 → personīgā Tyrande 102938. Iepriekšējā servera pārbaudē izsekota atgūšana un abi Love Lost ceļi. [Val’sharah audits](valsharah-chain-2026-10-10.md) |
 | 41018 | Agent of Aid | NPC 102709 (vietas 2) → NPC 102790 (vietas 0) | — | nav NPC/objektu saišu | **izņemts beta piedāvājums.** Izlaistā kampaņa turpinās ar Actions on Azeroth. Abu frakciju priesteri pārbaudīti līdz tā atlīdzībai. [Pārbaude](priest-campaign-handoff-2026-12-18.md) |
 | 41395 | Due Reward | NPC 52562 (vietas 1) → NPC 47870 (vietas 0) | NPC/ieskaite 104099 × 1 (1 burv., 0 SmartAI) | nav NPC/objektu saišu | **pārbaudīts šajā kārtā.** Pēc 41394 pārbaudīts Johnny piedāvājums, 206028 no Wilson 104110, viena 104099 ieskaite un attālinātā atlīdzības pakete. [Sākotnējais kvesta maršruts](https://warcraft.wiki.gg/wiki/Due_Reward) |
-| 36457 | Bypassing Security | NPC 85439 (vietas 1) → NPC 85440 (vietas 0) | NPC/ieskaite 85486 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Sākums Raleigh Puule 85439 zonā 6720. Nodošana vēl jāizseko. |
+| 36457 | Bypassing Security | NPC 85439 (vietas 1) → NPC 85440 (vietas 0) | NPC/ieskaite 85486 × 1 (bez tieša darba avota) | 2 sakrīt | **vēlāk pārbaudīts līdz atlīdzībai un uzlikts.** Raleigh izsniedz maskēšanās karti. Nicholaus Grom’gar piešķir ieskaiti un atlīdzību. [Pārbaude](bypassing-security-2026-12-18.md) |
 | 29236 | To Hardwrench Hideaway | NPC 1387 (vietas 1), NPC 53008 (vietas 0) → NPC 52234 (vietas 0, izsaukšanas saites 1) | NPC/ieskaite 52762 × 1 (1 burv., 2 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](hardwrench-bwemba-arrival-2026-12-17.md) |
 | 29335 | Into Slashing Winds | NPC 54312 (vietas 1) → NPC 53524 (vietas 0) | — | 2 sakrīt | **atvērts.** Sākums Aggra 54312 zonā 616. Nodošana vēl jāizseko. |
 | 32523 | The Beast Pens | NPC 67660 (vietas 3), NPC 67989 (vietas 5), NPC 67990 (vietas 2), NPC 70520 (vietas 3) → NPC 67985 (vietas 0) | NPC/ieskaite 67985 × 1 (1 burv., 0 SmartAI) | 5 sakrīt | **atvērts.** Sākums Archmage Aethas Sunreaver 67660 zonā 6507,6677. Grand Magister Rommath 67989 zonā 6507,6677. Lor'themar Theron 67990 zonā 6507,6677. Halduron Brightwing 70520 zonā 6507,6677. Nodošana vēl jāizseko. |
@@ -163,9 +163,8 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 
 Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE43189E7C2E544CD6090BE595F10D72B3232BE1A4AD9509AF025D8`.
 
-## Vēl atvērti (21)
+## Vēl atvērti (20)
 
-- **36457 Bypassing Security**. Sākums Raleigh Puule 85439 zonā 6720. Nodošana vēl jāizseko.
 - **29335 Into Slashing Winds**. Sākums Aggra 54312 zonā 616. Nodošana vēl jāizseko.
 - **32523 The Beast Pens**. Sākums Archmage Aethas Sunreaver 67660 zonā 6507,6677. Grand Magister Rommath 67989 zonā 6507,6677. Lor'themar Theron 67990 zonā 6507,6677. Halduron Brightwing 70520 zonā 6507,6677. Nodošana vēl jāizseko.
 - **32524 The Beating of Troll Drums**. Sākums Archmage Aethas Sunreaver 67660 zonā 6507,6677. Grand Magister Rommath 67989 zonā 6507,6677. Lor'themar Theron 67990 zonā 6507,6677. Halduron Brightwing 70520 zonā 6507,6677. Nodošana vēl jāizseko.

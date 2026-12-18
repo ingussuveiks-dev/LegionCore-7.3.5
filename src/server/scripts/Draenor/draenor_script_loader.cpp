@@ -3,6 +3,7 @@ void AddSC_cragplume_cauldron();
 void AddSC_rylak_rescue();
 void AddSC_facing_demons();
 void AddSC_warlord_council();
+void AddSC_bypassing_security();
 void AddSC_garrison_primal_fury();
 void AddSC_garrison_war_planning();
 void AddSC_wod_spires_of_arak();
@@ -93,6 +94,7 @@ void AddDraenorScripts()
     AddSC_rylak_rescue();
     AddSC_facing_demons();
     AddSC_warlord_council();
+    AddSC_bypassing_security();
     AddSC_garrison_primal_fury();
     AddSC_garrison_war_planning();
     AddSC_wod_spires_of_arak();

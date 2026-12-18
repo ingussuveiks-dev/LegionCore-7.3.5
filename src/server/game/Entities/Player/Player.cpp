@@ -48,6 +48,7 @@
 #include "HonoringSuccess.h"
 #include "DominationPointSiege.h"
 #include "WarlordCouncil.h"
+#include "BypassingSecurity.h"
 #include "DreadmaulPots.h"
 #include "DreadscarRitualLoot.h"
 #include "BronzebeardFlight.h"
@@ -3425,6 +3426,10 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
         return nullptr;
 
     if (SageLiao::IsQuestActor(creature->GetMapId(), creature->GetEntry(), creature->GetDBTableGUIDLow()) && !canSeeOrDetect(creature))
+        return nullptr;
+
+    if (BypassingSecurity::IsMasterScribe(creature->GetMapId(), creature->GetEntry(), creature->GetDBTableGUIDLow()) &&
+        !canSeeOrDetect(creature))
         return nullptr;
 
     // Baros's Lunarfall campaign turn-in is visible only to the garrison owner.
