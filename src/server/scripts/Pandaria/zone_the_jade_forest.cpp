@@ -1824,6 +1824,324 @@ struct npc_arboretum_pen_serpent : ScriptedAI
     }
 };
 
+constexpr uint32 CatchQuest = 30151;
+constexpr uint32 BouncyBall = 79043;
+constexpr uint32 Juggler = 110562;
+constexpr uint32 CatchPractice = 127152;
+constexpr uint32 BallShadow = 110560;
+constexpr uint32 BallOut = 110558;
+constexpr uint32 BallOutImpact = 110559;
+constexpr uint32 BallBack = 110577;
+constexpr uint32 BallBackImpact = 110576;
+constexpr uint32 BallMiss = 110584;
+constexpr uint32 BallMarkerSummon = 110568;
+constexpr uint32 CatchCredit = 58395;
+constexpr uint32 CatchHatchlingSummon = 110571;
+constexpr uint32 CatchHatchlingEntry = 58384;
+constexpr uint32 CatchPoint = 1;
+constexpr float CatchGroundRadius = 235.0f;
+
+Position const CatchPen{1542.8f, -2565.6f, 151.232f};
+
+bool CanPlayCatch(Player& player)
+{
+    return CanTrain(player, CatchQuest) && player.IsActiveQuest(CatchQuest) && player.GetQuestRewardStatus(Hatching) &&
+        !player.GetVehicle() && !player.isInFlight() && !player.IsFlying() && !player.IsInWater() &&
+        player.GetExactDist2d(CatchPen) <= CatchGroundRadius && player.HasItemCount(BouncyBall);
+}
+
+bool FindCatchGround(Player& player, Position& site, float distance, float direction)
+{
+    for (float angle : {direction, direction + 0.85f, direction - 0.85f, direction + 2.2f, direction - 2.2f})
+    {
+        Position const next = player.GetFirstCollisionPosition(distance, angle);
+        if (player.GetExactDist2d(next) < 6.0f || std::abs(next.GetPositionZ() - player.GetPositionZ()) > 4.0f ||
+            next.GetExactDist2d(CatchPen) > CatchGroundRadius || player.GetMap()->IsInWater(next.GetPositionX(), next.GetPositionY(), next.GetPositionZ()) ||
+            !player.IsWithinLOS(next.GetPositionX(), next.GetPositionY(), next.GetPositionZ() + 0.8f))
+            continue;
+
+        site = next;
+        return true;
+    }
+    return false;
+}
+
+struct npc_arboretum_catch_hatchling : ScriptedAI
+{
+    explicit npc_arboretum_catch_hatchling(Creature* creature) : ScriptedAI(creature) { }
+
+    bool ThrowToHatchling(Player& owner, Position const& site)
+    {
+        if (!PrepareShot(owner, site, 58383, Turn::Hatchling))
+            return false;
+
+        me->GetMotionMaster()->MovePoint(CatchPoint, site.GetPositionX(), site.GetPositionY(), site.GetPositionZ() + 0.6f);
+        owner.CastSpell(site, BallShadow, true);
+        if (owner.CastSpell(site, BallOut, true) != SPELL_CAST_OK)
+        {
+            Stop(&owner);
+            return false;
+        }
+        return true;
+    }
+
+    void Arrive(Unit& caster, uint32 spell, WorldLocation const& impact)
+    {
+        auto* owner = TrainingOwner(*me);
+        auto* marker = ObjectAccessor::GetCreature(*me, _marker);
+        if (!owner || !marker || !SessionIsActive(*owner) || marker->IsQuestObjectExpired() ||
+            marker->GetQuestObjectScope().lock() != me->GetQuestObjectScope().lock() || marker->GetExactDist(impact) > 0.5f)
+            return;
+
+        if (_turn == Turn::Hatchling && spell == BallOutImpact && &caster == owner)
+        {
+            if (_outwardImpact)
+                return;
+            _outwardImpact = true;
+            _shotTime = 1500;
+            if (me->GetExactDist2d(marker) <= 2.5f)
+                ThrowToPlayer(*owner);
+        }
+        else if (_turn == Turn::Player && spell == BallBackImpact && &caster == me)
+        {
+            if (owner->GetExactDist(marker) > 5.0f || !owner->IsWithinLOSInMap(marker))
+            {
+                Miss(*owner);
+                return;
+            }
+
+            ClearShot();
+            owner->KilledMonsterCredit(CatchCredit);
+            Position next;
+            if (!FindCatchGround(*owner, next, 11.0f, 0.0f) || !ThrowToHatchling(*owner, next))
+                Stop(owner);
+        }
+    }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        if (me->IsDespawn() || !me->ToTempSummon())
+            return;
+        auto* owner = TrainingOwner(*me);
+        if (!owner || !SessionIsActive(*owner))
+        {
+            Stop(owner);
+            return;
+        }
+        if (_turn == Turn::Hatchling && _outwardImpact)
+            if (auto* marker = ObjectAccessor::GetCreature(*me, _marker); marker && me->GetExactDist2d(marker) <= 2.5f)
+            {
+                ThrowToPlayer(*owner);
+                return;
+            }
+        if (diff >= _shotTime)
+            Miss(*owner);
+        else
+            _shotTime -= diff;
+    }
+
+private:
+    enum class Turn { Idle, Hatchling, Player };
+
+    bool SessionIsActive(Player& owner) const
+    {
+        return CanPlayCatch(owner) && owner.HasAura(Juggler, owner.GetGUID()) && me->HasQuestObjectScope() &&
+            !me->IsQuestObjectExpired() && !me->IsDespawn() && me->IsWithinDistInMap(&owner, 80.0f);
+    }
+
+    bool PrepareShot(Player& owner, Position const& site, uint32 entry, Turn turn)
+    {
+        ClearShot();
+        auto const* summon = sSpellMgr->GetSpellInfo(BallMarkerSummon)->GetEffect(EFFECT_0);
+        auto* marker = MakeJadeForestQuestActor(owner, site, CatchQuest, entry, BallMarkerSummon, summon->MiscValueB, 12000);
+        if (!marker || !marker->HasQuestObjectScope())
+        {
+            if (marker)
+                marker->DespawnOrUnsummon();
+            return false;
+        }
+        _marker = marker->GetGUID();
+        _turn = turn;
+        _shotTime = 11000;
+        return true;
+    }
+
+    void ThrowToPlayer(Player& owner)
+    {
+        Position site;
+        float const awayFromHatchling = me->GetAngle(owner) - owner.GetOrientation();
+        if (!FindCatchGround(owner, site, 7.0f, awayFromHatchling) || !PrepareShot(owner, site, 58398, Turn::Player))
+        {
+            Stop(&owner);
+            return;
+        }
+        me->CastSpell(site, BallShadow, true);
+        if (me->CastSpell(site, BallBack, true) != SPELL_CAST_OK)
+            Stop(&owner);
+    }
+
+    void ClearShot()
+    {
+        if (auto* marker = ObjectAccessor::GetCreature(*me, _marker); marker && !marker->IsDespawn())
+            marker->DespawnOrUnsummon();
+        _marker.Clear();
+        _turn = Turn::Idle;
+        _outwardImpact = false;
+    }
+
+    void Miss(Player& owner)
+    {
+        if (auto* marker = ObjectAccessor::GetCreature(*me, _marker))
+            owner.CastSpell(marker->GetPosition(), BallMiss, true);
+        Stop(&owner);
+    }
+
+    void Stop(Player* owner)
+    {
+        ClearShot();
+        if (owner)
+            owner->RemoveAurasDueToSpell(Juggler, owner->GetGUID());
+        me->DespawnOrUnsummon();
+    }
+
+    ObjectGuid _marker;
+    Turn _turn = Turn::Idle;
+    uint32 _shotTime = 0;
+    bool _outwardImpact = false;
+};
+
+npc_arboretum_catch_hatchling* FindCatchHatchling(Player& player)
+{
+    for (uint32 entry = CatchHatchlingEntry; entry < CatchHatchlingEntry + SerpentEggs.size(); ++entry)
+        for (auto const& guid : *player.GetSummonList(entry))
+            if (Creature* actor = ObjectAccessor::GetCreature(player, guid); actor && actor->HasQuestObjectScope() &&
+                !actor->IsQuestObjectExpired() && !actor->IsDespawn() && actor->IsAlive() && TrainingOwner(*actor) == &player)
+                if (auto* controller = dynamic_cast<npc_arboretum_catch_hatchling*>(actor->AI()))
+                    return controller;
+    return nullptr;
+}
+
+bool IsIndependentCatchPractice(Unit const* caster)
+{
+    auto const* player = caster ? caster->ToPlayer() : nullptr;
+    return player && player->HasAura(CatchPractice) && !player->IsActiveQuest(CatchQuest);
+}
+
+class aura_arboretum_catch_juggler : public AuraScript
+{
+    PrepareAuraScript(aura_arboretum_catch_juggler);
+
+    bool Load() override { return !IsIndependentCatchPractice(GetCaster()); }
+
+    void CheckHatchling(uint32 diff, AuraEffect*)
+    {
+        if (diff < _nextCheck)
+        {
+            _nextCheck -= diff;
+            return;
+        }
+
+        _nextCheck = 500;
+        auto* player = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
+        if (player && (!CanPlayCatch(*player) || !FindCatchHatchling(*player)))
+            GetAura()->Remove();
+    }
+
+    void Register() override
+    {
+        OnEffectUpdate += AuraEffectUpdateFn(aura_arboretum_catch_juggler::CheckHatchling, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+
+    uint32 _nextCheck = 500;
+};
+
+class spell_arboretum_start_catch : public SpellScript
+{
+    PrepareSpellScript(spell_arboretum_start_catch);
+
+    bool Load() override { return !IsIndependentCatchPractice(GetCaster()); }
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({Juggler, BallShadow, BallOut, BallBack, BallMiss, BallMarkerSummon,
+            CatchHatchlingSummon, CatchHatchlingSummon + 1, CatchHatchlingSummon + 2});
+    }
+
+    SpellCastResult Check()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto const* item = GetCastItem();
+        if (!player || !item || item->GetEntry() != BouncyBall || item->GetOwnerGUID() != player->GetGUID() || !CanPlayCatch(*player))
+            return SPELL_FAILED_BAD_TARGETS;
+        return FindCatchHatchling(*player) ? SPELL_FAILED_SPELL_IN_PROGRESS : SPELL_CAST_OK;
+    }
+
+    void Start(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        if (Check() != SPELL_CAST_OK)
+            return;
+        auto* owner = GetCaster()->ToPlayer();
+        Position destination;
+        if (!FindCatchGround(*owner, destination, 15.0f, 0.0f))
+            return;
+
+        auto const* color = GetDeliveredEgg(*owner);
+        uint32 const colorIndex = color ? color - SerpentEggs.data() : SerpentEggs.size() - 1;
+        auto* hatchling = MakeTrainingActor(*owner, owner->GetNearPosition(1.0f, 0.8f), CatchQuest, CatchHatchlingSummon + colorIndex, 180000);
+        auto* controller = hatchling && hatchling->HasQuestObjectScope() ? dynamic_cast<npc_arboretum_catch_hatchling*>(hatchling->AI()) : nullptr;
+        if (!controller)
+        {
+            if (hatchling)
+                hatchling->DespawnOrUnsummon();
+            return;
+        }
+        hatchling->SetCanFly(true);
+        owner->CastSpell(owner, Juggler, true);
+        if (!owner->HasAura(Juggler, owner->GetGUID()) || !controller->ThrowToHatchling(*owner, destination))
+        {
+            owner->RemoveAurasDueToSpell(Juggler, owner->GetGUID());
+            hatchling->DespawnOrUnsummon();
+        }
+    }
+
+    void SkipUnscopedThrow(SpellEffIndex index) { PreventHitDefaultEffect(index); }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_arboretum_start_catch::Check);
+        OnEffectHit += SpellEffectFn(spell_arboretum_start_catch::Start, EFFECT_0, SPELL_EFFECT_DUMMY);
+        OnEffectLaunch += SpellEffectFn(spell_arboretum_start_catch::SkipUnscopedThrow, EFFECT_ALL, SPELL_EFFECT_TRIGGER_SPELL);
+        OnEffectLaunchTarget += SpellEffectFn(spell_arboretum_start_catch::SkipUnscopedThrow, EFFECT_ALL, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+
+class spell_arboretum_catch_impact : public SpellScript
+{
+    PrepareSpellScript(spell_arboretum_catch_impact);
+
+    bool Load() override { return !IsIndependentCatchPractice(GetCaster()); }
+
+    void Impact(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        if (GetSpell()->m_castGuid[0].GetSubType() != SPELL_CAST_TYPE_MISSILE || !GetExplTargetDest())
+            return;
+
+        auto* caster = GetCaster();
+        auto* owner = caster->ToPlayer();
+        auto* actor = caster->ToCreature();
+        auto* controller = owner ? FindCatchHatchling(*owner) : actor ? dynamic_cast<npc_arboretum_catch_hatchling*>(actor->AI()) : nullptr;
+        if (controller)
+            controller->Arrive(*caster, GetSpellInfo()->Id, *GetExplTargetDest());
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_arboretum_catch_impact::Impact, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
 class player_arboretum_pen_serpent : public PlayerScript
 {
 public:
@@ -3494,6 +3812,16 @@ class spell_jade_forest_rell_gyrocopter : public SpellScript
 };
 }
 
+void AddSC_arboretum_pen_quests()
+{
+    RegisterCreatureAI(npc_arboretum_pen_serpent);
+    RegisterCreatureAI(npc_arboretum_catch_hatchling);
+    RegisterAuraScript(aura_arboretum_catch_juggler);
+    RegisterSpellScript(spell_arboretum_start_catch);
+    RegisterSpellScript(spell_arboretum_catch_impact);
+    new player_arboretum_pen_serpent();
+}
+
 void AddSC_the_jade_forest()
 {
     RegisterCreatureAI(npc_jade_forest_cho_escort_giver);
@@ -3528,8 +3856,7 @@ void AddSC_the_jade_forest()
     RegisterAreaTriggerAI(at_arboretum_training_ring);
     RegisterCreatureAI(npc_arboretum_growth_instructor);
     new scene_arboretum_serpent_growth();
-    RegisterCreatureAI(npc_arboretum_pen_serpent);
-    new player_arboretum_pen_serpent();
+    AddSC_arboretum_pen_quests();
     RegisterAuraScript(spell_arboretum_feeding_companion);
     RegisterSpellScript(spell_arboretum_feed_hatchling);
     RegisterGameObjectAI(go_jade_forest_cho_teapot);

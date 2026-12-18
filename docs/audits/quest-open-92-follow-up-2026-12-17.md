@@ -2,10 +2,10 @@
 
 | Sākotnējais saraksts | Atvērti darba sākumā | Pārbaudīti līdz atlīdzībai un uzlikti | Vēl atvērti |
 | --- | ---: | ---: | ---: |
-| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 50 | 9 |
+| [1. kārta](quest-ten-by-ten-2026-12-17-1.md) | 59 | 51 | 8 |
 | [2. kārta](quest-ten-by-ten-2026-12-17-2.md) | 31 | 1 | 30 |
 | [3. kārta](quest-ten-by-ten-2026-12-17-3.md) | 2 | 0 | 2 |
-| Kopā | 92 | 51 | 41 |
+| Kopā | 92 | 52 | 40 |
 
 - [30650 un 30655 Pandaren Prisoners](ordo-pandaren-prisoners-2026-12-17.md)
 - [32305 un 32637 Overpowered](isle-overpowered-2026-12-17.md)
@@ -35,5 +35,6 @@
 - [30612 The Leader Hozen](the-leader-hozen-2026-12-18.md)
 - [30747 un 30821 The Burlap Grind](the-burlap-grind-2026-12-18.md)
 - [30991 Do a Barrel Roll!](do-a-barrel-roll-2026-12-18.md)
+- [30151 Catch!](arboretum-catch-2026-12-18.md)
 
 Pēc Mariner’s Revenge uzlikšanas un starta pārbaudes dzēsti sešu vecāku būvju `worldserver.exe` un `worldserver.map` dublikāti. Atbrīvoti 1 057 191 441 baiti. Paturētas divas jaunākās atjaunošanas kopijas, visu sešu labojumu avoti, SQL un diagnostika. Vietējā dzēšanas manifesta `fixed/2026-12-17-the-mariners-revenge/diagnostics/removed-obsolete-rollbacks.json` SHA-256 ir `6348B10593C7E2A7D7E5A454613519793C38D68185EAA19E601748DEA3354218`.

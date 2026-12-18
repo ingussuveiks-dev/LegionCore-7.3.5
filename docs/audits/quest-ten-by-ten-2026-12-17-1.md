@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **15** — atvērts.
-- **57** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **14** — atvērts.
+- **58** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -135,7 +135,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 26135 | Visions of the Past: Rise from the Deep | NPC 40919 (vietas 1) → NPC 40919 (vietas 1) | NPC/ieskaite 41982 × 1 (bez tieša darba avota); NPC/ieskaite 41222 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **iepriekš pārbaudīts.** Īstā salauztā asmens aina dod 41982 ieskaiti. [Regresija](vashjir-third-battlemaiden-vision-2026-12-04.md) |
 | 29555 | The White Pawn | NPC 66292 (vietas 1) → NPC 54615 (vietas 1) | NPC/ieskaite 55161 × 3 (bez tieša darba avota); priekšmets 89603 × 1 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603. |
 | 29752 | The Wayward Dead | NPC 55614 (vietas 1) → NPC 55614 (vietas 1) | NPC/ieskaite 61290 × 10 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Pei-Zhi kvesta ceļam saglabāta iepriekšējā pārbaude. [Regresija](level-70-80-quests-2026-12-03.md) |
-| 30151 | Catch! | NPC 65669 (vietas 1), NPC 65670 (vietas 1), NPC 65671 (vietas 1) → NPC 58564 (vietas 1) | NPC/ieskaite 58395 × 8 (bez tieša darba avota) | 4 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Balls caught (58395). |
+| 30151 | Catch! | NPC 65669 (vietas 1), NPC 65670 (vietas 1), NPC 65671 (vietas 1) → NPC 58564 (vietas 1) | NPC/ieskaite 58395 × 8 (bez tieša darba avota) | 4 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Visas trīs hatchling krāsas, astoņi metieni katrai krāsai, Elder Anli atlīdzība abām frakcijām. [Audits](arboretum-catch-2026-12-18.md) |
 | 31355 | Restoring Jade's Purity | NPC 60578 (vietas 1) → NPC 60578 (vietas 1) | NPC/ieskaite 56448 × 1; NPC/ieskaite 56732 × 1 (bez tieša darba avota); NPC/ieskaite 56843 × 1 | 2 sakrīt | **izsekota pamata saite.** Liu Flameheart 56732 Temple of the Jade Serpent parādās no instances izsaukuma pēc trim 57109 nāvēm. Šī ir atrastā izvietojuma saite. [Iepriekšējā izsekošana](level-70-80-quests-2026-12-03.md) |
 | 31732 | Unleash Hell | NPC 66292 (vietas 1) → NPC 66292 (vietas 1) | NPC/ieskaite 66398 × 60 (3 burv., 0 SmartAI); NPC/ieskaite 66397 × 8 (1 burv., 0 SmartAI); NPC/ieskaite 66400 × 1 (bez tieša darba avota); NPC/ieskaite 66401 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Garrosh'ar Horde slain (66398), 66397, Bladefist Reaper sunk (66400), Stygian Scar sunk (66401). |
 | 11383 | Wanted: Rift Lords | NPC 24370 (vietas 1) → NPC 24370 (vietas 1) | NPC/ieskaite 17839 × 4 (ir aizstājēji) | 2 sakrīt | **iepriekš pārbaudīts.** Medivh īstie portāli, četri Rift Lords, pet kredīts un oriģinālā nodošana. [Regresija](level-60-70-quests-2026-12-01.md#wanted-rift-lords-11383) |
@@ -158,9 +158,9 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 10866 | Zuluhed the Whacked | NPC 22112 (vietas 1) → NPC 22112 (vietas 1) | NPC/ieskaite 22112 × 1 (0 burv., 1 SmartAI); NPC/ieskaite 11980 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īsta Zuluhed nāve, atslēgas laupījums, 38790 uz ķēdēm un Karynaku ieskaite/nodošana. [Regresija](level-60-70-quests-2026-12-01.md#zuluhed-the-whacked-10866) |
 | 11020 | A Slow Death | NPC 23141 (vietas 1) → NPC 23141 (vietas 1) | NPC/ieskaite 23209 × 12 (bez tieša darba avota); priekšmets 32503 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** 12 burvestības 40468 izmantošanas ar īstu mutton 185893, 23209 kredīts un Yarzill nodošana. [Regresija](level-60-70-quests-2026-12-01.md#a-slow-death-11020) |
 
-Darba servera būves SHA-256 pēc Do a Barrel Roll! labojuma ir `DB917C15635FB546419F5694D467ECB8B6A4CAA9D8EEA9803BE16CB94FF5C960`.
+Darba servera būves SHA-256 pēc Catch! labojuma ir `3C108D6C41ECB43B74D36615484C0250D1BE88BA5F3151B8FEAA0D9B936F703E`.
 
-## Vēl atvērti (9)
+## Vēl atvērti (8)
 
 - **38351 Portable Portals**. Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals)
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
@@ -169,5 +169,4 @@ Darba servera būves SHA-256 pēc Do a Barrel Roll! labojuma ir `DB917C15635FB54
 - **30078 Cleaning House**. Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017.
 - **32381 To Catch A Spy**. Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529).
 - **29555 The White Pawn**. Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603.
-- **30151 Catch!**. Jāizseko īstajai ieskaitei. Mērķi Balls caught (58395).
 - **31732 Unleash Hell**. Jāizseko īstajai ieskaitei. Mērķi Garrosh'ar Horde slain (66398), 66397, Bladefist Reaper sunk (66400), Stygian Scar sunk (66401).
