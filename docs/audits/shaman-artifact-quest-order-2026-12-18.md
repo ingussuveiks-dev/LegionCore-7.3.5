@@ -37,3 +37,11 @@ Sākotnējā pārbaudē Erunakam 96530 bija viens izvietojums Maelstromā, un `A
 Šie ir secības un pieejamības konstatējumi no darba MySQL, 26972 datiem, koda un references avotiem. Trūkstošos posmus vispirms jāpadara izpildāmus, lai jauna obligāta priekšprasība neapturētu artefakta iegūšanu. Visu ķēžu spēles pārbaude paliek atvērta.
 
 Spēlētāja palaistais serveris sasniedza gatavību un ielādēja migrācijas 44 un 45. Pirmajā klienta savienojumā žurnāls fiksēja instances iniciēšanas noildzi un pieteikšanās mēģinājuma pārtraukšanu. Nākamajā mēģinājumā instances savienojums turpinājās un spēlētājs nonāca Maelstromā. Noildzes cēlonis šajā kvestu pārbaudē nav noteikts. Jaunu avāriju failu vai `DBErrors.log` ierakstu nebija. Atsevišķs pārbaudes serveris netika palaists.
+
+## Sharas’dal secības labojums
+
+`To the Deeps` sākas pie Erunaka Maelstromā pēc Sharas’dal izvēles un `The Elements Call...` atlīdzības. `Wavespeaker’s Trail` kļūst pieejams pie Erunaka Vashj’ir pēc `To the Deeps` nodošanas. `Azshara’s Power` kļūst pieejams pēc visu trīs norāžu nodošanas. Nosacījumi attiecas uz pieņemšanu. Spēlētāji ar agrāk pieņemtu kvestu var turpināt to pildīt.
+
+Abyssal Depths burbulis izmanto esošo 207683 pārcelšanu. Tā vieta ir no 40341 Legion kartes mērķa un blakus darba datubāzē esošajam Vashj’ir NPC. Abiem burbuļiem pārbaudīts aktīva kvesta, šamaņa klases un dzīva spēlētāja nosacījums. Atomārā pārbaudē ar atcelšanu redzami visi pieci pieņemšanas nosacījumi, abi klikšķa avoti un āra objektam atbilstošie kartes punkti. Spēlētāja palaistais serveris pēc tam ielādēja 50. migrāciju un sasniedza gatavību bez jauniem worldserver brīdinājumiem, kļūdām vai avārijas failiem. `DBErrors.log` izmērs nemainījās. No starta pārrakstītā `Bnet.log` iepriekšējās rindas nevar salīdzināt pēc baita pozīcijas. Precīzu burbuļa sasniedzamību, visu trīs norāžu ieskaiti un tālāko gājienu vēl jāpārbauda klientā.
+
+Jaunajā Dalaranā `A Ring Unbroken` dod Thrall 91731 pie Krasus’ Landing. Darba datos uzdevums ir pieejams no 98. līmeņa, ar šamaņa klases masku un bez iepriekšēja kvesta prasības. 100. līmeņa boost atbilst uzdevuma līmeņa prasībai. Klientā svaigs boost vēl nav iziets.
