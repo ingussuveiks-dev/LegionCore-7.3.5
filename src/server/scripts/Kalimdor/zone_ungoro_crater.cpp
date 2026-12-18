@@ -30,6 +30,7 @@ EndContentData */
 #include "Creature.h"
 #include "Item.h"
 #include "Player.h"
+#include "QuestDef.h"
 #include "ScriptedGossip.h"
 #include "ScriptedCreature.h"
 #include "TemporarySummon.h"
@@ -44,6 +45,106 @@ constexpr uint32 GarlsNet = 50441;
 constexpr uint32 BloodpetalSeedCreature = 38202;
 constexpr uint32 BloodpetalSeed = 50253;
 constexpr uint32 CreateSeed = 71353;
+constexpr uint32 TerraceQuest = 24694;
+constexpr uint32 Examinant = 38504;
+constexpr uint32 ExaminantSpawn = 178058;
+constexpr uint32 Nablya = 38502;
+constexpr uint32 NablyaSpawn = 108573;
+constexpr uint32 TerracePrerequisites[] = {24720, 24721, 24722, 24723};
+
+bool HasTerraceAccess(Player const& player)
+{
+    return player.GetQuestRewardStatus(TerraceQuest) ||
+        std::all_of(std::begin(TerracePrerequisites), std::end(TerracePrerequisites),
+            [&player](uint32 quest) { return player.GetQuestRewardStatus(quest); });
+}
+
+bool IsTerraceGuide(Creature const& guide, uint32 entry, uint32 spawn)
+{
+    return guide.GetEntry() == entry && guide.GetDBTableGUIDLow() == spawn &&
+        guide.GetMapId() == UnGoroPylons::MapId && guide.GetZoneId() == UnGoroPylons::ZoneId;
+}
+
+struct TerraceGuideAI : ScriptedAI
+{
+    explicit TerraceGuideAI(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        if (!IsTerraceGuide(*me, Examinant, ExaminantSpawn))
+            return ScriptedAI::CanBeVisibleFor(viewer);
+
+        auto* unit = viewer ? viewer->ToUnit() : nullptr;
+        auto* player = unit ? unit->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        return player && HasTerraceAccess(*player) && ScriptedAI::CanBeVisibleFor(viewer);
+    }
+};
+
+class npc_ungoro_terrace_guide : public CreatureScript
+{
+public:
+    npc_ungoro_terrace_guide() : CreatureScript("npc_ungoro_terrace_guide") { }
+
+    CreatureAI* GetAI(Creature* creature) const override { return new TerraceGuideAI(creature); }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (!GetPortalSpell(*player, *creature))
+            return false;
+
+        bool const outbound = creature->GetEntry() == Examinant;
+        player->PrepareQuestMenu(creature->GetGUID());
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, outbound ? "I'm ready to go to the Shaper's Terrace." :
+            "I'd like to return to Marshal's Stand.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || action != GOSSIP_ACTION_INFO_DEF)
+            return false;
+        uint32 const spell = GetPortalSpell(*player, *creature);
+        if (!spell)
+            return false;
+        if (creature->CastSpell(player, spell, true) == SPELL_CAST_OK)
+            player->CLOSE_GOSSIP_MENU();
+        return true;
+    }
+
+private:
+    static uint32 GetPortalSpell(Player const& player, Creature const& guide)
+    {
+        if (!player.IsAlive() || !guide.IsAlive() || !player.InSamePhase(&guide) || player.IsBeingTeleported() ||
+            !guide.IsWithinDistInMap(&player, INTERACTION_DISTANCE) || !guide.IsWithinLOSInMap(&player))
+            return 0;
+        QuestStatus const status = player.GetQuestStatus(TerraceQuest);
+        bool const accepted = (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE) &&
+            player.FindQuestSlot(TerraceQuest) < MAX_QUEST_LOG_SIZE;
+        if (!accepted && !player.GetQuestRewardStatus(TerraceQuest))
+            return 0;
+        if (IsTerraceGuide(guide, Examinant, ExaminantSpawn) && HasTerraceAccess(player))
+            return 72159;
+        if (IsTerraceGuide(guide, Nablya, NablyaSpawn))
+            return 72161;
+        return 0;
+    }
+};
+
+class ungoro_terrace_rewards : public PlayerScript
+{
+public:
+    ungoro_terrace_rewards() : PlayerScript("ungoro_terrace_rewards") { }
+
+    void OnQuestReward(Player* player, Quest const* quest) override
+    {
+        if (player->GetMapId() == UnGoroPylons::MapId && player->GetZoneId() == UnGoroPylons::ZoneId &&
+            std::find(std::begin(TerracePrerequisites), std::end(TerracePrerequisites), quest->GetQuestId()) != std::end(TerracePrerequisites) &&
+            HasTerraceAccess(*player))
+            player->UpdateObjectVisibility(true);
+    }
+};
+
 constexpr uint32 BaitQuest = 24733;
 constexpr uint32 LegacyBaitQuest = 4292;
 constexpr uint32 FlatRock = 169217;
@@ -273,6 +374,8 @@ class spell_taras_tar_scraper : public QuestCorpseGathering::GatherSpell
 void AddSC_ungoro_crater()
 {
     new npc_ithis_pylon_guide();
+    new npc_ungoro_terrace_guide();
+    new ungoro_terrace_rewards();
     RegisterSpellScript(spell_ungoro_larkorwi_bait);
     RegisterSpellScript(spell_garls_net);
     RegisterCreatureAI(npc_ungoro_tar_source);
