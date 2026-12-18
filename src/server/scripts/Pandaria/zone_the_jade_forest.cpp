@@ -21,6 +21,7 @@
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Timer.h"
+#include "UnleashHell.h"
 #include "Vehicle.h"
 
 namespace
@@ -3228,39 +3229,9 @@ public:
 
 namespace
 {
-constexpr uint32 OnwardAndInward = 31745;
-constexpr uint32 PawdonArrival = 67070;
-constexpr uint64 PawdonRogersSpawn = 19616246;
-
-struct npc_jade_forest_pawdon_rogers : ScriptedAI
-{
-    explicit npc_jade_forest_pawdon_rogers(Creature* npc) : ScriptedAI(npc) { }
-
-    void MoveInLineOfSight(Unit* unit) override
-    {
-        if (auto player = unit->ToPlayer())
-            Arrive(*player);
-        ScriptedAI::MoveInLineOfSight(unit);
-    }
-
-    void sGossipHello(Player* player) override { Arrive(*player); }
-
-private:
-    void Arrive(Player& player)
-    {
-        if (me->GetMapId() == MapId && me->GetDBTableGUIDLow() == PawdonRogersSpawn && player.IsAlive() &&
-            player.CanContact() && !player.IsSpectator() && !player.HasPendingTeleport() && !player.GetVehicle() &&
-            !player.isInFlight() && !player.IsFlying() && !player.IsFalling() &&
-            player.GetQuestStatus(OnwardAndInward) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(OnwardAndInward, PawdonArrival) &&
-            me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) && player.IsWithinLOSInMap(me))
-            player.KilledMonsterCredit(PawdonArrival);
-    }
-};
-}
-
-namespace
-{
 constexpr uint32 RightToolForTheJob = 31735;
+using UnleashHell::OnwardAndInward;
+using UnleashHell::PawdonArrival;
 constexpr uint32 SullyFlaregun = 89624;
 constexpr uint32 FirstBarricade = 66383;
 constexpr uint32 SecondBarricade = 66384;
@@ -3831,7 +3802,6 @@ void AddSC_the_jade_forest()
     RegisterCreatureAI(npc_jade_forest_pei_zhi_ritual);
     RegisterSpellScript(spell_jade_forest_tan_chao_energize);
     new player_jade_forest_tan_chao();
-    RegisterCreatureAI(npc_jade_forest_pawdon_rogers);
     RegisterCreatureAI(npc_jade_forest_rell_gyrocopter);
     RegisterSpellScript(spell_jade_forest_rell_gyrocopter);
     RegisterCreatureAI(npc_jade_forest_riko_report);

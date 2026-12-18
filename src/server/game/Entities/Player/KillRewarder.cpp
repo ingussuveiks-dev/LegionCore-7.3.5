@@ -26,6 +26,7 @@
 #include "InstanceScript.h"
 #include "KillRewarder.h"
 #include "CleaningHouse.h"
+#include "UnleashHell.h"
 #include "Dozercism.h"
 #include "DesolaceVortexFlight.h"
 #include "AgamandExtraction.h"
@@ -361,6 +362,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
             else if (creature->GetMapId() == CleaningHouse::MapId && creature->HasQuestObjectScope() &&
                 (victimEntry == CleaningHouse::Eddy || victimEntry == CleaningHouse::Jooga || victimEntry == CleaningHouse::Alemental))
                 personalQuest = CleaningHouse::QuestId;
+            else if (creature->GetMapId() == UnleashHell::MapId && creature->HasQuestObjectScope() &&
+                (victimEntry == UnleashHell::Grunt || victimEntry == UnleashHell::Shredder))
+                personalQuest = UnleashHell::QuestId;
             else if (burlapTarget)
             {
                 if (!BurlapGrind::IsRide(kota) || !player->HasAura(BurlapGrind::BeginRide) ||
