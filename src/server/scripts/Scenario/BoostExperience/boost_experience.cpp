@@ -1084,6 +1084,8 @@ public:
                 return;
 
             summon->setFaction(14);
+            // These scripted opponents use PvE faction 14. Clear the PvP byte inherited from their original faction.
+            summon->SetPvP(false);
             summon->SetReactState(REACT_DEFENSIVE);
             _combatTargets[summon->GetGUID()] = target->GetGUID();
             _pendingCombatGuids.push_back(summon->GetGUID());
