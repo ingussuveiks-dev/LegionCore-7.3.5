@@ -103,6 +103,34 @@ class InstanceRewardAuditTest(unittest.TestCase):
             classify_retired_route(record)
             self.assertNotIn("retired_route", record)
 
+    def test_retired_dustwallow_routes_preserve_the_released_onyxia_chain(self):
+        baseline = {"sort": 15, "disabled": False, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced", "object_template_points_to_different_quest"]}
+        for quest in (1170, 1171, 1172, 1173):
+            record = {**baseline, "id": quest}
+            classify_retired_route(record)
+            self.assertIn("retired_route", record)
+            self.assertEqual(record["findings"], ["object_template_points_to_different_quest"])
+            live_offer = {**baseline, "id": quest, "offer_reference": True}
+            classify_retired_route(live_offer)
+            self.assertNotIn("retired_route", live_offer)
+        for quest in (27414, 27415, 27416, 27417, 27418):
+            record = {**baseline, "id": quest}
+            classify_retired_route(record)
+            self.assertNotIn("retired_route", record)
+
+    def test_retired_scholomance_routes_require_no_current_offer(self):
+        baseline = {"sort": 2057, "disabled": False, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced", "objective_actor_or_credit_route_untraced"]}
+        for quest in (5382, 27146):
+            record = {**baseline, "id": quest}
+            classify_retired_route(record)
+            self.assertEqual(record["retired_route"], "Scholomance before the Mists of Pandaria revamp")
+            self.assertEqual(record["findings"], ["objective_actor_or_credit_route_untraced"])
+            live_offer = {**baseline, "id": quest, "offer_reference": True}
+            classify_retired_route(live_offer)
+            self.assertNotIn("retired_route", live_offer)
+
     def test_retired_medal_rewards_use_exact_ids_and_preserve_new_reward_routes(self):
         baseline = {"sort": 0, "quest_info": 0, "disabled": False, "offer_reference": False,
                     "findings": ["quest_start_route_untraced", "quest_turn_in_route_untraced"]}
