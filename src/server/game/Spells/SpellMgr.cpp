@@ -3649,6 +3649,17 @@ void SpellMgr::LoadSpellCustomAttr()
     }
 
     // Ashran carry state is owned by a running event in a single map instance.
+    // The keg hits the neutral, unselectable battle units within its blast.
+    // The level-one vehicle's armor penalty would otherwise spare launchers.
+    ApplySpellFix({120843}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_0]->TargetA = TARGET_DEST_CASTER;
+        spellInfo->Effects[EFFECT_0]->TargetB = TARGET_UNIT_DEST_AREA_ENTRY;
+        spellInfo->GetMisc()->MiscData.Attributes[3] |= SPELL_ATTR3_IGNORE_HIT_RESULT;
+        spellInfo->GetMisc()->MiscData.Attributes[6] |= SPELL_ATTR6_CAN_TARGET_UNTARGETABLE;
+        spellInfo->AttributesCu[0] |= SPELL_ATTR0_CU_IGNORE_ARMOR;
+    });
+
     ApplySpellFix({166579, 177585, 186312}, [](SpellInfo* spellInfo)
     {
         spellInfo->AttributesCu[0] |= SPELL_ATTR0_CU_CANT_BE_SAVED_IN_DB;

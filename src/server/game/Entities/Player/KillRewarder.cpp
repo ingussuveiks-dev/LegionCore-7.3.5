@@ -47,6 +47,7 @@
 #include "HostileSkies.h"
 #include "LeaderHozen.h"
 #include "BurlapGrind.h"
+#include "BarrelRoll.h"
 
 namespace
 {
@@ -416,6 +417,10 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                     PirateAccuracy::IsOwnRowboat(*creature, *cannon->GetVehicleBase()))
                     circleQuest = PirateAccuracy::GetCircleQuest(*player);
             auto circleReceipt = circleQuest ? player->GetQuestCancellationReceipt(circleQuest) : nullptr;
+            bool const kegDeath = (_killingSpellId == BarrelRoll::Detonation || _killingSpellId == BarrelRoll::FireTrail) &&
+                BarrelRoll::IsBattleUnit(*creature);
+            auto kegReceipt = kegDeath && player->GetQuestStatus(BarrelRoll::QuestId) == QUEST_STATUS_INCOMPLETE &&
+                player->InSamePhase(creature) ? player->GetQuestCancellationReceipt(BarrelRoll::QuestId) : nullptr;
             bool const engineer = victimEntry == ScourgeSiegeEngineer && IsPlaguewoodEngineer(*creature);
             auto interrogationReceipt = engineer && player->GetQuestStatus(InterrogationQuest) == QUEST_STATUS_INCOMPLETE ?
                 player->GetQuestCancellationReceipt(InterrogationQuest) : nullptr;
@@ -472,7 +477,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 // Razuun's native group reward follows each recipient's trap on the same accepted quest.
                 bool const eligibleShadowDeath = !shadowRazuun || (shadowReceipt && !shadowReceipt->load(std::memory_order_acquire) &&
                     player->GetQuestCancellationReceipt(33116) == shadowReceipt);
-                if ((!interrogationPending || sameInterrogation) && eligibleVortexDeath && eligibleShadowDeath)
+                bool const eligibleKegDeath = !kegDeath || (kegReceipt && !kegReceipt->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(BarrelRoll::QuestId) == kegReceipt);
+                if ((!interrogationPending || sameInterrogation) && eligibleVortexDeath && eligibleShadowDeath && eligibleKegDeath)
                     if (CreatureTemplate const* victimTemplate = sObjectMgr->GetCreatureTemplate(victimEntry))
                         player->KilledMonster(victimTemplate, victimGuid,
                             sunkByCannon ? PirateAccuracy::FireImpact :

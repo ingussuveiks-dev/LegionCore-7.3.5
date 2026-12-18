@@ -88,7 +88,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
 | 30821 | The Burlap Grind | NPC 60679 (vietas 2) → NPC 60679 (vietas 2) | NPC/ieskaite 60737 × 100 (ir aizstājēji) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas pabeidza 100 Hozen dienas braucienu. Pabeigšana saglabāta datubāzē. [Regresija](the-burlap-grind-2026-12-18.md) |
-| 30991 | Do a Barrel Roll! | NPC 61820 (vietas 1) → NPC 61820 (vietas 1) | NPC/ieskaite 60455 × 50; NPC/ieskaite 60483 × 4 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi 60455, 60483. |
+| 30991 | Do a Barrel Roll! | Lao-Chin 61820 (Ox Gate) → Lao-Chin 61820 (Ox Gate) | 60455 × 50 un 60483 × 4 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas saņēma Lao Chin’s Last Mug un atvēra Finish This!. [Regresija](do-a-barrel-roll-2026-12-18.md) |
 | 26261 | Question the Slaves | NPC 43065 (vietas 1) → NPC 43065 (vietas 1) | NPC/ieskaite 44772 × 6 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īstās atslēgas lietošana un ieslodzīto atbrīvošana dod 44772 ieskaiti. [Regresija](deepholm-question-the-slaves-2026-12-04.md) |
 | 26755 | Keep Them off the Front | NPC 43897 (vietas 1) → NPC 43897 (vietas 1) | NPC/ieskaite 43978 × 30 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](needlerock-catapult-2026-12-17.md) |
 | 26827 | Rallying the Earthen Ring | NPC 43809 (vietas 1) → NPC 43065 (vietas 1) | NPC/ieskaite 44133 × 5 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](deepholm-rally-2026-12-17.md) |
@@ -158,15 +158,14 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 10866 | Zuluhed the Whacked | NPC 22112 (vietas 1) → NPC 22112 (vietas 1) | NPC/ieskaite 22112 × 1 (0 burv., 1 SmartAI); NPC/ieskaite 11980 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īsta Zuluhed nāve, atslēgas laupījums, 38790 uz ķēdēm un Karynaku ieskaite/nodošana. [Regresija](level-60-70-quests-2026-12-01.md#zuluhed-the-whacked-10866) |
 | 11020 | A Slow Death | NPC 23141 (vietas 1) → NPC 23141 (vietas 1) | NPC/ieskaite 23209 × 12 (bez tieša darba avota); priekšmets 32503 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** 12 burvestības 40468 izmantošanas ar īstu mutton 185893, 23209 kredīts un Yarzill nodošana. [Regresija](level-60-70-quests-2026-12-01.md#a-slow-death-11020) |
 
-Darba servera būves SHA-256 ir `C51EEBF9C9D7013F9DD5C2DD453CEB893DD03E0ABBDA0C3735F483CD4607CDD3`.
+Darba servera būves SHA-256 pēc Do a Barrel Roll! labojuma ir `DB917C15635FB546419F5694D467ECB8B6A4CAA9D8EEA9803BE16CB94FF5C960`.
 
-## Vēl atvērti (19)
+## Vēl atvērti (9)
 
 - **38351 Portable Portals**. Dzīvajos datos ir Horde Site71/Container100/Shipment203 ar Varsha 91577, bet nav atrasta viņas parādīšanās pie Spirit Lodge. Jāpiesaista abas garnizona versijas tikai atbilstošajam būves gabalam un jāizseko 91574. [Horde maršruts](https://www.wowdb.com/quests/38351-portable-portals)
 - **29192 The Wardens are Watching**. Jāizseko īstajai ieskaitei. Mērķi Druid of the Flame captured (52815).
 - **29299 Some Like It Hot**. Jāizseko īstajai ieskaitei. Mērķi Help the Crimson Lasher Drink from Ember Pools (53263).
 - **29326 The Nordrassil Summit**. Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306).
-- **30991 Do a Barrel Roll!**. Jāizseko īstajai ieskaitei. Mērķi 60455, 60483.
 - **30078 Cleaning House**. Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017.
 - **32381 To Catch A Spy**. Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529).
 - **29555 The White Pawn**. Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603.

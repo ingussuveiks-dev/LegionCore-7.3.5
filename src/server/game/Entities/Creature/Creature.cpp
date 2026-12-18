@@ -20,6 +20,7 @@
 #include "BadYak.h"
 #include "LeaderHozen.h"
 #include "BurlapGrind.h"
+#include "BarrelRoll.h"
 #include "BlackMarketeering.h"
 #include "PlaguelandsCaravan.h"
 #include "Dozercism.h"
@@ -2428,6 +2429,8 @@ bool Creature::hasQuest(uint32 quest_id) const
         return false;
     if (!BurlapGrind::IsQuestGiver(*this, quest_id))
         return false;
+    if (!BarrelRoll::IsQuestActorAtStation(*this, quest_id))
+        return false;
 
     QuestRelationBounds qr = sQuestDataStore->GetCreatureQuestRelationBounds(GetEntry());
     for (auto itr = qr.first; itr != qr.second; ++itr)
@@ -2446,6 +2449,8 @@ bool Creature::hasInvolvedQuest(uint32 quest_id) const
     if (!LeaderHozen::IsQuestActorAtStation(*this, quest_id, true))
         return false;
     if (!BurlapGrind::IsQuestGiver(*this, quest_id))
+        return false;
+    if (!BarrelRoll::IsQuestActorAtStation(*this, quest_id))
         return false;
 
     QuestRelationBounds qir = sQuestDataStore->GetCreatureQuestInvolvedRelationBounds(GetEntry());
