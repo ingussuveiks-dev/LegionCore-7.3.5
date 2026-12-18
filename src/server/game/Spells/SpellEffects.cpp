@@ -10187,6 +10187,37 @@ void Spell::EffectBonusLoot(SpellEffIndex effIndex)
             lootId = plData->entry;
     }
 
+    // The four Celestials share a weekly creature loot pool. Their normal
+    // reward spell resolves that roll before GeneratePersonalLoot visits the
+    // same participants. The Warforged Seal spell keeps its separate roll.
+    constexpr uint32 CelestialRewardSpell = 148318;
+    constexpr uint32 CelestialTreasureBox = 104272;
+    if (m_spellInfo->Id == CelestialRewardSpell && plData && lootId == 71952 && lootType == TYPE_CREATURE)
+    {
+        Creature* celestial = m_caster->ToCreature();
+        if (!celestial || !celestial->isWorldBoss() || celestial->GetMapId() != 870 ||
+            celestial->GetEntry() < 71952 || celestial->GetEntry() > 71955 ||
+            !celestial->GetSaveThreatList()->count(player->GetGUID()))
+            return;
+
+        uint32 const difficulty = celestial->GetMap()->GetDifficultyID();
+        if (player->IsPlayerLootCooldown(lootId, lootType, difficulty))
+            return;
+
+        Loot loot;
+        loot.personal = true;
+        loot.chance = plData->chance;
+        if (!loot.FillLoot(lootId, LootTemplates_Creature, player, true, false, celestial))
+            return;
+
+        if (loot.items.empty())
+            loot.AddItem(LootStoreItem(CelestialTreasureBox, 0, 0, 100.0f, false, 0, 0, 1, 1));
+
+        player->AddPlayerLootCooldown(lootId, celestial->GetGUIDLow(), lootType, true, difficulty);
+        loot.AutoStoreItems();
+        return;
+    }
+
     TC_LOG_DEBUG("loot", "Spell::EffectBonusLoot spellCooldownId %i Id %u IsTriggered %u CurrencyID %i", spellCooldownId, m_spellInfo->Id, IsTriggered(), m_spellInfo->Reagents.CurrencyID);
 
     uint32 difficulty = 0;
