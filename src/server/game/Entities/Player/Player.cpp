@@ -21214,6 +21214,8 @@ bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg)
             rewarded = IsQuestWeekRewarded(prevId);
         else if (ashranDomination && qPrevInfo->IsWeekly())
             rewarded = rewarded || IsQuestWeekRewarded(prevId);
+        else if (qInfo->GetQuestId() == 32118 && prevId == 32449 && qPrevInfo->IsDaily())
+            rewarded = rewarded || IsQuestDailyRewarded(prevId);
 
         if (*iter > 0 && rewarded)
         {

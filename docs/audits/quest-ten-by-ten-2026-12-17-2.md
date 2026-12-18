@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **10** — atvērts.
-- **30** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **9** — atvērts.
+- **31** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **1** — izņemts beta piedāvājums, dalībnieku ceļš izlaistajā kampaņā pārbaudīts līdz atlīdzībai.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
@@ -143,7 +143,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 30794 | Emergency Care | NPC 60694 (vietas 1) → NPC 60785 (vietas 0) | NPC/ieskaite 60720 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](emergency-care-2026-12-17.md) |
 | 26247 | Diplomacy First | NPC 43065 (vietas 1) → NPC 42684 (vietas 0) | — | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](deepholm-diplomacy-2026-12-17.md) |
 | 29909 | Low Turnip Turnout | NPC 56204 (vietas 1) → NPC 56207 (vietas 0) | — | 2 sakrīt | **salabots un pārbaudīts.** Atjaunots Ang 56207 ar GUID 14620001. Izolēti abi frakciju ceļi pēc 29908 līdz atlīdzībai un iespējai pieņemt 29940. [Labojums](pandaria-quest-receivers-2026-12-17.md) |
-| 32118 | Taking Advantage | NPC 67847 (vietas 1) → NPC 68274 (vietas 0) | — | 2 sakrīt | **atvērts.** Sākums Belloc Brightblade 67847 zonā 6134. Nodošana vēl jāizseko. |
+| 32118 | Taking Advantage | NPC 67847 (vietas 1) → NPC 68274 (vietas 0) | — | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Ieskaitās priekšuzdevuma atlīdzība, oriģinālie portāli ved uz alas ejamo slāni un atpakaļ, Kaelis pieņem kvestu un piedāvā dienas uzdevumu. [Regresija](krasarang-ogudei-2026-12-18.md) |
 | 32137 | Runnin' On Empty | NPC 67542 (vietas 1) → NPC 67535 (vietas 0) | priekšmets 91846 × 9 | 2 sakrīt | **salabots un pārbaudīts.** Atjaunota Trixel 67535 ar GUID 14620002. Izolēti savāktas deviņas sākotnējās degvielas vienības un saņemta atlīdzība. [Labojums](pandaria-quest-receivers-2026-12-17.md) |
 
 ## 10. grupa
@@ -165,7 +165,6 @@ Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE431
 
 ## Vēl atvērti (11)
 
-- **32118 Taking Advantage**. Sākums Belloc Brightblade 67847 zonā 6134. Nodošana vēl jāizseko.
 - **32190 To Mogujia**. Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko.
 - **32193 To Mogujia**. Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko.
 - **32256 Rise Of An Empire**. Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko.
