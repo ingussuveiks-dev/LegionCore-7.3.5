@@ -170,6 +170,51 @@ namespace
                 player->AddQuestAndCheckCompletion(quest, nullptr);
     }
 
+    void SelectAggraArtifact(Player& player, uint32 responseId)
+    {
+        if (player.getClass() != CLASS_SHAMAN || player.GetMapId() != 1469 || !player.IsAlive())
+            return;
+
+        uint32 const credit = player.GetQuestStatus(44006) == QUEST_STATUS_INCOMPLETE ? 113791 :
+            player.GetQuestStatus(43945) == QUEST_STATUS_INCOMPLETE ? 111990 : 0;
+        if (!credit)
+            return;
+
+        Creature* aggra = player.FindNearestCreature(99531, INTERACTION_DISTANCE);
+        if (!aggra || !player.GetNPCIfCanInteractWith(aggra->GetGUID(), UNIT_NPC_FLAG_GOSSIP))
+            return;
+
+        if (!sConditionMgr->IsObjectMeetToConditions(&player,
+            sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_PLAYER_CHOICE, 274)) ||
+            !sConditionMgr->IsObjectMeetToConditions(&player,
+            sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_PLAYER_CHOICE_RESPONS, responseId)))
+            return;
+
+        // Aggra's 601-603 choices correspond to the same three weapon routes.
+        if (responseId < 601 || responseId > 603)
+            return;
+
+        uint32 const firstChoiceResponse = 587 + (responseId - 601);
+        auto const* choice = sObjectMgr->GetPlayerChoice(266);
+        auto const* response = choice ? choice->GetResponse(firstChoiceResponse) : nullptr;
+        if (!response || !response->Reward || !response->Reward->SpellID)
+            return;
+
+        for (ArtifactRoute const& route : ArtifactRoutes)
+        {
+            if (route.ChoiceId != 266 || route.ResponseId != firstChoiceResponse)
+                continue;
+
+            if (player.GetQuestStatus(route.QuestId) == QUEST_STATUS_NONE)
+            {
+                player.CastSpell(&player, response->Reward->SpellID, true);
+                if (player.IsQuestRewarded(route.ChosenQuestId))
+                    player.KilledMonsterCredit(credit);
+            }
+            return;
+        }
+    }
+
     void ResumeFuZanRiddles(Player* player)
     {
         // These three parallel quests have the same rewarded introduction.
@@ -249,7 +294,9 @@ public:
                 selectionCredited = true;
             }
 
-            StartArtifactQuest(player, route.QuestId);
+            // Return to Aggra to hand in an accepted weapon choice.
+            if (route.ClassId != CLASS_SHAMAN || (!player->IsActiveQuest(43945) && !player->IsActiveQuest(44006)))
+                StartArtifactQuest(player, route.QuestId);
         }
     }
 
@@ -257,6 +304,12 @@ public:
     {
         if (!player || player->getLevel() < 98)
             return;
+
+        if (choiceId == 274)
+        {
+            SelectAggraArtifact(*player, responseId);
+            return;
+        }
 
         for (ArtifactRoute const& route : ArtifactRoutes)
         {
