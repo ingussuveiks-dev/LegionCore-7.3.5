@@ -1530,6 +1530,10 @@ public:
         {
             TC_LOG_WARN("scripts", "Boost tutorial departure for %s stopped during stage %u: %s",
                 player->GetName(), uint32(stage), reason);
+            if (stage == Stage::Queue)
+                TC_LOG_WARN("scripts", "Boost tutorial departure dismount for %s: vehicle attached %u, exit spline finalized %u, elapsed %d of %d ms",
+                    player->GetName(), uint32(player->GetVehicleBase() != nullptr), uint32(player->movespline->Finalized()),
+                    player->movespline->GetTimePassed(), player->movespline->Initialized() ? player->movespline->Duration() : 0);
             ReleaseRider(player);
             if (player->GetVehicleBase() == me)
                 player->ExitVehicle();
@@ -1658,6 +1662,8 @@ public:
                 }
                 // Keep the rider suspended and locked to the exit spline until
                 // the LFG transfer is issued. PassengerBoarded sees the self mover.
+                if (player->GetVehicleBase() == me)
+                    me->GetVehicleKit()->RelocatePassengers();
                 HoldDepartureRider(*player);
                 if (player->GetVehicleBase() == me)
                     player->ExitVehicle();

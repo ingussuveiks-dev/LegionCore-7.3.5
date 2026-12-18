@@ -24939,6 +24939,11 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         pirateBoat = veh->GetVehicleBase()->GetGUID();
     bool const innaDismount = TruthguardSaga::IsInnaDismount(GetMapId(), GetEntry(), veh->GetEntry()) &&
         IsAlive() && veh->IsAlive() && !veh->GetTransport() && m_vehicle->GetPassenger(0) == this;
+    // The boost departure controller holds its rider in the air with the rider's own mover.
+    bool const boostBirdDismount = player && IsAlive() && veh->IsAlive() && !veh->GetTransport() &&
+        ((GetMapId() == 1554 && veh->GetEntry() == 107543) || (GetMapId() == 1557 && veh->GetEntry() == 112565)) &&
+        m_vehicle->GetVehicleInfo()->ID == 4933 && m_vehicle->GetPassenger(0) == this &&
+        GetUnitBeingMoved() == this && HasUnitMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
     m_vehicle->RemovePassenger(this);
 
     // If player is on mounted duel and exits the mount should immediately lose the duel
@@ -25006,7 +25011,10 @@ void Unit::_ExitVehicle(Position const* exitPosition)
     }
 
     Movement::MoveSplineInit init(*this);
-    init.MoveTo(x, y, z, !innaDismount);
+    // The boost bird exits at its actual airborne location, outside the terrain path.
+    init.MoveTo(x, y, z, !innaDismount && !boostBirdDismount);
+    if (boostBirdDismount)
+        init.SetFly();
     if (innaDismount)
     {
         // The airborne passenger has a floor destination and one falling spline.
