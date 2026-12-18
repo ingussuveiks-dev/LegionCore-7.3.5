@@ -44,6 +44,7 @@
 #include "WardensBreakingOut.h"
 #include "OurLastHope.h"
 #include "KingslayersLoot.h"
+#include "SharasdalLoot.h"
 #include "TanithriaTailoring.h"
 #include "HonoringSuccess.h"
 #include "DominationPointSiege.h"
@@ -35983,6 +35984,14 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
         if (GameObject* source = GetMap()->GetGameObject(loot->objGuid); source && source->GetEntry() == KingslayersLoot::Chest &&
             &source->loot == loot && source->getLootState() == GO_ACTIVATED && source->IsWithinDistInMap(this, INTERACTION_DISTANCE))
             source->AI()->SetGUID(GetGUID(), KingslayersLoot::Stored);
+    }
+
+    if (ItemID == SharasdalLoot::Weapon && newitem->GetOwnerGUID() == GetGUID() &&
+        GetMapId() == SharasdalLoot::Map && loot->objGuid.IsGameObject() && loot->objEntry == SharasdalLoot::Chest)
+    {
+        if (GameObject* source = GetMap()->GetGameObject(loot->objGuid); source && source->GetEntry() == SharasdalLoot::Chest &&
+            source->GetDBTableGUIDLow() == SharasdalLoot::Spawn && &source->loot == loot && source->getLootState() == GO_ACTIVATED)
+            source->AI()->SetGUID(GetGUID(), SharasdalLoot::Stored);
     }
 
 	sScriptMgr->OnLootItem(this, newitem, item->count);

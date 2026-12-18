@@ -5,6 +5,7 @@
 #include "Item.h"
 #include "ArtifactAcquisitionInventory.h"
 #include "InstanceScript.h"
+#include "SharasdalLoot.h"
 #include "SpellAuraEffects.h"
 
 namespace SharasdalAcquisition
@@ -57,7 +58,7 @@ public:
     struct AI : GameObjectAI
     {
         explicit AI(GameObject* object) : GameObjectAI(object) { }
-        ObjectGuid claimant, item, outro;
+        ObjectGuid claimant, item, outro, stored;
         std::weak_ptr<uint8> attempt;
         uint32 stage = 0, elapsed = 0, retry = 0, tries = 0;
         bool busy = false, sceneOwned = false;
@@ -89,7 +90,16 @@ public:
         {
             return stage || !SharasdalAcquisition::CanTake(player, go);
         }
-        void Reset() override { if (stage) Cancel(ObjectAccessor::GetPlayer(*go, claimant)); }
+        void Reset() override
+        {
+            stored.Clear();
+            if (stage) Cancel(ObjectAccessor::GetPlayer(*go, claimant));
+        }
+        void SetGUID(ObjectGuid const& guid, int32 type) override
+        {
+            if (!stage && type == SharasdalLoot::Stored)
+                stored = guid;
+        }
         void Begin(Player* player)
         {
             if (stage || !SharasdalAcquisition::CanTake(player, go) || player->HasAura(209684)) return;
@@ -100,6 +110,7 @@ public:
             // script action needs it; a real owned-item retry must work too.
             if (!status->ScriptLifetime) player->AddQuestDelayedEvent(40341, 0, []() { });
             if (!status->ScriptLifetime) return;
+            stored.Clear();
             claimant = player->GetGUID(); item = parent->GetGUID(); attempt = status->ScriptLifetime;
             stage = 1; elapsed = retry = tries = 0;
             // The already-at-destination case has no native jump. Play the
@@ -131,6 +142,17 @@ public:
         }
         void UpdateAI(uint32 diff) override
         {
+            if (!stage && !stored.IsEmpty())
+            {
+                Player* player = ObjectAccessor::GetPlayer(*go, stored);
+                stored.Clear();
+                if (SharasdalAcquisition::CanTake(player, go) && player->GetItemByEntry(SharasdalLoot::Weapon))
+                {
+                    if (go->getLootState() != GO_READY)
+                        go->SetLootState(GO_READY);
+                    Begin(player);
+                }
+            }
             if (!stage || stage == 5 || busy) return;
             Player* player = ObjectAccessor::GetPlayer(*go, claimant);
             if (!Live(player)) { Cancel(player); return; }
@@ -208,7 +230,12 @@ public:
         if (!ai || ai->stage || !SharasdalAcquisition::CanTake(player, object)) return true;
         if (player->HasItemCount(128911, 1, true))
         {
-            if (player->GetItemByEntry(128911)) object->SetLootState(GO_JUST_DEACTIVATED, player);
+            if (player->GetItemByEntry(128911))
+            {
+                if (object->getLootState() != GO_READY)
+                    object->SetLootState(GO_READY);
+                ai->Begin(player);
+            }
             return true; // A bank-only parent cannot create a second artifact.
         }
         return false; // Native loot/storage and full-bag failure remain intact.
@@ -216,7 +243,7 @@ public:
     void OnLootStateChanged(GameObject* object, uint32 state, Unit* target) override
     {
         Player* player = target ? target->ToPlayer() : nullptr;
-        if (!object || state != GO_JUST_DEACTIVATED || object->getLootState() != GO_JUST_DEACTIVATED ||
+        if (!player || !object || state != GO_JUST_DEACTIVATED || object->getLootState() != GO_JUST_DEACTIVATED ||
             !SharasdalAcquisition::CanTake(player, object) || !player->GetItemByEntry(128911)) return;
         auto ai = dynamic_cast<AI*>(object->AI());
         if (!ai) return;
