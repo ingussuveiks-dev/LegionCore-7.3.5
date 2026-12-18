@@ -16,14 +16,38 @@ constexpr uint32 BreathstoneCast = 77671;
 constexpr uint32 Orb = 56576;
 constexpr uint32 Dominate = 78287;
 constexpr uint32 DominatedShark = 42013;
+constexpr uint32 HighWater = 25884;
+
+struct ClutchPet : LootPet
+{
+    ClutchPet(LootPlayer& owner, Map& map) : LootPet(owner, map)
+    {
+        m_ControlledByPlayer = true;
+        SetLevel(owner.getLevel());
+        setFaction(owner.getFaction());
+    }
+};
+
+void ApplyFixtureMigration(char const* migration)
+{
+    Require(migration, "The Clutch fixture migration is missing");
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        std::ifstream contents(migration);
+        Require(bool(contents), "The Clutch fixture migration could not be opened");
+        for (std::string statement; std::getline(contents, statement, ';');)
+            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+    }
+}
 
 void LoadClutch(bool repaired)
 {
     std::string query =
 #include "NativeAshranReportingQuests.inc"
         ;
-    query.replace(query.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(25824,25887,25888,26007,26008)");
-    LoadBarrensQuests(query.c_str(), 5);
+    query.replace(query.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(25824,25884,25885,25887,25888,26007,26008,26040,27708)");
+    LoadBarrensQuests(query.c_str(), 9);
     for (uint32 id : {Wake, 25888u, 26008u})
     {
         auto* quest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(id));
@@ -42,21 +66,26 @@ void LoadClutch(bool repaired)
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE "
-        "guid IN(161126,161369,161402,163802,163803) OR (id IN(41548,41955,41996) AND map=0 AND areaId=5059)");
+        "id IN(41324,41340,41341,41344,41347,41863,41885) OR guid IN(161369,163802) OR "
+        "(id IN(41477,41481,41548,41549,41955,41996) AND map=0 AND areaId=5059)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template "
-        "WHERE entry IN(41341,41347,41533,41548,41955,41996,41997,41998,42013)");
+        "WHERE entry IN(41324,41340,41341,41344,41347,41477,41481,41533,41548,41549,41863,41885,41955,41996,41997,41998,42013)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter "
-        "WHERE quest IN(25887,25888,26008)");
+        "WHERE quest IN(25884,25885,25887,25888,26008,26040,27708)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender "
-        "WHERE quest IN(25887,25888,26008)");
+        "WHERE quest IN(25884,25885,25887,25888,26008,26040,27708)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts "
         "WHERE source_type=0 AND entryorguid IN(41548,41955,41996,41998,42013)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions "
         "WHERE (SourceTypeOrReferenceId IN(13,17) AND SourceEntry IN(77671,78287,78288,78290,78296,78301,78302,78303)) "
-        "OR (SourceTypeOrReferenceId=19 AND SourceEntry IN(25887,25888,26008))");
+        "OR (SourceTypeOrReferenceId=19 AND SourceEntry IN(25884,25885,25887,25888,26008,26040,27708))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names "
         "WHERE spell_id IN(78287,78296,78297)");
-    if (repaired)
+    if (std::getenv("LEGION_CLUTCH_OFFERS"))
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template "
+            "WHERE Entry IN(41477,41481,41549)");
+    char const* offerMigration = std::getenv("LEGION_CLUTCH_OFFER_MIGRATION");
+    if (repaired || offerMigration)
     {
         for (char const* table : {"creature_template", "smart_scripts", "conditions", "spell_script_names"})
         {
@@ -67,16 +96,10 @@ void LoadClutch(bool repaired)
         WorldDatabase.DirectExecute("ALTER TABLE conditions ADD PRIMARY KEY(SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,"
             "ElseGroup,ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3)");
         WorldDatabase.DirectExecute("ALTER TABLE spell_script_names ADD PRIMARY KEY(spell_id,ScriptName)");
-        char const* migration = std::getenv("LEGION_CLUTCH_SHARK_MIGRATION");
-        Require(migration, "The shark fixture migration is missing");
-        for (int pass = 0; pass < 2; ++pass)
-        {
-            std::ifstream contents(migration);
-            Require(bool(contents), "The shark fixture migration could not be opened");
-            for (std::string statement; std::getline(contents, statement, ';');)
-                if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
-                    WorldDatabase.DirectExecute(statement.c_str());
-        }
+        if (repaired)
+            ApplyFixtureMigration(std::getenv("LEGION_CLUTCH_SHARK_MIGRATION"));
+        if (offerMigration)
+            ApplyFixtureMigration(offerMigration);
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -96,6 +119,12 @@ void LoadClutch(bool repaired)
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 250000);
     sObjectMgr->LoadCreatures();
     sSmartScriptMgr->LoadSmartAIFromDB();
+    if (std::getenv("LEGION_CLUTCH_OFFERS"))
+    {
+        LootIdSet loaded;
+        LootTemplates_Creature.LoadAndCollectLootIds(loaded);
+        Require(loaded.count(41477) && loaded.count(41481) && loaded.count(41549), "The Clutch combat fixture omitted native loot");
+    }
     if (repaired)
     {
         sScriptDataStore->LoadSpellScriptNames();
@@ -116,6 +145,108 @@ Creature& Actor(Map& map, uint32 entry, uint64 spawn)
     auto* actor = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(map.GetId(), entry, spawn));
     Require(actor, "A native Clutch actor did not publish");
     return *actor;
+}
+
+Creature& FirstPlacedClutchActor(Map& map, uint32 entry)
+{
+    auto placement = WorldDatabase.PQuery("SELECT guid FROM creature WHERE map=0 AND id=%u ORDER BY guid LIMIT 1", entry);
+    Require(bool(placement), "The original Clutch questgiver is missing");
+    return Actor(map, entry, placement->Fetch()[0].GetUInt64());
+}
+
+void CheckLegacyHighWater(Map& map, LootPlayer& player)
+{
+    // The old database admitted this quest while Wake was unrewarded.
+    player.RemoveRewardedQuest(Wake);
+    Require(player.IsActiveQuest(HighWater) && !player.GetQuestRewardStatus(Wake), "A legacy active log is required");
+    ClutchPet pet(player, map);
+    uint32 count = 0;
+    for (uint32 entry : {41481u, 41477u, 41549u})
+    {
+        auto placements = WorldDatabase.PQuery("SELECT guid FROM creature WHERE map=0 AND areaId=5059 AND id=%u ORDER BY guid LIMIT 4", entry);
+        Require(placements && placements->GetRowCount() == 4, "Four original placements of each Clutch combat target are required");
+        do
+        {
+            auto& target = Actor(map, entry, placements->Fetch()[0].GetUInt64());
+            Move(player, target.GetPosition());
+            map.CreatureRelocation(&pet, target.GetPositionX(), target.GetPositionY(), target.GetPositionZ(), target.GetOrientation());
+            map.MoveAllCreaturesInMoveList();
+            Unit& killer = count % 2 ? static_cast<Unit&>(pet) : player;
+            killer.DealDamage(&target, uint32(std::ceil(double(target.GetHealth(&killer)) * target.GetHealthMultiplierForTarget(&killer))) + 1);
+            player.Unit::Update(200);
+            ++count;
+            std::cout << "KILL " << entry << ' ' << count << ' ' << target.IsAlive() << ' '
+                << player.GetQuestObjectiveData(HighWater, 41481) << '\n';
+            Require(!target.IsAlive() && player.GetQuestObjectiveData(HighWater, 41481) == count,
+                "A real player or pet kill did not credit the original Guardian, Pearlbinder or Overseer once");
+        } while (placements->NextRow());
+    }
+    Require(player.GetQuestStatus(HighWater) == QUEST_STATUS_COMPLETE, "The mixed native kill route did not complete High Water");
+    Reward(player, player, HighWater);
+    Require(player.GetQuestRewardStatus(HighWater) && player.IsActiveQuest(27708),
+        "The existing High Water quest did not reward remotely and auto-accept The Warden's Time");
+    std::cout << "PASS legacy High Water accepts player and pet kills from all three original targets, rewards remotely and opens The Warden's Time\n";
+}
+
+void CheckFollowupOffers(Map& map, bool horde)
+{
+    auto& erunak = Actor(map, 41341, 161402);
+    auto& moanah = Actor(map, 41347, 161126);
+    auto& rendel = FirstPlacedClutchActor(map, 41344);
+    auto& gatherer = FirstPlacedClutchActor(map, horde ? 41863 : 41324);
+    LootPlayer player(KeepSession(map, "Vashj'ir follow-up admission"), map, horde ? 6601976 : 6601975, erunak.GetPosition());
+    PrepareVisitor(player, horde ? RACE_ORC : RACE_HUMAN);
+    player.SetLevel(80);
+    player.SetClientControl(&player, true);
+    player.SetRewardedQuest(horde ? 26007 : 25824);
+    Accept(player, erunak, Wake);
+    Require(player.IsActiveQuest(Wake), "The Debriefing path did not open Wake");
+
+    uint32 const rescue = horde ? 26008 : 25888;
+    uint32 const sprouts = horde ? 26040 : 25885;
+    bool const fixed = std::getenv("LEGION_CLUTCH_OFFER_MIGRATION") != nullptr;
+    std::array<std::pair<Creature*, uint32>, 3> const offers{{{&moanah, rescue}, {&gatherer, sprouts}, {&rendel, HighWater}}};
+    auto acceptOffers = [&]()
+    {
+        for (auto const& [giver, quest] : offers)
+        {
+            Move(player, giver->GetPosition());
+            Accept(player, *giver, quest);
+        }
+    };
+    acceptOffers();
+    if (!fixed)
+    {
+        for (auto const& [giver, quest] : offers)
+            Require(player.IsActiveQuest(quest), "An original follow-up was already correctly blocked before Wake");
+        player.GetSession()->SetPlayer(nullptr);
+        std::cout << "EXPECTED COUNTERFACTUAL all three " << (horde ? "Horde" : "Alliance") << " follow-ups started before Wake was rewarded\n";
+        return;
+    }
+    for (auto const& [giver, quest] : offers)
+        Require(!player.IsActiveQuest(quest), "A follow-up was offered before Wake was complete");
+    player.CompleteQuest(Wake);
+    Require(player.GetQuestStatus(Wake) == QUEST_STATUS_COMPLETE && !player.GetQuestRewardStatus(Wake),
+        "The fixture needs an unrewarded completion for the admission boundary");
+    acceptOffers();
+    for (auto const& [giver, quest] : offers)
+        Require(!player.IsActiveQuest(quest), "A follow-up was offered at completion without the Wake reward");
+
+    // The full Wake probe exercises real rider kills and Erunak's reward in a separate run.
+    player.SetQuestSlot(player.FindQuestSlot(Wake), 0);
+    player.RemoveActiveQuest(Wake);
+    player.SetRewardedQuest(Wake);
+    acceptOffers();
+    for (auto const& [giver, quest] : offers)
+        Require(player.IsActiveQuest(quest), "A legitimate follow-up failed to open after the Wake reward");
+    Move(player, moanah.GetPosition());
+    uint32 const oppositeRescue = horde ? 25888 : 26008;
+    Accept(player, moanah, oppositeRescue);
+    Require(!player.IsActiveQuest(oppositeRescue), "The opposite faction's rescue became available");
+    if (!horde)
+        CheckLegacyHighWater(map, player);
+    player.GetSession()->SetPlayer(nullptr);
+    std::cout << "PASS " << (horde ? "Horde" : "Alliance") << " three follow-up offers require the rewarded Wake and retain faction admission\n";
 }
 
 void UseQuestItem(LootPlayer& player, uint32 itemId, uint32 spell, WorldObject& target)
@@ -393,6 +524,11 @@ void CheckClutch()
     Map map(0, 0, 0, DIFFICULTY_NONE);
     if (std::getenv("LEGION_CLUTCH_SHARK"))
         CheckShark(map, repaired, std::getenv("LEGION_CLUTCH_SHARK_HORDE") != nullptr);
+    else if (std::getenv("LEGION_CLUTCH_OFFERS"))
+    {
+        CheckFollowupOffers(map, false);
+        CheckFollowupOffers(map, true);
+    }
     else
     {
         auto& moanah = Actor(map, 41347, 161126);
