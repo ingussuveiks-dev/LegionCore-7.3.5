@@ -118,6 +118,7 @@ void AddSC_townlong_sha_of_hatred();
 void AddSC_kun_lai_neverest_cart();
 void AddSC_kun_lai_burlap_waystation();
 void AddSC_krasarang_ogudei();
+void AddSC_krasarang_campaign_portals();
 
 void AddPandariaScripts()
 {
@@ -242,4 +243,5 @@ void AddPandariaScripts()
     AddSC_kun_lai_neverest_cart();
     AddSC_kun_lai_burlap_waystation();
     AddSC_krasarang_ogudei();
+    AddSC_krasarang_campaign_portals();
 }
