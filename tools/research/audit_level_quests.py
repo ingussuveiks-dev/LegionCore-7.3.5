@@ -40,6 +40,18 @@ GARRISON_MAP_FAMILIES = {1152: 1152, 1153: 1152, 1330: 1152, 1158: 1158, 1159: 1
 # The surviving authoring record points at the released quest, but the item was
 # never obtainable. Require the actual released start before resolving the lead.
 RETIRED_ITEM_STARTERS = {(33544, 111478): 84176}
+# Old offer rows still point to these retired chains. Match the retained
+# prerequisite as well as the quest so a new route stays visible in the audit.
+RETIRED_BLOCKED_ROUTES = {
+    291: (1, 287, "rewarded", "Dun Morogh reports before Cataclysm"),
+    318: (1, 317, "rewarded", "Evershine chain before Cataclysm"),
+    1338: (38, 1339, "rewarded", "Stormpike's smithing order before Cataclysm"),
+    3091: (-81, 747, "rewarded", "Tauren class trainer referral before Legion"),
+    3093: (-82, 747, "rewarded", "Tauren class trainer referral before Legion"),
+    3094: (-263, 747, "rewarded", "Tauren class trainer referral before Legion"),
+    6546: (331, 6543, "status_not_none", "Warsong field reports before Cataclysm"),
+    10762: (3483, 10754, "rewarded", "Shattered Halls attunement before Cataclysm"),
+}
 # These zero-amount rows survive the Legion quest splits documented in the
 # 90–100 audit. Match the exact objective so a changed requirement is visible.
 LEGACY_ZERO_OBJECTIVES = {
@@ -227,7 +239,17 @@ def classify_instance_rewards(record):
 
 
 def classify_retired_route(record):
-    if record["disabled"] or record["offer_reference"] or record.get("direct_instance_reward"):
+    if record["disabled"] or record.get("direct_instance_reward"):
+        return
+    if route := RETIRED_BLOCKED_ROUTES.get(record["id"]):
+        sort, prerequisite, status, content = route
+        if (record.get("sort") == sort and "previous_quest_disabled" in record["findings"]
+                and record.get("prerequisites") == [{"quest": prerequisite, "status": status, "disabled": True}]):
+            record["retired_route"] = content
+            record["findings"] = sorted("retired_prerequisite_route" if finding == "previous_quest_disabled" else finding
+                                        for finding in record["findings"])
+            return
+    if record["offer_reference"]:
         return
     for field, value, content, quests in RETIRED_QUESTS:
         if record.get(field) == value and record["id"] in quests:

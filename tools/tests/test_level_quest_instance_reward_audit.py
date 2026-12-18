@@ -11,6 +11,21 @@ from audit_level_quests import (
 
 
 class InstanceRewardAuditTest(unittest.TestCase):
+    def test_retired_blocked_route_keeps_other_findings_and_requires_exact_disabled_predecessor(self):
+        prerequisites = [{"quest": 6543, "status": "status_not_none", "disabled": True}]
+        original = {"id": 6546, "sort": 331, "disabled": False, "offer_reference": True,
+                    "prerequisites": prerequisites, "findings": ["previous_quest_disabled", "quest_start_route_untraced"]}
+        retired = original.copy()
+        classify_retired_route(retired)
+        self.assertIn("retired_route", retired)
+        self.assertEqual(retired["findings"], ["quest_start_route_untraced", "retired_prerequisite_route"])
+        for variant in (dict(original, sort=405), dict(original, id=5421),
+                        dict(original, prerequisites=[dict(prerequisites[0], disabled=False)]),
+                        dict(original, prerequisites=[*prerequisites, {"quest": 6542, "status": "rewarded", "disabled": False}])):
+            classify_retired_route(variant)
+            self.assertNotIn("retired_route", variant)
+            self.assertIn("previous_quest_disabled", variant["findings"])
+
     def test_prerequisites_include_direct_and_reverse_links_with_native_status(self):
         quests = {6541: {}, 13612: {}, 28493: {}, 28876: {}, 30000: {"RewardNextQuest": 13612}}
         addons = {
