@@ -177,6 +177,7 @@
 #include "QuestDef.h"
 #include "QuestArrival.h"
 #include "UnGoroPylons.h"
+#include "UnGoroObservations.h"
 #include "StormheimAssaultActors.h"
 #include "QuestPackets.h"
 #include "RestMgr.h"
@@ -22776,6 +22777,9 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
             continue;
 
         uint32 objectiveEntry = real_entry;
+        if (questid == UnGoroObservations::QuestId && entry == UnGoroObservations::BloodpetalCredit &&
+            killingSpellId != UnGoroObservations::BloodpetalCompleteEffect)
+            continue; // Only the native kill dispatch can attach an eligible observation to the world kill.
         if (entry == BurlapGrind::Credit && BurlapGrind::IsHozen(aliasSource) && BurlapGrind::IsQuest(questid))
             if (auto* ride = GetVehicleCreatureBase(); !BurlapGrind::IsRide(ride) || ride->GetCustomData() != questid)
                 continue;

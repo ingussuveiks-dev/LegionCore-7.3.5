@@ -32,6 +32,8 @@
 #include "AgamandExtraction.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "UnGoroObservations.h"
+#include "UnGoroPylons.h"
 #include "PirateAccuracy.h"
 #include "PlaguelandsCaravan.h"
 #include "PrimalFury.h"
@@ -399,6 +401,14 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
             auto slitherbladeReceipt = slitherbladeServant && player->IsAlive() && player->InSamePhase(creature) &&
                 player->GetQuestStatus(WetterThanWet) == QUEST_STATUS_INCOMPLETE && player->HasAura(68121) &&
                 (player->HasAura(68086) || player->HasAura(68165)) ? player->GetQuestCancellationReceipt(WetterThanWet) : nullptr;
+            namespace Observation = UnGoroObservations;
+            auto bloodpetalReceipt = Observation::IsBloodpetal(victimEntry) && placement &&
+                creature->GetMapId() == UnGoroPylons::MapId && creature->GetAreaId() == Observation::BloodpetalArea &&
+                player->GetAreaId() == Observation::BloodpetalArea && player->InSamePhase(creature) && player->IsAlive() &&
+                player->GetQuestStatus(Observation::QuestId) == QUEST_STATUS_INCOMPLETE &&
+                !player->GetQuestObjectiveData(Observation::QuestId, Observation::BloodpetalCredit) &&
+                player->HasAura(Observation::Bloodpetal) && player->HasAura(Observation::BloodpetalTravel) ?
+                player->GetQuestCancellationReceipt(Observation::QuestId) : nullptr;
             bool const shadowRazuun = victimEntry == 72793 && creature->GetMapId() == 1116 && creature->GetDBTableGUIDLow() == 307870;
             auto shadowReceipt = shadowRazuun && player->InSamePhase(creature) &&
                 player->GetQuestStatus(33116) == QUEST_STATUS_INCOMPLETE && player->GetQuestObjectiveData(33116, 73857) ?
@@ -502,6 +512,15 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                     player->GetQuestStatus(WetterThanWet) == QUEST_STATUS_INCOMPLETE &&
                     player->GetQuestCancellationReceipt(WetterThanWet) == slitherbladeReceipt)
                     player->KilledMonsterCredit(ServantCredit);
+
+                if (bloodpetalReceipt && !bloodpetalReceipt->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(Observation::QuestId) == bloodpetalReceipt &&
+                    !player->GetQuestObjectiveData(Observation::QuestId, Observation::BloodpetalCredit))
+                {
+                    player->KilledMonsterCredit(Observation::BloodpetalCredit, ObjectGuid::Empty, Observation::BloodpetalCompleteEffect);
+                    if (player->GetQuestObjectiveData(Observation::QuestId, Observation::BloodpetalCredit) && player->HasAura(Observation::Bloodpetal))
+                        player->CastSpell(player, Observation::BloodpetalCompleteEffect, true);
+                }
 
                 if (trackDeathwarder && !player->GetQuestRewardStatus(ObsidianDeathwarderTracking))
                     player->CompleteQuest(ObsidianDeathwarderTracking);

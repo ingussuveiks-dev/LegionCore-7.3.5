@@ -28,13 +28,17 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "Creature.h"
+#include "GameObject.h"
 #include "Item.h"
+#include "Map.h"
 #include "Player.h"
 #include "QuestDef.h"
 #include "ScriptedGossip.h"
 #include "ScriptedCreature.h"
 #include "TemporarySummon.h"
 #include "SpellScript.h"
+#include "WorldSession.h"
+#include "UnGoroObservations.h"
 #include "UnGoroPylons.h"
 #include "../Spells/QuestCorpseGathering.h"
 
@@ -142,6 +146,315 @@ public:
             std::find(std::begin(TerracePrerequisites), std::end(TerracePrerequisites), quest->GetQuestId()) != std::end(TerracePrerequisites) &&
             HasTerraceAccess(*player))
             player->UpdateObjectVisibility(true);
+    }
+};
+
+namespace Observations
+{
+using namespace UnGoroObservations;
+
+constexpr uint32 Pterrordax = 72174;
+constexpr uint32 PterrordaxCredit = 72193;
+constexpr uint32 Gorilla = 72181;
+constexpr uint32 GorillaCredit = 72186;
+constexpr uint32 DiemetradonCredit = 72192;
+constexpr uint32 Bites = 72190;
+constexpr uint32 BitesRequired = 5;
+
+struct Route
+{
+    uint32 Lever;
+    uint32 Spawn;
+    uint32 Credit;
+    uint32 Area;
+    uint32 Form;
+    uint32 FormCast;
+    uint32 Travel;
+    char const* Instruction;
+};
+
+constexpr Route Routes[] =
+{
+    {202187, 13693, BloodpetalCredit, BloodpetalArea, Bloodpetal, 72168, BloodpetalTravel,
+        "Defeat a Bloodpetal in the Roiling Gardens."},
+    {202195, 13692, 38520, 4884, Pterrordax, 72179, PterrordaxTravel,
+        "Fly high above the Screaming Reaches."},
+    {202196, 13694, 38519, 542, Gorilla, 72187, GorillaTravel,
+        "Speak to a Gorilla, a Stomper and a Thunderer in Fungal Rock."},
+    {202197, 13691, 38521, 4882, DiemetradonForm, 72197, DiemetradonTravel,
+        "Land five bites on humanoids in Marshal's Stand."}
+};
+
+struct GorillaKnowledge
+{
+    uint32 Entry;
+    uint32 Aura;
+};
+
+constexpr GorillaKnowledge Knowledge[] = {{6514, 72183}, {6513, 72184}, {6516, 72185}};
+
+Route const* CurrentForm(Player const& player)
+{
+    auto const* route = std::find_if(std::begin(Routes), std::end(Routes),
+        [&player](Route const& candidate) { return player.HasAura(candidate.Form); });
+    return route == std::end(Routes) ? nullptr : route;
+}
+
+void Clear(Player& player)
+{
+    for (Route const& route : Routes)
+    {
+        player.RemoveAurasDueToSpell(route.Form);
+        player.RemoveAurasDueToSpell(route.Travel);
+    }
+    for (GorillaKnowledge const& knowledge : Knowledge)
+        player.RemoveAurasDueToSpell(knowledge.Aura);
+    player.RemoveAurasDueToSpell(Bites);
+    player.RemoveAurasDueToSpell(72177); // Pterrordash
+    player.RemoveAurasDueToSpell(72210); // Bony Armor
+}
+
+bool QuestInLog(Player const& player)
+{
+    QuestStatus const status = player.GetQuestStatus(QuestId);
+    return (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE) &&
+        player.FindQuestSlot(QuestId) < MAX_QUEST_LOG_SIZE;
+}
+
+bool CanObserve(Player const& player, Route const& route)
+{
+    return player.IsAlive() && !player.IsBeingTeleported() && player.GetMapId() == UnGoroPylons::MapId &&
+        player.GetZoneId() == UnGoroPylons::ZoneId && player.GetAreaId() == route.Area &&
+        player.HasAura(route.Form) && player.HasAura(route.Travel) && player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
+        !player.GetQuestObjectiveData(QuestId, route.Credit);
+}
+
+bool AboveCanopy(Player const& player)
+{
+    if (!player.IsFlying())
+        return false;
+    float const ground = player.GetMap()->GetHeight(player.GetPositionX(), player.GetPositionY(),
+        player.GetPositionZ(), true, MAX_FALL_DISTANCE);
+    return ground > INVALID_HEIGHT && player.GetPositionZ() - ground >= 60.0f;
+}
+
+GorillaKnowledge const* FindGorillaKnowledge(Creature const& creature)
+{
+    auto const* knowledge = std::find_if(std::begin(Knowledge), std::end(Knowledge),
+        [&creature](GorillaKnowledge const& candidate) { return creature.GetEntry() == candidate.Entry; });
+    return knowledge == std::end(Knowledge) ? nullptr : knowledge;
+}
+}
+
+class go_ungoro_observation_lever : public GameObjectScript
+{
+public:
+    go_ungoro_observation_lever() : GameObjectScript("go_ungoro_observation_lever") { }
+
+    bool OnGossipHello(Player* player, GameObject* lever) override
+    {
+        using namespace Observations;
+        if (!player->IsAlive() || player->IsBeingTeleported() || player->isInFlight() || player->GetVehicle() ||
+            player->GetMapId() != UnGoroPylons::MapId || player->GetAreaId() != Terrace ||
+            player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE || CurrentForm(*player) ||
+            !lever->isSpawned() || lever->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+            !player->canSeeOrDetect(lever) ||
+            !player->InSamePhase(lever) || !player->IsWithinDistInMap(lever, lever->GetInteractionDistance()) ||
+            !player->IsWithinLOSInMap(lever))
+            return true;
+
+        auto const* route = std::find_if(std::begin(Routes), std::end(Routes), [lever](Route const& candidate)
+        {
+            return lever->GetEntry() == candidate.Lever && lever->GetDBTableGUIDLow() == candidate.Spawn;
+        });
+        if (route == std::end(Routes) || !QuestInLog(*player) || player->GetQuestObjectiveData(QuestId, route->Credit))
+            return true;
+
+        Creature* guide = player->FindNearestCreature(Nablya, 45.0f);
+        if (!guide || !IsTerraceGuide(*guide, Nablya, NablyaSpawn) || !guide->InSamePhase(player))
+            return true;
+
+        Clear(*player);
+        if (guide->CastSpell(player, route->FormCast, true) != SPELL_CAST_OK || !player->HasAura(route->Form) ||
+            player->CastSpell(player, route->Travel, true) != SPELL_CAST_OK || !player->IsBeingTeleportedNear())
+        {
+            Clear(*player);
+            return true;
+        }
+
+        if (player->GetSession())
+            player->GetSession()->SendNotification("%s", route->Instruction);
+        return true;
+    }
+};
+
+class npc_ungoro_observation_gorilla : public CreatureScript
+{
+public:
+    npc_ungoro_observation_gorilla() : CreatureScript("npc_ungoro_observation_gorilla") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (!CanListen(*player, *creature))
+            return false;
+
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, "Listen to the gorilla.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        using namespace Observations;
+        if (sender != GOSSIP_SENDER_MAIN || action != GOSSIP_ACTION_INFO_DEF || !CanListen(*player, *creature))
+            return false;
+
+        if (auto const* knowledge = FindGorillaKnowledge(*creature); knowledge && !player->HasAura(knowledge->Aura))
+        {
+            creature->CastSpell(player, knowledge->Aura, true);
+            if (std::all_of(std::begin(Knowledge), std::end(Knowledge),
+                [player](GorillaKnowledge const& learned) { return player->HasAura(learned.Aura); }))
+                player->CastSpell(player, GorillaCredit, true);
+        }
+
+        player->CLOSE_GOSSIP_MENU();
+        return true;
+    }
+
+private:
+    static bool CanListen(Player& player, Creature& creature)
+    {
+        using namespace Observations;
+        return FindGorillaKnowledge(creature) && creature.GetDBTableGUIDLow() && creature.GetAreaId() == Routes[2].Area &&
+            creature.IsAlive() && player.InSamePhase(&creature) && player.IsWithinLOSInMap(&creature) &&
+            CanObserve(player, Routes[2]) && player.GetNPCIfCanInteractWith(creature.GetGUID(), UNIT_NPC_FLAG_GOSSIP) == &creature;
+    }
+};
+
+class spell_ungoro_observation_bite : public SpellScript
+{
+    PrepareSpellScript(spell_ungoro_observation_bite);
+
+    bool Validate(SpellInfo const*) override { return ValidateSpellInfo({Observations::Bites, Observations::DiemetradonCredit}); }
+
+    SpellCastResult CheckTarget()
+    {
+        using namespace Observations;
+        Player const* player = GetCaster()->ToPlayer();
+        Unit const* target = GetExplTargetUnit();
+        auto const* creature = target ? target->ToCreature() : nullptr;
+        if (!player || !CanObserve(*player, Routes[3]) || !creature || !creature->IsAlive() ||
+            !creature->GetDBTableGUIDLow() || creature->GetCreatureType() != CREATURE_TYPE_HUMANOID ||
+            creature->GetAreaId() != Routes[3].Area)
+            return SPELL_FAILED_BAD_TARGETS;
+        return SPELL_CAST_OK;
+    }
+
+    void CountBite()
+    {
+        using namespace Observations;
+        Player* player = GetCaster()->ToPlayer();
+        Unit const* target = GetHitUnit();
+        if (!player || !target || target != GetExplTargetUnit() || !GetHitDamage() || !CanObserve(*player, Routes[3]))
+            return;
+
+        player->CastSpell(player, Bites, true);
+        if (Aura const* bites = player->GetAura(Bites); bites && bites->GetStackAmount() >= BitesRequired)
+            player->CastSpell(player, DiemetradonCredit, true);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ungoro_observation_bite::CheckTarget);
+        OnHit += SpellHitFn(spell_ungoro_observation_bite::CountBite);
+    }
+};
+
+class spell_ungoro_observation_return : public SpellScript
+{
+    PrepareSpellScript(spell_ungoro_observation_return);
+
+    SpellCastResult CheckReturn()
+    {
+        using namespace Observations;
+        Player const* player = GetCaster()->ToPlayer();
+        if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->GetMapId() != UnGoroPylons::MapId ||
+            player->GetZoneId() != UnGoroPylons::ZoneId || !QuestInLog(*player) || !CurrentForm(*player))
+            return SPELL_FAILED_NOT_HERE;
+        return SPELL_CAST_OK;
+    }
+
+    void Returned()
+    {
+        if (Player* player = GetCaster()->ToPlayer(); player && player->IsBeingTeleportedNear())
+            Observations::Clear(*player);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ungoro_observation_return::CheckReturn);
+        AfterCast += SpellCastFn(spell_ungoro_observation_return::Returned);
+    }
+};
+
+class spell_ungoro_observation_credit : public SpellScript
+{
+    PrepareSpellScript(spell_ungoro_observation_credit);
+
+    void GrantCredit(SpellEffIndex effect)
+    {
+        using namespace Observations;
+        PreventHitDefaultEffect(effect);
+        Player* player = GetHitPlayer();
+        Route const* route = player ? CurrentForm(*player) : nullptr;
+        if (!route || player != GetCaster() || !CanObserve(*player, *route))
+            return;
+
+        uint32 const spell = GetSpellInfo()->Id;
+        bool const learned = spell == GorillaCredit && route->Form == Gorilla &&
+            std::all_of(std::begin(Knowledge), std::end(Knowledge),
+                [player](GorillaKnowledge const& knowledge) { return player->HasAura(knowledge.Aura); });
+        Aura const* bites = player->GetAura(Bites);
+        if ((spell == PterrordaxCredit && route->Form == Pterrordax && AboveCanopy(*player)) || learned ||
+            (spell == DiemetradonCredit && route->Form == DiemetradonForm && bites && bites->GetStackAmount() >= BitesRequired))
+            player->KilledMonsterCredit(route->Credit);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_ungoro_observation_credit::GrantCredit, EFFECT_0, SPELL_EFFECT_KILL_CREDIT2);
+    }
+};
+
+class ungoro_observation_cleanup : public PlayerScript
+{
+public:
+    ungoro_observation_cleanup() : PlayerScript("ungoro_observation_cleanup") { }
+
+    void OnLogin(Player* player) override { Observations::Clear(*player); }
+    void OnBeforeLogout(Player* player) override { Observations::Clear(*player); }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        using namespace Observations;
+        auto const* route = CurrentForm(*player);
+        if (!route)
+        {
+            if (std::any_of(std::begin(Routes), std::end(Routes),
+                [player](Route const& candidate) { return player->HasAura(candidate.Travel); }))
+                Clear(*player);
+            return;
+        }
+
+        if (!player->IsAlive() || !QuestInLog(*player) || player->GetMapId() != UnGoroPylons::MapId ||
+            player->GetZoneId() != UnGoroPylons::ZoneId)
+        {
+            Clear(*player);
+            return;
+        }
+
+        if (route->Form == Pterrordax && CanObserve(*player, *route) && AboveCanopy(*player))
+            player->CastSpell(player, PterrordaxCredit, true);
     }
 };
 
@@ -376,6 +689,12 @@ void AddSC_ungoro_crater()
     new npc_ithis_pylon_guide();
     new npc_ungoro_terrace_guide();
     new ungoro_terrace_rewards();
+    new go_ungoro_observation_lever();
+    new npc_ungoro_observation_gorilla();
+    new ungoro_observation_cleanup();
+    RegisterSpellScript(spell_ungoro_observation_bite);
+    RegisterSpellScript(spell_ungoro_observation_return);
+    RegisterSpellScript(spell_ungoro_observation_credit);
     RegisterSpellScript(spell_ungoro_larkorwi_bait);
     RegisterSpellScript(spell_garls_net);
     RegisterCreatureAI(npc_ungoro_tar_source);

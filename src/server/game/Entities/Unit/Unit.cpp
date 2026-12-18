@@ -17,6 +17,7 @@
  */
 
 #include "Unit.h"
+#include "UnGoroObservations.h"
 #include "DreadscarRitualLoot.h"
 #include "ArboretumSerpent.h"
 #include "HealingAmount.h"
@@ -15174,6 +15175,11 @@ bool Unit::_IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, Wo
 {
     // can't attack self
     if (!target || this == target)
+        return false;
+
+    // The Marshal's Stand observation permits NPC targets only, including for autoattack.
+    if (IsPlayer() && HasAura(UnGoroObservations::DiemetradonForm) && HasAura(UnGoroObservations::DiemetradonTravel) &&
+        target->GetCharmerOrOwnerPlayerOrPlayerItself())
         return false;
 
     if ((IsArboretumTrainer(*this) && !MatchesArboretumChallenger(*this, *target)) ||

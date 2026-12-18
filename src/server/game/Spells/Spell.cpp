@@ -75,6 +75,7 @@
 #include "SpellMgr.h"
 #include "SpellPackets.h"
 #include "SpellScript.h"
+#include "UnGoroObservations.h"
 #include "QuestItemObjectUse.h"
 #include "SkullcrusherTheMountain.h"
 #include "StormheimAssaultActors.h"
@@ -7799,7 +7800,9 @@ SpellCastResult Spell::CheckCast(bool strict)
 
     Unit::AuraEffectList const& blockSpells = m_caster->GetAuraEffectsByType(SPELL_AURA_BLOCK_SPELL_FAMILY);
     for (Unit::AuraEffectList::const_iterator blockItr = blockSpells.begin(); blockItr != blockSpells.end(); ++blockItr)
-        if (uint32((*blockItr)->GetMiscValue()) == m_spellInfo->ClassOptions.SpellClassSet && (*blockItr)->GetSpellInfo()->Effects[(*blockItr)->GetEffIndex()]->TriggerSpell != m_spellInfo->Id)
+        if (uint32((*blockItr)->GetMiscValue()) == m_spellInfo->ClassOptions.SpellClassSet &&
+            (*blockItr)->GetSpellInfo()->Effects[(*blockItr)->GetEffIndex()]->TriggerSpell != m_spellInfo->Id &&
+            !UnGoroObservations::AllowsSpell((*blockItr)->GetId(), m_spellInfo->Id, IsTriggered()))
             return SPELL_FAILED_SPELL_UNAVAILABLE;
 
     bool reqCombat = true;
