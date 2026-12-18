@@ -1,7 +1,10 @@
 #define main ClutchLootProbeMain
 #include "NativeClutchAndRavasaurLoot.cpp"
 #undef main
+#include "CreatureTextMgr.h"
 #include "GameObjectModel.h"
+
+void AddSC_zone_vashjir();
 
 namespace
 {
@@ -10,7 +13,16 @@ constexpr uint32 Rack = 203373;
 constexpr uint32 Polearm = 56185;
 constexpr uint32 Pearl = 56194;
 
-void LoadUpper(char const* migration)
+void ApplyUpperFixture(char const* migration)
+{
+    std::ifstream contents(migration);
+    Require(bool(contents), "The upper chamber migration file could not be opened");
+    for (std::string statement; std::getline(contents, statement, ';');)
+        if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+            WorldDatabase.DirectExecute(statement.c_str());
+}
+
+void LoadUpper(char const* migration, char const* encounter = nullptr)
 {
     std::string const quests = "(25917,25918,25919,25920,25921,25922,25991,25992,25993,25994,25995,25996)";
     std::string query =
@@ -20,9 +32,9 @@ void LoadUpper(char const* migration)
     LoadBarrensQuests(query.c_str(), 12);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE map=0 AND areaId=4962 "
-        "AND id IN(41531,41540,41541,41607,41608,41731,41802,41810,41811,41813)");
+        "AND id IN(41531,41540,41541,41607,41608,41731,41795,41802,41810,41811,41813)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template WHERE "
-        "entry IN(41531,41540,41541,41579,41607,41608,41731,41802,41810,41811,41813)");
+        "entry IN(39397,40161,40162,40163,40398,41520,41531,41540,41541,41579,41607,41608,41731,41795,41802,41810,41811,41813,42013)");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
@@ -31,17 +43,38 @@ void LoadUpper(char const* migration)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(203309,203373)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(41607,41608)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=203373");
-    if (migration)
+    if (migration || encounter)
     {
         auto shadow = WorldDatabase.Query("SHOW CREATE TABLE conditions");
         Require(shadow && shadow->Fetch()[1].GetString().find("CREATE TEMPORARY TABLE") == 0, "The upper chamber probe only writes its local conditions");
         WorldDatabase.DirectExecute("ALTER TABLE conditions ADD PRIMARY KEY(SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,"
             "ElseGroup,ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3)");
-        std::ifstream contents(migration);
-        Require(bool(contents), "The upper chamber migration file could not be opened");
-        for (std::string statement; std::getline(contents, statement, ';');)
-            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
-                WorldDatabase.DirectExecute(statement.c_str());
+        if (migration)
+            ApplyUpperFixture(migration);
+    }
+    if (encounter)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid IN(41731,41795)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID=41731");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names");
+        for (char const* table : {"creature", "creature_template", "smart_scripts", "creature_text", "spell_script_names"})
+        {
+            auto shadow = WorldDatabase.Query(("SHOW CREATE TABLE " + std::string(table)).c_str());
+            Require(shadow && shadow->Fetch()[1].GetString().find("CREATE TEMPORARY TABLE") == 0, "The encounter probe requires connection-local tables");
+        }
+        WorldDatabase.DirectExecute("ALTER TABLE smart_scripts ADD PRIMARY KEY(entryorguid,source_type,id,link)");
+        WorldDatabase.DirectExecute("ALTER TABLE creature_text ADD PRIMARY KEY(CreatureID,GroupID,ID,Text(64))");
+        WorldDatabase.DirectExecute("ALTER TABLE spell_script_names ADD PRIMARY KEY(spell_id,ScriptName)");
+        WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName=CASE entry "
+            "WHEN 39397 THEN 'npc_vashjir_damplight_attacker' WHEN 40162 THEN 'npc_vashjir_damplight_attacker' "
+            "WHEN 40161 THEN 'npc_vashjir_damplight_fathom_lord' WHEN 40163 THEN 'npc_vashjir_damplight_defense' "
+            "WHEN 40398 THEN 'npc_vashjir_gadra_spirit' WHEN 42013 THEN 'npc_vashjir_dominated_shark' "
+            "WHEN 41520 THEN 'npc_vashjir_deepseeker_crab' WHEN 41531 THEN 'npc_vashjir_earthmender_duarn' END "
+            "WHERE entry IN(39397,40161,40162,40163,40398,41520,41531,42013)");
+        WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES "
+            "(75312,'spell_vashjir_damplight_tsunami'),(77682,'spell_vashjir_hurl_crab_net'),(78287,'spell_vashjir_orb_of_suggestion'),"
+            "(78296,'spell_vashjir_eat_naga'),(78297,'spell_vashjir_shark_return')");
+        ApplyUpperFixture(encounter);
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -66,6 +99,19 @@ void LoadUpper(char const* migration)
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 250000);
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
+    if (encounter)
+    {
+        sCreatureTextMgr->LoadCreatureTexts();
+        sSmartScriptMgr->LoadSmartAIFromDB();
+        WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        WorldDatabase.DirectExecute("DELETE FROM spell_script_names WHERE spell_id<>77897");
+        WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+        sScriptDataStore->LoadSpellScriptNames();
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_zone_vashjir();
+        sScriptMgr->SwapScriptContext(true);
+        sScriptDataStore->ValidateSpellScripts();
+    }
     LootIdSet loaded;
     LootTemplates_Creature.LoadAndCollectLootIds(loaded);
     LootTemplates_Gameobject.LoadAndCollectLootIds(loaded);
@@ -257,4 +303,6 @@ void CheckUpper()
 }
 }
 
+#ifndef NESPIRAH_UPPER_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckUpper, false); }
+#endif
