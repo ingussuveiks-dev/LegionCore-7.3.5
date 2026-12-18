@@ -31,6 +31,8 @@ EndContentData */
 #include "Item.h"
 #include "Player.h"
 #include "ScriptedGossip.h"
+#include "ScriptedCreature.h"
+#include "TemporarySummon.h"
 #include "SpellScript.h"
 #include "UnGoroPylons.h"
 #include "../Spells/QuestCorpseGathering.h"
@@ -42,6 +44,129 @@ constexpr uint32 GarlsNet = 50441;
 constexpr uint32 BloodpetalSeedCreature = 38202;
 constexpr uint32 BloodpetalSeed = 50253;
 constexpr uint32 CreateSeed = 71353;
+constexpr uint32 BaitQuest = 24733;
+constexpr uint32 LegacyBaitQuest = 4292;
+constexpr uint32 FlatRock = 169217;
+constexpr uint32 FlatRockSpawn = 55283;
+constexpr uint32 BaitCarcass = 169216;
+constexpr uint32 Larkorwi = 9684;
+constexpr uint32 PlaceCarcass = 15118;
+constexpr uint32 ApplyPheromones = 15119;
+constexpr float BaitRange = 7.0f;
+Position const CarcassPosition(-6976.77f, -2060.63f, -271.289f, 3.7001f);
+Position const LarkorwiPosition(-6976.94f, -2055.98f, -272.052f, 4.5768f);
+
+uint32 ActiveBaitQuest(Player const& player)
+{
+    for (uint32 quest : {BaitQuest, LegacyBaitQuest})
+        if (player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && player.FindQuestSlot(quest) < MAX_QUEST_LOG_SIZE)
+            return quest;
+    return 0;
+}
+
+GameObject* FindPlacedCarcass(Player& player, uint32 quest)
+{
+    auto const attempt = player.GetQuestCancellationReceipt(quest);
+    std::list<GameObject*> carcasses;
+    player.GetGameObjectListWithEntryInGrid(carcasses, BaitCarcass, BaitRange);
+    for (GameObject* carcass : carcasses)
+        if (auto scope = carcass->GetQuestObjectScope().lock(); carcass->GetSpellId() == PlaceCarcass &&
+            carcass->isSpawned() && scope && scope->Owner == player.GetGUID() && !scope->Cancelled &&
+            scope->CancellationReceipt() == attempt && player.InSamePhase(carcass))
+            return carcass;
+    return nullptr;
+}
+
+bool PublishCarcass(Player& player, uint32 quest)
+{
+    auto carcass = std::make_unique<GameObject>();
+    auto rotation = G3D::Quat(0.f, 0.f, -0.961261f, 0.27564f);
+    if (!carcass->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), BaitCarcass,
+        player.GetMap(), player.GetPhaseMask(), CarcassPosition, rotation, 100, GO_STATE_READY))
+        return false;
+
+    carcass->SetPhaseId(player.GetPhases(), false);
+    player.BindQuestObject(quest, carcass.get());
+    if (!carcass->EnableQuestScopedCollision())
+        return false;
+
+    carcass->SetSpellId(PlaceCarcass);
+    carcass->SetSummonerGUID(player.GetGUID());
+    carcass->SetRespawnTime(180);
+    carcass->SetSpawnedByDefault(false);
+    if (!player.GetMap()->AddToMap(carcass.get()))
+        return false;
+    carcass.release();
+    return true;
+}
+
+class spell_ungoro_larkorwi_bait : public SpellScript
+{
+    PrepareSpellScript(spell_ungoro_larkorwi_bait);
+
+    bool Validate(SpellInfo const* info) override
+    {
+        SpellEffectInfo const* effect = info->GetEffect(EFFECT_0);
+        return effect && effect->Effect == SPELL_EFFECT_SEND_EVENT &&
+            ((info->Id == PlaceCarcass && effect->MiscValue == 3980) ||
+             (info->Id == ApplyPheromones && effect->MiscValue == 3981));
+    }
+
+    SpellCastResult CheckBait()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        bool const placing = GetSpellInfo()->Id == PlaceCarcass;
+        Item const* item = GetCastItem();
+        if (!player || !player->IsAlive() || !player->IsInWorld() || player->GetMapId() != UnGoroPylons::MapId ||
+            player->GetZoneId() != UnGoroPylons::ZoneId || !item ||
+            item->GetEntry() != (placing ? 11569u : 11570u) || item->GetOwnerGUID() != player->GetGUID())
+            return SPELL_FAILED_BAD_TARGETS;
+
+        uint32 const quest = ActiveBaitQuest(*player);
+        if (!quest)
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        GameObject* rock = player->FindNearestGameObject(FlatRock, BaitRange);
+        if (!rock || rock->GetDBTableGUIDLow() != FlatRockSpawn || !rock->isSpawned() || !player->InSamePhase(rock))
+            return SPELL_FAILED_NOT_HERE;
+
+        bool const hasCarcass = FindPlacedCarcass(*player, quest);
+        if (placing == hasCarcass || (!placing && player->FindNearestCreature(Larkorwi, 40.f)))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        return SPELL_CAST_OK;
+    }
+
+    void UseBait(SpellEffIndex index)
+    {
+        if (CheckBait() != SPELL_CAST_OK)
+        {
+            PreventHitDefaultEffect(index);
+            return;
+        }
+
+        Player& player = *GetCaster()->ToPlayer();
+        if (GetSpellInfo()->Id == PlaceCarcass)
+        {
+            if (!PublishCarcass(player, ActiveBaitQuest(player)))
+                PreventHitDefaultEffect(index);
+            return;
+        }
+
+        if (TempSummon* larkorwi = player.SummonCreature(Larkorwi, LarkorwiPosition, TEMPSUMMON_TIMED_DESPAWN, 180000))
+        {
+            if (larkorwi->AI())
+                larkorwi->AI()->AttackStart(&player);
+        }
+        else
+            PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_ungoro_larkorwi_bait::CheckBait);
+        OnEffectHit += SpellEffectFn(spell_ungoro_larkorwi_bait::UseBait, EFFECT_0, SPELL_EFFECT_SEND_EVENT);
+    }
+};
 
 class npc_ithis_pylon_guide : public CreatureScript
 {
@@ -148,6 +273,7 @@ class spell_taras_tar_scraper : public QuestCorpseGathering::GatherSpell
 void AddSC_ungoro_crater()
 {
     new npc_ithis_pylon_guide();
+    RegisterSpellScript(spell_ungoro_larkorwi_bait);
     RegisterSpellScript(spell_garls_net);
     RegisterCreatureAI(npc_ungoro_tar_source);
     RegisterSpellScript(spell_taras_tar_scraper);
