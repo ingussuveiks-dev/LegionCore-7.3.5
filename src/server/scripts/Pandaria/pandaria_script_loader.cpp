@@ -116,6 +116,7 @@ void AddSC_timeless_isle();
 void AddSC_isle_elsia_breadcrumbs();
 void AddSC_townlong_sha_of_hatred();
 void AddSC_kun_lai_neverest_cart();
+void AddSC_kun_lai_burlap_waystation();
 
 void AddPandariaScripts()
 {
@@ -238,4 +239,5 @@ void AddPandariaScripts()
     AddSC_isle_elsia_breadcrumbs();
     AddSC_townlong_sha_of_hatred();
     AddSC_kun_lai_neverest_cart();
+    AddSC_kun_lai_burlap_waystation();
 }

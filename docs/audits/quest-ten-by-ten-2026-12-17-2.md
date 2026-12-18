@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **11** — atvērts.
-- **29** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **10** — atvērts.
+- **30** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **1** — izņemts beta piedāvājums, dalībnieku ceļš izlaistajā kampaņā pārbaudīts līdz atlīdzībai.
 - **33** — izsekota pamata saite.
 - **17** — iepriekš pārbaudīts.
@@ -139,7 +139,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 30968 | The Sha of Hatred | NPC 62275 (vietas 1) → NPC 62796 (vietas 0), NPC 62802 (vietas 0, izsaukšanas saites 1) | NPC/ieskaite 62541 × 1 | 3 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Taran atver alas durvis, īstā Sha nāve ieskaita uzvaru un Taoshi pieņem kvestu arī pēc sākotnējā aktora pazušanas. [Pārbaude](townlong-sha-of-hatred-2026-12-18.md) |
 | 30979 | Devastation Below | NPC 61020 (vietas 1) → NPC 62786 (vietas 0) | NPC/ieskaite 62270 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Pēc ierašanās kanjonā Nurong iesaista Voress’thalik. Ieskaitās spēlētāja un pavadoņa pēdējais sitiens. Abas frakcijas saņēma atlīdzību kanjonā. [Regresija](hostile-skies-2026-12-18.md) |
 | 30487 | Comin' Round the Mountain | NPC 59696 (vietas 1) → NPC 60175 (vietas 0) | saruna 60094 × 1 (bez tieša darba avota); NPC/ieskaite 60022 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Oriģinālie Ji-Lu rati ieskaita īstu iekāpšanu un ierašanos pie Lucky Bluestring pēc hozenu un Yeti posmiem. [Pārbaude](kun-lai-neverest-cart-2026-12-18.md) |
-| 30592 | The Burlap Trail: To Burlap Waystation | NPC 59701 (vietas 1) → NPC 59703 (vietas 0) | NPC/ieskaite 59527 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **atvērts.** SkyFire 5.4.8 saglabājis Brother Trailscenter 59703 vietu kartē 870. Ar saņēmēja atjaunošanu vien nepietiek, jo jāizseko pašam Trail Packer pavadīšanas 59527 kredītam. |
+| 30592 | The Burlap Trail: To Burlap Waystation | NPC 59701 (vietas 1) → NPC 59703 (vietas 0) | NPC/ieskaite 59527 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abas frakcijas pavadīja karavānu līdz Brother Trailscenter. Pēc visu nesēju zaudēšanas pārbaudīta nākamā karavāna. [Regresija](kun-lai-burlap-waystation-2026-12-18.md) |
 | 30794 | Emergency Care | NPC 60694 (vietas 1) → NPC 60785 (vietas 0) | NPC/ieskaite 60720 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](emergency-care-2026-12-17.md) |
 | 26247 | Diplomacy First | NPC 43065 (vietas 1) → NPC 42684 (vietas 0) | — | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](deepholm-diplomacy-2026-12-17.md) |
 | 29909 | Low Turnip Turnout | NPC 56204 (vietas 1) → NPC 56207 (vietas 0) | — | 2 sakrīt | **salabots un pārbaudīts.** Atjaunots Ang 56207 ar GUID 14620001. Izolēti abi frakciju ceļi pēc 29908 līdz atlīdzībai un iespējai pieņemt 29940. [Labojums](pandaria-quest-receivers-2026-12-17.md) |
@@ -165,7 +165,6 @@ Darba servera būves SHA-256 pēc The Giant Cauldron labojuma ir `2559B7678BE431
 
 ## Vēl atvērti (11)
 
-- **30592 The Burlap Trail: To Burlap Waystation**. SkyFire 5.4.8 saglabājis Brother Trailscenter 59703 vietu kartē 870. Ar saņēmēja atjaunošanu vien nepietiek, jo jāizseko pašam Trail Packer pavadīšanas 59527 kredītam.
 - **32118 Taking Advantage**. Sākums Belloc Brightblade 67847 zonā 6134. Nodošana vēl jāizseko.
 - **32190 To Mogujia**. Sākums General Nazgrim 67939 zonā 6134. Nodošana vēl jāizseko.
 - **32193 To Mogujia**. Sākums Admiral Taylor 67940 zonā 6134. Nodošana vēl jāizseko.
