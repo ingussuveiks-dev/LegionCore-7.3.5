@@ -790,6 +790,7 @@ public:
 #include "vashjir_damplight_vision.h"
 #include "vashjir_damplight_defense.h"
 #include "vashjir_nespirah_contact.h"
+#include "vashjir_deepseeker_crab.h"
 
 class vashjir_first_vision : public PlayerScript
 {
@@ -868,6 +869,8 @@ void AddSC_zone_vashjir()
     RegisterSpellScript(spell_vashjir_damplight_tsunami);
     new player_vashjir_damplight_defense();
     new npc_vashjir_earthmender_duarn();
+    RegisterCreatureAI(npc_vashjir_deepseeker_crab);
+    RegisterSpellScript(spell_vashjir_hurl_crab_net);
     RegisterSpellScript(spell_vashjir_battlemaiden_blade);
     RegisterSpellScript(spell_vashjir_battlemaiden_avatar);
     RegisterSpellScript(spell_vashjir_first_vision_reward);

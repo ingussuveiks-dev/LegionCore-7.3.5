@@ -11,7 +11,7 @@ constexpr uint32 SlaveLabor = 25907;
 constexpr uint32 StickItToThem = 25908;
 constexpr uint32 GossipMenu = 11525;
 
-void LoadContact(char const* migration, bool includeQuarry = false, char const* quarryMigration = nullptr)
+void LoadContact(char const* migration, bool includeQuarry = false, char const* quarryMigration = nullptr, char const* captureMigration = nullptr)
 {
     std::string const questList = includeQuarry ? "(25442,25890,25900,25907,25908,25909,25916,25989,25990)" :
         "(25442,25890,25900,25907,25908)";
@@ -74,6 +74,8 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
         WorldDatabase.DirectExecute("ALTER TABLE smart_scripts ADD PRIMARY KEY(entryorguid,source_type,id,link)");
         if (quarryMigration)
             ApplyFixtureMigration(quarryMigration, 1);
+        if (captureMigration)
+            ApplyFixtureMigration(captureMigration);
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -130,9 +132,19 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
         LootIdSet loaded;
         LootTemplates_Creature.LoadAndCollectLootIds(loaded);
     }
+    if (captureMigration)
+    {
+        // The probe registers the Vashj'ir module and validates the affected spell binding.
+        WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        WorldDatabase.DirectExecute("DELETE FROM spell_script_names WHERE spell_id<>77682");
+        WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+        sScriptDataStore->LoadSpellScriptNames();
+    }
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_zone_vashjir();
     sScriptMgr->SwapScriptContext(true);
+    if (captureMigration)
+        sScriptDataStore->ValidateSpellScripts();
 
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{0,{}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{0,{}}});
