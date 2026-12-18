@@ -105,6 +105,7 @@ void AddSC_the_leader_hozen();
 void AddSC_the_burlap_grind();
 void AddSC_cleaning_house();
 void AddSC_to_catch_a_spy();
+void AddSC_the_white_pawn();
 void AddSC_do_a_barrel_roll();
 void AddSC_kun_lai_summit();
 void AddSC_the_jade_forest();
@@ -222,6 +223,7 @@ void AddPandariaScripts()
     AddSC_the_burlap_grind();
     AddSC_cleaning_house();
     AddSC_to_catch_a_spy();
+    AddSC_the_white_pawn();
     AddSC_do_a_barrel_roll();
     AddSC_kun_lai_summit();
 

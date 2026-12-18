@@ -133,7 +133,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | ID | Kvests | Sākums → nodošana darba datos | Mērķi un ieskaites avoti | TDB 735.00 | Pārbaudes rezultāts |
 | --- | --- | --- | --- | --- | --- |
 | 26135 | Visions of the Past: Rise from the Deep | NPC 40919 (vietas 1) → NPC 40919 (vietas 1) | NPC/ieskaite 41982 × 1 (bez tieša darba avota); NPC/ieskaite 41222 × 1 (1 burv., 0 SmartAI) | 2 sakrīt | **iepriekš pārbaudīts.** Īstā salauztā asmens aina dod 41982 ieskaiti. [Regresija](vashjir-third-battlemaiden-vision-2026-12-04.md) |
-| 29555 | The White Pawn | NPC 66292 (vietas 1) → NPC 54615 (vietas 1) | NPC/ieskaite 55161 × 3 (bez tieša darba avota); priekšmets 89603 × 1 | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603. |
+| 29555 | The White Pawn | Rogers 66292 → Vanguard vraks → Nodd Codejack 54615 | Trīs atšķirīgas apskates 55161 un Encoded Captain’s Log 89603 | 2 sakrīt | **pārbaudīts serverī līdz atlīdzībai un uzlikts.** Apskates, spēlētāja un peta laupījums, nodošana un The Missing Admiral atvēršana. [Audits](the-white-pawn-2026-12-18.md) |
 | 29752 | The Wayward Dead | NPC 55614 (vietas 1) → NPC 55614 (vietas 1) | NPC/ieskaite 61290 × 10 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Pei-Zhi kvesta ceļam saglabāta iepriekšējā pārbaude. [Regresija](level-70-80-quests-2026-12-03.md) |
 | 30151 | Catch! | NPC 65669 (vietas 1), NPC 65670 (vietas 1), NPC 65671 (vietas 1) → NPC 58564 (vietas 1) | NPC/ieskaite 58395 × 8 (bez tieša darba avota) | 4 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Visas trīs hatchling krāsas, astoņi metieni katrai krāsai, Elder Anli atlīdzība abām frakcijām. [Audits](arboretum-catch-2026-12-18.md) |
 | 31355 | Restoring Jade's Purity | NPC 60578 (vietas 1) → NPC 60578 (vietas 1) | NPC/ieskaite 56448 × 1; NPC/ieskaite 56732 × 1 (bez tieša darba avota); NPC/ieskaite 56843 × 1 | 2 sakrīt | **izsekota pamata saite.** Liu Flameheart 56732 Temple of the Jade Serpent parādās no instances izsaukuma pēc trim 57109 nāvēm. Šī ir atrastā izvietojuma saite. [Iepriekšējā izsekošana](level-70-80-quests-2026-12-03.md) |
@@ -158,9 +158,8 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 10866 | Zuluhed the Whacked | NPC 22112 (vietas 1) → NPC 22112 (vietas 1) | NPC/ieskaite 22112 × 1 (0 burv., 1 SmartAI); NPC/ieskaite 11980 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īsta Zuluhed nāve, atslēgas laupījums, 38790 uz ķēdēm un Karynaku ieskaite/nodošana. [Regresija](level-60-70-quests-2026-12-01.md#zuluhed-the-whacked-10866) |
 | 11020 | A Slow Death | NPC 23141 (vietas 1) → NPC 23141 (vietas 1) | NPC/ieskaite 23209 × 12 (bez tieša darba avota); priekšmets 32503 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** 12 burvestības 40468 izmantošanas ar īstu mutton 185893, 23209 kredīts un Yarzill nodošana. [Regresija](level-60-70-quests-2026-12-01.md#a-slow-death-11020) |
 
-Darba servera būves SHA-256 pēc To Catch A Spy labojuma ir `2F12C97F91B58B80C3258781C544039DA39FB2280F85FB385D3D021D753E14BD`.
+Darba servera būves SHA-256 pēc The White Pawn labojuma ir `10F5B9A76551A56A7B79C4445844E0078BFA5C2F731153C183EEEE3E2F6B596A`.
 
 ## Vēl atvērti (4)
 
-- **29555 The White Pawn**. Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603.
 - **31732 Unleash Hell**. Jāizseko īstajai ieskaitei. Mērķi Garrosh'ar Horde slain (66398), 66397, Bladefist Reaper sunk (66400), Stygian Scar sunk (66401).
