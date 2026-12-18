@@ -43,6 +43,7 @@
 #include "MovementTypedefs.h"
 #include "MovementCollision.h"
 #include "Object.h"
+#include "NordrassilSummit.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "ObjectVisitors.hpp"
@@ -2447,6 +2448,14 @@ bool WorldObject::canSeeOrDetect(WorldObject const* obj, bool ignoreStealth, boo
             if (Player const* player = ToPlayer(); player && IsDaioTrialPortal(obj) &&
                 player->GetQuestStatus(42477) == QUEST_STATUS_COMPLETE)
                 return false;
+
+        // The Summit's public questgivers share the ground with private actors during its ceremony.
+        if (GetMapId() == NordrassilSummit::MapId && (obj->GetEntry() == NordrassilSummit::Thrall || obj->GetEntry() == NordrassilSummit::Aggra))
+            if (auto* creature = obj->ToCreature(); creature &&
+                NordrassilSummit::IsQuestgiver(creature->GetEntry(), creature->GetDBTableGUIDLow()))
+                if (auto const* player = ToPlayer())
+                    if (auto const* camera = player->GetViewpoint(); camera && camera->GetEntry() == NordrassilSummit::Camera && camera->HasQuestObjectScope())
+                        return false;
 
         if (obj->MustBeVisibleOnlyForSomePlayers())
         {

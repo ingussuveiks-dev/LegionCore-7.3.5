@@ -7,6 +7,7 @@ void AddSC_instance_blackfathom_deeps();
 void AddSC_hyjal();                          //CoT Battle for Mt. Hyjal
 void AddSC_molten_front_wardens();
 void AddSC_molten_front_lasher();
+void AddSC_nordrassil_summit();
 void AddSC_boss_archimonde();
 void AddSC_instance_mount_hyjal();
 void AddSC_hyjal_trash();
@@ -189,6 +190,7 @@ void AddKalimdorScripts()
     AddSC_hyjal();                          //CoT Battle for Mt. Hyjal
     AddSC_molten_front_wardens();
     AddSC_molten_front_lasher();
+    AddSC_nordrassil_summit();
     AddSC_boss_archimonde();
     AddSC_instance_mount_hyjal();
     AddSC_hyjal_trash();

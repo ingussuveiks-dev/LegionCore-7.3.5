@@ -38,6 +38,7 @@
 #include "KovokRampage.h"
 #include "BurlapGrind.h"
 #include "ArboretumSerpent.h"
+#include "NordrassilSummit.h"
 #include "SkullcrusherTheMountain.h"
 #include "VashjirBattlemaiden.h"
 #include "WardensBreakingOut.h"
@@ -2999,6 +3000,9 @@ void Player::RemoveFromWorld()
 {
     EndMapObjectArrival();
     EndMovieMovement();
+    if (IsInWorld() && GetMapId() == NordrassilSummit::MapId)
+        if (auto* viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == NordrassilSummit::Camera && viewpoint->HasQuestObjectScope())
+            CancelQuestObjects(NordrassilSummit::QuestId);
     if (IsInWorld() && GetMapId() == 0)
         if (auto* viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == SkullcrusherTheMountain::Camera &&
             viewpoint->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SkullcrusherTheMountain::CameraSummon)
@@ -3413,6 +3417,10 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
         return NULL;
 
     if (BlackMarketeering::IsRepresentative(*creature) && (!canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
+        return nullptr;
+
+    if (GetMapId() == NordrassilSummit::MapId && NordrassilSummit::IsQuestgiver(creature->GetEntry(), creature->GetDBTableGUIDLow()) &&
+        (!canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
         return nullptr;
 
     if (SageLiao::IsQuestActor(creature->GetMapId(), creature->GetEntry(), creature->GetDBTableGUIDLow()) && !canSeeOrDetect(creature))
@@ -22033,8 +22041,13 @@ void Player::CancelQuestObjects(uint32 questId)
                 UpdateVisibilityForPlayer();
             }
 
-        if (IsInWorld() && ArboretumSerpent::IsCeremonyQuest(questId))
-            if (auto viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == ArboretumSerpent::CeremonyCamera &&
+        uint32 ceremonyCamera = 0;
+        if (ArboretumSerpent::IsCeremonyQuest(questId))
+            ceremonyCamera = ArboretumSerpent::CeremonyCamera;
+        else if (questId == NordrassilSummit::QuestId)
+            ceremonyCamera = NordrassilSummit::Camera;
+        if (IsInWorld() && ceremonyCamera)
+            if (auto viewpoint = GetViewpoint(); viewpoint && viewpoint->GetEntry() == ceremonyCamera &&
                 viewpoint->GetQuestObjectScope().lock() == status->ScriptObjects)
             {
                 SetViewpoint(viewpoint, false);

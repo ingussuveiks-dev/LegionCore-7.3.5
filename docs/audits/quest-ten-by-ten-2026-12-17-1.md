@@ -3,8 +3,8 @@
 Šajā kārtā pārbaudīti 100 ieraksti. Sākuma, nodošanas un mērķu kolonnas fiksē sākotnējo datubāzes atlasi. Pēdējā kolonna rāda rezultātu pēc sasaistes ar žurnālu, kodu, arhīviem un pieejamo servera regresiju.
 Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, objekts vai datu maršruts. Spēles klients šajā kārtā netika izspēlēts.
 
-- **11** — atvērts.
-- **61** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
+- **10** — atvērts.
+- **62** — vēlāk pārbaudīts līdz atlīdzībai un uzlikts.
 - **26** — iepriekš pārbaudīts.
 - **2** — izsekota pamata saite.
 
@@ -16,7 +16,7 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 38351 | Portable Portals | NPC 79836 (vietas 1) → NPC 79836 (vietas 1) | NPC/ieskaite 91574 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Ordas un Alianses (`38354`) mācekļi atver īsto pasūtījumu logu un dod ieskaiti aktīvajā ēkā. Pārbaudīti visi trīs ēkas līmeņi. [Audits](portable-portals-2026-12-18.md) |
 | 29192 | The Wardens are Watching | NPC 52494 (vietas 1) → NPC 52493 (vietas 1), NPC 52494 (vietas 1) | NPC/ieskaite 52815 × 1 (bez tieša darba avota) | 3 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Īstā pavadoņa slazds sagūstīja dzīvu druīdu. Pārbaudīta arī pet palīdzība, grupas ieskaite un abi nodošanas NPC. [Audits](wardens-watching-2026-12-18.md) |
 | 29299 | Some Like It Hot | NPC 52489 (vietas 1) → NPC 52489 (vietas 1) | NPC/ieskaite 53263 × 6 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Sešas īstas Ember Pool izdzeršanas un Avrilla atlīdzība abām frakcijām. [Audits](some-like-it-hot-2026-12-18.md) |
-| 29326 | The Nordrassil Summit | NPC 54313 (vietas 2) → NPC 54312 (vietas 1) | NPC/ieskaite 54306 × 1 (bez tieša darba avota) | 2 sakrīt | **atvērts.** Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306). |
+| 29326 | The Nordrassil Summit | NPC 54313 (vietas 2) → NPC 54312 (vietas 1) | NPC/ieskaite 54306 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Abās frakcijās ceremonija dod ieskaiti un Aggra atver nākamo kvestu. [Audits](nordrassil-summit-2026-12-18.md) |
 | 30261 | Roll Club: Serpent's Spine | NPC 58704 (vietas 1) → NPC 58704 (vietas 1) | NPC/ieskaite 58704 × 1 (1 burv., 0 SmartAI); NPC/ieskaite 64897 × 1 (bez tieša darba avota) | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** Kelari saruna, vietējais ripošanas transports, trases finišs, 70 sekunžu sasniegums un atlīdzība abām frakcijām. [Audits](serpent-spine-roll-2026-12-17.md) |
 | 30277 | The Crumbling Hall | NPC 58919 (vietas 1) → NPC 58919 (vietas 1) | Gala slēdža Opening 3365 un 65286 × 1, personīgā relikvija 87790 × 1 | 2 sakrīt | **Pārbaudīts un uzlikts.** Abas frakcijas atvēra savu sienu, izņēma relikviju un saņēma atlīdzību no Anji. Pārbaudīta arī atkārtota atvēršana pēc pilnas somas. [Audits](crumbling-hall-2026-12-17.md) |
 | 32254 | Manipulating the Saurok | NPC 67660 (vietas 3) → NPC 67660 (vietas 3) | NPC/ieskaite 69293 × 1; NPC/ieskaite 69309 × 1 (bez tieša darba avota); NPC/ieskaite 69310 × 1 | 2 sakrīt | **pārbaudīts līdz atlīdzībai un uzlikts.** [Audits](isle-saurok-magisters-2026-12-17.md) |
@@ -158,11 +158,10 @@ Atrasta pamata saite vai avots nozīmē, ka identificēts atbilstošais aktors, 
 | 10866 | Zuluhed the Whacked | NPC 22112 (vietas 1) → NPC 22112 (vietas 1) | NPC/ieskaite 22112 × 1 (0 burv., 1 SmartAI); NPC/ieskaite 11980 × 1 (bez tieša darba avota) | 2 sakrīt | **iepriekš pārbaudīts.** Īsta Zuluhed nāve, atslēgas laupījums, 38790 uz ķēdēm un Karynaku ieskaite/nodošana. [Regresija](level-60-70-quests-2026-12-01.md#zuluhed-the-whacked-10866) |
 | 11020 | A Slow Death | NPC 23141 (vietas 1) → NPC 23141 (vietas 1) | NPC/ieskaite 23209 × 12 (bez tieša darba avota); priekšmets 32503 × 1 | 2 sakrīt | **iepriekš pārbaudīts.** 12 burvestības 40468 izmantošanas ar īstu mutton 185893, 23209 kredīts un Yarzill nodošana. [Regresija](level-60-70-quests-2026-12-01.md#a-slow-death-11020) |
 
-Darba servera būves SHA-256 pēc Some Like It Hot labojuma ir `B7F73C2847603826836B9606F5D6DECCBAD867A10767FC2E05FDF2B5EE360BB2`.
+Darba servera būves SHA-256 pēc The Nordrassil Summit labojuma ir `B76A30F56E92914F33EC118E07C4F945252B2D316A68AC8C45FBA4FFA483CDB0`.
 
-## Vēl atvērti (5)
+## Vēl atvērti (4)
 
-- **29326 The Nordrassil Summit**. Jāizseko īstajai ieskaitei. Mērķi Witness the Ceremony (54306).
 - **30078 Cleaning House**. Jāizseko īstajai ieskaitei. Mērķi 58014, 58015, 58017.
 - **32381 To Catch A Spy**. Jāizseko īstajai ieskaitei. Mērķi Pink Marmot delivered (68527), Rusty Dagger delivered (68528), Mogu Melon Twist delivered (68529).
 - **29555 The White Pawn**. Jāizseko īstajai ieskaitei. Mērķi Clues found (55161), 89603.
