@@ -9238,6 +9238,10 @@ void AuraEffect::HandleAnimReplacementSet(AuraApplication const* aurApp, uint8 m
 
     uint16 animid = GetSpellInfo()->GetEffect(GetEffIndex(), m_diffMode)->MiscValue;
 
+    // Sea Legs supplies AnimReplacementSet 66 through the aura. AnimKit 66 is a separate client record.
+    if (GetId() == 75966 && animid == 66)
+        return;
+
     if (animid != 61)
         target->SetAnimKitId(animid);
 }
