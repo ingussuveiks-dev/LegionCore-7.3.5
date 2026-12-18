@@ -11,18 +11,24 @@ constexpr uint32 SlaveLabor = 25907;
 constexpr uint32 StickItToThem = 25908;
 constexpr uint32 GossipMenu = 11525;
 
-void LoadContact(char const* migration)
+void LoadContact(char const* migration, bool includeQuarry = false, char const* quarryMigration = nullptr)
 {
+    std::string const questList = includeQuarry ? "(25442,25890,25900,25907,25908,25909,25916,25989,25990)" :
+        "(25442,25890,25900,25907,25908)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(160678,160680)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template WHERE "
-        "entry IN(39397,39875,40161,40162,40163,40398,41531,42013)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(25890,25900,25907,25908)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(25890,25900,25907,25908)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(25442,25890,25900,25907,25908)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
-        "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(25890,25900,25907,25908)) OR "
-        "(SourceTypeOrReferenceId IN(14,15) AND SourceGroup=11525) OR (SourceTypeOrReferenceId=17 AND SourceEntry=75342)");
+    std::string const spawns = "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(160678,160680)";
+    WorldDatabase.DirectExecute((spawns + (includeQuarry ? " OR (map=0 AND areaId=4962 AND id IN(41466,41467,41494,41495,41520))" : "")).c_str());
+    std::string const templates = "CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template WHERE "
+        "entry IN(39397,39875,40161,40162,40163,40398,41531,42013)";
+    WorldDatabase.DirectExecute((templates + (includeQuarry ? " OR entry IN(39179,41466,41467,41494,41495,41520,41555)" : "")).c_str());
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + questList).c_str());
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + questList).c_str());
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_objectives SELECT * FROM legion_world.quest_objectives WHERE QuestID IN" + questList).c_str());
+    std::string const conditions = "CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
+        "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + questList + ") OR "
+        "(SourceTypeOrReferenceId IN(14,15) AND SourceGroup=11525) OR (SourceTypeOrReferenceId=17 AND SourceEntry=75342)";
+    WorldDatabase.DirectExecute((conditions + (includeQuarry ? " OR (SourceTypeOrReferenceId IN(13,17,18) AND SourceEntry IN(77664,77682,77684))"
+        " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(41494,41495,41520))" : "")).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(0,11525)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(0,11525)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(41531,40398)");
@@ -52,15 +58,47 @@ void LoadContact(char const* migration)
         "(78296,'spell_vashjir_eat_naga'),(78297,'spell_vashjir_shark_return')");
     if (migration)
         ApplyFixtureMigration(migration);
+    if (includeQuarry)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE "
+            "source_type=0 AND entryorguid IN(41466,41467,41494,41495,41520)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(41520,39179)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(41466,41467,41495,41520)");
+        for (char const* table : {"creature", "smart_scripts", "npc_spellclick_spells"})
+        {
+            auto result = WorldDatabase.Query(("SHOW CREATE TABLE " + std::string(table)).c_str());
+            Require(result && result->Fetch()[1].GetString().find("CREATE TEMPORARY TABLE") == 0,
+                "The Nespirah quarry probe only writes connection-local tables");
+        }
+        WorldDatabase.DirectExecute("ALTER TABLE creature ADD PRIMARY KEY(guid)");
+        WorldDatabase.DirectExecute("ALTER TABLE smart_scripts ADD PRIMARY KEY(entryorguid,source_type,id,link)");
+        if (quarryMigration)
+            ApplyFixtureMigration(quarryMigration, 1);
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     std::string query =
 #include "NativeAshranReportingQuests.inc"
         ;
-    query.replace(query.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(25442,25890,25900,25907,25908)");
-    LoadBarrensQuests(query.c_str(), 5);
+    query.replace(query.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN" + questList);
+    LoadBarrensQuests(query.c_str(), includeQuarry ? 9 : 5);
     if (migration)
         const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(QuestId))->SetSpecialFlag(QUEST_SPECIAL_FLAGS_SPEAKTO);
+    if (includeQuarry)
+        for (uint32 id : {SlaveLabor, 25909u, 25989u})
+        {
+            auto* quest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(id));
+            auto addon = WorldDatabase.PQuery("SELECT ProvidedItemCount FROM quest_template_addon WHERE ID=%u", id);
+            Require(addon && addon->Fetch()[0].GetUInt32() == 1, "A quarry quest lacks its native provided item count");
+            quest->SourceItemIdCount = 1;
+            if (auto previous = WorldDatabase.PQuery("SELECT ID FROM quest_template_addon WHERE NextQuestID=%u", id))
+                do
+                {
+                    int32 const questId = previous->Fetch()[0].GetInt32();
+                    if (std::find(quest->prevQuests.begin(), quest->prevQuests.end(), questId) == quest->prevQuests.end())
+                        quest->prevQuests.push_back(questId);
+                } while (previous->NextRow());
+        }
 
     sObjectMgr->LoadScriptNames();
     sObjectMgr->LoadCreatureTemplates();
@@ -69,6 +107,15 @@ void LoadContact(char const* migration)
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadNPCText();
+    if (includeQuarry)
+    {
+        sObjectMgr->LoadNPCSpellClickSpells();
+        sSpellMgr->LoadSpellBonusess();
+        sSpellMgr->LoadSpellProcEvents();
+        sSpellMgr->LoadSpellProcs();
+        sSpellMgr->LoadSpellPrcoCheck();
+        sSpellMgr->LoadSpellLinked();
+    }
     sGossipDataStore->LoadGossipMenu();
     sGossipDataStore->LoadGossipMenuItems();
     sCreatureTextMgr->LoadCreatureTexts();
@@ -77,6 +124,12 @@ void LoadContact(char const* migration)
     sConditionMgr->LoadConditions();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 300000);
     sObjectMgr->LoadCreatures();
+    if (includeQuarry)
+    {
+        sSmartScriptMgr->LoadSmartAIFromDB();
+        LootIdSet loaded;
+        LootTemplates_Creature.LoadAndCollectLootIds(loaded);
+    }
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_zone_vashjir();
     sScriptMgr->SwapScriptContext(true);
@@ -226,4 +279,6 @@ void CheckContact()
 }
 }
 
+#ifndef NESPIRAH_CONTACT_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckContact, false); }
+#endif

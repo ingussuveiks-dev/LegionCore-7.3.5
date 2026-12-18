@@ -28,10 +28,10 @@ struct ClutchPet : LootPet
     }
 };
 
-void ApplyFixtureMigration(char const* migration)
+void ApplyFixtureMigration(char const* migration, int repetitions = 2)
 {
     Require(migration, "The Clutch fixture migration is missing");
-    for (int pass = 0; pass < 2; ++pass)
+    for (int pass = 0; pass < repetitions; ++pass)
     {
         std::ifstream contents(migration);
         Require(bool(contents), "The Clutch fixture migration could not be opened");
