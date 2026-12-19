@@ -3611,6 +3611,9 @@ void Garrison::CompleteShipments(GameObject *go)
     uint32 deliveredResources = 0;
     for (auto const& item : loot->items)
     {
+        if (!item.AllowedForPlayer(_owner))
+            continue;
+
         if (item.currency)
         {
             _owner->ModifyCurrency(item.item.CurrencyID, item.count, true);
