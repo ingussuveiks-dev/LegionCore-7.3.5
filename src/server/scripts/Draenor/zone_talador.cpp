@@ -98,7 +98,7 @@ TempSummon* MakeJoruneActor(Player& player, uint32 quest, uint32 entry, uint32 s
     return published;
 }
 
-void SendJoruneLine(Player& player, Creature& actor, uint32 line, ChatMsg type)
+void SendTaladorLine(Player& player, Creature& actor, uint32 line, ChatMsg type)
 {
     BroadcastTextEntry const* text = sBroadcastTextStore.LookupEntry(line);
     if (!text)
@@ -198,7 +198,7 @@ private:
         player.UpdateVisibilityOf(me);
         player.UpdateVisibilityOf(original);
         player.PlayerTalkClass->SendCloseGossip();
-        SendJoruneLine(player, *speaker, mage.Preparation, CHAT_MSG_MONSTER_SAY);
+        SendTaladorLine(player, *speaker, mage.Preparation, CHAT_MSG_MONSTER_SAY);
         if (!player.GetQuestObjectiveData(mage.Quest, KaelynaraAudience))
             player.KilledMonsterCredit(KaelynaraAudience);
     }
@@ -235,7 +235,7 @@ private:
         {
             case 0:
                 if (Creature* doruu = FindMineActor(MineDoruu, MineDoruuSpawn, 12.0f))
-                    SendJoruneLine(player, *doruu, 81159, CHAT_MSG_MONSTER_SAY);
+                    SendTaladorLine(player, *doruu, 81159, CHAT_MSG_MONSTER_SAY);
                 else
                     return false;
                 scene.Delay = 3500;
@@ -243,11 +243,11 @@ private:
             case 1:
                 if (!StartWardChannel(player, *speaker, *crystal))
                     return false;
-                SendJoruneLine(player, *speaker, scene.Route.Challenge, CHAT_MSG_MONSTER_YELL);
+                SendTaladorLine(player, *speaker, scene.Route.Challenge, CHAT_MSG_MONSTER_YELL);
                 scene.Delay = 2500;
                 return true;
             case 2:
-                SendJoruneLine(player, *ward, 81160, CHAT_MSG_MONSTER_YELL);
+                SendTaladorLine(player, *ward, 81160, CHAT_MSG_MONSTER_YELL);
                 scene.Delay = WardChannelDuration - 2500;
                 return true;
             case 3:

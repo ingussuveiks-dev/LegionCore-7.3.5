@@ -56,6 +56,7 @@
 #include "DominationPointSiege.h"
 #include "WarlordCouncil.h"
 #include "KhadgarTask.h"
+#include "KairozdormuTrail.h"
 #include "BypassingSecurity.h"
 #include "SlashingWinds.h"
 #include "IsleElsiaBreadcrumbs.h"
@@ -3463,6 +3464,15 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     if (SlashingWinds::IsBluffActor(creature->GetMapId(), creature->GetEntry(), creature->GetDBTableGUIDLow()) &&
         !canSeeOrDetect(creature))
         return nullptr;
+
+    if (creature->GetMapId() == KairozdormuTrail::MapId && creature->GetEntry() == KairozdormuTrail::Khadgar &&
+        creature->GetHomePosition().GetExactDist(&KairozdormuTrail::Crossroads) <= 5.0f)
+    {
+        auto* summon = creature->ToTempSummon();
+        if (!summon || summon->IsDespawn() || summon->GetSummonerGUID() != GetGUID() || !KairozdormuTrail::CanMeet(*this) ||
+            !canSeeOrDetect(creature) || !IsWithinLOSInMap(creature))
+            return nullptr;
+    }
 
     if (creature->GetMapId() == IsleElsiaBreadcrumbs::MapId && creature->GetEntry() == IsleElsiaBreadcrumbs::Elsia &&
         IsleElsiaBreadcrumbs::QuestForSpawn(creature->GetDBTableGUIDLow()) && !canSeeOrDetect(creature))

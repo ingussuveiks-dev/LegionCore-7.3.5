@@ -2,6 +2,7 @@
 #define DRAENOR_KHADGAR_TASK_H
 
 #include "KhadgarTask.h"
+#include "KairozdormuTrail.h"
 #include "ObjectAccessor.h"
 
 namespace KhadgarTask
@@ -53,6 +54,12 @@ void ClearStaleScenes(Player& player)
 struct npc_talador_khadgar_task : ScriptedAI
 {
     explicit npc_talador_khadgar_task(Creature* creature) : ScriptedAI(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (me->GetMapId() == MapId && me->GetDBTableGUIDLow() == Spawn && quest->GetQuestId() == KairozdormuTrail::FugitiveDragon)
+            SendTaladorLine(*player, *me, 86354, CHAT_MSG_MONSTER_SAY);
+    }
 
     void sGossipSelect(Player* player, uint32 menu, uint32 option) override
     {
