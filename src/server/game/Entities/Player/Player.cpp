@@ -131,6 +131,7 @@
 #include "DraenorDungeonDailies.h"
 #include "DraenorNumismatics.h"
 #include "HellfireCitadelAttunements.h"
+#include "HighmaulRingLoot.h"
 #include "DraenorWarPlanning.h"
 #include "DenOfWolves.h"
 #include "LunarfallPortal.h"
@@ -36133,7 +36134,13 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
         dest.clear();
         dest.emplace_back(uint16(uint16(INVENTORY_SLOT_BAG_0) << 8 | EQUIPMENT_SLOT_MAINHAND), 1);
     }
-    Item* newitem = StoreNewItem(dest, item->item.ItemID, true, item->item.RandomPropertiesID, item->GetAllowedLooters(), item->item.ItemBonus.BonusListIDs, item->item.ItemBonus.Context, false, equipFromLoot);
+    auto const* highmaul = qitem && loot->objGuid.IsCreatureOrVehicle() && loot->objGuid.GetMapId() == HighmaulRingLoot::MapId ?
+        HighmaulRingLoot::FindSource(loot->objEntry) : nullptr;
+    GuidSet const noTradeRecipients;
+    // Each eligible raider has a personal quest drop that stays bound to its recipient.
+    auto const& tradeRecipients = highmaul && highmaul->ItemId == item->item.ItemID ? noTradeRecipients : item->GetAllowedLooters();
+    Item* newitem = StoreNewItem(dest, item->item.ItemID, true, item->item.RandomPropertiesID, tradeRecipients,
+        item->item.ItemBonus.BonusListIDs, item->item.ItemBonus.Context, false, equipFromLoot);
     if (!newitem)
         return;
 

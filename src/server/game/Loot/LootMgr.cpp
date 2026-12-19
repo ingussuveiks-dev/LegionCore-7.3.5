@@ -20,6 +20,7 @@
 #include "LootMgr.h"
 #include "AlabasCoins.h"
 #include "BlackrockForgeworker.h"
+#include "HighmaulRingLoot.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "World.h"
@@ -64,6 +65,53 @@ LootStore LootTemplates_Spell("spell_loot_template",                 "spell id (
 LootStore LootTemplates_World("world_loot_template",                 "expansion",                       false, "");
 LootStore LootTemplates_Luck("luck_loot_template",                   "creature entry",                  false, "");
 LootStore LootTemplates_Zone("zone_loot_template",                   "zoneId",                          true,  ", ClassificationMask");
+
+namespace
+{
+void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot, GuidSet const* eligibleLooters)
+{
+    auto const* source = HighmaulRingLoot::FindSource(boss.GetEntry());
+    if (!source)
+        return;
+
+    constexpr std::array<Difficulty, 4> modes{DIFFICULTY_NORMAL_RAID, DIFFICULTY_HEROIC_RAID,
+        DIFFICULTY_MYTHIC_RAID, DIFFICULTY_LFR_RAID};
+    Difficulty const mode = boss.GetMap()->GetDifficultyID();
+    bool const encounter = sharedLoot && boss.GetMapId() == HighmaulRingLoot::MapId && boss.GetDBTableGUIDLow() == source->Spawn &&
+        std::find(modes.begin(), modes.end(), mode) != modes.end() && boss.GetMap()->GetLootDifficulty() == mode;
+
+    // The tapped raid spends its weekly chance even when a member takes the quest later.
+    // The first corpse keeps its eligible players if they need to reopen it afterward.
+    GuidSet firstKill;
+    if (encounter)
+        for (auto const& reference : boss.GetMap()->GetPlayers())
+        {
+            Player* player = reference.getSource();
+            if (!player || !player->CanContact() || player->IsSpectator() || player->isGameMaster() ||
+                !player->InSamePhase(&boss) || !player->IsAtGroupRewardDistance(&boss) || !boss.isTappedBy(player) ||
+                (eligibleLooters && !eligibleLooters->count(player->GetGUID())))
+                continue;
+
+            if (std::any_of(modes.begin(), modes.end(), [&](Difficulty previous) {
+                return player->IsPlayerLootCooldown(boss.GetEntry(), TYPE_CREATURE, previous);
+            }))
+                continue;
+
+            if (player->HasQuestForItem(source->ItemId))
+                firstKill.insert(player->GetGUID());
+            player->AddPlayerLootCooldown(boss.GetEntry(), boss.GetGUIDLow(), TYPE_CREATURE, true, mode);
+        }
+
+    for (LootItem& item : loot.quest_items)
+        if (item.item.ItemID == source->ItemId)
+        {
+            item.loot_restricted = true;
+            item.allowedGUIDs = firstKill;
+            item.freeforall = true;
+            item.follow_loot_rules = false;
+        }
+}
+}
 
 class LootTemplate::LootGroup                               // A set of loot definitions for items (refs are not allowed)
 {
@@ -924,6 +972,9 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
                 item.loot_restricted = true;
                 item.allowedGUIDs = *eligibleLooters;
             }
+
+    if (creature && &store == &LootTemplates_Creature && lootId == objEntry)
+        RestrictHighmaulRingLoot(*this, *creature, !noGroup, eligibleLooters);
 
     // Setting access rights for group loot case
     Group* group = lootOwner->GetGroup();
