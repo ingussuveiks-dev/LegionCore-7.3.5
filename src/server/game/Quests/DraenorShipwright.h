@@ -19,6 +19,8 @@ constexpr Council HordeCouncil{1153, 7103, 92400, 40417, 38567, 197204, 184577, 
 constexpr uint32 DraenorMap = 1116, IronDocksArea = 7520;
 constexpr uint32 AllianceShipyardMap = 1473, HordeShipyardMap = 1474;
 constexpr uint32 Roark = 91242;
+constexpr uint32 FinalAssault = 37841, ShipyardCredit = 85462, DockKhadgar = 92213;
+constexpr uint32 LunarfallKhadgarSpawn = 25394107, FrostwallKhadgarSpawn = 25394108;
 
 struct Shipyard
 {

@@ -3605,6 +3605,42 @@ bool DraenorShipwright::OwnsShipyard(Player const& player, Shipyard const& shipy
     return HasShipyardSite(player, shipyard) && player.GetQuestRewardStatus(shipyard.Quest) && player.GetGarrisonPtr()->HasActiveShipyard();
 }
 
+namespace
+{
+bool IsFinalAssaultReceiver(Player const& player, WorldObject const& source)
+{
+    using namespace DraenorShipwright;
+    auto const& shipyard = ShipyardForPlayer(player);
+    auto const* khadgar = source.ToCreature();
+    return khadgar && khadgar->GetEntry() == DockKhadgar && source.GetMapId() == shipyard.DockMap &&
+        khadgar->GetDBTableGUIDLow() == (shipyard.DockMap == AllianceShipyardMap ? LunarfallKhadgarSpawn : FrostwallKhadgarSpawn) &&
+        source.GetAreaId() == shipyard.DockArea && player.GetMapId() == shipyard.DockMap && player.GetAreaId() == shipyard.DockArea;
+}
+
+bool HasFinalAssaultShipyard(Player const& player)
+{
+    return player.GetQuestRewardStatus(BladefuryInfiltration::Quest) &&
+        DraenorShipwright::OwnsShipyard(player, DraenorShipwright::ShipyardForPlayer(player));
+}
+
+void CreditBuiltShipyard(Player& player)
+{
+    using namespace DraenorShipwright;
+    if (!player.IsActiveQuest(FinalAssault) || !HasFinalAssaultShipyard(player))
+        return;
+
+    if (!player.GetQuestObjectiveData(FinalAssault, ShipyardCredit))
+    {
+        if (player.GetQuestStatus(FinalAssault) == QUEST_STATUS_COMPLETE)
+            player.IncompleteQuest(FinalAssault);
+        if (player.GetQuestStatus(FinalAssault) == QUEST_STATUS_INCOMPLETE)
+            player.KilledMonsterCredit(ShipyardCredit);
+    }
+    else if (player.CanCompleteQuest(FinalAssault))
+        player.CompleteQuest(FinalAssault);
+}
+}
+
 Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, uint32 npcflagmask2)
 {
     // unit checks
@@ -10943,6 +10979,8 @@ void Player::UpdateDraenorGarrisonMap(uint32 areaId)
 void Player::UpdateArea(uint32 newArea)
 {
     UpdateDraenorGarrisonMap(newArea);
+    if (DraenorShipwright::IsShipyardMap(GetMapId()) && newArea == DraenorShipwright::ShipyardForPlayer(*this).DockArea)
+        CreditBuiltShipyard(*this);
     AreaTableEntry const* area = sAreaTableStore.LookupEntry(newArea);
 
     ChaeckSeamlessTeleport(newArea, true);
@@ -19657,6 +19695,12 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
             continue;
         if (quest_id == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*source))
             continue;
+        if (quest_id == DraenorShipwright::FinalAssault)
+        {
+            if (!IsFinalAssaultReceiver(*this, *source))
+                continue;
+            CreditBuiltShipyard(*this);
+        }
         QuestStatus status = GetQuestStatus(quest_id);
         // Earlier toasts could complete this quest without the hidden readiness credit.
         if (quest_id == HonoringSuccess::QuestId && status == QUEST_STATUS_COMPLETE &&
@@ -19766,6 +19810,13 @@ bool Player::IsActiveQuest(uint32 quest_id) const
 
 bool Player::CanStartQuestAt(Object const& questgiver, uint32 questId) const
 {
+    if (questId == DraenorShipwright::FinalAssault)
+    {
+        auto const* khadgar = questgiver.ToCreature();
+        return khadgar && khadgar->GetEntry() == BladefuryInfiltration::Khadgar && khadgar->GetMapId() == BladefuryInfiltration::MapId &&
+            khadgar->GetDBTableGUIDLow() == BladefuryInfiltration::KhadgarSpawn;
+    }
+
     constexpr uint32 KargUnchained = 33785;
     constexpr uint32 HallKarg = 74238;
     constexpr uint32 TheStrengthOfOurBonds = 32993;
@@ -20053,6 +20104,10 @@ bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const&
 
 bool Player::CanCompleteQuest(uint32 quest_id)
 {
+    if (quest_id == DraenorShipwright::FinalAssault &&
+        (!HasFinalAssaultShipyard(*this) || GetQuestObjectiveData(quest_id, DraenorShipwright::ShipyardCredit) != 1))
+        return false;
+
     // Both Shattrath objectives hide gain notifications but still require scenario victory.
     if (uint32 tree = ShattrathVictoryTree(quest_id); tree && GetQuestObjectiveData(quest_id, tree) < 1)
         return false;
@@ -20155,6 +20210,14 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == DraenorShipwright::FinalAssault)
+    {
+        auto const& shipyard = DraenorShipwright::ShipyardForPlayer(*this);
+        if (!IsInWorld() || !IsAlive() || GetMapId() != shipyard.DockMap || GetAreaId() != shipyard.DockArea ||
+            !HasFinalAssaultShipyard(*this) || GetQuestObjectiveData(DraenorShipwright::FinalAssault, DraenorShipwright::ShipyardCredit) != 1)
+            return false;
+    }
+
     if (auto const* shipyard = DraenorShipwright::ShipyardForConstruction(quest->GetQuestId()))
     {
         auto const* landing = sSpellMgr->GetSpellTargetPosition(shipyard->ConstructionSpell);
@@ -20648,6 +20711,8 @@ bool Player::CanRewardQuest(Quest const* quest, uint32 reward, bool msg)
 void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
 {
     AddQuest(quest, questGiver);
+    if (quest->GetQuestId() == DraenorShipwright::FinalAssault)
+        CreditBuiltShipyard(*this);
 
 //    for (QuestObjective const& obj : quest->GetObjectives())
 //        if (obj.Type == QUEST_OBJECTIVE_CRITERIA_TREE)
@@ -21192,6 +21257,14 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
     uint32 const quest_id = quest->GetQuestId();
+    if (quest_id == DraenorShipwright::FinalAssault)
+    {
+        auto* khadgar = questGiver ? questGiver->ToCreature() : nullptr;
+        if (!khadgar || !IsFinalAssaultReceiver(*this, *khadgar) ||
+            GetNPCIfCanInteractWith(khadgar->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) != khadgar || !IsWithinLOSInMap(khadgar) ||
+            !khadgar->hasInvolvedQuest(quest_id) || !CanRewardQuest(quest, reward, false))
+            return;
+    }
     auto const* shipyard = DraenorShipwright::ShipyardForConstruction(quest_id);
     if (shipyard)
     {
@@ -23240,6 +23313,8 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
             continue;
 
         uint32 objectiveEntry = real_entry;
+        if (questid == DraenorShipwright::FinalAssault && real_entry == DraenorShipwright::ShipyardCredit && !HasFinalAssaultShipyard(*this))
+            continue;
         if (questid == UnGoroObservations::QuestId && entry == UnGoroObservations::BloodpetalCredit &&
             killingSpellId != UnGoroObservations::BloodpetalCompleteEffect)
             continue; // Only the native kill dispatch can attach an eligible observation to the world kill.
@@ -24396,6 +24471,8 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
         if (!questgiver->hasInvolvedQuest(questId))
             continue;
         if (questId == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*questgiver->ToWorldObject()))
+            continue;
+        if (questId == DraenorShipwright::FinalAssault && !IsFinalAssaultReceiver(*this, *questgiver->ToWorldObject()))
             continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
         if (!quest)
