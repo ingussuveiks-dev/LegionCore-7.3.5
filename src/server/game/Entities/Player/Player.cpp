@@ -3448,6 +3448,13 @@ bool KhadgarTask::HasPrisonerPrerequisites(Player const& player)
     return player.GetQuestRewardStatus(UnbrokenCircleQuest) && player.GetQuestRewardStatus(36014);
 }
 
+bool KhadgarTask::IsDenOrb(GameObject const& object)
+{
+    return object.GetMapId() == TowerMap && object.GetEntry() == DenOrb && object.GetDBTableGUIDLow() == DenOrbSpawn &&
+        object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetGOInfo()->chest.questID == OrbQuest &&
+        object.GetGOInfo()->GetLootId() == DenOrb && object.IsPersonal();
+}
+
 Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, uint32 npcflagmask2)
 {
     // unit checks
@@ -12919,6 +12926,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
                     if (go->GetGOInfo()->chest.chestPersonalLoot && !DraenorInn::ForChest(*go) && !QuestLootChest::IsEyeHolder(*go) &&
                         !QuestLootChest::IsBlackMarketShipment(*go) &&
                         !FoundryQuestVault::IsVault(*go) &&
+                        !KhadgarTask::IsDenOrb(*go) &&
                         !OurLastHope::IsRack(go->GetMapId(), go->GetEntry(), go->GetDBTableGUIDLow()))
                     {
                         if(PersonalLootData const* plData = sObjectMgr->GetPersonalLootData(go->GetEntry()))
@@ -19983,6 +19991,18 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
             return false;
         }
         if (!KhadgarTask::HasPrisonerPrerequisites(*this))
+            return false;
+    }
+
+    if (quest->GetQuestId() == KhadgarTask::OrbQuest)
+    {
+        if (!GetQuestObjectiveData(KhadgarTask::OrbQuest, KhadgarTask::DenDiscovered))
+        {
+            if (GetQuestStatus(KhadgarTask::OrbQuest) == QUEST_STATUS_COMPLETE)
+                IncompleteQuest(KhadgarTask::OrbQuest);
+            return false;
+        }
+        if (!GetQuestRewardStatus(KhadgarTask::PrisonerQuest))
             return false;
     }
 

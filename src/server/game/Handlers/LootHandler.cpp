@@ -21,6 +21,7 @@
 #include "CeremonialDrums.h"
 #include "Corpse.h"
 #include "ChallengeMgr.h"
+#include "KhadgarTask.h"
 #include "OurLastHope.h"
 
 void WorldSession::HandleAutostoreLootItemOpcode(WorldPackets::Loot::AutoStoreLootItem& packet)
@@ -242,9 +243,9 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
             // locked doors are opened with spelleffect openlock, prevent remove its as looted
             go->UseDoorOrButton();
         }
-        else if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->IsPersonal() &&
-            go->GetGOInfo()->chest.DungeonEncounter && lootPesonal &&
-            lootPesonal->dungeonEncounterID == go->GetGOInfo()->chest.DungeonEncounter)
+        else if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->IsPersonal() && lootPesonal &&
+            (KhadgarTask::IsDenOrb(*go) || (go->GetGOInfo()->chest.DungeonEncounter &&
+                lootPesonal->dungeonEncounterID == go->GetGOInfo()->chest.DungeonEncounter)))
         {
             // Shared chest loot may be empty while this player's earned
             // container is still full. Keep that container on inventory error.

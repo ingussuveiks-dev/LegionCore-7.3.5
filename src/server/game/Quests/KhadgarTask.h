@@ -4,6 +4,7 @@
 #include "Define.h"
 
 class Player;
+class GameObject;
 
 namespace KhadgarTask
 {
@@ -25,12 +26,17 @@ constexpr uint32 UnbrokenCircleCredit = 85406;
 constexpr uint32 PrisonerQuest = 36017;
 constexpr uint32 PrisonerScene = 858;
 constexpr uint32 PrisonerCredit = 85444;
+constexpr uint32 OrbQuest = 37834;
+constexpr uint32 DenDiscovered = 90464;
+constexpr uint32 DenOrb = 240124;
+constexpr uint32 DenOrbSpawn = 25800024;
 constexpr uint32 Cordana = 83929;
 constexpr uint32 TowerMap = 1116;
 
 TC_GAME_API bool CanMeetCordana(Player const& player);
 TC_GAME_API bool HasUnbrokenCirclePrerequisites(Player const& player);
 TC_GAME_API bool HasPrisonerPrerequisites(Player const& player);
+TC_GAME_API bool IsDenOrb(GameObject const& object);
 
 constexpr bool RequiresPlaybackCompletion(uint32 scene)
 {

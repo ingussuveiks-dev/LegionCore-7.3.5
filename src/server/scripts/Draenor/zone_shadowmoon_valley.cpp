@@ -35,6 +35,7 @@
 #include "Vehicle.h"
 #include "WaypointManager.h"
 
+#include "den_of_secrets.h"
 #include "karabor_defense.h"
 #include "karabor_vision.h"
 
@@ -2759,4 +2760,5 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_lunarfall_portal();
     KaraborVision::Register();
     KaraborDefense::Register();
+    DenOfSecrets::Register();
 }
