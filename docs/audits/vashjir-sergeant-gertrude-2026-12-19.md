@@ -1,0 +1,9 @@
+# Sergeant Gertrude Tenebrous Cavern alā
+
+Horde *Sira’kess Slaying* 25974 un *A Standard Day for Azrajar* 25980 bija piesaistīti Sergeant Gertrude 41670. Darba datos nebija viņas novietojuma. Gan vietējā TDB 735.00, gan TDB 1210.26091 arhīvā ir tas pats novietojums `(-6559.58, 6136.67, -671.114)` Tenebrous Cavern. Migrācija 92 tur atjauno sākotnējo tēlu ar brīvo GUID 240165 un 120 sekunžu atjaunošanos. 7.3.5 kartes modelis apstiprināja apgabalu 4975, grīdas dziļumu `-671.13` un redzamību līdz Fiasco. [Horde maršruts](https://www.wowhead.com/quest%3D25974/sirakess-slaying) [Tenebrous Cavern](https://warcraft.wiki.gg/wiki/Tenebrous_Cavern)
+
+Vecajos datos atkārtota aktiera neesamība. Ar atjaunoto novietojumu Horde spēlētājs pie īstās Gertrude pieņēma abus uzdevumus un saņēma sākotnējo karogu 56255. Desmit faktiskas Sira’kess nāves ar spēlētāja un peta pēdējiem sitieniem deva ieskaiti. Izmantoti visi četri sākotnējie pretinieku ID 41586, 41588, 41589 un 41590. Beigās Gertrude izsniedza atlīdzību par medībām. Izgāja arī Alliance pārbaude pie Lieutenant “Foxy” Topper. Karoga iespraušana un atsevišķā atlīdzība tiek pārbaudīta nākamajā kārtā.
+
+Darba serveris ielādēja migrāciju ar SHA-1 `8878FCE3E5ADB11691931327BCED9CFE2F1CE3C3` un statusu `RELEASED`. Tiešā nolasīšana apstiprināja jauno novietojumu un abu Horde uzdevumu saites. Darba process sasniedza gatavību un pabeidza izslēgšanu ar statusu 0. Pēc servera un izolētajām pārbaudēm nebija jaunu servera kļūdu, brīdinājumu vai avāriju. Agrākais jauktais `DBErrors.log` ir saglabāts.
+
+63 pierādījumu datnes arhivētas `build-extractors/bin/Release/fixed/2026-12-18-vashjir-sergeant-gertrude/`. Manifesta SHA-256 ir `652BBEBA293294F93FECF4F5162F8192EC817CA8F1D736E37605F02F33C4C132`. Izņemtas četras pagaidu būves datnes ar 198 646 022 baitiem. Izolētā datubāze vajadzīga Azrajar karoga pārbaudei. Klienta ceļš pa alu un uzdevuma atzīmes vēl jāpārbauda.
