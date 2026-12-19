@@ -56,6 +56,7 @@
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "DraenorNumismatics.h"
+#include "HellfireCitadelAttunements.h"
 #include "EventObjectData.h"
 #include "GameEventMgr.h"
 #include "GameTables.h"
@@ -3857,9 +3858,15 @@ void World::WorldQuestDailyResetTime()
 void World::ResetLootCooldown()
 {
     // Instance resets can precede the quest day reset.
+    auto const& raid = HellfireCitadelAttunements::Difficulties;
     CharacterDatabase.PExecute("DELETE FROM character_loot_cooldown WHERE respawnTime != 0 AND NOT "
-        "(type = %u AND entry = %u AND difficultyID = %u AND respawnTime > " UI64FMTD ")",
-        uint32(TYPE_SPELL), DraenorNumismatics::DailyRewardSpell, uint32(DIFFICULTY_NONE), uint64(GameTime::GetGameTime()));
+        "(type = %u AND respawnTime > " UI64FMTD " AND ((entry = %u AND difficultyID = %u) OR "
+        "(entry IN (%u, %u) AND difficultyID = %u) OR (entry IN (%u, %u) AND difficultyID = %u) OR "
+        "(entry IN (%u, %u) AND difficultyID = %u)))",
+        uint32(TYPE_SPELL), uint64(GameTime::GetGameTime()), DraenorNumismatics::DailyRewardSpell, uint32(DIFFICULTY_NONE),
+        raid[0].SoulConduit, raid[0].FelConduit, uint32(raid[0].Mode),
+        raid[1].SoulConduit, raid[1].FelConduit, uint32(raid[1].Mode),
+        raid[2].SoulConduit, raid[2].FelConduit, uint32(raid[2].Mode));
     CharacterDatabase.Execute("DELETE FROM character_lfg_cooldown WHERE respawnTime != 0");
 
     for (SessionMap::const_iterator itr = m_sessions.begin(); itr != m_sessions.end(); ++itr)

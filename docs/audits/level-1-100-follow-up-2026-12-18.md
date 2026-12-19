@@ -197,3 +197,5 @@ Atjaunota *Numismatics* monētu saņemšana no tiesīgas nejaušās Heroic insta
 Auchindoun atjaunoti visi četri Dungeon Finder encounter ieraksti. Pārbaudīta standarta atlīdzība Normal režīmā un abu frakciju Heroic atlīdzība ar *Numismatics* monētām pēc spēlētāja un peta pēdējā sitiena. Kopā noņemtas 645 aizstātas būves un atrites datnes ar 36 703 851 469 baitiem. [Auchindoun Dungeon Finder audits](auchindoun-dungeon-finder-2026-12-19.md)
 
 Ashranā abiem *Into The Wilderness* kvestiem atjaunotas bruņu lauskas no pretējās frakcijas spēlētāju līķiem nomaļajos apgabalos. Abām frakcijām pārbaudīta paņemšana un nodošana, tostarp pēc peta pēdējā sitiena. Kopā noņemtas 656 aizstātas būves un atrites datnes ar 37 462 471 451 baitu. [Into The Wilderness audits](ashran-wilderness-2026-12-19.md)
+
+Hellfire Citadel atjaunoti seši *Well of Souls* un *The Fel Spire* piedāvājumu un nedēļas priekšmetu ceļi. Visi seši serverī pārbaudīti līdz Khadgar atlīdzībai. Īsceļa portāliem atvērta atsevišķa pārbaude. Kopā noņemta 671 aizstāta būves un atrites datne ar 38 422 975 380 baitiem. [Hellfire Citadel kvestu audits](hellfire-citadel-attunements-2026-12-19.md)

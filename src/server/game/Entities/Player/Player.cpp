@@ -128,6 +128,7 @@
 #include "DraenorInnGuests.h"
 #include "DraenorDungeonDailies.h"
 #include "DraenorNumismatics.h"
+#include "HellfireCitadelAttunements.h"
 #include "DraenorWarPlanning.h"
 #include "DenOfWolves.h"
 #include "LunarfallPortal.h"
@@ -27147,7 +27148,7 @@ void Player::ResetLootCooldown()
     ResetLootCooldown(false);
 }
 
-void Player::ResetLootCooldown(bool preserveNumismatics)
+void Player::ResetLootCooldown(bool preserveActiveQuestRewards)
 {
     for(int i = 0; i < MAX_LOOT_COOLDOWN_TYPE; ++i)
     {
@@ -27155,9 +27156,10 @@ void Player::ResetLootCooldown(bool preserveNumismatics)
         {
             for (std::map<uint8, playerLootCooldown>::iterator iter = itr->second.begin(); iter != itr->second.end();)
             {
-                bool const preserve = preserveNumismatics && i == TYPE_SPELL &&
-                    itr->first == DraenorNumismatics::DailyRewardSpell && iter->first == DIFFICULTY_NONE &&
-                    iter->second.respawnTime > GameTime::GetGameTime();
+                bool const preserve = preserveActiveQuestRewards && i == TYPE_SPELL &&
+                    iter->second.respawnTime > GameTime::GetGameTime() &&
+                    ((itr->first == DraenorNumismatics::DailyRewardSpell && iter->first == DIFFICULTY_NONE) ||
+                        HellfireCitadelAttunements::IsWeeklyReceipt(itr->first, Difficulty(iter->first)));
                 if (iter->second.respawnTime && !preserve)
                     itr->second.erase(iter++);
                 else
@@ -27327,50 +27329,10 @@ void Player::RewardMisprintedDraenicCoins()
 
     // The post-hotfix rewards observed in both expansions are 3 to 7 coins.
     uint32 const count = urand(3, 7);
-    ItemTemplate const* coin = sObjectMgr->GetItemTemplate(Coin);
-    if (!coin || count > coin->GetMaxStackSize())
-    {
-        TC_LOG_ERROR("lfg.dungeon.finish", "Missing or invalid Misprinted Draenic Coin item template %u", Coin);
-        return;
-    }
-
-    ItemPosCountVec destinations;
-    InventoryResult const storage = CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, Coin, count);
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     Item* stored = nullptr;
-    if (storage == EQUIP_ERR_OK)
-    {
-        stored = StoreNewItem(destinations, Coin, true);
-        if (!stored)
-        {
-            TC_LOG_ERROR("lfg.dungeon.finish", "Could not store Misprinted Draenic Coins for player " UI64FMTD, GetGUIDLow());
-            return;
-        }
-        _SaveInventory(trans);
-    }
-    else if (storage == EQUIP_ERR_INV_FULL && CanTakeMoreSimilarItems(Coin, count) == EQUIP_ERR_OK)
-    {
-        Item* attachment = Item::CreateItem(Coin, count, this);
-        if (!attachment)
-        {
-            TC_LOG_ERROR("lfg.dungeon.finish", "Could not create Misprinted Draenic Coin mail for player " UI64FMTD, GetGUIDLow());
-            return;
-        }
-        if (attachment->GetBonding() == BIND_WHEN_PICKED_UP || attachment->GetBonding() == BIND_QUEST_ITEM)
-            attachment->SetBinding(true);
-        attachment->RemoveFromUpdateQueueOf(this);
-        attachment->SetOwnerGUID(ObjectGuid::Empty);
-        attachment->SaveToDB(trans);
-        MailDraft draft("Recovered Item", "Your bags were full. Please find your dungeon reward enclosed.");
-        draft.AddItem(attachment);
-        draft.SendMailTo(trans, this, MailSender(MAIL_CREATURE, 34337));
-    }
-    else
-    {
-        TC_LOG_ERROR("lfg.dungeon.finish", "Could not deliver Misprinted Draenic Coins for player " UI64FMTD " (inventory result %u)",
-            GetGUIDLow(), uint32(storage));
+    if (!DeliverPersonalRewardItem(Coin, count, "Your bags were full. Please find your dungeon reward enclosed.", trans, stored))
         return;
-    }
 
     // Persist the claim with its inventory or mail delivery in one transaction.
     m_playerLootCooldown[TYPE_SPELL][DailyRewardSpell][DIFFICULTY_NONE] =
@@ -27379,6 +27341,88 @@ void Player::RewardMisprintedDraenicCoins()
     CharacterDatabase.CommitTransaction(trans);
     if (stored)
         SendNewItem(stored, count, true, false);
+}
+
+void Player::RewardHellfireCitadelQuestItem(Creature const& boss)
+{
+    using namespace HellfireCitadelAttunements;
+    bool const isSoul = boss.GetEntry() == Gorefiend && boss.GetDBTableGUIDLow() == GorefiendSpawn;
+    bool const isFel = boss.GetEntry() == Mannoroth && boss.GetDBTableGUIDLow() == MannorothSpawn;
+    if ((!isSoul && !isFel) || boss.GetMapId() != MapId || boss.GetMap() != GetMap() || !InSamePhase(&boss) ||
+        getLevel() < 100 || isGameMaster() || IsSpectator() || !CanContact() || !IsAtGroupRewardDistance(&boss))
+        return;
+
+    RaidDifficulty const* difficulty = ForDifficulty(GetMap()->GetDifficultyID());
+    if (!difficulty || GetMap()->GetLootDifficulty() != difficulty->Mode)
+        return;
+
+    uint32 const receipt = isSoul ? difficulty->SoulConduit : difficulty->FelConduit;
+    time_t const reset = sWorld->getNextInstanceWeeklyReset();
+    if (reset <= GameTime::GetGameTime() || IsPlayerLootCooldown(receipt, TYPE_SPELL, difficulty->Mode))
+        return;
+
+    uint32 const questId = isSoul ? difficulty->SoulQuest : difficulty->FelQuest;
+    uint32 const itemId = isSoul ? difficulty->SoulRemnant : difficulty->FelEssence;
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Item* stored = nullptr;
+    if (GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE && HasQuestForItem(itemId) &&
+        !DeliverPersonalRewardItem(itemId, 1, "Your bags were full. Please find your raid quest item enclosed.", trans, stored))
+        return;
+
+    // The weekly encounter claim also applies when the matching quest was not accepted in time.
+    m_playerLootCooldown[TYPE_SPELL][receipt][difficulty->Mode] = {receipt, TYPE_SPELL, difficulty->Mode, uint32(reset), true};
+    _SaveLootCooldown(trans);
+    CharacterDatabase.CommitTransaction(trans);
+    if (stored)
+        SendNewItem(stored, 1, true, false);
+}
+
+bool Player::DeliverPersonalRewardItem(uint32 itemId, uint32 count, char const* mailBody,
+    CharacterDatabaseTransaction& trans, Item*& stored)
+{
+    ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(itemId);
+    if (!itemTemplate || count > itemTemplate->GetMaxStackSize())
+    {
+        TC_LOG_ERROR("entities.player", "Missing or invalid personal reward item template %u", itemId);
+        return false;
+    }
+
+    ItemPosCountVec destinations;
+    InventoryResult const storage = CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, itemId, count);
+    if (storage == EQUIP_ERR_OK)
+    {
+        stored = StoreNewItem(destinations, itemId, true);
+        if (!stored)
+        {
+            TC_LOG_ERROR("entities.player", "Could not store personal reward item %u for player " UI64FMTD, itemId, GetGUIDLow());
+            return false;
+        }
+        _SaveInventory(trans);
+    }
+    else if (storage == EQUIP_ERR_INV_FULL && CanTakeMoreSimilarItems(itemId, count) == EQUIP_ERR_OK)
+    {
+        Item* attachment = Item::CreateItem(itemId, count, this);
+        if (!attachment)
+        {
+            TC_LOG_ERROR("entities.player", "Could not create personal reward mail for item %u for player " UI64FMTD, itemId, GetGUIDLow());
+            return false;
+        }
+        if (attachment->GetBonding() == BIND_WHEN_PICKED_UP || attachment->GetBonding() == BIND_QUEST_ITEM)
+            attachment->SetBinding(true);
+        attachment->RemoveFromUpdateQueueOf(this);
+        attachment->SetOwnerGUID(ObjectGuid::Empty);
+        attachment->SaveToDB(trans);
+        MailDraft draft("Recovered Item", mailBody);
+        draft.AddItem(attachment);
+        draft.SendMailTo(trans, this, MailSender(MAIL_CREATURE, 34337));
+    }
+    else
+    {
+        TC_LOG_ERROR("entities.player", "Could not deliver personal reward item %u for player " UI64FMTD " (inventory result %u)",
+            itemId, GetGUIDLow(), uint32(storage));
+        return false;
+    }
+    return true;
 }
 
 void Player::_LoadBoundInstances(PreparedQueryResult result)

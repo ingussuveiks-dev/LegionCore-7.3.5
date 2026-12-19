@@ -25,6 +25,7 @@
 #include "GuildMgr.h"
 #include "InstanceScript.h"
 #include "KillRewarder.h"
+#include "HellfireCitadelAttunements.h"
 #include "CleaningHouse.h"
 #include "UnleashHell.h"
 #include "Dozercism.h"
@@ -617,6 +618,9 @@ void KillRewarder::_RewardPlayer(Player* player, bool isDungeon)
 
         _RewardReputation(player, isDungeon ? 1.0f : rate);
         _RewardKillCredit(player);
+
+        if (Creature const* boss = _victim->ToCreature(); boss && boss->IsDungeonBoss() && boss->GetMapId() == HellfireCitadelAttunements::MapId)
+            player->RewardHellfireCitadelQuestItem(*boss);
     }
 }
 

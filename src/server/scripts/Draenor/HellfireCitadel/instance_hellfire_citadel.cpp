@@ -1,4 +1,6 @@
 #include "hellfire_citadel.h"
+#include "DB2Stores.h"
+#include "HellfireCitadelAttunements.h"
 
 class instance_hellfire_citadel : public InstanceMapScript
 {
@@ -25,6 +27,9 @@ public:
 
         uint32 GetData(uint32 type) const override
         {
+            if (type == HellfireCitadelAttunements::IronReaverEncounter)
+                if (DungeonEncounterEntry const* reaver = sDungeonEncounterStore.LookupEntry(HellfireCitadelAttunements::IronReaverEncounter))
+                    return (GetCompletedEncounterMask() & (1u << reaver->Bit)) != 0;
             return 0;
         }
 
