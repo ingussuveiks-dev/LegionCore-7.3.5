@@ -23,6 +23,7 @@
 #include "CreatureTextMgrImpl.h"
 #include "DatabaseEnv.h"
 #include "Dozercism.h"
+#include "DraenorShipwright.h"
 #include "EventObject.h"
 #include "GossipDef.h"
 #include "GridDefines.h"
@@ -50,6 +51,31 @@
 
 namespace
 {
+struct ShipwrightFlight
+{
+    uint32 Master, Menu, Spell, Quest;
+};
+
+constexpr ShipwrightFlight ShipwrightFlights[] = {
+    {81103, 16597, 179777, DraenorShipwright::AllianceCouncil.ShipwrightQuest},
+    {79407, 42010, 179346, DraenorShipwright::HordeCouncil.ShipwrightQuest}
+};
+
+void QueueShipwrightFlight(Player& player, Creature const& master, ShipwrightFlight const& flight, bool triggered)
+{
+    ObjectGuid const masterGuid = master.GetGUID();
+    player.AddQuestDelayedEvent(flight.Quest, 200, [owner = &player, masterGuid, flight, triggered]()
+    {
+        if (!owner->IsAlive() || owner->HasPendingTeleport() || owner->IsSpectator() ||
+            owner->GetQuestStatus(flight.Quest) != QUEST_STATUS_COMPLETE)
+            return;
+
+        auto* source = owner->GetNPCIfCanInteractWith(masterGuid, UNIT_NPC_FLAG_FLIGHTMASTER);
+        if (source && source->GetEntry() == flight.Master && owner->IsWithinLOSInMap(source))
+            owner->CastSpell(owner, flight.Spell, triggered);
+    });
+}
+
 // Progress belongs to the player controlling a pet/guardian, while combat
 // events and ordinary casts must retain the actual unit that caused them.
 Player* GetScriptCreditPlayer(WorldObject* object)
@@ -1173,6 +1199,16 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_INVOKER_CAST:
         {
+            if (me && e.GetEventType() == SMART_EVENT_GOSSIP_SELECT && e.GetTargetType() == SMART_TARGET_ACTION_INVOKER &&
+                e.event.gossip.action == 5)
+                for (auto const& flight : ShipwrightFlights)
+                    if (me->GetEntry() == flight.Master && e.event.gossip.sender == flight.Menu && e.action.cast.spell == flight.Spell)
+                    {
+                        if (auto* player = unit ? unit->ToPlayer() : nullptr)
+                            QueueShipwrightFlight(*player, *me, flight, (e.action.cast.flags & SMARTCAST_TRIGGERED) != 0);
+                        return;
+                    }
+
             if (me && me->GetMapId() == TanaanEyeOfKilrogg::MapId && me->GetEntry() == TanaanEyeOfKilrogg::Eye &&
                 e.GetEventType() == SMART_EVENT_DEATH && e.action.cast.spell == TanaanEyeOfKilrogg::CallAriok)
             {

@@ -5,6 +5,7 @@
 #include "DraenorShipwright.h"
 #include "Garrison.h"
 #include "GarrisonMap.h"
+#include "SmartScriptMgr.h"
 #include "SpellMgr.h"
 
 struct TanaanCouncilSiteLevelsTag
@@ -20,26 +21,50 @@ using DraenorShipwright::AllianceCouncil;
 using DraenorShipwright::Council;
 using DraenorShipwright::HordeCouncil;
 
-void LoadCouncil(char const* update)
+void LoadCouncil(char const* update, char const* flight = nullptr, bool loadFlight = false)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(38253,38257,38567,38568,40417,40418)");
+    WorldDatabase.DirectExecute(loadFlight ?
+        "CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(38253,38254,38257,38567,38568,38570,40417,40418)" :
+        "CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(38253,38257,38567,38568,40417,40418)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell IN(197203,197204)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(261350,261238)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(38257,38568)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(38253,38567,40417,40418)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(261350,261238,261401,261212,301378,301077)");
+    WorldDatabase.DirectExecute(loadFlight ?
+        "CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(38254,38257,38568,38570)" :
+        "CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(38257,38568)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(38253,38257,38567,38568,40417,40418)");
     for (char const* table : {"quest_template", "spell_area", "creature", "creature_queststarter", "creature_questender"})
     {
         auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
         Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Council requires isolated fixture tables");
     }
     ApplyMigration(update);
+    if (loadFlight)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(16597,42010)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(16597,42010) AND OptionID=5");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts "
+            "WHERE source_type=0 AND entryorguid IN(81103,79407) AND event_type=62 AND event_param2=5");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions "
+            "WHERE (SourceTypeOrReferenceId=15 AND SourceGroup IN(16597,42010) AND SourceEntry=5) OR "
+            "(SourceTypeOrReferenceId=22 AND SourceEntry IN(81103,79407) AND SourceGroup=4)");
+        for (char const* table : {"creature_template", "gossip_menu", "gossip_menu_option", "smart_scripts", "conditions"})
+        {
+            auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+            Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Shipwright transport requires isolated fixture tables");
+        }
+        // The private snapshot predates the released Dungar menu binding.
+        WorldDatabase.DirectExecute("UPDATE creature_template SET gossip_menu_id=16597 WHERE entry=81103 AND gossip_menu_id=0");
+        ApplyMigration(flight);
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(38253,38257,38567,38568,40417,40418)");
-    LoadBarrensQuests(sql.c_str(), 6);
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, loadFlight ?
+        " WHERE ID IN(38253,38254,38257,38567,38568,38570,40417,40418)" : " WHERE ID IN(38253,38257,38567,38568,40417,40418)");
+    LoadBarrensQuests(sql.c_str(), loadFlight ? 8 : 6);
     auto predecessors = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(38253,38567,40417,40418)");
     Require(predecessors && predecessors->GetRowCount() == 4, "The original council predecessor rows are missing");
     do
@@ -60,9 +85,17 @@ void LoadCouncil(char const* update)
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sSpellMgr->LoadSpellAreas();
+    if (loadFlight)
+    {
+        sObjectMgr->LoadInstanceTemplate();
+        sGossipDataStore->LoadGossipMenu();
+        sGossipDataStore->LoadGossipMenuItems();
+        sConditionMgr->LoadConditions();
+        sSmartScriptMgr->LoadSmartAIFromDB();
+    }
     ObjectAccessor::SetGuidSize(HighGuid::Player, 360480);
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, 262000);
-    sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(261500);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 302000);
+    sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(301500);
     auto& vmap = *static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
     vmap.InitializeThreadUnsafe({{1116, {}}, {1153, {}}, {1159, {}}});
     vmap.setEnableLineOfSightCalc(true);
@@ -186,4 +219,6 @@ void CheckCouncil()
 }
 }
 
+#ifndef TANAAN_COUNCIL_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckCouncil, false); }
+#endif
