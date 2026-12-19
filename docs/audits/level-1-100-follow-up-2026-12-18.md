@@ -193,3 +193,5 @@ Seši vēsturiskie kvesti ar saglabātu sākšanas priekšmeta atsauci pārbaud�
 Atjaunots Drix *Mystery Notebook* piedāvājums. Abām frakcijām pārbaudīta pieņemšana savā 3. līmeņa garnizonā, nodošana pie īstā kuratora un *Numismatics* atvēršana. Kopā noņemtas 628 aizstātas būves un atrites datnes ar 35 733 521 185 baitiem. [Mystery Notebook audits](mystery-notebook-2026-12-19.md)
 
 Atjaunota *Numismatics* monētu saņemšana no tiesīgas nejaušās Heroic instances. Pārbaudīta dienas robeža, rindas saglabāšana, pilnas somas un astoņi nodošanas ceļi pie abu frakciju kuratoriem. Kopā noņemtas 641 aizstātas būves un atrites datne ar 36 501 374 165 baitiem. Turpinās pārējo instanču pabeigšanas un citu priekšmetu avotu audits. [Numismātikas audits](draenor-numismatics-2026-12-19.md)
+
+Auchindoun atjaunoti visi četri Dungeon Finder encounter ieraksti. Pārbaudīta standarta atlīdzība Normal režīmā un abu frakciju Heroic atlīdzība ar *Numismatics* monētām pēc spēlētāja un peta pēdējā sitiena. Kopā noņemtas 645 aizstātas būves un atrites datnes ar 36 703 851 469 baitiem. [Auchindoun Dungeon Finder audits](auchindoun-dungeon-finder-2026-12-19.md)
