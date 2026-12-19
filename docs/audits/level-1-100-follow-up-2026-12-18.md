@@ -113,3 +113,5 @@ Abiem *Hostile Waters* zariem atjaunoti piedāvājumi pie attiecīgā zemūdens 
 Duskwood, Wetlands un Hillsbrad datos klasificēti vēl 26 vēsturiskie zari. Atlikušas 309 neklasificētas atslēgtu priekšnoteikumu saites un citi audita kandidāti. Pilnais svaigo darba datu audits izsekoja visus 982 datubāzei piesaistītos skriptu nosaukumus. [Trīs zonu vēsturisko zaru pārbaude](duskwood-wetlands-hillsbrad-retired-routes-2026-12-19.md)
 
 Abās *Come Prepared* versijās esošās kuģu lādes deva īstos komplektus. Abās *Unfurling Plan* versijās darbojas Kvaldir laupījums un atjaunota savākšana no grunts. Katrs savākšanas veids pārbaudīts līdz astoņām virvēm un atlīdzībai abās frakcijās. Kopā noņemtas 379 aizstātas būves un atrites datnes ar 21 722 847 313 baitiem. [Vashj’ir glābšanas krājumu audits](vashjir-rescue-supplies-2026-12-19.md)
+
+Tanaris, Ashenvale, Felwood un Thousand Needles audita izlasē klasificēti vēl 36 vēsturiskie zari. Atlikušas 273 neklasificētas atslēgtu priekšnoteikumu saites. Dubultās vai atšķirīgās arhīvu saites pārbauda pēc atsevišķajiem uzdevumu ID. [Četru zonu vēsturisko zaru pārbaude](tanaris-ashenvale-felwood-needles-retired-routes-2026-12-19.md)
