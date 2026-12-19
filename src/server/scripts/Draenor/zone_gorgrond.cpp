@@ -16,6 +16,7 @@
 #include "Group.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "DraenorShipwright.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectMgr.h"
@@ -1182,6 +1183,28 @@ void AddSC_gorgrond_seedbearer_torch()
 #include "gorgrond_iron_approach.h"
 #include "gorgrond_saberon_vines.h"
 
+namespace
+{
+struct go_iron_docks_blackrock_grapple final : GameObjectAI
+{
+    using GameObjectAI::GameObjectAI;
+
+    bool GossipHello(Player* player, bool) override { return GossipUse(player); }
+
+    bool GossipUse(Player* player) override
+    {
+        if (player && DraenorShipwright::CanUseGrapple(*player, *go))
+            player->CastSpell(go, DraenorShipwright::GrappleLaunch, true);
+        return true;
+    }
+};
+}
+
+void AddSC_iron_docks_blackrock_grapple()
+{
+    RegisterGameObjectAI(go_iron_docks_blackrock_grapple);
+}
+
 void AddSC_wod_gorgrond()
 {
     new boss_drov();
@@ -1199,4 +1222,5 @@ void AddSC_wod_gorgrond()
     AddSC_gorgrond_iron_approach();
     AddSC_gorgrond_saberon_vines();
     AddSC_gorgrond_seedbearer_torch();
+    AddSC_iron_docks_blackrock_grapple();
 }

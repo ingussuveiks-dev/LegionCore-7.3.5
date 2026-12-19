@@ -29,6 +29,7 @@
 #include "DB2Stores.h"
 #include "DisableMgr.h"
 #include "Dozercism.h"
+#include "DraenorShipwright.h"
 #include "HonoringSuccess.h"
 #include "DynamicObject.h"
 #include "GridNotifiers.h"
@@ -628,6 +629,9 @@ void Spell::InitExplicitTargets(SpellCastTargets const& targets)
     m_targets = targets;
     m_originalTarget = targets.GetUnitTarget();
     m_originalTargetGUID = m_originalTarget ? m_originalTarget->GetGUID() : ObjectGuid::Empty;
+    if (m_spellInfo->Id == DraenorShipwright::GrappleLaunch)
+        if (GameObject const* grapple = targets.GetGOTarget())
+            m_originalTargetGUID = grapple->GetGUID();
     if (m_spellInfo->Id == TotalWar::Smash || m_spellInfo->Id == TotalWar::BreakKeg)
         if (GameObject const* keg = targets.GetGOTarget())
         {

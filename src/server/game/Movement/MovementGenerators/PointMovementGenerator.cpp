@@ -18,6 +18,7 @@
 
 #include "PointMovementGenerator.h"
 #include "BurlapGrind.h"
+#include "DraenorShipwright.h"
 #include "SkyholdDeparture.h"
 #include "Creature.h"
 #include "CreatureAI.h"
@@ -204,4 +205,8 @@ void EffectMovementGenerator::MovementInform(Unit& owner)
     if (_arrived && owner.GetMapId() == 1666 && (_pointId == 236671 || _pointId == 236762))
         if (Player* player = owner.ToPlayer())
             sScriptMgr->OnMovementInform(player, EFFECT_MOTION_TYPE, _pointId);
+
+    if (_arrived && _pointId == DraenorShipwright::GrappleJump)
+        if (auto* player = owner.ToPlayer())
+            DraenorShipwright::CreditGrappleLanding(*player);
 }

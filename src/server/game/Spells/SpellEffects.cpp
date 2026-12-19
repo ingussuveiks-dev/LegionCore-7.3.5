@@ -2250,6 +2250,13 @@ void Spell::EffectJumpDest(SpellEffIndex effIndex)
     if (!m_targets.HasDst())
         return;
 
+    if (m_spellInfo->Id == DraenorShipwright::GrappleJump)
+    {
+        auto* player = m_caster->ToPlayer();
+        if (!player || !DraenorShipwright::FindGrappleAnchor(*player))
+            return;
+    }
+
     // Perform trigger spell at jumping.
     uint32 triggered_spell_id = m_spellInfo->GetEffect(effIndex, m_diffMode)->TriggerSpell;
     bool councilGiftJump = CouncilArtifactGift::MatchesJump(m_spellInfo->Id, triggered_spell_id);
@@ -4530,6 +4537,8 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
     bool const obsidianWhelp = m_spellInfo->Id == FollowingTheYoungHome::SummonWhelp && entry == FollowingTheYoungHome::Whelp;
     if (obsidianWhelp)
         targetGUID = m_caster->GetGuidValue(UNIT_FIELD_CREATED_BY);
+    if (m_spellInfo->Id == DraenorShipwright::GrappleLaunch && entry == DraenorShipwright::GrappleActor)
+        targetGUID = m_originalTargetGUID;
 
     // some spells need to summon many units, for those spells number of summons is stored in effect value
     // however so far noone found a generic check to find all of those (there's no related data in summonproperties.dbc
@@ -9121,6 +9130,9 @@ void Spell::EffectKillCreditPersonal(SpellEffIndex effIndex)
 
     if (m_spellInfo->Id == 150340 && effIndex == EFFECT_1)
         return; // The Bladespire taxi grants this credit when it accepts the departure.
+
+    if (m_spellInfo->Id == DraenorShipwright::GrappleLaunch && effIndex == EFFECT_2)
+        return; // The actual grapple jump grants this credit on landing.
 
     if (m_spellInfo->Id == BlackrockWeaponBreak::Spell)
     {

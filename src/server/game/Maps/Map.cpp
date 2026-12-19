@@ -28,6 +28,7 @@
 #include "CreatureAI.h"
 #include "PrimalFury.h"
 #include "Dozercism.h"
+#include "DraenorShipwright.h"
 #include "HonoringSuccess.h"
 #include "DynamicTree.h"
 #include "GridInfo.h"
@@ -4432,6 +4433,19 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* grappleOwner = nullptr;
+    uint32 grappleQuest = 0;
+    if (entry == DraenorShipwright::GrappleActor && spellId == DraenorShipwright::GrappleLaunch)
+    {
+        grappleOwner = summoner ? summoner->ToPlayer() : nullptr;
+        auto* grapple = targetGuid.IsGameObject() ? GetGameObject(targetGuid) : nullptr;
+        if (!properties || properties->ID != 64 || !grappleOwner || !grapple ||
+            !DraenorShipwright::CanUseGrapple(*grappleOwner, *grapple))
+            return nullptr;
+        grappleQuest = DraenorShipwright::ActiveGrappleQuest(*grappleOwner);
+        viewerGuid = grappleOwner->GetGUID();
+    }
+
     Player* torrentRider = nullptr;
     uint32 torrentQuest = 0;
     if ((entry == VashjirTorrent::Possessed || entry == VashjirTorrent::Vengeful) && spellId == VashjirTorrent::Summon)
@@ -5669,6 +5683,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         felsoulRider->BindQuestObject(felsoulQuest, summon);
     if (denRider)
         denRider->BindQuestObject(DenOfWolves::Quest, summon);
+    if (grappleOwner)
+        grappleOwner->BindQuestObject(grappleQuest, summon);
     if (GetId() == 1116 && properties && summoner &&
         ((spellId == 167335 && entry == 83554 && properties->ID == 3552) ||
          (spellId == 167574 && entry == 83716 && properties->ID == 3231)))

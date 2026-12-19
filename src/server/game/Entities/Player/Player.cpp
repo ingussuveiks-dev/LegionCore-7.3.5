@@ -3494,6 +3494,50 @@ bool DraenorShipwright::CanRunHordeTrainEvent(Player const& player)
         player.GetQuestObjectiveData(HordeTrain.Quest, HordeTrain.Entry) >= 1 && HasPlantedTrainCharges(player, HordeTrain.Quest);
 }
 
+uint32 DraenorShipwright::ActiveGrappleQuest(Player const& player)
+{
+    uint32 const quest = player.GetTeamId() == TEAM_ALLIANCE ? AllianceHook : HordeHook;
+    return player.IsInWorld() && player.IsAlive() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+        player.GetMapId() == DraenorMap && player.IsActiveQuest(quest) ? quest : 0;
+}
+
+Creature* DraenorShipwright::FindGrappleAnchor(Player& player)
+{
+    uint32 const quest = ActiveGrappleQuest(player);
+    auto const attempt = quest ? player.GetQuestCancellationReceipt(quest) : nullptr;
+    if (!attempt)
+        return nullptr;
+
+    for (auto const& guid : *player.GetSummonList(GrappleActor))
+        if (auto* creature = player.GetMap()->GetCreature(guid); creature && creature->IsAlive() && !creature->IsDespawn() &&
+            creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == GrappleLaunch && !creature->IsQuestObjectExpired())
+            if (auto const scope = creature->GetQuestObjectScope().lock(); scope && scope->Owner == player.GetGUID() &&
+                scope->CancellationReceipt() == attempt)
+                return creature;
+    return nullptr;
+}
+
+bool DraenorShipwright::CanUseGrapple(Player& player, GameObject const& grapple)
+{
+    return grapple.GetEntry() == Grapple && grapple.GetDBTableGUIDLow() == GrappleSpawn && grapple.GetMapId() == DraenorMap &&
+        grapple.GetAreaId() == IronDocksArea && grapple.GetGoType() == GAMEOBJECT_TYPE_GOOBER && grapple.GetGOInfo()->GetLockId() == 1852 &&
+        grapple.GetGOInfo()->goober.spell == GrappleLaunch && grapple.isSpawned() &&
+        !grapple.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE) && ActiveGrappleQuest(player) && player.CanContact() &&
+        player.IsInMap(&grapple) && player.InSamePhase(&grapple) && !player.isInFlight() && !player.GetVehicle() &&
+        grapple.IsWithinDistInMap(&player, grapple.GetInteractionDistance()) && player.IsWithinLOSInMap(&grapple) &&
+        !FindGrappleAnchor(player);
+}
+
+void DraenorShipwright::CreditGrappleLanding(Player& player)
+{
+    uint32 const quest = ActiveGrappleQuest(player);
+    auto const* landing = sSpellMgr->GetSpellTargetPosition(GrappleJump);
+    if (quest && landing && player.GetMapId() == landing->target_mapId && FindGrappleAnchor(player) &&
+        player.GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 1.f &&
+        !player.GetQuestObjectiveData(quest, GrappleCredit))
+        player.KilledMonsterCredit(GrappleCredit);
+}
+
 Creature* BladefuryInfiltration::FindGuide(Player& player)
 {
     if (!player.IsInWorld() || player.GetMapId() != MapId)

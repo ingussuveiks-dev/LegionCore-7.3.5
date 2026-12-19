@@ -4,6 +4,7 @@
 #include "Define.h"
 
 class GameObject;
+class Creature;
 class Player;
 
 namespace DraenorShipwright
@@ -28,6 +29,9 @@ struct TrainDetonator
 constexpr TrainDetonator AllianceTrain{240525, 25145617, 38255, 181691};
 constexpr TrainDetonator HordeTrain{241428, 25145616, 38571, 183148};
 constexpr uint32 HordeTrainEvent = 44220, HordeTrainCleanup = 189878;
+constexpr uint32 AllianceHook = 38256, HordeHook = 38572;
+constexpr uint32 Grapple = 241130, GrappleSpawn = 25145620;
+constexpr uint32 GrappleLaunch = 182725, GrappleJump = 182745, GrappleActor = 92109, GrappleCredit = 92112;
 
 constexpr TrainDetonator const* TrainForDetonator(uint32 entry)
 {
@@ -62,6 +66,10 @@ uint32 GetDerailmentSupply(GameObject const& chest);
 bool NeedsDerailmentSupply(Player const& player, uint32 item);
 bool HasPlantedTrainCharges(Player const& player, uint32 quest);
 bool CanRunHordeTrainEvent(Player const& player);
+uint32 ActiveGrappleQuest(Player const& player);
+Creature* FindGrappleAnchor(Player& player);
+bool CanUseGrapple(Player& player, GameObject const& grapple);
+void CreditGrappleLanding(Player& player);
 }
 
 #endif
