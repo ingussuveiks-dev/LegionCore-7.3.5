@@ -24,7 +24,7 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
     WorldDatabase.DirectExecute((spawns + (includeQuarry ? " OR (map=0 AND areaId=4962 AND id IN(41466,41467,41494,41495,41520,41540,41810))" : "") +
         (includeEscape ? " OR guid IN(160842,161693,161779)" : "")).c_str());
     std::string const templates = "CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template WHERE "
-        "entry IN(39397,39875,40161,40162,40163,40398,41531,41731,41778,41785,41788,41795,42013)";
+        "entry IN(39397,39875,40161,40162,40163,40398,41531,41562,41731,41778,41779,41785,41788,41795,42013,48908)";
     WorldDatabase.DirectExecute((templates + (includeQuarry ? " OR entry IN(39179,41466,41467,41494,41495,41520,41540,41555,41633,41810)" :
         captureMigration ? " OR entry=41520" : "") + (includeEscape ? " OR entry IN(40642,40917,41776,41801)" : "")).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + questList).c_str());
@@ -61,6 +61,8 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
         "WHEN 40398 THEN 'npc_vashjir_gadra_spirit' WHEN 42013 THEN 'npc_vashjir_dominated_shark' "
         "WHEN 41731 THEN 'npc_vashjir_overseer_idrakess' WHEN 41795 THEN 'npc_vashjir_idrakess_mistress' END "
         "WHERE entry IN(39397,40161,40162,40163,40398,41731,41795,42013)");
+    WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_vashjir_injured_lookout' WHERE entry IN(41562,41779)");
+    WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_vashjir_losing_ground_seahorse' WHERE entry=48908");
     WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES "
         "(75312,'spell_vashjir_damplight_tsunami'),(78287,'spell_vashjir_orb_of_suggestion'),"
         "(78296,'spell_vashjir_eat_naga'),(78297,'spell_vashjir_shark_return'),"

@@ -92,6 +92,7 @@
 #include "SocialMgr.h"
 #include "Spell.h"
 #include "NespirahEscape.h"
+#include "LosingGround.h"
 #include "PrimalFury.h"
 #include "PlantPruning.h"
 #include "CharmingDeception.h"
@@ -4512,10 +4513,11 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
     // determine how many units should be summoned
     uint32 numSummons = 1;
     ObjectGuid targetGUID = m_targets.GetUnitTargetGUID();
-    // The destination-only child keeps the selected Swiftfin as its source.
+    // Destination-only seahorse summons keep the selected departure as their source.
     if (properties->ID == NespirahEscape::SeahorseProperties &&
         ((entry == NespirahEscape::AllianceSeahorse && m_spellInfo->Id == NespirahEscape::SummonAllianceSeahorse) ||
-         (entry == NespirahEscape::HordeSeahorse && m_spellInfo->Id == NespirahEscape::SummonHordeSeahorse)))
+         (entry == NespirahEscape::HordeSeahorse && m_spellInfo->Id == NespirahEscape::SummonHordeSeahorse) ||
+         (entry == LosingGround::Seahorse && m_spellInfo->Id == LosingGround::SummonSeahorse)))
         targetGUID = m_originalTargetGUID;
     bool const obsidianWhelp = m_spellInfo->Id == FollowingTheYoungHome::SummonWhelp && entry == FollowingTheYoungHome::Whelp;
     if (obsidianWhelp)

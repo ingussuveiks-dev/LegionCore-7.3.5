@@ -58,6 +58,7 @@
 #include "InstanceScript.h"
 #include "LFGMgr.h"
 #include "Map.h"
+#include "LosingGround.h"
 #include "NespirahContact.h"
 #include "NespirahEscape.h"
 #include "WakeOfDestruction.h"
@@ -4453,11 +4454,27 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     Player* escapeOwner = nullptr;
     uint32 escapeQuest = 0;
+    bool const losingGroundRide = entry == LosingGround::Seahorse && spellId == LosingGround::SummonSeahorse;
     bool const escapeDialogue = (entry == NespirahEscape::Voice && spellId == NespirahEscape::SummonVoice) ||
         (entry == NespirahEscape::Erunak && spellId == NespirahEscape::SummonErunak);
     bool const escapeRide = (entry == NespirahEscape::AllianceSeahorse && spellId == NespirahEscape::SummonAllianceSeahorse) ||
         (entry == NespirahEscape::HordeSeahorse && spellId == NespirahEscape::SummonHordeSeahorse);
-    if (escapeDialogue || escapeRide)
+    if (losingGroundRide)
+    {
+        escapeOwner = summoner ? summoner->ToPlayer() : nullptr;
+        ObjectGuid const departure = ObjectGuid::Create<HighGuid::Creature>(0, LosingGround::Departure, LosingGround::DepartureSpawn);
+        if (!escapeOwner || escapeOwner->GetMap() != this || GetId() != 0 || !properties ||
+            properties->ID != LosingGround::SummonProperties || targetGuid != departure || !escapeOwner->IsWithinDist3d(&pos, 10.f) ||
+            !LosingGround::CanDepart(*escapeOwner, GetCreature(departure)))
+            return nullptr;
+
+        escapeQuest = LosingGround::QuestFor(*escapeOwner);
+        for (auto const& guid : *escapeOwner->GetSummonList(entry))
+            if (Creature const* existing = GetCreature(guid); existing && existing->IsAlive() && !existing->IsDespawn() && !existing->IsQuestObjectExpired())
+                return nullptr;
+        viewerGuid = escapeOwner->GetGUID();
+    }
+    else if (escapeDialogue || escapeRide)
     {
         using namespace NespirahEscape;
         escapeOwner = summoner ? summoner->ToPlayer() : nullptr;

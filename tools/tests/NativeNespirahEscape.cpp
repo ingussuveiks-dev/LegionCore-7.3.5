@@ -25,9 +25,13 @@ void UpdateEscape(LootPlayer& player, Creature& duarn, uint32 mount, uint32 dura
     {
         player.Unit::Update(100);
         duarn.Update(100);
-        for (uint32 entry : {NespirahEscape::Voice, NespirahEscape::Erunak, mount})
+        for (uint32 entry : {NespirahEscape::Voice, NespirahEscape::Erunak})
             if (Creature* actor = PersonalEscapeActor(player, entry))
                 actor->Update(100);
+        auto const horses = *player.GetSummonList(mount);
+        for (auto const& guid : horses)
+            if (Creature* horse = duarn.GetMap()->GetCreature(guid))
+                horse->Update(100);
         duarn.GetMap()->MoveAllCreaturesInMoveList();
         duarn.GetMap()->RemoveAllObjectsInRemoveList();
         if (std::getenv("LEGION_NESPIRAH_TRAVEL_POINTS") && elapsed % 2000 == 0)

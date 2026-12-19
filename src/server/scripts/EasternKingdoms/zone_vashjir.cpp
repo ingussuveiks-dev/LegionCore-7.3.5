@@ -7,6 +7,7 @@
 #include "GossipDef.h"
 #include "Group.h"
 #include "Item.h"
+#include "LosingGround.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "NespirahContact.h"
@@ -790,11 +791,11 @@ public:
 #include "vashjir_wake_of_destruction.h"
 #include "vashjir_damplight_vision.h"
 #include "vashjir_damplight_defense.h"
+#include "vashjir_losing_ground.h"
 #include "vashjir_nespirah_escape.h"
 #include "vashjir_nespirah_contact.h"
 #include "vashjir_deepseeker_crab.h"
 #include "vashjir_idrakess_ritual.h"
-#include "vashjir_losing_ground.h"
 
 class vashjir_first_vision : public PlayerScript
 {
@@ -878,6 +879,7 @@ void AddSC_zone_vashjir()
     RegisterSpellScript(spell_vashjir_swiftfin_launch);
     RegisterSpellScript(spell_vashjir_swiftfin_instruction);
     RegisterCreatureAI(npc_vashjir_injured_lookout);
+    RegisterCreatureAI(npc_vashjir_losing_ground_seahorse);
     RegisterCreatureAI(npc_vashjir_deepseeker_crab);
     RegisterSpellScript(spell_vashjir_hurl_crab_net);
     RegisterCreatureAI(npc_vashjir_overseer_idrakess);

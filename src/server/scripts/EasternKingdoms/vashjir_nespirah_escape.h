@@ -299,10 +299,14 @@ struct npc_vashjir_swiftfin_escape : ScriptedAI
     void UpdateAI(uint32 diff) override
     {
         using namespace NespirahEscape;
+        if (me->IsDespawn() || !me->IsInWorld())
+            return;
+
         auto* summon = me->ToTempSummon();
+        Vehicle* vehicle = me->GetVehicleKit();
         Unit* owner = summon ? summon->GetSummoner() : nullptr;
         Player* rider = owner ? owner->ToPlayer() : nullptr;
-        if (!rider || !rider->IsAlive() || !HeardDuarn(*rider) || me->IsQuestObjectExpired() || diff >= _remaining)
+        if (!vehicle || !rider || !rider->IsAlive() || !HeardDuarn(*rider) || me->IsQuestObjectExpired() || diff >= _remaining)
         {
             me->DespawnOrUnsummon();
             return;
@@ -322,7 +326,7 @@ struct npc_vashjir_swiftfin_escape : ScriptedAI
             return;
         }
 
-        if (!_started && me->GetVehicleKit()->GetPassenger(0) == rider && rider->GetVehicleBase() == me)
+        if (!_started && vehicle->GetPassenger(0) == rider && rider->GetVehicleBase() == me)
         {
             bool const horde = rider->GetTeam() == HORDE;
             _route = horde ? HordePath : AlliancePath;
@@ -330,7 +334,7 @@ struct npc_vashjir_swiftfin_escape : ScriptedAI
             _started = true;
             _remaining = 75000;
             me->GetMotionMaster()->MovePoint(1, _route[0], false, 18.f);
-            rider->CastSpell(rider, Launch, true);
+            rider->CastSpell(rider, ::NespirahEscape::Launch, true);
         }
         if (_pointArrived && CanCredit(*rider) && me->GetExactDist(&_route[_waypoint - 1]) <= 2.f)
         {
@@ -419,7 +423,12 @@ class spell_vashjir_swiftfin_instruction : public SpellScript
         PreventHitDefaultEffect(effect);
         Player* player = GetCaster()->ToPlayer();
         Unit* target = GetOriginalTarget();
-        if (player && NespirahEscape::CanLaunch(*player, target ? target->ToCreature() : nullptr))
+        Creature const* departure = target ? target->ToCreature() : nullptr;
+        if (!player)
+            return;
+        if (LosingGround::CanDepart(*player, departure))
+            player->CastSpell(target, LosingGround::SummonSeahorse, true);
+        else if (NespirahEscape::CanLaunch(*player, departure))
             player->CastSpell(target, NespirahEscape::Launch, true);
     }
 
