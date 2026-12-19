@@ -58,6 +58,7 @@
 #include "SharedDefines.h"
 #include "SpectatorAddon.h"
 #include "Spell.h"
+#include "AzrajarStandard.h"
 #include "CharmingDeception.h"
 #include "PrimalFury.h"
 #include "OutOfDarkness.h"
@@ -437,6 +438,8 @@ m_skipCheck(triggerData.skipCheck), m_spellMissMask(0), m_auraScaleMask(0), m_cu
         if (m_spellInfo->Id == BlackrockWeaponBreak::Spell && m_CastItem->GetEntry() == BlackrockWeaponBreak::Weapon)
             quest = BlackrockWeaponBreak::ActiveQuest(player);
         if (auto objective = Overpowered::ForSpell(m_spellInfo->Id); objective && m_CastItem->GetEntry() == objective->Crystal)
+            quest = objective->Quest;
+        if (auto objective = AzrajarStandard::ForSpell(m_spellInfo->Id); objective && m_CastItem->GetEntry() == objective->ItemEntry)
             quest = objective->Quest;
         if (quest && (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE ||
             ((quest == KneeDeep::Quest || (binding && binding->Quest == quest && binding->AllowsCompletedQuest)) &&
@@ -1050,6 +1053,14 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     if (targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_CASTER && targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_DEST)
     {
         ASSERT(false && "Spell::SelectImplicitNearbyTargets: received not implemented target reference type");
+        return;
+    }
+
+    if (effIndex == EFFECT_0 && AzrajarStandard::ForSpell(m_spellInfo->Id))
+    {
+        if (auto player = m_caster->ToPlayer())
+            if (auto corpse = AzrajarStandard::FindCorpse(*player, m_spellInfo->GetMaxRange(m_spellInfo->IsPositive(), player, this)))
+                m_targets.SetDst(*corpse);
         return;
     }
 
@@ -6551,7 +6562,7 @@ void Spell::TakeCastItem(bool questEffectSucceeded)
         return;
 
     if ((m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell ||
-        m_spellInfo->Id == ArboretumSerpent::FeedHatchling) && !questEffectSucceeded)
+        m_spellInfo->Id == ArboretumSerpent::FeedHatchling || AzrajarStandard::ForSpell(m_spellInfo->Id)) && !questEffectSucceeded)
         return;
 
     // TODO : research spell attributes or item flags
@@ -7490,6 +7501,16 @@ SpellCastResult Spell::CheckCast(bool strict)
     // The guide's generic kill proc does not account for the actual recipients of XP or honor.
     if (m_spellInfo->Id == 100776 && m_questKillReward != 29433)
         return SPELL_FAILED_DONT_REPORT;
+
+    if (auto objective = AzrajarStandard::ForSpell(m_spellInfo->Id))
+    {
+        Player* player = m_caster->ToPlayer();
+        if (!AzrajarStandard::CanPlant(player, m_CastItem, *objective) || !m_questItemCastReceipt ||
+            m_questItemCastReceipt->load(std::memory_order_acquire) ||
+            player->GetQuestCancellationReceipt(objective->Quest) != m_questItemCastReceipt ||
+            !AzrajarStandard::FindCorpse(*player, m_spellInfo->GetMaxRange(m_spellInfo->IsPositive(), player, this)))
+            return SPELL_FAILED_BAD_TARGETS;
+    }
 
     if (m_spellInfo->Id == KneeDeep::Swing && (!KneeDeep::CanSwing(m_caster->ToPlayer()) ||
         !m_CastItem || !Player::IsInventoryPos(m_CastItem->GetBagSlot(), m_CastItem->GetSlot()) ||

@@ -138,4 +138,6 @@ void CheckSirakessSlaying()
 }
 }
 
+#ifndef LEGION_VASHJIR_SIRAKESS_FIXTURE_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckSirakessSlaying, false); }
+#endif

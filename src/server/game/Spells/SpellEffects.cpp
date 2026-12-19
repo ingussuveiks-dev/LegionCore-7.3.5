@@ -18,6 +18,7 @@
 
 #include "AccountMgr.h"
 #include "ArtifactAcquisitionInventory.h"
+#include "AzrajarStandard.h"
 #include "OurLastHope.h"
 #include "CouncilArtifactGift.h"
 #include "AreaTrigger.h"
@@ -5969,6 +5970,22 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
     constexpr uint32 EbonBannerSpell = 23301, EbonBannerObject = 192180, EbonBannerItem = 42480;
     constexpr uint32 LeaveOurMark = 12995, LeaveOurMarkCredit = 30220;
     uint32 gameobject_id = m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue;
+    auto const azrajarObjective = AzrajarStandard::ForSpell(m_spellInfo->Id);
+    Player* azrajarPlanter = nullptr;
+    Creature* azrajarCorpse = nullptr;
+    if (azrajarObjective)
+    {
+        azrajarPlanter = m_caster->ToPlayer();
+        if (gameobject_id != azrajarObjective->Banner || !AzrajarStandard::CanPlant(azrajarPlanter, m_CastItem, *azrajarObjective) ||
+            !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+            azrajarPlanter->GetQuestCancellationReceipt(azrajarObjective->Quest) != m_questItemCastReceipt)
+            return;
+
+        azrajarCorpse = AzrajarStandard::FindCorpse(*azrajarPlanter, m_spellInfo->GetMaxRange(m_spellInfo->IsPositive(), azrajarPlanter, this));
+        if (!azrajarCorpse)
+            return;
+    }
+
     Player* bannerPlanter = nullptr;
     Creature* bannerCorpse = nullptr;
     uint32 corpseLifetime = 0;
@@ -6013,7 +6030,9 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
         target = m_caster;
 
     float x, y, z;
-    if (m_targets.HasDst())
+    if (azrajarCorpse)
+        azrajarCorpse->GetPosition(x, y, z);
+    else if (m_targets.HasDst())
         destTarget->GetPosition(x, y, z);
     else
         m_caster->GetClosePoint(x, y, z, DEFAULT_WORLD_OBJECT_SIZE);
@@ -6045,6 +6064,20 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
         ExecuteLogEffectSummonObject(effIndex, pGameObj);
         bannerCorpse->SetCustomData(corpseLifetime);
         bannerPlanter->KilledMonsterCredit(LeaveOurMarkCredit);
+    }
+    else if (azrajarPlanter)
+    {
+        pGameObj->SetPhaseId(azrajarCorpse->GetPhases(), false);
+        pGameObj->SetSummonerGUID(azrajarCorpse->GetGUID());
+        if (!map->AddToMap(pGameObj))
+        {
+            pGameObj->CleanupsBeforeDelete();
+            delete pGameObj;
+            return;
+        }
+        ExecuteLogEffectSummonObject(effIndex, pGameObj);
+        TakeCastItem(true);
+        azrajarPlanter->RewardPlayerAndGroupAtEvent(AzrajarStandard::BannerCredit, azrajarPlanter);
     }
     else if (Player* foodOwner = lunchOwner ? lunchOwner : carcassOwner)
     {
@@ -9119,6 +9152,9 @@ void Spell::EffectKillCredit(SpellEffIndex effIndex)
 
     if (m_spellInfo->Id == BarrierToEntry::Arm)
         return; // EffectTransmitted gives this credit after the trap and button transition.
+
+    if (AzrajarStandard::ForSpell(m_spellInfo->Id))
+        return; // The standard grants the native group event after its object reaches the corpse.
 
     if (m_spellInfo->Id == MarleyFlight::CreditSpell)
     {
