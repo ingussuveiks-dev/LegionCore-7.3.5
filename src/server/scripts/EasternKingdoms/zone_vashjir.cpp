@@ -26,6 +26,7 @@
 #include "VashjirBattlemaiden.h"
 #include "VashjirTerraceWavespeaker.h"
 #include "vashjir_disguise.h"
+#include "vashjir_oil_pump.h"
 #include "WakeOfDestruction.h"
 #include "Vehicle.h"
 
@@ -865,6 +866,13 @@ void AddSC_vashjir_disguise()
     new player_vashjir_disguise();
 }
 
+void AddSC_vashjir_oil_pump()
+{
+    using namespace VashjirOilPump;
+    RegisterCreatureAI(npc_vashjir_oil_wildlife);
+    RegisterSpellScript(spell_vashjir_extract_oil);
+}
+
 void AddSC_zone_vashjir()
 {
     using namespace RiseFromDeep;
@@ -900,6 +908,7 @@ void AddSC_zone_vashjir()
     RegisterCreatureAI(npc_vashjir_losing_ground_seahorse);
     AddSC_vashjir_rescue_balloon();
     AddSC_vashjir_disguise();
+    AddSC_vashjir_oil_pump();
     RegisterCreatureAI(npc_vashjir_terrace_handoff);
     RegisterCreatureAI(npc_vashjir_terrace_wavespeaker);
     RegisterSpellScript(spell_vashjir_terrace_handoff);

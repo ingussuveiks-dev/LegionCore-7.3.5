@@ -139,3 +139,5 @@ Tenebrous Cavern izņemts liekais Alliance inženiera novietojums, kas tiešā p
 Abām *Put It On* versijām izvietota personiskā aina. Serverī pārbaudīta atmešana, atkārtota pieņemšana, aizsarga kustība, atgriešanās apstiprinājums, atlīdzība un atkārtotas noskatīšanās izvēle. Klienta kamera, staru efekts un skaņa vēl jāpārbauda. Kopā noņemtas 440 aizstātas būves un atrites datnes ar 25 163 196 023 baitiem. [Put It On audits](vashjir-put-it-on-2026-12-19.md)
 
 Sākuma zonu un galvaspilsētu atlasē klasificēti vēl 23 vēsturiskie zari. Atlikušas 84 neklasificētas atslēgtu priekšnoteikumu saites. [Vēsturisko sākuma zonu un galvaspilsētu audits](classic-starts-and-capitals-retired-routes-2026-12-19.md)
+
+Abās eļļas ieguves versijās pumpis vairs nepaslēpj līķi pirms laupījuma savākšanas. Pārbaudīta ieguve pēc spēlētāja un peta sitieniem, pilnas somas un atmešanas, kā arī atkārtota ieguve pēc īstas atdzimšanas un nāves. Kopā noņemtas 449 aizstātas būves un atrites datnes ar 25 720 528 773 baitiem. [Oil Extrusion Pump audits](vashjir-oil-extrusion-pump-2026-12-19.md)
