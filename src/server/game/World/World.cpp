@@ -62,6 +62,7 @@
 #include "GameTables.h"
 #include "GameTime.h"
 #include "GarrisonMgr.h"
+#include "DraenorShipwright.h"
 #include "GitRevision.h"
 #include "GlobalFunctional.h"
 #include "GossipData.h"
@@ -1641,18 +1642,26 @@ void World::SetInitialWorldSettings()
     sTaxiPathGraph.Initialize();
 
     std::unordered_map<uint32, std::vector<uint32>> mapData;
+    std::unordered_map<uint32, uint32> independentlyLoadedParents;
     for (MapEntry const* mapEntry : sMapStore)
     {
         mapData.insert(std::make_pair(mapEntry->ID, std::vector<uint32>()));
         if (mapEntry->ParentMapID != -1)
-            mapData[mapEntry->ParentMapID].push_back(mapEntry->ID);
+        {
+            // These docks are entered as maps. Their own grids own the collision tiles,
+            // including tiles that fall back to Draenor outside the extracted shore.
+            if (DraenorShipwright::IsShipyardMap(mapEntry->ID))
+                independentlyLoadedParents.emplace(mapEntry->ID, mapEntry->ParentMapID);
+            else
+                mapData[mapEntry->ParentMapID].push_back(mapEntry->ID);
+        }
     }
 
     if (VMAP::VMapManager2* vmmgr2 = dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager()))
-        vmmgr2->InitializeThreadUnsafe(mapData);
+        vmmgr2->InitializeThreadUnsafe(mapData, independentlyLoadedParents);
 
     MMAP::MMapManager* mmmgr = MMAP::MMapFactory::createOrGetMMapManager();
-    mmmgr->InitializeThreadUnsafe(mapData);
+    mmmgr->InitializeThreadUnsafe(mapData, independentlyLoadedParents);
 
     sSpellMgr->LoadSpellInfoStore();
 

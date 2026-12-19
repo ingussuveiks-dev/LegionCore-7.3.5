@@ -17,6 +17,33 @@ struct Council
 constexpr Council AllianceCouncil{1159, 7086, 92219, 40418, 38253, 197203, 184570, 38257};
 constexpr Council HordeCouncil{1153, 7103, 92400, 40417, 38567, 197204, 184577, 38568};
 constexpr uint32 DraenorMap = 1116, IronDocksArea = 7520;
+constexpr uint32 AllianceShipyardMap = 1473, HordeShipyardMap = 1474;
+constexpr uint32 Roark = 91242;
+
+struct Shipyard
+{
+    uint32 Quest, Report, HomeMap, ShoreArea, Surveyor, DockMap, DockArea, ConstructionSpell;
+    float DockX, DockY, DockZ, DockOrientation;
+};
+
+constexpr Shipyard AllianceShipyard{38259, 38258, AllianceCouncil.Map, 7760, 11317734,
+    AllianceShipyardMap, 7706, 185915, 2168.0f, 380.0f, 6.05f, 1.57f};
+constexpr Shipyard HordeShipyard{38574, 38573, HordeCouncil.Map, 7765, 11039635,
+    HordeShipyardMap, 7703, 186007, 5394.0f, 4996.0f, 5.65f, 0.55f};
+
+constexpr Shipyard const* ShipyardForConstruction(uint32 quest)
+{
+    if (quest == AllianceShipyard.Quest)
+        return &AllianceShipyard;
+    if (quest == HordeShipyard.Quest)
+        return &HordeShipyard;
+    return nullptr;
+}
+
+constexpr bool IsShipyardMap(uint32 map)
+{
+    return map == AllianceShipyardMap || map == HordeShipyardMap;
+}
 constexpr uint32 AllianceDerailment = 38254, HordeDerailment = 38570;
 constexpr uint32 ChargeChest = 240517, DetonatorChest = 240518;
 constexpr uint32 ChargeItem = 122515, DetonatorItem = 122516;
@@ -62,6 +89,9 @@ constexpr Council const* CouncilForOffer(uint32 spell)
 
 bool AtOwnCouncil(Player const& player, Council const& council);
 bool CanOpenCouncil(Player const& player, Council const& council, uint32 spell);
+Shipyard const& ShipyardForPlayer(Player const& player);
+bool HasShipyardSite(Player const& player, Shipyard const& shipyard);
+bool OwnsShipyard(Player const& player, Shipyard const& shipyard);
 uint32 GetDerailmentSupply(GameObject const& chest);
 bool NeedsDerailmentSupply(Player const& player, uint32 item);
 bool HasPlantedTrainCharges(Player const& player, uint32 quest);

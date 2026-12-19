@@ -169,4 +169,6 @@ void CheckDockReturns()
 }
 }
 
+#ifndef NOTHING_REMAINS_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckDockReturns, false); }
+#endif

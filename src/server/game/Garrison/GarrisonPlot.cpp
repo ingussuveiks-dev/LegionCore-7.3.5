@@ -159,7 +159,7 @@ void getRandSpecialEntry(uint32 buildingTypeID, uint32 lvl, uint32 &entry)
 //GARR_BTYPE_WORKSHOP
 GameObject* Plot::CreateGameObject(Map* map, GarrisonFactionIndex faction, Garrison* garrison)
 {
-    if (GarrisonConst::Globals::isClassHallMap(map->GetId()))
+    if (GarrisonConst::Globals::isClassHallMap(map->GetId()) || PacketInfo.GarrPlotInstanceID == GarrisonConst::Globals::ShipyardPlotID)
         return nullptr;
 
     auto entry = EmptyGameObjectId;

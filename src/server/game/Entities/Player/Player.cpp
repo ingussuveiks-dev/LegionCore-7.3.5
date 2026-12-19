@@ -1788,6 +1788,9 @@ void Player::Update(uint32 p_time)
                     UpdateArea(newarea);
                 else if (GetMap()->IsGarrison() && GetMap()->GetParentMap() == 1116)
                     UpdateDraenorGarrisonMap(newarea);
+                else if (DraenorShipwright::IsShipyardMap(GetMapId()) ||
+                    (GetMapId() == DraenorShipwright::DraenorMap && newarea == DraenorShipwright::ShipyardForPlayer(*this).ShoreArea))
+                    UpdateDraenorGarrisonMap(newarea);
             }
 
             if (m_zoneId == StormheimZone && m_areaId == StormheimZone)
@@ -3583,6 +3586,23 @@ bool DraenorShipwright::CanOpenCouncil(Player const& player, Council const& coun
         player.GetQuestStatus(council.Quest) == QUEST_STATUS_NONE &&
         player.GetQuestStatus(council.LegacyQuest) == QUEST_STATUS_NONE &&
         player.GetQuestStatus(council.ShipwrightQuest) == QUEST_STATUS_NONE;
+}
+
+DraenorShipwright::Shipyard const& DraenorShipwright::ShipyardForPlayer(Player const& player)
+{
+    return player.GetTeam() == ALLIANCE ? AllianceShipyard : HordeShipyard;
+}
+
+bool DraenorShipwright::HasShipyardSite(Player const& player, Shipyard const& shipyard)
+{
+    auto const* site = player.GetGarrisonPtr();
+    return shipyard.HomeMap == ShipyardForPlayer(player).HomeMap && site && site->GetGarrisonLevel() == 3 &&
+        site->GetGarrisonMapID() == int32(shipyard.HomeMap);
+}
+
+bool DraenorShipwright::OwnsShipyard(Player const& player, Shipyard const& shipyard)
+{
+    return HasShipyardSite(player, shipyard) && player.GetQuestRewardStatus(shipyard.Quest) && player.GetGarrisonPtr()->HasActiveShipyard();
 }
 
 Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, uint32 npcflagmask2)
@@ -10858,6 +10878,35 @@ void Player::UpdateDraenorGarrisonMap(uint32 areaId)
         return;
 
     Map* map = GetMap();
+    auto const& shipyard = DraenorShipwright::ShipyardForPlayer(*this);
+    bool const atShipyard = DraenorShipwright::IsShipyardMap(map->GetId());
+    if (atShipyard || (map->GetId() == Draenor && areaId == shipyard.ShoreArea && DraenorShipwright::OwnsShipyard(*this, shipyard)))
+    {
+        if (GetSession()->PlayerLoading() || GetVehicle() || GetTransport() || isInFlight() || isWatchingMovie())
+            return;
+
+        float const x = GetPositionX(), y = GetPositionY(), z = GetPositionZ();
+        if (atShipyard)
+        {
+            if (map->GetId() == shipyard.DockMap && areaId == shipyard.DockArea && DraenorShipwright::OwnsShipyard(*this, shipyard))
+                return;
+
+            Map* mainland = sMapMgr->CreateBaseMap(Draenor);
+            float const ground = mainland->GetHeight(x, y, z + 4.0f);
+            if (ground > INVALID_HEIGHT)
+                TeleportTo(Draenor, x, y, std::max(z, ground + 0.1f), GetOrientation(), TELE_TO_SEAMLESS);
+        }
+        else
+        {
+            Map* dock = sMapMgr->CreateBaseMap(shipyard.DockMap);
+            float const ground = dock->GetHeight(x, y, z + 2.0f);
+            // Cross only at the shared approach. Deeper inside, the construction changes the floor.
+            if (ground > INVALID_HEIGHT && std::abs(ground - z) < 2.0f && dock->GetAreaId(x, y, ground + 0.1f) == shipyard.DockArea)
+                TeleportTo(shipyard.DockMap, x, y, ground + 0.1f, GetOrientation(), TELE_TO_SEAMLESS);
+        }
+        return;
+    }
+
     if (map->IsGarrison())
     {
         if (GetSession()->PlayerLoading())
@@ -19819,6 +19868,10 @@ bool Player::CanSeeStartQuest(Quest const* quest)
 
 bool Player::CanTakeQuest(Quest const* quest, bool msg)
 {
+    if (auto const* shipyard = DraenorShipwright::ShipyardForConstruction(quest->GetQuestId()))
+        if (!DraenorShipwright::HasShipyardSite(*this, *shipyard) || !GetQuestRewardStatus(shipyard->Report))
+            return false;
+
     if (quest->GetQuestId() == SealingFate::ArmoryTracker)
         return false;
 
@@ -20102,6 +20155,16 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (auto const* shipyard = DraenorShipwright::ShipyardForConstruction(quest->GetQuestId()))
+    {
+        auto const* landing = sSpellMgr->GetSpellTargetPosition(shipyard->ConstructionSpell);
+        if (quest->RewardSpell != shipyard->ConstructionSpell || !landing || landing->target_mapId != shipyard->DockMap ||
+            !IsInWorld() || !IsAlive() || HasPendingTeleport() || isWatchingMovie() ||
+            !DraenorShipwright::HasShipyardSite(*this, *shipyard) || !GetQuestRewardStatus(shipyard->Report) ||
+            GetMapId() != DraenorShipwright::DraenorMap || GetAreaId() != shipyard->ShoreArea)
+            return false;
+    }
+
     if (auto const* council = DraenorShipwright::CouncilForQuest(quest->GetQuestId()))
         if (!DraenorShipwright::AtOwnCouncil(*this, *council))
             return false;
@@ -21129,6 +21192,15 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
     uint32 const quest_id = quest->GetQuestId();
+    auto const* shipyard = DraenorShipwright::ShipyardForConstruction(quest_id);
+    if (shipyard)
+    {
+        auto* surveyor = questGiver ? questGiver->ToCreature() : nullptr;
+        if (!surveyor || surveyor->GetEntry() != DraenorShipwright::Roark || surveyor->GetDBTableGUIDLow() != shipyard->Surveyor ||
+            GetNPCIfCanInteractWith(surveyor->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) != surveyor ||
+            !surveyor->hasInvolvedQuest(quest_id) || !CanRewardQuest(quest, reward, false))
+            return;
+    }
     if (quest_id == SealingFate::ArmoryTracker)
     {
         Creature* quartermaster = questGiver ? questGiver->ToCreature() : nullptr;
@@ -21142,11 +21214,13 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     if (!CanRewardWorldQuest(quest) || !HasEnoughMoney(RequiredQuestMoney(*quest)))
         return;
 
+    CharacterDatabaseTransaction rewardTrans = CharacterDatabase.BeginTransaction();
+    if (shipyard && !GetGarrison()->BuildShipyard(rewardTrans))
+        return;
+
     //this THING should be here to protect code from quest, which cast on player far teleport as a reward
     //should work fine, cause far teleport will be executed in Player::Update()
     SetCanDelayTeleport(true);
-
-    CharacterDatabaseTransaction rewardTrans = CharacterDatabase.BeginTransaction();
 
     RemoveQuestRewardItems(*this, quest);
 
@@ -21158,7 +21232,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
                 if (int32 reqCountCurrency = obj.Amount)
                 {
                     reqCountCurrency *= sDB2Manager.GetCurrencyPrecision(obj.ObjectID);
-                    ModifyCurrency(obj.ObjectID, -reqCountCurrency);
+                    ModifyCurrency(obj.ObjectID, -reqCountCurrency, false, shipyard != nullptr);
                 }
                 break;
             case QUEST_OBJECTIVE_COMPLETE_CRITERIA_TREE:
@@ -25407,6 +25481,8 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     _LoadDailyScallionBed(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_SUNSONG_SCALLION_BED));
     _LoadSunsongGarden(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_SUNSONG_GARDEN));
     _LoadQuestStatusRewarded(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOADQUESTSTATUSREW));
+    if (auto* site = GetGarrisonPtr())
+        site->RestoreShipyard();
     AlliedRaceCityBoard::RestoreIncompleteQuests(*this);
     AmaniCatacombs::RestoreIncompleteQuest(*this);
     if (GetQuestStatus(14477) == QUEST_STATUS_COMPLETE && !GetQuestRewardStatus(14477) &&

@@ -19,6 +19,7 @@
 #include "AchievementMgr.h"
 #include "DraenorGemBoutique.h"
 #include "DraenorInnGuests.h"
+#include "DraenorShipwright.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "GarrisonMgr.h"
@@ -278,12 +279,18 @@ bool Garrison::LoadFromDB(PreparedQueryResult const& garrison, PreparedQueryResu
             bool active = fields[3].GetBool();
             std::string data = fields[4].GetString();
 
-            Plot* plot = GetPlot(plotInstanceId);
-            if (!plot)
-                continue;
-
             auto building = sGarrBuildingStore.LookupEntry(buildingId);
             if (!building)
+                continue;
+
+            Plot* plot = GetPlot(plotInstanceId);
+            if (plotInstanceId == GarrisonConst::Globals::ShipyardPlotID)
+            {
+                if (building->BuildingType != GarrisonConst::Globals::ShipyardBuildingType)
+                    continue;
+                plot = InitializeShipyardPlot();
+            }
+            if (!plot)
                 continue;
 
             plot->BuildingInfo.PacketInfo.emplace();
@@ -3044,6 +3051,79 @@ void Garrison::OnQuestReward(uint32 questID)
         default:
             break;
     }
+}
+
+Plot* Garrison::InitializeShipyardPlot()
+{
+    using namespace GarrisonConst::Globals;
+    auto const& shipyard = DraenorShipwright::ShipyardForPlayer(*_owner);
+    if (GetGarrisonLevel() != MaxLevel || GetGarrisonMapID() != int32(shipyard.HomeMap))
+        return nullptr;
+
+    auto const* instance = sGarrPlotInstanceStore.LookupEntry(ShipyardPlotID);
+    auto const* plot = instance ? sGarrPlotStore.LookupEntry(instance->GarrPlotID) : nullptr;
+    if (!plot)
+        return nullptr;
+
+    // Plot 98 is an exterior dock. It has no level-three town plot spawn.
+    auto& dock = _plots[ShipyardPlotID];
+    dock.PacketInfo.GarrPlotInstanceID = ShipyardPlotID;
+    dock.PacketInfo.PlotType = plot->PlotType;
+    dock.PacketInfo.PlotPos = Position(shipyard.DockX, shipyard.DockY, shipyard.DockZ, shipyard.DockOrientation);
+    return &dock;
+}
+
+bool Garrison::HasActiveShipyard() const
+{
+    auto const* dock = GetPlot(GarrisonConst::Globals::ShipyardPlotID);
+    if (!dock || !dock->BuildingInfo.PacketInfo || !dock->BuildingInfo.PacketInfo->Active)
+        return false;
+    auto const* building = sGarrBuildingStore.LookupEntry(dock->BuildingInfo.PacketInfo->GarrBuildingID);
+    return building && building->BuildingType == GarrisonConst::Globals::ShipyardBuildingType;
+}
+
+bool Garrison::BuildShipyard(CharacterDatabaseTransaction const& trans)
+{
+    using namespace GarrisonConst::Globals;
+    if (HasActiveShipyard())
+        return true;
+
+    auto const* building = sGarrBuildingStore.LookupEntry(ShipyardBuildingID);
+    if (!building || building->BuildingType != ShipyardBuildingType)
+        return false;
+    Plot* dock = InitializeShipyardPlot();
+    if (!dock || dock->BuildingInfo.PacketInfo)
+        return false;
+
+    auto& info = dock->BuildingInfo.PacketInfo.emplace();
+    info.GarrPlotInstanceID = ShipyardPlotID;
+    info.GarrBuildingID = building->ID;
+    info.TimeBuilt = time(nullptr);
+    info.Active = true;
+    dock->db_state_building = DB_STATE_UNCHANGED;
+
+    auto* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHARACTER_GARRISON_BUILDINGS);
+    stmt->setUInt64(0, _owner->GetGUIDLow());
+    stmt->setUInt32(1, info.GarrPlotInstanceID);
+    stmt->setUInt32(2, info.GarrBuildingID);
+    stmt->setUInt64(3, info.TimeBuilt);
+    stmt->setBool(4, info.Active);
+    stmt->setString(5, "");
+    trans->Append(stmt);
+    return true;
+}
+
+void Garrison::RestoreShipyard()
+{
+    auto const& shipyard = DraenorShipwright::ShipyardForPlayer(*_owner);
+    if (HasActiveShipyard() || !_owner->GetQuestRewardStatus(shipyard.Quest) ||
+        GetGarrisonLevel() != GarrisonConst::Globals::MaxLevel || GetGarrisonMapID() != int32(shipyard.HomeMap))
+        return;
+
+    // Older characters may already have paid Roark before plot 98 was saved.
+    auto trans = CharacterDatabase.BeginTransaction();
+    if (BuildShipyard(trans))
+        CharacterDatabase.CommitTransaction(trans);
 }
 
 //! ToDo: chesc for GARRISON_TYPE_CLASS_ORDER

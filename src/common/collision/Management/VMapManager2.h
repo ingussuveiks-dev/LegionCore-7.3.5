@@ -101,6 +101,8 @@ namespace VMAP
             ~VMapManager2();
 
             void InitializeThreadUnsafe(std::unordered_map<uint32, std::vector<uint32>> const& mapData);
+            void InitializeThreadUnsafe(std::unordered_map<uint32, std::vector<uint32>> const& mapData,
+                std::unordered_map<uint32, uint32> const& independentlyLoadedParents);
 
             int loadMap(const char* pBasePath, unsigned int mapId, int x, int y) override;
             bool loadSingleMap(uint32 mapId, const std::string& basePath, uint32 tileX, uint32 tileY);

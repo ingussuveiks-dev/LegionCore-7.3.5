@@ -309,6 +309,9 @@ public:
 
     // Enother
     void OnQuestReward(uint32 questID);
+    bool HasActiveShipyard() const;
+    bool BuildShipyard(CharacterDatabaseTransaction const& trans);
+    void RestoreShipyard();
 
     // Shipment
     void CreateShipment(ObjectGuid const& guid, uint32 count);
@@ -349,6 +352,7 @@ protected:
     uint8 GetActiveMenagerieLevel() const;
     Map* FindMap() const;
     void InitializePlots(uint8 type);
+    Plot* InitializeShipyardPlot();
     GarrisonError CheckBuildingPlacement(uint32 garrPlotInstanceId, uint32 garrBuildingId, bool byQuest = false) const;
     GarrisonError CheckBuildingRemoval(uint32 garrPlotInstanceId) const;
     Player* _owner;

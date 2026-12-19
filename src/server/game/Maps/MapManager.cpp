@@ -22,6 +22,7 @@
 #include "Config.h"
 #include "Corpse.h"
 #include "DatabaseEnv.h"
+#include "DraenorShipwright.h"
 #include "GridDefines.h"
 #include "Group.h"
 #include "GuildMgr.h"
@@ -177,6 +178,12 @@ bool MapManager::CanPlayerEnter(uint32 mapid, Player* player, bool loginCheck)
 
     if (player->isGameMaster())
         return true;
+
+    if (DraenorShipwright::IsShipyardMap(mapid))
+    {
+        auto const& shipyard = DraenorShipwright::ShipyardForPlayer(*player);
+        return mapid == shipyard.DockMap && DraenorShipwright::OwnsShipyard(*player, shipyard);
+    }
 
     if (!entry->IsDungeon() || entry->IsGarrison())
         return true;

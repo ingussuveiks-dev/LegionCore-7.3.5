@@ -41,8 +41,14 @@ namespace MMAP
 
     void MMapManager::InitializeThreadUnsafe(std::unordered_map<uint32, std::vector<uint32>> const& mapData)
     {
+        InitializeThreadUnsafe(mapData, {});
+    }
+
+    void MMapManager::InitializeThreadUnsafe(std::unordered_map<uint32, std::vector<uint32>> const& mapData,
+        std::unordered_map<uint32, uint32> const& independentlyLoadedParents)
+    {
         childMapData = mapData;
-        // the caller must pass the list of all mapIds that will be used in the VMapManager2 lifetime
+        parentMapData.insert(independentlyLoadedParents.begin(), independentlyLoadedParents.end());
         for (std::pair<uint32 const, std::vector<uint32>> const& mapId : mapData)
         {
             loadedMMaps.insert(MMapDataSet::value_type(mapId.first, nullptr));
