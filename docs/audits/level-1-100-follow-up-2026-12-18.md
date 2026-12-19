@@ -153,3 +153,5 @@ Abiem *Fiends from the Netherworld* piedāvājumiem atjaunots *… It Will Come*
 Pārbaudīti vēl 14 vēsturiskie uzdevumi, tostarp vecās darbības pie Eitrigg, Neeru un Bath’rah. Atlikušas 34 neklasificētas atslēgtu priekšnoteikumu saites. [Vēsturisko skriptu audits](historical-quest-callbacks-2026-12-19.md)
 
 Abas *The Wavespeaker* nodošanas darbojas pie Valoren. *Free Wil’hai* ieskaiti piešķir pēc trim atšķirīgiem sarucinātiem taustekļiem un Wil’hai faktiskās aizpeldēšanas. Serverī pārbaudītas abu frakciju atlīdzības, peta un grupas ieskaite, atmešana un atkārtota taustekļa nāve. Kopā noņemtas 502 aizstātas būves un atrites datnes ar 28 663 028 343 baitiem. [Free Wil’hai audits](vashjir-free-wilhai-2026-12-19.md)
+
+*Scalding Shrooms* izturēja pārbaudi līdz atlīdzībai ar esošajiem savākšanas objektiem. *Into the Totem* tagad ieskaita īstu nāvi pie tiesīga spēlētāja totēma un saglabā standarta peta un grupas ieskaiti. [Scalding Chasm savākšanas audits](vashjir-confinement-totem-2026-12-19.md)

@@ -65,6 +65,7 @@
 #include "BrokenPrecipice.h"
 #include "GorenTunnels.h"
 #include "PeachickRescue.h"
+#include "VashjirConfinement.h"
 #include "StonecragArchaeology.h"
 #include "FelsoulHuntRide.h"
 #include "DenOfWolves.h"
@@ -5671,6 +5672,19 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
                 }
             }
         }
+    }
+
+    if (GetId() == VashjirConfinement::MapId && spellId == VashjirConfinement::SummonSpell && entry == VashjirConfinement::Totem &&
+        properties && properties->ID == VashjirConfinement::Properties)
+    {
+        auto* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || !owner->IsAlive() || owner->GetAreaId() != VashjirConfinement::Area ||
+            owner->GetQuestStatus(VashjirConfinement::Quest) != QUEST_STATUS_INCOMPLETE)
+        {
+            delete summon;
+            return nullptr;
+        }
+        owner->BindQuestObject(VashjirConfinement::Quest, summon, false);
     }
 
     if (GetId() == PeachickRescue::MapId && spellId == PeachickRescue::RescueSpell && entry == PeachickRescue::Rescued &&

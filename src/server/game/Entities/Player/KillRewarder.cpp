@@ -43,6 +43,7 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "VashjirBattlemaiden.h"
+#include "VashjirConfinement.h"
 #include "VashjirWilhai.h"
 #include "VermillionBattle.h"
 #include "DreamgroveJourney.h"
@@ -308,6 +309,32 @@ inline void KillRewarder::_RewardReputation(Player* player, float rate)
     player->RewardReputation(_victim, rate, _killer == player);
 }
 
+static bool CanCaptureVashjirDefiler(Player& recipient, Creature const& victim)
+{
+    using namespace VashjirConfinement;
+    if (!IsDefiler(victim.GetEntry()) || victim.GetMapId() != MapId ||
+        recipient.GetQuestStatus(VashjirConfinement::Quest) != QUEST_STATUS_INCOMPLETE || !recipient.InSamePhase(&victim) ||
+        !recipient.IsAtGroupRewardDistance(&victim))
+        return false;
+
+    std::list<Creature*> totems;
+    victim.GetCreatureListWithEntryInGrid(totems, VashjirConfinement::Totem, Radius);
+    return std::any_of(totems.begin(), totems.end(), [&](Creature const* totem)
+    {
+        auto const* summon = totem->ToTempSummon();
+        if (!summon || !summon->IsAlive() || summon->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonSpell ||
+            !summon->InSamePhase(&victim) || !summon->IsWithinDistInMap(&victim, Radius))
+            return false;
+        auto* owner = summon->GetSummoner();
+        auto* player = owner ? owner->ToPlayer() : nullptr;
+        auto const scope = summon->GetQuestObjectScope().lock();
+        return player && player->IsAlive() && player->GetQuestStatus(VashjirConfinement::Quest) == QUEST_STATUS_INCOMPLETE &&
+            (player == &recipient || (recipient.GetGroup() && recipient.GetGroup() == player->GetGroup() &&
+                player->IsAtGroupRewardDistance(&victim))) && scope && !scope->Cancelled && scope->Owner == player->GetGUID() &&
+            scope->CancellationReceipt() == player->GetQuestCancellationReceipt(VashjirConfinement::Quest);
+    });
+}
+
 inline void KillRewarder::_RewardKillCredit(Player* player)
 {
     // 4.4. Give kill credit (player must not be in group, or he must be alive or without corpse).
@@ -316,6 +343,8 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            auto confinementReceipt = CanCaptureVashjirDefiler(*player, *creature)
+                ? player->GetQuestCancellationReceipt(VashjirConfinement::Quest) : nullptr;
             uint32 const wilhaiTentacle = victimEntry == VashjirWilhai::Shrunken && creature->GetMapId() == VashjirWilhai::MapId &&
                 creature->GetCreatureData() && creature->GetCreatureData()->id == VashjirWilhai::Tentacle && player->InSamePhase(creature)
                 ? VashjirWilhai::TentacleBit(creature->GetDBTableGUIDLow()) : 0;
@@ -451,6 +480,9 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
 
             player->AddDelayedEvent(50, [=]() -> void
             {
+                if (confinementReceipt && !confinementReceipt->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(VashjirConfinement::Quest) == confinementReceipt)
+                    player->KilledMonsterCredit(VashjirConfinement::Capture);
                 if (wilhaiReceipt && !wilhaiReceipt->load(std::memory_order_acquire) &&
                     player->GetQuestCancellationReceipt(VashjirWilhai::QuestId) == wilhaiReceipt)
                 {
