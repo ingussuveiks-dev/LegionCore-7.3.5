@@ -117,3 +117,5 @@ Abās *Come Prepared* versijās esošās kuģu lādes deva īstos komplektus. Ab
 Tanaris, Ashenvale, Felwood un Thousand Needles audita izlasē klasificēti vēl 36 vēsturiskie zari. Atlikušas 273 neklasificētas atslēgtu priekšnoteikumu saites. Dubultās vai atšķirīgās arhīvu saites pārbauda pēc atsevišķajiem uzdevumu ID. [Četru zonu vēsturisko zaru pārbaude](tanaris-ashenvale-felwood-needles-retired-routes-2026-12-19.md)
 
 Badlands, Blasted Lands, Searing Gorge un Winterspring izlasē klasificēti vēl 34 vēsturiskie zari. Atlikušas 239 neklasificētas atslēgtu priekšnoteikumu saites. Divi vecie uzdevumi ar atlikušām SmartAI darbībām paliek atsevišķi pārbaudāmi. [Četru zonu vēsturisko zaru pārbaude](badlands-blasted-searing-winterspring-retired-routes-2026-12-19.md)
+
+Redridge, Arathi, Azshara, Barrens un Un’Goro datos klasificēti vēl 33 vēsturiskie zari. Atlikušas 206 neklasificētas atslēgtu priekšnoteikumu saites. [Piecu zonu vēsturisko zaru pārbaude](redridge-arathi-azshara-barrens-ungoro-retired-routes-2026-12-19.md)
