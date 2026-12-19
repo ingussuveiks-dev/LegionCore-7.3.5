@@ -123,3 +123,5 @@ Redridge, Arathi, Azshara, Barrens un Un’Goro datos klasificēti vēl 33 vēst
 Abām *Honor and Privilege* versijām virs ūdens atjaunots personiskais balons un ierašanās replika. Pārbaudīti abi sākotnējie mērķi, signālraķetes lidojums, atlīdzība un *Welcome News* nodošana abās alās. Kopā noņemtas 394 aizstātas būves un atrites datnes ar 22 654 461 034 baitiem. [Vashj’ir glābšanas balona audits](vashjir-honor-and-privilege-2026-12-19.md)
 
 Tenebrous Cavern atjaunota Sergeant Gertrude sākotnējā vieta. Pārbaudīta abu Horde uzdevumu pieņemšana, īstā karoga saņemšana un *Sira’kess Slaying* ar četru veidu pretiniekiem līdz atlīdzībai. Izgāja arī Alliance medību zars. Kopā noņemtas 398 aizstātas būves un atrites datnes ar 22 853 107 056 baitiem. [Sergeant Gertrude audits](vashjir-sergeant-gertrude-2026-12-19.md)
+
+Dustwallow, Stormwind, Orgrimmar un veco Warrior uzdevumu atlasē klasificēti vēl 33 vēsturiskie zari. Atlikušas 173 neklasificētas atslēgtu priekšnoteikumu saites. 1713, 4941 un 5727 vēl ir skriptu darbības, kas jāpārbauda atsevišķi. [Vēsturisko zaru pārbaude](dustwallow-capitals-warrior-retired-routes-2026-12-19.md)
