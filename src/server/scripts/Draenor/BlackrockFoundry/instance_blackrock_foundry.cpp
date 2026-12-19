@@ -1,4 +1,33 @@
 #include "blackrock_foundry.h"
+#include "FoundryQuestVault.h"
+#include "GameObjectAI.h"
+
+namespace
+{
+    struct IronMaiden
+    {
+        uint32 Entry;
+        uint32 Spawn;
+        ObjectGuid Guid;
+        bool Defeated = false;
+    };
+}
+
+struct go_foundry_shatari_vault final : GameObjectAI
+{
+    explicit go_foundry_shatari_vault(GameObject* object) : GameObjectAI(object) {}
+
+    bool CanBeVisibleFor(WorldObject const* viewer) const override
+    {
+        Player const* player = viewer ? viewer->ToPlayer() : nullptr;
+        return !FoundryQuestVault::IsVault(*go) || (player && FoundryQuestVault::CanSee(*go, *player));
+    }
+
+    bool GossipHello(Player* player, bool) override
+    {
+        return FoundryQuestVault::IsVault(*go) && (!player || !FoundryQuestVault::CanOpen(*go, *player));
+    }
+};
 
 class instance_blackrock_foundry : public InstanceMapScript
 {
@@ -10,6 +39,12 @@ public:
         instance_blackrock_foundry_InstanceMapScript(InstanceMap* map) : InstanceScript(map) {}
 
         WorldLocation loc_res_pla;
+        ObjectGuid QuestVault;
+        std::array<IronMaiden, 3> IronMaidens{{
+            {77231, 502372, {}},
+            {77477, 502370, {}},
+            {FoundryQuestVault::AdmiralGaran, 502369, {}}
+        }};
 
         void Initialize() override
         {
@@ -17,9 +52,48 @@ public:
             SetBossNumber(MaxBossData);
         }
 
-        void OnCreatureCreate(Creature* creature) override {}
+        void OnCreatureCreate(Creature* creature) override
+        {
+            for (auto& maiden : IronMaidens)
+                if (creature->GetEntry() == maiden.Entry && creature->GetDBTableGUIDLow() == maiden.Spawn)
+                {
+                    maiden.Guid = creature->GetGUID();
+                    maiden.Defeated = false;
+                    break;
+                }
+        }
 
-        void OnGameObjectCreate(GameObject* gameObject) override {}
+        void OnGameObjectCreate(GameObject* gameObject) override
+        {
+            if (FoundryQuestVault::IsVault(*gameObject))
+                QuestVault = gameObject->GetGUID();
+        }
+
+        void OnUnitDeath(Unit* unit) override
+        {
+            auto* creature = unit->ToCreature();
+            if (!creature || FoundryQuestVault::HasVictory(*this))
+                return;
+
+            auto defeated = std::find_if(IronMaidens.begin(), IronMaidens.end(),
+                [creature](IronMaiden const& maiden) { return maiden.Guid == creature->GetGUID(); });
+            if (defeated == IronMaidens.end() || !creature->IsDamageEnoughForLootingAndReward() || !creature->GetLootRecipient())
+                return;
+            defeated->Defeated = true;
+
+            for (auto& maiden : IronMaidens)
+            {
+                if (auto const* member = instance->GetCreature(maiden.Guid); member && member->IsAlive())
+                    maiden.Defeated = false;
+                if (!maiden.Defeated)
+                    return;
+            }
+
+            CreditScriptedEncounter(FoundryQuestVault::AdmiralGaran, creature, nullptr);
+            if (FoundryQuestVault::HasVictory(*this))
+                if (auto* vault = instance->GetGameObject(QuestVault))
+                    vault->UpdateObjectVisibility();
+        }
 
         void SetData(uint32 type, uint32 data) override {}
 
@@ -55,4 +129,5 @@ public:
 void AddSC_instance_blackrock_foundry()
 {
     new instance_blackrock_foundry();
+    RegisterGameObjectAI(go_foundry_shatari_vault);
 }

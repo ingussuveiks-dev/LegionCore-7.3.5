@@ -132,6 +132,7 @@
 #include "DraenorNumismatics.h"
 #include "HellfireCitadelAttunements.h"
 #include "HighmaulRingLoot.h"
+#include "FoundryQuestVault.h"
 #include "DraenorWarPlanning.h"
 #include "DenOfWolves.h"
 #include "LunarfallPortal.h"
@@ -12399,6 +12400,12 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
             return;
         }
 
+        if (go->IsPersonal() && FoundryQuestVault::IsVault(*go) && !FoundryQuestVault::CanOpen(*go, *this))
+        {
+            SendLootRelease(guid);
+            return;
+        }
+
         auto darkmoonSource = DarkmoonCrafting::FindMaterialSource(go->GetEntry());
         if ((go->GetEntry() == BloodcupBraid::Plant && !BloodcupBraid::CanGather(*go, *this)) ||
             (darkmoonSource && !DarkmoonCrafting::CanGather(*go, *this, *darkmoonSource)) ||
@@ -12900,6 +12907,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
 
                     if (go->GetGOInfo()->chest.chestPersonalLoot && !DraenorInn::ForChest(*go) && !QuestLootChest::IsEyeHolder(*go) &&
                         !QuestLootChest::IsBlackMarketShipment(*go) &&
+                        !FoundryQuestVault::IsVault(*go) &&
                         !OurLastHope::IsRack(go->GetMapId(), go->GetEntry(), go->GetDBTableGUIDLow()))
                     {
                         if(PersonalLootData const* plData = sObjectMgr->GetPersonalLootData(go->GetEntry()))
