@@ -10,6 +10,7 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "VashjirDisguise.h"
+#include "vashjir_fuel_station.h"
 
 namespace VashjirDisguise
 {
@@ -375,25 +376,35 @@ public:
 
     bool OnGossipHello(Player* player, Creature* engineer) override
     {
-        if (!CanStart(*player, *engineer))
-            return false;
         auto const& route = For(*player);
-        auto* status = player->getQuestStatus(route.Quest);
-        if (status && status->Status == QUEST_STATUS_COMPLETE && !(status->SavedScriptData & StoryWatched))
-            player->IncompleteQuest(route.Quest);
-        if (!player->IsActiveQuest(route.Quest) && !player->GetQuestRewardStatus(route.Quest))
+        bool const canReplay = CanStart(*player, *engineer);
+        if (canReplay)
+            if (auto const* status = player->getQuestStatus(route.Quest);
+                status && status->Status == QUEST_STATUS_COMPLETE && !(status->SavedScriptData & StoryWatched))
+                player->IncompleteQuest(route.Quest);
+        bool const offerReplay = canReplay && (player->IsActiveQuest(route.Quest) || player->GetQuestRewardStatus(route.Quest)) &&
+            sBroadcastTextStore.LookupEntry(route.ReplayText);
+
+        auto fuel = VashjirFuelStation::Products.size();
+        if (VashjirFuelStation::AtEngineer(*player, *engineer))
+        {
+            VashjirFuelStation::RepairLegacyStatus(*player);
+            fuel = VashjirFuelStation::EvaluationIndex(*player);
+        }
+        bool const offerFuel = fuel < VashjirFuelStation::Products.size();
+        if (!offerReplay && !offerFuel)
             return false;
-        auto const* text = sBroadcastTextStore.LookupEntry(route.ReplayText);
-        if (!text)
-            return false;
+
         player->PlayerTalkClass->ClearMenus();
         player->PrepareQuestMenu(engineer->GetGUID());
         auto& menu = player->PlayerTalkClass->GetGossipMenu();
         menu.SetMenuId(GossipMenu);
-        menu.AddMenuItem(0, GossipOptionNpc::None,
-            sDB2Manager.GetBroadcastTextValue(text, player->GetSession()->GetSessionDbcLocale(), player->getGender()),
-            GOSSIP_SENDER_MAIN, route.Quest, "", 0);
-        player->PlayerTalkClass->SendGossipMenu(player->GetGossipTextId(engineer), engineer->GetGUID());
+        if (offerReplay)
+            VashjirFuelStation::AddOption(*player, 0, route.ReplayText, route.Quest);
+        if (offerFuel)
+            VashjirFuelStation::AddOption(*player, 1, VashjirFuelStation::ReviewOptions[fuel], VashjirFuelStation::Review + uint32(fuel));
+        uint32 const text = offerFuel ? (player->GetTeam() == HORDE ? 16106 : 16105) : player->GetGossipTextId(engineer);
+        player->PlayerTalkClass->SendGossipMenu(text, engineer->GetGUID());
         return true;
     }
 
@@ -405,8 +416,15 @@ public:
         {
             auto const& route = For(*player);
             auto const& menu = player->PlayerTalkClass->GetGossipMenu();
-            if (menuId != GossipMenu || menu.GetMenuId() != GossipMenu || index != 0 ||
-                menu.GetMenuItemAction(index) != route.Quest || !CanStart(*player, *me) ||
+            if (menuId != GossipMenu || menu.GetMenuId() != GossipMenu || menu.GetMenuItemSender(index) != GOSSIP_SENDER_MAIN)
+                return;
+            auto const action = menu.GetMenuItemAction(index);
+            if (index == 1)
+            {
+                VashjirFuelStation::Evaluate(*player, *me, action);
+                return;
+            }
+            if (index != 0 || action != route.Quest || !CanStart(*player, *me) ||
                 (!player->IsActiveQuest(route.Quest) && !player->GetQuestRewardStatus(route.Quest)))
                 return;
             player->PlayerTalkClass->SendCloseGossip();

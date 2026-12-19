@@ -873,6 +873,11 @@ void AddSC_vashjir_oil_pump()
     RegisterSpellScript(spell_vashjir_extract_oil);
 }
 
+void AddSC_vashjir_fuel_station()
+{
+    new VashjirFuelStation::go_vashjir_fuel_station();
+}
+
 void AddSC_zone_vashjir()
 {
     using namespace RiseFromDeep;
@@ -909,6 +914,7 @@ void AddSC_zone_vashjir()
     AddSC_vashjir_rescue_balloon();
     AddSC_vashjir_disguise();
     AddSC_vashjir_oil_pump();
+    AddSC_vashjir_fuel_station();
     RegisterCreatureAI(npc_vashjir_terrace_handoff);
     RegisterCreatureAI(npc_vashjir_terrace_wavespeaker);
     RegisterSpellScript(spell_vashjir_terrace_handoff);

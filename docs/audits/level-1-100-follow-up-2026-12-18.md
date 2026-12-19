@@ -145,3 +145,5 @@ Abās eļļas ieguves versijās pumpis vairs nepaslēpj līķi pirms laupījuma 
 Alliance *Promontory Point* var nodot pie īstā Taylor novietojuma uz Promontory Point. Serverī pārbaudītas abu frakciju nodošanas, trīs pretinieku veidu ieskaite un abas *Clearing the Defiled* atlīdzības. Kopā noņemtas 463 aizstātas būves un atrites datnes ar 26 670 922 784 baitiem. [Promontory Point audits](vashjir-promontory-point-2026-12-19.md)
 
 Abos arhīvos saskan vēl 36 vēsturisko uzdevumu priekšnoteikumi, un tiem neatradu izmantojamu piedāvājumu. Palikušas 48 neklasificētas atslēgtu priekšnoteikumu saites. [Vēsturisko priekšnoteikumu audits](historical-disabled-predecessor-routes-2026-12-19.md)
+
+Abās Vashj’ir alās atjaunotas degvielas stacijas. Serverī pārbaudītas piecas īstās devas, pieci maisījumu rezultāti, pilnas somas, atmešana un atlīdzība pēc pareizā inženiera pārbaudes abās frakcijās. Kopā noņemtas 482 aizstātas būves un atrites datnes ar 27 666 711 438 baitiem. [Degvielas staciju audits](vashjir-fuel-station-2026-12-19.md)

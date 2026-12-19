@@ -42,6 +42,7 @@
 #include "SkullcrusherTheMountain.h"
 #include "VashjirBattlemaiden.h"
 #include "VashjirDisguise.h"
+#include "VashjirFuelStation.h"
 #include "VashjirTerraceWavespeaker.h"
 #include "WardensBreakingOut.h"
 #include "OurLastHope.h"
@@ -19874,6 +19875,17 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (VashjirFuelStation::IsQuest(quest->GetQuestId()))
+    {
+        auto const* progress = getQuestStatus(quest->GetQuestId());
+        if (!progress || !(progress->SavedScriptData & VashjirFuelStation::Evaluated))
+        {
+            if (GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_COMPLETE)
+                IncompleteQuest(quest->GetQuestId());
+            return false;
+        }
+    }
+
     if (VashjirDisguise::IsQuest(quest->GetQuestId()))
     {
         auto const* progress = getQuestStatus(quest->GetQuestId());
@@ -21649,6 +21661,17 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
                 items.Add(KorothBanner::Banner, 1);
             if (questId == WoodsEndCoffer::Quest)
                 items.Add(WoodsEndCoffer::Artifact, 1);
+            if (VashjirFuelStation::IsQuest(questId))
+            {
+                if (auto const* status = getQuestStatus(questId))
+                {
+                    for (std::size_t index = 0; index < VashjirFuelStation::Doses.size(); ++index)
+                        if (auto const count = VashjirFuelStation::DoseCount(status->SavedScriptData, index))
+                            items.Add(VashjirFuelStation::Doses[index], count);
+                    if (auto const product = VashjirFuelStation::PendingProduct(status->SavedScriptData))
+                        items.Add(product, 1);
+                }
+            }
         }
     }
     items.Apply(*this);
