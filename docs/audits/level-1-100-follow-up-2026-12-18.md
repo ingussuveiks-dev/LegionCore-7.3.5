@@ -135,3 +135,5 @@ Tirisfal, Silverpine, Westfall, Loch Modan, Hinterlands un Desolace atlasē klas
 Pazemes, pilsētu un tuvējo zonu atlasē klasificēti vēl 29 vēsturiskie zari. Atsevišķi klasificēts arī *A Dark Threat, Remembered* 26155 no izņemtās Loch Modan beta ķēdes. Atlikušas 107 neklasificētas atslēgtu priekšnoteikumu saites. [Pazemes uzdevumu un Loch Modan beta audits](classic-dungeons-and-loch-beta-retired-routes-2026-12-19.md)
 
 Tenebrous Cavern izņemts liekais Alliance inženiera novietojums, kas tiešā pārbaudē uzbruka Horde spēlētājam pie Fiasco. Abi īstie inženieri joprojām piedāvā savas frakcijas uzdevumus. Kopā noņemtas 423 aizstātas būves un atrites datnes ar 24 204 121 451 baitu. [Tenebrous Cavern inženieru audits](vashjir-tenebrous-stray-engineer-2026-12-19.md)
+
+Abām *Put It On* versijām izvietota personiskā aina. Serverī pārbaudīta atmešana, atkārtota pieņemšana, aizsarga kustība, atgriešanās apstiprinājums, atlīdzība un atkārtotas noskatīšanās izvēle. Klienta kamera, staru efekts un skaņa vēl jāpārbauda. Kopā noņemtas 440 aizstātas būves un atrites datnes ar 25 163 196 023 baitiem. [Put It On audits](vashjir-put-it-on-2026-12-19.md)

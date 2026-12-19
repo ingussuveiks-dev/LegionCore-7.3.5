@@ -41,6 +41,7 @@
 #include "NordrassilSummit.h"
 #include "SkullcrusherTheMountain.h"
 #include "VashjirBattlemaiden.h"
+#include "VashjirDisguise.h"
 #include "VashjirTerraceWavespeaker.h"
 #include "WardensBreakingOut.h"
 #include "OurLastHope.h"
@@ -19873,6 +19874,17 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (VashjirDisguise::IsQuest(quest->GetQuestId()))
+    {
+        auto const* progress = getQuestStatus(quest->GetQuestId());
+        if (!progress || !(progress->SavedScriptData & VashjirDisguise::StoryWatched))
+        {
+            if (GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_COMPLETE)
+                IncompleteQuest(quest->GetQuestId());
+            return false;
+        }
+    }
+
     if (NespirahContact::IsDialogueQuest(quest->GetQuestId()) &&
         !GetQuestObjectiveData(quest->GetQuestId(), NespirahContact::Duarn))
     {

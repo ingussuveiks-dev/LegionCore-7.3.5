@@ -25,6 +25,7 @@
 #include "SpellScript.h"
 #include "VashjirBattlemaiden.h"
 #include "VashjirTerraceWavespeaker.h"
+#include "vashjir_disguise.h"
 #include "WakeOfDestruction.h"
 #include "Vehicle.h"
 
@@ -856,6 +857,14 @@ void AddSC_vashjir_rescue_balloon()
     RegisterCreatureAI(npc_vashjir_rescue_balloon);
 }
 
+void AddSC_vashjir_disguise()
+{
+    using namespace VashjirDisguise;
+    new npc_vashjir_disguise_engineer();
+    RegisterCreatureAI(npc_vashjir_disguise_avatar);
+    new player_vashjir_disguise();
+}
+
 void AddSC_zone_vashjir()
 {
     using namespace RiseFromDeep;
@@ -890,6 +899,7 @@ void AddSC_zone_vashjir()
     RegisterCreatureAI(npc_vashjir_injured_lookout);
     RegisterCreatureAI(npc_vashjir_losing_ground_seahorse);
     AddSC_vashjir_rescue_balloon();
+    AddSC_vashjir_disguise();
     RegisterCreatureAI(npc_vashjir_terrace_handoff);
     RegisterCreatureAI(npc_vashjir_terrace_wavespeaker);
     RegisterSpellScript(spell_vashjir_terrace_handoff);
