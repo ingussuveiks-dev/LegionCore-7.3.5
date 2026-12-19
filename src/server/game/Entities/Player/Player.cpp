@@ -36180,6 +36180,17 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
 
     SendNewItem(newitem, uint32(item->count), false, false, true, loot->bonusLoot);
 
+    // A Goren's Feast counts each stomach when it is looted from a real goren corpse.
+    constexpr uint32 GorensFeast = 34339;
+    constexpr uint32 EngorgedStomach = 110278;
+    constexpr uint32 StomachCollected = 78289;
+    if (ItemID == EngorgedStomach && GetMapId() == 1116 && loot->isOpen && loot->objGuid.IsCreature() &&
+        newitem->GetOwnerGUID() == GetGUID() && GetQuestStatus(GorensFeast) == QUEST_STATUS_INCOMPLETE)
+        if (Creature* source = GetMap()->GetCreature(loot->objGuid); source && source->getDeathState() == CORPSE &&
+            (loot->loot_type == LOOT_CORPSE || loot == GetPersonalLoot(source->GetGUID())) &&
+            (source->GetEntry() == 78255 || source->GetEntry() == 78256 || source->GetEntry() == 78269))
+            KilledMonsterCredit(StomachCollected);
+
     // A Slip of the Hand is discovered by gathering Aethril directly.
     // Keep the rare discovery on the successful herb pickup, so opening the
     // loot window, killing a Withered, or adding herbs from an item cannot roll it.
