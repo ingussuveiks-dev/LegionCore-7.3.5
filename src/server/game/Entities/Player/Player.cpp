@@ -44,6 +44,7 @@
 #include "VashjirDisguise.h"
 #include "VashjirFuelStation.h"
 #include "VashjirPrisoners.h"
+#include "VashjirTorrent.h"
 #include "VashjirWilhai.h"
 #include "VashjirTerraceWavespeaker.h"
 #include "WardensBreakingOut.h"
@@ -21093,6 +21094,11 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
         m_RewardedQuestsSave[quest_id] = QUEST_DEFAULT_SAVE_TYPE;
     }
     
+    // Keep an earned Torrent available while its owner decides on the follow-up popup.
+    if (quest_id == VashjirTorrent::Extermination && questGiver == this)
+        if (auto* torrent = GetVehicleCreatureBase(); VashjirTorrent::OwnsTorrent(torrent, *this) && torrent->GetEntry() == VashjirTorrent::Possessed)
+            torrent->AI()->DoAction(VashjirTorrent::PrepareHallazealOffer);
+
     // Must come after the insert in m_RewardedQuests because of spell_area check
     RemoveActiveQuest(quest_id);
 
@@ -22884,6 +22890,10 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
 
         if (questid == 40216 && (entry == 97441 || real_entry == 97441))
             continue; // Addie's owner-scoped hunting controller owns all skill counters.
+
+        if (questid == VashjirTorrent::Hallazeal && real_entry == VashjirTorrent::HallazealBoss &&
+            !VashjirTorrent::FoughtHallazeal(killed, *this))
+            continue;
 
         if (real_entry == GorgorekAwakening::Duurg &&
             (questid == GorgorekAwakening::AllianceQuest || questid == GorgorekAwakening::HordeQuest) &&

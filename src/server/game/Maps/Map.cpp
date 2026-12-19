@@ -4434,17 +4434,26 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 {
     Player* torrentRider = nullptr;
     uint32 torrentQuest = 0;
-    if (entry == VashjirTorrent::Possessed && spellId == VashjirTorrent::Summon)
+    if ((entry == VashjirTorrent::Possessed || entry == VashjirTorrent::Vengeful) && spellId == VashjirTorrent::Summon)
     {
         torrentRider = summoner ? summoner->ToPlayer() : nullptr;
         auto* source = GetCreature(targetGuid);
         if (!torrentRider || GetId() != VashjirTorrent::MapId || !properties || properties->ID != VashjirTorrent::Properties ||
-            !VashjirTorrent::CanBind(source, *torrentRider) || !source->IsWithinDist3d(&pos, 5.f))
+            !source || !source->IsWithinDist3d(&pos, 5.f))
+            return nullptr;
+        if (entry == VashjirTorrent::Vengeful && VashjirTorrent::CanContinue(source, *torrentRider))
+            torrentQuest = VashjirTorrent::Hallazeal;
+        else if (VashjirTorrent::CanBind(source, *torrentRider))
+        {
+            torrentQuest = VashjirTorrent::QuestFor(source, *torrentRider);
+            if ((entry == VashjirTorrent::Vengeful) != (torrentQuest == VashjirTorrent::Hallazeal))
+                return nullptr;
+        }
+        else
             return nullptr;
         for (auto const& guid : *torrentRider->GetSummonList(entry))
             if (auto* existing = GetCreature(guid); existing && existing->IsAlive() && !existing->IsDespawn())
                 return nullptr;
-        torrentQuest = VashjirTorrent::QuestFor(source, *torrentRider);
         viewerGuid = torrentRider->GetGUID();
     }
 

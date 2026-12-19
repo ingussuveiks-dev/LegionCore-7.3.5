@@ -60,6 +60,7 @@
 #include "Spell.h"
 #include "AzrajarStandard.h"
 #include "CharmingDeception.h"
+#include "VashjirTorrent.h"
 #include "PrimalFury.h"
 #include "OutOfDarkness.h"
 #include "ArboretumSerpent.h"
@@ -859,6 +860,16 @@ void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTar
         return;
 
     uint32 effectMask = 1 << effIndex;
+    // Both Vengeful Torrent attacks select a destination, then nearby enemies.
+    // The destination alone does not populate the effect's unit targets.
+    if ((m_spellInfo->Id == VashjirTorrent::AquaticBlast || m_spellInfo->Id == VashjirTorrent::ConcussiveSplash) &&
+        targetType.GetTarget() == TARGET_DEST_NEARBY_ENTRY)
+    {
+        if (!(effectMask & processedEffectMask))
+            SelectImplicitNearbyTargets(effIndex, targetType, effectMask);
+        return;
+    }
+
     // set the same target list for all effects
     // some spells appear to need this, however this requires more research
     switch (targetType.GetSelectionCategory())

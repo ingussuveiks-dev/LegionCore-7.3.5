@@ -4795,7 +4795,8 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
                     aura->GetId() != VashjirTorrent::Bind ||
                     aura->GetCasterGUID() != player->GetGUID() || !VashjirTorrent::CanBind(source, *player))
                     return;
-                summon = player->GetMap()->SummonCreature(entry, source->GetPosition(), properties, duration, player, source->GetGUID(), m_spellInfo->Id);
+                uint32 const torrent = VashjirTorrent::QuestFor(source, *player) == VashjirTorrent::Hallazeal ? VashjirTorrent::Vengeful : entry;
+                summon = player->GetMap()->SummonCreature(torrent, source->GetPosition(), properties, duration, player, source->GetGUID(), m_spellInfo->Id);
             }
             else if (entry == PirateAccuracy::PersonalBoat && m_spellInfo->Id == PirateAccuracy::Sail)
             {

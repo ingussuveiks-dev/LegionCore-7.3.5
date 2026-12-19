@@ -2,6 +2,7 @@
 #define LEGIONCORE_VASHJIR_TORRENT_SCRIPT_H
 
 #include "Item.h"
+#include "Map.h"
 #include "QuestObjectScope.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
@@ -42,7 +43,12 @@ struct npc_vashjir_possessed_torrent : ScriptedAI
         _source = me->GetTargetGUID();
         auto* summon = me->ToTempSummon();
         if (summon)
+        {
             _owner = summon->GetSummonerGUID();
+            if (me->GetEntry() == Vengeful)
+                if (auto* player = ObjectAccessor::GetPlayer(*me, _owner))
+                    _fromPreviousRide = CanContinue(me->GetMap()->GetCreature(_source), *player);
+        }
         ScriptedAI::InitializeAI();
         me->SetCanFly(true);
         me->SetDisableGravity(true);
@@ -55,6 +61,26 @@ struct npc_vashjir_possessed_torrent : ScriptedAI
             ScriptedAI::OnCharmed(apply);
     }
 
+    void DoAction(int32 action) override
+    {
+        auto* player = ObjectAccessor::GetPlayer(*me, _owner);
+        if (action != PrepareHallazealOffer || _offerScope || _quest != Extermination || !player || !OwnsTorrent(me, *player) ||
+            player->GetVehicleCreatureBase() != me || player->GetQuestStatus(Extermination) != QUEST_STATUS_COMPLETE ||
+            !player->GetQuestRewardStatus(Extermination))
+            return;
+
+        auto scope = me->GetQuestObjectScope().lock();
+        if (!scope || scope->CancellationReceipt() != player->GetQuestCancellationReceipt(Extermination) ||
+            !scope->Unregister(me->GetGUID()))
+            return;
+        // Carry only the already boarded vehicle across the reward. The old
+        // attempt still cancels its own scope and all of its other objects.
+        _offerScope = std::make_shared<QuestObjectScope>();
+        _offerScope->Owner = _owner;
+        me->BindQuestObjectScope(_offerScope, false);
+        me->SetCustomData(Hallazeal);
+    }
+
     void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
     {
         auto* player = passenger->ToPlayer();
@@ -63,23 +89,34 @@ struct npc_vashjir_possessed_torrent : ScriptedAI
             return;
         if (!apply)
         {
+            LeaveTempleCombat(*player);
             me->DespawnOrUnsummon(1);
             return;
         }
 
         auto* source = me->GetMap()->GetCreature(_source);
-        uint32 const quest = QuestFor(source, *player);
+        uint32 const quest = _fromPreviousRide ? Hallazeal : QuestFor(source, *player);
         auto const scope = me->GetQuestObjectScope().lock();
-        if (_quest || !quest || !source->IsAlive() || source->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE) ||
-            !source->InSamePhase(player) || vehicle->GetPassenger(0) != player ||
+        if (_quest || !quest || (me->GetEntry() == Vengeful) != (quest == Hallazeal) ||
+            (!_fromPreviousRide && (!source || !source->IsAlive() || source->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE) ||
+            !source->InSamePhase(player))) || vehicle->GetPassenger(0) != player ||
             player->GetVehicleCreatureBase() != me || !scope || scope->Cancelled || scope->Owner != _owner ||
             scope->CancellationReceipt() != player->GetQuestCancellationReceipt(quest))
             return;
 
         _quest = quest;
-        source->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-        source->DespawnOrUnsummon(1);
-        if (_quest == Extermination && player->GetQuestStatus(Extermination) == QUEST_STATUS_INCOMPLETE &&
+        if (!_fromPreviousRide)
+        {
+            source->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+            source->DespawnOrUnsummon(1);
+        }
+        if (_quest == Hallazeal)
+        {
+            _addedTemplePhase = !player->InSamePhase(TempleCombatPhase);
+            player->SetPhaseMask(player->GetPhaseMask() | TempleCombatPhase, true);
+            me->SetPhaseMask(player->GetPhaseMask(), true);
+        }
+        else if (player->GetQuestStatus(Extermination) == QUEST_STATUS_INCOMPLETE &&
             !player->GetQuestObjectiveData(Extermination, Possession))
             player->KilledMonsterCredit(Possession);
     }
@@ -95,16 +132,76 @@ struct npc_vashjir_possessed_torrent : ScriptedAI
             return;
         }
         auto* player = ObjectAccessor::GetPlayer(*me, _owner);
-        if (!player || !player->IsAlive() || !player->IsActiveQuest(_quest) || player->GetVehicleCreatureBase() != me ||
-            me->GetAreaId() != Temple || me->IsQuestObjectExpired())
+        if (!player || !player->IsAlive() || player->GetVehicleCreatureBase() != me || me->GetAreaId() != Temple ||
+            me->IsQuestObjectExpired())
+        {
+            if (player)
+                LeaveTempleCombat(*player);
             me->DespawnOrUnsummon(1);
+            return;
+        }
+
+        if (_offerScope)
+        {
+            if (_offerTime <= diff || (player->GetPopupQuestId() != Hallazeal && !player->IsActiveQuest(Hallazeal)))
+            {
+                me->DespawnOrUnsummon(1);
+                return;
+            }
+            _offerTime -= diff;
+            if (CanContinue(me, *player) && _transferRetry <= diff)
+                TransferRider(*player);
+            else if (_transferRetry > diff)
+                _transferRetry -= diff;
+            return;
+        }
+
+        if (!player->IsActiveQuest(_quest) || (_quest == Hallazeal && player->GetQuestStatus(Hallazeal) == QUEST_STATUS_COMPLETE))
+        {
+            LeaveTempleCombat(*player);
+            me->DespawnOrUnsummon(1);
+        }
     }
 
 private:
+    void LeaveTempleCombat(Player& player)
+    {
+        if (!_addedTemplePhase)
+            return;
+        _addedTemplePhase = false;
+        player.SetPhaseMask(player.GetPhaseMask() & ~TempleCombatPhase, true);
+    }
+
+    void TransferRider(Player& player)
+    {
+        auto* upgraded = me->GetMap()->SummonCreature(Vengeful, me->GetPosition(), sSummonPropertiesStore.LookupEntry(Properties), 0,
+            &player, me->GetGUID(), Summon);
+        if (!upgraded)
+        {
+            _transferRetry = 500;
+            if (++_transferAttempts < 3)
+                return;
+            TC_LOG_WARN("scripts", "Vashj'ir: unable to publish Vengeful Torrent for the accepted Hallazeal follow-up");
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+
+        upgraded->setFaction(player.getFaction());
+        upgraded->SetCreatorGUID(player.GetGUID());
+        player.ExitVehicle();
+        player.CastSpell(upgraded, Board, true);
+    }
+
     ObjectGuid _owner;
     ObjectGuid _source;
+    std::shared_ptr<QuestObjectScope> _offerScope;
     uint32 _quest = 0;
     uint32 _boardingTime = 5000;
+    uint32 _offerTime = 30000;
+    uint32 _transferRetry = 0;
+    uint8 _transferAttempts = 0;
+    bool _fromPreviousRide = false;
+    bool _addedTemplePhase = false;
 };
 }
 

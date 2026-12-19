@@ -77,6 +77,18 @@ struct QuestObjectScope
             Objects.push_back(guid);
     }
 
+    bool Unregister(ObjectGuid const& guid)
+    {
+        std::lock_guard<std::mutex> lock(Mutex);
+        for (auto object = Objects.begin(); object != Objects.end(); ++object)
+            if (*object == guid)
+            {
+                Objects.erase(object);
+                return true;
+            }
+        return false;
+    }
+
     std::vector<ObjectGuid> Cancel()
     {
         std::lock_guard<std::mutex> lock(Mutex);
