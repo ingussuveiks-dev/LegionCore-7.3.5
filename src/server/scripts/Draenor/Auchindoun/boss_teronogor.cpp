@@ -8,8 +8,66 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "GameObjectAI.h"
+#include "Map.h"
+#include "ObjectMgr.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "auchindoun.hpp"
+
+namespace
+{
+constexpr uint32 TacklingTeronogor = 35993;
+constexpr uint32 CorruptedBlood = 114240;
+constexpr uint32 PuddleLifetime = 15 * MINUTE;
+
+void PublishCorruptedBlood(Creature& boss)
+{
+    Map* map = boss.GetMap();
+    if (map->GetId() != 1182 || boss.GetEntry() != BossTeronogor || boss.GetDBTableGUIDLow() != 146900174 ||
+        (map->GetDifficultyID() != DIFFICULTY_HEROIC && map->GetDifficultyID() != DIFFICULTY_MYTHIC_DUNGEON))
+        return;
+
+    // The period Auchindoun map pin projects onto the boss platform in DungeonMap 837.
+    constexpr float x = 1923.62f, y = 2967.64f, platformHeight = 16.844f;
+    float const floor = boss.GetHeight(x, y, platformHeight + 4.0f, true, 8.0f);
+    if (std::abs(floor - platformHeight) > 2.0f)
+    {
+        TC_LOG_ERROR("scripts", "Auchindoun finale: no platform floor for Corrupted Blood");
+        return;
+    }
+
+    for (auto const& ref : map->GetPlayers())
+    {
+        Player* player = ref.getSource();
+        if (!player || !player->CanContact() || player->IsSpectator() || !boss.isTappedBy(player) ||
+            !player->IsAtGroupRewardDistance(&boss) || player->GetQuestStatus(TacklingTeronogor) != QUEST_STATUS_INCOMPLETE ||
+            !player->HasQuestForItem(CorruptedBlood))
+            continue;
+
+        auto puddle = std::make_unique<GameObject>();
+        if (!puddle->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), GameobjectPuddle, map,
+            player->GetPhaseMask(), Position{x, y, floor, 0.f}, G3D::Quat{0.f, 0.f, 0.f, 1.f}, 100, GO_STATE_READY))
+        {
+            TC_LOG_ERROR("scripts", "Auchindoun finale: failed to create Corrupted Blood");
+            continue;
+        }
+        puddle->SetPhaseId(player->GetPhases(), false);
+        puddle->SetSummonerGUID(boss.GetGUID());
+        puddle->SetSpawnedByDefault(false);
+        puddle->SetRespawnTime(PuddleLifetime);
+        puddle->SetLootState(GO_READY);
+        puddle->AddPlayerInPersonnalVisibilityList(player->GetGUID());
+        player->BindQuestObject(TacklingTeronogor, puddle.get());
+        if (!puddle->EnableQuestScopedCollision() || !map->AddToMap(puddle.get()))
+        {
+            puddle->CleanupsBeforeDelete();
+            TC_LOG_ERROR("scripts", "Auchindoun finale: failed to publish scoped Corrupted Blood");
+            continue;
+        }
+        puddle.release();
+    }
+}
+}
 
 enum eTerongorSpells
 {
@@ -436,6 +494,7 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            bool const firstVictory = m_Instance && m_Instance->GetBossState(DataBossTeronogor) != DONE;
             _JustDied();
 
             m_Death = true;
@@ -457,6 +516,9 @@ public:
             me->GetMotionMaster()->MoveTakeoff(MovementBossDeathSceneStage01, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 4.0f);
 
             me->SummonGameObject(GameobjectChestAucheni, 1891.84f, 2973.80f, 16.844f, 5.664811f, 0, 0, 0, 0, 0);
+
+            if (firstVictory && m_Instance->GetBossState(DataBossTeronogor) == DONE)
+                PublishCorruptedBlood(*me);
 
             // Tuulani appears beside the reward chest on the final platform.
             constexpr float x = 1895.0f;
