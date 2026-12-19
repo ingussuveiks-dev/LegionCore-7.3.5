@@ -68,6 +68,15 @@ LootStore LootTemplates_Zone("zone_loot_template",                   "zoneId",  
 
 namespace
 {
+bool OtherOgronIsDead(Creature const& boss, HighmaulRingLoot::Source const& other)
+{
+    std::list<Creature*> candidates;
+    boss.GetCreatureListWithEntryInGrid(candidates, other.Entry, 200.f);
+    return std::any_of(candidates.begin(), candidates.end(), [&](Creature const* twin) {
+        return twin->GetDBTableGUIDLow() == other.Spawn && !twin->IsAlive();
+    });
+}
+
 void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot, GuidSet const* eligibleLooters)
 {
     auto const* source = HighmaulRingLoot::FindSource(boss.GetEntry());
@@ -77,12 +86,19 @@ void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot,
     constexpr std::array<Difficulty, 4> modes{DIFFICULTY_NORMAL_RAID, DIFFICULTY_HEROIC_RAID,
         DIFFICULTY_MYTHIC_RAID, DIFFICULTY_LFR_RAID};
     Difficulty const mode = boss.GetMap()->GetDifficultyID();
-    bool const encounter = sharedLoot && boss.GetMapId() == HighmaulRingLoot::MapId && boss.GetDBTableGUIDLow() == source->Spawn &&
+    bool encounter = sharedLoot && boss.GetMapId() == HighmaulRingLoot::MapId && boss.GetDBTableGUIDLow() == source->Spawn &&
         std::find(modes.begin(), modes.end(), mode) != modes.end() && boss.GetMap()->GetLootDifficulty() == mode;
+    uint32 encounterCredit = boss.GetEntry();
+    if (encounter && (source->Entry == HighmaulRingLoot::Pol.Entry || source->Entry == HighmaulRingLoot::Phemos.Entry))
+    {
+        encounter = OtherOgronIsDead(boss, source->Entry == HighmaulRingLoot::Pol.Entry ? HighmaulRingLoot::Phemos : HighmaulRingLoot::Pol);
+        encounterCredit = HighmaulRingLoot::Pol.Entry;
+    }
 
     // The tapped raid spends its weekly chance even when a member takes the quest later.
     // The first corpse keeps its eligible players if they need to reopen it afterward.
-    GuidSet firstKill;
+    GuidSet empireLooters;
+    GuidSet stoneLooters;
     if (encounter)
         for (auto const& reference : boss.GetMap()->GetPlayers())
         {
@@ -93,23 +109,29 @@ void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot,
                 continue;
 
             if (std::any_of(modes.begin(), modes.end(), [&](Difficulty previous) {
-                return player->IsPlayerLootCooldown(boss.GetEntry(), TYPE_CREATURE, previous);
+                return player->IsPlayerLootCooldown(encounterCredit, TYPE_CREATURE, previous);
             }))
                 continue;
 
-            if (player->HasQuestForItem(source->ItemId))
-                firstKill.insert(player->GetGUID());
-            player->AddPlayerLootCooldown(boss.GetEntry(), boss.GetGUIDLow(), TYPE_CREATURE, true, mode);
+            if (source->ItemId && player->HasQuestForItem(source->ItemId))
+                empireLooters.insert(player->GetGUID());
+            if (player->HasQuestForItem(HighmaulRingLoot::AbrogatorStone))
+                stoneLooters.insert(player->GetGUID());
+            player->AddPlayerLootCooldown(encounterCredit, boss.GetGUIDLow(), TYPE_CREATURE, true, mode);
         }
 
     for (LootItem& item : loot.quest_items)
-        if (item.item.ItemID == source->ItemId)
-        {
-            item.loot_restricted = true;
-            item.allowedGUIDs = firstKill;
-            item.freeforall = true;
-            item.follow_loot_rules = false;
-        }
+    {
+        uint32 const id = item.item.ItemID;
+        bool const abrogator = id == HighmaulRingLoot::AbrogatorStone || id == HighmaulRingLoot::AbrogatorCluster;
+        if (!abrogator && (!source->ItemId || id != source->ItemId))
+            continue;
+
+        item.loot_restricted = true;
+        item.allowedGUIDs = abrogator ? stoneLooters : empireLooters;
+        item.freeforall = true;
+        item.follow_loot_rules = false;
+    }
 }
 }
 
@@ -1956,7 +1978,11 @@ bool Loot::AllowedForPlayer(Player const* player, uint32 ItemID, uint32 Currency
         TC_LOG_DEBUG("loot", "Loot::AllowedForPlayer needs_quest %u ItemID %u CurrencyID %u HasQuestForItem %u", needs_quest, ItemID, CurrencyID, player->HasQuestForItem(ItemID));
 
         // check quest requirements
-        if (!(pProto->FlagsCu & ITEM_FLAGS_CU_IGNORE_QUEST_STATUS) && ((needs_quest || (pProto->GetStartQuestID() && player->GetQuestStatus(pProto->GetStartQuestID()) != QUEST_STATUS_NONE)) && !player->HasQuestForItem(ItemID)))
+        uint32 questItem = ItemID;
+        if (needs_quest && ItemID == HighmaulRingLoot::AbrogatorCluster && objGuid.IsCreatureOrVehicle() &&
+            objGuid.GetMapId() == HighmaulRingLoot::MapId && HighmaulRingLoot::FindSource(objEntry))
+            questItem = HighmaulRingLoot::AbrogatorStone;
+        if (!(pProto->FlagsCu & ITEM_FLAGS_CU_IGNORE_QUEST_STATUS) && ((needs_quest || (pProto->GetStartQuestID() && player->GetQuestStatus(pProto->GetStartQuestID()) != QUEST_STATUS_NONE)) && !player->HasQuestForItem(questItem)))
             return false;
 
         //! GARR_BTYPE_WARMILL support.

@@ -1,15 +1,23 @@
 #define NUMISMATICS_NATIVE_SUPPORT_ONLY
 #include "NativeNumismatics.cpp"
 #undef NUMISMATICS_NATIVE_SUPPORT_ONLY
+#include "GarrisonMgr.h"
 #include "GroupMgr.h"
 #include <fstream>
 
 void AddSC_instance_highmaul();
 void AddSC_boss_koragh();
 void AddSC_boss_imperator_margok();
+void AddSC_boss_kargath_bladefist();
+void AddSC_boss_the_butcher();
+void AddSC_boss_brackenspore();
+void AddSC_boss_tectus();
+void AddSC_boss_twin_ogron();
 
 struct HighmaulWeeklyResetTag { using Type = time_t World::*; friend Type Access(HighmaulWeeklyResetTag); };
 template struct FixtureAccess<HighmaulWeeklyResetTag, &World::m_NextInstanceWeeklyReset>;
+struct HighmaulMissionRewardsTag { using Type = void (GarrisonMgr::*)(); friend Type Access(HighmaulMissionRewardsTag); };
+template struct FixtureAccess<HighmaulMissionRewardsTag, &GarrisonMgr::LoadMissionsRewards>;
 
 namespace
 {
@@ -40,7 +48,19 @@ struct RaidVisit
     ~RaidVisit() { Leave(); }
 };
 
-void LoadHighmaulRing(char const* update)
+void ApplyHighmaulMigration(char const* path)
+{
+    std::ifstream input(path);
+    Require(bool(input), "Missing staged Highmaul ring migration");
+    std::string statement((std::istreambuf_iterator<char>(input)), {});
+    for (auto part = statement.find(';'); part != std::string::npos; part = statement.find(';'))
+    {
+        WorldDatabase.DirectExecute(statement.substr(0, part).c_str());
+        statement.erase(0, part + 1);
+    }
+}
+
+void LoadHighmaulRing(char const* update, bool allBosses = false, char const* stoneUpdate = nullptr, bool clusterRoll = false)
 {
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
@@ -59,7 +79,9 @@ void LoadHighmaulRing(char const* update)
     } while (links->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(14620011,500739,500871)");
+    WorldDatabase.DirectExecute(allBosses ?
+        "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(14620011,500080,500338,500367,500642,500722,500723,500739,500871)" :
+        "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(14620011,500739,500871)");
     WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
         "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template SELECT * FROM legion_world.instance_template WHERE map=1228");
@@ -67,7 +89,9 @@ void LoadHighmaulRing(char const* update)
         "WHERE creditEntry IN(77404,77428,78237,78238,78491,78714,78948,79015)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35997,35998,36005)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35997,35998,36005)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(79015,77428)");
+    WorldDatabase.DirectExecute(allBosses ?
+        "CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(77404,77428,78237,78238,78491,78714,78948,79015)" :
+        "CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(79015,77428)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry IN(35997,35998,36005)");
     if (update)
     {
@@ -76,14 +100,26 @@ void LoadHighmaulRing(char const* update)
             auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
             Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Highmaul update requires isolated temporary tables");
         }
-        std::ifstream input(update);
-        Require(bool(input), "Missing staged Highmaul ring migration");
-        std::string statement((std::istreambuf_iterator<char>(input)), {});
-        for (auto part = statement.find(';'); part != std::string::npos; part = statement.find(';'))
+        ApplyHighmaulMigration(update);
+    }
+    if (stoneUpdate)
+    {
+        auto table = WorldDatabase.Query("SHOW CREATE TABLE creature_loot_template");
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Stone update requires isolated creature loot");
+        ApplyHighmaulMigration(stoneUpdate);
+        auto rows = WorldDatabase.Query("SELECT COUNT(*) FROM creature_loot_template WHERE Item IN(115280,115981) AND QuestRequired=1 AND LootMode=23");
+        Require(rows && rows->Fetch()[0].GetUInt32() == 15, "The seven encounter loot tables are incomplete");
+        if (clusterRoll)
         {
-            WorldDatabase.DirectExecute(statement.substr(0, part).c_str());
-            statement.erase(0, part + 1);
+            // Exercise the alternate real item through native corpse loot without depending on the random roll.
+            WorldDatabase.DirectExecute("DELETE FROM creature_loot_template WHERE Item=115280 AND Entry<>77428 AND GroupId=2");
+            WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Item=115981 AND GroupId=2");
         }
+    }
+    if (allBosses)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry=231770");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_loot_template SELECT * FROM legion_world.spell_loot_template WHERE Entry IN(115981,170648)");
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -92,6 +128,14 @@ void LoadHighmaulRing(char const* update)
     AddSC_instance_highmaul();
     AddSC_boss_koragh();
     AddSC_boss_imperator_margok();
+    if (allBosses)
+    {
+        AddSC_boss_kargath_bladefist();
+        AddSC_boss_the_butcher();
+        AddSC_boss_brackenspore();
+        AddSC_boss_tectus();
+        AddSC_boss_twin_ogron();
+    }
     sScriptMgr->SwapScriptContext(true);
     sObjectMgr->LoadTrinityStrings();
     sObjectMgr->LoadCreatureTemplates();
@@ -118,7 +162,15 @@ void LoadHighmaulRing(char const* update)
     sObjectMgr->LoadInstanceEncounters();
     LootIdSet loot;
     LootTemplates_Creature.LoadAndCollectLootIds(loot);
-    ObjectAccessor::SetGuidSize(HighGuid::Player, 360050);
+    if (allBosses)
+    {
+        sObjectMgr->LoadPageTexts();
+        sObjectMgr->LoadGameObjectTemplate();
+        ObjectAccessor::SetGuidSize(HighGuid::GameObject, 400000);
+        LootTemplates_Spell.LoadAndCollectLootIds(loot);
+        (sGarrisonMgr.*Access(HighmaulMissionRewardsTag{}))();
+    }
+    ObjectAccessor::SetGuidSize(HighGuid::Player, allBosses ? 360120 : 360050);
     ObjectAccessor::SetGuidSize(HighGuid::Creature, KhadgarSpawn + 64);
     sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(KhadgarSpawn + 1);
     sObjectMgr->GetGenerator<HighGuid::Item>()->Set(359970000);
@@ -159,18 +211,19 @@ bool ContainsQuestLoot(LootPlayer& player, Creature& boss, uint32 item, bool tak
             if (!take)
                 break;
 
+            uint32 const before = player.GetItemCount(item);
             WorldPackets::Loot::AutoStoreLootItem request{WorldPacket(CMSG_LOOT_ITEM)};
             request.Loot.emplace_back(loot->GetGUID(), slot->LootListID);
             if (fullBags)
             {
                 FillCoinBags(player);
                 player.GetSession()->HandleAutostoreLootItemOpcode(request);
-                Require(!player.HasItemCount(item), "A full backpack received the Highmaul quest item");
+                Require(player.GetItemCount(item) == before, "A full backpack received the Highmaul quest item");
                 player.DestroyItemCount(25, player.GetItemCount(25), true);
             }
             player.GetSession()->HandleAutostoreLootItemOpcode(request);
             player.GetSession()->HandleAutostoreLootItemOpcode(request);
-            Require(player.GetItemCount(item) == 1, "The real Highmaul corpse did not deliver exactly one quest item");
+            Require(player.GetItemCount(item) == before + slot->Quantity, "The real Highmaul corpse did not deliver the rolled quest item quantity exactly once");
             auto const* stored = player.GetItemByEntry(item, true);
             Require(stored, "The stored quest item could not be inspected in the recipient's inventory");
             Require(!stored->HasFlag(ITEM_FIELD_DYNAMIC_FLAGS, ITEM_FLAG_BOP_TRADEABLE),
@@ -373,7 +426,8 @@ void CheckHighmaul()
         CheckHighmaulBaseline();
         return;
     }
-    LoadHighmaulRing(update);
+    auto const* stone = std::getenv("LEGION_HIGHMAUL_STONE_UPDATE");
+    LoadHighmaulRing(update, false, stone && *stone ? stone : nullptr);
     (*sWorld).*Access(HighmaulWeeklyResetTag{}) = GameTime::GetGameTime() + 7 * DAY;
     auto const* placement = sObjectMgr->GetCreatureData(KhadgarSpawn);
     Require(placement, "Missing Zangarra Khadgar placement");
