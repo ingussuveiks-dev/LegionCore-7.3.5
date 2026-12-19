@@ -9,6 +9,8 @@ constexpr uint32 MOVEMENTFLAG_MASK_MOVING_OR_TURN=0xFF;
 #define TC_LOG_INFO(...) do {} while(0)
 namespace WorldPackets { namespace Misc { struct TriggerMovie {uint32 MovieID;int* Write(){return nullptr;}};}}
 struct Unit { bool controlled=false;bool HasUnitState(uint32)const{return controlled;} };
+struct Player;
+namespace BladefuryInfiltration { void AcknowledgeMovie(Player&, bool); }
 struct Player:Unit
 {
  bool _movieMovementHeld=false,m_watching_movie=false,world=true,alive=true,teleport=false;
@@ -35,6 +37,7 @@ struct Player:Unit
  }
 #include "MovieMethods.inc"
 };
+void BladefuryInfiltration::AcknowledgeMovie(Player&, bool complete) { assert(!complete); }
 int main()
 {
  Player p;p.independentRoot=p.independentGravity=true;

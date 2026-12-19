@@ -18,6 +18,7 @@
 
 #include "AccountMgr.h"
 #include "AreaTriggerData.h"
+#include "BladefuryInfiltration.h"
 #include "CharacterPackets.h"
 #include "Chat.h"
 #include "ContributionMgr.h"
@@ -312,10 +313,13 @@ void WorldSession::HandleCompleteMovie(WorldPackets::Misc::CompleteMovie& /*pack
     if (!player)
         return;
 
+    bool const wasWatching = player->isWatchingMovie();
     TC_LOG_INFO("entities.player", "Movie completion/skip received for %s (watching: %u)",
-        player->GetName(), uint32(player->isWatchingMovie()));
+        player->GetName(), uint32(wasWatching));
     player->setWatchinMovie(false);
     player->SetCanDelayTeleport(false);
+    if (wasWatching)
+        BladefuryInfiltration::AcknowledgeMovie(*player, true);
 }
 
 void WorldSession::HandleFarSight(WorldPackets::Misc::FarSight& packet)

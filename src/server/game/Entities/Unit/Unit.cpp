@@ -27,6 +27,7 @@
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
 #include "BattlegroundScore.h"
+#include "BladefuryInfiltration.h"
 #include "CellImpl.h"
 #include "Challenge.h"
 #include "CharmInfo.h"
@@ -22229,7 +22230,7 @@ void Unit::Kill(Unit* victim, bool durabilityLoss, SpellInfo const* spellProto)
     bool isRewardAllowed = true;
     if (creature)
     {
-        isRewardAllowed = creature->IsDamageEnoughForLootingAndReward();
+        isRewardAllowed = !BladefuryInfiltration::IsPrivateGuard(*creature) && creature->IsDamageEnoughForLootingAndReward();
         if (!isRewardAllowed)
             creature->SetLootRecipient(nullptr);
     }

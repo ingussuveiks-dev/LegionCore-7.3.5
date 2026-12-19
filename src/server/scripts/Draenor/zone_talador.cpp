@@ -753,6 +753,7 @@ public:
 #include "talador_final_step.h"
 #include "khadgar_task.h"
 #include "hunter_hunted.h"
+#include "bladefury_infiltration.h"
 #include "Shattrath/ShattrathScenario.h"
 
 void AddSC_wod_talador()
@@ -767,6 +768,7 @@ void AddSC_wod_talador()
     AddSC_talador_final_step();
     KhadgarTask::AddSC_talador_khadgar_task();
     HunterHunted::AddSC_talador_hunter_hunted();
+    BladefuryInfiltration::AddSC_bladefury_infiltration();
     AddSC_battle_for_shattrath();
     new condition_talador_has_garrison();
 }

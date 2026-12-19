@@ -56,6 +56,7 @@
 #include "DominationPointSiege.h"
 #include "WarlordCouncil.h"
 #include "KhadgarTask.h"
+#include "BladefuryInfiltration.h"
 #include "KairozdormuTrail.h"
 #include "BypassingSecurity.h"
 #include "SlashingWinds.h"
@@ -3453,6 +3454,34 @@ bool KhadgarTask::IsDenOrb(GameObject const& object)
     return object.GetMapId() == TowerMap && object.GetEntry() == DenOrb && object.GetDBTableGUIDLow() == DenOrbSpawn &&
         object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetGOInfo()->chest.questID == OrbQuest &&
         object.GetGOInfo()->GetLootId() == DenOrb && object.IsPersonal();
+}
+
+Creature* BladefuryInfiltration::FindGuide(Player& player)
+{
+    if (!player.IsInWorld() || player.GetMapId() != MapId)
+        return nullptr;
+    auto const attempt = player.GetQuestCancellationReceipt(Quest);
+    if (!attempt)
+        return nullptr;
+
+    for (auto const& guid : *player.GetSummonList(Garona))
+        if (auto* creature = player.GetMap()->GetCreature(guid); creature && creature->IsAlive() && !creature->IsDespawn() &&
+            creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Cover && !creature->IsQuestObjectExpired())
+            if (auto const scope = creature->GetQuestObjectScope().lock(); scope && scope->Owner == player.GetGUID() && scope->CancellationReceipt() == attempt)
+                return creature;
+    return nullptr;
+}
+
+bool BladefuryInfiltration::IsPrivateGuard(Creature const& creature)
+{
+    return creature.GetMapId() == MapId && IsGuard(creature.GetEntry()) && !creature.GetDBTableGUIDLow() &&
+        creature.HasQuestObjectScope() && creature.GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Cover;
+}
+
+void BladefuryInfiltration::AcknowledgeMovie(Player& player, bool complete)
+{
+    if (auto* guide = FindGuide(player); guide && guide->AI())
+        guide->AI()->DoAction(complete ? MovieComplete : MovieCanceled);
 }
 
 Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, uint32 npcflagmask2)
@@ -9207,6 +9236,8 @@ void Player::SendMovieStart(uint32 MovieId)
         TC_LOG_INFO("entities.player", "Suppressed overlapping Horde funeral movie 474 for %s", GetName());
         return;
     }
+    if (isWatchingMovie())
+        BladefuryInfiltration::AcknowledgeMovie(*this, false);
     // A movie hides key-up input. Stop the current command and explicitly
     // suspend the on-foot self mover before hiding the world. Do not take
     // ownership of a vehicle, flight, transport or scripted camera.
@@ -20015,6 +20046,20 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
             return false;
         }
         if (!GetQuestRewardStatus(KhadgarTask::OrbQuest))
+            return false;
+    }
+
+    if (quest->GetQuestId() == BladefuryInfiltration::Quest)
+    {
+        namespace Route = BladefuryInfiltration;
+        if (!GetQuestObjectiveData(Route::Quest, Route::Infiltrated) || !GetQuestObjectiveData(Route::Quest, Route::Intel) ||
+            !GetQuestObjectiveData(Route::Quest, Route::HidingSpot))
+        {
+            if (GetQuestStatus(Route::Quest) == QUEST_STATUS_COMPLETE)
+                IncompleteQuest(Route::Quest);
+            return false;
+        }
+        if (!GetQuestRewardStatus(Route::TravelQuest))
             return false;
     }
 
