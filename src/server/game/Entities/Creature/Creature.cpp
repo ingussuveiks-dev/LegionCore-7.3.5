@@ -25,6 +25,7 @@
 #include "BlackMarketeering.h"
 #include "PlaguelandsCaravan.h"
 #include "VashjirPromontory.h"
+#include "VashjirRift.h"
 #include "Dozercism.h"
 #include "CreatureScaling.h"
 #include "BattlegroundMgr.h"
@@ -2425,6 +2426,8 @@ bool Creature::hasQuest(uint32 quest_id) const
 {
     if (!VashjirPromontory::IsQuestActor(*this, quest_id))
         return false;
+    if (!VashjirRift::IsQuestActor(*this, quest_id))
+        return false;
     if (!BadYak::IsQuestGiver(*this, quest_id))
         return false;
     if (!PlaguelandsCaravan::IsQuestActorAtStation(*this, quest_id, false))
@@ -2447,6 +2450,8 @@ bool Creature::hasQuest(uint32 quest_id) const
 bool Creature::hasInvolvedQuest(uint32 quest_id) const
 {
     if (!VashjirPromontory::IsQuestActor(*this, quest_id))
+        return false;
+    if (!VashjirRift::IsQuestActor(*this, quest_id))
         return false;
     if (GetMapId() == IsleElsiaBreadcrumbs::MapId && GetEntry() == IsleElsiaBreadcrumbs::Elsia &&
         (quest_id == IsleElsiaBreadcrumbs::BeastPens || quest_id == IsleElsiaBreadcrumbs::TrollDrums) &&
