@@ -157,3 +157,5 @@ Abas *The Wavespeaker* nodošanas darbojas pie Valoren. *Free Wil’hai* ieskait
 *Scalding Shrooms* izturēja pārbaudi līdz atlīdzībai ar esošajiem savākšanas objektiem. *Into the Totem* tagad ieskaita īstu nāvi pie tiesīga spēlētāja totēma un saglabā standarta peta un grupas ieskaiti. [Scalding Chasm savākšanas audits](vashjir-confinement-totem-2026-12-19.md)
 
 *… It Will Come* atjaunots Luring Totem. Abās frakcijās pārbaudīta faktiskā aktivizēšana, atmešana un atkārtošana, Ick’thys izpeldēšana, peta pēdējais sitiens, smadzeņu laupījums, atlīdzība un abu turpinājumu atvēršana. Kopā noņemtas 517 aizstātas būves un atrites datnes ar 29 420 977 982 baitiem. [Ick’thys audits](vashjir-ickthys-lure-2026-12-19.md)
+
+Klasificēti vēl desmit vēsturiskie uzdevumi ar vienu atslēgtu priekšnoteikumu. Atlikušas 24 neklasificētas saites, tostarp *Lore for a Price* ar Talvash piedāvājumu abos arhīvos. Izgāja 41 audita pārbaude. [Atsevišķo priekšnoteikumu audits](historical-standalone-predecessors-2026-12-19.md)
