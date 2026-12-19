@@ -1,10 +1,12 @@
 #define LEGION_FOUNDRY_SHARED_FIXTURE
 #include "NativeFoundryHeartLoot.cpp"
 #undef LEGION_FOUNDRY_SHARED_FIXTURE
+#include "FoundryElementalRunes.h"
 
 namespace
 {
 constexpr uint32 SecretQuest = 36014, SeveredArm = 115523;
+constexpr uint32 Might = 36013;
 constexpr uint32 Blackhand = 77325, BlackhandSpawn = 501681, OtherBlackhand = 76831, OtherBlackhandSpawn = 501946;
 constexpr std::array<uint32, 3> Findings{36009, 36010, 36012};
 
@@ -40,8 +42,8 @@ void LoadBlackhand(char const* update)
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35947,36009,36010,36012,36014,36022,36028)");
-    LoadBarrensQuests(sql.c_str(), 7);
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35947,36007,36009,36010,36012,36013,36014,36022,36028)");
+    LoadBarrensQuests(sql.c_str(), 9);
     LoadFoundryCatalog();
     sConditionMgr->LoadConditions();
     ObjectAccessor::SetGuidSize(HighGuid::Player, 360300);
@@ -65,6 +67,67 @@ void CheckBlackhandAdmission(Map& tower, Creature& khadgar, bool fixed)
         Require(visitor.IsActiveQuest(SecretQuest) == (fixed ? received == 7 : bool(received & 1)),
             "The original Blackhand quest offer did not enforce the expected turn-ins");
     }
+}
+
+Creature& DefeatBlackhand(InstanceMap& raid, LootPlayer& traveler, std::span<LootPlayer*> players, bool petKiller)
+{
+    auto const* placement = sObjectMgr->GetCreatureData(BlackhandSpawn);
+    Require(placement, "Missing genuine Blackhand placement");
+    for (auto* player : players)
+        Visit(*player, raid, Location(*placement));
+    auto* boss = traveler.FindNearestCreature(Blackhand, 10.0f);
+    Require(boss && boss->IsAIEnabled && boss->GetDBTableGUIDLow() == BlackhandSpawn &&
+        !ContainsQuestLoot(traveler, *boss, SeveredArm), "The original Blackhand was missing or gave loot while alive");
+    boss->SetLootRecipient(&traveler);
+    boss->LowerPlayerDamageReq(boss->GetHealth());
+    if (petKiller)
+    {
+        LootPet pet(traveler, raid);
+        pet.*Access(CoinPetOwner{}) = true;
+        pet.Kill(boss, false);
+    }
+    else
+        traveler.Kill(boss, false);
+    Require(!boss->IsAlive(), "The real Blackhand did not die through native dispatch");
+    return *boss;
+}
+
+void CheckArmLockout(Map& tower, Creature& khadgar, LootPlayer& traveler, LootPlayer& late,
+    std::span<LootPlayer*> players, Difficulty prior, Difficulty repeat, bool locked)
+{
+    RewardFindings(late, 7);
+    Accept(late, khadgar, SecretQuest);
+    late.SetRewardedQuest(KirinTor);
+    late.AddQuest(sQuestDataStore->GetQuestTemplate(Might), nullptr);
+    Require(late.IsActiveQuest(SecretQuest) && late.IsActiveQuest(Might), "The otherwise eligible raid member did not receive both quests");
+
+    MapInstanced host(FoundryMap, 325);
+    for (bool reset : {false, true})
+    {
+        if (reset)
+        {
+            if (!locked)
+                break;
+            sWorld->*Access(HighmaulWeeklyResetTag{}) = GameTime::GetGameTime() - 1;
+            late.AddPlayerLootCooldown(Blackhand, 0, TYPE_CREATURE, true, prior);
+            sWorld->*Access(HighmaulWeeklyResetTag{}) = GameTime::GetGameTime() + 7 * DAY;
+        }
+        InstanceMap raid(FoundryMap, 325, traveler.GetGUIDLow() * 100 + repeat + (reset ? 80 : 50), repeat, &host);
+        auto* save = sInstanceSaveMgr->AddInstanceSave(FoundryMap, raid.GetInstanceId(), repeat, 0, {}, 0, true, true);
+        Require(save, "Missing private weekly Blackhand raid save");
+        raid.CreateInstanceData(save);
+        FoundryVisit visit{raid, tower, khadgar.GetPosition(), players};
+        auto& boss = DefeatBlackhand(raid, traveler, players, reset);
+        Require(ContainsQuestLoot(late, boss, SeveredArm, reset) == (!locked || reset),
+            "The original arm did not honor the selected first-kill or elapsed-reset behavior");
+        Require(ContainsQuestLoot(late, boss, FoundryElementalRunes::Rune, reset) == reset,
+            "The genuine rune drop did not share the expected weekly Blackhand eligibility");
+        if (reset)
+            Require(late.GetItemCount(SeveredArm) == 1 && late.GetItemCount(FoundryElementalRunes::Rune) == 27,
+                "The first eligible kill following the reset did not give both actual quest items");
+    }
+    std::cout << (locked ? "PASS Blackhand's arm and runes share the weekly receipt" :
+        "EXPECTED COUNTERFACTUAL saved Blackhand offered his arm after late acceptance and a change of difficulty") << '\n';
 }
 
 void CheckBlackhandMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
@@ -93,33 +156,18 @@ void CheckBlackhandMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
         Require(save, "Missing private Blackhand raid save");
         raid.CreateInstanceData(save);
         FoundryVisit visit{raid, tower, khadgar.GetPosition(), players};
-        auto const* placement = sObjectMgr->GetCreatureData(BlackhandSpawn);
         auto const* other = sObjectMgr->GetCreatureData(OtherBlackhandSpawn);
-        Require(placement && other && other->id == OtherBlackhand && sObjectMgr->GetCreatureTemplate(OtherBlackhand)->lootid == 0,
+        Require(other && other->id == OtherBlackhand && sObjectMgr->GetCreatureTemplate(OtherBlackhand)->lootid == 0,
             "The two original Blackhand roles are no longer distinct");
-        for (auto* player : players)
-            Visit(*player, raid, Location(*placement));
-        auto* boss = traveler.FindNearestCreature(Blackhand, 10.0f);
-        Require(boss && boss->IsAIEnabled && boss->GetDBTableGUIDLow() == BlackhandSpawn &&
-            !ContainsQuestLoot(traveler, *boss, SeveredArm), "The original Blackhand was missing or gave loot while alive");
-        boss->SetLootRecipient(&traveler);
-        boss->LowerPlayerDamageReq(boss->GetHealth());
-        if (index % 2)
-        {
-            LootPet pet(traveler, raid);
-            pet.*Access(CoinPetOwner{}) = true;
-            pet.Kill(boss, false);
-        }
-        else
-            traveler.Kill(boss, false);
-        Require(!boss->IsAlive() && !ContainsQuestLoot(outsider, *boss, SeveredArm) && !ContainsQuestLoot(unquested, *boss, SeveredArm),
-            "Blackhand survived or an ineligible player found the Arm");
+        auto& boss = DefeatBlackhand(raid, traveler, players, index % 2);
+        Require(!ContainsQuestLoot(outsider, boss, SeveredArm) && !ContainsQuestLoot(unquested, boss, SeveredArm),
+            "An ineligible player found the Arm");
         for (auto* player : {&traveler, &member})
         {
-            Require(ContainsQuestLoot(*player, *boss, SeveredArm, fixed, fixed && player == &member) == fixed,
+            Require(ContainsQuestLoot(*player, boss, SeveredArm, fixed, fixed && player == &member) == fixed,
                 "The original Blackhand corpse did not match the baseline or repaired quest loot");
             if (fixed)
-                Require(player->GetQuestStatus(SecretQuest) == QUEST_STATUS_COMPLETE && !ContainsQuestLoot(*player, *boss, SeveredArm),
+                Require(player->GetQuestStatus(SecretQuest) == QUEST_STATUS_COMPLETE && !ContainsQuestLoot(*player, boss, SeveredArm),
                     "The Arm did not satisfy its objective exactly once");
         }
     }
@@ -134,6 +182,8 @@ void CheckBlackhandMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
             Require(player->GetQuestRewardStatus(SecretQuest) && !player->GetItemCount(SeveredArm),
                 "The original Khadgar turn-in did not consume the Severed Arm");
         }
+    if (auto const* weekly = std::getenv("LEGION_FOUNDRY_ARM_WEEKLY"); fixed && weekly)
+        CheckArmLockout(tower, khadgar, traveler, unquested, players, mode, Difficulties[(index + 1) % Difficulties.size()], *weekly == '1');
     std::cout << (fixed ? "PASS repaired Blackhand's Secret mode " : "EXPECTED COUNTERFACTUAL missing Arm and early admission mode ") <<
         unsigned(mode) << '\n';
 }
@@ -143,6 +193,7 @@ void CheckBlackhand()
     auto const* update = std::getenv("LEGION_FOUNDRY_BLACKHAND_UPDATE");
     LoadBlackhand(update);
     sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 74.f);
+    sWorld->*Access(HighmaulWeeklyResetTag{}) = GameTime::GetGameTime() + 7 * DAY;
     auto const* placement = sObjectMgr->GetCreatureData(KhadgarSpawn);
     Require(placement, "Missing original Zangarra receiver");
     Map tower(Talador, 325, 0, DIFFICULTY_NONE);

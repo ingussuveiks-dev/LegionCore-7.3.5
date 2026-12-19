@@ -36173,9 +36173,12 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
     }
     auto const* highmaul = qitem && loot->objGuid.IsCreatureOrVehicle() && loot->objGuid.GetMapId() == HighmaulRingLoot::MapId ?
         HighmaulRingLoot::FindSource(loot->objEntry) : nullptr;
+    bool const blackhandArm = qitem && item->item.ItemID == 115523 && loot->objGuid.IsCreatureOrVehicle() &&
+        loot->objGuid.GetMapId() == FoundryQuestVault::MapId && loot->objEntry == 77325;
     GuidSet const noTradeRecipients;
     // Each eligible raider has a personal quest drop that stays bound to its recipient.
-    auto const& tradeRecipients = highmaul && highmaul->ItemId == item->item.ItemID ? noTradeRecipients : item->GetAllowedLooters();
+    auto const& tradeRecipients = blackhandArm || (highmaul && highmaul->ItemId == item->item.ItemID) ?
+        noTradeRecipients : item->GetAllowedLooters();
     Item* newitem = StoreNewItem(dest, item->item.ItemID, true, item->item.RandomPropertiesID, tradeRecipients,
         item->item.ItemBonus.BonusListIDs, item->item.ItemBonus.Context, false, equipFromLoot);
     if (!newitem)

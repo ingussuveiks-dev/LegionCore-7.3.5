@@ -149,21 +149,32 @@ void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot,
     }
 }
 
-void RestrictFoundryElementalRunes(Loot& loot, Creature const& boss, bool sharedLoot, GuidSet const* eligibleLooters)
+void RestrictFoundryQuestLoot(Loot& loot, Creature const& boss, bool sharedLoot, GuidSet const* eligibleLooters)
 {
     if (boss.GetMapId() != FoundryElementalRunes::MapId)
         return;
 
-    auto drop = std::find_if(loot.quest_items.begin(), loot.quest_items.end(), [](LootItem const& item) {
-        return item.item.ItemID == FoundryElementalRunes::Rune;
-    });
-    if (drop == loot.quest_items.end())
+    constexpr uint32 Blackhand = 77325, SeveredArm = 115523;
+    LootItem* rune = nullptr;
+    LootItem* arm = nullptr;
+    for (auto& item : loot.quest_items)
+    {
+        if (item.item.ItemID == FoundryElementalRunes::Rune)
+            rune = &item;
+        if (boss.GetEntry() == Blackhand && item.item.ItemID == SeveredArm)
+            arm = &item;
+    }
+    if (!rune && !arm)
         return;
 
-    drop->loot_restricted = true;
-    drop->allowedGUIDs.clear();
-    drop->freeforall = true;
-    drop->follow_loot_rules = false;
+    for (LootItem* drop : {rune, arm})
+        if (drop)
+        {
+            drop->loot_restricted = true;
+            drop->allowedGUIDs.clear();
+            drop->freeforall = true;
+            drop->follow_loot_rules = false;
+        }
     auto const* source = FoundryElementalRunes::Find(boss.GetEntry(), boss.GetDBTableGUIDLow());
     if (!source || !sharedLoot || !IsWarlordsRaidLootMode(*boss.GetMap()))
         return;
@@ -171,16 +182,19 @@ void RestrictFoundryElementalRunes(Loot& loot, Creature const& boss, bool shared
     if (source->IsMaiden && (!instance || !instance->GetData(source->Entry)))
         return;
 
-    if (drop->count == 9 && roll_chance_i(10))
-        drop->count = 27;
+    if (rune && rune->count == 9 && roll_chance_i(10))
+        rune->count = 27;
 
     for (auto const& reference : boss.GetMap()->GetPlayers())
     {
         Player* player = reference.getSource();
         if (!CanReceiveWeeklyRaidLoot(player, boss, eligibleLooters, source->WeeklyCredit))
             continue;
-        if (player->HasQuestForItem(FoundryElementalRunes::Rune))
-            drop->allowedGUIDs.insert(player->GetGUID());
+        for (LootItem* drop : {rune, arm})
+            if (drop && player->HasQuestForItem(drop->item.ItemID))
+                drop->allowedGUIDs.insert(player->GetGUID());
+
+        // An arm and rune roll on the same kill share one weekly eligibility check.
         player->AddPlayerLootCooldown(source->WeeklyCredit, boss.GetGUIDLow(), TYPE_CREATURE, true, boss.GetMap()->GetDifficultyID());
     }
 }
@@ -1049,7 +1063,7 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
     if (creature && &store == &LootTemplates_Creature && lootId == objEntry)
     {
         RestrictHighmaulRingLoot(*this, *creature, !noGroup, eligibleLooters);
-        RestrictFoundryElementalRunes(*this, *creature, !noGroup, eligibleLooters);
+        RestrictFoundryQuestLoot(*this, *creature, !noGroup, eligibleLooters);
     }
 
     // Setting access rights for group loot case

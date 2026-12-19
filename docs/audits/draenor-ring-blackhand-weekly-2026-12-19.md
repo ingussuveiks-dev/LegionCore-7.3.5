@@ -1,0 +1,11 @@
+# Blackhand’s weekly quest loot
+
+The original arm repair gave the arm to an eligible player who had already killed Blackhand earlier in the week and accepted the quest afterward. The native counterfactual reproduced the loophole on every raid difficulty after changing difficulty. Contemporary notes report that the arm and runes require the same loot-eligible kill. [Blackhand’s Secret notes](https://warcraft.wiki.gg/wiki/Blackhand%27s_Secret).
+
+The repair checks the arm and the runes against the same Blackhand encounter receipt before consuming the week’s opportunity. Each eligible raider can loot their own arm and it stays bound to them. The retained checks exercise the genuine Khadgar offers, eligible raid members, outsiders, the same week across difficulties, and both actual quest drops after the receipt expires. The normal rune and tablet path passed again on all four difficulties. Client loot display and a natural calendar reset remain separate checks.
+
+The first candidate correctly gated the arm but allowed the raid eligibility list to make it tradeable. The final candidate excludes the arm from the native trade list while keeping the per-player loot eligibility. The original, repaired and retained probes ended without new crashes, warnings, assertions, errors or appended database diagnostics.
+
+The deployed `worldserver.exe` has SHA-256 `67E059D3E2F75AAE38D4F13243919EA9A254265F79C9051B095639DCF2D37C57`. The final link used rebuilt LootMgr and Player objects with the already verified Foundry, Talador, Garrison and Nagrand objects. The staged Player source matches the exact source compiled for this repair. The canonical server started and shut down gracefully with exit 0. No new runtime diagnostics appeared, and the original mixed error log was retained.
+
+The 82-file archive is in `build-extractors/bin/Release/fixed/2026-12-18-draenor-ring-blackhand-weekly/`. Its verified SHA-256 manifest is `77F551CC56F2D864802EBF5BA600A6D2713F7A512670507611F127919FD658CF`. Cleanup removed 15 superseded files totaling 977,835,586 bytes and verified removal of 48 synthetic quest reward receipts. The two recent rollback pairs, exact link inputs and snapshot for the next tower test are retained.
