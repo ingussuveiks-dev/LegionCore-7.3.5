@@ -31,7 +31,7 @@ void ApplyRescueMigration(char const* migration)
             WorldDatabase.DirectExecute(statement.c_str());
 }
 
-void LoadRescueQuests(char const* migration, char const* campsMigration = nullptr, char const* combatEntries = nullptr)
+void LoadRescueQuests(char const* migration, char const* campsMigration = nullptr, char const* nearbyEntries = nullptr)
 {
     std::string const quests = "(25892,25893,25894,25895,25897,25898,25911,25967,25968,25969,25970,25971,25972,25973)";
     std::string query =
@@ -41,13 +41,13 @@ void LoadRescueQuests(char const* migration, char const* campsMigration = nullpt
     LoadBarrensQuests(query.c_str(), 14);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     std::string spawns = "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(160649,160672,160842,161004,161184,161693)";
-    if (combatEntries)
-        spawns += std::string(" OR (map=0 AND areaId=4966 AND id IN") + combatEntries + ")";
+    if (nearbyEntries)
+        spawns += std::string(" OR (map=0 AND areaId=4966 AND id IN") + nearbyEntries + ")";
     WorldDatabase.DirectExecute(spawns.c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
-        "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + quests + ") OR (SourceTypeOrReferenceId=13 AND SourceEntry=77292)").c_str());
+        "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + quests + ") OR (SourceTypeOrReferenceId=13 AND SourceEntry IN(77292,77741))").c_str());
     if (migration && *migration)
     {
         auto shadow = WorldDatabase.Query("SHOW CREATE TABLE conditions");

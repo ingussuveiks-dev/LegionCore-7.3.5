@@ -794,6 +794,7 @@ public:
 #include "vashjir_damplight_defense.h"
 #include "vashjir_losing_ground.h"
 #include "vashjir_nespirah_escape.h"
+#include "vashjir_rescue_balloon.h"
 #include "vashjir_terrace_wavespeaker.h"
 #include "vashjir_nespirah_contact.h"
 #include "vashjir_deepseeker_crab.h"
@@ -849,6 +850,12 @@ public:
 };
 }
 
+void AddSC_vashjir_rescue_balloon()
+{
+    new at_vashjir_rescue_balloon();
+    RegisterCreatureAI(npc_vashjir_rescue_balloon);
+}
+
 void AddSC_zone_vashjir()
 {
     using namespace RiseFromDeep;
@@ -882,6 +889,7 @@ void AddSC_zone_vashjir()
     RegisterSpellScript(spell_vashjir_swiftfin_instruction);
     RegisterCreatureAI(npc_vashjir_injured_lookout);
     RegisterCreatureAI(npc_vashjir_losing_ground_seahorse);
+    AddSC_vashjir_rescue_balloon();
     RegisterCreatureAI(npc_vashjir_terrace_handoff);
     RegisterCreatureAI(npc_vashjir_terrace_wavespeaker);
     RegisterSpellScript(spell_vashjir_terrace_handoff);
