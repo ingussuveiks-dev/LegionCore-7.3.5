@@ -24,6 +24,7 @@
 #include "BarrelRoll.h"
 #include "BlackMarketeering.h"
 #include "PlaguelandsCaravan.h"
+#include "VashjirPromontory.h"
 #include "Dozercism.h"
 #include "CreatureScaling.h"
 #include "BattlegroundMgr.h"
@@ -2422,6 +2423,8 @@ void Creature::SetSpawnHealth()
 
 bool Creature::hasQuest(uint32 quest_id) const
 {
+    if (!VashjirPromontory::IsQuestActor(*this, quest_id))
+        return false;
     if (!BadYak::IsQuestGiver(*this, quest_id))
         return false;
     if (!PlaguelandsCaravan::IsQuestActorAtStation(*this, quest_id, false))
@@ -2443,6 +2446,8 @@ bool Creature::hasQuest(uint32 quest_id) const
 
 bool Creature::hasInvolvedQuest(uint32 quest_id) const
 {
+    if (!VashjirPromontory::IsQuestActor(*this, quest_id))
+        return false;
     if (GetMapId() == IsleElsiaBreadcrumbs::MapId && GetEntry() == IsleElsiaBreadcrumbs::Elsia &&
         (quest_id == IsleElsiaBreadcrumbs::BeastPens || quest_id == IsleElsiaBreadcrumbs::TrollDrums) &&
         IsleElsiaBreadcrumbs::QuestForSpawn(GetDBTableGUIDLow()) != quest_id)
