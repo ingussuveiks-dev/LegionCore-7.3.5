@@ -18,6 +18,7 @@
 
 #include "CellImpl.h"
 #include "Dozercism.h"
+#include "DraenorShipwright.h"
 #include "HonoringSuccess.h"
 #include "GameTime.h"
 #include "GossipDef.h"
@@ -124,6 +125,15 @@ void Map::ScriptsStart(ScriptMapMap const& scripts, uint32 id, Object* source, O
         if (!quest || !CanReadGearmasterManual(player, object, quest, object->GetInteractionDistance()) || !player->InSamePhase(object))
             return;
         questAttempt = player->GetQuestCancellationReceipt(quest);
+        if (!questAttempt)
+            return;
+    }
+    if (id == DraenorShipwright::HordeTrainEvent && &scripts == &sEventScripts)
+    {
+        auto* player = source ? source->ToPlayer() : nullptr;
+        if (!player || target != source || !DraenorShipwright::CanRunHordeTrainEvent(*player))
+            return;
+        questAttempt = player->GetQuestCancellationReceipt(DraenorShipwright::HordeTrain.Quest);
         if (!questAttempt)
             return;
     }
@@ -462,10 +472,19 @@ void Map::ScriptsProcess()
         auto manual = step.questAttempt && target ? target->ToGameObject() : nullptr;
         uint32 const icecrownQuest = IcecrownObjectQuest(manual, step.script->id);
         uint32 const manualQuest = icecrownQuest ? icecrownQuest : GearmasterManualQuest(manual);
-        bool const activeAttempt = !step.questAttempt ||
-            (manualQuest && !step.questAttempt->load(std::memory_order_acquire) &&
+        bool activeAttempt = !step.questAttempt;
+        if (step.script->type == SCRIPTS_EVENT && step.script->id == DraenorShipwright::HordeTrainEvent)
+        {
+            bool const cleanup = step.script->command == SCRIPT_COMMAND_CAST_SPELL &&
+                step.script->CastSpell.SpellID == DraenorShipwright::HordeTrainCleanup;
+            activeAttempt = reader && reader->GetMap() == this && !step.questAttempt->load(std::memory_order_acquire) &&
+                reader->GetQuestCancellationReceipt(DraenorShipwright::HordeTrain.Quest) == step.questAttempt &&
+                (cleanup || DraenorShipwright::CanRunHordeTrainEvent(*reader));
+        }
+        else if (step.questAttempt)
+            activeAttempt = manualQuest && !step.questAttempt->load(std::memory_order_acquire) &&
                 CanReadGearmasterManual(reader, manual, manualQuest, 15.0f) &&
-                reader->GetQuestCancellationReceipt(manualQuest) == step.questAttempt && (!icecrownQuest || reader->InSamePhase(manual)));
+                reader->GetQuestCancellationReceipt(manualQuest) == step.questAttempt && (!icecrownQuest || reader->InSamePhase(manual));
 
         if (!activeAttempt)
         {

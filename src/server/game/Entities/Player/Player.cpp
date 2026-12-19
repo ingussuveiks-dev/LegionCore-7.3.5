@@ -3480,6 +3480,20 @@ bool DraenorShipwright::NeedsDerailmentSupply(Player const& player, uint32 item)
         !player.HasItemCount(item, 1) && player.HasQuestForItem(item);
 }
 
+bool DraenorShipwright::HasPlantedTrainCharges(Player const& player, uint32 quest)
+{
+    return player.GetQuestObjectiveData(quest, 93199) >= 1 && player.GetQuestObjectiveData(quest, 93209) >= 1 &&
+        player.GetQuestObjectiveData(quest, 93210) >= 1;
+}
+
+bool DraenorShipwright::CanRunHordeTrainEvent(Player const& player)
+{
+    return player.IsInWorld() && player.IsAlive() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+        player.GetMapId() == DraenorMap && player.GetAreaId() == IronDocksArea &&
+        player.GetQuestStatus(HordeTrain.Quest) == QUEST_STATUS_INCOMPLETE &&
+        player.GetQuestObjectiveData(HordeTrain.Quest, HordeTrain.Entry) >= 1 && HasPlantedTrainCharges(player, HordeTrain.Quest);
+}
+
 Creature* BladefuryInfiltration::FindGuide(Player& player)
 {
     if (!player.IsInWorld() || player.GetMapId() != MapId)
@@ -22530,6 +22544,12 @@ void Player::RemoveActiveQuest(uint32 quest_id)
 
     if (quest_id == GorgorekAwakening::QuestFor(*this))
         RemoveAurasDueToSpell(GorgorekAwakening::SceneSpell);
+
+    if (quest_id == DraenorShipwright::HordeTrain.Quest && HasAura(DraenorShipwright::HordeTrain.Spell))
+    {
+        RemoveAurasDueToSpell(DraenorShipwright::HordeTrain.Spell);
+        CastSpell(this, DraenorShipwright::HordeTrainCleanup, true);
+    }
 
     if (auto const* site = DraenorWarPlanning::ByOrder(quest_id);
         site && !DraenorWarPlanning::HasUnfinishedOrder(*this, *site))

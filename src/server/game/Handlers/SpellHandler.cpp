@@ -18,6 +18,7 @@
 
 #include "SpellPackets.h"
 #include "CouncilArtifactGift.h"
+#include "DraenorShipwright.h"
 #include "ScriptMgr.h"
 #include "Garrison.h"
 #include "GameObjectAI.h"
@@ -35,6 +36,29 @@
 
 namespace
 {
+bool UseShipwrightTrainDetonator(Player& player, GameObject& detonator)
+{
+    using namespace DraenorShipwright;
+    auto const* train = TrainForDetonator(detonator.GetEntry());
+    if (!train || detonator.GetMapId() != DraenorMap || detonator.GetDBTableGUIDLow() != train->Spawn)
+        return false;
+
+    if (detonator.GetAreaId() != IronDocksArea || detonator.GetGoType() != GAMEOBJECT_TYPE_GOOBER ||
+        detonator.GetGOInfo()->goober.questID != train->Quest || detonator.GetGOInfo()->goober.spell != train->Spell ||
+        !detonator.isSpawned() || detonator.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE) ||
+        player.GetUnitBeingMoved() != &player || !player.IsAlive() || !player.CanContact() || player.IsSpectator() ||
+        player.HasPendingTeleport() || !player.InSamePhase(&detonator) ||
+        !detonator.IsWithinDistInMap(&player, detonator.GetInteractionDistance()) || !player.IsWithinLOSInMap(&detonator) ||
+        player.GetQuestStatus(train->Quest) != QUEST_STATUS_INCOMPLETE || !HasPlantedTrainCharges(player, train->Quest) ||
+        player.HasAura(train->Spell))
+        return true;
+
+    // Both templates permit simultaneous use. The click is personal even though the detonator is shared.
+    player.KillCreditGO(train->Entry, detonator.GetGUID());
+    detonator.CastSpell(&player, train->Spell);
+    return true;
+}
+
 bool UseLashtailSupplyFromVehicle(Player& player, ObjectGuid guid)
 {
     if (player.GetMapId() != 0 || !player.IsAlive() || !player.CanContact() || player.IsSpectator() ||
@@ -244,6 +268,9 @@ void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& 
 
     if (GameObject* obj = GetPlayer()->GetMap()->GetGameObject(packet.Guid))
     {
+        if (UseShipwrightTrainDetonator(*_player, *obj))
+            return;
+
         if (auto binding = QuestItemObjectUse::ForObject(obj->GetEntry()))
         {
             if (obj->IsWithinDistInMap(_player, obj->GetInteractionDistance()))
@@ -280,6 +307,9 @@ void WorldSession::HandleGameobjectReportUse(WorldPackets::GameObject::GameObjRe
     }
 
     if (!go->IsWithinDistInMap(_player, go->GetInteractionDistance()))
+        return;
+
+    if (UseShipwrightTrainDetonator(*_player, *go))
         return;
 
     // Ashran flags can report use without sending a separate use packet.

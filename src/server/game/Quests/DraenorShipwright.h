@@ -20,6 +20,24 @@ constexpr uint32 AllianceDerailment = 38254, HordeDerailment = 38570;
 constexpr uint32 ChargeChest = 240517, DetonatorChest = 240518;
 constexpr uint32 ChargeItem = 122515, DetonatorItem = 122516;
 
+struct TrainDetonator
+{
+    uint32 Entry, Spawn, Quest, Spell;
+};
+
+constexpr TrainDetonator AllianceTrain{240525, 25145617, 38255, 181691};
+constexpr TrainDetonator HordeTrain{241428, 25145616, 38571, 183148};
+constexpr uint32 HordeTrainEvent = 44220, HordeTrainCleanup = 189878;
+
+constexpr TrainDetonator const* TrainForDetonator(uint32 entry)
+{
+    if (entry == AllianceTrain.Entry)
+        return &AllianceTrain;
+    if (entry == HordeTrain.Entry)
+        return &HordeTrain;
+    return nullptr;
+}
+
 constexpr Council const* CouncilForQuest(uint32 quest)
 {
     if (quest == AllianceCouncil.Quest || quest == AllianceCouncil.LegacyQuest)
@@ -42,6 +60,8 @@ bool AtOwnCouncil(Player const& player, Council const& council);
 bool CanOpenCouncil(Player const& player, Council const& council, uint32 spell);
 uint32 GetDerailmentSupply(GameObject const& chest);
 bool NeedsDerailmentSupply(Player const& player, uint32 item);
+bool HasPlantedTrainCharges(Player const& player, uint32 quest);
+bool CanRunHordeTrainEvent(Player const& player);
 }
 
 #endif
