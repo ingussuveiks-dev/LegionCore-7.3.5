@@ -127,3 +127,5 @@ Tenebrous Cavern atjaunota Sergeant Gertrude sākotnējā vieta. Pārbaudīta ab
 Dustwallow, Stormwind, Orgrimmar un veco Warrior uzdevumu atlasē klasificēti vēl 33 vēsturiskie zari. Atlikušas 173 neklasificētas atslēgtu priekšnoteikumu saites. 1713, 4941 un 5727 vēl ir skriptu darbības, kas jāpārbauda atsevišķi. [Vēsturisko zaru pārbaude](dustwallow-capitals-warrior-retired-routes-2026-12-19.md)
 
 Abās *A Standard Day for Azrajar* versijās karogs tagad parādās pie īstā līķa. Pārbaudīta priekšmeta saglabāšana pie dzīva pretinieka, cita spēlētāja un peta nogalinātais Azrajars, grupas ieskaite un abas atlīdzības. Kopā noņemtas 411 aizstātas būves un atrites datnes ar 23 610 560 076 baitiem. [Azrajara karoga audits](vashjir-azrajar-standard-2026-12-19.md)
+
+Tirisfal, Silverpine, Westfall, Loch Modan, Hinterlands un Desolace atlasē klasificēti vēl 36 vēsturiskie zari. Atlikušas 137 neklasificētas atslēgtu priekšnoteikumu saites. *A Dark Threat, Remembered* 26155 paliek pārbaudāms atsevišķi. [Sešu zonu vēsturisko uzdevumu pārbaude](classic-six-retired-quest-routes-2026-12-19.md)
