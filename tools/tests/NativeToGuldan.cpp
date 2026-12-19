@@ -1,0 +1,125 @@
+#define main RetainedKhadgarTaskMain
+#include "NativeKhadgarTask.cpp"
+#undef main
+
+namespace
+{
+constexpr uint32 BreakingBadness = 37836, ToGuldan = 37964, InsideJob = 37837;
+constexpr uint32 Scout = 90233, ScoutSpawn = 25394103;
+Position const TowerPoint{3168.f, 754.f, 81.32f};
+Position const CampApproach{4162.f, 1814.f, 121.90f};
+
+void LoadBladefury(char const* update)
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid=14620011 OR id=90233");
+    WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
+        "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37837,37964)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(37837,37964)");
+    for (char const* table : {"creature", "creature_queststarter", "creature_questender"})
+    {
+        auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+        Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The Bladefury test requires isolated spawn data");
+    }
+    ApplyMigration(update);
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    std::string sql =
+#include "NativeAshranReportingQuests.inc"
+        ;
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(37836,37837,37964)");
+    LoadBarrensQuests(sql.c_str(), 3);
+    auto links = WorldDatabase.Query("SELECT ID,PrevQuestID FROM quest_template_addon WHERE ID IN(37837,37964) ORDER BY ID");
+    Require(links && links->GetRowCount() == 2, "The Bladefury quest relationships are missing");
+    do
+    {
+        auto* fields = links->Fetch();
+        auto* quest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(fields[0].GetUInt32()));
+        quest->prevQuests.push_back(fields[1].GetInt32());
+    } while (links->NextRow());
+
+    sObjectMgr->LoadScriptNames();
+    sObjectMgr->LoadTrinityStrings();
+    sObjectMgr->LoadCreatureTemplates();
+    sObjectMgr->LoadCreatureClassLevelStats();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadNPCText();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    ObjectAccessor::SetGuidSize(HighGuid::Player, 360480);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, ScoutSpawn + 64);
+    sObjectMgr->LoadCreatures();
+    auto& vmap = *static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
+    vmap.InitializeThreadUnsafe({{MapId, {}}});
+    vmap.setEnableLineOfSightCalc(true);
+    vmap.GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{MapId, {}}});
+}
+
+void CheckBladefury()
+{
+    auto const* update = std::getenv("LEGION_BLADEFURY_SCOUT_UPDATE");
+    LoadBladefury(update);
+    Map talador(MapId, 336, 0, DIFFICULTY_NONE);
+    talador.LoadGrid(TowerPoint.GetPositionX(), TowerPoint.GetPositionY());
+    auto* towerKhadgar = talador.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Khadgar, KhadgarSpawn));
+    Require(towerKhadgar && towerKhadgar->hasQuest(ToGuldan) && !towerKhadgar->hasInvolvedQuest(ToGuldan),
+        "The existing tower Khadgar offers the travel quest but does not receive it");
+    LootPlayer alliance(KeepSession(talador, "Alliance scout at Bladefury"), talador, 360400, TowerPoint);
+    LootPlayer horde(KeepSession(talador, "Horde scout at Bladefury"), talador, 360401, TowerPoint);
+    LootPlayer visitor(KeepSession(talador, "Visitor without the Garona chain"), talador, 360402, TowerPoint);
+    for (auto* player : {&alliance, &horde, &visitor})
+    {
+        PrepareVisitor(*player, player == &horde ? RACE_ORC : RACE_HUMAN);
+        player->SetLevel(100);
+        player->SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
+        Accept(*player, *towerKhadgar, ToGuldan);
+        Require(!player->IsActiveQuest(ToGuldan), "The tower offered To Gul'dan before actual Breaking Badness reward");
+    }
+    for (auto* player : {&alliance, &horde})
+    {
+        player->SetRewardedQuest(BreakingBadness);
+        Accept(*player, *towerKhadgar, ToGuldan);
+        Require(player->IsActiveQuest(ToGuldan), "The original tower travel offer did not open after Breaking Badness");
+    }
+
+    talador.LoadGrid(CampApproach.GetPositionX(), CampApproach.GetPositionY());
+    auto* scout = talador.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Scout, ScoutSpawn));
+    if (!update)
+    {
+        auto present = WorldDatabase.Query("SELECT COUNT(*) FROM creature WHERE id=90233");
+        Require(!scout && present && present->Fetch()[0].GetUInt64() == 0, "The original missing Bladefury receiver did not reproduce");
+        std::cout << "EXPECTED COUNTERFACTUAL both factions can accept To Gul'dan but its actual northern receiver has no spawn\n";
+        return;
+    }
+
+    Require(scout && scout->GetEntry() == Scout && scout->hasInvolvedQuest(ToGuldan) && scout->hasQuest(InsideJob) && scout->GetAreaId() == 7391,
+        "The original Khadgar actor was not restored outside the compound");
+    Require(!alliance.GetNPCIfCanInteractWith(scout->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER), "The northern receiver was reachable from the tower");
+    MoveVisitor(talador, visitor, CampApproach);
+    Accept(visitor, *scout, InsideJob);
+    Require(!visitor.IsActiveQuest(InsideJob), "A visitor skipped To Gul'dan by starting the infiltration directly");
+    for (auto* player : {&alliance, &horde})
+    {
+        MoveVisitor(talador, *player, CampApproach);
+        Require(player->GetNPCIfCanInteractWith(scout->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) == scout,
+            "The northern Khadgar actor was not reachable from the grounded approach");
+        Accept(*player, *scout, InsideJob);
+        Require(!player->IsActiveQuest(InsideJob), "The infiltration opened before turning in To Gul'dan");
+        WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+        reward.QuestGiverGUID = scout->GetGUID();
+        reward.QuestID = ToGuldan;
+        player->GetSession()->HandleQuestGiverChooseReward(reward);
+        Require(player->GetQuestRewardStatus(ToGuldan), "The real northern Khadgar did not accept the travel quest");
+        Accept(*player, *scout, InsideJob);
+        Require(player->IsActiveQuest(InsideJob) && !player->GetQuestObjectiveData(InsideJob, 90234),
+            "The northern receiver did not open the ordinary infiltration with its original uncompleted objective");
+    }
+    std::cout << "PASS To Gul'dan real northern Khadgar turn-in and An Inside Job offer for both factions\n";
+}
+}
+
+int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckBladefury, false); }
