@@ -122,7 +122,7 @@ void Abandon(LootPlayer& player, uint32 quest, uint32 item, bool baseline)
         Require(!player.HasItemCount(item), "Abandoning left quest-bound loot in the bags");
 }
 
-bool KillAndTake(LootPlayer& player, Unit& killer, Creature& target, uint32 item)
+bool KillAndTake(LootPlayer& player, Unit& killer, Creature& target, uint32 item, uint32 consumedByQuest = 0)
 {
     if (!target.IsAlive())
     {
@@ -146,6 +146,7 @@ bool KillAndTake(LootPlayer& player, Unit& killer, Creature& target, uint32 item
 
     bool taken = false;
     uint32 const before = player.GetItemCount(item);
+    bool const alreadyAccepted = consumedByQuest && player.IsActiveQuest(consumedByQuest);
     for (Loot* loot : {&target.loot, player.GetPersonalLoot(target.GetGUID())})
         if (loot && !taken)
         {
@@ -158,8 +159,9 @@ bool KillAndTake(LootPlayer& player, Unit& killer, Creature& target, uint32 item
                 WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
                 take.Loot.emplace_back(loot->GetGUID(), match->LootListID);
                 player.GetSession()->HandleAutostoreLootItemOpcode(take);
-                taken = player.GetItemCount(item) == before + 1;
-                Require(taken, "The real loot slot did not store the collection item in the player's bags");
+                taken = player.GetItemCount(item) == before + 1 ||
+                    (consumedByQuest && !alreadyAccepted && player.IsActiveQuest(consumedByQuest));
+                Require(taken, "The real loot slot did not deliver the collection item or start its quest");
             }
         }
     if (player.GetLootGUID() == target.GetGUID())

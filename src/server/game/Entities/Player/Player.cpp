@@ -43,6 +43,7 @@
 #include "VashjirBattlemaiden.h"
 #include "VashjirDisguise.h"
 #include "VashjirFuelStation.h"
+#include "VashjirPrisoners.h"
 #include "VashjirWilhai.h"
 #include "VashjirTerraceWavespeaker.h"
 #include "WardensBreakingOut.h"
@@ -20312,7 +20313,8 @@ void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
                 }
             }
 
-            if (destroyItem)
+            // The Twilight Cage Key starts Prisoners and is needed for each opening.
+            if (destroyItem && !VashjirPrisoners::IsQuestKey(quest->GetQuestId(), item->GetEntry()))
                 DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
 
             break;

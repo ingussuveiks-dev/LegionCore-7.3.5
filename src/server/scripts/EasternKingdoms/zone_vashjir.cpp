@@ -26,6 +26,7 @@
 #include "VashjirBattlemaiden.h"
 #include "VashjirTerraceWavespeaker.h"
 #include "vashjir_disguise.h"
+#include "vashjir_prisoners.h"
 #include "vashjir_torrent.h"
 #include "vashjir_ickthys.h"
 #include "vashjir_oil_pump.h"
@@ -904,6 +905,14 @@ void AddSC_vashjir_torrent()
     RegisterCreatureAI(npc_vashjir_possessed_torrent);
 }
 
+void AddSC_vashjir_prisoners()
+{
+    using namespace VashjirPrisoners;
+    new npc_vashjir_twilight_prisoner();
+    RegisterGameObjectAI(go_vashjir_twilight_cage);
+    RegisterSpellScript(spell_vashjir_twilight_cage_opening);
+}
+
 void AddSC_zone_vashjir()
 {
     using namespace RiseFromDeep;
@@ -944,6 +953,7 @@ void AddSC_zone_vashjir()
     AddSC_vashjir_wilhai();
     AddSC_vashjir_ickthys();
     AddSC_vashjir_torrent();
+    AddSC_vashjir_prisoners();
     RegisterCreatureAI(npc_vashjir_terrace_handoff);
     RegisterCreatureAI(npc_vashjir_terrace_wavespeaker);
     RegisterSpellScript(spell_vashjir_terrace_handoff);
