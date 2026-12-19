@@ -26,6 +26,19 @@ class InstanceRewardAuditTest(unittest.TestCase):
             self.assertNotIn("retired_route", variant)
             self.assertIn("previous_quest_disabled", variant["findings"])
 
+    def test_retired_branch_requires_all_documented_disabled_predecessors(self):
+        prerequisites = [{"quest": quest, "status": "rewarded", "disabled": True} for quest in (203, 204)]
+        record = {"id": 574, "sort": 33, "disabled": False, "offer_reference": False,
+                  "prerequisites": prerequisites, "findings": ["previous_quest_disabled"]}
+        retired = record.copy()
+        classify_retired_route(retired)
+        self.assertEqual(retired["findings"], ["retired_prerequisite_route"])
+        for variant in (prerequisites[:1], [prerequisites[0], dict(prerequisites[1], disabled=False)],
+                        [prerequisites[0], dict(prerequisites[1], quest=205)]):
+            candidate = dict(record, prerequisites=variant)
+            classify_retired_route(candidate)
+            self.assertEqual(candidate["findings"], ["previous_quest_disabled"])
+
     def test_prerequisites_include_direct_and_reverse_links_with_native_status(self):
         quests = {6541: {}, 13612: {}, 28493: {}, 28876: {}, 30000: {"RewardNextQuest": 13612}}
         addons = {

@@ -163,3 +163,5 @@ Klasificēti vēl desmit vēsturiskie uzdevumi ar vienu atslēgtu priekšnoteiku
 *Unplug L’ghorek* un *Communing with the Ancient* izturēja pārbaudi līdz atlīdzībai. *Runestones of Binding* un *Ascend No More!* tagad seko faktiskai *Communing* nodošanai. *Twilight Extermination* un tā rūnakmens kļūst pieejami pēc abām atlīdzībām. Kopā noņemtas 521 aizstātas būves un atrites datne ar 29 619 963 338 baitiem. [L’ghorek piedāvājumu audits](vashjir-lghorek-admission-2026-12-19.md)
 
 Pārbaudīti vēl 11 vēsturiskie un testa uzdevumi, tostarp *Lore for a Price* no 4.0.3a izņemtās Uldaman ķēdes. Paliek 13 neklasificētas atslēgtu priekšnoteikumu saites. Izgāja 41 audita pārbaude. [Versiju salīdzinājums](historical-versioned-routes-2026-12-19.md)
+
+Klasificēti pēdējie 13 gadījumi, kuriem visi priekšnoteikumi bija atslēgti. Šajā izlasē ir 459 vēsturiskas saites un neviena neklasificēta saite. 38 gadījumiem ar iespējotu alternatīvu un vēl nepārbaudītajiem spēles maršrutiem turpinās atsevišķa pārbaude. [Pēdējo vēsturisko uzdevumu audits](historical-final-disabled-predecessors-2026-12-19.md)

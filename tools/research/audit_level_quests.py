@@ -119,6 +119,7 @@ RETIRED_BLOCKED_ROUTES = {
     559: (267, 536, "rewarded", "Hillsbrad campaign before Cataclysm"),
     569: (33, 568, "rewarded", "Stranglethorn campaign before Cataclysm"),
     572: (33, 570, "rewarded", "Stranglethorn campaign before Cataclysm"),
+    574: (33, (203, 204), "rewarded", "Original Sergeant Yohwa Kurzen chain"),
     576: (33, 595, "rewarded", "Stranglethorn campaign before Cataclysm"),
     577: (33, 575, "rewarded", "Stranglethorn campaign before Cataclysm"),
     578: (33, 616, "rewarded", "Stranglethorn campaign before Cataclysm"),
@@ -192,6 +193,8 @@ RETIRED_BLOCKED_ROUTES = {
     1101: (1717, 1100, "rewarded", "Razorfen Kraul campaign before Cataclysm"),
     1107: (400, 1105, "rewarded", "Thousand Needles campaign before Cataclysm"),
     1112: (400, 1111, "rewarded", "Thousand Needles campaign before Cataclysm"),
+    1113: (796, (1109, 24899), "rewarded", "Original Faranell Scarlet Monastery collection"),
+    1123: (1638, (1000, 1004, 1018), "rewarded", "Original Rabine Saturna introduction to Silithus"),
     1134: (331, 1008, "rewarded", "Ashenvale campaign before Cataclysm"),
     1136: (1638, 1131, "rewarded", "Thunder Bluff campaign before Cataclysm"),
     1146: (1637, 1145, "rewarded", "Orgrimmar campaign before Cataclysm"),
@@ -272,6 +275,7 @@ RETIRED_BLOCKED_ROUTES = {
     3374: (8, 3373, "rewarded", "Sunken Temple Eranikus continuation before Cataclysm"),
     3378: (51, 3377, "rewarded", "Searing Gorge campaign before Cataclysm"),
     3442: (51, 3441, "rewarded", "Searing Gorge campaign before Cataclysm"),
+    3444: (440, (3380, 3445), "rewarded", "Original Marvon Rivetseeker Sunken Temple chain"),
     3449: (1537, 3448, "rewarded", "Ironforge campaign before Cataclysm"),
     3450: (1537, 3448, "rewarded", "Ironforge campaign before Cataclysm"),
     3481: (51, 3463, "rewarded", "Searing Gorge campaign before Cataclysm"),
@@ -319,6 +323,7 @@ RETIRED_BLOCKED_ROUTES = {
     4491: (490, 4492, "rewarded", "Un'Goro campaign before Cataclysm"),
     4506: (361, 4505, "rewarded", "Felwood campaign before Cataclysm"),
     4561: (1497, 4294, "status_not_none", "Original Un'Goro slime sampling test"),
+    4642: (1497, (4293, 4294), "rewarded", "Original Chemist Fuely slime experiment"),
     4661: (1497, 4293, "status_not_none", "Original Felwood slime sampling test"),
     4681: (148, 3524, "rewarded", "Darkshore campaign before Cataclysm"),
     4741: (361, 4521, "rewarded", "Felwood campaign before Cataclysm"),
@@ -358,6 +363,7 @@ RETIRED_BLOCKED_ROUTES = {
     5215: (28, 5092, "rewarded", "Western Plaguelands campaign before Cataclysm"),
     5228: (28, 5096, "rewarded", "Western Plaguelands campaign before Cataclysm"),
     5241: (139, 5149, "rewarded", "Eastern Plaguelands campaign before Cataclysm"),
+    5246: (139, (5245, 28481), "rewarded", "Original Aurora Skycaller collection in Azshara"),
     5261: (9, 783, "rewarded", "Northshire Valley campaign before Cataclysm"),
     5263: (2017, 5262, "rewarded", "Stratholme campaign before Cataclysm"),
     5282: (2017, 5281, "rewarded", "Stratholme's Restless Souls before Cataclysm"),
@@ -366,6 +372,7 @@ RETIRED_BLOCKED_ROUTES = {
     5482: (85, 5481, "rewarded", "Tirisfal Glades campaign before Cataclysm"),
     5526: (493, 5527, "rewarded", "Moonglade quest chain before Cataclysm"),
     5534: (16, 3601, "rewarded", "Azshara campaign before Cataclysm"),
+    5724: (2437, (5722, 26859), "rewarded", "Original Rahauro Ragefire Chasm handoff"),
     5727: (1637, 5726, "rewarded", "Original Hidden Enemies quest chain"),
     5742: (139, 5542, "rewarded", "Original Tirion Fordring redemption chain"),
     5902: (85, 5901, "rewarded", "Tirisfal Glades campaign before Cataclysm"),
@@ -389,6 +396,8 @@ RETIRED_BLOCKED_ROUTES = {
     6581: (331, 6571, "status_not_none", "Ashenvale campaign before Cataclysm"),
     6629: (406, 6548, "rewarded", "Stonetalon Grimtotem chain before Cataclysm"),
     6701: (-162, 6681, "rewarded", "Rogue class quests before Cataclysm"),
+    6761: (1657, (1015, 1019, 1047), "rewarded", "Original Cenarion Circle New Frontier introduction"),
+    6821: (16, (6804, 6805), "rewarded", "Original Hydraxis Upper Blackrock Spire collection"),
     7046: (2100, 7044, "rewarded", "Maraudon campaign before Cataclysm"),
     7201: (1584, 3906, "rewarded", "Blackrock Depths campaign before Cataclysm"),
     7429: (2557, 5525, "rewarded", "Dire Maul campaign before Cataclysm"),
@@ -455,6 +464,7 @@ RETIRED_BLOCKED_ROUTES = {
     8616: (-365, 8615, "rewarded", "Ahn'Qiraj repeatable war supplies"),
     8893: (440, 2741, "rewarded", "Tanaris campaign before Cataclysm"),
     9024: (-22, 8903, "rewarded", "Historical seasonal quest chain"),
+    9446: (28, (9445, 9474), "rewarded", "Original Anchorite Truuen Tomb of the Lightbringer escort"),
     9476: (47, 9469, "rewarded", "The Hinterlands campaign before Cataclysm"),
     9522: (331, 9520, "rewarded", "Ashenvale campaign before Cataclysm"),
     9589: (3563, 9587, "rewarded", "Historical Hellfire Ramparts quest chain"),
@@ -484,11 +494,14 @@ RETIRED_BLOCKED_ROUTES = {
     13159: (4415, 13158, "rewarded", "Warden Alturas's original Violet Hold quest"),
     13627: (-241, 13820, "rewarded", "Argent Tournament Coliseum construction"),
     13681: (-241, 13820, "rewarded", "Argent Tournament Coliseum construction"),
+    13939: (188, 458, "rewarded", "Earlier Tarindrella Fel Moss branch"),
     13978: (4714, 13972, "rewarded", "Original Gilneas Grimmburg alpha chain"),
     24462: (132, 24460, "rewarded", "Paul's unused test quest chain"),
     25282: (-23, 25253, "rewarded", "Cataclysm pre-launch elemental invasion"),
     26155: (38, 25117, "rewarded", "Loch Modan beta chain before Cataclysm"),
+    26461: (719, 26460, "rewarded", "Original Cataclysm Blackfathom Villainy branch"),
     26790: (406, 26789, "rewarded", "Unused Cataclysm Magmadar quest in Stonetalon"),
+    28891: (1377, 28890, "rewarded", "Unoffered alternate Layo Starstrike Southwind record"),
 }
 # These zero-amount rows survive the Legion quest splits documented in the
 # 90–100 audit. Match the exact objective so a changed requirement is visible.
@@ -681,8 +694,9 @@ def classify_retired_route(record):
         return
     if route := RETIRED_BLOCKED_ROUTES.get(record["id"]):
         sort, prerequisite, status, content = route
+        prerequisites = (prerequisite,) if isinstance(prerequisite, int) else prerequisite
         if (record.get("sort") == sort and "previous_quest_disabled" in record["findings"]
-                and record.get("prerequisites") == [{"quest": prerequisite, "status": status, "disabled": True}]):
+                and record.get("prerequisites") == [{"quest": entry, "status": status, "disabled": True} for entry in prerequisites]):
             record["retired_route"] = content
             record["findings"] = sorted("retired_prerequisite_route" if finding == "previous_quest_disabled" else finding
                                         for finding in record["findings"])
