@@ -9,15 +9,26 @@ namespace KhadgarTask
 {
 constexpr uint32 Archmage = 83823, Spawn = 14620011, MapId = TowerMap, Menu = 16796;
 constexpr uint32 PlanOption = 0, ScryingOption = 1, UpgradeOption = 2, SecondScryingOption = 4, KhadgarPhase = 167764;
+constexpr uint32 KirinTorOption = 5, KirinTorCleanup = 170199;
 constexpr uint32 UpgradeQuest = KairozdormuTrail::PowerUnleashed;
 constexpr uint32 ReturnToTower = 84792, UpgradeComplete = 84794;
-constexpr uint32 BeamAnchor = 86688, ColumnOfLight = 173473, StandingInLight = 173462;
-constexpr uint32 AfterLightMinimum = 6500;
+constexpr uint32 ColumnOfLight = 173473, StandingInLight = 173462;
 constexpr uint32 CordanaPhase = 167860, WoundedKhadgarAnimation = 1034;
 constexpr uint32 HunterConclusionSpell = 173712;
 Position const BeamPoint{3170.7f, 757.5f, 81.32f, 0.f};
+Position const KirinTorBeamPoint{3169.89f, 757.608f, 81.2703f, 0.f};
 Position const CordanaPoint{3175.99f, 777.092f, 78.3903f, 0.5110f};
 Position const WoundedKhadgarPoint{3179.616f, 776.222f, 78.335f, 1.0624f};
+
+struct RitualBeam
+{
+    uint32 Entry;
+    Position const* Location;
+    uint32 MinimumAfterEntry;
+};
+
+constexpr RitualBeam PowerBeam{86688, &BeamPoint, 6500};
+constexpr RitualBeam KirinTorBeam{87035, &KirinTorBeamPoint, 17500};
 
 struct Chapter
 {
@@ -30,13 +41,15 @@ struct Chapter
     uint32 EarliestCompletion;
     uint32 Timeout;
     float Range;
+    RitualBeam const* Beam = nullptr;
 };
 
 constexpr Chapter AllianceIntro{35989, 167768, AllianceScene, 977, 167842, 83860, 95000, 150000, 24.0f};
 constexpr Chapter HordeIntro{35989, 173155, HordeScene, 1027, 167842, 83860, 95000, 150000, 24.0f};
 constexpr Chapter Scrying{35994, 169316, ScryingScene, 997, 169319, 84690, 50000, 90000, 40.0f};
-constexpr Chapter Upgrade{UpgradeQuest, 169473, UpgradeScene, 1028, 169472, UpgradeComplete, 30000, 180000, 18.0f};
+constexpr Chapter Upgrade{UpgradeQuest, 169473, UpgradeScene, 1028, 169472, UpgradeComplete, 30000, 180000, 18.0f, &PowerBeam};
 constexpr Chapter SecondScrying{SecondScryingQuest, 169745, SecondScryingScene, 1002, SecondScryingCleanup, SecondScryingCredit, 85000, 160000, 48.0f};
+constexpr Chapter KirinTor{KirinTorQuest, 170197, KirinTorScene, 1008, KirinTorCleanup, KirinTorCredit, 45500, 180000, 24.0f, &KirinTorBeam};
 
 Chapter const* ChapterForOption(Player const& player, uint32 option)
 {
@@ -48,6 +61,16 @@ Chapter const* ChapterForOption(Player const& player, uint32 option)
         return &Upgrade;
     if (option == SecondScryingOption)
         return &SecondScrying;
+    if (option == KirinTorOption)
+        return &KirinTor;
+    return nullptr;
+}
+
+Chapter const* ChapterForBeam(Unit const& caster)
+{
+    for (auto const* chapter : {&Upgrade, &KirinTor})
+        if (caster.GetEntry() == chapter->Beam->Entry && caster.GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == chapter->StartSpell)
+            return chapter;
     return nullptr;
 }
 
@@ -57,7 +80,7 @@ void CancelChapter(Player& player, Chapter const& chapter)
     // retire this scene before another attempt starts or the character is saved.
     player.RemoveAurasDueToSpell(chapter.StartSpell);
     player.RemoveAurasDueToSpell(KhadgarPhase);
-    if (chapter.Quest == UpgradeQuest)
+    if (chapter.Beam)
         player.RemoveAurasDueToSpell(StandingInLight);
     if (chapter.Quest == SecondScryingQuest)
         player.RemoveAurasDueToSpell(CordanaPhase);
@@ -65,10 +88,11 @@ void CancelChapter(Player& player, Chapter const& chapter)
 
 void ClearStaleScenes(Player& player)
 {
-    for (auto const* chapter : {&AllianceIntro, &HordeIntro, &Scrying, &Upgrade, &SecondScrying})
+    for (auto const* chapter : {&AllianceIntro, &HordeIntro, &Scrying, &Upgrade, &SecondScrying, &KirinTor})
         if (player.HasAura(chapter->StartSpell))
             CancelChapter(player, *chapter);
     player.RemoveAurasDueToSpell(StandingInLight);
+    player.RemoveAurasDueToSpell(HunterConclusionSpell);
 }
 
 TempSummon* PublishTowerActor(Player& player, uint32 entry, Position const& location, uint32 createdBySpell,
@@ -119,9 +143,9 @@ TempSummon* PublishTowerActor(Player& player, uint32 entry, Position const& loca
     return summon.release();
 }
 
-Creature* PublishUpgradeBeam(Player& player)
+Creature* PublishUpgradeBeam(Player& player, Chapter const& chapter)
 {
-    auto* actor = PublishTowerActor(player, BeamAnchor, BeamPoint, Upgrade.StartSpell, Upgrade.Timeout, UpgradeQuest);
+    auto* actor = PublishTowerActor(player, chapter.Beam->Entry, *chapter.Beam->Location, chapter.StartSpell, chapter.Timeout, chapter.Quest);
     if (!actor)
         return nullptr;
     if (!actor->AddAura(ColumnOfLight, actor) || !actor->GetAreaObject(ColumnOfLight))
@@ -189,6 +213,8 @@ struct npc_talador_khadgar_task : ScriptedAI
         }
         else if (CanWatch(player, SecondScrying))
             text = 24600;
+        else if (CanWatch(player, KirinTor))
+            text = 24622;
         if (!text)
             return false;
 
@@ -221,19 +247,26 @@ struct npc_talador_khadgar_task : ScriptedAI
         }
 
         ClearStaleScenes(*player);
-        if (player->CastSpell(player, chapter->StartSpell, true) != SPELL_CAST_OK || !player->HasAura(chapter->StartSpell) ||
+        SpellCastResult const cast = player->CastSpell(player, chapter->StartSpell, true);
+        if (cast != SPELL_CAST_OK || !player->HasAura(chapter->StartSpell) ||
             !player->HasSceneStatus(chapter->Scene, SCENE_LAUNCH) || player->HasSceneStatus(chapter->Scene, SCENE_COMPLETE))
         {
+            if (chapter == &KirinTor)
+                TC_LOG_WARN("quest", "Khadgar ritual %u did not launch: cast %u, aura %u, launch %u, complete %u", chapter->Quest,
+                    unsigned(cast), unsigned(player->HasAura(chapter->StartSpell)), unsigned(player->HasSceneStatus(chapter->Scene, SCENE_LAUNCH)),
+                    unsigned(player->HasSceneStatus(chapter->Scene, SCENE_COMPLETE)));
             CancelChapter(*player, *chapter);
             return;
         }
 
         Attempt started{chapter, std::move(attempt), getMSTime()};
-        if (chapter->Quest == UpgradeQuest)
+        if (chapter->Beam)
         {
-            auto* beam = PublishUpgradeBeam(*player);
+            auto* beam = PublishUpgradeBeam(*player, *chapter);
             if (!beam)
             {
+                if (chapter == &KirinTor)
+                    TC_LOG_WARN("quest", "Khadgar ritual %u could not publish the scoped column actor %u", chapter->Quest, chapter->Beam->Entry);
                 CancelChapter(*player, *chapter);
                 return;
             }
@@ -258,8 +291,8 @@ struct npc_talador_khadgar_task : ScriptedAI
 
         auto& attempt = pending->second;
         if (complete && CanContinue(player, attempt) && GetMSTimeDiffToNow(attempt.Start) >= chapter.EarliestCompletion &&
-            (chapter.Quest != UpgradeQuest || (attempt.LightTime && player.HasAura(StandingInLight, attempt.Beam) &&
-                GetMSTimeDiffToNow(attempt.LightTime) >= AfterLightMinimum)))
+            (!chapter.Beam || (attempt.LightTime && player.HasAura(StandingInLight, attempt.Beam) &&
+                GetMSTimeDiffToNow(attempt.LightTime) >= chapter.Beam->MinimumAfterEntry)))
         {
             attempt.CastingCredit = true;
             player.CastSpell(&player, chapter.FinishSpell, true);
@@ -287,10 +320,10 @@ struct npc_talador_khadgar_task : ScriptedAI
             player.GetQuestObjectiveData(UpgradeQuest, ReturnToTower) == 1;
     }
 
-    bool CanCleanUpSecondScrying(Player& player) const
+    bool CanCleanUpScene(Player& player, uint32 spell) const
     {
         auto const pending = _waiting.find(player.GetGUID());
-        return pending != _waiting.end() && pending->second.Route == &SecondScrying && pending->second.CastingCredit;
+        return pending != _waiting.end() && pending->second.Route->FinishSpell == spell && pending->second.CastingCredit;
     }
 
     void EnterLight(Player& player, Creature& beam)
@@ -299,7 +332,7 @@ struct npc_talador_khadgar_task : ScriptedAI
         if (pending == _waiting.end())
             return;
         auto& attempt = pending->second;
-        if (attempt.Route != &Upgrade || attempt.Beam != beam.GetGUID() || attempt.LightTime || !CanContinue(player, attempt))
+        if (!attempt.Route->Beam || attempt.Beam != beam.GetGUID() || attempt.LightTime || !CanContinue(player, attempt))
             return;
         if (beam.AddAura(StandingInLight, &player) && player.HasAura(StandingInLight, attempt.Beam))
             attempt.LightTime = getMSTime();
@@ -379,6 +412,7 @@ private:
     {
         return me->GetMapId() == MapId && me->IsAlive() && player.GetMap() == me->GetMap() && player.IsAlive() &&
             !player.IsSpectator() && !player.HasPendingTeleport() && player.GetQuestStatus(chapter.Quest) == QUEST_STATUS_INCOMPLETE &&
+            (chapter.Quest != KirinTorQuest || player.GetQuestRewardStatus(HunterHunted)) &&
             me->GetExactDist(&player) <= chapter.Range;
     }
 
@@ -435,7 +469,7 @@ class spell_talador_khadgar_task_credit : public SpellScript
 
     bool Validate(SpellInfo const* info) override
     {
-        for (auto const* chapter : {&AllianceIntro, &Scrying, &Upgrade, &SecondScrying})
+        for (auto const* chapter : {&AllianceIntro, &Scrying, &Upgrade, &SecondScrying, &KirinTor})
             if (info->Id == chapter->FinishSpell)
                 return info->GetEffect(EFFECT_0, DIFFICULTY_NONE)->MiscValue == int32(chapter->Credit);
         return false;
@@ -449,19 +483,20 @@ class spell_talador_khadgar_task_credit : public SpellScript
             PreventHitDefaultEffect(index);
     }
 
-    SpellCastResult CheckSecondScrying()
+    SpellCastResult CheckCleanup()
     {
-        if (GetSpellInfo()->Id != SecondScryingCleanup)
+        uint32 const spell = GetSpellInfo()->Id;
+        if (spell != SecondScryingCleanup && spell != KirinTorCleanup)
             return SPELL_CAST_OK;
 
         auto* player = GetCaster()->ToPlayer();
         auto* archmage = player ? GetArchmage(*player) : nullptr;
-        return archmage && archmage->CanCleanUpSecondScrying(*player) ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        return archmage && archmage->CanCleanUpScene(*player, spell) ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
     }
 
     void Register() override
     {
-        OnCheckCast += SpellCheckCastFn(spell_talador_khadgar_task_credit::CheckSecondScrying);
+        OnCheckCast += SpellCheckCastFn(spell_talador_khadgar_task_credit::CheckCleanup);
         OnEffectHitTarget += SpellEffectFn(spell_talador_khadgar_task_credit::CheckPlayback, EFFECT_0, SPELL_EFFECT_KILL_CREDIT);
     }
 };
@@ -512,19 +547,20 @@ public:
 
     void CalculateDuration(int32& duration) override
     {
-        if (auto* caster = at->GetCaster(); caster && caster->GetEntry() == BeamAnchor &&
-            at->GetSpellId() == ColumnOfLight && at->InheritQuestObjectScope(caster))
+        auto* caster = at->GetCaster();
+        auto const* chapter = caster ? ChapterForBeam(*caster) : nullptr;
+        if (chapter && at->GetSpellId() == ColumnOfLight && at->InheritQuestObjectScope(caster))
             if (auto const scope = at->GetQuestObjectScope().lock())
             {
                 at->AddPlayerInPersonnalVisibilityList(scope->Owner);
-                duration = Upgrade.Timeout;
+                duration = chapter->Timeout;
             }
     }
 
     bool IsValidTarget(Unit* caster, Unit* target, AreaTriggerActionMoment /*moment*/) override
     {
         auto const scope = at->GetQuestObjectScope().lock();
-        return caster && caster->GetEntry() == BeamAnchor && target && target->IsPlayer() && scope &&
+        return caster && ChapterForBeam(*caster) && target && target->IsPlayer() && scope &&
             !at->IsQuestObjectExpired() && target->GetGUID() == scope->Owner && target->IsAlive();
     }
 
@@ -551,7 +587,13 @@ public:
     player_talador_khadgar_task() : PlayerScript("player_talador_khadgar_task") { }
 
     void OnLogin(Player* player) override { ClearStaleScenes(*player); }
-    void OnUpdate(Player* player, uint32 /*diff*/) override { UpdateScryingActors(*player); }
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        UpdateScryingActors(*player);
+        if (player->GetMapId() == MapId && player->GetQuestStatus(KirinTorQuest) == QUEST_STATUS_COMPLETE &&
+            !player->GetQuestObjectiveData(KirinTorQuest, KirinTorCredit))
+            player->IncompleteQuest(KirinTorQuest);
+    }
     void OnBeforeLogout(Player* player) override
     {
         if (auto* archmage = GetArchmage(*player))

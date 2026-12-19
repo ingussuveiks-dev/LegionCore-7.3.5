@@ -16,6 +16,9 @@ constexpr uint32 SecondScryingQuest = 36005;
 constexpr uint32 SecondScryingCredit = 84931;
 constexpr uint32 SecondScryingCleanup = 169746;
 constexpr uint32 HunterHunted = 36006;
+constexpr uint32 KirinTorQuest = 36007;
+constexpr uint32 KirinTorScene = 853;
+constexpr uint32 KirinTorCredit = 85198;
 constexpr uint32 Cordana = 83929;
 constexpr uint32 TowerMap = 1116;
 
@@ -23,7 +26,8 @@ TC_GAME_API bool CanMeetCordana(Player const& player);
 
 constexpr bool RequiresPlaybackCompletion(uint32 scene)
 {
-    return scene == AllianceScene || scene == HordeScene || scene == ScryingScene || scene == UpgradeScene || scene == SecondScryingScene;
+    return scene == AllianceScene || scene == HordeScene || scene == ScryingScene || scene == UpgradeScene ||
+        scene == SecondScryingScene || scene == KirinTorScene;
 }
 }
 

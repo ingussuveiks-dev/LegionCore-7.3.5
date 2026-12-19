@@ -19931,6 +19931,18 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == KhadgarTask::KirinTorQuest)
+    {
+        if (!GetQuestObjectiveData(KhadgarTask::KirinTorQuest, KhadgarTask::KirinTorCredit))
+        {
+            if (GetQuestStatus(KhadgarTask::KirinTorQuest) == QUEST_STATUS_COMPLETE)
+                IncompleteQuest(KhadgarTask::KirinTorQuest);
+            return false;
+        }
+        if (!GetQuestRewardStatus(KhadgarTask::HunterHunted))
+            return false;
+    }
+
     if (quest->GetQuestId() == VashjirWilhai::QuestId)
     {
         auto const* progress = getQuestStatus(quest->GetQuestId());
