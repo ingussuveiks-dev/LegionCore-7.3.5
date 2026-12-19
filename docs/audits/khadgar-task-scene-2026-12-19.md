@@ -1,0 +1,23 @@
+# Khadgar's Task (35989)
+
+## Restored interaction
+
+The plan option at Zangarra Khadgar (83823, local spawn 14620011) opened without starting a scene. The world data already contained menu 16796 option 0, Alliance scene 825 / package 977 and Horde scene 876 / package 1027. The NPC, scenes and credit spell lacked the links needed to run the interaction. The unchanged native reward package is 607.
+
+The matching 26972 client data contains the two authored scene chains `12285 → 12539` and `12545 → 12546`. Their waits total 98.2 seconds each. They show faction-specific dialogue, book and ring visuals, and finish with an instruction to trigger the credit spell from scene completion. The native start auras are 167768 and 173155. Effect 0 of finish spell 167842 provides personal credit 83860, followed by its cleanup effects. Spell 167764 is an older phase reference in those spell definitions and is absent from the extracted spell rows.
+
+I checked visual samples across the 2:43 original Alliance recording and read its complete automatically generated transcript. At about 0:12 the player selects the plan, at 1:42 Khadgar finishes the ring, and by the closing frames the player is choosing a new quest. Horde content was identified from the matching DB2 chain, including Horde broadcast 86961. [2014 Alliance gameplay](https://www.youtube.com/watch?v=59t22O-BOeE) · [Period ring walkthrough](https://www.icy-veins.com/wow/legendary-rings-quest-line)
+
+The selected plan opens the original faction scene for the player who accepted the quest. The scene must return its real playback completion after at least 95 seconds while that same attempt is active in the tower. Cancellation, an early completion, leaving the tower, an abandoned attempt, and a 150-second timeout retire the scene. The cancellation and logout paths remove the scene auras synchronously so a new attempt can start safely. The original effect 90 handles credit after the scoped check and keeps each group member's quest tied to their own playback.
+
+## Verification
+
+Counterfactual `khadgar-task-baseline-r2` confirmed that the original option could be selected without a scene or credit. Final `khadgar-task-fixed-r4` exercised both authentic scene packets, native aura launch and the full wait, receipt of one package-607 ring per faction, and the next Core of Flame offer. The probe checked no-quest and previous-quest gates, an early complete packet, a named scene event without a terminal receipt, cancellation, stale instance IDs, duplicate selections and completion, logout cleanup, abandonment, and a nearby grouped observer who had not played the scene. The isolated test rewards and inventory rows were removed and read back as zero. The first owned MariaDB session shut down with exit 0. The second fixture is being reused for the separate ring core checks.
+
+The first fixture run exposed an over-broad script registration fixture and an empty sliced condition table. The focused counterfactual and final fixture removed those setup errors. The cancellation regression exposed the native cleanup spell's 10 ms deferred removal. After changing cancellation and logout to synchronous aura removal, I verified the established spell effect itself in the final build and restarted the canonical runtime a second time. Both canonical starts reached readiness and exited gracefully with status 0. The final probes and both canonical starts added no crash report, database error, assertion or server warning. The existing mixed error log was retained.
+
+SQL migration `2026_12_19_22_khadgar_task_scene.sql` was read back as `RELEASED` with updater hash `1C6827690F555534922127FB73345E024C29DD5E`. Readback matched both original packages and the NPC, spell and quest condition bindings. The final executable SHA-256 is `1984DA399C2DCAB4C2B43C3D4809B780942758CF60D004C0CF92742BD5802E25`. The canonical link map and native probe link use the new `Player.obj` and `zone_talador.obj`; the build used the pinned committed Sharas'dal header.
+
+Archived 138 receipts in `build-extractors/bin/Release/fixed/2026-12-18-khadgar-task-scene/`. Manifest SHA-256 `052D069D277943307C3987D213AE5C812720434D11FFA670D7D9809ACA4D013F`. Removed six temporary build files and two superseded rollback files totaling 559,713,914 bytes. Deletion manifest SHA-256 `3A36C04C1CF7FD1F1FC9CE94E09E309DB8D90696CEC215FFEB71354045F36284`. The archive retains the first receipt from the cleanup attempt that listed a linker PDB the build did not generate. The two already-removed staging copies were recreated from the matching canonical files for the verified final cleanup.
+
+Live client playback, camera, audio, faction visuals, walking out of the tower, full timeout and client reward choice remain open.

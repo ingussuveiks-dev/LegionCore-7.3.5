@@ -750,6 +750,7 @@ public:
 }
 
 #include "talador_final_step.h"
+#include "khadgar_task.h"
 #include "Shattrath/ShattrathScenario.h"
 
 void AddSC_wod_talador()
@@ -762,6 +763,7 @@ void AddSC_wod_talador()
     RegisterGameObjectAI(go_talador_gordal_portal);
     RegisterSpellScript(spell_talador_gordal_portal_credit);
     AddSC_talador_final_step();
+    KhadgarTask::AddSC_talador_khadgar_task();
     AddSC_battle_for_shattrath();
     new condition_talador_has_garrison();
 }

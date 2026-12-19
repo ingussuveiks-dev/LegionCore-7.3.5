@@ -1,0 +1,307 @@
+#define NUMISMATICS_NATIVE_SUPPORT_ONLY
+#include "NativeNumismatics.cpp"
+#undef NUMISMATICS_NATIVE_SUPPORT_ONLY
+#include "GroupMgr.h"
+#include "ScenePackets.h"
+#include <chrono>
+#include <fstream>
+#include <thread>
+
+namespace KhadgarTask { void AddSC_talador_khadgar_task(); }
+
+struct SceneInstancesTag
+{
+    using Type = std::unordered_map<uint32, uint32> Player::*;
+    friend Type Access(SceneInstancesTag);
+};
+template struct FixtureAccess<SceneInstancesTag, &Player::m_sceneInstanceID>;
+
+namespace
+{
+constexpr uint32 Task = 35989, Spires = 36157, Flame = 35990;
+constexpr uint32 MapId = 1116, KhadgarSpawn = 14620011, Khadgar = 83823, Menu = 16796;
+constexpr uint32 AllianceScene = 825, HordeScene = 876, AllianceAura = 167768, HordeAura = 173155;
+
+void Load(char const* update)
+{
+    std::string sql =
+#include "NativeAshranReportingQuests.inc"
+        ;
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35989,35990,36157)");
+    LoadBarrensQuests(sql.c_str(), 3);
+    auto next = WorldDatabase.Query("SELECT NextQuestID FROM quest_template_addon WHERE ID=35989");
+    Require(next && next->Fetch()[0].GetUInt32() == Flame, "The native follow-up quest relationship is missing");
+    const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(Flame))->prevQuests.push_back(Task);
+
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid=14620011");
+    WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
+        "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35989,35990)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35989,35990)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu SELECT * FROM legion_world.gossip_menu WHERE MenuID=16796");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=16796");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup=16796");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,876)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(825,876)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id=167842");
+    for (char const* table : {"creature_template", "conditions", "spell_scene", "spell_script_names"})
+    {
+        auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+        Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Khadgar migration requires isolated temporary tables");
+    }
+    if (update)
+    {
+        std::ifstream input(update);
+        Require(bool(input), "Missing staged Khadgar's Task migration");
+        std::string statement((std::istreambuf_iterator<char>(input)), {});
+        for (auto part = statement.find(';'); part != std::string::npos; part = statement.find(';'))
+        {
+            WorldDatabase.DirectExecute(statement.substr(0, part).c_str());
+            statement.erase(0, part + 1);
+        }
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    sObjectMgr->LoadScriptNames();
+    if (update)
+    {
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        KhadgarTask::AddSC_talador_khadgar_task();
+        sScriptMgr->SwapScriptContext(true);
+    }
+    sObjectMgr->LoadTrinityStrings();
+    sObjectMgr->LoadCreatureTemplates();
+    sObjectMgr->LoadCreatureClassLevelStats();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadNPCText();
+    LoadRandomEnchantmentsTable();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sGossipDataStore->LoadGossipMenu();
+    sGossipDataStore->LoadGossipMenuItems();
+    if (update)
+        sConditionMgr->LoadConditions();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sSpellMgr->LoadSpellScene();
+    sScriptDataStore->LoadSpellScriptNames();
+    if (update)
+        sScriptDataStore->ValidateSpellScripts();
+
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, KhadgarSpawn + 8);
+    ObjectAccessor::SetGuidSize(HighGuid::Player, 359900);
+    sObjectMgr->GetGenerator<HighGuid::Item>()->Set(359890000);
+    sObjectMgr->LoadCreatures();
+    std::unordered_map<uint32, std::vector<uint32>> maps{{MapId, {}}};
+    auto& vmap = *static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
+    vmap.InitializeThreadUnsafe(maps);
+    vmap.GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+}
+
+void Open(LootPlayer& player, Creature& khadgar)
+{
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = khadgar.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+}
+
+void ChoosePlan(LootPlayer& player, Creature& khadgar)
+{
+    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+    select.GossipUnit = khadgar.GetGUID();
+    select.GossipID = Menu;
+    select.GossipIndex = 0;
+    player.GetSession()->HandleGossipSelectOption(select);
+}
+
+uint32 Start(LootPlayer& player, Creature& khadgar, uint32 scene, uint32 aura)
+{
+    Open(player, khadgar);
+    auto const& menu = player.PlayerTalkClass->GetGossipMenu();
+    Require(menu.GetMenuId() == Menu && menu.GetItem(0), "The native 'What is the plan, Khadgar?' gossip is missing");
+    ChoosePlan(player, khadgar);
+    auto const& scenes = player.*Access(SceneInstancesTag{});
+    Require(player.HasAura(aura) && scenes.size() == 1 && scenes.begin()->second == scene, "The native faction scene aura did not publish its matching scene");
+    return scenes.begin()->first;
+}
+
+void Finish(LootPlayer& player, uint32 instance, bool cancel = false)
+{
+    WorldPackets::Scene::SceneInstance message{WorldPacket(cancel ? CMSG_SCENE_PLAYBACK_CANCELED : CMSG_SCENE_PLAYBACK_COMPLETE)};
+    message.SceneInstanceID = instance;
+    if (cancel)
+        player.GetSession()->HandleScenePlaybackCanceled(message);
+    else
+        player.GetSession()->HandleScenePlaybackComplete(message);
+}
+
+void CheckIncomplete(LootPlayer& player, char const* stage)
+{
+    auto const status = player.GetQuestStatus(Task);
+    auto const scenes = (player.*Access(SceneInstancesTag{})).size();
+    bool const aura = player.HasAura(AllianceAura) || player.HasAura(HordeAura);
+    if (status != QUEST_STATUS_INCOMPLETE || aura || scenes)
+    {
+        std::cerr << stage << " quest status=" << unsigned(status) << " intro aura=" << aura << " active scenes=" << scenes << '\n';
+        Require(false, "An interrupted attempt must clean up without granting credit");
+    }
+}
+
+void RewardRing(LootPlayer& player, Creature& khadgar)
+{
+    uint32 item = 0;
+    auto const* choices = sDB2Manager.GetQuestPackageItems(607);
+    Require(choices && !choices->empty(), "The original Khadgar ring reward package is missing");
+    for (auto const* choice : *choices)
+        if (player.CanSelectQuestPackageItem(choice))
+        {
+            item = choice->ItemID;
+            break;
+        }
+    Require(item, "The player has no eligible ring in package 607");
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestGiverGUID = khadgar.GetGUID();
+    reward.QuestID = Task;
+    reward.ItemChoiceID = item;
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(Task) && player.GetItemCount(item) == 1, "Khadgar did not grant exactly one native reward choice");
+    Accept(player, khadgar, Flame);
+    Require(player.IsActiveQuest(Flame), "Core of Flame did not open after Khadgar's Task");
+}
+
+void Check()
+{
+    auto const* update = std::getenv("LEGION_KHADGAR_TASK_UPDATE");
+    Load(update);
+    auto const* placement = sObjectMgr->GetCreatureData(KhadgarSpawn);
+    Require(placement, "The restored Zangarra Khadgar placement is missing");
+    Map tower(MapId, 320, 0, DIFFICULTY_NONE);
+    tower.LoadGrid(placement->posX, placement->posY);
+    auto* khadgar = tower.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Khadgar, KhadgarSpawn));
+    Require(khadgar, "The original Zangarra actor did not publish");
+    auto const* allyScene = sSpellMgr->GetSpellScene(AllianceScene);
+    auto const* hordeScene = sSpellMgr->GetSpellScene(HordeScene);
+    Require(allyScene && allyScene->SceneScriptPackageID == 977 && hordeScene && hordeScene->SceneScriptPackageID == 1027,
+        "The native faction-specific scene packages were replaced");
+
+    LootPlayer alliance(KeepSession(tower, "Alliance ring player"), tower, 359891, khadgar->GetPosition());
+    LootPlayer horde(KeepSession(tower, "Horde ring player"), tower, 359892, khadgar->GetPosition());
+    LootPlayer partner(KeepSession(tower, "Khadgar group observer"), tower, 359893, khadgar->GetPosition());
+    for (auto* player : {&alliance, &horde, &partner})
+    {
+        PrepareVisitor(*player, player == &horde ? RACE_ORC : RACE_HUMAN);
+        player->SetLevel(100);
+        player->SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
+        player->SetUInt32Value(PLAYER_FIELD_CURRENT_SPEC_ID, SPEC_WARRIOR_ARMS);
+        player->SetLootSpecID(SPEC_WARRIOR_ARMS);
+        Accept(*player, *khadgar, Task);
+        Require(!player->IsActiveQuest(Task), "The actual preceding Skyreach reward is required");
+        if (update)
+        {
+            Open(*player, *khadgar);
+            Require(!player->PlayerTalkClass->GetGossipMenu().GetItem(0), "The plan option is available without the quest");
+            ChoosePlan(*player, *khadgar);
+            Require((player->*Access(SceneInstancesTag{})).empty(), "An ineligible selection opened the scene");
+        }
+        player->SetRewardedQuest(Spires);
+        Accept(*player, *khadgar, Task);
+        CheckIncomplete(*player, "Fresh acceptance");
+    }
+
+    if (!update)
+    {
+        Open(alliance, *khadgar);
+        Require(alliance.PlayerTalkClass->GetGossipMenu().GetItem(0), "Original plan gossip is missing from the baseline");
+        ChoosePlan(alliance, *khadgar);
+        CheckIncomplete(alliance, "Baseline gossip");
+        std::cout << "EXPECTED COUNTERFACTUAL the native Khadgar option had no scene or credit binding\n";
+        return;
+    }
+
+    alliance.CastSpell(&alliance, 167842, true);
+    Tick(alliance, 20);
+    CheckIncomplete(alliance, "Direct native credit spell without a scene");
+    auto scene = Start(alliance, *khadgar, AllianceScene, AllianceAura);
+    WorldPackets::Scene::SceneTriggerEvent forged{WorldPacket(CMSG_SCENE_TRIGGER_EVENT)};
+    forged.SceneInstanceID = scene;
+    forged.Event = "complete";
+    alliance.GetSession()->HandleSceneTriggerEvent(forged);
+    Require(alliance.HasAura(AllianceAura) && alliance.GetQuestStatus(Task) == QUEST_STATUS_INCOMPLETE, "A named event is only a scene trigger");
+    Finish(alliance, scene, true);
+    CheckIncomplete(alliance, "Canceled playback");
+    scene = Start(alliance, *khadgar, AllianceScene, AllianceAura);
+    Finish(alliance, scene);
+    CheckIncomplete(alliance, "Premature completion");
+    scene = Start(alliance, *khadgar, AllianceScene, AllianceAura);
+    sScriptMgr->OnPlayerBeforeLogout(&alliance);
+    khadgar->AI()->UpdateAI(1000);
+    Finish(alliance, scene);
+    CheckIncomplete(alliance, "Before logout");
+
+    scene = Start(partner, *khadgar, AllianceScene, AllianceAura);
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = partner.FindQuestSlot(Task);
+    partner.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    Require(!partner.IsActiveQuest(Task), "The original abandon packet did not remove the accepted attempt");
+    Accept(partner, *khadgar, Task);
+    khadgar->AI()->UpdateAI(1000);
+    Finish(partner, scene);
+    CheckIncomplete(partner, "Abandoned scene followed by another acceptance");
+
+    Group party;
+    party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(35989, 0);
+    sGroupMgr->AddGroup(&party);
+    for (auto* player : {&alliance, &partner})
+    {
+        player->SetGroup(&party, 0);
+        Group::MemberSlot slot;
+        slot.Guid = player->GetGUID();
+        slot.Class = player->getClass();
+        const_cast<Group::MemberSlotList&>(party.GetMemberSlots()).push_back(slot);
+    }
+    struct Detach
+    {
+        LootPlayer& A;
+        LootPlayer& B;
+        Group& Party;
+        ~Detach()
+        {
+            A.SetGroup(nullptr, 0);
+            B.SetGroup(nullptr, 0);
+            sGroupMgr->RemoveGroup(&Party);
+        }
+    } detach{alliance, partner, party};
+
+    auto const allianceInstance = Start(alliance, *khadgar, AllianceScene, AllianceAura);
+    auto const hordeInstance = Start(horde, *khadgar, HordeScene, HordeAura);
+    Open(alliance, *khadgar);
+    ChoosePlan(alliance, *khadgar);
+    Require((alliance.*Access(SceneInstancesTag{})).count(allianceInstance) == 1 &&
+        (alliance.*Access(SceneInstancesTag{})).size() == 1, "A repeated selection replayed the scene");
+    Finish(horde, allianceInstance);
+    Require(horde.HasAura(HordeAura), "A foreign instance ID ended the Horde scene");
+    std::cout << "POINT both native faction scenes are active, waiting for the authored duration" << std::endl;
+    std::this_thread::sleep_for(std::chrono::seconds(98));
+    for (auto const& [player, instance] : {std::pair{&alliance, allianceInstance}, std::pair{&horde, hordeInstance}})
+    {
+        Finish(*player, instance);
+        Finish(*player, instance);
+        Tick(*player, 20);
+        Require(player->GetQuestStatus(Task) == QUEST_STATUS_COMPLETE && !player->HasAura(AllianceAura) && !player->HasAura(HordeAura),
+            "Matching playback completion must award the native objective and remove the intro aura");
+        RewardRing(*player, *khadgar);
+    }
+    CheckIncomplete(partner, "Nearby group participant without playback");
+    std::cout << "PASS 35989 both original scenes and reward choices, cancellation, stale packets, abandonment and group isolation\n";
+}
+}
+
+int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, Check, false); }
