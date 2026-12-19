@@ -11,6 +11,35 @@ from audit_level_quests import (
 
 
 class InstanceRewardAuditTest(unittest.TestCase):
+    def test_retired_item_offers_require_the_original_starters_and_no_live_route(self):
+        examples = (
+            (361, 85, (2839,)), (460, 130, (3317,)), (830, 14, (4881,)),
+            (1148, 400, (5877,)), (1480, 405, (6766, 20310)), (7761, 1583, (18987,)),
+        )
+        for quest, category, entries in examples:
+            with self.subTest(quest=quest):
+                starters = [{"entry": entry, "role": "starter"} for entry in entries]
+                original = {"id": quest, "sort": category, "disabled": False, "offer_reference": True,
+                            "items": starters, "findings": ["item_acquisition_untraced", "quest_turn_in_route_untraced"]}
+                retired = original.copy()
+                classify_retired_route(retired)
+                self.assertIn("retired_route", retired)
+                self.assertTrue(retired["offer_reference"])
+                self.assertEqual(retired["findings"], ["item_acquisition_untraced"])
+                for alternate in (
+                    {"sort": 0}, {"items": [{"entry": 1, "role": "starter"}]},
+                    {"relations": [("npc_start", {"entry": 1})]},
+                    {"self_turnin_predecessors": [quest + 1]},
+                    {"quest_spells": [(1, 150)]},
+                    *({"items": [{**starters[0], source: [1]}, *starters[1:]]}
+                      for source in ("loot_routes", "vendors", "reward_quests", "create_item_effects",
+                                     "smart_add_item", "object_markers")),
+                ):
+                    active = {**original, **alternate}
+                    classify_retired_route(active)
+                    self.assertNotIn("retired_route", active)
+                    self.assertEqual(active["findings"], original["findings"])
+
     def test_retired_blocked_route_keeps_other_findings_and_requires_exact_disabled_predecessor(self):
         prerequisites = [{"quest": 6543, "status": "status_not_none", "disabled": True}]
         original = {"id": 6546, "sort": 331, "disabled": False, "offer_reference": True,

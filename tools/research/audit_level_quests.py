@@ -519,6 +519,16 @@ RETIRED_ALTERNATIVE_ROUTES = {
     9386: (-369, (9319,), (9339,), "Midsummer Festival Flamekeeper before 2.4"),
     13373: (210, (13378,), (13379,), "Icecrown Horde bomber progression before 4.1"),
 }
+# These items still have StartQuest metadata, but the original acquisitions
+# were removed. Reopen the cases if a source for any exact starter appears.
+RETIRED_ITEM_OFFERS = {
+    361: (85, {2839}, "Agamand's undelivered letter before Cataclysm"),
+    460: (130, {3317}, "Alaric's grave storyline before Cataclysm"),
+    830: (14, {4881}, "Tiragarde Keep admiral's orders before Cataclysm"),
+    1148: (400, {5877}, "Rustmaul Dig Site silithid samples before Cataclysm"),
+    1480: (405, {6766, 20310}, "Original Desolace corrupter storyline"),
+    7761: (1583, {18987}, "Blackwing Lair attunement removed in 6.2.2"),
+}
 # These zero-amount rows survive the Legion quest splits documented in the
 # 90–100 audit. Match the exact objective so a changed requirement is visible.
 LEGACY_ZERO_OBJECTIVES = {
@@ -718,6 +728,23 @@ def classify_retired_route(record):
                                         for finding in record["findings"])
             return
     if record["offer_reference"]:
+        route = RETIRED_ITEM_OFFERS.get(record["id"])
+        if route:
+            sort, entries, content = route
+            starters = [item for item in record.get("items", ()) if item["role"] == "starter"]
+            if (record.get("sort") == sort and {item["entry"] for item in starters} == entries
+                    and not any(kind.endswith("_start") for kind, _ in record.get("relations", ()))
+                    and not any(record.get(field) for field in (
+                        "adventure_offers", "area_task_start", "world_quest_rotation", "vignette_tracking_kills",
+                        "smart_tracking_turnins", "transmog_set_tracking", "self_turnin_predecessors",
+                        "character_creation_receipts", "paragon_offers", "seasonal_relations",
+                        "quest_spells", "smart_quest", "legacy_start", "scenario_rewards", "lfg_rewards",
+                        "pvp_match_rewards"))
+                    and not any(item.get(source) for item in starters for source in (
+                        "loot_routes", "vendors", "reward_quests", "create_item_effects",
+                        "smart_add_item", "object_markers"))):
+                record["retired_route"] = content
+                clear_untraced_routes(record)
         return
     alternative_finding = "previous_quest_disabled_with_alternative"
     if alternative_finding in record["findings"] and (route := RETIRED_ALTERNATIVE_ROUTES.get(record["id"])):
