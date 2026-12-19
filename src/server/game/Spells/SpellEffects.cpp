@@ -4069,7 +4069,12 @@ void Spell::EffectOpenLock(SpellEffIndex effIndex)
         if (gameObjTarget->GetEntry() == 209059 && gameObjTarget->IsNeverVisible(player))
             return;
 
-        if (!player->HasPendingPersonalChestLoot(gameObjTarget) &&
+        uint32 const supply = DraenorShipwright::GetDerailmentSupply(*gameObjTarget);
+        if (supply && !DraenorShipwright::NeedsDerailmentSupply(*player, supply))
+            return;
+
+        // Earlier servers started the chest cooldown before the item reached the bags.
+        if (!supply && !player->HasPendingPersonalChestLoot(gameObjTarget) &&
             (player->IsPlayerLootCooldown(gameObjTarget->GetEntry(), TYPE_GO, player->GetMap()->GetDifficultyID()) || player->IsPlayerLootCooldown(gameObjTarget->GetGUIDLow(), TYPE_GUID, player->GetMap()->GetDifficultyID())))
         {
             gameObjTarget->DestroyForPlayer(player);

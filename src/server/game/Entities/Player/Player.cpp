@@ -3457,6 +3457,29 @@ bool KhadgarTask::IsDenOrb(GameObject const& object)
         object.GetGOInfo()->GetLootId() == DenOrb && object.IsPersonal();
 }
 
+uint32 DraenorShipwright::GetDerailmentSupply(GameObject const& chest)
+{
+    uint32 const entry = chest.GetEntry();
+    if ((entry != ChargeChest && entry != DetonatorChest) || chest.GetMapId() != DraenorMap ||
+        chest.GetAreaId() != IronDocksArea || chest.GetGoType() != GAMEOBJECT_TYPE_CHEST || !chest.IsPersonal() ||
+        chest.GetGOInfo()->GetLockId() != 1690 || chest.GetGOInfo()->GetLootId() != entry)
+        return 0;
+
+    uint32 const spawn = chest.GetDBTableGUIDLow();
+    if (entry == ChargeChest && (spawn == 117215 || spawn == 25145618))
+        return ChargeItem;
+    if (entry == DetonatorChest && (spawn == 117213 || spawn == 117218 || spawn == 117222))
+        return DetonatorItem;
+    return 0;
+}
+
+bool DraenorShipwright::NeedsDerailmentSupply(Player const& player, uint32 item)
+{
+    uint32 const quest = player.GetTeamId() == TEAM_ALLIANCE ? AllianceDerailment : HordeDerailment;
+    return player.IsAlive() && player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE &&
+        !player.HasItemCount(item, 1) && player.HasQuestForItem(item);
+}
+
 Creature* BladefuryInfiltration::FindGuide(Player& player)
 {
     if (!player.IsInWorld() || player.GetMapId() != MapId)
@@ -12479,6 +12502,13 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
             return;
         }
 
+        if (uint32 const supply = DraenorShipwright::GetDerailmentSupply(*go);
+            supply && !DraenorShipwright::NeedsDerailmentSupply(*this, supply))
+        {
+            SendLootRelease(guid);
+            return;
+        }
+
         auto darkmoonSource = DarkmoonCrafting::FindMaterialSource(go->GetEntry());
         if ((go->GetEntry() == BloodcupBraid::Plant && !BloodcupBraid::CanGather(*go, *this)) ||
             (darkmoonSource && !DarkmoonCrafting::CanGather(*go, *this, *darkmoonSource)) ||
@@ -12982,6 +13012,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
                         !QuestLootChest::IsBlackMarketShipment(*go) &&
                         !FoundryQuestVault::IsVault(*go) &&
                         !KhadgarTask::IsDenOrb(*go) &&
+                        !DraenorShipwright::GetDerailmentSupply(*go) &&
                         !OurLastHope::IsRack(go->GetMapId(), go->GetEntry(), go->GetDBTableGUIDLow()))
                     {
                         if(PersonalLootData const* plData = sObjectMgr->GetPersonalLootData(go->GetEntry()))
@@ -36193,6 +36224,20 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
 {
     if (!loot || !loot->CanLootQuestObject(this))
         return;
+    if (loot->objGuid.IsGameObject() && loot->objGuid.GetMapId() == DraenorShipwright::DraenorMap &&
+        (loot->objEntry == DraenorShipwright::ChargeChest || loot->objEntry == DraenorShipwright::DetonatorChest))
+    {
+        if (auto* chest = GetMap()->GetGameObject(loot->objGuid))
+        {
+            uint32 const supply = DraenorShipwright::GetDerailmentSupply(*chest);
+            if (supply && (loot->GetLootOwner() != this || GetPersonalLoot(loot->objGuid) != loot ||
+                GetLootGUID() != loot->objGuid || !chest->IsWithinDistInMap(this, INTERACTION_DISTANCE) ||
+                !DraenorShipwright::NeedsDerailmentSupply(*this, supply)))
+                return;
+        }
+        else
+            return;
+    }
     bool const ashranCorpseLoot = loot->objGuid.IsCorpse() && loot->objGuid.GetMapId() == AshranCorpseLoot::MapId;
     if (ashranCorpseLoot)
     {

@@ -21,6 +21,7 @@
 #include "CeremonialDrums.h"
 #include "Corpse.h"
 #include "ChallengeMgr.h"
+#include "DraenorShipwright.h"
 #include "KhadgarTask.h"
 #include "OurLastHope.h"
 
@@ -257,6 +258,12 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
                 player->RemoveLoot(lguid);
                 go->DestroyForPlayer(player);
             }
+            go->UpdateObjectVisibility();
+        }
+        else if (DraenorShipwright::GetDerailmentSupply(*go))
+        {
+            // These quest-only items can be offered again while still required.
+            player->RemoveLoot(lguid);
             go->UpdateObjectVisibility();
         }
         else if (loot->isLooted() || go->GetGoType() == GAMEOBJECT_TYPE_FISHINGNODE)

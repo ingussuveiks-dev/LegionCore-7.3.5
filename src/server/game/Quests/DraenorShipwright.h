@@ -3,6 +3,7 @@
 
 #include "Define.h"
 
+class GameObject;
 class Player;
 
 namespace DraenorShipwright
@@ -14,6 +15,10 @@ struct Council
 
 constexpr Council AllianceCouncil{1159, 7086, 92219, 40418, 38253, 197203, 184570, 38257};
 constexpr Council HordeCouncil{1153, 7103, 92400, 40417, 38567, 197204, 184577, 38568};
+constexpr uint32 DraenorMap = 1116, IronDocksArea = 7520;
+constexpr uint32 AllianceDerailment = 38254, HordeDerailment = 38570;
+constexpr uint32 ChargeChest = 240517, DetonatorChest = 240518;
+constexpr uint32 ChargeItem = 122515, DetonatorItem = 122516;
 
 constexpr Council const* CouncilForQuest(uint32 quest)
 {
@@ -35,6 +40,8 @@ constexpr Council const* CouncilForOffer(uint32 spell)
 
 bool AtOwnCouncil(Player const& player, Council const& council);
 bool CanOpenCouncil(Player const& player, Council const& council, uint32 spell);
+uint32 GetDerailmentSupply(GameObject const& chest);
+bool NeedsDerailmentSupply(Player const& player, uint32 item);
 }
 
 #endif
