@@ -794,6 +794,19 @@ void BossAI::_Reset()
 
 void BossAI::_JustDied()
 {
+    _CleanupOnDeath();
+    if (instance)
+    {
+        instance->SetBossState(_bossId, DONE);
+        instance->SaveToDB();
+        instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+        instance->SendEncounterUnit(ENCOUNTER_FRAME_INSTANCE_END, me);
+        instance->SendEncounterUnit(ENCOUNTER_FRAME_SET_ALLOWING_RELEASE, me, false);
+    }
+}
+
+void BossAI::_CleanupOnDeath()
+{
     me->SummonCreatureGroupDespawn(CREATURE_SUMMON_GROUP_RESET);
     me->SummonCreatureGroupDespawn(CREATURE_SUMMON_GROUP_COMBAT);
     me->RemoveAllAreaObjects();
@@ -804,14 +817,6 @@ void BossAI::_JustDied()
     events.Reset();
     scheduler.CancelAll();
     summons.DespawnAll();
-    if (instance)
-    {
-        instance->SetBossState(_bossId, DONE);
-        instance->SaveToDB();
-        instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-        instance->SendEncounterUnit(ENCOUNTER_FRAME_INSTANCE_END, me);
-        instance->SendEncounterUnit(ENCOUNTER_FRAME_SET_ALLOWING_RELEASE, me, false);
-    }
 }
 
 void BossAI::_DespawnAtEvade(uint32 delayToRespawn /*= 30*/, Creature* who /*= nullptr*/)

@@ -144,6 +144,14 @@ enum GrimrailDepotGobjects
     GameObjectSpikedGateSkylordTovra = 237445
 };
 
+enum GrimrailDepotEncounter
+{
+    EncounterNitrogg = 0,
+    EncounterRocketsparkAndBorka = 1,
+    EncounterTovra = 2,
+    GrimrailEncounterCount
+};
+
 enum GrimrailDepotData
 {
     DataRocketspark = 1,

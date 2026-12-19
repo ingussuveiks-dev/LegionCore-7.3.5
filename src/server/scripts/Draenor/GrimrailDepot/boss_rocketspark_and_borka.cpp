@@ -179,53 +179,57 @@ private:
     int m_Event;
 };
 
-static void StartRocketSparkAndBorka(InstanceScript* p_Instance, Creature* p_Me, ObjectGuid const& p_TargetGuid)
+static void StartRocketsparkAndBorka(InstanceScript* instance)
 {
-    if (p_Instance == nullptr)
+    if (!instance || instance->GetBossState(EncounterRocketsparkAndBorka) == DONE ||
+        !instance->SetBossState(EncounterRocketsparkAndBorka, IN_PROGRESS))
         return;
 
-    p_Instance->SetBossState(GrimrailDepotData::DataRocketspark, EncounterState::IN_PROGRESS);
-
-    if (Creature* l_Borka = p_Instance->instance->GetCreature(p_Instance->GetGuidData(GrimrailDepotData::DataBorka)))
-        l_Borka->SetInCombatWithZone();
-    if (Creature* l_Rocketspark = p_Instance->instance->GetCreature(p_Instance->GetGuidData(GrimrailDepotData::DataRocketspark)))
-        l_Rocketspark->SetInCombatWithZone();
+    instance->HandleGameObject(instance->GetGuidData(DataSpikedGateBoss1), false);
+    for (uint32 id : { DataRocketspark, DataBorka })
+        if (Creature* boss = instance->instance->GetCreature(instance->GetGuidData(id)))
+            boss->SetInCombatWithZone();
 }
 
-static void WipingConditionRocketSparkAndBorka(InstanceScript* p_Instance, Creature* p_Me)
+static void ResetRocketsparkAndBorka(InstanceScript* instance, Creature* returned)
 {
-    if (p_Instance == nullptr)
+    if (!instance || instance->GetBossState(EncounterRocketsparkAndBorka) != IN_PROGRESS)
         return;
 
-    if (Creature* l_Borka = p_Instance->instance->GetCreature(p_Instance->GetGuidData(GrimrailDepotData::DataBorka)))
-    {
-        if (Creature* l_Rocketspark = p_Instance->instance->GetCreature(p_Instance->GetGuidData(GrimrailDepotData::DataRocketspark)))
+    instance->SetBossState(EncounterRocketsparkAndBorka, FAIL);
+    instance->HandleGameObject(instance->GetGuidData(DataSpikedGateBoss1), true);
+    for (uint32 id : { DataRocketspark, DataBorka })
+        if (Creature* boss = instance->instance->GetCreature(instance->GetGuidData(id)); boss && boss != returned)
         {
-            p_Instance->SetBossState(GrimrailDepotData::DataRocketspark, EncounterState::FAIL);
-            l_Borka->Respawn();
-            l_Borka->GetMotionMaster()->MovePoint(0, l_Borka->GetHomePosition().GetPositionX(), l_Borka->GetHomePosition().GetPositionY(), l_Borka->GetHomePosition().GetPositionZ());
-            l_Rocketspark->Respawn();
-            l_Rocketspark->GetMotionMaster()->MovePoint(0, l_Rocketspark->GetHomePosition().GetPositionX(), l_Rocketspark->GetHomePosition().GetPositionY(), l_Rocketspark->GetHomePosition().GetPositionZ());
-        }
-    }
-}
-
-static void WiningConditionRocketsparkAndBurka(InstanceScript* p_Instance, Creature* p_Me, Unit* l_Killer)
-{
-    if (p_Instance == nullptr)
-        return;
-
-    if (Creature* l_Borka = p_Instance->instance->GetCreature(p_Instance->GetGuidData(GrimrailDepotData::DataBorka)))
-    {
-        if (Creature* l_Rocketspark = p_Instance->instance->GetCreature(p_Instance->GetGuidData(GrimrailDepotData::DataRocketspark)))
-        {
-            if (l_Borka->isDead() || l_Rocketspark->isDead())
+            if (!boss->IsAlive())
             {
-                p_Instance->SetBossState(GrimrailDepotData::DataRocketspark, EncounterState::DONE);
-                l_Rocketspark->SetLootRecipient(l_Killer);
+                boss->RemoveCorpse(false);
+                boss->Respawn(false);
             }
+            else if (boss->IsAIEnabled && boss->isInCombat())
+                boss->AI()->EnterEvadeMode();
         }
-    }
+}
+
+static void CompleteRocketsparkAndBorka(InstanceScript* instance, Creature* defeated, Unit* killer)
+{
+    if (!instance)
+        return;
+
+    Creature* rocketspark = instance->instance->GetCreature(instance->GetGuidData(DataRocketspark));
+    Creature* borka = instance->instance->GetCreature(instance->GetGuidData(DataBorka));
+    if (!rocketspark || !borka || (defeated != rocketspark && defeated != borka) || rocketspark->IsAlive() || borka->IsAlive() ||
+        !instance->SetBossState(EncounterRocketsparkAndBorka, DONE))
+        return;
+
+    if (!rocketspark->GetLootRecipient())
+        rocketspark->SetLootRecipient(killer);
+    rocketspark->SetFlag(OBJECT_FIELD_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
+    instance->HandleGameObject(instance->GetGuidData(DataSpikedGateBoss1), true);
+    instance->HandleGameObject(instance->GetGuidData(DataIronWroughtGate), true);
+    instance->SendEncounterUnit(ENCOUNTER_FRAME_INSTANCE_END, rocketspark);
+    instance->SendEncounterUnit(ENCOUNTER_FRAME_SET_ALLOWING_RELEASE, rocketspark, false);
+    instance->CreditScriptedEncounter(BossRocketSpark, defeated, killer);
 }
 
 /// Railmaster Rocketspark - 77803 [boss]
@@ -237,7 +241,7 @@ public:
 
     struct boss_rocketsparkAI : public BossAI
     {
-        boss_rocketsparkAI(Creature* p_Creature) : BossAI(p_Creature, GrimrailDepotData::DataRocketspark)
+        boss_rocketsparkAI(Creature* p_Creature) : BossAI(p_Creature, EncounterRocketsparkAndBorka)
         {
             m_First = false;
             m_Instance = me->GetInstanceScript();
@@ -307,47 +311,13 @@ public:
         void JustReachedHome() override
         {
             _JustReachedHome();
-            HandleEncounterStartDoor();
-            if (m_Instance != nullptr)
-                WipingConditionRocketSparkAndBorka(m_Instance, me);
+            ResetRocketsparkAndBorka(m_Instance, me);
         }
 
-        void HandleEncounterStartDoor()
+        void EnterCombat(Unit* /*who*/) override
         {
-            if (m_Instance != nullptr)
-            {
-                if (GameObject* l_EncounterStartDoor = m_Instance->instance->GetGameObject(m_Instance->GetGuidData(GrimrailDepotData::DataSpikedGateBoss1)))
-                {
-                    /// Activate
-                    l_EncounterStartDoor->SetLootState(LootState::GO_READY);
-                    l_EncounterStartDoor->UseDoorOrButton(10 * TimeConstants::IN_MILLISECONDS, false, me);
-                }
-            }
-        }
-
-        void HandleEncounterFinishDoor()
-        {
-            if (m_Instance != nullptr)
-            {
-                if (GameObject* l_EncounterFinishDoor = m_Instance->instance->GetGameObject(m_Instance->GetGuidData(GrimrailDepotData::DataIronWroughtGate)))
-                {
-                    /// Activate
-                    l_EncounterFinishDoor->SetLootState(LootState::GO_READY);
-                    l_EncounterFinishDoor->UseDoorOrButton(10 * TimeConstants::IN_MILLISECONDS, false, me);
-                }
-            }
-        }
-
-        void EnterCombat(Unit* p_Who) override
-        {
-            if (m_Instance != nullptr)
-            {
-                StartRocketSparkAndBorka(m_Instance, me, p_Who->GetGUID());
-                m_Instance->SendEncounterUnit(EncounterFrameType::ENCOUNTER_FRAME_ENGAGE, me);
-            }
-
+            StartRocketsparkAndBorka(m_Instance);
             _EnterCombat();
-            HandleEncounterStartDoor();
             events.ScheduleEvent(eRocketsparkEvents::EventRandomMovement, 3 * TimeConstants::IN_MILLISECONDS);
             events.ScheduleEvent(eRocketsparkEvents::EventX2101a, 30 * TimeConstants::IN_MILLISECONDS);
         }
@@ -443,21 +413,17 @@ public:
 
         void JustDied(Unit* p_Killer) override
         {
-            _JustDied();
-            HandleEncounterFinishDoor();
+            _CleanupOnDeath();
+            me->RemoveFlag(OBJECT_FIELD_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
             Talk(eRocketsparkAndBorkaTalks::TalkRocketsparkDeath);
 
             if (m_Instance != nullptr)
             {
-                WiningConditionRocketsparkAndBurka(m_Instance, me, p_Killer);
-                if (Creature* l_Borka = m_Instance->instance->GetCreature(m_Instance->GetGuidData(GrimrailDepotData::DataBorka)))
-                {
-                    if (l_Borka->IsAlive())
-                    {
-                        if (l_Borka->IsAIEnabled)
-                            l_Borka->GetAI()->DoAction(eRocksparkAndBorkaActions::ActionBorkaUnmanagedAggression);
-                    }
-                }
+                m_Instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+                if (Creature* borka = m_Instance->instance->GetCreature(m_Instance->GetGuidData(DataBorka));
+                    borka && borka->IsAlive() && borka->IsAIEnabled)
+                    borka->AI()->DoAction(eRocksparkAndBorkaActions::ActionBorkaUnmanagedAggression);
+                CompleteRocketsparkAndBorka(m_Instance, me, p_Killer);
             }
         }
 
@@ -594,7 +560,7 @@ public:
 
     struct grimrail_depot_rocketspark_mob_borkaAI : public BossAI
     {
-        grimrail_depot_rocketspark_mob_borkaAI(Creature* p_Creature) : BossAI(p_Creature, GrimrailDepotData::DataBorka)
+        grimrail_depot_rocketspark_mob_borkaAI(Creature* p_Creature) : BossAI(p_Creature, EncounterRocketsparkAndBorka)
         {
             m_Instance = me->GetInstanceScript();
         }
@@ -634,15 +600,13 @@ public:
 
         void JustReachedHome() override
         {
-            if (m_Instance != nullptr)
-                WipingConditionRocketSparkAndBorka(m_Instance, me);
+            _JustReachedHome();
+            ResetRocketsparkAndBorka(m_Instance, me);
         }
 
-        void EnterCombat(Unit* p_Who) override
+        void EnterCombat(Unit* /*who*/) override
         {
-            if (m_Instance != nullptr)
-                StartRocketSparkAndBorka(m_Instance, me, p_Who->GetGUID());
-
+            StartRocketsparkAndBorka(m_Instance);
             Talk(eRocketsparkAndBorkaTalks::TalkBorkaAggro);
             events.ScheduleEvent(eBorkaEvents::EventSlam, 8 * TimeConstants::IN_MILLISECONDS);
             events.ScheduleEvent(eBorkaEvents::EventMadDash, 20 * TimeConstants::IN_MILLISECONDS);
@@ -668,18 +632,14 @@ public:
 
         void JustDied(Unit* p_Killer) override
         {
-            /// New Plan! - Incase Borka dies first.
+            _CleanupOnDeath();
             if (m_Instance != nullptr)
             {
-                if (Creature* l_RocketSpark = m_Instance->instance->GetCreature(m_Instance->GetGuidData(GrimrailDepotData::DataRocketspark)))
-                {
-                    if (l_RocketSpark->IsAIEnabled)
-                        l_RocketSpark->GetAI()->DoAction(eRocksparkAndBorkaActions::ActionRocketSparkNewPlan);
-                }
+                if (Creature* rocketspark = m_Instance->instance->GetCreature(m_Instance->GetGuidData(DataRocketspark));
+                    rocketspark && rocketspark->IsAlive() && rocketspark->IsAIEnabled)
+                    rocketspark->AI()->DoAction(eRocksparkAndBorkaActions::ActionRocketSparkNewPlan);
+                CompleteRocketsparkAndBorka(m_Instance, me, p_Killer);
             }
-
-            if (m_Instance != nullptr)
-                WiningConditionRocketsparkAndBurka(m_Instance, me, p_Killer);
         }
 
         void DoAction(int32 const p_Action) override

@@ -93,7 +93,7 @@ class boss_nitrogg_thundertower : public CreatureScript
 
     struct boss_nitrogg_thundertowerAI : public BossAI
     {
-        boss_nitrogg_thundertowerAI(Creature* p_Creature) : BossAI(p_Creature, GrimrailDepotData::DataNitroggThundertower)
+        boss_nitrogg_thundertowerAI(Creature* p_Creature) : BossAI(p_Creature, EncounterNitrogg)
         {
             m_Instance = me->GetInstanceScript();
             m_First = false;

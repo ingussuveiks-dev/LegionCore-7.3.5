@@ -7,6 +7,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "grimrail_depot.hpp"
+#include "DB2Stores.h"
+#include "Log.h"
 
 /*
 static BossScenarios const g_BossScenarios[] =
@@ -47,7 +49,7 @@ public:
 
         void Initialize() override
         {
-            SetBossNumber(3);
+            SetBossNumber(GrimrailEncounterCount);
             //LoadScenariosInfos(g_BossScenarios, instance->IsChallengeMode() ? eGrimrailDepotScenarios::IronDocksChallengeID : eIronDocksScenario::IronDocksScenarioID);
 
             m_RocketsparkGUID.Clear();
@@ -65,6 +67,33 @@ public:
                 guid.Clear();
             m_TrainDoorCount = 0;
             m_TrainDoorNumber = 0;
+        }
+
+        void Load(char const* data) override
+        {
+            std::array<uint32, GrimrailEncounterCount> states{};
+            std::istringstream input(data ? data : "");
+            if (!(input >> states[EncounterNitrogg] >> states[EncounterRocketsparkAndBorka] >> states[EncounterTovra]))
+            {
+                TC_LOG_ERROR("scripts", "Invalid saved Grimrail Depot boss states for instance %u", instance->GetInstanceId());
+                Create();
+                return;
+            }
+
+            // Legacy saves used slot 1 for the pair and never stored valid slots for the later bosses.
+            for (auto [encounter, slot] : {std::pair{1732u, EncounterNitrogg}, {1715u, EncounterRocketsparkAndBorka}, {1736u, EncounterTovra}})
+            {
+                auto const* native = sDungeonEncounterStore.LookupEntry(encounter);
+                if (native && (GetCompletedEncounterMask() & (1u << native->Bit)))
+                    states[slot] = DONE;
+                else if (states[slot] >= TO_BE_DECIDED || (slot == EncounterRocketsparkAndBorka && states[slot] == DONE))
+                    states[slot] = NOT_STARTED;
+            }
+
+            std::ostringstream normalized;
+            for (uint32 state : states)
+                normalized << state << ' ';
+            InstanceScript::Load(normalized.str().c_str());
         }
 
         void OnCreatureCreate(Creature* l_Creature) override
@@ -124,9 +153,11 @@ public:
             {
             case GrimrailDepotGobjects::GameObjectIronWroughtGate:
                 m_RocketsparkAndBurkaExit = p_Go->GetGUID();
+                HandleGameObject(m_RocketsparkAndBurkaExit, GetBossState(EncounterRocketsparkAndBorka) == DONE, p_Go);
                 break;
             case GrimrailDepotGobjects::GameObjectSpikedGate:
                 m_RocketsparkAndBurkaEntrance = p_Go->GetGUID();
+                HandleGameObject(m_RocketsparkAndBurkaEntrance, GetBossState(EncounterRocketsparkAndBorka) != IN_PROGRESS, p_Go);
                 break;
             case GrimrailDepotGobjects::GameObjectAssaultFlaps:
                 m_NitroggAssaultFlapsGUID = p_Go->GetGUID();

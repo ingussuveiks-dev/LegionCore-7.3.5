@@ -60,7 +60,7 @@ class boss_skylord_torva : public CreatureScript
 
 	struct boss_skylord_torvaAI : public BossAI
 	{
-		boss_skylord_torvaAI(Creature* p_Creature) : BossAI(p_Creature, GrimrailDepotData::DataSkyLordTovra)
+		boss_skylord_torvaAI(Creature* p_Creature) : BossAI(p_Creature, EncounterTovra)
 		{
             m_Count = 0;
             m_First = false;

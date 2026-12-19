@@ -379,6 +379,7 @@ protected:
     void _Reset();
     void _EnterCombat();
     void _JustDied();
+    void _CleanupOnDeath();
     void _JustReachedHome();
     bool _EnterEvadeMode() override;
 
