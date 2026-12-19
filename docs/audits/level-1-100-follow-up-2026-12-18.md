@@ -115,3 +115,5 @@ Duskwood, Wetlands un Hillsbrad datos klasificēti vēl 26 vēsturiskie zari. At
 Abās *Come Prepared* versijās esošās kuģu lādes deva īstos komplektus. Abās *Unfurling Plan* versijās darbojas Kvaldir laupījums un atjaunota savākšana no grunts. Katrs savākšanas veids pārbaudīts līdz astoņām virvēm un atlīdzībai abās frakcijās. Kopā noņemtas 379 aizstātas būves un atrites datnes ar 21 722 847 313 baitiem. [Vashj’ir glābšanas krājumu audits](vashjir-rescue-supplies-2026-12-19.md)
 
 Tanaris, Ashenvale, Felwood un Thousand Needles audita izlasē klasificēti vēl 36 vēsturiskie zari. Atlikušas 273 neklasificētas atslēgtu priekšnoteikumu saites. Dubultās vai atšķirīgās arhīvu saites pārbauda pēc atsevišķajiem uzdevumu ID. [Četru zonu vēsturisko zaru pārbaude](tanaris-ashenvale-felwood-needles-retired-routes-2026-12-19.md)
+
+Badlands, Blasted Lands, Searing Gorge un Winterspring izlasē klasificēti vēl 34 vēsturiskie zari. Atlikušas 239 neklasificētas atslēgtu priekšnoteikumu saites. Divi vecie uzdevumi ar atlikušām SmartAI darbībām paliek atsevišķi pārbaudāmi. [Četru zonu vēsturisko zaru pārbaude](badlands-blasted-searing-winterspring-retired-routes-2026-12-19.md)
