@@ -93,6 +93,8 @@ public:
         void Reset()
         {
             SpellCorrupt_Timer = 0;
+            Check_Timer = 0;
+            Life75 = Life50 = Life25 = true;
 
             if (!instance)
                 return;

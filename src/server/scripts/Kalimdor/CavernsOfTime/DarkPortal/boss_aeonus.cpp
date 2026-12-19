@@ -74,10 +74,15 @@ public:
         {
             Talk(SAY_DEATH);
 
-            if (instance)
+            if (!instance || instance->GetData(TYPE_RIFT) != IN_PROGRESS || instance->GetData(TYPE_MEDIVH) != IN_PROGRESS ||
+                instance->GetGuidData(DATA_AEONUS) != me->GetGUID())
+                return;
+
+            Creature* medivh = me->GetMap()->GetCreature(instance->GetGuidData(DATA_MEDIVH));
+            if (medivh && medivh->IsAlive())
             {
                 instance->SetData(TYPE_RIFT, DONE);
-                instance->SetData(TYPE_MEDIVH, DONE);//FIXME: later should be removed
+                instance->SetData(TYPE_MEDIVH, DONE);
 
                 Map::PlayerList const& players = me->GetMap()->GetPlayers();
                 if (!players.isEmpty())

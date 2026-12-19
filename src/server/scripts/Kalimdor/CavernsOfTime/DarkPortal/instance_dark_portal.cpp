@@ -25,6 +25,8 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "QuestData.h"
+#include "TemporarySummon.h"
 #include "dark_portal.h"
 
 #define MAX_ENCOUNTER              2
@@ -37,6 +39,31 @@ EndScriptData */
 #define RIFT_BOSS               1
 
 inline uint32 RandRiftBoss() { return ((rand()%2) ? C_RKEEP : C_RLORD); }
+
+namespace
+{
+void CompleteDarkPortalQuest(Player& player, uint32 questId)
+{
+    if (player.GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE || player.FindQuestSlot(questId) >= MAX_QUEST_LOG_SIZE)
+        return;
+
+    Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
+    if (!quest || !quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT))
+        return;
+
+    for (QuestObjective const& objective : quest->GetObjectives())
+    {
+        if (objective.Flags & QUEST_OBJECTIVE_FLAG_OPTIONAL)
+            continue;
+        if (!player.HasQuestObjectiveComplete(quest, objective) ||
+            (objective.Type == QUEST_OBJECTIVE_ITEM && objective.Amount > 0 && !player.HasItemCount(objective.ObjectID, objective.Amount)))
+            return;
+    }
+
+    player.CompleteQuest(questId);
+    player.SendQuestComplete(quest);
+}
+}
 
 float PortalLocation[4][4]=
 {
@@ -89,6 +116,9 @@ public:
         uint32 NextPortal_Timer;
 
         ObjectGuid MedivhGUID;
+        ObjectGuid AeonusGUID;
+        GuidSet RiftGUIDs;
+        GuidSet EventSummons;
         uint8 CurrentRiftId;
 
         void Initialize()
@@ -99,6 +129,12 @@ public:
 
         void Clear()
         {
+            for (ObjectGuid const& guid : EventSummons)
+                if (Creature* summon = instance->GetCreature(guid))
+                    summon->DespawnOrUnsummon();
+            RiftGUIDs.clear();
+            EventSummons.clear();
+            AeonusGUID.Clear();
             memset(&m_auiEncounter, 0, sizeof(m_auiEncounter));
 
             mRiftPortalCount    = 0;
@@ -138,6 +174,16 @@ public:
         {
             if (creature->GetEntry() == C_MEDIVH)
                 MedivhGUID = creature->GetGUID();
+            else if (TempSummon* summon = creature->ToTempSummon())
+            {
+                if (creature->GetEntry() == C_TIME_RIFT && summon->GetSummonerGUID() == MedivhGUID)
+                {
+                    RiftGUIDs.insert(creature->GetGUID());
+                    EventSummons.insert(creature->GetGUID());
+                }
+                else if (RiftGUIDs.count(summon->GetSummonerGUID()))
+                    EventSummons.insert(creature->GetGUID());
+            }
         }
 
         //what other conditions to check?
@@ -171,29 +217,30 @@ public:
             switch (type)
             {
             case TYPE_MEDIVH:
-                if (data == SPECIAL && m_auiEncounter[0] == IN_PROGRESS)
+                if (data == SPECIAL)
                 {
+                    if (m_auiEncounter[0] != IN_PROGRESS || !mShieldPercent)
+                        break;
+
                     --mShieldPercent;
 
                     DoUpdateWorldState(WorldStates::WORLD_STATE_BM_SHIELD, mShieldPercent);
 
                     if (!mShieldPercent)
                     {
+                        m_auiEncounter[0] = FAIL;
+                        m_auiEncounter[1] = NOT_STARTED;
+                        NextPortal_Timer = 0;
                         if (Creature* pMedivh = instance->GetCreature(MedivhGUID))
-                        {
                             if (pMedivh->IsAlive())
-                            {
-                                pMedivh->DealDamage(pMedivh, pMedivh->GetHealth(), NULL, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, NULL, false);
-                                m_auiEncounter[0] = FAIL;
-                                m_auiEncounter[1] = NOT_STARTED;
-                            }
-                        }
+                                pMedivh->Kill(pMedivh);
                     }
                 }
                 else
                 {
                     if (data == IN_PROGRESS)
                     {
+                        Clear();
                         TC_LOG_DEBUG("scripts", "Instance Dark Portal: Starting event.");
                         InitWorldState();
                         m_auiEncounter[1] = IN_PROGRESS;
@@ -212,11 +259,8 @@ public:
                             {
                                 if (Player* player = itr->getSource())
                                 {
-                                    if (player->GetQuestStatus(QUEST_OPENING_PORTAL) == QUEST_STATUS_INCOMPLETE)
-                                        player->AreaExploredOrEventHappens(QUEST_OPENING_PORTAL);
-
-                                    if (player->GetQuestStatus(QUEST_MASTER_TOUCH) == QUEST_STATUS_INCOMPLETE)
-                                        player->AreaExploredOrEventHappens(QUEST_MASTER_TOUCH);
+                                    CompleteDarkPortalQuest(*player, QUEST_OPENING_PORTAL);
+                                    CompleteDarkPortalQuest(*player, QUEST_MASTER_TOUCH);
                                 }
                             }
                         }
@@ -264,6 +308,8 @@ public:
         {
             if (data == DATA_MEDIVH)
                 return MedivhGUID;
+            if (data == DATA_AEONUS)
+                return AeonusGUID;
 
             return ObjectGuid::Empty;
         }
@@ -346,7 +392,10 @@ public:
                     if (Creature* pBoss = SummonedPortalBoss(temp))
                     {
                         if (pBoss->GetEntry() == C_AEONUS)
+                        {
+                            AeonusGUID = pBoss->GetGUID();
                             pBoss->AddThreat(pMedivh, 0.0f);
+                        }
                         else
                         {
                             pBoss->AddThreat(temp, 0.0f);
