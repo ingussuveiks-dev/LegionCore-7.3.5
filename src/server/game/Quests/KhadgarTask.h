@@ -19,15 +19,19 @@ constexpr uint32 HunterHunted = 36006;
 constexpr uint32 KirinTorQuest = 36007;
 constexpr uint32 KirinTorScene = 853;
 constexpr uint32 KirinTorCredit = 85198;
+constexpr uint32 UnbrokenCircleQuest = 36016;
+constexpr uint32 UnbrokenCircleScene = 857;
+constexpr uint32 UnbrokenCircleCredit = 85406;
 constexpr uint32 Cordana = 83929;
 constexpr uint32 TowerMap = 1116;
 
 TC_GAME_API bool CanMeetCordana(Player const& player);
+TC_GAME_API bool HasUnbrokenCirclePrerequisites(Player const& player);
 
 constexpr bool RequiresPlaybackCompletion(uint32 scene)
 {
     return scene == AllianceScene || scene == HordeScene || scene == ScryingScene || scene == UpgradeScene ||
-        scene == SecondScryingScene || scene == KirinTorScene;
+        scene == SecondScryingScene || scene == KirinTorScene || scene == UnbrokenCircleScene;
 }
 }
 

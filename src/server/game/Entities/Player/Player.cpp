@@ -3437,6 +3437,12 @@ bool KhadgarTask::CanMeetCordana(Player const& player)
             player.GetQuestObjectiveData(SecondScryingQuest, SecondScryingCredit) == 1));
 }
 
+bool KhadgarTask::HasUnbrokenCirclePrerequisites(Player const& player)
+{
+    return player.GetQuestRewardStatus(36009) && player.GetQuestRewardStatus(36010) &&
+        player.GetQuestRewardStatus(36012) && player.GetQuestRewardStatus(36013);
+}
+
 Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, uint32 npcflagmask2)
 {
     // unit checks
@@ -19948,6 +19954,18 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
             return false;
         }
         if (!GetQuestRewardStatus(KhadgarTask::HunterHunted))
+            return false;
+    }
+
+    if (quest->GetQuestId() == KhadgarTask::UnbrokenCircleQuest)
+    {
+        if (!GetQuestObjectiveData(KhadgarTask::UnbrokenCircleQuest, KhadgarTask::UnbrokenCircleCredit))
+        {
+            if (GetQuestStatus(KhadgarTask::UnbrokenCircleQuest) == QUEST_STATUS_COMPLETE)
+                IncompleteQuest(KhadgarTask::UnbrokenCircleQuest);
+            return false;
+        }
+        if (!KhadgarTask::HasUnbrokenCirclePrerequisites(*this))
             return false;
     }
 
