@@ -111,3 +111,5 @@ Abām frakcijām *Desperate Plan* atlīdzība tagad atver trīs sagatavošanās 
 Abiem *Hostile Waters* zariem atjaunoti piedāvājumi pie attiecīgā zemūdens inženiera. Serverī pārbaudītas desmit īstu pretinieku nāves katrai frakcijai, grupas un peta ieskaite un atlīdzība. Kopā noņemtas 375 aizstātas būves un atrites datnes ar 21 524 085 792 baitiem. [Hostile Waters nometņu audits](vashjir-hostile-waters-camps-2026-12-19.md)
 
 Duskwood, Wetlands un Hillsbrad datos klasificēti vēl 26 vēsturiskie zari. Atlikušas 309 neklasificētas atslēgtu priekšnoteikumu saites un citi audita kandidāti. Pilnais svaigo darba datu audits izsekoja visus 982 datubāzei piesaistītos skriptu nosaukumus. [Trīs zonu vēsturisko zaru pārbaude](duskwood-wetlands-hillsbrad-retired-routes-2026-12-19.md)
+
+Abās *Come Prepared* versijās esošās kuģu lādes deva īstos komplektus. Abās *Unfurling Plan* versijās darbojas Kvaldir laupījums un atjaunota savākšana no grunts. Katrs savākšanas veids pārbaudīts līdz astoņām virvēm un atlīdzībai abās frakcijās. Kopā noņemtas 379 aizstātas būves un atrites datnes ar 21 722 847 313 baitiem. [Vashj’ir glābšanas krājumu audits](vashjir-rescue-supplies-2026-12-19.md)
