@@ -21,6 +21,8 @@
 #include "AlabasCoins.h"
 #include "BlackrockForgeworker.h"
 #include "HighmaulRingLoot.h"
+#include "FoundryElementalRunes.h"
+#include "InstanceScript.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "World.h"
@@ -68,6 +70,28 @@ LootStore LootTemplates_Zone("zone_loot_template",                   "zoneId",  
 
 namespace
 {
+constexpr std::array<Difficulty, 4> WarlordsRaidModes{DIFFICULTY_NORMAL_RAID, DIFFICULTY_HEROIC_RAID,
+    DIFFICULTY_MYTHIC_RAID, DIFFICULTY_LFR_RAID};
+
+bool IsWarlordsRaidLootMode(Map const& map)
+{
+    Difficulty const mode = map.GetDifficultyID();
+    return std::find(WarlordsRaidModes.begin(), WarlordsRaidModes.end(), mode) != WarlordsRaidModes.end() &&
+        map.GetLootDifficulty() == mode;
+}
+
+bool CanReceiveWeeklyRaidLoot(Player* player, Creature const& boss, GuidSet const* eligibleLooters, uint32 encounter)
+{
+    if (!player || !player->CanContact() || player->IsSpectator() || player->isGameMaster() ||
+        !player->InSamePhase(&boss) || !player->IsAtGroupRewardDistance(&boss) || !boss.isTappedBy(player) ||
+        (eligibleLooters && !eligibleLooters->count(player->GetGUID())))
+        return false;
+
+    return std::none_of(WarlordsRaidModes.begin(), WarlordsRaidModes.end(), [player, encounter](Difficulty previous) {
+        return player->IsPlayerLootCooldown(encounter, TYPE_CREATURE, previous);
+    });
+}
+
 bool OtherOgronIsDead(Creature const& boss, HighmaulRingLoot::Source const& other)
 {
     std::list<Creature*> candidates;
@@ -83,11 +107,9 @@ void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot,
     if (!source)
         return;
 
-    constexpr std::array<Difficulty, 4> modes{DIFFICULTY_NORMAL_RAID, DIFFICULTY_HEROIC_RAID,
-        DIFFICULTY_MYTHIC_RAID, DIFFICULTY_LFR_RAID};
     Difficulty const mode = boss.GetMap()->GetDifficultyID();
     bool encounter = sharedLoot && boss.GetMapId() == HighmaulRingLoot::MapId && boss.GetDBTableGUIDLow() == source->Spawn &&
-        std::find(modes.begin(), modes.end(), mode) != modes.end() && boss.GetMap()->GetLootDifficulty() == mode;
+        IsWarlordsRaidLootMode(*boss.GetMap());
     uint32 encounterCredit = boss.GetEntry();
     if (encounter && (source->Entry == HighmaulRingLoot::Pol.Entry || source->Entry == HighmaulRingLoot::Phemos.Entry))
     {
@@ -103,14 +125,7 @@ void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot,
         for (auto const& reference : boss.GetMap()->GetPlayers())
         {
             Player* player = reference.getSource();
-            if (!player || !player->CanContact() || player->IsSpectator() || player->isGameMaster() ||
-                !player->InSamePhase(&boss) || !player->IsAtGroupRewardDistance(&boss) || !boss.isTappedBy(player) ||
-                (eligibleLooters && !eligibleLooters->count(player->GetGUID())))
-                continue;
-
-            if (std::any_of(modes.begin(), modes.end(), [&](Difficulty previous) {
-                return player->IsPlayerLootCooldown(encounterCredit, TYPE_CREATURE, previous);
-            }))
+            if (!CanReceiveWeeklyRaidLoot(player, boss, eligibleLooters, encounterCredit))
                 continue;
 
             if (source->ItemId && player->HasQuestForItem(source->ItemId))
@@ -131,6 +146,42 @@ void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot,
         item.allowedGUIDs = abrogator ? stoneLooters : empireLooters;
         item.freeforall = true;
         item.follow_loot_rules = false;
+    }
+}
+
+void RestrictFoundryElementalRunes(Loot& loot, Creature const& boss, bool sharedLoot, GuidSet const* eligibleLooters)
+{
+    if (boss.GetMapId() != FoundryElementalRunes::MapId)
+        return;
+
+    auto drop = std::find_if(loot.quest_items.begin(), loot.quest_items.end(), [](LootItem const& item) {
+        return item.item.ItemID == FoundryElementalRunes::Rune;
+    });
+    if (drop == loot.quest_items.end())
+        return;
+
+    drop->loot_restricted = true;
+    drop->allowedGUIDs.clear();
+    drop->freeforall = true;
+    drop->follow_loot_rules = false;
+    auto const* source = FoundryElementalRunes::Find(boss.GetEntry(), boss.GetDBTableGUIDLow());
+    if (!source || !sharedLoot || !IsWarlordsRaidLootMode(*boss.GetMap()))
+        return;
+    auto const* instance = boss.GetInstanceScript();
+    if (source->IsMaiden && (!instance || !instance->GetData(source->Entry)))
+        return;
+
+    if (drop->count == 9 && roll_chance_i(10))
+        drop->count = 27;
+
+    for (auto const& reference : boss.GetMap()->GetPlayers())
+    {
+        Player* player = reference.getSource();
+        if (!CanReceiveWeeklyRaidLoot(player, boss, eligibleLooters, source->WeeklyCredit))
+            continue;
+        if (player->HasQuestForItem(FoundryElementalRunes::Rune))
+            drop->allowedGUIDs.insert(player->GetGUID());
+        player->AddPlayerLootCooldown(source->WeeklyCredit, boss.GetGUIDLow(), TYPE_CREATURE, true, boss.GetMap()->GetDifficultyID());
     }
 }
 }
@@ -996,7 +1047,10 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
             }
 
     if (creature && &store == &LootTemplates_Creature && lootId == objEntry)
+    {
         RestrictHighmaulRingLoot(*this, *creature, !noGroup, eligibleLooters);
+        RestrictFoundryElementalRunes(*this, *creature, !noGroup, eligibleLooters);
+    }
 
     // Setting access rights for group loot case
     Group* group = lootOwner->GetGroup();

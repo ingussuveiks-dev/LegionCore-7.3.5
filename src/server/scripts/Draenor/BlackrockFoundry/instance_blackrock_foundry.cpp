@@ -97,9 +97,19 @@ public:
 
         void SetData(uint32 type, uint32 data) override {}
 
-        uint32 GetData(uint32 type) const override
+        uint32 GetData(uint32 entry) const override
         {
-            return 0;
+            auto source = std::find_if(IronMaidens.begin(), IronMaidens.end(),
+                [entry](IronMaiden const& maiden) { return maiden.Entry == entry; });
+            if (source == IronMaidens.end())
+                return 0;
+
+            return std::all_of(IronMaidens.begin(), IronMaidens.end(), [this, entry](IronMaiden const& maiden) {
+                if (maiden.Entry == entry)
+                    return true;
+                auto const* creature = instance->GetCreature(maiden.Guid);
+                return maiden.Defeated && (!creature || !creature->IsAlive());
+            });
         }
 
         ObjectGuid GetGuidData(uint32 type) const
