@@ -43,6 +43,7 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "VashjirBattlemaiden.h"
+#include "VashjirWilhai.h"
 #include "VermillionBattle.h"
 #include "DreamgroveJourney.h"
 #include "TanaanEyeOfKilrogg.h"
@@ -315,6 +316,11 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            uint32 const wilhaiTentacle = victimEntry == VashjirWilhai::Shrunken && creature->GetMapId() == VashjirWilhai::MapId &&
+                creature->GetCreatureData() && creature->GetCreatureData()->id == VashjirWilhai::Tentacle && player->InSamePhase(creature)
+                ? VashjirWilhai::TentacleBit(creature->GetDBTableGUIDLow()) : 0;
+            auto wilhaiReceipt = wilhaiTentacle && player->GetQuestStatus(VashjirWilhai::QuestId) == QUEST_STATUS_INCOMPLETE
+                ? player->GetQuestCancellationReceipt(VashjirWilhai::QuestId) : nullptr;
             bool const vermillionDeath = VermillionBattle::IsBattleEnemy(creature);
             if (vermillionDeath && (!VermillionBattle::HasActiveQuest(*player) || !VermillionBattle::RideOf(*player) ||
                 !player->InSamePhase(creature)))
@@ -445,6 +451,20 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
 
             player->AddDelayedEvent(50, [=]() -> void
             {
+                if (wilhaiReceipt && !wilhaiReceipt->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(VashjirWilhai::QuestId) == wilhaiReceipt)
+                {
+                    if (auto* progress = player->getQuestStatus(VashjirWilhai::QuestId);
+                        progress && progress->Status == QUEST_STATUS_INCOMPLETE && !(progress->SavedScriptData & wilhaiTentacle))
+                    {
+                        progress->SavedScriptData |= wilhaiTentacle;
+                        player->SetQuestStatus(VashjirWilhai::QuestId, QUEST_STATUS_INCOMPLETE);
+                        if ((progress->SavedScriptData & VashjirWilhai::AllTentacles) == VashjirWilhai::AllTentacles)
+                            if (auto* captive = player->FindNearestCreature(VashjirWilhai::Wilhai, VashjirWilhai::ReleaseRange);
+                                captive && captive->GetDBTableGUIDLow() == VashjirWilhai::WilhaiSpawn && captive->IsAIEnabled)
+                                captive->AI()->SetGUID(player->GetGUID(), VashjirWilhai::ReleaseRequest);
+                    }
+                }
                 if (vermillionDeath && (!vermillionReceipt || vermillionReceipt->load(std::memory_order_acquire) ||
                     player->GetQuestCancellationReceipt(VermillionBattle::QuestId) != vermillionReceipt))
                     return;

@@ -43,6 +43,7 @@
 #include "VashjirBattlemaiden.h"
 #include "VashjirDisguise.h"
 #include "VashjirFuelStation.h"
+#include "VashjirWilhai.h"
 #include "VashjirTerraceWavespeaker.h"
 #include "WardensBreakingOut.h"
 #include "OurLastHope.h"
@@ -19875,6 +19876,24 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == VashjirWilhai::QuestId)
+    {
+        auto const* progress = getQuestStatus(quest->GetQuestId());
+        uint32 const release = VashjirWilhai::AllTentacles | VashjirWilhai::Released;
+        if (!progress || (progress->SavedScriptData & release) != release ||
+            GetQuestObjectiveData(quest->GetQuestId(), VashjirWilhai::Wilhai) != 1)
+        {
+            if (progress && progress->Status == QUEST_STATUS_COMPLETE)
+            {
+                for (auto const& objective : quest->GetObjectives())
+                    if (objective.ID == VashjirWilhai::Objective)
+                        SetQuestObjectiveData(quest, &objective, 0);
+                IncompleteQuest(quest->GetQuestId());
+            }
+            return false;
+        }
+    }
+
     if (VashjirFuelStation::IsQuest(quest->GetQuestId()))
     {
         auto const* progress = getQuestStatus(quest->GetQuestId());

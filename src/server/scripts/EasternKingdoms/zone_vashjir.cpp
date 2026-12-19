@@ -27,6 +27,7 @@
 #include "VashjirTerraceWavespeaker.h"
 #include "vashjir_disguise.h"
 #include "vashjir_oil_pump.h"
+#include "vashjir_wilhai.h"
 #include "WakeOfDestruction.h"
 #include "Vehicle.h"
 
@@ -878,6 +879,15 @@ void AddSC_vashjir_fuel_station()
     new VashjirFuelStation::go_vashjir_fuel_station();
 }
 
+void AddSC_vashjir_wilhai()
+{
+    using namespace VashjirWilhai;
+    RegisterCreatureAI(npc_vashjir_tentacle_horror);
+    RegisterCreatureAI(npc_vashjir_wilhai);
+    RegisterSpellScript(spell_vashjir_shrinkage_totem);
+    RegisterSpellScript(spell_vashjir_shrinkage_beam);
+}
+
 void AddSC_zone_vashjir()
 {
     using namespace RiseFromDeep;
@@ -915,6 +925,7 @@ void AddSC_zone_vashjir()
     AddSC_vashjir_disguise();
     AddSC_vashjir_oil_pump();
     AddSC_vashjir_fuel_station();
+    AddSC_vashjir_wilhai();
     RegisterCreatureAI(npc_vashjir_terrace_handoff);
     RegisterCreatureAI(npc_vashjir_terrace_wavespeaker);
     RegisterSpellScript(spell_vashjir_terrace_handoff);
