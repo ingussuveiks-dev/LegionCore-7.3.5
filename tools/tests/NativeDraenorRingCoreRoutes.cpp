@@ -14,7 +14,7 @@ constexpr uint32 Talador = 1116, Depot = 1208, Khadgar = 83823, KhadgarSpawn = 1
 constexpr uint32 Engine = 233775, EngineSpawn = 25700051, Core = 114107, Opening = 3365;
 constexpr std::array<uint32, 3> CoreQuests{Flame, Iron, Life};
 
-void LoadRingCores(char const* update)
+void LoadRingCores(char const* update, bool includeCoreBosses = false)
 {
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
@@ -31,10 +31,14 @@ void LoadRingCores(char const* update)
     } while (links->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid=14620011");
+    WorldDatabase.DirectExecute(includeCoreBosses ?
+        "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(14620011,146788013,146789504,256536,261083)" :
+        "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid=14620011");
     WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
         "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template SELECT * FROM legion_world.instance_template WHERE map=1208");
+    WorldDatabase.DirectExecute(includeCoreBosses ?
+        "CREATE TEMPORARY TABLE instance_template SELECT * FROM legion_world.instance_template WHERE map IN(1175,1208,1279)" :
+        "CREATE TEMPORARY TABLE instance_template SELECT * FROM legion_world.instance_template WHERE map=1208");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35990,35991,35992,35993,35994,36158)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35990,35991,35992,35993,35994,36158)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid=25700051");
@@ -97,6 +101,11 @@ void LoadRingCores(char const* update)
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
     std::unordered_map<uint32, std::vector<uint32>> maps{{Talador, {}}, {Depot, {}}};
+    if (includeCoreBosses)
+    {
+        maps.try_emplace(1175);
+        maps.try_emplace(1279);
+    }
     auto& vmap = *static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
     vmap.InitializeThreadUnsafe(maps);
     vmap.GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
