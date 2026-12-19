@@ -191,3 +191,5 @@ Seši vēsturiskie kvesti ar saglabātu sākšanas priekšmeta atsauci pārbaud�
 *Closure is Only Natural* un *Flamebreaker* izturēja servera pārbaudes līdz atlīdzībai ar esošo kodu. Pabeigta visu 26 aktīvo alternatīvu atlase. Plašākajā 1.–100. līmeņa izlasē turpinās citu kandidātu pārbaude. Kopā noņemtas 613 aizstātas būves un atrites datnes ar 34 774 057 727 baitiem. [Vārtu un liesmu garu pārbaudes](gate-closure-flamebreaker-2026-12-19.md)
 
 Atjaunots Drix *Mystery Notebook* piedāvājums. Abām frakcijām pārbaudīta pieņemšana savā 3. līmeņa garnizonā, nodošana pie īstā kuratora un *Numismatics* atvēršana. Kopā noņemtas 628 aizstātas būves un atrites datnes ar 35 733 521 185 baitiem. [Mystery Notebook audits](mystery-notebook-2026-12-19.md)
+
+Atjaunota *Numismatics* monētu saņemšana no tiesīgas nejaušās Heroic instances. Pārbaudīta dienas robeža, rindas saglabāšana, pilnas somas un astoņi nodošanas ceļi pie abu frakciju kuratoriem. Kopā noņemtas 641 aizstātas būves un atrites datne ar 36 501 374 165 baitiem. Turpinās pārējo instanču pabeigšanas un citu priekšmetu avotu audits. [Numismātikas audits](draenor-numismatics-2026-12-19.md)

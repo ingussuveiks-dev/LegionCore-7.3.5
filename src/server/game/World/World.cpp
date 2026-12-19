@@ -55,6 +55,7 @@
 #include "DB2Stores.h"
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
+#include "DraenorNumismatics.h"
 #include "EventObjectData.h"
 #include "GameEventMgr.h"
 #include "GameTables.h"
@@ -3855,12 +3856,15 @@ void World::WorldQuestDailyResetTime()
 
 void World::ResetLootCooldown()
 {
-    CharacterDatabase.Execute("DELETE FROM character_loot_cooldown WHERE respawnTime != 0");
+    // Instance resets can precede the quest day reset.
+    CharacterDatabase.PExecute("DELETE FROM character_loot_cooldown WHERE respawnTime != 0 AND NOT "
+        "(type = %u AND entry = %u AND difficultyID = %u AND respawnTime > " UI64FMTD ")",
+        uint32(TYPE_SPELL), DraenorNumismatics::DailyRewardSpell, uint32(DIFFICULTY_NONE), uint64(GameTime::GetGameTime()));
     CharacterDatabase.Execute("DELETE FROM character_lfg_cooldown WHERE respawnTime != 0");
 
     for (SessionMap::const_iterator itr = m_sessions.begin(); itr != m_sessions.end(); ++itr)
         if (auto player = itr->second->GetPlayer())
-            player->AddDelayedEvent(100, [player]() -> void { player->ResetLootCooldown(); });
+            player->AddDelayedEvent(100, [player]() -> void { player->ResetLootCooldown(true); });
 }
 
 void World::StartBanWave()

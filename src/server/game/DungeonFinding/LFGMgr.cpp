@@ -18,6 +18,7 @@
 #include "Common.h"
 #include "SharedDefines.h"
 #include "DisableMgr.h"
+#include "DraenorNumismatics.h"
 #include "ObjectMgr.h"
 #include "SocialMgr.h"
 #include "LFGMgr.h"
@@ -39,6 +40,22 @@
 
 namespace lfg
 {
+namespace
+{
+    bool IsNumismaticsQueue(uint32 selected, LFGDungeonData const& dungeon)
+    {
+        return (selected == DraenorNumismatics::DraenorRandomHeroic || selected == DraenorNumismatics::LegionRandomHeroic) &&
+            dungeon.random_id == selected && dungeon.difficulty == DIFFICULTY_HEROIC;
+    }
+
+    uint16 GetNumismaticsQueue(LfgDungeonSet const& selected, LFGDungeonData const& dungeon)
+    {
+        if (selected.size() == 1 && IsNumismaticsQueue(*selected.begin(), dungeon))
+            return uint16(*selected.begin());
+        return 0;
+    }
+}
+
 LFGMgr::LFGMgr() : m_QueueTimer(0), m_ShortageCheckTimer(0), m_lfgProposalId(1), m_options(sWorld->getIntConfig(CONFIG_LFG_OPTIONSMASK))
 {
 }
@@ -1230,10 +1247,11 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
         if (group && group != grp)
             group->RemoveMember(player->GetGUID());
 
+        uint16 const randomQueue = GetNumismaticsQueue(GetSelectedDungeons(pguid, proposal.queueId), *dungeon);
         if (!grp)
         {
             grp = new Group();
-            grp->Create(player, 0, true);
+            grp->Create(player, 0, true, randomQueue);
             grp->ConvertToLFG(dungeon, false);
             auto gguid = grp->GetGUID();
             SetDungeon(gguid, dungeon->dbc->Entry());
@@ -1251,7 +1269,10 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
                 grp->ConvertToRaid();
         }
         else if (group != grp)
-            grp->AddMember(player);
+            grp->AddMember(player, randomQueue);
+        else if (proposal.isNew)
+            CharacterDatabase.PExecute("UPDATE group_member SET lfgRandomQueue = %u WHERE guid = %u AND memberGuid = " UI64FMTD,
+                uint32(randomQueue), grp->GetDbStoreId(), pguid.GetCounter());
 
         int8 role = proposal.players.find(pguid)->second.role;
         grp->SetLfgRoles(pguid, role);
@@ -1816,6 +1837,11 @@ void LFGMgr::SendUpdateStatus(ObjectGuid guid, LfgUpdateData const& updateData, 
 
 void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId)
 {
+    FinishDungeon(gguid, dungeonId, nullptr);
+}
+
+void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* completedMap)
+{
     uint32 gDungeonId = GetDungeon(gguid);
     uint32 queueId = GetQueueId(gguid, dungeonId&0x00FFFFFF);
     if (gDungeonId != dungeonId)
@@ -1830,6 +1856,8 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId)
         return;
     }
 
+    bool const activeHeroic = completedMap && completedMap->GetDifficultyID() == DIFFICULTY_HEROIC &&
+        GetOldState(gguid, queueId) == LFG_STATE_DUNGEON;
     SetState(gguid, LFG_STATE_FINISHED_DUNGEON, queueId);
 
     const GuidSet& players = GetPlayers(gguid);
@@ -1897,6 +1925,10 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId)
             TC_LOG_DEBUG("lfg.dungeon.finish", "LFGMgr::FinishDungeon: %s is in map %u and should be in %u to get reward", guid.ToString().c_str(), player->GetMapId(), mapId);
             continue;
         }
+
+        if (activeHeroic && player->GetMap() == completedMap && GetNumismaticsQueue(completedDungeons, *dungeonDone))
+            if (Group const* group = player->GetGroup(); group && group->isLFGGroup() && group->GetGUID() == gguid)
+                player->AddDelayedEvent(100, [player]() { player->RewardMisprintedDraenicCoins(); });
 
         // Update achievements
         if (rDungeon->difficulty == DIFFICULTY_HEROIC)
@@ -2937,8 +2969,14 @@ std::string LFGMgr::DumpQueueInfo(bool full)
 
 void LFGMgr::SetupGroupMember(ObjectGuid guid, ObjectGuid gguid)
 {
+    SetupGroupMember(guid, gguid, 0);
+}
+
+void LFGMgr::SetupGroupMember(ObjectGuid guid, ObjectGuid gguid, uint16 randomQueue)
+{
     uint32 const dungeonId = GetDungeon(gguid);
-    if (!dungeonId || !GetLFGDungeon(dungeonId))
+    LFGDungeonData const* dungeon = GetLFGDungeon(dungeonId);
+    if (!dungeon)
         return;
 
     LfgDungeonSet dungeons;
@@ -2958,6 +2996,13 @@ void LFGMgr::SetupGroupMember(ObjectGuid guid, ObjectGuid gguid)
         restored.Time = int32(GameTime::GetGameTime());
         SetTicket(guid, restored, queueId);
     }
+    // A selected random queue is distinct from its assigned specific dungeon.
+    // Login may retain the in-memory selection or restore a saved proposal.
+    if (!IsNumismaticsQueue(randomQueue, *dungeon) &&
+        (GetLfgGroup(guid, queueId) == gguid || GetGroup(guid, queueId) == gguid))
+        randomQueue = GetNumismaticsQueue(GetSelectedDungeons(guid, queueId), *dungeon);
+    if (IsNumismaticsQueue(randomQueue, *dungeon))
+        dungeons = { randomQueue };
     SetSelectedDungeons(guid, dungeons, queueId);
     SetState(guid, GetState(gguid, queueId), queueId);
     SetGroup(guid, gguid, queueId);

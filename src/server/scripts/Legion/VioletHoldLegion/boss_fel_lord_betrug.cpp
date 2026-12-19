@@ -126,7 +126,7 @@ public:
                     if (me->GetMap()->GetDifficultyID() == DIFFICULTY_NORMAL)
                         sLFGMgr->FinishDungeon(pPlayer->GetGroup()->GetGUID(), 1208);
                     if (me->GetMap()->GetDifficultyID() == DIFFICULTY_HEROIC)
-                        sLFGMgr->FinishDungeon(pPlayer->GetGroup()->GetGUID(), 1209);
+                        sLFGMgr->FinishDungeon(pPlayer->GetGroup()->GetGUID(), 1209, me->GetMap());
                 }
             }
         }

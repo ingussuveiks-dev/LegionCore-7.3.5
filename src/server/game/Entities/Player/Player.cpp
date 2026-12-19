@@ -127,6 +127,7 @@
 #include "Garrison.h"
 #include "DraenorInnGuests.h"
 #include "DraenorDungeonDailies.h"
+#include "DraenorNumismatics.h"
 #include "DraenorWarPlanning.h"
 #include "DenOfWolves.h"
 #include "LunarfallPortal.h"
@@ -20819,13 +20820,15 @@ bool AddProvidedQuestItem(Player& player, Quest const* quest, QuestItemRemoval& 
 void RemoveQuestRewardItems(Player& player, Quest const* quest)
 {
     QuestItemRemoval items;
-    if (!(quest->FlagsEx & QUEST_FLAGS_EX_KEEP_ADDITIONAL_ITEMS))
-    {
-        for (QuestObjective const& objective : quest->GetObjectives())
-            if (objective.Type == QUEST_OBJECTIVE_ITEM && objective.Amount > 0)
-                items.Add(objective.ObjectID, objective.Amount);
+    bool const keepAdditional = quest->FlagsEx & QUEST_FLAGS_EX_KEEP_ADDITIONAL_ITEMS;
+    auto const& collectors = DraenorNumismatics::CollectorQuests;
+    bool const paysCoins = std::find(collectors.begin(), collectors.end(), quest->GetQuestId()) != collectors.end();
+    for (QuestObjective const& objective : quest->GetObjectives())
+        if (objective.Type == QUEST_OBJECTIVE_ITEM && objective.Amount > 0 &&
+            (!keepAdditional || (paysCoins && objective.ObjectID == DraenorNumismatics::Coin)))
+            items.Add(objective.ObjectID, objective.Amount);
+    if (!keepAdditional)
         items.AddDrops(quest);
-    }
     bool retainDartolRod = quest->GetQuestId() == DartolRod::QuestId && quest->SourceItemId == DartolRod::Rod;
     bool const retainSlitherbladeCharm = quest->GetQuestId() == 14260 && quest->SourceItemId == 49064;
     if (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE) && !retainDartolRod && !retainSlitherbladeCharm)
@@ -27141,13 +27144,21 @@ void Player::_SaveLootCooldown(CharacterDatabaseTransaction& trans)
 
 void Player::ResetLootCooldown()
 {
+    ResetLootCooldown(false);
+}
+
+void Player::ResetLootCooldown(bool preserveNumismatics)
+{
     for(int i = 0; i < MAX_LOOT_COOLDOWN_TYPE; ++i)
     {
         for (PlayerLootCooldownMap::iterator itr = m_playerLootCooldown[i].begin(); itr != m_playerLootCooldown[i].end(); ++itr)
         {
             for (std::map<uint8, playerLootCooldown>::iterator iter = itr->second.begin(); iter != itr->second.end();)
             {
-                if (iter->second.respawnTime)
+                bool const preserve = preserveNumismatics && i == TYPE_SPELL &&
+                    itr->first == DraenorNumismatics::DailyRewardSpell && iter->first == DIFFICULTY_NONE &&
+                    iter->second.respawnTime > GameTime::GetGameTime();
+                if (iter->second.respawnTime && !preserve)
                     itr->second.erase(iter++);
                 else
                     ++iter;
@@ -27301,6 +27312,73 @@ void Player::AddLfgCooldown(uint32 dungeonId)
 bool Player::IsLfgCooldown(uint32 dungeonId)
 {
     return m_playerLfgCooldown.find(dungeonId) != m_playerLfgCooldown.end();
+}
+
+void Player::RewardMisprintedDraenicCoins()
+{
+    using namespace DraenorNumismatics;
+    uint32 const questId = GetTeam() == HORDE ? HordeQuest : AllianceQuest;
+    if (!IsActiveQuest(questId) && !GetQuestRewardStatus(questId))
+        return;
+
+    time_t const reset = sWorld->GetNextDailyQuestsResetTime();
+    if (reset <= GameTime::GetGameTime() || IsPlayerLootCooldown(DailyRewardSpell, TYPE_SPELL, DIFFICULTY_NONE))
+        return;
+
+    // The post-hotfix rewards observed in both expansions are 3 to 7 coins.
+    uint32 const count = urand(3, 7);
+    ItemTemplate const* coin = sObjectMgr->GetItemTemplate(Coin);
+    if (!coin || count > coin->GetMaxStackSize())
+    {
+        TC_LOG_ERROR("lfg.dungeon.finish", "Missing or invalid Misprinted Draenic Coin item template %u", Coin);
+        return;
+    }
+
+    ItemPosCountVec destinations;
+    InventoryResult const storage = CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, Coin, count);
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Item* stored = nullptr;
+    if (storage == EQUIP_ERR_OK)
+    {
+        stored = StoreNewItem(destinations, Coin, true);
+        if (!stored)
+        {
+            TC_LOG_ERROR("lfg.dungeon.finish", "Could not store Misprinted Draenic Coins for player " UI64FMTD, GetGUIDLow());
+            return;
+        }
+        _SaveInventory(trans);
+    }
+    else if (storage == EQUIP_ERR_INV_FULL && CanTakeMoreSimilarItems(Coin, count) == EQUIP_ERR_OK)
+    {
+        Item* attachment = Item::CreateItem(Coin, count, this);
+        if (!attachment)
+        {
+            TC_LOG_ERROR("lfg.dungeon.finish", "Could not create Misprinted Draenic Coin mail for player " UI64FMTD, GetGUIDLow());
+            return;
+        }
+        if (attachment->GetBonding() == BIND_WHEN_PICKED_UP || attachment->GetBonding() == BIND_QUEST_ITEM)
+            attachment->SetBinding(true);
+        attachment->RemoveFromUpdateQueueOf(this);
+        attachment->SetOwnerGUID(ObjectGuid::Empty);
+        attachment->SaveToDB(trans);
+        MailDraft draft("Recovered Item", "Your bags were full. Please find your dungeon reward enclosed.");
+        draft.AddItem(attachment);
+        draft.SendMailTo(trans, this, MailSender(MAIL_CREATURE, 34337));
+    }
+    else
+    {
+        TC_LOG_ERROR("lfg.dungeon.finish", "Could not deliver Misprinted Draenic Coins for player " UI64FMTD " (inventory result %u)",
+            GetGUIDLow(), uint32(storage));
+        return;
+    }
+
+    // Persist the claim with its inventory or mail delivery in one transaction.
+    m_playerLootCooldown[TYPE_SPELL][DailyRewardSpell][DIFFICULTY_NONE] =
+        {DailyRewardSpell, TYPE_SPELL, DIFFICULTY_NONE, uint32(reset), true};
+    _SaveLootCooldown(trans);
+    CharacterDatabase.CommitTransaction(trans);
+    if (stored)
+        SendNewItem(stored, count, true, false);
 }
 
 void Player::_LoadBoundInstances(PreparedQueryResult result)

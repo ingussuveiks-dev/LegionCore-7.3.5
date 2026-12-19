@@ -172,6 +172,11 @@ void Group::Update(uint32 diff)
 
 bool Group::Create(Player* leader, uint8 subType /*= 0*/, bool isLfg /*= false*/)
 {
+    return Create(leader, subType, isLfg, 0);
+}
+
+bool Group::Create(Player* leader, uint8 subType, bool isLfg, uint16 lfgRandomQueue)
+{
     ObjectGuid leaderGuid = leader->GetGUID();
 
     m_guid = ObjectGuid::Create<HighGuid::Party>(sGroupMgr->GenerateGroupId(), subType);
@@ -242,7 +247,7 @@ bool Group::Create(Player* leader, uint8 subType /*= 0*/, bool isLfg /*= false*/
         CharacterDatabase.Execute(stmt);
 
 
-        ASSERT(AddMember(leader)); // If the leader can't be added to a new group because it appears full, something is clearly wrong.
+        ASSERT(AddMember(leader, lfgRandomQueue)); // A new group must have room for its leader.
 
         if (!isLFGGroup())
             Player::ConvertInstancesToGroup(leader, this, false);
@@ -295,7 +300,7 @@ void Group::LoadGroupFromDB(Field* fields)
     }
 }
 
-void Group::LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uint8 subgroup, uint8 roles)
+void Group::LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uint8 subgroup, uint8 roles, uint16 lfgRandomQueue)
 {
     MemberSlot member;
     member.Guid = ObjectGuid::Create<HighGuid::Player>(guidLow);
@@ -317,7 +322,7 @@ void Group::LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uin
 
     SubGroupCounterIncrease(subgroup);
 
-    sLFGMgr->SetupGroupMember(member.Guid, GetGUID());
+    sLFGMgr->SetupGroupMember(member.Guid, GetGUID(), lfgRandomQueue);
 }
 
 void Group::ChangeFlagEveryoneAssistant(bool apply)
@@ -551,6 +556,11 @@ bool Group::AddCreatureMember(Creature* creature)
 
 bool Group::AddMember(Player* player)
 {
+    return AddMember(player, 0);
+}
+
+bool Group::AddMember(Player* player, uint16 lfgRandomQueue)
+{
     // Get first not-full group
     uint8 subGroup = 0;
     if (m_subGroupsCounts)
@@ -623,6 +633,7 @@ bool Group::AddMember(Player* player)
         stmt->setUInt8(2, member.Flags);
         stmt->setUInt8(3, member.Group);
         stmt->setUInt8(4, member.Roles);
+        stmt->setUInt16(5, lfgRandomQueue);
 
         CharacterDatabase.Execute(stmt);
 

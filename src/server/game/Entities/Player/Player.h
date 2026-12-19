@@ -2698,6 +2698,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void ModifySkillBonus(uint32 skillid, int32 val, bool talent);
 
         void ResetLootCooldown();
+        void ResetLootCooldown(bool preserveNumismatics);
 
         /*********************************************************/
         /***                  PVP SYSTEM                       ***/
@@ -2999,6 +3000,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
 
         bool IsLfgCooldown(uint32 dungeonId);
         void AddLfgCooldown(uint32 dungeonId);
+        void RewardMisprintedDraenicCoins();
 
         uint8 m_forced_speed_changes[MAX_MOVE_TYPE];
 

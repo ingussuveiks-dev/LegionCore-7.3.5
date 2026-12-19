@@ -267,13 +267,15 @@ class TC_GAME_API Group
         void Update(uint32 diff);
 
         bool   Create(Player* leader, uint8 subType = 0, bool isLfg = false);
+        bool   Create(Player* leader, uint8 subType, bool isLfg, uint16 lfgRandomQueue);
         void   LoadGroupFromDB(Field* field);
-        void   LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uint8 subgroup, uint8 roles);
+        void   LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uint8 subgroup, uint8 roles, uint16 lfgRandomQueue);
         bool   AddInvite(Player* player);
         void   RemoveInvite(Player* player);
         void   RemoveAllInvites();
         bool   AddLeaderInvite(Player* player);
         bool   AddMember(Player* player);
+        bool   AddMember(Player* player, uint16 lfgRandomQueue);
         bool   AddMysteryMember(ObjectGuid::LowType guidLow, std::string Name, uint8 Class, uint8 Roles, uint8 Flags, bool fakeOnline);
         bool   RemoveMember(ObjectGuid const& guid, bool disbandInfo = false, const RemoveMethod &method = GROUP_REMOVEMETHOD_DEFAULT, ObjectGuid kicker = ObjectGuid::Empty, const char* reason = nullptr);
         bool   RemoveMemberQueue(ObjectGuid const& guid, const RemoveMethod &method = GROUP_REMOVEMETHOD_DEFAULT, ObjectGuid kicker = ObjectGuid::Empty, const char* reason = nullptr);

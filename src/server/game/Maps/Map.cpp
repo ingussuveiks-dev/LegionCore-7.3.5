@@ -6637,7 +6637,7 @@ void Map::UpdateEncounterState(EncounterCreditType type, uint32 creditEntry, Uni
                     {
                         if (grp->isLFGGroup())
                         {
-                            sLFGMgr->FinishDungeon(grp->GetGUID(), dungeonId);
+                            sLFGMgr->FinishDungeon(grp->GetGUID(), dungeonId, this);
                             break;
                         }
 

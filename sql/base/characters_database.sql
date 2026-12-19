@@ -2972,6 +2972,7 @@ CREATE TABLE `group_member` (
   `memberFlags` tinyint unsigned NOT NULL DEFAULT '0',
   `subgroup` tinyint unsigned NOT NULL DEFAULT '0',
   `roles` tinyint unsigned NOT NULL DEFAULT '0',
+  `lfgRandomQueue` smallint unsigned NOT NULL DEFAULT '0',
   PRIMARY KEY (`memberGuid`) USING BTREE,
   KEY `guid` (`guid`) USING BTREE,
   KEY `memberGuid` (`memberGuid`) USING BTREE

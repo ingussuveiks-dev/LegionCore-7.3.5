@@ -33,6 +33,7 @@ namespace WorldPackets {
 }
 
 class Group;
+class Map;
 class Player;
 class Quest;
 
@@ -321,6 +322,7 @@ public:
     void Update(uint32 diff);
 
     void FinishDungeon(ObjectGuid gguid, uint32 dungeonId);
+    void FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map const* completedMap);
     void CleanupFinishedSoloScenario(Player* player, uint32 completedDungeon = 0);
     void LoadRewards();
     void LoadLFGDungeons(bool reload = false);
@@ -334,6 +336,7 @@ public:
     uint8 GetKicksLeft(ObjectGuid gguid);
     void _LoadFromDB(Field* fields, ObjectGuid guid);
     void SetupGroupMember(ObjectGuid guid, ObjectGuid gguid);
+    void SetupGroupMember(ObjectGuid guid, ObjectGuid gguid, uint16 randomQueue);
     uint32 GetLFGDungeonEntry(uint32 id);
     LFGDungeonData const* GetLFGDungeon(uint32 id);
     LFGDungeonData const* GetLFGDungeon(uint16 scenarioId, uint16 mapId);
