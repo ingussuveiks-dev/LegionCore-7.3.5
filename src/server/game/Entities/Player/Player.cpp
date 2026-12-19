@@ -19575,12 +19575,27 @@ Quest const* Player::GetNextQuest(ObjectGuid guid, Quest const* quest)
     return nullptr;
 }
 
+namespace
+{
+    bool CanStartMysteryNotebook(Player& player, uint32 questId)
+    {
+        if (questId != 38306 && questId != 38344)
+            return true;
+
+        Garrison const* garrison = player.GetGarrisonPtr();
+        return garrison && garrison->GetGarrisonLevel() == 3 && player.IsInWorld() &&
+            player.GetMapId() == (questId == 38306 ? 1153 : 1159) && player.GetMap()->IsGarrison() &&
+            player.GetInstanceId() == player.GetGUIDLow();
+    }
+}
+
 bool Player::CanSeeStartQuest(Quest const* quest)
 {
     if (SealingFate::IsPaidQuest(quest->GetQuestId()) && !SealingFate::CanAcquire(*this))
         return false;
 
-    if (!TanaanPlanningMap::CanStartFollowup(*this, quest->GetQuestId()))
+    if (!TanaanPlanningMap::CanStartFollowup(*this, quest->GetQuestId()) ||
+        !CanStartMysteryNotebook(*this, quest->GetQuestId()))
         return false;
 
     bool msg = false;   //for debug
@@ -19603,6 +19618,7 @@ bool Player::CanTakeQuest(Quest const* quest, bool msg)
         return false;
 
     return TanaanPlanningMap::CanStartFollowup(*this, quest->GetQuestId())
+        && CanStartMysteryNotebook(*this, quest->GetQuestId())
         && !DisableMgr::IsDisabledFor(DISABLE_TYPE_QUEST, quest->GetQuestId(), this)
         && SatisfyQuestStatus(quest, msg) && SatisfyQuestExclusiveGroup(quest, msg)
         && SatisfyQuestClass(quest, msg) && SatisfyQuestRace(quest, msg) && SatisfyQuestLevel(quest, msg)

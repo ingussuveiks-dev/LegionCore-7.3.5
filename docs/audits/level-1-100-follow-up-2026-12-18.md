@@ -189,3 +189,5 @@ Black Morass pēc Medivh aizsardzības neveiksmes vairs nepiešķir ieskaiti par
 Seši vēsturiskie kvesti ar saglabātu sākšanas priekšmeta atsauci pārbaudīti pret to iegūšanas ceļiem un izņemšanas avotiem. Jaunajā darba datu eksportā auditors tos atzīst kā vēsturiskus un saglabā laupījuma pazīmes. Izgāja 40 auditora pārbaudes. [Sākšanas priekšmetu audits](retired-starter-items-2026-12-19.md)
 
 *Closure is Only Natural* un *Flamebreaker* izturēja servera pārbaudes līdz atlīdzībai ar esošo kodu. Pabeigta visu 26 aktīvo alternatīvu atlase. Plašākajā 1.–100. līmeņa izlasē turpinās citu kandidātu pārbaude. Kopā noņemtas 613 aizstātas būves un atrites datnes ar 34 774 057 727 baitiem. [Vārtu un liesmu garu pārbaudes](gate-closure-flamebreaker-2026-12-19.md)
+
+Atjaunots Drix *Mystery Notebook* piedāvājums. Abām frakcijām pārbaudīta pieņemšana savā 3. līmeņa garnizonā, nodošana pie īstā kuratora un *Numismatics* atvēršana. Kopā noņemtas 628 aizstātas būves un atrites datnes ar 35 733 521 185 baitiem. [Mystery Notebook audits](mystery-notebook-2026-12-19.md)
