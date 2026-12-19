@@ -131,3 +131,5 @@ Abās *A Standard Day for Azrajar* versijās karogs tagad parādās pie īstā l
 Tirisfal, Silverpine, Westfall, Loch Modan, Hinterlands un Desolace atlasē klasificēti vēl 36 vēsturiskie zari. Atlikušas 137 neklasificētas atslēgtu priekšnoteikumu saites. *A Dark Threat, Remembered* 26155 paliek pārbaudāms atsevišķi. [Sešu zonu vēsturisko uzdevumu pārbaude](classic-six-retired-quest-routes-2026-12-19.md)
 
 *Treasure Reclamation* darba datos atjaunotas 26 *Deepfin Plunder* lādes, saglabājot sākotnējo pretinieku laupījumu. Abi ceļi un *Those Aren’t Masks* izturēja pārbaudi līdz atlīdzībai abās frakcijās. *Put It On* izlaistā aina ir apstiprināts atsevišķs defekts. Kopā noņemtas 419 aizstātas būves un atrites datnes ar 24 005 491 218 baitiem. [Deepfin priekšmetu audits](vashjir-deepfin-plunder-2026-12-19.md)
+
+Pazemes, pilsētu un tuvējo zonu atlasē klasificēti vēl 29 vēsturiskie zari. Atsevišķi klasificēts arī *A Dark Threat, Remembered* 26155 no izņemtās Loch Modan beta ķēdes. Atlikušas 107 neklasificētas atslēgtu priekšnoteikumu saites. [Pazemes uzdevumu un Loch Modan beta audits](classic-dungeons-and-loch-beta-retired-routes-2026-12-19.md)
