@@ -39,6 +39,7 @@
 #include "CreatureTextMgr.h"
 #include "DatabaseEnv.h"
 #include "Dozercism.h"
+#include "DraenorShipwright.h"
 #include "DuelPackets.h"
 #include "DynamicObject.h"
 #include "GameObject.h"
@@ -9221,7 +9222,12 @@ void Spell::EffectQuestStart(SpellEffIndex effIndex)
     if (!player)
         return;
 
-    if (Quest const* qInfo = sQuestDataStore->GetQuestTemplate(m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue))
+    uint32 const questId = m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue;
+    if (auto const* council = DraenorShipwright::CouncilForQuest(questId))
+        if (m_caster != player || !DraenorShipwright::CanOpenCouncil(*player, *council, m_spellInfo->Id))
+            return;
+
+    if (Quest const* qInfo = sQuestDataStore->GetQuestTemplate(questId))
     {
         if (!player->CanTakeQuest(qInfo, false))
             return;

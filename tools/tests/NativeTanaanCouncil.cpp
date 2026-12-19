@@ -1,0 +1,189 @@
+#define BLADEFURY_SCOUT_NATIVE_SUPPORT_ONLY
+#include "NativeToGuldan.cpp"
+#undef BLADEFURY_SCOUT_NATIVE_SUPPORT_ONLY
+
+#include "DraenorShipwright.h"
+#include "Garrison.h"
+#include "GarrisonMap.h"
+#include "SpellMgr.h"
+
+struct TanaanCouncilSiteLevelsTag
+{
+    using Type = GarrSiteLevelEntry const* (Garrison::*)[GARRISON_TYPE_MAX];
+    friend Type Access(TanaanCouncilSiteLevelsTag);
+};
+template struct FixtureAccess<TanaanCouncilSiteLevelsTag, &Garrison::_siteLevel>;
+
+namespace
+{
+using DraenorShipwright::AllianceCouncil;
+using DraenorShipwright::Council;
+using DraenorShipwright::HordeCouncil;
+
+void LoadCouncil(char const* update)
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(38253,38257,38567,38568,40417,40418)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell IN(197203,197204)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(261350,261238)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(38257,38568)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(38253,38567,40417,40418)");
+    for (char const* table : {"quest_template", "spell_area", "creature", "creature_queststarter", "creature_questender"})
+    {
+        auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+        Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Council requires isolated fixture tables");
+    }
+    ApplyMigration(update);
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    std::string sql =
+#include "NativeAshranReportingQuests.inc"
+        ;
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(38253,38257,38567,38568,40417,40418)");
+    LoadBarrensQuests(sql.c_str(), 6);
+    auto predecessors = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(38253,38567,40417,40418)");
+    Require(predecessors && predecessors->GetRowCount() == 4, "The original council predecessor rows are missing");
+    do
+    {
+        auto* fields = predecessors->Fetch();
+        const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(fields[1].GetUInt32()))->prevQuests.push_back(fields[0].GetUInt32());
+    } while (predecessors->NextRow());
+
+    sObjectMgr->LoadScriptNames();
+    sObjectMgr->LoadTrinityStrings();
+    sObjectMgr->LoadCreatureTemplates();
+    sObjectMgr->LoadCreatureClassLevelStats();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadNPCText();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadCreatures();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sSpellMgr->LoadSpellAreas();
+    ObjectAccessor::SetGuidSize(HighGuid::Player, 360480);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 262000);
+    sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(261500);
+    auto& vmap = *static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
+    vmap.InitializeThreadUnsafe({{1116, {}}, {1153, {}}, {1159, {}}});
+    vmap.setEnableLineOfSightCalc(true);
+    vmap.GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{1116, {}}, {1153, {}}, {1159, {}}});
+}
+
+void OwnSite(LootPlayer& player, uint32 map)
+{
+    for (auto const* level : sGarrSiteLevelStore)
+        if (level->MapID == map)
+            (player.GetGarrison()->*Access(TanaanCouncilSiteLevelsTag{}))[GARRISON_TYPE_GARRISON] = level;
+    Require(player.GetGarrison()->GetGarrisonMapID() == int32(map), "The matching garrison site level is required");
+}
+
+void TurnInCouncil(LootPlayer& player, Creature& leader, uint32 quest)
+{
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestGiverGUID = leader.GetGUID();
+    reward.QuestID = quest;
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+}
+
+void EnterCouncilArea(LootPlayer& player)
+{
+    uint32 zone = 0, area = 0;
+    player.GetZoneAndAreaId(zone, area);
+    player.UpdateZone(zone, area);
+}
+
+void CheckFaction(Council const& council, bool fixed, bool legacy)
+{
+    bool const horde = council.Map == HordeCouncil.Map;
+    uint32 const ownerId = 360430 + uint32(horde) + 2 * uint32(legacy);
+    MapInstanced parent(council.Map, 300);
+    GarrisonMap map(council.Map, 300, ownerId, &parent, ObjectGuid::Create<HighGuid::Player>(ownerId));
+    Position const table = horde ? Position{5557.55f, 4610.41f, 141.8f} : Position{1945.88f, 327.188f, 90.3638f};
+    LootPlayer owner(KeepSession(map, "Garrison council owner"), map, ownerId, table);
+    LootPlayer visitor(KeepSession(map, "Garrison council visitor"), map, ownerId + 10, table);
+    auto* leader = owner.FindNearestCreature(council.Leader, 6.0f);
+    Require(leader && leader->GetDBTableGUIDLow() == (horde ? 261238 : 261350) &&
+        leader->hasInvolvedQuest(council.Quest) && leader->hasInvolvedQuest(council.LegacyQuest) &&
+        leader->hasQuest(council.ShipwrightQuest), "The actual faction leader must receive either council and offer the shipwright quest");
+    for (auto* player : {&owner, &visitor})
+    {
+        PrepareVisitor(*player, horde ? RACE_ORC : RACE_HUMAN);
+        OwnSite(*player, council.Map);
+        Require(player->GetAreaId() == council.Area, "The faction Town Hall is not in the expected native area");
+    }
+    visitor.SetLevel(100);
+    EnterCouncilArea(visitor);
+    visitor.CastSpell(&visitor, council.Offer, true);
+    Require(!visitor.IsActiveQuest(council.Quest) && !visitor.HasAura(council.Offer), "A visitor received a council quest or aura in someone else's garrison");
+
+    owner.SetLevel(99);
+    EnterCouncilArea(owner);
+    owner.CastSpell(&owner, council.Offer, true);
+    Require(!owner.IsActiveQuest(council.Quest) && !owner.HasAura(council.Offer), "The council quest or aura was offered below its native level");
+    owner.SetLevel(100);
+    if (legacy)
+        owner.CastSpell(&owner, council.LegacyOffer, true);
+    else
+    {
+        // Model the stale aura stored by a character before E150 could start a quest.
+        owner.AddAura(council.Offer, &owner);
+        Require(owner.HasAura(council.Offer), "The stale council aura fixture failed");
+        EnterCouncilArea(owner);
+    }
+
+    if (!fixed)
+    {
+        auto const* quest = sQuestDataStore->GetQuestTemplate(council.Quest);
+        Require(quest && quest->LogTitle.empty(), "The historical blank council should reproduce");
+        return;
+    }
+
+    uint32 const selected = legacy ? council.LegacyQuest : council.Quest;
+    uint32 const other = legacy ? council.Quest : council.LegacyQuest;
+    auto const* selectedQuest = sQuestDataStore->GetQuestTemplate(selected);
+    auto const bounds = sSpellMgr->GetSpellAreaForAreaMapBounds(council.Area);
+    for (auto it = bounds.first; it != bounds.second; ++it)
+        std::cout << "POINT spell area " << it->second->spellId << " fit="
+            << it->second->IsFitToRequirements(&owner, owner.GetZoneId(), owner.GetAreaId()) << " auto=" << it->second->autocast << '\n';
+    std::cout << "POINT council " << selected << " owner=" << DraenorShipwright::AtOwnCouncil(owner, council)
+        << " area=" << owner.GetAreaId() << " instance=" << owner.GetInstanceId()
+        << " venue=" << owner.GetGarrison()->GetGarrisonMapID() << " quest=" << owner.GetQuestStatus(selected)
+        << " alternate=" << owner.GetQuestStatus(other)
+        << " canOpen=" << DraenorShipwright::CanOpenCouncil(owner, council, legacy ? council.LegacyOffer : council.Offer)
+        << " canTake=" << owner.CanTakeQuest(selectedQuest, false) << " autoAccept=" << selectedQuest->IsAutoAccept()
+        << " canAdd=" << owner.CanAddQuest(selectedQuest, false) << '\n';
+    Require(owner.GetQuestStatus(selected) == QUEST_STATUS_COMPLETE && !owner.IsActiveQuest(other),
+        "The original quest-start effect did not open exactly the selected council");
+    EnterCouncilArea(owner);
+    owner.CastSpell(&owner, legacy ? council.Offer : council.LegacyOffer, true);
+    Require(!owner.IsActiveQuest(other), "The alternate council opened over an active route");
+    Accept(owner, *leader, council.ShipwrightQuest);
+    Require(!owner.IsActiveQuest(council.ShipwrightQuest), "The shipwright was offered before the council reward");
+    TurnInCouncil(owner, *leader, selected);
+    Require(owner.GetQuestRewardStatus(selected), "The original faction leader did not accept the selected council");
+    EnterCouncilArea(owner);
+    owner.CastSpell(&owner, legacy ? council.Offer : council.LegacyOffer, true);
+    Require(!owner.IsActiveQuest(other), "The alternate council opened after the completed branch");
+    Accept(owner, *leader, council.ShipwrightQuest);
+    Require(owner.IsActiveQuest(council.ShipwrightQuest), "The native faction leader did not open We Need a Shipwright");
+}
+
+void CheckCouncil()
+{
+    auto const* update = std::getenv("LEGION_TANAAN_COUNCIL_UPDATE");
+    LoadCouncil(update);
+    CheckFaction(AllianceCouncil, update, false);
+    CheckFaction(HordeCouncil, update, false);
+    if (!update)
+    {
+        std::cout << "EXPECTED COUNTERFACTUAL both current native council quests lack their display data\n";
+        return;
+    }
+    CheckFaction(AllianceCouncil, true, true);
+    CheckFaction(HordeCouncil, true, true);
+    std::cout << "PASS both native garrison councils and prior variants through the genuine faction shipwright offer\n";
+}
+}
+
+int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckCouncil, false); }

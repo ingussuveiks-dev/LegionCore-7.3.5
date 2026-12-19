@@ -57,6 +57,7 @@
 #include "WarlordCouncil.h"
 #include "KhadgarTask.h"
 #include "BladefuryInfiltration.h"
+#include "DraenorShipwright.h"
 #include "KairozdormuTrail.h"
 #include "BypassingSecurity.h"
 #include "SlashingWinds.h"
@@ -3482,6 +3483,25 @@ void BladefuryInfiltration::AcknowledgeMovie(Player& player, bool complete)
 {
     if (auto* guide = FindGuide(player); guide && guide->AI())
         guide->AI()->DoAction(complete ? MovieComplete : MovieCanceled);
+}
+
+bool DraenorShipwright::AtOwnCouncil(Player const& player, Council const& council)
+{
+    auto const* garrison = player.GetGarrisonPtr();
+    auto const team = council.Map == AllianceCouncil.Map ? ALLIANCE : HORDE;
+    return player.IsInWorld() && player.IsAlive() && player.getLevel() >= 100 &&
+        player.GetTeam() == team &&
+        player.GetMapId() == council.Map && player.GetAreaId() == council.Area &&
+        player.GetMap()->IsGarrison() && player.GetInstanceId() == player.GetGUIDLow() &&
+        garrison && garrison->GetGarrisonMapID() == int32(council.Map);
+}
+
+bool DraenorShipwright::CanOpenCouncil(Player const& player, Council const& council, uint32 spell)
+{
+    return (spell == council.Offer || spell == council.LegacyOffer) && AtOwnCouncil(player, council) &&
+        player.GetQuestStatus(council.Quest) == QUEST_STATUS_NONE &&
+        player.GetQuestStatus(council.LegacyQuest) == QUEST_STATUS_NONE &&
+        player.GetQuestStatus(council.ShipwrightQuest) == QUEST_STATUS_NONE;
 }
 
 Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, uint32 npcflagmask2)
@@ -19993,6 +20013,10 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (auto const* council = DraenorShipwright::CouncilForQuest(quest->GetQuestId()))
+        if (!DraenorShipwright::AtOwnCouncil(*this, *council))
+            return false;
+
     if (quest->GetQuestId() == KhadgarTask::KirinTorQuest)
     {
         if (!GetQuestObjectiveData(KhadgarTask::KirinTorQuest, KhadgarTask::KirinTorCredit))
@@ -34956,6 +34980,13 @@ void Player::UpdateAreaDependentAuras(uint32 newArea)
 
     bool const inToastChamber = newArea == HonoringSuccess::AreaId && HonoringSuccess::IsInChamber(this);
     bool const hasToastEncounter = inToastChamber && HonoringSuccess::FindEncounter(*this);
+
+    // Older offers could apply the dummy aura even when the quest never opened.
+    // Clear that stale receipt before the native area spell can try again.
+    for (auto const* council : {&DraenorShipwright::AllianceCouncil, &DraenorShipwright::HordeCouncil})
+        if (newArea == council->Area && HasAura(council->Offer, GetGUID()) &&
+            DraenorShipwright::CanOpenCouncil(*this, *council, council->Offer))
+            RemoveAurasDueToSpell(council->Offer, GetGUID());
 
     // some auras applied at subzone enter
     SpellAreaForAreaMapBounds saBounds = sSpellMgr->GetSpellAreaForAreaMapBounds(newArea);

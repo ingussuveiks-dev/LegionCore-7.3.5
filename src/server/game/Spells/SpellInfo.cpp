@@ -17,6 +17,7 @@
 
 #include "SpellAuraDefines.h"
 #include "SpellInfo.h"
+#include "DraenorShipwright.h"
 #include "SpellMgr.h"
 #include "Spell.h"
 #include "ConditionMgr.h"
@@ -2086,6 +2087,10 @@ SpellCastResult SpellInfo::CheckShapeshift(uint32 form) const
 
 SpellCastResult SpellInfo::CheckLocation(uint32 map_id, uint32 zone_id, uint32 area_id, Player const* player) const
 {
+    if (auto const* council = DraenorShipwright::CouncilForOffer(Id))
+        if (!player || !DraenorShipwright::CanOpenCouncil(*player, *council, Id))
+            return SPELL_FAILED_INCORRECT_AREA;
+
     // normal case
     if (CastingReq.RequiredAreasID > 0)
     {

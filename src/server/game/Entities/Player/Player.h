@@ -3208,6 +3208,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void CreateGarrison(uint32 garrSiteId, bool skip = false);
         void DeleteGarrison();
         Garrison* GetGarrisonPtr() { return _garrison; }
+        Garrison const* GetGarrisonPtr() const { return _garrison; }
         Garrison* GetGarrison() { return _garrison; }
         bool CheckShipment(CharShipmentEntry const* shipmentEntry);
 
