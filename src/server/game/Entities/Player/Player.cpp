@@ -20006,6 +20006,18 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
             return false;
     }
 
+    if (quest->GetQuestId() == KhadgarTask::BreakingBadnessQuest)
+    {
+        if (!GetQuestObjectiveData(KhadgarTask::BreakingBadnessQuest, KhadgarTask::BreakingBadnessCredit))
+        {
+            if (GetQuestStatus(KhadgarTask::BreakingBadnessQuest) == QUEST_STATUS_COMPLETE)
+                IncompleteQuest(KhadgarTask::BreakingBadnessQuest);
+            return false;
+        }
+        if (!GetQuestRewardStatus(KhadgarTask::OrbQuest))
+            return false;
+    }
+
     if (quest->GetQuestId() == VashjirWilhai::QuestId)
     {
         auto const* progress = getQuestStatus(quest->GetQuestId());

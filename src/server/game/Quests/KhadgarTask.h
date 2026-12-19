@@ -30,6 +30,9 @@ constexpr uint32 OrbQuest = 37834;
 constexpr uint32 DenDiscovered = 90464;
 constexpr uint32 DenOrb = 240124;
 constexpr uint32 DenOrbSpawn = 25800024;
+constexpr uint32 BreakingBadnessQuest = 37836;
+constexpr uint32 BreakingBadnessScene = 950;
+constexpr uint32 BreakingBadnessCredit = 90465;
 constexpr uint32 Cordana = 83929;
 constexpr uint32 TowerMap = 1116;
 
@@ -41,7 +44,7 @@ TC_GAME_API bool IsDenOrb(GameObject const& object);
 constexpr bool RequiresPlaybackCompletion(uint32 scene)
 {
     return scene == AllianceScene || scene == HordeScene || scene == ScryingScene || scene == UpgradeScene ||
-        scene == SecondScryingScene || scene == KirinTorScene || scene == UnbrokenCircleScene || scene == PrisonerScene;
+        scene == SecondScryingScene || scene == KirinTorScene || scene == UnbrokenCircleScene || scene == PrisonerScene || scene == BreakingBadnessScene;
 }
 }
 

@@ -12,6 +12,11 @@ constexpr uint32 PlanOption = 0, ScryingOption = 1, UpgradeOption = 2, SecondScr
 constexpr uint32 KirinTorOption = 5, KirinTorCleanup = 170199;
 constexpr uint32 UnbrokenCircleOption = 3, UnbrokenCircleStart = 170589, UnbrokenCircleCleanup = 170590;
 constexpr uint32 PrisonerOption = 6, PrisonerStart = 170609, PrisonerCleanup = 170610;
+constexpr uint32 BreakingBadnessOption = 7, GaronaStart = 180335, GaronaCleanup = 180336;
+constexpr uint32 GaronaDemon = 90674, DemonProperties = 3640, DemonSummon = 180347, DemonTiming = 180348;
+constexpr uint32 DemonFight = 180346, DemonVictory = 180349, DemonAppearance = 181608;
+constexpr uint32 MindFog = 181396, MindFogSlow = 181397;
+constexpr uint32 DemonTimingMs = 49000, AfterVictoryMs = 35000;
 constexpr uint32 RingBeamSummon = 174588, RingBeamArea = 174575, RingVision = 174577;
 constexpr uint32 UpgradeQuest = KairozdormuTrail::PowerUnleashed;
 constexpr uint32 ReturnToTower = 84792, UpgradeComplete = 84794;
@@ -24,6 +29,7 @@ Position const FoundryBeamPoint{3170.27f, 758.013f, 81.2705f, 0.f};
 Position const CordanaPoint{3175.99f, 777.092f, 78.3903f, 0.5110f};
 Position const WoundedKhadgarPoint{3179.616f, 776.222f, 78.335f, 1.0624f};
 Position const InterrogationPoint{3224.55f, 786.205f, 80.8672f};
+Position const DemonPoint{3229.61f, 788.092f, 81.2035f, 2.914f};
 
 struct RitualBeam
 {
@@ -64,6 +70,8 @@ constexpr Chapter KirinTor{KirinTorQuest, 170197, KirinTorScene, 1008, KirinTorC
 constexpr Chapter UnbrokenCircle{UnbrokenCircleQuest, UnbrokenCircleStart, UnbrokenCircleScene, 1012, UnbrokenCircleCleanup,
     UnbrokenCircleCredit, 62800, 180000, 24.0f, &FoundryBeam};
 constexpr Chapter Prisoner{PrisonerQuest, PrisonerStart, PrisonerScene, 1013, PrisonerCleanup, PrisonerCredit, 76000, 180000, 85.0f};
+constexpr Chapter BreakingBadness{BreakingBadnessQuest, GaronaStart, BreakingBadnessScene, 1384, GaronaCleanup,
+    BreakingBadnessCredit, DemonTimingMs + AfterVictoryMs, 270000, 85.0f};
 
 Chapter const* ChapterForOption(Player const& player, uint32 option)
 {
@@ -81,6 +89,8 @@ Chapter const* ChapterForOption(Player const& player, uint32 option)
         return &UnbrokenCircle;
     if (option == PrisonerOption)
         return &Prisoner;
+    if (option == BreakingBadnessOption)
+        return &BreakingBadness;
     return nullptr;
 }
 
@@ -101,18 +111,23 @@ void CancelChapter(Player& player, Chapter const& chapter)
     player.RemoveAurasDueToSpell(KhadgarPhase);
     if (chapter.Beam)
         player.RemoveAurasDueToSpell(chapter.Beam->ContactAura);
-    if (chapter.Quest == SecondScryingQuest || chapter.Quest == UnbrokenCircleQuest || chapter.Quest == PrisonerQuest)
+    if (chapter.Quest == SecondScryingQuest || chapter.Quest == UnbrokenCircleQuest || chapter.Quest == PrisonerQuest || chapter.Quest == BreakingBadnessQuest)
         player.RemoveAurasDueToSpell(CordanaPhase);
+    if (chapter.Quest == BreakingBadnessQuest)
+        for (uint32 spell : {DemonTiming, DemonFight, DemonVictory, MindFogSlow})
+            player.RemoveAurasDueToSpell(spell);
 }
 
 void ClearStaleScenes(Player& player)
 {
-    for (auto const* chapter : {&AllianceIntro, &HordeIntro, &Scrying, &Upgrade, &SecondScrying, &KirinTor, &UnbrokenCircle, &Prisoner})
+    for (auto const* chapter : {&AllianceIntro, &HordeIntro, &Scrying, &Upgrade, &SecondScrying, &KirinTor, &UnbrokenCircle, &Prisoner, &BreakingBadness})
         if (player.HasAura(chapter->StartSpell))
             CancelChapter(player, *chapter);
     player.RemoveAurasDueToSpell(StandingInLight);
     player.RemoveAurasDueToSpell(RingVision);
     player.RemoveAurasDueToSpell(HunterConclusionSpell);
+    for (uint32 spell : {DemonTiming, DemonFight, DemonVictory, MindFogSlow})
+        player.RemoveAurasDueToSpell(spell);
 }
 
 TempSummon* PublishTowerActor(Player& player, uint32 entry, Position const& location, uint32 createdBySpell,
@@ -240,6 +255,8 @@ struct npc_talador_khadgar_task : ScriptedAI
             text = 24667;
         else if (CanWatch(player, Prisoner))
             text = 24673;
+        else if (CanWatch(player, BreakingBadness))
+            text = 24421;
         if (!text)
             return false;
 
@@ -276,7 +293,7 @@ struct npc_talador_khadgar_task : ScriptedAI
         if (cast != SPELL_CAST_OK || !player->HasAura(chapter->StartSpell) ||
             !player->HasSceneStatus(chapter->Scene, SCENE_LAUNCH) || player->HasSceneStatus(chapter->Scene, SCENE_COMPLETE))
         {
-            if (chapter == &KirinTor || chapter == &UnbrokenCircle || chapter == &Prisoner)
+            if (chapter == &KirinTor || chapter == &UnbrokenCircle || chapter == &Prisoner || chapter == &BreakingBadness)
                 TC_LOG_WARN("quest", "Khadgar scene %u did not launch: cast %u, aura %u, launch %u, complete %u", chapter->Quest,
                     unsigned(cast), unsigned(player->HasAura(chapter->StartSpell)), unsigned(player->HasSceneStatus(chapter->Scene, SCENE_LAUNCH)),
                     unsigned(player->HasSceneStatus(chapter->Scene, SCENE_COMPLETE)));
@@ -320,12 +337,15 @@ struct npc_talador_khadgar_task : ScriptedAI
             (chapter.Beam->RequireExpiredAura ? attempt.VisionExpired : player.HasAura(chapter.Beam->ContactAura, attempt.Beam)) &&
             GetMSTimeDiffToNow(attempt.LightTime) >= chapter.Beam->MinimumAfterEntry);
         bool const witnessedPrisoner = &chapter != &Prisoner || attempt.WitnessedInterrogation || IsAtInterrogation(player);
-        if (complete && CanContinue(player, attempt) && GetMSTimeDiffToNow(attempt.Start) >= chapter.EarliestCompletion && witnessedBeam && witnessedPrisoner)
+        bool const defeatedDemon = &chapter != &BreakingBadness || (attempt.VictoryTime && player.HasAura(DemonVictory) &&
+            GetMSTimeDiffToNow(attempt.VictoryTime) >= AfterVictoryMs);
+        if (complete && CanContinue(player, attempt) && GetMSTimeDiffToNow(attempt.Start) >= chapter.EarliestCompletion && witnessedBeam && witnessedPrisoner && defeatedDemon)
         {
             attempt.CastingCredit = true;
             player.CastSpell(&player, chapter.FinishSpell, true);
         }
         RemoveBeam(&player, attempt);
+        RemoveDemon(&player, attempt);
         _waiting.erase(player.GetGUID());
         if (player.GetQuestStatus(chapter.Quest) != QUEST_STATUS_COMPLETE && player.HasAura(chapter.StartSpell))
             CancelChapter(player, chapter);
@@ -377,12 +397,77 @@ struct npc_talador_khadgar_task : ScriptedAI
             attempt.VisionExpired = true;
     }
 
+    void DemonTimingExpired(Player& player)
+    {
+        auto pending = _waiting.find(player.GetGUID());
+        if (pending != _waiting.end() && pending->second.Route == &BreakingBadness && CanContinue(player, pending->second))
+            pending->second.TimingExpired = true;
+    }
+
+    bool CanSummonDemon(Player& player) const
+    {
+        auto const pending = _waiting.find(player.GetGUID());
+        return pending != _waiting.end() && pending->second.Route == &BreakingBadness && pending->second.TimingExpired &&
+            !pending->second.Demon && !pending->second.VictoryTime && CanContinue(player, pending->second) &&
+            GetMSTimeDiffToNow(pending->second.Start) >= DemonTimingMs && !player.IsFlying() && !player.isInFlight() && IsAtInterrogation(player);
+    }
+
+    void SummonDemon(Player& player, SpellInfo const& spell)
+    {
+        if (!CanSummonDemon(player))
+            return;
+
+        auto const* properties = sSummonPropertiesStore.LookupEntry(DemonProperties);
+        Map* map = player.GetMap();
+        float const floor = map->GetHeight(DemonPoint.GetPositionX(), DemonPoint.GetPositionY(), DemonPoint.GetPositionZ() + 2.0f, true, 5.f);
+        if (!properties || floor <= INVALID_HEIGHT || std::abs(floor - DemonPoint.GetPositionZ()) > 1.5f)
+            return;
+
+        auto demon = std::make_unique<TempSummon>(properties, &player, false);
+        auto const guid = sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate();
+        if (!demon->Create(guid, map, player.GetPhaseMask(), GaronaDemon, 0, player.GetTeam(),
+            DemonPoint.GetPositionX(), DemonPoint.GetPositionY(), floor, DemonPoint.GetOrientation()))
+            return;
+
+        demon->SetPhaseId(player.GetPhases(), false);
+        demon->SetCreatedBySpell(DemonSummon);
+        demon->SetHomePosition(demon->GetPosition());
+        player.BindQuestObject(BreakingBadnessQuest, demon.get());
+        if (!demon->HasQuestObjectScope())
+            return;
+        demon->InitStats(std::min(spell.GetDuration(), int32(BreakingBadness.Timeout)));
+        demon->SetTempSummonType(TEMPSUMMON_TIMED_OR_DEAD_DESPAWN);
+        if (!map->AddToMap(static_cast<Creature*>(demon.get())))
+        {
+            player.GetSummonList(GaronaDemon)->remove(demon->GetGUID());
+            return;
+        }
+        _waiting.at(player.GetGUID()).Demon = demon->GetGUID();
+        auto* actor = demon.release();
+        actor->InitSummon();
+    }
+
+    void DemonDefeated(Player& player, Creature& demon)
+    {
+        auto pending = _waiting.find(player.GetGUID());
+        if (pending == _waiting.end() || pending->second.Route != &BreakingBadness || pending->second.Demon != demon.GetGUID() ||
+            pending->second.VictoryTime || demon.IsAlive() || !CanContinue(player, pending->second))
+            return;
+
+        demon.RemoveAllAreaObjects();
+        if (player.CastSpell(&player, DemonVictory, true) == SPELL_CAST_OK && player.HasAura(DemonVictory))
+            pending->second.VictoryTime = getMSTime();
+        else
+            TC_LOG_WARN("quest", "Breaking Badness could not acknowledge the owned demon's defeat");
+    }
+
     void Cancel(Player& player)
     {
         auto const pending = _waiting.find(player.GetGUID());
         if (pending == _waiting.end())
             return;
         RemoveBeam(&player, pending->second);
+        RemoveDemon(&player, pending->second);
         CancelChapter(player, *pending->second.Route);
         _waiting.erase(pending);
     }
@@ -401,7 +486,7 @@ struct npc_talador_khadgar_task : ScriptedAI
         for (auto pending = _waiting.begin(); pending != _waiting.end();)
         {
             Player* player = ObjectAccessor::FindPlayer(pending->first);
-            if (player && CanContinue(*player, pending->second) && StartDelayedBeam(pending->second))
+            if (player && CanContinue(*player, pending->second) && StartDelayedBeam(pending->second) && ContinueDemon(*player, pending->second))
             {
                 if (pending->second.Route == &Prisoner && !pending->second.WitnessedInterrogation && IsAtInterrogation(*player))
                     pending->second.WitnessedInterrogation = true;
@@ -410,6 +495,7 @@ struct npc_talador_khadgar_task : ScriptedAI
             }
             Chapter const& chapter = *pending->second.Route;
             RemoveBeam(player, pending->second);
+            RemoveDemon(player, pending->second);
             pending = _waiting.erase(pending);
             if (player && player->HasAura(chapter.StartSpell))
                 CancelChapter(*player, chapter);
@@ -428,12 +514,50 @@ private:
         bool BeamStarted = false;
         bool VisionExpired = false;
         bool WitnessedInterrogation = false;
+        ObjectGuid Demon;
+        uint32 VictoryTime = 0;
+        bool TimingExpired = false;
     };
 
     static bool IsAtInterrogation(Player const& player)
     {
         return player.GetExactDist(&InterrogationPoint) <= 14.0f &&
             player.IsWithinLOS(InterrogationPoint.GetPositionX(), InterrogationPoint.GetPositionY(), InterrogationPoint.GetPositionZ() + 1.0f);
+    }
+
+    bool ContinueDemon(Player& player, Attempt& attempt)
+    {
+        if (attempt.Route != &BreakingBadness || attempt.VictoryTime)
+            return true;
+        if (attempt.Demon)
+        {
+            auto const* demon = me->GetMap()->GetCreature(attempt.Demon);
+            return demon && demon->IsAlive() && !demon->IsDespawn() && !demon->IsQuestObjectExpired() &&
+                player.GetExactDist(&InterrogationPoint) <= 35.0f;
+        }
+        if (!CanSummonDemon(player))
+            return true;
+
+        player.CastSpell(&player, DemonFight, true);
+        if (player.HasAura(DemonFight) && player.CastSpell(DemonPoint, DemonSummon, true) == SPELL_CAST_OK && attempt.Demon)
+            return true;
+        TC_LOG_WARN("quest", "Breaking Badness could not publish the owned demon from spell %u", DemonSummon);
+        return false;
+    }
+
+    void RemoveDemon(Player* player, Attempt const& attempt)
+    {
+        if (attempt.Route != &BreakingBadness)
+            return;
+        if (attempt.Demon)
+            if (auto* demon = me->GetMap()->GetCreature(attempt.Demon))
+            {
+                demon->RemoveAllAreaObjects();
+                demon->DespawnOrUnsummon();
+            }
+        if (player)
+            for (uint32 spell : {DemonTiming, DemonFight, DemonVictory, MindFogSlow})
+                player->RemoveAurasDueToSpell(spell);
     }
 
     bool StartDelayedBeam(Attempt& attempt)
@@ -482,6 +606,7 @@ private:
             (chapter.Quest != KirinTorQuest || player.GetQuestRewardStatus(HunterHunted)) &&
             (chapter.Quest != UnbrokenCircleQuest || HasUnbrokenCirclePrerequisites(player)) &&
             (chapter.Quest != PrisonerQuest || HasPrisonerPrerequisites(player)) &&
+            (chapter.Quest != BreakingBadnessQuest || player.GetQuestRewardStatus(OrbQuest)) &&
             me->GetExactDist(&player) <= chapter.Range;
     }
 
@@ -538,7 +663,7 @@ class spell_talador_khadgar_task_credit : public SpellScript
 
     bool Validate(SpellInfo const* info) override
     {
-        for (auto const* chapter : {&AllianceIntro, &Scrying, &Upgrade, &SecondScrying, &KirinTor, &UnbrokenCircle, &Prisoner})
+        for (auto const* chapter : {&AllianceIntro, &Scrying, &Upgrade, &SecondScrying, &KirinTor, &UnbrokenCircle, &Prisoner, &BreakingBadness})
             if (info->Id == chapter->FinishSpell)
                 return info->GetEffect(EFFECT_0, DIFFICULTY_NONE)->MiscValue == int32(chapter->Credit);
         return false;
@@ -555,7 +680,7 @@ class spell_talador_khadgar_task_credit : public SpellScript
     SpellCastResult CheckCleanup()
     {
         uint32 const spell = GetSpellInfo()->Id;
-        if (spell != SecondScryingCleanup && spell != KirinTorCleanup && spell != UnbrokenCircleCleanup && spell != PrisonerCleanup)
+        if (spell != SecondScryingCleanup && spell != KirinTorCleanup && spell != UnbrokenCircleCleanup && spell != PrisonerCleanup && spell != GaronaCleanup)
             return SPELL_CAST_OK;
 
         auto* player = GetCaster()->ToPlayer();
@@ -669,6 +794,178 @@ public:
     }
 };
 
+Player* GaronaDemonOwner(Unit* unit)
+{
+    auto* summon = unit && unit->GetEntry() == GaronaDemon ? unit->ToTempSummon() : nullptr;
+    auto* owner = summon ? ObjectAccessor::GetPlayer(*summon, summon->GetSummonerGUID()) : nullptr;
+    auto const scope = summon ? summon->GetQuestObjectScope().lock() : nullptr;
+    return owner && scope && scope->Owner == owner->GetGUID() && !summon->IsQuestObjectExpired() &&
+        scope->CancellationReceipt() == owner->GetQuestCancellationReceipt(BreakingBadnessQuest) &&
+        summon->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == DemonSummon ? owner : nullptr;
+}
+
+struct npc_talador_garona_demon final : ScriptedAI
+{
+    explicit npc_talador_garona_demon(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        if (GaronaDemonOwner(me) == summoner)
+            AttackStart(summoner);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*type*/) override
+    {
+        auto* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!player || GaronaDemonOwner(me) != player)
+        {
+            damage = 0;
+            return;
+        }
+        if (me->HealthBelowPctDamaged(67, damage))
+        {
+            _appearancePending = false;
+            me->RemoveAurasDueToSpell(DemonAppearance, player->GetGUID());
+        }
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        auto* player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (player && GaronaDemonOwner(me) == player)
+            if (auto* archmage = GetArchmage(*player))
+                archmage->DemonDefeated(*player, *me);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto* owner = GaronaDemonOwner(me);
+        if (!owner || !UpdateVictim())
+            return;
+
+        if (_appearancePending)
+        {
+            if (_appearanceTimer <= diff)
+            {
+                _appearancePending = false;
+                owner->CastSpell(me, DemonAppearance, true);
+            }
+            else
+                _appearanceTimer -= diff;
+        }
+
+        if (_fogTimer <= diff)
+        {
+            me->CastSpell(owner, MindFog, true);
+            _fogTimer = 21000;
+        }
+        else
+            _fogTimer -= diff;
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    uint32 _appearanceTimer = 2000;
+    uint32 _fogTimer = 7000;
+    bool _appearancePending = true;
+};
+
+class spell_talador_garona_demon : public SpellScript
+{
+    PrepareSpellScript(spell_talador_garona_demon);
+
+    bool Validate(SpellInfo const* info) override
+    {
+        auto const* effect = info->GetEffect(EFFECT_0, DIFFICULTY_NONE);
+        return effect && effect->MiscValue == GaronaDemon && effect->MiscValueB == DemonProperties && info->GetDuration() > 0;
+    }
+
+    SpellCastResult Check()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto* archmage = player ? GetArchmage(*player) : nullptr;
+        return archmage && archmage->CanSummonDemon(*player) ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    }
+
+    void Publish(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        if (auto* player = GetCaster()->ToPlayer())
+            if (auto* archmage = GetArchmage(*player))
+                archmage->SummonDemon(*player, *GetSpellInfo());
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_talador_garona_demon::Check);
+        OnEffectHit += SpellEffectFn(spell_talador_garona_demon::Publish, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
+class spell_talador_garona_timing : public AuraScript
+{
+    PrepareAuraScript(spell_talador_garona_timing);
+
+    void Expire(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+        if (auto* player = GetTarget()->ToPlayer(); player && GetCasterGUID() == player->GetGUID())
+            if (auto* archmage = GetArchmage(*player))
+                archmage->DemonTimingExpired(*player);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_talador_garona_timing::Expire, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+class at_talador_garona_mind_fog final : public AreaTriggerAI
+{
+public:
+    explicit at_talador_garona_mind_fog(AreaTrigger* trigger) : AreaTriggerAI(trigger) { }
+
+    void CalculateDuration(int32& duration) override
+    {
+        auto* caster = at->GetCaster();
+        if (!GaronaDemonOwner(caster) || !at->InheritQuestObjectScope(caster))
+            duration = 1;
+    }
+
+    bool IsValidTarget(Unit* caster, Unit* target, AreaTriggerActionMoment) override
+    {
+        return target && target->IsAlive() && at->HasQuestObjectScope() && !at->IsQuestObjectExpired() && GaronaDemonOwner(caster) == target;
+    }
+
+    bool CreateUnitList(std::list<Unit*>& targets) override
+    {
+        if (auto* owner = GaronaDemonOwner(at->GetCaster()))
+            targets.push_back(owner);
+        return true;
+    }
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        auto* caster = at->GetCaster();
+        if (IsValidTarget(caster, unit, AT_ACTION_MOMENT_ENTER))
+            caster->CastSpell(unit, MindFogSlow, true);
+    }
+
+    void OnUnitExit(Unit* unit) override
+    {
+        if (unit && at->GetCasterGUID())
+            unit->RemoveAurasDueToSpell(MindFogSlow, at->GetCasterGUID());
+    }
+
+    void OnRemove() override
+    {
+        if (auto const scope = at->GetQuestObjectScope().lock())
+            if (auto* owner = ObjectAccessor::GetPlayer(*at, scope->Owner))
+                OnUnitExit(owner);
+    }
+};
+
 class player_talador_khadgar_task : public PlayerScript
 {
 public:
@@ -679,7 +976,7 @@ public:
     {
         UpdateScryingActors(*player);
         if (player->GetMapId() == MapId)
-            for (auto const* chapter : {&KirinTor, &UnbrokenCircle, &Prisoner})
+            for (auto const* chapter : {&KirinTor, &UnbrokenCircle, &Prisoner, &BreakingBadness})
                 if (player->GetQuestStatus(chapter->Quest) == QUEST_STATUS_COMPLETE && !player->GetQuestObjectiveData(chapter->Quest, chapter->Credit))
                     player->IncompleteQuest(chapter->Quest);
     }
@@ -702,7 +999,11 @@ void AddSC_talador_khadgar_task()
     RegisterSpellScript(spell_talador_ritual_arrival);
     RegisterSpellScript(spell_talador_ritual_anchor);
     RegisterAuraScript(spell_talador_ring_vision);
+    RegisterSpellScript(spell_talador_garona_demon);
+    RegisterAuraScript(spell_talador_garona_timing);
+    RegisterCreatureAI(npc_talador_garona_demon);
     RegisterAreaTriggerAI(at_talador_khadgar_column);
+    RegisterAreaTriggerAI(at_talador_garona_mind_fog);
     new scene_talador_khadgar_task();
     new player_talador_khadgar_task();
 }
