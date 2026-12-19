@@ -1,0 +1,19 @@
+# Draenor ring preparation quests
+
+## Findings and repair
+
+Khadgar offered Core of Iron (35991), Core of Life (35992) and Draenor's Secret Power (36158) before the ring introduction. The local Core of Flame (35990) already recognized both Khadgar's Task (35989) and the later Call of the Archmage (39019). The other three preparation offers now recognize the same two rewarded predecessors. All four become available together. The original Core of Flame and Core of Life boss loot rows remain in use. The period sources identify their bosses and required difficulty. The exact original drop rates remain unverified. [Period ring guide](https://www.icy-veins.com/wow/legendary-rings-quest-line) · [Later Call of the Archmage](https://www.wowdb.com/quests/39019-call-of-the-archmage) · [Core of Life item reports](https://www.wowhead.com/item=114138/core-of-life)
+
+The quest loader allowed any single rewarded core to unlock Tackling Teron'gor (35993). It also allowed either the blood quest or the Apexis quest to unlock Eyes of the Archmage (35994). The new offer conditions require all three cores for 35993 and both the blood and Apexis rewards for 35994. [Period turn-in sequence](https://www.wow-pro.com/draenor-legendary-ring-and-follower-quests/) · [Blizzard's Apexis requirement hotfix](https://worldofwarcraft.blizzard.com/en-us/news/16561637)
+
+Engine Access (233775, spawn 25700051) appeared in several Grimrail Depot modes and the quest loot row allowed Normal alone. The migration applies spawn mask `8388612` and loot mask `6`, using the actual engine placement and lock 1691 in Heroic and unscaled Mythic. The original Opening spell 3365 matches lock type 5 in build 26972. [Blizzard's Heroic hotfix](https://worldofwarcraft.blizzard.com/en-us/news/16561637) · [March 2016 Mythic player report](https://www.wowhead.com/item=114107/core-of-iron)
+
+## Verification and deployment
+
+The diagnostic-clean `ring-core-routes-baseline-r2` confirmed the early offers and single-reward progression, plus real engine loot in Normal and its absence in Heroic and Mythic. In `ring-core-routes-fixed-r1` the real quest acceptance path tested the two predecessor routes and an ineligible newcomer. It exercised all eight core reward combinations and all four blood/Apexis reward combinations. Heroic Alliance and Mythic Horde characters opened the engine via native spell 3365, failed to take the item with full bags, took the same loot after making space, and turned in the real item at Khadgar. The probe checked repeated loot, a visitor without the quest, and the absence of the object in Normal and Mythic Keystone. A preceding fixture run had looked up the engine by its database GUID inside an instance. The passing fixture uses the actual published object and validates its database identity.
+
+The canonical build reached readiness, applied `2026_12_19_23_draenor_ring_core_routes.sql` with `RELEASED` updater hash `2956BF30A3785037F5012F761017B968CCFB7C88`, and exited with status 0. Readback matched all 13 conditions and both engine masks. The passing probes and canonical startup added no new crash report, database error, assertion or server warning. The shared private database had six synthetic reward rows removed and read back as zero, then exited gracefully with status 0.
+
+Archived 72 receipts under `build-extractors/bin/Release/fixed/2026-12-18-draenor-ring-cores/`. Manifest SHA-256 `1C1AE95B9B160208F457EB791EF854C08BC1D612AB09AC766C50F6077E24ED12`. Removed four temporary probe files totaling 202,780,542 bytes. Deletion manifest SHA-256 `9503CC4EBB36E5756C1315B6FB4B6D01784D2DE5AEA00318AD80D2B1F3B4DD46`.
+
+Client traversal and loot presentation, native Gug'rokk and Yalnu quest looting through a full clear, Apexis collection and payout, Teron'gor's blood puddle, and the subsequent scrying scene remain open.
