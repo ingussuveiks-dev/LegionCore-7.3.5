@@ -1,0 +1,13 @@
+# Into The Wilderness Ashranā
+
+Abu frakciju 100. līmeņa kvestiem 36123 un 36228 bija oriģinālie devēji, mērķis un nodošana, bet Ashran pretinieku līķi nepiedāvāja `Tattered Armor Scraps` 114241. Esošā līķa laupījuma sistēma jau apstrādāja artefakta fragmentus un 14 rasu trofeju kvestus. [Ashran rasu trofeju audits](ashran-racial-loot-2026-12-08.md)
+
+Priekšmets pieejams no pretējās frakcijas spēlētāja pēc faktiskas nāves no spēlētāja vai viņa peta. Pirmais tiesīgais līķa laupījuma skats pārnes tiesības uz konkrētā laupītāja parasto kvesta laupījumu. Aktīvu nepabeigtu kvestu un nepieciešamo daudzumu pārbauda gan laupījuma izveidē, gan paņemšanā. Rasēm un fragmentiem paliek esošās laupījuma pārbaudes. Nomaļu robežas rekonstruētas no 26972 kartes 1191 nosauktajiem apgabaliem. Centrālais ceļš un forti ir ārpus šī saraksta. [Alliance kvesta uzdevums](https://www.wowhead.com/ptr/quest=36123/into-the-wilderness), [Horde kvesta uzdevums](https://www.wowhead.com/ptr-2/quest=36228/into-the-wilderness)
+
+Sākotnējā un labotā r4 zonde izmantoja Ashran kartes faktisko 25. grūtību un Chris 82909 un Angry Zurge 83869 devējus. Labotais serveris abām frakcijām pārbaudīja Molten Quarry 7275 spēlētāja un peta beigu sitienu, atkārtotu sava laupījuma atvēršanu, atmešanu un atkārtotu pieņemšanu, kā arī nodošanu pie īstā devēja. Pirms pieņemšanas, pēc vides izraisītas nāves un pie centrālā Archmage Overwatch 7479 bruņu lausku nebija. Pārlasīti visi 14 rasu ieraksti un pārbaudīta faktiskā laupījuma saņemšana abām frakcijām.
+
+Agrākās izolētās zondes izmantoja nepareizu kartes atlasi un grūtības režīmu. r3 izmantoja vispārīgu `Map` instanci vietā, kur oriģinālais kods gaida `InstanceMap`. Tas pārtrauca testa procesu un astoņus privātos datubāzes savienojumus. r4 abas zondes pabeidza ar statusu 0 bez jaunām avārijām, kļūdām vai brīdinājumiem. Atlikušās testa rindas ir izņemtas, privātais datubāzes process izslēdzās normāli.
+
+Kanoniskās būves faktiskajā saitē pārbaudīti `Player.obj`, `AshranMgr.obj` un `LootMgr.obj`. Izvietotā `worldserver.exe` SHA256 `EE68BE52AFE42D66EBB4D3EE97C97DEFEA046B5148EADBBC3ACBB8172ABD981D`. Serveris sasniedza gatavību un pabeidza korektu izslēgšanu ar statusu 0. `Crashes` palika tukšs un jauktais `DBErrors.log` nemainījās.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-18-ashran-wilderness` ir 118 pārbaudītas datnes ar manifesta SHA256 `73168BB456BC7F97EF9C5E493C714BAE6098226745769AA530E26B13418D60BD`. Noņemti 11 aizstāti būves un atrites faili ar 758 619 982 baitiem. Saglabātas pēdējās divas atrites kopijas un faktiskās saites ievades. Klientā vēl jāpārbauda pilna gaita, tostarp oriģinālā līķa mijiedarbība un robežas starp nosauktajiem apgabaliem.

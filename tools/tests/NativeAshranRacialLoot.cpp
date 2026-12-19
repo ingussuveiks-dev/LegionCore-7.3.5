@@ -4,6 +4,21 @@
 #include "AshranMgr.hpp"
 #include "Corpse.h"
 #include "LootPackets.h"
+#include "MapInstanced.h"
+
+struct AshranDeathTimer
+{
+    using Type = uint32 Player::*;
+    friend Type Access(AshranDeathTimer);
+};
+template struct FixtureAccess<AshranDeathTimer, &Player::m_deathTimer>;
+
+struct AshranPetControl
+{
+    using Type = bool Unit::*;
+    friend Type Access(AshranPetControl);
+};
+template struct FixtureAccess<AshranPetControl, &Unit::m_ControlledByPlayer>;
 
 namespace
 {
@@ -164,17 +179,173 @@ void CheckFaction(OutdoorPvPAshran& ashran, Map& map, uint8 looterRace, RacialOb
     std::cout << "PASS original Ashran death, loot packet and racial quest " << objective.Quest << '\n';
 }
 
+void CheckWilderness(OutdoorPvPAshran& ashran, Map& map, uint8 looterRace, bool baseline)
+{
+    using namespace AshranCorpseLoot;
+    bool const horde = looterRace == RACE_ORC;
+    uint64 const giverSpawn = horde ? 257915 : 257475;
+    uint32 const giverEntry = horde ? 83869 : 82909;
+    uint32 const quest = WildernessQuest(horde ? TEAM_HORDE : TEAM_ALLIANCE);
+    auto const* placement = sObjectMgr->GetCreatureData(giverSpawn);
+    Require(placement && placement->mapid == AshranCorpseLoot::MapId && placement->id == giverEntry, "Missing original Wilderness questgiver");
+    Position const giverPosition{placement->posX, placement->posY, placement->posZ, placement->orientation};
+    Position const quarry{4097.94f, -4519.67f, 82.08f, 0.0f};
+    Position const road{4203.38f, -4174.12f, 30.58f, 0.0f};
+    map.LoadGrid(giverPosition.GetPositionX(), giverPosition.GetPositionY());
+    map.LoadGrid(quarry.GetPositionX(), quarry.GetPositionY());
+    map.LoadGrid(road.GetPositionX(), road.GetPositionY());
+    uint32 const quarryArea = map.GetAreaId(quarry.GetPositionX(), quarry.GetPositionY(), quarry.GetPositionZ());
+    uint32 const roadArea = map.GetAreaId(road.GetPositionX(), road.GetPositionY(), road.GetPositionZ());
+    std::cout << "POINT native Ashran quarry area=" << quarryArea << " road area=" << roadArea << '\n';
+    Require(IsWilderness(quarryArea) && !IsWilderness(roadArea),
+        "The original quarry and central road map areas did not resolve");
+
+    uint64 const playerGuid = horde ? 6601991 : 6601992;
+    LootPlayer looter(KeepSession(map, "Ashran Wilderness collector"), map, playerGuid, giverPosition);
+    PrepareVisitor(looter, looterRace);
+    looter.SetLevel(110);
+    auto* giver = looter.FindNearestCreature(giverEntry, 10.0f);
+    Require(giver && giver->GetDBTableGUIDLow() == giverSpawn, "The original Wilderness questgiver did not publish");
+
+    auto corpse = [&](Position const& destination, uint32 attempt, bool pet, bool environment)
+    {
+        Move(looter, destination);
+        LootPlayer victim(KeepSession(map, "Ashran Wilderness opponent"), map, playerGuid + 40 + attempt * 2, destination);
+        PrepareVisitor(victim, horde ? RACE_HUMAN : RACE_ORC);
+        victim.SetLevel(110);
+        if (environment)
+        {
+            victim.setDeathState(DEAD);
+            ashran.HandlePlayerKilled(&victim);
+        }
+        else if (pet)
+        {
+            LootPet attacker(looter, map);
+            attacker.*Access(AshranPetControl{}) = true;
+            attacker.Kill(&victim, false);
+        }
+        else
+            looter.Kill(&victim, false);
+        Require(!victim.IsAlive() && victim.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE),
+            "The native death did not publish an Ashran loot receipt");
+
+        victim.*Access(AshranDeathTimer{}) = 0;
+        auto* body = new Corpse(CORPSE_RESURRECTABLE_PVP);
+        uint32 const low = 6602100 + attempt * 2 + horde;
+        Require(body->Create(low, &victim), "The Wilderness PvP body did not initialize");
+        sObjectAccessor->AddCorpse(body);
+        Require(map.AddToMap(body), "The Wilderness PvP body did not enter Ashran");
+        ashran.HandlePlayerKilled(&victim);
+        victim.RemovedInsignia(&looter);
+        victim.GetSession()->SetPlayer(nullptr);
+        auto const guid = ObjectGuid::Create<HighGuid::Corpse>(map.GetId(), 0, low);
+        auto* bones = ObjectAccessor::GetCorpse(looter, guid);
+        Require(bones && looter.GetPersonalLoot(guid), "Native Remove Insignia did not create its Wilderness loot view");
+        return bones;
+    };
+
+    auto scrapSlot = [&](Corpse const& bones)
+    {
+        auto* loot = looter.GetPersonalLoot(bones.GetGUID());
+        Require(loot, "Missing original Wilderness loot view");
+        WorldPackets::Loot::LootResponse response;
+        loot->BuildLootResponse(response, &looter, OWNER_PERMISSION);
+        for (auto const& item : response.Items)
+            if (item.Loot.ItemID == TatteredArmorScraps)
+                return uint32(item.LootListID);
+        return uint32(0);
+    };
+
+    auto closeCorpse = [&](Corpse* bones)
+    {
+        looter.GetSession()->DoLootRelease(bones->GetGUID());
+        looter.RemoveLoot(bones->GetGUID());
+        map.RemoveFromMap(bones, true);
+    };
+
+    auto* unaccepted = corpse(quarry, 0, false, false);
+    Require(!scrapSlot(*unaccepted), "The Wilderness corpse gave armor before quest acceptance");
+    closeCorpse(unaccepted);
+    Move(looter, giverPosition);
+    Accept(looter, *giver, quest);
+    Require(looter.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "The original Wilderness quest did not accept");
+    auto* central = corpse(road, 1, false, false);
+    Require(!scrapSlot(*central), "Central-road combat gave Wilderness armor");
+    closeCorpse(central);
+    auto* npcDeath = corpse(quarry, 2, false, true);
+    Require(!scrapSlot(*npcDeath), "A death without a hostile player gave Wilderness armor");
+    closeCorpse(npcDeath);
+
+    auto* eligible = corpse(quarry, 3, horde, false);
+    if (baseline)
+    {
+        Require(!scrapSlot(*eligible), "Expected the original quest armor to be missing from an eligible corpse");
+        closeCorpse(eligible);
+        looter.GetSession()->SetPlayer(nullptr);
+        std::cout << "EXPECTED COUNTERFACTUAL missing Wilderness armor on quest " << quest << '\n';
+        return;
+    }
+
+    auto const slot = scrapSlot(*eligible);
+    Require(slot && !looter.HasItemCount(TatteredArmorScraps), "Actual wilderness PvP death did not publish one lootable armor scrap");
+    auto const guid = eligible->GetGUID();
+    auto const lootGuid = looter.GetPersonalLoot(guid)->GetGUID();
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = looter.FindQuestSlot(quest);
+    looter.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    TakeLoot(looter, lootGuid, slot);
+    Require(!looter.IsActiveQuest(quest) && !looter.HasItemCount(TatteredArmorScraps),
+        "Abandoning the Wilderness quest allowed a stale loot claim");
+    Move(looter, giverPosition);
+    Accept(looter, *giver, quest);
+    Move(looter, quarry);
+    looter.SendLoot(guid, LOOT_INSIGNIA);
+    Require(scrapSlot(*eligible) == slot, "The original owner could not reopen the same armor scrap");
+    TakeLoot(looter, lootGuid, slot);
+    TakeLoot(looter, lootGuid, slot);
+    Require(looter.GetItemCount(TatteredArmorScraps) == 1 && looter.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE,
+        "The genuine armor loot did not complete the quest exactly once");
+    closeCorpse(eligible);
+    Move(looter, giverPosition);
+    Reward(looter, *giver, quest);
+    Require(looter.GetQuestRewardStatus(quest) && !looter.HasItemCount(TatteredArmorScraps),
+        "The original Ashran curator did not reward and consume the loot");
+    looter.GetSession()->SetPlayer(nullptr);
+    std::cout << "PASS Wilderness PvP armor and quest reward " << quest << '\n';
+}
+
 void CheckAshranRacialLoot()
 {
-    LoadBarrensQuests(
+    std::string sql =
 #include "NativeAshranRacialQuests.inc"
-        , RacialObjectives.size());
+        ;
+    auto const offset = sql.find(" WHERE ID IN(");
+    Require(offset != std::string::npos, "Missing original racial filter");
+    sql.insert(offset + std::string_view(" WHERE ID IN(").size(), "36123,36228,");
+    LoadBarrensQuests(sql.c_str(), RacialObjectives.size() + 2);
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(257475,257915)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(36123,36228)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(36123,36228)");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadScriptNames();
+    sObjectMgr->LoadCreatureTemplates();
+    sObjectMgr->LoadCreatureClassLevelStats();
+    sObjectMgr->LoadEquipmentTemplates();
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadTrinityStrings();
     sSpellMgr->LoadSpellBonusess();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sAchievementMgr->LoadAchievementReferenceList();
+    sAchievementMgr->LoadCriteriaList();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
+    HashMapHolder<Pet>::SetSize(300);
+    sObjectMgr->LoadCreatures();
     for (auto const& objective : RacialObjectives)
     {
         auto const* quest = sQuestDataStore->GetQuestTemplate(objective.Quest);
@@ -188,13 +359,20 @@ void CheckAshranRacialLoot()
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{AshranCorpseLoot::MapId, {}}});
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{AshranCorpseLoot::MapId, {}}});
     ObjectAccessor::SetGuidSize(HighGuid::Corpse, 3592800);
-    auto const instance = std::make_unique<Map>(AshranCorpseLoot::MapId, 300, 35927, DIFFICULTY_PVEVP_SCENARIO);
+    MapInstanced parent(AshranCorpseLoot::MapId, 300);
+    auto const instance = std::make_unique<InstanceMap>(AshranCorpseLoot::MapId, 300, 35927, DIFFICULTY_WORLD_PVP_SCENARIO, &parent);
     OutdoorPvPAshran ashran;
     ashran.SetMap(instance.get());
     std::set<OutdoorPvP*> controllers{ &ashran };
     instance->OutdoorPvPList = &controllers;
     CheckFaction(ashran, *instance, RACE_HUMAN, RacialObjectives[0], 1);
     CheckFaction(ashran, *instance, RACE_ORC, RacialObjectives[10], 2);
+    if (!sConfigMgr->GetBoolDefault("AshranRacialLoot.Baseline", false))
+    {
+        bool const baseline = std::getenv("LEGION_ASHRAN_WILDERNESS_BASELINE") != nullptr;
+        CheckWilderness(ashran, *instance, RACE_HUMAN, baseline);
+        CheckWilderness(ashran, *instance, RACE_ORC, baseline);
+    }
     instance->OutdoorPvPList = nullptr;
 }
 }

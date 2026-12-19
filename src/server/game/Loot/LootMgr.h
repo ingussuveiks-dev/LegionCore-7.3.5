@@ -438,6 +438,7 @@ struct TC_GAME_API Loot
     void BuildLootResponse(WorldPackets::Loot::LootResponse& packet, Player* viewer, PermissionTypes permission = ALL_PERMISSION, ItemQualities t = ITEM_QUALITY_POOR) const;
 
     QuestItemList* FillCurrencyLoot(Player* player);
+    QuestItemList* FillQuestLoot(Player* player);
     void AddLegendaryItemToDrop();
     void AddLegendaryItem();
 
@@ -447,7 +448,6 @@ private:
     void FillNotNormalLootFor(Player* player, bool presentAtLooting);
     void FillPersonalLootFor(Player* lootOwner);
     QuestItemList* FillFFALoot(Player* player);
-    QuestItemList* FillQuestLoot(Player* player);
     QuestItemList* FillNonQuestNonFFAConditionalLoot(Player* player, bool presentAtLooting);
 
     GuidSet PlayersLooting;

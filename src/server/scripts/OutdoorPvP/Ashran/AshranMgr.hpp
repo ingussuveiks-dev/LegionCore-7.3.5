@@ -95,11 +95,19 @@ class OutdoorPvPAshran : public OutdoorPvP
 {
     friend class AshranSideEvents;
     using PlayerTimerMap = std::map<ObjectGuid, uint32>;
+    enum class WildernessLoot : uint8
+    {
+        None,
+        Eligible,
+        Claimed
+    };
+
     struct CorpseLoot
     {
         uint8 Team;
         uint32 Fragments;
         uint32 Token;
+        WildernessLoot Wilderness = WildernessLoot::None;
     };
     using AshranVignettesMap = std::map<uint32, ObjectGuid>;
     using ActiveCaptains = std::set<uint32>;

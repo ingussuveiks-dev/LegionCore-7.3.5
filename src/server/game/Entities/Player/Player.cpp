@@ -35964,6 +35964,14 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
         return;
     }
 
+    if (ashranCorpseLoot && item->item.ItemID == AshranCorpseLoot::TatteredArmorScraps &&
+        (GetQuestStatus(AshranCorpseLoot::WildernessQuest(GetTeamId())) != QUEST_STATUS_INCOMPLETE ||
+            !HasQuestForItem(AshranCorpseLoot::TatteredArmorScraps)))
+    {
+        SendEquipError(EQUIP_ERR_LOOT_GONE);
+        return;
+    }
+
     // questitems use the blocked field for other purposes
     if (!qitem && item->is_blocked)
     {

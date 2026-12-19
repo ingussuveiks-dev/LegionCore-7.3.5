@@ -881,12 +881,12 @@ void OutdoorPvPAshran::HandlePlayerKilled(Player* player)
         player->GetTeamId() >= TEAM_NEUTRAL || player->isGameMaster())
         return;
 
-    m_SideEvents->Leave(*player, 0, true);
     // The death callback can repeat before the player releases or resurrects.
     auto [death, fresh] = m_PlayerCorpseLoots.try_emplace(player->GetGUID(), CorpseLoot{ uint8(player->GetTeamId()), 0, 0 });
     if (!fresh)
         return;
 
+    m_SideEvents->Leave(*player, 0, true);
     uint32 const lostFragments = player->GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT) / 2;
     if (lostFragments)
         player->ModifyCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT, -int32(lostFragments));
@@ -900,6 +900,16 @@ void OutdoorPvPAshran::HandlePlayerKilled(Player* player)
 void OutdoorPvPAshran::HandleKill(Player* killer, Unit* killed)
 {
     m_SideEvents->HandleKill(*killer, *killed);
+    if (auto* victim = killed->ToPlayer(); victim && !victim->IsAlive() && victim->GetMapId() == AshranMapID &&
+        victim->GetMap() == killer->GetMap() && victim->GetTeamId() < TEAM_NEUTRAL && killer->GetTeamId() < TEAM_NEUTRAL &&
+        killer->GetTeamId() != victim->GetTeamId() &&
+        !killer->isGameMaster() && AshranCorpseLoot::IsWilderness(victim->GetAreaId()))
+    {
+        HandlePlayerKilled(victim);
+        auto death = m_PlayerCorpseLoots.find(victim->GetGUID());
+        if (death != m_PlayerCorpseLoots.end() && death->second.Wilderness == WildernessLoot::None)
+            death->second.Wilderness = WildernessLoot::Eligible;
+    }
     std::string l_Str = killer->GetSession()->GetTrinityString(LangDisplaySlainCounter);
     uint8 l_SlayCount = 0;
 
@@ -1145,6 +1155,17 @@ void OutdoorPvPAshran::FillCustomPvPLoots(Player* looter, Loot& loot, ObjectGuid
     }
     if (uint32 const item = death->second.Token; item && loot.AllowedForPlayer(looter, item, 0, LOOT_ITEM_TYPE_ITEM, false))
         loot.AddItem(LootStoreItem(item, 0, 0, 100.0f, false, 0, 0, 1, 1));
+    uint32 const wildernessQuest = AshranCorpseLoot::WildernessQuest(looter->GetTeamId());
+    if (death->second.Wilderness == WildernessLoot::Eligible)
+    {
+        death->second.Wilderness = WildernessLoot::Claimed;
+        if (looter->GetQuestStatus(wildernessQuest) == QUEST_STATUS_INCOMPLETE &&
+            loot.AllowedForPlayer(looter, AshranCorpseLoot::TatteredArmorScraps, 0, LOOT_ITEM_TYPE_ITEM, true))
+        {
+            loot.AddItem(LootStoreItem(AshranCorpseLoot::TatteredArmorScraps, 0, 0, 100.0f, true, 0, 0, 1, 1));
+            loot.FillQuestLoot(looter);
+        }
+    }
     death->second.Fragments = death->second.Token = 0;
 }
 
