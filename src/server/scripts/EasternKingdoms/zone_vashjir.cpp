@@ -26,6 +26,7 @@
 #include "VashjirBattlemaiden.h"
 #include "VashjirTerraceWavespeaker.h"
 #include "vashjir_disguise.h"
+#include "vashjir_torrent.h"
 #include "vashjir_ickthys.h"
 #include "vashjir_oil_pump.h"
 #include "vashjir_wilhai.h"
@@ -896,6 +897,13 @@ void AddSC_vashjir_ickthys()
     new go_vashjir_luring_totem();
 }
 
+void AddSC_vashjir_torrent()
+{
+    using namespace VashjirTorrent;
+    RegisterSpellScript(spell_vashjir_attuned_runestone);
+    RegisterCreatureAI(npc_vashjir_possessed_torrent);
+}
+
 void AddSC_zone_vashjir()
 {
     using namespace RiseFromDeep;
@@ -935,6 +943,7 @@ void AddSC_zone_vashjir()
     AddSC_vashjir_fuel_station();
     AddSC_vashjir_wilhai();
     AddSC_vashjir_ickthys();
+    AddSC_vashjir_torrent();
     RegisterCreatureAI(npc_vashjir_terrace_handoff);
     RegisterCreatureAI(npc_vashjir_terrace_wavespeaker);
     RegisterSpellScript(spell_vashjir_terrace_handoff);

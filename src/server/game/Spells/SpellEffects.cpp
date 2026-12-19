@@ -19,6 +19,7 @@
 #include "AccountMgr.h"
 #include "ArtifactAcquisitionInventory.h"
 #include "AzrajarStandard.h"
+#include "VashjirTorrent.h"
 #include "OurLastHope.h"
 #include "CouncilArtifactGift.h"
 #include "AreaTrigger.h"
@@ -4783,7 +4784,20 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
             // This destination-only summon still needs the clicked ground bat.
             if (m_spellInfo->Id == GilneasBatFlight::Summon)
                 targetGUID = m_originalTargetGUID;
-            if (entry == PirateAccuracy::PersonalBoat && m_spellInfo->Id == PirateAccuracy::Sail)
+            if (m_spellInfo->Id == VashjirTorrent::Summon && entry == VashjirTorrent::Possessed)
+            {
+                auto* player = m_originalCaster->ToPlayer();
+                auto const* aura = m_triggeredByAura ? m_triggeredByAura->GetBase() : nullptr;
+                auto* auraOwner = aura ? aura->GetUnitOwner() : nullptr;
+                auto* source = auraOwner ? auraOwner->ToCreature() : nullptr;
+                auto* item = player && aura ? player->GetItemByGuid(aura->GetCastItemGUID()) : nullptr;
+                if (!item || item->GetEntry() != VashjirTorrent::Rune || !Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()) ||
+                    aura->GetId() != VashjirTorrent::Bind ||
+                    aura->GetCasterGUID() != player->GetGUID() || !VashjirTorrent::CanBind(source, *player))
+                    return;
+                summon = player->GetMap()->SummonCreature(entry, source->GetPosition(), properties, duration, player, source->GetGUID(), m_spellInfo->Id);
+            }
+            else if (entry == PirateAccuracy::PersonalBoat && m_spellInfo->Id == PirateAccuracy::Sail)
             {
                 Player* sailor = m_caster->ToPlayer();
                 if (!sailor || sailor != m_originalCaster || !m_CastItem || m_CastItem->GetEntry() != PirateAccuracy::RiverBoatItem ||
@@ -9094,6 +9108,9 @@ void Spell::EffectKillCreditPersonal(SpellEffIndex effIndex)
 
     if (m_spellInfo->Id == 66393) // The owning driver receives the Hot Rod key credit on actual boarding.
         return;
+
+    if (m_spellInfo->Id == VashjirTorrent::Board && effIndex == EFFECT_2)
+        return; // The Possessed Torrent confirms its actual driver's attachment.
 
     if (m_spellInfo->Id == 150340 && effIndex == EFFECT_1)
         return; // The Bladespire taxi grants this credit when it accepts the departure.

@@ -66,6 +66,7 @@
 #include "GorenTunnels.h"
 #include "PeachickRescue.h"
 #include "VashjirConfinement.h"
+#include "VashjirTorrent.h"
 #include "StonecragArchaeology.h"
 #include "FelsoulHuntRide.h"
 #include "DenOfWolves.h"
@@ -4431,6 +4432,22 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* torrentRider = nullptr;
+    uint32 torrentQuest = 0;
+    if (entry == VashjirTorrent::Possessed && spellId == VashjirTorrent::Summon)
+    {
+        torrentRider = summoner ? summoner->ToPlayer() : nullptr;
+        auto* source = GetCreature(targetGuid);
+        if (!torrentRider || GetId() != VashjirTorrent::MapId || !properties || properties->ID != VashjirTorrent::Properties ||
+            !VashjirTorrent::CanBind(source, *torrentRider) || !source->IsWithinDist3d(&pos, 5.f))
+            return nullptr;
+        for (auto const& guid : *torrentRider->GetSummonList(entry))
+            if (auto* existing = GetCreature(guid); existing && existing->IsAlive() && !existing->IsDespawn())
+                return nullptr;
+        torrentQuest = VashjirTorrent::QuestFor(source, *torrentRider);
+        viewerGuid = torrentRider->GetGUID();
+    }
+
     Player* nespirahListener = nullptr;
     uint32 nespirahQuest = 0;
     if (entry == NespirahContact::Voice && spellId == NespirahContact::SummonVoice)
@@ -6087,6 +6104,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         primalPlayer->BindQuestObject(PrimalFury::For(*primalPlayer).Quest, summon);
     if (illusionBearer)
         illusionBearer->BindQuestObject(CharmingDeception::Quest, summon);
+    if (torrentRider)
+        torrentRider->BindQuestObject(torrentQuest, summon, false);
 
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spellId);
     if (summoner)
@@ -6133,9 +6152,10 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         summon->SetDisableGravity(true);
     }
     bool const added = AddToMap(summon->ToCreature());
-    if (!added && illusionBearer)
+    if (!added && (illusionBearer || torrentRider))
     {
-        illusionBearer->GetSummonList(entry)->remove(summon->GetGUID());
+        auto* owner = illusionBearer ? illusionBearer : torrentRider;
+        owner->GetSummonList(entry)->remove(summon->GetGUID());
         delete summon;
         return nullptr;
     }

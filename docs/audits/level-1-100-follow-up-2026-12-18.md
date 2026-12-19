@@ -165,3 +165,5 @@ Klasificēti vēl desmit vēsturiskie uzdevumi ar vienu atslēgtu priekšnoteiku
 Pārbaudīti vēl 11 vēsturiskie un testa uzdevumi, tostarp *Lore for a Price* no 4.0.3a izņemtās Uldaman ķēdes. Paliek 13 neklasificētas atslēgtu priekšnoteikumu saites. Izgāja 41 audita pārbaude. [Versiju salīdzinājums](historical-versioned-routes-2026-12-19.md)
 
 Klasificēti pēdējie 13 gadījumi, kuriem visi priekšnoteikumi bija atslēgti. Šajā izlasē ir 459 vēsturiskas saites un neviena neklasificēta saite. 38 gadījumiem ar iespējotu alternatīvu un vēl nepārbaudītajiem spēles maršrutiem turpinās atsevišķa pārbaude. [Pēdējo vēsturisko uzdevumu audits](historical-final-disabled-predecessors-2026-12-19.md)
+
+*Twilight Extermination* atjaunota faktiska Bound Torrent vadība. Abās frakcijās pārbaudīts rūnakmens, iekāpšana, atmešana un atkārtošana, četras kaujas spējas, grupas ieskaite, 50 Devotee un trīs Overseer nāves, attālinātā atlīdzība un *All that Rises* piedāvājums. Kopā noņemtas 532 aizstātas būves un atrites datnes ar 30 182 476 710 baitiem. [Bound Torrent audits](vashjir-torrent-possession-2026-12-19.md)
