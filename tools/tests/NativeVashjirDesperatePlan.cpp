@@ -22,16 +22,28 @@ struct RescueBranch
 constexpr RescueBranch Alliance{25892, 25893, {25894, 25895, 25897}, 25898, 40642, 160842, 41535, 160672, 40645, 161004};
 constexpr RescueBranch Horde{25967, 25968, {25969, 25970, 25971}, 25972, 40917, 161693, 41770, 160649, 40921, 161184};
 
-void LoadRescueQuests(char const* migration)
+void ApplyRescueMigration(char const* migration)
 {
-    std::string const quests = "(25892,25893,25894,25895,25897,25898,25967,25968,25969,25970,25971,25972)";
+    std::ifstream contents(migration);
+    Require(bool(contents), "A Vashj'ir rescue migration could not be opened");
+    for (std::string statement; std::getline(contents, statement, ';');)
+        if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+            WorldDatabase.DirectExecute(statement.c_str());
+}
+
+void LoadRescueQuests(char const* migration, char const* campsMigration = nullptr, char const* combatEntries = nullptr)
+{
+    std::string const quests = "(25892,25893,25894,25895,25897,25898,25911,25967,25968,25969,25970,25971,25972,25973)";
     std::string query =
 #include "NativeAshranReportingQuests.inc"
         ;
     query.replace(query.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN" + quests);
-    LoadBarrensQuests(query.c_str(), 12);
+    LoadBarrensQuests(query.c_str(), 14);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(160649,160672,160842,161004,161184,161693)");
+    std::string spawns = "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(160649,160672,160842,161004,161184,161693)";
+    if (combatEntries)
+        spawns += std::string(" OR (map=0 AND areaId=4966 AND id IN") + combatEntries + ")";
+    WorldDatabase.DirectExecute(spawns.c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
@@ -42,13 +54,31 @@ void LoadRescueQuests(char const* migration)
         Require(shadow && shadow->Fetch()[1].GetString().find("CREATE TEMPORARY TABLE") == 0,
             "The rescue admission probe only writes to its connection-local conditions");
         WorldDatabase.DirectExecute("ALTER TABLE conditions ADD PRIMARY KEY(SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3)");
-        std::ifstream contents(migration);
-        Require(bool(contents), "The rescue admission migration could not be opened");
-        for (std::string statement; std::getline(contents, statement, ';');)
-            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
-                WorldDatabase.DirectExecute(statement.c_str());
+        ApplyRescueMigration(migration);
+    }
+    if (campsMigration && *campsMigration)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_wdb SELECT * FROM legion_world.creature_template_wdb");
+        for (char const* table : {"creature_template", "creature_template_wdb", "creature", "creature_queststarter"})
+        {
+            auto shadow = WorldDatabase.Query(("SHOW CREATE TABLE " + std::string(table)).c_str());
+            Require(shadow && shadow->Fetch()[1].GetString().find("CREATE TEMPORARY TABLE") == 0,
+                "The camps probe only writes to connection-local actor and quest tables");
+        }
+        WorldDatabase.DirectExecute("ALTER TABLE creature_template ADD PRIMARY KEY(entry)");
+        WorldDatabase.DirectExecute("ALTER TABLE creature_template_wdb ADD PRIMARY KEY(Entry)");
+        WorldDatabase.DirectExecute("ALTER TABLE creature ADD PRIMARY KEY(guid)");
+        WorldDatabase.DirectExecute("ALTER TABLE creature_queststarter ADD PRIMARY KEY(id,quest)");
+        ApplyRescueMigration(campsMigration);
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    if (campsMigration && *campsMigration)
+    {
+        sObjectMgr->LoadWDBCreatureTemplates();
+        sObjectMgr->LoadCreatureTemplates();
+    }
 
     sObjectMgr->LoadTrinityStrings();
     sObjectMgr->LoadItemTemplates();
@@ -145,4 +175,6 @@ void CheckDesperatePlan()
 }
 }
 
+#ifndef LEGION_VASHJIR_RESCUE_FIXTURE_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckDesperatePlan, false); }
+#endif
