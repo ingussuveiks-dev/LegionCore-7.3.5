@@ -147,3 +147,5 @@ Alliance *Promontory Point* var nodot pie īstā Taylor novietojuma uz Promontor
 Abos arhīvos saskan vēl 36 vēsturisko uzdevumu priekšnoteikumi, un tiem neatradu izmantojamu piedāvājumu. Palikušas 48 neklasificētas atslēgtu priekšnoteikumu saites. [Vēsturisko priekšnoteikumu audits](historical-disabled-predecessor-routes-2026-12-19.md)
 
 Abās Vashj’ir alās atjaunotas degvielas stacijas. Serverī pārbaudītas piecas īstās devas, pieci maisījumu rezultāti, pilnas somas, atmešana un atlīdzība pēc pareizā inženiera pārbaudes abās frakcijās. Kopā noņemtas 482 aizstātas būves un atrites datnes ar 27 666 711 438 baitiem. [Degvielas staciju audits](vashjir-fuel-station-2026-12-19.md)
+
+Abiem *Fiends from the Netherworld* piedāvājumiem atjaunots *… It Will Come* atlīdzības priekšnoteikums. Serverī pārbaudīta astoņu īsto pretinieku ieskaite abās frakcijās ar spēlētāju, petu un grupu, kā arī abas atlīdzības. Kopā noņemtas 486 aizstātas būves un atrites datnes ar 27 865 525 380 baitiem. [Nether Fiends audits](vashjir-nether-fiends-2026-12-19.md)
