@@ -230,6 +230,6 @@ void CheckDragonsTale()
 }
 }
 
-#ifndef KAIROZDORMU_BRONZE_PROBE
+#if !defined(KAIROZDORMU_BRONZE_PROBE) && !defined(KAIROZDORMU_POWER_PROBE)
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckDragonsTale, false); }
 #endif

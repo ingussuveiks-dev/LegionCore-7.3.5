@@ -40,12 +40,13 @@ void ApplyMigration(char const* path)
 
 void Load(char const* update)
 {
+    char const* powerUpdate = std::getenv("LEGION_NAGRAND_POWER_UPDATE");
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
     sql.replace(sql.find(" WHERE ID IN"), std::string::npos,
-        " WHERE ID IN(35989,35990,35991,35992,35993,35994,36000,36157,36158,39019)");
-    LoadBarrensQuests(sql.c_str(), 10);
+        " WHERE ID IN(35989,35990,35991,35992,35993,35994,36000,36004,36157,36158,39019)");
+    LoadBarrensQuests(sql.c_str(), 11);
     auto links = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(35989,35994)");
     Require(links && links->GetRowCount() == 2, "The native follow-up quest relationships are missing");
     do
@@ -69,9 +70,9 @@ void Load(char const* update)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
         "(SourceTypeOrReferenceId=15 AND SourceGroup=16796) OR "
         "(SourceTypeOrReferenceId=19 AND SourceEntry IN(35990,35991,35992,35993,35994,36158))");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,876)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,841,876)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(825,840,876)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319,169470,169472,169473)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid=25700051");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=233775");
     for (char const* table : {"creature_template", "conditions", "spell_scene", "spell_script_names", "gameobject", "gameobject_loot_template"})
@@ -82,6 +83,18 @@ void Load(char const* update)
     ApplyMigration(update);
     ApplyMigration(std::getenv("LEGION_KHADGAR_CORES_UPDATE"));
     ApplyMigration(std::getenv("LEGION_KHADGAR_EYES_UPDATE"));
+    if (powerUpdate)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry=230872");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_scripts SELECT * FROM legion_world.areatrigger_scripts WHERE entry=7897");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_actions SELECT * FROM legion_world.areatrigger_actions WHERE entry=3227 AND customEntry=7897");
+        for (char const* table : {"gameobject_template", "areatrigger_scripts", "areatrigger_actions"})
+        {
+            auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+            Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Power Unleashed migration requires isolated temporary tables");
+        }
+        ApplyMigration(powerUpdate);
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     sObjectMgr->LoadScriptNames();

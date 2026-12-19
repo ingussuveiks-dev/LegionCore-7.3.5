@@ -3,6 +3,9 @@
 #undef NUMISMATICS_NATIVE_SUPPORT_ONLY
 #include "GroupMgr.h"
 #include "KairozdormuTrail.h"
+#ifdef KAIROZDORMU_POWER_PROBE
+#include "ConditionMgr.h"
+#endif
 #include <fstream>
 
 namespace KhadgarTask { void AddSC_talador_khadgar_task(); }
@@ -14,6 +17,9 @@ namespace KairozdormuTrail { void AddSC_nagrand_kairozdormu_trail(); }
 #endif
 #if defined(KAIROZDORMU_BRONZE_PROBE) && !defined(KAIROZDORMU_BRONZE_BASELINE)
 namespace KairozdormuTrail { void AddSC_nagrand_tarnished_bronze(); }
+#endif
+#if defined(KAIROZDORMU_POWER_PROBE) && !defined(KAIROZDORMU_POWER_BASELINE)
+namespace KairozdormuTrail { void AddSC_nagrand_power_unleashed(); }
 #endif
 
 namespace
@@ -41,8 +47,8 @@ void LoadFugitiveDragon(bool loadTrail = false)
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35994,35995,36000,36004,36206)");
-    LoadBarrensQuests(sql.c_str(), 5);
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35989,35994,35995,36000,36004,36206)");
+    LoadBarrensQuests(sql.c_str(), 6);
     auto links = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(35994,35995,36000,36206)");
     Require(links && links->GetRowCount() == 4, "Missing native ring quest relations");
     do
@@ -59,8 +65,8 @@ void LoadFugitiveDragon(bool loadTrail = false)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35994,35995,36000,36004,36206)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35994,35995,36000,36004,36206)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup=16796");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,876)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319,169363)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,841,876)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319,169363,169470,169472,169473)");
     for (auto const* name : {"creature_template", "conditions", "spell_scene", "spell_script_names"})
     {
         auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
@@ -94,6 +100,21 @@ void LoadFugitiveDragon(bool loadTrail = false)
     ApplyUpdate("LEGION_NAGRAND_BRONZE_UPDATE");
 #endif
     }
+#ifdef KAIROZDORMU_POWER_PROBE
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(230872,230874)");
+#ifndef KAIROZDORMU_POWER_BASELINE
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_scripts SELECT * FROM legion_world.areatrigger_scripts WHERE entry=7897");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_template SELECT * FROM legion_world.areatrigger_template WHERE entry=3227");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_data SELECT * FROM legion_world.areatrigger_data WHERE entry=3227");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_actions SELECT * FROM legion_world.areatrigger_actions WHERE entry=3227");
+    for (auto const* name : {"gameobject_template", "areatrigger_scripts", "areatrigger_actions"})
+    {
+        auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Power Unleashed requires isolated portal and trigger data");
+    }
+    ApplyUpdate("LEGION_NAGRAND_POWER_UPDATE");
+#endif
+#endif
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     sObjectMgr->LoadScriptNames();
@@ -105,12 +126,16 @@ void LoadFugitiveDragon(bool loadTrail = false)
 #if defined(KAIROZDORMU_BRONZE_PROBE) && !defined(KAIROZDORMU_BRONZE_BASELINE)
     Trail::AddSC_nagrand_tarnished_bronze();
 #endif
+#if defined(KAIROZDORMU_POWER_PROBE) && !defined(KAIROZDORMU_POWER_BASELINE)
+    Trail::AddSC_nagrand_power_unleashed();
+#endif
 #if defined(KAIROZDORMU_TRAIL_PROBE) && !defined(KAIROZDORMU_TRAIL_BASELINE)
     if (loadTrail)
         Trail::AddSC_nagrand_kairozdormu_trail();
 #endif
     sScriptMgr->SwapScriptContext(true);
-#if defined(KAIROZDORMU_BRONZE_PROBE) && !defined(KAIROZDORMU_BRONZE_BASELINE)
+#if (defined(KAIROZDORMU_BRONZE_PROBE) && !defined(KAIROZDORMU_BRONZE_BASELINE)) || \
+    (defined(KAIROZDORMU_POWER_PROBE) && !defined(KAIROZDORMU_POWER_BASELINE))
     sAreaTriggerDataStore->LoadAreaTriggerScripts();
     sAreaTriggerDataStore->LoadAreaTriggerActionsAndData();
 #endif
@@ -127,6 +152,14 @@ void LoadFugitiveDragon(bool loadTrail = false)
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+#ifdef KAIROZDORMU_POWER_PROBE
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sSpellMgr->LoadSpellScene();
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 400000);
+    ObjectAccessor::SetGuidSize(HighGuid::AreaTrigger, 100000);
+    sObjectMgr->GetGenerator<HighGuid::Item>()->Set(360040000);
+#endif
     if (loadTrail)
     {
         sObjectMgr->LoadCreatureTemplateAddons();
