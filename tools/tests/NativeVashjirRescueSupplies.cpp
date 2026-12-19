@@ -177,4 +177,6 @@ void CheckRescueSupplies()
 }
 }
 
+#ifndef LEGION_VASHJIR_SUPPLY_FIXTURE_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckRescueSupplies, false); }
+#endif
