@@ -11,6 +11,7 @@ constexpr uint32 Archmage = 83823, Spawn = 14620011, MapId = TowerMap, Menu = 16
 constexpr uint32 PlanOption = 0, ScryingOption = 1, UpgradeOption = 2, SecondScryingOption = 4, KhadgarPhase = 167764;
 constexpr uint32 KirinTorOption = 5, KirinTorCleanup = 170199;
 constexpr uint32 UnbrokenCircleOption = 3, UnbrokenCircleStart = 170589, UnbrokenCircleCleanup = 170590;
+constexpr uint32 PrisonerOption = 6, PrisonerStart = 170609, PrisonerCleanup = 170610;
 constexpr uint32 RingBeamSummon = 174588, RingBeamArea = 174575, RingVision = 174577;
 constexpr uint32 UpgradeQuest = KairozdormuTrail::PowerUnleashed;
 constexpr uint32 ReturnToTower = 84792, UpgradeComplete = 84794;
@@ -22,6 +23,7 @@ Position const KirinTorBeamPoint{3169.89f, 757.608f, 81.2703f, 0.f};
 Position const FoundryBeamPoint{3170.27f, 758.013f, 81.2705f, 0.f};
 Position const CordanaPoint{3175.99f, 777.092f, 78.3903f, 0.5110f};
 Position const WoundedKhadgarPoint{3179.616f, 776.222f, 78.335f, 1.0624f};
+Position const InterrogationPoint{3224.55f, 786.205f, 80.8672f};
 
 struct RitualBeam
 {
@@ -61,6 +63,7 @@ constexpr Chapter SecondScrying{SecondScryingQuest, 169745, SecondScryingScene, 
 constexpr Chapter KirinTor{KirinTorQuest, 170197, KirinTorScene, 1008, KirinTorCleanup, KirinTorCredit, 45500, 180000, 24.0f, &KirinTorBeam};
 constexpr Chapter UnbrokenCircle{UnbrokenCircleQuest, UnbrokenCircleStart, UnbrokenCircleScene, 1012, UnbrokenCircleCleanup,
     UnbrokenCircleCredit, 62800, 180000, 24.0f, &FoundryBeam};
+constexpr Chapter Prisoner{PrisonerQuest, PrisonerStart, PrisonerScene, 1013, PrisonerCleanup, PrisonerCredit, 76000, 180000, 85.0f};
 
 Chapter const* ChapterForOption(Player const& player, uint32 option)
 {
@@ -76,6 +79,8 @@ Chapter const* ChapterForOption(Player const& player, uint32 option)
         return &KirinTor;
     if (option == UnbrokenCircleOption)
         return &UnbrokenCircle;
+    if (option == PrisonerOption)
+        return &Prisoner;
     return nullptr;
 }
 
@@ -96,13 +101,13 @@ void CancelChapter(Player& player, Chapter const& chapter)
     player.RemoveAurasDueToSpell(KhadgarPhase);
     if (chapter.Beam)
         player.RemoveAurasDueToSpell(chapter.Beam->ContactAura);
-    if (chapter.Quest == SecondScryingQuest || chapter.Quest == UnbrokenCircleQuest)
+    if (chapter.Quest == SecondScryingQuest || chapter.Quest == UnbrokenCircleQuest || chapter.Quest == PrisonerQuest)
         player.RemoveAurasDueToSpell(CordanaPhase);
 }
 
 void ClearStaleScenes(Player& player)
 {
-    for (auto const* chapter : {&AllianceIntro, &HordeIntro, &Scrying, &Upgrade, &SecondScrying, &KirinTor, &UnbrokenCircle})
+    for (auto const* chapter : {&AllianceIntro, &HordeIntro, &Scrying, &Upgrade, &SecondScrying, &KirinTor, &UnbrokenCircle, &Prisoner})
         if (player.HasAura(chapter->StartSpell))
             CancelChapter(player, *chapter);
     player.RemoveAurasDueToSpell(StandingInLight);
@@ -233,6 +238,8 @@ struct npc_talador_khadgar_task : ScriptedAI
             text = 24622;
         else if (CanWatch(player, UnbrokenCircle))
             text = 24667;
+        else if (CanWatch(player, Prisoner))
+            text = 24673;
         if (!text)
             return false;
 
@@ -269,8 +276,8 @@ struct npc_talador_khadgar_task : ScriptedAI
         if (cast != SPELL_CAST_OK || !player->HasAura(chapter->StartSpell) ||
             !player->HasSceneStatus(chapter->Scene, SCENE_LAUNCH) || player->HasSceneStatus(chapter->Scene, SCENE_COMPLETE))
         {
-            if (chapter == &KirinTor || chapter == &UnbrokenCircle)
-                TC_LOG_WARN("quest", "Khadgar ritual %u did not launch: cast %u, aura %u, launch %u, complete %u", chapter->Quest,
+            if (chapter == &KirinTor || chapter == &UnbrokenCircle || chapter == &Prisoner)
+                TC_LOG_WARN("quest", "Khadgar scene %u did not launch: cast %u, aura %u, launch %u, complete %u", chapter->Quest,
                     unsigned(cast), unsigned(player->HasAura(chapter->StartSpell)), unsigned(player->HasSceneStatus(chapter->Scene, SCENE_LAUNCH)),
                     unsigned(player->HasSceneStatus(chapter->Scene, SCENE_COMPLETE)));
             CancelChapter(*player, *chapter);
@@ -312,7 +319,8 @@ struct npc_talador_khadgar_task : ScriptedAI
         bool const witnessedBeam = !chapter.Beam || (attempt.LightTime &&
             (chapter.Beam->RequireExpiredAura ? attempt.VisionExpired : player.HasAura(chapter.Beam->ContactAura, attempt.Beam)) &&
             GetMSTimeDiffToNow(attempt.LightTime) >= chapter.Beam->MinimumAfterEntry);
-        if (complete && CanContinue(player, attempt) && GetMSTimeDiffToNow(attempt.Start) >= chapter.EarliestCompletion && witnessedBeam)
+        bool const witnessedPrisoner = &chapter != &Prisoner || attempt.WitnessedInterrogation || IsAtInterrogation(player);
+        if (complete && CanContinue(player, attempt) && GetMSTimeDiffToNow(attempt.Start) >= chapter.EarliestCompletion && witnessedBeam && witnessedPrisoner)
         {
             attempt.CastingCredit = true;
             player.CastSpell(&player, chapter.FinishSpell, true);
@@ -395,6 +403,8 @@ struct npc_talador_khadgar_task : ScriptedAI
             Player* player = ObjectAccessor::FindPlayer(pending->first);
             if (player && CanContinue(*player, pending->second) && StartDelayedBeam(pending->second))
             {
+                if (pending->second.Route == &Prisoner && !pending->second.WitnessedInterrogation && IsAtInterrogation(*player))
+                    pending->second.WitnessedInterrogation = true;
                 ++pending;
                 continue;
             }
@@ -417,7 +427,14 @@ private:
         uint32 LightTime = 0;
         bool BeamStarted = false;
         bool VisionExpired = false;
+        bool WitnessedInterrogation = false;
     };
+
+    static bool IsAtInterrogation(Player const& player)
+    {
+        return player.GetExactDist(&InterrogationPoint) <= 14.0f &&
+            player.IsWithinLOS(InterrogationPoint.GetPositionX(), InterrogationPoint.GetPositionY(), InterrogationPoint.GetPositionZ() + 1.0f);
+    }
 
     bool StartDelayedBeam(Attempt& attempt)
     {
@@ -464,6 +481,7 @@ private:
             !player.IsSpectator() && !player.HasPendingTeleport() && player.GetQuestStatus(chapter.Quest) == QUEST_STATUS_INCOMPLETE &&
             (chapter.Quest != KirinTorQuest || player.GetQuestRewardStatus(HunterHunted)) &&
             (chapter.Quest != UnbrokenCircleQuest || HasUnbrokenCirclePrerequisites(player)) &&
+            (chapter.Quest != PrisonerQuest || HasPrisonerPrerequisites(player)) &&
             me->GetExactDist(&player) <= chapter.Range;
     }
 
@@ -520,7 +538,7 @@ class spell_talador_khadgar_task_credit : public SpellScript
 
     bool Validate(SpellInfo const* info) override
     {
-        for (auto const* chapter : {&AllianceIntro, &Scrying, &Upgrade, &SecondScrying, &KirinTor, &UnbrokenCircle})
+        for (auto const* chapter : {&AllianceIntro, &Scrying, &Upgrade, &SecondScrying, &KirinTor, &UnbrokenCircle, &Prisoner})
             if (info->Id == chapter->FinishSpell)
                 return info->GetEffect(EFFECT_0, DIFFICULTY_NONE)->MiscValue == int32(chapter->Credit);
         return false;
@@ -537,7 +555,7 @@ class spell_talador_khadgar_task_credit : public SpellScript
     SpellCastResult CheckCleanup()
     {
         uint32 const spell = GetSpellInfo()->Id;
-        if (spell != SecondScryingCleanup && spell != KirinTorCleanup && spell != UnbrokenCircleCleanup)
+        if (spell != SecondScryingCleanup && spell != KirinTorCleanup && spell != UnbrokenCircleCleanup && spell != PrisonerCleanup)
             return SPELL_CAST_OK;
 
         auto* player = GetCaster()->ToPlayer();
@@ -661,7 +679,7 @@ public:
     {
         UpdateScryingActors(*player);
         if (player->GetMapId() == MapId)
-            for (auto const* chapter : {&KirinTor, &UnbrokenCircle})
+            for (auto const* chapter : {&KirinTor, &UnbrokenCircle, &Prisoner})
                 if (player->GetQuestStatus(chapter->Quest) == QUEST_STATUS_COMPLETE && !player->GetQuestObjectiveData(chapter->Quest, chapter->Credit))
                     player->IncompleteQuest(chapter->Quest);
     }

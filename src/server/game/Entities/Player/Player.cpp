@@ -3443,6 +3443,11 @@ bool KhadgarTask::HasUnbrokenCirclePrerequisites(Player const& player)
         player.GetQuestRewardStatus(36012) && player.GetQuestRewardStatus(36013);
 }
 
+bool KhadgarTask::HasPrisonerPrerequisites(Player const& player)
+{
+    return player.GetQuestRewardStatus(UnbrokenCircleQuest) && player.GetQuestRewardStatus(36014);
+}
+
 Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, uint32 npcflagmask2)
 {
     // unit checks
@@ -19966,6 +19971,18 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
             return false;
         }
         if (!KhadgarTask::HasUnbrokenCirclePrerequisites(*this))
+            return false;
+    }
+
+    if (quest->GetQuestId() == KhadgarTask::PrisonerQuest)
+    {
+        if (!GetQuestObjectiveData(KhadgarTask::PrisonerQuest, KhadgarTask::PrisonerCredit))
+        {
+            if (GetQuestStatus(KhadgarTask::PrisonerQuest) == QUEST_STATUS_COMPLETE)
+                IncompleteQuest(KhadgarTask::PrisonerQuest);
+            return false;
+        }
+        if (!KhadgarTask::HasPrisonerPrerequisites(*this))
             return false;
     }
 

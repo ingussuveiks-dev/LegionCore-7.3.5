@@ -39,7 +39,8 @@ void ApplyMigration(char const* path)
     }
 }
 
-void Load(char const* update, char const* hunterUpdate = nullptr, char const* kirinTorUpdate = nullptr, char const* foundryUpdate = nullptr)
+void Load(char const* update, char const* hunterUpdate = nullptr, char const* kirinTorUpdate = nullptr,
+    char const* foundryUpdate = nullptr, char const* prisonerUpdate = nullptr)
 {
     char const* powerUpdate = std::getenv("LEGION_NAGRAND_POWER_UPDATE");
     char const* highmaulUpdate = std::getenv("LEGION_HIGHMAUL_RING_UPDATE");
@@ -49,16 +50,16 @@ void Load(char const* update, char const* hunterUpdate = nullptr, char const* ki
     WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
         "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35989,35990,35994,36000,36005,36006,36007,36009,36016)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35989,35990,35994,36000,36005,36006,36007,36009,36016)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35989,35990,35994,36000,36005,36006,36007,36009,36016,36017)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35989,35990,35994,36000,36005,36006,36007,36009,36016,36017)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu SELECT * FROM legion_world.gossip_menu WHERE MenuID=16796");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=16796");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
         "(SourceTypeOrReferenceId IN(14,15) AND SourceGroup=16796) OR "
-        "(SourceTypeOrReferenceId=19 AND SourceEntry IN(35990,35991,35992,35993,35994,35998,36005,36016,36158))");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,841,845,853,857,876,879)");
+        "(SourceTypeOrReferenceId=19 AND SourceEntry IN(35990,35991,35992,35993,35994,35998,36005,36016,36017,36158))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,841,845,853,857,858,876,879)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(825,840,845,876)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319,169470,169472,169473,169746,170076,170197,170199,170590,174577,174588,178041)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319,169470,169472,169473,169746,170076,170197,170199,170590,170610,174577,174588,178041)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid=25700051");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=233775");
     for (char const* table : {"creature_template", "conditions", "gossip_menu", "spell_scene", "spell_script_names", "gameobject", "gameobject_loot_template"})
@@ -98,14 +99,15 @@ void Load(char const* update, char const* hunterUpdate = nullptr, char const* ki
     }
     ApplyMigration(kirinTorUpdate);
     ApplyMigration(foundryUpdate);
+    ApplyMigration(prisonerUpdate);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
     sql.replace(sql.find(" WHERE ID IN"), std::string::npos,
-        " WHERE ID IN(35989,35990,35991,35992,35993,35994,35997,35998,36000,36004,36005,36006,36007,36009,36010,36012,36013,36016,36157,36158,39019,39022)");
-    LoadBarrensQuests(sql.c_str(), 22);
+        " WHERE ID IN(35989,35990,35991,35992,35993,35994,35997,35998,36000,36004,36005,36006,36007,36009,36010,36012,36013,36014,36016,36017,36157,36158,39019,39022)");
+    LoadBarrensQuests(sql.c_str(), 24);
     auto links = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(35989,35994,35997,35998,36005)");
     Require(links && links->GetRowCount() == 5, "The native follow-up quest relationships are missing");
     do
