@@ -10,36 +10,8 @@ namespace
 constexpr uint32 FoundryMap = 1205, HeartQuest = 36009, KirinTor = 36007;
 constexpr uint32 FurnaceHeart = 76806, FurnaceHeartSpawn = 501883, QuestHeart = 115479;
 
-void LoadFoundryHeart(char const* update)
+void LoadFoundryCatalog()
 {
-    std::string sql =
-#include "NativeAshranReportingQuests.inc"
-        ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(36007,36009)");
-    LoadBarrensQuests(sql.c_str(), 2);
-
-    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(14620011,501883)");
-    WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
-        "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template SELECT * FROM legion_world.instance_template WHERE map=1205");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters SELECT * FROM legion_world.instance_encounters WHERE creditEntry=76806");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest=36009");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest=36009");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(76806,7680600,7680601,7680602)");
-    // Both variants start from the original scoped loot, even after release.
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template "
-        "WHERE Entry IN(76806,76809) AND NOT (Entry=76806 AND Item=115479)");
-    if (update)
-    {
-        auto table = WorldDatabase.Query("SHOW CREATE TABLE creature_loot_template");
-        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The Foundry candidate requires a private loot table");
-        ApplyHighmaulMigration(update);
-        auto row = WorldDatabase.Query("SELECT COUNT(*) FROM creature_loot_template WHERE Entry=76806 AND Item=115479 AND QuestRequired=1 AND LootMode=23");
-        Require(row && row->Fetch()[0].GetUInt64() == 1, "The native Foundry loot fixture did not load the candidate row");
-    }
-    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
-
     sObjectMgr->LoadScriptNames();
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_instance_blackrock_foundry();
@@ -83,6 +55,38 @@ void LoadFoundryHeart(char const* update)
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
 }
 
+void LoadFoundryHeart(char const* update)
+{
+    std::string sql =
+#include "NativeAshranReportingQuests.inc"
+        ;
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(36007,36009)");
+    LoadBarrensQuests(sql.c_str(), 2);
+
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(14620011,501883)");
+    WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
+        "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template SELECT * FROM legion_world.instance_template WHERE map=1205");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters SELECT * FROM legion_world.instance_encounters WHERE creditEntry=76806");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest=36009");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest=36009");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(76806,7680600,7680601,7680602)");
+    // Both variants start from the original scoped loot, even after release.
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template "
+        "WHERE Entry IN(76806,76809) AND NOT (Entry=76806 AND Item=115479)");
+    if (update)
+    {
+        auto table = WorldDatabase.Query("SHOW CREATE TABLE creature_loot_template");
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The Foundry candidate requires a private loot table");
+        ApplyHighmaulMigration(update);
+        auto row = WorldDatabase.Query("SELECT COUNT(*) FROM creature_loot_template WHERE Entry=76806 AND Item=115479 AND QuestRequired=1 AND LootMode=23");
+        Require(row && row->Fetch()[0].GetUInt64() == 1, "The native Foundry loot fixture did not load the candidate row");
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    LoadFoundryCatalog();
+}
+
 struct FoundryVisit
 {
     InstanceMap& Raid;
@@ -98,6 +102,35 @@ struct FoundryVisit
                 Visit(*player, Tower, Return);
                 player->UnbindInstance(FoundryMap, Raid.GetDifficultyID());
             }
+    }
+};
+
+struct FoundryParty
+{
+    Group Party;
+    std::array<LootPlayer*, 3> Members;
+
+    explicit FoundryParty(std::array<LootPlayer*, 3> members) : Members(members)
+    {
+        Party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(Members.front()->GetGUIDLow(), 0);
+        sGroupMgr->AddGroup(&Party);
+        Party.ConvertToRaid(false);
+        Party.SetLootMethod(PERSONAL_LOOT);
+        for (auto* player : Members)
+        {
+            player->SetGroup(&Party, 0);
+            Group::MemberSlot slot;
+            slot.Guid = player->GetGUID();
+            slot.Class = player->getClass();
+            const_cast<Group::MemberSlotList&>(Party.GetMemberSlots()).push_back(slot);
+        }
+    }
+
+    ~FoundryParty()
+    {
+        for (auto* player : Members)
+            player->SetGroup(nullptr, 0);
+        sGroupMgr->RemoveGroup(&Party);
     }
 };
 
@@ -127,30 +160,7 @@ void CheckHeartMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
         }
     }
 
-    Group party;
-    party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(playerId, 0);
-    sGroupMgr->AddGroup(&party);
-    party.ConvertToRaid(false);
-    party.SetLootMethod(PERSONAL_LOOT);
-    struct Detach
-    {
-        Group& Party;
-        std::array<LootPlayer*, 3> Members;
-        ~Detach()
-        {
-            for (auto* player : Members)
-                player->SetGroup(nullptr, 0);
-            sGroupMgr->RemoveGroup(&Party);
-        }
-    } detach{party, {&traveler, &member, &late}};
-    for (auto* player : detach.Members)
-    {
-        player->SetGroup(&party, 0);
-        Group::MemberSlot slot;
-        slot.Guid = player->GetGUID();
-        slot.Class = player->getClass();
-        const_cast<Group::MemberSlotList&>(party.GetMemberSlots()).push_back(slot);
-    }
+    FoundryParty party({&traveler, &member, &late});
 
     {
         MapInstanced host(FoundryMap, 325);
@@ -261,4 +271,6 @@ void CheckFoundryHeart()
 }
 }
 
+#ifndef LEGION_FOUNDRY_SHARED_FIXTURE
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckFoundryHeart, false); }
+#endif
