@@ -346,6 +346,7 @@ void Check()
 {
     auto const* update = std::getenv("LEGION_KHADGAR_TASK_UPDATE");
     Load(update);
+    sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, sConfigMgr->GetFloatDefault("MaxGroupXPDistance", 74.0f));
     auto const* placement = sObjectMgr->GetCreatureData(KhadgarSpawn);
     Require(placement, "The restored Zangarra Khadgar placement is missing");
     Map tower(MapId, 320, 0, DIFFICULTY_NONE);

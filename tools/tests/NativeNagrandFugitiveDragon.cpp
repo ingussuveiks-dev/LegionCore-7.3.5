@@ -9,6 +9,9 @@ namespace KhadgarTask { void AddSC_talador_khadgar_task(); }
 #ifndef KAIROZDORMU_BASELINE
 namespace KairozdormuTrail { void AddSC_nagrand_kairozdormu_crossroads(); }
 #endif
+#if defined(KAIROZDORMU_TRAIL_PROBE) && !defined(KAIROZDORMU_TRAIL_BASELINE)
+namespace KairozdormuTrail { void AddSC_nagrand_kairozdormu_trail(); }
+#endif
 
 namespace
 {
@@ -30,7 +33,7 @@ void ApplyUpdate(char const* variable)
     }
 }
 
-void LoadFugitiveDragon()
+void LoadFugitiveDragon(bool loadTrail = false)
 {
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
@@ -46,7 +49,7 @@ void LoadFugitiveDragon()
     } while (links->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid=14620011 OR (map=1116 AND id IN(84702,84708))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(315880,14620011) OR (map=1116 AND id IN(84702,84708))");
     WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
         "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
@@ -54,7 +57,7 @@ void LoadFugitiveDragon()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35994,36000,36206,35995)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup=16796");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,876)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319,169363)");
     for (auto const* name : {"creature_template", "conditions", "spell_scene", "spell_script_names"})
     {
         auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
@@ -67,6 +70,15 @@ void LoadFugitiveDragon()
     auto bindings = WorldDatabase.Query("SELECT COUNT(*) FROM creature_template WHERE entry IN(84702,84708) AND ScriptName='npc_nagrand_kairozdormu_crossroads'");
     Require(bindings && bindings->Fetch()[0].GetUInt32() == 2, "Both Nagrand actors must load their crossroads AI");
 #endif
+    if (loadTrail)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon SELECT * FROM legion_world.creature_template_addon "
+            "WHERE entry IN(84702,84708,86100,86101,88585,86102,86103,86279,86302)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry=86279");
+#if defined(KAIROZDORMU_TRAIL_PROBE) && !defined(KAIROZDORMU_TRAIL_BASELINE)
+        ApplyUpdate("LEGION_NAGRAND_TRAIL_UPDATE");
+#endif
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     sObjectMgr->LoadScriptNames();
@@ -74,6 +86,10 @@ void LoadFugitiveDragon()
     KhadgarTask::AddSC_talador_khadgar_task();
 #ifndef KAIROZDORMU_BASELINE
     Trail::AddSC_nagrand_kairozdormu_crossroads();
+#endif
+#if defined(KAIROZDORMU_TRAIL_PROBE) && !defined(KAIROZDORMU_TRAIL_BASELINE)
+    if (loadTrail)
+        Trail::AddSC_nagrand_kairozdormu_trail();
 #endif
     sScriptMgr->SwapScriptContext(true);
     sObjectMgr->LoadTrinityStrings();
@@ -89,6 +105,19 @@ void LoadFugitiveDragon()
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+    if (loadTrail)
+    {
+        sObjectMgr->LoadCreatureTemplateAddons();
+        sScriptDataStore->LoadSpellScriptNames();
+        sScriptDataStore->ValidateSpellScripts();
+        sAchievementMgr->LoadAchievementReferenceList();
+        sAchievementMgr->LoadCriteriaList();
+        sAchievementMgr->LoadAchievementCriteriaData();
+        sAchievementMgr->LoadRewards();
+        sAchievementMgr->LoadCompletedAchievements();
+        LootIdSet lootIds;
+        LootTemplates_Creature.LoadAndCollectLootIds(lootIds);
+    }
     ObjectAccessor::SetGuidSize(HighGuid::Player, 360050);
     ObjectAccessor::SetGuidSize(HighGuid::Creature, TowerSpawn + 64);
     sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(TowerSpawn + 1);

@@ -1,0 +1,21 @@
+# The Dragon's Tale (36206)
+
+The original quest defines five Temporal Anomalies and a final discovery objective. The runtime carried their creature templates, quest markers and the original Kairozdormu corpse. It had no clue placements, clue events, discovery callback or Khadgar and Chromie placement at the Time-Lost Glade.
+
+The repair places the original anomaly entries in the order 86100, 86101, 88585, 86102 and 86103. Their positions use the Legion quest POIs and the corresponding extracted 7.3.5 ground. The third marker is at bridge height 157.503. The terrain beneath it is at 111.419. The quest's saved objective counters select the next clue. An actual approach to its private marker requires range and line of sight. The original visual aura 171925 identifies each orb. The fourth clue also publishes the original Time-Lost Gordunni Ogre, with native combat abilities and the accepted player's scope. The traveler can continue without an extra kill objective.
+
+Discovery requires the five clues and the original body (86302, spawn 315880), with its native feign-death aura, within range and line of sight. The original spell 169363 dispatches the discovery objective to that traveler and publishes the scoped conversation bunny. The nearby Glade pair uses the authored introduction lines. Khadgar takes the normal quest reward and offers Tarnished Bronze (35995).
+
+Sampled the period recordings from the quest offer through the uphill path, including the gold orb at 0:44, the third clue on the bridge near 1:51, fighting the fourth clue's ogre at 2:41–3:01, the gold memory at 3:32, the actual clearing near 4:03 and the Tarnished Bronze offer after delivery at 4:23 in the longer recording. The short recording corroborates the path past the orb and the passage to the Glade. The original broadcast records, time-lost ghost visual and existing mounts and creatures supply the presentation. The exact transient actor positions, movements and emotes are reconstructed. The recording review used sampled visible frames and onscreen dialogue. [Full route recording](https://www.youtube.com/watch?v=ug1UaVsmoOM) · [Short alternate route](https://www.youtube.com/watch?v=vv04iOs7pSA) · [Original route coordinates](https://www.wow-pro.com/draenor-legendary-ring-and-follower-quests/)
+
+## Verification
+
+The original release inputs reproduced no clue or body progression. The repaired server probe used native quest actions for both factions. It checked the order, bridge height, repeat and early approaches, abandoning and restoring the trail, the private ambush with player and pet finishers, the actual body, and a nearby party member carrying the same quest at the configured 74-yard group radius. Each traveler earned six objectives, turned in at the Glade and accepted Tarnished Bronze.
+
+The first repaired probes reached the body with the crossroads area cached in the fixture. The live client movement path updates that area cache. The test now uses the same native area update between locations, and the encounter waits for spell 169363's original area group 4005 to admit the current area. Native data contains area 7377 in that group.
+
+Fugitive Dragon and both earlier Khadgar quest scenes passed their retained checks. With the normal group radius, the nearby party member who did not play the scene kept an incomplete objective. The corrected probe, retained checks, fixture shutdown and canonical start and shutdown completed with exit 0 and no new diagnostics. SQL27 is `RELEASED` with updater hash `F997375CFA4047F1E92BBE9AA013A7D3D41D02B5`. The promoted link map confirms the staged `Player.obj` and `zone_wod_nagrand.obj`. Canonical executable SHA-256 `BB1DA498C08E945B13EDEDD35EA25FCC2FA642F2F4E52EF1FDC239D284688B52`.
+
+Archived 242 receipts under `build-extractors/bin/Release/fixed/2026-12-18-nagrand-dragons-tale/`. Manifest SHA-256 `0C6F84D567B0574B708C9C99589FACD0F23D16528773ACF66ED2EC44BD22AE63`. Removed 19 temporary build files and two superseded rollback files totaling 1,171,974,234 bytes. Deletion manifest SHA-256 `EF0422C5FB54A0C09066C5B658A41BBF27C27176D5C0FEBB0E04505E6250881B`.
+
+Client traversal, the reconstructed movement and voices, and the separate Spirit of Kairozdormu fight remain open.

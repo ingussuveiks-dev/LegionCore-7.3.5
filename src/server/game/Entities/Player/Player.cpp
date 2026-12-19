@@ -3465,13 +3465,19 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
         !canSeeOrDetect(creature))
         return nullptr;
 
-    if (creature->GetMapId() == KairozdormuTrail::MapId && creature->GetEntry() == KairozdormuTrail::Khadgar &&
-        creature->GetHomePosition().GetExactDist(&KairozdormuTrail::Crossroads) <= 5.0f)
+    if (creature->GetMapId() == KairozdormuTrail::MapId && creature->GetEntry() == KairozdormuTrail::Khadgar)
     {
-        auto* summon = creature->ToTempSummon();
-        if (!summon || summon->IsDespawn() || summon->GetSummonerGUID() != GetGUID() || !KairozdormuTrail::CanMeet(*this) ||
-            !canSeeOrDetect(creature) || !IsWithinLOSInMap(creature))
-            return nullptr;
+        Position const home = creature->GetHomePosition();
+        bool const atCrossroads = home.GetExactDist(&KairozdormuTrail::Crossroads) <= 5.0f;
+        bool const inGlade = home.GetExactDist(&KairozdormuTrail::Glade) <= 5.0f;
+        if (atCrossroads || inGlade)
+        {
+            auto* summon = creature->ToTempSummon();
+            bool const eligible = atCrossroads ? KairozdormuTrail::CanMeet(*this) : KairozdormuTrail::CanMeetInGlade(*this);
+            if (!summon || summon->IsDespawn() || summon->GetSummonerGUID() != GetGUID() || !eligible ||
+                !canSeeOrDetect(creature) || !IsWithinLOSInMap(creature))
+                return nullptr;
+        }
     }
 
     if (creature->GetMapId() == IsleElsiaBreadcrumbs::MapId && creature->GetEntry() == IsleElsiaBreadcrumbs::Elsia &&
