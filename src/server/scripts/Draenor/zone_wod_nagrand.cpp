@@ -846,7 +846,7 @@ void AddSC_wod_nagrand_bazwix()
 }
 
 #include "nagrand_grommashar.h"
-#include "nagrand_kairozdormu_trail.h"
+#include "nagrand_tarnished_bronze.h"
 
 void AddSC_wod_nagrand()
 {
@@ -861,5 +861,6 @@ void AddSC_wod_nagrand()
     AddSC_grommashar_quests();
     KairozdormuTrail::AddSC_nagrand_kairozdormu_crossroads();
     KairozdormuTrail::AddSC_nagrand_kairozdormu_trail();
+    KairozdormuTrail::AddSC_nagrand_tarnished_bronze();
     AddSC_stonecrag_archaeology();
 }

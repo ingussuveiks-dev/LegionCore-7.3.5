@@ -230,4 +230,6 @@ void CheckDragonsTale()
 }
 }
 
+#ifndef KAIROZDORMU_BRONZE_PROBE
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckDragonsTale, false); }
+#endif

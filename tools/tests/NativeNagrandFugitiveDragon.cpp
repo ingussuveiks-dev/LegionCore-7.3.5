@@ -12,6 +12,9 @@ namespace KairozdormuTrail { void AddSC_nagrand_kairozdormu_crossroads(); }
 #if defined(KAIROZDORMU_TRAIL_PROBE) && !defined(KAIROZDORMU_TRAIL_BASELINE)
 namespace KairozdormuTrail { void AddSC_nagrand_kairozdormu_trail(); }
 #endif
+#if defined(KAIROZDORMU_BRONZE_PROBE) && !defined(KAIROZDORMU_BRONZE_BASELINE)
+namespace KairozdormuTrail { void AddSC_nagrand_tarnished_bronze(); }
+#endif
 
 namespace
 {
@@ -38,10 +41,10 @@ void LoadFugitiveDragon(bool loadTrail = false)
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35994,36000,36206,35995)");
-    LoadBarrensQuests(sql.c_str(), 4);
-    auto links = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(35994,36000,36206)");
-    Require(links && links->GetRowCount() == 3, "Missing native ring quest relations");
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35994,35995,36000,36004,36206)");
+    LoadBarrensQuests(sql.c_str(), 5);
+    auto links = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(35994,35995,36000,36206)");
+    Require(links && links->GetRowCount() == 4, "Missing native ring quest relations");
     do
     {
         if (auto* next = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(links->Fetch()[1].GetUInt32())))
@@ -53,8 +56,8 @@ void LoadFugitiveDragon(bool loadTrail = false)
     WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
         "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35994,36000,36206,35995)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35994,36000,36206,35995)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35994,35995,36000,36004,36206)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35994,35995,36000,36004,36206)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup=16796");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,876)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319,169363)");
@@ -78,6 +81,18 @@ void LoadFugitiveDragon(bool loadTrail = false)
 #if defined(KAIROZDORMU_TRAIL_PROBE) && !defined(KAIROZDORMU_TRAIL_BASELINE)
         ApplyUpdate("LEGION_NAGRAND_TRAIL_UPDATE");
 #endif
+#if defined(KAIROZDORMU_BRONZE_PROBE) && !defined(KAIROZDORMU_BRONZE_BASELINE)
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_scripts SELECT * FROM legion_world.areatrigger_scripts WHERE entry=8082");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_template SELECT * FROM legion_world.areatrigger_template WHERE entry IN(3460,3510)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_data SELECT * FROM legion_world.areatrigger_data WHERE entry IN(3460,3510)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE areatrigger_actions SELECT * FROM legion_world.areatrigger_actions WHERE entry IN(3460,3510)");
+    for (auto const* name : {"areatrigger_scripts", "areatrigger_actions"})
+    {
+        auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Tarnished Bronze requires isolated trigger data");
+    }
+    ApplyUpdate("LEGION_NAGRAND_BRONZE_UPDATE");
+#endif
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -87,11 +102,18 @@ void LoadFugitiveDragon(bool loadTrail = false)
 #ifndef KAIROZDORMU_BASELINE
     Trail::AddSC_nagrand_kairozdormu_crossroads();
 #endif
+#if defined(KAIROZDORMU_BRONZE_PROBE) && !defined(KAIROZDORMU_BRONZE_BASELINE)
+    Trail::AddSC_nagrand_tarnished_bronze();
+#endif
 #if defined(KAIROZDORMU_TRAIL_PROBE) && !defined(KAIROZDORMU_TRAIL_BASELINE)
     if (loadTrail)
         Trail::AddSC_nagrand_kairozdormu_trail();
 #endif
     sScriptMgr->SwapScriptContext(true);
+#if defined(KAIROZDORMU_BRONZE_PROBE) && !defined(KAIROZDORMU_BRONZE_BASELINE)
+    sAreaTriggerDataStore->LoadAreaTriggerScripts();
+    sAreaTriggerDataStore->LoadAreaTriggerActionsAndData();
+#endif
     sObjectMgr->LoadTrinityStrings();
     sObjectMgr->LoadCreatureTemplates();
     sObjectMgr->LoadCreatureClassLevelStats();

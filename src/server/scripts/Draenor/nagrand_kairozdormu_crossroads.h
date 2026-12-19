@@ -37,11 +37,14 @@ struct ActorOptions
     ActorRole Role = ActorRole::Questgiver;
     uint32 Quest = 0;
     uint32 Lifetime = 0;
+    uint32 Properties = ConversationProperties;
+    uint32 Spell = 0;
+    uint64 Health = 0;
 };
 
 TempSummon* PlaceActor(Player& owner, uint32 entry, Position const& position, ActorOptions const& options = {})
 {
-    auto const* properties = sSummonPropertiesStore.LookupEntry(ConversationProperties);
+    auto const* properties = sSummonPropertiesStore.LookupEntry(options.Properties);
     if (!properties)
         return nullptr;
 
@@ -53,6 +56,7 @@ TempSummon* PlaceActor(Player& owner, uint32 entry, Position const& position, Ac
         return nullptr;
 
     summon->SetHomePosition(position);
+    summon->SetCreatedBySpell(options.Spell);
     summon->SetPhaseId(owner.GetPhases(), false);
     summon->AddPlayerInPersonnalVisibilityList(owner.GetGUID());
     if (options.Quest)
@@ -75,6 +79,12 @@ TempSummon* PlaceActor(Player& owner, uint32 entry, Position const& position, Ac
     }
 
     summon->InitStats(options.Lifetime);
+    if (options.Health)
+    {
+        summon->SetCreateHealth(options.Health);
+        summon->SetMaxHealth(options.Health);
+        summon->SetFullHealth();
+    }
     if (!map->AddToMap(static_cast<Creature*>(summon.get())))
     {
         owner.GetSummonList(entry)->remove(summon->GetGUID());
@@ -90,8 +100,14 @@ void Speak(Creature& speaker, Player& player, uint32 text, uint32 sound)
     Trinity::BroadcastTextBuilder builder(&speaker, CHAT_MSG_MONSTER_SAY, text, &player);
     Trinity::LocalizedPacketDo<Trinity::BroadcastTextBuilder> localized(builder);
     localized(&player);
-    speaker.PlayDirectSound(sound, &player);
+    if (sound)
+        speaker.PlayDirectSound(sound, &player);
 }
+
+constexpr uint32 TarnishedRoleMenu = 16887, SpiritOfKairozdormu = 84744;
+Position const KairozArena{3742.f, 4070.f, 216.742f, 3.27f};
+bool CanSelectTarnishedRole(Player& player, Creature const& actor);
+bool StartTarnishedBronze(Player& player, Creature& actor, uint32 role);
 
 struct npc_nagrand_kairozdormu_crossroads : ScriptedAI
 {
@@ -101,6 +117,33 @@ struct npc_nagrand_kairozdormu_crossroads : ScriptedAI
     {
         if (AtSite(*me, Khadgar, Crossroads) && quest->GetQuestId() == DragonsTale)
             Speak(*me, *player, FollowTrail, FollowTrailSound);
+        if (AtSite(*me, Khadgar, Glade) && quest->GetQuestId() == TarnishedBronze)
+            if (auto* chromie = FindActor(*player, Chromie, Glade))
+                Speak(*chromie, *player, 86318, 43847);
+    }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        auto& current = player->PlayerTalkClass->GetGossipMenu();
+        if (menu != TarnishedRoleMenu || menu != current.GetMenuId() || !current.GetItem(option) ||
+            !CanSelectTarnishedRole(*player, *me))
+            return;
+
+        auto const offer = _roleOffer.lock();
+        if (!offer || offer->load() || offer != player->GetQuestCancellationReceipt(TarnishedBronze))
+            return;
+
+        if (StartTarnishedBronze(*player, *me, option))
+        {
+            _roleOffer.reset();
+            player->PlayerTalkClass->ClearMenus();
+            player->PlayerTalkClass->SendCloseGossip();
+        }
+    }
+
+    void RememberRoleOffer(Player& player)
+    {
+        _roleOffer = player.GetQuestCancellationReceipt(TarnishedBronze);
     }
 
     void UpdateAI(uint32 /*diff*/) override
@@ -132,6 +175,31 @@ struct npc_nagrand_kairozdormu_crossroads : ScriptedAI
 
 private:
     bool _greeted = false;
+    std::weak_ptr<QuestCancellationReceipt const> _roleOffer;
+};
+
+class KairozdormuQuestgiverScript final : public CreatureScript
+{
+public:
+    KairozdormuQuestgiverScript() : CreatureScript("npc_nagrand_kairozdormu_crossroads") { }
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        return new npc_nagrand_kairozdormu_crossroads(creature);
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (!CanSelectTarnishedRole(*player, *creature))
+            return false;
+        auto* ai = dynamic_cast<npc_nagrand_kairozdormu_crossroads*>(creature->AI());
+        if (!ai)
+            return false;
+        ai->RememberRoleOffer(*player);
+        player->PrepareGossipMenu(creature, TarnishedRoleMenu, true);
+        player->SendPreparedGossip(creature);
+        return true;
+    }
 };
 
 class player_nagrand_kairozdormu_crossroads : public PlayerScript
@@ -146,7 +214,8 @@ public:
 
         if (player->GetExactDist(&Crossroads) <= ApproachRange && CanMeet(*player))
             PlacePair(*player, Crossroads, ChromieAtCrossroads);
-        if (player->GetExactDist(&Glade) <= ApproachRange && CanMeetInGlade(*player))
+        if (player->GetExactDist(&Glade) <= ApproachRange && CanMeetInGlade(*player) &&
+            !FindActor(*player, SpiritOfKairozdormu, KairozArena))
             PlacePair(*player, Glade, ChromieInGlade);
     }
 
@@ -173,7 +242,7 @@ private:
 
 void AddSC_nagrand_kairozdormu_crossroads()
 {
-    RegisterCreatureAI(npc_nagrand_kairozdormu_crossroads);
+    new KairozdormuQuestgiverScript();
     new player_nagrand_kairozdormu_crossroads();
 }
 }
