@@ -4433,8 +4433,15 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     if (entry == NespirahContact::Voice && spellId == NespirahContact::SummonVoice)
     {
         nespirahListener = summoner ? summoner->ToPlayer() : nullptr;
-        if (!nespirahListener || GetId() != 0 || !nespirahListener->IsAlive() || nespirahListener->GetAreaId() != 4962 ||
-            !properties || properties->ID != 492 || !nespirahListener->IsWithinDist3d(&pos, 20.0f))
+        if (!nespirahListener || GetId() != 0 || !nespirahListener->IsAlive() || !properties || properties->ID != 492 ||
+            !nespirahListener->IsWithinDist3d(&pos, 20.f))
+            return nullptr;
+        // The WMO area changes at standing height next to the original Duarn.
+        // The actual chamber actor already defines the interaction boundary.
+        ObjectGuid const duarnGuid = ObjectGuid::Create<HighGuid::Creature>(GetId(), NespirahContact::Duarn, NespirahContact::DuarnSpawn);
+        Creature const* duarn = GetCreature(duarnGuid);
+        if (!duarn || !duarn->IsAlive() || !duarn->IsWithinDistInMap(nespirahListener, NespirahContact::DialogueRange) ||
+            !duarn->IsWithinLOSInMap(nespirahListener) || !duarn->IsWithinDist3d(&pos, 20.f))
             return nullptr;
         nespirahQuest = nespirahListener->GetTeam() == HORDE ? NespirahContact::HordeRitual : NespirahContact::AllianceRitual;
         if (nespirahListener->GetQuestStatus(nespirahQuest) != QUEST_STATUS_INCOMPLETE ||

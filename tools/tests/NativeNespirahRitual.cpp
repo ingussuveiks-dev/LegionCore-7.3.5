@@ -70,6 +70,26 @@ void CheckRitual()
         Require(!player.CanRewardQuest(quest, false) && player.GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE,
             "An old COMPLETE entry without the ritual still passed native reward validation");
 
+        // The extracted WMO reports a different area one yard above the spawn
+        // while Duarn is still in interaction range and line of sight.
+        Position const spawn = duarn.GetPosition();
+        Position standing = spawn;
+        standing.m_positionZ += 1.f;
+        Move(player, standing);
+        RefreshZone(player);
+        Require(player.GetAreaId() == 4969 && player.IsWithinDistInMap(&duarn, INTERACTION_DISTANCE) &&
+            player.IsWithinLOSInMap(&duarn), "The physical Duarn floor did not reproduce the WMO boundary");
+        if (std::getenv("LEGION_NESPIRAH_RITUAL_GEOMETRY_BASELINE"))
+        {
+            player.CastSpell(&player, 77621, true);
+            Require(!FindVoice(player) && !player.GetQuestObjectiveData(questId, Duarn),
+                "The prior area-only publication guard no longer blocked the original adjacent player");
+            player.GetSession()->SetPlayer(nullptr);
+            visitor.GetSession()->SetPlayer(nullptr);
+            std::cout << "EXPECTED COUNTERFACTUAL the genuine Duarn floor was rejected by the fixed AreaID gate\n";
+            return;
+        }
+
         BeginContact(player, duarn, true, 1);
         Creature* voice = FindVoice(player);
         uint32 const voiceArea = voice ? map.GetAreaId(voice->GetPositionX(), voice->GetPositionY(), voice->GetPositionZ()) : 0;
@@ -89,7 +109,7 @@ void CheckRitual()
         TickRitual(duarn, player, visitor, 6000);
         Require(!FindVoice(player) && !player.GetQuestObjectiveData(questId, Duarn), "Leaving the chamber left the private ritual advancing");
 
-        Move(player, duarn.GetPosition());
+        Move(player, standing);
         RefreshZone(player);
         BeginContact(player, duarn, true, 1);
         Require(FindVoice(player), "Returning to Duarn did not allow a fresh selection");

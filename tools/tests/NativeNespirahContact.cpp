@@ -20,7 +20,7 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
     std::string const spawns = "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(160678,160680)";
     WorldDatabase.DirectExecute((spawns + (includeQuarry ? " OR (map=0 AND areaId=4962 AND id IN(41466,41467,41494,41495,41520,41540,41810))" : "")).c_str());
     std::string const templates = "CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template WHERE "
-        "entry IN(39397,39875,40161,40162,40163,40398,41531,42013)";
+        "entry IN(39397,39875,40161,40162,40163,40398,41531,41731,41795,42013)";
     WorldDatabase.DirectExecute((templates + (includeQuarry ? " OR entry IN(39179,41466,41467,41494,41495,41520,41540,41555,41633,41810)" :
         captureMigration ? " OR entry=41520" : "")).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + questList).c_str());
@@ -53,11 +53,13 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
     WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName=CASE entry "
         "WHEN 39397 THEN 'npc_vashjir_damplight_attacker' WHEN 40162 THEN 'npc_vashjir_damplight_attacker' "
         "WHEN 40161 THEN 'npc_vashjir_damplight_fathom_lord' WHEN 40163 THEN 'npc_vashjir_damplight_defense' "
-        "WHEN 40398 THEN 'npc_vashjir_gadra_spirit' WHEN 42013 THEN 'npc_vashjir_dominated_shark' END "
-        "WHERE entry IN(39397,40161,40162,40163,40398,42013)");
+        "WHEN 40398 THEN 'npc_vashjir_gadra_spirit' WHEN 42013 THEN 'npc_vashjir_dominated_shark' "
+        "WHEN 41731 THEN 'npc_vashjir_overseer_idrakess' WHEN 41795 THEN 'npc_vashjir_idrakess_mistress' END "
+        "WHERE entry IN(39397,40161,40162,40163,40398,41731,41795,42013)");
     WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES "
         "(75312,'spell_vashjir_damplight_tsunami'),(78287,'spell_vashjir_orb_of_suggestion'),"
-        "(78296,'spell_vashjir_eat_naga'),(78297,'spell_vashjir_shark_return')");
+        "(78296,'spell_vashjir_eat_naga'),(78297,'spell_vashjir_shark_return'),"
+        "(77897,'spell_vashjir_remove_idrakess_sphere')");
     if (migration)
         ApplyFixtureMigration(migration);
     if (includeQuarry || captureMigration)

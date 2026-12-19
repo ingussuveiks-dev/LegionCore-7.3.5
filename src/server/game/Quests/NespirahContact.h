@@ -7,6 +7,8 @@ namespace NespirahContact
 {
 constexpr uint32 QuestId = 25900;
 constexpr uint32 Duarn = 41531;
+constexpr uint32 DuarnSpawn = 160680;
+constexpr float DialogueRange = 18.f;
 constexpr uint32 ObjectiveId = 9025900;
 constexpr uint32 AllianceRitual = 25916;
 constexpr uint32 HordeRitual = 25990;

@@ -113,7 +113,7 @@ public:
             using namespace NespirahContact;
             return IsChamberDuarn(*me) && me->IsAlive() && player.IsAlive() && player.IsInWorld() && !player.IsBeingTeleported() &&
                 player.GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(questId, Duarn) &&
-                me->IsWithinDistInMap(&player, 18.0f) && me->IsWithinLOSInMap(&player);
+                me->IsWithinDistInMap(&player, DialogueRange) && me->IsWithinLOSInMap(&player);
         }
 
         Creature* ResolveVoice(ObjectGuid const& guid, Player const& player, std::shared_ptr<QuestCancellationReceipt const> const& receipt) const
@@ -208,6 +208,6 @@ private:
 
     static bool IsChamberDuarn(Creature const& creature)
     {
-        return creature.GetMapId() == 0 && creature.GetDBTableGUIDLow() == 160680 && creature.GetEntry() == NespirahContact::Duarn;
+        return creature.GetMapId() == 0 && creature.GetDBTableGUIDLow() == NespirahContact::DuarnSpawn && creature.GetEntry() == NespirahContact::Duarn;
     }
 };
