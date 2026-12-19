@@ -794,6 +794,7 @@ public:
 #include "vashjir_nespirah_contact.h"
 #include "vashjir_deepseeker_crab.h"
 #include "vashjir_idrakess_ritual.h"
+#include "vashjir_losing_ground.h"
 
 class vashjir_first_vision : public PlayerScript
 {
@@ -876,6 +877,7 @@ void AddSC_zone_vashjir()
     RegisterCreatureAI(npc_vashjir_swiftfin_escape);
     RegisterSpellScript(spell_vashjir_swiftfin_launch);
     RegisterSpellScript(spell_vashjir_swiftfin_instruction);
+    RegisterCreatureAI(npc_vashjir_injured_lookout);
     RegisterCreatureAI(npc_vashjir_deepseeker_crab);
     RegisterSpellScript(spell_vashjir_hurl_crab_net);
     RegisterCreatureAI(npc_vashjir_overseer_idrakess);
