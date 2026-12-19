@@ -11,6 +11,27 @@ from audit_level_quests import (
 
 
 class InstanceRewardAuditTest(unittest.TestCase):
+    def test_removed_quest_groups_leave_new_offers_and_item_findings_visible(self):
+        examples = (
+            (9, (6,)), (440, (10, 32, 110, 113, 162)), (357, (4267,)), (1517, (2202,)),
+            (-263, (26, 27, 28, 29, 30, 31, 272)),
+        )
+        for category, quests in examples:
+            for quest in quests:
+                with self.subTest(quest=quest):
+                    original = {
+                        "id": quest, "sort": category, "disabled": False, "offer_reference": False,
+                        "findings": ["item_acquisition_untraced", "quest_start_route_untraced"],
+                    }
+                    retired = original.copy()
+                    classify_retired_route(retired)
+                    self.assertIn("retired_route", retired)
+                    self.assertEqual(retired["findings"], ["item_acquisition_untraced"])
+                    for active in (dict(original, offer_reference=True), dict(original, sort=0)):
+                        classify_retired_route(active)
+                        self.assertNotIn("retired_route", active)
+                        self.assertEqual(active["findings"], original["findings"])
+
     def test_retired_item_offers_require_the_original_starters_and_no_live_route(self):
         examples = (
             (361, 85, (2839,)), (460, 130, (3317,)), (830, 14, (4881,)),
