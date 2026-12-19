@@ -95,14 +95,23 @@ struct boss_grimrail_enforcers : public BossAI
         }
     }
 
-    void JustDied(Unit* /*killer*/) override
+    void JustDied(Unit* killer) override
     {
         events.Reset();
-        uint32 enforCount = instance->GetData(DATA_G_ENFOR_DIED) + 1;
+        if (instance->GetBossState(DATA_G_ENFORCERS) == DONE)
+            return;
+
+        uint32 enforCount = 0;
+        for (uint32 entry : enforcers)
+            if (Creature* enforcer = ObjectAccessor::GetCreature(*me, instance->GetGuidData(entry)); enforcer && !enforcer->IsAlive())
+                ++enforCount;
         instance->SetData(DATA_G_ENFOR_DIED, enforCount);
 
-        if (enforCount == 3)
+        if (instance->GetBossState(DATA_G_ENFORCERS) == DONE)
+        {
+            instance->CreditScriptedEncounter(NPC_AHRIOK_DUGRU, me, killer);
             instance->DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, 41213);
+        }
     }
 };
 
@@ -129,10 +138,10 @@ public:
             events.RescheduleEvent(EVENT_LAVA_SWEEP, 14000);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
             Talk(SAY_MAKOGG_DEATH);
-            boss_grimrail_enforcers::JustDied(NULL);
+            boss_grimrail_enforcers::JustDied(killer);
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         }
 
@@ -212,10 +221,10 @@ public:
             events.RescheduleEvent(EVENT_SWITCH_TARGET, 10000);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
             Talk(SAY_NEESA_DEATH);
-            boss_grimrail_enforcers::JustDied(NULL);
+            boss_grimrail_enforcers::JustDied(killer);
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
             summons.DespawnAll();
         }
@@ -319,11 +328,11 @@ public:
             events.RescheduleEvent(EVENT_SANGUINE_SPHERE, 30000);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
             Talk(SAY_DUGRU_DEATH);
             me->RemoveFlag(OBJECT_FIELD_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
-            boss_grimrail_enforcers::JustDied(NULL);
+            boss_grimrail_enforcers::JustDied(killer);
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         }
 

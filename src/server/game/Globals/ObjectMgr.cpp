@@ -4225,6 +4225,7 @@ void ObjectMgr::LoadInstanceEncounters()
         switch (creditType)
         {
             case ENCOUNTER_CREDIT_KILL_CREATURE:
+            case ENCOUNTER_CREDIT_SCRIPTED:
             {
                 CreatureTemplate const* creatureInfo = GetCreatureTemplate(creditEntry);
                 if (!creatureInfo)

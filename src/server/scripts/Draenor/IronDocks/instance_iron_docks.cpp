@@ -3,6 +3,7 @@
 */
 
 #include "iron_docks.h"
+#include "DB2Stores.h"
 
 class instance_iron_docks : public InstanceMapScript
 {
@@ -257,20 +258,31 @@ public:
 
         void WriteSaveDataMore(std::ostringstream& data) override
         {
-            for (uint8 i = 0; i < 7; i++)
-                data << (uint32)m_uiDialogs[i] << " ";
+            for (uint32 dialog : m_uiDialogs)
+                data << dialog << ' ';
         }
 
         void ReadSaveDataMore(std::istringstream& data) override
         {
-            for (uint8 i = 0; i < 5; i++)
+            for (uint32& dialog : m_uiDialogs)
             {
-                uint32 tmpDlg;
-                data >> tmpDlg;
-                if (tmpDlg != DONE)
-                    tmpDlg = NOT_STARTED;
-                m_uiDialogs[i] = tmpDlg;
+                uint32 value = NOT_STARTED;
+                data >> value;
+                dialog = value == DONE ? DONE : NOT_STARTED;
             }
+
+            // Older saves missed the Enforcers bit and could set Skulloc's bit before both officers died.
+            uint32 mask = GetCompletedEncounterMask();
+            for (auto [encounter, boss] : {std::pair{1748u, DATA_G_ENFORCERS}, {1754u, DATA_SKULLOC}})
+                if (auto const* record = sDungeonEncounterStore.LookupEntry(encounter))
+                {
+                    uint32 const bit = 1u << record->Bit;
+                    if (GetBossState(boss) == DONE)
+                        mask |= bit;
+                    else
+                        mask &= ~bit;
+                }
+            SetCompletedEncountersMask(mask);
         }
     };
 };

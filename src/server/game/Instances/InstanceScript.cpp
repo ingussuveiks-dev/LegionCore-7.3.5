@@ -742,6 +742,23 @@ uint32 InstanceScript::GetCompletedEncounterMask() const
     return completedEncounters;
 }
 
+void InstanceScript::CreditScriptedEncounter(uint32 representativeEntry, Creature* defeated, Unit* lastAttacker)
+{
+    if (!defeated || defeated->IsAlive() || defeated->GetMap() != instance || !defeated->IsDamageEnoughForLootingAndReward())
+        return;
+
+    Player* credited = defeated->GetLootRecipient();
+    if (!credited && lastAttacker)
+        credited = lastAttacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+    if (!credited || credited->GetMap() != instance || !credited->CanContact() || credited->IsSpectator())
+        return;
+
+    uint32 const before = GetCompletedEncounterMask();
+    instance->UpdateEncounterState(ENCOUNTER_CREDIT_SCRIPTED, representativeEntry, defeated, credited);
+    if (GetCompletedEncounterMask() != before)
+        SaveToDB();
+}
+
 void InstanceScript::SendEncounterUnit(uint32 type, Unit* unit /*= nullptr*/, uint8 param1 /*= 0*/, uint8 param2 /*= 0*/)
 {
     if (!instance)

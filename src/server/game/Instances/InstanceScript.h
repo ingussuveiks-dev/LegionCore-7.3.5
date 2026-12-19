@@ -302,6 +302,7 @@ class TC_GAME_API InstanceScript : public ZoneScript
 
         void SetCompletedEncountersMask(uint32 newMask);
         uint32 GetCompletedEncounterMask() const;
+        void CreditScriptedEncounter(uint32 representativeEntry, Creature* defeated, Unit* lastAttacker);
 
         // Only used by areatriggers that inherit from OnlyOnceAreaTriggerScript
         void MarkAreaTriggerDone(uint32 id) { _activatedAreaTriggers.insert(id); }

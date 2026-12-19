@@ -67,7 +67,7 @@ struct boss_encounter_skulloc : public BossAI
             instance->SetBossState(DATA_SKULLOC, IN_PROGRESS);
     }
 
-    void JustDied(Unit* /*killer*/) override
+    void JustDied(Unit* killer) override
     {
         events.Reset();
 
@@ -77,9 +77,9 @@ struct boss_encounter_skulloc : public BossAI
                 if (!enfor->IsAlive())
                     bossDiedCount++;
 
-        if (bossDiedCount == 3)
+        if (bossDiedCount == 3 && instance->SetBossState(DATA_SKULLOC, DONE))
         {
-            instance->SetBossState(DATA_SKULLOC, DONE);
+            instance->CreditScriptedEncounter(NPC_SKULLOC, me, killer);
             instance->DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, 41681);
         }
     }
@@ -118,12 +118,12 @@ public:
             me->SummonCreature(NPC_BACKDRAFT, 6861.77f, -990.17f, 23.13f, 3.0f);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
             me->RemoveFlag(OBJECT_FIELD_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
             summons.DespawnAll();
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-            boss_encounter_skulloc::JustDied(NULL);
+            boss_encounter_skulloc::JustDied(killer);
 
         }
 
@@ -261,10 +261,10 @@ public:
             events.RescheduleEvent(EVENT_BERSERKER_LEAP, 10000);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
             me->GetMotionMaster()->Clear(false);
-            boss_encounter_skulloc::JustDied(NULL);
+            boss_encounter_skulloc::JustDied(killer);
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
 
             if (Creature* turret = instance->instance->GetCreature(instance->GetGuidData(NPC_BLACKHAND_TURRET)))
@@ -355,9 +355,9 @@ public:
                     DoCast(turret, SPELL_RIDE_VEHICLE, false);
         }
 
-        void JustDied(Unit* /*killer*/)
+        void JustDied(Unit* killer) override
         {
-            boss_encounter_skulloc::JustDied(NULL);
+            boss_encounter_skulloc::JustDied(killer);
 
             if (auto turret = instance->instance->GetCreature(instance->GetGuidData(NPC_BLACKHAND_TURRET)))
             {
