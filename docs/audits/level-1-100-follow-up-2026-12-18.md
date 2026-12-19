@@ -149,3 +149,5 @@ Abos arhīvos saskan vēl 36 vēsturisko uzdevumu priekšnoteikumi, un tiem neat
 Abās Vashj’ir alās atjaunotas degvielas stacijas. Serverī pārbaudītas piecas īstās devas, pieci maisījumu rezultāti, pilnas somas, atmešana un atlīdzība pēc pareizā inženiera pārbaudes abās frakcijās. Kopā noņemtas 482 aizstātas būves un atrites datnes ar 27 666 711 438 baitiem. [Degvielas staciju audits](vashjir-fuel-station-2026-12-19.md)
 
 Abiem *Fiends from the Netherworld* piedāvājumiem atjaunots *… It Will Come* atlīdzības priekšnoteikums. Serverī pārbaudīta astoņu īsto pretinieku ieskaite abās frakcijās ar spēlētāju, petu un grupu, kā arī abas atlīdzības. Kopā noņemtas 486 aizstātas būves un atrites datnes ar 27 865 525 380 baitiem. [Nether Fiends audits](vashjir-nether-fiends-2026-12-19.md)
+
+Pārbaudīti vēl 14 vēsturiskie uzdevumi, tostarp vecās darbības pie Eitrigg, Neeru un Bath’rah. Atlikušas 34 neklasificētas atslēgtu priekšnoteikumu saites. [Vēsturisko skriptu audits](historical-quest-callbacks-2026-12-19.md)
