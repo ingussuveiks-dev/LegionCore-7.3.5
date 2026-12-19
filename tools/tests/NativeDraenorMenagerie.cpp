@@ -31,7 +31,7 @@ template struct FixtureAccess<MenagerieResetClock, &World::m_NextDailyQuestReset
 namespace
 {
 using namespace DraenorMenagerie;
-constexpr uint32 PetSupplies = 118697, MenageriePlot = 81;
+constexpr uint32 PetSupplies = 118697, PetCharm = 116415, MenageriePlot = 81;
 
 class Estate final : public Garrison
 {
@@ -231,8 +231,40 @@ void CheckFaction(bool horde)
         plot->BuildingInfo.PacketInfo->GarrBuildingID == 42, "The original unlock did not open level one");
     Require(player.CanTakeQuest(basicQuest, false) && !player.CanTakeQuest(highQuest, false), "Level one published the wrong daily");
 
+    auto verifyBasicDaily = [&]
+    {
+        auto const tier = plot->BuildingInfo.PacketInfo->GarrBuildingID;
+        Move(player, giver.GetPosition());
+        Accept(player, giver, daily);
+        Require(player.GetQuestStatus(daily) == QUEST_STATUS_INCOMPLETE && !player.GetItemCount(Mark),
+            "The original daily did not start without a Mark of Pet Mastery");
+        uint32 const before = player.GetItemCount(PetCharm);
+        Reward(player, giver, daily);
+        Require(!player.IsQuestDailyRewarded(daily) && player.GetItemCount(PetCharm) == before,
+            "The original daily rewarded a player without a victory");
+        estate.Update(16000);
+        map.RemoveAllObjectsInRemoveList();
+        auto& challenger = FindActor(player, Rotation[(reset / DAY) % Rotation.size()].Actor);
+        pet->Health = 1000;
+        auto* battle = ClickChallenge(player, challenger);
+        Require(battle, "The lower-tier daily could not enter its original challenger battle");
+        DriveCombat(*battle, player, true);
+        Require(player.GetQuestStatus(daily) == QUEST_STATUS_COMPLETE && player.GetItemCount(Mark) == 1,
+            "A real lower-tier victory did not deliver exactly one Mark of Pet Mastery");
+        Move(player, giver.GetPosition());
+        Reward(player, giver, daily);
+        Reward(player, giver, daily);
+        Require(player.IsQuestDailyRewarded(daily) && !player.HasItemCount(Mark) &&
+            player.GetItemCount(PetCharm) == before + 8, "The original daily did not trade the Mark for exactly eight Pet Charms");
+        std::cout << "SITE lower-tier daily " << daily << " building=" << tier << " native battle, Mark and eight Pet Charms\n";
+    };
+    verifyBasicDaily();
+
     // Load the native completed upgrade in this isolated site, preserving the real daily entry points.
     plot->BuildingInfo.PacketInfo->GarrBuildingID = 168;
+    Require(!player.CanTakeQuest(highQuest, false), "An upgrade evaded the daily cooldown from the lower-tier quest");
+    reset += DAY;
+    player.DailyReset();
     Require(player.CanTakeQuest(highQuest, false) && !player.CanTakeQuest(basicQuest, false) &&
         !player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(opposite), false), "The daily did not enforce tier and faction");
     Accept(player, giver, mastery);
@@ -320,8 +352,10 @@ void CheckFaction(bool horde)
         "Real turn-in did not consume the mark and award exactly one Big Bag of Pet Supplies");
     plot->BuildingInfo.PacketInfo->GarrBuildingID = 167;
     Require(!player.CanTakeQuest(basicQuest, false), "A building-tier change evaded the shared daily cooldown");
+    reset += DAY;
     player.DailyReset();
     Require(player.CanTakeQuest(basicQuest, false), "The next daily reset failed to unlock the lower-tier daily");
+    verifyBasicDaily();
     std::cout << "SITE mastery " << mastery << " all fifteen teams, real pests, loss, forfeiture, stale attempt and one real reward\n";
 }
 
