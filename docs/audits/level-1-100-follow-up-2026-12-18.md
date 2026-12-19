@@ -175,3 +175,5 @@ Klasificēti pēdējie 13 gadījumi, kuriem visi priekšnoteikumi bija atslēgti
 Abi atgriešanās uzdevumi seko Hallazeal atlīdzībai un nododami pie savas alas Erunak. *Defending the Rift* pārbaudīti 15 īsti naga, peta un grupas ieskaite, kā arī abas izvēles atlīdzības uz klints. Atjaunotais Nazgrim neuzbrūk Alliance ceļā pie Taylor. Kopā noņemtas 572 aizstātas būves un atrites datnes ar 32 274 901 573 baitiem. [Abyssal Breach audits](vashjir-abyssal-breach-2026-12-19.md)
 
 Divpadsmit veci kvesti ar ieslēgtu priekšnoteikuma ierakstu klasificēti kā izņemti vai aizstāti. Darba datos un abos arhīvos tiem nav sākšanas attiecību. Atlikušas 26 rindas ar iespējotu alternatīvu, tostarp 14 ar agrākiem servera pārbaudes pierādījumiem. [Vēsturisko alternatīvu audits](historical-alternative-predecessors-2026-12-19.md)
+
+*Translations…*, *Delivery for Orendil*, *Cruel’s Intentions* un *Overlord* ar esošo kodu pārbaudīti līdz atlīdzībai. 8280 un 11490 pārbaudīti agrāk. No 26 aktīvajām alternatīvām sešas vēl prasa pārbaudi. Kopā noņemtas 576 aizstātas būves un atrites datnes ar 32 473 735 573 baitiem. [Aktīvo alternatīvu pārbaudes](active-alternative-quest-checks-2026-12-19.md)
