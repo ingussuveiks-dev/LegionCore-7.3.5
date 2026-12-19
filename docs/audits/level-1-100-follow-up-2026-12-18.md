@@ -159,3 +159,5 @@ Abas *The Wavespeaker* nodošanas darbojas pie Valoren. *Free Wil’hai* ieskait
 *… It Will Come* atjaunots Luring Totem. Abās frakcijās pārbaudīta faktiskā aktivizēšana, atmešana un atkārtošana, Ick’thys izpeldēšana, peta pēdējais sitiens, smadzeņu laupījums, atlīdzība un abu turpinājumu atvēršana. Kopā noņemtas 517 aizstātas būves un atrites datnes ar 29 420 977 982 baitiem. [Ick’thys audits](vashjir-ickthys-lure-2026-12-19.md)
 
 Klasificēti vēl desmit vēsturiskie uzdevumi ar vienu atslēgtu priekšnoteikumu. Atlikušas 24 neklasificētas saites, tostarp *Lore for a Price* ar Talvash piedāvājumu abos arhīvos. Izgāja 41 audita pārbaude. [Atsevišķo priekšnoteikumu audits](historical-standalone-predecessors-2026-12-19.md)
+
+*Unplug L’ghorek* un *Communing with the Ancient* izturēja pārbaudi līdz atlīdzībai. *Runestones of Binding* un *Ascend No More!* tagad seko faktiskai *Communing* nodošanai. *Twilight Extermination* un tā rūnakmens kļūst pieejami pēc abām atlīdzībām. Kopā noņemtas 521 aizstātas būves un atrites datne ar 29 619 963 338 baitiem. [L’ghorek piedāvājumu audits](vashjir-lghorek-admission-2026-12-19.md)
