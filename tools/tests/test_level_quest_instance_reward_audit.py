@@ -59,6 +59,23 @@ class InstanceRewardAuditTest(unittest.TestCase):
         self.assertIsNone(audit_prerequisites(links[13612], set())[1])
         self.assertEqual(audit_prerequisites((), {6541}), ([], None))
 
+    def test_retired_alternative_requires_the_archived_prerequisites_and_no_offer(self):
+        prerequisites, finding = audit_prerequisites((2783, 2623), {2783})
+        original = {"id": 2801, "sort": 4, "disabled": False, "offer_reference": False,
+                    "prerequisites": prerequisites,
+                    "findings": [finding, "quest_start_route_untraced", "item_acquisition_untraced"]}
+        retired = original.copy()
+        classify_retired_route(retired)
+        self.assertIn("retired_route", retired)
+        self.assertEqual(retired["findings"], ["item_acquisition_untraced", "retired_prerequisite_route"])
+        for variant in (dict(original, offer_reference=True), dict(original, sort=8), dict(original, id=2802),
+                        dict(original, prerequisites=prerequisites[:1]),
+                        dict(original, prerequisites=[dict(prerequisites[0], status="status_not_none"), prerequisites[1]]),
+                        dict(original, prerequisites=[prerequisites[0], dict(prerequisites[1], disabled=False)])):
+            classify_retired_route(variant)
+            self.assertNotIn("retired_route", variant)
+            self.assertEqual(variant["findings"], original["findings"])
+
     def test_legacy_zero_objectives_require_exact_quest_row_type_actor_and_amount(self):
         for key, source in (((40373, 286169, 0, 100166, 0), 39687), ((42449, 284257, 1, 137621, 0), 42448)):
             self.assertEqual(LEGACY_ZERO_OBJECTIVES.get(key), source)

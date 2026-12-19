@@ -503,6 +503,22 @@ RETIRED_BLOCKED_ROUTES = {
     26790: (406, 26789, "rewarded", "Unused Cataclysm Magmadar quest in Stonetalon"),
     28891: (1377, 28890, "rewarded", "Unoffered alternate Layo Starstrike Southwind record"),
 }
+# These retired quests retain both enabled and disabled prerequisite records.
+# An enabled record does not restore a documented removed offer.
+RETIRED_ALTERNATIVE_ROUTES = {
+    794: (363, (792,), (1499,), "Classic Burning Blade Medallion replaced by 25132"),
+    1119: (400, (621,), (1118,), "Classic Errands for Kravel in the Shimmering Flats"),
+    1159: (400, (1156,), (6627,), "Classic Thousand Needles Test of Faith chain"),
+    1369: (405, (1367,), (1386,), "Classic Desolace Magram centaur chain"),
+    1370: (405, (1368,), (1384,), "Classic Desolace Gelkis centaur chain"),
+    2801: (4, (2783,), (2623,), "Classic You Are Rakh'likh, Demon chain"),
+    3129: (357, (3128,), (3127,), "Classic Muisek reward replaced by 25391"),
+    4024: (1584, (4023,), (4022,), "Classic Cyrus Therepentous and Bael'Gar chain"),
+    8922: (440, (8912,), (8905, 8906, 8907, 8908, 8909, 8910, 8911, 10492), "Classic Dungeon Set 2 chain"),
+    9033: (3456, (9121,), (9122, 9123), "Classic Argent Dawn Naxxramas quest"),
+    9386: (-369, (9319,), (9339,), "Midsummer Festival Flamekeeper before 2.4"),
+    13373: (210, (13378,), (13379,), "Icecrown Horde bomber progression before 4.1"),
+}
 # These zero-amount rows survive the Legion quest splits documented in the
 # 90–100 audit. Match the exact objective so a changed requirement is visible.
 LEGACY_ZERO_OBJECTIVES = {
@@ -703,6 +719,16 @@ def classify_retired_route(record):
             return
     if record["offer_reference"]:
         return
+    alternative_finding = "previous_quest_disabled_with_alternative"
+    if alternative_finding in record["findings"] and (route := RETIRED_ALTERNATIVE_ROUTES.get(record["id"])):
+        sort, disabled, enabled, content = route
+        expected, _ = audit_prerequisites((*disabled, *enabled), set(disabled))
+        if record.get("sort") == sort and record.get("prerequisites") == expected:
+            record["retired_route"] = content
+            clear_untraced_routes(record)
+            record["findings"] = sorted("retired_prerequisite_route" if finding == alternative_finding else finding
+                                        for finding in record["findings"])
+            return
     for field, value, content, quests in RETIRED_QUESTS:
         if record.get(field) == value and record["id"] in quests:
             record["retired_route"] = content
