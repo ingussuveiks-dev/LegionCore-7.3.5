@@ -3428,6 +3428,14 @@ bool Player::CanInteractWithQuestGiver(Object* questGiver)
     return false;
 }
 
+bool KhadgarTask::CanMeetCordana(Player const& player)
+{
+    return player.GetMapId() == TowerMap && player.IsAlive() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+        !player.GetQuestRewardStatus(HunterHunted) && (player.GetQuestRewardStatus(SecondScryingQuest) ||
+        (player.GetQuestStatus(SecondScryingQuest) == QUEST_STATUS_COMPLETE &&
+            player.GetQuestObjectiveData(SecondScryingQuest, SecondScryingCredit) == 1));
+}
+
 Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, uint32 npcflagmask2)
 {
     // unit checks
@@ -3479,6 +3487,15 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
                 !canSeeOrDetect(creature) || !IsWithinLOSInMap(creature))
                 return nullptr;
         }
+    }
+
+    if (creature->GetMapId() == KhadgarTask::TowerMap && creature->GetEntry() == KhadgarTask::Cordana &&
+        creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == KhadgarTask::SecondScryingCleanup)
+    {
+        auto* cordana = creature->ToTempSummon();
+        if (!cordana || cordana->IsDespawn() || cordana->GetSummonerGUID() != GetGUID() ||
+            !KhadgarTask::CanMeetCordana(*this) || !canSeeOrDetect(cordana) || !IsWithinLOSInMap(cordana))
+            return nullptr;
     }
 
     if (creature->GetMapId() == IsleElsiaBreadcrumbs::MapId && creature->GetEntry() == IsleElsiaBreadcrumbs::Elsia &&

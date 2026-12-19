@@ -7,13 +7,16 @@
 
 namespace KhadgarTask
 {
-constexpr uint32 Archmage = 83823, Spawn = 14620011, MapId = 1116, Menu = 16796;
-constexpr uint32 PlanOption = 0, ScryingOption = 1, UpgradeOption = 2, KhadgarPhase = 167764;
+constexpr uint32 Archmage = 83823, Spawn = 14620011, MapId = TowerMap, Menu = 16796;
+constexpr uint32 PlanOption = 0, ScryingOption = 1, UpgradeOption = 2, SecondScryingOption = 4, KhadgarPhase = 167764;
 constexpr uint32 UpgradeQuest = KairozdormuTrail::PowerUnleashed;
 constexpr uint32 ReturnToTower = 84792, UpgradeComplete = 84794;
 constexpr uint32 BeamAnchor = 86688, ColumnOfLight = 173473, StandingInLight = 173462;
 constexpr uint32 AfterLightMinimum = 6500;
+constexpr uint32 CordanaPhase = 167860, WoundedKhadgarAnimation = 1034;
 Position const BeamPoint{3170.7f, 757.5f, 81.32f, 0.f};
+Position const CordanaPoint{3175.99f, 777.092f, 78.3903f, 0.5110f};
+Position const WoundedKhadgarPoint{3179.616f, 776.222f, 78.335f, 1.0624f};
 
 struct Chapter
 {
@@ -32,6 +35,7 @@ constexpr Chapter AllianceIntro{35989, 167768, AllianceScene, 977, 167842, 83860
 constexpr Chapter HordeIntro{35989, 173155, HordeScene, 1027, 167842, 83860, 95000, 150000, 24.0f};
 constexpr Chapter Scrying{35994, 169316, ScryingScene, 997, 169319, 84690, 50000, 90000, 40.0f};
 constexpr Chapter Upgrade{UpgradeQuest, 169473, UpgradeScene, 1028, 169472, UpgradeComplete, 30000, 180000, 18.0f};
+constexpr Chapter SecondScrying{SecondScryingQuest, 169745, SecondScryingScene, 1002, SecondScryingCleanup, SecondScryingCredit, 85000, 160000, 48.0f};
 
 Chapter const* ChapterForOption(Player const& player, uint32 option)
 {
@@ -41,6 +45,8 @@ Chapter const* ChapterForOption(Player const& player, uint32 option)
         return &Scrying;
     if (option == UpgradeOption)
         return &Upgrade;
+    if (option == SecondScryingOption)
+        return &SecondScrying;
     return nullptr;
 }
 
@@ -52,55 +58,102 @@ void CancelChapter(Player& player, Chapter const& chapter)
     player.RemoveAurasDueToSpell(KhadgarPhase);
     if (chapter.Quest == UpgradeQuest)
         player.RemoveAurasDueToSpell(StandingInLight);
+    if (chapter.Quest == SecondScryingQuest)
+        player.RemoveAurasDueToSpell(CordanaPhase);
 }
 
 void ClearStaleScenes(Player& player)
 {
-    for (auto const* chapter : {&AllianceIntro, &HordeIntro, &Scrying, &Upgrade})
+    for (auto const* chapter : {&AllianceIntro, &HordeIntro, &Scrying, &Upgrade, &SecondScrying})
         if (player.HasAura(chapter->StartSpell))
             CancelChapter(player, *chapter);
     player.RemoveAurasDueToSpell(StandingInLight);
 }
 
-Creature* PublishUpgradeBeam(Player& player)
+TempSummon* PublishTowerActor(Player& player, uint32 entry, Position const& location, uint32 createdBySpell,
+    uint32 lifetime, uint32 quest = 0)
 {
     auto const* properties = sSummonPropertiesStore.LookupEntry(3054);
     if (!properties)
         return nullptr;
 
     Map* map = player.GetMap();
-    float const floor = map->GetHeight(BeamPoint.GetPositionX(), BeamPoint.GetPositionY(), BeamPoint.GetPositionZ() + 2.0f, true, 5.f);
-    if (floor <= INVALID_HEIGHT || std::abs(floor - BeamPoint.GetPositionZ()) > 1.5f)
+    map->LoadGrid(location.GetPositionX(), location.GetPositionY());
+    float const floor = map->GetHeight(location.GetPositionX(), location.GetPositionY(), location.GetPositionZ() + 2.0f, true, 5.f);
+    if (floor <= INVALID_HEIGHT || std::abs(floor - location.GetPositionZ()) > 1.5f)
         return nullptr;
-    auto anchor = std::make_unique<TempSummon>(properties, &player, false);
+    auto summon = std::make_unique<TempSummon>(properties, &player, false);
     auto const guid = sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate();
-    if (!anchor->Create(guid, map, player.GetPhaseMask(), BeamAnchor, 0, player.GetTeam(),
-        BeamPoint.GetPositionX(), BeamPoint.GetPositionY(), floor, BeamPoint.GetOrientation()))
+    if (!summon->Create(guid, map, player.GetPhaseMask(), entry, 0, player.GetTeam(),
+        location.GetPositionX(), location.GetPositionY(), floor, location.GetOrientation()))
         return nullptr;
-    anchor->SetHomePosition(BeamPoint.GetPositionX(), BeamPoint.GetPositionY(), floor, BeamPoint.GetOrientation());
-    anchor->SetCreatedBySpell(Upgrade.StartSpell);
-    anchor->SetPhaseId(player.GetPhases(), false);
-    anchor->SetReactState(REACT_PASSIVE);
-    anchor->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-    anchor->AddPlayerInPersonnalVisibilityList(player.GetGUID());
-    player.BindQuestObject(UpgradeQuest, anchor.get());
-    if (!anchor->HasQuestObjectScope())
-        return nullptr;
-    anchor->InitStats(Upgrade.Timeout);
-    if (!map->AddToMap(static_cast<Creature*>(anchor.get())))
+    summon->SetHomePosition(location.GetPositionX(), location.GetPositionY(), floor, location.GetOrientation());
+    summon->SetCreatedBySpell(createdBySpell);
+    summon->SetPhaseId(player.GetPhases(), false);
+    summon->SetReactState(REACT_PASSIVE);
+    summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+    summon->AddPlayerInPersonnalVisibilityList(player.GetGUID());
+    if (entry == Cordana)
+        summon->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
+    else
+        summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+    if (entry == Archmage)
     {
-        player.GetSummonList(BeamAnchor)->remove(anchor->GetGUID());
+        summon->SetUInt32Value(UNIT_FIELD_NPC_FLAGS, 0);
+        summon->SetAnimKitId(WoundedKhadgarAnimation);
+    }
+    if (quest)
+    {
+        player.BindQuestObject(quest, summon.get());
+        if (!summon->HasQuestObjectScope())
+            return nullptr;
+    }
+    summon->InitStats(lifetime);
+    if (!map->AddToMap(static_cast<Creature*>(summon.get())))
+    {
+        player.GetSummonList(entry)->remove(summon->GetGUID());
         return nullptr;
     }
+    summon->InitSummon();
+    return summon.release();
+}
 
-    anchor->InitSummon();
-    auto* actor = anchor.release();
+Creature* PublishUpgradeBeam(Player& player)
+{
+    auto* actor = PublishTowerActor(player, BeamAnchor, BeamPoint, Upgrade.StartSpell, Upgrade.Timeout, UpgradeQuest);
+    if (!actor)
+        return nullptr;
     if (!actor->AddAura(ColumnOfLight, actor) || !actor->GetAreaObject(ColumnOfLight))
     {
         actor->DespawnOrUnsummon();
         return nullptr;
     }
     return actor;
+}
+
+Creature* FindScryingActor(Player& player, uint32 entry)
+{
+    for (auto const& guid : *player.GetSummonList(entry))
+        if (auto* actor = player.GetMap()->GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() &&
+            actor->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SecondScryingCleanup)
+            return actor;
+    return nullptr;
+}
+
+void UpdateScryingActors(Player& player)
+{
+    if (player.GetMapId() != MapId || !player.CanContact() || player.GetExactDist(&CordanaPoint) > 40.0f)
+        return;
+
+    bool const eligible = CanMeetCordana(player);
+    for (auto const& [entry, location] : {std::pair{Cordana, &CordanaPoint}, std::pair{Archmage, &WoundedKhadgarPoint}})
+    {
+        auto* actor = FindScryingActor(player, entry);
+        if (eligible && !actor)
+            PublishTowerActor(player, entry, *location, SecondScryingCleanup, SecondScrying.Timeout);
+        else if (!eligible && actor)
+            actor->DespawnOrUnsummon();
+    }
 }
 
 struct npc_talador_khadgar_task : ScriptedAI
@@ -120,15 +173,25 @@ struct npc_talador_khadgar_task : ScriptedAI
             AcknowledgeTower(*player);
     }
 
-    bool OpenUpgrade(Player& player)
+    bool OpenChapter(Player& player)
     {
-        if (me->GetEntry() != Archmage || me->GetDBTableGUIDLow() != Spawn || !CanWatch(player, Upgrade) ||
+        if (me->GetEntry() != Archmage || me->GetDBTableGUIDLow() != Spawn ||
             !me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) || !player.IsWithinLOSInMap(me))
             return false;
 
-        AcknowledgeTower(player);
+        uint32 text = 0;
+        if (CanWatch(player, Upgrade))
+        {
+            AcknowledgeTower(player);
+            text = 24575;
+        }
+        else if (CanWatch(player, SecondScrying))
+            text = 24600;
+        if (!text)
+            return false;
+
         player.PrepareGossipMenu(me, Menu, true);
-        player.PlayerTalkClass->SendGossipMenu(24575, me->GetGUID());
+        player.PlayerTalkClass->SendGossipMenu(text, me->GetGUID());
         return true;
     }
 
@@ -220,6 +283,12 @@ struct npc_talador_khadgar_task : ScriptedAI
         auto const pending = _waiting.find(player.GetGUID());
         return pending != _waiting.end() && pending->second.Route == &Upgrade && pending->second.CastingCredit &&
             player.GetQuestObjectiveData(UpgradeQuest, ReturnToTower) == 1;
+    }
+
+    bool CanCleanUpSecondScrying(Player& player) const
+    {
+        auto const pending = _waiting.find(player.GetGUID());
+        return pending != _waiting.end() && pending->second.Route == &SecondScrying && pending->second.CastingCredit;
     }
 
     void EnterLight(Player& player, Creature& beam)
@@ -340,7 +409,7 @@ public:
     bool OnGossipHello(Player* player, Creature* creature) override
     {
         auto* ai = dynamic_cast<npc_talador_khadgar_task*>(creature->AI());
-        return ai && ai->OpenUpgrade(*player);
+        return ai && ai->OpenChapter(*player);
     }
 };
 
@@ -364,7 +433,7 @@ class spell_talador_khadgar_task_credit : public SpellScript
 
     bool Validate(SpellInfo const* info) override
     {
-        for (auto const* chapter : {&AllianceIntro, &Scrying, &Upgrade})
+        for (auto const* chapter : {&AllianceIntro, &Scrying, &Upgrade, &SecondScrying})
             if (info->Id == chapter->FinishSpell)
                 return info->GetEffect(EFFECT_0, DIFFICULTY_NONE)->MiscValue == int32(chapter->Credit);
         return false;
@@ -378,8 +447,19 @@ class spell_talador_khadgar_task_credit : public SpellScript
             PreventHitDefaultEffect(index);
     }
 
+    SpellCastResult CheckSecondScrying()
+    {
+        if (GetSpellInfo()->Id != SecondScryingCleanup)
+            return SPELL_CAST_OK;
+
+        auto* player = GetCaster()->ToPlayer();
+        auto* archmage = player ? GetArchmage(*player) : nullptr;
+        return archmage && archmage->CanCleanUpSecondScrying(*player) ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    }
+
     void Register() override
     {
+        OnCheckCast += SpellCheckCastFn(spell_talador_khadgar_task_credit::CheckSecondScrying);
         OnEffectHitTarget += SpellEffectFn(spell_talador_khadgar_task_credit::CheckPlayback, EFFECT_0, SPELL_EFFECT_KILL_CREDIT);
     }
 };
@@ -469,10 +549,15 @@ public:
     player_talador_khadgar_task() : PlayerScript("player_talador_khadgar_task") { }
 
     void OnLogin(Player* player) override { ClearStaleScenes(*player); }
+    void OnUpdate(Player* player, uint32 /*diff*/) override { UpdateScryingActors(*player); }
     void OnBeforeLogout(Player* player) override
     {
         if (auto* archmage = GetArchmage(*player))
             archmage->Cancel(*player);
+        if (player->GetMapId() == MapId)
+            for (uint32 entry : {Cordana, Archmage})
+                if (auto* actor = FindScryingActor(*player, entry))
+                    actor->DespawnOrUnsummon();
         ClearStaleScenes(*player);
     }
 };

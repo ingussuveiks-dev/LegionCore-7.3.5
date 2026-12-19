@@ -3,16 +3,27 @@
 
 #include "Define.h"
 
+class Player;
+
 namespace KhadgarTask
 {
 constexpr uint32 AllianceScene = 825;
 constexpr uint32 HordeScene = 876;
 constexpr uint32 ScryingScene = 840;
 constexpr uint32 UpgradeScene = 841;
+constexpr uint32 SecondScryingScene = 845;
+constexpr uint32 SecondScryingQuest = 36005;
+constexpr uint32 SecondScryingCredit = 84931;
+constexpr uint32 SecondScryingCleanup = 169746;
+constexpr uint32 HunterHunted = 36006;
+constexpr uint32 Cordana = 83929;
+constexpr uint32 TowerMap = 1116;
+
+TC_GAME_API bool CanMeetCordana(Player const& player);
 
 constexpr bool RequiresPlaybackCompletion(uint32 scene)
 {
-    return scene == AllianceScene || scene == HordeScene || scene == ScryingScene || scene == UpgradeScene;
+    return scene == AllianceScene || scene == HordeScene || scene == ScryingScene || scene == UpgradeScene || scene == SecondScryingScene;
 }
 }
 
