@@ -1,0 +1,9 @@
+# Ashenvale un Hyjal aktīvo alternatīvu pārbaude
+
+*Closure is Only Natural* (13766) pie sākotnējā Gnarl 17310/111469 tika pieņemts pēc saglabātās *Reclaiming Felfire Hill* atlīdzības. Īstais Bough 45545 ar 63578 ieskaitīja desmit dažādus 33767 vārtu aktierus, kuru izvietojumi sakrīt ar atbilstošajiem 194493 objektiem. Tam pašam vārtu aktierim otrreiz ieskaiti nedeva arī pēc priekšmeta piecu sekunžu aiztures. Gnarl piešķīra atlīdzību, paņēma Bough un piedāvāja *The Shadewalker*.
+
+*Flamebreaker* (25323) pie sākotnējā izsniedzēja 39857/147009 tika pieņemts pēc saglabātās 25472 atlīdzības. Faktiskais Flameseer’s Staff 53107 katram no pārbaudītajiem 38896 iedarbināja oriģinālo kaujas ķēdi un četrus 40065 izsaukumus. Alliance ar spēlētāja sitieniem un Horde ar peta sitieniem sasniedza 30 atšķirīgas nāves un saņēma atlīdzību. Pārbaudīts atteikums pirms priekšnoteikuma, atteikums pirms 30 nāvēm un zižļa izņemšana pēc atlīdzības.
+
+Agrīnās zondes izlaida sākotnējās priekšmetu aiztures vai nolasīja ieskaiti pirms servera atliktās nogalināšanas apstrādes. Gala zondēs pārbaudīts īstais 5 un 10 sekunžu lietošanas intervāls, spēlētāja atjaunināšana gaidīšanas laikā un peta spēlētāja īpašnieka piesaiste. Abas kvestu gaitas līdz atlīdzībai darbojās ar esošo servera kodu un datiem. Faktiskā vārtu aizvēršanas animācija un kaujas norise klientā vēl jāpārbauda.
+
+Gala pārbaudes izgāja ar statusu 0 bez jaunām vai mainītām avārijām, pievienotām `DBErrors.log` rindām vai servera kļūdām un brīdinājumiem. Izolētā datubāze izslēdzās ar statusu 0, un testa tēlu radītais atlikums bija 0. Arhīvā `build-extractors/bin/Release/fixed/2026-12-18-gate-closure-flamebreaker` ir 192 pārbaudītas datnes ar manifesta SHA256 `A58807A2AC1E46FD580C68F039E85CFB4EA29AA4F98081F2195A470F97055D5C`. Noņemtas astoņas pagaidu būves datnes ar 402 741 153 baitiem.
