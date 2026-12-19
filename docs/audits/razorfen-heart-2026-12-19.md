@@ -1,0 +1,11 @@
+# Razorfen Kraul — Agamaggan’s Charge (26905)
+
+Darba datos Charlga Razorflank 4421 vienīgā sirds 5793 bija kvesta laupījums ar 70,1248% varbūtību. Atbilstošajā vietējā TDB 735.00 pasaules arhīvā tā pati rinda paredz vienu garantētu sirdi. Migrācija atjauno 100% tikai precīzajai kvesta laupījuma rindai. Pēc izvietošanas visu 13 bosa laupījuma rindu salīdzinājumā pārējie ieraksti sakrita.
+
+`razorfen-heart-original-r3` atkārtoja sākotnējo defektu. Pēc tiesīga spēlētāja īstas Charlga nogalināšanas viena mēģinājuma laupījumā sirds nebija un kvests palika nepabeigts. Pēc migrācijas abas pārbaudes izgāja ar statusu 0. Tās izmantoja parasto 47. kartes instanci, sākotnējo 4421/379530 un 44415/379591 izvietojumu un saglabātu 26906 priekšnoteikuma atlīdzību. Alliance nogalināja bosu ar spēlētāju, Horde ar peta pēdējo sitienu. Bez aktīva 26905 sirds nebija pieejama. Pēc pieņemšanas parastā līķa izlaupīšana deva vienu sirdi, pabeidza mērķi un ļāva to nodot Garam pie sākotnējā uzdevuma devēja.
+
+Pirmais izolētās zondes mēģinājums lietoja āra kartes objektu pazemes instancē un beidzās ar `0xC0000005`. Otrajā mēģinājumā zonde meklēja datubāzes GUID dinamiskā instances radījuma GUID vietā. Pāreja uz īsto instances karti un pārbaudīta sākotnējā izvietojuma noteikšana atrisināja abus zondes defektus. Izolētās MariaDB žurnālā astoņi pārtrauktie savienojumi sakrīt ar pirmās zondes avāriju. Vēlākajām trim pārbaudēm nebija jaunu vai mainītu avāriju, pievienotu `DBErrors.log` rindu vai servera kļūdu un brīdinājumu. Izolētā datubāze izslēdzās ar statusu 0, un testa tēlu radītais atlikums bija 0.
+
+Kanoniskais serveris ielādēja `2026_12_19_09_razorfen_heart.sql` kā `RELEASED` ar SHA1 `86F0C91F52BF6288B11FAA38D34FF563E8028584`. Serveris sasniedza gatavību un uzdevumam piederošais process izslēdzās ar statusu 0. Pēc pārbaudes nebija jaunu vai mainītu avāriju, servera brīdinājumu vai `DBErrors.log` rindu. Kanoniskās izpilddatnes SHA256 `F06AB17D94598A060B8068D1C6D4CA21D01D2489DD531D7BB2BEEB53C06790B0`.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-18-razorfen-heart` ir 109 pārbaudītas datnes ar manifesta SHA256 `935C0DC0724D12D8D9AF472ED5DEA1750721097DA2E64B2312B0A02688BBFBBD`. Noņemtas četras pagaidu būves datnes ar 201 243 351 baitu. Faktiskā klienta cīņa un nodošana vēl jāpārbauda.
