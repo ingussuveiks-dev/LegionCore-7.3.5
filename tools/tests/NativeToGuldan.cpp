@@ -2,7 +2,12 @@
 #include "NativeKhadgarTask.cpp"
 #undef main
 
-namespace BladefuryInfiltration { void AddSC_bladefury_infiltration(); }
+namespace BladefuryInfiltration
+{
+void AddSC_bladefury_infiltration();
+void AddSC_bladefury_garona_recruitment();
+}
+void AddSC_talador_garrison_condition();
 
 namespace
 {
@@ -11,15 +16,15 @@ constexpr uint32 Scout = 90233, ScoutSpawn = 25394103;
 Position const TowerPoint{3168.f, 754.f, 81.32f};
 Position const CampApproach{4162.f, 1814.f, 121.90f};
 
-void LoadBladefury(char const* update, char const* infiltration = nullptr)
+void LoadBladefury(char const* update, char const* infiltration = nullptr, char const* recruitment = nullptr, bool loadRecruitment = false)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid=14620011 OR id=90233 "
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid=14620011 OR id IN(90233,90237) "
         "OR (map=1116 AND areaId=7389 AND guid BETWEEN 326566 AND 326638)");
     WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
         "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37837,37964,40501)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(37837,37964)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37837,37838,37964,40501)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(37837,37838,37964)");
     for (char const* table : {"creature", "creature_queststarter", "creature_questender"})
     {
         auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
@@ -29,7 +34,9 @@ void LoadBladefury(char const* update, char const* infiltration = nullptr)
     if (infiltration)
     {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE id IN (239978,240010)");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN (239978,240010)");
+        WorldDatabase.DirectExecute(loadRecruitment ?
+            "CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template" :
+            "CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN (239978,240010)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_addon SELECT * FROM legion_world.creature_addon WHERE guid IN (326569,326604,326605)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN (179738,179792,179822)");
@@ -41,15 +48,36 @@ void LoadBladefury(char const* update, char const* infiltration = nullptr)
         }
         ApplyMigration(infiltration);
     }
+    if (loadRecruitment)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN(37837,37838,37964)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry=37838");
+        for (char const* table : {"quest_template_addon", "conditions"})
+        {
+            auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+            Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Recruitment requires isolated temporary tables");
+        }
+        ApplyMigration(recruitment);
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(37836,37837,37964)");
-    LoadBarrensQuests(sql.c_str(), 3);
-    auto links = WorldDatabase.Query("SELECT ID,PrevQuestID FROM quest_template_addon WHERE ID IN(37837,37964) ORDER BY ID");
-    Require(links && links->GetRowCount() == 2, "The Bladefury quest relationships are missing");
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(37836,37837,37838,37964)");
+    if (loadRecruitment)
+    {
+        std::string const garrisonQuests = " OR ID IN (SELECT QuestID FROM mission_quest_link)";
+        sql += garrisonQuests;
+        auto counts = WorldDatabase.Query(("SELECT COUNT(*),MAX(ID) FROM quest_template WHERE ID IN(37836,37837,37838,37964)" +
+            garrisonQuests).c_str());
+        Require(bool(counts), "The garrison's mission quest dependencies must be available");
+        LoadBarrensQuests(sql.c_str(), counts->Fetch()[0].GetUInt32(), counts->Fetch()[1].GetUInt32());
+    }
+    else
+        LoadBarrensQuests(sql.c_str(), 4);
+    auto links = WorldDatabase.Query("SELECT ID,PrevQuestID FROM quest_template_addon WHERE ID IN(37837,37838,37964) AND PrevQuestID<>0 ORDER BY ID");
+    Require(links && links->GetRowCount() == (recruitment ? 3 : 2), "The Bladefury quest relationships are missing");
     do
     {
         auto* fields = links->Fetch();
@@ -61,15 +89,24 @@ void LoadBladefury(char const* update, char const* infiltration = nullptr)
     if (infiltration)
     {
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        if (recruitment)
+        {
+            AddSC_talador_garrison_condition();
+            BladefuryInfiltration::AddSC_bladefury_garona_recruitment();
+        }
         BladefuryInfiltration::AddSC_bladefury_infiltration();
         sScriptMgr->SwapScriptContext(true);
         sScriptDataStore->LoadSpellScriptNames();
         sScriptDataStore->ValidateSpellScripts();
         sSpellMgr->LoadSpellTargetPositions();
+        if (loadRecruitment)
+            sObjectMgr->LoadPageTexts();
         sObjectMgr->LoadGameObjectTemplate();
         ObjectAccessor::SetGuidSize(HighGuid::GameObject, ScoutSpawn + 64);
         sObjectMgr->LoadGameobjects();
     }
+    if (recruitment)
+        sConditionMgr->LoadConditions();
     sObjectMgr->LoadTrinityStrings();
     sObjectMgr->LoadCreatureTemplates();
     sObjectMgr->LoadCreatureClassLevelStats();

@@ -409,6 +409,19 @@ private:
     }
 };
 
+struct npc_bladefury_recruit_garona : ScriptedAI
+{
+    explicit npc_bladefury_recruit_garona(Creature* creature) : ScriptedAI(creature) { }
+
+    bool CanBeVisibleFor(WorldObject const* seer) const override
+    {
+        if (!IsRecruiter(me->GetMapId(), me->GetEntry(), me->GetDBTableGUIDLow()))
+            return true;
+        auto* player = seer ? seer->ToPlayer() : nullptr;
+        return player && player->GetQuestRewardStatus(Quest) && !player->GetQuestRewardStatus(GaronaRecruitQuest);
+    }
+};
+
 class player_bladefury_infiltration : public PlayerScript
 {
 public:
@@ -571,6 +584,11 @@ void AddSC_bladefury_infiltration()
     RegisterSpellScript(spell_bladefury_assassinate);
     RegisterSpellScript(spell_bladefury_alarm);
     new player_bladefury_infiltration();
+}
+
+void AddSC_bladefury_garona_recruitment()
+{
+    RegisterCreatureAI(npc_bladefury_recruit_garona);
 }
 }
 

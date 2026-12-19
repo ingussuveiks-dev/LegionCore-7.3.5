@@ -3522,6 +3522,10 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
         !canSeeOrDetect(creature))
         return nullptr;
 
+    if (BladefuryInfiltration::IsRecruiter(creature->GetMapId(), creature->GetEntry(), creature->GetDBTableGUIDLow()) &&
+        (!canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
+        return nullptr;
+
     if (creature->GetMapId() == KairozdormuTrail::MapId && creature->GetEntry() == KairozdormuTrail::Khadgar)
     {
         Position const home = creature->GetHomePosition();
@@ -20062,6 +20066,10 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         if (!GetQuestRewardStatus(Route::TravelQuest))
             return false;
     }
+
+    if (quest->GetQuestId() == BladefuryInfiltration::GaronaRecruitQuest &&
+        (!GetQuestRewardStatus(BladefuryInfiltration::Quest) || !_garrison || !_garrison->HasGarrison(GARRISON_TYPE_GARRISON)))
+        return false;
 
     if (quest->GetQuestId() == VashjirWilhai::QuestId)
     {

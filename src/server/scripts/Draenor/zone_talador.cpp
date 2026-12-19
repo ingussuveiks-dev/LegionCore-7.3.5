@@ -756,6 +756,11 @@ public:
 #include "bladefury_infiltration.h"
 #include "Shattrath/ShattrathScenario.h"
 
+void AddSC_talador_garrison_condition()
+{
+    new condition_talador_has_garrison();
+}
+
 void AddSC_wod_talador()
 {
     RegisterCreatureAI(npc_talador_auchindoun_gatekeeper);
@@ -769,6 +774,7 @@ void AddSC_wod_talador()
     KhadgarTask::AddSC_talador_khadgar_task();
     HunterHunted::AddSC_talador_hunter_hunted();
     BladefuryInfiltration::AddSC_bladefury_infiltration();
+    BladefuryInfiltration::AddSC_bladefury_garona_recruitment();
     AddSC_battle_for_shattrath();
-    new condition_talador_has_garrison();
+    AddSC_talador_garrison_condition();
 }
