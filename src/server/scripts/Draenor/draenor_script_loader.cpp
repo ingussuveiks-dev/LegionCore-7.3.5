@@ -1,5 +1,6 @@
 void AddSC_wod_gorgrond();
 void AddSC_cragplume_cauldron();
+void AddSC_cragplume_descent();
 void AddSC_rylak_rescue();
 void AddSC_facing_demons();
 void AddSC_warlord_council();
@@ -91,6 +92,7 @@ void AddDraenorScripts()
 {
     AddSC_wod_gorgrond();
     AddSC_cragplume_cauldron();
+    AddSC_cragplume_descent();
     AddSC_rylak_rescue();
     AddSC_facing_demons();
     AddSC_warlord_council();
