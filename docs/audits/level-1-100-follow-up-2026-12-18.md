@@ -203,3 +203,5 @@ Hellfire Citadel atjaunoti seši *Well of Souls* un *The Fel Spire* piedāvājum
 Iron Docks Dungeon Finder ieskaita Grimrail Enforcers un Skulloc grupas pēc visu attiecīgās cīņas dalībnieku sakāves. Serverī pārbaudīta pabeigšana Normal un Heroic režīmā un vecas instances ielāde. Kopā noņemtas 682 aizstātas būves un atrites datnes ar 39 182 270 936 baitiem. [Iron Docks Dungeon Finder audits](iron-docks-dungeon-finder-2026-12-19.md)
 
 Grimrail Depot vārti un Dungeon Finder ieskaite atveras pēc abu pirmās cīņas bosu sakāves. Pārbaudīti abi nogalināšanas varianti, cīņas atkārtojums pēc neveiksmes, vecas instances ielāde un atlīdzība līdz Tovra uzvarai. Kopā noņemtas 693 aizstātas būves un atrites datnes ar 39 942 486 053 baitiem. [Grimrail Depot Dungeon Finder audits](grimrail-depot-dungeon-finder-2026-12-19.md)
+
+The Everbloom Dungeon Finder ieskaita Ancient Protectors pēc visu trīs bosu sakāves. Abām frakcijām pārbaudīta arī garnizona kvestu pieņemšana, Yalnu ieskaite un 175 resursu atlīdzība. Kopā noņemtas 704 aizstātas būves un atrites datnes ar 40 703 607 361 baitu. [The Everbloom Dungeon Finder audits](everbloom-dungeon-finder-2026-12-19.md)

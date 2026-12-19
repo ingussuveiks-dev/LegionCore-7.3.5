@@ -3,6 +3,7 @@
 */
 
 #include "the_everbloom.h"
+#include "DB2Stores.h"
 
 DoorData const doorData[] =
 {
@@ -137,6 +138,14 @@ public:
         uint32 GetData(uint32 type) const
         {
             return 0;
+        }
+
+        void ReadSaveDataMore(std::istringstream&) override
+        {
+            // The original instance saved the three Protectors' victory without a Dungeon Finder bit.
+            if (GetBossState(DATA_PROTECTORS) == DONE)
+                if (auto const* encounter = sDungeonEncounterStore.LookupEntry(1752))
+                    SetCompletedEncountersMask(GetCompletedEncounterMask() | (1u << encounter->Bit));
         }
     };
 };

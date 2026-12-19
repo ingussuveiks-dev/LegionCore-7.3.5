@@ -65,8 +65,6 @@ struct boss_encounter_ancient_protectors : public BossAI
 {
     boss_encounter_ancient_protectors(Creature* creature) : BossAI(creature, DATA_PROTECTORS) {}
 
-    uint8 bossDiedCount;
-
     void Reset() override
     {
         _Reset();
@@ -79,18 +77,17 @@ struct boss_encounter_ancient_protectors : public BossAI
             instance->SetBossState(DATA_PROTECTORS, IN_PROGRESS);
     }
 
-    void JustDied(Unit* /*killer*/) override
+    void JustDied(Unit* killer) override
     {
-        bossDiedCount = 0;
+        uint8 defeated = 0;
 
-        for (uint8 i = 0; i < 3; i++)
-            if (auto enfor = ObjectAccessor::GetCreature(*me, instance->GetGuidData(protectors[i])))
-                if (!enfor->IsAlive())
-                    bossDiedCount++;
+        for (uint32 entry : protectors)
+            if (Creature* protector = ObjectAccessor::GetCreature(*me, instance->GetGuidData(entry)); protector && !protector->IsAlive())
+                ++defeated;
 
-        if (bossDiedCount == 3)
+        if (defeated == 3 && instance->SetBossState(DATA_PROTECTORS, DONE))
         {
-            instance->SetBossState(DATA_PROTECTORS, DONE);
+            instance->CreditScriptedEncounter(NPC_DULHU, me, killer);
             instance->DoUpdateAchievementCriteria(CRITERIA_TYPE_SCRIPT_EVENT_2, 41761);
         }
     }
@@ -125,9 +122,9 @@ public:
             events.RescheduleEvent(EVENT_RAPID_TIDES, 22000);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
-            boss_encounter_ancient_protectors::JustDied(NULL);
+            boss_encounter_ancient_protectors::JustDied(killer);
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
             Talk(SAY_GOLA_DEATH);
         }
@@ -241,9 +238,9 @@ public:
             events.RescheduleEvent(EVENT_BRIARSKIN, 26000);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
-            boss_encounter_ancient_protectors::JustDied(NULL);
+            boss_encounter_ancient_protectors::JustDied(killer);
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
             Talk(SAY_TELU_DEATH);
         }
@@ -345,11 +342,11 @@ public:
             events.RescheduleEvent(EVENT_GRASPING_VINE, 22000);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
             me->RemoveFlag(OBJECT_FIELD_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-            boss_encounter_ancient_protectors::JustDied(NULL);
+            boss_encounter_ancient_protectors::JustDied(killer);
         }
 
         void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override

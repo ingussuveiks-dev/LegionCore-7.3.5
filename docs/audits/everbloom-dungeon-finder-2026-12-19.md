@@ -1,0 +1,13 @@
+# The Everbloom Dungeon Finder pabeigšana
+
+Ancient Protectors 1752 trūka Dungeon Finder sasaistes. Gola, Telu un Dulhu nāves pabeidza viņu skripta cīņu, bet Dungeon Finder varēja izmaksāt atlīdzību arī tad, ja grupa visus trīs izlaida. 26972 dati sasaista cīņu ar karti 1279 un rindām 824 un 866. Witherbark, Archmage Sol un Yalnu saglabā savu atsevišķo ieskaiti. Izvēles cīņa ar Xeri’tac nav vajadzīga Normal vai Heroic atlīdzībai. [The Everbloom cīņu apraksts](https://www.wowhead.com/guide/dungeons/everbloom-dungeon-strategy-guide)
+
+Ancient Protectors ieskaiti piešķir pēc pēdējā faktiskā grupas dalībnieka nāves. Pārbaudīta arī veca instances ielāde, kurā saglabāts īsts `DONE` stāvoklis, bet trūka 1752 bita. Saglabātā uzvara atjauno konkrēto ieskaiti.
+
+Kontroles r2 zondē vecais serveris piešķīra Dungeon Finder atlīdzību bez nevienas Protectors nāves. Horde garnizona kvesta 37786 pieņemšana, Yalnu ieskaite un 175 garnizona resursu atlīdzība jau darbojās. Labotajā r2 zondē katra Protectors nāve pārbaudīta divās secībās, tostarp ar peta pēdējo sitienu. Pēc visām četrām cīņām Native Dungeon Finder piešķīra standarta atlīdzību Normal režīmā un arī *Numismatics* monētas abām Heroic frakcijām. Ar faktiskajiem garnizona devējiem un saņēmējiem pārbaudīti kvesti 37786 un 37790 un abu 175 resursu atlīdzības. Garnizona ikdienas devēju maiņa un pilna klienta iziešana paliek atsevišķas pārbaudes.
+
+Pirmā izolētā kontroles zonde neielādēja Draenor 1116 navigācijas datu karti, kas vajadzīga, ienākot garnizonā. Tas pārtrauca zondi un astoņus privātos datubāzes savienojumus. Pēc kartes ielādes abas r2 pārbaudes pabeidza ar statusu 0 bez jaunām servera kļūdām, brīdinājumiem vai avāriju failiem. Privātais datubāzes process izslēdzās ar statusu 0. Pārraugs saglabāja pirmās zondes brīdinājumus. Testa rindu atlikums bija 0.
+
+Izvietotā `worldserver.exe` SHA256 `8578B0BDB47CC6DEA3B33F3113E97AA7BA69DEEDF7CF0E6B6B0F036A0E51C628`. Faktiskajā saitē pārbaudīti `instance_the_everbloom.obj` un `boss_ancient_protectors.obj`. Migrācija `2026_12_19_16_everbloom_protectors_encounter.sql` ir `RELEASED` ar SHA1 `539EC597ED67D861EE75FAF26FE8F76459418188`. No darba datiem pārlasītas visas četras ieskaites. Kanoniskais process sasniedza gatavību un pabeidza izslēgšanu ar statusu 0. `Crashes` palika tukšs un jauktais `DBErrors.log` nemainījās.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-18-everbloom-finder` ir 84 datnes ar manifesta SHA256 `6EC7383B5C15F220E212E13B1A4866E0FD87375D50A9ED58FCADA0A41B7E95CB`. Noņemti 11 aizstāti būves un atrites faili ar 761 121 308 baitiem. Paturētas divas pēdējās atrites kopijas un faktiskās saites ievades. Xeri’tac izvēles cīņas aktiera avots darba datos vēl jāizseko atsevišķi.
