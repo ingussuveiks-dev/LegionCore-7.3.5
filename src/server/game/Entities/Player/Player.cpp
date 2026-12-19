@@ -41,6 +41,7 @@
 #include "NordrassilSummit.h"
 #include "SkullcrusherTheMountain.h"
 #include "VashjirBattlemaiden.h"
+#include "VashjirTerraceWavespeaker.h"
 #include "WardensBreakingOut.h"
 #include "OurLastHope.h"
 #include "KingslayersLoot.h"
@@ -3433,6 +3434,9 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     Creature* creature = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, guid);
     if (!creature)
         return NULL;
+
+    if (VashjirTerraceWavespeaker::IsSpeaker(creature->GetEntry()) && !VashjirTerraceWavespeaker::CanInteract(*this, *creature))
+        return nullptr;
 
     if (BlackMarketeering::IsRepresentative(*creature) && (!canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
         return nullptr;
@@ -23913,6 +23917,10 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
         }
         case TYPEID_UNIT:
         {
+            if (VashjirTerraceWavespeaker::IsSpeaker(questgiver->GetEntry()) &&
+                !VashjirTerraceWavespeaker::IsOwner(*this, *questgiver->ToCreature()))
+                return QuestGiverStatus::None;
+
             if (Optional<QuestGiverStatus> questStatus = sScriptMgr->GetDialogStatus(this, questgiver->ToCreature()))
                 return *questStatus;
             qr = sQuestDataStore->GetCreatureQuestRelationBounds(questgiver->GetEntry());

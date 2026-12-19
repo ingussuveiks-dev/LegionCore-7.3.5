@@ -5,6 +5,7 @@
 #include "PhaseMgr.h"
 #include "ScriptsData.h"
 #include "VehiclePackets.h"
+#include <fstream>
 
 void AddSC_zone_vashjir();
 
@@ -12,6 +13,73 @@ namespace
 {
 constexpr uint32 Focus = 202699, FocusSpawn = 800100, Blade = 55171;
 constexpr uint32 Vision = 39584, VisionCredit = 41220;
+
+void ApplyTerraceMigration(char const* migration)
+{
+    std::ifstream contents(migration);
+    Require(bool(contents), "A Vashj'ir handoff migration could not be opened");
+    for (std::string statement; std::getline(contents, statement, ';');)
+        if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+            WorldDatabase.DirectExecute(statement.c_str());
+}
+
+void LoadTerraceBindings(char const* migration, char const* rideMigration = nullptr)
+{
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_wdb SELECT * FROM legion_world.creature_template_wdb");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names");
+    for (char const* table : {"creature_template", "creature_template_wdb", "spell_script_names", "creature_queststarter", "creature_questender"})
+    {
+        auto shadow = WorldDatabase.Query(("SHOW CREATE TABLE " + std::string(table)).c_str());
+        Require(shadow && shadow->Fetch()[1].GetString().find("CREATE TEMPORARY TABLE") == 0,
+            "The wavespeaker test only writes to connection-local fixture tables");
+    }
+    WorldDatabase.DirectExecute("ALTER TABLE creature_template ADD PRIMARY KEY(entry)");
+    WorldDatabase.DirectExecute("ALTER TABLE creature_template_wdb ADD PRIMARY KEY(Entry)");
+    WorldDatabase.DirectExecute("ALTER TABLE spell_script_names ADD PRIMARY KEY(spell_id,ScriptName)");
+    WorldDatabase.DirectExecute("ALTER TABLE creature_queststarter ADD PRIMARY KEY(id,quest)");
+    WorldDatabase.DirectExecute("ALTER TABLE creature_questender ADD PRIMARY KEY(id,quest)");
+    // The test snapshot contains the original visions, before the later zone repairs.
+    WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName=CASE entry "
+        "WHEN 39397 THEN 'npc_vashjir_damplight_attacker' WHEN 40162 THEN 'npc_vashjir_damplight_attacker' "
+        "WHEN 40161 THEN 'npc_vashjir_damplight_fathom_lord' WHEN 40163 THEN 'npc_vashjir_damplight_defense' "
+        "WHEN 40398 THEN 'npc_vashjir_gadra_spirit' WHEN 41520 THEN 'npc_vashjir_deepseeker_crab' "
+        "WHEN 41531 THEN 'npc_vashjir_earthmender_duarn' WHEN 41731 THEN 'npc_vashjir_overseer_idrakess' "
+        "WHEN 41795 THEN 'npc_vashjir_idrakess_mistress' WHEN 41788 THEN 'npc_vashjir_erunak_escape_guide' "
+        "WHEN 41778 THEN 'npc_vashjir_swiftfin_escape' WHEN 41785 THEN 'npc_vashjir_swiftfin_escape' "
+        "WHEN 41562 THEN 'npc_vashjir_injured_lookout' WHEN 41779 THEN 'npc_vashjir_injured_lookout' "
+        "WHEN 42013 THEN 'npc_vashjir_dominated_shark' END "
+        "WHERE entry IN(39397,40161,40162,40163,40398,41520,41531,41562,41731,41778,41779,41785,41788,41795,42013)");
+    WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES "
+        "(75312,'spell_vashjir_damplight_tsunami'),(78287,'spell_vashjir_orb_of_suggestion'),"
+        "(78296,'spell_vashjir_eat_naga'),(78297,'spell_vashjir_shark_return'),(77682,'spell_vashjir_hurl_crab_net'),"
+        "(77897,'spell_vashjir_remove_idrakess_sphere'),(77927,'spell_vashjir_swiftfin_launch'),(86358,'spell_vashjir_swiftfin_instruction')");
+    if (rideMigration)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=48901");
+        for (char const* table : {"npc_spellclick_spells", "conditions"})
+        {
+            auto shadow = WorldDatabase.Query(("SHOW CREATE TABLE " + std::string(table)).c_str());
+            Require(shadow && shadow->Fetch()[1].GetString().find("CREATE TEMPORARY TABLE") == 0,
+                "The terrace ride only writes to connection-local fixture tables");
+        }
+        WorldDatabase.DirectExecute("ALTER TABLE npc_spellclick_spells ADD PRIMARY KEY(npc_entry,spell_id)");
+        WorldDatabase.DirectExecute("ALTER TABLE conditions ADD PRIMARY KEY(SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3)");
+        ApplyTerraceMigration(rideMigration);
+    }
+    else
+        WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_vashjir_losing_ground_seahorse' WHERE entry=48908");
+    if (migration)
+        ApplyTerraceMigration(migration);
+}
+
+void ReloadTerraceBindings()
+{
+    sObjectMgr->LoadScriptNames();
+    sObjectMgr->LoadWDBCreatureTemplates();
+    sObjectMgr->LoadCreatureTemplates();
+    sScriptDataStore->LoadSpellScriptNames();
+}
 
 #ifndef VASHJIR_FIRST_VISION_SUPPORT_ONLY
 void LoadFirstVision()
@@ -25,7 +93,17 @@ void LoadFirstVision()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(25619,25620,25637,25658,25659,25747,25760,25957,25958)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(25619,25620,25637,25658,25659,25747,25760,25957,25958)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=13 AND SourceEntry IN(76861,77292)");
+    bool const terrace = std::getenv("LEGION_VASHJIR_TERRACE_CHECK") != nullptr;
+    if (terrace)
+    {
+        LoadTerraceBindings(std::getenv("LEGION_VASHJIR_TERRACE_MIGRATION"));
+        // This fixture only mounts the first-vision quest catalog.
+        WorldDatabase.DirectExecute("DELETE FROM creature_queststarter WHERE id IN (920391,920392)");
+        WorldDatabase.DirectExecute("DELETE FROM creature_questender WHERE id IN (920391,920392)");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    if (terrace)
+        ReloadTerraceBindings();
     sSpellMgr->LoadSpellBonusess();
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
@@ -205,7 +283,8 @@ void CheckFirstVision()
     bool const horde = sConfigMgr->GetBoolDefault("NativeVashjirFirstVision.Horde", false);
     uint32 const wrapper = horde ? 25957 : 25760;
     Creature* wavespeaker = horde ? GetActor(map, 40919, 161907) : GetActor(map, 39881, 161905);
-    LootPlayer player(KeepSession(map, "Vashj'ir Battlemaiden native probe"), map, 760, wavespeaker->GetPosition());
+    bool const terrace = std::getenv("LEGION_VASHJIR_TERRACE_CHECK") != nullptr;
+    LootPlayer player(KeepSession(map, "Vashj'ir Battlemaiden native probe"), map, terrace ? 6601998 : 760, wavespeaker->GetPosition());
     PrepareVisitor(player, horde ? RACE_ORC : RACE_HUMAN);
     player.SetLevel(81);
     Accept(player, *wavespeaker, wrapper);

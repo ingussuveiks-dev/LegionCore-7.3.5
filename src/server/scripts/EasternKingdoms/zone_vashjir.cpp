@@ -24,6 +24,7 @@
 #include "Spell.h"
 #include "SpellScript.h"
 #include "VashjirBattlemaiden.h"
+#include "VashjirTerraceWavespeaker.h"
 #include "WakeOfDestruction.h"
 #include "Vehicle.h"
 
@@ -793,6 +794,7 @@ public:
 #include "vashjir_damplight_defense.h"
 #include "vashjir_losing_ground.h"
 #include "vashjir_nespirah_escape.h"
+#include "vashjir_terrace_wavespeaker.h"
 #include "vashjir_nespirah_contact.h"
 #include "vashjir_deepseeker_crab.h"
 #include "vashjir_idrakess_ritual.h"
@@ -880,6 +882,9 @@ void AddSC_zone_vashjir()
     RegisterSpellScript(spell_vashjir_swiftfin_instruction);
     RegisterCreatureAI(npc_vashjir_injured_lookout);
     RegisterCreatureAI(npc_vashjir_losing_ground_seahorse);
+    RegisterCreatureAI(npc_vashjir_terrace_handoff);
+    RegisterCreatureAI(npc_vashjir_terrace_wavespeaker);
+    RegisterSpellScript(spell_vashjir_terrace_handoff);
     RegisterCreatureAI(npc_vashjir_deepseeker_crab);
     RegisterSpellScript(spell_vashjir_hurl_crab_net);
     RegisterCreatureAI(npc_vashjir_overseer_idrakess);

@@ -5,6 +5,7 @@
 #include "MotionMaster.h"
 #include "NPCPackets.h"
 #include "SmartScriptMgr.h"
+#include "VashjirTerraceWavespeaker.h"
 
 namespace
 {
@@ -18,7 +19,7 @@ void LoadSecondVision()
 #include "NativeVashjirSecondVision.inc"
         , 10);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(160976,161689,161778,161905,161907,162054,202244,202245,910800) OR guid BETWEEN 160736 AND 160748 OR guid BETWEEN 910831 AND 910849");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE guid IN(160976,161689,161778,161905,161907,162054,163836,202244,202245,910800) OR guid BETWEEN 160736 AND 160748 OR guid BETWEEN 910831 AND 910849");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE guid IN(800100,800101,106364)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN(25755,25858,25859,25861,25862,25863,25892,25966,25967,26191)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender WHERE quest IN(25755,25858,25859,25861,25862,25863,25892,25966,25967,26191)");
@@ -26,7 +27,15 @@ void LoadSecondVision()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender AS SELECT * FROM legion_world.gameobject_questender WHERE id=203305 AND quest=25862");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts AS SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(41049,41455,41456,41457,41537)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=13 AND SourceEntry=77292) OR (SourceTypeOrReferenceId=19 AND SourceEntry IN(25858,25859,25861,25862,25863,26191)) OR (SourceTypeOrReferenceId IN(14,15) AND SourceGroup IN(41049,41455,41456))");
+    bool const terrace = std::getenv("LEGION_VASHJIR_TERRACE_CHECK") != nullptr;
+    if (terrace)
+        LoadTerraceBindings(std::getenv("LEGION_VASHJIR_TERRACE_MIGRATION"), std::getenv("LEGION_VASHJIR_TERRACE_RIDE_MIGRATION"));
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    if (terrace)
+        ReloadTerraceBindings();
+    if (std::getenv("LEGION_VASHJIR_TERRACE_RIDE_MIGRATION"))
+        sObjectMgr->LoadNPCSpellClickSpells();
 
     sSpellMgr->LoadSpellBonusess();
     sSpellMgr->LoadSpellProcEvents();
@@ -135,7 +144,9 @@ void CheckSecondVision()
     bool const horde = sConfigMgr->GetBoolDefault("NativeVashjirSecondVision.Horde", false);
     uint32 const wrapper = horde ? 25966 : 25755;
     Creature* speaker = horde ? GetActor(map, 40919, 161907) : GetActor(map, 39881, 161905);
-    LootPlayer player(KeepSession(map, "Vashj'ir second Battlemaiden native probe"), map, 762, speaker->GetPosition());
+    bool const terrace = std::getenv("LEGION_VASHJIR_TERRACE_CHECK") != nullptr;
+    bool const terraceFixed = std::getenv("LEGION_VASHJIR_TERRACE_MIGRATION") != nullptr;
+    LootPlayer player(KeepSession(map, "Vashj'ir second Battlemaiden native probe"), map, terrace ? 6601996 : 762, speaker->GetPosition());
     PrepareVisitor(player, horde ? RACE_ORC : RACE_HUMAN);
     player.SetLevel(81);
     Accept(player, *speaker, wrapper);
@@ -148,6 +159,13 @@ void CheckSecondVision()
 
     GameObject& focus = BindObject(map, Focus, SecondFocusSpawn);
     Visit(player, focus.GetPosition());
+    Creature* horse = terrace ? GetActor(map, LosingGround::Departure, LosingGround::DepartureSpawn) : nullptr;
+    uint32 const terraceSpeaker = VashjirTerraceWavespeaker::EntryFor(player);
+    if (horse)
+    {
+        horse->AI()->MoveInLineOfSight_Safe(&player);
+        Require(!Owned(player, terraceSpeaker), "The terrace published a reward actor for an incomplete vision");
+    }
     UseBlade(player);
     Creature* maiden = Owned(player, SecondMaiden);
     Require(maiden && maiden->HasQuestObjectScope() && player.GetVehicleBase() == maiden && player.GetUnitBeingMoved() == maiden &&
@@ -216,16 +234,110 @@ void CheckSecondVision()
     Require(!player.GetVehicleBase() && !player.HasAura(77565) && !player.HasAura(77665) && player.GetUnitBeingMoved() == &player,
         "The second vision did not return ordinary control on exit");
     AcknowledgeReturn(player, focus);
+    // The fixture advances Unit updates directly, so finish the normal Player phase update after the teleport.
+    player.GetPhaseMgr().Recalculate();
+    player.GetPhaseMgr().Update();
     maiden->m_Events.Update(200);
     map.RemoveAllObjectsInRemoveList();
-    Visit(player, speaker->GetPosition());
-    Reward(player, *speaker, wrapper);
-    Accept(player, *speaker, horde ? 25967 : 25892);
-    Require(player.GetQuestRewardStatus(wrapper) && player.GetQuestStatus(horde ? 25967 : 25892) != QUEST_STATUS_NONE,
+    Creature* turnIn = speaker;
+    uint32 const follow = LosingGround::QuestFor(player);
+    if (horse)
+    {
+        Require(VashjirTerraceWavespeaker::NeedsSpeaker(player), "The acknowledged second-vision return did not satisfy the terrace admission state");
+        Require(horse->InSamePhase(&player) && horse->GetExactDist(&player) < 40.f,
+            "The acknowledged return does not reach the phase and range of the original seahorse");
+        horse->AI()->MoveInLineOfSight_Safe(&player);
+        turnIn = Owned(player, terraceSpeaker);
+        if (!terraceFixed)
+        {
+            Require(!turnIn, "The baseline needs the absent terrace wavespeaker after actual return");
+            player.GetSession()->SetPlayer(nullptr);
+            std::cout << "EXPECTED COUNTERFACTUAL the genuine vision returns to Nar'shola Terrace without its questgiver\n";
+            return;
+        }
+        if (!turnIn)
+        {
+            auto const cast = player.CastSpell(horse, VashjirTerraceWavespeaker::PostVision, true);
+            throw std::runtime_error("The terrace anchor did not publish its actor. Binding: " + std::string(horse->GetScriptName()) +
+                ", direct diagnostic cast result: " + std::to_string(cast));
+        }
+        Require(turnIn && turnIn->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == VashjirTerraceWavespeaker::PostVision &&
+            turnIn->IsInPersonnalVisibilityList(player.GetGUID()) && !player.GetQuestRewardStatus(wrapper),
+            "The native terrace trigger did not publish the correct private speaker after returning");
+        horse->AI()->MoveInLineOfSight_Safe(&player);
+        Require(player.GetSummonList(terraceSpeaker)->size() == 1, "A second visit duplicated the terrace speaker");
+        Visit(player, turnIn->GetPosition());
+        LootPlayer visitor(KeepSession(map, "Vashj'ir terrace visitor"), map, 6601997, turnIn->GetPosition());
+        PrepareVisitor(visitor, horde ? RACE_ORC : RACE_HUMAN);
+        visitor.SetLevel(81);
+        Require(!visitor.GetNPCIfCanInteractWith(turnIn->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) &&
+            visitor.GetQuestDialogStatus(turnIn) == QuestGiverStatus::None, "A bystander could interact with someone else's terrace speaker");
+        visitor.GetSession()->SetPlayer(nullptr);
+        Accept(player, *turnIn, follow);
+        Require(!player.IsActiveQuest(follow), "The terrace skipped the actual vision reward");
+    }
+    else
+        Visit(player, speaker->GetPosition());
+
+    Reward(player, *turnIn, wrapper);
+    Accept(player, *turnIn, follow);
+    Require(player.GetQuestRewardStatus(wrapper) && player.GetQuestStatus(follow) != QUEST_STATUS_NONE,
         "The original Wavespeaker did not reward the finished second vision and continue the faction chain");
+
+    if (terraceFixed)
+    {
+        ObjectGuid const previousSpeaker = turnIn->GetGUID();
+        turnIn->AI()->UpdateAI(100);
+        map.RemoveAllObjectsInRemoveList();
+        Require(!map.GetCreature(previousSpeaker), "The terrace speaker remained after its handoff");
+        WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        abandon.Entry = player.FindQuestSlot(follow);
+        player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+        horse->AI()->MoveInLineOfSight_Safe(&player);
+        auto* recovered = Owned(player, terraceSpeaker);
+        Require(recovered && recovered->GetGUID() != previousSpeaker, "A rewarded vision could not recover the abandoned follow-up at the terrace");
+        Accept(player, *recovered, follow);
+        Require(player.IsActiveQuest(follow), "The recovered speaker did not offer the original follow-up again");
+        std::cout << "PASS actual second-vision return, private native Wavespeaker trigger, terrace reward, and abandon recovery\n";
+
+        if (std::getenv("LEGION_VASHJIR_TERRACE_RIDE_MIGRATION"))
+        {
+            Visit(player, horse->GetPosition());
+            WorldPackets::Spells::SpellClick click{WorldPacket(CMSG_SPELL_CLICK)};
+            click.SpellClickUnitGuid = horse->GetGUID();
+            player.GetSession()->HandleSpellClick(click);
+            Creature* mount = Owned(player, LosingGround::Seahorse);
+            Require(mount && mount->GetVehicleKit(), "Acceptance on the terrace did not unlock the original horse's click");
+            for (uint32 elapsed = 0; elapsed < 1000; elapsed += 100)
+            {
+                player.Unit::Update(100);
+                mount->Update(100);
+                map.MoveAllCreaturesInMoveList();
+            }
+            Require(player.GetVehicleBase() == mount && mount->GetVehicleKit()->GetPassenger(0) == &player &&
+                !player.GetQuestObjectiveData(follow, LosingGround::LookoutFor(player)),
+                "The terrace-to-horse handoff did not board the original seat or credited the distant lookout early");
+            ObjectGuid const mountGuid = mount->GetGUID();
+            player.ExitVehicle();
+            for (uint32 elapsed = 0; elapsed < 2000; elapsed += 100)
+            {
+                player.Unit::Update(100);
+                if (Creature* retiringMount = map.GetCreature(mountGuid))
+                    retiringMount->Update(100);
+                map.MoveAllCreaturesInMoveList();
+                map.RemoveAllObjectsInRemoveList();
+            }
+            Require(!player.GetVehicle() && !map.GetCreature(mountGuid) && player.movespline->Finalized(),
+                "The continued seahorse did not finish its exit movement and clean up");
+            // The test will now reposition to the cave and back, skipping the ordinary swimming time.
+            GameTime::UpdateGameTimers();
+            std::cout << "PASS the terrace quest enables the original seahorse click and passenger seat\n";
+        }
+    }
 
     if (!horde)
     {
+        Visit(player, speaker->GetPosition());
         Require(!player.HasItemCount(Blade, 1, true), "The main reward should consume its original quest source blade");
         WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
         hello.Unit = speaker->GetGUID();
