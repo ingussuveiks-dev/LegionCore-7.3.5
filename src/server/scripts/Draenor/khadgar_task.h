@@ -6,33 +6,48 @@
 
 namespace KhadgarTask
 {
-constexpr uint32 Quest = 35989, Archmage = 83823, Spawn = 14620011;
-constexpr uint32 MapId = 1116, Menu = 16796, PlanOption = 0;
-constexpr uint32 Credit = 83860, FinishSpell = 167842, IntroPhase = 167764;
-constexpr uint32 AllianceSpell = 167768, HordeSpell = 173155;
-constexpr uint32 AlliancePackage = 977, HordePackage = 1027;
-constexpr uint32 EarliestCompletion = 95000, AttemptTimeout = 150000;
-constexpr float TowerRange = 24.0f;
+constexpr uint32 Archmage = 83823, Spawn = 14620011, MapId = 1116, Menu = 16796;
+constexpr uint32 PlanOption = 0, ScryingOption = 1, KhadgarPhase = 167764;
 
-struct Intro
+struct Chapter
 {
-    uint32 Spell;
+    uint32 Quest;
+    uint32 StartSpell;
     uint32 Scene;
     uint32 Package;
+    uint32 FinishSpell;
+    uint32 Credit;
+    uint32 EarliestCompletion;
+    uint32 Timeout;
+    float Range;
 };
 
-Intro GetIntro(Player const& player)
+constexpr Chapter AllianceIntro{35989, 167768, AllianceScene, 977, 167842, 83860, 95000, 150000, 24.0f};
+constexpr Chapter HordeIntro{35989, 173155, HordeScene, 1027, 167842, 83860, 95000, 150000, 24.0f};
+constexpr Chapter Scrying{35994, 169316, ScryingScene, 997, 169319, 84690, 50000, 90000, 40.0f};
+
+Chapter const* ChapterForOption(Player const& player, uint32 option)
 {
-    return player.GetTeam() == ALLIANCE ? Intro{AllianceSpell, AllianceScene, AlliancePackage} : Intro{HordeSpell, HordeScene, HordePackage};
+    if (option == PlanOption)
+        return player.GetTeam() == ALLIANCE ? &AllianceIntro : &HordeIntro;
+    if (option == ScryingOption)
+        return &Scrying;
+    return nullptr;
 }
 
-void CancelIntro(Player& player)
+void CancelChapter(Player& player, Chapter const& chapter)
 {
-    // Spell 178572 schedules these removals. Cancellation and logout need to
+    // The native cleanup spells schedule aura removals. Cancellation and logout need to
     // retire this scene before another attempt starts or the character is saved.
-    player.RemoveAurasDueToSpell(AllianceSpell);
-    player.RemoveAurasDueToSpell(HordeSpell);
-    player.RemoveAurasDueToSpell(IntroPhase);
+    player.RemoveAurasDueToSpell(chapter.StartSpell);
+    player.RemoveAurasDueToSpell(KhadgarPhase);
+}
+
+void ClearStaleScenes(Player& player)
+{
+    for (auto const* chapter : {&AllianceIntro, &HordeIntro, &Scrying})
+        if (player.HasAura(chapter->StartSpell))
+            CancelChapter(player, *chapter);
 }
 
 struct npc_talador_khadgar_task : ScriptedAI
@@ -41,58 +56,60 @@ struct npc_talador_khadgar_task : ScriptedAI
 
     void sGossipSelect(Player* player, uint32 menu, uint32 option) override
     {
-        if (menu != Menu || option != PlanOption || me->GetEntry() != Archmage || me->GetDBTableGUIDLow() != Spawn ||
-            !CanWatch(*player) || player->isInCombat() || !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !me->IsWithinLOSInMap(player))
+        Chapter const* chapter = ChapterForOption(*player, option);
+        if (menu != Menu || !chapter || me->GetEntry() != Archmage || me->GetDBTableGUIDLow() != Spawn ||
+            !CanWatch(*player, *chapter) || player->isInCombat() || !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) || !me->IsWithinLOSInMap(player))
             return;
 
         GossipMenu const& gossip = player->PlayerTalkClass->GetGossipMenu();
-        if (gossip.GetMenuId() != Menu || !gossip.GetItem(PlanOption) || _waiting.count(player->GetGUID()))
+        if (gossip.GetMenuId() != Menu || !gossip.GetItem(option) || _waiting.count(player->GetGUID()))
             return;
 
-        Intro const intro = GetIntro(*player);
-        SpellScene const* scene = sSpellMgr->GetSpellScene(intro.Scene);
-        auto attempt = player->GetQuestCancellationReceipt(Quest);
-        if (!attempt || !scene || scene->SceneScriptPackageID != int32(intro.Package))
+        SpellScene const* scene = sSpellMgr->GetSpellScene(chapter->Scene);
+        auto attempt = player->GetQuestCancellationReceipt(chapter->Quest);
+        if (!attempt || !scene || scene->SceneScriptPackageID != int32(chapter->Package))
             return;
 
-        if (player->HasAura(AllianceSpell) || player->HasAura(HordeSpell))
-            CancelIntro(*player);
-        if (player->CastSpell(player, intro.Spell, true) != SPELL_CAST_OK || !player->HasAura(intro.Spell) ||
-            !player->HasSceneStatus(intro.Scene, SCENE_LAUNCH) || player->HasSceneStatus(intro.Scene, SCENE_COMPLETE))
+        ClearStaleScenes(*player);
+        if (player->CastSpell(player, chapter->StartSpell, true) != SPELL_CAST_OK || !player->HasAura(chapter->StartSpell) ||
+            !player->HasSceneStatus(chapter->Scene, SCENE_LAUNCH) || player->HasSceneStatus(chapter->Scene, SCENE_COMPLETE))
         {
-            CancelIntro(*player);
+            CancelChapter(*player, *chapter);
             return;
         }
 
-        _waiting.emplace(player->GetGUID(), Attempt{std::move(attempt), getMSTime()});
+        _waiting.emplace(player->GetGUID(), Attempt{chapter, std::move(attempt), getMSTime()});
         player->PlayerTalkClass->SendCloseGossip();
         player->PlayerTalkClass->ClearMenus();
     }
 
-    void End(Player& player, bool complete)
+    void End(Player& player, SpellScene const& scene, bool complete)
     {
         auto const pending = _waiting.find(player.GetGUID());
         if (pending == _waiting.end())
             return;
 
-        Intro const intro = GetIntro(player);
-        if (complete && !player.HasSceneStatus(intro.Scene, SCENE_COMPLETE))
+        Chapter const& chapter = *pending->second.Route;
+        if (scene.MiscValue != int32(chapter.Scene) || scene.SceneScriptPackageID != int32(chapter.Package))
+            return;
+        if (complete && !player.HasSceneStatus(chapter.Scene, SCENE_COMPLETE))
             return; // A named scene event is not the playback-complete receipt.
 
-        if (complete && CanContinue(player, pending->second) && GetMSTimeDiffToNow(pending->second.Start) >= EarliestCompletion)
+        if (complete && CanContinue(player, pending->second) && GetMSTimeDiffToNow(pending->second.Start) >= chapter.EarliestCompletion)
         {
             pending->second.CastingCredit = true;
-            player.CastSpell(&player, FinishSpell, true);
+            player.CastSpell(&player, chapter.FinishSpell, true);
         }
         _waiting.erase(player.GetGUID());
-        if (player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE)
-            CancelIntro(player);
+        if (player.GetQuestStatus(chapter.Quest) != QUEST_STATUS_COMPLETE && player.HasAura(chapter.StartSpell))
+            CancelChapter(player, chapter);
     }
 
-    bool TakeCredit(Player& player)
+    bool TakeCredit(Player& player, uint32 finishSpell)
     {
         auto const pending = _waiting.find(player.GetGUID());
-        if (pending == _waiting.end() || !pending->second.CastingCredit || !CanContinue(player, pending->second))
+        if (pending == _waiting.end() || !pending->second.CastingCredit || finishSpell != pending->second.Route->FinishSpell ||
+            !CanContinue(player, pending->second))
             return false;
         pending->second.CastingCredit = false;
         return true;
@@ -117,31 +134,34 @@ struct npc_talador_khadgar_task : ScriptedAI
                 ++pending;
                 continue;
             }
+            Chapter const& chapter = *pending->second.Route;
             pending = _waiting.erase(pending);
-            if (player && (player->HasAura(AllianceSpell) || player->HasAura(HordeSpell)))
-                CancelIntro(*player);
+            if (player && player->HasAura(chapter.StartSpell))
+                CancelChapter(*player, chapter);
         }
     }
 
 private:
     struct Attempt
     {
+        Chapter const* Route;
         std::shared_ptr<QuestCancellationReceipt const> Receipt;
         uint32 Start;
         bool CastingCredit = false;
     };
 
-    bool CanWatch(Player const& player) const
+    bool CanWatch(Player const& player, Chapter const& chapter) const
     {
         return me->GetMapId() == MapId && me->IsAlive() && player.GetMap() == me->GetMap() && player.IsAlive() &&
-            !player.IsSpectator() && !player.HasPendingTeleport() && player.GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE &&
-            me->GetExactDist(&player) <= TowerRange;
+            !player.IsSpectator() && !player.HasPendingTeleport() && player.GetQuestStatus(chapter.Quest) == QUEST_STATUS_INCOMPLETE &&
+            me->GetExactDist(&player) <= chapter.Range;
     }
 
     bool CanContinue(Player& player, Attempt const& attempt) const
     {
-        return player.CanContact() && CanWatch(player) && player.HasAura(GetIntro(player).Spell) &&
-            player.GetQuestCancellationReceipt(Quest) == attempt.Receipt && GetMSTimeDiffToNow(attempt.Start) < AttemptTimeout;
+        Chapter const& chapter = *attempt.Route;
+        return player.CanContact() && CanWatch(player, chapter) && player.HasAura(chapter.StartSpell) &&
+            player.GetQuestCancellationReceipt(chapter.Quest) == attempt.Receipt && GetMSTimeDiffToNow(attempt.Start) < chapter.Timeout;
     }
 
     std::unordered_map<ObjectGuid, Attempt> _waiting;
@@ -163,11 +183,9 @@ public:
 
     bool OnTrigger(Player* player, SpellScene const* trigger, std::string event) override
     {
-        Intro const intro = GetIntro(*player);
-        if (trigger->MiscValue == int32(intro.Scene) && trigger->SceneScriptPackageID == int32(intro.Package) &&
-            (event == "complete" || event == "cancel"))
+        if (event == "complete" || event == "cancel")
             if (auto* archmage = GetArchmage(*player))
-                archmage->End(*player, event == "complete");
+                archmage->End(*player, *trigger, event == "complete");
         return true;
     }
 };
@@ -178,14 +196,17 @@ class spell_talador_khadgar_task_credit : public SpellScript
 
     bool Validate(SpellInfo const* info) override
     {
-        return info->GetEffect(EFFECT_0, DIFFICULTY_NONE)->MiscValue == Credit;
+        for (auto const* chapter : {&AllianceIntro, &Scrying})
+            if (info->Id == chapter->FinishSpell)
+                return info->GetEffect(EFFECT_0, DIFFICULTY_NONE)->MiscValue == int32(chapter->Credit);
+        return false;
     }
 
     void CheckPlayback(SpellEffIndex index)
     {
         Player* player = GetHitPlayer();
         auto* archmage = player && GetCaster() == player ? GetArchmage(*player) : nullptr;
-        if (!archmage || !archmage->TakeCredit(*player))
+        if (!archmage || !archmage->TakeCredit(*player, GetSpellInfo()->Id))
             PreventHitDefaultEffect(index);
     }
 
@@ -200,15 +221,8 @@ class player_talador_khadgar_task : public PlayerScript
 public:
     player_talador_khadgar_task() : PlayerScript("player_talador_khadgar_task") { }
 
-    void OnLogin(Player* player) override { ClearStaleIntro(*player); }
-    void OnBeforeLogout(Player* player) override { ClearStaleIntro(*player); }
-
-private:
-    static void ClearStaleIntro(Player& player)
-    {
-        if (player.HasAura(AllianceSpell) || player.HasAura(HordeSpell))
-            CancelIntro(player);
-    }
+    void OnLogin(Player* player) override { ClearStaleScenes(*player); }
+    void OnBeforeLogout(Player* player) override { ClearStaleScenes(*player); }
 };
 
 void AddSC_talador_khadgar_task()

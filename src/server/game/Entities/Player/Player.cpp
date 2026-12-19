@@ -39919,7 +39919,7 @@ void Player::SceneCanceled(uint32 instance)
     if (active == m_sceneInstanceID.end())
         return;
 
-    if (!DominationPointSiege::ForScene(active->second) && active->second != WarlordCouncil::Scene && !KhadgarTask::IsIntroScene(active->second))
+    if (!DominationPointSiege::ForScene(active->second) && active->second != WarlordCouncil::Scene && !KhadgarTask::RequiresPlaybackCompletion(active->second))
     {
         SceneCompleted(instance);
         return;

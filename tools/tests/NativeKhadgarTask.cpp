@@ -21,47 +21,67 @@ namespace
 constexpr uint32 Task = 35989, Spires = 36157, Flame = 35990;
 constexpr uint32 MapId = 1116, KhadgarSpawn = 14620011, Khadgar = 83823, Menu = 16796;
 constexpr uint32 AllianceScene = 825, HordeScene = 876, AllianceAura = 167768, HordeAura = 173155;
+constexpr uint32 Blood = 35993, Eyes = 35994, Power = 36158, Dragon = 36000;
+constexpr uint32 EyesScene = 840, EyesAura = 169316, EyesCredit = 169319, CastingOption = 1;
+
+void ApplyMigration(char const* path)
+{
+    if (!path)
+        return;
+    std::ifstream input(path);
+    Require(bool(input), "Missing staged Khadgar migration");
+    std::string statement((std::istreambuf_iterator<char>(input)), {});
+    for (auto part = statement.find(';'); part != std::string::npos; part = statement.find(';'))
+    {
+        WorldDatabase.DirectExecute(statement.substr(0, part).c_str());
+        statement.erase(0, part + 1);
+    }
+}
 
 void Load(char const* update)
 {
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35989,35990,36157)");
-    LoadBarrensQuests(sql.c_str(), 3);
-    auto next = WorldDatabase.Query("SELECT NextQuestID FROM quest_template_addon WHERE ID=35989");
-    Require(next && next->Fetch()[0].GetUInt32() == Flame, "The native follow-up quest relationship is missing");
-    const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(Flame))->prevQuests.push_back(Task);
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos,
+        " WHERE ID IN(35989,35990,35991,35992,35993,35994,36000,36157,36158,39019)");
+    LoadBarrensQuests(sql.c_str(), 10);
+    auto links = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(35989,35994)");
+    Require(links && links->GetRowCount() == 2, "The native follow-up quest relationships are missing");
+    do
+    {
+        auto* fields = links->Fetch();
+        int32 const quest = fields[0].GetInt32();
+        uint32 const next = fields[1].GetUInt32();
+        Require((quest == Task && next == Flame) || (quest == Eyes && next == Dragon), "Khadgar's native follow-up changed");
+        const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(next))->prevQuests.push_back(quest);
+    } while (links->NextRow());
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid=14620011");
     WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
         "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35989,35990)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35989,35990)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35989,35990,35994,36000)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35989,35990,35994,36000)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu SELECT * FROM legion_world.gossip_menu WHERE MenuID=16796");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=16796");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=15 AND SourceGroup=16796");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,876)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(825,876)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id=167842");
-    for (char const* table : {"creature_template", "conditions", "spell_scene", "spell_script_names"})
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
+        "(SourceTypeOrReferenceId=15 AND SourceGroup=16796) OR "
+        "(SourceTypeOrReferenceId=19 AND SourceEntry IN(35990,35991,35992,35993,35994,36158))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,876)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(825,840,876)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid=25700051");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=233775");
+    for (char const* table : {"creature_template", "conditions", "spell_scene", "spell_script_names", "gameobject", "gameobject_loot_template"})
     {
         auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
         Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Khadgar migration requires isolated temporary tables");
     }
-    if (update)
-    {
-        std::ifstream input(update);
-        Require(bool(input), "Missing staged Khadgar's Task migration");
-        std::string statement((std::istreambuf_iterator<char>(input)), {});
-        for (auto part = statement.find(';'); part != std::string::npos; part = statement.find(';'))
-        {
-            WorldDatabase.DirectExecute(statement.substr(0, part).c_str());
-            statement.erase(0, part + 1);
-        }
-    }
+    ApplyMigration(update);
+    ApplyMigration(std::getenv("LEGION_KHADGAR_CORES_UPDATE"));
+    ApplyMigration(std::getenv("LEGION_KHADGAR_EYES_UPDATE"));
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     sObjectMgr->LoadScriptNames();
@@ -112,23 +132,23 @@ void Open(LootPlayer& player, Creature& khadgar)
     player.GetSession()->HandleGossipHelloOpcode(hello);
 }
 
-void ChoosePlan(LootPlayer& player, Creature& khadgar)
+void Choose(LootPlayer& player, Creature& khadgar, uint32 option = 0)
 {
     WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
     select.GossipUnit = khadgar.GetGUID();
     select.GossipID = Menu;
-    select.GossipIndex = 0;
+    select.GossipIndex = option;
     player.GetSession()->HandleGossipSelectOption(select);
 }
 
-uint32 Start(LootPlayer& player, Creature& khadgar, uint32 scene, uint32 aura)
+uint32 Start(LootPlayer& player, Creature& khadgar, uint32 scene, uint32 aura, uint32 option = 0)
 {
     Open(player, khadgar);
     auto const& menu = player.PlayerTalkClass->GetGossipMenu();
-    Require(menu.GetMenuId() == Menu && menu.GetItem(0), "The native 'What is the plan, Khadgar?' gossip is missing");
-    ChoosePlan(player, khadgar);
+    Require(menu.GetMenuId() == Menu && menu.GetItem(option), "The native Khadgar gossip option is missing");
+    Choose(player, khadgar, option);
     auto const& scenes = player.*Access(SceneInstancesTag{});
-    Require(player.HasAura(aura) && scenes.size() == 1 && scenes.begin()->second == scene, "The native faction scene aura did not publish its matching scene");
+    Require(player.HasAura(aura) && scenes.size() == 1 && scenes.begin()->second == scene, "The native scene aura did not publish its matching scene");
     return scenes.begin()->first;
 }
 
@@ -142,16 +162,161 @@ void Finish(LootPlayer& player, uint32 instance, bool cancel = false)
         player.GetSession()->HandleScenePlaybackComplete(message);
 }
 
-void CheckIncomplete(LootPlayer& player, char const* stage)
+void CheckIncomplete(LootPlayer& player, char const* stage, uint32 quest = Task)
 {
-    auto const status = player.GetQuestStatus(Task);
+    auto const status = player.GetQuestStatus(quest);
     auto const scenes = (player.*Access(SceneInstancesTag{})).size();
-    bool const aura = player.HasAura(AllianceAura) || player.HasAura(HordeAura);
+    bool const aura = player.HasAura(AllianceAura) || player.HasAura(HordeAura) || player.HasAura(EyesAura);
     if (status != QUEST_STATUS_INCOMPLETE || aura || scenes)
     {
         std::cerr << stage << " quest status=" << unsigned(status) << " intro aura=" << aura << " active scenes=" << scenes << '\n';
         Require(false, "An interrupted attempt must clean up without granting credit");
     }
+}
+
+struct TestParty
+{
+    TestParty(LootPlayer& first, LootPlayer& second, uint32 id) : Players{&first, &second}
+    {
+        Party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(id, 0);
+        sGroupMgr->AddGroup(&Party);
+        for (auto* player : Players)
+        {
+            player->SetGroup(&Party, 0);
+            Group::MemberSlot slot;
+            slot.Guid = player->GetGUID();
+            slot.Class = player->getClass();
+            const_cast<Group::MemberSlotList&>(Party.GetMemberSlots()).push_back(slot);
+        }
+    }
+
+    ~TestParty()
+    {
+        for (auto* player : Players)
+            player->SetGroup(nullptr, 0);
+        sGroupMgr->RemoveGroup(&Party);
+    }
+
+    LootPlayer* Players[2];
+    Group Party;
+};
+
+void MoveVisitor(Map& map, LootPlayer& player, Position const& position)
+{
+    map.LoadGrid(position.GetPositionX(), position.GetPositionY());
+    player.RemoveFromGrid();
+    player.Relocate(position);
+    map.AddToGrid(static_cast<Player*>(&player), Cell(Trinity::ComputeCellCoord(player.GetPositionX(), player.GetPositionY())));
+}
+
+void PrepareEyes(LootPlayer& player, Creature& khadgar, bool fixed, uint32 firstReward)
+{
+    Open(player, khadgar);
+    if (fixed)
+        Require(!player.PlayerTalkClass->GetGossipMenu().GetItem(CastingOption), "Scrying is visible without the accepted quest");
+    Choose(player, khadgar, CastingOption);
+    Require((player.*Access(SceneInstancesTag{})).empty(), "Scrying started before quest acceptance");
+    for (uint32 preceding : {firstReward, firstReward == Blood ? Power : Blood})
+    {
+        Accept(player, khadgar, Eyes);
+        Require(!player.IsActiveQuest(Eyes), "Eyes of the Archmage must require both actual preceding rewards");
+        player.SetRewardedQuest(preceding);
+    }
+    Accept(player, khadgar, Eyes);
+    CheckIncomplete(player, "Fresh scrying acceptance", Eyes);
+    Accept(player, khadgar, Dragon);
+    Require(!player.IsActiveQuest(Dragon), "Fugitive Dragon opened before the scrying quest reward");
+}
+
+void CheckEyes(Map& tower, Creature& khadgar, bool fixed)
+{
+    auto const* scrying = sSpellMgr->GetSpellScene(EyesScene);
+    Require(scrying && scrying->SceneScriptPackageID == 997, "The native scrying package is missing");
+    LootPlayer alliance(KeepSession(tower, "Alliance scrying player"), tower, 359894, khadgar.GetPosition());
+    LootPlayer horde(KeepSession(tower, "Horde scrying player"), tower, 359895, khadgar.GetPosition());
+    LootPlayer observer(KeepSession(tower, "Scrying group observer"), tower, 359896, khadgar.GetPosition());
+    for (auto* player : {&alliance, &horde, &observer})
+    {
+        PrepareVisitor(*player, player == &horde ? RACE_ORC : RACE_HUMAN);
+        player->SetLevel(100);
+        player->SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
+        PrepareEyes(*player, khadgar, fixed, player == &horde ? Power : Blood);
+    }
+    if (!fixed)
+    {
+        Open(alliance, khadgar);
+        Require(alliance.PlayerTalkClass->GetGossipMenu().GetItem(CastingOption), "Original casting gossip is missing from the baseline");
+        Choose(alliance, khadgar, CastingOption);
+        CheckIncomplete(alliance, "Baseline casting option", Eyes);
+        std::cout << "EXPECTED COUNTERFACTUAL the native Eyes casting option did not publish package 997\n";
+        return;
+    }
+
+    alliance.CastSpell(&alliance, EyesCredit, true);
+    Tick(alliance, 20);
+    CheckIncomplete(alliance, "Direct scrying credit spell", Eyes);
+    auto scene = Start(alliance, khadgar, EyesScene, EyesAura, CastingOption);
+    WorldPackets::Scene::SceneTriggerEvent forged{WorldPacket(CMSG_SCENE_TRIGGER_EVENT)};
+    forged.SceneInstanceID = scene;
+    forged.Event = "complete";
+    alliance.GetSession()->HandleSceneTriggerEvent(forged);
+    Require(alliance.HasAura(EyesAura) && alliance.GetQuestStatus(Eyes) == QUEST_STATUS_INCOMPLETE,
+        "A named trigger must leave the active scrying scene incomplete");
+    Finish(alliance, scene, true);
+    CheckIncomplete(alliance, "Canceled scrying playback", Eyes);
+    scene = Start(alliance, khadgar, EyesScene, EyesAura, CastingOption);
+    Finish(alliance, scene);
+    CheckIncomplete(alliance, "Premature scrying completion", Eyes);
+    scene = Start(alliance, khadgar, EyesScene, EyesAura, CastingOption);
+    sScriptMgr->OnPlayerBeforeLogout(&alliance);
+    khadgar.AI()->UpdateAI(1000);
+    Finish(alliance, scene);
+    CheckIncomplete(alliance, "Scrying logout", Eyes);
+
+    scene = Start(observer, khadgar, EyesScene, EyesAura, CastingOption);
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = observer.FindQuestSlot(Eyes);
+    observer.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    Require(!observer.IsActiveQuest(Eyes), "The scrying attempt did not abandon");
+    Accept(observer, khadgar, Eyes);
+    khadgar.AI()->UpdateAI(1000);
+    Finish(observer, scene);
+    CheckIncomplete(observer, "Canceled scrying attempt followed by another acceptance", Eyes);
+    TestParty party(alliance, observer, Eyes);
+    auto const allianceInstance = Start(alliance, khadgar, EyesScene, EyesAura, CastingOption);
+    auto const hordeInstance = Start(horde, khadgar, EyesScene, EyesAura, CastingOption);
+    Open(alliance, khadgar);
+    Choose(alliance, khadgar, CastingOption);
+    Require((alliance.*Access(SceneInstancesTag{})).count(allianceInstance) == 1 &&
+        (alliance.*Access(SceneInstancesTag{})).size() == 1, "Repeated casting gossip restarted the player's scene");
+    Finish(horde, allianceInstance);
+    Require(horde.HasAura(EyesAura), "A foreign scene instance ended a player's scrying");
+    MoveVisitor(tower, alliance, {3181.96f, 780.837f, 78.1299f, 0.0f});
+    khadgar.AI()->UpdateAI(1000);
+    Require(alliance.HasAura(EyesAura), "Moving to the original outdoor scene location canceled playback");
+
+    std::cout << "POINT both first scrying scenes are active, waiting for the authored duration" << std::endl;
+    std::this_thread::sleep_for(std::chrono::seconds(53));
+    for (auto const& [player, instance] : {std::pair{&alliance, allianceInstance}, std::pair{&horde, hordeInstance}})
+    {
+        Finish(*player, instance);
+        Finish(*player, instance);
+        Tick(*player, 20);
+        Require(player->GetQuestStatus(Eyes) == QUEST_STATUS_COMPLETE && !player->HasAura(EyesAura) &&
+            (player->*Access(SceneInstancesTag{})).empty(), "Scrying playback did not award the native objective with cleanup");
+        MoveVisitor(tower, *player, khadgar.GetPosition());
+        Open(*player, khadgar);
+        Require(!player->PlayerTalkClass->GetGossipMenu().GetItem(CastingOption), "Completed scrying remained selectable");
+        WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+        reward.QuestGiverGUID = khadgar.GetGUID();
+        reward.QuestID = Eyes;
+        player->GetSession()->HandleQuestGiverChooseReward(reward);
+        Require(player->GetQuestRewardStatus(Eyes), "Khadgar did not reward the completed Eyes quest");
+        Accept(*player, khadgar, Dragon);
+        Require(player->IsActiveQuest(Dragon), "Fugitive Dragon did not open after the scrying reward");
+    }
+    CheckIncomplete(observer, "Nearby group member without scrying playback", Eyes);
+    std::cout << "PASS 35994 both handoffs and factions, original casting scene, native turn-in and Fugitive Dragon admission\n";
 }
 
 void RewardRing(LootPlayer& player, Creature& khadgar)
@@ -187,6 +352,11 @@ void Check()
     tower.LoadGrid(placement->posX, placement->posY);
     auto* khadgar = tower.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Khadgar, KhadgarSpawn));
     Require(khadgar, "The original Zangarra actor did not publish");
+    if (std::getenv("LEGION_KHADGAR_EYES_TEST"))
+    {
+        CheckEyes(tower, *khadgar, bool(std::getenv("LEGION_KHADGAR_EYES_UPDATE")));
+        return;
+    }
     auto const* allyScene = sSpellMgr->GetSpellScene(AllianceScene);
     auto const* hordeScene = sSpellMgr->GetSpellScene(HordeScene);
     Require(allyScene && allyScene->SceneScriptPackageID == 977 && hordeScene && hordeScene->SceneScriptPackageID == 1027,
@@ -208,7 +378,7 @@ void Check()
         {
             Open(*player, *khadgar);
             Require(!player->PlayerTalkClass->GetGossipMenu().GetItem(0), "The plan option is available without the quest");
-            ChoosePlan(*player, *khadgar);
+            Choose(*player, *khadgar);
             Require((player->*Access(SceneInstancesTag{})).empty(), "An ineligible selection opened the scene");
         }
         player->SetRewardedQuest(Spires);
@@ -220,7 +390,7 @@ void Check()
     {
         Open(alliance, *khadgar);
         Require(alliance.PlayerTalkClass->GetGossipMenu().GetItem(0), "Original plan gossip is missing from the baseline");
-        ChoosePlan(alliance, *khadgar);
+        Choose(alliance, *khadgar);
         CheckIncomplete(alliance, "Baseline gossip");
         std::cout << "EXPECTED COUNTERFACTUAL the native Khadgar option had no scene or credit binding\n";
         return;
@@ -256,34 +426,12 @@ void Check()
     Finish(partner, scene);
     CheckIncomplete(partner, "Abandoned scene followed by another acceptance");
 
-    Group party;
-    party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(35989, 0);
-    sGroupMgr->AddGroup(&party);
-    for (auto* player : {&alliance, &partner})
-    {
-        player->SetGroup(&party, 0);
-        Group::MemberSlot slot;
-        slot.Guid = player->GetGUID();
-        slot.Class = player->getClass();
-        const_cast<Group::MemberSlotList&>(party.GetMemberSlots()).push_back(slot);
-    }
-    struct Detach
-    {
-        LootPlayer& A;
-        LootPlayer& B;
-        Group& Party;
-        ~Detach()
-        {
-            A.SetGroup(nullptr, 0);
-            B.SetGroup(nullptr, 0);
-            sGroupMgr->RemoveGroup(&Party);
-        }
-    } detach{alliance, partner, party};
+    TestParty party(alliance, partner, Task);
 
     auto const allianceInstance = Start(alliance, *khadgar, AllianceScene, AllianceAura);
     auto const hordeInstance = Start(horde, *khadgar, HordeScene, HordeAura);
     Open(alliance, *khadgar);
-    ChoosePlan(alliance, *khadgar);
+    Choose(alliance, *khadgar);
     Require((alliance.*Access(SceneInstancesTag{})).count(allianceInstance) == 1 &&
         (alliance.*Access(SceneInstancesTag{})).size() == 1, "A repeated selection replayed the scene");
     Finish(horde, allianceInstance);
