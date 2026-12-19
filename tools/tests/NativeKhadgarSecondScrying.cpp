@@ -150,8 +150,8 @@ void CheckSecondScrying()
         reward.QuestID = SecondScryingQuest;
         player->GetSession()->HandleQuestGiverChooseReward(reward);
         Require(player->GetQuestRewardStatus(SecondScryingQuest), "The original Cordana did not accept the second scrying turn-in");
-        Accept(*player, *cordana, HunterHunted);
-        Require(player->IsActiveQuest(HunterHunted), "Cordana did not offer Hunter: Hunted after the actual turn-in");
+        Accept(*player, *cordana, KhadgarTask::HunterHunted);
+        Require(player->IsActiveQuest(KhadgarTask::HunterHunted), "Cordana did not offer Hunter: Hunted after the actual turn-in");
     }
     Require(!observer.GetQuestObjectiveData(SecondScryingQuest, SecondScryingCredit) && !PersonalAftermath(observer, Cordana),
         "Nearby party members shared the cinematic objective or private aftermath");

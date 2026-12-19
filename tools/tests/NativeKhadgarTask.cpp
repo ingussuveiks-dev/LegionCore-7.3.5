@@ -8,6 +8,7 @@
 #include <thread>
 
 namespace KhadgarTask { void AddSC_talador_khadgar_task(); }
+namespace HunterHunted { void AddSC_talador_hunter_hunted(); }
 
 struct SceneInstancesTag
 {
@@ -38,44 +39,26 @@ void ApplyMigration(char const* path)
     }
 }
 
-void Load(char const* update)
+void Load(char const* update, char const* hunterUpdate = nullptr)
 {
     char const* powerUpdate = std::getenv("LEGION_NAGRAND_POWER_UPDATE");
     char const* highmaulUpdate = std::getenv("LEGION_HIGHMAUL_RING_UPDATE");
     char const* secondScryingUpdate = std::getenv("LEGION_KHADGAR_SECOND_SCRYING_UPDATE");
-    std::string sql =
-#include "NativeAshranReportingQuests.inc"
-        ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos,
-        " WHERE ID IN(35989,35990,35991,35992,35993,35994,35997,35998,36000,36004,36005,36006,36157,36158,39019,39022)");
-    LoadBarrensQuests(sql.c_str(), 16);
-    auto links = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(35989,35994,35997,35998,36005)");
-    Require(links && links->GetRowCount() == 5, "The native follow-up quest relationships are missing");
-    do
-    {
-        auto* fields = links->Fetch();
-        int32 const quest = fields[0].GetInt32();
-        uint32 const next = fields[1].GetUInt32();
-        auto* nextQuest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(next));
-        Require(nextQuest, "Khadgar's native follow-up changed");
-        nextQuest->prevQuests.push_back(quest);
-    } while (links->NextRow());
-
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid=14620011");
     WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
         "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35989,35990,35994,36000,36005,36006)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35989,35990,35994,36000,36005,36006)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35989,35990,35994,36000,36005,36006,36007)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35989,35990,35994,36000,36005,36006,36007)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu SELECT * FROM legion_world.gossip_menu WHERE MenuID=16796");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=16796");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
         "(SourceTypeOrReferenceId IN(14,15) AND SourceGroup=16796) OR "
         "(SourceTypeOrReferenceId=19 AND SourceEntry IN(35990,35991,35992,35993,35994,35998,36005,36158))");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,841,845,876)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,841,845,876,879)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(825,840,845,876)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319,169470,169472,169473,169746)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319,169470,169472,169473,169746,170076,178041)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid=25700051");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=233775");
     for (char const* table : {"creature_template", "conditions", "gossip_menu", "spell_scene", "spell_script_names", "gameobject", "gameobject_loot_template"})
@@ -106,13 +89,40 @@ void Load(char const* update)
         ApplyMigration(highmaulUpdate);
     }
     ApplyMigration(secondScryingUpdate);
+    if (hunterUpdate)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon");
+        auto table = WorldDatabase.Query("SHOW CREATE TABLE quest_template_addon");
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Hunter's prerequisites require a private quest addon");
+        ApplyMigration(hunterUpdate);
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    std::string sql =
+#include "NativeAshranReportingQuests.inc"
+        ;
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos,
+        " WHERE ID IN(35989,35990,35991,35992,35993,35994,35997,35998,36000,36004,36005,36006,36007,36157,36158,39019,39022)");
+    LoadBarrensQuests(sql.c_str(), 17);
+    auto links = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(35989,35994,35997,35998,36005)");
+    Require(links && links->GetRowCount() == 5, "The native follow-up quest relationships are missing");
+    do
+    {
+        auto* fields = links->Fetch();
+        int32 const quest = fields[0].GetInt32();
+        uint32 const next = fields[1].GetUInt32();
+        auto* nextQuest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(next));
+        Require(nextQuest, "Khadgar's native follow-up changed");
+        nextQuest->prevQuests.push_back(quest);
+    } while (links->NextRow());
 
     sObjectMgr->LoadScriptNames();
     if (update)
     {
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
         KhadgarTask::AddSC_talador_khadgar_task();
+        if (hunterUpdate)
+            HunterHunted::AddSC_talador_hunter_hunted();
         sScriptMgr->SwapScriptContext(true);
     }
     sObjectMgr->LoadTrinityStrings();
@@ -139,7 +149,7 @@ void Load(char const* update)
         sScriptDataStore->ValidateSpellScripts();
 
     ObjectAccessor::SetGuidSize(HighGuid::Creature, KhadgarSpawn + 64);
-    ObjectAccessor::SetGuidSize(HighGuid::Player, 360060);
+    ObjectAccessor::SetGuidSize(HighGuid::Player, 360080);
     sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(KhadgarSpawn + 1);
     sObjectMgr->GetGenerator<HighGuid::Item>()->Set(359890000);
     sObjectMgr->LoadCreatures();

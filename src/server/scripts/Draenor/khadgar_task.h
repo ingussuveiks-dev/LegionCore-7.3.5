@@ -14,6 +14,7 @@ constexpr uint32 ReturnToTower = 84792, UpgradeComplete = 84794;
 constexpr uint32 BeamAnchor = 86688, ColumnOfLight = 173473, StandingInLight = 173462;
 constexpr uint32 AfterLightMinimum = 6500;
 constexpr uint32 CordanaPhase = 167860, WoundedKhadgarAnimation = 1034;
+constexpr uint32 HunterConclusionSpell = 173712;
 Position const BeamPoint{3170.7f, 757.5f, 81.32f, 0.f};
 Position const CordanaPoint{3175.99f, 777.092f, 78.3903f, 0.5110f};
 Position const WoundedKhadgarPoint{3179.616f, 776.222f, 78.335f, 1.0624f};
@@ -149,9 +150,10 @@ void UpdateScryingActors(Player& player)
     for (auto const& [entry, location] : {std::pair{Cordana, &CordanaPoint}, std::pair{Archmage, &WoundedKhadgarPoint}})
     {
         auto* actor = FindScryingActor(player, entry);
-        if (eligible && !actor)
+        bool const visible = eligible && (entry != Archmage || !player.HasAura(HunterConclusionSpell));
+        if (visible && !actor)
             PublishTowerActor(player, entry, *location, SecondScryingCleanup, SecondScrying.Timeout);
-        else if (!eligible && actor)
+        else if (!visible && actor)
             actor->DespawnOrUnsummon();
     }
 }

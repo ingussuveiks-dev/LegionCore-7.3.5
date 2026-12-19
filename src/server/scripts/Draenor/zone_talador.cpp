@@ -15,6 +15,7 @@
 #include "QuestData.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "ScriptedGossip.h"
 #include "SmartAI.h"
 #include "Spell.h"
 #include "SpellInfo.h"
@@ -751,6 +752,7 @@ public:
 
 #include "talador_final_step.h"
 #include "khadgar_task.h"
+#include "hunter_hunted.h"
 #include "Shattrath/ShattrathScenario.h"
 
 void AddSC_wod_talador()
@@ -764,6 +766,7 @@ void AddSC_wod_talador()
     RegisterSpellScript(spell_talador_gordal_portal_credit);
     AddSC_talador_final_step();
     KhadgarTask::AddSC_talador_khadgar_task();
+    HunterHunted::AddSC_talador_hunter_hunted();
     AddSC_battle_for_shattrath();
     new condition_talador_has_garrison();
 }
