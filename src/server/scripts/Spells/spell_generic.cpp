@@ -7886,30 +7886,62 @@ class spell_mount_summon_chauffeur : public AuraScript
     }
 };
 
+namespace AshenvaleShredding
+{
+constexpr uint32 QuestId = 13698;
+constexpr uint32 Shredder = 33706;
+constexpr uint32 Explosives = 194482;
+constexpr uint32 Luciel = 17287;
+constexpr uint64 LucielSpawn = 111464;
+constexpr uint32 ReturnCredit = 33709;
+
+Player* Driver(Unit* vehicle)
+{
+    if (!vehicle || vehicle->GetMapId() != 1 || vehicle->GetEntry() != Shredder || !vehicle->GetVehicleKit())
+        return nullptr;
+
+    auto* passenger = vehicle->GetVehicleKit()->GetPassenger(0);
+    auto* player = passenger ? passenger->ToPlayer() : nullptr;
+    return player && player->GetVehicleBase() == vehicle ? player : nullptr;
+}
+
+bool CanOperate(Player const& player)
+{
+    return player.IsAlive() && player.GetTeam() == ALLIANCE && player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE;
+}
+}
+
 // 63520
 class spell_q13698_saw : public SpellScript
 {
     PrepareSpellScript(spell_q13698_saw);
 
-    void HandleDummy(SpellEffIndex /*effIndex*/)
+    SpellCastResult CheckCast()
     {
-        auto caster = GetCaster();
-        if (!caster)
+        auto* driver = AshenvaleShredding::Driver(GetCaster());
+        return driver && AshenvaleShredding::CanOperate(*driver) ? SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    }
+
+    void HandleExplosive(SpellEffIndex effIndex)
+    {
+        using namespace AshenvaleShredding;
+        auto* explosive = GetHitGObj();
+        if (!explosive || explosive->GetEntry() != Explosives)
             return;
 
-        if (auto target = GetHitGObj())
+        auto* driver = Driver(GetCaster());
+        if (!driver || !CanOperate(*driver) || explosive->GetGoState() == GO_STATE_ACTIVE)
         {
-            if (target->GetEntry() == 194482 && target->GetGoState() != GO_STATE_ACTIVE)
-                if (auto veh = caster->GetVehicleKit())
-                    if (auto pass = veh->GetPassenger(0))
-                        if (auto plr = pass->ToPlayer())
-                            plr->KillCreditGO(194482, ObjectGuid::Empty);
+            PreventHitDefaultEffect(effIndex);
+            return;
         }
+        driver->KillCreditGO(Explosives, explosive->GetGUID());
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_q13698_saw::HandleDummy, EFFECT_0, SPELL_EFFECT_ACTIVATE_OBJECT);
+        OnCheckCast += SpellCheckCastFn(spell_q13698_saw::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_q13698_saw::HandleExplosive, EFFECT_0, SPELL_EFFECT_ACTIVATE_OBJECT);
     }
 };
 
@@ -7920,37 +7952,37 @@ class spell_q13698_shredder_aura : public AuraScript
 
     uint32 m_timer = 2000;
 
-    void OnUpdate(uint32 diff, AuraEffect* aurEff)
+    void OnUpdate(uint32 diff, AuraEffect* /*aurEff*/)
     {
-        auto caster = GetCaster();
-        if (!caster)
+        if (m_timer > diff)
+        {
+            m_timer -= diff;
+            return;
+        }
+        m_timer = 1000;
+
+        using namespace AshenvaleShredding;
+        auto* owner = GetUnitOwner();
+        auto* vehicle = owner ? owner->ToCreature() : nullptr;
+        auto* driver = Driver(vehicle);
+        if (!driver || GetCaster() != driver)
             return;
 
-        if (m_timer <= diff)
+        if (CanOperate(*driver))
         {
-            m_timer = 1000;
-            if (auto plr = caster->ToPlayer())
-            {
-                if (plr->FindNearestCreature(17287, 6.f))
-                {
-                    uint32 count = plr->GetQuestObjectiveData(13698, 194482);
-                    if (count >= 8)
-                    {
-                        plr->KilledMonsterCredit(33709);
-                        if (auto veh = plr->GetVehicleBase())
-                        {
-                            if (auto cre = veh->ToCreature())
-                            {
-                                cre->DespawnOrUnsummon(500);
-                                plr->RemoveAura(65317);
-                            }
-                        }
-                    }
-                }
-            }
+            if (driver->GetQuestObjectiveData(QuestId, Explosives) < 8)
+                return;
+            auto* receiver = driver->FindNearestCreature(Luciel, 6.f);
+            if (!receiver || receiver->GetDBTableGUIDLow() != LucielSpawn || !driver->IsWithinLOSInMap(receiver))
+                return;
+
+            driver->KilledMonsterCredit(ReturnCredit);
+            if (!driver->GetQuestObjectiveData(QuestId, ReturnCredit))
+                return;
         }
-        else
-            m_timer -= diff;
+
+        // Despawn releases the seat through the native vehicle teardown, after this aura update.
+        vehicle->DespawnOrUnsummon(1);
     }
 
     void Register() override

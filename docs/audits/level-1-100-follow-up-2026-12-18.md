@@ -177,3 +177,5 @@ Abi atgriešanās uzdevumi seko Hallazeal atlīdzībai un nododami pie savas ala
 Divpadsmit veci kvesti ar ieslēgtu priekšnoteikuma ierakstu klasificēti kā izņemti vai aizstāti. Darba datos un abos arhīvos tiem nav sākšanas attiecību. Atlikušas 26 rindas ar iespējotu alternatīvu, tostarp 14 ar agrākiem servera pārbaudes pierādījumiem. [Vēsturisko alternatīvu audits](historical-alternative-predecessors-2026-12-19.md)
 
 *Translations…*, *Delivery for Orendil*, *Cruel’s Intentions* un *Overlord* ar esošo kodu pārbaudīti līdz atlīdzībai. 8280 un 11490 pārbaudīti agrāk. No 26 aktīvajām alternatīvām sešas vēl prasa pārbaudi. Kopā noņemtas 576 aizstātas būves un atrites datnes ar 32 473 735 573 baitiem. [Aktīvo alternatīvu pārbaudes](active-alternative-quest-checks-2026-12-19.md)
+
+*Explosives Shredding* Shredder pārbauda aktīvu kvestu un atdod tēla vadību pēc atmešanas vai īstas atgriešanās. Pārbaudīta atkārtota pieņemšana, astoņas atšķirīgas lādes, pabeigšana tikai pēc atgriešanās transportā un Luciel atlīdzība. Kopā noņemtas 584 aizstātas būves un atrites datnes ar 33 032 009 046 baitiem. [Ashenvale Shredder audits](ashenvale-explosives-shredding-2026-12-19.md)
