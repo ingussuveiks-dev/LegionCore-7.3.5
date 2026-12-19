@@ -10,6 +10,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "NespirahContact.h"
+#include "NespirahEscape.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -789,6 +790,7 @@ public:
 #include "vashjir_wake_of_destruction.h"
 #include "vashjir_damplight_vision.h"
 #include "vashjir_damplight_defense.h"
+#include "vashjir_nespirah_escape.h"
 #include "vashjir_nespirah_contact.h"
 #include "vashjir_deepseeker_crab.h"
 #include "vashjir_idrakess_ritual.h"
@@ -870,6 +872,10 @@ void AddSC_zone_vashjir()
     RegisterSpellScript(spell_vashjir_damplight_tsunami);
     new player_vashjir_damplight_defense();
     new npc_vashjir_earthmender_duarn();
+    RegisterCreatureAI(npc_vashjir_erunak_escape_guide);
+    RegisterCreatureAI(npc_vashjir_swiftfin_escape);
+    RegisterSpellScript(spell_vashjir_swiftfin_launch);
+    RegisterSpellScript(spell_vashjir_swiftfin_instruction);
     RegisterCreatureAI(npc_vashjir_deepseeker_crab);
     RegisterSpellScript(spell_vashjir_hurl_crab_net);
     RegisterCreatureAI(npc_vashjir_overseer_idrakess);

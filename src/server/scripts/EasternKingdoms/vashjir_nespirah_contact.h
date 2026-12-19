@@ -5,19 +5,27 @@ public:
 
     struct AI : ScriptedAI
     {
-        explicit AI(Creature* creature) : ScriptedAI(creature) { }
+        explicit AI(Creature* creature) : ScriptedAI(creature), _escape(*creature) { }
 
         void Reset() override
         {
             for (auto const& listener : _listeners)
                 RemoveVoice(listener.second.VoiceGuid);
             _listeners.clear();
+            _escape.Reset();
         }
 
         void sGossipSelect(Player* player, uint32 menuId, uint32 option) override
         {
             using namespace NespirahContact;
-            if (menuId != ContactMenu || option > 1)
+            if (menuId != ContactMenu)
+                return;
+            if (option == 2)
+            {
+                _escape.Start(*player);
+                return;
+            }
+            if (option > 1)
                 return;
 
             uint32 const questId = option == 0 ? QuestId : RitualQuest(*player);
@@ -80,6 +88,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            _escape.Update(diff);
             for (auto listener = _listeners.begin(); listener != _listeners.end();)
                 if (Advance(listener->first, listener->second, diff))
                     ++listener;
@@ -184,6 +193,7 @@ public:
         }
 
         std::unordered_map<ObjectGuid, Listener> _listeners;
+        NespirahEscape::Dialogue _escape;
         bool _reportedMissingText = false;
         bool _reportedMissingVoice = false;
     };

@@ -59,6 +59,7 @@
 #include "LFGMgr.h"
 #include "Map.h"
 #include "NespirahContact.h"
+#include "NespirahEscape.h"
 #include "WakeOfDestruction.h"
 #include "BrokenPrecipice.h"
 #include "GorenTunnels.h"
@@ -4450,6 +4451,41 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         viewerGuid = nespirahListener->GetGUID();
     }
 
+    Player* escapeOwner = nullptr;
+    uint32 escapeQuest = 0;
+    bool const escapeDialogue = (entry == NespirahEscape::Voice && spellId == NespirahEscape::SummonVoice) ||
+        (entry == NespirahEscape::Erunak && spellId == NespirahEscape::SummonErunak);
+    bool const escapeRide = (entry == NespirahEscape::AllianceSeahorse && spellId == NespirahEscape::SummonAllianceSeahorse) ||
+        (entry == NespirahEscape::HordeSeahorse && spellId == NespirahEscape::SummonHordeSeahorse);
+    if (escapeDialogue || escapeRide)
+    {
+        using namespace NespirahEscape;
+        escapeOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!escapeOwner || !escapeOwner->IsAlive() || escapeOwner->GetMap() != this || GetId() != 0 || !properties ||
+            properties->ID != (escapeRide ? SeahorseProperties : ConversationProperties) || !escapeOwner->IsWithinDist3d(&pos, 20.f))
+            return nullptr;
+
+        bool const horde = escapeOwner->GetTeam() == HORDE;
+        escapeQuest = horde ? HordeQuest : AllianceQuest;
+        if (!escapeOwner->IsActiveQuest(escapeQuest))
+            return nullptr;
+        bool const heard = escapeOwner->GetQuestObjectiveData(escapeQuest, NespirahContact::Duarn) != 0;
+        ObjectGuid const sourceGuid = escapeRide ? ObjectGuid::Create<HighGuid::Creature>(0, Departure, DepartureSpawn) :
+            ObjectGuid::Create<HighGuid::Creature>(0, NespirahContact::Duarn, NespirahContact::DuarnSpawn);
+        Creature const* source = GetCreature(sourceGuid);
+        if (heard != escapeRide || !source || !source->IsAlive() || !source->IsWithinLOSInMap(escapeOwner) ||
+            !source->IsWithinDistInMap(escapeOwner, escapeRide ? INTERACTION_DISTANCE : NespirahContact::DialogueRange) ||
+            (escapeRide && (targetGuid != sourceGuid || escapeOwner->GetVehicle() || entry != (horde ? HordeSeahorse : AllianceSeahorse))))
+            return nullptr;
+
+        for (auto const& guid : *escapeOwner->GetSummonList(entry))
+            if (Creature const* existing = GetCreature(guid); existing && existing->IsAlive() && !existing->IsDespawn() && !existing->IsQuestObjectExpired())
+                return nullptr;
+        viewerGuid = escapeOwner->GetGUID();
+        if (escapeDialogue)
+            duration = std::max(duration, 120000u);
+    }
+
     Player* illusionBearer = nullptr;
     if (entry == CharmingDeception::Harrier && spellId == CharmingDeception::SummonHarrier)
     {
@@ -5813,6 +5849,13 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     if (nespirahListener)
     {
         nespirahListener->BindQuestObject(nespirahQuest, summon);
+        summon->setFaction(2167);
+        summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+    }
+
+    if (escapeOwner)
+    {
+        escapeOwner->BindQuestObject(escapeQuest, summon);
         summon->setFaction(2167);
         summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
     }

@@ -12,17 +12,21 @@ constexpr uint32 StickItToThem = 25908;
 constexpr uint32 GossipMenu = 11525;
 
 void LoadContact(char const* migration, bool includeQuarry = false, char const* quarryMigration = nullptr,
-    char const* captureMigration = nullptr, char const* ritualMigration = nullptr)
+    char const* captureMigration = nullptr, char const* ritualMigration = nullptr, bool includeEscape = false,
+    char const* escapeMigration = nullptr)
 {
-    std::string const questList = includeQuarry ? "(25442,25890,25900,25907,25908,25909,25916,25917,25919,25989,25990,25991,25993)" :
+    std::string questList = includeQuarry ? "(25442,25890,25900,25907,25908,25909,25916,25917,25919,25989,25990,25991,25993)" :
         "(25442,25890,25900,25907,25908)";
+    if (includeEscape)
+        questList.replace(questList.size() - 1, 1, ",25536,25592,25921,25922,25995,25996)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     std::string const spawns = "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(160678,160680)";
-    WorldDatabase.DirectExecute((spawns + (includeQuarry ? " OR (map=0 AND areaId=4962 AND id IN(41466,41467,41494,41495,41520,41540,41810))" : "")).c_str());
+    WorldDatabase.DirectExecute((spawns + (includeQuarry ? " OR (map=0 AND areaId=4962 AND id IN(41466,41467,41494,41495,41520,41540,41810))" : "") +
+        (includeEscape ? " OR guid IN(160842,161693,161779)" : "")).c_str());
     std::string const templates = "CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template WHERE "
-        "entry IN(39397,39875,40161,40162,40163,40398,41531,41731,41795,42013)";
+        "entry IN(39397,39875,40161,40162,40163,40398,41531,41731,41778,41785,41788,41795,42013)";
     WorldDatabase.DirectExecute((templates + (includeQuarry ? " OR entry IN(39179,41466,41467,41494,41495,41520,41540,41555,41633,41810)" :
-        captureMigration ? " OR entry=41520" : "")).c_str());
+        captureMigration ? " OR entry=41520" : "") + (includeEscape ? " OR entry IN(40642,40917,41776,41801)" : "")).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + questList).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + questList).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_objectives SELECT * FROM legion_world.quest_objectives WHERE QuestID IN" + questList).c_str());
@@ -30,10 +34,11 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + questList + ") OR "
         "(SourceTypeOrReferenceId IN(14,15) AND SourceGroup=11525) OR (SourceTypeOrReferenceId=17 AND SourceEntry=75342)";
     WorldDatabase.DirectExecute((conditions + (includeQuarry ? " OR (SourceTypeOrReferenceId IN(13,17,18) AND SourceEntry IN(77664,77682,77684))"
-        " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(41494,41495,41520))" : "")).c_str());
+        " OR (SourceTypeOrReferenceId=22 AND SourceEntry IN(41494,41495,41520))" : "") +
+        (includeEscape ? " OR (SourceTypeOrReferenceId=18 AND SourceEntry=86358)" : "")).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu SELECT * FROM legion_world.gossip_menu WHERE MenuID IN(0,11525)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(0,11525)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(41531,40398,41633)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(41531,40398,41633,41788,41801)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names");
 
     for (char const* table : {"creature_template", "quest_objectives", "conditions", "gossip_menu_option", "creature_text", "spell_script_names"})
@@ -60,13 +65,21 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
         "(75312,'spell_vashjir_damplight_tsunami'),(78287,'spell_vashjir_orb_of_suggestion'),"
         "(78296,'spell_vashjir_eat_naga'),(78297,'spell_vashjir_shark_return'),"
         "(77897,'spell_vashjir_remove_idrakess_sphere')");
+    if (!escapeMigration)
+    {
+        WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName=CASE entry "
+            "WHEN 41788 THEN 'npc_vashjir_erunak_escape_guide' ELSE 'npc_vashjir_swiftfin_escape' END "
+            "WHERE entry IN(41778,41785,41788)");
+        WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES "
+            "(77927,'spell_vashjir_swiftfin_launch'),(86358,'spell_vashjir_swiftfin_instruction')");
+    }
     if (migration)
         ApplyFixtureMigration(migration);
     if (includeQuarry || captureMigration)
     {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE "
             "source_type=0 AND entryorguid IN(41466,41467,41494,41495,41520)");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(41520,39179)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(41520,39179,41776)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(41466,41467,41495,41520)");
         for (char const* table : {"creature", "smart_scripts", "npc_spellclick_spells"})
         {
@@ -76,19 +89,27 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
         }
         WorldDatabase.DirectExecute("ALTER TABLE creature ADD PRIMARY KEY(guid)");
         WorldDatabase.DirectExecute("ALTER TABLE smart_scripts ADD PRIMARY KEY(entryorguid,source_type,id,link)");
+        if (includeEscape)
+            WorldDatabase.DirectExecute("ALTER TABLE npc_spellclick_spells ADD PRIMARY KEY(npc_entry,spell_id)");
         if (quarryMigration)
             ApplyFixtureMigration(quarryMigration, 1);
         if (captureMigration)
             ApplyFixtureMigration(captureMigration);
     }
-    if (ritualMigration)
+    if (ritualMigration || escapeMigration)
     {
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position SELECT * FROM legion_world.spell_target_position WHERE ID=77621");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position SELECT * FROM legion_world.spell_target_position WHERE ID IN(77621,77936,77959)");
         auto result = WorldDatabase.Query("SHOW CREATE TABLE spell_target_position");
         Require(result && result->Fetch()[1].GetString().find("CREATE TEMPORARY TABLE") == 0,
             "The ritual test only writes connection-local destinations");
         WorldDatabase.DirectExecute("ALTER TABLE spell_target_position ADD PRIMARY KEY(ID)");
-        ApplyFixtureMigration(ritualMigration);
+        if (ritualMigration)
+            ApplyFixtureMigration(ritualMigration);
+        if (escapeMigration)
+        {
+            Require(includeEscape && includeQuarry, "The escape probe only writes connection-local creatures and spellclick bindings");
+            ApplyFixtureMigration(escapeMigration);
+        }
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -96,7 +117,7 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
 #include "NativeAshranReportingQuests.inc"
         ;
     query.replace(query.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN" + questList);
-    LoadBarrensQuests(query.c_str(), includeQuarry ? 13 : 5);
+    LoadBarrensQuests(query.c_str(), (includeQuarry ? 13 : 5) + (includeEscape ? 6 : 0));
     if (migration)
         const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(QuestId))->SetSpecialFlag(QUEST_SPECIAL_FLAGS_SPEAKTO);
     if (ritualMigration)
@@ -139,7 +160,7 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
     sCreatureTextMgr->LoadCreatureTexts();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
-    if (ritualMigration)
+    if (ritualMigration || escapeMigration)
         sSpellMgr->LoadSpellTargetPositions();
     sConditionMgr->LoadConditions();
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 300000);
@@ -154,7 +175,8 @@ void LoadContact(char const* migration, bool includeQuarry = false, char const* 
     {
         // The probe registers the Vashj'ir module and validates the affected spell binding.
         WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-        WorldDatabase.DirectExecute("DELETE FROM spell_script_names WHERE spell_id<>77682");
+        WorldDatabase.DirectExecute(escapeMigration ? "DELETE FROM spell_script_names WHERE spell_id NOT IN(77682,77927,86358)" :
+            "DELETE FROM spell_script_names WHERE spell_id<>77682");
         WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
         sScriptDataStore->LoadSpellScriptNames();
     }
