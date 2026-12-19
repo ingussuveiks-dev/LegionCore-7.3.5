@@ -143,3 +143,5 @@ Sākuma zonu un galvaspilsētu atlasē klasificēti vēl 23 vēsturiskie zari. A
 Abās eļļas ieguves versijās pumpis vairs nepaslēpj līķi pirms laupījuma savākšanas. Pārbaudīta ieguve pēc spēlētāja un peta sitieniem, pilnas somas un atmešanas, kā arī atkārtota ieguve pēc īstas atdzimšanas un nāves. Kopā noņemtas 449 aizstātas būves un atrites datnes ar 25 720 528 773 baitiem. [Oil Extrusion Pump audits](vashjir-oil-extrusion-pump-2026-12-19.md)
 
 Alliance *Promontory Point* var nodot pie īstā Taylor novietojuma uz Promontory Point. Serverī pārbaudītas abu frakciju nodošanas, trīs pretinieku veidu ieskaite un abas *Clearing the Defiled* atlīdzības. Kopā noņemtas 463 aizstātas būves un atrites datnes ar 26 670 922 784 baitiem. [Promontory Point audits](vashjir-promontory-point-2026-12-19.md)
+
+Abos arhīvos saskan vēl 36 vēsturisko uzdevumu priekšnoteikumi, un tiem neatradu izmantojamu piedāvājumu. Palikušas 48 neklasificētas atslēgtu priekšnoteikumu saites. [Vēsturisko priekšnoteikumu audits](historical-disabled-predecessor-routes-2026-12-19.md)
