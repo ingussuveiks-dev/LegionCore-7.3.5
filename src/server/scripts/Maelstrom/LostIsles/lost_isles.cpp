@@ -1440,7 +1440,9 @@ class npc_wild_clucker_egg : public CreatureScript
             {
                 trap->SendCustomAnim(0);                
                 trap->SetLootState(GO_JUST_DEACTIVATED);
-                trap->SummonGameObject(GO_RAPTOR_EGG, trap->m_positionX, trap->m_positionY, trap->m_positionZ, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 30000);
+                constexpr uint32 eggLifetimeSeconds = 30;
+                trap->SummonGameObject(GO_RAPTOR_EGG, trap->m_positionX, trap->m_positionY, trap->m_positionZ,
+                    0.0f, 0.0f, 0.0f, 0.0f, 0.0f, eggLifetimeSeconds);
                 attacker->CastSpell(attacker, SPELL_PERMAMENT_DEATH, true);
                 attacker->ToCreature()->DespawnOrUnsummon(10000);
                 me->DespawnOrUnsummon();

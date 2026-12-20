@@ -63,6 +63,16 @@ void LoadEggs()
         "(18,44578,71917,0,0,9,0,24864,0,0,0,'condition_pool_pony_hatchling_owner','Naga Hatchling - active quest and actual lure owner'),"
         "(18,44579,71917,0,0,9,0,24864,0,0,0,'condition_pool_pony_hatchling_owner','Naga Hatchling - active quest and actual lure owner'),"
         "(18,44580,71917,0,0,9,0,24864,0,0,0,'condition_pool_pony_hatchling_owner','Naga Hatchling - active quest and actual lure owner')");
+    if (auto const* migration = std::getenv("LEGION_LOST_ISLES_EGGS_MIGRATION"))
+    {
+        auto scripts = WorldDatabase.Query("SHOW CREATE TABLE smart_scripts");
+        Require(scripts && scripts->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The egg migration must use an isolated SmartAI table");
+        std::ifstream input(migration);
+        Require(bool(input), "The staged egg lifetime migration must be readable");
+        for (std::string statement; std::getline(input, statement, ';');)
+            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadMulgoreQuestTemplates(quests, 9);
     sObjectMgr->LoadNPCSpellClickSpells();
@@ -94,7 +104,7 @@ void VisitEggGiver(LootPlayer& player, Creature& giver)
     Require(player.HasAura(68750) && giver.InSamePhase(&player), "The deployed coast phase must expose the egg quest giver");
 }
 
-void LootRaptorEgg(LootPlayer& player, TrapPlacement const& placement)
+GameObject& SpawnRaptorEgg(LootPlayer& player, TrapPlacement const& placement)
 {
     Map& map = *player.GetMap();
     auto const* data = sObjectMgr->GetGOData(placement.TrapSpawn);
@@ -124,10 +134,10 @@ void LootRaptorEgg(LootPlayer& player, TrapPlacement const& placement)
     raptor->DealDamage(lure, 1, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
     auto* loot = trap->FindNearestGameObject(RaptorLoot, 5.f);
     Require(loot && loot->GetSummonerGUID() == trap->GetGUID(), "The raptor hit must publish the original loot egg from this trap");
-    LootQuestChestItem(player, *loot, RaptorEgg);
+    return *loot;
 }
 
-void LootBiggestEgg(LootPlayer& player, uint32 spawn, Unit* finisher = nullptr)
+GameObject& SpawnBiggestEgg(LootPlayer& player, uint32 spawn, Unit* finisher = nullptr)
 {
     auto& chicken = *Spawn(*player.GetMap(), 38224, spawn);
     VisitMulgore(player, chicken);
@@ -143,7 +153,7 @@ void LootBiggestEgg(LootPlayer& player, uint32 spawn, Unit* finisher = nullptr)
     Require(!chicken.IsAlive(), "The original Mechachicken must die from the native final blow");
     auto* loot = chicken.FindNearestGameObject(MegaLoot, 10.f);
     Require(loot && loot->GetSummonerGUID() == chicken.GetGUID(), "The death SmartAI must publish the original Biggest Egg");
-    LootQuestChestItem(player, *loot, MegaEgg);
+    return *loot;
 }
 
 void CheckTradingUp(Map& map, bool baseline)
@@ -156,7 +166,7 @@ void CheckTradingUp(Map& map, bool baseline)
     player.SetRewardedQuest(24671);
     Accept(player, bamm, TradingUp);
     Require(player.IsActiveQuest(TradingUp) && player.GetItemCount(CluckerEggs) == 1, "Bamm must provide the original reusable egg");
-    LootRaptorEgg(player, TrapPlacements[0]);
+    LootQuestChestItem(player, SpawnRaptorEgg(player, TrapPlacements[0]), RaptorEgg);
     Abandon(player, TradingUp);
     Require(!player.GetItemCount(CluckerEggs), "Abandonment must remove the provided lure");
     Require(player.GetItemCount(RaptorEgg) == (baseline ? 1u : 0u), "The actual raptor egg must follow quest abandonment");
@@ -168,7 +178,7 @@ void CheckTradingUp(Map& map, bool baseline)
     VisitMulgore(player, bamm);
     Accept(player, bamm, TradingUp);
     for (auto const& placement : std::span(TrapPlacements).subspan(1))
-        LootRaptorEgg(player, placement);
+        LootQuestChestItem(player, SpawnRaptorEgg(player, placement), RaptorEgg);
     Require(player.GetQuestStatus(TradingUp) == QUEST_STATUS_COMPLETE, "Five eggs from the traps must complete Trading Up");
     VisitMulgore(player, bamm);
     Reward(player, bamm, TradingUp);
@@ -187,7 +197,7 @@ void CheckBiggestEgg(Map& map, bool baseline)
     player.SetRewardedQuest(TradingUp);
     Accept(player, hobart, BiggestEgg);
     Require(player.IsActiveQuest(BiggestEgg), "Hobart must offer the original quest");
-    LootBiggestEgg(player, 240929);
+    LootQuestChestItem(player, SpawnBiggestEgg(player, 240929), MegaEgg);
     Require(player.GetQuestStatus(BiggestEgg) == QUEST_STATUS_COMPLETE, "The actual Biggest Egg must complete the original objective");
     Abandon(player, BiggestEgg);
     Require(player.GetItemCount(MegaEgg) == (baseline ? 1u : 0u), "The actual Biggest Egg must follow quest abandonment");
@@ -200,11 +210,55 @@ void CheckBiggestEgg(Map& map, bool baseline)
     Accept(player, hobart, BiggestEgg);
     EggHuntPet pet(player, map);
     Require(pet.GetCharmerOrOwnerPlayerOrPlayerItself() == &player, "The final blow must originate from the quest player's pet");
-    LootBiggestEgg(player, 240944, &pet);
+    LootQuestChestItem(player, SpawnBiggestEgg(player, 240944, &pet), MegaEgg);
     VisitMulgore(player, hobart);
     Reward(player, hobart, BiggestEgg);
     Require(player.GetQuestRewardStatus(BiggestEgg) && !player.GetItemCount(MegaEgg), "Hobart must take the actual Biggest Egg and reward the quest");
     std::cout << "PASS Quest 24744 native death spawns, including a pet final blow, quest abandonment and reward" << std::endl;
+}
+
+void CheckEggExpiry(Map& map, bool baseline)
+{
+    auto& bamm = *Spawn(map, 38122, 240798);
+    auto& hobart = *Spawn(map, 38120, 240808);
+    LootPlayer trapper(KeepSession(map, "Lost Isles trap egg lifetime"), map, 361410, bamm.GetPosition());
+    LootPlayer hunter(KeepSession(map, "Lost Isles chicken egg lifetime"), map, 361411, hobart.GetPosition());
+    VisitEggGiver(trapper, bamm);
+    VisitEggGiver(hunter, hobart);
+    trapper.SetRewardedQuest(24671);
+    hunter.SetRewardedQuest(TradingUp);
+    Accept(trapper, bamm, TradingUp);
+    Accept(hunter, hobart, BiggestEgg);
+    Require(trapper.IsActiveQuest(TradingUp) && hunter.IsActiveQuest(BiggestEgg), "Both original egg quests must be active");
+
+    GameTime::UpdateGameTimers();
+    auto& raptorEgg = SpawnRaptorEgg(trapper, TrapPlacements[0]);
+    auto& biggestEgg = SpawnBiggestEgg(hunter, 240929);
+    uint32 const expectedLifetime = baseline ? 30000u : 30u;
+    auto const start = GameTime::GetGameTime();
+    for (auto* egg : {&raptorEgg, &biggestEgg})
+    {
+        egg->Update(10000);
+        Require(egg->getLootState() == GO_READY && egg->isSpawned(), "The unclaimed egg must first be available as ordinary loot");
+        Require(egg->GetRespawnDelay() == expectedLifetime && egg->GetRespawnTime() == start + expectedLifetime,
+            "The unclaimed egg must use the exact game-object lifetime in seconds");
+    }
+    if (baseline)
+    {
+        std::cout << "EXPECTED COUNTERFACTUAL both original eggs have 30000-second deadlines" << std::endl;
+        return;
+    }
+
+    std::this_thread::sleep_for(std::chrono::seconds(expectedLifetime + 1));
+    GameTime::UpdateGameTimers();
+    for (auto* egg : {&raptorEgg, &biggestEgg})
+    {
+        egg->Update(10000);
+        egg->Update(10000);
+        Require(egg->IsPreDelete(), "The native GO lifecycle must remove the unclaimed egg after its deadline");
+    }
+    Require(!trapper.GetItemCount(RaptorEgg) && !hunter.GetItemCount(MegaEgg), "Expiry must never award egg loot");
+    std::cout << "PASS both original unclaimed eggs expire after their 30-second GO deadlines" << std::endl;
 }
 
 void CheckEggs()
@@ -214,6 +268,11 @@ void CheckEggs()
     auto const* baseline = std::getenv("LEGION_LOST_ISLES_EGGS_BASELINE");
     bool const expectedBaseline = baseline && std::string_view(baseline) == "1";
     auto const* route = std::getenv("LEGION_LOST_ISLES_EGGS_CASE");
+    if (route && std::string_view(route) == "expiry")
+    {
+        CheckEggExpiry(map, expectedBaseline);
+        return;
+    }
     if (!route || std::string_view(route) == "raptor")
         CheckTradingUp(map, expectedBaseline);
     if (!route || std::string_view(route) == "chicken")
