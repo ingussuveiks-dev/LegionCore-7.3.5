@@ -59,6 +59,7 @@
 #include "BladefuryInfiltration.h"
 #include "DraenorShipwright.h"
 #include "TanaanInvasion.h"
+#include "TanaanAssaultBase.h"
 #include "KairozdormuTrail.h"
 #include "BypassingSecurity.h"
 #include "SlashingWinds.h"
@@ -22770,6 +22771,10 @@ void Player::RemoveActiveQuest(uint32 quest_id)
     if (TanaanInvasion::IsQuest(quest_id))
         RemoveAurasDueToSpell(quest_id == TanaanInvasion::Alliance.Quest ? TanaanInvasion::Alliance.DepartureSpell : TanaanInvasion::Horde.DepartureSpell);
 
+    auto const& assault = TanaanAssaultBase::For(*this);
+    if (quest_id == assault.Quest)
+        RemoveAurasDueToSpell(assault.SceneSpell);
+
     if (quest_id == GorgorekAwakening::QuestFor(*this))
         RemoveAurasDueToSpell(GorgorekAwakening::SceneSpell);
 
@@ -40445,7 +40450,8 @@ void Player::SceneCanceled(uint32 instance)
         return;
 
     if (!DominationPointSiege::ForScene(active->second) && active->second != WarlordCouncil::Scene &&
-        !KhadgarTask::RequiresPlaybackCompletion(active->second) && !TanaanInvasion::IsDepartureScene(active->second))
+        !KhadgarTask::RequiresPlaybackCompletion(active->second) && !TanaanInvasion::IsDepartureScene(active->second) &&
+        !TanaanAssaultBase::IsScene(active->second))
     {
         SceneCompleted(instance);
         return;

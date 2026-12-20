@@ -52,6 +52,7 @@
 #include "Player.h"
 #include "SharedDefines.h"
 #include "SpellPackets.h"
+#include "TanaanAssaultBase.h"
 #include "TargetedMovementGenerator.h"
 #include "TemporarySummon.h"
 #include "Totem.h"
@@ -3058,6 +3059,10 @@ GameObject* WorldObject::SummonGameObject(uint32 entry, float x, float y, float 
     if (!IsInWorld())
         return nullptr;
 
+    auto const* assaultBanner = GetMapId() == TanaanAssaultBase::MapId ? TanaanAssaultBase::ForBanner(entry) : nullptr;
+    if (assaultBanner && !TanaanAssaultBase::CanPublishBanner(*this, *assaultBanner, Position(x, y, z, ang)))
+        return nullptr;
+
     Player* digger = entry == 195055 && GetMapId() == 1 ? ToPlayer() : nullptr;
     if (entry == 195055 && (!digger || digger->GetQuestStatus(13918) != QUEST_STATUS_INCOMPLETE))
         return nullptr;
@@ -3104,7 +3109,10 @@ GameObject* WorldObject::SummonGameObject(uint32 entry, float x, float y, float 
     if (caveInOwner)
         caveInOwner->BindQuestObject(Frazzlecraz::Deed, go);
 
-    if ((digger || entry == 195602 || privatePlant || caveInOwner) && !go->EnableQuestScopedCollision())
+    if (assaultBanner)
+        if (auto* player = ToPlayer())
+            player->BindQuestObject(assaultBanner->Quest, go);
+    if ((digger || entry == 195602 || privatePlant || caveInOwner || assaultBanner) && !go->EnableQuestScopedCollision())
     {
         go->CleanupsBeforeDelete();
         delete go;
