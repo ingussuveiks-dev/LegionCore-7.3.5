@@ -1,7 +1,7 @@
 -- Guardian 40647 / native scenario 990: real chest loot and final-stage admission.
 -- Data only; keeps the original native 199963 scene/equip/credit and NPC handoff.
 SET @guardian_concat := @@SESSION.group_concat_max_len;
-SET SESSION group_concat_max_len=GREATEST(@@SESSION.group_concat_max_len,1048576);
+SET SESSION group_concat_max_len=1048576;
 DROP TEMPORARY TABLE IF EXISTS guardian_pickup_expected;
 CREATE TEMPORARY TABLE guardian_pickup_expected LIKE conditions;
 INSERT INTO guardian_pickup_expected

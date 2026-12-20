@@ -1,6 +1,6 @@
 -- CODE-COUPLED: keep outside updater inputs until the registered hit handler is promoted.
 SET @monk_kite_concat := @@SESSION.group_concat_max_len;
-SET SESSION group_concat_max_len=GREATEST(@@SESSION.group_concat_max_len,1048576);
+SET SESSION group_concat_max_len=1048576;
 START TRANSACTION;
 SET @monk_kite_names := (SELECT COUNT(*) FROM spell_script_names WHERE spell_id=202475);
 SET @monk_kite_bound := (SELECT COUNT(*) FROM spell_script_names WHERE spell_id=202475 AND ScriptName='spell_monk_kite_travel');

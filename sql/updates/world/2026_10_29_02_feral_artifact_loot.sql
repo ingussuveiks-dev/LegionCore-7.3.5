@@ -1,7 +1,7 @@
 -- Feral 42430 / native scenario 1108: real chest loot and final-stage admission.
 -- Data only; keeps the original native 214714 scene/equip/credit and outro actor chain.
 SET @feral_concat := @@SESSION.group_concat_max_len;
-SET SESSION group_concat_max_len=GREATEST(@@SESSION.group_concat_max_len,1048576);
+SET SESSION group_concat_max_len=1048576;
 DROP TEMPORARY TABLE IF EXISTS feral_pickup_expected;
 CREATE TEMPORARY TABLE feral_pickup_expected LIKE conditions;
 INSERT INTO feral_pickup_expected

@@ -7,7 +7,7 @@ DELETE FROM smart_scripts WHERE source_type=0 AND entryorguid=99360;
 
 -- Effect 0's native base points are the missile ID (220369). The missile
 -- summons 100960 via 198910; native target limits are one / Mythic three.
-DELETE FROM spell_dummy_trigger WHERE spell_id=198799 AND option=11 AND aura=0;
+DELETE FROM spell_dummy_trigger WHERE spell_id=198799 AND `option`=11 AND aura=0;
 INSERT INTO spell_dummy_trigger (spell_id,spell_trigger,`option`,effectmask,handlemask,comment)
 VALUES (198799,0,11,1,9,'Darkheart Keeper - Vile Mushroom native per-target missile');
 

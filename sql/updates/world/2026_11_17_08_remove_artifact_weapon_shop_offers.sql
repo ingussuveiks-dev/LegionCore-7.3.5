@@ -18,17 +18,26 @@ INSERT INTO `shop_artifact_weapons_20261117` VALUES
 (141,128858),(142,128860),(143,128821),(144,128306),
 (145,127829),(146,128832);
 
+SET @shop_artifacts_bad_products := (
+    SELECT COUNT(*) FROM `battlepay_product` p
+    JOIN `shop_artifact_weapons_20261117` a ON a.ProductID=p.ProductID
+    WHERE p.Type<>0 OR p.ScriptName<>'' OR
+        (SELECT COUNT(*) FROM `battlepay_product_item` i WHERE i.ProductID=p.ProductID)<>1
+);
+SET @shop_artifacts_bad_items := (
+    SELECT COUNT(*) FROM `battlepay_product_item` i
+    JOIN `shop_artifact_weapons_20261117` a ON a.ProductID=i.ProductID
+    WHERE i.ItemID<>a.ItemID OR i.Quantity<>1 OR i.PetResult<>0
+);
+SET @shop_artifacts_orphan_items := (
+    SELECT COUNT(*) FROM `battlepay_product_item` i
+    JOIN `shop_artifact_weapons_20261117` a ON a.ItemID=i.ItemID
+    WHERE i.ProductID<>a.ProductID
+);
 SET @shop_artifacts_safe := (
-    NOT EXISTS (SELECT 1 FROM `battlepay_product` p
-        JOIN `shop_artifact_weapons_20261117` a ON a.ProductID=p.ProductID
-        WHERE p.Type<>0 OR p.ScriptName<>'' OR
-            (SELECT COUNT(*) FROM `battlepay_product_item` i WHERE i.ProductID=p.ProductID)<>1)
-    AND NOT EXISTS (SELECT 1 FROM `battlepay_product_item` i
-        JOIN `shop_artifact_weapons_20261117` a ON a.ProductID=i.ProductID
-        WHERE i.ItemID<>a.ItemID OR i.Quantity<>1 OR i.PetResult<>0)
-    AND NOT EXISTS (SELECT 1 FROM `battlepay_product_item` i
-        JOIN `shop_artifact_weapons_20261117` a ON a.ItemID=i.ItemID
-        WHERE i.ProductID<>a.ProductID)
+    @shop_artifacts_bad_products=0
+    AND @shop_artifacts_bad_items=0
+    AND @shop_artifacts_orphan_items=0
 );
 SET @shop_artifacts_guard := IF(@shop_artifacts_safe, 'DO 0',
     'SIGNAL SQLSTATE ''45000'' SET MESSAGE_TEXT = ''Artifact shop product mapping differs''');
@@ -50,4 +59,7 @@ COMMIT;
 
 DROP TEMPORARY TABLE `shop_artifact_weapons_20261117`;
 SET @shop_artifacts_safe := NULL;
+SET @shop_artifacts_bad_products := NULL;
+SET @shop_artifacts_bad_items := NULL;
+SET @shop_artifacts_orphan_items := NULL;
 SET @shop_artifacts_guard := NULL;

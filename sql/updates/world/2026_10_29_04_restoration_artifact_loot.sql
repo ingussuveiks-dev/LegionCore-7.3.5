@@ -1,7 +1,7 @@
 -- Restoration 41689 / native scenario 1061: real chest loot and final-stage admission.
 -- Data only; keeps the original native 207560 scene/equip/credit and outro actor chain.
 SET @restoration_concat := @@SESSION.group_concat_max_len;
-SET SESSION group_concat_max_len=GREATEST(@@SESSION.group_concat_max_len,1048576);
+SET SESSION group_concat_max_len=1048576;
 DROP TEMPORARY TABLE IF EXISTS restoration_pickup_expected;
 CREATE TEMPORARY TABLE restoration_pickup_expected LIKE conditions;
 INSERT INTO restoration_pickup_expected
