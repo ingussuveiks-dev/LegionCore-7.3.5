@@ -381,3 +381,5 @@ Mulgore *Winterhoof Cleansing* atveras pēc *Poison Water* atlīdzības. Visi tr
 Pēc papildu vēstures pārbaudes 765, 14436 un 14440 katalogā atzīmēti kā izņemti varianti. Atlikušas 5 492 neizsekotas sākšanas saites. Visas 51 audita pārbaudes izgāja. [Mulgore vēsturisko kvestu audits](mulgore-legacy-quests-2026-12-20.md)
 
 *The Ravaged Caravan* tagad sākas tieši pie Morin vai pēc Ahmo ievada. Abi ceļi serverī izspēlēti caur īsto lādi, dokumentu saņemšanu, atmešanu, atkārtotu saņemšanu un Morin atlīdzību. Pārbaudīta peta ieskaite raktuvēs un pilnu somu atteikums. Kopā izņemti 1 690 faili ar 92 230 871 891 baitu. [Morin karavānas audits](mulgore-ravaged-caravan-2026-12-20.md)
+
+Divpadsmit Mulgore klases gūstekņu un treneru ieraksti klasificēti kā Cataclysm beta maršruti. Izlaistais *Our Tribe, Imprisoned* un blakus kvesti saglabā aktīvu piedāvājumu. Atlikušas 5 480 neizsekotas sākšanas saites. Visas 51 audita pārbaudes izgāja. [Mulgore beta kvestu audits](mulgore-beta-class-quests-2026-12-20.md)

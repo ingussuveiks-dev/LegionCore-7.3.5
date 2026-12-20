@@ -441,10 +441,11 @@ class InstanceRewardAuditTest(unittest.TestCase):
             self.assertNotIn("retired_route", record)
             self.assertEqual(record["findings"], findings)
 
-    def test_retired_mulgore_records_preserve_current_cleansing_and_supervisor(self):
+    def test_retired_mulgore_records_preserve_current_routes(self):
         findings = ["quest_start_route_untraced", "item_acquisition_untraced"]
         base = {"sort": 215, "disabled": False, "offer_reference": False, "findings": findings}
-        for quest in (746, 748, 754, 756, 758, 759, 760, 765, 775, 776, 854, 14436, 14439, 14440):
+        for quest in (746, 748, 754, 756, 758, 759, 760, 765, 775, 776, 854, 14436, 14439, 14440, 14454,
+                      24443, 24444, 24445, 24446, 24447, 24464, 24465, 24466, 24481, 24482, 24485):
             with self.subTest(quest=quest):
                 record = {**base, "id": quest}
                 retired = dict(record)
@@ -454,7 +455,7 @@ class InstanceRewardAuditTest(unittest.TestCase):
                 offered = {**record, "offer_reference": True}
                 classify_retired_route(offered)
                 self.assertNotIn("retired_route", offered)
-        for quest in (749, 751, 764, 20440, 24440, 24441, 24456, 24523, 24524, 24550, 26180):
+        for quest in (749, 751, 764, 20440, 24440, 24441, 24456, 24523, 24524, 24550, 24852, 24861, 26179, 26180):
             record = {**base, "id": quest}
             classify_retired_route(record)
             self.assertNotIn("retired_route", record)

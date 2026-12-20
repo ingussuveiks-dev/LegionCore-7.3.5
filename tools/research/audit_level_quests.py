@@ -595,6 +595,8 @@ RETIRED_QUESTS = (
     ("sort", 215, "Obsolete Rites of the Earthmother hunting trial under Baine", {14440}),
     ("sort", 215, "Original Supervisor Fizsprocket superseded by 26180 in 4.0.3a", {765}),
     ("sort", 215, "Dwarven Digging variants removed in the Shattering", {746, 14436}),
+    ("sort", 215, "Class-specific Cataclysm beta captive quests replaced by 24852", {14454, 24443, 24444, 24445, 24446, 24447}),
+    ("sort", 215, "Cataclysm beta class trainer lessons after the captive quests", {24464, 24465, 24466, 24481, 24482, 24485}),
     ("sort", 215, "Mulgore introduction to the Crossroads before Cataclysm", {854}),
     ("sort", 209, "Cataclysm beta Shadowfang Keep board introductions", {28008, 28009}),
     ("sort", 717, "Cataclysm beta Stockade board introduction", {28012}),
