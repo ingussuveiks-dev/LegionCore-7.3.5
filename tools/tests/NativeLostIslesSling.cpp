@@ -9,8 +9,8 @@
 
 namespace
 {
-constexpr uint32 Farewell = 14445, UpAndAway = 14244;
-constexpr uint32 Rocket = 36505, RideCredit = 50046, SlingMenu = 10808;
+constexpr uint32 Farewell = 14445, UpAndAway = 14244, Town = 14245;
+constexpr uint32 Rocket = 36505, RideCredit = 50046, TownCredit = 38024, SlingMenu = 10808;
 Position const Landing(945.262f, 2396.82f, 4.5857f);
 
 GameObject& FindObject(Map& map, uint32 entry, ObjectGuid::LowType spawn)
@@ -76,6 +76,33 @@ Creature* Launch(Map& map, LootPlayer& player, GameObject& source)
     return ride;
 }
 
+void CheckTown(Map& map, LootPlayer& player, Creature& landingSassy, GameObject& plunger, Creature& townSassy)
+{
+    VisitMulgore(player, plunger);
+    UseObject(player, plunger);
+    TickRocket(map, player, ObjectGuid::Empty, 1000);
+    std::cout << "POINT Plunger before acceptance jump=" << player.HasAura(68935) << " credit=" << player.GetQuestObjectiveData(Town, TownCredit)
+        << " splining=" << !player.movespline->Finalized() << std::endl;
+    bool const baseline = std::getenv("LEGION_LOST_ISLES_PLUNGER_BASELINE");
+    Require(player.HasAura(68935) == baseline && !player.GetQuestObjectiveData(Town, TownCredit),
+        "Only the old plunger must trigger the jump before the actual quest");
+    VisitMulgore(player, landingSassy);
+    Accept(player, landingSassy, Town);
+    Require(player.GetQuestStatus(Town) == QUEST_STATUS_INCOMPLETE, "Sassy must offer the original Town-In-A-Box");
+    VisitMulgore(player, plunger);
+    Require(plunger.InSamePhase(&player), "The original plunger must be reachable in the accepted quest phase");
+    UseObject(player, plunger);
+    TickRocket(map, player, ObjectGuid::Empty, 1500);
+    std::cout << "POINT Plunger credit=" << player.GetQuestObjectiveData(Town, TownCredit)
+        << " phase=" << player.GetPhaseMask() << " post-phase=" << townSassy.InSamePhase(&player) << " aura=" << player.HasAura(68750) << std::endl;
+    Require(player.GetQuestStatus(Town) == QUEST_STATUS_COMPLETE, "The actual plunger use must complete its original quest");
+    VisitMulgore(player, townSassy);
+    Reward(player, townSassy, Town);
+    Require(player.GetQuestRewardStatus(Town), "The original phased town Sassy must reward Town-In-A-Box");
+    if (baseline)
+        std::cout << "EXPECTED COUNTERFACTUAL the plunger starts its jump effect before the quest" << std::endl;
+}
+
 void CheckSling()
 {
     LoadKeysAndCola(LostIslesFixture::Sling);
@@ -83,11 +110,20 @@ void CheckSling()
     auto& thrall = *Spawn(map, 36188, 190064);
     auto& sassy = *Spawn(map, 36425, 190086);
     auto& landingSassy = *Spawn(map, 36470, 240739);
+    auto& townSassy = *Spawn(map, 36471, 240801);
     auto& sling = FindObject(map, 196439, 101262);
+    auto& plunger = FindObject(map, 201938, 63398);
     LootPlayer player(KeepSession(map, "Lost Isles sling rider"), map, 361410, thrall.GetPosition());
     PrepareQuestVisitor(player);
     for (uint32 id : {14237u, 14240u, 14241u, 14242u, 14326u, 14243u})
         player.SetRewardedQuest(id);
+    if (std::getenv("LEGION_LOST_ISLES_PLUNGER_PROBE"))
+    {
+        player.SetRewardedQuest(Farewell);
+        player.SetRewardedQuest(UpAndAway);
+        CheckTown(map, player, landingSassy, plunger, townSassy);
+        return;
+    }
     VisitMulgore(player, thrall);
     Accept(player, thrall, Farewell);
     Require(player.GetQuestStatus(Farewell) == QUEST_STATUS_COMPLETE, "Wild Overlook Thrall must open Farewell, For Now");
@@ -158,7 +194,8 @@ void CheckSling()
     VisitMulgore(player, landingSassy);
     Reward(player, landingSassy, UpAndAway);
     Require(player.GetQuestRewardStatus(UpAndAway), "Sassy on the opposite shore must reward the flight");
-    std::cout << "PASS Farewell, original sling launch and landing and shore reward" << std::endl;
+    CheckTown(map, player, landingSassy, plunger, townSassy);
+    std::cout << "PASS Farewell, original sling launch and landing, and Town-In-A-Box plunger and reward" << std::endl;
 }
 }
 

@@ -1454,6 +1454,22 @@ public:
     };
 };
 
+class go_lost_isles_town_plunger : public GameObjectScript
+{
+public:
+    go_lost_isles_town_plunger() : GameObjectScript("go_lost_isles_town_plunger") { }
+
+    bool OnGossipHello(Player* player, GameObject* plunger) override
+    {
+        if (plunger->GetMapId() != 648 || plunger->GetEntry() != 201938 || plunger->GetDBTableGUIDLow() != 63398)
+            return false;
+
+        return !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->GetQuestStatus(14245) != QUEST_STATUS_INCOMPLETE || !plunger->InSamePhase(player) ||
+            !plunger->IsWithinDistInMap(player, plunger->GetInteractionDistance()) || !plunger->IsWithinLOSInMap(player);
+    }
+};
+
 class npc_wild_clucker : public CreatureScript
 {
 public:
@@ -2954,6 +2970,7 @@ void AddSC_lost_isle()
     new spell_trall_chain_lightning();
     new npc_cyclone_of_the_elements();
     new npc_sling_rocket();
+    new go_lost_isles_town_plunger();
     new npc_wild_clucker();
     new npc_wild_clucker_egg();
     new npc_hobart_grapplehammer();

@@ -89,6 +89,14 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=10808");
         WorldDatabase.DirectExecute("UPDATE spell_area SET quest_end_status=43 WHERE spell=68750 AND area=4720 AND quest_start=14245 AND quest_end=24868");
     }
+    if (auto const* path = std::getenv("LEGION_LOST_ISLES_PLUNGER_MIGRATION"))
+    {
+        std::ifstream input(path);
+        Require(bool(input), "The staged plunger migration must be readable");
+        for (std::string statement; std::getline(input, statement, ';');)
+            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+    }
     WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='',ScriptName='npc_surrender_ace' WHERE entry=38455 AND ScriptName=''");
     WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='',ScriptName='npc_surrender_hatchling' WHERE entry=38457 AND ScriptName=''");
     WorldDatabase.DirectExecute("INSERT INTO conditions (SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,"

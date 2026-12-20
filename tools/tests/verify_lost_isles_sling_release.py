@@ -1,4 +1,4 @@
-"""Verify the linked Rocket Sling landing and cancellation."""
+"""Verify the linked Rocket Sling landing, cancellation, and plunger admission."""
 
 from pathlib import Path
 import re
@@ -18,7 +18,8 @@ checks = (
     ("CalcExitVehiclePos@npc_sling_rocketAI", ("?GetWaypointPosition@npc_escortAI@@",)),
     ("UpdateLifecycle@npc_sling_rocketAI", ("?ExitVehicle@Unit@@", "?NearTeleportTo@Unit@@",
                                            "?DespawnOrUnsummon@Creature@@")),
-
+    ("OnGossipHello@go_lost_isles_town_plunger", ("?GetQuestStatus@Player@@",
+                                                "?GetInteractionDistance@GameObject@@")),
 )
 
 for handler, callees in checks:
@@ -31,4 +32,4 @@ for handler, callees in checks:
     for callee in callees:
         assert any(native["symbol"](name) in calls for name in native["symbols"] if name.startswith(callee)), callee
 
-print("PASS linked Rocket Sling mover, landing and cancellation")
+print("PASS linked Rocket Sling mover, landing and cancellation, and plunger admission")
