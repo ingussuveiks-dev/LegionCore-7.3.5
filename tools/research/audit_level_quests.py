@@ -28,6 +28,7 @@ QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE = 0x10
 # Shapes match GatheringQuest in Player.cpp, including the optional older quest and third item.
 LOST_ISLES_GATHERING_RULES = (
     (14014, 0, 46828, 8, 0, 0, 0, 0, 0),
+    (14241, 0, 49424, 1, 0, 0, 0, 0, 0),
     (24741, 0, 50239, 5, 0, 0, 0, 0, 0),
     (24744, 0, 50261, 1, 0, 0, 0, 0, 0),
     (24816, 0, 50381, 5, 0, 0, 0, 0, 0),

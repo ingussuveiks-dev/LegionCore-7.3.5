@@ -1,0 +1,7 @@
+# Get to the Gyrochoppa atslēga
+
+Lost Isles makšķerēšanas laupījumā Gyrochoppa Keys `49424` bija iespējams iegūt pirms kvesta `14241` pieņemšanas un paturēt pēc atmešanas. Atslēga tagad piedalās makšķerēšanas izlozē, kamēr atslēgas mērķis ir aktīvs un nepabeigts. Pārbaude notiek pašā izlozē, lai neatbilstoša atslēga neaizņemtu cita loma vietu. Saglabāta sākotnējā 0,728438 procentu iespēja un ieraksti abu veidu pilotu līķiem un kabatām.
+
+Servera pārbaudē sākotnējais laupījums deva atslēgu pirms kvesta un saglabāja to pēc atmešanas. Labotajā būvē aktīvs kvests saņem atslēgu no abām līķu tabulām, abām kabatzādzības tabulām un Lost Isles zvejas laupījuma. Parastā zivs bija pieejama pirms kvesta, tā izpildes laikā, pēc mērķa pabeigšanas un pēc atlīdzības. Esošā kvesta atmešanas apstrāde noņēma saņemto atslēgu. Pēc atkārtotas pieņemšanas sākotnējais lidaparāts pieņēma jaunu atslēgu un izsniedza atlīdzību. Kabatzādzību un makšķerēšanu pārbaudīja servera laupījuma atbildē. Līķa laupījums un nodošana izmantoti ar parastajiem pakešu apstrādātājiem. Klientā abu alternatīvo ceļu attēlojums vēl jāpārbauda. [Servera regresija](../../tools/tests/NativeLostIslesSupplySources.cpp)
+
+Darba datos apstiprināta migrācija `2026_12_21_50_lost_isles_gyrochoppa_key_loot.sql` kā `RELEASED` ar SHA-1 `2EF6D099F7FF127DF975A6B9D4B6A9666E45C2E8`. Darba serveris startēja un korekti izslēdzās. Regresijās nebija jaunu avāriju, datubāzes kļūdu vai brīdinājumu. Abu Lost Isles laupījuma labojumu diagnostika glabājas `fixed/2026-12-21-lost-isles-supply-sources`.

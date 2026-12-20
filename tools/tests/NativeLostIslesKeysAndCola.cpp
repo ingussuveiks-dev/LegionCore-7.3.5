@@ -22,25 +22,25 @@ constexpr uint32 Keys = 49424, Cola = 52483, RescueCola = 52484;
 constexpr Material Pilot{36129, 190178, Keys, 1};
 constexpr Material Overseer{39193, 242563, Cola, 1};
 
-void LoadKeysAndCola()
+void LoadKeysAndCola(bool supplies = false)
 {
     std::string const quests = "(14237,14240,14241,14242,14243,14245,14326,24864,24958,25109,25110,25122,25123,25124,25125,25184,25213)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(190104,190105,190178,190106,190664,190107,242591,242563,"
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(190104,190105,190160,190178,190106,190664,190107,242591,242563,"
         "242570,242572,242575,242576,242579,242580,242582,242628,242630,242637)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid IN(32689,101700,101714,101723,"
         "101730,101735,101749,101750,101755,101756)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(2908,202552,202553,202554)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(2908,35591,202552,202553,202554)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(202552,202553,202554)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(36129,39193)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(36103,36129,39193)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE zoneId=4720");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=4720) OR "
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(14241,14242,25110,25122,25123)) OR "
         "(SourceTypeOrReferenceId=13 AND SourceEntry IN(68386,68387,73603,73604,73631)) OR "
-        "(SourceTypeOrReferenceId=1 AND SourceEntry IN(49424,52483,52484))");
+        "(SourceTypeOrReferenceId IN(1,30) AND SourceEntry IN(49424,52483,52484))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell IN(67852,67853,68421,73065,73568,73607) OR (spell=67851 AND quest_start=14242)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid IN(36112,36145,39199,38441,38647,38746,38409,38745)");
@@ -84,6 +84,24 @@ void LoadKeysAndCola()
             if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
                 WorldDatabase.DirectExecute(statement.c_str());
     }
+    if (supplies)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE fishing_loot_template SELECT * FROM legion_world.fishing_loot_template WHERE Entry IN(0,4720)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE pickpocketing_loot_template SELECT * FROM legion_world.pickpocketing_loot_template WHERE Entry IN(36103,36129)");
+        for (auto const* name : {"fishing_loot_template", "creature_loot_template"})
+        {
+            auto table = WorldDatabase.Query((std::string("SHOW CREATE TABLE ") + name).c_str());
+            Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Supply migration requires isolated loot tables");
+        }
+        if (auto const* path = std::getenv("LEGION_LOST_ISLES_SUPPLIES_MIGRATION"))
+        {
+            std::ifstream input(path);
+            Require(bool(input), "The staged supply migration must be readable");
+            for (std::string statement; std::getline(input, statement, ';');)
+                if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadMulgoreQuestTemplates(quests, 17);
     sObjectMgr->LoadNPCSpellClickSpells();
@@ -96,6 +114,11 @@ void LoadKeysAndCola()
     LoadMulgoreActors();
     LootIdSet used;
     LootTemplates_Gameobject.LoadAndCollectLootIds(used);
+    if (supplies)
+    {
+        LootTemplates_Fishing.LoadAndCollectLootIds(used);
+        LootTemplates_Pickpocketing.LoadAndCollectLootIds(used);
+    }
     sCreatureTextMgr->LoadCreatureTexts();
     sSpellMgr->LoadSpellAreas();
     sSmartWaypointMgr->LoadFromDB();
@@ -120,6 +143,35 @@ void PrepareQuestVisitor(LootPlayer& player)
     player.SetLevel(10);
     player.SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
     player.GetSession()->SetServerControlledPlayer();
+}
+
+void LootMineCan(LootPlayer& player, Map& map, uint32 spawn, uint32 item)
+{
+    auto const* placement = sObjectMgr->GetGOData(spawn);
+    Require(placement, "The original mine cola can must exist");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* can = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(LostIsles, placement->id, spawn));
+    Require(can != nullptr, "The original mine can must load");
+    VisitMulgore(player, *can);
+    Require(can->InSamePhase(&player) && can->ActivateToQuest(&player), "The original mine can must admit a player on the matching quest");
+    can->Update(10000);
+    Require(can->getLootState() == GO_READY && can->GetGOInfo()->GetLockId() == 1818 &&
+        player.CastSpell(can, 61437, false) == SPELL_CAST_OK, "The native opening spell must accept the original cola lock");
+    Tick(player, 6000);
+    Require(player.GetLootGUID() == can->GetGUID(), "Opening the original can must publish native loot");
+    auto* loot = can->IsPersonal() ? player.GetPersonalLoot(can->GetGUID()) : &can->loot;
+    Require(loot != nullptr, "The original cola can must have a loot container");
+    WorldPackets::Loot::LootResponse response;
+    loot->BuildLootResponse(response, &player, ALL_PERMISSION);
+    auto entry = std::find_if(response.Items.begin(), response.Items.end(),
+        [item](auto const& row) { return row.Loot.ItemID == item; });
+    Require(entry != response.Items.end(), "An actual can must offer the quest's version of the cola");
+    WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+    take.Loot.push_back({loot->GetGUID(), entry->LootListID});
+    player.GetSession()->HandleAutostoreLootItemOpcode(take);
+    WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+    release.Unit = can->GetGUID();
+    player.GetSession()->HandleLootRelease(release);
 }
 
 void CheckKeys(Map& map)
@@ -251,35 +303,7 @@ void CheckCola(Map& map)
         std::this_thread::sleep_for(std::chrono::milliseconds((*drink)->CoolDownMSec + 100));
         GameTime::UpdateGameTimers();
     };
-    auto lootCan = [&](uint32 spawn)
-    {
-        auto const* placement = sObjectMgr->GetGOData(spawn);
-        Require(placement, "The original mine cola can must exist");
-        map.LoadGrid(placement->posX, placement->posY);
-        auto* can = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(LostIsles, placement->id, spawn));
-        Require(can != nullptr, "The original mine can must load");
-        VisitMulgore(owner, *can);
-        Require(can->InSamePhase(&owner) && can->ActivateToQuest(&owner), "The original mine can must admit the active Morale Boost player");
-        can->Update(10000);
-        Require(can->getLootState() == GO_READY && can->GetGOInfo()->GetLockId() == 1818 &&
-            owner.CastSpell(can, 61437, false) == SPELL_CAST_OK, "The native opening spell must accept the original cola lock");
-        Tick(owner, 6000);
-        Require(owner.GetLootGUID() == can->GetGUID(), "Opening the original can must publish native loot");
-        auto* loot = can->IsPersonal() ? owner.GetPersonalLoot(can->GetGUID()) : &can->loot;
-        Require(loot != nullptr, "The original cola can must have a loot container");
-        WorldPackets::Loot::LootResponse response;
-        loot->BuildLootResponse(response, &owner, ALL_PERMISSION);
-        auto entry = std::find_if(response.Items.begin(), response.Items.end(),
-            [](auto const& row) { return row.Loot.ItemID == RescueCola; });
-        Require(entry != response.Items.end(), "An actual can must offer the replenishment for Morale Boost");
-        WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
-        take.Loot.push_back({loot->GetGUID(), entry->LootListID});
-        owner.GetSession()->HandleAutostoreLootItemOpcode(take);
-        WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
-        release.Unit = can->GetGUID();
-        owner.GetSession()->HandleLootRelease(release);
-    };
-    lootCan(101700);
+    LootMineCan(owner, map, 101700, RescueCola);
     bool const moraleBaseline = std::getenv("LEGION_LOST_ISLES_MORALE_BASELINE");
     if (!moraleBaseline)
     {
@@ -342,7 +366,7 @@ void CheckCola(Map& map)
     {
         auto* actor = Spawn(map, rescue.Entry, rescue.Spawn);
         if (rescue.Can)
-            lootCan(rescue.Can);
+            LootMineCan(owner, map, rescue.Can, RescueCola);
         VisitMulgore(owner, *actor);
         Require(actor->InSamePhase(&owner) && actor->IsAlive(), "The real rescue target must be present in the mine phase");
         use(owner, *actor);
@@ -377,4 +401,6 @@ void CheckKeysAndCola()
 }
 }
 
+#ifndef LOST_ISLES_KEYS_COLA_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckKeysAndCola, false); }
+#endif
