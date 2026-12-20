@@ -3601,6 +3601,11 @@ DraenorShipwright::ShipwrightWorkshop const& DraenorShipwright::WorkshopForPlaye
     return player.GetTeam() == ALLIANCE ? LunarfallWorkshop : FrostwallWorkshop;
 }
 
+DraenorShipwright::NavalTutorial const& DraenorShipwright::NavalTutorialForPlayer(Player const& player)
+{
+    return player.GetTeam() == ALLIANCE ? AllianceNavalTutorial : HordeNavalTutorial;
+}
+
 bool DraenorShipwright::AtFirstTransportDock(Player const& player)
 {
     auto const& shipyard = ShipyardForPlayer(player);
@@ -3622,6 +3627,14 @@ bool DraenorShipwright::OwnsShipyard(Player const& player, Shipyard const& shipy
 
 namespace
 {
+bool IsNavalTutorialReceiver(Player const& player, WorldObject const& source, uint32 quest)
+{
+    auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(player);
+    auto const* foreman = source.ToCreature();
+    return quest == tutorial.Quest && foreman && foreman->GetEntry() == tutorial.Foreman &&
+        foreman->GetDBTableGUIDLow() == tutorial.ForemanSpawn && DraenorShipwright::AtFirstTransportDock(player);
+}
+
 bool IsFinalAssaultReceiver(Player const& player, WorldObject const& source)
 {
     using namespace DraenorShipwright;
@@ -19714,6 +19727,8 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
             continue;
         if (quest_id == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*source))
             continue;
+        if (DraenorShipwright::IsNavalTutorialQuest(quest_id) && !IsNavalTutorialReceiver(*this, *source, quest_id))
+            continue;
         if (quest_id == DraenorShipwright::FinalAssault)
         {
             if (!IsFinalAssaultReceiver(*this, *source))
@@ -19829,6 +19844,14 @@ bool Player::IsActiveQuest(uint32 quest_id) const
 
 bool Player::CanStartQuestAt(Object const& questgiver, uint32 questId) const
 {
+    if (DraenorShipwright::IsNavalTutorialQuest(questId))
+    {
+        auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*this);
+        auto const* foreman = questgiver.ToCreature();
+        return questId == tutorial.Quest && foreman && foreman->GetEntry() == tutorial.Foreman &&
+            foreman->GetDBTableGUIDLow() == tutorial.StarterSpawn && DraenorShipwright::AtFirstTransportDock(*this) && IsWithinLOSInMap(foreman);
+    }
+
     if (questId == DraenorShipwright::FinalAssault)
     {
         auto const* khadgar = questgiver.ToCreature();
@@ -19941,6 +19964,15 @@ bool Player::CanTakeQuest(Quest const* quest, bool msg)
     if (auto const* shipyard = DraenorShipwright::ShipyardForConstruction(quest->GetQuestId()))
         if (!DraenorShipwright::HasShipyardSite(*this, *shipyard) || !GetQuestRewardStatus(shipyard->Report))
             return false;
+
+    if (DraenorShipwright::IsNavalTutorialQuest(quest->GetQuestId()))
+    {
+        auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*this);
+        auto const* garrison = GetGarrisonPtr();
+        if (quest->GetQuestId() != tutorial.Quest || !DraenorShipwright::AtFirstTransportDock(*this) || !garrison ||
+            !garrison->HasCollectedFirstTransport() || !GetQuestRewardStatus(DraenorShipwright::WorkshopForPlayer(*this).Quest))
+            return false;
+    }
 
     if (quest->GetQuestId() == SealingFate::ArmoryTracker)
         return false;
@@ -20231,6 +20263,18 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
     if (TanaanInvasion::IsQuest(quest->GetQuestId()) && !TanaanInvasion::CanReward(*this, quest->GetQuestId()))
         return false;
+
+    if (DraenorShipwright::IsNavalTutorialQuest(quest->GetQuestId()))
+    {
+        auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*this);
+        auto* garrison = GetGarrisonPtr();
+        auto const* mission = garrison ? garrison->GetMissionByRecID(tutorial.Mission) : nullptr;
+        if (quest->GetQuestId() != tutorial.Quest || !DraenorShipwright::AtFirstTransportDock(*this) || !mission ||
+            !mission->PacketInfo.StartTime || time_t(mission->PacketInfo.StartTime) + mission->PacketInfo.Duration > GameTime::GetGameTime() ||
+            (mission->PacketInfo.State != MISSION_STATE_WAITING_BONUS && mission->PacketInfo.State != MISSION_STATE_WAITING_OWERMAX_BONUS &&
+             mission->PacketInfo.State != MISSION_STATE_REWARD_CLAIMED && mission->PacketInfo.State != MISSION_STATE_OWERMAX_REWARD_CLAIMED))
+            return false;
+    }
 
     if (quest->GetQuestId() == DraenorShipwright::LunarfallWorkshop.Quest || quest->GetQuestId() == DraenorShipwright::FrostwallWorkshop.Quest)
     {
@@ -21293,6 +21337,15 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
     uint32 const quest_id = quest->GetQuestId();
+    if (DraenorShipwright::IsNavalTutorialQuest(quest_id))
+    {
+        auto const* foreman = questGiver ? questGiver->ToCreature() : nullptr;
+        if (!foreman || !IsNavalTutorialReceiver(*this, *foreman, quest_id) ||
+            GetNPCIfCanInteractWith(foreman->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) != foreman || !IsWithinLOSInMap(foreman) ||
+            !foreman->hasInvolvedQuest(quest_id) || !CanRewardQuest(quest, reward, false))
+            return;
+    }
+
     if (quest_id == DraenorShipwright::FinalAssault)
     {
         auto* khadgar = questGiver ? questGiver->ToCreature() : nullptr;
@@ -24536,6 +24589,8 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
         if (!questgiver->hasInvolvedQuest(questId))
             continue;
         if (questId == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*questgiver->ToWorldObject()))
+            continue;
+        if (DraenorShipwright::IsNavalTutorialQuest(questId) && !IsNavalTutorialReceiver(*this, *questgiver->ToWorldObject(), questId))
             continue;
         if (questId == DraenorShipwright::FinalAssault && !IsFinalAssaultReceiver(*this, *questgiver->ToWorldObject()))
             continue;

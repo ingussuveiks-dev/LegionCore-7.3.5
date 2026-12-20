@@ -278,6 +278,7 @@ public:
     // Missions
     void CheckBasicRequirements();
     void RestoreTutorialMission();
+    void RestoreNavalTutorialMission();
     void AddMission(uint32 missionRecID, bool sendLog = true);
     void GenerateRandomMission(uint16 count = 0);
     Mission const* GetMission(uint64 dbId) const;

@@ -18,9 +18,48 @@
 #include "WorldSession.h"
 #include "Garrison.h"
 #include "DraenorGemBoutique.h"
+#include "DraenorShipwright.h"
 #include "GarrisonPackets.h"
 #include "NPCPackets.h"
 #include "GossipDef.h"
+
+namespace
+{
+bool IsFleetCommandTableEntry(uint32 entry)
+{
+    return entry == DraenorShipwright::AllianceNavalTutorial.Table || entry == DraenorShipwright::HordeNavalTutorial.Table;
+}
+
+bool IsFleetCommandTable(Player& player, Creature const& source)
+{
+    auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(player);
+    return source.GetEntry() == tutorial.Table && source.GetDBTableGUIDLow() == tutorial.TableSpawn &&
+        DraenorShipwright::AtFirstTransportDock(player) && player.IsWithinLOSInMap(&source);
+}
+
+bool CanAccessGarrisonMission(Player& player, ObjectGuid const& source, uint32 missionId)
+{
+    auto const* mission = sGarrMissionStore.LookupEntry(missionId);
+    if (!mission)
+        return false;
+
+    auto const* actor = player.GetNPCIfCanInteractWith(source, UNIT_NPC_FLAG_NONE,
+        UNIT_NPC_FLAG2_GARRISON_MISSION_NPC | UNIT_NPC_FLAG2_SHIPMENT_CRAFTER);
+    if (!actor)
+        return false;
+
+    if (mission->GarrFollowerTypeID != GarrisonConst::FollowerType::Shipyard)
+        return !IsFleetCommandTableEntry(actor->GetEntry());
+    if (!IsFleetCommandTable(player, *actor))
+        return false;
+
+    auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(player);
+    if (DraenorShipwright::IsNavalTutorialMission(missionId))
+        return missionId == tutorial.Mission && (player.IsActiveQuest(tutorial.Quest) || player.GetQuestRewardStatus(tutorial.Quest));
+
+    return player.GetQuestRewardStatus(tutorial.Quest);
+}
+}
 
 void WorldSession::HandleGetGarrisonInfo(WorldPackets::Garrison::GetGarrisonInfo& /*packet*/)
 {
@@ -60,7 +99,7 @@ void WorldSession::HandleGarrisonGetBuildingLandmarks(WorldPackets::Garrison::Ga
 
 void WorldSession::HandleGarrisonMissionBonusRoll(WorldPackets::Garrison::GarrisonMissionBonusRoll& packet)
 {
-    if (!_player->GetNPCIfCanInteractWith(packet.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG2_GARRISON_MISSION_NPC | UNIT_NPC_FLAG2_SHIPMENT_CRAFTER))
+    if (!CanAccessGarrisonMission(*_player, packet.NpcGUID, packet.MissionRecID))
         return;
 
     auto const& garrison = _player->GetGarrison();
@@ -111,10 +150,7 @@ void WorldSession::HandleGarrisonCheckUpgradeable(WorldPackets::Garrison::Garris
 
 void WorldSession::HandleGarrisonStartMission(WorldPackets::Garrison::GarrisonStartMission& packet)
 {
-    if (!_player->GetNPCIfCanInteractWith(packet.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG2_GARRISON_MISSION_NPC | UNIT_NPC_FLAG2_SHIPMENT_CRAFTER))
-        return;
-
-    if (!sGarrMissionStore.LookupEntry(packet.MissionRecID))
+    if (!CanAccessGarrisonMission(*_player, packet.NpcGUID, packet.MissionRecID))
         return;
 
     auto garrison = _player->GetGarrison();
@@ -133,10 +169,7 @@ void WorldSession::HandleGarrisonSwapBuildings(WorldPackets::Garrison::GarrisonS
 
 void WorldSession::HandleGarrisonCompleteMission(WorldPackets::Garrison::GarrisonCompleteMission& packet)
 {
-    if (!_player->GetNPCIfCanInteractWith(packet.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG2_GARRISON_MISSION_NPC | UNIT_NPC_FLAG2_SHIPMENT_CRAFTER))
-        return;
-
-    if (!sGarrMissionStore.LookupEntry(packet.MissionRecID))
+    if (!CanAccessGarrisonMission(*_player, packet.NpcGUID, packet.MissionRecID))
         return;
 
     if (Garrison* garrison = _player->GetGarrison())
@@ -176,7 +209,8 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
     {
     case GarrisonConst::FollowerType::Garrison:
     {
-        if (!_player->GetNPCIfCanInteractWith(packet.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG2_GARRISON_MISSION_NPC | UNIT_NPC_FLAG2_SHIPMENT_CRAFTER))
+        auto* actor = _player->GetNPCIfCanInteractWith(packet.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG2_GARRISON_MISSION_NPC | UNIT_NPC_FLAG2_SHIPMENT_CRAFTER);
+        if (!actor || IsFleetCommandTableEntry(actor->GetEntry()))
             return;
 
         WorldPackets::Garrison::GarrisonOpenMissionNpc response;
@@ -188,6 +222,9 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
             garrison->RestoreTutorialMission();
             for (const std::pair<uint64, Mission>& mission : garrison->GetMissions(GARRISON_TYPE_GARRISON))
             {
+                auto const* entry = sGarrMissionStore.LookupEntry(mission.second.PacketInfo.RecID);
+                if (!entry || entry->GarrFollowerTypeID == GarrisonConst::FollowerType::Shipyard)
+                    continue;
                 // TODO: going from uint64 to int32 (see GarrisonPackets.cpp), will this ever be a problem?
                 response.Missions.push_back(static_cast<int32>(mission.first));
             }
@@ -196,6 +233,31 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
 
         if (auto garrison = _player->GetGarrison())
             garrison->SendMissionListUpdate(true);
+        break;
+    }
+    case GarrisonConst::FollowerType::Shipyard:
+    {
+        auto* table = _player->GetNPCIfCanInteractWith(packet.NpcGUID, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG2_GARRISON_MISSION_NPC);
+        auto* garrison = _player->GetGarrison();
+        if (!table || !garrison || !IsFleetCommandTable(*_player, *table))
+            return;
+
+        auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*_player);
+        garrison->RestoreNavalTutorialMission();
+        bool const trained = _player->GetQuestRewardStatus(tutorial.Quest);
+        WorldPackets::Garrison::GarrisonOpenMissionNpc response;
+        response.GarrTypeID = GARRISON_TYPE_GARRISON;
+        for (auto const& [id, mission] : garrison->GetMissions(GARRISON_TYPE_GARRISON))
+        {
+            auto const* entry = sGarrMissionStore.LookupEntry(mission.PacketInfo.RecID);
+            if (!entry || entry->GarrFollowerTypeID != GarrisonConst::FollowerType::Shipyard ||
+                (!trained && (entry->ID != int32(tutorial.Mission) || !_player->IsActiveQuest(tutorial.Quest))) ||
+                (DraenorShipwright::IsNavalTutorialMission(entry->ID) && entry->ID != int32(tutorial.Mission)))
+                continue;
+            response.Missions.push_back(static_cast<int32>(id));
+        }
+        SendPacket(response.Write());
+        garrison->SendMissionListUpdate(true);
         break;
     }
     case GarrisonConst::FollowerType::Follower:

@@ -45,6 +45,24 @@ constexpr Shipyard AllianceShipyard{38259, 38258, AllianceCouncil.Map, 7760, 113
 constexpr Shipyard HordeShipyard{38574, 38573, HordeCouncil.Map, 7765, 11039635,
     HordeShipyardMap, 7703, 186007, 5394.0f, 4996.0f, 5.65f, 0.55f};
 
+struct NavalTutorial
+{
+    uint32 Quest, Mission, Table, TableSpawn, Foreman, StarterSpawn, ForemanSpawn, MeetCredit, StartTree, CompleteTree;
+};
+
+constexpr NavalTutorial AllianceNavalTutorial{39056, 637, 94399, 25394125, 93822, 25394109, 25394126, 94473, 43988, 43990};
+constexpr NavalTutorial HordeNavalTutorial{39243, 639, 94398, 25394127, 94789, 25394111, 25394128, 94926, 43829, 43823};
+
+constexpr bool IsNavalTutorialQuest(uint32 quest)
+{
+    return quest == AllianceNavalTutorial.Quest || quest == HordeNavalTutorial.Quest;
+}
+
+constexpr bool IsNavalTutorialMission(uint32 mission)
+{
+    return mission == AllianceNavalTutorial.Mission || mission == HordeNavalTutorial.Mission;
+}
+
 constexpr Shipyard const* ShipyardForConstruction(uint32 quest)
 {
     if (quest == AllianceShipyard.Quest)
@@ -105,6 +123,7 @@ bool AtOwnCouncil(Player const& player, Council const& council);
 bool CanOpenCouncil(Player const& player, Council const& council, uint32 spell);
 Shipyard const& ShipyardForPlayer(Player const& player);
 ShipwrightWorkshop const& WorkshopForPlayer(Player const& player);
+NavalTutorial const& NavalTutorialForPlayer(Player const& player);
 bool AtFirstTransportDock(Player const& player);
 bool HasShipyardSite(Player const& player, Shipyard const& shipyard);
 bool OwnsShipyard(Player const& player, Shipyard const& shipyard);

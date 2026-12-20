@@ -51,11 +51,12 @@ void LoadTutorialMissions()
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
     sGarrisonMgr.Initialize();
-    std::unordered_map<uint32, std::vector<uint32>> maps{{1152, {}}, {1158, {}}};
+    std::unordered_map<uint32, std::vector<uint32>> const maps{{1116, {}}, {1152, {}}, {1158, {}}};
+    std::unordered_map<uint32, uint32> const parents{{1152, 1116}, {1158, 1116}};
     auto* vmap = static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
-    vmap->InitializeThreadUnsafe(maps);
+    vmap->InitializeThreadUnsafe(maps, parents);
     vmap->GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
-    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps, parents);
 }
 
 uint64 FollowerId(Garrison& estate, uint32 record)

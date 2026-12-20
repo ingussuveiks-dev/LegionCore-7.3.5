@@ -29,6 +29,7 @@
 #include "DatabaseEnvFwd.h"
 #include "DBCEnums.h"
 #include "DisableMgr.h"
+#include "DraenorShipwright.h"
 #include "EmbassyAllyChoice.h"
 #include "Formulas.h"
 #include "GameEventMgr.h"
@@ -3511,6 +3512,14 @@ bool AchievementMgr<T>::RequirementsSatisfied(CriteriaTree const* tree, Achievem
                 return miscValue1 == 2;  // Gronnlings Abound
             if (tree->ID == 36180 || tree->Entry->Parent == 36180)
                 return miscValue1 == 66; // Killing the Corrupted
+            for (auto const& tutorial : {DraenorShipwright::AllianceNavalTutorial, DraenorShipwright::HordeNavalTutorial})
+                if (tree->ID == tutorial.StartTree || tree->Entry->Parent == tutorial.StartTree)
+                    return miscValue1 == tutorial.Mission;
+            return true;
+        case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT:
+            for (auto const& tutorial : {DraenorShipwright::AllianceNavalTutorial, DraenorShipwright::HordeNavalTutorial})
+                if (tree->ID == tutorial.CompleteTree || tree->Entry->Parent == tutorial.CompleteTree)
+                    return miscValue1 == tutorial.Mission;
             return true;
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION:
             return true;

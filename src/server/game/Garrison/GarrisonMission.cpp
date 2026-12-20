@@ -1,5 +1,6 @@
 
 #include "GarrisonMission.h"
+#include "DraenorShipwright.h"
 #include "Garrison.h"
 #include "GarrisonMgr.h"
 
@@ -59,6 +60,20 @@ void Mission::Start(Player* owner, std::vector<uint64> const &followers)
     {
         missionStartFailed(GARRISON_ERROR_MISSION_MISSING_REQUIRED_FOLLOWER);
         return;
+    }
+
+    if (DraenorShipwright::IsNavalTutorialMission(PacketInfo.RecID))
+    {
+        auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*owner);
+        auto const* ship = garrison->GetFollower(followers.front());
+        if (PacketInfo.RecID != tutorial.Mission || !DraenorShipwright::AtFirstTransportDock(*owner) ||
+            owner->GetQuestStatus(tutorial.Quest) != QUEST_STATUS_INCOMPLETE ||
+            !owner->GetQuestObjectiveData(tutorial.Quest, tutorial.MeetCredit) || !garrison->HasCollectedFirstTransport() ||
+            !ship || ship->PacketInfo.GarrFollowerID != DraenorShipwright::HungryRiverbeast)
+        {
+            missionStartFailed(GARRISON_ERROR_MISSION_START_CONDITION_FAILED);
+            return;
+        }
     }
 
     for (auto f : followers)
@@ -254,8 +269,12 @@ void Mission::Complete(Player* owner)
         }
     }
 
-    owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION, PacketInfo.RecID);
-    owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT, true);
+    bool const naval = missionEntry->GarrFollowerTypeID == GarrisonConst::FollowerType::Shipyard;
+    if (!naval || bonus)
+    {
+        owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION, PacketInfo.RecID);
+        owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT, naval ? PacketInfo.RecID : 1);
+    }
 
     if (!bonus)
     {
@@ -318,7 +337,11 @@ void Mission::BonusRoll(Player* owner)
     result.Result = GARRISON_SUCCESS;
     owner->SendDirectMessage(result.Write());
 
-    garrison->RemoveMissionByGuid(PacketInfo.DbID);
+    auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*owner);
+    if (PacketInfo.RecID != tutorial.Mission || owner->GetQuestRewardStatus(tutorial.Quest))
+        garrison->RemoveMissionByGuid(PacketInfo.DbID);
+    else
+        DbState = DB_STATE_CHANGED;
     garrison->SendMissionListUpdate(true);
 }
 

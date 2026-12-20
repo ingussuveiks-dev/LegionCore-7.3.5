@@ -4,10 +4,12 @@
 #include "Creature.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
+#include "DraenorShipwright.h"
 #include "EmbaariYrel.h"
 #include "GameObjectAI.h"
 #include "GarrisonBurningBlade.h"
 #include "Garrison.h"
+#include "GarrisonPackets.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "InvisibleRamparts.h"
@@ -2728,6 +2730,49 @@ void AddSC_lunarfall_portal()
     RegisterCreatureAI(npc_lunarfall_portal_baros);
 }
 
+namespace
+{
+struct npc_draenor_naval_foreman : ScriptedAI
+{
+    explicit npc_draenor_naval_foreman(Creature* creature) : ScriptedAI(creature) { }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        ScriptedAI::MoveInLineOfSight(who);
+        auto* player = who->ToPlayer();
+        if (!player || !DraenorShipwright::AtFirstTransportDock(*player))
+            return;
+
+        auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*player);
+        if (me->GetEntry() == tutorial.Foreman && me->GetDBTableGUIDLow() == tutorial.ForemanSpawn &&
+            player->GetQuestStatus(tutorial.Quest) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(tutorial.Quest, tutorial.MeetCredit) &&
+            me->IsWithinDistInMap(player, 8.f) && me->IsWithinLOSInMap(player))
+            player->KilledMonsterCredit(tutorial.MeetCredit);
+    }
+};
+
+class npc_draenor_fleet_command_table : public CreatureScript
+{
+public:
+    npc_draenor_fleet_command_table() : CreatureScript("npc_draenor_fleet_command_table") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        WorldPackets::Garrison::GarrisonOpenMissionNpcRequest open{WorldPacket(CMSG_OPEN_MISSION_NPC)};
+        open.NpcGUID = creature->GetGUID();
+        open.GarrFollowerTypeID = GarrisonConst::FollowerType::Shipyard;
+        player->GetSession()->HandleGarrisonOpenMissionNpc(open);
+        return true;
+    }
+};
+}
+
+void AddDraenorNavalTutorialScripts()
+{
+    RegisterCreatureAI(npc_draenor_naval_foreman);
+    new npc_draenor_fleet_command_table();
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -2758,6 +2803,7 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_elodor_spirit_ritual();
     AddSC_exarch_follower_choice();
     AddSC_lunarfall_portal();
+    AddDraenorNavalTutorialScripts();
     KaraborVision::Register();
     KaraborDefense::Register();
     DenOfSecrets::Register();

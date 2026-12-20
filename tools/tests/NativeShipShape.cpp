@@ -5,22 +5,25 @@
 #include "GameObjectPackets.h"
 #include "GarrisonMgr.h"
 #include "GossipData.h"
+#include "NPCPackets.h"
+
+void AddDraenorNavalTutorialScripts();
 
 namespace
 {
 Position const YanasDock{2182.49f, 270.14f, 1.05436f};
 Position const RoarkDock{5410.85f, 5017.62f, 3.1248f};
 
-void LoadShipShape(char const* update)
+void LoadShipShape(char const* update, bool navalProbe, char const* navalUpdate)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid BETWEEN 25394109 AND 25394113");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid BETWEEN 25394109 AND 25394113 OR guid BETWEEN 25394125 AND 25394128");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(39054,39055,39082,39236,39241,39242,39276)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(39054,39055,39082,39236,39241,39242,39276)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(38259,38574,39054,39055,39082,39236,39241,39242,39276)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN(39054,39055,39082,39236,39241,39242,39276)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(38259,38574,39054,39055,39082,39236,39241,39242,39276)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(39054,39055,39056,39082,39236,39241,39242,39243,39276)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(39054,39055,39056,39082,39236,39241,39242,39243,39276)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN(39054,39055,39056,39082,39236,39241,39242,39243,39276)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(38259,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(39054,39055,39082,39236,39241,39242,39276)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(18486,18567)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_shipment SELECT * FROM legion_world.garrison_shipment WHERE ContainerID=109");
@@ -37,19 +40,40 @@ void LoadShipShape(char const* update)
     ApplyMigration(dryDocks);
     ApplyMigration(strangeTools);
     ApplyMigration(update);
+    if (navalUpdate)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_offer_reward SELECT * FROM legion_world.quest_offer_reward WHERE ID IN(39056,39243)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_offer_reward_locale (PRIMARY KEY (ID,Locale)) "
+            "SELECT * FROM legion_world.quest_offer_reward_locale WHERE ID IN(39056,39243)");
+        for (auto const* table : {"quest_offer_reward", "quest_offer_reward_locale"})
+        {
+            auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+            Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                "Naval Commander requires private locale tables");
+        }
+        ApplyMigration(navalUpdate);
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(38259,38574,39054,39055,39082,39236,39241,39242,39276)");
-    LoadBarrensQuests(sql.c_str(), 9);
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, navalProbe ?
+        " WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276)" :
+        " WHERE ID IN(38259,38574,39054,39055,39082,39236,39241,39242,39276)");
+    LoadBarrensQuests(sql.c_str(), navalProbe ? 13 : 9);
     auto const* shipment = sCharShipmentStore.LookupEntry(FirstTransportOrder);
     Require(shipment && shipment->Duration == 60 && shipment->ContainerID == FirstTransportContainer &&
         shipment->SpellID == FirstTransportStartSpell && shipment->OnCompleteSpellID == FirstTransportPickupSpell,
         "The fixture requires the original 7.3.5 tutorial shipment");
 
     sObjectMgr->LoadScriptNames();
+    if (navalUpdate)
+    {
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddDraenorNavalTutorialScripts();
+        sScriptMgr->SwapScriptContext(true);
+    }
     sObjectMgr->LoadTrinityStrings();
     sObjectMgr->LoadCreatureTemplates();
     sObjectMgr->LoadCreatureClassLevelStats();
@@ -84,6 +108,7 @@ void LoadShipShape(char const* update)
     vmap.InitializeThreadUnsafe(maps, parents);
     vmap.setEnableHeightCalc(true);
     vmap.setEnableLineOfSightCalc(true);
+    vmap.GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps, parents);
 }
 
@@ -121,7 +146,156 @@ void AbandonShipShape(LootPlayer& player, uint32 quest)
     Require(!player.IsActiveQuest(quest), "The native abandon packet did not remove Ship Shape");
 }
 
-void CheckWorkshop(Shipyard const& route, ShipwrightWorkshop const& workshop, Position const& approach, bool horde, bool fixed)
+void CheckNavalCommander(LootPlayer& player, LootPlayer& visitor, Map& dock, bool horde, bool fixed)
+{
+    auto const& tutorial = NavalTutorialForPlayer(player);
+    Position const dockForeman = horde ? Position{5327.27f, 4962.58f, 3.3592f} : Position{2184.72f, 379.35f, 5.9669f};
+    dock.LoadGrid(dockForeman.GetPositionX(), dockForeman.GetPositionY());
+    auto* starter = dock.GetCreature(ObjectGuid::Create<HighGuid::Creature>(dock.GetId(), tutorial.Foreman, tutorial.StarterSpawn));
+    Require(starter, "The original dock foreman must exist");
+    MoveVisitor(dock, player, dockForeman);
+    player.Update(100);
+    if (!fixed)
+    {
+        player.SetRewardedQuest(horde ? 37889 : 38435);
+        Accept(player, *starter, tutorial.Quest);
+        Require(!starter->hasQuest(tutorial.Quest) && !player.IsActiveQuest(tutorial.Quest),
+            "The stock dock foreman should have no Naval Commander offer after the native transport and invasion");
+        std::cout << "EXPECTED COUNTERFACTUAL the native foreman cannot offer Naval Commander " << tutorial.Quest << '\n';
+        return;
+    }
+
+    Accept(player, *starter, tutorial.Quest);
+    Require(!player.IsActiveQuest(tutorial.Quest), "The player must progress past the faction invasion before the first mission");
+    player.SetRewardedQuest(horde ? 37889 : 38435);
+    Accept(player, *starter, tutorial.Quest);
+    Require(player.GetQuestStatus(tutorial.Quest) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(tutorial.Quest, tutorial.MeetCredit),
+        "The dock foreman must offer the quest after Ship Shape without handing out the meeting objective");
+
+    Position const tablePosition = horde ? Position{5382.31f, 4935.07f, 35.4765f} : Position{2137.82f, 379.35f, 16.3735f};
+    dock.LoadGrid(tablePosition.GetPositionX(), tablePosition.GetPositionY());
+    auto* table = dock.GetCreature(ObjectGuid::Create<HighGuid::Creature>(dock.GetId(), tutorial.Table, tutorial.TableSpawn));
+    auto* foreman = dock.GetCreature(ObjectGuid::Create<HighGuid::Creature>(dock.GetId(), tutorial.Foreman, tutorial.ForemanSpawn));
+    Require(table && foreman, "The actual table and upper foreman must exist on the terrain");
+    auto& garrison = *player.GetGarrison();
+    WorldPackets::Garrison::GarrisonOpenMissionNpcRequest open{WorldPacket(CMSG_OPEN_MISSION_NPC)};
+    open.NpcGUID = table->GetGUID();
+    open.GarrFollowerTypeID = GarrisonConst::FollowerType::Shipyard;
+    player.GetSession()->HandleGarrisonOpenMissionNpc(open);
+    Require(!garrison.GetMissionByRecID(tutorial.Mission), "A distant table must not offer the training mission");
+
+    MoveVisitor(dock, visitor, foreman->GetPosition());
+    visitor.Update(100);
+    foreman->AI()->MoveInLineOfSight_Safe(&visitor);
+    visitor.GetSession()->HandleGarrisonOpenMissionNpc(open);
+    Require(!visitor.IsActiveQuest(tutorial.Quest) && !visitor.GetGarrison()->GetMissionByRecID(tutorial.Mission),
+        "A different player without the quest and transport must not get the tutorial");
+
+    MoveVisitor(dock, player, foreman->GetPosition());
+    player.Update(100);
+    foreman->AI()->MoveInLineOfSight_Safe(&player);
+    foreman->AI()->MoveInLineOfSight_Safe(&player);
+    Require(player.GetQuestObjectiveData(tutorial.Quest, tutorial.MeetCredit) == 1, "The real upper foreman must provide one meeting credit");
+    MoveVisitor(dock, player, tablePosition);
+    player.Update(100);
+    player.CompleteQuest(tutorial.Quest);
+    Require(!player.CanRewardQuest(sQuestDataStore->GetQuestTemplate(tutorial.Quest), false),
+        "A saved complete quest without a real mission must not be rewardable");
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = table->GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+    auto* mission = garrison.GetMissionByRecID(tutorial.Mission);
+    auto const* missionEntry = sGarrMissionStore.LookupEntry(tutorial.Mission);
+    Require(mission && missionEntry && missionEntry->MissionDuration == 60 && missionEntry->MissionCost == 5 && missionEntry->MissionCostCurrencyTypesID == 1101 &&
+        mission->PacketInfo.State == MISSION_STATE_AVAILABLE && player.GetQuestStatus(tutorial.Quest) == QUEST_STATUS_INCOMPLETE,
+        "The fleet table must reopen the stale quest and offer the original mission with its native duration and Oil cost");
+
+    player.UpdateAchievementCriteria(CRITERIA_TYPE_START_GARRISON_MISSION, 2);
+    player.UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT, 1);
+    Require(!player.GetQuestObjectiveData(tutorial.Quest, tutorial.StartTree) && !player.GetQuestObjectiveData(tutorial.Quest, tutorial.CompleteTree),
+        "A land mission must not satisfy the two naval mission objectives");
+
+    uint64 const ship = garrison.GetFollowers(GARRISON_TYPE_GARRISON).begin()->first;
+    WorldPackets::Garrison::GarrisonStartMission start{WorldPacket(CMSG_GARRISON_START_MISSION)};
+    start.MissionRecID = tutorial.Mission;
+    start.FollowerDBIDs = {ship};
+    start.NpcGUID = table->GetGUID();
+    Require(player.GetCurrency(1101) == 0, "The unaffordable mission check needs an empty Oil balance");
+    player.GetSession()->HandleGarrisonStartMission(start);
+    Require(!mission->PacketInfo.StartTime, "The original Oil charge must be required");
+    player.ModifyCurrency(1101, 25);
+    start.FollowerDBIDs = {ship + 1000000};
+    player.GetSession()->HandleGarrisonStartMission(start);
+    Require(!mission->PacketInfo.StartTime && player.GetCurrency(1101) == 25, "An unknown ship must not spend Oil or start the mission");
+    start.FollowerDBIDs = {ship};
+    start.NpcGUID = starter->GetGUID();
+    player.GetSession()->HandleGarrisonStartMission(start);
+    Require(!mission->PacketInfo.StartTime && player.GetCurrency(1101) == 25, "The ordinary dock foreman must not launch naval missions");
+
+    start.NpcGUID = table->GetGUID();
+    GameTime::UpdateGameTimers();
+    player.GetSession()->HandleGarrisonStartMission(start);
+    player.GetSession()->HandleGarrisonStartMission(start);
+    for (uint32 i = 0; i < 3; ++i)
+        player.Update(100);
+    std::cout << "POINT " << tutorial.Quest << " native mission " << tutorial.Mission << " state " << mission->PacketInfo.State
+        << " duration " << mission->PacketInfo.Duration << " Oil " << player.GetCurrency(1101)
+        << " start objective " << player.GetQuestObjectiveData(tutorial.Quest, tutorial.StartTree)
+        << " current ship mission " << garrison.GetFollower(ship)->PacketInfo.CurrentMissionID
+        << " success chance " << mission->PacketInfo.SuccesChance << std::endl;
+    Require(player.GetCurrency(1101) == 20 && mission->PacketInfo.State == MISSION_STATE_IN_PROGRESS && mission->PacketInfo.Duration == 60 &&
+        player.GetQuestObjectiveData(tutorial.Quest, tutorial.StartTree) == 1 && garrison.GetFollower(ship)->PacketInfo.CurrentMissionID == tutorial.Mission,
+        "The actual launch must lock the received transport, debit exactly five Oil and give only the start milestone");
+
+    WorldPackets::Garrison::GarrisonCompleteMission complete{WorldPacket(CMSG_GARRISON_COMPLETE_MISSION)};
+    complete.NpcGUID = table->GetGUID();
+    complete.MissionRecID = tutorial.Mission;
+    player.GetSession()->HandleGarrisonCompleteMission(complete);
+    Require(mission->PacketInfo.State == MISSION_STATE_IN_PROGRESS && !player.GetQuestObjectiveData(tutorial.Quest, tutorial.CompleteTree),
+        "The real completion packet must reject an unelapsed mission");
+    auto const end = mission->PacketInfo.StartTime + mission->PacketInfo.Duration;
+    while (GameTime::GetGameTime() < end)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        GameTime::UpdateGameTimers();
+    }
+    player.GetSession()->HandleGarrisonCompleteMission(complete);
+    for (uint32 i = 0; i < 15; ++i)
+        player.Update(100);
+    mission = garrison.GetMissionByRecID(tutorial.Mission);
+    Require(mission && (mission->PacketInfo.State == MISSION_STATE_WAITING_BONUS || mission->PacketInfo.State == MISSION_STATE_WAITING_OWERMAX_BONUS) &&
+        player.GetQuestObjectiveData(tutorial.Quest, tutorial.CompleteTree) == 1 && player.GetQuestStatus(tutorial.Quest) == QUEST_STATUS_COMPLETE,
+        "The genuine successful native mission must complete the original quest");
+    player.GetSession()->HandleGarrisonCompleteMission(complete);
+    WorldPackets::Garrison::GarrisonMissionBonusRoll bonus{WorldPacket(CMSG_GARRISON_MISSION_BONUS_ROLL)};
+    bonus.NpcGUID = table->GetGUID();
+    bonus.MissionRecID = tutorial.Mission;
+    player.GetSession()->HandleGarrisonMissionBonusRoll(bonus);
+    uint32 const shipXp = garrison.GetFollower(ship)->PacketInfo.Xp;
+    player.GetSession()->HandleGarrisonMissionBonusRoll(bonus);
+    Require(garrison.GetFollower(ship)->PacketInfo.Xp == shipXp && !garrison.GetFollower(ship)->PacketInfo.CurrentMissionID,
+        "The actual claim must release the transport and pay XP only once");
+
+    AbandonShipShape(player, tutorial.Quest);
+    MoveVisitor(dock, player, dockForeman);
+    player.Update(100);
+    Accept(player, *starter, tutorial.Quest);
+    MoveVisitor(dock, player, foreman->GetPosition());
+    player.Update(100);
+    foreman->AI()->MoveInLineOfSight_Safe(&player);
+    player.GetSession()->HandleGarrisonOpenMissionNpc(open);
+    for (uint32 i = 0; i < 15; ++i)
+        player.Update(100);
+    Require(player.GetQuestStatus(tutorial.Quest) == QUEST_STATUS_COMPLETE && player.GetCurrency(1101) == 20,
+        "A fresh quest attempt must restore the real previously completed mission without starting another one");
+    TurnInCouncil(player, *foreman, tutorial.Quest);
+    auto const money = player.GetMoney();
+    TurnInCouncil(player, *foreman, tutorial.Quest);
+    Require(player.GetQuestRewardStatus(tutorial.Quest) && player.GetMoney() == money, "The upper foreman must reward the finished quest exactly once");
+    std::cout << "PASS Native Naval Commander actual named transport, upper foreman, fleet table, timed Oil mission, claim and reward " << tutorial.Quest << '\n';
+}
+
+void CheckWorkshop(Shipyard const& route, ShipwrightWorkshop const& workshop, Position const& approach, bool horde, bool fixed, bool navalProbe, bool navalFixed)
 {
     Map mainland(DraenorMap, 348, 0, DIFFICULTY_NONE);
     Map dock(route.DockMap, 348, 0, DIFFICULTY_NONE);
@@ -243,14 +417,18 @@ void CheckWorkshop(Shipyard const& route, ShipwrightWorkshop const& workshop, Po
     TurnInCouncil(player, *actor, workshop.Quest);
     Require(player.GetQuestRewardStatus(workshop.Quest) && !player.IsActiveQuest(workshop.Quest), "Only the actual workshop should pay the finished Ship Shape");
     std::cout << "PASS Native Ship Shape gossip, work order, elapsed construction, owned pickup, fleet reward and turn-in " << workshop.Quest << std::endl;
+    if (navalProbe)
+        CheckNavalCommander(player, visitor, dock, horde, navalFixed);
 }
 
 void CheckShipShape()
 {
     auto const* update = std::getenv("LEGION_SHIP_SHAPE_UPDATE");
-    LoadShipShape(update);
-    CheckWorkshop(AllianceShipyard, LunarfallWorkshop, YanasDock, false, update != nullptr);
-    CheckWorkshop(HordeShipyard, FrostwallWorkshop, RoarkDock, true, update != nullptr);
+    bool const navalProbe = update && std::getenv("LEGION_NAVAL_COMMANDER_PROBE");
+    auto const* navalUpdate = std::getenv("LEGION_NAVAL_COMMANDER_UPDATE");
+    LoadShipShape(update, navalProbe, navalUpdate);
+    CheckWorkshop(AllianceShipyard, LunarfallWorkshop, YanasDock, false, update != nullptr, navalProbe, navalUpdate);
+    CheckWorkshop(HordeShipyard, FrostwallWorkshop, RoarkDock, true, update != nullptr, navalProbe, navalUpdate);
 }
 }
 

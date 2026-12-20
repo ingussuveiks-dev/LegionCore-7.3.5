@@ -1871,6 +1871,52 @@ void Garrison::RestoreTutorialMission()
         AddMission(mission, false);
 }
 
+void Garrison::RestoreNavalTutorialMission()
+{
+    auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*_owner);
+    if (!DraenorShipwright::AtFirstTransportDock(*_owner) || !HasCollectedFirstTransport())
+        return;
+
+    auto* mission = GetMissionByRecID(tutorial.Mission);
+    if (_owner->GetQuestRewardStatus(tutorial.Quest))
+    {
+        if (mission && (mission->PacketInfo.State == MISSION_STATE_REWARD_CLAIMED ||
+            mission->PacketInfo.State == MISSION_STATE_OWERMAX_REWARD_CLAIMED))
+            RemoveMissionByGuid(mission->PacketInfo.DbID);
+        return;
+    }
+
+    if (_owner->GetQuestStatus(tutorial.Quest) == QUEST_STATUS_COMPLETE &&
+        (!mission || !mission->PacketInfo.StartTime || mission->PacketInfo.State == MISSION_STATE_AVAILABLE ||
+         mission->PacketInfo.State == MISSION_STATE_IN_PROGRESS))
+    {
+        if (auto const* quest = sQuestDataStore->GetQuestTemplate(tutorial.Quest))
+            for (auto const& objective : quest->GetObjectives())
+                if (objective.ObjectID == int32(tutorial.StartTree) || objective.ObjectID == int32(tutorial.CompleteTree))
+                    _owner->SetQuestObjectiveData(quest, &objective, 0);
+        _owner->IncompleteQuest(tutorial.Quest);
+    }
+
+    if (_owner->GetQuestStatus(tutorial.Quest) != QUEST_STATUS_INCOMPLETE ||
+        !_owner->GetQuestObjectiveData(tutorial.Quest, tutorial.MeetCredit))
+        return;
+
+    if (!mission)
+    {
+        if (_followerIds[GARRISON_TYPE_GARRISON].count(DraenorShipwright::HungryRiverbeast))
+            AddMission(tutorial.Mission);
+        return;
+    }
+
+    if (!mission->PacketInfo.StartTime || mission->PacketInfo.State == MISSION_STATE_AVAILABLE)
+        return;
+
+    _owner->AchieveCriteriaCredit(tutorial.StartTree);
+    if (mission->PacketInfo.State == MISSION_STATE_WAITING_BONUS || mission->PacketInfo.State == MISSION_STATE_WAITING_OWERMAX_BONUS ||
+        mission->PacketInfo.State == MISSION_STATE_REWARD_CLAIMED || mission->PacketInfo.State == MISSION_STATE_OWERMAX_REWARD_CLAIMED)
+        _owner->AchieveCriteriaCredit(tutorial.CompleteTree);
+}
+
 //! basic follower has rand 4.  for shaman look at http://ru.wowhead.com/champion=608#english-comments
 void Garrison::CheckBasicRequirements()
 {
@@ -2036,6 +2082,9 @@ void Garrison::GenerateRandomMission(uint16 count /*=0*/)
                     continue;
 
                 if (_missionIds[i].count(mission->ID))
+                    continue;
+
+                if (DraenorShipwright::IsNavalTutorialMission(mission->ID))
                     continue;
 
                 if (mission->MaxFollowers > _followers[i].size())
