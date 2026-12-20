@@ -79,8 +79,10 @@ void EarnVictories(LootPlayer& player, Creature& table, uint32 record, uint8 lev
     Require(garrison.GetShipyardVictories(level) == count, "The successful missions must reach the requested threshold");
 }
 
-void CheckFleet(bool horde, bool fixed)
+void CheckFleet(bool horde, bool fixed, bool commandProbe, bool commandFixed)
 {
+    using DraenorShipyardUpgrades::CommandOfTheSeas;
+    using DraenorShipyardUpgrades::DocksUpgraded;
     auto const& site = horde ? HordeShipyard : AllianceShipyard;
     auto const& fleet = horde ? HordeNavalTutorial : AllianceNavalTutorial;
     auto const& destroyer = horde ? HordeReplacementDestroyer : AllianceReplacementDestroyer;
@@ -100,7 +102,7 @@ void CheckFleet(bool horde, bool fixed)
         ~Detach() { Maps.at(DraenorMap) = Maps.at(DockMap) = nullptr; }
     } detach{maps, site.DockMap};
 
-    uint32 const character = 360910 + unsigned(horde);
+    uint32 const character = (commandProbe ? 360930 : 360910) + unsigned(horde);
     LootPlayer player(KeepSession(mainland, "Shipyard building upgrades"), mainland, character, TrailCamp);
     PrepareVisitor(player, horde ? RACE_ORC : RACE_HUMAN);
     player.SetLevel(100);
@@ -120,7 +122,53 @@ void CheckFleet(bool horde, bool fixed)
     auto* foreman = dock.GetCreature(ObjectGuid::Create<HighGuid::Creature>(dock.GetId(), fleet.Foreman, fleet.ForemanSpawn));
     auto* table = dock.GetCreature(ObjectGuid::Create<HighGuid::Creature>(dock.GetId(), fleet.Table, fleet.TableSpawn));
     Require(foreman && table, "Missing the original upper-dock foreman or command table");
-    PortToDock(player, dock, foremanPosition);
+    Creature* khadgar = nullptr;
+    Position khadgarPosition;
+    auto const* commandQuest = sQuestDataStore->GetQuestTemplate(CommandOfTheSeas);
+    if (commandProbe)
+    {
+        uint32 const spawn = horde ? FrostwallKhadgarSpawn : LunarfallKhadgarSpawn;
+        auto const* placement = sObjectMgr->GetCreatureData(spawn);
+        Require(placement && placement->mapid == site.DockMap && commandQuest && commandQuest->GetObjectives().size() == 1 &&
+            commandQuest->GetObjectives().front().ObjectID == DocksUpgraded, "Missing original Khadgar or Command of the Seas objective");
+        dock.LoadGrid(placement->posX, placement->posY);
+        khadgar = dock.GetCreature(ObjectGuid::Create<HighGuid::Creature>(dock.GetId(), DockKhadgar, spawn));
+        Require(khadgar && khadgar->hasInvolvedQuest(CommandOfTheSeas), "The original dock Khadgar must be able to receive the quest");
+        khadgarPosition.Relocate(placement->posX - 2.f, placement->posY, placement->posZ, placement->orientation);
+        PortToDock(player, dock, khadgarPosition);
+        Accept(player, *khadgar, CommandOfTheSeas);
+        Require(!player.IsActiveQuest(CommandOfTheSeas), "The legendary fleet branch must wait for The Final Assault");
+        player.SetRewardedQuest(BladefuryInfiltration::Quest);
+        player.SetRewardedQuest(FinalAssault);
+        std::cout << "POINT Khadgar start " << khadgar->hasQuest(CommandOfTheSeas)
+            << " source admission " << player.CanStartQuestAt(*khadgar, CommandOfTheSeas)
+            << " eligible " << player.CanTakeQuest(commandQuest, false)
+            << " contact " << player.CanInteractWithQuestGiver(khadgar)
+            << " areas " << player.GetAreaId() << ' ' << khadgar->GetAreaId() << ' ' << site.DockArea
+            << " LOS " << player.IsWithinLOSInMap(khadgar) << " owned " << OwnsShipyard(player, site)
+            << " prior " << player.GetQuestRewardStatus(FinalAssault) << ' ' << player.GetQuestRewardStatus(BladefuryInfiltration::Quest)
+            << std::endl;
+        Accept(player, *khadgar, CommandOfTheSeas);
+        if (!commandFixed)
+        {
+            Require(!khadgar->hasQuest(CommandOfTheSeas) && !player.IsActiveQuest(CommandOfTheSeas),
+                "The old data must reproduce the missing offer after The Final Assault");
+            std::cout << "EXPECTED COUNTERFACTUAL missing Command of the Seas offer for " << (horde ? "Horde" : "Alliance") << std::endl;
+            return;
+        }
+        Require(player.IsActiveQuest(CommandOfTheSeas) && !player.CanStartQuestAt(*foreman, CommandOfTheSeas),
+            "The original dock Khadgar alone must start the legendary fleet branch");
+        player.KilledMonsterCredit(DocksUpgraded);
+        player.SetQuestStatus(CommandOfTheSeas, QUEST_STATUS_COMPLETE);
+        TurnInCouncil(player, *khadgar, CommandOfTheSeas);
+        Require(!player.GetQuestObjectiveData(CommandOfTheSeas, DocksUpgraded) && !player.GetQuestRewardStatus(CommandOfTheSeas),
+            "A level-one dock cannot earn the upgrade objective or reward, including an old complete log");
+        player.IncompleteQuest(CommandOfTheSeas);
+    }
+    if (khadgar)
+        MoveVisitor(dock, player, foremanPosition);
+    else
+        PortToDock(player, dock, foremanPosition);
     Accept(player, *foreman, first.Quest);
     Require(!player.IsActiveQuest(first.Quest), "The first upgrade requires the actual previous quest receipt");
     player.SetRewardedQuest(first.PreviousQuest);
@@ -182,6 +230,27 @@ void CheckFleet(bool horde, bool fixed)
         player.GetItemCount(127270, false) == 1,
         "The original paid level-two reward must deliver exactly one Submarine blueprint and eight fleet slots");
     std::cout << "POINT received the original level-two upgrade and blueprint for " << first.Quest << std::endl;
+    if (khadgar)
+    {
+        Require(player.GetQuestStatus(CommandOfTheSeas) == QUEST_STATUS_COMPLETE &&
+            player.GetQuestObjectiveData(CommandOfTheSeas, DocksUpgraded) == 1,
+            "The original upgrade reward spell must immediately credit the active legendary quest");
+        player.RewardQuest(commandQuest, 0, foreman, false);
+        Require(!player.GetQuestRewardStatus(CommandOfTheSeas), "The foreman cannot reward Khadgar's legendary quest");
+        AbandonShipShape(player, CommandOfTheSeas);
+        MoveVisitor(dock, player, khadgarPosition);
+        Accept(player, *khadgar, CommandOfTheSeas);
+        Require(player.GetQuestObjectiveData(CommandOfTheSeas, DocksUpgraded) == 1 && player.CanRewardQuest(commandQuest, false),
+            "Reaccepting after a real paid upgrade must recover the earned dock objective");
+        TurnInCouncil(player, *khadgar, CommandOfTheSeas);
+        auto const rewardedMoney = player.GetMoney();
+        TurnInCouncil(player, *khadgar, CommandOfTheSeas);
+        Require(player.GetQuestRewardStatus(CommandOfTheSeas) && player.GetMoney() == rewardedMoney && garrison.GetShipyardLevel() == 2,
+            "Khadgar must reward the legendary quest once without repeating the dock purchase");
+        std::cout << "PASS Command of the Seas offer, real paid dock credit, abandon recovery and Khadgar reward for "
+            << (horde ? "Horde" : "Alliance") << std::endl;
+        MoveVisitor(dock, player, foremanPosition);
+    }
     Accept(player, *foreman, second.Quest);
     Require(player.IsActiveQuest(second.Quest) && !player.CanCompleteQuest(second.Quest), "The second native quest must start after the real upgrade");
     MoveVisitor(dock, player, tablePosition);
@@ -220,9 +289,12 @@ void CheckShipyardUpgrades()
     auto const* equipment = std::getenv("LEGION_EQUIPPING_FLEET_UPDATE");
     auto const* commander = std::getenv("LEGION_TRUE_NAVAL_COMMANDER_UPDATE");
     auto const* upgrades = std::getenv("LEGION_SHIPYARD_UPGRADES_UPDATE");
+    auto const* command = std::getenv("LEGION_COMMAND_OF_SEAS_UPDATE");
+    bool const commandProbe = std::getenv("LEGION_COMMAND_OF_SEAS_PROBE") != nullptr;
     Require(shape && naval && destroyer && replacement && equipment && commander, "The previous shipyard releases are required");
-    LoadShipShape(shape, ShipyardProbeStage::FleetUpgrades, naval, destroyer, replacement, equipment, commander, upgrades);
-    CheckFleet(std::getenv("LEGION_TRUE_NAVAL_HORDE") != nullptr, upgrades != nullptr);
+    LoadShipShape(shape, commandProbe ? ShipyardProbeStage::CommandOfTheSeas : ShipyardProbeStage::FleetUpgrades,
+        naval, destroyer, replacement, equipment, commander, upgrades, command);
+    CheckFleet(std::getenv("LEGION_TRUE_NAVAL_HORDE") != nullptr, upgrades != nullptr, commandProbe, command != nullptr);
 }
 }
 

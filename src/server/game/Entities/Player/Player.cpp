@@ -3705,6 +3705,31 @@ void CreditBuiltShipyard(Player& player)
     else if (player.CanCompleteQuest(FinalAssault))
         player.CompleteQuest(FinalAssault);
 }
+
+bool HasUpgradedLegendaryShipyard(Player const& player)
+{
+    auto const* garrison = player.GetGarrisonPtr();
+    return garrison && garrison->GetShipyardLevel() >= 2 && HasFinalAssaultShipyard(player) &&
+        player.GetQuestRewardStatus(DraenorShipwright::FinalAssault) &&
+        player.GetQuestRewardStatus(DraenorShipyardUpgrades::ForLevel(player, 2).Quest);
+}
+
+void CreditUpgradedLegendaryShipyard(Player& player)
+{
+    using namespace DraenorShipyardUpgrades;
+    if (!player.IsActiveQuest(CommandOfTheSeas) || !HasUpgradedLegendaryShipyard(player))
+        return;
+
+    if (!player.GetQuestObjectiveData(CommandOfTheSeas, DocksUpgraded))
+    {
+        if (player.GetQuestStatus(CommandOfTheSeas) == QUEST_STATUS_COMPLETE)
+            player.IncompleteQuest(CommandOfTheSeas);
+        if (player.GetQuestStatus(CommandOfTheSeas) == QUEST_STATUS_INCOMPLETE)
+            player.KilledMonsterCredit(DocksUpgraded);
+    }
+    else if (player.CanCompleteQuest(CommandOfTheSeas))
+        player.CompleteQuest(CommandOfTheSeas);
+}
 }
 
 Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, uint32 npcflagmask2)
@@ -19794,6 +19819,12 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
                 continue;
             CreditBuiltShipyard(*this);
         }
+        if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas)
+        {
+            if (!IsFinalAssaultReceiver(*this, *source))
+                continue;
+            CreditUpgradedLegendaryShipyard(*this);
+        }
         QuestStatus status = GetQuestStatus(quest_id);
         // Earlier toasts could complete this quest without the hidden readiness credit.
         if (quest_id == HonoringSuccess::QuestId && status == QUEST_STATUS_COMPLETE &&
@@ -19903,6 +19934,12 @@ bool Player::IsActiveQuest(uint32 quest_id) const
 
 bool Player::CanStartQuestAt(Object const& questgiver, uint32 questId) const
 {
+    if (questId == DraenorShipyardUpgrades::CommandOfTheSeas)
+    {
+        auto const* khadgar = questgiver.ToCreature();
+        return khadgar && IsFinalAssaultReceiver(*this, *khadgar) && IsWithinLOSInMap(khadgar);
+    }
+
     if (DraenorNavalEquipment::IsCommanderQuest(questId))
     {
         auto const* specialist = questgiver.ToCreature();
@@ -20076,6 +20113,10 @@ bool Player::CanTakeQuest(Quest const* quest, bool msg)
             !GetQuestRewardStatus(upgrade->PreviousQuest) || garrison->GetShipyardLevel() + 1 != upgrade->Level)
             return false;
     }
+
+    if (quest->GetQuestId() == DraenorShipyardUpgrades::CommandOfTheSeas &&
+        (!HasFinalAssaultShipyard(*this) || !GetQuestRewardStatus(DraenorShipwright::FinalAssault)))
+        return false;
 
     if (quest->GetQuestId() == SealingFate::ArmoryTracker)
         return false;
@@ -20269,6 +20310,8 @@ bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const&
 
 bool Player::CanCompleteQuest(uint32 quest_id)
 {
+    if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas && !HasUpgradedLegendaryShipyard(*this))
+        return false;
     if (DraenorShipyardUpgrades::IsQuest(quest_id) && !HasEarnedShipyardUpgrade(*this, quest_id))
         return false;
 
@@ -20378,6 +20421,10 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == DraenorShipyardUpgrades::CommandOfTheSeas &&
+        (!HasUpgradedLegendaryShipyard(*this) ||
+            GetQuestObjectiveData(quest->GetQuestId(), DraenorShipyardUpgrades::DocksUpgraded) != 1))
+        return false;
     if (TanaanInvasion::IsQuest(quest->GetQuestId()) && !TanaanInvasion::CanReward(*this, quest->GetQuestId()))
         return false;
 
@@ -20947,6 +20994,8 @@ void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
     AddQuest(quest, questGiver);
     if (quest->GetQuestId() == DraenorShipwright::FinalAssault)
         CreditBuiltShipyard(*this);
+    if (quest->GetQuestId() == DraenorShipyardUpgrades::CommandOfTheSeas)
+        CreditUpgradedLegendaryShipyard(*this);
     if (DraenorShipyardUpgrades::IsQuest(quest->GetQuestId()))
         if (auto* garrison = GetGarrisonPtr())
             garrison->RefreshShipyardUpgradeObjectives();
@@ -21494,6 +21543,12 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
     uint32 const quest_id = quest->GetQuestId();
+    if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas)
+    {
+        auto const* khadgar = questGiver ? questGiver->ToCreature() : nullptr;
+        if (!khadgar || !IsFinalAssaultReceiver(*this, *khadgar) || !CanRewardQuest(quest, false))
+            return;
+    }
     auto const* shipyardUpgrade = DraenorShipyardUpgrades::ForQuest(*this, quest_id);
     if (DraenorShipwright::IsNavalTutorialQuest(quest_id) || DraenorShipwright::IsDestroyerTutorialQuest(quest_id) ||
         DraenorNavalEquipment::IsCommanderQuest(quest_id) || DraenorShipyardUpgrades::IsQuest(quest_id))
@@ -23606,6 +23661,9 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
             continue;
         if (questid == DraenorShipwright::FinalAssault && real_entry == DraenorShipwright::ShipyardCredit && !HasFinalAssaultShipyard(*this))
             continue;
+        if (questid == DraenorShipyardUpgrades::CommandOfTheSeas && real_entry == DraenorShipyardUpgrades::DocksUpgraded &&
+            !HasUpgradedLegendaryShipyard(*this))
+            continue;
         if (questid == UnGoroObservations::QuestId && entry == UnGoroObservations::BloodpetalCredit &&
             killingSpellId != UnGoroObservations::BloodpetalCompleteEffect)
             continue; // Only the native kill dispatch can attach an eligible observation to the world kill.
@@ -24773,7 +24831,8 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
             if (!specialist || !DraenorNavalEquipment::IsSpecialist(*this, *specialist, questId))
                 continue;
         }
-        if (questId == DraenorShipwright::FinalAssault && !IsFinalAssaultReceiver(*this, *questgiver->ToWorldObject()))
+        if ((questId == DraenorShipwright::FinalAssault || questId == DraenorShipyardUpgrades::CommandOfTheSeas) &&
+            !IsFinalAssaultReceiver(*this, *questgiver->ToWorldObject()))
             continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
         if (!quest)
@@ -40943,6 +41002,7 @@ void Player::OnEnterMap()
     {
         garrison->RefreshNavalEquipmentBlueprint();
         garrison->RefreshShipyardUpgradeObjectives();
+        CreditUpgradedLegendaryShipyard(*this);
     }
 }
 

@@ -19,6 +19,7 @@ constexpr Upgrade AllianceDomination{39068, 39067, 45233, 25, 187788, 3};
 constexpr Upgrade HordeFleet{39245, 39676, 43998, 15, 187787, 2};
 constexpr Upgrade HordeDomination{39246, 39245, 43928, 25, 187788, 3};
 constexpr uint32 TreasureMissionType = 40;
+constexpr uint32 CommandOfTheSeas = 39057, DocksUpgraded = 96725;
 
 inline Upgrade const& ForLevel(Player const& player, uint8 level)
 {
