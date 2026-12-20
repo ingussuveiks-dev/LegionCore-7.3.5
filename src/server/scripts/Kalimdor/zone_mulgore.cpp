@@ -17,8 +17,10 @@
  */
 
 #include "DynamicTree.h"
+#include "EventMap.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "GridNotifiers.h"
 #include "Group.h"
 #include "Item.h"
 #include "KyleLunch.h"
@@ -234,6 +236,92 @@ class spell_kyle_lunch : public SpellScript
 
 namespace
 {
+constexpr uint32 LastRitesFirstRites = 24861;
+constexpr uint32 ChiefHawkwind = 2981;
+constexpr uint32 ChiefHawkwindSpawn = 169374;
+constexpr uint32 WaterPitcher = 50465;
+constexpr uint32 GreatmotherGrave = 301041;
+constexpr uint32 GreatmotherGraveSpawn = 63400;
+constexpr uint32 FuneralOfferingCredit = 38438;
+constexpr uint32 FuneralOfferingCreditSpawn = 169375;
+
+struct npc_mulgore_chief_hawkwind : SmartAI
+{
+    explicit npc_mulgore_chief_hawkwind(Creature* creature) : SmartAI(creature) { }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        SmartAI::sQuestAccept(player, quest);
+        if (quest->GetQuestId() != LastRitesFirstRites || me->GetEntry() != ChiefHawkwind ||
+            me->GetMapId() != 1 || me->GetDBTableGUIDLow() != ChiefHawkwindSpawn || !_eulogy.Empty())
+            return;
+
+        _eulogy.ScheduleEvent(1, Milliseconds(1000));
+        _eulogy.ScheduleEvent(2, Milliseconds(7000));
+        _eulogy.ScheduleEvent(3, Milliseconds(15000));
+        _eulogy.ScheduleEvent(4, Milliseconds(22000));
+    }
+
+    void Reset() override
+    {
+        SmartAI::Reset();
+        _eulogy.Reset();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SmartAI::UpdateAI(diff);
+        _eulogy.Update(diff);
+        while (uint32 event = _eulogy.ExecuteEvent())
+            Talk(uint8(event - 1));
+    }
+
+private:
+    EventMap _eulogy;
+};
+
+class spell_mulgore_funeral_offering : public SpellScript
+{
+    PrepareSpellScript(spell_mulgore_funeral_offering);
+
+    static bool IsOfferingTarget(Creature const* creature)
+    {
+        return creature && creature->IsAlive() && creature->GetEntry() == FuneralOfferingCredit &&
+            creature->GetMapId() == 1 && creature->GetDBTableGUIDLow() == FuneralOfferingCreditSpawn;
+    }
+
+    SpellCastResult CheckOffering()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Item* pitcher = GetCastItem();
+        if (!player || !player->IsInWorld() || !player->IsAlive() || player->GetMapId() != 1 ||
+            player->HasPendingTeleport() || !pitcher || pitcher->GetEntry() != WaterPitcher ||
+            pitcher->GetOwnerGUID() != player->GetGUID() || player->GetQuestStatus(LastRitesFirstRites) != QUEST_STATUS_INCOMPLETE)
+            return SPELL_FAILED_BAD_TARGETS;
+
+        auto* map = player->GetMap();
+        auto* grave = map->GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(1, GreatmotherGrave, GreatmotherGraveSpawn));
+        Trinity::GameObjectFocusCheck atGrave(player, GetSpellInfo()->CastingReq.RequiresSpellFocus);
+        if (!grave || !grave->isSpawned() || !player->InSamePhase(grave) || !atGrave(grave))
+            return SPELL_FAILED_OUT_OF_RANGE;
+
+        auto* credit = map->GetCreature(ObjectGuid::Create<HighGuid::Creature>(1, FuneralOfferingCredit, FuneralOfferingCreditSpawn));
+        return IsOfferingTarget(credit) && player->InSamePhase(credit) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void SelectOffering(WorldObject*& target)
+    {
+        if (!IsOfferingTarget(target ? target->ToCreature() : nullptr))
+            target = nullptr;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_mulgore_funeral_offering::CheckOffering);
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_mulgore_funeral_offering::SelectOffering, EFFECT_1, TARGET_UNIT_NEARBY_ENTRY);
+    }
+};
+
 constexpr uint32 OurTribeImprisoned = 24852;
 constexpr uint32 QuilboarCage = 202112;
 constexpr uint32 CapturedBrave = 38345;
@@ -657,6 +745,8 @@ void AddSC_mulgore()
     new npc_skorn_whitecloud();
     RegisterCreatureAI(npc_kyle_frenzied);
     RegisterSpellScript(spell_kyle_lunch);
+    RegisterSpellScript(spell_mulgore_funeral_offering);
+    RegisterCreatureAI(npc_mulgore_chief_hawkwind);
     RegisterCreatureAI(npc_mulgore_captured_brave);
     RegisterGameObjectAI(go_mulgore_quilboar_cage);
     RegisterCreatureAI(npc_mulgore_orno_war_dance);

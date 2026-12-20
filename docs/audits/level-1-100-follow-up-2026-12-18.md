@@ -385,3 +385,5 @@ Pēc papildu vēstures pārbaudes 765, 14436 un 14440 katalogā atzīmēti kā i
 Divpadsmit Mulgore klases gūstekņu un treneru ieraksti klasificēti kā Cataclysm beta maršruti. Izlaistais *Our Tribe, Imprisoned* un blakus kvesti saglabā aktīvu piedāvājumu. Atlikušas 5 480 neizsekotas sākšanas saites. Visas 51 audita pārbaudes izgāja. [Mulgore beta kvestu audits](mulgore-beta-class-quests-2026-12-20.md)
 
 Morin septiņu darbinieku *The Venture Co.* piedāvā pēc karavānas dokumentu nodošanas. Serverī izgāja peta beigu sitiens, īstais Fizsprocket priekšmets un atlīdzības. Iepriekš pieņemtajam 764 palika sākotnējie divi mērķi un nodošana. Kopā izņemti 1 696 faili ar 92 363 305 354 baitiem. [Venture Co. audits](mulgore-venture-company-2026-12-20.md)
+
+*Last Rites, First Rites* atjaunota Hawkwind četru repliku atvadu runa un ziedojuma ieskaite pie īstā kapa. Serverī pārbaudīti divi klausītāji, attālināta lietojuma atteikums, viena ziedojuma ieskaite, atlīdzība un nodošana pie Dyami. Kopā izņemti 1 705 faili ar 92 854 000 535 baitiem. [Kapa ziedojuma audits](mulgore-funeral-offering-2026-12-20.md)
