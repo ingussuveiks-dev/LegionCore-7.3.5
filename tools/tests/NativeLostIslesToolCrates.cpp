@@ -35,14 +35,14 @@ void LoadToolCrates()
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{LostIsles, {}}});
 }
 
-GameObject& FindCrate(Map& map, uint32 spawn)
+GameObject& FindLostIslesObject(Map& map, uint32 entry, uint32 spawn)
 {
     auto const* placement = sObjectMgr->GetGOData(spawn);
-    Require(placement && placement->id == Crate, "The original tool crate placement must load");
+    Require(placement && placement->id == entry, "The original game object placement must load");
     map.LoadGrid(placement->posX, placement->posY);
-    auto* crate = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(LostIsles, Crate, spawn));
-    Require(crate && crate->IsInWorld(), "The original tool crate must load into the grid");
-    return *crate;
+    auto* object = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(LostIsles, entry, spawn));
+    Require(object && object->IsInWorld(), "The original game object must load into the grid");
+    return *object;
 }
 
 void LootQuestChestItem(LootPlayer& player, GameObject& crate, uint32 item)
@@ -102,7 +102,7 @@ void CheckToolCrates()
     VisitMulgore(player, sassy);
     Require(player.HasAura(67851), "The accepted quest must publish the shore phase");
 
-    LootQuestChestItem(player, FindCrate(map, 63356), Tools);
+    LootQuestChestItem(player, FindLostIslesObject(map, Crate, 63356), Tools);
     Abandon(player, GetOurStuffBack);
     auto const* baseline = std::getenv("LEGION_LOST_ISLES_CRATES_BASELINE");
     if (baseline && std::string_view(baseline) == "1")
@@ -113,11 +113,11 @@ void CheckToolCrates()
     }
 
     Require(!player.GetItemCount(Tools), "Quest abandonment must clear the looted tool");
-    Require(!FindCrate(map, 63357).ActivateToQuest(&player), "An inactive quest must not enable an unused crate's quest loot");
+    Require(!FindLostIslesObject(map, Crate, 63357).ActivateToQuest(&player), "An inactive quest must not enable an unused crate's quest loot");
     VisitMulgore(player, sassy);
     Accept(player, sassy, GetOurStuffBack);
     for (uint32 spawn = 63357; spawn <= 63364; ++spawn)
-        LootQuestChestItem(player, FindCrate(map, spawn), Tools);
+        LootQuestChestItem(player, FindLostIslesObject(map, Crate, spawn), Tools);
     Require(player.GetQuestStatus(GetOurStuffBack) == QUEST_STATUS_COMPLETE, "Eight actual crate tools must complete the original objective");
     VisitMulgore(player, sassy);
     Reward(player, sassy, GetOurStuffBack);
