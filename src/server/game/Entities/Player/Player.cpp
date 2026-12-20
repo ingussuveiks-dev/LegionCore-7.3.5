@@ -4511,6 +4511,59 @@ void Player::GiveGatheringXP(uint32 xpLevel)
     GiveXP(uint32(gain), nullptr);
 }
 
+namespace
+{
+struct RidingIntroduction
+{
+    uint8 Race;
+    uint32 Quest;
+    uint32 LaunchSpell;
+    uint32 EarlierQuest;
+    uint32 EarlierPamphlet;
+    uint32 EarlierMail;
+};
+
+RidingIntroduction const* GetRidingIntroduction(uint8 race)
+{
+    static constexpr RidingIntroduction routes[] = {
+        {RACE_HUMAN, 32618, 139479, 14079, 46875, 224},
+        {RACE_ORC, 32669, 139481, 14086, 46880, 231},
+        {RACE_DWARF, 32662, 139474, 14083, 46877, 226},
+        {RACE_NIGHTELF, 32664, 139480, 14085, 46876, 225},
+        {RACE_UNDEAD_PLAYER, 32672, 139484, 14089, 46881, 233},
+        {RACE_TAUREN, 32670, 139482, 14087, 46884, 229},
+        {RACE_GNOME, 32663, 139475, 14084, 46878, 228},
+        {RACE_TROLL, 32671, 139483, 14088, 46883, 230},
+        {RACE_GOBLIN, 32673, 139476, 0, 0, 0},
+        {RACE_BLOODELF, 32668, 139472, 14081, 46882, 232},
+        {RACE_DRAENEI, 32661, 139473, 14082, 46879, 227},
+        {RACE_PANDAREN_ALLIANCE, 32665, 139471, 0, 0, 0},
+        {RACE_PANDAREN_HORDE, 32667, 139478, 0, 0, 0},
+    };
+
+    auto const route = std::find_if(std::begin(routes), std::end(routes), [race](RidingIntroduction const& candidate)
+    {
+        return candidate.Race == race;
+    });
+    return route != std::end(routes) ? route : nullptr;
+}
+
+bool OfferRidingIntroduction(Player& player, RidingIntroduction const& route)
+{
+    // Older accepted or delivered pamphlets already serve as the introduction.
+    constexpr uint16 ApprenticeRiding = 75;
+    if (player.GetSkillValue(SKILL_RIDING) >= ApprenticeRiding || player.GetQuestStatus(route.Quest) != QUEST_STATUS_NONE ||
+        (route.EarlierQuest && (player.GetQuestStatus(route.EarlierQuest) != QUEST_STATUS_NONE || player.GetItemByEntry(route.EarlierPamphlet))))
+        return true;
+
+    Quest const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+    if (!quest || !player.CanTakeQuest(quest, false))
+        return false;
+
+    return player.CastSpell(&player, route.LaunchSpell, true) == SPELL_CAST_OK;
+}
+}
+
 // Update player to next level
 // Current player experience not update (must be update by caller)
 void Player::GiveLevel(uint8 level)
@@ -4582,7 +4635,13 @@ void Player::GiveLevel(uint8 level)
     if (Pet* pet = GetPet())
         pet->SynchronizeLevelWithOwner();
 
-    if (MailLevelReward const* mailReward = sObjectMgr->GetMailLevelReward(level, getRaceMask()))
+    MailLevelReward const* mailReward = sObjectMgr->GetMailLevelReward(level, getRaceMask());
+    if (level == 20 && oldLevel < level && IsInWorld())
+        if (auto const* riding = GetRidingIntroduction(getRace()))
+            if (OfferRidingIntroduction(*this, *riding) && mailReward && mailReward->mailTemplateId == riding->EarlierMail)
+                mailReward = nullptr;
+
+    if (mailReward)
     {
         //- TODO: Poor design of mail system
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();

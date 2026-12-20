@@ -401,3 +401,5 @@ Pieciem Mulgore vākšanas kvestiem novērsta materiālu palikšana somā pēc a
 *Learn to Ride in Mulgore* pieņem kvesta brošūru, ko Tauren saņēmis pa pastu 20. līmenī. Tas pats priekšmets paliek pēc atmešanas, ļauj atkārtoti pieņemt kvestu ar pilnu somu un tiek nodots Kar. Kopā izņemti 1 753 faili ar 95 075 665 735 baitiem. [Mulgore jāšanas vēstules audits](mulgore-riding-mail-2026-12-20.md)
 
 *The Restless Earth* serverī izgāja bungu saņemšanu, atmešanu, sešu īsto garu ieskaiti un atlīdzību pie Mull. Pārbaudīta arī atkārtota lietošana un nomierināto garu aizvākšana. Kopā izņemti 1 756 faili ar 95 141 650 866 baitiem. [Mulgore garu audits](mulgore-restless-earth-2026-12-20.md)
+
+Atjaunoti visi 13 *Learn To Ride* piedāvājumi 20. līmenī pa rasu burvestībām. Serverī izgāja atlīdzības pie oriģinālajiem treneriem, pilna žurnāla gadījums un jau saņemtās Mulgore brošūras nodošana. Kopā izņemti 1 766 faili ar 95 632 061 565 baitiem. [Jāšanas ievadu audits](native-learn-to-ride-2026-12-20.md)

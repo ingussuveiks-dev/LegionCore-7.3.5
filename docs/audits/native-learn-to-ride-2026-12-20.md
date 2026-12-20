@@ -1,0 +1,11 @@
+# Learn To Ride 20. līmenī
+
+Līdz šim līmeņa maiņa neiedarbināja nevienu no 13 *Learn To Ride* kvestiem. Serveris desmit rasēm sūtīja agrākās jāšanas vēstules, tostarp Human vēstuli bez pielikuma. *Learn to Ride in Elwynn Forest* 14079 darba datos ir atslēgts. Tā vēsturiskā vēstule pieder pirms Cataclysm maršrutam. Izlaistais automātiskais ievads pie Randal Hunter ir 32618. [Vēsturiskā vēstule](https://warcraft.wiki.gg/wiki/Learn_to_Ride_in_Elwynn_Forest) [Randal automātiskais ievads](https://www.wowhead.com/quest=32618/learn-to-ride)
+
+Sasniedzot 20. līmeni, serveris izmanto tēla rasei atbilstošo 7.3.5 burvestību un parasto kvesta pieņemšanu. Šī līmeņa agrākā vēstule vairs netiek dublēta, kad darbojas jaunais ievads. Jau apgūta *Apprentice Riding* prasme izslēdz uzaicinājumu. Pilna uzdevumu žurnāla gadījumā paliek vietējais kvesta piedāvājums, ko var pieņemt, atbrīvojot vietu. Jau saņemtā Mulgore brošūra joprojām ved pie Kar pa savu sākotnējo ceļu.
+
+Kontroles zondē nevienu no 13 kvestiem nesāka līmeņa maiņa. Tos varēja pieņemt, izpildot tieši atbilstošo vietējo burvestību. Ar labojumu automātiski atvērās katrs no 13 rasu kvestiem, un visi oriģinālie treneri piešķīra atlīdzību. Pārbaudīts, ka citas rases kvests neatveras, 19. līmenī piedāvājuma vēl nav un nepienāk agrākā vēstule. Izgāja arī pilna žurnāla, jau apgūtas jāšanas un iepriekš saņemtas Mulgore brošūras pārbaudes. Faktiska klienta paziņojumu, atvēršanas un treneru saskarnes pārbaude vēl vajadzīga. [Native zonde](../../tools/tests/NativeLearnToRide.cpp)
+
+Darba EXE SHA-256 ir `734F3DC442A3046C38EBCF159E0E61DB3A84A51ED3D5E4256F73B39C8EFA98A5`. Pārbaudīta faktiskā *Player.obj* saite, 13 rasu burvestību tabula, iepriekšējais Mulgore brošūras ceļš, servera starts un korekta izslēgšana ar kodu 0. Zondēs, pēc izvietošanas un darba startā nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. [PE pārbaude](../../tools/tests/verify_native_learn_to_ride_release.py)
+
+Arhīvā `fixed/2026-12-20-native-learn-to-ride` saglabāta 71 pārbaudīta datne. Manifesta SHA-256 ir `3C1227F59DA384B827D17549AE32CF72835C1C59209EA73034BE2E579629D6F5`. Izņemtas desmit pagaidu būves un vecākas atrites datnes ar 490 410 699 baitiem. Dzēšanas manifesta SHA-256 ir `B47BEECC8607AEF69C521C8C98BEAFD2B346934C1C12F8ECDDB3585892FD4210`.
