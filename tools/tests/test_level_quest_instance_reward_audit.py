@@ -441,6 +441,25 @@ class InstanceRewardAuditTest(unittest.TestCase):
             self.assertNotIn("retired_route", record)
             self.assertEqual(record["findings"], findings)
 
+    def test_retired_mulgore_records_preserve_current_cleansing_and_unresolved_variants(self):
+        findings = ["quest_start_route_untraced", "item_acquisition_untraced"]
+        base = {"sort": 215, "disabled": False, "offer_reference": False, "findings": findings}
+        for quest in (748, 754, 756, 758, 759, 760, 775, 776, 854, 14439):
+            with self.subTest(quest=quest):
+                record = {**base, "id": quest}
+                retired = dict(record)
+                classify_retired_route(retired)
+                self.assertIn("retired_route", retired)
+                self.assertEqual(retired["findings"], ["item_acquisition_untraced"])
+                offered = {**record, "offer_reference": True}
+                classify_retired_route(offered)
+                self.assertNotIn("retired_route", offered)
+        for quest in (765, 14440, 20440, 24440, 24441, 24456, 24523, 24524, 24550, 26180):
+            record = {**base, "id": quest}
+            classify_retired_route(record)
+            self.assertNotIn("retired_route", record)
+            self.assertEqual(record["findings"], findings)
+
     def test_retired_draenor_ring_preserves_independent_quests_and_known_offers(self):
         findings = ["quest_start_route_untraced", "quest_turn_in_route_untraced", "item_acquisition_untraced"]
         baseline = {"sort": -344, "disabled": False, "offer_reference": False, "findings": findings}
