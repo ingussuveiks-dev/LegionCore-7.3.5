@@ -77,6 +77,38 @@ class InstanceRewardAuditTest(unittest.TestCase):
         audit.e.linked_object_symbols = lambda symbols: False
         self.assertIsNone(audit.durotar_second_sight_credit(*key))
 
+    def test_wild_mine_cart_credit_requires_live_boarding_and_exit_bindings(self):
+        audit = Audit.__new__(Audit)
+        audit.cpp_names = set()
+        audit.relations = {25184: [{"kind": "npc_start", "id": "39341"}, {"kind": "npc_end", "id": "38124"}]}
+        audit.creatures = {39341: {"ScriptName": "npc_lost_isles_mine_cart_offer"},
+                           39329: {"ScriptName": "npc_lost_isles_mine_cart"}}
+        audit.smart = {}
+        audit.spawns = {"npc": {39341: [{"guid": "242666", "map": "648", "spawnMask": "1", "phaseMask": "16384"}],
+                                38124: [{"guid": "242693", "map": "648", "spawnMask": "1", "phaseMask": "32768"}]}}
+        audit.spell_destinations = {73746: {"target_map": "648"}}
+        audit.spell_area_by_spell = {73756: [{"area": "4720", "autocast": "1", "quest_start": "25184",
+                                           "quest_start_status": "66", "quest_end": "25265", "quest_end_status": "43"}]}
+        audit.spell_scripts = {73746: [{"ScriptName": "spell_lost_isles_summon_mine_cart"}],
+                               73755: [{"ScriptName": "spell_lost_isles_mine_cart_exit"}]}
+        audit.effects = {73759: [[73759, 140, 0, 0, 0, 73746, 0, 0, 25, 0]],
+                         73746: [[73746, 28, 0, 0, 0, 0, 39329, 827, 46, 0]],
+                         73755: [[73755, 90, 1, 0, 0, 0, 39335, 0, 92, 0]]}
+        audit.e = SimpleNamespace(linked_object_symbols=lambda symbols: len(symbols) == 4)
+        key = (25184, 265596, 39335, 1)
+        self.assertEqual(audit.lost_isles_mine_cart_credit(*key)["vehicle"], 39329)
+        audit.smart[(0, 39341)] = [{"event_type": "19", "event_param1": "25184", "action_type": "62"}]
+        self.assertIsNone(audit.lost_isles_mine_cart_credit(*key))
+        audit.smart.clear()
+        exit_binding = audit.spell_scripts.pop(73755)
+        self.assertIsNone(audit.lost_isles_mine_cart_credit(*key))
+        audit.spell_scripts[73755] = exit_binding
+        audit.effects[73755][0][8] = 1
+        self.assertIsNone(audit.lost_isles_mine_cart_credit(*key))
+        audit.effects[73755][0][8] = 92
+        audit.e.linked_object_symbols = lambda symbols: False
+        self.assertIsNone(audit.lost_isles_mine_cart_credit(*key))
+
     def test_removed_quest_groups_leave_new_offers_and_item_findings_visible(self):
         examples = (
             (9, (6,)), (440, (10, 32, 110, 113, 162)), (357, (4267,)), (1517, (2202,)),

@@ -1194,6 +1194,7 @@ class Audit:
                 self.spell_conditions[spell].extend(rows)
         self.spell_checks = group(e.rows("spell_checks"), lambda r: number(r, "spellId"))
         self.spell_scripts = group(e.rows("spell_scripts"), lambda r: abs(number(r, "spell_id")))
+        self.spell_destinations = {number(row, "id"): row for row in e.optional_rows("spell_destinations")}
         self.spell_click = group(e.rows("spell_click"), lambda r: number(r, "npc_entry"))
         self.spell_area = defaultdict(list)
         self.spell_area_by_spell = defaultdict(list)
@@ -1382,6 +1383,49 @@ class Audit:
         self.record_script(script)
         return {"actors": actors, "map": 648, "item": item, "spell": spell, "spell_click": click,
                 "script": script, "linked_handler": symbol}
+
+    def lost_isles_mine_cart_credit(self, quest, objective, credit, amount):
+        if (quest, objective, credit, amount) != (25184, 265596, 39335, 1):
+            return None
+        offer, cart, receiver = 39341, 39329, 38124
+        offer_script, cart_script = "npc_lost_isles_mine_cart_offer", "npc_lost_isles_mine_cart"
+        summon_script, exit_script = "spell_lost_isles_summon_mine_cart", "spell_lost_isles_mine_cart_exit"
+        relations = {(row["kind"], number(row, "id")) for row in self.relations.get(quest, ())}
+        if not {("npc_start", offer), ("npc_end", receiver)} <= relations:
+            return None
+        if any(self.creatures.get(entry, {}).get("ScriptName") != script
+               for entry, script in ((offer, offer_script), (cart, cart_script))):
+            return None
+        if any(integers(row, "event_type", "event_param1", "action_type") == [19, quest, 62]
+               for row in self.smart.get((0, offer), ())):
+            return None
+        for entry, guid, mask in ((offer, 242666, 16384), (receiver, 242693, 32768)):
+            if not any(integers(row, "guid", "map", "phaseMask") == [guid, 648, mask] and number(row, "spawnMask")
+                       for row in self.spawns["npc"].get(entry, ())):
+                return None
+        if number(self.spell_destinations.get(73746, {}), "target_map") != 648:
+            return None
+        if not any(integers(row, "area", "autocast", "quest_start", "quest_start_status", "quest_end", "quest_end_status")
+                   == [4720, 1, quest, 66, 25265, 43] for row in self.spell_area_by_spell.get(73756, ())):
+            return None
+        for spell, script in ((73746, summon_script), (73755, exit_script)):
+            if not any(row["ScriptName"] == script for row in self.spell_scripts.get(spell, ())):
+                return None
+        for spell, kind, index, trigger, misc, properties, target in (
+                (73759, 140, 0, 73746, 0, 0, 25), (73746, 28, 0, 0, cart, 827, 46),
+                (73755, 90, 1, 0, credit, 0, 92)):
+            if not any((row[1], row[2], row[5], row[6], row[7], row[8]) == (kind, index, trigger, misc, properties, target)
+                       for row in self.effects.get(spell, ())):
+                return None
+        handlers = ("?OnQuestAccept@npc_lost_isles_mine_cart_offer@", "?UpdateLifecycle@npc_lost_isles_mine_cart@",
+                    "?Summon@spell_lost_isles_summon_mine_cart@", "?GuardCredit@spell_lost_isles_mine_cart_exit@")
+        if not self.e.linked_object_symbols(tuple((handler, ("lost_isles_mine_cart.obj", "scripts:lost_isles_mine_cart.obj"))
+                                                  for handler in handlers)):
+            return None
+        for script in (offer_script, cart_script, summon_script, exit_script):
+            self.record_script(script)
+        return {"map": 648, "offer": [offer, 242666], "vehicle": cart, "receiver": [receiver, 242693],
+                "spells": [73759, 73746, 73747, 73755], "linked_handlers": handlers}
 
     def durotar_second_sight_credit(self, quest, objective, credit, amount):
         if (quest, objective, credit, amount) != (40982, 281587, 102563, 1):
@@ -1745,6 +1789,10 @@ class Audit:
                     linked_credit = self.lost_isles_script_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if linked_credit is None:
                         linked_credit = self.durotar_second_sight_credit(quest, oid, entry, amount)
+                    if quest == 25184:
+                        linked_credit = self.lost_isles_mine_cart_credit(quest, oid, entry, amount)
+                        if linked_credit is None:
+                            findings.add("lost_isles_mine_cart_ride_requires_verified_chain")
                 if linked_credit:
                     detail["linked_creature_credit"] = linked_credit
                 placed_or_summoned_alias = any(source["spawn_count"] or source["summon_references"] or
