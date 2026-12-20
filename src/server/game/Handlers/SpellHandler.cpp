@@ -36,6 +36,15 @@
 
 namespace
 {
+bool UseFirstShipyardTransport(Player& player, GameObject& ship)
+{
+    if (ship.GetEntry() != DraenorShipwright::FirstTransportObject)
+        return false;
+    if (auto* garrison = player.GetGarrisonPtr())
+        garrison->CollectFirstTransport(ship);
+    return true;
+}
+
 bool UseShipwrightTrainDetonator(Player& player, GameObject& detonator)
 {
     using namespace DraenorShipwright;
@@ -268,7 +277,7 @@ void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& 
 
     if (GameObject* obj = GetPlayer()->GetMap()->GetGameObject(packet.Guid))
     {
-        if (UseShipwrightTrainDetonator(*_player, *obj))
+        if (UseFirstShipyardTransport(*_player, *obj) || UseShipwrightTrainDetonator(*_player, *obj))
             return;
 
         if (auto binding = QuestItemObjectUse::ForObject(obj->GetEntry()))
@@ -309,7 +318,7 @@ void WorldSession::HandleGameobjectReportUse(WorldPackets::GameObject::GameObjRe
     if (!go->IsWithinDistInMap(_player, go->GetInteractionDistance()))
         return;
 
-    if (UseShipwrightTrainDetonator(*_player, *go))
+    if (UseFirstShipyardTransport(*_player, *go) || UseShipwrightTrainDetonator(*_player, *go))
         return;
 
     // Ashran flags can report use without sending a separate use packet.

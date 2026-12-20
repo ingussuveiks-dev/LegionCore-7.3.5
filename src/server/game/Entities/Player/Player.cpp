@@ -3593,6 +3593,18 @@ DraenorShipwright::Shipyard const& DraenorShipwright::ShipyardForPlayer(Player c
     return player.GetTeam() == ALLIANCE ? AllianceShipyard : HordeShipyard;
 }
 
+DraenorShipwright::ShipwrightWorkshop const& DraenorShipwright::WorkshopForPlayer(Player const& player)
+{
+    return player.GetTeam() == ALLIANCE ? LunarfallWorkshop : FrostwallWorkshop;
+}
+
+bool DraenorShipwright::AtFirstTransportDock(Player const& player)
+{
+    auto const& shipyard = ShipyardForPlayer(player);
+    return player.IsInWorld() && player.IsAlive() && player.GetMapId() == shipyard.DockMap &&
+        player.GetAreaId() == shipyard.DockArea && OwnsShipyard(player, shipyard);
+}
+
 bool DraenorShipwright::HasShipyardSite(Player const& player, Shipyard const& shipyard)
 {
     auto const* site = player.GetGarrisonPtr();
@@ -20210,6 +20222,20 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == DraenorShipwright::LunarfallWorkshop.Quest || quest->GetQuestId() == DraenorShipwright::FrostwallWorkshop.Quest)
+    {
+        auto const& workshop = DraenorShipwright::WorkshopForPlayer(*this);
+        auto const* garrison = GetGarrisonPtr();
+        if (quest->GetQuestId() != workshop.Quest || !DraenorShipwright::AtFirstTransportDock(*this) || !garrison)
+            return false;
+        if (!garrison->HasCollectedFirstTransport())
+        {
+            if (GetQuestStatus(workshop.Quest) == QUEST_STATUS_COMPLETE)
+                IncompleteQuest(workshop.Quest);
+            return false;
+        }
+    }
+
     if (quest->GetQuestId() == DraenorShipwright::FinalAssault)
     {
         auto const& shipyard = DraenorShipwright::ShipyardForPlayer(*this);
@@ -28926,6 +28952,11 @@ void Player::ResurectUsingRequestData()
         CastSpell(this, aura, true, nullptr, nullptr, _resurrectionData->GUID);
 
     SpawnCorpseBones();
+}
+
+void Player::SaveGarrisonQuestProgress(CharacterDatabaseTransaction& trans)
+{
+    _SaveQuestStatus(trans);
 }
 
 // fast save function for item/money cheating preventing - save only inventory and money state

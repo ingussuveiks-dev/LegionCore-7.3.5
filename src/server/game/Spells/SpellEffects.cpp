@@ -9118,6 +9118,23 @@ void Spell::EffectKillCreditPersonal(SpellEffIndex effIndex)
     if (!unitTarget || !unitTarget->IsPlayer())
         return;
 
+    if (m_spellInfo->Id == DraenorShipwright::FirstTransportStartSpell && effIndex == EFFECT_2)
+    {
+        if (unitTarget == m_caster)
+            if (auto* garrison = unitTarget->ToPlayer()->GetGarrisonPtr())
+                garrison->CreditFirstTransportOrder();
+        return;
+    }
+
+    if (m_spellInfo->Id == DraenorShipwright::FirstTransportPickupSpell && effIndex == EFFECT_0)
+    {
+        auto* player = unitTarget->ToPlayer();
+        auto const* garrison = player->GetGarrisonPtr();
+        if (unitTarget == m_caster && garrison && garrison->HasCollectedFirstTransport() && DraenorShipwright::AtFirstTransportDock(*player))
+            player->KilledMonsterCredit(DraenorShipwright::FirstTransportCollected, ObjectGuid::Empty, m_spellInfo->Id);
+        return;
+    }
+
     // Place the flag or apply Well Fed to the selected guard before awarding the objective.
     if (m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == IronforgeRations::Feed)
         return;

@@ -38,6 +38,8 @@
 #define SALVAGE_ITEM_BIG 114120
 #define GARRISON_CHEST_FORMULA_DEBUG false
 
+using GarrisonConst::Globals::ShipyardBuildingType;
+
 uint32 idxShipment(CharShipmentContainerEntry const* c)
 {
     return c->GarrBuildingType ? c->GarrBuildingType : c->ID;
@@ -159,6 +161,14 @@ uint32 GetAvailableShipment(Player* owner, GarrShipment const& shipment, GarrSit
     }
     else if (shipment.cEntry->GarrTypeID != GARRISON_TYPE_CLASS_ORDER)
         return 0;
+
+    if (shipment.ContainerID == DraenorShipwright::FirstTransportContainer)
+    {
+        auto const& workshop = DraenorShipwright::WorkshopForPlayer(*owner);
+        return site->GarrSiteID == shipment.SiteID && shipment.NpcEntry == workshop.Starter && shipment.questReq == workshop.Quest &&
+            owner->GetQuestStatus(workshop.Quest) == QUEST_STATUS_INCOMPLETE && DraenorShipwright::AtFirstTransportDock(*owner)
+            ? shipment.ShipmentID : 0;
+    }
 
     if (uint32 const questId = getQuestIdReqForShipment(site->GarrSiteID, shipment.cEntry->GarrBuildingType))
     {
@@ -1379,6 +1389,8 @@ void Garrison::Update(uint32 diff)
         }
     }
 
+    RefreshFirstTransport();
+
     if (GameTime::GetGameTime() > _MissionGen)
     {
         _MissionGen = GameTime::GetGameTime() + DAY;
@@ -1396,10 +1408,12 @@ uint32 Garrison::GoBuildValuesUpdate(GameObject const* go, uint16 index, uint32 
     if (!shipmentConteinerEntry)
         return value;
 
-    bool ready = false;
-    for (WorldPackets::Garrison::Shipment &ship_data : _shipments[idxShipment(shipmentConteinerEntry)])
-        if (ship_data.finished)
-            ready = true;
+    auto const& queue = _shipments[idxShipment(shipmentConteinerEntry)];
+    bool const isFirstTransport = go->GetEntry() == DraenorShipwright::FirstTransportObject;
+    bool const ready = std::any_of(queue.begin(), queue.end(), [isFirstTransport](auto const& order)
+    {
+        return order.finished && (order.ShipmentRecID == DraenorShipwright::FirstTransportOrder) == isFirstTransport;
+    });
 
     switch (index)
     {
@@ -3126,6 +3140,159 @@ void Garrison::RestoreShipyard()
         CharacterDatabase.CommitTransaction(trans);
 }
 
+bool Garrison::CanUseFirstTransportWorkshop(ObjectGuid const& actor) const
+{
+    using namespace DraenorShipwright;
+    auto const& workshop = WorkshopForPlayer(*_owner);
+    if (actor.GetEntry() != workshop.Starter || !AtFirstTransportDock(*_owner))
+        return false;
+
+    auto const* creature = _owner->GetNPCIfCanInteractWith(actor, UNIT_NPC_FLAG_NONE, UNIT_NPC_FLAG2_AI_OBSTACLE);
+    return creature && creature->GetDBTableGUIDLow() == workshop.Spawn;
+}
+
+void Garrison::SaveFirstTransport(CharacterDatabaseTransaction& trans)
+{
+    SaveToDB(trans);
+    _owner->SaveGarrisonQuestProgress(trans);
+    _owner->GetAchievementMgr()->SaveToDB(trans);
+    CharacterDatabase.CommitTransaction(trans);
+}
+
+bool Garrison::HasCollectedFirstTransport() const
+{
+    auto const building = _buildingData.find(ShipyardBuildingType);
+    if (building == _buildingData.end())
+        return false;
+    auto const receipt = building->second.find(BUILDING_DATA_FIRST_TRANSPORT);
+    return receipt != building->second.end() && receipt->second != 0;
+}
+
+void Garrison::CreditFirstTransportOrder()
+{
+    using namespace DraenorShipwright;
+    if (!_creatingFirstTransport || !AtFirstTransportDock(*_owner))
+        return;
+
+    auto const& orders = _shipments[ShipyardBuildingType];
+    if (std::none_of(orders.begin(), orders.end(), [](auto const& order) { return order.ShipmentRecID == FirstTransportOrder; }))
+        return;
+
+    _owner->KilledMonsterCredit(FirstTransportStarted, ObjectGuid::Empty, FirstTransportStartSpell);
+    auto trans = CharacterDatabase.BeginTransaction();
+    SaveFirstTransport(trans);
+    RefreshFirstTransport();
+}
+
+void Garrison::RefreshFirstTransport()
+{
+    using namespace DraenorShipwright;
+    auto const& workshop = WorkshopForPlayer(*_owner);
+    if (_owner->GetQuestStatus(workshop.Quest) != QUEST_STATUS_INCOMPLETE || !AtFirstTransportDock(*_owner))
+        return;
+
+    if (HasCollectedFirstTransport())
+    {
+        // A collected, persisted tutorial order can restore an abandoned quest without creating another ship.
+        if (!_owner->GetQuestObjectiveData(workshop.Quest, FirstTransportStarted))
+            _owner->KilledMonsterCredit(FirstTransportStarted, ObjectGuid::Empty, FirstTransportStartSpell);
+        if (!_owner->GetQuestObjectiveData(workshop.Quest, workshop.CompletionTree))
+        {
+            auto const* tree = sAchievementMgr->GetCriteriaTree(workshop.CompletionTree);
+            if (tree && !_owner->GetAchievementMgr()->IsCompletedCriteriaTree(tree))
+                _owner->KilledMonsterCredit(FirstTransportCollected, ObjectGuid::Empty, FirstTransportPickupSpell);
+            // Persist the native criteria acknowledgement with the ship and consumed order.
+            if (tree && _owner->GetAchievementMgr()->IsCompletedCriteriaTree(tree))
+                _owner->AchieveCriteriaCredit(workshop.CompletionTree);
+        }
+        if (_owner->CanCompleteQuest(workshop.Quest))
+            _owner->CompleteQuest(workshop.Quest);
+        return;
+    }
+
+    auto const& orders = _shipments[ShipyardBuildingType];
+    auto const order = std::find_if(orders.begin(), orders.end(), [](auto const& entry) { return entry.ShipmentRecID == FirstTransportOrder; });
+    if (order == orders.end())
+        return;
+
+    if (!_owner->GetQuestObjectiveData(workshop.Quest, FirstTransportStarted))
+        _owner->KilledMonsterCredit(FirstTransportStarted, ObjectGuid::Empty, FirstTransportStartSpell);
+
+    Map* map = _owner->GetMap();
+    if (auto* existing = map->GetGameObject(_firstTransportObject))
+    {
+        if (!existing->IsQuestObjectExpired() && existing->isSpawned())
+            return;
+        existing->Delete();
+    }
+    _firstTransportObject.Clear();
+    Position const dock{workshop.ShipX, workshop.ShipY, workshop.ShipZ, workshop.ShipOrientation};
+    if (!_owner->IsWithinDist3d(dock.GetPositionX(), dock.GetPositionY(), dock.GetPositionZ(), 80.0f))
+        return;
+
+    auto ship = std::make_unique<GameObject>();
+    auto const rotation = G3D::Matrix3::fromEulerAnglesZYX(dock.GetOrientation(), 0.f, 0.f);
+    if (!ship->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), FirstTransportObject, map, 1, dock, rotation, 255, GO_STATE_READY))
+    {
+        TC_LOG_ERROR("garrison", "Could not create the transport shipment at shipyard map %u", map->GetId());
+        return;
+    }
+    ship->SetRespawnTime(0);
+    _owner->BindQuestObject(workshop.Quest, ship.get());
+    if (!ship->EnableQuestScopedCollision() || !map->AddToMap(ship.get()))
+    {
+        TC_LOG_ERROR("garrison", "Could not publish the scoped transport shipment at shipyard map %u", map->GetId());
+        ship->CleanupsBeforeDelete();
+        return;
+    }
+    _firstTransportObject = ship.release()->GetGUID();
+}
+
+void Garrison::CollectFirstTransport(GameObject& ship)
+{
+    using namespace DraenorShipwright;
+    auto const& workshop = WorkshopForPlayer(*_owner);
+    auto const scope = ship.GetQuestObjectScope().lock();
+    if (ship.GetEntry() != FirstTransportObject || ship.GetGUID() != _firstTransportObject ||
+        !scope || scope->Cancelled || scope->Owner != _owner->GetGUID() || !ship.isSpawned() ||
+        !_owner->CanContact() || _owner->GetUnitBeingMoved() != _owner || _owner->IsSpectator() || _owner->HasPendingTeleport() ||
+        !AtFirstTransportDock(*_owner) || !ship.IsWithinDistInMap(_owner, ship.GetInteractionDistance()) ||
+        _owner->GetQuestStatus(workshop.Quest) != QUEST_STATUS_INCOMPLETE ||
+        HasCollectedFirstTransport())
+        return;
+
+    auto& orders = _shipments[ShipyardBuildingType];
+    auto const order = std::find_if(orders.begin(), orders.end(), [](auto const& shipment) { return shipment.ShipmentRecID == FirstTransportOrder; });
+    if (order == orders.end() || order->end > GameTime::GetGameTime())
+        return;
+
+    // The tutorial reward is the named fleet follower. The DB2 dummy item carries the scene, not a bag reward.
+    if (!_followerIds[GARRISON_TYPE_GARRISON].count(HungryRiverbeast))
+        _owner->CastSpell(_owner, FirstTransportRecruitSpell, true);
+    if (!_followerIds[GARRISON_TYPE_GARRISON].count(HungryRiverbeast))
+    {
+        TC_LOG_ERROR("garrison", "The finished transport shipment could not recruit follower %u", HungryRiverbeast);
+        return;
+    }
+
+    auto* plot = GetPlot(GarrisonConst::Globals::ShipyardPlotID);
+    SetBuildingData(ShipyardBuildingType, BUILDING_DATA_FIRST_TRANSPORT, 1);
+    if (plot->db_state_building == DB_STATE_UNCHANGED)
+        plot->db_state_building = DB_STATE_CHANGED;
+    auto trans = CharacterDatabase.BeginTransaction();
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHARACTER_GARRISON_SHIPMENTS_DBID);
+    statement->setUInt64(0, order->ShipmentID);
+    trans->Append(statement);
+    orders.erase(order);
+    _firstTransportObject.Clear();
+    if (!_owner->GetQuestObjectiveData(workshop.Quest, FirstTransportStarted))
+        _owner->KilledMonsterCredit(FirstTransportStarted, ObjectGuid::Empty, FirstTransportStartSpell);
+    _owner->CastSpell(_owner, FirstTransportPickupSpell, true);
+    RefreshFirstTransport();
+    SaveFirstTransport(trans);
+    ship.Delete();
+}
+
 //! ToDo: chesc for GARRISON_TYPE_CLASS_ORDER
 bool Garrison::canAddShipmentOrder(Creature* source)
 {
@@ -3137,6 +3304,8 @@ bool Garrison::canAddShipmentOrder(Creature* source)
         return false;
 
     if (data->cEntry->GarrBuildingType == GARR_BTYPE_MAGETOWER && !OwnsMageTowerActor(source->GetGUID()))
+        return false;
+    if (data->ContainerID == DraenorShipwright::FirstTransportContainer && !CanUseFirstTransportWorkshop(source->GetGUID()))
         return false;
 
     return GetAvailableShipment(_owner, *data, _siteLevel[data->cEntry->GarrTypeID],
@@ -3374,6 +3543,8 @@ void Garrison::OnGossipSelect(WorldObject* source)
     bool const isMageTower = data->cEntry->GarrBuildingType == GARR_BTYPE_MAGETOWER;
     if (isMageTower && (!_owner->IsAlive() || !OwnsMageTowerActor(source->GetGUID())))
         return;
+    if (data->ContainerID == DraenorShipwright::FirstTransportContainer && !CanUseFirstTransportWorkshop(source->GetGUID()))
+        return;
 
     if (!GetAvailableShipment(_owner, *data, _siteLevel[data->cEntry->GarrTypeID],
         GetPlotWithBuildingType(data->cEntry->GarrBuildingType)))
@@ -3400,7 +3571,8 @@ void Garrison::SendShipmentInfo(ObjectGuid const& guid)
     WorldPackets::Garrison::GetShipmentInfoResponse shipmentResponse;
     GarrShipment const* shipment = sGarrisonMgr.GetGarrShipment(guid.GetEntry(), SHIPMENT_GET_BY_NPC, _owner->getClass());
     if (shipment && shipment->cEntry &&
-        (shipment->cEntry->GarrBuildingType != GARR_BTYPE_MAGETOWER || OwnsMageTowerActor(guid)))
+        (shipment->cEntry->GarrBuildingType != GARR_BTYPE_MAGETOWER || OwnsMageTowerActor(guid)) &&
+        (shipment->ContainerID != DraenorShipwright::FirstTransportContainer || CanUseFirstTransportWorkshop(guid)))
     {
         auto const* plot = GetPlotWithBuildingType(shipment->cEntry->GarrBuildingType);
         auto const shipmentId = GetAvailableShipment(_owner, *shipment, _siteLevel[shipment->cEntry->GarrTypeID], plot);
@@ -3410,7 +3582,11 @@ void Garrison::SendShipmentInfo(ObjectGuid const& guid)
             shipmentResponse.Success = true;
             shipmentResponse.ShipmentID = shipmentId;
             auto const& queue = _shipments[idxShipment(shipment->cEntry)];
-            shipmentResponse.Shipments.assign(queue.begin(), queue.end());
+            bool const firstTransport = shipmentId == DraenorShipwright::FirstTransportOrder;
+            std::copy_if(queue.begin(), queue.end(), std::back_inserter(shipmentResponse.Shipments), [firstTransport](auto const& order)
+            {
+                return (order.ShipmentRecID == DraenorShipwright::FirstTransportOrder) == firstTransport;
+            });
             if (shipment->cEntry->GarrTypeID == GARRISON_TYPE_CLASS_ORDER)
                 shipmentResponse.MaxShipments = entry->MaxShipments;
             else
@@ -3432,6 +3608,10 @@ void Garrison::CreateShipment(ObjectGuid const& guid, uint32 count)
 
     if (shipment->cEntry->GarrBuildingType == GARR_BTYPE_MAGETOWER && !OwnsMageTowerActor(guid))
         return;
+    bool const firstTransport = shipment->ContainerID == DraenorShipwright::FirstTransportContainer;
+    if (firstTransport && (!count || !CanUseFirstTransportWorkshop(guid) || _creatingFirstTransport ||
+        HasCollectedFirstTransport()))
+        return;
 
     const Plot* plot = GetPlotWithBuildingType(shipment->cEntry->GarrBuildingType);
     uint32 const sh = GetAvailableShipment(_owner, *shipment, _siteLevel[shipment->cEntry->GarrTypeID], plot);
@@ -3443,6 +3623,17 @@ void Garrison::CreateShipment(ObjectGuid const& guid, uint32 count)
     //! placeholder for artifact check.
     if (!_owner->CheckShipment(shipmentEntry)) //! return if not allowed.
         return;
+
+    if (firstTransport)
+    {
+        auto const& orders = _shipments[ShipyardBuildingType];
+        if (sh != DraenorShipwright::FirstTransportOrder || !orders.empty())
+            return;
+        _creatingFirstTransport = true;
+        _owner->CastSpell(_owner, shipmentEntry->SpellID, true);
+        _creatingFirstTransport = false;
+        return;
+    }
 
     uint32 max = 0;
     if (shipment->cEntry->GarrTypeID == GARRISON_TYPE_CLASS_ORDER)
@@ -3489,6 +3680,10 @@ void Garrison::CreateShipment(ObjectGuid const& guid, uint32 count)
 
 void Garrison::CreateGarrisonShipment(uint32 shipmentID)
 {
+    if (shipmentID == DraenorShipwright::FirstTransportOrder && (!_creatingFirstTransport ||
+        !DraenorShipwright::AtFirstTransportDock(*_owner) || !_shipments[ShipyardBuildingType].empty()))
+        return;
+
     // Both Forge tutorials cast 171885, whose effect names the Alliance order.
     if (shipmentID == 113 && GetFaction() == GARRISON_FACTION_INDEX_HORDE)
         shipmentID = 124;
@@ -3591,6 +3786,11 @@ void Garrison::SendGarrisonShipmentLandingPage()
 
 void Garrison::CompleteShipments(GameObject *go)
 {
+    if (go->GetEntry() == DraenorShipwright::FirstTransportObject)
+    {
+        CollectFirstTransport(*go);
+        return;
+    }
     CharShipmentContainerEntry const* shipmentConteinerEntry = sCharShipmentContainerStore.LookupEntry(go->GetGOInfo()->garrisonShipment.ShipmentContainer);
     if (!shipmentConteinerEntry)
         return;
@@ -3607,7 +3807,7 @@ void Garrison::CompleteShipments(GameObject *go)
     std::map<uint32, uint32> ordersForContainer;
     std::set<uint32> tutorialItems;
     for (auto const& sh : _shipments[buildingType])
-        if (sh.finished)
+        if (sh.finished && sh.ShipmentRecID != DraenorShipwright::FirstTransportOrder)
         {
             if (CharShipmentEntry const* shipmentEntry = sCharShipmentStore.LookupEntry(sh.ShipmentRecID))
             {
@@ -3783,7 +3983,7 @@ void Garrison::FreeShipmentChest(uint32 idx, std::set<uint32> const& deferredIte
     ShipmentSet &set = _shipments[idx];
     for (auto itr = set.begin(); itr != set.end();)
     {
-        if (itr->finished)
+        if (itr->finished && itr->ShipmentRecID != DraenorShipwright::FirstTransportOrder)
         {
             if (!deferredItems.empty())
                 if (auto const* shipment = sCharShipmentStore.LookupEntry(itr->ShipmentRecID);

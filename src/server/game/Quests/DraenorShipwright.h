@@ -21,6 +21,18 @@ constexpr uint32 AllianceShipyardMap = 1473, HordeShipyardMap = 1474;
 constexpr uint32 Roark = 91242;
 constexpr uint32 FinalAssault = 37841, ShipyardCredit = 85462, DockKhadgar = 92213;
 constexpr uint32 LunarfallKhadgarSpawn = 25394107, FrostwallKhadgarSpawn = 25394108;
+constexpr uint32 FirstTransportOrder = 222, FirstTransportContainer = 109, FirstTransportObject = 243699;
+constexpr uint32 FirstTransportStartSpell = 188361, FirstTransportPickupSpell = 191189, FirstTransportRecruitSpell = 191942;
+constexpr uint32 FirstTransportStarted = 94415, FirstTransportCollected = 97186, HungryRiverbeast = 529;
+
+struct ShipwrightWorkshop
+{
+    uint32 Quest, Starter, Spawn, CompletionTree;
+    float ShipX, ShipY, ShipZ, ShipOrientation;
+};
+
+constexpr ShipwrightWorkshop LunarfallWorkshop{39055, 95002, 25394113, 44444, 2191.42f, 258.75f, 0.6f, 1.57f};
+constexpr ShipwrightWorkshop FrostwallWorkshop{39242, 94429, 25394112, 43797, 5420.85f, 5017.62f, 3.1f, 2.92f};
 
 struct Shipyard
 {
@@ -92,6 +104,8 @@ constexpr Council const* CouncilForOffer(uint32 spell)
 bool AtOwnCouncil(Player const& player, Council const& council);
 bool CanOpenCouncil(Player const& player, Council const& council, uint32 spell);
 Shipyard const& ShipyardForPlayer(Player const& player);
+ShipwrightWorkshop const& WorkshopForPlayer(Player const& player);
+bool AtFirstTransportDock(Player const& player);
 bool HasShipyardSite(Player const& player, Shipyard const& shipyard);
 bool OwnsShipyard(Player const& player, Shipyard const& shipyard);
 uint32 GetDerailmentSupply(GameObject const& chest);

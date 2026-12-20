@@ -40,6 +40,7 @@ enum GarrisonType : uint8
 enum BuildingDataStore
 {
     BUILDING_DATA_SPECIAL_SPAWN = 0,
+    BUILDING_DATA_FIRST_TRANSPORT = 1,
 };
 
 enum GarrisonSiteiD
@@ -322,6 +323,9 @@ public:
     uint64 PlaceShipment(uint32 shipmentID, uint32 start, uint32 end = 0, uint64 dbID = 0);
     void SendGarrisonShipmentLandingPage();
     void CompleteShipments(GameObject *go);
+    void CreditFirstTransportOrder();
+    bool HasCollectedFirstTransport() const;
+    void CollectFirstTransport(GameObject& ship);
     void FreeShipmentChest(uint32 shipment);
     void FreeShipmentChest(uint32 shipment, std::set<uint32> const& deferredItems,
         CharacterDatabaseTransaction const& collectTransaction);
@@ -353,6 +357,9 @@ protected:
     Map* FindMap() const;
     void InitializePlots(uint8 type);
     Plot* InitializeShipyardPlot();
+    bool CanUseFirstTransportWorkshop(ObjectGuid const& actor) const;
+    void RefreshFirstTransport();
+    void SaveFirstTransport(CharacterDatabaseTransaction& trans);
     GarrisonError CheckBuildingPlacement(uint32 garrPlotInstanceId, uint32 garrBuildingId, bool byQuest = false) const;
     GarrisonError CheckBuildingRemoval(uint32 garrPlotInstanceId) const;
     Player* _owner;
@@ -376,6 +383,8 @@ protected:
     IntervalTimer updateTimer;
     std::array<ObjectGuid, 4> _menagerieActors;
     uint64 _menagerieReset = 0;
+    ObjectGuid _firstTransportObject;
+    bool _creatingFirstTransport = false;
 };
 
 #endif // Garrison_h__
