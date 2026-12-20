@@ -76,7 +76,7 @@ Creature* Launch(Map& map, LootPlayer& player, GameObject& source)
     return ride;
 }
 
-void CheckTown(Map& map, LootPlayer& player, Creature& landingSassy, GameObject& plunger, Creature& townSassy)
+void CheckTown(Map& map, LootPlayer& player, Creature& landingDampwick, GameObject& plunger, Creature& townDampwick)
 {
     VisitMulgore(player, plunger);
     UseObject(player, plunger);
@@ -86,19 +86,19 @@ void CheckTown(Map& map, LootPlayer& player, Creature& landingSassy, GameObject&
     bool const baseline = std::getenv("LEGION_LOST_ISLES_PLUNGER_BASELINE");
     Require(player.HasAura(68935) == baseline && !player.GetQuestObjectiveData(Town, TownCredit),
         "Only the old plunger must trigger the jump before the actual quest");
-    VisitMulgore(player, landingSassy);
-    Accept(player, landingSassy, Town);
-    Require(player.GetQuestStatus(Town) == QUEST_STATUS_INCOMPLETE, "Sassy must offer the original Town-In-A-Box");
+    VisitMulgore(player, landingDampwick);
+    Accept(player, landingDampwick, Town);
+    Require(player.GetQuestStatus(Town) == QUEST_STATUS_INCOMPLETE, "Dampwick must offer the original Town-In-A-Box");
     VisitMulgore(player, plunger);
     Require(plunger.InSamePhase(&player), "The original plunger must be reachable in the accepted quest phase");
     UseObject(player, plunger);
     TickRocket(map, player, ObjectGuid::Empty, 1500);
     std::cout << "POINT Plunger credit=" << player.GetQuestObjectiveData(Town, TownCredit)
-        << " phase=" << player.GetPhaseMask() << " post-phase=" << townSassy.InSamePhase(&player) << " aura=" << player.HasAura(68750) << std::endl;
+        << " phase=" << player.GetPhaseMask() << " post-phase=" << townDampwick.InSamePhase(&player) << " aura=" << player.HasAura(68750) << std::endl;
     Require(player.GetQuestStatus(Town) == QUEST_STATUS_COMPLETE, "The actual plunger use must complete its original quest");
-    VisitMulgore(player, townSassy);
-    Reward(player, townSassy, Town);
-    Require(player.GetQuestRewardStatus(Town), "The original phased town Sassy must reward Town-In-A-Box");
+    VisitMulgore(player, townDampwick);
+    Reward(player, townDampwick, Town);
+    Require(player.GetQuestRewardStatus(Town), "The original phased town Dampwick must reward Town-In-A-Box");
     if (baseline)
         std::cout << "EXPECTED COUNTERFACTUAL the plunger starts its jump effect before the quest" << std::endl;
 }
@@ -109,8 +109,8 @@ void CheckSling()
     Map map(LostIsles, 396, 0, DIFFICULTY_NONE);
     auto& thrall = *Spawn(map, 36188, 190064);
     auto& sassy = *Spawn(map, 36425, 190086);
-    auto& landingSassy = *Spawn(map, 36470, 240739);
-    auto& townSassy = *Spawn(map, 36471, 240801);
+    auto& landingDampwick = *Spawn(map, 36470, 240739);
+    auto& townDampwick = *Spawn(map, 36471, 240801);
     auto& sling = FindObject(map, 196439, 101262);
     auto& plunger = FindObject(map, 201938, 63398);
     LootPlayer player(KeepSession(map, "Lost Isles sling rider"), map, 361410, thrall.GetPosition());
@@ -121,7 +121,7 @@ void CheckSling()
     {
         player.SetRewardedQuest(Farewell);
         player.SetRewardedQuest(UpAndAway);
-        CheckTown(map, player, landingSassy, plunger, townSassy);
+        CheckTown(map, player, landingDampwick, plunger, townDampwick);
         return;
     }
     VisitMulgore(player, thrall);
@@ -191,10 +191,10 @@ void CheckSling()
     }
     Require(!player.GetVehicle() && player.GetUnitBeingMoved() == &player && player.GetDistance(Landing) < 3 &&
         player.GetQuestStatus(UpAndAway) == QUEST_STATUS_COMPLETE, "The native eighth point must land, restore movement and credit the real ride");
-    VisitMulgore(player, landingSassy);
-    Reward(player, landingSassy, UpAndAway);
-    Require(player.GetQuestRewardStatus(UpAndAway), "Sassy on the opposite shore must reward the flight");
-    CheckTown(map, player, landingSassy, plunger, townSassy);
+    VisitMulgore(player, landingDampwick);
+    Reward(player, landingDampwick, UpAndAway);
+    Require(player.GetQuestRewardStatus(UpAndAway), "Dampwick on the opposite shore must reward the flight");
+    CheckTown(map, player, landingDampwick, plunger, townDampwick);
     std::cout << "PASS Farewell, original sling launch and landing, and Town-In-A-Box plunger and reward" << std::endl;
 }
 }
