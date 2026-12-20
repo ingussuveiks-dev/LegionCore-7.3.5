@@ -139,6 +139,14 @@ void Mission::Start(Player* owner, std::vector<uint64> const &followers)
         assigned.push_back(follower);
     }
 
+    bool const legendaryFleet = DraenorLegendaryFleet::Find(PacketInfo.RecID);
+    if (!garrison->CanStartRegionalNavalBlockade(PacketInfo.RecID) ||
+        (legendaryFleet && !garrison->CanStartLegendaryFleetMission(PacketInfo.RecID)))
+    {
+        missionStartFailed(GARRISON_ERROR_MISSION_START_CONDITION_FAILED);
+        return;
+    }
+
     if (DraenorNavalEquipment::IsBlockadeMission(PacketInfo.RecID))
     {
         auto const& tutorial = DraenorNavalEquipment::ForPlayer(*owner);
@@ -181,7 +189,9 @@ void Mission::Start(Player* owner, std::vector<uint64> const &followers)
     garrison->SendMissionListUpdate(false);
 
     owner->UpdateAchievementCriteria(CRITERIA_TYPE_START_GARRISON_MISSION, PacketInfo.RecID);
-    if (DraenorShipwright::IsDestroyerTutorialMission(PacketInfo.RecID) || DraenorNavalEquipment::IsBlockadeMission(PacketInfo.RecID))
+    if (legendaryFleet || DraenorLegendaryFleet::IsBlockade(PacketInfo.RecID, owner->GetTeamId() == TEAM_HORDE) ||
+        DraenorShipwright::IsDestroyerTutorialMission(PacketInfo.RecID) ||
+        DraenorNavalEquipment::IsBlockadeMission(PacketInfo.RecID))
         garrison->SaveDestroyerTutorialProgress();
 }
 
@@ -355,6 +365,9 @@ void Mission::Complete(Player* owner)
     else if (doomedDestroyer)
         owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION, PacketInfo.RecID);
     bool const recordedShipyardVictory = naval && bonus && garrison->RecordShipyardVictory(missionEntry->GarrMissionTypeID);
+    bool const recordedSea = naval && bonus && garrison->RecordNavalBlockadeVictory(PacketInfo.RecID);
+    bool const legendaryFleet = DraenorLegendaryFleet::Find(PacketInfo.RecID);
+    bool const fleetBlockade = DraenorLegendaryFleet::IsBlockade(PacketInfo.RecID, owner->GetTeamId() == TEAM_HORDE);
     if (naval && bonus)
         owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_NAVAL_MISSION, PacketInfo.RecID);
     if (recordedShipyardVictory)
@@ -369,7 +382,9 @@ void Mission::Complete(Player* owner)
             garrison->RemoveMissionByGuid(PacketInfo.DbID);
         garrison->SendMissionListUpdate(true);
     }
-    if (replacement || blockade || recordedShipyardVictory)
+    if (recordedSea || ((legendaryFleet || fleetBlockade) && !bonus))
+        garrison->RefreshLegendaryFleetMissions();
+    if (replacement || blockade || recordedShipyardVictory || fleetBlockade || legendaryFleet)
         garrison->SaveDestroyerTutorialProgress();
 }
 
@@ -382,6 +397,14 @@ void Mission::BonusRoll(Player* owner)
 {
     auto garrison = owner->GetGarrisonPtr();
     if (!garrison || !IsMissionRewardPending(*this))
+        return;
+
+    uint32 const record = PacketInfo.RecID;
+    bool const legendaryFleet = DraenorLegendaryFleet::Find(record);
+    if (legendaryFleet && !garrison->CanClaimLegendaryFleetMission(record))
+        return;
+    bool const chartReward = record == DraenorLegendaryFleet::Missions.back().Record;
+    if (chartReward && !garrison->RewardMission(record))
         return;
 
     bool const overmax = PacketInfo.State == MISSION_STATE_WAITING_OWERMAX_BONUS;
@@ -417,9 +440,16 @@ void Mission::BonusRoll(Player* owner)
 
     CurrentFollowerDBIDs.clear();
 
-    garrison->RewardMission(PacketInfo.RecID);
+    if (!chartReward)
+        garrison->RewardMission(record);
     if (overmax)
-        garrison->RewardMission(PacketInfo.RecID, true);
+        garrison->RewardMission(record, true);
+    if (legendaryFleet)
+    {
+        garrison->RecordLegendaryFleetClaim(record);
+        if (chartReward && owner->CanCompleteQuest(DraenorLegendaryFleet::MasterVsCommander))
+            owner->CompleteQuest(DraenorLegendaryFleet::MasterVsCommander);
+    }
 
     WorldPackets::Garrison::GarrisonMissionBonusRollResult result;
     result.MissionData = PacketInfo;
@@ -438,7 +468,10 @@ void Mission::BonusRoll(Player* owner)
         garrison->RemoveMissionByGuid(PacketInfo.DbID);
     else
         DbState = DB_STATE_CHANGED;
-    if (isReplacementMission || isBlockade)
+    if (legendaryFleet)
+        garrison->RefreshLegendaryFleetMissions();
+    if (isReplacementMission || isBlockade || legendaryFleet ||
+        DraenorLegendaryFleet::IsBlockade(record, owner->GetTeamId() == TEAM_HORDE))
         garrison->SaveDestroyerTutorialProgress();
     garrison->SendMissionListUpdate(true);
 }

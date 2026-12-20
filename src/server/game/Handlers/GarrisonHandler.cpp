@@ -271,6 +271,7 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
         garrison->RestoreNavalTutorialMission();
         garrison->RestoreDestroyerTutorialMission();
         garrison->RefreshNavalBlockade();
+        garrison->RefreshLegendaryFleetMissions();
         bool const trained = _player->GetQuestRewardStatus(tutorial.Quest);
         WorldPackets::Garrison::GarrisonOpenMissionNpc response;
         response.GarrTypeID = GARRISON_TYPE_GARRISON;
@@ -281,6 +282,9 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
                 (!trained && (entry->ID != int32(tutorial.Mission) || !_player->IsActiveQuest(tutorial.Quest))) ||
                 (DraenorShipwright::IsNavalTutorialMission(entry->ID) && entry->ID != int32(tutorial.Mission)) ||
                 (DraenorNavalEquipment::IsBlockadeMission(entry->ID) && entry->ID != int32(equipment.BlockadeMission)) ||
+                (DraenorLegendaryFleet::Find(entry->ID) && mission.PacketInfo.State == MISSION_STATE_AVAILABLE &&
+                    !garrison->CanStartLegendaryFleetMission(entry->ID)) ||
+                (mission.PacketInfo.State == MISSION_STATE_AVAILABLE && !garrison->CanStartRegionalNavalBlockade(entry->ID)) ||
                 (_player->IsActiveQuest(replacement.Quest) && entry->ID != int32(replacement.Mission) &&
                     mission.PacketInfo.State == MISSION_STATE_AVAILABLE))
                 continue;

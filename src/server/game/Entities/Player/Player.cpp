@@ -19819,11 +19819,12 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
                 continue;
             CreditBuiltShipyard(*this);
         }
-        if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas)
+        if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas || quest_id == DraenorLegendaryFleet::MasterVsCommander)
         {
             if (!IsFinalAssaultReceiver(*this, *source))
                 continue;
-            CreditUpgradedLegendaryShipyard(*this);
+            if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas)
+                CreditUpgradedLegendaryShipyard(*this);
         }
         QuestStatus status = GetQuestStatus(quest_id);
         // Earlier toasts could complete this quest without the hidden readiness credit.
@@ -19934,7 +19935,7 @@ bool Player::IsActiveQuest(uint32 quest_id) const
 
 bool Player::CanStartQuestAt(Object const& questgiver, uint32 questId) const
 {
-    if (questId == DraenorShipyardUpgrades::CommandOfTheSeas)
+    if (questId == DraenorShipyardUpgrades::CommandOfTheSeas || questId == DraenorLegendaryFleet::MasterVsCommander)
     {
         auto const* khadgar = questgiver.ToCreature();
         return khadgar && IsFinalAssaultReceiver(*this, *khadgar) && IsWithinLOSInMap(khadgar);
@@ -20116,6 +20117,9 @@ bool Player::CanTakeQuest(Quest const* quest, bool msg)
 
     if (quest->GetQuestId() == DraenorShipyardUpgrades::CommandOfTheSeas &&
         (!HasFinalAssaultShipyard(*this) || !GetQuestRewardStatus(DraenorShipwright::FinalAssault)))
+        return false;
+    if (quest->GetQuestId() == DraenorLegendaryFleet::MasterVsCommander &&
+        (!HasUpgradedLegendaryShipyard(*this) || !GetQuestRewardStatus(DraenorShipyardUpgrades::CommandOfTheSeas)))
         return false;
 
     if (quest->GetQuestId() == SealingFate::ArmoryTracker)
@@ -20312,6 +20316,10 @@ bool Player::CanCompleteQuest(uint32 quest_id)
 {
     if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas && !HasUpgradedLegendaryShipyard(*this))
         return false;
+    if (quest_id == DraenorLegendaryFleet::MasterVsCommander &&
+        (!GetGarrisonPtr() || !GetGarrisonPtr()->HasLegendaryFleetChartReceipt() ||
+            !HasItemCount(DraenorLegendaryFleet::DraenicSeaChart, 1, false)))
+        return false;
     if (DraenorShipyardUpgrades::IsQuest(quest_id) && !HasEarnedShipyardUpgrade(*this, quest_id))
         return false;
 
@@ -20424,6 +20432,10 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
     if (quest->GetQuestId() == DraenorShipyardUpgrades::CommandOfTheSeas &&
         (!HasUpgradedLegendaryShipyard(*this) ||
             GetQuestObjectiveData(quest->GetQuestId(), DraenorShipyardUpgrades::DocksUpgraded) != 1))
+        return false;
+    if (quest->GetQuestId() == DraenorLegendaryFleet::MasterVsCommander &&
+        (!GetGarrisonPtr() || !GetGarrisonPtr()->HasLegendaryFleetChartReceipt() ||
+            !HasItemCount(DraenorLegendaryFleet::DraenicSeaChart, 1, false)))
         return false;
     if (TanaanInvasion::IsQuest(quest->GetQuestId()) && !TanaanInvasion::CanReward(*this, quest->GetQuestId()))
         return false;
@@ -20996,6 +21008,9 @@ void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
         CreditBuiltShipyard(*this);
     if (quest->GetQuestId() == DraenorShipyardUpgrades::CommandOfTheSeas)
         CreditUpgradedLegendaryShipyard(*this);
+    if (quest->GetQuestId() == DraenorLegendaryFleet::MasterVsCommander)
+        if (auto* garrison = GetGarrisonPtr())
+            garrison->RefreshLegendaryFleetMissions();
     if (DraenorShipyardUpgrades::IsQuest(quest->GetQuestId()))
         if (auto* garrison = GetGarrisonPtr())
             garrison->RefreshShipyardUpgradeObjectives();
@@ -21543,7 +21558,7 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
     uint32 const quest_id = quest->GetQuestId();
-    if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas)
+    if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas || quest_id == DraenorLegendaryFleet::MasterVsCommander)
     {
         auto const* khadgar = questGiver ? questGiver->ToCreature() : nullptr;
         if (!khadgar || !IsFinalAssaultReceiver(*this, *khadgar) || !CanRewardQuest(quest, false))
@@ -24831,7 +24846,8 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
             if (!specialist || !DraenorNavalEquipment::IsSpecialist(*this, *specialist, questId))
                 continue;
         }
-        if ((questId == DraenorShipwright::FinalAssault || questId == DraenorShipyardUpgrades::CommandOfTheSeas) &&
+        if ((questId == DraenorShipwright::FinalAssault || questId == DraenorShipyardUpgrades::CommandOfTheSeas ||
+            questId == DraenorLegendaryFleet::MasterVsCommander) &&
             !IsFinalAssaultReceiver(*this, *questgiver->ToWorldObject()))
             continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
@@ -41003,6 +41019,7 @@ void Player::OnEnterMap()
         garrison->RefreshNavalEquipmentBlueprint();
         garrison->RefreshShipyardUpgradeObjectives();
         CreditUpgradedLegendaryShipyard(*this);
+        garrison->RefreshLegendaryFleetMissions();
     }
 }
 

@@ -328,7 +328,7 @@ bool Garrison::LoadFromDB(PreparedQueryResult const& garrison, PreparedQueryResu
 
             uint8 index = 0;
 
-            uint8 const slots = building->BuildingType == ShipyardBuildingType ? BUILDING_DATA_NAVAL_TREASURE_VICTORIES + 1 : MAX_BUILDING_SAVE_DATA;
+            uint8 const slots = building->BuildingType == ShipyardBuildingType ? BUILDING_DATA_SOUTH_SEA_CLEARED_UNTIL + 1 : MAX_BUILDING_SAVE_DATA;
             for (auto iter = tokens.begin(); index < slots && iter != tokens.end(); ++iter, ++index)
                 _buildingData[building->BuildingType][index] = uint32(atol(*iter));
 
@@ -638,7 +638,7 @@ void Garrison::SaveToDB(CharacterDatabaseTransaction const& trans)
             auto data = _buildingData.find(buildingEntry->BuildingType);
             if (data != _buildingData.end() && !data->second.empty())
             {
-                uint8 const slots = buildingEntry->BuildingType == ShipyardBuildingType ? BUILDING_DATA_NAVAL_TREASURE_VICTORIES + 1 : MAX_BUILDING_SAVE_DATA;
+                uint8 const slots = buildingEntry->BuildingType == ShipyardBuildingType ? BUILDING_DATA_SOUTH_SEA_CLEARED_UNTIL + 1 : MAX_BUILDING_SAVE_DATA;
                 for (uint8 i = 0; i < slots; ++i)
                     ss << uint32(data->second[i]) << " ";
             }
@@ -2078,7 +2078,8 @@ void Garrison::CheckBasicRequirements()
 void Garrison::AddMission(uint32 missionRecID, bool sendLog/* = true*/)
 {
     auto missionEntry = sGarrMissionStore.LookupEntry(missionRecID);
-    if (!missionEntry)
+    if (!missionEntry || !CanStartRegionalNavalBlockade(missionRecID) ||
+        (DraenorLegendaryFleet::Find(missionRecID) && !CanStartLegendaryFleetMission(missionRecID)))
         return;
 
     WorldPackets::Garrison::GarrisonAddMissionResult addMissionResult;
@@ -2150,7 +2151,8 @@ void Garrison::GenerateRandomMission(uint16 count /*=0*/)
                     continue;
 
                 if (DraenorShipwright::IsNavalTutorialMission(mission->ID) || DraenorShipwright::IsDestroyerTutorialMission(mission->ID) ||
-                    DraenorNavalEquipment::IsBlockadeMission(mission->ID))
+                    DraenorNavalEquipment::IsBlockadeMission(mission->ID) || DraenorLegendaryFleet::Find(mission->ID) ||
+                    !CanStartRegionalNavalBlockade(mission->ID))
                     continue;
 
                 if (mission->MaxFollowers > _followers[i].size())
@@ -2408,12 +2410,16 @@ bool Garrison::RecordShipyardVictory(uint32 missionType)
 
 uint32 Garrison::GetShipyardVictories(uint8 upgradeLevel) const
 {
+    return GetShipyardData(upgradeLevel == 3 ? BUILDING_DATA_NAVAL_TREASURE_VICTORIES : BUILDING_DATA_NAVAL_VICTORIES);
+}
+
+uint32 Garrison::GetShipyardData(uint32 index) const
+{
     auto const building = _buildingData.find(ShipyardBuildingType);
     if (building == _buildingData.end())
         return 0;
-    auto const index = upgradeLevel == 3 ? BUILDING_DATA_NAVAL_TREASURE_VICTORIES : BUILDING_DATA_NAVAL_VICTORIES;
-    auto const victories = building->second.find(index);
-    return victories == building->second.end() ? 0u : victories->second;
+    auto const data = building->second.find(index);
+    return data == building->second.end() ? 0u : data->second;
 }
 
 void Garrison::RefreshShipyardUpgradeObjectives()
@@ -2430,6 +2436,113 @@ void Garrison::RefreshShipyardUpgradeObjectives()
         if (victories >= upgrade.RequiredVictories)
             _owner->AchieveCriteriaCredit(upgrade.CriteriaTree);
     }
+}
+
+bool Garrison::IsLegendaryFleetQuestActive() const
+{
+    return GetShipyardLevel() >= 2 && _owner->GetQuestRewardStatus(DraenorShipyardUpgrades::CommandOfTheSeas) &&
+        _owner->IsActiveQuest(DraenorLegendaryFleet::MasterVsCommander);
+}
+
+bool Garrison::HasClearedLegendarySea(DraenorLegendaryFleet::Sea region) const
+{
+    return GetShipyardData(region == DraenorLegendaryFleet::BarrierSea
+        ? BUILDING_DATA_BARRIER_SEA_CLEARED_UNTIL : BUILDING_DATA_SOUTH_SEA_CLEARED_UNTIL) > GameTime::GetGameTime();
+}
+
+bool Garrison::CanClaimLegendaryFleetMission(uint32 mission) const
+{
+    using namespace DraenorLegendaryFleet;
+    uint32 const stage = GetShipyardData(BUILDING_DATA_LEGENDARY_FLEET_STAGE);
+    return stage < Missions.size() && Missions[stage].Record == mission && IsLegendaryFleetQuestActive();
+}
+
+bool Garrison::CanStartLegendaryFleetMission(uint32 mission) const
+{
+    auto const* legendary = DraenorLegendaryFleet::Find(mission);
+    return legendary && CanClaimLegendaryFleetMission(mission) && HasClearedLegendarySea(legendary->Region);
+}
+
+bool Garrison::CanStartRegionalNavalBlockade(uint32 mission) const
+{
+    using namespace DraenorLegendaryFleet;
+    if (DraenorNavalEquipment::IsBlockadeMission(mission))
+        return true;
+    bool const horde = GetFaction() == GARRISON_FACTION_INDEX_HORDE;
+    if (IsBlockade(mission, !horde))
+        return false;
+    for (Sea region : {BarrierSea, SouthSea})
+        if (IsBlockadeIn(mission, region, horde))
+            return HasActiveShipyard() && !HasClearedLegendarySea(region);
+    return true;
+}
+
+void Garrison::RefreshLegendaryFleetMissions()
+{
+    using namespace DraenorLegendaryFleet;
+    if (!IsLegendaryFleetQuestActive())
+        return;
+    uint32 stage = GetShipyardData(BUILDING_DATA_LEGENDARY_FLEET_STAGE);
+    if (stage == Missions.size() && !_owner->HasItemCount(DraenicSeaChart, 1, true))
+    {
+        --stage;
+        SetBuildingData(ShipyardBuildingType, BUILDING_DATA_LEGENDARY_FLEET_STAGE, stage);
+        GetPlot(GarrisonConst::Globals::ShipyardPlotID)->db_state_building = DB_STATE_CHANGED;
+        SaveDestroyerTutorialProgress();
+    }
+    if (stage >= Missions.size())
+        return;
+
+    auto const& mission = Missions[stage];
+    if (auto const* pending = GetMissionByRecID(mission.Record); pending && pending->PacketInfo.State != MISSION_STATE_AVAILABLE)
+        return;
+    if (HasClearedLegendarySea(mission.Region))
+    {
+        if (!GetMissionByRecID(mission.Record))
+            AddMission(mission.Record);
+        return;
+    }
+
+    bool const horde = GetFaction() == GARRISON_FACTION_INDEX_HORDE;
+    for (auto const& [id, existing] : GetMissions(GARRISON_TYPE_GARRISON))
+        if (IsBlockadeIn(existing.PacketInfo.RecID, mission.Region, horde) &&
+            existing.PacketInfo.State <= MISSION_STATE_IN_PROGRESS)
+            return;
+
+    uint32 const blockade = Blockade(mission.Region, horde);
+    if (!GetMissionByRecID(blockade))
+        AddMission(blockade);
+}
+
+bool Garrison::RecordNavalBlockadeVictory(uint32 mission)
+{
+    using namespace DraenorLegendaryFleet;
+    if (!HasActiveShipyard())
+        return false;
+    bool const horde = GetFaction() == GARRISON_FACTION_INDEX_HORDE;
+    bool const barrier = IsBlockadeIn(mission, BarrierSea, horde);
+    if (!barrier && !IsBlockadeIn(mission, SouthSea, horde))
+        return false;
+
+    SetBuildingData(ShipyardBuildingType, barrier ? BUILDING_DATA_BARRIER_SEA_CLEARED_UNTIL : BUILDING_DATA_SOUTH_SEA_CLEARED_UNTIL,
+        uint32(GameTime::GetGameTime() + WEEK));
+    GetPlot(GarrisonConst::Globals::ShipyardPlotID)->db_state_building = DB_STATE_CHANGED;
+    return true;
+}
+
+void Garrison::RecordLegendaryFleetClaim(uint32 mission)
+{
+    if (!CanClaimLegendaryFleetMission(mission))
+        return;
+    uint32 const stage = GetShipyardData(BUILDING_DATA_LEGENDARY_FLEET_STAGE) + 1;
+    SetBuildingData(ShipyardBuildingType, BUILDING_DATA_LEGENDARY_FLEET_STAGE, stage);
+    GetPlot(GarrisonConst::Globals::ShipyardPlotID)->db_state_building = DB_STATE_CHANGED;
+}
+
+bool Garrison::HasLegendaryFleetChartReceipt() const
+{
+    return IsLegendaryFleetQuestActive() &&
+        GetShipyardData(BUILDING_DATA_LEGENDARY_FLEET_STAGE) == DraenorLegendaryFleet::Missions.size();
 }
 
 void Garrison::ChangeFollowerVitality(SpellInfo const* spellInfo, uint32 followerID)
@@ -3187,23 +3300,49 @@ void Garrison::SendMissionListUpdate(bool /*openMissionNpc*/) const
 
     for (auto const& i : _missions[type])
     {
-        res.CanStartMission.push_back(true);
+        uint32 const record = i.second.PacketInfo.RecID;
+        res.CanStartMission.push_back(CanStartRegionalNavalBlockade(record) &&
+            (!DraenorLegendaryFleet::Find(record) || CanStartLegendaryFleetMission(record)));
         res.ArchivedMissions.push_back(i.second.PacketInfo.RecID);
     }
 
     _owner->SendDirectMessage(res.Write());
 }
 
-void Garrison::RewardMission(uint32 missionRecID, bool owermax/* = false*/)
+bool Garrison::RewardMission(uint32 missionRecID, bool owermax/* = false*/)
 {
+    using namespace DraenorLegendaryFleet;
+    auto const* missionRewardEntry = owermax ? sGarrisonMgr.GetMissionOwermaxRewardByRecID(missionRecID) : sGarrisonMgr.GetMissionRewardByRecID(missionRecID);
+    bool const chartReward = missionRecID == Missions.back().Record && !owermax;
+    if (chartReward)
+    {
+        if (!CanClaimLegendaryFleetMission(missionRecID) || !missionRewardEntry ||
+            missionRewardEntry->RewardItemID != DraenicSeaChart || missionRewardEntry->ItemAmount != 1)
+            return false;
+        if (!_owner->HasItemCount(DraenicSeaChart, 1, false))
+        {
+            ItemPosCountVec dest;
+            auto const space = _owner->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, DraenicSeaChart, 1);
+            if (space != EQUIP_ERR_OK)
+            {
+                _owner->SendEquipError(space, nullptr, nullptr, DraenicSeaChart);
+                return false;
+            }
+            auto* item = _owner->StoreNewItem(dest, DraenicSeaChart, true,
+                Item::GenerateItemRandomPropertyId(DraenicSeaChart, _owner->GetLootSpecID()));
+            if (!item)
+                return false;
+            _owner->SendNewItem(item, 1, true, false);
+        }
+    }
+
     if (auto mission = sGarrisonMgr.GetNextMissionInQuestLine(missionRecID))
         AddMission(mission->ID);
 
     GenerateRandomMission(1);
 
-    auto missionRewardEntry = owermax ? sGarrisonMgr.GetMissionOwermaxRewardByRecID(missionRecID) : sGarrisonMgr.GetMissionRewardByRecID(missionRecID);
     if (!missionRewardEntry)
-        return;
+        return true;
 
     if (missionRewardEntry->HasKillCredit())
         _owner->KilledMonsterCredit(missionRewardEntry->KillCredit);
@@ -3215,12 +3354,15 @@ void Garrison::RewardMission(uint32 missionRecID, bool owermax/* = false*/)
         _owner->ModifyCurrency(missionRewardEntry->CurrencyID, missionRewardEntry->CurrencyValue, true);
 
     if (!missionRewardEntry->HasItemReward())
-        return;
+        return true;
 
-    ItemPosCountVec dest;
-    if (_owner->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, missionRewardEntry->RewardItemID, missionRewardEntry->ItemAmount) == EQUIP_ERR_OK)
-        if (Item* item = _owner->StoreNewItem(dest, missionRewardEntry->RewardItemID, true, Item::GenerateItemRandomPropertyId(missionRewardEntry->RewardItemID, _owner->GetLootSpecID())))
-            _owner->SendNewItem(item, missionRewardEntry->ItemAmount, true, false);
+    if (!chartReward)
+    {
+        ItemPosCountVec dest;
+        if (_owner->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, missionRewardEntry->RewardItemID, missionRewardEntry->ItemAmount) == EQUIP_ERR_OK)
+            if (Item* item = _owner->StoreNewItem(dest, missionRewardEntry->RewardItemID, true, Item::GenerateItemRandomPropertyId(missionRewardEntry->RewardItemID, _owner->GetLootSpecID())))
+                _owner->SendNewItem(item, missionRewardEntry->ItemAmount, true, false);
+    }
 
     if (auto sYard = GetPlotWithBuildingType(GARR_BTYPE_SALVAGE_YARD))
     {
@@ -3247,6 +3389,7 @@ void Garrison::RewardMission(uint32 missionRecID, bool owermax/* = false*/)
                     _owner->SendNewItem(item, itemID, true, false);
         }
     }
+    return true;
 }
 
 /*

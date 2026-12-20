@@ -26,6 +26,7 @@
 #include "GarrisonMission.h"
 #include "GarrisonPlot.h"
 #include "DraenorMenagerie.h"
+#include "DraenorLegendaryFleet.h"
 
 #define MAX_BUILDING_SAVE_DATA 5
 
@@ -53,6 +54,9 @@ enum BuildingDataStore
     BUILDING_DATA_REPLACEMENT_DESTROYER = 4,
     BUILDING_DATA_NAVAL_VICTORIES = 5,
     BUILDING_DATA_NAVAL_TREASURE_VICTORIES = 6,
+    BUILDING_DATA_LEGENDARY_FLEET_STAGE = 7,
+    BUILDING_DATA_BARRIER_SEA_CLEARED_UNTIL = 8,
+    BUILDING_DATA_SOUTH_SEA_CLEARED_UNTIL = 9,
 };
 
 enum GarrisonSiteiD
@@ -284,6 +288,13 @@ public:
     bool RecordShipyardVictory(uint32 missionType);
     uint32 GetShipyardVictories(uint8 upgradeLevel) const;
     void RefreshShipyardUpgradeObjectives();
+    void RefreshLegendaryFleetMissions();
+    bool CanStartLegendaryFleetMission(uint32 mission) const;
+    bool CanClaimLegendaryFleetMission(uint32 mission) const;
+    bool CanStartRegionalNavalBlockade(uint32 mission) const;
+    bool RecordNavalBlockadeVictory(uint32 mission);
+    void RecordLegendaryFleetClaim(uint32 mission);
+    bool HasLegendaryFleetChartReceipt() const;
     uint8 GetShipyardLevel() const;
     bool UpgradeShipyard(uint8 level);
     uint32 GetShipyardCapacity() const;
@@ -310,7 +321,7 @@ public:
     std::unordered_map<uint64 /*dbId*/, Mission> const& GetMissions(GarrisonType gt) const { return _missions[gt]; }
     Mission* GetMissionByRecID(uint32 missionRecID);
     void RemoveMissionByGuid(uint64 guid);
-    void RewardMission(uint32 missionRecID, bool owermax = false);
+    bool RewardMission(uint32 missionRecID, bool owermax = false);
     uint32 GetMissionSuccessChance(Mission* mission, GarrMissionEntry const* mInfo);
 
     void SendInfo();
@@ -400,6 +411,9 @@ protected:
     void PublishQuestDockObject(uint32 quest, uint32 entry, Position const& dock, bool requireNearby = true);
     void CollectTutorialDestroyer(GameObject& ship);
     void SaveTutorialShipyardProgress(CharacterDatabaseTransaction& trans);
+    uint32 GetShipyardData(uint32 index) const;
+    bool IsLegendaryFleetQuestActive() const;
+    bool HasClearedLegendarySea(DraenorLegendaryFleet::Sea region) const;
     GarrisonError CheckBuildingPlacement(uint32 garrPlotInstanceId, uint32 garrBuildingId, bool byQuest = false) const;
     GarrisonError CheckBuildingRemoval(uint32 garrPlotInstanceId) const;
     Player* _owner;
