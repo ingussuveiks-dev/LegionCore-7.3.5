@@ -27,10 +27,12 @@ void RequireChaos(bool condition, char const* message)
     Require(condition, message);
 }
 
-void LoadChaosTomes(bool councilProbe = false)
+void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(503821,503815,503866,504072,504160,504737,503799,504081,504735,504290,504707,504244) OR id IN(96233,96234)");
+    WorldDatabase.DirectExecute(assaultProbe
+        ? "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(503155,503158,503273,503294) OR id IN(96233,96234)"
+        : "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(503821,503815,503866,504072,504160,504737,503799,504081,504735,504290,504707,504244) OR id IN(96233,96234)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon SELECT * FROM legion_world.creature_template_addon WHERE entry IN(96233,96234)");
     WorldDatabase.DirectExecute("ALTER TABLE creature_template_addon ADD PRIMARY KEY(entry)");
@@ -48,7 +50,7 @@ void LoadChaosTomes(bool councilProbe = false)
     RequireChaos(shortcuts, "The probe needs the released Citadel shortcut migration");
     ApplyHighmaulMigration(shortcuts);
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template SELECT * FROM legion_world.instance_template WHERE map=1448");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters SELECT * FROM legion_world.instance_encounters WHERE entry IN(1777,1783,1784,1785,1786,1787,1788,1795,1798,1799,1800)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters SELECT * FROM legion_world.instance_encounters WHERE entry IN(1777,1778,1783,1784,1785,1786,1787,1788,1795,1798,1799,1800)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(89890,90199,90269,90284,90378,90435,90316,91349,91331,93068,92146,921420,921440)");
     if (auto const* update = std::getenv("LEGION_HFC_TOMES_UPDATE"))
     {
@@ -74,6 +76,39 @@ void LoadChaosTomes(bool councilProbe = false)
         }
         if (auto const* update = std::getenv("LEGION_HFC_COUNCIL_UPDATE"))
             ApplyHighmaulMigration(update);
+    }
+    if (assaultProbe)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_ai_instance SELECT * FROM legion_world.creature_ai_instance WHERE instanceId=1448 AND entry=93023");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_summon_groups SELECT * FROM legion_world.creature_summon_groups WHERE summonerId=93023 AND summonerType=0");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts (PRIMARY KEY(entryorguid,source_type,id,link)) "
+            "SELECT * FROM legion_world.smart_scripts WHERE (source_type=0 AND entryorguid IN(90018,90019,93023,90610,90114,92911,90409,90410,90432,90485,93881,231043,231046)) "
+            "OR (source_type=9 AND entryorguid BETWEEN 9302300 AND 9302303)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions "
+            "WHERE (SourceTypeOrReferenceId=22 AND SourceEntry IN(90018,90019,93023,90610,90114,92911,90409,93881,231043,231046)) "
+            "OR (SourceTypeOrReferenceId=13 AND SourceEntry IN(180226,180230,180236,180247,185042,185044,186002)) "
+            "OR (SourceTypeOrReferenceId=17 AND SourceEntry IN(180247,185042))");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE map=1448 AND guid=145569 AND id=242464");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=243309");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=90610");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell SELECT * FROM legion_world.spell_linked_spell "
+            "WHERE ABS(spell_trigger) IN(180079,180226,180230,180236,180247,185039,185042,185044,186002)");
+        for (auto const* name : {"creature_ai_instance", "creature_summon_groups", "smart_scripts", "conditions", "gameobject",
+            "instance_encounters", "creature_template", "gameobject_loot_template", "npc_spellclick_spells", "spell_linked_spell"})
+        {
+            auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
+            RequireChaos(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                "The Hellfire Assault migration requires private fixture tables");
+        }
+        if (auto const* update = std::getenv("LEGION_HFC_ASSAULT_UPDATE"))
+            ApplyHighmaulMigration(update);
+    }
+    else if (std::getenv("LEGION_HFC_ASSAULT_BINDINGS"))
+    {
+        // Retained loot probes use only their own spawns, while script registration
+        // still checks every binding that will be installed in this release.
+        WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_hfc_assault_cannon' WHERE entry=90018");
+        WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_hfc_assault_gate' WHERE entry=90019");
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -111,24 +146,33 @@ void LoadChaosTomes(bool councilProbe = false)
     sObjectMgr->LoadInstanceEncounters();
     LootIdSet used;
     LootTemplates_Creature.LoadAndCollectLootIds(used);
+    if (assaultProbe)
+        LootTemplates_Gameobject.LoadAndCollectLootIds(used);
 
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_instance_hellfire_citadel();
     sScriptMgr->SwapScriptContext(true);
 
-    ObjectAccessor::SetGuidSize(HighGuid::Player, councilProbe ? 360720 : 360660);
+    ObjectAccessor::SetGuidSize(HighGuid::Player, assaultProbe ? 360880 : councilProbe ? 360720 : 360660);
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 510000);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 510000);
     sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(510000);
     HashMapHolder<Pet>::SetSize(300);
     sObjectMgr->LoadCreatures();
-    if (councilProbe)
+    if (councilProbe || assaultProbe)
     {
         sObjectMgr->LoadTempSummons();
         sObjectMgr->LoadCreatureAIInstance();
         sObjectMgr->LoadGameobjects();
+        if (assaultProbe)
+            sSmartWaypointMgr->LoadFromDB();
         sSmartScriptMgr->LoadSmartAIFromDB();
         sConditionMgr->LoadConditions();
+        if (assaultProbe)
+        {
+            sObjectMgr->LoadNPCSpellClickSpells();
+            sSpellMgr->LoadSpellLinked();
+        }
         AIRegistry::Initialize();
     }
     std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}, {CitadelMap, {}}};

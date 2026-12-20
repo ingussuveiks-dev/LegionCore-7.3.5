@@ -136,6 +136,7 @@
 #include "DraenorInnGuests.h"
 #include "DraenorDungeonDailies.h"
 #include "DraenorNumismatics.h"
+#include "HellfireAssault.h"
 #include "HellfireCitadelAttunements.h"
 #include "HighmaulRingLoot.h"
 #include "FoundryQuestVault.h"
@@ -12699,6 +12700,17 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
         {
             SendLootRelease(guid);
             return;
+        }
+
+        if (go->GetMapId() == HellfireAssault::MapId && go->GetEntry() == HellfireAssault::Trophies)
+        {
+            auto const* script = GetInstanceScript();
+            if (!IsAlive() || IsSpectator() || !script || script->GetGuidData(HellfireAssault::VictoryChest) != guid ||
+                !go->IsInPersonnalVisibilityList(GetGUID()))
+            {
+                SendLootRelease(guid);
+                return;
+            }
         }
 
         if (uint32 const supply = DraenorShipwright::GetDerailmentSupply(*go);

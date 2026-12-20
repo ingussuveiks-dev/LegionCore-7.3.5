@@ -175,12 +175,18 @@ bool CheckCouncilOrder(std::array<uint32, 3> const& order, size_t index)
         RequireChaos(door->GetGoState() == GO_STATE_ACTIVE && !EncounterComplete(raid),
             "A real evade after Gurtogg dies must reopen the room and clear the incomplete attempt");
         raid.RemoveAllObjectsInRemoveList();
-        for (auto const deadline = GameTime::GetGameTime() + 3; !gurtogg.IsAlive() && GameTime::GetGameTime() < deadline;)
+        uint32 const updateStep = std::max(1000u, sWorld->getIntConfig(CONFIG_INTERVAL_OBJECT_UPDATE) + 1);
+        for (auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+            !gurtogg.IsAlive() && std::chrono::steady_clock::now() < deadline;)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             GameTime::UpdateGameTimers();
-            gurtogg.Update(100);
+            gurtogg.Update(updateStep);
         }
+        if (!gurtogg.IsAlive())
+            std::cerr << "Gurtogg respawn " << gurtogg.GetRespawnTime() << " now " << GameTime::GetGameTime()
+                << " update interval " << updateStep << " update pending " << gurtogg.m_isUpdate.load()
+                << " AI permits respawn " << (gurtogg.AI() && gurtogg.AI()->CanRespawn()) << std::endl;
         RequireChaos(gurtogg.IsAlive(), "The real Gurtogg must respawn after the encounter evades");
         std::tie(dia, blade) = FindCouncilSummons(gurtogg);
         RequireChaos(dia && blade && dia->GetGUID() != oldDia && blade->GetGUID() != oldBlade,

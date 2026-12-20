@@ -30,6 +30,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "HellfireAssault.h"
 #include "InstanceScript.h"
 #include "Language.h"
 #include "LFGMgr.h"
@@ -5213,11 +5214,17 @@ void SmartScript::StoreTargetList(ObjectList* targets, uint32 id)
 
 bool SmartScript::IsSmart(Creature* c)
 {
-    bool smart = true;
-    if (c && c->GetAIName() != "SmartAI")
-        smart = false;
-    if (!me || me->GetAIName() != "SmartAI")
-        smart = false;
+    auto isSmart = [](Creature const* actor)
+    {
+        if (actor->GetAIName() == "SmartAI")
+            return true;
+        using namespace HellfireAssault;
+        return actor->GetMapId() == MapId &&
+            (IsCannon(actor->GetEntry(), actor->GetDBTableGUIDLow()) ||
+                (actor->GetEntry() == Gate && actor->GetDBTableGUIDLow() == GateSpawn)) &&
+            dynamic_cast<SmartAI const*>(actor->AI());
+    };
+    bool const smart = me && isSmart(me) && (!c || isSmart(c));
     if (!smart)
     TC_LOG_ERROR("sql.sql", "SmartScript: Action target Creature(entry: %u) is not using SmartAI, action skipped to prevent crash.", c ? c->GetEntry() : (me ? me->GetEntry() : 0));
     return smart;
