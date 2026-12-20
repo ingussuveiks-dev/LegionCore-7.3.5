@@ -2691,14 +2691,15 @@ uint32 Garrison::GetMissionSuccessChance(Mission* mission, GarrMissionEntry cons
 
     for (auto & missionFollower : missionFollowers)
     {
-        double followerBias = (missionFollower->PacketInfo.FollowerLevel - missionEntry->TargetLevel) * 0.33333334;
+        double followerBias = (double(missionFollower->PacketInfo.FollowerLevel) - missionEntry->TargetLevel) * 0.33333334;
 
         if (missionEntry->TargetLevel >= MaxFollowerLevel)
         {
             if (missionEntry->TargetItemLevel > 0)
             {
-                uint32 totalFollowerItemLevel = missionFollower->PacketInfo.ItemLevelArmor + missionFollower->PacketInfo.ItemLevelWeapon;
-                followerBias = (((totalFollowerItemLevel >> 1) - missionEntry->TargetItemLevel) * 0.06666667) + followerBias;
+                uint64 const totalItemLevel = uint64(missionFollower->PacketInfo.ItemLevelArmor) + missionFollower->PacketInfo.ItemLevelWeapon;
+                double const averageItemLevel = double(totalItemLevel / 2);
+                followerBias += (averageItemLevel - missionEntry->TargetItemLevel) * 0.06666667;
             }
         }
 
