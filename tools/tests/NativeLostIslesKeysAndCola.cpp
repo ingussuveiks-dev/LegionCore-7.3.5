@@ -22,15 +22,17 @@ constexpr uint32 Keys = 49424, Cola = 52483, RescueCola = 52484;
 constexpr Material Pilot{36129, 190178, Keys, 1};
 constexpr Material Overseer{39193, 242563, Cola, 1};
 
-void LoadKeysAndCola(bool supplies = false)
+void LoadKeysAndCola(bool supplies = false, bool upperDeck = false)
 {
-    std::string const quests = "(14237,14240,14241,14242,14243,14245,14326,24864,24958,25109,25110,25122,25123,25124,25125,25184,25213)";
+    std::string const quests = upperDeck ? "(14237,14240,14241,14242,14243,14245,14326,14445,24864,24958,25109,25110,25122,25123,25124,25125,25184,25213)"
+        : "(14237,14240,14241,14242,14243,14245,14326,24864,24958,25109,25110,25122,25123,25124,25125,25184,25213)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(190104,190105,190160,190178,190106,190664,190107,242591,242563,"
-        "242570,242572,242575,242576,242579,242580,242582,242628,242630,242637)");
+    WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(190104,190105,190160,190178,190106,190664,190107,242591,242563,"
+        "242570,242572,242575,242576,242579,242580,242582,242628,242630,242637)") +
+        (upperDeck ? " OR (map=648 AND (id=36176 OR guid IN(190064,190086)))" : "")).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid IN(32689,101700,101714,101723,"
         "101730,101735,101749,101750,101755,101756)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(2908,35591,202552,202553,202554)");
@@ -38,15 +40,16 @@ void LoadKeysAndCola(bool supplies = false)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(36103,36129,39193)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE zoneId=4720");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=4720) OR "
-        "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(14241,14242,25110,25122,25123)) OR "
+        "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(14241,14242,14243,14326,14445,25110,25122,25123)) OR "
         "(SourceTypeOrReferenceId=13 AND SourceEntry IN(68386,68387,73603,73604,73631)) OR "
         "(SourceTypeOrReferenceId IN(1,30) AND SourceEntry IN(49424,52483,52484))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell IN(67852,67853,68421,73065,73568,73607) OR (spell=67851 AND quest_start=14242)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid IN(36112,36145,39199,38441,38647,38746,38409,38745)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36112,36143,39199,38441,38647,38746,38409,38745)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id=14242");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE script_waypoint SELECT * FROM legion_world.script_waypoint WHERE entry=36143");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid IN(36112,36145,36161,36622,39199,38441,38647,38746,38409,38745)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36112,36143,36161,36178,36622,39199,38441,38647,38746,38409,38745)");
+    WorldDatabase.DirectExecute(upperDeck ? "CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id IN(14242,14326,14243)"
+        : "CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id=14242");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE script_waypoint SELECT * FROM legion_world.script_waypoint WHERE entry IN(36143,36178)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints SELECT * FROM legion_world.waypoints WHERE entry=38441");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names");
     for (auto const* name : {"conditions", "creature_template", "spell_area", "spell_script_names", "gameobject_loot_template"})
@@ -57,6 +60,15 @@ void LoadKeysAndCola(bool supplies = false)
     WorldDatabase.DirectExecute("UPDATE spell_area SET quest_end_status=33 WHERE area=4720 AND quest_end=14326 AND quest_end_status=74 AND "
         "((spell=67852 AND quest_start=14237) OR (spell=67853 AND quest_start=14241))");
     WorldDatabase.DirectExecute("UPDATE spell_area SET quest_end_status=41 WHERE area=4720 AND spell=73065 AND quest_start=24958 AND quest_end=25184 AND quest_end_status=66");
+    if (upperDeck)
+    {
+        // Bring the disposable snapshot's shore and ship phases up to the deployed rows.
+        WorldDatabase.DirectExecute("DELETE FROM spell_area WHERE spell=67851 AND area=4720 AND quest_start=14242 AND quest_end=14326");
+        WorldDatabase.DirectExecute("INSERT INTO spell_area (spell,area,quest_start,quest_end,aura_spell,racemask,classmask,active_event,gender,autocast,quest_start_status,quest_end_status) "
+            "VALUES (67851,4720,14242,14326,0,0,0,0,2,1,64,33)");
+        WorldDatabase.DirectExecute("UPDATE spell_area SET quest_end_status=41 WHERE area=4720 AND quest_end=14245 AND quest_end_status=66 AND "
+            "((spell=68421 AND quest_start=14326) OR (spell=67853 AND quest_start=14243))");
+    }
     WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='',ScriptName='npc_surrender_ace' WHERE entry=38455 AND ScriptName=''");
     WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='',ScriptName='npc_surrender_hatchling' WHERE entry=38457 AND ScriptName=''");
     WorldDatabase.DirectExecute("INSERT INTO conditions (SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,"
@@ -104,7 +116,7 @@ void LoadKeysAndCola(bool supplies = false)
         }
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
-    LoadMulgoreQuestTemplates(quests, 17);
+    LoadMulgoreQuestTemplates(quests, upperDeck ? 18 : 17);
     sObjectMgr->LoadNPCSpellClickSpells();
     for (uint32 id : {MoraleBoost, 25123u})
     {

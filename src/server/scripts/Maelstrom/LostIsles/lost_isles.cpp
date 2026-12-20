@@ -1209,12 +1209,15 @@ public:
     {
         npc_cyclone_of_the_elementsAI(Creature* creature) : npc_escortAI(creature) {}
 
-        bool PlayerOn;
-        bool onFinish;
+        bool _playerOn = false;
+        bool _returning = false;
+        uint32 _nextWaypoint = 0;
+
         void Reset() override
         {
-             PlayerOn       = false;
-             onFinish       = false;
+            _playerOn = false;
+            _returning = false;
+            _nextWaypoint = 0;
         }
 
         void OnCharmed(bool /*apply*/) override
@@ -1227,50 +1230,56 @@ public:
             if (!apply || who->GetTypeId() != TYPEID_PLAYER)
                 return;
 
-             PlayerOn = true;
-             Start(false, true, who->GetGUID());
-             who->ToPlayer()->PlayDistanceSound(16424, who->ToPlayer());
+            _playerOn = true;
+            Start(false, true, who->GetGUID());
+            who->ToPlayer()->PlayDistanceSound(16424, who->ToPlayer());
         }
 
-        void WaypointReached(uint32 i) override
+        void MovementInform(uint32 movementType, uint32 point) override
         {
-            switch(i)
+            npc_escortAI::MovementInform(movementType, point);
+            // The escort advances its iterator after WaypointReached. Select the next leg afterward.
+            if (_nextWaypoint)
             {
-                // last point of cycle. set 4 point, skipp start.
-                case 25:
-                    SetNextWaypoint(4, false, false);
-                    break;
-                case 34:
-                    if (Player* player = GetPlayerForEscort())
-                        player->ExitVehicle();
-                    break;
-                default:
-                {
-                    if (onFinish)
-                        break;
-                    if (Player* player = GetPlayerForEscort())
-                    {
-                        if (player->GetQuestStatus(QUEST_WARCHIEF_REVENGE) == QUEST_STATUS_COMPLETE)
-                        {
-                            sCreatureTextMgr->SendChat(me, TEXT_GENERIC_0, player->GetGUID());
-                            SetNextWaypoint(26, false, false);
-                            onFinish = true;
-                        }
-                    }
-                    break;
-                }
+                SetCurentWP(_nextWaypoint);
+                _nextWaypoint = 0;
             }
+        }
+
+        void WaypointReached(uint32 point) override
+        {
+            Player* rider = GetPlayerForEscort();
+            if (rider && rider->GetVehicleBase() != me)
+                rider = nullptr;
+
+            if (point == 34)
+            {
+                if (rider)
+                    rider->ExitVehicle();
+                return;
+            }
+            if (_returning)
+                return;
+
+            if (rider && rider->GetQuestStatus(QUEST_WARCHIEF_REVENGE) == QUEST_STATUS_COMPLETE)
+            {
+                sCreatureTextMgr->SendChat(me, TEXT_GENERIC_0, rider->GetGUID());
+                _nextWaypoint = 26;
+                _returning = true;
+            }
+            else if (point == 25)
+                _nextWaypoint = 4;
         }
 
         void UpdateAI(uint32 diff) override
         {
             npc_escortAI::UpdateAI(diff);
-            
-            if (PlayerOn)
+
+            if (_playerOn)
             {
                 if (Player* player = GetPlayerForEscort())
                     player->SetClientControl(me, 0);
-                PlayerOn = false;
+                _playerOn = false;
             }
         }
     };

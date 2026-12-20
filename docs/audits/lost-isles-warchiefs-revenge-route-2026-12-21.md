@@ -1,0 +1,9 @@
+# Meet Me Up Top un Warchief’s Revenge lidojums
+
+Meet Me Up Top `14326` servera pārbaudē sākts pie Thrall zem klāja ar sagatavotu Precious Cargo atlīdzības stāvokli. Atsevišķā pārbaudē Precious Cargo atlasītais maršruts izgāja līdz atlīdzībai ar parasto nodošanas paketi. Sākuma burvestība `69079` izsauca stāstītāju. Fāzes aura `68421` padarīja redzamu Thrall uz augšējā klāja. Viņš pieņēma kvesta nodošanu un piedāvāja Warchief’s Revenge `14243`. Darba datos šī pāreja darbojās pirms ciklona maršruta labojuma.
+
+Pirmslabojuma pārbaudē ciklons pēc 25. punkta aizlidoja uz 6. punktu, bet pēc kvesta mērķa izpildes sāka atgriešanos ar 28. punktu. Esošā eskorta metode pārbīdīja punktu sarakstu pirms kustības notikuma apstrādātāja pēdējās pārbīdes. Ciklons tagad izvēlas nākamo maršruta posmu pēc šī apstrādātāja beigām. Nepabeigts aplis atsākas 4. punktā, bet atgriešanās sākas 26. punktā.
+
+Servera regresija izmantoja sākotnējo ciklonu `36178`, tā vadītāja vietu un īstus burvestības `68445` pieprasījumus pret kuģa jūrniekiem `36176`. Kvesta skaitītājs sasniedza 50, ciklons izlidoja atgriešanās posmu un izsēdināja spēlētāju pie Thrall Wild Overlook. Pārbaudīta kustības vadības atdošana, nodošana Thrall un Farewell, For Now `14445` pieņemšana. Klientā vēl jāpārbauda ciklona kamera, skaņa, grafiskie efekti un skats pie nosēšanās. [Servera regresija](../../tools/tests/NativeLostIslesCyclone.cpp)
+
+Pirmajā izolētajā pārbaudē vecā datu kopija saturēja atšķirīgas fāzes auru kvesta maskas. Pēc atbilstības pārbaudes ar darba datiem salīdzinājums apstiprināja gan sākotnējo klāja pāreju, gan maršruta novirzi. Labotajā būvē atkārtoti pārbaudīts arī Precious Cargo lidojums, Greely sekošana un Morale Boost. Darba serveris startēja un korekti izslēdzās. Regresijās nebija jaunu avāriju, datubāzes kļūdu vai brīdinājumu.
