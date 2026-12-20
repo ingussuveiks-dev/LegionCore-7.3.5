@@ -383,3 +383,5 @@ Pēc papildu vēstures pārbaudes 765, 14436 un 14440 katalogā atzīmēti kā i
 *The Ravaged Caravan* tagad sākas tieši pie Morin vai pēc Ahmo ievada. Abi ceļi serverī izspēlēti caur īsto lādi, dokumentu saņemšanu, atmešanu, atkārtotu saņemšanu un Morin atlīdzību. Pārbaudīta peta ieskaite raktuvēs un pilnu somu atteikums. Kopā izņemti 1 690 faili ar 92 230 871 891 baitu. [Morin karavānas audits](mulgore-ravaged-caravan-2026-12-20.md)
 
 Divpadsmit Mulgore klases gūstekņu un treneru ieraksti klasificēti kā Cataclysm beta maršruti. Izlaistais *Our Tribe, Imprisoned* un blakus kvesti saglabā aktīvu piedāvājumu. Atlikušas 5 480 neizsekotas sākšanas saites. Visas 51 audita pārbaudes izgāja. [Mulgore beta kvestu audits](mulgore-beta-class-quests-2026-12-20.md)
+
+Morin septiņu darbinieku *The Venture Co.* piedāvā pēc karavānas dokumentu nodošanas. Serverī izgāja peta beigu sitiens, īstais Fizsprocket priekšmets un atlīdzības. Iepriekš pieņemtajam 764 palika sākotnējie divi mērķi un nodošana. Kopā izņemti 1 696 faili ar 92 363 305 354 baitiem. [Venture Co. audits](mulgore-venture-company-2026-12-20.md)

@@ -7,14 +7,23 @@
 
 namespace
 {
-constexpr uint32 Introduction = 24459, InspectCrate = 749, VentureCompany = 764, Documents = 4834;
+constexpr uint32 Introduction = 24459, InspectCrate = 749, LegacyVenture = 764, CurrentVenture = 26179, Documents = 4834;
 constexpr uint32 SupplyCrate = 2908, CrateSpawn = 32689;
 constexpr uint32 WorkerSpawns[] = {94067, 94611, 94612, 94613, 94614, 94615, 94616, 94617, 94618, 94620, 94621, 94622, 94623, 94624};
 constexpr uint32 SupervisorSpawns[] = {94619, 94632, 94635, 94640, 94641, 94644};
 
-void LoadCaravan(char const* migration)
+void ApplyCaravanMigration(char const* migration)
 {
-    std::string const quests = "(749,751,764,24459,26180,46089,48066,48067,48079,49756)";
+    std::ifstream input(migration);
+    Require(bool(input), "The staged Mulgore caravan migration is missing");
+    for (std::string statement; std::getline(input, statement, ';');)
+        if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+            WorldDatabase.DirectExecute(statement.c_str());
+}
+
+void LoadCaravan(char const* migration, bool replayVentureBaseline = false, char const* ventureMigration = nullptr)
+{
+    std::string const quests = "(749,751,764,24459,26179,26180,46089,48066,48067,48079,49756)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN" + quests).c_str());
     for (auto const* name : {"creature_queststarter", "creature_questender", "gameobject_queststarter", "gameobject_questender"})
@@ -26,7 +35,7 @@ void LoadCaravan(char const* migration)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry=2908");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(2978,2979,3051) AND source_type=0");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(2978,2979,3051)");
-    for (auto const* name : {"quest_template_addon", "conditions"})
+    for (auto const* name : {"quest_template_addon", "conditions", "creature_queststarter"})
     {
         auto table = WorldDatabase.Query((std::string("SHOW CREATE TABLE ") + name).c_str());
         Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The caravan regression requires local temporary tables");
@@ -36,16 +45,17 @@ void LoadCaravan(char const* migration)
     WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=24459 WHERE ID=749 AND PrevQuestID=0");
     WorldDatabase.DirectExecute("DELETE FROM conditions WHERE SourceTypeOrReferenceId=19 AND SourceGroup=0 AND SourceEntry IN(749,24459) AND Comment IN('Morin Cloudstalker - only before The Ravaged Caravan','The Ravaged Caravan - direct offer','The Ravaged Caravan - after the accepted introduction')");
     if (migration)
+        ApplyCaravanMigration(migration);
+    if (replayVentureBaseline)
     {
-        std::ifstream input(migration);
-        Require(bool(input), "The staged caravan migration is missing");
-        for (std::string statement; std::getline(input, statement, ';');)
-            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
-                WorldDatabase.DirectExecute(statement.c_str());
+        WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0 WHERE ID=26179 AND PrevQuestID=751");
+        WorldDatabase.DirectExecute("INSERT INTO creature_queststarter (id,quest) SELECT 2988,764 WHERE NOT EXISTS (SELECT 1 FROM creature_queststarter WHERE id=2988 AND quest=764)");
+        if (ventureMigration)
+            ApplyCaravanMigration(ventureMigration);
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
-    LoadMulgoreQuestTemplates(quests, 10);
+    LoadMulgoreQuestTemplates(quests, 11);
     LoadMulgoreActors();
     sQuestDataStore->LoadGameobjectQuestRelations();
     sQuestDataStore->LoadGameobjectInvolvedRelations();
@@ -117,10 +127,11 @@ void CheckCaravanRoute(Map& map, bool fixed, bool withIntroduction)
     player.SetLevel(10);
     player.SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
     player.GetSession()->SetServerControlledPlayer();
+    uint32 const ventureQuest = morin->hasQuest(LegacyVenture) ? LegacyVenture : CurrentVenture;
     VisitMulgore(player, *morin);
-    Accept(player, *morin, VentureCompany);
+    Accept(player, *morin, ventureQuest);
     Accept(player, *morin, Fizsprocket);
-    Require(!player.IsActiveQuest(VentureCompany) && !player.IsActiveQuest(Fizsprocket), "Both mine offers must wait for the real documents reward");
+    Require(!player.IsActiveQuest(ventureQuest) && !player.IsActiveQuest(Fizsprocket), "Both mine offers must wait for the real documents reward");
 
     if (withIntroduction)
     {
@@ -190,22 +201,26 @@ void CheckCaravanRoute(Map& map, bool fixed, bool withIntroduction)
         VisitMulgore(player, *morin);
     }
 
-    Accept(player, *morin, VentureCompany);
+    Accept(player, *morin, ventureQuest);
     Accept(player, *morin, Fizsprocket);
-    Require(player.IsActiveQuest(VentureCompany) && player.IsActiveQuest(Fizsprocket), "The real documents reward must open both original mine offers");
+    Require(player.IsActiveQuest(ventureQuest) && player.IsActiveQuest(Fizsprocket), "The real documents reward must open both original mine offers");
     std::unique_ptr<CaravanPet> pet;
     if (withIntroduction)
         pet = std::make_unique<CaravanPet>(player, map);
     Unit& finisher = pet ? static_cast<Unit&>(*pet) : player;
-    HuntVentureCompany(player, map, finisher, 2978, WorkerSpawns);
-    Require(player.GetQuestStatus(VentureCompany) == QUEST_STATUS_INCOMPLETE, "Worker deaths alone must not satisfy the supervisor objective");
-    HuntVentureCompany(player, map, finisher, 2979, SupervisorSpawns);
-    Require(player.GetQuestStatus(VentureCompany) == QUEST_STATUS_COMPLETE, "Fourteen workers and six supervisors must credit their actual owner");
+    std::span<uint32 const> workers(WorkerSpawns);
+    HuntVentureCompany(player, map, finisher, 2978, ventureQuest == LegacyVenture ? workers : workers.first(7));
+    if (ventureQuest == LegacyVenture)
+    {
+        Require(player.GetQuestStatus(ventureQuest) == QUEST_STATUS_INCOMPLETE, "Worker deaths alone must not satisfy the historical supervisor objective");
+        HuntVentureCompany(player, map, finisher, 2979, SupervisorSpawns);
+    }
+    Require(player.GetQuestStatus(ventureQuest) == QUEST_STATUS_COMPLETE, "Mine deaths must credit their actual owner");
     LootMaterial(player, map, FizsprocketMaterials[0], 1);
     VisitMulgore(player, *morin);
-    Reward(player, *morin, VentureCompany);
+    Reward(player, *morin, ventureQuest);
     Reward(player, *morin, Fizsprocket);
-    Require(player.GetQuestRewardStatus(VentureCompany) && player.GetQuestRewardStatus(Fizsprocket) && !player.GetItemCount(4819), "Both mine rewards must remain available after genuine kills and loot");
+    Require(player.GetQuestRewardStatus(ventureQuest) && player.GetQuestRewardStatus(Fizsprocket) && !player.GetItemCount(4819), "Both mine rewards must remain available after genuine kills and loot");
     std::cout << "PASS " << (withIntroduction ? "guided" : "direct") << " caravan, real documents, mine kills and Morin rewards" << std::endl;
 }
 
@@ -219,4 +234,6 @@ void CheckCaravan()
 }
 }
 
+#ifndef MULGORE_CARAVAN_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckCaravan, false); }
+#endif

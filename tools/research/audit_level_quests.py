@@ -594,6 +594,7 @@ RETIRED_QUESTS = (
     ("sort", 215, "Earlier Journey into Thunder Bluff superseded by 24550", {14439}),
     ("sort", 215, "Obsolete Rites of the Earthmother hunting trial under Baine", {14440}),
     ("sort", 215, "Original Supervisor Fizsprocket superseded by 26180 in 4.0.3a", {765}),
+    ("sort", 215, "Original Venture Company quest superseded by 26179 in 4.0.3a", {764}),
     ("sort", 215, "Dwarven Digging variants removed in the Shattering", {746, 14436}),
     ("sort", 215, "Class-specific Cataclysm beta captive quests replaced by 24852", {14454, 24443, 24444, 24445, 24446, 24447}),
     ("sort", 215, "Cataclysm beta class trainer lessons after the captive quests", {24464, 24465, 24466, 24481, 24482, 24485}),
