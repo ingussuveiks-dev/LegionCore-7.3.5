@@ -58,6 +58,7 @@
 #include "KhadgarTask.h"
 #include "BladefuryInfiltration.h"
 #include "DraenorShipwright.h"
+#include "TanaanInvasion.h"
 #include "KairozdormuTrail.h"
 #include "BypassingSecurity.h"
 #include "SlashingWinds.h"
@@ -19369,6 +19370,10 @@ void Player::OnGossipSelect(WorldObject* source, uint32 gossipListId, uint32 men
     GossipOptionNpc gossipOptionNpc = item->OptionNpc;
     ObjectGuid guid = source->GetGUID();
 
+    if (gossipOptionNpc == GossipOptionNpc::None)
+        if (auto const* captain = source->ToCreature(); captain && TanaanInvasion::BeginDeparture(*this, *captain, menuId, gossipListId))
+            return;
+
     if (item->Action == SealingFate::ArmoryTracker && gossipOptionNpc == GossipOptionNpc::None &&
         !gossipMenu.GetItemData(gossipListId))
     {
@@ -20222,6 +20227,9 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (TanaanInvasion::IsQuest(quest->GetQuestId()) && !TanaanInvasion::CanReward(*this, quest->GetQuestId()))
+        return false;
+
     if (quest->GetQuestId() == DraenorShipwright::LunarfallWorkshop.Quest || quest->GetQuestId() == DraenorShipwright::FrostwallWorkshop.Quest)
     {
         auto const& workshop = DraenorShipwright::WorkshopForPlayer(*this);
@@ -22758,6 +22766,9 @@ void Player::RemoveActiveQuest(uint32 quest_id)
     (*m_QuestStatusVector)[quest_id] = NULL;
     m_QuestStatus.erase(quest_id);
     m_QuestStatusSave[quest_id] = QUEST_DELETE_SAVE_TYPE;
+
+    if (TanaanInvasion::IsQuest(quest_id))
+        RemoveAurasDueToSpell(quest_id == TanaanInvasion::Alliance.Quest ? TanaanInvasion::Alliance.DepartureSpell : TanaanInvasion::Horde.DepartureSpell);
 
     if (quest_id == GorgorekAwakening::QuestFor(*this))
         RemoveAurasDueToSpell(GorgorekAwakening::SceneSpell);
@@ -27168,6 +27179,11 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
                         status->SavedScriptData = uint32(data);
                     continue;
                 }
+                if (TanaanInvasion::IsQuest(questID) && objectiveIndex == TanaanInvasion::SaveSlot)
+                {
+                    status->SavedScriptData = data == TanaanInvasion::TransferAccepted ? TanaanInvasion::TransferAccepted : 0;
+                    continue;
+                }
                 if (questID == SunsongRanch::GinasVote && objectiveIndex == SunsongRanch::ScallionBedSaveSlot)
                 {
                     if (data >= 0)
@@ -29397,7 +29413,8 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                 stmt->setUInt32(index, GetSession()->GetAccountId());
                 trans->Append(stmt);
 
-                if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId ||
+                bool const tanaanInvasion = TanaanInvasion::IsQuest(saveItr->first);
+                if (saveItr->first == BlazeOfGlory::QuestId || saveItr->first == TanaanAriokEscort::QuestId || tanaanInvasion ||
                     saveItr->first == RavencrestLegacy::RedAxe || saveItr->first == SunsongRanch::GinasVote || saveItr->first == ArboretumSerpent::RingTraining ||
                     saveItr->first == ArboretumSerpent::CheckpointTraining || saveItr->first == VashjirBattlemaiden::DevoutAssembly ||
                     saveItr->first == VashjirBattlemaiden::HerLadysHand || BlackrockQuarryWarning::IsQuest(saveItr->first) ||
@@ -29408,12 +29425,13 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                         BlazeOfGlory::HutSaveSlot == ArboretumSerpent::TrainingProgressSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == VashjirBattlemaiden::OrderProgressSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == BlackrockQuarryWarning::SaveSlot &&
-                        BlazeOfGlory::HutSaveSlot == MokMorokkChallenge::SaveSlot, "Scripted progress uses a shared storage slot");
+                        BlazeOfGlory::HutSaveSlot == MokMorokkChallenge::SaveSlot &&
+                        BlazeOfGlory::HutSaveSlot == TanaanInvasion::SaveSlot, "Scripted progress uses a shared storage slot");
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_QUESTSTATUS_OBJECTIVES);
                     stmt->setUInt64(0, guid);
                     stmt->setUInt32(1, saveItr->first);
                     stmt->setInt8(2, SunsongRanch::ScallionBedSaveSlot);
-                    stmt->setInt32(3, status->SavedScriptData);
+                    stmt->setInt32(3, tanaanInvasion && status->SavedScriptData != TanaanInvasion::TransferAccepted ? 0 : status->SavedScriptData);
                     stmt->setUInt32(4, GetSession()->GetAccountId());
                     trans->Append(stmt);
                 }
@@ -40426,7 +40444,8 @@ void Player::SceneCanceled(uint32 instance)
     if (active == m_sceneInstanceID.end())
         return;
 
-    if (!DominationPointSiege::ForScene(active->second) && active->second != WarlordCouncil::Scene && !KhadgarTask::RequiresPlaybackCompletion(active->second))
+    if (!DominationPointSiege::ForScene(active->second) && active->second != WarlordCouncil::Scene &&
+        !KhadgarTask::RequiresPlaybackCompletion(active->second) && !TanaanInvasion::IsDepartureScene(active->second))
     {
         SceneCompleted(instance);
         return;

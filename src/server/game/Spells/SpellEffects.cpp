@@ -40,6 +40,7 @@
 #include "DatabaseEnv.h"
 #include "Dozercism.h"
 #include "DraenorShipwright.h"
+#include "TanaanInvasion.h"
 #include "DuelPackets.h"
 #include "DynamicObject.h"
 #include "GameObject.h"
@@ -9117,6 +9118,24 @@ void Spell::EffectKillCreditPersonal(SpellEffIndex effIndex)
 
     if (!unitTarget || !unitTarget->IsPlayer())
         return;
+
+    if (m_spellInfo->Id == TanaanInvasion::Alliance.MeetSpell || m_spellInfo->Id == TanaanInvasion::Horde.MeetSpell)
+    {
+        auto* player = unitTarget->ToPlayer();
+        auto const& route = TanaanInvasion::For(*player);
+        if (unitTarget == m_caster && m_spellInfo->Id == route.MeetSpell && effIndex == EFFECT_1 && TanaanInvasion::CanCreditKhadgar(*player, route))
+            player->KilledMonsterCredit(TanaanInvasion::MeetCredit, ObjectGuid::Empty, m_spellInfo->Id);
+        return;
+    }
+
+    if (m_spellInfo->Id == TanaanInvasion::Alliance.ArrivalSpell || m_spellInfo->Id == TanaanInvasion::Horde.ArrivalSpell)
+    {
+        auto* player = unitTarget->ToPlayer();
+        auto const& route = TanaanInvasion::For(*player);
+        if (unitTarget == m_caster && m_spellInfo->Id == route.ArrivalSpell && effIndex == EFFECT_1 && TanaanInvasion::CanCreditArrival(*player, route))
+            player->KilledMonsterCredit(TanaanInvasion::ArrivalCredit, ObjectGuid::Empty, m_spellInfo->Id);
+        return;
+    }
 
     if (m_spellInfo->Id == DraenorShipwright::FirstTransportStartSpell && effIndex == EFFECT_2)
     {

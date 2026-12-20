@@ -5,6 +5,10 @@
 #include "GameTime.h"
 #include "ObjectMgr.h"
 #include "QuestData.h"
+#include "DraenorShipwright.h"
+#include "Garrison.h"
+#include "SpellMgr.h"
+#include "TanaanInvasion.h"
 #include "TanaanPlanningMap.h"
 #include "TanaanSignalFlight.h"
 #include "GossipDef.h"
@@ -15,6 +19,199 @@
 #include "ScriptedGossip.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
+
+namespace TanaanInvasion
+{
+Route const& For(Player const& player)
+{
+    return player.GetTeam() == ALLIANCE ? Alliance : Horde;
+}
+
+namespace
+{
+Position const Landing{3435.36f, -2150.52f, 7.3651f, 0.24288f};
+
+bool CanAct(Player& player, Route const& route)
+{
+    auto const* garrison = player.GetGarrisonPtr();
+    return route.Quest == For(player).Quest && player.IsInWorld() && player.IsAlive() && player.CanContact() &&
+        !player.IsSpectator() && !player.HasPendingTeleport() && !player.GetVehicle() && !player.isInFlight() &&
+        player.GetQuestRewardStatus(DraenorShipwright::WorkshopForPlayer(player).Quest) && garrison && garrison->HasCollectedFirstTransport();
+}
+
+bool NearActor(Player& player, Creature const* actor, float distance)
+{
+    return actor && actor->IsAlive() && player.IsWithinDistInMap(actor, distance) &&
+        player.canSeeOrDetect(actor) && player.IsWithinLOSInMap(actor);
+}
+
+Creature* GetActor(Player& player, uint32 entry, uint32 spawn)
+{
+    return player.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(player.GetMapId(), entry, spawn));
+}
+
+Creature* GetKhadgar(Player& player)
+{
+    using namespace DraenorShipwright;
+    return GetActor(player, DockKhadgar, player.GetTeam() == ALLIANCE ? LunarfallKhadgarSpawn : FrostwallKhadgarSpawn);
+}
+
+void SetVoyage(Player& player, Route const& route, uint32 state)
+{
+    if (auto* progress = player.getQuestStatus(route.Quest); progress && progress->Status == QUEST_STATUS_INCOMPLETE)
+    {
+        progress->SavedScriptData = state;
+        player.SetQuestStatus(route.Quest, QUEST_STATUS_INCOMPLETE);
+    }
+}
+}
+
+bool CanCreditKhadgar(Player& player, Route const& route)
+{
+    return CanAct(player, route) && DraenorShipwright::AtFirstTransportDock(player) &&
+        player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && NearActor(player, GetKhadgar(player), 13.f);
+}
+
+bool CanCreditArrival(Player& player, Route const& route)
+{
+    if (!CanAct(player, route) || player.GetMapId() != Map || player.GetAreaId() != LandingArea ||
+        !NearActor(player, GetActor(player, route.Captain, route.ArrivalSpawn), 18.f))
+        return false;
+
+    auto const* progress = player.getQuestStatus(route.Quest);
+    return progress && progress->Status == QUEST_STATUS_INCOMPLETE && progress->SavedScriptData == TransferAccepted &&
+        player.GetQuestObjectiveData(route.Quest, MeetCredit) == 1;
+}
+
+bool CanReward(Player& player, uint32 quest)
+{
+    auto const& route = For(player);
+    if (route.Quest != quest || !CanAct(player, route) || player.GetMapId() != Map || player.GetAreaId() != LandingArea)
+        return false;
+    auto const* progress = player.getQuestStatus(quest);
+    return progress && progress->SavedScriptData == TransferAccepted && player.GetQuestObjectiveData(quest, MeetCredit) == 1 &&
+        player.GetQuestObjectiveData(quest, ArrivalCredit) == 1 && NearActor(player, GetActor(player, route.Captain, route.ArrivalSpawn), INTERACTION_DISTANCE);
+}
+
+bool BeginDeparture(Player& player, Creature const& captain, uint32 menu, uint32 option)
+{
+    auto const& route = For(player);
+    if (menu != DepartureGossip || option != 0 || captain.GetEntry() != route.Captain || captain.GetDBTableGUIDLow() != route.DockSpawn)
+        return false;
+
+    if (!CanCreditKhadgar(player, route) || !NearActor(player, &captain, INTERACTION_DISTANCE))
+        return true;
+    if (!player.GetQuestObjectiveData(route.Quest, MeetCredit))
+        player.CastSpell(&player, route.MeetSpell, true);
+    if (player.GetQuestObjectiveData(route.Quest, MeetCredit) != 1)
+        return true;
+
+    auto const* scene = sSpellMgr->GetSpellScene(route.DepartureScene);
+    if (!scene || uint32(scene->SceneScriptPackageID) != route.DeparturePackage)
+    {
+        TC_LOG_ERROR("quest", "Tanaan invasion quest %u has no matching departure scene %u", route.Quest, route.DepartureScene);
+        return true;
+    }
+
+    // A fresh gossip choice can replay a scene that the client never acknowledged.
+    player.RemoveAurasDueToSpell(route.DepartureSpell);
+    player.SendSpellScene(route.DepartureScene, nullptr, false, nullptr);
+    SetVoyage(player, route, SceneRequested);
+    player.CastSpell(&player, route.DepartureSpell, true);
+    if (!player.HasAura(route.DepartureSpell) || !player.HasSceneStatus(route.DepartureScene, SCENE_LAUNCH) ||
+        player.HasSceneStatus(route.DepartureScene, SCENE_COMPLETE))
+    {
+        player.RemoveAurasDueToSpell(route.DepartureSpell);
+        SetVoyage(player, route, 0);
+        TC_LOG_WARN("quest", "Tanaan invasion quest %u did not publish departure scene %u", route.Quest, route.DepartureScene);
+    }
+    player.PlayerTalkClass->ClearMenus();
+    player.PlayerTalkClass->SendCloseGossip();
+    return true;
+}
+
+class DepartureSceneScript : public SceneTriggerScript
+{
+public:
+    DepartureSceneScript() : SceneTriggerScript("scene_tanaan_invasion_departure") { }
+
+    bool OnTrigger(Player* player, SpellScene const* scene, std::string event) override
+    {
+        auto const& route = For(*player);
+        if (uint32(scene->MiscValue) != route.DepartureScene || uint32(scene->SceneScriptPackageID) != route.DeparturePackage)
+            return false;
+
+        auto const* progress = player->getQuestStatus(route.Quest);
+        if (!progress || progress->SavedScriptData != SceneRequested)
+            return true;
+
+        if (event == "cancel")
+        {
+            SetVoyage(*player, route, 0);
+            player->RemoveAurasDueToSpell(route.DepartureSpell);
+        }
+        if (event != "complete" || !player->HasSceneStatus(route.DepartureScene, SCENE_COMPLETE))
+            return true;
+
+        if (!CanCreditKhadgar(*player, route) || !NearActor(*player, GetActor(*player, route.Captain, route.DockSpawn), 18.f) ||
+            !player->GetQuestObjectiveData(route.Quest, MeetCredit))
+        {
+            SetVoyage(*player, route, 0);
+            return true;
+        }
+
+        bool const accepted = player->TeleportTo(Map, Landing.GetPositionX(), Landing.GetPositionY(), Landing.GetPositionZ(), Landing.GetOrientation());
+        SetVoyage(*player, route, accepted ? TransferAccepted : 0);
+        return true;
+    }
+};
+
+class InvasionPlayerScript : public PlayerScript
+{
+public:
+    InvasionPlayerScript() : PlayerScript("player_tanaan_invasion_docks") { }
+
+    void OnLogin(Player* player) override
+    {
+        // A departure that was never acknowledged can be replayed through the original gossip.
+        player->RemoveAurasDueToSpell(For(*player).DepartureSpell);
+    }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        auto const& route = For(*player);
+        if (!DraenorShipwright::IsShipyardMap(player->GetMapId()) && player->GetMapId() != Map)
+            return;
+        auto* progress = player->getQuestStatus(route.Quest);
+        if (!progress || player->GetQuestRewardStatus(route.Quest))
+            return;
+
+        if (DraenorShipwright::AtFirstTransportDock(*player) && progress->SavedScriptData != TransferAccepted)
+        {
+            // The retired acceptance timer could leave an unverified second objective in old logs.
+            if (progress->Status == QUEST_STATUS_COMPLETE)
+                player->IncompleteQuest(route.Quest);
+            if (player->GetQuestObjectiveData(route.Quest, ArrivalCredit))
+            {
+                auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+                for (auto const& objective : quest->GetObjectives())
+                    if (objective.ObjectID == ArrivalCredit)
+                        player->SetQuestObjectiveData(quest, &objective, 0);
+            }
+            if (!player->GetQuestObjectiveData(route.Quest, MeetCredit) && CanCreditKhadgar(*player, route))
+                player->CastSpell(player, route.MeetSpell, true);
+        }
+        else if (!player->GetQuestObjectiveData(route.Quest, ArrivalCredit) && CanCreditArrival(*player, route))
+            player->CastSpell(player, route.ArrivalSpell, true);
+    }
+};
+
+void RegisterScripts()
+{
+    new DepartureSceneScript();
+    new InvasionPlayerScript();
+}
+}
 
 namespace
 {
@@ -856,6 +1053,7 @@ class spell_supreme_doom : public SpellScriptLoader
 
 void AddSC_wod_tanaan_jungle()
 {
+    TanaanInvasion::RegisterScripts();
     RegisterCreatureAI(npc_tanaan_ruined_gemcutter);
     RegisterCreatureAI(npc_tanaan_repaired_gemcutter);
     RegisterSpellScript(spell_tanaan_gemcutter_repair);
