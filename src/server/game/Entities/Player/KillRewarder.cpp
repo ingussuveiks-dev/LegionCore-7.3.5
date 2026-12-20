@@ -55,6 +55,8 @@
 #include "LeaderHozen.h"
 #include "BurlapGrind.h"
 #include "BarrelRoll.h"
+#include "GossipDef.h"
+#include "QuestData.h"
 
 namespace
 {
@@ -68,6 +70,23 @@ constexpr uint32 ServantCredit = 35843;
 constexpr uint32 TheldurinStory = 27713;
 constexpr uint32 ObsidianDeathwarder = 125951;
 constexpr uint32 ObsidianDeathwarderTracking = 48381;
+constexpr uint32 AngryBlightSlime = 48319;
+constexpr uint32 AngryScrubbingBubbles = 28329;
+constexpr uint32 RuinsOfSouthshore = 271;
+
+void OfferAngryScrubbingBubbles(Player& player)
+{
+    Quest const* quest = sQuestDataStore->GetQuestTemplate(AngryScrubbingBubbles);
+    if (!quest || !player.IsAlive() || !player.CanTakeQuest(quest, false) || !player.CanAddQuest(quest, true))
+        return;
+
+    bool const autoAccept = quest->IsAutoAccept();
+    if (autoAccept)
+        player.AddQuestAndCheckCompletion(quest, &player);
+
+    player.SetPopupQuestId(autoAccept ? 0 : AngryScrubbingBubbles);
+    player.PlayerTalkClass->SendQuestGiverQuestDetails(quest, player.GetGUID(), true, autoAccept);
+}
 
 bool IsPrivateKlaxxiTarget(Creature const& creature)
 {
@@ -428,6 +447,10 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                 return;
             auto theldurinReceipt = theldurinEnemy ? player->GetQuestCancellationReceipt(TheldurinStory) : nullptr;
             CreatureData const* placement = creature->GetCreatureData();
+            bool const offerScrubbingBubbles = victimEntry == AngryBlightSlime && placement &&
+                placement->id == AngryBlightSlime && placement->areaId == RuinsOfSouthshore && creature->GetMapId() == 0 &&
+                player->GetTeam() == HORDE && player->GetQuestStatus(AngryScrubbingBubbles) == QUEST_STATUS_NONE &&
+                player->InSamePhase(creature) && player->IsAtGroupRewardDistance(creature);
             // Vignette 2055 uses native condition 51441, which checks this hidden quest's completion bit.
             bool const trackDeathwarder = victimEntry == ObsidianDeathwarder && creature->GetMapId() == 1220 &&
                 creature->GetDBTableGUIDLow() == 25310150 && player->getLevel() >= 110 && player->InSamePhase(creature) &&
@@ -555,6 +578,10 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
                         player->KilledMonster(victimTemplate, victimGuid,
                             sunkByCannon ? PirateAccuracy::FireImpact :
                             (sfgReceipt && !sfgReceipt->load(std::memory_order_acquire) ? 69743 : 0));
+
+                // The first eligible kill opens the quest. Only subsequent kills are objectives.
+                if (offerScrubbingBubbles && player->GetMapId() == 0 && player->GetAreaId() == RuinsOfSouthshore)
+                    OfferAngryScrubbingBubbles(*player);
 
                 if (sameInterrogation)
                     RewardInterrogation(*player, victimGuid, previousEngineerKills);
