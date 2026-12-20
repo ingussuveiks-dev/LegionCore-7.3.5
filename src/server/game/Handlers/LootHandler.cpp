@@ -21,6 +21,7 @@
 #include "CeremonialDrums.h"
 #include "Corpse.h"
 #include "ChallengeMgr.h"
+#include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "KhadgarTask.h"
 #include "OurLastHope.h"
@@ -227,7 +228,9 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
         // Keep a pending quest drop available when the player opens it again after freeing a slot.
         bool const crumblingHallArtifact = go->GetEntry() == 214394 && go->GetMapId() == 870 &&
             go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->HasQuestObjectScope() && go->GetOwnerGUID() == player->GetGUID();
-        if ((CeremonialDrums::IsSmallDrop(*go) || crumblingHallArtifact) && !loot->isLooted())
+        bool const fleetBlueprint = go->GetEntry() == DraenorNavalEquipment::BlueprintObject && go->HasQuestObjectScope() &&
+            DraenorShipwright::AtFirstTransportDock(*player);
+        if ((CeremonialDrums::IsSmallDrop(*go) || crumblingHallArtifact || fleetBlueprint) && !loot->isLooted())
         {
             loot->RemoveLooter(player->GetGUID());
             loot->isOpen = false;

@@ -4,6 +4,7 @@
 #include "Creature.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
+#include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "EmbaariYrel.h"
 #include "GameObjectAI.h"
@@ -2766,6 +2767,62 @@ public:
     }
 };
 
+class npc_draenor_naval_equipment_specialist : public CreatureScript
+{
+public:
+    npc_draenor_naval_equipment_specialist() : CreatureScript("npc_draenor_naval_equipment_specialist") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        auto const& tutorial = DraenorNavalEquipment::ForPlayer(*player);
+        if (!CanSpeak(*player, *creature, tutorial.Quest))
+            return false;
+
+        player->PrepareGossipMenu(creature, creature->GetCreatureTemplate()->GossipMenuId, true);
+        auto& menu = player->PlayerTalkClass->GetGossipMenu();
+        auto const locale = player->GetSession()->GetSessionDbLocaleIndex();
+        if (std::none_of(menu.GetMenuItems().begin(), menu.GetMenuItems().end(),
+            [](auto const& item) { return item.second.OptionNpc == GossipOptionNpc::Vendor; }))
+            if (auto const* text = sBroadcastTextStore.LookupEntry(DraenorNavalEquipment::VendorText))
+                menu.AddMenuItem(-1, GossipOptionNpc::Vendor, DB2Manager::GetBroadcastTextValue(text, locale),
+                    0, AsUnderlyingType(GossipOptionNpc::Vendor), {}, 0);
+
+        if (player->GetQuestStatus(tutorial.Quest) == QUEST_STATUS_INCOMPLETE &&
+            !player->GetQuestObjectiveData(tutorial.Quest, DraenorNavalEquipment::MeetCredit))
+            if (auto const* text = sBroadcastTextStore.LookupEntry(DraenorNavalEquipment::MeetText))
+                menu.AddMenuItem(-1, GossipOptionNpc::None, DB2Manager::GetBroadcastTextValue(text, locale),
+                    creature->GetGUIDLow(), DraenorNavalEquipment::MeetCredit, {}, 0);
+        player->SendPreparedGossip(creature);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        if (action != DraenorNavalEquipment::MeetCredit || sender != creature->GetGUIDLow())
+            return false;
+
+        auto const& tutorial = DraenorNavalEquipment::ForPlayer(*player);
+        if (CanSpeak(*player, *creature, tutorial.Quest) && player->GetQuestStatus(tutorial.Quest) == QUEST_STATUS_INCOMPLETE &&
+            !player->GetQuestObjectiveData(tutorial.Quest, DraenorNavalEquipment::MeetCredit))
+        {
+            player->PlayerTalkClass->ClearMenus();
+            player->PlayerTalkClass->SendCloseGossip();
+            player->KilledMonsterCredit(DraenorNavalEquipment::MeetCredit);
+            if (auto* garrison = player->GetGarrisonPtr())
+                garrison->RefreshNavalEquipmentBlueprint();
+        }
+        return true;
+    }
+
+private:
+    static bool CanSpeak(Player& player, Creature& creature, uint32 quest)
+    {
+        return DraenorNavalEquipment::IsSpecialist(player, creature, quest) && player.GetUnitBeingMoved() == &player &&
+            !player.IsSpectator() && !player.HasPendingTeleport() &&
+            player.GetNPCIfCanInteractWith(creature.GetGUID(), UNIT_NPC_FLAG_GOSSIP) == &creature && player.IsWithinLOSInMap(&creature);
+    }
+};
+
 class spell_draenor_first_destroyer_blueprint : public SpellScript
 {
     PrepareSpellScript(spell_draenor_first_destroyer_blueprint);
@@ -2850,6 +2907,11 @@ void AddDraenorReplacementDestroyerScripts()
     RegisterSpellScript(spell_draenor_collect_replacement_destroyer);
 }
 
+void AddDraenorNavalEquipmentScripts()
+{
+    new npc_draenor_naval_equipment_specialist();
+}
+
 void AddSC_wod_shadowmoon_valley()
 {
     new npc_starfall_khadgar();
@@ -2883,6 +2945,7 @@ void AddSC_wod_shadowmoon_valley()
     AddDraenorNavalTutorialScripts();
     AddDraenorDestroyerTutorialScripts();
     AddDraenorReplacementDestroyerScripts();
+    AddDraenorNavalEquipmentScripts();
     KaraborVision::Register();
     KaraborDefense::Register();
     DenOfSecrets::Register();

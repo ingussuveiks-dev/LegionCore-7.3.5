@@ -231,7 +231,7 @@ void CheckDestroyers()
     auto const* naval = std::getenv("LEGION_NAVAL_COMMANDER_UPDATE");
     auto const* destroyer = std::getenv("LEGION_DESTROYING_COMPETITION_UPDATE");
     Require(shape && naval, "The released transport and Naval Commander prerequisites must be loaded");
-    LoadShipShape(shape, true, naval, true, destroyer);
+    LoadShipShape(shape, ShipyardProbeStage::Destroyer, naval, destroyer);
     CheckDestroyer(false, destroyer != nullptr);
     CheckDestroyer(true, destroyer != nullptr);
 }

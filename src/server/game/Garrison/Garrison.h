@@ -344,6 +344,7 @@ public:
     bool HasCollectedFirstDestroyer() const;
     bool HasCollectedDestroyer(DraenorShipwright::DestroyerTutorial const& tutorial) const;
     bool CanRecruitTutorialDestroyer(uint32 spellId) const;
+    void RefreshNavalEquipmentBlueprint();
     void LoseFirstDestroyer(Follower& follower);
     void FreeShipmentChest(uint32 shipment);
     void FreeShipmentChest(uint32 shipment, std::set<uint32> const& deferredItems,
@@ -382,7 +383,7 @@ protected:
     DraenorShipwright::DestroyerTutorial const& ActiveDestroyerTutorial() const;
     GarrShipment const* GetShipmentForNpc(uint32 entry) const;
     bool CanUseDestroyerWorkshop(ObjectGuid const& actor) const;
-    void PublishTutorialShip(uint32 quest, uint32 entry, Position const& dock);
+    void PublishQuestDockObject(uint32 quest, uint32 entry, Position const& dock, bool requireNearby = true);
     void CollectTutorialDestroyer(GameObject& ship);
     void SaveTutorialShipyardProgress(CharacterDatabaseTransaction& trans);
     GarrisonError CheckBuildingPlacement(uint32 garrPlotInstanceId, uint32 garrBuildingId, bool byQuest = false) const;

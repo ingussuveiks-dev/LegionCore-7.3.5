@@ -19,6 +19,7 @@
 #include "AchievementMgr.h"
 #include "DraenorGemBoutique.h"
 #include "DraenorInnGuests.h"
+#include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "TanaanAssaultBase.h"
 #include "Creature.h"
@@ -1404,6 +1405,7 @@ void Garrison::Update(uint32 diff)
 
     RefreshFirstTransport();
     RefreshFirstDestroyer();
+    RefreshNavalEquipmentBlueprint();
 
     if (GameTime::GetGameTime() > _MissionGen)
     {
@@ -3403,34 +3405,36 @@ void Garrison::RefreshFirstTransport()
         _owner->KilledMonsterCredit(FirstTransportStarted, ObjectGuid::Empty, FirstTransportStartSpell);
 
     Position const dock{workshop.ShipX, workshop.ShipY, workshop.ShipZ, workshop.ShipOrientation};
-    PublishTutorialShip(workshop.Quest, FirstTransportObject, dock);
+    PublishQuestDockObject(workshop.Quest, FirstTransportObject, dock);
 }
 
-void Garrison::PublishTutorialShip(uint32 quest, uint32 entry, Position const& dock)
+void Garrison::PublishQuestDockObject(uint32 quest, uint32 entry, Position const& dock, bool requireNearby)
 {
     Map* map = _owner->GetMap();
     if (auto* existing = map->GetGameObject(_tutorialShipObject))
     {
-        if (!existing->IsQuestObjectExpired() && existing->isSpawned())
+        bool const spentBlueprint = entry == DraenorNavalEquipment::BlueprintObject &&
+            (existing->getLootState() == GO_JUST_DEACTIVATED || (existing->getLootState() == GO_ACTIVATED && existing->loot.isLooted()));
+        if (existing->GetEntry() == entry && !existing->IsQuestObjectExpired() && existing->isSpawned() && !spentBlueprint)
             return;
         existing->Delete();
     }
     _tutorialShipObject.Clear();
-    if (!_owner->IsWithinDist3d(dock.GetPositionX(), dock.GetPositionY(), dock.GetPositionZ(), 80.0f))
+    if (requireNearby && !_owner->IsWithinDist3d(dock.GetPositionX(), dock.GetPositionY(), dock.GetPositionZ(), 80.0f))
         return;
 
     auto ship = std::make_unique<GameObject>();
     auto const rotation = G3D::Matrix3::fromEulerAnglesZYX(dock.GetOrientation(), 0.f, 0.f);
     if (!ship->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), entry, map, 1, dock, rotation, 255, GO_STATE_READY))
     {
-        TC_LOG_ERROR("garrison", "Could not create the tutorial ship %u at shipyard map %u", entry, map->GetId());
+        TC_LOG_ERROR("garrison", "Could not create the tutorial object %u at shipyard map %u", entry, map->GetId());
         return;
     }
     ship->SetRespawnTime(0);
     _owner->BindQuestObject(quest, ship.get());
     if (!ship->EnableQuestScopedCollision() || !map->AddToMap(ship.get()))
     {
-        TC_LOG_ERROR("garrison", "Could not publish the scoped tutorial ship %u at shipyard map %u", entry, map->GetId());
+        TC_LOG_ERROR("garrison", "Could not publish the scoped tutorial object %u at shipyard map %u", entry, map->GetId());
         ship->CleanupsBeforeDelete();
         return;
     }
@@ -3504,7 +3508,20 @@ void Garrison::RefreshFirstDestroyer()
         return;
 
     auto const& workshop = WorkshopForPlayer(*_owner);
-    PublishTutorialShip(tutorial.Quest, tutorial.Ship, Position{workshop.ShipX, workshop.ShipY, workshop.ShipZ, workshop.ShipOrientation});
+    PublishQuestDockObject(tutorial.Quest, tutorial.Ship, Position{workshop.ShipX, workshop.ShipY, workshop.ShipZ, workshop.ShipOrientation});
+}
+
+void Garrison::RefreshNavalEquipmentBlueprint()
+{
+    auto const& tutorial = DraenorNavalEquipment::ForPlayer(*_owner);
+    if (_owner->GetQuestStatus(tutorial.Quest) != QUEST_STATUS_INCOMPLETE || !_owner->CanContact() ||
+        _owner->IsSpectator() || _owner->HasPendingTeleport() || !DraenorShipwright::AtFirstTransportDock(*_owner) ||
+        !_owner->GetQuestObjectiveData(tutorial.Quest, DraenorNavalEquipment::MeetCredit) ||
+        _owner->HasItemCount(DraenorNavalEquipment::BlueprintItem, 1))
+        return;
+
+    PublishQuestDockObject(tutorial.Quest, DraenorNavalEquipment::BlueprintObject,
+        Position{tutorial.BlueprintX, tutorial.BlueprintY, tutorial.BlueprintZ, 0.f}, false);
 }
 
 void Garrison::CollectTutorialDestroyer(GameObject& ship)

@@ -11,28 +11,36 @@
 void AddDraenorNavalTutorialScripts();
 void AddDraenorDestroyerTutorialScripts();
 void AddDraenorReplacementDestroyerScripts();
+void AddDraenorNavalEquipmentScripts();
 
 namespace
 {
 Position const YanasDock{2182.49f, 270.14f, 1.05436f};
 Position const RoarkDock{5410.85f, 5017.62f, 3.1248f};
 
-void LoadShipShape(char const* update, bool navalProbe, char const* navalUpdate, bool destroyerProbe = false, char const* destroyerUpdate = nullptr,
-    bool replacementProbe = false, char const* replacementUpdate = nullptr)
+enum class ShipyardProbeStage { Transport, Naval, Destroyer, Replacement, Equipment };
+
+void LoadShipShape(char const* update, ShipyardProbeStage stage, char const* navalUpdate,
+    char const* destroyerUpdate = nullptr, char const* replacementUpdate = nullptr, char const* equipmentUpdate = nullptr)
 {
+    bool const navalProbe = stage >= ShipyardProbeStage::Naval;
+    bool const destroyerProbe = stage >= ShipyardProbeStage::Destroyer;
+    bool const replacementProbe = stage >= ShipyardProbeStage::Replacement;
+    bool const equipmentProbe = stage == ShipyardProbeStage::Equipment;
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid BETWEEN 25394109 AND 25394113 OR guid BETWEEN 25394125 AND 25394128");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid BETWEEN 25394109 AND 25394113 OR guid BETWEEN 25394125 AND 25394128 OR guid IN(25394139,25394140)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
-    auto const* questRelations = replacementProbe ? "(39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404,39655,39674)" :
+    auto const* questRelations = equipmentProbe ? "(39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404,39655,39666,39674,39675)" :
+        replacementProbe ? "(39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404,39655,39674)" :
         destroyerProbe ? "(39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404)" :
             "(39054,39055,39056,39082,39236,39241,39242,39243,39276)";
     WorldDatabase.DirectPExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN%s", questRelations);
     WorldDatabase.DirectPExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN%s", questRelations);
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404,39655,39674)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404,39655,39666,39674,39675)");
     WorldDatabase.DirectPExecute("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN%s", questRelations);
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(38259,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404,39655,39674)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(38259,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404,39655,39666,39674,39675)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
-        "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(39054,39055,39082,39236,39241,39242,39276,39401,39404,39655,39674)) OR "
+        "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(39054,39055,39082,39236,39241,39242,39276,39401,39404,39655,39666,39674,39675)) OR "
         "(SourceTypeOrReferenceId=15 AND SourceGroup IN(18486,18567))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID IN(18486,18567)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE garrison_shipment SELECT * FROM legion_world.garrison_shipment WHERE ContainerID IN(109,114,115,119,121)");
@@ -51,9 +59,9 @@ void LoadShipShape(char const* update, bool navalProbe, char const* navalUpdate,
     ApplyMigration(update);
     if (navalUpdate)
     {
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_offer_reward SELECT * FROM legion_world.quest_offer_reward WHERE ID IN(39056,39243,39655,39674)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_offer_reward SELECT * FROM legion_world.quest_offer_reward WHERE ID IN(39056,39243,39655,39666,39674,39675)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_offer_reward_locale (PRIMARY KEY (ID,Locale)) "
-            "SELECT * FROM legion_world.quest_offer_reward_locale WHERE ID IN(39056,39243,39655,39674)");
+            "SELECT * FROM legion_world.quest_offer_reward_locale WHERE ID IN(39056,39243,39655,39666,39674,39675)");
         for (auto const* table : {"quest_offer_reward", "quest_offer_reward_locale"})
         {
             auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
@@ -73,8 +81,8 @@ void LoadShipShape(char const* update, bool navalProbe, char const* navalUpdate,
     if (replacementUpdate)
     {
         Require(destroyerUpdate && navalUpdate, "Replacement requires the released destroyer and foreman data");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_locale SELECT * FROM legion_world.quest_template_locale WHERE ID IN(39655,39674)");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives_locale SELECT * FROM legion_world.quest_objectives_locale WHERE ID IN(279793,279794,279821,279822)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_locale SELECT * FROM legion_world.quest_template_locale WHERE ID IN(39655,39666,39674,39675)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives_locale SELECT * FROM legion_world.quest_objectives_locale WHERE ID IN(279793,279794,279804,279815,279821,279822,279823,279824)");
         for (auto const* table : {"quest_template_locale", "quest_objectives_locale"})
         {
             auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
@@ -83,17 +91,23 @@ void LoadShipShape(char const* update, bool navalProbe, char const* navalUpdate,
         }
         ApplyMigration(replacementUpdate);
     }
+    if (equipmentUpdate)
+    {
+        Require(replacementUpdate, "Equipment requires the released replacement quests");
+        ApplyMigration(equipmentUpdate);
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, replacementProbe ?
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, equipmentProbe ?
+        " WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404,39655,39666,39674,39675)" : replacementProbe ?
         " WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404,39655,39674)" : destroyerProbe ?
         " WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404)" : navalProbe ?
         " WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276)" :
         " WHERE ID IN(38259,38574,39054,39055,39082,39236,39241,39242,39276)");
-    LoadBarrensQuests(sql.c_str(), replacementProbe ? 17 : destroyerProbe ? 15 : navalProbe ? 13 : 9);
+    LoadBarrensQuests(sql.c_str(), equipmentProbe ? 19 : replacementProbe ? 17 : destroyerProbe ? 15 : navalProbe ? 13 : 9);
     auto const* shipment = sCharShipmentStore.LookupEntry(FirstTransportOrder);
     Require(shipment && shipment->Duration == 60 && shipment->ContainerID == FirstTransportContainer &&
         shipment->SpellID == FirstTransportStartSpell && shipment->OnCompleteSpellID == FirstTransportPickupSpell,
@@ -108,6 +122,8 @@ void LoadShipShape(char const* update, bool navalProbe, char const* navalUpdate,
             AddDraenorDestroyerTutorialScripts();
         if (replacementUpdate)
             AddDraenorReplacementDestroyerScripts();
+        if (equipmentUpdate)
+            AddDraenorNavalEquipmentScripts();
         sScriptMgr->SwapScriptContext(true);
     }
     if (destroyerUpdate)
@@ -136,7 +152,7 @@ void LoadShipShape(char const* update, bool navalProbe, char const* navalUpdate,
     sAchievementMgr->LoadAchievementCriteriaData();
     sAchievementMgr->LoadRewards();
     sAchievementMgr->LoadCompletedAchievements();
-    ObjectAccessor::SetGuidSize(HighGuid::Player, replacementProbe ? 360730 : destroyerProbe ? 360670 : 360580);
+    ObjectAccessor::SetGuidSize(HighGuid::Player, equipmentProbe ? 360750 : replacementProbe ? 360730 : destroyerProbe ? 360670 : 360580);
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 25394200);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 25394200);
     sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(25394150);
@@ -467,7 +483,7 @@ void CheckShipShape()
     auto const* update = std::getenv("LEGION_SHIP_SHAPE_UPDATE");
     bool const navalProbe = update && std::getenv("LEGION_NAVAL_COMMANDER_PROBE");
     auto const* navalUpdate = std::getenv("LEGION_NAVAL_COMMANDER_UPDATE");
-    LoadShipShape(update, navalProbe, navalUpdate);
+    LoadShipShape(update, navalProbe ? ShipyardProbeStage::Naval : ShipyardProbeStage::Transport, navalUpdate);
     CheckWorkshop(AllianceShipyard, LunarfallWorkshop, YanasDock, false, update != nullptr, navalProbe, navalUpdate);
     CheckWorkshop(HordeShipyard, FrostwallWorkshop, RoarkDock, true, update != nullptr, navalProbe, navalUpdate);
 }

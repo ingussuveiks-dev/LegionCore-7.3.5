@@ -58,6 +58,7 @@
 #include "KhadgarTask.h"
 #include "CookingTheBooks.h"
 #include "BladefuryInfiltration.h"
+#include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "TanaanInvasion.h"
 #include "TanaanAssaultBase.h"
@@ -3616,6 +3617,18 @@ DraenorShipwright::DestroyerTutorial const& DraenorShipwright::ReplacementDestro
     return player.GetTeam() == ALLIANCE ? AllianceReplacementDestroyer : HordeReplacementDestroyer;
 }
 
+DraenorNavalEquipment::EquipmentTutorial const& DraenorNavalEquipment::ForPlayer(Player const& player)
+{
+    return player.GetTeam() == ALLIANCE ? Alliance : Horde;
+}
+
+bool DraenorNavalEquipment::IsSpecialist(Player const& player, Creature const& creature, uint32 quest)
+{
+    auto const& tutorial = ForPlayer(player);
+    return quest == tutorial.Quest && creature.GetEntry() == tutorial.Specialist && creature.GetDBTableGUIDLow() == tutorial.SpecialistSpawn &&
+        DraenorShipwright::AtFirstTransportDock(player);
+}
+
 bool DraenorShipwright::AtFirstTransportDock(Player const& player)
 {
     auto const& shipyard = ShipyardForPlayer(player);
@@ -3642,7 +3655,7 @@ bool IsNavalTutorialReceiver(Player const& player, WorldObject const& source, ui
     auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(player);
     auto const* foreman = source.ToCreature();
     return (quest == tutorial.Quest || quest == DraenorShipwright::DestroyerTutorialForPlayer(player).Quest ||
-        quest == DraenorShipwright::ReplacementDestroyerForPlayer(player).Quest) &&
+        quest == DraenorShipwright::ReplacementDestroyerForPlayer(player).Quest || quest == DraenorNavalEquipment::ForPlayer(player).Quest) &&
         foreman && foreman->GetEntry() == tutorial.Foreman &&
         foreman->GetDBTableGUIDLow() == tutorial.ForemanSpawn && DraenorShipwright::AtFirstTransportDock(player);
 }
@@ -19742,6 +19755,12 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
         if ((DraenorShipwright::IsNavalTutorialQuest(quest_id) || DraenorShipwright::IsDestroyerTutorialQuest(quest_id)) &&
             !IsNavalTutorialReceiver(*this, *source, quest_id))
             continue;
+        if (DraenorNavalEquipment::IsQuest(quest_id))
+        {
+            auto const* specialist = source->ToCreature();
+            if (!specialist || !DraenorNavalEquipment::IsSpecialist(*this, *specialist, quest_id))
+                continue;
+        }
         if (quest_id == DraenorShipwright::FinalAssault)
         {
             if (!IsFinalAssaultReceiver(*this, *source))
@@ -19857,7 +19876,7 @@ bool Player::IsActiveQuest(uint32 quest_id) const
 
 bool Player::CanStartQuestAt(Object const& questgiver, uint32 questId) const
 {
-    if (DraenorShipwright::IsDestroyerTutorialQuest(questId))
+    if (DraenorShipwright::IsDestroyerTutorialQuest(questId) || DraenorNavalEquipment::IsQuest(questId))
     {
         auto const* foreman = questgiver.ToCreature();
         return foreman && IsNavalTutorialReceiver(*this, *foreman, questId) && IsWithinLOSInMap(foreman);
@@ -20002,6 +20021,11 @@ bool Player::CanTakeQuest(Quest const* quest, bool msg)
         if (quest->GetQuestId() != tutorial.Quest || !DraenorShipwright::AtFirstTransportDock(*this) || !GetQuestRewardStatus(previous))
             return false;
     }
+
+    if (DraenorNavalEquipment::IsQuest(quest->GetQuestId()) &&
+        (quest->GetQuestId() != DraenorNavalEquipment::ForPlayer(*this).Quest || !DraenorShipwright::AtFirstTransportDock(*this) ||
+            !GetQuestRewardStatus(DraenorShipwright::ReplacementDestroyerForPlayer(*this).Quest)))
+        return false;
 
     if (quest->GetQuestId() == SealingFate::ArmoryTracker)
         return false;
@@ -20302,6 +20326,12 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
     if (TanaanInvasion::IsQuest(quest->GetQuestId()) && !TanaanInvasion::CanReward(*this, quest->GetQuestId()))
+        return false;
+
+    if (DraenorNavalEquipment::IsQuest(quest->GetQuestId()) &&
+        (quest->GetQuestId() != DraenorNavalEquipment::ForPlayer(*this).Quest || !DraenorShipwright::AtFirstTransportDock(*this) ||
+            !GetQuestObjectiveData(quest->GetQuestId(), DraenorNavalEquipment::MeetCredit) ||
+            !HasItemCount(DraenorNavalEquipment::BlueprintItem, 1)))
         return false;
 
     if (DraenorShipwright::IsDestroyerTutorialQuest(quest->GetQuestId()))
@@ -21400,6 +21430,14 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
         if (!foreman || !IsNavalTutorialReceiver(*this, *foreman, quest_id) ||
             GetNPCIfCanInteractWith(foreman->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) != foreman || !IsWithinLOSInMap(foreman) ||
             !foreman->hasInvolvedQuest(quest_id) || !CanRewardQuest(quest, reward, false))
+            return;
+    }
+    if (DraenorNavalEquipment::IsQuest(quest_id))
+    {
+        auto const* specialist = questGiver ? questGiver->ToCreature() : nullptr;
+        if (!specialist || !DraenorNavalEquipment::IsSpecialist(*this, *specialist, quest_id) ||
+            GetNPCIfCanInteractWith(specialist->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) != specialist || !IsWithinLOSInMap(specialist) ||
+            !specialist->hasInvolvedQuest(quest_id) || !CanRewardQuest(quest, reward, false))
             return;
     }
 
@@ -24650,6 +24688,12 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
         if ((DraenorShipwright::IsNavalTutorialQuest(questId) || DraenorShipwright::IsDestroyerTutorialQuest(questId)) &&
             !IsNavalTutorialReceiver(*this, *questgiver->ToWorldObject(), questId))
             continue;
+        if (DraenorNavalEquipment::IsQuest(questId))
+        {
+            auto const* specialist = questgiver->ToCreature();
+            if (!specialist || !DraenorNavalEquipment::IsSpecialist(*this, *specialist, questId))
+                continue;
+        }
         if (questId == DraenorShipwright::FinalAssault && !IsFinalAssaultReceiver(*this, *questgiver->ToWorldObject()))
             continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
@@ -40816,6 +40860,8 @@ uint32 Player::SelectArfiactSpellForSpec(uint32 specID)
 void Player::OnEnterMap()
 {
     GetPhaseMgr().Recalculate();
+    if (auto* garrison = GetGarrisonPtr())
+        garrison->RefreshNavalEquipmentBlueprint();
 }
 
 void Player::AchieveCriteriaCredit(uint32 criteriaID)

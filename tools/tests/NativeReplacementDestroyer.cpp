@@ -225,7 +225,7 @@ void CheckReplacements()
     auto const* destroyer = std::getenv("LEGION_DESTROYING_COMPETITION_UPDATE");
     auto const* replacement = std::getenv("LEGION_REPLACEMENT_DESTROYER_UPDATE");
     Require(shape && naval && destroyer, "The released naval prerequisites are required");
-    LoadShipShape(shape, true, naval, true, destroyer, true, replacement);
+    LoadShipShape(shape, ShipyardProbeStage::Replacement, naval, destroyer, replacement);
     if (std::getenv("LEGION_REPLACEMENT_DESTROYER_FAILURE"))
     {
         Require(replacement, "Failure and retry require the replacement quest data");
