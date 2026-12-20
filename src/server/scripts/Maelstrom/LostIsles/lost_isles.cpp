@@ -2501,52 +2501,76 @@ public:
     {
         PrepareSpellScript(spell_cola_zero_one_SpellScript);
 
+        bool CanRescue(Player const* player, Creature const* target)
+        {
+            if (!player || !player->IsAlive() || player->GetMapId() != 648 || player->GetZoneId() != 4720 ||
+                player->GetQuestStatus(QUEST_MORALE_BOOST) != QUEST_STATUS_INCOMPLETE || !target ||
+                !target->IsAlive() || !target->IsInWorld() || target->IsDespawn() || !target->InSamePhase(player))
+                return false;
+
+            switch (target->GetEntry())
+            {
+                case NPC_MB_KEZAN_CITIZEN:
+                case NPC_MB_KEZAN_CITIZEN2:
+                    return player->GetQuestObjectiveData(QUEST_MORALE_BOOST, NPC_MB_KEZAN_CITIZEN2) < 6;
+                case NPC_MB_IZI:
+                case NPC_MB_GOOBER:
+                case NPC_MB_ACE:
+                    return !player->GetQuestObjectiveData(QUEST_MORALE_BOOST, target->GetEntry());
+                default:
+                    return false;
+            }
+        }
+
+        SpellCastResult CheckRescue()
+        {
+            auto const* item = GetCastItem();
+            auto* target = GetExplTargetUnit();
+            return item && item->GetEntry() == 52484 &&
+                CanRescue(GetCaster()->ToPlayer(), target ? target->ToCreature() : nullptr)
+                ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+        }
+
         void HandleScript(SpellEffIndex effIndex)
         {
             PreventHitDefaultEffect(effIndex);
 
-            Unit* caster =  GetCaster();
-            if (!caster || caster->GetTypeId() != TYPEID_PLAYER)
+            auto* caster = GetCaster()->ToPlayer();
+            auto* target = GetHitCreature();
+            if (!CanRescue(caster, target))
                 return;
 
-            //if (caster->GetTypeId() == TYPEID_PLAYER &&
-            //    caster->ToPlayer()->GetQuestStatus(QUEST_MORALE_BOOST) != QUEST_STATUS_REWARDED)
-            //    return;
-
-            Unit* target = GetHitUnit();
-            if (!target || !target->ToCreature())
-                return;
-
-            switch(target->GetEntry())
+            switch (target->GetEntry())
             {
                 case NPC_MB_KEZAN_CITIZEN:
                 case NPC_MB_KEZAN_CITIZEN2:
-                    sCreatureTextMgr->SendChat(target->ToCreature(), TEXT_GENERIC_0, caster->GetGUID());
-                    caster->ToPlayer()->KilledMonsterCredit(NPC_MB_KEZAN_CITIZEN2);
+                    sCreatureTextMgr->SendChat(target, TEXT_GENERIC_0, caster->GetGUID());
+                    caster->KilledMonsterCredit(NPC_MB_KEZAN_CITIZEN2);
                     target->SetUInt32Value(UNIT_FIELD_EMOTE_STATE, 0);
                     target->GetMotionMaster()->MoveFollow(caster, 1.0f, 0);
-                    target->ToCreature()->DespawnOrUnsummon(5000);
+                    target->DespawnOrUnsummon(5000);
                     break;
                 case NPC_MB_IZI:
-                    caster->CastSpell(caster, SPELL_FM_IZZY_FREED, true); 
-                    caster->ToPlayer()->KilledMonsterCredit(NPC_MB_IZI);
-                    target->ToCreature()->DespawnOrUnsummon(0);
+                    caster->CastSpell(caster, SPELL_FM_IZZY_FREED, true);
+                    caster->KilledMonsterCredit(NPC_MB_IZI);
+                    target->DespawnOrUnsummon();
                     break;
                 case NPC_MB_GOOBER:
-                    caster->CastSpell(caster, SPELL_FM_GOOBER_FREED, true); 
-                    caster->ToPlayer()->KilledMonsterCredit(NPC_MB_GOOBER);
-                    target->ToCreature()->DespawnOrUnsummon(0);
+                    caster->CastSpell(caster, SPELL_FM_GOOBER_FREED, true);
+                    caster->KilledMonsterCredit(NPC_MB_GOOBER);
+                    target->DespawnOrUnsummon();
                     break;
                 case NPC_MB_ACE:
-                    caster->CastSpell(caster, SPELL_FM_ACE_FREED, true); 
-                    caster->ToPlayer()->KilledMonsterCredit(NPC_MB_ACE);
-                    target->ToCreature()->DespawnOrUnsummon(0);
+                    caster->CastSpell(caster, SPELL_FM_ACE_FREED, true);
+                    caster->KilledMonsterCredit(NPC_MB_ACE);
+                    target->DespawnOrUnsummon();
                     break;
-            }         
+            }
         }
 
         void Register() override
         {
+            OnCheckCast += SpellCheckCastFn(spell_cola_zero_one_SpellScript::CheckRescue);
             OnEffectHitTarget += SpellEffectFn(spell_cola_zero_one_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_DUMMY);
         }
     };

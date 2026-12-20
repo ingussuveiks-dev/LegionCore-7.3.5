@@ -3,10 +3,14 @@
 #undef MULGORE_CLEANSING_NATIVE_SUPPORT_ONLY
 
 #include "CreatureTextMgr.h"
+#include "NPCPackets.h"
 #include "ScriptSystem.h"
 #include "SmartScriptMgr.h"
+#include "SpellPackets.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
+
+#include <thread>
 
 void AddSC_lost_isle();
 
@@ -25,9 +29,12 @@ void LoadKeysAndCola()
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(190104,190105,190178,190106,242591,242563)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid=32689");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry=2908");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(190104,190105,190178,190106,190664,190107,242591,242563,"
+        "242570,242572,242575,242576,242579,242580,242582,242628,242630,242637)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid IN(32689,101700,101714,101723,"
+        "101730,101735,101749,101750,101755,101756)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(2908,202552,202553,202554)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(202552,202553,202554)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(36129,39193)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE zoneId=4720");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=4720) OR "
@@ -35,13 +42,14 @@ void LoadKeysAndCola()
         "(SourceTypeOrReferenceId=13 AND SourceEntry IN(68386,68387,73603,73604,73631)) OR "
         "(SourceTypeOrReferenceId=1 AND SourceEntry IN(49424,52483,52484))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell IN(67852,67853,73065,73568,73607)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid IN(36112,36145,39199)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36112,36143,39199)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell IN(67852,67853,68421,73065,73568,73607) OR (spell=67851 AND quest_start=14242)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE source_type=0 AND entryorguid IN(36112,36145,39199,38441,38647,38746,38409,38745)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36112,36143,39199,38441,38647,38746,38409,38745)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id=14242");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE script_waypoint SELECT * FROM legion_world.script_waypoint WHERE entry=36143");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints SELECT * FROM legion_world.waypoints WHERE entry=38441");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names");
-    for (auto const* name : {"conditions", "creature_template", "spell_area", "spell_script_names"})
+    for (auto const* name : {"conditions", "creature_template", "spell_area", "spell_script_names", "gameobject_loot_template"})
     {
         auto table = WorldDatabase.Query((std::string("SHOW CREATE TABLE ") + name).c_str());
         Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The quest probe requires isolated data before mutations");
@@ -60,6 +68,14 @@ void LoadKeysAndCola()
         "WHERE NOT EXISTS (SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73755 AND ScriptName='spell_lost_isles_mine_cart_exit')");
     WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_lost_isles_mine_cart_offer',AIName='' WHERE entry=39341 AND ScriptName=''");
     WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_lost_isles_mine_cart' WHERE entry=39329 AND ScriptName=''");
+    WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='', ScriptName='FinalUniformAI' WHERE entry=39598 AND VehicleId=696");
+    WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='', ScriptName='FinalPrinceAI' WHERE entry=395820");
+    WorldDatabase.DirectExecute("INSERT INTO spell_script_names SELECT 73991,'spell_lost_isles_summon_final_uniform' WHERE NOT EXISTS "
+        "(SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73991 AND ScriptName='spell_lost_isles_summon_final_uniform')");
+    WorldDatabase.DirectExecute("INSERT INTO spell_script_names SELECT 73989,'spell_lost_isles_board_final_uniform' WHERE NOT EXISTS "
+        "(SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73989 AND ScriptName='spell_lost_isles_board_final_uniform')");
+    // Keep the original admits while making cola replenishment reproducible.
+    WorldDatabase.DirectExecute("UPDATE gameobject_loot_template SET Chance=100 WHERE Item=52484");
     if (auto const* path = std::getenv("LEGION_LOST_ISLES_KEYS_COLA_MIGRATION"))
     {
         std::ifstream input(path);
@@ -78,8 +94,11 @@ void LoadKeysAndCola()
         sQuestDataStore->mExclusiveQuestGroups.emplace(quest->ExclusiveGroup, id);
     }
     LoadMulgoreActors();
+    LootIdSet used;
+    LootTemplates_Gameobject.LoadAndCollectLootIds(used);
     sCreatureTextMgr->LoadCreatureTexts();
     sSpellMgr->LoadSpellAreas();
+    sSmartWaypointMgr->LoadFromDB();
     sSmartScriptMgr->LoadSmartAIFromDB();
     sScriptDataStore->LoadQuestStartScripts();
     sScriptDataStore->LoadSpellScriptNames();
@@ -126,9 +145,42 @@ void CheckKeys(Map& map)
     auto* rider = player.GetVehicleCreatureBase();
     Require(rider && rider->GetEntry() == Gyrochoppa && rider->ToTempSummon() &&
         rider->ToTempSummon()->GetSummonerGUID() == player.GetGUID(), "Precious Cargo acceptance must create and board the native aircraft");
-    player.ExitVehicle();
-    Abandon(player, PreciousCargo);
-    std::cout << "PASS Quest 14241 original pilot loot, aircraft reward and native Precious Cargo boarding" << std::endl;
+    Position const arrival(971.514f, 3802.34f, 14.3616f);
+    auto const suit = rider->GetGUID();
+    for (uint32 elapsed = 0; elapsed < 180000 && player.GetVehicle(); elapsed += 100)
+    {
+        auto* current = map.GetCreature(suit);
+        if (!current)
+            break;
+        current->Update(100);
+        Advance(player, 100);
+        map.MoveAllCreaturesInMoveList();
+        map.RemoveAllObjectsInRemoveList();
+    }
+    std::cout << "POINT Gyrochoppa landing distance=" << player.GetDistance(arrival) << " vehicle=" << bool(player.GetVehicle())
+        << " mover=" << (player.GetUnitBeingMoved() == &player) << " objective=" << player.GetQuestObjectiveData(PreciousCargo, 36145) << std::endl;
+    Require(!player.GetVehicle() && player.GetUnitBeingMoved() == &player && player.GetDistance(arrival) < 3.f &&
+        !player.GetQuestObjectiveData(PreciousCargo, 36145), "The original six-point route must end on the Vengeance Wake with native disembark and restored control");
+    for (uint64 spawn : {190664u, 190106u})
+    {
+        auto& cargo = *Spawn(map, 36145, spawn);
+        VisitMulgore(player, cargo);
+        WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+        hello.Unit = cargo.GetGUID();
+        player.GetSession()->HandleGossipHelloOpcode(hello);
+        Advance(player, 100);
+        if (spawn == 190106u)
+        {
+            Require(player.GetQuestObjectiveData(PreciousCargo, 36145) == 1, "The shipboard Thrall must credit locating the cargo");
+            Reward(player, cargo, PreciousCargo);
+            Require(player.GetQuestRewardStatus(PreciousCargo), "Shipboard Thrall must reward Precious Cargo");
+            Accept(player, cargo, 14326);
+            Require(player.IsActiveQuest(14326), "Shipboard Thrall must offer Meet Me Up Top after Cargo");
+        }
+        else
+            Require(!player.GetQuestObjectiveData(PreciousCargo, 36145), "The distant out-of-phase actor must leave the cargo objective open");
+    }
+    std::cout << "PASS original Precious Cargo flight, landing, shipboard reward and Meet Me Up Top offer" << std::endl;
 }
 
 void CheckCola(Map& map)
@@ -177,8 +229,84 @@ void CheckCola(Map& map)
     VisitMulgore(owner, follower);
     Accept(owner, follower, MoraleBoost);
     Require(owner.IsActiveQuest(MoraleBoost) && owner.GetItemCount(RescueCola) == 1, "The summoned Greely must offer Morale Boost with its separate quest item");
+    auto& citizen = *Spawn(map, 38745, 242576);
+    VisitMulgore(owner, citizen);
+    Require(citizen.InSamePhase(&owner) && citizen.IsWithinLOSInMap(&owner), "The selected citizen must be an actual visible mine-phase original");
+    auto use = [](LootPlayer& player, Creature& target)
+    {
+        auto* item = player.GetItemByEntry(RescueCola);
+        Require(item != nullptr, "The native item-use packet requires a carried Kaja'Cola Zero-One");
+        auto const& effects = item->GetTemplate()->Effects;
+        auto const drink = std::find_if(effects.begin(), effects.end(), [](auto effect) { return effect->SpellID == 73583; });
+        Require(drink != effects.end() && (*drink)->CoolDownMSec == 1500, "The original item must retain its short native cooldown");
+        WorldPackets::Spells::ItemUse packet{WorldPacket(CMSG_USE_ITEM)};
+        packet.itemGUID = item->GetGUID();
+        packet.bagIndex = item->GetBagSlot();
+        packet.slot = item->GetSlot();
+        packet.Cast.SpellID = 73583;
+        packet.Cast.Target.Flags = TARGET_FLAG_UNIT;
+        packet.Cast.Target.Unit = target.GetGUID();
+        player.GetSession()->HandleUseItemOpcode(packet);
+        Advance(player, 1500);
+        std::this_thread::sleep_for(std::chrono::milliseconds((*drink)->CoolDownMSec + 100));
+        GameTime::UpdateGameTimers();
+    };
+    auto lootCan = [&](uint32 spawn)
+    {
+        auto const* placement = sObjectMgr->GetGOData(spawn);
+        Require(placement, "The original mine cola can must exist");
+        map.LoadGrid(placement->posX, placement->posY);
+        auto* can = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(LostIsles, placement->id, spawn));
+        Require(can != nullptr, "The original mine can must load");
+        VisitMulgore(owner, *can);
+        Require(can->InSamePhase(&owner) && can->ActivateToQuest(&owner), "The original mine can must admit the active Morale Boost player");
+        can->Update(10000);
+        Require(can->getLootState() == GO_READY && can->GetGOInfo()->GetLockId() == 1818 &&
+            owner.CastSpell(can, 61437, false) == SPELL_CAST_OK, "The native opening spell must accept the original cola lock");
+        Tick(owner, 6000);
+        Require(owner.GetLootGUID() == can->GetGUID(), "Opening the original can must publish native loot");
+        auto* loot = can->IsPersonal() ? owner.GetPersonalLoot(can->GetGUID()) : &can->loot;
+        Require(loot != nullptr, "The original cola can must have a loot container");
+        WorldPackets::Loot::LootResponse response;
+        loot->BuildLootResponse(response, &owner, ALL_PERMISSION);
+        auto entry = std::find_if(response.Items.begin(), response.Items.end(),
+            [](auto const& row) { return row.Loot.ItemID == RescueCola; });
+        Require(entry != response.Items.end(), "An actual can must offer the replenishment for Morale Boost");
+        WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+        take.Loot.push_back({loot->GetGUID(), entry->LootListID});
+        owner.GetSession()->HandleAutostoreLootItemOpcode(take);
+        WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+        release.Unit = can->GetGUID();
+        owner.GetSession()->HandleLootRelease(release);
+    };
+    lootCan(101700);
+    bool const moraleBaseline = std::getenv("LEGION_LOST_ISLES_MORALE_BASELINE");
+    if (!moraleBaseline)
+    {
+        VisitMulgore(owner, assistant);
+        use(owner, assistant);
+        Require(owner.GetItemCount(RescueCola) == 2 && !assistant.IsDespawn(),
+            "Using cola on a non-captive must preserve both servings");
+    }
+    VisitMulgore(owner, citizen);
+    Require(owner.GetItemCount(RescueCola) == 2, "The starter and one genuine can must supply two uses");
+    use(owner, citizen);
+    Require(owner.GetQuestObjectiveData(MoraleBoost, 38409) == 1 && citizen.IsDespawn() && owner.GetItemCount(RescueCola) == 1,
+        "An original captive must take one serving and award exactly one rescue");
+    citizen.Update(1600);
+    use(owner, citizen);
+    if (moraleBaseline)
+    {
+        Require(owner.GetQuestObjectiveData(MoraleBoost, 38409) == 2 && !owner.GetItemCount(RescueCola),
+            "The original Morale Boost must consume the second serving and count the same departing captive");
+        std::cout << "EXPECTED COUNTERFACTUAL one departing captive consumes two servings and counts twice" << std::endl;
+        return;
+    }
+    Require(owner.GetQuestObjectiveData(MoraleBoost, 38409) == 1 && owner.GetItemCount(RescueCola) == 1,
+        "A departing citizen must retain one credit, with the second serving still in inventory");
     Abandon(owner, MoraleBoost);
     Require(!owner.GetItemCount(RescueCola), "Abandoning Morale Boost must remove its starter cola");
+    VisitMulgore(owner, assistant);
     Tick(owner, 12000);
     followers.clear();
     owner.GetCreatureListWithEntryInGrid(followers, Greely, 30.f);
@@ -193,6 +321,38 @@ void CheckCola(Map& map)
     owner.GetCreatureListWithEntryInGrid(followers, Greely, 30.f);
     Require(followers.size() == 1 && followers.front()->GetGUID() != first &&
         followers.front()->ToTempSummon()->GetSummonerGUID() == owner.GetGUID(), "Mine-entry recovery must restore one missing personal assistant");
+    auto& rejoined = *followers.front();
+    VisitMulgore(owner, rejoined);
+    Accept(owner, rejoined, MoraleBoost);
+    Require(owner.IsActiveQuest(MoraleBoost) && owner.GetItemCount(RescueCola) == 1 &&
+        !owner.GetQuestObjectiveData(MoraleBoost, 38409), "Reaccepting Morale Boost must restore its starter item and clear the previous attempt");
+    struct Rescue
+    {
+        uint32 Entry;
+        uint32 Spawn;
+        uint32 Can;
+        uint32 Objective;
+        uint32 Count;
+    };
+    for (auto const& rescue : {Rescue{38409, 242572, 0, 38409, 1}, Rescue{38745, 242570, 101714, 38409, 2},
+        Rescue{38745, 242575, 101723, 38409, 3}, Rescue{38409, 242579, 101730, 38409, 4},
+        Rescue{38409, 242580, 101735, 38409, 5}, Rescue{38746, 242628, 101749, 38746, 1},
+        Rescue{38647, 242630, 101750, 38647, 1}, Rescue{38441, 242637, 101755, 38441, 1},
+        Rescue{38745, 242582, 101756, 38409, 6}})
+    {
+        auto* actor = Spawn(map, rescue.Entry, rescue.Spawn);
+        if (rescue.Can)
+            lootCan(rescue.Can);
+        VisitMulgore(owner, *actor);
+        Require(actor->InSamePhase(&owner) && actor->IsAlive(), "The real rescue target must be present in the mine phase");
+        use(owner, *actor);
+        Require(owner.GetQuestObjectiveData(MoraleBoost, rescue.Objective) == rescue.Count,
+            "Each native rescue must satisfy its own objective one time");
+    }
+    VisitMulgore(owner, rejoined);
+    Reward(owner, rejoined, MoraleBoost);
+    Require(owner.GetQuestRewardStatus(MoraleBoost), "The original personal Greely must reward all nine real rescues");
+    std::cout << "PASS Morale Boost rejects repeated and unrelated targets, accepts all nine real rescues and rewards" << std::endl;
     // The full cart ride is exercised by NativeLostIslesMineCart. Drive its
     // normal quest completion dispatcher here to check the earlier actor.
     owner.AddQuest(sQuestDataStore->GetQuestTemplate(25184), nullptr);
