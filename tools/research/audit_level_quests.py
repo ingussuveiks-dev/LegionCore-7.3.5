@@ -539,6 +539,15 @@ LEGACY_ZERO_OBJECTIVES = {
     (40373, 286169, 0, 100166, 0): 39687,
     (42449, 284257, 1, 137621, 0): 42448,
 }
+
+# These placed creatures award quest credit from their linked handlers.
+LOST_ISLES_SCRIPT_CREDIT = {
+    (24671, 266420, 38117, 10): (
+        52712, 71170, 0, "npc_wild_clucker", "?SpellHit@npc_wild_cluckerAI@npc_wild_clucker@@", (38111,)),
+    (24864, 265690, 38413, 12): (
+        50602, 71914, 71917, "npc_naga_hatchling", "?OnSpellClick@npc_naga_hatchlingAI@npc_naga_hatchling@@",
+        (38412, 44578, 44579, 44580)),
+}
 # Confirmed retired and superseded routes, matched by quest ID and category.
 RETIRED_QUESTS = (
     ("quest_info", 85, "Pandaria Challenge Mode season", {31519, 31520, 31522, 31523, 31524, 31525,
@@ -1324,6 +1333,26 @@ class Audit:
             return name
         return None
 
+    def lost_isles_script_credit(self, quest, objective, credit, amount, provided_item):
+        route = LOST_ISLES_SCRIPT_CREDIT.get((quest, objective, credit, amount))
+        if route is None:
+            return None
+        item, spell, click, script, symbol, creatures = route
+        if (provided_item != item or spell not in self.spells or
+                not any(effect[1] == spell and effect[2] == 0 for effect in self.item_effects.get(item, ())) or
+                (click and click not in self.spells)):
+            return None
+        actors = sorted(entry for entry in creatures
+                        if self.creatures.get(entry, {}).get("ScriptName") == script
+                        and any(number(row, "map") == 648 and number(row, "spawnMask")
+                                for row in self.spawns["npc"].get(entry, ()))
+                        and (not click or any(number(row, "spell_id") == click for row in self.spell_click.get(entry, ()))))
+        if not actors or not self.e.linked_object_symbols(((symbol, "scripts:lost_isles.obj"),)):
+            return None
+        self.record_script(script)
+        return {"actors": actors, "map": 648, "item": item, "spell": spell, "spell_click": click,
+                "script": script, "linked_handler": symbol}
+
     @cache
     def actor(self, kind, entry):
         if kind == "go":
@@ -1652,11 +1681,14 @@ class Audit:
                 detail["credit_aliases"] = [[a, self.spawn_info("npc", a)] for a in aliases]
                 detail["credit_effects"] = self.credit.get(entry, []) if kind == 0 else []
                 detail["smart_credit"] = self.smart_credit.get(entry, []) if kind in (0, 2) else []
+                linked_credit = self.lost_isles_script_credit(quest, oid, entry, amount, number(row, "StartItem")) if kind == 0 else None
+                if linked_credit:
+                    detail["linked_creature_credit"] = linked_credit
                 placed_or_summoned_alias = any(source["spawn_count"] or source["summon_references"] or
                                                source.get("garrison_placements")
                                                for _, source in detail["credit_aliases"])
                 if not (actor["spawn_count"] or actor["summon_references"] or detail["credit_effects"] or
-                        detail["smart_credit"] or actor.get("garrison_placements") or placed_or_summoned_alias):
+                        detail["smart_credit"] or actor.get("garrison_placements") or placed_or_summoned_alias or linked_credit):
                     findings.add("objective_actor_or_credit_route_untraced")
                 if kind == 2:
                     if actor["static_unphased_ungated_count"]:

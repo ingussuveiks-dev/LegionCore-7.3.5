@@ -427,3 +427,5 @@ Abos TDB arhīvos apstiprināti deviņi agrākie Durotar ieraksti. Septiņi papi
 Abos TDB arhīvos apstiprināti septiņi izņemti Lost Isles kvesti. Pašreizējie *Cluster Cluck* un *Irresistible Pool Pony* paliek auditā ar atvērtu mērķu ieskaiti. Katalogā palikuši 5 439 neizsekoti sākumi. Visas 51 audita pārbaudes izgāja. [Agrāko Lost Isles kvestu audits](lost-isles-retired-routes-2026-12-20.md)
 
 Sassy brauciens uz Bladefist Bay tagad prasa pieņemtu *Warchief’s Emissary* un Thrall sūtījumu somā. Serverī izgāja atmešana un atkārtota pieņemšana, īstā pārcelšanās, sūtījuma nodošana un nākamā kvesta emblēma. Darba starts un izslēgšana pabeigti bez jaunām kļūdām. Kopā izņemtas 1 827 datnes ar 98 125 142 220 baitiem. [Lost Isles pārcelšanās audits](lost-isles-emissary-departure-2026-12-20.md)
+
+Katalogs tagad sasaista *Cluster Cluck* un *Irresistible Pool Pony* ieskaiti ar aktuālajiem aktieriem, priekšmetiem un darba izpildfaila apstrādātājiem. Palicis 1 029 neizsekots aktiera vai ieskaites ceļš. Visas 52 kataloga pārbaudes izgāja. [Lost Isles ieskaites audits](lost-isles-linked-objective-credit-2026-12-20.md)

@@ -1,16 +1,53 @@
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
 
 from audit_level_quests import (
-    LEGACY_ZERO_OBJECTIVES, audit_prerequisites, classify_instance_rewards, classify_retired_route,
+    Audit, LEGACY_ZERO_OBJECTIVES, audit_prerequisites, classify_instance_rewards, classify_retired_route,
     lfg_reward_sources, pvp_reward_sources, quest_prerequisites, scenario_reward_sources,
 )
 
 
 class InstanceRewardAuditTest(unittest.TestCase):
+    def test_lost_isles_credit_requires_the_linked_handler_and_matching_live_inputs(self):
+        examples = (
+            ((24671, 266420, 38117, 10, 52712), 38111, 71170, 0,
+             "npc_wild_clucker", "?SpellHit@npc_wild_cluckerAI@npc_wild_clucker@@"),
+            ((24864, 265690, 38413, 12, 50602), 38412, 71914, 71917,
+             "npc_naga_hatchling", "?OnSpellClick@npc_naga_hatchlingAI@npc_naga_hatchling@@"),
+        )
+        for key, entry, spell, click, script, symbol in examples:
+            with self.subTest(quest=key[0]):
+                audit = Audit.__new__(Audit)
+                audit.e = SimpleNamespace(linked_object_symbols=lambda symbols: symbols == ((symbol, "scripts:lost_isles.obj"),))
+                audit.cpp_names = set()
+                audit.creatures = {entry: {"ScriptName": script}}
+                spawn = {"map": "648", "spawnMask": "1"}
+                audit.spawns = {"npc": {entry: [spawn]}}
+                audit.spells = {spell, click}
+                audit.item_effects = {key[4]: [(key[4], spell, 0, 0)]}
+                audit.spell_click = {entry: [{"spell_id": str(click)}]} if click else {}
+                traced = audit.lost_isles_script_credit(*key)
+                self.assertEqual(traced["actors"], [entry])
+                self.assertEqual(traced["linked_handler"], symbol)
+                self.assertIsNone(audit.lost_isles_script_credit(*key[:3], key[3] + 1, key[4]))
+                self.assertIsNone(audit.lost_isles_script_credit(*key[:4], 0))
+                if click:
+                    saved_click = audit.spell_click.pop(entry)
+                    self.assertIsNone(audit.lost_isles_script_credit(*key))
+                    audit.spell_click[entry] = saved_click
+                spawn["map"] = "1"
+                self.assertIsNone(audit.lost_isles_script_credit(*key))
+                spawn["map"] = "648"
+                audit.creatures[entry]["ScriptName"] = ""
+                self.assertIsNone(audit.lost_isles_script_credit(*key))
+                audit.creatures[entry]["ScriptName"] = script
+                audit.e.linked_object_symbols = lambda symbols: False
+                self.assertIsNone(audit.lost_isles_script_credit(*key))
+
     def test_removed_quest_groups_leave_new_offers_and_item_findings_visible(self):
         examples = (
             (9, (6,)), (440, (10, 32, 110, 113, 162)), (357, (4267,)), (1517, (2202,)),
