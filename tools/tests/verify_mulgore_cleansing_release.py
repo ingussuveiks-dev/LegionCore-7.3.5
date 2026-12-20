@@ -28,6 +28,16 @@ verify_calls("?EffectQuestComplete@Spell@@", "SpellEffects", "?IsWellInRange@Mul
              "?GetQuestCancellationReceipt@Player@@", "?CompleteQuest@Player@@", "?TakeCastItem@Spell@@")
 verify_calls("?TakeQuestSourceItem@Player@@", "Player", "?GetQuestStatus@Player@@")
 
+northern_gathering = (
+    (743, 0, 4751, 8, 0, 0),
+    (744, 0, 4752, 6, 4753, 6),
+    (761, 0, 4769, 8, 0, 0),
+    (861, 0, 5203, 4, 0, 0),
+    (26188, 766, 4805, 1, 0, 0),
+)
+for row in northern_gathering:
+    assert struct.pack("<6I", *row) in native["binary"], row
+
 wells = (
     (4975, 24440, 5411, 2913, 32659, 6),
     (4977, 24456, 5415, 2911, 32604, 7),

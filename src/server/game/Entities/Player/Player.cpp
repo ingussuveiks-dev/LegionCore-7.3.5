@@ -21578,26 +21578,34 @@ void AddMulgoreAbandonmentItems(Player& player, uint32 questId, QuestItemRemoval
         uint32 SecondCount;
     };
 
-    constexpr GatheringQuest gathering[] = {
+    static constexpr GatheringQuest gathering[] = {
         {20440, 748, 4758, 6, 4759, 4},
         {24441, 756, 4801, 6, 4802, 6},
         {24523, 759, 4803, 8, 0, 0},
         {26180, 765, 4819, 1, 0, 0},
+        {743, 0, 4751, 8, 0, 0},
+        {744, 0, 4752, 6, 4753, 6},
+        {761, 0, 4769, 8, 0, 0},
+        {861, 0, 5203, 4, 0, 0},
+        {26188, 766, 4805, 1, 0, 0},
     };
 
     auto const entry = std::find_if(std::begin(gathering), std::end(gathering), [questId](GatheringQuest const& row)
     {
-        return questId == row.Current || questId == row.Earlier;
+        return questId == row.Current || (row.Earlier && questId == row.Earlier);
     });
     if (entry == std::end(gathering))
         return;
 
     uint32 const other = questId == entry->Current ? entry->Earlier : entry->Current;
-    QuestStatus const status = player.GetQuestStatus(other);
-    if (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE)
-        return;
+    if (other)
+    {
+        QuestStatus const status = player.GetQuestStatus(other);
+        if (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE)
+            return;
+    }
 
-    // The earlier Wildmane request could leave eight quest-only teeth in a saved log.
+    // Keep a shared stack while another accepted version still needs it.
     items.Add(entry->FirstItem, entry->FirstCount);
     items.Add(entry->SecondItem, entry->SecondCount);
 }

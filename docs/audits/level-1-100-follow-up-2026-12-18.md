@@ -389,3 +389,5 @@ Morin septiņu darbinieku *The Venture Co.* piedāvā pēc karavānas dokumentu 
 *Last Rites, First Rites* atjaunota Hawkwind četru repliku atvadu runa un ziedojuma ieskaite pie īstā kapa. Serverī pārbaudīti divi klausītāji, attālināta lietojuma atteikums, viena ziedojuma ieskaite, atlīdzība un nodošana pie Dyami. Kopā izņemti 1 705 faili ar 92 854 000 535 baitiem. [Kapa ziedojuma audits](mulgore-funeral-offering-2026-12-20.md)
 
 *Rite of the Winds* darba serverī atjaunots ērgļa lidojums no Dyami līdz Bloodhoof Village. Izgāja īstā iekāpšana, lidojums, izkāpšana, vadības atgūšana un Ahmo atlīdzība. Pārbaudīta arī pārtraukta lidojuma aizvākšana un atkārtota pieņemšana. Kopā izņemti 1 714 faili ar 93 344 317 137 baitiem. [Ērgļa lidojuma audits](mulgore-rite-of-the-winds-2026-12-20.md)
+
+Pieciem Mulgore vākšanas kvestiem novērsta materiālu palikšana somā pēc atmešanas. Serverī izgāja īsts laupījums, atkārtota savākšana un atlīdzība. Saglabāts kopīgais priekšmets iepriekš pieņemtajam *Mazzranache*. Kopā izņemti 1 726 faili ar 93 899 653 099 baitiem. [Ziemeļu Mulgore vākšanas audits](mulgore-northern-gathering-2026-12-20.md)
