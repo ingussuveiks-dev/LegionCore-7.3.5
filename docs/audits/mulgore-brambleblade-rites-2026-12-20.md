@@ -1,0 +1,9 @@
+# Brambleblade rituāli un A Sacred Burial
+
+*Rite of Courage* 14456 un *Rite of Honor* 14460 pēc atmešanas atstāja somā Bristleback Bracers 49535 un Chief Squealer’s Claw 50473. Abi materiāli darba datos krīt tikai pie aktīva kvesta. Atmešanas ceļš tagad izņem līdz septiņām aprocēm un vienam nagam atbilstoši katra kvesta mērķim.
+
+Kontroles zondē abi kvesti paturēja materiālu. Ar labojumu zonde pārbaudīja atteikumu pirms priekšnoteikumiem, pieņemšanu pie Adana, vietējo līķu laupījumu, atmešanu, atkārtotu savākšanu, atlīdzību pie Adana vai Chief Hawkwind un materiālu noņemšanu. Priekšnoteikumu atlīdzību ieraksti šai pārbaudei sagatavoti zondē. Blakus esošais *A Sacred Burial* 833 izgāja bez darba datu izmaiņām. Septiņi sakauti Bristleback Interlopers atstāja kvestu nepabeigtu, astoto pieveica pets, un Raintotem piešķīra atlīdzību. Abu vietu pilna klienta izspēle vēl jāpārbauda. [Native zonde](../../tools/tests/NativeMulgoreRedRocks.cpp)
+
+Atkārtoti izgāja arī pieci iepriekšējie vākšanas kvesti un abu *Mazzranache* variantu kopīgais materiāls. Darba EXE SHA-256 ir `820D967162BC34E3BDCD8C14FED4A246B9360C119AA3C52C45D833E973F2548C`. Pārbaudīta faktiskā *Player.obj* saite, jaunie materiālu daudzumi izpildfailā, iepriekšējie aku, kapa, ērgļa un *War Dance* ceļi, kā arī darba starts un korekta izslēgšana. Kontroles, labotajās un pēc izvietošanas zondēs un darba startā nebija jaunu servera brīdinājumu, kļūdu, avāriju vai `DBErrors.log` ierakstu. [PE pārbaude](../../tools/tests/verify_mulgore_cleansing_release.py)
+
+Arhīvā `fixed/2026-12-20-mulgore-battle-rites` ir 80 pārbaudītas datnes. Manifesta SHA-256 ir `CE5FDAE80ABBB91FEEDA532CC6469A680EA73F0B658130E9241A1A41B1B51983`. Izņemtas 12 pagaidu būves un vecākas atrites datnes ar 555 184 501 baitu. Dzēšanas manifesta SHA-256 ir `45C98C6E54ED0C7159293BEAC44E6FCB616A2048D74F8424E2DF104485EB3F02`.

@@ -393,3 +393,5 @@ Morin septiņu darbinieku *The Venture Co.* piedāvā pēc karavānas dokumentu 
 Pieciem Mulgore vākšanas kvestiem novērsta materiālu palikšana somā pēc atmešanas. Serverī izgāja īsts laupījums, atkārtota savākšana un atlīdzība. Saglabāts kopīgais priekšmets iepriekš pieņemtajam *Mazzranache*. Kopā izņemti 1 726 faili ar 93 899 653 099 baitiem. [Ziemeļu Mulgore vākšanas audits](mulgore-northern-gathering-2026-12-20.md)
 
 Četri Mulgore piegādes kvesti 6361–6364 serverī izgāja no Varg līdz Thunder Bluff un atpakaļ. Pārbaudīti abi bezmaksas taksometra lidojumi, vadības atgūšana un piegādes priekšmetu atmešana, atkārtota saņemšana un nodošana. Kopā izņemti 1 729 faili ar 93 965 393 438 baitiem. [Mulgore piegādes audits](mulgore-flight-deliveries-2026-12-20.md)
+
+*Rite of Courage* un *Rite of Honor* pēc atmešanas aizvāc jau savāktos kvesta materiālus. Abiem izgāja īsts laupījums, atkārtota pieņemšana un atlīdzība. *A Sacred Burial* darba serverī izgāja astoņus pretiniekus, peta beigu sitienu un atlīdzību pie Raintotem. Kopā izņemts 1 741 fails ar 94 520 577 939 baitiem. [Brambleblade rituālu audits](mulgore-brambleblade-rites-2026-12-20.md)

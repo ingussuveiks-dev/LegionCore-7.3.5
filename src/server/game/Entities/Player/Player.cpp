@@ -21588,6 +21588,8 @@ void AddMulgoreAbandonmentItems(Player& player, uint32 questId, QuestItemRemoval
         {761, 0, 4769, 8, 0, 0},
         {861, 0, 5203, 4, 0, 0},
         {26188, 766, 4805, 1, 0, 0},
+        {14456, 0, 49535, 7, 0, 0},
+        {14460, 0, 50473, 1, 0, 0},
     };
 
     auto const entry = std::find_if(std::begin(gathering), std::end(gathering), [questId](GatheringQuest const& row)
