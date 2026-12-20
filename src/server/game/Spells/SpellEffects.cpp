@@ -40,6 +40,7 @@
 #include "CreatureTextMgr.h"
 #include "DatabaseEnv.h"
 #include "Dozercism.h"
+#include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "TanaanInvasion.h"
 #include "DuelPackets.h"
@@ -517,7 +518,7 @@ pEffect SpellEffects[TOTAL_SPELL_EFFECTS] =
     &Spell::EffectNULL,                                     //241 SPELL_EFFECT_241
     &Spell::EffectGiveArtifactPowerNoBonus,                 //242 SPELL_EFFECT_GIVE_ARTIFACT_POWER_NO_BONUS
     &Spell::EffectApplyEnchantIllusion,                     //243 SPELL_EFFECT_APPLY_ENCHANT_ILLUSION
-    &Spell::EffectNULL,                                     //244 SPELL_EFFECT_LEARN_FOLLOWER_ABILITY
+    &Spell::EffectInstallBlastFurnace,                       //244 SPELL_EFFECT_LEARN_FOLLOWER_ABILITY
     &Spell::EffectUpgradeHeirloom,                          //245 SPELL_EFFECT_UPGRADE_HEIRLOOM
     &Spell::EffectNULL,                                     //246 SPELL_EFFECT_FINISH_GARRISON_MISSION
     &Spell::EffectAddGarrisonMission,                       //247 SPELL_EFFECT_ADD_GARRISON_MISSION2
@@ -9120,6 +9121,9 @@ void Spell::EffectKillCreditPersonal(SpellEffIndex effIndex)
     if (!unitTarget || !unitTarget->IsPlayer())
         return;
 
+    if (m_spellInfo->Id == DraenorNavalEquipment::BlastFurnaceSpell)
+        return;
+
     if (m_spellInfo->Id == CookingTheBooks::Felblind)
     {
         auto* player = unitTarget->ToPlayer();
@@ -10958,6 +10962,23 @@ void Spell::EffectReTrainFollower(SpellEffIndex /*effIndex*/)
 
     if (Garrison* garrison = player->GetGarrison())
         garrison->ReTrainFollower(m_spellInfo, m_miscData[0]);
+}
+
+void Spell::EffectInstallBlastFurnace(SpellEffIndex effIndex)
+{
+    using namespace DraenorNavalEquipment;
+    if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET || m_spellInfo->Id != BlastFurnaceSpell ||
+        effIndex != EFFECT_2 || unitTarget != m_caster || !m_CastItem || m_CastItem->GetEntry() != BlastFurnaceItem)
+        return;
+
+    auto* player = m_caster->ToPlayer();
+    auto* garrison = player ? player->GetGarrisonPtr() : nullptr;
+    if (!garrison || !garrison->InstallBlastFurnace(uint32(m_miscData[0]), uint32(m_miscData[1])))
+        return;
+
+    TakeReagents(true);
+    garrison->RefreshNavalBlockade();
+    garrison->SaveDestroyerTutorialProgress();
 }
 
 void Spell::EffectChangeFollowerVitality(SpellEffIndex /*effIndex*/)

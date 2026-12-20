@@ -1,5 +1,6 @@
 
 #include "GarrisonFollower.h"
+#include "DraenorNavalEquipment.h"
 #include "Garrison.h"
 #include "GarrisonMgr.h"
 
@@ -184,9 +185,14 @@ uint32 Follower::GiveXP(uint32 xp)
     else
     {
         ++PacketInfo.Quality;
-        PacketInfo.AbilityID = sGarrisonMgr.RollFollowerAbilities(sGarrFollowerStore.LookupEntry(PacketInfo.GarrFollowerID), PacketInfo.Quality, Faction, false);
-        for (auto const& itr : ItemTraits)
-            PacketInfo.AbilityID[itr.first] = itr.second;
+        if (TypeID == FollowerType::Shipyard)
+            FillShipEquipmentSlots();
+        else
+        {
+            PacketInfo.AbilityID = sGarrisonMgr.RollFollowerAbilities(sGarrFollowerStore.LookupEntry(PacketInfo.GarrFollowerID), PacketInfo.Quality, Faction, false);
+            for (auto const& itr : ItemTraits)
+                PacketInfo.AbilityID[itr.first] = itr.second;
+        }
 
         if (PacketInfo.Quality == FOLLOWER_QUALITY_TITLE)
             PacketInfo.Vitality = 1;
@@ -195,6 +201,26 @@ uint32 Follower::GiveXP(uint32 xp)
     }
 
     return xp + GiveXP(xp - XPToMax);
+}
+
+void Follower::FillShipEquipmentSlots()
+{
+    using namespace DraenorNavalEquipment;
+    if (TypeID != FollowerType::Shipyard || PacketInfo.Quality < FOLLOWER_QUALITY_RARE)
+        return;
+
+    auto& abilities = PacketInfo.AbilityID;
+    size_t const slots = std::count_if(abilities.begin(), abilities.end(), [](uint32 id)
+    {
+        auto const* ability = sGarrAbilityStore.LookupEntry(id);
+        return ability && ability->GarrFollowerTypeID == FollowerType::Shipyard && !(ability->Flags & GARRISON_ABILITY_FLAG_TRAIT);
+    });
+    if (!slots)
+        abilities.insert(abilities.begin(), RareEquipmentSlot);
+    if (slots < 2 && PacketInfo.Quality >= FOLLOWER_QUALITY_EPIC)
+        abilities.insert(abilities.begin() + 1, EpicEquipmentSlot);
+    if (!slots || (slots < 2 && PacketInfo.Quality >= FOLLOWER_QUALITY_EPIC))
+        db_state_ability = DB_STATE_CHANGED;
 }
 
 void Follower::GiveLevel(uint32 level)

@@ -18,6 +18,7 @@
 #include "WorldSession.h"
 #include "Garrison.h"
 #include "DraenorGemBoutique.h"
+#include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "GarrisonPackets.h"
 #include "NPCPackets.h"
@@ -56,6 +57,12 @@ bool CanAccessGarrisonMission(Player& player, ObjectGuid const& source, uint32 m
     auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(player);
     if (DraenorShipwright::IsNavalTutorialMission(missionId))
         return missionId == tutorial.Mission && (player.IsActiveQuest(tutorial.Quest) || player.GetQuestRewardStatus(tutorial.Quest));
+    if (DraenorNavalEquipment::IsBlockadeMission(missionId))
+    {
+        auto const& equipment = DraenorNavalEquipment::ForPlayer(player);
+        return missionId == equipment.BlockadeMission && player.GetQuestRewardStatus(equipment.Quest) &&
+            (player.IsActiveQuest(equipment.CommanderQuest) || player.GetQuestRewardStatus(equipment.CommanderQuest));
+    }
 
     auto const& destroyer = DraenorShipwright::DestroyerTutorialForPlayer(player);
     if (DraenorShipwright::IsReplacementDestroyerMission(missionId))
@@ -260,8 +267,10 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
 
         auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*_player);
         auto const& replacement = DraenorShipwright::ReplacementDestroyerForPlayer(*_player);
+        auto const& equipment = DraenorNavalEquipment::ForPlayer(*_player);
         garrison->RestoreNavalTutorialMission();
         garrison->RestoreDestroyerTutorialMission();
+        garrison->RefreshNavalBlockade();
         bool const trained = _player->GetQuestRewardStatus(tutorial.Quest);
         WorldPackets::Garrison::GarrisonOpenMissionNpc response;
         response.GarrTypeID = GARRISON_TYPE_GARRISON;
@@ -271,6 +280,7 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
             if (!entry || entry->GarrFollowerTypeID != GarrisonConst::FollowerType::Shipyard ||
                 (!trained && (entry->ID != int32(tutorial.Mission) || !_player->IsActiveQuest(tutorial.Quest))) ||
                 (DraenorShipwright::IsNavalTutorialMission(entry->ID) && entry->ID != int32(tutorial.Mission)) ||
+                (DraenorNavalEquipment::IsBlockadeMission(entry->ID) && entry->ID != int32(equipment.BlockadeMission)) ||
                 (_player->IsActiveQuest(replacement.Quest) && entry->ID != int32(replacement.Mission) &&
                     mission.PacketInfo.State == MISSION_STATE_AVAILABLE))
                 continue;

@@ -29,9 +29,11 @@
 #include "DB2Stores.h"
 #include "DisableMgr.h"
 #include "Dozercism.h"
+#include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "HonoringSuccess.h"
 #include "DynamicObject.h"
+#include "Garrison.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
@@ -7213,9 +7215,12 @@ void Spell::LinkedSpell(Unit* _caster, Unit* _target, SpellLinkedType type, uint
     }
 }
 
-void Spell::TakeReagents()
+void Spell::TakeReagents(bool equipmentInstalled)
 {
     if (!m_caster->IsPlayer())
+        return;
+
+    if (m_spellInfo->Id == DraenorNavalEquipment::BlastFurnaceSpell && !equipmentInstalled)
         return;
 
     if (m_spellInfo->HasAura(SPELL_AURA_SHOW_CONFIRMATION_PROMPT_WITH_DIFFICULTY)) // Don`t take reagent
@@ -8096,6 +8101,15 @@ SpellCastResult Spell::CheckCast(bool strict)
             return SPELL_FAILED_BAD_TARGETS;
         if (!PirateAccuracy::CanLaunchPersonalBoat(*sailor))
             return SPELL_FAILED_NOT_HERE;
+    }
+
+    if (m_spellInfo->Id == DraenorNavalEquipment::BlastFurnaceSpell)
+    {
+        auto* player = m_caster->ToPlayer();
+        auto* garrison = player ? player->GetGarrisonPtr() : nullptr;
+        if (!garrison || !m_CastItem || m_CastItem->GetEntry() != DraenorNavalEquipment::BlastFurnaceItem ||
+            !garrison->FindBlastFurnaceShip(uint32(m_miscData[0]), uint32(m_miscData[1])))
+            return SPELL_FAILED_BAD_TARGETS;
     }
 
     // not let players cast spells at mount (and let do it to creatures)

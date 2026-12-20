@@ -342,6 +342,7 @@ class TC_GAME_API Spell
         void EffectModAssistantEquipmentLevel(SpellEffIndex effIndex);
         void EffectIncreaseFollowerExperience(SpellEffIndex effIndex);
         void EffectReTrainFollower(SpellEffIndex effIndex);
+        void EffectInstallBlastFurnace(SpellEffIndex effIndex);
         void EffectChangeFollowerVitality(SpellEffIndex);
         void EffectForceEquipItem(SpellEffIndex effIndex);
         void EffectGiveArtifactPower(SpellEffIndex effIndex);
@@ -401,7 +402,7 @@ class TC_GAME_API Spell
         void TakePower();
 
         void TakeRunePower();
-        void TakeReagents();
+        void TakeReagents(bool equipmentInstalled = false);
         void TakeCastItem(bool questEffectSucceeded = false);
         bool CanDestoyCastItem();
         void LinkedSpell(Unit* caster, Unit *target, SpellLinkedType type = SPELL_LINK_CAST, uint32 effectMask = 4294967295);

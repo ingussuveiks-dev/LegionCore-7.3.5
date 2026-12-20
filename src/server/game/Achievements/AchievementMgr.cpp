@@ -1710,6 +1710,7 @@ void AchievementMgr<T>::UpdateAchievementCriteria(AchievementCachePtr cachePtr, 
             case CRITERIA_TYPE_PLACE_GARRISON_BUILDING:
             case CRITERIA_TYPE_CONSTRUCT_GARRISON_BUILDING:
             case CRITERIA_TYPE_START_GARRISON_MISSION:
+            case CRITERIA_TYPE_COMPLETE_NAVAL_MISSION:
             case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION:
             case CRITERIA_TYPE_OWN_HEIRLOOMS:
             case CRITERIA_TYPE_COMPLETE_SCENARIO_COUNT:
@@ -2180,6 +2181,7 @@ bool AchievementMgr<T>::IsCompletedCriteria(CriteriaTree const* tree, uint64 req
         case CRITERIA_TYPE_PLACE_GARRISON_BUILDING:
         case CRITERIA_TYPE_CONSTRUCT_GARRISON_BUILDING:
         case CRITERIA_TYPE_START_GARRISON_MISSION:
+        case CRITERIA_TYPE_COMPLETE_NAVAL_MISSION:
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION:
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT:
         case CRITERIA_TYPE_COMPLETE_GARRISON_SHIPMENT:
@@ -3521,6 +3523,8 @@ bool AchievementMgr<T>::RequirementsSatisfied(CriteriaTree const* tree, Achievem
                 if (tree->ID == tutorial.CompleteTree || tree->Entry->Parent == tutorial.CompleteTree)
                     return miscValue1 == tutorial.Mission;
             return true;
+        case CRITERIA_TYPE_COMPLETE_NAVAL_MISSION:
+            return miscValue1 && miscValue1 == uint32(criteria->Asset);
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION:
             for (auto const& tutorial : {DraenorShipwright::AllianceDestroyerTutorial, DraenorShipwright::HordeDestroyerTutorial,
                 DraenorShipwright::AllianceReplacementDestroyer, DraenorShipwright::HordeReplacementDestroyer})
@@ -4573,6 +4577,8 @@ char const* AchievementGlobalMgr::GetCriteriaTypeString(CriteriaTypes type)
             return "UPGRADE_GARRISON";
         case CRITERIA_TYPE_START_GARRISON_MISSION:
             return "START_GARRISON_MISSION";
+        case CRITERIA_TYPE_COMPLETE_NAVAL_MISSION:
+            return "COMPLETE_NAVAL_MISSION";
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT:
             return "COMPLETE_GARRISON_MISSION_COUNT";
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION:

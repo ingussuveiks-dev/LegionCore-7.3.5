@@ -274,6 +274,11 @@ public:
     Follower const* GetFollower(uint64 dbId) const;
     Follower* GetFollower(uint64 dbId);
     Follower* GetFollowerByID(uint32 entry);
+    Follower* FindBlastFurnaceShip(uint32 followerId, uint32 replacedAbility);
+    bool InstallBlastFurnace(uint32 followerId, uint32 replacedAbility);
+    bool HasBlastFurnaceShip() const;
+    bool HasWonNavalBlockade() const;
+    void RefreshNavalBlockade();
     GarrisonError AssignGemBoutiqueFollower(uint64 dbId, uint32 plotId);
     GarrisonError RemoveGemBoutiqueFollower(uint64 dbId);
     bool CanOfferGemBoutiqueOrder(uint32 quest) const;

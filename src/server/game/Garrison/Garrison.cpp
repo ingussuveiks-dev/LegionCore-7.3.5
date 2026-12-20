@@ -556,8 +556,11 @@ bool Garrison::LoadFromDB(PreparedQueryResult const& garrison, PreparedQueryResu
     ///!< Check follower abilities.
     for (int32 i = GARRISON_TYPE_GARRISON; i < GARRISON_TYPE_MAX; ++i)
         for (auto& v : _followers[i])
+        {
             if (v.second.PacketInfo.AbilityID.size() < 1/*GarrisonMgr::GetMinAbilityCount(v.second.PacketInfo.Quality)*/)
                 ReTrainFollower(nullptr, v.second.PacketInfo.GarrFollowerID);
+            v.second.FillShipEquipmentSlots();
+        }
 
     return true;
 }
@@ -1841,6 +1844,7 @@ void Garrison::AddFollower(uint32 garrFollowerId)
     follower.PacketInfo.AbilityID = sGarrisonMgr.RollFollowerAbilities(followerEntry, follower.PacketInfo.Quality, GetFaction(), true);
     follower.PacketInfo.FollowerStatus = GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_BASE;
     follower.TypeID = followerEntry->GarrFollowerTypeID;
+    follower.FillShipEquipmentSlots();
 
     if (followerEntry->Vitality)
     {
@@ -2140,7 +2144,8 @@ void Garrison::GenerateRandomMission(uint16 count /*=0*/)
                 if (_missionIds[i].count(mission->ID))
                     continue;
 
-                if (DraenorShipwright::IsNavalTutorialMission(mission->ID) || DraenorShipwright::IsDestroyerTutorialMission(mission->ID))
+                if (DraenorShipwright::IsNavalTutorialMission(mission->ID) || DraenorShipwright::IsDestroyerTutorialMission(mission->ID) ||
+                    DraenorNavalEquipment::IsBlockadeMission(mission->ID))
                     continue;
 
                 if (mission->MaxFollowers > _followers[i].size())
@@ -2293,6 +2298,88 @@ void Garrison::ReTrainFollower(SpellInfo const* spellInfo, uint32 followerID)
     WorldPackets::Garrison::GarrisonFollowerChangedAbilities followers;
     followers.Follower = follower->PacketInfo;
     _owner->SendDirectMessage(followers.Write());
+}
+
+Follower* Garrison::FindBlastFurnaceShip(uint32 followerId, uint32 replacedAbility)
+{
+    auto* ship = GetFollower(followerId);
+    auto* byRecord = GetFollowerByID(followerId);
+    if (ship && byRecord && ship != byRecord)
+        return nullptr;
+    if (!ship)
+        ship = byRecord;
+    auto const* slot = sGarrAbilityStore.LookupEntry(replacedAbility);
+    if (!ship || !slot || ship->TypeID != GarrisonConst::FollowerType::Shipyard || ship->DbState == DB_STATE_REMOVED ||
+        ship->PacketInfo.CurrentMissionID || ship->PacketInfo.CurrentBuildingID || ship->PacketInfo.Quality < FOLLOWER_QUALITY_RARE ||
+        (ship->PacketInfo.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE) ||
+        slot->GarrFollowerTypeID != GarrisonConst::FollowerType::Shipyard ||
+        (slot->Flags & (GARRISON_ABILITY_FLAG_TRAIT | GARRISON_ABILITY_FLAG_CANNOT_REMOVE)) ||
+        (replacedAbility == DraenorNavalEquipment::EpicEquipmentSlot && ship->PacketInfo.Quality < FOLLOWER_QUALITY_EPIC))
+        return nullptr;
+
+    auto const& abilities = ship->PacketInfo.AbilityID;
+    return std::find(abilities.begin(), abilities.end(), replacedAbility) != abilities.end() &&
+        std::find(abilities.begin(), abilities.end(), DraenorNavalEquipment::BlastFurnaceAbility) == abilities.end() ? ship : nullptr;
+}
+
+bool Garrison::InstallBlastFurnace(uint32 followerId, uint32 replacedAbility)
+{
+    auto* ship = FindBlastFurnaceShip(followerId, replacedAbility);
+    if (!ship)
+        return false;
+
+    auto& abilities = ship->PacketInfo.AbilityID;
+    *std::find(abilities.begin(), abilities.end(), replacedAbility) = DraenorNavalEquipment::BlastFurnaceAbility;
+    ship->db_state_ability = DB_STATE_CHANGED;
+    WorldPackets::Garrison::GarrisonFollowerChangedAbilities packet;
+    packet.Follower = ship->PacketInfo;
+    _owner->SendDirectMessage(packet.Write());
+    return true;
+}
+
+bool Garrison::HasBlastFurnaceShip() const
+{
+    auto const& fleet = _followers[GARRISON_TYPE_GARRISON];
+    return std::any_of(fleet.begin(), fleet.end(), [](auto const& entry)
+    {
+        auto const& ship = entry.second;
+        auto const& abilities = ship.PacketInfo.AbilityID;
+        return ship.TypeID == GarrisonConst::FollowerType::Shipyard && ship.DbState != DB_STATE_REMOVED &&
+            std::find(abilities.begin(), abilities.end(), DraenorNavalEquipment::BlastFurnaceAbility) != abilities.end();
+    });
+}
+
+bool Garrison::HasWonNavalBlockade() const
+{
+    auto const& tutorial = DraenorNavalEquipment::ForPlayer(*_owner);
+    auto const& missions = _missions[GARRISON_TYPE_GARRISON];
+    return std::any_of(missions.begin(), missions.end(), [&tutorial](auto const& entry)
+    {
+        auto const& mission = entry.second.PacketInfo;
+        return mission.RecID == tutorial.BlockadeMission && mission.StartTime &&
+            time_t(mission.StartTime) + mission.Duration <= GameTime::GetGameTime() &&
+            (mission.State == MISSION_STATE_WAITING_BONUS || mission.State == MISSION_STATE_WAITING_OWERMAX_BONUS ||
+                mission.State == MISSION_STATE_REWARD_CLAIMED || mission.State == MISSION_STATE_OWERMAX_REWARD_CLAIMED);
+    });
+}
+
+void Garrison::RefreshNavalBlockade()
+{
+    auto const& tutorial = DraenorNavalEquipment::ForPlayer(*_owner);
+    if (!DraenorShipwright::AtFirstTransportDock(*_owner) || !_owner->GetQuestRewardStatus(tutorial.Quest) ||
+        !_owner->IsActiveQuest(tutorial.CommanderQuest))
+        return;
+
+    bool const fitted = HasBlastFurnaceShip();
+    if (fitted && !_owner->GetQuestObjectiveData(tutorial.CommanderQuest, DraenorNavalEquipment::InstallCredit))
+        _owner->KilledMonsterCredit(DraenorNavalEquipment::InstallCredit, ObjectGuid::Empty, DraenorNavalEquipment::BlastFurnaceSpell);
+    if (HasWonNavalBlockade())
+    {
+        if (!_owner->GetQuestObjectiveData(tutorial.CommanderQuest, tutorial.BlockadeTree))
+            _owner->AchieveCriteriaCredit(tutorial.BlockadeTree);
+    }
+    else if (fitted && !GetMissionByRecID(tutorial.BlockadeMission))
+        AddMission(tutorial.BlockadeMission);
 }
 
 void Garrison::ChangeFollowerVitality(SpellInfo const* spellInfo, uint32 followerID)

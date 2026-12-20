@@ -16,6 +16,7 @@ struct Follower
     void GiveLevel(uint32 level);
     void SetQuality(uint32 quality);
     uint32 GiveXP(uint32 xp);
+    void FillShipEquipmentSlots();
 
     uint8 TypeID = GarrisonConst::FollowerType::Garrison;
     uint32 Faction = 0;
