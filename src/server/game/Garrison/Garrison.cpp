@@ -20,6 +20,7 @@
 #include "DraenorGemBoutique.h"
 #include "DraenorInnGuests.h"
 #include "DraenorShipwright.h"
+#include "TanaanAssaultBase.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "GarrisonMgr.h"
@@ -3015,16 +3016,20 @@ which works out to 144 GR every full day (6 x 24hrs = 144 GR).
 */
 uint32 Garrison::GetResNumber() const
 {
-    // ToDo: set get congig
-    #define default_resource_num 50
-    #define limit_cap 500
-    #define min_counter 10
-
     if (!_lastResTaken)
-        return default_resource_num;
+        return 50;
 
-    uint32 res = (GameTime::GetGameTime() - _lastResTaken) / (min_counter * MINUTE);
-    return res > limit_cap ? limit_cap : res;
+    // Both upgrades have durable native reward records, including the trade item's hidden quest.
+    constexpr uint32 tradeAgreementQuest = 37485;
+    uint32 capacity = 500;
+    if (_owner->GetQuestRewardStatus(tradeAgreementQuest))
+        capacity = 1000;
+    else if (_owner->GetQuestRewardStatus(TanaanAssaultBase::Alliance.Quest) ||
+        _owner->GetQuestRewardStatus(TanaanAssaultBase::Horde.Quest))
+        capacity = 750;
+
+    uint32 const accrued = (GameTime::GetGameTime() - _lastResTaken) / (10 * MINUTE);
+    return std::min(accrued, capacity);
 }
 
 void Garrison::UpdateResTakenTime()
