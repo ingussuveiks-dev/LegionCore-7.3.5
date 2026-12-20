@@ -399,3 +399,5 @@ Pieciem Mulgore vākšanas kvestiem novērsta materiālu palikšana somā pēc a
 *The Demon Scarred Cloak* serverī izgāja no Ghost Howl līķa laupījuma līdz Skorn atlīdzībai. Apmetņa paņemšana iedarbina pašreizējo priekšmeta sākšanas ceļu. Kopā izņemti 1 744 faili ar 94 586 241 605 baitiem. [Ghost Howl audits](mulgore-demon-scarred-cloak-2026-12-20.md)
 
 *Learn to Ride in Mulgore* pieņem kvesta brošūru, ko Tauren saņēmis pa pastu 20. līmenī. Tas pats priekšmets paliek pēc atmešanas, ļauj atkārtoti pieņemt kvestu ar pilnu somu un tiek nodots Kar. Kopā izņemti 1 753 faili ar 95 075 665 735 baitiem. [Mulgore jāšanas vēstules audits](mulgore-riding-mail-2026-12-20.md)
+
+*The Restless Earth* serverī izgāja bungu saņemšanu, atmešanu, sešu īsto garu ieskaiti un atlīdzību pie Mull. Pārbaudīta arī atkārtota lietošana un nomierināto garu aizvākšana. Kopā izņemti 1 756 faili ar 95 141 650 866 baitiem. [Mulgore garu audits](mulgore-restless-earth-2026-12-20.md)
