@@ -393,6 +393,33 @@ class InstanceRewardAuditTest(unittest.TestCase):
         classify_retired_route(current)
         self.assertNotIn("retired_route", current)
 
+    def test_retired_events_and_ragefire_preserve_current_routes_and_new_evidence(self):
+        findings = ["quest_start_route_untraced", "giver_or_receiver_placement_untraced"]
+        rows = {1: (25199, 25212, 25229, 25283, 25285, 25287, 25289, 25295, 25393, 25500),
+                14: (25444, 25446, 25461, 25470, 25480, 25495, 26951),
+                393: (25445,), 2437: (26858, 31035), 719: (26881, 26882, 26898),
+                1581: (28004, 28005), 718: (28006, 28007), 209: (28008, 28009),
+                717: (28012,), 721: (28013,)}
+        for sort, quests in rows.items():
+            for quest in quests:
+                with self.subTest(quest=quest):
+                    record = {"id": quest, "sort": sort, "disabled": False,
+                              "offer_reference": False, "findings": findings}
+                    retired = dict(record)
+                    classify_retired_route(retired)
+                    self.assertIn("retired_route", retired)
+                    self.assertEqual(retired["findings"], ["giver_or_receiver_placement_untraced"])
+                    for changed in ({**record, "offer_reference": True}, {**record, "sort": 0}):
+                        classify_retired_route(changed)
+                        self.assertNotIn("retired_route", changed)
+        for quest, sort in ((24469, 132), (24755, 14), (26897, 719), (26874, 718),
+                            (30982, 2437), (31034, 2437), (31036, 2437)):
+            record = {"id": quest, "sort": sort, "disabled": False,
+                      "offer_reference": False, "findings": findings}
+            classify_retired_route(record)
+            self.assertNotIn("retired_route", record)
+            self.assertEqual(record["findings"], findings)
+
     def test_retired_draenor_ring_preserves_independent_quests_and_known_offers(self):
         findings = ["quest_start_route_untraced", "quest_turn_in_route_untraced", "item_acquisition_untraced"]
         baseline = {"sort": -344, "disabled": False, "offer_reference": False, "findings": findings}
