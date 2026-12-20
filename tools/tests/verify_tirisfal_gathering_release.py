@@ -1,4 +1,4 @@
-"""Verify linked native abandonment retains materials needed by an overlapping Tirisfal quest."""
+"""Verify linked native gathering-abandonment rules and shared quest materials."""
 
 from pathlib import Path
 import re
@@ -33,8 +33,9 @@ rows = (
     (24998, 398, 3635, 1, 0, 0, 0, 0, 0),
     (25013, 369, 2872, 4, 0, 0, 0, 0, 0),
     (25038, 5481, 12737, 3, 0, 0, 0, 0, 0),
+    (25262, 827, 4871, 6, 0, 0, 0, 0, 0),
 )
 for row in rows:
     assert struct.pack("<9I", *row) in native["binary"], row
 
-print("PASS linked Tirisfal material removal, saved quest aliases and shared item count dispatch")
+print("PASS linked Tirisfal and Durotar material removal, saved quest aliases and shared item count dispatch")

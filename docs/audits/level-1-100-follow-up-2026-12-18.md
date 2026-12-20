@@ -417,3 +417,5 @@ Deviņiem Brill un Tirisfal tīrumu kvestiem novērsta materiālu palikšana pē
 *Fizzled* atjaunoti abi dialoga soļi pie Fizzle. Serverī priekšmetu izveidoja pabeigtā burvestība pēc īstās izvēles, un spēlētājs saņēma atlīdzību pie Gor. Izgāja atmešanas, atkārtotas pieņemšanas un pilnas somas pārbaudes. Kopā izņemti 1 812 faili ar 97 503 793 263 baitiem. [Fizzled audits](durotar-fizzled-2026-12-20.md)
 
 Abos TDB arhīvos apstiprināti trīs izņemti Margoz un Skull Rock ķēdes varianti. Katalogā palikuši 5 453 neizsekoti sākumi, un visas 51 pārbaudes izgāja. [Durotar vēsturisko kvestu audits](durotar-retired-skull-rock-2026-12-20.md)
+
+*Skull Rock* tagad izņem savāktās apkakles pēc atmešanas un saglabā tās, kamēr aktīvs otrs varianta žurnāls. Darba serverī pārbaudīts Margoz piedāvājums, laupījums, abi atmešanas secības varianti un atlīdzības pie Margoz, Neeru un Ak’Zeloth. Starts un izslēgšana pabeigti bez jaunām kļūdām. Kopā izņemta 1 821 datne ar 97 993 239 915 baitiem. [Skull Rock audits](durotar-skull-rock-2026-12-20.md)

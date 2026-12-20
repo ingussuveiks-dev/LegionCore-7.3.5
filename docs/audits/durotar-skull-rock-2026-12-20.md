@@ -1,0 +1,11 @@
+# Margoz, Skull Rock un ziņojums Ak’Zeloth
+
+Darba datos Gor `39379` piedāvā *Margoz* `25261` tikai pēc *Fizzled* atlīdzības. Nodošanu pieņem Margoz `3208`, kā abos vietējos TDB arhīvos. Iepriekšējais tests privātajā tabulā pats pievienoja Gor kā saņēmēju. Tagad tests izmanto saglabātās devēju saites.
+
+Bāzes pārbaudē pēc *Skull Rock* `25262` atmešanas somā palika savāktā Searing Collar `4871`. Labojums izmanto esošo materiālu izņemšanas ceļu. Tas izņem līdz sešām apkaklēm, kad tiek atmests pēdējais no 25262 un iepriekšējā 827. Ja otrs variants vēl ir aktīvs, spēlētājam paliek kopīgais priekšmets.
+
+- Servera pārbaudē Gor atteica priekšlaicīgu pieņemšanu un sava ziņojuma nodošanu. Tikai atlīdzība pie Margoz atvēra *Skull Rock*. Pēc daļējas savākšanas un atmešanas spēlētājs vēlreiz pieņēma kvestu, paņēma sešas apkakles no Burning Blade Neophyte `3196` līķiem un nodeva tās Margoz. Vecā un pašreizējā žurnāla atmešana abās secībās saglabāja apkakles līdz pēdējā uzdevuma atmešanai. [Servera pārbaude](../../tools/tests/NativeDurotarSkullRock.cpp)
+- *Neeru Fireblade* `25263` piešķīra vienu Example Collar `6658`. Atmešana to izņēma, atkārtota pieņemšana izsniedza vienu eksemplāru, un Neeru to pieņēma. *Ak’Zeloth* `25264` tika pieņemts pie Neeru un pabeigts Far Watch Post. Atvērtas paliek klienta, peta pēdējā sitiena, grupas laupījuma un atkārtotas pieslēgšanās pārbaudes.
+- Izvietotais `worldserver.exe` ar SHA-256 `B4105E97E744DB115F6EF59D9637BD5A1E28B5577A3C6FD009A71CD697304203` satur jauno noteikumu un iepriekšējo *Fizzled* labojumu. Darba serveris startēja un korekti beidza darbu ar kodu 0. Privātā datubāze tika korekti apturēta. Galīgajā pārbaudē nebija jaunu avāriju, servera brīdinājumu vai `DBErrors.log` ierakstu. Esošais jauktais žurnāls ir saglabāts.
+
+Arhīvā `fixed/2026-12-20-durotar-skull-rock` saglabātas 111 datnes, tostarp bāzes pārbaude ar sagaidāmo kļūdu un agrākie testa mēģinājumi. Arhīva manifesta SHA-256 ir `0514C51E95583C6919B58F08A83D1C36690ACFF0C543AC8B2A9EDABF98E71B9D`. Izņemtas deviņas liekas pagaidu un vecākās atrites datnes ar 489 446 652 baitiem. Dzēšanas manifesta SHA-256 ir `2B4E2243DDB5554AF6E87CAE8C51F47091F523690F629EE964ACC31782BAB9A3`. Saglabāti divi jaunākie atrites pāri un gala sasaistes `Player.obj`.
