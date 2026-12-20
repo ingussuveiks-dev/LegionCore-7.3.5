@@ -415,3 +415,5 @@ Deviņiem Brill un Tirisfal tīrumu kvestiem novērsta materiālu palikšana pē
 *The Haunted Mills* serverī izgāja no Dargol galvaskausa saņemšanas līdz Coleman atlīdzībai. Pēc atmešanas atkārtoti pieņemts ar to pašu galvaskausu. Kvestam labojums nebija vajadzīgs. Kopā izņemti 1 803 faili ar 97 013 497 883 baitiem. [The Haunted Mills audits](tirisfal-haunted-mills-2026-12-20.md)
 
 *Fizzled* atjaunoti abi dialoga soļi pie Fizzle. Serverī priekšmetu izveidoja pabeigtā burvestība pēc īstās izvēles, un spēlētājs saņēma atlīdzību pie Gor. Izgāja atmešanas, atkārtotas pieņemšanas un pilnas somas pārbaudes. Kopā izņemti 1 812 faili ar 97 503 793 263 baitiem. [Fizzled audits](durotar-fizzled-2026-12-20.md)
+
+Abos TDB arhīvos apstiprināti trīs izņemti Margoz un Skull Rock ķēdes varianti. Katalogā palikuši 5 453 neizsekoti sākumi, un visas 51 pārbaudes izgāja. [Durotar vēsturisko kvestu audits](durotar-retired-skull-rock-2026-12-20.md)

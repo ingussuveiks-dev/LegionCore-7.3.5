@@ -430,7 +430,8 @@ class InstanceRewardAuditTest(unittest.TestCase):
         findings = ["quest_start_route_untraced", "objective_actor_or_credit_route_untraced"]
         base = {"disabled": False, "offer_reference": False, "findings": findings}
         for quest, sort in ((26874, 718), (26379, 148), (26412, 33), (26764, 33),
-                            (26837, 5287), (26839, 5287), (28606, 4737)):
+                            (26837, 5287), (26839, 5287), (28606, 4737),
+                            (827, 14), (828, 14), (829, 14)):
             with self.subTest(quest=quest):
                 record = {**base, "id": quest, "sort": sort}
                 retired = dict(record)
@@ -441,7 +442,8 @@ class InstanceRewardAuditTest(unittest.TestCase):
                     classify_retired_route(changed)
                     self.assertNotIn("retired_route", changed)
                     self.assertEqual(changed["findings"], findings)
-        for quest, sort in ((26870, 718), (26878, 718), (13601, 148), (26399, 33), (26400, 33), (28607, 4737)):
+        for quest, sort in ((26870, 718), (26878, 718), (13601, 148), (26399, 33), (26400, 33), (28607, 4737),
+                            (25261, 14), (25262, 14), (25263, 14), (25264, 14)):
             record = {**base, "id": quest, "sort": sort}
             classify_retired_route(record)
             self.assertNotIn("retired_route", record)
