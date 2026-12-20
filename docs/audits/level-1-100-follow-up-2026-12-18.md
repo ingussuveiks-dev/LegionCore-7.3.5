@@ -387,3 +387,5 @@ Divpadsmit Mulgore klases gūstekņu un treneru ieraksti klasificēti kā Catacl
 Morin septiņu darbinieku *The Venture Co.* piedāvā pēc karavānas dokumentu nodošanas. Serverī izgāja peta beigu sitiens, īstais Fizsprocket priekšmets un atlīdzības. Iepriekš pieņemtajam 764 palika sākotnējie divi mērķi un nodošana. Kopā izņemti 1 696 faili ar 92 363 305 354 baitiem. [Venture Co. audits](mulgore-venture-company-2026-12-20.md)
 
 *Last Rites, First Rites* atjaunota Hawkwind četru repliku atvadu runa un ziedojuma ieskaite pie īstā kapa. Serverī pārbaudīti divi klausītāji, attālināta lietojuma atteikums, viena ziedojuma ieskaite, atlīdzība un nodošana pie Dyami. Kopā izņemti 1 705 faili ar 92 854 000 535 baitiem. [Kapa ziedojuma audits](mulgore-funeral-offering-2026-12-20.md)
+
+*Rite of the Winds* darba serverī atjaunots ērgļa lidojums no Dyami līdz Bloodhoof Village. Izgāja īstā iekāpšana, lidojums, izkāpšana, vadības atgūšana un Ahmo atlīdzība. Pārbaudīta arī pārtraukta lidojuma aizvākšana un atkārtota pieņemšana. Kopā izņemti 1 714 faili ar 93 344 317 137 baitiem. [Ērgļa lidojuma audits](mulgore-rite-of-the-winds-2026-12-20.md)

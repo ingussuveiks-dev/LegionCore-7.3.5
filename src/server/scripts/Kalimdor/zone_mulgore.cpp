@@ -24,12 +24,18 @@
 #include "Group.h"
 #include "Item.h"
 #include "KyleLunch.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "SmartAI.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
+#include "Vehicle.h"
+
+#include <algorithm>
+#include <array>
 
 /*######
 # npc_skorn_whitecloud
@@ -236,6 +242,74 @@ class spell_kyle_lunch : public SpellScript
 
 namespace
 {
+constexpr uint32 RiteOfTheWinds = 24215;
+constexpr uint32 EagleSpirit = 36790;
+constexpr uint32 SummonEagleSpirit = 69340;
+constexpr uint32 EagleSpiritForm = 69324;
+G3D::Vector3 const EagleFlight[] = {
+    {-2884.155f, -71.08681f, 242.0678f},
+    {-2720.592f, -111.0035f, 242.5955f},
+    {-2683.951f, -382.9010f, 231.1792f},
+    {-2619.148f, -484.9288f, 231.1792f},
+    {-2543.868f, -525.3333f, 231.1792f},
+    {-2465.321f, -502.4896f, 190.7347f},
+    {-2343.872f, -401.8281f, -8.320873f},
+};
+
+struct npc_mulgore_eagle_spirit : SmartAI
+{
+    explicit npc_mulgore_eagle_spirit(Creature* creature) : SmartAI(creature) { }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        auto* summon = me->ToTempSummon();
+        if (!summon || me->GetEntry() != EagleSpirit || me->GetMapId() != 1 ||
+            me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonEagleSpirit)
+            return;
+
+        Player* rider = passenger ? passenger->ToPlayer() : nullptr;
+        bool const owner = rider && rider->GetGUID() == summon->GetSummonerGUID() && seat == 0;
+        if (!apply)
+        {
+            if (owner && !_landed)
+                me->DespawnOrUnsummon(1000);
+            return;
+        }
+
+        if (!owner || !rider->IsAlive() || !rider->IsActiveQuest(RiteOfTheWinds) || _started)
+        {
+            if (passenger)
+                passenger->ExitVehicle();
+            return;
+        }
+
+        _started = true;
+        me->setActive(true);
+        me->CastSpell(me, EagleSpiritForm, true);
+        // The native spline replaces its first vertex with the vehicle's current position.
+        std::array<G3D::Vector3, std::size(EagleFlight) + 1> route{};
+        std::copy(std::begin(EagleFlight), std::end(EagleFlight), route.begin() + 1);
+        me->GetMotionMaster()->MoveSmoothFlyPath(EagleSpirit, route.data(), route.size());
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        auto const& landing = EagleFlight[std::size(EagleFlight) - 1];
+        if (!_started || _landed || type != EFFECT_MOTION_TYPE || point != EagleSpirit ||
+            !me->IsWithinDist3d(landing.x, landing.y, landing.z, 7.0f))
+            return;
+
+        _landed = true;
+        if (Vehicle* vehicle = me->GetVehicleKit())
+            vehicle->RemoveAllPassengers();
+        me->DespawnOrUnsummon(1000);
+    }
+
+private:
+    bool _started = false;
+    bool _landed = false;
+};
+
 constexpr uint32 LastRitesFirstRites = 24861;
 constexpr uint32 ChiefHawkwind = 2981;
 constexpr uint32 ChiefHawkwindSpawn = 169374;
@@ -747,6 +821,7 @@ void AddSC_mulgore()
     RegisterSpellScript(spell_kyle_lunch);
     RegisterSpellScript(spell_mulgore_funeral_offering);
     RegisterCreatureAI(npc_mulgore_chief_hawkwind);
+    RegisterCreatureAI(npc_mulgore_eagle_spirit);
     RegisterCreatureAI(npc_mulgore_captured_brave);
     RegisterGameObjectAI(go_mulgore_quilboar_cage);
     RegisterCreatureAI(npc_mulgore_orno_war_dance);
