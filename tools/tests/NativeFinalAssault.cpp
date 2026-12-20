@@ -170,4 +170,6 @@ void CheckFinalAssault()
 }
 }
 
+#ifndef FINAL_ASSAULT_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckFinalAssault, false); }
+#endif
