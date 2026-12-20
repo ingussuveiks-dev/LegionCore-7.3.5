@@ -21637,7 +21637,7 @@ bool AddProvidedQuestItem(Player& player, Quest const* quest, QuestItemRemoval& 
     return true;
 }
 
-void AddMulgoreAbandonmentItems(Player& player, uint32 questId, QuestItemRemoval& items)
+void AddGatheringAbandonmentItems(Player& player, uint32 questId, QuestItemRemoval& items)
 {
     struct GatheringQuest
     {
@@ -21647,6 +21647,8 @@ void AddMulgoreAbandonmentItems(Player& player, uint32 questId, QuestItemRemoval
         uint32 FirstCount;
         uint32 SecondItem;
         uint32 SecondCount;
+        uint32 ThirdItem = 0;
+        uint32 ThirdCount = 0;
     };
 
     static constexpr GatheringQuest gathering[] = {
@@ -21661,6 +21663,9 @@ void AddMulgoreAbandonmentItems(Player& player, uint32 questId, QuestItemRemoval
         {26188, 766, 4805, 1, 0, 0},
         {14456, 0, 49535, 7, 0, 0},
         {14460, 0, 50473, 1, 0, 0},
+        {25090, 404, 2855, 7, 0, 0},
+        {25004, 426, 3162, 5, 3163, 3},
+        {25029, 354, 2828, 1, 2829, 1, 2830, 1},
     };
 
     auto const entry = std::find_if(std::begin(gathering), std::end(gathering), [questId](GatheringQuest const& row)
@@ -21681,6 +21686,28 @@ void AddMulgoreAbandonmentItems(Player& player, uint32 questId, QuestItemRemoval
     // Keep a shared stack while another accepted version still needs it.
     items.Add(entry->FirstItem, entry->FirstCount);
     items.Add(entry->SecondItem, entry->SecondCount);
+    items.Add(entry->ThirdItem, entry->ThirdCount);
+}
+
+void AddDevlinRemainsAbandonment(Player& player, uint32 questId, QuestItemRemoval& items)
+{
+    constexpr uint32 DevlinsRemains = 2831;
+    constexpr uint32 users[] = {362, 25005, 25006, 25029};
+    if (std::find(std::begin(users), std::end(users), questId) == std::end(users))
+        return;
+
+    // The family hunt and the delivery to Sevren use the same physical remains.
+    bool const otherNeedsRemains = std::any_of(std::begin(users), std::end(users), [&player, questId](uint32 other)
+    {
+        if (other == questId)
+            return false;
+        QuestStatus const status = player.GetQuestStatus(other);
+        return status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE;
+    });
+    if (otherNeedsRemains && player.GetItemCount(DevlinsRemains) <= 1)
+        items.Keep(DevlinsRemains);
+    else
+        items.Add(DevlinsRemains, 1);
 }
 
 void RemoveQuestRewardItems(Player& player, Quest const* quest)
@@ -22609,7 +22636,8 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
         return false;
     if (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE))
     {
-        AddMulgoreAbandonmentItems(*this, questId, items);
+        AddGatheringAbandonmentItems(*this, questId, items);
+        AddDevlinRemainsAbandonment(*this, questId, items);
         uint32 sharedManualQuest = 0;
         if (questId == SamophlangeManual::Quest)
             sharedManualQuest = SamophlangeManual::LegacyQuest;

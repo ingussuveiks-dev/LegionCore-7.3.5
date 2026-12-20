@@ -1,0 +1,9 @@
+# Tirisfal vākšanas kvestu atmešana
+
+*A Putrid Task* 25090, *The Mills Overrun* 25004 un *Deaths in the Family* 25029 pēc atmešanas atstāja somā uzdevuma materiālus. Atmešanas ceļš tagad izņem kvesta vienumus līdz paredzētajam mērķa daudzumam. Iepriekš pieņemts vecais variants saglabā savu kopīgo materiālu, kamēr tas vēl ir vajadzīgs.
+
+Devlin’s Remains 2831 izmanto gan ģimenes uzdevums, gan ziņojums Sevren. Pārbaudīta abu kvestu atmešana katrā secībā. Kamēr turpinās kāds no šiem kvestiem, somā paliek viens vajadzīgais priekšmets. Vecajam *Deaths in the Family* joprojām paliek tā trīs nepieciešamās mirstīgās atliekas. Servera zonde īstajos līķos savāca materiālus, pārbaudīja atmešanu, atkārtoti savāca pilnu daudzumu un saņēma atlīdzību pie Dillinger un Coleman. Klienta izspēle vēl jāpārbauda. [Native zonde](../../tools/tests/NativeTirisfalGathering.cpp)
+
+Pirmā kontroles zonde izlaida trīs kvestu veidnes, uz kurām atsaucas Tirisfal fāžu dati. Zondei pievienotas trūkstošās veidnes, un atkārtotā kontrole apstiprināja veco materiālu palikšanu bez šīm kļūdām. Labotās un pēc izvietošanas zondes izgāja tīri. Izgāja arī pieci iepriekšējie Mulgore vākšanas uzdevumi. Darba EXE SHA-256 ir `9E1B6F6AE6ABB89DA22E6C78B00D57E9C9983A51274E82143961ADEC8C235905`. Darba serveris sasniedza gatavību un korekti izslēdzās bez jaunām avārijām, kļūdām, brīdinājumiem vai `DBErrors.log` ierakstiem. [PE pārbaude](../../tools/tests/verify_tirisfal_gathering_release.py)
+
+Arhīvā `fixed/2026-12-20-tirisfal-current-gathering` saglabātas 99 datnes. Manifesta SHA-256 ir `7BF1507A5F4F7B9C83919FCCF88F2BCB15C8E4C60EBF10BAA7EA04BE6F43FA5E`. Divpadsmit izņemtās pagaidu būves un vecākās atrites datnes aizņēma 555 147 297 baitus. Dzēšanas manifesta SHA-256 ir `87F6ED60874B0588D1B7CE23EF01206F26DE7E8C3AEBA2097FD2641A1A3196CB`.

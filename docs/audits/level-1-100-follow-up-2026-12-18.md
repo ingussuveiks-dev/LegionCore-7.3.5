@@ -405,3 +405,5 @@ Pieciem Mulgore vākšanas kvestiem novērsta materiālu palikšana somā pēc a
 Atjaunoti visi 13 *Learn To Ride* piedāvājumi 20. līmenī pa rasu burvestībām. Serverī izgāja atlīdzības pie oriģinālajiem treneriem, pilna žurnāla gadījums un jau saņemtās Mulgore brošūras nodošana. Kopā izņemti 1 766 faili ar 95 632 061 565 baitiem. [Jāšanas ievadu audits](native-learn-to-ride-2026-12-20.md)
 
 Deviņi Elwynn, Tirisfal un Durotar ieraksti pārbaudīti pret abiem vietējiem TDB arhīviem. Katalogā klasificēti vēl seši izņemtie maršruti. Atlikuši 5 474 neizsekoti sākumi, un visas 51 kataloga pārbaudes izgāja. [Vēsturisko sākumu audits](pre-cataclysm-low-level-routes-2026-12-20.md)
+
+*A Putrid Task*, *The Mills Overrun* un *Deaths in the Family* pēc atmešanas izņem kvesta materiālus, saglabājot citam pieņemtam kvestam vajadzīgo. Serverī izgāja īsts laupījums, atkārtota savākšana un atlīdzības. Kopā izņemti 1 778 faili ar 96 187 208 862 baitiem. [Tirisfal vākšanas audits](tirisfal-current-gathering-2026-12-20.md)
