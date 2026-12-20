@@ -1353,6 +1353,29 @@ class Audit:
         return {"actors": actors, "map": 648, "item": item, "spell": spell, "spell_click": click,
                 "script": script, "linked_handler": symbol}
 
+    def durotar_second_sight_credit(self, quest, objective, credit, amount):
+        if (quest, objective, credit, amount) != (40982, 281587, 102563, 1):
+            return None
+        spell = 188501
+        script = "npc_100874_illidari_enforcer_dh_questline"
+        symbol = "?UpdateAI@npc_100874_illidari_enforcer_dh_questlineAI@npc_100874_illidari_enforcer_dh_questline@@"
+        relations = {(relation["kind"], number(relation, "id")) for relation in self.relations.get(quest, ())}
+        if not {("npc_start", 100873), ("npc_end", 100873)} <= relations:
+            return None
+        if (self.creatures.get(100874, {}).get("ScriptName") != script or spell not in self.spells or
+                not any(row[1] == 6 and row[8] == 1 for row in self.effects.get(spell, ())) or
+                "7531" not in self.phase_defs.get((14, 3), {}).get("phaseId", "").split()):
+            return None
+        placements = {entry: [number(row, "guid") for row in self.spawns["npc"].get(entry, ())
+                              if integers(row, "map", "zoneId", "areaId") == [1, 14, 4982] and
+                              number(row, "spawnMask") and "7531" in row["PhaseId"].split()]
+                      for entry in (100873, 100874)}
+        if not all(placements.values()) or not self.e.linked_object_symbols(((symbol, "zone_durotar.obj"),)):
+            return None
+        self.record_script(script)
+        return {"actors": [100874], "map": 1, "phase": 7531, "spell": spell, "script": script,
+                "placements": placements, "linked_handler": symbol}
+
     @cache
     def actor(self, kind, entry):
         if kind == "go":
@@ -1681,7 +1704,11 @@ class Audit:
                 detail["credit_aliases"] = [[a, self.spawn_info("npc", a)] for a in aliases]
                 detail["credit_effects"] = self.credit.get(entry, []) if kind == 0 else []
                 detail["smart_credit"] = self.smart_credit.get(entry, []) if kind in (0, 2) else []
-                linked_credit = self.lost_isles_script_credit(quest, oid, entry, amount, number(row, "StartItem")) if kind == 0 else None
+                linked_credit = None
+                if kind == 0:
+                    linked_credit = self.lost_isles_script_credit(quest, oid, entry, amount, number(row, "StartItem"))
+                    if linked_credit is None:
+                        linked_credit = self.durotar_second_sight_credit(quest, oid, entry, amount)
                 if linked_credit:
                     detail["linked_creature_credit"] = linked_credit
                 placed_or_summoned_alias = any(source["spawn_count"] or source["summon_references"] or

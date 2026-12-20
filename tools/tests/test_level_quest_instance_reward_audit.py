@@ -48,6 +48,34 @@ class InstanceRewardAuditTest(unittest.TestCase):
                 audit.e.linked_object_symbols = lambda symbols: False
                 self.assertIsNone(audit.lost_isles_script_credit(*key))
 
+    def test_second_sight_requires_the_matching_aura_phased_actors_and_linked_credit(self):
+        audit = Audit.__new__(Audit)
+        script = "npc_100874_illidari_enforcer_dh_questline"
+        symbol = "?UpdateAI@npc_100874_illidari_enforcer_dh_questlineAI@npc_100874_illidari_enforcer_dh_questline@@"
+        audit.e = SimpleNamespace(linked_object_symbols=lambda symbols: symbols == ((symbol, "zone_durotar.obj"),))
+        audit.cpp_names = set()
+        audit.creatures = {100874: {"ScriptName": script}}
+        giver = {"guid": "350938", "map": "1", "zoneId": "14", "areaId": "4982", "spawnMask": "1", "PhaseId": "7531"}
+        actor = dict(giver, guid="350939")
+        audit.spawns = {"npc": {100873: [giver], 100874: [actor]}}
+        audit.relations = {40982: [{"kind": "npc_start", "id": "100873"}, {"kind": "npc_end", "id": "100873"}]}
+        audit.phase_defs = {(14, 3): {"phaseId": "7531"}}
+        audit.spells = {188501}
+        audit.effects = {188501: [[188501, 6, 2, 0, 0, 0, 1173, 0, 1, 0]]}
+        key = (40982, 281587, 102563, 1)
+        traced = audit.durotar_second_sight_credit(*key)
+        self.assertEqual(traced["spell"], 188501)
+        self.assertEqual(traced["placements"], {100873: [350938], 100874: [350939]})
+        self.assertIsNone(audit.durotar_second_sight_credit(*key[:3], 2))
+        actor["PhaseId"] = "0"
+        self.assertIsNone(audit.durotar_second_sight_credit(*key))
+        actor["PhaseId"] = "7531"
+        audit.effects[188501][0][8] = 25
+        self.assertIsNone(audit.durotar_second_sight_credit(*key))
+        audit.effects[188501][0][8] = 1
+        audit.e.linked_object_symbols = lambda symbols: False
+        self.assertIsNone(audit.durotar_second_sight_credit(*key))
+
     def test_removed_quest_groups_leave_new_offers_and_item_findings_visible(self):
         examples = (
             (9, (6,)), (440, (10, 32, 110, 113, 162)), (357, (4267,)), (1517, (2202,)),
