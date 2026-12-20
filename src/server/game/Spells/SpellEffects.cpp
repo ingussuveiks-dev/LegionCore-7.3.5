@@ -9173,6 +9173,16 @@ void Spell::EffectKillCreditPersonal(SpellEffIndex effIndex)
         return;
     }
 
+    if (m_spellInfo->Id == DraenorShipwright::CollectReplacementDestroyerSpell && effIndex == EFFECT_3)
+    {
+        auto* player = m_caster->ToPlayer();
+        auto* garrison = player ? player->GetGarrisonPtr() : nullptr;
+        if (unitTarget == m_caster && garrison && garrison->HasCollectedDestroyer(DraenorShipwright::ReplacementDestroyerForPlayer(*player)) &&
+            DraenorShipwright::AtFirstTransportDock(*player))
+            player->KilledMonsterCredit(DraenorShipwright::ReplacementDestroyerCollected, ObjectGuid::Empty, m_spellInfo->Id);
+        return;
+    }
+
     // Place the flag or apply Well Fed to the selected guard before awarding the objective.
     if (m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == IronforgeRations::Feed)
         return;
@@ -10675,7 +10685,13 @@ void Spell::EffectAddGarrisonFollower(SpellEffIndex effIndex)
         return;
 
     if (Garrison* garrison = player->GetGarrison())
+    {
+        if ((m_spellInfo->Id == DraenorShipwright::RecruitFirstDestroyerSpell ||
+            m_spellInfo->Id == DraenorShipwright::RecruitReplacementDestroyerSpell) &&
+            (unitTarget != m_caster || !garrison->CanRecruitTutorialDestroyer(m_spellInfo->Id)))
+            return;
         garrison->AddFollower(m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue);
+    }
 }
 
 void Spell::EffectAddGarrisonMission(SpellEffIndex effIndex)

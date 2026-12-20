@@ -58,6 +58,12 @@ bool CanAccessGarrisonMission(Player& player, ObjectGuid const& source, uint32 m
         return missionId == tutorial.Mission && (player.IsActiveQuest(tutorial.Quest) || player.GetQuestRewardStatus(tutorial.Quest));
 
     auto const& destroyer = DraenorShipwright::DestroyerTutorialForPlayer(player);
+    if (DraenorShipwright::IsReplacementDestroyerMission(missionId))
+    {
+        auto const& replacement = DraenorShipwright::ReplacementDestroyerForPlayer(player);
+        return missionId == replacement.Mission && player.GetQuestRewardStatus(destroyer.Quest) &&
+            (player.IsActiveQuest(replacement.Quest) || player.GetQuestRewardStatus(replacement.Quest));
+    }
     if (DraenorShipwright::IsDestroyerTutorialMission(missionId))
         return missionId == destroyer.Mission && player.IsActiveQuest(destroyer.Quest) && player.GetQuestRewardStatus(tutorial.Quest);
 
@@ -157,6 +163,12 @@ void WorldSession::HandleGarrisonStartMission(WorldPackets::Garrison::GarrisonSt
     if (!CanAccessGarrisonMission(*_player, packet.NpcGUID, packet.MissionRecID))
         return;
 
+    auto const& replacement = DraenorShipwright::ReplacementDestroyerForPlayer(*_player);
+    if (_player->IsActiveQuest(replacement.Quest) && packet.MissionRecID != replacement.Mission)
+        if (auto const* mission = sGarrMissionStore.LookupEntry(packet.MissionRecID);
+            mission && mission->GarrFollowerTypeID == GarrisonConst::FollowerType::Shipyard)
+            return;
+
     auto garrison = _player->GetGarrison();
     if (!garrison)
         return;
@@ -247,6 +259,7 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
             return;
 
         auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*_player);
+        auto const& replacement = DraenorShipwright::ReplacementDestroyerForPlayer(*_player);
         garrison->RestoreNavalTutorialMission();
         garrison->RestoreDestroyerTutorialMission();
         bool const trained = _player->GetQuestRewardStatus(tutorial.Quest);
@@ -257,7 +270,9 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
             auto const* entry = sGarrMissionStore.LookupEntry(mission.PacketInfo.RecID);
             if (!entry || entry->GarrFollowerTypeID != GarrisonConst::FollowerType::Shipyard ||
                 (!trained && (entry->ID != int32(tutorial.Mission) || !_player->IsActiveQuest(tutorial.Quest))) ||
-                (DraenorShipwright::IsNavalTutorialMission(entry->ID) && entry->ID != int32(tutorial.Mission)))
+                (DraenorShipwright::IsNavalTutorialMission(entry->ID) && entry->ID != int32(tutorial.Mission)) ||
+                (_player->IsActiveQuest(replacement.Quest) && entry->ID != int32(replacement.Mission) &&
+                    mission.PacketInfo.State == MISSION_STATE_AVAILABLE))
                 continue;
             response.Missions.push_back(static_cast<int32>(id));
         }

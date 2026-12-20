@@ -78,13 +78,14 @@ void Mission::Start(Player* owner, std::vector<uint64> const &followers)
 
     if (DraenorShipwright::IsDestroyerTutorialMission(PacketInfo.RecID))
     {
-        auto const& tutorial = DraenorShipwright::DestroyerTutorialForPlayer(*owner);
+        auto const& tutorial = DraenorShipwright::IsReplacementDestroyerMission(PacketInfo.RecID) ?
+            DraenorShipwright::ReplacementDestroyerForPlayer(*owner) : DraenorShipwright::DestroyerTutorialForPlayer(*owner);
         if (PacketInfo.RecID != tutorial.Mission || !DraenorShipwright::AtFirstTransportDock(*owner) ||
-            owner->GetQuestStatus(tutorial.Quest) != QUEST_STATUS_INCOMPLETE || !garrison->HasCollectedFirstDestroyer() ||
-            std::none_of(followers.begin(), followers.end(), [garrison](uint64 followerId)
+            owner->GetQuestStatus(tutorial.Quest) != QUEST_STATUS_INCOMPLETE || !garrison->HasCollectedDestroyer(tutorial) ||
+            std::none_of(followers.begin(), followers.end(), [garrison, &tutorial](uint64 followerId)
             {
                 auto const* follower = garrison->GetFollower(followerId);
-                return follower && follower->PacketInfo.GarrFollowerID == DraenorShipwright::FirstDestroyerFollower;
+                return follower && follower->PacketInfo.GarrFollowerID == tutorial.Follower;
             }))
         {
             missionStartFailed(GARRISON_ERROR_MISSION_START_CONDITION_FAILED);
@@ -213,19 +214,30 @@ void Mission::Complete(Player* owner)
     if (!PacketInfo.SuccesChance)
         PacketInfo.SuccesChance = garrison->GetMissionSuccessChance(this, missionEntry);
 
-    auto const& destroyerTutorial = DraenorShipwright::DestroyerTutorialForPlayer(*owner);
+    bool const replacement = DraenorShipwright::IsReplacementDestroyerMission(PacketInfo.RecID);
+    auto const& destroyerTutorial = replacement ? DraenorShipwright::ReplacementDestroyerForPlayer(*owner) :
+        DraenorShipwright::DestroyerTutorialForPlayer(*owner);
     Follower* doomedDestroyer = nullptr;
-    if (PacketInfo.RecID == destroyerTutorial.Mission && owner->IsActiveQuest(destroyerTutorial.Quest) && garrison->HasCollectedFirstDestroyer())
+    if (DraenorShipwright::IsDestroyerTutorialMission(PacketInfo.RecID))
+    {
+        if (PacketInfo.RecID != destroyerTutorial.Mission || !owner->IsActiveQuest(destroyerTutorial.Quest) ||
+            !garrison->HasCollectedDestroyer(destroyerTutorial) || !PacketInfo.StartTime ||
+            time_t(PacketInfo.StartTime) + PacketInfo.Duration > GameTime::GetGameTime())
+            return;
+
+        Follower* tutorialShip = nullptr;
         for (auto const followerId : CurrentFollowerDBIDs)
             if (auto* follower = garrison->GetFollower(followerId); follower && follower->DbState != DB_STATE_REMOVED &&
-                follower->PacketInfo.GarrFollowerID == DraenorShipwright::FirstDestroyerFollower)
+                follower->PacketInfo.GarrFollowerID == destroyerTutorial.Follower)
             {
-                doomedDestroyer = follower;
+                tutorialShip = follower;
                 break;
             }
-    if (DraenorShipwright::IsDestroyerTutorialMission(PacketInfo.RecID) &&
-        (!doomedDestroyer || !PacketInfo.StartTime || time_t(PacketInfo.StartTime) + PacketInfo.Duration > GameTime::GetGameTime()))
-        return;
+        if (!tutorialShip)
+            return;
+        if (!replacement)
+            doomedDestroyer = tutorialShip;
+    }
 
     // The opening battle is an authored defeat of the tutorial destroyer.
     bool const bonus = !doomedDestroyer && roll_chance_f(PacketInfo.SuccesChance);
@@ -329,6 +341,8 @@ void Mission::Complete(Player* owner)
             garrison->RemoveMissionByGuid(PacketInfo.DbID);
         garrison->SendMissionListUpdate(true);
     }
+    if (replacement)
+        garrison->SaveDestroyerTutorialProgress();
 }
 
 bool Mission::HasBonusRoll()
@@ -385,10 +399,16 @@ void Mission::BonusRoll(Player* owner)
     owner->SendDirectMessage(result.Write());
 
     auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*owner);
-    if (PacketInfo.RecID != tutorial.Mission || owner->GetQuestRewardStatus(tutorial.Quest))
+    auto const& replacement = DraenorShipwright::ReplacementDestroyerForPlayer(*owner);
+    bool const isReplacementMission = PacketInfo.RecID == replacement.Mission;
+    bool const keepNavalReceipt = PacketInfo.RecID == tutorial.Mission && !owner->GetQuestRewardStatus(tutorial.Quest);
+    bool const keepReplacementReceipt = isReplacementMission && !owner->GetQuestRewardStatus(replacement.Quest);
+    if (!keepNavalReceipt && !keepReplacementReceipt)
         garrison->RemoveMissionByGuid(PacketInfo.DbID);
     else
         DbState = DB_STATE_CHANGED;
+    if (isReplacementMission)
+        garrison->SaveDestroyerTutorialProgress();
     garrison->SendMissionListUpdate(true);
 }
 

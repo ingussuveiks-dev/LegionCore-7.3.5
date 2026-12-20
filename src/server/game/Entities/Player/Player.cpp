@@ -3611,6 +3611,11 @@ DraenorShipwright::DestroyerTutorial const& DraenorShipwright::DestroyerTutorial
     return player.GetTeam() == ALLIANCE ? AllianceDestroyerTutorial : HordeDestroyerTutorial;
 }
 
+DraenorShipwright::DestroyerTutorial const& DraenorShipwright::ReplacementDestroyerForPlayer(Player const& player)
+{
+    return player.GetTeam() == ALLIANCE ? AllianceReplacementDestroyer : HordeReplacementDestroyer;
+}
+
 bool DraenorShipwright::AtFirstTransportDock(Player const& player)
 {
     auto const& shipyard = ShipyardForPlayer(player);
@@ -3636,7 +3641,8 @@ bool IsNavalTutorialReceiver(Player const& player, WorldObject const& source, ui
 {
     auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(player);
     auto const* foreman = source.ToCreature();
-    return (quest == tutorial.Quest || quest == DraenorShipwright::DestroyerTutorialForPlayer(player).Quest) &&
+    return (quest == tutorial.Quest || quest == DraenorShipwright::DestroyerTutorialForPlayer(player).Quest ||
+        quest == DraenorShipwright::ReplacementDestroyerForPlayer(player).Quest) &&
         foreman && foreman->GetEntry() == tutorial.Foreman &&
         foreman->GetDBTableGUIDLow() == tutorial.ForemanSpawn && DraenorShipwright::AtFirstTransportDock(player);
 }
@@ -19987,10 +19993,15 @@ bool Player::CanTakeQuest(Quest const* quest, bool msg)
             return false;
     }
 
-    if (DraenorShipwright::IsDestroyerTutorialQuest(quest->GetQuestId()) &&
-        (quest->GetQuestId() != DraenorShipwright::DestroyerTutorialForPlayer(*this).Quest ||
-         !DraenorShipwright::AtFirstTransportDock(*this) || !GetQuestRewardStatus(DraenorShipwright::NavalTutorialForPlayer(*this).Quest)))
-        return false;
+    if (DraenorShipwright::IsDestroyerTutorialQuest(quest->GetQuestId()))
+    {
+        bool const replacement = DraenorShipwright::IsReplacementDestroyerQuest(quest->GetQuestId());
+        auto const& first = DraenorShipwright::DestroyerTutorialForPlayer(*this);
+        auto const& tutorial = replacement ? DraenorShipwright::ReplacementDestroyerForPlayer(*this) : first;
+        uint32 const previous = replacement ? first.Quest : DraenorShipwright::NavalTutorialForPlayer(*this).Quest;
+        if (quest->GetQuestId() != tutorial.Quest || !DraenorShipwright::AtFirstTransportDock(*this) || !GetQuestRewardStatus(previous))
+            return false;
+    }
 
     if (quest->GetQuestId() == SealingFate::ArmoryTracker)
         return false;
@@ -20295,12 +20306,18 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
 
     if (DraenorShipwright::IsDestroyerTutorialQuest(quest->GetQuestId()))
     {
-        auto const& tutorial = DraenorShipwright::DestroyerTutorialForPlayer(*this);
+        bool const replacement = DraenorShipwright::IsReplacementDestroyerQuest(quest->GetQuestId());
+        auto const& tutorial = replacement ? DraenorShipwright::ReplacementDestroyerForPlayer(*this) :
+            DraenorShipwright::DestroyerTutorialForPlayer(*this);
         auto* garrison = GetGarrisonPtr();
         auto const* mission = garrison ? garrison->GetMissionByRecID(tutorial.Mission) : nullptr;
         if (quest->GetQuestId() != tutorial.Quest || !DraenorShipwright::AtFirstTransportDock(*this) || !mission ||
-            mission->PacketInfo.State != MISSION_STATE_REWARD_CLAIMED || !mission->PacketInfo.StartTime ||
+            !garrison->HasCollectedDestroyer(tutorial) || !mission->PacketInfo.StartTime ||
             time_t(mission->PacketInfo.StartTime) + mission->PacketInfo.Duration > GameTime::GetGameTime())
+            return false;
+        auto const state = mission->PacketInfo.State;
+        if (state != MISSION_STATE_REWARD_CLAIMED && (!replacement ||
+            (state != MISSION_STATE_WAITING_BONUS && state != MISSION_STATE_WAITING_OWERMAX_BONUS && state != MISSION_STATE_OWERMAX_REWARD_CLAIMED)))
             return false;
     }
 

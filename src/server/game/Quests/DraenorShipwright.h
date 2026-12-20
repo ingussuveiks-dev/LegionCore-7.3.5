@@ -56,14 +56,24 @@ constexpr NavalTutorial HordeNavalTutorial{39243, 639, 94398, 25394127, 94789, 2
 constexpr uint32 DestroyerBlueprint = 126900, LearnDestroyerBlueprintSpell = 185609;
 constexpr uint32 FirstDestroyerFollower = 473, RecruitFirstDestroyerSpell = 191981, CollectFirstDestroyerSpell = 191190;
 constexpr uint32 FirstDestroyerCollected = 97239;
+constexpr uint32 ReplacementDestroyerFollower = 491, RecruitReplacementDestroyerSpell = 188127, CollectReplacementDestroyerSpell = 191191;
+constexpr uint32 ReplacementDestroyerCollected = 97240, FelsmokeLauncher = 272;
 
 struct DestroyerTutorial
 {
     uint32 Quest, Order, Container, Ship, Mission, BlueprintTree, BuildTree, MissionTree;
+    uint32 Follower, RecruitSpell, PickupSpell;
+    constexpr bool IsReplacement() const { return Follower == ReplacementDestroyerFollower; }
 };
 
-constexpr DestroyerTutorial AllianceDestroyerTutorial{39404, 227, 114, 243702, 636, 44593, 44467, 44492};
-constexpr DestroyerTutorial HordeDestroyerTutorial{39401, 228, 115, 243701, 638, 44465, 44423, 44490};
+constexpr DestroyerTutorial AllianceDestroyerTutorial{39404, 227, 114, 243702, 636, 44593, 44467, 44492,
+    FirstDestroyerFollower, RecruitFirstDestroyerSpell, CollectFirstDestroyerSpell};
+constexpr DestroyerTutorial HordeDestroyerTutorial{39401, 228, 115, 243701, 638, 44465, 44423, 44490,
+    FirstDestroyerFollower, RecruitFirstDestroyerSpell, CollectFirstDestroyerSpell};
+constexpr DestroyerTutorial AllianceReplacementDestroyer{39655, 232, 119, 243935, 523, 0, 45327, 45329,
+    ReplacementDestroyerFollower, RecruitReplacementDestroyerSpell, CollectReplacementDestroyerSpell};
+constexpr DestroyerTutorial HordeReplacementDestroyer{39674, 234, 121, 243961, 522, 0, 45349, 45351,
+    ReplacementDestroyerFollower, RecruitReplacementDestroyerSpell, CollectReplacementDestroyerSpell};
 
 constexpr bool IsNavalTutorialQuest(uint32 quest)
 {
@@ -75,19 +85,34 @@ constexpr bool IsNavalTutorialMission(uint32 mission)
     return mission == AllianceNavalTutorial.Mission || mission == HordeNavalTutorial.Mission;
 }
 
+constexpr bool IsReplacementDestroyerQuest(uint32 quest)
+{
+    return quest == AllianceReplacementDestroyer.Quest || quest == HordeReplacementDestroyer.Quest;
+}
+
+constexpr bool IsReplacementDestroyerMission(uint32 mission)
+{
+    return mission == AllianceReplacementDestroyer.Mission || mission == HordeReplacementDestroyer.Mission;
+}
+
+constexpr bool IsReplacementDestroyerOrder(uint32 order)
+{
+    return order == AllianceReplacementDestroyer.Order || order == HordeReplacementDestroyer.Order;
+}
+
 constexpr bool IsDestroyerTutorialQuest(uint32 quest)
 {
-    return quest == AllianceDestroyerTutorial.Quest || quest == HordeDestroyerTutorial.Quest;
+    return quest == AllianceDestroyerTutorial.Quest || quest == HordeDestroyerTutorial.Quest || IsReplacementDestroyerQuest(quest);
 }
 
 constexpr bool IsDestroyerTutorialMission(uint32 mission)
 {
-    return mission == AllianceDestroyerTutorial.Mission || mission == HordeDestroyerTutorial.Mission;
+    return mission == AllianceDestroyerTutorial.Mission || mission == HordeDestroyerTutorial.Mission || IsReplacementDestroyerMission(mission);
 }
 
 constexpr bool IsDestroyerTutorialOrder(uint32 order)
 {
-    return order == AllianceDestroyerTutorial.Order || order == HordeDestroyerTutorial.Order;
+    return order == AllianceDestroyerTutorial.Order || order == HordeDestroyerTutorial.Order || IsReplacementDestroyerOrder(order);
 }
 
 constexpr Shipyard const* ShipyardForConstruction(uint32 quest)
@@ -152,6 +177,7 @@ Shipyard const& ShipyardForPlayer(Player const& player);
 ShipwrightWorkshop const& WorkshopForPlayer(Player const& player);
 NavalTutorial const& NavalTutorialForPlayer(Player const& player);
 DestroyerTutorial const& DestroyerTutorialForPlayer(Player const& player);
+DestroyerTutorial const& ReplacementDestroyerForPlayer(Player const& player);
 bool AtFirstTransportDock(Player const& player);
 bool HasShipyardSite(Player const& player, Shipyard const& shipyard);
 bool OwnsShipyard(Player const& player, Shipyard const& shipyard);

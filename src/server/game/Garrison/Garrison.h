@@ -29,6 +29,11 @@
 
 #define MAX_BUILDING_SAVE_DATA 5
 
+namespace DraenorShipwright
+{
+struct DestroyerTutorial;
+}
+
 struct GarrShipment;
 
 enum GarrisonType : uint8
@@ -45,6 +50,7 @@ enum BuildingDataStore
     BUILDING_DATA_FIRST_TRANSPORT = 1,
     BUILDING_DATA_DESTROYER_BLUEPRINT = 2,
     BUILDING_DATA_FIRST_DESTROYER = 3,
+    BUILDING_DATA_REPLACEMENT_DESTROYER = 4,
 };
 
 enum GarrisonSiteiD
@@ -336,6 +342,8 @@ public:
     void SaveDestroyerTutorialProgress();
     bool HasLearnedDestroyerBlueprint() const;
     bool HasCollectedFirstDestroyer() const;
+    bool HasCollectedDestroyer(DraenorShipwright::DestroyerTutorial const& tutorial) const;
+    bool CanRecruitTutorialDestroyer(uint32 spellId) const;
     void LoseFirstDestroyer(Follower& follower);
     void FreeShipmentChest(uint32 shipment);
     void FreeShipmentChest(uint32 shipment, std::set<uint32> const& deferredItems,
@@ -371,10 +379,11 @@ protected:
     bool CanInteractWithTutorialShipwright(ObjectGuid const& actor) const;
     void RefreshFirstTransport();
     void RefreshFirstDestroyer();
+    DraenorShipwright::DestroyerTutorial const& ActiveDestroyerTutorial() const;
     GarrShipment const* GetShipmentForNpc(uint32 entry) const;
     bool CanUseDestroyerWorkshop(ObjectGuid const& actor) const;
     void PublishTutorialShip(uint32 quest, uint32 entry, Position const& dock);
-    void CollectFirstDestroyer(GameObject& ship);
+    void CollectTutorialDestroyer(GameObject& ship);
     void SaveTutorialShipyardProgress(CharacterDatabaseTransaction& trans);
     GarrisonError CheckBuildingPlacement(uint32 garrPlotInstanceId, uint32 garrBuildingId, bool byQuest = false) const;
     GarrisonError CheckBuildingRemoval(uint32 garrPlotInstanceId) const;

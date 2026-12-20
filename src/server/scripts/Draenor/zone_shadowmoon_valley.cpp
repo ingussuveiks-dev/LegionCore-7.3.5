@@ -2811,6 +2811,27 @@ class spell_draenor_first_destroyer_blueprint : public SpellScript
         AfterCast += SpellCastFn(spell_draenor_first_destroyer_blueprint::SaveBlueprint);
     }
 };
+
+class spell_draenor_collect_replacement_destroyer : public SpellScript
+{
+    PrepareSpellScript(spell_draenor_collect_replacement_destroyer);
+
+    SpellCastResult CheckPickup()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto* garrison = player ? player->GetGarrisonPtr() : nullptr;
+        if (!garrison || (GetExplTargetUnit() && GetExplTargetUnit() != player) || !DraenorShipwright::AtFirstTransportDock(*player))
+            return SPELL_FAILED_BAD_TARGETS;
+        auto const& tutorial = DraenorShipwright::ReplacementDestroyerForPlayer(*player);
+        return player->GetQuestStatus(tutorial.Quest) == QUEST_STATUS_INCOMPLETE && garrison->HasCollectedDestroyer(tutorial) ?
+            SPELL_CAST_OK : SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_draenor_collect_replacement_destroyer::CheckPickup);
+    }
+};
 }
 
 void AddDraenorNavalTutorialScripts()
@@ -2822,6 +2843,11 @@ void AddDraenorNavalTutorialScripts()
 void AddDraenorDestroyerTutorialScripts()
 {
     RegisterSpellScript(spell_draenor_first_destroyer_blueprint);
+}
+
+void AddDraenorReplacementDestroyerScripts()
+{
+    RegisterSpellScript(spell_draenor_collect_replacement_destroyer);
 }
 
 void AddSC_wod_shadowmoon_valley()
@@ -2856,6 +2882,7 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_lunarfall_portal();
     AddDraenorNavalTutorialScripts();
     AddDraenorDestroyerTutorialScripts();
+    AddDraenorReplacementDestroyerScripts();
     KaraborVision::Register();
     KaraborDefense::Register();
     DenOfSecrets::Register();
