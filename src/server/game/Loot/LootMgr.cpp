@@ -23,6 +23,7 @@
 #include "HighmaulRingLoot.h"
 #include "FoundryElementalRunes.h"
 #include "HellfireChaosTomes.h"
+#include "HellfireHighCouncil.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "ObjectMgr.h"
@@ -212,19 +213,25 @@ void RestrictHellfireTomeLoot(Loot& loot, Creature const& boss, bool sharedLoot,
     drop->allowedGUIDs.clear();
     drop->freeforall = true;
     drop->follow_loot_rules = false;
-    if (!sharedLoot || boss.GetMapId() != HellfireChaosTomes::MapId || !boss.GetInstanceScript() ||
+    auto const* instance = boss.GetInstanceScript();
+    if (!sharedLoot || boss.GetMapId() != HellfireChaosTomes::MapId || !instance ||
         !IsWarlordsRaidLootMode(*boss.GetMap()))
         return;
 
-    auto const* source = HellfireChaosTomes::FindCorpse(boss.GetEntry(), boss.GetDBTableGUIDLow());
-    if (!source)
+    uint32 weeklyCredit = 0;
+    if (auto const* source = HellfireChaosTomes::FindCorpse(boss.GetEntry(), boss.GetDBTableGUIDLow()))
+        weeklyCredit = source->Entry;
+    else if (HellfireHighCouncil::IsMember(boss.GetEntry()) && boss.IsInKillingProcess() &&
+        instance->GetGuidData(HellfireHighCouncil::Encounter) == boss.GetGUID())
+        weeklyCredit = HellfireHighCouncil::Controller;
+    else
         return;
 
     Difficulty const mode = boss.GetMap()->GetDifficultyID();
     for (auto const& reference : boss.GetMap()->GetPlayers())
     {
         Player* player = reference.getSource();
-        if (!CanReceiveWeeklyRaidLoot(player, boss, eligibleLooters, source->Entry))
+        if (!CanReceiveWeeklyRaidLoot(player, boss, eligibleLooters, weeklyCredit))
             continue;
 
         if (player->GetQuestStatus(HellfireChaosTomes::Quest) == QUEST_STATUS_INCOMPLETE &&
@@ -232,7 +239,7 @@ void RestrictHellfireTomeLoot(Loot& loot, Creature const& boss, bool sharedLoot,
             drop->allowedGUIDs.insert(player->GetGUID());
 
         // Consume a participating player's weekly chance even when the roll misses or the quest is accepted later.
-        player->AddPlayerLootCooldown(source->Entry, boss.GetGUIDLow(), TYPE_CREATURE, true, mode);
+        player->AddPlayerLootCooldown(weeklyCredit, boss.GetGUIDLow(), TYPE_CREATURE, true, mode);
     }
 }
 }
@@ -1103,6 +1110,9 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
         RestrictFoundryQuestLoot(*this, *creature, !noGroup, eligibleLooters);
         RestrictHellfireTomeLoot(*this, *creature, !noGroup, eligibleLooters);
     }
+    else if (creature && &store == &LootTemplates_Creature && creature->GetMapId() == HellfireHighCouncil::MapId &&
+        HellfireHighCouncil::LootTable(objEntry) == lootId)
+        RestrictHellfireTomeLoot(*this, *creature, !noGroup, eligibleLooters);
 
     // Setting access rights for group loot case
     Group* group = lootOwner->GetGroup();

@@ -59,6 +59,7 @@
 #include "SilverHandParty.h"
 #include "InstancePackets.h"
 #include "InstanceSaveMgr.h"
+#include "HellfireHighCouncil.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "LootPackets.h"
@@ -22543,7 +22544,13 @@ void Unit::Kill(Unit* victim, bool durabilityLoss, SpellInfo const* spellProto)
                 if (instanceMap->IsRaidOrHeroicDungeon())
                 {
                     if (creature->GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_INSTANCE_BIND)
-                        static_cast<InstanceMap*>(instanceMap)->PermBindAllPlayers(creditedPlayer);
+                    {
+                        auto const* script = creature->GetInstanceScript();
+                        bool const council = instanceMap->GetId() == HellfireHighCouncil::MapId &&
+                            HellfireHighCouncil::IsMember(creature->GetEntry());
+                        if (!council || (script && script->GetGuidData(HellfireHighCouncil::VictorySource) == creature->GetGUID()))
+                            static_cast<InstanceMap*>(instanceMap)->PermBindAllPlayers(creditedPlayer);
+                    }
                 }
             }
         }

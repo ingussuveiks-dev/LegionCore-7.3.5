@@ -1587,6 +1587,7 @@ class TC_GAME_API Unit : public WorldObject
         void SendBreakTarget(Unit* victim);
 
         bool IsAlive() const { return m_deathState == ALIVE; };
+        bool IsInKillingProcess() const { return m_IsInKillingProcess; }
         bool isDying() const { return m_deathState == JUST_DIED; };
         bool isDead(bool withFeign = true) const;
         DeathState getDeathState() { return m_deathState; };

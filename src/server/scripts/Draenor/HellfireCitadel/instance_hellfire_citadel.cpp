@@ -1,10 +1,12 @@
 #include "hellfire_citadel.h"
 #include "DB2Stores.h"
 #include "HellfireCitadelAttunements.h"
+#include "HellfireHighCouncil.h"
 #include "MotionMaster.h"
 #include "Player.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "WaypointManager.h"
 
 namespace
@@ -206,18 +208,174 @@ public:
         instance_hellfire_citadel_InstanceMapScript(InstanceMap* map) : InstanceScript(map) {}
 
         WorldLocation loc_res_pla;
+        struct CouncilMember
+        {
+            ObjectGuid Guid;
+            bool Defeated = false;
+        };
+        std::array<CouncilMember, HellfireHighCouncil::Members.size()> Council;
+        ObjectGuid CouncilVictorySource;
+        uint32 CouncilEvadeDelay = 0;
+
+        auto FindCouncilMember(ObjectGuid const& guid)
+        {
+            return std::find_if(Council.begin(), Council.end(), [&guid](CouncilMember const& member) { return member.Guid == guid; });
+        }
+
+        bool HasCouncilVictory() const
+        {
+            auto const* encounter = sDungeonEncounterStore.LookupEntry(HellfireHighCouncil::Encounter);
+            return encounter && (GetCompletedEncounterMask() & (1u << encounter->Bit));
+        }
+
+        bool CouncilMemberWasDefeated(CouncilMember const& member) const
+        {
+            if (!member.Defeated)
+                return false;
+            auto const* creature = instance->GetCreature(member.Guid);
+            return !creature || !creature->IsAlive();
+        }
 
         void Initialize() override
         {
             SetHeaders(DataHeader);
             SetBossNumber(MAX_ENCOUNTER);
+            static DoorData const doors[] =
+            {
+                { HellfireHighCouncil::Entrance, DATA_COUNCIL, DOOR_TYPE_ROOM, 0 },
+                {}
+            };
+            static DungeonEncounterData const encounters[] =
+            {
+                { DATA_COUNCIL, { HellfireHighCouncil::Encounter } }
+            };
+            LoadDoorData(doors);
+            LoadDungeonEncounterData(encounters);
         }
 
-        void OnCreatureCreate(Creature* creature) override {}
+        void OnCreatureCreate(Creature* creature) override
+        {
+            InstanceScript::OnCreatureCreate(creature);
+            using namespace HellfireHighCouncil;
+            if (creature->GetEntry() == Gurtogg && creature->GetDBTableGUIDLow() == GurtoggSpawn)
+            {
+                Council = {};
+                Council.front().Guid = creature->GetGUID();
+                return;
+            }
 
-        void OnGameObjectCreate(GameObject* gameObject) override {}
+            auto const* summon = creature->ToTempSummon();
+            if (!summon || Council.front().Guid.IsEmpty() || summon->GetSummonerGUID() != Council.front().Guid)
+                return;
 
-        void SetData(uint32 type, uint32 data) override {}
+            auto const member = std::find(Members.begin() + 1, Members.end(), creature->GetEntry());
+            if (member == Members.end())
+                return;
+            auto& current = Council[std::distance(Members.begin(), member)];
+            if (auto const* previous = instance->GetCreature(current.Guid); previous && previous->IsAlive())
+            {
+                creature->DespawnOrUnsummon(100);
+                return;
+            }
+            current = {creature->GetGUID(), false};
+        }
+
+        void OnCreatureRemove(Creature* creature) override
+        {
+            InstanceScript::OnCreatureRemove(creature);
+            if (!creature->IsAlive())
+                return;
+            for (auto& member : Council)
+                if (member.Guid == creature->GetGUID())
+                {
+                    member.Guid.Clear();
+                    for (auto& previous : Council)
+                        previous.Defeated = false;
+                    return;
+                }
+        }
+
+        void CreatureDies(Creature* creature, Unit* killer) override
+        {
+            if (!HellfireHighCouncil::IsMember(creature->GetEntry()) || HasCouncilVictory() || creature->IsAlive() ||
+                !creature->IsDamageEnoughForLootingAndReward() || !creature->GetLootRecipient())
+                return;
+
+            auto defeated = FindCouncilMember(creature->GetGUID());
+            if (defeated == Council.end())
+                return;
+            defeated->Defeated = true;
+            SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, creature);
+
+            if (!std::all_of(Council.begin(), Council.end(), [this](CouncilMember const& member) { return CouncilMemberWasDefeated(member); }))
+                return;
+
+            CreditScriptedEncounter(HellfireHighCouncil::Gurtogg, creature, killer);
+            if (HasCouncilVictory())
+            {
+                CouncilVictorySource = creature->GetGUID();
+                CouncilEvadeDelay = 0;
+                SetBossState(DATA_COUNCIL, DONE);
+                SendEncounterUnit(ENCOUNTER_FRAME_INSTANCE_END, creature);
+            }
+        }
+
+        void EnterCombatForScript(Creature* creature, Unit* enemy) override
+        {
+            InstanceScript::EnterCombatForScript(creature, enemy);
+            if (HasCouncilVictory() || FindCouncilMember(creature->GetGUID()) == Council.end())
+                return;
+
+            if (SetBossState(DATA_COUNCIL, IN_PROGRESS))
+                SendEncounterUnit(ENCOUNTER_FRAME_INSTANCE_START, creature);
+            SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, creature);
+        }
+
+        void SetGuidData(uint32 type, ObjectGuid guid) override
+        {
+            if (type == HellfireHighCouncil::Evade && !guid.IsEmpty() && !HasCouncilVictory() && FindCouncilMember(guid) != Council.end())
+                CouncilEvadeDelay = 1000;
+        }
+
+        void Update(uint32 diff) override
+        {
+            if (!CouncilEvadeDelay)
+                return;
+            if (CouncilEvadeDelay > diff)
+            {
+                CouncilEvadeDelay -= diff;
+                return;
+            }
+            CouncilEvadeDelay = 0;
+
+            for (auto const& member : Council)
+                if (auto const* creature = instance->GetCreature(member.Guid); creature && creature->IsAlive() && creature->isInCombat())
+                    return;
+
+            auto* gurtogg = instance->GetCreature(Council.front().Guid);
+            for (auto& member : Council)
+            {
+                if (auto* creature = instance->GetCreature(member.Guid))
+                {
+                    SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, creature);
+                    if (creature != gurtogg)
+                    {
+                        member.Guid.Clear();
+                        creature->DespawnOrUnsummon();
+                    }
+                }
+                member.Defeated = false;
+            }
+            SetBossState(DATA_COUNCIL, NOT_STARTED);
+            if (gurtogg)
+            {
+                SendEncounterUnit(ENCOUNTER_FRAME_INSTANCE_END, gurtogg);
+                if (!gurtogg->IsAlive())
+                    gurtogg->Respawn(true, 1);
+                else
+                    gurtogg->SummonCreatureGroup(0);
+            }
+        }
 
         uint32 GetData(uint32 type) const override
         {
@@ -227,9 +385,26 @@ public:
             return 0;
         }
 
-        ObjectGuid GetGuidData(uint32 type) const
+        ObjectGuid GetGuidData(uint32 type) const override
         {
-            return ObjectGuid::Empty;
+            if (type == HellfireHighCouncil::VictorySource)
+                return CouncilVictorySource;
+            if (type == HellfireHighCouncil::Encounter && !HasCouncilVictory())
+            {
+                ObjectGuid finalCandidate;
+                for (auto const& member : Council)
+                {
+                    if (CouncilMemberWasDefeated(member))
+                        continue;
+
+                    auto const* creature = instance->GetCreature(member.Guid);
+                    if (!finalCandidate.IsEmpty() || !creature || !creature->IsAlive())
+                        return ObjectGuid::Empty;
+                    finalCandidate = member.Guid;
+                }
+                return finalCandidate;
+            }
+            return InstanceScript::GetGuidData(type);
         }
 
         WorldLocation* GetClosestGraveYard(float x, float y, float z) override
