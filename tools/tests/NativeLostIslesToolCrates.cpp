@@ -45,7 +45,7 @@ GameObject& FindLostIslesObject(Map& map, uint32 entry, uint32 spawn)
     return *object;
 }
 
-void LootQuestChestItem(LootPlayer& player, GameObject& crate, uint32 item)
+void LootQuestChestItem(LootPlayer& player, GameObject& crate, uint32 item, bool allowOtherLoot = false)
 {
     VisitMulgore(player, crate);
     Require(crate.InSamePhase(&player) && crate.ActivateToQuest(&player), "An eligible player must see the real quest crate");
@@ -72,10 +72,12 @@ void LootQuestChestItem(LootPlayer& player, GameObject& crate, uint32 item)
         std::cout << "POINT empty crate spawn=" << crate.GetDBTableGUIDLow() << " personal=" << crate.IsPersonal()
             << " state=" << unsigned(crate.getLootState()) << " generated=" << loot->quest_items.size()
             << " eligible=" << player.HasQuestForItem(item) << " team=" << player.GetTeam() << std::endl;
-    Require(response.Items.size() == 1 && response.Items.front().Loot.ItemID == item, "The chest must expose the affected quest item");
+    auto const questItem = std::find_if(response.Items.begin(), response.Items.end(),
+        [item](auto const& entry) { return entry.Loot.ItemID == item; });
+    Require(questItem != response.Items.end() && (allowOtherLoot || response.Items.size() == 1), "The chest must expose the affected quest item");
     auto const before = player.GetItemCount(item);
     WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
-    take.Loot.push_back({loot->GetGUID(), response.Items.front().LootListID});
+    take.Loot.push_back({loot->GetGUID(), questItem->LootListID});
     player.GetSession()->HandleAutostoreLootItemOpcode(take);
     Require(player.GetItemCount(item) == before + 1, "The actual loot packet must store a quest item");
     WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};

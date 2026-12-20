@@ -21685,6 +21685,9 @@ void AddGatheringAbandonmentItems(Player& player, uint32 questId, QuestItemRemov
         {24946, 0, 52024, 5, 0, 0},
         {24954, 0, 52035, 5, 0, 0},
         {25093, 0, 52346, 1, 52347, 1, 52349, 1},
+        {25201, 0, 52530, 8, 0, 0},
+        {25202, 0, 52531, 1, 0, 0},
+        {25243, 0, 52559, 1, 0, 0},
     };
 
     auto const entry = std::find_if(std::begin(gathering), std::end(gathering), [questId](GatheringQuest const& row)
