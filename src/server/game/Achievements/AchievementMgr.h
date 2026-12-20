@@ -356,6 +356,7 @@ class TC_GAME_API AchievementMgr
         void ResetAchievementCriteria(CriteriaTypes type, uint32 miscValue1 = 0, uint32 miscValue2 = 0, bool evenIfCriteriaComplete = false);
         void UpdateAchievementCriteria(AchievementCachePtr cachePtr, bool init = false);
         void UpdateAchievementCriteria(CriteriaTypes type, uint32 miscValue1 = 0, uint32 miscValue2 = 0, uint32 miscValue3 = 0,Unit* unit = nullptr, Player* referencePlayer = nullptr, bool init = false);
+        void SetShipyardUpgradeCriteria(Player& player, uint32 questId, uint32 victories);
         void CompletedAchievement(AchievementEntry const* achievement, Player* referencePlayer);
         bool IsCompletedAchievement(AchievementEntry const* achievement, Player* referencePlayer);
         void CheckAllAchievementCriteria(Player* referencePlayer);

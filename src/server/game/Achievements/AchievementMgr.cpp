@@ -30,6 +30,7 @@
 #include "DBCEnums.h"
 #include "DisableMgr.h"
 #include "DraenorShipwright.h"
+#include "DraenorShipyardUpgrades.h"
 #include "EmbassyAllyChoice.h"
 #include "Formulas.h"
 #include "GameEventMgr.h"
@@ -1587,6 +1588,20 @@ void AchievementMgr<T>::UpdateAchievementCriteria(CriteriaTypes type, uint32 mis
 {
     AchievementCachePtr referenceCache = std::make_shared<AchievementCache>(referencePlayer, unit, type, miscValue1, miscValue2, miscValue3);
     UpdateAchievementCriteria(referenceCache);
+}
+
+template<class T>
+void AchievementMgr<T>::SetShipyardUpgradeCriteria(Player& player, uint32 questId, uint32 victories)
+{
+    auto const* upgrade = DraenorShipyardUpgrades::ForQuest(player, questId);
+    if (!upgrade || GetCriteriaSort() != PLAYER_CRITERIA || player.GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE)
+        return;
+    auto const* root = sAchievementMgr->GetCriteriaTree(upgrade->CriteriaTree);
+    if (!root || root->Children.size() != 1)
+        return;
+    auto const* criterion = root->Children.front();
+    if (victories || GetCriteriaProgress(criterion->ID))
+        SetCriteriaProgress(criterion, std::min(victories, upgrade->RequiredVictories), &player, PROGRESS_SET);
 }
 
 template<class T>
@@ -3519,6 +3534,9 @@ bool AchievementMgr<T>::RequirementsSatisfied(CriteriaTree const* tree, Achievem
                     return miscValue1 == tutorial.Mission;
             return true;
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT:
+            // These four quest trees display the saved shipyard victory total.
+            if (DraenorShipyardUpgrades::IsCriteriaTree(tree->ID) || DraenorShipyardUpgrades::IsCriteriaTree(tree->Entry->Parent))
+                return false;
             for (auto const& tutorial : {DraenorShipwright::AllianceNavalTutorial, DraenorShipwright::HordeNavalTutorial})
                 if (tree->ID == tutorial.CompleteTree || tree->Entry->Parent == tutorial.CompleteTree)
                     return miscValue1 == tutorial.Mission;

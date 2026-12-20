@@ -59,6 +59,7 @@
 #include "CookingTheBooks.h"
 #include "BladefuryInfiltration.h"
 #include "DraenorNavalEquipment.h"
+#include "DraenorShipyardUpgrades.h"
 #include "DraenorShipwright.h"
 #include "TanaanInvasion.h"
 #include "TanaanAssaultBase.h"
@@ -3657,9 +3658,18 @@ bool IsNavalTutorialReceiver(Player const& player, WorldObject const& source, ui
     auto const& equipment = DraenorNavalEquipment::ForPlayer(player);
     auto const* foreman = source.ToCreature();
     return (quest == tutorial.Quest || quest == DraenorShipwright::DestroyerTutorialForPlayer(player).Quest ||
-        quest == DraenorShipwright::ReplacementDestroyerForPlayer(player).Quest || quest == equipment.Quest || quest == equipment.CommanderQuest) &&
+        quest == DraenorShipwright::ReplacementDestroyerForPlayer(player).Quest || quest == equipment.Quest || quest == equipment.CommanderQuest ||
+        DraenorShipyardUpgrades::ForQuest(player, quest)) &&
         foreman && foreman->GetEntry() == tutorial.Foreman &&
         foreman->GetDBTableGUIDLow() == tutorial.ForemanSpawn && DraenorShipwright::AtFirstTransportDock(player);
+}
+
+bool HasEarnedShipyardUpgrade(Player const& player, uint32 questId)
+{
+    auto const* upgrade = DraenorShipyardUpgrades::ForQuest(player, questId);
+    auto const* garrison = player.GetGarrisonPtr();
+    return upgrade && garrison && player.GetQuestRewardStatus(upgrade->PreviousQuest) &&
+        garrison->GetShipyardLevel() + 1 == upgrade->Level && garrison->GetShipyardVictories(upgrade->Level) >= upgrade->RequiredVictories;
 }
 
 bool IsFinalAssaultReceiver(Player const& player, WorldObject const& source)
@@ -19766,7 +19776,7 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
         if (quest_id == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*source))
             continue;
         if ((DraenorShipwright::IsNavalTutorialQuest(quest_id) || DraenorShipwright::IsDestroyerTutorialQuest(quest_id) ||
-            DraenorNavalEquipment::IsCommanderQuest(quest_id)) &&
+            DraenorNavalEquipment::IsCommanderQuest(quest_id) || DraenorShipyardUpgrades::IsQuest(quest_id)) &&
             !IsNavalTutorialReceiver(*this, *source, quest_id))
             continue;
         if (DraenorNavalEquipment::IsQuest(quest_id))
@@ -19898,7 +19908,8 @@ bool Player::CanStartQuestAt(Object const& questgiver, uint32 questId) const
             IsWithinLOSInMap(specialist);
     }
 
-    if (DraenorShipwright::IsDestroyerTutorialQuest(questId) || DraenorNavalEquipment::IsQuest(questId))
+    if (DraenorShipwright::IsDestroyerTutorialQuest(questId) || DraenorNavalEquipment::IsQuest(questId) ||
+        DraenorShipyardUpgrades::IsQuest(questId))
     {
         auto const* foreman = questgiver.ToCreature();
         return foreman && IsNavalTutorialReceiver(*this, *foreman, questId) && IsWithinLOSInMap(foreman);
@@ -20053,6 +20064,15 @@ bool Player::CanTakeQuest(Quest const* quest, bool msg)
         (quest->GetQuestId() != DraenorNavalEquipment::ForPlayer(*this).CommanderQuest || !DraenorShipwright::AtFirstTransportDock(*this) ||
             !GetQuestRewardStatus(DraenorNavalEquipment::ForPlayer(*this).Quest)))
         return false;
+
+    if (DraenorShipyardUpgrades::IsQuest(quest->GetQuestId()))
+    {
+        auto const* upgrade = DraenorShipyardUpgrades::ForQuest(*this, quest->GetQuestId());
+        auto const* garrison = GetGarrisonPtr();
+        if (!upgrade || !garrison || !DraenorShipwright::AtFirstTransportDock(*this) ||
+            !GetQuestRewardStatus(upgrade->PreviousQuest) || garrison->GetShipyardLevel() + 1 != upgrade->Level)
+            return false;
+    }
 
     if (quest->GetQuestId() == SealingFate::ArmoryTracker)
         return false;
@@ -20246,6 +20266,9 @@ bool Player::HasQuestObjectiveComplete(Quest const* qInfo, QuestObjective const&
 
 bool Player::CanCompleteQuest(uint32 quest_id)
 {
+    if (DraenorShipyardUpgrades::IsQuest(quest_id) && !HasEarnedShipyardUpgrade(*this, quest_id))
+        return false;
+
     if (quest_id == DraenorShipwright::FinalAssault &&
         (!HasFinalAssaultShipyard(*this) || GetQuestObjectiveData(quest_id, DraenorShipwright::ShipyardCredit) != 1))
         return false;
@@ -20366,6 +20389,14 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
             !GetQuestObjectiveData(quest->GetQuestId(), DraenorNavalEquipment::InstallCredit) ||
             !GetGarrisonPtr() || !GetGarrisonPtr()->HasWonNavalBlockade()))
         return false;
+
+    if (DraenorShipyardUpgrades::IsQuest(quest->GetQuestId()))
+    {
+        auto const* upgrade = DraenorShipyardUpgrades::ForQuest(*this, quest->GetQuestId());
+        if (!upgrade || quest->RewardSpell != upgrade->RewardSpell || !DraenorShipwright::AtFirstTransportDock(*this) ||
+            !HasEarnedShipyardUpgrade(*this, quest->GetQuestId()))
+            return false;
+    }
 
     if (DraenorShipwright::IsDestroyerTutorialQuest(quest->GetQuestId()))
     {
@@ -20913,6 +20944,9 @@ void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
     AddQuest(quest, questGiver);
     if (quest->GetQuestId() == DraenorShipwright::FinalAssault)
         CreditBuiltShipyard(*this);
+    if (DraenorShipyardUpgrades::IsQuest(quest->GetQuestId()))
+        if (auto* garrison = GetGarrisonPtr())
+            garrison->RefreshShipyardUpgradeObjectives();
 
 //    for (QuestObjective const& obj : quest->GetObjectives())
 //        if (obj.Type == QUEST_OBJECTIVE_CRITERIA_TREE)
@@ -21457,8 +21491,9 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
     uint32 const quest_id = quest->GetQuestId();
+    auto const* shipyardUpgrade = DraenorShipyardUpgrades::ForQuest(*this, quest_id);
     if (DraenorShipwright::IsNavalTutorialQuest(quest_id) || DraenorShipwright::IsDestroyerTutorialQuest(quest_id) ||
-        DraenorNavalEquipment::IsCommanderQuest(quest_id))
+        DraenorNavalEquipment::IsCommanderQuest(quest_id) || DraenorShipyardUpgrades::IsQuest(quest_id))
     {
         auto const* foreman = questGiver ? questGiver->ToCreature() : nullptr;
         if (!foreman || !IsNavalTutorialReceiver(*this, *foreman, quest_id) ||
@@ -21523,7 +21558,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
                 if (int32 reqCountCurrency = obj.Amount)
                 {
                     reqCountCurrency *= sDB2Manager.GetCurrencyPrecision(obj.ObjectID);
-                    ModifyCurrency(obj.ObjectID, -reqCountCurrency, false, shipyard != nullptr);
+                    ModifyCurrency(obj.ObjectID, -reqCountCurrency, false, shipyard || shipyardUpgrade);
                 }
                 break;
             case QUEST_OBJECTIVE_COMPLETE_CRITERIA_TREE:
@@ -21804,7 +21839,13 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     if (quest->IsSeasonal())
         _SaveSeasonalQuestStatus(rewardTrans);
     _SaveWorldQuestStatus(rewardTrans);
+    auto* const upgradedGarrison = shipyardUpgrade ? GetGarrisonPtr() : nullptr;
+    bool const changedShipyard = upgradedGarrison && upgradedGarrison->UpgradeShipyard(shipyardUpgrade->Level);
+    if (changedShipyard)
+        upgradedGarrison->SaveToDB(rewardTrans);
     CharacterDatabase.CommitTransaction(rewardTrans);
+    if (changedShipyard)
+        upgradedGarrison->SendInfo();
 
     // cast spells after mark quest complete (some spells have quest completed state requirements in spell_area data)
     if (quest->RewardSpell > 0)
@@ -24720,7 +24761,7 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
         if (questId == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*questgiver->ToWorldObject()))
             continue;
         if ((DraenorShipwright::IsNavalTutorialQuest(questId) || DraenorShipwright::IsDestroyerTutorialQuest(questId) ||
-            DraenorNavalEquipment::IsCommanderQuest(questId)) &&
+            DraenorNavalEquipment::IsCommanderQuest(questId) || DraenorShipyardUpgrades::IsQuest(questId)) &&
             !IsNavalTutorialReceiver(*this, *questgiver->ToWorldObject(), questId))
             continue;
         if (DraenorNavalEquipment::IsQuest(questId))
@@ -40896,7 +40937,10 @@ void Player::OnEnterMap()
 {
     GetPhaseMgr().Recalculate();
     if (auto* garrison = GetGarrisonPtr())
+    {
         garrison->RefreshNavalEquipmentBlueprint();
+        garrison->RefreshShipyardUpgradeObjectives();
+    }
 }
 
 void Player::AchieveCriteriaCredit(uint32 criteriaID)

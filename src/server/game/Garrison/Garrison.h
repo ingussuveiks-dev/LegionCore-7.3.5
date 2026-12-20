@@ -51,6 +51,8 @@ enum BuildingDataStore
     BUILDING_DATA_DESTROYER_BLUEPRINT = 2,
     BUILDING_DATA_FIRST_DESTROYER = 3,
     BUILDING_DATA_REPLACEMENT_DESTROYER = 4,
+    BUILDING_DATA_NAVAL_VICTORIES = 5,
+    BUILDING_DATA_NAVAL_TREASURE_VICTORIES = 6,
 };
 
 enum GarrisonSiteiD
@@ -279,6 +281,13 @@ public:
     bool HasBlastFurnaceShip() const;
     bool HasWonNavalBlockade() const;
     void RefreshNavalBlockade();
+    bool RecordShipyardVictory(uint32 missionType);
+    uint32 GetShipyardVictories(uint8 upgradeLevel) const;
+    void RefreshShipyardUpgradeObjectives();
+    uint8 GetShipyardLevel() const;
+    bool UpgradeShipyard(uint8 level);
+    uint32 GetShipyardCapacity() const;
+    bool CanQueueShipyardOrder(uint32 shipmentId, uint32 count = 1) const;
     GarrisonError AssignGemBoutiqueFollower(uint64 dbId, uint32 plotId);
     GarrisonError RemoveGemBoutiqueFollower(uint64 dbId);
     bool CanOfferGemBoutiqueOrder(uint32 quest) const;

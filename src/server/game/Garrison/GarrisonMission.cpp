@@ -354,8 +354,11 @@ void Mission::Complete(Player* owner)
     }
     else if (doomedDestroyer)
         owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION, PacketInfo.RecID);
+    bool const recordedShipyardVictory = naval && bonus && garrison->RecordShipyardVictory(missionEntry->GarrMissionTypeID);
     if (naval && bonus)
         owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_NAVAL_MISSION, PacketInfo.RecID);
+    if (recordedShipyardVictory)
+        garrison->RefreshShipyardUpgradeObjectives();
 
     if (!bonus)
     {
@@ -366,7 +369,7 @@ void Mission::Complete(Player* owner)
             garrison->RemoveMissionByGuid(PacketInfo.DbID);
         garrison->SendMissionListUpdate(true);
     }
-    if (replacement || blockade)
+    if (replacement || blockade || recordedShipyardVictory)
         garrison->SaveDestroyerTutorialProgress();
 }
 

@@ -20,6 +20,7 @@
 #include "DraenorGemBoutique.h"
 #include "DraenorInnGuests.h"
 #include "DraenorNavalEquipment.h"
+#include "DraenorShipyardUpgrades.h"
 #include "DraenorShipwright.h"
 #include "TanaanAssaultBase.h"
 #include "Creature.h"
@@ -327,7 +328,8 @@ bool Garrison::LoadFromDB(PreparedQueryResult const& garrison, PreparedQueryResu
 
             uint8 index = 0;
 
-            for (auto iter = tokens.begin(); index < MAX_BUILDING_SAVE_DATA && iter != tokens.end(); ++iter, ++index)
+            uint8 const slots = building->BuildingType == ShipyardBuildingType ? BUILDING_DATA_NAVAL_TREASURE_VICTORIES + 1 : MAX_BUILDING_SAVE_DATA;
+            for (auto iter = tokens.begin(); index < slots && iter != tokens.end(); ++iter, ++index)
                 _buildingData[building->BuildingType][index] = uint32(atol(*iter));
 
             plot->db_state_building = DB_STATE_UNCHANGED;
@@ -635,8 +637,11 @@ void Garrison::SaveToDB(CharacterDatabaseTransaction const& trans)
             ss.str("");
             auto data = _buildingData.find(buildingEntry->BuildingType);
             if (data != _buildingData.end() && !data->second.empty())
-                for (uint8 i = 0; i < MAX_BUILDING_SAVE_DATA; ++i)
+            {
+                uint8 const slots = buildingEntry->BuildingType == ShipyardBuildingType ? BUILDING_DATA_NAVAL_TREASURE_VICTORIES + 1 : MAX_BUILDING_SAVE_DATA;
+                for (uint8 i = 0; i < slots; ++i)
                     ss << uint32(data->second[i]) << " ";
+            }
 
             stmt->setString(5, ss.str());
             trans->Append(stmt);
@@ -2382,6 +2387,51 @@ void Garrison::RefreshNavalBlockade()
         AddMission(tutorial.BlockadeMission);
 }
 
+bool Garrison::RecordShipyardVictory(uint32 missionType)
+{
+    using namespace DraenorShipyardUpgrades;
+    if (!HasActiveShipyard() || !CountsForUpgrade(missionType))
+        return false;
+
+    uint32 const victories = GetShipyardVictories(2);
+    uint32 const treasureVictories = GetShipyardVictories(3);
+    bool const countVictory = victories < ForLevel(*_owner, 2).RequiredVictories;
+    bool const countTreasure = missionType == TreasureMissionType && treasureVictories < ForLevel(*_owner, 3).RequiredVictories;
+    if (countVictory)
+        SetBuildingData(ShipyardBuildingType, BUILDING_DATA_NAVAL_VICTORIES, victories + 1);
+    if (countTreasure)
+        SetBuildingData(ShipyardBuildingType, BUILDING_DATA_NAVAL_TREASURE_VICTORIES, treasureVictories + 1);
+    if (countVictory || countTreasure)
+        GetPlot(GarrisonConst::Globals::ShipyardPlotID)->db_state_building = DB_STATE_CHANGED;
+    return countVictory || countTreasure;
+}
+
+uint32 Garrison::GetShipyardVictories(uint8 upgradeLevel) const
+{
+    auto const building = _buildingData.find(ShipyardBuildingType);
+    if (building == _buildingData.end())
+        return 0;
+    auto const index = upgradeLevel == 3 ? BUILDING_DATA_NAVAL_TREASURE_VICTORIES : BUILDING_DATA_NAVAL_VICTORIES;
+    auto const victories = building->second.find(index);
+    return victories == building->second.end() ? 0u : victories->second;
+}
+
+void Garrison::RefreshShipyardUpgradeObjectives()
+{
+    if (!HasActiveShipyard())
+        return;
+    for (uint8 level : {2, 3})
+    {
+        auto const& upgrade = DraenorShipyardUpgrades::ForLevel(*_owner, level);
+        if (_owner->GetQuestStatus(upgrade.Quest) != QUEST_STATUS_INCOMPLETE || !_owner->GetQuestRewardStatus(upgrade.PreviousQuest))
+            continue;
+        uint32 const victories = GetShipyardVictories(level);
+        _owner->GetAchievementMgr()->SetShipyardUpgradeCriteria(*_owner, upgrade.Quest, victories);
+        if (victories >= upgrade.RequiredVictories)
+            _owner->AchieveCriteriaCredit(upgrade.CriteriaTree);
+    }
+}
+
 void Garrison::ChangeFollowerVitality(SpellInfo const* spellInfo, uint32 followerID)
 {
     auto follower = GetFollowerByID(followerID);
@@ -2458,7 +2508,8 @@ void Garrison::SendInfo()
     garrisonInfo.Garrisons.emplace_back();
 
     garrisonInfo.FollowerSoftCaps.emplace_back(1, 25); // has baracks? fuck it, dosntwork at all
-    garrisonInfo.FollowerSoftCaps.emplace_back(2, 10); // @hasTallent 
+    garrisonInfo.FollowerSoftCaps.emplace_back(GarrisonConst::FollowerType::Shipyard,
+        type == GARRISON_TYPE_GARRISON ? GetShipyardCapacity() : 10);
     garrisonInfo.FollowerSoftCaps.emplace_back(4, 5);
 
     WorldPackets::Garrison::GarrisonInfo& garrison = garrisonInfo.Garrisons.back();
@@ -3294,6 +3345,60 @@ bool Garrison::HasActiveShipyard() const
     return building && building->BuildingType == GarrisonConst::Globals::ShipyardBuildingType;
 }
 
+uint8 Garrison::GetShipyardLevel() const
+{
+    auto const* dock = GetPlot(GarrisonConst::Globals::ShipyardPlotID);
+    if (!dock || !dock->BuildingInfo.PacketInfo || !dock->BuildingInfo.PacketInfo->Active)
+        return 0;
+    auto const* building = sGarrBuildingStore.LookupEntry(dock->BuildingInfo.PacketInfo->GarrBuildingID);
+    return building && building->BuildingType == ShipyardBuildingType ? building->UpgradeLevel : 0;
+}
+
+bool Garrison::UpgradeShipyard(uint8 level)
+{
+    uint8 const current = GetShipyardLevel();
+    if (!current || current >= level || level > 3 ||
+        !_owner->GetQuestRewardStatus(DraenorShipyardUpgrades::ForLevel(*_owner, level).Quest))
+        return false;
+    auto const* building = sGarrBuildingStore.LookupEntry(GarrisonConst::Globals::ShipyardBuildingID + level - 1);
+    if (!building || building->BuildingType != ShipyardBuildingType || building->UpgradeLevel != level)
+        return false;
+
+    auto* dock = GetPlot(GarrisonConst::Globals::ShipyardPlotID);
+    dock->BuildingInfo.PacketInfo->GarrBuildingID = building->ID;
+    dock->BuildingInfo.PacketInfo->TimeBuilt = GameTime::GetGameTime();
+    dock->db_state_building = DB_STATE_CHANGED;
+    return true;
+}
+
+uint32 Garrison::GetShipyardCapacity() const
+{
+    uint8 const level = GetShipyardLevel();
+    auto const* type = sGarrFollowerTypeStore.LookupEntry(GarrisonConst::FollowerType::Shipyard);
+    if (!level || !type || type->MaxFollowerBuildingType != ShipyardBuildingType)
+        return 0;
+    auto const* dock = GetPlot(GarrisonConst::Globals::ShipyardPlotID);
+    auto const* building = sGarrBuildingStore.LookupEntry(dock->BuildingInfo.PacketInfo->GarrBuildingID);
+    return type->MaxFollowers + building->MaxAssignments;
+}
+
+bool Garrison::CanQueueShipyardOrder(uint32 shipmentId, uint32 count) const
+{
+    auto const* order = sCharShipmentStore.LookupEntry(shipmentId);
+    auto const* container = order ? sCharShipmentContainerStore.LookupEntry(order->ContainerID) : nullptr;
+    if (!container || container->GarrBuildingType != ShipyardBuildingType || container->GarrTypeID != GARRISON_TYPE_GARRISON)
+        return true;
+
+    auto const& fleet = _followers[GARRISON_TYPE_GARRISON];
+    auto const occupied = std::count_if(fleet.begin(), fleet.end(), [](auto const& entry)
+    {
+        return entry.second.TypeID == GarrisonConst::FollowerType::Shipyard && entry.second.DbState != DB_STATE_REMOVED;
+    });
+    auto const orders = _shipments.find(ShipyardBuildingType);
+    size_t const pending = orders == _shipments.end() ? 0 : orders->second.size();
+    return uint64(occupied) + pending + count <= GetShipyardCapacity();
+}
+
 bool Garrison::BuildShipyard(CharacterDatabaseTransaction const& trans)
 {
     using namespace GarrisonConst::Globals;
@@ -3328,14 +3433,22 @@ bool Garrison::BuildShipyard(CharacterDatabaseTransaction const& trans)
 void Garrison::RestoreShipyard()
 {
     auto const& shipyard = DraenorShipwright::ShipyardForPlayer(*_owner);
-    if (HasActiveShipyard() || !_owner->GetQuestRewardStatus(shipyard.Quest) ||
+    if (!_owner->GetQuestRewardStatus(shipyard.Quest) ||
         GetGarrisonLevel() != GarrisonConst::Globals::MaxLevel || GetGarrisonMapID() != int32(shipyard.HomeMap))
         return;
 
-    // Older characters may already have paid Roark before plot 98 was saved.
-    auto trans = CharacterDatabase.BeginTransaction();
-    if (BuildShipyard(trans))
-        CharacterDatabase.CommitTransaction(trans);
+    if (!HasActiveShipyard())
+    {
+        // Older characters may already have paid Roark before plot 98 was saved.
+        auto trans = CharacterDatabase.BeginTransaction();
+        if (BuildShipyard(trans))
+            CharacterDatabase.CommitTransaction(trans);
+    }
+
+    using DraenorShipyardUpgrades::ForLevel;
+    uint8 const level = _owner->GetQuestRewardStatus(ForLevel(*_owner, 3).Quest) ? 3 : 2;
+    if (UpgradeShipyard(level))
+        SaveDestroyerTutorialProgress();
 }
 
 bool Garrison::CanInteractWithTutorialShipwright(ObjectGuid const& actor) const
@@ -4007,6 +4120,9 @@ void Garrison::CreateShipment(ObjectGuid const& guid, uint32 count)
     if (!shipmentEntry)
         return;
 
+    if (!CanQueueShipyardOrder(sh, count))
+        return;
+
     //! placeholder for artifact check.
     if (!_owner->CheckShipment(shipmentEntry)) //! return if not allowed.
         return;
@@ -4125,7 +4241,7 @@ uint32 Garrison::GetShipmentMaxMod()
 uint64 Garrison::PlaceShipment(uint32 shipmentID, uint32 start, uint32 end/* = 0*/, uint64 dbID/* = 0*/)
 {
     CharShipmentEntry const* shipmentEntry = sCharShipmentStore.LookupEntry(shipmentID);
-    if (!shipmentEntry)
+    if (!shipmentEntry || (!dbID && !CanQueueShipyardOrder(shipmentID)))
         return 0;
 
     CharShipmentContainerEntry const* shipmentConteinerEntry = sCharShipmentContainerStore.LookupEntry(shipmentEntry->ContainerID);

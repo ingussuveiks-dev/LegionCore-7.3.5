@@ -8182,6 +8182,12 @@ SpellCastResult Spell::CheckCast(bool strict)
         // for effects of spells that have only one target
         switch (m_spellInfo->GetEffect(i, m_diffMode)->Effect)
         {
+            case SPELL_EFFECT_CREATE_SHIPMENT:
+                if (auto* player = m_caster->ToPlayer())
+                    if (auto const* garrison = player->GetGarrisonPtr(); garrison &&
+                        !garrison->CanQueueShipyardOrder(m_spellInfo->GetEffect(i, m_diffMode)->MiscValue))
+                        return SPELL_FAILED_SHIPMENTS_FULL;
+                break;
             case SPELL_EFFECT_UPGRADE_BATTLE_PET:
             {
                 SpellCastResult result = CheckBattlePetUpgrade(SpellEffIndex(i));
