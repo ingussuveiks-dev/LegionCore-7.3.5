@@ -30,6 +30,7 @@ enum isle_quests
     QUEST_INVASION_IMMINENT                      = 24856, // Invasion Imminent!
     QUEST_IRRESTIBLE_POOL_PONY                   = 24864, // Irresistible Pool Pony
     QUEST_SURRENDER_OR_ELSE                      = 24868, // Surrender or Else!
+    QUEST_ZOMBIES_VS_ROCKET_BOOTS                 = 24942,
     QUEST_CHILDREN_OF_TURTLE                     = 24954, // Children of a Turtle God
     QUEST_VOLCANOTH                              = 24958, // Volcanoth!
     QUEST_OLD_FRIENDS                            = 25023, // Old Friends
@@ -87,6 +88,7 @@ enum isle_spells
     SPELL_ENVELOPING_WINDS                       = 72518, // Enveloping Winds
     SPELL_ENVELOPING_WINDS_CAPTURED              = 72522, 
     SPELL_ZOMBIES_ROCKET_BOOTS_AICAST_ENTER      = 72897, // Zombies vs. Super Booster Rocket Boots: AICast on Enter Seat
+    SPELL_ZVSBRB_SUMMON_BOOTS                    = 72889,
     SPELL_ZVSBRB_NEW_BOOTS                       = 72948, // Zombies vs. Super Booster Rocket Boots: New Boots from Gossip. ToDo: add gossip and item check
     SPELL_ZVSBRB_DAMAGE_AURA                     = 72885, // Zombies vs. Super Booster Rocket Boots: Damage - Trigger
     SPELL_OF_BIND                                = 73135, // Old Friends: Quest Accept & Bind
@@ -102,6 +104,7 @@ enum isle_spells
 enum isle_items
 {
     ITEM_IRRESISTIBLE_POOL_PONY                   = 50602,
+    ITEM_SUPER_BOOSTER_ROCKET_BOOTS                = 52013,
     ITEM_REMOTE_CONTROL_FIREWORKS                = 52712,
 };
 
@@ -126,6 +129,7 @@ enum isle_npc
     NPC_NAGA_PROTECTOR_HATCHLING                 = 38360,
     NPC_OOMLOT_SHAMAN                            = 38644, // Oomlot Shaman
     NPC_GOBLIN_ZOMBIE                            = 38753, // Goblin Zombie
+    NPC_SUPER_BOOSTER_ROCKET_BOOTS                = 38802,
     NPC_BASTIA_2                                 = 39152,
     NPC_KCGYI_GREELY                             = 39199,
     NPC_MB_KEZAN_CITIZEN                         = 38745, //Kezan Citizen
@@ -2342,21 +2346,81 @@ class npc_super_booster_rocket_boots : public CreatureScript
         {
         }
 
-        void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
+        void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
         {
-            if (passenger->GetTypeId() != TYPEID_PLAYER)
+            Player* rider = passenger->ToPlayer();
+            if (!rider || seat != 0)
                 return;
 
-            if (apply)
-                passenger->CastSpell(passenger, SPELL_ZVSBRB_DAMAGE_AURA, true);
-            else
-                passenger->RemoveAura(SPELL_ZVSBRB_DAMAGE_AURA); 
+            if (!apply)
+            {
+                rider->RemoveAura(SPELL_ZVSBRB_DAMAGE_AURA);
+                return;
+            }
+
+            if (auto* boots = GetQuestBoots())
+            {
+                if (boots->GetSummonerGUID() != rider->GetGUID() || !HasBootsQuest(*rider))
+                    return;
+                if (!_attempt)
+                    _attempt = rider->GetQuestCancellationReceipt(QUEST_ZOMBIES_VS_ROCKET_BOOTS);
+                if (!_attempt || _attempt->load(std::memory_order_acquire))
+                    return;
+            }
+
+            rider->CastSpell(rider, SPELL_ZVSBRB_DAMAGE_AURA, true);
+        }
+
+        void UpdateLifecycle(uint32 diff) override
+        {
+            auto* boots = GetQuestBoots();
+            if (!boots)
+                return;
+
+            Unit* summoner = boots->GetSummoner();
+            Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+            auto* vehicle = me->GetVehicleKit();
+            Unit* rider = vehicle ? vehicle->GetPassenger(0) : nullptr;
+            if (owner && HasBootsQuest(*owner))
+            {
+                if (_attempt && rider == owner && !_attempt->load(std::memory_order_acquire))
+                    return;
+                if (!_attempt && !rider && diff < _boardingGrace)
+                {
+                    _boardingGrace -= diff;
+                    return;
+                }
+            }
+
+            if (rider)
+            {
+                rider->RemoveAura(SPELL_ZVSBRB_DAMAGE_AURA);
+                rider->ExitVehicle();
+            }
+            me->DespawnOrUnsummon();
         }
 
         void UpdateAI(uint32 diff) override
         {
             DoMeleeAttackIfReady();
         }
+
+    private:
+        TempSummon* GetQuestBoots() const
+        {
+            return me->GetMapId() == 648 && me->GetEntry() == NPC_SUPER_BOOSTER_ROCKET_BOOTS &&
+                me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SPELL_ZVSBRB_SUMMON_BOOTS ? me->ToTempSummon() : nullptr;
+        }
+
+        static bool HasBootsQuest(Player const& rider)
+        {
+            auto const status = rider.GetQuestStatus(QUEST_ZOMBIES_VS_ROCKET_BOOTS);
+            return rider.IsAlive() && (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE) &&
+                rider.HasItemCount(ITEM_SUPER_BOOSTER_ROCKET_BOOTS, 1, false);
+        }
+
+        std::shared_ptr<QuestCancellationReceipt const> _attempt;
+        uint32 _boardingGrace = 2000;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

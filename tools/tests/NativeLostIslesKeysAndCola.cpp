@@ -25,6 +25,27 @@ constexpr Material Overseer{39193, 242563, Cola, 1};
 
 enum class LostIslesFixture { KeysAndCola, Supplies, UpperDeck, Sling };
 
+void NormalizeLostIslesFixtureScripts()
+{
+    WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='',ScriptName='npc_surrender_ace' WHERE entry=38455 AND ScriptName=''");
+    WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='',ScriptName='npc_surrender_hatchling' WHERE entry=38457 AND ScriptName=''");
+    WorldDatabase.DirectExecute("INSERT INTO conditions (SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,"
+        "ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3,NegativeCondition,ScriptName,Comment) VALUES"
+        "(18,38412,71917,0,0,9,0,24864,0,0,0,'condition_pool_pony_hatchling_owner','Naga Hatchling: real lure owner')");
+    WorldDatabase.DirectExecute("INSERT INTO spell_script_names (spell_id,ScriptName) SELECT 73746,'spell_lost_isles_summon_mine_cart' "
+        "WHERE NOT EXISTS (SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73746 AND ScriptName='spell_lost_isles_summon_mine_cart')");
+    WorldDatabase.DirectExecute("INSERT INTO spell_script_names (spell_id,ScriptName) SELECT 73755,'spell_lost_isles_mine_cart_exit' "
+        "WHERE NOT EXISTS (SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73755 AND ScriptName='spell_lost_isles_mine_cart_exit')");
+    WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_lost_isles_mine_cart_offer',AIName='' WHERE entry=39341 AND ScriptName=''");
+    WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_lost_isles_mine_cart' WHERE entry=39329 AND ScriptName=''");
+    WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='', ScriptName='FinalUniformAI' WHERE entry=39598 AND VehicleId=696");
+    WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='', ScriptName='FinalPrinceAI' WHERE entry=395820");
+    WorldDatabase.DirectExecute("INSERT INTO spell_script_names SELECT 73991,'spell_lost_isles_summon_final_uniform' WHERE NOT EXISTS "
+        "(SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73991 AND ScriptName='spell_lost_isles_summon_final_uniform')");
+    WorldDatabase.DirectExecute("INSERT INTO spell_script_names SELECT 73989,'spell_lost_isles_board_final_uniform' WHERE NOT EXISTS "
+        "(SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73989 AND ScriptName='spell_lost_isles_board_final_uniform')");
+}
+
 void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
 {
     bool const supplies = fixture == LostIslesFixture::Supplies;
@@ -97,23 +118,7 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
             if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
                 WorldDatabase.DirectExecute(statement.c_str());
     }
-    WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='',ScriptName='npc_surrender_ace' WHERE entry=38455 AND ScriptName=''");
-    WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='',ScriptName='npc_surrender_hatchling' WHERE entry=38457 AND ScriptName=''");
-    WorldDatabase.DirectExecute("INSERT INTO conditions (SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,"
-        "ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3,NegativeCondition,ScriptName,Comment) VALUES"
-        "(18,38412,71917,0,0,9,0,24864,0,0,0,'condition_pool_pony_hatchling_owner','Naga Hatchling: real lure owner')");
-    WorldDatabase.DirectExecute("INSERT INTO spell_script_names (spell_id,ScriptName) SELECT 73746,'spell_lost_isles_summon_mine_cart' "
-        "WHERE NOT EXISTS (SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73746 AND ScriptName='spell_lost_isles_summon_mine_cart')");
-    WorldDatabase.DirectExecute("INSERT INTO spell_script_names (spell_id,ScriptName) SELECT 73755,'spell_lost_isles_mine_cart_exit' "
-        "WHERE NOT EXISTS (SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73755 AND ScriptName='spell_lost_isles_mine_cart_exit')");
-    WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_lost_isles_mine_cart_offer',AIName='' WHERE entry=39341 AND ScriptName=''");
-    WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_lost_isles_mine_cart' WHERE entry=39329 AND ScriptName=''");
-    WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='', ScriptName='FinalUniformAI' WHERE entry=39598 AND VehicleId=696");
-    WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='', ScriptName='FinalPrinceAI' WHERE entry=395820");
-    WorldDatabase.DirectExecute("INSERT INTO spell_script_names SELECT 73991,'spell_lost_isles_summon_final_uniform' WHERE NOT EXISTS "
-        "(SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73991 AND ScriptName='spell_lost_isles_summon_final_uniform')");
-    WorldDatabase.DirectExecute("INSERT INTO spell_script_names SELECT 73989,'spell_lost_isles_board_final_uniform' WHERE NOT EXISTS "
-        "(SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73989 AND ScriptName='spell_lost_isles_board_final_uniform')");
+    NormalizeLostIslesFixtureScripts();
     // Keep the original admits while making cola replenishment reproducible.
     WorldDatabase.DirectExecute("UPDATE gameobject_loot_template SET Chance=100 WHERE Item=52484");
     if (auto const* path = std::getenv("LEGION_LOST_ISLES_KEYS_COLA_MIGRATION"))
