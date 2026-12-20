@@ -25,6 +25,8 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "ObjectMgr.h"
+#include "Player.h"
 #include "wailing_caverns.h"
 
 #define MAX_ENCOUNTER   9
@@ -61,6 +63,33 @@ public:
         {
             if (creature->GetEntry() == DATA_NARALEX)
                 NaralexGUID = creature->GetGUID();
+        }
+
+        uint32 GetCreatureEntry(uint32 guid, CreatureData const* data) override
+        {
+            // The existing ritual owns Mutanus; this duplicate placement would admit him before the escort.
+            if (data->id == 3654 && data == sObjectMgr->GetCreatureData(201783))
+                return 0;
+            return InstanceScript::GetCreatureEntry(guid, data);
+        }
+
+        void CreatureDies(Creature* creature, Unit* killer) override
+        {
+            Player* player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            if (!player || player->GetMap() != instance || !creature->isTappedBy(player))
+                return;
+
+            uint32 encounter;
+            switch (creature->GetEntry())
+            {
+                case 3669: encounter = TYPE_LORD_COBRAHN; break;
+                case 3670: encounter = TYPE_LORD_PYTHAS; break;
+                case 3671: encounter = TYPE_LADY_ANACONDRA; break;
+                case 3673: encounter = TYPE_LORD_SERPENTIS; break;
+                default: return;
+            }
+            if (creature->GetDBTableGUIDLow() && GetData(encounter) != DONE)
+                SetData(encounter, DONE);
         }
 
         void SetData(uint32 type, uint32 data)

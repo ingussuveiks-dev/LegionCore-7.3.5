@@ -63,7 +63,9 @@ enum eEnums
     SPELL_MARK_OF_THE_WILD        = 24752,
     SPELL_SERPENTINE_CLEANSING    = 6270,
     SPELL_NARALEXS_AWAKENING      = 6271,
-    SPELL_FLIGHT_FORM             = 33943,
+    DISPLAY_STORM_CROW           = 20857,
+    POINT_MUYOH_TAKEOFF          = 26,
+    POINT_MUYOH_EXIT             = 27,
     //npc entry
     NPC_DEVIATE_RAVAGER           = 3636,
     NPC_DEVIATE_VIPER             = 5755,
@@ -77,6 +79,27 @@ enum eEnums
 #define GOSSIP_ITEM_NARALEX     "Let the event begin!"
 #define ACHIEVEMENT_WAILING_CAVERNS 630
 
+namespace
+{
+void TakeCrowForm(Creature* actor)
+{
+    actor->SetDisplayId(DISPLAY_STORM_CROW);
+    actor->SetCanFly(true);
+    actor->SetDisableGravity(true);
+}
+
+bool CanStartNaralexEscort(InstanceScript const* instance)
+{
+    if (!instance || instance->GetData(TYPE_MUTANUS_THE_DEVOURER) == DONE)
+        return false;
+
+    uint32 const state = instance->GetData(TYPE_NARALEX_EVENT);
+    return (state == NOT_STARTED || state == FAIL) &&
+        instance->GetData(TYPE_LORD_COBRAHN) == DONE && instance->GetData(TYPE_LORD_PYTHAS) == DONE &&
+        instance->GetData(TYPE_LADY_ANACONDRA) == DONE && instance->GetData(TYPE_LORD_SERPENTIS) == DONE;
+}
+}
+
 class npc_disciple_of_naralex : public CreatureScript
 {
 public:
@@ -87,37 +110,25 @@ public:
         return new npc_disciple_of_naralexAI(creature);
     }
 
-    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action)
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
     {
         player->PlayerTalkClass->ClearMenus();
-        InstanceScript* instance = creature->GetInstanceScript();
-        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-        {
-            player->CLOSE_GOSSIP_MENU();
-            if (instance)
-                instance->SetData(TYPE_NARALEX_EVENT, IN_PROGRESS);
-
-            DoScriptText(SAY_MAKE_PREPARATIONS, creature);
-
-            creature->setFaction(250);
-            creature->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
-
-            CAST_AI(npc_escortAI, (creature->AI()))->Start(false, false, player->GetGUID());
-            CAST_AI(npc_escortAI, (creature->AI()))->SetDespawnAtFar(false);
-            CAST_AI(npc_escortAI, (creature->AI()))->SetDespawnAtEnd(false);
-        }
+        if (sender == GOSSIP_SENDER_MAIN && action == GOSSIP_ACTION_INFO_DEF + 1 && player->IsAlive())
+            if (auto* escort = CAST_AI(npc_disciple_of_naralexAI, creature->AI()))
+                if (escort->StartEscort(player))
+                    player->CLOSE_GOSSIP_MENU();
         return true;
     }
 
-    bool OnGossipHello(Player* player, Creature* creature)
+    bool OnGossipHello(Player* player, Creature* creature) override
     {
+        player->PlayerTalkClass->ClearMenus();
         InstanceScript* instance = creature->GetInstanceScript();
 
         if (instance)
         {
             creature->CastSpell(player, SPELL_MARK_OF_THE_WILD, true);
-            if ((instance->GetData(TYPE_LORD_COBRAHN) == DONE) && (instance->GetData(TYPE_LORD_PYTHAS) == DONE) &&
-                (instance->GetData(TYPE_LADY_ANACONDRA) == DONE) && (instance->GetData(TYPE_LORD_SERPENTIS) == DONE))
+            if (CanStartNaralexEscort(instance))
             {
                 player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_ITEM_NARALEX, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
                 player->SEND_GOSSIP_MENU(GOSSIP_ID_START_2, creature->GetGUID());
@@ -138,7 +149,7 @@ public:
 
     struct npc_disciple_of_naralexAI : public npc_escortAI
     {
-        npc_disciple_of_naralexAI(Creature* creature) : npc_escortAI(creature)
+        npc_disciple_of_naralexAI(Creature* creature) : npc_escortAI(creature), summons(creature)
         {
             instance = creature->GetInstanceScript();
             eventTimer = 0;
@@ -152,6 +163,36 @@ public:
         uint32 currentEvent;
         uint32 eventProgress;
         InstanceScript* instance;
+        SummonList summons;
+        ObjectGuid mutanusGuid;
+        uint8 mutanusAttempts = 0;
+
+        bool StartEscort(Player* player)
+        {
+            if (!CanStartNaralexEscort(instance) || me->isInCombat() || HasEscortState(STATE_ESCORT_ESCORTING))
+                return false;
+
+            Start(false, false, player->GetGUID());
+            if (!HasEscortState(STATE_ESCORT_ESCORTING))
+                return false;
+
+            SetDespawnAtFar(false);
+            SetDespawnAtEnd(false);
+            me->setActive(true);
+            eventTimer = 0;
+            currentEvent = 0;
+            eventProgress = 0;
+            mutanusAttempts = 0;
+            instance->SetData(TYPE_NARALEX_EVENT, IN_PROGRESS);
+            instance->SetData(TYPE_NARALEX_PART1, NOT_STARTED);
+            instance->SetData(TYPE_NARALEX_PART2, NOT_STARTED);
+            instance->SetData(TYPE_NARALEX_PART3, NOT_STARTED);
+            instance->SetData(TYPE_MUTANUS_THE_DEVOURER, NOT_STARTED);
+            DoScriptText(SAY_MAKE_PREPARATIONS, me);
+            me->setFaction(250);
+            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+            return true;
+        }
 
         void WaypointReached(uint32 waypointId)
         {
@@ -185,6 +226,24 @@ public:
             }
         }
 
+        void MovementInform(uint32 type, uint32 point) override
+        {
+            if (type == POINT_MOTION_TYPE && currentEvent == TYPE_NARALEX_PART3 && eventProgress == 11)
+            {
+                if (point == POINT_MUYOH_TAKEOFF)
+                {
+                    me->GetMotionMaster()->MovePoint(POINT_MUYOH_EXIT, 144.375443f, 281.045837f, -82.477135f, false);
+                    return;
+                }
+                if (point == POINT_MUYOH_EXIT)
+                {
+                    eventTimer = 0;
+                    return;
+                }
+            }
+            npc_escortAI::MovementInform(type, point);
+        }
+
         void Reset()
         {
 
@@ -195,20 +254,57 @@ public:
             DoScriptText(SAY_ATTACKED, me, who);
         }
 
-        void JustDied(Unit* /*slayer*/)
+        void FailEscort()
         {
-            if (instance)
+            mutanusGuid.Clear();
+            summons.DespawnAll();
+            if (!instance || instance->GetData(TYPE_NARALEX_EVENT) != IN_PROGRESS)
+                return;
+
+            me->RemoveAura(SPELL_NARALEXS_AWAKENING, me->GetGUID());
+            if (Creature* naralex = instance->instance->GetCreature(instance->GetGuidData(DATA_NARALEX)))
+                naralex->RemoveAura(SPELL_NARALEXS_AWAKENING, me->GetGUID());
+
+            if (instance->GetData(TYPE_MUTANUS_THE_DEVOURER) == DONE)
+                instance->SetData(TYPE_NARALEX_EVENT, DONE);
+            else
             {
                 instance->SetData(TYPE_NARALEX_EVENT, FAIL);
                 instance->SetData(TYPE_NARALEX_PART1, FAIL);
                 instance->SetData(TYPE_NARALEX_PART2, FAIL);
                 instance->SetData(TYPE_NARALEX_PART3, FAIL);
+                instance->SetData(TYPE_MUTANUS_THE_DEVOURER, FAIL);
             }
         }
 
-        void JustSummoned(Creature* summoned)
+        void JustDied(Unit* /*slayer*/) override
         {
-             summoned->AI()->AttackStart(me);
+            FailEscort();
+        }
+
+        void JustSummoned(Creature* summoned) override
+        {
+            summons.Summon(summoned);
+            summoned->AI()->AttackStart(me);
+        }
+
+        void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+        {
+            if (summon->GetGUID() == mutanusGuid && instance->GetData(TYPE_MUTANUS_THE_DEVOURER) == IN_PROGRESS)
+            {
+                mutanusGuid.Clear();
+                instance->SetData(TYPE_MUTANUS_THE_DEVOURER, DONE);
+            }
+        }
+
+        void SummonedCreatureDespawn(Creature* summon) override
+        {
+            summons.Despawn(summon);
+            if (summon->GetGUID() == mutanusGuid)
+            {
+                FailEscort();
+                me->DespawnOrUnsummon(1000, 1s);
+            }
         }
 
         void UpdateAI(uint32 diff)
@@ -303,10 +399,24 @@ public:
                             else
                             if (eventProgress == 5)
                             {
+                                Creature* mutanus = me->SummonCreature(NPC_MUTANUS_THE_DEVOURER, 150.872f, 262.905f, -103.503f, 0,
+                                    TEMPSUMMON_CORPSE_TIMED_DESPAWN, 300000);
+                                if (!mutanus)
+                                {
+                                    if (++mutanusAttempts < 3)
+                                        eventTimer = 1000;
+                                    else
+                                    {
+                                        TC_LOG_ERROR("scripts", "Muyoh failed to summon Mutanus in Wailing Caverns instance %u", me->GetInstanceId());
+                                        FailEscort();
+                                        me->DespawnOrUnsummon(1000, 1s);
+                                    }
+                                    break;
+                                }
                                 ++eventProgress;
+                                mutanusGuid = mutanus->GetGUID();
                                 if (Creature* naralex = instance->instance->GetCreature(instance->GetGuidData(DATA_NARALEX)))
                                     DoScriptText(EMOTE_HORRENDOUS_VISION, naralex);
-                                me->SummonCreature(NPC_MUTANUS_THE_DEVOURER, 150.872f, 262.905f, -103.503f, 0, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 300000);
                                 DoScriptText(SAY_MUTANUS_THE_DEVOURER, me);
                                 instance->SetData(TYPE_MUTANUS_THE_DEVOURER, IN_PROGRESS);
                             }
@@ -315,6 +425,7 @@ public:
                             {
                                 ++eventProgress;
                                 eventTimer = 3000;
+                                me->RemoveAura(SPELL_NARALEXS_AWAKENING, me->GetGUID());
                                 if (Creature* naralex = instance->instance->GetCreature(instance->GetGuidData(DATA_NARALEX)))
                                 {
                                     AchievementEntry const* AchievWC = sAchievementStore.LookupEntry(ACHIEVEMENT_WAILING_CAVERNS);
@@ -328,8 +439,7 @@ public:
                                                 itr->getSource()->CompletedAchievement(AchievWC);
                                         }
                                     }
-                                    if (me->HasAura(SPELL_NARALEXS_AWAKENING))
-                                        me->RemoveAura(SPELL_NARALEXS_AWAKENING);
+                                    naralex->RemoveAura(SPELL_NARALEXS_AWAKENING, me->GetGUID());
                                     naralex->SetStandState(UNIT_STAND_STATE_STAND);
                                     DoScriptText(SAY_I_AM_AWAKE, naralex);
                                 }
@@ -351,11 +461,11 @@ public:
                                 if (Creature* naralex = instance->instance->GetCreature(instance->GetGuidData(DATA_NARALEX)))
                                 {
                                     DoScriptText(SAY_FAREWELL, naralex);
-                                    naralex->AddAura(SPELL_FLIGHT_FORM, naralex);
+                                    TakeCrowForm(naralex);
                                 }
                                 SetRun();
                                 me->SetStandState(UNIT_STAND_STATE_STAND);
-                                me->AddAura(SPELL_FLIGHT_FORM, me);
+                                TakeCrowForm(me);
                             }
                             else
                             if (eventProgress == 9)
@@ -369,14 +479,13 @@ public:
                             if (eventProgress == 10)
                             {
                                 ++eventProgress;
-                                eventTimer = 2500;
+                                eventTimer = 30000;
                                 if (Creature* naralex = instance->instance->GetCreature(instance->GetGuidData(DATA_NARALEX)))
                                 {
-                                    naralex->GetMotionMaster()->MovePoint(0, 117.095512f, 247.107971f, -96.167870f);
-                                    naralex->GetMotionMaster()->MovePoint(1, 90.388809f, 276.135406f, -83.389801f);
+                                    naralex->GetMotionMaster()->MovePoint(0, 117.095512f, 247.107971f, -96.167870f, false);
+                                    naralex->GetMotionMaster()->MovePoint(1, 90.388809f, 276.135406f, -83.389801f, false);
                                 }
-                                me->GetMotionMaster()->MovePoint(26, 117.095512f, 247.107971f, -96.167870f);
-                                me->GetMotionMaster()->MovePoint(27, 144.375443f, 281.045837f, -82.477135f);
+                                me->GetMotionMaster()->MovePoint(POINT_MUYOH_TAKEOFF, 117.095512f, 247.107971f, -96.167870f, false);
                             }
                             else
                             if (eventProgress == 11)
@@ -385,6 +494,7 @@ public:
                                     naralex->SetVisible(false);
                                 me->SetVisible(false);
                                 instance->SetData(TYPE_NARALEX_PART3, DONE);
+                                instance->SetData(TYPE_NARALEX_EVENT, DONE);
                             }
                         break;
                     }
