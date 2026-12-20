@@ -588,6 +588,8 @@ RETIRED_QUESTS = (
     ("sort", 14, "Earlier Margoz, Skull Rock and Neeru quests marked deprecated in TDB 735.00", {827, 828, 829}),
     ("sort", 14, "Earlier Durotar quests and placeholders marked deprecated in TDB 735.00",
      {807, 820, 831, 832, 842, 924, 926}),
+    ("sort", 4720, "Earlier Lost Isles quests marked deprecated in TDB 735.00",
+     {24860, 24935, 24936, 25124, 25225, 25231, 25903}),
     ("sort", 2437, "Stone Guard Kurjack's Ragefire Chasm campaign before 5.0.4", {26858, 31035}),
     ("sort", 719, "Blackfathom Deeps introductions and Kelris before 6.0.2", {26881, 26882, 26898}),
     ("sort", 1581, "Cataclysm beta Deadmines board introductions", {28004, 28005}),

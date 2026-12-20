@@ -423,3 +423,5 @@ Abos TDB arhīvos apstiprināti trīs izņemti Margoz un Skull Rock ķēdes vari
 Abos TDB arhīvos apstiprināti deviņi agrākie Durotar ieraksti. Septiņi papildus klasificēti katalogā, un diviem apstiprināti jau dokumentētie izņemtie priekšnoteikumi. Katalogā palikuši 5 446 neizsekoti sākumi. Visas 51 audita pārbaudes izgāja. [Agrāko Durotar piedāvājumu audits](durotar-retired-early-routes-2026-12-20.md)
 
 *Report to the Labor Captain* tagad sākas pie Saurfang pēc SI:7 emblēmas nodošanas. Serverī izgāja goblina piedāvājums, atmešana, atkārtota pieņemšana, atlīdzība pie Grabbit un *Runaway Shredder!* pieņemšana. Darba atjauninātājs ielādēja migrāciju bez jaunām kļūdām. Kopā izņemtas 1 824 datnes ar 98 058 936 629 baitiem. [Labor Captain audits](durotar-labor-captain-2026-12-20.md)
+
+Abos TDB arhīvos apstiprināti septiņi izņemti Lost Isles kvesti. Pašreizējie *Cluster Cluck* un *Irresistible Pool Pony* paliek auditā ar atvērtu mērķu ieskaiti. Katalogā palikuši 5 439 neizsekoti sākumi. Visas 51 audita pārbaudes izgāja. [Agrāko Lost Isles kvestu audits](lost-isles-retired-routes-2026-12-20.md)
