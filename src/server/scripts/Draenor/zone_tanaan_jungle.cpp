@@ -12,6 +12,7 @@
 #include "TanaanInvasion.h"
 #include "TanaanPlanningMap.h"
 #include "TanaanSignalFlight.h"
+#include "tanaan_fel_defense_cannon.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "MoveSpline.h"
@@ -1090,10 +1091,19 @@ void AddTanaanObstacleDocumentScript()
     RegisterGameObjectAI(go_tanaan_obstacle_document);
 }
 
+void AddTanaanFelDefenseCannonScripts()
+{
+    using namespace TanaanFelDefenseCannon;
+    RegisterCreatureAI(npc_tanaan_fel_defense_cannon);
+    RegisterGameObjectAI(go_tanaan_fel_defense_ammunition);
+    new tanaan_fel_defense_recovery();
+}
+
 void AddSC_wod_tanaan_jungle()
 {
     TanaanInvasion::RegisterScripts();
     AddTanaanObstacleDocumentScript();
+    AddTanaanFelDefenseCannonScripts();
     RegisterCreatureAI(npc_tanaan_ruined_gemcutter);
     RegisterCreatureAI(npc_tanaan_repaired_gemcutter);
     RegisterSpellScript(spell_tanaan_gemcutter_repair);

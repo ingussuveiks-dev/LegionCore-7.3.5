@@ -29,6 +29,7 @@
 #include "PrimalFury.h"
 #include "Dozercism.h"
 #include "DraenorShipwright.h"
+#include "TanaanFelDefenseCannon.h"
 #include "HonoringSuccess.h"
 #include "DynamicTree.h"
 #include "GridInfo.h"
@@ -4433,6 +4434,19 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* cannonOwner = nullptr;
+    if (entry == TanaanFelDefenseCannon::Cannon && spellId == TanaanFelDefenseCannon::SummonSpell)
+    {
+        using namespace TanaanFelDefenseCannon;
+        cannonOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (GetId() != MapId || !properties || properties->ID != CannonProperties || !cannonOwner ||
+            !cannonOwner->IsInWorld() || cannonOwner->GetMap() != this || !cannonOwner->IsAlive() ||
+            !cannonOwner->CanContact() || cannonOwner->IsSpectator() || cannonOwner->HasPendingTeleport() ||
+            pos.GetExactDist(Gate) > 1.0f || !NeedsCannon(*cannonOwner) || FindCannon(*cannonOwner))
+            return nullptr;
+        viewerGuid = cannonOwner->GetGUID();
+    }
+
     Player* grappleOwner = nullptr;
     uint32 grappleQuest = 0;
     if (entry == DraenorShipwright::GrappleActor && spellId == DraenorShipwright::GrappleLaunch)
@@ -5685,6 +5699,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         denRider->BindQuestObject(DenOfWolves::Quest, summon);
     if (grappleOwner)
         grappleOwner->BindQuestObject(grappleQuest, summon);
+    if (cannonOwner)
+        cannonOwner->BindQuestObject(TanaanFelDefenseCannon::QuestFor(*cannonOwner), summon);
     if (GetId() == 1116 && properties && summoner &&
         ((spellId == 167335 && entry == 83554 && properties->ID == 3552) ||
          (spellId == 167574 && entry == 83716 && properties->ID == 3231)))
@@ -6177,9 +6193,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         summon->SetDisableGravity(true);
     }
     bool const added = AddToMap(summon->ToCreature());
-    if (!added && (illusionBearer || torrentRider))
+    if (!added && (illusionBearer || torrentRider || cannonOwner))
     {
-        auto* owner = illusionBearer ? illusionBearer : torrentRider;
+        auto* owner = illusionBearer ? illusionBearer : (torrentRider ? torrentRider : cannonOwner);
         owner->GetSummonList(entry)->remove(summon->GetGUID());
         delete summon;
         return nullptr;
