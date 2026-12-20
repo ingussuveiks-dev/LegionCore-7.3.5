@@ -45,7 +45,7 @@ GameObject& FindCrate(Map& map, uint32 spawn)
     return *crate;
 }
 
-void LootToolCrate(LootPlayer& player, GameObject& crate)
+void LootQuestChestItem(LootPlayer& player, GameObject& crate, uint32 item)
 {
     VisitMulgore(player, crate);
     Require(crate.InSamePhase(&player) && crate.ActivateToQuest(&player), "An eligible player must see the real quest crate");
@@ -71,13 +71,13 @@ void LootToolCrate(LootPlayer& player, GameObject& crate)
     if (response.Items.empty())
         std::cout << "POINT empty crate spawn=" << crate.GetDBTableGUIDLow() << " personal=" << crate.IsPersonal()
             << " state=" << unsigned(crate.getLootState()) << " generated=" << loot->quest_items.size()
-            << " eligible=" << player.HasQuestForItem(Tools) << " team=" << player.GetTeam() << std::endl;
-    Require(response.Items.size() == 1 && response.Items.front().Loot.ItemID == Tools, "The crate must expose the original tool item");
-    auto const before = player.GetItemCount(Tools);
+            << " eligible=" << player.HasQuestForItem(item) << " team=" << player.GetTeam() << std::endl;
+    Require(response.Items.size() == 1 && response.Items.front().Loot.ItemID == item, "The chest must expose the affected quest item");
+    auto const before = player.GetItemCount(item);
     WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
     take.Loot.push_back({loot->GetGUID(), response.Items.front().LootListID});
     player.GetSession()->HandleAutostoreLootItemOpcode(take);
-    Require(player.GetItemCount(Tools) == before + 1, "The actual loot packet must store a tool");
+    Require(player.GetItemCount(item) == before + 1, "The actual loot packet must store a quest item");
     WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
     release.Unit = crate.GetGUID();
     player.GetSession()->HandleLootRelease(release);
@@ -102,7 +102,7 @@ void CheckToolCrates()
     VisitMulgore(player, sassy);
     Require(player.HasAura(67851), "The accepted quest must publish the shore phase");
 
-    LootToolCrate(player, FindCrate(map, 63356));
+    LootQuestChestItem(player, FindCrate(map, 63356), Tools);
     Abandon(player, GetOurStuffBack);
     auto const* baseline = std::getenv("LEGION_LOST_ISLES_CRATES_BASELINE");
     if (baseline && std::string_view(baseline) == "1")
@@ -117,7 +117,7 @@ void CheckToolCrates()
     VisitMulgore(player, sassy);
     Accept(player, sassy, GetOurStuffBack);
     for (uint32 spawn = 63357; spawn <= 63364; ++spawn)
-        LootToolCrate(player, FindCrate(map, spawn));
+        LootQuestChestItem(player, FindCrate(map, spawn), Tools);
     Require(player.GetQuestStatus(GetOurStuffBack) == QUEST_STATUS_COMPLETE, "Eight actual crate tools must complete the original objective");
     VisitMulgore(player, sassy);
     Reward(player, sassy, GetOurStuffBack);
@@ -126,4 +126,6 @@ void CheckToolCrates()
 }
 }
 
+#ifndef LOST_ISLES_TOOL_CRATES_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckToolCrates, false); }
+#endif
