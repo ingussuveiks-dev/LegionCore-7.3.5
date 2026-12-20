@@ -753,6 +753,7 @@ public:
 #include "talador_final_step.h"
 #include "khadgar_task.h"
 #include "hunter_hunted.h"
+#include "talador_cooking_the_books.h"
 #include "bladefury_infiltration.h"
 #include "Shattrath/ShattrathScenario.h"
 
@@ -773,6 +774,7 @@ void AddSC_wod_talador()
     AddSC_talador_final_step();
     KhadgarTask::AddSC_talador_khadgar_task();
     HunterHunted::AddSC_talador_hunter_hunted();
+    CookingTheBooks::AddSC_talador_cooking_the_books();
     BladefuryInfiltration::AddSC_bladefury_infiltration();
     BladefuryInfiltration::AddSC_bladefury_garona_recruitment();
     AddSC_battle_for_shattrath();

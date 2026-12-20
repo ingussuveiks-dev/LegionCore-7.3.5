@@ -34,6 +34,7 @@
 #include "CollectionMgr.h"
 #include "CombatLogPackets.h"
 #include "Common.h"
+#include "CookingTheBooks.h"
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "CreatureTextMgr.h"
@@ -9118,6 +9119,15 @@ void Spell::EffectKillCreditPersonal(SpellEffIndex effIndex)
 
     if (!unitTarget || !unitTarget->IsPlayer())
         return;
+
+    if (m_spellInfo->Id == CookingTheBooks::Felblind)
+    {
+        auto* player = unitTarget->ToPlayer();
+        auto* cordana = m_caster->ToCreature();
+        if (effIndex == EFFECT_1 && CookingTheBooks::CanReceiveConfrontation(*player, cordana))
+            player->KilledMonsterCredit(CookingTheBooks::Cordana, cordana->GetGUID(), m_spellInfo->Id);
+        return;
+    }
 
     if (m_spellInfo->Id == TanaanInvasion::Alliance.MeetSpell || m_spellInfo->Id == TanaanInvasion::Horde.MeetSpell)
     {

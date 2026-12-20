@@ -56,6 +56,7 @@
 #include "DominationPointSiege.h"
 #include "WarlordCouncil.h"
 #include "KhadgarTask.h"
+#include "CookingTheBooks.h"
 #include "BladefuryInfiltration.h"
 #include "DraenorShipwright.h"
 #include "TanaanInvasion.h"
@@ -23298,6 +23299,25 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
     KilledMonsterCredit(entry, guid, killingSpellId, 0);
 }
 
+bool CookingTheBooks::CanReceiveConfrontation(Player const& player, Creature const* cordana)
+{
+    if (!cordana || cordana->GetEntry() != Cordana || !cordana->IsAlive() || cordana->GetMapId() != MapId ||
+        !cordana->IsAIEnabled || !cordana->AI()->GetData(Retreat) || player.GetMap() != cordana->GetMap() ||
+        !player.InSamePhase(cordana) || !player.IsWithinDistInMap(cordana, 30.f) || player.GetAreaId() != TowerArea ||
+        player.GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE || !player.GetQuestObjectiveData(Quest, TravelCredit) ||
+        !player.GetQuestObjectiveData(Quest, DeliveryCredit) || player.GetQuestObjectiveData(Quest, Cordana))
+        return false;
+
+    auto const* summon = cordana->ToTempSummon();
+    auto* owner = summon ? ObjectAccessor::GetPlayer(*cordana, summon->GetSummonerGUID()) : nullptr;
+    auto const* attempt = owner ? owner->getQuestStatus(Quest) : nullptr;
+    if (!attempt || !attempt->ScriptObjects || cordana->GetQuestObjectScope().lock() != attempt->ScriptObjects ||
+        cordana->IsQuestObjectExpired() || !cordana->CanTargetQuestObject(owner))
+        return false;
+
+    return owner == &player;
+}
+
 void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSpellId, uint32 aliasSource)
 {
     if (entry == MainHandGlaive.Credit || entry == OffHandGlaive.Credit)
@@ -23355,6 +23375,9 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
             continue;
 
         uint32 objectiveEntry = real_entry;
+        if (questid == CookingTheBooks::Quest && real_entry == CookingTheBooks::Cordana &&
+            (killingSpellId != CookingTheBooks::Felblind || !CookingTheBooks::CanReceiveConfrontation(*this, killed)))
+            continue;
         if (questid == DraenorShipwright::FinalAssault && real_entry == DraenorShipwright::ShipyardCredit && !HasFinalAssaultShipyard(*this))
             continue;
         if (questid == UnGoroObservations::QuestId && entry == UnGoroObservations::BloodpetalCredit &&
