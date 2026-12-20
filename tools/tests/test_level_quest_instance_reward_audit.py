@@ -22,7 +22,8 @@ class InstanceRewardAuditTest(unittest.TestCase):
         for key, entry, spell, click, script, symbol in examples:
             with self.subTest(quest=key[0]):
                 audit = Audit.__new__(Audit)
-                audit.e = SimpleNamespace(linked_object_symbols=lambda symbols: symbols == ((symbol, "scripts:lost_isles.obj"),))
+                audit.e = SimpleNamespace(linked_object_symbols=lambda symbols:
+                    symbols == ((symbol, ("scripts:lost_isles.obj", "lost_isles.obj")),))
                 audit.cpp_names = set()
                 audit.creatures = {entry: {"ScriptName": script}}
                 spawn = {"map": "648", "spawnMask": "1"}

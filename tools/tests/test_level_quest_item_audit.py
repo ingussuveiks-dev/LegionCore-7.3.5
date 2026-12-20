@@ -1,10 +1,12 @@
 from pathlib import Path
+import struct
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
 
-from audit_level_quests import Audit
+from audit_level_quests import Audit, Evidence, LOST_ISLES_GATHERING_RULES
 
 
 class QuestItemAuditTest(unittest.TestCase):
@@ -82,6 +84,31 @@ class QuestItemAuditTest(unittest.TestCase):
             item = self.audit.item(128693, quest, "objective", count, findings)
             self.assertNotIn("mission_reward", item)
             self.assertIn("item_acquisition_untraced", findings)
+
+    def test_linked_gathering_rules_require_the_matching_release_and_rule_bytes(self):
+        evidence = Evidence.__new__(Evidence)
+        with TemporaryDirectory() as work:
+            evidence.binary = Path(work) / "worldserver.exe"
+            pe = bytearray(128)
+            struct.pack_into("<I", pe, 0x3c, 64)
+            struct.pack_into("<I", pe, 72, 0x1234)
+            pe.extend(struct.pack("<9I", *LOST_ISLES_GATHERING_RULES[0]))
+            evidence.binary.write_bytes(pe)
+            mapping = evidence.binary.with_suffix(".map")
+            for name in ("Player.obj", "game:Player.obj"):
+                with self.subTest(name=name):
+                    mapping.write_text(f"Timestamp is 00001234\n 0001:00000000 ?TakeQuestSourceItem@Player@@ 0000000140000000 f {name}\n")
+                    self.assertEqual(evidence.linked_lost_isles_gathering_rules(), {14014: {46828: 8}})
+            mapping.write_text("Timestamp is 00009999\n 0001:00000000 ?TakeQuestSourceItem@Player@@ 0000000140000000 f Player.obj\n")
+            self.assertEqual(evidence.linked_lost_isles_gathering_rules(), {})
+
+    def test_gathering_rule_checks_quantity_ownership_and_source_retention(self):
+        self.audit.item_objective_quests = {46828: {14014}, 50239: {24741, 54}}
+        self.audit.lost_isles_gathering_rules = {14014: {46828: 8}, 24741: {50239: 5}}
+        self.assertEqual(self.audit.gathering_abandonment_rule(14014, 46828, 8, 0)["maximum_removed"], 8)
+        for args in ((14014, 46828, 7, 0), (14014, 46828, 8, 16), (24741, 50239, 5, 0)):
+            with self.subTest(args=args):
+                self.assertIsNone(self.audit.gathering_abandonment_rule(*args))
 
 
 if __name__ == "__main__":

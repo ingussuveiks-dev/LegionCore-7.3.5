@@ -22,6 +22,19 @@ LOOT_SOURCE = {"creature": 1, "fishing": 3, "object": 4, "item": 5, "mail": 6,
 SPAWN_SAMPLE = 6
 QUEST_TYPE_TASK = 3
 QUEST_FLAGS_TRACKING = 0x400
+QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE = 0x10
+
+# These objective-only rows have native loot, abandonment and reward regressions.
+# Shapes match GatheringQuest in Player.cpp, including the optional older quest and third item.
+LOST_ISLES_GATHERING_RULES = (
+    (14014, 0, 46828, 8, 0, 0, 0, 0, 0),
+    (24741, 0, 50239, 5, 0, 0, 0, 0, 0),
+    (24744, 0, 50261, 1, 0, 0, 0, 0, 0),
+    (24816, 0, 50381, 5, 0, 0, 0, 0, 0),
+    (24859, 0, 50437, 5, 0, 0, 0, 0, 0),
+    (24954, 0, 52035, 5, 0, 0, 0, 0, 0),
+    (25093, 0, 52346, 1, 52347, 1, 52349, 1, 0),
+)
 QUEST_FLAGS_AUTO_COMPLETE = 0x10000
 UNIT_FLAGS_BLOCKING_ATTACK = 0x2 | 0x80 | 0x100 | 0x2000000
 FIRST_WORLD_QUEST_INFO = 109
@@ -890,6 +903,7 @@ class Evidence:
                 if key not in self.deleted[table.u32(20)]}
 
     def linked_object_symbols(self, symbols):
+        symbols = {(prefix, (objects,) if isinstance(objects, str) else objects) for prefix, objects in symbols}
         map_path = self.binary.with_suffix(".map")
         if not map_path.is_file():
             return False
@@ -910,13 +924,21 @@ class Evidence:
             for line in stream:
                 if match := re.match(r"^\s+\w+:\w+\s+(\?\S+)\s+[0-9A-Fa-f]+\s+f(?: i)?\s+(\S+)", line):
                     name, obj = match.groups()
-                    missing.difference_update((prefix, path) for prefix, path in symbols if obj == path and name.startswith(prefix))
+                    missing.difference_update((prefix, objects) for prefix, objects in symbols
+                                              if obj in objects and name.startswith(prefix))
                     if not missing:
                         return True
             return False
 
     def linked_transmog_tracking(self):
         return self.linked_object_symbols((("?RewardTransmogSetTracking@CollectionMgr@@", "game:CollectionMgr.obj"),))
+
+    def linked_lost_isles_gathering_rules(self):
+        if not self.linked_object_symbols((("?TakeQuestSourceItem@Player@@", ("Player.obj", "game:Player.obj")),)):
+            return {}
+        binary = self.binary.read_bytes()
+        return {row[0]: {item: amount for item, amount in zip(row[2:8:2], row[3:8:2]) if item}
+                for row in LOST_ISLES_GATHERING_RULES if struct.pack("<9I", *row) in binary}
 
 
 def sparse_items(evidence):
@@ -1002,8 +1024,15 @@ class Audit:
         if include_zero_minimum_offers:
             self.scope.update(q for q, r in self.quests.items() if number(r, "MinLevel") == 0)
         self.disabled = {number(r, "entry"): r["comment"] for r in e.rows("disabled")}
-        self.objectives = group((r for r in e.rows("objectives") if number(r, "QuestID") in self.scope),
+        objectives = list(e.rows("objectives"))
+        self.objectives = group((r for r in objectives if number(r, "QuestID") in self.scope),
                                 lambda r: number(r, "QuestID"))
+        self.item_objective_quests = defaultdict(set)
+        for objective in objectives:
+            quest, kind, entry = integers(objective, "QuestID", "Type", "ObjectID")
+            if kind == 1:
+                self.item_objective_quests[entry].add(quest)
+        self.lost_isles_gathering_rules = e.linked_lost_isles_gathering_rules()
         self.world_quest_rotations = group(e.optional_rows("world_quest_rotations"), lambda r: number(r, "QuestID"))
         self.world_quest_rotation_templates = group(e.optional_rows("world_quest_rotation_templates"),
                                                     lambda r: number(r, "QuestInfoID"))
@@ -1347,7 +1376,7 @@ class Audit:
                         and any(number(row, "map") == 648 and number(row, "spawnMask")
                                 for row in self.spawns["npc"].get(entry, ()))
                         and (not click or any(number(row, "spell_id") == click for row in self.spell_click.get(entry, ()))))
-        if not actors or not self.e.linked_object_symbols(((symbol, "scripts:lost_isles.obj"),)):
+        if not actors or not self.e.linked_object_symbols(((symbol, ("scripts:lost_isles.obj", "lost_isles.obj")),)):
             return None
         self.record_script(script)
         return {"actors": actors, "map": 648, "item": item, "spell": spell, "spell_click": click,
@@ -1575,6 +1604,12 @@ class Audit:
             return []
         return sorted(self.area_groups[area_group] & self.areas.keys())
 
+    def gathering_abandonment_rule(self, quest, item, amount, special):
+        if (special & QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE or self.item_objective_quests.get(item) != {quest}
+                or self.lost_isles_gathering_rules.get(quest, {}).get(item) != amount):
+            return None
+        return {"item": item, "maximum_removed": amount, "linked_handler": "Player::TakeQuestSourceItem"}
+
     def quest(self, quest):
         row = self.quests[quest]
         addon = self.addons.get(quest, {})
@@ -1760,7 +1795,10 @@ class Audit:
                 item_info["abandonment_has_provided_or_drop_entry"] = item in abandon_items
                 if (item not in abandon_items and item_info["class"] == 12
                         and any(route[5] for route in item_info["loot_routes"])):
-                    findings.add("quest_only_loot_abandonment_cleanup_requires_review")
+                    if rule := self.gathering_abandonment_rule(quest, item, amount, special):
+                        item_info["linked_objective_abandonment_rule"] = rule
+                    else:
+                        findings.add("quest_only_loot_abandonment_cleanup_requires_review")
             result["items"].append(item_info)
         result["findings"] = sorted(findings)
         return result
