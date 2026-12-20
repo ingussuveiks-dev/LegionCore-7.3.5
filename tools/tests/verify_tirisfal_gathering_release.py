@@ -34,8 +34,12 @@ rows = (
     (25013, 369, 2872, 4, 0, 0, 0, 0, 0),
     (25038, 5481, 12737, 3, 0, 0, 0, 0, 0),
     (25262, 827, 4871, 6, 0, 0, 0, 0, 0),
+    (24816, 0, 50381, 5, 0, 0, 0, 0, 0),
+    (24859, 0, 50437, 5, 0, 0, 0, 0, 0),
+    (24954, 0, 52035, 5, 0, 0, 0, 0, 0),
+    (25093, 0, 52346, 1, 52347, 1, 52349, 1, 0),
 )
 for row in rows:
     assert struct.pack("<9I", *row) in native["binary"], row
 
-print("PASS linked Tirisfal and Durotar material removal, saved quest aliases and shared item count dispatch")
+print("PASS linked Tirisfal, Durotar and Lost Isles material removal, saved quest aliases and shared item count dispatch")

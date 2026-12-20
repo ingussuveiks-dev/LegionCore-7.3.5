@@ -169,7 +169,7 @@ void Abandon(LootPlayer& player, uint32 quest)
     Require(!player.IsActiveQuest(quest), "The original Mulgore quest must be abandonable");
 }
 
-void LootMaterial(LootPlayer& player, Map& map, Material const& material, uint32 count)
+void LootMaterial(LootPlayer& player, Map& map, Material const& material, uint32 count, Unit* finisher = nullptr)
 {
     auto const* placement = sObjectMgr->GetCreatureData(material.Spawn);
     Require(placement && placement->id == material.CreatureEntry, "The original Mulgore loot placement is missing");
@@ -177,6 +177,12 @@ void LootMaterial(LootPlayer& player, Map& map, Material const& material, uint32
     auto* creature = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(map.GetId(), material.CreatureEntry, material.Spawn));
     Require(creature, "The original Mulgore material source is missing");
     VisitMulgore(player, *creature);
+    Unit& killer = finisher ? *finisher : player;
+    if (finisher)
+    {
+        finisher->SetPhaseMask(player.GetPhaseMask(), false);
+        finisher->NearTeleportTo(player.GetPosition());
+    }
     for (uint32 trial = 0; trial < 30 && player.GetItemCount(material.Item) < count; ++trial)
     {
         if (!creature->IsAlive())
@@ -185,9 +191,9 @@ void LootMaterial(LootPlayer& player, Map& map, Material const& material, uint32
             creature->Respawn();
             creature->Update(2000);
         }
-        double const health = double(creature->GetHealth(&player));
-        uint32 const damage = uint32(std::ceil(health * std::max(1.0f, creature->GetHealthMultiplierForTarget(&player)))) + 1;
-        player.DealDamage(creature, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+        double const health = double(creature->GetHealth(&killer));
+        uint32 const damage = uint32(std::ceil(health * std::max(1.0f, creature->GetHealthMultiplierForTarget(&killer)))) + 1;
+        killer.DealDamage(creature, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
         Require(!creature->IsAlive(), "The original material source must be killed through native damage");
         Advance(player, 200);
         WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};

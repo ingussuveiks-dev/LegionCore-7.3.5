@@ -431,3 +431,5 @@ Sassy brauciens uz Bladefist Bay tagad prasa pieņemtu *Warchief’s Emissary* u
 Katalogs tagad sasaista *Cluster Cluck* un *Irresistible Pool Pony* ieskaiti ar aktuālajiem aktieriem, priekšmetiem un darba izpildfaila apstrādātājiem. Palicis 1 029 neizsekots aktiera vai ieskaites ceļš. Visas 52 kataloga pārbaudes izgāja. [Lost Isles ieskaites audits](lost-isles-linked-objective-credit-2026-12-20.md)
 
 Lost Isles piekrastes un gūstekņu fāzes tagad saglabā Megs un Izzy līdz attiecīgā kvesta atlīdzībai. Serverī izgāja abas atlīdzības, *Get Back to Town* piedāvājums un Volcanoth fāzes ieslēgšanās. Kopā izņemtas 1 830 datnes ar 98 190 894 359 baitiem. [Lost Isles fāžu audits](lost-isles-coast-and-captive-phases-2026-12-20.md)
+
+Četru Lost Isles kvestu laupījums tagad tiek izņemts no somām pēc atmešanas. Serverī izgāja daļēja un pilna savākšana, atmešana, atkārtota pieņemšana un atlīdzības. *Naga Hide* pārbaudīts arī laupījums pēc mājdzīvnieka pēdējā sitiena. Darba starts un izslēgšana beidzās bez jaunām kļūdām. Kopā izņemtas 1 840 datnes ar 98 681 586 528 baitiem. [Lost Isles laupījuma audits](lost-isles-corpse-gathering-2026-12-20.md)
