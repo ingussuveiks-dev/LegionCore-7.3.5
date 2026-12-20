@@ -1,4 +1,4 @@
-"""Verify the linked Warchief's Revenge route callbacks."""
+"""Verify the linked Warchief's Revenge route and cancellation callbacks."""
 
 from pathlib import Path
 import re
@@ -14,6 +14,8 @@ assert timestamp and int(timestamp[1], 16) == native["u32"](native["pe"] + 8)
 checks = (
     ("MovementInform", ("?MovementInform@npc_escortAI@@", "?SetCurentWP@npc_escortAI@@")),
     ("WaypointReached", ("?GetQuestStatus@Player@@", "?ExitVehicle@Unit@@")),
+    ("UpdateLifecycle", ("?GetQuestStatus@Player@@", "?ExitVehicle@Unit@@", "?NearTeleportTo@Unit@@",
+                         "?DespawnOrUnsummon@Creature@@")),
 )
 
 for handler, callees in checks:
@@ -26,4 +28,4 @@ for handler, callees in checks:
     for callee in callees:
         assert any(native["symbol"](name) in calls for name in native["symbols"] if name.startswith(callee)), callee
 
-print("PASS linked cyclone waypoints, quest completion and native exit")
+print("PASS linked cyclone waypoints, quest completion and native cancellation")

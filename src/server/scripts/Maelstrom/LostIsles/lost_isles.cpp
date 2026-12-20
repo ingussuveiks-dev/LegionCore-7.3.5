@@ -1212,6 +1212,7 @@ public:
         bool _playerOn = false;
         bool _returning = false;
         uint32 _nextWaypoint = 0;
+        Position _launch;
 
         void Reset() override
         {
@@ -1231,8 +1232,38 @@ public:
                 return;
 
             _playerOn = true;
+            if (HasEscortState(STATE_ESCORT_ESCORTING))
+                return;
+
+            _launch = me->GetPosition();
             Start(false, true, who->GetGUID());
             who->ToPlayer()->PlayDistanceSound(16424, who->ToPlayer());
+        }
+
+        void UpdateLifecycle(uint32 /*diff*/) override
+        {
+            auto* summon = me->ToTempSummon();
+            if (!summon || me->GetMapId() != 648 || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != 68408)
+                return;
+
+            Unit* summoner = summon->GetSummoner();
+            Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+            if (owner && owner->IsAlive())
+            {
+                QuestStatus const status = owner->GetQuestStatus(QUEST_WARCHIEF_REVENGE);
+                if (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE)
+                    return;
+
+                if (owner->GetVehicleBase() == me)
+                {
+                    owner->ExitVehicle();
+                    // The patrol flies over both ships and water. Return an interrupted driver to the actual launch point.
+                    if (owner->IsInWorld() && !owner->HasPendingTeleport())
+                        owner->NearTeleportTo(_launch);
+                }
+            }
+
+            me->DespawnOrUnsummon();
         }
 
         void MovementInform(uint32 movementType, uint32 point) override

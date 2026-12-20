@@ -2,6 +2,7 @@
 #include "NativeLostIslesKeysAndCola.cpp"
 #undef LOST_ISLES_KEYS_COLA_SUPPORT_ONLY
 
+#include "MovementPackets.h"
 #include "MoveSpline.h"
 
 namespace
@@ -14,6 +15,12 @@ void TickCyclone(Map& map, LootPlayer& player, ObjectGuid const& ride, uint32 du
     for (uint32 elapsed = 0; elapsed < duration; elapsed += 100)
     {
         Advance(player, 100);
+        if (player.IsBeingTeleportedNear())
+        {
+            WorldPackets::Movement::MoveTeleportAck ack{WorldPacket(CMSG_MOVE_TELEPORT_ACK)};
+            ack.MoverGUID = player.GetGUID();
+            player.GetSession()->HandleMoveTeleportAck(ack);
+        }
         if (auto* creature = map.GetCreature(ride))
             creature->Update(100);
         map.MoveAllCreaturesInMoveList();
@@ -67,6 +74,39 @@ void CheckCyclone()
     Require(player.GetUnitBeingMoved() == ride && ride->GetVehicleKit() &&
         ride->GetVehicleKit()->GetPassenger(0) == &player, "The original driver must control the cyclone from seat zero");
     bool const baseline = std::getenv("LEGION_LOST_ISLES_CYCLONE_BASELINE");
+    if (std::getenv("LEGION_LOST_ISLES_CYCLONE_ABORT_PROBE"))
+    {
+        Position const launch = ride->GetHomePosition();
+        TickCyclone(map, player, rideGuid, 5000);
+        Require(player.GetDistance(launch) > 5.f, "The driver must actually leave the launch position before abandonment");
+        Abandon(player, Revenge);
+        TickCyclone(map, player, rideGuid, 2000);
+        if (baseline)
+        {
+            Require(player.GetVehicleCreatureBase() == ride && map.GetCreature(rideGuid) && player.GetUnitBeingMoved() == ride,
+                "The old canceled attempt must still keep the player in the cyclone");
+            std::cout << "EXPECTED COUNTERFACTUAL abandoning in flight retains the old cyclone and its controls" << std::endl;
+            return;
+        }
+        Require(!player.GetVehicle() && !map.GetCreature(rideGuid) && player.GetUnitBeingMoved() == &player &&
+            player.GetDistance(launch) < 3.f && !player.GetQuestObjectiveData(Revenge, Sailor),
+            "Abandonment must restore the driver at the original launch without retaining the cyclone or credit");
+        VisitMulgore(player, upper);
+        Accept(player, upper, Revenge);
+        TickCyclone(map, player, ObjectGuid::Empty, 1500);
+        auto* retry = player.GetVehicleCreatureBase();
+        Require(retry && retry->GetEntry() == Cyclone && retry->GetGUID() != rideGuid &&
+            player.GetQuestStatus(Revenge) == QUEST_STATUS_INCOMPLETE &&
+            player.GetQuestObjectiveData(Revenge, Sailor) == 0,
+            "Reaccepting from the original deck Thrall must board a fresh, empty attempt");
+        ObjectGuid const retryGuid = retry->GetGUID();
+        Abandon(player, Revenge);
+        TickCyclone(map, player, retryGuid, 1000);
+        Require(!player.GetVehicle() && !map.GetCreature(retryGuid), "The second test attempt must clean up through the same cancellation");
+        std::cout << "PASS abandonment restores the real launch point and reacceptance boards a fresh cyclone" << std::endl;
+        return;
+    }
+
     uint32 previous = 0, firstAfterLoop = 0;
     for (uint32 elapsed = 0; elapsed < 180000 && !firstAfterLoop; elapsed += 100)
     {
