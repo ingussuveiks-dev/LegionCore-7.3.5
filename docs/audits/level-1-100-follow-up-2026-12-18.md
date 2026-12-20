@@ -371,3 +371,5 @@ Katalogā klasificēti vēl 30 vēsturiski sākšanas kandidāti starp pirms Cat
 Darkshore, Stranglethorn, Wailing Caverns un Kezan katalogā atpazīti septiņi vēsturiski piedāvājumu varianti. Pašreizējie maršruti ir redzami katalogā. Palikuši 5 505 neizsekoti sākšanas ceļi un 1 031 neizsekots aktiera vai ieskaites ceļš. Visas 46 kataloga pārbaudes izgāja. [Reģionālo kvestu audits](regional-quest-alternatives-2026-12-20.md)
 
 Wailing Caverns pēc četrām Fanglord nāvēm atkal pieejams Muyoh eskorts. Serverī izgāja zaudēta mēģinājuma aizvākšana, atkārtots sākums, četri pretinieku viļņi, peta pēdējais sitiens Mutanus, sasniegums un kraukļa izlidošana. Darba servera starts un izslēgšana pabeigti bez jaunām kļūdām. Kopā izņemti 1 666 faili ar 91 119 275 238 baitiem. [Muyoh eskorta audits](wailing-caverns-naralex-2026-12-20.md)
+
+*War Dance* izvietota Baine iesaistīšanās un abi Grimtotem slēpņa izsaukumi. Serverī izgāja spēlētāja un peta sākuma sitieni, Baine faktiskā uzvara, grupas ieskaite, atmešana un izvēlētā atlīdzība, kas atvēra *Walk With The Earth Mother*. Kopā izņemti 1 675 faili ar 91 608 979 371 baitu. [War Dance audits](tauren-war-dance-2026-12-20.md)

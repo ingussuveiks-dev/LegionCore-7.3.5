@@ -19,12 +19,14 @@
 #include "DynamicTree.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "Group.h"
 #include "Item.h"
 #include "KyleLunch.h"
 #include "ObjectAccessor.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SmartAI.h"
 #include "SpellScript.h"
 
 /*######
@@ -413,6 +415,243 @@ private:
 };
 }
 
+namespace
+{
+constexpr uint32 WarDanceQuest = 24540;
+constexpr uint32 OrnoGrimtotem = 36931;
+constexpr uint32 OrnoSpawn = 11298994;
+constexpr uint32 StonetalonPassArea = 4836;
+constexpr uint32 BaineConfrontation = 37058;
+constexpr uint32 GrimtotemAmbusher = 37062;
+constexpr uint32 AmbushBehind = 69827;
+constexpr uint32 AmbushRight = 69834;
+constexpr uint32 WarDanceStomp = 69830;
+constexpr uint32 WarDanceCharge = 69879;
+
+enum class WarDanceStep : uint8
+{
+    Ready,
+    BaineArrives,
+    GrimtotemCall,
+    GrimtotemThreat,
+    BaineReply,
+    BaineChallenge,
+    LastWords,
+    Finish,
+    Unavailable,
+};
+
+struct npc_mulgore_orno_war_dance : SmartAI
+{
+    explicit npc_mulgore_orno_war_dance(Creature* creature) : SmartAI(creature), _ambushers(creature) { }
+
+    void Reset() override
+    {
+        ClearEncounter(WarDanceStep::Ready);
+        SmartAI::Reset();
+    }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType type) override
+    {
+        SmartAI::DamageTakenAfterScaling(attacker, damage, type);
+        if (!attacker || !damage || !IsWarDanceOrno())
+            return;
+
+        uint64 const health = me->GetHealth(attacker);
+        if (_step == WarDanceStep::Ready && health > 1 && health <= uint64(damage) + me->CountPctFromMaxHealth(80, attacker))
+        {
+            Player* fighter = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+            if (fighter && (!me->hasLootRecipient() || me->isTappedBy(fighter)))
+                if (Player* participant = FindParticipant(fighter))
+                {
+                    _attempt = participant->GetQuestCancellationReceipt(WarDanceQuest);
+                    if (_attempt)
+                    {
+                        _participant = participant->GetGUID();
+                        Next(WarDanceStep::BaineArrives, 100);
+                    }
+                }
+        }
+
+        if (_step != WarDanceStep::Ready && _step != WarDanceStep::Unavailable && damage >= health)
+            damage = health ? uint32(health - 1) : 0;
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        SmartAI::JustSummoned(summon);
+        if (summon->GetEntry() == GrimtotemAmbusher && _step == WarDanceStep::GrimtotemCall)
+        {
+            _ambushers.Summon(summon);
+            if (Creature* baine = me->GetMap()->GetCreature(_baine))
+                summon->AI()->AttackStart(baine);
+        }
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        SmartAI::SummonedCreatureDespawn(summon);
+        _ambushers.Despawn(summon);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        Creature* baine = me->GetMap()->GetCreature(_baine);
+        bool const completedEncounter = killer && killer == baine && _step == WarDanceStep::Finish;
+        if (completedEncounter)
+        {
+            _baine.Clear();
+            baine->MonsterSay(42893, LANG_UNIVERSAL, ObjectGuid::Empty);
+            baine->AddDelayedEvent(2500, [baine]() { baine->MonsterSay(42894, LANG_UNIVERSAL, ObjectGuid::Empty); });
+            baine->DespawnOrUnsummon(8000);
+        }
+        ClearEncounter(WarDanceStep::Unavailable);
+        SmartAI::JustDied(killer);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SmartAI::UpdateAI(diff);
+        if (_step == WarDanceStep::Ready || _step == WarDanceStep::Unavailable)
+            return;
+        if (_timer > diff)
+        {
+            _timer -= diff;
+            return;
+        }
+
+        Player* participant = ObjectAccessor::GetPlayer(*me, _participant);
+        Creature* baine = me->GetMap()->GetCreature(_baine);
+        if (!CanParticipate(participant) || _attempt->load(std::memory_order_acquire) ||
+            participant->GetQuestCancellationReceipt(WarDanceQuest) != _attempt ||
+            (_step != WarDanceStep::BaineArrives && (!baine || !baine->IsAlive())))
+        {
+            ClearEncounter(WarDanceStep::Unavailable);
+            return;
+        }
+
+        switch (_step)
+        {
+            case WarDanceStep::BaineArrives:
+            {
+                Position arrival = me->GetNearPosition(12.f, me->GetRelativeAngle(participant));
+                baine = me->SummonCreature(BaineConfrontation, arrival, TEMPSUMMON_TIMED_DESPAWN, 60000);
+                if (!baine)
+                {
+                    TC_LOG_ERROR("scripts", "War Dance: could not summon Baine at Orno spawn %u", OrnoSpawn);
+                    ClearEncounter(WarDanceStep::Unavailable);
+                    return;
+                }
+                _baine = baine->GetGUID();
+                baine->SetFacingToObject(me);
+                me->MonsterSay(36893, LANG_UNIVERSAL, ObjectGuid::Empty);
+                Next(WarDanceStep::GrimtotemCall, 1500);
+                break;
+            }
+            case WarDanceStep::GrimtotemCall:
+                baine->MonsterSay(36894, LANG_UNIVERSAL, ObjectGuid::Empty);
+                me->MonsterYell(36896, LANG_UNIVERSAL, ObjectGuid::Empty);
+                if (me->CastSpell(me, AmbushBehind, true) != SPELL_CAST_OK ||
+                    me->CastSpell(me, AmbushRight, true) != SPELL_CAST_OK || _ambushers.size() != 2)
+                {
+                    TC_LOG_ERROR("scripts", "War Dance: Orno could not cast the original ambush spells at spawn %u", OrnoSpawn);
+                    ClearEncounter(WarDanceStep::Unavailable);
+                    return;
+                }
+                Next(WarDanceStep::GrimtotemThreat, 3000);
+                break;
+            case WarDanceStep::GrimtotemThreat:
+                me->MonsterSay(36899, LANG_UNIVERSAL, ObjectGuid::Empty);
+                Next(WarDanceStep::BaineReply, 3000);
+                break;
+            case WarDanceStep::BaineReply:
+                baine->MonsterSay(36900, LANG_UNIVERSAL, ObjectGuid::Empty);
+                Next(WarDanceStep::BaineChallenge, 5000);
+                break;
+            case WarDanceStep::BaineChallenge:
+            {
+                baine->MonsterYell(36901, LANG_UNIVERSAL, ObjectGuid::Empty);
+                if (baine->CastSpell(baine, WarDanceStomp, true) != SPELL_CAST_OK ||
+                    baine->CastSpell(me, WarDanceCharge, true) != SPELL_CAST_OK)
+                {
+                    TC_LOG_ERROR("scripts", "War Dance: Baine could not cast the original stomp and charge at spawn %u", OrnoSpawn);
+                    ClearEncounter(WarDanceStep::Unavailable);
+                    return;
+                }
+                GuidList const remaining = _ambushers;
+                for (ObjectGuid const& guid : remaining)
+                    if (Creature* ambusher = me->GetMap()->GetCreature(guid); ambusher && ambusher->IsAlive())
+                        baine->Kill(ambusher, false);
+                Next(WarDanceStep::LastWords, 2000);
+                break;
+            }
+            case WarDanceStep::LastWords:
+                if (me->GetHealth() > 1)
+                    me->SetHealth(1);
+                me->MonsterSay(36917, LANG_UNIVERSAL, ObjectGuid::Empty);
+                Next(WarDanceStep::Finish, 2000);
+                break;
+            case WarDanceStep::Finish:
+                baine->MonsterSay(36916, LANG_UNIVERSAL, ObjectGuid::Empty);
+                baine->Kill(me, false);
+                break;
+            default:
+                break;
+        }
+    }
+
+private:
+    bool IsWarDanceOrno() const
+    {
+        auto const* placement = me->GetCreatureData();
+        return me->GetEntry() == OrnoGrimtotem && me->GetMapId() == 1 && me->GetDBTableGUIDLow() == OrnoSpawn &&
+            placement && placement->areaId == StonetalonPassArea;
+    }
+
+    bool CanParticipate(Player* player) const
+    {
+        return player && player->IsAlive() && player->CanContact() && !player->HasPendingTeleport() && !player->IsSpectator() &&
+            player->GetMap() == me->GetMap() && player->InSamePhase(me) && player->IsAtGroupRewardDistance(me) &&
+            player->GetQuestStatus(WarDanceQuest) == QUEST_STATUS_INCOMPLETE;
+    }
+
+    Player* FindParticipant(Player* fighter) const
+    {
+        if (CanParticipate(fighter))
+            return fighter;
+        if (Group* group = fighter ? fighter->GetGroup() : nullptr)
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                if (Player* member = ref->getSource(); CanParticipate(member))
+                    return member;
+        return nullptr;
+    }
+
+    void Next(WarDanceStep step, uint32 delay)
+    {
+        _step = step;
+        _timer = delay;
+    }
+
+    void ClearEncounter(WarDanceStep next)
+    {
+        Next(next, 0);
+        _participant.Clear();
+        _attempt.reset();
+        if (Creature* baine = me->GetMap()->GetCreature(_baine))
+            baine->DespawnOrUnsummon();
+        _baine.Clear();
+        _ambushers.DespawnAll();
+    }
+
+    WarDanceStep _step = WarDanceStep::Ready;
+    uint32 _timer = 0;
+    ObjectGuid _participant;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    ObjectGuid _baine;
+    SummonList _ambushers;
+};
+}
+
 void AddSC_mulgore()
 {
     new npc_skorn_whitecloud();
@@ -420,4 +659,5 @@ void AddSC_mulgore()
     RegisterSpellScript(spell_kyle_lunch);
     RegisterCreatureAI(npc_mulgore_captured_brave);
     RegisterGameObjectAI(go_mulgore_quilboar_cage);
+    RegisterCreatureAI(npc_mulgore_orno_war_dance);
 }
