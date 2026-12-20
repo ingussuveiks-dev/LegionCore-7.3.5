@@ -411,3 +411,5 @@ Deviņi Elwynn, Tirisfal un Durotar ieraksti pārbaudīti pret abiem vietējiem 
 Abos TDB arhīvos apstiprināti 25 izņemti Tirisfal patruļu, mēra un liča ķēžu ieraksti. Auditā klasificēti vēl 18. Atlikuši 5 456 neizsekoti sākumi, un visas 51 kataloga pārbaudes izgāja. [Tirisfal vēsturisko ķēžu audits](tirisfal-retired-lich-routes-2026-12-20.md)
 
 Deviņiem Brill un Tirisfal tīrumu kvestiem novērsta materiālu palikšana pēc atmešanas. Darba būvei izgāja īsts laupījums, atkārtota pieņemšana un atlīdzības. Pārbaudīti abi *Graverobbers* materiālu daudzumi un peta ieskaite. Kopā izņemti 1 800 faili ar 96 947 802 737 baitiem. [Brill un tīrumu audits](tirisfal-brill-field-gathering-2026-12-20.md)
+
+*The Haunted Mills* serverī izgāja no Dargol galvaskausa saņemšanas līdz Coleman atlīdzībai. Pēc atmešanas atkārtoti pieņemts ar to pašu galvaskausu. Kvestam labojums nebija vajadzīgs. Kopā izņemti 1 803 faili ar 97 013 497 883 baitiem. [The Haunted Mills audits](tirisfal-haunted-mills-2026-12-20.md)
