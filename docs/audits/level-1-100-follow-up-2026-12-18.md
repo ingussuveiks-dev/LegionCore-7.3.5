@@ -379,3 +379,5 @@ Mulgore katalogā klasificēti desmit vēsturiskie aku un ceļošanas kvestu var
 Mulgore *Winterhoof Cleansing* atveras pēc *Poison Water* atlīdzības. Visi trīs aku rituāli pie pareizās akas izlietoja totēmu un pabeidza kvestu ar paredzēto servera efektu. Četriem vākšanas kvestiem pārbaudīta atmešana, atkārtota savākšana un atlīdzība. Darba starts un izslēgšana beidzās bez jauniem diagnostikas ierakstiem. Kopā izņemti 1 684 faili ar 92 098 693 692 baitiem. [Mulgore aku rituālu audits](mulgore-cleansing-2026-12-20.md)
 
 Pēc papildu vēstures pārbaudes 765, 14436 un 14440 katalogā atzīmēti kā izņemti varianti. Atlikušas 5 492 neizsekotas sākšanas saites. Visas 51 audita pārbaudes izgāja. [Mulgore vēsturisko kvestu audits](mulgore-legacy-quests-2026-12-20.md)
+
+*The Ravaged Caravan* tagad sākas tieši pie Morin vai pēc Ahmo ievada. Abi ceļi serverī izspēlēti caur īsto lādi, dokumentu saņemšanu, atmešanu, atkārtotu saņemšanu un Morin atlīdzību. Pārbaudīta peta ieskaite raktuvēs un pilnu somu atteikums. Kopā izņemti 1 690 faili ar 92 230 871 891 baitu. [Morin karavānas audits](mulgore-ravaged-caravan-2026-12-20.md)

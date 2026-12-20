@@ -42,6 +42,69 @@ struct Well
 constexpr Well Wells[] = {{Winterhoof, 5411, 4975, 2913, 32659, 32672}, {Thunderhorn, 5415, 4977, 2911, 32604, 32923},
     {Wildmane, 5416, 4978, 2909, 139488, 139489}};
 
+void LoadMulgoreQuestTemplates(std::string const& quests, uint64 count)
+{
+    std::string sql =
+#include "NativeAshranReportingQuests.inc"
+        ;
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN" + quests);
+    LoadBarrensQuests(sql.c_str(), count, 50000);
+    auto info = WorldDatabase.Query(
+        "SELECT ID,MaxLevel,AllowableClasses,SourceSpellID,PrevQuestID,NextQuestID,ExclusiveGroup,RewardMailTemplateID,RewardMailDelay,"
+        "RequiredSkillID,RequiredSkillPoints,RequiredMinRepFaction,RequiredMaxRepFaction,RequiredMinRepValue,RequiredMaxRepValue,"
+        "ProvidedItemCount,SpecialFlags,RewardMailTitle FROM quest_template_addon");
+    Require(bool(info), "The original Mulgore quest addons must load");
+    do
+    {
+        auto* quest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(info->Fetch()[0].GetUInt32()));
+        uint32 const flags = quest->SpecialFlags;
+        quest->LoadQuestTemplateAddon(info->Fetch());
+        quest->SetSpecialFlag(flags);
+        if (auto* next = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(std::abs(quest->NextQuestID))))
+            next->prevQuests.push_back(quest->NextQuestID < 0 ? -int32(quest->Id) : int32(quest->Id));
+    } while (info->NextRow());
+}
+
+void LoadMulgoreActors()
+{
+    sObjectMgr->LoadScriptNames();
+    sObjectMgr->LoadTrinityStrings();
+    sObjectMgr->LoadCreatureTemplates();
+    sObjectMgr->LoadCreatureClassLevelStats();
+    sObjectMgr->LoadEquipmentTemplates();
+    LoadRandomEnchantmentsTable();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadNPCText();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadPhaseDefinitions();
+    sConditionMgr->LoadConditions();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    LoadGameObjectModelList(sWorld->GetDataPath());
+    sObjectMgr->LoadGameObjectTemplate();
+    LootIdSet used;
+    LootTemplates_Creature.LoadAndCollectLootIds(used);
+    sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 74.f);
+    AIRegistry::Initialize();
+
+    ObjectAccessor::SetGuidSize(HighGuid::Player, 361499);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 377000);
+    HashMapHolder<GameObject>::SetSize(140000);
+    sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(377000);
+    sObjectMgr->GetGenerator<HighGuid::Item>()->Set(361220000);
+    sObjectMgr->LoadCreatures();
+    sObjectMgr->LoadGameobjects();
+    auto& vmap = *static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
+    vmap.InitializeThreadUnsafe({{1, {}}});
+    vmap.GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{1, {}}});
+}
+
 void LoadCleansing(char const* migration)
 {
     std::string const quests = "(748,751,756,759,765,20440,20441,24440,24441,24456,24457,24523,24524,24550,26180,24540,48066,48067,48079,49756,46089)";
@@ -83,63 +146,9 @@ void LoadCleansing(char const* migration)
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
-    std::string sql =
-#include "NativeAshranReportingQuests.inc"
-        ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN" + quests);
-    LoadBarrensQuests(sql.c_str(), 21, 50000);
-    auto info = WorldDatabase.Query(
-        "SELECT ID,MaxLevel,AllowableClasses,SourceSpellID,PrevQuestID,NextQuestID,ExclusiveGroup,RewardMailTemplateID,RewardMailDelay,"
-        "RequiredSkillID,RequiredSkillPoints,RequiredMinRepFaction,RequiredMaxRepFaction,RequiredMinRepValue,RequiredMaxRepValue,"
-        "ProvidedItemCount,SpecialFlags,RewardMailTitle FROM quest_template_addon");
-    Require(bool(info), "The original Mulgore quest addons must load");
-    do
-    {
-        auto* quest = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(info->Fetch()[0].GetUInt32()));
-        uint32 const flags = quest->SpecialFlags;
-        quest->LoadQuestTemplateAddon(info->Fetch());
-        quest->SetSpecialFlag(flags);
-        if (auto* next = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(std::abs(quest->NextQuestID))))
-            next->prevQuests.push_back(quest->NextQuestID < 0 ? -int32(quest->Id) : int32(quest->Id));
-    } while (info->NextRow());
-
-    sObjectMgr->LoadScriptNames();
-    sObjectMgr->LoadTrinityStrings();
-    sObjectMgr->LoadCreatureTemplates();
-    sObjectMgr->LoadCreatureClassLevelStats();
-    sObjectMgr->LoadEquipmentTemplates();
-    LoadRandomEnchantmentsTable();
-    sObjectMgr->LoadItemTemplates();
-    sObjectMgr->LoadItemTemplateAddon();
-    sObjectMgr->LoadNPCText();
-    sObjectMgr->LoadPlayerInfo();
-    sObjectMgr->LoadPhaseDefinitions();
-    sConditionMgr->LoadConditions();
-    sQuestDataStore->LoadCreatureQuestRelations();
-    sQuestDataStore->LoadCreatureInvolvedRelations();
-    sSpellMgr->LoadSpellBonusess();
-    sSpellMgr->LoadSpellProcEvents();
-    sSpellMgr->LoadSpellProcs();
-    sSpellMgr->LoadSpellPrcoCheck();
-    LoadGameObjectModelList(sWorld->GetDataPath());
-    sObjectMgr->LoadGameObjectTemplate();
-    LootIdSet used;
-    LootTemplates_Creature.LoadAndCollectLootIds(used);
-    sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 74.f);
-    AIRegistry::Initialize();
-
-    ObjectAccessor::SetGuidSize(HighGuid::Player, 361499);
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, 377000);
-    HashMapHolder<GameObject>::SetSize(140000);
-    sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(377000);
-    sObjectMgr->GetGenerator<HighGuid::Item>()->Set(361220000);
-    sObjectMgr->LoadCreatures();
-    sObjectMgr->LoadGameobjects();
+    LoadMulgoreQuestTemplates(quests, 21);
+    LoadMulgoreActors();
     sScriptDataStore->LoadEventScripts();
-    auto& vmap = *static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
-    vmap.InitializeThreadUnsafe({{1, {}}});
-    vmap.GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
-    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{1, {}}});
 }
 
 void VisitMulgore(LootPlayer& player, WorldObject& actor)
@@ -352,4 +361,6 @@ void CheckCleansing()
 }
 }
 
+#ifndef MULGORE_CLEANSING_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckCleansing, false); }
+#endif
