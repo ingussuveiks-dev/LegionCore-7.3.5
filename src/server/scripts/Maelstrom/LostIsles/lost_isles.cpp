@@ -2626,31 +2626,35 @@ class npc_captured_goblin : public CreatureScript
         npc_captured_goblinAI(Creature* creature) : Scripted_NoMovementAI(creature) { }
 
         EventMap events;
+        bool launched = false;
 
-        void Reset() override
+        void CorpseRemoved(uint32& /*respawnDelay*/) override
         {
             events.Reset();
+            launched = false;
         }
-        
+
         void SpellHit(Unit* caster, SpellInfo const* spell) override
         {
-            if (caster->GetTypeId() != TYPEID_PLAYER || spell->Id != SPELL_EC_ON_INTERACT)
+            Player* player = caster->ToPlayer();
+            if (launched || spell->Id != SPELL_EC_ON_INTERACT || !player || !player->IsAlive() ||
+                !me->IsAlive() || !me->InSamePhase(player) || !me->IsWithinDistInMap(player, INTERACTION_DISTANCE) ||
+                player->GetQuestStatus(QUEST_ESCAPE_VELOCITY) != QUEST_STATUS_INCOMPLETE)
                 return;
 
-            Player *player = caster->ToPlayer();
-
-            if (player->GetQuestStatus(QUEST_ESCAPE_VELOCITY) != QUEST_STATUS_INCOMPLETE)
+            if (me->CastSpell(me, SPELL_EC_ROCKETS, true) != SPELL_CAST_OK)
                 return;
 
-            sCreatureTextMgr->SendChat(me, TEXT_GENERIC_0, caster->GetGUID());
-            me->CastSpell(me, SPELL_EC_ROCKETS, true);
+            launched = true;
+            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+            sCreatureTextMgr->SendChat(me, TEXT_GENERIC_0, player->GetGUID());
             player->KilledMonsterCredit(me->GetEntry());
             events.ScheduleEvent(EVENT_GENERIC_1, 3000);
         }
 
         void MovementInform(uint32 moveType, uint32 pointId) override
         {
-            if (pointId == EVENT_POINT_MINE)
+            if (launched && moveType == POINT_MOTION_TYPE && pointId == EVENT_POINT_MINE)
                 me->DespawnOrUnsummon(0);
         }
 
@@ -2659,9 +2663,10 @@ class npc_captured_goblin : public CreatureScript
 
             events.Update(diff);
 
-            while (uint32 eventId = events.ExecuteEvent())
-                me->GetMotionMaster()->MovePoint(EVENT_POINT_MINE, me->m_positionX, me->m_positionY, me->m_positionZ+200.0f);
-            // SMSG_SET_PLAY_HOVER_ANIM
+            if (events.ExecuteEvent() != EVENT_GENERIC_1)
+                return;
+
+            me->GetMotionMaster()->MovePoint(EVENT_POINT_MINE, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 200.0f);
         }
     };
 
