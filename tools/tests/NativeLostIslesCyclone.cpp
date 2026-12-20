@@ -42,7 +42,7 @@ uint32 Destination(Creature const& cyclone, ScriptPointVector const& points)
 
 void CheckCyclone()
 {
-    LoadKeysAndCola(false, true);
+    LoadKeysAndCola(LostIslesFixture::UpperDeck);
     Map map(LostIsles, 396, 0, DIFFICULTY_NONE);
     auto& below = *Spawn(map, 36145, 190106);
     auto& upper = *Spawn(map, 36161, 190107);

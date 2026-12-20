@@ -1330,10 +1330,16 @@ public:
     {
         npc_sling_rocketAI(Creature* creature) : npc_escortAI(creature) {}
 
-        bool PlayerOn;
+        bool _playerOn = false;
+        bool _landed = false;
+        Position _launch;
+        std::shared_ptr<QuestCancellationReceipt const> _attempt;
+
         void Reset() override
         {
-             PlayerOn       = false;
+            _playerOn = false;
+            _landed = false;
+            _attempt.reset();
         }
 
         void OnCharmed(bool /*apply*/) override
@@ -1341,15 +1347,65 @@ public:
 
         }
 
-        void PassengerBoarded(Unit* who, int8 /*seatId*/, bool apply) override
+        void PassengerBoarded(Unit* who, int8 seat, bool apply) override
         {
-            if (!apply || who->GetTypeId() != TYPEID_PLAYER)
+            Player* rider = who ? who->ToPlayer() : nullptr;
+            if (!rider || seat != 0)
                 return;
 
-             PlayerOn = true;
-             Start(false, true, who->GetGUID());
-             who->ToPlayer()->PlayDistanceSound(2304, who->ToPlayer());
-             me->CastSpell(me, SPELL_VISUAL_ROCKET_BLAST, true);
+            // This seat moves the player's camera through the script, without native vehicle charm.
+            if (!apply)
+            {
+                if (rider->GetUnitBeingMoved() == me)
+                    rider->SetClientControl(rider, true);
+                _playerOn = false;
+                return;
+            }
+
+            auto* rocket = OriginalRocket();
+            if (!rocket || rocket->GetSummonerGUID() != rider->GetGUID() || !rider->IsAlive() ||
+                rider->GetQuestStatus(14244) != QUEST_STATUS_INCOMPLETE || HasEscortState(STATE_ESCORT_ESCORTING))
+                return;
+
+            _attempt = rider->GetQuestCancellationReceipt(14244);
+            _launch = me->GetPosition();
+            _playerOn = true;
+            Start(false, true, rider->GetGUID());
+            rider->PlayDistanceSound(2304, rider);
+            me->CastSpell(me, SPELL_VISUAL_ROCKET_BLAST, true);
+        }
+
+        void UpdateLifecycle(uint32 /*diff*/) override
+        {
+            auto* rocket = OriginalRocket();
+            if (!rocket || _landed)
+                return;
+
+            Unit* summoner = rocket->GetSummoner();
+            Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+            if (owner && owner->IsAlive())
+            {
+                bool const eligible = owner->GetQuestStatus(14244) == QUEST_STATUS_INCOMPLETE;
+                if (eligible && (!_attempt || (!_attempt->load(std::memory_order_acquire) && owner->GetVehicleBase() == me)))
+                    return;
+
+                if (_attempt)
+                {
+                    if (owner->GetVehicleBase() == me)
+                        owner->ExitVehicle();
+                    if (owner->IsInWorld() && !owner->GetVehicle() && !owner->HasPendingTeleport())
+                        owner->NearTeleportTo(_launch);
+                }
+            }
+
+            me->DespawnOrUnsummon();
+        }
+
+        void CalcExitVehiclePos(Position& position) override
+        {
+            float x, y, z;
+            if (_landed && GetWaypointPosition(8, x, y, z))
+                position.Relocate(x, y, z, position.GetOrientation());
         }
 
         void WaypointReached(uint32 i) override
@@ -1361,10 +1417,15 @@ public:
                     me->CastSpell(me, SPELL_VISUAL_UP_UP_ROCKET, true);
                     break;
                 case 8:
-                    if (Player* player = GetPlayerForEscort())
+                    if (Player* rider = GetPlayerForEscort(); rider && rider->IsAlive() &&
+                        rider->GetVehicleBase() == me && me->GetVehicleKit()->GetPassenger(0) == rider &&
+                        rider->GetQuestStatus(14244) == QUEST_STATUS_INCOMPLETE && _attempt &&
+                        !_attempt->load(std::memory_order_acquire))
                     {
-                        player->ExitVehicle();
-                        player->CastSpell(player, SPELL_UP_UP_AWAY_KILL_CREDIT, true);                        
+                        _landed = true;
+                        rider->ExitVehicle();
+                        if (!rider->GetVehicle())
+                            rider->CastSpell(rider, SPELL_UP_UP_AWAY_KILL_CREDIT, true);
                     }
                     break;
                 default:
@@ -1376,12 +1437,19 @@ public:
         {
             npc_escortAI::UpdateAI(diff);
             
-            if (PlayerOn)
+            if (_playerOn)
             {
                 if (Player* player = GetPlayerForEscort())
                     player->SetClientControl(me, 0);
-                PlayerOn = false;
+                _playerOn = false;
             }
+        }
+
+    private:
+        TempSummon* OriginalRocket()
+        {
+            return me->GetMapId() == 648 && me->GetEntry() == 36505 &&
+                me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 68804 ? me->ToTempSummon() : nullptr;
         }
     };
 };

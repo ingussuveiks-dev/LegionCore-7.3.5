@@ -170,7 +170,7 @@ void CheckColaSources(Map& map)
 
 void CheckSupplySources()
 {
-    LoadKeysAndCola(true);
+    LoadKeysAndCola(LostIslesFixture::Supplies);
     for (uint32 item : {Keys, Cola})
     {
         auto const* data = sObjectMgr->GetItemTemplate(item);
