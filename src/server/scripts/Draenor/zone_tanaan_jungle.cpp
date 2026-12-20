@@ -1,6 +1,7 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "GameObjectAI.h"
+#include "GameObjectPackets.h"
 #include "DB2Stores.h"
 #include "GameTime.h"
 #include "ObjectMgr.h"
@@ -217,6 +218,39 @@ namespace
 {
 constexpr uint32 TanaanJungleMap = 1464;
 constexpr uint32 TanaanJungleZone = 6723;
+
+struct go_tanaan_obstacle_document : GameObjectAI
+{
+    explicit go_tanaan_obstacle_document(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipUse(Player* player) override { return Read(player); }
+    bool GossipHello(Player* player, bool /*reportUse*/) override { return Read(player); }
+
+private:
+    bool Read(Player* player)
+    {
+        uint32 const entry = go->GetEntry();
+        auto const spawn = go->GetDBTableGUIDLow();
+        if (go->GetMapId() != TanaanJungleMap || go->GetAreaId() != 7766 ||
+            !((entry == 240888 && spawn == 117092) || (entry == 240889 && spawn == 117101)))
+            return false;
+
+        if (!player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->GetUnitBeingMoved() != player || !go->isSpawned() || go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE) ||
+            !player->canSeeOrDetect(go) || !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !player->IsWithinLOSInMap(go))
+            return true;
+
+        uint32 const quest = player->GetTeam() == ALLIANCE ? 38436 : 37890;
+        if (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(quest, entry))
+        {
+            if (go->GetGOInfo()->goober.pageID)
+                player->SendDirectMessage(WorldPackets::GameObject::PageText(go->GetGUID()).Write());
+            // Reading is personal. A reader must not put the shared document into the global in-use state.
+            player->KillCreditGO(entry, go->GetGUID());
+        }
+        return true;
+    }
+};
 
 namespace Taladite
 {
@@ -1051,9 +1085,15 @@ class spell_supreme_doom : public SpellScriptLoader
         }
 };
 
+void AddTanaanObstacleDocumentScript()
+{
+    RegisterGameObjectAI(go_tanaan_obstacle_document);
+}
+
 void AddSC_wod_tanaan_jungle()
 {
     TanaanInvasion::RegisterScripts();
+    AddTanaanObstacleDocumentScript();
     RegisterCreatureAI(npc_tanaan_ruined_gemcutter);
     RegisterCreatureAI(npc_tanaan_repaired_gemcutter);
     RegisterSpellScript(spell_tanaan_gemcutter_repair);
