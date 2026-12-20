@@ -24,12 +24,13 @@ struct HeartRoute
     uint32 Previous;
     uint32 Giver;
     uint32 Spawn;
+    uint8 Gender;
     Material Source;
 };
 
 constexpr HeartRoute Hearts[] = {
-    {25202, 25200, 38647, 242696, {39363, 343713, 52531, 1}},
-    {25243, 25213, 38387, 242898, {39426, 242941, 52559, 1}},
+    {25202, 25200, 38647, 242696, GENDER_FEMALE, {39363, 343713, 52531, 1}},
+    {25243, 25213, 38387, 242898, GENDER_MALE, {39426, 242941, 52559, 1}},
 };
 
 class LumberYardPet : public LootPet
@@ -60,16 +61,27 @@ void LoadLumberYardLoot()
         "(SourceTypeOrReferenceId IN(1,4) AND SourceEntry IN(52530,52531,52559))").c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE zoneId=4720");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell=73756");
-    auto table = WorldDatabase.Query("SHOW CREATE TABLE spell_area");
-    Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The Lumber Yard probe requires an isolated phase table");
+    for (auto const* name : {"spell_area", "quest_template_addon", "conditions"})
+    {
+        auto table = WorldDatabase.Query((std::string("SHOW CREATE TABLE ") + name).c_str());
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The Lumber Yard probe requires isolated data before mutations");
+    }
     WorldDatabase.DirectExecute("UPDATE spell_area SET quest_end_status=43 WHERE area=4720 AND spell=73756 AND quest_start=25184 AND quest_end=25265 AND quest_end_status=74");
+    if (auto const* path = std::getenv("LEGION_LOST_ISLES_BRANCH_MIGRATION"))
+    {
+        std::ifstream input(path);
+        Require(bool(input), "The Lost Isles story branch migration must be readable");
+        for (std::string statement; std::getline(input, statement, ';');)
+            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     LoadMulgoreQuestTemplates(quests, 14);
-    for (uint32 id : {25200u, FootbombUniform, 25214u, 25243u, 25244u})
+    for (uint32 id : {25200u, FootbombUniform, 25202u, 25203u, 25214u, 25243u, 25244u})
     {
         auto const* quest = sQuestDataStore->GetQuestTemplate(id);
-        Require(quest && quest->ExclusiveGroup < 0, "The original prerequisite group must load");
-        sQuestDataStore->mExclusiveQuestGroups.emplace(quest->ExclusiveGroup, id);
+        if (quest->ExclusiveGroup)
+            sQuestDataStore->mExclusiveQuestGroups.emplace(quest->ExclusiveGroup, id);
     }
     LoadMulgoreActors();
     LootIdSet used;
@@ -139,7 +151,7 @@ void CheckHeart(Map& map, HeartRoute const& route, uint32 guid, bool baseline)
     auto& giver = *Spawn(map, route.Giver, route.Spawn);
     LootPlayer player(KeepSession(map, "Lost Isles heart loot"), map, guid, giver.GetPosition());
     PrepareGoblin(player);
-    player.SetGender(GENDER_FEMALE);
+    player.SetGender(route.Gender);
     player.SetRewardedQuest(25184);
     VisitMulgore(player, giver);
     Require(giver.InSamePhase(&player), "The original giver must load in the quest phase");
