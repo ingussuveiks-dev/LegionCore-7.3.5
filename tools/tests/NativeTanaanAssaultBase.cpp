@@ -44,19 +44,20 @@ AssaultRoute const AllianceAssault{38445, 38444, 91923, 11317739, 91929, 91932, 
 AssaultRoute const HordeAssault{37935, 37934, 90238, 11317733, 90466, 90375, 240006, 1021, 90481, 299610,
     {4152.42f, -1576.77f, 54.3554f}, {4289.41f, -1487.19f, 80.0244f}, {4329.61f, -1521.61f, 88.1068f}};
 
-void LoadAssaultData(char const* update)
+void LoadAssaultData(char const* update, bool reportProbe, char const* reportUpdate)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(11317733,11317739,299518,299610)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(11317733,11317739,299518,299610,25394109,25394111)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(240006,241036)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37935,38445)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(37935,38445)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37935,38445,39422,39423)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(37935,38445,39422,39423)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE "
         "source_type=0 AND (entryorguid IN(90466,91929) OR entryorguid IN(90238,91923) AND id=1)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints SELECT * FROM legion_world.waypoints WHERE entry IN(90466,91929)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
         "(SourceTypeOrReferenceId=23 AND SourceGroup=6723 AND SourceEntry IN(7,8,11,12)) OR "
-        "(SourceTypeOrReferenceId=22 AND SourceEntry IN(90466,91929))");
+        "(SourceTypeOrReferenceId=22 AND SourceEntry IN(90466,91929)) OR "
+        "(SourceTypeOrReferenceId=19 AND SourceEntry IN(39422,39423))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE zoneId=6723 AND entry IN(7,8,11,12)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position SELECT * FROM legion_world.spell_target_position WHERE id IN(180051,182368)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(1021,1022)");
@@ -72,13 +73,43 @@ void LoadAssaultData(char const* update)
         }
         ApplyMigration(update);
     }
+    if (reportProbe)
+    {
+        constexpr char const* quests = "ID IN(37934,37935,38259,38444,38445,38574,39056,39243,39422,39423)";
+        for (char const* table : {"quest_template", "quest_template_addon", "quest_offer_reward"})
+            WorldDatabase.DirectPExecute("CREATE TEMPORARY TABLE %s SELECT * FROM legion_world.%s WHERE %s", table, table, quests);
+        // The isolated world snapshot predates the released dry dock actor placements.
+        WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,spawnMask,phaseMask,PhaseId,position_x,position_y,position_z,orientation,spawntimesecs) "
+            "SELECT 25394109,93822,1473,6719,7706,1,1,'',2184.72,379.35,5.9669,3.09,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=25394109)");
+        WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,spawnMask,phaseMask,PhaseId,position_x,position_y,position_z,orientation,spawntimesecs) "
+            "SELECT 25394111,94789,1474,6720,7703,1,1,'',5327.27,4962.58,3.3592,0.51,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=25394111)");
+        if (reportUpdate)
+        {
+            WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_offer_reward_locale (PRIMARY KEY (ID,Locale)) "
+                "SELECT * FROM legion_world.quest_offer_reward_locale WHERE ID=39423");
+            for (char const* table : {"quest_template", "quest_template_addon", "quest_offer_reward", "quest_offer_reward_locale", "conditions", "creature_queststarter"})
+            {
+                auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+                Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                    "Shipyard Report must only update temporary world tables");
+            }
+            ApplyMigration(reportUpdate);
+            ApplyMigration(std::getenv("LEGION_SHIPYARD_REPORT_LOCALE_UPDATE"));
+            auto text = WorldDatabase.Query("SELECT R.RewardText, E.OfferRewardText, U.OfferRewardText "
+                "FROM quest_offer_reward R JOIN quest_offer_reward_locale E ON E.ID=R.ID AND E.Locale='enUS' "
+                "JOIN quest_offer_reward_locale U ON U.ID=R.ID AND U.Locale='ruRU' WHERE R.ID=39423");
+            Require(text && text->Fetch()[0].GetString() == text->Fetch()[1].GetString() && !text->Fetch()[2].GetString().empty(),
+                "Shipyard Report must use the existing English text by default and preserve the Russian localization");
+        }
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(37934,37935,38444,38445)");
-    LoadBarrensQuests(sql.c_str(), 4);
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, reportProbe ?
+        " WHERE ID IN(37934,37935,38259,38444,38445,38574,39056,39243,39422,39423)" : " WHERE ID IN(37934,37935,38444,38445)");
+    LoadBarrensQuests(sql.c_str(), reportProbe ? 10 : 4);
     sObjectMgr->LoadScriptNames();
     if (update)
     {
@@ -111,7 +142,7 @@ void LoadAssaultData(char const* update)
     sAchievementMgr->LoadRewards();
     sAchievementMgr->LoadCompletedAchievements();
     ObjectAccessor::SetGuidSize(HighGuid::Player, 360604);
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, 11317900);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, reportProbe ? 25394200 : 11317900);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 25150800);
     ObjectAccessor::SetGuidSize(HighGuid::Conversation, 20000);
     sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(11317900);
@@ -120,8 +151,8 @@ void LoadAssaultData(char const* update)
     sSmartWaypointMgr->LoadFromDB();
     sSmartScriptMgr->LoadSmartAIFromDB();
 
-    std::unordered_map<uint32, std::vector<uint32>> const maps{{DraenorMap, {}}, {JungleMap, {}}};
-    std::unordered_map<uint32, uint32> const parents{{JungleMap, DraenorMap}};
+    std::unordered_map<uint32, std::vector<uint32>> const maps{{DraenorMap, {}}, {JungleMap, {}}, {AllianceShipyardMap, {}}, {HordeShipyardMap, {}}};
+    std::unordered_map<uint32, uint32> const parents{{JungleMap, DraenorMap}, {AllianceShipyardMap, DraenorMap}, {HordeShipyardMap, DraenorMap}};
     auto& vmap = *static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
     vmap.InitializeThreadUnsafe(maps, parents);
     vmap.setEnableHeightCalc(true);
@@ -150,7 +181,74 @@ uint32 ActiveAssaultScene(Player const& player, uint32 misc)
     return 0;
 }
 
-void TraceAssault(AssaultRoute const& route, bool horde, bool baseline)
+void CheckShipyardReport(LootPlayer& traveler, Creature& commander, LootPlayer& visitor, bool horde, bool fixed)
+{
+    uint32 const quest = horde ? 39423 : 39422;
+    uint32 const naval = horde ? 39243 : 39056;
+    if (!fixed)
+    {
+        Accept(traveler, commander, quest);
+        Require(!commander.hasQuest(quest) && !traveler.IsActiveQuest(quest),
+            "The stock report should be unavailable even after the real Assault Base turn-in");
+        std::cout << "EXPECTED COUNTERFACTUAL the assault commander has no Shipyard Report offer " << quest << '\n';
+        return;
+    }
+
+    Require(commander.hasQuest(quest) && !commander.hasQuest(horde ? 39422 : 39423), "Only the original faction report must be offered");
+    MoveVisitor(*visitor.GetMap(), visitor, commander.GetPosition());
+    visitor.Update(100);
+    Accept(visitor, commander, quest);
+    Require(!visitor.IsActiveQuest(quest), "The nearby visitor has not earned The Assault Base reward");
+    visitor.SetRewardedQuest(horde ? 37935 : 38445);
+    visitor.SetRewardedQuest(naval);
+    Accept(visitor, commander, quest);
+    Require(!visitor.IsActiveQuest(quest), "A player who already completed Naval Commander must not need the breadcrumb");
+
+    Accept(traveler, commander, quest);
+    Require(traveler.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && !traveler.GetQuestRewardStatus(quest),
+        "The report must be ready for the dock foreman after native acceptance");
+    TurnInCouncil(traveler, commander, quest);
+    Require(!traveler.GetQuestRewardStatus(quest), "The assault commander must not accept the report reward");
+
+    uint16 const slot = traveler.FindQuestSlot(quest);
+    Require(slot < MAX_QUEST_LOG_SIZE, "The accepted report must occupy a real quest log slot");
+    WorldPackets::Quest::QuestLogRemoveQuest remove{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    remove.Entry = uint8(slot);
+    traveler.GetSession()->HandleQuestLogRemoveQuest(remove);
+    Require(!traveler.IsActiveQuest(quest), "The report must be abandonable");
+    Accept(traveler, commander, quest);
+    Require(traveler.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE, "The commander must offer a fresh attempt");
+
+    auto const& shipyard = horde ? HordeShipyard : AllianceShipyard;
+    GiveVerifiedShipyard(traveler, shipyard);
+    Map dock(shipyard.DockMap, 348, 0, DIFFICULTY_NONE);
+    auto& maps = sMapMgr->*Access(DockReturnMapsTag{});
+    auto& slotMap = maps.at(shipyard.DockMap);
+    Require(!slotMap, "The native report requires an isolated dock map");
+    slotMap = &dock;
+    struct Detach
+    {
+        Map*& Slot;
+        ~Detach() { Slot = nullptr; }
+    } detach{slotMap};
+    Position const dockPosition = horde ? Position{5327.27f, 4962.58f, 3.3592f} : Position{2184.72f, 379.35f, 5.9669f};
+    dock.LoadGrid(dockPosition.GetPositionX(), dockPosition.GetPositionY());
+    auto* foreman = dock.GetCreature(ObjectGuid::Create<HighGuid::Creature>(shipyard.DockMap, horde ? 94789 : 93822, horde ? 25394111 : 25394109));
+    Require(foreman && foreman->hasInvolvedQuest(quest), "The original dock foreman must accept the faction report");
+    auto& source = *traveler.GetMap();
+    auto const returnPosition = traveler.GetPosition();
+    PortToDock(traveler, dock, dockPosition);
+    traveler.Update(100);
+    TurnInCouncil(traveler, *foreman, quest);
+    uint64 const money = traveler.GetMoney();
+    TurnInCouncil(traveler, *foreman, quest);
+    Require(traveler.GetQuestRewardStatus(quest) && !traveler.IsActiveQuest(quest) && traveler.GetMoney() == money,
+        "The foreman must reward the report exactly once");
+    PortToDock(traveler, source, returnPosition);
+    std::cout << "PASS Native Shipyard Report actual Assault Base reward, offer guards, retry, dock travel and one foreman reward " << quest << '\n';
+}
+
+void TraceAssault(AssaultRoute const& route, bool horde, bool baseline, bool reportProbe, bool reportFixed)
 {
     Map mainland(DraenorMap, 348, 0, DIFFICULTY_NONE);
     Map jungle(JungleMap, 348, 0, DIFFICULTY_NONE);
@@ -329,14 +427,18 @@ void TraceAssault(AssaultRoute const& route, bool horde, bool baseline)
     TurnInCouncil(runner, *receiver, route.Quest);
     Require(runner.GetQuestRewardStatus(route.Quest), "The original base commander must accept the completed assault quest");
     std::cout << "PASS Native Assault Base escort, scoped banner, cancel, retry and base commander reward " << route.Quest << std::endl;
+    if (reportProbe)
+        CheckShipyardReport(runner, *receiver, *visitor, horde, reportFixed);
 }
 
 void CheckAssaults()
 {
     char const* update = std::getenv("LEGION_TANAAN_ASSAULT_UPDATE");
-    LoadAssaultData(update);
-    TraceAssault(AllianceAssault, false, !update);
-    TraceAssault(HordeAssault, true, !update);
+    bool const reportProbe = update && std::getenv("LEGION_SHIPYARD_REPORT_PROBE");
+    char const* reportUpdate = std::getenv("LEGION_SHIPYARD_REPORT_UPDATE");
+    LoadAssaultData(update, reportProbe, reportUpdate);
+    TraceAssault(AllianceAssault, false, !update, reportProbe, reportUpdate);
+    TraceAssault(HordeAssault, true, !update, reportProbe, reportUpdate);
 }
 }
 
