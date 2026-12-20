@@ -57,6 +57,7 @@
 #include "WarlordCouncil.h"
 #include "KhadgarTask.h"
 #include "CookingTheBooks.h"
+#include "DraenorRingBlessing.h"
 #include "BladefuryInfiltration.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipyardUpgrades.h"
@@ -3681,6 +3682,20 @@ bool IsFinalAssaultReceiver(Player const& player, WorldObject const& source)
     return khadgar && khadgar->GetEntry() == DockKhadgar && source.GetMapId() == shipyard.DockMap &&
         khadgar->GetDBTableGUIDLow() == (shipyard.DockMap == AllianceShipyardMap ? LunarfallKhadgarSpawn : FrostwallKhadgarSpawn) &&
         source.GetAreaId() == shipyard.DockArea && player.GetMapId() == shipyard.DockMap && player.GetAreaId() == shipyard.DockArea;
+}
+
+bool IsRingBlessingReceiver(Player const& player, WorldObject const& source, DraenorRingBlessing::Route const& route)
+{
+    auto const* actor = source.ToCreature();
+    return actor && actor->GetEntry() == route.Receiver && actor->GetDBTableGUIDLow() == route.ReceiverSpawn &&
+        source.GetMapId() == DraenorRingBlessing::MapId && player.GetMapId() == source.GetMapId() &&
+        (player.GetTeamId() == TEAM_HORDE) == (route.Quest == DraenorRingBlessing::DraenorsBlessing);
+}
+
+bool HasRingBlessingReceipt(Player& player, uint32 quest)
+{
+    auto const* status = player.getQuestStatus(quest);
+    return status && status->SavedScriptData == DraenorRingBlessing::Acknowledged;
 }
 
 bool HasFinalAssaultShipyard(Player const& player)
@@ -19826,6 +19841,8 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
             if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas)
                 CreditUpgradedLegendaryShipyard(*this);
         }
+        if (auto const* route = DraenorRingBlessing::ForQuest(quest_id); route && !IsRingBlessingReceiver(*this, *source, *route))
+            continue;
         QuestStatus status = GetQuestStatus(quest_id);
         // Earlier toasts could complete this quest without the hidden readiness credit.
         if (quest_id == HonoringSuccess::QuestId && status == QUEST_STATUS_COMPLETE &&
@@ -19935,6 +19952,11 @@ bool Player::IsActiveQuest(uint32 quest_id) const
 
 bool Player::CanStartQuestAt(Object const& questgiver, uint32 questId) const
 {
+    if (DraenorRingBlessing::ForQuest(questId))
+    {
+        auto const* khadgar = questgiver.ToCreature();
+        return khadgar && IsFinalAssaultReceiver(*this, *khadgar) && IsWithinLOSInMap(khadgar);
+    }
     if (questId == DraenorShipyardUpgrades::CommandOfTheSeas || questId == DraenorLegendaryFleet::MasterVsCommander)
     {
         auto const* khadgar = questgiver.ToCreature();
@@ -20429,6 +20451,9 @@ constexpr uint32 LovelyCharmCollectorKit = 49661;
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (DraenorRingBlessing::ForQuest(quest->GetQuestId()) &&
+        (!HasRingBlessingReceipt(*this, quest->GetQuestId()) || GetQuestObjectiveData(quest->GetQuestId(), DraenorRingBlessing::BlessingCredit) != 1))
+        return false;
     if (quest->GetQuestId() == DraenorShipyardUpgrades::CommandOfTheSeas &&
         (!HasUpgradedLegendaryShipyard(*this) ||
             GetQuestObjectiveData(quest->GetQuestId(), DraenorShipyardUpgrades::DocksUpgraded) != 1))
@@ -21558,6 +21583,12 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
     uint32 const quest_id = quest->GetQuestId();
+    if (auto const* route = DraenorRingBlessing::ForQuest(quest_id))
+    {
+        auto const* receiver = questGiver ? questGiver->ToCreature() : nullptr;
+        if (!receiver || !IsRingBlessingReceiver(*this, *receiver, *route) || !CanRewardQuest(quest, false))
+            return;
+    }
     if (quest_id == DraenorShipyardUpgrades::CommandOfTheSeas || quest_id == DraenorLegendaryFleet::MasterVsCommander)
     {
         auto const* khadgar = questGiver ? questGiver->ToCreature() : nullptr;
@@ -23671,6 +23702,8 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
             continue;
 
         uint32 objectiveEntry = real_entry;
+        if (real_entry == DraenorRingBlessing::BlessingCredit && DraenorRingBlessing::ForQuest(questid) && !HasRingBlessingReceipt(*this, questid))
+            continue;
         if (questid == CookingTheBooks::Quest && real_entry == CookingTheBooks::Cordana &&
             (killingSpellId != CookingTheBooks::Felblind || !CookingTheBooks::CanReceiveConfrontation(*this, killed)))
             continue;
@@ -24849,6 +24882,9 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
         if ((questId == DraenorShipwright::FinalAssault || questId == DraenorShipyardUpgrades::CommandOfTheSeas ||
             questId == DraenorLegendaryFleet::MasterVsCommander) &&
             !IsFinalAssaultReceiver(*this, *questgiver->ToWorldObject()))
+            continue;
+        if (auto const* route = DraenorRingBlessing::ForQuest(questId);
+            route && !IsRingBlessingReceiver(*this, *questgiver->ToWorldObject(), *route))
             continue;
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
         if (!quest)
@@ -40785,7 +40821,7 @@ void Player::SceneCanceled(uint32 instance)
 
     if (!DominationPointSiege::ForScene(active->second) && active->second != WarlordCouncil::Scene &&
         !KhadgarTask::RequiresPlaybackCompletion(active->second) && !TanaanInvasion::IsDepartureScene(active->second) &&
-        !TanaanAssaultBase::IsScene(active->second))
+        !TanaanAssaultBase::IsScene(active->second) && !DraenorRingBlessing::IsRitualScene(active->second))
     {
         SceneCompleted(instance);
         return;
