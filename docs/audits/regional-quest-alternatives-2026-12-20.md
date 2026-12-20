@@ -1,0 +1,11 @@
+# Darkshore, Stranglethorn, Wailing Caverns un Kezan kvestu varianti
+
+Darba datos un abos vietējos TDB arhīvos septiņiem ierakstiem atrasta nodošanas saite bez sākšanas saites. Audita katalogs atpazīst šos konkrētos ID un to zonas. Ja vēlāk atradīsies sākšanas avots, ieraksts vairs netiks atzīmēts kā vēsturisks.
+
+- Darkshore 26379 atkārto *In Aid of the Refugees*. Sentinel Lendra piedāvā 13601, un abas datu rindas saistītas ar Priestess Alinya. [In Aid of the Refugees](https://www.wowhead.com/quest=13601/in-aid-of-the-refugees)
+- Northern Stranglethorn 26412 ir agrākais *The Mosh’Ogg Bounty* variants. Skeezy piedāvā 26399, un vecas 26412 atlīdzības ieraksts joprojām der kā 26400 priekšnoteikums. *A New Low* 26764 palicis bez piedāvājuma arī 7.3.5 arhīvā. [A New Low](https://www.wowhead.com/quest=26764/a-new-low)
+- Cape of Stranglethorn 26837 un 26839 ir agrākie ievadi. Gan vietējais 7.3.5 arhīvs, gan darba dati saglabā tikai to galamērķus. 26837 publicētajā 4.x informācijā kā aizstājējs minēts *To the Cape!*. [The Explorers’ League Digsite](https://www.wowhead.com/quest=26837/the-explorers-league-digsite) [Get Away From It All!](https://www.wowhead.com/quest=26839/get-away-from-it-all)
+- Wailing Caverns 26874 saglabāta vecā nodošanas saite uz Muyoh. Cataclysm aprakstītā eskorta sākšana ir dialoga izvēle pēc četru Fanglord nāves. *Cleansing the Caverns* 26870 un *Disciples of Naralex* 26878 paliek aktīvajā katalogā. [Awakening Naralex](https://www.wowhead.com/quest=26874/awakening-naralex) [Wailing Caverns](https://warcraft.wiki.gg/wiki/Wailing_Caverns)
+- Kezan 28606 ir alternatīva atslēgu nodošanas rinda. Darba datos Megs piedāvā atkārtotās atslēgas ar 28607 pēc 14071. Abu rindu atlīdzību avoti ir saglabāti. [The Keys to the Hot Rod](https://www.wowhead.com/quest=28607/the-keys-to-the-hot-rod)
+
+Jaunajā katalogā aptverti 22 107 ieslēgti kvesti un atrasti visi 1 002 skriptu nosaukumi darba izpildfailā. Palika 5 505 kvesti ar neizsekotu sākšanu, 1 031 aktiera vai ieskaites kandidāts un 578 priekšmetu kandidāti. Visas 46 kataloga pārbaudes izgāja bez jaunas diagnostikas. `fixed/2026-12-20-regional-quest-catalog` ir 18 pārbaudītas diagnostikas datnes. Manifesta SHA-256 ir `6EBEB4ED3C8EF02876625A92B7DC9CD4BF9D8D66A0CF216A0E2A45BDE8F1D4DF`.

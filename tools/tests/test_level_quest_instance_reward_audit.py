@@ -412,10 +412,31 @@ class InstanceRewardAuditTest(unittest.TestCase):
                     for changed in ({**record, "offer_reference": True}, {**record, "sort": 0}):
                         classify_retired_route(changed)
                         self.assertNotIn("retired_route", changed)
-        for quest, sort in ((24469, 132), (24755, 14), (26897, 719), (26874, 718),
+        for quest, sort in ((24469, 132), (24755, 14), (26897, 719),
                             (30982, 2437), (31034, 2437), (31036, 2437)):
             record = {"id": quest, "sort": sort, "disabled": False,
                       "offer_reference": False, "findings": findings}
+            classify_retired_route(record)
+            self.assertNotIn("retired_route", record)
+            self.assertEqual(record["findings"], findings)
+
+    def test_retired_regional_introductions_leave_current_routes_and_new_offers_visible(self):
+        findings = ["quest_start_route_untraced", "objective_actor_or_credit_route_untraced"]
+        base = {"disabled": False, "offer_reference": False, "findings": findings}
+        for quest, sort in ((26874, 718), (26379, 148), (26412, 33), (26764, 33),
+                            (26837, 5287), (26839, 5287), (28606, 4737)):
+            with self.subTest(quest=quest):
+                record = {**base, "id": quest, "sort": sort}
+                retired = dict(record)
+                classify_retired_route(retired)
+                self.assertIn("retired_route", retired)
+                self.assertEqual(retired["findings"], ["objective_actor_or_credit_route_untraced"])
+                for changed in ({**record, "offer_reference": True}, {**record, "sort": 0}):
+                    classify_retired_route(changed)
+                    self.assertNotIn("retired_route", changed)
+                    self.assertEqual(changed["findings"], findings)
+        for quest, sort in ((26870, 718), (26878, 718), (13601, 148), (26399, 33), (26400, 33), (28607, 4737)):
+            record = {**base, "id": quest, "sort": sort}
             classify_retired_route(record)
             self.assertNotIn("retired_route", record)
             self.assertEqual(record["findings"], findings)
