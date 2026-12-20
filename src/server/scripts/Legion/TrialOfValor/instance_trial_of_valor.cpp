@@ -205,8 +205,8 @@ public:
                 {
                 case Data::BossIDs::OdynID:
                     for (auto i : runicBrandGUIDconteiner)
-                        for (uint8 i = 0; i < 5; ++i)
-                            if (auto rune = instance->GetGameObject(runicBrandGUIDconteiner[GoRunicColour[i]]))
+                        for (uint8 j = 0; j < 5; ++j)
+                            if (auto rune = instance->GetGameObject(runicBrandGUIDconteiner[GoRunicColour[j]]))
                                 rune->SetGoState(GO_STATE_READY);
                     break;
                 }
