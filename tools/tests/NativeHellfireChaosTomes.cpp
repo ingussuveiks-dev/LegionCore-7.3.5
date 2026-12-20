@@ -5,6 +5,7 @@
 #include "HellfireCitadelAttunements.h"
 #include "HellfireChaosTomes.h"
 #include "CreatureAIRegistry.h"
+#include "DraenorShipwright.h"
 #include "GameTime.h"
 #include "Memory.h"
 #include "SmartScriptMgr.h"
@@ -27,10 +28,12 @@ void RequireChaos(bool condition, char const* message)
     Require(condition, message);
 }
 
-void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false, bool socretharProbe = false)
+void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false, bool socretharProbe = false, bool darknessProbe = false)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute(socretharProbe
+    WorldDatabase.DirectExecute(darknessProbe
+        ? "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(25394107,25394108,504072,504707) OR id IN(96233,96234)"
+        : socretharProbe
         ? "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(503186,503222) OR id IN(96233,96234)"
         : assaultProbe
         ? "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(503155,503158,503273,503294) OR id IN(96233,96234)"
@@ -145,13 +148,34 @@ void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false, bool s
             "(183023,'spell_hfc_socrethar_owned_soul'),(184053,'spell_hfc_socrethar_owned_soul'),"
             "(190466,'spell_hfc_socrethar_incomplete_binding')");
     }
+    if (darknessProbe)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(37839,37840,39000,39004)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter (PRIMARY KEY(id,quest)) SELECT * FROM legion_world.creature_queststarter WHERE quest=39004");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest=39004");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry=39004");
+        for (auto const* name : {"quest_template", "creature_queststarter", "creature_questender", "conditions"})
+        {
+            auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
+            RequireChaos(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                "The optional raid quest needs isolated quest relations and conditions");
+        }
+        // The private snapshot predates the released dock placements and Library Card offer.
+        WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,spawnMask,phaseMask,PhaseId,position_x,position_y,position_z,orientation,spawntimesecs) "
+            "SELECT 25394107,92213,1473,6719,7706,1,1,'',2204.82,419.55,5.9669,3.96,120 WHERE NOT EXISTS (SELECT 1 FROM legion_world.creature WHERE guid=25394107)");
+        WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,spawnMask,phaseMask,PhaseId,position_x,position_y,position_z,orientation,spawntimesecs) "
+            "SELECT 25394108,92213,1474,6720,7703,1,1,'',5286.50,5005.39,5.0227,6.20,120 WHERE NOT EXISTS (SELECT 1 FROM legion_world.creature WHERE guid=25394108)");
+        WorldDatabase.DirectExecute("INSERT IGNORE INTO creature_queststarter (id,quest) VALUES (92213,39000)");
+        if (auto const* update = std::getenv("LEGION_DARKNESS_INCARNATE_UPDATE"))
+            ApplyHighmaulMigration(update);
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID=39000");
-    LoadBarrensQuests(sql.c_str(), 1);
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, darknessProbe ? " WHERE ID IN(37839,37840,39000,39004)" : " WHERE ID=39000");
+    LoadBarrensQuests(sql.c_str(), darknessProbe ? 4 : 1);
     auto const* quest = sQuestDataStore->GetQuestTemplate(ChaosQuest);
     RequireChaos(quest && quest->GetObjectives().size() == 1 && quest->GetObjectives()[0].ObjectID == ChaosTome &&
         quest->GetObjectives()[0].Amount == 33, "The original legendary quest must require 33 actual Tomes");
@@ -190,12 +214,19 @@ void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false, bool s
     AddSC_instance_hellfire_citadel();
     sScriptMgr->SwapScriptContext(true);
 
-    ObjectAccessor::SetGuidSize(HighGuid::Player, socretharProbe ? 360980 : assaultProbe ? 360880 : councilProbe ? 360720 : 360660);
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, 510000);
+    ObjectAccessor::SetGuidSize(HighGuid::Player, darknessProbe ? 361060 : socretharProbe ? 360980 : assaultProbe ? 360880 : councilProbe ? 360720 : 360660);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, darknessProbe ? 25394200 : 510000);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 510000);
-    sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(510000);
+    sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(darknessProbe ? 25394190 : 510000);
     HashMapHolder<Pet>::SetSize(300);
     sObjectMgr->LoadCreatures();
+    if (darknessProbe)
+    {
+        sQuestDataStore->LoadCreatureQuestRelations();
+        sQuestDataStore->LoadCreatureInvolvedRelations();
+        if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
+            sConditionMgr->LoadConditions();
+    }
     if (councilProbe || assaultProbe || socretharProbe)
     {
         sObjectMgr->LoadTempSummons();
@@ -213,6 +244,12 @@ void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false, bool s
         AIRegistry::Initialize();
     }
     std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}, {CitadelMap, {}}};
+    if (darknessProbe)
+    {
+        maps.emplace(DraenorShipwright::DraenorMap, std::vector<uint32>{});
+        maps.emplace(DraenorShipwright::AllianceShipyardMap, std::vector<uint32>{});
+        maps.emplace(DraenorShipwright::HordeShipyardMap, std::vector<uint32>{});
+    }
     auto* vmap = static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
     vmap->InitializeThreadUnsafe(maps);
     vmap->GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
