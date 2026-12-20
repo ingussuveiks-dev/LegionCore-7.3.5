@@ -22,6 +22,7 @@
 #include "BlackrockForgeworker.h"
 #include "HighmaulRingLoot.h"
 #include "FoundryElementalRunes.h"
+#include "HellfireChaosTomes.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "ObjectMgr.h"
@@ -196,6 +197,42 @@ void RestrictFoundryQuestLoot(Loot& loot, Creature const& boss, bool sharedLoot,
 
         // An arm and rune roll on the same kill share one weekly eligibility check.
         player->AddPlayerLootCooldown(source->WeeklyCredit, boss.GetGUIDLow(), TYPE_CREATURE, true, boss.GetMap()->GetDifficultyID());
+    }
+}
+
+void RestrictHellfireTomeLoot(Loot& loot, Creature const& boss, bool sharedLoot, GuidSet const* eligibleLooters)
+{
+    auto drop = std::find_if(loot.quest_items.begin(), loot.quest_items.end(), [](LootItem const& item) {
+        return item.item.ItemID == HellfireChaosTomes::Tome;
+    });
+    if (drop == loot.quest_items.end())
+        return;
+
+    drop->loot_restricted = true;
+    drop->allowedGUIDs.clear();
+    drop->freeforall = true;
+    drop->follow_loot_rules = false;
+    if (!sharedLoot || boss.GetMapId() != HellfireChaosTomes::MapId || !boss.GetInstanceScript() ||
+        !IsWarlordsRaidLootMode(*boss.GetMap()))
+        return;
+
+    auto const* source = HellfireChaosTomes::FindCorpse(boss.GetEntry(), boss.GetDBTableGUIDLow());
+    if (!source)
+        return;
+
+    Difficulty const mode = boss.GetMap()->GetDifficultyID();
+    for (auto const& reference : boss.GetMap()->GetPlayers())
+    {
+        Player* player = reference.getSource();
+        if (!CanReceiveWeeklyRaidLoot(player, boss, eligibleLooters, source->Entry))
+            continue;
+
+        if (player->GetQuestStatus(HellfireChaosTomes::Quest) == QUEST_STATUS_INCOMPLETE &&
+            player->HasQuestForItem(HellfireChaosTomes::Tome) && roll_chance_i(HellfireChaosTomes::DropChance))
+            drop->allowedGUIDs.insert(player->GetGUID());
+
+        // Consume a participating player's weekly chance even when the roll misses or the quest is accepted later.
+        player->AddPlayerLootCooldown(source->Entry, boss.GetGUIDLow(), TYPE_CREATURE, true, mode);
     }
 }
 }
@@ -1064,6 +1101,7 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
     {
         RestrictHighmaulRingLoot(*this, *creature, !noGroup, eligibleLooters);
         RestrictFoundryQuestLoot(*this, *creature, !noGroup, eligibleLooters);
+        RestrictHellfireTomeLoot(*this, *creature, !noGroup, eligibleLooters);
     }
 
     // Setting access rights for group loot case

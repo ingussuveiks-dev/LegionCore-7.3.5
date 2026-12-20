@@ -1,0 +1,298 @@
+#define HIGHMAUL_RING_NATIVE_SUPPORT_ONLY
+#include "NativeHighmaulRingLoot.cpp"
+#undef HIGHMAUL_RING_NATIVE_SUPPORT_ONLY
+
+#include "HellfireCitadelAttunements.h"
+#include "HellfireChaosTomes.h"
+#include "GameTime.h"
+#include "Memory.h"
+#include "SmartScriptMgr.h"
+
+void AddSC_instance_hellfire_citadel();
+
+namespace
+{
+constexpr uint32 CitadelMap = HellfireCitadelAttunements::MapId;
+constexpr uint32 ChaosQuest = HellfireChaosTomes::Quest, ChaosTome = HellfireChaosTomes::Tome;
+using HellfireChaosTomes::CorpseSource;
+static_assert(CitadelMap == HellfireChaosTomes::MapId);
+constexpr CorpseSource ReaverSource{90284, 504072, 1785};
+constexpr CorpseSource GorefiendSource{90199, 503866, 1783};
+
+void RequireChaos(bool condition, char const* message)
+{
+    if (!condition)
+        std::cerr << "Citadel Tome check failed: " << message << std::endl;
+    Require(condition, message);
+}
+
+void LoadChaosTomes()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(503866,504072,504160,504737,503799,504081,504735,504290,504707,504244) OR id IN(96233,96234)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon SELECT * FROM legion_world.creature_template_addon WHERE entry IN(96233,96234)");
+    WorldDatabase.DirectExecute("ALTER TABLE creature_template_addon ADD PRIMARY KEY(entry)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data_script SELECT * FROM legion_world.waypoint_data_script WHERE id IN(457700,457730)");
+    WorldDatabase.DirectExecute("ALTER TABLE waypoint_data_script ADD PRIMARY KEY(id,point)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(189647,189665)");
+    WorldDatabase.DirectExecute("ALTER TABLE spell_script_names ADD PRIMARY KEY(spell_id,ScriptName)");
+    for (auto const* name : {"creature", "creature_template", "creature_template_addon", "waypoint_data_script", "spell_script_names"})
+    {
+        auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
+        RequireChaos(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+            "The released Citadel portal prerequisites require isolated tables");
+    }
+    auto const* shortcuts = std::getenv("LEGION_HFC_SHORTCUTS_UPDATE");
+    RequireChaos(shortcuts, "The probe needs the released Citadel shortcut migration");
+    ApplyHighmaulMigration(shortcuts);
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template SELECT * FROM legion_world.instance_template WHERE map=1448");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters SELECT * FROM legion_world.instance_encounters WHERE entry IN(1777,1783,1784,1785,1786,1787,1788,1795,1799,1800)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(89890,90199,90269,90284,90378,90435,90316,91349,91331,93068)");
+    if (auto const* update = std::getenv("LEGION_HFC_TOMES_UPDATE"))
+    {
+        auto table = WorldDatabase.PQuery("SHOW CREATE TABLE creature_loot_template");
+        RequireChaos(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+            "The Tome migration requires an isolated creature loot table");
+        ApplyHighmaulMigration(update);
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    std::string sql =
+#include "NativeAshranReportingQuests.inc"
+        ;
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID=39000");
+    LoadBarrensQuests(sql.c_str(), 1);
+    auto const* quest = sQuestDataStore->GetQuestTemplate(ChaosQuest);
+    RequireChaos(quest && quest->GetObjectives().size() == 1 && quest->GetObjectives()[0].ObjectID == ChaosTome &&
+        quest->GetObjectives()[0].Amount == 33, "The original legendary quest must require 33 actual Tomes");
+
+    sObjectMgr->LoadScriptNames();
+    sObjectMgr->LoadTrinityStrings();
+    sObjectMgr->LoadCreatureTemplates();
+    sObjectMgr->LoadInstanceTemplate();
+    sObjectMgr->LoadCreatureClassLevelStats();
+    sObjectMgr->LoadEquipmentTemplates();
+    LoadRandomEnchantmentsTable();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadPageTexts();
+    sObjectMgr->LoadGameObjectTemplate();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sAchievementMgr->LoadAchievementReferenceList();
+    sAchievementMgr->LoadCriteriaList();
+    sAchievementMgr->LoadAchievementCriteriaData();
+    sAchievementMgr->LoadRewards();
+    sAchievementMgr->LoadCompletedAchievements();
+    sAreaTriggerDataStore->LoadAreaTriggerTeleports();
+    sLFGMgr->LoadLFGDungeons(true);
+    sObjectMgr->LoadInstanceEncounters();
+    LootIdSet used;
+    LootTemplates_Creature.LoadAndCollectLootIds(used);
+
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_instance_hellfire_citadel();
+    sScriptMgr->SwapScriptContext(true);
+
+    ObjectAccessor::SetGuidSize(HighGuid::Player, 360660);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 510000);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, 510000);
+    sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(510000);
+    HashMapHolder<Pet>::SetSize(300);
+    sObjectMgr->LoadCreatures();
+    std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}, {CitadelMap, {}}};
+    auto* vmap = static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
+    vmap->InitializeThreadUnsafe(maps);
+    vmap->GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+    sWorld->*Access(HighmaulWeeklyResetTag{}) = GameTime::GetGameTime() + 3 * DAY;
+}
+
+Creature& DefeatBoss(LootPlayer& player, InstanceMap& raid, CorpseSource const& source)
+{
+    auto* boss = player.FindNearestCreature(source.Entry, 15.f);
+    RequireChaos(boss && boss->IsAlive() && boss->IsDungeonBoss() && boss->GetDBTableGUIDLow() == source.Spawn,
+        "The original live raid boss must publish");
+    boss->SetLootRecipient(&player);
+    boss->LowerPlayerDamageReq(boss->GetHealth());
+    if (source.Entry == GorefiendSource.Entry)
+    {
+        LootPet pet(player, raid);
+        pet.*Access(CoinPetOwner{}) = true;
+        RequireChaos(pet.GetCharmerOrOwnerPlayerOrPlayerItself() == &player, "Missing native pet ownership");
+        pet.Kill(boss, false);
+    }
+    else
+        player.Kill(boss, false);
+    RequireChaos(!boss->IsAlive(), "The controlled native death must produce the boss corpse");
+    auto const* record = sDungeonEncounterStore.LookupEntry(source.Encounter);
+    RequireChaos(record && (raid.GetInstanceScript()->GetCompletedEncounterMask() & (1u << record->Bit)),
+        "The normal native encounter completion must recognize the actual death");
+    return *boss;
+}
+
+void CheckStockTomes(Difficulty mode, uint32 character, uint8 race)
+{
+    Map city(0, 320, 0, DIFFICULTY_NONE);
+    MapInstanced host(CitadelMap, 320);
+    InstanceMap raid(CitadelMap, 320, character * 10 + mode, mode, &host);
+    auto* save = sInstanceSaveMgr->AddInstanceSave(CitadelMap, raid.GetInstanceId(), mode, 0, {}, 0, true, true);
+    RequireChaos(save, "The real Citadel difficulty requires its own test instance save");
+    raid.CreateInstanceData(save);
+    RequireChaos(raid.GetInstanceScript() && raid.GetLootDifficulty() == mode,
+        "The original raid script and loot difficulty must both load");
+
+    Position const cityHome{-8949.f, -132.f, 83.f};
+    LootPlayer player(KeepSession(city, "Citadel Tome candidate"), city, character, cityHome);
+    PrepareHighmaul(player, race);
+    player.AddQuestAndCheckCompletion(sQuestDataStore->GetQuestTemplate(ChaosQuest), nullptr);
+    RequireChaos(player.IsActiveQuest(ChaosQuest) && player.HasQuestForItem(ChaosTome), "The baseline needs an eligible active quest");
+    auto const* reaver = sObjectMgr->GetCreatureData(ReaverSource.Spawn);
+    RequireChaos(reaver && reaver->mapid == CitadelMap, "The native Iron Reaver location is required");
+    Visit(player, raid, Location(*reaver));
+
+    for (auto const source : {ReaverSource, GorefiendSource})
+    {
+        auto const* placement = sObjectMgr->GetCreatureData(source.Spawn);
+        RequireChaos(placement && placement->mapid == CitadelMap, "The native boss placement is required");
+        raid.LoadGrid(placement->posX, placement->posY);
+        Move(player, Location(*placement));
+        auto& boss = DefeatBoss(player, raid, source);
+        RequireChaos(!ContainsQuestLoot(player, boss, ChaosTome) && !player.GetItemCount(ChaosTome),
+            "The stock raid unexpectedly produced a Tome from an unconfigured source");
+        std::cout << "EXPECTED COUNTERFACTUAL the native completed encounter " << source.Encounter
+            << " has no Chaos Tome in mode " << unsigned(mode) << std::endl;
+    }
+
+    player.UnbindInstance(CitadelMap, mode, true);
+    Visit(player, city, cityHome);
+    if (player.GetMapRef().isValid())
+        player.GetMapRef().unlink();
+    player.GetSession()->SetPlayer(nullptr);
+}
+
+void CheckRepairedTomes(size_t modeIndex)
+{
+    Map city(0, 320, 0, DIFFICULTY_NONE);
+    Position const cityHome{-8949.f, -132.f, 83.f};
+    uint32 const character = 360630 + modeIndex * 4;
+    LootPlayer leader(KeepSession(city, "Citadel Tome collector"), city, character, cityHome);
+    LootPlayer member(KeepSession(city, "Citadel second collector"), city, character + 1, cityHome);
+    LootPlayer late(KeepSession(city, "Citadel late acceptance"), city, character + 2, cityHome);
+    LootPlayer outsider(KeepSession(city, "Citadel outsider"), city, character + 3, cityHome);
+    LootPlayer* players[]{&leader, &member, &late, &outsider};
+    for (auto* player : players)
+    {
+        PrepareHighmaul(*player, modeIndex % 2 ? RACE_ORC : RACE_HUMAN);
+        if (player != &late)
+            player->AddQuestAndCheckCompletion(sQuestDataStore->GetQuestTemplate(ChaosQuest), nullptr);
+    }
+    RequireChaos(leader.AddItem(ChaosTome, 32) && leader.GetQuestStatus(ChaosQuest) == QUEST_STATUS_INCOMPLETE,
+        "Thirty-two Tomes must not complete the collection");
+
+    Group party;
+    party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(character, 0);
+    sGroupMgr->AddGroup(&party);
+    auto detach = Trinity::make_unique_ptr_with_deleter(&party, [&players](Group* group) {
+        for (auto* player : players)
+        {
+            player->SetGroup(nullptr, 0);
+            if (player->GetMapRef().isValid())
+                player->GetMapRef().unlink();
+            player->GetSession()->SetPlayer(nullptr);
+        }
+        sGroupMgr->RemoveGroup(group);
+    });
+    party.ConvertToRaid(false);
+    party.SetLootMethod(modeIndex % 2 ? GROUP_LOOT : PERSONAL_LOOT);
+    for (auto* player : {&leader, &member, &late})
+    {
+        player->SetGroup(&party, 0);
+        Group::MemberSlot slot;
+        slot.Guid = player->GetGUID();
+        slot.Class = player->getClass();
+        const_cast<Group::MemberSlotList&>(party.GetMemberSlots()).push_back(slot);
+    }
+
+    MapInstanced host(CitadelMap, 320);
+    auto const firstMode = Difficulties[modeIndex];
+    auto const repeatMode = Difficulties[(modeIndex + 1) % Difficulties.size()];
+    std::cout << "POINT prepared Citadel raid for mode " << unsigned(firstMode) << std::endl;
+    bool reached33 = false;
+    uint32 ownedRolls = 0;
+    for (auto const mode : {firstMode, repeatMode})
+    {
+        bool const first = mode == firstMode;
+        InstanceMap raid(CitadelMap, 320, character * 10 + mode, mode, &host);
+        auto* save = sInstanceSaveMgr->AddInstanceSave(CitadelMap, raid.GetInstanceId(), mode, 0, {}, 0, true, true);
+        RequireChaos(save, "Missing private Citadel raid save");
+        raid.CreateInstanceData(save);
+        RequireChaos(raid.GetInstanceScript() && raid.GetLootDifficulty() == mode, "Original Citadel difficulty did not load");
+        RaidVisit visit{raid, city, cityHome, players};
+        for (auto const& source : HellfireChaosTomes::CorpseSources)
+        {
+            auto const* placement = sObjectMgr->GetCreatureData(source.Spawn);
+            RequireChaos(placement && placement->mapid == CitadelMap, "The original Citadel boss placement is required");
+            raid.LoadGrid(placement->posX, placement->posY);
+            for (auto* player : players)
+                Visit(*player, raid, Location(*placement));
+
+            uint32 const before = leader.GetItemCount(ChaosTome);
+            std::cout << "POINT mode " << unsigned(mode) << " boss " << source.Entry << " before defeat" << std::endl;
+            auto& boss = DefeatBoss(leader, raid, source);
+            std::cout << "POINT mode " << unsigned(mode) << " boss " << source.Entry << " before loot" << std::endl;
+            RequireChaos(leader.GetItemCount(ChaosTome) == before, "The encounter must leave the Tome in native corpse loot");
+            RequireChaos(!ContainsQuestLoot(outsider, boss, ChaosTome) && !outsider.IsPlayerLootCooldown(source.Entry, TYPE_CREATURE, mode),
+                "An untapped outsider received a Tome or weekly receipt");
+            RequireChaos(!ContainsQuestLoot(late, boss, ChaosTome), "A late quest acceptance opened an old Tome chance");
+            if (first)
+            {
+                if (!reached33 && ContainsQuestLoot(leader, boss, ChaosTome, true))
+                {
+                    RequireChaos(leader.GetItemCount(ChaosTome) == 33 && leader.GetQuestStatus(ChaosQuest) == QUEST_STATUS_COMPLETE,
+                        "The real thirty-third Tome must complete the original quest");
+                    reached33 = true;
+                }
+                else if (reached33)
+                    RequireChaos(!ContainsQuestLoot(leader, boss, ChaosTome), "Completed collection generated an extra Tome");
+                std::cout << "POINT mode " << unsigned(mode) << " boss " << source.Entry << " after leader loot" << std::endl;
+                if (ContainsQuestLoot(member, boss, ChaosTome, true, ownedRolls == 0))
+                    ++ownedRolls;
+                for (auto* participant : {&leader, &member, &late})
+                    RequireChaos(participant->IsPlayerLootCooldown(source.Entry, TYPE_CREATURE, mode),
+                        "A tapped raid member lost their first-kill receipt");
+            }
+            else
+            {
+                RequireChaos(!ContainsQuestLoot(member, boss, ChaosTome), "Changing difficulty allowed a second weekly Tome roll");
+                RequireChaos(!member.IsPlayerLootCooldown(source.Entry, TYPE_CREATURE, mode),
+                    "Changing difficulty consumed another Tome receipt");
+            }
+        }
+        visit.Leave();
+        if (first)
+            late.AddQuestAndCheckCompletion(sQuestDataStore->GetQuestTemplate(ChaosQuest), nullptr);
+    }
+    RequireChaos(reached33 && ownedRolls, "The independent corpse rolls did not yield any real loot");
+    std::cout << "PASS all ten authentic bosses, independent native loot and cross-mode weekly lock in mode "
+        << unsigned(firstMode) << " with " << ownedRolls << " member Tomes" << std::endl;
+}
+
+void CheckChaosTomes()
+{
+    LoadChaosTomes();
+    if (std::getenv("LEGION_HFC_TOMES_UPDATE"))
+        for (size_t mode = 0; mode < Difficulties.size(); ++mode)
+            CheckRepairedTomes(mode);
+    else
+    {
+        CheckStockTomes(DIFFICULTY_NORMAL_RAID, 360625, RACE_HUMAN);
+        CheckStockTomes(DIFFICULTY_LFR_RAID, 360626, RACE_ORC);
+    }
+}
+}
+
+int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckChaosTomes, false); }

@@ -41,7 +41,7 @@ struct RaidVisit
             if (player->GetMap() == &Raid)
             {
                 Visit(*player, Tower, Return);
-                player->UnbindInstance(Highmaul, Raid.GetDifficultyID());
+                player->UnbindInstance(Raid.GetId(), Raid.GetDifficultyID());
             }
     }
 
@@ -223,6 +223,11 @@ bool ContainsQuestLoot(LootPlayer& player, Creature& boss, uint32 item, bool tak
             }
             player.GetSession()->HandleAutostoreLootItemOpcode(request);
             player.GetSession()->HandleAutostoreLootItemOpcode(request);
+            if (player.GetItemCount(item) != before + slot->Quantity)
+                std::cerr << "Loot slot " << unsigned(slot->LootListID) << " from " << boss.GetEntry() <<
+                    " advertised " << slot->Quantity << " of item " << item << " to a player with " << before <<
+                    " but the final count is " << player.GetItemCount(item) << ". Active group roll slot: " <<
+                    bool(player.GetGroup() && player.GetGroup()->isRolledSlot(slot->LootListID - 1)) << std::endl;
             Require(player.GetItemCount(item) == before + slot->Quantity, "The real Highmaul corpse did not deliver the rolled quest item quantity exactly once");
             auto const* stored = player.GetItemByEntry(item, true);
             Require(stored, "The stored quest item could not be inspected in the recipient's inventory");
@@ -440,4 +445,6 @@ void CheckHighmaul()
 }
 }
 
+#ifndef HIGHMAUL_RING_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckHighmaul, false); }
+#endif

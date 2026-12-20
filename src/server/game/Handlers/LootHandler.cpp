@@ -105,14 +105,15 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPackets::Loot::AutoStoreLo
         if (!loot || !player->CanContact() || !loot->CanLootQuestObject(player))
             return;
 
-        if(Group* group = player->GetGroup())
+        LootItem* item = loot->LootItemInSlot(req.LootListID - 1, player, nullptr, nullptr, nullptr, nullptr);
+        bool const personalQuestItem = item && item->needs_quest && item->freeforall && !item->follow_loot_rules;
+        if (Group* group = player->GetGroup())
         {
-            // Already rolled?
-            if (!loot->personal && group->isRolledSlot(req.LootListID-1))
+            // Independent quest slots can share a number with a separate group roll.
+            if (!loot->personal && !personalQuestItem && group->isRolledSlot(req.LootListID - 1))
                 return;
         }
 
-        LootItem* item = loot->LootItemInSlot(req.LootListID-1, player, nullptr, nullptr, nullptr, nullptr);
         volatile uint32 ItemID = item ? item->item.ItemID : 0;
         volatile uint32 count = item ? item->count : 0;
         volatile uint32 objEntry = loot->objEntry;
