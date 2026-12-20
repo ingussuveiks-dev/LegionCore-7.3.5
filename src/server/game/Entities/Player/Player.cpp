@@ -71,6 +71,7 @@
 #include "UldumChamberOfStars.h"
 #include "MakersAscent.h"
 #include "DreadmaulPots.h"
+#include "MoshOggBounty.h"
 #include "DreadscarRitualLoot.h"
 #include "BronzebeardFlight.h"
 #include "FrenzyheartCamp.h"
@@ -21517,6 +21518,11 @@ public:
             Add(quest->ItemDrop[i], quest->ItemDropQuantity[i] ? quest->ItemDropQuantity[i] : 9999);
     }
 
+    void Keep(uint32 item)
+    {
+        _items.erase(std::remove_if(_items.begin(), _items.end(), [item](Removal const& removal) { return removal.Item == item; }), _items.end());
+    }
+
     void Apply(Player& player) const
     {
         for (auto const& removal : _items)
@@ -22518,6 +22524,19 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
                 }
             }
         }
+    }
+    using namespace MoshOggBounty;
+    if (questId == UniversalKey || std::find(BountyQuests.begin(), BountyQuests.end(), questId) != BountyQuests.end())
+    {
+        auto otherActive = [this, questId](uint32 other)
+        {
+            QuestStatus const status = GetQuestStatus(other);
+            return other != questId && (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE);
+        };
+        if (otherActive(UniversalKey) || std::any_of(BountyQuests.begin(), BountyQuests.end(), otherActive))
+            items.Keep(SealedBounty);
+        if (questId == UniversalKey && std::any_of(OpenedDeliveries.begin(), OpenedDeliveries.end(), otherActive))
+            items.Keep(OpenedBounty);
     }
     items.Apply(*this);
     return true;

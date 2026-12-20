@@ -34,6 +34,7 @@
 #include "InstanceScript.h"
 #include "Language.h"
 #include "LFGMgr.h"
+#include "MoshOggBounty.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
 #include "ObjectVisitors.hpp"
@@ -2727,6 +2728,17 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_CROSS_CAST:
         {
+            if (e.action.cast.spell == MoshOggBounty::OpenBounty && MoshOggBounty::IsMillActor(me, MoshOggBounty::Shredder) &&
+                (e.GetEventType() == SMART_EVENT_UPDATE_IC || e.GetEventType() == SMART_EVENT_DEATH))
+            {
+                bool const defeated = e.GetEventType() == SMART_EVENT_DEATH;
+                Player* player = GetScriptCreditPlayer(defeated ? unit : me->getVictim());
+                if (player && (!defeated || me->isTappedBy(player)))
+                    player->CastSpell(me, MoshOggBounty::OpenBounty,
+                        TriggerCastFlags(TRIGGERED_IGNORE_GCD | TRIGGERED_IGNORE_CAST_IN_PROGRESS));
+                break;
+            }
+
             ObjectList* casters = GetTargets(CreateEvent(SMART_EVENT_UPDATE_IC, 0, 0, 0, 0, 0, 0, SMART_ACTION_NONE, 0, 0, 0, 0, 0, 0, static_cast<SMARTAI_TARGETS>(e.action.cast.targetType), e.action.cast.targetParam1, e.action.cast.targetParam2, e.action.cast.targetParam3, 0, 0), unit);
             if (!casters)
                 break;

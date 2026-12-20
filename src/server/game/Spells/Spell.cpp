@@ -47,6 +47,7 @@
 #include "MovementCollision.h"
 #include "NetherwingFeeding.h"
 #include "ObjectAccessor.h"
+#include "MoshOggBounty.h"
 #include "NazgrimFirstborn.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -522,6 +523,9 @@ m_skipCheck(triggerData.skipCheck), m_spellMissMask(0), m_auraScaleMask(0), m_cu
             _triggeredCastFlags &= ~TRIGGERED_IGNORE_LOS;
         }
     }
+
+    if (info->Id == MoshOggBounty::OpenBounty)
+        _triggeredCastFlags &= ~TRIGGERED_IGNORE_POWER_AND_REAGENT_COST;
 
     if (m_replaced || m_spellInfo->HasAttribute(SPELL_ATTR2_AUTOREPEAT_FLAG)) //If spell casted as replaced, enable proc from him
         _triggeredCastFlags &= ~TRIGGERED_DISALLOW_PROC_EVENTS;
@@ -7439,8 +7443,48 @@ bool Spell::CheckEffFromDummy(Unit* target, uint32 eff)
     return prevent;
 }
 
+bool MoshOggBounty::IsMillActor(Creature const* actor, std::uint32_t entry)
+{
+    if (!actor || actor->GetEntry() != entry || actor->GetMapId() != 0)
+        return false;
+
+    CreatureData const* placement = actor->GetCreatureData();
+    return placement && placement->id == entry && placement->areaId == 1740;
+}
+
 SpellCastResult Spell::CheckCast(bool strict)
 {
+    if (m_spellInfo->Id == MoshOggBounty::OpenBounty)
+    {
+        using namespace MoshOggBounty;
+        Player* player = m_caster->ToPlayer();
+        if (!player || !player->IsInWorld() || !player->IsAlive() || !player->CanContact() ||
+            player->HasPendingTeleport() || player->GetQuestStatus(UniversalKey) != QUEST_STATUS_INCOMPLETE ||
+            !player->HasItemCount(SealedBounty, 1) || player->HasItemCount(OpenedBounty, 1))
+            return SPELL_FAILED_DONT_REPORT;
+
+        Creature const* actor = player->GetMap()->GetCreature(m_originalTargetGUID);
+        bool const saw = IsMillActor(actor, Sawblade);
+        bool const shredder = IsMillActor(actor, Shredder);
+        if ((!saw && !shredder) || !player->InSamePhase(actor))
+            return SPELL_FAILED_BAD_TARGETS;
+        if (saw && (!actor->IsAlive() || !actor->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) ||
+            !player->IsWithinDistInMap(actor, INTERACTION_DISTANCE) || !player->IsWithinLOSInMap(actor)))
+            return SPELL_FAILED_BAD_TARGETS;
+        if (shredder && (!player->IsAtGroupRewardDistance(actor) ||
+            (actor->IsAlive() ? !actor->isInCombat() : !actor->isTappedBy(player))))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        // Check capacity before the native reagent is consumed on a combat cast.
+        ItemPosCountVec destinations;
+        InventoryResult const storage = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, OpenedBounty, 1);
+        if (storage != EQUIP_ERR_OK)
+        {
+            player->SendEquipError(storage, nullptr, nullptr, OpenedBounty);
+            return SPELL_FAILED_DONT_REPORT;
+        }
+    }
+
     if (auto objective = Overpowered::ForSpell(m_spellInfo->Id))
     {
         auto player = m_caster->ToPlayer();
