@@ -107,6 +107,7 @@ ORDER BY q.ID
     loot_zone = 'SELECT * FROM zone_loot_template'
     loot_world = 'SELECT * FROM world_loot_template'
     loot_mail = 'SELECT * FROM mail_loot_template'
+    mission_rewards = 'SELECT MissionID,RewardItemID,ItemAmount FROM mission_reward WHERE RewardItemID>0 ORDER BY MissionID,RewardItemID'
     vendor_items = 'SELECT entry,item,ExtendedCost,type,PlayerConditionID FROM npc_vendor ORDER BY entry,slot'
     conditions = 'SELECT * FROM conditions ORDER BY SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,ConditionTypeOrReference,ConditionTarget,ConditionValue1'
     phase_definitions = 'SELECT * FROM phase_definitions ORDER BY zoneId,entry'

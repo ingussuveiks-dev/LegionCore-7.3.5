@@ -39,7 +39,11 @@ PVP_MATCH_REWARD_TYPES = range(9)
 GARRISON_MAP_FAMILIES = {1152: 1152, 1153: 1152, 1330: 1152, 1158: 1158, 1159: 1158, 1331: 1158}
 # The surviving authoring record points at the released quest, but the item was
 # never obtainable. Require the actual released start before resolving the lead.
-RETIRED_ITEM_STARTERS = {(33544, 111478): 84176}
+RETIRED_ITEM_STARTERS = {
+    (27230, 60886): ("npc", 45331),
+    (33544, 111478): ("npc", 84176),
+    (40794, 133328): ("go", 239328),
+}
 # Old offer rows still point to these retired chains. Match the retained
 # prerequisite as well as the quest so a new route stays visible in the audit.
 RETIRED_BLOCKED_ROUTES = {
@@ -567,6 +571,9 @@ RETIRED_QUESTS = (
     ("sort", 7541, "Unreleased Inside the Winter Storm variants superseded by Above the Winter Moonlight", {44922, 44940}),
     ("quest_info", 130, "Pre-release Huge Highmountain Salmon variant absent from 26972", {41608}),
     ("sort", 9, "Northshire Valley campaign before Cataclysm", {6}),
+    ("sort", 44, "Lakeshire gnoll, whelp and bridge quests before Cataclysm", {89, 122, 124, 126}),
+    ("sort", 38, "Loch Modan trogg attack superseded by A Decisive Strike 26148", {217}),
+    ("sort", 132, "Coldridge Valley trogg and mail quests before Cataclysm", {170, 233, 234}),
     ("sort", 440, "Tanaris silithid investigation before Cataclysm", {10, 32, 110, 113, 162}),
     ("sort", 357, "Feralas silithid report before Cataclysm", {4267}),
     ("sort", 1517, "Uldaman campaign before Cataclysm", {2202}),
@@ -834,7 +841,7 @@ class Evidence:
         return {key: value for key, value in records.items()
                 if key not in self.deleted[table.u32(20)]}
 
-    def linked_transmog_tracking(self):
+    def linked_object_symbols(self, symbols):
         map_path = self.binary.with_suffix(".map")
         if not map_path.is_file():
             return False
@@ -851,7 +858,17 @@ class Evidence:
                     break
             else:
                 return False
-            return any("?RewardTransmogSetTracking@CollectionMgr@@" in line and "game:CollectionMgr.obj" in line for line in stream)
+            missing = set(symbols)
+            for line in stream:
+                if match := re.match(r"^\s+\w+:\w+\s+(\?\S+)\s+[0-9A-Fa-f]+\s+f(?: i)?\s+(\S+)", line):
+                    name, obj = match.groups()
+                    missing.difference_update((prefix, path) for prefix, path in symbols if obj == path and name.startswith(prefix))
+                    if not missing:
+                        return True
+            return False
+
+    def linked_transmog_tracking(self):
+        return self.linked_object_symbols((("?RewardTransmogSetTracking@CollectionMgr@@", "game:CollectionMgr.obj"),))
 
 
 def sparse_items(evidence):
@@ -1026,6 +1043,14 @@ class Audit:
         self.item_basics = e.native_rows("Item", lambda t, i: t.value(i, 1), "hotfix_item",
                                          lambda r: number(r, "ClassID"), layout=0x0DFCC83D)
         self.items = sparse_items(e)
+        self.mission_quest_items = {}
+        chart_rewards = [row for row in e.optional_rows("mission_rewards") if
+                         integers(row, "MissionID", "RewardItemID", "ItemAmount") == [752, 128693, 1]]
+        if chart_rewards and e.linked_object_symbols((
+                ("?RecordLegendaryFleetClaim@Garrison@@", "Garrison.obj"),
+                ("?HasLegendaryFleetChartReceipt@Garrison@@", "Garrison.obj"),
+                ("?BonusRoll@Mission@@", "GarrisonMission.obj"))):
+            self.mission_quest_items[39697, 128693] = {"mission": 752, "item_amount": 1}
         self.item_starters = group(((item, data) for item, data in self.items.items()
                                    if item in self.item_basics and data[1] in self.scope), lambda pair: pair[1][1])
         self.spells = e.native_rows("Spell", lambda t, i: True, "hotfix_spell", lambda r: True, layout=0x2273DFFF)
@@ -1347,15 +1372,20 @@ class Audit:
                 "smart_add_item": self.smart_items.get(entry, []), "object_markers": self.go_quest_items.get(entry, [])}
         if entry not in self.item_basics or not data:
             findings.add("item_template_missing")
+        if role == "objective" and (mission := self.mission_quest_items.get((quest, entry))) and mission["item_amount"] >= amount:
+            info["mission_reward"] = mission
         if role in ("objective", "starter") and not any((routes, vendors, info["reward_quests"],
-                info["create_item_effects"], info["smart_add_item"], entry == number(self.quests[quest], "StartItem"))):
-            receiver = RETIRED_ITEM_STARTERS.get((quest, entry)) if role == "starter" else None
-            if receiver and any(row["kind"] == "npc_start" and number(row, "id") == receiver
-                                for row in self.relations.get(quest, [])):
-                actor = self.actor("npc", receiver)
-                if actor.get("spawn_count") and actor.get("npc_flags", 0) & 2:
-                    info["retired_starter_with_released_npc"] = receiver
-            if "retired_starter_with_released_npc" not in info:
+                info["create_item_effects"], info["smart_add_item"], info.get("mission_reward"),
+                entry == number(self.quests[quest], "StartItem"))):
+            placed_offer = False
+            if role == "starter" and (starter := RETIRED_ITEM_STARTERS.get((quest, entry))):
+                kind, receiver = starter
+                if any(row["kind"] == f"{kind}_start" and number(row, "id") == receiver for row in self.relations.get(quest, [])):
+                    actor = self.actor(kind, receiver)
+                    placed_offer = actor.get("spawn_count") and (kind == "go" or actor.get("npc_flags", 0) & 2)
+                    if placed_offer:
+                        info[f"retired_starter_with_released_{kind}"] = receiver
+            if not placed_offer:
                 findings.add("item_acquisition_untraced")
         if role == "objective" and routes and not any(
             (kind not in ("object", "creature", "pickpocket", "skinning") or

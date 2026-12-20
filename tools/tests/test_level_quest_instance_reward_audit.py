@@ -218,6 +218,21 @@ class InstanceRewardAuditTest(unittest.TestCase):
             classify_retired_route(record)
             self.assertNotIn("retired_route", record)
 
+    def test_retired_eastern_kingdoms_routes_preserve_current_quest_ids(self):
+        findings = ["quest_start_route_untraced", "item_acquisition_untraced"]
+        for sort, old, current in ((44, (89, 122, 124, 126), 26520), (38, (217,), 26148), (132, (170, 233, 234), 24469)):
+            for entry in old:
+                record = {"id": entry, "sort": sort, "disabled": False, "offer_reference": False, "findings": findings}
+                if_live = {**record, "offer_reference": True}
+                classify_retired_route(record)
+                classify_retired_route(if_live)
+                self.assertIn("retired_route", record)
+                self.assertEqual(record["findings"], ["item_acquisition_untraced"])
+                self.assertNotIn("retired_route", if_live)
+            live = {"id": current, "sort": sort, "disabled": False, "offer_reference": False, "findings": findings}
+            classify_retired_route(live)
+            self.assertNotIn("retired_route", live)
+
     def test_retired_dustwallow_routes_preserve_the_released_onyxia_chain(self):
         baseline = {"sort": 15, "disabled": False, "offer_reference": False,
                     "findings": ["quest_start_route_untraced", "object_template_points_to_different_quest"]}
