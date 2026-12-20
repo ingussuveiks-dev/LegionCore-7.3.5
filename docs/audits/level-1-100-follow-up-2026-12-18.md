@@ -429,3 +429,5 @@ Abos TDB arhīvos apstiprināti septiņi izņemti Lost Isles kvesti. Pašreizēj
 Sassy brauciens uz Bladefist Bay tagad prasa pieņemtu *Warchief’s Emissary* un Thrall sūtījumu somā. Serverī izgāja atmešana un atkārtota pieņemšana, īstā pārcelšanās, sūtījuma nodošana un nākamā kvesta emblēma. Darba starts un izslēgšana pabeigti bez jaunām kļūdām. Kopā izņemtas 1 827 datnes ar 98 125 142 220 baitiem. [Lost Isles pārcelšanās audits](lost-isles-emissary-departure-2026-12-20.md)
 
 Katalogs tagad sasaista *Cluster Cluck* un *Irresistible Pool Pony* ieskaiti ar aktuālajiem aktieriem, priekšmetiem un darba izpildfaila apstrādātājiem. Palicis 1 029 neizsekots aktiera vai ieskaites ceļš. Visas 52 kataloga pārbaudes izgāja. [Lost Isles ieskaites audits](lost-isles-linked-objective-credit-2026-12-20.md)
+
+Lost Isles piekrastes un gūstekņu fāzes tagad saglabā Megs un Izzy līdz attiecīgā kvesta atlīdzībai. Serverī izgāja abas atlīdzības, *Get Back to Town* piedāvājums un Volcanoth fāzes ieslēgšanās. Kopā izņemtas 1 830 datnes ar 98 190 894 359 baitiem. [Lost Isles fāžu audits](lost-isles-coast-and-captive-phases-2026-12-20.md)
