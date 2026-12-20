@@ -15,6 +15,7 @@ class InstanceRewardAuditTest(unittest.TestCase):
         examples = (
             (9, (6,)), (440, (10, 32, 110, 113, 162)), (357, (4267,)), (1517, (2202,)),
             (-263, (26, 27, 28, 29, 30, 31, 272)),
+            (12, (39, 61)), (85, (374, 404, 426)), (14, (809,)),
         )
         for category, quests in examples:
             for quest in quests:
@@ -220,7 +221,10 @@ class InstanceRewardAuditTest(unittest.TestCase):
 
     def test_retired_eastern_kingdoms_routes_preserve_current_quest_ids(self):
         findings = ["quest_start_route_untraced", "item_acquisition_untraced"]
-        for sort, old, current in ((44, (89, 122, 124, 126), 26520), (38, (217,), 26148), (132, (170, 233, 234), 24469)):
+        for sort, old, current in (
+            (44, (89, 122, 124, 126), 26520), (38, (217,), 26148), (132, (170, 233, 234), 24469),
+            (12, (39, 61), 60), (85, (374, 404, 426), 25090), (85, (426,), 25004),
+        ):
             for entry in old:
                 record = {"id": entry, "sort": sort, "disabled": False, "offer_reference": False, "findings": findings}
                 if_live = {**record, "offer_reference": True}
