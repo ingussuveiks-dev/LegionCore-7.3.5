@@ -2801,10 +2801,12 @@ class npc_trade_prince_gallywix_final : public CreatureScript
 };
 
 void AddSC_lost_isles_mine_cart();
+void AddSC_lost_isles_final_confrontation();
 
 void AddSC_lost_isle()
 {
     AddSC_lost_isles_mine_cart();
+    AddSC_lost_isles_final_confrontation();
     new npc_gizmo();
     new npc_doc_zapnnozzle();
     new npc_foreman_dampwick();
