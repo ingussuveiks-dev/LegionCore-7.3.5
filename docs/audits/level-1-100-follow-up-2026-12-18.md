@@ -413,3 +413,5 @@ Abos TDB arhīvos apstiprināti 25 izņemti Tirisfal patruļu, mēra un liča ķ
 Deviņiem Brill un Tirisfal tīrumu kvestiem novērsta materiālu palikšana pēc atmešanas. Darba būvei izgāja īsts laupījums, atkārtota pieņemšana un atlīdzības. Pārbaudīti abi *Graverobbers* materiālu daudzumi un peta ieskaite. Kopā izņemti 1 800 faili ar 96 947 802 737 baitiem. [Brill un tīrumu audits](tirisfal-brill-field-gathering-2026-12-20.md)
 
 *The Haunted Mills* serverī izgāja no Dargol galvaskausa saņemšanas līdz Coleman atlīdzībai. Pēc atmešanas atkārtoti pieņemts ar to pašu galvaskausu. Kvestam labojums nebija vajadzīgs. Kopā izņemti 1 803 faili ar 97 013 497 883 baitiem. [The Haunted Mills audits](tirisfal-haunted-mills-2026-12-20.md)
+
+*Fizzled* atjaunoti abi dialoga soļi pie Fizzle. Serverī priekšmetu izveidoja pabeigtā burvestība pēc īstās izvēles, un spēlētājs saņēma atlīdzību pie Gor. Izgāja atmešanas, atkārtotas pieņemšanas un pilnas somas pārbaudes. Kopā izņemti 1 812 faili ar 97 503 793 263 baitiem. [Fizzled audits](durotar-fizzled-2026-12-20.md)

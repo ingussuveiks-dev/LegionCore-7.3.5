@@ -25,6 +25,7 @@
 #include "ObjectAccessor.h"
 #include "PassiveAI.h"
 #include "Player.h"
+#include "QuestObjectScope.h"
 #include "SmartAI.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
@@ -716,6 +717,80 @@ private:
     bool _finale = false;
     bool _finished = false;
 };
+
+constexpr uint32 FizzledQuest = 25260;
+constexpr uint32 FizzleDarkclaw = 3203;
+constexpr uint32 FizzleCorpseSpawn = 79976;
+constexpr uint32 FizzleDrowned = 87259;
+constexpr uint32 FizzleHandMenu = 11239;
+constexpr uint32 FizzleOrb = 52580;
+constexpr uint32 RemoveFizzleHand = 74024;
+
+bool CanRemoveFizzleOrb(Player& player, Creature const& corpse)
+{
+    return corpse.GetEntry() == FizzleDarkclaw && corpse.GetMapId() == 1 && corpse.GetDBTableGUIDLow() == FizzleCorpseSpawn
+        && corpse.HasAura(FizzleDrowned) && player.IsAlive() && player.GetQuestStatus(FizzledQuest) == QUEST_STATUS_INCOMPLETE
+        && !player.GetItemCount(FizzleOrb) && player.GetNPCIfCanInteractWith(corpse.GetGUID(), UNIT_NPC_FLAG_GOSSIP) == &corpse
+        && player.IsWithinLOSInMap(&corpse);
+}
+
+struct npc_fizzle_darkclaw : ScriptedAI
+{
+    explicit npc_fizzle_darkclaw(Creature* creature) : ScriptedAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        if (!player || menu != FizzleHandMenu || option > 1)
+            return;
+
+        PlayerMenu& talk = *player->PlayerTalkClass;
+        GossipMenu const& shown = talk.GetGossipMenu();
+        if (shown.GetMenuId() != menu || !shown.GetItem(option))
+            return;
+
+        talk.ClearMenus();
+        talk.SendCloseGossip();
+        if (option == 0 && CanRemoveFizzleOrb(*player, *me))
+            player->CastSpell(player, RemoveFizzleHand, false, nullptr, nullptr, me->GetGUID());
+    }
+};
+
+class spell_remove_fizzle_hand : public SpellScript
+{
+    PrepareSpellScript(spell_remove_fizzle_hand);
+
+    bool Load() override
+    {
+        if (Player* player = GetCaster()->ToPlayer())
+            _attempt = player->GetQuestCancellationReceipt(FizzledQuest);
+        return true;
+    }
+
+    SpellCastResult CheckHand()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Unit* source = GetOriginalCaster();
+        Creature const* corpse = source ? source->ToCreature() : nullptr;
+        if (!player || !corpse || !_attempt || _attempt->load() || _attempt != player->GetQuestCancellationReceipt(FizzledQuest)
+            || !CanRemoveFizzleOrb(*player, *corpse))
+            return SPELL_FAILED_BAD_TARGETS;
+        return SPELL_CAST_OK;
+    }
+
+    void CheckOrb(SpellEffIndex effect)
+    {
+        if (GetHitUnit() != GetCaster() || CheckHand() != SPELL_CAST_OK)
+            PreventHitDefaultEffect(effect);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_remove_fizzle_hand::CheckHand);
+        OnEffectHitTarget += SpellEffectFn(spell_remove_fizzle_hand::CheckOrb, EFFECT_0, SPELL_EFFECT_CREATE_ITEM);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
 }
 
 void AddSC_durotar()
@@ -730,4 +805,6 @@ void AddSC_durotar()
     RegisterSpellScript(spell_clattering_scorpid_envenom);
     RegisterCreatureAI(npc_wolf_kodo_vehicle);
     RegisterCreatureAI(npc_wolf_kodo_actors);
+    RegisterCreatureAI(npc_fizzle_darkclaw);
+    RegisterSpellScript(spell_remove_fizzle_hand);
 }
