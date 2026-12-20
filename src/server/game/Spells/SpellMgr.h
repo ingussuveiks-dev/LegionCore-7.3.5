@@ -1279,6 +1279,7 @@ class TC_GAME_API SpellMgr
 
         // SpellInfo object management
         SpellInfo const* GetSpellInfo(uint32 spellId) const;
+        std::vector<std::pair<uint32, uint32>> const* GetCurrencyReagents(uint32 spellId) const;
         uint32 GetSpellInfoStoreSize() const;
         std::list<uint32> const* GetSpellOverrideInfo(uint32 spellId);
         SpellInfo const* AssertSpellInfo(uint32 spellId) const;

@@ -17,6 +17,7 @@
 
 #include "Containers.h"
 #include "DatabaseEnv.h"
+#include "DraenorShipwright.h"
 #include "GameObject.h"
 #include "Garrison.h"
 #include "GarrisonMgr.h"
@@ -867,7 +868,9 @@ void GarrisonMgr::LoadShipment()
         const_cast<CreatureTemplate*>(cInfo)->npcflag |= UNIT_NPC_FLAG_GOSSIP;
         const_cast<CreatureTemplate*>(cInfo)->CursorName = "workorders";
 
-        shipment[SHIPMENT_GET_BY_NPC].insert(std::make_pair(data.NpcEntry, data));
+        // The same shipwright handles the earlier transport. The destroyer is selected by its active quest and container.
+        if (!DraenorShipwright::IsDestroyerTutorialOrder(data.ShipmentID))
+            shipment[SHIPMENT_GET_BY_NPC].insert(std::make_pair(data.NpcEntry, data));
         shipment[SHIPMENT_GET_BY_CONTEINER_ID].insert(std::make_pair(data.ContainerID, data));
 
         ++count;

@@ -57,6 +57,10 @@ bool CanAccessGarrisonMission(Player& player, ObjectGuid const& source, uint32 m
     if (DraenorShipwright::IsNavalTutorialMission(missionId))
         return missionId == tutorial.Mission && (player.IsActiveQuest(tutorial.Quest) || player.GetQuestRewardStatus(tutorial.Quest));
 
+    auto const& destroyer = DraenorShipwright::DestroyerTutorialForPlayer(player);
+    if (DraenorShipwright::IsDestroyerTutorialMission(missionId))
+        return missionId == destroyer.Mission && player.IsActiveQuest(destroyer.Quest) && player.GetQuestRewardStatus(tutorial.Quest);
+
     return player.GetQuestRewardStatus(tutorial.Quest);
 }
 }
@@ -244,6 +248,7 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
 
         auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*_player);
         garrison->RestoreNavalTutorialMission();
+        garrison->RestoreDestroyerTutorialMission();
         bool const trained = _player->GetQuestRewardStatus(tutorial.Quest);
         WorldPackets::Garrison::GarrisonOpenMissionNpc response;
         response.GarrTypeID = GARRISON_TYPE_GARRISON;

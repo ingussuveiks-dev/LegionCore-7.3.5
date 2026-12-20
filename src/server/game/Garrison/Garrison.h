@@ -29,6 +29,8 @@
 
 #define MAX_BUILDING_SAVE_DATA 5
 
+struct GarrShipment;
+
 enum GarrisonType : uint8
 {
     GARRISON_TYPE_UNK           = 1,
@@ -41,6 +43,8 @@ enum BuildingDataStore
 {
     BUILDING_DATA_SPECIAL_SPAWN = 0,
     BUILDING_DATA_FIRST_TRANSPORT = 1,
+    BUILDING_DATA_DESTROYER_BLUEPRINT = 2,
+    BUILDING_DATA_FIRST_DESTROYER = 3,
 };
 
 enum GarrisonSiteiD
@@ -279,6 +283,7 @@ public:
     void CheckBasicRequirements();
     void RestoreTutorialMission();
     void RestoreNavalTutorialMission();
+    void RestoreDestroyerTutorialMission();
     void AddMission(uint32 missionRecID, bool sendLog = true);
     void GenerateRandomMission(uint16 count = 0);
     Mission const* GetMission(uint64 dbId) const;
@@ -327,6 +332,11 @@ public:
     void CreditFirstTransportOrder();
     bool HasCollectedFirstTransport() const;
     void CollectFirstTransport(GameObject& ship);
+    bool LearnDestroyerBlueprint();
+    void SaveDestroyerTutorialProgress();
+    bool HasLearnedDestroyerBlueprint() const;
+    bool HasCollectedFirstDestroyer() const;
+    void LoseFirstDestroyer(Follower& follower);
     void FreeShipmentChest(uint32 shipment);
     void FreeShipmentChest(uint32 shipment, std::set<uint32> const& deferredItems,
         CharacterDatabaseTransaction const& collectTransaction);
@@ -358,9 +368,14 @@ protected:
     Map* FindMap() const;
     void InitializePlots(uint8 type);
     Plot* InitializeShipyardPlot();
-    bool CanUseFirstTransportWorkshop(ObjectGuid const& actor) const;
+    bool CanInteractWithTutorialShipwright(ObjectGuid const& actor) const;
     void RefreshFirstTransport();
-    void SaveFirstTransport(CharacterDatabaseTransaction& trans);
+    void RefreshFirstDestroyer();
+    GarrShipment const* GetShipmentForNpc(uint32 entry) const;
+    bool CanUseDestroyerWorkshop(ObjectGuid const& actor) const;
+    void PublishTutorialShip(uint32 quest, uint32 entry, Position const& dock);
+    void CollectFirstDestroyer(GameObject& ship);
+    void SaveTutorialShipyardProgress(CharacterDatabaseTransaction& trans);
     GarrisonError CheckBuildingPlacement(uint32 garrPlotInstanceId, uint32 garrBuildingId, bool byQuest = false) const;
     GarrisonError CheckBuildingRemoval(uint32 garrPlotInstanceId) const;
     Player* _owner;
@@ -384,8 +399,8 @@ protected:
     IntervalTimer updateTimer;
     std::array<ObjectGuid, 4> _menagerieActors;
     uint64 _menagerieReset = 0;
-    ObjectGuid _firstTransportObject;
-    bool _creatingFirstTransport = false;
+    ObjectGuid _tutorialShipObject;
+    bool _creatingTutorialShip = false;
 };
 
 #endif // Garrison_h__

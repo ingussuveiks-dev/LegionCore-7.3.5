@@ -2765,12 +2765,63 @@ public:
         return true;
     }
 };
+
+class spell_draenor_first_destroyer_blueprint : public SpellScript
+{
+    PrepareSpellScript(spell_draenor_first_destroyer_blueprint);
+
+    bool learned = false;
+
+    SpellCastResult CheckBlueprint()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto const* blueprint = GetCastItem();
+        if (!player || !blueprint || blueprint->GetEntry() != DraenorShipwright::DestroyerBlueprint ||
+            blueprint->GetOwnerGUID() != player->GetGUID() || !player->GetItemByGuid(blueprint->GetGUID()))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        auto const& tutorial = DraenorShipwright::DestroyerTutorialForPlayer(*player);
+        auto const* garrison = player->GetGarrisonPtr();
+        if (!garrison || !garrison->HasActiveShipyard() || player->GetQuestStatus(tutorial.Quest) != QUEST_STATUS_INCOMPLETE ||
+            garrison->HasLearnedDestroyerBlueprint())
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        return SPELL_CAST_OK;
+    }
+
+    void Learn(SpellEffIndex)
+    {
+        if (auto* player = GetHitPlayer(); player && player == GetCaster())
+            if (auto* garrison = player->GetGarrisonPtr())
+                learned = garrison->LearnDestroyerBlueprint();
+    }
+
+    void SaveBlueprint()
+    {
+        // The native item charge has been consumed by this point.
+        if (learned)
+            if (auto* player = GetCaster()->ToPlayer())
+                if (auto* garrison = player->GetGarrisonPtr())
+                    garrison->SaveDestroyerTutorialProgress();
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_draenor_first_destroyer_blueprint::CheckBlueprint);
+        OnEffectHitTarget += SpellEffectFn(spell_draenor_first_destroyer_blueprint::Learn, EFFECT_0, SPELL_EFFECT_DUMMY);
+        AfterCast += SpellCastFn(spell_draenor_first_destroyer_blueprint::SaveBlueprint);
+    }
+};
 }
 
 void AddDraenorNavalTutorialScripts()
 {
     RegisterCreatureAI(npc_draenor_naval_foreman);
     new npc_draenor_fleet_command_table();
+}
+
+void AddDraenorDestroyerTutorialScripts()
+{
+    RegisterSpellScript(spell_draenor_first_destroyer_blueprint);
 }
 
 void AddSC_wod_shadowmoon_valley()
@@ -2804,6 +2855,7 @@ void AddSC_wod_shadowmoon_valley()
     AddSC_exarch_follower_choice();
     AddSC_lunarfall_portal();
     AddDraenorNavalTutorialScripts();
+    AddDraenorDestroyerTutorialScripts();
     KaraborVision::Register();
     KaraborDefense::Register();
     DenOfSecrets::Register();

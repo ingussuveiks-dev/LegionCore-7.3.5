@@ -9164,6 +9164,15 @@ void Spell::EffectKillCreditPersonal(SpellEffIndex effIndex)
         return;
     }
 
+    if (m_spellInfo->Id == DraenorShipwright::CollectFirstDestroyerSpell && effIndex == EFFECT_0)
+    {
+        auto* player = m_caster->ToPlayer();
+        auto* garrison = player ? player->GetGarrisonPtr() : nullptr;
+        if (unitTarget == m_caster && garrison && garrison->HasCollectedFirstDestroyer() && DraenorShipwright::AtFirstTransportDock(*player))
+            player->KilledMonsterCredit(DraenorShipwright::FirstDestroyerCollected, ObjectGuid::Empty, m_spellInfo->Id);
+        return;
+    }
+
     // Place the flag or apply Well Fed to the selected guard before awarding the objective.
     if (m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == IronforgeRations::Feed)
         return;

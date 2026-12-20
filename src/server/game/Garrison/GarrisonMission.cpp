@@ -76,10 +76,28 @@ void Mission::Start(Player* owner, std::vector<uint64> const &followers)
         }
     }
 
+    if (DraenorShipwright::IsDestroyerTutorialMission(PacketInfo.RecID))
+    {
+        auto const& tutorial = DraenorShipwright::DestroyerTutorialForPlayer(*owner);
+        if (PacketInfo.RecID != tutorial.Mission || !DraenorShipwright::AtFirstTransportDock(*owner) ||
+            owner->GetQuestStatus(tutorial.Quest) != QUEST_STATUS_INCOMPLETE || !garrison->HasCollectedFirstDestroyer() ||
+            std::none_of(followers.begin(), followers.end(), [garrison](uint64 followerId)
+            {
+                auto const* follower = garrison->GetFollower(followerId);
+                return follower && follower->PacketInfo.GarrFollowerID == DraenorShipwright::FirstDestroyerFollower;
+            }))
+        {
+            missionStartFailed(GARRISON_ERROR_MISSION_START_CONDITION_FAILED);
+            return;
+        }
+    }
+
+    std::vector<Follower*> assigned;
+    assigned.reserve(followers.size());
     for (auto f : followers)
     {
         auto follower = garrison->GetFollower(f);
-        if (!follower)
+        if (!follower || follower->DbState == DB_STATE_REMOVED || std::find(assigned.begin(), assigned.end(), follower) != assigned.end())
         {
             missionStartFailed(GARRISON_ERROR_INVALID_FOLLOWER);
             return;
@@ -116,9 +134,14 @@ void Mission::Start(Player* owner, std::vector<uint64> const &followers)
             return;
         }
 
+        assigned.push_back(follower);
+    }
+
+    for (auto* follower : assigned)
+    {
         follower->DbState = DB_STATE_CHANGED;
         follower->PacketInfo.CurrentMissionID = PacketInfo.RecID;
-        CurrentFollowerDBIDs.push_back(f);
+        CurrentFollowerDBIDs.push_back(follower->PacketInfo.DbID);
     }
 
     PacketInfo.State = MISSION_STATE_IN_PROGRESS;
@@ -140,6 +163,8 @@ void Mission::Start(Player* owner, std::vector<uint64> const &followers)
     garrison->SendMissionListUpdate(false);
 
     owner->UpdateAchievementCriteria(CRITERIA_TYPE_START_GARRISON_MISSION, PacketInfo.RecID);
+    if (DraenorShipwright::IsDestroyerTutorialMission(PacketInfo.RecID))
+        garrison->SaveDestroyerTutorialProgress();
 }
 
 namespace
@@ -188,7 +213,22 @@ void Mission::Complete(Player* owner)
     if (!PacketInfo.SuccesChance)
         PacketInfo.SuccesChance = garrison->GetMissionSuccessChance(this, missionEntry);
 
-    auto bonus = roll_chance_f(PacketInfo.SuccesChance);
+    auto const& destroyerTutorial = DraenorShipwright::DestroyerTutorialForPlayer(*owner);
+    Follower* doomedDestroyer = nullptr;
+    if (PacketInfo.RecID == destroyerTutorial.Mission && owner->IsActiveQuest(destroyerTutorial.Quest) && garrison->HasCollectedFirstDestroyer())
+        for (auto const followerId : CurrentFollowerDBIDs)
+            if (auto* follower = garrison->GetFollower(followerId); follower && follower->DbState != DB_STATE_REMOVED &&
+                follower->PacketInfo.GarrFollowerID == DraenorShipwright::FirstDestroyerFollower)
+            {
+                doomedDestroyer = follower;
+                break;
+            }
+    if (DraenorShipwright::IsDestroyerTutorialMission(PacketInfo.RecID) &&
+        (!doomedDestroyer || !PacketInfo.StartTime || time_t(PacketInfo.StartTime) + PacketInfo.Duration > GameTime::GetGameTime()))
+        return;
+
+    // The opening battle is an authored defeat of the tutorial destroyer.
+    bool const bonus = !doomedDestroyer && roll_chance_f(PacketInfo.SuccesChance);
     if (bonus)
     {
         PacketInfo.State = MISSION_STATE_WAITING_BONUS;
@@ -252,6 +292,8 @@ void Mission::Complete(Player* owner)
     }
 
     SendMissionCompletion(*owner, *garrison, *this, bonus);
+    if (doomedDestroyer)
+        garrison->LoseFirstDestroyer(*doomedDestroyer);
 
     for (auto followerID : CurrentFollowerDBIDs)
     {
@@ -275,11 +317,16 @@ void Mission::Complete(Player* owner)
         owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION, PacketInfo.RecID);
         owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION_COUNT, naval ? PacketInfo.RecID : 1);
     }
+    else if (doomedDestroyer)
+        owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_MISSION, PacketInfo.RecID);
 
     if (!bonus)
     {
         CurrentFollowerDBIDs.clear();
-        garrison->RemoveMissionByGuid(PacketInfo.DbID);
+        if (doomedDestroyer)
+            garrison->SaveDestroyerTutorialProgress();
+        else
+            garrison->RemoveMissionByGuid(PacketInfo.DbID);
         garrison->SendMissionListUpdate(true);
     }
 }

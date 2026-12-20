@@ -3494,6 +3494,16 @@ void SpellMgr::LoadSpellAreas()
     TC_LOG_INFO("server.loading", ">> Loaded %u spell area requirements in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
+namespace
+{
+    std::unordered_map<uint32, std::vector<std::pair<uint32, uint32>>> currencyReagentsBySpell;
+}
+
+std::vector<std::pair<uint32, uint32>> const* SpellMgr::GetCurrencyReagents(uint32 spellId) const
+{
+    return Trinity::Containers::MapGetValuePtr(currencyReagentsBySpell, spellId);
+}
+
 void SpellMgr::LoadSpellInfoStore()
 {
     TC_LOG_INFO("server.loading", "Loading SpellInfo store...");
@@ -3543,8 +3553,22 @@ void SpellMgr::LoadSpellInfoStore()
     for (SpellReagentsEntry const* reagents : sSpellReagentsStore)
         loadData[reagents->SpellID].Reagents = reagents;
 
-    for (SpellReagentsCurrencyEntry const* ReagentsCurrency : sSpellReagentsCurrencyStore)
-        loadData[ReagentsCurrency->SpellID].ReagentsCurrency = ReagentsCurrency;
+    for (SpellReagentsCurrencyEntry const* reagent : sSpellReagentsCurrencyStore)
+    {
+        loadData[reagent->SpellID].ReagentsCurrency = reagent;
+        if (!reagent->CurrencyTypesID || !reagent->CurrencyCount)
+            continue;
+
+        auto& costs = currencyReagentsBySpell[reagent->SpellID];
+        auto existing = std::find_if(costs.begin(), costs.end(), [reagent](auto const& cost)
+        {
+            return cost.first == reagent->CurrencyTypesID;
+        });
+        if (existing == costs.end())
+            costs.emplace_back(reagent->CurrencyTypesID, reagent->CurrencyCount);
+        else
+            existing->second += reagent->CurrencyCount;
+    }
 
     for (SpellScalingEntry const* scaling : sSpellScalingStore)
         loadData[scaling->SpellID].Scaling = scaling;
@@ -3605,6 +3629,7 @@ void SpellMgr::UnloadSpellInfoStore()
             delete mSpellInfoMap[i];
 
     mSpellInfoMap.clear();
+    currencyReagentsBySpell.clear();
 }
 
 void SpellMgr::UnloadSpellInfoImplicitTargetConditionLists()

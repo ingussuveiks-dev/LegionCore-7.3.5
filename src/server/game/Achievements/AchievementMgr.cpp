@@ -3522,6 +3522,9 @@ bool AchievementMgr<T>::RequirementsSatisfied(CriteriaTree const* tree, Achievem
                     return miscValue1 == tutorial.Mission;
             return true;
         case CRITERIA_TYPE_COMPLETE_GARRISON_MISSION:
+            for (auto const& tutorial : {DraenorShipwright::AllianceDestroyerTutorial, DraenorShipwright::HordeDestroyerTutorial})
+                if (tree->ID == tutorial.MissionTree || tree->Entry->Parent == tutorial.MissionTree)
+                    return miscValue1 == tutorial.Mission;
             return true;
         default:
             break;

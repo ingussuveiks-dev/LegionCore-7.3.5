@@ -3606,6 +3606,11 @@ DraenorShipwright::NavalTutorial const& DraenorShipwright::NavalTutorialForPlaye
     return player.GetTeam() == ALLIANCE ? AllianceNavalTutorial : HordeNavalTutorial;
 }
 
+DraenorShipwright::DestroyerTutorial const& DraenorShipwright::DestroyerTutorialForPlayer(Player const& player)
+{
+    return player.GetTeam() == ALLIANCE ? AllianceDestroyerTutorial : HordeDestroyerTutorial;
+}
+
 bool DraenorShipwright::AtFirstTransportDock(Player const& player)
 {
     auto const& shipyard = ShipyardForPlayer(player);
@@ -3631,7 +3636,8 @@ bool IsNavalTutorialReceiver(Player const& player, WorldObject const& source, ui
 {
     auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(player);
     auto const* foreman = source.ToCreature();
-    return quest == tutorial.Quest && foreman && foreman->GetEntry() == tutorial.Foreman &&
+    return (quest == tutorial.Quest || quest == DraenorShipwright::DestroyerTutorialForPlayer(player).Quest) &&
+        foreman && foreman->GetEntry() == tutorial.Foreman &&
         foreman->GetDBTableGUIDLow() == tutorial.ForemanSpawn && DraenorShipwright::AtFirstTransportDock(player);
 }
 
@@ -19727,7 +19733,8 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
             continue;
         if (quest_id == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*source))
             continue;
-        if (DraenorShipwright::IsNavalTutorialQuest(quest_id) && !IsNavalTutorialReceiver(*this, *source, quest_id))
+        if ((DraenorShipwright::IsNavalTutorialQuest(quest_id) || DraenorShipwright::IsDestroyerTutorialQuest(quest_id)) &&
+            !IsNavalTutorialReceiver(*this, *source, quest_id))
             continue;
         if (quest_id == DraenorShipwright::FinalAssault)
         {
@@ -19844,6 +19851,12 @@ bool Player::IsActiveQuest(uint32 quest_id) const
 
 bool Player::CanStartQuestAt(Object const& questgiver, uint32 questId) const
 {
+    if (DraenorShipwright::IsDestroyerTutorialQuest(questId))
+    {
+        auto const* foreman = questgiver.ToCreature();
+        return foreman && IsNavalTutorialReceiver(*this, *foreman, questId) && IsWithinLOSInMap(foreman);
+    }
+
     if (DraenorShipwright::IsNavalTutorialQuest(questId))
     {
         auto const& tutorial = DraenorShipwright::NavalTutorialForPlayer(*this);
@@ -19974,6 +19987,11 @@ bool Player::CanTakeQuest(Quest const* quest, bool msg)
             return false;
     }
 
+    if (DraenorShipwright::IsDestroyerTutorialQuest(quest->GetQuestId()) &&
+        (quest->GetQuestId() != DraenorShipwright::DestroyerTutorialForPlayer(*this).Quest ||
+         !DraenorShipwright::AtFirstTransportDock(*this) || !GetQuestRewardStatus(DraenorShipwright::NavalTutorialForPlayer(*this).Quest)))
+        return false;
+
     if (quest->GetQuestId() == SealingFate::ArmoryTracker)
         return false;
 
@@ -19993,12 +20011,23 @@ bool Player::CanTakeQuest(Quest const* quest, bool msg)
         && SatisfyQuestConditions(quest, msg);
 }
 
+namespace
+{
+bool HasLearnedProvidedDestroyerBlueprint(Player const& player, Quest const& quest)
+{
+    auto const* garrison = player.GetGarrisonPtr();
+    return quest.SourceItemId == DraenorShipwright::DestroyerBlueprint &&
+        quest.GetQuestId() == DraenorShipwright::DestroyerTutorialForPlayer(player).Quest &&
+        garrison && garrison->HasLearnedDestroyerBlueprint();
+}
+}
+
 bool Player::CanAddQuest(Quest const* quest, bool msg)
 {
     if (!SatisfyQuestLog(msg))
         return false;
 
-    if (quest->SourceItemId)
+    if (quest->SourceItemId && !HasLearnedProvidedDestroyerBlueprint(*this, *quest))
     {
         ItemPosCountVec dest;
         InventoryResult msg2 = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, quest->SourceItemId, quest->SourceItemIdCount);
@@ -20263,6 +20292,17 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
     if (TanaanInvasion::IsQuest(quest->GetQuestId()) && !TanaanInvasion::CanReward(*this, quest->GetQuestId()))
         return false;
+
+    if (DraenorShipwright::IsDestroyerTutorialQuest(quest->GetQuestId()))
+    {
+        auto const& tutorial = DraenorShipwright::DestroyerTutorialForPlayer(*this);
+        auto* garrison = GetGarrisonPtr();
+        auto const* mission = garrison ? garrison->GetMissionByRecID(tutorial.Mission) : nullptr;
+        if (quest->GetQuestId() != tutorial.Quest || !DraenorShipwright::AtFirstTransportDock(*this) || !mission ||
+            mission->PacketInfo.State != MISSION_STATE_REWARD_CLAIMED || !mission->PacketInfo.StartTime ||
+            time_t(mission->PacketInfo.StartTime) + mission->PacketInfo.Duration > GameTime::GetGameTime())
+            return false;
+    }
 
     if (DraenorShipwright::IsNavalTutorialQuest(quest->GetQuestId()))
     {
@@ -21337,7 +21377,7 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
     uint32 const quest_id = quest->GetQuestId();
-    if (DraenorShipwright::IsNavalTutorialQuest(quest_id))
+    if (DraenorShipwright::IsNavalTutorialQuest(quest_id) || DraenorShipwright::IsDestroyerTutorialQuest(quest_id))
     {
         auto const* foreman = questGiver ? questGiver->ToCreature() : nullptr;
         if (!foreman || !IsNavalTutorialReceiver(*this, *foreman, quest_id) ||
@@ -22180,7 +22220,7 @@ bool Player::SatisfyQuestSeasonal(Quest const* qInfo)
 
 bool Player::GiveQuestSourceItem(Quest const* quest)
 {
-    if (quest->SourceItemId)
+    if (quest->SourceItemId && !HasLearnedProvidedDestroyerBlueprint(*this, *quest))
     {
         ItemPosCountVec dest;
         InventoryResult msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, quest->SourceItemId, quest->SourceItemIdCount ? quest->SourceItemIdCount : 1);
@@ -24590,7 +24630,8 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
             continue;
         if (questId == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*questgiver->ToWorldObject()))
             continue;
-        if (DraenorShipwright::IsNavalTutorialQuest(questId) && !IsNavalTutorialReceiver(*this, *questgiver->ToWorldObject(), questId))
+        if ((DraenorShipwright::IsNavalTutorialQuest(questId) || DraenorShipwright::IsDestroyerTutorialQuest(questId)) &&
+            !IsNavalTutorialReceiver(*this, *questgiver->ToWorldObject(), questId))
             continue;
         if (questId == DraenorShipwright::FinalAssault && !IsFinalAssaultReceiver(*this, *questgiver->ToWorldObject()))
             continue;

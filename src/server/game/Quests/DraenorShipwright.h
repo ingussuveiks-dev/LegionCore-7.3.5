@@ -53,6 +53,18 @@ struct NavalTutorial
 constexpr NavalTutorial AllianceNavalTutorial{39056, 637, 94399, 25394125, 93822, 25394109, 25394126, 94473, 43988, 43990};
 constexpr NavalTutorial HordeNavalTutorial{39243, 639, 94398, 25394127, 94789, 25394111, 25394128, 94926, 43829, 43823};
 
+constexpr uint32 DestroyerBlueprint = 126900, LearnDestroyerBlueprintSpell = 185609;
+constexpr uint32 FirstDestroyerFollower = 473, RecruitFirstDestroyerSpell = 191981, CollectFirstDestroyerSpell = 191190;
+constexpr uint32 FirstDestroyerCollected = 97239;
+
+struct DestroyerTutorial
+{
+    uint32 Quest, Order, Container, Ship, Mission, BlueprintTree, BuildTree, MissionTree;
+};
+
+constexpr DestroyerTutorial AllianceDestroyerTutorial{39404, 227, 114, 243702, 636, 44593, 44467, 44492};
+constexpr DestroyerTutorial HordeDestroyerTutorial{39401, 228, 115, 243701, 638, 44465, 44423, 44490};
+
 constexpr bool IsNavalTutorialQuest(uint32 quest)
 {
     return quest == AllianceNavalTutorial.Quest || quest == HordeNavalTutorial.Quest;
@@ -61,6 +73,21 @@ constexpr bool IsNavalTutorialQuest(uint32 quest)
 constexpr bool IsNavalTutorialMission(uint32 mission)
 {
     return mission == AllianceNavalTutorial.Mission || mission == HordeNavalTutorial.Mission;
+}
+
+constexpr bool IsDestroyerTutorialQuest(uint32 quest)
+{
+    return quest == AllianceDestroyerTutorial.Quest || quest == HordeDestroyerTutorial.Quest;
+}
+
+constexpr bool IsDestroyerTutorialMission(uint32 mission)
+{
+    return mission == AllianceDestroyerTutorial.Mission || mission == HordeDestroyerTutorial.Mission;
+}
+
+constexpr bool IsDestroyerTutorialOrder(uint32 order)
+{
+    return order == AllianceDestroyerTutorial.Order || order == HordeDestroyerTutorial.Order;
 }
 
 constexpr Shipyard const* ShipyardForConstruction(uint32 quest)
@@ -124,6 +151,7 @@ bool CanOpenCouncil(Player const& player, Council const& council, uint32 spell);
 Shipyard const& ShipyardForPlayer(Player const& player);
 ShipwrightWorkshop const& WorkshopForPlayer(Player const& player);
 NavalTutorial const& NavalTutorialForPlayer(Player const& player);
+DestroyerTutorial const& DestroyerTutorialForPlayer(Player const& player);
 bool AtFirstTransportDock(Player const& player);
 bool HasShipyardSite(Player const& player, Shipyard const& shipyard);
 bool OwnsShipyard(Player const& player, Shipyard const& shipyard);

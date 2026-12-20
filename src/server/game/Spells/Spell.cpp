@@ -7260,8 +7260,10 @@ void Spell::TakeReagents()
         p_caster->DestroyItemCount(itemid, itemcount, true);
     }
 
-    if (m_spellInfo->Reagents.CurrencyID != 0 && !_preventCurrencyReagentConsumption)
-        p_caster->ModifyCurrency(m_spellInfo->Reagents.CurrencyID, -int32(m_spellInfo->Reagents.CurrencyCount));
+    if (!_preventCurrencyReagentConsumption)
+        if (auto const* costs = sSpellMgr->GetCurrencyReagents(m_spellInfo->Id))
+            for (auto const& [currencyId, count] : *costs)
+                p_caster->ModifyCurrency(currencyId, -int32(count));
 }
 
 void Spell::HandleThreatSpells()
@@ -9733,16 +9735,14 @@ SpellCastResult Spell::CheckItems()
                 if (!caster->HasItemCount(itemid, itemcount))
                     return SPELL_FAILED_REAGENTS;
             }
-            if (m_spellInfo->Reagents.CurrencyID != 0)
-            {
-                uint32 currencyId = m_spellInfo->Reagents.CurrencyID;
-                uint32 currencyCount = m_spellInfo->Reagents.CurrencyCount;
-                m_failedArg[0] = currencyId;
-                m_failedArg[1] = currencyCount;
-
-                if (!caster->HasCurrency(currencyId, currencyCount))
-                    return SPELL_FAILED_REAGENTS;
-            }
+            if (auto const* costs = sSpellMgr->GetCurrencyReagents(m_spellInfo->Id))
+                for (auto const& [currencyId, count] : *costs)
+                    if (!caster->HasCurrency(currencyId, count))
+                    {
+                        m_failedArg[0] = currencyId;
+                        m_failedArg[1] = count;
+                        return SPELL_FAILED_REAGENTS;
+                    }
         }
 
         // check totem-item requirements (items presence in inventory)
