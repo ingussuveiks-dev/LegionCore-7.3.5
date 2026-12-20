@@ -397,3 +397,5 @@ Pieciem Mulgore vākšanas kvestiem novērsta materiālu palikšana somā pēc a
 *Rite of Courage* un *Rite of Honor* pēc atmešanas aizvāc jau savāktos kvesta materiālus. Abiem izgāja īsts laupījums, atkārtota pieņemšana un atlīdzība. *A Sacred Burial* darba serverī izgāja astoņus pretiniekus, peta beigu sitienu un atlīdzību pie Raintotem. Kopā izņemts 1 741 fails ar 94 520 577 939 baitiem. [Brambleblade rituālu audits](mulgore-brambleblade-rites-2026-12-20.md)
 
 *The Demon Scarred Cloak* serverī izgāja no Ghost Howl līķa laupījuma līdz Skorn atlīdzībai. Apmetņa paņemšana iedarbina pašreizējo priekšmeta sākšanas ceļu. Kopā izņemti 1 744 faili ar 94 586 241 605 baitiem. [Ghost Howl audits](mulgore-demon-scarred-cloak-2026-12-20.md)
+
+*Learn to Ride in Mulgore* pieņem kvesta brošūru, ko Tauren saņēmis pa pastu 20. līmenī. Tas pats priekšmets paliek pēc atmešanas, ļauj atkārtoti pieņemt kvestu ar pilnu somu un tiek nodots Kar. Kopā izņemti 1 753 faili ar 95 075 665 735 baitiem. [Mulgore jāšanas vēstules audits](mulgore-riding-mail-2026-12-20.md)

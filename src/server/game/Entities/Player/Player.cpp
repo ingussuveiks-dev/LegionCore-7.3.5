@@ -20173,6 +20173,16 @@ bool HasLearnedProvidedDestroyerBlueprint(Player const& player, Quest const& que
         quest.GetQuestId() == DraenorShipwright::DestroyerTutorialForPlayer(player).Quest &&
         garrison && garrison->HasLearnedDestroyerBlueprint();
 }
+
+bool IsMulgoreRidingPamphlet(Quest const& quest, uint32 item)
+{
+    return quest.GetQuestId() == 14087 && item == 46884 && quest.SourceItemId == item;
+}
+
+bool HasMulgoreRidingPamphlet(Player const& player, Quest const& quest)
+{
+    return IsMulgoreRidingPamphlet(quest, quest.SourceItemId) && player.GetItemByEntry(quest.SourceItemId);
+}
 }
 
 bool Player::CanAddQuest(Quest const* quest, bool msg)
@@ -20180,7 +20190,8 @@ bool Player::CanAddQuest(Quest const* quest, bool msg)
     if (!SatisfyQuestLog(msg))
         return false;
 
-    if (quest->SourceItemId && !HasLearnedProvidedDestroyerBlueprint(*this, *quest))
+    if (quest->SourceItemId && !HasLearnedProvidedDestroyerBlueprint(*this, *quest) &&
+        !HasMulgoreRidingPamphlet(*this, *quest))
     {
         ItemPosCountVec dest;
         InventoryResult msg2 = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, quest->SourceItemId, quest->SourceItemIdCount);
@@ -21076,7 +21087,8 @@ void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
             }
 
             // The Twilight Cage Key starts Prisoners and is needed for each opening.
-            if (destroyItem && !VashjirPrisoners::IsQuestKey(quest->GetQuestId(), item->GetEntry()))
+            if (destroyItem && !IsMulgoreRidingPamphlet(*quest, item->GetEntry()) &&
+                !VashjirPrisoners::IsQuestKey(quest->GetQuestId(), item->GetEntry()))
                 DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
 
             break;
@@ -22506,7 +22518,8 @@ bool Player::SatisfyQuestSeasonal(Quest const* qInfo)
 
 bool Player::GiveQuestSourceItem(Quest const* quest)
 {
-    if (quest->SourceItemId && !HasLearnedProvidedDestroyerBlueprint(*this, *quest))
+    if (quest->SourceItemId && !HasLearnedProvidedDestroyerBlueprint(*this, *quest) &&
+        !HasMulgoreRidingPamphlet(*this, *quest))
     {
         ItemPosCountVec dest;
         InventoryResult msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, quest->SourceItemId, quest->SourceItemIdCount ? quest->SourceItemIdCount : 1);
