@@ -35,6 +35,7 @@ enum isle_quests
     QUEST_OLD_FRIENDS                            = 25023, // Old Friends
     QUEST_COLA_GIVE_YOU_IDEAS                    = 25110, // Kaja'Cola Gives You IDEAS! (TM)
     QUEST_MORALE_BOOST                           = 25122, // Morale Boost
+    QUEST_WILD_MINE_CART_RIDE                    = 25184, // Wild Mine Cart Ride
     QUEST_ESCAPE_VELOCITY                        = 25214, // Escape Velocity
     QUEST_FINAL_CONFRONTATION                    = 25251, // Final Confrontation
 };
@@ -2388,6 +2389,67 @@ public:
         bool _arrived = false;
     };
 };
+namespace
+{
+bool CanHaveMineAssistant(Player const& player)
+{
+    return player.GetMapId() == 648 && player.GetAreaId() == 4924 &&
+        player.GetQuestRewardStatus(QUEST_COLA_GIVE_YOU_IDEAS) &&
+        player.GetQuestStatus(QUEST_WILD_MINE_CART_RIDE) != QUEST_STATUS_COMPLETE &&
+        !player.GetQuestRewardStatus(QUEST_WILD_MINE_CART_RIDE);
+}
+
+class MineAssistantAI : public SmartAI
+{
+public:
+    explicit MineAssistantAI(Creature* creature) : SmartAI(creature) { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (TempSummon* assistant = me->ToTempSummon())
+        {
+            Unit* summoner = assistant->GetSummoner();
+            Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+            if (!owner || !CanHaveMineAssistant(*owner))
+            {
+                assistant->UnSummon();
+                return;
+            }
+            if (owner->IsAlive() && !me->isInCombat() &&
+                me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+                me->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, float(PET_FOLLOW_ANGLE));
+        }
+        SmartAI::UpdateAI(diff);
+    }
+};
+
+class npc_lost_isles_mine_assistant : public CreatureScript
+{
+public:
+    npc_lost_isles_mine_assistant() : CreatureScript("npc_lost_isles_mine_assistant") { }
+
+    CreatureAI* GetAI(Creature* creature) const override { return new MineAssistantAI(creature); }
+};
+
+class player_lost_isles_mine_assistant : public PlayerScript
+{
+public:
+    player_lost_isles_mine_assistant() : PlayerScript("player_lost_isles_mine_assistant") { }
+
+    void OnQuestComplete(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() != QUEST_WILD_MINE_CART_RIDE || player->GetMapId() != 648)
+            return;
+
+        auto const assistants = *player->GetSummonList(NPC_KCGYI_GREELY);
+        for (ObjectGuid const& guid : assistants)
+            if (auto* creature = ObjectAccessor::GetCreature(*player, guid))
+                if (auto* assistant = creature->ToTempSummon(); assistant && assistant->GetSummonerGUID() == player->GetGUID())
+                    assistant->UnSummon();
+    }
+};
+}
+
 // Kaja'Cola Gives You IDEAS! (TM): Dummy To Assistant Greely
 class spell_kcgyi_assistant_greely : public SpellScriptLoader
 {
@@ -2402,22 +2464,19 @@ public:
         {
             PreventHitDefaultEffect(effIndex);
 
-            Unit* caster =  GetCaster();
-            if (!caster || caster->GetTypeId() != TYPEID_PLAYER)
+            Player* player = GetCaster()->ToPlayer();
+            if (!player || !GetHitUnit() || !CanHaveMineAssistant(*player))
                 return;
 
-            if (caster->GetTypeId() == TYPEID_PLAYER &&
-                caster->ToPlayer()->GetQuestStatus(QUEST_COLA_GIVE_YOU_IDEAS) != QUEST_STATUS_REWARDED)
+            // The follow-up actor is a personal TempSummon. It need not enter m_Controlled.
+            if (std::ranges::any_of(*player->GetSummonList(NPC_KCGYI_GREELY), [player](ObjectGuid const& guid)
+            {
+                Creature const* assistant = ObjectAccessor::GetCreature(*player, guid);
+                return assistant && assistant->IsAlive() && !assistant->IsDespawn();
+            }))
                 return;
 
-            Unit* target = GetHitUnit();
-            if (!target)
-                return;
-
-            std::list<Creature*> Minions;
-            caster->GetAllMinionsByEntry(Minions, NPC_KCGYI_GREELY);
-            if (Minions.empty())
-                caster->CastSpell(caster, SPELL_KCGYI_SUMMON_GREELY, true);            
+            player->CastSpell(player, SPELL_KCGYI_SUMMON_GREELY, true);
         }
 
         void Register() override
@@ -2772,6 +2831,8 @@ void AddSC_lost_isle()
     new npc_super_booster_rocket_boots();
     new npc_sassy_hardwrench();
     new npc_flying_bomber();
+    new npc_lost_isles_mine_assistant();
+    new player_lost_isles_mine_assistant();
     new spell_kcgyi_assistant_greely();
     new spell_cola_zero_one();
     new npc_footbomb_uniform();

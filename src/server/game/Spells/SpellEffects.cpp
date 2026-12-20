@@ -1749,8 +1749,6 @@ void Spell::EffectTriggerSpell(SpellEffIndex effIndex)
             m_caster->CastSpell(m_caster, triggered_spell_id, true);
             return;
         }
-        case 73603:  //Kaja'Cola Gives You IDEAS! (TM): Summon Assistant Greely
-        case 73607:
         case 204448: //Scorpyron: Exoskeletal Vulnerability
             return;
         case 214606: //Void Empowerment
