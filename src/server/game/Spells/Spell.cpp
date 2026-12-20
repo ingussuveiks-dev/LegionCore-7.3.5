@@ -45,6 +45,7 @@
 #include "MapInstanced.h"
 #include "MapManager.h"
 #include "MovementCollision.h"
+#include "MulgoreCleansing.h"
 #include "NetherwingFeeding.h"
 #include "ObjectAccessor.h"
 #include "MoshOggBounty.h"
@@ -447,6 +448,8 @@ m_skipCheck(triggerData.skipCheck), m_spellMissMask(0), m_auraScaleMask(0), m_cu
             quest = objective->Quest;
         if (auto objective = AzrajarStandard::ForSpell(m_spellInfo->Id); objective && m_CastItem->GetEntry() == objective->ItemEntry)
             quest = objective->Quest;
+        if (auto well = MulgoreCleansing::ForSpell(m_spellInfo->Id); well && m_CastItem->GetEntry() == well->Totem)
+            quest = well->Quest;
         if (quest && (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE ||
             ((quest == KneeDeep::Quest || (binding && binding->Quest == quest && binding->AllowsCompletedQuest)) &&
                 player->GetQuestStatus(quest) == QUEST_STATUS_COMPLETE)))
@@ -6583,7 +6586,7 @@ void Spell::TakeCastItem(bool questEffectSucceeded)
     if (!m_CastItem || !m_caster->IsPlayer() || !m_CastItem->IsInWorld())
         return;
 
-    if ((m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell ||
+    if ((MulgoreCleansing::ForSpell(m_spellInfo->Id) || m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell ||
         m_spellInfo->Id == ArboretumSerpent::FeedHatchling || AzrajarStandard::ForSpell(m_spellInfo->Id)) && !questEffectSucceeded)
         return;
 
@@ -7452,8 +7455,26 @@ bool MoshOggBounty::IsMillActor(Creature const* actor, std::uint32_t entry)
     return placement && placement->id == entry && placement->areaId == 1740;
 }
 
+bool MulgoreCleansing::IsWellInRange(Well const& well, GameObject* focus, Player const& player)
+{
+    return focus && focus->IsInWorld() && focus->isSpawned() && focus->GetMapId() == 1 &&
+        focus->GetEntry() == well.FocusEntry && focus->GetDBTableGUIDLow() == well.FocusSpawn &&
+        player.GetMap() == focus->GetMap() && player.InSamePhase(focus) &&
+        Trinity::GameObjectFocusCheck(&player, well.FocusType)(focus);
+}
+
 SpellCastResult Spell::CheckCast(bool strict)
 {
+    if (auto well = MulgoreCleansing::ForSpell(m_spellInfo->Id))
+    {
+        Player* player = m_caster->ToPlayer();
+        if (!player || !player->IsAlive() || player->GetMapId() != 1 || player->HasPendingTeleport() ||
+            !m_CastItem || m_CastItem->GetEntry() != well->Totem || m_CastItem->GetOwnerGUID() != player->GetGUID() ||
+            !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+            player->GetQuestCancellationReceipt(well->Quest) != m_questItemCastReceipt || player->GetQuestStatus(well->Quest) != QUEST_STATUS_INCOMPLETE)
+            return SPELL_FAILED_DONT_REPORT;
+    }
+
     if (m_spellInfo->Id == MoshOggBounty::OpenBounty)
     {
         using namespace MoshOggBounty;
@@ -9728,8 +9749,14 @@ SpellCastResult Spell::CheckItems()
 
         GameObject* ok = nullptr;
         Trinity::GameObjectFocusCheck go_check(m_caster, m_spellInfo->CastingReq.RequiresSpellFocus);
+        auto well = MulgoreCleansing::ForSpell(m_spellInfo->Id);
         auto matchesFocus = [&](GameObject* object)
         {
+            if (well)
+            {
+                Player* player = m_caster->ToPlayer();
+                return player && MulgoreCleansing::IsWellInRange(*well, object, *player);
+            }
             if (m_spellInfo->Id == TanithriaTailoring::Recipe)
             {
                 Player* player = m_caster->ToPlayer();
@@ -9751,7 +9778,7 @@ SpellCastResult Spell::CheckItems()
 
         if (!ok)
         {
-            if (m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell ||
+            if (well || m_spellInfo->Id == DarkmoonBanner::Plant || m_spellInfo->Id == BlackrockWeaponBreak::Spell ||
                 m_spellInfo->Id == TanithriaTailoring::Recipe || LyndrasTailoring::IsRecipe(m_spellInfo->Id))
                 return SPELL_FAILED_REQUIRES_SPELL_FOCUS;
 

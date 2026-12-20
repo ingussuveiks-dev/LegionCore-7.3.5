@@ -21566,6 +21566,42 @@ bool AddProvidedQuestItem(Player& player, Quest const* quest, QuestItemRemoval& 
     return true;
 }
 
+void AddMulgoreAbandonmentItems(Player& player, uint32 questId, QuestItemRemoval& items)
+{
+    struct GatheringQuest
+    {
+        uint32 Current;
+        uint32 Earlier;
+        uint32 FirstItem;
+        uint32 FirstCount;
+        uint32 SecondItem;
+        uint32 SecondCount;
+    };
+
+    constexpr GatheringQuest gathering[] = {
+        {20440, 748, 4758, 6, 4759, 4},
+        {24441, 756, 4801, 6, 4802, 6},
+        {24523, 759, 4803, 8, 0, 0},
+        {26180, 765, 4819, 1, 0, 0},
+    };
+
+    auto const entry = std::find_if(std::begin(gathering), std::end(gathering), [questId](GatheringQuest const& row)
+    {
+        return questId == row.Current || questId == row.Earlier;
+    });
+    if (entry == std::end(gathering))
+        return;
+
+    uint32 const other = questId == entry->Current ? entry->Earlier : entry->Current;
+    QuestStatus const status = player.GetQuestStatus(other);
+    if (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE)
+        return;
+
+    // The earlier Wildmane request could leave eight quest-only teeth in a saved log.
+    items.Add(entry->FirstItem, entry->FirstCount);
+    items.Add(entry->SecondItem, entry->SecondCount);
+}
+
 void RemoveQuestRewardItems(Player& player, Quest const* quest)
 {
     QuestItemRemoval items;
@@ -22491,6 +22527,7 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
         return false;
     if (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE))
     {
+        AddMulgoreAbandonmentItems(*this, questId, items);
         uint32 sharedManualQuest = 0;
         if (questId == SamophlangeManual::Quest)
             sharedManualQuest = SamophlangeManual::LegacyQuest;

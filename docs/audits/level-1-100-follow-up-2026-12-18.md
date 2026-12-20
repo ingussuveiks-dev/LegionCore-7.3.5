@@ -375,3 +375,5 @@ Wailing Caverns pēc četrām Fanglord nāvēm atkal pieejams Muyoh eskorts. Ser
 *War Dance* izvietota Baine iesaistīšanās un abi Grimtotem slēpņa izsaukumi. Serverī izgāja spēlētāja un peta sākuma sitieni, Baine faktiskā uzvara, grupas ieskaite, atmešana un izvēlētā atlīdzība, kas atvēra *Walk With The Earth Mother*. Kopā izņemti 1 675 faili ar 91 608 979 371 baitu. [War Dance audits](tauren-war-dance-2026-12-20.md)
 
 Mulgore katalogā klasificēti desmit vēsturiskie aku un ceļošanas kvestu varianti. Pašreizējie aku kvesti un Una ceļš pie Baine paliek aktīvajā katalogā. Visas 47 pārbaudes izgāja. [Mulgore vēsturisko kvestu audits](mulgore-legacy-quests-2026-12-20.md)
+
+Mulgore *Winterhoof Cleansing* atveras pēc *Poison Water* atlīdzības. Visi trīs aku rituāli pie pareizās akas izlietoja totēmu un pabeidza kvestu ar paredzēto servera efektu. Četriem vākšanas kvestiem pārbaudīta atmešana, atkārtota savākšana un atlīdzība. Darba starts un izslēgšana beidzās bez jauniem diagnostikas ierakstiem. Kopā izņemti 1 684 faili ar 92 098 693 692 baitiem. [Mulgore aku rituālu audits](mulgore-cleansing-2026-12-20.md)

@@ -19,6 +19,7 @@
 #include "AccountMgr.h"
 #include "ArtifactAcquisitionInventory.h"
 #include "AzrajarStandard.h"
+#include "MulgoreCleansing.h"
 #include "VashjirTorrent.h"
 #include "OurLastHope.h"
 #include "CouncilArtifactGift.h"
@@ -7950,6 +7951,26 @@ void Spell::EffectQuestComplete(SpellEffIndex effIndex)
         Quest const* quest = sQuestDataStore->GetQuestTemplate(questId);
         if (!quest)
             return;
+
+        if (auto well = MulgoreCleansing::ForSpell(m_spellInfo->Id))
+        {
+            if (questId == well->Quest && player == m_caster && player->IsAlive() &&
+                m_CastItem && m_CastItem->GetEntry() == well->Totem && m_CastItem->GetOwnerGUID() == player->GetGUID() &&
+                m_questItemCastReceipt && !m_questItemCastReceipt->load(std::memory_order_acquire) &&
+                player->GetQuestCancellationReceipt(questId) == m_questItemCastReceipt &&
+                player->FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE && player->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE &&
+                quest->GetObjectives().empty() && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT) &&
+                MulgoreCleansing::IsWellInRange(*well, focusObject, *player))
+            {
+                player->CompleteQuest(questId);
+                if (player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
+                {
+                    player->SendQuestComplete(quest);
+                    TakeCastItem(true);
+                }
+            }
+            return;
+        }
 
         for (auto const& site : TanaanPlanningMap::Assaults)
             for (std::size_t faction : {0, 1})
