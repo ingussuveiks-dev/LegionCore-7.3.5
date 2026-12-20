@@ -21649,6 +21649,7 @@ void AddGatheringAbandonmentItems(Player& player, uint32 questId, QuestItemRemov
         uint32 SecondCount;
         uint32 ThirdItem = 0;
         uint32 ThirdCount = 0;
+        uint32 EarlierFirstCount = 0;
     };
 
     static constexpr GatheringQuest gathering[] = {
@@ -21666,6 +21667,15 @@ void AddGatheringAbandonmentItems(Player& player, uint32 questId, QuestItemRemov
         {25090, 404, 2855, 7, 0, 0},
         {25004, 426, 3162, 5, 3163, 3},
         {25029, 354, 2828, 1, 2829, 1, 2830, 1},
+        {24975, 365, 2846, 10, 0, 0},
+        {24988, 375, 2876, 5, 0, 0},
+        {24990, 367, 2858, 5, 0, 0},
+        {24994, 5482, 13702, 10, 0, 0},
+        {24995, 368, 2859, 5, 0, 0},
+        {24997, 358, 2834, 6, 0, 0, 0, 0, 8},
+        {24998, 398, 3635, 1, 0, 0},
+        {25013, 369, 2872, 4, 0, 0},
+        {25038, 5481, 12737, 3, 0, 0},
     };
 
     auto const entry = std::find_if(std::begin(gathering), std::end(gathering), [questId](GatheringQuest const& row)
@@ -21675,16 +21685,27 @@ void AddGatheringAbandonmentItems(Player& player, uint32 questId, QuestItemRemov
     if (entry == std::end(gathering))
         return;
 
-    uint32 const other = questId == entry->Current ? entry->Earlier : entry->Current;
+    bool const abandoningEarlier = questId == entry->Earlier;
+    uint32 const earlierFirstCount = entry->EarlierFirstCount ? entry->EarlierFirstCount : entry->FirstCount;
+    uint32 const firstCount = abandoningEarlier ? earlierFirstCount : entry->FirstCount;
+    uint32 const other = abandoningEarlier ? entry->Current : entry->Earlier;
     if (other)
     {
         QuestStatus const status = player.GetQuestStatus(other);
         if (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE)
+        {
+            // Both versions share the stack. Only the earlier Graverobbers uses two extra ribs.
+            if (abandoningEarlier && earlierFirstCount > entry->FirstCount)
+            {
+                uint32 const carried = player.GetItemCount(entry->FirstItem);
+                if (carried > entry->FirstCount)
+                    items.Add(entry->FirstItem, std::min(carried, earlierFirstCount) - entry->FirstCount);
+            }
             return;
+        }
     }
 
-    // Keep a shared stack while another accepted version still needs it.
-    items.Add(entry->FirstItem, entry->FirstCount);
+    items.Add(entry->FirstItem, firstCount);
     items.Add(entry->SecondItem, entry->SecondCount);
     items.Add(entry->ThirdItem, entry->ThirdCount);
 }

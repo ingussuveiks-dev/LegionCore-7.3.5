@@ -21,11 +21,20 @@ for callee in ("?GetQuestStatus@Player@@", "?GetItemCount@Player@@", "?DestroyIt
     assert any(native["symbol"](symbol) in calls for symbol in matches), callee
 
 rows = (
-    (25090, 404, 2855, 7, 0, 0, 0, 0),
-    (25004, 426, 3162, 5, 3163, 3, 0, 0),
-    (25029, 354, 2828, 1, 2829, 1, 2830, 1),
+    (25090, 404, 2855, 7, 0, 0, 0, 0, 0),
+    (25004, 426, 3162, 5, 3163, 3, 0, 0, 0),
+    (25029, 354, 2828, 1, 2829, 1, 2830, 1, 0),
+    (24975, 365, 2846, 10, 0, 0, 0, 0, 0),
+    (24988, 375, 2876, 5, 0, 0, 0, 0, 0),
+    (24990, 367, 2858, 5, 0, 0, 0, 0, 0),
+    (24994, 5482, 13702, 10, 0, 0, 0, 0, 0),
+    (24995, 368, 2859, 5, 0, 0, 0, 0, 0),
+    (24997, 358, 2834, 6, 0, 0, 0, 0, 8),
+    (24998, 398, 3635, 1, 0, 0, 0, 0, 0),
+    (25013, 369, 2872, 4, 0, 0, 0, 0, 0),
+    (25038, 5481, 12737, 3, 0, 0, 0, 0, 0),
 )
 for row in rows:
-    assert struct.pack("<8I", *row) in native["binary"], row
+    assert struct.pack("<9I", *row) in native["binary"], row
 
 print("PASS linked Tirisfal material removal, saved quest aliases and shared item count dispatch")
