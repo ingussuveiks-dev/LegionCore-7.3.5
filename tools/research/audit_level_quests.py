@@ -25,7 +25,7 @@ QUEST_FLAGS_TRACKING = 0x400
 QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE = 0x10
 
 # These objective-only rows have native loot, abandonment and reward regressions.
-# Shapes match GatheringQuest in Player.cpp, including the optional older quest and third item.
+# Shapes match GatheringQuest in Player.cpp. A first-item count of zero removes every copy.
 LOST_ISLES_GATHERING_RULES = (
     (14014, 0, 46828, 8, 0, 0, 0, 0, 0),
     (14241, 0, 49424, 1, 0, 0, 0, 0, 0),
@@ -36,6 +36,7 @@ LOST_ISLES_GATHERING_RULES = (
     (24946, 0, 52024, 5, 0, 0, 0, 0, 0),
     (24954, 0, 52035, 5, 0, 0, 0, 0, 0),
     (25093, 0, 52346, 1, 52347, 1, 52349, 1, 0),
+    (25110, 0, 52483, 0, 0, 0, 0, 0, 0),
     (25201, 0, 52530, 8, 0, 0, 0, 0, 0),
     (25202, 0, 52531, 1, 0, 0, 0, 0, 0),
     (25243, 0, 52559, 1, 0, 0, 0, 0, 0),
@@ -1654,10 +1655,11 @@ class Audit:
         return sorted(self.area_groups[area_group] & self.areas.keys())
 
     def gathering_abandonment_rule(self, quest, item, amount, special):
+        removal = self.lost_isles_gathering_rules.get(quest, {}).get(item)
         if (special & QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE or self.item_objective_quests.get(item) != {quest}
-                or self.lost_isles_gathering_rules.get(quest, {}).get(item) != amount):
+                or removal not in (0, amount)):
             return None
-        return {"item": item, "maximum_removed": amount, "linked_handler": "Player::TakeQuestSourceItem"}
+        return {"item": item, "maximum_removed": removal or "all", "linked_handler": "Player::TakeQuestSourceItem"}
 
     def quest(self, quest):
         row = self.quests[quest]

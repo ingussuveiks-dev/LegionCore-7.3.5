@@ -1,0 +1,9 @@
+# Kaja’Cola Gives You IDEAS! laupījums
+
+Brute Overseer `39193` varēja piedāvāt Kaja’Cola `52483` pirms kvesta `25110` pieņemšanas. Atmetot kvestu pēc dzēriena iegūšanas, tas palika somā. Overseer laupījuma rindai tagad vajadzīgs aktīvs kvesta mērķis. Atmešana noņem arī iepriekšējā versijā sakrātās papildu `52483` porcijas. Saglabāta 5,4592 procentu iespēja un visi trīs oriģinālie kārbu avoti. Morale Boost lietotajai Kaja’Cola `52484` paliek savi avoti un lietošanas noteikumi.
+
+Servera pārbaudē izmantots sākotnējais Overseer un katrs no trim kārbu veidiem ar slēdzenes burvestību `61437`, laupījuma saņemšanas un kvesta atmešanas paketēm. Kārbu izkrišanas iespēja pārbaudes datos palielināta līdz 100 procentiem. Pirmslabojuma pārbaudē divas no Overseer iegūtas porcijas palika pēc atmešanas. Labotajā būvē atmetot kvestu, no somas izņemta gan saņemtā porcija, gan pārbaudē sagatavotā papildu porcija. Pārbaudīta Overseer laupījuma atbilde pirms kvesta un pēc atlīdzības, kā arī atkārtota pieņemšana un nodošana Assistant Greely. Iepriekš pārbaudītā Greely sekošana, Morale Boost deviņas glābšanas un Precious Cargo lidojums izgāja atkārtotajā servera pārbaudē. Klientā vēl jāpārbauda kārbu marķieri un laupījuma logs. [Servera regresija](../../tools/tests/NativeLostIslesSupplySources.cpp)
+
+Darba datos apstiprināta migrācija `2026_12_21_51_lost_isles_ideas_cola_loot.sql` kā `RELEASED` ar SHA-1 `48E3052579FCFAFF02284504F9C90D571131BD6C`. Darba serveris startēja un korekti izslēdzās. Izgāja 53 kataloga testi. Pārbaudēs nebija jaunu avāriju, datubāzes kļūdu vai brīdinājumu.
+
+Arhīvā `fixed/2026-12-21-lost-isles-supply-sources` saglabātas abu laupījuma labojumu 154 diagnostikas datnes. Manifesta SHA-256 ir `AAFAD6D87882C759EA547FF61A918B656FC014C3D0E2B4A6594176C8CE8F07C8`. Dzēstas 12 liekas būvju un vecākās atrites datnes ar 559 108 683 baitiem. Dzēšanas manifesta SHA-256 ir `6521EC4620F4EF12C47A57AFA8EF57184A438118676165E1D3F71FC2F2648722`.

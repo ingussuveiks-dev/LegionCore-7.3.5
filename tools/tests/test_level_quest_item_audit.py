@@ -110,6 +110,11 @@ class QuestItemAuditTest(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertIsNone(self.audit.gathering_abandonment_rule(*args))
 
+    def test_gathering_rule_reports_removal_of_all_prior_copies(self):
+        self.audit.item_objective_quests = {52483: {25110}}
+        self.audit.lost_isles_gathering_rules = {25110: {52483: 0}}
+        self.assertEqual(self.audit.gathering_abandonment_rule(25110, 52483, 1, 0)["maximum_removed"], "all")
+
 
 if __name__ == "__main__":
     unittest.main()

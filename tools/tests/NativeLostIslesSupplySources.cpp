@@ -117,10 +117,61 @@ void CheckKeySources(Map& map)
     std::cout << "PASS both key corpses, pocket pools, active and inactive fishing, abandonment and aircraft reward" << std::endl;
 }
 
+void CheckColaSources(Map& map)
+{
+    bool const baseline = std::getenv("LEGION_LOST_ISLES_COLA_SOURCE_BASELINE");
+    auto& assistant = *Spawn(map, 38124, 242591);
+    auto& overseer = *Spawn(map, 39193, 242563);
+    LootPlayer player(KeepSession(map, "Lost Isles alternate cola"), map, 361411, assistant.GetPosition());
+    PrepareQuestVisitor(player);
+    player.SetRewardedQuest(24958);
+    player.SetRewardedQuest(GallywixLaborMine);
+    VisitMulgore(player, assistant);
+    Require(overseer.InSamePhase(&player), "The original overseer must be in the open mine phase");
+    Require(CanRollLoot(LootTemplates_Creature, overseer, player, Cola) == baseline,
+        "Native overseer loot must match the expected inactive cola eligibility");
+    Accept(player, assistant, Ideas);
+    Require(player.IsActiveQuest(Ideas), "The original Greely must offer Ideas");
+    LootMaterial(player, map, Overseer, 1);
+    if (baseline)
+        LootMaterial(player, map, Overseer, 2);
+    else
+    {
+        // Model the extra copy a character could have earned from the old unconditional drop.
+        Require(player.AddItem(Cola, 1) && player.GetItemCount(Cola) == 2, "The fixture must represent a saved surplus cola");
+    }
+    Abandon(player, Ideas);
+    Require(player.GetItemCount(Cola) == (baseline ? 2u : 0u), "Abandonment must match the verified disposition of previously carried cola");
+    if (baseline)
+    {
+        std::cout << "EXPECTED COUNTERFACTUAL the overseer drops cola before acceptance and abandoned cola stays carried" << std::endl;
+        return;
+    }
+    for (uint32 can : {101700u, 101714u, 101749u})
+    {
+        VisitMulgore(player, assistant);
+        Accept(player, assistant, Ideas);
+        Require(player.GetQuestStatus(Ideas) == QUEST_STATUS_INCOMPLETE, "Reaccepting must start with an empty cola objective");
+        LootMineCan(player, map, can, Cola);
+        Require(player.GetQuestStatus(Ideas) == QUEST_STATUS_COMPLETE && player.GetItemCount(Cola) == 1 &&
+            !player.GetItemCount(RescueCola), "The original can must complete Ideas with its own cola");
+        if (can != 101749u)
+        {
+            Abandon(player, Ideas);
+            Require(!player.GetItemCount(Cola), "Abandoning Ideas must remove the cola received from a can");
+        }
+    }
+    VisitMulgore(player, assistant);
+    Reward(player, assistant, Ideas);
+    Require(player.GetQuestRewardStatus(Ideas) && !player.GetItemCount(Cola), "The original Greely must accept the cola and reward Ideas");
+    Require(!CanRollLoot(LootTemplates_Creature, overseer, player, Cola), "A rewarded player cannot roll another quest cola");
+    std::cout << "PASS original overseer loot and all three mine cans, abandonment, reacceptance and Ideas reward" << std::endl;
+}
+
 void CheckSupplySources()
 {
     LoadKeysAndCola(true);
-    for (uint32 item : {Keys})
+    for (uint32 item : {Keys, Cola})
     {
         auto const* data = sObjectMgr->GetItemTemplate(item);
         Require(data != nullptr, "The original supply item must load");
@@ -129,6 +180,7 @@ void CheckSupplySources()
     }
     Map coast(LostIsles, 396, 0, DIFFICULTY_NONE);
     CheckKeySources(coast);
+    CheckColaSources(coast);
 }
 }
 

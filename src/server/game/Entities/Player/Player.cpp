@@ -21639,6 +21639,7 @@ bool AddProvidedQuestItem(Player& player, Quest const* quest, QuestItemRemoval& 
 
 void AddGatheringAbandonmentItems(Player& player, uint32 questId, QuestItemRemoval& items)
 {
+    constexpr uint32 AllCopies = 0;
     struct GatheringQuest
     {
         uint32 Current;
@@ -21686,6 +21687,7 @@ void AddGatheringAbandonmentItems(Player& player, uint32 questId, QuestItemRemov
         {24946, 0, 52024, 5, 0, 0},
         {24954, 0, 52035, 5, 0, 0},
         {25093, 0, 52346, 1, 52347, 1, 52349, 1},
+        {25110, 0, 52483, AllCopies, 0, 0},
         {25201, 0, 52530, 8, 0, 0},
         {25202, 0, 52531, 1, 0, 0},
         {25243, 0, 52559, 1, 0, 0},
@@ -21718,7 +21720,7 @@ void AddGatheringAbandonmentItems(Player& player, uint32 questId, QuestItemRemov
         }
     }
 
-    items.Add(entry->FirstItem, firstCount);
+    items.Add(entry->FirstItem, firstCount == AllCopies ? player.GetItemCount(entry->FirstItem, true) : firstCount);
     items.Add(entry->SecondItem, entry->SecondCount);
     items.Add(entry->ThirdItem, entry->ThirdCount);
 }

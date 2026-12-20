@@ -93,6 +93,7 @@ void LoadKeysAndCola(bool supplies = false)
             auto table = WorldDatabase.Query((std::string("SHOW CREATE TABLE ") + name).c_str());
             Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Supply migration requires isolated loot tables");
         }
+        WorldDatabase.DirectExecute("UPDATE gameobject_loot_template SET Chance=100 WHERE Item=52483");
         if (auto const* path = std::getenv("LEGION_LOST_ISLES_SUPPLIES_MIGRATION"))
         {
             std::ifstream input(path);
