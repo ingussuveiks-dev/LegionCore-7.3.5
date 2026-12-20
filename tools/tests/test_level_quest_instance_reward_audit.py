@@ -224,6 +224,8 @@ class InstanceRewardAuditTest(unittest.TestCase):
         for sort, old, current in (
             (44, (89, 122, 124, 126), 26520), (38, (217,), 26148), (132, (170, 233, 234), 24469),
             (12, (39, 61), 60), (85, (374, 404, 426), 25090), (85, (426,), 25004),
+            (85, (356, 360, 366, 369, 371, 372, 405, 408, 409, 410, 411, 431, 445, 492), 24983),
+            (85, (24984, 24985, 24986, 24987), 25006),
         ):
             for entry in old:
                 record = {"id": entry, "sort": sort, "disabled": False, "offer_reference": False, "findings": findings}

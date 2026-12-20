@@ -407,3 +407,5 @@ Atjaunoti visi 13 *Learn To Ride* piedāvājumi 20. līmenī pa rasu burvestīb�
 Deviņi Elwynn, Tirisfal un Durotar ieraksti pārbaudīti pret abiem vietējiem TDB arhīviem. Katalogā klasificēti vēl seši izņemtie maršruti. Atlikuši 5 474 neizsekoti sākumi, un visas 51 kataloga pārbaudes izgāja. [Vēsturisko sākumu audits](pre-cataclysm-low-level-routes-2026-12-20.md)
 
 *A Putrid Task*, *The Mills Overrun* un *Deaths in the Family* pēc atmešanas izņem kvesta materiālus, saglabājot citam pieņemtam kvestam vajadzīgo. Serverī izgāja īsts laupījums, atkārtota savākšana un atlīdzības. Kopā izņemti 1 778 faili ar 96 187 208 862 baitiem. [Tirisfal vākšanas audits](tirisfal-current-gathering-2026-12-20.md)
+
+Abos TDB arhīvos apstiprināti 25 izņemti Tirisfal patruļu, mēra un liča ķēžu ieraksti. Auditā klasificēti vēl 18. Atlikuši 5 456 neizsekoti sākumi, un visas 51 kataloga pārbaudes izgāja. [Tirisfal vēsturisko ķēžu audits](tirisfal-retired-lich-routes-2026-12-20.md)
