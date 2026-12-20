@@ -8,15 +8,20 @@ namespace
 {
 using namespace DraenorShipwright;
 Position const TrailCamp{4162.f, 1814.f, 121.90f};
+constexpr uint32 LibraryCard = 39000;
 
-void LoadFinalAssault()
+void LoadFinalAssault(bool includeLibraryCard = false)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(25394103,25394107,25394108)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37841,38259,38574)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest=37841");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(37837,37841,38259,38574)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(37837,37841,38259,38574)");
+    WorldDatabase.DirectExecute(includeLibraryCard ?
+        "CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37841,38259,38574,39000)" :
+        "CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(37841,38259,38574)");
+    WorldDatabase.DirectExecute(includeLibraryCard ?
+        "CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(37841,39000)" :
+        "CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest=37841");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(37837,37841,38259,38574,39000)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives SELECT * FROM legion_world.quest_objectives WHERE QuestID IN(37837,37841,38259,38574,39000)");
     for (char const* table : {"creature", "creature_queststarter", "creature_questender", "quest_template", "quest_objectives"})
     {
         auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
@@ -26,13 +31,26 @@ void LoadFinalAssault()
     WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,spawnMask,phaseMask,PhaseId,position_x,position_y,position_z,orientation,spawntimesecs) "
         "SELECT 25394103,90233,1116,6662,7391,1,1,'',4164,1814,121.87,3.083,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=25394103)");
     ApplyMigration(std::getenv("LEGION_FINAL_ASSAULT_UPDATE"));
+    if (includeLibraryCard)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN(37841,39000)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry=39000");
+        for (auto const* table : {"quest_template_addon", "conditions"})
+        {
+            auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
+            Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                "The Library Card probe requires private world shadows");
+        }
+        ApplyMigration(std::getenv("LEGION_HFC_LIBRARY_CARD_UPDATE"));
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(37837,37841,38259,38574)");
-    LoadBarrensQuests(sql.c_str(), 4);
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos,
+        includeLibraryCard ? " WHERE ID IN(37837,37841,38259,38574,39000)" : " WHERE ID IN(37837,37841,38259,38574)");
+    LoadBarrensQuests(sql.c_str(), includeLibraryCard ? 5 : 4);
     auto prerequisites = WorldDatabase.Query("SELECT PrevQuestID FROM quest_template_addon WHERE ID=37841");
     Require(prerequisites && prerequisites->Fetch()[0].GetUInt32() == InsideJob, "The original infiltration prerequisite is missing");
     const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(FinalAssault))->prevQuests.push_back(InsideJob);
@@ -48,6 +66,14 @@ void LoadFinalAssault()
     sObjectMgr->LoadInstanceTemplate();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    if (includeLibraryCard)
+    {
+        auto prerequisite = WorldDatabase.Query("SELECT PrevQuestID FROM quest_template_addon WHERE ID=39000");
+        Require(bool(prerequisite), "The Library Card quest requires the original prerequisite row");
+        const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(LibraryCard))->prevQuests.push_back(prerequisite->Fetch()[0].GetUInt32());
+        if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
+            sConditionMgr->LoadConditions();
+    }
     ObjectAccessor::SetGuidSize(HighGuid::Player, 360560);
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 25394200);
     sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(25394150);
@@ -84,7 +110,9 @@ void GiveVerifiedShipyard(LootPlayer& traveler, Shipyard const& shipyard)
     Require(OwnsShipyard(traveler, shipyard), "The real build and previous quest receipt must both be present");
 }
 
-void CheckFaction(Shipyard const& shipyard, bool horde)
+using DockCheck = void (*)(LootPlayer&, Creature&, bool);
+
+void CheckFaction(Shipyard const& shipyard, bool horde, DockCheck check = nullptr)
 {
     uint32 const character = 360540 + 4 * uint32(horde);
     Position const origin = horde ? Position{5286.50f,5005.39f,5.0227f} : Position{2204.82f,419.55f,5.9669f};
@@ -156,9 +184,13 @@ void CheckFaction(Shipyard const& shipyard, bool horde)
     traveler.PrepareQuestMenu(receiver->GetGUID());
     Require(traveler.GetQuestStatus(FinalAssault) == QUEST_STATUS_COMPLETE && traveler.GetQuestObjectiveData(FinalAssault, ShipyardCredit) == 1,
         "The real dock receiver did not recover a paid old character's missing objective");
+    if (check)
+        check(traveler, *receiver, false);
     TurnInCouncil(traveler, *receiver, FinalAssault);
     TurnInCouncil(traveler, *receiver, FinalAssault);
     Require(traveler.GetQuestRewardStatus(FinalAssault) && !traveler.IsActiveQuest(FinalAssault), "The verified dock turn-in did not finish normally");
+    if (check)
+        check(traveler, *receiver, true);
     std::cout << "PASS Native Final Assault camp offer, actual shipyard, recovery and faction dock reward " << shipyard.DockMap << '\n';
 }
 
