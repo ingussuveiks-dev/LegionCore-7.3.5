@@ -6,14 +6,17 @@
 #include "HellfireChaosTomes.h"
 #include "HellfireCitadelAttunements.h"
 #include "HellfireHighCouncil.h"
+#include "HellfireSocrethar.h"
 #include "MotionMaster.h"
 #include "LootMgr.h"
 #include "Random.h"
 #include "Player.h"
+#include "ScriptedCreature.h"
 #include "SmartAI.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
+#include "Vehicle.h"
 #include "WaypointManager.h"
 #include <utility>
 
@@ -153,6 +156,304 @@ struct npc_hfc_assault_gate : public CreatureScript
             creature->GetDBTableGUIDLow() == HellfireAssault::GateSpawn)
             return new HellfireAssaultGateAI(creature);
         return new SmartAI(creature);
+    }
+};
+
+bool IsSocretharParticipant(InstanceScript const& script, Player& player)
+{
+    using namespace HellfireSocrethar;
+    if (player.IsSpectator() || player.isGameMaster() || !player.CanContact())
+        return false;
+    if (auto const group = script.GetGuidData(PullGroup); group)
+        return player.GetGroup() && player.GetGroup()->GetGUID() == group;
+    return player.GetGUID() == script.GetGuidData(PullPlayer);
+}
+
+class HellfireSocretharConstructAI : public SmartAI
+{
+public:
+    explicit HellfireSocretharConstructAI(Creature* creature) : SmartAI(creature) { }
+
+    void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType type) override
+    {
+        using namespace HellfireSocrethar;
+        auto* script = me->GetInstanceScript();
+        if (!script)
+            return;
+
+        if (script->GetData(HellfireSocrethar::PhaseData) != Bound)
+        {
+            SmartAI::DamageTaken(attacker, damage, type);
+            return;
+        }
+
+        auto* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (player && script->GetBossState(DATA_SOCRETHAR_ETERNAL) == NOT_STARTED && player->CanContact() &&
+            !player->IsSpectator() && !player->isGameMaster())
+            me->SetInCombatWith(attacker);
+        if (!player || !IsSocretharParticipant(*script, *player))
+        {
+            damage = 0;
+            return;
+        }
+
+        if (damage >= me->GetHealth())
+        {
+            damage = 0;
+            script->SetGuidData(ConstructDepleted, me->GetGUID());
+            return;
+        }
+        SmartAI::DamageTaken(attacker, damage, type);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto const* script = me->GetInstanceScript();
+        if (!script || script->GetData(HellfireSocrethar::PhaseData) == HellfireSocrethar::Bound)
+            SmartAI::UpdateAI(diff);
+    }
+};
+
+struct npc_hfc_socrethar_construct : public CreatureScript
+{
+    npc_hfc_socrethar_construct() : CreatureScript("npc_hfc_socrethar_construct") { }
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        if (creature->GetMapId() == HellfireSocrethar::MapId &&
+            creature->GetDBTableGUIDLow() == HellfireSocrethar::ConstructSpawn)
+            return new HellfireSocretharConstructAI(creature);
+        return new SmartAI(creature);
+    }
+};
+
+struct npc_hfc_socrethar_soul : public CreatureScript
+{
+    npc_hfc_socrethar_soul() : CreatureScript("npc_hfc_socrethar_soul") { }
+
+    struct SoulAI : ScriptedAI
+    {
+        explicit SoulAI(Creature* creature) : ScriptedAI(creature) { }
+
+        void EnterCombat(Unit*) override
+        {
+            spells.Reset();
+            spells.ScheduleEvent(HellfireSocrethar::ExertDominance, 5000);
+            spells.ScheduleEvent(HellfireSocrethar::Apocalypse, 50000);
+        }
+
+        void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType) override
+        {
+            using namespace HellfireSocrethar;
+            auto const* script = me->GetInstanceScript();
+            auto* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            if (!script || script->GetData(HellfireSocrethar::PhaseData) != Exposed || script->GetGuidData(SoulActor) != me->GetGUID() ||
+                me->HasAura(FelBarrier) || !player || !IsSocretharParticipant(*script, *player))
+                damage = 0;
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            if (!UpdateVictim())
+                return;
+            using namespace HellfireSocrethar;
+            spells.Update(diff);
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+            switch (spells.ExecuteEvent())
+            {
+                case ExertDominance:
+                    if (auto const* script = me->GetInstanceScript())
+                        if (auto* construct = me->GetMap()->GetCreature(script->GetGuidData(ConstructActor)); construct && construct->IsAlive())
+                            DoCast(construct, ExertDominance);
+                    spells.ScheduleEvent(ExertDominance, 5000);
+                    break;
+                case Apocalypse:
+                    DoCast(me, Apocalypse);
+                    spells.ScheduleEvent(Apocalypse, 50000);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        EventMap spells;
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        if (creature->GetMapId() == HellfireSocrethar::MapId && creature->ToTempSummon())
+            return new SoulAI(creature);
+        return new ScriptedAI(creature);
+    }
+};
+
+class spell_hfc_socrethar_incomplete_binding : public SpellScript
+{
+    PrepareSpellScript(spell_hfc_socrethar_incomplete_binding);
+
+    SpellCastResult CheckCast()
+    {
+        using namespace HellfireSocrethar;
+        auto* player = GetCaster()->ToPlayer();
+        auto* target = GetExplTargetUnit();
+        auto* construct = target ? target->ToCreature() : nullptr;
+        auto const* script = construct ? construct->GetInstanceScript() : nullptr;
+        if (!player || !player->IsAlive() || player->HasPendingTeleport() || player->GetVehicle() || !construct || !construct->IsAlive() ||
+            construct->GetEntry() != Construct || construct->GetDBTableGUIDLow() != ConstructSpawn ||
+            construct->GetMapId() != MapId || !script || script->GetData(HellfireSocrethar::PhaseData) != Exposed ||
+            script->GetGuidData(ConstructActor) != construct->GetGUID() || !IsSocretharParticipant(*script, *player) ||
+            !construct->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) || !player->InSamePhase(construct) ||
+            !player->IsWithinDistInMap(construct, INTERACTION_DISTANCE) ||
+            !player->IsWithinLOS(construct->GetPositionX(), construct->GetPositionY(), construct->GetPositionZ()))
+            return SPELL_FAILED_BAD_TARGETS;
+        auto* vehicle = construct->GetVehicleKit();
+        return vehicle && vehicle->HasEmptySeat(0) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_hfc_socrethar_incomplete_binding::CheckCast);
+    }
+};
+
+class spell_hfc_socrethar_owned_soul : public SpellScript
+{
+    PrepareSpellScript(spell_hfc_socrethar_owned_soul);
+
+    void SelectSoul(WorldObject*& target)
+    {
+        using namespace HellfireSocrethar;
+        auto* caster = GetCaster()->ToCreature();
+        auto const* script = caster ? caster->GetInstanceScript() : nullptr;
+        if (!caster || caster->GetMapId() != MapId || !script || script->GetData(HellfireSocrethar::PhaseData) != Exposed)
+        {
+            target = nullptr;
+            return;
+        }
+
+        auto const construct = script->GetGuidData(ConstructActor);
+        auto const* summon = caster->ToTempSummon();
+        bool const authorized = GetSpellInfo()->Id == EjectSoul
+            ? caster->GetGUID() == construct
+            : caster->GetEntry() == Dominator && summon && summon->GetSummonerGUID() == construct;
+        target = authorized ? caster->GetMap()->GetCreature(script->GetGuidData(SoulActor)) : nullptr;
+    }
+
+    void Register() override
+    {
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_hfc_socrethar_owned_soul::SelectSoul,
+            EFFECT_ALL, TARGET_UNIT_NEARBY_ENTRY);
+    }
+};
+
+struct npc_hfc_socrethar_reinforcement : public CreatureScript
+{
+    npc_hfc_socrethar_reinforcement() : CreatureScript("npc_hfc_socrethar_reinforcement") { }
+
+    struct ReinforcementAI : ScriptedAI
+    {
+        explicit ReinforcementAI(Creature* creature) : ScriptedAI(creature) { }
+
+        void EnterCombat(Unit* target) override
+        {
+            using namespace HellfireSocrethar;
+            switch (me->GetEntry())
+            {
+                case Dominator:
+                    DoCast(me, FelBarrier, true);
+                    events.ScheduleEvent(GiftOfTheManari, 5000);
+                    break;
+                case Shadowcaller:
+                    events.ScheduleEvent(ShadowBoltVolley, 2000);
+                    events.ScheduleEvent(ShadowWordAgony, 5000);
+                    break;
+                case HauntingSoul:
+                    fixation = target->GetGUID();
+                    DoCast(target, GhastlyFixation, true);
+                    break;
+                case Soulstalker:
+                    fixation = target->GetGUID();
+                    DoCast(target, EternalHunger, true);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        void JustDied(Unit*) override
+        {
+            using namespace HellfireSocrethar;
+            if (me->GetEntry() != Dominator)
+                return;
+            if (auto const* script = me->GetInstanceScript())
+                if (auto* soul = me->GetMap()->GetCreature(script->GetGuidData(SoulActor)))
+                    soul->RemoveAurasDueToSpell(FelBarrier, me->GetGUID());
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            using namespace HellfireSocrethar;
+            if (!UpdateVictim())
+                return;
+            if (me->GetEntry() == HauntingSoul)
+            {
+                auto* target = ObjectAccessor::GetUnit(*me, fixation);
+                if (!target || !target->IsAlive())
+                {
+                    target = me->getVictim();
+                    if (!target)
+                        return;
+                    fixation = target->GetGUID();
+                    DoCast(target, GhastlyFixation, true);
+                    me->GetMotionMaster()->MoveChase(target);
+                }
+                if (me->IsWithinMeleeRange(target))
+                {
+                    DoCast(target, VirulentHaunt, true);
+                    me->DespawnOrUnsummon(100);
+                }
+                return;
+            }
+
+            events.Update(diff);
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+            if (me->GetEntry() == Soulstalker && !regenerated && me->HealthBelowPct(50))
+            {
+                regenerated = true;
+                DoCast(me, SoulRegeneration);
+                return;
+            }
+            switch (auto const spell = events.ExecuteEvent())
+            {
+                case GiftOfTheManari:
+                case ShadowWordAgony:
+                case ShadowBoltVolley:
+                    if (auto* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.f, true))
+                        DoCast(target, spell);
+                    if (spell != GiftOfTheManari)
+                        events.ScheduleEvent(spell, spell == ShadowBoltVolley ? 4500 : 10000);
+                    break;
+                default:
+                    break;
+            }
+            DoMeleeAttackIfReady();
+        }
+
+        EventMap events;
+        ObjectGuid fixation;
+        bool regenerated = false;
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        auto const* summon = creature->ToTempSummon();
+        auto const* script = creature->GetInstanceScript();
+        if (creature->GetMapId() == HellfireSocrethar::MapId && summon && script &&
+            summon->GetSummonerGUID() == script->GetGuidData(HellfireSocrethar::ConstructActor))
+            return new ReinforcementAI(creature);
+        return new ScriptedAI(creature);
     }
 };
 
@@ -372,6 +673,22 @@ public:
         GuidSet AssaultLooters;
         GuidSet AssaultTomeWinners;
         uint32 AssaultEmptyTime = 0;
+        HellfireSocrethar::Phase SocretharPhase = HellfireSocrethar::Bound;
+        ObjectGuid SocretharConstruct;
+        ObjectGuid SocretharSoul;
+        ObjectGuid SocretharPuller;
+        ObjectGuid SocretharGroup;
+        ObjectGuid SocretharChest;
+        ObjectGuid SocretharRecipient;
+        GuidSet SocretharLooters;
+        GuidSet SocretharTomeWinners;
+        GuidSet SocretharReinforcements;
+        EventMap SocretharEvents;
+        float SocretharSoulHealth = 100.f;
+        uint32 SocretharEmptyTime = 0;
+        uint8 SocretharFailedExposures = 0;
+        uint8 SocretharPortalSet = 0;
+        bool SocretharRestartPending = false;
 
         auto FindCouncilMember(ObjectGuid const& guid)
         {
@@ -398,7 +715,280 @@ public:
             return encounter && (GetCompletedEncounterMask() & (1u << encounter->Bit));
         }
 
-        void RecordAssaultLoot(Creature const& gate)
+        bool HasSocretharVictory() const
+        {
+            auto const* encounter = sDungeonEncounterStore.LookupEntry(HellfireSocrethar::Encounter);
+            return encounter && (GetCompletedEncounterMask() & (1u << encounter->Bit));
+        }
+
+        Player* FindSocretharParticipant(Creature const& construct)
+        {
+            for (auto const& reference : instance->GetPlayers())
+                if (auto* player = reference.getSource(); player && player->IsAlive() &&
+                    IsSocretharParticipant(*this, *player) && player->InSamePhase(&construct) &&
+                    player->IsWithinDistInMap(&construct, 100.f) &&
+                    player->IsWithinDist2d(construct.GetHomePosition().GetPositionX(), construct.GetHomePosition().GetPositionY(), 100.f))
+                    return player;
+            return nullptr;
+        }
+
+        void ClearSocretharReinforcements()
+        {
+            GuidSet summons;
+            summons.swap(SocretharReinforcements);
+            for (auto const& guid : summons)
+                if (auto* creature = instance->GetCreature(guid))
+                    creature->DespawnOrUnsummon(100);
+            SocretharEvents.Reset();
+        }
+
+        void SummonSocretharWave(Creature& construct, uint32 entry, Player& fallback)
+        {
+            using namespace HellfireSocrethar;
+            // The central room and its two entrances delimit the reconstructed portal positions.
+            Position pos;
+            switch (entry)
+            {
+                case Dominator: pos.Relocate(SocretharPortalSet % 2 ? 3754.f : 3834.f, 2322.f, 191.f); break;
+                case HauntingSoul: pos.Relocate(3797.f, SocretharPortalSet % 2 ? 2374.f : 2270.f, 193.f); break;
+                case Shadowcaller: pos.Relocate(3797.f, SocretharPortalSet % 2 ? 2270.f : 2374.f, 193.f); break;
+                default: return;
+            }
+            if (entry == Dominator)
+                if (auto* soul = instance->GetCreature(SocretharSoul))
+                    soul->CastSpell(soul, DominatorWarning, true);
+
+            std::vector<Player*> targets;
+            if (entry == HauntingSoul)
+                for (auto const& reference : instance->GetPlayers())
+                    if (auto* player = reference.getSource(); player && player->IsAlive() &&
+                        IsSocretharParticipant(*this, *player) && player->IsWithinDistInMap(&construct, 100.f))
+                        targets.push_back(player);
+
+            int const count = entry == HauntingSoul ? 6 : 1;
+            for (int i = 0; i < count; ++i)
+            {
+                auto spawn = pos;
+                spawn.m_positionX += (i - count / 2) * 2.f;
+                construct.UpdateGroundPositionZ(spawn.m_positionX, spawn.m_positionY, spawn.m_positionZ);
+                auto* add = construct.SummonCreature(entry, spawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5000);
+                if (!add)
+                {
+                    TC_LOG_ERROR("scripts", "Socrethar could not summon reinforcement %u in instance %u", entry, instance->GetInstanceId());
+                    continue;
+                }
+                auto* target = targets.empty() ? &fallback : targets[urand(0, uint32(targets.size() - 1))];
+                add->AI()->AttackStart(target);
+            }
+        }
+
+        void ScheduleSocretharBound()
+        {
+            using namespace HellfireSocrethar;
+            SocretharEvents.Reset();
+            if (instance->GetDifficultyID() == DIFFICULTY_MYTHIC_RAID)
+            {
+                SocretharEvents.ScheduleEvent(ApocalypticFelburst, 12000);
+                SocretharEvents.ScheduleEvent(SummonSoulstalker, 30000);
+            }
+        }
+
+        void ExposeSocrethar(Creature& construct)
+        {
+            using namespace HellfireSocrethar;
+            auto* player = FindSocretharParticipant(construct);
+            if (!player || SocretharFailedExposures >= 3)
+                return;
+
+            Position const position = construct.GetNearPosition(5.f, 0.f);
+            auto* soul = construct.GetVehicleKit() ? construct.SummonCreature(Soul, position, TEMPSUMMON_MANUAL_DESPAWN) : nullptr;
+            if (!soul)
+            {
+                ++SocretharFailedExposures;
+                TC_LOG_ERROR("scripts", "Socrethar failed to eject the soul in instance %u, attempt %u of 3",
+                    instance->GetInstanceId(), unsigned(SocretharFailedExposures));
+                return;
+            }
+
+            SocretharFailedExposures = 0;
+            SocretharSoul = soul->GetGUID();
+            SocretharPhase = Exposed;
+            SocretharPortalSet = urand(0, 1);
+            SocretharEvents.Reset();
+            SocretharEvents.ScheduleEvent(Dominator, 12000);
+            SocretharEvents.ScheduleEvent(HauntingSoul, 30000);
+            SocretharEvents.ScheduleEvent(Shadowcaller, 45000);
+            SocretharEvents.ScheduleEvent(RotatePortals, 140000);
+            soul->SetHealth(std::max<uint64>(1, CalculatePct(soul->GetMaxHealth(), SocretharSoulHealth)));
+            soul->setRegeneratingHealth(false);
+            construct.InterruptNonMeleeSpells(true);
+            construct.CombatStop(true);
+            construct.DeleteThreatList();
+            construct.SetReactState(REACT_PASSIVE);
+            construct.setFaction(player->getFaction());
+            construct.SetFullHealth();
+            construct.setRegeneratingHealth(false);
+            construct.RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
+            construct.SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+            construct.CastSpell(soul, EjectSoul, true);
+            player->CastSpell(player, EjectionConversation, true);
+            soul->AI()->AttackStart(player);
+            SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, &construct);
+            SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, soul);
+        }
+
+        void ReturnToSocretharConstruct(Creature& construct)
+        {
+            if (auto* soul = instance->GetCreature(SocretharSoul))
+            {
+                SocretharSoulHealth = soul->GetHealthPct();
+                SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, soul);
+                soul->DespawnOrUnsummon();
+            }
+            SocretharSoul.Clear();
+            SocretharPhase = HellfireSocrethar::Returning;
+            ClearSocretharReinforcements();
+            construct.RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+            SocretharRestartPending = true;
+        }
+
+        void FinishSocrethar(Creature& soul, Unit* killer)
+        {
+            using namespace HellfireSocrethar;
+            auto* recipient = soul.GetLootRecipient();
+            if (SocretharPhase != Exposed || HasSocretharVictory() || soul.IsAlive() || !recipient ||
+                !IsSocretharParticipant(*this, *recipient))
+                return;
+
+            CreditScriptedEncounter(Construct, &soul, killer);
+            if (!HasSocretharVictory())
+                return;
+
+            SocretharPhase = Defeated;
+            SocretharRecipient = recipient->GetGUID();
+            ClearSocretharReinforcements();
+            RecordTrophiesLoot(soul, Construct, SocretharLooters, SocretharTomeWinners);
+            SetBossState(DATA_SOCRETHAR_ETERNAL, DONE);
+            if (auto* construct = instance->GetCreature(SocretharConstruct))
+            {
+                if (auto* vehicle = construct->GetVehicleKit())
+                    vehicle->RemoveAllPassengers();
+                construct->DespawnOrUnsummon(100);
+            }
+            SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, &soul);
+            SendEncounterUnit(ENCOUNTER_FRAME_INSTANCE_END, &soul);
+            if (instance->GetDifficultyID() != DIFFICULTY_LFR_RAID)
+                instance->PermBindAllPlayers(recipient);
+            for (auto const& reference : instance->GetPlayers())
+                if (auto* player = reference.getSource(); player && SocretharLooters.count(player->GetGUID()))
+                    soul.CastSpell(player, BonusRoll, true);
+            if (!soul.SummonGameObject(Trophies, 3796.46f, 2402.76f, 189.427f, 0.f, 0.f, 0.f, 0.f, 1.f, 7 * DAY,
+                ObjectGuid::Empty, nullptr, false))
+                TC_LOG_ERROR("scripts", "Socrethar defeated in instance %u but his trophies could not be published", instance->GetInstanceId());
+        }
+
+        void UpdateSocrethar(uint32 diff)
+        {
+            using namespace HellfireSocrethar;
+            if (GetBossState(DATA_SOCRETHAR_ETERNAL) != IN_PROGRESS)
+                return;
+            auto* construct = instance->GetCreature(SocretharConstruct);
+            auto* player = construct ? FindSocretharParticipant(*construct) : nullptr;
+            auto* soul = SocretharPhase == Exposed ? instance->GetCreature(SocretharSoul) : nullptr;
+            if (!player || SocretharFailedExposures >= 3 || (SocretharPhase == Exposed && !soul))
+            {
+                SocretharEmptyTime += diff;
+                if (SocretharEmptyTime < 6000)
+                    return;
+                if (player && SocretharPhase == Exposed && !soul)
+                    TC_LOG_ERROR("scripts", "Socrethar lost the active soul in instance %u", instance->GetInstanceId());
+                if (soul)
+                {
+                    SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, soul);
+                    soul->DespawnOrUnsummon();
+                }
+                SocretharSoul.Clear();
+                SocretharPuller.Clear();
+                SocretharGroup.Clear();
+                SocretharSoulHealth = 100.f;
+                SocretharEmptyTime = 0;
+                SocretharFailedExposures = 0;
+                SocretharRestartPending = false;
+                SocretharPhase = Bound;
+                ClearSocretharReinforcements();
+                SetBossState(DATA_SOCRETHAR_ETERNAL, NOT_STARTED);
+                if (construct)
+                {
+                    if (auto* vehicle = construct->GetVehicleKit())
+                        vehicle->RemoveAllPassengers();
+                    construct->setFaction(construct->GetCreatureTemplate()->faction);
+                    construct->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+                    construct->Respawn(true, 1);
+                    SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, construct);
+                    SendEncounterUnit(ENCOUNTER_FRAME_INSTANCE_END, construct);
+                }
+                return;
+            }
+            SocretharEmptyTime = 0;
+            if (SocretharPhase == Returning && SocretharRestartPending)
+            {
+                SocretharRestartPending = false;
+                if (auto* vehicle = construct->GetVehicleKit())
+                    vehicle->RemoveAllPassengers();
+                construct->Respawn(true, 1);
+                return;
+            }
+            if (SocretharPhase == Returning && construct->IsAlive())
+            {
+                SocretharPhase = Bound;
+                construct->setFaction(construct->GetCreatureTemplate()->faction);
+                construct->SetReactState(REACT_AGGRESSIVE);
+                construct->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
+                construct->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+                construct->AI()->AttackStart(player);
+                SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, construct);
+                ScheduleSocretharBound();
+                return;
+            }
+            if (SocretharPhase == Exposed && !construct->GetCharmerGUID())
+                construct->setFaction(player->getFaction());
+
+            SocretharEvents.Update(diff);
+            while (auto const event = SocretharEvents.ExecuteEvent())
+            {
+                switch (event)
+                {
+                    case ApocalypticFelburst:
+                        construct->CastSpell(player, ApocalypticFelburst, false);
+                        SocretharEvents.ScheduleEvent(event, 22000);
+                        break;
+                    case SummonSoulstalker:
+                        if (construct->CastSpell(player->GetPosition(), SummonSoulstalker, true) != SPELL_CAST_OK)
+                            TC_LOG_ERROR("scripts", "Socrethar could not cast the native Soulstalker summon in instance %u", instance->GetInstanceId());
+                        SocretharEvents.ScheduleEvent(event, 45000);
+                        break;
+                    case Dominator:
+                    case Shadowcaller:
+                    case HauntingSoul:
+                        SummonSocretharWave(*construct, event, *player);
+                        if (event == Dominator && instance->GetDifficultyID() == DIFFICULTY_MYTHIC_RAID)
+                            break;
+                        SocretharEvents.ScheduleEvent(event, event == Dominator ? 60000 : event == HauntingSoul ? 30000 : 18000);
+                        break;
+                    case RotatePortals:
+                        ++SocretharPortalSet;
+                        SocretharEvents.RescheduleEvent(Dominator, 12000);
+                        SocretharEvents.RescheduleEvent(HauntingSoul, 30000);
+                        SocretharEvents.RescheduleEvent(Shadowcaller, 45000);
+                        SocretharEvents.ScheduleEvent(event, 140000);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        void RecordTrophiesLoot(Creature const& defeated, uint32 receiptEntry, GuidSet& looters, GuidSet& tomeWinners)
         {
             std::array const raidModes{DIFFICULTY_NORMAL_RAID, DIFFICULTY_HEROIC_RAID, DIFFICULTY_MYTHIC_RAID, DIFFICULTY_LFR_RAID};
             auto const mode = instance->GetDifficultyID();
@@ -408,19 +998,23 @@ public:
             for (auto const& reference : instance->GetPlayers())
             {
                 auto* player = reference.getSource();
-                if (!player || !IsAssaultParticipant(*this, *player) || !player->InSamePhase(&gate) ||
-                    !player->IsWithinDist2d(3981.9f, -655.0f, 160.0f))
+                if (!player || !player->InSamePhase(&defeated))
+                    continue;
+                bool const eligible = receiptEntry == HellfireAssault::MarTak
+                    ? IsAssaultParticipant(*this, *player) && player->IsWithinDist2d(3981.9f, -655.0f, 160.0f)
+                    : IsSocretharParticipant(*this, *player) && player->IsWithinDistInMap(&defeated, 100.f);
+                if (!eligible)
                     continue;
 
-                AssaultLooters.insert(player->GetGUID());
-                if (std::any_of(raidModes.begin(), raidModes.end(), [player](Difficulty previous)
-                    { return player->IsPlayerLootCooldown(HellfireAssault::MarTak, TYPE_CREATURE, previous); }))
+                looters.insert(player->GetGUID());
+                if (std::any_of(raidModes.begin(), raidModes.end(), [player, receiptEntry](Difficulty previous)
+                    { return player->IsPlayerLootCooldown(receiptEntry, TYPE_CREATURE, previous); }))
                     continue;
 
                 if (player->GetQuestStatus(HellfireChaosTomes::Quest) == QUEST_STATUS_INCOMPLETE &&
                     player->HasQuestForItem(HellfireChaosTomes::Tome) && roll_chance_i(HellfireChaosTomes::DropChance))
-                    AssaultTomeWinners.insert(player->GetGUID());
-                player->AddPlayerLootCooldown(HellfireAssault::MarTak, gate.GetGUIDLow(), TYPE_CREATURE, true, mode);
+                    tomeWinners.insert(player->GetGUID());
+                player->AddPlayerLootCooldown(receiptEntry, defeated.GetGUIDLow(), TYPE_CREATURE, true, mode);
             }
         }
 
@@ -493,12 +1087,15 @@ public:
             static DoorData const doors[] =
             {
                 { HellfireHighCouncil::Entrance, DATA_COUNCIL, DOOR_TYPE_ROOM, 0 },
+                { HellfireSocrethar::EntranceNorth, DATA_SOCRETHAR_ETERNAL, DOOR_TYPE_ROOM, 0 },
+                { HellfireSocrethar::EntranceSouth, DATA_SOCRETHAR_ETERNAL, DOOR_TYPE_ROOM, 0 },
                 {}
             };
             static DungeonEncounterData const encounters[] =
             {
                 { DATA_HELLFIRE_ASSAULT, { HellfireAssault::Encounter } },
-                { DATA_COUNCIL, { HellfireHighCouncil::Encounter } }
+                { DATA_COUNCIL, { HellfireHighCouncil::Encounter } },
+                { DATA_SOCRETHAR_ETERNAL, { HellfireSocrethar::Encounter } }
             };
             LoadDoorData(doors);
             LoadDungeonEncounterData(encounters);
@@ -514,27 +1111,32 @@ public:
                     object->SetGoState(GO_STATE_ACTIVE);
                 return;
             }
-            if (object->GetEntry() != HellfireAssault::Trophies || object->GetDBTableGUIDLow() ||
-                !AssaultChest.IsEmpty() || !HasAssaultVictory())
+            bool const assault = object->GetEntry() == HellfireAssault::Trophies;
+            if ((!assault && object->GetEntry() != HellfireSocrethar::Trophies) || object->GetDBTableGUIDLow())
                 return;
 
-            if (object->GetSummonerGUID() != AssaultGate)
+            auto& chest = assault ? AssaultChest : SocretharChest;
+            if (!chest.IsEmpty() || object->GetSummonerGUID() != (assault ? AssaultGate : SocretharSoul) ||
+                !(assault ? HasAssaultVictory() : SocretharPhase == HellfireSocrethar::Defeated))
                 return;
-            auto* recipient = ObjectAccessor::GetPlayer(*object, AssaultRecipient);
+            auto* recipient = ObjectAccessor::GetPlayer(*object, assault ? AssaultRecipient : SocretharRecipient);
             if (!recipient || recipient->GetMap() != instance)
                 return;
             object->SetLootRecipient(recipient);
-            for (auto const& looter : AssaultLooters)
+            for (auto const& looter : assault ? AssaultLooters : SocretharLooters)
                 object->AddPlayerInPersonnalVisibilityList(looter);
-            AssaultChest = object->GetGUID();
+            chest = object->GetGUID();
         }
 
         void OnLootChestOpen(Player* player, Loot* loot, GameObject const* chest) override
         {
-            if (!chest || chest->GetEntry() != HellfireAssault::Trophies)
+            if (!chest || (chest->GetEntry() != HellfireAssault::Trophies && chest->GetEntry() != HellfireSocrethar::Trophies))
                 return;
 
-            if (chest->GetGUID() != AssaultChest || (loot->personal && !AssaultLooters.count(player->GetGUID())))
+            bool const assault = chest->GetEntry() == HellfireAssault::Trophies;
+            auto const& looters = assault ? AssaultLooters : SocretharLooters;
+            auto const& winners = assault ? AssaultTomeWinners : SocretharTomeWinners;
+            if (chest->GetGUID() != (assault ? AssaultChest : SocretharChest) || (loot->personal && !looters.count(player->GetGUID())))
             {
                 loot->items.clear();
                 loot->quest_items.clear();
@@ -546,17 +1148,17 @@ public:
                 {
                     item.loot_restricted = true;
                     if (item.item.ItemID != HellfireChaosTomes::Tome)
-                        item.allowedGUIDs = AssaultLooters;
+                        item.allowedGUIDs = looters;
                     else
                     {
                         item.freeforall = true;
                         item.follow_loot_rules = false;
-                        item.allowedGUIDs = AssaultTomeWinners;
+                        item.allowedGUIDs = winners;
                     }
                 }
             if (!loot->personal)
                 for (auto const& reference : instance->GetPlayers())
-                    if (auto* eligible = reference.getSource(); eligible && AssaultTomeWinners.count(eligible->GetGUID()))
+                    if (auto* eligible = reference.getSource(); eligible && winners.count(eligible->GetGUID()))
                         loot->FillQuestLoot(eligible);
         }
 
@@ -565,6 +1167,19 @@ public:
             InstanceScript::OnCreatureCreate(creature);
             uint32 const entry = creature->GetEntry();
             auto const spawn = creature->GetDBTableGUIDLow();
+            if (entry == HellfireSocrethar::Construct && spawn == HellfireSocrethar::ConstructSpawn)
+            {
+                SocretharConstruct = creature->GetGUID();
+                creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+                if (HasSocretharVictory())
+                    creature->DespawnOrUnsummon(100);
+                return;
+            }
+            if (auto const* summon = creature->ToTempSummon(); summon && !SocretharConstruct.IsEmpty() &&
+                summon->GetSummonerGUID() == SocretharConstruct &&
+                (entry == HellfireSocrethar::Dominator || entry == HellfireSocrethar::Shadowcaller ||
+                    entry == HellfireSocrethar::HauntingSoul || entry == HellfireSocrethar::Soulstalker))
+                SocretharReinforcements.insert(creature->GetGUID());
             if (entry == HellfireAssault::Gate && spawn == HellfireAssault::GateSpawn)
                 AssaultGate = creature->GetGUID();
             else if (entry == HellfireAssault::MarTak && spawn == HellfireAssault::MarTakSpawn)
@@ -599,6 +1214,7 @@ public:
         void OnCreatureRemove(Creature* creature) override
         {
             InstanceScript::OnCreatureRemove(creature);
+            SocretharReinforcements.erase(creature->GetGUID());
             if (!creature->IsAlive())
                 return;
             for (auto& member : Council)
@@ -613,6 +1229,17 @@ public:
 
         void CreatureDies(Creature* creature, Unit* killer) override
         {
+            if (creature->GetGUID() == SocretharConstruct)
+            {
+                if (SocretharPhase == HellfireSocrethar::Exposed && creature->isDead())
+                    ReturnToSocretharConstruct(*creature);
+                return;
+            }
+            if (creature->GetGUID() == SocretharSoul)
+            {
+                FinishSocrethar(*creature, killer);
+                return;
+            }
             if (!HellfireHighCouncil::IsMember(creature->GetEntry()) || HasCouncilVictory() || creature->IsAlive() ||
                 !creature->IsDamageEnoughForLootingAndReward() || !creature->GetLootRecipient())
                 return;
@@ -639,6 +1266,21 @@ public:
         void EnterCombatForScript(Creature* creature, Unit* enemy) override
         {
             InstanceScript::EnterCombatForScript(creature, enemy);
+            if (creature->GetGUID() == SocretharConstruct)
+            {
+                auto* player = enemy ? enemy->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+                if (player && player->GetMap() == instance && player->CanContact() && !player->IsSpectator() &&
+                    !player->isGameMaster() && !HasSocretharVictory() && SetBossState(DATA_SOCRETHAR_ETERNAL, IN_PROGRESS))
+                {
+                    SocretharPuller = player->GetGUID();
+                    if (auto const* group = player->GetGroup())
+                        SocretharGroup = group->GetGUID();
+                    ScheduleSocretharBound();
+                    SendEncounterUnit(ENCOUNTER_FRAME_INSTANCE_START, creature);
+                    SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, creature);
+                }
+                return;
+            }
             if (creature->GetEntry() == HellfireAssault::MarTak && creature->GetDBTableGUIDLow() == HellfireAssault::MarTakSpawn)
             {
                 auto* attacker = enemy ? enemy->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
@@ -665,6 +1307,14 @@ public:
 
         void SetGuidData(uint32 type, ObjectGuid guid) override
         {
+            if (type == HellfireSocrethar::ConstructDepleted)
+            {
+                if (guid == SocretharConstruct && SocretharPhase == HellfireSocrethar::Bound &&
+                    GetBossState(DATA_SOCRETHAR_ETERNAL) == IN_PROGRESS && !HasSocretharVictory())
+                    if (auto* construct = instance->GetCreature(guid); construct && construct->IsAlive())
+                        ExposeSocrethar(*construct);
+                return;
+            }
             if (type == HellfireAssault::GateVictory && GetBossState(DATA_HELLFIRE_ASSAULT) == IN_PROGRESS && !HasAssaultVictory())
             {
                 auto* gate = instance->GetCreature(guid);
@@ -676,7 +1326,7 @@ public:
                 CreditScriptedEncounter(HellfireAssault::MarTak, gate, gate->GetLootRecipient());
                 if (HasAssaultVictory())
                 {
-                    RecordAssaultLoot(*gate);
+                    RecordTrophiesLoot(*gate, HellfireAssault::MarTak, AssaultLooters, AssaultTomeWinners);
                     SetBossState(DATA_HELLFIRE_ASSAULT, DONE);
                     HandleGameObject(AssaultDoor, true);
                     for (auto const& cannonGuid : AssaultCannons)
@@ -695,6 +1345,7 @@ public:
         void Update(uint32 diff) override
         {
             UpdateAssault(diff);
+            UpdateSocrethar(diff);
             if (!CouncilEvadeDelay)
                 return;
             if (CouncilEvadeDelay > diff)
@@ -735,6 +1386,8 @@ public:
 
         uint32 GetData(uint32 type) const override
         {
+            if (type == HellfireSocrethar::PhaseData)
+                return SocretharPhase;
             if (type == HellfireCitadelAttunements::IronReaverEncounter)
                 if (DungeonEncounterEntry const* reaver = sDungeonEncounterStore.LookupEntry(HellfireCitadelAttunements::IronReaverEncounter))
                     return (GetCompletedEncounterMask() & (1u << reaver->Bit)) != 0;
@@ -743,6 +1396,16 @@ public:
 
         ObjectGuid GetGuidData(uint32 type) const override
         {
+            if (type == HellfireSocrethar::ConstructActor)
+                return SocretharConstruct;
+            if (type == HellfireSocrethar::SoulActor)
+                return SocretharSoul;
+            if (type == HellfireSocrethar::VictoryChest)
+                return SocretharChest;
+            if (type == HellfireSocrethar::PullPlayer)
+                return SocretharPuller;
+            if (type == HellfireSocrethar::PullGroup)
+                return SocretharGroup;
             if (type == HellfireAssault::VictoryChest)
                 return AssaultChest;
             if (type == HellfireAssault::PullPlayer)
@@ -793,6 +1456,11 @@ void AddSC_instance_hellfire_citadel()
     new instance_hellfire_citadel();
     new npc_hfc_assault_cannon();
     new npc_hfc_assault_gate();
+    new npc_hfc_socrethar_construct();
+    new npc_hfc_socrethar_soul();
+    new npc_hfc_socrethar_reinforcement();
+    RegisterSpellScript(spell_hfc_socrethar_incomplete_binding);
+    RegisterSpellScript(spell_hfc_socrethar_owned_soul);
     RegisterCreatureAI(npc_hfc_attunement_portal);
     RegisterSpellScript(spell_hfc_attunement_flight);
     RegisterAuraScript(spell_hfc_attunement_flight_timeout);

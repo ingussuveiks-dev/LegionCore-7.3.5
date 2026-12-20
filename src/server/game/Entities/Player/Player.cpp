@@ -138,6 +138,7 @@
 #include "DraenorDungeonDailies.h"
 #include "DraenorNumismatics.h"
 #include "HellfireAssault.h"
+#include "HellfireSocrethar.h"
 #include "HellfireCitadelAttunements.h"
 #include "HighmaulRingLoot.h"
 #include "FoundryQuestVault.h"
@@ -12712,10 +12713,12 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
             return;
         }
 
-        if (go->GetMapId() == HellfireAssault::MapId && go->GetEntry() == HellfireAssault::Trophies)
+        if (go->GetMapId() == HellfireAssault::MapId &&
+            (go->GetEntry() == HellfireAssault::Trophies || go->GetEntry() == HellfireSocrethar::Trophies))
         {
             auto const* script = GetInstanceScript();
-            if (!IsAlive() || IsSpectator() || !script || script->GetGuidData(HellfireAssault::VictoryChest) != guid ||
+            uint32 const chest = go->GetEntry() == HellfireAssault::Trophies ? HellfireAssault::VictoryChest : HellfireSocrethar::VictoryChest;
+            if (!IsAlive() || IsSpectator() || !script || script->GetGuidData(chest) != guid ||
                 !go->IsInPersonnalVisibilityList(GetGUID()))
             {
                 SendLootRelease(guid);

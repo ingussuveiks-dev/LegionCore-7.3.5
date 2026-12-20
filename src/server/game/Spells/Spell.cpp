@@ -32,6 +32,7 @@
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "HonoringSuccess.h"
+#include "HellfireSocrethar.h"
 #include "DynamicObject.h"
 #include "Garrison.h"
 #include "GridNotifiers.h"
@@ -8008,9 +8009,20 @@ SpellCastResult Spell::CheckCast(bool strict)
                 return SPELL_FAILED_DONT_REPORT;
 
             // Hackfix for Raigonn
-            if (m_caster->GetEntry() != WORLD_TRIGGER && target->GetEntry() != 56895) // Ignore LOS for gameobjects casts (wrongly casted by a trigger)
-                if ((!canHitTargetInLOS) && !DisableMgr::IsDisabledFor(DISABLE_TYPE_SPELL, m_spellInfo->Id, nullptr, SPELL_DISABLE_LOS) && !m_caster->IsWithinLOSInMap(target))
+            if (m_caster->GetEntry() != WORLD_TRIGGER && target->GetEntry() != 56895 && // Gameobject casts use a trigger.
+                !canHitTargetInLOS && !DisableMgr::IsDisabledFor(DISABLE_TYPE_SPELL, m_spellInfo->Id, nullptr, SPELL_DISABLE_LOS))
+            {
+                // Incomplete Binding is used from the vehicle's ground-level access point.
+                // The Construct's tall model projects its usual spell contact point above that opening.
+                bool const boardConstruct = m_spellInfo->Id == HellfireSocrethar::ControlSpell &&
+                    target->GetMapId() == HellfireSocrethar::MapId && target->GetEntry() == HellfireSocrethar::Construct &&
+                    target->ToCreature() && target->ToCreature()->GetDBTableGUIDLow() == HellfireSocrethar::ConstructSpawn;
+                bool const visible = boardConstruct
+                    ? m_caster->IsInMap(target) && m_caster->IsWithinLOS(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ())
+                    : m_caster->IsWithinLOSInMap(target);
+                if (!visible)
                     return SPELL_FAILED_LINE_OF_SIGHT;
+            }
 
             if (/*m_spellInfo->Categories.DefenseType != SPELL_DAMAGE_CLASS_MELEE &&*/ !IsTriggered() && m_caster->IsVisionObscured(target))
             {

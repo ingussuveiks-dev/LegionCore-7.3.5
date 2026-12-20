@@ -17,7 +17,7 @@ instance = "@instance_hellfire_citadel_InstanceMapScript@instance_hellfire_citad
 cannon = "?MoveInLineOfSight@HellfireAssaultCannonAI@"
 damage = "?DamageTaken@HellfireAssaultGateAI@"
 victory = "?SetGuidData" + instance
-weekly = "?RecordAssaultLoot" + instance
+weekly = "?RecordTrophiesLoot" + instance
 loot = "?SendLoot@Player@@"
 for caller, callee in (
     (cannon, "?ProcessEventsFor@SmartScript@@"),

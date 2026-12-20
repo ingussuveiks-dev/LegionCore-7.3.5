@@ -27,10 +27,12 @@ void RequireChaos(bool condition, char const* message)
     Require(condition, message);
 }
 
-void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false)
+void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false, bool socretharProbe = false)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute(assaultProbe
+    WorldDatabase.DirectExecute(socretharProbe
+        ? "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(503186,503222) OR id IN(96233,96234)"
+        : assaultProbe
         ? "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(503155,503158,503273,503294) OR id IN(96233,96234)"
         : "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(503821,503815,503866,504072,504160,504737,503799,504081,504735,504290,504707,504244) OR id IN(96233,96234)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
@@ -38,7 +40,7 @@ void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false)
     WorldDatabase.DirectExecute("ALTER TABLE creature_template_addon ADD PRIMARY KEY(entry)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoint_data_script SELECT * FROM legion_world.waypoint_data_script WHERE id IN(457700,457730)");
     WorldDatabase.DirectExecute("ALTER TABLE waypoint_data_script ADD PRIMARY KEY(id,point)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(189647,189665)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(189647,189665,183023,184053,190466)");
     WorldDatabase.DirectExecute("ALTER TABLE spell_script_names ADD PRIMARY KEY(spell_id,ScriptName)");
     for (auto const* name : {"creature", "creature_template", "creature_template_addon", "waypoint_data_script", "spell_script_names"})
     {
@@ -50,7 +52,7 @@ void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false)
     RequireChaos(shortcuts, "The probe needs the released Citadel shortcut migration");
     ApplyHighmaulMigration(shortcuts);
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_template SELECT * FROM legion_world.instance_template WHERE map=1448");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters SELECT * FROM legion_world.instance_encounters WHERE entry IN(1777,1778,1783,1784,1785,1786,1787,1788,1795,1798,1799,1800)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE instance_encounters SELECT * FROM legion_world.instance_encounters WHERE entry IN(1777,1778,1783,1784,1785,1786,1787,1788,1794,1795,1798,1799,1800)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(89890,90199,90269,90284,90378,90435,90316,91349,91331,93068,92146,921420,921440)");
     if (auto const* update = std::getenv("LEGION_HFC_TOMES_UPDATE"))
     {
@@ -103,12 +105,45 @@ void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false)
         if (auto const* update = std::getenv("LEGION_HFC_ASSAULT_UPDATE"))
             ApplyHighmaulMigration(update);
     }
-    else if (std::getenv("LEGION_HFC_ASSAULT_BINDINGS"))
+    if (socretharProbe)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_ai_instance SELECT * FROM legion_world.creature_ai_instance WHERE instanceId=1448 AND entry=90296");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts (PRIMARY KEY(entryorguid,source_type,id,link)) "
+            "SELECT * FROM legion_world.smart_scripts WHERE (source_type=0 AND entryorguid IN(90296,95795)) "
+            "OR (source_type=9 AND entryorguid IN(9579500,9579501))");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions "
+            "WHERE (SourceTypeOrReferenceId=22 AND SourceEntry IN(90296,95795)) OR "
+            "(SourceTypeOrReferenceId=13 AND SourceEntry IN(183023,184053,190466))");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE map=1448 AND guid IN(145596,145597)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=243568");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=90296");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_linked_spell SELECT * FROM legion_world.spell_linked_spell "
+            "WHERE ABS(spell_trigger) IN(180008,180221,182051,183023,184053,189541,190466)");
+        for (auto const* name : {"creature_ai_instance", "smart_scripts", "conditions", "gameobject", "instance_encounters",
+            "creature_template", "gameobject_loot_template", "npc_spellclick_spells", "spell_script_names"})
+        {
+            auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
+            RequireChaos(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                "The Socrethar migration requires isolated encounter inputs");
+        }
+        if (auto const* update = std::getenv("LEGION_HFC_SOCRETHAR_UPDATE"))
+            ApplyHighmaulMigration(update);
+    }
+    if (!assaultProbe && std::getenv("LEGION_HFC_ASSAULT_BINDINGS"))
     {
         // Retained loot probes use only their own spawns, while script registration
         // still checks every binding that will be installed in this release.
         WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_hfc_assault_cannon' WHERE entry=90018");
         WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_hfc_assault_gate' WHERE entry=90019");
+    }
+    if (!socretharProbe && std::getenv("LEGION_HFC_SOCRETHAR_BINDINGS"))
+    {
+        WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_hfc_socrethar_construct' WHERE entry=90296");
+        WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_hfc_socrethar_soul' WHERE entry=92330");
+        WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_hfc_socrethar_reinforcement' WHERE entry IN(91938,91941,92767,95101)");
+        WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names(spell_id,ScriptName) VALUES "
+            "(183023,'spell_hfc_socrethar_owned_soul'),(184053,'spell_hfc_socrethar_owned_soul'),"
+            "(190466,'spell_hfc_socrethar_incomplete_binding')");
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -146,20 +181,22 @@ void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false)
     sObjectMgr->LoadInstanceEncounters();
     LootIdSet used;
     LootTemplates_Creature.LoadAndCollectLootIds(used);
-    if (assaultProbe)
+    if (assaultProbe || socretharProbe)
         LootTemplates_Gameobject.LoadAndCollectLootIds(used);
 
+    if (socretharProbe)
+        sScriptDataStore->LoadSpellScriptNames();
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_instance_hellfire_citadel();
     sScriptMgr->SwapScriptContext(true);
 
-    ObjectAccessor::SetGuidSize(HighGuid::Player, assaultProbe ? 360880 : councilProbe ? 360720 : 360660);
+    ObjectAccessor::SetGuidSize(HighGuid::Player, socretharProbe ? 360980 : assaultProbe ? 360880 : councilProbe ? 360720 : 360660);
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 510000);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 510000);
     sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(510000);
     HashMapHolder<Pet>::SetSize(300);
     sObjectMgr->LoadCreatures();
-    if (councilProbe || assaultProbe)
+    if (councilProbe || assaultProbe || socretharProbe)
     {
         sObjectMgr->LoadTempSummons();
         sObjectMgr->LoadCreatureAIInstance();
@@ -168,7 +205,7 @@ void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false)
             sSmartWaypointMgr->LoadFromDB();
         sSmartScriptMgr->LoadSmartAIFromDB();
         sConditionMgr->LoadConditions();
-        if (assaultProbe)
+        if (assaultProbe || socretharProbe)
         {
             sObjectMgr->LoadNPCSpellClickSpells();
             sSpellMgr->LoadSpellLinked();
