@@ -1,0 +1,19 @@
+# Commando Drop un atgriešanās Valormokā (24434)
+
+Lorekeeper's Summoning Stone `36918/97978` pieņēma piecu Lorekeeper nāvju uzdevumu, bet pēc atlīdzības trūka Andorel ainas, Gob Squad un atgriešanās izvēles. Darba 7.3.5 datos saglabājušās burvestības `69590` un `69589` Andorel attēlam, `69594`–`69598` pieciem komandas dalībniekiem, `69588` pārnesei un sākotnējie dialogi. Trūka akmens izvēlnes, notikumu saišu un burvestību galamērķu.
+
+Pēc īstās atlīdzības akmens sāk privātu ainu. Andorel izsauc komandu un atgādina par saīsni. Akmens piedāvā pārnesi pēc atlīdzības arī nākamajā apmeklējumā. Spēlētājam pašam jāizvēlas saīsne, un kaujā tā nedarbojas. Privātie aktieri tiek noņemti, kad spēlētājs aiziet vai beidzas aina. Izsaukumu laiki un izvietojums rekonstruēti pēc 2015. gada ierakstu vizuālās secības un vietējiem 7.3.5 datiem. Pārnesei izmantota pārbaudīta vieta blakus Andorel `36919/98551`. Abos ierakstos redzama aina un akmens izvēle, bet Valormokas ierašanos tie neparāda. [Angļu valodas ieraksts](https://www.youtube.com/watch?v=DQyG5m97SyQ&t=78s) · [Spāņu valodas ieraksts](https://www.youtube.com/watch?v=cE73GZ6vEOI&t=180s)
+
+## Servera pārbaudes
+
+- `NativeAzsharaCommandoDrop.cpp` sākotnējā būvē atkārtoja abas nepilnības. Labotajā būvē piecas īstas Lorekeeper nāves, ieskaitot mednieka mājdzīvnieka pēdējo sitienu, deva pa vienai ieskaitei. Akmens noraidīja nepabeigtu kvestu un pēc piektās nāves pieņēma parasto atlīdzības paketi. Migrācija privātajās tabulās tika palaista divreiz.
+- Atlīdzība radīja vienu Andorel attēlu. Atkārtots izsaukums neveidoja otru. Pieci komandas aktieri un uguns efekts piederēja tai pašai ainai un bija redzami tikai atlīdzības saņēmējam. Pārbaudīta Andorel un trīs komandas dalībnieku repliku nosūtīšana. Garāmgājējam izvēle nebija pieejama, un viņa izvēles pakete neizraisīja pārnesi. Atlīdzības saņēmējs kaujā saņēma atteikumu, pēc kaujas izvēlējās īsto atgriešanās darbību un apstiprināja ierašanos pie Andorel ar kustības paketi. Ierašanās augstums atbilda kartes virsmai. Pēc aiziešanas noņemti visi privātie aktieri. Nākamajā vizītē saīsne bija pieejama bez atkārtotas ainas.
+- Starppārbaudei vajadzēja ilgāku zondes atjaunošanas soli privāto aktieru noņemšanai. Gala zonde un darba serveris pabeidza darbu ar kodu `0`, bez jauniem servera brīdinājumiem, kļūdām, assertion, avāriju ziņojumiem vai `DBErrors.log` ierakstiem. Testa tēlu atlikums privātajā datubāzē bija nulle. Zonde un darba būve saistītas ar to pašu `zone_azshara.obj`. Darba `worldserver.exe` SHA-256 ir `8D0ED4B8234AF41BD08813486540B41E0D041561D3B26595B744828A34F54D4B`. Darba datu nolasījums apstiprināja akmens abas izvēlnes galvenes, atlīdzības un pārneses notikumus, visus septiņus galamērķus un `RELEASED` migrācijas SHA-1 `A63DBB003B7EBE85C118D0A1091CA6AEC7AAB509`.
+
+## Klienta pārbaudes
+
+7.3.5 klientā vēl jāpārbauda faktiskā kvesta izspēle, komandas animācija un cīņas norise, tekstu un uguns attēlojums, pārneses logs un ierašanās Valormokā. Agrāko ierakstu vizuālais salīdzinājums aptvēra atlīdzību, ainu un izvēlni bez audio. Servera zonde pārbaudīja repliku nosūtīšanu un privāto aktieru stāvokli.
+
+## Diagnostika un diska vieta
+
+Lokālajā `build-extractors/bin/Release/fixed/2026-12-21-azshara-commando/` saglabāti 110 diagnostikas faili ar SHA-256 manifestu `4902E5E595384123B4ACB1DE2B624AEA4E21D8A32C9A1F53B5B732F0211F7537`. Tīrīšanā noņemti 16 aizstāti būvju faili ar kopā 627 435 351 baitu. Dzēsto failu saraksti ir arhīvā `removed-build-files.jsonl` un lokālajā `.codex/level-audit-2026-12-18-continuation/obsolete-audit-test-builds-2026-12-21-deleted.jsonl`. Pārbaudītas darba bināro failu, konfigurāciju, saistīšanas objektu un saglabāto divu atjaunošanas kopiju kontrolsummas. Saglabāta agrākā Raid Finder diagnostika, ieskaitot atvērto aptaujas paketes paziņojumu.

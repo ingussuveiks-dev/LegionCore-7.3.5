@@ -30,6 +30,7 @@ EndContentData */
 #include "Creature.h"
 #include "CreatureTextMgr.h"
 #include "ConditionMgr.h"
+#include "DB2Stores.h"
 #include "DynamicTree.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
@@ -43,6 +44,7 @@ EndContentData */
 #include "Player.h"
 #include "QuestData.h"
 #include "QuestObjectScope.h"
+#include "ScriptedCreature.h"
 #include "SmartAI.h"
 #include "SpellAuras.h"
 #include "SpellScript.h"
@@ -51,6 +53,205 @@ EndContentData */
 
 namespace
 {
+constexpr uint32 CommandoDrop = 24434;
+constexpr uint32 CommandoStone = 36918;
+constexpr uint32 CommandoStoneSpawn = 97978;
+constexpr uint32 AndorelImage = 36924;
+constexpr uint32 SummonAndorelImage = 69589;
+constexpr uint32 CommandoSceneLifetime = 40000;
+constexpr uint32 CommandoSquadSpells[] = {69594, 69595, 69596, 69597, 69598};
+constexpr uint32 CommandoSquadEntries[] = {36926, 36927, 36928, 36929, 36930};
+
+Creature* FindCommandoStone(WorldObject const& actor)
+{
+    return actor.GetMapId() == 1
+        ? actor.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(1, CommandoStone, CommandoStoneSpawn)) : nullptr;
+}
+
+bool CanUseCommandoStone(Creature const* stone, Player const* player)
+{
+    return stone && player && player->IsAlive() && !player->IsSpectator() &&
+        player->GetQuestRewardStatus(CommandoDrop) && FindCommandoStone(*player) == stone &&
+        player->InSamePhase(stone) && player->IsWithinDistInMap(stone, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(stone);
+}
+
+Player* GetCommandoSceneOwner(Creature* image)
+{
+    auto* summon = image ? image->ToTempSummon() : nullptr;
+    if (!summon || summon->GetEntry() != AndorelImage ||
+        summon->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonAndorelImage)
+        return nullptr;
+    auto* owner = summon->GetSummoner();
+    return owner ? owner->ToPlayer() : nullptr;
+}
+
+class npc_azshara_commando_image : public ScriptedAI
+{
+public:
+    explicit npc_azshara_commando_image(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* /*summoner*/) override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        _events.ScheduleEvent(Welcome, 1500);
+        _events.ScheduleEvent(Assemble, 9500);
+        _events.ScheduleEvent(Ticker, 11400);
+        _events.ScheduleEvent(Patch, 13600);
+        _events.ScheduleEvent(Grit, 16700);
+        _events.ScheduleEvent(Advance, 19400);
+        _events.ScheduleEvent(Remind, 23100);
+        _events.ScheduleEvent(Finish, 34000);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        if (std::find(std::begin(CommandoSquadEntries), std::end(CommandoSquadEntries), summon->GetEntry()) != std::end(CommandoSquadEntries))
+            summon->SetReactState(REACT_PASSIVE);
+        _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override { _summons.Despawn(summon); }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto* owner = GetCommandoSceneOwner(me);
+        if (!owner || !owner->IsAlive() || !owner->GetQuestRewardStatus(CommandoDrop) ||
+            !owner->InSamePhase(me) || !owner->IsWithinDistInMap(me, 65.0f))
+        {
+            FinishScene();
+            return;
+        }
+
+        _events.Update(diff);
+        while (auto eventId = _events.ExecuteEvent())
+            switch (eventId)
+            {
+                case Welcome: Say(*me, 0, *owner); break;
+                case Assemble:
+                    for (auto spell : CommandoSquadSpells)
+                        me->CastSpell(me, spell, true);
+                    break;
+                case Ticker: SaySquad(36926, *owner); break;
+                case Patch: SaySquad(36928, *owner); break;
+                case Grit: SaySquad(36930, *owner); break;
+                case Advance:
+                    Say(*me, 1, *owner);
+                    StartAttack(*owner);
+                    break;
+                case Remind: Say(*me, 2, *owner); break;
+                case Finish: FinishScene(); return;
+            }
+    }
+
+private:
+    enum Event { Welcome = 1, Assemble, Ticker, Patch, Grit, Advance, Remind, Finish };
+
+    static void Say(Creature& speaker, uint8 group, Player const& owner)
+    {
+        sCreatureTextMgr->SendChat(&speaker, group, owner.GetGUID(), CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+    }
+
+    void SaySquad(uint32 entry, Player const& owner)
+    {
+        if (auto* fighter = _summons.GetCreature(entry))
+            Say(*fighter, 0, owner);
+    }
+
+    void StartAttack(Player& owner)
+    {
+        for (auto entry : CommandoSquadEntries)
+            if (auto* fighter = _summons.GetCreature(entry))
+            {
+                fighter->SetReactState(REACT_DEFENSIVE);
+                if (auto* lorekeeper = fighter->FindNearestCreature(36849, 24.0f);
+                    lorekeeper && fighter->IsValidAttackTarget(lorekeeper) && fighter->IsWithinLOSInMap(lorekeeper))
+                    fighter->AI()->AttackStart(lorekeeper);
+            }
+
+        // The camp fire uses a private, finite copy at the authored scene's nearby visual anchor.
+        auto* anchor = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(1, 34346, 97983));
+        if (anchor && me->IsWithinDistInMap(anchor, 25.0f))
+            if (auto* fire = me->GetMap()->SummonCreature(34346, anchor->GetPosition(), sSummonPropertiesStore.LookupEntry(64),
+                14000, me, ObjectGuid::Empty, 0, 0, owner.GetGUID()))
+                fire->CastSpell(fire, 52855, true);
+    }
+
+    void FinishScene()
+    {
+        _summons.DespawnAll();
+        me->DespawnOrUnsummon();
+    }
+
+    EventMap _events;
+    SummonList _summons{me};
+};
+
+class spell_azshara_commando_summon : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_commando_summon);
+
+    void Summon(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        auto* caster = GetCaster();
+        bool const summonImage = GetSpellInfo()->Id == SummonAndorelImage;
+        auto* owner = summonImage ? caster->ToPlayer() : GetCommandoSceneOwner(caster->ToCreature());
+        auto const* stone = FindCommandoStone(*caster);
+        if (!owner || !stone || !owner->GetQuestRewardStatus(CommandoDrop) || !owner->IsAlive() ||
+            owner->IsSpectator() || !owner->InSamePhase(stone))
+            return;
+        if (summonImage ? !CanUseCommandoStone(stone, owner) : !owner->IsWithinDistInMap(caster, 65.0f))
+            return;
+
+        auto const* effect = GetSpellInfo()->GetEffect(index, DIFFICULTY_NONE);
+        auto const* properties = sSummonPropertiesStore.LookupEntry(effect->MiscValueB);
+        auto const* destination = GetExplTargetDest();
+        if (!properties || !destination)
+            return;
+        if (summonImage)
+            for (auto const& guid : *owner->GetSummonList(AndorelImage))
+                if (auto* existing = ObjectAccessor::GetCreature(*owner, guid); GetCommandoSceneOwner(existing) == owner && existing->IsAlive())
+                    return;
+
+        if (auto* actor = owner->GetMap()->SummonCreature(effect->MiscValue, *destination, properties, CommandoSceneLifetime,
+            caster, stone->GetGUID(), GetSpellInfo()->Id, 0, owner->GetGUID()))
+            actor->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+        else
+            TC_LOG_WARN("scripts.ai", "Commando Drop: spell %u could not publish actor %u", GetSpellInfo()->Id, effect->MiscValue);
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_azshara_commando_summon::Summon, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
+class spell_azshara_commando_return : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_commando_return);
+
+    SpellCastResult CheckReturn()
+    {
+        auto* target = GetExplTargetUnit();
+        auto* player = target ? target->ToPlayer() : nullptr;
+        if (!CanUseCommandoStone(GetCaster()->ToCreature(), player) || player->GetVehicle() || player->GetTransport())
+            return SPELL_FAILED_BAD_TARGETS;
+        return player->isInCombat() ? SPELL_FAILED_AFFECTING_COMBAT : SPELL_CAST_OK;
+    }
+
+    void CheckArrivalTarget(SpellEffIndex index)
+    {
+        if (CheckReturn() != SPELL_CAST_OK)
+            PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_azshara_commando_return::CheckReturn);
+        OnEffectHitTarget += SpellEffectFn(spell_azshara_commando_return::CheckArrivalTarget, EFFECT_0, SPELL_EFFECT_TELEPORT_L);
+    }
+};
+
 class spell_azshara_jarrodenus_hadouken : public SpellScript
 {
     PrepareSpellScript(spell_azshara_jarrodenus_hadouken);
@@ -2097,8 +2298,16 @@ void AddSC_azshara_blacken_command_post()
     RegisterCreatureAI(npc_azshara_blacken_blast);
 }
 
+void AddSC_azshara_commando_drop()
+{
+    RegisterCreatureAI(npc_azshara_commando_image);
+    RegisterSpellScript(spell_azshara_commando_summon);
+    RegisterSpellScript(spell_azshara_commando_return);
+}
+
 void AddSC_azshara()
 {
+    AddSC_azshara_commando_drop();
     AddSC_azshara_jarrodenus_combat();
     AddSC_azshara_ravencrest_stones();
     AddSC_azshara_lakeshore_survey();
