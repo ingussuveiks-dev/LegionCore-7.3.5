@@ -169,6 +169,7 @@
 #include "LFGMgr.h"
 #include "Language.h"
 #include "MokMorokkChallenge.h"
+#include "StormwindImposterHay.h"
 #include "Log.h"
 #include "LootPackets.h"
 #include "MailPackets.h"
@@ -27966,6 +27967,13 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
                     continue;
                 }
 
+                if (questID == StormwindImposterHay::QuestId && objectiveIndex == StormwindImposterHay::SaveSlot)
+                {
+                    if (data >= 0 && uint32(data) <= StormwindImposterHay::AllBales)
+                        status->SavedScriptData = uint32(data);
+                    continue;
+                }
+
                 if (questID == BlazeOfGlory::QuestId && objectiveIndex == BlazeOfGlory::HutSaveSlot)
                 {
                     if (data >= 0 && data <= BlazeOfGlory::AllHuts)
@@ -30223,7 +30231,7 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                     saveItr->first == RavencrestLegacy::RedAxe || saveItr->first == SunsongRanch::GinasVote || saveItr->first == ArboretumSerpent::RingTraining ||
                     saveItr->first == ArboretumSerpent::CheckpointTraining || saveItr->first == VashjirBattlemaiden::DevoutAssembly ||
                     saveItr->first == VashjirBattlemaiden::HerLadysHand || BlackrockQuarryWarning::IsQuest(saveItr->first) ||
-                    saveItr->first == MokMorokkChallenge::QuestId)
+                    saveItr->first == MokMorokkChallenge::QuestId || saveItr->first == StormwindImposterHay::QuestId)
                 {
                     static_assert(BlazeOfGlory::HutSaveSlot == TanaanAriokEscort::ProgressSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == SunsongRanch::ScallionBedSaveSlot &&
@@ -30231,7 +30239,8 @@ void Player::_SaveQuestStatus(CharacterDatabaseTransaction& trans)
                         BlazeOfGlory::HutSaveSlot == VashjirBattlemaiden::OrderProgressSaveSlot &&
                         BlazeOfGlory::HutSaveSlot == BlackrockQuarryWarning::SaveSlot &&
                         BlazeOfGlory::HutSaveSlot == MokMorokkChallenge::SaveSlot &&
-                        BlazeOfGlory::HutSaveSlot == TanaanInvasion::SaveSlot, "Scripted progress uses a shared storage slot");
+                        BlazeOfGlory::HutSaveSlot == TanaanInvasion::SaveSlot &&
+                        BlazeOfGlory::HutSaveSlot == StormwindImposterHay::SaveSlot, "Scripted progress uses a shared storage slot");
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_QUESTSTATUS_OBJECTIVES);
                     stmt->setUInt64(0, guid);
                     stmt->setUInt32(1, saveItr->first);

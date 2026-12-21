@@ -7,6 +7,13 @@
 #include "StormwindImposterHay.h"
 #include <thread>
 
+struct ImposterHaySave { using Type = void (Player::*)(CharacterDatabaseTransaction&); friend Type Access(ImposterHaySave); };
+struct ImposterHayLoadStatus { using Type = void (Player::*)(PreparedQueryResult); friend Type Access(ImposterHayLoadStatus); };
+struct ImposterHayLoadObjectives { using Type = void (Player::*)(PreparedQueryResult); friend Type Access(ImposterHayLoadObjectives); };
+template struct FixtureAccess<ImposterHaySave, &Player::_SaveQuestStatus>;
+template struct FixtureAccess<ImposterHayLoadStatus, &Player::_LoadQuestStatus>;
+template struct FixtureAccess<ImposterHayLoadObjectives, &Player::_LoadQuestStatusObjectives>;
+
 namespace ImposterHayFixture
 {
 using namespace StormwindImposterHay;
@@ -284,6 +291,142 @@ void CheckPlacement(Map& map)
         std::cout << "PASS restored hay bale placement " << (FirstBaleSpawn + slot) << " floor=" << floor << '\n';
     }
 }
+
+template <class Callback>
+void Await(Callback& callback)
+{
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!callback.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out waiting for fixture quest storage");
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+void SaveQuestLog(Player& player)
+{
+    auto transaction = CharacterDatabase.BeginTransaction();
+    (player.*Access(ImposterHaySave{}))(transaction);
+    auto receipt = CharacterDatabase.AsyncCommitTransaction(transaction);
+    receipt.AfterComplete([](bool saved) { Require(saved, "The native quest transaction did not commit"); });
+    Await(receipt);
+}
+
+void LoadQuestLog(Player& player)
+{
+    auto load = [&](CharacterDatabaseStatements id, void (Player::*loader)(PreparedQueryResult))
+    {
+        auto* statement = CharacterDatabase.GetPreparedStatement(id);
+        statement->setUInt32(0, player.GetSession()->GetAccountId());
+        statement->setUInt64(1, player.GetGUIDLow());
+        auto query = CharacterDatabase.AsyncQuery(statement);
+        query.WithPreparedCallback([&](PreparedQueryResult rows)
+        {
+            Require(bool(rows), "The native quest query did not recover the accepted quest");
+            (player.*loader)(rows);
+        });
+        Await(query);
+    };
+    load(CHAR_SEL_CHARACTER_QUESTSTATUS, Access(ImposterHayLoadStatus{}));
+    load(CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES, Access(ImposterHayLoadObjectives{}));
+    sScriptMgr->OnPlayerLogin(&player);
+}
+
+void CheckPersistence(Map& map, bool unfixedStorage)
+{
+    Require(sConfigMgr->GetIntDefault("CharacterDatabase.WorkerThreads", 1) == 1 &&
+        sConfigMgr->GetIntDefault("CharacterDatabase.SynchThreads", 1) == 1, "The private character fixture requires one worker and one synchronous connection");
+    // The verified fixture starts read-only. Only the isolated character connections need writes.
+    CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+    CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    constexpr uint32 Character = 361461;
+    constexpr uint32 LegacyCharacter = 361462;
+    auto* used = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bale, FirstBaleSpawn + 1));
+    auto* available = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bale, FirstBaleSpawn));
+    Require(used && available, "The persistence check requires two distinct fixture bales");
+
+    auto prepare = [](RolePlayer& player)
+    {
+        player.UpdateZone(1519, 5154);
+        player.SetPhaseId({StormwindImposterHay::Phase}, false);
+        for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
+            player.SetFloatValue(field, 1.0f);
+    };
+
+    {
+        WorldSession session(0, "Hay bale logout", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+        RolePlayer player(session, map, Character, Start, RACE_HUMAN);
+        prepare(player);
+        player.Accept(true);
+        Click(player, *used);
+        Advance(player, 5000);
+        Require(player.GetQuestObjectiveData(QuestId, Bale) == 1 && player.HasAura(Hidden) &&
+            player.getQuestStatus(QuestId)->SavedScriptData == BaleBit(*used), "The exact bale was not used before saving");
+        sScriptMgr->OnPlayerBeforeLogout(&player);
+        Require(!player.HasAura(Hidden) && !player.GetAreaObject(Shelter), "Logout retained the live shelter");
+        SaveQuestLog(player);
+    }
+
+    {
+        WorldSession session(0, "Hay bale login", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+        RolePlayer player(session, map, Character, Start, RACE_HUMAN);
+        prepare(player);
+        LoadQuestLog(player);
+        Require(player.GetQuestObjectiveData(QuestId, Bale) == 1 && IsOnRoute(player) && !player.HasAura(Hidden) &&
+            !player.GetAreaObject(Shelter), "Login lost the real objective or restored a transient shelter");
+        if (unfixedStorage)
+        {
+            Require(!player.getQuestStatus(QuestId)->SavedScriptData && player.canSeeOrDetect(used),
+                "The old loader did not reproduce the loss of the used bale");
+            std::cout << "COUNTERFACTUAL the native save and login preserved the counter but lost the used bale\n";
+            return;
+        }
+
+        Require(player.getQuestStatus(QuestId)->SavedScriptData == BaleBit(*used) && !player.canSeeOrDetect(used) &&
+            player.canSeeOrDetect(available), "Login did not preserve the exact used bale and the other bale's visibility");
+        Click(player, *used);
+        Require(player.movespline->Finalized() && player.GetQuestObjectiveData(QuestId, Bale) == 1,
+            "The original bale was reusable after login");
+        Click(player, *available);
+        Advance(player, 5000);
+        Require(player.HasAura(Hidden) && player.GetQuestObjectiveData(QuestId, Bale) == 2,
+            "An unused bale failed after login");
+        Abandon(player);
+        player.Move(Start);
+        player.Accept(true);
+        Require(!player.GetQuestObjectiveData(QuestId, Bale) && !player.getQuestStatus(QuestId)->SavedScriptData &&
+            player.canSeeOrDetect(used) && player.canSeeOrDetect(available), "A new quest acceptance inherited used bales");
+        std::cout << "PASS persisted exact bale, native counter and fresh acceptance across a new session\n";
+    }
+
+    {
+        WorldSession session(0, "Legacy hay bale logout", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+        RolePlayer player(session, map, LegacyCharacter, Start, RACE_ORC);
+        prepare(player);
+        player.Accept(true);
+        player.KilledMonsterCredit(Bale);
+        SaveQuestLog(player);
+        CharacterDatabase.DirectExecute("DELETE FROM character_queststatus_objectives WHERE guid=361462 AND quest=37689 AND objective=127");
+    }
+
+    {
+        WorldSession session(0, "Legacy hay bale login", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+        RolePlayer player(session, map, LegacyCharacter, Start, RACE_ORC);
+        prepare(player);
+        LoadQuestLog(player);
+        Require(player.GetQuestObjectiveData(QuestId, Bale) == 1 && !player.getQuestStatus(QuestId)->SavedScriptData &&
+            player.canSeeOrDetect(used) && player.canSeeOrDetect(available),
+            "An old count lost progress or the loader invented a used bale");
+        Click(player, *available);
+        Advance(player, 5000);
+        Require(player.HasAura(Hidden) && player.GetQuestObjectiveData(QuestId, Bale) == 2 &&
+            player.getQuestStatus(QuestId)->SavedScriptData == BaleBit(*available),
+            "An old accepted quest could not gain new per-bale progress");
+        Abandon(player);
+        sScriptMgr->OnPlayerBeforeLogout(&player);
+        std::cout << "PASS legacy counter without a saved bale keeps progress and records later uses\n";
+    }
+}
 }
 
 int main(int argc, char** argv)
@@ -307,9 +450,15 @@ int main(int argc, char** argv)
             ImposterHayFixture::CheckPlacement(map);
         else
         {
-            ImposterHayFixture::CheckRoute(map, baseline, RACE_HUMAN, true);
+            bool const unfixedStorage = std::getenv("LEGION_IMPOSTER_HAY_PERSISTENCE_BASELINE") != nullptr;
+            if (!unfixedStorage)
+            {
+                ImposterHayFixture::CheckRoute(map, baseline, RACE_HUMAN, true);
+                if (!baseline)
+                    ImposterHayFixture::CheckRoute(map, false, RACE_ORC, false);
+            }
             if (!baseline)
-                ImposterHayFixture::CheckRoute(map, false, RACE_ORC, false);
+                ImposterHayFixture::CheckPersistence(map, unfixedStorage);
         }
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }

@@ -18,6 +18,8 @@ constexpr uint32 Protected = 221484;
 constexpr uint32 ShelterEntry = 8122;
 constexpr uint64 FirstBaleSpawn = 11712080;
 constexpr uint32 BaleCount = 15;
+constexpr uint32 AllBales = (1u << BaleCount) - 1;
+constexpr int8 SaveSlot = 127;
 constexpr float Radius = 3.f;
 constexpr float ChargeRange = 30.f;
 
