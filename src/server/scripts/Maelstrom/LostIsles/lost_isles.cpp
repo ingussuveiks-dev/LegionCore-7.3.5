@@ -21,12 +21,12 @@ Cosmetic toDo:
 #include "SurrenderOrElse.h"
 #include "TemporarySummon.h"
 #include "lost_isles_snapflash.h"
+#include "lost_isles_weed_whacker.h"
 
 enum isle_quests
 {
     QUEST_DONT_GO_INTO_LIGHT                     = 14239,
     QUEST_MINER_TROUBLES                         = 14021, // Miner Troubles
-    QUEST_WEED_WHACKER                           = 14236, // Weed Whacker
     QUEST_WARCHIEF_REVENGE                       = 14243, // Warchief's Revenge
     QUEST_CLUSTER_CLUCK                          = 24671, // Cluster Cluck
     QUEST_BIGGEST_EGG                            = 24744, // The Biggest Egg Ever
@@ -60,9 +60,6 @@ enum isle_spells
     SPELL_VISUAL_CART_TRANSFORM                  = 68065,
     SPELL_SHOOT                                  = 15620,
     SPELL_VISUAL_VILE_CAPTURE                    = 68295,
-    SPELL_SUMMON_WW_CHANNEL_BUNNY                = 68216, // Weed Whacker: Summon Weed Whacker Channel Bunny
-    SPELL_WEED_WHACKER                           = 68212, // Weed Whacker DMG aura
-    SPELL_WEED_WHACKER_BUF                       = 68824, // Weed Whacker
     SPELL_PHASE_4                                = 67852,
     SPELL_PHASE_8                                = 67853,
     SPELL_TRALL_CHAIN_LIGHTING_RIGHT             = 68441,
@@ -899,57 +896,7 @@ class npc_strangle_vine : public CreatureScript
 };
 
 //Weed Whacker 
-class spell_weed_whacker : public SpellScriptLoader
-{
-public:
-    spell_weed_whacker() : SpellScriptLoader("spell_weed_whacker") { }
 
-    class spell_weed_whacker_SpellScript : public SpellScript
-    {
-        PrepareSpellScript(spell_weed_whacker_SpellScript);
-
-        void HandleScript(SpellEffIndex effIndex)
-        {
-            PreventHitDefaultEffect(effIndex);
-
-            Unit* caster =  GetCaster();
-            if (!caster || caster->GetTypeId() != TYPEID_PLAYER)
-                return;
-
-            if (caster->GetTypeId() == TYPEID_PLAYER &&
-                caster->ToPlayer()->GetQuestStatus(QUEST_WEED_WHACKER) != QUEST_STATUS_INCOMPLETE)
-                return;
-
-            if (caster->HasAura(SPELL_WEED_WHACKER))
-            {
-                caster->RemoveAura(SPELL_WEED_WHACKER);
-                caster->RemoveAura(SPELL_WEED_WHACKER_BUF);
-            }else
-            {
-                //caster->CastSpell(caster, 68216, true); // summon bunny
-                //bunny cast channel on plr 68214 
-                //if (TempSummon* summon = caster->GetMap()->SummonCreature(35903, *caster))
-                //{
-                //    summon->CastSpell(caster, 68214, true);
-                //    summon->CastSpell(caster, 68217, true);
-                //}
-
-                caster->CastSpell(caster, SPELL_WEED_WHACKER, true);
-                caster->CastSpell(caster, SPELL_WEED_WHACKER_BUF, true);
-            }
-        }
-
-        void Register() override
-        {
-            OnEffectHitTarget += SpellEffectFn(spell_weed_whacker_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_DUMMY);
-        }
-    };
-
-    SpellScript* GetSpellScript() const override
-    {
-        return new spell_weed_whacker_SpellScript();
-    }
-};
 
 /*
 ServerToClient: SMSG_ON_MONSTER_MOVE (0x6E17) Length: 182 ConnectionIndex: 2 Time: 08/07/2012 10:46:08.603 Type: Unknown Opcode Type Number: 69708
@@ -3556,6 +3503,15 @@ class npc_trade_prince_gallywix_final : public CreatureScript
 void AddSC_lost_isles_mine_cart();
 void AddSC_lost_isles_final_confrontation();
 
+void AddSC_lost_isles_weed_whacker()
+{
+    using namespace LostIslesWeedWhacker;
+    RegisterSpellScript(spell_weed_whacker);
+    RegisterAuraScript(aura_lost_isles_weed_whacker);
+    RegisterSpellScript(spell_lost_isles_weed_whacker_damage);
+    RegisterCreatureAI(npc_lost_isles_weed_whacker_channel);
+}
+
 void AddSC_lost_isles_snapflash()
 {
     using namespace LostIslesSnapflash;
@@ -3587,7 +3543,7 @@ void AddSC_lost_isle()
     AddSC_lost_isles_snapflash();
     new npc_orc_scout();
     new npc_strangle_vine();
-    new spell_weed_whacker();
+    AddSC_lost_isles_weed_whacker();
     new npc_bastia();
     new npc_gyrochoppa();
     new spell_mmut_phase_controller();
