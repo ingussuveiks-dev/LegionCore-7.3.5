@@ -64,6 +64,11 @@ void LoadScope(bool includeFog = false)
         ReplayMigration(combat);
         ReplayMigration(combat);
     }
+    if (auto const* poison = std::getenv("LEGION_IMPOSTER_POISON_MIGRATION"))
+    {
+        ReplayMigration(poison);
+        ReplayMigration(poison);
+    }
     if (includeFog)
         if (auto const* fog = std::getenv("LEGION_IMPOSTER_SLUMBER_MIGRATION"))
         {
@@ -116,6 +121,7 @@ void LoadScope(bool includeFog = false)
 void CheckCombatSpells()
 {
     constexpr uint32 FanOfKnives = 96098;
+    constexpr uint32 DeadlyPoison = 3583;
     constexpr uint32 CarrionSwarm = 219616;
     constexpr uint32 MindBlast = 225427;
     Map map(0, 0, 0, DIFFICULTY_NONE);
@@ -132,15 +138,49 @@ void CheckCombatSpells()
     player.Attack(actor, true);
     actor->AI()->AttackStart(&player);
 
+    bool const checkPoison = std::getenv("LEGION_IMPOSTER_CHECK_POISON");
+    if (checkPoison)
+    {
+        // Keep the genuine victim beyond short spell range through the first attempted cast.
+        // Returning to the original floor must allow the normal SmartAI cast retry.
+        Position const close = player.GetPosition();
+        actor->AddUnitState(UNIT_STATE_ROOT);
+        player.Move(Position(close.GetPositionX() - 20.f, close.GetPositionY(), close.GetPositionZ(), close.GetOrientation()));
+        for (unsigned elapsed = 0; elapsed < 9500; elapsed += 50)
+        {
+            Pump(*actor, 50);
+            auto const* spell = actor->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            Require(!spell || spell->GetSpellInfo()->Id != DeadlyPoison, "Deadly Poison started against an out-of-range victim");
+        }
+        Require(actor->isInCombat() && !player.HasAura(DeadlyPoison), "An out-of-range attempt reset the fight or applied poison");
+        player.Move(close);
+        actor->ClearUnitState(UNIT_STATE_ROOT);
+    }
+
     // Let the disguised phase run past both revealed timers before crossing the threshold.
     uint64 const disguisedHealth = player.GetHealth();
+    bool sawPoison = false;
     for (unsigned elapsed = 0; elapsed < 14500; elapsed += 50)
     {
         Pump(*actor, 50);
         Spell const* spell = actor->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        Require(!spell || spell->GetSpellInfo()->Id == FanOfKnives, "The disguise used a revealed attack");
+        uint32 const cast = spell ? spell->GetSpellInfo()->Id : 0;
+        Require(!cast || cast == FanOfKnives || cast == DeadlyPoison, "The disguise used a revealed attack");
+        if (cast == DeadlyPoison)
+        {
+            Require(spell->GetCastTime() == 2000 && spell->m_targets.GetUnitTarget() == &player,
+                "Deadly Poison did not preserve its cast time and combat target");
+            sawPoison = true;
+        }
     }
     Require(player.GetHealth() < disguisedHealth, "The original disguised combat cast did not reach the player");
+    if (checkPoison)
+    {
+        Aura const* poison = player.GetAura(DeadlyPoison, actor->GetGUID());
+        Require(sawPoison && poison && poison->GetMaxDuration() == 15000 && !observer.HasAura(DeadlyPoison),
+            "The disguised Shaw did not apply his 15-second poison only to the actual victim");
+        std::cout << "PASS disguised Shaw cast and applied native Deadly Poison\n";
+    }
     player.DealDamage(actor, uint32(actor->GetMaxHealth()), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
     Pump(*actor, 3150);
     Require(actor->GetEntry() == Revealed, "Actual teleport did not reach the revealed phase");
@@ -170,7 +210,7 @@ void CheckCombatSpells()
                 "Mind Blast missed its native cast time or active victim");
             ++mindBlasts;
         }
-        Require(cast != FanOfKnives, "The disguised attack survived the reveal");
+        Require(cast != FanOfKnives && cast != DeadlyPoison, "A disguised attack was cast after the reveal");
         previousCast = cast;
     }
     Require(completedSwarms >= 2 && mindBlasts >= 2, "The original revealed attacks did not repeat");
