@@ -6,6 +6,7 @@
 #include "SmartAI.h"
 #include "SmartScriptMgr.h"
 #include "TemporarySummon.h"
+#include <fstream>
 
 void AddSC_SmartScripts();
 
@@ -27,6 +28,24 @@ void ShadowBalboaRows(char const* name, char const* filter)
 
 Quest const* LoadBalboaQuest()
 {
+    if (auto const* migration = std::getenv("LEGION_AZSHARA_BASALT_MIGRATION"))
+    {
+        WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        ShadowBalboaRows("quest_template", "ID=14250");
+        auto table = WorldDatabase.Query("SHOW CREATE TABLE quest_template");
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The migration requires a shadow quest table");
+        std::ifstream input(migration);
+        Require(bool(input), "The staged Renewable Resource migration is required");
+        for (uint8 pass = 0; pass < 2; ++pass)
+        {
+            input.clear();
+            input.seekg(0);
+            for (std::string statement; std::getline(input, statement, ';');)
+                if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
+        WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    }
     auto row = WorldDatabase.Query(
 #include "NativeBalboaBasalt.inc"
     );
@@ -167,7 +186,7 @@ void CheckBalboa(Quest const* quest)
     BalboaActor balboa(&map, 35759, actor->Fetch()[0].GetUInt32(), PlacedPoint(actor->Fetch()));
     Require(map.AddToMap(static_cast<Creature*>(&receiver)) && map.AddToMap(static_cast<Creature*>(&balboa)),
         "Could not publish the original actors");
-    LootPlayer owner(SupplySession(), map, 14250, routePoint), guest(SupplySession(), map, 14251, routePoint);
+    LootPlayer owner(SupplySession(), map, 361447, routePoint), guest(SupplySession(), map, 361448, routePoint);
     for (auto player : {&owner, &guest})
     {
         player->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_GOBLIN);
@@ -245,11 +264,29 @@ void CheckBalboa(Quest const* quest)
     guest.CastSpell(owned.front(), 3365, false);
     Tick(guest, 6000);
     Require(!guest.GetLootGUID(), "A second quest holder opened a foreign chest");
+    auto* guestPiece = map.GetGameObject(guestChests.front());
+    Require(guestPiece, "The second player must still have their own piece");
+    TakePiece(guest, *guestPiece);
     AbandonSupply(guest, BasaltQuest);
     map.RemoveAllObjectsInRemoveList();
     for (auto guid : guestChests)
         Require(!map.GetGameObject(guid), "Abandon preserved a foreign quest chest");
     Require(!guest.GetItemCount(Kit) && !FindCharge(guest), "Abandon preserved a charge or kit");
+    auto const remaining = guest.GetItemCount(Basalt);
+    std::cout << "POINT Animate Basalt after abandoning=" << remaining << std::endl;
+    if (std::getenv("LEGION_AZSHARA_BASALT_EXPECT_STALE"))
+    {
+        Require(remaining == 1, "Starting data must reproduce the abandoned basalt");
+        std::cout << "EXPECTED COUNTERFACTUAL Original Renewable Resource preserves a gathered piece after abandonment\n";
+    }
+    else
+    {
+        Require(!remaining, "Abandon must clear the Animate Basalt legitimately collected in the previous attempt");
+        guest.AddQuestAndCheckCompletion(quest, &receiver);
+        Require(guest.GetQuestStatus(BasaltQuest) == QUEST_STATUS_INCOMPLETE && guest.GetItemCount(Kit) == 1 &&
+            !guest.GetItemCount(Basalt), "The new attempt must receive a kit and require all five pieces again");
+        AbandonSupply(guest, BasaltQuest);
+    }
 
     for (auto piece : owned)
         TakePiece(owner, *piece);
