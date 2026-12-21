@@ -166,4 +166,6 @@ void CheckGrunwaldLoot()
 }
 }
 
+#ifndef AZSHARA_GRUNWALD_LOOT_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckGrunwaldLoot, false); }
+#endif

@@ -10,6 +10,8 @@ Captain Grunwald `36680/97991` dod vienu galvu `49540` ar 100% kvesta laupījuma
 
 ## Atvērtā torņa secība un klients
 
+Vēlākā servera pārbaude aptver Slinky izvēli, kāpšanu, cīņu un nolaišanos. [Torņa secības audits](azshara-grunwald-tower-2026-12-21.md)
+
 Darba datos Slinky `36729/98011` trūkst uzkāpšanas izvēlnes un skripta. Klienta `26972` datos atrasti `69194/69177` troses nostiepšanai, `69250/69185` āķa izšaušanai, `69224`–`69226` spēlētāja piesaistei trim sēdvietām ar `69213`–`69215`, `69265` lādiņa izsaukšanai un `69272` izpletņa sagatavošanai. Kartē saglabāti trīs atsevišķi uzkāpšanas sēdekļi gan spēlētājam, gan Slinky. Atrastas sākotnējās replikas un izvēle `36641`–`36647`. Piesaiste un kustības apstiprinājumi vēl jāatjauno. [Kvesta secības apraksts](https://warcraft.wiki.gg/wiki/Lightning_Strike_Assassination)
 
 Izolētā uzkāpšanas prototipā trīs īstās burvestības `69224`–`69226` pēc kārtas iesēdināja spēlētāju kartē novietoto transportlīdzekļu `36716/98008`, `36718/98005` un `36720/97998` sēdvietā 0. Zonde atlasīja mērķus privātās pārbaudes tabulās un pati izsauca burvestības. Pārbaudīti vēsturiskie sēdekļi `6346`, `6346`, `6349`, balstošā torņa grīda un vadības atdošana pēc izkāpšanas. Zonde un privātā datubāze pabeidza darbu ar kodu `0`, bez jaunas kļūdu diagnostikas. Prototipa 21 diagnostikas fails glabājas lokāli `build-extractors/bin/Release/fixed/2026-12-21-azshara-grunwald-rappel/` kopā ar manifesta SHA-256 `6B56B06195C378C2554D9A5EF50BD2AC4E97051FA5B734FF148C8E7543E01BAA`. Noņemti trīs prototipa būves faili ar 65 800 487 baitiem.

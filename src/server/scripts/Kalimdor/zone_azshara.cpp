@@ -2305,8 +2305,11 @@ void AddSC_azshara_commando_drop()
     RegisterSpellScript(spell_azshara_commando_return);
 }
 
+void AddSC_azshara_grunwald_tower();
+
 void AddSC_azshara()
 {
+    AddSC_azshara_grunwald_tower();
     AddSC_azshara_commando_drop();
     AddSC_azshara_jarrodenus_combat();
     AddSC_azshara_ravencrest_stones();
