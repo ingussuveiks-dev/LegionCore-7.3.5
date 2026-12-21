@@ -154,6 +154,36 @@ void TakeStone(LootPlayer& player, GameObject& cask)
     CloseCask(player, cask);
 }
 
+void RespawnCask(GameObject& cask)
+{
+    cask.Update(10000);
+    cask.Respawn();
+    cask.Update(10000);
+    Require(cask.isSpawned() && cask.getLootState() == GO_READY, "The original cask must return after its native respawn");
+}
+
+void RewardStone(LootPlayer& player, Creature const& malynea)
+{
+    auto const* quest = sQuestDataStore->GetQuestTemplate(Sarcen);
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestID = Sarcen;
+    reward.QuestGiverGUID = malynea.GetGUID();
+    if (auto package = sDB2Manager.GetQuestPackageItems(quest->PackageID))
+        for (auto item : *package)
+            if (player.CanSelectQuestPackageItem(item))
+            {
+                reward.ItemChoiceID = item->ItemID;
+                break;
+            }
+    if (!reward.ItemChoiceID)
+        if (auto fallback = sDB2Manager.GetQuestPackageItemsFallback(quest->PackageID); fallback && !fallback->empty())
+            reward.ItemChoiceID = fallback->front()->ItemID;
+    Require(reward.ItemChoiceID, "The authentic Sarcen reward package must yield a selectable item");
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(Sarcen) && player.GetItemCount(reward.ItemChoiceID) == 1,
+        "Malynea must hand over the selected native reward");
+}
+
 void CheckMennar()
 {
     auto const* migration = std::getenv("LEGION_AZSHARA_MENNAR_MIGRATION");
@@ -223,7 +253,8 @@ void CheckMennar()
         "Native self turn-in must unlock the Sarcen Stone self-offer");
     Accept(player, player, Sarcen);
     Require(player.GetQuestStatus(Sarcen) == QUEST_STATUS_INCOMPLETE, "The genuine popup must accept the follow-up quest");
-    if (migration && !std::getenv("LEGION_AZSHARA_MENNAR_CHECK_CASK"))
+    auto const* caskMode = std::getenv("LEGION_AZSHARA_MENNAR_CHECK_CASK");
+    if (migration && !caskMode)
     {
         std::cout << "PASS Mennar memory native attunement, scoped phase, abandonment, retry, and remote Sarcen admission" << std::endl;
         return;
@@ -232,16 +263,38 @@ void CheckMennar()
     if (visitorOpened)
     {
         CloseCask(visitor, *cask);
-        Require(!migration, "A visitor must not empty or put the quest's original cask on cooldown");
         std::cout << "EXPECTED COUNTERFACTUAL inactive visitor could open the original cask" << std::endl;
-        cask->Respawn();
+        RespawnCask(*cask);
     }
     Require(!visitor.GetItemCount(Stone), "A player outside the quest must never receive a stone");
     TakeStone(player, *cask);
+    Require(player.GetQuestStatus(Sarcen) == QUEST_STATUS_COMPLETE, "The native stone receipt must complete Sarcen");
     Abandon(player, Sarcen);
     std::cout << "POINT cask opened for visitor=" << visitorOpened << " stone after abandonment=" << player.GetItemCount(Stone)
         << " ring after abandonment=" << player.GetItemCount(Ring) << std::endl;
-    std::cout << "PASS Mennar native story observations through cask loot and abandonment" << std::endl;
+    if (!caskMode || std::string_view(caskMode) == "baseline")
+    {
+        Require(visitorOpened && player.GetItemCount(Stone) == 1, "The original cask and abandonment defects must be reproduced");
+        std::cout << "EXPECTED COUNTERFACTUAL Sarcen Stone retained after abandonment" << std::endl;
+        return;
+    }
+    Require(!visitorOpened && !player.GetItemCount(Stone) && !player.GetItemCount(Ring),
+        "Only active players may open the cask, and abandonment must clear both quest items");
+
+    VisitMulgore(player, malynea);
+    Accept(player, malynea, Sarcen);
+    Require(player.GetQuestStatus(Sarcen) == QUEST_STATUS_INCOMPLETE && !player.GetItemCount(Stone),
+        "Malynea must allow a clean retry of the original follow-up");
+    Require(!player.GetItemCount(Ring), "Reaccepting Sarcen does not require the consumed story ring");
+    RespawnCask(*cask);
+    TakeStone(player, *cask);
+    Require(player.GetQuestStatus(Sarcen) == QUEST_STATUS_COMPLETE, "The same cask must work on a clean retry");
+    VisitMulgore(player, malynea);
+    RewardStone(player, malynea);
+    Require(!player.GetItemCount(Stone) && !player.GetItemCount(Ring), "Final native reward must consume the quest items");
+    RespawnCask(*cask);
+    Require(!OpenCask(player, *cask), "A player who already claimed the reward cannot reuse the cask");
+    std::cout << "PASS Sarcen original cask, visitor gate, abandonment, retry, and native Malynea reward" << std::endl;
 }
 }
 

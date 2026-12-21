@@ -150,6 +150,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
     if (object.GetEntry() == 195455 && object.GetMapId() == 1 && object.GetZoneId() == 16 &&
         object.GetAreaId() == 1234 && object.GetDBTableGUIDLow())
         return 14201; // Ancient Debris Piles around Lake Mennar.
+    if (object.GetEntry() == 195513 && object.GetMapId() == 1 && object.GetDBTableGUIDLow() == 34758)
+        return 14216; // Ancient Stone Cask at the bottom of Lake Mennar.
     if (object.GetEntry() == 209058 && object.GetMapId() == 1 && object.GetZoneId() == 1637)
         return 29401;
     if (object.GetEntry() == 209242 && object.GetMapId() == 0 && object.GetZoneId() == 1519)
