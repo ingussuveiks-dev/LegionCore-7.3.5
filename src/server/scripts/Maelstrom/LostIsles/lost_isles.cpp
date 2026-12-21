@@ -10,8 +10,10 @@ Cosmetic toDo:
 #include "ConditionMgr.h"
 #include "CreatureTextMgr.h"
 #include "GameObjectPackets.h"
+#include "GoblinEscapePods.h"
 #include "Group.h"
 #include "OldFriendsFlight.h"
+#include "QuestObjectScope.h"
 #include "ScriptedEscortAI.h"
 #include "QuestData.h"
 #include "SmartAI.h"
@@ -22,7 +24,6 @@ Cosmetic toDo:
 enum isle_quests
 {
     QUEST_DONT_GO_INTO_LIGHT                     = 14239,
-    QUEST_GOBLIN_ESCAPE_PODS                     = 14474, // Goblin Escape Pods or 14001
     QUEST_MINER_TROUBLES                         = 14021, // Miner Troubles
     QUEST_CAPTURE_UNKNOWN                        = 14031, // Capturing the Unknown
     QUEST_WEED_WHACKER                           = 14236, // Weed Whacker
@@ -192,7 +193,7 @@ enum isle_emote
 
 enum gizmo_text
 {
-    TEXT_GIZMO_QUEST                             = 0,
+    TEXT_GIZMO_QUEST                             = 1,
 };
 
 
@@ -219,10 +220,11 @@ class npc_gizmo : public CreatureScript
 
         void OnStartQuest(Player* player, Quest const* quest) override
         {
-            if (!quest || quest->GetQuestId() != QUEST_GOBLIN_ESCAPE_PODS)
+            if (!player || !quest || me->GetMapId() != GoblinEscapePods::MapId || me->GetDBTableGUIDLow() != 243173 ||
+                (quest->GetQuestId() != GoblinEscapePods::MaleQuest && quest->GetQuestId() != GoblinEscapePods::FemaleQuest))
                 return;
 
-            sCreatureTextMgr->SendChat(me, TEXT_GIZMO_QUEST, player ? player->GetGUID() : ObjectGuid::Empty);
+            sCreatureTextMgr->SendChat(me, TEXT_GIZMO_QUEST, player->GetGUID());
         }
 
         // Remove from conteiner for posibility repeat it.
@@ -276,6 +278,144 @@ class npc_gizmo : public CreatureScript
         return new npc_gizmoAI(creature);
     }
 };
+
+namespace GoblinEscapePods
+{
+constexpr uint32 Survivor = 34748;
+constexpr uint32 Gallywix = 35649;
+constexpr uint32 SummonSurvivor = 66137;
+constexpr uint32 SummonGallywix = 67845;
+
+bool IsShorePod(GameObject const* pod)
+{
+    return pod && IsShorePod(pod->GetMapId(), pod->GetEntry(), pod->GetDBTableGUIDLow());
+}
+
+uint32 ActiveQuest(Player const* player)
+{
+    if (!player || player->getRace() != RACE_GOBLIN)
+        return 0;
+    uint32 const quest = player->getGender() == GENDER_FEMALE ? FemaleQuest : MaleQuest;
+    return player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE ? quest : 0;
+}
+
+struct go_lost_isles_escape_pod : GameObjectAI
+{
+    explicit go_lost_isles_escape_pod(GameObject* object) : GameObjectAI(object) { }
+
+    bool CanOpen(Player const* player) const
+    {
+        return ActiveQuest(player) && player->IsAlive() && !player->IsSpectator() && !player->HasPendingTeleport() &&
+            go->IsInWorld() && go->isSpawned() && go->getLootState() == GO_READY &&
+            !go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) &&
+            player->canSeeOrDetect(go) && go->IsWithinDistInMap(player, go->GetInteractionDistance()) &&
+            player->IsWithinLOSInMap(go);
+    }
+
+    bool GossipUse(Player* player) override
+    {
+        if (!IsShorePod(go))
+            return false;
+        if (OpeningPlayer == player->GetGUID() && CanOpen(player))
+        {
+            OpeningPlayer.Clear();
+            Rescue(*player);
+        }
+        return true;
+    }
+
+    ObjectGuid OpeningPlayer;
+
+private:
+    void Rescue(Player& player)
+    {
+        uint32 const quest = ActiveQuest(&player);
+        bool const first = player.GetQuestObjectiveData(quest, Survivor) == 0;
+        uint32 const entry = first ? Gallywix : Survivor;
+        uint32 const spell = first ? SummonGallywix : SummonSurvivor;
+        auto const* properties = sSummonPropertiesStore.LookupEntry(first ? 942 : 64);
+        if (!properties)
+            return;
+
+        TempSummon* rescued = go->GetMap()->SummonCreature(entry, go->GetPosition(), properties, 15000,
+            &player, go->GetGUID(), spell, 0, player.GetGUID());
+        if (!rescued || !rescued->IsInWorld())
+        {
+            TC_LOG_ERROR("scripts", "Goblin Escape Pods: pod %llu could not publish creature %u", go->GetDBTableGUIDLow(), entry);
+            return;
+        }
+
+        player.BindQuestObject(quest, rescued);
+        rescued->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+        if (first)
+            rescued->MonsterSay(35947, LANG_UNIVERSAL, player.GetGUID());
+
+        go->SetGoState(GO_STATE_ACTIVE);
+        go->SetLootState(GO_JUST_DEACTIVATED, &player);
+        // The quest counts a rescue even when the first occupant is Gallywix.
+        player.KilledMonsterCredit(Survivor);
+    }
+};
+
+class spell_lost_isles_escape_pod_opening : public SpellScript
+{
+    PrepareSpellScript(spell_lost_isles_escape_pod_opening);
+
+    static go_lost_isles_escape_pod* PodAI(GameObject* pod)
+    {
+        return IsShorePod(pod) ? dynamic_cast<go_lost_isles_escape_pod*>(pod->AI()) : nullptr;
+    }
+
+    SpellCastResult CheckCast()
+    {
+        auto* pod = PodAI(GetExplTargetGObj());
+        if (!pod)
+            return SPELL_CAST_OK;
+
+        auto* player = GetCaster()->ToPlayer();
+        if (!pod->CanOpen(player))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        auto const attempt = player->GetQuestCancellationReceipt(ActiveQuest(player));
+        if (!_attempt)
+            _attempt = attempt;
+        return _attempt && _attempt == attempt && !_attempt->load() ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void BeginOpening(SpellEffIndex effect)
+    {
+        auto* pod = PodAI(GetHitGObj());
+        if (!pod)
+            return;
+
+        auto* player = GetCaster()->ToPlayer();
+        if (!pod->CanOpen(player) || !_attempt || _attempt->load() ||
+            _attempt != player->GetQuestCancellationReceipt(ActiveQuest(player)))
+        {
+            PreventHitDefaultEffect(effect);
+            return;
+        }
+
+        // EffectOpenLock validates the native lock before calling GameObject::Use.
+        pod->OpeningPlayer = player->GetGUID();
+    }
+
+    void EndOpening()
+    {
+        if (auto* pod = PodAI(GetHitGObj()))
+            pod->OpeningPlayer.Clear();
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_lost_isles_escape_pod_opening::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_lost_isles_escape_pod_opening::BeginOpening, EFFECT_0, SPELL_EFFECT_OPEN_LOCK);
+        AfterHit += SpellHitFn(spell_lost_isles_escape_pod_opening::EndOpening);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+}
 
 
 
@@ -3527,7 +3667,11 @@ void AddSC_lost_isles_final_confrontation();
 
 void AddSC_lost_isles_intro()
 {
+    using GoblinEscapePods::go_lost_isles_escape_pod;
+    using GoblinEscapePods::spell_lost_isles_escape_pod_opening;
     new npc_gizmo();
+    RegisterGameObjectAI(go_lost_isles_escape_pod);
+    RegisterSpellScript(spell_lost_isles_escape_pod_opening);
     new npc_doc_zapnnozzle();
 }
 

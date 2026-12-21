@@ -40,6 +40,7 @@
 #include "GameObjectPackets.h"
 #include "GameTime.h"
 #include "Garrison.h"
+#include "GoblinEscapePods.h"
 #include "GorenTunnels.h"
 #include "QuestLootChest.h"
 #include "InvisibleRamparts.h"
@@ -100,6 +101,10 @@ namespace
 uint32 GetGooberQuestForPlayer(GameObject const& object, Player const& player)
 {
     uint32 const quest = object.GetGOInfo()->goober.questID;
+    if (quest == GoblinEscapePods::MaleQuest && player.getGender() == GENDER_FEMALE &&
+        GoblinEscapePods::IsShorePod(object.GetMapId(), object.GetEntry(), object.GetDBTableGUIDLow()))
+        return GoblinEscapePods::FemaleQuest;
+
     // The four shared Gorgrond tunnels list only the Alliance quest in their templates.
     if (quest == GorenTunnels::AllianceQuest && object.GetMapId() == GorenTunnels::MapId && object.GetZoneId() == GorenTunnels::ZoneId &&
         object.GetEntry() >= 231880 && object.GetEntry() <= 231883 && player.GetTeam() == HORDE)
