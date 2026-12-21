@@ -1755,7 +1755,11 @@ public:
     {
         uint32 const entry = event->GetEntry();
         bool const felsoulEntrance = event->GetMapId() == 1498 && entry == 110;
-        if (!felsoulEntrance && event->GetMapId() != 1220)
+        bool const imposterCourtyard = event->GetMapId() == 0 && (entry == 503 || entry == 504);
+        if (imposterCourtyard && (player->getClass() != CLASS_ROGUE || !player->HasPhaseId(7434)))
+            return false;
+
+        if (!felsoulEntrance && !imposterCourtyard && event->GetMapId() != 1220)
             return true;
 
         // Each of these entries has a single gated on-enter root. Recheck it
@@ -1765,7 +1769,7 @@ public:
             215, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227,
             229, 230, 231, 232, 233, 307, 308, 309, 323, 331, 332, 367, 501, 533, 2610
         };
-        if (!felsoulEntrance && !std::binary_search(std::begin(gatedEntries), std::end(gatedEntries), entry))
+        if (!felsoulEntrance && !imposterCourtyard && !std::binary_search(std::begin(gatedEntries), std::end(gatedEntries), entry))
             return true;
 
         return !sConditionMgr->GetConditionsForSmartEvent(entry, 0, SMART_SCRIPT_TYPE_EVENTOBJECT).empty() &&
