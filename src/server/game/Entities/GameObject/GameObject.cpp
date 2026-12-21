@@ -156,6 +156,10 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         object.GetDBTableGUIDLow() == 35138 && object.GetGOInfo()->GetLootId() == 195584 &&
         object.GetGOInfo()->chest.questID == 14230)
         return 14230; // Stolen Manual in the Lagash Encampment.
+    if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetEntry() == LivingIreThyme::Plant &&
+        object.GetMapId() == 1 && object.GetZoneId() == 16 && object.GetDBTableGUIDLow() &&
+        object.GetGOInfo()->GetLootId() == LivingIreThyme::Plant)
+        return LivingIreThyme::Quest;
     if (object.GetEntry() == 201579 && object.GetMapId() == 1 && object.GetDBTableGUIDLow() == 34909)
         return 14270; // Keystone Shard near the Naga Power Stone.
     if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1 && object.GetZoneId() == 16 &&
@@ -2290,7 +2294,12 @@ bool QuestLootChest::IsUnavailable(GameObject const& object, Player* player)
          player->GetQuestObjectiveData(quest, quest == 34461 ? 39012 : 36163))))
         return true;
 
-    return !player || (quest && player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE) ||
+    if (!player)
+        return true;
+
+    bool const eligibleLegacyThyme = quest == LivingIreThyme::Quest &&
+        player->GetQuestStatus(LivingIreThyme::LegacyQuest) == QUEST_STATUS_INCOMPLETE;
+    return (quest && player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE && !eligibleLegacyThyme) ||
         !LootTemplates_Gameobject.HaveQuestLootForPlayer(object.GetGOInfo()->GetLootId(), player);
 }
 

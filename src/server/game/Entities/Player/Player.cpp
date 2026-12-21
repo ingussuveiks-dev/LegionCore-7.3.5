@@ -22909,6 +22909,12 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
         if (questId == UniversalKey && std::any_of(OpenedDeliveries.begin(), OpenedDeliveries.end(), otherActive))
             items.Keep(OpenedBounty);
     }
+    if (questId == LivingIreThyme::Quest)
+    {
+        auto const legacyStatus = GetQuestStatus(LivingIreThyme::LegacyQuest);
+        if (legacyStatus == QUEST_STATUS_INCOMPLETE || legacyStatus == QUEST_STATUS_COMPLETE)
+            items.Keep(LivingIreThyme::Item);
+    }
     items.Apply(*this);
     return true;
 }
