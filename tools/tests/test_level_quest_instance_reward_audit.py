@@ -528,7 +528,7 @@ class InstanceRewardAuditTest(unittest.TestCase):
         findings = ["quest_start_route_untraced", "objective_actor_or_credit_route_untraced"]
         base = {"disabled": False, "offer_reference": False, "findings": findings}
         for quest, sort in ((26874, 718), (26379, 148), (26412, 33), (26764, 33),
-                            (26837, 5287), (26839, 5287), (28606, 4737),
+                            (26837, 5287), (26839, 5287), (24521, 4737), (25902, 4737), (28606, 4737),
                             (807, 14), (820, 14), (827, 14), (828, 14), (829, 14),
                             (831, 14), (832, 14), (842, 14), (924, 14), (926, 14),
                             (24860, 4720), (24935, 4720), (24936, 4720), (25124, 4720),

@@ -628,6 +628,7 @@ RETIRED_QUESTS = (
     ("sort", 33, "Removed Northern Stranglethorn Venture Co. druid rescue", {26764}),
     ("sort", 5287, "Removed Cape of Stranglethorn introductions", {26837, 26839}),
     ("sort", 4737, "Alternate Kezan spare keys route superseded by 28607", {28606}),
+    ("sort", 4737, "Earlier Kezan quests marked deprecated in TDB 735.00", {24521, 25902}),
     ("sort", 215, "Mulgore well-cleansing chain before Cataclysm", {748, 754, 756, 758, 759, 760}),
     ("sort", 215, "Mulgore journey and hunting trial under Cairne before Cataclysm", {775, 776}),
     ("sort", 215, "Earlier Journey into Thunder Bluff superseded by 24550", {14439}),
