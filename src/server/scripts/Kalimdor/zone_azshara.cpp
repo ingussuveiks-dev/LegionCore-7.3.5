@@ -2344,6 +2344,116 @@ class spell_ice_cold_cryomatic : public SpellScript
     }
 };
 
+namespace ArcanePinnacle
+{
+constexpr uint32 Kalimdor = 1, Area = 4801;
+constexpr uint32 WatchYourStep = 14296, ArcaneTrial = 35171, Energized = 68613;
+constexpr uint32 SummitImage = 36361, SummitSpawn = 146770234, LatentEnergy = 196407;
+constexpr uint8 RequiredCharges = 6;
+
+struct PadLanding
+{
+    uint32 Spawn;
+    Position Landing;
+};
+
+// Positions reconstructed from the placed pads, conduits and 26972 terrain.
+// Each landing leaves space to walk to a conduit or the next trigger circle.
+PadLanding const PadLandings[] =
+{
+    {35183,  {4840.222f, -6444.590f, 19.601f, 3.338f}},
+    {665096, {4855.308f, -6510.675f, 25.991f, 2.749f}},
+    {665101, {4904.043f, -6545.442f, 31.745f, 5.694f}},
+    {665102, {4949.756f, -6546.106f, 37.776f, 5.498f}},
+    {665522, {4995.035f, -6481.774f, 62.948f, 1.767f}},
+    {665307, {4992.755f, -6435.618f, 83.049f, 1.178f}},
+    {665308, {4917.806f, -6409.864f, 88.872f, 3.927f}},
+    {665310, {4885.015f, -6475.092f, 108.325f, 4.320f}},
+    {665312, {4940.016f, -6505.485f, 121.283f, 6.087f}},
+    {665313, {4972.959f, -6472.013f, 134.056f, 0.982f}},
+    {665526, {4972.656f, -6468.936f, 134.165f, 5.498f}},
+    {665314, {4936.822f, -6460.640f, 160.730f, 3.338f}},
+};
+
+class spell_azshara_pinnacle_jump : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_pinnacle_jump);
+
+    void SetLanding(SpellEffIndex effect)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Unit* trigger = GetExplTargetUnit();
+        WorldLocation* destination = GetHitDest();
+        if (!player || player->GetMapId() != Kalimdor ||
+            !player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->GetVehicle() || player->isInFlight() || player->IsFlying() || !player->IsSplineFinished() ||
+            !destination || !trigger || trigger == player || trigger->GetEntry() != WORLD_TRIGGER ||
+            !player->IsWithinDistInMap(trigger, 4.0f))
+        {
+            PreventHitDefaultEffect(effect);
+            return;
+        }
+
+        GameObject const* pad = trigger->FindNearestGameObject(LatentEnergy, 0.5f);
+        auto const landing = std::ranges::find(PadLandings, pad ? pad->GetDBTableGUIDLow() : 0, &PadLanding::Spawn);
+        if (landing == std::end(PadLandings) || pad->GetAreaId() != Area || !pad->isSpawned() || !pad->InSamePhase(player))
+        {
+            PreventHitDefaultEffect(effect);
+            return;
+        }
+
+        destination->Relocate(landing->Landing);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunch += SpellEffectFn(spell_azshara_pinnacle_jump::SetLanding, EFFECT_0, SPELL_EFFECT_JUMP_DEST);
+    }
+};
+
+struct npc_azshara_pinnacle_xylem : SmartAI
+{
+    explicit npc_azshara_pinnacle_xylem(Creature* creature) : SmartAI(creature) { }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        SmartAI::MoveInLineOfSight(who);
+        if (Player* player = who->ToPlayer())
+            CheckArrival(*player);
+    }
+
+    void sGossipHello(Player* player) override
+    {
+        CheckArrival(*player);
+        SmartAI::sGossipHello(player);
+    }
+
+    void sQuestReward(Player* player, Quest const* quest, uint32 option) override
+    {
+        if (IsSummit() && quest->GetQuestId() == WatchYourStep)
+            player->RemoveAurasDueToSpell(Energized, player->GetGUID());
+        SmartAI::sQuestReward(player, quest, option);
+    }
+
+private:
+    bool IsSummit() const
+    {
+        return me->GetEntry() == SummitImage && me->GetDBTableGUIDLow() == SummitSpawn && me->GetMapId() == Kalimdor;
+    }
+
+    void CheckArrival(Player& player)
+    {
+        if (!IsSummit() || !player.IsAlive() || player.HasPendingTeleport() ||
+            player.GetQuestStatus(WatchYourStep) != QUEST_STATUS_INCOMPLETE ||
+            !me->IsWithinDistInMap(&player, INTERACTION_DISTANCE) || !me->IsWithinLOSInMap(&player))
+            return;
+
+        if (Aura const* charge = player.GetAura(Energized, player.GetGUID()); charge && charge->GetStackAmount() >= RequiredCharges)
+            player.KilledMonsterCredit(ArcaneTrial);
+    }
+};
+}
+
 namespace AzuregosRefuge
 {
 constexpr uint32 Kalimdor = 1, Azshara = 16, Refuge = 1224;
@@ -2681,6 +2791,13 @@ void AddSC_azshara_spirit_refuge()
     RegisterSpellScript(spell_azshara_leave_spirit_refuge);
 }
 
+void AddSC_azshara_pinnacle()
+{
+    using namespace ArcanePinnacle;
+    RegisterSpellScript(spell_azshara_pinnacle_jump);
+    RegisterCreatureAI(npc_azshara_pinnacle_xylem);
+}
+
 void AddSC_azshara()
 {
     AddSC_azshara_grunwald_tower();
@@ -2690,6 +2807,7 @@ void AddSC_azshara()
     AddSC_azshara_lakeshore_survey();
     AddSC_azshara_fade();
     AddSC_azshara_spirit_refuge();
+    AddSC_azshara_pinnacle();
     new go_azshara_goblin_detonator();
     new condition_azsharite_rider();
     new condition_wings_of_steel_boarding();
