@@ -25,6 +25,7 @@
 #include "AshranCorpseLoot.h"
 #include "KrolmirStory.h"
 #include "KezanInsurance.h"
+#include "KezanLifeSavings.h"
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
 #include "BlackrockQuarryWarning.h"
@@ -3577,6 +3578,118 @@ void BladefuryInfiltration::AcknowledgeMovie(Player& player, bool complete)
 {
     if (auto* guide = FindGuide(player); guide && guide->AI())
         guide->AI()->DoAction(complete ? MovieComplete : MovieCanceled);
+}
+
+namespace
+{
+Position const KezanYachtDeck{-7850.07f, 1840.47f, 7.579f};
+constexpr uint32 KezanMoviePlaying = 1;
+constexpr uint32 KezanMovieTimeout = 150 * IN_MILLISECONDS;
+
+void SendKezanDeparture(Player& player)
+{
+    if (!KezanLifeSavings::CanDepart(player) || player.isWatchingMovie())
+        return;
+
+    auto const* arrival = sSpellMgr->GetSpellTargetPosition(KezanLifeSavings::Travel);
+    if (!arrival || arrival->target_mapId != KezanLifeSavings::MapId)
+    {
+        TC_LOG_ERROR("quest", "Life Savings: missing native Lost Isles destination for spell %u", KezanLifeSavings::Travel);
+        return;
+    }
+
+    player.CastSpell(&player, KezanLifeSavings::Travel, true);
+    if (player.HasPendingTeleport() && player.GetTeleportDest().GetMapId() == arrival->target_mapId &&
+        player.GetTeleportDest().GetExactDist(arrival->target_X, arrival->target_Y, arrival->target_Z) < 0.1f)
+        player.RemoveAura(KezanLifeSavings::RewardSpell, player.GetGUID());
+}
+}
+
+bool KezanLifeSavings::IsYachtReceiver(WorldObject const* receiver)
+{
+    auto const* prince = receiver ? receiver->ToCreature() : nullptr;
+    return prince && prince->GetEntry() == Gallywix && prince->GetMapId() == MapId &&
+        prince->GetDBTableGUIDLow() == GallywixOnYacht;
+}
+
+bool KezanLifeSavings::CanBoard(Player const& player, GameObject const& source)
+{
+    bool const mortar = source.GetEntry() == Mortar && source.GetDBTableGUIDLow() == MortarSpawn;
+    bool const ladder = source.GetEntry() == Ladder && source.GetDBTableGUIDLow() == LadderSpawn;
+    if ((!mortar && !ladder) || source.GetMapId() != MapId || source.GetGoType() != GAMEOBJECT_TYPE_SPELLCASTER ||
+        source.GetGOInfo()->spellCaster.spell != (mortar ? MortarCover : LadderCover) ||
+        !source.isSpawned() || source.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+        !player.IsInWorld() || !player.IsAlive() || player.getRace() != RACE_GOBLIN ||
+        player.IsSpectator() || player.HasPendingTeleport() || player.isInFlight() || player.isWatchingMovie() ||
+        player.GetTransport() || player.HasUnitState(UNIT_STATE_JUMPING) ||
+        (player.HasUnitState(UNIT_STATE_LONG_JUMP) && player.IsSplineEnabled()) ||
+        !player.IsActiveQuest(Quest) || player.GetQuestRewardStatus(Quest) || !player.HasItemCount(Savings) ||
+        !player.IsInMap(&source) || !player.InSamePhase(&source) ||
+        !source.IsWithinDistInMap(&player, source.GetInteractionDistance()))
+        return false;
+
+    // The mortar's interaction point sits inside its own barrel when seen
+    // from the raised Hot Rod seat. The dock and the rest of the ship remain solid.
+    Position const contact = source.GetHitSpherePointFor(player.GetPosition());
+    DynamicTreeCallback ray;
+    ray.filter = [&source](GameObject const* obstacle) { return obstacle != &source; };
+    if (!source.GetMap()->isInLineOfSight(player.GetPositionX(), player.GetPositionY(), player.GetPositionZ() + 2.0f,
+        contact.GetPositionX(), contact.GetPositionY(), contact.GetPositionZ() + 2.0f, player.GetPhases(),
+        VMAP::ModelIgnoreFlags::Nothing, &ray, &player))
+        return false;
+
+    if (!player.GetVehicle())
+        return true;
+
+    auto const* vehicle = player.GetVehicleCreatureBase();
+    auto const* rod = vehicle ? vehicle->ToTempSummon() : nullptr;
+    return mortar && rod && rod->GetEntry() == HotRod && rod->GetSummonerGUID() == player.GetGUID() &&
+        rod->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == HotRodSummon &&
+        rod->GetVehicleKit() && rod->GetVehicleKit()->GetPassenger(0) == &player;
+}
+
+bool KezanLifeSavings::CanDepart(Player const& player)
+{
+    return player.IsInWorld() && player.IsAlive() && player.getRace() == RACE_GOBLIN &&
+        !player.IsSpectator() && !player.GetVehicle() && !player.GetTransport() && !player.isInFlight() &&
+        !player.HasPendingTeleport() && player.GetMapId() == MapId && player.GetExactDist(&KezanYachtDeck) <= 35.0f &&
+        player.GetQuestRewardStatus(Quest) && !player.IsActiveQuest(14239) && !player.GetQuestRewardStatus(14239) &&
+        !player.IsActiveQuest(14001) && !player.GetQuestRewardStatus(14001) &&
+        !player.IsActiveQuest(14474) && !player.GetQuestRewardStatus(14474);
+}
+
+bool KezanLifeSavings::MovieStarting(Player& player, uint32 movie)
+{
+    auto* aura = player.GetAura(RewardSpell, player.GetGUID());
+    if (!aura)
+        return false;
+
+    if (movie != Movie || !CanDepart(player))
+    {
+        aura->SetCustomData(0);
+        return false;
+    }
+    if (aura->GetCustomData() == KezanMoviePlaying)
+        return false;
+
+    aura->SetCustomData(KezanMoviePlaying);
+    return true;
+}
+
+void KezanLifeSavings::MovieCompleted(Player& player)
+{
+    auto* aura = player.GetAura(RewardSpell, player.GetGUID());
+    if (!aura || aura->GetCustomData() != KezanMoviePlaying)
+        return;
+
+    aura->SetCustomData(0);
+    SendKezanDeparture(player);
+}
+
+void KezanLifeSavings::ResumeDeparture(Player& player)
+{
+    if (CanDepart(player))
+        player.AddDelayedEvent(500, [&player] { SendKezanDeparture(player); });
 }
 
 bool DraenorShipwright::AtOwnCouncil(Player const& player, Council const& council)
@@ -9566,6 +9679,17 @@ void Player::SendMovieStart(uint32 MovieId)
     }
     if (isWatchingMovie())
         BladefuryInfiltration::AcknowledgeMovie(*this, false);
+    if (KezanLifeSavings::MovieStarting(*this, MovieId))
+        AddDelayedEvent(KezanMovieTimeout, [this]
+        {
+            auto* aura = GetAura(KezanLifeSavings::RewardSpell, GetGUID());
+            if (aura && aura->GetCustomData() == KezanMoviePlaying)
+            {
+                setWatchinMovie(false);
+                SetCanDelayTeleport(false);
+                KezanLifeSavings::MovieCompleted(*this);
+            }
+        });
     // A movie hides key-up input. Stop the current command and explicitly
     // suspend the on-foot self mover before hiding the world. Do not take
     // ownership of a vehicle, flight, transport or scripted camera.
@@ -19877,6 +20001,8 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
         uint32 quest_id = i->second;
         if (!source->hasInvolvedQuest(quest_id))
             continue;
+        if (quest_id == KezanLifeSavings::Quest && !KezanLifeSavings::IsYachtReceiver(source))
+            continue;
         if (quest_id == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*source))
             continue;
         if ((DraenorShipwright::IsNavalTutorialQuest(quest_id) || DraenorShipwright::IsDestroyerTutorialQuest(quest_id) ||
@@ -21810,6 +21936,13 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
     uint32 const quest_id = quest->GetQuestId();
+    if (quest_id == KezanLifeSavings::Quest &&
+        (!KezanLifeSavings::IsYachtReceiver(questGiver ? questGiver->ToWorldObject() : nullptr) ||
+            !IsInWorld() || !IsAlive() || getRace() != RACE_GOBLIN || IsSpectator() || GetVehicle() || GetTransport() ||
+            HasPendingTeleport() || isWatchingMovie() || GetQuestStatus(quest_id) != QUEST_STATUS_COMPLETE ||
+            !CanInteractWithQuestGiver(questGiver) || !IsWithinLOSInMap(questGiver->ToWorldObject()) ||
+            !CanRewardQuest(quest, reward, false)))
+        return;
     if (auto const* route = DraenorRingBlessing::ForQuest(quest_id))
     {
         auto const* receiver = questGiver ? questGiver->ToCreature() : nullptr;
@@ -25109,6 +25242,8 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object* questgiver)
     {
         uint32 questId = i->second;
         if (!questgiver->hasInvolvedQuest(questId))
+            continue;
+        if (questId == KezanLifeSavings::Quest && !KezanLifeSavings::IsYachtReceiver(questgiver->ToWorldObject()))
             continue;
         if (questId == PlaguewoodRescue::Journey && !PlaguewoodRescue::IsAtChapel(*questgiver->ToWorldObject()))
             continue;

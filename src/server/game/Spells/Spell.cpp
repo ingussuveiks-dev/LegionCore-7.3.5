@@ -32,6 +32,7 @@
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "KezanBankHeist.h"
+#include "KezanLifeSavings.h"
 #include "HonoringSuccess.h"
 #include "HellfireSocrethar.h"
 #include "DynamicObject.h"
@@ -648,6 +649,18 @@ void Spell::InitExplicitTargets(SpellCastTargets const& targets)
         {
             m_originalTargetGUID = vault->GetGUID();
             if (m_spellInfo->Id == KezanBankHeist::Interact)
+            {
+                m_targets.RemoveObjectTarget();
+                m_targets.SetUnitTarget(m_caster);
+            }
+        }
+    if (m_spellInfo->Id == KezanLifeSavings::MortarCover || m_spellInfo->Id == KezanLifeSavings::MortarJump ||
+        m_spellInfo->Id == KezanLifeSavings::LadderCover || m_spellInfo->Id == KezanLifeSavings::LadderJump)
+        if (GameObject const* boarding = targets.GetGOTarget(); boarding &&
+            (boarding->GetEntry() == KezanLifeSavings::Mortar || boarding->GetEntry() == KezanLifeSavings::Ladder))
+        {
+            m_originalTargetGUID = boarding->GetGUID();
+            if (m_spellInfo->Id == KezanLifeSavings::MortarCover || m_spellInfo->Id == KezanLifeSavings::LadderCover)
             {
                 m_targets.RemoveObjectTarget();
                 m_targets.SetUnitTarget(m_caster);

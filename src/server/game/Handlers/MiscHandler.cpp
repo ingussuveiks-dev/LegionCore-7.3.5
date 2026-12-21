@@ -19,6 +19,7 @@
 #include "AccountMgr.h"
 #include "AreaTriggerData.h"
 #include "BladefuryInfiltration.h"
+#include "KezanLifeSavings.h"
 #include "CharacterPackets.h"
 #include "Chat.h"
 #include "ContributionMgr.h"
@@ -319,7 +320,10 @@ void WorldSession::HandleCompleteMovie(WorldPackets::Misc::CompleteMovie& /*pack
     player->setWatchinMovie(false);
     player->SetCanDelayTeleport(false);
     if (wasWatching)
+    {
         BladefuryInfiltration::AcknowledgeMovie(*player, true);
+        KezanLifeSavings::MovieCompleted(*player);
+    }
 }
 
 void WorldSession::HandleFarSight(WorldPackets::Misc::FarSight& packet)

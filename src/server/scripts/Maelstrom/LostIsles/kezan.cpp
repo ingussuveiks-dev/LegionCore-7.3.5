@@ -14,6 +14,7 @@ start q14116 spell - 59087 phase 8
 #include "GameObjectAI.h"
 #include "KezanBankHeist.h"
 #include "KezanInsurance.h"
+#include "KezanLifeSavings.h"
 #include "MoveSplineInit.h"
 #include "PathGenerator.h"
 #include "QuestObjectScope.h"
@@ -1906,6 +1907,86 @@ void AddSC_kezan_bank()
     RegisterGameObjectAI(go_kezan_bank_vault);
 }
 
+namespace
+{
+struct go_kezan_yacht_boarding : GameObjectAI
+{
+    explicit go_kezan_yacht_boarding(GameObject* object) : GameObjectAI(object) {}
+
+    bool GossipUse(Player* player) override
+    {
+        if (!KezanLifeSavings::CanBoard(*player, *go))
+            return true;
+        if (!player->GetVehicle())
+        {
+            player->CastSpell(go, go->GetGOInfo()->spellCaster.spell, true);
+            return true;
+        }
+
+        auto const attempt = player->GetQuestCancellationReceipt(KezanLifeSavings::Quest);
+        Position const departure = player->GetPosition();
+        player->ExitVehicle(&departure);
+        player->AddDelayedEvent(250, [player, attempt, guid = go->GetGUID()]
+        {
+            if (!player->IsInWorld() || !attempt || player->GetQuestCancellationReceipt(KezanLifeSavings::Quest) != attempt ||
+                player->GetVehicle())
+                return;
+            if (auto* mortar = player->GetMap()->GetGameObject(guid); mortar && KezanLifeSavings::CanBoard(*player, *mortar))
+                player->CastSpell(mortar, KezanLifeSavings::MortarCover, true);
+        });
+        return true;
+    }
+
+    bool GossipHello(Player* player, bool /*isUse*/) override
+    {
+        return GossipUse(player);
+    }
+};
+
+struct spell_kezan_yacht_boarding : SpellScript
+{
+    PrepareSpellScript(spell_kezan_yacht_boarding);
+
+    void Board(SpellEffIndex /*effect*/)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (!player || GetHitUnit() != player)
+            return;
+
+        auto* source = player->GetMap()->GetGameObject(GetOriginalTargetGUID());
+        if (!source || player->GetVehicle() || !KezanLifeSavings::CanBoard(*player, *source) ||
+            source->GetGOInfo()->spellCaster.spell != GetSpellInfo()->Id)
+            return;
+
+        uint32 const jump = source->GetEntry() == KezanLifeSavings::Mortar ? KezanLifeSavings::MortarJump : KezanLifeSavings::LadderJump;
+        player->CastSpell(source, jump, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_kezan_yacht_boarding::Board, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+class kezan_life_savings_login : public PlayerScript
+{
+public:
+    kezan_life_savings_login() : PlayerScript("kezan_life_savings_login") {}
+
+    void OnLogin(Player* player, bool /*firstLogin*/) override
+    {
+        KezanLifeSavings::ResumeDeparture(*player);
+    }
+};
+}
+
+void AddSC_kezan_life_savings()
+{
+    RegisterGameObjectAI(go_kezan_yacht_boarding);
+    RegisterSpellScript(spell_kezan_yacht_boarding);
+    new kezan_life_savings_login();
+}
+
 void AddSC_kezan()
 {
     new npc_defiant_troll;
@@ -1921,4 +2002,5 @@ void AddSC_kezan()
     AddSC_kezan_bank();
     new go_kajamite_deposit();
     AddSC_kezan_insurance();
+    AddSC_kezan_life_savings();
 }

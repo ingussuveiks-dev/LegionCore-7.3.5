@@ -3525,14 +3525,19 @@ class npc_trade_prince_gallywix_final : public CreatureScript
 void AddSC_lost_isles_mine_cart();
 void AddSC_lost_isles_final_confrontation();
 
+void AddSC_lost_isles_intro()
+{
+    new npc_gizmo();
+    new npc_doc_zapnnozzle();
+}
+
 void AddSC_lost_isle()
 {
     RegisterGameObjectAI(go_lost_isles_oil_button);
     RegisterGameObjectAI(go_lost_isles_oil_fire);
     AddSC_lost_isles_mine_cart();
     AddSC_lost_isles_final_confrontation();
-    new npc_gizmo();
-    new npc_doc_zapnnozzle();
+    AddSC_lost_isles_intro();
     new npc_foreman_dampwick();
     new npc_frightened_miner();
     new spell_photo_capturing();

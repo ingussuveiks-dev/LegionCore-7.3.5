@@ -19,6 +19,7 @@
 #include "SpellPackets.h"
 #include "CouncilArtifactGift.h"
 #include "DraenorShipwright.h"
+#include "KezanLifeSavings.h"
 #include "ScriptMgr.h"
 #include "Garrison.h"
 #include "GameObjectAI.h"
@@ -36,6 +37,16 @@
 
 namespace
 {
+bool UseKezanMortarFromHotRod(Player& player, ObjectGuid source)
+{
+    if (source.GetEntry() != KezanLifeSavings::Mortar || player.GetMapId() != KezanLifeSavings::MapId || !player.GetVehicle())
+        return false;
+    if (player.CanContact())
+        if (auto* mortar = player.GetMap()->GetGameObject(source); mortar && KezanLifeSavings::CanBoard(player, *mortar))
+            mortar->AI()->GossipUse(&player);
+    return true;
+}
+
 bool UseFirstShipyardTransport(Player& player, GameObject& ship)
 {
     if (ship.GetEntry() != DraenorShipwright::FirstTransportObject)
@@ -269,6 +280,8 @@ void WorldSession::HandleGameObjectUse(WorldPackets::GameObject::GameObjectUse& 
     if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid) ||
         UseNarsholaWardFromVehicle(*_player, packet.Guid) || UseEyeOfAnzuFromVehicle(*_player, packet.Guid) || UseJadeForestReportSign(*_player, packet.Guid))
         return;
+    if (UseKezanMortarFromHotRod(*_player, packet.Guid))
+        return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameObjectUse packet: mover_self=%u contact=%u spectator=%u instance=%u",
             uint32(_player->GetUnitBeingMoved() == _player), uint32(_player->CanContact()), uint32(_player->IsSpectator()), _player->GetInstanceId());
@@ -298,6 +311,8 @@ void WorldSession::HandleGameobjectReportUse(WorldPackets::GameObject::GameObjRe
 {
     if (UseLashtailSupplyFromVehicle(*_player, packet.Guid) || UseLucienSunFromVehicle(*_player, packet.Guid) ||
         UseNarsholaWardFromVehicle(*_player, packet.Guid) || UseEyeOfAnzuFromVehicle(*_player, packet.Guid) || UseJadeForestReportSign(*_player, packet.Guid))
+        return;
+    if (UseKezanMortarFromHotRod(*_player, packet.Guid))
         return;
     if (packet.Guid.GetEntry() == 245188 && _player->GetMapId() == 1511)
         TC_LOG_INFO("scripts", "Warswords bonfire HandleGameobjectReportUse packet: mover_self=%u contact=%u spectator=%u instance=%u",

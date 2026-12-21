@@ -44,6 +44,7 @@
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "KezanBankHeist.h"
+#include "KezanLifeSavings.h"
 #include "TanaanInvasion.h"
 #include "DuelPackets.h"
 #include "DynamicObject.h"
@@ -2180,6 +2181,16 @@ void Spell::EffectJump(SpellEffIndex effIndex)
         !unitTarget->IsAlive() || !m_caster->InSamePhase(unitTarget) || !m_caster->IsWithinLOSInMap(unitTarget)))
         return;
 
+    if (m_spellInfo->Id == KezanLifeSavings::MortarJump || m_spellInfo->Id == KezanLifeSavings::LadderJump)
+    {
+        Player const* player = m_caster->ToPlayer();
+        GameObject const* source = player ? player->GetMap()->GetGameObject(m_originalTargetGUID) : nullptr;
+        uint32 const expected = m_spellInfo->Id == KezanLifeSavings::MortarJump ? KezanLifeSavings::Mortar : KezanLifeSavings::Ladder;
+        if (!source || source->GetEntry() != expected || player->GetVehicle() ||
+            !KezanLifeSavings::CanBoard(*player, *source))
+            return;
+    }
+
     // Perform trigger spell at jumping.
     uint32 triggered_spell_id = m_spellInfo->GetEffect(effIndex, m_diffMode)->TriggerSpell;
     DelayCastEvent* delayCast = GetSpellTriggerDelay(effIndex, triggered_spell_id);
@@ -2450,6 +2461,10 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
         return;
 
     if (!unitTarget || unitTarget->isInFlight())
+        return;
+    if (m_spellInfo->Id == KezanLifeSavings::Travel &&
+        (unitTarget != m_caster || !unitTarget->IsPlayer() || !KezanLifeSavings::CanDepart(*unitTarget->ToPlayer()) ||
+            unitTarget->ToPlayer()->isWatchingMovie()))
         return;
 
     // Pre effects
@@ -5245,6 +5260,9 @@ void Spell::EffectPlayMovie(SpellEffIndex effIndex)
 
     uint32 movieId = GetSpellInfo()->GetEffect(effIndex, m_diffMode)->MiscValue;
     if (!sMovieStore.LookupEntry(movieId))
+        return;
+    if (m_spellInfo->Id == KezanLifeSavings::RewardSpell &&
+        (unitTarget != m_caster || !KezanLifeSavings::CanDepart(*unitTarget->ToPlayer())))
         return;
 
     unitTarget->ToPlayer()->SendMovieStart(movieId);
@@ -9863,6 +9881,9 @@ void Spell::EffectBind(SpellEffIndex effIndex)
 
     uint32 area_id;
     WorldLocation loc;
+    if (m_spellInfo->Id == KezanLifeSavings::Travel &&
+        (m_caster != player || !KezanLifeSavings::CanDepart(*player) || player->isWatchingMovie()))
+        return;
     if (m_spellInfo->GetEffect(effIndex, m_diffMode)->TargetA.GetTarget() == TARGET_DEST_DB || m_spellInfo->GetEffect(effIndex, m_diffMode)->TargetB.GetTarget() == TARGET_DEST_DB)
     {
         SpellTargetPosition const* st = sSpellMgr->GetSpellTargetPosition(m_spellInfo->Id);
@@ -9878,6 +9899,8 @@ void Spell::EffectBind(SpellEffIndex effIndex)
         loc.m_positionZ = st->target_Z;
         loc.SetOrientation(st->target_Orientation);
         area_id = player->GetCurrentAreaID();
+        if (m_spellInfo->Id == KezanLifeSavings::Travel)
+            area_id = KezanLifeSavings::ArrivalArea;
     }
     else
     {
