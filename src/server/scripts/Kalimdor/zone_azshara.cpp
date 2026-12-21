@@ -51,6 +51,33 @@ EndContentData */
 
 namespace
 {
+class spell_azshara_jarrodenus_hadouken : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_jarrodenus_hadouken);
+
+    bool Load() override
+    {
+        auto const* commander = GetCaster()->ToCreature();
+        return commander && commander->GetMapId() == 1 && commander->GetEntry() == 36884 && commander->GetDBTableGUIDLow() == 97961;
+    }
+
+    void AnnounceCharge()
+    {
+        sCreatureTextMgr->SendChat(GetCaster()->ToCreature(), 2);
+    }
+
+    void AnnounceRelease()
+    {
+        sCreatureTextMgr->SendChat(GetCaster()->ToCreature(), 3);
+    }
+
+    void Register() override
+    {
+        BeforeStartCast += SpellCastFn(spell_azshara_jarrodenus_hadouken::AnnounceCharge);
+        AfterCast += SpellCastFn(spell_azshara_jarrodenus_hadouken::AnnounceRelease);
+    }
+};
+
 struct RavencrestSister
 {
     uint32 Entry;
@@ -2060,8 +2087,14 @@ void AddSC_azshara_ravencrest_stones()
     RegisterSpellScript(spell_azshara_disrupt_ravencrest_stone);
 }
 
+void AddSC_azshara_jarrodenus_combat()
+{
+    RegisterSpellScript(spell_azshara_jarrodenus_hadouken);
+}
+
 void AddSC_azshara()
 {
+    AddSC_azshara_jarrodenus_combat();
     AddSC_azshara_ravencrest_stones();
     AddSC_azshara_lakeshore_survey();
     new go_azshara_goblin_detonator();
