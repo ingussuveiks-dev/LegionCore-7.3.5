@@ -365,6 +365,21 @@ class InstanceRewardAuditTest(unittest.TestCase):
             classify_retired_route(live_offer)
             self.assertNotIn("retired_route", live_offer)
 
+    def test_retired_priest_training_keeps_active_and_unclassified_priest_routes(self):
+        baseline = {"sort": -262, "disabled": False, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced", "objective_actor_or_credit_route_untraced"]}
+        for quest in (5621, 5712, 8257, 9489, 9586, 10539):
+            record = {**baseline, "id": quest}
+            classify_retired_route(record)
+            self.assertIn("retired_route", record)
+            self.assertEqual(record["findings"], ["objective_actor_or_credit_route_untraced"])
+        for values in ({"id": 9489, "offer_reference": True}, {"id": 9489, "sort": 0},
+                       {"id": 5620}, {"id": 5713}, {"id": 40705}, {"id": 40938}):
+            record = {**baseline, **values}
+            classify_retired_route(record)
+            self.assertNotIn("retired_route", record)
+            self.assertEqual(record["findings"], baseline["findings"])
+
     def test_retired_medal_rewards_use_exact_ids_and_preserve_new_reward_routes(self):
         baseline = {"sort": 0, "quest_info": 0, "disabled": False, "offer_reference": False,
                     "findings": ["quest_start_route_untraced", "quest_turn_in_route_untraced"]}

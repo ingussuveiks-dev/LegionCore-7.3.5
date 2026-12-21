@@ -653,6 +653,8 @@ RETIRED_QUESTS = (
     ("sort", 357, "Feralas silithid report before Cataclysm", {4267}),
     ("sort", 1517, "Uldaman campaign before Cataclysm", {2202}),
     ("sort", -263, "Original Druid aquatic form training", {26, 27, 28, 29, 30, 31, 272}),
+    ("sort", -262, "Earlier Priest training quests marked deprecated in both TDB archives", {
+        *range(5621, 5713), 8254, 8255, 8256, 8257, 9489, 9586, 10364, 10376, 10377, 10378, 10379, 10534, 10539}),
     ("sort", -409, "Warlords bonus events at Seer Kazal", {39020, 39021, 39033, 39034, 39040, 39041, 40792}),
     ("sort", 0, "Warlords Sealing Fate purchases using Honor Points", {36057, 37458, 37459}),
     ("sort", 5931, "Superseded Pristine Monument Ledger variant", {32105}),
