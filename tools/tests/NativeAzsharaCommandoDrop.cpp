@@ -68,7 +68,7 @@ void ApplyCommandoMigration(char const* migration)
 
 void LoadCommandoDrop(char const* migration)
 {
-    std::string const quests = "(24434,26372,26388,28849,44178,44920,44924,44925)";
+    std::string const quests = "(24434,24497,26372,26388,28849,44178,44920,44924,44925)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN" + quests).c_str());
     for (auto const* table : {"creature_queststarter", "creature_questender"})
@@ -92,7 +92,7 @@ void LoadCommandoDrop(char const* migration)
     if (migration)
         ApplyCommandoMigration(migration);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
-    LoadMulgoreQuestTemplates(quests, 8);
+    LoadMulgoreQuestTemplates(quests, 9);
     sObjectMgr->LoadNPCText();
     sGossipDataStore->LoadGossipMenu();
     sGossipDataStore->LoadGossipMenuItems();
@@ -162,6 +162,8 @@ void CheckCommandoDrop()
         actor->SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
         actor->GetSession()->SetServerControlledPlayer();
     }
+    // The Valormok arrival probe exercises this hand-in at Chawg.
+    player.SetRewardedQuest(24497);
     VisitMulgore(player, andorel);
     Accept(player, andorel, CommandoDrop);
     Require(player.GetQuestStatus(CommandoDrop) == QUEST_STATUS_INCOMPLETE, "Andorel must offer the original hunt");

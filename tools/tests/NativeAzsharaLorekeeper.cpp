@@ -34,7 +34,7 @@ public:
 
 void LoadLorekeepers(char const* migration)
 {
-    std::string const quests = "(24434,26372,26388,28849,44178,44920,44924,44925)";
+    std::string const quests = "(24434,24497,26372,26388,28849,44178,44920,44924,44925)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN" + quests).c_str());
     for (auto const* name : {"creature_queststarter", "creature_questender"})
@@ -68,7 +68,7 @@ void LoadLorekeepers(char const* migration)
         }
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
-    LoadMulgoreQuestTemplates(quests, 8);
+    LoadMulgoreQuestTemplates(quests, 9);
     LoadMulgoreActors();
     sSmartScriptMgr->LoadSmartAIFromDB();
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
@@ -103,6 +103,8 @@ void CheckLorekeepers()
     player.SetLevel(20);
     player.SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
     player.GetSession()->SetServerControlledPlayer();
+    // The Valormok arrival probe exercises this hand-in at Chawg.
+    player.SetRewardedQuest(24497);
     VisitMulgore(player, andorel);
     Accept(player, andorel, CommandoDrop);
     Require(player.GetQuestStatus(CommandoDrop) == QUEST_STATUS_INCOMPLETE, "Andorel must issue the native quest");
