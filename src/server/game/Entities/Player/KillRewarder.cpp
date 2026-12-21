@@ -502,8 +502,16 @@ inline void KillRewarder::_RewardKillCredit(Player* player, bool earnedXP)
             bool const engineer = victimEntry == ScourgeSiegeEngineer && IsPlaguewoodEngineer(*creature);
             auto interrogationReceipt = engineer && player->GetQuestStatus(InterrogationQuest) == QUEST_STATUS_INCOMPLETE ?
                 player->GetQuestCancellationReceipt(InterrogationQuest) : nullptr;
+
+            namespace SwordQuest = DraenorTormmok::SwordQuest;
+            uint32 const swordQuest = player->GetTeam() == ALLIANCE ? SwordQuest::AllianceQuest : SwordQuest::HordeQuest;
+            bool const killedVizier = victimEntry == SwordQuest::Vizier && creature->GetMapId() == MAP_DRAENOR &&
+                creature->GetDBTableGUIDLow() == SwordQuest::VizierSpawn && player->InSamePhase(creature);
+            auto swordAttempt = killedVizier && player->GetQuestStatus(swordQuest) == QUEST_STATUS_INCOMPLETE &&
+                !player->GetQuestObjectiveData(swordQuest, SwordQuest::Vizier) ? player->GetQuestCancellationReceipt(swordQuest) : nullptr;
+            bool const tormmokReputation = earnedXP && creature->GetMapId() == MAP_DRAENOR && !creature->IsReputationGainDisabled();
             ObjectGuid tormmok;
-            if (earnedXP && creature->GetMapId() == MAP_DRAENOR && !creature->IsReputationGainDisabled() && player->IsAlive() &&
+            if ((tormmokReputation || swordAttempt) && player->IsAlive() &&
                 player->GetQuestRewardStatus(DraenorTormmok::TrackingQuest))
                 if (auto* bodyguard = DraenorTormmok::FindFieldActor(*player); bodyguard && bodyguard->IsWithinDistInMap(creature, 60.f))
                     tormmok = bodyguard->GetGUID();
@@ -579,11 +587,19 @@ inline void KillRewarder::_RewardKillCredit(Player* player, bool earnedXP)
                     player->GetQuestCancellationReceipt(33116) == shadowReceipt);
                 bool const eligibleKegDeath = !kegDeath || (kegReceipt && !kegReceipt->load(std::memory_order_acquire) &&
                     player->GetQuestCancellationReceipt(BarrelRoll::QuestId) == kegReceipt);
+                bool const awaitingSwordCredit = tormmok && swordAttempt && !swordAttempt->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(swordQuest) == swordAttempt &&
+                    !player->GetQuestObjectiveData(swordQuest, SwordQuest::Vizier);
                 if ((!interrogationPending || sameInterrogation) && eligibleVortexDeath && eligibleShadowDeath && eligibleKegDeath)
                     if (CreatureTemplate const* victimTemplate = sObjectMgr->GetCreatureTemplate(victimEntry))
                         player->KilledMonster(victimTemplate, victimGuid,
                             sunkByCannon ? PirateAccuracy::FireImpact :
                             (sfgReceipt && !sfgReceipt->load(std::memory_order_acquire) ? 69743 : 0));
+
+                if (awaitingSwordCredit && player->IsAlive() && player->GetQuestObjectiveData(swordQuest, SwordQuest::Vizier))
+                    if (auto* bodyguard = DraenorTormmok::FindFieldActor(*player); bodyguard && bodyguard->GetGUID() == tormmok)
+                        sCreatureTextMgr->SendChat(bodyguard, SwordQuest::RecoverSwordText, player->GetGUID(),
+                            CHAT_MSG_MONSTER_SAY, LANG_UNIVERSAL, TEXT_RANGE_PERSONAL);
 
                 // The first eligible kill opens the quest. Only subsequent kills are objectives.
                 if (offerScrubbingBubbles && player->GetMapId() == 0 && player->GetAreaId() == RuinsOfSouthshore)
@@ -613,7 +629,7 @@ inline void KillRewarder::_RewardKillCredit(Player* player, bool earnedXP)
 
                 if (Creature* target = ObjectAccessor::GetCreature(*player, victimGuid))
                 {
-                    if (tormmok && !target->IsAlive() && !target->IsPlayerRewarded(player->GetGUID()))
+                    if (tormmokReputation && tormmok && !target->IsAlive() && !target->IsPlayerRewarded(player->GetGUID()))
                         if (auto* bodyguard = DraenorTormmok::FindFieldActor(*player); bodyguard && bodyguard->GetGUID() == tormmok)
                             if (auto const* faction = sFactionStore.LookupEntry(DraenorTormmok::ReputationFaction))
                             {

@@ -23,6 +23,15 @@ constexpr uint32 ReputationFaction = 1736;
 constexpr int32 ReputationPerKill = 10;
 constexpr int32 MaximumReputation = 20000;
 
+namespace SwordQuest
+{
+constexpr uint32 AllianceQuest = 37126;
+constexpr uint32 HordeQuest = 37180;
+constexpr uint32 Vizier = 87538;
+constexpr uint64 VizierSpawn = 322392;
+constexpr uint8 RecoverSwordText = 5;
+}
+
 Creature* FindFieldActor(Player& player);
 void Dismiss(Player& player);
 

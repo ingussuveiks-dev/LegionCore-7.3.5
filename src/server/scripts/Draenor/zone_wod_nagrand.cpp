@@ -47,9 +47,7 @@ constexpr uint32 BrokyoLanding = 1;
 
 namespace TormmokSword
 {
-constexpr uint32 AllianceQuest = 37126;
-constexpr uint32 HordeQuest = 37180;
-constexpr uint32 Vizier = 87538;
+using namespace DraenorTormmok::SwordQuest;
 constexpr uint32 Sword = 87541;
 constexpr uint64 SwordSpawn = 322394;
 constexpr uint32 SwordItem = 118545;

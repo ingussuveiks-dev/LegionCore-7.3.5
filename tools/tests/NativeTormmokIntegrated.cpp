@@ -16,6 +16,13 @@
 
 void AddSC_wod_nagrand();
 
+struct SwordDialogueReceiptTag
+{
+    using Type = CreatureTextRepeatMap CreatureTextMgr::*;
+    friend Type Access(SwordDialogueReceiptTag);
+};
+template struct FixtureAccess<SwordDialogueReceiptTag, &CreatureTextMgr::mTextRepeatMap>;
+
 namespace
 {
 constexpr uint32 BarracksPlot = 23;
@@ -155,6 +162,15 @@ void CheckFieldService(InnPlayer& owner, Map& home, Plot& plot)
 
     auto* sword = draenor.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MAP_DRAENOR, 87541, 322394));
     Require(sword && sword->IsAlive(), "The real sword did not load");
+    constexpr uint8 textGroup = DraenorTormmok::SwordQuest::RecoverSwordText;
+    auto& dialogueReceipts = sCreatureTextMgr->*Access(SwordDialogueReceiptTag{});
+    uint8 loadedGroup = 0;
+    Require(sCreatureTextMgr->HasBroadCastText(actor->GetEntry(), 89670, loadedGroup) && loadedGroup == textGroup,
+        "The original Tormmok recovery line did not load");
+    auto const& text = sCreatureTextMgr->GetTextMap().at(actor->GetEntry()).at(textGroup);
+    Require(text.size() == 1 && text.front().type == CHAT_MSG_MONSTER_SAY,
+        "The recovery cue must be a single line of dialogue");
+    dialogueReceipts.erase(actor->GetGUIDLow());
     auto const* faction = sFactionStore.LookupEntry(DraenorTormmok::ReputationFaction);
     Require(faction, "The original Tormmok reputation is missing");
     auto const* strength = sQuestDataStore->GetQuestTemplate(36947);
@@ -177,6 +193,7 @@ void CheckFieldService(InnPlayer& owner, Map& home, Plot& plot)
     Require(actor->GetVirtualItemId(0) != 112011, "Tormmok adopted the recovered sword before it was returned");
     ReclaimSword(owner, *sword);
     Require(!owner.HasItemCount(118545), "The sword was granted before Dar'gud's death");
+    Require(!dialogueReceipts.contains(actor->GetGUIDLow()), "Tormmok spoke the recovery line without death credit");
     owner.MoveTo(draenor, vizier->GetNearPosition(1.f, 0.f));
 
     Require(owner.Attack(vizier, true), "The owner could not engage the real Vizier");
@@ -264,6 +281,9 @@ void CheckFieldService(InnPlayer& owner, Map& home, Plot& plot)
     Require(vizier->isDead(false) && owner.GetQuestObjectiveData(swordQuest, 87538) == 1 &&
         owner.GetReputationMgr().GetReputation(DraenorTormmok::ReputationFaction) == 20000 && !owner.HasItemCount(118545),
         "The genuine death did not grant capped reputation and only the original death objective");
+    auto currentDialogue = dialogueReceipts.find(actor->GetGUIDLow());
+    Require(currentDialogue != dialogueReceipts.end() && currentDialogue->second.contains(textGroup),
+        "The owner's Tormmok omitted the personal line after native Dar'gud death credit");
     owner.MoveTo(draenor, sword->GetNearPosition(1.f, 0.f));
     uint32 filled = 0;
     for (; filled < 100 && owner.AddItem(25, 1); ++filled) { }
@@ -484,6 +504,7 @@ int main(int argc, char** argv)
             WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=18 AND SourceGroup=87541");
             WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE id=86682");
             WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE id=86682");
+            WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID=86682");
             auto const* path = std::getenv("LEGION_TORMMOK_BARRACKS_MIGRATION");
             Require(path, "Missing local Barracks migration");
             for (auto pass : {1, 2})
@@ -518,6 +539,7 @@ int main(int argc, char** argv)
         sConditionMgr->LoadConditions();
         sScriptDataStore->LoadSpellScriptNames();
         sScriptDataStore->ValidateSpellScripts();
+        sCreatureTextMgr->LoadCreatureTexts();
         sSpellMgr->LoadSpellBonusess();
         sSpellMgr->LoadSpellProcEvents();
         sSpellMgr->LoadSpellProcs();

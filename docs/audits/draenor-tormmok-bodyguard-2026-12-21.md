@@ -21,7 +21,7 @@ Arhīvā `build-extractors/bin/Release/fixed/2026-12-21-tormmok-bodyguard` sagla
 
 ## Pārbaudes klientā
 
-Klientā vēl jāpārbauda sarga redzamība un novietojums abās kazarmās, sekošana un kaujas ritms reālā skrējienā, darbības pēc atkārtotas pieslēgšanās, remonta logs un zobena attēlojums. Dar’gud dialogi un pārējo Draenor pavadoņu ķēdes paliek auditā.
+Klientā vēl jāpārbauda sarga redzamība un novietojums abās kazarmās, sekošana un kaujas ritms reālā skrējienā, darbības pēc atkārtotas pieslēgšanās, remonta logs un zobena attēlojums. Dar’gud un Tormmok repliku apmaiņa kaujas laikā un pārējo Draenor pavadoņu ķēdes paliek auditā.
 
 ## Sākotnējās norises pierādījumi
 
@@ -38,3 +38,13 @@ Pēc faktiskās nodošanas un turpmākos pavadoņa izsaukumos serveris galvenās
 Pirmajā zondē abi spēles norises gadījumi sasniedza gala pārbaudi, bet procesa slēgšanas laikā neaizvērta kartes apstrāde izraisīja `MapEntry::Instanceable` avāriju. Zondei pievienota servera standarta karšu slēgšana pirms datubāzu aizvēršanas. Labots arī testa vides nosaukuma filtrs un izņemti tikai pirmā mēģinājuma rezervētie testa ieraksti. Otrā zonde abās frakcijās pabeidza darbu ar kodu 0. Darba serveris startēja un apturējās bez jaunām avārijām, brīdinājumiem, kļūdām vai `DBErrors.log` ierakstiem. Darba `worldserver.exe` SHA-256 ir `B4B5A1324F945C754465615CAA9C68713678B9FB43EA8EBBD6CAF695083F975C`.
 
 Diagnostikas arhīvā `build-extractors/bin/Release/fixed/2026-12-21-tormmok-sword-appearance-stage` saglabātas 57 datnes. Trīs zondes failu dzēšana atbrīvoja 90 431 540 baitus. Saraksta SHA-256 ir `2CF53C6D54FB12D1763A0DAC92C3B586BFEEA8DBACAFA658BA235FB726E98A6B`. No abām izvietotajām būvēm papildus izņemti četri pagaidu EXE un saišu karšu dublikāti ar 361 314 876 baitiem pēc pārbaudes pret darba failiem un atrites kopiju. Saraksts ir `build-extractors/bin/Release/fixed/2026-12-21-tormmok-matching-stage-copies/deleted-build-files.json` ar SHA-256 `E22DF680080B2CFBCF61A39F552CE422B0E6D209FD300E43F418CF30C6301BB5`.
+
+## Tormmok replika pēc Dar’gud sakāves
+
+Pēc Dar’gud 87538 nāves viņa sākotnējā vietā 322392 īpašnieka Tormmok izmanto lokalizēto repliku 89670. Nolasīts aktīvā frakcijas kvesta mēģinājums un esošā pavadoņa identitāte. Replika tiek nosūtīta tikai pēc tam, kad parastā nogalināšanas ieskaite šim spēlētājam pirmoreiz ieskaita Dar’gud. Saruna ir adresēta īpašniekam. Ieskaite un tiesības uz reputāciju turpina izmantot parasto spēlētāja un grupas kārtību. [Replika WoD ierakstā ap 1:41](https://www.youtube.com/watch?v=a95_BQe3m0o&t=101s)
+
+Abām frakcijām vietējā zonde pārbaudīja repliku pēc faktiskās ieskaites. Alliance pēdējo sitienu izdarīja pavadonis. Horde izmantoja cita tiesīga grupas biedra petu. Replika neparādījās pirms nāves ieskaites. Reģistrēta servera sarunas nosūtīšanas darbība. Burbuļa attēlojums un dzirdamība vēl jāpārbauda klientā. Pirmajā zondē pagaidu `creature_text` tabulu MySQL nevarēja atvērt divreiz vienā ievietošanas vaicājumā. Migrācija tagad vietas pārbaudi veic atsevišķā vaicājumā. Otrajā zondē aizstāts laika secībai paredzētais teksta uzmeklētājs ar parastās dialoga grupas pārbaudi.
+
+Darba serveris startēja un apturējās bez jaunām avārijām, kļūdām vai pievienotiem `DBErrors.log` ierakstiem. No darba datubāzes nolasīta 86682 dialoga grupa 5 un sākotnējais teksts 89670. Migrācija `2026_12_21_99q_draenor_tormmok_dargud_cue.sql` ielādēta kā `RELEASED` ar SHA-1 `0C22C47020764A80CDA4AAE85B971C59B69F8C8D`. Darba `worldserver.exe` SHA-256 ir `17565F8D9B132C11A3251076D143A219A69B05800E75C032ED87DB8FC2DD9E0D`.
+
+`build-extractors/bin/Release/fixed/2026-12-21-tormmok-dargud-cue` saglabāta 81 pārbaudīta diagnostikas datne ar manifesta SHA-256 `7302AFF97201A6B7E32D2043983E34F6A6337C65628C77716EFD840F560B00D7`. No zondes un izvietošanas posma izņemti pieci aizstāti būves faili ar 271 240 752 baitiem. Dzēsto failu saraksta SHA-256 ir `D021D9B7C5FA71ADA57F0EDB8DCD595511D70A0951BA359D9F3C7C389C188491`.
