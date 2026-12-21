@@ -2350,6 +2350,140 @@ constexpr uint32 Kalimdor = 1, Area = 4801;
 constexpr uint32 WatchYourStep = 14296, ArcaneTrial = 35171, Energized = 68613;
 constexpr uint32 SummitImage = 36361, SummitSpawn = 146770234, LatentEnergy = 196407;
 constexpr uint8 RequiredCharges = 6;
+constexpr uint32 Asylum = 14299, Retreat = 201606, SeeTower = 69952, TowerPortal = 69953;
+constexpr uint32 SharedPortal = 195364, SharedPortalSpawn = 665941;
+
+bool IsSummitImage(Creature const& creature)
+{
+    return creature.GetEntry() == SummitImage && creature.GetDBTableGUIDLow() == SummitSpawn && creature.GetMapId() == Kalimdor;
+}
+
+bool HasAsylum(Player const& player)
+{
+    QuestStatus const status = player.GetQuestStatus(Asylum);
+    return status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE;
+}
+
+bool CanRevealRetreat(Creature const& image, Player const& player)
+{
+    return IsSummitImage(image) && HasAsylum(player) && player.IsAlive() && !player.IsSpectator() &&
+        !player.HasPendingTeleport() && image.IsWithinDistInMap(&player, 22.0f) && image.IsWithinLOSInMap(&player);
+}
+
+bool IsOwnedRetreat(GameObject const& portal, Player& player)
+{
+    if (portal.GetEntry() != Retreat || portal.GetMapId() != Kalimdor || portal.GetDBTableGUIDLow() ||
+        portal.GetSpellId() != SeeTower || portal.GetSummonerGUID() != ObjectGuid::Create<HighGuid::Creature>(Kalimdor, SummitImage, SummitSpawn) ||
+        !portal.IsInWorld() || !portal.isSpawned() || portal.IsQuestObjectExpired())
+        return false;
+
+    auto const scope = portal.GetQuestObjectScope().lock();
+    return scope && scope->Owner == player.GetGUID() && scope->CancellationReceipt() == player.GetQuestCancellationReceipt(Asylum);
+}
+
+GameObject* FindRetreat(Creature const& image, Player& player)
+{
+    std::list<GameObject*> portals;
+    image.GetGameObjectListWithEntryInGrid(portals, Retreat, 20.0f);
+    auto const found = std::ranges::find_if(portals, [&player](GameObject const* portal)
+    {
+        return IsOwnedRetreat(*portal, player);
+    });
+    return found == portals.end() ? nullptr : *found;
+}
+
+class spell_azshara_reveal_retreat : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_reveal_retreat);
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({TowerPortal});
+    }
+
+    void PublishRetreat()
+    {
+        Creature* image = GetCaster()->ToCreature();
+        Player* player = GetHitPlayer();
+        if (!image || !player || !CanRevealRetreat(*image, *player) || !player->HasAura(SeeTower, image->GetGUID()) ||
+            FindRetreat(*image, *player))
+            return;
+
+        Map* map = image->GetMap();
+        auto const* site = map->GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(Kalimdor, SharedPortal, SharedPortalSpawn));
+        if (!site || !site->IsInWorld())
+        {
+            player->RemoveAurasDueToSpell(SeeTower, image->GetGUID());
+            return;
+        }
+
+        Position const position = site->GetPosition();
+        G3D::Quat const rotation(G3D::Matrix3::fromEulerAnglesZYX(position.GetOrientation(), 0.0f, 0.0f));
+        auto portal = std::make_unique<GameObject>();
+        if (!portal->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), Retreat, map,
+                image->GetPhaseMask(), position, rotation, 100, GO_STATE_READY))
+        {
+            player->RemoveAurasDueToSpell(SeeTower, image->GetGUID());
+            return;
+        }
+
+        portal->SetPhaseId(image->GetPhases(), false);
+        portal->SetSummonerGUID(image->GetGUID());
+        portal->SetSpellId(SeeTower);
+        portal->SetRespawnTime(5 * MINUTE);
+        portal->m_invisibility.AddFlag(INVISIBILITY_UNK5);
+        portal->m_invisibility.AddValue(INVISIBILITY_UNK5, 1);
+        player->BindQuestObject(Asylum, portal.get());
+        if (!portal->EnableQuestScopedCollision() || !map->AddToMap(portal.get()))
+        {
+            portal->CleanupsBeforeDelete();
+            player->RemoveAurasDueToSpell(SeeTower, image->GetGUID());
+            return;
+        }
+
+        portal.release();
+        player->UpdateObjectVisibility();
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_azshara_reveal_retreat::PublishRetreat);
+    }
+};
+
+struct go_azshara_pinnacle_trial_portal : GameObjectAI
+{
+    explicit go_azshara_pinnacle_trial_portal(GameObject* object) : GameObjectAI(object) { }
+
+    bool CanBeVisibleFor(WorldObject const* seer) const override
+    {
+        if (go->GetMapId() == Kalimdor && go->GetDBTableGUIDLow() == SharedPortalSpawn)
+            if (Player const* player = seer ? seer->ToPlayer() : nullptr)
+                return !HasAsylum(*player) || !player->HasAura(SeeTower);
+        return true;
+    }
+
+    bool GossipUse(Player* player) override
+    {
+        return !CanBeVisibleFor(player);
+    }
+};
+
+struct go_azshara_xylem_retreat : GameObjectAI
+{
+    explicit go_azshara_xylem_retreat(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipUse(Player* player) override
+    {
+        if (HasAsylum(*player) && player->IsAlive() && !player->IsSpectator() && !player->HasPendingTeleport() &&
+            !player->GetVehicle() && !player->isInFlight() && player->HasAura(SeeTower, go->GetSummonerGUID()) &&
+            IsOwnedRetreat(*go, *player) && !go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) &&
+            go->InSamePhase(player) &&
+            go->IsWithinDistInMap(player, go->GetInteractionDistance()) && go->IsWithinLOSInMap(player))
+            go->CastSpell(player, TowerPortal);
+        return true;
+    }
+};
 
 struct PadLanding
 {
@@ -2419,13 +2553,24 @@ struct npc_azshara_pinnacle_xylem : SmartAI
     {
         SmartAI::MoveInLineOfSight(who);
         if (Player* player = who->ToPlayer())
+        {
             CheckArrival(*player);
+            RevealRetreat(*player);
+        }
     }
 
     void sGossipHello(Player* player) override
     {
         CheckArrival(*player);
+        RevealRetreat(*player);
         SmartAI::sGossipHello(player);
+    }
+
+    void sQuestAccept(Player* player, Quest const* quest) override
+    {
+        SmartAI::sQuestAccept(player, quest);
+        if (quest->GetQuestId() == Asylum)
+            RevealRetreat(*player);
     }
 
     void sQuestReward(Player* player, Quest const* quest, uint32 option) override
@@ -2438,7 +2583,15 @@ struct npc_azshara_pinnacle_xylem : SmartAI
 private:
     bool IsSummit() const
     {
-        return me->GetEntry() == SummitImage && me->GetDBTableGUIDLow() == SummitSpawn && me->GetMapId() == Kalimdor;
+        return IsSummitImage(*me);
+    }
+
+    void RevealRetreat(Player& player)
+    {
+        if (!CanRevealRetreat(*me, player))
+            return;
+        if (!player.HasAura(SeeTower, me->GetGUID()) || !FindRetreat(*me, player))
+            me->CastSpell(&player, SeeTower, true);
     }
 
     void CheckArrival(Player& player)
@@ -2795,6 +2948,9 @@ void AddSC_azshara_pinnacle()
 {
     using namespace ArcanePinnacle;
     RegisterSpellScript(spell_azshara_pinnacle_jump);
+    RegisterSpellScript(spell_azshara_reveal_retreat);
+    RegisterGameObjectAI(go_azshara_pinnacle_trial_portal);
+    RegisterGameObjectAI(go_azshara_xylem_retreat);
     RegisterCreatureAI(npc_azshara_pinnacle_xylem);
 }
 
