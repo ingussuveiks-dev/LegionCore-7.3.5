@@ -14,4 +14,4 @@ Labojums sasaista Blastshadow `242607` ar Delicia `242608` un Blastshadow `24265
 
 ## Klienta pārbaudes
 
-7.3.5 klientā vēl jāpārbauda abu aktieru iesaistīšanās cīņā, replikas, līķu attēlojums un pāra atjaunošanās. Atsauces ierakstā spēlētājs paceļ dvēseles akmeni no objekta blakus līķiem. Šī objekta parādīšanās secība un atjaunošanās nosacījumi vēl jāpārbauda atsevišķi.
+7.3.5 klientā vēl jāpārbauda abu aktieru iesaistīšanās cīņā, replikas, līķu attēlojums un pāra atjaunošanās. Dvēseles akmens lādes parādīšanās pēc Blastshadow nāves serverī pārbaudīta atsevišķi. [Dvēseles akmens lādes audits](lost-isles-soulstone-object-2026-12-21.md)

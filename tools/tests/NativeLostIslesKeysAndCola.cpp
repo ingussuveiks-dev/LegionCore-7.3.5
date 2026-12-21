@@ -151,14 +151,15 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
             if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
                 WorldDatabase.DirectExecute(statement.c_str());
     }
-    if (auto const* path = std::getenv("LEGION_LOST_ISLES_DELICIA_MIGRATION"))
-    {
-        std::ifstream input(path);
-        Require(bool(input), "The staged Blastshadow encounter migration must be readable");
-        for (std::string statement; std::getline(input, statement, ';');)
-            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
-                WorldDatabase.DirectExecute(statement.c_str());
-    }
+    for (auto const* variable : {"LEGION_LOST_ISLES_DELICIA_MIGRATION", "LEGION_LOST_ISLES_SOULSTONE_OBJECT_MIGRATION"})
+        if (auto const* path = std::getenv(variable))
+        {
+            std::ifstream input(path);
+            Require(bool(input), "The staged Blastshadow encounter migration must be readable");
+            for (std::string statement; std::getline(input, statement, ';');)
+                if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
     if (tunnel)
     {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position SELECT * FROM legion_world.spell_target_position WHERE id=73746");

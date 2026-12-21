@@ -10,6 +10,7 @@ Cosmetic toDo:
 #include "ConditionMgr.h"
 #include "CreatureTextMgr.h"
 #include "GameObjectPackets.h"
+#include "Group.h"
 #include "OldFriendsFlight.h"
 #include "ScriptedEscortAI.h"
 #include "QuestData.h"
@@ -1619,6 +1620,30 @@ class spell_lost_isles_mine_impact : public SpellScript
     }
 };
 
+namespace
+{
+constexpr uint32 MineMap = 648, Blastshadow = 39194, Delicia = 39195;
+constexpr uint32 SoulstoneQuest = 25123, SoulstoneChest = 202574, SummonSoulstoneChest = 73703;
+constexpr std::pair<uint32, uint32> BlastshadowPlacements[] = {{242607, 242608}, {242657, 242656}};
+
+bool CanUseBlastshadowCorpse(Player const& player, Creature& boss)
+{
+    return boss.getDeathState() == CORPSE &&
+        (boss.GetLootRecipient() == &player ||
+            (player.GetGroup() && boss.GetLootRecipientGroup() == player.GetGroup()));
+}
+
+bool CanReceiveSoulstoneChest(Player* player, Creature* boss)
+{
+    return player && boss && boss->IsInWorld() && boss->GetMapId() == MineMap && boss->GetEntry() == Blastshadow &&
+        std::ranges::any_of(BlastshadowPlacements, [boss](auto const& placement) { return placement.first == boss->GetDBTableGUIDLow(); }) &&
+        player->IsInWorld() && player->CanContact() && !player->IsSpectator() && !player->HasPendingTeleport() &&
+        player->GetMap() == boss->GetMap() && boss->InSamePhase(player) &&
+        player->GetQuestStatus(SoulstoneQuest) == QUEST_STATUS_INCOMPLETE &&
+        CanUseBlastshadowCorpse(*player, *boss) && player->IsAtGroupRewardDistance(boss);
+}
+}
+
 struct npc_lost_isles_blastshadow_encounter : SmartAI
 {
     explicit npc_lost_isles_blastshadow_encounter(Creature* creature) : SmartAI(creature) { }
@@ -1638,16 +1663,28 @@ struct npc_lost_isles_blastshadow_encounter : SmartAI
     void JustDied(Unit* killer) override
     {
         SmartAI::JustDied(killer);
-        if (me->GetEntry() == Blastshadow)
-            if (auto* companion = FindPartner())
-                // Use her ordinary death and corpse handling without transferring the boss's tap.
-                companion->Kill(companion);
+        if (me->GetEntry() != Blastshadow)
+            return;
+
+        if (auto* companion = FindPartner())
+            // Use her ordinary death and corpse handling without transferring the boss's tap.
+            companion->Kill(companion);
+
+        if (Group* group = me->GetLootRecipientGroup())
+        {
+            for (auto* reference = group->GetFirstMember(); reference; reference = reference->next())
+                SummonStoneFor(reference->getSource());
+        }
+        else
+            SummonStoneFor(me->GetLootRecipient());
     }
 
 private:
-    static constexpr uint32 MineMap = 648;
-    static constexpr uint32 Blastshadow = 39194;
-    static constexpr uint32 Delicia = 39195;
+    void SummonStoneFor(Player* player)
+    {
+        if (CanReceiveSoulstoneChest(player, me))
+            me->CastSpell(me, SummonSoulstoneChest, true, nullptr, nullptr, player->GetGUID());
+    }
 
     Creature* FindPartner() const
     {
@@ -1655,8 +1692,7 @@ private:
             return nullptr;
 
         // Two separate copies of the encounter share the room and the creature templates.
-        static constexpr std::pair<uint32, uint32> placements[] = {{242607, 242608}, {242657, 242656}};
-        for (auto const& [bossSpawn, companionSpawn] : placements)
+        for (auto const& [bossSpawn, companionSpawn] : BlastshadowPlacements)
         {
             ObjectGuid partnerGuid;
             if (me->GetEntry() == Blastshadow && me->GetDBTableGUIDLow() == bossSpawn)
@@ -1676,33 +1712,78 @@ private:
     }
 };
 
+class spell_lost_isles_summon_soulstone : public SpellScript
+{
+    PrepareSpellScript(spell_lost_isles_summon_soulstone);
+
+    void SummonChest(SpellEffIndex effect)
+    {
+        PreventHitDefaultEffect(effect);
+        auto* boss = GetCaster()->ToCreature();
+        auto* original = GetOriginalCaster();
+        auto* player = original ? original->ToPlayer() : nullptr;
+        auto const* position = GetHitDest();
+        if (!position || !CanReceiveSoulstoneChest(player, boss))
+            return;
+
+        std::list<GameObject*> nearby;
+        boss->GetGameObjectListWithEntryInGrid(nearby, SoulstoneChest, 15.f);
+        if (std::ranges::any_of(nearby, [boss, player](GameObject const* chest)
+        {
+            return chest->GetSpellId() == SummonSoulstoneChest && chest->GetSummonerGUID() == boss->GetGUID() &&
+                chest->HasQuestObjectScope() && chest->CanTargetQuestObject(player);
+        }))
+            return;
+
+        auto* map = boss->GetMap();
+        Position location = position->GetPosition();
+        location.SetOrientation(boss->GetOrientation());
+        G3D::Quat rotation(G3D::Matrix3::fromEulerAnglesZYX(location.GetOrientation(), 0.f, 0.f));
+        auto chest = std::make_unique<GameObject>();
+        if (!chest->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), SoulstoneChest, map,
+            boss->GetPhaseMask(), location, rotation, 100, GO_STATE_READY))
+            return;
+
+        chest->SetPhaseId(boss->GetPhases(), false);
+        chest->SetSummonerGUID(boss->GetGUID());
+        chest->SetRespawnTime(GetSpellInfo()->GetDuration() / IN_MILLISECONDS);
+        chest->SetSpellId(SummonSoulstoneChest);
+        player->BindQuestObject(SoulstoneQuest, chest.get());
+        if (!chest->EnableQuestScopedCollision())
+            return;
+        if (!map->AddToMap(chest.get()))
+        {
+            chest->CleanupsBeforeDelete();
+            return;
+        }
+
+        GetSpell()->ExecuteLogEffectSummonObject(effect, chest.release());
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_lost_isles_summon_soulstone::SummonChest, EFFECT_0, SPELL_EFFECT_SUMMON_OBJECT_WILD);
+    }
+};
+
 class spell_lost_isles_destroy_soulstone : public SpellScript
 {
     PrepareSpellScript(spell_lost_isles_destroy_soulstone);
 
-    static constexpr uint32 QuestId = 25123;
     static constexpr uint32 Soulstone = 52481;
-    static constexpr uint32 Blastshadow = 39194;
     static constexpr uint32 Credit = 39276;
 
     bool CanUse(Player* player, Creature* boss)
     {
         Item const* stone = GetCastItem();
-        return player && player->GetMapId() == 648 && player->IsAlive() && player->CanContact() &&
+        return player && player->GetMapId() == MineMap && player->IsAlive() && player->CanContact() &&
             !player->IsSpectator() && !player->HasPendingTeleport() &&
-            player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
+            player->GetQuestStatus(SoulstoneQuest) == QUEST_STATUS_INCOMPLETE &&
             stone && stone->GetEntry() == Soulstone && stone->IsInWorld() &&
             Player::IsInventoryPos(stone->GetBagSlot(), stone->GetSlot()) &&
             player->GetItemByGuid(stone->GetGUID()) == stone &&
             boss && boss->GetEntry() == Blastshadow && boss->GetDBTableGUIDLow() &&
             boss->IsInWorld() && boss->InSamePhase(player);
-    }
-
-    static bool IsEligibleCorpse(Player* player, Creature* boss)
-    {
-        return boss->getDeathState() == CORPSE &&
-            (boss->GetLootRecipient() == player ||
-                (player->GetGroup() && boss->GetLootRecipientGroup() == player->GetGroup()));
     }
 
     SpellCastResult CheckTarget()
@@ -1714,10 +1795,10 @@ class spell_lost_isles_destroy_soulstone : public SpellScript
             return SPELL_FAILED_BAD_TARGETS;
         if (boss->IsAlive())
             return SPELL_FAILED_TARGET_NOT_DEAD;
-        if (!IsEligibleCorpse(player, boss))
+        if (!CanUseBlastshadowCorpse(*player, *boss))
             return SPELL_FAILED_BAD_TARGETS;
 
-        _attempt = player->GetQuestCancellationReceipt(QuestId);
+        _attempt = player->GetQuestCancellationReceipt(SoulstoneQuest);
         _corpse = boss->GetGUID();
         _corpseExpiry = boss->GetRemoveCorpseDelay();
         return _attempt ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
@@ -1727,10 +1808,10 @@ class spell_lost_isles_destroy_soulstone : public SpellScript
     {
         auto* player = GetCaster()->ToPlayer();
         auto* boss = GetHitCreature();
-        if (!CanUse(player, boss) || !IsEligibleCorpse(player, boss) ||
+        if (!CanUse(player, boss) || !CanUseBlastshadowCorpse(*player, *boss) ||
             boss->GetGUID() != _corpse || boss->GetRemoveCorpseDelay() != _corpseExpiry ||
             !_attempt || _attempt->load(std::memory_order_acquire) ||
-            player->GetQuestCancellationReceipt(QuestId) != _attempt)
+            player->GetQuestCancellationReceipt(SoulstoneQuest) != _attempt)
             return;
 
         uint32 const before = player->GetItemCount(Soulstone, false);
@@ -3314,6 +3395,7 @@ void AddSC_lost_isle()
     new go_lost_isles_land_mine();
     RegisterSpellScript(spell_lost_isles_mine_impact);
     RegisterCreatureAI(npc_lost_isles_blastshadow_encounter);
+    RegisterSpellScript(spell_lost_isles_summon_soulstone);
     RegisterSpellScript(spell_lost_isles_destroy_soulstone);
     new npc_wild_clucker();
     new npc_wild_clucker_egg();

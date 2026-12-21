@@ -41,21 +41,17 @@ Creature& FindGreely(LootPlayer& player, Map& map)
     return *followers.front();
 }
 
-void TakeSoulstone(LootPlayer& player, Map& map, uint32 spawn)
+void TakeSoulstoneFromChest(LootPlayer& player, GameObject& chest)
 {
-    auto const* placement = sObjectMgr->GetGOData(spawn);
-    Require(placement && placement->id == SoulstoneChest, "The original soulstone chest must have a placement");
-    map.LoadGrid(placement->posX, placement->posY);
-    auto* chest = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(LostIsles, SoulstoneChest, spawn));
-    Require(chest && chest->IsInWorld(), "The real soulstone chest must load into the original mine");
-    VisitMulgore(player, *chest);
-    chest->Update(10000);
-    Require(chest->InSamePhase(&player) && chest->getLootState() == GO_READY, "The soulstone chest must be ready in the original phase");
-    Require(chest->GetGOInfo()->GetLockId() == 1690 && player.CastSpell(chest, 3365, false) == SPELL_CAST_OK,
+    Require(chest.IsInWorld(), "The real soulstone chest must load into the original mine");
+    VisitMulgore(player, chest);
+    chest.Update(10000);
+    Require(chest.InSamePhase(&player) && chest.getLootState() == GO_READY, "The soulstone chest must be ready in the original phase");
+    Require(chest.GetGOInfo()->GetLockId() == 1690 && player.CastSpell(&chest, 3365, false) == SPELL_CAST_OK,
         "The original soulstone chest lock must open through the standard spell");
     Advance(player, 5000);
-    Require(player.GetLootGUID() == chest->GetGUID(), "The original chest must present loot");
-    Loot* loot = chest->IsPersonal() ? player.GetPersonalLoot(chest->GetGUID()) : &chest->loot;
+    Require(player.GetLootGUID() == chest.GetGUID(), "The original chest must present loot");
+    Loot* loot = chest.IsPersonal() ? player.GetPersonalLoot(chest.GetGUID()) : &chest.loot;
     Require(loot, "The opened soulstone chest must have its native loot container");
     WorldPackets::Loot::LootResponse response;
     loot->BuildLootResponse(response, &player, ALL_PERMISSION);
@@ -67,8 +63,18 @@ void TakeSoulstone(LootPlayer& player, Map& map, uint32 spawn)
     player.GetSession()->HandleAutostoreLootItemOpcode(take);
     Require(player.GetItemCount(SoulstoneItem) == 1, "The real loot packet must store one soulstone");
     WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
-    release.Unit = chest->GetGUID();
+    release.Unit = chest.GetGUID();
     player.GetSession()->HandleLootRelease(release);
+}
+
+void TakeSoulstone(LootPlayer& player, Map& map, uint32 spawn)
+{
+    auto const* placement = sObjectMgr->GetGOData(spawn);
+    Require(placement && placement->id == SoulstoneChest, "The original soulstone chest must have a placement");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* chest = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(LostIsles, SoulstoneChest, spawn));
+    Require(chest, "The static chest must spawn");
+    TakeSoulstoneFromChest(player, *chest);
 }
 
 void CastSoulstone(LootPlayer& player, Creature& boss)

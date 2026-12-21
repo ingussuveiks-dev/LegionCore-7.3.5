@@ -29,8 +29,10 @@ for prefix, callees in checks.items():
     for callee in callees:
         assert native["symbol"](callee) in calls, (prefix, callee)
 
+local_placements = rf"\?placements@\?1\?{re.escape(partner)}\S+"
+shared_placements = r"\?BlastshadowPlacements@\?A0x[0-9a-fA-F]+@@\S+"
 placements = re.search(
-    rf"^\s+\w+:\w+\s+\?placements@\?1\?{re.escape(partner)}\S+\s+([0-9a-fA-F]{{16}})\s+lost_isles\.obj$",
+    rf"^\s+\w+:\w+\s+(?:{local_placements}|{shared_placements})\s+([0-9a-fA-F]{{16}})\s+lost_isles\.obj$",
     mapping, re.M,
 )
 assert placements, "Missing linked Blastshadow placement data"
