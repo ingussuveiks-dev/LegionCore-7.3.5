@@ -20,7 +20,7 @@ public:
 
 void LoadGrunwald(char const* migration)
 {
-    std::string const quests = "(14462,14464,24497,26372,26388,28849,44178,44920,44924,44925)";
+    std::string const quests = "(14462,14464,26372,26388,28849,44178,44920,44924,44925)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     for (auto const* name : {"quest_template", "quest_template_addon"})
         WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE ") + name + " SELECT * FROM legion_world." + name + " WHERE ID IN" + quests).c_str());
@@ -49,7 +49,7 @@ void LoadGrunwald(char const* migration)
         }
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
-    LoadMulgoreQuestTemplates(quests, 10);
+    LoadMulgoreQuestTemplates(quests, 9);
     LoadMulgoreActors();
 }
 
@@ -118,8 +118,6 @@ void CheckGrunwaldLoot()
     VisitMulgore(player, slinky);
     Accept(player, slinky, Assassination);
     Require(!player.IsActiveQuest(Assassination), "Slinky must wait for the real introduction");
-    // Chawg's actual arrival reward is covered by the Valormok arrival probe.
-    player.SetRewardedQuest(24497);
     VisitMulgore(player, chawg);
     Accept(player, chawg, MeetSlinky);
     Require(player.GetQuestStatus(MeetSlinky) == QUEST_STATUS_COMPLETE, "Chawg must send the player on the original Slinky introduction");

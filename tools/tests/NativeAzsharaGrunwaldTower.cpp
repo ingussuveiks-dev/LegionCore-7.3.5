@@ -19,7 +19,7 @@ constexpr std::array<uint32, 3> SlinkySeats{36753, 36754, 36755};
 
 void LoadTower(char const* migration)
 {
-    std::string const quests = "(14462,14464,24497,26372,26388,28849,44178,44920,44924,44925)";
+    std::string const quests = "(14462,14464,26372,26388,28849,44178,44920,44924,44925)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     for (auto const* name : {"quest_template", "quest_template_addon"})
         WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE ") + name + " SELECT * FROM legion_world." + name + " WHERE ID IN" + quests).c_str());
@@ -68,7 +68,7 @@ void LoadTower(char const* migration)
         }
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
-    LoadMulgoreQuestTemplates(quests, 10);
+    LoadMulgoreQuestTemplates(quests, 9);
     sObjectMgr->LoadNPCText();
     sGossipDataStore->LoadGossipMenu();
     sGossipDataStore->LoadGossipMenuItems();
@@ -138,8 +138,6 @@ void CheckTower()
     }
     auto acceptAssassination = [&](LootPlayer& player)
     {
-        // Chawg's actual arrival reward is covered by the Valormok arrival probe.
-        player.SetRewardedQuest(24497);
         VisitMulgore(player, chawg);
         Accept(player, chawg, MeetSlinky);
         VisitMulgore(player, slinky);

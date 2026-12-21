@@ -118,7 +118,7 @@ void CheckValormok()
     auto& chawg = *Spawn(map, 36730, 98549);
     auto& andorel = *Spawn(map, 36919, 98551);
     auto& hackel = *Spawn(map, 36903, 98560);
-    auto& sorata = *Spawn(map, 37142, 100987);
+    auto& gurlorn = *Spawn(map, 37142, 100987);
     LootPlayer owner(KeepSession(map, "Valormok hunter"), map, 361447, chawg.GetPosition());
     LootPlayer partner(KeepSession(map, "Valormok existing quest"), map, 361448, chawg.GetPosition());
     for (auto* actor : {&owner, &partner})
@@ -136,21 +136,24 @@ void CheckValormok()
         {
             VisitMulgore(player, *giver);
             Accept(player, *giver, quest);
-            Require(player.IsActiveQuest(quest) == allowed, "The three Valormok offers must follow the actual arrival reward");
+            Require(player.IsActiveQuest(quest) == allowed, "Unexpected admission at the original Valormok quest giver");
         }
     };
-    checkOffers(owner, baseline);
     if (baseline)
     {
-        std::cout << "EXPECTED COUNTERFACTUAL All three Valormok offers are available before Airborne Again\n";
+        checkOffers(partner, false);
+        std::cout << "EXPECTED COUNTERFACTUAL Requiring Airborne Again blocks direct Valormok arrivals\n";
         return;
     }
+    checkOffers(partner, true);
+    Require(!partner.IsActiveQuest(Arrival) && !partner.GetQuestRewardStatus(Arrival),
+        "Direct arrival must not silently give or reward the optional flight quest");
+    Abandon(partner, Commando);
 
-    VisitMulgore(owner, sorata);
-    Accept(owner, sorata, Arrival);
+    VisitMulgore(owner, gurlorn);
+    Accept(owner, gurlorn, Arrival);
     Require(owner.GetQuestStatus(Arrival) == QUEST_STATUS_COMPLETE && !owner.GetQuestRewardStatus(Arrival),
         "The existing delivery quest must be ready for the Chawg hand-in");
-    checkOffers(owner, false);
     VisitMulgore(owner, chawg);
     Reward(owner, chawg, Arrival);
     Require(owner.GetQuestRewardStatus(Arrival), "Chawg must reward the original Airborne Again delivery");
@@ -173,8 +176,6 @@ void CheckValormok()
     Accept(owner, chawg, Feast);
     Require(!owner.GetQuestObjectiveData(Feast, Defender), "A newly accepted Feast must start with zero kills");
 
-    // Represent a character that accepted the quest under the old data before deployment.
-    partner.AddQuestAndCheckCompletion(sQuestDataStore->GetQuestTemplate(Feast), nullptr);
     {
         FeastParty party(owner, partner);
         FeastPet pet(owner, map);
@@ -217,11 +218,11 @@ void CheckValormok()
         Reward(*actor, chawg, Feast);
         Require(actor->GetQuestRewardStatus(Feast), "Chawg must reward either valid completed Feast log");
     }
-    Require(!partner.GetQuestRewardStatus(Arrival), "Existing Feast logs must remain turn-in eligible without a retroactive arrival reward");
+    Require(!partner.GetQuestRewardStatus(Arrival), "The direct arrival must earn Chawg's Feast reward without the flight reward");
     VisitMulgore(owner, hackel);
     Accept(owner, hackel, Bombing);
     Require(owner.IsActiveQuest(Bombing), "Hackel must accept the player after the authentic Feast reward and the demolition reward");
-    std::cout << "PASS Valormok offers after Chawg arrival reward, placed targets, player and pet kills, nearby party, retry, legacy turn-in and Hackel handoff\n";
+    std::cout << "PASS Valormok offers for direct and flight arrivals, placed targets, player and pet kills, nearby party, retry, Chawg rewards and Hackel handoff\n";
 }
 }
 
