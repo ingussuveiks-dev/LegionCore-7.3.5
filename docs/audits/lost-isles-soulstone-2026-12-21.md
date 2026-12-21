@@ -15,4 +15,6 @@ Labojums piesaista akmens lietošanu aktīvajam kvesta mēģinājumam. Spēlēt�
 
 ## Klienta pārbaudes
 
-7.3.5 klientā vēl jāpārbauda mērķa kļūdas teksts, lādes un burvestības vizuālie efekti, grupas pieredze un kvesta nodošana. Atvērtas paliek Delicia aiziešana pēc Blastshadow nāves un vēsturiskās līķa laupījuma rindas pārbaude. Atsevišķi jāpārbauda Brute Brutality (25124) un tā ietekme uz 25125 piedāvājumu.
+7.3.5 klientā vēl jāpārbauda mērķa kļūdas teksts, lādes un burvestības vizuālie efekti, grupas pieredze un kvesta nodošana. Atvērta paliek Delicia aiziešana pēc Blastshadow nāves.
+
+Turpinājuma pārbaudē spēlētājs ieguva akmeni arī no Blastshadow līķa un pēc abu dzīvo raktuvju kvestu nodošanas pieņēma 25125. [Light at the End of the Tunnel audits](lost-isles-light-at-the-end-of-the-tunnel-2026-12-21.md)

@@ -23,7 +23,7 @@ constexpr uint32 Keys = 49424, Cola = 52483, RescueCola = 52484;
 constexpr Material Pilot{36129, 190178, Keys, 1};
 constexpr Material Overseer{39193, 242563, Cola, 1};
 
-enum class LostIslesFixture { KeysAndCola, Supplies, UpperDeck, Sling, Soulstone };
+enum class LostIslesFixture { KeysAndCola, Supplies, UpperDeck, Sling, Soulstone, Tunnel };
 
 void NormalizeLostIslesFixtureScripts()
 {
@@ -51,7 +51,8 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
     bool const supplies = fixture == LostIslesFixture::Supplies;
     bool const upperDeck = fixture == LostIslesFixture::UpperDeck || fixture == LostIslesFixture::Sling;
     bool const sling = fixture == LostIslesFixture::Sling;
-    bool const soulstone = fixture == LostIslesFixture::Soulstone;
+    bool const tunnel = fixture == LostIslesFixture::Tunnel;
+    bool const soulstone = fixture == LostIslesFixture::Soulstone || tunnel;
     std::string quests = "(14237,14240,14241,14242,14243,14245,14326,24864,24958,25109,25110,25122,25123,25124,25125,25184,25213";
     if (upperDeck)
         quests += ",14445";
@@ -65,7 +66,8 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(190104,190105,190160,190178,190106,190664,190107,242591,242563,"
         "242570,242572,242575,242576,242579,242580,242582,242628,242630,242637)") +
         (upperDeck ? " OR (map=648 AND (id=36176 OR guid IN(190064,190086,240739,240801)))" : "") +
-        (soulstone ? " OR (map=648 AND guid IN(242607,242608,242656,242657))" : "")).c_str());
+        (soulstone ? " OR (map=648 AND guid IN(242607,242608,242656,242657))" : "") +
+        (tunnel ? " OR (map=648 AND guid=242666)" : "")).c_str());
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid IN(32689,101700,101714,101723,"
         "101730,101735,101749,101750,101755,101756)") + (sling ? " OR guid IN(63398,101262)" : "") +
         (soulstone ? " OR (map=648 AND id=202574)" : "")).c_str());
@@ -81,7 +83,8 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
         "(SourceTypeOrReferenceId=13 AND SourceEntry IN(68386,68387,73603,73604,73631)) OR "
         "(SourceTypeOrReferenceId IN(1,30) AND SourceEntry IN(49424,52483,52484))") +
         (sling ? " OR (SourceTypeOrReferenceId IN(14,15) AND SourceGroup=10808)" : "") +
-        (soulstone ? " OR (SourceTypeOrReferenceId=13 AND SourceEntry=73702)" : "")).c_str());
+        (soulstone ? " OR (SourceTypeOrReferenceId=13 AND SourceEntry=73702)" : "") +
+        (tunnel ? " OR (SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(25124,25125,25184))" : "")).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
     WorldDatabase.DirectExecute(sling ? "CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell IN(67852,67853,68421,68750,73065,73568,73607) OR (spell=67851 AND quest_start=14242)"
         : "CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell IN(67852,67853,68421,73065,73568,73607) OR (spell=67851 AND quest_start=14242)");
@@ -140,15 +143,22 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
             if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
                 WorldDatabase.DirectExecute(statement.c_str());
     }
-    if (soulstone)
-        if (auto const* path = std::getenv("LEGION_LOST_ISLES_SOULSTONE_MIGRATION"))
-        {
-            std::ifstream input(path);
-            Require(bool(input), "The staged soulstone migration must be readable");
-            for (std::string statement; std::getline(input, statement, ';');)
-                if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
-                    WorldDatabase.DirectExecute(statement.c_str());
-        }
+    if (auto const* path = std::getenv("LEGION_LOST_ISLES_SOULSTONE_MIGRATION"))
+    {
+        std::ifstream input(path);
+        Require(bool(input), "The staged soulstone migration must be readable");
+        for (std::string statement; std::getline(input, statement, ';');)
+            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+    }
+    if (tunnel)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position SELECT * FROM legion_world.spell_target_position WHERE id=73746");
+        auto table = WorldDatabase.Query("SHOW CREATE TABLE spell_target_position");
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The cart destination must be isolated");
+        WorldDatabase.DirectExecute("INSERT INTO spell_target_position (id,target_map,target_position_x,target_position_y,target_position_z,target_orientation) "
+            "SELECT 73746,648,2058.64,1841.99,139.985,0.314159 WHERE NOT EXISTS (SELECT 1 FROM legion_world.spell_target_position WHERE id=73746)");
+    }
     if (supplies)
     {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE fishing_loot_template SELECT * FROM legion_world.fishing_loot_template WHERE Entry IN(0,4720)");
@@ -193,6 +203,8 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
     }
     sCreatureTextMgr->LoadCreatureTexts();
     sSpellMgr->LoadSpellAreas();
+    if (tunnel)
+        sSpellMgr->LoadSpellTargetPositions();
     sSmartWaypointMgr->LoadFromDB();
     sSmartScriptMgr->LoadSmartAIFromDB();
     sScriptDataStore->LoadQuestStartScripts();
@@ -307,6 +319,56 @@ void CheckKeys(Map& map)
     std::cout << "PASS original Precious Cargo flight, landing, shipboard reward and Meet Me Up Top offer" << std::endl;
 }
 
+void UseRescueCola(LootPlayer& player, Creature& target)
+{
+    auto* item = player.GetItemByEntry(RescueCola);
+    Require(item != nullptr, "The native item-use packet requires a carried Kaja'Cola Zero-One");
+    auto const& effects = item->GetTemplate()->Effects;
+    auto const drink = std::find_if(effects.begin(), effects.end(), [](auto effect) { return effect->SpellID == 73583; });
+    Require(drink != effects.end() && (*drink)->CoolDownMSec == 1500, "The original item must retain its short native cooldown");
+    WorldPackets::Spells::ItemUse packet{WorldPacket(CMSG_USE_ITEM)};
+    packet.itemGUID = item->GetGUID();
+    packet.bagIndex = item->GetBagSlot();
+    packet.slot = item->GetSlot();
+    packet.Cast.SpellID = 73583;
+    packet.Cast.Target.Flags = TARGET_FLAG_UNIT;
+    packet.Cast.Target.Unit = target.GetGUID();
+    player.GetSession()->HandleUseItemOpcode(packet);
+    Advance(player, 1500);
+    std::this_thread::sleep_for(std::chrono::milliseconds((*drink)->CoolDownMSec + 100));
+    GameTime::UpdateGameTimers();
+}
+
+void CompleteMoraleBoost(LootPlayer& owner, Map& map, Creature& greely)
+{
+    struct Rescue
+    {
+        uint32 Entry;
+        uint32 Spawn;
+        uint32 Can;
+        uint32 Objective;
+        uint32 Count;
+    };
+    for (auto const& rescue : {Rescue{38409, 242572, 0, 38409, 1}, Rescue{38745, 242570, 101714, 38409, 2},
+        Rescue{38745, 242575, 101723, 38409, 3}, Rescue{38409, 242579, 101730, 38409, 4},
+        Rescue{38409, 242580, 101735, 38409, 5}, Rescue{38746, 242628, 101749, 38746, 1},
+        Rescue{38647, 242630, 101750, 38647, 1}, Rescue{38441, 242637, 101755, 38441, 1},
+        Rescue{38745, 242582, 101756, 38409, 6}})
+    {
+        auto* actor = Spawn(map, rescue.Entry, rescue.Spawn);
+        if (rescue.Can)
+            LootMineCan(owner, map, rescue.Can, RescueCola);
+        VisitMulgore(owner, *actor);
+        Require(actor->InSamePhase(&owner) && actor->IsAlive(), "The real rescue target must be present in the mine phase");
+        UseRescueCola(owner, *actor);
+        Require(owner.GetQuestObjectiveData(MoraleBoost, rescue.Objective) == rescue.Count,
+            "Each native rescue must satisfy its own objective one time");
+    }
+    VisitMulgore(owner, greely);
+    Reward(owner, greely, MoraleBoost);
+    Require(owner.GetQuestRewardStatus(MoraleBoost), "The original personal Greely must reward all nine real rescues");
+}
+
 void CheckCola(Map& map)
 {
     auto& assistant = *Spawn(map, 38124, 242591);
@@ -356,41 +418,22 @@ void CheckCola(Map& map)
     auto& citizen = *Spawn(map, 38745, 242576);
     VisitMulgore(owner, citizen);
     Require(citizen.InSamePhase(&owner) && citizen.IsWithinLOSInMap(&owner), "The selected citizen must be an actual visible mine-phase original");
-    auto use = [](LootPlayer& player, Creature& target)
-    {
-        auto* item = player.GetItemByEntry(RescueCola);
-        Require(item != nullptr, "The native item-use packet requires a carried Kaja'Cola Zero-One");
-        auto const& effects = item->GetTemplate()->Effects;
-        auto const drink = std::find_if(effects.begin(), effects.end(), [](auto effect) { return effect->SpellID == 73583; });
-        Require(drink != effects.end() && (*drink)->CoolDownMSec == 1500, "The original item must retain its short native cooldown");
-        WorldPackets::Spells::ItemUse packet{WorldPacket(CMSG_USE_ITEM)};
-        packet.itemGUID = item->GetGUID();
-        packet.bagIndex = item->GetBagSlot();
-        packet.slot = item->GetSlot();
-        packet.Cast.SpellID = 73583;
-        packet.Cast.Target.Flags = TARGET_FLAG_UNIT;
-        packet.Cast.Target.Unit = target.GetGUID();
-        player.GetSession()->HandleUseItemOpcode(packet);
-        Advance(player, 1500);
-        std::this_thread::sleep_for(std::chrono::milliseconds((*drink)->CoolDownMSec + 100));
-        GameTime::UpdateGameTimers();
-    };
     LootMineCan(owner, map, 101700, RescueCola);
     bool const moraleBaseline = std::getenv("LEGION_LOST_ISLES_MORALE_BASELINE");
     if (!moraleBaseline)
     {
         VisitMulgore(owner, assistant);
-        use(owner, assistant);
+        UseRescueCola(owner, assistant);
         Require(owner.GetItemCount(RescueCola) == 2 && !assistant.IsDespawn(),
             "Using cola on a non-captive must preserve both servings");
     }
     VisitMulgore(owner, citizen);
     Require(owner.GetItemCount(RescueCola) == 2, "The starter and one genuine can must supply two uses");
-    use(owner, citizen);
+    UseRescueCola(owner, citizen);
     Require(owner.GetQuestObjectiveData(MoraleBoost, 38409) == 1 && citizen.IsDespawn() && owner.GetItemCount(RescueCola) == 1,
         "An original captive must take one serving and award exactly one rescue");
     citizen.Update(1600);
-    use(owner, citizen);
+    UseRescueCola(owner, citizen);
     if (moraleBaseline)
     {
         Require(owner.GetQuestObjectiveData(MoraleBoost, 38409) == 2 && !owner.GetItemCount(RescueCola),
@@ -422,32 +465,7 @@ void CheckCola(Map& map)
     Accept(owner, rejoined, MoraleBoost);
     Require(owner.IsActiveQuest(MoraleBoost) && owner.GetItemCount(RescueCola) == 1 &&
         !owner.GetQuestObjectiveData(MoraleBoost, 38409), "Reaccepting Morale Boost must restore its starter item and clear the previous attempt");
-    struct Rescue
-    {
-        uint32 Entry;
-        uint32 Spawn;
-        uint32 Can;
-        uint32 Objective;
-        uint32 Count;
-    };
-    for (auto const& rescue : {Rescue{38409, 242572, 0, 38409, 1}, Rescue{38745, 242570, 101714, 38409, 2},
-        Rescue{38745, 242575, 101723, 38409, 3}, Rescue{38409, 242579, 101730, 38409, 4},
-        Rescue{38409, 242580, 101735, 38409, 5}, Rescue{38746, 242628, 101749, 38746, 1},
-        Rescue{38647, 242630, 101750, 38647, 1}, Rescue{38441, 242637, 101755, 38441, 1},
-        Rescue{38745, 242582, 101756, 38409, 6}})
-    {
-        auto* actor = Spawn(map, rescue.Entry, rescue.Spawn);
-        if (rescue.Can)
-            LootMineCan(owner, map, rescue.Can, RescueCola);
-        VisitMulgore(owner, *actor);
-        Require(actor->InSamePhase(&owner) && actor->IsAlive(), "The real rescue target must be present in the mine phase");
-        use(owner, *actor);
-        Require(owner.GetQuestObjectiveData(MoraleBoost, rescue.Objective) == rescue.Count,
-            "Each native rescue must satisfy its own objective one time");
-    }
-    VisitMulgore(owner, rejoined);
-    Reward(owner, rejoined, MoraleBoost);
-    Require(owner.GetQuestRewardStatus(MoraleBoost), "The original personal Greely must reward all nine real rescues");
+    CompleteMoraleBoost(owner, map, rejoined);
     std::cout << "PASS Morale Boost rejects repeated and unrelated targets, accepts all nine real rescues and rewards" << std::endl;
     // The full cart ride is exercised by NativeLostIslesMineCart. Drive its
     // normal quest completion dispatcher here to check the earlier actor.

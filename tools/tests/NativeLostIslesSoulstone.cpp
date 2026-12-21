@@ -234,6 +234,102 @@ void CheckSoulstone()
     Require(player.GetQuestRewardStatus(SoulstoneQuest), "The original personal Greely must accept the completed soulstone quest");
     std::cout << "PASS original soulstone loot, pet final blow, corpse use and Greely reward" << std::endl;
 }
+
+bool OffersQuest(LootPlayer& player, Creature& giver, uint32 quest)
+{
+    VisitMulgore(player, giver);
+    player.PlayerTalkClass->ClearMenus();
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = giver.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+    return player.PlayerTalkClass->GetQuestMenu().HasItem(quest);
 }
 
-int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckSoulstone, false); }
+void CheckTunnel()
+{
+    constexpr uint32 Tunnel = 25125, RetiredBruteQuest = 25124, Ride = 25184;
+    LoadKeysAndCola(LostIslesFixture::Tunnel);
+    Map map(LostIsles, 396, 0, DIFFICULTY_NONE);
+    auto& assistant = *Spawn(map, 38124, 242591);
+    auto& cart = *Spawn(map, 39341, 242666);
+    LootPlayer player(KeepSession(map, "Lost Isles tunnel visitor"), map, 361410, assistant.GetPosition());
+    PrepareQuestVisitor(player);
+    auto& greely = FindGreely(player, map);
+
+    auto rejectTunnel = [&]
+    {
+        Require(!OffersQuest(player, greely, Tunnel), "Greely must hide the tunnel quest until both mine quests are rewarded");
+        Accept(player, greely, Tunnel);
+        Require(player.GetQuestStatus(Tunnel) == QUEST_STATUS_NONE, "An early accept packet must leave the tunnel quest unstarted");
+    };
+    rejectTunnel();
+    Require(!OffersQuest(player, greely, RetiredBruteQuest), "Brute Brutality must have no live offer");
+    Accept(player, greely, MoraleBoost);
+    Accept(player, greely, SoulstoneQuest);
+    Require(player.IsActiveQuest(MoraleBoost) && player.IsActiveQuest(SoulstoneQuest), "Greely must offer both real mine quests");
+    rejectTunnel();
+
+    bool const soulstoneFirst = std::getenv("LEGION_LOST_ISLES_TUNNEL_SOULSTONE_FIRST");
+    auto finishSoulstone = [&]
+    {
+        auto& boss = *Spawn(map, Blastshadow, 242607);
+        if (soulstoneFirst)
+        {
+            LootMaterial(player, map, {Blastshadow, 242607, SoulstoneItem, 1}, 1);
+            Require(!boss.IsAlive() && boss.GetLootRecipient() == &player &&
+                !player.GetQuestObjectiveData(SoulstoneQuest, SoulstoneCredit),
+                "The corpse loot must give the real stone without awarding its destruction credit");
+            std::cout << "PASS original Blastshadow corpse yields the quest soulstone through native loot" << std::endl;
+        }
+        else
+        {
+            TakeSoulstone(player, map, 101762);
+            VisitMulgore(player, boss);
+            KillBlastshadow(player, boss, player);
+        }
+        UseSoulstone(player, boss);
+        Require(player.GetQuestStatus(SoulstoneQuest) == QUEST_STATUS_COMPLETE, "The original soulstone use must complete its mine quest");
+        VisitMulgore(player, greely);
+        Reward(player, greely, SoulstoneQuest);
+        Require(player.GetQuestRewardStatus(SoulstoneQuest), "Greely must reward the completed soulstone quest");
+    };
+    if (soulstoneFirst)
+    {
+        finishSoulstone();
+        rejectTunnel();
+        CompleteMoraleBoost(player, map, greely);
+    }
+    else
+    {
+        CompleteMoraleBoost(player, map, greely);
+        rejectTunnel();
+        finishSoulstone();
+    }
+
+    Require(!player.GetQuestRewardStatus(RetiredBruteQuest), "The old retired quest must not be required for the native route");
+    Require(OffersQuest(player, greely, Tunnel), "Greely must offer the tunnel quest after both mine rewards");
+    Accept(player, greely, Tunnel);
+    Require(player.GetQuestStatus(Tunnel) == QUEST_STATUS_COMPLETE, "The objective-free tunnel quest must be ready to turn in at the cart");
+    Reward(player, greely, Tunnel);
+    Require(!player.GetQuestRewardStatus(Tunnel), "Greely must not receive the cart's turn-in");
+    Require(!OffersQuest(player, cart, Ride), "The cart must withhold the ride until the tunnel is turned in");
+    Accept(player, cart, Ride);
+    Require(player.GetQuestStatus(Ride) == QUEST_STATUS_NONE, "The cart must reject early direct ride acceptance");
+    Require(OffersQuest(player, cart, Tunnel), "The original cart must present the completed tunnel quest");
+    Reward(player, cart, Tunnel);
+    Require(player.GetQuestRewardStatus(Tunnel), "The cart must reward the tunnel quest");
+    Require(OffersQuest(player, cart, Ride), "The cart must offer Wild Mine Cart Ride after the genuine tunnel turn-in");
+    Accept(player, cart, Ride);
+    Advance(player, 1500);
+    Require(player.GetQuestStatus(Ride) == QUEST_STATUS_INCOMPLETE &&
+        player.GetVehicleBase() && player.GetVehicleBase()->GetEntry() == 39329,
+        "The original cart must start the ride and board the player");
+    std::cout << "PASS both original mine rewards, tunnel acceptance, cart turn-in and next ride boarding" << std::endl;
+}
+}
+
+int main(int argc, char** argv)
+{
+    auto const probe = std::getenv("LEGION_LOST_ISLES_TUNNEL") ? CheckTunnel : CheckSoulstone;
+    return RunBarrensNativeProbe(argc, argv, probe, false);
+}
