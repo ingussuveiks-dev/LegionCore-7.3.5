@@ -11,6 +11,10 @@ start q14116 spell - 59087 phase 8
 #include "Player.h"
 #include "Creature.h"
 #include "CreatureTextMgr.h"
+#include "GameObjectAI.h"
+#include "KezanInsurance.h"
+#include "MoveSplineInit.h"
+#include "PathGenerator.h"
 #include "QuestObjectScope.h"
 #include "SmartAI.h"
 #include "Vehicle.h"
@@ -1588,6 +1592,183 @@ public:
     }
 };
 
+namespace
+{
+using namespace KezanInsurance;
+
+// The navigation mesh reaches the ground floor just past the front stairs.
+Position const IgnitionPoint{-8426.67f, 1362.93f, 104.675f};
+
+struct go_kezan_447_appliance : GameObjectAI
+{
+    explicit go_kezan_447_appliance(GameObject* object) : GameObjectAI(object) {}
+
+    void OnStateChanged(uint32 state, Unit* activator) override
+    {
+        Player* player = activator ? activator->ToPlayer() : nullptr;
+        if (state != GO_ACTIVATED || !player || go->GetMapId() != KezanInsurance::Map ||
+            go->GetGOInfo()->goober.questID != KezanInsurance::Quest)
+            return;
+
+        for (Appliance const& appliance : Appliances)
+            if (go->GetEntry() == appliance.Entry && go->GetDBTableGUIDLow() == appliance.Spawn)
+            {
+                if (auto* actor = go->GetMap()->SummonCreature(appliance.Actor, go->GetPosition(),
+                    sSummonPropertiesStore.LookupEntry(Properties), 45000, player, go->GetGUID(), appliance.Summon))
+                    actor->CastSpell(actor, appliance.Visual, true);
+                return;
+            }
+    }
+};
+
+struct go_kezan_447_panel : GameObjectAI
+{
+    explicit go_kezan_447_panel(GameObject* object) : GameObjectAI(object) {}
+
+    bool GossipUse(Player* player) override
+    {
+        if (go->GetMapId() != KezanInsurance::Map || go->GetZoneId() != Zone || go->GetEntry() != Panel ||
+            go->GetDBTableGUIDLow() != PanelSpawn || go->GetGoType() != GAMEOBJECT_TYPE_SPELLCASTER ||
+            go->GetGOInfo()->spellCaster.spell != PanelSpell || !go->isSpawned() || !player->IsAlive() ||
+            player->HasPendingTeleport() || player->IsSpectator() || !player->InSamePhase(go) ||
+            !go->IsWithinDistInMap(player, go->GetInteractionDistance()) || !player->IsWithinLOSInMap(go))
+            return true;
+
+        RestoreLegacyProgress(*player);
+        if (player->GetQuestStatus(KezanInsurance::Quest) != QUEST_STATUS_INCOMPLETE || !Prepared(*player) ||
+            HasGasbotReceipt(*player))
+            return true;
+
+        float const bearing = go->GetAngle(&IgnitionPoint) - go->GetOrientation();
+        Position const start = go->GetNearPosition(1.65f, bearing);
+        if (go->GetMap()->SummonCreature(Gasbot, start, sSummonPropertiesStore.LookupEntry(Properties), 45000,
+            player, go->GetGUID(), GasbotSummon))
+        {
+            if (player->NeedDismount())
+                player->RemoveAurasByType(SPELL_AURA_MOUNTED);
+            go->CastSpell(player, PanelSpell);
+        }
+        return true;
+    }
+};
+
+struct npc_kezan_447_gasbot : ScriptedAI
+{
+    explicit npc_kezan_447_gasbot(Creature* creature) : ScriptedAI(creature) {}
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        auto* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!player || !OwnerOnAttempt() || !Prepared(*player))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        me->SetReactState(REACT_PASSIVE);
+        PathGenerator path(me);
+        auto const& end = IgnitionPoint;
+        if (!path.CalculatePath(end.GetPositionX(), end.GetPositionY(), end.GetPositionZ()) ||
+            !(path.GetPathType() & PATHFIND_NORMAL) ||
+            !end.IsInDist(path.GetActualEndPosition().x, path.GetActualEndPosition().y, path.GetActualEndPosition().z, 2.0f))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        me->CastSpell(me, GasbotMaster, true);
+        me->CastSpell(me, GasStream, true);
+        _moving = true;
+        // The scene moves the bot along a scripted spline while its native
+        // gas-stream channel is active. The path comes from the map's mesh.
+        Movement::MoveSplineInit motion(*me);
+        motion.MovebyPath(path.GetPath());
+        motion.SetVelocity(2.6f);
+        me->GetMotionMaster()->LaunchMoveSpline(std::move(motion), 1);
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        if (type != EFFECT_MOTION_TYPE || point != 1 || !_moving || me->GetExactDist(&IgnitionPoint) > 2.0f)
+            return;
+        _moving = false;
+        _ignition = 2000;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_moving && !_ignition)
+            return;
+
+        Player* player = OwnerOnAttempt();
+        if (!player)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (!_ignition)
+            return;
+        if (_ignition > diff)
+        {
+            _ignition -= diff;
+            return;
+        }
+        _ignition = 0;
+        if (auto* channel = me->GetCurrentSpell(CURRENT_CHANNELED_SPELL); channel && channel->GetSpellInfo()->Id == GasStream)
+            me->InterruptSpell(CURRENT_CHANNELED_SPELL);
+
+        if (me->CastSpell(me, Burst, true) != SPELL_CAST_OK ||
+            me->CastSpell(me, KezanInsurance::Fire, true) != SPELL_CAST_OK || !me->HasAura(KezanInsurance::Fire))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        _reporting = true;
+        me->CastSpell(player, ReportFire, true);
+        me->DespawnOrUnsummon(8000);
+    }
+
+    void SpellHitTarget(Unit* target, SpellInfo const* spell) override
+    {
+        if (!_reporting || spell->Id != ReportFire || !me->HasAura(KezanInsurance::Fire))
+            return;
+        Player* player = OwnerOnAttempt();
+        if (target != player || !player || !Prepared(*player) || HasGasbotReceipt(*player))
+            return;
+
+        _reporting = false;
+        auto* attempt = player->getQuestStatus(KezanInsurance::Quest);
+        attempt->SavedScriptData |= GasbotFinished;
+        player->KilledMonsterCredit(Gasbot, me->GetGUID());
+    }
+
+private:
+    Player* OwnerOnAttempt()
+    {
+        auto* summon = me->ToTempSummon();
+        auto* player = summon ? ObjectAccessor::GetPlayer(*me, summon->GetSummonerGUID()) : nullptr;
+        auto const scope = me->GetQuestObjectScope().lock();
+        if (!player || !player->IsAlive() || player->HasPendingTeleport() || !player->InSamePhase(me) ||
+            !me->IsWithinDistInMap(player, 100.0f) || !scope || scope->Cancelled || scope->Owner != player->GetGUID() ||
+            player->GetQuestStatus(KezanInsurance::Quest) != QUEST_STATUS_INCOMPLETE ||
+            scope->CancellationReceipt() != player->GetQuestCancellationReceipt(KezanInsurance::Quest))
+            return nullptr;
+        return player;
+    }
+
+    uint32 _ignition = 0;
+    bool _moving = false;
+    bool _reporting = false;
+};
+}
+
+void AddSC_kezan_insurance()
+{
+    RegisterGameObjectAI(go_kezan_447_appliance);
+    RegisterGameObjectAI(go_kezan_447_panel);
+    RegisterCreatureAI(npc_kezan_447_gasbot);
+}
+
 void AddSC_kezan()
 {
     new npc_defiant_troll;
@@ -1604,4 +1785,5 @@ void AddSC_kezan()
     new spell_gen_bank_hacking_spell();
     new npc_hack_bank_controller();
     new go_kajamite_deposit();
+    AddSC_kezan_insurance();
 }

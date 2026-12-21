@@ -24,6 +24,7 @@
 #include "RavencrestLegacy.h"
 #include "AshranCorpseLoot.h"
 #include "KrolmirStory.h"
+#include "KezanInsurance.h"
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
 #include "BlackrockQuarryWarning.h"
@@ -20520,8 +20521,48 @@ namespace
 constexpr uint32 LovelyCharmCollectorKit = 49661;
 }
 
+bool KezanInsurance::Prepared(Player const& player)
+{
+    for (Appliance const& appliance : Appliances)
+        if (player.GetQuestObjectiveData(Quest, appliance.Entry) != 1)
+            return false;
+    return true;
+}
+
+bool KezanInsurance::HasGasbotReceipt(Player& player)
+{
+    auto const* attempt = player.getQuestStatus(Quest);
+    return attempt && (attempt->SavedScriptData & GasbotFinished) && player.GetQuestObjectiveData(Quest, Gasbot) == 1;
+}
+
+void KezanInsurance::RestoreLegacyProgress(Player& player)
+{
+    auto const* attempt = player.getQuestStatus(Quest);
+    if (!attempt || (attempt->Status != QUEST_STATUS_INCOMPLETE && attempt->Status != QUEST_STATUS_COMPLETE) ||
+        player.GetQuestRewardStatus(Quest) || HasGasbotReceipt(player))
+        return;
+
+    if (::Quest const* quest = sQuestDataStore->GetQuestTemplate(Quest))
+        for (auto const& objective : quest->GetObjectives())
+            if (objective.Type == QUEST_OBJECTIVE_MONSTER && objective.ObjectID == Gasbot)
+            {
+                player.SetQuestObjectiveData(quest, &objective, 0);
+                break;
+            }
+
+    if (attempt->Status == QUEST_STATUS_COMPLETE)
+        player.IncompleteQuest(Quest);
+}
+
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == KezanInsurance::Quest)
+    {
+        KezanInsurance::RestoreLegacyProgress(*this);
+        if (!KezanInsurance::HasGasbotReceipt(*this) || !KezanInsurance::Prepared(*this))
+            return false;
+    }
+
     if (DraenorRingBlessing::ForQuest(quest->GetQuestId()) &&
         (!HasRingBlessingReceipt(*this, quest->GetQuestId()) || GetQuestObjectiveData(quest->GetQuestId(), DraenorRingBlessing::BlessingCredit) != 1))
         return false;

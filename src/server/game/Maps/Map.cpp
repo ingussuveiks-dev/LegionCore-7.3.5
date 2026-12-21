@@ -40,6 +40,7 @@
 #include "Group.h"
 #include "QuestItemObjectUse.h"
 #include "KrolmirStory.h"
+#include "KezanInsurance.h"
 #include "BronzebeardFlight.h"
 #include "OldFriendsFlight.h"
 #include "MarleyFlight.h"
@@ -4435,6 +4436,40 @@ bool WestfallVision::CanStart(Player* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* insuranceOwner = nullptr;
+    if (GetId() == KezanInsurance::Map && KezanInsurance::IsSceneActor(entry, spellId))
+    {
+        insuranceOwner = summoner ? summoner->ToPlayer() : nullptr;
+        auto* source = GetGameObject(targetGuid);
+        if (!insuranceOwner || !insuranceOwner->IsInWorld() || insuranceOwner->GetMap() != this || !insuranceOwner->IsAlive() ||
+            insuranceOwner->HasPendingTeleport() || insuranceOwner->GetQuestStatus(KezanInsurance::Quest) != QUEST_STATUS_INCOMPLETE ||
+            !source || source->GetZoneId() != KezanInsurance::Zone || !source->isSpawned() || !insuranceOwner->InSamePhase(source) ||
+            !source->IsWithinDistInMap(insuranceOwner, source->GetInteractionDistance()) ||
+            !properties || properties->ID != KezanInsurance::Properties || source->GetExactDist(&pos) > 3.0f)
+            return nullptr;
+
+        if (entry == KezanInsurance::Gasbot)
+        {
+            if (source->GetEntry() != KezanInsurance::Panel || source->GetDBTableGUIDLow() != KezanInsurance::PanelSpawn ||
+                !KezanInsurance::Prepared(*insuranceOwner) || KezanInsurance::HasGasbotReceipt(*insuranceOwner))
+                return nullptr;
+        }
+        else
+        {
+            auto const match = std::find_if(KezanInsurance::Appliances.begin(), KezanInsurance::Appliances.end(),
+                [entry, source](auto const& appliance) { return appliance.Actor == entry && appliance.Entry == source->GetEntry() &&
+                    appliance.Spawn == source->GetDBTableGUIDLow(); });
+            if (match == KezanInsurance::Appliances.end() || insuranceOwner->GetQuestObjectiveData(KezanInsurance::Quest, match->Entry) != 1)
+                return nullptr;
+        }
+
+        for (auto const& guid : *insuranceOwner->GetSummonList(entry))
+            if (Creature const* actor = GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() && !actor->IsQuestObjectExpired())
+                return nullptr;
+
+        viewerGuid = insuranceOwner->GetGUID();
+    }
+
     Player* tanaanOwner = nullptr;
     uint32 tanaanQuest = 0;
     if (entry == TanaanFelDefenseCannon::Cannon && spellId == TanaanFelDefenseCannon::SummonSpell)
@@ -6161,6 +6196,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     if (torrentRider)
         torrentRider->BindQuestObject(torrentQuest, summon, false);
 
+    if (insuranceOwner)
+        insuranceOwner->BindQuestObject(KezanInsurance::Quest, summon);
+
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spellId);
     if (summoner)
     {
@@ -6206,9 +6244,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         summon->SetDisableGravity(true);
     }
     bool const added = AddToMap(summon->ToCreature());
-    if (!added && (illusionBearer || torrentRider || tanaanOwner))
+    if (!added && (illusionBearer || torrentRider || tanaanOwner || insuranceOwner))
     {
-        auto* owner = illusionBearer ? illusionBearer : (torrentRider ? torrentRider : tanaanOwner);
+        auto* owner = illusionBearer ? illusionBearer : (torrentRider ? torrentRider : (tanaanOwner ? tanaanOwner : insuranceOwner));
         owner->GetSummonList(entry)->remove(summon->GetGUID());
         delete summon;
         return nullptr;
