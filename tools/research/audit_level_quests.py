@@ -28,6 +28,7 @@ QUEST_SPECIAL_FLAGS_NOT_REMOVE_SOURCE = 0x10
 # Shapes match GatheringQuest in Player.cpp. A first-item count of zero removes every copy.
 LOST_ISLES_GATHERING_RULES = (
     (14014, 0, 46828, 8, 0, 0, 0, 0, 0),
+    (14121, 0, 47530, 12, 0, 0, 0, 0, 0),
     (14241, 0, 49424, 1, 0, 0, 0, 0, 0),
     (24741, 0, 50239, 5, 0, 0, 0, 0, 0),
     (24744, 0, 50261, 1, 0, 0, 0, 0, 0),

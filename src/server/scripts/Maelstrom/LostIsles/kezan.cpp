@@ -16,6 +16,7 @@ start q14116 spell - 59087 phase 8
 #include "KezanFootbomb.h"
 #include "KezanInsurance.h"
 #include "KezanLifeSavings.h"
+#include "KezanRobbingHoods.h"
 #include "MoveSplineInit.h"
 #include "PathGenerator.h"
 #include "QuestObjectScope.h"
@@ -29,7 +30,7 @@ enum Kezan_quests
     QUEST_GOOD_HELP_IS_HARD_TO_FIND    = 14069,
     QUEST_NECESSARY_ROUGHNESS          = 24502,
     QUEST_LIBERATE_KAJAMITE            = 14124,
-    QUEST_ROBBING_HOODS                = 14121,
+    QUEST_ROBBING_HOODS                = KezanRobbingHoods::Quest,
 };
 
 // npc_deffiant_troll
@@ -162,9 +163,10 @@ enum Rod_Enum
     RADIO_MUSIC                     = 23406,
     GOBLIN_ZONE_MUSIC               = 15962,
 
-    NPC_HIRED_LOOTER                = 35234,
-    ITEM_STOLEN_LOOT                = 47530,
-    SPELL_ADD_STOLEN_ITEM           = 67041,
+    NPC_HIRED_LOOTER                = KezanRobbingHoods::Looter,
+    ITEM_STOLEN_LOOT                = KezanRobbingHoods::Item,
+    SPELL_ADD_STOLEN_ITEM           = KezanRobbingHoods::TransferLoot,
+    SPELL_HIRED_LOOTER_DEATH        = 3240,
 
     SPELL_RADIO                     = 66299,
     SPELL_STOP_RADIO                = 90247,
@@ -229,7 +231,7 @@ class npc_hot_rod : public CreatureScript
 
                 player->AddItem(ITEM_STOLEN_LOOT, 1);
                 //target->CastSpell(player, SPELL_ADD_STOLEN_ITEM, true);
-                target->CastSpell(target, 3240, false);     //kill. Blizz use spell 3617, but it not fined on dbc.
+                target->CastSpell(target, SPELL_HIRED_LOOTER_DEATH, false);
                 
             }
         }
@@ -364,10 +366,12 @@ enum Friends
 
 namespace
 {
-constexpr uint32 HotRod = 34840;
+constexpr uint32 HotRod = KezanRobbingHoods::HotRod;
 constexpr uint32 HotRodKeys = 46856;
-constexpr uint32 SummonHotRod = 66393;
+constexpr uint32 SummonHotRod = KezanRobbingHoods::SummonVehicle;
 constexpr uint32 HotRodKeysCredit = 48323;
+constexpr float HotRodLooterContact = 3.5f;
+constexpr uint32 HotRodContactInterval = 100;
 
 struct HomiePickup
 {
@@ -518,9 +522,74 @@ struct npc_kezan_hot_rod : SmartAI
             if (Player* driver = HotRodDriver(me); driver && driver->GetGUID() == _driver)
                 RemoveDetection(*driver);
         SmartAI::UpdateAI(diff);
+
+        if (_contactTimer > diff)
+        {
+            _contactTimer -= diff;
+            return;
+        }
+
+        _contactTimer = HotRodContactInterval;
+        if (GetRobbingHoodsDriver())
+        {
+            std::list<Creature*> looters;
+            me->GetCreatureListWithEntryInGrid(looters, NPC_HIRED_LOOTER, HotRodLooterContact);
+            if (std::any_of(looters.begin(), looters.end(), [this](Creature const* looter)
+                { return IsRobbingHoodsTarget(looter); }))
+                me->CastSpell(me, SPELL_KNOCKBACK, true);
+        }
+    }
+
+    void SpellHitTarget(Unit* target, SpellInfo const* spell) override
+    {
+        SmartAI::SpellHitTarget(target, spell);
+        if (spell->Id != SPELL_KNOCKBACK || target->GetEntry() != NPC_HIRED_LOOTER)
+            return;
+
+        Player* driver = GetRobbingHoodsDriver();
+        Creature* looter = target->ToCreature();
+        if (!driver || !IsRobbingHoodsTarget(looter))
+            return;
+
+        ItemPosCountVec destinations;
+        if (driver->CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, ITEM_STOLEN_LOOT, 1) != EQUIP_ERR_OK)
+            return;
+
+        // A self-inflicted death leaves no combat tap or duplicate quest loot for this collision.
+        looter->CastSpell(looter, SPELL_HIRED_LOOTER_DEATH, true);
+        if (!looter->isDead())
+            return;
+
+        _contactTarget = looter->GetGUID();
+        looter->CastSpell(driver, SPELL_ADD_STOLEN_ITEM, TriggerCastFlags(TRIGGERED_FULL_MASK & ~TRIGGERED_DONT_REPORT_CAST_ERROR));
+        _contactTarget.Clear();
+    }
+
+    ObjectGuid GetGUID(int32 id) override
+    {
+        if (id == KezanRobbingHoods::ContactTarget)
+            return _contactTarget;
+
+        return SmartAI::GetGUID(id);
     }
 
 private:
+    bool IsRobbingHoodsTarget(Creature const* looter) const
+    {
+        return looter && looter->IsAlive() && looter->IsInWorld() && !looter->IsDespawn() &&
+            looter->GetDBTableGUIDLow() && !looter->hasLootRecipient() && me->IsInMap(looter) &&
+            me->InSamePhase(looter) && me->GetExactDist(looter) <= HotRodLooterContact &&
+            me->isInFront(looter) && me->IsWithinLOSInMap(looter);
+    }
+
+    Player* GetRobbingHoodsDriver() const
+    {
+        Player* driver = HotRodDriver(me);
+        return driver && me->isMoving() && !driver->HasPendingTeleport() && !driver->IsSpectator() &&
+            driver->GetQuestStatus(QUEST_ROBBING_HOODS) == QUEST_STATUS_INCOMPLETE &&
+            !driver->HasItemCount(ITEM_STOLEN_LOOT, 12) ? driver : nullptr;
+    }
+
     void SetDetection(Player& driver, HomiePickup const& homie, bool apply)
     {
         bool& added = _detected[homie.Seat - 1];
@@ -541,11 +610,52 @@ private:
     }
 
     ObjectGuid _driver;
+    ObjectGuid _contactTarget;
     std::shared_ptr<QuestCancellationReceipt const> _attempt;
     std::array<bool, 3> _detected{};
     std::array<ObjectGuid, 3> _pickupPassengers{};
     uint32 _requestedCrew = 0;
+    uint32 _contactTimer = 0;
     bool _requestIsPickup = false;
+};
+
+class spell_kezan_stolen_loot : public SpellScript
+{
+    PrepareSpellScript(spell_kezan_stolen_loot);
+
+    SpellCastResult CheckLootTransfer()
+    {
+        auto* target = GetExplTargetUnit();
+        auto* driver = target ? target->ToPlayer() : nullptr;
+        if (!driver || !KezanRobbingHoods::CanDeliverStolenLoot(GetCaster(), driver))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        _driver = driver->GetGUID();
+        _attempt = driver->GetQuestCancellationReceipt(KezanRobbingHoods::Quest);
+        return _attempt ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void DeliverLoot(SpellEffIndex index)
+    {
+        using namespace KezanRobbingHoods;
+        auto* driver = GetHitPlayer();
+        // The native item spell can arrive after the driver's accepted quest has been removed.
+        if (!driver || driver->GetGUID() != _driver || !driver->IsAlive() || driver->IsSpectator() ||
+            driver->GetMapId() != MapId || driver->HasPendingTeleport() ||
+            driver->GetQuestStatus(KezanRobbingHoods::Quest) != QUEST_STATUS_INCOMPLETE ||
+            !_attempt || _attempt->load(std::memory_order_acquire) || driver->GetQuestCancellationReceipt(KezanRobbingHoods::Quest) != _attempt ||
+            driver->HasItemCount(KezanRobbingHoods::Item, 12))
+            PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_kezan_stolen_loot::CheckLootTransfer);
+        OnEffectHitTarget += SpellEffectFn(spell_kezan_stolen_loot::DeliverLoot, EFFECT_0, SPELL_EFFECT_CREATE_ITEM);
+    }
+
+    ObjectGuid _driver;
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
 };
 }
 
@@ -2084,12 +2194,18 @@ void AddSC_kezan_footbomb()
     RegisterSpellScript(spell_kezan_goal_impact);
 }
 
-void AddSC_kezan()
+void AddSC_kezan_hot_rod()
 {
-    new npc_defiant_troll;
     RegisterCreatureAI(npc_kezan_hot_rod);
     new npc_roling_friends();
     new npc_roling_friends_guard();
+    RegisterSpellScript(spell_kezan_stolen_loot);
+}
+
+void AddSC_kezan()
+{
+    new npc_defiant_troll;
+    AddSC_kezan_hot_rod();
     AddSC_kezan_footbomb();
     new spell_gen_stop_playing_current_music();
     new spell_gen_radio();

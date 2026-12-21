@@ -28,6 +28,7 @@
 #include "SpellAuraEffects.h"
 #include "Group.h"
 #include "HillsbradBansheeCapture.h"
+#include "KezanRobbingHoods.h"
 
 uint32 GetTargetFlagMask(SpellTargetObjectTypes objType)
 {
@@ -2484,6 +2485,11 @@ SpellCastResult SpellInfo::CheckTarget(Unit const* caster, WorldObject const* ta
 
 SpellCastResult SpellInfo::CheckExplicitTarget(Unit const* caster, WorldObject const* target, Item const* itemTarget) const
 {
+    // The looter hands over an item, so combat immunity on a seated driver is irrelevant.
+    // Accept only the marked recipient of this Hot Rod's current knockback hit.
+    if (Id == KezanRobbingHoods::TransferLoot)
+        return KezanRobbingHoods::CanDeliverStolenLoot(caster, target) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+
     uint32 neededTargets = GetExplicitTargetMask();
     //TC_LOG_DEBUG("spells", "SpellInfo::CheckExplicitTarget neededTargets %i target %i Id %i", neededTargets, target ? target->GetGUID() : 0, Id);
     if (!target)
@@ -3085,6 +3091,7 @@ bool SpellInfo::_IsPositiveEffect(uint8 effIndex, bool deep) const
                 case 61734: // Noblegarden Bunny
                 case 62344: // Fists of Stone
                 case 73523: // Rigor Mortis
+                case KezanRobbingHoods::TransferLoot: // The looter's delivery creates an item for the driver.
                 case 78627: // Deepstone Oil
                 case 78639: // Deepstone Oil mount
                 case 143842:// Mark of Anguish
