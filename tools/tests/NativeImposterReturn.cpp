@@ -6,6 +6,7 @@
 #include "GossipDef.h"
 #include "NPCPackets.h"
 #include "QuestPackets.h"
+#include "Spell.h"
 
 namespace ImposterReturnFixture
 {
@@ -50,6 +51,11 @@ void LoadScope()
     auto const* candidate = std::getenv("LEGION_IMPOSTER_RETURN_MIGRATION");
     ReplayMigration(candidate);
     ReplayMigration(candidate);
+    if (auto const* combat = std::getenv("LEGION_IMPOSTER_COMBAT_MIGRATION"))
+    {
+        ReplayMigration(combat);
+        ReplayMigration(combat);
+    }
     auto const bindings = WorldDatabase.Query("SELECT COUNT(*) FROM smart_scripts WHERE entryorguid=98100 AND source_type=0");
     Require(bindings && bindings->Fetch()[0].GetUInt32() == 3, "The retained Taoshi starter and reward actions are missing");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -85,6 +91,73 @@ void LoadScope()
     sCreatureTextMgr->LoadCreatureTexts();
     sSmartScriptMgr->LoadSmartAIFromDB();
     sObjectMgr->LoadCreatures();
+}
+
+void CheckCombatSpells()
+{
+    constexpr uint32 FanOfKnives = 96098;
+    constexpr uint32 CarrionSwarm = 219616;
+    constexpr uint32 MindBlast = 225427;
+    Map map(0, 0, 0, DIFFICULTY_NONE);
+    map.LoadGrid(-8729.74f, 309.946f);
+    map.LoadGrid(-8702.96f, 314.622f);
+    auto* actor = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Disguise, UpperSpawn));
+    Require(actor && actor->IsAlive() && actor->AI(), "The scoped combat actor did not load");
+    WorldSession playerSession(0, "Detheroc combat fixture", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    WorldSession observerSession(0, "Detheroc foreign phase fixture", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    RolePlayer player(playerSession, map, 361464, actor->GetNearPosition(1.0f, 0), RACE_HUMAN);
+    RolePlayer observer(observerSession, map, 361465, player.GetPosition(), RACE_HUMAN);
+    observer.SetPhaseId({1}, false);
+    player.Accept(true);
+    player.Attack(actor, true);
+    actor->AI()->AttackStart(&player);
+
+    // Let the disguised phase run past both revealed timers before crossing the threshold.
+    uint64 const disguisedHealth = player.GetHealth();
+    for (unsigned elapsed = 0; elapsed < 14500; elapsed += 50)
+    {
+        Pump(*actor, 50);
+        Spell const* spell = actor->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        Require(!spell || spell->GetSpellInfo()->Id == FanOfKnives, "The disguise used a revealed attack");
+    }
+    Require(player.GetHealth() < disguisedHealth, "The original disguised combat cast did not reach the player");
+    player.DealDamage(actor, uint32(actor->GetMaxHealth()), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    Pump(*actor, 3150);
+    Require(actor->GetEntry() == Revealed, "Actual teleport did not reach the revealed phase");
+
+    player.Move(actor->GetNearPosition(1.0f, 0));
+    observer.Move(player.GetPosition());
+    uint64 const observerHealth = observer.GetHealth();
+    unsigned completedSwarms = 0;
+    unsigned mindBlasts = 0;
+    uint32 previousCast = 0;
+    for (unsigned elapsed = 0; elapsed < 34500; elapsed += 50)
+    {
+        Pump(*actor, 50);
+        player.Unit::Update(50);
+        Spell const* spell = actor->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        uint32 const cast = spell ? spell->GetSpellInfo()->Id : 0;
+        if (previousCast == CarrionSwarm && cast != CarrionSwarm)
+        {
+            Require(player.HasAura(CarrionSwarm, actor->GetGUID()), "The native Swarm cone did not apply its own periodic aura");
+            ++completedSwarms;
+        }
+        if (cast == CarrionSwarm && previousCast != CarrionSwarm)
+            Require(spell->GetCastTime() == 3500, "Swarm skipped the native 3.5-second cast");
+        if (cast == MindBlast && previousCast != MindBlast)
+        {
+            Require(spell->GetCastTime() == 1500 && spell->m_targets.GetUnitTarget() == &player,
+                "Mind Blast missed its native cast time or active victim");
+            ++mindBlasts;
+        }
+        Require(cast != FanOfKnives, "The disguised attack survived the reveal");
+        previousCast = cast;
+    }
+    Require(completedSwarms >= 2 && mindBlasts >= 2, "The original revealed attacks did not repeat");
+    Require(observer.GetHealth() == observerHealth && !observer.HasAura(CarrionSwarm),
+        "A revealed attack reached the bystander in a foreign phase");
+    Require(!player.GetQuestObjectiveData(Imposter, Credit), "An ordinary combat spell granted defeat credit");
+    std::cout << "PASS Detheroc combat casts, conal periodic aura, repeat, and phase isolation\n";
 }
 
 struct ReturnSession
@@ -261,6 +334,8 @@ int main(int argc, char** argv)
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}, {1220, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+        if (std::getenv("LEGION_IMPOSTER_CHECK_COMBAT"))
+            ImposterReturnFixture::CheckCombatSpells();
         CheckDefeat(RACE_HUMAN, Finisher::Player);
         CheckDefeat(RACE_ORC, Finisher::Pet);
         CheckDefeat(RACE_HUMAN, Finisher::Guardian);
