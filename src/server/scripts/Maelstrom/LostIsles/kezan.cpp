@@ -1887,36 +1887,92 @@ class npc_hack_bank_controller : public CreatureScript
 //67020 - sound - 847 - 16381 - spell 67494
 //67502 -67496 ����������� |cFFFF2222�������������!|r$B|TInterface\Icons\INV_Misc_Bomb_07.blp:64|t
 
-//Kaja'mite Deposit
-enum misc_data
+namespace
 {
-    GO_KAJAMITE_CHUNK       = 195492, //Kaja'mite Chunk
-};
+constexpr uint32 KajamiteDeposit = 195488;
+constexpr uint32 KajamiteChunk = 195492;
+constexpr uint32 KajamiteBomb = 48768;
+constexpr uint32 KajamiteChunkLifetimeSeconds = 30;
 
 class go_kajamite_deposit : public GameObjectScript
 {
 public:
-    go_kajamite_deposit() : GameObjectScript("go_kajamite_deposit") { }
+    go_kajamite_deposit() : GameObjectScript("go_kajamite_deposit") {}
 
-    bool OnGossipHello(Player* player, GameObject* go) override
+    bool OnGossipHello(Player*, GameObject*) override { return true; }
+};
+
+class spell_kezan_kajamite_bomb : public SpellScript
+{
+    PrepareSpellScript(spell_kezan_kajamite_bomb);
+
+    Player* GetMiner()
     {
-        if (player->GetQuestStatus(QUEST_LIBERATE_KAJAMITE) == QUEST_STATUS_INCOMPLETE)
-        {
-            go->SendCustomAnim(0);
-            go->SetLootState(GO_JUST_DEACTIVATED);
+        auto* miner = GetCaster()->ToPlayer();
+        auto const* bomb = GetCastItem();
+        if (!miner || !miner->IsAlive() || !miner->CanContact() || miner->IsSpectator() || miner->HasPendingTeleport() ||
+            miner->GetMapId() != 648 || miner->GetQuestStatus(QUEST_LIBERATE_KAJAMITE) != QUEST_STATUS_INCOMPLETE ||
+            !bomb || bomb->GetEntry() != KajamiteBomb || miner->GetItemByGuid(bomb->GetGUID()) != bomb ||
+            !Player::IsInventoryPos(bomb->GetBagSlot(), bomb->GetSlot()))
+            return nullptr;
 
-            uint8 count = urand(1, 4);
+        return miner;
+    }
+
+    SpellCastResult CheckBomb()
+    {
+        auto* miner = GetMiner();
+        if (!miner)
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        auto const attempt = miner->GetQuestCancellationReceipt(QUEST_LIBERATE_KAJAMITE);
+        if (!attempt || (_attempt && _attempt != attempt))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        _attempt = attempt;
+        return SPELL_CAST_OK;
+    }
+
+    void LiberateChunks(SpellEffIndex effect)
+    {
+        // The generic Open action invokes Use immediately and queues another activation.
+        PreventHitDefaultEffect(effect);
+        auto* miner = GetMiner();
+        auto* deposit = GetHitGObj();
+        if (!miner || !_attempt || _attempt->load(std::memory_order_acquire) ||
+            miner->GetQuestCancellationReceipt(QUEST_LIBERATE_KAJAMITE) != _attempt ||
+            !deposit || deposit->GetEntry() != KajamiteDeposit || !deposit->GetDBTableGUIDLow() ||
+            !deposit->isSpawned() || deposit->getLootState() != GO_READY || !deposit->InSamePhase(miner))
+            return;
+
+        bool released = false;
+        for (uint32 remaining = urand(1, 4); remaining; --remaining)
+        {
             Position pos;
-            while(count > 0)
+            deposit->GetRandomPoint(*deposit, 5.0f, pos);
+            if (auto* fragment = deposit->SummonGameObject(KajamiteChunk, pos, 0, 0, 0, 0, 1, KajamiteChunkLifetimeSeconds))
             {
-                go->GetRandomPoint(*go, 5.0f, pos);
-                go->SummonGameObject(GO_KAJAMITE_CHUNK, pos.m_positionX, pos.m_positionY, pos.m_positionZ, 0, 0, 0, 0, 0, 30000);
-                --count;
+                released = true;
+                GetSpell()->ExecuteLogEffectSummonObject(effect, fragment);
             }
         }
-        return true;
+
+        if (released)
+        {
+            deposit->SendCustomAnim(0);
+            deposit->SetLootState(GO_JUST_DEACTIVATED, miner);
+        }
     }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_kezan_kajamite_bomb::CheckBomb);
+        OnEffectHitTarget += SpellEffectFn(spell_kezan_kajamite_bomb::LiberateChunks, EFFECT_0, SPELL_EFFECT_ACTIVATE_OBJECT);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
 };
+}
 
 namespace
 {
@@ -2202,6 +2258,12 @@ void AddSC_kezan_hot_rod()
     RegisterSpellScript(spell_kezan_stolen_loot);
 }
 
+void AddSC_kezan_kajamite()
+{
+    new go_kajamite_deposit();
+    RegisterSpellScript(spell_kezan_kajamite_bomb);
+}
+
 void AddSC_kezan()
 {
     new npc_defiant_troll;
@@ -2210,7 +2272,7 @@ void AddSC_kezan()
     new spell_gen_stop_playing_current_music();
     new spell_gen_radio();
     AddSC_kezan_bank();
-    new go_kajamite_deposit();
+    AddSC_kezan_kajamite();
     AddSC_kezan_insurance();
     AddSC_kezan_life_savings();
 }
