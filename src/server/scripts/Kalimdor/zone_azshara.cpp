@@ -2352,6 +2352,248 @@ constexpr uint32 SummitImage = 36361, SummitSpawn = 146770234, LatentEnergy = 19
 constexpr uint8 RequiredCharges = 6;
 constexpr uint32 Asylum = 14299, Retreat = 201606, SeeTower = 69952, TowerPortal = 69953;
 constexpr uint32 SharedPortal = 195364, SharedPortalSpawn = 665941;
+constexpr uint32 DetonationOrb = 36295, DetonationProperties = 64, DetonationFaction = 14;
+constexpr uint32 DetonationSummon = 68601, DetonationBlast = 68602, DetonationAura = 68603, DetonationMissile = 68606;
+
+bool IsDetonationLauncher(Unit const* unit)
+{
+    auto const* launcher = unit ? unit->ToCreature() : nullptr;
+    if (!launcher || launcher->GetMapId() != Kalimdor || launcher->GetEntry() != ArcaneTrial ||
+        !launcher->IsInWorld() || !launcher->IsAlive() || !launcher->HasAura(DetonationAura))
+        return false;
+    uint32 const spawn = launcher->GetDBTableGUIDLow();
+    return spawn == 99832 || spawn == 99836 || spawn == 99848;
+}
+
+bool CanFaceDetonation(Player const* player)
+{
+    return player && player->IsInWorld() && player->IsAlive() && player->GetMapId() == Kalimdor &&
+        player->GetAreaId() == Area && player->GetQuestStatus(WatchYourStep) == QUEST_STATUS_INCOMPLETE &&
+        !player->IsSpectator() && !player->isGameMaster() && !player->HasPendingTeleport() &&
+        !player->isInFlight() && !player->GetVehicle();
+}
+
+bool CanLaunchDetonation(Unit const& launcher, Player const* player)
+{
+    return CanFaceDetonation(player) && !player->IsFalling() &&
+        launcher.IsWithinDistInMap(player, 30.0f) && launcher.IsWithinLOSInMap(player);
+}
+
+bool IsNearestDetonationLauncher(Unit const& launcher, Player const& player)
+{
+    std::list<Creature*> launchers;
+    player.GetCreatureListWithEntryInGrid(launchers, ArcaneTrial, 30.0f);
+    auto const distance = launcher.GetExactDist(&player);
+    return std::ranges::none_of(launchers, [&launcher, &player, distance](Creature const* other)
+    {
+        if (other == &launcher || !IsDetonationLauncher(other) || !CanLaunchDetonation(*other, &player))
+            return false;
+        auto const otherDistance = other->GetExactDist(&player);
+        return otherDistance < distance || (otherDistance == distance && other->GetGUID() < launcher.GetGUID());
+    });
+}
+
+bool HasDetonationAttempt(Player& player, std::shared_ptr<QuestCancellationReceipt const> const& attempt)
+{
+    return attempt && !attempt->load(std::memory_order_acquire) && attempt == player.GetQuestCancellationReceipt(WatchYourStep);
+}
+
+class spell_azshara_detonation_targeting : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_detonation_targeting);
+
+    bool Validate(SpellInfo const*) override { return ValidateSpellInfo({DetonationMissile}); }
+
+    void Select(std::list<WorldObject*>& targets)
+    {
+        Unit* launcher = GetCaster();
+        if (!IsDetonationLauncher(launcher))
+        {
+            targets.clear();
+            return;
+        }
+        targets.remove_if([this, launcher](WorldObject* object)
+        {
+            Player* player = object->ToPlayer();
+            if (!CanLaunchDetonation(*launcher, player) || !IsNearestDetonationLauncher(*launcher, *player))
+                return true;
+            auto attempt = player->GetQuestCancellationReceipt(WatchYourStep);
+            if (!attempt)
+                return true;
+            _attempts.try_emplace(player->GetGUID(), std::move(attempt));
+            return false;
+        });
+    }
+
+    void Fire(SpellEffIndex)
+    {
+        Unit* launcher = GetCaster();
+        Player* player = GetHitPlayer();
+        if (!IsDetonationLauncher(launcher) || !CanLaunchDetonation(*launcher, player))
+            return;
+        auto const attempt = _attempts.find(player->GetGUID());
+        if (attempt != _attempts.end() && HasDetonationAttempt(*player, attempt->second))
+            launcher->CastSpell(player, DetonationMissile, true, nullptr, nullptr, player->GetGUID());
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_azshara_detonation_targeting::Select, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+        OnEffectHitTarget += SpellEffectFn(spell_azshara_detonation_targeting::Fire, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+
+    std::unordered_map<ObjectGuid, std::shared_ptr<QuestCancellationReceipt const>> _attempts;
+};
+
+class spell_azshara_detonation_missile : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_detonation_missile);
+
+    void RememberAttempt()
+    {
+        if (Unit* original = GetOriginalCaster())
+            if (Player* player = original->ToPlayer(); IsDetonationLauncher(GetCaster()) && player == GetExplTargetUnit() && CanFaceDetonation(player))
+                _attempt = player->GetQuestCancellationReceipt(WatchYourStep);
+    }
+
+    void CheckImpact(SpellEffIndex effect)
+    {
+        Unit* original = GetOriginalCaster();
+        Player* player = original ? original->ToPlayer() : nullptr;
+        if (!IsDetonationLauncher(GetCaster()) || !CanFaceDetonation(player) || !HasDetonationAttempt(*player, _attempt))
+            PreventHitDefaultEffect(effect);
+    }
+
+    void Register() override
+    {
+        BeforeCast += SpellCastFn(spell_azshara_detonation_missile::RememberAttempt);
+        OnEffectHit += SpellEffectFn(spell_azshara_detonation_missile::CheckImpact, EFFECT_0, SPELL_EFFECT_TRIGGER_MISSILE);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+
+class spell_azshara_detonation_summon : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_detonation_summon);
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({DetonationBlast}) && sSummonPropertiesStore.LookupEntry(DetonationProperties);
+    }
+
+    void RememberAttempt()
+    {
+        if (Unit* original = GetOriginalCaster())
+            if (Player* player = original->ToPlayer(); IsDetonationLauncher(GetCaster()) && CanFaceDetonation(player))
+                _attempt = player->GetQuestCancellationReceipt(WatchYourStep);
+    }
+
+    void Publish(SpellEffIndex effect)
+    {
+        PreventHitDefaultEffect(effect);
+        Creature* launcher = GetCaster()->ToCreature();
+        Unit* original = GetOriginalCaster();
+        Player* player = original ? original->ToPlayer() : nullptr;
+        auto const* destination = GetExplTargetDest();
+        if (!destination || !IsDetonationLauncher(launcher) || !CanFaceDetonation(player) ||
+            !launcher->InSamePhase(player) || !HasDetonationAttempt(*player, _attempt))
+            return;
+
+        Position const& point = *destination;
+        auto* map = launcher->GetMap();
+        auto orb = std::make_unique<TempSummon>(sSummonPropertiesStore.LookupEntry(DetonationProperties), launcher, false);
+        if (!orb->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, player->GetPhaseMask(),
+                DetonationOrb, 0, TEAM_OTHER, point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), point.GetOrientation()))
+        {
+            TC_LOG_ERROR("scripts", "Arcane Pinnacle: failed to create detonation orb for launcher %u", launcher->GetDBTableGUIDLow());
+            return;
+        }
+        player->BindQuestObject(WatchYourStep, orb.get());
+        if (!orb->HasQuestObjectScope())
+            return;
+        orb->SetPhaseId(player->GetPhases(), false);
+        orb->SetHomePosition(point);
+        orb->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, DetonationSummon);
+        orb->InitStats(GetSpellInfo()->GetDuration());
+        orb->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+        orb->SetReactState(REACT_PASSIVE);
+        orb->setFaction(DetonationFaction);
+        if (map->AddToMap(static_cast<Creature*>(orb.get())))
+            orb.release()->InitSummon();
+        else
+        {
+            launcher->GetSummonList(DetonationOrb)->remove(orb->GetGUID());
+            TC_LOG_ERROR("scripts", "Arcane Pinnacle: failed to publish detonation orb for launcher %u", launcher->GetDBTableGUIDLow());
+        }
+    }
+
+    void Register() override
+    {
+        BeforeCast += SpellCastFn(spell_azshara_detonation_summon::RememberAttempt);
+        OnEffectHit += SpellEffectFn(spell_azshara_detonation_summon::Publish, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+
+Player* DetonationParticipant(Creature const* orb)
+{
+    if (!orb || orb->GetEntry() != DetonationOrb || !orb->ToTempSummon() ||
+        orb->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != DetonationSummon || orb->IsQuestObjectExpired())
+        return nullptr;
+    auto const scope = orb->GetQuestObjectScope().lock();
+    Player* player = scope ? ObjectAccessor::GetPlayer(*orb, scope->Owner) : nullptr;
+    return CanFaceDetonation(player) && orb->InSamePhase(player) && HasDetonationAttempt(*player, scope->CancellationReceipt()) ?
+        player : nullptr;
+}
+
+struct npc_azshara_detonation_orb : PassiveAI
+{
+    explicit npc_azshara_detonation_orb(Creature* creature) : PassiveAI(creature) { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto* orb = me->ToTempSummon();
+        if (!orb || _detonated)
+            return;
+        if (!DetonationParticipant(me))
+        {
+            orb->UnSummon();
+            return;
+        }
+        if (_warning > diff)
+        {
+            _warning -= diff;
+            return;
+        }
+        _detonated = true;
+        me->CastSpell(me, DetonationBlast, true);
+        orb->UnSummon(500);
+    }
+
+    // The period and missile travel are native. Leave a short warning after the orb arrives.
+    uint32 _warning = 1500;
+    bool _detonated = false;
+};
+
+class spell_azshara_detonation_blast : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_detonation_blast);
+
+    void Select(std::list<WorldObject*>& targets)
+    {
+        Player* player = DetonationParticipant(GetCaster()->ToCreature());
+        targets.remove_if([player](WorldObject const* target) { return !player || target != player; });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_azshara_detonation_blast::Select, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_azshara_detonation_blast::Select, EFFECT_1, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_azshara_detonation_blast::Select, EFFECT_2, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
 
 bool IsSummitImage(Creature const& creature)
 {
@@ -2947,6 +3189,11 @@ void AddSC_azshara_spirit_refuge()
 void AddSC_azshara_pinnacle()
 {
     using namespace ArcanePinnacle;
+    RegisterSpellScript(spell_azshara_detonation_targeting);
+    RegisterSpellScript(spell_azshara_detonation_missile);
+    RegisterSpellScript(spell_azshara_detonation_summon);
+    RegisterSpellScript(spell_azshara_detonation_blast);
+    RegisterCreatureAI(npc_azshara_detonation_orb);
     RegisterSpellScript(spell_azshara_pinnacle_jump);
     RegisterSpellScript(spell_azshara_reveal_retreat);
     RegisterGameObjectAI(go_azshara_pinnacle_trial_portal);
