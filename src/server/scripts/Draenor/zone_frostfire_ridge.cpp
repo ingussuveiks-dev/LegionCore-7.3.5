@@ -15,6 +15,7 @@
 #include "SmartAI.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "Timer.h"
 #include <mutex>
 
@@ -2797,6 +2798,277 @@ void AddSC_frostfire_gloomspire_confrontation()
     RegisterCreatureAI(npc_frostfire_gloomspire_confrontation);
 }
 
+namespace WarukQuest
+{
+constexpr uint32 FindGrave = 36207, RestlessSpirit = 36230, Reconcile = 36238;
+constexpr uint32 Gravesite = 84682, Waruk = 84494, Kugra = 78989;
+constexpr uint32 FindGraveHammer = 114981, SalvageHammer = 114969, SalvagedMetal = 114977, SalvageArmor = 169335;
+constexpr uint32 ThunderlordArea = 6775, MetalRequired = 50;
+constexpr uint32 KugraSpawn = 25319981, GravesiteSpawn = 25319982;
+Position const GhostAtGrave{6288.f, 4688.f, 142.819f, 4.1f};
+
+bool IsFrostfireBlacksmith(Player* player)
+{
+    return player && player->IsInWorld() && player->IsAlive() && player->CanContact() && !player->IsSpectator() &&
+        !player->HasPendingTeleport() && player->GetTeam() == HORDE && player->HasSkill(SKILL_BLACKSMITHING) &&
+        player->GetMapId() == FrostfireRidge && player->GetZoneId() == FrostfireRidgeZone;
+}
+
+bool NeedsGraveVisit(Player const& player)
+{
+    if (player.IsActiveQuest(FindGrave) || player.IsActiveQuest(RestlessSpirit))
+        return true;
+    return player.GetQuestRewardStatus(FindGrave) &&
+        (!player.GetQuestRewardStatus(RestlessSpirit) || player.GetQuestStatus(Reconcile) == QUEST_STATUS_NONE);
+}
+
+struct npc_frostfire_waruk_grave : PassiveAI
+{
+    explicit npc_frostfire_waruk_grave(Creature* creature) : PassiveAI(creature) { }
+
+    void Reset() override
+    {
+        if (me->GetMapId() == FrostfireRidge && me->GetDBTableGUIDLow() == GravesiteSpawn)
+            me->SetVisible(false);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _poll.Update(diff);
+        if (me->GetMapId() != FrostfireRidge || me->GetDBTableGUIDLow() != GravesiteSpawn || !_poll.Passed())
+            return;
+        _poll.Reset(500);
+        std::erase_if(_visitors, [this](auto const& entry)
+        {
+            auto const* ghost = me->GetMap()->GetCreature(entry.second);
+            return !ghost || ghost->IsDespawn();
+        });
+
+        std::list<Player*> nearby;
+        me->GetPlayerListInGrid(nearby, 22.0f);
+        for (auto* player : nearby)
+        {
+            if (!IsFrostfireBlacksmith(player) || !NeedsGraveVisit(*player) || !me->IsWithinLOSInMap(player))
+                continue;
+            auto const playerGuid = player->GetGUID();
+            if (!_visitors.contains(playerGuid))
+            {
+                auto* ghost = player->SummonCreature(Waruk, GhostAtGrave, TEMPSUMMON_MANUAL_DESPAWN, 0, 0, playerGuid);
+                if (!ghost)
+                {
+                    TC_LOG_ERROR("scripts", "Waruk: failed to summon the gravesite actor");
+                    continue;
+                }
+                _visitors.emplace(playerGuid, ghost->GetGUID());
+            }
+            if (me->GetExactDist(player) <= 7.0f && player->GetQuestStatus(FindGrave) == QUEST_STATUS_INCOMPLETE &&
+                player->HasItemCount(FindGraveHammer, 1) && !player->GetQuestObjectiveData(FindGrave, Gravesite))
+                player->KilledMonsterCredit(Gravesite, me->GetGUID());
+        }
+    }
+
+private:
+    TimeTracker _poll{0};
+    std::unordered_map<ObjectGuid, ObjectGuid> _visitors;
+};
+
+bool IsKugra(Creature const& creature)
+{
+    return creature.GetEntry() == Kugra && creature.GetMapId() == FrostfireRidge && creature.GetDBTableGUIDLow() == KugraSpawn;
+}
+
+struct npc_frostfire_waruk : PassiveAI
+{
+    explicit npc_frostfire_waruk(Creature* creature) : PassiveAI(creature) { }
+
+    void IsSummonedBy(Unit* owner) override
+    {
+        if (!owner || !owner->IsPlayer() || me->GetMapId() != FrostfireRidge)
+            return;
+        _owner = owner->GetGUID();
+        _atGrave = me->GetExactDist(&GhostAtGrave) < 2.0f;
+        if (!_atGrave)
+            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _timer.Update(diff);
+        if (_owner.IsEmpty() || !_timer.Passed())
+            return;
+        auto* player = ObjectAccessor::GetPlayer(*me, _owner);
+        if (!IsFrostfireBlacksmith(player) || player->GetExactDist(me) > 40.0f)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (_atGrave)
+        {
+            if (!NeedsGraveVisit(*player))
+                me->DespawnOrUnsummon();
+            _timer.Reset(500);
+            return;
+        }
+
+        auto* kugra = me->FindNearestCreature(Kugra, 10.0f);
+        constexpr std::array<bool, 10> speakerIsKugra{true, false, false, true, false, true, false, true, false, true};
+        if (!kugra || !IsKugra(*kugra) || _line >= speakerIsKugra.size())
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        auto* speaker = speakerIsKugra[_line] ? kugra : me;
+        auto const duration = sCreatureTextMgr->SendChat(speaker, _line++, _owner, CHAT_MSG_MONSTER_SAY, LANG_ORCISH,
+            TEXT_RANGE_PERSONAL, 0, TEAM_OTHER, false, player);
+        _timer.Reset(std::max(4000u, duration));
+    }
+
+private:
+    ObjectGuid _owner;
+    TimeTracker _timer{1000};
+    uint8 _line = 0;
+    bool _atGrave = false;
+};
+
+struct npc_frostfire_kugra : PassiveAI
+{
+    explicit npc_frostfire_kugra(Creature* creature) : PassiveAI(creature) { }
+
+    void OnQuestReward(Player* player, Quest const* quest) override
+    {
+        if (!quest || quest->GetQuestId() != Reconcile || !IsKugra(*me) || !IsFrostfireBlacksmith(player))
+            return;
+        Position const guest = me->GetNearPosition(2.0f, 0.0f);
+        if (!player->SummonCreature(Waruk, guest, TEMPSUMMON_TIMED_DESPAWN, 60000, 0, player->GetGUID()))
+            TC_LOG_ERROR("scripts", "Waruk: failed to summon Kugra's reconciliation actor");
+    }
+};
+
+bool IsSalvageCorpse(Player* player, Creature* corpse)
+{
+    if (!IsFrostfireBlacksmith(player) || !corpse || !corpse->IsInWorld() || corpse->GetMapId() != FrostfireRidge ||
+        corpse->GetAreaId() != ThunderlordArea || corpse->getDeathState() != CORPSE ||
+        !corpse->hasLootRecipient() || !corpse->isTappedBy(player) || !player->IsWithinLOSInMap(corpse) ||
+        player->GetQuestStatus(RestlessSpirit) != QUEST_STATUS_INCOMPLETE || !player->HasQuestForItem(SalvagedMetal))
+        return false;
+    switch (corpse->GetEntry())
+    {
+        case 72240: // Thunderlord Crag-Leaper
+        case 72270: // Thunderlord Grappler
+        case 74598: // Sky-Singer Strag
+        case 78765: // Thunderlord Windreader
+        case 84506: // Kurgthuk the Merciless
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool CanSalvage(Player* player, Creature* corpse)
+{
+    return IsSalvageCorpse(player, corpse) && !corpse->HasAura(SalvageArmor);
+}
+
+class condition_frostfire_waruk_salvage : public ConditionScript
+{
+public:
+    condition_frostfire_waruk_salvage() : ConditionScript("condition_frostfire_waruk_salvage") { }
+
+    bool OnConditionCheck(Condition*, ConditionSourceInfo& source) override
+    {
+        auto* corpse = source.mConditionTargets[0] ? source.mConditionTargets[0]->ToCreature() : nullptr;
+        auto* player = source.mConditionTargets[1] ? source.mConditionTargets[1]->ToPlayer() : nullptr;
+        return CanSalvage(player, corpse);
+    }
+};
+
+class spell_frostfire_waruk_salvage : public SpellScript
+{
+    PrepareSpellScript(spell_frostfire_waruk_salvage);
+
+    SpellCastResult CheckHammer()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto const* item = GetCastItem();
+        if (!IsFrostfireBlacksmith(player) || player->GetQuestStatus(RestlessSpirit) != QUEST_STATUS_INCOMPLETE ||
+            !player->HasQuestForItem(SalvagedMetal) || !item || item->GetEntry() != SalvageHammer ||
+            item->GetOwnerGUID() != player->GetGUID() || !Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()))
+            return SPELL_FAILED_BAD_TARGETS;
+        auto const receipt = player->GetQuestCancellationReceipt(RestlessSpirit);
+        if (!_attempt)
+            _attempt = receipt;
+        return _attempt && _attempt == receipt && !_attempt->load(std::memory_order_acquire) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void SelectCorpse(WorldObject*& target)
+    {
+        if (!target || !CanSalvage(GetCaster()->ToPlayer(), target->ToCreature()))
+            target = nullptr;
+        else
+            _corpse = target->GetGUID();
+    }
+
+    void RememberCorpseState()
+    {
+        auto* corpse = GetHitCreature();
+        _alreadySalvaged = corpse && corpse->HasAura(SalvageArmor);
+    }
+
+    void StoreMetal()
+    {
+        if (_alreadySalvaged || !GetHitAura())
+            return;
+
+        auto* player = GetCaster()->ToPlayer();
+        auto* corpse = GetHitCreature();
+        if (!_attempt || _attempt->load(std::memory_order_acquire) || !IsSalvageCorpse(player, corpse) || _corpse != corpse->GetGUID() ||
+            _attempt != player->GetQuestCancellationReceipt(RestlessSpirit))
+        {
+            PreventHitAura();
+            return;
+        }
+
+        uint32 const current = player->GetItemCount(SalvagedMetal);
+        uint32 const amount = std::min(3u, MetalRequired - std::min(current, MetalRequired));
+        if (amount)
+        {
+            ItemPosCountVec destination;
+            auto const error = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, SalvagedMetal, amount);
+            if (error == EQUIP_ERR_OK)
+                if (auto* item = player->StoreNewItem(destination, SalvagedMetal, true))
+                {
+                    player->SendNewItem(item, amount, true, false);
+                    return;
+                }
+            if (error != EQUIP_ERR_OK)
+                player->SendEquipError(error, nullptr, nullptr, SalvagedMetal);
+        }
+        PreventHitAura();
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_frostfire_waruk_salvage::CheckHammer);
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_frostfire_waruk_salvage::SelectCorpse, EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
+        BeforeHit += SpellHitFn(spell_frostfire_waruk_salvage::RememberCorpseState);
+        AfterHit += SpellHitFn(spell_frostfire_waruk_salvage::StoreMetal);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    ObjectGuid _corpse;
+    bool _alreadySalvaged = false;
+};
+}
+
+void AddSC_frostfire_waruk()
+{
+    using namespace WarukQuest;
+    RegisterCreatureAI(npc_frostfire_waruk_grave);
+    RegisterCreatureAI(npc_frostfire_waruk);
+    RegisterCreatureAI(npc_frostfire_kugra);
+    RegisterSpellScript(spell_frostfire_waruk_salvage);
+    new condition_frostfire_waruk_salvage();
+}
 
 void AddSC_wod_frostfire_ridge()
 {
@@ -2818,4 +3090,5 @@ void AddSC_wod_frostfire_ridge()
     new go_wod_q34375();
     new mob_wod_q34375();
     AddSC_frostwall_olin();
+    AddSC_frostfire_waruk();
 }

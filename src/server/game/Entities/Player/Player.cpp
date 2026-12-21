@@ -4015,6 +4015,12 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
         (HasAura(DreadmaulPots::OldTimeline) || !canSeeOrDetect(creature) || !IsWithinLOSInMap(creature)))
         return nullptr;
 
+    // The gravesite Waruk is summoned for the blacksmith doing the quest.
+    if (creature->GetMapId() == 1116 && creature->GetEntry() == 84494)
+        if (auto const* waruk = creature->ToTempSummon(); waruk &&
+            (waruk->GetSummonerGUID() != GetGUID() || waruk->IsDespawn() || !canSeeOrDetect(waruk) || !IsWithinLOSInMap(waruk)))
+            return nullptr;
+
     if (IllidariStand::IsLeader(*creature) && !canSeeOrDetect(creature))
         return nullptr;
 
