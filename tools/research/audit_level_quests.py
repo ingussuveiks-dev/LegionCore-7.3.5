@@ -1433,6 +1433,40 @@ class Audit:
         return {"map": 648, "offer": [offer, 242666], "vehicle": cart, "receiver": [receiver, 242693],
                 "spells": [73759, 73746, 73747, 73755], "linked_handlers": handlers}
 
+    def lost_isles_soulstone_credit(self, quest, objective, credit, amount):
+        if (quest, objective, credit, amount) != (25123, 266993, 39276, 1):
+            return None
+
+        item, spell, boss = 52481, 73702, 39194
+        script = "spell_lost_isles_destroy_soulstone"
+        if (spell not in self.spells or
+                not any(effect[1:3] == [spell, 0] for effect in self.item_effects.get(item, ())) or
+                [spell, 3, 0, 0, 0, 0, 0, 0, 25, 0] not in self.effects.get(spell, ()) or
+                not any(number(row, "spell_id") == spell and row["ScriptName"] == script
+                        for row in self.spell_scripts.get(spell, ()))):
+            return None
+
+        target = self.conditions.get((13, 1, spell, 0), ())
+        if not any(integers(row, "ElseGroup", "ConditionTypeOrReference", "ConditionTarget", "ConditionValue1",
+                            "ConditionValue2", "ConditionValue3", "NegativeCondition") == [0, 31, 0, 3, boss, 0, 0]
+                   for row in target):
+            return None
+
+        placements = sorted(number(row, "guid") for row in self.spawns["npc"].get(boss, ())
+                            if integers(row, "map", "zoneId") == [648, 4720] and number(row, "spawnMask"))
+        corpse_loot = any(route[0] == "creature" and boss in route[2] and route[5]
+                          for route in self.loot_routes(item))
+        if not placements or not corpse_loot:
+            return None
+
+        handlers = ("?CheckTarget@" + script + "@@", "?DestroySoulstone@" + script + "@@")
+        if not self.e.linked_object_symbols(tuple((handler, ("lost_isles.obj", "scripts:lost_isles.obj"))
+                                                  for handler in handlers)):
+            return None
+        self.record_script(script)
+        return {"map": 648, "corpse_entry": boss, "corpse_placements": placements, "item": item, "spell": spell,
+                "script": script, "linked_handlers": handlers}
+
     def durotar_second_sight_credit(self, quest, objective, credit, amount):
         if (quest, objective, credit, amount) != (40982, 281587, 102563, 1):
             return None
@@ -1792,6 +1826,7 @@ class Audit:
                 detail["credit_effects"] = self.credit.get(entry, []) if kind == 0 else []
                 detail["smart_credit"] = self.smart_credit.get(entry, []) if kind in (0, 2) else []
                 linked_credit = None
+                linked_spell_credit = None
                 if kind == 0:
                     linked_credit = self.lost_isles_script_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if linked_credit is None:
@@ -1800,13 +1835,17 @@ class Audit:
                         linked_credit = self.lost_isles_mine_cart_credit(quest, oid, entry, amount)
                         if linked_credit is None:
                             findings.add("lost_isles_mine_cart_ride_requires_verified_chain")
+                    linked_spell_credit = self.lost_isles_soulstone_credit(quest, oid, entry, amount)
                 if linked_credit:
                     detail["linked_creature_credit"] = linked_credit
+                if linked_spell_credit:
+                    detail["linked_spell_credit"] = linked_spell_credit
                 placed_or_summoned_alias = any(source["spawn_count"] or source["summon_references"] or
                                                source.get("garrison_placements")
                                                for _, source in detail["credit_aliases"])
                 if not (actor["spawn_count"] or actor["summon_references"] or detail["credit_effects"] or
-                        detail["smart_credit"] or actor.get("garrison_placements") or placed_or_summoned_alias or linked_credit):
+                        detail["smart_credit"] or actor.get("garrison_placements") or placed_or_summoned_alias or
+                        linked_credit or linked_spell_credit):
                     findings.add("objective_actor_or_credit_route_untraced")
                 if kind == 2:
                     if actor["static_unphased_ungated_count"]:

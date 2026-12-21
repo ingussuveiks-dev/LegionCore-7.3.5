@@ -2,6 +2,7 @@ from pathlib import Path
 import struct
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
@@ -114,6 +115,44 @@ class QuestItemAuditTest(unittest.TestCase):
         self.audit.item_objective_quests = {52483: {25110}}
         self.audit.lost_isles_gathering_rules = {25110: {52483: 0}}
         self.assertEqual(self.audit.gathering_abandonment_rule(25110, 52483, 1, 0)["maximum_removed"], "all")
+
+    def test_soulstone_credit_follows_the_bound_cast_and_corpse(self):
+        audit = self.audit
+        key = (25123, 266993, 39276, 1)
+        spell, item, boss = 73702, 52481, 39194
+        audit.spells[spell] = True
+        audit.item_effects = {item: [[item, spell, 0, -1]]}
+        audit.effects[spell] = [[spell, 3, 0, 0, 0, 0, 0, 0, 25, 0]]
+        audit.spell_scripts[spell] = [{"spell_id": str(spell), "ScriptName": "spell_lost_isles_destroy_soulstone"}]
+        audit.conditions = {(13, 1, spell, 0): [{"ElseGroup": "0", "ConditionTypeOrReference": "31",
+            "ConditionTarget": "0", "ConditionValue1": "3", "ConditionValue2": str(boss),
+            "ConditionValue3": "0", "NegativeCondition": "0"}]}
+        audit.spawns = {"npc": {boss: [{"map": "648", "zoneId": "4720", "spawnMask": "1", "guid": "242123"}]}}
+        audit.loot_routes = lambda entry: [["creature", boss, [boss], [], 9, 1]] if entry == item else []
+        audit.e = SimpleNamespace(linked_object_symbols=lambda handlers:
+            {handler for handler, _ in handlers} ==
+            {"?CheckTarget@spell_lost_isles_destroy_soulstone@@", "?DestroySoulstone@spell_lost_isles_destroy_soulstone@@"}
+            and all("lost_isles.obj" in names for _, names in handlers))
+        audit.record_script = lambda name: name
+
+        evidence = audit.lost_isles_soulstone_credit(*key)
+        self.assertEqual(evidence["corpse_placements"], [242123])
+        self.assertEqual((evidence["corpse_entry"], evidence["item"], evidence["spell"]), (boss, item, spell))
+        self.assertIsNone(audit.lost_isles_soulstone_credit(25123, 266993, 39276, 2))
+        for mapping, slot, replacement in (
+                (audit.item_effects, item, [[item, spell, 5, -1]]),
+                (audit.effects, spell, [[spell, 3, 1, 0, 0, 0, 0, 0, 25, 0]]),
+                (audit.spell_scripts, spell, [{"spell_id": str(spell), "ScriptName": "another_script"}]),
+                (audit.conditions, (13, 1, spell, 0), []),
+                (audit.spawns["npc"], boss, [{"map": "1", "zoneId": "4720", "spawnMask": "1"}])):
+            with self.subTest(mapping=mapping, slot=slot):
+                original = mapping[slot]
+                mapping[slot] = replacement
+                self.assertIsNone(audit.lost_isles_soulstone_credit(*key))
+                mapping[slot] = original
+
+        audit.e.linked_object_symbols = lambda handlers: False
+        self.assertIsNone(audit.lost_isles_soulstone_credit(*key))
 
 
 if __name__ == "__main__":
