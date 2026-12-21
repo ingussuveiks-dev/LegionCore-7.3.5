@@ -1017,6 +1017,312 @@ class spell_azshara_trial_flame_strike : public SpellScript
     }
 };
 
+namespace FrostTrial
+{
+constexpr uint32 Area = 5333, QuestId = 24478, Objective = 267612, Credit = 35076;
+constexpr uint32 Achievement = 5546, CriterionTree = 18395;
+constexpr uint32 Orb = 195651, Rune = 195345, Eye = 35064;
+constexpr uint32 Essence = 68189, PuzzleCredit = 68649, RemoveEssence = 69888;
+constexpr uint32 Frostburn = 66731, FrostburnAura = 66748, ChilledGround = 66757, BreathVisual = 47842;
+constexpr uint32 SummonBurst = 66746, Burst = 66743;
+constexpr float TrapReach = 2.0f;
+
+bool IsEye(Creature const* creature)
+{
+    if (!creature || creature->GetEntry() != Eye || creature->GetMapId() != 1)
+        return false;
+    uint32 const spawn = creature->GetDBTableGUIDLow();
+    return spawn >= 770420 && spawn <= 770422;
+}
+
+bool CanParticipate(Player* player)
+{
+    // The original challenge allows mounted and airborne players who pass
+    // within reach of an orb. A taxi or vehicle cannot take part in the trial.
+    return player && player->IsInWorld() && player->IsAlive() && player->CanContact() && player->GetMapId() == 1 &&
+        player->GetAreaId() == Area && !player->isGameMaster() && !player->IsSpectator() &&
+        !player->HasPendingTeleport() && !player->isInFlight() && !player->GetVehicle();
+}
+
+bool HasAchievement(Player& player)
+{
+    return player.GetAchievementMgr()->HasAchieved(Achievement, player.GetGUIDLow());
+}
+
+void ResetCleanStreak(Player& player)
+{
+    if (HasAchievement(player))
+        return;
+    auto achievements = player.GetAchievementMgr();
+    auto const* progress = achievements->GetCriteriaProgressMap();
+    auto const streak = progress->find(CriterionTree);
+    if (streak != progress->end() && streak->second.Counter)
+        if (auto const* criterion = sAchievementMgr->GetCriteriaTree(CriterionTree))
+            achievements->RemoveCriteriaProgress(criterion);
+}
+
+void SetQuestEssences(Player& player, uint8 count)
+{
+    if (player.GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE)
+        return;
+    Quest const* quest = sQuestDataStore->GetQuestTemplate(QuestId);
+    if (!quest)
+        return;
+    for (QuestObjective const& objective : quest->GetObjectives())
+        if (objective.ID == Objective && player.GetQuestObjectiveData(quest, objective.StorageIndex) != count)
+        {
+            player.SetQuestObjectiveData(quest, &objective, count);
+            player.SendQuestUpdateAddCredit(quest, ObjectGuid::Empty, objective, count);
+            return;
+        }
+}
+
+void ClearEssences(Player& player)
+{
+    if (player.HasAura(Essence, player.GetGUID()))
+    {
+        player.RemoveAurasDueToSpell(Essence, player.GetGUID());
+        return;
+    }
+    ResetCleanStreak(player);
+    SetQuestEssences(player, 0);
+}
+
+bool IsTrialTrap(GameObject const& object)
+{
+    auto const* placement = object.GetGOData();
+    return placement && placement->mapid == 1 && placement->areaId == Area && object.GetGoType() == GAMEOBJECT_TYPE_TRAP &&
+        ((object.GetEntry() == Orb && object.GetGOInfo()->trap.spell == Essence) ||
+            (object.GetEntry() == Rune && object.GetGOInfo()->trap.spell == SummonBurst));
+}
+
+struct go_azshara_frost_trial_trap : GameObjectAI
+{
+    explicit go_azshara_frost_trial_trap(GameObject* object) : GameObjectAI(object) { }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        if (!IsTrialTrap(*go) || go->getLootState() != GO_READY || !go->isSpawned())
+            return;
+        std::list<Player*> nearby;
+        go->GetPlayerListInGrid(nearby, TrapReach);
+        nearby.sort([this](Player const* left, Player const* right)
+        {
+            return go->GetExactDist(left) < go->GetExactDist(right);
+        });
+        for (Player* player : nearby)
+            if (Activate(*player))
+                return;
+    }
+
+    bool GossipUse(Player* player) override
+    {
+        if (!IsTrialTrap(*go))
+            return false;
+        if (player)
+            Activate(*player);
+        return true;
+    }
+
+private:
+    bool Activate(Player& player)
+    {
+        if (!CanParticipate(&player) || go->getLootState() != GO_READY || !go->isSpawned() || !go->InSamePhase(&player) ||
+            go->GetExactDist(&player) > TrapReach || !player.canSeeOrDetect(go))
+            return false;
+
+        if (go->GetEntry() == Rune)
+        {
+            if (player.IsFalling() || player.IsFlying() || player.GetKnockBackTime() || player.HasUnitState(UNIT_STATE_ROOT) ||
+                go->CastSpell(&player, SummonBurst) != SPELL_CAST_OK)
+                return false;
+            go->SetLootState(GO_JUST_DEACTIVATED, &player);
+            return true;
+        }
+
+        bool const needsQuest = player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE;
+        if (!needsQuest && HasAchievement(player))
+            return false;
+
+        Aura const* aura = player.GetAura(Essence, player.GetGUID());
+        uint8 stacks = aura ? aura->GetStackAmount() : 0;
+        if (!aura || (needsQuest && player.GetQuestObjectiveData(QuestId, Credit) != stacks))
+        {
+            ClearEssences(player);
+            stacks = 0;
+        }
+        if (go->CastSpell(&player, Essence) != SPELL_CAST_OK)
+            return false;
+        aura = player.GetAura(Essence, player.GetGUID());
+        if (!aura || aura->GetStackAmount() < stacks || (aura->GetStackAmount() == stacks && stacks < 20))
+            return false;
+
+        // A hit still counts for the uninterrupted criterion when a prior
+        // Frostburn reset that criterion without removing every aura stack.
+        if (needsQuest && aura->GetStackAmount() > stacks)
+            player.CastSpell(&player, PuzzleCredit, true);
+        go->SetLootState(GO_JUST_DEACTIVATED, &player);
+        return true;
+    }
+};
+
+struct npc_azshara_frost_eye : PassiveAI
+{
+    explicit npc_azshara_frost_eye(Creature* creature) : PassiveAI(creature) { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!IsEye(me))
+            return;
+        if (!me->HasAura(FrostburnAura) && me->CastSpell(me, FrostburnAura, true) == SPELL_CAST_OK)
+            me->CastSpell(me, BreathVisual, true);
+        if (!me->GetDynObject(ChilledGround))
+            me->CastSpell(me, ChilledGround, true);
+
+        // The placed Eyes' old timed list advanced one radian every two
+        // seconds. Interpolate the same rate so the cone sweeps the field.
+        _elapsed += diff;
+        if (_elapsed >= 200)
+        {
+            me->SetFacingTo(Position::NormalizeOrientation(me->GetOrientation() + float(_elapsed) / 2000.0f));
+            _elapsed = 0;
+        }
+    }
+
+    uint32 _elapsed = 0;
+};
+
+struct npc_azshara_frost_burst : PassiveAI
+{
+    explicit npc_azshara_frost_burst(Creature* creature) : PassiveAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SummonBurst && CanParticipate(player))
+            me->CastSpell(player, Burst, true);
+    }
+};
+
+class spell_azshara_frost_burst : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_frost_burst);
+
+    void ChooseJumper(std::list<WorldObject*>& targets)
+    {
+        auto* bunny = GetCaster()->ToTempSummon();
+        if (!bunny || bunny->GetEntry() != Credit || bunny->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonBurst)
+            return;
+        Unit* owner = bunny->GetSummoner();
+        targets.remove_if([owner](WorldObject const* target) { return !owner || target != owner; });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_azshara_frost_burst::ChooseJumper, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+    }
+};
+
+class spell_azshara_frost_essence : public AuraScript
+{
+    PrepareAuraScript(spell_azshara_frost_essence);
+
+    void LoseStreak(AuraEffect const*, AuraEffectHandleModes)
+    {
+        Player* player = GetTarget()->ToPlayer();
+        if (player && player->GetGUID() == GetCasterGUID())
+        {
+            ResetCleanStreak(*player);
+            SetQuestEssences(*player, 0);
+        }
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_azshara_frost_essence::LoseStreak, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+class spell_azshara_frost_pickup : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_frost_pickup);
+
+    void ChooseRecipient(std::list<WorldObject*>& targets)
+    {
+        if (GetCaster()->GetMapId() != 1 || GetCaster()->GetAreaId() != Area)
+            return;
+        Unit* original = GetOriginalCaster();
+        Player* player = original ? original->ToPlayer() : nullptr;
+        targets.remove_if([player](WorldObject const* target)
+        {
+            return !CanParticipate(player) || target != player;
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_azshara_frost_pickup::ChooseRecipient, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+    }
+};
+
+class spell_azshara_frostburn : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_frostburn);
+
+    bool Validate(SpellInfo const*) override { return ValidateSpellInfo({RemoveEssence}); }
+
+    void ChooseTargets(std::list<WorldObject*>& targets)
+    {
+        if (IsEye(GetCaster()->ToCreature()))
+            targets.remove_if([](WorldObject* target) { return !CanParticipate(target->ToPlayer()); });
+    }
+
+    void TriggerLoss(SpellEffIndex effect)
+    {
+        auto* eye = GetCaster()->ToCreature();
+        if (!IsEye(eye))
+            return;
+        PreventHitDefaultEffect(effect);
+        if (Player* player = GetHitPlayer(); CanParticipate(player))
+            player->CastSpell(player, RemoveEssence, true, nullptr, nullptr, eye->GetGUID());
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_azshara_frostburn::ChooseTargets, EFFECT_0, TARGET_UNIT_CONE_ENEMY_24);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_azshara_frostburn::ChooseTargets, EFFECT_1, TARGET_UNIT_CONE_ENEMY_24);
+        OnEffectHitTarget += SpellEffectFn(spell_azshara_frostburn::TriggerLoss, EFFECT_1, SPELL_EFFECT_FORCE_CAST);
+    }
+};
+
+class spell_azshara_frost_essence_loss : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_frost_essence_loss);
+
+    void LoseOne(SpellEffIndex)
+    {
+        Unit* original = GetOriginalCaster();
+        Player* player = GetHitPlayer();
+        if (!CanParticipate(player) || player != GetCaster() || !original || !IsEye(original->ToCreature()))
+            return;
+        ResetCleanStreak(*player);
+        if (Aura* aura = player->GetAura(Essence, player->GetGUID()))
+        {
+            uint8 const remaining = aura->GetStackAmount() - 1;
+            aura->ModStackAmount(-1, AURA_REMOVE_BY_ENEMY_SPELL);
+            SetQuestEssences(*player, remaining);
+        }
+        else
+            SetQuestEssences(*player, 0);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_azshara_frost_essence_loss::LoseOne, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+}
+
 constexpr uint32 CoreDelivery = 14310;
 constexpr uint32 CoreDeliveryCredit = 36096;
 constexpr uint32 ReactorConsoleSpawn = 34713;
@@ -3412,6 +3718,15 @@ void AddSC_azshara()
     RegisterCreatureAI(npc_azshara_trial_of_fire);
     RegisterSpellScript(spell_azshara_trial_fire_safe_wave);
     RegisterSpellScript(spell_azshara_trial_flame_strike);
+    using namespace FrostTrial;
+    RegisterGameObjectAI(go_azshara_frost_trial_trap);
+    RegisterCreatureAI(npc_azshara_frost_eye);
+    RegisterCreatureAI(npc_azshara_frost_burst);
+    RegisterSpellScript(spell_azshara_frost_burst);
+    RegisterSpellScript(spell_azshara_frost_pickup);
+    RegisterSpellScript(spell_azshara_frostburn);
+    RegisterSpellScript(spell_azshara_frost_essence_loss);
+    RegisterAuraScript(spell_azshara_frost_essence);
     AddSC_azshara_blacken_command_post();
     RegisterSpellScript(spell_azshara_trial_fire_fizzle);
     RegisterAuraScript(spell_azshara_trial_fire_dancing);
