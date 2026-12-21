@@ -20685,6 +20685,8 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
     if (quest->GetQuestId() == KezanFootbomb::Roughness && !KezanFootbomb::HasRoughnessObjectives(*this))
         return false;
+    if (KezanFootbomb::IsGoalQuest(quest->GetQuestId()) && !GetQuestObjectiveData(quest->GetQuestId(), KezanFootbomb::GoalTarget))
+        return false;
 
     if (quest->GetQuestId() == KezanInsurance::Quest)
     {
@@ -24082,6 +24084,11 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
             continue;
 
         uint32 objectiveEntry = real_entry;
+        if (objectiveEntry == KezanFootbomb::GoalTarget && KezanFootbomb::IsGoalQuest(questid) &&
+            (killingSpellId != KezanFootbomb::GoalImpact || KezanFootbomb::GetGoalQuest(*this) != questid ||
+             !KezanFootbomb::IsGoalTarget(killed) || !KezanFootbomb::IsGoalDriver(GetVehicleCreatureBase(), this)))
+            continue;
+
         if (questid == KezanFootbomb::Roughness &&
             (objectiveEntry == KezanFootbomb::Shark || objectiveEntry == KezanFootbomb::BoardingCredit))
         {

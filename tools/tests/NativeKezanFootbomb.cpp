@@ -2,10 +2,13 @@
 #include "NativeMulgoreCleansing.cpp"
 #undef MULGORE_CLEANSING_NATIVE_SUPPORT_ONLY
 
+#include "CellImpl.h"
 #include "CreatureTextMgr.h"
 #include "GameTime.h"
+#include "GridNotifiersImpl.h"
 #include "KezanFootbomb.h"
 #include "MoveSpline.h"
+#include "ObjectVisitors.hpp"
 #include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "SpellPackets.h"
@@ -22,31 +25,40 @@ void LoadFootbomb()
 {
     std::string const quests = "(14071,14116,14126,14245,24488,24502,24503,24520,24567,24958,25213,28414)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE map=648 AND guid IN(146735278,240083)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE map=648 AND guid IN(146735278,240083,338297)");
     auto shadow = WorldDatabase.Query("SHOW CREATE TABLE creature");
     Require(shadow && shadow->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The coach's fixture spawn must be isolated");
     // Preserve the live coach placement while keeping this probe's object GUID vector small.
     WorldDatabase.DirectExecute("UPDATE creature SET guid=350278 WHERE guid=146735278 AND id=37106 AND map=648");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(37106,37179,37213,48526)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon SELECT * FROM legion_world.creature_template_addon WHERE entry IN(37106,37179,37213,48526)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(37106,37179,37213,423070,48526)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template_addon SELECT * FROM legion_world.creature_template_addon WHERE entry IN(37106,37179,37203,37213,423070,48526)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry=3196");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(37106,48526)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE entryorguid IN(37106,37203,423070,48526)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints SELECT * FROM legion_world.waypoints WHERE entry=423070");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE map=648 AND id=201603 LIMIT 1");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry=201603");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE zoneId=4737");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=4737) OR (SourceTypeOrReferenceId=18 AND SourceGroup=48526)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions "
+        "WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=4737) OR (SourceTypeOrReferenceId=18 AND SourceGroup=48526) "
+        "OR (SourceTypeOrReferenceId=13 AND SourceEntry IN(70052,70065)) OR (SourceTypeOrReferenceId=19 AND SourceEntry IN(24503,28414)) "
+        "OR (SourceTypeOrReferenceId=22 AND SourceEntry=37203)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=48526");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id=24502");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id IN(19,41,24502)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell=59087 AND area=4737");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(69993,70016)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(69993,70016,70052)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position SELECT * FROM legion_world.spell_target_position WHERE id IN(69971,69976,69977,69978,69979,69980,69981,69982)");
-    if (auto const* migration = std::getenv("LEGION_KEZAN_FOOTBOMB_MIGRATION"))
+    auto const* roughnessMigration = std::getenv("LEGION_KEZAN_FOOTBOMB_MIGRATION");
+    auto const* goalPredecessor = std::getenv("LEGION_KEZAN_GOAL_PREDECESSOR");
+    auto const* goalMigration = std::getenv("LEGION_KEZAN_GOAL_MIGRATION");
+    if (roughnessMigration || goalPredecessor || goalMigration)
     {
-        for (auto const* table : {"conditions", "creature_template", "spell_script_names"})
+        for (auto const* table : {"conditions", "creature_template", "spell_script_names", "quest_template",
+            "quest_template_addon", "creature_queststarter", "quest_start_scripts", "smart_scripts"})
         {
             auto result = WorldDatabase.Query((std::string("SHOW CREATE TABLE ") + table).c_str());
             Require(result && result->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
@@ -54,8 +66,15 @@ void LoadFootbomb()
         }
         WorldDatabase.DirectExecute("ALTER TABLE conditions ADD PRIMARY KEY (SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3)");
         WorldDatabase.DirectExecute("ALTER TABLE spell_script_names ADD PRIMARY KEY (spell_id,ScriptName)");
+        WorldDatabase.DirectExecute("ALTER TABLE smart_scripts ADD PRIMARY KEY (entryorguid,source_type,id,link)");
+    }
+    for (auto const* migration : {roughnessMigration, goalPredecessor, goalMigration})
+    {
+        if (!migration)
+            continue;
+
         std::ifstream input(migration);
-        Require(bool(input), "The staged Roughness migration cannot be read");
+        Require(bool(input), "The staged Footbomb migration cannot be read");
         std::vector<std::string> statements;
         for (std::string statement; std::getline(input, statement, ';');)
             if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
@@ -71,6 +90,7 @@ void LoadFootbomb()
     sObjectMgr->LoadCreatureTemplateAddons();
     sObjectMgr->LoadNPCSpellClickSpells();
     sCreatureTextMgr->LoadCreatureTexts();
+    sSmartWaypointMgr->LoadFromDB();
     sSmartScriptMgr->LoadSmartAIFromDB();
     sSpellMgr->LoadSpellAreas();
     sSpellMgr->LoadSpellTargetPositions();
@@ -117,9 +137,9 @@ Creature* FindBuccaneer(Map& map, LootPlayer& player)
     return nullptr;
 }
 
-float FootbombSpeed(Creature const& vehicle)
+float FootbombSpeed(Creature const& vehicle, uint32 spellId = KezanFootbomb::ThrowFootbomb)
 {
-    auto const* info = sSpellMgr->GetSpellInfo(KezanFootbomb::ThrowFootbomb);
+    auto const* info = sSpellMgr->GetSpellInfo(spellId);
     return info->GetMisc(vehicle.GetMap()->GetDifficultyID())->MiscData.Speed;
 }
 
@@ -134,30 +154,35 @@ Position AimAtShark(Creature const& vehicle, Creature const& shark)
     return {position.x, position.y, position.z, position.orientation};
 }
 
-uint32 ShootFootbomb(LootPlayer& player, Creature& vehicle, Position const& destination)
+uint32 ShootFootbomb(LootPlayer& player, Creature& vehicle, Position const& destination,
+    uint32 spellId = KezanFootbomb::ThrowFootbomb, float pitch = 0.0f)
 {
     vehicle.SetOrientation(vehicle.GetAngle(&destination));
     std::cout << "POINT aim " << destination.GetPositionX() << ' ' << destination.GetPositionY() << ' ' << destination.GetPositionZ()
         << " facing=" << vehicle.GetOrientation() << " power=" << vehicle.GetPower(POWER_ENERGY) << std::endl;
     Require(player.GetUnitBeingMoved() == &vehicle, "The rider must control the Buccaneer when firing");
     WorldPackets::Spells::CastSpell packet{WorldPacket(CMSG_CAST_SPELL)};
-    packet.Cast.SpellID = KezanFootbomb::ThrowFootbomb;
-    packet.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(vehicle.GetMapId(), KezanFootbomb::ThrowFootbomb,
+    packet.Cast.SpellID = spellId;
+    packet.Cast.SpellGuid = ObjectGuid::Create<HighGuid::Cast>(vehicle.GetMapId(), spellId,
         sObjectMgr->GetGenerator<HighGuid::Cast>()->Generate(), SPELL_CAST_TYPE_NORMAL);
     packet.Cast.Target.Flags = TARGET_FLAG_SOURCE_LOCATION | TARGET_FLAG_DEST_LOCATION;
     packet.Cast.Target.SrcLocation = WorldPackets::Spells::TargetLocation{ObjectGuid::Empty, vehicle.GetPosition()};
     packet.Cast.Target.DstLocation = WorldPackets::Spells::TargetLocation{ObjectGuid::Empty, destination};
-    float const speed = FootbombSpeed(vehicle);
+    float const speed = FootbombSpeed(vehicle, spellId);
     packet.Cast.MissileTrajectory.Speed = speed;
+    packet.Cast.MissileTrajectory.Pitch = pitch;
     player.GetSession()->HandleCastSpellOpcode(packet);
     auto const* cast = vehicle.GetCurrentSpell(CURRENT_GENERIC_SPELL);
-    auto const travelTime = cast && cast->GetSpellInfo()->Id == KezanFootbomb::ThrowFootbomb ? cast->GetDelayMoment() : 0;
-    return 350 + std::max(uint32(travelTime), uint32(std::ceil(vehicle.GetExactDist2d(&destination) * 1000.f / speed)));
+    auto const travelTime = cast && cast->GetSpellInfo()->Id == spellId ? cast->GetDelayMoment() : 0;
+    float const horizontalSpeed = speed * std::cos(pitch);
+    auto const* info = sSpellMgr->GetSpellInfo(spellId);
+    float const launchDelay = info->GetMisc(vehicle.GetMap()->GetDifficultyID())->MiscData.LaunchDelay;
+    return 350 + std::max(uint32(travelTime), uint32(std::ceil((vehicle.GetExactDist2d(&destination) / horizontalSpeed + launchDelay) * 1000.f)));
 }
 
-void WaitForFootbomb(Creature& ride)
+void WaitForFootbomb(Creature& ride, uint32 spellId = KezanFootbomb::ThrowFootbomb)
 {
-    auto const* spell = sSpellMgr->GetSpellInfo(KezanFootbomb::ThrowFootbomb);
+    auto const* spell = sSpellMgr->GetSpellInfo(spellId);
     for (unsigned attempt = 0; attempt < 120 &&
         (ride.GetGlobalCooldownMgr().HasGlobalCooldown(spell) || ride.HasSpellCooldown(spell->Id)); ++attempt)
     {
@@ -296,7 +321,167 @@ void CheckRepairedRoughness(Map& map, LootPlayer& player, Creature& coach, Creat
     VisitMulgore(player, coach);
     Reward(player, coach, Roughness);
     Require(player.GetQuestRewardStatus(Roughness), "Coach Crosscheck must accept the completed native objectives");
+    if (std::getenv("LEGION_KEZAN_GOAL_MIGRATION"))
+        Require(player.GetQuestStatus(KezanFootbomb::FourthAndGoal) == QUEST_STATUS_INCOMPLETE,
+            "The Roughness reward packet must auto-accept the canonical goal variant");
     std::cout << "PASS Necessary Roughness native boarding, both owners, eight genuine hits, repeat protection, exit, retry, abandonment, timeout and reward" << std::endl;
+}
+
+Creature* FindGoalBuccaneer(Map& map, LootPlayer& player)
+{
+    for (auto const& guid : *player.GetSummonList(KezanFootbomb::GoalBuccaneer))
+        if (auto* ride = map.GetCreature(guid); KezanFootbomb::IsGoalBuccaneer(ride))
+            return ride;
+    return nullptr;
+}
+
+std::list<Creature*> FindGoalScenes(Creature& launcher)
+{
+    std::list<Creature*> scenes;
+    Trinity::AllCreaturesOfEntryInRange checker(&launcher, KezanFootbomb::GoalScene, 100.0f);
+    Trinity::CreatureListSearcher<Trinity::AllCreaturesOfEntryInRange> searcher(&launcher, scenes, checker);
+    Trinity::VisitNearbyObject(&launcher, 100.0f, searcher);
+    return scenes;
+}
+
+Creature* EnterGoalRide(Map& map, LootPlayer& player, Creature& launcher, uint32 quest)
+{
+    using namespace KezanFootbomb;
+    VisitMulgore(player, launcher);
+    ClickBuccaneer(player, launcher);
+    auto* ride = FindGoalBuccaneer(map, player);
+    Require(ride && !player.GetVehicle(), "The click must summon the native goal vehicle before the seat acknowledgement");
+    ClickBuccaneer(player, launcher);
+    Require(player.GetSummonList(GoalBuccaneer)->size() == 1, "Repeated click must keep one goal vehicle");
+    TickRun(map, player, ride->GetGUID(), 1000);
+    Require(IsGoalDriver(ride, &player) && player.GetVehicleCreatureBase() == ride && player.GetUnitBeingMoved() == ride,
+        "The native goal aura must seat the actual owner in the correct vehicle");
+    Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(quest, GoalTarget),
+        "An actual seat join must leave the goal unscored");
+    return ride;
+}
+
+void CheckFourthAndGoal(Map& map, Creature& coach, Creature& launcher)
+{
+    using namespace KezanFootbomb;
+    auto& goal = *Spawn(map, GoalTarget, GoalTargetSpawn);
+    LootPlayer kicker(KeepSession(map, "Fourth and Goal player"), map, 361410, coach.GetPosition());
+    LootPlayer legacy(KeepSession(map, "Older Fourth and Goal player"), map, 361411, coach.GetPosition());
+    for (auto* player : {&kicker, &legacy})
+    {
+        PrepareVisitor(*player, RACE_GOBLIN);
+        player->SetLevel(4);
+        player->SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
+        player->GetSession()->SetServerControlledPlayer();
+        player->SetRewardedQuest(14071);
+        player->SetRewardedQuest(24567);
+        player->SetRewardedQuest(Replacements);
+        player->SetRewardedQuest(Roughness);
+        VisitMulgore(*player, coach);
+    }
+
+    auto const* canonical = sQuestDataStore->GetQuestTemplate(FourthAndGoal);
+    auto const* oldQuest = sQuestDataStore->GetQuestTemplate(LegacyFourthAndGoal);
+    Require(coach.hasQuest(FourthAndGoal) && !coach.hasQuest(LegacyFourthAndGoal) && coach.hasInvolvedQuest(LegacyFourthAndGoal),
+        "Coach must offer the 7.3.5 variant and retain the earlier quest's real turn-in");
+    Require(sQuestDataStore->GetQuestTemplate(Roughness)->NextQuestIdChain == FourthAndGoal,
+        "The ordinary Roughness reward must present the same variant");
+    Accept(kicker, coach, FourthAndGoal);
+    legacy.AddQuestAndCheckCompletion(oldQuest, &coach); // Model an older accepted log before the offer changed.
+    Require(!legacy.CanTakeQuest(canonical, false), "An older accepted quest must suppress the duplicate offer");
+
+    kicker.SetQuestStatus(FourthAndGoal, QUEST_STATUS_COMPLETE);
+    Require(!kicker.CanRewardQuest(canonical, false), "An older COMPLETE record without the objective must not grant rewards");
+    auto* ride = EnterGoalRide(map, kicker, launcher, FourthAndGoal);
+    auto rideGuid = ride->GetGUID();
+    VisitMulgore(legacy, launcher);
+    legacy.CastSpell(ride, BoardGoalBuccaneer, true);
+    Tick(legacy, 300);
+    Require(!legacy.GetVehicle() && !legacy.HasAura(BoardGoalBuccaneer), "A second player cannot board the first player's ride");
+
+    auto* otherRide = EnterGoalRide(map, legacy, launcher, LegacyFourthAndGoal);
+    auto const otherRideGuid = otherRide->GetGUID();
+    Require(otherRide != ride && !kicker.canSeeOrDetect(otherRide) && !legacy.canSeeOrDetect(ride),
+        "Both players must have separate visible attempts");
+    legacy.ExitVehicle();
+    TickRun(map, legacy, otherRideGuid, 300);
+    Require(!FindGoalBuccaneer(map, legacy) && !legacy.HasAura(GoalSight) && !legacy.HasAura(BoardGoalBuccaneer),
+        "Exit must restore the controls and remove the private vehicle and its auras");
+    otherRide = EnterGoalRide(map, legacy, launcher, LegacyFourthAndGoal);
+    Require(otherRide->GetGUID() != otherRideGuid, "Retry must allocate a fresh vehicle");
+
+    kicker.KilledMonsterCredit(GoalTarget, goal.GetGUID());
+    ride->CastSpell(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ(), GoalImpact, true);
+    TickRun(map, kicker, rideGuid, 500);
+    Require(!kicker.GetQuestObjectiveData(FourthAndGoal, GoalTarget), "Ordinary kill credit and an unlinked impact must not score");
+    Position const miss{ride->GetPositionX() - 30.f, ride->GetPositionY(), ride->GetPositionZ()};
+    TickRun(map, kicker, rideGuid, ShootFootbomb(kicker, *ride, miss, KickFootbomb));
+    Require(!kicker.GetQuestObjectiveData(FourthAndGoal, GoalTarget), "A real missed shot must leave the quest unfinished");
+
+    auto kickAtGoal = [&map, &goal](LootPlayer& player, Creature& vehicle)
+    {
+        WaitForFootbomb(vehicle, KickFootbomb);
+        float const pitch = std::atan2(goal.GetPositionZ() - vehicle.GetPositionZ(), vehicle.GetExactDist2d(&goal)) + 0.3f;
+        auto const guid = vehicle.GetGUID();
+        TickRun(map, player, guid, ShootFootbomb(player, vehicle, goal.GetPosition(), KickFootbomb, pitch));
+    };
+    WaitForFootbomb(*ride, KickFootbomb);
+    float const interruptedPitch = std::atan2(goal.GetPositionZ() - ride->GetPositionZ(), ride->GetExactDist2d(&goal)) + 0.3f;
+    auto const interruptedFlight = ShootFootbomb(kicker, *ride, goal.GetPosition(), KickFootbomb, interruptedPitch);
+    Abandon(kicker, FourthAndGoal);
+    TickRun(map, kicker, rideGuid, interruptedFlight);
+    Require(!FindGoalBuccaneer(map, kicker) && !kicker.GetVehicle() && FindGoalScenes(launcher).empty() &&
+        !legacy.GetQuestObjectiveData(LegacyFourthAndGoal, GoalTarget), "Abandonment must cancel the in-flight shot without scoring for either player");
+    VisitMulgore(kicker, coach);
+    Accept(kicker, coach, FourthAndGoal);
+    ride = EnterGoalRide(map, kicker, launcher, FourthAndGoal);
+    rideGuid = ride->GetGUID();
+
+    kickAtGoal(kicker, *ride);
+    Require(kicker.GetQuestStatus(FourthAndGoal) == QUEST_STATUS_COMPLETE && kicker.GetQuestObjectiveData(FourthAndGoal, GoalTarget) == 1 &&
+        !legacy.GetQuestObjectiveData(LegacyFourthAndGoal, GoalTarget), "Only the seated shooter gets credit for their actual goal hit");
+    kickAtGoal(legacy, *otherRide);
+    Require(legacy.GetQuestStatus(LegacyFourthAndGoal) == QUEST_STATUS_COMPLETE &&
+        legacy.GetQuestObjectiveData(LegacyFourthAndGoal, GoalTarget) == 1, "The retained quest must also complete from a real shot");
+
+    auto scenes = FindGoalScenes(launcher);
+    std::cout << "POINT goal scenes found=" << scenes.size() << std::endl;
+    Require(scenes.size() == 2, "Two successful players must get two independently published scenes");
+    for (auto* scene : scenes)
+        Require(IsGoalScene(scene) && kicker.canSeeOrDetect(scene) != legacy.canSeeOrDetect(scene) &&
+            !scene->movespline->Finalized(), "Each authored flying scene must be running and visible only to its own player");
+
+    kickAtGoal(kicker, *ride);
+    scenes = FindGoalScenes(launcher);
+    Require(scenes.size() == 2 && kicker.GetQuestObjectiveData(FourthAndGoal, GoalTarget) == 1,
+        "A repeated kick must neither add credit nor replay the scene");
+
+    auto const retriedRide = otherRide->GetGUID();
+    std::vector<ObjectGuid> sceneGuids;
+    for (auto* scene : scenes)
+        sceneGuids.push_back(scene->GetGUID());
+    for (uint32 elapsed = 0; elapsed < 90000 && (kicker.GetVehicle() || legacy.GetVehicle()); elapsed += 50)
+    {
+        for (auto const& guid : sceneGuids)
+            if (auto* scene = map.GetCreature(guid))
+                scene->Update(50);
+        TickRun(map, kicker, rideGuid, 50);
+        TickRun(map, legacy, retriedRide, 50);
+    }
+    Require(!kicker.GetVehicle() && !legacy.GetVehicle() && !FindGoalBuccaneer(map, kicker) && !FindGoalBuccaneer(map, legacy),
+        "The scene must finish the rides and restore both movers");
+    for (auto const& guid : sceneGuids)
+        Require(!map.GetCreature(guid), "The scene actors must despawn at the end of their path");
+
+    VisitMulgore(kicker, coach);
+    Reward(kicker, coach, FourthAndGoal);
+    VisitMulgore(legacy, coach);
+    Reward(legacy, coach, LegacyFourthAndGoal);
+    Require(kicker.GetQuestRewardStatus(FourthAndGoal) && legacy.GetQuestRewardStatus(LegacyFourthAndGoal),
+        "Coach Crosscheck must reward both completed log variants");
+    Require(kicker.FindQuestSlot(24520) < MAX_QUEST_LOG_SIZE && legacy.FindQuestSlot(24520) < MAX_QUEST_LOG_SIZE &&
+        !legacy.CanTakeQuest(canonical, false), "Either genuine reward must auto-accept Give Sassy the News without a second goal reward");
+    std::cout << "PASS Fourth and Goal native offers, seats, miss, authentic goals, two private scenes, exit, retry and both rewards" << std::endl;
 }
 
 void CheckFootbomb()
@@ -305,6 +490,11 @@ void CheckFootbomb()
     Map map(Kezan, 396, 0, DIFFICULTY_NONE);
     auto& coach = *Spawn(map, 37106, 350278);
     auto& clickTarget = *Spawn(map, 48526, 240083);
+    if (std::getenv("LEGION_KEZAN_TEST_GOAL"))
+    {
+        CheckFourthAndGoal(map, coach, clickTarget);
+        return;
+    }
     if (!std::getenv("LEGION_KEZAN_FOOTBOMB_GOAL"))
     {
         LootPlayer player(KeepSession(map, "Kezan Footbomb player"), map, 361410, coach.GetPosition());

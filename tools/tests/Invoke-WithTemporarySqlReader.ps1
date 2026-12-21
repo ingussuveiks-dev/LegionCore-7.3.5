@@ -1,12 +1,13 @@
 #requires -Version 7.0
-param([Parameter(Mandatory=$true)][string]$EvidenceDirectory,[ValidateSet('World','Hotfix')][string]$Database='World',[Parameter(Mandatory=$true)][scriptblock]$Test)
+param([Parameter(Mandatory=$true)][string]$EvidenceDirectory,[ValidateSet('World','Hotfix')][string]$Database='World',[Parameter(Mandatory=$true)][scriptblock]$Test,
+    [string]$ClientExecutable='C:/wamp64/bin/mariadb/mariadb11.4.9/bin/mysql.exe')
 $ErrorActionPreference='Stop'
 $repo=[IO.Path]::GetFullPath("$PSScriptRoot/../..")
 New-Item -ItemType Directory -Force $EvidenceDirectory|Out-Null
 $key="${Database}DatabaseInfo"
 $c=(Get-Content "$repo/build-extractors/bin/Release/worldserver.conf"|Where-Object {$_ -match "^$key\s*="}).Split('"')[1].Split(';')
 if($c.Count -ne 5 -or $c[4] -notmatch '^\w+$'){throw 'Unexpected world database configuration'}
-$mysql='C:/wamp64/bin/mariadb/mariadb11.4.9/bin/mysql.exe'
+$mysql=(Resolve-Path -LiteralPath $ClientExecutable).Path
 $reader='codex_reader_'+[guid]::NewGuid().ToString('N').Substring(0,16)
 $secret=[guid]::NewGuid().ToString('N')
 $priorPassword=$env:MYSQL_PWD;$priorUser=$env:CODEX_SQL_READER_USER;$priorSecret=$env:CODEX_SQL_READER_PASSWORD

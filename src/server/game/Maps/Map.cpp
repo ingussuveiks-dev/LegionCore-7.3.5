@@ -4474,6 +4474,7 @@ bool KezanBankHeist::CanStartAt(GameObject const* vault, Player const* player)
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
     Player* footbombOwner = nullptr;
+    uint32 footbombQuest = 0;
     if (entry == KezanFootbomb::Buccaneer && spellId == KezanFootbomb::SummonBuccaneer)
     {
         footbombOwner = summoner ? summoner->ToPlayer() : nullptr;
@@ -4484,6 +4485,24 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
         for (auto const& guid : *footbombOwner->GetSummonList(entry))
             if (KezanFootbomb::IsRoughnessBuccaneer(GetCreature(guid)))
+                return nullptr;
+        footbombQuest = KezanFootbomb::Roughness;
+    }
+    else if (entry == KezanFootbomb::GoalBuccaneer && spellId == KezanFootbomb::SummonGoalBuccaneer)
+    {
+        using namespace KezanFootbomb;
+        footbombOwner = summoner ? summoner->ToPlayer() : nullptr;
+        auto* source = GetCreature(targetGuid);
+        if (!properties || properties->ID != GoalBuccaneerProperties ||
+            !CanUseLauncher(footbombOwner, source) || source->GetExactDist(&pos) > 1.0f)
+            return nullptr;
+
+        footbombQuest = GetGoalQuest(*footbombOwner);
+        if (!footbombQuest)
+            return nullptr;
+
+        for (auto const& guid : *footbombOwner->GetSummonList(entry))
+            if (IsGoalBuccaneer(GetCreature(guid)))
                 return nullptr;
     }
 
@@ -6269,7 +6288,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     if (bankOwner)
         bankOwner->BindQuestObject(KezanBankHeist::Quest, summon);
     if (footbombOwner)
-        footbombOwner->BindQuestObject(KezanFootbomb::Roughness, summon);
+        // The goal is a real shared world target, while the shark school is private.
+        footbombOwner->BindQuestObject(footbombQuest, summon, footbombQuest == KezanFootbomb::Roughness);
 
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spellId);
     if (summoner)

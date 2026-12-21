@@ -1123,6 +1123,25 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
         return;
     }
 
+    if (m_spellInfo->Id == KezanFootbomb::BoardGoalBuccaneer && effIndex == EFFECT_0 &&
+        targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY)
+    {
+        using namespace KezanFootbomb;
+        auto* driver = m_caster->ToPlayer();
+        auto* ride = m_caster->GetMap()->GetCreature(m_originalTargetGUID);
+        if (!IsGoalRideOwner(ride, driver) || driver->GetVehicle() || !GetGoalQuest(*driver) ||
+            !ride->IsWithinDistInMap(driver, INTERACTION_DISTANCE) || !ride->IsWithinLOSInMap(driver))
+        {
+            SendCastResult(SPELL_FAILED_BAD_IMPLICIT_TARGETS);
+            finish(false);
+            return;
+        }
+
+        AddUnitTarget(ride, effMask, false, false);
+        m_targets.SetUnitTarget(ride);
+        return;
+    }
+
     if (effIndex == EFFECT_0 && AzrajarStandard::ForSpell(m_spellInfo->Id))
     {
         if (auto player = m_caster->ToPlayer())
@@ -2008,6 +2027,24 @@ static bool GetMageBlinkTerrainDestination(Player const& caster, float distance,
 void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType)
 {
     SpellDestination dest(*m_caster);
+
+    if (m_spellInfo->Id == KezanFootbomb::SummonGoalBuccaneer && effIndex == EFFECT_0 &&
+        targetType.GetTarget() == TARGET_DEST_CASTER)
+    {
+        using namespace KezanFootbomb;
+        auto* source = m_caster->GetMap()->GetCreature(m_originalTargetGUID);
+        auto* player = m_caster->ToPlayer();
+        if (!CanUseLauncher(player, source) || !GetGoalQuest(*player))
+        {
+            SendCastResult(SPELL_FAILED_BAD_IMPLICIT_TARGETS);
+            finish(false);
+            return;
+        }
+
+        m_targets.SetDst(*source);
+        m_targets.SetUnitTarget(source);
+        return;
+    }
 
     switch (targetType.GetTarget())
     {
