@@ -2352,6 +2352,7 @@ constexpr uint32 SummitImage = 36361, SummitSpawn = 146770234, LatentEnergy = 19
 constexpr uint8 RequiredCharges = 6;
 constexpr uint32 Asylum = 14299, Retreat = 201606, SeeTower = 69952, TowerPortal = 69953;
 constexpr uint32 SharedPortal = 195364, SharedPortalSpawn = 665941;
+constexpr uint32 TrialReturnPortal = 195681, TrialReturnSpell = 66827;
 constexpr uint32 DetonationOrb = 36295, DetonationProperties = 64, DetonationFaction = 14;
 constexpr uint32 DetonationSummon = 68601, DetonationBlast = 68602, DetonationAura = 68603, DetonationMissile = 68606;
 
@@ -2693,21 +2694,120 @@ class spell_azshara_reveal_retreat : public SpellScript
     }
 };
 
+struct TrialPortal
+{
+    uint32 Area;
+    uint32 Stone;
+    uint32 StoneSpawn;
+    uint32 Reveal;
+    uint32 Gate;
+    uint32 GateSpawn;
+    uint32 Travel;
+    uint32 ReturnSpawn;
+};
+
+constexpr TrialPortal TrialPortals[] =
+{
+    {4799, 196460, 665731, 68695, 195678, 665942, 68698, 665944},
+    {5333, 196459, 665730, 68696, 195680, 665943, 68697, 665945},
+    {4800, 196461, 665733, 68694, SharedPortal, SharedPortalSpawn, 68699, 665946},
+};
+
+TrialPortal const* TrialForObject(GameObject const& object)
+{
+    if (object.GetMapId() != Kalimdor)
+        return nullptr;
+    auto const found = std::ranges::find_if(TrialPortals, [&object](TrialPortal const& trial)
+    {
+        uint32 const entry = object.GetEntry();
+        uint32 const spawn = object.GetDBTableGUIDLow();
+        return (entry == trial.Stone && spawn == trial.StoneSpawn) ||
+            (entry == trial.Gate && spawn == trial.GateSpawn) ||
+            (entry == TrialReturnPortal && spawn == trial.ReturnSpawn);
+    });
+    return found == std::end(TrialPortals) ? nullptr : found;
+}
+
+bool RetreatHasPriority(Player const& player)
+{
+    return HasAsylum(player) && player.HasAura(SeeTower);
+}
+
+TrialPortal const* SelectedTrial(Player const& player)
+{
+    auto const found = std::ranges::find_if(TrialPortals, [&player](TrialPortal const& trial)
+    {
+        return player.HasAura(trial.Reveal, player.GetGUID());
+    });
+    return found == std::end(TrialPortals) ? nullptr : found;
+}
+
+void ClearTrialSelection(Player& player, uint32 keep = 0)
+{
+    for (auto const& trial : TrialPortals)
+        if (trial.Reveal != keep)
+            player.RemoveAurasDueToSpell(trial.Reveal, player.GetGUID());
+}
+
 struct go_azshara_pinnacle_trial_portal : GameObjectAI
 {
     explicit go_azshara_pinnacle_trial_portal(GameObject* object) : GameObjectAI(object) { }
 
     bool CanBeVisibleFor(WorldObject const* seer) const override
     {
-        if (go->GetMapId() == Kalimdor && go->GetDBTableGUIDLow() == SharedPortalSpawn)
-            if (Player const* player = seer ? seer->ToPlayer() : nullptr)
-                return !HasAsylum(*player) || !player->HasAura(SeeTower);
-        return true;
+        auto const* trial = TrialForObject(*go);
+        auto const* player = seer ? seer->ToPlayer() : nullptr;
+        if (!trial || go->GetEntry() != trial->Gate)
+            return true;
+        if (!player || RetreatHasPriority(*player))
+            return false;
+        auto const* selected = SelectedTrial(*player);
+        return selected ? selected == trial : trial->Gate == SharedPortal;
     }
 
     bool GossipUse(Player* player) override
     {
-        return !CanBeVisibleFor(player);
+        auto const* trial = TrialForObject(*go);
+        if (!trial)
+            return false;
+        bool const returning = go->GetEntry() == TrialReturnPortal;
+        if (!player || !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->GetVehicle() || player->isInFlight() || player->GetAreaId() != (returning ? trial->Area : Area) ||
+            !go->isSpawned() || go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+            !player->canSeeOrDetect(go) || !go->IsWithinDistInMap(player, go->GetInteractionDistance()) ||
+            !go->IsWithinLOSInMap(player))
+            return true;
+
+        if (returning)
+        {
+            go->CastSpell(player, TrialReturnSpell);
+            return true;
+        }
+
+        if (RetreatHasPriority(*player))
+            return true;
+        if (go->GetEntry() == trial->Stone)
+        {
+            if (!player->HasAura(trial->Reveal, player->GetGUID()))
+                player->CastSpell(player, trial->Reveal, true);
+            if (player->HasAura(trial->Reveal, player->GetGUID()))
+            {
+                ClearTrialSelection(*player, trial->Reveal);
+                player->UpdateObjectVisibility();
+            }
+        }
+        else if (SelectedTrial(*player) == trial)
+        {
+            go->CastSpell(player, trial->Travel);
+            if (player->HasPendingTeleport())
+                ClearTrialSelection(*player);
+        }
+        return true;
+    }
+
+    bool GossipHello(Player* player, bool isUse) override
+    {
+        return !isUse && GossipUse(player);
     }
 };
 
