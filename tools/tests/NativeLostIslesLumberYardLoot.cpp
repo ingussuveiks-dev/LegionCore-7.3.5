@@ -2,6 +2,8 @@
 #include "NativeLostIslesToolCrates.cpp"
 #undef LOST_ISLES_TOOL_CRATES_NATIVE_SUPPORT_ONLY
 
+#include "SmartScriptMgr.h"
+
 namespace
 {
 constexpr uint32 FootbombUniform = 25201, SparePart = 52530, LumberYardPhase = 73756;
@@ -44,24 +46,35 @@ public:
     }
 };
 
-void LoadLumberYardLoot()
+void LoadLumberYardLoot(bool platform = false)
 {
-    std::string const quests = "(14245,24958,25184,25200,25201,25202,25203,25204,25213,25214,25243,25244,25251,25265)";
+    std::string quests = "(14245,24958,25184,25200,25201,25202,25203,25204,25213,25214,25243,25244,25251,25265";
+    if (platform)
+        quests += ",25207";
+    quests += ')';
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(242692,242693,242696,242898,343713,242941)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE map=648 AND id IN(202607,202608)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(202607,202608)");
+    WorldDatabase.DirectExecute(platform
+        ? "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(242692,242693,242696,242898,343713,242941) OR (map=648 AND id=39354)"
+        : "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(242692,242693,242696,242898,343713,242941)");
+    WorldDatabase.DirectExecute(platform
+        ? "CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE map=648 AND id BETWEEN 202607 AND 202613"
+        : "CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE map=648 AND id IN(202607,202608)");
+    WorldDatabase.DirectExecute(platform
+        ? "CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry BETWEEN 202607 AND 202613"
+        : "CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(202607,202608)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(202607,202608)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(39363,39426)");
+    WorldDatabase.DirectExecute(platform
+        ? "CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(39354,39363,39426)"
+        : "CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(39363,39426)");
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=4720) OR "
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + quests + ") OR "
         "(SourceTypeOrReferenceId IN(1,4) AND SourceEntry IN(52530,52531,52559))").c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE zoneId=4720");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell=73756");
-    for (auto const* name : {"spell_area", "quest_template_addon", "conditions"})
+    for (auto const* name : {"spell_area", "quest_template_addon", "conditions", "gameobject_template"})
     {
         auto table = WorldDatabase.Query((std::string("SHOW CREATE TABLE ") + name).c_str());
         Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The Lumber Yard probe requires isolated data before mutations");
@@ -75,8 +88,22 @@ void LoadLumberYardLoot()
             if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
                 WorldDatabase.DirectExecute(statement.c_str());
     }
+    if (platform)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_queststarter SELECT * FROM legion_world.gameobject_queststarter WHERE quest=25207");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_questender SELECT * FROM legion_world.gameobject_questender WHERE quest=25204");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE entryorguid=39354 AND source_type=0");
+        if (auto const* path = std::getenv("LEGION_LOST_ISLES_VALVES_MIGRATION"))
+        {
+            std::ifstream input(path);
+            Require(bool(input), "The staged valve data must be readable");
+            for (std::string statement; std::getline(input, statement, ';');)
+                if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
-    LoadMulgoreQuestTemplates(quests, 14);
+    LoadMulgoreQuestTemplates(quests, platform ? 15 : 14);
     for (uint32 id : {25200u, FootbombUniform, 25202u, 25203u, 25214u, 25243u, 25244u})
     {
         auto const* quest = sQuestDataStore->GetQuestTemplate(id);
@@ -84,6 +111,12 @@ void LoadLumberYardLoot()
             sQuestDataStore->mExclusiveQuestGroups.emplace(quest->ExclusiveGroup, id);
     }
     LoadMulgoreActors();
+    if (platform)
+    {
+        sQuestDataStore->LoadGameobjectQuestRelations();
+        sQuestDataStore->LoadGameobjectInvolvedRelations();
+        sSmartScriptMgr->LoadSmartAIFromDB();
+    }
     LootIdSet used;
     LootTemplates_Gameobject.LoadAndCollectLootIds(used);
     sSpellMgr->LoadSpellAreas();
@@ -203,4 +236,6 @@ void CheckLumberYardLoot()
 }
 }
 
+#ifndef LOST_ISLES_LUMBER_YARD_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckLumberYardLoot, false); }
+#endif
