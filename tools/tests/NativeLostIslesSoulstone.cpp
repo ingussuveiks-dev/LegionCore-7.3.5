@@ -328,8 +328,10 @@ void CheckTunnel()
 }
 }
 
+#ifndef LOST_ISLES_SOULSTONE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     auto const probe = std::getenv("LEGION_LOST_ISLES_TUNNEL") ? CheckTunnel : CheckSoulstone;
     return RunBarrensNativeProbe(argc, argv, probe, false);
 }
+#endif

@@ -76,7 +76,7 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template "
         "WHERE Entry IN(202552,202553,202554)") + (soulstone ? " OR Entry=202574" : "")).c_str());
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template "
-        "WHERE Entry IN(36103,36129,39193)") + (soulstone ? " OR Entry=39194" : "")).c_str());
+        "WHERE Entry IN(36103,36129,39193)") + (soulstone ? " OR Entry IN(39194,39195)" : "")).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE zoneId=4720");
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=4720) OR "
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(14241,14242,14243,14244,14245,14326,14445,25110,25122,25123)) OR "
@@ -92,13 +92,13 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
         "(source_type=0 AND entryorguid IN(36112,36145,36161,36425,36470,36622,39199,38441,38647,38746,38409,38745))") +
         (sling ? " OR (source_type=1 AND entryorguid=196439)" : "") +
         (soulstone ? " OR (source_type=0 AND entryorguid IN(39194,39195))" : "")).c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36112,36143,36161,36178,36425,36470,36622,39194,39199,38441,38647,38746,38409,38745)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36112,36143,36161,36178,36425,36470,36622,39194,39195,39199,38441,38647,38746,38409,38745)");
     WorldDatabase.DirectExecute(upperDeck ? "CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id IN(14242,14326,14243)"
         : "CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id=14242");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE script_waypoint SELECT * FROM legion_world.script_waypoint WHERE entry IN(36143,36178,36505)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints SELECT * FROM legion_world.waypoints WHERE entry=38441");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names");
-    for (auto const* name : {"conditions", "creature_template", "spell_area", "spell_script_names", "gameobject_loot_template", "gameobject_template", "smart_scripts"})
+    for (auto const* name : {"conditions", "creature_template", "creature_text", "spell_area", "spell_script_names", "gameobject_loot_template", "gameobject_template", "smart_scripts"})
     {
         auto table = WorldDatabase.Query((std::string("SHOW CREATE TABLE ") + name).c_str());
         Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The quest probe requires isolated data before mutations");
@@ -147,6 +147,14 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
     {
         std::ifstream input(path);
         Require(bool(input), "The staged soulstone migration must be readable");
+        for (std::string statement; std::getline(input, statement, ';');)
+            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+    }
+    if (auto const* path = std::getenv("LEGION_LOST_ISLES_DELICIA_MIGRATION"))
+    {
+        std::ifstream input(path);
+        Require(bool(input), "The staged Blastshadow encounter migration must be readable");
         for (std::string statement; std::getline(input, statement, ';');)
             if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
                 WorldDatabase.DirectExecute(statement.c_str());

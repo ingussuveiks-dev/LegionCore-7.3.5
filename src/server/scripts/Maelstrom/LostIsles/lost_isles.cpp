@@ -1619,6 +1619,63 @@ class spell_lost_isles_mine_impact : public SpellScript
     }
 };
 
+struct npc_lost_isles_blastshadow_encounter : SmartAI
+{
+    explicit npc_lost_isles_blastshadow_encounter(Creature* creature) : SmartAI(creature) { }
+
+    void EnterCombat(Unit* enemy) override
+    {
+        SmartAI::EnterCombat(enemy);
+        if (!enemy)
+            return;
+
+        if (auto* partner = FindPartner(); partner && partner->IsAIEnabled &&
+            !partner->isInCombat() && !partner->getVictim() &&
+            partner->IsValidAttackTarget(enemy) && partner->canStartAttack(enemy, true))
+            partner->AI()->AttackStart(enemy);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        SmartAI::JustDied(killer);
+        if (me->GetEntry() == Blastshadow)
+            if (auto* companion = FindPartner())
+                // Use her ordinary death and corpse handling without transferring the boss's tap.
+                companion->Kill(companion);
+    }
+
+private:
+    static constexpr uint32 MineMap = 648;
+    static constexpr uint32 Blastshadow = 39194;
+    static constexpr uint32 Delicia = 39195;
+
+    Creature* FindPartner() const
+    {
+        if (me->GetMapId() != MineMap || me->GetCharmerGUID())
+            return nullptr;
+
+        // Two separate copies of the encounter share the room and the creature templates.
+        static constexpr std::pair<uint32, uint32> placements[] = {{242607, 242608}, {242657, 242656}};
+        for (auto const& [bossSpawn, companionSpawn] : placements)
+        {
+            ObjectGuid partnerGuid;
+            if (me->GetEntry() == Blastshadow && me->GetDBTableGUIDLow() == bossSpawn)
+                partnerGuid = ObjectGuid::Create<HighGuid::Creature>(MineMap, Delicia, companionSpawn);
+            else if (me->GetEntry() == Delicia && me->GetDBTableGUIDLow() == companionSpawn)
+                partnerGuid = ObjectGuid::Create<HighGuid::Creature>(MineMap, Blastshadow, bossSpawn);
+            else
+                continue;
+
+            auto* partner = me->GetMap()->GetCreature(partnerGuid);
+            if (partner && partner->IsAlive() && partner->IsInWorld() && !partner->IsDespawn() &&
+                !partner->GetCharmerGUID() && partner->InSamePhase(me))
+                return partner;
+            return nullptr;
+        }
+        return nullptr;
+    }
+};
+
 class spell_lost_isles_destroy_soulstone : public SpellScript
 {
     PrepareSpellScript(spell_lost_isles_destroy_soulstone);
@@ -3256,6 +3313,7 @@ void AddSC_lost_isle()
     new go_lost_isles_town_plunger();
     new go_lost_isles_land_mine();
     RegisterSpellScript(spell_lost_isles_mine_impact);
+    RegisterCreatureAI(npc_lost_isles_blastshadow_encounter);
     RegisterSpellScript(spell_lost_isles_destroy_soulstone);
     new npc_wild_clucker();
     new npc_wild_clucker_egg();
