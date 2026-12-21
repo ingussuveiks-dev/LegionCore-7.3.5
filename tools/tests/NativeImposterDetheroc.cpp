@@ -2,6 +2,7 @@
 #define main UnusedInnFixtureMain
 #include "NativeDraenorInnGuests.cpp"
 #undef main
+#include "AreaTriggerData.h"
 #include "ConversationData.h"
 #include "MapManager.h"
 #include "PlayerDefines.h"
@@ -20,8 +21,12 @@ constexpr uint32 Credit = 114369;
 constexpr uint32 Phase = 7434;
 constexpr uint32 UpperSpawn = 11711850;
 constexpr uint32 ShawSpawn = 11711851;
+constexpr uint32 LegionAegis = 221754;
 constexpr uint32 DemonicTeleport = 221758;
 constexpr uint32 Transport = 221760;
+constexpr uint32 DetherocDisplay = 71569;
+constexpr uint32 ShieldWindup = 3500;
+constexpr uint32 ArrivalCheckWait = 3150;
 
 void ShadowTable(char const* name, char const* filter)
 {
@@ -52,6 +57,10 @@ void LoadScope()
     ShadowTable("conversation_creature", "entry=3183");
     ShadowTable("conversation_actor", "entry=3183");
     ShadowTable("conversation_data", "entry=3183");
+    ShadowTable("areatrigger_template", "entry=2104");
+    ShadowTable("areatrigger_data", "entry=2104");
+    ShadowTable("areatrigger_actions", "entry=2104");
+    ShadowTable("areatrigger_scripts", "entry=2104");
     for (unsigned repeat = 0; repeat < 2; ++repeat)
     {
         std::ifstream input(candidate);
@@ -82,6 +91,9 @@ void LoadScope()
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+    ObjectAccessor::SetGuidSize(HighGuid::AreaTrigger, 100000);
+    sAreaTriggerDataStore->LoadAreaTriggerActionsAndData();
+    sAreaTriggerDataStore->LoadAreaTriggerScripts();
     sConversationDataStore->LoadConversationData();
     sCreatureTextMgr->LoadCreatureTexts();
     sSmartScriptMgr->LoadSmartAIFromDB();
@@ -179,6 +191,8 @@ void CheckDefeat(uint8 race, Finisher finisher)
         "The original scoped Stormwind actors did not load");
     Position const origin = actor->GetPosition();
     Position const shawOrigin = shaw->GetHomePosition();
+    uint32 const disguiseDisplay = actor->GetNativeDisplayId();
+    Require(disguiseDisplay && disguiseDisplay != DetherocDisplay, "The disguised actor did not load his own display");
     WorldSession playerSession(0, "Detheroc fixture owner", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     WorldSession memberSession(0, "Detheroc fixture member", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     WorldSession visitorSession(0, "Detheroc fixture visitor", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
@@ -207,34 +221,63 @@ void CheckDefeat(uint8 race, Finisher finisher)
     ScopedParty party({&player, &member});
     if (finisher == Finisher::Player)
     {
-        Require(player.Attack(actor, true), "Cannot start the abandon-and-retry attempt");
-        actor->AI()->AttackStart(&player);
-        player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-        Pump(*actor, 50);
-        Require(actor->HasAura(DemonicTeleport), "The abandoned attempt never entered the transition");
-        player.RemoveActiveQuest(Imposter);
-        Pump(*actor, 3100);
-        Require(!actor->HasAura(DemonicTeleport) && !actor->HasAura(Transport) &&
-            actor->GetEntry() == Disguise && actor->GetExactDist(&origin) < 1.f && actor->IsFullHealth(),
-            "Abandonment left the defeated disguise, stale cast or displaced actor in the barracks");
-        player.Accept(true);
+        for (bool afterWindup : {false, true})
+        {
+            Require(player.Attack(actor, true), "Cannot start the abandon-and-retry attempt");
+            actor->AI()->AttackStart(&player);
+            player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+            Pump(*actor, 50);
+            Require(actor->HasAura(LegionAegis) && actor->GetAreaObject(LegionAegis) && !actor->HasAura(DemonicTeleport),
+                "The abandoned attempt never published the native shield");
+            if (afterWindup)
+            {
+                Pump(*actor, ShieldWindup);
+                Require(actor->HasAura(DemonicTeleport) && actor->GetDisplayId() == DetherocDisplay &&
+                    actor->GetNativeDisplayId() == disguiseDisplay && actor->GetEntry() == Disguise && actor->GetExactDist(&origin) < 1.f,
+                    "Native preparation did not show Detheroc upstairs before moving or switching the combat entry");
+            }
+            player.RemoveActiveQuest(Imposter);
+            Pump(*actor, ArrivalCheckWait);
+            Require(!actor->HasAura(LegionAegis) && !actor->GetAreaObject(LegionAegis) &&
+                !actor->HasAura(DemonicTeleport) && !actor->HasAura(Transport) &&
+                actor->GetEntry() == Disguise && actor->GetDisplayId() == disguiseDisplay &&
+                actor->GetExactDist(&origin) < 1.f && actor->IsFullHealth(),
+                "Abandonment left the shield, defeated disguise, stale cast or displaced actor in the barracks");
+            player.Accept(true);
+        }
     }
 
     Require(player.Attack(actor, true), "The eligible Rogue could not engage the original disguised actor");
     actor->AI()->AttackStart(&player);
+    player.DealDamage(actor, 100, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    Pump(*actor, 50);
+    Require(actor->GetEntry() == Disguise && actor->GetDisplayId() == disguiseDisplay &&
+        !actor->HasAura(DemonicTeleport) && actor->GetHealth() > actor->CountPctFromMaxHealth(70),
+        "A hit above the reveal boundary started the transition");
     player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
     uint64 const atReveal = actor->GetHealth();
-    Require(actor->IsAlive() && actor->GetEntry() == Disguise && atReveal == actor->CountPctFromMaxHealth(65) &&
+    Require(actor->IsAlive() && actor->GetEntry() == Disguise && atReveal == actor->CountPctFromMaxHealth(70) &&
         !player.GetQuestObjectiveData(Imposter, Credit), "Opening burst skipped the actual transformation");
     Pump(*actor, 50);
-    Require(actor->HasAura(DemonicTeleport), "The native preparation aura did not start");
+    Require(actor->HasAura(LegionAegis) && actor->GetAreaObject(LegionAegis) && !actor->HasAura(DemonicTeleport),
+        "The native shield was not the first part of the reveal");
+    Pump(*actor, 1500);
+    Require(actor->GetEntry() == Disguise && actor->GetDisplayId() == disguiseDisplay && !actor->HasAura(DemonicTeleport) &&
+        player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false) == 0 &&
+        actor->GetHealth() == atReveal && !player.GetQuestObjectiveData(Imposter, Credit),
+        "A hit during the shield windup damaged the actor or advanced the transition");
+    Pump(*actor, ShieldWindup - 1500);
+    Require(actor->HasAura(DemonicTeleport) && actor->GetDisplayId() == DetherocDisplay &&
+        actor->GetNativeDisplayId() == disguiseDisplay && actor->GetEntry() == Disguise && actor->GetExactDist(&origin) < 1.f,
+        "The native preparatory display did not precede the real lower-floor transition");
     player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
     Require(actor->GetHealth() == atReveal && actor->IsAlive() && !player.GetQuestObjectiveData(Imposter, Credit),
         "The native transition admitted a lethal hit or early credit");
-    Pump(*actor, 3100);
+    Pump(*actor, ArrivalCheckWait);
     auto const* landing = sSpellMgr->GetSpellTargetPosition(Transport);
     Require(landing && actor->GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 0.75f &&
-        actor->GetEntry() == Revealed && actor->GetNativeDisplayId() == 71569 && actor->getFaction() == 2074 &&
+        actor->GetEntry() == Revealed && actor->GetNativeDisplayId() == DetherocDisplay && actor->GetDisplayId() == DetherocDisplay &&
+        actor->getFaction() == 2074 && !actor->HasAura(LegionAegis) && !actor->GetAreaObject(LegionAegis) &&
         actor->GetHealth() == atReveal && actor->GetMaxHealth() == maximum && actor->isInCombat() &&
         actor->IsDamageEnoughForLootingAndReward() && actor->GetLootRecipient() == &player,
         "Real transport did not retain the hostile actor, health, combat, and tap");
@@ -255,6 +298,7 @@ void CheckDefeat(uint8 race, Finisher finisher)
             << " health=" << actor->GetHealth() << '/' << actor->GetMaxHealth() << '\n';
         Require(!actor->IsInEvadeMode() && !actor->isInCombat() && actor->GetExactDist(&origin) < 1.f &&
             actor->IsFullHealth() && actor->GetEntry() == Disguise && shaw->GetExactDist(&shawOrigin) < 1.f &&
+            !actor->HasAura(LegionAegis) && !actor->GetAreaObject(LegionAegis) &&
             !actor->HasAura(DemonicTeleport) && !actor->HasAura(Transport) && !actor->GetLootRecipient(),
             "After the lower-floor fight evaded, the original disguise, Shaw or tap did not reset");
 
@@ -262,7 +306,7 @@ void CheckDefeat(uint8 race, Finisher finisher)
         Require(player.Attack(actor, true), "Cannot pull again after the lower-floor fight evaded");
         actor->AI()->AttackStart(&player);
         player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-        Pump(*actor, 50);
+        Pump(*actor, 50 + ShieldWindup);
         Require(actor->HasAura(DemonicTeleport), "The retry did not begin its native preparation aura");
 
         if (std::getenv("LEGION_IMPOSTER_REJECT_TRANSFER"))
@@ -276,10 +320,11 @@ void CheckDefeat(uint8 race, Finisher finisher)
                 castObserved |= actor->HasAura(Transport);
             }
             actor->ClearUnitState(UNIT_STATE_IN_FLIGHT);
-            Require(castObserved && actor->GetEntry() == Disguise && actor->GetExactDist(&origin) < 1.f &&
+            Require(castObserved && actor->GetEntry() == Disguise && actor->GetDisplayId() == disguiseDisplay && actor->GetExactDist(&origin) < 1.f &&
                 !player.GetQuestObjectiveData(Imposter, Credit), "The native spell did not reach its refused teleport case");
             Pump(*actor, 3000);
             Require(!actor->IsInEvadeMode() && !actor->isInCombat() && actor->IsFullHealth() &&
+                !actor->HasAura(LegionAegis) && !actor->GetAreaObject(LegionAegis) &&
                 !actor->HasAura(DemonicTeleport) && !actor->HasAura(Transport) && !actor->GetLootRecipient() &&
                 shaw->GetExactDist(&shawOrigin) < 1.f,
                 "A refused teleport left the fight stuck or moved the friendly Shaw");
@@ -287,10 +332,10 @@ void CheckDefeat(uint8 race, Finisher finisher)
             Require(player.Attack(actor, true), "Cannot pull again after native teleport refusal");
             actor->AI()->AttackStart(&player);
             player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-            Pump(*actor, 50);
+            Pump(*actor, 50 + ShieldWindup);
             std::cout << "PASS refused native transfer left the disguise ready for another attempt\n";
         }
-        Pump(*actor, 3100);
+        Pump(*actor, ArrivalCheckWait);
         Require(actor->GetEntry() == Revealed && actor->GetLootRecipient() == &player &&
             actor->GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 0.75f,
             "The next ordinary attempt could not complete its native reveal");

@@ -47,13 +47,10 @@ void LoadScope(bool includeFog = false)
     ShadowTable("gossip_menu_option", "MenuID IN(20090,20161)");
     ShadowTable("creature_queststarter", "id IN(98100,111313) OR quest IN(37494,37689)");
     ShadowTable("creature_questender", "id IN(98100,111313) OR quest IN(37494,37689)");
-    if (includeFog)
-    {
-        ShadowTable("areatrigger_template", "entry=7520");
-        ShadowTable("areatrigger_data", "entry=7520");
-        ShadowTable("areatrigger_actions", "entry=7520");
-        ShadowTable("areatrigger_scripts", "entry=7520");
-    }
+    ShadowTable("areatrigger_template", "entry IN(2104,7520)");
+    ShadowTable("areatrigger_data", "entry IN(2104,7520)");
+    ShadowTable("areatrigger_actions", "entry IN(2104,7520)");
+    ShadowTable("areatrigger_scripts", "entry IN(2104,7520)");
     WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES (221311,'spell_stormwind_imposter_grapple')");
     ReplayMigration(std::getenv("LEGION_IMPOSTER_DETHEROC_RELEASED_MIGRATION"));
     auto const* candidate = std::getenv("LEGION_IMPOSTER_RETURN_MIGRATION");
@@ -104,12 +101,9 @@ void LoadScope(bool includeFog = false)
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
-    if (includeFog)
-    {
-        ObjectAccessor::SetGuidSize(HighGuid::AreaTrigger, 100000);
-        sAreaTriggerDataStore->LoadAreaTriggerActionsAndData();
-        sAreaTriggerDataStore->LoadAreaTriggerScripts();
-    }
+    ObjectAccessor::SetGuidSize(HighGuid::AreaTrigger, 100000);
+    sAreaTriggerDataStore->LoadAreaTriggerActionsAndData();
+    sAreaTriggerDataStore->LoadAreaTriggerScripts();
     sScriptDataStore->LoadSpellScriptNames();
     sScriptDataStore->ValidateSpellScripts();
     sConversationDataStore->LoadConversationData();
@@ -182,7 +176,7 @@ void CheckCombatSpells()
         std::cout << "PASS disguised Shaw cast and applied native Deadly Poison\n";
     }
     player.DealDamage(actor, uint32(actor->GetMaxHealth()), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-    Pump(*actor, 3150);
+    Pump(*actor, ShieldWindup + ArrivalCheckWait);
     Require(actor->GetEntry() == Revealed, "Actual teleport did not reach the revealed phase");
 
     player.Move(actor->GetNearPosition(1.0f, 0));

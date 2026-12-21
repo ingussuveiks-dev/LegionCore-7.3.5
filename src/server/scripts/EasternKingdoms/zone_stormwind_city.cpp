@@ -59,9 +59,12 @@ constexpr uint32 DetherocCredit = 114369;
 constexpr uint32 MathiasShaw = 111313;
 constexpr uint64 ImposterSpawn = 11711850;
 constexpr uint64 MathiasShawSpawn = 11711851;
+constexpr uint32 LegionAegis = 221754;
 constexpr uint32 DemonicTeleport = 221758;
 constexpr uint32 DemonicTeleportLanding = 221760;
-constexpr uint32 RevealHealthPercent = 65;
+constexpr uint32 RevealHealthPercent = 70;
+constexpr uint32 RevealWindupMs = 3500;
+constexpr uint32 RevealSpeechDelayMs = 1500;
 constexpr uint32 RevealTimeoutMs = 4500;
 constexpr uint32 SlumberCloud = 109134;
 constexpr uint32 SummonSlumberCloud = 217012;
@@ -291,7 +294,7 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
             return;
 
         Player const* participant = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        if (me->IsInEvadeMode() || _transitionRemaining || _beginTransition || !CanParticipate(participant, true))
+        if (me->IsInEvadeMode() || _revealWindupRemaining || _transitionRemaining || _beginTransition || !CanParticipate(participant, true))
         {
             damage = 0;
             return;
@@ -324,12 +327,28 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
         if (_beginTransition)
         {
             _beginTransition = false;
-            _transitionRemaining = RevealTimeoutMs;
+            _revealWindupRemaining = RevealWindupMs;
             SetCombatMove(false);
             me->CastStop();
-            Talk(0);
-            if (me->CastSpell(me, DemonicTeleport, true) != SPELL_CAST_OK || !me->HasAura(DemonicTeleport))
+            if (me->CastSpell(me, LegionAegis, true) != SPELL_CAST_OK || !me->HasAura(LegionAegis))
                 AbortTransition();
+            return;
+        }
+
+        if (_revealWindupRemaining)
+        {
+            uint32 const previous = _revealWindupRemaining;
+            _revealWindupRemaining = diff < previous ? previous - diff : 0;
+            constexpr uint32 speechTimeRemaining = RevealWindupMs - RevealSpeechDelayMs;
+            if (previous > speechTimeRemaining && _revealWindupRemaining <= speechTimeRemaining)
+                Talk(0);
+
+            if (!_revealWindupRemaining)
+            {
+                _transitionRemaining = RevealTimeoutMs;
+                if (me->CastSpell(me, DemonicTeleport, true) != SPELL_CAST_OK || !me->HasAura(DemonicTeleport))
+                    AbortTransition();
+            }
             return;
         }
 
@@ -341,7 +360,11 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
                 !me->HasAura(DemonicTeleport) && !me->HasAura(DemonicTeleportLanding))
             {
                 if (!Reveal(*landing))
+                {
                     AbortTransition();
+                    return;
+                }
+                RemoveRevealShield();
                 _transitionRemaining = 0;
                 return;
             }
@@ -501,13 +524,22 @@ private:
     void CancelTransition()
     {
         ClearSlumberClouds();
+        _revealWindupRemaining = 0;
         _transitionRemaining = 0;
         _beginTransition = false;
         _transitionOwner.Clear();
         me->RemoveAurasDueToSpell(DemonicTeleport);
         me->RemoveAurasDueToSpell(DemonicTeleportLanding);
+        RemoveRevealShield();
     }
 
+    void RemoveRevealShield()
+    {
+        me->RemoveAurasDueToSpell(LegionAegis);
+        me->RemoveAreaObject(LegionAegis);
+    }
+
+    uint32 _revealWindupRemaining = 0;
     uint32 _transitionRemaining = 0;
     bool _beginTransition = false;
     ObjectGuid _transitionOwner;

@@ -46,7 +46,7 @@ void CheckSlumber(bool finishFight)
     if (!std::getenv("LEGION_IMPOSTER_SLUMBER_BASELINE"))
         Require(actor->CastSpell(&player, Fog, false) != SPELL_CAST_OK, "The disguised actor admitted Slumber Fog");
     player.DealDamage(actor, uint32(actor->GetMaxHealth()), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-    Pump(*actor, 3150);
+    Pump(*actor, ShieldWindup + ArrivalCheckWait);
     Require(actor->GetEntry() == Revealed, "Detheroc did not reach his ordinary reveal");
     for (auto const& target : players)
         target->Move(actor->GetNearPosition(1.0f, 0));
