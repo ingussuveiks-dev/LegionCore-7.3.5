@@ -41,6 +41,7 @@
 #include "QuestItemObjectUse.h"
 #include "KrolmirStory.h"
 #include "KezanInsurance.h"
+#include "KezanFootbomb.h"
 #include "KezanBankHeist.h"
 #include "BronzebeardFlight.h"
 #include "OldFriendsFlight.h"
@@ -4472,6 +4473,20 @@ bool KezanBankHeist::CanStartAt(GameObject const* vault, Player const* player)
 
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* footbombOwner = nullptr;
+    if (entry == KezanFootbomb::Buccaneer && spellId == KezanFootbomb::SummonBuccaneer)
+    {
+        footbombOwner = summoner ? summoner->ToPlayer() : nullptr;
+        auto* source = GetCreature(targetGuid);
+        if (!properties || properties->ID != KezanFootbomb::BuccaneerProperties ||
+            !KezanFootbomb::CanLaunchRoughness(footbombOwner, source) || source->GetExactDist(&pos) > 1.0f)
+            return nullptr;
+
+        for (auto const& guid : *footbombOwner->GetSummonList(entry))
+            if (KezanFootbomb::IsRoughnessBuccaneer(GetCreature(guid)))
+                return nullptr;
+    }
+
     Player* bankOwner = nullptr;
     if (entry == KezanBankHeist::Controller && spellId == KezanBankHeist::Summon)
     {
@@ -6253,6 +6268,8 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     if (bankOwner)
         bankOwner->BindQuestObject(KezanBankHeist::Quest, summon);
+    if (footbombOwner)
+        footbombOwner->BindQuestObject(KezanFootbomb::Roughness, summon);
 
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spellId);
     if (summoner)

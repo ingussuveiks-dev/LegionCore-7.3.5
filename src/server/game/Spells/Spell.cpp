@@ -33,6 +33,7 @@
 #include "DraenorShipwright.h"
 #include "KezanBankHeist.h"
 #include "KezanLifeSavings.h"
+#include "KezanFootbomb.h"
 #include "HonoringSuccess.h"
 #include "HellfireSocrethar.h"
 #include "DynamicObject.h"
@@ -1102,6 +1103,23 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     if (targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_CASTER && targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_DEST)
     {
         ASSERT(false && "Spell::SelectImplicitNearbyTargets: received not implemented target reference type");
+        return;
+    }
+
+    if (m_spellInfo->Id == KezanFootbomb::SummonBuccaneer && effIndex == EFFECT_0 &&
+        targetType.GetTarget() == TARGET_DEST_NEARBY_ENTRY)
+    {
+        auto* source = m_caster->GetMap()->GetCreature(m_originalTargetGUID);
+        if (KezanFootbomb::CanLaunchRoughness(m_caster->ToPlayer(), source))
+        {
+            m_targets.SetDst(*source);
+            m_targets.SetUnitTarget(source);
+        }
+        else
+        {
+            SendCastResult(SPELL_FAILED_BAD_IMPLICIT_TARGETS);
+            finish(false);
+        }
         return;
     }
 

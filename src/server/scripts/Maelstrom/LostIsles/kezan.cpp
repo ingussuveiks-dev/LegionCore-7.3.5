@@ -13,6 +13,7 @@ start q14116 spell - 59087 phase 8
 #include "CreatureTextMgr.h"
 #include "GameObjectAI.h"
 #include "KezanBankHeist.h"
+#include "KezanFootbomb.h"
 #include "KezanInsurance.h"
 #include "KezanLifeSavings.h"
 #include "MoveSplineInit.h"
@@ -823,14 +824,21 @@ class npc_bilgewater_buccaneer_click : public CreatureScript
             
             void OnSpellClick(Unit* clicker) override
             {
-                if (clicker->ToPlayer()) //HACK!!!!!!!!
+                if (auto* player = clicker->ToPlayer())
                 {
-                    if (clicker->ToPlayer()->GetQuestStatus(QUEST_NECESSARY_ROUGHNESS) == QUEST_STATUS_INCOMPLETE)
+                    using namespace KezanFootbomb;
+                    auto const status = player->GetQuestStatus(Roughness);
+                    if (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE)
                     {
-                        clicker->ToPlayer()->CompleteQuest(QUEST_NECESSARY_ROUGHNESS);
-                        //clicker->CastSpell(clicker, 70015, true); // VEH_PHASE_1
+                        if (status == QUEST_STATUS_COMPLETE && !HasRoughnessObjectives(*player) &&
+                            me->GetDBTableGUIDLow() == LauncherSpawn && player->IsAlive() &&
+                            me->IsWithinDistInMap(player, INTERACTION_DISTANCE) && me->IsWithinLOSInMap(player))
+                            player->SetQuestStatus(Roughness, QUEST_STATUS_INCOMPLETE);
+
+                        if (CanLaunchRoughness(player, me))
+                            player->CastSpell(me, SummonBuccaneer, true);
                     }
-                    else if (clicker->ToPlayer()->GetQuestStatus(QUEST_GOAL) == QUEST_STATUS_INCOMPLETE)
+                    else if (player->GetQuestStatus(QUEST_GOAL) == QUEST_STATUS_INCOMPLETE)
                     {
                         clicker->ToPlayer()->KilledMonsterCredit(NPC_PHASE_2_TARGET);
                         //clicker->CastSpell(clicker, SPELL_SUMMON_VEH_PHASE_2, true);
@@ -868,12 +876,11 @@ class npc_bilgewater_buccaneer : public CreatureScript
 
         EventMap events;
         SummonList summons;
-        uint32 soundID;
+        bool boarded = false;
 
         void Reset() override
         { 
             events.Reset();
-            soundID = 0;
         }
 
         Player * GetPassenger()
@@ -886,7 +893,8 @@ class npc_bilgewater_buccaneer : public CreatureScript
 
         void JustSummoned(Creature* summon) override
         {
-            summons.Summon(summon);
+            if (summon->GetEntry() == KezanFootbomb::Shark && me->CanTargetQuestObject(summon))
+                summons.Summon(summon);
         }
 
         void SummonedCreatureDespawn(Creature* summon) override
@@ -896,22 +904,20 @@ class npc_bilgewater_buccaneer : public CreatureScript
 
         void DoAction(int32 const param) override
         {
-            switch(param)
+            if (param == EVENT_COMPLETE || param == EVENT_FAIL)
             {
-                // at complete just despawn and exit
-                case EVENT_COMPLETE:
-                case EVENT_FAIL:
-                    summons.DespawnAll();
-                    if (me->GetVehicleKit())
-                        me->GetVehicleKit()->RemoveAllPassengers();
-                    break;
-                default:
-                    break;
+                events.Reset();
+                events.ScheduleEvent(EVENT_COMPLETE, 1);
             }
         }
 
         void UpdateAI(uint32 diff) override
         {
+            auto* passenger = GetPassenger();
+            if (boarded && (!passenger || !passenger->IsAlive() ||
+                passenger->GetQuestStatus(KezanFootbomb::Roughness) != QUEST_STATUS_INCOMPLETE))
+                DoAction(EVENT_COMPLETE);
+
             events.Update(diff);
 
             while (uint32 eventId = events.ExecuteEvent())
@@ -927,10 +933,14 @@ class npc_bilgewater_buccaneer : public CreatureScript
                         break;
                     case EVENT_START_SHARK:
                     {
-                        for(int i = 0; i < MAX_SPELL_ENUM; ++i)
-                            me->CastSpell(spawn_coods[i][0], spawn_coods[i][1], spawn_coods[i][2], spell_summon[i], true);
+                        if (passenger)
+                            for (int i = 0; i < MAX_SPELL_ENUM; ++i)
+                                me->CastSpell(spawn_coods[i][0], spawn_coods[i][1], spawn_coods[i][2], spell_summon[i], true);
                         break;
                     }
+                    case EVENT_COMPLETE:
+                        FinishRun();
+                        return;
                     default:
                         break;
                 }
@@ -942,24 +952,42 @@ class npc_bilgewater_buccaneer : public CreatureScript
             //AI should work all time. in original mode id't disabled
         }
 
-        void PassengerBoarded(Unit* who, int8 /*seatId*/, bool apply) override
+        void FinishRun()
         {
-            if (Player* player = who->ToPlayer())
+            events.Reset();
+            summons.DespawnAll();
+            me->DespawnOrUnsummon();
+        }
+
+        void IsSummonedBy(Unit*) override
+        {
+            // An unsuccessful vehicle join has no gameplay effects and must allow a retry.
+            events.ScheduleEvent(EVENT_COMPLETE, 5000);
+        }
+
+        void PassengerBoarded(Unit* who, int8 seatId, bool apply) override
+        {
+            using namespace KezanFootbomb;
+            auto* player = who->ToPlayer();
+            auto const* ride = me->ToTempSummon();
+            if (seatId != 0 || !player || !ride || ride->GetSummonerGUID() != player->GetGUID())
+                return;
+
+            if (!apply)
             {
-                if (apply)
-                {
-                    if (player->GetQuestStatus(QUEST_NECESSARY_ROUGHNESS) == QUEST_STATUS_INCOMPLETE)
-                    {
-                        sCreatureTextMgr->SendChat(me, TEXT_VEH_ANNOUNCE, player->GetGUID());
-                        events.ScheduleEvent(EVENT_START_SHARK, 5000);
-                        events.ScheduleEvent(EVENT_PLAY_SOUND, 1000);
-                    }
-                }else
-                {
-                    //hard event stop
-                    summons.DespawnAll();
-                }
+                DoAction(EVENT_COMPLETE);
+                return;
             }
+            if (boarded || !IsRoughnessBuccaneer(me) || !player->IsAlive() || player->GetQuestStatus(Roughness) != QUEST_STATUS_INCOMPLETE)
+                return;
+
+            boarded = true;
+            events.Reset();
+            if (!player->GetQuestObjectiveData(Roughness, BoardingCredit))
+                player->KilledMonsterCredit(BoardingCredit, ObjectGuid::Empty, BoardBuccaneer);
+            sCreatureTextMgr->SendChat(me, TEXT_VEH_ANNOUNCE, player->GetGUID());
+            events.ScheduleEvent(EVENT_START_SHARK, 5000);
+            events.ScheduleEvent(EVENT_PLAY_SOUND, 1000);
         }
     };
 
@@ -1080,6 +1108,42 @@ enum
     SPELL_DEATH         = 29266,
 };
 
+class spell_kezan_footbomb_impact : public SpellScript
+{
+    PrepareSpellScript(spell_kezan_footbomb_impact);
+
+    void SelectSharks(std::list<WorldObject*>& targets)
+    {
+        auto* vehicle = GetCaster()->ToCreature();
+        auto const original = targets.size();
+        targets.remove_if([vehicle](WorldObject const* target) { return !KezanFootbomb::IsFootbombShark(target->ToCreature(), vehicle); });
+        if (auto const* destination = GetExplTargetDest())
+            TC_LOG_DEBUG("spells", "Kezan Footbomb impact %.2f %.2f %.2f, %zu selected, %zu in the driver's run",
+                destination->GetPositionX(), destination->GetPositionY(), destination->GetPositionZ(), original, targets.size());
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_kezan_footbomb_impact::SelectSharks, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+    }
+};
+
+class spell_kezan_buccaneer_boarding : public SpellScript
+{
+    PrepareSpellScript(spell_kezan_buccaneer_boarding);
+
+    void DeferBoardingCredit(SpellEffIndex index)
+    {
+        // PassengerBoarded issues this objective after the seat-zero join succeeds.
+        PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_kezan_buccaneer_boarding::DeferBoardingCredit, EFFECT_2, SPELL_EFFECT_KILL_CREDIT);
+    }
+};
+
 // Steamwheedle Shark
 class npc_steamwheedle_shark : public CreatureScript
 {
@@ -1090,49 +1154,45 @@ class npc_steamwheedle_shark : public CreatureScript
     {
         npc_steamwheedle_sharkAI(Creature* creature) : npc_escortAI(creature) {}
 
-        uint8 _ID;
+        uint8 _ID = 0;
+        bool _hit = false;
         EventMap events;
-
-        void Reset() override { _ID = 0;}
 
         void IsSummonedBy(Unit* summoner) override
         {
-            // as at creation we didn't get spellId creation use event for check it.
-            events.ScheduleEvent(EVENT_START_SHARK, 1000);
+            if (summoner && KezanFootbomb::IsFootbombShark(me, summoner->ToCreature()))
+                events.ScheduleEvent(EVENT_START_SHARK, 1000);
         }
 
         void SpellHit(Unit* caster, SpellInfo const* spell) override
         {
-            if (spell->Id == SPELL_BALL_HIT && !me->HasAura(SPELL_DEATH))
-            {
-                if (caster->GetTypeId() == TYPEID_UNIT && caster->ToCreature()->IsVehicle())
-                {
-                    if(caster->GetVehicleKit())
-                    if (Unit* passanger = caster->GetVehicleKit()->GetPassenger(0))
-                        if(Player* plr = passanger->ToPlayer())
-                        {
-                            plr->KilledMonsterCredit(me->GetEntry(), me->GetGUID());
-                            //check if we are on complete state
-                            if(plr->GetQuestStatus(QUEST_NECESSARY_ROUGHNESS) == QUEST_STATUS_COMPLETE)
-                            {
-                                if (caster->ToCreature() && caster->IsAIEnabled)
-                                    caster->ToCreature()->AI()->DoAction(EVENT_COMPLETE);
-                            }
-                        }
-                }
-                me->CastSpell(me, SPELL_DEATH, true);
-                //hack for dummy effectof that spell.
-                me->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_FEIGN_DEATH);
-                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PREVENT_EMOTES);
-                me->GetMotionMaster()->Clear(false);
-                me->GetMotionMaster()->MoveIdle();
-                me->DespawnOrUnsummon(1000);
-            }
+            auto* vehicle = caster->ToCreature();
+            if (spell->Id != SPELL_BALL_HIT || _hit || !KezanFootbomb::IsFootbombShark(me, vehicle) || !vehicle->GetVehicleKit())
+                return;
+
+            auto* rider = vehicle->GetVehicleKit()->GetPassenger(0);
+            auto* player = rider ? rider->ToPlayer() : nullptr;
+            auto const* ride = vehicle->ToTempSummon();
+            if (!player || !ride || ride->GetSummonerGUID() != player->GetGUID() || !player->IsAlive() ||
+                player->GetQuestStatus(KezanFootbomb::Roughness) != QUEST_STATUS_INCOMPLETE)
+                return;
+
+            _hit = true;
+            events.Reset();
+            me->CastSpell(me, SPELL_DEATH, true);
+            me->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_FEIGN_DEATH);
+            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PREVENT_EMOTES);
+            me->GetMotionMaster()->Clear(false);
+            me->GetMotionMaster()->MoveIdle();
+            player->KilledMonsterCredit(me->GetEntry(), me->GetGUID(), KezanFootbomb::FootbombImpact);
+            me->DespawnOrUnsummon(1000);
+            if (player->GetQuestStatus(KezanFootbomb::Roughness) == QUEST_STATUS_COMPLETE && vehicle->AI())
+                vehicle->AI()->DoAction(EVENT_COMPLETE);
         }
 
         void WaypointReached(uint32 id) override
         {
-            if(final_point[_ID]==id)
+            if (!_hit && final_point[_ID] == id)
             {
                 //quest event failed
                 if (TempSummon* summon = me->ToTempSummon())
@@ -1238,7 +1298,9 @@ class npc_steamwheedle_shark : public CreatureScript
 
     CreatureAI* GetAI(Creature* creature) const override
     {
-        return new npc_steamwheedle_sharkAI(creature);
+        if (creature->HasQuestObjectScope() && creature->GetMapId() == KezanFootbomb::MapId)
+            return new npc_steamwheedle_sharkAI(creature);
+        return new SmartAI(creature);
     }
 };
 
@@ -1987,16 +2049,23 @@ void AddSC_kezan_life_savings()
     new kezan_life_savings_login();
 }
 
+void AddSC_kezan_footbomb()
+{
+    new npc_bilgewater_buccaneer_click();
+    new npc_bilgewater_buccaneer();
+    new npc_bilgewater_buccaneer_2();
+    new npc_steamwheedle_shark();
+    RegisterSpellScript(spell_kezan_footbomb_impact);
+    RegisterSpellScript(spell_kezan_buccaneer_boarding);
+}
+
 void AddSC_kezan()
 {
     new npc_defiant_troll;
     RegisterCreatureAI(npc_kezan_hot_rod);
     new npc_roling_friends();
     new npc_roling_friends_guard();
-    new npc_bilgewater_buccaneer_click();
-    new npc_bilgewater_buccaneer();
-    new npc_bilgewater_buccaneer_2();
-    //new npc_steamwheedle_shark();
+    AddSC_kezan_footbomb();
     new spell_gen_stop_playing_current_music();
     new spell_gen_radio();
     AddSC_kezan_bank();

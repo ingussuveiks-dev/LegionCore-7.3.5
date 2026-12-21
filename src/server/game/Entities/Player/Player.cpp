@@ -25,6 +25,7 @@
 #include "AshranCorpseLoot.h"
 #include "KrolmirStory.h"
 #include "KezanInsurance.h"
+#include "KezanFootbomb.h"
 #include "KezanLifeSavings.h"
 #include "BlazeOfGlory.h"
 #include "TanaanAriokEscort.h"
@@ -20682,6 +20683,9 @@ void KezanInsurance::RestoreLegacyProgress(Player& player)
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
+    if (quest->GetQuestId() == KezanFootbomb::Roughness && !KezanFootbomb::HasRoughnessObjectives(*this))
+        return false;
+
     if (quest->GetQuestId() == KezanInsurance::Quest)
     {
         KezanInsurance::RestoreLegacyProgress(*this);
@@ -24078,6 +24082,21 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid, uint32 killingSp
             continue;
 
         uint32 objectiveEntry = real_entry;
+        if (questid == KezanFootbomb::Roughness &&
+            (objectiveEntry == KezanFootbomb::Shark || objectiveEntry == KezanFootbomb::BoardingCredit))
+        {
+            auto const* ride = GetVehicleCreatureBase();
+            auto const* summon = ride ? ride->ToTempSummon() : nullptr;
+            if (!KezanFootbomb::IsRoughnessBuccaneer(ride) || !summon || summon->GetSummonerGUID() != GetGUID() ||
+                !ride->GetVehicleKit() || ride->GetVehicleKit()->GetPassenger(0) != this || !IsAlive())
+                continue;
+
+            if (objectiveEntry == KezanFootbomb::Shark &&
+                (killingSpellId != KezanFootbomb::FootbombImpact || !KezanFootbomb::IsFootbombShark(killed, ride)))
+                continue;
+            if (objectiveEntry == KezanFootbomb::BoardingCredit && killingSpellId != KezanFootbomb::BoardBuccaneer)
+                continue;
+        }
         if (real_entry == DraenorRingBlessing::BlessingCredit && DraenorRingBlessing::ForQuest(questid) && !HasRingBlessingReceipt(*this, questid))
             continue;
         if (questid == CookingTheBooks::Quest && real_entry == CookingTheBooks::Cordana &&
