@@ -27,6 +27,7 @@ EndScriptData */
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "AchievementMgr.h"
 #include "Creature.h"
 #include "CreatureTextMgr.h"
 #include "ConditionMgr.h"
@@ -735,10 +736,22 @@ constexpr uint32 FlameStrike = 66190;
 constexpr uint32 FireDancing = 66212;
 constexpr uint32 FireFizzle = 66222;
 constexpr uint32 FirePuzzleCredit = 68648;
+constexpr uint32 FireTrialArea = 4799;
+constexpr uint32 FireTrialAchievement = 5448;
+constexpr uint32 FireTrialAchievementLeaf = 15063;
 constexpr float FireRuneRadius = 5.0f;
+
+bool HasFireTrialAchievement(Player& player)
+{
+    return player.GetAchievementMgr()->HasAchieved(FireTrialAchievement, player.GetGUIDLow());
+}
 
 void ResetFireTrialProgress(Player& player)
 {
+    if (!HasFireTrialAchievement(player))
+        if (auto const* criterion = sAchievementMgr->GetCriteriaTree(FireTrialAchievementLeaf))
+            player.GetAchievementMgr()->RemoveCriteriaProgress(criterion);
+
     if (player.GetQuestStatus(TrialOfFire) != QUEST_STATUS_INCOMPLETE)
         return;
 
@@ -757,7 +770,22 @@ void ResetFireTrialProgress(Player& player)
 
 bool IsFireTrialRune(Creature const& rune)
 {
-    return rune.GetEntry() == TrialFireRune && rune.GetMapId() == 1 && rune.GetCreatureData();
+    return rune.GetEntry() == TrialFireRune && rune.GetMapId() == 1 && rune.GetAreaId() == FireTrialArea && rune.GetCreatureData();
+}
+
+bool CanDanceInFireTrial(Player& player)
+{
+    return player.IsInWorld() && player.GetMapId() == 1 && player.GetAreaId() == FireTrialArea &&
+        player.IsAlive() && player.CanContact() && !player.isGameMaster() && !player.IsSpectator() &&
+        !player.HasPendingTeleport() && !player.IsFlying() && !player.isInFlight() && !player.GetVehicle();
+}
+
+void ClearFireTrialStreak(Player& player)
+{
+    if (player.HasAura(FireDancing, player.GetGUID()))
+        player.RemoveAurasDueToSpell(FireDancing, player.GetGUID());
+    else
+        ResetFireTrialProgress(player);
 }
 
 struct npc_azshara_trial_of_fire : ScriptedAI
@@ -851,42 +879,53 @@ private:
         me->GetPlayerListInGrid(players, 55.0f);
         for (Player* player : players)
         {
-            if (player->GetQuestStatus(TrialOfFire) != QUEST_STATUS_INCOMPLETE)
+            bool const needsQuest = player->GetQuestStatus(TrialOfFire) == QUEST_STATUS_INCOMPLETE;
+            bool const needsMedal = !HasFireTrialAchievement(*player);
+            Aura const* dancing = player->GetAura(FireDancing, player->GetGUID());
+            if (!dancing && ((!needsQuest && !needsMedal) || player->GetAreaId() != FireTrialArea))
                 continue;
 
             bool inFlame = false;
-            bool inSafeRune = false;
+            Creature* safeRune = nullptr;
             for (size_t i = 0; i < runes.size(); ++i)
             {
-                Creature const* rune = runes[i];
+                Creature* rune = runes[i];
                 if (!rune->InSamePhase(player) || player->GetExactDist(rune) > FireRuneRadius)
                     continue;
                 if (i < BurningRunes)
                     inFlame = true;
-                else
-                    inSafeRune = true;
+                else if (!safeRune)
+                    safeRune = rune;
             }
 
             // Check the whole burst before credit so overlapping runes never
             // grant stacks for standing inside a flame, or two for one pulse.
-            if (!player->IsAlive() || player->IsFlying() || player->GetVehicle() || inFlame || !inSafeRune)
+            if (!CanDanceInFireTrial(*player) || inFlame || !safeRune)
             {
-                player->RemoveAurasDueToSpell(FireDancing);
-                ResetFireTrialProgress(*player);
+                ClearFireTrialStreak(*player);
                 continue;
             }
 
-            Aura* dancing = player->GetAura(FireDancing, player->GetGUID());
-            if (dancing && dancing->GetStackAmount() == player->GetQuestObjectiveData(TrialOfFire, TrialOfFireCredit))
-                dancing->ModStackAmount(1);
-            else
+            if (!needsQuest && !needsMedal)
+                continue;
+
+            uint8 stacks = dancing ? dancing->GetStackAmount() : 0;
+            if (!dancing || (needsQuest && stacks != player->GetQuestObjectiveData(TrialOfFire, TrialOfFireCredit)))
             {
-                player->RemoveAurasDueToSpell(FireDancing, player->GetGUID());
-                ResetFireTrialProgress(*player);
-                if (!player->AddAura(FireDancing, player))
-                    continue;
+                ClearFireTrialStreak(*player);
+                stacks = 0;
             }
-            player->CastSpell(player, FirePuzzleCredit, true);
+
+            // Use an actual Fire Dancing hit for the native achievement criteria.
+            safeRune->CastSpell(player, FireDancing, true, nullptr, nullptr, player->GetGUID());
+            dancing = player->GetAura(FireDancing, player->GetGUID());
+            if (!dancing || dancing->GetStackAmount() != stacks + 1)
+            {
+                ClearFireTrialStreak(*player);
+                continue;
+            }
+            if (needsQuest)
+                player->CastSpell(player, FirePuzzleCredit, true);
         }
 
         _runes.clear();
@@ -930,6 +969,51 @@ class spell_azshara_trial_fire_dancing : public AuraScript
     void Register() override
     {
         AfterEffectRemove += AuraEffectRemoveFn(spell_azshara_trial_fire_dancing::ResetStreak, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+class spell_azshara_trial_fire_safe_wave : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_trial_fire_safe_wave);
+
+    void SelectDancer(std::list<WorldObject*>& targets)
+    {
+        Creature const* rune = GetCaster()->ToCreature();
+        if (!rune || !IsFireTrialRune(*rune))
+            return;
+
+        Unit* original = GetOriginalCaster();
+        Player* player = original ? original->ToPlayer() : nullptr;
+        // The controller already resolves overlap for the full rune field.
+        // Keep this native hit on the participant it selected.
+        targets.remove_if([rune, player](WorldObject const* target)
+        {
+            return !player || target != player || !CanDanceInFireTrial(*player) ||
+                !rune->InSamePhase(player) || rune->GetExactDist(player) > FireRuneRadius;
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_azshara_trial_fire_safe_wave::SelectDancer, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+    }
+};
+
+class spell_azshara_trial_flame_strike : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_trial_flame_strike);
+
+    void InterruptDancer()
+    {
+        Creature const* rune = GetCaster()->ToCreature();
+        Player* player = GetHitPlayer();
+        if (rune && IsFireTrialRune(*rune) && player && player->GetAreaId() == FireTrialArea)
+            ClearFireTrialStreak(*player);
+    }
+
+    void Register() override
+    {
+        AfterHit += SpellHitFn(spell_azshara_trial_flame_strike::InterruptDancer);
     }
 };
 
@@ -3326,6 +3410,8 @@ void AddSC_azshara()
     RegisterCreatureAI(npc_stone_cold_miner);
     RegisterCreatureAI(npc_ice_cold_sable_drake);
     RegisterCreatureAI(npc_azshara_trial_of_fire);
+    RegisterSpellScript(spell_azshara_trial_fire_safe_wave);
+    RegisterSpellScript(spell_azshara_trial_flame_strike);
     AddSC_azshara_blacken_command_post();
     RegisterSpellScript(spell_azshara_trial_fire_fizzle);
     RegisterAuraScript(spell_azshara_trial_fire_dancing);
