@@ -1,0 +1,317 @@
+// Real deployed spawns, scaled damage, periodic teleport, native tap and death.
+#define main UnusedInnFixtureMain
+#include "NativeDraenorInnGuests.cpp"
+#undef main
+#include "ConversationData.h"
+#include "MapManager.h"
+#include "PlayerDefines.h"
+#include "SmartScriptMgr.h"
+#include <fstream>
+
+void AddSC_stormwind_city();
+void AddSC_SmartScripts();
+
+namespace
+{
+constexpr uint32 Imposter = 37689;
+constexpr uint32 Disguise = 111307;
+constexpr uint32 Revealed = 111192;
+constexpr uint32 Credit = 114369;
+constexpr uint32 Phase = 7434;
+constexpr uint32 UpperSpawn = 11711850;
+constexpr uint32 ShawSpawn = 11711851;
+constexpr uint32 DemonicTeleport = 221758;
+constexpr uint32 Transport = 221760;
+
+void ShadowTable(char const* name, char const* filter)
+{
+    std::string const table = name;
+    std::string const seed = "detheroc_seed_" + table;
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + seed + " LIKE " + table).c_str());
+    WorldDatabase.DirectExecute(("INSERT INTO " + seed + " SELECT * FROM " + table + " WHERE " + filter).c_str());
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + table + " LIKE " + seed).c_str());
+    auto const definition = WorldDatabase.Query(("SHOW CREATE TABLE " + table).c_str());
+    Require(definition && definition->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+        "Expected an established temporary table before applying fixture changes");
+    WorldDatabase.DirectExecute(("INSERT INTO " + table + " SELECT * FROM " + seed).c_str());
+}
+
+void LoadScope()
+{
+    auto const* candidate = std::getenv("LEGION_IMPOSTER_COURTYARD_MIGRATION");
+    Require(candidate, "Missing the staged Detheroc migration");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    ShadowTable("creature_template", "entry IN(111307,111192,111313,111321)");
+    ShadowTable("creature", "guid IN(11711849,11711850,11711851)");
+    ShadowTable("creature_text", "CreatureID IN(111307,111192)");
+    ShadowTable("smart_scripts", "source_type=0 AND entryorguid IN(111307,111192,111313)");
+    ShadowTable("spell_target_position", "id IN(221758,221760,221776)");
+    ShadowTable("spell_script_names", "spell_id=221311");
+    // The disposable snapshot predates the already released grapple registration.
+    WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES (221311,'spell_stormwind_imposter_grapple')");
+    ShadowTable("conversation_creature", "entry=3183");
+    ShadowTable("conversation_actor", "entry=3183");
+    ShadowTable("conversation_data", "entry=3183");
+    for (unsigned repeat = 0; repeat < 2; ++repeat)
+    {
+        std::ifstream input(candidate);
+        Require(bool(input), "Cannot open the staged Detheroc migration");
+        for (std::string statement; std::getline(input, statement, ';');)
+            if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+    }
+    auto const rows = WorldDatabase.Query("SELECT COUNT(*) FROM smart_scripts WHERE entryorguid=111307 AND source_type=0 "
+        "AND ((id=2 AND action_type=3) OR (id=4 AND action_type=33))");
+    Require(rows && !rows->Fetch()[0].GetUInt32(), "The old template or unqualified death action survived");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    sObjectMgr->LoadScriptNames();
+    sObjectMgr->LoadCreatureTemplates();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_SmartScripts();
+    AddSC_stormwind_city();
+    sScriptMgr->SwapScriptContext(true);
+    DisableMgr::LoadDisables();
+    LoadRandomEnchantmentsTable();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sQuestDataStore->LoadQuests();
+    sSpellMgr->LoadSpellTargetPositions();
+    sScriptDataStore->LoadSpellScriptNames();
+    sScriptDataStore->ValidateSpellScripts();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sConversationDataStore->LoadConversationData();
+    sCreatureTextMgr->LoadCreatureTexts();
+    sSmartScriptMgr->LoadSmartAIFromDB();
+    sObjectMgr->LoadCreatures();
+}
+
+struct RolePlayer final : NativePlayer
+{
+    RolePlayer(WorldSession& session, Map& map, uint32 low, Position const& start, uint8 race)
+        : NativePlayer(&session, map, low, start)
+    {
+        SetRace(race);
+        SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_ROGUE);
+        setFactionForRace(race);
+        SetLevel(100);
+        InitDisplayIds();
+        GetMotionMaster()->Initialize();
+        SetPhaseId({Phase}, false);
+        SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
+        session.SetMap(&map);
+    }
+
+    ~RolePlayer() override { GetSession()->SetPlayer(nullptr); }
+
+    void Accept(bool staged)
+    {
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(Imposter);
+        Require(quest, "The original Imposter quest is missing");
+        AddQuest(quest, nullptr);
+        if (staged)
+        {
+            KilledMonsterCredit(111189);
+            KilledMonsterCredit(111190);
+        }
+    }
+
+    void Move(Position const& position)
+    {
+        GetMap()->PlayerRelocation(this, position.GetPositionX(), position.GetPositionY(),
+            position.GetPositionZ(), position.GetOrientation());
+    }
+};
+
+struct ScopedParty
+{
+    explicit ScopedParty(std::initializer_list<Player*> players) : Members(players)
+    {
+        Party.*Access(InnGroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(361458, 0);
+        for (auto* member : Members)
+        {
+            member->SetGroup(&Party, 0);
+            Group::MemberSlot slot;
+            slot.Guid = member->GetGUID();
+            slot.Class = member->getClass();
+            const_cast<Group::MemberSlotList&>(Party.GetMemberSlots()).push_back(slot);
+        }
+    }
+
+    ~ScopedParty()
+    {
+        for (auto* member : Members)
+            member->SetGroup(nullptr);
+    }
+
+    Group Party;
+    std::vector<Player*> Members;
+};
+
+void Pump(Creature& actor, uint32 milliseconds)
+{
+    for (uint32 step = 0; step < milliseconds; step += 50)
+    {
+        actor.Unit::Update(50);
+        actor.AI()->UpdateAI(50);
+        actor.GetMap()->MoveAllCreaturesInMoveList();
+    }
+}
+
+enum class Finisher { Player, Pet, Guardian };
+
+void CheckDefeat(uint8 race, Finisher finisher)
+{
+    Map map(0, 0, 0, DIFFICULTY_NONE);
+    map.LoadGrid(-8729.74f, 309.946f);
+    map.LoadGrid(-8702.96f, 314.622f);
+    auto* actor = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Disguise, UpperSpawn));
+    auto* shaw = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, 111313, ShawSpawn));
+    Require(actor && actor->IsAlive() && actor->AI() && shaw && actor->HasPhaseId(Phase),
+        "The original scoped Stormwind actors did not load");
+    Position const origin = actor->GetPosition();
+    Position const shawOrigin = shaw->GetHomePosition();
+    WorldSession playerSession(0, "Detheroc fixture owner", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    WorldSession memberSession(0, "Detheroc fixture member", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    WorldSession visitorSession(0, "Detheroc fixture visitor", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    RolePlayer player(playerSession, map, 361458, actor->GetNearPosition(1.0f, 0), race);
+    RolePlayer member(memberSession, map, 361459, actor->GetNearPosition(2.0f, 0), race);
+    RolePlayer visitor(visitorSession, map, 361460, actor->GetNearPosition(3.0f, 0), race);
+    auto const maximum = actor->GetMaxHealth();
+    Require(actor->getLevel() == 110 && maximum > 1, "The live disguise's combat stats are unavailable");
+    Require(player.DealDamage(actor, 100, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false) == 0,
+        "An unaccepted player could damage the actor");
+    player.Accept(false);
+    Require(player.DealDamage(actor, 100, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false) == 0,
+        "The fight accepted an attempt without the grapple and courtyard");
+    player.KilledMonsterCredit(111189);
+    player.KilledMonsterCredit(111190);
+    member.Accept(true);
+    visitor.Accept(true);
+    Require(player.GetQuestObjectiveData(Imposter, 111190) == 1, "Native prerequisite credit was not recorded");
+    player.SetPhaseId({1}, false);
+    Require(player.DealDamage(actor, 100, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false) == 0,
+        "The fight accepted the correct quest in a foreign phase");
+    player.SetPhaseId({Phase}, false);
+    if (finisher == Finisher::Player)
+        member.SetPhaseId({1}, false);
+
+    ScopedParty party({&player, &member});
+    if (finisher == Finisher::Player)
+    {
+        Require(player.Attack(actor, true), "Cannot start the abandon-and-retry attempt");
+        actor->AI()->AttackStart(&player);
+        player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+        Pump(*actor, 50);
+        Require(actor->HasAura(DemonicTeleport), "The abandoned attempt never entered the transition");
+        player.RemoveActiveQuest(Imposter);
+        Pump(*actor, 3100);
+        Require(!actor->HasAura(DemonicTeleport) && !actor->HasAura(Transport) &&
+            actor->GetEntry() == Disguise && actor->GetExactDist(&origin) < 1.f && actor->IsFullHealth(),
+            "Abandonment left the defeated disguise, stale cast or displaced actor in the barracks");
+        player.Accept(true);
+    }
+
+    Require(player.Attack(actor, true), "The eligible Rogue could not engage the original disguised actor");
+    actor->AI()->AttackStart(&player);
+    player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    uint64 const atReveal = actor->GetHealth();
+    Require(actor->IsAlive() && actor->GetEntry() == Disguise && atReveal == actor->CountPctFromMaxHealth(65) &&
+        !player.GetQuestObjectiveData(Imposter, Credit), "Opening burst skipped the actual transformation");
+    Pump(*actor, 50);
+    Require(actor->HasAura(DemonicTeleport), "The native preparation aura did not start");
+    player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    Require(actor->GetHealth() == atReveal && actor->IsAlive() && !player.GetQuestObjectiveData(Imposter, Credit),
+        "The native transition admitted a lethal hit or early credit");
+    Pump(*actor, 3100);
+    auto const* landing = sSpellMgr->GetSpellTargetPosition(Transport);
+    Require(landing && actor->GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 0.75f &&
+        actor->GetEntry() == Revealed && actor->GetNativeDisplayId() == 71569 && actor->getFaction() == 2074 &&
+        actor->GetHealth() == atReveal && actor->GetMaxHealth() == maximum && actor->isInCombat() &&
+        actor->IsDamageEnoughForLootingAndReward() && actor->GetLootRecipient() == &player,
+        "Real transport did not retain the hostile actor, health, combat, and tap");
+    Require(shaw->GetExactDist(landing->target_X - 1.0f, landing->target_Y + 1.0f, landing->target_Z) < 0.75f &&
+        shaw->GetExactDist(&shawOrigin) > 5.0f, "The existing friendly Shaw did not follow to the real lower floor");
+
+    player.Move(actor->GetNearPosition(1.0f, 0));
+    member.Move(actor->GetNearPosition(2.0f, 0));
+    visitor.Move(actor->GetNearPosition(3.0f, 0));
+    if (finisher == Finisher::Pet)
+    {
+        DungeonPet pet(member, map);
+        pet.SetPhaseId({Phase}, false);
+        pet.*Access(InnPetControlTag{}) = true;
+        pet.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    }
+    else if (finisher == Finisher::Guardian)
+    {
+        DungeonGuardian guardian(member, map);
+        guardian.SetPhaseId({Phase}, false);
+        guardian.*Access(InnPetControlTag{}) = true;
+        guardian.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    }
+    else
+        player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+
+    Require(!actor->IsAlive() && player.GetQuestObjectiveData(Imposter, Credit) == 1 &&
+        member.GetQuestObjectiveData(Imposter, Credit) == unsigned(finisher != Finisher::Player) &&
+        !visitor.GetQuestObjectiveData(Imposter, Credit),
+        "Actual death did not credit exactly the eligible tap group");
+    actor->AI()->JustDied(&player);
+    Require(player.GetQuestObjectiveData(Imposter, Credit) == 1 && !visitor.GetQuestObjectiveData(Imposter, Credit),
+        "A repeated death event duplicated or leaked native credit");
+    Require(origin.GetPositionZ() - actor->GetPositionZ() > 5.0f, "The corpse did not remain downstairs");
+    std::cout << "PASS actual Detheroc transformation, preserved health and tap, and "
+        << (finisher == Finisher::Pet ? "pet/group" : finisher == Finisher::Guardian ? "guardian/group" : "player/foreign phase")
+        << " death credit\n";
+}
+}
+
+int main(int argc, char** argv)
+{
+    int result = EXIT_SUCCESS;
+    try
+    {
+        auto const* config = std::getenv("LEGION_DIALOGUE_CONFIG");
+        Require(config, "The private Detheroc config is missing");
+        std::string error;
+        Require(sConfigMgr->LoadInitial(config, {}, error), "Could not read the private Detheroc config");
+        for (auto const* key : {"WorldDatabaseInfo","HotfixDatabaseInfo","CharacterDatabaseInfo","LoginDatabaseInfo"})
+        {
+            std::string const info = sConfigMgr->GetStringDefault(key, "");
+            auto const delimiter = info.find(';', 10);
+            Require(info.starts_with("127.0.0.1;") && delimiter != info.npos && info.substr(10, delimiter - 10) != "3306",
+                "The world, hotfix, character and auth databases must use the private fixture port");
+        }
+        InitializeDungeon(argc, argv);
+        Require(sObjectMgr->LoadTrinityStrings(), "Native system messages did not load");
+        auto fixture = CharacterDatabase.Query("SELECT DATABASE()");
+        Require(fixture && fixture->Fetch()[0].GetString() == "fixture_char", "Use an isolated character schema");
+        auto const worldIdentity = WorldDatabase.Query("SELECT @@port,@@datadir");
+        auto const characterIdentity = CharacterDatabase.Query("SELECT @@port,@@datadir");
+        Require(worldIdentity && characterIdentity && worldIdentity->Fetch()[0].GetUInt32() != 3306 &&
+            worldIdentity->Fetch()[0].GetUInt32() == characterIdentity->Fetch()[0].GetUInt32() &&
+            worldIdentity->Fetch()[1].GetString() == characterIdentity->Fetch()[1].GetString(),
+            "The world schema and disposable character fixture must share the same private database process");
+        LoadScope();
+        sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 100.f);
+        ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
+        HashMapHolder<Conversation>::SetSize(20000);
+        std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+        CheckDefeat(RACE_HUMAN, Finisher::Player);
+        CheckDefeat(RACE_ORC, Finisher::Pet);
+        CheckDefeat(RACE_HUMAN, Finisher::Guardian);
+    }
+    catch (std::exception const& error) { std::cerr << error.what() << '\n'; result = EXIT_FAILURE; }
+    sMapMgr->UnloadAll();
+    CharacterDatabase.Close();
+    LoginDatabase.Close();
+    WorldDatabase.Close();
+    HotfixDatabase.Close();
+    MySQL::Library_End();
+    return result;
+}

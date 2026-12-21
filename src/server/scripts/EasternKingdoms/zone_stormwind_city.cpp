@@ -30,8 +30,10 @@ EndContentData */
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
+#include "Group.h"
 #include "MoveSpline.h"
 #include "Player.h"
+#include "SmartAI.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 
@@ -45,6 +47,232 @@ constexpr uint64 FirstGrappleSpawn = 11711853;
 constexpr uint64 SecondGrappleSpawn = 11711854;
 constexpr uint32 FirstGrappleJump = 221316;
 constexpr uint32 SecondGrappleJump = 221506;
+constexpr uint32 ImposterCourtyard = 111190;
+constexpr uint32 ImposterDisguise = 111307;
+constexpr uint32 Detheroc = 111192;
+constexpr uint32 DetherocCredit = 114369;
+constexpr uint32 MathiasShaw = 111313;
+constexpr uint64 ImposterSpawn = 11711850;
+constexpr uint64 MathiasShawSpawn = 11711851;
+constexpr uint32 DemonicTeleport = 221758;
+constexpr uint32 DemonicTeleportLanding = 221760;
+constexpr uint32 RevealHealthPercent = 65;
+constexpr uint32 RevealTimeoutMs = 4500;
+
+struct npc_stormwind_imposter_detheroc final : SmartAI
+{
+    explicit npc_stormwind_imposter_detheroc(Creature* creature) : SmartAI(creature) { }
+
+    void Reset() override
+    {
+        if (IsImposter())
+        {
+            CancelTransition();
+            if (me->IsAlive() && me->GetEntry() == Detheroc)
+                me->UpdateEntry(ImposterDisguise, ALLIANCE, me->GetCreatureData());
+            if (Creature* shaw = me->GetMap()->GetCreature(_shaw))
+            {
+                Position home = shaw->GetHomePosition();
+                shaw->NearTeleportTo(home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(), home.GetOrientation());
+            }
+            _shaw.Clear();
+            SetCombatMove(true);
+        }
+        SmartAI::Reset();
+        if (IsImposter())
+            SetData(ImposterQuest, 1);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (!IsImposter() || CanParticipate(who ? who->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr, true))
+            SmartAI::MoveInLineOfSight(who);
+    }
+
+    void EnterEvadeMode() override
+    {
+        if (IsImposter())
+            CancelTransition();
+        SmartAI::EnterEvadeMode();
+    }
+
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType type) override
+    {
+        SmartAI::DamageTakenAfterScaling(attacker, damage, type);
+        if (!damage || !IsImposter())
+            return;
+
+        Player const* participant = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (_transitionRemaining || _beginTransition || !CanParticipate(participant, true))
+        {
+            damage = 0;
+            return;
+        }
+
+        if (me->GetEntry() != ImposterDisguise)
+            return;
+
+        uint64 const health = std::min(me->GetHealth(), me->GetHealth(attacker));
+        uint64 const threshold = std::max<uint64>(1, std::min(me->CountPctFromMaxHealth(RevealHealthPercent),
+            me->CountPctFromMaxHealth(RevealHealthPercent, attacker)));
+        if (health > threshold && damage < health - threshold)
+            return;
+
+        // Clamp the crossing hit before native damage application. Even a
+        // lethal opening hit must expose the real opponent before it can die.
+        damage = health > threshold ? uint32(health - threshold) : 0;
+        _transitionOwner = participant->GetGUID();
+        _beginTransition = true;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_transitionOwner && !HasParticipant())
+        {
+            EnterEvadeMode();
+            return;
+        }
+
+        if (_beginTransition)
+        {
+            _beginTransition = false;
+            _transitionRemaining = RevealTimeoutMs;
+            SetCombatMove(false);
+            me->CastStop();
+            Talk(0);
+            if (me->CastSpell(me, DemonicTeleport, true) != SPELL_CAST_OK || !me->HasAura(DemonicTeleport))
+                AbortTransition();
+            return;
+        }
+
+        if (_transitionRemaining)
+        {
+            auto const* landing = sSpellMgr->GetSpellTargetPosition(DemonicTeleportLanding);
+            if (landing && landing->target_mapId == me->GetMapId() &&
+                me->GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 0.75f &&
+                !me->HasAura(DemonicTeleport) && !me->HasAura(DemonicTeleportLanding))
+            {
+                if (!Reveal(*landing))
+                    AbortTransition();
+                _transitionRemaining = 0;
+                return;
+            }
+
+            if (diff >= _transitionRemaining)
+                AbortTransition();
+            else
+                _transitionRemaining -= diff;
+            return;
+        }
+
+        SmartAI::UpdateAI(diff);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        SmartAI::JustDied(killer);
+        if (!IsImposter() || me->GetEntry() != Detheroc || me->IsAlive())
+            return;
+
+        // The native tap supplies the reward group regardless of which pet or
+        // player landed the last blow. Use the actual killer only without a tap.
+        Player* owner = me->GetLootRecipient();
+        if (!owner && killer)
+            owner = killer->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (!owner)
+            return;
+
+        if (Group* group = owner->GetGroup())
+        {
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                if (Player* member = ref->getSource(); CanParticipate(member, false) && member->IsAtGroupRewardDistance(me))
+                    member->KilledMonsterCredit(DetherocCredit);
+        }
+        else if (CanParticipate(owner, false) && owner->IsAtGroupRewardDistance(me))
+            owner->KilledMonsterCredit(DetherocCredit);
+    }
+
+private:
+    bool IsImposter() const
+    {
+        return me->GetMapId() == 0 && me->GetDBTableGUIDLow() == ImposterSpawn &&
+            (me->GetEntry() == ImposterDisguise || me->GetEntry() == Detheroc) && me->HasPhaseId(LionRestPhase);
+    }
+
+    bool CanParticipate(Player const* player, bool requireAlive) const
+    {
+        return player && player->IsInWorld() && player->GetMap() == me->GetMap() && player->InSamePhase(me) &&
+            player->HasPhaseId(LionRestPhase) && !player->IsSpectator() && player->getClass() == CLASS_ROGUE &&
+            (player->IsAlive() || (!requireAlive && !player->GetCorpse())) &&
+            player->GetQuestStatus(ImposterQuest) == QUEST_STATUS_INCOMPLETE &&
+            player->GetQuestObjectiveData(ImposterQuest, SecondGrapple) &&
+            player->GetQuestObjectiveData(ImposterQuest, ImposterCourtyard) &&
+            !player->GetQuestObjectiveData(ImposterQuest, DetherocCredit);
+    }
+
+    bool Reveal(SpellTargetPosition const& landing)
+    {
+        uint64 const health = me->GetHealth();
+        uint32 const taggedDamage = me->m_PlayerDamageReq;
+        bool const inCombat = me->isInCombat();
+        if (!me->UpdateEntry(Detheroc, ALLIANCE))
+            return false;
+
+        me->SetHealth(std::min(health, me->GetMaxHealth()));
+        me->LowerPlayerDamageReq(taggedDamage);
+        if (inCombat)
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IN_COMBAT);
+        SetData(ImposterQuest, 2);
+
+        ObjectGuid const shawGuid = ObjectGuid::Create<HighGuid::Creature>(0, MathiasShaw, MathiasShawSpawn);
+        if (Creature* shaw = me->GetMap()->GetCreature(shawGuid); shaw && shaw->IsAlive() && shaw->InSamePhase(me))
+        {
+            _shaw = shawGuid;
+            shaw->NearTeleportTo(landing.target_X - 1.0f, landing.target_Y + 1.0f, landing.target_Z, landing.target_Orientation);
+        }
+        return true;
+    }
+
+    bool HasParticipant() const
+    {
+        Player* player = ObjectAccessor::GetPlayer(*me, _transitionOwner);
+        if (CanParticipate(player, true) && player->IsAtGroupRewardDistance(me))
+            return true;
+
+        Player* tap = me->GetLootRecipient();
+        Group* group = tap ? tap->GetGroup() : nullptr;
+        if (!group)
+            return false;
+
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            if (Player* member = ref->getSource(); CanParticipate(member, true) && member->IsAtGroupRewardDistance(me))
+                return true;
+
+        return false;
+    }
+
+    void AbortTransition()
+    {
+        TC_LOG_WARN("scripts.ai", "The Imposter Detheroc spawn %llu did not complete its native barracks transition",
+            static_cast<unsigned long long>(me->GetDBTableGUIDLow()));
+        SetCombatMove(true);
+        EnterEvadeMode();
+    }
+
+    void CancelTransition()
+    {
+        _transitionRemaining = 0;
+        _beginTransition = false;
+        _transitionOwner.Clear();
+        me->RemoveAurasDueToSpell(DemonicTeleport);
+        me->RemoveAurasDueToSpell(DemonicTeleportLanding);
+    }
+
+    uint32 _transitionRemaining = 0;
+    bool _beginTransition = false;
+    ObjectGuid _transitionOwner;
+    ObjectGuid _shaw;
+};
 
 class spell_stormwind_imposter_grapple final : public SpellScript
 {
@@ -177,4 +405,5 @@ void AddSC_stormwind_city()
 {
     new npc_102585_jace_for_dh_questline();
     RegisterSpellScript(spell_stormwind_imposter_grapple);
+    RegisterCreatureAI(npc_stormwind_imposter_detheroc);
 }
