@@ -3,6 +3,7 @@
 #undef LOST_ISLES_TOOL_CRATES_NATIVE_SUPPORT_ONLY
 
 #include "SmartScriptMgr.h"
+#include "CreatureTextMgr.h"
 #include "ScriptsData.h"
 #include "ScriptSystem.h"
 
@@ -61,7 +62,7 @@ void LoadLumberYardLoot(bool platform = false)
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(platform
-        ? "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(242692,242693,242696,242898,343713,242941) OR (map=648 AND id=39354)"
+        ? "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(242692,242693,242696,242898,343713,242941,242892) OR (map=648 AND id IN(39354,39456))"
         : "CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(242692,242693,242696,242898,343713,242941)");
     WorldDatabase.DirectExecute(platform
         ? "CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE map=648 AND (id BETWEEN 202607 AND 202614 OR id IN(205061,205065))"
@@ -99,7 +100,8 @@ void LoadLumberYardLoot(bool platform = false)
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE entryorguid=39354 AND source_type=0");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id=25213");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE script_waypoint SELECT * FROM legion_world.script_waypoint WHERE entry=47956");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry=47956");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE npc_spellclick_spells SELECT * FROM legion_world.npc_spellclick_spells WHERE npc_entry IN(47956,39456)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID=39456");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names");
         for (auto const* name : {"creature_template", "spell_script_names"})
@@ -133,6 +135,7 @@ void LoadLumberYardLoot(bool platform = false)
         sObjectMgr->LoadNPCSpellClickSpells();
         sScriptDataStore->LoadQuestStartScripts();
         sScriptSystemMgr->LoadScriptWaypoints();
+        sCreatureTextMgr->LoadCreatureTexts();
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
         AddSC_lost_isle();
         sScriptMgr->SwapScriptContext(true);
