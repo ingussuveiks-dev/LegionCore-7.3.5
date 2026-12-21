@@ -183,15 +183,29 @@ Player* FindAlunethGuidePlayer(Creature& guide, ObjectGuid const& previousPlayer
 
 namespace RunawayShredder
 {
+    constexpr uint32 BackupSource = 35196;
+    constexpr uint32 RearGate = 4745;
+    constexpr uint32 Arborcide = 14155;
+
     static bool HasWork(Player const& player)
     {
-        for (uint32 quest : {Quest, 14134u, 14135u, 14146u, 14155u})
+        for (uint32 quest : {Quest, 14134u, 14135u, 14146u, Arborcide})
         {
             QuestStatus status = player.GetQuestStatus(quest);
             if (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE)
                 return true;
         }
         return false;
+    }
+
+    static bool CanUseSource(Player const& player, Creature const& source)
+    {
+        if (source.GetEntry() == Source)
+            return HasWork(player);
+
+        QuestStatus const status = player.GetQuestStatus(Arborcide);
+        return source.GetEntry() == BackupSource && source.GetAreaId() == RearGate &&
+            (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE);
     }
 
     bool IsReprogrammed(Unit const& unit)
@@ -203,10 +217,10 @@ namespace RunawayShredder
     bool CanReprogram(Player* player, Creature* source)
     {
         if (!player || !source || !player->IsAlive() || !source->IsAlive() || source->IsDespawn() ||
-            source->GetEntry() != Source || !source->GetDBTableGUIDLow() || source->GetMapId() != Map ||
-            source->GetZoneId() != Zone || source->getFaction() != 35 || static_cast<uint32>(source->GetHealthPct()) > 10 ||
+            !source->GetDBTableGUIDLow() || source->GetMapId() != Map || source->GetZoneId() != Zone ||
+            source->getFaction() != 35 || (source->GetEntry() == Source && static_cast<uint32>(source->GetHealthPct()) > 10) ||
             !source->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) ||
-            player->GetVehicle() || player->isInFlight() || !HasWork(*player) ||
+            player->GetVehicle() || player->isInFlight() || !CanUseSource(*player, *source) ||
             !player->InSamePhase(source) || !player->IsWithinDistInMap(source, INTERACTION_DISTANCE) ||
             !player->IsWithinLOSInMap(source))
             return false;
@@ -238,7 +252,7 @@ namespace RunawayShredder
 
         auto* source = vehicle->GetMap()->GetCreature(vehicle->GetTargetGUID());
         return source && source->IsAlive() && !source->IsDespawn() && source->GetTargetGUID() == vehicle->GetGUID() &&
-            player->IsWithinDistInMap(source, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(source) && HasWork(*player);
+            player->IsWithinDistInMap(source, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(source) && CanUseSource(*player, *source);
     }
 
     void Board(Player& player, Creature& source, TempSummon& vehicle)
@@ -258,18 +272,18 @@ namespace RunawayShredder
         auto* player = passenger ? passenger->ToPlayer() : nullptr;
         if (!player || !vehicle || seat != Driver || !vehicle->GetTargetGUID() ||
             vehicle->GetSummonerGUID() != player->GetGUID() || player->GetVehicleBase() != vehicle ||
-            !vehicle->GetVehicleKit() || vehicle->GetVehicleKit()->GetPassenger(Driver) != player || !HasWork(*player))
+            !vehicle->GetVehicleKit() || vehicle->GetVehicleKit()->GetPassenger(Driver) != player)
             return;
 
         Creature* source = vehicle->GetMap()->GetCreature(vehicle->GetTargetGUID());
-        if (!source || source->IsDespawn() || source->GetTargetGUID() != vehicle->GetGUID())
+        if (!source || source->IsDespawn() || source->GetTargetGUID() != vehicle->GetGUID() || !CanUseSource(*player, *source))
             return;
 
         vehicle->SetTargetGUID(ObjectGuid::Empty);
         source->SetTargetGUID(ObjectGuid::Empty);
         source->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
         source->DespawnOrUnsummon(1000);
-        if (player->GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(Quest, Source))
+        if (source->GetEntry() == Source && player->GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE && !player->GetQuestObjectiveData(Quest, Source))
             player->KilledMonsterCredit(Source);
 
         // An abandoned, parked vehicle must not block a new capture for the lumber quest.
