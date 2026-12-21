@@ -160,6 +160,10 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         object.GetMapId() == 1 && object.GetZoneId() == 16 && object.GetDBTableGUIDLow() &&
         object.GetGOInfo()->GetLootId() == LivingIreThyme::Plant)
         return LivingIreThyme::Quest;
+    if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetEntry() == 195623 && object.GetMapId() == 1 &&
+        object.GetZoneId() == 16 && object.GetAreaId() == 4829 && object.GetDBTableGUIDLow() &&
+        object.GetGOInfo()->GetLootId() == 195623)
+        return 14258; // Goblin Mortar Shells in the Secret Lab.
     if (object.GetEntry() == 201579 && object.GetMapId() == 1 && object.GetDBTableGUIDLow() == 34909)
         return 14270; // Keystone Shard near the Naga Power Stone.
     if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1 && object.GetZoneId() == 16 &&
