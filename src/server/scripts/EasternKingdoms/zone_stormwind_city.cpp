@@ -27,6 +27,7 @@ EndScriptData */
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
@@ -38,6 +39,7 @@ EndContentData */
 #include "SmartAI.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include <mutex>
 
 namespace
@@ -61,6 +63,9 @@ constexpr uint32 DemonicTeleport = 221758;
 constexpr uint32 DemonicTeleportLanding = 221760;
 constexpr uint32 RevealHealthPercent = 65;
 constexpr uint32 RevealTimeoutMs = 4500;
+constexpr uint32 SlumberCloud = 109134;
+constexpr uint32 SummonSlumberCloud = 217012;
+constexpr uint32 SlumberCloudAura = 217018;
 constexpr uint32 ImposterReturn = 221776;
 constexpr uint32 ShawMenu = 20161;
 constexpr uint32 DalaranMap = 1220;
@@ -356,6 +361,7 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
         SmartAI::JustDied(killer);
         if (!IsImposter() || me->GetEntry() != Detheroc || me->IsAlive())
             return;
+        ClearSlumberClouds();
 
         // The native tap supplies the reward group regardless of which pet or
         // player landed the last blow. Use the actual killer only without a tap.
@@ -375,11 +381,61 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
             owner->KilledMonsterCredit(DetherocCredit);
     }
 
-private:
     bool IsImposter() const
     {
         return me->GetMapId() == 0 && me->GetDBTableGUIDLow() == ImposterSpawn &&
             (me->GetEntry() == ImposterDisguise || me->GetEntry() == Detheroc) && me->HasPhaseId(LionRestPhase);
+    }
+
+    bool CanCastSlumber() const
+    {
+        return IsImposter() && me->GetEntry() == Detheroc && me->IsAlive() && me->isInCombat() &&
+            !me->IsInEvadeMode() && !_transitionRemaining && HasParticipant();
+    }
+
+    bool IsSlumberTarget(Player const* target) const
+    {
+        return CanParticipate(target, true) && !target->HasPendingTeleport() &&
+            me->IsWithinDistInMap(target, 30.f) && me->IsWithinLOSInMap(target);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        SmartAI::JustSummoned(summon);
+        auto* cloud = summon->ToTempSummon();
+        if (!IsImposter() || !cloud || !IsOwnSlumberCloud(*cloud))
+            return;
+
+        // The ambient SmartAI row looks for a victim. This cloud is a stationary
+        // hazard, so have it use the same aura at its own position after the authored delay.
+        cloud->SetReactState(REACT_PASSIVE);
+        cloud->AddDelayedEvent(1000, [cloud]
+        {
+            Unit* summoner = cloud->GetSummoner();
+            auto* encounter = summoner && summoner->IsCreature() ?
+                CAST_AI(npc_stormwind_imposter_detheroc, summoner->ToCreature()->AI()) : nullptr;
+            if (encounter && encounter->CanCastSlumber() && cloud->IsInWorld() && !cloud->IsDespawn())
+                cloud->CastSpell(cloud, SlumberCloudAura, false);
+        });
+    }
+
+private:
+    bool IsOwnSlumberCloud(TempSummon const& cloud) const
+    {
+        return cloud.GetEntry() == SlumberCloud && cloud.GetSummonerGUID() == me->GetGUID() &&
+            cloud.GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SummonSlumberCloud;
+    }
+
+    void ClearSlumberClouds()
+    {
+        GuidList const clouds = *me->GetSummonList(SlumberCloud);
+        for (auto const& guid : clouds)
+            if (Creature* creature = me->GetMap()->GetCreature(guid))
+                if (auto* cloud = creature->ToTempSummon(); cloud && IsOwnSlumberCloud(*cloud) && !cloud->IsDespawn())
+                {
+                    cloud->RemoveAreaObject(SlumberCloudAura);
+                    cloud->UnSummon();
+                }
     }
 
     bool CanParticipate(Player const* player, bool requireAlive) const
@@ -444,6 +500,7 @@ private:
 
     void CancelTransition()
     {
+        ClearSlumberClouds();
         _transitionRemaining = 0;
         _beginTransition = false;
         _transitionOwner.Clear();
@@ -455,6 +512,51 @@ private:
     bool _beginTransition = false;
     ObjectGuid _transitionOwner;
     ObjectGuid _shaw;
+};
+
+class spell_stormwind_imposter_slumber final : public SpellScript
+{
+    PrepareSpellScript(spell_stormwind_imposter_slumber);
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({SummonSlumberCloud, SlumberCloudAura});
+    }
+
+    bool Load() override
+    {
+        auto* caster = GetCaster()->ToCreature();
+        _encounter = caster ? CAST_AI(npc_stormwind_imposter_detheroc, caster->AI()) : nullptr;
+        return _encounter && _encounter->IsImposter();
+    }
+
+    SpellCastResult CheckSlumber()
+    {
+        return _encounter->CanCastSlumber() ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void SelectTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([this](WorldObject const* target) { return !_encounter->IsSlumberTarget(target->ToPlayer()); });
+        Trinity::Containers::RandomResizeList(targets, 3);
+    }
+
+    void SummonCloud(SpellEffIndex effect)
+    {
+        PreventHitDefaultEffect(effect);
+        auto* target = GetHitPlayer();
+        if (_encounter->CanCastSlumber() && _encounter->IsSlumberTarget(target))
+            target->CastSpell(target, SummonSlumberCloud, true, nullptr, nullptr, GetCaster()->GetGUID());
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_stormwind_imposter_slumber::CheckSlumber);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_stormwind_imposter_slumber::SelectTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_stormwind_imposter_slumber::SummonCloud, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+    }
+
+    npc_stormwind_imposter_detheroc* _encounter = nullptr;
 };
 
 class spell_stormwind_imposter_grapple final : public SpellScript
@@ -588,6 +690,7 @@ void AddSC_stormwind_city()
 {
     new npc_102585_jace_for_dh_questline();
     RegisterSpellScript(spell_stormwind_imposter_grapple);
+    RegisterSpellScript(spell_stormwind_imposter_slumber);
     RegisterCreatureAI(npc_stormwind_imposter_detheroc);
     RegisterCreatureAI(npc_stormwind_imposter_shaw);
     RegisterCreatureAI(npc_dalaran_imposter_taoshi);

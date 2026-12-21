@@ -2,6 +2,7 @@
 // Taoshi proximity and ordinary turn-in on the isolated private database.
 #define IMPOSTER_DETHEROC_NATIVE_SUPPORT_ONLY
 #include "NativeImposterDetheroc.cpp"
+#include "AreaTriggerData.h"
 #include "GossipData.h"
 #include "GossipDef.h"
 #include "NPCPackets.h"
@@ -29,15 +30,15 @@ void ReplayMigration(char const* filename)
             WorldDatabase.DirectExecute(statement.c_str());
 }
 
-void LoadScope()
+void LoadScope(bool includeFog = false)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    ShadowTable("creature_template", "entry IN(98100,111307,111192,111313,111321)");
+    ShadowTable("creature_template", "entry IN(98100,109134,111307,111192,111313,111321)");
     ShadowTable("creature", "guid IN(272985,11711849,11711850,11711851)");
     ShadowTable("creature_text", "CreatureID IN(98100,111307,111192)");
-    ShadowTable("smart_scripts", "source_type=0 AND entryorguid IN(98100,111307,111192,111313)");
+    ShadowTable("smart_scripts", "source_type=0 AND entryorguid IN(98100,109134,111307,111192,111313)");
     ShadowTable("spell_target_position", "id IN(221088,221758,221760,221776)");
-    ShadowTable("spell_script_names", "spell_id IN(221311,221776)");
+    ShadowTable("spell_script_names", "spell_id IN(217003,221311,221776)");
     ShadowTable("conversation_creature", "entry IN(3183,3186)");
     ShadowTable("conversation_actor", "entry IN(3183,3186)");
     ShadowTable("conversation_data", "entry IN(3183,3186)");
@@ -46,6 +47,13 @@ void LoadScope()
     ShadowTable("gossip_menu_option", "MenuID IN(20090,20161)");
     ShadowTable("creature_queststarter", "id IN(98100,111313) OR quest IN(37494,37689)");
     ShadowTable("creature_questender", "id IN(98100,111313) OR quest IN(37494,37689)");
+    if (includeFog)
+    {
+        ShadowTable("areatrigger_template", "entry=7520");
+        ShadowTable("areatrigger_data", "entry=7520");
+        ShadowTable("areatrigger_actions", "entry=7520");
+        ShadowTable("areatrigger_scripts", "entry=7520");
+    }
     WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES (221311,'spell_stormwind_imposter_grapple')");
     ReplayMigration(std::getenv("LEGION_IMPOSTER_DETHEROC_RELEASED_MIGRATION"));
     auto const* candidate = std::getenv("LEGION_IMPOSTER_RETURN_MIGRATION");
@@ -56,6 +64,12 @@ void LoadScope()
         ReplayMigration(combat);
         ReplayMigration(combat);
     }
+    if (includeFog)
+        if (auto const* fog = std::getenv("LEGION_IMPOSTER_SLUMBER_MIGRATION"))
+        {
+            ReplayMigration(fog);
+            ReplayMigration(fog);
+        }
     auto const bindings = WorldDatabase.Query("SELECT COUNT(*) FROM smart_scripts WHERE entryorguid=98100 AND source_type=0");
     Require(bindings && bindings->Fetch()[0].GetUInt32() == 3, "The retained Taoshi starter and reward actions are missing");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -85,6 +99,12 @@ void LoadScope()
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+    if (includeFog)
+    {
+        ObjectAccessor::SetGuidSize(HighGuid::AreaTrigger, 100000);
+        sAreaTriggerDataStore->LoadAreaTriggerActionsAndData();
+        sAreaTriggerDataStore->LoadAreaTriggerScripts();
+    }
     sScriptDataStore->LoadSpellScriptNames();
     sScriptDataStore->ValidateSpellScripts();
     sConversationDataStore->LoadConversationData();
@@ -321,13 +341,14 @@ void CheckRoute(uint8 race, Route route, uint32 low)
 }
 }
 
+#ifndef IMPOSTER_RETURN_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     int result = EXIT_SUCCESS;
     try
     {
         InitializePrivateImposterFixture(argc, argv);
-        ImposterReturnFixture::LoadScope();
+        ImposterReturnFixture::LoadScope(std::getenv("LEGION_IMPOSTER_SLUMBER_MIGRATION") != nullptr);
         sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 100.f);
         ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
         HashMapHolder<Conversation>::SetSize(20000);
@@ -352,3 +373,4 @@ int main(int argc, char** argv)
     MySQL::Library_End();
     return result;
 }
+#endif
