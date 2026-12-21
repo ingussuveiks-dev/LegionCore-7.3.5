@@ -50,7 +50,7 @@ void LoadDeparture(char const* migration)
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(243122,243138,79300)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(243122,243138,79300,350400)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid=32689");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry=2908");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry=3196");
@@ -66,10 +66,15 @@ void LoadDeparture(char const* migration)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell=74025");
     if (migration && *migration)
     {
-        auto table = WorldDatabase.Query("SHOW CREATE TABLE conditions");
-        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The departure migration requires an isolated condition table");
+        for (auto const* name : {"conditions", "creature_queststarter"})
+        {
+            auto table = WorldDatabase.Query((std::string("SHOW CREATE TABLE ") + name).c_str());
+            Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+                "The departure migrations require isolated condition and quest starter tables");
+        }
         WorldDatabase.DirectExecute("ALTER TABLE conditions ADD PRIMARY KEY "
             "(SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3)");
+        WorldDatabase.DirectExecute("ALTER TABLE creature_queststarter ADD PRIMARY KEY (id,quest)");
         std::ifstream input(migration);
         Require(bool(input), "The staged departure migration must be readable");
         for (std::string statement; std::getline(input, statement, ';');)
@@ -119,6 +124,57 @@ void ChooseDeparture(LootPlayer& player, Creature& sassy)
         sassy.Unit::Update(100);
         player.Update(100);
     }
+}
+
+bool OffersQuest(LootPlayer& player, Creature& giver, uint32 quest)
+{
+    player.PrepareQuestMenu(giver.GetGUID());
+    return player.PlayerTalkClass->GetQuestMenu().HasItem(quest);
+}
+
+void CheckDocksideRecovery(LootPlayer& player, Map& destination, Creature& loyalist, ObjectGuid const& oldPackage)
+{
+    Abandon(player, Emissary);
+    Require(!player.HasItemCount(Package) && player.GetQuestStatus(Emissary) == QUEST_STATUS_NONE,
+        "Abandonment on the dock must withdraw the real quest item");
+    bool const available = OffersQuest(player, loyalist, Emissary);
+    Accept(player, loyalist, Emissary);
+    if (std::getenv("LEGION_LOST_ISLES_RECOVERY_BASELINE"))
+    {
+        Require(!available && !player.IsActiveQuest(Emissary) && !player.HasItemCount(Package),
+            "The original dockside receiver must reproduce the stranded quest state");
+        std::cout << "EXPECTED COUNTERFACTUAL The original dockside receiver cannot reissue Emissary after abandonment" << std::endl;
+        return;
+    }
+
+    Item const* package = player.GetItemByEntry(Package);
+    Require(available && package && package->GetGUID() != oldPackage && player.GetItemCount(Package) == 1 &&
+        player.GetQuestStatus(Emissary) == QUEST_STATUS_COMPLETE && !OffersQuest(player, loyalist, Message),
+        "The original dockside receiver must reissue a fresh single package through normal acceptance");
+    Accept(player, loyalist, Emissary);
+    Require(player.GetItemCount(Package) == 1 && player.GetItemByEntry(Package) == package,
+        "A repeated acceptance must leave the same unique delivery item");
+    Reward(player, loyalist, Emissary);
+    Require(player.GetQuestRewardStatus(Emissary) && !player.HasItemCount(Package) && !OffersQuest(player, loyalist, Emissary),
+        "The actual dockside reward must consume the replacement and close the recovery offer");
+    Accept(player, loyalist, Message);
+    Require(player.GetQuestStatus(Message) == QUEST_STATUS_COMPLETE && player.GetItemCount(Emblem) == 1,
+        "The real onward message must follow the recovered delivery");
+
+    LootPlayer visitor(KeepSession(destination, "Bladefist Bay recovery eligibility"), destination, 361411, loyalist.GetPosition());
+    PrepareVisitor(visitor, RACE_GOBLIN);
+    visitor.SetLevel(10);
+    StandWith(visitor, loyalist);
+    Require(!OffersQuest(visitor, loyalist, Emissary), "A visitor without Victory must not see the recovery offer");
+    Accept(visitor, loyalist, Emissary);
+    Require(!visitor.IsActiveQuest(Emissary) && !visitor.HasItemCount(Package),
+        "The dockside receiver must obey the original Victory prerequisite");
+    visitor.SetRewardedQuest(Victory);
+    Require(OffersQuest(visitor, loyalist, Emissary), "A qualified goblin left on the dock by older data must see the recovery offer");
+    Accept(visitor, loyalist, Emissary);
+    Require(visitor.GetQuestStatus(Emissary) == QUEST_STATUS_COMPLETE && visitor.GetItemCount(Package) == 1,
+        "A qualifying legacy arrival must receive the item through the original quest start");
+    std::cout << "PASS Dockside abandonment, unique reissue, reward and onward offer, Victory gate and legacy arrival" << std::endl;
 }
 
 void CheckDeparture()
@@ -184,6 +240,11 @@ void CheckDeparture()
     auto& loyalist = *Spawn(trip.Destination, 39609, 79300);
     StandWith(player, loyalist);
     Require(!player.HasAura(DeparturePhase), "The Lost Isles phase must clear at the destination");
+    if (std::getenv("LEGION_LOST_ISLES_DOCKSIDE_RECOVERY"))
+    {
+        CheckDocksideRecovery(player, trip.Destination, loyalist, packageGuid);
+        return;
+    }
     Reward(player, loyalist, Emissary);
     Require(player.GetQuestRewardStatus(Emissary) && !player.GetItemCount(Package), "The dockside Loyalist must consume the actual delivery");
     Accept(player, loyalist, Message);
