@@ -4,6 +4,7 @@
 #include "DraenorTormmok.h"
 #include "GossipDef.h"
 #include "ItemEnchantmentMgr.h"
+#include "MapManager.h"
 #include "NPCPackets.h"
 #include "SpellPackets.h"
 #include "ItemPackets.h"
@@ -173,6 +174,7 @@ void CheckFieldService(InnPlayer& owner, Map& home, Plot& plot)
     Accept(owner, *actor, swordQuest);
     Require(owner.GetQuestStatus(swordQuest) == QUEST_STATUS_INCOMPLETE &&
         !actor->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_REPAIR), "The native rank-three offer or early repair gate is wrong");
+    Require(actor->GetVirtualItemId(0) != 112011, "Tormmok adopted the recovered sword before it was returned");
     ReclaimSword(owner, *sword);
     Require(!owner.HasItemCount(118545), "The sword was granted before Dar'gud's death");
     owner.MoveTo(draenor, vizier->GetNearPosition(1.f, 0.f));
@@ -274,9 +276,12 @@ void CheckFieldService(InnPlayer& owner, Map& home, Plot& plot)
     ReclaimSword(owner, *sword);
     Require(owner.GetItemCount(118545) == 1 && owner.GetQuestStatus(swordQuest) == QUEST_STATUS_COMPLETE,
         "An eligible owner did not receive exactly one sword through the original click");
+    Require(actor->GetVirtualItemId(0) != 112011, "The pickup changed Tormmok's weapon before the turn-in");
     TakeReward(owner, *actor, swordQuest);
     Require(owner.GetQuestRewardStatus(swordQuest) && !owner.HasItemCount(118545) && actor->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_REPAIR),
         "The native sword turn-in must consume the quest item and unlock repairs");
+    Require(actor->GetVirtualItemId(0) == 112011 && actor->GetVirtualItemAppearanceMod(0) == 0,
+        "The native choice reward did not equip the recovered sword model");
     Require(owner.AddItem(25, 1), "Could not store the native durability specimen");
     auto* weapon = owner.GetItemByEntry(25);
     Require(weapon && weapon->GetUInt32Value(ITEM_FIELD_MAX_DURABILITY) > 1, "The native fixture weapon lacks durability");
@@ -317,6 +322,9 @@ void CheckFieldService(InnPlayer& owner, Map& home, Plot& plot)
     auto* stationed = FindGuest(plot, home, DraenorTormmok::BarracksActor);
     Require(stationed && !owner.HasAura(DraenorTormmok::Maintain), "Expiry must restore the stationed actor without calling the bodyguard");
     Require(CallFromBarracks(owner, *stationed), "Bodyguard service could not be requested after the real aura expired");
+    auto* recalled = DraenorTormmok::FindFieldActor(owner);
+    Require(recalled && recalled->GetGUID() != deceased && recalled->GetVirtualItemId(0) == 112011,
+        "A newly called bodyguard did not retain the recovered sword model after death");
     home.RemoveAllObjectsInRemoveList();
     std::cout << "PASS native Tormmok combat, rank rewards, ownership, capped reputation, sword retry, repairs and revival\n";
 }
@@ -528,6 +536,7 @@ int main(int argc, char** argv)
         CheckBarracks(RACE_ORC, 1153, baseline);
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }
+    sMapMgr->UnloadAll();
     CharacterDatabase.Close(); LoginDatabase.Close(); WorldDatabase.Close(); HotfixDatabase.Close(); MySQL::Library_End();
     return status;
 }

@@ -21,7 +21,7 @@ Arhīvā `build-extractors/bin/Release/fixed/2026-12-21-tormmok-bodyguard` sagla
 
 ## Pārbaudes klientā
 
-Klientā vēl jāpārbauda sarga redzamība un novietojums abās kazarmās, sekošana un kaujas ritms reālā skrējienā, darbības pēc atkārtotas pieslēgšanās un remonta logs. Dar’gud nāves replika, zobena izskata maiņas sākotnējā secība un pārējo Draenor pavadoņu ķēdes paliek auditā.
+Klientā vēl jāpārbauda sarga redzamība un novietojums abās kazarmās, sekošana un kaujas ritms reālā skrējienā, darbības pēc atkārtotas pieslēgšanās, remonta logs un zobena attēlojums. Dar’gud dialogi un pārējo Draenor pavadoņu ķēdes paliek auditā.
 
 ## Sākotnējās norises pierādījumi
 
@@ -30,3 +30,11 @@ Klientā vēl jāpārbauda sarga redzamība un novietojums abās kazarmās, seko
 Abās darba kvesta veidnēs atlīdzības burvestība ir 175316. 7.3.5 `SpellEffect` saglabā tās izsaukumus uz 175312 un 174113. Pirmajā ir divi nepiesaistīti darbību efekti ar vērtībām 175311 un 174112. Pārbaudītais DB2 vizuālo ierakstu ceļš no 175311 ved caur 44192 un 51100 uz ieroča izskatu 112011 ar `ItemAppearanceID` 23091. Abām 174112 un 174113 izvēlēm atbilstošie 50439 un 50440 izmanto 107420 ar izskatu 21869. Tas dod pārbaudāmus sākuma punktus mērķu un izskata maiņas labojumam. Šajā izpētē darba dati un izpildfails palika nemainīti.
 
 Pēc DB2 izpētes pārbaudes saglabāti 103 pierādījumu faili `build-extractors/bin/Release/fixed/2026-12-21-tormmok-weapon-visual-reference`. Vietējās zondes sākotnējie kļūdu iziešanas kodi ir saglabāti kopā ar laboto palaišanu. Zondei pievienota saistītā tabulas vecākieraksta kolonna, kuru darba serveris šīm vizuālajām tabulām nelasa. Pēdējā zonde beidzās ar kodu 0 bez jaunām avārijām, kļūdām vai pievienotiem `DBErrors.log` ierakstiem. Dzēsti četri atjaunojami zondes būves faili ar 11 598 029 baitiem. Saraksta SHA-256 ir `B8414BC94A8100DA50E21BC862D9F5DA2754D7230538A594A684B88B6CF846FC`.
+
+## Atgūtā zobena modelis
+
+Pēc faktiskās nodošanas un turpmākos pavadoņa izsaukumos serveris galvenās rokas modelim izmanto 7.3.5 vizuālajā ierakstā norādīto NPC ieroča izskatu 112011. Abām frakcijām vietējā zonde pārbaudīja, ka pieņemšana un paņemšana vēl saglabā veco modeli, bet faktiskā atlīdzības pakete un atkārtota izsaukšana piešķir atgūtā zobena modeli. Sākotnējā atlīdzības burvestība un uzdevuma priekšmeta daudzums paliek darba datos. Precīzs klienta izskats, tostarp iespējamie agrākās vizuālās auras pārklājumi, paliek klienta pārbaudē.
+
+Pirmajā zondē abi spēles norises gadījumi sasniedza gala pārbaudi, bet procesa slēgšanas laikā neaizvērta kartes apstrāde izraisīja `MapEntry::Instanceable` avāriju. Zondei pievienota servera standarta karšu slēgšana pirms datubāzu aizvēršanas. Labots arī testa vides nosaukuma filtrs un izņemti tikai pirmā mēģinājuma rezervētie testa ieraksti. Otrā zonde abās frakcijās pabeidza darbu ar kodu 0. Darba serveris startēja un apturējās bez jaunām avārijām, brīdinājumiem, kļūdām vai `DBErrors.log` ierakstiem. Darba `worldserver.exe` SHA-256 ir `B4B5A1324F945C754465615CAA9C68713678B9FB43EA8EBBD6CAF695083F975C`.
+
+Diagnostikas arhīvā `build-extractors/bin/Release/fixed/2026-12-21-tormmok-sword-appearance-stage` saglabātas 57 datnes. Trīs zondes failu dzēšana atbrīvoja 90 431 540 baitus. Saraksta SHA-256 ir `2CF53C6D54FB12D1763A0DAC92C3B586BFEEA8DBACAFA658BA235FB726E98A6B`. No abām izvietotajām būvēm papildus izņemti četri pagaidu EXE un saišu karšu dublikāti ar 361 314 876 baitiem pēc pārbaudes pret darba failiem un atrites kopiju. Saraksts ir `build-extractors/bin/Release/fixed/2026-12-21-tormmok-matching-stage-copies/deleted-build-files.json` ar SHA-256 `E22DF680080B2CFBCF61A39F552CE422B0E6D209FD300E43F418CF30C6301BB5`.

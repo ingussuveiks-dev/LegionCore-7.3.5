@@ -53,6 +53,7 @@ constexpr uint32 Vizier = 87538;
 constexpr uint32 Sword = 87541;
 constexpr uint64 SwordSpawn = 322394;
 constexpr uint32 SwordItem = 118545;
+constexpr uint32 RecoveredSwordAppearanceItem = 112011;
 }
 
 namespace
@@ -82,7 +83,12 @@ Player* FieldTormmokOwner(Creature& actor)
 void RefreshTormmokServices(Creature& actor, Player const& owner)
 {
     if (HasMasterOfArms(owner))
+    {
+        // The native 175311 attachment uses this NPC weapon's item appearance.
+        if (actor.GetVirtualItemId(0) != TormmokSword::RecoveredSwordAppearanceItem)
+            actor.SetVirtualItem(0, TormmokSword::RecoveredSwordAppearanceItem);
         actor.SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_VENDOR | UNIT_NPC_FLAG_REPAIR);
+    }
     else
         actor.RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_VENDOR | UNIT_NPC_FLAG_REPAIR);
 }
