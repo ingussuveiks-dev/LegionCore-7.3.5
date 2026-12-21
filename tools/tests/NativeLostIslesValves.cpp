@@ -1,11 +1,22 @@
 #define LOST_ISLES_LUMBER_YARD_SUPPORT_ONLY
 #include "NativeLostIslesLumberYardLoot.cpp"
 #undef LOST_ISLES_LUMBER_YARD_SUPPORT_ONLY
+#include "TemporarySummon.h"
+#include "Vehicle.h"
+
+struct SlavePitsScriptTick
+{
+    using Type = void (Map::*)();
+    friend Type Access(SlavePitsScriptTick);
+};
+template struct FixtureAccess<SlavePitsScriptTick, &Map::ScriptsProcess>;
 
 namespace
 {
 constexpr uint32 ShredderShutdown = 25200, ReleaseTheValves = 25204, GoodbyeSweetOil = 25207;
 constexpr uint32 SteamwheedleShark = 39354;
+constexpr uint32 BigRedButton = 205061, PlatformCredit = 39393, ExplosionController = 39383, SlavePits = 25213;
+constexpr uint32 Footbomb = 47956;
 constexpr uint32 SharkSpawns[] = {242690, 242691, 242697, 242698, 242699, 242702, 242703, 242706};
 constexpr SparePartCrate Valves[] = {{202609, 101812}, {202610, 101816}, {202611, 101814}, {202612, 101815}};
 
@@ -112,6 +123,67 @@ void CheckValves()
     Require(player.GetQuestRewardStatus(ReleaseTheValves) && player.GetQuestStatus(GoodbyeSweetOil) == QUEST_STATUS_INCOMPLETE,
         "The original control panel must accept the valve turn-in and offer the distinct platform quest");
     std::cout << "PASS Four native valve locks, matching quest activation, one credit each, real panel turn-in and next offer" << std::endl;
+
+    auto& button = FindLostIslesObject(map, BigRedButton, 101806);
+    auto& visualButton = FindLostIslesObject(map, 205065, 101788);
+    VisitMulgore(player, button);
+    Require(button.InSamePhase(&player) && !visualButton.InSamePhase(&player) && button.GetGOInfo()->spellCaster.spell == 73892,
+        "The original actionable red button must be distinct from its early visual copy");
+    WorldPackets::GameObject::GameObjectUse press{WorldPacket(CMSG_GAME_OBJ_USE)};
+    press.Guid = button.GetGUID();
+    player.GetSession()->HandleGameObjectUse(press);
+    Advance(player, 5000);
+    std::list<Creature*> controllers;
+    player.GetCreatureListWithEntryInGrid(controllers, ExplosionController, 45.f);
+    std::cout << "POINT Original button result: phase=" << player.GetPhaseMask()
+        << " status=" << player.GetQuestStatus(GoodbyeSweetOil) << " credit=" << player.GetQuestObjectiveData(GoodbyeSweetOil, PlatformCredit)
+        << " controllers=" << controllers.size() << std::endl;
+    Require(player.GetQuestStatus(GoodbyeSweetOil) == QUEST_STATUS_COMPLETE &&
+        player.GetQuestObjectiveData(GoodbyeSweetOil, PlatformCredit) == 1, "The original button must credit the platform objective");
+    player.GetSession()->HandleGameObjectUse(press);
+    Advance(player, 5000);
+    Require(player.GetQuestObjectiveData(GoodbyeSweetOil, PlatformCredit) == 1, "Repeating the button must preserve its single objective credit");
+    VisitMulgore(player, greely);
+    Reward(player, greely, GoodbyeSweetOil);
+    Require(player.GetQuestRewardStatus(GoodbyeSweetOil), "Greely must accept the completed platform quest");
+    VisitMulgore(player, greely);
+    if (!player.IsActiveQuest(SlavePits))
+        Accept(player, greely, SlavePits);
+    Require(player.IsActiveQuest(SlavePits), "Greely must lead a qualified player to The Slave Pits");
+    auto& sassy = *Spawn(map, 38387, 242898);
+    (map.*Access(SlavePitsScriptTick{}))();
+    Advance(player, 1500);
+    auto* uniform = player.GetVehicleBase() ? player.GetVehicleBase()->ToTempSummon() : nullptr;
+    Require(uniform && uniform->GetEntry() == Footbomb && uniform->GetSummonerGUID() == player.GetGUID() &&
+        uniform->GetVehicleKit()->GetPassenger(0) == &player, "The original acceptance must summon and board the Footbomb Uniform");
+    ObjectGuid const uniformGuid = uniform->GetGUID();
+    auto const& route = sScriptSystemMgr->GetPointMoveList(Footbomb);
+    Require(route.size() == 12 && route.back().uiPointId == 12, "The original Footbomb route must retain its twelve waypoints");
+    for (auto const& step : route)
+        map.LoadGrid(step.fX, step.fY);
+    for (uint32 elapsed = 0; elapsed < 180000 && player.GetVehicleBase(); elapsed += 100)
+    {
+        player.Unit::Update(100);
+        auto* currentUniform = map.GetCreature(uniformGuid);
+        Require(currentUniform != nullptr, "The player's original Footbomb Uniform must remain present through its route");
+        currentUniform->Update(100);
+        map.MoveAllCreaturesInMoveList();
+        map.RemoveAllObjectsInRemoveList();
+    }
+    if (player.IsBeingTeleportedNear())
+    {
+        WorldPackets::Movement::MoveTeleportAck ack{WorldPacket(CMSG_MOVE_TELEPORT_ACK)};
+        ack.MoverGUID = player.GetGUID();
+        player.GetSession()->HandleMoveTeleportAck(ack);
+    }
+    auto const& final = route.back();
+    Require(!player.GetVehicleBase() && !player.IsBeingTeleported() && player.GetUnitBeingMoved() == &player &&
+        player.GetExactDist(final.fX, final.fY, final.fZ) < 5.f && player.InSamePhase(&sassy),
+        "The native escort must end at the final waypoint in Sassy's phase and return movement to the player");
+    Move(player, sassy.GetNearPosition(1.0f, 0.f));
+    Reward(player, sassy, SlavePits);
+    Require(player.GetQuestRewardStatus(SlavePits), "The original Slave Pits Sassy must accept the handoff");
+    std::cout << "PASS Native red button credit, Greely's reward and The Slave Pits handoff to Sassy" << std::endl;
 }
 }
 
