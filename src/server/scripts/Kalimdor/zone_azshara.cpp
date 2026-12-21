@@ -57,6 +57,124 @@ constexpr uint32 CommandoDrop = 24434;
 constexpr uint32 CommandoStone = 36918;
 constexpr uint32 CommandoStoneSpawn = 97978;
 constexpr uint32 AndorelImage = 36924;
+
+namespace FadeToBlack
+{
+constexpr uint32 Quest = 24467;
+constexpr uint32 Katrana = 36638;
+constexpr uint32 KatranaSpawn = 99556;
+constexpr uint32 Malicion = 36649;
+constexpr uint32 MalicionSpawn = 99550;
+constexpr uint32 Kalecgos = 36689;
+constexpr uint32 Finisher = 69841;
+
+bool IsActor(Creature const& creature, uint32 entry, uint32 spawn)
+{
+    return creature.GetEntry() == entry && creature.GetMapId() == 1 && creature.GetDBTableGUIDLow() == spawn;
+}
+}
+
+struct npc_azshara_fade_malicion : SmartAI
+{
+    explicit npc_azshara_fade_malicion(Creature* creature) : SmartAI(creature) { }
+
+    void RememberParticipant(Player& player)
+    {
+        if (Eligible(player))
+        {
+            _participant = player.GetGUID();
+            _attempt = player.GetQuestCancellationReceipt(FadeToBlack::Quest);
+        }
+    }
+
+    void Reset() override
+    {
+        ClearParticipant();
+        SmartAI::Reset();
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        ClearParticipant();
+        SmartAI::JustDied(killer);
+    }
+
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        using namespace FadeToBlack;
+        if (!spell || spell->Id != Finisher || !IsActor(*me, Malicion, MalicionSpawn))
+        {
+            SmartAI::SpellHit(caster, spell);
+            return;
+        }
+
+        auto* summon = caster ? caster->ToTempSummon() : nullptr;
+        if (!me->IsAlive() || !summon || summon->GetEntry() != Kalecgos || summon->GetSummonerGUID() != me->GetGUID())
+            return;
+
+        ObjectGuid const participant = _participant;
+        auto const attempt = _attempt.lock();
+        bool const nativeTap = me->IsDamageEnoughForLootingAndReward() && me->GetLootRecipient();
+        SmartAI::SpellHit(caster, spell);
+
+        // A genuine player tap already dispatches the normal death credit.
+        if (me->IsAlive() || nativeTap || !attempt || attempt->load(std::memory_order_acquire))
+            return;
+
+        auto* player = ObjectAccessor::GetPlayer(*me, participant);
+        if (!player || !Eligible(*player) || player->GetQuestCancellationReceipt(Quest) != attempt)
+            return;
+
+        auto const reward = [this](Player* member)
+        {
+            if (member && member->IsInWorld() && (member->IsAlive() || !member->GetCorpse()) && me->InSamePhase(member) &&
+                member->IsAtGroupRewardDistance(me))
+                member->KilledMonsterCredit(FadeToBlack::Malicion, me->GetGUID());
+        };
+        if (auto* party = player->GetGroup())
+            party->BroadcastWorker(reward);
+        else
+            reward(player);
+    }
+
+private:
+    ObjectGuid _participant;
+    std::weak_ptr<QuestCancellationReceipt const> _attempt;
+
+    bool Eligible(Player const& player) const
+    {
+        return player.IsInWorld() && player.IsAlive() && me->InSamePhase(&player) && me->IsWithinDistInMap(&player, 30.0f) &&
+            player.GetQuestStatus(FadeToBlack::Quest) == QUEST_STATUS_INCOMPLETE;
+    }
+
+    void ClearParticipant()
+    {
+        _participant.Clear();
+        _attempt.reset();
+    }
+};
+
+struct npc_azshara_fade_katrana : SmartAI
+{
+    explicit npc_azshara_fade_katrana(Creature* creature) : SmartAI(creature) { }
+
+    void JustDied(Unit* killer) override
+    {
+        using namespace FadeToBlack;
+        if (IsActor(*me, Katrana, KatranaSpawn))
+        {
+            auto* participant = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            if (!participant && me->IsDamageEnoughForLootingAndReward())
+                participant = me->GetLootRecipient();
+            auto* malicion = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(1, Malicion, MalicionSpawn));
+            if (participant && malicion && malicion->IsAlive() && me->InSamePhase(malicion))
+                if (auto* ai = dynamic_cast<npc_azshara_fade_malicion*>(malicion->AI()))
+                    ai->RememberParticipant(*participant);
+        }
+
+        SmartAI::JustDied(killer);
+    }
+};
 constexpr uint32 SummonAndorelImage = 69589;
 constexpr uint32 CommandoSceneLifetime = 40000;
 constexpr uint32 CommandoSquadSpells[] = {69594, 69595, 69596, 69597, 69598};
@@ -2307,6 +2425,12 @@ void AddSC_azshara_commando_drop()
 
 void AddSC_azshara_grunwald_tower();
 
+void AddSC_azshara_fade()
+{
+    RegisterCreatureAI(npc_azshara_fade_katrana);
+    RegisterCreatureAI(npc_azshara_fade_malicion);
+}
+
 void AddSC_azshara()
 {
     AddSC_azshara_grunwald_tower();
@@ -2314,6 +2438,7 @@ void AddSC_azshara()
     AddSC_azshara_jarrodenus_combat();
     AddSC_azshara_ravencrest_stones();
     AddSC_azshara_lakeshore_survey();
+    AddSC_azshara_fade();
     new go_azshara_goblin_detonator();
     new condition_azsharite_rider();
     new condition_wings_of_steel_boarding();
