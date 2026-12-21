@@ -586,6 +586,20 @@ class InstanceRewardAuditTest(unittest.TestCase):
             self.assertNotIn("retired_route", record)
             self.assertEqual(record["findings"], findings)
 
+    def test_retired_nerzhul_challenge_still_reports_a_live_offer(self):
+        findings = ["quest_start_route_untraced", "quest_turn_in_route_untraced", "objective_actor_or_credit_route_untraced"]
+        base = {"id": 37263, "quest_info": 85, "disabled": False, "offer_reference": False, "findings": findings}
+        retired = dict(base)
+        classify_retired_route(retired)
+        self.assertEqual(retired["retired_route"], "Draenor Challenge Mode season")
+        self.assertEqual(retired["findings"], ["objective_actor_or_credit_route_untraced"])
+
+        for override in ({"offer_reference": True}, {"quest_info": 0}, {"id": 37152}):
+            active = {**base, **override}
+            classify_retired_route(active)
+            self.assertNotIn("retired_route", active)
+            self.assertEqual(active["findings"], findings)
+
     def test_retired_draenor_ring_preserves_independent_quests_and_known_offers(self):
         findings = ["quest_start_route_untraced", "quest_turn_in_route_untraced", "item_acquisition_untraced"]
         baseline = {"sort": -344, "disabled": False, "offer_reference": False, "findings": findings}

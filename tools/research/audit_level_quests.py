@@ -577,7 +577,7 @@ LOST_ISLES_SCRIPT_CREDIT = {
 RETIRED_QUESTS = (
     ("quest_info", 85, "Pandaria Challenge Mode season", {31519, 31520, 31522, 31523, 31524, 31525,
         31526, 31527, 31528, 31998, 32000, 32001, 32002, 32003, 32004, 32005, 32006, 32007}),
-    ("quest_info", 85, "Draenor Challenge Mode season", {37260, 37261, 37262, 37264, 37265, 37266,
+    ("quest_info", 85, "Draenor Challenge Mode season", {37260, 37261, 37262, 37263, 37264, 37265, 37266,
         37272, 37273, 37274, 37275, 37277, 37278, 37279}),
     ("quest_info", 83, "Pandaria legendary cloak", {31482, 32390, 32432, 32474, 32476, 32593, 32595, 32861, 33104}),
     ("sort", -344, "Warlords of Draenor legendary ring", {
