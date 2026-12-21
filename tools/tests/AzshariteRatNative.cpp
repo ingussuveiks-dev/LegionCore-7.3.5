@@ -16,6 +16,9 @@ namespace
 constexpr uint32 Befriending = 14377;
 constexpr uint32 FirstExperiment = 14385;
 constexpr uint32 RatExperiment = 14388;
+constexpr uint32 LabFires = 14308;
+constexpr uint32 CoreDelivery = 14310;
+constexpr uint32 Fireliminator = 49132;
 constexpr uint32 GreelySpawn = 98680;
 constexpr uint32 GormunganSpawn = 250495;
 constexpr uint32 Shrunkified = 68710;
@@ -54,7 +57,7 @@ void LoadRatExperiment()
     auto rows = WorldDatabase.Query(
 #include "NativeAzshariteRat.inc"
     );
-    Require(rows && rows->GetRowCount() == 3, "Missing the three native quest templates");
+    Require(rows && rows->GetRowCount() == 5, "Missing the native experiment and laboratory quest templates");
     auto& quests = sQuestDataStore->*Access(QuestVectorTag{});
     quests.resize(45089);
     sQuestDataStore->*Access(QuestMaxTag{}) = uint32(quests.size());
@@ -65,8 +68,8 @@ void LoadRatExperiment()
         const_cast<QuestMap&>(sQuestDataStore->GetQuestTemplates()).emplace(quest->GetQuestId(), quest);
     } while (rows->NextRow());
     auto objectives = WorldDatabase.Query("SELECT ID,QuestID,Type,StorageIndex,ObjectID,Amount,Flags,Flags2,TaskStep,Description,Bugged "
-        "FROM quest_objectives WHERE QuestID IN(14377,14385,14388) ORDER BY QuestID,StorageIndex");
-    Require(objectives && objectives->GetRowCount() == 4, "Native experiment objectives changed");
+        "FROM quest_objectives WHERE QuestID IN(14308,14310,14377,14385,14388) ORDER BY QuestID,StorageIndex");
+    Require(objectives && objectives->GetRowCount() == 9, "Native experiment and laboratory objectives changed");
     do
     {
         Field* fields = objectives->Fetch();
@@ -99,7 +102,7 @@ void LoadRatExperiment()
         "WHERE source_type=0 AND entryorguid IN(36077,36297,36437)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions AS SELECT * FROM legion_world.conditions "
         "WHERE (SourceTypeOrReferenceId=15 AND (SourceGroup BETWEEN 10780 AND 10786 OR SourceGroup=10797)) OR "
-        "(SourceTypeOrReferenceId=18 AND SourceGroup=36437)");
+        "(SourceTypeOrReferenceId=18 AND SourceGroup=36437) OR (SourceTypeOrReferenceId=22 AND SourceEntry=36077)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text AS SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36077,36297)");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadCreatures();
@@ -185,7 +188,7 @@ void CheckRatExperiment()
     {
         move(player, lab);
         hello(player, greely);
-        Require(shown(player, 10797, 0), "The native Greely option did not open");
+        Require(shown(player, 10797, 0) && !shown(player, 10797, 1), "An experiment participant should receive only the native shrinking choice");
         select(player, greely, 10797, 0);
         greely.Unit::Update(100);
         Tick(player, 100);
@@ -316,9 +319,32 @@ void CheckRatExperiment()
     Require(owner.CanRewardQuest(quest, false) && visitor.CanRewardQuest(quest, false) && !idle.IsAlive(),
         "An eligible nearby party member lost the native credit after an authentic mounted scare");
 
+    visitor.SetQuestSlot(visitor.FindQuestSlot(RatExperiment), 0);
+    visitor.RemoveActiveQuest(RatExperiment);
+    visitor.RemoveAurasDueToSpell(Shrunkified);
+    move(visitor, lab);
+    for (auto labQuest : {LabFires, CoreDelivery})
+    {
+        visitor.AddQuestAndCheckCompletion(sQuestDataStore->GetQuestTemplate(labQuest), nullptr);
+        visitor.DestroyItemCount(Fireliminator, 1, true);
+        hello(visitor, greely);
+        Require(!shown(visitor, 10797, 0) && shown(visitor, 10797, 1), "A lab participant without the tool must receive only the replacement choice");
+        select(visitor, greely, 10797, 1);
+        Require(visitor.GetItemCount(Fireliminator, false) == 1 && !visitor.HasAura(Shrunkified), "Replacing the tool must keep the original shrinking interaction separate");
+        visitor.SetQuestSlot(visitor.FindQuestSlot(labQuest), 0);
+        visitor.RemoveActiveQuest(labQuest);
+        visitor.DestroyItemCount(Fireliminator, 1, true);
+    }
+    visitor.AddQuestAndCheckCompletion(quest, nullptr);
+    visitor.AddQuestAndCheckCompletion(sQuestDataStore->GetQuestTemplate(LabFires), nullptr);
+    visitor.DestroyItemCount(Fireliminator, 1, true);
+    hello(visitor, greely);
+    Require(shown(visitor, 10797, 0) && shown(visitor, 10797, 1), "A player with both quests must see both choices");
+
     std::cout << "PASS Greely shrink, real native spell clicks, active attempt, mounted Squeak, native stun and exactly the selected rat.\n";
     std::cout << "PASS two independent riders, out-of-order click, rejected stun, abandonment, lost aura, replay and prior Gormungan choices.\n";
     std::cout << "PASS original eligible-group credit after a real rider scares Gormungan.\n";
+    std::cout << "PASS independent Greely shrinking and Fireliminator replacement choices.\n";
 }
 }
 

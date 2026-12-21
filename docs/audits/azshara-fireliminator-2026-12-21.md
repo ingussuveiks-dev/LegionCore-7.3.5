@@ -20,3 +20,11 @@ Atsevišķā zondes režīmā Torg Twocrush piedāvāja kvestu un atteica priek�
 ## Spēles klients
 
 Jāpārbauda Greely izvēles un atbildes attēlojums, aizvietošana pēc priekšmeta pazaudēšanas, uguns dzēšanas un praktikantu vizuālās reakcijas, kā arī abas nodošanas spēles klientā.
+
+## Kopīgās Greely izvēlnes regresija
+
+Ar aktuālajiem MySQL pasaules datiem `AzshariteRatNative.cpp` pārbaudīja Greely abas darbības vienā un tajā pašā izvēlnē. Ar aktīvu `14388` vien parādījās samazināšana. Ar aktīvu `14308` vai `14310` un trūkstošu Fireliminator parādījās aizstāšana, kas izsniedza vienu priekšmetu un neuzlika samazināšanas auru. Spēlētājam ar abiem kvestiem parādījās abas izvēles. Atkārtoti izgāja arī īsts žurkas sēdvietas ceļš, Gormungan atteikums spēlētājam uz zemes, abu neatkarīgo braucēju darbības, atmešana, neveiksmīgā apdullināšana, grupas ieskaite un abas iepriekšējās Gormungan izvēles.
+
+Sākotnējā zonde lasīja vecāku pasaules kopiju pirms žurkas labojuma. Pirmajā pārbaudē ar aktuālajiem datiem apstiprinājās žurkas darbības, bet zondē nebija ielādētas abas ugunsdzēsības kvestu veidnes, uz kurām atsaucas Greely nosacījumi. Gala zondē ielādēti visi pieci kvesti. Zonde un privātā datubāze pabeidza darbu ar kodu 0, bez jauniem brīdinājumiem, kļūdām, assertion, avāriju ziņojumiem vai papildinājumiem `DBErrors.log`. Pierādījumi glabājas lokāli `build-extractors/bin/Release/fixed/2026-12-21-azshara-greely-rat-retained/`. Klienta brauciens, samazināšanas un apdullināšanas attēlojums un abu ķēžu nodošanas logi vēl ir jāpārbauda. [Žurkas kvesta audits](azsharite-rat-2026-11-29.md)
+
+Ar SHA-256 pārbaudīti 64 arhīva faili. Manifesta SHA-256 ir `93F96E2A3BACCE5925B3678724262D600970D04EFA10D81660FCD78F32D87B58`. Noņemti trīs pagaidu būves faili ar kopā 65 255 887 baitiem.

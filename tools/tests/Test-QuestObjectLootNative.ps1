@@ -1228,7 +1228,7 @@ if($StoneCold){
 }
 if($AzshariteRat){
  $probeSource = "$PSScriptRoot/AzshariteRatNative.cpp"
- [IO.File]::WriteAllText("$out/NativeAzshariteRat.inc",$query+' " WHERE ID IN(14377,14385,14388)"')
+ [IO.File]::WriteAllText("$out/NativeAzshariteRat.inc",$query+' " WHERE ID IN(14308,14310,14377,14385,14388)"')
 }
 if($HackingConstruct){
  $probeSource = "$PSScriptRoot/HackingConstructNative.cpp"
