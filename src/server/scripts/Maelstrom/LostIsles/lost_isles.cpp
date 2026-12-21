@@ -9,6 +9,7 @@ Cosmetic toDo:
 #include "ScriptPCH.h"
 #include "ConditionMgr.h"
 #include "CreatureTextMgr.h"
+#include "DB2Stores.h"
 #include "GameObjectPackets.h"
 #include "GoblinEscapePods.h"
 #include "Group.h"
@@ -796,6 +797,126 @@ public:
     };
 };
 
+
+namespace
+{
+constexpr uint32 InfraredQuest = 14238;
+constexpr uint32 WildOverlookKilag = 35917;
+constexpr uint32 WildOverlookKilagSpawn = 190068;
+constexpr uint32 InfraredScout = 36100;
+constexpr uint32 InfraredScoutSummon = 68336;
+constexpr uint32 InfraredScoutMarker = 68338;
+constexpr uint32 ReplacementScout = 68346;
+constexpr uint32 LostScoutText = 36148;
+constexpr uint32 InfraredFocals = 49611;
+
+bool CanRequestInfraredScout(Player& player, Creature const& kilag)
+{
+    if (kilag.GetEntry() != WildOverlookKilag || kilag.GetDBTableGUIDLow() != WildOverlookKilagSpawn ||
+        !kilag.IsAlive() || !player.IsAlive() || player.IsSpectator() || player.HasPendingTeleport() ||
+        player.GetMapId() != 648 || player.GetZoneId() != 4720 || player.GetQuestStatus(InfraredQuest) != QUEST_STATUS_INCOMPLETE ||
+        !kilag.InSamePhase(&player) || !kilag.IsWithinDistInMap(&player, INTERACTION_DISTANCE) || !kilag.IsWithinLOSInMap(&player))
+        return false;
+
+    for (ObjectGuid const& guid : *player.GetSummonList(InfraredScout))
+        if (auto* scout = ObjectAccessor::GetCreature(player, guid); scout && scout->IsAlive() && !scout->IsDespawn() &&
+            scout->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == InfraredScoutSummon &&
+            scout->ToTempSummon() && scout->ToTempSummon()->GetSummonerGUID() == player.GetGUID())
+            return false;
+    return true;
+}
+}
+
+class aura_lost_isles_infrared_scout : public AuraScript
+{
+    PrepareAuraScript(aura_lost_isles_infrared_scout);
+
+    void DespawnScout(AuraEffect const*, AuraEffectHandleModes)
+    {
+        auto* player = GetTarget()->ToPlayer();
+        if (!player || player->GetGUID() != GetCasterGUID() || !player->FindMap())
+            return;
+
+        auto const summons = *player->GetSummonList(InfraredScout);
+        for (auto const& guid : summons)
+            if (auto* scout = ObjectAccessor::GetCreature(*player, guid); scout && !scout->IsDespawn() &&
+                scout->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == InfraredScoutSummon &&
+                scout->ToTempSummon() && scout->ToTempSummon()->GetSummonerGUID() == player->GetGUID())
+                scout->DespawnOrUnsummon();
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(aura_lost_isles_infrared_scout::DespawnScout, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+class spell_lost_isles_infrared_focals : public SpellScript
+{
+    PrepareSpellScript(spell_lost_isles_infrared_focals);
+
+    bool Load() override
+    {
+        auto const* item = GetCastItem();
+        return item && item->GetEntry() == InfraredFocals && item->GetOwnerGUID() == GetCaster()->GetGUID();
+    }
+
+    void CheckActiveFocals()
+    {
+        if (GetHitUnit() == GetCaster())
+            _switchingOff = GetCaster()->HasAura(GetSpellInfo()->Id, GetCaster()->GetGUID());
+    }
+
+    void SwitchOff()
+    {
+        if (_switchingOff)
+            GetCaster()->RemoveAurasDueToSpell(GetSpellInfo()->Id, GetCaster()->GetGUID());
+    }
+
+    void Register() override
+    {
+        BeforeHit += SpellHitFn(spell_lost_isles_infrared_focals::CheckActiveFocals);
+        AfterHit += SpellHitFn(spell_lost_isles_infrared_focals::SwitchOff);
+    }
+
+    bool _switchingOff = false;
+};
+
+class npc_lost_isles_infrared_kilag : public CreatureScript
+{
+public:
+    npc_lost_isles_infrared_kilag() : CreatureScript("npc_lost_isles_infrared_kilag") { }
+
+    bool OnGossipHello(Player* player, Creature* kilag) override
+    {
+        if (!CanRequestInfraredScout(*player, *kilag))
+            return false;
+
+        auto const* text = sBroadcastTextStore.LookupEntry(LostScoutText);
+        if (!text)
+            return false;
+        player->PrepareGossipMenu(kilag, kilag->GetCreatureTemplate()->GossipMenuId, true);
+        player->PlayerTalkClass->GetGossipMenu().AddMenuItem(-1, GossipOptionNpc::None,
+            DB2Manager::GetBroadcastTextValue(text, player->GetSession()->GetSessionDbLocaleIndex(), player->getGender()),
+            WildOverlookKilagSpawn, ReplacementScout, "", 0);
+        player->SendPreparedGossip(kilag);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* kilag, uint32 sender, uint32 action) override
+    {
+        if (sender != WildOverlookKilagSpawn || action != ReplacementScout)
+            return false;
+        player->PlayerTalkClass->ClearMenus();
+        player->PlayerTalkClass->SendCloseGossip();
+        if (CanRequestInfraredScout(*player, *kilag) && player->CastSpell(player, ReplacementScout, true) == SPELL_CAST_OK)
+        {
+            player->RemoveAurasDueToSpell(InfraredScoutMarker, player->GetGUID());
+            player->CastSpell(player, InfraredScoutMarker, true);
+        }
+        return true;
+    }
+};
 
 //Orc Scout
 class npc_orc_scout : public CreatureScript
@@ -3503,6 +3624,13 @@ class npc_trade_prince_gallywix_final : public CreatureScript
 void AddSC_lost_isles_mine_cart();
 void AddSC_lost_isles_final_confrontation();
 
+void AddSC_lost_isles_infrared()
+{
+    new npc_lost_isles_infrared_kilag();
+    RegisterAuraScript(aura_lost_isles_infrared_scout);
+    RegisterSpellScript(spell_lost_isles_infrared_focals);
+}
+
 void AddSC_lost_isles_weed_whacker()
 {
     using namespace LostIslesWeedWhacker;
@@ -3533,6 +3661,7 @@ void AddSC_lost_isles_intro()
 
 void AddSC_lost_isle()
 {
+    AddSC_lost_isles_infrared();
     RegisterGameObjectAI(go_lost_isles_oil_button);
     RegisterGameObjectAI(go_lost_isles_oil_fire);
     AddSC_lost_isles_mine_cart();
