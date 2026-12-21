@@ -1,0 +1,13 @@
+# Wash Out 14345
+
+Ergll piedāvā *Wash Out*, bet iepriekšējie darba dati prasīja atlīdzību par agrāko *The Way to a Mage’s Heart* 14133. TDB 735.00 saglabā vecā uzdevuma saņēmēju, un tā sākuma devēja attiecības tabulā nav. 26972 `QuestLineXQuest` 500 ierakstos 6809–6815 pēc Ergll uzdevumiem seko 14345 un pēc tam *Dressed to Impress* 14340. 14133 šajā secībā nav. Pirms Legion publicētie spēlētāju ziņojumi apraksta pāreju uz 14345 pēc Ergll darbiem, un 14133 ir atzīmēts kā novecojis. [The Way to a Mage’s Heart](https://www.wowhead.com/quest%3D14133/the-way-to-a-mages-heart)
+
+Darba migrācija aizstāj abas vecās addon saites ar pieņemšanas nosacījumiem. Jauns spēlētājs pieņem 14345 pēc atlīdzību saņemšanas par *A Little Pick-me-up* 14131, *That’s Just Rude!* 14132 un *Full of Hot Water* 14324. 14324 sākotnēji seko *Absorbent* 14323. Iepriekš saglabāta īsta 14133 atlīdzība ir otrs derīgs pieņemšanas ceļš. Katalogs atzīmē neizmantoto 14133 piedāvājumu kā novecojušu.
+
+Kontrolpārbaudē ar vecajiem datiem spēlētājs pēc visu trīs darbu atlīdzībām nevarēja pieņemt 14345. Labotajos datos pārbaudītas visas astoņas šo trīs atlīdzību kombinācijas un atsevišķs personāžs ar agrāko 14133 atlīdzību. Parastā Ergll piedāvājuma pieņemšana, nodošana Sorata Firespinner un 14340 pieejamība pārbaudīta abos derīgajos gadījumos. Pirmajā zondes mēģinājumā privātās nosacījumu tabulas izveide beidzās ar 1066. Pēc privātās tabulas ielādes un tās atslēgas pārbaudes kontrolpārbaude atkārtoja tieši pieņemšanas kļūdu. Galīgajā pārbaudē testa datubāze apstājās ar kodu 0, un testa personāžu ieraksti izņemti.
+
+`2026_12_21_74_azshara_wash_out_prerequisites.sql` darba datubāzē ir `RELEASED` ar SHA-1 `E1D297788C7A9C210DAC88ECD786720059B9008C`. Pēc palaišanas pārbaudītas visas četras 14345 pieņemšanas rindas. Darba `worldserver.exe` sasniedza gatavību un pašu palaistais process noslēdzās ar kodu 0. Galīgajā pārbaudē un darba palaišanā nebija jaunu avāriju, brīdinājumu vai `DBErrors.log` ierakstu.
+
+Izgāja visas 54 kataloga pārbaudes. Jaunajā 1.–100. līmeņa katalogā 14133 ir atzīmēts kā novecojis un 14345 ir četri darba pieņemšanas nosacījumi. 89 diagnostikas datnes arhivētas `build-extractors/bin/Release/fixed/2026-12-21-azshara-wash-out/`. Arhīva manifesta SHA-256 ir `77AAF5CFD8F35ADA093771D43CD9CB3480494FA18C97CB743FD061259756F277`. Noņemtas trīs pagaidu būves datnes, kopā 65 822 672 baiti. Dzēsto datņu manifesta SHA-256 ir `CC74B0220EB3DF330ACCD5CDB8C2E8F3B413394774AE95F912DE39FA00A30A97`.
+
+Klientā vēl jāpārbauda piedāvājuma parādīšanās pēc autentiskas Ergll uzdevumu iziešanas, Sorata nodošanas logs un nākamā uzdevuma piedāvājums.

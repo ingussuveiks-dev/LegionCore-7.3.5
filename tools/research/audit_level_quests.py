@@ -604,6 +604,7 @@ RETIRED_QUESTS = (
     ("quest_info", 130, "Pre-release Huge Highmountain Salmon variant absent from 26972", {41608}),
     ("sort", 9, "Northshire Valley campaign before Cataclysm", {6}),
     ("sort", 12, "Elwynn report and Stormwind shipment before Cataclysm", {39, 61}),
+    ("sort", 16, "Retired Ergll delivery superseded by Wash Out", {14133}),
     ("sort", 85, "Proof of Demise and the original Dillinger deliveries before Cataclysm", {374, 404, 426}),
     ("sort", 85, "Earlier Tirisfal patrol, plague and Bethor routes marked deprecated in TDB 735.00",
      {356, 360, 366, 369, 371, 372, 405, 408, 409, 410, 411, 431, 445, 492}),
