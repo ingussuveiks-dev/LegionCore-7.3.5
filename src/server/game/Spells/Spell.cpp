@@ -6590,6 +6590,10 @@ void Spell::TakeCastItem(bool questEffectSucceeded)
         m_spellInfo->Id == ArboretumSerpent::FeedHatchling || AzrajarStandard::ForSpell(m_spellInfo->Id)) && !questEffectSucceeded)
         return;
 
+    // Blastshadow's Soulstone is spent only after the actual corpse impact.
+    if (!questEffectSucceeded && m_spellInfo->Id == 73702 && m_CastItem->GetEntry() == 52481)
+        return;
+
     // TODO : research spell attributes or item flags
     bool alwaysDestroy = false;
     if (m_spellInfo->HasEffect(SPELL_EFFECT_GIVE_CURRENCY) || m_spellInfo->HasEffect(SPELL_EFFECT_GIVE_REPUTATION) || m_spellInfo->HasEffect(SPELL_EFFECT_ADD_GARRISON_FOLLOWER) || m_spellInfo->HasEffect(SPELL_EFFECT_LEARN_GARRISON_BUILDING))

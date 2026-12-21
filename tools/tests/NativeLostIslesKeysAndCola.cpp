@@ -23,7 +23,7 @@ constexpr uint32 Keys = 49424, Cola = 52483, RescueCola = 52484;
 constexpr Material Pilot{36129, 190178, Keys, 1};
 constexpr Material Overseer{39193, 242563, Cola, 1};
 
-enum class LostIslesFixture { KeysAndCola, Supplies, UpperDeck, Sling };
+enum class LostIslesFixture { KeysAndCola, Supplies, UpperDeck, Sling, Soulstone };
 
 void NormalizeLostIslesFixtureScripts()
 {
@@ -51,6 +51,7 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
     bool const supplies = fixture == LostIslesFixture::Supplies;
     bool const upperDeck = fixture == LostIslesFixture::UpperDeck || fixture == LostIslesFixture::Sling;
     bool const sling = fixture == LostIslesFixture::Sling;
+    bool const soulstone = fixture == LostIslesFixture::Soulstone;
     std::string quests = "(14237,14240,14241,14242,14243,14245,14326,24864,24958,25109,25110,25122,25123,25124,25125,25184,25213";
     if (upperDeck)
         quests += ",14445";
@@ -63,31 +64,38 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
     WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN" + quests).c_str());
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(190104,190105,190160,190178,190106,190664,190107,242591,242563,"
         "242570,242572,242575,242576,242579,242580,242582,242628,242630,242637)") +
-        (upperDeck ? " OR (map=648 AND (id=36176 OR guid IN(190064,190086,240739,240801)))" : "")).c_str());
+        (upperDeck ? " OR (map=648 AND (id=36176 OR guid IN(190064,190086,240739,240801)))" : "") +
+        (soulstone ? " OR (map=648 AND guid IN(242607,242608,242656,242657))" : "")).c_str());
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid IN(32689,101700,101714,101723,"
-        "101730,101735,101749,101750,101755,101756)") + (sling ? " OR guid IN(63398,101262)" : "")).c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(2908,35591,196439,201938,202552,202553,202554)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(202552,202553,202554)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template WHERE Entry IN(36103,36129,39193)");
+        "101730,101735,101749,101750,101755,101756)") + (sling ? " OR guid IN(63398,101262)" : "") +
+        (soulstone ? " OR (map=648 AND id=202574)" : "")).c_str());
+    WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template "
+        "WHERE entry IN(2908,35591,196439,201938,202463,202472,202552,202553,202554)") + (soulstone ? " OR entry=202574" : "")).c_str());
+    WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template "
+        "WHERE Entry IN(202552,202553,202554)") + (soulstone ? " OR Entry=202574" : "")).c_str());
+    WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE creature_loot_template SELECT * FROM legion_world.creature_loot_template "
+        "WHERE Entry IN(36103,36129,39193)") + (soulstone ? " OR Entry=39194" : "")).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE zoneId=4720");
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 AND SourceGroup=4720) OR "
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(14241,14242,14243,14244,14245,14326,14445,25110,25122,25123)) OR "
         "(SourceTypeOrReferenceId=13 AND SourceEntry IN(68386,68387,73603,73604,73631)) OR "
         "(SourceTypeOrReferenceId IN(1,30) AND SourceEntry IN(49424,52483,52484))") +
-        (sling ? " OR (SourceTypeOrReferenceId IN(14,15) AND SourceGroup=10808)" : "")).c_str());
+        (sling ? " OR (SourceTypeOrReferenceId IN(14,15) AND SourceGroup=10808)" : "") +
+        (soulstone ? " OR (SourceTypeOrReferenceId=13 AND SourceEntry=73702)" : "")).c_str());
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
     WorldDatabase.DirectExecute(sling ? "CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell IN(67852,67853,68421,68750,73065,73568,73607) OR (spell=67851 AND quest_start=14242)"
         : "CREATE TEMPORARY TABLE spell_area SELECT * FROM legion_world.spell_area WHERE spell IN(67852,67853,68421,73065,73568,73607) OR (spell=67851 AND quest_start=14242)");
     WorldDatabase.DirectExecute((std::string("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts WHERE "
         "(source_type=0 AND entryorguid IN(36112,36145,36161,36425,36470,36622,39199,38441,38647,38746,38409,38745))") +
-        (sling ? " OR (source_type=1 AND entryorguid=196439)" : "")).c_str());
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36112,36143,36161,36178,36425,36470,36622,39199,38441,38647,38746,38409,38745)");
+        (sling ? " OR (source_type=1 AND entryorguid=196439)" : "") +
+        (soulstone ? " OR (source_type=0 AND entryorguid IN(39194,39195))" : "")).c_str());
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID IN(36112,36143,36161,36178,36425,36470,36622,39194,39199,38441,38647,38746,38409,38745)");
     WorldDatabase.DirectExecute(upperDeck ? "CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id IN(14242,14326,14243)"
         : "CREATE TEMPORARY TABLE quest_start_scripts SELECT * FROM legion_world.quest_start_scripts WHERE id=14242");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE script_waypoint SELECT * FROM legion_world.script_waypoint WHERE entry IN(36143,36178,36505)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE waypoints SELECT * FROM legion_world.waypoints WHERE entry=38441");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names");
-    for (auto const* name : {"conditions", "creature_template", "spell_area", "spell_script_names", "gameobject_loot_template", "gameobject_template"})
+    for (auto const* name : {"conditions", "creature_template", "spell_area", "spell_script_names", "gameobject_loot_template", "gameobject_template", "smart_scripts"})
     {
         auto table = WorldDatabase.Query((std::string("SHOW CREATE TABLE ") + name).c_str());
         Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The quest probe requires isolated data before mutations");
@@ -119,6 +127,9 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
                 WorldDatabase.DirectExecute(statement.c_str());
     }
     NormalizeLostIslesFixtureScripts();
+    WorldDatabase.DirectExecute("UPDATE gameobject_template SET ScriptName='go_lost_isles_land_mine' WHERE entry=202472 AND type=10 AND Data12=202463 AND ScriptName=''");
+    WorldDatabase.DirectExecute("INSERT INTO spell_script_names SELECT 73425,'spell_lost_isles_mine_impact' WHERE NOT EXISTS ("
+        "SELECT 1 FROM legion_world.spell_script_names WHERE spell_id=73425 AND ScriptName='spell_lost_isles_mine_impact')");
     // Keep the original admits while making cola replenishment reproducible.
     WorldDatabase.DirectExecute("UPDATE gameobject_loot_template SET Chance=100 WHERE Item=52484");
     if (auto const* path = std::getenv("LEGION_LOST_ISLES_KEYS_COLA_MIGRATION"))
@@ -129,6 +140,15 @@ void LoadKeysAndCola(LostIslesFixture fixture = LostIslesFixture::KeysAndCola)
             if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
                 WorldDatabase.DirectExecute(statement.c_str());
     }
+    if (soulstone)
+        if (auto const* path = std::getenv("LEGION_LOST_ISLES_SOULSTONE_MIGRATION"))
+        {
+            std::ifstream input(path);
+            Require(bool(input), "The staged soulstone migration must be readable");
+            for (std::string statement; std::getline(input, statement, ';');)
+                if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+                    WorldDatabase.DirectExecute(statement.c_str());
+        }
     if (supplies)
     {
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE fishing_loot_template SELECT * FROM legion_world.fishing_loot_template WHERE Entry IN(0,4720)");

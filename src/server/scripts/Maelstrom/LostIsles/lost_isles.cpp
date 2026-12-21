@@ -1619,6 +1619,80 @@ class spell_lost_isles_mine_impact : public SpellScript
     }
 };
 
+class spell_lost_isles_destroy_soulstone : public SpellScript
+{
+    PrepareSpellScript(spell_lost_isles_destroy_soulstone);
+
+    static constexpr uint32 QuestId = 25123;
+    static constexpr uint32 Soulstone = 52481;
+    static constexpr uint32 Blastshadow = 39194;
+    static constexpr uint32 Credit = 39276;
+
+    bool CanUse(Player* player, Creature* boss)
+    {
+        Item const* stone = GetCastItem();
+        return player && player->GetMapId() == 648 && player->IsAlive() && player->CanContact() &&
+            !player->IsSpectator() && !player->HasPendingTeleport() &&
+            player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
+            stone && stone->GetEntry() == Soulstone && stone->IsInWorld() &&
+            Player::IsInventoryPos(stone->GetBagSlot(), stone->GetSlot()) &&
+            player->GetItemByGuid(stone->GetGUID()) == stone &&
+            boss && boss->GetEntry() == Blastshadow && boss->GetDBTableGUIDLow() &&
+            boss->IsInWorld() && boss->InSamePhase(player);
+    }
+
+    static bool IsEligibleCorpse(Player* player, Creature* boss)
+    {
+        return boss->getDeathState() == CORPSE &&
+            (boss->GetLootRecipient() == player ||
+                (player->GetGroup() && boss->GetLootRecipientGroup() == player->GetGroup()));
+    }
+
+    SpellCastResult CheckTarget()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto* target = GetExplTargetUnit();
+        auto* boss = target ? target->ToCreature() : nullptr;
+        if (!CanUse(player, boss))
+            return SPELL_FAILED_BAD_TARGETS;
+        if (boss->IsAlive())
+            return SPELL_FAILED_TARGET_NOT_DEAD;
+        if (!IsEligibleCorpse(player, boss))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        _attempt = player->GetQuestCancellationReceipt(QuestId);
+        _corpse = boss->GetGUID();
+        _corpseExpiry = boss->GetRemoveCorpseDelay();
+        return _attempt ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void DestroySoulstone(SpellEffIndex)
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto* boss = GetHitCreature();
+        if (!CanUse(player, boss) || !IsEligibleCorpse(player, boss) ||
+            boss->GetGUID() != _corpse || boss->GetRemoveCorpseDelay() != _corpseExpiry ||
+            !_attempt || _attempt->load(std::memory_order_acquire) ||
+            player->GetQuestCancellationReceipt(QuestId) != _attempt)
+            return;
+
+        uint32 const before = player->GetItemCount(Soulstone, false);
+        GetSpell()->TakeCastItem(true);
+        if (before && player->GetItemCount(Soulstone, false) == before - 1)
+            player->RewardPlayerAndGroupAtEvent(Credit, player);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_lost_isles_destroy_soulstone::CheckTarget);
+        OnEffectHitTarget += SpellEffectFn(spell_lost_isles_destroy_soulstone::DestroySoulstone, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+    ObjectGuid _corpse;
+    uint32 _corpseExpiry = 0;
+};
+
 class npc_wild_clucker : public CreatureScript
 {
 public:
@@ -3182,6 +3256,7 @@ void AddSC_lost_isle()
     new go_lost_isles_town_plunger();
     new go_lost_isles_land_mine();
     RegisterSpellScript(spell_lost_isles_mine_impact);
+    RegisterSpellScript(spell_lost_isles_destroy_soulstone);
     new npc_wild_clucker();
     new npc_wild_clucker_egg();
     new npc_hobart_grapplehammer();
