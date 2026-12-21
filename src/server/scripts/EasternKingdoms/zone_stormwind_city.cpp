@@ -27,6 +27,7 @@ EndScriptData */
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "AreaTriggerAI.h"
 #include "Containers.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -39,6 +40,7 @@ EndContentData */
 #include "SmartAI.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "StormwindImposterHay.h"
 #include "TemporarySummon.h"
 #include <mutex>
 
@@ -660,6 +662,240 @@ class spell_stormwind_imposter_grapple final : public SpellScript
         AfterCast += SpellCastFn(spell_stormwind_imposter_grapple::LaunchGrapple);
     }
 };
+
+using namespace StormwindImposterHay;
+
+struct npc_stormwind_imposter_hay_bale final : ScriptedAI
+{
+    explicit npc_stormwind_imposter_hay_bale(Creature* bale) : ScriptedAI(bale) { }
+
+    bool CanBeVisibleFor(WorldObject const* seer) const override
+    {
+        uint32 const bit = BaleBit(*me);
+        if (!bit)
+            return true;
+
+        auto* player = seer ? seer->ToPlayer() : nullptr;
+        if (!player || !IsOnRoute(*player))
+            return false;
+
+        return HasAvailableBale(*const_cast<Player*>(player), bit);
+    }
+};
+
+struct at_stormwind_imposter_hay_shelter final : AreaTriggerAI
+{
+    explicit at_stormwind_imposter_hay_shelter(AreaTrigger* area) : AreaTriggerAI(area) { }
+
+    void OnCreate() override
+    {
+        auto* player = GetOwner();
+        if (!player || !GetBale(*player) || player->CastSpell(player, Hidden, true) != SPELL_CAST_OK)
+            at->SetDuration(1);
+    }
+
+    void OnUpdate(uint32 diff) override
+    {
+        auto* player = GetOwner();
+        if (!player || !CanHide(*player) || !at->HasQuestObjectScope() || at->IsQuestObjectExpired() || !player->InSamePhase(at))
+        {
+            at->SetDuration(1);
+            return;
+        }
+
+        if (!_entered)
+        {
+            auto* bale = GetBale(*player);
+            if (bale && player->HasAura(Hidden) && Credit(*player, *bale))
+            {
+                _entered = true;
+                EndPatrolPursuit(*player);
+                return;
+            }
+            if (bale && !player->HasAura(Hidden) && diff < _waitingForProtection)
+            {
+                _waitingForProtection -= diff;
+                return;
+            }
+            at->SetDuration(1);
+            return;
+        }
+
+        if (player->HasAura(Hidden))
+        {
+            if (player->GetExactDist(at) <= Radius)
+                return;
+            _leftShelter = true;
+        }
+
+        at->SetDuration(1);
+    }
+
+    void OnRemove() override
+    {
+        if (auto* player = GetOwner(); player && player->HasAura(Hidden))
+        {
+            player->RemoveAurasDueToSpell(Hidden);
+            if (_leftShelter && CanHide(*player) && !at->IsQuestObjectExpired())
+                player->CastSpell(player, Protected, true);
+        }
+    }
+
+private:
+    Player* GetOwner() const
+    {
+        auto* caster = at->GetCaster();
+        return at->GetSpellId() == Shelter && at->GetRealEntry() == ShelterEntry && caster ? caster->ToPlayer() : nullptr;
+    }
+
+    Creature* GetBale(Player& player) const
+    {
+        auto* target = at->GetTarget();
+        auto* bale = target ? target->ToCreature() : nullptr;
+        return bale && at->GetExactDist(bale) < 0.1f && CanUse(player, *bale, Radius) ? bale : nullptr;
+    }
+
+    bool Credit(Player& player, Creature const& bale)
+    {
+        auto* status = player.getQuestStatus(QuestId);
+        if (!status)
+            return false;
+
+        uint32 const previous = status->SavedScriptData;
+        auto const count = player.GetQuestObjectiveData(QuestId, Bale);
+        status->SavedScriptData |= BaleBit(bale);
+        player.KilledMonsterCredit(Bale, bale.GetGUID(), Shelter);
+        if (player.GetQuestObjectiveData(QuestId, Bale) > count)
+        {
+            player.UpdateVisibilityForPlayer();
+            return true;
+        }
+
+        if (player.getQuestStatus(QuestId) == status)
+            status->SavedScriptData = previous;
+        return false;
+    }
+
+    static void EndPatrolPursuit(Player& player)
+    {
+        player.AttackStop();
+        UnitSet const attackers = *player.getAttackers();
+        for (auto* attacker : attackers)
+        {
+            if (!IsStormwindPatroller(*attacker) || !attacker->IsInMap(&player) || !attacker->InSamePhase(&player))
+                continue;
+
+            player.getHostileRefManager().deleteReference(attacker);
+            if (attacker->getVictim() == &player)
+                attacker->AttackStop();
+        }
+    }
+
+    uint32 _waitingForProtection = 500;
+    bool _entered = false;
+    bool _leftShelter = false;
+};
+
+class spell_stormwind_imposter_hay_shelter final : public SpellScript
+{
+    PrepareSpellScript(spell_stormwind_imposter_hay_shelter);
+
+    SpellCastResult CheckShelter()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto* bale = player ? player->GetMap()->GetCreature(GetOriginalTargetGUID()) : nullptr;
+        if (!player || !bale || !GetSpell()->IsTriggered() || !CanUse(*player, *bale, Radius) ||
+            player->GetAreaObject(Shelter))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_stormwind_imposter_hay_shelter::CheckShelter);
+    }
+};
+
+class spell_stormwind_imposter_hay_charge final : public SpellScript
+{
+    PrepareSpellScript(spell_stormwind_imposter_hay_charge);
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({Shelter, Hidden, Protected});
+    }
+
+    SpellCastResult CheckCharge()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto* bale = player ? player->GetMap()->GetCreature(GetOriginalTargetGUID()) : nullptr;
+        if (!player || !bale || !CanUse(*player, *bale, ChargeRange) || !player->movespline->Finalized() ||
+            player->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED) || player->GetAreaObject(Shelter))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        return SPELL_CAST_OK;
+    }
+
+    void RememberSpline(SpellEffIndex)
+    {
+        _priorSpline = GetCaster()->movespline->GetId();
+    }
+
+    void DelayShelter(SpellEffIndex effect)
+    {
+        // The default hit runs when the charge starts. A shelter belongs to the actual arrival.
+        PreventHitDefaultEffect(effect);
+        auto* player = GetCaster()->ToPlayer();
+        if (!player || player->movespline->Finalized() || player->movespline->GetId() == _priorSpline)
+            return;
+
+        auto* bale = player->GetMap()->GetCreature(GetOriginalTargetGUID());
+        auto const& destination = player->movespline->FinalDestination();
+        if (!bale || !CanUse(*player, *bale, ChargeRange) ||
+            bale->GetExactDist(destination.x, destination.y, destination.z) > Radius)
+            return;
+
+        ObjectGuid const baleGuid = bale->GetGUID();
+        uint32 const spline = player->movespline->GetId();
+        uint64 const delay = std::max<int32>(player->movespline->Duration(), 1) + 100u;
+        player->AddQuestDelayedEvent(QuestId, delay, [player, baleGuid, spline]
+        {
+            if (!CanHide(*player) || !player->movespline->Finalized() || player->movespline->GetId() != spline)
+                return;
+
+            auto* bale = player->GetMap()->GetCreature(baleGuid);
+            if (bale && CanUse(*player, *bale, Radius))
+                player->CastSpell(bale, Shelter, true);
+        });
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_stormwind_imposter_hay_charge::CheckCharge);
+        OnEffectLaunch += SpellEffectFn(spell_stormwind_imposter_hay_charge::RememberSpline, EFFECT_1, SPELL_EFFECT_CHARGE_DEST);
+        OnEffectHit += SpellEffectFn(spell_stormwind_imposter_hay_charge::DelayShelter, EFFECT_1, SPELL_EFFECT_CHARGE_DEST);
+    }
+
+    uint32 _priorSpline = 0;
+};
+
+class player_stormwind_imposter_hay_shelter final : public PlayerScript
+{
+public:
+    player_stormwind_imposter_hay_shelter() : PlayerScript("player_stormwind_imposter_hay_shelter") { }
+
+    void OnLogin(Player* player) override { ClearShelter(*player); }
+    void OnBeforeLogout(Player* player) override { ClearShelter(*player); }
+
+private:
+    static void ClearShelter(Player& player)
+    {
+        player.RemoveAurasDueToSpell(Hidden);
+        player.RemoveAurasDueToSpell(Protected);
+        player.RemoveAreaObject(Shelter);
+    }
+};
 }
 
 class npc_102585_jace_for_dh_questline : public CreatureScript
@@ -722,6 +958,11 @@ void AddSC_stormwind_city()
 {
     new npc_102585_jace_for_dh_questline();
     RegisterSpellScript(spell_stormwind_imposter_grapple);
+    RegisterCreatureAI(npc_stormwind_imposter_hay_bale);
+    RegisterAreaTriggerAI(at_stormwind_imposter_hay_shelter);
+    RegisterSpellScript(spell_stormwind_imposter_hay_charge);
+    RegisterSpellScript(spell_stormwind_imposter_hay_shelter);
+    new player_stormwind_imposter_hay_shelter();
     RegisterSpellScript(spell_stormwind_imposter_slumber);
     RegisterCreatureAI(npc_stormwind_imposter_detheroc);
     RegisterCreatureAI(npc_stormwind_imposter_shaw);

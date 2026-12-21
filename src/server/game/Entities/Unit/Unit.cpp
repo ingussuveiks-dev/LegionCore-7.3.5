@@ -17,6 +17,7 @@
  */
 
 #include "Unit.h"
+#include "StormwindImposterHay.h"
 #include "UnGoroObservations.h"
 #include "DreadscarRitualLoot.h"
 #include "ArboretumSerpent.h"
@@ -11505,6 +11506,9 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
     if (!victim || victim == this)
         return false;
 
+    if (StormwindImposterHay::ShelterPreventsAttack(*this, *victim))
+        return false;
+
     if (auto cre = ToCreature())
         if (cre->GetReactState() == REACT_ATTACK_OFF)
             return false;
@@ -15177,6 +15181,9 @@ bool Unit::_IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, Wo
 {
     // can't attack self
     if (!target || this == target)
+        return false;
+
+    if (StormwindImposterHay::ShelterPreventsAttack(*this, *target))
         return false;
 
     // The Marshal's Stand observation permits NPC targets only, including for autoattack.

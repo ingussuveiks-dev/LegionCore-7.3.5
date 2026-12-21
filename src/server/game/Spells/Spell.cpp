@@ -67,6 +67,7 @@
 #include "SharedDefines.h"
 #include "SpectatorAddon.h"
 #include "Spell.h"
+#include "StormwindImposterHay.h"
 #include "AzrajarStandard.h"
 #include "CharmingDeception.h"
 #include "VashjirTorrent.h"
@@ -642,6 +643,15 @@ void Spell::InitExplicitTargets(SpellCastTargets const& targets)
     m_targets = targets;
     m_originalTarget = targets.GetUnitTarget();
     m_originalTargetGUID = m_originalTarget ? m_originalTarget->GetGUID() : ObjectGuid::Empty;
+    // The bale supplies the shelter's destination. It is not a unit affected by the spell.
+    if (m_spellInfo->Id == StormwindImposterHay::Shelter && m_originalTarget &&
+        m_originalTarget->GetEntry() == StormwindImposterHay::Bale)
+    {
+        if (auto* player = m_caster->ToPlayer())
+            m_questItemCastReceipt = player->GetQuestCancellationReceipt(StormwindImposterHay::QuestId);
+        m_originalTarget = nullptr;
+        m_targets.RemoveObjectTarget();
+    }
     if (m_spellInfo->Id == DraenorShipwright::GrappleLaunch)
         if (GameObject const* grapple = targets.GetGOTarget())
             m_originalTargetGUID = grapple->GetGUID();
@@ -1103,6 +1113,23 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     if (targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_CASTER && targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_DEST)
     {
         ASSERT(false && "Spell::SelectImplicitNearbyTargets: received not implemented target reference type");
+        return;
+    }
+
+    if (effIndex == EFFECT_1 && targetType.GetTarget() == TARGET_DEST_NEARBY_ENTRY &&
+        (m_spellInfo->Id == StormwindImposterHay::Charge || m_spellInfo->Id == StormwindImposterHay::Shelter))
+    {
+        using namespace StormwindImposterHay;
+        auto* player = m_caster->ToPlayer();
+        auto* bale = player ? player->GetMap()->GetCreature(m_originalTargetGUID) : nullptr;
+        float const distance = m_spellInfo->Id == Charge ? ChargeRange : Radius;
+        if (bale && CanUse(*player, *bale, distance))
+            m_targets.SetDst(*bale);
+        else
+        {
+            SendCastResult(SPELL_FAILED_BAD_IMPLICIT_TARGETS);
+            finish(false);
+        }
         return;
     }
 
@@ -7548,6 +7575,9 @@ bool MulgoreCleansing::IsWellInRange(Well const& well, GameObject* focus, Player
 
 SpellCastResult Spell::CheckCast(bool strict)
 {
+    if (!m_spellInfo->IsPositive() && StormwindImposterHay::IsSheltered(*m_caster))
+        return SPELL_FAILED_PACIFIED;
+
     if (auto well = MulgoreCleansing::ForSpell(m_spellInfo->Id))
     {
         Player* player = m_caster->ToPlayer();

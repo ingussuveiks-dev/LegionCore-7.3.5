@@ -100,6 +100,7 @@
 #include "SkillExtraItems.h"
 #include "SocialMgr.h"
 #include "Spell.h"
+#include "StormwindImposterHay.h"
 #include "NespirahEscape.h"
 #include "LosingGround.h"
 #include "PrimalFury.h"
@@ -9990,8 +9991,22 @@ void Spell::EffectCreateAreaTrigger(SpellEffIndex effIndex)
 
     TC_LOG_DEBUG("spells", "Spell::EffectCreateAreaTrigger pos (%f %f %f) posMove(%f %f %f) HasDst %i", pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), posMove.GetPositionX(), posMove.GetPositionY(), posMove.GetPositionZ(), m_targets.HasDst());
 
+    ObjectGuid source;
+    if (GetSpellInfo()->Id == StormwindImposterHay::Shelter && triggerEntry == StormwindImposterHay::ShelterEntry)
+    {
+        using namespace StormwindImposterHay;
+        auto* player = caster->ToPlayer();
+        auto* bale = player ? player->GetMap()->GetCreature(m_originalTargetGUID) : nullptr;
+        if (!bale || !m_questItemCastReceipt || m_questItemCastReceipt->load(std::memory_order_acquire) ||
+            player->GetQuestCancellationReceipt(QuestId) != m_questItemCastReceipt || !CanUse(*player, *bale, Radius) ||
+            player->GetAreaObject(Shelter))
+            return;
+
+        source = bale->GetGUID();
+    }
+
     auto areaTrigger = new AreaTrigger;
-    if (!areaTrigger->CreateAreaTrigger(sObjectMgr->GetGenerator<HighGuid::AreaTrigger>()->Generate(), triggerEntry, caster, GetSpellInfo(), pos, posMove, this, ObjectGuid::Empty, 0, m_castGuid[0]))
+    if (!areaTrigger->CreateAreaTrigger(sObjectMgr->GetGenerator<HighGuid::AreaTrigger>()->Generate(), triggerEntry, caster, GetSpellInfo(), pos, posMove, this, source, 0, m_castGuid[0]))
         delete areaTrigger;
 }
 

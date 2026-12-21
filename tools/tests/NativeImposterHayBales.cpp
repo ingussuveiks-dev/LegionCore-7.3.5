@@ -1,0 +1,319 @@
+#define IMPOSTER_DETHEROC_NATIVE_SUPPORT_ONLY
+#include "NativeImposterDetheroc.cpp"
+#include "AreaTrigger.h"
+#include "MoveSpline.h"
+#include "QuestPackets.h"
+#include "SpellPackets.h"
+#include "StormwindImposterHay.h"
+#include <thread>
+
+namespace ImposterHayFixture
+{
+using namespace StormwindImposterHay;
+
+Position const Start{-8841.648f, 902.295f, 97.82f};
+constexpr uint32 Stealth = 1784;
+constexpr uint32 Patroller = 37944;
+constexpr uint64 PatrollerSpawn = 11712098;
+
+void ApplyPlacement(char const* migration)
+{
+    for (unsigned repeat = 0; repeat < 2; ++repeat)
+    {
+        std::ifstream input(migration);
+        Require(bool(input), "Cannot open the staged hay bale migration");
+        for (std::string statement; std::getline(input, statement, ';');)
+            if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+    }
+    auto const result = WorldDatabase.Query("SELECT COUNT(*) FROM creature WHERE guid BETWEEN 11712080 AND 11712082 "
+        "AND id=111249 AND map=0 AND PhaseId='7434'");
+    Require(result && result->Fetch()[0].GetUInt32() == 3, "The three reconstructed bales did not survive reapplying the migration");
+}
+
+void LoadScope(bool baseline, char const* migration)
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    ShadowTable("creature_template", "entry IN(98100,37944,111249,111307,111313)");
+    ShadowTable("creature", "guid BETWEEN 11712080 AND 11712094 OR guid=11712098");
+    ShadowTable("npc_spellclick_spells", "npc_entry=111249");
+    ShadowTable("conditions", "SourceTypeOrReferenceId=18 AND SourceGroup=111249 AND SourceEntry=221481");
+    ShadowTable("spell_script_names", "spell_id IN(217003,221311,221481,221482,221776)");
+    ShadowTable("areatrigger_template", "entry=8122");
+    ShadowTable("areatrigger_data", "entry=8122");
+    ShadowTable("areatrigger_actions", "entry=8122");
+    ShadowTable("areatrigger_scripts", "entry=12350");
+    if (migration)
+        ApplyPlacement(migration);
+    else
+    {
+        WorldDatabase.DirectExecute("INSERT IGNORE INTO conditions (SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,"
+            "ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3,NegativeCondition,ErrorTextId,ScriptName,Comment) "
+            "VALUES (18,111249,221481,0,0,9,0,37689,0,0,0,0,'','Imposter hay bale fixture requires the accepted quest')");
+        WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,spawnMask,PhaseId,position_x,position_y,position_z,orientation) "
+            "VALUES (11712080,111249,0,1519,5154,1,'7434',-8841.648,899.295,97.760,0),"
+            "(11712081,111249,0,1519,5154,1,'7434',-8838.648,905.295,97.948,0)");
+    }
+    if (!baseline)
+    {
+        if (!migration)
+        {
+            WorldDatabase.DirectExecute("UPDATE creature_template SET AIName='AggressorAI',ScriptName='' WHERE entry=37944");
+            WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,spawnMask,PhaseId,position_x,position_y,position_z,orientation) "
+                "VALUES (11712098,37944,0,1519,5154,1,'7434',-8842.8,902.2,97.810,0)");
+            WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_stormwind_imposter_hay_bale' WHERE entry=111249");
+            WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES "
+                "(221481,'spell_stormwind_imposter_hay_charge'),(221482,'spell_stormwind_imposter_hay_shelter')");
+            WorldDatabase.DirectExecute("INSERT INTO areatrigger_scripts (entry,ScriptName) VALUES (12350,'at_stormwind_imposter_hay_shelter')");
+        }
+        WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName=CASE entry "
+            "WHEN 98100 THEN 'npc_dalaran_imposter_taoshi' WHEN 111307 THEN 'npc_stormwind_imposter_detheroc' "
+            "WHEN 111313 THEN 'npc_stormwind_imposter_shaw' END WHERE entry IN(98100,111307,111313)");
+        WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES "
+            "(217003,'spell_stormwind_imposter_slumber'),(221311,'spell_stormwind_imposter_grapple'),"
+            "(221776,'spell_stormwind_imposter_return')");
+    }
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+
+    sObjectMgr->LoadScriptNames();
+    sObjectMgr->LoadCreatureTemplates();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    if (!baseline)
+        AddSC_stormwind_city();
+    sScriptMgr->SwapScriptContext(true);
+    DisableMgr::LoadDisables();
+    LoadRandomEnchantmentsTable();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadPlayerInfo();
+    sQuestDataStore->LoadQuests();
+    sConditionMgr->LoadConditions();
+    sObjectMgr->LoadNPCSpellClickSpells();
+    sSpellMgr->LoadSpellTargetPositions();
+    sScriptDataStore->LoadSpellScriptNames();
+    sScriptDataStore->ValidateSpellScripts();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sAreaTriggerDataStore->LoadAreaTriggerActionsAndData();
+    sAreaTriggerDataStore->LoadAreaTriggerScripts();
+    sObjectMgr->LoadCreatures();
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
+    ObjectAccessor::SetGuidSize(HighGuid::AreaTrigger, 100000);
+}
+
+void Click(RolePlayer& player, Creature const& bale)
+{
+    WorldPackets::Spells::SpellClick packet{WorldPacket(CMSG_SPELL_CLICK)};
+    packet.SpellClickUnitGuid = bale.GetGUID();
+    player.GetSession()->HandleSpellClick(packet);
+    player.Unit::Update(20);
+}
+
+void Advance(RolePlayer& player, uint32 time)
+{
+    for (uint32 elapsed = 0; elapsed < time; elapsed += 20)
+    {
+        player.Unit::Update(20);
+        if (auto* shelter = player.GetAreaObject(Shelter))
+            shelter->Update(20);
+    }
+}
+
+void Abandon(RolePlayer& player)
+{
+    WorldPackets::Quest::QuestLogRemoveQuest packet{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    packet.Entry = player.FindQuestSlot(QuestId);
+    Require(packet.Entry < MAX_QUEST_LOG_SIZE, "The active quest is not in the real quest log");
+    player.GetSession()->HandleQuestLogRemoveQuest(packet);
+    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_NONE, "The actual abandon packet did not cancel the quest");
+}
+
+void CheckRoute(Map& map, bool baseline, uint8 race, bool cancellation)
+{
+    WorldSession session(0, "Hay bale fixture", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    RolePlayer player(session, map, race == RACE_HUMAN ? 361458 : 361459, Start, race);
+    player.UpdateZone(1519, 5154);
+    player.SetPhaseId({StormwindImposterHay::Phase}, false);
+    for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
+        player.SetFloatValue(field, 1.0f);
+    auto* nearBale = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bale, FirstBaleSpawn));
+    auto* clickedBale = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bale, FirstBaleSpawn + 1));
+    Require(nearBale && clickedBale && player.GetExactDist(nearBale) < player.GetExactDist(clickedBale), "Both actual fixture anchors are required");
+
+    if (!baseline)
+    {
+        Click(player, *clickedBale);
+        Require(player.movespline->Finalized() && !player.canSeeOrDetect(clickedBale), "An unaccepted player could see or use a hay bale");
+    }
+    player.Accept(true);
+    Creature* patroller = nullptr;
+    if (!baseline && race == RACE_ORC)
+    {
+        patroller = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Patroller, PatrollerSpawn));
+        Require(patroller, "The isolated Stormwind patroller did not load");
+        // Establish combat independently of the still-unrestored city hostility rules.
+        patroller->setFaction(14);
+        Require(patroller->IsHostileTo(&player) && patroller->Attack(&player, true), "The Stormwind patroller could not engage the Horde Rogue");
+        Require(player.isInCombat() && patroller->getVictim() == &player, "The test did not start real guard combat");
+    }
+    Click(player, *clickedBale);
+    Require(!player.movespline->Finalized(), "The selected hay bale did not start a native charge");
+    auto const& end = player.movespline->FinalDestination();
+    Require(clickedBale->GetExactDist(end.x, end.y, end.z) < Radius && nearBale->GetExactDist(end.x, end.y, end.z) > Radius,
+        "The native charge selected a position other than the clicked hay bale");
+    Require(!player.HasAura(Hidden) && !player.GetQuestObjectiveData(QuestId, Bale) && !player.GetAreaObject(Shelter),
+        "The hay shelter counted or protected the player before arrival");
+
+    if (baseline)
+    {
+        Abandon(player);
+        Advance(player, 1000);
+        Require(player.GetAreaObject(Shelter) && !player.HasAura(Hidden), "The counterfactual did not reproduce the inactive indefinite shelter");
+        player.RemoveAreaObject(Shelter);
+        std::cout << "COUNTERFACTUAL the stock charge published an indefinite shelter after quest cancellation without protection\n";
+        return;
+    }
+
+    if (cancellation)
+    {
+        Abandon(player);
+        Advance(player, 1000);
+        Require(!player.HasAura(Hidden) && !player.GetAreaObject(Shelter), "Abandoning during movement left a shelter");
+        player.Move(Start);
+        player.Accept(true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        Click(player, *clickedBale);
+        Require(!player.movespline->Finalized(), "A valid new attempt could not launch the selected hay bale charge after abandonment");
+        Advance(player, 500);
+        Require(player.movespline->Finalized() && !player.GetAreaObject(Shelter), "The test missed the delayed native shelter spell");
+        Abandon(player);
+        player.Accept(true);
+        Advance(player, 2500);
+        Require(!player.HasAura(Hidden) && !player.GetAreaObject(Shelter) && !player.GetQuestObjectiveData(QuestId, Bale),
+            "The old airborne shelter advanced the new accepted attempt");
+        player.Move(Start);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        Click(player, *clickedBale);
+    }
+
+    Advance(player, 5000);
+    auto* shelter = player.GetAreaObject(Shelter);
+    std::cout << "POINT arrival distance=" << player.GetExactDist(clickedBale) << " spline=" << player.movespline->GetId()
+        << " finalized=" << player.movespline->Finalized() << " shelter=" << (shelter != nullptr)
+        << " protection=" << player.HasAura(Hidden) << " credit=" << player.GetQuestObjectiveData(QuestId, Bale) << '\n';
+    Require(shelter && shelter->HasQuestObjectScope() && shelter->GetRealEntry() == ShelterEntry &&
+        shelter->GetExactDist(clickedBale) < 0.1f && player.HasAura(Hidden) && player.GetQuestObjectiveData(QuestId, Bale) == 1,
+        "The real arrival did not publish the scoped shelter, native protection and once-only objective");
+    Require(!player.canSeeOrDetect(clickedBale) && player.canSeeOrDetect(nearBale), "A spent bale hid a different bale or remained visible");
+    if (patroller)
+    {
+        Require(player.IsImmunedToDamage(SPELL_SCHOOL_MASK_NORMAL) && patroller->getVictim() != &player &&
+            !patroller->Attack(&player, true), "The Stormwind patroller retained or reacquired the sheltered Rogue");
+        Require(!player.Attack(patroller, true) && player.CastSpell(patroller, 193315, false) == SPELL_FAILED_PACIFIED,
+            "The Rogue could attack with melee or Saber Slash from the shelter");
+    }
+    player.Move(Start);
+    shelter->Update(20);
+    shelter->Update(20);
+    Advance(player, 200);
+    Require(!player.HasAura(Hidden) && !player.GetAreaObject(Shelter) && player.HasAura(Protected) && player.HasAura(Stealth),
+        "Normal exit did not remove the shelter and apply the native protection and stealth");
+    if (patroller)
+    {
+        Require(patroller->getVictim() != &player && player.Attack(patroller, true),
+            "The original pursuit survived the shelter or the restriction persisted after exit");
+        player.AttackStop();
+        std::cout << "PASS the shelter removes patroller pursuit and blocks attacks until exit\n";
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    Click(player, *clickedBale);
+    Require(player.movespline->Finalized() && player.GetQuestObjectiveData(QuestId, Bale) == 1,
+        "Reusing a spent bale started movement or added credit");
+    Click(player, *nearBale);
+    Advance(player, 5000);
+    Require(player.GetQuestObjectiveData(QuestId, Bale) == 2 && player.HasAura(Hidden), "An independent hay bale did not remain usable");
+    Abandon(player);
+    if (auto* active = player.GetAreaObject(Shelter))
+    {
+        active->Update(20);
+        active->Update(20);
+    }
+    Require(!player.HasAura(Hidden) && !player.GetAreaObject(Shelter), "The abandoned route retained its protection or shelter");
+    std::cout << "PASS scoped hay bale charge, arrival, protection, exit, one-use and cancellation for race " << unsigned(race) << '\n';
+}
+
+void CheckPlacement(Map& map)
+{
+    struct Site
+    {
+        Position Approach;
+        uint32 Area;
+    };
+    Site const sites[] = {{{-8841.648f, 902.295f, 97.810f}, 5154}, {{-8703.92f, 466.02f, 96.230f}, 5149},
+        {{-8752.94f, 376.321f, 100.816f}, 5149}};
+    WorldSession session(0, "Hay bale placement fixture", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    RolePlayer player(session, map, 361460, sites[0].Approach, RACE_HUMAN);
+    for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
+        player.SetFloatValue(field, 1.0f);
+    player.Accept(true);
+    for (uint32 slot = 0; slot < std::size(sites); ++slot)
+    {
+        auto const& site = sites[slot];
+        map.LoadGrid(site.Approach.GetPositionX(), site.Approach.GetPositionY());
+        player.Move(site.Approach);
+        player.UpdateZone(1519, site.Area);
+        player.SetPhaseId({StormwindImposterHay::Phase}, false);
+        auto* bale = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bale, FirstBaleSpawn + slot));
+        Require(bale && bale->IsAlive() && player.canSeeOrDetect(bale) && player.IsWithinLOSInMap(bale), "A candidate hay bale is inaccessible");
+        float const floor = map.GetHeight(player.GetPhases(), bale->GetPositionX(), bale->GetPositionY(), bale->GetPositionZ() + 1.f,
+            true, 7.f, nullptr, &player);
+        std::cout << "POINT placement " << bale->GetDBTableGUIDLow() << " spawn Z=" << bale->GetPositionZ() << " floor=" << floor << '\n';
+        Require(std::abs(floor - bale->GetPositionZ()) < 0.3f, "The placed hay bale floats or sinks into the tested ground");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        Click(player, *bale);
+        Require(!player.movespline->Finalized(), "A deployed-coordinate hay bale did not start its native charge");
+        Advance(player, 5000);
+        auto* shelter = player.GetAreaObject(Shelter);
+        Require(shelter && shelter->GetTargetGuid() == bale->GetGUID() && player.HasAura(Hidden) &&
+            player.GetQuestObjectiveData(QuestId, Bale) == int32(slot + 1), "The migrated hay bale did not admit its own shelter");
+        player.Move(site.Approach);
+        Advance(player, 200);
+        Require(!player.GetAreaObject(Shelter) && !player.HasAura(Hidden), "The migrated shelter was not removed on exit");
+        std::cout << "PASS restored hay bale placement " << (FirstBaleSpawn + slot) << " floor=" << floor << '\n';
+    }
+}
+}
+
+int main(int argc, char** argv)
+{
+    int status = EXIT_SUCCESS;
+    try
+    {
+        InitializePrivateImposterFixture(argc, argv);
+        bool const baseline = std::getenv("LEGION_TORMMOK_BARRACKS_BASELINE") != nullptr;
+        auto const* placement = std::getenv("LEGION_IMPOSTER_RETURN_MIGRATION");
+        Require(!baseline || !placement, "The expected old behavior must use only isolated fixture placements");
+        ImposterHayFixture::LoadScope(baseline, placement);
+        auto const& shelterTiming = sSpellMgr->GetSpellInfo(StormwindImposterHay::Shelter)->GetMisc(DIFFICULTY_NONE)->MiscData;
+        std::cout << "POINT shelter missile speed=" << shelterTiming.Speed << " launch delay=" << shelterTiming.LaunchDelay << '\n';
+        std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+        Map map(0, 0, 0, DIFFICULTY_NONE);
+        map.LoadGrid(ImposterHayFixture::Start.GetPositionX(), ImposterHayFixture::Start.GetPositionY());
+        if (placement)
+            ImposterHayFixture::CheckPlacement(map);
+        else
+        {
+            ImposterHayFixture::CheckRoute(map, baseline, RACE_HUMAN, true);
+            if (!baseline)
+                ImposterHayFixture::CheckRoute(map, false, RACE_ORC, false);
+        }
+    }
+    catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }
+    sMapMgr->UnloadAll();
+    CharacterDatabase.Close(); LoginDatabase.Close(); WorldDatabase.Close(); HotfixDatabase.Close(); MySQL::Library_End();
+    return status;
+}

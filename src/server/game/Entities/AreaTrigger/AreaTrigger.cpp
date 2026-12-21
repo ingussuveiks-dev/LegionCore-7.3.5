@@ -28,6 +28,7 @@
 #include "Vehicle.h"
 #include "VMapFactory.h"
 #include "SharasdalWaveRide.h"
+#include "StormwindImposterHay.h"
 #include "TruthguardWinds.h"
 
 namespace
@@ -361,6 +362,10 @@ bool AreaTrigger::CreateAreaTrigger(ObjectGuid::LowType guidlow, uint32 triggerE
 
     if (caster)
         FillCustomData(caster);
+
+    if (info && info->Id == StormwindImposterHay::Shelter && triggerEntry == StormwindImposterHay::ShelterEntry)
+        if (auto* player = caster ? caster->ToPlayer() : nullptr)
+            player->BindQuestObject(StormwindImposterHay::QuestId, this);
 
     if (!GetMap()->AddToMap(this))
         return false;
