@@ -34,6 +34,7 @@ enum isle_quests
     QUEST_CHILDREN_OF_TURTLE                     = 24954, // Children of a Turtle God
     QUEST_VOLCANOTH                              = 24958, // Volcanoth!
     QUEST_OLD_FRIENDS                            = 25023, // Old Friends
+    QUEST_LETS_RIDE                              = 25100,
     QUEST_COLA_GIVE_YOU_IDEAS                    = 25110, // Kaja'Cola Gives You IDEAS! (TM)
     QUEST_MORALE_BOOST                           = 25122, // Morale Boost
     QUEST_WILD_MINE_CART_RIDE                    = 25184, // Wild Mine Cart Ride
@@ -93,6 +94,7 @@ enum isle_spells
     SPELL_ZVSBRB_DAMAGE_AURA                     = 72885, // Zombies vs. Super Booster Rocket Boots: Damage - Trigger
     SPELL_OF_BIND                                = 73135, // Old Friends: Quest Accept & Bind
     SPELL_OF_SUMMON_BOMBER                       = 73105, // Old Friends: Summon Flying Bomber
+    SPELL_LETS_RIDE_SUMMON_BASTIA                = 73532,
     SPELL_KCGYI_SUMMON_GREELY                    = 73603, // Kaja'Cola Gives You IDEAS! (TM): Summon Assistant Greely
     SPELL_FM_IZZY_FREED                          = 73613, // Free Their Minds: Izzy Freed
     SPELL_FM_GOOBER_FREED                        = 73614, // Free Their Minds: Gobber Freed
@@ -986,13 +988,54 @@ public:
         }
 
 
-        void PassengerBoarded(Unit* who, int8 /*seatId*/, bool apply) override
+        void PassengerBoarded(Unit* who, int8 seat, bool apply) override
         {
-            if (!apply || who->GetTypeId() != TYPEID_PLAYER)
+            Player* rider = who->ToPlayer();
+            if (!apply || !rider)
                 return;
 
-             PlayerOn = true;
-             Start(false, true, who->GetGUID());
+            if (auto* bastia = CoastRide())
+            {
+                if (seat != 0 || bastia->GetSummonerGUID() != rider->GetGUID() || !HasRideQuest(*rider) ||
+                    HasEscortState(STATE_ESCORT_ESCORTING))
+                    return;
+
+                _attempt = rider->GetQuestCancellationReceipt(QUEST_LETS_RIDE);
+                if (!_attempt || _attempt->load(std::memory_order_acquire))
+                    return;
+                _departure = me->GetPosition();
+            }
+
+            PlayerOn = true;
+            Start(false, true, rider->GetGUID());
+        }
+
+        void UpdateLifecycle(uint32 diff) override
+        {
+            auto* bastia = CoastRide();
+            if (!bastia || _arrived)
+                return;
+
+            Unit* summoner = bastia->GetSummoner();
+            Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+            auto* vehicle = me->GetVehicleKit();
+            Unit* passenger = vehicle ? vehicle->GetPassenger(0) : nullptr;
+            if (owner && HasRideQuest(*owner))
+            {
+                if (_attempt && owner == passenger && !_attempt->load(std::memory_order_acquire))
+                    return;
+                if (!_attempt && !passenger && diff < _boardingGrace)
+                {
+                    _boardingGrace -= diff;
+                    return;
+                }
+            }
+
+            if (passenger)
+                passenger->ExitVehicle();
+            if (_attempt && owner && owner->IsAlive() && owner->IsInWorld() && !owner->GetVehicle() && !owner->HasPendingTeleport())
+                owner->NearTeleportTo(_departure);
+            me->DespawnOrUnsummon();
         }
 
         void WaypointReached(uint32 i) override
@@ -1006,6 +1049,13 @@ public:
                 case 48:    // for NPC_BASTIA_2
                     if (Player* player = GetPlayerForEscort())
                     {
+                        if (CoastRide())
+                        {
+                            if (!_attempt || _attempt->load(std::memory_order_acquire) || player->GetVehicleBase() != me ||
+                                !HasRideQuest(*player))
+                                return;
+                            _arrived = true;
+                        }
                         SetEscortPaused(true);
                         player->ExitVehicle();
                     }
@@ -1024,6 +1074,24 @@ public:
                 PlayerOn = false;
             }
         }
+
+    private:
+        TempSummon* CoastRide() const
+        {
+            return me->GetMapId() == 648 && me->GetEntry() == NPC_BASTIA_2 &&
+                me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == SPELL_LETS_RIDE_SUMMON_BASTIA ? me->ToTempSummon() : nullptr;
+        }
+
+        static bool HasRideQuest(Player const& rider)
+        {
+            auto const status = rider.GetQuestStatus(QUEST_LETS_RIDE);
+            return rider.IsAlive() && (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE);
+        }
+
+        std::shared_ptr<QuestCancellationReceipt const> _attempt;
+        Position _departure;
+        uint32 _boardingGrace = 2000;
+        bool _arrived = false;
     };
 };
 
