@@ -2092,6 +2092,11 @@ void AddSC_azshara_jarrodenus_combat()
     RegisterSpellScript(spell_azshara_jarrodenus_hadouken);
 }
 
+void AddSC_azshara_blacken_command_post()
+{
+    RegisterCreatureAI(npc_azshara_blacken_blast);
+}
+
 void AddSC_azshara()
 {
     AddSC_azshara_jarrodenus_combat();
@@ -2112,7 +2117,7 @@ void AddSC_azshara()
     RegisterCreatureAI(npc_stone_cold_miner);
     RegisterCreatureAI(npc_ice_cold_sable_drake);
     RegisterCreatureAI(npc_azshara_trial_of_fire);
-    RegisterCreatureAI(npc_azshara_blacken_blast);
+    AddSC_azshara_blacken_command_post();
     RegisterSpellScript(spell_azshara_trial_fire_fizzle);
     RegisterAuraScript(spell_azshara_trial_fire_dancing);
     RegisterSpellScript(spell_stone_cold_lugging);
