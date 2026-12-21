@@ -337,6 +337,21 @@ class InstanceRewardAuditTest(unittest.TestCase):
             classify_retired_route(live)
             self.assertNotIn("retired_route", live)
 
+    def test_retired_ripple_paxton_and_liquid_stone_keep_loot_diagnostics(self):
+        baseline = {"disabled": False, "offer_reference": False,
+                    "findings": ["quest_start_route_untraced", "loot_entry_has_no_object_template_link"]}
+        for quest, sort in ((77, 47), (81, 1637), (345, 1519), (346, 1519), (347, 1519), (715, 3)):
+            record = {**baseline, "id": quest, "sort": sort}
+            live = {**record, "offer_reference": True}
+            wrong_category = {**record, "sort": 0}
+            classify_retired_route(record)
+            self.assertIn("retired_route", record)
+            self.assertEqual(record["findings"], ["loot_entry_has_no_object_template_link"])
+            for unchanged in (live, wrong_category):
+                classify_retired_route(unchanged)
+                self.assertNotIn("retired_route", unchanged)
+                self.assertEqual(unchanged["findings"], baseline["findings"])
+
     def test_retired_dustwallow_routes_preserve_the_released_onyxia_chain(self):
         baseline = {"sort": 15, "disabled": False, "offer_reference": False,
                     "findings": ["quest_start_route_untraced", "object_template_points_to_different_quest"]}
