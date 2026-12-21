@@ -154,6 +154,13 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 14216; // Ancient Stone Cask at the bottom of Lake Mennar.
     if (object.GetEntry() == 201579 && object.GetMapId() == 1 && object.GetDBTableGUIDLow() == 34909)
         return 14270; // Keystone Shard near the Naga Power Stone.
+    if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 1 && object.GetZoneId() == 16 &&
+        object.GetAreaId() == 4744 && object.GetDBTableGUIDLow())
+    {
+        uint32 const loot = object.GetGOInfo()->GetLootId();
+        if ((object.GetEntry() == 195447 && loot == 27445) || (object.GetEntry() == 195448 && loot == 27446))
+            return 14197; // Iron Stockpiles and Iron Ingots in Mountainfoot Strip Mine.
+    }
     if (object.GetEntry() == 209058 && object.GetMapId() == 1 && object.GetZoneId() == 1637)
         return 29401;
     if (object.GetEntry() == 209242 && object.GetMapId() == 0 && object.GetZoneId() == 1519)
