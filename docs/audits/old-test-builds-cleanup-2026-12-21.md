@@ -9,3 +9,11 @@ Lokālais dzēšanas manifests ir `build-extractors/bin/Release/fixed/2026-12-21
 Pēc *The Imposter* abu āķu izvietošanas dzēstas arī četras aizstātas atkāpšanās kopijas pirms *Trial of Shadow*, Waruk kalēja ķēdes un abiem Tormmok labojumiem. Dzēsti astoņi faili ar 722 339 610 baitiem. Pirms dzēšanas pārbaudītas 1017 diagnostikas datņu kontrolsummas četros attiecīgajos arhīvos un visu četru labojumu esamība `origin/main`. Saglabātas divas jaunākās atkāpšanās kopijas pirms *The Imposter* un Dar’gud pēcnāves sarunas labojuma.
 
 Pēc dzēšanas pārbaudītas darba bināru, saišu kartes, konfigurāciju, jauktā `DBErrors.log` un abu paturēto atkāpšanās kopiju kontrolsummas. `Crashes` mapē bija 0 failu. Dzēsto failu manifests ir `build-extractors/bin/Release/fixed/2026-12-21-superseded-quest-rollbacks/deleted-build-files.json` ar SHA-256 `FDEA77682E864882B907CCA090DD4A10FD6870BC292B163BE6B43A20D6105E37`.
+
+## Draenor 11.–13. decembra atkāpšanās būves
+
+No astoņām aizstātām Draenor atkāpšanās mapēm izņemti 24 būves faili ar 3 458 708 664 baitiem. C diska izmērītā brīvā vieta pieauga par 3 458 740 224 baitiem jeb 3,22 GiB. Pārbaudīti publicētie audita komiti un 1 977 diagnostikas faili septiņos arhīvos. Dzēsti tikai uzskaitītie izpildfaili, saišu kartes un būves bibliotēkas.
+
+Pirms un pēc dzēšanas sakrita 211 aizsargāto failu kontrolsummas. Pārbaudīti faktiskie linkera ievadi, abu darba serveru binārie faili un konfigurācija, jauktais `DBErrors.log` un divas jaunākās *The Imposter* atkāpšanās kopijas. Paturēti testu avoti, datubāzu kopijas un diagnostika. Tīrīšanas laikā abi spēles serveri bija apturēti, un kanoniskajā `Crashes` mapē bija 0 failu.
+
+Lokālais dzēšanas manifests ir `build-extractors/bin/Release/fixed/2026-12-21-retired-draenor-rollbacks/deleted-build-files.jsonl`. Tā SHA-256 ir `465EB48DCEB3FD6EFB934422D5EAD0676802E7AFD0D394A7D2403A55DB79D69E`.
