@@ -255,11 +255,15 @@ int main(int argc, char** argv)
     {
         InitializePrivateImposterFixture(argc, argv);
         ImposterReturnFixture::LoadScope();
+        sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 100.f);
         ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
         HashMapHolder<Conversation>::SetSize(20000);
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}, {1220, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+        CheckDefeat(RACE_HUMAN, Finisher::Player);
+        CheckDefeat(RACE_ORC, Finisher::Pet);
+        CheckDefeat(RACE_HUMAN, Finisher::Guardian);
         ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Shaw, 361461);
         ImposterReturnFixture::CheckRoute(RACE_ORC, ImposterReturnFixture::Route::Independent, 361462);
         ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Abandoned, 361463);

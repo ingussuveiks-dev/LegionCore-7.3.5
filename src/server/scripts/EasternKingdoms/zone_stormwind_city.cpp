@@ -271,6 +271,14 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
         SmartAI::EnterEvadeMode();
     }
 
+    void JustReachedHome() override
+    {
+        SmartAI::JustReachedHome();
+        // SmartAI's home path clears evade without calling the encounter reset.
+        if (IsImposter())
+            Reset();
+    }
+
     void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType type) override
     {
         SmartAI::DamageTakenAfterScaling(attacker, damage, type);
@@ -278,7 +286,7 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
             return;
 
         Player const* participant = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        if (_transitionRemaining || _beginTransition || !CanParticipate(participant, true))
+        if (me->IsInEvadeMode() || _transitionRemaining || _beginTransition || !CanParticipate(participant, true))
         {
             damage = 0;
             return;

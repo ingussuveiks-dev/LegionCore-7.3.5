@@ -241,6 +241,62 @@ void CheckDefeat(uint8 race, Finisher finisher)
     Require(shaw->GetExactDist(landing->target_X - 1.0f, landing->target_Y + 1.0f, landing->target_Z) < 0.75f &&
         shaw->GetExactDist(&shawOrigin) > 5.0f, "The existing friendly Shaw did not follow to the real lower floor");
 
+    if (finisher == Finisher::Player)
+    {
+        player.RemoveActiveQuest(Imposter);
+        Pump(*actor, 50);
+        Require(actor->IsInEvadeMode() &&
+            visitor.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false) == 0 &&
+            actor->IsAlive() && !visitor.GetQuestObjectiveData(Imposter, Credit),
+            "An eligible bystander's delayed hit killed or credited the resetting encounter");
+        Pump(*actor, 12000);
+        std::cout << "Evade reset: entry=" << actor->GetEntry() << " distance=" << actor->GetExactDist(&origin)
+            << " Shaw distance=" << shaw->GetExactDist(&shawOrigin) << " evading=" << actor->IsInEvadeMode()
+            << " health=" << actor->GetHealth() << '/' << actor->GetMaxHealth() << '\n';
+        Require(!actor->IsInEvadeMode() && !actor->isInCombat() && actor->GetExactDist(&origin) < 1.f &&
+            actor->IsFullHealth() && actor->GetEntry() == Disguise && shaw->GetExactDist(&shawOrigin) < 1.f &&
+            !actor->HasAura(DemonicTeleport) && !actor->HasAura(Transport) && !actor->GetLootRecipient(),
+            "After the lower-floor fight evaded, the original disguise, Shaw or tap did not reset");
+
+        player.Accept(true);
+        Require(player.Attack(actor, true), "Cannot pull again after the lower-floor fight evaded");
+        actor->AI()->AttackStart(&player);
+        player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+        Pump(*actor, 50);
+        Require(actor->HasAura(DemonicTeleport), "The retry did not begin its native preparation aura");
+
+        if (std::getenv("LEGION_IMPOSTER_REJECT_TRANSFER"))
+        {
+            // Force just the native teleport effect's in-flight rejection during the periodic cast.
+            actor->AddUnitState(UNIT_STATE_IN_FLIGHT);
+            bool castObserved = false;
+            for (unsigned elapsed = 0; elapsed < 3100; elapsed += 50)
+            {
+                Pump(*actor, 50);
+                castObserved |= actor->HasAura(Transport);
+            }
+            actor->ClearUnitState(UNIT_STATE_IN_FLIGHT);
+            Require(castObserved && actor->GetEntry() == Disguise && actor->GetExactDist(&origin) < 1.f &&
+                !player.GetQuestObjectiveData(Imposter, Credit), "The native spell did not reach its refused teleport case");
+            Pump(*actor, 3000);
+            Require(!actor->IsInEvadeMode() && !actor->isInCombat() && actor->IsFullHealth() &&
+                !actor->HasAura(DemonicTeleport) && !actor->HasAura(Transport) && !actor->GetLootRecipient() &&
+                shaw->GetExactDist(&shawOrigin) < 1.f,
+                "A refused teleport left the fight stuck or moved the friendly Shaw");
+
+            Require(player.Attack(actor, true), "Cannot pull again after native teleport refusal");
+            actor->AI()->AttackStart(&player);
+            player.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+            Pump(*actor, 50);
+            std::cout << "PASS refused native transfer left the disguise ready for another attempt\n";
+        }
+        Pump(*actor, 3100);
+        Require(actor->GetEntry() == Revealed && actor->GetLootRecipient() == &player &&
+            actor->GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 0.75f,
+            "The next ordinary attempt could not complete its native reveal");
+        std::cout << "PASS abandon after reveal and full retry\n";
+    }
+
     player.Move(actor->GetNearPosition(1.0f, 0));
     member.Move(actor->GetNearPosition(2.0f, 0));
     visitor.Move(actor->GetNearPosition(3.0f, 0));
