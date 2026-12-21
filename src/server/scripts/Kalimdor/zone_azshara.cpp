@@ -41,12 +41,14 @@ EndContentData */
 #include "LakeshoreSurvey.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "PassiveAI.h"
 #include "Player.h"
 #include "QuestData.h"
 #include "QuestObjectScope.h"
 #include "ScriptedCreature.h"
 #include "SmartAI.h"
 #include "SpellAuras.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
@@ -2342,6 +2344,241 @@ class spell_ice_cold_cryomatic : public SpellScript
     }
 };
 
+namespace AzuregosRefuge
+{
+constexpr uint32 Kalimdor = 1, Azshara = 16, Refuge = 1224;
+constexpr uint32 Portal = 196474, PortalSpawn = 139715;
+constexpr uint32 Anara = 37040, AnaraSpawn = 146771564, AnaraSpiritOption = 37040, Body = 37053;
+constexpr uint32 Azuregos = 36436, AzuregosSpawn = 250501, FinalMenu = 36877;
+constexpr uint32 RefugePhaseMask = 4;
+constexpr uint32 FindAzuregos = 14389, ConvinceAzuregos = 14390, TurningTheTables = 14391;
+constexpr uint32 ForceFall = 69814, Fall = 68744, SafeFall = 82655;
+constexpr uint32 Landing = 75404, DeathIllusion = 69812, CancelDeath = 69825;
+
+bool CanVisit(Player const& player)
+{
+    return player.IsAlive() && player.GetTeam() == HORDE && player.GetMapId() == Kalimdor &&
+        !player.GetQuestRewardStatus(TurningTheTables) &&
+        (player.IsActiveQuest(FindAzuregos) || player.GetQuestRewardStatus(FindAzuregos) ||
+            player.IsActiveQuest(ConvinceAzuregos) || player.IsActiveQuest(TurningTheTables));
+}
+
+bool IsInRefuge(Player const& player)
+{
+    return player.GetMapId() == Kalimdor && player.GetZoneId() == Azshara && player.GetAreaId() == Refuge;
+}
+
+bool IsAnara(Creature const& creature)
+{
+    return creature.GetEntry() == Anara && creature.GetDBTableGUIDLow() == AnaraSpawn && creature.GetMapId() == Kalimdor;
+}
+
+struct npc_azshara_refuge_azuregos : SmartAI
+{
+    explicit npc_azshara_refuge_azuregos(Creature* creature) : SmartAI(creature) { }
+
+    bool CanSpeakWith(Player const& player, float distance) const
+    {
+        return me->GetEntry() == Azuregos && me->GetDBTableGUIDLow() == AzuregosSpawn && me->GetMapId() == Kalimdor &&
+            CanVisit(player) && player.HasAura(DeathIllusion, player.GetGUID()) &&
+            me->IsWithinDistInMap(&player, distance) && me->IsWithinLOSInMap(&player);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        SmartAI::MoveInLineOfSight(who);
+        if (Player* player = who->ToPlayer())
+            Discover(*player);
+    }
+
+    void sGossipHello(Player* player) override
+    {
+        Discover(*player);
+        SmartAI::sGossipHello(player);
+    }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        auto const& shown = player->PlayerTalkClass->GetGossipMenu();
+        if (menu == FinalMenu && option == 0 && shown.GetMenuId() == menu && shown.GetItem(option) &&
+            CanSpeakWith(*player, INTERACTION_DISTANCE) && player->GetQuestStatus(ConvinceAzuregos) == QUEST_STATUS_INCOMPLETE)
+            player->CompleteQuest(ConvinceAzuregos);
+        SmartAI::sGossipSelect(player, menu, option);
+    }
+
+private:
+    void Discover(Player& player)
+    {
+        if (CanSpeakWith(player, 50.0f) && player.GetQuestStatus(FindAzuregos) == QUEST_STATUS_INCOMPLETE)
+            player.CompleteQuest(FindAzuregos);
+    }
+};
+
+class go_azshara_ambitious_reach : public GameObjectScript
+{
+public:
+    go_azshara_ambitious_reach() : GameObjectScript("go_azshara_ambitious_reach") { }
+
+    bool OnGossipHello(Player* player, GameObject* portal) override
+    {
+        if (portal->GetEntry() != Portal || portal->GetDBTableGUIDLow() != PortalSpawn || portal->GetMapId() != Kalimdor)
+            return false;
+
+        if (CanVisit(*player) && !player->IsSpectator() && !player->GetVehicle() &&
+            !player->GetTransport() && !player->isInFlight() && !player->HasPendingTeleport() &&
+            !player->HasAura(Fall) && !player->HasAura(DeathIllusion) && portal->isSpawned() &&
+            !portal->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE) && portal->InSamePhase(player) &&
+            portal->IsWithinDistInMap(player, portal->GetInteractionDistance()) && portal->IsWithinLOSInMap(player))
+            portal->CastSpell(player, ForceFall);
+
+        return true;
+    }
+};
+
+class spell_azshara_fall_to_refuge : public AuraScript
+{
+    PrepareAuraScript(spell_azshara_fall_to_refuge);
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({Landing, DeathIllusion, SafeFall});
+    }
+
+    void CheckLanding(AuraEffect const* effect)
+    {
+        Player* player = GetTarget()->ToPlayer();
+        if (!player || player->HasPendingTeleport())
+            return;
+
+        SpellTargetPosition const* arrival = sSpellMgr->GetSpellTargetPosition(Fall);
+        if (!arrival || !CanVisit(*player) || !IsInRefuge(*player) ||
+            player->GetExactDist2d(arrival->target_X, arrival->target_Y) > 16.0f)
+        {
+            Remove(AURA_REMOVE_BY_DEFAULT);
+            return;
+        }
+
+        if (player->IsFalling() || player->GetVehicle() || player->IsFlying() || player->IsInWater())
+            return;
+
+        float const z = player->GetPositionZ();
+        float const ground = player->GetHeight(player->GetPositionX(), player->GetPositionY(), z + 1.0f, true, 3.0f);
+        if (std::abs(z - ground) > 0.8f)
+            return;
+
+        if (!player->HasAura(DeathIllusion))
+            player->CastSpell(player, DeathIllusion, true, nullptr, effect);
+        if (player->HasAura(DeathIllusion))
+            player->CastSpell(player, Landing, true, nullptr, effect);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_azshara_fall_to_refuge::CheckLanding, EFFECT_2, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+class spell_azshara_leave_spirit_refuge : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_leave_spirit_refuge);
+
+    void RemoveIllusion(SpellEffIndex)
+    {
+        if (Player* player = GetHitPlayer())
+            if (Creature* healer = GetCaster()->ToCreature(); healer && IsAnara(*healer))
+                player->RemoveAurasDueToSpell(DeathIllusion, player->GetGUID());
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_azshara_leave_spirit_refuge::RemoveIllusion, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+class npc_azshara_refuge_anara : public CreatureScript
+{
+public:
+    npc_azshara_refuge_anara() : CreatureScript("npc_azshara_refuge_anara") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (!IsAnara(*creature) || !player->IsAlive() || !player->HasAura(DeathIllusion, player->GetGUID()))
+            return false;
+
+        player->PlayerTalkClass->ClearMenus();
+        player->ADD_GOSSIP_ITEM_DB(AnaraSpiritOption, 0, GOSSIP_SENDER_MAIN, CancelDeath);
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || action != CancelDeath || !IsAnara(*creature))
+            return false;
+
+        player->PlayerTalkClass->SendCloseGossip();
+        if (player->IsAlive() && player->HasAura(DeathIllusion, player->GetGUID()) &&
+            creature->IsWithinDistInMap(player, INTERACTION_DISTANCE) && creature->IsWithinLOSInMap(player))
+            creature->CastSpell(player, CancelDeath, true);
+        return true;
+    }
+};
+
+class spell_azshara_spirit_refuge : public AuraScript
+{
+    PrepareAuraScript(spell_azshara_spirit_refuge);
+
+    void RemoveBody(AuraEffect const*, AuraEffectHandleModes)
+    {
+        Player* player = GetTarget()->ToPlayer();
+        if (!player || !player->IsInWorld())
+            return;
+
+        GuidList const bodies = *player->GetSummonList(Body);
+        for (auto const& guid : bodies)
+            if (auto* creature = player->GetMap()->GetCreature(guid))
+                if (auto* body = creature->ToTempSummon(); body && body->GetSummonerGUID() == player->GetGUID() &&
+                    body->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == DeathIllusion)
+                    body->DespawnOrUnsummon();
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_azshara_spirit_refuge::RemoveBody, EFFECT_0,
+            SPELL_AURA_PHASE, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+struct npc_azshara_refuge_body : NullCreatureAI
+{
+    explicit npc_azshara_refuge_body(Creature* creature) : NullCreatureAI(creature) { }
+
+    void InitializeAI() override
+    {
+        auto* body = me->ToTempSummon();
+        if (!body || !body->GetSummonerGUID().IsPlayer() ||
+            me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != DeathIllusion)
+            return;
+
+        // The summon is created before the player's pending phase update.
+        me->SetPhaseMask(me->GetPhaseMask() | RefugePhaseMask, false);
+        me->SetStandState(UNIT_STAND_STATE_DEAD);
+    }
+};
+
+class player_azshara_spirit_refuge : public PlayerScript
+{
+public:
+    player_azshara_spirit_refuge() : PlayerScript("player_azshara_spirit_refuge") { }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        if (player->HasAura(DeathIllusion, player->GetGUID()))
+            player->RemoveAurasDueToSpell(DeathIllusion, player->GetGUID());
+    }
+};
+}
+
 class go_azshara_goblin_detonator : public GameObjectScript
 {
 public:
@@ -2431,6 +2668,19 @@ void AddSC_azshara_fade()
     RegisterCreatureAI(npc_azshara_fade_malicion);
 }
 
+void AddSC_azshara_spirit_refuge()
+{
+    using namespace AzuregosRefuge;
+    new go_azshara_ambitious_reach();
+    new npc_azshara_refuge_anara();
+    new player_azshara_spirit_refuge();
+    RegisterCreatureAI(npc_azshara_refuge_azuregos);
+    RegisterCreatureAI(npc_azshara_refuge_body);
+    RegisterAuraScript(spell_azshara_fall_to_refuge);
+    RegisterAuraScript(spell_azshara_spirit_refuge);
+    RegisterSpellScript(spell_azshara_leave_spirit_refuge);
+}
+
 void AddSC_azshara()
 {
     AddSC_azshara_grunwald_tower();
@@ -2439,6 +2689,7 @@ void AddSC_azshara()
     AddSC_azshara_ravencrest_stones();
     AddSC_azshara_lakeshore_survey();
     AddSC_azshara_fade();
+    AddSC_azshara_spirit_refuge();
     new go_azshara_goblin_detonator();
     new condition_azsharite_rider();
     new condition_wings_of_steel_boarding();

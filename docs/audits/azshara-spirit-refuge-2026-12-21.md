@@ -1,0 +1,18 @@
+# Joanna portāls un Azuregos gara pasaule
+
+*Wasn't It Obvious?* (14389) darba datos jau izmantoja Joanna torņa portālu 196474/139715 un burvestību 69814. Legion 26972 datos tā izsauc 68744, kas pieprasa datubāzē norādītu galamērķi. Darba datos un abos vietējos TrinityCore vēsturiskajos arhīvos 68744 galamērķa rindas nebija. Salīdzinājuma pārbaudē pēc parastās portāla izmantošanas un pārvietošanas apstrādes tēls palika tornī bez gara pasaules efekta.
+
+Portāls saglabā lietoto 69814 un 68744 ķēdi. Piezemēšanās punkta X un Y koordinātas iegūtas no vēsturiskā maršruta kartes punkta 27,75/40,81 ar 26972 Azshara kartes robežām. Vietējais reljefs šajā punktā dod Z 146,626 un apgabalu 1224. Pārneses sākuma augstums rekonstruēts 16 jardus virs seguma. Pēc servera pārvietošanas apstiprinājuma un seguma sasniegšanas darbojas 69812 fāze, saistītais 94606 ekrāna efekts, personīgais 37053 ar 942 izsaukuma īpašībām un dzimtā 75404 pārejas auras noņemšana. Tēls paliek dzīvs. [Vēsturiskā maršruta karte](https://www.wow-pro.com/12-20-azshara-horde/)
+
+Azuregos un Anara izmanto 69812 piešķirto fāzi 171. Vecās Azuregos periodiskās ieskaites vietā viņa īstais izvietojums apstiprina 14389 atklāšanu dalībniekam gara pasaulē. *Easy is Boring* (14390) saglabā esošo dialogu un ieskaita tikai tā faktisko pēdējo izvēli aktīvajā uzdevumā. Anara piedāvā parasto sarunas izvēli ar esošo lokalizēto tekstu un noņem efektu ar 69825. Iziet no apgabala var arī bez sarunas. *Turning the Tables* (14391) atdod Kalec ziemeļu terminālī. Saglabāta līdzšinējā *Fade to Black* pieejamība. [Turning the Tables un vēsturiskās izspēles piezīmes](https://www.wowhead.com/quest=14391/turning-the-tables)
+
+## Servera pārbaudes
+
+- `NativeAzsharaSpiritPortal.cpp` izmanto faktiskās darba pasaules un Legion klienta datu tabulas ar izolētiem tēliem un pagaidu migrācijas tabulām. Sākotnējā pārbaudē atkārtojās palikšana tornī. Galīgajā kandidāta pārbaudē pārbaudīts parastais noklikšķināšanas pieprasījums, piekļuves liegums tēlam bez ķēdes, gaidīšana līdz pārvietošanas apstiprinājumam un segumam, personīgā ķermeņa redzamība, iziešana un atkārtota ieeja, Azuregos un Anaras sarunu paketes un faktiskā 14391 nodošana Kalec. Piezemēšanās koordinātas pārbaude servera zondē nodotas kontrolēti uz kartē nolasītā seguma.
+- Papildu pārbaudēs konstatēta MySQL pagaidu tabulas pašatsauces kļūda un neredzams personīgais 37053 pēc īpašnieka fāzes maiņas. Migrācijā izmantota pārbaudītā esošā sarunas teksta atsauce, un ķermenim publicēšanas laikā pievienota 69812 atbilstošā fāzes maska. Atkārtotā zonde pabeigta bez jaunām avārijām, brīdinājumiem, kļūdām vai DBErrors ierakstiem.
+- Pēc izvietošanas darba worldserver sasniedza gatavību un noslēdzās ar kodu 0. Zonde atkārtoja ķēdi ar izvietotajām pasaules rindām. Galīgajā saitē pārbaudīts pārbūvētais Azshara objekts un saglabātais Kalecgos kaujas skripts. Darba EXE SHA-256 ir `5189943FE2E5A0C2F921AE82A7A7492CBCF3BBD623258840A2C6F488E203C2C1`. Migrācijas 99g `RELEASED` SHA-1 ir `09E6CEBB471EA05EE415F602C6C202BCF57C98CD`.
+- `build-extractors/bin/Release/fixed/2026-12-21-azshara-spirit/` glabā 147 pārbaudītas diagnostikas kopijas. Manifesta SHA-256 ir `34E738A8AA43C7BB383CC62EE9942FE8D188DD4C1CF1E1C0954088BDB4AEFF18`. Izdzēsti septiņi lieki būvju faili ar kopējo apjomu 426 908 983 baiti. Pārbaudītas abas jaunākās atjaunošanas kopijas, Release faili un saglabātais jauktais DBErrors žurnāls. Darba avāriju mape palika tukša.
+
+## Spēles klients
+
+Klientā vēl jāpārbauda torņa portāla un kritiena attēlojums, 94606 ekrāna efekts, ķermeņa izskats, sarunu logi, atkārtota pieteikšanās un abi ziņotie Kalec nodošanas izvietojumi. Sākotnējais precīzais kritiena augstums un 37053 izskata atbilstība attiecīgajam spēlētājam nav apstiprināta.
