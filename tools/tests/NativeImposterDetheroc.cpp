@@ -104,7 +104,13 @@ struct RolePlayer final : NativePlayer
         session.SetMap(&map);
     }
 
-    ~RolePlayer() override { GetSession()->SetPlayer(nullptr); }
+    ~RolePlayer() override
+    {
+        for (uint16 slot = 0; slot < PLAYER_SLOTS_COUNT; ++slot)
+            if (Item* item = GetItemByPos(INVENTORY_SLOT_BAG_0, slot); item && item->IsInWorld())
+                item->RemoveFromWorld();
+        GetSession()->SetPlayer(nullptr);
+    }
 
     void Accept(bool staged)
     {
@@ -267,34 +273,40 @@ void CheckDefeat(uint8 race, Finisher finisher)
         << (finisher == Finisher::Pet ? "pet/group" : finisher == Finisher::Guardian ? "guardian/group" : "player/foreign phase")
         << " death credit\n";
 }
+
+void InitializePrivateImposterFixture(int argc, char** argv)
+{
+    auto const* config = std::getenv("LEGION_DIALOGUE_CONFIG");
+    Require(config, "The private Imposter config is missing");
+    std::string error;
+    Require(sConfigMgr->LoadInitial(config, {}, error), "Could not read the private Imposter config");
+    for (auto const* key : {"WorldDatabaseInfo","HotfixDatabaseInfo","CharacterDatabaseInfo","LoginDatabaseInfo"})
+    {
+        std::string const info = sConfigMgr->GetStringDefault(key, "");
+        auto const delimiter = info.find(';', 10);
+        Require(info.starts_with("127.0.0.1;") && delimiter != info.npos && info.substr(10, delimiter - 10) != "3306",
+            "The world, hotfix, character and auth databases must use the private fixture port");
+    }
+    InitializeDungeon(argc, argv);
+    Require(sObjectMgr->LoadTrinityStrings(), "Native system messages did not load");
+    auto fixture = CharacterDatabase.Query("SELECT DATABASE()");
+    Require(fixture && fixture->Fetch()[0].GetString() == "fixture_char", "Use an isolated character schema");
+    auto const worldIdentity = WorldDatabase.Query("SELECT @@port,@@datadir");
+    auto const characterIdentity = CharacterDatabase.Query("SELECT @@port,@@datadir");
+    Require(worldIdentity && characterIdentity && worldIdentity->Fetch()[0].GetUInt32() != 3306 &&
+        worldIdentity->Fetch()[0].GetUInt32() == characterIdentity->Fetch()[0].GetUInt32() &&
+        worldIdentity->Fetch()[1].GetString() == characterIdentity->Fetch()[1].GetString(),
+        "The world schema and disposable character fixture must share the same private database process");
+}
 }
 
+#ifndef IMPOSTER_DETHEROC_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     int result = EXIT_SUCCESS;
     try
     {
-        auto const* config = std::getenv("LEGION_DIALOGUE_CONFIG");
-        Require(config, "The private Detheroc config is missing");
-        std::string error;
-        Require(sConfigMgr->LoadInitial(config, {}, error), "Could not read the private Detheroc config");
-        for (auto const* key : {"WorldDatabaseInfo","HotfixDatabaseInfo","CharacterDatabaseInfo","LoginDatabaseInfo"})
-        {
-            std::string const info = sConfigMgr->GetStringDefault(key, "");
-            auto const delimiter = info.find(';', 10);
-            Require(info.starts_with("127.0.0.1;") && delimiter != info.npos && info.substr(10, delimiter - 10) != "3306",
-                "The world, hotfix, character and auth databases must use the private fixture port");
-        }
-        InitializeDungeon(argc, argv);
-        Require(sObjectMgr->LoadTrinityStrings(), "Native system messages did not load");
-        auto fixture = CharacterDatabase.Query("SELECT DATABASE()");
-        Require(fixture && fixture->Fetch()[0].GetString() == "fixture_char", "Use an isolated character schema");
-        auto const worldIdentity = WorldDatabase.Query("SELECT @@port,@@datadir");
-        auto const characterIdentity = CharacterDatabase.Query("SELECT @@port,@@datadir");
-        Require(worldIdentity && characterIdentity && worldIdentity->Fetch()[0].GetUInt32() != 3306 &&
-            worldIdentity->Fetch()[0].GetUInt32() == characterIdentity->Fetch()[0].GetUInt32() &&
-            worldIdentity->Fetch()[1].GetString() == characterIdentity->Fetch()[1].GetString(),
-            "The world schema and disposable character fixture must share the same private database process");
+        InitializePrivateImposterFixture(argc, argv);
         LoadScope();
         sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 100.f);
         ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
@@ -315,3 +327,4 @@ int main(int argc, char** argv)
     MySQL::Library_End();
     return result;
 }
+#endif

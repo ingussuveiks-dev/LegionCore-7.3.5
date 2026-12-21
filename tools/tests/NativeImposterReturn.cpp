@@ -1,0 +1,275 @@
+// Real Shaw gossip packets, stock return spell, worldport acknowledgement,
+// Taoshi proximity and ordinary turn-in on the isolated private database.
+#define IMPOSTER_DETHEROC_NATIVE_SUPPORT_ONLY
+#include "NativeImposterDetheroc.cpp"
+#include "GossipData.h"
+#include "GossipDef.h"
+#include "NPCPackets.h"
+#include "QuestPackets.h"
+
+namespace ImposterReturnFixture
+{
+constexpr uint32 Dalaran = 1220;
+constexpr uint32 ShawMenu = 20161;
+constexpr uint32 Shaw = 111313;
+constexpr uint32 Taoshi = 98100;
+constexpr uint32 TaoshiCredit = 112266;
+constexpr uint32 ShawCredit = 111313;
+constexpr uint32 ReturnSpell = 221776;
+constexpr uint32 TaoshiSpawn = 272985;
+
+void ReplayMigration(char const* filename)
+{
+    Require(filename, "Missing a private world fixture migration");
+    std::ifstream input(filename);
+    Require(bool(input), "Cannot open the fixture migration");
+    for (std::string statement; std::getline(input, statement, ';');)
+        if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+            WorldDatabase.DirectExecute(statement.c_str());
+}
+
+void LoadScope()
+{
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    ShadowTable("creature_template", "entry IN(98100,111307,111192,111313,111321)");
+    ShadowTable("creature", "guid IN(272985,11711849,11711850,11711851)");
+    ShadowTable("creature_text", "CreatureID IN(98100,111307,111192)");
+    ShadowTable("smart_scripts", "source_type=0 AND entryorguid IN(98100,111307,111192,111313)");
+    ShadowTable("spell_target_position", "id IN(221088,221758,221760,221776)");
+    ShadowTable("spell_script_names", "spell_id IN(221311,221776)");
+    ShadowTable("conversation_creature", "entry IN(3183,3186)");
+    ShadowTable("conversation_actor", "entry IN(3183,3186)");
+    ShadowTable("conversation_data", "entry IN(3183,3186)");
+    ShadowTable("conditions", "SourceTypeOrReferenceId IN(14,15) AND SourceGroup IN(20090,20161)");
+    ShadowTable("gossip_menu", "MenuID IN(20090,20161)");
+    ShadowTable("gossip_menu_option", "MenuID IN(20090,20161)");
+    ShadowTable("creature_queststarter", "id IN(98100,111313) OR quest IN(37494,37689)");
+    ShadowTable("creature_questender", "id IN(98100,111313) OR quest IN(37494,37689)");
+    WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES (221311,'spell_stormwind_imposter_grapple')");
+    ReplayMigration(std::getenv("LEGION_IMPOSTER_DETHEROC_RELEASED_MIGRATION"));
+    auto const* candidate = std::getenv("LEGION_IMPOSTER_RETURN_MIGRATION");
+    ReplayMigration(candidate);
+    ReplayMigration(candidate);
+    auto const bindings = WorldDatabase.Query("SELECT COUNT(*) FROM smart_scripts WHERE entryorguid=98100 AND source_type=0");
+    Require(bindings && bindings->Fetch()[0].GetUInt32() == 3, "The retained Taoshi starter and reward actions are missing");
+    WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+    sObjectMgr->LoadScriptNames();
+    sObjectMgr->LoadCreatureTemplates();
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_SmartScripts();
+    AddSC_stormwind_city();
+    sScriptMgr->SwapScriptContext(true);
+    DisableMgr::LoadDisables();
+    LoadRandomEnchantmentsTable();
+    sObjectMgr->LoadItemTemplates();
+    sObjectMgr->LoadItemTemplateAddon();
+    sObjectMgr->LoadPlayerInfo();
+    sObjectMgr->LoadEquipmentTemplates();
+    sObjectMgr->LoadNPCText();
+    sGossipDataStore->LoadGossipMenu();
+    sGossipDataStore->LoadGossipMenuItems();
+    sQuestDataStore->LoadQuests();
+    sQuestDataStore->LoadCreatureQuestRelations();
+    sQuestDataStore->LoadCreatureInvolvedRelations();
+    sConditionMgr->LoadConditions();
+    sSpellMgr->LoadSpellTargetPositions();
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
+    sScriptDataStore->LoadSpellScriptNames();
+    sScriptDataStore->ValidateSpellScripts();
+    sConversationDataStore->LoadConversationData();
+    sCreatureTextMgr->LoadCreatureTexts();
+    sSmartScriptMgr->LoadSmartAIFromDB();
+    sObjectMgr->LoadCreatures();
+}
+
+struct ReturnSession
+{
+    explicit ReturnSession(Map& source, uint32 account)
+        : Session(account, "Private Imposter return fixture", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {}),
+          Destination(*sMapMgr->CreateBaseMap(Dalaran))
+    {
+        Destination.SetMapStop();
+        auto*& thread = sMapMgr->_mapThreads[Dalaran];
+        if (thread && thread->joinable())
+            thread->join();
+        delete thread;
+        thread = nullptr;
+        auto& sessions = const_cast<SessionMap&>(sWorld->GetAllSessions());
+        Require(sessions.emplace(Session.GetAccountId(), WorldSessionPtr(&Session, [](WorldSession*) {})).second,
+            "The native worldport requires its test-owned session");
+        Session.SetMap(&source);
+    }
+
+    ~ReturnSession()
+    {
+        WorldSessionPtr queued;
+        while (Destination.addSessQueue.next(queued))
+            queued.reset();
+        Destination.m_sessions.erase(Session.GetAccountId());
+        const_cast<SessionMap&>(sWorld->GetAllSessions()).erase(Session.GetAccountId());
+        Session.SetMap(nullptr);
+    }
+
+    WorldSession Session;
+    Map& Destination;
+};
+
+bool OpenOption(RolePlayer& player, Creature& shaw)
+{
+    WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+    hello.Unit = shaw.GetGUID();
+    player.GetSession()->HandleGossipHelloOpcode(hello);
+    auto const& menu = player.PlayerTalkClass->GetGossipMenu();
+    return menu.GetMenuId() == ShawMenu && menu.GetItem(0);
+}
+
+void SelectOption(RolePlayer& player, Creature& shaw, uint32 option)
+{
+    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+    select.GossipUnit = shaw.GetGUID();
+    select.GossipID = ShawMenu;
+    select.GossipIndex = option;
+    player.GetSession()->HandleGossipSelectOption(select);
+}
+
+void Reward(RolePlayer& player, Creature& taoshi)
+{
+    Quest const* quest = sQuestDataStore->GetQuestTemplate(Imposter);
+    Require(quest && quest->RewardTitleId && player.CanRewardQuest(quest, false), "The original Taoshi title reward is unavailable");
+    auto const* title = sCharTitlesStore.LookupEntry(quest->RewardTitleId);
+    Require(title && !player.HasTitle(title), "The fixture must start without the original title");
+    WorldPackets::Quest::QuestGiverChooseReward packet{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    packet.QuestGiverGUID = taoshi.GetGUID();
+    packet.QuestID = Imposter;
+    for (uint32 item : quest->RewardChoiceItemId)
+        if (item)
+        {
+            packet.ItemChoiceID = item;
+            break;
+        }
+    if (!packet.ItemChoiceID && quest->PackageID)
+    {
+        if (auto const* items = sDB2Manager.GetQuestPackageItems(quest->PackageID))
+            for (auto const* item : *items)
+                if (player.CanSelectQuestPackageItem(item))
+                {
+                    packet.ItemChoiceID = item->ItemID;
+                    break;
+                }
+        if (!packet.ItemChoiceID)
+            if (auto const* fallback = sDB2Manager.GetQuestPackageItemsFallback(quest->PackageID); fallback && !fallback->empty())
+                packet.ItemChoiceID = fallback->front()->ItemID;
+    }
+    Require(taoshi.hasInvolvedQuest(Imposter) && player.CanInteractWithQuestGiver(&taoshi),
+        "The real Taoshi must be reachable and involved in the quest");
+    Require(packet.ItemChoiceID, "The original reward package has no selectable item");
+    uint32 const before = player.GetItemCount(packet.ItemChoiceID);
+    player.GetSession()->HandleQuestGiverChooseReward(packet);
+    Require(player.GetQuestRewardStatus(Imposter) && player.HasTitle(title) && player.GetItemCount(packet.ItemChoiceID) > before,
+        Trinity::StringFormat(
+        "The Taoshi turn-in did not grant the original title, result %u title %u mask %u package %u choice %d",
+        unsigned(player.GetQuestRewardStatus(Imposter)), title->ID, title->MaskID, quest->PackageID, packet.ItemChoiceID).c_str());
+    uint32 const rewardedCount = player.GetItemCount(packet.ItemChoiceID);
+    player.GetSession()->HandleQuestGiverChooseReward(packet);
+    Require(player.GetItemCount(packet.ItemChoiceID) == rewardedCount, "Replayed turn-in granted a duplicate native reward");
+}
+
+enum class Route { Shaw, Independent, Abandoned };
+void CheckRoute(uint8 race, Route route, uint32 low)
+{
+    Map source(0, 0, 0, DIFFICULTY_NONE);
+    source.LoadGrid(-8727.15f, 308.177f);
+    auto* shaw = source.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Shaw, ShawSpawn));
+    Require(shaw && shaw->IsAlive(), "The real Shaw placement did not load");
+    ReturnSession trip(source, low);
+    RolePlayer player(trip.Session, source, low, shaw->GetNearPosition(1.f, 0.f), race);
+    Require(!OpenOption(player, *shaw), "Shaw exposed a return without the quest");
+    player.Accept(true);
+    Require(!OpenOption(player, *shaw), "Shaw exposed a return before the victory");
+    player.KilledMonsterCredit(Credit);
+    Require(player.GetQuestObjectiveData(Imposter, Credit) == 1, "The earlier verified victory receipt was not supplied");
+    Require(player.CastSpell(&player, ReturnSpell, true) != SPELL_CAST_OK && !player.HasPendingTeleport(),
+        "The return spell accepted a cast without the actual Shaw source");
+
+    auto const* landing = sSpellMgr->GetSpellTargetPosition(ReturnSpell);
+    Require(landing && landing->target_mapId == Dalaran, "The original Dalaran landing is missing");
+    if (route == Route::Independent)
+    {
+        Require(player.SafeTeleport(Dalaran, landing->target_X, landing->target_Y, landing->target_Z, landing->target_Orientation),
+            "The alternate Dalaran route did not start");
+    }
+    else
+    {
+        Require(OpenOption(player, *shaw), "The original return option did not appear after victory");
+        SelectOption(player, *shaw, 1);
+        Require(!player.HasPendingTeleport(), "A different option requested the original transfer");
+        SelectOption(player, *shaw, 0);
+    }
+    Require(player.IsBeingTeleportedFar() && player.GetTeleportDest().GetMapId() == Dalaran &&
+        player.GetTeleportDest().GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 0.1f &&
+        !player.GetQuestObjectiveData(Imposter, ShawCredit), Trinity::StringFormat(
+            "Stock return state, route %u far %u pending %u map %u optional %u",
+            unsigned(route), unsigned(player.IsBeingTeleportedFar()), unsigned(player.HasPendingTeleport()),
+            player.GetTeleportDest().GetMapId(), player.GetQuestObjectiveData(Imposter, ShawCredit)).c_str());
+
+    if (route == Route::Abandoned)
+        player.RemoveActiveQuest(Imposter);
+    player.GetSession()->HandleWorldPortAck();
+    Require(player.IsInWorld() && player.GetMapId() == Dalaran && !player.HasPendingTeleport() &&
+        player.GetQuestObjectiveData(Imposter, ShawCredit) == unsigned(route == Route::Shaw),
+        "The actual Dalaran acknowledgement lost the selected credit or granted it to an unrelated arrival");
+    player.GetSession()->HandleWorldPortAck();
+    Require(player.GetQuestObjectiveData(Imposter, ShawCredit) == unsigned(route == Route::Shaw), "Replaying an acknowledgement changed the credit");
+
+    Require(!player.GetQuestObjectiveData(Imposter, TaoshiCredit), "The loading point granted proximity credit before reaching Taoshi");
+    auto const* placement = sObjectMgr->GetCreatureData(TaoshiSpawn);
+    Require(placement && placement->mapid == Dalaran && placement->id == Taoshi, "The original Taoshi placement data is missing");
+    player.GetMap()->LoadGrid(placement->posX, placement->posY);
+    player.Move({placement->posX + 1.f, placement->posY, placement->posZ, placement->orientation});
+    auto* taoshi = player.FindNearestCreature(Taoshi, 10.f);
+    Require(taoshi && taoshi->GetDBTableGUIDLow() == TaoshiSpawn && taoshi->AI(), "The actual Chamber of Shadows receiver did not load");
+    taoshi->AI()->MoveInLineOfSight_Safe(&player);
+    taoshi->AI()->MoveInLineOfSight_Safe(&player);
+    if (route == Route::Abandoned)
+        Require(!player.GetQuestObjectiveData(Imposter, TaoshiCredit) && player.GetQuestStatus(Imposter) == QUEST_STATUS_NONE,
+            "The native receiver advanced the abandoned route");
+    else
+    {
+        Require(player.GetQuestObjectiveData(Imposter, TaoshiCredit) == 1 && player.GetQuestStatus(Imposter) == QUEST_STATUS_COMPLETE,
+            "The real receiver did not acknowledge a completed victory route");
+        Reward(player, *taoshi);
+    }
+    std::cout << "PASS Imposter native Dalaran acknowledgement and Taoshi route " << unsigned(route) << '\n';
+}
+}
+
+int main(int argc, char** argv)
+{
+    int result = EXIT_SUCCESS;
+    try
+    {
+        InitializePrivateImposterFixture(argc, argv);
+        ImposterReturnFixture::LoadScope();
+        ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
+        HashMapHolder<Conversation>::SetSize(20000);
+        std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}, {1220, {}}};
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
+        ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Shaw, 361461);
+        ImposterReturnFixture::CheckRoute(RACE_ORC, ImposterReturnFixture::Route::Independent, 361462);
+        ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Abandoned, 361463);
+    }
+    catch (std::exception const& error) { std::cerr << error.what() << '\n'; result = EXIT_FAILURE; }
+    sMapMgr->UnloadAll();
+    CharacterDatabase.Close();
+    LoginDatabase.Close();
+    WorldDatabase.Close();
+    HotfixDatabase.Close();
+    MySQL::Library_End();
+    return result;
+}

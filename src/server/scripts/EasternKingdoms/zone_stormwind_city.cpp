@@ -30,12 +30,15 @@ EndContentData */
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
+#include "GossipDef.h"
 #include "Group.h"
 #include "MoveSpline.h"
 #include "Player.h"
+#include "QuestObjectScope.h"
 #include "SmartAI.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include <mutex>
 
 namespace
 {
@@ -58,6 +61,178 @@ constexpr uint32 DemonicTeleport = 221758;
 constexpr uint32 DemonicTeleportLanding = 221760;
 constexpr uint32 RevealHealthPercent = 65;
 constexpr uint32 RevealTimeoutMs = 4500;
+constexpr uint32 ImposterReturn = 221776;
+constexpr uint32 ShawMenu = 20161;
+constexpr uint32 DalaranMap = 1220;
+constexpr uint32 Taoshi = 98100;
+constexpr uint64 TaoshiSpawn = 272985;
+constexpr uint32 TaoshiCredit = 112266;
+
+bool HasDefeatedImposter(Player const& player)
+{
+    return player.IsInWorld() && player.IsAlive() && !player.IsSpectator() && player.getClass() == CLASS_ROGUE &&
+        player.GetQuestStatus(ImposterQuest) == QUEST_STATUS_INCOMPLETE &&
+        player.GetQuestObjectiveData(ImposterQuest, DetherocCredit);
+}
+
+bool IsReturnShaw(Creature const* shaw)
+{
+    return shaw && shaw->GetMapId() == 0 && shaw->GetEntry() == MathiasShaw &&
+        shaw->GetDBTableGUIDLow() == MathiasShawSpawn && shaw->HasPhaseId(LionRestPhase);
+}
+
+bool CanReturnWithShaw(Player& player, Creature const* shaw)
+{
+    return IsReturnShaw(shaw) && HasDefeatedImposter(player) && player.HasPhaseId(LionRestPhase) &&
+        player.GetMap() == shaw->GetMap() && !player.HasPendingTeleport() && !player.GetVehicle() && !player.isInFlight() &&
+        player.GetNPCIfCanInteractWith(shaw->GetGUID(), UNIT_NPC_FLAG_GOSSIP) == shaw;
+}
+
+struct ImposterReturnReceipt
+{
+    std::shared_ptr<QuestCancellationReceipt const> Attempt;
+    Position Landing;
+};
+
+std::mutex imposterReturnsMutex;
+std::unordered_map<ObjectGuid, std::shared_ptr<ImposterReturnReceipt const>> imposterReturns;
+
+void RememberImposterReturn(Player& player, SpellTargetPosition const& landing)
+{
+    auto const attempt = player.GetQuestCancellationReceipt(ImposterQuest);
+    if (!attempt || attempt->load(std::memory_order_acquire))
+        return;
+
+    ObjectGuid const guid = player.GetGUID();
+    auto const receipt = std::make_shared<ImposterReturnReceipt const>(ImposterReturnReceipt{
+        attempt, {landing.target_X, landing.target_Y, landing.target_Z, landing.target_Orientation}});
+    {
+        std::lock_guard<std::mutex> lock(imposterReturnsMutex);
+        imposterReturns[guid] = receipt;
+    }
+
+    player.AddDelayedEvent(60000, [guid, receipt]
+    {
+        std::lock_guard<std::mutex> lock(imposterReturnsMutex);
+        auto const found = imposterReturns.find(guid);
+        if (found != imposterReturns.end() && found->second == receipt)
+            imposterReturns.erase(found);
+    });
+}
+
+class player_stormwind_imposter_return final : public PlayerScript
+{
+public:
+    player_stormwind_imposter_return() : PlayerScript("player_stormwind_imposter_return") { }
+
+    void OnMapChanged(Player* player) override
+    {
+        std::shared_ptr<ImposterReturnReceipt const> receipt;
+        {
+            std::lock_guard<std::mutex> lock(imposterReturnsMutex);
+            auto const found = imposterReturns.find(player->GetGUID());
+            if (found == imposterReturns.end())
+                return;
+            receipt = found->second;
+            imposterReturns.erase(found);
+        }
+
+        if (player->GetMapId() == DalaranMap && player->IsChangeMap() &&
+            player->GetTeleportDest().GetMapId() == DalaranMap &&
+            player->GetExactDist(&receipt->Landing) < 1.f && player->GetTeleportDest().GetExactDist(&receipt->Landing) < 0.1f &&
+            !receipt->Attempt->load(std::memory_order_acquire) && HasDefeatedImposter(*player) &&
+            player->GetQuestCancellationReceipt(ImposterQuest) == receipt->Attempt &&
+            !player->GetQuestObjectiveData(ImposterQuest, MathiasShaw))
+            player->KilledMonsterCredit(MathiasShaw, ObjectGuid::Empty, ImposterReturn);
+    }
+
+    void OnLogout(Player* player) override
+    {
+        std::lock_guard<std::mutex> lock(imposterReturnsMutex);
+        imposterReturns.erase(player->GetGUID());
+    }
+};
+
+class spell_stormwind_imposter_return final : public SpellScript
+{
+    PrepareSpellScript(spell_stormwind_imposter_return);
+
+    SpellCastResult Check()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto* original = GetOriginalCaster();
+        auto const* landing = sSpellMgr->GetSpellTargetPosition(ImposterReturn);
+        return player && original && CanReturnWithShaw(*player, original->ToCreature()) &&
+            landing && landing->target_mapId == DalaranMap ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void SuppressDepartureCredit(SpellEffIndex effect)
+    {
+        // The optional Shaw objective is acknowledged only on the accepted worldport.
+        PreventHitDefaultEffect(effect);
+    }
+
+    void TrackTransfer()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        auto const* landing = sSpellMgr->GetSpellTargetPosition(ImposterReturn);
+        if (player && landing && landing->target_mapId == DalaranMap && player->GetMapId() == 0 &&
+            player->HasPendingTeleport() && player->GetTeleportDest().GetMapId() == landing->target_mapId &&
+            player->GetTeleportDest().GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 0.1f)
+            RememberImposterReturn(*player, *landing);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_stormwind_imposter_return::Check);
+        OnEffectHitTarget += SpellEffectFn(spell_stormwind_imposter_return::SuppressDepartureCredit, EFFECT_1, SPELL_EFFECT_KILL_CREDIT);
+        AfterCast += SpellCastFn(spell_stormwind_imposter_return::TrackTransfer);
+    }
+};
+
+struct npc_stormwind_imposter_shaw final : SmartAI
+{
+    explicit npc_stormwind_imposter_shaw(Creature* creature) : SmartAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menuId, uint32 option) override
+    {
+        if (!IsReturnShaw(me) || menuId != ShawMenu || option != 0)
+        {
+            SmartAI::sGossipSelect(player, menuId, option);
+            return;
+        }
+
+        auto const& menu = player->PlayerTalkClass->GetGossipMenu();
+        auto const* item = menu.GetItem(option);
+        if (menu.GetMenuId() != ShawMenu || !item || item->OptionNpc != GossipOptionNpc::None ||
+            item->IsCoded || item->BoxMoney || !CanReturnWithShaw(*player, me))
+            return;
+
+        if (player->CastSpell(player, ImposterReturn, true, nullptr, nullptr, me->GetGUID()) == SPELL_CAST_OK &&
+            player->HasPendingTeleport())
+        {
+            player->PlayerTalkClass->ClearMenus();
+            player->PlayerTalkClass->SendCloseGossip();
+        }
+    }
+};
+
+struct npc_dalaran_imposter_taoshi final : SmartAI
+{
+    explicit npc_dalaran_imposter_taoshi(Creature* creature) : SmartAI(creature) { }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (auto* player = who ? who->ToPlayer() : nullptr; player &&
+            me->GetMapId() == DalaranMap && me->GetEntry() == Taoshi && me->GetDBTableGUIDLow() == TaoshiSpawn &&
+            me->IsAlive() && HasDefeatedImposter(*player) && !player->HasPendingTeleport() &&
+            !player->GetQuestObjectiveData(ImposterQuest, TaoshiCredit) && player->InSamePhase(me) &&
+            me->IsWithinDistInMap(player, 10.f) && me->IsWithinLOSInMap(player))
+            player->KilledMonsterCredit(TaoshiCredit);
+
+        SmartAI::MoveInLineOfSight(who);
+    }
+};
 
 struct npc_stormwind_imposter_detheroc final : SmartAI
 {
@@ -406,4 +581,8 @@ void AddSC_stormwind_city()
     new npc_102585_jace_for_dh_questline();
     RegisterSpellScript(spell_stormwind_imposter_grapple);
     RegisterCreatureAI(npc_stormwind_imposter_detheroc);
+    RegisterCreatureAI(npc_stormwind_imposter_shaw);
+    RegisterCreatureAI(npc_dalaran_imposter_taoshi);
+    RegisterSpellScript(spell_stormwind_imposter_return);
+    new player_stormwind_imposter_return();
 }
