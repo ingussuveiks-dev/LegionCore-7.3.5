@@ -1474,6 +1474,83 @@ public:
     }
 };
 
+namespace
+{
+constexpr uint32 MineDisposalQuest = 25058;
+constexpr uint32 MineDisposalLauncher = 52280;
+constexpr uint32 LandMine = 202472;
+
+bool IsLookoutMine(GameObject const* mine)
+{
+    return mine && mine->GetEntry() == LandMine && mine->GetMapId() == 648 && mine->GetDBTableGUIDLow();
+}
+
+class LookoutLandMineAI : public GameObjectAI
+{
+public:
+    explicit LookoutLandMineAI(GameObject* mine) : GameObjectAI(mine) { }
+
+    bool GossipUse(Player* player) override
+    {
+        if (player->GetGUID() != _grenadier)
+            return true;
+        _grenadier.Clear();
+        return false;
+    }
+
+    void Detonate(Player* player)
+    {
+        _grenadier = player->GetGUID();
+        go->Use(player);
+        _grenadier.Clear();
+    }
+
+private:
+    ObjectGuid _grenadier;
+};
+}
+
+class go_lost_isles_land_mine : public GameObjectScript
+{
+public:
+    go_lost_isles_land_mine() : GameObjectScript("go_lost_isles_land_mine") { }
+
+    GameObjectAI* GetAI(GameObject* mine) const override
+    {
+        return IsLookoutMine(mine) ? new LookoutLandMineAI(mine) : nullptr;
+    }
+};
+
+class spell_lost_isles_mine_impact : public SpellScript
+{
+    PrepareSpellScript(spell_lost_isles_mine_impact);
+
+    void Detonate(SpellEffIndex effect)
+    {
+        auto* player = GetCaster()->ToPlayer();
+        if (!player || player->GetMapId() != 648)
+            return;
+
+        PreventHitDefaultEffect(effect);
+        auto* mine = GetHitGObj();
+        auto const* launcher = GetCastItem();
+        if (!IsLookoutMine(mine) || !launcher || launcher->GetEntry() != MineDisposalLauncher ||
+            player->GetItemByGuid(launcher->GetGUID()) != launcher || !Player::IsInventoryPos(launcher->GetBagSlot(), launcher->GetSlot()) ||
+            !player->IsAlive() || !player->CanContact() || player->IsSpectator() || player->HasPendingTeleport() ||
+            player->GetQuestStatus(MineDisposalQuest) != QUEST_STATUS_INCOMPLETE ||
+            !mine->isSpawned() || mine->getLootState() != GO_READY || !mine->InSamePhase(player))
+            return;
+
+        if (auto* controller = dynamic_cast<LookoutLandMineAI*>(mine->AI()))
+            controller->Detonate(player);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_lost_isles_mine_impact::Detonate, EFFECT_0, SPELL_EFFECT_ACTIVATE_OBJECT);
+    }
+};
+
 class npc_wild_clucker : public CreatureScript
 {
 public:
@@ -3035,6 +3112,8 @@ void AddSC_lost_isle()
     new npc_cyclone_of_the_elements();
     new npc_sling_rocket();
     new go_lost_isles_town_plunger();
+    new go_lost_isles_land_mine();
+    RegisterSpellScript(spell_lost_isles_mine_impact);
     new npc_wild_clucker();
     new npc_wild_clucker_egg();
     new npc_hobart_grapplehammer();
