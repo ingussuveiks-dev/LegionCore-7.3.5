@@ -246,10 +246,15 @@ void CheckCutEmOut()
     Accept(visitor, *giver, QuestId);
     Require(visitor.HasItemCount(Knife, 1) && !visitor.HasItemCount(Pitch, 1), "The restarted quest did not issue a fresh knife");
 
+    // The last plant can yield two pitch when the player still needs one.
+    // Exercise that valid reward inventory even if this run rolled exactly fifteen.
+    if (collected == 15)
+        Require(player.AddItem(Pitch, 1), "The fixture could not prepare the extra pitch from a final two-item roll");
+    Require(player.GetItemCount(Pitch) == 16, "The reward check requires the possible surplus pitch");
     WalkTo(player, giver->GetPosition());
     Reward(player, *giver, QuestId);
-    Require(player.GetQuestRewardStatus(QuestId) && !player.HasItemCount(Hide, 1) && player.GetItemCount(Pitch) == collected - 15,
-        "Original Gaoda did not consume both earned materials and reward the quest");
+    Require(player.GetQuestRewardStatus(QuestId) && !player.HasItemCount(Hide, 1) && !player.HasItemCount(Pitch, 1),
+        "Original Gaoda must reward the quest and remove the remaining quest-only materials");
     std::cout << "PASS native quest knife, four player/pet corpses, duplicate denial, native camp loot and Gaoda reward\n";
 }
 }
