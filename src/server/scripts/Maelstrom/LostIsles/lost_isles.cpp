@@ -20,12 +20,12 @@ Cosmetic toDo:
 #include "SpellPackets.h"
 #include "SurrenderOrElse.h"
 #include "TemporarySummon.h"
+#include "lost_isles_snapflash.h"
 
 enum isle_quests
 {
     QUEST_DONT_GO_INTO_LIGHT                     = 14239,
     QUEST_MINER_TROUBLES                         = 14021, // Miner Troubles
-    QUEST_CAPTURE_UNKNOWN                        = 14031, // Capturing the Unknown
     QUEST_WEED_WHACKER                           = 14236, // Weed Whacker
     QUEST_WARCHIEF_REVENGE                       = 14243, // Warchief's Revenge
     QUEST_CLUSTER_CLUCK                          = 24671, // Cluster Cluck
@@ -58,9 +58,6 @@ enum isle_spells
     SPELL_SUMMON_ORE_CART                        = 68064,
     SPELL_VISUAL_ORE_CART_CHAIN                  = 68122,
     SPELL_VISUAL_CART_TRANSFORM                  = 68065,
-    SPELL_PHOTO_VISUAL_SCREEN_EFFECT             = 70649, // Capturing The Unknown: Player's Screen Effect
-    SPELL_PHOTO_VISUAL_BIND_SIGHT                = 70641, // Capturing The Unknown: Player's Bind Sight
-    SPELL_PHOTO_SNAPSHOT                         = 68281, // KTC Snapflash
     SPELL_SHOOT                                  = 15620,
     SPELL_VISUAL_VILE_CAPTURE                    = 68295,
     SPELL_SUMMON_WW_CHANNEL_BUNNY                = 68216, // Weed Whacker: Summon Weed Whacker Channel Bunny
@@ -802,112 +799,6 @@ public:
     };
 };
 
-
-/*
-DELETE FROM `spell_scripts` WHERE id = 68279;
-INSERT INTO `spell_scripts` (`id`, `effIndex`, `delay`, `command`, `datalong`, `datalong2`, `dataint`, `x`, `y`, `z`, `o`) VALUES 
-('68279', '0', '0', '15', '70649', '2', '0', '0', '0', '0', '0'),
-('68279', '0', '1', '15', '70641', '3', '0', '0', '0', '0', '0'),
-('68279', '0', '2', '15', '68281', '3', '0', '0', '0', '0', '0');
-*/
-
-
-/*-- on hit 68279 add aura  70649 on player
--- and cast 70641 on creature target witch add this aura - bind sight
--- and start channel 68281 on target witch add this aura
-*/
-class spell_photo_capturing : public SpellScriptLoader
-{
-public:
-    spell_photo_capturing() : SpellScriptLoader("spell_photo_capturing") { }
-
-    class spell_photo_capturing_SpellScript : public SpellScript
-    {
-        PrepareSpellScript(spell_photo_capturing_SpellScript);
-
-        void HandleScript(SpellEffIndex effIndex)
-        {
-            PreventHitDefaultEffect(effIndex);
-
-            Unit* caster =  GetCaster();
-            if (!caster)
-                return;
-
-            Unit* target = GetHitUnit();
-            if (!target || target->GetTypeId() != TYPEID_PLAYER)
-                return;
-
-            if (target->GetTypeId() == TYPEID_PLAYER &&
-                target->ToPlayer()->GetQuestStatus(QUEST_CAPTURE_UNKNOWN) != QUEST_STATUS_INCOMPLETE)
-                return;
-
-            target->CastSpell(target, SPELL_PHOTO_VISUAL_SCREEN_EFFECT, true);
-            target->CastSpell(caster, SPELL_PHOTO_VISUAL_BIND_SIGHT, true);
-            target->CastSpell(caster, SPELL_PHOTO_SNAPSHOT, true);
-        }
-
-        void Register() override
-        {
-            OnEffectHitTarget += SpellEffectFn(spell_photo_capturing_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
-        }
-    };
-
-    SpellScript* GetSpellScript() const override
-    {
-        return new spell_photo_capturing_SpellScript();
-    }
-};
-
-//Capturing The Unknown: KTC Snapflash Effect
-class spell_ctu_snap_effect : public SpellScriptLoader
-{
-public:
-    spell_ctu_snap_effect() : SpellScriptLoader("spell_ctu_snap_effect") { }
-
-    class spell_ctu_snap_effect_SpellScript : public SpellScript
-    {
-        PrepareSpellScript(spell_ctu_snap_effect_SpellScript);
-
-        void HandleScript(SpellEffIndex effIndex)
-        {
-            PreventHitDefaultEffect(effIndex);
-
-            Unit* caster =  GetCaster();
-            if (!caster || caster->GetTypeId() != TYPEID_PLAYER)
-                return;
-
-            if (caster->GetTypeId() == TYPEID_PLAYER &&
-                caster->ToPlayer()->GetQuestStatus(QUEST_CAPTURE_UNKNOWN) != QUEST_STATUS_INCOMPLETE)
-                return;
-
-            Unit* target = GetHitUnit();
-            if (!target)
-                return;
-
-            for (int32 i = INVISIBILITY_UNK5; i < INVISIBILITY_UNK10; ++i)
-            {
-                if (target->m_invisibility.HasFlag((InvisibilityType)i))
-                {
-                    caster->m_invisibilityDetect.DelFlag((InvisibilityType)i);
-                    break;
-                }
-            }
-            caster->UpdateObjectVisibility();
-            caster->RemoveAurasDueToSpell(SPELL_PHOTO_VISUAL_SCREEN_EFFECT);
-            caster->ToPlayer()->KilledMonsterCredit(target->GetEntry());
-        }
-
-        void Register() override
-        {
-            OnEffectHitTarget += SpellEffectFn(spell_ctu_snap_effect_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_DUMMY);
-        }
-    };
-
-    SpellScript* GetSpellScript() const override
-    {
-        return new spell_ctu_snap_effect_SpellScript();
-    }
-};
 
 //Orc Scout
 class npc_orc_scout : public CreatureScript
@@ -3665,6 +3556,15 @@ class npc_trade_prince_gallywix_final : public CreatureScript
 void AddSC_lost_isles_mine_cart();
 void AddSC_lost_isles_final_confrontation();
 
+void AddSC_lost_isles_snapflash()
+{
+    using namespace LostIslesSnapflash;
+    RegisterSpellScript(spell_lost_isles_snapflash);
+    RegisterSpellScript(spell_photo_capturing);
+    RegisterAuraScript(aura_lost_isles_snapflash);
+    RegisterSpellScript(spell_ctu_snap_effect);
+}
+
 void AddSC_lost_isles_intro()
 {
     using GoblinEscapePods::go_lost_isles_escape_pod;
@@ -3684,8 +3584,7 @@ void AddSC_lost_isle()
     AddSC_lost_isles_intro();
     new npc_foreman_dampwick();
     new npc_frightened_miner();
-    new spell_photo_capturing();
-    new spell_ctu_snap_effect();
+    AddSC_lost_isles_snapflash();
     new npc_orc_scout();
     new npc_strangle_vine();
     new spell_weed_whacker();
