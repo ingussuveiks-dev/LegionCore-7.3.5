@@ -41,6 +41,7 @@ EndContentData */
 #include "Item.h"
 #include "LakeshoreSurvey.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "PassiveAI.h"
 #include "Player.h"
@@ -1319,6 +1320,470 @@ class spell_azshara_frost_essence_loss : public SpellScript
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_azshara_frost_essence_loss::LoseOne, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+}
+
+namespace ShadowTrial
+{
+constexpr uint32 Area = 4800, QuestId = 24479, Objective = 267457, Credit = 36345;
+constexpr uint32 Achievement = 5547, CriterionTree = 18642, Required = 20;
+constexpr uint32 Crystal = 201597, CrystalSpawn = 25663459, Rune = 195661, Soul = 35913;
+constexpr uint32 Start = 69872, Pursuit = 69863, Missile = 69881, SummonSoul = 68233, Properties = 66;
+constexpr uint32 Trap = 68242, Bait = 69862, Consume = 69883, PuzzleCredit = 68651;
+constexpr float RuneReach = 2.0f;
+constexpr float SoulReach = 1.5f;
+
+// Original perimeter positions from the local 3633700 spawn sequence.
+Position const SoulOrigins[] =
+{
+    {4338.77f, -5107.39f, 335.514f, 0.5702f}, {4341.06f, -5039.91f, 335.514f, 5.4445f},
+    {4357.00f, -5116.00f, 335.514f, 0.8120f}, {4323.13f, -5067.88f, 335.514f, 5.9350f},
+    {4346.39f, -5111.60f, 335.514f, 0.5040f}, {4327.33f, -5081.81f, 335.514f, 0.4306f},
+    {4330.53f, -5054.19f, 335.514f, 5.8810f}, {4334.97f, -5099.77f, 335.514f, 0.2890f},
+    {4321.73f, -5077.54f, 335.514f, 0.0025f},
+};
+
+struct Attempt
+{
+    std::shared_ptr<QuestObjectScope> Scope = std::make_shared<QuestObjectScope>();
+    std::shared_ptr<QuestCancellationReceipt const> Quest;
+    std::size_t NextOrigin = 0;
+    bool Finished = false;
+};
+
+bool CanPlay(Player* player)
+{
+    return player && player->IsInWorld() && player->IsAlive() && player->CanContact() && player->GetMapId() == 1 &&
+        player->GetAreaId() == Area && !player->isGameMaster() && !player->IsSpectator() &&
+        !player->HasPendingTeleport() && !player->isInFlight() && !player->GetVehicle();
+}
+
+bool HasMedal(Player& player)
+{
+    return player.GetAchievementMgr()->HasAchieved(Achievement, player.GetGUIDLow());
+}
+
+void ResetCleanStreak(Player& player)
+{
+    if (HasMedal(player))
+        return;
+    auto achievements = player.GetAchievementMgr();
+    auto const* progress = achievements->GetCriteriaProgressMap();
+    auto const streak = progress->find(CriterionTree);
+    if (streak != progress->end() && streak->second.Counter)
+        if (auto const* criterion = sAchievementMgr->GetCriteriaTree(CriterionTree))
+            achievements->RemoveCriteriaProgress(criterion);
+}
+
+bool IsCurrent(Player* player, std::shared_ptr<Attempt> const& attempt)
+{
+    return attempt && !attempt->Scope->Cancelled && CanPlay(player) && attempt->Scope->Owner == player->GetGUID() &&
+        (!attempt->Quest || (!attempt->Quest->load(std::memory_order_acquire) &&
+            player->GetQuestCancellationReceipt(QuestId) == attempt->Quest));
+}
+
+bool IsRune(GameObject const* rune)
+{
+    if (!rune || rune->GetMapId() != 1 || rune->GetEntry() != Rune || !rune->isSpawned())
+        return false;
+    uint32 const spawn = rune->GetDBTableGUIDLow();
+    return spawn >= 25663664 && spawn <= 25663694;
+}
+
+class spell_azshara_shadow_pursuit : public AuraScript
+{
+    PrepareAuraScript(spell_azshara_shadow_pursuit);
+
+public:
+    std::shared_ptr<Attempt> Run;
+
+private:
+    bool Validate(SpellInfo const*) override { return ValidateSpellInfo({Missile, SummonSoul}); }
+
+    void Launch(const AuraEffect*)
+    {
+        PreventDefaultAction();
+        Player* player = GetTarget()->ToPlayer();
+        if (!IsCurrent(player, Run))
+        {
+            Remove(AURA_REMOVE_BY_CANCEL);
+            return;
+        }
+
+        for (std::size_t n = 0; n < std::size(SoulOrigins); ++n)
+        {
+            Position const& origin = SoulOrigins[Run->NextOrigin++ % std::size(SoulOrigins)];
+            if (player->GetExactDist(&origin) > 80.0f)
+                continue;
+            SpellCastTargets targets;
+            targets.SetDst(origin);
+            TriggerCastData trigger;
+            trigger.triggerFlags = TRIGGERED_FULL_MASK;
+            player->CastSpell(targets, sSpellMgr->GetSpellInfo(Missile), nullptr, trigger);
+            return;
+        }
+    }
+
+    void CloseRun(AuraEffect const*, AuraEffectHandleModes)
+    {
+        Player* player = GetTarget()->ToPlayer();
+        if (!Run || !player)
+            return;
+        auto const souls = Run->Scope->Cancel();
+        if (Map* map = player->FindMap())
+            for (ObjectGuid const& guid : souls)
+                if (Creature* soul = map->GetCreature(guid))
+                    if (auto* summon = soul->ToTempSummon())
+                        summon->UnSummon();
+        if (!Run->Finished)
+        {
+            player->RemoveAurasDueToSpell(Bait, player->GetGUID());
+            ResetCleanStreak(*player);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_azshara_shadow_pursuit::Launch, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_azshara_shadow_pursuit::CloseRun, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+spell_azshara_shadow_pursuit* PursuitScript(Player& player)
+{
+    if (Aura* aura = player.GetAura(Pursuit, player.GetGUID()))
+        for (AuraScript* script : aura->m_loadedScripts)
+            if (auto* pursuit = dynamic_cast<spell_azshara_shadow_pursuit*>(script))
+                return pursuit;
+    return nullptr;
+}
+
+std::shared_ptr<Attempt> CurrentRun(Player* player)
+{
+    if (player)
+        if (auto const* script = PursuitScript(*player); script && IsCurrent(player, script->Run))
+            return script->Run;
+    return {};
+}
+
+bool CanTouchCrystal(GameObject const& crystal, Player* player)
+{
+    return CanPlay(player) && crystal.GetMapId() == 1 && crystal.GetEntry() == Crystal && crystal.GetDBTableGUIDLow() == CrystalSpawn &&
+        crystal.isSpawned() && !crystal.HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) &&
+        player->canSeeOrDetect(&crystal) && crystal.IsWithinDistInMap(player, crystal.GetInteractionDistance()) &&
+        crystal.IsWithinLOSInMap(player);
+}
+
+struct go_azshara_shadow_trial : GameObjectAI
+{
+    explicit go_azshara_shadow_trial(GameObject* object) : GameObjectAI(object) { }
+
+    bool GossipUse(Player* player) override
+    {
+        if (IsRune(go))
+            return true;
+        if (go->GetMapId() != 1 || go->GetEntry() != Crystal || go->GetDBTableGUIDLow() != CrystalSpawn)
+            return false;
+        if (CanTouchCrystal(*go, player) && !CurrentRun(player))
+            player->CastSpell(player, Start, true);
+        return true;
+    }
+
+    bool GossipHello(Player* player, bool isUse) override { return !isUse && GossipUse(player); }
+};
+
+class spell_azshara_shadow_begin : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_shadow_begin);
+
+    void Begin(SpellEffIndex effect)
+    {
+        auto* player = GetHitPlayer();
+        if (!player || player != GetCaster() || player->GetMapId() != 1)
+            return;
+        auto const* crystal = player->GetMap()->GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(1, Crystal, CrystalSpawn));
+        if (player->GetAreaId() != Area)
+            return;
+        PreventHitDefaultEffect(effect);
+        if (!crystal || !CanTouchCrystal(*crystal, player) || CurrentRun(player) ||
+            (player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE && HasMedal(*player)))
+            return;
+
+        player->RemoveAurasDueToSpell(Pursuit, player->GetGUID());
+        player->RemoveAurasDueToSpell(Bait, player->GetGUID());
+        ResetCleanStreak(*player);
+        if (player->CastSpell(player, Pursuit, true) != SPELL_CAST_OK)
+            return;
+        if (auto* script = PursuitScript(*player))
+        {
+            auto attempt = std::make_shared<Attempt>();
+            attempt->Scope->Owner = player->GetGUID();
+            if (player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE)
+                attempt->Quest = player->GetQuestCancellationReceipt(QuestId);
+            script->Run = std::move(attempt);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_azshara_shadow_begin::Begin, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+    }
+};
+
+class spell_azshara_shadow_missile : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_shadow_missile);
+
+    void RememberRun() { _attempt = CurrentRun(GetCaster()->ToPlayer()); }
+
+    void CheckImpact(SpellEffIndex effect)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        auto const attempt = _attempt.lock();
+        if (!attempt || CurrentRun(player) != attempt)
+            PreventHitDefaultEffect(effect);
+    }
+
+    void Register() override
+    {
+        BeforeCast += SpellCastFn(spell_azshara_shadow_missile::RememberRun);
+        OnEffectHit += SpellEffectFn(spell_azshara_shadow_missile::CheckImpact, EFFECT_0, SPELL_EFFECT_TRIGGER_MISSILE);
+    }
+
+    std::weak_ptr<Attempt> _attempt;
+};
+
+class spell_azshara_shadow_summon : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_shadow_summon);
+
+    bool Validate(SpellInfo const*) override { return sSummonPropertiesStore.LookupEntry(Properties) != nullptr; }
+
+    void Publish(SpellEffIndex effect)
+    {
+        PreventHitDefaultEffect(effect);
+        Player* player = GetCaster()->ToPlayer();
+        auto const attempt = CurrentRun(player);
+        auto const* position = GetExplTargetDest();
+        if (!attempt || !position || std::ranges::none_of(SoulOrigins, [position](Position const& origin)
+            { return origin.GetExactDist(position) < 0.6f; }))
+            return;
+
+        auto* map = player->GetMap();
+        auto soul = std::make_unique<TempSummon>(sSummonPropertiesStore.LookupEntry(Properties), player, false);
+        if (!soul->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, player->GetPhaseMask(), Soul, 0,
+                player->GetTeam(), position->GetPositionX(), position->GetPositionY(), position->GetPositionZ(), position->GetOrientation()))
+            return;
+        soul->BindQuestObjectScope(attempt->Scope);
+        soul->SetPhaseId(player->GetPhases(), false);
+        soul->SetHomePosition(*position);
+        soul->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, SummonSoul);
+        soul->InitStats(GetSpellInfo()->GetDuration());
+        soul->SetTempSummonType(TEMPSUMMON_TIMED_OR_DEAD_DESPAWN);
+        soul->SetReactState(REACT_PASSIVE);
+        if (map->AddToMap(static_cast<Creature*>(soul.get())))
+            soul.release()->InitSummon();
+        else
+        {
+            player->GetSummonList(Soul)->remove(soul->GetGUID());
+            TC_LOG_ERROR("scripts", "Trial of Shadow: failed to publish a Weeping Soul");
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_azshara_shadow_summon::Publish, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
+Player* SoulOwner(Creature const* soul)
+{
+    if (!soul || soul->GetEntry() != Soul || soul->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonSoul ||
+        soul->IsDespawn() || soul->IsQuestObjectExpired())
+        return nullptr;
+    auto const* summon = soul->ToTempSummon();
+    Unit* owner = summon ? summon->GetSummoner() : nullptr;
+    Player* player = owner ? owner->ToPlayer() : nullptr;
+    auto const run = CurrentRun(player);
+    return run && soul->GetQuestObjectScope().lock() == run->Scope && soul->InSamePhase(player) ? player : nullptr;
+}
+
+GameObject* RuneAt(WorldObject const& object, float reach)
+{
+    std::list<GameObject*> nearby;
+    object.GetGameObjectListWithEntryInGrid(nearby, Rune, reach);
+    auto const found = std::ranges::find_if(nearby, [&object, reach](GameObject const* rune)
+    {
+        return IsRune(rune) && rune->InSamePhase(&object) && rune->GetExactDist(&object) <= reach;
+    });
+    return found == nearby.end() ? nullptr : *found;
+}
+
+bool ReachedOwner(Creature const& soul, Player const& player)
+{
+    return soul.GetExactDist(&player) <= std::max(SoulReach, soul.GetCombatReach() + 0.5f) && soul.IsWithinLOSInMap(&player);
+}
+
+struct npc_azshara_weeping_soul : PassiveAI
+{
+    explicit npc_azshara_weeping_soul(Creature* creature) : PassiveAI(creature) { }
+
+    void IsSummonedBy(Unit* /*owner*/) override
+    {
+        if (Player* player = SoulOwner(me))
+            me->GetMotionMaster()->MoveFollow(player, 0.0f, 0.0f);
+    }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        auto* summon = me->ToTempSummon();
+        if (!summon || !me->IsAlive())
+            return;
+        Player* player = SoulOwner(me);
+        if (!player || player->GetExactDist(me) > 100.0f)
+        {
+            summon->UnSummon();
+            return;
+        }
+        // A soul entering a rune is captured before a contact strike at the same instant.
+        if (GameObject* rune = RuneAt(*me, RuneReach))
+        {
+            rune->CastSpell(me, Trap);
+            return;
+        }
+        if (ReachedOwner(*me, *player) && me->CastSpell(player, Consume, true) == SPELL_CAST_OK)
+            summon->UnSummon();
+    }
+};
+
+class spell_azshara_shadow_rune : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_shadow_rune);
+
+    Creature* IntendedSoul()
+    {
+        Unit* original = GetOriginalCaster();
+        return original ? original->ToCreature() : nullptr;
+    }
+
+    bool CanCapture(Creature const* soul)
+    {
+        return SoulOwner(soul) && soul->IsAlive() && GetCaster()->GetEntry() == WORLD_TRIGGER &&
+            RuneAt(*GetCaster(), 0.5f) && GetCaster()->GetExactDist(soul) <= RuneReach;
+    }
+
+    void SelectSoul(std::list<WorldObject*>& targets)
+    {
+        Creature const* soul = IntendedSoul();
+        if (!CanCapture(soul))
+            targets.clear();
+        else
+            targets.remove_if([soul](WorldObject const* target) { return soul != target; });
+    }
+
+    void Capture(SpellEffIndex effect)
+    {
+        Creature* soul = GetHitCreature();
+        if (soul != IntendedSoul() || !CanCapture(soul))
+            PreventHitDefaultEffect(effect);
+        else
+            _captured = soul->GetGUID();
+    }
+
+    void RewardCapture()
+    {
+        Creature* soul = GetHitCreature();
+        Player* player = SoulOwner(soul);
+        if (!player || soul->GetGUID() != _captured || soul->IsAlive())
+            return;
+        _captured.Clear();
+        if (player->CastSpell(player, Bait, true) != SPELL_CAST_OK)
+            return;
+        if (Aura const* bait = player->GetAura(Bait, player->GetGUID()); bait && bait->GetStackAmount() == Required &&
+            player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE)
+            player->CastSpell(player, PuzzleCredit, true);
+
+        if (player->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE && HasMedal(*player))
+            if (auto run = CurrentRun(player))
+            {
+                run->Finished = true;
+                player->RemoveAurasDueToSpell(Pursuit, player->GetGUID());
+            }
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_azshara_shadow_rune::SelectSoul, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+        OnEffectHitTarget += SpellEffectFn(spell_azshara_shadow_rune::Capture, EFFECT_0, SPELL_EFFECT_INSTAKILL);
+        AfterHit += SpellHitFn(spell_azshara_shadow_rune::RewardCapture);
+    }
+
+    ObjectGuid _captured;
+};
+
+class spell_azshara_shadow_consume : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_shadow_consume);
+
+    void ConsumeBait(SpellEffIndex effect)
+    {
+        Creature* soul = GetCaster()->ToCreature();
+        Player* player = GetHitPlayer();
+        if (!soul || soul->GetEntry() != Soul || soul->GetMapId() != 1)
+            return;
+        PreventHitDefaultEffect(effect);
+        if (!player || player != SoulOwner(soul) || !ReachedOwner(*soul, *player) || RuneAt(*soul, RuneReach))
+            return;
+        ResetCleanStreak(*player);
+        if (Aura* bait = player->GetAura(Bait, player->GetGUID()))
+            bait->ModStackAmount(-1, AURA_REMOVE_BY_ENEMY_SPELL);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_azshara_shadow_consume::ConsumeBait, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+class spell_azshara_shadow_bait : public AuraScript
+{
+    PrepareAuraScript(spell_azshara_shadow_bait);
+
+    void LoseStreak(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (Player* player = GetTarget()->ToPlayer(); player && GetCasterGUID() == player->GetGUID())
+            ResetCleanStreak(*player);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_azshara_shadow_bait::LoseStreak, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+class player_azshara_shadow_trial : public PlayerScript
+{
+public:
+    player_azshara_shadow_trial() : PlayerScript("player_azshara_shadow_trial") { }
+
+    void OnLogin(Player* player) override
+    {
+        player->RemoveAurasDueToSpell(Pursuit, player->GetGUID());
+        player->RemoveAurasDueToSpell(Bait, player->GetGUID());
+        // An incomplete legacy run could have saved individual kills
+        // under the old twenty-count objective. It has no completion receipt.
+        if (player->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE && player->GetQuestObjectiveData(QuestId, Credit))
+            if (Quest const* quest = sQuestDataStore->GetQuestTemplate(QuestId))
+                for (QuestObjective const& objective : quest->GetObjectives())
+                    if (objective.ID == Objective)
+                        player->SetQuestObjectiveData(quest, &objective, 0);
+    }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        player->RemoveAurasDueToSpell(Pursuit, player->GetGUID());
+        player->RemoveAurasDueToSpell(Bait, player->GetGUID());
     }
 };
 }
@@ -3727,6 +4192,17 @@ void AddSC_azshara()
     RegisterSpellScript(spell_azshara_frostburn);
     RegisterSpellScript(spell_azshara_frost_essence_loss);
     RegisterAuraScript(spell_azshara_frost_essence);
+    using namespace ShadowTrial;
+    new player_azshara_shadow_trial();
+    RegisterGameObjectAI(go_azshara_shadow_trial);
+    RegisterCreatureAI(npc_azshara_weeping_soul);
+    RegisterAuraScript(spell_azshara_shadow_pursuit);
+    RegisterAuraScript(spell_azshara_shadow_bait);
+    RegisterSpellScript(spell_azshara_shadow_begin);
+    RegisterSpellScript(spell_azshara_shadow_missile);
+    RegisterSpellScript(spell_azshara_shadow_summon);
+    RegisterSpellScript(spell_azshara_shadow_rune);
+    RegisterSpellScript(spell_azshara_shadow_consume);
     AddSC_azshara_blacken_command_post();
     RegisterSpellScript(spell_azshara_trial_fire_fizzle);
     RegisterAuraScript(spell_azshara_trial_fire_dancing);
