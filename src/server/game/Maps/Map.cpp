@@ -64,6 +64,7 @@
 #include "InstanceScript.h"
 #include "LFGMgr.h"
 #include "Map.h"
+#include "LakeshoreSurvey.h"
 #include "LosingGround.h"
 #include "NespirahContact.h"
 #include "NespirahEscape.h"
@@ -5820,11 +5821,20 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 
     // The arriving questgiver follows the original attempt until delivery and
     // remains available for the next offer after the first quest is rewarded.
-    if (!krolmirVeranus && !summon->InheritQuestObjectScope(summoner))
+    auto const surveyShadeScope = GetId() == LakeshoreSurvey::MapId && entry == LakeshoreSurvey::Shade &&
+        spellId == LakeshoreSurvey::SummonShade && summoner && summoner->GetEntry() == LakeshoreSurvey::Surveyor &&
+        summoner->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == LakeshoreSurvey::SummonSurveyor
+        ? summoner->GetQuestObjectScope().lock() : nullptr;
+    if (surveyShadeScope && !surveyShadeScope->Cancelled)
+        summon->BindQuestObjectScope(surveyShadeScope);
+    else if (!krolmirVeranus && !summon->InheritQuestObjectScope(summoner))
     {
         delete summon;
         return nullptr;
     }
+    if (GetId() == LakeshoreSurvey::MapId && entry == LakeshoreSurvey::Surveyor && spellId == LakeshoreSurvey::SummonSurveyor)
+        if (Player* surveyOwner = summoner ? summoner->ToPlayer() : nullptr)
+            surveyOwner->BindQuestObject(LakeshoreSurvey::Quest, summon, false); // The equipment is a shared actor.
     if (borosOwner)
         borosOwner->BindQuestObject(outOfDarkness, summon, false); // The Niskaran Executioner is a shared actor.
     if (felsoulRider)

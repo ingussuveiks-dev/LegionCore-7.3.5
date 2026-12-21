@@ -37,6 +37,7 @@ EndContentData */
 #include "Containers.h"
 #include "Group.h"
 #include "Item.h"
+#include "LakeshoreSurvey.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -50,6 +51,163 @@ EndContentData */
 
 namespace
 {
+struct npc_lakeshore_surveyor : SmartAI
+{
+    explicit npc_lakeshore_surveyor(Creature* creature) : SmartAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* player = summoner ? summoner->ToPlayer() : nullptr;
+        if (!player || !me->HasQuestObjectScope() || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != LakeshoreSurvey::SummonSurveyor)
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+
+        // A newly called surveyor replaces this player's previous attempt at a station.
+        GuidList const surveyors = *player->GetSummonList(LakeshoreSurvey::Surveyor);
+        for (auto const& guid : surveyors)
+            if (guid != me->GetGUID())
+                if (auto* previous = me->GetMap()->GetCreature(guid); previous && previous->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock())
+                {
+                    GuidList const shades = *previous->GetSummonList(LakeshoreSurvey::Shade);
+                    for (auto const& shadeGuid : shades)
+                        if (auto* shade = me->GetMap()->GetCreature(shadeGuid); shade && shade->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock())
+                            shade->DespawnOrUnsummon();
+                    previous->DespawnOrUnsummon();
+                }
+        SmartAI::IsSummonedBy(summoner);
+    }
+
+    bool CanStartStation()
+    {
+        Player* owner = ActiveOwner();
+        if (!owner || me->HasUnitState(UNIT_STATE_CASTING))
+            return false;
+        for (uint32 textGroup = 0; textGroup < 4; ++textGroup)
+            if (GetScript()->IsTextPending(textGroup, LakeshoreSurvey::Surveyor))
+                return false;
+
+        Creature const* equipment = me->FindNearestCreature(LakeshoreSurvey::Equipment, 10.0f);
+        uint32 const marker = MarkFor(equipment);
+        return marker && !owner->GetQuestObjectiveData(LakeshoreSurvey::Quest, marker);
+    }
+
+    bool CanRecordStation(uint32 marker) const
+    {
+        Player* owner = ActiveOwner();
+        return owner && _marker == marker && _measurementFinished && StationInRange() &&
+            !owner->GetQuestObjectiveData(LakeshoreSurvey::Quest, marker);
+    }
+
+    void FinishMeasurement(Unit const* equipment)
+    {
+        _measurementFinished = equipment && equipment->GetGUID() == _equipment && ActiveOwner() && StationInRange();
+    }
+
+    void SpellHitTarget(Unit* target, SpellInfo const* spell) override
+    {
+        if (spell && spell->Id == LakeshoreSurvey::Surveying)
+        {
+            _equipment.Clear();
+            _marker = 0;
+            _pulses = 0;
+            _measurementFinished = false;
+            auto const* equipment = target ? target->ToCreature() : nullptr;
+            uint32 const marker = MarkFor(equipment);
+            if (Player* owner = ActiveOwner(); owner && marker && !owner->GetQuestObjectiveData(LakeshoreSurvey::Quest, marker))
+            {
+                _equipment = equipment->GetGUID();
+                _marker = marker;
+            }
+        }
+        else if (spell && spell->Id == LakeshoreSurvey::SurveyPulse && target && target->GetGUID() == _equipment)
+        {
+            if (!ActiveOwner() || !StationInRange())
+                _equipment.Clear();
+            else if (++_pulses == 2 || _pulses == 6 || _pulses == 10)
+                me->CastSpell(me, LakeshoreSurvey::SummonShade, true);
+        }
+        SmartAI::SpellHitTarget(target, spell);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        SmartAI::JustSummoned(summon);
+        if (summon->GetEntry() == LakeshoreSurvey::Shade && summon->GetQuestObjectScope().lock() == me->GetQuestObjectScope().lock())
+            summon->AI()->AttackStart(me);
+    }
+
+private:
+    uint32 MarkFor(Creature const* equipment) const
+    {
+        if (!equipment || !equipment->IsAlive() || equipment->GetEntry() != LakeshoreSurvey::Equipment ||
+            equipment->GetMapId() != LakeshoreSurvey::MapId || equipment->GetAreaId() != LakeshoreSurvey::Area)
+            return 0;
+        switch (equipment->GetDBTableGUIDLow())
+        {
+            case 98228: return 35488;
+            case 98625: return 35487;
+            case 98370: return 35489;
+            default: return 0;
+        }
+    }
+
+    Player* ActiveOwner() const
+    {
+        Unit* summoner = me->GetAnyOwner();
+        Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+        auto const scope = me->GetQuestObjectScope().lock();
+        return owner && owner->IsAlive() && owner->GetQuestStatus(LakeshoreSurvey::Quest) == QUEST_STATUS_INCOMPLETE &&
+            scope && !scope->Cancelled && scope->Owner == owner->GetGUID() && me->IsWithinDistInMap(owner, 20.0f) ? owner : nullptr;
+    }
+
+    bool StationInRange() const
+    {
+        Creature const* equipment = me->GetMap()->GetCreature(_equipment);
+        return equipment && equipment->IsAlive() && me->IsWithinDistInMap(equipment, 10.0f) && me->IsWithinLOSInMap(equipment);
+    }
+
+    ObjectGuid _equipment;
+    uint32 _marker = 0;
+    uint32 _pulses = 0;
+    bool _measurementFinished = false;
+};
+
+class condition_lakeshore_survey_station : public ConditionScript
+{
+public:
+    condition_lakeshore_survey_station() : ConditionScript("condition_lakeshore_survey_station") { }
+
+    bool OnConditionCheck(Condition* condition, ConditionSourceInfo& source) override
+    {
+        auto* base = source.mConditionTargets[1];
+        auto* creature = base ? base->ToCreature() : nullptr;
+        auto* surveyor = creature ? dynamic_cast<npc_lakeshore_surveyor*>(creature->AI()) : nullptr;
+        return surveyor && (condition->ConditionValue1 == LakeshoreSurvey::Equipment
+            ? surveyor->CanStartStation() : surveyor->CanRecordStation(condition->ConditionValue1));
+    }
+};
+
+class spell_lakeshore_surveying : public AuraScript
+{
+    PrepareAuraScript(spell_lakeshore_surveying);
+
+    void Finish(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+        auto* surveyor = GetCaster() ? GetCaster()->ToCreature() : nullptr;
+        if (auto* ai = surveyor ? dynamic_cast<npc_lakeshore_surveyor*>(surveyor->AI()) : nullptr)
+            ai->FinishMeasurement(GetTarget());
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_lakeshore_surveying::Finish, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 constexpr uint32 TrialOfFire = 14300;
 constexpr uint32 TrialOfFireObjective = 266688;
 constexpr uint32 TrialOfFireCredit = 34773;
@@ -1720,8 +1878,16 @@ public:
 };
 }
 
+void AddSC_azshara_lakeshore_survey()
+{
+    RegisterCreatureAI(npc_lakeshore_surveyor);
+    new condition_lakeshore_survey_station();
+    RegisterAuraScript(spell_lakeshore_surveying);
+}
+
 void AddSC_azshara()
 {
+    AddSC_azshara_lakeshore_survey();
     new go_azshara_goblin_detonator();
     new condition_azsharite_rider();
     new condition_wings_of_steel_boarding();
