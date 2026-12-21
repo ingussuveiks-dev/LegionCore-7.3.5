@@ -1,0 +1,21 @@
+# The Great Bank Heist
+
+Kezan kvesta 14122 zemākā stāva novietojumi 63242 un 63245 izmantoja glabātuves dekorāciju 195525. Abu veidņu modelis ir 7605, un TDB 735.00 pie tām pašām vietām satur arī lietojamo 195449 ar 67555. 64. migrācija pievieno abām vietām lietojamo veidni un pārējo četru glabātuvju darba fāžu masku. Veco datu kontrolpārbaudē parasta mijiedarbība ar dekorāciju neiedarbināja kvestu.
+
+Glabātuves darbība izmanto 67555, sākotnējo transportlīdzekļa izsaukumu 67488 ar īpašībām 1621 un vadības auru 67476. Serveris saglabā konkrētās glabātuves identitāti un pārbauda fāzi, attālumu un redzamību. Mijiedarbības redzamības pārbaudē galapunkts atrodas pašas glabātuves modelī. Stars izlaiž tikai mērķa modeli un pārbauda telpas sienas un pārējo ģeometriju. Vadības aktieris 35486 jau pirms parādīšanas piesaistīts spēlētāja pieņemtā kvesta mēģinājumam. Faktiskā 0. vieta un pamācības beigas dod glabātuves ieskaiti.
+
+Piecas vadības darbības izmanto oriģinālos norādījumus un mērķa efektus. Tikai attiecīgajā kārtā sākta un tai pašai glabātuvei trāpījusi darbība maina jaudu. Pareiza darbība dod desmit punktus, nepareiza noņem desmit. Sasniedzot simt punktus, 67492 piešķir vienu *Personal Riches* 46858. Ja somas ir pilnas, spēlētājam ir līdz 20 sekundēm atbrīvot vietu. Ja priekšmets saņemts, serveris pabeidz glabātuves ainu un atbrīvo vietu transportlīdzeklī. Nokavēts norādījums pārtrauc mēģinājumu un ļauj sākt jaunu. Klusā 198 sekunžu vēsturiskā ieraksta pārskatā redzama ierašanās bankā ap 62. sekundi, pamācība un ieskaite ap 77.–92. sekundi un bagātības un iziešana ap 138. sekundi. Ierakstā pēc uzvaras spēlētājs parādās ārpus telpas. Precīzu oriģinālās iziešanas punktu šim serverim vēl neesmu apstiprinājis. [Vēsturiskā izspēle](https://www.youtube.com/watch?v=2PnVIy6njLE) · [Kvesta mērķi](https://www.wowhead.com/quest%3D14122/the-great-bank-heist).
+
+## Servera pārbaudes
+
+Četros gala pārskrējienos ar īstajiem glabātuvju objektiem un transportlīdzekļa burvestībām pārbaudītas abas atjaunotās ieejas, privātā vadība, pamācība, pareiza un nepareiza izvēle, pilnas somas un priekšmeta saņemšana pēc vietas atbrīvošanas. Sassy nodošanā pārbaudīts priekšmeta patēriņš, izvēles un fiksētā atlīdzība un *447* pieņemšana. Atsevišķs spēlētājs varēja atkārtot mēģinājumu pēc nokavēta norādījuma. Pēdējā pārskrējienā kvesta atmešana aktīvas kārtas vidū noņēma gan vadību, gan taimeri.
+
+Pirmā kontroles zonde nepilnīgi ielādēja kvesta priekšnosacījumu grupas un nosacījumus. Tās izņēmums privātajā testa datubāzē pārtrauca astoņus savienojumus. Pēc ielādes labošanas veco datu kontrolpārbaude un gala pārbaudes beidzās bez jauniem brīdinājumiem, kļūdām vai avāriju ziņojumiem. G-Ray 67526 pārbaudē sagaidīta sākotnējā lidojošā efekta ierašanās. Atlīdzības pārbaude izvēlas darbu datos pieejamo 572. komplekta priekšmetu. Privātais MariaDB process beidza darbu korekti ar kodu 0, un testa tēlu ierakstu atlikums ir nulle.
+
+Darba servera gala saite izmantoja pārkompilētos `Map.obj`, `Spell.obj`, `SpellEffects.obj` un `kezan.obj`. Uzstādītā `worldserver.exe` SHA-256 ir `643C5E3ADD5EC02D62F01CF1862B98C18A1A70CE39AEF4A65EC644246B9532C5`. 64. migrācija reģistrēta kā `RELEASED` ar SHA-1 `F9E24CC6C4B88DB41459FA1044CFD98EB19461BF`. Darba serveris startēja un korekti aizvērās ar kodu 0. Jaunu ierakstu `DBErrors.log`, servera kļūdu vai avāriju nebija. Visas 53 kataloga pārbaudes izgāja, un atjaunots darba datu eksports.
+
+Pārbaudītas 305 diagnostikas datņu kontrolsummas arhīvā `build-extractors/bin/Release/fixed/2026-12-21-kezan-bank`. Arhīva manifesta SHA-256 ir `47A1CAED33D7EEA7F32E2C80557D6217BADA9448B92350AD2694DC4FB1BE7CA2`. Pēc uzstādīšanas izņemtas piecas liekās testa un starpbūves datnes ar 245 778 193 baitiem. Dzēšanas manifesta SHA-256 ir `F3189249549148271AE98B8E43639828BD2B7DE6612C19EF1AA8DE10101AE161`.
+
+## Klienta pārbaudes
+
+Legion 7.3.5 klientā vēl jāpārbauda glabātuvju mijiedarbības norādes, pogu un progresa joslas izskats, paziņojumu un skaņas ritms, abu spēlētāju redzamība, iziešanas vieta un atlīdzības dialoga norise. *Life Savings* brauciens uz jahtu un pāreja uz Lost Isles izsekoti atsevišķi. [Jahtas maršruta audits](kezan-life-savings-route-2026-12-21.md)

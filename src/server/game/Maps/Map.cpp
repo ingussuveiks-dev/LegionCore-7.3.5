@@ -41,6 +41,7 @@
 #include "QuestItemObjectUse.h"
 #include "KrolmirStory.h"
 #include "KezanInsurance.h"
+#include "KezanBankHeist.h"
 #include "BronzebeardFlight.h"
 #include "OldFriendsFlight.h"
 #include "MarleyFlight.h"
@@ -4434,8 +4435,59 @@ bool WestfallVision::CanStart(Player* player)
     return true;
 }
 
+bool KezanBankHeist::HasVaultContact(GameObject const& vault, Player const& player)
+{
+    if (!vault.IsWithinDistInMap(&player, vault.GetInteractionDistance()))
+        return false;
+
+    Position const contact = vault.GetHitSpherePointFor(player.GetPosition());
+    // The clickable center is inside the solid vault model. Keep the bank's
+    // walls and the other vaults in the query.
+    DynamicTreeCallback ray;
+    ray.filter = [&vault](GameObject const* obstacle) { return obstacle != &vault; };
+    return vault.GetMap()->isInLineOfSight(player.GetPositionX(), player.GetPositionY(), player.GetPositionZ() + 2.0f,
+        contact.GetPositionX(), contact.GetPositionY(), contact.GetPositionZ() + 2.0f, player.GetPhases(),
+        VMAP::ModelIgnoreFlags::Nothing, &ray, &player);
+}
+
+bool KezanBankHeist::CanStartAt(GameObject const* vault, Player const* player)
+{
+    if (!vault || !player || !player->IsInWorld() || vault->GetEntry() != Vault ||
+        vault->GetMapId() != MapId || vault->GetAreaId() != BankArea || player->GetMap() != vault->GetMap() ||
+        vault->GetGoType() != GAMEOBJECT_TYPE_SPELLCASTER || vault->GetGOInfo()->spellCaster.spell != Interact ||
+        !vault->isSpawned() || vault->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) ||
+        !player->IsAlive() || player->IsSpectator() || player->HasPendingTeleport() || player->GetVehicle() ||
+        player->GetQuestStatus(Quest) != QUEST_STATUS_INCOMPLETE || player->HasItemCount(Riches, 1, true) ||
+        !player->InSamePhase(vault) || !HasVaultContact(*vault, *player))
+        return false;
+
+    switch (vault->GetDBTableGUIDLow())
+    {
+        case 63242: case 63243: case 63244: case 63245: case 63246: case 63247:
+            return true;
+        default:
+            return false;
+    }
+}
+
 TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropertiesEntry const* properties /*= NULL*/, uint32 duration /*= 0*/, Unit* summoner /*= NULL*/, ObjectGuid targetGuid /*= 0*/, uint32 spellId /*= 0*/, int32 vehId /*= 0*/, ObjectGuid viewerGuid /*= 0*/, GuidUnorderedSet* viewersList /*= NULL*/)
 {
+    Player* bankOwner = nullptr;
+    if (entry == KezanBankHeist::Controller && spellId == KezanBankHeist::Summon)
+    {
+        bankOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!properties || properties->ID != KezanBankHeist::Properties ||
+            !KezanBankHeist::CanStartAt(GetGameObject(targetGuid), bankOwner) || bankOwner->GetExactDist(&pos) > 3.0f)
+            return nullptr;
+
+        for (auto const& guid : *bankOwner->GetSummonList(entry))
+            if (Creature const* existing = GetCreature(guid); existing && !existing->IsDespawn() && !existing->IsQuestObjectExpired())
+                return nullptr;
+
+        viewerGuid = bankOwner->GetGUID();
+        duration = 180000;
+    }
+
     Player* insuranceOwner = nullptr;
     if (GetId() == KezanInsurance::Map && KezanInsurance::IsSceneActor(entry, spellId))
     {
@@ -6199,6 +6251,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     if (insuranceOwner)
         insuranceOwner->BindQuestObject(KezanInsurance::Quest, summon);
 
+    if (bankOwner)
+        bankOwner->BindQuestObject(KezanBankHeist::Quest, summon);
+
     summon->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spellId);
     if (summoner)
     {
@@ -6244,9 +6299,10 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         summon->SetDisableGravity(true);
     }
     bool const added = AddToMap(summon->ToCreature());
-    if (!added && (illusionBearer || torrentRider || tanaanOwner || insuranceOwner))
+    if (!added && (illusionBearer || torrentRider || tanaanOwner || insuranceOwner || bankOwner))
     {
-        auto* owner = illusionBearer ? illusionBearer : (torrentRider ? torrentRider : (tanaanOwner ? tanaanOwner : insuranceOwner));
+        auto* owner = illusionBearer ? illusionBearer : (torrentRider ? torrentRider :
+            (tanaanOwner ? tanaanOwner : (insuranceOwner ? insuranceOwner : bankOwner)));
         owner->GetSummonList(entry)->remove(summon->GetGUID());
         delete summon;
         return nullptr;

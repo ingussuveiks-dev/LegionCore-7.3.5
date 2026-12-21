@@ -31,6 +31,7 @@
 #include "Dozercism.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
+#include "KezanBankHeist.h"
 #include "HonoringSuccess.h"
 #include "HellfireSocrethar.h"
 #include "DynamicObject.h"
@@ -642,6 +643,16 @@ void Spell::InitExplicitTargets(SpellCastTargets const& targets)
     if (m_spellInfo->Id == DraenorShipwright::GrappleLaunch)
         if (GameObject const* grapple = targets.GetGOTarget())
             m_originalTargetGUID = grapple->GetGUID();
+    if (m_spellInfo->Id == KezanBankHeist::Interact || m_spellInfo->Id == KezanBankHeist::Summon)
+        if (GameObject const* vault = targets.GetGOTarget(); vault && vault->GetEntry() == KezanBankHeist::Vault)
+        {
+            m_originalTargetGUID = vault->GetGUID();
+            if (m_spellInfo->Id == KezanBankHeist::Interact)
+            {
+                m_targets.RemoveObjectTarget();
+                m_targets.SetUnitTarget(m_caster);
+            }
+        }
     if (m_spellInfo->Id == TotalWar::Smash || m_spellInfo->Id == TotalWar::BreakKeg)
         if (GameObject const* keg = targets.GetGOTarget())
         {

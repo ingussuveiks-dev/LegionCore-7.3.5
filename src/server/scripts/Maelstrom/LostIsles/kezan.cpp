@@ -12,6 +12,7 @@ start q14116 spell - 59087 phase 8
 #include "Creature.h"
 #include "CreatureTextMgr.h"
 #include "GameObjectAI.h"
+#include "KezanBankHeist.h"
 #include "KezanInsurance.h"
 #include "MoveSplineInit.h"
 #include "PathGenerator.h"
@@ -28,7 +29,6 @@ enum Kezan_quests
     QUEST_GOAL                         = 24503,
     QUEST_GOAL_2                       = 28414,
     QUEST_LIBERATE_KAJAMITE            = 14124,
-    QUEST_GREAT_BANK_HEIST             = 14122,
     QUEST_ROBBING_HOODS                = 14121,
 };
 
@@ -1308,7 +1308,7 @@ enum event_hacking
     EVENT_BANK_INTRO_3  = 3,
     EVENT_BANK_GENERATE = 4,
     EVENT_TIMEOUT       = 5,
-
+    EVENT_BANK_REWARD   = 6,
 };
 
 enum bank_text
@@ -1328,14 +1328,32 @@ enum bank_text
     TEXT_REQ_SPELL_4    = 9,
     TEXT_REQ_SPELL_5    = 8,
 
-    TEXT_EMPTY_STRING   = 12,   //Yes it's off-like, for cleaning string.
 };
 
 enum bank_data
 {
+    DATA_BANK_ROUND         = 1,
     SPELL_TIMER             = 67502,
     SPELL_POWER_CORRECT     = 67493, //The Great Bank Heist: Power Correct
-    SPELL_POWER_INCORECT    = 67494,//The Great Bank Heist: Power Incorrect
+    SPELL_POWER_INCORRECT   = 67494,
+    SPELL_VAULT_CRACKED     = 67492,
+    SPELL_VAULT_EXIT        = 67579,
+};
+
+struct go_kezan_bank_vault : GameObjectAI
+{
+    explicit go_kezan_bank_vault(GameObject* object) : GameObjectAI(object) {}
+
+    bool GossipUse(Player* player) override
+    {
+        if (KezanBankHeist::CanStartAt(go, player))
+        {
+            if (player->NeedDismount())
+                player->RemoveAurasByType(SPELL_AURA_MOUNTED);
+            player->CastSpell(go, KezanBankHeist::Interact, true);
+        }
+        return true;
+    }
 };
 
 // The Great Bank Heist: Vault Interact
@@ -1350,18 +1368,13 @@ public:
 
         void HandleScript(SpellEffIndex /*effIndex*/)
         {
-            if (Unit* caster =  GetCaster())
-            {
-                if (caster->GetTypeId() == TYPEID_PLAYER &&
-                    caster->ToPlayer()->GetQuestStatus(QUEST_GREAT_BANK_HEIST) != QUEST_STATUS_INCOMPLETE)
-                    return;
+            auto* player = GetCaster()->ToPlayer();
+            if (!player || GetHitUnit() != player)
+                return;
 
-                Position pos = caster->GetPosition();
-                TempSummon* summon = caster->GetMap()->SummonCreature(35486, pos, NULL, 0, caster);
-
-                //
-                caster->CastSpell(summon, 67476, true);
-            }
+            auto* vault = player->GetMap()->GetGameObject(GetOriginalTargetGUID());
+            if (KezanBankHeist::CanStartAt(vault, player))
+                player->CastSpell(vault, KezanBankHeist::Summon, true);
         }
 
         void Register() override
@@ -1386,26 +1399,43 @@ public:
     {
         PrepareSpellScript(spell_gen_bank_hacking_spell_SpellScript);
 
+        TempSummon* GetController() const
+        {
+            Player* player = GetCaster()->ToPlayer();
+            Creature* vehicle = player ? player->GetVehicleCreatureBase() : nullptr;
+            auto* summon = vehicle ? vehicle->ToTempSummon() : nullptr;
+            if (!summon || summon->GetEntry() != KezanBankHeist::Controller ||
+                summon->GetSummonerGUID() != player->GetGUID() || !summon->IsAIEnabled)
+                return nullptr;
+            return summon;
+        }
+
+        void RememberRound()
+        {
+            if (auto* controller = GetController())
+            {
+                _controller = controller->GetGUID();
+                _round = controller->AI()->GetData(DATA_BANK_ROUND);
+            }
+        }
+
         void HandleScript(SpellEffIndex /*effIndex*/)
         {
-            Unit* caster = GetCaster();
-            if (!caster)
+            auto* controller = GetController();
+            if (!_round || !controller || GetHitUnit() != controller || controller->GetGUID() != _controller)
                 return;
 
-            Creature *vehicle = caster->GetVehicleCreatureBase();
-            if (!vehicle)
-                return;
-
-            if (!vehicle->IsAIEnabled || vehicle->GetTypeId() != TYPEID_UNIT)
-                return;
-
-            vehicle->AI()->SetData(m_scriptSpellId, 0);
+            controller->AI()->SetData(m_scriptSpellId, _round);
         }
 
         void Register() override
         {
+            BeforeCast += SpellCastFn(spell_gen_bank_hacking_spell_SpellScript::RememberRound);
             OnEffectHitTarget += SpellEffectFn(spell_gen_bank_hacking_spell_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_DUMMY);
         }
+
+        ObjectGuid _controller;
+        uint32 _round = 0;
     };
 
     SpellScript* GetSpellScript() const override
@@ -1414,8 +1444,20 @@ public:
     }
 };
 
-uint32 const hacking_spell[5] = { 67526, 67508, 67524, 67525, 67522 };
-uint32 const hacking_text[5] =  {TEXT_REQ_SPELL_1, TEXT_REQ_SPELL_2, TEXT_REQ_SPELL_3, TEXT_REQ_SPELL_4, TEXT_REQ_SPELL_5};
+struct BankTool
+{
+    uint32 Spell;
+    uint32 PromptAura;
+    uint8 Text;
+};
+
+constexpr std::array<BankTool, 5> BankTools{{
+    {67526, 67499, TEXT_REQ_SPELL_1},
+    {67508, 67496, TEXT_REQ_SPELL_2},
+    {67524, 67497, TEXT_REQ_SPELL_3},
+    {67525, 67498, TEXT_REQ_SPELL_4},
+    {67522, 67495, TEXT_REQ_SPELL_5},
+}};
 
 class npc_hack_bank_controller : public CreatureScript
 {
@@ -1424,108 +1466,111 @@ class npc_hack_bank_controller : public CreatureScript
 
     struct npc_hack_bank_controllerAI : public ScriptedAI
     {
-        npc_hack_bank_controllerAI(Creature* creature) : ScriptedAI(creature)
+        explicit npc_hack_bank_controllerAI(Creature* creature) : ScriptedAI(creature) {}
+
+        void Reset() override
         {
+            _events.Reset();
+            _owner.Clear();
+            _tool = nullptr;
+            _rewardTime = 0;
+            _awaitingSeat = 5000;
             me->SetPowerType(POWER_MANA);
             me->SetMaxPower(POWER_MANA, 100);
             me->SetPower(POWER_MANA, 0);
+            me->RemoveFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_REGENERATE_POWER);
+            me->SetReactState(REACT_PASSIVE);
         }
 
-        EventMap events;
-        uint32 _select;
-        ObjectGuid _playerGUID;
-
-        void Reset() override
-        { 
-            events.Reset();
-            _select = 0;
-            _playerGUID.Clear();
-        }
-
-        void generate()
+        uint32 GetData(uint32 id) const override
         {
-            if (Player *pPlayer = Unit::GetPlayer(*me, _playerGUID))
-            {
-                _select = urand(0, 4);
-                sCreatureTextMgr->SendChat(me, hacking_text[_select], _playerGUID); //
-                sCreatureTextMgr->SendChat(me, TEXT_EMPTY_STRING, _playerGUID);
-                events.ScheduleEvent(EVENT_TIMEOUT, 5000);
-                pPlayer->CastSpell(pPlayer, SPELL_TIMER, true);
-            }else
-                me->DespawnOrUnsummon();            
+            return id == DATA_BANK_ROUND && _tool ? _round : 0;
         }
 
-        void SetData(uint32 type, uint32 data) override
+        void SetData(uint32 spell, uint32 round) override
         {
-            if (Player *pPlayer = Unit::GetPlayer(*me, _playerGUID))
-                pPlayer->RemoveAura(SPELL_TIMER);
+            Player* player = SeatedOwner();
+            if (!_tool || round != _round || !player || std::none_of(BankTools.begin(), BankTools.end(),
+                [spell](BankTool const& tool) { return tool.Spell == spell; }))
+                return;
 
-            events.CancelEvent(EVENT_TIMEOUT);
-            
-            if (hacking_spell[_select] == type)
+            bool const correct = _tool->Spell == spell;
+            ClearPrompt(player);
+            _events.CancelEvent(EVENT_TIMEOUT);
+            me->CastSpell(me, correct ? SPELL_POWER_CORRECT : SPELL_POWER_INCORRECT, true);
+            if (correct && me->GetPower(POWER_MANA) >= 100)
             {
-                // Right
-                me->CastSpell(me, SPELL_POWER_CORRECT, true);
-                if (me->GetPower(me->GetPowerType()) < 100)
-                {
-                    events.ScheduleEvent(EVENT_BANK_GENERATE, urand(1000, 5000));
-                    sCreatureTextMgr->SendChat(me, TEXT_RIGHT, _playerGUID);
-                    sCreatureTextMgr->SendChat(me, TEXT_EMPTY_STRING, _playerGUID);
-                }
-                else
-                {
-                    //Win
-                    me->DespawnOrUnsummon();
-                    sCreatureTextMgr->SendChat(me, TEXT_WIN, _playerGUID);
-                    sCreatureTextMgr->SendChat(me, TEXT_EMPTY_STRING, _playerGUID);
-                    if (Player *pPlayer = Unit::GetPlayer(*me, _playerGUID))
-                        pPlayer->AddItem(46858, 1);
-                }
-            }else
-            {
-                // Wrong
-                events.ScheduleEvent(EVENT_BANK_GENERATE, 5000);
-                sCreatureTextMgr->SendChat(me, TEXT_WRONG, _playerGUID);
-                sCreatureTextMgr->SendChat(me, TEXT_EMPTY_STRING, _playerGUID);
-                me->CastSpell(me, SPELL_POWER_INCORECT, true);
+                _rewardTime = 20000;
+                Award(*player, true);
+                return;
             }
 
-            // privent lagging casts.
-            _select = 100;
+            SayToOwner(correct ? TEXT_RIGHT : TEXT_WRONG);
+            _events.ScheduleEvent(EVENT_BANK_GENERATE, correct ? urand(1000, 5000) : 5000);
         }
 
         void UpdateAI(uint32 diff) override
         {
-            events.Update(diff);
-
-            while (uint32 eventId = events.ExecuteEvent())
+            if (_owner.IsEmpty())
+            {
+                if (_awaitingSeat)
+                {
+                    if (_awaitingSeat <= diff)
+                        Finish(nullptr);
+                    else
+                        _awaitingSeat -= diff;
+                }
+                return;
+            }
+            Player* player = SeatedOwner();
+            if (!player)
+            {
+                Finish(ObjectAccessor::GetPlayer(*me, _owner));
+                return;
+            }
+            if (_rewardTime)
+            {
+                if (_rewardTime <= diff)
+                {
+                    Finish(player);
+                    return;
+                }
+                _rewardTime -= diff;
+            }
+            _events.Update(diff);
+            while (uint32 eventId = _events.ExecuteEvent())
             {
                 switch (eventId)
                 {
-                    // emotes only when in vehicle.
                     case EVENT_BANK_INTRO:
-                        sCreatureTextMgr->SendChat(me, TEXT_INTRO_1, _playerGUID);
-                        sCreatureTextMgr->SendChat(me, TEXT_EMPTY_STRING, _playerGUID);
-                        events.ScheduleEvent(EVENT_BANK_INTRO_2, 10000);
+                        SayToOwner(TEXT_INTRO_1);
+                        _events.ScheduleEvent(EVENT_BANK_INTRO_2, 10000);
                         break;
                     case EVENT_BANK_INTRO_2:
-                        sCreatureTextMgr->SendChat(me, TEXT_INTRO_2, _playerGUID);
-                        sCreatureTextMgr->SendChat(me, TEXT_EMPTY_STRING, _playerGUID);
-                        events.ScheduleEvent(EVENT_BANK_INTRO_3, 10000);
+                        SayToOwner(TEXT_INTRO_2);
+                        _events.ScheduleEvent(EVENT_BANK_INTRO_3, 10000);
                         break;
                     case EVENT_BANK_INTRO_3:
-                        sCreatureTextMgr->SendChat(me, TEXT_INTRO_3, _playerGUID);
-                        sCreatureTextMgr->SendChat(me, TEXT_EMPTY_STRING, _playerGUID);
-                        events.ScheduleEvent(EVENT_BANK_GENERATE, 10000);
+                        SayToOwner(TEXT_INTRO_3);
+                        if (!player->GetQuestObjectiveData(KezanBankHeist::Quest, KezanBankHeist::Controller))
+                            player->KilledMonsterCredit(KezanBankHeist::Controller, me->GetGUID());
+                        _events.ScheduleEvent(EVENT_BANK_GENERATE, 1000);
                         break;
                     case EVENT_BANK_GENERATE:
-                        generate();
+                        _tool = &BankTools[urand(0, BankTools.size() - 1)];
+                        ++_round;
+                        me->CastSpell(me, _tool->PromptAura, true);
+                        me->CastSpell(me, SPELL_TIMER, true);
+                        SayToOwner(_tool->Text);
+                        _events.ScheduleEvent(EVENT_TIMEOUT, 5000);
                         break;
                     case EVENT_TIMEOUT:
-                        sCreatureTextMgr->SendChat(me, TEXT_TIMEOUT, _playerGUID);
-                        sCreatureTextMgr->SendChat(me, TEXT_EMPTY_STRING, _playerGUID);
-                        me->DespawnOrUnsummon();
-                        break;
+                        SayToOwner(TEXT_TIMEOUT);
+                        Finish(player);
+                        return;
+                    case EVENT_BANK_REWARD:
+                        Award(*player, false);
+                        return;
                     default:
                         break;
                 }
@@ -1537,18 +1582,102 @@ class npc_hack_bank_controller : public CreatureScript
             //AI should work all time. in original mode id't disabled
         }
 
-        void PassengerBoarded(Unit* who, int8 /*seatId*/, bool apply) override
+        void IsSummonedBy(Unit* summoner) override
         {
-            if (!who->ToPlayer() || !apply)
+            if (!summoner || !summoner->IsPlayer() || !me->HasQuestObjectScope())
+                me->DespawnOrUnsummon();
+        }
+
+        void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+        {
+            auto const* summon = me->ToTempSummon();
+            Player* player = passenger->ToPlayer();
+            if (!summon || !player || seat != 0 || summon->GetSummonerGUID() != player->GetGUID())
+                return;
+            if (!apply)
             {
-                me->DespawnOrUnsummon(1000);
+                if (_owner == player->GetGUID())
+                    Finish(player);
                 return;
             }
-
-            _playerGUID = who->GetGUID();
-            events.ScheduleEvent(EVENT_BANK_INTRO, 1000);
-            who->ToPlayer()->KilledMonsterCredit(35486);
+            if (_owner.IsEmpty())
+            {
+                _owner = player->GetGUID();
+                _awaitingSeat = 0;
+                _events.ScheduleEvent(EVENT_BANK_INTRO, 1000);
+            }
         }
+
+    private:
+        Player* SeatedOwner() const
+        {
+            Player* player = ObjectAccessor::GetPlayer(*me, _owner);
+            auto const scope = me->GetQuestObjectScope().lock();
+            if (!player || !player->IsAlive() || player->HasPendingTeleport() || player->GetVehicleBase() != me ||
+                !me->GetVehicleKit() || me->GetVehicleKit()->GetPassenger(0) != player || !scope ||
+                scope->Cancelled || scope->Owner != _owner || player->GetQuestStatus(KezanBankHeist::Quest) != QUEST_STATUS_INCOMPLETE ||
+                scope->CancellationReceipt() != player->GetQuestCancellationReceipt(KezanBankHeist::Quest))
+                return nullptr;
+            return player;
+        }
+
+        void SayToOwner(uint8 text) const
+        {
+            sCreatureTextMgr->SendChat(me, text, _owner, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_PERSONAL);
+        }
+
+        void ClearPrompt(Player* player)
+        {
+            if (_tool)
+                me->RemoveAura(_tool->PromptAura);
+            _tool = nullptr;
+            me->RemoveAura(SPELL_TIMER);
+            if (player)
+                player->RemoveAura(SPELL_TIMER, me->GetGUID());
+        }
+
+        void Award(Player& player, bool firstCheck)
+        {
+            ItemPosCountVec destinations;
+            InventoryResult const storage = player.CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, KezanBankHeist::Riches, 1);
+            if (storage == EQUIP_ERR_OK)
+            {
+                me->CastSpell(me, SPELL_VAULT_CRACKED, true);
+                if (player.HasItemCount(KezanBankHeist::Riches))
+                {
+                    SayToOwner(TEXT_WIN);
+                    Finish(&player);
+                    return;
+                }
+            }
+            else if (firstCheck)
+                player.SendEquipError(storage);
+
+            _events.ScheduleEvent(EVENT_BANK_REWARD, 1000);
+        }
+
+        void Finish(Player* player)
+        {
+            ClearPrompt(player);
+            _events.Reset();
+            _owner.Clear();
+            _rewardTime = 0;
+            _awaitingSeat = 0;
+            if (player && player->GetVehicleBase() == me)
+            {
+                me->CastSpell(me, SPELL_VAULT_EXIT, true);
+                if (player->GetVehicleBase() == me)
+                    player->ExitVehicle();
+            }
+            me->DespawnOrUnsummon();
+        }
+
+        EventMap _events;
+        ObjectGuid _owner;
+        BankTool const* _tool = nullptr;
+        uint32 _round = 0;
+        uint32 _rewardTime = 0;
+        uint32 _awaitingSeat = 0;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
@@ -1769,6 +1898,14 @@ void AddSC_kezan_insurance()
     RegisterCreatureAI(npc_kezan_447_gasbot);
 }
 
+void AddSC_kezan_bank()
+{
+    new spell_great_bank_heist();
+    new spell_gen_bank_hacking_spell();
+    new npc_hack_bank_controller();
+    RegisterGameObjectAI(go_kezan_bank_vault);
+}
+
 void AddSC_kezan()
 {
     new npc_defiant_troll;
@@ -1781,9 +1918,7 @@ void AddSC_kezan()
     //new npc_steamwheedle_shark();
     new spell_gen_stop_playing_current_music();
     new spell_gen_radio();
-    new spell_great_bank_heist();
-    new spell_gen_bank_hacking_spell();
-    new npc_hack_bank_controller();
+    AddSC_kezan_bank();
     new go_kajamite_deposit();
     AddSC_kezan_insurance();
 }

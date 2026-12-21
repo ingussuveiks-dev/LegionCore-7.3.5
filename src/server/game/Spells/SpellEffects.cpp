@@ -43,6 +43,7 @@
 #include "Dozercism.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
+#include "KezanBankHeist.h"
 #include "TanaanInvasion.h"
 #include "DuelPackets.h"
 #include "DynamicObject.h"
@@ -4540,6 +4541,8 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
     if (obsidianWhelp)
         targetGUID = m_caster->GetGuidValue(UNIT_FIELD_CREATED_BY);
     if (m_spellInfo->Id == DraenorShipwright::GrappleLaunch && entry == DraenorShipwright::GrappleActor)
+        targetGUID = m_originalTargetGUID;
+    if (m_spellInfo->Id == KezanBankHeist::Summon && entry == KezanBankHeist::Controller)
         targetGUID = m_originalTargetGUID;
 
     // some spells need to summon many units, for those spells number of summons is stored in effect value
