@@ -22,3 +22,11 @@ Arhīvā `build-extractors/bin/Release/fixed/2026-12-21-tormmok-bodyguard` sagla
 ## Pārbaudes klientā
 
 Klientā vēl jāpārbauda sarga redzamība un novietojums abās kazarmās, sekošana un kaujas ritms reālā skrējienā, darbības pēc atkārtotas pieslēgšanās un remonta logs. Dar’gud nāves replika, zobena izskata maiņas sākotnējā secība un pārējo Draenor pavadoņu ķēdes paliek auditā.
+
+## Sākotnējās norises pierādījumi
+
+144 sekunžu WoD ieraksts apskatīts pa kadriem no piedāvājuma līdz atlīdzībai un pēc tās. Papildu kadri no 1:25 līdz 2:03 rāda Dar’gud Arcane Blast un Arcane Missiles, Dar’gud un Tormmok repliku apmaiņu, Tormmok aicinājumu paņemt zobenu uzreiz pēc nāves ieskaites ap 1:41 un spēlētāja *Reclaiming* burvestību ap 1:48. Pēc zobena paņemšanas gaismas aplis paliek un zobens vairs nav redzams virs tā. Ap 1:54 parādās atlīdzības logs un līdz 1:58 Tormmok rokā redzams zaļais zobens. Skaņa netika vērtēta. Ierakstā redzamajām replikām darba hotfix tabulā ir ieraksti 89613, 89644 un 89670. Sarunas ievadam un atgriešanai kazarmās atbilst 88820 un 88821. [Varenne WoD ieraksts](https://www.youtube.com/watch?v=a95_BQe3m0o) [Spēlētāju novērojumi](https://www.wowhead.com/quest=37126/an-ogre-without-his-sword)
+
+Abās darba kvesta veidnēs atlīdzības burvestība ir 175316. 7.3.5 `SpellEffect` saglabā tās izsaukumus uz 175312 un 174113. Pirmajā ir divi nepiesaistīti darbību efekti ar vērtībām 175311 un 174112. Pārbaudītais DB2 vizuālo ierakstu ceļš no 175311 ved caur 44192 un 51100 uz ieroča izskatu 112011 ar `ItemAppearanceID` 23091. Abām 174112 un 174113 izvēlēm atbilstošie 50439 un 50440 izmanto 107420 ar izskatu 21869. Tas dod pārbaudāmus sākuma punktus mērķu un izskata maiņas labojumam. Šajā izpētē darba dati un izpildfails palika nemainīti.
+
+Pēc DB2 izpētes pārbaudes saglabāti 103 pierādījumu faili `build-extractors/bin/Release/fixed/2026-12-21-tormmok-weapon-visual-reference`. Vietējās zondes sākotnējie kļūdu iziešanas kodi ir saglabāti kopā ar laboto palaišanu. Zondei pievienota saistītā tabulas vecākieraksta kolonna, kuru darba serveris šīm vizuālajām tabulām nelasa. Pēdējā zonde beidzās ar kodu 0 bez jaunām avārijām, kļūdām vai pievienotiem `DBErrors.log` ierakstiem. Dzēsti četri atjaunojami zondes būves faili ar 11 598 029 baitiem. Saraksta SHA-256 ir `B8414BC94A8100DA50E21BC862D9F5DA2754D7230538A594A684B88B6CF846FC`.
