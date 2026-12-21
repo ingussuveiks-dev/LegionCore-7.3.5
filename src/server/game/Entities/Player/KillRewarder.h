@@ -40,7 +40,7 @@ private:
     bool _RewardXP(Player* player, float rate);
     void _RewardDarkmoonTrophy(Player* player);
     void _RewardReputation(Player* player, float rate);
-    void _RewardKillCredit(Player* player);
+    void _RewardKillCredit(Player* player, bool earnedXP);
     void _RewardPlayer(Player* player, bool isDungeon);
     void _RewardGroup();
 

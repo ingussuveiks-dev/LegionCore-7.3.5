@@ -17,6 +17,7 @@
 
 #include "Creature.h"
 #include "CreatureTextMgr.h"
+#include "DraenorTormmok.h"
 #include "CeremonialDrums.h"
 #include "Formulas.h"
 #include "GarrisonBurningBlade.h"
@@ -355,7 +356,7 @@ static bool CanCaptureVashjirDefiler(Player& recipient, Creature const& victim)
     });
 }
 
-inline void KillRewarder::_RewardKillCredit(Player* player)
+inline void KillRewarder::_RewardKillCredit(Player* player, bool earnedXP)
 {
     // 4.4. Give kill credit (player must not be in group, or he must be alive or without corpse).
     if (!_group || player->IsAlive() || !player->GetCorpse())
@@ -501,6 +502,11 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
             bool const engineer = victimEntry == ScourgeSiegeEngineer && IsPlaguewoodEngineer(*creature);
             auto interrogationReceipt = engineer && player->GetQuestStatus(InterrogationQuest) == QUEST_STATUS_INCOMPLETE ?
                 player->GetQuestCancellationReceipt(InterrogationQuest) : nullptr;
+            ObjectGuid tormmok;
+            if (earnedXP && creature->GetMapId() == MAP_DRAENOR && !creature->IsReputationGainDisabled() && player->IsAlive() &&
+                player->GetQuestRewardStatus(DraenorTormmok::TrackingQuest))
+                if (auto* bodyguard = DraenorTormmok::FindFieldActor(*player); bodyguard && bodyguard->IsWithinDistInMap(creature, 60.f))
+                    tormmok = bodyguard->GetGUID();
 
             player->AddDelayedEvent(50, [=]() -> void
             {
@@ -607,6 +613,15 @@ inline void KillRewarder::_RewardKillCredit(Player* player)
 
                 if (Creature* target = ObjectAccessor::GetCreature(*player, victimGuid))
                 {
+                    if (tormmok && !target->IsAlive() && !target->IsPlayerRewarded(player->GetGUID()))
+                        if (auto* bodyguard = DraenorTormmok::FindFieldActor(*player); bodyguard && bodyguard->GetGUID() == tormmok)
+                            if (auto const* faction = sFactionStore.LookupEntry(DraenorTormmok::ReputationFaction))
+                            {
+                                int32 const standing = player->GetReputationMgr().GetReputation(faction);
+                                if (standing < DraenorTormmok::MaximumReputation)
+                                    player->GetReputationMgr().SetReputation(faction,
+                                        std::min(DraenorTormmok::MaximumReputation, standing + DraenorTormmok::ReputationPerKill));
+                            }
                     if (drumReceipt && !drumReceipt->load(std::memory_order_acquire) &&
                         CeremonialDrums::NeedsSmallDrum(*player) && player->InSamePhase(target) &&
                         player->GetQuestCancellationReceipt(CeremonialDrums::QuestId) == drumReceipt && !target->IsAlive())
@@ -644,7 +659,7 @@ void KillRewarder::_RewardPlayer(Player* player, bool isDungeon)
                 return;
 
         _RewardReputation(player, isDungeon ? 1.0f : rate);
-        _RewardKillCredit(player);
+        _RewardKillCredit(player, earnedXP);
 
         if (Creature const* boss = _victim->ToCreature(); boss && boss->IsDungeonBoss() && boss->GetMapId() == HellfireCitadelAttunements::MapId)
             player->RewardHellfireCitadelQuestItem(*boss);

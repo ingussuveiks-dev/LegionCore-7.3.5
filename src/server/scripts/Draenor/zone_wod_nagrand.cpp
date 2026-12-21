@@ -1,7 +1,9 @@
 #include "BrokenPrecipice.h"
 #include "CreatureTextMgr.h"
 #include "DB2Stores.h"
+#include "DraenorTormmok.h"
 #include "DynamicTree.h"
+#include "Garrison.h"
 #include "GossipDef.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
@@ -42,6 +44,277 @@ constexpr uint32 ProvokeCredit = 177989;
 constexpr uint64 BrokyoSpawn = 322405;
 constexpr uint64 PossessionSpawn = 322399;
 constexpr uint32 BrokyoLanding = 1;
+
+namespace TormmokSword
+{
+constexpr uint32 AllianceQuest = 37126;
+constexpr uint32 HordeQuest = 37180;
+constexpr uint32 Vizier = 87538;
+constexpr uint32 Sword = 87541;
+constexpr uint64 SwordSpawn = 322394;
+constexpr uint32 SwordItem = 118545;
+}
+
+namespace
+{
+constexpr uint32 NewStrength = 36947;
+constexpr uint32 TormmokAvatar = 174197;
+constexpr uint32 MortalStrike = 177883;
+constexpr uint32 Recklessness = 177884;
+constexpr uint32 GetDown = 175890;
+constexpr float BodyguardFollowAngle = static_cast<float>(PET_FOLLOW_ANGLE);
+
+bool HasMasterOfArms(Player const& owner)
+{
+    return owner.GetQuestRewardStatus(TormmokSword::AllianceQuest) || owner.GetQuestRewardStatus(TormmokSword::HordeQuest);
+}
+
+Player* FieldTormmokOwner(Creature& actor)
+{
+    if (actor.GetEntry() != DraenorTormmok::FieldActor || actor.GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != DraenorTormmok::Summon)
+        return nullptr;
+    auto* summon = actor.ToTempSummon();
+    auto* summoner = summon ? summon->GetSummoner() : nullptr;
+    auto* owner = summoner ? summoner->ToPlayer() : nullptr;
+    return owner && owner->IsInWorld() && actor.IsInMap(owner) && owner->HasAura(DraenorTormmok::Maintain) ? owner : nullptr;
+}
+
+void RefreshTormmokServices(Creature& actor, Player const& owner)
+{
+    if (HasMasterOfArms(owner))
+        actor.SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_VENDOR | UNIT_NPC_FLAG_REPAIR);
+    else
+        actor.RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_VENDOR | UNIT_NPC_FLAG_REPAIR);
+}
+
+struct TormmokBodyguardAI final : ScriptedAI
+{
+    explicit TormmokBodyguardAI(Creature* actor) : ScriptedAI(actor) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        auto* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || FieldTormmokOwner(*me) != owner)
+            return;
+
+        me->SetReactState(REACT_DEFENSIVE);
+        me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        RefreshTormmokServices(*me, *owner);
+        me->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, BodyguardFollowAngle);
+    }
+
+    void MoveInLineOfSight(Unit*) override { }
+
+    void UpdateAI(uint32) override
+    {
+        auto* owner = FieldTormmokOwner(*me);
+        if (!owner || !me->InSamePhase(owner))
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        if (owner->HasPendingTeleport() || owner->IsFlying() || owner->GetVehicle() || !owner->IsAlive())
+        {
+            if (me->isInCombat())
+                me->CombatStop(true);
+            return;
+        }
+
+        Unit* target = owner->getVictim();
+        if (!IsNearbyEnemy(*owner, target))
+            target = owner->getAttackerForHelper();
+        if (!IsNearbyEnemy(*owner, target))
+            target = me->getAttackerForHelper();
+
+        if (IsNearbyEnemy(*owner, target))
+        {
+            if (me->getVictim() != target)
+                AttackStart(target);
+            if (owner->HealthBelowPct(50) && me->GetExactDist(owner) <= 30.f && CastCombatSpell(*owner, GetDown))
+                return;
+            if (!_usedAvatar && owner->GetQuestRewardStatus(NewStrength) && me->IsWithinMeleeRange(target) && !me->HasAura(TormmokAvatar))
+                if (me->CastSpell(me, TormmokAvatar, false) == SPELL_CAST_OK)
+                {
+                    _usedAvatar = true;
+                    return;
+                }
+            if (me->IsWithinMeleeRange(target))
+                if (CastCombatSpell(*me, Recklessness) || CastCombatSpell(*target, MortalStrike))
+                    return;
+            DoMeleeAttackIfReady();
+            return;
+        }
+
+        if (me->isInCombat())
+            me->CombatStop(true);
+        _usedAvatar = false;
+        if (!me->IsWithinDistInMap(owner, 60.f) && !owner->IsFalling() && !owner->GetTransport())
+            me->NearTeleportTo(owner->GetNearPosition(PET_FOLLOW_DIST, BodyguardFollowAngle));
+        if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+            me->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, BodyguardFollowAngle);
+    }
+
+    void JustDied(Unit*) override
+    {
+        if (auto* owner = FieldTormmokOwner(*me))
+        {
+            // Self-cast preserves the native one-hour aura across logout.
+            owner->CastSpell(owner, DraenorTormmok::Defeated, true);
+            owner->CastSpell(owner, DraenorTormmok::RemoveDefeatedSummon, true);
+        }
+    }
+
+private:
+    bool CastCombatSpell(Unit& target, uint32 spell)
+    {
+        if (me->HasCreatureSpellCooldown(spell) || me->CastSpell(&target, spell, false) != SPELL_CAST_OK)
+            return false;
+        me->AddCreatureSpellCooldown(spell);
+        return true;
+    }
+
+    bool IsNearbyEnemy(Player const& owner, Unit const* target) const
+    {
+        return target && target->IsAlive() && owner.IsWithinDistInMap(target, 30.f) &&
+            me->IsWithinDistInMap(&owner, 35.f) && me->IsValidAttackTarget(target);
+    }
+
+    bool _usedAvatar = false;
+};
+
+class npc_wod_tormmok_bodyguard final : public CreatureScript
+{
+public:
+    npc_wod_tormmok_bodyguard() : CreatureScript("npc_wod_tormmok_bodyguard") { }
+
+    CreatureAI* GetAI(Creature* actor) const override { return new TormmokBodyguardAI(actor); }
+
+    bool OnGossipHello(Player* player, Creature* actor) override
+    {
+        if (FieldTormmokOwner(*actor) != player)
+            return false;
+
+        RefreshTormmokServices(*actor, *player);
+        player->PrepareGossipMenu(actor, player->GetDefaultGossipMenuForSource(actor), true);
+        if (HasMasterOfArms(*player))
+            player->ADD_GOSSIP_ITEM(GossipOptionNpc::Vendor, "I need repairs.", GOSSIP_SENDER_MAIN, Repair);
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, "Return to the barracks.", GOSSIP_SENDER_MAIN, DraenorTormmok::EndTracking);
+        player->SendPreparedGossip(actor);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* actor, uint32 sender, uint32 action) override
+    {
+        if (FieldTormmokOwner(*actor) != player || sender != GOSSIP_SENDER_MAIN || !player->IsWithinLOSInMap(actor))
+            return false;
+        if (action == Repair && HasMasterOfArms(*player))
+            player->GetSession()->SendListInventory(actor->GetGUID());
+        else if (action == DraenorTormmok::EndTracking && !player->isInCombat() && !actor->isInCombat())
+        {
+            player->CLOSE_GOSSIP_MENU();
+            DraenorTormmok::Dismiss(*player);
+        }
+        return true;
+    }
+
+private:
+    static constexpr uint32 Repair = 174886;
+};
+
+class player_wod_tormmok_bodyguard final : public PlayerScript
+{
+public:
+    player_wod_tormmok_bodyguard() : PlayerScript("player_wod_tormmok_bodyguard") { }
+
+    void OnMapChanged(Player* player) override { UpdateService(player); }
+    void OnLogin(Player* player) override { UpdateService(player); }
+
+    void OnQuestReward(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() != TormmokSword::AllianceQuest && quest->GetQuestId() != TormmokSword::HordeQuest)
+            return;
+        if (auto* actor = DraenorTormmok::FindFieldActor(*player))
+            RefreshTormmokServices(*actor, *player);
+    }
+
+private:
+    static void UpdateService(Player* player)
+    {
+        if (auto* garrison = player->GetGarrison())
+            garrison->UpdateTormmokService();
+    }
+};
+}
+
+class npc_wod_tormmok_barracks final : public CreatureScript
+{
+public:
+    npc_wod_tormmok_barracks() : CreatureScript("npc_wod_tormmok_barracks") { }
+
+    bool OnGossipHello(Player* player, Creature* actor) override
+    {
+        auto* garrison = player->GetGarrison();
+        if (!garrison || !garrison->CanCallTormmok(*actor))
+            return false;
+
+        player->PrepareGossipMenu(actor, player->GetDefaultGossipMenuForSource(actor), true);
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, "Come with me to patrol Draenor.", GOSSIP_SENDER_MAIN, DraenorTormmok::Maintain);
+        player->SendPreparedGossip(actor);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* actor, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || action != DraenorTormmok::Maintain)
+            return false;
+
+        if (auto* garrison = player->GetGarrison())
+            if (garrison->CallTormmok(*actor))
+                player->CLOSE_GOSSIP_MENU();
+        return true;
+    }
+};
+
+class spell_wod_tormmok_reclaim_sword final : public SpellScript
+{
+    PrepareSpellScript(spell_wod_tormmok_reclaim_sword);
+
+    SpellCastResult CheckSword()
+    {
+        using namespace TormmokSword;
+        auto* player = GetCaster()->ToPlayer();
+        if (!player || !player->IsInWorld() || player->GetMapId() != BrokenPrecipice::MapId || !player->IsAlive() ||
+            player->IsSpectator() || player->HasPendingTeleport())
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        uint32 const quest = player->GetTeam() == ALLIANCE ? AllianceQuest : HordeQuest;
+        if (player->GetQuestStatus(quest) != QUEST_STATUS_INCOMPLETE || !player->GetQuestObjectiveData(quest, Vizier) ||
+            player->HasItemCount(SwordItem, 1, true) || !player->GetQuestRewardStatus(DraenorTormmok::TrackingQuest) ||
+            !DraenorTormmok::FindFieldActor(*player))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        // The sword has alternate display models with different combat reach. Measure from its placement.
+        auto* sword = player->GetMap()->GetCreature(GetOriginalTargetGUID());
+        if (!sword || sword->GetEntry() != Sword || sword->GetDBTableGUIDLow() != SwordSpawn ||
+            !sword->IsAlive() || sword->IsDespawn() || !sword->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) ||
+            !player->IsWithinDistInMap(sword, INTERACTION_DISTANCE, true, true) || !player->IsWithinLOSInMap(sword))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        ItemPosCountVec destinations;
+        if (auto result = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, SwordItem, 1); result != EQUIP_ERR_OK)
+        {
+            player->SendEquipError(result, nullptr, nullptr, SwordItem);
+            return SPELL_FAILED_DONT_REPORT;
+        }
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_wod_tormmok_reclaim_sword::CheckSword);
+    }
+};
 
 struct npc_wod_garrok_farewell : SmartAI
 {
@@ -856,6 +1129,10 @@ void AddSC_wod_nagrand()
     RegisterCreatureAI(npc_wod_greblin_fall);
     RegisterGameObjectAI(go_wod_greblin_glider);
     RegisterCreatureAI(npc_wod_brokyo);
+    RegisterSpellScript(spell_wod_tormmok_reclaim_sword);
+    new npc_wod_tormmok_barracks();
+    new npc_wod_tormmok_bodyguard();
+    new player_wod_tormmok_bodyguard();
     new npc_wod_brokyo_possession();
     AddSC_wod_nagrand_ring_of_trials();
     AddSC_wod_nagrand_bazwix();

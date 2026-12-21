@@ -2,6 +2,7 @@
 #include "GarrisonPlot.h"
 #include "DraenorGemBoutique.h"
 #include "DraenorInnGuests.h"
+#include "DraenorTormmok.h"
 #include "GameObjectModel.h"
 #include "Garrison.h"
 #include "ObjectMgr.h"
@@ -12,7 +13,7 @@
 
 namespace
 {
-Position MageTowerStand(GameObject& building, Map& map, float forward, float side)
+Position FindBuildingFloor(GameObject& building, Map& map, float forward, float side)
 {
     float z = 4.0f;
     building.CalculatePassengerPosition(forward, side, z);
@@ -41,7 +42,7 @@ void PlaceMageTowerActors(Plot& plot, Map& map, GameObject& building, GarrisonFa
             continue;
 
         bool const isWorker = entry == worker;
-        Position const stand = MageTowerStand(building, map, isWorker ? 16.0f : 6.4f, isWorker ? 2.8f : 0.0f);
+        Position const stand = FindBuildingFloor(building, map, isWorker ? 16.0f : 6.4f, isWorker ? 2.8f : 0.0f);
         if (!std::isfinite(stand.GetPositionZ()) || std::abs(stand.GetPositionZ() - building.GetPositionZ()) > 4.0f)
             continue;
 
@@ -56,7 +57,7 @@ void PlaceMageTowerActors(Plot& plot, Map& map, GameObject& building, GarrisonFa
     if (alreadyPlaced(shipmentChest))
         return;
 
-    Position const stand = MageTowerStand(building, map, 16.0f, 6.8f);
+    Position const stand = FindBuildingFloor(building, map, 16.0f, 6.8f);
     if (!std::isfinite(stand.GetPositionZ()) || std::abs(stand.GetPositionZ() - building.GetPositionZ()) > 4.0f)
         return;
 
@@ -444,6 +445,50 @@ void Plot::RefreshInnGuests(Player& owner, uint32 dailyGuest)
         actor->AddPlayerInPersonnalVisibilityList(owner.GetGUID());
         if (map->AddToMap(actor.get()))
             BuildingInfo.Spawns.insert(actor.release()->GetGUID());
+    }
+}
+
+void Plot::RefreshBarracksBodyguard(Player& owner, bool wanted)
+{
+    Map* map = owner.GetMap();
+    auto spawn = std::find_if(BuildingInfo.Spawns.begin(), BuildingInfo.Spawns.end(), [](ObjectGuid const& guid)
+    {
+        return guid.IsCreature() && guid.GetEntry() == DraenorTormmok::BarracksActor;
+    });
+    if (spawn != BuildingInfo.Spawns.end())
+    {
+        if (auto* actor = map->GetCreature(*spawn))
+        {
+            if (wanted && actor->IsAlive() && !actor->IsDespawn())
+                return;
+            actor->AddObjectToRemoveList();
+        }
+        BuildingInfo.Spawns.erase(spawn);
+    }
+    if (!wanted)
+        return;
+
+    auto* building = map->GetGameObject(BuildingInfo.Guid);
+    if (!building || !building->IsInWorld() || !building->m_model)
+        return;
+
+    // Sample the approaches to the current Barracks model in its own orientation.
+    constexpr std::array<std::pair<float, float>, 4> approaches{{{10.f, 3.f}, {10.f, -3.f}, {-10.f, 3.f}, {-10.f, -3.f}}};
+    for (auto const& [forward, side] : approaches)
+    {
+        Position const stand = FindBuildingFloor(*building, *map, forward, side);
+        if (!stand.IsPositionValid() || std::abs(stand.GetPositionZ() - building->GetPositionZ()) > 4.f)
+            continue;
+
+        auto actor = std::make_unique<Creature>();
+        if (!actor->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, 1, DraenorTormmok::BarracksActor,
+            0, 0, stand.GetPositionX(), stand.GetPositionY(), stand.GetPositionZ(), stand.GetOrientation()))
+            return;
+        actor->SetHomePosition(stand);
+        actor->AddPlayerInPersonnalVisibilityList(owner.GetGUID());
+        if (map->AddToMap(actor.get()))
+            BuildingInfo.Spawns.insert(actor.release()->GetGUID());
+        return;
     }
 }
 

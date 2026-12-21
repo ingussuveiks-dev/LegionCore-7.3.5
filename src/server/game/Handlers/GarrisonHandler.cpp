@@ -18,6 +18,7 @@
 #include "WorldSession.h"
 #include "Garrison.h"
 #include "DraenorGemBoutique.h"
+#include "DraenorTormmok.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "GarrisonPackets.h"
@@ -369,8 +370,9 @@ void WorldSession::HandleGarrisonSetFollowerInactive(WorldPackets::Garrison::Gar
                 if (follower->PacketInfo.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE)
                     return;
 
-                if (DraenorGemBoutique::IsWorkroom(follower->PacketInfo.CurrentBuildingID) &&
-                    garrison->RemoveGemBoutiqueFollower(packet.FollowerDBID) != GARRISON_SUCCESS)
+                uint32 const building = follower->PacketInfo.CurrentBuildingID;
+                if ((DraenorGemBoutique::IsWorkroom(building) || DraenorTormmok::IsBarracksAssignment(building)) &&
+                    garrison->RemoveFollowerFromBuilding(packet.FollowerDBID) != GARRISON_SUCCESS)
                     return;
                 follower->PacketInfo.FollowerStatus |= GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE;
 
@@ -418,7 +420,7 @@ void WorldSession::HandleGarrisonRemoveFollowerFromBuilding(WorldPackets::Garris
     {
         WorldPackets::Garrison::GarrisonRemoveFollowerFromBuildingResult response;
         response.FollowerDBID = packet.FollowerDBID;
-        response.Result = garrison->RemoveGemBoutiqueFollower(packet.FollowerDBID);
+        response.Result = garrison->RemoveFollowerFromBuilding(packet.FollowerDBID);
         SendPacket(response.Write());
     }
 }
@@ -432,7 +434,7 @@ void WorldSession::HandleGarrisonAssignFollowerToBuilding(WorldPackets::Garrison
         WorldPackets::Garrison::GarrisonAssignFollowerToBuildingResult response;
         response.FollowerDBID = packet.FollowerDBID;
         response.PlotInstanceID = packet.PlotInstanceID;
-        response.Result = garrison->AssignGemBoutiqueFollower(packet.FollowerDBID, packet.PlotInstanceID);
+        response.Result = garrison->AssignFollowerToBuilding(packet.FollowerDBID, packet.PlotInstanceID);
         SendPacket(response.Write());
     }
 }

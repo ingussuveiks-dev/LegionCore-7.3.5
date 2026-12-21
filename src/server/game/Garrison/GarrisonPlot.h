@@ -22,6 +22,7 @@ struct Plot
     void DeleteGameObject(Map* map);
     bool HasActiveInn(uint8 minimumLevel = 1) const;
     void RefreshInnGuests(Player& owner, uint32 dailyGuest);
+    void RefreshBarracksBodyguard(Player& owner, bool wanted);
     bool HasActiveGemBoutique() const;
     void RefreshGemBoutiqueWorker(Player& owner, uint32 entry, bool wanted);
     void ClearBuildingInfo(Player* owner);

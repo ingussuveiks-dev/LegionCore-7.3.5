@@ -22,13 +22,16 @@
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipyardUpgrades.h"
 #include "DraenorShipwright.h"
+#include "DraenorTormmok.h"
 #include "TanaanAssaultBase.h"
+#include "TemporarySummon.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "GarrisonMgr.h"
 #include "MapManager.h"
 #include "ObjectMgr.h"
 #include "QuestData.h"
+#include "SpellMgr.h"
 #include "VehicleDefines.h"
 #include "MiscPackets.h"
 #include "InstanceScript.h"
@@ -1202,6 +1205,185 @@ void Garrison::RemoveMenagerieActors(Map& map)
     _menagerieReset = 0;
 }
 
+Creature* DraenorTormmok::FindFieldActor(Player& player)
+{
+    if (!player.IsInWorld() || !player.HasAura(Maintain))
+        return nullptr;
+
+    for (auto const& guid : *player.GetSummonList(FieldActor))
+        if (auto* creature = player.GetMap()->GetCreature(guid); creature && creature->IsAlive() && !creature->IsDespawn() &&
+            creature->InSamePhase(&player) && creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Summon)
+            if (auto* summon = creature->ToTempSummon(); summon && summon->GetSummonerGUID() == player.GetGUID())
+                return creature;
+    return nullptr;
+}
+
+void DraenorTormmok::Dismiss(Player& player)
+{
+    if (player.GetQuestRewardStatus(TrackingQuest))
+        player.CastSpell(&player, EndTracking, true);
+    player.RemoveAurasDueToSpell(Maintain);
+}
+
+Follower* Garrison::GetAssignedTormmok()
+{
+    auto* follower = GetFollowerByID(DraenorTormmok::FollowerId);
+    if (!follower || follower->DbState == DB_STATE_REMOVED)
+        return nullptr;
+
+    auto const& info = follower->PacketInfo;
+    return DraenorTormmok::IsBarracksAssignment(info.CurrentBuildingID) && !info.CurrentMissionID &&
+        !(info.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE) &&
+        std::find(info.AbilityID.begin(), info.AbilityID.end(), DraenorTormmok::BodyguardTrait) != info.AbilityID.end() ? follower : nullptr;
+}
+
+GarrisonError Garrison::AssignFollowerToBuilding(uint64 dbId, uint32 plotId)
+{
+    auto* plot = GetPlot(plotId);
+    if (!plot || !plot->BuildingInfo.PacketInfo || !DraenorTormmok::IsBarracksAssignment(plot->BuildingInfo.PacketInfo->GarrBuildingID))
+        return AssignGemBoutiqueFollower(dbId, plotId);
+    if (!IsInOwnGarrison())
+        return GARRISON_ERROR_NO_GARRISON;
+    if (!plot->BuildingInfo.PacketInfo->Active)
+        return GARRISON_ERROR_INVALID_PLOT_BUILDING;
+
+    auto& followers = _followers[GARRISON_TYPE_GARRISON];
+    auto itr = followers.find(dbId);
+    if (itr == followers.end() || itr->second.DbState == DB_STATE_REMOVED)
+        return GARRISON_ERROR_INVALID_FOLLOWER;
+
+    auto& follower = itr->second;
+    auto& info = follower.PacketInfo;
+    if (info.CurrentMissionID)
+        return GARRISON_ERROR_FOLLOWER_ALREADY_ON_MISSION;
+    if (info.CurrentBuildingID)
+        return GARRISON_ERROR_FOLLOWER_IN_BUILDING;
+    if (info.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE)
+        return GARRISON_ERROR_FOLLOWER_INACTIVE;
+    if (info.GarrFollowerID != DraenorTormmok::FollowerId ||
+        std::find(info.AbilityID.begin(), info.AbilityID.end(), DraenorTormmok::BodyguardTrait) == info.AbilityID.end())
+        return GARRISON_ERROR_FOLLOWER_INVALID_FOR_BUILDING;
+
+    info.CurrentBuildingID = plot->BuildingInfo.PacketInfo->GarrBuildingID;
+    follower.DbState = DB_STATE_CHANGED;
+    RefreshBarracksBodyguard();
+    return GARRISON_SUCCESS;
+}
+
+GarrisonError Garrison::RemoveFollowerFromBuilding(uint64 dbId)
+{
+    if (!IsInOwnGarrison())
+        return GARRISON_ERROR_NO_GARRISON;
+
+    auto* follower = GetFollower(dbId);
+    if (!follower || !DraenorTormmok::IsBarracksAssignment(follower->PacketInfo.CurrentBuildingID))
+        return RemoveGemBoutiqueFollower(dbId);
+
+    follower->PacketInfo.CurrentBuildingID = 0;
+    follower->DbState = DB_STATE_CHANGED;
+    RefreshBarracksBodyguard();
+    return GARRISON_SUCCESS;
+}
+
+bool Garrison::CanCallTormmok(Creature const& actor)
+{
+    if (actor.GetEntry() != DraenorTormmok::BarracksActor || !IsInOwnGarrison() ||
+        actor.GetMap() != _owner->GetMap() || !actor.IsAlive() || actor.IsDespawn() ||
+        !_owner->IsAlive() || _owner->IsSpectator() || _owner->HasPendingTeleport() || _owner->isInCombat() ||
+        _owner->HasAura(DraenorTormmok::Maintain) || _owner->HasAura(DraenorTormmok::Defeated) ||
+        _owner->GetNPCIfCanInteractWith(actor.GetGUID(), UNIT_NPC_FLAG_GOSSIP) != &actor || !_owner->IsWithinLOSInMap(&actor))
+        return false;
+
+    auto* follower = GetAssignedTormmok();
+    auto const* plot = GetPlotWithBuildingType(GARR_BTYPE_BARRACKS);
+    return follower && plot && plot->BuildingInfo.PacketInfo->Active &&
+        follower->PacketInfo.CurrentBuildingID == plot->BuildingInfo.PacketInfo->GarrBuildingID &&
+        !actor.GetDBTableGUIDLow() && actor.IsInPersonnalVisibilityList(_owner->GetGUID()) && plot->BuildingInfo.Spawns.count(actor.GetGUID());
+}
+
+bool Garrison::CallTormmok(Creature const& actor)
+{
+    if (!CanCallTormmok(actor))
+        return false;
+
+    _owner->CastSpell(_owner, DraenorTormmok::Maintain, true);
+    if (!DraenorTormmok::FindFieldActor(*_owner))
+    {
+        _owner->RemoveAurasDueToSpell(DraenorTormmok::Maintain);
+        return false;
+    }
+
+    _owner->CastSpell(_owner, DraenorTormmok::BeginTracking, true);
+    if (!_owner->GetQuestRewardStatus(DraenorTormmok::TrackingQuest))
+    {
+        DraenorTormmok::Dismiss(*_owner);
+        return false;
+    }
+
+    RefreshBarracksBodyguard();
+    return true;
+}
+
+void Garrison::UpdateTormmokService()
+{
+    using namespace DraenorTormmok;
+    if (!_owner->IsInWorld() || !_owner->GetQuestRewardStatus(TrackingQuest))
+        return;
+
+    if (!GetAssignedTormmok() || _owner->HasAura(Defeated))
+    {
+        Dismiss(*_owner);
+        return;
+    }
+
+    auto const* spell = sSpellMgr->GetSpellInfo(Maintain);
+    if ((!IsInOwnGarrison() && _owner->GetMapId() != MAP_DRAENOR) || !spell ||
+        spell->CheckLocation(_owner->GetMapId(), _owner->GetZoneId(), _owner->GetAreaId(), _owner) != SPELL_CAST_OK)
+    {
+        _owner->RemoveAurasDueToSpell(Maintain);
+        return;
+    }
+
+    if (!_owner->IsAlive() || _owner->HasPendingTeleport() || _owner->IsFlying() || _owner->GetVehicle() || FindFieldActor(*_owner))
+        return;
+
+    _owner->RemoveAurasDueToSpell(Maintain);
+    _owner->CastSpell(_owner, Maintain, true);
+}
+
+void Garrison::RefreshBarracksBodyguard()
+{
+    if (!IsInOwnGarrison())
+        return;
+
+    auto* plot = GetPlotWithBuildingType(GARR_BTYPE_BARRACKS);
+    uint32 const building = plot ? plot->BuildingInfo.PacketInfo->GarrBuildingID : 0;
+    auto* follower = GetFollowerByID(DraenorTormmok::FollowerId);
+    bool assigned = follower && follower->DbState != DB_STATE_REMOVED &&
+        DraenorTormmok::IsBarracksAssignment(follower->PacketInfo.CurrentBuildingID);
+    if (assigned && (!DraenorTormmok::IsBarracksAssignment(building) || follower->PacketInfo.CurrentMissionID ||
+        (follower->PacketInfo.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE)))
+    {
+        follower->PacketInfo.CurrentBuildingID = 0;
+        follower->DbState = DB_STATE_CHANGED;
+        assigned = false;
+    }
+
+    if (!assigned)
+        DraenorTormmok::Dismiss(*_owner);
+
+    if (!plot)
+        return;
+
+    bool const ready = assigned && plot->BuildingInfo.PacketInfo->Active;
+    if (ready && follower->PacketInfo.CurrentBuildingID != building)
+    {
+        follower->PacketInfo.CurrentBuildingID = building;
+        follower->DbState = DB_STATE_CHANGED;
+    }
+    plot->RefreshBarracksBodyguard(*_owner, ready && !_owner->HasAura(DraenorTormmok::Maintain) && !_owner->HasAura(DraenorTormmok::Defeated));
+}
+
 Follower const* Garrison::FindGemBoutiqueFollower() const
 {
     for (auto const& [id, follower] : _followers[GARRISON_TYPE_GARRISON])
@@ -1349,10 +1531,12 @@ void Garrison::Update(uint32 diff)
 
     updateTimer.Reset();
 
+    UpdateTormmokService();
     bool const inOwnGarrison = IsInOwnGarrison();
     if (inOwnGarrison)
     {
         RefreshGemBoutique();
+        RefreshBarracksBodyguard();
         RefreshMenagerie();
     }
     uint32 const dailyGuest = inOwnGarrison ? GetDailyInnGuest() : 0;
@@ -1606,6 +1790,7 @@ void Garrison::Swap(uint32 plot1, uint32 plot2)
         PlaceBuilding(plot1, BuildingId2, true, true);
     }
 
+    RefreshBarracksBodyguard();
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     SaveToDB(trans);
     CharacterDatabase.CommitTransaction(trans);
@@ -1677,6 +1862,8 @@ void Garrison::PlaceBuilding(uint32 garrPlotInstanceId, uint32 garrBuildingId, b
         }
 
         _owner->UpdateAchievementCriteria(CRITERIA_TYPE_PLACE_GARRISON_BUILDING, garrBuildingId);
+        if (!swap)
+            RefreshBarracksBodyguard();
     }
 
     _owner->SendDirectMessage(placeBuildingResult.Write());
@@ -1728,6 +1915,7 @@ void Garrison::CancelBuildingConstruction(uint32 garrPlotInstanceId)
         if (map)
             if (GameObject* go = plot->CreateGameObject(map, GetFaction(), this))
                 map->AddToMap(go);
+        RefreshBarracksBodyguard();
     }
     else
         _owner->SendDirectMessage(buildingRemoved.Write());
@@ -1756,6 +1944,7 @@ void Garrison::ActivateBuilding(uint32 garrPlotInstanceId)
             _owner->UpdateAchievementCriteria(CRITERIA_TYPE_CONSTRUCT_GARRISON_BUILDING, plot->BuildingInfo.PacketInfo->GarrBuildingID);
 
             plot->db_state_building = DB_STATE_CHANGED;
+            RefreshBarracksBodyguard();
             SendInfo();
         }
     }

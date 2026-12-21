@@ -299,6 +299,11 @@ public:
     bool UpgradeShipyard(uint8 level);
     uint32 GetShipyardCapacity() const;
     bool CanQueueShipyardOrder(uint32 shipmentId, uint32 count = 1) const;
+    GarrisonError AssignFollowerToBuilding(uint64 dbId, uint32 plotId);
+    GarrisonError RemoveFollowerFromBuilding(uint64 dbId);
+    bool CanCallTormmok(Creature const& actor);
+    bool CallTormmok(Creature const& actor);
+    void UpdateTormmokService();
     GarrisonError AssignGemBoutiqueFollower(uint64 dbId, uint32 plotId);
     GarrisonError RemoveGemBoutiqueFollower(uint64 dbId);
     bool CanOfferGemBoutiqueOrder(uint32 quest) const;
@@ -395,6 +400,8 @@ public:
     std::unordered_map<uint64 /*dbId*/, Follower>& GetFollowers(uint32 garrTypeID) { return _followers[garrTypeID]; }
 protected:
     bool IsInOwnGarrison() const;
+    Follower* GetAssignedTormmok();
+    void RefreshBarracksBodyguard();
     Follower const* FindGemBoutiqueFollower() const;
     void RefreshGemBoutique();
     void RefreshMenagerie();

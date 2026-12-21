@@ -140,6 +140,7 @@
 #include "GameTime.h"
 #include "Garrison.h"
 #include "DraenorInnGuests.h"
+#include "DraenorTormmok.h"
 #include "DraenorDungeonDailies.h"
 #include "DraenorNumismatics.h"
 #include "HellfireAssault.h"
@@ -3879,6 +3880,11 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, u
     Creature* creature = ObjectAccessor::GetCreatureOrPetOrVehicle(*this, guid);
     if (!creature)
         return NULL;
+
+    if (creature->GetEntry() == DraenorTormmok::FieldActor &&
+        creature->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == DraenorTormmok::Summon &&
+        (!GetQuestRewardStatus(DraenorTormmok::TrackingQuest) || DraenorTormmok::FindFieldActor(*this) != creature || !IsWithinLOSInMap(creature)))
+        return nullptr;
 
     if (VashjirTerraceWavespeaker::IsSpeaker(creature->GetEntry()) && !VashjirTerraceWavespeaker::CanInteract(*this, *creature))
         return nullptr;
