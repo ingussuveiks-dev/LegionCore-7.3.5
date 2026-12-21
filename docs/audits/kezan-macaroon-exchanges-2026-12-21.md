@@ -1,0 +1,11 @@
+# The New You pirkumi par makarūniem
+
+Trīs Kezan pārdevējiem bija pa vienam monētu piedāvājumam bez valūtas izmaksu ieraksta. Abu iepirkšanās kvestu prasības sarunas izvēlnē vienlaikus bija obligātas. Servera zonde ar labotajiem kvesta atzariem un sākotnējiem pārdevēju datiem apstiprināja bloķēto sarunas piedāvājumu un iespēju nopirkt drēbes, netērējot makarūnus.
+
+Bankas kvesta atlīdzība deva desmit makarūnus katram tēlam. Izvēloties oriģinālo pārdevēju sarunas iespēju, serveris izmantoja darbības 66780, 66781 un 66782. Tās patērēja attiecīgi piecus, trīs un divus makarūnus un ievietoja atbilstošās drēbes somā. Abos dzimuma atzaros kvesta nodošana izņēma visus trīs apģērba gabalus. Zonde pārbaudīja arī atkārtotu izvēli un pilnu somu. Pilnas somas gadījumā makarūni palika tēlam, un pirkumu varēja atkārtot pēc vietas atbrīvošanas. Pārbaudē ielādējās arī nesaistīta tirgotāja prece. [The New You kvesta apraksts](https://warcraft.wiki.gg/wiki/The_New_You), [Hip New Outfit sākotnējā darbība](https://ptr.wowdb.com/spells/66781-the-new-you-create-hip-new-outfit).
+
+`tools/tests/NativeKezanNewYou.cpp` pārbaudīja vecos un labotos datus ar servera kvesta, sarunas, inventāra un burvestību kodu izolētā testa datubāzē. Sākotnējās zondes diagnostikā trūka sarunu tekstu ielādes un pēc labojuma testa datu kopā nebija neviena nesaistīta tirgotāja. Gala zondē ielādēti sarunu teksti un atstāta esoša nesaistīta tirgotāja prece. Abi atkārtotie veco datu kontroltesti un labotā zonde beidzās bez jauniem avāriju ziņojumiem, servera brīdinājumiem vai datubāzes kļūdām.
+
+Darba servera migrācija 61 ir `RELEASED` ar SHA1 `368602180A24C8EDDAE13718B734D2FF877C9BE7`. Darba datos nolasītas trīs sarunu izvēlnes ar oriģinālajiem tekstu ID, 18 sarunu un 18 SmartAI nosacījumi, kā arī nulle veco monētu piedāvājumu. Pēc kanoniskā servera starta un korektas izslēgšanās nebija jaunu avāriju, servera brīdinājumu vai ierakstu `DBErrors.log`. Klientā vēl jāpārbauda sarunu teksti, pirkumu vizuālais attēlojums un faktiskā kvesta izspēle.
+
+Pēc 53 sekmīgiem kvestu kataloga testiem un jauna datu eksporta pārbaudīto Kezan un Bladefist Bay zonžu saites faili atbrīvoja 132 435 022 baitus. Pārbaužu rezultātu un dzēsto failu SHA256 saraksti glabājas lokāli mapē `build-extractors/bin/Release/fixed/2026-12-21-kezan-new-you-emissary`.
