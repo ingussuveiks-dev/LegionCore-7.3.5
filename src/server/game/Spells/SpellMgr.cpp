@@ -3714,6 +3714,12 @@ void SpellMgr::LoadSpellCustomAttr()
         spellInfo->Effects[EFFECT_0]->TargetA = TARGET_GAMEOBJECT_NEARBY_ENTRY;
     });
 
+    // At Ravencrest the player can disrupt the stone while its sister is attacking.
+    ApplySpellFix({68259, 68262}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->GetMisc()->MiscData.Attributes[0] &= ~SPELL_ATTR0_CANT_USED_IN_COMBAT;
+    });
+
     // Grapple points use neutral faction190 and protected unit flags. Native
     //182478's ally-only target fails before its point/launcher/range checks.
     ApplySpellFix({182478}, [](SpellInfo* spellInfo)

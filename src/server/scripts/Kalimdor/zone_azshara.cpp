@@ -51,6 +51,175 @@ EndContentData */
 
 namespace
 {
+struct RavencrestSister
+{
+    uint32 Entry;
+    uint32 Spawn;
+    uint32 StoneEntry;
+    uint32 StoneSpawn;
+    uint32 ClickSpell;
+    uint32 Empowerment;
+    uint32 Shield;
+    uint32 NormalTemplate;
+};
+
+constexpr uint32 SistersOfTheSea = 14295;
+constexpr RavencrestSister RavencrestSisters[] = {
+    {35880, 98786, 35892, 98785, 68259, 68255, 46933, 35884},
+    {35881, 98782, 35968, 98798, 68262, 68266, 68268, 35883}
+};
+
+bool IsRavencrestActor(Creature const* actor, uint32 entry, uint32 spawn)
+{
+    return actor && actor->IsInWorld() && actor->GetMapId() == 1 && actor->GetEntry() == entry && actor->GetDBTableGUIDLow() == spawn;
+}
+
+class npc_azshara_ravencrest_sister : public SmartAI
+{
+public:
+    explicit npc_azshara_ravencrest_sister(Creature* creature) : SmartAI(creature) { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        SmartAI::UpdateAI(diff);
+        if (_disrupted || !me->IsAlive() || me->IsInEvadeMode())
+            return;
+        if (_channelCheck > diff)
+        {
+            _channelCheck -= diff;
+            return;
+        }
+        _channelCheck = 1000;
+        for (auto const& route : RavencrestSisters)
+            if (IsRavencrestActor(me, route.Entry, route.Spawn))
+                if (auto* stone = FindStone(route); stone && stone->IsAlive() && me->InSamePhase(stone) &&
+                    !me->HasAura(route.Empowerment, stone->GetGUID()) && !stone->HasUnitState(UNIT_STATE_CASTING))
+                    stone->CastSpell(me, route.Empowerment, true);
+    }
+
+    void Reset() override
+    {
+        SmartAI::Reset();
+        RestoreStone();
+    }
+
+    void JustReachedHome() override
+    {
+        SmartAI::JustReachedHome();
+        RestoreStone();
+    }
+
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type) override
+    {
+        if (_disrupted)
+            damage = uint32(damage * _damageScale);
+        SmartAI::DamageDealt(victim, damage, type);
+    }
+
+    void Disrupt(RavencrestSister const& route, Creature& stone, Player& player)
+    {
+        if (_disrupted || !me->IsAlive() || me->IsInEvadeMode() || !me->InSamePhase(&player) || !me->IsValidAttackTarget(&player))
+            return;
+        auto const* normal = sObjectMgr->GetCreatureTemplate(route.NormalTemplate);
+        auto const* empowered = me->GetCreatureTemplate();
+        if (!normal || empowered->HpMulti <= 0.0f || empowered->dmg_multiplier <= 0.0f)
+            return;
+
+        _disrupted = true;
+        stone.RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        stone.InterruptNonMeleeSpells(false, route.Empowerment);
+        me->RemoveAurasDueToSpell(route.Empowerment);
+        me->RemoveAurasDueToSpell(route.Shield);
+        _healthReduction = 100.0f * (std::min(1.0f, normal->HpMulti / empowered->HpMulti) - 1.0f);
+        _damageScale = std::min(1.0f, normal->dmg_multiplier / empowered->dmg_multiplier);
+        ApplyHealthChange(true);
+        Talk(1);
+        if (!me->isInCombat())
+            AttackStart(&player);
+    }
+
+private:
+    Creature* FindStone(RavencrestSister const& route) const
+    {
+        return me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(1, route.StoneEntry, route.StoneSpawn));
+    }
+
+    void ApplyHealthChange(bool apply)
+    {
+        double const health = me->GetHealthPct() / 100.0;
+        me->HandleStatModifier(UNIT_MOD_HEALTH, TOTAL_PCT, _healthReduction, apply);
+        if (me->IsAlive())
+            me->SetHealth(std::max<uint64>(1, uint64(std::round(me->GetMaxHealth() * health))));
+    }
+
+    void RestoreStone()
+    {
+        if (!_disrupted)
+            return;
+        ApplyHealthChange(false);
+        _disrupted = false;
+        _channelCheck = 0;
+        for (auto const& route : RavencrestSisters)
+            if (IsRavencrestActor(me, route.Entry, route.Spawn))
+            {
+                if (auto* stone = FindStone(route))
+                    stone->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+                if (!me->HasAura(route.Shield))
+                    me->CastSpell(me, route.Shield, true);
+            }
+    }
+
+    float _healthReduction = 0.0f;
+    float _damageScale = 1.0f;
+    uint32 _channelCheck = 0;
+    bool _disrupted = false;
+};
+
+class spell_azshara_disrupt_ravencrest_stone : public SpellScript
+{
+    PrepareSpellScript(spell_azshara_disrupt_ravencrest_stone);
+
+    RavencrestSister const* FindRoute()
+    {
+        for (auto const& route : RavencrestSisters)
+            if (GetSpellInfo()->Id == route.ClickSpell)
+                return &route;
+        return nullptr;
+    }
+
+    bool CanClick(RavencrestSister const& route, Player* player, Creature* stone) const
+    {
+        return player && player->IsAlive() && player->GetQuestStatus(SistersOfTheSea) == QUEST_STATUS_INCOMPLETE &&
+            IsRavencrestActor(stone, route.StoneEntry, route.StoneSpawn) && stone->IsAlive() &&
+            stone->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) && player->InSamePhase(stone) &&
+            player->IsWithinDistInMap(stone, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(stone);
+    }
+
+    SpellCastResult CheckCast()
+    {
+        auto const* route = FindRoute();
+        auto* stone = ObjectAccessor::GetCreature(*GetCaster(), GetOriginalTargetGUID());
+        return route && CanClick(*route, GetCaster()->ToPlayer(), stone) ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void Disrupt(SpellEffIndex)
+    {
+        auto const* route = FindRoute();
+        auto* player = GetCaster()->ToPlayer();
+        auto* stone = ObjectAccessor::GetCreature(*GetCaster(), GetOriginalTargetGUID());
+        auto* sister = GetHitCreature();
+        if (route && CanClick(*route, player, stone) && IsRavencrestActor(sister, route->Entry, route->Spawn))
+            if (auto* ai = dynamic_cast<npc_azshara_ravencrest_sister*>(sister->AI()))
+                ai->Disrupt(*route, *stone, *player);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_azshara_disrupt_ravencrest_stone::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_azshara_disrupt_ravencrest_stone::Disrupt, EFFECT_1, SPELL_EFFECT_DUMMY);
+    }
+};
+
 struct npc_lakeshore_surveyor : SmartAI
 {
     explicit npc_lakeshore_surveyor(Creature* creature) : SmartAI(creature) { }
@@ -1885,8 +2054,15 @@ void AddSC_azshara_lakeshore_survey()
     RegisterAuraScript(spell_lakeshore_surveying);
 }
 
+void AddSC_azshara_ravencrest_stones()
+{
+    RegisterCreatureAI(npc_azshara_ravencrest_sister);
+    RegisterSpellScript(spell_azshara_disrupt_ravencrest_stone);
+}
+
 void AddSC_azshara()
 {
+    AddSC_azshara_ravencrest_stones();
     AddSC_azshara_lakeshore_survey();
     new go_azshara_goblin_detonator();
     new condition_azsharite_rider();
