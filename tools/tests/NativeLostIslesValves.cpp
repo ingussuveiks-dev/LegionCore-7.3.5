@@ -17,6 +17,7 @@ constexpr uint32 ShredderShutdown = 25200, ReleaseTheValves = 25204, GoodbyeSwee
 constexpr uint32 SteamwheedleShark = 39354;
 constexpr uint32 BigRedButton = 205061, PlatformCredit = 39393, ExplosionController = 39383, SlavePits = 25213;
 constexpr uint32 Footbomb = 47956;
+constexpr uint32 PlatformFire = 202614, FireDetection = 73893;
 constexpr uint32 SharkSpawns[] = {242690, 242691, 242697, 242698, 242699, 242702, 242703, 242706};
 constexpr SparePartCrate Valves[] = {{202609, 101812}, {202610, 101816}, {202611, 101814}, {202612, 101815}};
 
@@ -31,6 +32,23 @@ void OpenValve(LootPlayer& player, GameObject& valve)
     Advance(player, 5000);
 }
 
+void ApproachButton(LootPlayer& player, GameObject& button, bool visuals)
+{
+    VisitMulgore(player, button);
+    if (!visuals || button.IsWithinLOSInMap(&player))
+        return;
+
+    // The panel surrounds the red button on some sides.
+    for (float distance : {1.f, 2.f, 3.f})
+        for (uint32 step = 1; step <= 8; ++step)
+        {
+            Move(player, button.GetNearPosition(distance, step * float(M_PI) / 4.f));
+            if (button.IsWithinDistInMap(&player, button.GetInteractionDistance()) && button.IsWithinLOSInMap(&player))
+                return;
+        }
+    Require(false, "The original button must have a reachable side in the extracted platform geometry");
+}
+
 void CheckValves()
 {
     LoadLumberYardLoot(true);
@@ -39,9 +57,25 @@ void CheckValves()
     auto& coach = *Spawn(map, 38738, 242692);
     auto& firstValve = FindLostIslesObject(map, Valves[0].Entry, Valves[0].Spawn);
     auto& panel = FindLostIslesObject(map, 202613, 101807);
+    auto& button = FindLostIslesObject(map, BigRedButton, 101806);
+    auto& fire = FindLostIslesObject(map, PlatformFire, 101817);
     LootPlayer player(KeepSession(map, "Lost Isles oil platform"), map, 361410, greely.GetPosition());
     PrepareGoblin(player);
     player.SetRewardedQuest(25184);
+    bool const visuals = std::getenv("LEGION_LOST_ISLES_OIL_VISUALS") != nullptr;
+
+    if (visuals)
+    {
+        ApproachButton(player, button, visuals);
+        Require(button.InSamePhase(&player) && fire.InSamePhase(&player) && !player.canSeeOrDetect(&fire),
+            "The original platform fire must be hidden before the spark sequence");
+        WorldPackets::GameObject::GameObjectUse early{WorldPacket(CMSG_GAME_OBJ_USE)};
+        early.Guid = button.GetGUID();
+        player.GetSession()->HandleGameObjectUse(early);
+        Advance(player, 1500);
+        Require(!player.HasAura(FireDetection) && player.GetSummonList(ExplosionController)->empty(),
+            "An early button click must leave the platform unlit");
+    }
 
     VisitMulgore(player, firstValve);
     Require(!firstValve.ActivateToQuest(&player), "A player without the valve quest must have no quest interaction");
@@ -124,13 +158,25 @@ void CheckValves()
         "The original control panel must accept the valve turn-in and offer the distinct platform quest");
     std::cout << "PASS Four native valve locks, matching quest activation, one credit each, real panel turn-in and next offer" << std::endl;
 
-    auto& button = FindLostIslesObject(map, BigRedButton, 101806);
     auto& visualButton = FindLostIslesObject(map, 205065, 101788);
-    VisitMulgore(player, button);
+    ApproachButton(player, button, visuals);
     Require(button.InSamePhase(&player) && !visualButton.InSamePhase(&player) && button.GetGOInfo()->spellCaster.spell == 73892,
         "The original actionable red button must be distinct from its early visual copy");
     WorldPackets::GameObject::GameObjectUse press{WorldPacket(CMSG_GAME_OBJ_USE)};
     press.Guid = button.GetGUID();
+    if (visuals)
+    {
+        player.GetSession()->HandleGameObjectUse(press);
+        Abandon(player, GoodbyeSweetOil);
+        Advance(player, 1500);
+        Require(!player.HasAura(FireDetection) && player.GetSummonList(ExplosionController)->empty(),
+            "Abandoning before the native credit arrives must cancel the pending presentation");
+        VisitMulgore(player, panel);
+        Accept(player, panel, GoodbyeSweetOil);
+        Require(player.GetQuestStatus(GoodbyeSweetOil) == QUEST_STATUS_INCOMPLETE,
+            "A new visit to the panel must allow a fresh attempt");
+        ApproachButton(player, button, visuals);
+    }
     player.GetSession()->HandleGameObjectUse(press);
     Advance(player, 5000);
     std::list<Creature*> controllers;
@@ -140,12 +186,56 @@ void CheckValves()
         << " controllers=" << controllers.size() << std::endl;
     Require(player.GetQuestStatus(GoodbyeSweetOil) == QUEST_STATUS_COMPLETE &&
         player.GetQuestObjectiveData(GoodbyeSweetOil, PlatformCredit) == 1, "The original button must credit the platform objective");
+    if (visuals)
+    {
+        Require(controllers.size() == 1 && player.HasAura(FireDetection) && player.canSeeOrDetect(&fire),
+            "The credited player must see the real platform fire and a single controller");
+        Require(player.GetAura(FireDetection)->GetMaxDuration() == 30000, "Platform fire detection must have a finite lifetime");
+        auto* controller = controllers.front()->ToTempSummon();
+        Require(controller && controller->GetSummonerGUID() == player.GetGUID() && controller->HasQuestObjectScope() &&
+            controller->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 73888,
+            "The original controller must belong to this player and accepted quest");
+        LootPlayer visitor(KeepSession(map, "Lost Isles platform visitor"), map, 361411, button.GetPosition());
+        PrepareGoblin(visitor);
+        visitor.SetRewardedQuest(25184);
+        VisitMulgore(visitor, button);
+        Require(fire.InSamePhase(&visitor) && !visitor.HasAura(FireDetection) &&
+            !visitor.canSeeOrDetect(&fire) && !visitor.canSeeOrDetect(controller),
+            "An unrelated visitor in the same phase must see neither the controller nor the original fire");
+    }
+    else
+    {
+        Require(controllers.empty() && !player.HasAura(FireDetection),
+            "The original route must demonstrate missing presentation with valid credit");
+        std::cout << "EXPECTED COUNTERFACTUAL The original button credits the platform without its presentation" << std::endl;
+    }
     player.GetSession()->HandleGameObjectUse(press);
     Advance(player, 5000);
     Require(player.GetQuestObjectiveData(GoodbyeSweetOil, PlatformCredit) == 1, "Repeating the button must preserve its single objective credit");
+    if (visuals)
+    {
+        std::list<Creature*> repeated;
+        player.GetCreatureListWithEntryInGrid(repeated, ExplosionController, 45.f);
+        Require(repeated.size() == 1, "A repeated click must preserve a single controller");
+        auto const guid = repeated.front()->GetGUID();
+        for (uint32 i = 0; i < 105; ++i)
+        {
+            auto* controller = map.GetCreature(guid);
+            if (!controller)
+                break;
+            controller->Update(100);
+            map.RemoveAllObjectsInRemoveList();
+        }
+        Require(!map.GetCreature(guid), "The controller must expire within its native ten-second duration");
+    }
     VisitMulgore(player, greely);
     Reward(player, greely, GoodbyeSweetOil);
     Require(player.GetQuestRewardStatus(GoodbyeSweetOil), "Greely must accept the completed platform quest");
+    if (visuals)
+    {
+        Require(fire.IsNeverVisible(&player), "Rewarding the quest must stop exposing the platform fire");
+        std::cout << "PASS Scoped platform fire, original one-time credit, private controller, native controller expiry and reward cleanup" << std::endl;
+    }
     VisitMulgore(player, greely);
     if (!player.IsActiveQuest(SlavePits))
         Accept(player, greely, SlavePits);

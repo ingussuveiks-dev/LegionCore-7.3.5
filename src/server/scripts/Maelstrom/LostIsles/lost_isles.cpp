@@ -15,6 +15,7 @@ Cosmetic toDo:
 #include "ScriptedEscortAI.h"
 #include "QuestData.h"
 #include "SmartAI.h"
+#include "SpellPackets.h"
 #include "SurrenderOrElse.h"
 #include "TemporarySummon.h"
 
@@ -1526,6 +1527,158 @@ public:
         }
     };
 };
+
+namespace
+{
+constexpr uint32 OilQuest = 25207, OilCredit = 39393, OilPlatform = 4952;
+constexpr uint32 OilButton = 205061, OilButtonSpawn = 101806, OilFire = 202614;
+constexpr uint32 OilController = 39383, OilControllerSpell = 73888, OilControllerProperties = 942;
+constexpr uint32 OilFireDetection = 73893, OilCameraShake = 73905;
+constexpr uint32 OilBlasts[] = {73904, 73890, 73891};
+constexpr uint32 OilBlastDelays[] = {0, 550, 1700};
+
+bool IsOilPlatformObject(GameObject const* object, uint32 entry)
+{
+    return object && object->GetMapId() == 648 && object->GetAreaId() == OilPlatform &&
+        object->GetEntry() == entry && object->GetDBTableGUIDLow();
+}
+
+bool CanOperateOilButton(Player& player, GameObject const* button)
+{
+    return IsOilPlatformObject(button, OilButton) && button->GetDBTableGUIDLow() == OilButtonSpawn &&
+        button->GetGoType() == GAMEOBJECT_TYPE_SPELLCASTER && button->GetGOInfo()->spellCaster.spell == 73892 &&
+        button->isSpawned() && !button->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE) &&
+        player.IsInWorld() && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        !player.HasPendingTeleport() && button->InSamePhase(&player) && player.canSeeOrDetect(button) &&
+        button->IsWithinDistInMap(&player, button->GetInteractionDistance()) && button->IsWithinLOSInMap(&player);
+}
+
+void SendOilBlast(Player& player, ObjectGuid const& controllerGuid, Position const& target, uint32 spell)
+{
+    if (!player.IsAlive() || player.HasPendingTeleport() || player.GetMapId() != 648 ||
+        player.GetQuestStatus(OilQuest) != QUEST_STATUS_COMPLETE || !player.HasAura(OilFireDetection))
+        return;
+
+    Creature* controller = player.GetMap()->GetCreature(controllerGuid);
+    auto const* info = sSpellMgr->GetSpellInfo(spell);
+    if (!controller || controller->IsQuestObjectExpired() || !info)
+        return;
+
+    WorldPackets::Spells::PlaySpellVisual visual;
+    visual.Source = controllerGuid;
+    visual.TargetPosition = target;
+    visual.SpellVisualID = info->GetSpellVisual(controller);
+    if (spell == OilCameraShake)
+        visual.Target = player.GetGUID();
+    if (visual.SpellVisualID)
+        player.SendDirectMessage(visual.Write());
+}
+
+void ShowOilExplosion(Player& player, ObjectGuid const& buttonGuid)
+{
+    if (!player.IsInWorld() || !player.IsAlive() || player.HasPendingTeleport() || player.GetMapId() != 648 ||
+        player.GetQuestStatus(OilQuest) != QUEST_STATUS_COMPLETE ||
+        player.GetQuestObjectiveData(OilQuest, OilCredit) != 1 || player.HasAura(OilFireDetection))
+        return;
+    auto* button = player.GetMap()->GetGameObject(buttonGuid);
+    if (!IsOilPlatformObject(button, OilButton) || !button->isSpawned() || !button->InSamePhase(&player) ||
+        !button->IsWithinDistInMap(&player, INTERACTION_DISTANCE * 3.f))
+        return;
+
+    auto const* summon = sSpellMgr->GetSpellInfo(OilControllerSpell);
+    auto const* detection = sSpellMgr->GetSpellInfo(OilFireDetection);
+    auto const* properties = sSummonPropertiesStore.LookupEntry(OilControllerProperties);
+    if (!summon || !detection || !properties || summon->GetDuration(DIFFICULTY_NONE) <= 0 ||
+        !summon->GetEffect(EFFECT_0, DIFFICULTY_NONE) ||
+        summon->GetEffect(EFFECT_0, DIFFICULTY_NONE)->MiscValue != OilController)
+        return;
+
+    // The button's native 73900 has already credited the player and eligible group.
+    // Publish only the summon effect of 73888, whose other effect would repeat that credit.
+    auto* controller = player.GetMap()->SummonCreature(OilController, button->GetPosition(), properties,
+        summon->GetDuration(DIFFICULTY_NONE), &player, buttonGuid, OilControllerSpell, 0, player.GetGUID());
+    if (!controller)
+        return;
+    player.BindQuestObject(OilQuest, controller);
+
+    TriggerCastData cast;
+    cast.triggerFlags = TRIGGERED_FULL_MASK;
+    cast.auraDuration = 30000;
+    SpellCastTargets targets;
+    targets.SetUnitTarget(&player);
+    player.CastSpell(targets, detection, nullptr, cast);
+    player.UpdateVisibilityForPlayer();
+
+    auto const controllerGuid = controller->GetGUID();
+    SendOilBlast(player, controllerGuid, player.GetPosition(), OilCameraShake);
+    std::list<GameObject*> fires;
+    button->GetGameObjectListWithEntryInGrid(fires, OilFire, 180.f);
+    fires.remove_if([button](GameObject const* fire)
+    {
+        return !IsOilPlatformObject(fire, OilFire) || !fire->isSpawned() || !button->InSamePhase(fire);
+    });
+    fires.sort([button](GameObject const* first, GameObject const* second)
+    {
+        return button->GetExactDist(first) < button->GetExactDist(second);
+    });
+    if (fires.empty())
+        return;
+
+    // Launch from existing platform fire placements at increasing distances from the button.
+    for (uint32 i = 0; i < std::size(OilBlasts); ++i)
+    {
+        auto fire = fires.begin();
+        std::advance(fire, i * (fires.size() - 1) / (std::size(OilBlasts) - 1));
+        Position const position = (*fire)->GetPosition();
+        if (OilBlastDelays[i])
+            player.AddQuestDelayedEvent(OilQuest, OilBlastDelays[i], [&player, controllerGuid, position, spell = OilBlasts[i]]
+            {
+                SendOilBlast(player, controllerGuid, position, spell);
+            });
+        else
+            SendOilBlast(player, controllerGuid, position, OilBlasts[i]);
+    }
+}
+
+struct go_lost_isles_oil_button : GameObjectAI
+{
+    explicit go_lost_isles_oil_button(GameObject* button) : GameObjectAI(button) { }
+
+    bool GossipUse(Player* player) override
+    {
+        if (!IsOilPlatformObject(go, OilButton))
+            return false;
+        if (!CanOperateOilButton(*player, go) || player->GetQuestStatus(OilQuest) != QUEST_STATUS_INCOMPLETE)
+            return true;
+
+        player->AddQuestDelayedEvent(OilQuest, 250, [player, guid = go->GetGUID()]
+        {
+            ShowOilExplosion(*player, guid);
+        });
+        return false;
+    }
+};
+
+struct go_lost_isles_oil_fire : GameObjectAI
+{
+    explicit go_lost_isles_oil_fire(GameObject* fire) : GameObjectAI(fire)
+    {
+        if (IsOilPlatformObject(fire, OilFire))
+        {
+            fire->m_invisibility.AddFlag(INVISIBILITY_UNK4);
+            fire->m_invisibility.AddValue(INVISIBILITY_UNK4, 1);
+        }
+    }
+
+    bool CanBeVisibleFor(WorldObject const* seer) const override
+    {
+        if (!IsOilPlatformObject(go, OilFire))
+            return true;
+        auto const* player = seer->ToPlayer();
+        return player && player->GetQuestStatus(OilQuest) == QUEST_STATUS_COMPLETE && player->HasAura(OilFireDetection);
+    }
+};
+}
 
 class go_lost_isles_town_plunger : public GameObjectScript
 {
@@ -3374,6 +3527,8 @@ void AddSC_lost_isles_final_confrontation();
 
 void AddSC_lost_isle()
 {
+    RegisterGameObjectAI(go_lost_isles_oil_button);
+    RegisterGameObjectAI(go_lost_isles_oil_fire);
     AddSC_lost_isles_mine_cart();
     AddSC_lost_isles_final_confrontation();
     new npc_gizmo();
