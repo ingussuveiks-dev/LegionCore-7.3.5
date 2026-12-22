@@ -14,7 +14,7 @@ struct LootRoute
     uint32 Map = MapId, Level = 68, Reputation = 0, NextQuest = 0, ExtraSpawn = 0;
     float RepairedChance = 100.0f;
     uint32 CreatureMap = Map, LootMode = 0;
-    uint32 Amount = 1;
+    uint32 Amount = 1, OriginalPhaseId = 0;
 };
 
 constexpr LootRoute Markaru{10429,10427,20871,27207,20775,27003,29768,91.4894f,false,"10426,10427,10429,30052","36627"};
@@ -39,6 +39,8 @@ constexpr LootRoute RawFarahliteBreaker{10290,0,20067,25161,18886,21577,29163,84
     "10290,10293,30052","0",0,0,530,68,0,10293,0,80.0f,530,0,4};
 constexpr LootRoute RawFarahliteCragskaar{10290,0,20067,25161,20202,25448,29163,5.939f,false,
     "10290,10293,30052","0",0,0,530,68,0,10293,0,80.0f,530,0,4};
+constexpr LootRoute ManaWraithEssence{10224,10225,19709,24020,18864,21164,28527,32.8936f,false,
+    "10186,10224,10225,10226,30052","0",0,0,530,68,0,10226,0,80.0f,530,0,7,5001};
 
 void ShadowQuestLootTable(std::string const& table, std::string const& filter)
 {
@@ -242,7 +244,20 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
     {
         accept();
         Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The original offer must require its predecessor");
-        player.SetRewardedQuest(route.Prerequisite);
+        if (route.Quest == ManaWraithEssence.Quest)
+        {
+            constexpr uint32 Fuselage = 19570, FuselageSpawn = 23679, TrepReport = 10225, MatrixCrystals = 28526;
+            auto& rocketChief = PlacedCreature(map, Fuselage, FuselageSpawn);
+            player.SetRewardedQuest(10186);
+            MovePlayer(player, rocketChief);
+            Accept(player, rocketChief, TrepReport);
+            Require(player.GetItemCount(MatrixCrystals) == 1, "The original report must issue one set of matrix crystals");
+            MovePlayer(player, giver);
+            Reward(player, giver, TrepReport);
+            Require(!player.HasItemCount(MatrixCrystals, 1, true), "Trep must receive the report's supplied crystals");
+        }
+        else
+            player.SetRewardedQuest(route.Prerequisite);
     }
     if (route.Reputation)
     {
@@ -261,6 +276,19 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
         // Isolate the original abandonment issue after reproducing the phase defect.
         creature.SetPhaseMask(1, true);
     }
+    if (route.OriginalPhaseId)
+    {
+        Require(creature.HasPhaseId(route.OriginalPhaseId) == baseline,
+            "The Mana Wraith must load its original or restored phase from the placement");
+        if (baseline)
+        {
+            Require(!player.InSamePhase(&creature) && !player.canSeeOrDetect(&creature),
+                "The unrelated phase must hide the original Mana Wraith from its quest player");
+            std::cout << "COUNTERFACTUAL the unrelated phase hid the original Mana Wraith\n";
+            // After reproducing the visibility defect, isolate the old corpse and cleanup behavior.
+            creature.SetPhaseId({}, false);
+        }
+    }
     Require(player.InSamePhase(&creature) && player.canSeeOrDetect(&creature), "The placed target must be visible to the quest player");
     MovePlayer(visitor, creature);
     Defeat(creature, visitor, visitor);
@@ -272,6 +300,8 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
         Require(!player.InSamePhase(&creature), "The respawn must retain the original incompatible phase from its spawn row");
         creature.SetPhaseMask(1, true);
     }
+    if (baseline && route.OriginalPhaseId)
+        creature.SetPhaseId({}, false);
 
     auto lootFromEligibleCorpse = [&](bool petFinisher)
     {
@@ -350,6 +380,16 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
             "The original questgiver must offer the actual successor after turn-in");
     if (route.NextQuest == 10406)
         CheckAmeerHandoff(player, giver);
+    if (route.Quest == ManaWraithEssence.Quest)
+    {
+        constexpr uint32 Extractor = 28547;
+        Accept(player, giver, route.NextQuest);
+        Require(player.GetQuestStatus(route.NextQuest) == QUEST_STATUS_INCOMPLETE && player.GetItemCount(Extractor) == 1,
+            "Trep must issue a single original extractor on acceptance of Elemental Power Extraction");
+        Abandon(player, route.NextQuest);
+        Require(!player.HasItemCount(Extractor, 1, true), "The normal abandonment packet must remove the unused extractor");
+        std::cout << "PASS Trep received the matrix crystals and issued the extractor on the original follow-up\n";
+    }
     std::cout << "PASS " << creature.GetName() << " quest admission, visibility, ineligible and pet kills, corpse loot, abandonment, retry and native reward\n";
 }
 }
@@ -378,22 +418,24 @@ int main(int argc, char** argv)
         bool const hammer = std::getenv("LEGION_KIRINVAR_HAMMER") != nullptr;
         bool const farahlite = std::getenv("LEGION_FARAHLITE_CORE") != nullptr;
         bool const arklon = std::getenv("LEGION_ARKLON_CRYSTAL") != nullptr;
+        bool const mana = std::getenv("LEGION_MANA_WRAITH_ESSENCE") != nullptr;
         std::string_view const raw = std::getenv("LEGION_RAW_FARAHLITE") ? std::getenv("LEGION_RAW_FARAHLITE") : "";
         auto const* wrapping = std::getenv("LEGION_ETHEREUM_WRAPPING");
         Require(int(doomclaw) + int(annihilator) + int(tiara) + int(roster) + int(hammer) + int(farahlite) + int(arklon) +
-            int(!raw.empty()) + int(bool(wrapping)) <= 1,
+            int(mana) + int(!raw.empty()) + int(bool(wrapping)) <= 1,
             "Select a single quest loot route");
         Require(!wrapping || std::string_view(wrapping) == "archon" || std::string_view(wrapping) == "overlord",
             "Select the original Archon or Overlord wrapping source");
         Require(raw.empty() || raw == "giant" || raw == "breaker" || raw == "cragskaar", "Select an original Raw Farahlite source");
         auto const* migration = std::getenv(wrapping ? "LEGION_ETHEREUM_WRAPPING_MIGRATION" : farahlite ? "LEGION_FARAHLITE_CORE_MIGRATION" :
-            !raw.empty() ? "LEGION_RAW_FARAHLITE_MIGRATION" :
+            mana ? "LEGION_MANA_WRAITH_ESSENCE_MIGRATION" : !raw.empty() ? "LEGION_RAW_FARAHLITE_MIGRATION" :
             arklon ? "LEGION_ARKLON_CRYSTAL_MIGRATION" : hammer ? "LEGION_KIRINVAR_HAMMER_MIGRATION" :
             tiara ? "LEGION_PERENOLDE_TIARA_MIGRATION" : roster ? "LEGION_BNAAR_ROSTER_MIGRATION" :
             annihilator ? "LEGION_ANNIHILATOR_SERVO_MIGRATION" :
             doomclaw ? "LEGION_DOOMCLAW_QUEST_LOOT_MIGRATION" : "LEGION_MARKARU_HEART_MIGRATION");
         LootRoute const& route = wrapping ? (std::string_view(wrapping) == "archon" ? ArchonWrapping : OverlordWrapping) :
             !raw.empty() ? (raw == "giant" ? RawFarahliteGiant : raw == "breaker" ? RawFarahliteBreaker : RawFarahliteCragskaar) :
+            mana ? ManaWraithEssence :
             arklon ? ArklonCrystal : farahlite ? Farahlite : hammer ? SmithingHammer : tiara ? Tiara : roster ? Roster :
             annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{route.Map,{}}});
@@ -408,7 +450,7 @@ int main(int argc, char** argv)
             LoadGameObjectModelList(argv[2]);
             HashMapHolder<GameObject>::SetSize(1024);
         }
-        LoadQuestLootFixture(route, migration);
+        LoadQuestLootFixture(route, migration, {}, mana ? ",23679" : "");
         CheckQuestLoot(route, migration == nullptr);
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }
