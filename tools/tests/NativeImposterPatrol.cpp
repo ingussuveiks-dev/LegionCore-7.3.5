@@ -1,6 +1,7 @@
-#define IMPOSTER_DETHEROC_NATIVE_SUPPORT_ONLY
-#include "NativeImposterDetheroc.cpp"
+#define IMPOSTER_RETURN_NATIVE_SUPPORT_ONLY
+#include "NativeImposterReturn.cpp"
 #include "QuestPackets.h"
+#include "WaypointManager.h"
 
 void AddSC_guards();
 
@@ -18,15 +19,29 @@ LONG WINAPI PatrolCrashTrace(EXCEPTION_POINTERS* exception)
     return CrashTrace(exception);
 }
 
-void LoadPatroller()
+void LoadPatroller(bool testRoute)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowTable("creature_template", "entry IN(1976,35190)");
     ShadowTable("creature", "guid=265950");
     // The test snapshot predates this live registration in the shared guard loader.
     WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_orgrimmar_gatekeeper' WHERE entry=35190");
-    // This probe exercises combat at the actual spawn. Movement paths run independently.
-    WorldDatabase.DirectExecute("UPDATE creature SET MovementType=0 WHERE guid=265950 AND id=1976 AND map=0");
+    if (testRoute)
+    {
+        ShadowTable("creature_addon", "guid=265950");
+        ShadowTable("creature_template_addon", "entry=1976");
+        ShadowTable("waypoint_data", "id=265950");
+        // The global waypoint loader also expects its separate script path table to have data.
+        ShadowTable("waypoint_data_script", "id<>265950 ORDER BY id,point LIMIT 1");
+        auto const* migration = std::getenv("LEGION_IMPOSTER_PATROL_PATH_MIGRATION");
+        if (migration)
+        {
+            ImposterReturnFixture::ReplayMigration(migration);
+            ImposterReturnFixture::ReplayMigration(migration);
+        }
+    }
+    else
+        WorldDatabase.DirectExecute("UPDATE creature SET MovementType=0 WHERE guid=265950 AND id=1976 AND map=0");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadScriptNames();
     sObjectMgr->LoadCreatureTemplates();
@@ -43,8 +58,60 @@ void LoadPatroller()
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
     sObjectMgr->LoadCreatures();
+    if (testRoute)
+    {
+        sObjectMgr->LoadCreatureAddons();
+        sObjectMgr->LoadCreatureTemplateAddons();
+        sWaypointMgr->Load();
+    }
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
     sWorld->setRate(RATE_CREATURE_AGGRO, 1.0f);
+}
+
+void CheckPatrolRoute(bool baseline)
+{
+    Position const arrival{-8732.82f, 401.076f, 98.0708f};
+    Map map(0, 0, 0, DIFFICULTY_NONE);
+    map.LoadGrid(arrival.GetPositionX(), arrival.GetPositionY());
+    auto* guard = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Patroller, OldTownPatroller));
+    Require(guard && guard->AI() && guard->GetZoneId() == 1519, "Expected the original Old Town patroller");
+    auto const* path = sWaypointMgr->GetPath(OldTownPatroller);
+    Require(path && path->size() == 8, "The existing eight scout waypoints were not loaded");
+    map.LoadGrid(path->front().x, path->front().y);
+    if (baseline)
+    {
+        Require(guard->GetWaypointPath() == 0, "The original waypoint attachment was not missing");
+        for (int tick = 0; tick < 100; ++tick)
+        {
+            guard->Update(100);
+            map.MoveAllCreaturesInMoveList();
+        }
+        Require(guard->GetExactDist2d(&arrival) < 0.1f, "The baseline guard unexpectedly followed the unused route");
+        std::cout << "COUNTERFACTUAL all eight waypoints exist, but the unbound guard remains stationary\n";
+        return;
+    }
+
+    Require(guard->GetWaypointPath() == OldTownPatroller && guard->GetMotionMaster()->GetCurrentMovementGeneratorType() == WAYPOINT_MOTION_TYPE,
+        "The existing waypoint route was not selected by the native movement generator");
+    bool reachedFarEnd = false;
+    bool returnedToSpawn = false;
+    bool repeatedRoute = false;
+    for (int tick = 0; tick < 600 && !repeatedRoute; ++tick)
+    {
+        guard->Update(100);
+        map.MoveAllCreaturesInMoveList();
+        float distance = guard->GetExactDist2d(&arrival);
+        if (distance > 8.0f)
+        {
+            reachedFarEnd = true;
+            repeatedRoute = returnedToSpawn;
+        }
+        else if (reachedFarEnd && distance < 0.5f && guard->GetCurrentWaypointID() >= 5)
+            returnedToSpawn = true;
+    }
+    Require(repeatedRoute && guard->getFaction() == 11 && !guard->getVictim(),
+        "The bound patroller did not return and repeat its existing loop without a target");
+    std::cout << "PASS native Old Town patroller follows its existing route, returns and repeats\n";
 }
 
 void Abandon(RolePlayer& player)
@@ -150,11 +217,15 @@ int main(int argc, char** argv)
     {
         InitializePrivateImposterFixture(argc, argv);
         SetUnhandledExceptionFilter(PatrolCrashTrace);
-        LoadPatroller();
+        auto const* routeMode = std::getenv("LEGION_IMPOSTER_PATROL_PATH_MODE");
+        LoadPatroller(routeMode != nullptr);
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        CheckPatrol();
+        if (routeMode)
+            CheckPatrolRoute(std::string_view(routeMode) == "baseline");
+        else
+            CheckPatrol();
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }
     sMapMgr->UnloadAll();
