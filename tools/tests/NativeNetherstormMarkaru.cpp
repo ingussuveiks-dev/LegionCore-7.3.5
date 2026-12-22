@@ -4,55 +4,68 @@
 
 namespace
 {
-constexpr uint32 QuestId = 10429, Prerequisite = 10427, Markaru = 20775, MarkaruSpawn = 27003, Heart = 29768;
+struct LootRoute
+{
+    uint32 Quest, Prerequisite, Giver, GiverSpawn, Creature, CreatureSpawn, Item;
+    float OriginalChance;
+    bool OriginalSpawnPhased;
+    char const* FamilyQuests;
+    char const* NativeSpell;
+};
 
-void LoadMarkaruFixture(char const* migration)
+constexpr LootRoute Markaru{10429,10427,20871,27207,20775,27003,29768,91.4894f,false,"10426,10427,10429,30052","36627"};
+constexpr LootRoute Doomclaw{10235,10234,19728,24081,19738,24264,28563,77.0825f,true,
+    "10206,10234,10235,10237,10247,10248,10249,10262,10264,10265,10333,30052","0"};
+
+void LoadQuestLootFixture(LootRoute const& route, char const* migration)
 {
     auto shadow = [](std::string const& table, std::string const& filter)
     {
-        std::string const seed = "markaru_seed_" + table;
+        std::string const seed = "quest_loot_seed_" + table;
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + seed + " LIKE " + table).c_str());
         WorldDatabase.DirectExecute(("INSERT INTO " + seed + " SELECT * FROM " + table + " WHERE " + filter).c_str());
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + table + " LIKE " + seed).c_str());
         auto const definition = WorldDatabase.Query(("SHOW CREATE TABLE " + table).c_str());
         Require(definition && definition->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
-            "The Markaru probe requires temporary world rows");
+            "The quest loot probe requires temporary world rows");
         WorldDatabase.DirectExecute(("INSERT INTO " + table + " SELECT * FROM " + seed).c_str());
     };
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+    std::string const quests = "(" + std::string(route.FamilyQuests) + ")";
     for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
-        shadow(table, "ID IN(10426,10427,10429,30052)");
-    shadow("quest_objectives", "QuestID IN(10426,10427,10429,30052)");
+        shadow(table, "ID IN" + quests);
+    shadow("quest_objectives", "QuestID IN" + quests);
     shadow("quest_visual_effect", "ID=251645");
-    shadow("creature", "map=530 AND guid IN(27003,27207)");
-    shadow("creature_queststarter", "quest IN(10426,10427,10429)");
-    shadow("creature_questender", "quest IN(10426,10427,10429)");
-    shadow("creature_loot_template", "Entry=20775");
-    // Keep conditions attached to the quest, the real loot list and Markaru's native spell.
-    shadow("conditions", "(SourceTypeOrReferenceId=1 AND SourceGroup=20775) OR "
-        "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(10426,10427,10429,30052)) OR "
-        "(SourceTypeOrReferenceId IN(13,17) AND SourceEntry=36627)");
+    shadow("creature", Trinity::StringFormat("map=530 AND guid IN(%u,%u)", route.CreatureSpawn, route.GiverSpawn));
+    shadow("creature_queststarter", "quest IN" + quests);
+    shadow("creature_questender", "quest IN" + quests);
+    auto const creatureEntry = std::to_string(route.Creature);
+    shadow("creature_loot_template", "Entry=" + creatureEntry);
+    shadow("conditions", "(SourceTypeOrReferenceId=1 AND SourceGroup=" + creatureEntry + ") OR "
+        "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + quests + ") OR "
+        "(SourceTypeOrReferenceId IN(13,17) AND SourceEntry=" + route.NativeSpell + ")");
     if (migration)
     {
         for (int repeat = 0; repeat < 2; ++repeat)
         {
             std::ifstream sql(migration);
-            Require(bool(sql), "Cannot read the Markaru loot migration");
+            Require(bool(sql), "Cannot read the quest loot migration");
             for (std::string statement; std::getline(sql, statement, ';');)
                 if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
                     WorldDatabase.DirectExecute(statement.c_str());
         }
     }
-    auto const loot = WorldDatabase.Query("SELECT Chance,QuestRequired,MinCount,MaxCount FROM creature_loot_template WHERE Entry=20775 AND Item=29768");
+    auto const lootFilter = Trinity::StringFormat(" WHERE Entry=%u AND Item=%u", route.Creature, route.Item);
+    auto const loot = WorldDatabase.Query(("SELECT Chance,QuestRequired,MinCount,MaxCount FROM creature_loot_template" + lootFilter).c_str());
     Require(loot && loot->GetRowCount() == 1 && loot->Fetch()[1].GetBool() && loot->Fetch()[2].GetUInt32() == 1 &&
-        loot->Fetch()[3].GetUInt32() == 1, "Markaru must have one quest-only heart in the original loot list");
+        loot->Fetch()[3].GetUInt32() == 1, "The original creature must have one quest-only item in its loot list");
     if (migration)
-        Require(loot->Fetch()[0].GetFloat() == 100.0f, "Every eligible Markaru corpse must contain its one heart");
+        Require(loot->Fetch()[0].GetFloat() == 100.0f, "Every eligible corpse must contain its quest item");
     else
     {
-        Require(std::abs(loot->Fetch()[0].GetFloat() - 91.4894f) < 0.00005f, "The original incomplete chance is required for the baseline");
+        Require(std::abs(loot->Fetch()[0].GetFloat() - route.OriginalChance) < 0.00005f, "The original chance is required for the baseline");
         // Make the original abandonment case deterministic without changing the quest cleanup data.
-        WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Entry=20775 AND Item=29768");
+        WorldDatabase.DirectExecute(("UPDATE creature_loot_template SET Chance=100" + lootFilter).c_str());
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
@@ -66,42 +79,49 @@ void LoadMarkaruFixture(char const* migration)
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
-    Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "The original Markaru loot list must load");
+    Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "The original creature loot list must load");
     if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
         sConditionMgr->LoadConditions();
 }
 
-void Defeat(Creature& hydra, LootPlayer& player, Unit& finisher)
+void Defeat(Creature& creature, LootPlayer& player, Unit& finisher)
 {
-    Require(finisher.IsValidAttackTarget(&hydra), "The original hydra must be attackable by the quest player or pet");
-    auto const damage = uint32(std::ceil(double(hydra.GetHealth(&finisher)) *
-        std::max(1.0f, hydra.GetHealthMultiplierForTarget(&finisher)))) + 1;
-    finisher.DealDamage(&hydra, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    if (!finisher.IsValidAttackTarget(&creature))
+        std::cerr << "Attack admission: creature faction " << creature.getFaction()
+                  << ", finisher faction " << finisher.getFaction()
+                  << ", creature flags " << creature.GetUInt32Value(UNIT_FIELD_FLAGS)
+                  << ", reactions " << int(creature.GetReactionTo(&finisher)) << "/" << int(finisher.GetReactionTo(&creature))
+                  << ", phase masks " << creature.GetPhaseMask() << "/" << finisher.GetPhaseMask()
+                  << ", visible " << finisher.canSeeOrDetect(&creature) << ", alive " << creature.IsAlive() << '\n';
+    Require(finisher.IsValidAttackTarget(&creature), "The original creature must be attackable by the quest player or pet");
+    auto const damage = uint32(std::ceil(double(creature.GetHealth(&finisher)) *
+        std::max(1.0f, creature.GetHealthMultiplierForTarget(&finisher)))) + 1;
+    finisher.DealDamage(&creature, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
     Tick(player, 500);
-    Require(!hydra.IsAlive(), "Markaru must die to the real final blow");
+    Require(!creature.IsAlive(), "The real final blow must kill the creature");
 }
 
-void Respawn(Creature& hydra)
+void Respawn(Creature& creature)
 {
-    hydra.RemoveCorpse(false);
-    hydra.Respawn();
-    hydra.Update(500);
-    Require(hydra.IsAlive(), "The original Markaru must respawn for the next eligible kill");
+    creature.RemoveCorpse(false);
+    creature.Respawn();
+    creature.Update(500);
+    Require(creature.IsAlive(), "The original creature must respawn for the next eligible kill");
 }
 
-bool LootHeart(LootPlayer& player, Creature& hydra)
+bool LootQuestItem(LootPlayer& player, Creature& creature, uint32 itemId)
 {
     WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
-    open.Unit = hydra.GetGUID();
+    open.Unit = creature.GetGUID();
     player.GetSession()->HandleLootUnit(open);
     bool found = false;
-    for (auto* loot : {&hydra.loot, player.GetPersonalLoot(hydra.GetGUID())})
+    for (auto* loot : {&creature.loot, player.GetPersonalLoot(creature.GetGUID())})
         if (loot)
         {
             WorldPackets::Loot::LootResponse response;
             loot->BuildLootResponse(response, &player, ALL_PERMISSION);
             auto const slot = std::find_if(response.Items.begin(), response.Items.end(),
-                [](auto const& item) { return item.Loot.ItemID == Heart; });
+                [itemId](auto const& item) { return item.Loot.ItemID == itemId; });
             if (slot != response.Items.end())
             {
                 WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
@@ -111,66 +131,83 @@ bool LootHeart(LootPlayer& player, Creature& hydra)
                 break;
             }
         }
-    player.GetSession()->DoLootRelease(hydra.GetGUID());
+    player.GetSession()->DoLootRelease(creature.GetGUID());
     return found;
 }
 
-void CheckMarkaru(bool baseline)
+void CheckQuestLoot(LootRoute const& route, bool baseline)
 {
     Map map(MapId, 300, 0, DIFFICULTY_NONE);
-    auto& giver = PlacedCreature(map, 20871, 27207);
-    auto& hydra = PlacedCreature(map, Markaru, MarkaruSpawn);
-    LootPlayer player(Session(), map, 10429001, giver.GetPosition());
-    LootPlayer visitor(Session(), map, 10429002, giver.GetPosition());
+    auto& giver = PlacedCreature(map, route.Giver, route.GiverSpawn);
+    auto& creature = PlacedCreature(map, route.Creature, route.CreatureSpawn);
+    LootPlayer player(Session(), map, route.Quest * 1000 + 1, giver.GetPosition());
+    LootPlayer visitor(Session(), map, route.Quest * 1000 + 2, giver.GetPosition());
     for (auto* actor : {&player, &visitor})
     {
         InitializePlayer(*actor, actor == &player ? RACE_HUMAN : RACE_ORC);
         actor->SetLevel(68);
     }
-    Accept(player, giver, QuestId);
-    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_NONE, "Aurine must require the real Talbuk predecessor");
-    player.SetRewardedQuest(Prerequisite);
-    Accept(player, giver, QuestId);
-    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE, "Aurine must provide the original Markaru quest after the prerequisite");
+    Accept(player, giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The original offer must require its predecessor");
+    player.SetRewardedQuest(route.Prerequisite);
+    Accept(player, giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original quest must be available after its prerequisite");
 
-    MovePlayer(visitor, hydra);
-    Defeat(hydra, visitor, visitor);
-    Require(!LootHeart(visitor, hydra) && !visitor.HasItemCount(Heart, 1, true), "Killing without the quest must not generate the heart for that killer");
-    Respawn(hydra);
+    MovePlayer(player, creature);
+    if (baseline && route.OriginalSpawnPhased)
+    {
+        Require(!player.InSamePhase(&creature) && !player.canSeeOrDetect(&creature), "The original phase must hide Doomclaw from the quest player");
+        std::cout << "COUNTERFACTUAL the original Doomclaw was hidden from the accepted quest player\n";
+        // Isolate the original abandonment issue after reproducing the phase defect.
+        creature.SetPhaseMask(1, true);
+    }
+    Require(player.InSamePhase(&creature) && player.canSeeOrDetect(&creature), "The placed target must be visible to the quest player");
+    MovePlayer(visitor, creature);
+    Defeat(creature, visitor, visitor);
+    Require(!LootQuestItem(visitor, creature, route.Item) && !visitor.HasItemCount(route.Item, 1, true),
+        "Killing without the quest must not generate the item for that killer");
+    Respawn(creature);
+    if (baseline && route.OriginalSpawnPhased)
+    {
+        Require(!player.InSamePhase(&creature), "The respawn must retain the original incompatible phase from its spawn row");
+        creature.SetPhaseMask(1, true);
+    }
 
-    MovePlayer(player, hydra);
+    MovePlayer(player, creature);
     {
         ResearchPet pet(player, map);
         pet.setFaction(player.getFaction());
-        Defeat(hydra, player, pet);
+        Defeat(creature, player, pet);
     }
-    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(Heart), "Death alone must not grant the quest heart");
-    Require(LootHeart(player, hydra) && player.GetItemCount(Heart) == 1 && player.GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE,
-        "The owner of the actual pet killer must loot exactly one heart from the corpse");
-    Require(!LootHeart(player, hydra) && player.GetItemCount(Heart) == 1, "Looting the corpse again must not duplicate the heart");
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(route.Item),
+        "Death alone must not grant the quest item");
+    Require(LootQuestItem(player, creature, route.Item) && player.GetItemCount(route.Item) == 1 &&
+        player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "The owner of the pet killer must loot exactly one quest item");
+    Require(!LootQuestItem(player, creature, route.Item) && player.GetItemCount(route.Item) == 1,
+        "Looting the corpse again must not duplicate the quest item");
 
-    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
-    abandon.Entry = player.FindQuestSlot(QuestId);
-    Require(abandon.Entry < MAX_QUEST_LOG_SIZE, "The completed Hydra quest must still occupy a log slot");
-    player.GetSession()->HandleQuestLogRemoveQuest(abandon);
-    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_NONE, "The normal abandonment packet must remove the accepted quest");
+    Abandon(player, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The normal abandonment packet must remove the accepted quest");
     if (baseline)
     {
-        Require(player.GetItemCount(Heart) == 1, "The original omission must leave the looted heart after abandoning");
-        std::cout << "COUNTERFACTUAL the original Markaru heart remained in inventory after abandonment\n";
+        Require(player.GetItemCount(route.Item) == 1, "The original omission must leave the looted item after abandoning");
+        std::cout << "COUNTERFACTUAL the original " << creature.GetName() << " quest item remained in inventory after abandonment\n";
         return;
     }
-    Require(!player.HasItemCount(Heart, 1, true), "Abandonment must remove the quest-only heart");
+    Require(!player.HasItemCount(route.Item, 1, true), "Abandonment must remove the quest-only item");
 
-    Accept(player, giver, QuestId);
-    Require(player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(Heart), "Reacceptance must start without a stale heart");
-    Respawn(hydra);
-    MovePlayer(player, hydra);
-    Defeat(hydra, player, player);
-    Require(LootHeart(player, hydra) && player.GetItemCount(Heart) == 1, "The fresh attempt must loot one new heart from the actual corpse");
-    Reward(player, giver, QuestId);
-    Require(player.GetQuestRewardStatus(QuestId) && !player.HasItemCount(Heart, 1, true), "Aurine must reward the quest and consume the heart");
-    std::cout << "PASS Markaru quest admission, ineligible and pet kills, corpse loot, abandonment, retry and native reward\n";
+    Accept(player, giver, route.Quest);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(route.Item),
+        "Reacceptance must start without a stale item");
+    Respawn(creature);
+    MovePlayer(player, creature);
+    Defeat(creature, player, player);
+    Require(LootQuestItem(player, creature, route.Item) && player.GetItemCount(route.Item) == 1,
+        "The fresh attempt must loot one new item from the actual corpse");
+    Reward(player, giver, route.Quest);
+    Require(player.GetQuestRewardStatus(route.Quest) && !player.HasItemCount(route.Item, 1, true),
+        "The original giver must reward the quest and consume the item");
+    std::cout << "PASS " << creature.GetName() << " quest admission, visibility, ineligible and pet kills, corpse loot, abandonment, retry and native reward\n";
 }
 }
 
@@ -194,9 +231,11 @@ int main(int argc, char** argv)
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{MapId,{}}});
         HashMapHolder<Player>::SetSize(32);
         GameTime::UpdateGameTimers();
-        auto const* migration = std::getenv("LEGION_MARKARU_HEART_MIGRATION");
-        LoadMarkaruFixture(migration);
-        CheckMarkaru(migration == nullptr);
+        bool const doomclaw = std::getenv("LEGION_DOOMCLAW_QUEST_LOOT") != nullptr;
+        auto const* migration = std::getenv(doomclaw ? "LEGION_DOOMCLAW_QUEST_LOOT_MIGRATION" : "LEGION_MARKARU_HEART_MIGRATION");
+        LootRoute const& route = doomclaw ? Doomclaw : Markaru;
+        LoadQuestLootFixture(route, migration);
+        CheckQuestLoot(route, migration == nullptr);
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }
     CharacterDatabase.Close(); LoginDatabase.Close(); HotfixDatabase.Close(); WorldDatabase.Close();
