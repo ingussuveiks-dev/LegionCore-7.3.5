@@ -25,6 +25,7 @@ constexpr LootRoute Roster{10189,11039,19468,23403,19635,23729,28376,40.6489f,fa
     "10189,10193,10194,10197,10198,10200,10329,10330,10338,10365,10652,11039,30052","0",0,0,530,68,934,10193};
 constexpr LootRoute SmithingHammer{10331,0,20463,26114,20409,25999,29365,54.9613f,false,
     "10331,10332,30052","0",0,0,530,68,0,10332,0,80.0f};
+constexpr LootRoute Farahlite{10293,10290,20067,25161,20202,25448,29164,76.9629f,false,"10290,10293,30052","0"};
 
 void LoadQuestLootFixture(LootRoute const& route, char const* migration)
 {
@@ -290,12 +291,13 @@ int main(int argc, char** argv)
         bool const tiara = std::getenv("LEGION_PERENOLDE_TIARA") != nullptr;
         bool const roster = std::getenv("LEGION_BNAAR_ROSTER") != nullptr;
         bool const hammer = std::getenv("LEGION_KIRINVAR_HAMMER") != nullptr;
-        Require(int(doomclaw) + int(annihilator) + int(tiara) + int(roster) + int(hammer) <= 1, "Select a single quest loot route");
-        auto const* migration = std::getenv(hammer ? "LEGION_KIRINVAR_HAMMER_MIGRATION" :
+        bool const farahlite = std::getenv("LEGION_FARAHLITE_CORE") != nullptr;
+        Require(int(doomclaw) + int(annihilator) + int(tiara) + int(roster) + int(hammer) + int(farahlite) <= 1, "Select a single quest loot route");
+        auto const* migration = std::getenv(farahlite ? "LEGION_FARAHLITE_CORE_MIGRATION" : hammer ? "LEGION_KIRINVAR_HAMMER_MIGRATION" :
             tiara ? "LEGION_PERENOLDE_TIARA_MIGRATION" : roster ? "LEGION_BNAAR_ROSTER_MIGRATION" :
             annihilator ? "LEGION_ANNIHILATOR_SERVO_MIGRATION" :
             doomclaw ? "LEGION_DOOMCLAW_QUEST_LOOT_MIGRATION" : "LEGION_MARKARU_HEART_MIGRATION");
-        LootRoute const& route = hammer ? SmithingHammer : tiara ? Tiara : roster ? Roster : annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
+        LootRoute const& route = farahlite ? Farahlite : hammer ? SmithingHammer : tiara ? Tiara : roster ? Roster : annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{route.Map,{}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{route.Map,{}}});
         HashMapHolder<Player>::SetSize(32);
