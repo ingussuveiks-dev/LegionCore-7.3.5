@@ -11,16 +11,19 @@ struct CollectionRoute
 
 constexpr CollectionRoute EtherealTechnology{10206, 10265, 10333, 28457, 19645, 23743, 183813, 183814, 20035, 28, 99.5249f};
 constexpr CollectionRoute FelReaverParts{10234, 10333, 10235, 28551, 19728, 24081, 183935, 0, 20050, 16, 99.4418f};
+constexpr CollectionRoute SurveyingEquipment{10267, 10266, 10268, 28913, 20066, 25160, 184031, 0, 20076, 23, 99.3906f};
 
-void LoadWheelerFixture(CollectionRoute const& route, char const* migration)
+void LoadCollectionFixture(CollectionRoute const& route, char const* migration)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    std::string const quests = "(10206,10234,10235,10237,10247,10248,10249,10262,10263,10264,10265,10308,10333,30052)";
+    std::string const quests = route.Quest == SurveyingEquipment.Quest ?
+        "(10205,10262,10263,10264,10265,10266,10267,10268,10269,10275,10276,10308,30052)" :
+        "(10206,10234,10235,10237,10247,10248,10249,10262,10263,10264,10265,10308,10333,30052)";
     for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
         ShadowQuestLootTable(table, "ID IN" + quests);
     ShadowQuestLootTable("quest_objectives", "QuestID IN" + quests);
     ShadowQuestLootTable("quest_visual_effect", "ID=251645");
-    ShadowQuestLootTable("creature", "guid IN(23743,24081)");
+    ShadowQuestLootTable("creature", route.Quest == SurveyingEquipment.Quest ? "guid IN(24647,25160,25178)" : "guid IN(23743,24081)");
     ShadowQuestLootTable("creature_queststarter", "quest IN" + quests);
     ShadowQuestLootTable("creature_questender", "quest IN" + quests);
     auto const objects = Trinity::StringFormat("IN(%u,%u)", route.PrimaryObject, route.SecondaryObject);
@@ -38,6 +41,9 @@ void LoadWheelerFixture(CollectionRoute const& route, char const* migration)
     auto const alternative = WorldDatabase.Query(Trinity::StringFormat("SELECT COUNT(*) FROM gameobject_loot_template WHERE Entry<>%u AND Item=%u", route.Loot, route.Item).c_str());
     Require(alternative && alternative->Fetch()[0].GetUInt32() == (!migration && route.SecondaryObject ? 1u : 0u),
         "The duplicate Ethereal Technology row belongs only to the baseline");
+    auto const drop = WorldDatabase.Query(Trinity::StringFormat("SELECT ItemDrop1,ItemDropQuantity1 FROM quest_template WHERE ID=%u", route.Quest).c_str());
+    Require(drop && drop->Fetch()[0].GetUInt32() == (migration ? route.Item : 0u) &&
+        drop->Fetch()[1].GetUInt32() == (migration ? 10u : 0u), "The repaired quest must clean up precisely ten parts");
     if (!migration)
     {
         // The baseline already verified the historical live chance. Make the later abandonment case deterministic.
@@ -64,7 +70,36 @@ void LoadWheelerFixture(CollectionRoute const& route, char const* migration)
         sConditionMgr->LoadConditions();
 }
 
-void CheckWheelerCollection(CollectionRoute const& route, bool baseline)
+void RewardRequestForAssistance(LootPlayer& player, Map& map, Creature& gahruj)
+{
+    auto& khayji = PlacedCreature(map, 19880, 24647);
+    Accept(player, khayji, 10266);
+    Require(player.GetQuestStatus(10266) == QUEST_STATUS_NONE, "Khay'ji must enforce the Warp-Raider Nesaad prerequisite");
+    player.SetRewardedQuest(10205);
+    Accept(player, khayji, 10266);
+    Reward(player, gahruj, 10266);
+}
+
+void CheckSurveyingDelivery(LootPlayer& player, Map& map, Creature& gahruj)
+{
+    constexpr uint32 Audience = 10268, SurveyingEquipmentPackage = 28934;
+    auto& haramad = PlacedCreature(map, 20084, 25178);
+    Accept(player, gahruj, Audience);
+    Require(player.GetItemCount(SurveyingEquipmentPackage) == 1, "Gahruj must issue the delivery item after repossession");
+    Abandon(player, Audience);
+    Require(!player.HasItemCount(SurveyingEquipmentPackage, 1, true), "Abandonment must remove the original delivery item");
+    Accept(player, gahruj, Audience);
+    Require(player.GetItemCount(SurveyingEquipmentPackage) == 1, "Reacceptance must provide precisely one replacement delivery item");
+    Reward(player, haramad, Audience);
+    Require(!player.HasItemCount(SurveyingEquipmentPackage, 1, true) &&
+        player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(10269), false),
+        "The original prince must consume the delivery and offer Triangulation Point One");
+    Accept(player, haramad, 10269);
+    Require(player.GetQuestStatus(10269) == QUEST_STATUS_INCOMPLETE && player.GetItemCount(28962) == 1,
+        "The next quest must begin with the original first triangulation device");
+}
+
+void CheckCollection(CollectionRoute const& route, bool baseline)
 {
     Map map(MapId, 300, 0, DIFFICULTY_NONE);
     auto& giver = PlacedCreature(map, route.Giver, route.GiverSpawn);
@@ -75,10 +110,13 @@ void CheckWheelerCollection(CollectionRoute const& route, bool baseline)
     player.SetLevel(68);
     visitor.SetLevel(68);
     Accept(player, giver, route.Quest);
-    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The Wheeler must enforce the original preceding quest");
-    player.SetRewardedQuest(route.Previous);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The questgiver must enforce the original preceding quest");
+    if (route.Quest == SurveyingEquipment.Quest)
+        RewardRequestForAssistance(player, map, giver);
+    else
+        player.SetRewardedQuest(route.Previous);
     Accept(player, giver, route.Quest);
-    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The Wheeler must give the original collection quest");
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The questgiver must offer the original collection quest");
 
     std::vector<uint32> placements;
     auto rows = WorldDatabase.Query(Trinity::StringFormat("SELECT guid FROM gameobject WHERE id IN(%u,%u) ORDER BY id,guid",
@@ -122,7 +160,7 @@ void CheckWheelerCollection(CollectionRoute const& route, bool baseline)
     if (baseline)
     {
         Require(player.GetItemCount(route.Item) == 1, "The original absence of drop metadata left the item after abandoning");
-        std::cout << "COUNTERFACTUAL Wheeler quest " << route.Quest << " let an ineligible player open a chest and retained its item after abandonment\n";
+        std::cout << "COUNTERFACTUAL Netherstorm collection quest " << route.Quest << " let an ineligible player open a chest and retained its item after abandonment\n";
         return;
     }
     Require(!player.HasItemCount(route.Item, 1, true), "Abandonment must remove the partial stack");
@@ -137,7 +175,9 @@ void CheckWheelerCollection(CollectionRoute const& route, bool baseline)
     Reward(player, giver, route.Quest);
     Require(!player.HasItemCount(route.Item, 1, true) && player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(route.Next), false),
         "The original turn-in must consume the parts and unlock the next quest");
-    std::cout << "PASS Wheeler quest " << route.Quest << " checked placement, admission, abandonment and native turn-in\n";
+    if (route.Quest == SurveyingEquipment.Quest)
+        CheckSurveyingDelivery(player, map, giver);
+    std::cout << "PASS Netherstorm collection quest " << route.Quest << " checked placement, admission, abandonment and native turn-in\n";
 }
 }
 
@@ -168,12 +208,14 @@ int main(int argc, char** argv)
         sWorld->setRate(RATE_DROP_ITEM_POOR, 1.0f);
         sWorld->setRate(RATE_DROP_ITEM_NORMAL, 1.0f);
         sWorld->setRate(RATE_DROP_ZONE_LOOT, 1.0f);
-        auto route = std::getenv("LEGION_NETHERSTORM_WHEELER");
-        Require(route && (std::string_view(route) == "ethereal" || std::string_view(route) == "reaver"), "Choose one original Wheeler quest");
-        auto const& selected = std::string_view(route) == "ethereal" ? EtherealTechnology : FelReaverParts;
-        auto migration = std::getenv("LEGION_NETHERSTORM_WHEELER_MIGRATION");
-        LoadWheelerFixture(selected, migration);
-        CheckWheelerCollection(selected, migration == nullptr);
+        auto route = std::getenv("LEGION_NETHERSTORM_COLLECTION");
+        Require(route, "Choose one original Netherstorm collection quest");
+        std::string_view const name = route;
+        auto const* selected = name == "ethereal" ? &EtherealTechnology : name == "reaver" ? &FelReaverParts : name == "survey" ? &SurveyingEquipment : nullptr;
+        Require(selected, "Unknown Netherstorm collection quest");
+        auto migration = std::getenv("LEGION_NETHERSTORM_COLLECTION_MIGRATION");
+        LoadCollectionFixture(*selected, migration);
+        CheckCollection(*selected, migration == nullptr);
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }
     CharacterDatabase.Close(); LoginDatabase.Close(); HotfixDatabase.Close(); WorldDatabase.Close();
