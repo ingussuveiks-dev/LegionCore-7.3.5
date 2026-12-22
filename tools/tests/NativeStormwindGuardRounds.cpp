@@ -22,15 +22,26 @@ GuardRound const Rounds[] = {
     {265901, 3143310, {-8640.46f, 479.21f, 102.553f}, 38000},
     {265910, 3142530, {-8698.25f, 476.49f, 95.4213f}, 0},
 };
+GuardRound const OuterRounds[] = {
+    {265245, 3140480, {-8824.81f, 683.625f, 97.1527f}, 38000},
+    {265335, 3137580, {-8653.88f, 846.043f, 97.0388f}, 38000},
+    {265759, 3146300, {-8447.56f, 655.849f, 93.387f}, 0},
+    {265787, 3144210, {-8510.24f, 525.635f, 98.3494f}, 0},
+    {266033, 3141190, {-8738.67f, 580.521f, 97.6671f}, 0},
+    {266160, 3140690, {-8664.26f, 739.443f, 96.9903f}, 38000},
+};
 
-void LoadRounds(char const* migration)
+void LoadRounds(char const* migration, bool outer)
 {
+    char const* spawns = outer ? "guid IN(265245,265335,265759,265787,266033,266160)" : "guid IN(265185,265202,265901,265910)";
+    char const* paths = outer ? "id IN(265245,265335,265759,265787,266033,266160,3137580,3140480,3140690,3141190,3144210,3146300)"
+        : "id IN(265185,265202,265901,265910,3138550,3140150,3142530,3143310)";
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowTable("creature_template", "entry IN(68,35190)");
-    ShadowTable("creature", "guid IN(265185,265202,265901,265910)");
-    ShadowTable("creature_addon", "guid IN(265185,265202,265901,265910)");
+    ShadowTable("creature", spawns);
+    ShadowTable("creature_addon", spawns);
     ShadowTable("creature_template_addon", "entry=68");
-    ShadowTable("waypoint_data", "id IN(265185,265202,265901,265910,3138550,3140150,3142530,3143310)");
+    ShadowTable("waypoint_data", paths);
     ShadowTable("waypoint_data_script", "id<>0 ORDER BY id,point LIMIT 1");
     // The test snapshot predates this live registration in the shared guard loader.
     WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName='npc_orgrimmar_gatekeeper' WHERE entry=35190");
@@ -137,13 +148,21 @@ int main(int argc, char** argv)
         InitializePrivateImposterFixture(argc, argv);
         SetUnhandledExceptionFilter(CrashTrace);
         auto const* migration = std::getenv("LEGION_STORMWIND_GUARD_ROUNDS_MIGRATION");
-        LoadRounds(migration);
+        bool const outer = std::getenv("LEGION_STORMWIND_OUTER_ROUNDS") != nullptr;
+        LoadRounds(migration, outer);
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         Map map(0, 0, 0, DIFFICULTY_NONE);
-        for (auto const& route : Rounds)
-            CheckRound(map, route, migration != nullptr);
+        auto check = [&](auto const& routes)
+        {
+            for (auto const& route : routes)
+                CheckRound(map, route, migration != nullptr);
+        };
+        if (outer)
+            check(OuterRounds);
+        else
+            check(Rounds);
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }
     sMapMgr->UnloadAll();
