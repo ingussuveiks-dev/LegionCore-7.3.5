@@ -43,6 +43,7 @@
 #include "Dozercism.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
+#include "ElementalPowerExtraction.h"
 #include "KezanBankHeist.h"
 #include "KezanLifeSavings.h"
 #include "TanaanInvasion.h"
@@ -6024,6 +6025,18 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
     constexpr uint32 EbonBannerSpell = 23301, EbonBannerObject = 192180, EbonBannerItem = 42480;
     constexpr uint32 LeaveOurMark = 12995, LeaveOurMarkCredit = 30220;
     uint32 gameobject_id = m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue;
+    Player* extractor = nullptr;
+    Creature* extractedCorpse = nullptr;
+    if (m_spellInfo->Id == ElementalPowerExtraction::SummonChest)
+    {
+        auto* original = GetOriginalCaster();
+        extractor = original ? original->ToPlayer() : nullptr;
+        extractedCorpse = m_caster->ToCreature();
+        if (gameobject_id != ElementalPowerExtraction::ChestEntry || !extractor || !extractedCorpse ||
+            !ElementalPowerExtraction::CanPublish(*extractedCorpse, *extractor))
+            return;
+    }
+
     auto const azrajarObjective = AzrajarStandard::ForSpell(m_spellInfo->Id);
     Player* azrajarPlanter = nullptr;
     Creature* azrajarCorpse = nullptr;
@@ -6077,7 +6090,11 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
             return;
     }
 
-    GameObject* pGameObj = sObjectMgr->IsStaticTransport(gameobject_id) ? new StaticTransport : new GameObject;
+    GameObject* pGameObj;
+    if (extractor)
+        pGameObj = new ElementalPowerExtraction::Chest(*extractor, *extractedCorpse);
+    else
+        pGameObj = sObjectMgr->IsStaticTransport(gameobject_id) ? new StaticTransport : new GameObject;
 
     WorldObject* target = focusObject;
     if (!target)
@@ -6107,7 +6124,21 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
     pGameObj->SetRespawnTime(duration > 0 ? duration / IN_MILLISECONDS : 0);
     pGameObj->SetSpellId(m_spellInfo->Id);
 
-    if (bannerPlanter)
+    if (extractor)
+    {
+        pGameObj->SetPhaseId(extractedCorpse->GetPhases(), false);
+        pGameObj->SetLootRecipient(extractor);
+        extractedCorpse->AddGameObject(pGameObj);
+        if (!map->AddToMap(pGameObj))
+        {
+            extractedCorpse->RemoveGameObject(pGameObj, false);
+            pGameObj->CleanupsBeforeDelete();
+            delete pGameObj;
+            return;
+        }
+        ExecuteLogEffectSummonObject(effIndex, pGameObj);
+    }
+    else if (bannerPlanter)
     {
         pGameObj->SetSummonerGUID(bannerCorpse->GetGUID());
         if (!map->AddToMap(pGameObj))

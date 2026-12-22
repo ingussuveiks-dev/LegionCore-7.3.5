@@ -17,6 +17,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "ElementalPowerExtraction.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
 #include "Group.h"
@@ -1575,6 +1576,64 @@ public:
 
     CreatureAI* GetAI(Creature* creature) const override { return new ProtectorateDemolitionistAI(creature); }
 };
+
+class spell_elemental_power_extractor : public SpellScriptLoader
+{
+public:
+    spell_elemental_power_extractor() : SpellScriptLoader("spell_elemental_power_extractor") { }
+
+    class ExtractionAura : public AuraScript
+    {
+        PrepareAuraScript(ExtractionAura);
+
+        bool Validate(SpellInfo const*) override
+        {
+            return ValidateSpellInfo({ ElementalPowerExtraction::SummonChest });
+        }
+
+        void RecordExtraction(AuraEffect const*, AuraEffectHandleModes)
+        {
+            using namespace ElementalPowerExtraction;
+            auto* caster = GetCaster();
+            auto* player = caster ? caster->ToPlayer() : nullptr;
+            auto* creature = GetTarget()->ToCreature();
+            auto const* item = player ? player->GetItemByGuid(GetAura()->GetCastItemGUID()) : nullptr;
+            if (item && item->GetEntry() == Extractor && creature && creature->IsAlive() && IsElemental(*creature) && NeedsPower(*player))
+                _attempt = player->GetQuestCancellationReceipt(ElementalPowerExtraction::Quest);
+        }
+
+        void ReleasePower(AuraEffect const*, AuraEffectHandleModes)
+        {
+            using namespace ElementalPowerExtraction;
+            if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_DEATH)
+                return;
+
+            auto const attempt = _attempt.lock();
+            auto* caster = GetCaster();
+            auto* marker = caster ? caster->ToPlayer() : nullptr;
+            auto* corpse = GetTarget()->ToCreature();
+            if (!attempt || attempt->load(std::memory_order_acquire) || !marker || !corpse ||
+                attempt != marker->GetQuestCancellationReceipt(ElementalPowerExtraction::Quest) || !CanPublish(*corpse, *marker))
+                return;
+
+            // The original death event uses an ordinary triggered cast from the corpse.
+            auto const result = corpse->CastSpell(corpse, SummonChest, true, nullptr, nullptr, marker->GetGUID());
+            if (result != SPELL_CAST_OK)
+                TC_LOG_WARN("scripts", "Elemental Power: creature %u could not cast %u on death (result %u)",
+                    corpse->GetEntry(), SummonChest, unsigned(result));
+        }
+
+        void Register() override
+        {
+            AfterEffectApply += AuraEffectApplyFn(ExtractionAura::RecordExtraction, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+            AfterEffectRemove += AuraEffectRemoveFn(ExtractionAura::ReleasePower, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        }
+
+        std::weak_ptr<QuestCancellationReceipt const> _attempt;
+    };
+
+    AuraScript* GetAuraScript() const override { return new ExtractionAura(); }
+};
 }
 
 void AddSC_netherstorm()
@@ -1590,4 +1649,5 @@ void AddSC_netherstorm()
     new npc_maxx_a_million_escort();
     new go_captain_tyralius_prison();
     new npc_protectorate_demolitionist();
+    new spell_elemental_power_extractor();
 }

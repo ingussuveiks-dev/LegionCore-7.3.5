@@ -66,6 +66,7 @@
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipyardUpgrades.h"
 #include "DraenorShipwright.h"
+#include "ElementalPowerExtraction.h"
 #include "TanaanInvasion.h"
 #include "TanaanAssaultBase.h"
 #include "KairozdormuTrail.h"
@@ -13070,7 +13071,13 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type, bool AoeLoot, uint8 p
                     if (groupRules)
                         group->UpdateLooterGuid(go, true);
 
-                    loot->FillLoot(lootid, LootTemplates_Gameobject, this, !groupRules, false, go);
+                    if (auto const* power = ElementalPowerExtraction::GetChest(*go))
+                    {
+                        auto const eligible = power->Looters();
+                        loot->FillLoot(lootid, LootTemplates_Gameobject, this, false, false, go, &eligible);
+                    }
+                    else
+                        loot->FillLoot(lootid, LootTemplates_Gameobject, this, !groupRules, false, go);
 
                     // get next RR player (for next loot)
                     if (groupRules)
@@ -37315,6 +37322,16 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
 {
     if (!loot || !loot->CanLootQuestObject(this))
         return;
+
+    if (loot->objGuid.IsGameObject() && loot->objGuid.GetMapId() == ElementalPowerExtraction::MapId &&
+        loot->objEntry == ElementalPowerExtraction::ChestEntry)
+    {
+        auto const* source = GetMap()->GetGameObject(loot->objGuid);
+        auto const* chest = source ? ElementalPowerExtraction::GetChest(*source) : nullptr;
+        if (!chest || !loot->isOpen || GetLootGUID() != loot->objGuid || !chest->IsWithinDistInMap(this, INTERACTION_DISTANCE) ||
+            !chest->CanLoot(*this))
+            return;
+    }
     if (loot->objGuid.IsGameObject() && loot->objGuid.GetMapId() == DraenorShipwright::DraenorMap &&
         (loot->objEntry == DraenorShipwright::ChargeChest || loot->objEntry == DraenorShipwright::DetonatorChest))
     {

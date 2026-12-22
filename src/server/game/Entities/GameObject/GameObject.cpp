@@ -32,6 +32,7 @@
 #include "DreadscarRitualLoot.h"
 #include "DreadmaulPots.h"
 #include "DustwallowEggs.h"
+#include "ElementalPowerExtraction.h"
 #include "FollowingTheYoungHome.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
@@ -257,7 +258,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
 
 bool IsQuestLootChest(GameObject const& object)
 {
-    return IsQuestGrainSack(object) || IsImperialLotus(object) || IsHeartOfTheMagnaron(object) || GetRequiredLootQuest(object) != 0;
+    return IsQuestGrainSack(object) || IsImperialLotus(object) || IsHeartOfTheMagnaron(object) ||
+        ElementalPowerExtraction::IsChest(object) || GetRequiredLootQuest(object) != 0;
 }
 
 bool IsAridenCampObject(GameObject const* object)
@@ -2284,6 +2286,12 @@ bool QuestLootChest::IsBlackMarketShipment(GameObject const& object)
 
 bool QuestLootChest::IsUnavailable(GameObject const& object, Player* player)
 {
+    if (ElementalPowerExtraction::IsChest(object))
+    {
+        auto const* chest = ElementalPowerExtraction::GetChest(object);
+        return !chest || !player || !chest->CanLoot(*player);
+    }
+
     uint32 quest = GetRequiredLootQuest(object);
     if (IsHeartOfTheMagnaron(object))
     {

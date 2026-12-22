@@ -23,6 +23,7 @@
 #include "ChallengeMgr.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
+#include "ElementalPowerExtraction.h"
 #include "KhadgarTask.h"
 #include "OurLastHope.h"
 
@@ -224,6 +225,12 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
 
         lootPesonal = player->GetPersonalLoot(lguid);
         loot = &go->loot;
+
+        if (ElementalPowerExtraction::GetChest(*go) && !loot->isLooted())
+        {
+            loot->RemoveLooter(player->GetGUID());
+            return;
+        }
 
         // Keep a pending quest drop available when the player opens it again after freeing a slot.
         bool const crumblingHallArtifact = go->GetEntry() == 214394 && go->GetMapId() == 870 &&
