@@ -19,6 +19,8 @@ constexpr LootRoute Doomclaw{10235,10234,19728,24081,19738,24264,28563,77.0825f,
     "10206,10234,10235,10237,10247,10248,10249,10262,10264,10265,10333,30052","0"};
 constexpr LootRoute Annihilator{10261,0,19645,23743,18856,21115,28787,55.9175f,false,"10261,10701,30052","0",183811,10013};
 constexpr LootRoute Tiara{543,0,2285,265851,2417,131648,3684,71.5398f,false,"543,30052","0",0,0,0,35,0,0,344217};
+constexpr LootRoute Roster{10189,11039,19468,23403,19635,23729,28376,40.6489f,false,
+    "10189,10193,10194,10197,10198,10200,10329,10330,10338,10365,10652,11039,30052","0",0,0,530,68,934,10193};
 
 void LoadQuestLootFixture(LootRoute const& route, char const* migration)
 {
@@ -174,6 +176,12 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
         Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The original offer must require its predecessor");
         player.SetRewardedQuest(route.Prerequisite);
     }
+    if (route.Reputation)
+    {
+        accept();
+        Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The original offer must check Scryers reputation");
+        player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(route.Reputation), 9000);
+    }
     accept();
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original quest must be available from its offer");
 
@@ -233,6 +241,9 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
     Reward(player, giver, route.Quest);
     Require(player.GetQuestRewardStatus(route.Quest) && !player.HasItemCount(route.Item, 1, true),
         "The original giver must reward the quest and consume the item");
+    if (route.NextQuest)
+        Require(giver.hasQuest(route.NextQuest) && player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(route.NextQuest), false),
+            "Thalodien must offer the actual successor after turning in the roster");
     std::cout << "PASS " << creature.GetName() << " quest admission, visibility, ineligible and pet kills, corpse loot, abandonment, retry and native reward\n";
 }
 }
@@ -256,11 +267,12 @@ int main(int argc, char** argv)
         bool const doomclaw = std::getenv("LEGION_DOOMCLAW_QUEST_LOOT") != nullptr;
         bool const annihilator = std::getenv("LEGION_ANNIHILATOR_SERVO") != nullptr;
         bool const tiara = std::getenv("LEGION_PERENOLDE_TIARA") != nullptr;
-        Require(int(doomclaw) + int(annihilator) + int(tiara) <= 1, "Select a single quest loot route");
-        auto const* migration = std::getenv(tiara ? "LEGION_PERENOLDE_TIARA_MIGRATION" :
+        bool const roster = std::getenv("LEGION_BNAAR_ROSTER") != nullptr;
+        Require(int(doomclaw) + int(annihilator) + int(tiara) + int(roster) <= 1, "Select a single quest loot route");
+        auto const* migration = std::getenv(tiara ? "LEGION_PERENOLDE_TIARA_MIGRATION" : roster ? "LEGION_BNAAR_ROSTER_MIGRATION" :
             annihilator ? "LEGION_ANNIHILATOR_SERVO_MIGRATION" :
             doomclaw ? "LEGION_DOOMCLAW_QUEST_LOOT_MIGRATION" : "LEGION_MARKARU_HEART_MIGRATION");
-        LootRoute const& route = tiara ? Tiara : annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
+        LootRoute const& route = tiara ? Tiara : roster ? Roster : annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{route.Map,{}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{route.Map,{}}});
         HashMapHolder<Player>::SetSize(32);
