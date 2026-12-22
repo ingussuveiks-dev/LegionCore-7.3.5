@@ -181,6 +181,7 @@ void CheckCubes(bool baseline)
 
 }
 
+#ifndef NATIVE_NETHERSTORM_CUBES_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -216,3 +217,4 @@ int main(int argc, char** argv)
     CharacterDatabase.Close(); LoginDatabase.Close(); HotfixDatabase.Close(); WorldDatabase.Close();
     return status;
 }
+#endif

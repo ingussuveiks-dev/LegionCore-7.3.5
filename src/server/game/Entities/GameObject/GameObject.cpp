@@ -148,6 +148,13 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 38274;
     if (QuestLootChest::IsBlackMarketShipment(object))
         return 39278;
+    if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 530 && object.GetZoneId() == 3523 &&
+        object.GetDBTableGUIDLow() && object.GetGOInfo()->GetLockId() == 1690)
+    {
+        uint32 const loot = object.GetGOInfo()->GetLootId();
+        if ((object.GetEntry() == 183813 || object.GetEntry() == 183814) && loot == 20035)
+            return 10206; // Ethereal Technology in the Heap.
+    }
     if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetEntry() == 183945 && object.GetMapId() == 530 &&
         object.GetZoneId() == 3523 && object.GetAreaId() == 3730 && object.GetDBTableGUIDLow() &&
         object.GetGOInfo()->GetLootId() == 20053)
