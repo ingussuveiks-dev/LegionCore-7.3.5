@@ -26,6 +26,21 @@
 #include "ReputationPackets.h"
 #include "CharacterPackets.h"
 #include "QuestData.h"
+#include "StormwindImposterHay.h"
+
+namespace
+{
+constexpr uint32 StormwindFaction = 72;
+constexpr ReputationRank WantedReaction = REP_HOSTILE;
+
+bool IsWantedByStormwind(Player const& player)
+{
+    using namespace StormwindImposterHay;
+    return player.IsInWorld() && player.GetMapId() == 0 && player.GetCurrentZoneID() == StormwindZone &&
+        player.getClass() == CLASS_ROGUE && player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
+        !player.GetQuestObjectiveData(QuestId, DefeatCredit);
+}
+}
 
 ReputationRank ReputationMgr::GetReactionLevel(int32 standing)
 {
@@ -202,7 +217,13 @@ uint32 ReputationMgr::GetReputationRankStrIndex(FactionEntry const* factionEntry
 
 ReputationRank const* ReputationMgr::GetForcedRankIfAny(uint32 factionId) const
 {
-    return Trinity::Containers::MapGetValuePtr(_forcedReactions, factionId);
+    if (auto const* reaction = Trinity::Containers::MapGetValuePtr(_forcedReactions, factionId))
+        return reaction;
+
+    if (factionId == StormwindFaction && IsWantedByStormwind(*_player))
+        return &WantedReaction;
+
+    return nullptr;
 }
 
 ReputationRank const* ReputationMgr::GetForcedRankIfAny(FactionTemplateEntry const* factionTemplateEntry) const
@@ -295,6 +316,10 @@ void ReputationMgr::SendForceReactions()
         fReaction.Faction = itr.first;
         fReaction.Reaction = uint32(itr.second);
     }
+
+    if (!_forcedReactions.count(StormwindFaction))
+        if (auto const* reaction = GetForcedRankIfAny(StormwindFaction))
+            reactions.Reactions.push_back({int32(StormwindFaction), int32(*reaction)});
 
     _player->SendDirectMessage(reactions.Write());
 }

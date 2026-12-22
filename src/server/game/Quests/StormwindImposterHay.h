@@ -7,6 +7,7 @@
 namespace StormwindImposterHay
 {
 constexpr uint32 QuestId = 37689;
+constexpr uint32 StormwindZone = 1519;
 constexpr uint32 Phase = 7434;
 constexpr uint32 Bale = 111249;
 constexpr uint32 GrappleCredit = 111189;
@@ -56,7 +57,7 @@ inline bool IsStormwindPatroller(Unit const& unit)
 {
     uint32 const entry = unit.GetEntry();
     return (entry == 68 || entry == 1976 || entry == 37944) && unit.IsCreature() &&
-        unit.GetMapId() == 0 && unit.GetZoneId() == 1519;
+        unit.GetMapId() == 0 && unit.GetZoneId() == StormwindZone;
 }
 
 inline bool ShelterPreventsAttack(Unit const& attacker, Unit const& target)

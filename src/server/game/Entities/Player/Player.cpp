@@ -11430,6 +11430,9 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea)
     m_zoneId    = newZone;
     m_zoneUpdateTimer = ZONE_UPDATE_INTERVAL;
 
+    if (GetQuestStatus(StormwindImposterHay::QuestId) == QUEST_STATUS_INCOMPLETE)
+        GetReputationMgr().SendForceReactions();
+
     if (Unit* veh = GetVehicleBase())
         if (!veh->IsPlayer())
             veh->m_zoneId = m_zoneId;
@@ -25014,6 +25017,10 @@ void Player::SetQuestObjectiveData(Quest const* quest, QuestObjective const* obj
 
     // Set data
     status->ObjectiveData[obj->StorageIndex] = data;
+
+    if (!isLoad && quest->GetQuestId() == StormwindImposterHay::QuestId &&
+        obj->ObjectID == StormwindImposterHay::DefeatCredit && GetCurrentZoneID() == StormwindImposterHay::StormwindZone)
+        GetReputationMgr().SendForceReactions();
 
     // Add to save
     if (!isLoad)
@@ -40106,6 +40113,9 @@ void Player::SetPersonnalXpRate(float PersonnalXpRate)
 
 void Player::SetQuestUpdate(uint32 quest_id)
 {
+    if (quest_id == StormwindImposterHay::QuestId && GetCurrentZoneID() == StormwindImposterHay::StormwindZone)
+        GetReputationMgr().SendForceReactions();
+
     uint32 zone = 0, area = 0;
 
     std::map<uint32, bool> apply;
