@@ -1825,6 +1825,22 @@ class Audit:
             return None
         return {"item": item, "maximum_removed": removal or "all", "linked_handler": "Player::TakeQuestSourceItem"}
 
+    def hellfire_provided_item_cleanup(self, quest, item, items, objectives, flags_ex, special):
+        if (quest, item) not in ((10255, 23337), (10369, 29513)) or flags_ex or special:
+            return None
+        data = self.items.get(item)
+        if (not data or data[1] or self.item_basics.get(item) != 12 or
+                sorted((role, amount) for entry, role, amount in items if entry == item) != [("objective", 1), ("provided", 1)] or
+                not any(objective.get("linked_creature_credit", {}).get("item") == item for objective in objectives)):
+            return None
+        handlers = (("?TakeQuestSourceItem@Player@@", "Player.obj"), ("?RewardQuest@Player@@", "Player.obj"),
+                    ("?HandleQuestLogRemoveQuest@WorldSession@@", ("game:QuestHandler.obj", "QuestHandler.obj")),
+                    ("?HandleQuestGiverChooseReward@WorldSession@@", ("game:QuestHandler.obj", "QuestHandler.obj")))
+        if not self.e.linked_object_symbols(handlers):
+            return None
+        return {"item": item, "abandonment_quantity": 1, "reward_quantity": 1,
+                "linked_handlers": [handler for handler, _ in handlers]}
+
     def quest(self, quest):
         row = self.quests[quest]
         addon = self.addons.get(quest, {})
@@ -2008,7 +2024,10 @@ class Audit:
             if any((r[0], r[3], r[4]) not in actual for r in result["native_objectives"]):
                 findings.add("native_objective_differs_from_world_sql")
         if start and any(role == "objective" and item == start for item, role, _ in items):
-            findings.add("same_item_provided_and_required_review_cleanup")
+            if cleanup := self.hellfire_provided_item_cleanup(quest, start, items, objectives, flags_ex, special):
+                result["linked_provided_item_cleanup"] = cleanup
+            else:
+                findings.add("same_item_provided_and_required_review_cleanup")
         abandon_items = {entry for entry, role, _ in items if role in ("provided", "extra_drop")}
         result["items"] = []
         for item, role, amount in items:

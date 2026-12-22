@@ -159,6 +159,20 @@ void CheckTransform(TransformRoute const& route, bool original)
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && player.GetItemCount(route.Item) == 1,
         "Original acceptance must issue one item without completing the quest");
 
+    if (!original)
+    {
+        WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        abandon.Entry = player.FindQuestSlot(route.Quest);
+        Require(abandon.Entry < MAX_QUEST_LOG_SIZE, "The accepted quest must occupy the normal quest log");
+        session->HandleQuestLogRemoveQuest(abandon);
+        Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE && !player.HasItemCount(route.Item, 1, true),
+            "Native abandonment must take back the supplied quest item");
+        session->HandleQuestGiverAcceptQuest(accept);
+        Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && player.GetItemCount(route.Item) == 1 &&
+            !player.GetQuestObjectiveData(route.Quest, route.Transformed), "Reacceptance must supply one fresh item without kill credit");
+        std::cout << "PASS " << route.Quest << " normal abandonment removes its supplied item and reacceptance issues one\n";
+    }
+
     if (!original && route.Quest == Arzeth.Quest)
     {
         auto wrongTarget = FindSpawn(map, Antidote.Source, Antidote.SourceSpawn);
