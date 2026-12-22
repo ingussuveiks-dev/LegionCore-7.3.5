@@ -1,0 +1,9 @@
+# Building a Perimeter (10240)
+
+Morran offers this quest after 10239 and issues Rune Activation Device 28725. The 26972 item effect 5303 invokes 34646, whose nearby-entry effect and native radius both use five yards. The working spell filters select the East, Northeast and West rune actors 19866, 19867 and 19868. The local TDB 735.00 world archive confirms the three spell-hit credit rows and the same three coordinates as the working LegionCore placements 24642, 24643 and 24644. Quest source spell 34656 is the cosmetic Arcane Explosion.
+
+The native test linked the current Release game objects. It verified that the device granted zero credit from outside rune range, that a repeated east activation left the other objectives at zero, and that abandonment removed the provided device. Reacceptance reset the counters. Activating West, East and Northeast in that order completed the quest, and Morran's native reward removed the device. Early probes showed the east spell hit and credit dispatch while the fixture queried the counters using objective-row IDs. The final fixture queries the credited actor entries, as required by the native counter API.
+
+The final private fixture and its database exited with code 0, with no changed crashes, appended DBErrors or unexplained server diagnostics. The local archive `build-extractors/bin/Release/fixed/2026-12-22-netherstorm-perimeter/` contains 80 diagnostic files. The archive manifest SHA-256 is `1F9E5461B02D75549D8EE454EBD8ECD51160B6ED8D7B7034DFCFB8D132371E4A`. Three temporary build outputs totaling 65,957,599 bytes were removed after 23 protected runtime and rollback hashes were recorded and verified again. The deletion manifest SHA-256 is `82BF9F297D6708F388C40FC699879D72EB8AAAB53B3573315BFE396BE34363EE`.
+
+The actual client rune visuals, cast feedback and group traversal remain open for verification.
