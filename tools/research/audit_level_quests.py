@@ -1603,6 +1603,50 @@ class Audit:
                 "transformed_actor": credit, "giver": [giver, giver_spawn], "item": provided_item, "spell": spell,
                 "script": script, "linked_handlers": tuple(handler for handler, _ in symbols)}
 
+    def netherstorm_talbuk_credit(self, quest, objective, credit, amount, provided_item):
+        if (quest, objective, credit, amount, provided_item) != (10427, 255965, 20982, 12, 29817):
+            return None
+        tag, reward, giver, giver_spawn = 35771, 40347, 20871, 27207
+        if (not {tag, reward}.issubset(self.spells) or
+                not any(row[1:3] == [tag, 0] for row in self.item_effects.get(provided_item, ())) or
+                [tag, 3, 0, 0, 0, 0, 0, 0, 25, 38] not in self.effects.get(tag, ()) or
+                [reward, 134, 0, 0, 0, 0, credit, 0, 25, 0] not in self.effects.get(reward, ())):
+            return None
+
+        def guards(source, group, entry):
+            return {tuple(integers(row, "ElseGroup", "ConditionTypeOrReference", "ConditionTarget", "ConditionValue1",
+                                   "ConditionValue2", "ConditionValue3", "NegativeCondition"))
+                    for row in self.conditions.get((source, group, entry, 0), ())}
+
+        admission = {(0, 9, 0, quest, 0, 0, 0), (0, 36, 1, 0, 0, 0, 0), (0, 1, 1, 42648, 0, 0, 1)}
+        if (guards(17, 0, tag) != admission or
+                guards(13, 1, tag) != {(0, 31, 0, 3, 20610, 0, 0), (1, 31, 0, 3, 20777, 0, 0)}):
+            return None
+
+        def placements(entry):
+            return sorted(number(row, "guid") for row in self.spawns["npc"].get(entry, ())
+                          if integers(row, "map", "zoneId", "areaId") == [530, 3523, 3738] and number(row, "spawnMask"))
+
+        related = {(relation["kind"], number(relation, "id")) for relation in self.relations.get(quest, ())}
+        if giver_spawn not in placements(giver) or not {("npc_start", giver), ("npc_end", giver)} <= related:
+            return None
+        animals = {}
+        for original, event in ((20610, 3), (20777, 2)):
+            if (self.creatures.get(original, {}).get("AIName") != "SmartAI" or guards(22, event + 1, original) != admission or
+                    not any(integers(row, "id", "link", "event_type", "event_flags", "event_param1", "action_type",
+                                     "action_param1", "action_param2", "target_type") == [event, 5, 8, 1, tag, 11, reward, 18, 7]
+                            for row in self.smart.get((0, original), ()))):
+                return None
+            animals[original] = placements(original)
+            if not animals[original]:
+                return None
+        handlers = (("?SpellHit@SmartAI@@", "SmartAI.obj"), ("?ProcessAction@SmartScript@@", "SmartScript.obj"),
+                    ("?EffectKillCredit@Spell@@", ("game:SpellEffects.obj", "SpellEffects.obj")))
+        if not self.e.linked_object_symbols(handlers):
+            return None
+        return {"map": 530, "zone": 3523, "giver": [giver, giver_spawn], "tagged_actors": animals, "item": provided_item,
+                "spells": [tag, reward], "linked_handlers": [handler for handler, _ in handlers]}
+
     def durotar_second_sight_credit(self, quest, objective, credit, amount):
         if (quest, objective, credit, amount) != (40982, 281587, 102563, 1):
             return None
@@ -1832,8 +1876,8 @@ class Audit:
             return None
         return {"item": item, "maximum_removed": removal or "all", "linked_handler": "Player::TakeQuestSourceItem"}
 
-    def hellfire_provided_item_cleanup(self, quest, item, items, objectives, flags_ex, special):
-        if (quest, item) not in ((10255, 23337), (10369, 29513)) or flags_ex or special:
+    def outland_provided_item_cleanup(self, quest, item, items, objectives, flags_ex, special):
+        if (quest, item) not in ((10255, 23337), (10369, 29513), (10427, 29817)) or flags_ex or special:
             return None
         data = self.items.get(item)
         if (not data or data[1] or self.item_basics.get(item) != 12 or
@@ -1989,6 +2033,8 @@ class Audit:
                         linked_credit = self.ghostlands_aquantion_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if linked_credit is None:
                         linked_credit = self.outland_transform_credit(quest, oid, entry, amount, number(row, "StartItem"))
+                    if linked_credit is None:
+                        linked_credit = self.netherstorm_talbuk_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if quest == 25184:
                         linked_credit = self.lost_isles_mine_cart_credit(quest, oid, entry, amount)
                         if linked_credit is None:
@@ -2031,7 +2077,7 @@ class Audit:
             if any((r[0], r[3], r[4]) not in actual for r in result["native_objectives"]):
                 findings.add("native_objective_differs_from_world_sql")
         if start and any(role == "objective" and item == start for item, role, _ in items):
-            if cleanup := self.hellfire_provided_item_cleanup(quest, start, items, objectives, flags_ex, special):
+            if cleanup := self.outland_provided_item_cleanup(quest, start, items, objectives, flags_ex, special):
                 result["linked_provided_item_cleanup"] = cleanup
             else:
                 findings.add("same_item_provided_and_required_review_cleanup")

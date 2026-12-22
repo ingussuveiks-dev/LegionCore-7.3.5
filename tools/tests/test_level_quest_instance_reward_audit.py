@@ -12,7 +12,7 @@ from audit_level_quests import (
 
 
 class InstanceRewardAuditTest(unittest.TestCase):
-    def test_hellfire_item_cleanup_requires_both_roles_and_the_native_packet_handlers(self):
+    def test_outland_item_cleanup_requires_both_roles_and_the_native_packet_handlers(self):
         audit = Audit.__new__(Audit)
         item = 29513
         audit.items = {item: ["Staff of the Dreghood Elders", 0]}
@@ -20,13 +20,13 @@ class InstanceRewardAuditTest(unittest.TestCase):
         audit.e = SimpleNamespace(linked_object_symbols=lambda symbols: len(symbols) == 4)
         items = [(item, "provided", 1), (item, "objective", 1)]
         objectives = [{"linked_creature_credit": {"item": item}}]
-        link = audit.hellfire_provided_item_cleanup(10369, item, items, objectives, 0, 0)
+        link = audit.outland_provided_item_cleanup(10369, item, items, objectives, 0, 0)
         self.assertEqual((link["abandonment_quantity"], link["reward_quantity"]), (1, 1))
         for unsupported in ((items[:1], objectives, 0, 0), (items, [], 0, 0), (items, objectives, 1, 0),
                             (items, objectives, 0, 16), (items + [(item, "extra_drop", 2)], objectives, 0, 0)):
-            self.assertIsNone(audit.hellfire_provided_item_cleanup(10369, item, *unsupported))
+            self.assertIsNone(audit.outland_provided_item_cleanup(10369, item, *unsupported))
         audit.e.linked_object_symbols = lambda symbols: False
-        self.assertIsNone(audit.hellfire_provided_item_cleanup(10369, item, items, objectives, 0, 0))
+        self.assertIsNone(audit.outland_provided_item_cleanup(10369, item, items, objectives, 0, 0))
 
     def test_outland_transform_credit_requires_the_real_target_and_linked_handler(self):
         routes = (
