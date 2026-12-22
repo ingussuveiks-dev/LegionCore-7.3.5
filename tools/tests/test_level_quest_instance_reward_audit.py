@@ -49,6 +49,36 @@ class InstanceRewardAuditTest(unittest.TestCase):
                 audit.e.linked_object_symbols = lambda symbols: False
                 self.assertIsNone(audit.lost_isles_script_credit(*key))
 
+    def test_aquantion_requires_native_lock_cast_altar_and_linked_summon(self):
+        audit = Audit.__new__(Audit)
+        audit.cpp_names = set()
+        audit.creatures = {16292: {}}
+        audit.objects = {181157: {"type": "10", "Data0": "1637", "Data1": "9174", "Data2": "0",
+                                 "ScriptName": "go_aquantion_altar"}}
+        audit.spawns = {"go": {181157: [{"guid": "11750", "map": "530", "zoneId": "3433", "spawnMask": "1"}]}}
+        audit.item_effects = {22675: [[22675, 28226, 0, 0]]}
+        audit.effects = {28226: [[28226, 33, 0, 0, 0, 0, 1, 0, 23, 0]]}
+        audit.spell_scripts = {28226: [{"ScriptName": "spell_aquantion_medallions"}]}
+        objects = ("scripts:zone_ghostlands.obj", "zone_ghostlands.obj")
+        audit.e = SimpleNamespace(linked_object_symbols=lambda symbols: symbols == (
+            ("?CanOpen@go_aquantion_altar@", objects),
+            ("?OnOpened@go_aquantion_altar@", objects),
+            ("?UpdateAI@go_aquantion_altar@", objects)))
+        key = (9174, 259168, 16292, 1, 22675)
+        traced = audit.ghostlands_aquantion_credit(*key)
+        self.assertEqual(traced["altar"], [181157, 11750])
+        self.assertEqual(traced["summoned_actor"], 16292)
+        for row, field, invalid in ((audit.objects[181157], "Data0", "0"),
+                                    (audit.objects[181157], "Data2", "9980"),
+                                    (audit.spawns["go"][181157][0], "guid", "9980"),
+                                    (audit.spell_scripts[28226][0], "ScriptName", ""),
+                                    (audit.effects[28226][0], 8, 25)):
+            saved, row[field] = row[field], invalid
+            self.assertIsNone(audit.ghostlands_aquantion_credit(*key))
+            row[field] = saved
+        audit.e.linked_object_symbols = lambda symbols: False
+        self.assertIsNone(audit.ghostlands_aquantion_credit(*key))
+
     def test_kodo_roundup_requires_real_wild_actors_smeed_and_linked_inspection(self):
         audit = Audit.__new__(Audit)
         audit.cpp_names = set()

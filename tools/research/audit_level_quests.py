@@ -1480,6 +1480,31 @@ class Audit:
         return {"map": 648, "corpse_entry": boss, "corpse_placements": placements, "item": item, "spell": spell,
                 "script": script, "linked_handlers": handlers}
 
+    def ghostlands_aquantion_credit(self, quest, objective, credit, amount, provided_item):
+        if (quest, objective, credit, amount, provided_item) != (9174, 259168, 16292, 1, 22675):
+            return None
+        altar, spawn, lock, spell = 181157, 11750, 1637, 28226
+        altar_script, spell_script = "go_aquantion_altar", "spell_aquantion_medallions"
+        template = self.objects.get(altar, {})
+        if (credit not in self.creatures or template.get("ScriptName") != altar_script or
+                integers(template, "type", "Data0", "Data1", "Data2") != [10, lock, quest, 0] or
+                not any(integers(row, "guid", "map", "zoneId") == [spawn, 530, 3433] and number(row, "spawnMask")
+                        for row in self.spawns["go"].get(altar, ()))):
+            return None
+        if (not any(effect[1:3] == [spell, 0] for effect in self.item_effects.get(provided_item, ())) or
+                not any(effect[1] == 33 and effect[3] == 0 and 23 in effect[8:10]
+                        for effect in self.effects.get(spell, ())) or
+                not any(row["ScriptName"] == spell_script for row in self.spell_scripts.get(spell, ()))):
+            return None
+        handlers = ("?CanOpen@go_aquantion_altar@", "?OnOpened@go_aquantion_altar@", "?UpdateAI@go_aquantion_altar@")
+        objects = ("scripts:zone_ghostlands.obj", "zone_ghostlands.obj")
+        if not self.e.linked_object_symbols(tuple((handler, objects) for handler in handlers)):
+            return None
+        self.record_script(altar_script)
+        self.record_script(spell_script)
+        return {"map": 530, "zone": 3433, "altar": [altar, spawn], "lock": lock, "item": provided_item,
+                "spell": spell, "summoned_actor": credit, "scripts": [altar_script, spell_script], "linked_handlers": handlers}
+
     def desolace_kodo_roundup_credit(self, quest, objective, credit, amount, provided_item):
         if (quest, objective, credit, amount, provided_item) != (5561, 258025, 11627, 3, 13892):
             return None
@@ -1875,6 +1900,8 @@ class Audit:
                         linked_credit = self.durotar_second_sight_credit(quest, oid, entry, amount)
                     if linked_credit is None:
                         linked_credit = self.desolace_kodo_roundup_credit(quest, oid, entry, amount, number(row, "StartItem"))
+                    if linked_credit is None:
+                        linked_credit = self.ghostlands_aquantion_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if quest == 25184:
                         linked_credit = self.lost_isles_mine_cart_credit(quest, oid, entry, amount)
                         if linked_credit is None:

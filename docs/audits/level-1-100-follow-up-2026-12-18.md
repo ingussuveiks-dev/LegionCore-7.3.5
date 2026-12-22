@@ -463,3 +463,5 @@ Pēc *The Imposter* pārvērtības labojuma izvietošanas izņemti pieci aizstā
 Hinterlands, Stormwind, Orgrimmar un Badlands datos klasificēti seši pirms Cataclysm izņemti kvesti. Viena svaiga datu eksporta salīdzinājumā neizsekotie piedāvājumi samazinājās no 5 329 līdz 5 323. Izgāja visas 61 kataloga pārbaudes. Darba izpildfailā atrastas visu 1 037 datubāzē piesaistīto skriptu nosaukumu virknes. [Vēsturisko kvestu audits](ripple-paxton-liquid-stone-retired-routes-2026-12-22.md)
 
 *Kodo Roundup* 5561 ieskaite katalogā tagad izsekota caur trim savvaļas kodo veidnēm, Kombobulator lietošanu un apskati pie īstā Smeed. Izgāja visas 62 kataloga pārbaudes. Atlikušas 1 026 neizsekotas mērķa vai ieskaites saites. [Kodo Roundup audits](desolace-kodo-inspection-2026-11-29.md)
+
+*Vanquishing Aquantion* 9174 ieskaite katalogā izsekota caur medaljoniem, īstā altāra atvēršanu un Aquantion izsaukšanu. Izgāja visas 63 kataloga pārbaudes. Atlikušas 1 025 neizsekotas mērķa vai ieskaites saites. [Aquantion audits](ghostlands-aquantion-2026-11-21.md)
