@@ -17,3 +17,11 @@ No astoņām aizstātām Draenor atkāpšanās mapēm izņemti 24 būves faili a
 Pirms un pēc dzēšanas sakrita 211 aizsargāto failu kontrolsummas. Pārbaudīti faktiskie linkera ievadi, abu darba serveru binārie faili un konfigurācija, jauktais `DBErrors.log` un divas jaunākās *The Imposter* atkāpšanās kopijas. Paturēti testu avoti, datubāzu kopijas un diagnostika. Tīrīšanas laikā abi spēles serveri bija apturēti, un kanoniskajā `Crashes` mapē bija 0 failu.
 
 Lokālais dzēšanas manifests ir `build-extractors/bin/Release/fixed/2026-12-21-retired-draenor-rollbacks/deleted-build-files.jsonl`. Tā SHA-256 ir `465EB48DCEB3FD6EFB934422D5EAD0676802E7AFD0D394A7D2403A55DB79D69E`.
+
+## 16. decembra testu būvju tīrīšana
+
+22. decembrī noņēmu 15 failus ar kopējo apjomu 597 686 535 baiti. Tie bija pabeigto Riko, Rell un Ravenholdt kurjera testu izpildfaili, objekti, simboli un saišu kartes, kā arī trīs aizstāti Paw’don un White Tiger izpildfaili. Izmērītā brīvā vieta C diskā pieauga par 597 700 608 baitiem.
+
+Arhivēju 84 testu diagnostikas datnes un pārbaudīju 48 iepriekšējā Paw’don arhīva kontrolsummas. Riko, Rell un kurjera labotajiem testiem bija izejas kods 0 un tīra noslēguma diagnostika. Tīrīšanas laikā serveri un kompilācija nedarbojās. Pēc tās sakrita 197 aizsargāto failu kontrolsummas, tostarp darba serveriem, to konfigurācijām, gala saites ievadēm, abām jaunākajām atjaunošanas kopijām un pašreizējām Netherstorm testa būvēm. Kanoniskajā avāriju mapē bija 0 failu.
+
+Lokālais arhīvs ir `build-extractors/bin/Release/fixed/2026-12-22-retired-december-16-probes/`. Dzēšanas manifesta SHA-256 ir `66AF12C3AF800D07384F40A9BE53EA5B6BF5F7472237D89765B2F93BBBCFBE4A`. Diagnostikas manifesta SHA-256 ir `4BEF91D9FA83975E1DFC98E617E7EE9A52971EA412C310669206D47E3449DE8E`.
