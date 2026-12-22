@@ -9,22 +9,30 @@ struct Route
 {
     uint32 Trigger;
     uint32 QuestId;
+    uint32 ObjectiveId;
 };
 
 constexpr Route Routes[] = {
-    {216, 870},    // The Forgotten Pools
-    {5881, 25621}, // Field Test: Gnomecorder
-    {5940, 25930}, // Ascending the Vale
-    {6571, 28635}  // A Haunting in Hillsbrad
+    {216, 870, 254343},    // The Forgotten Pools
+    {4473, 10269, 252850}, // Triangulation Point One
+    {4475, 10275, 254036}, // Triangulation Point Two
+    {5881, 25621, 267090}, // Field Test: Gnomecorder
+    {5940, 25930, 266737}, // Ascending the Vale
+    {6571, 28635, 258219}  // A Haunting in Hillsbrad
 };
 
 inline QuestObjective const* GetObjective(Quest const& quest)
 {
-    auto const& objectives = quest.GetObjectives();
-    if (objectives.size() == 1 && objectives.front().Type == QUEST_OBJECTIVE_AREATRIGGER && objectives.front().ObjectID == -1)
-        for (auto const& route : Routes)
-            if (route.QuestId == quest.GetQuestId())
-                return &objectives.front();
+    for (auto const& route : Routes)
+    {
+        if (route.QuestId != quest.GetQuestId())
+            continue;
+
+        for (auto const& objective : quest.GetObjectives())
+            if (objective.ID == route.ObjectiveId && objective.Type == QUEST_OBJECTIVE_AREATRIGGER && objective.ObjectID == -1)
+                return &objective;
+        break;
+    }
     return nullptr;
 }
 }
