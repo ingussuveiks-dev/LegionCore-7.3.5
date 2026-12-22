@@ -17,6 +17,7 @@
  */
 
 #include "Player.h"
+#include "ProtectorateDemolition.h"
 #include "IronApproachQuest.h"
 #include "BlackMarketeering.h"
 #include "AlabasCoins.h"
@@ -23507,6 +23508,9 @@ void Player::RemoveActiveQuest(uint32 quest_id)
     (*m_QuestStatusVector)[quest_id] = NULL;
     m_QuestStatus.erase(quest_id);
     m_QuestStatusSave[quest_id] = QUEST_DELETE_SAVE_TYPE;
+
+    if (quest_id == ProtectorateDemolition::QuestId)
+        RemoveAurasDueToSpell(ProtectorateDemolition::SummonSpell);
 
     if (TanaanInvasion::IsQuest(quest_id))
         RemoveAurasDueToSpell(quest_id == TanaanInvasion::Alliance.Quest ? TanaanInvasion::Alliance.DepartureSpell : TanaanInvasion::Horde.DepartureSpell);

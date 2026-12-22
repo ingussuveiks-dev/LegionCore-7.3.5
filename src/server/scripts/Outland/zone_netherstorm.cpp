@@ -19,10 +19,15 @@
 #include "ScriptMgr.h"
 #include "GameObjectAI.h"
 #include "GossipDef.h"
+#include "Group.h"
+#include "ObjectAccessor.h"
+#include "ProtectorateDemolition.h"
+#include "QuestData.h"
 #include "QuestObjectScope.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
+#include "SmartAI.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -1281,6 +1286,297 @@ class go_captain_tyralius_prison : public GameObjectScript
         }
 };
 
+namespace
+{
+using namespace ProtectorateDemolition;
+
+class ProtectorateDemolitionistAI : public SmartAI
+{
+public:
+    explicit ProtectorateDemolitionistAI(Creature* creature) : SmartAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || FindOwner() != owner || owner->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        if (Group const* group = owner->GetGroup())
+            _group = group->GetGUID();
+        _stage = Stage::Introduction;
+        _remaining = 4000;
+        me->SetReactState(REACT_DEFENSIVE);
+        me->CastSpell(me, 12980, true);
+        Talk(0);
+    }
+
+    void EnterCombat(Unit* attacker) override
+    {
+        SmartAI::EnterCombat(attacker);
+        if (_stage == Stage::Escort || _stage == Stage::Planting)
+            Talk(6);
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        SmartAI::MovementInform(type, point);
+        if (type != POINT_MOTION_TYPE || !HasEscortState(SMART_ESCORT_ESCORTING))
+            return;
+
+        if (_stage == Stage::Escort)
+        {
+            switch (point)
+            {
+                case 4:
+                    PausePath(4000);
+                    Talk(1);
+                    break;
+                case 6:
+                    Talk(2);
+                    break;
+                case 7:
+                    PausePath(4000);
+                    Talk(3);
+                    break;
+                case 10:
+                    _stage = Stage::Planting;
+                    _remaining = 3500;
+                    PausePath(300000);
+                    SetCombatMove(false);
+                    Talk(4);
+                    me->SetUInt32Value(UNIT_FIELD_EMOTE_STATE, EMOTE_STATE_WORK);
+                    break;
+            }
+        }
+        else if (_stage == Stage::Departure && point == 11)
+            Complete();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_stage == Stage::Inactive || _stage == Stage::Failed)
+            return;
+        if (_stage == Stage::Finished)
+        {
+            if (AdvanceTimer(diff))
+            {
+                me->CastSpell(me, 35517, true);
+                me->DespawnOrUnsummon(2000);
+                _stage = Stage::Inactive;
+            }
+            return;
+        }
+
+        Player* owner = FindOwner();
+        if (!owner || owner->GetQuestStatus(QuestId) != QUEST_STATUS_INCOMPLETE || !owner->IsAlive())
+        {
+            Fail(owner);
+            return;
+        }
+
+        // Brief movement interruptions are recoverable. A lost escort can be retried at Ameer.
+        if (me->IsWithinDistInMap(owner, 65.0f))
+            _separated = 0;
+        else if ((_separated += diff) >= 20000)
+        {
+            Fail(owner);
+            return;
+        }
+        if ((_elapsed += diff) >= 300000)
+        {
+            Fail(owner);
+            return;
+        }
+
+        if (_stage == Stage::Introduction && AdvanceTimer(diff))
+        {
+            if (!StartPath(false, Demolitionist))
+            {
+                Fail(owner);
+                return;
+            }
+            _stage = Stage::Escort;
+        }
+        if (_stage == Stage::Planting && AdvanceTimer(diff))
+        {
+            if (!_ambushStarted)
+            {
+                _ambushStarted = true;
+                if (!SpawnAmbush())
+                {
+                    Fail(owner);
+                    return;
+                }
+                _remaining = 13500;
+            }
+            else
+            {
+                _stage = Stage::Departure;
+                me->SetUInt32Value(UNIT_FIELD_EMOTE_STATE, EMOTE_ONESHOT_NONE);
+                Talk(5);
+                SetRun(true);
+                SetCombatMove(true);
+                RemoveEscortState(SMART_ESCORT_PAUSED);
+            }
+        }
+
+        if (_ambushStarted && _surgeTimer <= diff)
+        {
+            for (ObjectGuid const& guid : _ambushers)
+                if (Creature* ambusher = me->GetMap()->GetCreature(guid); ambusher && ambusher->IsAlive())
+                    if (Unit* victim = ambusher->getVictim())
+                        ambusher->CastSpell(victim, 36517, false);
+            _surgeTimer = 10000;
+        }
+        else if (_ambushStarted)
+            _surgeTimer -= diff;
+        SmartAI::UpdateAI(diff);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        SmartAI::JustDied(killer);
+        if (_stage != Stage::Finished)
+            Fail(FindOwner());
+    }
+
+private:
+    enum class Stage { Inactive, Introduction, Escort, Planting, Departure, Finished, Failed };
+
+    Player* FindOwner() const
+    {
+        auto const scope = me->GetQuestObjectScope().lock();
+        TempSummon const* actor = me->ToTempSummon();
+        if (!scope || scope->Cancelled || !actor || actor->GetSummonerGUID() != scope->Owner ||
+            me->GetMapId() != MapId || me->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != SummonSpell)
+            return nullptr;
+
+        Player* owner = ObjectAccessor::GetPlayer(*me, scope->Owner);
+        if (!owner || !me->IsInMap(owner) || !me->InSamePhase(owner) ||
+            owner->GetQuestCancellationReceipt(QuestId) != scope->CancellationReceipt())
+            return nullptr;
+        return owner;
+    }
+
+    bool AdvanceTimer(uint32 diff)
+    {
+        _remaining -= std::min(_remaining, diff);
+        return !_remaining;
+    }
+
+    bool SpawnAmbush()
+    {
+        Position const positions[] = {
+            {3866.84f, 2321.75f, 113.736f, 0.120686f},
+            {3879.27f, 2321.94f, 115.065f, 3.13727f}
+        };
+        GuidUnorderedSet viewers;
+        if (!_group.IsEmpty())
+            viewers.insert(_group);
+        for (size_t i = 0; i < _ambushers.size(); ++i)
+        {
+            TempSummon* ambusher = me->SummonCreature(20474, positions[i], TEMPSUMMON_TIMED_DESPAWN, 30000, 0, ObjectGuid::Empty, &viewers);
+            if (!ambusher || !ambusher->AI())
+            {
+                TC_LOG_ERROR("scripts.ai", "Protectorate Demolitionist could not summon both Nexus-Stalkers for quest %u", QuestId);
+                return false;
+            }
+
+            _ambushers[i] = ambusher->GetGUID();
+            ambusher->CastSpell(ambusher, 17673, true);
+            ambusher->CastSpell(ambusher, 36515, true);
+            ambusher->AI()->Talk(0);
+            ambusher->AI()->AttackStart(me);
+        }
+        return true;
+    }
+
+    void ClearAmbushers()
+    {
+        for (ObjectGuid& guid : _ambushers)
+        {
+            if (Creature* ambusher = me->GetMap()->GetCreature(guid))
+                ambusher->DespawnOrUnsummon();
+            guid.Clear();
+        }
+    }
+
+    void Complete()
+    {
+        Player* owner = FindOwner();
+        Quest const* quest = sQuestDataStore->GetQuestTemplate(QuestId);
+        if (!owner || !quest || !quest->GetObjectives().empty() || !quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT))
+        {
+            Fail(owner);
+            return;
+        }
+
+        auto canCredit = [&](Player const& player)
+        {
+            return player.IsAlive() && me->IsWithinDistInMap(&player, 40.0f) && me->InSamePhase(&player) &&
+                player.FindQuestSlot(QuestId) < MAX_QUEST_LOG_SIZE && player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE;
+        };
+        if (!canCredit(*owner))
+        {
+            Fail(owner);
+            return;
+        }
+        auto credit = [&](Player* player)
+        {
+            player->CompleteQuest(QuestId);
+            if (player->GetQuestStatus(QuestId) == QUEST_STATUS_COMPLETE)
+                player->SendQuestComplete(quest);
+        };
+
+        _stage = Stage::Finished;
+        _remaining = 4000;
+        credit(owner);
+        if (Group const* group = owner->GetGroup(); group && group->GetGUID() == _group)
+            group->BroadcastWorker([&](Player* member)
+            {
+                if (member && member != owner && canCredit(*member))
+                    credit(member);
+            });
+        owner->RemoveAurasDueToSpell(SummonSpell);
+        ClearAmbushers();
+        Talk(7);
+    }
+
+    void Fail(Player* owner)
+    {
+        _stage = Stage::Failed;
+        ClearAmbushers();
+        if (owner)
+        {
+            if (owner->GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE)
+                owner->FailQuest(QuestId);
+            owner->RemoveAurasDueToSpell(SummonSpell);
+        }
+        me->DespawnOrUnsummon();
+    }
+
+    Stage _stage = Stage::Inactive;
+    ObjectGuid _group;
+    std::array<ObjectGuid, 2> _ambushers{};
+    uint32 _remaining = 0;
+    uint32 _elapsed = 0;
+    uint32 _separated = 0;
+    uint32 _surgeTimer = 5000;
+    bool _ambushStarted = false;
+};
+
+class npc_protectorate_demolitionist : public CreatureScript
+{
+public:
+    npc_protectorate_demolitionist() : CreatureScript("npc_protectorate_demolitionist") { }
+
+    CreatureAI* GetAI(Creature* creature) const override { return new ProtectorateDemolitionistAI(creature); }
+};
+}
+
 void AddSC_netherstorm()
 {
     new go_manaforge_control_console();
@@ -1293,4 +1589,5 @@ void AddSC_netherstorm()
     new npc_bessy();
     new npc_maxx_a_million_escort();
     new go_captain_tyralius_prison();
+    new npc_protectorate_demolitionist();
 }

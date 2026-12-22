@@ -38,6 +38,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "ProtectorateDemolition.h"
 #include "QuestItemObjectUse.h"
 #include "KrolmirStory.h"
 #include "KezanInsurance.h"
@@ -5835,6 +5836,28 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     if (GetId() == LakeshoreSurvey::MapId && entry == LakeshoreSurvey::Surveyor && spellId == LakeshoreSurvey::SummonSurveyor)
         if (Player* surveyOwner = summoner ? summoner->ToPlayer() : nullptr)
             surveyOwner->BindQuestObject(LakeshoreSurvey::Quest, summon, false); // The equipment is a shared actor.
+    if (GetId() == ProtectorateDemolition::MapId && entry == ProtectorateDemolition::Demolitionist &&
+        spellId == ProtectorateDemolition::SummonSpell && properties && properties->ID == ProtectorateDemolition::SummonProperties)
+    {
+        Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!owner || !owner->IsAlive() || owner->GetQuestStatus(ProtectorateDemolition::QuestId) != QUEST_STATUS_INCOMPLETE)
+        {
+            delete summon;
+            return nullptr;
+        }
+
+        for (ObjectGuid const& guid : *owner->GetSummonList(entry))
+            if (Creature* previous = GetCreature(guid); previous && previous->IsAlive() && !previous->IsDespawn() &&
+                previous->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == spellId && !previous->IsQuestObjectExpired())
+            {
+                delete summon;
+                return nullptr;
+            }
+
+        owner->BindQuestObject(ProtectorateDemolition::QuestId, summon, false);
+        if (Group const* group = owner->GetGroup())
+            summon->AddPlayerInPersonnalVisibilityList(group->GetGUID());
+    }
     if (borosOwner)
         borosOwner->BindQuestObject(outOfDarkness, summon, false); // The Niskaran Executioner is a shared actor.
     if (felsoulRider)
