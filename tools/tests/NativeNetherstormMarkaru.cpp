@@ -26,6 +26,10 @@ constexpr LootRoute Roster{10189,11039,19468,23403,19635,23729,28376,40.6489f,fa
 constexpr LootRoute SmithingHammer{10331,0,20463,26114,20409,25999,29365,54.9613f,false,
     "10331,10332,30052","0",0,0,530,68,0,10332,0,80.0f};
 constexpr LootRoute Farahlite{10293,10290,20067,25161,20202,25448,29164,76.9629f,false,"10290,10293,30052","0"};
+constexpr LootRoute ArchonWrapping{10405,10385,20482,26133,20458,26102,29591,6.2751f,false,
+    "10339,10384,10385,10405,10406,10408,30052","35679",0,0,530,68,0,10406};
+constexpr LootRoute OverlordWrapping{10405,10385,20482,26133,20459,26103,29591,7.0614f,false,
+    "10339,10384,10385,10405,10406,10408,30052","35679",0,0,530,68,0,10406};
 
 void ShadowQuestLootTable(std::string const& table, std::string const& filter)
 {
@@ -62,6 +66,12 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration, std::st
     shadow("creature_loot_template", Trinity::StringFormat("Entry IN(%u,%u) OR Item=%u", route.Creature, extraLoot, route.Item));
     if (route.ExtraSpawn)
         shadow("smart_scripts", "source_type=0 AND entryorguid IN(" + creatureEntry + ",-" + std::to_string(route.ExtraSpawn) + ")");
+    if (route.NextQuest == 10406)
+    {
+        shadow("smart_scripts", "(source_type=0 AND entryorguid IN(20482,20802)) OR (source_type=9 AND entryorguid=2080200)");
+        shadow("creature_text", "CreatureID IN(20482,20802)");
+        shadow("waypoints", "entry=20802");
+    }
     shadow("conditions", "(SourceTypeOrReferenceId=1 AND SourceEntry=" + std::to_string(route.Item) + ") OR "
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + quests + ") OR "
         "(SourceTypeOrReferenceId IN(13,17) AND SourceEntry=" + route.NativeSpell + ")" + extraConditions);
@@ -105,11 +115,16 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration, std::st
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
-    if (route.ExtraSpawn && migration)
+    if ((route.ExtraSpawn && migration) || route.NextQuest == 10406)
     {
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
         AddSC_SmartScripts();
         sScriptMgr->SwapScriptContext(true);
+        if (route.NextQuest == 10406)
+        {
+            sSmartWaypointMgr->LoadFromDB();
+            sCreatureTextMgr->LoadCreatureTexts();
+        }
         sSmartScriptMgr->LoadSmartAIFromDB();
     }
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "The original creature loot list must load");
@@ -144,6 +159,41 @@ void CheckTiaraCombat(Creature& creature, LootPlayer& player)
     }
     Require(ward && rain && bloodlust, "Grel'borg must use Flame Ward, Rain of Fire and Bloodlust during combat");
     std::cout << "PASS Grel'borg uses native Quick Flame Ward, Rain of Fire and Bloodlust\n";
+}
+
+void CheckAmeerHandoff(LootPlayer& player, Creature& giver)
+{
+    constexpr uint32 EscortQuest = 10406, Demolitionist = 20802, FollowUp = 10408;
+    Require(player.GetSummonList(Demolitionist)->empty(), "Lifting the wrapping must not summon the next quest actor");
+    Accept(player, giver, EscortQuest);
+    auto& map = *player.GetMap();
+    Creature* demolitionist = nullptr;
+    for (uint32 elapsed = 0; elapsed < 4000 && !demolitionist; elapsed += 100)
+    {
+        Tick(player, 100);
+        for (auto const& guid : *player.GetSummonList(Demolitionist))
+            if ((demolitionist = map.GetCreature(guid)))
+                break;
+    }
+    Require(player.GetQuestStatus(EscortQuest) == QUEST_STATUS_INCOMPLETE && demolitionist && demolitionist->ToTempSummon() &&
+        demolitionist->ToTempSummon()->GetSummonerGUID() == player.GetGUID(), "Accepting 10406 must summon the player's actual demolitionist");
+    std::cout << "PASS Ameer accepted 10406 and summoned the player's own demolitionist\n";
+    if (!std::getenv("LEGION_AMEER_FULL_ESCORT"))
+        return;
+    for (uint32 elapsed = 0; elapsed < 150000 && player.GetQuestStatus(EscortQuest) == QUEST_STATUS_INCOMPLETE; elapsed += 100)
+    {
+        Require(demolitionist->IsAlive() && !demolitionist->IsDespawn(), "The real demolitionist must remain present while escorted");
+        if (elapsed % 1000 == 0)
+            MovePlayer(player, *demolitionist);
+        demolitionist->Update(100);
+        (map.*Access(ManaforgeMoveQueueTag{}))();
+        Tick(player, 100);
+    }
+    Require(player.GetQuestStatus(EscortQuest) == QUEST_STATUS_COMPLETE, "The original escort route and timed sabotage must complete 10406");
+    Reward(player, giver, EscortQuest);
+    Require(giver.hasQuest(FollowUp) && player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(FollowUp), false),
+        "Ameer must offer Nexus-King Salhadaar after actual demolitionist turn-in");
+    std::cout << "PASS Ameer summoned the demolitionist, completed its native escort and offered 10408\n";
 }
 
 void CheckQuestLoot(LootRoute const& route, bool baseline)
@@ -268,6 +318,8 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
     if (route.NextQuest)
         Require(giver.hasQuest(route.NextQuest) && player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(route.NextQuest), false),
             "The original questgiver must offer the actual successor after turn-in");
+    if (route.NextQuest == 10406)
+        CheckAmeerHandoff(player, giver);
     std::cout << "PASS " << creature.GetName() << " quest admission, visibility, ineligible and pet kills, corpse loot, abandonment, retry and native reward\n";
 }
 }
@@ -295,12 +347,18 @@ int main(int argc, char** argv)
         bool const roster = std::getenv("LEGION_BNAAR_ROSTER") != nullptr;
         bool const hammer = std::getenv("LEGION_KIRINVAR_HAMMER") != nullptr;
         bool const farahlite = std::getenv("LEGION_FARAHLITE_CORE") != nullptr;
-        Require(int(doomclaw) + int(annihilator) + int(tiara) + int(roster) + int(hammer) + int(farahlite) <= 1, "Select a single quest loot route");
-        auto const* migration = std::getenv(farahlite ? "LEGION_FARAHLITE_CORE_MIGRATION" : hammer ? "LEGION_KIRINVAR_HAMMER_MIGRATION" :
+        auto const* wrapping = std::getenv("LEGION_ETHEREUM_WRAPPING");
+        Require(int(doomclaw) + int(annihilator) + int(tiara) + int(roster) + int(hammer) + int(farahlite) + int(bool(wrapping)) <= 1,
+            "Select a single quest loot route");
+        Require(!wrapping || std::string_view(wrapping) == "archon" || std::string_view(wrapping) == "overlord",
+            "Select the original Archon or Overlord wrapping source");
+        auto const* migration = std::getenv(wrapping ? "LEGION_ETHEREUM_WRAPPING_MIGRATION" : farahlite ? "LEGION_FARAHLITE_CORE_MIGRATION" :
+            hammer ? "LEGION_KIRINVAR_HAMMER_MIGRATION" :
             tiara ? "LEGION_PERENOLDE_TIARA_MIGRATION" : roster ? "LEGION_BNAAR_ROSTER_MIGRATION" :
             annihilator ? "LEGION_ANNIHILATOR_SERVO_MIGRATION" :
             doomclaw ? "LEGION_DOOMCLAW_QUEST_LOOT_MIGRATION" : "LEGION_MARKARU_HEART_MIGRATION");
-        LootRoute const& route = farahlite ? Farahlite : hammer ? SmithingHammer : tiara ? Tiara : roster ? Roster : annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
+        LootRoute const& route = wrapping ? (std::string_view(wrapping) == "archon" ? ArchonWrapping : OverlordWrapping) :
+            farahlite ? Farahlite : hammer ? SmithingHammer : tiara ? Tiara : roster ? Roster : annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{route.Map,{}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{route.Map,{}}});
         HashMapHolder<Player>::SetSize(32);
