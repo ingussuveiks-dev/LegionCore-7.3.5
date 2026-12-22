@@ -11,12 +11,14 @@ struct LootRoute
     char const* FamilyQuests;
     char const* NativeSpell;
     uint32 QuestObject = 0, QuestObjectSpawn = 0;
+    uint32 Map = MapId, Level = 68, Reputation = 0, NextQuest = 0, ExtraSpawn = 0;
 };
 
 constexpr LootRoute Markaru{10429,10427,20871,27207,20775,27003,29768,91.4894f,false,"10426,10427,10429,30052","36627"};
 constexpr LootRoute Doomclaw{10235,10234,19728,24081,19738,24264,28563,77.0825f,true,
     "10206,10234,10235,10237,10247,10248,10249,10262,10264,10265,10333,30052","0"};
 constexpr LootRoute Annihilator{10261,0,19645,23743,18856,21115,28787,55.9175f,false,"10261,10701,30052","0",183811,10013};
+constexpr LootRoute Tiara{543,0,2285,265851,2417,131648,3684,71.5398f,false,"543,30052","0",0,0,0,35,0,0,344217};
 
 void LoadQuestLootFixture(LootRoute const& route, char const* migration)
 {
@@ -37,21 +39,30 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration)
         shadow(table, "ID IN" + quests);
     shadow("quest_objectives", "QuestID IN" + quests);
     shadow("quest_visual_effect", "ID=251645");
-    shadow("creature", Trinity::StringFormat("map=530 AND guid IN(%u,%u)", route.CreatureSpawn, route.GiverSpawn));
+    shadow("creature", Trinity::StringFormat("map=%u AND guid IN(%u,%u,%u)", route.Map, route.CreatureSpawn,
+        route.GiverSpawn, route.ExtraSpawn));
     shadow("creature_queststarter", "quest IN" + quests);
     shadow("creature_questender", "quest IN" + quests);
     if (route.QuestObject)
     {
-        shadow("gameobject", "map=530 AND guid=" + std::to_string(route.QuestObjectSpawn));
+        shadow("gameobject", Trinity::StringFormat("map=%u AND guid=%u", route.Map, route.QuestObjectSpawn));
         shadow("gameobject_queststarter", "id=" + std::to_string(route.QuestObject));
     }
     auto const creatureEntry = std::to_string(route.Creature);
     shadow("creature_loot_template", "Entry=" + creatureEntry + " OR Item=" + std::to_string(route.Item));
+    if (route.ExtraSpawn)
+        shadow("smart_scripts", "source_type=0 AND entryorguid IN(" + creatureEntry + ",-" + std::to_string(route.ExtraSpawn) + ")");
     shadow("conditions", "(SourceTypeOrReferenceId=1 AND SourceGroup=" + creatureEntry + ") OR "
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + quests + ") OR "
         "(SourceTypeOrReferenceId IN(13,17) AND SourceEntry=" + route.NativeSpell + ")");
     if (migration)
         ApplyQuestLootMigration(migration);
+    if (route.ExtraSpawn)
+    {
+        auto const scripts = WorldDatabase.Query(("SELECT COUNT(*) FROM smart_scripts WHERE entryorguid=" + creatureEntry).c_str());
+        Require(scripts && scripts->Fetch()[0].GetUInt32() == (migration ? 3 : 0),
+            "The original and repaired Grel'borg must load their own combat rows");
+    }
     auto const lootFilter = Trinity::StringFormat(" WHERE Entry=%u AND Item=%u", route.Creature, route.Item);
     auto const loot = WorldDatabase.Query(("SELECT Chance,QuestRequired,MinCount,MaxCount FROM creature_loot_template" + lootFilter).c_str());
     Require(loot && loot->GetRowCount() == 1 && loot->Fetch()[1].GetBool() && loot->Fetch()[2].GetUInt32() == 1 &&
@@ -83,23 +94,62 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration)
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+    if (route.ExtraSpawn && migration)
+    {
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_SmartScripts();
+        sScriptMgr->SwapScriptContext(true);
+        sSmartScriptMgr->LoadSmartAIFromDB();
+    }
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "The original creature loot list must load");
     if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
         sConditionMgr->LoadConditions();
 }
 
+void CheckTiaraCombat(Creature& creature, LootPlayer& player)
+{
+    constexpr uint32 RainOfFire = 11990, FlameWard = 4979, Bloodlust = 6742;
+    Require(creature.AI(), "Grel'borg must use its restored AI");
+    MovePlayer(player, creature);
+    player.SetMaxHealth(100000);
+    player.SetHealth(100000);
+    creature.SetHealth(creature.GetMaxHealth() * 3 / 5);
+    creature.AI()->AttackStart(&player);
+    creature.SetInCombatWith(&player);
+    player.SetInCombatWith(&creature);
+    Require(creature.getVictim() == &player, "Grel'borg must engage an eligible player");
+    bool ward = false;
+    bool rain = false;
+    bool bloodlust = false;
+    for (uint32 elapsed = 0; elapsed < 10000 && !(ward && rain && bloodlust); elapsed += 100)
+    {
+        creature.Update(100);
+        Tick(player, 100);
+        ward = ward || creature.HasAura(FlameWard);
+        bloodlust = bloodlust || creature.HasAura(Bloodlust);
+        for (auto slot : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL})
+            if (auto* spell = creature.GetCurrentSpell(slot))
+                rain = rain || spell->GetSpellInfo()->Id == RainOfFire;
+    }
+    Require(ward && rain && bloodlust, "Grel'borg must use Flame Ward, Rain of Fire and Bloodlust during combat");
+    std::cout << "PASS Grel'borg uses native Quick Flame Ward, Rain of Fire and Bloodlust\n";
+}
+
 void CheckQuestLoot(LootRoute const& route, bool baseline)
 {
-    Map map(MapId, 300, 0, DIFFICULTY_NONE);
+    Map map(route.Map, 300, 0, DIFFICULTY_NONE);
     auto& giver = PlacedCreature(map, route.Giver, route.GiverSpawn);
     auto& creature = PlacedCreature(map, route.Creature, route.CreatureSpawn);
+    if (route.ExtraSpawn)
+        Require(bool(sObjectMgr->GetCreatureData(route.ExtraSpawn)) == baseline,
+            "Only the original data must contain the duplicate Grel'borg");
     GameObject* poster = route.QuestObject ? &PlacedObject(map, route.QuestObjectSpawn) : nullptr;
     LootPlayer player(Session(), map, route.Quest * 1000 + 1, giver.GetPosition());
     LootPlayer visitor(Session(), map, route.Quest * 1000 + 2, giver.GetPosition());
     for (auto* actor : {&player, &visitor})
     {
         InitializePlayer(*actor, actor == &player ? RACE_HUMAN : RACE_ORC);
-        actor->SetLevel(68);
+        actor->SetLevel(route.Level);
     }
     auto accept = [&]
     {
@@ -147,6 +197,8 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
         creature.SetPhaseMask(1, true);
     }
 
+    if (route.ExtraSpawn && !baseline)
+        CheckTiaraCombat(creature, player);
     MovePlayer(player, creature);
     {
         ResearchPet pet(player, map);
@@ -201,16 +253,18 @@ int main(int argc, char** argv)
         Require(!LoginDatabase.Open() && LoginDatabase.PrepareStatements(), "Private login pool failed");
         CharacterDatabase.SetConnectionInfo(chars, 1, 1);
         Require(!CharacterDatabase.Open() && CharacterDatabase.PrepareStatements(), "Private character pool failed");
-        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{MapId,{}}});
-        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{MapId,{}}});
-        HashMapHolder<Player>::SetSize(32);
-        GameTime::UpdateGameTimers();
         bool const doomclaw = std::getenv("LEGION_DOOMCLAW_QUEST_LOOT") != nullptr;
         bool const annihilator = std::getenv("LEGION_ANNIHILATOR_SERVO") != nullptr;
-        Require(!doomclaw || !annihilator, "Select a single quest loot route");
-        auto const* migration = std::getenv(annihilator ? "LEGION_ANNIHILATOR_SERVO_MIGRATION" :
+        bool const tiara = std::getenv("LEGION_PERENOLDE_TIARA") != nullptr;
+        Require(int(doomclaw) + int(annihilator) + int(tiara) <= 1, "Select a single quest loot route");
+        auto const* migration = std::getenv(tiara ? "LEGION_PERENOLDE_TIARA_MIGRATION" :
+            annihilator ? "LEGION_ANNIHILATOR_SERVO_MIGRATION" :
             doomclaw ? "LEGION_DOOMCLAW_QUEST_LOOT_MIGRATION" : "LEGION_MARKARU_HEART_MIGRATION");
-        LootRoute const& route = annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
+        LootRoute const& route = tiara ? Tiara : annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
+        dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{route.Map,{}}});
+        MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{route.Map,{}}});
+        HashMapHolder<Player>::SetSize(32);
+        GameTime::UpdateGameTimers();
         if (route.QuestObject)
         {
             LoadGameObjectModelList(argv[2]);
