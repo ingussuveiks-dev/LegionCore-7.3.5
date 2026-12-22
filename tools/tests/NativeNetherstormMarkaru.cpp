@@ -14,6 +14,7 @@ struct LootRoute
     uint32 Map = MapId, Level = 68, Reputation = 0, NextQuest = 0, ExtraSpawn = 0;
     float RepairedChance = 100.0f;
     uint32 CreatureMap = Map, LootMode = 0;
+    uint32 Amount = 1;
 };
 
 constexpr LootRoute Markaru{10429,10427,20871,27207,20775,27003,29768,91.4894f,false,"10426,10427,10429,30052","36627"};
@@ -32,6 +33,12 @@ constexpr LootRoute ArchonWrapping{10405,10385,20482,26133,20458,26102,29591,6.2
     "10339,10384,10385,10405,10406,10408,30052","35679",0,0,530,68,0,10406};
 constexpr LootRoute OverlordWrapping{10405,10385,20482,26133,20459,26103,29591,7.0614f,false,
     "10339,10384,10385,10405,10406,10408,30052","35679",0,0,530,68,0,10406};
+constexpr LootRoute RawFarahliteGiant{10290,0,20067,25161,18885,21572,29163,66.7486f,false,
+    "10290,10293,30052","0",0,0,530,68,0,10293,0,80.0f,530,0,4};
+constexpr LootRoute RawFarahliteBreaker{10290,0,20067,25161,18886,21577,29163,84.8993f,false,
+    "10290,10293,30052","0",0,0,530,68,0,10293,0,80.0f,530,0,4};
+constexpr LootRoute RawFarahliteCragskaar{10290,0,20067,25161,20202,25448,29163,5.939f,false,
+    "10290,10293,30052","0",0,0,530,68,0,10293,0,80.0f,530,0,4};
 
 void ShadowQuestLootTable(std::string const& table, std::string const& filter)
 {
@@ -268,6 +275,7 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
 
     auto lootFromEligibleCorpse = [&](bool petFinisher)
     {
+        uint32 const before = player.GetItemCount(route.Item);
         unsigned const maxAttempts = !baseline && route.RepairedChance < 100.0f ? 24 : 1;
         for (unsigned attempt = 0; attempt < maxAttempts; ++attempt)
         {
@@ -282,13 +290,14 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
             }
             else
                 Defeat(creature, player, player);
-            Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(route.Item),
+            Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && player.GetItemCount(route.Item) == before,
                 "Death alone must not grant the quest item");
             if (LootQuestItem(player, creature, route.Item))
             {
-                Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && player.GetItemCount(route.Item) == 1,
-                    "The eligible player must loot exactly one item and complete the objective");
-                Require(!LootQuestItem(player, creature, route.Item) && player.GetItemCount(route.Item) == 1,
+                QuestStatus const expected = before + 1 == route.Amount ? QUEST_STATUS_COMPLETE : QUEST_STATUS_INCOMPLETE;
+                Require(player.GetQuestStatus(route.Quest) == expected && player.GetItemCount(route.Item) == before + 1,
+                    "Each eligible corpse must yield one item and the full required stack must complete the objective");
+                Require(!LootQuestItem(player, creature, route.Item) && player.GetItemCount(route.Item) == before + 1,
                     "Looting the corpse again must not duplicate the quest item");
                 return;
             }
@@ -312,8 +321,27 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
     accept();
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(route.Item),
         "Reacceptance must start without a stale item");
-    Respawn(creature);
-    lootFromEligibleCorpse(false);
+    auto gather = [&]
+    {
+        for (uint32 count = 0; count < route.Amount; ++count)
+        {
+            Respawn(creature);
+            lootFromEligibleCorpse(route.Amount > 1 && count % 2 == 0);
+        }
+    };
+    gather();
+    if (route.Amount > 1)
+    {
+        Respawn(creature);
+        MovePlayer(player, creature);
+        Defeat(creature, player, player);
+        Require(!LootQuestItem(player, creature, route.Item) && player.GetItemCount(route.Item) == route.Amount,
+            "A fresh corpse must not produce quest loot after the full required stack");
+        Abandon(player, route.Quest);
+        Require(!player.HasItemCount(route.Item, 1, true), "Abandonment must also clear the whole completed stack");
+        accept();
+        gather();
+    }
     Reward(player, giver, route.Quest);
     Require(player.GetQuestRewardStatus(route.Quest) && !player.HasItemCount(route.Item, 1, true),
         "The original giver must reward the quest and consume the item");
@@ -350,17 +378,22 @@ int main(int argc, char** argv)
         bool const hammer = std::getenv("LEGION_KIRINVAR_HAMMER") != nullptr;
         bool const farahlite = std::getenv("LEGION_FARAHLITE_CORE") != nullptr;
         bool const arklon = std::getenv("LEGION_ARKLON_CRYSTAL") != nullptr;
+        std::string_view const raw = std::getenv("LEGION_RAW_FARAHLITE") ? std::getenv("LEGION_RAW_FARAHLITE") : "";
         auto const* wrapping = std::getenv("LEGION_ETHEREUM_WRAPPING");
-        Require(int(doomclaw) + int(annihilator) + int(tiara) + int(roster) + int(hammer) + int(farahlite) + int(arklon) + int(bool(wrapping)) <= 1,
+        Require(int(doomclaw) + int(annihilator) + int(tiara) + int(roster) + int(hammer) + int(farahlite) + int(arklon) +
+            int(!raw.empty()) + int(bool(wrapping)) <= 1,
             "Select a single quest loot route");
         Require(!wrapping || std::string_view(wrapping) == "archon" || std::string_view(wrapping) == "overlord",
             "Select the original Archon or Overlord wrapping source");
+        Require(raw.empty() || raw == "giant" || raw == "breaker" || raw == "cragskaar", "Select an original Raw Farahlite source");
         auto const* migration = std::getenv(wrapping ? "LEGION_ETHEREUM_WRAPPING_MIGRATION" : farahlite ? "LEGION_FARAHLITE_CORE_MIGRATION" :
+            !raw.empty() ? "LEGION_RAW_FARAHLITE_MIGRATION" :
             arklon ? "LEGION_ARKLON_CRYSTAL_MIGRATION" : hammer ? "LEGION_KIRINVAR_HAMMER_MIGRATION" :
             tiara ? "LEGION_PERENOLDE_TIARA_MIGRATION" : roster ? "LEGION_BNAAR_ROSTER_MIGRATION" :
             annihilator ? "LEGION_ANNIHILATOR_SERVO_MIGRATION" :
             doomclaw ? "LEGION_DOOMCLAW_QUEST_LOOT_MIGRATION" : "LEGION_MARKARU_HEART_MIGRATION");
         LootRoute const& route = wrapping ? (std::string_view(wrapping) == "archon" ? ArchonWrapping : OverlordWrapping) :
+            !raw.empty() ? (raw == "giant" ? RawFarahliteGiant : raw == "breaker" ? RawFarahliteBreaker : RawFarahliteCragskaar) :
             arklon ? ArklonCrystal : farahlite ? Farahlite : hammer ? SmithingHammer : tiara ? Tiara : roster ? Roster :
             annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{route.Map,{}}});
