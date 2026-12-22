@@ -1534,6 +1534,47 @@ class Audit:
                 "item": provided_item, "spells": [tame, tamer_aura, follow_aura, gossip_aura],
                 "script": script, "linked_handlers": handlers}
 
+    def outland_transform_credit(self, quest, objective, credit, amount, provided_item):
+        if (quest, objective, credit, amount, provided_item) == (10190, 261207, 19595, 10, 28369):
+            zone, giver, giver_spawn, original, spell, effect = 3523, 19578, 23686, 18879, 34219, 6
+            script, obj = "mob_phase_hunter", "zone_netherstorm.obj"
+            handlers = ("?EnterCombat@mob_phase_hunterAI@mob_phase_hunter@@", "?UpdateAI@mob_phase_hunterAI@mob_phase_hunter@@")
+            if self.creatures.get(original, {}).get("ScriptName") != script:
+                return None
+        elif (quest, objective, credit, amount, provided_item) == (10255, 252821, 16992, 1, 23337):
+            zone, giver, giver_spawn, original, spell, effect = 3483, 16991, 13249, 16880, 34665, 3
+            script, obj = "spell_q10255_administer_antidote", "spell_quest.obj"
+            handlers = ("?GetSpellScript@spell_q10255_administer_antidote@@",
+                        "?HandleDummy@spell_generic_quest_update_entry_SpellScript@@")
+            if not any(number(row, "spell_id") == spell and row["ScriptName"] == script
+                       for row in self.spell_scripts.get(spell, ())):
+                return None
+        else:
+            return None
+
+        def placements(entry):
+            return sorted(number(row, "guid") for row in self.spawns["npc"].get(entry, ())
+                          if integers(row, "map", "zoneId") == [530, zone] and number(row, "spawnMask"))
+
+        original_spawns = placements(original)
+        relations = {(relation["kind"], number(relation, "id")) for relation in self.relations.get(quest, ())}
+        if (not {giver, original, credit}.issubset(self.creatures) or not original_spawns or
+                giver_spawn not in placements(giver) or not {("npc_start", giver), ("npc_end", giver)} <= relations or
+                spell not in self.spells or [spell, effect, 0, 0, 0, 0, 0, 0, 25, 0] not in self.effects.get(spell, ()) or
+                not any(row[1:3] == [spell, 0] for row in self.item_effects.get(provided_item, ()))):
+            return None
+
+        if not any(integers(row, "ElseGroup", "ConditionTypeOrReference", "ConditionTarget", "ConditionValue1",
+                            "ConditionValue2", "ConditionValue3", "NegativeCondition") == [0, 31, 1, 3, original, 0, 0]
+                   for row in self.conditions.get((17, 0, spell, 0), ())):
+            return None
+        if not self.e.linked_object_symbols(tuple((handler, ("scripts:" + obj, obj)) for handler in handlers)):
+            return None
+        self.record_script(script)
+        return {"map": 530, "zone": zone, "source_actor": original, "source_placements": original_spawns,
+                "transformed_actor": credit, "giver": [giver, giver_spawn], "item": provided_item, "spell": spell,
+                "script": script, "linked_handlers": handlers}
+
     def durotar_second_sight_credit(self, quest, objective, credit, amount):
         if (quest, objective, credit, amount) != (40982, 281587, 102563, 1):
             return None
@@ -1902,6 +1943,8 @@ class Audit:
                         linked_credit = self.desolace_kodo_roundup_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if linked_credit is None:
                         linked_credit = self.ghostlands_aquantion_credit(quest, oid, entry, amount, number(row, "StartItem"))
+                    if linked_credit is None:
+                        linked_credit = self.outland_transform_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if quest == 25184:
                         linked_credit = self.lost_isles_mine_cart_credit(quest, oid, entry, amount)
                         if linked_credit is None:

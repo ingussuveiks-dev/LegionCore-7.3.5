@@ -12,6 +12,45 @@ from audit_level_quests import (
 
 
 class InstanceRewardAuditTest(unittest.TestCase):
+    def test_outland_transform_credit_requires_the_real_target_and_linked_handler(self):
+        routes = (
+            ((10190, 261207, 19595, 10, 28369), 3523, 19578, 23686, 18879, 21348, 34219, 6),
+            ((10255, 252821, 16992, 1, 23337), 3483, 16991, 13249, 16880, 12277, 34665, 3),
+        )
+        for key, zone, giver, giver_spawn, original, original_spawn, spell, effect in routes:
+            with self.subTest(quest=key[0]):
+                quest, _, credit, _, item = key
+                audit = Audit.__new__(Audit)
+                audit.creatures = {giver: {}, original: {"ScriptName": "mob_phase_hunter"}, credit: {}}
+                audit.spawns = {"npc": {giver: [{"guid": giver_spawn, "map": 530, "zoneId": zone, "spawnMask": 1}],
+                                        original: [{"guid": original_spawn, "map": 530, "zoneId": zone, "spawnMask": 1}]}}
+                audit.relations = {quest: [{"kind": kind, "id": giver} for kind in ("npc_start", "npc_end")]}
+                audit.spells = {spell}
+                audit.effects = {spell: [[spell, effect, 0, 0, 0, 0, 0, 0, 25, 0]]}
+                audit.item_effects = {item: [[item, spell, 0, 0]]}
+                audit.spell_scripts = {34665: [{"spell_id": 34665, "ScriptName": "spell_q10255_administer_antidote"}]}
+                condition = dict(ElseGroup=0, ConditionTypeOrReference=31, ConditionTarget=1,
+                                 ConditionValue1=3, ConditionValue2=original, ConditionValue3=0, NegativeCondition=0)
+                audit.conditions = {(17, 0, spell, 0): [condition]}
+                linked = []
+                audit.e = SimpleNamespace(linked_object_symbols=lambda symbols: linked.extend(symbols) or True)
+                audit.record_script = lambda name: None
+
+                evidence = audit.outland_transform_credit(*key)
+                self.assertEqual(evidence["giver"], [giver, giver_spawn])
+                self.assertEqual(evidence["source_placements"], [original_spawn])
+                self.assertEqual(evidence["transformed_actor"], credit)
+                self.assertEqual(len(linked), 2)
+
+                audit.e.linked_object_symbols = lambda symbols: False
+                self.assertIsNone(audit.outland_transform_credit(*key))
+                audit.e.linked_object_symbols = lambda symbols: True
+                condition["ConditionValue2"] = credit
+                self.assertIsNone(audit.outland_transform_credit(*key))
+                condition["ConditionValue2"] = original
+                audit.spawns["npc"][original][0]["spawnMask"] = 0
+                self.assertIsNone(audit.outland_transform_credit(*key))
+
     def test_lost_isles_credit_requires_the_linked_handler_and_matching_live_inputs(self):
         examples = (
             ((24671, 266420, 38117, 10, 52712), 38111, 71170, 0,
