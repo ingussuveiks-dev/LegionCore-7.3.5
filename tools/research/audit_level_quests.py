@@ -1536,18 +1536,38 @@ class Audit:
 
     def outland_transform_credit(self, quest, objective, credit, amount, provided_item):
         if (quest, objective, credit, amount, provided_item) == (10190, 261207, 19595, 10, 28369):
-            zone, giver, giver_spawn, original, spell, effect = 3523, 19578, 23686, 18879, 34219, 6
+            zone, giver, giver_spawn, original, spell = 3523, 19578, 23686, 18879, 34219
+            effect = [spell, 6, 0, 0, 0, 0, 0, 0, 25, 0]
             script, obj = "mob_phase_hunter", "zone_netherstorm.obj"
-            handlers = ("?EnterCombat@mob_phase_hunterAI@mob_phase_hunter@@", "?UpdateAI@mob_phase_hunterAI@mob_phase_hunter@@")
+            symbols = (("?EnterCombat@mob_phase_hunterAI@mob_phase_hunter@@", ("scripts:" + obj, obj)),
+                       ("?UpdateAI@mob_phase_hunterAI@mob_phase_hunter@@", ("scripts:" + obj, obj)))
             if self.creatures.get(original, {}).get("ScriptName") != script:
                 return None
         elif (quest, objective, credit, amount, provided_item) == (10255, 252821, 16992, 1, 23337):
-            zone, giver, giver_spawn, original, spell, effect = 3483, 16991, 13249, 16880, 34665, 3
+            zone, giver, giver_spawn, original, spell = 3483, 16991, 13249, 16880, 34665
+            effect = [spell, 3, 0, 0, 0, 0, 0, 0, 25, 0]
             script, obj = "spell_q10255_administer_antidote", "spell_quest.obj"
-            handlers = ("?GetSpellScript@spell_q10255_administer_antidote@@",
-                        "?HandleDummy@spell_generic_quest_update_entry_SpellScript@@")
+            symbols = (("?GetSpellScript@spell_q10255_administer_antidote@@", ("scripts:" + obj, obj)),
+                       ("?HandleDummy@spell_generic_quest_update_entry_SpellScript@@", ("scripts:" + obj, obj)))
             if not any(number(row, "spell_id") == spell and row["ScriptName"] == script
                        for row in self.spell_scripts.get(spell, ())):
+                return None
+        elif (quest, objective, credit, amount, provided_item) == (10369, 261656, 20680, 1, 29513):
+            zone, giver, giver_spawn, original, spell = 3483, 19361, 22790, 19354, 35460
+            effect = [spell, 6, 1, 0, 0, 35463, 0, 0, 6, 0]
+            script = "SmartAI"
+            symbols = (("?SpellHit@SmartAI@@", "SmartAI.obj"), ("?ProcessAction@SmartScript@@", "SmartScript.obj"),
+                       ("?UpdateEntry@Creature@@", "Creature.obj"))
+            if self.creatures.get(original, {}).get("AIName") != script:
+                return None
+            if not any(integers(row, "id", "link", "event_type", "event_phase_mask", "event_chance", "event_flags",
+                                "event_param1", "action_type", "action_param1", "action_param2", "action_param3", "target_type")
+                       == [2, 0, 8, 0, 100, 0, spell, 36, credit, 1, 1, 1] and not row["Difficulties"]
+                       for row in self.smart.get((0, original), ())):
+                return None
+            if not any(integers(row, "ElseGroup", "ConditionTypeOrReference", "ConditionTarget", "ConditionValue1",
+                                "ConditionValue2", "ConditionValue3", "NegativeCondition") == [0, 9, 0, quest, 0, 0, 0]
+                       for row in self.conditions.get((17, 0, spell, 0), ())):
                 return None
         else:
             return None
@@ -1560,7 +1580,7 @@ class Audit:
         relations = {(relation["kind"], number(relation, "id")) for relation in self.relations.get(quest, ())}
         if (not {giver, original, credit}.issubset(self.creatures) or not original_spawns or
                 giver_spawn not in placements(giver) or not {("npc_start", giver), ("npc_end", giver)} <= relations or
-                spell not in self.spells or [spell, effect, 0, 0, 0, 0, 0, 0, 25, 0] not in self.effects.get(spell, ()) or
+                spell not in self.spells or effect not in self.effects.get(spell, ()) or
                 not any(row[1:3] == [spell, 0] for row in self.item_effects.get(provided_item, ()))):
             return None
 
@@ -1568,12 +1588,13 @@ class Audit:
                             "ConditionValue2", "ConditionValue3", "NegativeCondition") == [0, 31, 1, 3, original, 0, 0]
                    for row in self.conditions.get((17, 0, spell, 0), ())):
             return None
-        if not self.e.linked_object_symbols(tuple((handler, ("scripts:" + obj, obj)) for handler in handlers)):
+        if not self.e.linked_object_symbols(symbols):
             return None
-        self.record_script(script)
+        if script != "SmartAI":
+            self.record_script(script)
         return {"map": 530, "zone": zone, "source_actor": original, "source_placements": original_spawns,
                 "transformed_actor": credit, "giver": [giver, giver_spawn], "item": provided_item, "spell": spell,
-                "script": script, "linked_handlers": handlers}
+                "script": script, "linked_handlers": tuple(handler for handler, _ in symbols)}
 
     def durotar_second_sight_credit(self, quest, objective, credit, amount):
         if (quest, objective, credit, amount) != (40982, 281587, 102563, 1):
