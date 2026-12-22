@@ -1112,6 +1112,7 @@ class Audit:
                 self.paragon_offers[quest].append([entry, faction, threshold])
         self.creatures = {number(r, "entry"): r for r in e.rows("creatures")}
         self.objects = {number(r, "entry"): r for r in e.rows("objects")}
+        self.gossip_options = {(number(r, "MenuID"), number(r, "OptionID")): r for r in e.optional_rows("gossip_option_links")}
         self.native_objects = e.native_rows("GameObjects", lambda t, i: [t.value(i, 10), t.value(i, 6)],
                                             "hotfix_gameobjects", lambda r: integers(r, "TypeID", "DisplayID"),
                                             index=11, layout=0x597E8643)
@@ -1603,6 +1604,48 @@ class Audit:
                 "transformed_actor": credit, "giver": [giver, giver_spawn], "item": provided_item, "spell": spell,
                 "script": script, "linked_handlers": tuple(handler for handler, _ in symbols)}
 
+    def netherstorm_manaforge_credit(self, quest, objective, credit, amount):
+        routes = (
+            (183770, 9991, 20209, 8036, 29366, ((10299, 258235), (10329, 262308))),
+            (183956, 10190, 20417, 8113, 29396, ((10321, 261908), (10330, 259093))),
+            (184311, 10440, 20418, 8115, 29397, ((10322, 262046), (10338, 261772))),
+            (184312, 10441, 20440, 8116, 29411, ((10323, 261790), (10365, 260805))),
+        )
+        for console, spawn, controller, menu, crystal, branches in routes:
+            if credit != controller or amount != 1 or (quest, objective) not in branches:
+                continue
+            console_script, controller_script = "go_manaforge_control_console", "npc_manaforge_control_console"
+            template = self.objects.get(console, {})
+            option = self.gossip_options.get((menu, 0), {})
+            if (template.get("ScriptName") != console_script or integers(template, "type", "Data3") != [2, menu] or
+                    self.creatures.get(controller, {}).get("ScriptName") != controller_script or
+                    number(option, "OptionBroadcastTextID") != 18119 or number(option, "ActionMenuID") != 0):
+                return None
+            if not any(integers(row, "guid", "map", "zoneId") == [spawn, 530, 3523] and number(row, "spawnMask")
+                       for row in self.spawns["go"].get(console, ())):
+                return None
+            if not any(integers(row, "Type", "ObjectID", "Amount") == [1, crystal, 1]
+                       for row in self.objectives.get(quest, ())):
+                return None
+            conditions = {tuple(integers(row, "ElseGroup", "ConditionTypeOrReference", "ConditionTarget",
+                                         "ConditionValue1", "ConditionValue2", "ConditionValue3", "NegativeCondition"))
+                          for row in self.conditions.get((15, menu, 0, 0), ())}
+            for branch, (quest_id, _) in enumerate(branches):
+                if not {(branch, 9, 0, quest_id, 0, 0, 0), (branch, 2, 0, crystal, 1, 0, 0)} <= conditions:
+                    return None
+            handlers = ("?GossipSelect@ConsoleAI@go_manaforge_control_console@@",
+                        "?Begin@ConsoleAI@go_manaforge_control_console@@",
+                        "?UpdateAI@npc_manaforge_control_consoleAI@npc_manaforge_control_console@@")
+            if not self.e.linked_object_symbols(tuple((symbol, ("scripts:zone_netherstorm.obj", "zone_netherstorm.obj"))
+                                                       for symbol in handlers)):
+                return None
+            self.record_script(console_script)
+            self.record_script(controller_script)
+            return {"map": 530, "zone": 3523, "console": [console, spawn], "menu": menu, "option": 0,
+                    "item": crystal, "controller": controller, "scripts": [console_script, controller_script],
+                    "linked_handlers": handlers}
+        return None
+
     def netherstorm_talbuk_credit(self, quest, objective, credit, amount, provided_item):
         if (quest, objective, credit, amount, provided_item) != (10427, 255965, 20982, 12, 29817):
             return None
@@ -2035,6 +2078,8 @@ class Audit:
                         linked_credit = self.outland_transform_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if linked_credit is None:
                         linked_credit = self.netherstorm_talbuk_credit(quest, oid, entry, amount, number(row, "StartItem"))
+                    if linked_credit is None:
+                        linked_credit = self.netherstorm_manaforge_credit(quest, oid, entry, amount)
                     if quest == 25184:
                         linked_credit = self.lost_isles_mine_cart_credit(quest, oid, entry, amount)
                         if linked_credit is None:

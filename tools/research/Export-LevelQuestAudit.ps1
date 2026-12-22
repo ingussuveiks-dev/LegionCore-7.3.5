@@ -124,6 +124,7 @@ ORDER BY q.ID
     db_object_scripts = 'SELECT * FROM gameobject_scripts ORDER BY id,delay,command'
     db_event_scripts = 'SELECT * FROM event_scripts ORDER BY id,delay,command'
     area_scripts = 'SELECT * FROM areatrigger_scripts ORDER BY entry'
+    gossip_option_links = 'SELECT MenuID,OptionID,OptionBroadcastTextID,ActionMenuID FROM gossip_menu_option ORDER BY MenuID,OptionID'
     gossip_options = 'SELECT * FROM gossip_menu_option ORDER BY MenuID,OptionID'
     quest_poi = 'SELECT * FROM quest_poi ORDER BY QuestID'
     updates = 'SELECT name,hash,state,timestamp FROM updates ORDER BY timestamp,name'

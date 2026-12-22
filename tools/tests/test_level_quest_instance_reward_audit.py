@@ -12,6 +12,42 @@ from audit_level_quests import (
 
 
 class InstanceRewardAuditTest(unittest.TestCase):
+    def test_manaforge_credit_requires_the_console_and_both_crystal_gates(self):
+        audit = Audit.__new__(Audit)
+        console = {"type": 2, "Data3": 8036, "ScriptName": "go_manaforge_control_console"}
+        audit.objects = {183770: console}
+        audit.creatures = {20209: {"ScriptName": "npc_manaforge_control_console"}}
+        placement = {"guid": 9991, "map": 530, "zoneId": 3523, "spawnMask": 1}
+        audit.spawns = {"go": {183770: [placement]}}
+        option = {"OptionBroadcastTextID": 18119, "ActionMenuID": 0}
+        audit.gossip_options = {(8036, 0): option}
+        crystal = {"Type": 1, "ObjectID": 29366, "Amount": 1}
+        audit.objectives = {10299: [crystal], 10329: [crystal]}
+        scryer_crystal = {"ElseGroup": 1, "ConditionTypeOrReference": 2, "ConditionValue1": 29366, "ConditionValue2": 1}
+        audit.conditions = {(15, 8036, 0, 0): [
+            {"ElseGroup": 0, "ConditionTypeOrReference": 2, "ConditionValue1": 29366, "ConditionValue2": 1},
+            {"ElseGroup": 0, "ConditionTypeOrReference": 9, "ConditionValue1": 10299},
+            scryer_crystal,
+            {"ElseGroup": 1, "ConditionTypeOrReference": 9, "ConditionValue1": 10329},
+        ]}
+        audit.e = SimpleNamespace(linked_object_symbols=lambda symbols: len(symbols) == 3)
+        audit.record_script = lambda name: None
+        aldor = (10299, 258235, 20209, 1)
+        scryers = (10329, 262308, 20209, 1)
+        self.assertEqual(audit.netherstorm_manaforge_credit(*aldor)["console"], [183770, 9991])
+        self.assertEqual(audit.netherstorm_manaforge_credit(*scryers)["item"], 29366)
+        self.assertIsNone(audit.netherstorm_manaforge_credit(10299, 262308, 20209, 1))
+        for row, field, wrong in ((console, "ScriptName", ""), (placement, "guid", 9992),
+                                  (option, "ActionMenuID", 8036), (crystal, "ObjectID", 29397),
+                                  (scryer_crystal, "ElseGroup", 0)):
+            with self.subTest(field=field):
+                old = row[field]
+                row[field] = wrong
+                self.assertIsNone(audit.netherstorm_manaforge_credit(*aldor))
+                row[field] = old
+        audit.e.linked_object_symbols = lambda symbols: False
+        self.assertIsNone(audit.netherstorm_manaforge_credit(*scryers))
+
     def test_outland_item_cleanup_requires_both_roles_and_the_native_packet_handlers(self):
         audit = Audit.__new__(Audit)
         item = 29513
