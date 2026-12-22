@@ -10,6 +10,7 @@ struct CollectionRoute
 };
 
 constexpr CollectionRoute EtherealTechnology{10206, 10265, 10333, 28457, 19645, 23743, 183813, 183814, 20035, 28, 99.5249f};
+constexpr CollectionRoute FelReaverParts{10234, 10333, 10235, 28551, 19728, 24081, 183935, 0, 20050, 16, 99.4418f};
 
 void LoadWheelerFixture(CollectionRoute const& route, char const* migration)
 {
@@ -168,8 +169,8 @@ int main(int argc, char** argv)
         sWorld->setRate(RATE_DROP_ITEM_NORMAL, 1.0f);
         sWorld->setRate(RATE_DROP_ZONE_LOOT, 1.0f);
         auto route = std::getenv("LEGION_NETHERSTORM_WHEELER");
-        Require(route && std::string_view(route) == "ethereal", "Choose the Ethereal Technology quest");
-        auto const& selected = EtherealTechnology;
+        Require(route && (std::string_view(route) == "ethereal" || std::string_view(route) == "reaver"), "Choose one original Wheeler quest");
+        auto const& selected = std::string_view(route) == "ethereal" ? EtherealTechnology : FelReaverParts;
         auto migration = std::getenv("LEGION_NETHERSTORM_WHEELER_MIGRATION");
         LoadWheelerFixture(selected, migration);
         CheckWheelerCollection(selected, migration == nullptr);

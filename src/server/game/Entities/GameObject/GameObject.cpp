@@ -154,6 +154,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         uint32 const loot = object.GetGOInfo()->GetLootId();
         if ((object.GetEntry() == 183813 || object.GetEntry() == 183814) && loot == 20035)
             return 10206; // Ethereal Technology in the Heap.
+        if (object.GetEntry() == 183935 && loot == 20050)
+            return 10234; // Fel Reaver Parts in the Scrap Field.
     }
     if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetEntry() == 183945 && object.GetMapId() == 530 &&
         object.GetZoneId() == 3523 && object.GetAreaId() == 3730 && object.GetDBTableGUIDLow() &&
