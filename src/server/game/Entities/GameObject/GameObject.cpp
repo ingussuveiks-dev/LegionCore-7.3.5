@@ -147,6 +147,10 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 38274;
     if (QuestLootChest::IsBlackMarketShipment(object))
         return 39278;
+    if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetEntry() == 183945 && object.GetMapId() == 530 &&
+        object.GetZoneId() == 3523 && object.GetAreaId() == 3730 && object.GetDBTableGUIDLow() &&
+        object.GetGOInfo()->GetLootId() == 20053)
+        return 10239; // Energy Isolation Cubes at Manaforge Coruu.
     if (object.GetEntry() == 195455 && object.GetMapId() == 1 && object.GetZoneId() == 16 &&
         object.GetAreaId() == 1234 && object.GetDBTableGUIDLow())
         return 14201; // Ancient Debris Piles around Lake Mennar.
