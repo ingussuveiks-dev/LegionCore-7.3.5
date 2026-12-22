@@ -10,11 +10,13 @@ struct LootRoute
     bool OriginalSpawnPhased;
     char const* FamilyQuests;
     char const* NativeSpell;
+    uint32 QuestObject = 0, QuestObjectSpawn = 0;
 };
 
 constexpr LootRoute Markaru{10429,10427,20871,27207,20775,27003,29768,91.4894f,false,"10426,10427,10429,30052","36627"};
 constexpr LootRoute Doomclaw{10235,10234,19728,24081,19738,24264,28563,77.0825f,true,
     "10206,10234,10235,10237,10247,10248,10249,10262,10264,10265,10333,30052","0"};
+constexpr LootRoute Annihilator{10261,0,19645,23743,18856,21115,28787,55.9175f,false,"10261,10701,30052","0",183811,10013};
 
 void LoadQuestLootFixture(LootRoute const& route, char const* migration)
 {
@@ -38,8 +40,13 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration)
     shadow("creature", Trinity::StringFormat("map=530 AND guid IN(%u,%u)", route.CreatureSpawn, route.GiverSpawn));
     shadow("creature_queststarter", "quest IN" + quests);
     shadow("creature_questender", "quest IN" + quests);
+    if (route.QuestObject)
+    {
+        shadow("gameobject", "map=530 AND guid=" + std::to_string(route.QuestObjectSpawn));
+        shadow("gameobject_queststarter", "id=" + std::to_string(route.QuestObject));
+    }
     auto const creatureEntry = std::to_string(route.Creature);
-    shadow("creature_loot_template", "Entry=" + creatureEntry);
+    shadow("creature_loot_template", "Entry=" + creatureEntry + " OR Item=" + std::to_string(route.Item));
     shadow("conditions", "(SourceTypeOrReferenceId=1 AND SourceGroup=" + creatureEntry + ") OR "
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + quests + ") OR "
         "(SourceTypeOrReferenceId IN(13,17) AND SourceEntry=" + route.NativeSpell + ")");
@@ -66,6 +73,13 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration)
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sObjectMgr->LoadCreatures();
+    if (route.QuestObject)
+    {
+        sObjectMgr->LoadPageTexts();
+        sObjectMgr->LoadGameObjectTemplate();
+        sObjectMgr->LoadGameobjects();
+        sQuestDataStore->LoadGameobjectQuestRelations();
+    }
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
@@ -79,6 +93,7 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
     Map map(MapId, 300, 0, DIFFICULTY_NONE);
     auto& giver = PlacedCreature(map, route.Giver, route.GiverSpawn);
     auto& creature = PlacedCreature(map, route.Creature, route.CreatureSpawn);
+    GameObject* poster = route.QuestObject ? &PlacedObject(map, route.QuestObjectSpawn) : nullptr;
     LootPlayer player(Session(), map, route.Quest * 1000 + 1, giver.GetPosition());
     LootPlayer visitor(Session(), map, route.Quest * 1000 + 2, giver.GetPosition());
     for (auto* actor : {&player, &visitor})
@@ -86,11 +101,31 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
         InitializePlayer(*actor, actor == &player ? RACE_HUMAN : RACE_ORC);
         actor->SetLevel(68);
     }
-    Accept(player, giver, route.Quest);
-    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The original offer must require its predecessor");
-    player.SetRewardedQuest(route.Prerequisite);
-    Accept(player, giver, route.Quest);
-    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original quest must be available after its prerequisite");
+    auto accept = [&]
+    {
+        if (!poster)
+            Accept(player, giver, route.Quest);
+        else
+        {
+            Require(poster->GetEntry() == route.QuestObject && poster->hasQuest(route.Quest), "The original poster must offer the quest");
+            MovePlayer(player, *poster);
+            WorldPackets::GameObject::GameObjectUse open{WorldPacket(CMSG_GAME_OBJ_USE)};
+            open.Guid = poster->GetGUID();
+            player.GetSession()->HandleGameObjectUse(open);
+            WorldPackets::Quest::QuestGiverAcceptQuest packet{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+            packet.QuestGiverGUID = poster->GetGUID();
+            packet.QuestID = route.Quest;
+            player.GetSession()->HandleQuestGiverAcceptQuest(packet);
+        }
+    };
+    if (route.Prerequisite)
+    {
+        accept();
+        Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The original offer must require its predecessor");
+        player.SetRewardedQuest(route.Prerequisite);
+    }
+    accept();
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original quest must be available from its offer");
 
     MovePlayer(player, creature);
     if (baseline && route.OriginalSpawnPhased)
@@ -135,7 +170,7 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
     }
     Require(!player.HasItemCount(route.Item, 1, true), "Abandonment must remove the quest-only item");
 
-    Accept(player, giver, route.Quest);
+    accept();
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(route.Item),
         "Reacceptance must start without a stale item");
     Respawn(creature);
@@ -171,8 +206,16 @@ int main(int argc, char** argv)
         HashMapHolder<Player>::SetSize(32);
         GameTime::UpdateGameTimers();
         bool const doomclaw = std::getenv("LEGION_DOOMCLAW_QUEST_LOOT") != nullptr;
-        auto const* migration = std::getenv(doomclaw ? "LEGION_DOOMCLAW_QUEST_LOOT_MIGRATION" : "LEGION_MARKARU_HEART_MIGRATION");
-        LootRoute const& route = doomclaw ? Doomclaw : Markaru;
+        bool const annihilator = std::getenv("LEGION_ANNIHILATOR_SERVO") != nullptr;
+        Require(!doomclaw || !annihilator, "Select a single quest loot route");
+        auto const* migration = std::getenv(annihilator ? "LEGION_ANNIHILATOR_SERVO_MIGRATION" :
+            doomclaw ? "LEGION_DOOMCLAW_QUEST_LOOT_MIGRATION" : "LEGION_MARKARU_HEART_MIGRATION");
+        LootRoute const& route = annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
+        if (route.QuestObject)
+        {
+            LoadGameObjectModelList(argv[2]);
+            HashMapHolder<GameObject>::SetSize(1024);
+        }
         LoadQuestLootFixture(route, migration);
         CheckQuestLoot(route, migration == nullptr);
     }
