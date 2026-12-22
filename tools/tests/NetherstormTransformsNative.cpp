@@ -8,6 +8,7 @@
 #include "NPCPackets.h"
 #include "SmartAI.h"
 #include "SmartScriptMgr.h"
+#include <fstream>
 
 void AddSC_netherstorm();
 void AddSC_SmartScripts();
@@ -184,23 +185,120 @@ void CheckFlora()
 }
 }
 
+namespace
+{
+void ApplyQuestLootMigration(char const* migration)
+{
+    for (int repeat = 0; repeat < 2; ++repeat)
+    {
+        std::ifstream sql(migration);
+        Require(bool(sql), "Cannot read the quest loot migration");
+        for (std::string statement; std::getline(sql, statement, ';');)
+            if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
+                WorldDatabase.DirectExecute(statement.c_str());
+    }
+}
+
+void Defeat(Creature& creature, LootPlayer& player, Unit& finisher)
+{
+    if (!finisher.IsValidAttackTarget(&creature))
+        std::cerr << "Attack admission: creature faction " << creature.getFaction()
+                  << ", finisher faction " << finisher.getFaction()
+                  << ", creature flags " << creature.GetUInt32Value(UNIT_FIELD_FLAGS)
+                  << ", reactions " << int(creature.GetReactionTo(&finisher)) << "/" << int(finisher.GetReactionTo(&creature))
+                  << ", phase masks " << creature.GetPhaseMask() << "/" << finisher.GetPhaseMask()
+                  << ", visible " << finisher.canSeeOrDetect(&creature) << ", alive " << creature.IsAlive() << '\n';
+    Require(finisher.IsValidAttackTarget(&creature), "The original creature must be attackable by the quest player or pet");
+    auto const damage = uint32(std::ceil(double(creature.GetHealth(&finisher)) *
+        std::max(1.0f, creature.GetHealthMultiplierForTarget(&finisher)))) + 1;
+    finisher.DealDamage(&creature, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    Tick(player, 500);
+    Require(!creature.IsAlive(), "The real final blow must kill the creature");
+}
+
+void Respawn(Creature& creature)
+{
+    creature.RemoveCorpse(false);
+    creature.Respawn();
+    creature.Update(500);
+    Require(creature.IsAlive(), "The original creature must respawn for the next eligible kill");
+}
+
+bool LootQuestItem(LootPlayer& player, Creature& creature, uint32 itemId)
+{
+    WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+    open.Unit = creature.GetGUID();
+    player.GetSession()->HandleLootUnit(open);
+    bool found = false;
+    for (auto* loot : {&creature.loot, player.GetPersonalLoot(creature.GetGUID())})
+        if (loot)
+        {
+            WorldPackets::Loot::LootResponse response;
+            loot->BuildLootResponse(response, &player, ALL_PERMISSION);
+            auto const slot = std::find_if(response.Items.begin(), response.Items.end(),
+                [itemId](auto const& item) { return item.Loot.ItemID == itemId; });
+            if (slot != response.Items.end())
+            {
+                WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
+                take.Loot.emplace_back(loot->GetGUID(), slot->LootListID);
+                player.GetSession()->HandleAutostoreLootItemOpcode(take);
+                found = true;
+                break;
+            }
+        }
+    player.GetSession()->DoLootRelease(creature.GetGUID());
+    return found;
+}
+}
+
 #ifndef NETHERSTORM_TRANSFORM_NATIVE_SUPPORT_ONLY
 namespace
 {
 struct ManaforgeRoute
 {
-    uint32 Quest, Prior, Console, Spawn, Controller, Crystal, Giver, GiverSpawn, Faction;
+    uint32 Quest, Prior, Console, Spawn, Controller, Crystal, Giver, GiverSpawn, Faction, Overseer, OverseerSpawn;
 };
 
 constexpr ManaforgeRoute ManaforgeRoutes[] =
 {
-    {10299,10245,183770,9991,20209,29366,19467,23401,932}, {10329,10193,183770,9991,20209,29366,19468,23403,934},
-    {10321,10299,183956,10190,20417,29396,19467,23401,932}, {10330,10198,183956,10190,20417,29396,19840,24615,934},
-    {10322,10321,184311,10440,20418,29397,19467,23401,932}, {10338,10200,184311,10440,20418,29397,19468,23403,934},
-    {10323,10322,184312,10441,20440,29411,19467,23401,932}, {10365,10338,184312,10441,20440,29411,19468,23403,934}
+    {10299,10245,183770,9991,20209,29366,19467,23401,932,20416,26017},
+    {10329,10193,183770,9991,20209,29366,19468,23403,934,20416,26017},
+    {10321,10299,183956,10190,20417,29396,19467,23401,932,20397,25993},
+    {10330,10198,183956,10190,20417,29396,19840,24615,934,20397,25993},
+    {10322,10321,184311,10440,20418,29397,19467,23401,932,20435,26029},
+    {10338,10200,184311,10440,20418,29397,19468,23403,934,20435,26029},
+    {10323,10322,184312,10441,20440,29411,19467,23401,932,20685,26604},
+    {10365,10338,184312,10441,20440,29411,19468,23403,934,20685,26604}
 };
 
-void LoadManaforges()
+enum class CrystalLootMode { InventoryOnly, Baseline, Repaired };
+
+void LoadManaforgeCrystalLoot(CrystalLootMode mode)
+{
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_loot_template AS SELECT * FROM legion_world.creature_loot_template "
+        "WHERE Item IN(29366,29396,29397,29411)");
+    if (mode == CrystalLootMode::Repaired)
+    {
+        auto const* migration = std::getenv("LEGION_MANAFORGE_CRYSTALS_MIGRATION");
+        Require(migration, "The repaired crystal loot test requires its migration");
+        ApplyQuestLootMigration(migration);
+    }
+    for (auto const& route : ManaforgeRoutes)
+    {
+        auto const loot = WorldDatabase.Query(Trinity::StringFormat(
+            "SELECT Chance,QuestRequired,MinCount,MaxCount FROM creature_loot_template WHERE Entry=%u AND Item=%u",
+            route.Overseer, route.Crystal).c_str());
+        Require(loot && loot->GetRowCount() == 1 && loot->Fetch()[1].GetBool() && loot->Fetch()[2].GetUInt32() == 1 &&
+            loot->Fetch()[3].GetUInt32() == 1, "The original overseer must have exactly one quest-only crystal");
+        Require((loot->Fetch()[0].GetFloat() == 100.0f) == (mode == CrystalLootMode::Repaired),
+            "Only repaired overseer loot must guarantee a crystal");
+    }
+    if (mode == CrystalLootMode::Baseline)
+        // Make the original abandonment case deterministic without changing the cleanup data.
+        WorldDatabase.DirectExecute("UPDATE creature_loot_template SET Chance=100 WHERE Entry IN(20397,20416,20435,20685)");
+}
+
+void LoadManaforges(CrystalLootMode mode)
 {
     for (uint32 id : {35016,35176,35031})
     {
@@ -221,7 +319,8 @@ void LoadManaforges()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_objectives AS SELECT * FROM legion_world.quest_objectives "
         "WHERE QuestID IN(10299,10321,10322,10323,10329,10330,10338,10365,30052)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_visual_effect AS SELECT * FROM legion_world.quest_visual_effect WHERE ID=251645");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=530 AND guid IN(23401,23403,24615,25552,25553,25554,25555,25556)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature AS SELECT * FROM legion_world.creature WHERE map=530 "
+        "AND guid IN(23401,23403,24615,25552,25553,25554,25555,25556,25993,26017,26029,26604)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject AS SELECT * FROM legion_world.gameobject WHERE map=530 AND guid IN(9991,10190,10440,10441)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter AS SELECT * FROM legion_world.creature_queststarter WHERE quest IN"
         "(10299,10321,10322,10323,10329,10330,10338,10365)");
@@ -237,6 +336,8 @@ void LoadManaforges()
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names AS SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(35016,35176)");
     WorldDatabase.DirectExecute("UPDATE quest_template_addon SET PrevQuestID=0,NextQuestID=0,ExclusiveGroup=0 WHERE ID IN(10193,10194,10198,10200,10245,10328)");
     WorldDatabase.DirectExecute("UPDATE quest_template SET RewardNextQuest=0 WHERE ID IN(10193,10194,10198,10200,10245,10328)");
+    if (mode != CrystalLootMode::InventoryOnly)
+        LoadManaforgeCrystalLoot(mode);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadItemTemplateAddon();
@@ -266,6 +367,8 @@ void LoadManaforges()
     sScriptMgr->SwapScriptContext(true);
     if (repairScripts)
         sScriptDataStore->ValidateSpellScripts();
+    if (mode != CrystalLootMode::InventoryOnly)
+        Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "The overseers' real loot tables must load");
     if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
         sConditionMgr->LoadConditions();
 }
@@ -342,7 +445,28 @@ bool AdvanceManaforge(LootPlayer& player, Creature& controller, Creature& repair
     return channeled;
 }
 
-void CheckManaforge(ManaforgeRoute const& route, bool original)
+void LootManaforgeCrystal(LootPlayer& player, ManaforgeRoute const& route, bool eligible, bool petFinisher)
+{
+    auto& overseer = PlacedCreature(*player.GetMap(), route.Overseer, route.OverseerSpawn);
+    if (!overseer.IsAlive())
+        Respawn(overseer);
+    MovePlayer(player, overseer);
+    if (petFinisher)
+    {
+        ResearchPet pet(player, *player.GetMap());
+        pet.setFaction(player.getFaction());
+        Defeat(overseer, player, pet);
+    }
+    else
+        Defeat(overseer, player, player);
+    Require(!player.HasItemCount(route.Crystal), "The real killing blow must leave the crystal on the corpse");
+    Require(LootQuestItem(player, overseer, route.Crystal) == eligible && player.GetItemCount(route.Crystal) == uint32(eligible),
+        "Only an eligible player should loot one crystal from the original overseer");
+    if (eligible)
+        Require(!LootQuestItem(player, overseer, route.Crystal), "Repeated looting cannot duplicate a crystal");
+}
+
+void CheckManaforge(ManaforgeRoute const& route, bool original, CrystalLootMode mode)
 {
     Map map(MapId, 300, 0, DIFFICULTY_NONE);
     GameObject& console = PlacedObject(map, route.Spawn);
@@ -358,6 +482,8 @@ void CheckManaforge(ManaforgeRoute const& route, bool original)
     player.GetReputationMgr().SetReputation(sFactionStore.LookupEntry(route.Faction), 9000);
     Accept(player, giver, route.Quest);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The original Manaforge offer must check its prerequisite");
+    if (mode != CrystalLootMode::InventoryOnly)
+        LootManaforgeCrystal(player, route, false, false);
     player.SetRewardedQuest(route.Prior);
     Accept(player, giver, route.Quest);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The original Manaforge giver did not accept the route");
@@ -368,7 +494,30 @@ void CheckManaforge(ManaforgeRoute const& route, bool original)
         SelectManaforge(player, console);
         Require(!console.FindNearestCreature(route.Controller, 35.0f), "A missing crystal cannot be bypassed by selecting a hidden option");
     }
-    player.AddItem(route.Crystal, 1);
+    auto obtainCrystal = [&](bool petFinisher)
+    {
+        if (mode == CrystalLootMode::InventoryOnly)
+            player.AddItem(route.Crystal, 1);
+        else
+            LootManaforgeCrystal(player, route, true, petFinisher);
+    };
+    obtainCrystal(true);
+    if (mode != CrystalLootMode::InventoryOnly)
+    {
+        Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE &&
+            player.GetQuestObjectiveData(route.Quest, route.Controller) == 0, "Picking up the crystal must not shut down the forge");
+        Abandon(player, route.Quest);
+        if (mode == CrystalLootMode::Baseline)
+        {
+            Require(player.GetItemCount(route.Crystal) == 1, "The original quest must leave its looted crystal after abandonment");
+            std::cout << "COUNTERFACTUAL original Manaforge " << route.Quest << " leaves the looted crystal after abandonment\n";
+            return;
+        }
+        Require(!player.HasItemCount(route.Crystal, 1, true), "Abandonment must remove the looted crystal");
+        Accept(player, giver, route.Quest);
+        Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "A new acceptance must start without the previous crystal");
+        obtainCrystal(false);
+    }
     ClickManaforge(player, console);
     auto* controller = console.FindNearestCreature(route.Controller, 35.0f);
     if (original)
@@ -401,7 +550,7 @@ void CheckManaforge(ManaforgeRoute const& route, bool original)
         map.RemoveAllObjectsInRemoveList();
         Accept(player, giver, route.Quest);
         if (!player.HasItemCount(route.Crystal))
-            player.AddItem(route.Crystal, 1);
+            obtainCrystal(true);
         ClickManaforge(player, console);
         SelectManaforge(player, console);
         controller = console.FindNearestCreature(route.Controller, 35.0f);
@@ -423,7 +572,7 @@ void CheckManaforge(ManaforgeRoute const& route, bool original)
         Abandon(player, route.Quest);
         Accept(player, giver, route.Quest);
         if (!player.HasItemCount(route.Crystal))
-            player.AddItem(route.Crystal, 1);
+            obtainCrystal(false);
         ClickManaforge(player, console);
         SelectManaforge(player, console);
         controller = console.FindNearestCreature(route.Controller, 35.0f);
@@ -444,7 +593,43 @@ void CheckManaforge(ManaforgeRoute const& route, bool original)
             "Manaforge Ara must also publish smoke from the original upper marker");
     }
     Reward(player, giver, route.Quest);
+    if (mode == CrystalLootMode::Repaired)
+        Require(!player.HasItemCount(route.Crystal, 1, true), "The native reward must consume the one looted crystal");
     std::cout << "PASS Manaforge " << route.Quest << " crystal-gated gossip, actual channel, pet interruption, shutdown and turn-in\n";
+}
+
+void CheckManaforgeReputationSwitch()
+{
+    auto const& aldor = ManaforgeRoutes[0];
+    auto const& scryers = ManaforgeRoutes[1];
+    Map map(MapId, 301, 0, DIFFICULTY_NONE);
+    auto& karja = PlacedCreature(map, aldor.Giver, aldor.GiverSpawn);
+    auto& thalodien = PlacedCreature(map, scryers.Giver, scryers.GiverSpawn);
+    LootPlayer player(Session(), map, 10332029, karja.GetPosition());
+    InitializePlayer(player, RACE_HUMAN);
+    player.SetLevel(70);
+    auto& reputation = player.GetReputationMgr();
+    auto const* aldorFaction = sFactionStore.LookupEntry(aldor.Faction);
+    auto const* scryerFaction = sFactionStore.LookupEntry(scryers.Faction);
+    reputation.SetReputation(aldorFaction, 9000);
+    player.SetRewardedQuest(aldor.Prior);
+    Accept(player, karja, aldor.Quest);
+    Require(player.GetQuestStatus(aldor.Quest) == QUEST_STATUS_INCOMPLETE, "The original Aldor route must be accepted");
+    LootManaforgeCrystal(player, aldor, true, true);
+
+    reputation.SetReputation(aldorFaction, -6000);
+    reputation.SetReputation(scryerFaction, 9000);
+    player.SetRewardedQuest(scryers.Prior);
+    Accept(player, thalodien, scryers.Quest);
+    Require(player.GetQuestStatus(aldor.Quest) == QUEST_STATUS_INCOMPLETE &&
+        player.GetQuestStatus(scryers.Quest) == QUEST_STATUS_INCOMPLETE, "A reputation switch may retain the older accepted route");
+    Abandon(player, aldor.Quest);
+    Require(!player.HasItemCount(aldor.Crystal, 1, true) && player.GetQuestStatus(scryers.Quest) == QUEST_STATUS_INCOMPLETE &&
+        !player.GetQuestObjectiveData(scryers.Quest, scryers.Controller), "Abandonment removes the crystal while preserving the other assignment");
+    LootManaforgeCrystal(player, scryers, true, false);
+    Abandon(player, scryers.Quest);
+    Require(!player.HasItemCount(scryers.Crystal, 1, true), "The remaining branch removes the replenished crystal on abandonment");
+    std::cout << "PASS Manaforge reputation switch preserves the other accepted assignment and its crystal loot eligibility\n";
 }
 }
 
@@ -481,13 +666,19 @@ int main(int argc, char** argv)
         {
             LoadGameObjectModelList(argv[2]);
             HashMapHolder<GameObject>::SetSize(1024);
-            LoadManaforges();
+            auto const* crystalMode = std::getenv("LEGION_MANAFORGE_CRYSTALS_MODE");
+            auto const mode = !crystalMode ? CrystalLootMode::InventoryOnly :
+                std::string_view(crystalMode) == "baseline" ? CrystalLootMode::Baseline : CrystalLootMode::Repaired;
             bool const original = sConfigMgr->GetBoolDefault("NativeManaforges.Original", false);
+            Require(!original || mode == CrystalLootMode::InventoryOnly, "The legacy gossip baseline is separate from crystal loot");
+            LoadManaforges(mode);
             if (original)
-                CheckManaforge(ManaforgeRoutes[0], true);
+                CheckManaforge(ManaforgeRoutes[0], true, mode);
             else
                 for (auto const& route : ManaforgeRoutes)
-                    CheckManaforge(route, false);
+                    CheckManaforge(route, false, mode);
+            if (mode == CrystalLootMode::Repaired)
+                CheckManaforgeReputationSwitch();
         }
         else
         {

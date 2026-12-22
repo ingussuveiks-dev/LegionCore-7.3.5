@@ -1,6 +1,5 @@
 #define NETHERSTORM_TRANSFORM_NATIVE_SUPPORT_ONLY
 #include "NetherstormTransformsNative.cpp"
-#include <fstream>
 
 namespace
 {
@@ -45,16 +44,7 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration)
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + quests + ") OR "
         "(SourceTypeOrReferenceId IN(13,17) AND SourceEntry=" + route.NativeSpell + ")");
     if (migration)
-    {
-        for (int repeat = 0; repeat < 2; ++repeat)
-        {
-            std::ifstream sql(migration);
-            Require(bool(sql), "Cannot read the quest loot migration");
-            for (std::string statement; std::getline(sql, statement, ';');)
-                if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
-                    WorldDatabase.DirectExecute(statement.c_str());
-        }
-    }
+        ApplyQuestLootMigration(migration);
     auto const lootFilter = Trinity::StringFormat(" WHERE Entry=%u AND Item=%u", route.Creature, route.Item);
     auto const loot = WorldDatabase.Query(("SELECT Chance,QuestRequired,MinCount,MaxCount FROM creature_loot_template" + lootFilter).c_str());
     Require(loot && loot->GetRowCount() == 1 && loot->Fetch()[1].GetBool() && loot->Fetch()[2].GetUInt32() == 1 &&
@@ -82,57 +72,6 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration)
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "The original creature loot list must load");
     if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
         sConditionMgr->LoadConditions();
-}
-
-void Defeat(Creature& creature, LootPlayer& player, Unit& finisher)
-{
-    if (!finisher.IsValidAttackTarget(&creature))
-        std::cerr << "Attack admission: creature faction " << creature.getFaction()
-                  << ", finisher faction " << finisher.getFaction()
-                  << ", creature flags " << creature.GetUInt32Value(UNIT_FIELD_FLAGS)
-                  << ", reactions " << int(creature.GetReactionTo(&finisher)) << "/" << int(finisher.GetReactionTo(&creature))
-                  << ", phase masks " << creature.GetPhaseMask() << "/" << finisher.GetPhaseMask()
-                  << ", visible " << finisher.canSeeOrDetect(&creature) << ", alive " << creature.IsAlive() << '\n';
-    Require(finisher.IsValidAttackTarget(&creature), "The original creature must be attackable by the quest player or pet");
-    auto const damage = uint32(std::ceil(double(creature.GetHealth(&finisher)) *
-        std::max(1.0f, creature.GetHealthMultiplierForTarget(&finisher)))) + 1;
-    finisher.DealDamage(&creature, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-    Tick(player, 500);
-    Require(!creature.IsAlive(), "The real final blow must kill the creature");
-}
-
-void Respawn(Creature& creature)
-{
-    creature.RemoveCorpse(false);
-    creature.Respawn();
-    creature.Update(500);
-    Require(creature.IsAlive(), "The original creature must respawn for the next eligible kill");
-}
-
-bool LootQuestItem(LootPlayer& player, Creature& creature, uint32 itemId)
-{
-    WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
-    open.Unit = creature.GetGUID();
-    player.GetSession()->HandleLootUnit(open);
-    bool found = false;
-    for (auto* loot : {&creature.loot, player.GetPersonalLoot(creature.GetGUID())})
-        if (loot)
-        {
-            WorldPackets::Loot::LootResponse response;
-            loot->BuildLootResponse(response, &player, ALL_PERMISSION);
-            auto const slot = std::find_if(response.Items.begin(), response.Items.end(),
-                [itemId](auto const& item) { return item.Loot.ItemID == itemId; });
-            if (slot != response.Items.end())
-            {
-                WorldPackets::Loot::AutoStoreLootItem take{WorldPacket(CMSG_LOOT_ITEM)};
-                take.Loot.emplace_back(loot->GetGUID(), slot->LootListID);
-                player.GetSession()->HandleAutostoreLootItemOpcode(take);
-                found = true;
-                break;
-            }
-        }
-    player.GetSession()->DoLootRelease(creature.GetGUID());
-    return found;
 }
 
 void CheckQuestLoot(LootRoute const& route, bool baseline)
