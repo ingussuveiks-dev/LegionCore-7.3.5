@@ -33,6 +33,7 @@ class InstanceRewardAuditTest(unittest.TestCase):
             ((10190, 261207, 19595, 10, 28369), 3523, 19578, 23686, 18879, 21348, [34219, 6, 0, 0, 0, 0, 0, 0, 25, 0]),
             ((10255, 252821, 16992, 1, 23337), 3483, 16991, 13249, 16880, 12277, [34665, 3, 0, 0, 0, 0, 0, 0, 25, 0]),
             ((10369, 261656, 20680, 1, 29513), 3483, 19361, 22790, 19354, 22767, [35460, 6, 1, 0, 0, 35463, 0, 0, 6, 0]),
+            ((10426, 253250, 20983, 10, 29818), 3523, 20871, 27207, 20774, 26933, [35772, 3, 0, 0, 0, 0, 0, 0, 25, 38]),
         )
         for key, zone, giver, giver_spawn, original, original_spawn, effect in routes:
             with self.subTest(quest=key[0]):
@@ -53,8 +54,11 @@ class InstanceRewardAuditTest(unittest.TestCase):
                 if quest == 10369:
                     active = dict(condition, ConditionTypeOrReference=9, ConditionTarget=0, ConditionValue1=quest, ConditionValue2=0)
                     audit.conditions[17, 0, spell, 0].append(active)
+                if quest in (10369, 10426):
+                    preserve_combat = int(quest == 10369)
                     action = dict(id=2, link=0, event_type=8, event_phase_mask=0, event_chance=100, event_flags=0, event_param1=spell,
-                                  action_type=36, action_param1=credit, action_param2=1, action_param3=1, target_type=1, Difficulties="")
+                                  action_type=36, action_param1=credit, action_param2=preserve_combat, action_param3=preserve_combat,
+                                  target_type=1, Difficulties="")
                     audit.smart = {(0, original): [action]}
                 linked = []
                 audit.e = SimpleNamespace(linked_object_symbols=lambda symbols: linked.extend(symbols) or True)
@@ -64,7 +68,7 @@ class InstanceRewardAuditTest(unittest.TestCase):
                 self.assertEqual(evidence["giver"], [giver, giver_spawn])
                 self.assertEqual(evidence["source_placements"], [original_spawn])
                 self.assertEqual(evidence["transformed_actor"], credit)
-                self.assertEqual(len(linked), 3 if quest == 10369 else 2)
+                self.assertEqual(len(linked), 3 if quest in (10369, 10426) else 2)
 
                 audit.e.linked_object_symbols = lambda symbols: False
                 self.assertIsNone(audit.outland_transform_credit(*key))
@@ -79,6 +83,10 @@ class InstanceRewardAuditTest(unittest.TestCase):
                     active["ElseGroup"] = 1
                     self.assertIsNone(audit.outland_transform_credit(*key))
                     active["ElseGroup"] = 0
+                if quest == 10426:
+                    action["action_param1"] = original
+                    self.assertIsNone(audit.outland_transform_credit(*key))
+                    action["action_param1"] = credit
                 audit.spawns["npc"][original][0]["spawnMask"] = 0
                 self.assertIsNone(audit.outland_transform_credit(*key))
 

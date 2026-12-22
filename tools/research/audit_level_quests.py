@@ -1556,21 +1556,28 @@ class Audit:
             zone, giver, giver_spawn, original, spell = 3483, 19361, 22790, 19354, 35460
             effect = [spell, 6, 1, 0, 0, 35463, 0, 0, 6, 0]
             script = "SmartAI"
-            symbols = (("?SpellHit@SmartAI@@", "SmartAI.obj"), ("?ProcessAction@SmartScript@@", "SmartScript.obj"),
-                       ("?UpdateEntry@Creature@@", "Creature.obj"))
-            if self.creatures.get(original, {}).get("AIName") != script:
-                return None
-            if not any(integers(row, "id", "link", "event_type", "event_phase_mask", "event_chance", "event_flags",
-                                "event_param1", "action_type", "action_param1", "action_param2", "action_param3", "target_type")
-                       == [2, 0, 8, 0, 100, 0, spell, 36, credit, 1, 1, 1] and not row["Difficulties"]
-                       for row in self.smart.get((0, original), ())):
-                return None
             if not any(integers(row, "ElseGroup", "ConditionTypeOrReference", "ConditionTarget", "ConditionValue1",
                                 "ConditionValue2", "ConditionValue3", "NegativeCondition") == [0, 9, 0, quest, 0, 0, 0]
                        for row in self.conditions.get((17, 0, spell, 0), ())):
                 return None
+        elif (quest, objective, credit, amount, provided_item) == (10426, 253250, 20983, 10, 29818):
+            zone, giver, giver_spawn, original, spell = 3523, 20871, 27207, 20774, 35772
+            effect = [spell, 3, 0, 0, 0, 0, 0, 0, 25, 38]
+            script = "SmartAI"
         else:
             return None
+
+        if script == "SmartAI":
+            if self.creatures.get(original, {}).get("AIName") != script:
+                return None
+            preserve_combat = int(quest == 10369)
+            if not any(integers(row, "id", "link", "event_type", "event_phase_mask", "event_chance", "event_flags",
+                                "event_param1", "action_type", "action_param1", "action_param2", "action_param3", "target_type")
+                       == [2, 0, 8, 0, 100, 0, spell, 36, credit, preserve_combat, preserve_combat, 1] and not row["Difficulties"]
+                       for row in self.smart.get((0, original), ())):
+                return None
+            symbols = (("?SpellHit@SmartAI@@", "SmartAI.obj"), ("?ProcessAction@SmartScript@@", "SmartScript.obj"),
+                       ("?UpdateEntry@Creature@@", "Creature.obj"))
 
         def placements(entry):
             return sorted(number(row, "guid") for row in self.spawns["npc"].get(entry, ())
