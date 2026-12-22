@@ -1480,6 +1480,35 @@ class Audit:
         return {"map": 648, "corpse_entry": boss, "corpse_placements": placements, "item": item, "spell": spell,
                 "script": script, "linked_handlers": handlers}
 
+    def desolace_kodo_roundup_credit(self, quest, objective, credit, amount, provided_item):
+        if (quest, objective, credit, amount, provided_item) != (5561, 258025, 11627, 3, 13892):
+            return None
+        tame, tamer_aura, follow_aura, gossip_aura = 18153, 18172, 18377, 18362
+        if (not {tame, tamer_aura, follow_aura, gossip_aura}.issubset(self.spells) or
+                not any(effect[1:3] == [tame, 0] for effect in self.item_effects.get(provided_item, ()))):
+            return None
+        smeed, spawn = 11596, 173285
+        relations = {(relation["kind"], number(relation, "id")) for relation in self.relations.get(quest, ())}
+        if not {("npc_start", smeed), ("npc_end", smeed)} <= relations:
+            return None
+
+        def placements(entry):
+            return sorted(number(row, "guid") for row in self.spawns["npc"].get(entry, ())
+                          if integers(row, "map", "zoneId") == [1, 405] and number(row, "spawnMask"))
+
+        script = "npc_aged_dying_ancient_kodo"
+        wild = {entry: placements(entry) for entry in (4700, 4701, 4702)}
+        if (spawn not in placements(smeed) or not all(wild.values()) or
+                any(self.creatures.get(entry, {}).get("ScriptName") != script for entry in (*wild, credit))):
+            return None
+        handlers = ("?SpellHit@npc_aged_dying_ancient_kodoAI@", "?OnGossipHello@npc_aged_dying_ancient_kodo@@")
+        if not self.e.linked_object_symbols(tuple((handler, ("scripts:zone_desolace.obj", "zone_desolace.obj")) for handler in handlers)):
+            return None
+        self.record_script(script)
+        return {"map": 1, "zone": 405, "actors": wild, "receiver": [smeed, spawn], "tamed_actor": credit,
+                "item": provided_item, "spells": [tame, tamer_aura, follow_aura, gossip_aura],
+                "script": script, "linked_handlers": handlers}
+
     def durotar_second_sight_credit(self, quest, objective, credit, amount):
         if (quest, objective, credit, amount) != (40982, 281587, 102563, 1):
             return None
@@ -1844,6 +1873,8 @@ class Audit:
                     linked_credit = self.lost_isles_script_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if linked_credit is None:
                         linked_credit = self.durotar_second_sight_credit(quest, oid, entry, amount)
+                    if linked_credit is None:
+                        linked_credit = self.desolace_kodo_roundup_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if quest == 25184:
                         linked_credit = self.lost_isles_mine_cart_credit(quest, oid, entry, amount)
                         if linked_credit is None:

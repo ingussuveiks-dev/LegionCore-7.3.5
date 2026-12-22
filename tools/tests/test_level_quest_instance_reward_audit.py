@@ -49,6 +49,36 @@ class InstanceRewardAuditTest(unittest.TestCase):
                 audit.e.linked_object_symbols = lambda symbols: False
                 self.assertIsNone(audit.lost_isles_script_credit(*key))
 
+    def test_kodo_roundup_requires_real_wild_actors_smeed_and_linked_inspection(self):
+        audit = Audit.__new__(Audit)
+        audit.cpp_names = set()
+        script = "npc_aged_dying_ancient_kodo"
+        audit.creatures = {entry: {"ScriptName": script} for entry in (4700, 4701, 4702, 11627)}
+        audit.spells = {18153, 18172, 18377, 18362}
+        audit.item_effects = {13892: [[13892, 18153, 0, 0]]}
+        audit.relations = {5561: [{"kind": "npc_start", "id": "11596"}, {"kind": "npc_end", "id": "11596"}]}
+        placement = {"map": "1", "zoneId": "405", "spawnMask": "1"}
+        audit.spawns = {"npc": {entry: [dict(placement, guid=str(entry + 100000))] for entry in (4700, 4701, 4702)}}
+        audit.spawns["npc"][11596] = [dict(placement, guid="173285")]
+        objects = ("scripts:zone_desolace.obj", "zone_desolace.obj")
+        audit.e = SimpleNamespace(linked_object_symbols=lambda symbols: symbols == (
+            ("?SpellHit@npc_aged_dying_ancient_kodoAI@", objects),
+            ("?OnGossipHello@npc_aged_dying_ancient_kodo@@", objects)))
+        key = (5561, 258025, 11627, 3, 13892)
+        traced = audit.desolace_kodo_roundup_credit(*key)
+        self.assertEqual(traced["receiver"], [11596, 173285])
+        self.assertEqual(traced["actors"], {4700: [104700], 4701: [104701], 4702: [104702]})
+        self.assertIsNone(audit.desolace_kodo_roundup_credit(*key[:3], 2, key[4]))
+        for rows, field, invalid in ((audit.item_effects[13892][0], 2, 1),
+                                     (audit.spawns["npc"][4701][0], "zoneId", "14"),
+                                     (audit.spawns["npc"][11596][0], "guid", "1234"),
+                                     (audit.creatures[11627], "ScriptName", "")):
+            saved, rows[field] = rows[field], invalid
+            self.assertIsNone(audit.desolace_kodo_roundup_credit(*key))
+            rows[field] = saved
+        audit.e.linked_object_symbols = lambda symbols: False
+        self.assertIsNone(audit.desolace_kodo_roundup_credit(*key))
+
     def test_second_sight_requires_the_matching_aura_phased_actors_and_linked_credit(self):
         audit = Audit.__new__(Audit)
         script = "npc_100874_illidari_enforcer_dh_questline"
