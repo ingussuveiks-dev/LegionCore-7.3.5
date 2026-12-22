@@ -27,27 +27,30 @@ constexpr LootRoute SmithingHammer{10331,0,20463,26114,20409,25999,29365,54.9613
     "10331,10332,30052","0",0,0,530,68,0,10332,0,80.0f};
 constexpr LootRoute Farahlite{10293,10290,20067,25161,20202,25448,29164,76.9629f,false,"10290,10293,30052","0"};
 
-void LoadQuestLootFixture(LootRoute const& route, char const* migration)
+void ShadowQuestLootTable(std::string const& table, std::string const& filter)
 {
-    auto shadow = [](std::string const& table, std::string const& filter)
-    {
-        std::string const seed = "quest_loot_seed_" + table;
-        WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + seed + " LIKE " + table).c_str());
-        WorldDatabase.DirectExecute(("INSERT INTO " + seed + " SELECT * FROM " + table + " WHERE " + filter).c_str());
-        WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + table + " LIKE " + seed).c_str());
-        auto const definition = WorldDatabase.Query(("SHOW CREATE TABLE " + table).c_str());
-        Require(definition && definition->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
-            "The quest loot probe requires temporary world rows");
-        WorldDatabase.DirectExecute(("INSERT INTO " + table + " SELECT * FROM " + seed).c_str());
-    };
+    std::string const seed = "quest_loot_seed_" + table;
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + seed + " LIKE " + table).c_str());
+    WorldDatabase.DirectExecute(("INSERT INTO " + seed + " SELECT * FROM " + table + " WHERE " + filter).c_str());
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + table + " LIKE " + seed).c_str());
+    auto const definition = WorldDatabase.Query(("SHOW CREATE TABLE " + table).c_str());
+    Require(definition && definition->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"),
+        "The quest loot probe requires temporary world rows");
+    WorldDatabase.DirectExecute(("INSERT INTO " + table + " SELECT * FROM " + seed).c_str());
+}
+
+void LoadQuestLootFixture(LootRoute const& route, char const* migration, std::string const& extraConditions = {},
+    std::string const& extraCreatures = {}, uint32 extraLoot = 0)
+{
+    auto const& shadow = ShadowQuestLootTable;
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     std::string const quests = "(" + std::string(route.FamilyQuests) + ")";
     for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
         shadow(table, "ID IN" + quests);
     shadow("quest_objectives", "QuestID IN" + quests);
     shadow("quest_visual_effect", "ID=251645");
-    shadow("creature", Trinity::StringFormat("map IN(%u,%u) AND guid IN(%u,%u,%u)", route.Map, route.CreatureMap,
-        route.CreatureSpawn, route.GiverSpawn, route.ExtraSpawn));
+    shadow("creature", Trinity::StringFormat("map IN(%u,%u) AND guid IN(%u,%u,%u%s)", route.Map, route.CreatureMap,
+        route.CreatureSpawn, route.GiverSpawn, route.ExtraSpawn, extraCreatures.c_str()));
     shadow("creature_queststarter", "quest IN" + quests);
     shadow("creature_questender", "quest IN" + quests);
     if (route.QuestObject)
@@ -56,12 +59,12 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration)
         shadow("gameobject_queststarter", "id=" + std::to_string(route.QuestObject));
     }
     auto const creatureEntry = std::to_string(route.Creature);
-    shadow("creature_loot_template", "Entry=" + creatureEntry + " OR Item=" + std::to_string(route.Item));
+    shadow("creature_loot_template", Trinity::StringFormat("Entry IN(%u,%u) OR Item=%u", route.Creature, extraLoot, route.Item));
     if (route.ExtraSpawn)
         shadow("smart_scripts", "source_type=0 AND entryorguid IN(" + creatureEntry + ",-" + std::to_string(route.ExtraSpawn) + ")");
-    shadow("conditions", "(SourceTypeOrReferenceId=1 AND SourceGroup=" + creatureEntry + ") OR "
+    shadow("conditions", "(SourceTypeOrReferenceId=1 AND SourceEntry=" + std::to_string(route.Item) + ") OR "
         "(SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN" + quests + ") OR "
-        "(SourceTypeOrReferenceId IN(13,17) AND SourceEntry=" + route.NativeSpell + ")");
+        "(SourceTypeOrReferenceId IN(13,17) AND SourceEntry=" + route.NativeSpell + ")" + extraConditions);
     if (migration)
         ApplyQuestLootMigration(migration);
     if (route.ExtraSpawn)
@@ -110,7 +113,7 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration)
         sSmartScriptMgr->LoadSmartAIFromDB();
     }
     Require((LootTemplates_Creature.*Access(LoadLootTableTag{}))() > 0, "The original creature loot list must load");
-    if (WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
+    if (extraConditions.empty() && WorldDatabase.Query("SELECT 1 FROM conditions LIMIT 1"))
         sConditionMgr->LoadConditions();
 }
 
