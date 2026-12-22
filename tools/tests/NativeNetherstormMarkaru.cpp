@@ -12,6 +12,8 @@ struct LootRoute
     char const* NativeSpell;
     uint32 QuestObject = 0, QuestObjectSpawn = 0;
     uint32 Map = MapId, Level = 68, Reputation = 0, NextQuest = 0, ExtraSpawn = 0;
+    float RepairedChance = 100.0f;
+    uint32 CreatureMap = Map, LootMode = 0;
 };
 
 constexpr LootRoute Markaru{10429,10427,20871,27207,20775,27003,29768,91.4894f,false,"10426,10427,10429,30052","36627"};
@@ -21,6 +23,8 @@ constexpr LootRoute Annihilator{10261,0,19645,23743,18856,21115,28787,55.9175f,f
 constexpr LootRoute Tiara{543,0,2285,265851,2417,131648,3684,71.5398f,false,"543,30052","0",0,0,0,35,0,0,344217};
 constexpr LootRoute Roster{10189,11039,19468,23403,19635,23729,28376,40.6489f,false,
     "10189,10193,10194,10197,10198,10200,10329,10330,10338,10365,10652,11039,30052","0",0,0,530,68,934,10193};
+constexpr LootRoute SmithingHammer{10331,0,20463,26114,20409,25999,29365,54.9613f,false,
+    "10331,10332,30052","0",0,0,530,68,0,10332,0,80.0f};
 
 void LoadQuestLootFixture(LootRoute const& route, char const* migration)
 {
@@ -41,8 +45,8 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration)
         shadow(table, "ID IN" + quests);
     shadow("quest_objectives", "QuestID IN" + quests);
     shadow("quest_visual_effect", "ID=251645");
-    shadow("creature", Trinity::StringFormat("map=%u AND guid IN(%u,%u,%u)", route.Map, route.CreatureSpawn,
-        route.GiverSpawn, route.ExtraSpawn));
+    shadow("creature", Trinity::StringFormat("map IN(%u,%u) AND guid IN(%u,%u,%u)", route.Map, route.CreatureMap,
+        route.CreatureSpawn, route.GiverSpawn, route.ExtraSpawn));
     shadow("creature_queststarter", "quest IN" + quests);
     shadow("creature_questender", "quest IN" + quests);
     if (route.QuestObject)
@@ -66,11 +70,12 @@ void LoadQuestLootFixture(LootRoute const& route, char const* migration)
             "The original and repaired Grel'borg must load their own combat rows");
     }
     auto const lootFilter = Trinity::StringFormat(" WHERE Entry=%u AND Item=%u", route.Creature, route.Item);
-    auto const loot = WorldDatabase.Query(("SELECT Chance,QuestRequired,MinCount,MaxCount FROM creature_loot_template" + lootFilter).c_str());
+    auto const loot = WorldDatabase.Query(("SELECT Chance,QuestRequired,MinCount,MaxCount,LootMode FROM creature_loot_template" + lootFilter).c_str());
     Require(loot && loot->GetRowCount() == 1 && loot->Fetch()[1].GetBool() && loot->Fetch()[2].GetUInt32() == 1 &&
-        loot->Fetch()[3].GetUInt32() == 1, "The original creature must have one quest-only item in its loot list");
+        loot->Fetch()[3].GetUInt32() == 1 && loot->Fetch()[4].GetUInt32() == route.LootMode,
+        "The original creature must have one quest-only item in the appropriate loot mode");
     if (migration)
-        Require(loot->Fetch()[0].GetFloat() == 100.0f, "Every eligible corpse must contain its quest item");
+        Require(loot->Fetch()[0].GetFloat() == route.RepairedChance, "The repaired loot row must match the archival drop chance");
     else
     {
         Require(std::abs(loot->Fetch()[0].GetFloat() - route.OriginalChance) < 0.00005f, "The original chance is required for the baseline");
@@ -205,20 +210,38 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
         creature.SetPhaseMask(1, true);
     }
 
+    auto lootFromEligibleCorpse = [&](bool petFinisher)
+    {
+        unsigned const maxAttempts = !baseline && route.RepairedChance < 100.0f ? 24 : 1;
+        for (unsigned attempt = 0; attempt < maxAttempts; ++attempt)
+        {
+            if (attempt)
+                Respawn(creature);
+            MovePlayer(player, creature);
+            if (petFinisher)
+            {
+                ResearchPet pet(player, map);
+                pet.setFaction(player.getFaction());
+                Defeat(creature, player, pet);
+            }
+            else
+                Defeat(creature, player, player);
+            Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(route.Item),
+                "Death alone must not grant the quest item");
+            if (LootQuestItem(player, creature, route.Item))
+            {
+                Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && player.GetItemCount(route.Item) == 1,
+                    "The eligible player must loot exactly one item and complete the objective");
+                Require(!LootQuestItem(player, creature, route.Item) && player.GetItemCount(route.Item) == 1,
+                    "Looting the corpse again must not duplicate the quest item");
+                return;
+            }
+        }
+        Require(false, "The eligible player must receive the quest item from the original corpse");
+    };
     if (route.ExtraSpawn && !baseline)
         CheckTiaraCombat(creature, player);
-    MovePlayer(player, creature);
-    {
-        ResearchPet pet(player, map);
-        pet.setFaction(player.getFaction());
-        Defeat(creature, player, pet);
-    }
-    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(route.Item),
-        "Death alone must not grant the quest item");
-    Require(LootQuestItem(player, creature, route.Item) && player.GetItemCount(route.Item) == 1 &&
-        player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "The owner of the pet killer must loot exactly one quest item");
-    Require(!LootQuestItem(player, creature, route.Item) && player.GetItemCount(route.Item) == 1,
-        "Looting the corpse again must not duplicate the quest item");
+    lootFromEligibleCorpse(true);
 
     Abandon(player, route.Quest);
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "The normal abandonment packet must remove the accepted quest");
@@ -234,20 +257,18 @@ void CheckQuestLoot(LootRoute const& route, bool baseline)
     Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(route.Item),
         "Reacceptance must start without a stale item");
     Respawn(creature);
-    MovePlayer(player, creature);
-    Defeat(creature, player, player);
-    Require(LootQuestItem(player, creature, route.Item) && player.GetItemCount(route.Item) == 1,
-        "The fresh attempt must loot one new item from the actual corpse");
+    lootFromEligibleCorpse(false);
     Reward(player, giver, route.Quest);
     Require(player.GetQuestRewardStatus(route.Quest) && !player.HasItemCount(route.Item, 1, true),
         "The original giver must reward the quest and consume the item");
     if (route.NextQuest)
         Require(giver.hasQuest(route.NextQuest) && player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(route.NextQuest), false),
-            "Thalodien must offer the actual successor after turning in the roster");
+            "The original questgiver must offer the actual successor after turn-in");
     std::cout << "PASS " << creature.GetName() << " quest admission, visibility, ineligible and pet kills, corpse loot, abandonment, retry and native reward\n";
 }
 }
 
+#ifndef NATIVE_CREATURE_QUEST_LOOT_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     int status = EXIT_SUCCESS;
@@ -268,15 +289,20 @@ int main(int argc, char** argv)
         bool const annihilator = std::getenv("LEGION_ANNIHILATOR_SERVO") != nullptr;
         bool const tiara = std::getenv("LEGION_PERENOLDE_TIARA") != nullptr;
         bool const roster = std::getenv("LEGION_BNAAR_ROSTER") != nullptr;
-        Require(int(doomclaw) + int(annihilator) + int(tiara) + int(roster) <= 1, "Select a single quest loot route");
-        auto const* migration = std::getenv(tiara ? "LEGION_PERENOLDE_TIARA_MIGRATION" : roster ? "LEGION_BNAAR_ROSTER_MIGRATION" :
+        bool const hammer = std::getenv("LEGION_KIRINVAR_HAMMER") != nullptr;
+        Require(int(doomclaw) + int(annihilator) + int(tiara) + int(roster) + int(hammer) <= 1, "Select a single quest loot route");
+        auto const* migration = std::getenv(hammer ? "LEGION_KIRINVAR_HAMMER_MIGRATION" :
+            tiara ? "LEGION_PERENOLDE_TIARA_MIGRATION" : roster ? "LEGION_BNAAR_ROSTER_MIGRATION" :
             annihilator ? "LEGION_ANNIHILATOR_SERVO_MIGRATION" :
             doomclaw ? "LEGION_DOOMCLAW_QUEST_LOOT_MIGRATION" : "LEGION_MARKARU_HEART_MIGRATION");
-        LootRoute const& route = tiara ? Tiara : roster ? Roster : annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
+        LootRoute const& route = hammer ? SmithingHammer : tiara ? Tiara : roster ? Roster : annihilator ? Annihilator : doomclaw ? Doomclaw : Markaru;
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe({{route.Map,{}}});
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{route.Map,{}}});
         HashMapHolder<Player>::SetSize(32);
         GameTime::UpdateGameTimers();
+        sWorld->setRate(RATE_DROP_ITEM_POOR, 1.0f);
+        sWorld->setRate(RATE_DROP_ITEM_NORMAL, 1.0f);
+        sWorld->setRate(RATE_DROP_ZONE_LOOT, 1.0f);
         if (route.QuestObject)
         {
             LoadGameObjectModelList(argv[2]);
@@ -289,3 +315,4 @@ int main(int argc, char** argv)
     CharacterDatabase.Close(); LoginDatabase.Close(); HotfixDatabase.Close(); WorldDatabase.Close();
     return status;
 }
+#endif
