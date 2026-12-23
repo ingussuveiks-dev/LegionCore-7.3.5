@@ -83,6 +83,7 @@ public:
             stage = elapsed = retry = tries = 0;
             busy = sceneOwned = false;
             claimant.Clear(); item.Clear(); attempt.reset();
+            go->ForceValuesUpdateAtIndex(OBJECT_FIELD_DYNAMIC_FLAGS);
             if (ownAura)
                 player->RemoveAurasDueToSpell(209684);
         }
@@ -100,6 +101,10 @@ public:
             if (!stage && type == SharasdalLoot::Stored)
                 stored = guid;
         }
+        uint32 GetData(uint32 type) override
+        {
+            return type == SharasdalLoot::PickupAvailable && stage == 0;
+        }
         void Begin(Player* player)
         {
             if (stage || !SharasdalAcquisition::CanTake(player, go) || player->HasAura(209684)) return;
@@ -113,9 +118,13 @@ public:
             stored.Clear();
             claimant = player->GetGUID(); item = parent->GetGUID(); attempt = status->ScriptLifetime;
             stage = 1; elapsed = retry = tries = 0;
+            go->ForceValuesUpdateAtIndex(OBJECT_FIELD_DYNAMIC_FLAGS);
             // The already-at-destination case has no native jump. Play the
             // same acquisition scene only for this real stored-item claimant.
-            uint32 spell = player->GetExactDist(go) < 0.01f ? 209684 : 209683;
+            SpellTargetPosition const* landing = sSpellMgr->GetSpellTargetPosition(209683);
+            bool const atLanding = landing && landing->target_mapId == player->GetMapId() &&
+                player->GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 0.01f;
+            uint32 const spell = atLanding ? 209684 : 209683;
             if (player->CastSpell(player, spell, true) != SPELL_CAST_OK)
             {
                 Cancel(player);

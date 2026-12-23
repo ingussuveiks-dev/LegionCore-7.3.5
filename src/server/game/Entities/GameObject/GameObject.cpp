@@ -66,6 +66,8 @@
 #include "PoolMgr.h"
 #include "QuestData.h"
 #include "Random.h"
+#include "ScenarioMgr.h"
+#include "SharasdalLoot.h"
 #include "ScriptMgr.h"
 #include "ScriptsData.h"
 #include "SmartAI.h"
@@ -271,6 +273,12 @@ bool IsQuestLootChest(GameObject const& object)
 {
     return IsQuestGrainSack(object) || IsImperialLotus(object) || IsHeartOfTheMagnaron(object) ||
         ElementalPowerExtraction::IsChest(object) || GetRequiredLootQuest(object) != 0;
+}
+
+bool IsSharasdalPickup(GameObject const& object)
+{
+    return object.GetMapId() == SharasdalLoot::Map && object.GetEntry() == SharasdalLoot::Chest &&
+        object.GetDBTableGUIDLow() == SharasdalLoot::Spawn;
 }
 
 bool IsAridenCampObject(GameObject const* object)
@@ -571,8 +579,11 @@ bool GameObject::Create(ObjectGuid::LowType guidlow, uint32 name_id, Map* map, u
         return false;
     }
 
-    SetWorldRotationAngles(NormalizeOrientation(GetOrientation()), 0.0f, 0.0f);
-    // SetWorldRotation(rotation.x, rotation.y, rotation.z, rotation.w);
+    if (data && map->GetId() == SharasdalLoot::Map && goinfo->entry == SharasdalLoot::Chest &&
+        m_DBTableGuid == SharasdalLoot::Spawn)
+        SetWorldRotation(rotation.x, rotation.y, rotation.z, rotation.w);
+    else
+        SetWorldRotationAngles(NormalizeOrientation(GetOrientation()), 0.0f, 0.0f);
 
     // For most of gameobjects is (0, 0, 0, 1) quaternion, there are only some transports with not standard rotation
     G3D::Quat parentRotation(0.0f, 0.0f, 0.0f, 1.0f);
@@ -2343,6 +2354,18 @@ bool Siegebreaker::CanSabotage(GameObject const& engine, Player const& player)
 
 bool GameObject::ActivateToQuest(Player* target) const
 {
+    if (IsSharasdalPickup(*this))
+    {
+        Scenario const* scenario = sScenarioMgr->GetScenario(GetInstanceId());
+        GameObjectAI* ai = AI();
+        return scenario && scenario->GetScenarioId() == 1066 && scenario->GetCurrentStep() == 5 &&
+            target->IsAlive() && target->getClass() == CLASS_SHAMAN && target->GetMap() == GetMap() &&
+            target->InSamePhase(this) && !target->GetQuestRewardStatus(40341) &&
+            (target->GetQuestStatus(40341) == QUEST_STATUS_INCOMPLETE ||
+                target->GetQuestStatus(40341) == QUEST_STATUS_COMPLETE) &&
+            !HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE) && ai && ai->GetData(SharasdalLoot::PickupAvailable);
+    }
+
     if (InvisibleRamparts::IsCrystal(GetMapId(), GetEntry(), GetDBTableGUIDLow()))
         return InvisibleRamparts::CanCarryCrystal(*target);
 
@@ -4399,7 +4422,8 @@ void GameObject::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* t
     bool const invasionBanner = MardumInvasionBanner::IsBanner(*this);
     bool const sagaGrave = TruthguardSaga::IsGrave(GetMapId(), GetEntry(), GetDBTableGUIDLow());
     bool const rampartsCrystal = InvisibleRamparts::IsCrystal(GetMapId(), GetEntry(), GetDBTableGUIDLow());
-    bool const personalFlags = campObject || IsQuestLootChest(*this) || invasionBanner || sagaGrave || rampartsCrystal;
+    bool const personalFlags = campObject || IsQuestLootChest(*this) || invasionBanner || sagaGrave || rampartsCrystal ||
+        IsSharasdalPickup(*this);
     bool const bannerUsed = invasionBanner && (target->GetQuestRewardStatus(MardumInvasionBanner::Quest) ||
         target->GetQuestObjectiveData(MardumInvasionBanner::Quest, GetEntry()) > 0);
     bool const unavailable = (campObject && !CanUseAridenCampObject(this, target)) ||
