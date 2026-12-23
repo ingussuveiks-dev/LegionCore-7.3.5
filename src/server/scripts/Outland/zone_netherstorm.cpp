@@ -1636,6 +1636,8 @@ public:
 };
 }
 
+#include "netherstorm_salhadaar.h"
+
 void AddSC_netherstorm()
 {
     new go_manaforge_control_console();
@@ -1650,4 +1652,8 @@ void AddSC_netherstorm()
     new go_captain_tyralius_prison();
     new npc_protectorate_demolitionist();
     new spell_elemental_power_extractor();
+    new NetherstormSalhadaar::npc_nexus_king_salhadaar();
+    new NetherstormSalhadaar::go_protectorate_disruptor();
+    using NetherstormSalhadaar::spell_protectorate_disruptor;
+    RegisterSpellScript(spell_protectorate_disruptor);
 }

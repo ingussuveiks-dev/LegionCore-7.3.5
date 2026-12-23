@@ -101,6 +101,7 @@
 #include "SkillExtraItems.h"
 #include "SocialMgr.h"
 #include "Spell.h"
+#include "NetherstormSalhadaar.h"
 #include "StormwindImposterHay.h"
 #include "NespirahEscape.h"
 #include "LosingGround.h"
@@ -6163,6 +6164,33 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
         ExecuteLogEffectSummonObject(effIndex, pGameObj);
         TakeCastItem(true);
         azrajarPlanter->RewardPlayerAndGroupAtEvent(AzrajarStandard::BannerCredit, azrajarPlanter);
+    }
+    else if (m_spellInfo->Id == NetherstormSalhadaar::PlaceDisruptor &&
+        gameobject_id == NetherstormSalhadaar::DisruptorObject && map->GetId() == NetherstormSalhadaar::MapId)
+    {
+        Player* player = m_caster->ToPlayer();
+        if (!player || !player->IsAlive() || player->GetQuestStatus(NetherstormSalhadaar::Quest) != QUEST_STATUS_INCOMPLETE ||
+            !m_CastItem || m_CastItem->GetEntry() != NetherstormSalhadaar::Disruptor ||
+            player->GetItemByGuid(m_CastItem->GetGUID()) != m_CastItem)
+        {
+            delete pGameObj;
+            return;
+        }
+
+        pGameObj->SetPhaseId(player->GetPhases(), false);
+        pGameObj->SetSummonerGUID(player->GetGUID());
+        // A placed disruptor acts once and must expire even if its spell has no duration.
+        if (duration <= 0)
+            pGameObj->SetRespawnTime(5);
+        player->BindQuestObject(NetherstormSalhadaar::Quest, pGameObj, false);
+        pGameObj->ClearVisibleOnlyForSomePlayers();
+        if (!map->AddToMap(pGameObj))
+        {
+            pGameObj->CleanupsBeforeDelete();
+            delete pGameObj;
+            return;
+        }
+        ExecuteLogEffectSummonObject(effIndex, pGameObj);
     }
     else if (Player* foodOwner = lunchOwner ? lunchOwner : carcassOwner)
     {
