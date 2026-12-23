@@ -49,3 +49,11 @@ No četrām 9.–11. decembra atkāpšanās kopijām izņemti 15 būves faili ar
 Arhivētas un pārbaudītas 32 diagnostikas datnes. Pēc dzēšanas sakrita visu 214 aizsargāto failu kontrolsummas. Spēles serveri un kompilācija nedarbojās, un darba avāriju mapē bija 0 failu.
 
 Lokālais arhīvs ir `build-extractors/bin/Release/fixed/2026-12-23-retired-silver-hand-builds/`. Dzēšanas manifesta SHA-256 ir `11785230F910DEA87175DC106F107862972C434FEAD663B2C9F8E9B6FC85AAEE`. Diagnostikas manifesta SHA-256 ir `BEB2765FEB124C7CD9D3165B8C6564ACC44671B1EEA210EF878B6E6F3035D672`.
+
+## Šamaņa apmācības starpbūves
+
+No divām 15. decembra šamaņa apmācības būvju mapēm noņemti seši starpfaili ar kopējo apjomu 949 806 667 baiti. Pārbaudīti publicētie Hex mērķa un lidojuma pārejas labojumi `8ce490f3a` un `38500e7ea`. Dzēsto failu ceļi nebija aktīvās Release saites vai sagatavotās Sharas’dal būves ievadēs. Paturēta sākotnējā lidojuma atkāpšanās kopija turpmākam klienta salīdzinājumam.
+
+Arhivētas un pārbaudītas deviņas diagnostikas datnes. Pēc dzēšanas sakrita visu 214 aizsargāto failu kontrolsummas. Spēles serveri un kompilācija nedarbojās, un darba avāriju mapē bija 0 failu.
+
+Lokālais arhīvs ir `build-extractors/bin/Release/fixed/2026-12-23-retired-shaman-boost-stages/`. Dzēšanas manifesta SHA-256 ir `C15B47A54FB64A86BB7DAB5BA93D2F9C8CE1C8D0298BB457C2D26271AB793503`. Diagnostikas manifesta SHA-256 ir `6DD71D7DFB67BC8F071CF1BB67121444067802DB27D937C57D16A6A15D532F4D`.
