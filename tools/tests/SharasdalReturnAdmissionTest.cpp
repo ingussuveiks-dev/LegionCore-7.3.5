@@ -6,9 +6,16 @@ struct SpellClickInfo{uint32 spellId=210252,castFlags=1;bool relation=true;bool 
 using SpellClickInfoContainer=std::multimap<uint32,SpellClickInfo>;
 using SpellClickInfoMapBounds=std::pair<SpellClickInfoContainer::const_iterator,SpellClickInfoContainer::const_iterator>;
 struct ObjectMgr{SpellClickInfoContainer clicks{{105819,{}}};SpellClickInfoMapBounds GetSpellClickInfoMapBounds(uint32 id){return clicks.equal_range(id);}}objects;auto*sObjectMgr=&objects;
-struct QuestObjective{uint32 ObjectID;int8 StorageIndex;};struct Quest{std::vector<QuestObjective>objectives{{105805,0},{105787,1},{105806,2},{111286,3}};auto const&GetObjectives()const{return objectives;}}quest;
-struct QuestStore{Quest const*GetQuestTemplate(uint32 id){return id==40341?&quest:nullptr;}}questStore;auto*sQuestDataStore=&questStore;
+struct QuestObjective{uint32 ObjectID;int8 StorageIndex;};struct Quest{std::vector<QuestObjective>objectives{{105805,0},{105787,1},{105806,2},{111286,3}};auto const&GetObjectives()const{return objectives;}}artifactQuest;
+struct QuestStore{Quest const*GetQuestTemplate(uint32 id){return id==40341?&artifactQuest:nullptr;}}questStore;auto*sQuestDataStore=&questStore;
 #include "QuestObjective.inc"
+namespace TruthguardSaga
+{
+    bool IsDalaranMount(uint32, uint32 entry, uint32) { assert(entry == 105819); return false; }
+    bool IsShrineMount(uint32, uint32 entry, uint32) { assert(entry == 105819); return false; }
+    bool CanDepartDalaran(Player const&) { assert(false); return false; }
+    bool CanReturnFromShrine(Player const&) { assert(false); return false; }
+}
 #include "CanSee.inc"
 #include "Click.inc"
 bool Refresh(Creature* obj){bool buildUpdateBlock=false;

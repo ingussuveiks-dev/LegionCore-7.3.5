@@ -1,10 +1,10 @@
-param([string]$OutputDirectory='')
+param([string]$OutputDirectory='', [string]$ReleaseLinkResponse='')
 $ErrorActionPreference='Stop';$repo=[IO.Path]::GetFullPath("$PSScriptRoot/../..")
 if(!$OutputDirectory){$OutputDirectory="$repo/build-extractors/runtime-test/sharasdal-acquisition-catalog"};$out=[IO.Path]::GetFullPath($OutputDirectory);New-Item -ItemType Directory -Force $out|Out-Null
 $prior=$env:LEGION_DIALOGUE_CONFIG
 try{
  $env:LEGION_DIALOGUE_CONFIG="$repo/build-extractors/bin/Release/worldserver.conf"
- foreach($name in @('SharasdalPickupCatalog','SharasdalReturnCatalog','SharasdalPickupSurface')){& "$repo/tools/research/Read-LegionLegendaryCatalog.ps1" -SourceFile "$name.cpp" -ProbeName $name -OutputFile "$out/$name.tsv";if(!$?){throw "Native $name failed"}}
+ foreach($name in @('SharasdalPickupCatalog','SharasdalReturnCatalog','SharasdalPickupSurface')){& "$repo/tools/research/Read-LegionLegendaryCatalog.ps1" -SourceFile "$name.cpp" -ProbeName $name -BuildDirectory "$out/build" -ReleaseLinkResponse $ReleaseLinkResponse -OutputFile "$out/$name.tsv";if(!$?){throw "Native $name failed"}}
 }finally{$env:LEGION_DIALOGUE_CONFIG=$prior}
 $rows=Get-Content "$out/SharasdalPickupCatalog.tsv"
 foreach($row in @(

@@ -16,8 +16,9 @@ $hostSource=$hostSource.Replace('    bool IsPlayer()', '    bool isType(uint32 m
 $hostSource=$hostSource.Replace('identity==206448&&effect==0','identity==209684&&effect==0')
 $hostSource=$hostSource.Replace('uint32 map=1539,classMask=1','uint32 map=1600,classMask=64').Replace('alive=true,aura=true','alive=true,aura=false')
 $hostSource=$hostSource.Replace('identity=1037,step=9','identity=1066,step=6')
-$hostSource=$hostSource.Replace('struct Creature : Unit {','struct Creature : Unit {uint32 GetEntry()const override{return 105819;}uint32 GetGUID()const override{return 2;} bool clickable=true;bool HasFlag(uint32,uint32)const{return clickable;}bool isCanTrainingOf(Player const*,bool)const{return false;}')
+$hostSource=$hostSource.Replace('struct Creature : Unit {','struct Creature : Unit {uint32 GetEntry()const override{return 105819;}uint32 GetGUID()const override{return 2;}uint32 GetDBTableGUIDLow()const{return 362097;} bool clickable=true;bool HasFlag(uint32,uint32)const{return clickable;}bool isCanTrainingOf(Player const*,bool)const{return false;}')
 $hostSource=$hostSource.Replace('    uint32 quest=41105','    uint32 objective=1;bool owned=true,bank=false;bool HasItemCount(uint32 id,uint32 count,bool withBank)const{assert(id==128911&&count==1);return owned||(withBank&&bank);} int32 GetQuestObjectiveData(uint32,uint32)const;int32 GetQuestObjectiveData(struct Quest const*,int8 index)const{assert(index==1);return objective;} bool canSeeSpellClickOn(Creature const*)const; uint32 quest=40341')
+$hostSource=$hostSource.Replace('quest=40341','questId=40341').Replace('identity==quest','identity==questId')
 $hostSource=$hostSource.Replace('explicit ConditionSourceInfo(Unit* actor):mConditionTargets{actor,nullptr}', 'explicit ConditionSourceInfo(Unit* actor,Unit* other=nullptr):mConditionTargets{actor,other}')
 $hostSource=$hostSource.Replace('struct ConditionMgr {','using CreatureSpellConditionContainer=std::map<uint32,ConditionTypeContainer>;struct ConditionMgr {CreatureSpellConditionContainer SpellClickEventConditionStore;ConditionList GetConditionsForSpellClickEvent(uint32,uint32);')
 $hostSource=$hostSource.Replace('#include "NotGroupedConditions.inc"','#include "NotGroupedConditions.inc"' + "`n#include `"SpellClickConditions.inc`"")
@@ -34,7 +35,10 @@ $player=Get-Content "$repo/src/server/game/Entities/Player/Player.cpp" -Raw
 $refresh=Block $player 'void Player::UpdateForQuestWorldObjects('
 [IO.File]::WriteAllText("$out/Refresh.inc",(Section $refresh '            if (obj->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK))' '            if (!buildUpdateBlock && obj->HasFlag(UNIT_FIELD_NPC_FLAGS2,'))
 $unit=Get-Content "$repo/src/server/game/Entities/Unit/Unit.cpp" -Raw;$click=Block $unit 'bool Unit::HandleSpellClick('
-[IO.File]::WriteAllText("$out/Click.inc",$click.Substring(0,$click.IndexOf('        SpellInfo const* spellEntry'))+"        assert(caster==clicker&&target==this&&origCasterGUID==clicker->GetGUID());++caster->casts;res=true;return res;`n    }`n    return res;`n}`n")
+# The fixture is the Sharas'dal bubble. Execute the generic spell-click
+# admission body after the special handlers for other creatures.
+$sharedClick=Section $click '    bool res = false;' '        SpellInfo const* spellEntry'
+[IO.File]::WriteAllText("$out/Click.inc","bool Unit::HandleSpellClick(Unit* clicker, int8 seatId) {`n        assert(GetEntry()==105819 && seatId<0);`n"+$sharedClick+"        assert(caster==clicker&&target==this&&origCasterGUID==clicker->GetGUID());++caster->casts;res=true;return res;`n    }`n    return res;`n}`n")
 $flags=Section $unit '            if (index == UNIT_FIELD_NPC_FLAGS)' '            else if (index == UNIT_FIELD_NPC_FLAGS2)'
 [IO.File]::WriteAllText("$out/Flags.inc",$flags)
 if(!(Get-Content "$repo/src/server/game/Entities/Object/Updates/UpdateFieldFlags.cpp" -Raw).Contains('UF_FLAG_PUBLIC | UF_FLAG_DYNAMIC,                       // UNIT_FIELD_NPC_FLAGS')){throw 'Native NPC flags are no longer dynamic'}
