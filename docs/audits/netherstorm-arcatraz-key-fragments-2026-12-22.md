@@ -12,7 +12,9 @@ The canonical Release applied the migration, reached readiness and shut down wit
 
 The native test evidence was archived and its generated executable, object and map were removed. The joint cleanup records are in `build-extractors/bin/Release/fixed/2026-12-22-culuthas-arcatraz-key/`.
 
-The later *Harbinger of Doom* record 10882 is flagged unavailable and has an A'dal turn-in but no start relation in the working world, TDB 735.00 or TDB 1210.26091. Quest 10704 has no authored next-offer link to it. Its availability needs separate source evidence.
+## Harbinger of Doom
+
+The local Legion TDB 735.00 `disables` table explicitly marks 10882 as deprecated, and TDB 1210.26091 carries the same record. Live readback found the quest's unavailable flag `0x4000`, A'dal's end relation, and one kill objective for Harbinger Skyriss 20912. There is no live start relation. Its addon records 10704 as a prerequisite, while 10704's next-quest field is zero. These records establish that the Legion audit should leave this deprecated quest outside the playable key chain. This audit added no offer or other data for 10882.
 
 ## Client verification
 
