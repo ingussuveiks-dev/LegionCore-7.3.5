@@ -41,3 +41,11 @@ Lokālais dzēšanas manifests ir `build-extractors/bin/Release/fixed/2026-12-22
 Pārbaudītas 15 arhivēto diagnostikas datņu kopijas. Pēc dzēšanas sakrita visu 214 aizsargāto failu kontrolsummas, tostarp darba bināriem, konfigurācijām, gala saites ievadēm, abām jaunākajām atjaunošanas kopijām un jauktajam `DBErrors.log`. Serveri un kompilācija nedarbojās, un darba avāriju mapē bija 0 failu.
 
 Lokālais arhīvs ir `build-extractors/bin/Release/fixed/2026-12-23-retired-december-9-builds/`. Dzēšanas manifesta SHA-256 ir `FBCD778F2197BAE06690B858F480D78A6BAFB499C17066E75D981928CF5C637E`. Diagnostikas manifesta SHA-256 ir `EBC0F495DA25A826597C25A005160E350962B6030DB92478DFC8FE15F0074606`.
+
+## Silver Hand aizstātās atkāpšanās būves
+
+No četrām 9.–11. decembra atkāpšanās kopijām izņemti 15 būves faili ar kopējo apjomu 2 869 303 613 baiti. Pārbaudīti publicētie labojumi `66fee48df`, `8016b557a`, `ad9cbc164` un `9b17e8331`. Šīs kopijas vairs nebija vajadzīgas darbam ar pārbaudītajām Travard un Silver Hand posmu izmaiņām. To ceļi nebija aktīvās Release saites vai sagatavotās Sharas’dal būves ievadēs.
+
+Arhivētas un pārbaudītas 32 diagnostikas datnes. Pēc dzēšanas sakrita visu 214 aizsargāto failu kontrolsummas. Spēles serveri un kompilācija nedarbojās, un darba avāriju mapē bija 0 failu.
+
+Lokālais arhīvs ir `build-extractors/bin/Release/fixed/2026-12-23-retired-silver-hand-builds/`. Dzēšanas manifesta SHA-256 ir `11785230F910DEA87175DC106F107862972C434FEAD663B2C9F8E9B6FC85AAEE`. Diagnostikas manifesta SHA-256 ir `BEB2765FEB124C7CD9D3165B8C6564ACC44671B1EEA210EF878B6E6F3035D672`.
