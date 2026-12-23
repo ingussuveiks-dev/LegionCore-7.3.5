@@ -884,6 +884,7 @@ public:
 enum eProfessorDabiriData
 {
     SPELL_PHASE_DISTRUPTOR  = 35780,
+    ITEM_PHASE_DISRUPTOR    = 29778,
 
     WHISPER_DABIRI          = 0,
 
@@ -906,13 +907,14 @@ public:
         return true;
     }
 
-    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
     {
         player->PlayerTalkClass->ClearMenus();
 
-        if (action == GOSSIP_ACTION_INFO_DEF+1)
+        if (sender == GOSSIP_SENDER_MAIN && action == GOSSIP_ACTION_INFO_DEF+1)
         {
-            creature->CastSpell(player, SPELL_PHASE_DISTRUPTOR, false);
+            if (player->GetQuestStatus(QUEST_ON_NETHERY_WINGS) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(ITEM_PHASE_DISRUPTOR))
+                creature->CastSpell(player, SPELL_PHASE_DISTRUPTOR, false);
             player->CLOSE_GOSSIP_MENU();
         }
 
@@ -924,7 +926,7 @@ public:
         if (creature->isQuestGiver())
             player->PrepareQuestMenu(creature->GetGUID());
 
-        if (player->GetQuestStatus(QUEST_ON_NETHERY_WINGS) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(29778))
+        if (player->GetQuestStatus(QUEST_ON_NETHERY_WINGS) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(ITEM_PHASE_DISRUPTOR))
             player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, GOSSIP_ITEM, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
 
         player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
@@ -1639,6 +1641,11 @@ public:
 #include "netherstorm_salhadaar.h"
 #include "netherstorm_socrethar_aldor.h"
 
+void AddSC_netherstorm_dabiri()
+{
+    new npc_professor_dabiri();
+}
+
 void AddSC_netherstorm_socrethar_aldor()
 {
     new NetherstormSocretharAldor::npc_aldor_socrethar_trigger();
@@ -1655,7 +1662,7 @@ void AddSC_netherstorm()
     new spell_manaforge_interrupt_shutdown();
     new npc_commander_dawnforge();
     new at_commander_dawnforge();
-    new npc_professor_dabiri();
+    AddSC_netherstorm_dabiri();
     new mob_phase_hunter();
     new npc_bessy();
     new npc_maxx_a_million_escort();

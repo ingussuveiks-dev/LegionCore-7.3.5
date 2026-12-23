@@ -188,7 +188,7 @@ public:
         return true;
     }
 
-    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
     {
         player->PlayerTalkClass->ClearMenus();
         switch (action)
@@ -200,7 +200,9 @@ public:
             break;
         case GOSSIP_ACTION_INFO_DEF + 1:
             player->CLOSE_GOSSIP_MENU();
-            player->ActivateTaxiPathTo(627);                  //TaxiPath 627 (possibly 627+628(152->153->154->155))
+            if (sender == GOSSIP_SENDER_MAIN && creature->GetEntry() == 20903 && player->GetQuestStatus(10438) == QUEST_STATUS_INCOMPLETE &&
+                player->HasItemCount(29778))
+                player->ActivateTaxiPathTo(627);
             break;
         case GOSSIP_ACTION_INFO_DEF + 2:
             if (!player->HasItemCount(25853))
