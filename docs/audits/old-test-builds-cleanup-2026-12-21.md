@@ -33,3 +33,11 @@ No septiņām mapēm izņemti 19 aizstāti būves faili ar kopējo apjomu 3 714 
 Pirms dzēšanas pārbaudīta labojumu esamība `origin/main`. Pirms un pēc tīrīšanas sakrita 218 aizsargāto būves un darba vides failu un 912 arhivēto diagnostikas datņu un manifestu SHA-256 kontrolsummas. Saglabāti abu darba serveru binārie faili un konfigurācija, jauktais `DBErrors.log`, aktuālās Netherstorm testu būves un divi jaunākie pieejamie atjaunošanas pāri pirms Protectorate Demolitionist un *The Imposter* patruļas labojumiem. Divas Shattrath bibliotēkas joprojām ir aktuālās gala sasaistes ievades. Serveri un kompilācija tīrīšanas laikā nedarbojās, un darba avāriju mapē bija 0 failu.
 
 Lokālais dzēšanas manifests ir `build-extractors/bin/Release/fixed/2026-12-22-retired-verified-quest-builds/deleted-build-files.jsonl`. Tā SHA-256 ir `49A8322FA37242CA1F4949F57740CCF37BF2D6C074EC09C1E9C53CB915940045`.
+
+## 9. decembra atkāpšanās būves
+
+23. decembrī noņemtas trīs aizstātas atkāpšanās būves pirms Travard atgriešanās, Jotun padošanās un Oro ierašanās labojumiem. Dzēsti deviņi izpildfaili, saišu kartes un bibliotēkas ar kopējo apjomu 1 660 427 937 baiti. Pārbaudīta labojumu esamība `origin/main` komitos `9af3fa320`, `41cd20feb` un `48b7a65ce`.
+
+Pārbaudītas 15 arhivēto diagnostikas datņu kopijas. Pēc dzēšanas sakrita visu 214 aizsargāto failu kontrolsummas, tostarp darba bināriem, konfigurācijām, gala saites ievadēm, abām jaunākajām atjaunošanas kopijām un jauktajam `DBErrors.log`. Serveri un kompilācija nedarbojās, un darba avāriju mapē bija 0 failu.
+
+Lokālais arhīvs ir `build-extractors/bin/Release/fixed/2026-12-23-retired-december-9-builds/`. Dzēšanas manifesta SHA-256 ir `FBCD778F2197BAE06690B858F480D78A6BAFB499C17066E75D981928CF5C637E`. Diagnostikas manifesta SHA-256 ir `EBC0F495DA25A826597C25A005160E350962B6030DB92478DFC8FE15F0074606`.
