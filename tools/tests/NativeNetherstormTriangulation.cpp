@@ -3,27 +3,52 @@
 
 #include "AreaTriggerData.h"
 #include "MiscPackets.h"
+#include "SpellScript.h"
 
 void AddSC_areatrigger_scripts();
+
+struct CuluthasPhaseTag
+{
+    using Type = uint32 SmartScript::*;
+    friend Type Access(CuluthasPhaseTag);
+};
+template struct FixtureAccess<CuluthasPhaseTag, &SmartScript::mEventPhase>;
 
 namespace
 {
 constexpr uint32 PointOne = 10269, PointTwo = 10275, FullTriangle = 10276;
 constexpr uint32 Marker = 20086, MarkerSpawn = 24220, MarkerAura = 34840, Crystal = 29026;
+constexpr uint32 Culuthas = 20138, ChainFelfire = 37089, Shadowfury = 35373, Sleep = 36402;
+constexpr char CuluthasHitObserver[] = "zz_fixture_culuthas_hit_observer";
+std::vector<std::pair<uint32, ObjectGuid>> CuluthasSpellHits;
 
-void LoadTriangulation(char const* markerMigration, char const* lootMigration, char const* arrivalMigration)
+class zz_fixture_culuthas_hit_observer : public SpellScript
+{
+    PrepareSpellScript(zz_fixture_culuthas_hit_observer);
+
+    void Observe()
+    {
+        if (GetCaster()->GetEntry() == Culuthas && GetHitUnit())
+            CuluthasSpellHits.emplace_back(GetSpellInfo()->Id, GetHitUnit()->GetGUID());
+    }
+
+    void Register() override { AfterHit += SpellHitFn(zz_fixture_culuthas_hit_observer::Observe); }
+};
+
+void LoadTriangulation(char const* markerMigration, char const* lootMigration, char const* arrivalMigration,
+    bool checkCombat, char const* combatMigration)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    std::string const quests = "(10205,10262,10263,10264,10265,10266,10267,10268,10269,10275,10276,10308,30052)";
+    std::string const quests = "(10205,10262,10263,10264,10265,10266,10267,10268,10269,10275,10276,10280,10308,10704,30052)";
     for (char const* table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
         ShadowQuestLootTable(table, "ID IN" + quests);
     ShadowQuestLootTable("quest_objectives", "QuestID IN" + quests);
     ShadowQuestLootTable("quest_visual_effect", "ID=251645");
     ShadowQuestLootTable("creature_queststarter", "quest IN" + quests);
     ShadowQuestLootTable("creature_questender", "quest IN" + quests);
-    ShadowQuestLootTable("creature", "map=530 AND guid IN(24220,25178,25235,25257,25322,25350)");
-    ShadowQuestLootTable("creature_template_addon", "entry=20086");
-    ShadowQuestLootTable("smart_scripts", "source_type=0 AND entryorguid IN(20086,20141)");
+    ShadowQuestLootTable("creature", "map=530 AND guid IN(20375,24220,25178,25235,25257,25322,25350)");
+    ShadowQuestLootTable("creature_template_addon", "entry IN(20086,20138)");
+    ShadowQuestLootTable("smart_scripts", "source_type=0 AND (entryorguid IN(20086,20138,20141,-25322) OR (entryorguid=18481 AND id=0))");
     ShadowQuestLootTable("areatrigger_questender", "id IN(4473,4475)");
     ShadowQuestLootTable("areatrigger_scripts", "entry IN(4473,4475)");
     ShadowQuestLootTable("spell_target_position", "id IN(34830,34857)");
@@ -34,6 +59,19 @@ void LoadTriangulation(char const* markerMigration, char const* lootMigration, c
         ApplyQuestLootMigration(lootMigration);
     if (arrivalMigration)
         ApplyQuestLootMigration(arrivalMigration);
+    if (checkCombat)
+    {
+        ShadowQuestLootTable("creature_template", "entry=20138");
+        ShadowQuestLootTable("spell_script_names", "spell_id IN(35373,36402,37089)");
+        if (combatMigration)
+            ApplyQuestLootMigration(combatMigration);
+        auto rows = WorldDatabase.Query("SELECT COUNT(*) FROM smart_scripts WHERE entryorguid=20138 AND source_type=0");
+        Require(rows && rows->Fetch()[0].GetUInt32() == (combatMigration ? 13u : 0u), "Culuthas must load the expected combat graph");
+        WorldDatabase.DirectExecute("INSERT INTO spell_script_names(spell_id,ScriptName) VALUES "
+            "(35373,'zz_fixture_culuthas_hit_observer'),(36402,'zz_fixture_culuthas_hit_observer'),(37089,'zz_fixture_culuthas_hit_observer')");
+        auto& names = const_cast<ObjectMgr::ScriptNameContainer&>(sObjectMgr->GetAllScriptNames());
+        names.insert(std::lower_bound(names.begin(), names.end(), CuluthasHitObserver), CuluthasHitObserver);
+    }
 
     auto drop = WorldDatabase.Query("SELECT ItemDrop1,ItemDropQuantity1 FROM quest_template WHERE ID=10276");
     auto sources = WorldDatabase.Query("SELECT Entry,Chance,QuestRequired,LootMode,MinCount,MaxCount FROM creature_loot_template WHERE Item=29026 ORDER BY Entry");
@@ -53,6 +91,8 @@ void LoadTriangulation(char const* markerMigration, char const* lootMigration, c
     }
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+    if (checkCombat)
+        sObjectMgr->LoadCreatureTemplates();
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadItemTemplateAddon();
     sObjectMgr->LoadPlayerInfo();
@@ -67,10 +107,15 @@ void LoadTriangulation(char const* markerMigration, char const* lootMigration, c
     sSpellMgr->LoadSpellProcEvents();
     sSpellMgr->LoadSpellProcs();
     sSpellMgr->LoadSpellPrcoCheck();
+    sSpellMgr->LoadSpellBonusess();
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_SmartScripts();
     AddSC_areatrigger_scripts();
+    if (checkCombat)
+        RegisterSpellScript(zz_fixture_culuthas_hit_observer);
     sScriptMgr->SwapScriptContext(true);
+    if (checkCombat)
+        sScriptDataStore->LoadSpellScriptNames();
     sSmartScriptMgr->LoadSmartAIFromDB();
     if (arrivalMigration)
     {
@@ -222,12 +267,169 @@ void CheckCrystal(LootPlayer& player, LootPlayer& visitor, Creature& giver, Crea
         "Haramad must reward the quest and consume the crystal");
     std::cout << "PASS Full Triangle native corpse, pet and player final blows, abandonment, retry and turn-in\n";
 }
+
+void CheckSpecialDelivery(LootPlayer& player, LootPlayer& visitor, Creature& haramad, Creature& adal)
+{
+    constexpr uint32 Delivery = 10280, Package = 29106, KeyQuest = 10704;
+    Accept(visitor, haramad, Delivery);
+    Require(visitor.GetQuestStatus(Delivery) == QUEST_STATUS_NONE, "Haramad must require Full Triangle before offering the delivery");
+    Accept(player, adal, KeyQuest);
+    Require(player.GetQuestStatus(KeyQuest) == QUEST_STATUS_NONE, "A'dal must wait for the delivered crystal");
+    Accept(player, haramad, Delivery);
+    Require(player.GetItemCount(Package) == 1, "Haramad must provide exactly one delivery crystal");
+    Abandon(player, Delivery);
+    Require(!player.HasItemCount(Package, 1, true), "The supplied delivery crystal must leave on abandonment");
+    Accept(player, haramad, Delivery);
+    Require(player.GetItemCount(Package) == 1, "Reaccepting Special Delivery must provide one crystal again");
+    Reward(player, adal, Delivery);
+    Require(!player.HasItemCount(Package, 1, true), "A'dal must consume the delivery crystal");
+    Accept(player, adal, KeyQuest);
+    Require(player.GetQuestStatus(KeyQuest) == QUEST_STATUS_INCOMPLETE, "A'dal must offer the original Arcatraz key quest after the delivery");
+    std::cout << "PASS real Special Delivery offer, item cleanup, A'dal turn-in and Arcatraz key quest admission\n";
+}
+
+void CheckCuluthasCombat(Creature& culuthas, LootPlayer& player, LootPlayer& secondary, bool repaired)
+{
+    auto* ai = dynamic_cast<SmartAI*>(culuthas.AI());
+    Require(bool(ai) == repaired, "Culuthas must load its original or restored creature AI");
+    auto phase = [&] { return ai->GetScript()->*Access(CuluthasPhaseTag{}); };
+    auto position = [&](LootPlayer& actor, float distance, float offset)
+    {
+        actor.GetMap()->PlayerRelocation(&actor, culuthas.GetPositionX() + distance,
+            culuthas.GetPositionY() + offset, culuthas.GetPositionZ(), 0.0f);
+    };
+    auto placeAtRange = [&](float distance)
+    {
+        position(player, culuthas.GetObjectSize() + player.GetObjectSize() + distance, 0.0f);
+    };
+    auto update = [&](uint32 time)
+    {
+        for (uint32 elapsed = 0; elapsed < time; elapsed += 100)
+        {
+            culuthas.Update(100);
+            Tick(player, 100);
+            Tick(secondary, 100);
+        }
+    };
+    auto engaged = [&](bool distant = false)
+    {
+        if (distant)
+            placeAtRange(48.0f);
+        else
+            placeAtRange(8.0f);
+        position(secondary, distant ? 45.0f : 7.0f, 2.0f);
+        for (LootPlayer* actor : {&player, &secondary})
+        {
+            actor->SetMaxHealth(100000);
+            actor->SetHealth(100000);
+        }
+        culuthas.AI()->AttackStart(&player);
+        culuthas.SetInCombatWith(&player);
+        player.SetInCombatWith(&culuthas);
+        culuthas.AddThreat(&player, 1000.0f);
+        culuthas.AddThreat(&secondary, 10.0f);
+        Require(culuthas.getVictim() == &player && culuthas.isInCombat(), "Culuthas must engage both fixtures with distinct threat");
+    };
+    auto hit = [](uint32 spell, WorldObject const& target)
+    {
+        return std::find(CuluthasSpellHits.begin(), CuluthasSpellHits.end(), std::make_pair(spell, target.GetGUID())) != CuluthasSpellHits.end();
+    };
+
+    CuluthasSpellHits.clear();
+    int32 const mana = culuthas.GetMaxPower(POWER_MANA);
+    Require(mana > 0, "Culuthas must use its native mana pool");
+    culuthas.SetPower(POWER_MANA, mana);
+    update(1000);
+    engaged();
+    auto const initialMovement = culuthas.GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_ACTIVE);
+    for (unsigned tick = 0; tick < 200; ++tick)
+    {
+        culuthas.SetPower(POWER_MANA, mana);
+        update(100);
+    }
+    if (!repaired)
+    {
+        Require(initialMovement == CHASE_MOTION_TYPE && !CuluthasSpellHits.empty(),
+            "The original generic AI must chase at the caster distance and use its fallback spell selection");
+        culuthas.CombatStop(true);
+        player.CombatStop(true);
+        secondary.CombatStop(true);
+        std::cout << "COUNTERFACTUAL original Culuthas chases inside the intended casting range and uses generic spells\n";
+        return;
+    }
+
+    Require(hit(ChainFelfire, player) && (hit(Shadowfury, player) || hit(Shadowfury, secondary)) &&
+        hit(Sleep, secondary) && !hit(Sleep, player), "Culuthas must complete each native cast on the authored targets");
+    culuthas.DeleteFromThreatList(&secondary);
+    secondary.CombatStop(true);
+    position(secondary, 65.0f, 0.0f);
+
+    // Keep relocation and mana as controlled inputs while polling the native graph.
+    // The full creature ticks above already execute the spells and threat selection.
+    auto poll = [&](int32 power, float distance)
+    {
+        placeAtRange(distance);
+        for (unsigned tick = 0; tick < 5; ++tick)
+        {
+            culuthas.SetPower(POWER_MANA, power);
+            ai->GetScript()->OnUpdate(100);
+        }
+        std::cout << "Culuthas range=" << distance << " power=" << power << " phase=" << phase()
+                  << " chase=" << ai->CanCombatMove() << " in combat=" << culuthas.isInCombat() << std::endl;
+    };
+    poll(mana, 8.0f);
+    Require(phase() == 1 && !ai->CanCombatMove(),
+        "With full mana Culuthas must stop chasing at mid range measured from combat reach");
+
+    poll(mana, 45.0f);
+    Require(ai->CanCombatMove(), "The far range must resume chase");
+    poll(mana, 8.0f);
+    Require(!ai->CanCombatMove(), "Returning to the casting range must stop chase again");
+    poll(mana, 3.0f);
+    Require(ai->CanCombatMove(), "Close range must resume melee chase");
+    for (unsigned cycle = 0; cycle < 2; ++cycle)
+    {
+        poll(mana / 20, 8.0f);
+        Require(phase() == 2 && ai->CanCombatMove(), "Low mana must move the encounter into melee phase");
+        poll(mana / 10, 8.0f);
+        Require(phase() == 2, "Intermediate mana must preserve the low-mana combat mode");
+        poll(mana, 8.0f);
+        Require(phase() == 1 && !ai->CanCombatMove(), "Restored mana must return to the caster phase");
+    }
+
+    placeAtRange(80.0f);
+    ai->EnterEvadeMode();
+    player.CombatStop(true);
+    secondary.CombatStop(true);
+    for (unsigned tick = 0; tick < 100 && (culuthas.IsInEvadeMode() || phase() != 0); ++tick)
+        update(100);
+    update(100);
+    Require(!culuthas.IsInEvadeMode() && !culuthas.isInCombat() && phase() == 0 && !ai->CanCombatMove(),
+        "Reset must rearm the stationary initial state");
+    CuluthasSpellHits.clear();
+    engaged(true);
+    update(300);
+    Require(phase() == 1 && CuluthasSpellHits.empty(), "An out-of-range opener must still enter caster phase without a spell hit");
+    placeAtRange(8.0f);
+    update(9000);
+    Require(phase() == 1 && hit(ChainFelfire, player), "The next engagement must recover the real Chain Felfire once the victim is in range");
+    culuthas.CombatStop(true);
+    player.CombatStop(true);
+    secondary.CombatStop(true);
+    std::cout << "PASS Culuthas native spell hits, threat target, repeated mana transitions, range and reset\n";
+}
 }
 
 int main(int argc, char** argv)
 {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-    SetUnhandledExceptionFilter(CrashTrace);
+    SetUnhandledExceptionFilter(+[](EXCEPTION_POINTERS* exception) -> LONG
+    {
+        std::cerr << "Native exception image offset 0x" << std::hex
+            << (reinterpret_cast<uintptr_t>(exception->ExceptionRecord->ExceptionAddress) - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)))
+            << std::dec << '\n';
+        return CrashTrace(exception);
+    });
     int status = EXIT_SUCCESS;
     try
     {
@@ -253,7 +455,9 @@ int main(int argc, char** argv)
         auto marker = std::getenv("LEGION_TRIANGULATION_MARKER_MIGRATION");
         auto loot = std::getenv("LEGION_FULL_TRIANGLE_MIGRATION");
         auto arrival = std::getenv("LEGION_TRIANGULATION_ARRIVAL_MIGRATION");
-        LoadTriangulation(marker, loot, arrival);
+        bool const checkCombat = std::getenv("LEGION_CULUTHAS_COMBAT_TEST") != nullptr;
+        auto combat = std::getenv("LEGION_CULUTHAS_COMBAT_MIGRATION");
+        LoadTriangulation(marker, loot, arrival, checkCombat, combat);
         Map map(MapId, 300, 0, DIFFICULTY_NONE);
         auto& haramad = PlacedCreature(map, 20084, 25178);
         auto& hazzin = PlacedCreature(map, 20092, 25235);
@@ -273,7 +477,11 @@ int main(int argc, char** argv)
         std::cout << "PASS both native Triangulation Device casts, separate arrival volumes and original turn-ins\n";
         auto& culuthas = PlacedCreature(map, 20138, 25322);
         auto& hound = PlacedCreature(map, 20141, 25350);
+        if (checkCombat)
+            CheckCuluthasCombat(culuthas, player, visitor, combat != nullptr);
         CheckCrystal(player, visitor, tuluman, haramad, culuthas, hound, loot != nullptr);
+        if (loot && arrival)
+            CheckSpecialDelivery(player, visitor, haramad, PlacedCreature(map, 18481, 20375));
         if (arrival)
         {
             visitor.SetRewardedQuest(10268);
