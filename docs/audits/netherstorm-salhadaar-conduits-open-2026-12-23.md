@@ -1,0 +1,9 @@
+# Nexus-King Salhadaar (10408)
+
+The working quest follows *Delivering the Message* 10406 at Ameer 20482. Acceptance supplies Protectorate Disruptor 29618. The two objectives retain the 20454 kill and the provided item. A read of the matching 26972 DB2 records confirmed that 29618 uses spell 35683, which creates game object 184561 and has a separate dummy effect targeting the explicit nearby entry. The working 184561 object has SmartGameObjectAI and no static placement.
+
+The working map has Salhadaar spawn 26090 and three Energy Balls, entry 20769 and spawns 260451–260453. The current Disruptor graph sends data 0/1 to a nearby Ball, which dies through action 37. The boss polls for the absence of aura 45537, then runs a timed faction change and attacks a nearby player. No per-conduit death or distinct-GUID tally feeds that transition. The two mirror casts from the historical encounter are absent, and the 21425 template has no SmartAI binding.
+
+The local TDB 735.00 world archive and TrinityCore history commit `7691d477d58be45635c38cfccdd0ec2928ad791a` preserve an alternative reference graph. In it the energy actors use 32566 and 35515, the placed Disruptor addresses the nearby Ball and the boss, and the boss uses Gravity Flux 36533, Stasis 36527 and the two mirror summons 36847/36848. The native 26972 effects confirm that each mirror summons 21425 through properties 64. Historical script rows name boss DB spawn 72462, whereas the working spawn is 26090. The historical phase expression also needs explicit validation against this core's phase-mask dispatch before adaptation.
+
+Confirmed by live data readback and native client-data read only. The encounter repair remains open. Server behavior still needs coverage of all three real conduits, repeated use on one conduit, early or failed casts, evade and re-entry, original death credit for player and pet killers, eligible groups, and mirror cleanup. No migration for 10408 was applied.
