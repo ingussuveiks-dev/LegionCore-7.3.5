@@ -1640,6 +1640,14 @@ public:
 
 #include "netherstorm_salhadaar.h"
 #include "netherstorm_socrethar_aldor.h"
+#include "netherstorm_dimensius.h"
+
+void AddSC_netherstorm_dimensius()
+{
+    new NetherstormDimensius::SaeedScript();
+    new NetherstormDimensius::DimensiusScript();
+    new NetherstormDimensius::FeederScript();
+}
 
 void AddSC_netherstorm_dabiri()
 {
@@ -1663,6 +1671,7 @@ void AddSC_netherstorm()
     new npc_commander_dawnforge();
     new at_commander_dawnforge();
     AddSC_netherstorm_dabiri();
+    AddSC_netherstorm_dimensius();
     new mob_phase_hunter();
     new npc_bessy();
     new npc_maxx_a_million_escort();
