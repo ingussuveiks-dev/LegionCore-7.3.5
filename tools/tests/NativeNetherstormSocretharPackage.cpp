@@ -8,7 +8,7 @@ constexpr uint32 TurningPoint = 10507, BoundForGlory = 10509, Scryers = 934;
 constexpr uint32 Vorenthal = 18530, VorenthalSpawn = 20461;
 constexpr uint32 Package = 30260, Presence = 30259, Stone = 29796;
 
-void LoadPackage(char const* migration)
+void LoadPackage(char const* migration, char const* creatureSpawns = "guid=20461")
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     std::string const quests = "(10189,10193,10194,10197,10198,10200,10202,10328,10329,10330,10338,10341,"
@@ -19,7 +19,7 @@ void LoadPackage(char const* migration)
     ShadowQuestLootTable("quest_visual_effect", "ID=251645");
     ShadowQuestLootTable("creature_queststarter", "quest IN" + quests);
     ShadowQuestLootTable("creature_questender", "quest IN" + quests);
-    ShadowQuestLootTable("creature", "guid=20461");
+    ShadowQuestLootTable("creature", creatureSpawns);
     ShadowQuestLootTable("item_loot_template", "Entry=30260");
     if (migration)
         ApplyQuestLootMigration(migration);
@@ -150,6 +150,7 @@ void CheckPackage(bool baseline)
 }
 }
 
+#ifndef NETHERSTORM_SOCRETHAR_PACKAGE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -180,3 +181,4 @@ int main(int argc, char** argv)
     CharacterDatabase.Close(); LoginDatabase.Close(); HotfixDatabase.Close(); WorldDatabase.Close();
     return status;
 }
+#endif
