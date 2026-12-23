@@ -17,6 +17,7 @@
  */
 
 #include "Creature.h"
+#include "NetherstormSocretharAldor.h"
 #include "IsleElsiaBreadcrumbs.h"
 #include "BadYak.h"
 #include "LeaderHozen.h"
@@ -2424,6 +2425,9 @@ void Creature::SetSpawnHealth()
 
 bool Creature::hasQuest(uint32 quest_id) const
 {
+    if (GetEntry() == NetherstormSocretharAldor::Ishanah && ToTempSummon() &&
+        ToTempSummon()->GetSummonerGUID() == NetherstormSocretharAldor::TriggerGuid())
+        return false;
     if (!VashjirPromontory::IsQuestActor(*this, quest_id))
         return false;
     if (!VashjirRift::IsQuestActor(*this, quest_id))
@@ -2449,6 +2453,10 @@ bool Creature::hasQuest(uint32 quest_id) const
 
 bool Creature::hasInvolvedQuest(uint32 quest_id) const
 {
+    if (GetEntry() == NetherstormSocretharAldor::Ishanah && ToTempSummon() &&
+        ToTempSummon()->GetSummonerGUID() == NetherstormSocretharAldor::TriggerGuid() &&
+        (quest_id != NetherstormSocretharAldor::Quest || !isQuestGiver()))
+        return false;
     if (!VashjirPromontory::IsQuestActor(*this, quest_id))
         return false;
     if (!VashjirRift::IsQuestActor(*this, quest_id))

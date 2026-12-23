@@ -26,6 +26,7 @@
 #include "GuildMgr.h"
 #include "InstanceScript.h"
 #include "KillRewarder.h"
+#include "NetherstormSocretharAldor.h"
 #include "HellfireCitadelAttunements.h"
 #include "CleaningHouse.h"
 #include "UnleashHell.h"
@@ -364,6 +365,11 @@ inline void KillRewarder::_RewardKillCredit(Player* player, bool earnedXP)
         {
             ObjectGuid victimGuid = creature->GetGUID();
             uint32 victimEntry = creature->GetEntry();
+            namespace AldorSocrethar = NetherstormSocretharAldor;
+            auto aldorSocrethar = victimEntry == AldorSocrethar::Socrethar && creature->GetMapId() == AldorSocrethar::MapId &&
+                creature->GetDBTableGUIDLow() == AldorSocrethar::BossSpawn && player->InSamePhase(creature) &&
+                player->GetQuestStatus(AldorSocrethar::Quest) == QUEST_STATUS_INCOMPLETE ?
+                player->GetQuestCancellationReceipt(AldorSocrethar::Quest) : nullptr;
             auto confinementReceipt = CanCaptureVashjirDefiler(*player, *creature)
                 ? player->GetQuestCancellationReceipt(VashjirConfinement::Quest) : nullptr;
             uint32 const wilhaiTentacle = victimEntry == VashjirWilhai::Shrunken && creature->GetMapId() == VashjirWilhai::MapId &&
@@ -595,6 +601,18 @@ inline void KillRewarder::_RewardKillCredit(Player* player, bool earnedXP)
                         player->KilledMonster(victimTemplate, victimGuid,
                             sunkByCannon ? PirateAccuracy::FireImpact :
                             (sfgReceipt && !sfgReceipt->load(std::memory_order_acquire) ? 69743 : 0));
+
+                // This quest also requires a terminal event. Consume it only after the native kill objective.
+                if (aldorSocrethar && !aldorSocrethar->load(std::memory_order_acquire) &&
+                    player->GetQuestCancellationReceipt(AldorSocrethar::Quest) == aldorSocrethar &&
+                    player->GetQuestStatus(AldorSocrethar::Quest) == QUEST_STATUS_INCOMPLETE &&
+                    player->GetQuestObjectiveData(AldorSocrethar::Quest, AldorSocrethar::Socrethar) == 1)
+                {
+                    player->CompleteQuest(AldorSocrethar::Quest);
+                    if (player->GetQuestStatus(AldorSocrethar::Quest) == QUEST_STATUS_COMPLETE)
+                        if (Quest const* quest = sQuestDataStore->GetQuestTemplate(AldorSocrethar::Quest))
+                            player->SendQuestComplete(quest);
+                }
 
                 if (awaitingSwordCredit && player->IsAlive() && player->GetQuestObjectiveData(swordQuest, SwordQuest::Vizier))
                     if (auto* bodyguard = DraenorTormmok::FindFieldActor(*player); bodyguard && bodyguard->GetGUID() == tormmok)

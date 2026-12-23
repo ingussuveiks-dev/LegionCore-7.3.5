@@ -1637,6 +1637,16 @@ public:
 }
 
 #include "netherstorm_salhadaar.h"
+#include "netherstorm_socrethar_aldor.h"
+
+void AddSC_netherstorm_socrethar_aldor()
+{
+    new NetherstormSocretharAldor::npc_aldor_socrethar_trigger();
+    new NetherstormSocretharAldor::npc_aldor_socrethar_boss();
+    new NetherstormSocretharAldor::npc_aldor_socrethar_adyen();
+    using NetherstormSocretharAldor::spell_aldor_socrethar_scene;
+    RegisterSpellScript(spell_aldor_socrethar_scene);
+}
 
 void AddSC_netherstorm()
 {
@@ -1656,4 +1666,5 @@ void AddSC_netherstorm()
     new NetherstormSalhadaar::go_protectorate_disruptor();
     using NetherstormSalhadaar::spell_protectorate_disruptor;
     RegisterSpellScript(spell_protectorate_disruptor);
+    AddSC_netherstorm_socrethar_aldor();
 }
