@@ -5,12 +5,14 @@
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 
 namespace NetherstormDimensius
 {
 constexpr uint32 MapId = 530, QuestId = 10439;
 constexpr uint32 Saeed = 20985, Dimensius = 19554, SpawnOfDimensius = 21780;
+constexpr uint32 Consume = 37422;
 constexpr uint64 SaeedSpawn = 27379, BossSpawn = 23634;
 constexpr uint32 StartMarch = GOSSIP_ACTION_INFO_DEF + 1, StartAttack = GOSSIP_ACTION_INFO_DEF + 2;
 constexpr uint32 CaptainMenu = 8228, CaptainReadyMenu = 8230;
@@ -69,6 +71,7 @@ public:
         AttackStart(&captain);
         _events.ScheduleEvent(37412, 5000);
         _events.ScheduleEvent(37500, 2000);
+        _events.ScheduleEvent(Consume, 20000);
         Talk(0);
         return true;
     }
@@ -95,6 +98,7 @@ public:
     void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType) override;
     void JustDied(Unit* killer) override;
     void UpdateAI(uint32 diff) override;
+    Creature* ConsumeTarget() const;
 
 private:
     CaptainAI* Captain() const;
@@ -131,6 +135,23 @@ public:
     bool IsEscort(Unit const& unit) const
     {
         return &unit == me || std::any_of(_allies.begin(), _allies.end(), [&](Ally const& ally) { return ally.Guid == unit.GetGUID(); });
+    }
+
+    Creature* NearestSoldier(Creature const& boss) const
+    {
+        if (_stage != Stage::Combat || _boss != boss.GetGUID())
+            return nullptr;
+
+        Creature* target = nullptr;
+        float distance = 25.0f;
+        for (Ally const& enlisted : _allies)
+            if (Creature* soldier = me->GetMap()->GetCreature(enlisted.Guid); soldier && soldier->IsAlive() &&
+                boss.GetExactDist(soldier) < distance && boss.IsWithinDistInMap(soldier, distance) && boss.IsWithinLOSInMap(soldier))
+            {
+                target = soldier;
+                distance = boss.GetExactDist(soldier);
+            }
+        return target;
     }
 
     uint32 Option(Player const& player) const
@@ -436,6 +457,13 @@ inline CaptainAI* DimensiusAI::Captain() const
     return nullptr;
 }
 
+inline Creature* DimensiusAI::ConsumeTarget() const
+{
+    if (CaptainAI* captain = Captain())
+        return captain->NearestSoldier(*me);
+    return nullptr;
+}
+
 inline void DimensiusAI::DamageTaken(Unit* attacker, uint32& damage, DamageEffectType)
 {
     CaptainAI* captain = Captain();
@@ -495,11 +523,42 @@ inline void DimensiusAI::UpdateAI(uint32 diff)
         return;
     if (uint32 spell = _events.ExecuteEvent())
     {
-        me->CastSpell(me->getVictim(), spell, false);
-        _events.ScheduleEvent(spell, spell == 37412 ? 22000 : 4000);
+        if (spell == Consume)
+        {
+            if (Creature* target = ConsumeTarget())
+                me->CastSpell(target, spell, false);
+            _events.ScheduleEvent(spell, 25000);
+        }
+        else
+        {
+            me->CastSpell(me->getVictim(), spell, false);
+            _events.ScheduleEvent(spell, spell == 37412 ? 22000 : 4000);
+        }
     }
     DoMeleeAttackIfReady();
 }
+
+class spell_dimensius_consume_soldier final : public SpellScript
+{
+    PrepareSpellScript(spell_dimensius_consume_soldier);
+
+    Creature* Candidate() const
+    {
+        if (Creature* caster = GetCaster()->ToCreature(); caster && caster->GetDBTableGUIDLow() == BossSpawn && caster->GetMapId() == MapId)
+            if (auto* ai = dynamic_cast<DimensiusAI*>(caster->AI()))
+                return ai->ConsumeTarget();
+        return nullptr;
+    }
+
+    SpellCastResult CheckCast() { return Candidate() ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS; }
+    void Select(WorldObject*& target) { target = Candidate(); }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_dimensius_consume_soldier::CheckCast);
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_dimensius_consume_soldier::Select, EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
+    }
+};
 
 class SaeedScript final : public CreatureScript
 {

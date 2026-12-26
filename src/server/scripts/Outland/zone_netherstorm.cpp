@@ -1647,6 +1647,8 @@ void AddSC_netherstorm_dimensius()
     new NetherstormDimensius::SaeedScript();
     new NetherstormDimensius::DimensiusScript();
     new NetherstormDimensius::FeederScript();
+    using NetherstormDimensius::spell_dimensius_consume_soldier;
+    RegisterSpellScript(spell_dimensius_consume_soldier);
 }
 
 void AddSC_netherstorm_dabiri()

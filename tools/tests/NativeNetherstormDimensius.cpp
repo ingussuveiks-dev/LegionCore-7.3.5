@@ -2,6 +2,7 @@
 #include "NativeNetherstormMarkaru.cpp"
 #include "GossipData.h"
 #include "NPCPackets.h"
+#include "Spell.h"
 #include "../../src/server/scripts/Outland/netherstorm_dimensius.h"
 
 void AddSC_netherstorm_dabiri();
@@ -12,7 +13,7 @@ namespace
 namespace Ultris = NetherstormDimensius;
 constexpr uint32 Dabiri = 20907, Prerequisite = 10438;
 
-void LoadDimensius(char const* migration)
+void LoadDimensius(char const* migration, char const* consumeMigration)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     for (auto table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
@@ -30,6 +31,12 @@ void LoadDimensius(char const* migration)
     ShadowQuestLootTable("smart_scripts", "source_type=0 AND entryorguid IN(19554,20899,20985,-23634,-27379)");
     if (migration)
         ApplyQuestLootMigration(migration);
+    if (consumeMigration)
+    {
+        ShadowQuestLootTable("conditions", "SourceEntry=37422 AND SourceTypeOrReferenceId IN(13,17)");
+        ShadowQuestLootTable("spell_script_names", "spell_id=37422");
+        ApplyQuestLootMigration(consumeMigration);
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     sObjectMgr->LoadScriptNames();
@@ -52,12 +59,19 @@ void LoadDimensius(char const* migration)
     sObjectMgr->LoadNPCText();
     sGossipDataStore->LoadGossipMenu();
     sGossipDataStore->LoadGossipMenuItems();
+    if (consumeMigration)
+    {
+        sConditionMgr->LoadConditions();
+        sScriptDataStore->LoadSpellScriptNames();
+    }
     sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
     AddSC_SmartScripts();
     AddSC_netherstorm_dabiri();
     if (migration)
         AddSC_netherstorm_dimensius();
     sScriptMgr->SwapScriptContext(true);
+    if (consumeMigration)
+        sScriptDataStore->ValidateSpellScripts();
     sSmartScriptMgr->LoadSmartAIFromDB();
     for (uint32 spell : {15496u, 35517u, 37396u, 37397u, 37399u, 37405u, 37409u, 37412u, 37450u, 37500u})
         Require(sSpellMgr->GetSpellInfo(spell), "Each encounter spell must exist in the 26972 catalog");
@@ -123,7 +137,7 @@ void Advance(Map& map, Creature& captain, Creature& boss, std::vector<Creature*>
     }
 }
 
-void CheckDimensius(bool baseline)
+void CheckDimensius(bool baseline, bool consume)
 {
     Map map(MapId, 300, 0, DIFFICULTY_NONE);
     auto& dabiri = PlacedCreature(map, Dabiri, 27268);
@@ -163,6 +177,9 @@ void CheckDimensius(bool baseline)
     auto const initialHealth = boss.GetHealth();
     outsider.DealDamage(&boss, 10000);
     Require(boss.GetHealth() == initialHealth && boss.GetDisplayId() == 20011, "A player cannot damage the dormant boss");
+    if (consume)
+        Require(boss.CastSpell(&outsider, Ultris::Consume, false) == SPELL_FAILED_BAD_TARGETS,
+            "Consume cannot start on the dormant boss");
 
     MovePlayer(player, captain);
     sScriptMgr->OnGossipSelect(&player, &captain, GOSSIP_SENDER_MAIN, Ultris::StartAttack);
@@ -210,6 +227,44 @@ void CheckDimensius(bool baseline)
     auto const beforeOutsideHit = boss.GetHealth();
     outsider.DealDamage(&boss, 10000000);
     Require(boss.IsAlive() && boss.GetHealth() == beforeOutsideHit, "An unrelated player cannot end the expedition");
+    if (consume)
+    {
+        MovePlayer(player, boss);
+        MovePlayer(member, boss);
+        Require(outsider.CastSpell(&captain, Ultris::Consume, false) == SPELL_FAILED_BAD_TARGETS,
+            "The spell is restricted to the original boss");
+        Position decoyLocation = boss.GetPosition();
+        boss.MovePositionToFirstCollision(decoyLocation, 3.0f, 0.0f);
+        auto* decoy = dabiri.SummonCreature(21805, decoyLocation, TEMPSUMMON_TIMED_DESPAWN, 120000);
+        Require(decoy, "The fixture needs a nearby soldier from outside the expedition");
+        uint64 const decoyHealth = decoy->GetHealth();
+        player.DealDamage(&boss, 20000);
+        Spell* casting = nullptr;
+        for (uint32 elapsed = 0; elapsed < 30000; elapsed += 100)
+        {
+            Advance(map, captain, boss, allies, player, member, 100, false);
+            casting = boss.GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            if (casting && casting->GetSpellInfo()->Id == Ultris::Consume)
+                break;
+        }
+        Require(casting && casting->GetSpellInfo()->Id == Ultris::Consume && boss.IsAlive(),
+            "Dimensius must attempt Consume in ordinary combat before feeding");
+        std::vector<uint64> healthBefore;
+        for (Creature* soldier : allies)
+            healthBefore.push_back(soldier->GetHealth());
+        Advance(map, captain, boss, allies, player, member, 1000, false);
+        unsigned affected = 0;
+        for (std::size_t i = 0; i < allies.size(); ++i)
+            if (allies[i]->GetHealth() < healthBefore[i])
+            {
+                ++affected;
+                std::cout << "Dimensius Consume hit expedition soldier " << allies[i]->GetEntry() << '\n';
+            }
+        Require(affected == 1 && decoy->GetHealth() == decoyHealth &&
+            player.GetQuestStatus(Ultris::QuestId) == QUEST_STATUS_INCOMPLETE,
+            "Consume must damage the enlisted soldier while leaving the unrelated soldier and quest counters intact");
+        decoy->DespawnOrUnsummon();
+    }
     MovePlayer(player, boss);
     MovePlayer(member, boss);
     auto const damage = uint32(std::ceil(double(boss.GetHealth(&player)) * 0.4 * std::max(1.0f, boss.GetHealthMultiplierForTarget(&player))));
@@ -289,8 +344,9 @@ int main(int argc, char** argv)
         HashMapHolder<Player>::SetSize(64);
         GameTime::UpdateGameTimers();
         auto const* migration = std::getenv("LEGION_DIMENSIUS_MIGRATION");
-        LoadDimensius(migration);
-        CheckDimensius(!migration);
+        auto const* consumeMigration = std::getenv("LEGION_DIMENSIUS_CONSUME_MIGRATION");
+        LoadDimensius(migration, consumeMigration);
+        CheckDimensius(!migration, consumeMigration);
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }
     CharacterDatabase.Close(); LoginDatabase.Close(); HotfixDatabase.Close(); WorldDatabase.Close();
