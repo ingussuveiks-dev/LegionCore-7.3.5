@@ -79,6 +79,97 @@ constexpr uint32 DalaranMap = 1220;
 constexpr uint32 Taoshi = 98100;
 constexpr uint64 TaoshiSpawn = 272985;
 constexpr uint32 TaoshiCredit = 112266;
+constexpr uint32 BarracksTaoshi = 111321;
+constexpr uint32 BarracksRomano = 111322;
+constexpr uint64 BarracksTaoshiSpawn = 11711849;
+constexpr uint64 BarracksRomanoSpawn = 11712101;
+
+bool IsBarracksDuelActor(Creature const* actor, uint32 entry, uint64 spawn)
+{
+    return actor && actor->GetMapId() == 0 && actor->GetEntry() == entry &&
+        actor->GetDBTableGUIDLow() == spawn && actor->HasPhaseId(LionRestPhase);
+}
+
+struct npc_stormwind_imposter_entrance_duel final : ScriptedAI
+{
+    explicit npc_stormwind_imposter_entrance_duel(Creature* creature) : ScriptedAI(creature) { }
+
+    void MoveInLineOfSight(Unit*) override { }
+
+    bool CanAIAttack(Unit const* target) const override
+    {
+        Creature const* actor = target ? target->ToCreature() : nullptr;
+        if (me->GetEntry() == BarracksTaoshi)
+            return IsBarracksDuelActor(actor, BarracksRomano, BarracksRomanoSpawn);
+        return IsBarracksDuelActor(actor, BarracksTaoshi, BarracksTaoshiSpawn);
+    }
+
+    void AttackStart(Unit* target) override
+    {
+        if (!CanAIAttack(target))
+            return;
+
+        ScriptedAI::AttackStart(target);
+        // Entering combat normally removes this flag. These two actors fight each other.
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+    }
+
+    void DamageTakenAfterScaling(Unit*, uint32& damage, DamageEffectType) override { damage = 0; }
+    void DamageDealt(Unit*, uint32& damage, DamageEffectType) override { damage = 0; }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_checkRemaining <= diff)
+        {
+            _checkRemaining = 1000;
+            bool const taoshi = me->GetEntry() == BarracksTaoshi;
+            uint32 const partnerEntry = taoshi ? BarracksRomano : BarracksTaoshi;
+            auto const partnerGuid = ObjectGuid::Create<HighGuid::Creature>(0, partnerEntry,
+                taoshi ? BarracksRomanoSpawn : BarracksTaoshiSpawn);
+            Creature* partner = me->GetMap()->GetCreature(partnerGuid);
+            auto const* actions = sObjectMgr->GetCreatureActionData(me->GetEntry());
+            bool const authoredPair = actions && std::any_of(actions->begin(), actions->end(),
+                [partnerEntry](CreatureActionData const& action) { return action.target == partnerEntry; });
+            if (authoredPair && CanAIAttack(partner) && partner->IsAlive() && !partner->IsInEvadeMode() &&
+                HasWitness(taoshi ? me : partner) && me->IsWithinDistInMap(partner, 11.f))
+            {
+                if (!me->getVictim() && me->IsWithinLOSInMap(partner))
+                    AttackStart(partner);
+            }
+            else if (me->getVictim() || me->isInCombat())
+                EnterEvadeMode();
+        }
+        else
+            _checkRemaining -= diff;
+
+        if (CanAIAttack(me->getVictim()))
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    static bool HasWitness(Creature const* taoshi)
+    {
+        std::list<Player*> visitors;
+        taoshi->GetPlayerListInGrid(visitors, 25.f);
+        return std::any_of(visitors.begin(), visitors.end(), [taoshi](Player const* player)
+        {
+            return player->IsAlive() && !player->IsSpectator() && player->getClass() == CLASS_ROGUE &&
+                player->GetQuestStatus(ImposterQuest) == QUEST_STATUS_INCOMPLETE &&
+                !player->GetQuestObjectiveData(ImposterQuest, DetherocCredit) && taoshi->InSamePhase(player) &&
+                taoshi->IsWithinLOSInMap(player);
+        });
+    }
+
+    uint32 _checkRemaining = 0;
+};
+
+npc_stormwind_imposter_entrance_duel* CreateImposterEntranceDuel(Creature* creature)
+{
+    if (IsBarracksDuelActor(creature, BarracksTaoshi, BarracksTaoshiSpawn) ||
+        IsBarracksDuelActor(creature, BarracksRomano, BarracksRomanoSpawn))
+        return new npc_stormwind_imposter_entrance_duel(creature);
+    return nullptr;
+}
 
 bool HasDefeatedImposter(Player const& player)
 {
@@ -1089,6 +1180,11 @@ void AddSC_stormwind_imposter_snipers()
     new player_stormwind_imposter_snipers();
 }
 
+void AddSC_stormwind_imposter_entrance_duel()
+{
+    RegisterCreatureAIWithFactory(npc_stormwind_imposter_entrance_duel, CreateImposterEntranceDuel);
+}
+
 void AddSC_stormwind_city()
 {
     new npc_102585_jace_for_dh_questline();
@@ -1099,6 +1195,7 @@ void AddSC_stormwind_city()
     RegisterSpellScript(spell_stormwind_imposter_hay_shelter);
     new player_stormwind_imposter_hay_shelter();
     AddSC_stormwind_imposter_snipers();
+    AddSC_stormwind_imposter_entrance_duel();
     RegisterSpellScript(spell_stormwind_imposter_slumber);
     RegisterCreatureAI(npc_stormwind_imposter_detheroc);
     RegisterCreatureAI(npc_stormwind_imposter_shaw);
