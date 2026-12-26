@@ -39,6 +39,7 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "ProtectorateDemolition.h"
+#include "StormwindImposterSniper.h"
 #include "QuestItemObjectUse.h"
 #include "KrolmirStory.h"
 #include "KezanInsurance.h"
@@ -5832,6 +5833,17 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     {
         delete summon;
         return nullptr;
+    }
+    if (entry == StormwindImposterSniper::Sniper && spellId == StormwindImposterSniper::Summon)
+    {
+        Player* owner = summoner ? summoner->ToPlayer() : nullptr;
+        uint32 const quest = owner ? StormwindImposterSniper::ActiveQuest(*owner) : 0;
+        if (!quest || !StormwindImposterSniper::IsAirborne(*owner) || !properties || properties->ID != StormwindImposterSniper::Properties)
+        {
+            delete summon;
+            return nullptr;
+        }
+        owner->BindQuestObject(quest, summon);
     }
     if (GetId() == LakeshoreSurvey::MapId && entry == LakeshoreSurvey::Surveyor && spellId == LakeshoreSurvey::SummonSurveyor)
         if (Player* surveyOwner = summoner ? summoner->ToPlayer() : nullptr)

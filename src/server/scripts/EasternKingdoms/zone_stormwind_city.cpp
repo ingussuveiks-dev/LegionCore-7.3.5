@@ -34,6 +34,7 @@ EndContentData */
 #include "ScriptedEscortAI.h"
 #include "GossipDef.h"
 #include "Group.h"
+#include "ModelIgnoreFlags.h"
 #include "MoveSpline.h"
 #include "Player.h"
 #include "QuestObjectScope.h"
@@ -41,6 +42,7 @@ EndContentData */
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "StormwindImposterHay.h"
+#include "StormwindImposterSniper.h"
 #include "TemporarySummon.h"
 #include <mutex>
 
@@ -896,6 +898,131 @@ private:
         player.RemoveAreaObject(Shelter);
     }
 };
+
+bool FindSniperRoof(Player const& rider, Position& roof)
+{
+    using namespace StormwindImposterSniper;
+    Map const* map = rider.GetMap();
+    float bestDistance = ShotDistance;
+    constexpr float offsets[]{0.0f, -8.0f, 8.0f, -16.0f, 16.0f};
+    for (float dx : offsets)
+        for (float dy : offsets)
+        {
+            float const x = rider.GetPositionX() + dx;
+            float const y = rider.GetPositionY() + dy;
+            float const z = rider.GetPositionZ();
+            float const roofZ = map->GetHeight(x, y, z - 1.0f, true, ShotDistance);
+            float const terrainZ = map->GetHeight(x, y, z, false);
+            // A sniper needs an elevated static surface, with room below the rider to stand and shoot.
+            if (terrainZ <= INVALID_HEIGHT || roofZ - terrainZ < 4.0f || z - roofZ < 2.0f || z - roofZ >= ShotDistance)
+                continue;
+            float const distance = rider.GetExactDist(x, y, roofZ);
+            if (distance >= bestDistance || map->GetZoneId(x, y, roofZ) != StormwindImposterHay::StormwindZone ||
+                !map->isInLineOfSight(x, y, roofZ + 1.5f, rider.GetPositionX(), rider.GetPositionY(), z + 1.0f,
+                    rider.GetPhases(), VMAP::ModelIgnoreFlags::Nothing, nullptr, &rider))
+                continue;
+            bestDistance = distance;
+            roof.Relocate(x, y, roofZ + 0.1f, std::atan2(rider.GetPositionY() - y, rider.GetPositionX() - x));
+        }
+    return bestDistance < ShotDistance;
+}
+
+bool CanSniperShoot(Creature const* actor, Player* rider)
+{
+    using namespace StormwindImposterSniper;
+    auto const* sniper = actor ? actor->ToTempSummon() : nullptr;
+    if (!sniper || !rider || sniper->GetEntry() != Sniper || !sniper->IsAlive() ||
+        sniper->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) != Summon || sniper->GetSummonerGUID() != rider->GetGUID() ||
+        !IsAirborne(*rider) || !sniper->IsInMap(rider) || !sniper->InSamePhase(rider))
+        return false;
+    auto const scope = sniper->GetQuestObjectScope().lock();
+    uint32 const quest = ActiveQuest(*rider);
+    auto const* status = quest ? rider->getQuestStatus(quest) : nullptr;
+    return status && scope && !scope->Cancelled && scope == status->ScriptObjects &&
+        sniper->GetExactDist(rider) < ShotDistance && sniper->IsWithinLOSInMap(rider);
+}
+
+class player_stormwind_imposter_snipers final : public PlayerScript
+{
+public:
+    player_stormwind_imposter_snipers() : PlayerScript("player_stormwind_imposter_snipers") { }
+
+    void OnUpdate(Player* rider, uint32 /*diff*/) override
+    {
+        using namespace StormwindImposterSniper;
+        if (!IsAirborne(*rider) || !ActiveQuest(*rider) || rider->HasSpellCooldown(Summon) ||
+            !rider->GetSummonList(Sniper)->empty())
+            return;
+
+        rider->AddSpellCooldown(Summon, 0, getPreciseTime() + 1.0);
+        rider->CastSpell(rider, Summon, true);
+    }
+};
+
+struct npc_stormwind_imposter_sniper final : ScriptedAI
+{
+    explicit npc_stormwind_imposter_sniper(Creature* creature) : ScriptedAI(creature) { }
+
+    void InitializeAI() override { me->SetReactState(REACT_PASSIVE); }
+
+    void UpdateAI(uint32 /*diff*/) override
+    {
+        auto* summon = me->ToTempSummon();
+        Unit* owner = summon ? summon->GetSummoner() : nullptr;
+        Player* rider = owner ? owner->ToPlayer() : nullptr;
+        if (!rider || !StormwindImposterSniper::ActiveQuest(*rider) || me->IsQuestObjectExpired())
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+        if (!_fired && CanSniperShoot(me, rider))
+            _fired = me->CastSpell(rider, StormwindImposterSniper::Shot, true) == SPELL_CAST_OK;
+    }
+
+private:
+    bool _fired = false;
+};
+
+class spell_stormwind_imposter_summon_sniper final : public SpellScript
+{
+    PrepareSpellScript(spell_stormwind_imposter_summon_sniper);
+
+    void PlaceSniper(SpellEffIndex index)
+    {
+        using namespace StormwindImposterSniper;
+        auto* rider = GetCaster()->ToPlayer();
+        auto* destination = GetHitDest();
+        Position roof;
+        if (!rider || !destination || !ActiveQuest(*rider) || !IsAirborne(*rider) ||
+            !rider->GetSummonList(Sniper)->empty() || !FindSniperRoof(*rider, roof))
+        {
+            PreventHitDefaultEffect(index);
+            return;
+        }
+        destination->Relocate(roof);
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_stormwind_imposter_summon_sniper::PlaceSniper, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
+class spell_stormwind_imposter_sniper_shot final : public SpellScript
+{
+    PrepareSpellScript(spell_stormwind_imposter_sniper_shot);
+
+    void CheckRider(SpellEffIndex index)
+    {
+        if (!CanSniperShoot(GetCaster()->ToCreature(), GetHitPlayer()))
+            PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_stormwind_imposter_sniper_shot::CheckRider, EFFECT_0, SPELL_EFFECT_TRIGGER_MISSILE);
+    }
+};
 }
 
 class npc_102585_jace_for_dh_questline : public CreatureScript
@@ -954,6 +1081,14 @@ public:
     }
 };
 
+void AddSC_stormwind_imposter_snipers()
+{
+    RegisterSpellScript(spell_stormwind_imposter_summon_sniper);
+    RegisterSpellScript(spell_stormwind_imposter_sniper_shot);
+    RegisterCreatureAI(npc_stormwind_imposter_sniper);
+    new player_stormwind_imposter_snipers();
+}
+
 void AddSC_stormwind_city()
 {
     new npc_102585_jace_for_dh_questline();
@@ -963,6 +1098,7 @@ void AddSC_stormwind_city()
     RegisterSpellScript(spell_stormwind_imposter_hay_charge);
     RegisterSpellScript(spell_stormwind_imposter_hay_shelter);
     new player_stormwind_imposter_hay_shelter();
+    AddSC_stormwind_imposter_snipers();
     RegisterSpellScript(spell_stormwind_imposter_slumber);
     RegisterCreatureAI(npc_stormwind_imposter_detheroc);
     RegisterCreatureAI(npc_stormwind_imposter_shaw);
