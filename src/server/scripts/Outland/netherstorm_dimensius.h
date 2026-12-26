@@ -12,6 +12,7 @@ namespace NetherstormDimensius
 {
 constexpr uint32 MapId = 530, QuestId = 10439;
 constexpr uint32 Saeed = 20985, Dimensius = 19554, SpawnOfDimensius = 21780;
+constexpr uint32 ProtectorateAvenger = 21805;
 constexpr uint32 Consume = 37422;
 constexpr uint32 ConduitDestroyed = 1;
 constexpr uint64 SaeedSpawn = 27379, BossSpawn = 23634;
@@ -286,8 +287,8 @@ public:
     {
         if (_stage == Stage::Combat)
         {
-            _stage = Stage::Victory;
-            _delay = 4000;
+            _stage = Stage::VictoryLine;
+            _delay = 3000;
         }
     }
 
@@ -295,12 +296,19 @@ public:
     {
         if (_stage == Stage::Camp)
             return;
-        if (_stage == Stage::Victory)
+        if (_stage == Stage::VictoryLine || _stage == Stage::VictoryReturn)
         {
-            if (_delay <= diff)
+            if (_delay > diff)
+                _delay -= diff;
+            else if (_stage == Stage::VictoryReturn)
                 ReturnToCamp(true);
             else
-                _delay -= diff;
+            {
+                if (Creature* avenger = VictorySpeaker())
+                    avenger->AI()->Talk(0);
+                _stage = Stage::VictoryReturn;
+                _delay = 4000;
+            }
             return;
         }
 
@@ -364,7 +372,7 @@ public:
     }
 
 private:
-    enum class Stage : uint8 { Camp, March, Ready, Approach, Challenge, Combat, Victory };
+    enum class Stage : uint8 { Camp, March, Ready, Approach, Challenge, Combat, VictoryLine, VictoryReturn };
     struct Ally { ObjectGuid Guid; Position Home; bool Walking; };
 
     static bool IsQuestPlayer(Player const& player) { return player.IsAlive() && player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE; }
@@ -400,9 +408,28 @@ private:
                 ally->GetMotionMaster()->MoveFollow(me, 3.0f + float(index / 3) * 2.0f, 2.4f + float(index % 3) * 0.7f);
     }
 
+    Creature* VictorySpeaker() const
+    {
+        Creature* speaker = nullptr;
+        float distance = 0.0f;
+        for (Ally const& enlisted : _allies)
+            if (Creature* ally = me->GetMap()->GetCreature(enlisted.Guid); ally && ally->GetEntry() == ProtectorateAvenger &&
+                ally->IsAlive() && ally->AI() && me->IsWithinDistInMap(ally, 40.0f))
+            {
+                float const candidate = me->GetExactDist(ally);
+                if (!speaker || candidate < distance)
+                {
+                    speaker = ally;
+                    distance = candidate;
+                }
+            }
+        return speaker;
+    }
+
     void ReturnToCamp(bool teleport)
     {
         bool const wasActive = _stage != Stage::Camp;
+        bool const victory = _stage == Stage::VictoryReturn;
         _stage = Stage::Camp;
         if (!_boss.IsEmpty())
         {
@@ -422,6 +449,8 @@ private:
                 if (ally->IsAlive())
                 {
                     ally->GetMotionMaster()->Clear(false);
+                    if (victory)
+                        ally->CastSpell(ally, 35517, true);
                     ally->NearTeleportTo(ally->GetHomePosition());
                 }
             }

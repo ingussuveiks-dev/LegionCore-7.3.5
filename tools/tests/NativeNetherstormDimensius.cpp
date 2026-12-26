@@ -8,12 +8,15 @@
 void AddSC_netherstorm_dabiri();
 void AddSC_netherstorm_dimensius();
 
+struct SaeedVictoryHistoryTag { using Type = CreatureTextRepeatMap CreatureTextMgr::*; friend Type Access(SaeedVictoryHistoryTag); };
+template struct FixtureAccess<SaeedVictoryHistoryTag, &CreatureTextMgr::mTextRepeatMap>;
+
 namespace
 {
 namespace Ultris = NetherstormDimensius;
 constexpr uint32 Dabiri = 20907, Prerequisite = 10438;
 
-void LoadDimensius(char const* migration, char const* consumeMigration)
+void LoadDimensius(char const* migration, char const* consumeMigration, char const* victoryMigration)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     for (auto table : {"quest_template", "quest_template_addon", "quest_details", "quest_request_items", "quest_offer_reward"})
@@ -25,7 +28,7 @@ void LoadDimensius(char const* migration, char const* consumeMigration)
     ShadowQuestLootTable("creature_template", "entry IN(299,19554,20899,20907,20984,20985,21780,21783,21805)");
     ShadowQuestLootTable("creature", "guid IN(23634,27268,27376,27377,27378,27379,29681,29682,29763,29764,29765,29766)");
     ShadowQuestLootTable("creature_loot_template", "Entry=19554");
-    ShadowQuestLootTable("creature_text", "CreatureID IN(19554,20907,20985)");
+    ShadowQuestLootTable("creature_text", "CreatureID IN(19554,20907,20985,21805)");
     ShadowQuestLootTable("gossip_menu", "MenuID IN(8172,8228,8230)");
     ShadowQuestLootTable("gossip_menu_option", "MenuID IN(8172,8228,8230)");
     ShadowQuestLootTable("smart_scripts", "source_type=0 AND entryorguid IN(19554,20899,20985,-23634,-27379)");
@@ -37,6 +40,8 @@ void LoadDimensius(char const* migration, char const* consumeMigration)
         ShadowQuestLootTable("spell_script_names", "spell_id=37422");
         ApplyQuestLootMigration(consumeMigration);
     }
+    if (victoryMigration)
+        ApplyQuestLootMigration(victoryMigration);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     sObjectMgr->LoadScriptNames();
@@ -137,7 +142,7 @@ void Advance(Map& map, Creature& captain, Creature& boss, std::vector<Creature*>
     }
 }
 
-void CheckDimensius(bool baseline, bool consume)
+void CheckDimensius(bool baseline, bool consume, bool victory)
 {
     Map map(MapId, 300, 0, DIFFICULTY_NONE);
     auto& dabiri = PlacedCreature(map, Dabiri, 27268);
@@ -293,8 +298,30 @@ void CheckDimensius(bool baseline, bool consume)
     Tick(member, 500);
     Require(player.GetQuestStatus(Ultris::QuestId) == QUEST_STATUS_COMPLETE && member.GetQuestStatus(Ultris::QuestId) == QUEST_STATUS_COMPLETE &&
         outsider.GetQuestStatus(Ultris::QuestId) == QUEST_STATUS_INCOMPLETE, "A pet final blow must credit the actual eligible group");
-    Advance(map, captain, boss, allies, player, member, 5000, false);
+    auto victorySpeakers = [&]
+    {
+        auto const& history = sCreatureTextMgr->*Access(SaeedVictoryHistoryTag{});
+        return std::count_if(allies.begin(), allies.end(), [&](Creature const* ally)
+        {
+            auto const it = history.find(ally->GetGUIDLow());
+            return ally->GetEntry() == Ultris::ProtectorateAvenger && ally->IsAlive() &&
+                it != history.end() && it->second.contains(0);
+        });
+    };
+    Require(victorySpeakers() == 0, "An expedition soldier cannot speak the victory line before the actual boss defeat");
+    Advance(map, captain, boss, allies, player, member, 2900, false);
+    Require(victorySpeakers() == 0 && captain.GetExactDist(&camp) >= 2.0f, "The original victory delay must elapse before speech or return");
+    Advance(map, captain, boss, allies, player, member, 200, false);
+    Require(victorySpeakers() == (victory ? 1 : 0) && captain.GetExactDist(&camp) >= 2.0f,
+        "One surviving enlisted Avenger speaks and the expedition stays until the return delay");
+    Advance(map, captain, boss, allies, player, member, 4000, false);
     Require(captain.GetExactDist(&camp) < 2.0f, "Victory must return the expedition to camp");
+    for (Creature const* ally : allies)
+        if (ally->IsAlive())
+        {
+            Position const home = ally->GetHomePosition();
+            Require(ally->GetExactDist(&home) < 2.0f, "Each surviving enlisted soldier must return to its own post");
+        }
     MovePlayer(player, dabiri);
     MovePlayer(member, dabiri);
     Reward(player, dabiri, Ultris::QuestId);
@@ -311,7 +338,8 @@ void CheckDimensius(bool baseline, bool consume)
     Defeat(boss, outsider, outsider);
     Require(outsider.GetQuestStatus(Ultris::QuestId) == QUEST_STATUS_COMPLETE &&
         outsider.GetQuestObjectiveData(Ultris::QuestId, Ultris::Dimensius) == 1, "A solo player can finish with one actual killing blow after a new expedition");
-    Advance(map, captain, boss, allies, outsider, outsider, 5000, false);
+    Advance(map, captain, boss, allies, outsider, outsider, 7100, false);
+    Require(captain.GetExactDist(&camp) < 2.0f, "The solo expedition must also return to camp");
     MovePlayer(outsider, dabiri);
     Reward(outsider, dabiri, Ultris::QuestId);
     std::cout << "PASS Dimensius native gossip, movement, restart, four adds, pet/group credit and Dabiri turn-in\n";
@@ -345,8 +373,9 @@ int main(int argc, char** argv)
         GameTime::UpdateGameTimers();
         auto const* migration = std::getenv("LEGION_DIMENSIUS_MIGRATION");
         auto const* consumeMigration = std::getenv("LEGION_DIMENSIUS_CONSUME_MIGRATION");
-        LoadDimensius(migration, consumeMigration);
-        CheckDimensius(!migration, consumeMigration);
+        auto const* victoryMigration = std::getenv("LEGION_DIMENSIUS_VICTORY_MIGRATION");
+        LoadDimensius(migration, consumeMigration, victoryMigration);
+        CheckDimensius(!migration, consumeMigration, victoryMigration);
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }
     CharacterDatabase.Close(); LoginDatabase.Close(); HotfixDatabase.Close(); WorldDatabase.Close();
