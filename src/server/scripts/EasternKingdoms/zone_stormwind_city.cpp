@@ -688,15 +688,61 @@ struct npc_stormwind_imposter_shaw final : SmartAI
 {
     explicit npc_stormwind_imposter_shaw(Creature* creature) : SmartAI(creature) { }
 
+    bool JoinRevealedDuel(Creature& imposter)
+    {
+        if (!IsReturnShaw(me) || !me->IsAlive() || me->isInCombat() || me->IsInEvadeMode() ||
+            !IsBarracksDuelActor(&imposter, Detheroc, ImposterSpawn) || !me->InSamePhase(&imposter) ||
+            !me->IsWithinMeleeRange(&imposter) || !me->IsWithinLOSInMap(&imposter) || !me->Attack(&imposter, true))
+            return false;
+
+        _revealedImposter = imposter.GetGUID();
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+        me->GetMotionMaster()->MoveChase(&imposter);
+        return true;
+    }
+
+    void StopRevealedDuel()
+    {
+        if (!_revealedImposter)
+            return;
+
+        if (Creature* imposter = me->GetMap()->GetCreature(_revealedImposter))
+        {
+            imposter->getHostileRefManager().deleteReference(me);
+            me->getHostileRefManager().deleteReference(imposter);
+        }
+        _revealedImposter.Clear();
+        me->AttackStop();
+        me->ClearInCombat();
+        me->GetMotionMaster()->Clear(false);
+        me->StopMoving();
+        me->GetMotionMaster()->MoveIdle();
+    }
+
     void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType type) override
     {
         SmartAI::DamageTakenAfterScaling(attacker, damage, type);
-        if (IsReturnShaw(me) && attacker && IsBarracksDuelActor(attacker->ToCreature(), ImposterDisguise, ImposterSpawn))
+        if (IsReturnShaw(me) && attacker &&
+            (IsBarracksDuelActor(attacker->ToCreature(), ImposterDisguise, ImposterSpawn) ||
+             IsBarracksDuelActor(attacker->ToCreature(), Detheroc, ImposterSpawn)))
             damage = 0;
     }
 
     void UpdateAI(uint32 diff) override
     {
+        if (_revealedImposter)
+        {
+            Unit* imposter = me->getVictim();
+            if (!imposter || imposter->GetGUID() != _revealedImposter || !imposter->IsAlive() || !imposter->isInCombat() ||
+                !IsReturnShaw(me) || !IsBarracksDuelActor(imposter->ToCreature(), Detheroc, ImposterSpawn) ||
+                !me->InSamePhase(imposter) || !me->IsWithinDistInMap(imposter, 15.f) ||
+                std::abs(me->GetPositionZ() - imposter->GetPositionZ()) > 3.f)
+                StopRevealedDuel();
+            else
+                DoMeleeAttackIfReady();
+            return;
+        }
+
         if (IsReturnShaw(me) && me->getVictim() &&
             IsBarracksDuelActor(me->getVictim()->ToCreature(), ImposterDisguise, ImposterSpawn))
         {
@@ -728,6 +774,9 @@ struct npc_stormwind_imposter_shaw final : SmartAI
             player->PlayerTalkClass->SendCloseGossip();
         }
     }
+
+private:
+    ObjectGuid _revealedImposter;
 };
 
 struct npc_dalaran_imposter_taoshi final : SmartAI
@@ -761,8 +810,12 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
                 me->UpdateEntry(ImposterDisguise, ALLIANCE, me->GetCreatureData());
             if (Creature* shaw = me->GetMap()->GetCreature(_shaw))
             {
-                Position home = shaw->GetHomePosition();
-                shaw->NearTeleportTo(home.GetPositionX(), home.GetPositionY(), home.GetPositionZ(), home.GetOrientation());
+                // Combat movement can move Shaw's home to the lower floor.
+                // A failed attempt puts him back at the original DB spawn.
+                float x, y, z, orientation;
+                shaw->GetRespawnPosition(x, y, z, &orientation);
+                shaw->SetHomePosition(x, y, z, orientation);
+                shaw->NearTeleportTo(x, y, z, orientation);
             }
             _shaw.Clear();
             SetCombatMove(true);
@@ -832,7 +885,7 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
             uint64 const health = std::min(me->GetHealth(), me->GetHealth(attacker));
             uint64 const floor = me->CountPctFromMaxHealth(5) + 1;
             uint64 const supportHit = std::max<uint64>(1, me->CountPctFromMaxHealth(1));
-            damage = _taoshi == attacker->GetGUID() && CanReceiveTaoshiHelp() && attacker->getVictim() == me && health > floor
+            damage = _taoshi == attacker->GetGUID() && CanReceiveBarracksHelp() && attacker->getVictim() == me && health > floor
                 ? uint32(std::min<uint64>({damage, supportHit, health - floor})) : 0;
             return;
         }
@@ -917,6 +970,9 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
                 }
                 RemoveRevealShield();
                 _transitionRemaining = 0;
+                if (CanReceiveBarracksHelp())
+                    if (auto* shaw = GetRevealedShawAI())
+                        shaw->JoinRevealedDuel(*me);
                 _taoshiAttemptsRemaining = TaoshiAssistAttempts;
                 TryJoinTaoshi();
                 return;
@@ -949,6 +1005,8 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
         if (!IsImposter() || me->GetEntry() != Detheroc || me->IsAlive())
             return;
         ClearSlumberClouds();
+        if (auto* shaw = GetRevealedShawAI())
+            shaw->StopRevealedDuel();
         FinishTaoshiHelp(true);
 
         // The native tap supplies the reward group regardless of which pet or
@@ -1125,7 +1183,14 @@ private:
             me->HasAura(DisguisedShawSprint, me->GetGUID());
     }
 
-    bool CanReceiveTaoshiHelp() const
+    npc_stormwind_imposter_shaw* GetRevealedShawAI() const
+    {
+        if (Creature* shaw = me->GetMap()->GetCreature(_shaw))
+            return CAST_AI(npc_stormwind_imposter_shaw, shaw->AI());
+        return nullptr;
+    }
+
+    bool CanReceiveBarracksHelp() const
     {
         return me->GetEntry() == Detheroc && me->IsAlive() && me->isInCombat() && !me->IsInEvadeMode() &&
             !_transitionRemaining && !_revealWindupRemaining && !_beginTransition && me->GetLootRecipient() && HasParticipant();
@@ -1135,7 +1200,7 @@ private:
     {
         --_taoshiAttemptsRemaining;
         _taoshiRetryRemaining = TaoshiAssistRetryMs;
-        if (!CanReceiveTaoshiHelp())
+        if (!CanReceiveBarracksHelp())
             return;
 
         ObjectGuid const guid = ObjectGuid::Create<HighGuid::Creature>(0, BarracksTaoshi, BarracksTaoshiSpawn);
@@ -1201,7 +1266,7 @@ private:
         SetData(ImposterQuest, 2);
 
         ObjectGuid const shawGuid = ObjectGuid::Create<HighGuid::Creature>(0, MathiasShaw, MathiasShawSpawn);
-        if (Creature* shaw = me->GetMap()->GetCreature(shawGuid); shaw && shaw->IsAlive() && shaw->InSamePhase(me))
+        if (Creature* shaw = me->GetMap()->GetCreature(shawGuid); IsReturnShaw(shaw) && shaw->IsAlive() && shaw->InSamePhase(me))
         {
             _shaw = shawGuid;
             shaw->NearTeleportTo(landing.target_X - 1.0f, landing.target_Y + 1.0f, landing.target_Z, landing.target_Orientation);
@@ -1238,6 +1303,8 @@ private:
     void CancelTransition()
     {
         ClearSlumberClouds();
+        if (auto* shaw = GetRevealedShawAI())
+            shaw->StopRevealedDuel();
         FinishTaoshiHelp(false);
         _revealWindupRemaining = 0;
         _transitionRemaining = 0;

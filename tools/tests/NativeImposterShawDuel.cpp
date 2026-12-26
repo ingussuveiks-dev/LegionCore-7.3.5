@@ -4,7 +4,7 @@
 
 namespace
 {
-void CheckOpeningDuel(bool baseline, uint8 race)
+void CheckShawDuel(bool openingBaseline, bool assistBaseline, uint8 race)
 {
     Map map(0, 0, 0, DIFFICULTY_NONE);
     Barracks room(map);
@@ -14,6 +14,7 @@ void CheckOpeningDuel(bool baseline, uint8 race)
         "The original upper-floor Shaw pair must be loaded and within melee range");
     WorldSession session(0, "Opening Shaw duel fixture", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     Position const upper = boss->GetNearPosition(1.f, 0);
+    Position const shawOrigin = shaw->GetHomePosition();
     RolePlayer player(session, map, 361494, upper, race);
     player.UpdateZone(1519, 8361);
     auto tick = [&](unsigned duration)
@@ -55,7 +56,7 @@ void CheckOpeningDuel(bool baseline, uint8 race)
     player.Move(upper);
     boss->AI()->MoveInLineOfSight_Safe(&player);
     tick(2500);
-    if (baseline)
+    if (openingBaseline)
     {
         Require(boss->getVictim() != shaw && shaw->getVictim() != boss,
             "The pinned build already started the reciprocal Shaw duel");
@@ -109,13 +110,37 @@ void CheckOpeningDuel(bool baseline, uint8 race)
         "The shield sequence left the original Shaw engaged in the upstairs duel");
     tick(ShieldWindup);
     room.CompleteReveal(player);
-    Require(shaw->GetPositionZ() < upper.GetPositionZ() - 5.f && !shaw->getVictim() && shaw->IsAlive(),
+    Require(shaw->GetPositionZ() < upper.GetPositionZ() - 5.f && shaw->IsAlive(),
         "The real Shaw did not follow the original lower-floor reveal");
+    if (assistBaseline)
+    {
+        tick(3000);
+        Require(shaw->getVictim() != boss && !shaw->isInCombat() && boss->GetLootRecipient() == &player,
+            "The pinned build already sent the real Shaw into the lower-floor fight");
+        std::cout << "COUNTERFACTUAL the real Shaw arrived downstairs without continuing the duel\n";
+        return;
+    }
+
+    shaw->setAttackTimer(BASE_ATTACK, 0);
+    tick(50);
+    Require(shaw->getVictim() == boss && shaw->isInCombat() && shaw->getAttackTimer(BASE_ATTACK) &&
+        shaw->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC) && boss->getVictim() == &player &&
+        boss->GetLootRecipient() == &player && boss->getThreatManager().getThreat(shaw) == 0.f &&
+        !player.GetQuestObjectiveData(Imposter, Credit),
+        "The real Shaw did not swing downstairs while keeping the player in control of the fight");
+    uint32 const maximum = uint32(boss->GetMaxHealth());
+    uint64 const health = boss->GetHealth();
+    Require(shaw->DealDamage(boss, maximum, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false) == 0 &&
+        boss->GetHealth() == health && boss->DealDamage(shaw, uint32(shaw->GetMaxHealth()), nullptr, DIRECT_DAMAGE,
+            SPELL_SCHOOL_MASK_NORMAL, nullptr, false) == 0 && shaw->IsFullHealth(),
+        "The real Shaw's performance could kill him or defeat Detheroc");
+
     player.RemoveActiveQuest(Imposter);
     player.AttackStop();
     tick(7500);
     Require(idle() && boss->GetEntry() == Disguise && boss->IsFullHealth() &&
-        shaw->GetExactDist(shaw->GetHomePosition()) < 0.75f, "Abandonment failed to reset both actors to the original room");
+        shaw->GetExactDist(shawOrigin) < 0.75f && shaw->GetHomePosition().GetExactDist(shawOrigin) < 0.75f,
+        "Abandonment failed to reset both actors to their original upper-floor spawn");
     player.Move(upper);
     // The fixture only ticks creatures. Clear the player's old combat timer
     // before observing a new attempt on the same actor.
@@ -124,7 +149,32 @@ void CheckOpeningDuel(bool baseline, uint8 race)
     player.SetPhaseId({Phase}, false);
     tick(1500);
     Require(staged(), "The opening did not rearm on a new quest attempt");
-    std::cout << "PASS Shaw duel native melee, guarded witnesses, first-hit handoff, reveal and retry for race "
+
+    if (race == RACE_ORC)
+        shaw->SetPhaseId({7435}, false);
+    room.Reveal(player);
+    tick(50);
+    if (race == RACE_ORC)
+        Require(!shaw->getVictim() && shaw->GetExactDist(shawOrigin) < 0.75f,
+            "A phased-out Shaw joined the lower-floor fight");
+    else
+        Require(shaw->getVictim() == boss, "The real Shaw did not join the actual retry");
+
+    if (race == RACE_ORC)
+    {
+        DungeonPet pet(player, map);
+        pet.SetPhaseId({Phase}, false);
+        pet.*Access(InnPetControlTag{}) = true;
+        pet.DealDamage(boss, maximum, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    }
+    else
+        player.DealDamage(boss, maximum, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    Require(!boss->IsAlive() && player.GetQuestObjectiveData(Imposter, Credit) == 1 && !shaw->getVictim() &&
+        !shaw->isInCombat() && shaw->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP),
+        "The real kill did not preserve credit, release Shaw and leave his gossip flag available");
+    if (race == RACE_HUMAN)
+        Require(shaw->GetPositionZ() < upper.GetPositionZ() - 5.f, "Victory sent the real Shaw back upstairs");
+    std::cout << "PASS Shaw duel native melee, lower-floor assist, guarded witnesses, victory and retry for race "
         << unsigned(race) << '\n';
 }
 }
@@ -137,7 +187,8 @@ int main(int argc, char** argv)
         InitializePrivateImposterFixture(argc, argv);
         auto const* released = std::getenv("LEGION_IMPOSTER_RELEASED_SQL");
         Require(released, "The fixture needs the released Stormwind migrations");
-        bool const baseline = std::getenv("LEGION_IMPOSTER_DUEL_BASELINE") != nullptr;
+        bool const openingBaseline = std::getenv("LEGION_IMPOSTER_DUEL_BASELINE") != nullptr;
+        bool const assistBaseline = std::getenv("LEGION_IMPOSTER_SHAW_ASSIST_BASELINE") != nullptr;
         std::filesystem::path const migrations(released);
         LoadScope(migrations, {migrations / "2026_12_26_09_stormwind_imposter_jasper_sap.sql",
             migrations / "2026_12_26_10_stormwind_imposter_arthur_huwe.sql", migrations / "2026_12_26_11_stormwind_imposter_sloan.sql",
@@ -148,10 +199,10 @@ int main(int argc, char** argv)
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        CheckOpeningDuel(baseline, RACE_HUMAN);
-        if (!baseline)
+        CheckShawDuel(openingBaseline, assistBaseline, RACE_HUMAN);
+        if (!openingBaseline && !assistBaseline)
         {
-            CheckOpeningDuel(false, RACE_ORC);
+            CheckShawDuel(false, false, RACE_ORC);
             CheckAssist(false, RACE_ORC, Finisher::Pet);
             CheckAssist(false, RACE_HUMAN, Finisher::Guardian);
         }
