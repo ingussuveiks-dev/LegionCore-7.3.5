@@ -41,33 +41,48 @@ void ShadowTable(char const* name, char const* filter)
     WorldDatabase.DirectExecute(("INSERT INTO " + table + " SELECT * FROM " + seed).c_str());
 }
 
-void LoadScope()
+void LoadScope(std::filesystem::path const& released = {})
 {
     auto const* candidate = std::getenv("LEGION_IMPOSTER_COURTYARD_MIGRATION");
     Require(candidate, "Missing the staged Detheroc migration");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    ShadowTable("creature_template", "entry IN(111307,111192,111313,111321)");
+    ShadowTable("creature_template", released.empty() ? "entry IN(111307,111192,111313,111321)" :
+        "entry IN(98100,102585,109134,111192,111248,111249,111307,111313,111321,111322)");
     ShadowTable("creature", "guid IN(11711849,11711850,11711851)");
     ShadowTable("creature_text", "CreatureID IN(111307,111192)");
     ShadowTable("smart_scripts", "source_type=0 AND entryorguid IN(111307,111192,111313)");
     ShadowTable("spell_target_position", "id IN(221758,221760,221776)");
-    ShadowTable("spell_script_names", "spell_id=221311");
+    ShadowTable("spell_script_names", released.empty() ? "spell_id=221311" : "spell_id IN(217003,221311,221448,221479,221481,221482,221776)");
     // The disposable snapshot predates the already released grapple registration.
     WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES (221311,'spell_stormwind_imposter_grapple')");
     ShadowTable("conversation_creature", "entry=3183");
     ShadowTable("conversation_actor", "entry=3183");
     ShadowTable("conversation_data", "entry=3183");
-    ShadowTable("areatrigger_template", "entry=2104");
-    ShadowTable("areatrigger_data", "entry=2104");
-    ShadowTable("areatrigger_actions", "entry=2104");
-    ShadowTable("areatrigger_scripts", "entry=2104");
-    for (unsigned repeat = 0; repeat < 2; ++repeat)
+    ShadowTable("areatrigger_template", released.empty() ? "entry=2104" : "entry IN(2104,7520)");
+    ShadowTable("areatrigger_data", released.empty() ? "entry=2104" : "entry IN(2104,7520)");
+    ShadowTable("areatrigger_actions", released.empty() ? "entry=2104" : "entry IN(2104,7520)");
+    ShadowTable("areatrigger_scripts", released.empty() ? "entry=2104" : "entry IN(2104,12350)");
+    auto apply = [](std::filesystem::path const& path)
     {
-        std::ifstream input(candidate);
+        std::ifstream input(path);
         Require(bool(input), "Cannot open the staged Detheroc migration");
         for (std::string statement; std::getline(input, statement, ';');)
             if (statement.find_first_not_of(" \r\n\t") != std::string::npos)
                 WorldDatabase.DirectExecute(statement.c_str());
+    };
+    apply(candidate);
+    apply(candidate);
+    if (!released.empty())
+    {
+        ShadowTable("creature_action", "entry IN(111321,111322)");
+        ShadowTable("conditions", "SourceTypeOrReferenceId=18 AND SourceGroup=111249");
+        ShadowTable("creature_addon", "guid IN(11711849,11712101)");
+        ShadowTable("waypoint_data", "id IN(11711849,111321)");
+        for (auto const* name : {"2026_12_21_99v_stormwind_imposter_return.sql", "2026_12_21_99w_stormwind_imposter_combat.sql",
+            "2026_12_22_01_stormwind_imposter_slumber.sql", "2026_12_22_02_stormwind_imposter_deadly_poison.sql",
+            "2026_12_22_03_stormwind_imposter_hay_bales.sql", "2026_12_26_06_stormwind_imposter_snipers.sql",
+            "2026_12_26_08_stormwind_imposter_taoshi_romano.sql"})
+            apply(released / name);
     }
     auto const rows = WorldDatabase.Query("SELECT COUNT(*) FROM smart_scripts WHERE entryorguid=111307 AND source_type=0 "
         "AND ((id=2 AND action_type=3) OR (id=4 AND action_type=33))");
@@ -97,6 +112,11 @@ void LoadScope()
     sConversationDataStore->LoadConversationData();
     sCreatureTextMgr->LoadCreatureTexts();
     sSmartScriptMgr->LoadSmartAIFromDB();
+    if (!released.empty())
+    {
+        sObjectMgr->LoadEquipmentTemplates();
+        sObjectMgr->LoadCreatureActionData();
+    }
     sObjectMgr->LoadCreatures();
 }
 

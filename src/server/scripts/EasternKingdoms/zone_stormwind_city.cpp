@@ -83,6 +83,10 @@ constexpr uint32 BarracksTaoshi = 111321;
 constexpr uint32 BarracksRomano = 111322;
 constexpr uint64 BarracksTaoshiSpawn = 11711849;
 constexpr uint64 BarracksRomanoSpawn = 11712101;
+constexpr uint32 TaoshiVictoryDialogueMs = 18413;
+constexpr uint32 TaoshiApproachTimeoutMs = 10000;
+constexpr uint32 TaoshiAssistRetryMs = 1000;
+constexpr uint32 TaoshiAssistAttempts = 6;
 
 bool IsBarracksDuelActor(Creature const* actor, uint32 entry, uint64 spawn)
 {
@@ -99,9 +103,15 @@ struct npc_stormwind_imposter_entrance_duel final : ScriptedAI
     bool CanAIAttack(Unit const* target) const override
     {
         Creature const* actor = target ? target->ToCreature() : nullptr;
+        if (_assistedImposter)
+            return actor && actor->GetGUID() == _assistedImposter && me->InSamePhase(actor) &&
+                IsBarracksDuelActor(actor, Detheroc, ImposterSpawn);
         if (me->GetEntry() == BarracksTaoshi)
             return IsBarracksDuelActor(actor, BarracksRomano, BarracksRomanoSpawn);
-        return IsBarracksDuelActor(actor, BarracksTaoshi, BarracksTaoshiSpawn);
+        if (!IsBarracksDuelActor(actor, BarracksTaoshi, BarracksTaoshiSpawn))
+            return false;
+        auto* partnerAI = CAST_AI(npc_stormwind_imposter_entrance_duel, actor->AI());
+        return partnerAI && !partnerAI->_assistedImposter && !partnerAI->_victoryDialogueRemaining;
     }
 
     void AttackStart(Unit* target) override
@@ -115,10 +125,93 @@ struct npc_stormwind_imposter_entrance_duel final : ScriptedAI
     }
 
     void DamageTakenAfterScaling(Unit*, uint32& damage, DamageEffectType) override { damage = 0; }
-    void DamageDealt(Unit*, uint32& damage, DamageEffectType) override { damage = 0; }
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType) override
+    {
+        if (!_assistedImposter || !CanAIAttack(victim))
+            damage = 0;
+    }
+
+    bool JoinRevealedImposter(Creature& imposter)
+    {
+        if (!IsBarracksDuelActor(me, BarracksTaoshi, BarracksTaoshiSpawn) || !me->IsInWorld() ||
+            !me->IsAlive() || me->IsInEvadeMode() || _victoryDialogueRemaining ||
+            !me->IsWithinDistInMap(&imposter, 35.f) || !IsBarracksDuelActor(&imposter, Detheroc, ImposterSpawn))
+            return false;
+
+        if (me->getVictim() == &imposter && _assistedImposter == imposter.GetGUID())
+            return true;
+
+        me->CombatStop(true);
+        _assistedImposter = imposter.GetGUID();
+        _approachRemaining = TaoshiApproachTimeoutMs;
+        AttackStart(&imposter);
+        if (me->getVictim() == &imposter)
+            return true;
+
+        ReturnFromImposter(false);
+        return false;
+    }
+
+    void ReturnFromImposter(bool victory)
+    {
+        if (!_assistedImposter && !_victoryDialogueRemaining)
+            return;
+        if (victory && !_assistedImposter)
+            return;
+
+        _assistedImposter.Clear();
+        _approachRemaining = 0;
+        _victoryDialogueRemaining = victory ? TaoshiVictoryDialogueMs : 0;
+        if (!victory)
+        {
+            EnterEvadeMode();
+            return;
+        }
+
+        me->CombatStop(true);
+        me->GetMotionMaster()->Clear(false);
+        me->StopMoving();
+        me->GetMotionMaster()->MoveIdle();
+    }
 
     void UpdateAI(uint32 diff) override
     {
+        if (_victoryDialogueRemaining)
+        {
+            if (diff >= _victoryDialogueRemaining)
+                ReturnFromImposter(false);
+            else
+                _victoryDialogueRemaining -= diff;
+            return;
+        }
+
+        if (_assistedImposter)
+        {
+            Unit* imposter = me->getVictim();
+            if (!CanAIAttack(imposter) || !imposter->IsAlive() || !imposter->isInCombat() ||
+                !me->IsWithinDistInMap(imposter, 35.f))
+            {
+                ReturnFromImposter(false);
+                return;
+            }
+
+            if (me->IsWithinMeleeRange(imposter) && me->IsWithinLOSInMap(imposter))
+            {
+                _approachRemaining = TaoshiApproachTimeoutMs;
+                DoMeleeAttackIfReady();
+                // This assistance must never replace a player on the boss's threat list.
+                me->getHostileRefManager().deleteReference(imposter);
+            }
+            else if (_approachRemaining)
+            {
+                if (diff >= _approachRemaining)
+                    ReturnFromImposter(false);
+                else
+                    _approachRemaining -= diff;
+            }
+            return;
+        }
+
         if (_checkRemaining <= diff)
         {
             _checkRemaining = 1000;
@@ -161,6 +254,9 @@ private:
     }
 
     uint32 _checkRemaining = 0;
+    ObjectGuid _assistedImposter;
+    uint32 _approachRemaining = 0;
+    uint32 _victoryDialogueRemaining = 0;
 };
 
 npc_stormwind_imposter_entrance_duel* CreateImposterEntranceDuel(Creature* creature)
@@ -388,6 +484,17 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
         if (!damage || !IsImposter())
             return;
 
+        if (attacker && IsBarracksDuelActor(attacker->ToCreature(), BarracksTaoshi, BarracksTaoshiSpawn))
+        {
+            // The player or their pet must still cross the existing 5% finale threshold.
+            uint64 const health = std::min(me->GetHealth(), me->GetHealth(attacker));
+            uint64 const floor = me->CountPctFromMaxHealth(5) + 1;
+            uint64 const supportHit = std::max<uint64>(1, me->CountPctFromMaxHealth(1));
+            damage = _taoshi == attacker->GetGUID() && CanReceiveTaoshiHelp() && attacker->getVictim() == me && health > floor
+                ? uint32(std::min<uint64>({damage, supportHit, health - floor})) : 0;
+            return;
+        }
+
         Player const* participant = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
         if (me->IsInEvadeMode() || _revealWindupRemaining || _transitionRemaining || _beginTransition || !CanParticipate(participant, true))
         {
@@ -461,6 +568,8 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
                 }
                 RemoveRevealShield();
                 _transitionRemaining = 0;
+                _taoshiAttemptsRemaining = TaoshiAssistAttempts;
+                TryJoinTaoshi();
                 return;
             }
 
@@ -471,6 +580,13 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
             return;
         }
 
+        if (_taoshiAttemptsRemaining)
+        {
+            if (_taoshiRetryRemaining <= diff)
+                TryJoinTaoshi();
+            else
+                _taoshiRetryRemaining -= diff;
+        }
         SmartAI::UpdateAI(diff);
     }
 
@@ -480,6 +596,7 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
         if (!IsImposter() || me->GetEntry() != Detheroc || me->IsAlive())
             return;
         ClearSlumberClouds();
+        FinishTaoshiHelp(true);
 
         // The native tap supplies the reward group regardless of which pet or
         // player landed the last blow. Use the actual killer only without a tap.
@@ -538,6 +655,38 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
     }
 
 private:
+    bool CanReceiveTaoshiHelp() const
+    {
+        return me->GetEntry() == Detheroc && me->IsAlive() && me->isInCombat() && !me->IsInEvadeMode() &&
+            !_transitionRemaining && !_revealWindupRemaining && !_beginTransition && me->GetLootRecipient() && HasParticipant();
+    }
+
+    void TryJoinTaoshi()
+    {
+        --_taoshiAttemptsRemaining;
+        _taoshiRetryRemaining = TaoshiAssistRetryMs;
+        if (!CanReceiveTaoshiHelp())
+            return;
+
+        ObjectGuid const guid = ObjectGuid::Create<HighGuid::Creature>(0, BarracksTaoshi, BarracksTaoshiSpawn);
+        if (Creature* actor = me->GetMap()->GetCreature(guid))
+            if (auto* ai = CAST_AI(npc_stormwind_imposter_entrance_duel, actor->AI()); ai && ai->JoinRevealedImposter(*me))
+            {
+                _taoshi = guid;
+                _taoshiAttemptsRemaining = 0;
+            }
+    }
+
+    void FinishTaoshiHelp(bool victory)
+    {
+        _taoshiAttemptsRemaining = 0;
+        if (Creature* actor = me->GetMap()->GetCreature(_taoshi))
+            if (auto* ai = CAST_AI(npc_stormwind_imposter_entrance_duel, actor->AI()))
+                ai->ReturnFromImposter(victory);
+        if (!victory)
+            _taoshi.Clear();
+    }
+
     bool IsOwnSlumberCloud(TempSummon const& cloud) const
     {
         return cloud.GetEntry() == SlumberCloud && cloud.GetSummonerGUID() == me->GetGUID() &&
@@ -619,6 +768,7 @@ private:
     void CancelTransition()
     {
         ClearSlumberClouds();
+        FinishTaoshiHelp(false);
         _revealWindupRemaining = 0;
         _transitionRemaining = 0;
         _beginTransition = false;
@@ -639,6 +789,9 @@ private:
     bool _beginTransition = false;
     ObjectGuid _transitionOwner;
     ObjectGuid _shaw;
+    ObjectGuid _taoshi;
+    uint32 _taoshiAttemptsRemaining = 0;
+    uint32 _taoshiRetryRemaining = 0;
 };
 
 class spell_stormwind_imposter_slumber final : public SpellScript
