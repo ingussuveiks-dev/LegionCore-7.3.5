@@ -183,7 +183,9 @@ int main(int argc, char** argv)
         auto const* candidate = std::getenv("LEGION_IMPOSTER_JASPER_MIGRATION");
         bool const baseline = std::getenv("LEGION_IMPOSTER_JASPER_BASELINE") != nullptr;
         Require(baseline == !candidate, "The fixture migration must match the Jasper executable");
-        LoadScope(released, candidate ? std::filesystem::path(candidate) : std::filesystem::path{});
+        auto const arthur = std::filesystem::path(released) / "2026_12_26_10_stormwind_imposter_arthur_huwe.sql";
+        LoadScope(released, {candidate ? std::filesystem::path(candidate) : std::filesystem::path{},
+            !baseline && std::filesystem::exists(arthur) ? arthur : std::filesystem::path{}});
         sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 100.f);
         ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
         HashMapHolder<Conversation>::SetSize(20000);

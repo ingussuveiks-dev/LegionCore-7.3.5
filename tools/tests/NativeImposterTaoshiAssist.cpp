@@ -243,7 +243,9 @@ int main(int argc, char** argv)
         Require(released, "The fixture needs the released Stormwind migrations");
         bool const baseline = std::getenv("LEGION_IMPOSTER_TAOSHI_BASELINE") != nullptr;
         auto const jasper = std::filesystem::path(released) / "2026_12_26_09_stormwind_imposter_jasper_sap.sql";
-        LoadScope(released, !baseline && std::filesystem::exists(jasper) ? jasper : std::filesystem::path{});
+        auto const arthur = std::filesystem::path(released) / "2026_12_26_10_stormwind_imposter_arthur_huwe.sql";
+        LoadScope(released, {!baseline && std::filesystem::exists(jasper) ? jasper : std::filesystem::path{},
+            !baseline && std::filesystem::exists(arthur) ? arthur : std::filesystem::path{}});
         sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 100.f);
         ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
         HashMapHolder<Conversation>::SetSize(20000);

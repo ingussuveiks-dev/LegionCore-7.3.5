@@ -30,6 +30,8 @@ EndContentData */
 #include "AreaTriggerAI.h"
 #include "CombatAI.h"
 #include "Containers.h"
+#include "Conversation.h"
+#include "PassiveAI.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
@@ -84,11 +86,14 @@ constexpr uint32 TaoshiCredit = 112266;
 constexpr uint32 BarracksTaoshi = 111321;
 constexpr uint32 BarracksRomano = 111322;
 constexpr uint32 BarracksJasper = 106000;
+constexpr uint32 BarracksArthur = 106075;
 constexpr uint64 BarracksTaoshiSpawn = 11711849;
 constexpr uint64 BarracksRomanoSpawn = 11712101;
 constexpr uint64 BarracksJasperSpawn = 11711852;
+constexpr uint64 BarracksArthurSpawn = 11712102;
 constexpr uint32 BarracksArea = 8361;
 constexpr uint32 JasperSap = 6770;
+constexpr uint32 ArthurConversation = 3179;
 constexpr uint32 TaoshiVictoryDialogueMs = 18413;
 constexpr uint32 TaoshiApproachTimeoutMs = 10000;
 constexpr uint32 TaoshiAssistRetryMs = 1000;
@@ -334,6 +339,107 @@ npc_stormwind_imposter_jasper* CreateImposterJasper(Creature* creature)
 {
     if (IsBarracksDuelActor(creature, BarracksJasper, BarracksJasperSpawn))
         return new npc_stormwind_imposter_jasper(creature);
+    return nullptr;
+}
+
+class ImposterArthurConversation final : public Conversation
+{
+public:
+    explicit ImposterArthurConversation(ObjectGuid speaker) : _speaker(speaker) { }
+
+    void AddToWorld() override
+    {
+        if (IsInWorld())
+            return;
+
+        // CreateConversation has initialized the GUID before the map publishes it.
+        if (Player* player = ObjectAccessor::GetPlayer(*this, GetCasterGUID()))
+            player->BindQuestObject(ImposterQuest, this);
+        Conversation::AddToWorld();
+    }
+
+    bool CanNeverSee2(WorldObject const* seer) const override
+    {
+        return seer->GetGUID() != GetCasterGUID() || Conversation::CanNeverSee2(seer);
+    }
+
+protected:
+    Creature* FindCreatureActor(uint32 index, uint32 entry, WorldObject* searcher) override
+    {
+        if (index != 0 || entry != BarracksArthur)
+            return nullptr;
+
+        Creature* actor = searcher->GetMap()->GetCreature(_speaker);
+        return IsBarracksDuelActor(actor, BarracksArthur, BarracksArthurSpawn) && actor->IsAlive() &&
+            actor->InSamePhase(searcher) ? actor : nullptr;
+    }
+
+private:
+    ObjectGuid _speaker;
+};
+
+struct npc_stormwind_imposter_arthur final : PassiveAI
+{
+    explicit npc_stormwind_imposter_arthur(Creature* creature) : PassiveAI(creature) { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        PassiveAI::UpdateAI(diff);
+        if (_checkRemaining > diff)
+        {
+            _checkRemaining -= diff;
+            return;
+        }
+        _checkRemaining = 1000;
+
+        if (!IsBarracksDuelActor(me, BarracksArthur, BarracksArthurSpawn) || !me->IsAlive())
+            return;
+
+        std::erase_if(_spoken, [](auto const& entry)
+        {
+            auto const attempt = entry.second.lock();
+            return !attempt || attempt->load(std::memory_order_acquire);
+        });
+
+        std::list<Player*> visitors;
+        me->GetPlayerListInGrid(visitors, 11.f);
+        for (Player* player : visitors)
+        {
+            if (player->IsSpectator() || player->GetSession()->PlayerLogout() || player->HasPendingTeleport() ||
+                player->getClass() != CLASS_ROGUE || !player->HasPhaseId(LionRestPhase) || !me->InSamePhase(player) ||
+                player->GetAreaId() != BarracksArea || player->GetPositionZ() < me->GetPositionZ() - 4.f ||
+                player->GetQuestStatus(ImposterQuest) != QUEST_STATUS_INCOMPLETE ||
+                !player->GetQuestObjectiveData(ImposterQuest, SecondGrapple) ||
+                !player->GetQuestObjectiveData(ImposterQuest, ImposterCourtyard) ||
+                player->GetQuestObjectiveData(ImposterQuest, DetherocCredit) || !me->IsWithinLOSInMap(player))
+                continue;
+
+            auto const attempt = player->GetQuestCancellationReceipt(ImposterQuest);
+            ObjectGuid const guid = player->GetGUID();
+            auto const previous = _spoken.find(guid);
+            if (!attempt || attempt->load(std::memory_order_acquire) ||
+                (previous != _spoken.end() && previous->second.lock() == attempt))
+                continue;
+
+            auto conversation = std::make_unique<ImposterArthurConversation>(me->GetGUID());
+            if (conversation->CreateConversation(sObjectMgr->GetGenerator<HighGuid::Conversation>()->Generate(),
+                ArthurConversation, player, nullptr, *player))
+            {
+                conversation.release();
+                _spoken[guid] = attempt;
+            }
+        }
+    }
+
+private:
+    uint32 _checkRemaining = 0;
+    std::unordered_map<ObjectGuid, std::weak_ptr<QuestCancellationReceipt const>> _spoken;
+};
+
+npc_stormwind_imposter_arthur* CreateImposterArthur(Creature* creature)
+{
+    if (IsBarracksDuelActor(creature, BarracksArthur, BarracksArthurSpawn))
+        return new npc_stormwind_imposter_arthur(creature);
     return nullptr;
 }
 
@@ -1420,6 +1526,7 @@ void AddSC_stormwind_city()
     AddSC_stormwind_imposter_snipers();
     AddSC_stormwind_imposter_entrance_duel();
     RegisterCreatureAIWithFactory(npc_stormwind_imposter_jasper, CreateImposterJasper);
+    RegisterCreatureAIWithFactory(npc_stormwind_imposter_arthur, CreateImposterArthur);
     RegisterSpellScript(spell_stormwind_imposter_slumber);
     RegisterCreatureAI(npc_stormwind_imposter_detheroc);
     RegisterCreatureAI(npc_stormwind_imposter_shaw);
