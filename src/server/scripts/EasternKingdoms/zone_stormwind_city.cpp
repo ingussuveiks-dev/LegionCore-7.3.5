@@ -67,6 +67,7 @@ constexpr uint32 DetherocCredit = 114369;
 constexpr uint32 MathiasShaw = 111313;
 constexpr uint64 ImposterSpawn = 11711850;
 constexpr uint64 MathiasShawSpawn = 11711851;
+constexpr uint32 DisguisedShawSprint = 66060;
 constexpr uint32 LegionAegis = 221754;
 constexpr uint32 DemonicTeleport = 221758;
 constexpr uint32 DemonicTeleportLanding = 221760;
@@ -824,6 +825,7 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
         {
             _beginTransition = false;
             _revealWindupRemaining = RevealWindupMs;
+            me->RemoveAura(DisguisedShawSprint, me->GetGUID());
             SetCombatMove(false);
             me->CastStop();
             if (me->CastSpell(me, LegionAegis, true) != SPELL_CAST_OK || !me->HasAura(LegionAegis))
@@ -881,6 +883,7 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
             else
                 _taoshiRetryRemaining -= diff;
         }
+        TryDisguisedSprint();
         SmartAI::UpdateAI(diff);
     }
 
@@ -949,6 +952,24 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
     }
 
 private:
+    void TryDisguisedSprint()
+    {
+        if (_sprinted || me->GetEntry() != ImposterDisguise || !IsImposter() || !me->isInCombat() || me->IsInEvadeMode() ||
+            !me->HasUnitState(UNIT_STATE_CHASE_MOVE) || me->HasUnitState(UNIT_STATE_NOT_MOVE | UNIT_STATE_CASTING) ||
+            me->GetAreaId() != BarracksArea)
+            return;
+
+        // Use the short self-buff to close an actual gap on the same floor.
+        Unit* victim = me->getVictim();
+        if (!victim || !victim->IsAlive() || victim->GetAreaId() != BarracksArea || !victim->InSamePhase(me) ||
+            !CanParticipate(victim->GetCharmerOrOwnerPlayerOrPlayerItself(), true) || me->GetExactDist2d(victim) < 8.f ||
+            std::abs(me->GetPositionZ() - victim->GetPositionZ()) > 2.f || !me->IsWithinLOSInMap(victim))
+            return;
+
+        _sprinted = me->CastSpell(me, DisguisedShawSprint, false) == SPELL_CAST_OK &&
+            me->HasAura(DisguisedShawSprint, me->GetGUID());
+    }
+
     bool CanReceiveTaoshiHelp() const
     {
         return me->GetEntry() == Detheroc && me->IsAlive() && me->isInCombat() && !me->IsInEvadeMode() &&
@@ -1066,7 +1087,9 @@ private:
         _revealWindupRemaining = 0;
         _transitionRemaining = 0;
         _beginTransition = false;
+        _sprinted = false;
         _transitionOwner.Clear();
+        me->RemoveAura(DisguisedShawSprint, me->GetGUID());
         me->RemoveAurasDueToSpell(DemonicTeleport);
         me->RemoveAurasDueToSpell(DemonicTeleportLanding);
         RemoveRevealShield();
@@ -1081,6 +1104,7 @@ private:
     uint32 _revealWindupRemaining = 0;
     uint32 _transitionRemaining = 0;
     bool _beginTransition = false;
+    bool _sprinted = false;
     ObjectGuid _transitionOwner;
     ObjectGuid _shaw;
     ObjectGuid _taoshi;
