@@ -688,6 +688,25 @@ struct npc_stormwind_imposter_shaw final : SmartAI
 {
     explicit npc_stormwind_imposter_shaw(Creature* creature) : SmartAI(creature) { }
 
+    void DamageTakenAfterScaling(Unit* attacker, uint32& damage, DamageEffectType type) override
+    {
+        SmartAI::DamageTakenAfterScaling(attacker, damage, type);
+        if (IsReturnShaw(me) && attacker && IsBarracksDuelActor(attacker->ToCreature(), ImposterDisguise, ImposterSpawn))
+            damage = 0;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (IsReturnShaw(me) && me->getVictim() &&
+            IsBarracksDuelActor(me->getVictim()->ToCreature(), ImposterDisguise, ImposterSpawn))
+        {
+            DoMeleeAttackIfReady();
+            return;
+        }
+
+        SmartAI::UpdateAI(diff);
+    }
+
     void sGossipSelect(Player* player, uint32 menuId, uint32 option) override
     {
         if (!IsReturnShaw(me) || menuId != ShawMenu || option != 0)
@@ -734,6 +753,7 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
 
     void Reset() override
     {
+        StopOpeningDuel();
         if (IsImposter())
         {
             CancelTransition();
@@ -754,12 +774,39 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
 
     void MoveInLineOfSight(Unit* who) override
     {
-        if (!IsImposter() || CanParticipate(who ? who->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr, true))
+        if (!IsImposter())
+        {
             SmartAI::MoveInLineOfSight(who);
+            return;
+        }
+
+        Player const* participant = who ? who->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!CanParticipate(participant, true))
+            return;
+
+        if (IsOpeningDuelWitness(participant))
+            TryStartOpeningDuel();
+        if (!_openingDuelShaw || !me->getVictim() || me->getVictim()->GetGUID() != _openingDuelShaw)
+            SmartAI::MoveInLineOfSight(who);
+    }
+
+    void AttackStart(Unit* target) override
+    {
+        if (IsImposter() && !CanParticipate(target ? target->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr, true))
+            return;
+
+        if (_openingDuelShaw && me->getVictim() && me->getVictim()->GetGUID() == _openingDuelShaw)
+        {
+            me->getVictim()->getHostileRefManager().deleteReference(me);
+            me->AttackStop();
+            me->ClearInCombat();
+        }
+        SmartAI::AttackStart(target);
     }
 
     void EnterEvadeMode() override
     {
+        StopOpeningDuel();
         if (IsImposter())
             CancelTransition();
         SmartAI::EnterEvadeMode();
@@ -800,6 +847,11 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
         if (me->GetEntry() != ImposterDisguise)
             return;
 
+        // A spell or a controlled unit can land the first hit while the facing
+        // and native melee victim still belong to the scripted duel.
+        if (_openingDuelShaw && me->getVictim() && me->getVictim()->GetGUID() == _openingDuelShaw)
+            AttackStart(attacker);
+
         uint64 const health = std::min(me->GetHealth(), me->GetHealth(attacker));
         uint64 const threshold = std::max<uint64>(1, std::min(me->CountPctFromMaxHealth(RevealHealthPercent),
             me->CountPctFromMaxHealth(RevealHealthPercent, attacker)));
@@ -823,6 +875,7 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
 
         if (_beginTransition)
         {
+            StopOpeningDuel();
             _beginTransition = false;
             _revealWindupRemaining = RevealWindupMs;
             me->RemoveAura(DisguisedShawSprint, me->GetGUID());
@@ -883,12 +936,15 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
             else
                 _taoshiRetryRemaining -= diff;
         }
+        if (UpdateOpeningDuel(diff))
+            return;
         TryDisguisedSprint();
         SmartAI::UpdateAI(diff);
     }
 
     void JustDied(Unit* killer) override
     {
+        StopOpeningDuel();
         SmartAI::JustDied(killer);
         if (!IsImposter() || me->GetEntry() != Detheroc || me->IsAlive())
             return;
@@ -952,6 +1008,105 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
     }
 
 private:
+    bool IsOpeningDuelWitness(Player const* player) const
+    {
+        return CanParticipate(player, true) && !player->HasPendingTeleport() && player->GetAreaId() == BarracksArea &&
+            std::abs(me->GetPositionZ() - player->GetPositionZ()) < 2.5f &&
+            me->IsWithinDistInMap(player, 16.f) && me->IsWithinLOSInMap(player);
+    }
+
+    void TryStartOpeningDuel()
+    {
+        if (_openingDuelShaw || !IsImposter() || me->GetEntry() != ImposterDisguise || me->isInCombat() ||
+            me->hasLootRecipient() || me->IsInEvadeMode() || me->GetAreaId() != BarracksArea ||
+            me->GetExactDist(me->GetHomePosition()) > 1.f)
+            return;
+
+        ObjectGuid const guid = ObjectGuid::Create<HighGuid::Creature>(0, MathiasShaw, MathiasShawSpawn);
+        Creature* shaw = me->GetMap()->GetCreature(guid);
+        if (!IsReturnShaw(shaw) || !shaw->IsAlive() || shaw->IsInEvadeMode() || shaw->isInCombat() ||
+            !me->InSamePhase(shaw) || !me->IsWithinMeleeRange(shaw) || !me->IsWithinLOSInMap(shaw))
+            return;
+
+        auto hasMeleeLink = [](uint32 source, uint32 target)
+        {
+            auto const* actions = sObjectMgr->GetCreatureActionData(source);
+            return actions && std::any_of(actions->begin(), actions->end(), [target](CreatureActionData const& action)
+            {
+                return action.target == target && !action.type && !action.spellId && !action.action;
+            });
+        };
+        if (!hasMeleeLink(ImposterDisguise, MathiasShaw) || !hasMeleeLink(MathiasShaw, ImposterDisguise))
+            return;
+
+        if (me->Attack(shaw, true))
+        {
+            _openingDuelShaw = guid;
+            bool const responded = shaw->Attack(me, true);
+            shaw->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+            if (!responded)
+                StopOpeningDuel();
+        }
+    }
+
+    bool UpdateOpeningDuel(uint32 diff)
+    {
+        if (_openingDuelCheck <= diff)
+        {
+            _openingDuelCheck = 500;
+            if (_openingDuelShaw || (IsImposter() && me->GetEntry() == ImposterDisguise &&
+                !me->isInCombat() && !me->IsInEvadeMode()))
+            {
+                std::list<Player*> nearby;
+                me->GetPlayerListInGrid(nearby, 16.f);
+                bool const witnessed = std::any_of(nearby.begin(), nearby.end(),
+                    [this](Player const* player) { return IsOpeningDuelWitness(player); });
+                if (_openingDuelShaw)
+                {
+                    Creature* shaw = me->GetMap()->GetCreature(_openingDuelShaw);
+                    if (!witnessed || !IsImposter() || !IsReturnShaw(shaw) || !shaw->IsAlive() ||
+                        !me->InSamePhase(shaw) || !me->getVictim() || shaw->getVictim() != me ||
+                        !me->IsWithinMeleeRange(shaw) || !me->IsWithinLOSInMap(shaw))
+                        StopOpeningDuel();
+                }
+                else if (witnessed)
+                    TryStartOpeningDuel();
+            }
+        }
+        else
+            _openingDuelCheck -= diff;
+
+        if (!_openingDuelShaw || !me->getVictim() || me->getVictim()->GetGUID() != _openingDuelShaw)
+            return false;
+
+        // The disguise's combat spells and pursuit start with the actual pull.
+        DoMeleeAttackIfReady();
+        return true;
+    }
+
+    void StopOpeningDuel()
+    {
+        if (!_openingDuelShaw)
+            return;
+
+        if (Creature* shaw = me->GetMap()->GetCreature(_openingDuelShaw))
+        {
+            if (shaw->getVictim() == me)
+            {
+                shaw->AttackStop();
+                shaw->ClearInCombat();
+            }
+            me->getHostileRefManager().deleteReference(shaw);
+            shaw->getHostileRefManager().deleteReference(me);
+        }
+        if (me->getVictim() && me->getVictim()->GetGUID() == _openingDuelShaw)
+        {
+            me->AttackStop();
+            me->ClearInCombat();
+        }
+        _openingDuelShaw.Clear();
+    }
+
     void TryDisguisedSprint()
     {
         if (_sprinted || me->GetEntry() != ImposterDisguise || !IsImposter() || !me->isInCombat() || me->IsInEvadeMode() ||
@@ -1105,6 +1260,8 @@ private:
     uint32 _transitionRemaining = 0;
     bool _beginTransition = false;
     bool _sprinted = false;
+    uint32 _openingDuelCheck = 0;
+    ObjectGuid _openingDuelShaw;
     ObjectGuid _transitionOwner;
     ObjectGuid _shaw;
     ObjectGuid _taoshi;

@@ -75,7 +75,7 @@ void LoadScope(std::filesystem::path const& released = {}, std::initializer_list
     apply(candidate);
     if (!released.empty())
     {
-        ShadowTable("creature_action", "entry IN(111321,111322)");
+        ShadowTable("creature_action", "entry IN(111307,111313,111321,111322)");
         ShadowTable("conditions", "SourceTypeOrReferenceId=18 AND SourceGroup=111249");
         ShadowTable("creature_addon", "guid IN(265946,265972,265996,272999,273028,378799,11711849,11712101,11712102,11712104)");
         ShadowTable("creature_template_addon", "entry IN(1326,6946,13283,51998,86442,106040,106075)");
