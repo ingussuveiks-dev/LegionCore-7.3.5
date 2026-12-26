@@ -191,13 +191,19 @@ void CheckAssist(bool baseline, uint8 race, Finisher finisher)
     player.DealDamage(room.Boss, uint32(floor / 4), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
     room.Tick(500);
     Conversation* finale = nullptr;
-    for (uint32 low = 0; low < 20000; ++low)
-        if (auto* conversation = HashMapHolder<Conversation>::FindLow(low);
-            conversation && conversation->GetMap() == &map && conversation->GetEntry() == 3183)
-        {
-            finale = conversation;
-            break;
-        }
+    auto countFinales = [&]()
+    {
+        unsigned count = 0;
+        for (uint32 low = 0; low < 20000; ++low)
+            if (auto* conversation = HashMapHolder<Conversation>::FindLow(low);
+                conversation && conversation->GetMap() == &map && conversation->GetEntry() == 3183)
+            {
+                finale = conversation;
+                ++count;
+            }
+        return count;
+    };
+    unsigned const earlyFinales = countFinales();
     auto const* taoshiSpeaker = finale ? finale->GetCreature(1) : nullptr;
     Require(taoshiSpeaker && taoshiSpeaker->GuidLow == room.Taoshi->GetGUID().GetLowPart() &&
         taoshiSpeaker->GuidHight == room.Taoshi->GetGUID().GetHighPart(),
@@ -223,6 +229,7 @@ void CheckAssist(bool baseline, uint8 race, Finisher finisher)
     Require(!room.Boss->IsAlive() && !room.Taoshi->getVictim() && !room.Taoshi->isInCombat() &&
         player.GetQuestObjectiveData(Imposter, Credit) == 1 && member.GetQuestObjectiveData(Imposter, Credit) == 1,
         "The ordinary finishing blow did not award native group credit and end Taoshi's attacks");
+    Require(countFinales() == earlyFinales, "The finishing blow replayed the already-published native finale");
     Position const dialoguePosition = room.Taoshi->GetPosition();
     room.Tick(10000);
     Require(room.Taoshi->GetExactDist(dialoguePosition) < 0.75f, "Taoshi left during the authored finale dialogue window");

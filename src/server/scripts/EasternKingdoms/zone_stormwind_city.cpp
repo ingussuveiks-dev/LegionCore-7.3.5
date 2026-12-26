@@ -80,6 +80,8 @@ constexpr uint32 SummonSlumberCloud = 217012;
 constexpr uint32 SlumberCloudAura = 217018;
 constexpr uint32 ImposterReturn = 221776;
 constexpr uint32 ShawMenu = 20161;
+constexpr uint32 ImposterVictoryConversationId = 3183;
+constexpr uint32 ImposterVictorySmartEvent = 3;
 constexpr uint32 DalaranMap = 1220;
 constexpr uint32 Taoshi = 98100;
 constexpr uint64 TaoshiSpawn = 272985;
@@ -579,6 +581,7 @@ bool CanReturnWithShaw(Player& player, Creature const* shaw)
 {
     return IsReturnShaw(shaw) && HasDefeatedImposter(player) && player.HasPhaseId(LionRestPhase) &&
         player.GetMap() == shaw->GetMap() && !player.HasPendingTeleport() && !player.GetVehicle() && !player.isInFlight() &&
+        player.InSamePhase(shaw) && player.IsWithinLOSInMap(shaw) &&
         player.GetNPCIfCanInteractWith(shaw->GetGUID(), UNIT_NPC_FLAG_GOSSIP) == shaw;
 }
 
@@ -777,6 +780,47 @@ struct npc_stormwind_imposter_shaw final : SmartAI
 
 private:
     ObjectGuid _revealedImposter;
+};
+
+class ImposterShawScript final : public GenericCreatureScript<npc_stormwind_imposter_shaw>
+{
+public:
+    ImposterShawScript() : GenericCreatureScript("npc_stormwind_imposter_shaw") { }
+
+    bool OnGossipHello(Player* player, Creature* shaw) override
+    {
+        if (!IsReturnShaw(shaw) || CanReturnWithShaw(*player, shaw))
+            return false;
+
+        // The unfiltered menu title already refers to Detheroc's defeat.
+        // Defer to the native menu only after this player can actually leave.
+        player->PlayerTalkClass->SendCloseGossip();
+        return true;
+    }
+};
+
+class ImposterVictoryConversation final : public Conversation
+{
+public:
+    ImposterVictoryConversation(ObjectGuid imposter, ObjectGuid taoshi, ObjectGuid shaw)
+        : _actors{imposter, taoshi, shaw} { }
+
+    bool CanNeverSee2(WorldObject const* seer) const override
+    {
+        return seer->GetGUID() != GetCasterGUID() || Conversation::CanNeverSee2(seer);
+    }
+
+protected:
+    Creature* FindCreatureActor(uint32 index, uint32 entry, WorldObject* viewer) override
+    {
+        if (index >= _actors.size())
+            return nullptr;
+        Creature* actor = viewer->GetMap()->GetCreature(_actors[index]);
+        return actor && actor->GetEntry() == entry && actor->InSamePhase(viewer) ? actor : nullptr;
+    }
+
+private:
+    std::array<ObjectGuid, 3> _actors;
 };
 
 struct npc_dalaran_imposter_taoshi final : SmartAI
@@ -1017,14 +1061,17 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
         if (!owner)
             return;
 
+        // The native health event plays the start of the finale before death.
+        // A finishing hit can skip that update, including on a pet kill.
+        bool const missedFinale = !GetScript()->HasRunEvent(ImposterVictorySmartEvent, SMART_EVENT_HEALTH_PCT);
         if (Group* group = owner->GetGroup())
         {
             for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
                 if (Player* member = ref->getSource(); CanParticipate(member, false) && member->IsAtGroupRewardDistance(me))
-                    member->KilledMonsterCredit(DetherocCredit);
+                    CreditVictory(*member, missedFinale);
         }
         else if (CanParticipate(owner, false) && owner->IsAtGroupRewardDistance(me))
-            owner->KilledMonsterCredit(DetherocCredit);
+            CreditVictory(*owner, missedFinale);
     }
 
     bool IsImposter() const
@@ -1066,6 +1113,25 @@ struct npc_stormwind_imposter_detheroc final : SmartAI
     }
 
 private:
+    void CreditVictory(Player& player, bool missedFinale)
+    {
+        player.KilledMonsterCredit(DetherocCredit);
+        if (!missedFinale || !HasDefeatedImposter(player) || !me->IsWithinDistInMap(&player, 30.f))
+            return;
+
+        ObjectGuid const taoshiGuid = ObjectGuid::Create<HighGuid::Creature>(0, BarracksTaoshi, BarracksTaoshiSpawn);
+        Creature const* taoshi = me->GetMap()->GetCreature(taoshiGuid);
+        Creature const* shaw = me->GetMap()->GetCreature(_shaw);
+        if (!IsBarracksDuelActor(taoshi, BarracksTaoshi, BarracksTaoshiSpawn) || !taoshi->IsAlive() ||
+            !IsReturnShaw(shaw) || !shaw->IsAlive())
+            return;
+
+        auto conversation = std::make_unique<ImposterVictoryConversation>(me->GetGUID(), taoshiGuid, _shaw);
+        if (conversation->CreateConversation(sObjectMgr->GetGenerator<HighGuid::Conversation>()->Generate(),
+            ImposterVictoryConversationId, &player, nullptr, player))
+            conversation.release();
+    }
+
     bool IsOpeningDuelWitness(Player const* player) const
     {
         return CanParticipate(player, true) && !player->HasPendingTeleport() && player->GetAreaId() == BarracksArea &&
@@ -1896,7 +1962,7 @@ void AddSC_stormwind_city()
     RegisterCreatureAIWithFactory(npc_stormwind_imposter_sloan, CreateImposterSloan);
     RegisterSpellScript(spell_stormwind_imposter_slumber);
     RegisterCreatureAI(npc_stormwind_imposter_detheroc);
-    RegisterCreatureAI(npc_stormwind_imposter_shaw);
+    new ImposterShawScript();
     RegisterCreatureAI(npc_dalaran_imposter_taoshi);
     RegisterSpellScript(spell_stormwind_imposter_return);
     new player_stormwind_imposter_return();

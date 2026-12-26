@@ -49,16 +49,17 @@ void LoadScope(std::filesystem::path const& released = {}, std::initializer_list
     ShadowTable("creature_template", released.empty() ? "entry IN(111307,111192,111313,111321)" :
         "entry IN(1325,1326,6946,13283,51998,86442,98100,102585,106000,106040,106075,109134,111192,111248,111249,111307,111313,111321,111322)");
     ShadowTable("creature", released.empty() ? "guid IN(11711849,11711850,11711851)" :
-        "guid IN(265946,265949,265957,265972,265996,272999,273028,273049,378799,11711849,11711850,11711851,11711852)");
-    ShadowTable("creature_text", "CreatureID IN(111307,111192)");
-    ShadowTable("smart_scripts", "source_type=0 AND entryorguid IN(111307,111192,111313)");
+        "guid IN(265946,265949,265957,265972,265996,272985,272999,273028,273049,378799,11711849,11711850,11711851,11711852)");
+    ShadowTable("creature_text", released.empty() ? "CreatureID IN(111307,111192)" : "CreatureID IN(98100,111307,111192)");
+    ShadowTable("smart_scripts", released.empty() ? "source_type=0 AND entryorguid IN(111307,111192,111313)" :
+        "source_type=0 AND entryorguid IN(98100,111307,111192,111313)");
     ShadowTable("spell_target_position", "id IN(221758,221760,221776)");
     ShadowTable("spell_script_names", released.empty() ? "spell_id=221311" : "spell_id IN(217003,221311,221448,221479,221481,221482,221776)");
     // The disposable snapshot predates the already released grapple registration.
     WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES (221311,'spell_stormwind_imposter_grapple')");
-    ShadowTable("conversation_creature", released.empty() ? "entry=3183" : "entry IN(3178,3179,3180,3183)");
-    ShadowTable("conversation_actor", released.empty() ? "entry=3183" : "entry IN(3178,3179,3180,3183)");
-    ShadowTable("conversation_data", released.empty() ? "entry=3183" : "entry IN(3178,3179,3180,3183)");
+    ShadowTable("conversation_creature", released.empty() ? "entry=3183" : "entry IN(3178,3179,3180,3183,3186)");
+    ShadowTable("conversation_actor", released.empty() ? "entry=3183" : "entry IN(3178,3179,3180,3183,3186)");
+    ShadowTable("conversation_data", released.empty() ? "entry=3183" : "entry IN(3178,3179,3180,3183,3186)");
     ShadowTable("areatrigger_template", released.empty() ? "entry=2104" : "entry IN(2104,7520)");
     ShadowTable("areatrigger_data", released.empty() ? "entry=2104" : "entry IN(2104,7520)");
     ShadowTable("areatrigger_actions", released.empty() ? "entry=2104" : "entry IN(2104,7520)");
@@ -76,7 +77,8 @@ void LoadScope(std::filesystem::path const& released = {}, std::initializer_list
     if (!released.empty())
     {
         ShadowTable("creature_action", "entry IN(111307,111313,111321,111322)");
-        ShadowTable("conditions", "SourceTypeOrReferenceId=18 AND SourceGroup=111249");
+        ShadowTable("conditions", "(SourceTypeOrReferenceId=18 AND SourceGroup=111249) OR "
+            "(SourceTypeOrReferenceId IN(14,15) AND SourceGroup IN(20090,20161))");
         ShadowTable("creature_addon", "guid IN(265946,265972,265996,272999,273028,378799,11711849,11712101,11712102,11712104)");
         ShadowTable("creature_template_addon", "entry IN(1326,6946,13283,51998,86442,106040,106075)");
         ShadowTable("waypoint_data", "id IN(11711849,111321)");
@@ -323,6 +325,7 @@ void CheckDefeat(uint8 race, Finisher finisher)
             visitor.DealDamage(actor, uint32(maximum), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false) == 0 &&
             actor->IsAlive() && !visitor.GetQuestObjectiveData(Imposter, Credit),
             "An eligible bystander's delayed hit killed or credited the resetting encounter");
+        visitor.SetPhaseId({1}, false);
         Pump(*actor, 12000);
         std::cout << "Evade reset: entry=" << actor->GetEntry() << " distance=" << actor->GetExactDist(&origin)
             << " Shaw distance=" << shaw->GetExactDist(&shawOrigin) << " evading=" << actor->IsInEvadeMode()
@@ -333,6 +336,7 @@ void CheckDefeat(uint8 race, Finisher finisher)
             !actor->HasAura(DemonicTeleport) && !actor->HasAura(Transport) && !actor->GetLootRecipient(),
             "After the lower-floor fight evaded, the original disguise, Shaw or tap did not reset");
 
+        visitor.SetPhaseId({Phase}, false);
         player.Accept(true);
         Require(player.Attack(actor, true), "Cannot pull again after the lower-floor fight evaded");
         actor->AI()->AttackStart(&player);

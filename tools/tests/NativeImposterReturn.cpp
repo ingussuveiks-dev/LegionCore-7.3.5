@@ -3,6 +3,7 @@
 #define IMPOSTER_DETHEROC_NATIVE_SUPPORT_ONLY
 #include "NativeImposterDetheroc.cpp"
 #include "AreaTriggerData.h"
+#include "Conversation.h"
 #include "GossipData.h"
 #include "GossipDef.h"
 #include "NPCPackets.h"
@@ -13,6 +14,7 @@ namespace ImposterReturnFixture
 {
 constexpr uint32 Dalaran = 1220;
 constexpr uint32 ShawMenu = 20161;
+constexpr uint32 ShawVictoryText = 29986;
 constexpr uint32 Shaw = 111313;
 constexpr uint32 Taoshi = 98100;
 constexpr uint32 TaoshiCredit = 112266;
@@ -32,6 +34,29 @@ void ReplayMigration(char const* filename)
 
 void LoadScope(bool includeFog = false)
 {
+    if (auto const* released = std::getenv("LEGION_IMPOSTER_RELEASED_SQL"))
+    {
+        WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        ShadowTable("gossip_menu", "MenuID IN(20090,20161)");
+        ShadowTable("gossip_menu_option", "MenuID IN(20090,20161)");
+        ShadowTable("creature_queststarter", "id IN(98100,111313) OR quest IN(37494,37689)");
+        ShadowTable("creature_questender", "id IN(98100,111313) OR quest IN(37494,37689)");
+        std::filesystem::path const migrations(released);
+        ::LoadScope(migrations, {migrations / "2026_12_26_09_stormwind_imposter_jasper_sap.sql",
+            migrations / "2026_12_26_10_stormwind_imposter_arthur_huwe.sql", migrations / "2026_12_26_11_stormwind_imposter_sloan.sql",
+            migrations / "2026_12_26_12_stormwind_imposter_renzik.sql"});
+        CharacterDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+        CharacterDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
+        sObjectMgr->LoadItemTemplateAddon();
+        sObjectMgr->LoadNPCText();
+        sGossipDataStore->LoadGossipMenu();
+        sGossipDataStore->LoadGossipMenuItems();
+        sQuestDataStore->LoadCreatureQuestRelations();
+        sQuestDataStore->LoadCreatureInvolvedRelations();
+        sConditionMgr->LoadConditions();
+        return;
+    }
+
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowTable("creature_template", "entry IN(98100,109134,111307,111192,111313,111321)");
     ShadowTable("creature", "guid IN(272985,11711849,11711850,11711851)");
@@ -307,7 +332,72 @@ void Reward(RolePlayer& player, Creature& taoshi)
 }
 
 enum class Route { Shaw, Independent, Abandoned };
-void CheckRoute(uint8 race, Route route, uint32 low)
+
+void DefeatForShaw(RolePlayer& player, Creature& shaw, uint8 race, bool baseline)
+{
+    auto* boss = player.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Disguise, UpperSpawn));
+    Require(boss && boss->IsAlive(), "The real upstairs disguise is missing");
+    float const upperZ = shaw.GetPositionZ();
+    player.Move(boss->GetNearPosition(1.f, 0.f));
+    Require(player.Attack(boss, true), "The Rogue could not pull the disguise");
+    boss->AI()->AttackStart(&player);
+    uint32 const maximum = uint32(boss->GetMaxHealth());
+    player.DealDamage(boss, maximum, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    Pump(*boss, 50 + ShieldWindup + ArrivalCheckWait);
+    Require(boss->GetEntry() == Revealed && boss->IsAlive() && shaw.GetPositionZ() < upperZ - 5.f,
+        "The genuine reveal must move Shaw and Detheroc to the lower floor");
+    player.Move(shaw.GetNearPosition(1.f, 0.f));
+    Require(!OpenOption(player, shaw) && (baseline || player.PlayerTalkClass->GetGossipMenu().GetMenuId() != ShawMenu),
+        "Shaw published the victory menu during the lower-floor fight");
+
+    uint32 finishingDamage = 0;
+    if (race == RACE_ORC)
+    {
+        DungeonPet pet(player, *player.GetMap());
+        pet.SetPhaseId({Phase}, false);
+        pet.*Access(InnPetControlTag{}) = true;
+        finishingDamage = pet.DealDamage(boss, maximum, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    }
+    else
+        finishingDamage = player.DealDamage(boss, maximum, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+
+    Require(!boss->IsAlive() && player.GetQuestObjectiveData(Imposter, Credit) == 1 &&
+        !shaw.getVictim() && shaw.GetPositionZ() < upperZ - 5.f,
+        Trinity::StringFormat("Actual death result: damage %u, alive %u, health %llu, credit %u, Shaw target %u, combat %u, floor %f, player phase %u, evade %u",
+            finishingDamage, unsigned(boss->IsAlive()), static_cast<unsigned long long>(boss->GetHealth()),
+            player.GetQuestObjectiveData(Imposter, Credit), unsigned(shaw.getVictim() != nullptr), unsigned(shaw.isInCombat()),
+            shaw.GetPositionZ(), unsigned(player.HasPhaseId(Phase)), unsigned(boss->IsInEvadeMode())).c_str());
+
+    auto findFinale = [&]() -> Conversation*
+    {
+        for (uint32 low = 0; low < 20000; ++low)
+            if (auto* conversation = HashMapHolder<Conversation>::FindLow(low);
+                conversation && conversation->GetMap() == player.GetMap() &&
+                conversation->GetCasterGUID() == player.GetGUID() && conversation->GetEntry() == 3183)
+                return conversation;
+        return nullptr;
+    };
+    if (baseline)
+    {
+        Require(!findFinale(), "The previous build already published the finale on a direct finishing hit");
+        std::cout << "COUNTERFACTUAL the direct finishing hit skipped the spoken finale\n";
+        return;
+    }
+
+    Conversation* finale = findFinale();
+    auto const* shawSpeaker = finale ? finale->GetCreature(2) : nullptr;
+    auto const* lastLine = finale ? finale->GetLine(2) : nullptr;
+    Require(shawSpeaker && shawSpeaker->GuidLow == shaw.GetGUID().GetLowPart() &&
+        shawSpeaker->GuidHight == shaw.GetGUID().GetHighPart() && lastLine && lastLine->id == 6708,
+        "The direct finishing hit did not publish the real Shaw and his native return cue");
+    finale->Remove();
+    player.GetMap()->RemoveAllObjectsInRemoveList();
+    boss->AI()->JustDied(&player);
+    Require(!findFinale() && player.GetQuestObjectiveData(Imposter, Credit) == 1,
+        "Repeated death handling replayed the recovered finale or changed the credit");
+}
+
+void CheckRoute(uint8 race, Route route, uint32 low, bool baseline = false)
 {
     Map source(0, 0, 0, DIFFICULTY_NONE);
     source.LoadGrid(-8727.15f, 308.177f);
@@ -316,10 +406,29 @@ void CheckRoute(uint8 race, Route route, uint32 low)
     ReturnSession trip(source, low);
     RolePlayer player(trip.Session, source, low, shaw->GetNearPosition(1.f, 0.f), race);
     Require(!OpenOption(player, *shaw), "Shaw exposed a return without the quest");
+    if (baseline)
+    {
+        Require(player.PlayerTalkClass->GetGossipMenu().GetMenuId() == ShawMenu &&
+            player.GetGossipTextId(ShawMenu, shaw) == ShawVictoryText,
+            "The previous build already hid the premature victory dialogue");
+        std::cout << "COUNTERFACTUAL Shaw opened the victory text without Detheroc credit\n";
+        player.Accept(true);
+        player.SetPhaseId({Phase}, false);
+        DefeatForShaw(player, *shaw, race, true);
+        return;
+    }
+
+    Require(player.PlayerTalkClass->GetGossipMenu().GetMenuId() != ShawMenu,
+        "Shaw published the victory text without the quest");
     player.Accept(true);
-    Require(!OpenOption(player, *shaw), "Shaw exposed a return before the victory");
-    player.KilledMonsterCredit(Credit);
-    Require(player.GetQuestObjectiveData(Imposter, Credit) == 1, "The earlier verified victory receipt was not supplied");
+    player.SetPhaseId({Phase}, false);
+    Require(!OpenOption(player, *shaw) && player.PlayerTalkClass->GetGossipMenu().GetMenuId() != ShawMenu,
+        "Shaw published the victory text before Detheroc was defeated");
+    if (route == Route::Shaw)
+        DefeatForShaw(player, *shaw, race, false);
+    else
+        player.KilledMonsterCredit(Credit);
+    Require(player.GetQuestObjectiveData(Imposter, Credit) == 1, "The victory was not recorded before the return");
     Require(player.CastSpell(&player, ReturnSpell, true) != SPELL_CAST_OK && !player.HasPendingTeleport(),
         "The return spell accepted a cast without the actual Shaw source");
 
@@ -332,7 +441,14 @@ void CheckRoute(uint8 race, Route route, uint32 low)
     }
     else
     {
-        Require(OpenOption(player, *shaw), "The original return option did not appear after victory");
+        Require(OpenOption(player, *shaw) && player.GetGossipTextId(ShawMenu, shaw) == ShawVictoryText,
+            "Shaw did not publish the original title and option immediately after victory");
+        Position const nextToShaw = player.GetPosition();
+        player.Move(shaw->GetNearPosition(15.f, 0.f));
+        SelectOption(player, *shaw, 0);
+        Require(!player.HasPendingTeleport(), "A stale open menu allowed selection from out of range");
+        player.Move(nextToShaw);
+        Require(OpenOption(player, *shaw), "Shaw did not reopen the option after returning to range");
         SelectOption(player, *shaw, 1);
         Require(!player.HasPendingTeleport(), "A different option requested the original transfer");
         SelectOption(player, *shaw, 0);
@@ -389,14 +505,20 @@ int main(int argc, char** argv)
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}, {1220, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        if (std::getenv("LEGION_IMPOSTER_CHECK_COMBAT"))
-            ImposterReturnFixture::CheckCombatSpells();
-        CheckDefeat(RACE_HUMAN, Finisher::Player);
-        CheckDefeat(RACE_ORC, Finisher::Pet);
-        CheckDefeat(RACE_HUMAN, Finisher::Guardian);
-        ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Shaw, 361461);
-        ImposterReturnFixture::CheckRoute(RACE_ORC, ImposterReturnFixture::Route::Independent, 361462);
-        ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Abandoned, 361463);
+        if (std::getenv("LEGION_IMPOSTER_SHAW_DIALOG_BASELINE"))
+            ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Shaw, 361461, true);
+        else
+        {
+            if (std::getenv("LEGION_IMPOSTER_CHECK_COMBAT"))
+                ImposterReturnFixture::CheckCombatSpells();
+            CheckDefeat(RACE_HUMAN, Finisher::Player);
+            CheckDefeat(RACE_ORC, Finisher::Pet);
+            CheckDefeat(RACE_HUMAN, Finisher::Guardian);
+            ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Shaw, 361461);
+            ImposterReturnFixture::CheckRoute(RACE_ORC, ImposterReturnFixture::Route::Independent, 361462);
+            ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Abandoned, 361463);
+            ImposterReturnFixture::CheckRoute(RACE_ORC, ImposterReturnFixture::Route::Shaw, 361464);
+        }
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; result = EXIT_FAILURE; }
     sMapMgr->UnloadAll();
