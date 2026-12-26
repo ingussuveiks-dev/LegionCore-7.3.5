@@ -13,6 +13,7 @@ namespace NetherstormDimensius
 constexpr uint32 MapId = 530, QuestId = 10439;
 constexpr uint32 Saeed = 20985, Dimensius = 19554, SpawnOfDimensius = 21780;
 constexpr uint32 Consume = 37422;
+constexpr uint32 ConduitDestroyed = 1;
 constexpr uint64 SaeedSpawn = 27379, BossSpawn = 23634;
 constexpr uint32 StartMarch = GOSSIP_ACTION_INFO_DEF + 1, StartAttack = GOSSIP_ACTION_INFO_DEF + 2;
 constexpr uint32 CaptainMenu = 8228, CaptainReadyMenu = 8230;
@@ -95,6 +96,12 @@ public:
 
     void SummonedCreatureDespawn(Creature* add) override { RemoveFeeder(add); }
     void SummonedCreatureDies(Creature* add, Unit*) override { RemoveFeeder(add); }
+    void SetData(uint32 type, uint32 value) override
+    {
+        if (type == ConduitDestroyed && value == 1 && _captain.IsEmpty() && me->IsAlive() &&
+            me->GetDBTableGUIDLow() == BossSpawn && me->GetMapId() == MapId)
+            Talk(1);
+    }
     void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType) override;
     void JustDied(Unit* killer) override;
     void UpdateAI(uint32 diff) override;
