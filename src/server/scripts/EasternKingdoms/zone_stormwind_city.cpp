@@ -87,12 +87,15 @@ constexpr uint32 BarracksTaoshi = 111321;
 constexpr uint32 BarracksRomano = 111322;
 constexpr uint32 BarracksJasper = 106000;
 constexpr uint32 BarracksArthur = 106075;
+constexpr uint32 BarracksSloan = 1326;
 constexpr uint64 BarracksTaoshiSpawn = 11711849;
 constexpr uint64 BarracksRomanoSpawn = 11712101;
 constexpr uint64 BarracksJasperSpawn = 11711852;
 constexpr uint64 BarracksArthurSpawn = 11712102;
+constexpr uint64 BarracksSloanSpawn = 11712103;
 constexpr uint32 BarracksArea = 8361;
 constexpr uint32 JasperSap = 6770;
+constexpr uint32 IncapacitatedSapVisual = 210539;
 constexpr uint32 ArthurConversation = 3179;
 constexpr uint32 TaoshiVictoryDialogueMs = 18413;
 constexpr uint32 TaoshiApproachTimeoutMs = 10000;
@@ -440,6 +443,29 @@ npc_stormwind_imposter_arthur* CreateImposterArthur(Creature* creature)
 {
     if (IsBarracksDuelActor(creature, BarracksArthur, BarracksArthurSpawn))
         return new npc_stormwind_imposter_arthur(creature);
+    return nullptr;
+}
+
+struct npc_stormwind_imposter_sloan final : PassiveAI
+{
+    explicit npc_stormwind_imposter_sloan(Creature* creature) : PassiveAI(creature) { }
+
+    void Reset() override
+    {
+        // The phased tableau uses the same model as the ordinary vendor.
+        me->SetUInt32Value(UNIT_FIELD_NPC_FLAGS, 0);
+        me->SetUInt32Value(UNIT_FIELD_NPC_FLAGS2, 0);
+        me->setFaction(2789);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+        if (!me->HasAura(IncapacitatedSapVisual))
+            me->AddAura(IncapacitatedSapVisual, me);
+    }
+};
+
+npc_stormwind_imposter_sloan* CreateImposterSloan(Creature* creature)
+{
+    if (IsBarracksDuelActor(creature, BarracksSloan, BarracksSloanSpawn))
+        return new npc_stormwind_imposter_sloan(creature);
     return nullptr;
 }
 
@@ -1527,6 +1553,7 @@ void AddSC_stormwind_city()
     AddSC_stormwind_imposter_entrance_duel();
     RegisterCreatureAIWithFactory(npc_stormwind_imposter_jasper, CreateImposterJasper);
     RegisterCreatureAIWithFactory(npc_stormwind_imposter_arthur, CreateImposterArthur);
+    RegisterCreatureAIWithFactory(npc_stormwind_imposter_sloan, CreateImposterSloan);
     RegisterSpellScript(spell_stormwind_imposter_slumber);
     RegisterCreatureAI(npc_stormwind_imposter_detheroc);
     RegisterCreatureAI(npc_stormwind_imposter_shaw);
