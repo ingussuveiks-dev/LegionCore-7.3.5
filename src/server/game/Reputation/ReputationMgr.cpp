@@ -32,14 +32,6 @@ namespace
 {
 constexpr uint32 StormwindFaction = 72;
 constexpr ReputationRank WantedReaction = REP_HOSTILE;
-
-bool IsWantedByStormwind(Player const& player)
-{
-    using namespace StormwindImposterHay;
-    return player.IsInWorld() && player.GetMapId() == 0 && player.GetCurrentZoneID() == StormwindZone &&
-        player.getClass() == CLASS_ROGUE && player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
-        !player.GetQuestObjectiveData(QuestId, DefeatCredit);
-}
 }
 
 ReputationRank ReputationMgr::GetReactionLevel(int32 standing)
@@ -220,7 +212,7 @@ ReputationRank const* ReputationMgr::GetForcedRankIfAny(uint32 factionId) const
     if (auto const* reaction = Trinity::Containers::MapGetValuePtr(_forcedReactions, factionId))
         return reaction;
 
-    if (factionId == StormwindFaction && IsWantedByStormwind(*_player))
+    if (factionId == StormwindFaction && StormwindImposterHay::IsWantedByStormwind(*_player))
         return &WantedReaction;
 
     return nullptr;

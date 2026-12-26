@@ -34,6 +34,7 @@
 #include "SpellMgr.h"
 #include "SpellPackets.h"
 #include "SpellScript.h"
+#include "StormwindImposterHay.h"
 #include "Unit.h"
 #include "Util.h"
 #include "Vehicle.h"
@@ -377,7 +378,17 @@ void AuraApplication::ClientUpdate(bool remove)
     BuildUpdatePacket(auraInfo, remove);
     update.Auras.push_back(auraInfo);
 
-    _target->SendMessageToSet(update.Write(), true);
+    if (!remove && _target->IsInWorld() && StormwindImposterHay::HasPrivatePatrolAura(*_target, GetBase()->GetId()))
+    {
+        GuidUnorderedSet excluded;
+        // Use the ordinary packet route, including players who are sharing another object's vision.
+        for (auto const& reference : _target->GetMap()->GetPlayers())
+            if (Player* viewer = reference.getSource(); viewer && !StormwindImposterHay::CanSeePatrolAura(*viewer, *_target))
+                excluded.insert(viewer->GetGUID());
+        _target->SendMessageToSet(update.Write(), true, excluded);
+    }
+    else
+        _target->SendMessageToSet(update.Write(), true);
     if (!remove && _target->IsPlayer())
     {
         WorldPackets::Spells::LossOfControlAuraUpdate lossOfControl;

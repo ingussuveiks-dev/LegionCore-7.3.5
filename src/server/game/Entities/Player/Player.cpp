@@ -11383,6 +11383,39 @@ void Player::UpdateArea(uint32 newArea)
     });
 }
 
+namespace
+{
+void RefreshStormwindPatrolAuras(Player& player)
+{
+    using namespace StormwindImposterHay;
+    if (!player.IsInWorld() || player.GetMapId() != 0)
+        return;
+
+    GuidSet visible;
+    {
+        std::shared_lock lock(player.i_clientGUIDLock);
+        visible = player.GetClient();
+    }
+
+    for (ObjectGuid const& guid : visible)
+    {
+        if (!guid.IsCreature() || (guid.GetEntry() != 1976 && guid.GetEntry() != 37944))
+            continue;
+        Creature* patrol = player.GetMap()->GetCreature(guid);
+        if (!patrol || !HasPrivatePatrolAura(*patrol, PatrolDetection))
+            continue;
+        AuraApplication* aura = patrol->GetAuraApplication(PatrolDetection);
+        if (!aura || aura->GetSlot() >= MAX_AURAS)
+            continue;
+
+        WorldPackets::Spells::AuraUpdate update;
+        update.UnitGUID = guid;
+        aura->BuildUpdatePacket(update.Auras.emplace_back(), !CanSeePatrolAura(player, *patrol));
+        player.SendDirectMessage(update.Write());
+    }
+}
+}
+
 void Player::UpdateZone(uint32 newZone, uint32 newArea)
 {
     if (!IsInWorld())
@@ -11427,13 +11460,18 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea)
     if (newZone != (m_zoneId ? m_zoneId : m_oldZoneId))
         UpdateAreaQuestTasks(newZone, m_zoneId ? m_zoneId : m_oldZoneId);
 
+    uint32 const previousZone = m_zoneId;
     if (m_zoneId)
         m_oldZoneId = m_zoneId;
     m_zoneId    = newZone;
     m_zoneUpdateTimer = ZONE_UPDATE_INTERVAL;
 
     if (GetQuestStatus(StormwindImposterHay::QuestId) == QUEST_STATUS_INCOMPLETE)
+    {
         GetReputationMgr().SendForceReactions();
+        if (previousZone != newZone && (previousZone == StormwindImposterHay::StormwindZone || newZone == StormwindImposterHay::StormwindZone))
+            RefreshStormwindPatrolAuras(*this);
+    }
 
     if (Unit* veh = GetVehicleBase())
         if (!veh->IsPlayer())
@@ -25031,7 +25069,10 @@ void Player::SetQuestObjectiveData(Quest const* quest, QuestObjective const* obj
 
     if (!isLoad && quest->GetQuestId() == StormwindImposterHay::QuestId &&
         obj->ObjectID == StormwindImposterHay::DefeatCredit && GetCurrentZoneID() == StormwindImposterHay::StormwindZone)
+    {
         GetReputationMgr().SendForceReactions();
+        RefreshStormwindPatrolAuras(*this);
+    }
 
     // Add to save
     if (!isLoad)
@@ -35153,6 +35194,10 @@ void Player::SendAurasForTarget(Unit* target)
 
     for (AuraApplication* auraApp : visibleAuras)
     {
+        if (StormwindImposterHay::HasPrivatePatrolAura(*target, auraApp->GetBase()->GetId()) &&
+            !StormwindImposterHay::CanSeePatrolAura(*this, *target))
+            continue;
+
         WorldPackets::Spells::AuraInfo auraInfo;
         auraApp->BuildUpdatePacket(auraInfo, false);
         auraApp->BuildLossOfControlPacket(lossOfControl);
@@ -40135,7 +40180,10 @@ void Player::SetPersonnalXpRate(float PersonnalXpRate)
 void Player::SetQuestUpdate(uint32 quest_id)
 {
     if (quest_id == StormwindImposterHay::QuestId && GetCurrentZoneID() == StormwindImposterHay::StormwindZone)
+    {
         GetReputationMgr().SendForceReactions();
+        RefreshStormwindPatrolAuras(*this);
+    }
 
     uint32 zone = 0, area = 0;
 

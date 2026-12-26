@@ -16,6 +16,7 @@ constexpr uint32 Charge = 221481;
 constexpr uint32 Shelter = 221482;
 constexpr uint32 Hidden = 221483;
 constexpr uint32 Protected = 221484;
+constexpr uint32 PatrolDetection = 221508;
 constexpr uint32 ShelterEntry = 8122;
 constexpr uint64 FirstBaleSpawn = 11712080;
 constexpr uint32 BaleCount = 15;
@@ -58,6 +59,23 @@ inline bool IsStormwindPatroller(Unit const& unit)
     uint32 const entry = unit.GetEntry();
     return (entry == 68 || entry == 1976 || entry == 37944) && unit.IsCreature() &&
         unit.GetMapId() == 0 && unit.GetZoneId() == StormwindZone;
+}
+
+inline bool IsWantedByStormwind(Player const& player)
+{
+    return player.IsInWorld() && player.GetMapId() == 0 && player.GetCurrentZoneID() == StormwindZone &&
+        player.getClass() == CLASS_ROGUE && player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE &&
+        !player.GetQuestObjectiveData(QuestId, DefeatCredit);
+}
+
+inline bool HasPrivatePatrolAura(Unit const& target, uint32 spell)
+{
+    return spell == PatrolDetection && (target.GetEntry() == 1976 || target.GetEntry() == 37944) && IsStormwindPatroller(target);
+}
+
+inline bool CanSeePatrolAura(Player const& viewer, Unit const& target)
+{
+    return IsWantedByStormwind(viewer) && viewer.InSamePhase(&target);
 }
 
 inline bool ShelterPreventsAttack(Unit const& attacker, Unit const& target)

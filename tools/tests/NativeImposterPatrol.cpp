@@ -1,9 +1,15 @@
 #define IMPOSTER_RETURN_NATIVE_SUPPORT_ONLY
 #include "NativeImposterReturn.cpp"
+#include "OpenSSLCrypto.h"
 #include "QuestPackets.h"
+#include "StormwindImposterHay.h"
 #include "WaypointManager.h"
+#include "WorldSocket.h"
 
 void AddSC_guards();
+
+struct PatrolPacketQueueTag { using Type = MPSCQueue<EncryptablePacket> WorldSocket::*; friend Type Access(PatrolPacketQueueTag); };
+template struct FixtureAccess<PatrolPacketQueueTag, &WorldSocket::_bufferQueue>;
 
 namespace
 {
@@ -19,7 +25,7 @@ LONG WINAPI PatrolCrashTrace(EXCEPTION_POINTERS* exception)
     return CrashTrace(exception);
 }
 
-void LoadPatroller(bool testRoute)
+void LoadPatroller(bool testRoute, char const* detectionMigration)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowTable("creature_template", "entry IN(1976,35190)");
@@ -38,6 +44,11 @@ void LoadPatroller(bool testRoute)
         {
             ImposterReturnFixture::ReplayMigration(migration);
             ImposterReturnFixture::ReplayMigration(migration);
+        }
+        if (detectionMigration)
+        {
+            ImposterReturnFixture::ReplayMigration(detectionMigration);
+            ImposterReturnFixture::ReplayMigration(detectionMigration);
         }
     }
     else
@@ -121,6 +132,163 @@ void Abandon(RolePlayer& player)
     Require(packet.Entry < MAX_QUEST_LOG_SIZE, "The accepted quest is missing from the log");
     player.GetSession()->HandleQuestLogRemoveQuest(packet);
     Require(player.GetQuestStatus(Imposter) == QUEST_STATUS_NONE, "The ordinary abandon packet was rejected");
+}
+
+struct PatrolAuraDelivery
+{
+    bool Full;
+    bool Added;
+    uint8 Slot;
+    uint32 Spell;
+    uint32 Visual;
+};
+
+struct PatrolPacketSink
+{
+    explicit PatrolPacketSink(boost::asio::io_context& context) : Peer(context)
+    {
+        using boost::asio::ip::tcp;
+        tcp::acceptor acceptor(context, {boost::asio::ip::address_v4::loopback(), 0});
+        Peer.connect(acceptor.local_endpoint());
+        Socket = std::make_shared<WorldSocket>(acceptor.accept());
+    }
+
+    std::vector<PatrolAuraDelivery> Drain()
+    {
+        std::vector<PatrolAuraDelivery> result;
+        auto& queue = Socket.get()->*Access(PatrolPacketQueueTag{});
+        EncryptablePacket* queued = nullptr;
+        while (queue.Dequeue(queued))
+        {
+            std::unique_ptr<EncryptablePacket> packet(queued);
+            if (packet->GetOpcode() != SMSG_AURA_UPDATE)
+                continue;
+            bool const full = packet->ReadBit();
+            uint32 const count = packet->ReadBits(9);
+            packet->ResetBitPos();
+            // The patrol has only its native visual aura. Read the first application if the update carries one.
+            if (count != 1)
+                continue;
+            PatrolAuraDelivery delivery{full, false, 0, 0, 0};
+            *packet >> delivery.Slot;
+            delivery.Added = packet->ReadBit();
+            packet->ResetBitPos();
+            if (delivery.Added)
+            {
+                ObjectGuid cast;
+                *packet >> cast >> delivery.Spell >> delivery.Visual;
+            }
+            result.push_back(delivery);
+        }
+        return result;
+    }
+
+    boost::asio::ip::tcp::socket Peer;
+    std::shared_ptr<WorldSocket> Socket;
+};
+
+void CheckPatrolDetection(bool repaired)
+{
+    using namespace StormwindImposterHay;
+    Position const arrival{-8732.82f, 401.076f, 98.0708f};
+    Map map(0, 0, 0, DIFFICULTY_NONE);
+    map.LoadGrid(arrival.GetPositionX(), arrival.GetPositionY());
+    auto* guard = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Patroller, OldTownPatroller));
+    Require(guard && guard->AI() && guard->GetWaypointPath() == OldTownPatroller, "The original Old Town patroller must keep its path");
+    if (!repaired)
+    {
+        Require(!guard->HasAura(PatrolDetection), "Baseline already has the detection aura");
+        std::cout << "COUNTERFACTUAL the patroller has its route without the native 221508 aura\n";
+        return;
+    }
+
+    SpellInfo const* detection = sSpellMgr->GetSpellInfo(PatrolDetection);
+    Require(detection && detection->GetEffect(EFFECT_0)->ApplyAuraName == SPELL_AURA_DUMMY && guard->HasAura(PatrolDetection),
+        "The original Stormwind patrol must load the native dummy aura from its addon");
+    auto const* aura = guard->GetAura(PatrolDetection);
+    uint32 const visual = aura->GetSpellVisual();
+    uint8 const slot = guard->GetAuraApplication(PatrolDetection)->GetSlot();
+    Require(visual == 107329, "221508 must advertise its matching Legion SpellXSpellVisual row");
+    OpenSSLCrypto::threadsSetup(boost::filesystem::path("."));
+    std::shared_ptr<void> provider(nullptr, [](void*) { OpenSSLCrypto::threadsCleanup(); });
+    boost::asio::io_context context;
+    PatrolPacketSink alliancePackets(context), hordePackets(context), visitorPackets(context);
+    WorldSession allianceSession(0, "Wanted Alliance Rogue", alliancePackets.Socket, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    WorldSession hordeSession(0, "Wanted Horde Rogue", hordePackets.Socket, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    WorldSession visitorSession(0, "Alliance visitor", visitorPackets.Socket, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    allianceSession.AddInstanceConnection(alliancePackets.Socket);
+    hordeSession.AddInstanceConnection(hordePackets.Socket);
+    visitorSession.AddInstanceConnection(visitorPackets.Socket);
+    RolePlayer alliance(allianceSession, map, 361463, arrival, RACE_HUMAN);
+    RolePlayer horde(hordeSession, map, 361464, arrival, RACE_ORC);
+    RolePlayer visitor(visitorSession, map, 361465, arrival, RACE_HUMAN);
+    for (auto* player : {&alliance, &horde, &visitor})
+    {
+        player->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+        player->GetReputationMgr().LoadFromDB({});
+        player->UpdateZone(1519, 5149);
+        player->UpdateVisibilityOf(guard);
+        Require(player->HaveAtClient(guard), "Each viewer must know the real patrol before comparing its packets");
+    }
+    auto hasVisual = [&](PatrolPacketSink& sink, bool full)
+    {
+        auto packets = sink.Drain();
+        return std::any_of(packets.begin(), packets.end(), [&](PatrolAuraDelivery const& delivery)
+        {
+            return delivery.Full == full && delivery.Added && delivery.Slot == slot && delivery.Spell == PatrolDetection && delivery.Visual == visual;
+        });
+    };
+    auto removed = [&](PatrolPacketSink& sink)
+    {
+        auto packets = sink.Drain();
+        return std::any_of(packets.begin(), packets.end(), [&](PatrolAuraDelivery const& delivery)
+        {
+            return !delivery.Full && !delivery.Added && delivery.Slot == slot;
+        });
+    };
+    Require(!hasVisual(alliancePackets, true) && !hasVisual(hordePackets, true) && !hasVisual(visitorPackets, true),
+        "An initial aura snapshot must exclude the detection visual before quest acceptance");
+    alliance.Accept(true);
+    horde.Accept(true);
+    Require(hasVisual(alliancePackets, false) && hasVisual(hordePackets, false) && !hasVisual(visitorPackets, false),
+        "Acceptance must send an already-visible patrol's aura to both participants only");
+    for (auto* viewer : {&alliance, &horde, &visitor})
+        viewer->SendAurasForTarget(guard);
+    Require(hasVisual(alliancePackets, true) && hasVisual(hordePackets, true) && !hasVisual(visitorPackets, true),
+        "A fresh visibility snapshot must show the matching visual to quest participants only");
+
+    alliance.UpdateZone(12, 9);
+    Require(removed(alliancePackets) && !removed(hordePackets), "A zone exit must remove the visual only for the departing viewer");
+    alliance.UpdateZone(1519, 5149);
+    Require(hasVisual(alliancePackets, false), "Returning to Stormwind must recover the aura for an active participant");
+
+    float const attackDistance = guard->GetAttackDistance(&alliance);
+    guard->RemoveAurasDueToSpell(PatrolDetection);
+    Require(removed(alliancePackets) && removed(hordePackets), "Removing the actual aura must clear the participants' slots");
+    visitorPackets.Drain();
+    Require(guard->GetAttackDistance(&alliance) == attackDistance, "The dummy aura must preserve the native aggro distance");
+    guard->LoadCreaturesAddon(true);
+    auto* reapplied = guard->GetAuraApplication(PatrolDetection);
+    Require(reapplied && reapplied->GetSlot() == slot, "The native addon reload must restore the detection aura");
+    reapplied->ClientUpdate();
+    bool const allianceVisual = hasVisual(alliancePackets, false);
+    bool const hordeVisual = hasVisual(hordePackets, false);
+    bool const visitorVisual = hasVisual(visitorPackets, false);
+    std::cout << "221508 addon reload recipients Alliance=" << allianceVisual << " Horde=" << hordeVisual << " visitor=" << visitorVisual << '\n';
+    Require(allianceVisual && hordeVisual && !visitorVisual,
+        "Reloading the real addon must deliver the active aura to the same eligible viewers");
+
+    guard->AI()->MoveInLineOfSight_Safe(&visitor);
+    Require(!guard->getVictim(), "The patroller must still leave the ordinary Alliance visitor alone");
+    guard->AI()->MoveInLineOfSight_Safe(&alliance);
+    Require(guard->getVictim() == &alliance, "The existing wanted reaction must still start pursuit");
+    Abandon(alliance);
+    Require(removed(alliancePackets) && !removed(hordePackets), "Abandonment removes only the abandoned attempt's visual");
+    alliance.Accept(true);
+    Require(hasVisual(alliancePackets, false), "A fresh accepted attempt must restore the aura");
+    alliance.KilledMonsterCredit(DefeatCredit);
+    Require(removed(alliancePackets) && !removed(hordePackets), "Actual victory must end the visual only for that participant");
+    std::cout << "PASS native Imposter patrol aura, viewer packets, addon reapplication, pursuit, zone change, abandonment and victory\n";
 }
 
 void CheckPatrol()
@@ -218,11 +386,15 @@ int main(int argc, char** argv)
         InitializePrivateImposterFixture(argc, argv);
         SetUnhandledExceptionFilter(PatrolCrashTrace);
         auto const* routeMode = std::getenv("LEGION_IMPOSTER_PATROL_PATH_MODE");
-        LoadPatroller(routeMode != nullptr);
+        auto const* detectionMode = std::getenv("LEGION_IMPOSTER_PATROL_DETECTION_MODE");
+        auto const* detectionMigration = std::getenv("LEGION_IMPOSTER_PATROL_DETECTION_MIGRATION");
+        LoadPatroller(routeMode || detectionMode, detectionMigration);
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        if (routeMode)
+        if (detectionMode)
+            CheckPatrolDetection(detectionMigration != nullptr);
+        else if (routeMode)
             CheckPatrolRoute(std::string_view(routeMode) == "baseline");
         else
             CheckPatrol();
