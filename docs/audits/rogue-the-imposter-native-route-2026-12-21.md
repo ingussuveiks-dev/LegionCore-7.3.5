@@ -206,4 +206,6 @@ Darba serveris ielādēja migrāciju ar SHA-1 `3B972FAE91FB8A03364692BA227EBB28F
 
 ## Klienta pārbaudes
 
+Pieciem citiem 1976 patruļas izvietojumiem atjaunoti arhīvā pārbaudītie apļi ar sākuma punktu pie katra darba aktiera. [Stormwind City Patroller maršruti](stormwind-city-patroller-circuits-2026-12-26.md)
+
 Klientā vēl jāpārbauda pieņemšana uz laivas, fāžu 7434 un 7435 redzamība, abi lēcieni un to kamera, atgriešanās pēc lēciena pārtraukuma vai atvienošanās, pagalma ieskaites attēlojums, kazarmu dialogi, Detheroc vairoga un pārvērtības attēlojums, audio un atkārtota cīņa, indes un miglas attēlojums un audio, Shaw iziešanas izvēlne, Dalaran ielāde un Taoshi atlīdzības logs. Ar klientu jāpārbauda arī apsargu attieksmes rādījums abām frakcijām, triju izvietoto ķīpu attēlojums, klikšķis, animācijas, vajāšanas pārtraukšana, ieskaites redzamība un izlietotās ķīpas pēc atkārtotas pieslēgšanās. Atvērtie servera posmi ir patruļas noteikšanas aura, snaipera automātiskais izsaukums, atlikušās 12 siena ķīpas un `Sprint` 66060. Apskatītie kadri nenosaka `Sprint` lietošanas nosacījumu.
