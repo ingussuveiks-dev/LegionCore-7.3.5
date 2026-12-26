@@ -94,7 +94,7 @@ constexpr uint64 BarracksJasperSpawn = 11711852;
 constexpr uint64 BarracksArthurSpawn = 11712102;
 constexpr uint64 BarracksSloanSpawn = 11712103;
 constexpr uint32 BarracksArea = 8361;
-constexpr uint32 JasperSap = 6770;
+constexpr uint32 TaoshiSap = 6770;
 constexpr uint32 IncapacitatedSapVisual = 210539;
 constexpr uint32 ArthurConversation = 3179;
 constexpr uint32 TaoshiVictoryDialogueMs = 18413;
@@ -108,20 +108,33 @@ bool IsBarracksDuelActor(Creature const* actor, uint32 entry, uint64 spawn)
         actor->GetDBTableGUIDLow() == spawn && actor->HasPhaseId(LionRestPhase);
 }
 
+ObjectGuid TaoshiSapCasterGuid()
+{
+    return ObjectGuid::Create<HighGuid::Creature>(0, BarracksTaoshi, BarracksTaoshiSpawn);
+}
+
 struct npc_stormwind_imposter_entrance_duel final : ScriptedAI
 {
     explicit npc_stormwind_imposter_entrance_duel(Creature* creature) : ScriptedAI(creature) { }
 
+    void Reset() override { ClearRomanoSap(false); }
     void MoveInLineOfSight(Unit*) override { }
 
     bool CanAIAttack(Unit const* target) const override
     {
+        if (_romanoSapped)
+            return false;
         Creature const* actor = target ? target->ToCreature() : nullptr;
         if (_assistedImposter)
             return actor && actor->GetGUID() == _assistedImposter && me->InSamePhase(actor) &&
                 IsBarracksDuelActor(actor, Detheroc, ImposterSpawn);
         if (me->GetEntry() == BarracksTaoshi)
-            return IsBarracksDuelActor(actor, BarracksRomano, BarracksRomanoSpawn);
+        {
+            if (!IsBarracksDuelActor(actor, BarracksRomano, BarracksRomanoSpawn))
+                return false;
+            auto* partnerAI = CAST_AI(npc_stormwind_imposter_entrance_duel, actor->AI());
+            return !partnerAI || !partnerAI->_romanoSapped;
+        }
         if (!IsBarracksDuelActor(actor, BarracksTaoshi, BarracksTaoshiSpawn))
             return false;
         auto* partnerAI = CAST_AI(npc_stormwind_imposter_entrance_duel, actor->AI());
@@ -160,7 +173,12 @@ struct npc_stormwind_imposter_entrance_duel final : ScriptedAI
         _approachRemaining = TaoshiApproachTimeoutMs;
         AttackStart(&imposter);
         if (me->getVictim() == &imposter)
+        {
+            if (auto* romano = FindRomanoAI(); romano && IsBarracksDuelActor(romano->me, BarracksRomano, BarracksRomanoSpawn) &&
+                romano->me->IsAlive() && me->InSamePhase(romano->me))
+                romano->IncapacitateRomano(*me);
             return true;
+        }
 
         ReturnFromImposter(false);
         return false;
@@ -173,6 +191,9 @@ struct npc_stormwind_imposter_entrance_duel final : ScriptedAI
         if (victory && !_assistedImposter)
             return;
 
+        if (!victory && _assistedImposter)
+            if (auto* romano = FindRomanoAI())
+                romano->ClearRomanoSap(true);
         _assistedImposter.Clear();
         _approachRemaining = 0;
         _victoryDialogueRemaining = victory ? TaoshiVictoryDialogueMs : 0;
@@ -190,6 +211,25 @@ struct npc_stormwind_imposter_entrance_duel final : ScriptedAI
 
     void UpdateAI(uint32 diff) override
     {
+        if (_romanoSapped)
+        {
+            if (_checkRemaining > diff)
+            {
+                _checkRemaining -= diff;
+                return;
+            }
+            _checkRemaining = 1000;
+
+            Creature* taoshi = me->GetMap()->GetCreature(TaoshiSapCasterGuid());
+            if (!IsBarracksDuelActor(me, BarracksRomano, BarracksRomanoSpawn) ||
+                !IsBarracksDuelActor(taoshi, BarracksTaoshi, BarracksTaoshiSpawn) || !taoshi->IsAlive() ||
+                !me->InSamePhase(taoshi) || !HasRomanoSapWitness())
+                ClearRomanoSap(true);
+            else
+                MaintainRomanoSap(*taoshi);
+            return;
+        }
+
         if (_victoryDialogueRemaining)
         {
             if (diff >= _victoryDialogueRemaining)
@@ -254,6 +294,57 @@ struct npc_stormwind_imposter_entrance_duel final : ScriptedAI
     }
 
 private:
+    npc_stormwind_imposter_entrance_duel* FindRomanoAI() const
+    {
+        auto const guid = ObjectGuid::Create<HighGuid::Creature>(0, BarracksRomano, BarracksRomanoSpawn);
+        Creature* romano = me->GetMap()->GetCreature(guid);
+        return romano ? CAST_AI(npc_stormwind_imposter_entrance_duel, romano->AI()) : nullptr;
+    }
+
+    void IncapacitateRomano(Creature& taoshi)
+    {
+        _romanoSapped = true;
+        me->CombatStop(true);
+        me->GetMotionMaster()->Clear(false);
+        me->StopMoving();
+        me->GetMotionMaster()->MoveIdle();
+        MaintainRomanoSap(taoshi);
+    }
+
+    void MaintainRomanoSap(Creature& taoshi)
+    {
+        // The scene controls Romano independently of the combat Sap already on Jasper.
+        if (!me->HasAura(IncapacitatedSapVisual) && !me->HasAura(TaoshiSap))
+            taoshi.AddAura(IncapacitatedSapVisual, me);
+        me->SetControlled(true, UNIT_STATE_STUNNED);
+    }
+
+    void ClearRomanoSap(bool returnHome)
+    {
+        if (!_romanoSapped)
+            return;
+
+        _romanoSapped = false;
+        me->RemoveAura(IncapacitatedSapVisual, TaoshiSapCasterGuid());
+        me->SetControlled(false, UNIT_STATE_STUNNED);
+        if (returnHome && !me->IsInEvadeMode())
+            me->GetMotionMaster()->MoveTargetedHome();
+    }
+
+    bool HasRomanoSapWitness() const
+    {
+        std::list<Player*> visitors;
+        me->GetPlayerListInGrid(visitors, 42.f);
+        return std::any_of(visitors.begin(), visitors.end(), [this](Player const* player)
+        {
+            return player->getClass() == CLASS_ROGUE && !player->IsSpectator() && !player->HasPendingTeleport() &&
+                player->HasPhaseId(LionRestPhase) && me->InSamePhase(player) && player->GetAreaId() == BarracksArea &&
+                player->GetQuestStatus(ImposterQuest) == QUEST_STATUS_INCOMPLETE &&
+                player->GetQuestObjectiveData(ImposterQuest, SecondGrapple) &&
+                player->GetQuestObjectiveData(ImposterQuest, ImposterCourtyard);
+        });
+    }
+
     static bool HasWitness(Creature const* taoshi)
     {
         std::list<Player*> visitors;
@@ -268,6 +359,7 @@ private:
     }
 
     uint32 _checkRemaining = 0;
+    bool _romanoSapped = false;
     ObjectGuid _assistedImposter;
     uint32 _approachRemaining = 0;
     uint32 _victoryDialogueRemaining = 0;
@@ -295,9 +387,9 @@ struct npc_stormwind_imposter_jasper final : AggressorAI
         }
         _checkRemaining = 1000;
 
-        auto const caster = ObjectGuid::Create<HighGuid::Creature>(0, BarracksTaoshi, BarracksTaoshiSpawn);
+        auto const caster = TaoshiSapCasterGuid();
         Creature* taoshi = me->GetMap()->GetCreature(caster);
-        Aura* sap = me->GetAura(JasperSap, caster);
+        Aura* sap = me->GetAura(TaoshiSap, caster);
         if (!IsBarracksDuelActor(me, BarracksJasper, BarracksJasperSpawn) ||
             !IsBarracksDuelActor(taoshi, BarracksTaoshi, BarracksTaoshiSpawn) || !taoshi->IsAlive() ||
             !HasWitness(sap != nullptr))
@@ -312,10 +404,10 @@ struct npc_stormwind_imposter_jasper final : AggressorAI
             if (sap->GetDuration() < 2000)
                 sap->RefreshDuration();
         }
-        else if (!me->HasAura(JasperSap))
+        else if (!me->HasAura(TaoshiSap))
         {
             // Taoshi remains the caster of the staged Sap while she fights or returns home.
-            taoshi->AddAura(JasperSap, me);
+            taoshi->AddAura(TaoshiSap, me);
         }
     }
 

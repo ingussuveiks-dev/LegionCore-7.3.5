@@ -150,7 +150,8 @@ void CheckJasper(bool baseline, uint8 race)
 
     room.Reveal(player);
     tick(6500);
-    Require(room.Taoshi->getVictim() == room.Boss && jasper->HasAura(Sap, caster) && jasper->HasUnitState(UNIT_STATE_STUNNED),
+    Require(room.Taoshi->getVictim() == room.Boss, "Taoshi stopped assisting the revealed Detheroc");
+    Require(jasper->HasAura(Sap, caster) && jasper->HasUnitState(UNIT_STATE_STUNNED),
         "The switch to the revealed Detheroc canceled Jasper's Sap");
     player.DealDamage(room.Boss, uint32(room.Boss->GetMaxHealth()), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
     tick(1100);
@@ -172,6 +173,7 @@ void CheckDalaranJasper()
 }
 }
 
+#ifndef IMPOSTER_JASPER_SAP_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     int status = EXIT_SUCCESS;
@@ -205,3 +207,4 @@ int main(int argc, char** argv)
     CharacterDatabase.Close(); LoginDatabase.Close(); WorldDatabase.Close(); HotfixDatabase.Close(); MySQL::Library_End();
     return status;
 }
+#endif

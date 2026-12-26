@@ -56,6 +56,11 @@ struct Barracks
     void Reveal(RolePlayer& player)
     {
         BeginReveal(player);
+        CompleteReveal(player);
+    }
+
+    void CompleteReveal(RolePlayer& player)
+    {
         for (unsigned elapsed = 0; elapsed < ArrivalCheckWait && Boss->GetEntry() != Revealed; elapsed += 50)
             Tick(50);
         auto const* landing = sSpellMgr->GetSpellTargetPosition(Transport);

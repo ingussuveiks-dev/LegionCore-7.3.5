@@ -47,9 +47,9 @@ void LoadScope(std::filesystem::path const& released = {}, std::initializer_list
     Require(candidate, "Missing the staged Detheroc migration");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowTable("creature_template", released.empty() ? "entry IN(111307,111192,111313,111321)" :
-        "entry IN(1325,1326,6946,51998,86442,98100,102585,106000,106040,106075,109134,111192,111248,111249,111307,111313,111321,111322)");
+        "entry IN(1325,1326,6946,13283,51998,86442,98100,102585,106000,106040,106075,109134,111192,111248,111249,111307,111313,111321,111322)");
     ShadowTable("creature", released.empty() ? "guid IN(11711849,11711850,11711851)" :
-        "guid IN(265946,265957,265972,265996,272999,273028,273049,378799,11711849,11711850,11711851,11711852)");
+        "guid IN(265946,265949,265957,265972,265996,272999,273028,273049,378799,11711849,11711850,11711851,11711852)");
     ShadowTable("creature_text", "CreatureID IN(111307,111192)");
     ShadowTable("smart_scripts", "source_type=0 AND entryorguid IN(111307,111192,111313)");
     ShadowTable("spell_target_position", "id IN(221758,221760,221776)");
@@ -78,7 +78,7 @@ void LoadScope(std::filesystem::path const& released = {}, std::initializer_list
         ShadowTable("creature_action", "entry IN(111321,111322)");
         ShadowTable("conditions", "SourceTypeOrReferenceId=18 AND SourceGroup=111249");
         ShadowTable("creature_addon", "guid IN(265946,265972,265996,272999,273028,378799,11711849,11712101,11712102,11712104)");
-        ShadowTable("creature_template_addon", "entry IN(1326,6946,51998,86442,106040,106075)");
+        ShadowTable("creature_template_addon", "entry IN(1326,6946,13283,51998,86442,106040,106075)");
         ShadowTable("waypoint_data", "id IN(11711849,111321)");
         for (auto const* name : {"2026_12_21_99v_stormwind_imposter_return.sql", "2026_12_21_99w_stormwind_imposter_combat.sql",
             "2026_12_22_01_stormwind_imposter_slumber.sql", "2026_12_22_02_stormwind_imposter_deadly_poison.sql",
