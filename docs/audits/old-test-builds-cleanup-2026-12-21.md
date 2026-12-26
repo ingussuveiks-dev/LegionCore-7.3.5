@@ -57,3 +57,9 @@ No divām 15. decembra šamaņa apmācības būvju mapēm noņemti seši starpfa
 Arhivētas un pārbaudītas deviņas diagnostikas datnes. Pēc dzēšanas sakrita visu 214 aizsargāto failu kontrolsummas. Spēles serveri un kompilācija nedarbojās, un darba avāriju mapē bija 0 failu.
 
 Lokālais arhīvs ir `build-extractors/bin/Release/fixed/2026-12-23-retired-shaman-boost-stages/`. Dzēšanas manifesta SHA-256 ir `C15B47A54FB64A86BB7DAB5BA93D2F9C8CE1C8D0298BB457C2D26271AB793503`. Diagnostikas manifesta SHA-256 ir `6DD71D7DFB67BC8F071CF1BB67121444067802DB27D937C57D16A6A15D532F4D`.
+
+## 26. decembra Netherstorm būves
+
+No piecām aizstātām Netherstorm atkāpšanās mapēm un četrām aizstātām starpbūvēm dzēsti 14 būves faili ar kopā 908 795 525 baitiem. C diska izmērītā brīvā vieta pieauga par 908 816 384 baitiem. Pārbaudīti publicētie labojumi un 1 617 diagnostikas datnes un manifesti. Pēc dzēšanas sakrita visu 218 aizsargāto datņu kontrolsummas, tostarp gala saites ievades, darba izpildfaili, konfigurācija, jauktais `DBErrors.log` un abas jaunākās atkāpšanās kopijas. Darba `Crashes` mapē bija 0 datņu.
+
+Lokālais dzēšanas manifests ir `build-extractors/bin/Release/fixed/2026-12-26-retired-netherstorm-builds/deleted-build-files.jsonl`. Tā SHA-256 ir `1BDFB67C181D3B200E191636DCF2718AA0B7E3874B38D5E1AA7F399145DD0B33`. Līdz ar pieciem *Consume* testa būves failiem šajā tīrīšanā noņemtas 19 datnes ar 1 156 258 802 baitiem. [Consume audits](netherstorm-dimensius-consume-2026-12-26.md)
