@@ -28,6 +28,7 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "AreaTriggerAI.h"
+#include "CombatAI.h"
 #include "Containers.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -39,6 +40,7 @@ EndContentData */
 #include "Player.h"
 #include "QuestObjectScope.h"
 #include "SmartAI.h"
+#include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "StormwindImposterHay.h"
@@ -81,8 +83,12 @@ constexpr uint64 TaoshiSpawn = 272985;
 constexpr uint32 TaoshiCredit = 112266;
 constexpr uint32 BarracksTaoshi = 111321;
 constexpr uint32 BarracksRomano = 111322;
+constexpr uint32 BarracksJasper = 106000;
 constexpr uint64 BarracksTaoshiSpawn = 11711849;
 constexpr uint64 BarracksRomanoSpawn = 11712101;
+constexpr uint64 BarracksJasperSpawn = 11711852;
+constexpr uint32 BarracksArea = 8361;
+constexpr uint32 JasperSap = 6770;
 constexpr uint32 TaoshiVictoryDialogueMs = 18413;
 constexpr uint32 TaoshiApproachTimeoutMs = 10000;
 constexpr uint32 TaoshiAssistRetryMs = 1000;
@@ -264,6 +270,70 @@ npc_stormwind_imposter_entrance_duel* CreateImposterEntranceDuel(Creature* creat
     if (IsBarracksDuelActor(creature, BarracksTaoshi, BarracksTaoshiSpawn) ||
         IsBarracksDuelActor(creature, BarracksRomano, BarracksRomanoSpawn))
         return new npc_stormwind_imposter_entrance_duel(creature);
+    return nullptr;
+}
+
+struct npc_stormwind_imposter_jasper final : AggressorAI
+{
+    explicit npc_stormwind_imposter_jasper(Creature* creature) : AggressorAI(creature) { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        AggressorAI::UpdateAI(diff);
+        if (_checkRemaining > diff)
+        {
+            _checkRemaining -= diff;
+            return;
+        }
+        _checkRemaining = 1000;
+
+        auto const caster = ObjectGuid::Create<HighGuid::Creature>(0, BarracksTaoshi, BarracksTaoshiSpawn);
+        Creature* taoshi = me->GetMap()->GetCreature(caster);
+        Aura* sap = me->GetAura(JasperSap, caster);
+        if (!IsBarracksDuelActor(me, BarracksJasper, BarracksJasperSpawn) ||
+            !IsBarracksDuelActor(taoshi, BarracksTaoshi, BarracksTaoshiSpawn) || !taoshi->IsAlive() ||
+            !HasWitness(sap != nullptr))
+        {
+            if (sap)
+                me->RemoveAura(sap);
+            return;
+        }
+
+        if (sap)
+        {
+            if (sap->GetDuration() < 2000)
+                sap->RefreshDuration();
+        }
+        else if (!me->HasAura(JasperSap))
+        {
+            // Taoshi remains the caster of the staged Sap while she fights or returns home.
+            taoshi->AddAura(JasperSap, me);
+        }
+    }
+
+private:
+    bool HasWitness(bool alreadySapped) const
+    {
+        std::list<Player*> visitors;
+        me->GetPlayerListInGrid(visitors, 42.f);
+        return std::any_of(visitors.begin(), visitors.end(), [this, alreadySapped](Player const* player)
+        {
+            return player->getClass() == CLASS_ROGUE && !player->IsSpectator() && player->HasPhaseId(LionRestPhase) &&
+                me->InSamePhase(player) && player->GetAreaId() == BarracksArea &&
+                player->GetQuestStatus(ImposterQuest) == QUEST_STATUS_INCOMPLETE &&
+                player->GetQuestObjectiveData(ImposterQuest, SecondGrapple) &&
+                player->GetQuestObjectiveData(ImposterQuest, ImposterCourtyard) &&
+                (alreadySapped || (me->IsWithinDistInMap(player, 22.f) && me->IsWithinLOSInMap(player)));
+        });
+    }
+
+    uint32 _checkRemaining = 0;
+};
+
+npc_stormwind_imposter_jasper* CreateImposterJasper(Creature* creature)
+{
+    if (IsBarracksDuelActor(creature, BarracksJasper, BarracksJasperSpawn))
+        return new npc_stormwind_imposter_jasper(creature);
     return nullptr;
 }
 
@@ -1349,6 +1419,7 @@ void AddSC_stormwind_city()
     new player_stormwind_imposter_hay_shelter();
     AddSC_stormwind_imposter_snipers();
     AddSC_stormwind_imposter_entrance_duel();
+    RegisterCreatureAIWithFactory(npc_stormwind_imposter_jasper, CreateImposterJasper);
     RegisterSpellScript(spell_stormwind_imposter_slumber);
     RegisterCreatureAI(npc_stormwind_imposter_detheroc);
     RegisterCreatureAI(npc_stormwind_imposter_shaw);

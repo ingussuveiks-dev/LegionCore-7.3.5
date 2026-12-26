@@ -232,6 +232,7 @@ void CheckAssist(bool baseline, uint8 race, Finisher finisher)
 }
 }
 
+#ifndef IMPOSTER_TAOSHI_ASSIST_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     int status = EXIT_SUCCESS;
@@ -240,14 +241,15 @@ int main(int argc, char** argv)
         InitializePrivateImposterFixture(argc, argv);
         auto const* released = std::getenv("LEGION_IMPOSTER_RELEASED_SQL");
         Require(released, "The fixture needs the released Stormwind migrations");
-        LoadScope(released);
+        bool const baseline = std::getenv("LEGION_IMPOSTER_TAOSHI_BASELINE") != nullptr;
+        auto const jasper = std::filesystem::path(released) / "2026_12_26_09_stormwind_imposter_jasper_sap.sql";
+        LoadScope(released, !baseline && std::filesystem::exists(jasper) ? jasper : std::filesystem::path{});
         sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 100.f);
         ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
         HashMapHolder<Conversation>::SetSize(20000);
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        bool const baseline = std::getenv("LEGION_IMPOSTER_TAOSHI_BASELINE") != nullptr;
         CheckAssist(baseline, RACE_HUMAN, Finisher::Player);
         if (!baseline)
         {
@@ -261,3 +263,4 @@ int main(int argc, char** argv)
     CharacterDatabase.Close(); LoginDatabase.Close(); WorldDatabase.Close(); HotfixDatabase.Close(); MySQL::Library_End();
     return status;
 }
+#endif

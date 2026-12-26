@@ -41,14 +41,15 @@ void ShadowTable(char const* name, char const* filter)
     WorldDatabase.DirectExecute(("INSERT INTO " + table + " SELECT * FROM " + seed).c_str());
 }
 
-void LoadScope(std::filesystem::path const& released = {})
+void LoadScope(std::filesystem::path const& released = {}, std::filesystem::path const& jasperMigration = {})
 {
     auto const* candidate = std::getenv("LEGION_IMPOSTER_COURTYARD_MIGRATION");
     Require(candidate, "Missing the staged Detheroc migration");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowTable("creature_template", released.empty() ? "entry IN(111307,111192,111313,111321)" :
-        "entry IN(98100,102585,109134,111192,111248,111249,111307,111313,111321,111322)");
-    ShadowTable("creature", "guid IN(11711849,11711850,11711851)");
+        "entry IN(1325,98100,102585,106000,109134,111192,111248,111249,111307,111313,111321,111322)");
+    ShadowTable("creature", released.empty() ? "guid IN(11711849,11711850,11711851)" :
+        "guid IN(265957,273049,11711849,11711850,11711851,11711852)");
     ShadowTable("creature_text", "CreatureID IN(111307,111192)");
     ShadowTable("smart_scripts", "source_type=0 AND entryorguid IN(111307,111192,111313)");
     ShadowTable("spell_target_position", "id IN(221758,221760,221776)");
@@ -83,6 +84,11 @@ void LoadScope(std::filesystem::path const& released = {})
             "2026_12_22_03_stormwind_imposter_hay_bales.sql", "2026_12_26_06_stormwind_imposter_snipers.sql",
             "2026_12_26_08_stormwind_imposter_taoshi_romano.sql"})
             apply(released / name);
+        if (!jasperMigration.empty())
+        {
+            apply(jasperMigration);
+            apply(jasperMigration);
+        }
     }
     auto const rows = WorldDatabase.Query("SELECT COUNT(*) FROM smart_scripts WHERE entryorguid=111307 AND source_type=0 "
         "AND ((id=2 AND action_type=3) OR (id=4 AND action_type=33))");
