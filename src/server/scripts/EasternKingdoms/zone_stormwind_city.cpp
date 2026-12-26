@@ -86,6 +86,7 @@ constexpr uint32 DalaranMap = 1220;
 constexpr uint32 Taoshi = 98100;
 constexpr uint64 TaoshiSpawn = 272985;
 constexpr uint32 TaoshiCredit = 112266;
+constexpr uint32 TaoshiRewardConversationId = 3186;
 constexpr uint32 BarracksTaoshi = 111321;
 constexpr uint32 BarracksRomano = 111322;
 constexpr uint32 BarracksJasper = 106000;
@@ -799,11 +800,10 @@ public:
     }
 };
 
-class ImposterVictoryConversation final : public Conversation
+class ImposterPrivateConversation final : public Conversation
 {
 public:
-    ImposterVictoryConversation(ObjectGuid imposter, ObjectGuid taoshi, ObjectGuid shaw)
-        : _actors{imposter, taoshi, shaw} { }
+    explicit ImposterPrivateConversation(std::array<ObjectGuid, 3> actors) : _actors(actors) { }
 
     bool CanNeverSee2(WorldObject const* seer) const override
     {
@@ -830,13 +830,38 @@ struct npc_dalaran_imposter_taoshi final : SmartAI
     void MoveInLineOfSight(Unit* who) override
     {
         if (auto* player = who ? who->ToPlayer() : nullptr; player &&
-            me->GetMapId() == DalaranMap && me->GetEntry() == Taoshi && me->GetDBTableGUIDLow() == TaoshiSpawn &&
+            IsImposterReceiver() &&
             me->IsAlive() && HasDefeatedImposter(*player) && !player->HasPendingTeleport() &&
             !player->GetQuestObjectiveData(ImposterQuest, TaoshiCredit) && player->InSamePhase(me) &&
             me->IsWithinDistInMap(player, 10.f) && me->IsWithinLOSInMap(player))
             player->KilledMonsterCredit(TaoshiCredit);
 
         SmartAI::MoveInLineOfSight(who);
+    }
+
+    void sQuestReward(Player* player, Quest const* quest, uint32 option) override
+    {
+        if (quest->GetQuestId() != ImposterQuest || !IsImposterReceiver())
+        {
+            SmartAI::sQuestReward(player, quest, option);
+            return;
+        }
+
+        if (!player->GetQuestRewardStatus(ImposterQuest) || !me->IsAlive() || !me->InSamePhase(player))
+            return;
+
+        // The native reward packet already granted the quest. Speak to its
+        // recipient only, even when other Rogues are present in the party.
+        auto conversation = std::make_unique<ImposterPrivateConversation>(std::array<ObjectGuid, 3>{me->GetGUID()});
+        if (conversation->CreateConversation(sObjectMgr->GetGenerator<HighGuid::Conversation>()->Generate(),
+            TaoshiRewardConversationId, player, nullptr, *player))
+            conversation.release();
+    }
+
+private:
+    bool IsImposterReceiver() const
+    {
+        return me->GetMapId() == DalaranMap && me->GetEntry() == Taoshi && me->GetDBTableGUIDLow() == TaoshiSpawn;
     }
 };
 
@@ -1126,7 +1151,7 @@ private:
             !IsReturnShaw(shaw) || !shaw->IsAlive())
             return;
 
-        auto conversation = std::make_unique<ImposterVictoryConversation>(me->GetGUID(), taoshiGuid, _shaw);
+        auto conversation = std::make_unique<ImposterPrivateConversation>(std::array<ObjectGuid, 3>{me->GetGUID(), taoshiGuid, _shaw});
         if (conversation->CreateConversation(sObjectMgr->GetGenerator<HighGuid::Conversation>()->Generate(),
             ImposterVictoryConversationId, &player, nullptr, player))
             conversation.release();

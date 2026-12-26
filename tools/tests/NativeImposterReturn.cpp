@@ -260,15 +260,32 @@ struct ReturnSession
     ~ReturnSession()
     {
         WorldSessionPtr queued;
-        while (Destination.addSessQueue.next(queued))
-            queued.reset();
-        Destination.m_sessions.erase(Session.GetAccountId());
+        if (Arrival)
+        {
+            while (Arrival->addSessQueue.next(queued))
+                queued.reset();
+            Arrival->m_sessions.erase(Session.GetAccountId());
+        }
         const_cast<SessionMap&>(sWorld->GetAllSessions()).erase(Session.GetAccountId());
         Session.SetMap(nullptr);
     }
 
+    void PrepareArrival(Player& player)
+    {
+        Arrival = sMapMgr->CreateMap(Dalaran, &player);
+        Require(Arrival, "The real Dalaran destination could not be created");
+        if (Arrival != &Destination)
+        {
+            Require(Destination.CanCreatedZone(), "The Dalaran fixture did not own the destination instance");
+            // Native teleport queues the session on the zone, not its base
+            // map. Join that fixture worker before sending the real packet.
+            static_cast<MapInstanced&>(Destination).StopInstance();
+        }
+    }
+
     WorldSession Session;
     Map& Destination;
+    Map* Arrival = nullptr;
 };
 
 bool OpenOption(RolePlayer& player, Creature& shaw)
@@ -289,8 +306,20 @@ void SelectOption(RolePlayer& player, Creature& shaw, uint32 option)
     player.GetSession()->HandleGossipSelectOption(select);
 }
 
-void Reward(RolePlayer& player, Creature& taoshi)
+void Reward(RolePlayer& player, Creature& taoshi, Player const& companion, bool taoshiBaseline)
 {
+    auto rewardScenes = [&]()
+    {
+        std::vector<Conversation*> scenes;
+        for (uint32 low = 0; low < 20000; ++low)
+            if (auto* conversation = HashMapHolder<Conversation>::FindLow(low);
+                conversation && conversation->GetMap() == player.GetMap() &&
+                conversation->GetCasterGUID() == player.GetGUID() && conversation->GetEntry() == 3186)
+                scenes.push_back(conversation);
+        return scenes;
+    };
+    Require(rewardScenes().empty(), "Taoshi announced the reward before the player accepted it");
+
     Quest const* quest = sQuestDataStore->GetQuestTemplate(Imposter);
     Require(quest && quest->RewardTitleId && player.CanRewardQuest(quest, false), "The original Taoshi title reward is unavailable");
     auto const* title = sCharTitlesStore.LookupEntry(quest->RewardTitleId);
@@ -327,11 +356,50 @@ void Reward(RolePlayer& player, Creature& taoshi)
         "The Taoshi turn-in did not grant the original title, result %u title %u mask %u package %u choice %d",
         unsigned(player.GetQuestRewardStatus(Imposter)), title->ID, title->MaskID, quest->PackageID, packet.ItemChoiceID).c_str());
     uint32 const rewardedCount = player.GetItemCount(packet.ItemChoiceID);
+    auto scenes = rewardScenes();
+    Require(scenes.size() == 1, "The native reward must publish one Taoshi conversation");
+    Conversation* scene = scenes.front();
+    auto const* speaker = scene->GetCreature(0);
+    Require(speaker && speaker->GuidLow == taoshi.GetGUID().GetLowPart() &&
+        speaker->GuidHight == taoshi.GetGUID().GetHighPart() && scene->GetLine(0) && scene->GetLine(0)->id == 6717 &&
+        scene->GetLine(3) && scene->GetLine(3)->id == 6720,
+        "The reward conversation must use the real Taoshi and the original opening and closing lines");
+    Require(!scene->CanNeverSee2(&player), "The reward recipient cannot see Taoshi's scene");
+    if (taoshiBaseline)
+    {
+        Require(scene->IsInPersonnalVisibilityList(companion.GetGUID()) && !scene->CanNeverSee2(&companion),
+            "The previous build already kept the reward scene personal");
+        std::cout << "COUNTERFACTUAL Taoshi's reward scene was also visible to the other party member\n";
+    }
+    else
+        Require(scene->CanNeverSee2(&companion), "Taoshi's reward scene reached a party member without a reward");
+
     player.GetSession()->HandleQuestGiverChooseReward(packet);
-    Require(player.GetItemCount(packet.ItemChoiceID) == rewardedCount, "Replayed turn-in granted a duplicate native reward");
+    Require(player.GetItemCount(packet.ItemChoiceID) == rewardedCount && rewardScenes() == scenes,
+        "Replayed turn-in duplicated the reward or republished the original scene");
+    scene->Remove();
+    player.GetMap()->RemoveAllObjectsInRemoveList();
 }
 
 enum class Route { Shaw, Independent, Abandoned };
+
+void DrainReturnFixtureWrites()
+{
+    auto drain = [](auto& database)
+    {
+        bool ready = false;
+        auto receipt = database.AsyncQuery("SELECT DATABASE()").WithCallback([&ready](QueryResult result)
+        {
+            ready = bool(result);
+        });
+        auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!receipt.InvokeIfReady() && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        Require(ready, "The isolated return database did not finish its asynchronous writes");
+    };
+    drain(CharacterDatabase);
+    drain(LoginDatabase);
+}
 
 void DefeatForShaw(RolePlayer& player, Creature& shaw, uint8 race, bool baseline)
 {
@@ -397,7 +465,7 @@ void DefeatForShaw(RolePlayer& player, Creature& shaw, uint8 race, bool baseline
         "Repeated death handling replayed the recovered finale or changed the credit");
 }
 
-void CheckRoute(uint8 race, Route route, uint32 low, bool baseline = false)
+void CheckRoute(uint8 race, Route route, uint32 low, bool baseline = false, bool taoshiBaseline = false)
 {
     Map source(0, 0, 0, DIFFICULTY_NONE);
     source.LoadGrid(-8727.15f, 308.177f);
@@ -434,6 +502,7 @@ void CheckRoute(uint8 race, Route route, uint32 low, bool baseline = false)
 
     auto const* landing = sSpellMgr->GetSpellTargetPosition(ReturnSpell);
     Require(landing && landing->target_mapId == Dalaran, "The original Dalaran landing is missing");
+    trip.PrepareArrival(player);
     if (route == Route::Independent)
     {
         Require(player.SafeTeleport(Dalaran, landing->target_X, landing->target_Y, landing->target_Z, landing->target_Orientation),
@@ -453,7 +522,7 @@ void CheckRoute(uint8 race, Route route, uint32 low, bool baseline = false)
         Require(!player.HasPendingTeleport(), "A different option requested the original transfer");
         SelectOption(player, *shaw, 0);
     }
-    Require(player.IsBeingTeleportedFar() && player.GetTeleportDest().GetMapId() == Dalaran &&
+    Require(player.IsBeingTeleportedFar() && player.GetTeleportMap() == trip.Arrival && player.GetTeleportDest().GetMapId() == Dalaran &&
         player.GetTeleportDest().GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 0.1f &&
         !player.GetQuestObjectiveData(Imposter, ShawCredit), Trinity::StringFormat(
             "Stock return state, route %u far %u pending %u map %u optional %u",
@@ -485,8 +554,18 @@ void CheckRoute(uint8 race, Route route, uint32 low, bool baseline = false)
     {
         Require(player.GetQuestObjectiveData(Imposter, TaoshiCredit) == 1 && player.GetQuestStatus(Imposter) == QUEST_STATUS_COMPLETE,
             "The real receiver did not acknowledge a completed victory route");
-        Reward(player, *taoshi);
+        WorldSession companionSession(0, "Private Taoshi dialogue witness", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false,
+            AT_AUTH_FLAG_NONE, {});
+        RolePlayer companion(companionSession, *player.GetMap(), 361465, player.GetPosition(), race);
+        companion.SetPhaseId(player.GetPhases(), false);
+        ScopedParty party({&player, &companion});
+        Reward(player, *taoshi, companion, taoshiBaseline);
+        Require(!companion.GetQuestRewardStatus(Imposter) && !companion.GetQuestObjectiveData(Imposter, TaoshiCredit),
+            "A companion shared another player's reward or arrival credit");
     }
+    // Both fixture pools use one async worker. Let arrival and reward saves
+    // finish before destroying this route's session and constructing the next.
+    DrainReturnFixtureWrites();
     std::cout << "PASS Imposter native Dalaran acknowledgement and Taoshi route " << unsigned(route) << '\n';
 }
 }
@@ -498,6 +577,12 @@ int main(int argc, char** argv)
     try
     {
         InitializePrivateImposterFixture(argc, argv);
+        auto const auth = LoginDatabase.Query("SELECT DATABASE(), @@port");
+        auto const world = WorldDatabase.Query("SELECT @@port");
+        Require(auth && world && auth->Fetch()[0].GetString() == "fixture_auth" &&
+            auth->Fetch()[1].GetUInt32() == world->Fetch()[0].GetUInt32() && auth->Fetch()[1].GetUInt32() != 3306,
+            "Native arrival can update the last-played character only in the private auth schema");
+        LoginDatabase.Execute("SET SESSION TRANSACTION READ WRITE");
         ImposterReturnFixture::LoadScope(std::getenv("LEGION_IMPOSTER_SLUMBER_MIGRATION") != nullptr);
         sWorld->setFloatConfig(CONFIG_GROUP_XP_DISTANCE, 100.f);
         ObjectAccessor::SetGuidSize(HighGuid::Creature, 400000);
@@ -507,6 +592,8 @@ int main(int argc, char** argv)
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         if (std::getenv("LEGION_IMPOSTER_SHAW_DIALOG_BASELINE"))
             ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Shaw, 361461, true);
+        else if (std::getenv("LEGION_IMPOSTER_TAOSHI_REWARD_BASELINE"))
+            ImposterReturnFixture::CheckRoute(RACE_ORC, ImposterReturnFixture::Route::Independent, 361462, false, true);
         else
         {
             if (std::getenv("LEGION_IMPOSTER_CHECK_COMBAT"))
