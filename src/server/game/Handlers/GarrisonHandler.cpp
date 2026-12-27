@@ -248,7 +248,7 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
             {
                 auto const* entry = sGarrMissionStore.LookupEntry(mission.second.PacketInfo.RecID);
                 if (!entry || entry->GarrFollowerTypeID == GarrisonConst::FollowerType::Shipyard ||
-                    (mission.second.PacketInfo.State == MISSION_STATE_AVAILABLE && !garrison->CanStartAbrogatorMission(entry->ID)))
+                    (mission.second.PacketInfo.State == MISSION_STATE_AVAILABLE && !garrison->CanStartRingMaterialMission(entry->ID)))
                     continue;
                 // TODO: going from uint64 to int32 (see GarrisonPackets.cpp), will this ever be a problem?
                 response.Missions.push_back(static_cast<int32>(mission.first));
@@ -287,7 +287,7 @@ void WorldSession::HandleGarrisonOpenMissionNpc(WorldPackets::Garrison::Garrison
                 (DraenorLegendaryFleet::Find(entry->ID) && mission.PacketInfo.State == MISSION_STATE_AVAILABLE &&
                     !garrison->CanStartLegendaryFleetMission(entry->ID)) ||
                 (mission.PacketInfo.State == MISSION_STATE_AVAILABLE &&
-                    (!garrison->CanStartRegionalNavalBlockade(entry->ID) || !garrison->CanStartAbrogatorMission(entry->ID))) ||
+                    (!garrison->CanStartRegionalNavalBlockade(entry->ID) || !garrison->CanStartRingMaterialMission(entry->ID))) ||
                 (_player->IsActiveQuest(replacement.Quest) && entry->ID != int32(replacement.Mission) &&
                     mission.PacketInfo.State == MISSION_STATE_AVAILABLE))
                 continue;

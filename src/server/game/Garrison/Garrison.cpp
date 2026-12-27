@@ -23,6 +23,7 @@
 #include "DraenorShipyardUpgrades.h"
 #include "DraenorShipwright.h"
 #include "DraenorTormmok.h"
+#include "FoundryElementalRunes.h"
 #include "TanaanAssaultBase.h"
 #include "TemporarySummon.h"
 #include "Creature.h"
@@ -50,6 +51,32 @@ using GarrisonConst::Globals::ShipyardBuildingType;
 namespace
 {
 constexpr uint32 LegacyOfTheSorcererKings = 35998;
+constexpr uint32 MightOfTheElementalLords = 36013;
+
+struct RingMaterialMission
+{
+    uint32 Quest;
+    uint32 Item;
+    bool Naval;
+};
+
+RingMaterialMission const* GetRingMaterialMission(uint32 mission)
+{
+    static constexpr RingMaterialMission abrogatorLand{LegacyOfTheSorcererKings, HighmaulRingLoot::AbrogatorStone, false};
+    static constexpr RingMaterialMission abrogatorNaval{LegacyOfTheSorcererKings, HighmaulRingLoot::AbrogatorStone, true};
+    static constexpr RingMaterialMission runeLand{MightOfTheElementalLords, FoundryElementalRunes::Rune, false};
+    static constexpr RingMaterialMission runeNaval{MightOfTheElementalLords, FoundryElementalRunes::Rune, true};
+
+    if (mission >= 403 && mission <= 407)
+        return &abrogatorLand;
+    if (mission >= 408 && mission <= 413)
+        return &runeLand;
+    if (mission >= 545 && mission <= 548)
+        return &runeNaval;
+    if (mission >= 549 && mission <= 552)
+        return &abrogatorNaval;
+    return nullptr;
+}
 }
 
 uint32 idxShipment(CharShipmentContainerEntry const* c)
@@ -2270,29 +2297,41 @@ void Garrison::CheckBasicRequirements()
     }
 }
 
-bool Garrison::IsAbrogatorMission(uint32 mission)
+bool Garrison::IsRingMaterialMission(uint32 mission)
 {
-    return (mission >= 403 && mission <= 407) || (mission >= 549 && mission <= 552);
+    return GetRingMaterialMission(mission) != nullptr;
 }
 
-bool Garrison::CanStartAbrogatorMission(uint32 mission) const
+bool Garrison::CanStartRingMaterialMission(uint32 mission) const
 {
-    if (!IsAbrogatorMission(mission))
+    auto const* material = GetRingMaterialMission(mission);
+    if (!material)
         return true;
 
-    if (_owner->GetQuestStatus(LegacyOfTheSorcererKings) != QUEST_STATUS_INCOMPLETE || !GetGarrisonLevel())
+    if (_owner->GetQuestStatus(material->Quest) != QUEST_STATUS_INCOMPLETE || !GetGarrisonLevel())
         return false;
 
-    if (mission < 549)
-        return true;
+    if (material->Naval)
+        return HasActiveShipyard() && _owner->GetQuestRewardStatus(DraenorShipwright::NavalTutorialForPlayer(*_owner).Quest);
 
-    return HasActiveShipyard() && _owner->GetQuestRewardStatus(DraenorShipwright::NavalTutorialForPlayer(*_owner).Quest);
+    if (material->Quest == MightOfTheElementalLords)
+    {
+        auto const& roster = _followers[GARRISON_TYPE_GARRISON];
+        return std::any_of(roster.begin(), roster.end(), [](auto const& entry)
+        {
+            auto const& follower = entry.second;
+            return follower.TypeID == GarrisonConst::FollowerType::Garrison && follower.DbState != DB_STATE_REMOVED &&
+                !(follower.PacketInfo.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE) &&
+                follower.PacketInfo.FollowerLevel >= 100 && follower.GetItemLevel() >= 645;
+        });
+    }
+    return true;
 }
 
 void Garrison::AddMission(uint32 missionRecID, bool sendLog/* = true*/)
 {
     auto missionEntry = sGarrMissionStore.LookupEntry(missionRecID);
-    if (!missionEntry || !CanStartRegionalNavalBlockade(missionRecID) || !CanStartAbrogatorMission(missionRecID) ||
+    if (!missionEntry || !CanStartRegionalNavalBlockade(missionRecID) || !CanStartRingMaterialMission(missionRecID) ||
         (DraenorLegendaryFleet::Find(missionRecID) && !CanStartLegendaryFleetMission(missionRecID)))
         return;
 
@@ -2331,15 +2370,15 @@ void Garrison::AddMission(uint32 missionRecID, bool sendLog/* = true*/)
 
 void Garrison::GenerateRandomMission(uint16 count /*=0*/)
 {
-    if (_owner->GetQuestStatus(LegacyOfTheSorcererKings) != QUEST_STATUS_INCOMPLETE)
+    auto& draenorMissions = _missions[GARRISON_TYPE_GARRISON];
+    for (auto it = draenorMissions.begin(); it != draenorMissions.end();)
     {
-        auto& missions = _missions[GARRISON_TYPE_GARRISON];
-        for (auto it = missions.begin(); it != missions.end();)
-        {
-            auto const& mission = (it++)->second.PacketInfo;
-            if (mission.State == MISSION_STATE_AVAILABLE && IsAbrogatorMission(mission.RecID))
-                RemoveMissionByGuid(mission.DbID);
-        }
+        auto const& mission = (it++)->second.PacketInfo;
+        if (mission.State != MISSION_STATE_AVAILABLE)
+            continue;
+        if (auto const* material = GetRingMaterialMission(mission.RecID);
+            material && _owner->GetQuestStatus(material->Quest) != QUEST_STATUS_INCOMPLETE)
+            RemoveMissionByGuid(mission.DbID);
     }
 
     for (uint8 i = GARRISON_TYPE_GARRISON; i < GARRISON_TYPE_MAX; ++i)
@@ -2383,9 +2422,9 @@ void Garrison::GenerateRandomMission(uint16 count /*=0*/)
                 if (mission->MaxFollowers > _followers[i].size())
                     continue;
 
-                if (IsAbrogatorMission(mission->ID))
+                if (IsRingMaterialMission(mission->ID))
                 {
-                    if (!CanStartAbrogatorMission(mission->ID))
+                    if (!CanStartRingMaterialMission(mission->ID))
                         continue;
 
                     auto const matchingFollowers = std::count_if(_followers[i].begin(), _followers[i].end(),
@@ -2907,7 +2946,7 @@ void Garrison::SendInfo()
     {
         garrison.Missions.push_back(&i.second.PacketInfo);
         garrison.CanStartMission.push_back(i.second.PacketInfo.State == MISSION_STATE_AVAILABLE &&
-            CanStartAbrogatorMission(i.second.PacketInfo.RecID));
+            CanStartRingMaterialMission(i.second.PacketInfo.RecID));
         //garrison.ArchivedMissions.push_back(i.second.PacketInfo.RecID);
 
         //! Now we support only one reward at time. 1 item + 1 cur  + 1 bonusAbility. Is really need more? But this way is really easy.
@@ -3543,7 +3582,7 @@ void Garrison::SendMissionListUpdate(bool /*openMissionNpc*/) const
     for (auto const& i : _missions[type])
     {
         uint32 const record = i.second.PacketInfo.RecID;
-        res.CanStartMission.push_back(CanStartRegionalNavalBlockade(record) && CanStartAbrogatorMission(record) &&
+        res.CanStartMission.push_back(CanStartRegionalNavalBlockade(record) && CanStartRingMaterialMission(record) &&
             (!DraenorLegendaryFleet::Find(record) || CanStartLegendaryFleetMission(record)));
         res.ArchivedMissions.push_back(i.second.PacketInfo.RecID);
     }
@@ -3556,10 +3595,10 @@ bool Garrison::RewardMission(uint32 missionRecID, bool owermax/* = false*/)
     using namespace DraenorLegendaryFleet;
     auto const* missionRewardEntry = owermax ? sGarrisonMgr.GetMissionOwermaxRewardByRecID(missionRecID) : sGarrisonMgr.GetMissionRewardByRecID(missionRecID);
     bool const chartReward = missionRecID == Missions.back().Record && !owermax;
-    bool const abrogatorReward = IsAbrogatorMission(missionRecID) && !owermax;
-    if (chartReward || (abrogatorReward && _owner->GetQuestStatus(LegacyOfTheSorcererKings) == QUEST_STATUS_INCOMPLETE))
+    auto const* material = owermax ? nullptr : GetRingMaterialMission(missionRecID);
+    if (chartReward || (material && _owner->GetQuestStatus(material->Quest) == QUEST_STATUS_INCOMPLETE))
     {
-        uint32 const entry = chartReward ? DraenicSeaChart : HighmaulRingLoot::AbrogatorStone;
+        uint32 const entry = chartReward ? DraenicSeaChart : material->Item;
         if (!missionRewardEntry || missionRewardEntry->RewardItemID != entry || !missionRewardEntry->ItemAmount ||
             (chartReward && (!CanClaimLegendaryFleetMission(missionRecID) || missionRewardEntry->ItemAmount != 1)))
             return false;
@@ -3603,7 +3642,7 @@ bool Garrison::RewardMission(uint32 missionRecID, bool owermax/* = false*/)
     if (!missionRewardEntry->HasItemReward())
         return true;
 
-    if (!chartReward && !abrogatorReward)
+    if (!chartReward && !material)
     {
         ItemPosCountVec dest;
         if (_owner->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, missionRewardEntry->RewardItemID, missionRewardEntry->ItemAmount) == EQUIP_ERR_OK)
