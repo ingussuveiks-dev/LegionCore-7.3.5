@@ -12,11 +12,19 @@ template struct FixtureAccess<PosterPacketQueueTag, &WorldSocket::_bufferQueue>;
 namespace
 {
 constexpr uint32 Poster = 252347;
-constexpr uint64 PosterSpawn = 11712130;
 constexpr uint32 PosterPage = 5410;
-constexpr uint32 TradeDistrict = 5148;
-Position const Street{-8843.f, 620.f, 93.525f};
-Position const ReadFrom{-8844.5f, 621.f, 93.856f};
+
+struct PosterSite
+{
+    uint64 Spawn;
+    uint32 Area;
+    Position Street;
+    Position ReadFrom;
+    Position TooFar;
+};
+
+PosterSite const TradeDistrict{11712130, 5148, {-8843.f, 620.f, 93.525f}, {-8844.5f, 621.f, 93.856f}, {-8828.f, 622.f, 94.2f}};
+PosterSite const Si7{11712131, 5149, {-8746.f, 379.f, 101.02f}, {-8748.8f, 374.4f, 101.04f}, {-8738.f, 386.f, 98.2f}};
 
 struct PosterSession
 {
@@ -55,15 +63,16 @@ private:
     }
 };
 
-void LoadPosterData(char const* migration)
+void LoadPosterData(char const* tradeMigration, char const* si7Migration)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    ShadowTable("gameobject", "guid=108051 OR id=252347 OR guid=11712130");
+    ShadowTable("gameobject", "guid IN(108051,108499,11712130,11712131) OR id=252347");
     ShadowTable("page_text", "ID IN(5410,5411,5412)");
-    if (migration)
+    ImposterReturnFixture::ReplayMigration(tradeMigration);
+    if (si7Migration)
     {
-        ImposterReturnFixture::ReplayMigration(migration);
-        ImposterReturnFixture::ReplayMigration(migration);
+        ImposterReturnFixture::ReplayMigration(si7Migration);
+        ImposterReturnFixture::ReplayMigration(si7Migration);
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     sObjectMgr->LoadPageTexts();
@@ -73,24 +82,27 @@ void LoadPosterData(char const* migration)
     sObjectMgr->LoadItemTemplates();
     sObjectMgr->LoadPlayerInfo();
     sQuestDataStore->LoadQuests();
-    ObjectAccessor::SetGuidSize(HighGuid::GameObject, PosterSpawn + 1);
+    ObjectAccessor::SetGuidSize(HighGuid::GameObject, Si7.Spawn + 1);
 }
 
-void CheckPoster(Map& map, GameObject& poster)
+void CheckPoster(Map& map, GameObject& poster, PosterSite const& site)
 {
     auto const* page = sObjectMgr->GetPageText(PosterPage);
     auto const* info = poster.GetGOInfo();
     Require(info->type == GAMEOBJECT_TYPE_TEXT && info->displayId == 35959 && info->text.pageID == PosterPage &&
         info->text.pageMaterial == 1 && page && !page->NextPageID && !page->Text.empty(), "The real text object must retain its Legion model and readable page");
-    Require(poster.HasPhaseId(Phase) && poster.GetAreaId() == TradeDistrict && poster.isSpawned() &&
-        poster.GetGoState() == GO_STATE_READY, "The phased poster did not publish at the Trade District site");
+    Require(poster.HasPhaseId(Phase) && poster.GetAreaId() == site.Area && poster.isSpawned() &&
+        poster.GetGoState() == GO_STATE_READY, "The phased poster did not publish in the expected Stormwind district");
 
     float wallX, wallY, wallZ;
     float const x = poster.GetPositionX(), y = poster.GetPositionY(), z = poster.GetPositionZ();
+    float const nx = std::cos(poster.GetOrientation()), ny = std::sin(poster.GetOrientation());
     Require(VMAP::VMapFactory::createOrGetVMapManager()->getObjectHitPos(
-        0, x + 0.75f, y, z, x - 0.45f, y, z, wallX, wallY, wallZ, 0.f) &&
-        x - wallX > 0.03f && x - wallX < 0.35f, "The poster must sit just outside the original masonry");
-    std::cout << "WALL setback " << x - wallX << " yards\n";
+        0, x + 0.75f * nx, y + 0.75f * ny, z, x - 0.45f * nx, y - 0.45f * ny, z, wallX, wallY, wallZ, 0.f),
+        "Expected the original masonry directly behind the poster");
+    float const clearance = (x - wallX) * nx + (y - wallY) * ny;
+    Require(clearance > 0.03f && clearance < 0.35f, "The poster must sit just outside the original masonry");
+    std::cout << "WALL " << site.Spawn << " clearance " << clearance << " yards\n";
 
     OpenSSLCrypto::threadsSetup(boost::filesystem::path("."));
     std::shared_ptr<void> provider(nullptr, [](void*) { OpenSSLCrypto::threadsCleanup(); });
@@ -98,8 +110,8 @@ void CheckPoster(Map& map, GameObject& poster)
     for (uint8 race : {RACE_HUMAN, RACE_ORC})
     {
         PosterSession observer(context);
-        RolePlayer player(observer.Session, map, 361463 + race, ReadFrom, race);
-        player.UpdateZone(1519, TradeDistrict);
+        RolePlayer player(observer.Session, map, 361463 + race, site.ReadFrom, race);
+        player.UpdateZone(1519, site.Area);
         player.SetPhaseId({7435}, false);
         auto use = [&]
         {
@@ -113,10 +125,10 @@ void CheckPoster(Map& map, GameObject& poster)
         player.Accept(false);
         player.SetPhaseId({Phase}, false);
         PathGenerator approach(&player);
-        Require(approach.CalculatePath(Street, ReadFrom) && approach.GetPathType() == PATHFIND_NORMAL &&
+        Require(approach.CalculatePath(site.Street, site.ReadFrom) && approach.GetPathType() == PATHFIND_NORMAL &&
             player.canSeeOrDetect(&poster) && player.IsWithinLOSInMap(&poster) &&
             poster.IsWithinDistInMap(&player, poster.GetInteractionDistance()),
-            "The poster is unreachable from the actual Trade District street");
+            "The poster is unreachable from the adjacent approach");
         auto notifications = use();
         Require(notifications.size() == 1, "The ordinary interaction did not open one poster");
         ObjectGuid read;
@@ -145,13 +157,13 @@ void CheckPoster(Map& map, GameObject& poster)
             !player.GetQuestObjectiveData(Imposter, Credit) && player.GetQuestStatus(Imposter) == QUEST_STATUS_INCOMPLETE,
             "Reading the poster altered quest progress");
 
-        player.Move({-8828.f, 622.f, 94.2f});
+        player.Move(site.TooFar);
         Require(use().empty(), "The poster opened from outside interaction range");
-        player.Move(ReadFrom);
+        player.Move(site.ReadFrom);
         player.SetPhaseId({7435}, false);
         Require(!player.canSeeOrDetect(&poster) && use().empty(), "Losing the quest phase failed to hide the poster");
     }
-    std::cout << "PASS Wanted poster model, native street approach, phase, range, page packets and quest progress\n";
+    std::cout << "PASS Wanted poster " << site.Spawn << " model, native approach, phase, range, page packets and quest progress\n";
 }
 }
 
@@ -161,23 +173,30 @@ int main(int argc, char** argv)
     try
     {
         InitializePrivateImposterFixture(argc, argv);
-        auto const* migration = std::getenv("LEGION_IMPOSTER_WANTED_POSTER_MIGRATION");
-        LoadPosterData(migration);
+        auto const* tradeMigration = std::getenv("LEGION_IMPOSTER_WANTED_POSTER_MIGRATION");
+        auto const* si7Migration = std::getenv("LEGION_IMPOSTER_SI7_POSTER_MIGRATION");
+        Require(tradeMigration, "Missing the released Trade District poster migration");
+        LoadPosterData(tradeMigration, si7Migration);
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
         Map map(0, 0, 0, DIFFICULTY_NONE);
-        map.LoadGrid(Street.GetPositionX(), Street.GetPositionY());
-        auto* poster = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(0, Poster, PosterSpawn));
-        if (migration)
+        map.LoadGrid(TradeDistrict.Street.GetPositionX(), TradeDistrict.Street.GetPositionY());
+        auto* trade = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(0, Poster, TradeDistrict.Spawn));
+        Require(trade, "The released Trade District poster did not load");
+        CheckPoster(map, *trade, TradeDistrict);
+
+        map.LoadGrid(Si7.Street.GetPositionX(), Si7.Street.GetPositionY());
+        auto* poster = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(0, Poster, Si7.Spawn));
+        if (!si7Migration)
         {
-            Require(poster, "Loading the staged SQL did not publish the text object");
-            CheckPoster(map, *poster);
+            Require(!poster, "The baseline already has the SI:7 poster");
+            std::cout << "COUNTERFACTUAL the native poster exists in Trade District, with no placement by the SI:7 arch\n";
         }
         else
         {
-            Require(!poster && !sObjectMgr->GetPageText(PosterPage), "The baseline already has the poster or its page");
-            std::cout << "COUNTERFACTUAL the native poster template has no Stormwind spawn or readable page\n";
+            Require(poster, "The SI:7 migration did not publish the text object");
+            CheckPoster(map, *poster, Si7);
         }
     }
     catch (std::exception const& error) { std::cerr << error.what() << '\n'; status = EXIT_FAILURE; }

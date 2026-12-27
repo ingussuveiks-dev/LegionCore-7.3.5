@@ -3733,8 +3733,9 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             if (!player)
                 return;
 
-            // The Stormwind wanted notice is mounted on the street-facing wall in the quest phase.
-            if (GetEntry() == 252347 && GetMapId() == 0 && GetDBTableGUIDLow() == 11712130 &&
+            // Both Stormwind wanted notices are mounted on walls in the quest phase.
+            if (GetEntry() == 252347 && GetMapId() == 0 &&
+                (GetDBTableGUIDLow() == 11712130 || GetDBTableGUIDLow() == 11712131) &&
                 (!player->IsAlive() || !player->canSeeOrDetect(this) ||
                     !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this)))
                 return;
