@@ -25,7 +25,11 @@ constexpr uint32 Patroller = 37944;
 constexpr uint64 PatrollerSpawn = 11712098;
 
 constexpr uint64 TradeDistrictSpawn = FirstBaleSpawn + 3;
+Position const TradeDistrictStreetStart{-8791.608f, 589.024f, 97.667f};
 Position const TradeDistrictApproach{-8786.048f, 595.279f, 97.673f};
+constexpr uint64 TopperSpawn = FirstBaleSpawn + 4;
+Position const TopperStreetStart{-8821.146f, 682.849f, 97.683f};
+Position const TopperApproach{-8815.817f, 680.764f, 98.417f};
 
 void ReplayMigration(char const* migration)
 {
@@ -39,10 +43,11 @@ void ReplayMigration(char const* migration)
     }
 }
 
-void LoadScope(bool baseline, char const* migration, char const* tradeDistrict, char const* rooftop)
+void LoadScope(bool baseline, char const* migration, char const* tradeDistrict, char const* rooftop, char const* topper, bool topperMode)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    ShadowTable("creature_template", "entry IN(98100,37944,111248,111249,111307,111313)");
+    ShadowTable("creature_template", topperMode ? "entry IN(1326,98100,37944,106000,106075,111248,111249,111307,111313,111321,111322)" :
+        "entry IN(98100,37944,111248,111249,111307,111313)");
     ShadowTable("creature", "guid BETWEEN 11712080 AND 11712094 OR guid=11712098");
     ShadowTable("npc_spellclick_spells", "npc_entry=111249");
     ShadowTable("conditions", "SourceTypeOrReferenceId=18 AND SourceGroup=111249 AND SourceEntry=221481");
@@ -58,6 +63,8 @@ void LoadScope(bool baseline, char const* migration, char const* tradeDistrict, 
         ReplayMigration(migration);
         if (tradeDistrict)
             ReplayMigration(tradeDistrict);
+        if (topper)
+            ReplayMigration(topper);
         auto const result = WorldDatabase.Query("SELECT COUNT(*) FROM creature WHERE guid BETWEEN 11712080 AND 11712082 "
             "AND id=111249 AND map=0 AND PhaseId='7434'");
         Require(result && result->Fetch()[0].GetUInt32() == 3, "The three earlier shelters must survive reapplying the migrations");
@@ -89,6 +96,13 @@ void LoadScope(bool baseline, char const* migration, char const* tradeDistrict, 
         WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES "
             "(217003,'spell_stormwind_imposter_slumber'),(221311,'spell_stormwind_imposter_grapple'),"
             "(221776,'spell_stormwind_imposter_return')");
+        if (topperMode)
+            // These released bindings are needed to register the current Stormwind
+            // script module. This fixture loads no spawns for the scene actors.
+            WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName=CASE entry "
+                "WHEN 1326 THEN 'npc_stormwind_imposter_sloan' WHEN 106000 THEN 'npc_stormwind_imposter_jasper' "
+                "WHEN 106075 THEN 'npc_stormwind_imposter_arthur' ELSE 'npc_stormwind_imposter_entrance_duel' END "
+                "WHERE entry IN(1326,106000,106075,111321,111322)");
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -302,25 +316,25 @@ void CheckPlacement(Map& map)
     }
 }
 
-void CheckTradeDistrict(Map& map, bool migrated)
+void CheckDistrictShelter(Map& map, uint64 spawn, Position const& streetStart, Position const& approach, char const* name, bool migrated)
 {
-    map.LoadGrid(TradeDistrictApproach.GetPositionX(), TradeDistrictApproach.GetPositionY());
-    auto* bale = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bale, TradeDistrictSpawn));
+    map.LoadGrid(approach.GetPositionX(), approach.GetPositionY());
+    auto* bale = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bale, spawn));
     if (!migrated)
     {
-        Require(!bale, "The isolated baseline already has the Trade District shelter");
-        std::cout << "COUNTERFACTUAL the Trade District shelter is missing with only the previous placement migration\n";
+        Require(!bale, "The isolated baseline already has the selected shelter");
+        std::cout << "COUNTERFACTUAL the " << name << " shelter is missing with only the previous placement migrations\n";
         return;
     }
 
     Require(bale && bale->IsAlive() && bale->GetPhases().contains(StormwindImposterHay::Phase) &&
         map.GetAreaId(bale->GetPositionX(), bale->GetPositionY(), bale->GetPositionZ() + 0.1f) == 5148,
-        "The migrated shelter was not loaded at the phased Trade District site");
-    Require(BaleBit(*bale) == 8, "The Trade District shelter must keep an independent persisted bit");
+        "The migrated shelter was not loaded at the phased site");
+    Require(BaleBit(*bale) == (1u << (spawn - FirstBaleSpawn)), "The shelter must keep an independent persisted bit");
     for (uint8 race : {RACE_HUMAN, RACE_ORC})
     {
-        WorldSession session(0, "Trade District hay bale", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
-        RolePlayer player(session, map, 361463 + race, TradeDistrictApproach, race);
+        WorldSession session(0, name, {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+        RolePlayer player(session, map, 361463 + race, approach, race);
         player.UpdateZone(1519, 5148);
         player.SetPhaseId({StormwindImposterHay::Phase}, false);
         for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
@@ -333,9 +347,8 @@ void CheckTradeDistrict(Map& map, bool migrated)
         float const floor = map.GetHeight(player.GetPhases(), bale->GetPositionX(), bale->GetPositionY(), bale->GetPositionZ() + 1.f,
             true, 4.f, nullptr, &player);
         PathGenerator path(&player);
-        Position const firstStreetPoint{-8791.608f, 589.024f, 97.667f};
-        Require(path.CalculatePath(firstStreetPoint, *bale) && path.GetPathType() == PATHFIND_NORMAL,
-            "The original street approach cannot reach the Trade District shelter through the native mesh");
+        Require(path.CalculatePath(streetStart, *bale) && path.GetPathType() == PATHFIND_NORMAL,
+            "The original street approach cannot reach the shelter through the native mesh");
         auto const& end = path.GetActualEndPosition();
         Require(bale->GetExactDist(end.x, end.y, end.z) < 0.6f && std::abs(floor - bale->GetPositionZ()) < 0.15f &&
             player.canSeeOrDetect(bale) && player.IsWithinLOSInMap(bale), "The curb placement fails ground, reachability or LOS checks");
@@ -347,21 +360,21 @@ void CheckTradeDistrict(Map& map, bool migrated)
         auto* shelter = player.GetAreaObject(Shelter);
         Require(shelter && shelter->GetTargetGuid() == bale->GetGUID() && player.HasAura(Hidden) &&
             player.GetQuestObjectiveData(QuestId, Bale) == 1 && player.getQuestStatus(QuestId)->SavedScriptData == BaleBit(*bale),
-            "The actual Trade District shelter did not protect and credit the selected bale");
+            "The active shelter did not protect and credit the selected bale");
 
-        player.Move(TradeDistrictApproach);
+        player.Move(approach);
         Advance(player, 200);
         Require(!player.GetAreaObject(Shelter) && !player.HasAura(Hidden) && player.HasAura(Protected),
             "The native exit did not remove the shelter and apply its short protection");
         std::this_thread::sleep_for(std::chrono::milliseconds(1100));
         Click(player, *bale);
         Require(player.movespline->Finalized() && player.GetQuestObjectiveData(QuestId, Bale) == 1,
-            "The spent Trade District shelter could be used again in the same attempt");
+            "The spent shelter could be used again in the same attempt");
         Abandon(player);
         player.Accept(true);
         Require(!player.GetQuestObjectiveData(QuestId, Bale) && player.canSeeOrDetect(bale),
             "The exact bale stayed spent after fresh acceptance");
-        std::cout << "PASS Trade District shelter " << TradeDistrictSpawn << " race=" << unsigned(race)
+        std::cout << "PASS " << name << " shelter " << spawn << " race=" << unsigned(race)
             << " floor=" << floor << " path=" << path.GetTotalLength() << '\n';
     }
 }
@@ -513,12 +526,17 @@ int main(int argc, char** argv)
         auto const* placement = std::getenv("LEGION_IMPOSTER_RETURN_MIGRATION");
         auto const* tradeDistrict = std::getenv("LEGION_IMPOSTER_HAY_TRADE_MIGRATION");
         auto const* tradeMode = std::getenv("LEGION_IMPOSTER_HAY_TRADE_MODE");
+        auto const* topper = std::getenv("LEGION_IMPOSTER_HAY_TOPPER_MIGRATION");
+        auto const* topperMode = std::getenv("LEGION_IMPOSTER_HAY_TOPPER_MODE");
         auto const* rooftop = std::getenv("LEGION_IMPOSTER_ROOFTOP_MIGRATION");
         Require(!baseline || !placement, "The expected old behavior must use only isolated fixture placements");
         Require(!tradeMode || (placement && rooftop &&
             ((std::string_view(tradeMode) == "baseline" && !tradeDistrict) ||
              (std::string_view(tradeMode) == "repaired" && tradeDistrict))), "The Trade District check requires matching fixture migrations");
-        ImposterHayFixture::LoadScope(baseline, placement, tradeDistrict, rooftop);
+        Require(!topperMode || (placement && rooftop && tradeDistrict &&
+            ((std::string_view(topperMode) == "baseline" && !topper) ||
+             (std::string_view(topperMode) == "repaired" && topper))), "The Topper shelter requires matching fixture migrations");
+        ImposterHayFixture::LoadScope(baseline, placement, tradeDistrict, rooftop, topper, topperMode != nullptr);
         auto const& shelterTiming = sSpellMgr->GetSpellInfo(StormwindImposterHay::Shelter)->GetMisc(DIFFICULTY_NONE)->MiscData;
         std::cout << "POINT shelter missile speed=" << shelterTiming.Speed << " launch delay=" << shelterTiming.LaunchDelay << '\n';
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
@@ -529,8 +547,12 @@ int main(int argc, char** argv)
         if (placement)
         {
             ImposterHayFixture::CheckPlacement(map);
-            if (tradeMode)
-                ImposterHayFixture::CheckTradeDistrict(map, tradeDistrict != nullptr);
+            if (tradeMode || topperMode)
+                ImposterHayFixture::CheckDistrictShelter(map, ImposterHayFixture::TradeDistrictSpawn,
+                    ImposterHayFixture::TradeDistrictStreetStart, ImposterHayFixture::TradeDistrictApproach, "Trade District", tradeDistrict != nullptr);
+            if (topperMode)
+                ImposterHayFixture::CheckDistrictShelter(map, ImposterHayFixture::TopperSpawn,
+                    ImposterHayFixture::TopperStreetStart, ImposterHayFixture::TopperApproach, "Topper", topper != nullptr);
         }
         else
         {
