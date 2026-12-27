@@ -24,12 +24,23 @@ constexpr uint32 Stealth = 1784;
 constexpr uint32 Patroller = 37944;
 constexpr uint64 PatrollerSpawn = 11712098;
 
-constexpr uint64 TradeDistrictSpawn = FirstBaleSpawn + 3;
-Position const TradeDistrictStreetStart{-8791.608f, 589.024f, 97.667f};
-Position const TradeDistrictApproach{-8786.048f, 595.279f, 97.673f};
-constexpr uint64 TopperSpawn = FirstBaleSpawn + 4;
-Position const TopperStreetStart{-8821.146f, 682.849f, 97.683f};
-Position const TopperApproach{-8815.817f, 680.764f, 98.417f};
+struct ShelterPlacement
+{
+    uint64 Spawn;
+    uint32 Area;
+    Position StreetStart;
+    Position Approach;
+    char const* Name;
+};
+
+ShelterPlacement const TradeDistrict{FirstBaleSpawn + 3, 5148,
+    {-8791.608f, 589.024f, 97.667f}, {-8786.048f, 595.279f, 97.673f}, "Trade District"};
+ShelterPlacement const Topper{FirstBaleSpawn + 4, 5148,
+    {-8821.146f, 682.849f, 97.683f}, {-8815.817f, 680.764f, 98.417f}, "Topper"};
+ShelterPlacement const MageQuarterBridge{FirstBaleSpawn + 5, 5154,
+    {-8861.224f, 762.600f, 97.015f}, {-8863.000f, 767.000f, 96.917f}, "Mage Quarter bridge"};
+ShelterPlacement const OldTownBridge{FirstBaleSpawn + 6, 5390,
+    {-8741.800f, 570.954f, 97.437f}, {-8751.000f, 554.000f, 97.492f}, "Old Town bridge"};
 
 void ReplayMigration(char const* migration)
 {
@@ -43,10 +54,11 @@ void ReplayMigration(char const* migration)
     }
 }
 
-void LoadScope(bool baseline, char const* migration, char const* tradeDistrict, char const* rooftop, char const* topper, bool topperMode)
+void LoadScope(bool baseline, char const* migration, char const* tradeDistrict, char const* rooftop,
+    char const* topper, char const* canals, bool currentBindings)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    ShadowTable("creature_template", topperMode ? "entry IN(1326,98100,37944,106000,106075,111248,111249,111307,111313,111321,111322)" :
+    ShadowTable("creature_template", currentBindings ? "entry IN(1326,98100,37944,106000,106075,111248,111249,111307,111313,111321,111322)" :
         "entry IN(98100,37944,111248,111249,111307,111313)");
     ShadowTable("creature", "guid BETWEEN 11712080 AND 11712094 OR guid=11712098");
     ShadowTable("npc_spellclick_spells", "npc_entry=111249");
@@ -65,6 +77,8 @@ void LoadScope(bool baseline, char const* migration, char const* tradeDistrict, 
             ReplayMigration(tradeDistrict);
         if (topper)
             ReplayMigration(topper);
+        if (canals)
+            ReplayMigration(canals);
         auto const result = WorldDatabase.Query("SELECT COUNT(*) FROM creature WHERE guid BETWEEN 11712080 AND 11712082 "
             "AND id=111249 AND map=0 AND PhaseId='7434'");
         Require(result && result->Fetch()[0].GetUInt32() == 3, "The three earlier shelters must survive reapplying the migrations");
@@ -96,7 +110,7 @@ void LoadScope(bool baseline, char const* migration, char const* tradeDistrict, 
         WorldDatabase.DirectExecute("INSERT IGNORE INTO spell_script_names (spell_id,ScriptName) VALUES "
             "(217003,'spell_stormwind_imposter_slumber'),(221311,'spell_stormwind_imposter_grapple'),"
             "(221776,'spell_stormwind_imposter_return')");
-        if (topperMode)
+        if (currentBindings)
             // These released bindings are needed to register the current Stormwind
             // script module. This fixture loads no spawns for the scene actors.
             WorldDatabase.DirectExecute("UPDATE creature_template SET ScriptName=CASE entry "
@@ -316,26 +330,26 @@ void CheckPlacement(Map& map)
     }
 }
 
-void CheckDistrictShelter(Map& map, uint64 spawn, Position const& streetStart, Position const& approach, char const* name, bool migrated)
+void CheckRouteShelter(Map& map, ShelterPlacement const& placement, bool migrated)
 {
-    map.LoadGrid(approach.GetPositionX(), approach.GetPositionY());
-    auto* bale = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bale, spawn));
+    map.LoadGrid(placement.Approach.GetPositionX(), placement.Approach.GetPositionY());
+    auto* bale = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bale, placement.Spawn));
     if (!migrated)
     {
         Require(!bale, "The isolated baseline already has the selected shelter");
-        std::cout << "COUNTERFACTUAL the " << name << " shelter is missing with only the previous placement migrations\n";
+        std::cout << "COUNTERFACTUAL the " << placement.Name << " shelter is missing with only the previous placement migrations\n";
         return;
     }
 
     Require(bale && bale->IsAlive() && bale->GetPhases().contains(StormwindImposterHay::Phase) &&
-        map.GetAreaId(bale->GetPositionX(), bale->GetPositionY(), bale->GetPositionZ() + 0.1f) == 5148,
+        map.GetAreaId(bale->GetPositionX(), bale->GetPositionY(), bale->GetPositionZ() + 0.1f) == placement.Area,
         "The migrated shelter was not loaded at the phased site");
-    Require(BaleBit(*bale) == (1u << (spawn - FirstBaleSpawn)), "The shelter must keep an independent persisted bit");
+    Require(BaleBit(*bale) == (1u << (placement.Spawn - FirstBaleSpawn)), "The shelter must keep an independent persisted bit");
     for (uint8 race : {RACE_HUMAN, RACE_ORC})
     {
-        WorldSession session(0, name, {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
-        RolePlayer player(session, map, 361463 + race, approach, race);
-        player.UpdateZone(1519, 5148);
+        WorldSession session(0, placement.Name, {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+        RolePlayer player(session, map, 361463 + race, placement.Approach, race);
+        player.UpdateZone(1519, placement.Area);
         player.SetPhaseId({StormwindImposterHay::Phase}, false);
         for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
             player.SetFloatValue(field, 1.0f);
@@ -347,7 +361,7 @@ void CheckDistrictShelter(Map& map, uint64 spawn, Position const& streetStart, P
         float const floor = map.GetHeight(player.GetPhases(), bale->GetPositionX(), bale->GetPositionY(), bale->GetPositionZ() + 1.f,
             true, 4.f, nullptr, &player);
         PathGenerator path(&player);
-        Require(path.CalculatePath(streetStart, *bale) && path.GetPathType() == PATHFIND_NORMAL,
+        Require(path.CalculatePath(placement.StreetStart, *bale) && path.GetPathType() == PATHFIND_NORMAL,
             "The original street approach cannot reach the shelter through the native mesh");
         auto const& end = path.GetActualEndPosition();
         Require(bale->GetExactDist(end.x, end.y, end.z) < 0.6f && std::abs(floor - bale->GetPositionZ()) < 0.15f &&
@@ -362,7 +376,7 @@ void CheckDistrictShelter(Map& map, uint64 spawn, Position const& streetStart, P
             player.GetQuestObjectiveData(QuestId, Bale) == 1 && player.getQuestStatus(QuestId)->SavedScriptData == BaleBit(*bale),
             "The active shelter did not protect and credit the selected bale");
 
-        player.Move(approach);
+        player.Move(placement.Approach);
         Advance(player, 200);
         Require(!player.GetAreaObject(Shelter) && !player.HasAura(Hidden) && player.HasAura(Protected),
             "The native exit did not remove the shelter and apply its short protection");
@@ -374,7 +388,7 @@ void CheckDistrictShelter(Map& map, uint64 spawn, Position const& streetStart, P
         player.Accept(true);
         Require(!player.GetQuestObjectiveData(QuestId, Bale) && player.canSeeOrDetect(bale),
             "The exact bale stayed spent after fresh acceptance");
-        std::cout << "PASS " << name << " shelter " << spawn << " race=" << unsigned(race)
+        std::cout << "PASS " << placement.Name << " shelter " << placement.Spawn << " race=" << unsigned(race)
             << " floor=" << floor << " path=" << path.GetTotalLength() << '\n';
     }
 }
@@ -528,6 +542,8 @@ int main(int argc, char** argv)
         auto const* tradeMode = std::getenv("LEGION_IMPOSTER_HAY_TRADE_MODE");
         auto const* topper = std::getenv("LEGION_IMPOSTER_HAY_TOPPER_MIGRATION");
         auto const* topperMode = std::getenv("LEGION_IMPOSTER_HAY_TOPPER_MODE");
+        auto const* canals = std::getenv("LEGION_IMPOSTER_HAY_CANALS_MIGRATION");
+        auto const* canalsMode = std::getenv("LEGION_IMPOSTER_HAY_CANALS_MODE");
         auto const* rooftop = std::getenv("LEGION_IMPOSTER_ROOFTOP_MIGRATION");
         Require(!baseline || !placement, "The expected old behavior must use only isolated fixture placements");
         Require(!tradeMode || (placement && rooftop &&
@@ -536,7 +552,10 @@ int main(int argc, char** argv)
         Require(!topperMode || (placement && rooftop && tradeDistrict &&
             ((std::string_view(topperMode) == "baseline" && !topper) ||
              (std::string_view(topperMode) == "repaired" && topper))), "The Topper shelter requires matching fixture migrations");
-        ImposterHayFixture::LoadScope(baseline, placement, tradeDistrict, rooftop, topper, topperMode != nullptr);
+        Require(!canalsMode || (placement && rooftop && tradeDistrict && topper &&
+            ((std::string_view(canalsMode) == "baseline" && !canals) ||
+             (std::string_view(canalsMode) == "repaired" && canals))), "The canal shelters require matching fixture migrations");
+        ImposterHayFixture::LoadScope(baseline, placement, tradeDistrict, rooftop, topper, canals, topperMode || canalsMode);
         auto const& shelterTiming = sSpellMgr->GetSpellInfo(StormwindImposterHay::Shelter)->GetMisc(DIFFICULTY_NONE)->MiscData;
         std::cout << "POINT shelter missile speed=" << shelterTiming.Speed << " launch delay=" << shelterTiming.LaunchDelay << '\n';
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
@@ -547,12 +566,15 @@ int main(int argc, char** argv)
         if (placement)
         {
             ImposterHayFixture::CheckPlacement(map);
-            if (tradeMode || topperMode)
-                ImposterHayFixture::CheckDistrictShelter(map, ImposterHayFixture::TradeDistrictSpawn,
-                    ImposterHayFixture::TradeDistrictStreetStart, ImposterHayFixture::TradeDistrictApproach, "Trade District", tradeDistrict != nullptr);
-            if (topperMode)
-                ImposterHayFixture::CheckDistrictShelter(map, ImposterHayFixture::TopperSpawn,
-                    ImposterHayFixture::TopperStreetStart, ImposterHayFixture::TopperApproach, "Topper", topper != nullptr);
+            if (tradeMode || topperMode || canalsMode)
+                ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::TradeDistrict, tradeDistrict != nullptr);
+            if (topperMode || canalsMode)
+                ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::Topper, topper != nullptr);
+            if (canalsMode)
+            {
+                ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::MageQuarterBridge, canals != nullptr);
+                ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::OldTownBridge, canals != nullptr);
+            }
         }
         else
         {
