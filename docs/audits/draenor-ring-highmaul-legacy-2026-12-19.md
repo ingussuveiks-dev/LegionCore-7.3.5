@@ -13,3 +13,5 @@ The final link used the rebuilt LootMgr and Player objects. Canonical `worldserv
 The 125-file evidence archive is in `build-extractors/bin/Release/fixed/2026-12-18-draenor-ring-highmaul-legacy/`. The verified SHA-256 manifest is `FC0CEDE9E615311C322465253F8E53F9A1C7A18712FF2D959391CD785E733E71`. Cleanup removed 15 probe, staged executable and older rollback files totaling 977,118,263 bytes. The two most recent rollback pairs and current final-link objects are retained.
 
 The Highmaul follow-up restores the separate account catch-up stone on the same weekly encounter receipt. [Account bonus audit](draenor-ring-highmaul-abrogator-account-bonus-2026-12-27.md)
+
+The optional weekly Tanaan exchange was restored separately at Kluk'kluk in both camps. [Abrogator Arbitrator audit](draenor-ring-tanaan-abrogator-arbitrator-2026-12-27.md)
