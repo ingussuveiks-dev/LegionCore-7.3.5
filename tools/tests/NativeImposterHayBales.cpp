@@ -56,6 +56,8 @@ ShelterPlacement const EastCathedralCanal{FirstBaleSpawn + 12, 5390,
     {-8715.000f, 753.000f, 98.740f}, {-8710.000f, 748.000f, 98.039f}, "east Cathedral canal"};
 ShelterPlacement const CanalTower{FirstBaleSpawn + 13, 5151,
     {-8655.000f, 655.000f, 101.106f}, {-8644.000f, 655.000f, 101.019f}, "canal tower"};
+ShelterPlacement const DwarvenCanal{FirstBaleSpawn + 14, 5390,
+    {-8524.000f, 645.000f, 100.084f}, {-8513.000f, 645.000f, 100.326f}, "Dwarven District canal"};
 
 void ReplayMigration(char const* migration)
 {
@@ -301,15 +303,22 @@ void CheckRoute(Map& map, bool baseline, uint8 race, bool cancellation)
     std::cout << "PASS scoped hay bale charge, arrival, protection, exit, one-use and cancellation for race " << unsigned(race) << '\n';
 }
 
-void CheckPlacement(Map& map)
+void CheckPlacement(Map& map, bool fullRoute)
 {
     struct Site
     {
         Position Approach;
         uint32 Area;
     };
-    Site const sites[] = {{{-8841.648f, 902.295f, 97.810f}, 5154}, {{-8703.92f, 466.02f, 96.230f}, 5149},
+    std::vector<Site> sites = {{{-8841.648f, 902.295f, 97.810f}, 5154}, {{-8703.92f, 466.02f, 96.230f}, 5149},
         {{-8752.94f, 376.321f, 100.816f}, 5149}};
+    if (fullRoute)
+        for (auto const* placement : {&TradeDistrict, &Topper, &MageQuarterBridge, &OldTownBridge, &CathedralEntrance,
+            &StockadeBridge, &NorthOldTown, &JewelcraftingCanal, &WestCathedralCanal, &EastCathedralCanal, &CanalTower, &DwarvenCanal})
+        {
+            Require(placement->Spawn == FirstBaleSpawn + sites.size(), "Full-route fixture sites must match the persisted bale order");
+            sites.push_back({placement->Approach, placement->Area});
+        }
     WorldSession session(0, "Hay bale placement fixture", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
     RolePlayer player(session, map, 361460, sites[0].Approach, RACE_HUMAN);
     for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE, UNIT_FIELD_MOD_HASTE_REGEN})
@@ -334,11 +343,25 @@ void CheckPlacement(Map& map)
         Advance(player, 5000);
         auto* shelter = player.GetAreaObject(Shelter);
         Require(shelter && shelter->GetTargetGuid() == bale->GetGUID() && player.HasAura(Hidden) &&
-            player.GetQuestObjectiveData(QuestId, Bale) == int32(slot + 1), "The migrated hay bale did not admit its own shelter");
+            player.GetQuestObjectiveData(QuestId, Bale) == int32(slot + 1) &&
+            player.getQuestStatus(QuestId)->SavedScriptData == (1u << (slot + 1)) - 1,
+            "The migrated hay bale did not admit its own shelter and record independent credit");
         player.Move(site.Approach);
         Advance(player, 200);
         Require(!player.GetAreaObject(Shelter) && !player.HasAura(Hidden), "The migrated shelter was not removed on exit");
         std::cout << "PASS restored hay bale placement " << (FirstBaleSpawn + slot) << " floor=" << floor << '\n';
+    }
+    if (fullRoute)
+    {
+        Require(sites.size() == BaleCount && player.GetQuestObjectiveData(QuestId, Bale) == int32(BaleCount) &&
+            player.getQuestStatus(QuestId)->SavedScriptData == AllBales && IsOnRoute(player) && player.GetQuestStatus(QuestId) == QUEST_STATUS_INCOMPLETE,
+            "The optional shelter objective must cap at all fifteen credits while the main quest stays active");
+        auto* last = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, Bale, DwarvenCanal.Spawn));
+        Require(last && !player.canSeeOrDetect(last), "The final shelter stayed visible after all fifteen credits");
+        Click(player, *last);
+        Require(player.movespline->Finalized() && player.GetQuestObjectiveData(QuestId, Bale) == int32(BaleCount),
+            "Reusing the final shelter changed the complete optional objective");
+        std::cout << "PASS all fifteen deployed shelters give independent credit in one accepted attempt\n";
     }
 }
 
@@ -568,6 +591,8 @@ int main(int argc, char** argv)
         auto const* cathedralCanalMode = std::getenv("LEGION_IMPOSTER_HAY_CATHEDRAL_CANAL_MODE");
         auto const* canalTower = std::getenv("LEGION_IMPOSTER_HAY_CANAL_TOWER_MIGRATION");
         auto const* canalTowerMode = std::getenv("LEGION_IMPOSTER_HAY_CANAL_TOWER_MODE");
+        auto const* dwarvenCanal = std::getenv("LEGION_IMPOSTER_HAY_DWARVEN_CANAL_MIGRATION");
+        auto const* dwarvenCanalMode = std::getenv("LEGION_IMPOSTER_HAY_DWARVEN_CANAL_MODE");
         auto const* rooftop = std::getenv("LEGION_IMPOSTER_ROOFTOP_MIGRATION");
         Require(!baseline || !placement, "The expected old behavior must use only isolated fixture placements");
         Require(!tradeMode || (placement && rooftop &&
@@ -597,11 +622,15 @@ int main(int argc, char** argv)
         Require(!canalTowerMode || (placement && rooftop && tradeDistrict && topper && canals && cathedral && stockade && northOldTown &&
             jewelcrafting && cathedralCanal && ((std::string_view(canalTowerMode) == "baseline" && !canalTower) ||
              (std::string_view(canalTowerMode) == "repaired" && canalTower))), "The canal tower shelter requires matching fixture migrations");
-        bool const checkCathedralCanal = cathedralCanalMode || canalTowerMode;
+        Require(!dwarvenCanalMode || (placement && rooftop && tradeDistrict && topper && canals && cathedral && stockade && northOldTown &&
+            jewelcrafting && cathedralCanal && canalTower && ((std::string_view(dwarvenCanalMode) == "baseline" && !dwarvenCanal) ||
+             (std::string_view(dwarvenCanalMode) == "repaired" && dwarvenCanal))), "The Dwarven District canal shelter requires matching fixture migrations");
+        bool const checkCanalTower = canalTowerMode || dwarvenCanalMode;
+        bool const checkCathedralCanal = cathedralCanalMode || checkCanalTower;
         bool const checkJewelcrafting = jewelcraftingMode || checkCathedralCanal;
         bool const checkNorthOldTown = northOldTownMode || checkJewelcrafting;
         ImposterHayFixture::LoadScope(baseline, placement, rooftop,
-            {tradeDistrict, topper, canals, cathedral, stockade, northOldTown, jewelcrafting, cathedralCanal, canalTower},
+            {tradeDistrict, topper, canals, cathedral, stockade, northOldTown, jewelcrafting, cathedralCanal, canalTower, dwarvenCanal},
             topperMode || canalsMode || cathedralMode || stockadeMode || checkNorthOldTown);
         auto const& shelterTiming = sSpellMgr->GetSpellInfo(StormwindImposterHay::Shelter)->GetMisc(DIFFICULTY_NONE)->MiscData;
         std::cout << "POINT shelter missile speed=" << shelterTiming.Speed << " launch delay=" << shelterTiming.LaunchDelay << '\n';
@@ -612,7 +641,7 @@ int main(int argc, char** argv)
         map.LoadGrid(ImposterHayFixture::Start.GetPositionX(), ImposterHayFixture::Start.GetPositionY());
         if (placement)
         {
-            ImposterHayFixture::CheckPlacement(map);
+            ImposterHayFixture::CheckPlacement(map, dwarvenCanalMode && dwarvenCanal);
             if (tradeMode || topperMode || canalsMode || cathedralMode || stockadeMode || checkNorthOldTown)
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::TradeDistrict, tradeDistrict != nullptr);
             if (topperMode || canalsMode || cathedralMode || stockadeMode || checkNorthOldTown)
@@ -635,8 +664,10 @@ int main(int argc, char** argv)
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::WestCathedralCanal, cathedralCanal != nullptr);
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::EastCathedralCanal, cathedralCanal != nullptr);
             }
-            if (canalTowerMode)
+            if (checkCanalTower)
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::CanalTower, canalTower != nullptr);
+            if (dwarvenCanalMode)
+                ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::DwarvenCanal, dwarvenCanal != nullptr);
         }
         else
         {
