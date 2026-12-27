@@ -291,6 +291,8 @@ public:
     void RefreshLegendaryFleetMissions();
     bool CanStartLegendaryFleetMission(uint32 mission) const;
     bool CanClaimLegendaryFleetMission(uint32 mission) const;
+    static bool IsAbrogatorMission(uint32 mission);
+    bool CanStartAbrogatorMission(uint32 mission) const;
     bool CanStartRegionalNavalBlockade(uint32 mission) const;
     bool RecordNavalBlockadeVictory(uint32 mission);
     void RecordLegendaryFleetClaim(uint32 mission);

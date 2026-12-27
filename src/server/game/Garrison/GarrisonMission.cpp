@@ -140,7 +140,7 @@ void Mission::Start(Player* owner, std::vector<uint64> const &followers)
     }
 
     bool const legendaryFleet = DraenorLegendaryFleet::Find(PacketInfo.RecID);
-    if (!garrison->CanStartRegionalNavalBlockade(PacketInfo.RecID) ||
+    if (!garrison->CanStartRegionalNavalBlockade(PacketInfo.RecID) || !garrison->CanStartAbrogatorMission(PacketInfo.RecID) ||
         (legendaryFleet && !garrison->CanStartLegendaryFleetMission(PacketInfo.RecID)))
     {
         missionStartFailed(GARRISON_ERROR_MISSION_START_CONDITION_FAILED);
@@ -404,7 +404,8 @@ void Mission::BonusRoll(Player* owner)
     if (legendaryFleet && !garrison->CanClaimLegendaryFleetMission(record))
         return;
     bool const chartReward = record == DraenorLegendaryFleet::Missions.back().Record;
-    if (chartReward && !garrison->RewardMission(record))
+    bool const retryableItemReward = chartReward || Garrison::IsAbrogatorMission(record);
+    if (retryableItemReward && !garrison->RewardMission(record))
         return;
 
     bool const overmax = PacketInfo.State == MISSION_STATE_WAITING_OWERMAX_BONUS;
@@ -440,7 +441,7 @@ void Mission::BonusRoll(Player* owner)
 
     CurrentFollowerDBIDs.clear();
 
-    if (!chartReward)
+    if (!retryableItemReward)
         garrison->RewardMission(record);
     if (overmax)
         garrison->RewardMission(record, true);

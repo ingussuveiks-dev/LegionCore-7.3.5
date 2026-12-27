@@ -28,6 +28,7 @@
 #include "Creature.h"
 #include "GameObject.h"
 #include "GarrisonMgr.h"
+#include "HighmaulRingLoot.h"
 #include "MapManager.h"
 #include "ObjectMgr.h"
 #include "QuestData.h"
@@ -45,6 +46,11 @@
 #define GARRISON_CHEST_FORMULA_DEBUG false
 
 using GarrisonConst::Globals::ShipyardBuildingType;
+
+namespace
+{
+constexpr uint32 LegacyOfTheSorcererKings = 35998;
+}
 
 uint32 idxShipment(CharShipmentContainerEntry const* c)
 {
@@ -2264,10 +2270,29 @@ void Garrison::CheckBasicRequirements()
     }
 }
 
+bool Garrison::IsAbrogatorMission(uint32 mission)
+{
+    return (mission >= 403 && mission <= 407) || (mission >= 549 && mission <= 552);
+}
+
+bool Garrison::CanStartAbrogatorMission(uint32 mission) const
+{
+    if (!IsAbrogatorMission(mission))
+        return true;
+
+    if (_owner->GetQuestStatus(LegacyOfTheSorcererKings) != QUEST_STATUS_INCOMPLETE || !GetGarrisonLevel())
+        return false;
+
+    if (mission < 549)
+        return true;
+
+    return HasActiveShipyard() && _owner->GetQuestRewardStatus(DraenorShipwright::NavalTutorialForPlayer(*_owner).Quest);
+}
+
 void Garrison::AddMission(uint32 missionRecID, bool sendLog/* = true*/)
 {
     auto missionEntry = sGarrMissionStore.LookupEntry(missionRecID);
-    if (!missionEntry || !CanStartRegionalNavalBlockade(missionRecID) ||
+    if (!missionEntry || !CanStartRegionalNavalBlockade(missionRecID) || !CanStartAbrogatorMission(missionRecID) ||
         (DraenorLegendaryFleet::Find(missionRecID) && !CanStartLegendaryFleetMission(missionRecID)))
         return;
 
@@ -2306,6 +2331,17 @@ void Garrison::AddMission(uint32 missionRecID, bool sendLog/* = true*/)
 
 void Garrison::GenerateRandomMission(uint16 count /*=0*/)
 {
+    if (_owner->GetQuestStatus(LegacyOfTheSorcererKings) != QUEST_STATUS_INCOMPLETE)
+    {
+        auto& missions = _missions[GARRISON_TYPE_GARRISON];
+        for (auto it = missions.begin(); it != missions.end();)
+        {
+            auto const& mission = (it++)->second.PacketInfo;
+            if (mission.State == MISSION_STATE_AVAILABLE && IsAbrogatorMission(mission.RecID))
+                RemoveMissionByGuid(mission.DbID);
+        }
+    }
+
     for (uint8 i = GARRISON_TYPE_GARRISON; i < GARRISON_TYPE_MAX; ++i)
     {
         uint16 lvlMax = GetMaxFolowerLvl(i);
@@ -2346,6 +2382,22 @@ void Garrison::GenerateRandomMission(uint16 count /*=0*/)
 
                 if (mission->MaxFollowers > _followers[i].size())
                     continue;
+
+                if (IsAbrogatorMission(mission->ID))
+                {
+                    if (!CanStartAbrogatorMission(mission->ID))
+                        continue;
+
+                    auto const matchingFollowers = std::count_if(_followers[i].begin(), _followers[i].end(),
+                        [mission](auto const& entry)
+                        {
+                            auto const& follower = entry.second;
+                            return follower.TypeID == mission->GarrFollowerTypeID && follower.DbState != DB_STATE_REMOVED &&
+                                !(follower.PacketInfo.FollowerStatus & GarrisonConst::GarrisonFollowerFlags::FOLLOWER_STATUS_INACTIVE);
+                        });
+                    if (matchingFollowers < mission->MaxFollowers)
+                        continue;
+                }
 
                 if (!ConditionMgr::IsPlayerMeetingCondition(_owner, mission->PlayerConditionID))
                     continue;
@@ -2854,7 +2906,8 @@ void Garrison::SendInfo()
     for (auto const& i : _missions[type])
     {
         garrison.Missions.push_back(&i.second.PacketInfo);
-        garrison.CanStartMission.push_back(i.second.PacketInfo.State == MISSION_STATE_AVAILABLE);
+        garrison.CanStartMission.push_back(i.second.PacketInfo.State == MISSION_STATE_AVAILABLE &&
+            CanStartAbrogatorMission(i.second.PacketInfo.RecID));
         //garrison.ArchivedMissions.push_back(i.second.PacketInfo.RecID);
 
         //! Now we support only one reward at time. 1 item + 1 cur  + 1 bonusAbility. Is really need more? But this way is really easy.
@@ -3490,7 +3543,7 @@ void Garrison::SendMissionListUpdate(bool /*openMissionNpc*/) const
     for (auto const& i : _missions[type])
     {
         uint32 const record = i.second.PacketInfo.RecID;
-        res.CanStartMission.push_back(CanStartRegionalNavalBlockade(record) &&
+        res.CanStartMission.push_back(CanStartRegionalNavalBlockade(record) && CanStartAbrogatorMission(record) &&
             (!DraenorLegendaryFleet::Find(record) || CanStartLegendaryFleetMission(record)));
         res.ArchivedMissions.push_back(i.second.PacketInfo.RecID);
     }
@@ -3503,25 +3556,30 @@ bool Garrison::RewardMission(uint32 missionRecID, bool owermax/* = false*/)
     using namespace DraenorLegendaryFleet;
     auto const* missionRewardEntry = owermax ? sGarrisonMgr.GetMissionOwermaxRewardByRecID(missionRecID) : sGarrisonMgr.GetMissionRewardByRecID(missionRecID);
     bool const chartReward = missionRecID == Missions.back().Record && !owermax;
-    if (chartReward)
+    bool const abrogatorReward = IsAbrogatorMission(missionRecID) && !owermax;
+    if (chartReward || (abrogatorReward && _owner->GetQuestStatus(LegacyOfTheSorcererKings) == QUEST_STATUS_INCOMPLETE))
     {
-        if (!CanClaimLegendaryFleetMission(missionRecID) || !missionRewardEntry ||
-            missionRewardEntry->RewardItemID != DraenicSeaChart || missionRewardEntry->ItemAmount != 1)
+        uint32 const entry = chartReward ? DraenicSeaChart : HighmaulRingLoot::AbrogatorStone;
+        if (!missionRewardEntry || missionRewardEntry->RewardItemID != entry || !missionRewardEntry->ItemAmount ||
+            (chartReward && (!CanClaimLegendaryFleetMission(missionRecID) || missionRewardEntry->ItemAmount != 1)))
             return false;
-        if (!_owner->HasItemCount(DraenicSeaChart, 1, false))
+
+        if (!chartReward || !_owner->HasItemCount(entry, 1, false))
         {
+            uint32 const count = missionRewardEntry->ItemAmount;
             ItemPosCountVec dest;
-            auto const space = _owner->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, DraenicSeaChart, 1);
+            auto const space = _owner->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, count);
             if (space != EQUIP_ERR_OK)
             {
-                _owner->SendEquipError(space, nullptr, nullptr, DraenicSeaChart);
+                _owner->SendEquipError(space, nullptr, nullptr, entry);
                 return false;
             }
-            auto* item = _owner->StoreNewItem(dest, DraenicSeaChart, true,
-                Item::GenerateItemRandomPropertyId(DraenicSeaChart, _owner->GetLootSpecID()));
+
+            auto* item = _owner->StoreNewItem(dest, entry, true, Item::GenerateItemRandomPropertyId(entry, _owner->GetLootSpecID()));
             if (!item)
                 return false;
-            _owner->SendNewItem(item, 1, true, false);
+
+            _owner->SendNewItem(item, count, true, false);
         }
     }
 
@@ -3545,7 +3603,7 @@ bool Garrison::RewardMission(uint32 missionRecID, bool owermax/* = false*/)
     if (!missionRewardEntry->HasItemReward())
         return true;
 
-    if (!chartReward)
+    if (!chartReward && !abrogatorReward)
     {
         ItemPosCountVec dest;
         if (_owner->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, missionRewardEntry->RewardItemID, missionRewardEntry->ItemAmount) == EQUIP_ERR_OK)
