@@ -22374,9 +22374,9 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     if (TanaanPlanningMap::ForOil(quest_id) || TanaanPlanningMap::ForTask(quest_id) || TanaanPlanningMap::IsFollowup(quest_id) ||
         quest_id == BurlapGrind::DailyQuest)
         _SaveDailyQuestStatus(rewardTrans);
-    // Abrogator Arbitrator exchanges Apexis Crystals for clusters. Persist the
-    // weekly receipt with that exchange so a restart cannot reopen it.
-    if (SealingFate::IsPaidQuest(quest_id) || quest_id == SealingFate::ArmoryTracker || quest_id == 40235)
+    // The Tanaan catch-up quests spend Apexis Crystals. Save their separate
+    // weekly receipts with payment so a restart cannot reopen either exchange.
+    if (SealingFate::IsPaidQuest(quest_id) || quest_id == SealingFate::ArmoryTracker || quest_id == 40235 || quest_id == 40237)
         _SaveWeeklyQuestStatus(rewardTrans);
     if (quest->IsSeasonal())
         _SaveSeasonalQuestStatus(rewardTrans);
