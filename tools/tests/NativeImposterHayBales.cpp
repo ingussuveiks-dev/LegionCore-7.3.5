@@ -44,6 +44,8 @@ ShelterPlacement const OldTownBridge{FirstBaleSpawn + 6, 5390,
     {-8741.800f, 570.954f, 97.437f}, {-8751.000f, 554.000f, 97.492f}, "Old Town bridge"};
 ShelterPlacement const CathedralEntrance{FirstBaleSpawn + 7, 5151,
     {-8649.133f, 923.667f, 97.633f}, {-8658.747f, 902.990f, 98.018f}, "Cathedral entrance"};
+ShelterPlacement const StockadeBridge{FirstBaleSpawn + 8, 5151,
+    {-8713.000f, 739.000f, 97.824f}, {-8722.000f, 746.000f, 97.978f}, "Stockade bridge"};
 
 void ReplayMigration(char const* migration)
 {
@@ -546,6 +548,8 @@ int main(int argc, char** argv)
         auto const* canalsMode = std::getenv("LEGION_IMPOSTER_HAY_CANALS_MODE");
         auto const* cathedral = std::getenv("LEGION_IMPOSTER_HAY_CATHEDRAL_MIGRATION");
         auto const* cathedralMode = std::getenv("LEGION_IMPOSTER_HAY_CATHEDRAL_MODE");
+        auto const* stockade = std::getenv("LEGION_IMPOSTER_HAY_STOCKADE_MIGRATION");
+        auto const* stockadeMode = std::getenv("LEGION_IMPOSTER_HAY_STOCKADE_MODE");
         auto const* rooftop = std::getenv("LEGION_IMPOSTER_ROOFTOP_MIGRATION");
         Require(!baseline || !placement, "The expected old behavior must use only isolated fixture placements");
         Require(!tradeMode || (placement && rooftop &&
@@ -560,8 +564,11 @@ int main(int argc, char** argv)
         Require(!cathedralMode || (placement && rooftop && tradeDistrict && topper && canals &&
             ((std::string_view(cathedralMode) == "baseline" && !cathedral) ||
              (std::string_view(cathedralMode) == "repaired" && cathedral))), "The Cathedral shelter requires matching fixture migrations");
-        ImposterHayFixture::LoadScope(baseline, placement, rooftop, {tradeDistrict, topper, canals, cathedral},
-            topperMode || canalsMode || cathedralMode);
+        Require(!stockadeMode || (placement && rooftop && tradeDistrict && topper && canals && cathedral &&
+            ((std::string_view(stockadeMode) == "baseline" && !stockade) ||
+             (std::string_view(stockadeMode) == "repaired" && stockade))), "The Stockade shelter requires matching fixture migrations");
+        ImposterHayFixture::LoadScope(baseline, placement, rooftop, {tradeDistrict, topper, canals, cathedral, stockade},
+            topperMode || canalsMode || cathedralMode || stockadeMode);
         auto const& shelterTiming = sSpellMgr->GetSpellInfo(StormwindImposterHay::Shelter)->GetMisc(DIFFICULTY_NONE)->MiscData;
         std::cout << "POINT shelter missile speed=" << shelterTiming.Speed << " launch delay=" << shelterTiming.LaunchDelay << '\n';
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
@@ -572,17 +579,19 @@ int main(int argc, char** argv)
         if (placement)
         {
             ImposterHayFixture::CheckPlacement(map);
-            if (tradeMode || topperMode || canalsMode || cathedralMode)
+            if (tradeMode || topperMode || canalsMode || cathedralMode || stockadeMode)
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::TradeDistrict, tradeDistrict != nullptr);
-            if (topperMode || canalsMode || cathedralMode)
+            if (topperMode || canalsMode || cathedralMode || stockadeMode)
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::Topper, topper != nullptr);
-            if (canalsMode || cathedralMode)
+            if (canalsMode || cathedralMode || stockadeMode)
             {
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::MageQuarterBridge, canals != nullptr);
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::OldTownBridge, canals != nullptr);
             }
-            if (cathedralMode)
+            if (cathedralMode || stockadeMode)
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::CathedralEntrance, cathedral != nullptr);
+            if (stockadeMode)
+                ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::StockadeBridge, stockade != nullptr);
         }
         else
         {
