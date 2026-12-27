@@ -157,6 +157,7 @@ void RestrictFoundryQuestLoot(Loot& loot, Creature const& boss, bool sharedLoot,
         return;
 
     constexpr uint32 Blackhand = 77325, SeveredArm = 115523;
+    constexpr uint32 MightOfTheElementalLords = 36013, AccountRuneBonus = 4;
     LootItem* rune = nullptr;
     LootItem* arm = nullptr;
     for (auto& item : loot.quest_items)
@@ -187,17 +188,36 @@ void RestrictFoundryQuestLoot(Loot& loot, Creature const& boss, bool sharedLoot,
     if (rune && rune->count == 9 && roll_chance_i(10))
         rune->count = 27;
 
+    GuidSet catchupLooters;
     for (auto const& reference : boss.GetMap()->GetPlayers())
     {
         Player* player = reference.getSource();
         if (!CanReceiveWeeklyRaidLoot(player, boss, eligibleLooters, source->WeeklyCredit))
             continue;
-        for (LootItem* drop : {rune, arm})
-            if (drop && player->HasQuestForItem(drop->item.ItemID))
-                drop->allowedGUIDs.insert(player->GetGUID());
+        if (arm && player->HasQuestForItem(arm->item.ItemID))
+            arm->allowedGUIDs.insert(player->GetGUID());
+        if (rune && player->HasQuestForItem(rune->item.ItemID))
+        {
+            if (player->HasAccountQuest(MightOfTheElementalLords) && !player->GetQuestRewardStatus(MightOfTheElementalLords))
+                catchupLooters.insert(player->GetGUID());
+            else
+                rune->allowedGUIDs.insert(player->GetGUID());
+        }
 
         // An arm and rune roll on the same kill share one weekly eligibility check.
         player->AddPlayerLootCooldown(source->WeeklyCredit, boss.GetGUIDLow(), TYPE_CREATURE, true, boss.GetMap()->GetDifficultyID());
+    }
+
+    if (rune && !catchupLooters.empty())
+    {
+        // The two entries have disjoint looters, so each player sees and can claim one stack.
+        LootItem catchup = *rune;
+        catchup.count += AccountRuneBonus;
+        catchup.allowedGUIDs = std::move(catchupLooters);
+        if (rune->allowedGUIDs.empty())
+            *rune = std::move(catchup);
+        else
+            loot.quest_items.push_back(std::move(catchup));
     }
 }
 

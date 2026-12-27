@@ -4,6 +4,13 @@
 #include "FoundryElementalRunes.h"
 #include "SpellPackets.h"
 
+struct LoadRuneAccountQuests
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(LoadRuneAccountQuests);
+};
+template struct FixtureAccess<LoadRuneAccountQuests, &Player::_LoadAccountQuest>;
+
 namespace
 {
 using FoundryElementalRunes::Rune;
@@ -118,6 +125,118 @@ void CheckAssembly(LootPlayer& player, Creature& khadgar)
     reward.QuestID = Might;
     player.GetSession()->HandleQuestGiverChooseReward(reward);
     Require(player.GetQuestRewardStatus(Might) && !player.GetItemCount(Tablet), "The genuine Khadgar turn-in did not consume the tablets");
+}
+
+WorldSession* RuneAccountSession(Map& map, uint32 account, char const* name)
+{
+    auto* session = new WorldSession(account, name, {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    session->SetMap(&map);
+    return session;
+}
+
+void ReadRuneAccountQuests(LootPlayer& player)
+{
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_ACCOUNT_QUEST);
+    statement->setUInt32(0, player.GetSession()->GetAccountId());
+    auto query = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback([&](PreparedQueryResult rows)
+    {
+        (player.*Access(LoadRuneAccountQuests{}))(std::move(rows));
+    });
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!query.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "The native account quest lookup did not finish");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+void CheckRuneCatchup(Map& tower, Creature& khadgar, bool fixed)
+{
+    constexpr uint32 CompletedAccount = 862001, OtherAccount = 862002;
+    {
+        LootPlayer donor(RuneAccountSession(tower, CompletedAccount, "Foundry earlier character"), tower, 360320, khadgar.GetPosition());
+        PrepareHighmaul(donor, RACE_HUMAN);
+        donor.SetRewardedQuest(KirinTor);
+        Accept(donor, khadgar, Might);
+        Require(donor.IsActiveQuest(Might) && donor.AddItem(Rune, 900), "The prior character must assemble and turn in its tablets");
+        CheckAssembly(donor, khadgar);
+        auto transaction = CharacterDatabase.BeginTransaction();
+        donor.SaveGarrisonQuestProgress(transaction);
+        CharacterDatabase.CommitTransaction(transaction);
+    }
+
+    LootPlayer alt(RuneAccountSession(tower, CompletedAccount, "Foundry eligible second character"), tower, 360321, khadgar.GetPosition());
+    LootPlayer first(RuneAccountSession(tower, OtherAccount, "Foundry first character on another account"), tower, 360322, khadgar.GetPosition());
+    LootPlayer unquested(RuneAccountSession(tower, CompletedAccount, "Foundry late acceptance"), tower, 360323, khadgar.GetPosition());
+    LootPlayer outsider(RuneAccountSession(tower, CompletedAccount, "Foundry untapped alt"), tower, 360324, khadgar.GetPosition());
+    std::array<LootPlayer*, 4> players{&alt, &first, &unquested, &outsider};
+    for (auto* player : players)
+    {
+        PrepareHighmaul(*player, RACE_ORC);
+        ReadRuneAccountQuests(*player);
+        Require(player->HasAccountQuest(Might) == (player != &first) && !player->GetQuestRewardStatus(Might),
+            "The native login query must distinguish the matching account from the current character");
+        player->SetRewardedQuest(KirinTor);
+        if (player != &unquested)
+        {
+            Accept(*player, khadgar, Might);
+            Require(player->IsActiveQuest(Might), "Khadgar must offer the individual rune objective");
+        }
+    }
+
+    FoundryParty party({&alt, &first, &unquested});
+    MapInstanced host(FoundryMap, 325);
+    uint32 const extra = fixed ? 4 : 0;
+    {
+        InstanceMap raid(FoundryMap, 325, 36032100, DIFFICULTY_NORMAL_RAID, &host);
+        auto* save = sInstanceSaveMgr->AddInstanceSave(FoundryMap, raid.GetInstanceId(), DIFFICULTY_NORMAL_RAID, 0, {}, 0, true, true);
+        Require(save, "Missing private mixed-account Foundry save");
+        raid.CreateInstanceData(save);
+        FoundryVisit visit{raid, tower, khadgar.GetPosition(), players};
+        for (auto const* source : {&Sources.front(), &Sources.back()})
+        {
+            auto& boss = DefeatRuneSource(raid, *source, alt, players, source->Entry == BlackhandEntry);
+            Require(!ContainsQuestLoot(unquested, boss, Rune) && !ContainsQuestLoot(outsider, boss, Rune),
+                "An account unlock cannot replace an accepted quest or the original raid loot eligibility");
+            uint32 const priorAlt = alt.GetItemCount(Rune), priorFirst = first.GetItemCount(Rune);
+            Require(ContainsQuestLoot(alt, boss, Rune, true, source == &Sources.front()) && ContainsQuestLoot(first, boss, Rune, true),
+                "Both eligible players must see the same corpse's personal quest slot");
+            uint32 const base = first.GetItemCount(Rune) - priorFirst;
+            Require((source->Entry == BlackhandEntry ? base == 27 : (base == 9 || base == 27)) &&
+                alt.GetItemCount(Rune) == priorAlt + base + extra && !ContainsQuestLoot(alt, boss, Rune) && !ContainsQuestLoot(first, boss, Rune),
+                "The bonus account must receive exactly four additional runes without changing the other player's roll");
+        }
+
+        uint16 const questSlot = first.FindQuestSlot(Might);
+        Require(questSlot < MAX_QUEST_LOG_SIZE, "The first character's active rune quest is missing");
+        WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        abandon.Entry = uint8(questSlot);
+        first.GetSession()->HandleQuestLogRemoveQuest(abandon);
+        uint32 const priorAlt = alt.GetItemCount(Rune);
+        auto& nextBoss = DefeatRuneSource(raid, Sources[1], alt, players, true);
+        Require(!ContainsQuestLoot(first, nextBoss, Rune) && ContainsQuestLoot(alt, nextBoss, Rune, true),
+            "When only the alt is eligible, its actual corpse loot must still resolve");
+        uint32 const count = alt.GetItemCount(Rune) - priorAlt;
+        Require((count == 9 + extra || count == 27 + extra) && !ContainsQuestLoot(alt, nextBoss, Rune),
+            "The alt-only raid roll must still pay exactly one stack");
+    }
+
+    Accept(unquested, khadgar, Might);
+    Require(unquested.IsActiveQuest(Might), "The late player must be able to accept after the kill");
+    {
+        InstanceMap raid(FoundryMap, 325, 36032101, DIFFICULTY_HEROIC_RAID, &host);
+        auto* save = sInstanceSaveMgr->AddInstanceSave(FoundryMap, raid.GetInstanceId(), DIFFICULTY_HEROIC_RAID, 0, {}, 0, true, true);
+        Require(save, "Missing private second-difficulty Foundry save");
+        raid.CreateInstanceData(save);
+        FoundryVisit visit{raid, tower, khadgar.GetPosition(), players};
+        auto& repeat = DefeatRuneSource(raid, Sources.front(), alt, players, false);
+        Require(!ContainsQuestLoot(alt, repeat, Rune) && !ContainsQuestLoot(unquested, repeat, Rune),
+            "The account reward cannot reopen a raid boss that already used its weekly encounter claim");
+    }
+    if (fixed)
+        std::cout << "PASS durable account receipt, disjoint Foundry loot quantities, full-bag retry and weekly eligibility\n";
+    else
+        std::cout << "EXPECTED COUNTERFACTUAL the durable account quest receipt did not increase the alt's rune payout\n";
 }
 
 void CheckRuneMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
@@ -241,6 +360,12 @@ void CheckFoundryRunes()
     tower.LoadGrid(placement->posX, placement->posY);
     auto* khadgar = tower.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Talador, Khadgar, KhadgarSpawn));
     Require(khadgar, "The original Zangarra receiver did not publish");
+    if (auto const* catchup = std::getenv("LEGION_FOUNDRY_RUNE_CATCHUP"))
+    {
+        Require(update, "The account regression requires the released raid loot and quest data");
+        CheckRuneCatchup(tower, *khadgar, std::string_view(catchup) == "fixed");
+        return;
+    }
     size_t const modeCount = update ? Difficulties.size() : 1;
     for (size_t index = 0; index < modeCount; ++index)
         CheckRuneMode(tower, *khadgar, index, bool(update));
