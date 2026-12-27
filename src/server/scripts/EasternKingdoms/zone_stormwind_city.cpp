@@ -85,6 +85,9 @@ constexpr uint32 ImposterVictorySmartEvent = 3;
 constexpr uint32 DalaranMap = 1220;
 constexpr uint32 Taoshi = 98100;
 constexpr uint64 TaoshiSpawn = 272985;
+constexpr uint32 TaoshiDepartureMenu = 20090;
+constexpr uint32 TaoshiDepartureOption = 1;
+constexpr uint32 TaoshiDepartureSpell = 221088;
 constexpr uint32 TaoshiCredit = 112266;
 constexpr uint32 TaoshiRewardConversationId = 3186;
 constexpr uint32 BarracksTaoshi = 111321;
@@ -858,7 +861,40 @@ struct npc_dalaran_imposter_taoshi final : SmartAI
             conversation.release();
     }
 
+    void sGossipSelect(Player* player, uint32 menuId, uint32 option) override
+    {
+        if (menuId != TaoshiDepartureMenu || option != TaoshiDepartureOption || !IsImposterReceiver())
+        {
+            SmartAI::sGossipSelect(player, menuId, option);
+            return;
+        }
+
+        auto const& menu = player->PlayerTalkClass->GetGossipMenu();
+        auto const* item = menu.GetItem(option);
+        if (menu.GetMenuId() != menuId || !item || item->OptionNpc != GossipOptionNpc::None ||
+            item->IsCoded || item->BoxMoney || !CanDepart(*player, *me))
+            return;
+
+        // Keep the 200 ms delay of INVOKER_CAST on this quest attempt.
+        // The player can abandon, restart or leave Taoshi during the delay.
+        ObjectGuid const source = me->GetGUID();
+        player->AddQuestDelayedEvent(StormwindImposterSniper::UnderCover, 200, [player, source]
+        {
+            Creature* taoshi = ObjectAccessor::GetCreature(*player, source);
+            if (taoshi && CanDepart(*player, *taoshi))
+                player->CastSpell(player, TaoshiDepartureSpell, false);
+        });
+    }
+
 private:
+    static bool CanDepart(Player& player, Creature const& taoshi)
+    {
+        return player.GetQuestStatus(StormwindImposterSniper::UnderCover) == QUEST_STATUS_INCOMPLETE &&
+            player.IsAlive() && !player.IsSpectator() && player.getClass() == CLASS_ROGUE &&
+            !player.HasPendingTeleport() && !player.GetVehicle() && player.InSamePhase(&taoshi) &&
+            player.IsWithinLOSInMap(&taoshi) && player.GetNPCIfCanInteractWith(taoshi.GetGUID(), UNIT_NPC_FLAG_GOSSIP) == &taoshi;
+    }
+
     bool IsImposterReceiver() const
     {
         return me->GetMapId() == DalaranMap && me->GetEntry() == Taoshi && me->GetDBTableGUIDLow() == TaoshiSpawn;

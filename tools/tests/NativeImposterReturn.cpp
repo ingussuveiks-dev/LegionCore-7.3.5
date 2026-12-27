@@ -9,6 +9,9 @@
 #include "NPCPackets.h"
 #include "QuestPackets.h"
 #include "Spell.h"
+#include "SpellPackets.h"
+#include "MoveSpline.h"
+#include "PhaseMgr.h"
 
 namespace ImposterReturnFixture
 {
@@ -39,8 +42,8 @@ void LoadScope(bool includeFog = false)
         WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
         ShadowTable("gossip_menu", "MenuID IN(20090,20161)");
         ShadowTable("gossip_menu_option", "MenuID IN(20090,20161)");
-        ShadowTable("creature_queststarter", "id IN(98100,111313) OR quest IN(37494,37689)");
-        ShadowTable("creature_questender", "id IN(98100,111313) OR quest IN(37494,37689)");
+        ShadowTable("creature_queststarter", "(id IN(98100,111049,111313) AND quest IN(37494,37689))");
+        ShadowTable("creature_questender", "(id IN(98100,111049,111313) AND quest IN(37494,37689))");
         std::filesystem::path const migrations(released);
         ::LoadScope(migrations, {migrations / "2026_12_26_09_stormwind_imposter_jasper_sap.sql",
             migrations / "2026_12_26_10_stormwind_imposter_arthur_huwe.sql", migrations / "2026_12_26_11_stormwind_imposter_sloan.sql",
@@ -53,7 +56,9 @@ void LoadScope(bool includeFog = false)
         sGossipDataStore->LoadGossipMenuItems();
         sQuestDataStore->LoadCreatureQuestRelations();
         sQuestDataStore->LoadCreatureInvolvedRelations();
+        sObjectMgr->LoadNPCSpellClickSpells();
         sConditionMgr->LoadConditions();
+        sObjectMgr->LoadPhaseDefinitions();
         return;
     }
 
@@ -241,12 +246,12 @@ void CheckCombatSpells()
 
 struct ReturnSession
 {
-    explicit ReturnSession(Map& source, uint32 account)
+    explicit ReturnSession(Map& source, uint32 account, uint32 targetMap = Dalaran)
         : Session(account, "Private Imposter return fixture", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {}),
-          Destination(*sMapMgr->CreateBaseMap(Dalaran))
+          Destination(*sMapMgr->CreateBaseMap(targetMap))
     {
         Destination.SetMapStop();
-        auto*& thread = sMapMgr->_mapThreads[Dalaran];
+        auto*& thread = sMapMgr->_mapThreads[targetMap];
         if (thread && thread->joinable())
             thread->join();
         delete thread;
@@ -272,11 +277,11 @@ struct ReturnSession
 
     void PrepareArrival(Player& player)
     {
-        Arrival = sMapMgr->CreateMap(Dalaran, &player);
-        Require(Arrival, "The real Dalaran destination could not be created");
+        Arrival = sMapMgr->CreateMap(Destination.GetId(), &player);
+        Require(Arrival, "The real destination map could not be created");
         if (Arrival != &Destination)
         {
-            Require(Destination.CanCreatedZone(), "The Dalaran fixture did not own the destination instance");
+            Require(Destination.CanCreatedZone(), "The fixture did not own the destination instance");
             // Native teleport queues the session on the zone, not its base
             // map. Join that fixture worker before sending the real packet.
             static_cast<MapInstanced&>(Destination).StopInstance();
@@ -399,6 +404,154 @@ void DrainReturnFixtureWrites()
     };
     drain(CharacterDatabase);
     drain(LoginDatabase);
+}
+
+void CheckBoat(uint8 race, bool baseline)
+{
+    constexpr uint32 UnderCover = 37494;
+    constexpr uint32 Departure = 221088;
+    constexpr uint32 BoatMenu = 20090;
+    Map source(Dalaran, 0, 0, DIFFICULTY_NONE);
+    auto const* placement = sObjectMgr->GetCreatureData(TaoshiSpawn);
+    Require(placement, "Missing Dalaran Taoshi placement");
+    source.LoadGrid(placement->posX, placement->posY);
+    auto* taoshi = source.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Dalaran, Taoshi, TaoshiSpawn));
+    Require(taoshi, "The original departure Taoshi did not load");
+    ReturnSession trip(source, race == RACE_HUMAN ? 361466 : 361467, 0);
+    RolePlayer player(trip.Session, source, trip.Session.GetAccountId(), taoshi->GetNearPosition(1.f, 0.f), race);
+    player.SetPhaseId({}, false);
+    player.SetRewardedQuest(37448);
+    for (uint16 field : {UNIT_FIELD_MOD_TIME_RATE, UNIT_FIELD_MOD_CASTING_SPEED, UNIT_FIELD_MOD_SPELL_HASTE})
+        player.SetFloatValue(field, 1.0f);
+    auto accept = [&](Creature const& giver, uint32 quest)
+    {
+        WorldPackets::Quest::QuestGiverAcceptQuest packet{WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)};
+        packet.QuestGiverGUID = giver.GetGUID();
+        packet.QuestID = quest;
+        trip.Session.HandleQuestGiverAcceptQuest(packet);
+    };
+    auto open = [&]()
+    {
+        WorldPackets::NPC::Hello hello{WorldPacket(CMSG_TALK_TO_GOSSIP)};
+        hello.Unit = taoshi->GetGUID();
+        trip.Session.HandleGossipHelloOpcode(hello);
+        return player.PlayerTalkClass->GetGossipMenu().GetItem(1) != nullptr;
+    };
+    auto select = [&](uint32 option)
+    {
+        WorldPackets::NPC::GossipSelectOption packet{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+        packet.GossipUnit = taoshi->GetGUID();
+        packet.GossipID = BoatMenu;
+        packet.GossipIndex = option;
+        trip.Session.HandleGossipSelectOption(packet);
+    };
+    auto abandon = [&]()
+    {
+        WorldPackets::Quest::QuestLogRemoveQuest packet{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        packet.Entry = player.FindQuestSlot(UnderCover);
+        Require(packet.Entry < MAX_QUEST_LOG_SIZE, "No Under Cover of Darkness slot to abandon");
+        trip.Session.HandleQuestLogRemoveQuest(packet);
+    };
+    auto advanceDeparture = [&]()
+    {
+        for (unsigned elapsed = 0; elapsed < 6000 && !player.HasPendingTeleport(); elapsed += 50)
+            player.Unit::Update(50);
+    };
+
+    Require(!open(), "Taoshi advertised the boat without Under Cover of Darkness");
+    accept(*taoshi, UnderCover);
+    Require(player.GetQuestStatus(UnderCover) == QUEST_STATUS_INCOMPLETE && open(),
+        "The original acceptance packet did not open the departure option");
+    trip.PrepareArrival(player);
+    abandon();
+    select(1);
+    advanceDeparture();
+    if (baseline)
+    {
+        Require(player.IsBeingTeleportedFar() && player.GetTeleportMap() == trip.Arrival,
+            "The previous build already rejected an abandoned departure");
+        trip.Session.HandleWorldPortAck();
+        DrainReturnFixtureWrites();
+        std::cout << "COUNTERFACTUAL an open Taoshi menu departed after quest abandonment\n";
+        return;
+    }
+
+    Require(!player.HasPendingTeleport(), "An open Taoshi menu departed after quest abandonment");
+    accept(*taoshi, UnderCover);
+    Require(open(), "Taoshi did not reopen the departure after a real retry");
+    select(1);
+    abandon();
+    accept(*taoshi, UnderCover);
+    advanceDeparture();
+    Require(!player.HasPendingTeleport(), "A queued departure transferred a newly accepted attempt");
+    Require(open(), "Taoshi did not offer departure again after reaccepting");
+    Position const originalPosition = player.GetPosition();
+    select(1);
+    player.Move(taoshi->GetNearPosition(18.f, 0.f));
+    advanceDeparture();
+    Require(!player.HasPendingTeleport(), "A queued departure ignored the player's distance");
+    player.Move(originalPosition);
+    Require(open(), "The player could not reopen the departure after moving back to Taoshi");
+    select(0);
+    advanceDeparture();
+    Require(!player.HasPendingTeleport(), "An unrelated option started the boat transfer");
+    select(1);
+    advanceDeparture();
+    auto const* landing = sSpellMgr->GetSpellTargetPosition(Departure);
+    Require(landing && player.IsBeingTeleportedFar() && player.GetTeleportMap() == trip.Arrival &&
+        player.GetTeleportDest().GetMapId() == 0 &&
+        player.GetTeleportDest().GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 0.1f &&
+        !player.GetQuestObjectiveData(UnderCover, 111046), "The original boat transfer did not select its native destination");
+    trip.Session.HandleWorldPortAck();
+    Require(player.GetMapId() == 0 && !player.HasPendingTeleport() && player.HasPhaseId(Phase) &&
+        player.GetQuestObjectiveData(UnderCover, 111033) == 1, "The native crossing did not publish the real ship phase and departure objective");
+    auto* shaw = player.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, 111049, 11711847));
+    Require(shaw, "The original boat questgiver did not load after arrival");
+    for (unsigned elapsed = 0; elapsed < 4000 && player.GetQuestStatus(UnderCover) != QUEST_STATUS_COMPLETE; elapsed += 50)
+        shaw->Update(50);
+    Require(player.GetQuestStatus(UnderCover) == QUEST_STATUS_COMPLETE &&
+        player.GetQuestObjectiveData(UnderCover, 111046) == 1, "The boat did not credit the actual arrival");
+
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestGiverGUID = shaw->GetGUID();
+    reward.QuestID = UnderCover;
+    reward.ItemChoiceID = 0;
+    trip.Session.HandleQuestGiverChooseReward(reward);
+    Require(player.GetQuestRewardStatus(UnderCover), "The boat Shaw did not reward Under Cover of Darkness");
+    accept(*shaw, Imposter);
+    for (unsigned elapsed = 0; elapsed < 300; elapsed += 50)
+        player.Unit::Update(50);
+    // The fixture ticks Unit directly. Process the normal Player update's
+    // pending phase recalculation without supplying the expected phase IDs.
+    Require(player.NeedPhaseRecalculate, "Boat quest acceptance did not schedule its native phase recalculation");
+    player.GetPhaseMgr().Recalculate();
+    player.GetPhaseMgr().Update();
+    Require(player.GetQuestStatus(Imposter) == QUEST_STATUS_INCOMPLETE && player.HasPhaseId(Phase) && !player.HasPhaseId(7435),
+        Trinity::StringFormat("The boat quest did not advance to its native phase: status %u, story %u, ordinary %u, zone %u",
+            unsigned(player.GetQuestStatus(Imposter)), player.HasPhaseId(Phase), player.HasPhaseId(7435), player.GetZoneId()).c_str());
+    auto useGrapple = [&](uint32 entry, uint64 spawn, uint32 spell)
+    {
+        auto const* ledge = sSpellMgr->GetSpellTargetPosition(spell);
+        Require(ledge, "The original Lion's Rest ledge is missing");
+        player.GetMap()->LoadGrid(ledge->target_X, ledge->target_Y);
+        auto* grapple = player.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(0, entry, spawn));
+        Require(grapple, "The Lion's Rest anchor did not load");
+        WorldPackets::Spells::SpellClick click{WorldPacket(CMSG_SPELL_CLICK)};
+        click.SpellClickUnitGuid = grapple->GetGUID();
+        trip.Session.HandleSpellClick(click);
+        player.Unit::Update(20);
+        Require(!player.movespline->Finalized(), "The native grapple did not launch after acceptance aboard");
+        for (unsigned elapsed = 0; elapsed < 15000 && !player.movespline->Finalized(); elapsed += 50)
+            player.Unit::Update(50);
+        Require(player.movespline->Finalized() && player.GetExactDist(ledge->target_X, ledge->target_Y, ledge->target_Z) < 1.f,
+            "The native grapple did not land on the original ledge");
+    };
+    useGrapple(111183, 11711853, 221316);
+    Require(!player.GetQuestObjectiveData(Imposter, 111189), "The first grapple credited the second ledge");
+    useGrapple(111189, 11711854, 221506);
+    Require(player.GetQuestObjectiveData(Imposter, 111189) == 1, "The second native grapple did not credit The Imposter");
+    DrainReturnFixtureWrites();
+    std::cout << "PASS Imposter boat worldport, quest acceptance and both grapples for race " << unsigned(race) << '\n';
 }
 
 void DefeatForShaw(RolePlayer& player, Creature& shaw, uint8 race, bool baseline)
@@ -590,7 +743,14 @@ int main(int argc, char** argv)
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}, {1220, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        if (std::getenv("LEGION_IMPOSTER_SHAW_DIALOG_BASELINE"))
+        if (std::getenv("LEGION_IMPOSTER_BOAT_BASELINE"))
+            ImposterReturnFixture::CheckBoat(RACE_HUMAN, true);
+        else if (std::getenv("LEGION_IMPOSTER_BOAT"))
+        {
+            ImposterReturnFixture::CheckBoat(RACE_HUMAN, false);
+            ImposterReturnFixture::CheckBoat(RACE_ORC, false);
+        }
+        else if (std::getenv("LEGION_IMPOSTER_SHAW_DIALOG_BASELINE"))
             ImposterReturnFixture::CheckRoute(RACE_HUMAN, ImposterReturnFixture::Route::Shaw, 361461, true);
         else if (std::getenv("LEGION_IMPOSTER_TAOSHI_REWARD_BASELINE"))
             ImposterReturnFixture::CheckRoute(RACE_ORC, ImposterReturnFixture::Route::Independent, 361462, false, true);
