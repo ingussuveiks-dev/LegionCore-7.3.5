@@ -33,6 +33,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "FrenzyheartCamp.h"
+#include "StormwindImposterHay.h"
 #include "World.h"
 
 bool IsPrimaryProfessionSkill(uint32 skill)
@@ -1160,6 +1161,10 @@ bool SpellArea::IsFitToRequirements(Player const* player, uint32 newZone, uint32
     {
         if (spellId == FrenzyheartCamp::SeeInvisibility && areaId == FrenzyheartCamp::Area &&
             (player->GetMapId() != FrenzyheartCamp::Map || !FrenzyheartCamp::HasAccess(*player)))
+            return false;
+
+        if (spellId == StormwindImposterHay::WantedAura &&
+            (player->GetMapId() != 0 || player->GetQuestObjectiveData(StormwindImposterHay::QuestId, StormwindImposterHay::DefeatCredit)))
             return false;
 
         // Completing a Blackrock Quarry scene removes its aura. A new copy

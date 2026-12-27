@@ -17,6 +17,7 @@ constexpr uint32 Shelter = 221482;
 constexpr uint32 Hidden = 221483;
 constexpr uint32 Protected = 221484;
 constexpr uint32 PatrolDetection = 221508;
+constexpr uint32 WantedAura = 221385;
 constexpr uint32 ShelterEntry = 8122;
 constexpr uint64 FirstBaleSpawn = 11712080;
 constexpr uint32 BaleCount = 15;

@@ -376,6 +376,65 @@ void CheckPatrol()
         guard->IsFriendlyTo(&wanted) && guard->IsHostileTo(&horde), "The verified victory did not end only the quest's hostility");
     std::cout << "PASS native patrol pursuit, bystander and Horde controls, forced reaction priority, abandonment, retry and victory\n";
 }
+
+void CheckWantedAura(bool baseline)
+{
+    using namespace StormwindImposterHay;
+    Position const arrival{-8732.82f, 401.076f, 98.0708f};
+    Map map(0, 0, 0, DIFFICULTY_NONE);
+    map.LoadGrid(arrival.GetPositionX(), arrival.GetPositionY());
+    WorldSession allianceSession(0, "Wanted aura Alliance", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    WorldSession hordeSession(0, "Wanted aura Horde", {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    RolePlayer alliance(allianceSession, map, 361463, arrival, RACE_HUMAN);
+    RolePlayer horde(hordeSession, map, 361464, arrival, RACE_ORC);
+    for (auto* player : {&alliance, &horde})
+    {
+        player->GetReputationMgr().LoadFromDB({});
+        player->SetRewardedQuest(37448);
+        player->UpdateZone(StormwindZone, 5149);
+        Require(!player->HasAura(WantedAura), "A visitor received Wanted: Dead! before acceptance");
+    }
+
+    alliance.Accept(true);
+    if (baseline)
+    {
+        Require(!alliance.HasAura(WantedAura), "The old mask already applied to the active quest");
+        Abandon(alliance);
+        alliance.SetRewardedQuest(Imposter);
+        alliance.UpdateZone(StormwindZone, 5149);
+        Require(alliance.HasAura(WantedAura), "The old mask did not reproduce the post-reward aura");
+        std::cout << "COUNTERFACTUAL Wanted: Dead! missing during the quest and applied after reward\n";
+        return;
+    }
+
+    Require(alliance.HasAura(WantedAura, alliance.GetGUID()) && !horde.HasAura(WantedAura),
+        "Acceptance did not apply the native aura only to the Alliance participant");
+    horde.Accept(true);
+    Require(horde.HasAura(WantedAura, horde.GetGUID()), "Acceptance did not apply the native aura to the Horde participant");
+
+    auto const* aura = alliance.GetAura(WantedAura);
+    Require(aura && aura->GetEffect(EFFECT_0) && aura->GetEffect(EFFECT_0)->GetMiscValue() == 1278,
+        "The aura did not retain the native screen effect");
+    alliance.UpdateZone(12, 9);
+    Require(!alliance.HasAura(WantedAura) && horde.HasAura(WantedAura), "Leaving Stormwind did not clear only the departing aura");
+    alliance.UpdateZone(StormwindZone, 5149);
+    Require(alliance.HasAura(WantedAura), "The active aura was not restored on entering Stormwind");
+
+    Abandon(alliance);
+    Require(!alliance.HasAura(WantedAura), "Abandonment retained the aura");
+    alliance.Accept(true);
+    Require(alliance.HasAura(WantedAura), "The fresh attempt did not restore the aura");
+    alliance.KilledMonsterCredit(DefeatCredit);
+    Require(alliance.GetQuestObjectiveData(Imposter, DefeatCredit) && alliance.GetQuestStatus(Imposter) == QUEST_STATUS_INCOMPLETE &&
+        !alliance.HasAura(WantedAura) && horde.HasAura(WantedAura), "Defeat did not clear only the victor's aura before quest completion");
+    alliance.UpdateZone(12, 9);
+    alliance.UpdateZone(StormwindZone, 5149);
+    Require(!alliance.HasAura(WantedAura), "Re-entry reapplied the aura after defeat");
+    alliance.SetRewardedQuest(Imposter);
+    alliance.UpdateZone(StormwindZone, 5149);
+    Require(!alliance.HasAura(WantedAura), "Reward reapplied the obsolete wanted status");
+    std::cout << "PASS native Wanted: Dead! acceptance, both factions, zone changes, abandonment, victory and reward\n";
+}
 }
 
 int main(int argc, char** argv)
@@ -388,11 +447,26 @@ int main(int argc, char** argv)
         auto const* routeMode = std::getenv("LEGION_IMPOSTER_PATROL_PATH_MODE");
         auto const* detectionMode = std::getenv("LEGION_IMPOSTER_PATROL_DETECTION_MODE");
         auto const* detectionMigration = std::getenv("LEGION_IMPOSTER_PATROL_DETECTION_MIGRATION");
+        auto const* wantedMode = std::getenv("LEGION_IMPOSTER_WANTED_MODE");
         LoadPatroller(routeMode || detectionMode, detectionMigration);
+        if (wantedMode)
+        {
+            WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
+            ShadowTable("spell_area", "spell=221385");
+            if (auto const* migration = std::getenv("LEGION_IMPOSTER_WANTED_MIGRATION"))
+            {
+                ImposterReturnFixture::ReplayMigration(migration);
+                ImposterReturnFixture::ReplayMigration(migration);
+            }
+            WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
+            sSpellMgr->LoadSpellAreas();
+        }
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
         dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
         MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
-        if (detectionMode)
+        if (wantedMode)
+            CheckWantedAura(std::string_view(wantedMode) == "baseline");
+        else if (detectionMode)
             CheckPatrolDetection(detectionMigration != nullptr);
         else if (routeMode)
             CheckPatrolRoute(std::string_view(routeMode) == "baseline");

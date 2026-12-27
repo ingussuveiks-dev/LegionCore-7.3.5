@@ -25069,10 +25069,7 @@ void Player::SetQuestObjectiveData(Quest const* quest, QuestObjective const* obj
 
     if (!isLoad && quest->GetQuestId() == StormwindImposterHay::QuestId &&
         obj->ObjectID == StormwindImposterHay::DefeatCredit && GetCurrentZoneID() == StormwindImposterHay::StormwindZone)
-    {
-        GetReputationMgr().SendForceReactions();
-        RefreshStormwindPatrolAuras(*this);
-    }
+        SetQuestUpdate(quest->GetQuestId());
 
     // Add to save
     if (!isLoad)
