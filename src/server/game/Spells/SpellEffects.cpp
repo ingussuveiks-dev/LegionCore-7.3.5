@@ -43,6 +43,7 @@
 #include "Dozercism.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
+#include "DraenorRingInfusion.h"
 #include "ElementalPowerExtraction.h"
 #include "KezanBankHeist.h"
 #include "KezanLifeSavings.h"
@@ -10868,6 +10869,33 @@ void Spell::EffectCreateHeirloomItem(SpellEffIndex effIndex)
     ExecuteLogEffectCreateItem(effIndex, itemID);
 }
 
+std::optional<DraenorRingInfusion::Upgrade> DraenorRingInfusion::FindUpgrade(Player const& player, Item const* crystal, Item const* ring)
+{
+    if (!crystal || crystal->GetEntry() != Crystal || crystal->GetOwnerGUID() != player.GetGUID() ||
+        !crystal->IsInWorld() || crystal->IsInTrade() || !Player::IsInventoryPos(crystal->GetBagSlot(), crystal->GetSlot()) ||
+        !ring || ring->GetOwnerGUID() != player.GetGUID() || !ring->IsSoulBound() || ring->IsInTrade() ||
+        ring->GetEntry() < FirstRing || ring->GetEntry() > LastRing ||
+        (!ring->IsEquipped() && !Player::IsInventoryPos(ring->GetBagSlot(), ring->GetSlot())))
+        return std::nullopt;
+
+    uint32 current = BaseBonus;
+    std::optional<uint16> previousSlot;
+    auto const& bonuses = ring->GetDynamicValues(ITEM_DYNAMIC_FIELD_BONUS_LIST_IDS);
+    for (uint16 slot = 0; slot < bonuses.size(); ++slot)
+    {
+        if (bonuses[slot] < BaseBonus || bonuses[slot] > FinalBonus)
+            continue;
+        if (previousSlot)
+            return std::nullopt;
+        current = bonuses[slot];
+        previousSlot = slot;
+    }
+
+    if (current == FinalBonus || !sDB2Manager.GetItemBonusList(current + 1))
+        return std::nullopt;
+    return Upgrade{current + 1, previousSlot};
+}
+
 void Spell::EffectChangeItemBonuses(SpellEffIndex effIndex)
 {
     if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT)
@@ -10880,6 +10908,31 @@ void Spell::EffectChangeItemBonuses(SpellEffIndex effIndex)
     Item* item = m_targets.GetItemTarget();
     if (!item || !item->IsSoulBound())
         return;
+
+    if (m_spellInfo->Id == DraenorRingInfusion::SpellId)
+    {
+        auto upgrade = DraenorRingInfusion::FindUpgrade(*player, m_CastItem, item);
+        if (!upgrade)
+            return;
+
+        bool const equipped = item->IsEquipped();
+        if (equipped)
+            player->_ApplyItemBonuses(item, item->GetSlot(), false);
+        if (upgrade->PreviousSlot)
+        {
+            // Replace the previous stage while retaining the other bonuses and gem data.
+            item->SetDynamicValue(ITEM_DYNAMIC_FIELD_BONUS_LIST_IDS, *upgrade->PreviousSlot, upgrade->Bonus);
+            item->_bonusData.ItemLevelBonus += DraenorRingInfusion::LevelStep;
+        }
+        else
+            item->AddBonuses(upgrade->Bonus);
+        if (equipped)
+            player->_ApplyItemBonuses(item, item->GetSlot(), true);
+
+        item->SetState(ITEM_CHANGED, player);
+        TakeCastItem(true);
+        return;
+    }
 
     uint32 OldItemBonusTree = m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValue;
     uint32 NewItemBonusTree = m_spellInfo->GetEffect(effIndex, m_diffMode)->MiscValueB;

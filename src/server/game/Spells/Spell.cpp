@@ -31,6 +31,7 @@
 #include "Dozercism.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
+#include "DraenorRingInfusion.h"
 #include "KezanBankHeist.h"
 #include "KezanLifeSavings.h"
 #include "KezanFootbomb.h"
@@ -6700,6 +6701,9 @@ void Spell::TakeCastItem(bool questEffectSucceeded)
     if (!questEffectSucceeded && m_spellInfo->Id == 73702 && m_CastItem->GetEntry() == 52481)
         return;
 
+    if (!questEffectSucceeded && m_spellInfo->Id == DraenorRingInfusion::SpellId && m_CastItem->GetEntry() == DraenorRingInfusion::Crystal)
+        return;
+
     // TODO : research spell attributes or item flags
     bool alwaysDestroy = false;
     if (m_spellInfo->HasEffect(SPELL_EFFECT_GIVE_CURRENCY) || m_spellInfo->HasEffect(SPELL_EFFECT_GIVE_REPUTATION) || m_spellInfo->HasEffect(SPELL_EFFECT_ADD_GARRISON_FOLLOWER) || m_spellInfo->HasEffect(SPELL_EFFECT_LEARN_GARRISON_BUILDING))
@@ -10244,6 +10248,13 @@ SpellCastResult Spell::CheckItems()
 
                 if (!item->IsSoulBound())
                     return SPELL_FAILED_NOT_SOULBOUND;
+
+                if (m_spellInfo->Id == DraenorRingInfusion::SpellId)
+                {
+                    if (!caster || !DraenorRingInfusion::FindUpgrade(*caster, m_CastItem, item))
+                        return SPELL_FAILED_NO_VALID_TARGETS;
+                    break;
+                }
 
                 if (m_spellInfo->Id == 183484 || m_spellInfo->Id == 249954) // Obliterum
                 {
