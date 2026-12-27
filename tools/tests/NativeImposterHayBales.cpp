@@ -6,6 +6,7 @@
 #include "QuestPackets.h"
 #include "SpellPackets.h"
 #include "StormwindImposterHay.h"
+#include <initializer_list>
 #include <thread>
 
 struct ImposterHaySave { using Type = void (Player::*)(CharacterDatabaseTransaction&); friend Type Access(ImposterHaySave); };
@@ -41,6 +42,8 @@ ShelterPlacement const MageQuarterBridge{FirstBaleSpawn + 5, 5154,
     {-8861.224f, 762.600f, 97.015f}, {-8863.000f, 767.000f, 96.917f}, "Mage Quarter bridge"};
 ShelterPlacement const OldTownBridge{FirstBaleSpawn + 6, 5390,
     {-8741.800f, 570.954f, 97.437f}, {-8751.000f, 554.000f, 97.492f}, "Old Town bridge"};
+ShelterPlacement const CathedralEntrance{FirstBaleSpawn + 7, 5151,
+    {-8649.133f, 923.667f, 97.633f}, {-8658.747f, 902.990f, 98.018f}, "Cathedral entrance"};
 
 void ReplayMigration(char const* migration)
 {
@@ -54,8 +57,8 @@ void ReplayMigration(char const* migration)
     }
 }
 
-void LoadScope(bool baseline, char const* migration, char const* tradeDistrict, char const* rooftop,
-    char const* topper, char const* canals, bool currentBindings)
+void LoadScope(bool baseline, char const* migration, char const* rooftop,
+    std::initializer_list<char const*> additionalPlacements, bool currentBindings)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     ShadowTable("creature_template", currentBindings ? "entry IN(1326,98100,37944,106000,106075,111248,111249,111307,111313,111321,111322)" :
@@ -73,12 +76,9 @@ void LoadScope(bool baseline, char const* migration, char const* tradeDistrict, 
     if (migration)
     {
         ReplayMigration(migration);
-        if (tradeDistrict)
-            ReplayMigration(tradeDistrict);
-        if (topper)
-            ReplayMigration(topper);
-        if (canals)
-            ReplayMigration(canals);
+        for (auto const* additionalPlacement : additionalPlacements)
+            if (additionalPlacement)
+                ReplayMigration(additionalPlacement);
         auto const result = WorldDatabase.Query("SELECT COUNT(*) FROM creature WHERE guid BETWEEN 11712080 AND 11712082 "
             "AND id=111249 AND map=0 AND PhaseId='7434'");
         Require(result && result->Fetch()[0].GetUInt32() == 3, "The three earlier shelters must survive reapplying the migrations");
@@ -544,6 +544,8 @@ int main(int argc, char** argv)
         auto const* topperMode = std::getenv("LEGION_IMPOSTER_HAY_TOPPER_MODE");
         auto const* canals = std::getenv("LEGION_IMPOSTER_HAY_CANALS_MIGRATION");
         auto const* canalsMode = std::getenv("LEGION_IMPOSTER_HAY_CANALS_MODE");
+        auto const* cathedral = std::getenv("LEGION_IMPOSTER_HAY_CATHEDRAL_MIGRATION");
+        auto const* cathedralMode = std::getenv("LEGION_IMPOSTER_HAY_CATHEDRAL_MODE");
         auto const* rooftop = std::getenv("LEGION_IMPOSTER_ROOFTOP_MIGRATION");
         Require(!baseline || !placement, "The expected old behavior must use only isolated fixture placements");
         Require(!tradeMode || (placement && rooftop &&
@@ -555,7 +557,11 @@ int main(int argc, char** argv)
         Require(!canalsMode || (placement && rooftop && tradeDistrict && topper &&
             ((std::string_view(canalsMode) == "baseline" && !canals) ||
              (std::string_view(canalsMode) == "repaired" && canals))), "The canal shelters require matching fixture migrations");
-        ImposterHayFixture::LoadScope(baseline, placement, tradeDistrict, rooftop, topper, canals, topperMode || canalsMode);
+        Require(!cathedralMode || (placement && rooftop && tradeDistrict && topper && canals &&
+            ((std::string_view(cathedralMode) == "baseline" && !cathedral) ||
+             (std::string_view(cathedralMode) == "repaired" && cathedral))), "The Cathedral shelter requires matching fixture migrations");
+        ImposterHayFixture::LoadScope(baseline, placement, rooftop, {tradeDistrict, topper, canals, cathedral},
+            topperMode || canalsMode || cathedralMode);
         auto const& shelterTiming = sSpellMgr->GetSpellInfo(StormwindImposterHay::Shelter)->GetMisc(DIFFICULTY_NONE)->MiscData;
         std::cout << "POINT shelter missile speed=" << shelterTiming.Speed << " launch delay=" << shelterTiming.LaunchDelay << '\n';
         std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}};
@@ -566,15 +572,17 @@ int main(int argc, char** argv)
         if (placement)
         {
             ImposterHayFixture::CheckPlacement(map);
-            if (tradeMode || topperMode || canalsMode)
+            if (tradeMode || topperMode || canalsMode || cathedralMode)
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::TradeDistrict, tradeDistrict != nullptr);
-            if (topperMode || canalsMode)
+            if (topperMode || canalsMode || cathedralMode)
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::Topper, topper != nullptr);
-            if (canalsMode)
+            if (canalsMode || cathedralMode)
             {
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::MageQuarterBridge, canals != nullptr);
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::OldTownBridge, canals != nullptr);
             }
+            if (cathedralMode)
+                ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::CathedralEntrance, cathedral != nullptr);
         }
         else
         {
