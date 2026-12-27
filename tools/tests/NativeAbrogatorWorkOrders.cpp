@@ -2,11 +2,17 @@
 #include "NativeBlacksmithingWorkOrder.cpp"
 #undef main
 #include "LootMgr.h"
+#include "Mail.h"
+#include "MailPackets.h"
+
+struct WorkOrderMailId { using Type = uint32 ObjectMgr::*; friend Type Access(WorkOrderMailId); };
+template struct FixtureAccess<WorkOrderMailId, &ObjectMgr::_mailId>;
 
 namespace
 {
 constexpr uint32 StoneItem = 115280;
 constexpr uint32 LegacyQuest = 35998;
+constexpr uint32 OverflowMail = 860230000;
 constexpr std::array<uint32, 15> StoneChests{233832,235892,236649,236652,236721,236948,237027,237138,
     237146,237665,238761,239066,239067,239237,239238};
 
@@ -65,6 +71,79 @@ bool LoadWorkOrderStoneLoot(bool forceRoll)
     return migration != nullptr;
 }
 
+void CheckStoneOverflow(ForgePlayer& player, ForgeGarrison& estate, GameObject& chest, GarrisonMap& home, bool baseline)
+{
+    auto* mailbox = new GameObject;
+    Require(mailbox->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), 143984, &home, 1,
+        player.GetPosition(), G3D::Quat(), 255, GO_STATE_READY) && home.AddToMap(mailbox) &&
+        mailbox->GetGoType() == GAMEOBJECT_TYPE_MAILBOX, "The original mailbox template must be usable");
+    WorldPackets::Mail::MailGetList list{WorldPacket(CMSG_MAIL_GET_LIST)};
+    list.Mailbox = mailbox->GetGUID();
+    player.GetSession()->HandleGetMailList(list);
+    Require(player.IsMailsLoaded() && !player.GetMailSize(), "The overflow fixture needs an empty native mailbox");
+    sObjectMgr->*Access(WorkOrderMailId{}) = OverflowMail;
+
+    FillBackpack(player);
+    ItemPosCountVec destinations;
+    Require(player.CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, StoneItem, 1) == EQUIP_ERR_INV_FULL,
+        "The real backpack still has space for the stone");
+
+    auto collect = [&] {
+        auto& queue = estate.PrepareCompletedOrders(71, 36);
+        estate.Update(120000);
+        auto save = CharacterDatabase.BeginTransaction();
+        estate.SaveToDB(save);
+        CharacterDatabase.CommitTransaction(save);
+        auto orders = ReadForgeRows(CHAR_SEL_CHARACTER_GARRISON_SHIPMENTS, player.GetGUIDLow());
+        Require(orders && orders->GetRowCount() == 2, "The two completed orders must exist before collection");
+        auto const resources = player.GetCurrency(CURRENCY_TYPE_GARRISON_RESOURCES);
+        Collect(player, chest);
+        Collect(player, chest);
+        Require(queue.empty() && player.GetCurrency(CURRENCY_TYPE_GARRISON_RESOURCES) == resources + 60 &&
+            !player.GetItemCount(StoneItem), "Two orders must pay their resources once while bags are full");
+        Require(!ReadForgeRows(CHAR_SEL_CHARACTER_GARRISON_SHIPMENTS, player.GetGUIDLow()),
+            "Collected orders must be removed from the database before another login");
+    };
+
+    collect();
+    Require(!player.GetMailSize(), "A work order without the quest generated recovery mail");
+    player.AddQuest(sQuestDataStore->GetQuestTemplate(LegacyQuest), nullptr);
+    Require(player.HasQuestForItem(StoneItem), "The work-order owner is missing the active stone objective");
+    collect();
+    auto* mail = player.GetMail(OverflowMail);
+    if (baseline)
+    {
+        Require(!mail && !player.GetMailSize(), "The old full-bag path unexpectedly preserved its forced stone");
+        std::cout << "EXPECTED COUNTERFACTUAL the full backpack lost the forced stone while collecting two orders\n";
+    }
+    else
+    {
+        Require(player.GetMailSize() == 1 && mail && mail->sender == 34337 && mail->items.size() == 1 &&
+            mail->items.front().item_template == StoneItem, "The Postmaster must have one attachment for the actual forced roll");
+        auto row = CharacterDatabase.PQuery("SELECT i.count FROM mail_items m JOIN item_instance i ON i.guid=m.item_guid "
+            "WHERE m.mail_id=%u AND m.receiver=" UI64FMTD " AND i.itemEntry=%u", OverflowMail, player.GetGUIDLow(), StoneItem);
+        Require(row && row->GetRowCount() == 1 && row->Fetch()[0].GetUInt32() == 1,
+            "The transaction must persist the actual single attachment to the owner");
+
+        WorldPackets::Mail::MailTakeItem take{WorldPacket(CMSG_MAIL_TAKE_ITEM)};
+        take.Mailbox = mailbox->GetGUID();
+        take.MailID = mail->messageID;
+        take.AttachID = uint32(mail->items.front().item_guid);
+        Require(player.GetQuestStatus(LegacyQuest) == QUEST_STATUS_INCOMPLETE,
+            "The mailed stone must wait for actual inventory collection");
+        player.GetSession()->HandleMailTakeItem(take);
+        Require(!player.GetItemCount(StoneItem) && mail->items.size() == 1, "A full inventory may not consume the attachment");
+        player.DestroyItemCount(FillerSword, 1, true);
+        player.GetSession()->HandleMailTakeItem(take);
+        player.GetSession()->HandleMailTakeItem(take);
+        Require(player.GetItemCount(StoneItem) == 1 && mail->items.empty(), "The mailbox must deliver the stone exactly once");
+        std::cout << "PASS full-bag work orders retain one persisted stone through an actual mailbox claim\n";
+    }
+    player.DestroyItemCount(StoneItem, player.GetItemCount(StoneItem), true);
+    player.DestroyItemCount(FillerSword, player.GetItemCount(FillerSword), true);
+    home.RemoveFromMap(mailbox, true);
+}
+
 void CheckWorkOrderStones()
 {
     LoadForgeData();
@@ -74,9 +153,10 @@ void CheckWorkOrderStones()
     questQuery.replace(questQuery.find(" WHERE ID IN"), std::string::npos, " WHERE ID=35998");
     LoadBarrensQuests(questQuery.c_str(), 1);
     bool const forceRoll = std::getenv("LEGION_ABROGATOR_WORK_ORDERS_FORCE_ROLL") != nullptr;
+    auto const* overflow = std::getenv("LEGION_ABROGATOR_WORK_ORDERS_OVERFLOW");
     bool const repaired = LoadWorkOrderStoneLoot(forceRoll);
     auto const& route = HordeForge;
-    constexpr uint32 ownerId = 360100;
+    uint32 const ownerId = overflow ? 361075 : 360100;
     MapInstanced parent(route.MapId, 0);
     GarrisonMap home(route.MapId, 0, ownerId, &parent, ObjectGuid::Create<HighGuid::Player>(ownerId));
     Position const arrival{5642.63f, 4507.24f, 119.89f};
@@ -102,6 +182,13 @@ void CheckWorkOrderStones()
         auto* chest = new GameObject;
         Require(chest->Create(sObjectMgr->GetGenerator<HighGuid::GameObject>()->Generate(), chestRoute.Id, &home, 1,
             player.GetPosition(), G3D::Quat(), 255, GO_STATE_READY) && home.AddToMap(chest), "Native work-order chest failed to publish");
+        if (overflow)
+        {
+            Require(repaired && forceRoll && chestRoute.Id == 233832, "The overflow control needs released loot with the bonus forced");
+            CheckStoneOverflow(player, estate, *chest, home, std::string_view(overflow) == "baseline");
+            home.RemoveFromMap(chest, true);
+            return;
+        }
         auto collectPair = [&]() {
             uint32 const before = player.GetItemCount(StoneItem);
             auto& queue = estate.PrepareCompletedOrders(chestRoute.Shipment, chestRoute.Container);

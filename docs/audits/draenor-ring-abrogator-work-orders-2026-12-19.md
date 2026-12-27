@@ -11,3 +11,5 @@ The first baseline assumption about zero chance was corrected after the native i
 The final link used rebuilt Garrison code and the previously verified Player, Talador and LootMgr objects. Canonical `worldserver.exe` SHA-256 is `29FD711EF6F55ABC6C5785BD60E1DBED4706E37FFE30E14DB83317732CA705A4`. SQL update `2026_12_19_33_abrogator_work_orders.sql` read back as `RELEASED` with SHA-1 `8AF74DD37B680F94CCE9D969CC4075FF6F02F11A`. All 15 chest rows and quest conditions were verified in the canonical database.
 
 The 166-file evidence archive is in `build-extractors/bin/Release/fixed/2026-12-18-draenor-ring-abrogator-work-orders/`. The verified SHA-256 manifest is `AE3C6F5AD6B55A50882814C11F77792C9C171D50BA8BF37127752797B42D45CF`. Cleanup removed eight files totaling 561,565,728 bytes. The two recent rollback pairs and current final-link objects are retained.
+
+Follow-up probes completed the distinct mission availability check and the forced work-order overflow through an actual mailbox claim. [Mission audit](draenor-ring-abrogator-missions-2026-12-27.md) [Full-bag work-order audit](draenor-ring-abrogator-shipment-overflow-2026-12-27.md)

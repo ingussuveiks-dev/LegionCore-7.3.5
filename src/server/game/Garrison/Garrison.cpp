@@ -4813,6 +4813,7 @@ void Garrison::CompleteShipments(GameObject *go)
     std::set<uint32> deferredItems;
     std::unordered_map<uint32, uint32> deliveredItems;
     uint32 deliveredResources = 0;
+    uint32 rolledAbrogatorStones = 0;
     for (auto const& item : loot->items)
     {
         if (!item.AllowedForPlayer(_owner))
@@ -4823,6 +4824,12 @@ void Garrison::CompleteShipments(GameObject *go)
             _owner->ModifyCurrency(item.item.CurrencyID, item.count, true);
             if (item.item.CurrencyID == CURRENCY_TYPE_GARRISON_RESOURCES)
                 deliveredResources += item.count;
+            continue;
+        }
+
+        if (item.item.ItemID == HighmaulRingLoot::AbrogatorStone)
+        {
+            rolledAbrogatorStones += item.count;
             continue;
         }
 
@@ -4873,12 +4880,19 @@ void Garrison::CompleteShipments(GameObject *go)
     if (collectedOrders)
         _owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_SHIPMENT, shipmentConteinerEntry->ID, collectedOrders);
 
-    if (isForge || !tutorialItems.empty() || collectedOrders)
+    if (isForge || !tutorialItems.empty() || collectedOrders || rolledAbrogatorStones)
     {
         CharacterDatabaseTransaction transaction = CharacterDatabase.BeginTransaction();
         FreeShipmentChest(buildingType, deferredItems, transaction);
         if (transaction->GetSize())
         {
+            // A bonus belongs to a collected order. Commit its item or mail with
+            // the order's removal, and skip delivery if all orders were deferred.
+            Item* storedStone = nullptr;
+            if (rolledAbrogatorStones && _owner->DeliverPersonalRewardItem(HighmaulRingLoot::AbrogatorStone, rolledAbrogatorStones,
+                "Your bags were full. Please find your work order reward enclosed.", transaction, storedStone) && storedStone)
+                _owner->SendNewItem(storedStone, rolledAbrogatorStones, false, false, true);
+
             _owner->SaveInventoryAndGoldToDB(transaction);
             if (collectedOrders)
                 _owner->GetAchievementMgr()->SaveToDB(transaction);

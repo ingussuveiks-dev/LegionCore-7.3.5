@@ -2129,6 +2129,8 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void SaveToDB(bool create = false);
         void SaveInventoryAndGoldToDB(CharacterDatabaseTransaction& trans);                    // fast save function for item/money cheating preventing
         void SaveGarrisonQuestProgress(CharacterDatabaseTransaction& trans);
+        bool DeliverPersonalRewardItem(uint32 itemId, uint32 count, char const* mailBody,
+            CharacterDatabaseTransaction& trans, Item*& stored);
         void SaveGoldToDB(CharacterDatabaseTransaction& trans);
 
         static void SetUInt32ValueInArray(Tokenizer& data, uint16 index, uint32 value);
@@ -3458,8 +3460,6 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void _SaveCUFProfiles(CharacterDatabaseTransaction& trans);
         void _SaveHonor();
         void _SaveLootCooldown(CharacterDatabaseTransaction& trans);
-        bool DeliverPersonalRewardItem(uint32 itemId, uint32 count, char const* mailBody,
-            CharacterDatabaseTransaction& trans, Item*& stored);
         void _SaveWorldQuestStatus(CharacterDatabaseTransaction& trans);
         void _SaveChallengeKey(CharacterDatabaseTransaction& trans);
         void _SaveArmyTrainingInfo(CharacterDatabaseTransaction& trans);
