@@ -123,6 +123,8 @@ void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot,
     // The first corpse keeps its eligible players if they need to reopen it afterward.
     GuidSet empireLooters;
     GuidSet stoneLooters;
+    GuidSet catchupLooters;
+    constexpr uint32 LegacyOfTheSorcererKings = 35998;
     if (encounter)
         for (auto const& reference : boss.GetMap()->GetPlayers())
         {
@@ -133,10 +135,16 @@ void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot,
             if (source->ItemId && player->HasQuestForItem(source->ItemId))
                 empireLooters.insert(player->GetGUID());
             if (player->HasQuestForItem(HighmaulRingLoot::AbrogatorStone))
+            {
                 stoneLooters.insert(player->GetGUID());
+                if (player->HasAccountQuest(LegacyOfTheSorcererKings) && !player->GetQuestRewardStatus(LegacyOfTheSorcererKings))
+                    catchupLooters.insert(player->GetGUID());
+            }
             player->AddPlayerLootCooldown(encounterCredit, boss.GetGUIDLow(), TYPE_CREATURE, true, mode);
         }
 
+    LootItem* stone = nullptr;
+    bool hasCluster = false;
     for (LootItem& item : loot.quest_items)
     {
         uint32 const id = item.item.ItemID;
@@ -148,6 +156,39 @@ void RestrictHighmaulRingLoot(Loot& loot, Creature const& boss, bool sharedLoot,
         item.allowedGUIDs = abrogator ? stoneLooters : empireLooters;
         item.freeforall = true;
         item.follow_loot_rules = false;
+
+        if (id == HighmaulRingLoot::AbrogatorStone)
+            stone = &item;
+        if (id == HighmaulRingLoot::AbrogatorCluster)
+            hasCluster = true;
+    }
+
+    if (catchupLooters.empty())
+        return;
+
+    if (stone)
+    {
+        LootItem catchup = *stone;
+        ++catchup.count;
+        for (auto const& guid : catchupLooters)
+            stone->allowedGUIDs.erase(guid);
+        catchup.allowedGUIDs = std::move(catchupLooters);
+        if (stone->allowedGUIDs.empty())
+            *stone = std::move(catchup);
+        else
+            loot.quest_items.push_back(std::move(catchup));
+    }
+    else if (hasCluster)
+    {
+        // The account bonus is a loose stone alongside the original five-stone cluster.
+        LootItem catchup;
+        catchup.InitItem(HighmaulRingLoot::AbrogatorStone, 0, 1, &loot);
+        catchup.needs_quest = true;
+        catchup.loot_restricted = true;
+        catchup.freeforall = true;
+        catchup.follow_loot_rules = false;
+        catchup.allowedGUIDs = std::move(catchupLooters);
+        loot.quest_items.push_back(std::move(catchup));
     }
 }
 

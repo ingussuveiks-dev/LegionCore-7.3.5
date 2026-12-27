@@ -4,6 +4,13 @@
 #include "HighmaulRingLoot.h"
 #include "SpellPackets.h"
 
+struct LoadStoneAccountQuests
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(LoadStoneAccountQuests);
+};
+template struct FixtureAccess<LoadStoneAccountQuests, &Player::_LoadAccountQuest>;
+
 namespace
 {
 using HighmaulRingLoot::AbrogatorCluster;
@@ -12,6 +19,35 @@ using HighmaulRingLoot::KoRagh;
 using HighmaulRingLoot::Phemos;
 using HighmaulRingLoot::Pol;
 using HighmaulRingLoot::Source;
+
+struct StoneRaidGroup
+{
+    Group Party;
+    std::array<LootPlayer*, 3> Members;
+
+    explicit StoneRaidGroup(std::array<LootPlayer*, 3> members) : Members(members)
+    {
+        Party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(Members.front()->GetGUID().GetCounter(), 0);
+        sGroupMgr->AddGroup(&Party);
+        Party.ConvertToRaid(false);
+        Party.SetLootMethod(PERSONAL_LOOT);
+        for (auto* player : Members)
+        {
+            player->SetGroup(&Party, 0);
+            Group::MemberSlot slot;
+            slot.Guid = player->GetGUID();
+            slot.Class = player->getClass();
+            const_cast<Group::MemberSlotList&>(Party.GetMemberSlots()).push_back(slot);
+        }
+    }
+
+    ~StoneRaidGroup()
+    {
+        for (auto* player : Members)
+            player->SetGroup(nullptr, 0);
+        sGroupMgr->RemoveGroup(&Party);
+    }
+};
 
 void OpenAbrogatorCluster(LootPlayer& player)
 {
@@ -74,31 +110,7 @@ void CheckStoneMode(Map& tower, Creature& khadgar, size_t index, bool fixed, boo
         }
     }
 
-    Group party;
-    party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(firstGuid, 0);
-    sGroupMgr->AddGroup(&party);
-    party.ConvertToRaid(false);
-    party.SetLootMethod(PERSONAL_LOOT);
-    struct Detach
-    {
-        Group& Party;
-        std::array<LootPlayer*, 3> Members;
-        ~Detach()
-        {
-            for (auto* player : Members)
-                player->SetGroup(nullptr, 0);
-            sGroupMgr->RemoveGroup(&Party);
-        }
-    } detach{party, {&traveler, &member, &late}};
-    for (auto* player : detach.Members)
-    {
-        player->SetGroup(&party, 0);
-        Group::MemberSlot slot;
-        slot.Guid = player->GetGUID();
-        slot.Class = player->getClass();
-        const_cast<Group::MemberSlotList&>(party.GetMemberSlots()).push_back(slot);
-    }
-
+    StoneRaidGroup party({&traveler, &member, &late});
     MapInstanced host(Highmaul, 324);
     uint32 const instance = firstGuid * 100 + difficulty;
     InstanceMap raid(Highmaul, 324, instance, difficulty, &host);
@@ -190,6 +202,115 @@ void CheckStoneMode(Map& tower, Creature& khadgar, size_t index, bool fixed, boo
               << (forceCluster ? " with isolated cluster rolls" : " with production rates") << '\n';
 }
 
+WorldSession* StoneAccountSession(Map& map, uint32 account, char const* name)
+{
+    auto* session = new WorldSession(account, name, {}, SEC_PLAYER, 6, 0, "Win", LOCALE_enUS, 0, false, AT_AUTH_FLAG_NONE, {});
+    session->SetMap(&map);
+    return session;
+}
+
+void ReadStoneAccountQuests(LootPlayer& player)
+{
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_ACCOUNT_QUEST);
+    statement->setUInt32(0, player.GetSession()->GetAccountId());
+    auto query = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback([&](PreparedQueryResult rows)
+    {
+        (player.*Access(LoadStoneAccountQuests{}))(std::move(rows));
+    });
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!query.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "The native account quest lookup did not finish");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+void CheckStoneCatchup(Map& tower, Creature& khadgar, bool fixed)
+{
+    constexpr uint32 CompletedAccount = 862011, FreshAccount = 862012;
+    {
+        LootPlayer donor(StoneAccountSession(tower, CompletedAccount, "Highmaul earlier character"), tower, 360096, khadgar.GetPosition());
+        PrepareHighmaul(donor, RACE_HUMAN);
+        donor.SetRewardedQuest(Upgrade);
+        Accept(donor, khadgar, Legacy);
+        Require(donor.IsActiveQuest(Legacy) && donor.AddItem(Stone, 125) && donor.GetQuestStatus(Legacy) == QUEST_STATUS_COMPLETE,
+            "The prior character must actually complete the collection");
+        WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+        reward.QuestGiverGUID = khadgar.GetGUID();
+        reward.QuestID = Legacy;
+        donor.GetSession()->HandleQuestGiverChooseReward(reward);
+        Require(donor.GetQuestRewardStatus(Legacy) && !donor.GetItemCount(Stone), "The native reward must consume the stones before persisting account eligibility");
+        auto transaction = CharacterDatabase.BeginTransaction();
+        donor.SaveGarrisonQuestProgress(transaction);
+        CharacterDatabase.CommitTransaction(transaction);
+    }
+
+    LootPlayer alt(StoneAccountSession(tower, CompletedAccount, "Highmaul alternate character"), tower, 360097, khadgar.GetPosition());
+    LootPlayer first(StoneAccountSession(tower, FreshAccount, "Highmaul first character"), tower, 360098, khadgar.GetPosition());
+    LootPlayer late(StoneAccountSession(tower, CompletedAccount, "Highmaul late acceptance"), tower, 360099, khadgar.GetPosition());
+    LootPlayer outsider(StoneAccountSession(tower, CompletedAccount, "Highmaul untapped alternate"), tower, 360100, khadgar.GetPosition());
+    std::array<LootPlayer*, 4> players{&alt, &first, &late, &outsider};
+    for (auto* player : players)
+    {
+        PrepareHighmaul(*player, RACE_ORC);
+        ReadStoneAccountQuests(*player);
+        Require(player->HasAccountQuest(Legacy) == (player != &first) && !player->GetQuestRewardStatus(Legacy),
+            "The native login query must match the donor's account and keep individual reward status separate");
+        player->SetRewardedQuest(Upgrade);
+        if (player != &late)
+        {
+            Accept(*player, khadgar, Legacy);
+            Require(player->IsActiveQuest(Legacy), "The qualifying character could not accept Legacy from Khadgar");
+        }
+    }
+
+    StoneRaidGroup party({&alt, &first, &late});
+    MapInstanced host(Highmaul, 324);
+    auto openRaid = [](InstanceMap& raid) {
+        auto* save = sInstanceSaveMgr->AddInstanceSave(Highmaul, raid.GetInstanceId(), raid.GetDifficultyID(), 0, {}, 0, true, true);
+        Require(save, "Missing a private mixed-account Highmaul save");
+        raid.CreateInstanceData(save);
+    };
+    auto noLoot = [](LootPlayer& player, Creature& boss) {
+        return !ContainsQuestLoot(player, boss, Stone) && !ContainsQuestLoot(player, boss, AbrogatorCluster);
+    };
+    uint32 const extra = fixed ? 1 : 0;
+    {
+        InstanceMap raid(Highmaul, 324, 36009701, DIFFICULTY_NORMAL_RAID, &host);
+        openRaid(raid);
+        RaidVisit visit{raid, tower, khadgar.GetPosition(), players};
+        auto& imperator = KillStoneBoss(raid, ImperatorMarGok, alt, players, true);
+        Require(noLoot(late, imperator) && noLoot(outsider, imperator), "The bonus bypassed quest or native tap eligibility");
+        Require(ContainsQuestLoot(alt, imperator, Stone, true, true) && ContainsQuestLoot(first, imperator, Stone, true) &&
+            alt.GetItemCount(Stone) == 6 + extra && first.GetItemCount(Stone) == 6 && noLoot(alt, imperator) && noLoot(first, imperator),
+            "The Imperator's stones must form exactly one claimable personalized stack, including a retry after full bags");
+
+        auto& pol = KillStoneBoss(raid, Pol, alt, players, false);
+        Require(noLoot(alt, pol) && noLoot(first, pol), "The first Twin cannot grant a cluster or bonus");
+        auto& phemos = KillStoneBoss(raid, Phemos, alt, players, false);
+        Require(noLoot(late, phemos) && noLoot(outsider, phemos), "The shared Twin drop or bonus bypassed eligibility");
+        Require(ContainsQuestLoot(first, phemos, AbrogatorCluster, true) && ContainsQuestLoot(alt, phemos, AbrogatorCluster, true),
+            "Both eligible raiders must separately claim the alternate cluster roll");
+        Require(ContainsQuestLoot(alt, phemos, Stone, fixed) == fixed && !ContainsQuestLoot(first, phemos, Stone) &&
+            noLoot(alt, phemos) && noLoot(first, phemos), "Only the alternate may claim the one loose bonus stone alongside the cluster");
+        OpenAbrogatorCluster(alt);
+        OpenAbrogatorCluster(first);
+        Require(alt.GetItemCount(Stone) == 11 + 2 * extra && first.GetItemCount(Stone) == 11,
+            "The twin cluster must still contain five stones for both recipients");
+    }
+
+    Accept(late, khadgar, Legacy);
+    Require(late.IsActiveQuest(Legacy), "The late raid member could not take the quest after the first kills");
+    InstanceMap repeat(Highmaul, 324, 36009702, DIFFICULTY_HEROIC_RAID, &host);
+    openRaid(repeat);
+    RaidVisit revisit{repeat, tower, khadgar.GetPosition(), players};
+    auto& repeatBoss = KillStoneBoss(repeat, ImperatorMarGok, alt, players, false);
+    Require(noLoot(alt, repeatBoss) && noLoot(first, repeatBoss) && noLoot(late, repeatBoss),
+        "Changing difficulty or accepting after the kill reopened a spent weekly quest roll");
+    std::cout << (fixed ? "PASS Highmaul account bonus grants one additional stone per weekly boss, including alongside the native cluster\n" :
+        "EXPECTED COUNTERFACTUAL the native account receipt grants no additional stones with the previous LootMgr\n");
+}
+
 void CheckAbrogatorStones()
 {
     auto const* empire = std::getenv("LEGION_HIGHMAUL_RING_UPDATE");
@@ -215,6 +336,12 @@ void CheckAbrogatorStones()
     tower.LoadGrid(placement->posX, placement->posY);
     auto* khadgar = tower.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Talador, Khadgar, KhadgarSpawn));
     Require(khadgar, "Zangarra Khadgar did not publish");
+    if (auto const* catchup = std::getenv("LEGION_HIGHMAUL_STONE_CATCHUP"); catchup && *catchup)
+    {
+        Require(fixed && forceCluster, "The focused account probe requires the released loot tables with the alternate cluster roll");
+        CheckStoneCatchup(tower, *khadgar, std::string_view(catchup) == "fixed");
+        return;
+    }
     for (size_t index = 0; index < (fixed && !forceCluster ? Difficulties.size() : 1); ++index)
         CheckStoneMode(tower, *khadgar, index, fixed, forceCluster);
     if (!fixed)

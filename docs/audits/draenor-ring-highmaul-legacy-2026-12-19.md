@@ -11,3 +11,5 @@ The earlier disposable baseline failed to make an isolated copy of the creature 
 The final link used the rebuilt LootMgr and Player objects. Canonical `worldserver.exe` SHA-256 is `5476C134DF73A1524F74D2A088223778B0BB4D9A7D311C2A4042C9B4525AF7A4`. World update `2026_12_19_31_highmaul_abrogator_stones.sql` read back as `RELEASED` with SHA-1 `B465E59B3FD2641E52E5A86831540320E90E373A`. The canonical server reached readiness and exited gracefully with status 0 and no new diagnostics. Its existing mixed error log was preserved.
 
 The 125-file evidence archive is in `build-extractors/bin/Release/fixed/2026-12-18-draenor-ring-highmaul-legacy/`. The verified SHA-256 manifest is `FC0CEDE9E615311C322465253F8E53F9A1C7A18712FF2D959391CD785E733E71`. Cleanup removed 15 probe, staged executable and older rollback files totaling 977,118,263 bytes. The two most recent rollback pairs and current final-link objects are retained.
+
+The Highmaul follow-up restores the separate account catch-up stone on the same weekly encounter receipt. [Account bonus audit](draenor-ring-highmaul-abrogator-account-bonus-2026-12-27.md)
