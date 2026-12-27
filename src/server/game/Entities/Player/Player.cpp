@@ -62,6 +62,7 @@
 #include "KhadgarTask.h"
 #include "CookingTheBooks.h"
 #include "DraenorRingBlessing.h"
+#include "DraenorRingInfusion.h"
 #include "BladefuryInfiltration.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipyardUpgrades.h"
@@ -28518,7 +28519,8 @@ void Player::ResetLootCooldown(bool preserveActiveQuestRewards)
             {
                 bool const preserve = preserveActiveQuestRewards && i == TYPE_SPELL &&
                     iter->second.respawnTime > GameTime::GetGameTime() &&
-                    ((itr->first == DraenorNumismatics::DailyRewardSpell && iter->first == DIFFICULTY_NONE) ||
+                    (((itr->first == DraenorNumismatics::DailyRewardSpell || itr->first == DraenorRingInfusion::SpellId) &&
+                        iter->first == DIFFICULTY_NONE) ||
                         HellfireCitadelAttunements::IsWeeklyReceipt(itr->first, Difficulty(iter->first)));
                 if (iter->second.respawnTime && !preserve)
                     itr->second.erase(iter++);
@@ -28735,6 +28737,21 @@ void Player::RewardHellfireCitadelQuestItem(Creature const& boss)
     CharacterDatabase.CommitTransaction(trans);
     if (stored)
         SendNewItem(stored, 1, true, false);
+}
+
+bool Player::RecordCrystallizedFelKill()
+{
+    uint32 const receipt = DraenorRingInfusion::SpellId;
+    time_t const reset = sWorld->GetNextWeeklyResetTime();
+    if (reset <= GameTime::GetGameTime() || IsPlayerLootCooldown(receipt, TYPE_SPELL, DIFFICULTY_NONE))
+        return false;
+
+    // The weekly quest clock and a single receipt apply across all qualifying raid modes.
+    m_playerLootCooldown[TYPE_SPELL][receipt][DIFFICULTY_NONE] = {receipt, TYPE_SPELL, DIFFICULTY_NONE, uint32(reset), true};
+    auto transaction = CharacterDatabase.BeginTransaction();
+    _SaveLootCooldown(transaction);
+    CharacterDatabase.CommitTransaction(transaction);
+    return true;
 }
 
 bool Player::DeliverPersonalRewardItem(uint32 itemId, uint32 count, char const* mailBody,
@@ -37523,9 +37540,11 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
         HighmaulRingLoot::FindSource(loot->objEntry) : nullptr;
     bool const blackhandArm = qitem && item->item.ItemID == 115523 && loot->objGuid.IsCreatureOrVehicle() &&
         loot->objGuid.GetMapId() == FoundryQuestVault::MapId && loot->objEntry == 77325;
+    bool const crystallizedFel = qitem && item->item.ItemID == DraenorRingInfusion::Crystal && loot->objGuid.IsCreatureOrVehicle() &&
+        loot->objGuid.GetMapId() == HellfireCitadelAttunements::MapId && loot->objEntry == DraenorRingInfusion::Archimonde;
     GuidSet const noTradeRecipients;
     // Each eligible raider has a personal quest drop that stays bound to its recipient.
-    auto const& tradeRecipients = blackhandArm || (highmaul && highmaul->ItemId == item->item.ItemID) ?
+    auto const& tradeRecipients = crystallizedFel || blackhandArm || (highmaul && highmaul->ItemId == item->item.ItemID) ?
         noTradeRecipients : item->GetAllowedLooters();
     Item* newitem = StoreNewItem(dest, item->item.ItemID, true, item->item.RandomPropertiesID, tradeRecipients,
         item->item.ItemBonus.BonusListIDs, item->item.ItemBonus.Context, false, equipFromLoot);

@@ -11,6 +11,8 @@ namespace DraenorRingInfusion
 {
 constexpr uint32 Crystal = 127785;
 constexpr uint32 SpellId = 187958;
+constexpr uint32 Archimonde = 91331;
+constexpr uint32 ArchimondeSpawn = 504707;
 constexpr uint32 FirstRing = 124634;
 constexpr uint32 LastRing = 124638;
 constexpr uint32 BaseBonus = 621;

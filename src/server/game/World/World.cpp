@@ -56,6 +56,7 @@
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "DraenorNumismatics.h"
+#include "DraenorRingInfusion.h"
 #include "HellfireCitadelAttunements.h"
 #include "EventObjectData.h"
 #include "GameEventMgr.h"
@@ -3869,10 +3870,10 @@ void World::ResetLootCooldown()
     // Instance resets can precede the quest day reset.
     auto const& raid = HellfireCitadelAttunements::Difficulties;
     CharacterDatabase.PExecute("DELETE FROM character_loot_cooldown WHERE respawnTime != 0 AND NOT "
-        "(type = %u AND respawnTime > " UI64FMTD " AND ((entry = %u AND difficultyID = %u) OR "
+        "(type = %u AND respawnTime > " UI64FMTD " AND ((entry IN (%u, %u) AND difficultyID = %u) OR "
         "(entry IN (%u, %u) AND difficultyID = %u) OR (entry IN (%u, %u) AND difficultyID = %u) OR "
         "(entry IN (%u, %u) AND difficultyID = %u)))",
-        uint32(TYPE_SPELL), uint64(GameTime::GetGameTime()), DraenorNumismatics::DailyRewardSpell, uint32(DIFFICULTY_NONE),
+        uint32(TYPE_SPELL), uint64(GameTime::GetGameTime()), DraenorNumismatics::DailyRewardSpell, DraenorRingInfusion::SpellId, uint32(DIFFICULTY_NONE),
         raid[0].SoulConduit, raid[0].FelConduit, uint32(raid[0].Mode),
         raid[1].SoulConduit, raid[1].FelConduit, uint32(raid[1].Mode),
         raid[2].SoulConduit, raid[2].FelConduit, uint32(raid[2].Mode));

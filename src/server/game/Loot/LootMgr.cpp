@@ -22,6 +22,8 @@
 #include "BlackrockForgeworker.h"
 #include "HighmaulRingLoot.h"
 #include "FoundryElementalRunes.h"
+#include "DraenorRingBlessing.h"
+#include "DraenorRingInfusion.h"
 #include "HellfireChaosTomes.h"
 #include "HellfireHighCouncil.h"
 #include "InstanceScript.h"
@@ -82,16 +84,19 @@ bool IsWarlordsRaidLootMode(Map const& map)
         map.GetLootDifficulty() == mode;
 }
 
+bool IsEligibleRaidLooter(Player* player, Creature const& boss, GuidSet const* eligibleLooters)
+{
+    return player && player->CanContact() && !player->IsSpectator() && !player->isGameMaster() &&
+        player->InSamePhase(&boss) && player->IsAtGroupRewardDistance(&boss) && boss.isTappedBy(player) &&
+        (!eligibleLooters || eligibleLooters->count(player->GetGUID()));
+}
+
 bool CanReceiveWeeklyRaidLoot(Player* player, Creature const& boss, GuidSet const* eligibleLooters, uint32 encounter)
 {
-    if (!player || !player->CanContact() || player->IsSpectator() || player->isGameMaster() ||
-        !player->InSamePhase(&boss) || !player->IsAtGroupRewardDistance(&boss) || !boss.isTappedBy(player) ||
-        (eligibleLooters && !eligibleLooters->count(player->GetGUID())))
-        return false;
-
-    return std::none_of(WarlordsRaidModes.begin(), WarlordsRaidModes.end(), [player, encounter](Difficulty previous) {
-        return player->IsPlayerLootCooldown(encounter, TYPE_CREATURE, previous);
-    });
+    return IsEligibleRaidLooter(player, boss, eligibleLooters) &&
+        std::none_of(WarlordsRaidModes.begin(), WarlordsRaidModes.end(), [player, encounter](Difficulty previous) {
+            return player->IsPlayerLootCooldown(encounter, TYPE_CREATURE, previous);
+        });
 }
 
 bool OtherOgronIsDead(Creature const& boss, HighmaulRingLoot::Source const& other)
@@ -302,6 +307,47 @@ void RestrictHellfireTomeLoot(Loot& loot, Creature const& boss, bool sharedLoot,
         // Consume a participating player's weekly chance even when the roll misses or the quest is accepted later.
         player->AddPlayerLootCooldown(weeklyCredit, boss.GetGUIDLow(), TYPE_CREATURE, true, mode);
     }
+}
+
+void AddCrystallizedFelLoot(Loot& loot, Creature const& boss, GuidSet const* eligibleLooters)
+{
+    using namespace DraenorRingInfusion;
+    if (boss.GetEntry() != Archimonde || boss.GetDBTableGUIDLow() != ArchimondeSpawn ||
+        boss.GetMapId() != HellfireChaosTomes::MapId || !boss.IsInKillingProcess() || !boss.GetInstanceScript() ||
+        !IsWarlordsRaidLootMode(*boss.GetMap()) || boss.GetMap()->GetDifficultyID() == DIFFICULTY_LFR_RAID ||
+        loot.quest_items.size() >= MAX_NR_QUEST_ITEMS || !sObjectMgr->GetItemTemplate(Crystal))
+        return;
+
+    GuidSet recipients;
+    for (auto const& reference : boss.GetMap()->GetPlayers())
+    {
+        Player* player = reference.getSource();
+        if (!IsEligibleRaidLooter(player, boss, eligibleLooters) || !player->RecordCrystallizedFelKill())
+            continue;
+
+        uint32 const ceremony = player->GetTeam() == ALLIANCE ? DraenorRingBlessing::LightBeWithYou : DraenorRingBlessing::DraenorsBlessing;
+        if (!player->GetQuestRewardStatus(ceremony))
+            continue;
+
+        for (uint32 entry = FirstRing; entry <= LastRing; ++entry)
+            if (Item const* ring = player->GetItemByEntry(entry, true); ring && ring->IsSoulBound() && ring->GetOwnerGUID() == player->GetGUID())
+            {
+                recipients.insert(player->GetGUID());
+                break;
+            }
+    }
+
+    if (recipients.empty())
+        return;
+
+    LootItem crystal;
+    crystal.InitItem(Crystal, 0, 1, &loot);
+    crystal.loot_restricted = true;
+    crystal.allowedGUIDs = std::move(recipients);
+    crystal.freeforall = true;
+    crystal.follow_loot_rules = false;
+    // Keep guaranteed personal progression loot on the shared corpse even in personal-loot raids.
+    loot.quest_items.push_back(std::move(crystal));
 }
 }
 
@@ -1170,6 +1216,8 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
         RestrictHighmaulRingLoot(*this, *creature, !noGroup, eligibleLooters);
         RestrictFoundryQuestLoot(*this, *creature, !noGroup, eligibleLooters);
         RestrictHellfireTomeLoot(*this, *creature, !noGroup, eligibleLooters);
+        if (!noGroup)
+            AddCrystallizedFelLoot(*this, *creature, eligibleLooters);
     }
     else if (creature && &store == &LootTemplates_Creature && creature->GetMapId() == HellfireHighCouncil::MapId &&
         HellfireHighCouncil::LootTable(objEntry) == lootId)

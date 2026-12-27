@@ -3005,6 +3005,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void AddLfgCooldown(uint32 dungeonId);
         void RewardMisprintedDraenicCoins();
         void RewardHellfireCitadelQuestItem(Creature const& boss);
+        bool RecordCrystallizedFelKill();
 
         uint8 m_forced_speed_changes[MAX_MOVE_TYPE];
 
