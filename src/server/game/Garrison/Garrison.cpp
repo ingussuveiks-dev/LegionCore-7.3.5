@@ -4852,7 +4852,7 @@ void Garrison::CompleteShipments(GameObject *go)
     std::set<uint32> deferredItems;
     std::unordered_map<uint32, uint32> deliveredItems;
     uint32 deliveredResources = 0;
-    uint32 rolledAbrogatorStones = 0;
+    std::map<uint32, uint32> rolledRingMaterials;
     for (auto const& item : loot->items)
     {
         if (!item.AllowedForPlayer(_owner))
@@ -4866,9 +4866,9 @@ void Garrison::CompleteShipments(GameObject *go)
             continue;
         }
 
-        if (item.item.ItemID == HighmaulRingLoot::AbrogatorStone)
+        if (item.item.ItemID == HighmaulRingLoot::AbrogatorStone || item.item.ItemID == FoundryElementalRunes::Rune)
         {
-            rolledAbrogatorStones += item.count;
+            rolledRingMaterials[item.item.ItemID] += item.count;
             continue;
         }
 
@@ -4919,7 +4919,7 @@ void Garrison::CompleteShipments(GameObject *go)
     if (collectedOrders)
         _owner->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_GARRISON_SHIPMENT, shipmentConteinerEntry->ID, collectedOrders);
 
-    if (isForge || !tutorialItems.empty() || collectedOrders || rolledAbrogatorStones)
+    if (isForge || !tutorialItems.empty() || collectedOrders || !rolledRingMaterials.empty())
     {
         CharacterDatabaseTransaction transaction = CharacterDatabase.BeginTransaction();
         FreeShipmentChest(buildingType, deferredItems, transaction);
@@ -4927,10 +4927,13 @@ void Garrison::CompleteShipments(GameObject *go)
         {
             // A bonus belongs to a collected order. Commit its item or mail with
             // the order's removal, and skip delivery if all orders were deferred.
-            Item* storedStone = nullptr;
-            if (rolledAbrogatorStones && _owner->DeliverPersonalRewardItem(HighmaulRingLoot::AbrogatorStone, rolledAbrogatorStones,
-                "Your bags were full. Please find your work order reward enclosed.", transaction, storedStone) && storedStone)
-                _owner->SendNewItem(storedStone, rolledAbrogatorStones, false, false, true);
+            for (auto const& [itemId, count] : rolledRingMaterials)
+            {
+                Item* stored = nullptr;
+                if (_owner->DeliverPersonalRewardItem(itemId, count,
+                    "Your bags were full. Please find your work order reward enclosed.", transaction, stored) && stored)
+                    _owner->SendNewItem(stored, count, false, false, true);
+            }
 
             _owner->SaveInventoryAndGoldToDB(transaction);
             if (collectedOrders)
