@@ -3729,14 +3729,21 @@ void GameObject::Use(Unit* user, uint32 activationSpell)
             if (!info)
                 return;
 
-            if (!user->IsPlayer())
+            Player* player = user->ToPlayer();
+            if (!player)
                 return;
 
-            if (!sConditionMgr->IsPlayerMeetingCondition(user, info->text.conditionID1))
+            // The Stormwind wanted notice is mounted on the street-facing wall in the quest phase.
+            if (GetEntry() == 252347 && GetMapId() == 0 && GetDBTableGUIDLow() == 11712130 &&
+                (!player->IsAlive() || !player->canSeeOrDetect(this) ||
+                    !IsWithinDistInMap(player, GetInteractionDistance()) || !player->IsWithinLOSInMap(this)))
+                return;
+
+            if (!sConditionMgr->IsPlayerMeetingCondition(player, info->text.conditionID1))
                 return;
 
             if (info->text.pageID)
-                user->ToPlayer()->SendDirectMessage(WorldPackets::GameObject::PageText(GetGUID()).Write());
+                player->SendDirectMessage(WorldPackets::GameObject::PageText(GetGUID()).Write());
 
             return;
         }
