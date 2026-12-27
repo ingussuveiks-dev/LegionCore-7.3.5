@@ -54,6 +54,8 @@ ShelterPlacement const WestCathedralCanal{FirstBaleSpawn + 11, 5390,
     {-8723.000f, 843.000f, 96.198f}, {-8723.000f, 848.000f, 96.673f}, "west Cathedral canal"};
 ShelterPlacement const EastCathedralCanal{FirstBaleSpawn + 12, 5390,
     {-8715.000f, 753.000f, 98.740f}, {-8710.000f, 748.000f, 98.039f}, "east Cathedral canal"};
+ShelterPlacement const CanalTower{FirstBaleSpawn + 13, 5151,
+    {-8655.000f, 655.000f, 101.106f}, {-8644.000f, 655.000f, 101.019f}, "canal tower"};
 
 void ReplayMigration(char const* migration)
 {
@@ -564,6 +566,8 @@ int main(int argc, char** argv)
         auto const* jewelcraftingMode = std::getenv("LEGION_IMPOSTER_HAY_JEWELCRAFTING_MODE");
         auto const* cathedralCanal = std::getenv("LEGION_IMPOSTER_HAY_CATHEDRAL_CANAL_MIGRATION");
         auto const* cathedralCanalMode = std::getenv("LEGION_IMPOSTER_HAY_CATHEDRAL_CANAL_MODE");
+        auto const* canalTower = std::getenv("LEGION_IMPOSTER_HAY_CANAL_TOWER_MIGRATION");
+        auto const* canalTowerMode = std::getenv("LEGION_IMPOSTER_HAY_CANAL_TOWER_MODE");
         auto const* rooftop = std::getenv("LEGION_IMPOSTER_ROOFTOP_MIGRATION");
         Require(!baseline || !placement, "The expected old behavior must use only isolated fixture placements");
         Require(!tradeMode || (placement && rooftop &&
@@ -590,10 +594,14 @@ int main(int argc, char** argv)
         Require(!cathedralCanalMode || (placement && rooftop && tradeDistrict && topper && canals && cathedral && stockade && northOldTown && jewelcrafting &&
             ((std::string_view(cathedralCanalMode) == "baseline" && !cathedralCanal) ||
              (std::string_view(cathedralCanalMode) == "repaired" && cathedralCanal))), "The Cathedral canal shelters require matching fixture migrations");
-        bool const checkJewelcrafting = jewelcraftingMode || cathedralCanalMode;
+        Require(!canalTowerMode || (placement && rooftop && tradeDistrict && topper && canals && cathedral && stockade && northOldTown &&
+            jewelcrafting && cathedralCanal && ((std::string_view(canalTowerMode) == "baseline" && !canalTower) ||
+             (std::string_view(canalTowerMode) == "repaired" && canalTower))), "The canal tower shelter requires matching fixture migrations");
+        bool const checkCathedralCanal = cathedralCanalMode || canalTowerMode;
+        bool const checkJewelcrafting = jewelcraftingMode || checkCathedralCanal;
         bool const checkNorthOldTown = northOldTownMode || checkJewelcrafting;
         ImposterHayFixture::LoadScope(baseline, placement, rooftop,
-            {tradeDistrict, topper, canals, cathedral, stockade, northOldTown, jewelcrafting, cathedralCanal},
+            {tradeDistrict, topper, canals, cathedral, stockade, northOldTown, jewelcrafting, cathedralCanal, canalTower},
             topperMode || canalsMode || cathedralMode || stockadeMode || checkNorthOldTown);
         auto const& shelterTiming = sSpellMgr->GetSpellInfo(StormwindImposterHay::Shelter)->GetMisc(DIFFICULTY_NONE)->MiscData;
         std::cout << "POINT shelter missile speed=" << shelterTiming.Speed << " launch delay=" << shelterTiming.LaunchDelay << '\n';
@@ -622,11 +630,13 @@ int main(int argc, char** argv)
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::NorthOldTown, northOldTown != nullptr);
             if (checkJewelcrafting)
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::JewelcraftingCanal, jewelcrafting != nullptr);
-            if (cathedralCanalMode)
+            if (checkCathedralCanal)
             {
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::WestCathedralCanal, cathedralCanal != nullptr);
                 ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::EastCathedralCanal, cathedralCanal != nullptr);
             }
+            if (canalTowerMode)
+                ImposterHayFixture::CheckRouteShelter(map, ImposterHayFixture::CanalTower, canalTower != nullptr);
         }
         else
         {
