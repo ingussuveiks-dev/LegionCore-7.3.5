@@ -267,4 +267,6 @@ void CheckEtheralus()
 }
 }
 
+#ifndef ETHERALUS_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckEtheralus, false); }
+#endif

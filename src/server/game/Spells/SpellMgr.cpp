@@ -3923,6 +3923,13 @@ void SpellMgr::LoadSpellCustomAttr()
         spellInfo->GetMisc()->MiscData.Attributes[3] |= SPELL_ATTR3_STACK_FOR_DIFF_CASTERS;
         spellInfo->GetMisc()->MiscData.Attributes[6] |= SPELL_ATTR6_NO_DONE_PCT_DAMAGE_MODS;
     });
+
+    // Sanctus redirects at the combat boundary. Its zero-point markers must not be consumed as ordinary shields.
+    ApplySpellFix({DraenorLegendaryRings::Sanctus.Empower}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_1]->ApplyAuraName = SPELL_AURA_DUMMY;
+        spellInfo->Effects[EFFECT_2]->ApplyAuraName = SPELL_AURA_DUMMY;
+    });
    
     ApplySpellFix({
         45181,  // Cheated Death

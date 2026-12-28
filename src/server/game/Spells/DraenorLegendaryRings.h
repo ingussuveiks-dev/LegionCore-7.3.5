@@ -4,6 +4,9 @@
 #include "Define.h"
 #include <array>
 
+class SpellInfo;
+class Unit;
+
 namespace DraenorLegendaryRings
 {
 struct Ring
@@ -21,7 +24,9 @@ constexpr std::array<Ring, 3> DamageRings{{
 }};
 
 constexpr std::array<Ring, 1> HealingRings{{{124638, 187612, 187618, 187805}}};
+constexpr std::array<Ring, 1> TankRings{{{124637, 187613, 187617, 187720}}};
 constexpr auto Etheralus = HealingRings.front();
+constexpr auto Sanctus = TankRings.front();
 
 constexpr uint32 PrismaticCrystal = 76933;
 constexpr uint32 RecordDamage = 1;
@@ -32,8 +37,10 @@ constexpr bool IsActivation(uint32 spellId)
     for (auto const& ring : DamageRings)
         if (ring.Activate == spellId)
             return true;
-    return spellId == Etheralus.Activate;
+    return spellId == Etheralus.Activate || spellId == Sanctus.Activate;
 }
+
+uint64 ShareSanctusHealing(Unit& healer, Unit& target, uint64 amount, SpellInfo const* spell);
 }
 
 #endif

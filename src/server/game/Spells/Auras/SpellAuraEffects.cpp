@@ -40,6 +40,7 @@
 #include "ScriptMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "DraenorLegendaryRings.h"
 #include "BadYak.h"
 #include "HealingAmount.h"
 #include "SpellMgr.h"
@@ -8514,9 +8515,12 @@ void AuraEffect::HandlePeriodicHealAurasTick(Unit* target, Unit* caster, SpellEf
         return;
 
     caster->CalcHealAbsorb(target, GetSpellInfo(), heal, absorb);
+    uint64 const redirected = DraenorLegendaryRings::ShareSanctusHealing(*caster, *target, heal, GetSpellInfo());
+    heal -= redirected;
     uint64 gain = caster->DealHeal(target, heal, GetSpellInfo());
 
-    DamageInfo dmgInfoProc = DamageInfo(caster, target, damage, GetSpellInfo(), GetSpellInfo() ? SpellSchoolMask(GetSpellInfo()->GetMisc(m_diffMode)->MiscData.SchoolMask) : SPELL_SCHOOL_MASK_NORMAL, SPELL_DIRECT_DAMAGE, damage);
+    uint64 const originalTargetHeal = uint64(damage) - redirected;
+    DamageInfo dmgInfoProc = DamageInfo(caster, target, originalTargetHeal, GetSpellInfo(), GetSpellInfo() ? SpellSchoolMask(GetSpellInfo()->GetMisc(m_diffMode)->MiscData.SchoolMask) : SPELL_SCHOOL_MASK_NORMAL, SPELL_DIRECT_DAMAGE, originalTargetHeal);
     dmgInfoProc.AbsorbDamage(absorb);
     dmgInfoProc.SetOverHeal(heal - gain);
 

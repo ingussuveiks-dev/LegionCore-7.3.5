@@ -44,6 +44,8 @@ class spell_item_draenor_ring_activation : public SpellScript
     {
         if (activation == DraenorLegendaryRings::Etheralus.Activate)
             return DraenorLegendaryRings::HealingRings;
+        if (activation == DraenorLegendaryRings::Sanctus.Activate)
+            return DraenorLegendaryRings::TankRings;
         return DraenorLegendaryRings::DamageRings;
     }
 
@@ -88,14 +90,17 @@ class spell_item_draenor_ring_activation : public SpellScript
                 auto const* use = sSpellMgr->GetSpellInfo(ring.Activate);
                 // The native use amount is expressed in hundredths of one percent.
                 float const percent = std::round(use->GetEffect(EFFECT_0)->CalcValue(&player, nullptr, &player, item)) / 100.f;
-                if (ring.Item == DraenorLegendaryRings::Etheralus.Item)
+                if (ring.Item == DraenorLegendaryRings::Etheralus.Item || ring.Item == DraenorLegendaryRings::Sanctus.Item)
                 {
                     // SpellDescriptionVariables applies WarlordsTrinketNerf to the active bonus only.
                     auto const level = player.getLevel();
                     float const levelFactor = level >= 110 ? .01f : std::min(1.f, (110.f - level) / 10.f);
                     float const potency = percent * levelFactor;
-                    player.CastCustomSpell(&player, ring.Empower, &potency, &potency, nullptr, &percent, nullptr, nullptr,
-                        true, item, nullptr, initiator.GetGUID());
+                    if (ring.Item == DraenorLegendaryRings::Etheralus.Item)
+                        player.CastCustomSpell(&player, ring.Empower, &potency, &potency, nullptr, &percent, nullptr, nullptr,
+                            true, item, nullptr, initiator.GetGUID());
+                    else
+                        player.CastCustomSpell(&player, ring.Empower, &potency, nullptr, nullptr, true, item, nullptr, initiator.GetGUID());
                 }
                 else
                 {
@@ -5025,10 +5030,16 @@ void AddSC_etheralus_spells()
     RegisterSpellScript(spell_item_etheralus_share);
 }
 
+void AddSC_sanctus_spells()
+{
+    new GenericSpellScriptLoader<spell_item_draenor_ring_activation>("spell_item_sanctus_activation");
+}
+
 void AddSC_item_spell_scripts()
 {
     AddSC_draenor_damage_ring_spells();
     AddSC_etheralus_spells();
+    AddSC_sanctus_spells();
     AddSC_gordal_smoke_grenade();
     // 23074 Arcanite Dragonling
     new spell_item_trigger_spell("spell_item_arcanite_dragonling", SPELL_ARCANITE_DRAGONLING);

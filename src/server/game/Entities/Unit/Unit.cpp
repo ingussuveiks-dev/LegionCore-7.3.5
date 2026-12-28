@@ -1311,9 +1311,9 @@ uint32 Unit::DealDamage(Unit* victim, uint32 damage, CleanDamage const* cleanDam
                 if (Aura* aura = owner->GetAura(ring.Empower); aura && !aura->IsExpired())
                 {
                     auto const& rings = DraenorLegendaryRings::DamageRings;
-                    bool const isBurst = spellProto && std::any_of(rings.begin(), rings.end(),
-                        [spellProto](auto const& entry) { return entry.Burst == spellProto->Id; });
-                    if (!isBurst)
+                    bool const redirected = spellProto && (spellProto->Id == DraenorLegendaryRings::Sanctus.Burst ||
+                        std::any_of(rings.begin(), rings.end(), [spellProto](auto const& entry) { return entry.Burst == spellProto->Id; }));
+                    if (!redirected)
                         aura->SetScriptData(DraenorLegendaryRings::RecordDamage, uint32(std::min<uint64>(health, damage)));
                     break;
                 }
@@ -2773,6 +2773,88 @@ uint32 Unit::CalcArmorReducedDamage(Unit* attacker, Unit* victim, uint32 const d
     return damage;
 }
 
+namespace
+{
+std::vector<Player*> SanctusPartners(Unit& target, SpellInfo const& transfer)
+{
+    std::vector<Player*> partners;
+    Player* wearer = target.ToPlayer();
+    if (!wearer || !wearer->IsAlive() || wearer->HasUnitState(UNIT_STATE_ISOLATED))
+        return partners;
+
+    Aura const* power = wearer->GetAura(DraenorLegendaryRings::Sanctus.Empower);
+    Group* group = wearer->GetGroup();
+    if (!power || power->IsExpired() || !group)
+        return partners;
+
+    float const range = transfer.GetMaxRange(true);
+    for (GroupReference* member = group->GetFirstMember(); member; member = member->next())
+        if (Player* ally = member->getSource(); ally && ally != wearer && ally->IsAlive() &&
+            !ally->HasUnitState(UNIT_STATE_ISOLATED | UNIT_STATE_IN_FLIGHT) && wearer->IsWithinDistInMap(ally, range) && wearer->InSamePhase(ally))
+            if (Aura const* peerPower = ally->GetAura(DraenorLegendaryRings::Sanctus.Empower, power->GetCasterGUID());
+                peerPower && !peerPower->IsExpired())
+                partners.push_back(ally);
+
+    return partners;
+}
+
+void ShareSanctusDamage(Unit& wearer, DamageInfo& hit)
+{
+    if (!wearer.HasAura(DraenorLegendaryRings::Sanctus.Empower))
+        return;
+
+    auto const* transfer = sSpellMgr->GetSpellInfo(DraenorLegendaryRings::Sanctus.Burst);
+    if (!transfer)
+        return;
+
+    auto const partners = SanctusPartners(wearer, *transfer);
+    uint32 const share = uint32(hit.GetDamage() / (partners.size() + 1));
+    if (!share || partners.empty())
+        return;
+
+    // Apply the original recipient's absorbs after splitting. The transferred hit has already been mitigated.
+    hit.AbsorbDamage(share * partners.size());
+    for (Player* ally : partners)
+    {
+        if (!ally->IsAlive())
+            continue;
+
+        uint32 const damage = uint32(std::min<uint64>(share, ally->GetHealth() - 1));
+        if (!damage)
+            continue;
+
+        wearer.SendSpellNonMeleeDamageLog(ally, transfer->Id, damage, transfer->GetSchoolMask(), 0, 0, false, 0,
+            transfer->GetSpellXSpellVisualId(&wearer));
+        wearer.DealDamage(ally, damage, nullptr, NODAMAGE, transfer->GetSchoolMask(), transfer, false);
+    }
+}
+}
+
+uint64 DraenorLegendaryRings::ShareSanctusHealing(Unit& healer, Unit& target, uint64 amount, SpellInfo const* spell)
+{
+    if (!amount || !target.HasAura(Sanctus.Empower) || (spell && spell->Id == Sanctus.Burst))
+        return 0;
+
+    auto const* transfer = sSpellMgr->GetSpellInfo(Sanctus.Burst);
+    if (!transfer)
+        return 0;
+
+    auto const partners = SanctusPartners(target, *transfer);
+    uint64 const share = amount / (partners.size() + 1);
+    if (!share || partners.empty())
+        return 0;
+
+    for (Player* ally : partners)
+    {
+        if (!ally->IsAlive())
+            continue;
+
+        uint64 const gain = healer.DealHeal(ally, share, transfer);
+        healer.SendHealSpellLog(ally, transfer->Id, share, share - gain, 0);
+    }
+    return share * partners.size();
+}
+
 void Unit::CalcAbsorbResist(Unit* victim, SpellSchoolMask schoolMask, DamageEffectType damagetype, uint32 const damage, uint32 *absorb, uint32 *resist, SpellInfo const* spellInfo)
 {
     if (!victim || !victim->IsAlive() || !damage)
@@ -2831,6 +2913,9 @@ void Unit::CalcAbsorbResist(Unit* victim, SpellSchoolMask schoolMask, DamageEffe
 
         dmgInfo.ResistDamage(uint32(damageResisted));
     }
+
+    if (damagetype != NODAMAGE && victim->IsPlayer() && (!spellInfo || spellInfo->Id != DraenorLegendaryRings::Sanctus.Burst))
+        ShareSanctusDamage(*victim, dmgInfo);
 
     // Ignore Absorption Auras
     float auraAbsorbMod = 0;
@@ -12418,7 +12503,7 @@ uint64 Unit::DealHeal(Unit* victim, uint64 addhealth, SpellInfo const* spellProt
             player->UpdateAchievementCriteria(CRITERIA_TYPE_HIGHEST_HEAL_CASTED, HealingAmount::CounterValue(addhealth));
     }
 
-    if (IsPlayer() && addhealth > 0 && (!spellProto || spellProto->Id != 146347))
+    if (IsPlayer() && addhealth > 0 && (!spellProto || (spellProto->Id != 146347 && spellProto->Id != DraenorLegendaryRings::Sanctus.Burst)))
     {
         if (victim != this)
         {
@@ -12747,6 +12832,7 @@ uint64 Unit::HealBySpell(Unit* victim, SpellInfo const* spellInfo, uint64 addHea
 
     if (spellInfo)
     {
+        addHealth -= DraenorLegendaryRings::ShareSanctusHealing(*this, *victim, addHealth, spellInfo);
         gain = DealHeal(victim, addHealth, spellInfo);
         SendHealSpellLog(victim, spellInfo->Id, addHealth, addHealth - gain, absorb, critical);
     }
@@ -14099,8 +14185,8 @@ int32 Unit::SpellBaseHealingBonusDone(SpellSchoolMask schoolMask, bool calcVers/
         for (AuraEffectList::const_iterator i = mHealingDoneOfStatPercent.begin(); i != mHealingDoneOfStatPercent.end(); ++i)
             AdvertisedBenefit += int32(CalculatePct(GetStat(Stats((*i)->GetMiscValue())), (*i)->GetAmount()));
 
-        if (calcVers && GetSpellModOwner())
-            AdvertisedBenefit += CalculatePct(AdvertisedBenefit, GetSpellModOwner()->GetRatingBonusValue(CR_VERSATILITY_HEALING_DONE) + GetSpellModOwner()->GetTotalAuraModifier(SPELL_AURA_MOD_VERSALITY_PCT));
+        if (Player* owner = GetSpellModOwner(); calcVers && owner)
+            AdvertisedBenefit += CalculatePct(AdvertisedBenefit, owner->GetRatingBonusValue(CR_VERSATILITY_HEALING_DONE) + owner->GetFloatValue(PLAYER_FIELD_VERSATILITY_BONUS));
     }
     return AdvertisedBenefit;
 }

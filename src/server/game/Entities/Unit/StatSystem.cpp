@@ -18,6 +18,7 @@
 
 #include "Unit.h"
 #include "HealingAmount.h"
+#include "DraenorLegendaryRings.h"
 #include "Player.h"
 #include "Pet.h"
 #include "Creature.h"
@@ -2461,7 +2462,10 @@ void Player::UpdateMasteryAuras()
 void Player::UpdateVersality(CombatRating /*cr*/)
 {
     SetFloatValue(PLAYER_FIELD_VERSATILITY, GetRatingBonusValue(CR_VERSATILITY_DAMAGE_DONE));
-    SetFloatValue(PLAYER_FIELD_VERSATILITY_BONUS, GetTotalAuraModifier(SPELL_AURA_MOD_VERSALITY_PCT));
+    float bonus = GetTotalAuraModifier(SPELL_AURA_MOD_VERSALITY_PCT);
+    if (AuraEffect const* sanctus = GetAuraEffect(DraenorLegendaryRings::Sanctus.Empower, EFFECT_0))
+        bonus += sanctus->GetAmount() - std::trunc(sanctus->GetAmount());
+    SetFloatValue(PLAYER_FIELD_VERSATILITY_BONUS, bonus);
 
     /// Update damage after applying versatility rating
     if (getClass() == CLASS_HUNTER)
