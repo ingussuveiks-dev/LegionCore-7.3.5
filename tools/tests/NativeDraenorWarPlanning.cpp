@@ -7,9 +7,12 @@
 #include "GameObjectModel.h"
 #include "GarrisonMap.h"
 #include "LootPackets.h"
+#include "MapManager.h"
 #include "MiscPackets.h"
 
+#include <chrono>
 #include <span>
+#include <thread>
 
 void AddSC_garrison_war_planning();
 
@@ -17,6 +20,12 @@ struct WarPlanningResetTag { using Type = time_t World::*; friend Type Access(Wa
 template struct FixtureAccess<WarPlanningResetTag, &World::m_NextDailyQuestReset>;
 struct WarPlanningTaskAreasTag { using Type = QuestAreaTaskMap QuestDataStoreMgr::*; friend Type Access(WarPlanningTaskAreasTag); };
 template struct FixtureAccess<WarPlanningTaskAreasTag, &QuestDataStoreMgr::_questAreaTaskStore>;
+struct WarPlanningDailyLoginTag
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(WarPlanningDailyLoginTag);
+};
+template struct FixtureAccess<WarPlanningDailyLoginTag, &Player::_LoadDailyQuestStatus>;
 
 namespace
 {
@@ -28,6 +37,60 @@ constexpr std::array<uint64, 5> ShattrathSpawns{327658, 327841, 328163, 327696, 
 constexpr std::array<uint64, 5> PitSpawns{306009, 306502, 306564, 306719, 306752};
 constexpr char QuestIds[] = "36675,36697,36674,36696,36822,36823,38191,38178,37523,37524,36685,36699,"
     "36686,36701,38204,38205,36809,36807,36383,36489,36684,36698";
+
+bool RewardPersistenceBaseline() { return std::getenv("LEGION_WAR_BOARD_REWARD_BASELINE"); }
+
+LONG WINAPI WarPlanningCrashTrace(EXCEPTION_POINTERS* error)
+{
+    HMODULE module = nullptr;
+    auto const address = reinterpret_cast<uintptr_t>(error->ExceptionRecord->ExceptionAddress);
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<char const*>(address), &module))
+    {
+        char modulePath[MAX_PATH]{};
+        GetModuleFileNameA(module, modulePath, MAX_PATH);
+        std::cerr << "War Planning probe fault in " << modulePath << " at RVA " << std::hex
+            << (address - reinterpret_cast<uintptr_t>(module)) << std::dec << " on thread " << GetCurrentThreadId() << '\n';
+    }
+    return CrashTrace(error);
+}
+
+void RequireStoredWarReward(LootPlayer const& player, uint32 quest, uint32 balance, bool expectedReceipt)
+{
+    for (unsigned attempt = 0; attempt < 300; ++attempt)
+    {
+        auto rows = CharacterDatabase.PQuery("SELECT total_count,(SELECT COUNT(*) FROM character_queststatus_daily "
+            "WHERE guid=" UI64FMTD " AND quest=%u) FROM character_currency WHERE guid=" UI64FMTD " AND currency=%u",
+            player.GetGUIDLow(), quest, player.GetGUIDLow(), CURRENCY_TYPE_APEXIS_CRYSTAL);
+        if (rows && rows->Fetch()[0].GetUInt32() == balance)
+        {
+            Require(rows->Fetch()[1].GetUInt32() == uint32(expectedReceipt),
+                "The daily receipt did not commit with the native Apexis reward");
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    Require(false, "The native reward did not save its Apexis balance");
+}
+
+void ReadWarLoginReceipts(LootPlayer& player)
+{
+    // Drop the session's in-memory daily state without clearing the database.
+    player.DailyReset();
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_DAILYQUESTSTATUS);
+    statement->setUInt32(0, player.GetSession()->GetAccountId());
+    statement->setUInt64(1, player.GetGUIDLow());
+    auto query = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback([&player](PreparedQueryResult rows) {
+        (player.*Access(WarPlanningDailyLoginTag{}))(std::move(rows));
+    });
+    for (unsigned attempt = 0; attempt < 300; ++attempt)
+    {
+        if (query.InvokeIfReady())
+            return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    Require(false, "The native daily quest login query did not finish");
+}
 
 void LoadWarPlanning(bool baseline)
 {
@@ -238,8 +301,18 @@ void CheckWarOrder(std::size_t faction)
     Reward(player, scout, order);
     Require(player.IsQuestDailyRewarded(order) && player.GetCurrency(CURRENCY_TYPE_APEXIS_CRYSTAL) == apexis + 800,
         "The native scout did not turn in the order and award 800 Apexis Crystals");
+    bool const persisted = !RewardPersistenceBaseline();
+    RequireStoredWarReward(player, order, apexis + 800, persisted);
+    ReadWarLoginReceipts(player);
+    Require(player.IsQuestDailyRewarded(order) == persisted, "The login query loaded the wrong War Planning receipt");
+    Move(player, board.GetPosition());
     OpenBoard(player, board);
     SelectBoard(player, 235);
+    if (!persisted)
+    {
+        Require(player.IsActiveQuest(War::Assaults[1].Order[faction]), "The lost daily receipt did not reopen the board");
+        return;
+    }
     Require(player.GetQuestStatus(War::Assaults[1].Order[faction]) == QUEST_STATUS_NONE, "The board opened a second order after reward");
 
     ItemPosCountVec destinations;
@@ -270,6 +343,8 @@ void CheckWarOrder(std::size_t faction)
     Reward(player, scout, missive);
     Require(player.GetQuestStatus(missive) == QUEST_STATUS_NONE && player.GetCurrency(CURRENCY_TYPE_APEXIS_CRYSTAL) == apexis + 1600,
         "The valid missive could not award its separate reward on the same day");
+    RequireStoredWarReward(player, order, apexis + 1600, true);
+    RequireStoredWarReward(player, missive, apexis + 1600, false);
 }
 
 void CheckGroupAssault(std::size_t faction, War::Assault const& site, uint32 choiceId, uint32 response, std::span<uint64 const> spawns)
@@ -471,10 +546,25 @@ void CheckAshranOrder(std::size_t faction, bool baseline)
     Reward(player, scout, questId);
     Require(player.IsQuestDailyRewarded(questId) && player.GetCurrency(CURRENCY_TYPE_APEXIS_CRYSTAL) == apexis + 1000 &&
         player.GetCurrency(CURRENCY_TYPE_ARTIFACT_FRAGMENT) == fragments, "The original Ashran reward consumed fragments or did not grant 1000 Apexis Crystals");
+    bool const persisted = !RewardPersistenceBaseline();
+    RequireStoredWarReward(player, questId, apexis + 1000, persisted);
+    ReadWarLoginReceipts(player);
+    Require(player.IsQuestDailyRewarded(questId) == persisted, "The login query loaded the wrong Ashran receipt");
 }
 
 void CheckWarPlanning()
 {
+    SetUnhandledExceptionFilter(WarPlanningCrashTrace);
+    struct UnloadManagedMaps
+    {
+        ~UnloadManagedMaps()
+        {
+            for (auto const* entry : sMapStore)
+                if (sMapMgr->FindBaseMap(entry->ID))
+                    std::cout << "POINT stopping native base-map updates for map " << entry->ID << '\n';
+            sMapMgr->UnloadAll();
+        }
+    } unloadManagedMaps;
     bool const baseline = std::getenv("STOLEN_HEART_BASELINE");
     LoadWarPlanning(baseline);
     if (baseline)
@@ -499,6 +589,13 @@ void CheckWarPlanning()
     reset = (War::Choices.size() * 1000 + (choice - War::Choices.begin())) * DAY;
     CheckWarOrder(0);
     CheckWarOrder(1);
+    if (RewardPersistenceBaseline())
+    {
+        CheckAshranOrder(0, false);
+        CheckAshranOrder(1, false);
+        std::cout << "EXPECTED COUNTERFACTUAL native Apexis paid but the four daily receipts were missing after login readback\n";
+        return;
+    }
     std::cout << "PASS real War Planning Map, owner and daily admission, quest item acceptance, fresh same-day combat and both scout rewards\n";
     for (std::size_t faction : {0, 1})
     {
@@ -515,5 +612,7 @@ void CheckWarPlanning()
 
 int main(int argc, char** argv)
 {
-    return RunBarrensNativeProbe(argc, argv, CheckWarPlanning, false);
+    int const status = RunBarrensNativeProbe(argc, argv, CheckWarPlanning, false);
+    MySQL::Library_End();
+    return status;
 }

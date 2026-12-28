@@ -21,3 +21,5 @@ Pēc garnizona kartes inicializācijas labojuma arī `Test-QuestObjectLootNative
 Spēles klientā vēl jāpārbauda izvēlnes izskats, navigācija un abu 2. līmeņa dēļu novietojums. Pārējo PvE apgabalu individuāla izspēle un PvP rotācija vēl nav apstiprināta.
 
 Turpmākā pārbaudē *Battle in Ashran* atjaunots kā karšu dienas uzdevums un pārbaudīts līdz abu frakciju atlīdzībai ar īsto fragmentu laupījuma ceļu. [Battle in Ashran audits](ashran-battle-daily-2026-12-09.md)
+
+Vēlāk abām frakcijām pārbaudīta arī dienas atlīdzības saglabāšana. Garnizona dēļa un Ashran uzdevumu pabeigšanas ieraksti tagad tiek saglabāti kopā ar Apexis Crystals. [Dienas atlīdzības saglabāšanas audits](draenor-war-board-daily-receipts-2026-12-28.md)

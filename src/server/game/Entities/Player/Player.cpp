@@ -22417,7 +22417,8 @@ void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* ques
     }
     // Keep these daily lockouts in the same transaction as their rewards.
     if (TanaanPlanningMap::ForOil(quest_id) || TanaanPlanningMap::ForTask(quest_id) || TanaanPlanningMap::IsFollowup(quest_id) ||
-        quest_id == BurlapGrind::DailyQuest)
+        quest_id == BurlapGrind::DailyQuest ||
+        (quest->IsDaily() && (DraenorWarPlanning::ByOrder(quest_id) || DraenorWarPlanning::IsAshranOrder(quest_id))))
         _SaveDailyQuestStatus(rewardTrans);
     // The Tanaan catch-up quests spend Apexis Crystals. Save their separate
     // weekly receipts with payment so a restart cannot reopen either exchange.
