@@ -27,7 +27,7 @@ LONG WINAPI FelVendorCrashTrace(EXCEPTION_POINTERS* error)
     return CrashTrace(error);
 }
 
-void LoadFelVendors(char const* update)
+void LoadFelVendors(char const* update, char const* ringUpdate = nullptr)
 {
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
@@ -59,6 +59,11 @@ void LoadFelVendors(char const* update)
             "(SELECT COUNT(*) FROM npc_vendor WHERE item=127785), (SELECT COUNT(*) FROM conditions WHERE SourceEntry=127785)");
         Require(counts && counts->Fetch()[0].GetUInt32() == 2 && counts->Fetch()[1].GetUInt32() == 2 && counts->Fetch()[2].GetUInt32() == 8,
             "The staging migration did not produce two Krisek actors, two offers and eight conditions exactly once");
+        if (ringUpdate)
+        {
+            ApplyHighmaulMigration(ringUpdate);
+            ApplyHighmaulMigration(ringUpdate);
+        }
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
@@ -257,4 +262,6 @@ void CheckFelVendors()
 }
 }
 
+#ifndef CRYSTALLIZED_FEL_VENDOR_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckFelVendors, false); }
+#endif
