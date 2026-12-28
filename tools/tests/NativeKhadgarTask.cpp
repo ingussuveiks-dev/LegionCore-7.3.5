@@ -17,6 +17,20 @@ struct SceneInstancesTag
 };
 template struct FixtureAccess<SceneInstancesTag, &Player::m_sceneInstanceID>;
 
+struct LoadScryingStatusTag
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(LoadScryingStatusTag);
+};
+template struct FixtureAccess<LoadScryingStatusTag, &Player::_LoadQuestStatus>;
+
+struct LoadScryingObjectivesTag
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(LoadScryingObjectivesTag);
+};
+template struct FixtureAccess<LoadScryingObjectivesTag, &Player::_LoadQuestStatusObjectives>;
+
 namespace
 {
 constexpr uint32 Task = 35989, Spires = 36157, Flame = 35990;
@@ -24,6 +38,7 @@ constexpr uint32 MapId = 1116, KhadgarSpawn = 14620011, Khadgar = 83823, Menu = 
 constexpr uint32 AllianceScene = 825, HordeScene = 876, AllianceAura = 167768, HordeAura = 173155;
 constexpr uint32 Blood = 35993, Eyes = 35994, Power = 36158, Dragon = 36000;
 constexpr uint32 EyesScene = 840, EyesAura = 169316, EyesCredit = 169319, CastingOption = 1;
+constexpr uint32 EyesObjective = 84690;
 
 void ApplyMigration(char const* path)
 {
@@ -282,6 +297,79 @@ void PrepareEyes(LootPlayer& player, Creature& khadgar, bool fixed, uint32 first
     Require(!player.IsActiveQuest(Dragon), "Fugitive Dragon opened before the scrying quest reward");
 }
 
+PreparedQueryResult ReadSavedScrying(Player const& player, CharacterDatabaseStatements query)
+{
+    auto* statement = CharacterDatabase.GetPreparedStatement(query);
+    statement->setUInt32(0, player.GetSession()->GetAccountId());
+    statement->setUInt64(1, player.GetGUIDLow());
+    PreparedQueryResult result;
+    auto callback = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback([&](PreparedQueryResult rows) { result = std::move(rows); });
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!callback.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out loading persisted scrying data");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return result;
+}
+
+void CheckSavedEyes(Map& tower, Creature& khadgar, bool baseline)
+{
+    auto schema = CharacterDatabase.Query("SELECT DATABASE()");
+    Require(schema && schema->Fetch()[0].GetString() == "fixture_char", "Scrying reload requires an isolated character schema");
+    auto occupied = CharacterDatabase.Query("SELECT "
+        "(SELECT COUNT(*) FROM character_queststatus WHERE guid IN(359897,359898)) + "
+        "(SELECT COUNT(*) FROM character_queststatus_objectives WHERE guid IN(359897,359898))");
+    Require(occupied && !occupied->Fetch()[0].GetUInt64(), "Scrying reload fixture IDs are already in use");
+    struct SavedRows
+    {
+        ~SavedRows()
+        {
+            CharacterDatabase.DirectExecute("DELETE FROM character_queststatus_objectives WHERE guid=359898 AND quest=35994 AND account=0");
+            CharacterDatabase.DirectExecute("DELETE FROM character_queststatus WHERE guid IN(359897,359898) AND quest=35994 AND account=0");
+        }
+    } rows;
+    LootPlayer stale(KeepSession(tower, "Saved scrying without objective"), tower, 359897, khadgar.GetPosition());
+    LootPlayer earned(KeepSession(tower, "Saved scrying with objective"), tower, 359898, khadgar.GetPosition());
+    auto const* quest = sQuestDataStore->GetQuestTemplate(Eyes);
+    Require(quest && quest->GetObjectives().size() == 1 && quest->GetObjectives().front().ObjectID == EyesObjective &&
+        quest->GetObjectives().front().Amount == 1, "The native scrying objective is missing");
+    CharacterDatabase.DirectPExecute("INSERT INTO character_queststatus (guid,quest,status,timer,account) "
+        "VALUES (359897,35994,%u,0,0),(359898,35994,%u,0,0)", uint32(QUEST_STATUS_COMPLETE), uint32(QUEST_STATUS_COMPLETE));
+    CharacterDatabase.DirectPExecute("INSERT INTO character_queststatus_objectives (guid,quest,objective,data,account) "
+        "VALUES (359898,35994,%d,1,0)", int32(quest->GetObjectives().front().StorageIndex));
+
+    for (auto* player : {&stale, &earned})
+    {
+        PrepareVisitor(*player, RACE_HUMAN);
+        player->SetLevel(100);
+        player->SetRewardedQuest(Blood);
+        player->SetRewardedQuest(Power);
+        (player->*Access(LoadScryingStatusTag{}))(ReadSavedScrying(*player, CHAR_SEL_CHARACTER_QUESTSTATUS));
+        auto const slot = player->FindQuestSlot(Eyes);
+        Require(slot < MAX_QUEST_LOG_SIZE && player->GetQuestStatus(Eyes) == QUEST_STATUS_COMPLETE &&
+            (player->GetQuestSlotState(slot) & QUEST_STATE_COMPLETE), "The saved complete log entry failed to load");
+        (player->*Access(LoadScryingObjectivesTag{}))(ReadSavedScrying(*player, CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES));
+        bool const complete = player == &earned || baseline;
+        Require(player->GetQuestObjectiveData(Eyes, EyesObjective) == (player == &earned ? 1 : 0) &&
+            player->GetQuestStatus(Eyes) == (complete ? QUEST_STATUS_COMPLETE : QUEST_STATUS_INCOMPLETE) &&
+            bool(player->GetQuestSlotState(slot) & QUEST_STATE_COMPLETE) == complete,
+            "Scrying reload did not preserve or recover the expected saved progress");
+        Open(*player, khadgar);
+        Require(bool(player->PlayerTalkClass->GetGossipMenu().GetItem(CastingOption)) == !complete,
+            "The casting option did not match the saved scrying progress");
+    }
+    Require(earned.CanRewardQuest(quest, false), "Reloading earned scrying credit prevented the reward");
+}
+
+void RewardEyes(LootPlayer& player, Creature& khadgar)
+{
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestGiverGUID = khadgar.GetGUID();
+    reward.QuestID = Eyes;
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+}
+
 void CheckEyes(Map& tower, Creature& khadgar, bool fixed)
 {
     auto const* scrying = sSpellMgr->GetSpellScene(EyesScene);
@@ -305,6 +393,21 @@ void CheckEyes(Map& tower, Creature& khadgar, bool fixed)
         std::cout << "EXPECTED COUNTERFACTUAL the native Eyes casting option did not publish package 997\n";
         return;
     }
+
+    bool const savedBaseline = std::getenv("LEGION_KHADGAR_EYES_SAVE_BASELINE") != nullptr;
+    CheckSavedEyes(tower, khadgar, savedBaseline);
+    observer.CompleteQuest(Eyes);
+    Require(observer.GetQuestObjectiveData(Eyes, EyesObjective) == 0, "The legacy status fixture unexpectedly earned scrying credit");
+    RewardEyes(observer, khadgar);
+    if (savedBaseline)
+    {
+        Require(observer.GetQuestRewardStatus(Eyes), "The retained baseline did not reproduce a reward without scrying");
+        std::cout << "EXPECTED COUNTERFACTUAL a saved complete entry had no casting option, and an equivalent online entry was rewarded without scrying\n";
+        return;
+    }
+    CheckIncomplete(observer, "Reward request on an old complete entry", Eyes);
+    Require(!observer.GetQuestRewardStatus(Eyes), "Khadgar rewarded the old entry without scrying");
+    std::cout << "PASS 35994 saved incomplete recovery, saved earned objective and online reward guard\n";
 
     alliance.CastSpell(&alliance, EyesCredit, true);
     Tick(alliance, 20);
@@ -361,10 +464,7 @@ void CheckEyes(Map& tower, Creature& khadgar, bool fixed)
         MoveVisitor(tower, *player, khadgar.GetPosition());
         Open(*player, khadgar);
         Require(!player->PlayerTalkClass->GetGossipMenu().GetItem(CastingOption), "Completed scrying remained selectable");
-        WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
-        reward.QuestGiverGUID = khadgar.GetGUID();
-        reward.QuestID = Eyes;
-        player->GetSession()->HandleQuestGiverChooseReward(reward);
+        RewardEyes(*player, khadgar);
         Require(player->GetQuestRewardStatus(Eyes), "Khadgar did not reward the completed Eyes quest");
         Accept(*player, khadgar, Dragon);
         Require(player->IsActiveQuest(Dragon), "Fugitive Dragon did not open after the scrying reward");

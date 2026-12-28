@@ -63,7 +63,7 @@ struct Chapter
 
 constexpr Chapter AllianceIntro{35989, 167768, AllianceScene, 977, 167842, 83860, 95000, 150000, 24.0f};
 constexpr Chapter HordeIntro{35989, 173155, HordeScene, 1027, 167842, 83860, 95000, 150000, 24.0f};
-constexpr Chapter Scrying{35994, 169316, ScryingScene, 997, 169319, 84690, 50000, 90000, 40.0f};
+constexpr Chapter Scrying{ScryingQuest, 169316, ScryingScene, 997, 169319, ScryingCredit, 50000, 90000, 40.0f};
 constexpr Chapter Upgrade{UpgradeQuest, 169473, UpgradeScene, 1028, 169472, UpgradeComplete, 30000, 180000, 18.0f, &PowerBeam};
 constexpr Chapter SecondScrying{SecondScryingQuest, 169745, SecondScryingScene, 1002, SecondScryingCleanup, SecondScryingCredit, 85000, 160000, 48.0f};
 constexpr Chapter KirinTor{KirinTorQuest, 170197, KirinTorScene, 1008, KirinTorCleanup, KirinTorCredit, 45500, 180000, 24.0f, &KirinTorBeam};

@@ -10,7 +10,9 @@ namespace KhadgarTask
 {
 constexpr uint32 AllianceScene = 825;
 constexpr uint32 HordeScene = 876;
+constexpr uint32 ScryingQuest = 35994;
 constexpr uint32 ScryingScene = 840;
+constexpr uint32 ScryingCredit = 84690;
 constexpr uint32 UpgradeScene = 841;
 constexpr uint32 SecondScryingScene = 845;
 constexpr uint32 SecondScryingQuest = 36005;

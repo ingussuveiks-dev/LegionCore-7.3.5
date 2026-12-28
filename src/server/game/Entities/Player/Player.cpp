@@ -20866,6 +20866,14 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         if (!DraenorShipwright::AtOwnCouncil(*this, *council))
             return false;
 
+    if (quest->GetQuestId() == KhadgarTask::ScryingQuest &&
+        GetQuestObjectiveData(KhadgarTask::ScryingQuest, KhadgarTask::ScryingCredit) < 1)
+    {
+        if (GetQuestStatus(KhadgarTask::ScryingQuest) == QUEST_STATUS_COMPLETE)
+            IncompleteQuest(KhadgarTask::ScryingQuest);
+        return false;
+    }
+
     if (quest->GetQuestId() == KhadgarTask::KirinTorQuest)
     {
         if (!GetQuestObjectiveData(KhadgarTask::KirinTorQuest, KhadgarTask::KirinTorCredit))
@@ -28139,6 +28147,12 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
         }
         while (result->NextRow());
     }
+
+    // Older Eyes of the Archmage saves can be marked complete without the
+    // scrying objective. Restore its casting option after loading objectives.
+    if (GetQuestStatus(KhadgarTask::ScryingQuest) == QUEST_STATUS_COMPLETE &&
+        GetQuestObjectiveData(KhadgarTask::ScryingQuest, KhadgarTask::ScryingCredit) < 1)
+        IncompleteQuest(KhadgarTask::ScryingQuest);
 
     // Collecting a Forge shipment saves its criterion with the payout. The
     // objective can reload from that criterion before the delayed quest
