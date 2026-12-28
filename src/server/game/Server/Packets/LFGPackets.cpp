@@ -90,10 +90,9 @@ void WorldPackets::LFG::ShortageReward::Initialize(::Quest const* quest /*= null
     Mask = 0;
     if (player)
     {
+        RewardMoney = player->GetQuestMoneyReward(quest);
         if (player->getLevel() < sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
             RewardXP = player->GetQuestXPReward(quest);
-        else
-            RewardMoney = player->GetQuestMoneyReward(quest);
     }
 
     RewardSpellID = quest->RewardSpell;
