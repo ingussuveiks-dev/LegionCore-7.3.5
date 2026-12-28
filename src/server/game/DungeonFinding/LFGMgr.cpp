@@ -1917,18 +1917,12 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
         if (draenorRaidFinder && (!rDungeonId || !completedAssignedInstance))
             continue;
 
-        LFGDungeonData const* rDungeon = GetLFGDungeon(rDungeonId, player->GetTeam());
-        if (!rDungeon)
+        LFGDungeonData const* queuedDungeon = GetLFGDungeon(rDungeonId, player->GetTeam());
+        if (!queuedDungeon)
         {
             TC_LOG_DEBUG("lfg.dungeon.finish", "LFGMgr::FinishDungeon: %s dungeon %u does not exist", guid.ToString().c_str(), rDungeonId);
             continue;
         }
-        // if 'random' dungeon is not random nor seasonal, check actual dungeon (it can be raid finder)
-        // if (rDungeon->type != LFG_TYPE_RANDOM && !rDungeon->seasonal)
-        // {
-            // TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [" UI64FMTD "] dungeon %u type %i is not random nor seasonal %i and can't be rewarded, rDungeon->id %i", guid, rDungeonId, rDungeon->type, rDungeon->seasonal, rDungeon->id);
-            // continue;
-        // }
 
         LFGDungeonData const* dungeonDone = GetLFGDungeon(dungeonId, player->GetTeam());
         if (!dungeonDone)
@@ -1942,11 +1936,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
             continue;
         }*/
 
-        // there can be more that 1 non-random dungeon selected, so fall back to current dungeon id
-        //rDungeonId = dungeonDone->random_id;
-        rDungeon = dungeonDone;
-
-        uint32 mapId = dungeonDone ? uint32(dungeonDone->map) : 0;
+        uint32 const mapId = uint32(dungeonDone->map);
 
         if (player->GetMapId() != mapId)
         {
@@ -1961,7 +1951,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
             player->AddDelayedEvent(100, [player]() { player->RewardMisprintedDraenicCoins(); });
 
         // Update achievements
-        if (rDungeon->difficulty == DIFFICULTY_HEROIC)
+        if (dungeonDone->difficulty == DIFFICULTY_HEROIC)
             player->UpdateAchievementCriteria(CRITERIA_TYPE_USE_LFD_TO_GROUP_WITH_PLAYERS, 1);
 
         player->UpdateAchievementCriteria(CRITERIA_TYPE_COMPLETE_INSTANCE, dungeonDone->dbc->GetMaxGroupSize());
@@ -1973,12 +1963,14 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
             continue;
         }
 
-        bool done = reward->RewardPlayer(player, rDungeon, rDungeonId);
+        bool done = reward->RewardPlayer(player, dungeonDone, rDungeonId);
         if (!draenorRaidFinder && rDungeonId != DraenorNumismatics::DraenorRandomHeroic)
             player->AddLfgCooldown(rDungeonId);
 
         TC_LOG_DEBUG("lfg.dungeon.finish", "LFGMgr::FinishDungeon: [" UI64FMTD "] done dungeon %u, %s previously done.", player->GetGUID().GetCounter(), GetDungeon(gguid), done ? " " : " not");
-        LfgPlayerRewardData data = LfgPlayerRewardData(rDungeon->dbc->Entry(), dungeonDone->dbc->Entry(), done, reward);
+        uint32 const actualSlot = dungeonDone->dbc->Entry();
+        uint32 const queuedSlot = completedDungeons.contains(dungeonId) ? actualSlot : queuedDungeon->dbc->Entry();
+        LfgPlayerRewardData data(queuedSlot, actualSlot, done, reward);
 
         if (data.rdungeonEntry && data.sdungeonEntry)
         {
@@ -1989,34 +1981,20 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
                 quest = sQuestDataStore->GetQuestTemplate(data.reward->firstQuest);
 
             WorldPackets::LFG::PlayerReward playerData;
-            playerData.ActualSlot = data.rdungeonEntry;
-            playerData.QueuedSlot = data.sdungeonEntry;
+            playerData.QueuedSlot = data.rdungeonEntry;
+            playerData.ActualSlot = data.sdungeonEntry;
 
             if (quest)
             {
                 playerData.RewardMoney = player->GetQuestMoneyReward(quest);
                 playerData.AddedXP = quest->XPValue(player);
 
-                for (auto const& i : {0, 1, 2, 3})
-                {
-                    WorldPackets::LFG::PlayerReward::PlayerRewards rewards;
-
+                for (uint32 i = 0; i < QUEST_ITEM_COUNT; ++i)
                     if (uint32 itemId = quest->RewardItemId[i])
-                    {
-                        rewards.IsCurrency = false;
-                        rewards.RewardItem = itemId;
-                        rewards.RewardItemQuantity = quest->RewardItemCount[i];
-                    }
-
-                    if (uint32 currency = quest->RewardCurrencyId[i])
-                    {
-                        rewards.IsCurrency = true;
-                        rewards.RewardItemQuantity = quest->RewardCurrencyCount[i] * sDB2Manager.GetCurrencyPrecision(currency);
-                        rewards.BonusCurrency = currency;
-                    }
-
-                    playerData.Players.push_back(rewards);
-                }
+                        playerData.Players.push_back({itemId, quest->RewardItemCount[i], 0, false});
+                for (uint32 i = 0; i < QUEST_REWARD_CURRENCY_COUNT; ++i)
+                    if (uint32 currencyId = quest->RewardCurrencyId[i])
+                        playerData.Players.push_back({currencyId, quest->RewardCurrencyCount[i], 0, true});
             }
             if (data.reward->bonusQuestId)
             {

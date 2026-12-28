@@ -299,8 +299,8 @@ WorldPacket const* WorldPackets::LFG::ProposalUpdate::Write()
 
 WorldPacket const* WorldPackets::LFG::PlayerReward::Write()
 {
-    _worldPacket << ActualSlot;
     _worldPacket << QueuedSlot;
+    _worldPacket << ActualSlot;
     _worldPacket << RewardMoney;
     _worldPacket << AddedXP;
 
