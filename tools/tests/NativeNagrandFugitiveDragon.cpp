@@ -100,6 +100,8 @@ void LoadFugitiveDragon(bool loadTrail = false)
         Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Tarnished Bronze requires isolated trigger data");
     }
     ApplyUpdate("LEGION_NAGRAND_BRONZE_UPDATE");
+    if (std::getenv("LEGION_NAGRAND_BRONZE_BREATH_UPDATE"))
+        ApplyUpdate("LEGION_NAGRAND_BRONZE_BREATH_UPDATE");
 #endif
     }
 #ifdef KAIROZDORMU_POWER_PROBE

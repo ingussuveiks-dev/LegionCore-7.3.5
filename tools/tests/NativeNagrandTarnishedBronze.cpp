@@ -9,6 +9,7 @@ namespace
 {
 constexpr uint32 Spirit = 84744, SpiritCredit = 89324, RoleMenu = 16887, DragonForm = 177428;
 constexpr uint32 VictorySpell = 170975, Ripples = 176464, Bomb = 88360, GreaterSands = 88366;
+constexpr uint32 BreathChannel = 176470, BreathStack = 176473, Petrified = 176475;
 Position const Arena{3742.f, 4070.f, 216.742f, 3.27f};
 constexpr std::array<uint32, 3> RoleAuras{170940, 170989, 170990};
 constexpr std::array<uint32, 3> KhadgarRoles{85591, 85591, 85616};
@@ -105,6 +106,47 @@ Position FindCover(LootPlayer& traveler, Creature& spirit)
             }
         }
     throw std::runtime_error("No usable native rock cover was found inside the Glade arena");
+}
+
+void CheckPetrifyingBreath(LootPlayer& traveler, LootPlayer& observer, Creature& spirit, bool breathBaseline)
+{
+    At(traveler, Trail::Glade);
+    At(observer, Trail::Glade);
+    ObjectGuid const source = spirit.GetGUID();
+    float const front = spirit.GetAngle(&traveler);
+    spirit.SetOrientation(front + float(M_PI));
+    Require(spirit.CastSpell(&spirit, BreathStack, true) == SPELL_CAST_OK && !traveler.HasAura(BreathStack, source),
+        "A breath pulse reached the participant behind the dragon");
+
+    spirit.SetOrientation(front);
+    auto const cast = spirit.CastSpell(&spirit, BreathChannel, false);
+    if (cast != SPELL_CAST_OK)
+        throw std::runtime_error("The native dragon breath cast failed with result " + std::to_string(cast));
+    uint16 highestStack = 0;
+    bool channelStarted = false;
+    for (uint32 elapsed = 0; elapsed < 10500 && highestStack < 5; elapsed += 250)
+    {
+        spirit.Unit::Update(250);
+        channelStarted |= spirit.HasAura(BreathChannel);
+        if (auto* stack = traveler.GetAura(BreathStack, source))
+            highestStack = std::max(highestStack, stack->GetStackAmount());
+        Tick(traveler, 250);
+        if (highestStack < 5)
+            Require(!traveler.HasAura(Petrified), "The breath petrified its target below the authored threshold");
+    }
+    Tick(traveler, 500);
+    Require(channelStarted && highestStack == 5 && !observer.HasAura(BreathStack) && !observer.HasAura(Petrified),
+        "The original breath must reach five stacks on the participant alone");
+    if (breathBaseline)
+    {
+        Require(traveler.HasAura(BreathStack, source) && !traveler.HasAura(Petrified),
+            "The retained encounter unexpectedly petrified the target");
+        std::cout << "EXPECTED COUNTERFACTUAL Kairozdormu applied five native breath stacks without petrification\n";
+        return;
+    }
+    Require(traveler.HasAura(Petrified, source) && traveler.HasUnitState(UNIT_STATE_STUNNED) &&
+        !traveler.HasAura(BreathStack, source), "The fifth stack did not produce and consume the native Petrified effect");
+    std::cout << "PASS the original breath petrified at five stacks and excluded the rear arc and nearby outsider\n";
 }
 
 void CheckRole(Map& map, uint32 role, LootPlayer& observer)
@@ -216,6 +258,13 @@ void CheckRole(Map& map, uint32 role, LootPlayer& observer)
         !traveler.GetQuestObjectiveData(Trail::TarnishedBronze, SpiritCredit), "A scaled one-hit attack skipped the dragon phase");
     TickEncounter(traveler, spirit, 7000);
     Require(spirit.HasAura(DragonForm), "The native dragon transformation was not acknowledged");
+    if (role == 2)
+    {
+        bool const breathBaseline = std::getenv("LEGION_NAGRAND_BRONZE_BREATH_BASELINE") != nullptr;
+        CheckPetrifyingBreath(traveler, observer, spirit, breathBaseline);
+        if (breathBaseline)
+            return;
+    }
     if (role == 1)
     {
         auto const cover = FindCover(traveler, spirit);
@@ -242,6 +291,8 @@ void CheckRole(Map& map, uint32 role, LootPlayer& observer)
         traveler.GetQuestObjectiveData(Trail::TarnishedBronze, SpiritCredit) == 1 &&
         !observer.GetQuestObjectiveData(Trail::TarnishedBronze, SpiritCredit), "The transformed boss death did not credit exactly its owner");
     Require(!traveler.HasAura(RoleAuras[role]), "A completed attempt retained the role aura");
+    Require(!traveler.HasAura(BreathStack, spirit.GetGUID()) && !traveler.HasAura(Petrified, spirit.GetGUID()),
+        "A completed attempt retained the defeated spirit's breath effects");
     At(traveler, Trail::Glade);
     auto* receiver = FindActorAt(traveler, Trail::Khadgar, Trail::Glade);
     Require(receiver && receiver != &giver, "The authentic Glade receiver did not return after combat");
@@ -333,6 +384,8 @@ void CheckBronze()
 #ifndef KAIROZDORMU_BRONZE_BASELINE
     CheckRole(draenor, 1, observer);
     CheckRole(draenor, 2, observer);
+    if (std::getenv("LEGION_NAGRAND_BRONZE_BREATH_BASELINE"))
+        return;
     CheckFailedAttempts(draenor);
 #endif
 }

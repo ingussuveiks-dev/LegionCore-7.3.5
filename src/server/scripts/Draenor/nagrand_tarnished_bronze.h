@@ -15,6 +15,8 @@ constexpr uint32 KhadgarTank = 85591, KhadgarDamage = 85616, ChromieHeal = 85592
 constexpr uint32 ArcaneTank = 88398, SummonArcaneTank = 176466;
 constexpr uint32 TimeBomb = 88360, Sands = 88366, LesserSands = 88384;
 constexpr uint32 DragonForm = 177428, Ripples = 176464;
+constexpr uint32 PetrifyingBreath = 176470, PetrifyingBreathStack = 176473, Petrified = 176475;
+constexpr uint8 PetrificationStacks = 5;
 constexpr uint32 Appearance = 170951, SummonSpirit = 169396;
 constexpr uint32 SandField = 176461, StingingSands = 176119;
 constexpr uint32 DraenorBaseHealth = 97854; // The authored 35x spirit and 3x/0.5x sand elementals share this base.
@@ -387,6 +389,8 @@ private:
         me->CombatStop(true);
         if (owner)
         {
+            owner->RemoveAurasDueToSpell(PetrifyingBreathStack, me->GetGUID());
+            owner->RemoveAurasDueToSpell(Petrified, me->GetGUID());
             if (!victory && IsFightingPlayer(*owner) && _engaged)
             {
                 if (auto* khadgar = Actor(_khadgar))
@@ -547,7 +551,7 @@ private:
                 _events.ScheduleEvent(DragonTail, 13000);
                 break;
             case DragonBreath:
-                DoCastSelf(176470);
+                DoCastSelf(PetrifyingBreath);
                 _events.ScheduleEvent(DragonBreath, 21000);
                 break;
             case DragonRipples:
@@ -725,6 +729,36 @@ class spell_nagrand_kairoz_ripples final : public SpellScript
     }
 };
 
+class spell_nagrand_kairoz_petrifying_breath final : public AuraScript
+{
+    PrepareAuraScript(spell_nagrand_kairoz_petrifying_breath);
+
+    void Petrify(AuraEffect const* effect)
+    {
+        if (GetStackAmount() < PetrificationStacks)
+            return;
+
+        auto* caster = GetCaster();
+        auto* spirit = caster ? caster->ToCreature() : nullptr;
+        auto* target = GetTarget();
+        if (!spirit || spirit->GetEntry() != SpiritOfKairozdormu || !spirit->IsAlive() || !spirit->HasAura(DragonForm) ||
+            !target || !target->IsAlive() || !IsParticipant(*spirit, target) || target->HasAura(Petrified, spirit->GetGUID()))
+            return;
+
+        auto* owner = EncounterOwner(*spirit);
+        if (!owner || !IsFightingPlayer(*owner))
+            return;
+
+        // Petrified is self-targeted and removes the breath stacks itself.
+        target->CastSpell(target, Petrified, true, nullptr, effect, spirit->GetGUID());
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_nagrand_kairoz_petrifying_breath::Petrify, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
 class at_nagrand_stinging_sands final : public AreaTriggerAI
 {
 public:
@@ -770,6 +804,7 @@ void AddSC_nagrand_tarnished_bronze()
     RegisterAuraScript(spell_nagrand_tarnished_role);
     RegisterSpellScript(spell_nagrand_kairoz_victory);
     RegisterSpellScript(spell_nagrand_kairoz_ripples);
+    RegisterAuraScript(spell_nagrand_kairoz_petrifying_breath);
     RegisterAreaTriggerAI(at_nagrand_stinging_sands);
     new player_nagrand_tarnished_bronze();
 }
