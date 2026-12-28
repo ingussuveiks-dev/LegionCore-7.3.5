@@ -16,6 +16,8 @@ void AddSC_boss_twin_ogron();
 
 struct HighmaulWeeklyResetTag { using Type = time_t World::*; friend Type Access(HighmaulWeeklyResetTag); };
 template struct FixtureAccess<HighmaulWeeklyResetTag, &World::m_NextInstanceWeeklyReset>;
+struct HighmaulSaveLootTag { using Type = void (Player::*)(CharacterDatabaseTransaction&); friend Type Access(HighmaulSaveLootTag); };
+template struct FixtureAccess<HighmaulSaveLootTag, &Player::_SaveLootCooldown>;
 struct HighmaulMissionRewardsTag { using Type = void (GarrisonMgr::*)(); friend Type Access(HighmaulMissionRewardsTag); };
 template struct FixtureAccess<HighmaulMissionRewardsTag, &GarrisonMgr::LoadMissionsRewards>;
 
@@ -219,7 +221,10 @@ bool ContainsQuestLoot(LootPlayer& player, Creature& boss, uint32 item, bool tak
                 FillCoinBags(player);
                 player.GetSession()->HandleAutostoreLootItemOpcode(request);
                 Require(player.GetItemCount(item) == before, "A full backpack received the Highmaul quest item");
+                player.GetSession()->DoLootRelease(boss.GetGUID());
                 player.DestroyItemCount(25, player.GetItemCount(25), true);
+                Require(ContainsQuestLoot(player, boss, item, true), "Reopening the original corpse after clearing bags lost the quest drop");
+                return true;
             }
             player.GetSession()->HandleAutostoreLootItemOpcode(request);
             player.GetSession()->HandleAutostoreLootItemOpcode(request);
@@ -238,6 +243,55 @@ bool ContainsQuestLoot(LootPlayer& player, Creature& boss, uint32 item, bool tak
         player.GetSession()->DoLootRelease(boss.GetGUID());
     }
     return found;
+}
+
+void CheckSavedHighmaulLockout(Player& player, Difficulty mode)
+{
+    auto schema = CharacterDatabase.Query("SELECT DATABASE(),@@port");
+    Require(schema && schema->Fetch()[0].GetString() == "fixture_char" && schema->Fetch()[1].GetUInt32() != 3306,
+        "Highmaul lockout persistence requires the isolated character database");
+
+    auto transaction = CharacterDatabase.BeginTransaction();
+    (player.*Access(HighmaulSaveLootTag{}))(transaction);
+    auto commit = CharacterDatabase.AsyncCommitTransaction(transaction);
+    bool saved = false;
+    commit.AfterComplete([&saved](bool success) { saved = success; });
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!commit.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out saving the weekly Highmaul encounters");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    Require(saved, "The native Highmaul loot receipt did not save");
+
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_PLAYER_LOOTCOOLDOWN);
+    statement->setUInt64(0, player.GetGUIDLow());
+    PreparedQueryResult result;
+    auto read = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback([&result](PreparedQueryResult rows) { result = std::move(rows); });
+    deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!read.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out reloading the weekly Highmaul encounters");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    Require(bool(result), "The native login query did not find the Highmaul loot receipts");
+    player.ResetLootCooldown();
+    (player.*Access(CoinLoadReceipt{}))(std::move(result));
+
+    // Test the boundary on the fixture clock and restore it before the alternate-difficulty kill.
+    struct RestoreClock
+    {
+        time_t Original = GameTime::GameTime;
+        ~RestoreClock() { GameTime::GameTime = Original; }
+    } restoreClock;
+    time_t const reset = sWorld->getNextInstanceWeeklyReset();
+    for (auto const& [entry, spawn, item] : Bosses)
+    {
+        GameTime::GameTime = reset - 1;
+        Require(player.IsPlayerLootCooldown(entry, TYPE_CREATURE, mode), "A saved Highmaul receipt expired before reset");
+        GameTime::GameTime = reset;
+        Require(!player.IsPlayerLootCooldown(entry, TYPE_CREATURE, mode), "A saved Highmaul receipt remained locked through reset");
+    }
 }
 
 void CheckHighmaulBaseline()
@@ -378,7 +432,7 @@ void CheckRaidMode(Map& tower, Creature& khadgar, size_t modeIndex)
 
             Require(!traveler.GetItemCount(item) && !member.GetItemCount(item), "The encounter bypassed native inventory loot");
             Require(!ContainsQuestLoot(traveler, *boss, item == Tome ? Sigil : Tome), "The Highmaul boss produced the other boss's item");
-            Require(ContainsQuestLoot(traveler, *boss, item, true, item == Tome), "Missing first-kill loot, including full-bag retry");
+            Require(ContainsQuestLoot(traveler, *boss, item, true, true), "Missing first-kill loot, including full-bag retry");
             Require(ContainsQuestLoot(member, *boss, item, true), "The first looter consumed the other raid member's quest item");
             Require(traveler.IsPlayerLootCooldown(entry, TYPE_CREATURE, mode) && late.IsPlayerLootCooldown(entry, TYPE_CREATURE, mode) &&
                 !outsider.IsPlayerLootCooldown(entry, TYPE_CREATURE, mode), "The weekly kill receipt did not follow actual raid eligibility");
@@ -386,6 +440,7 @@ void CheckRaidMode(Map& tower, Creature& khadgar, size_t modeIndex)
         visit.Leave();
         if (first)
         {
+            CheckSavedHighmaulLockout(late, mode);
             late.SetRewardedQuest(Upgrade);
             Accept(late, khadgar, Empire);
             Require(late.IsActiveQuest(Empire), "A valid later quest acceptance was denied");
@@ -420,7 +475,7 @@ void CheckRaidMode(Map& tower, Creature& khadgar, size_t modeIndex)
         Require(player->IsActiveQuest(Scrying), "Both rewarded Highmaul quests did not open The Scrying Game");
     }
     Require(!late.GetItemCount(Tome) && !late.GetItemCount(Sigil), "Changing raid difficulty reopened the same weekly encounter quest loot");
-    std::cout << "PASS Highmaul difficulty " << unsigned(difficulty) << " exact bosses, pet, two raid looters, weekly rekill and Khadgar turn-in\n";
+    std::cout << "PASS Highmaul difficulty " << unsigned(difficulty) << " exact bosses, corpse reopen, saved weekly rekill and Khadgar turn-in\n";
 }
 
 void CheckHighmaul()
