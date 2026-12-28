@@ -50,7 +50,7 @@ Stock ReadZootiStock(LootPlayer& player, Creature const& vendor)
     uint8 reason;
     uint32 count;
     *inventory >> recipient >> reason >> count;
-    Require(recipient == vendor.GetGUID() && !reason && count <= 6, "Unexpected Zooti vendor response header");
+    Require(recipient == vendor.GetGUID() && !reason && count <= MAX_VENDOR_ITEMS, "Unexpected Zooti vendor response header");
     Stock stock;
     for (uint32 i = 0; i < count; ++i)
     {
@@ -65,7 +65,7 @@ Stock ReadZootiStock(LootPlayer& player, Creature const& vendor)
     return stock;
 }
 
-void BuyRing(LootPlayer& player, Creature const& vendor, uint32 ring, uint32 slot, uint64 expectedCost)
+void BuyRing(LootPlayer& player, Creature const& vendor, uint32 ring, uint32 slot, uint64 expectedCost, uint32 itemLevel = 735)
 {
     uint64 const before = player.GetMoney();
     uint32 const owned = player.GetItemCount(ring, true);
@@ -84,8 +84,8 @@ void BuyRing(LootPlayer& player, Creature const& vendor, uint32 ring, uint32 slo
     if (expectedCost)
     {
         Item const* item = player.GetItemByEntry(ring);
-        Require(item && item->GetOwnerGUID() == player.GetGUID() && item->GetItemLevel() == 735 &&
-            item->IsSoulBound() && !item->IsEquipped(), "The ring must be stored as its original bound level 735 item");
+        Require(item && item->GetOwnerGUID() == player.GetGUID() && item->GetItemLevel() == itemLevel &&
+            item->IsSoulBound() && !item->IsEquipped(), "The ring must be stored as the original bound item for that stage");
     }
 }
 
@@ -177,6 +177,7 @@ void CheckZootiRings()
 }
 }
 
+#ifndef ZOOTI_LEGENDARY_RING_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     OpenSSLCrypto::threadsSetup(".");
@@ -185,3 +186,4 @@ int main(int argc, char** argv)
     OpenSSLCrypto::threadsCleanup();
     return status;
 }
+#endif
