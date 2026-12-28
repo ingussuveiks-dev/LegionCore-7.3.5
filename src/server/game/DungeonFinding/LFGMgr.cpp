@@ -1974,7 +1974,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
         }
 
         bool done = reward->RewardPlayer(player, rDungeon, rDungeonId);
-        if (!draenorRaidFinder)
+        if (!draenorRaidFinder && rDungeonId != DraenorNumismatics::DraenorRandomHeroic)
             player->AddLfgCooldown(rDungeonId);
 
         TC_LOG_DEBUG("lfg.dungeon.finish", "LFGMgr::FinishDungeon: [" UI64FMTD "] done dungeon %u, %s previously done.", player->GetGUID().GetCounter(), GetDungeon(gguid), done ? " " : " not");
@@ -3169,11 +3169,11 @@ bool LfgReward::RewardPlayer(Player* player, LFGDungeonData const* randomDungeon
             if (!player)
                 return;
 
-            if (randomDungeon && randomDungeon->IsDraenorRaidFinder())
+            if (dungeonId == DraenorNumismatics::DraenorRandomHeroic || (randomDungeon && randomDungeon->IsDraenorRaidFinder()))
             {
                 if (player->IsLfgCooldown(dungeonId))
                     return;
-                player->RewardWeeklyRaidFinderQuest(quest, dungeonId);
+                player->RewardDraenorFinderQuest(quest, dungeonId);
             }
             else
                 player->RewardQuest(quest, 0, nullptr, false);

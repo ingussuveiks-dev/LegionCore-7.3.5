@@ -13,3 +13,5 @@ The final linker map identifies `LFGMgr.obj` for completion admission, `Player.o
 The ignored `build-extractors/bin/Release/fixed/2026-12-28-draenor-valor/` archive contains 203 hash-verified files. Its diagnostic manifest SHA-256 is `E6225C42F4F136AB8898DE3F0B5A92465D8ACEDD78F8203EA41CD8A6916724FA`. Cleanup removed 15 redundant build and superseded rollback files totaling 572,647,267 bytes. The deletion manifest SHA-256 is `F77FAEB3E612F43C0B1737D84AFE54FA0DCFB23847BBFDB7F5D85D49AC1E6621`. The canonical runtime, active link inputs, existing mixed error log and both recent rollback pairs passed post-cleanup hash checks.
 
 The Raid Finder follow-up restored the weekly reward for each completed wing. The Iron Docks daily Valor and Numismatics probes passed again with the same final link inputs. [Raid Finder Valor audit](draenor-ring-raid-finder-valor-2026-12-28.md)
+
+The daily persistence follow-up saves the first reward and its cooldown in the same character transaction. [Heroic Valor persistence audit](draenor-ring-heroic-valor-persistence-2026-12-28.md)

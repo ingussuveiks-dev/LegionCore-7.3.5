@@ -60,6 +60,37 @@ void SaveValor(LootPlayer& player)
     Require(saved, "The native cooldown and currency transaction failed");
 }
 
+void CheckPersistedValor(LootPlayer const& player, uint32 amount, time_t deadline)
+{
+    for (unsigned attempt = 0; attempt < 300; ++attempt)
+    {
+        auto balance = CharacterDatabase.PQuery("SELECT c.total_count,COALESCE(l.respawnTime,0) FROM character_currency c "
+            "LEFT JOIN character_lfg_cooldown l ON c.guid=l.guid AND l.dungeonId=%u WHERE c.guid=" UI64FMTD " AND c.currency=%u",
+            RandomHeroic, player.GetGUIDLow(), Valor);
+        if (balance && balance->Fetch()[0].GetUInt32() == amount && balance->Fetch()[1].GetUInt32() == uint32(deadline))
+            return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    Require(false, "The persisted daily currency and cooldown do not match the native reward");
+}
+
+void ReloadValorCooldown(LootPlayer& player)
+{
+    player.ResetLootCooldown();
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_PLAYER_LFGCOOLDOWN);
+    statement->setUInt64(0, player.GetGUIDLow());
+    auto query = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback([&player](PreparedQueryResult rows) {
+        (player.*Access(ValorLoadCooldown{}))(std::move(rows));
+    });
+    for (unsigned attempt = 0; attempt < 300; ++attempt)
+    {
+        if (query.InvokeIfReady())
+            return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    Require(false, "The native login query did not finish");
+}
+
 void PrepareCompletion(LootPlayer& player, ObjectGuid party)
 {
     (sLFGMgr->*Access(CoinSelection{}))(player.GetGUID(), { RandomHeroic }, RandomHeroic);
@@ -75,6 +106,20 @@ void CheckValor(LootPlayer& player, InstanceMap& map, ObjectGuid party)
     Require(player.GetCurrency(Valor) == 100 && player.IsQuestDFRewarded(FirstReward) && player.IsLfgCooldown(RandomHeroic),
         "Real Iron Docks did not award the configured first daily 100 Valor");
 
+    if (std::getenv("LEGION_DRAENOR_VALOR_ATOMIC_BASELINE"))
+    {
+        CheckPersistedValor(player, 100, 0);
+        ReloadValorCooldown(player);
+        Require(!player.IsLfgCooldown(RandomHeroic), "The old reward should have saved currency without the cooldown");
+        PrepareCompletion(player, party);
+        sLFGMgr->FinishDungeon(party, HeroicIronDocks, &map);
+        Tick(player, 200);
+        Require(player.GetCurrency(Valor) == 200, "Reloading the old state did not reproduce a second same-day reward");
+        CheckPersistedValor(player, 200, 0);
+        std::cout << "EXPECTED COUNTERFACTUAL reloading a saved first reward reopened 100 Valor on the same day\n";
+        return;
+    }
+
     sLFGMgr->FinishDungeon(party, HeroicIronDocks, &map);
     Tick(player, 200);
     Require(player.GetCurrency(Valor) == 100, "Duplicate completion paid extra Valor");
@@ -85,20 +130,10 @@ void CheckValor(LootPlayer& player, InstanceMap& map, ObjectGuid party)
     Require(player.GetCurrency(Valor) == 100 && player.IsQuestDFRewarded(RepeatReward),
         "Another heroic on the same day lost the ordinary repeat reward or paid extra Valor");
 
-    SaveValor(player);
-    auto rows = CharacterDatabase.PQuery("SELECT dungeonId,respawnTime FROM character_lfg_cooldown WHERE guid=" UI64FMTD,
-        player.GetGUIDLow());
-    Require(rows && rows->GetRowCount() == 1 && rows->Fetch()[0].GetUInt32() == RandomHeroic &&
-        rows->Fetch()[1].GetUInt32() == uint32(baseline ? now + HOUR : daily), "The cooldown record did not use the expected clock");
-
-    player.ResetLootCooldown();
-    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_PLAYER_LFGCOOLDOWN);
-    statement->setUInt64(0, player.GetGUIDLow());
-    auto query = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback([&player](PreparedQueryResult rows) {
-        (player.*Access(ValorLoadCooldown{}))(std::move(rows));
-    });
-    for (unsigned attempt = 0; attempt < 300 && !query.InvokeIfReady(); ++attempt)
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (baseline)
+        SaveValor(player);
+    CheckPersistedValor(player, 100, baseline ? now + HOUR : daily);
+    ReloadValorCooldown(player);
     Require(player.IsLfgCooldown(RandomHeroic), "Login lost an active cooldown");
 
     if (baseline)
@@ -113,6 +148,13 @@ void CheckValor(LootPlayer& player, InstanceMap& map, ObjectGuid party)
         std::cout << "EXPECTED COUNTERFACTUAL expired LFG row blocked the next 100 Valor\n";
         return;
     }
+
+    PrepareCompletion(player, party);
+    sLFGMgr->FinishDungeon(party, HeroicIronDocks, &map);
+    Tick(player, 200);
+    Require(player.GetCurrency(Valor) == 100 && player.IsQuestDFRewarded(RepeatReward),
+        "A native cooldown reload reopened the same-day reward");
+    CheckPersistedValor(player, 100, daily);
 
     player.ResetLootCooldown(true);
     Require(player.IsLfgCooldown(RandomHeroic), "Instance reset dropped an active daily cooldown");
@@ -133,14 +175,11 @@ void CheckValor(LootPlayer& player, InstanceMap& map, ObjectGuid party)
     Tick(player, 200);
     Require(player.GetCurrency(Valor) == 200 && player.IsLfgCooldown(RandomHeroic),
         "The genuine completion on the next day did not award another 100 Valor");
-    SaveValor(player);
-    auto const balance = CharacterDatabase.PQuery("SELECT total_count FROM character_currency WHERE guid=" UI64FMTD " AND currency=%u",
-        player.GetGUIDLow(), Valor);
-    Require(balance && balance->Fetch()[0].GetUInt32() == 200, "The two daily Valor rewards were not saved");
+    CheckPersistedValor(player, 200, daily + DAY);
     GameTime::GameTime = now;
     sWorld->*Access(CoinResetClock{}) = daily;
     sWorld->*Access(ValorInstanceReset{}) = now + HOUR;
-    std::cout << "PASS native first and repeat rewards, persisted clock, exact instance and next-day Valor\n";
+    std::cout << "PASS native first and repeat rewards, currency and cooldown saved together, exact instance and next-day Valor\n";
 }
 
 void CheckDraenorHeroicValor()

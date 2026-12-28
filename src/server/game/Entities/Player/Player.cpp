@@ -22024,9 +22024,9 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     RewardQuestInternal(quest, reward, questGiver, announce, 0);
 }
 
-void Player::RewardWeeklyRaidFinderQuest(Quest const* quest, uint32 wingId)
+void Player::RewardDraenorFinderQuest(Quest const* quest, uint32 dungeonId)
 {
-    RewardQuestInternal(quest, 0, nullptr, false, wingId);
+    RewardQuestInternal(quest, 0, nullptr, false, dungeonId);
 }
 
 void Player::RewardDraenorMythicValor(uint32 dungeonId)
@@ -22046,7 +22046,7 @@ void Player::RewardDraenorMythicValor(uint32 dungeonId)
     CharacterDatabase.CommitTransaction(transaction);
 }
 
-void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* questGiver, bool announce, uint32 weeklyRaidWing)
+void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* questGiver, bool announce, uint32 draenorFinderDungeon)
 {
     uint32 const quest_id = quest->GetQuestId();
     if (quest_id == KezanLifeSavings::Quest &&
@@ -22407,10 +22407,13 @@ void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* ques
     // survive a restart while the chosen reward still awaited the next save.
     SaveInventoryAndGoldToDB(rewardTrans);
     _SaveQuestStatus(rewardTrans);
-    if (weeklyRaidWing)
+    if (draenorFinderDungeon)
     {
-        SetWeeklyLfgCooldown(weeklyRaidWing);
-        SaveLfgCooldowns(rewardTrans, weeklyRaidWing);
+        if (draenorFinderDungeon == DraenorNumismatics::DraenorRandomHeroic)
+            AddLfgCooldown(draenorFinderDungeon);
+        else
+            SetWeeklyLfgCooldown(draenorFinderDungeon);
+        SaveLfgCooldowns(rewardTrans, draenorFinderDungeon);
     }
     // Keep these daily lockouts in the same transaction as their rewards.
     if (TanaanPlanningMap::ForOil(quest_id) || TanaanPlanningMap::ForTask(quest_id) || TanaanPlanningMap::IsFollowup(quest_id) ||
