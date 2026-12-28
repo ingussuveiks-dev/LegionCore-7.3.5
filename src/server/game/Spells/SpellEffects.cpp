@@ -44,6 +44,7 @@
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "DraenorRingInfusion.h"
+#include "HighmaulRingLoot.h"
 #include "ElementalPowerExtraction.h"
 #include "KezanBankHeist.h"
 #include "KezanLifeSavings.h"
@@ -3411,6 +3412,12 @@ void Spell::DoCreateItem(uint32 /*effIndex*/, uint32 itemtype, std::vector<uint3
         return;
 
     Player* player = unitTarget->ToPlayer();
+    bool const openingCluster = m_spellInfo->Id == HighmaulRingLoot::OpenAbrogatorCluster && m_CastItem &&
+        m_CastItem->GetEntry() == HighmaulRingLoot::AbrogatorCluster;
+    if (openingCluster && (player != m_caster || itemtype != HighmaulRingLoot::AbrogatorStone ||
+        damage != int32(HighmaulRingLoot::AbrogatorClusterStones) || !m_CastItem->IsInWorld() ||
+        player->GetItemByGuid(m_castItemGUID) != m_CastItem || !Player::IsInventoryPos(m_CastItem->GetPos())))
+        return;
 
     uint32 newitemid = itemtype;
     ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(newitemid);
@@ -3424,7 +3431,7 @@ void Spell::DoCreateItem(uint32 /*effIndex*/, uint32 itemtype, std::vector<uint3
 
     if (num_to_add < 1)
         num_to_add = 1;
-    if (num_to_add > pProto->GetMaxStackSize())
+    if (!openingCluster && num_to_add > pProto->GetMaxStackSize())
         num_to_add = pProto->GetMaxStackSize();
 
     // init items_count to 1, since 1 item will be created regardless of specialization
@@ -3434,7 +3441,7 @@ void Spell::DoCreateItem(uint32 /*effIndex*/, uint32 itemtype, std::vector<uint3
     // the maximum number of created additional items
     uint8 additionalMaxNum = 0;
     // get the chance and maximum number for creating extra items
-    if (canCreateExtraItems(player, m_spellInfo->Id, additionalCreateChance, additionalMaxNum))
+    if (!openingCluster && canCreateExtraItems(player, m_spellInfo->Id, additionalCreateChance, additionalMaxNum))
     {
         // roll with this chance till we roll not to create or we create the max num
         while (roll_chance_f(additionalCreateChance) && items_count <= additionalMaxNum)
@@ -3451,7 +3458,7 @@ void Spell::DoCreateItem(uint32 /*effIndex*/, uint32 itemtype, std::vector<uint3
     if (msg != EQUIP_ERR_OK)
     {
         // convert to possible store amount
-        if (msg == EQUIP_ERR_INV_FULL || msg == EQUIP_ERR_ITEM_MAX_COUNT)
+        if (!openingCluster && (msg == EQUIP_ERR_INV_FULL || msg == EQUIP_ERR_ITEM_MAX_COUNT))
             num_to_add -= no_space;
         else
         {
@@ -3472,6 +3479,9 @@ void Spell::DoCreateItem(uint32 /*effIndex*/, uint32 itemtype, std::vector<uint3
             player->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND);
             return;
         }
+
+        if (openingCluster)
+            TakeCastItem(true);
 
         if (Guild* guild = sGuildMgr->GetGuildById(player->GetGuildId()))
         {

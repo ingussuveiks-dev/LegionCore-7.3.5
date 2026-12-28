@@ -49,12 +49,10 @@ struct StoneRaidGroup
     }
 };
 
-void OpenAbrogatorCluster(LootPlayer& player)
+void UseAbrogatorCluster(LootPlayer& player)
 {
     auto* cluster = player.GetItemByEntry(AbrogatorCluster);
     Require(cluster, "The genuine Highmaul cluster did not reach inventory");
-    uint32 const before = player.GetItemCount(Stone);
-    uint32 const clusters = player.GetItemCount(AbrogatorCluster);
     WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
     use.itemGUID = cluster->GetGUID();
     use.bagIndex = cluster->GetBagSlot();
@@ -63,8 +61,49 @@ void OpenAbrogatorCluster(LootPlayer& player)
     player.SetMovedUnit(&player);
     player.GetSession()->HandleUseItemOpcode(use);
     Tick(player, 3000);
+}
+
+void OpenAbrogatorCluster(LootPlayer& player)
+{
+    uint32 const before = player.GetItemCount(Stone);
+    uint32 const clusters = player.GetItemCount(AbrogatorCluster);
+    UseAbrogatorCluster(player);
     Require(player.GetItemCount(Stone) == before + 5 && player.GetItemCount(AbrogatorCluster) == clusters - 1,
         "Native item use did not exchange one Abrogator Cluster for exactly five stones");
+}
+
+void CheckClusterSpace(LootPlayer& player, bool baseline)
+{
+    auto const* stone = sObjectMgr->GetItemTemplate(Stone);
+    Require(stone && stone->GetMaxStackSize() > player.GetItemCount(Stone) + 1,
+        "The fixture needs an existing stone stack with room for one more item");
+    uint32 const extra = stone->GetMaxStackSize() - 1 - player.GetItemCount(Stone);
+    Require(player.AddItem(Stone, extra), "Could not fill the original stone stack");
+    FillCoinBags(player);
+
+    ItemPosCountVec destinations;
+    Require(player.CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, Stone, 1) == EQUIP_ERR_OK,
+        "The full backpack must allow one additional stone in the existing stack");
+    destinations.clear();
+    Require(player.CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, Stone, 5) == EQUIP_ERR_INV_FULL,
+        "The full backpack must refuse the complete cluster payout");
+    uint32 const stones = player.GetItemCount(Stone);
+    uint32 const clusters = player.GetItemCount(AbrogatorCluster);
+    UseAbrogatorCluster(player);
+    if (baseline)
+    {
+        Require(player.GetItemCount(AbrogatorCluster) == clusters - 1 && player.GetItemCount(Stone) == stones + 1,
+            "The previous build did not reproduce consumption with an incomplete payout");
+        std::cout << "EXPECTED COUNTERFACTUAL the full backpack consumed a cluster and stored one of its five stones\n";
+        return;
+    }
+    Require(player.GetItemCount(Stone) == stones && player.GetItemCount(AbrogatorCluster) == clusters,
+        "A full backpack partially paid out or consumed the original cluster");
+    player.DestroyItemCount(25, 1, true);
+    OpenAbrogatorCluster(player);
+    player.DestroyItemCount(25, player.GetItemCount(25), true);
+    player.DestroyItemCount(Stone, extra, true);
+    std::cout << "PASS full bags preserve the cluster, then one free slot allows all five stones on retry\n";
 }
 
 Creature& KillStoneBoss(InstanceMap& raid, Source const& source, LootPlayer& killer, std::span<LootPlayer*> players, bool pet)
@@ -225,7 +264,7 @@ void ReadStoneAccountQuests(LootPlayer& player)
     }
 }
 
-void CheckStoneCatchup(Map& tower, Creature& khadgar, bool fixed)
+void CheckStoneCatchup(Map& tower, Creature& khadgar, bool fixed, bool capacityBaseline)
 {
     constexpr uint32 CompletedAccount = 862011, FreshAccount = 862012;
     {
@@ -293,7 +332,12 @@ void CheckStoneCatchup(Map& tower, Creature& khadgar, bool fixed)
             "Both eligible raiders must separately claim the alternate cluster roll");
         Require(ContainsQuestLoot(alt, phemos, Stone, fixed) == fixed && !ContainsQuestLoot(first, phemos, Stone) &&
             noLoot(alt, phemos) && noLoot(first, phemos), "Only the alternate may claim the one loose bonus stone alongside the cluster");
-        OpenAbrogatorCluster(alt);
+        if (fixed)
+            CheckClusterSpace(alt, capacityBaseline);
+        else
+            OpenAbrogatorCluster(alt);
+        if (capacityBaseline)
+            return;
         OpenAbrogatorCluster(first);
         Require(alt.GetItemCount(Stone) == 11 + 2 * extra && first.GetItemCount(Stone) == 11,
             "The twin cluster must still contain five stones for both recipients");
@@ -339,7 +383,8 @@ void CheckAbrogatorStones()
     if (auto const* catchup = std::getenv("LEGION_HIGHMAUL_STONE_CATCHUP"); catchup && *catchup)
     {
         Require(fixed && forceCluster, "The focused account probe requires the released loot tables with the alternate cluster roll");
-        CheckStoneCatchup(tower, *khadgar, std::string_view(catchup) == "fixed");
+        CheckStoneCatchup(tower, *khadgar, std::string_view(catchup) == "fixed",
+            std::getenv("LEGION_HIGHMAUL_CLUSTER_SPACE_BASELINE") != nullptr);
         return;
     }
     for (size_t index = 0; index < (fixed && !forceCluster ? Difficulties.size() : 1); ++index)

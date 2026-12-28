@@ -9,6 +9,8 @@ namespace HighmaulRingLoot
 constexpr uint32 MapId = 1228;
 constexpr uint32 AbrogatorStone = 115280;
 constexpr uint32 AbrogatorCluster = 115981;
+constexpr uint32 OpenAbrogatorCluster = 170648;
+constexpr uint32 AbrogatorClusterStones = 5;
 
 struct Source
 {

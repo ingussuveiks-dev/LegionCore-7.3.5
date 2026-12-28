@@ -32,6 +32,7 @@
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipwright.h"
 #include "DraenorRingInfusion.h"
+#include "HighmaulRingLoot.h"
 #include "KezanBankHeist.h"
 #include "KezanLifeSavings.h"
 #include "KezanFootbomb.h"
@@ -6704,6 +6705,9 @@ void Spell::TakeCastItem(bool questEffectSucceeded)
     if (!questEffectSucceeded && m_spellInfo->Id == DraenorRingInfusion::SpellId && m_CastItem->GetEntry() == DraenorRingInfusion::Crystal)
         return;
 
+    if (!questEffectSucceeded && m_spellInfo->Id == HighmaulRingLoot::OpenAbrogatorCluster && m_CastItem->GetEntry() == HighmaulRingLoot::AbrogatorCluster)
+        return;
+
     // TODO : research spell attributes or item flags
     bool alwaysDestroy = false;
     if (m_spellInfo->HasEffect(SPELL_EFFECT_GIVE_CURRENCY) || m_spellInfo->HasEffect(SPELL_EFFECT_GIVE_REPUTATION) || m_spellInfo->HasEffect(SPELL_EFFECT_ADD_GARRISON_FOLLOWER) || m_spellInfo->HasEffect(SPELL_EFFECT_LEARN_GARRISON_BUILDING))
@@ -9996,7 +10000,10 @@ SpellCastResult Spell::CheckItems()
                 if (!IsTriggered() && m_spellInfo->GetEffect(i, m_diffMode)->ItemType)
                 {
                     ItemPosCountVec dest;
-                    InventoryResult msg = caster->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, m_spellInfo->GetEffect(i, m_diffMode)->ItemType, 1);
+                    bool const openingCluster = m_spellInfo->Id == HighmaulRingLoot::OpenAbrogatorCluster && m_CastItem &&
+                        m_CastItem->GetEntry() == HighmaulRingLoot::AbrogatorCluster;
+                    uint32 const count = openingCluster ? HighmaulRingLoot::AbrogatorClusterStones : 1;
+                    InventoryResult msg = caster->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, m_spellInfo->GetEffect(i, m_diffMode)->ItemType, count);
                     if (msg != EQUIP_ERR_OK)
                     {
                         ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(m_spellInfo->GetEffect(i, m_diffMode)->ItemType);
