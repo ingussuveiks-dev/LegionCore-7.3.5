@@ -3877,7 +3877,8 @@ void World::ResetLootCooldown()
         raid[0].SoulConduit, raid[0].FelConduit, uint32(raid[0].Mode),
         raid[1].SoulConduit, raid[1].FelConduit, uint32(raid[1].Mode),
         raid[2].SoulConduit, raid[2].FelConduit, uint32(raid[2].Mode));
-    CharacterDatabase.Execute("DELETE FROM character_lfg_cooldown WHERE respawnTime != 0");
+    CharacterDatabase.PExecute("DELETE FROM character_lfg_cooldown WHERE respawnTime != 0 AND respawnTime <= " UI64FMTD,
+        uint64(GameTime::GetGameTime()));
 
     for (SessionMap::const_iterator itr = m_sessions.begin(); itr != m_sessions.end(); ++itr)
         if (auto player = itr->second->GetPlayer())

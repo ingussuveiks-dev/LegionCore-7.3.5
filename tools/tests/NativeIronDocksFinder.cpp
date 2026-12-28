@@ -140,7 +140,8 @@ void KillDocksActor(LootPlayer& player, uint32 entry, uint64 spawn, bool petFini
     Require(!actor->IsAlive(), "Original Iron Docks actor did not die through the native dispatcher");
 }
 
-void CheckDocks(Map& city, uint64 guid, uint8 race, bool heroic, bool fixed, bool reversed)
+void CheckDocks(Map& city, uint64 guid, uint8 race, bool heroic, bool fixed, bool reversed,
+    void (*checkReward)(LootPlayer&, InstanceMap&, ObjectGuid) = nullptr)
 {
     Difficulty const mode = heroic ? DIFFICULTY_HEROIC : DIFFICULTY_NORMAL;
     uint32 const assigned = heroic ? 857 : 821;
@@ -230,6 +231,8 @@ void CheckDocks(Map& city, uint64 guid, uint8 race, bool heroic, bool fixed, boo
         CheckIncrease(0, player);
     else
         Require(!player.GetItemCount(Coin), "Normal completion should keep the standard reward without Heroic coins");
+    if (checkReward)
+        checkReward(player, map, party);
     std::cout << "PASS all four Iron Docks encounters, standard reward and expected coins=" << player.GetItemCount(Coin)
         << " difficulty=" << uint32(mode) << '\n';
 }
@@ -264,4 +267,6 @@ void CheckIronDocksFinder()
 }
 }
 
+#ifndef IRON_DOCKS_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckIronDocksFinder, false); }
+#endif

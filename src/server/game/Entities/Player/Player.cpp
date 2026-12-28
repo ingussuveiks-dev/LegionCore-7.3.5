@@ -28537,7 +28537,13 @@ void Player::ResetLootCooldown(bool preserveActiveQuestRewards)
             }
         }
     }
-    m_playerLfgCooldown.clear();
+    if (preserveActiveQuestRewards)
+        std::erase_if(m_playerLfgCooldown, [](auto const& entry)
+        {
+            return entry.second.respawnTime && entry.second.respawnTime <= GameTime::GetGameTime();
+        });
+    else
+        m_playerLfgCooldown.clear();
 }
 
 void Player::AddPlayerLootCooldown(uint32 entry, uint32 guid, uint8 type/* = 0*/, bool respawn/* = true*/, uint8 diff/* = 0*/)
@@ -28675,6 +28681,12 @@ void Player::AddLfgCooldown(uint32 dungeonId)
             break;
     }
 
+    if (dungeonId == DraenorNumismatics::DraenorRandomHeroic)
+    {
+        time_t const reset = sWorld->GetNextDailyQuestsResetTime();
+        respawnTime = uint32(reset + (reset <= GameTime::GetGameTime() ? DAY : 0));
+    }
+
     playerLfgCooldown& lfgCooldown = m_playerLfgCooldown[dungeonId];
     lfgCooldown.dungeonId = dungeonId;
     lfgCooldown.respawnTime = respawnTime;
@@ -28683,7 +28695,9 @@ void Player::AddLfgCooldown(uint32 dungeonId)
 
 bool Player::IsLfgCooldown(uint32 dungeonId)
 {
-    return m_playerLfgCooldown.find(dungeonId) != m_playerLfgCooldown.end();
+    auto const cooldown = m_playerLfgCooldown.find(dungeonId);
+    return cooldown != m_playerLfgCooldown.end() &&
+        (!cooldown->second.respawnTime || cooldown->second.respawnTime > GameTime::GetGameTime());
 }
 
 void Player::RewardMisprintedDraenicCoins()

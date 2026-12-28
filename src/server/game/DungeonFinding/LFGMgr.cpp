@@ -1926,9 +1926,13 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
             continue;
         }
 
-        if (activeHeroic && player->GetMap() == completedMap && GetNumismaticsQueue(completedDungeons, *dungeonDone))
-            if (Group const* group = player->GetGroup(); group && group->isLFGGroup() && group->GetGUID() == gguid)
-                player->AddDelayedEvent(100, [player]() { player->RewardMisprintedDraenicCoins(); });
+        Group const* group = player->GetGroup();
+        bool const completedRandomHeroic = activeHeroic && player->GetMap() == completedMap &&
+            GetNumismaticsQueue(completedDungeons, *dungeonDone) && group && group->isLFGGroup() && group->GetGUID() == gguid;
+        if (rDungeonId == DraenorNumismatics::DraenorRandomHeroic && !completedRandomHeroic)
+            continue;
+        if (completedRandomHeroic)
+            player->AddDelayedEvent(100, [player]() { player->RewardMisprintedDraenicCoins(); });
 
         // Update achievements
         if (rDungeon->difficulty == DIFFICULTY_HEROIC)
