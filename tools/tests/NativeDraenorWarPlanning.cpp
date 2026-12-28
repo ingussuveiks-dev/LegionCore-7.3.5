@@ -55,6 +55,17 @@ LONG WINAPI WarPlanningCrashTrace(EXCEPTION_POINTERS* error)
     return CrashTrace(error);
 }
 
+struct UnloadManagedMaps
+{
+    ~UnloadManagedMaps()
+    {
+        for (auto const* entry : sMapStore)
+            if (sMapMgr->FindBaseMap(entry->ID))
+                std::cout << "POINT stopping native base-map updates for map " << entry->ID << '\n';
+        sMapMgr->UnloadAll();
+    }
+};
+
 void RequireStoredWarReward(LootPlayer const& player, uint32 quest, uint32 balance, bool expectedReceipt)
 {
     for (unsigned attempt = 0; attempt < 300; ++attempt)
@@ -92,7 +103,7 @@ void ReadWarLoginReceipts(LootPlayer& player)
     Require(false, "The native daily quest login query did not finish");
 }
 
-void LoadWarPlanning(bool baseline)
+void LoadWarPlanning(bool baseline, void (*loadAdditionalQuestInputs)() = nullptr)
 {
     auto characterSchema = CharacterDatabase.Query("SELECT DATABASE()");
     Require(characterSchema && characterSchema->Fetch()[0].GetString() == "fixture_char", "Use an isolated character database for quest rewards");
@@ -128,6 +139,8 @@ void LoadWarPlanning(bool baseline)
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template AS SELECT * FROM legion_world.gameobject_template WHERE entry IN(236165,236206)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender AS SELECT * FROM legion_world.creature_questender "
         "WHERE quest IN(36674,36696,38191,38178,37523,37524,36685,36699,36686,36701,36684,36698)");
+    if (loadAdditionalQuestInputs)
+        loadAdditionalQuestInputs();
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     Require(sObjectMgr->LoadTrinityStrings(), "The War Planning Map could not load client strings");
@@ -147,6 +160,11 @@ void LoadWarPlanning(bool baseline)
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
     sQuestDataStore->LoadCreatureInvolvedRelations();
+    if (loadAdditionalQuestInputs)
+    {
+        sQuestDataStore->LoadCreatureQuestRelations();
+        sConditionMgr->LoadConditions();
+    }
 
     auto& loot = LootTemplates_Creature.*Access(LootTableNameTag{});
     loot += " WHERE Entry IN (SELECT lootid FROM creature_template WHERE entry IN (SELECT DISTINCT id FROM creature))";
@@ -347,6 +365,45 @@ void CheckWarOrder(std::size_t faction)
     RequireStoredWarReward(player, missive, apexis + 1600, false);
 }
 
+void EnterGroupAssault(LootPlayer& player, Map& field, uint32 task)
+{
+    uint32 zone = 0, area = 0;
+    field.GetZoneAndAreaId(zone, area, player.GetPositionX(), player.GetPositionY(), player.GetPositionZ());
+    auto const* tasks = sQuestDataStore->GetQuestTask(area);
+    Require(tasks && tasks->contains(sQuestDataStore->GetQuestTemplate(task)), "A real combat actor is outside the task's 26972 areas");
+    player.UpdateAreaQuestTasks(area, 0);
+}
+
+void DefeatGroupAssault(LootPlayer& player, Map& field, War::Assault const& site, std::span<uint64 const> spawns, bool petFinisher = false)
+{
+    auto const faction = War::Faction(player);
+    uint32 const order = site.Order[faction], task = site.Task[faction];
+    for (uint64 spawn : spawns)
+    {
+        Move(player, SpawnPoint(spawn));
+        EnterGroupAssault(player, field, task);
+        auto const* data = sObjectMgr->GetCreatureData(spawn);
+        auto* enemy = field.GetCreature(ObjectGuid::Create<HighGuid::Creature>(War::DraenorMap, data->id, spawn));
+        Require(enemy && enemy->IsAlive(), "A real group assault actor is unavailable");
+        if (petFinisher && spawn == spawns.back())
+        {
+            LootPet pet(player, field);
+            pet.m_ControlledByPlayer = true;
+            Defeat(pet, *enemy);
+        }
+        else
+            Defeat(player, *enemy);
+        Tick(player, 250);
+        if (player.GetQuestObjectiveData(order, site.Credit) != (spawn == spawns.back()))
+        {
+            std::cerr << "Order " << order << " failed the progress check at creature guid " << spawn << ", task " << task << '\n';
+            for (auto const& objective : sQuestDataStore->GetQuestTemplate(task)->GetObjectives())
+                std::cerr << objective.ObjectID << ' ' << player.GetQuestObjectiveData(task, objective.ObjectID) << '\n';
+            Require(false, "The group assault did not reach 100 percent on the expected enemy");
+        }
+    }
+}
+
 void CheckGroupAssault(std::size_t faction, War::Assault const& site, uint32 choiceId, uint32 response, std::span<uint64 const> spawns)
 {
     auto& reset = sWorld->*Access(WarPlanningResetTag{});
@@ -370,17 +427,8 @@ void CheckGroupAssault(std::size_t faction, War::Assault const& site, uint32 cho
     Require(board && board->isSpawned() && board->GetDBTableGUIDLow() == boardSpawn, "The level-two board failed to publish");
     board->Update(5000);
 
-    auto enter = [&]
-    {
-        uint32 zone = 0, area = 0;
-        field.GetZoneAndAreaId(zone, area, player.GetPositionX(), player.GetPositionY(), player.GetPositionZ());
-        auto const* tasks = sQuestDataStore->GetQuestTask(area);
-        Require(tasks && tasks->contains(sQuestDataStore->GetQuestTemplate(task)), "A real combat actor is outside the task's 26972 areas");
-        player.UpdateAreaQuestTasks(area, 0);
-    };
-
     Transfer(player, field, SpawnPoint(spawns.front()));
-    enter();
+    EnterGroupAssault(player, field, task);
     Require(player.GetQuestStatus(task) == QUEST_STATUS_NONE, "An assault task appeared without a matching order");
 
     Transfer(player, home, standing);
@@ -388,7 +436,7 @@ void CheckGroupAssault(std::size_t faction, War::Assault const& site, uint32 cho
     SelectBoard(player, response, choiceId);
     Require(player.GetQuestStatus(order) == QUEST_STATUS_INCOMPLETE, "The level-two board did not grant the group assault");
     Transfer(player, field, SpawnPoint(spawns.front()));
-    enter();
+    EnterGroupAssault(player, field, task);
     Require(player.GetQuestStatus(task) == QUEST_STATUS_INCOMPLETE, "The group assault did not start in its original area");
     WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
     abandon.Entry = player.FindQuestSlot(order);
@@ -400,27 +448,11 @@ void CheckGroupAssault(std::size_t faction, War::Assault const& site, uint32 cho
     OpenBoard(player, *board);
     SelectBoard(player, response, choiceId);
     Transfer(player, field, SpawnPoint(spawns.front()));
-    enter();
+    EnterGroupAssault(player, field, task);
     Require(player.GetQuestStatus(order) == QUEST_STATUS_INCOMPLETE && player.GetQuestStatus(task) == QUEST_STATUS_INCOMPLETE,
         "The same-day selection failed after the order was abandoned");
 
-    for (uint64 spawn : spawns)
-    {
-        Move(player, SpawnPoint(spawn));
-        enter();
-        auto const* data = sObjectMgr->GetCreatureData(spawn);
-        auto* enemy = field.GetCreature(ObjectGuid::Create<HighGuid::Creature>(War::DraenorMap, data->id, spawn));
-        Require(enemy && enemy->IsAlive(), "A real group assault actor is unavailable");
-        Defeat(player, *enemy);
-        Tick(player, 250);
-        if (player.GetQuestObjectiveData(order, site.Credit) != (spawn == spawns.back()))
-        {
-            std::cerr << "Order " << order << " failed the progress check at creature guid " << spawn << ", task " << task << '\n';
-            for (auto const& objective : sQuestDataStore->GetQuestTemplate(task)->GetObjectives())
-                std::cerr << objective.ObjectID << ' ' << player.GetQuestObjectiveData(task, objective.ObjectID) << '\n';
-            Require(false, "The group assault did not reach 100 percent on the expected enemy");
-        }
-    }
+    DefeatGroupAssault(player, field, site, spawns);
 
     Transfer(player, home, SpawnPoint(scoutSpawn));
     auto& scout = FindActor(player, faction ? 78495 : 81152, scoutSpawn);
@@ -555,16 +587,7 @@ void CheckAshranOrder(std::size_t faction, bool baseline)
 void CheckWarPlanning()
 {
     SetUnhandledExceptionFilter(WarPlanningCrashTrace);
-    struct UnloadManagedMaps
-    {
-        ~UnloadManagedMaps()
-        {
-            for (auto const* entry : sMapStore)
-                if (sMapMgr->FindBaseMap(entry->ID))
-                    std::cout << "POINT stopping native base-map updates for map " << entry->ID << '\n';
-            sMapMgr->UnloadAll();
-        }
-    } unloadManagedMaps;
+    UnloadManagedMaps unloadManagedMaps;
     bool const baseline = std::getenv("STOLEN_HEART_BASELINE");
     LoadWarPlanning(baseline);
     if (baseline)
@@ -610,9 +633,11 @@ void CheckWarPlanning()
 }
 }
 
+#ifndef DRAENOR_WAR_PLANNING_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv)
 {
     int const status = RunBarrensNativeProbe(argc, argv, CheckWarPlanning, false);
     MySQL::Library_End();
     return status;
 }
+#endif
