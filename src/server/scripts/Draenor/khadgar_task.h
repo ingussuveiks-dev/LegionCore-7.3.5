@@ -19,7 +19,6 @@ constexpr uint32 MindFog = 181396, MindFogSlow = 181397;
 constexpr uint32 DemonTimingMs = 49000, AfterVictoryMs = 35000;
 constexpr uint32 RingBeamSummon = 174588, RingBeamArea = 174575, RingVision = 174577;
 constexpr uint32 UpgradeQuest = KairozdormuTrail::PowerUnleashed;
-constexpr uint32 ReturnToTower = 84792, UpgradeComplete = 84794;
 constexpr uint32 ColumnOfLight = 173473, StandingInLight = 173462;
 constexpr uint32 CordanaPhase = 167860, WoundedKhadgarAnimation = 1034;
 constexpr uint32 HunterConclusionSpell = 173712;

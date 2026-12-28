@@ -144,7 +144,7 @@ void EnterBeam(LootPlayer& player, LootPlayer& other)
         "Entering the column did not satisfy the client scene's native player condition");
 }
 
-void RewardRing(LootPlayer& player, Creature& tower, bool fullBags)
+void PrepareRingChoice(LootPlayer& player, Creature& tower, WorldPackets::Quest::QuestGiverChooseReward& reward)
 {
     auto const* choices = sDB2Manager.GetQuestPackageItems(606);
     Require(choices && choices->size() == 5, "The five original Timeless Solium Band choices are missing");
@@ -156,10 +156,16 @@ void RewardRing(LootPlayer& player, Creature& tower, bool fullBags)
             break;
         }
     Require(item >= 118295 && item <= 118299, "No authentic ring was available for the player's loot specialization");
-    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
     reward.QuestGiverGUID = tower.GetGUID();
     reward.QuestID = Upgrade;
     reward.ItemChoiceID = item;
+}
+
+void RewardRing(LootPlayer& player, Creature& tower, bool fullBags)
+{
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    PrepareRingChoice(player, tower, reward);
+    uint32 const item = reward.ItemChoiceID;
     if (fullBags)
     {
         FillCoinBags(player);
@@ -209,6 +215,20 @@ void CheckPower()
     return;
 #endif
 
+    bool const recoveryBaseline = std::getenv("LEGION_POWER_UNLEASHED_RECOVERY_BASELINE") != nullptr;
+    if (!recoveryBaseline)
+    {
+        alliance.CompleteQuest(Upgrade);
+        auto const slot = alliance.FindQuestSlot(Upgrade);
+        Require(slot < MAX_QUEST_LOG_SIZE && (alliance.GetQuestSlotState(slot) & QUEST_STATE_COMPLETE),
+            "The old complete entry did not publish its quest-log flag");
+        (alliance.*Access(LoadTrailObjectivesTag{}))({});
+        Require(alliance.GetQuestStatus(Upgrade) == QUEST_STATUS_INCOMPLETE &&
+            !(alliance.GetQuestSlotState(slot) & QUEST_STATE_COMPLETE) &&
+            !alliance.GetQuestObjectiveData(Upgrade, Arrival) && !alliance.GetQuestObjectiveData(Upgrade, Ritual),
+            "Loading old completion without objectives did not reopen Power Unleashed");
+    }
+
     Group party;
     party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(36004, 0);
     sGroupMgr->AddGroup(&party);
@@ -247,6 +267,25 @@ void CheckPower()
     tower->AI()->MoveInLineOfSight_Safe(&observer);
     Require(observer.GetQuestObjectiveData(Upgrade, Arrival) == 1, "The ordinary overland tower arrival was excluded");
 
+    observer.CompleteQuest(Upgrade);
+    auto const oldSlot = observer.FindQuestSlot(Upgrade);
+    Require(oldSlot < MAX_QUEST_LOG_SIZE && observer.GetQuestStatus(Upgrade) == QUEST_STATUS_COMPLETE &&
+        !observer.GetQuestObjectiveData(Upgrade, Ritual), "The legacy fixture did not preserve the missing ritual");
+    WorldPackets::Quest::QuestGiverChooseReward staleReward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    PrepareRingChoice(observer, *tower, staleReward);
+    observer.GetSession()->HandleQuestGiverChooseReward(staleReward);
+    if (recoveryBaseline)
+    {
+        Require(observer.GetQuestRewardStatus(Upgrade) && observer.GetItemCount(staleReward.ItemChoiceID) == 1,
+            "The retained server did not reproduce a ring reward without a ritual");
+        std::cout << "EXPECTED COUNTERFACTUAL the native ring choice rewarded a stale complete log with only tower arrival\n";
+        return;
+    }
+    Require(observer.GetQuestStatus(Upgrade) == QUEST_STATUS_INCOMPLETE &&
+        !(observer.GetQuestSlotState(oldSlot) & QUEST_STATE_COMPLETE) && !observer.GetQuestRewardStatus(Upgrade) &&
+        !observer.HasItemCount(staleReward.ItemChoiceID) && observer.GetQuestObjectiveData(Upgrade, Arrival) == 1 &&
+        !observer.GetQuestObjectiveData(Upgrade, Ritual), "The native reward packet failed to recover the stale quest without granting a ring");
+
     ChooseRitual(alliance, *tower);
     Require(!alliance.HasAura(Start), "A selection before opening the native menu started the scene");
     auto first = BeginScene(alliance, *tower);
@@ -255,6 +294,12 @@ void CheckPower()
     auto second = BeginScene(alliance, *tower);
     SceneReply(alliance, second);
     Require(!alliance.HasAura(Start) && !alliance.GetQuestObjectiveData(Upgrade, Ritual), "An early scene end credited the ritual");
+    auto interrupted = BeginScene(observer, *tower);
+    EnterBeam(observer, alliance);
+    sScriptMgr->OnPlayerBeforeLogout(&observer);
+    SceneReply(observer, interrupted);
+    Require(!observer.HasAura(Start) && !observer.HasAura(Light) && !observer.GetQuestObjectiveData(Upgrade, Ritual) &&
+        observer.GetQuestObjectiveData(Upgrade, Arrival) == 1, "Logout after real column entry retained transient progress");
     At(alliance, NearBeam);
     auto third = BeginScene(alliance, *tower);
     auto other = BeginScene(horde, *tower);
@@ -278,9 +323,12 @@ void CheckPower()
         Require(player->GetQuestStatus(Upgrade) == QUEST_STATUS_COMPLETE && !player->HasAura(Start) &&
             !player->HasAura(Light) && player->GetQuestObjectiveData(Upgrade, Arrival) == 1 &&
             player->GetQuestObjectiveData(Upgrade, Ritual) == 1, "The scene, column and actual tower arrival did not complete Power Unleashed exactly once");
+        (player->*Access(LoadTrailObjectivesTag{}))({});
+        Require(player->GetQuestStatus(Upgrade) == QUEST_STATUS_COMPLETE, "The quest loader reopened a real completed ritual");
         At(*player, NearBeam);
         RewardRing(*player, *tower, player == &horde);
     }
+    std::cout << "PASS recovering old completion preserves actual arrival, native ritual, logout retry and ring reward\n";
     std::cout << "PASS Power Unleashed optional portal, real tower arrival, scoped column and package 606 reward\n";
 }
 }

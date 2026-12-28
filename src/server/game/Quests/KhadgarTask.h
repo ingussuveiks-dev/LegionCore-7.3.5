@@ -14,6 +14,8 @@ constexpr uint32 ScryingQuest = 35994;
 constexpr uint32 ScryingScene = 840;
 constexpr uint32 ScryingCredit = 84690;
 constexpr uint32 UpgradeScene = 841;
+constexpr uint32 ReturnToTower = 84792;
+constexpr uint32 UpgradeComplete = 84794;
 constexpr uint32 SecondScryingScene = 845;
 constexpr uint32 SecondScryingQuest = 36005;
 constexpr uint32 SecondScryingCredit = 84931;
@@ -39,6 +41,7 @@ constexpr uint32 Cordana = 83929;
 constexpr uint32 TowerMap = 1116;
 
 TC_GAME_API bool CanMeetCordana(Player const& player);
+TC_GAME_API bool HasUpgradeObjectives(Player const& player);
 TC_GAME_API bool HasUnbrokenCirclePrerequisites(Player const& player);
 TC_GAME_API bool HasPrisonerPrerequisites(Player const& player);
 TC_GAME_API bool IsDenOrb(GameObject const& object);

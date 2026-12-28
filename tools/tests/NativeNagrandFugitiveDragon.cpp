@@ -47,8 +47,9 @@ void LoadFugitiveDragon(bool loadTrail = false)
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35989,35994,35995,36000,36004,36206)");
-    LoadBarrensQuests(sql.c_str(), 6);
+    // The tower's shared gossip conditions also reference its later chapters.
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(35989,35994,35995,36000,36004,36016,36206,37836)");
+    LoadBarrensQuests(sql.c_str(), 8);
     auto links = WorldDatabase.Query("SELECT ID,NextQuestID FROM quest_template_addon WHERE ID IN(35994,35995,36000,36206)");
     Require(links && links->GetRowCount() == 4, "Missing native ring quest relations");
     do

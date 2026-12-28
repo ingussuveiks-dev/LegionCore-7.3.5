@@ -3453,6 +3453,12 @@ bool Player::CanInteractWithQuestGiver(Object* questGiver)
     return false;
 }
 
+bool KhadgarTask::HasUpgradeObjectives(Player const& player)
+{
+    return player.GetQuestObjectiveData(KairozdormuTrail::PowerUnleashed, ReturnToTower) > 0 &&
+        player.GetQuestObjectiveData(KairozdormuTrail::PowerUnleashed, UpgradeComplete) > 0;
+}
+
 bool KhadgarTask::CanMeetCordana(Player const& player)
 {
     return player.GetMapId() == TowerMap && player.IsAlive() && !player.IsSpectator() && !player.HasPendingTeleport() &&
@@ -20881,6 +20887,13 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         return false;
     }
 
+    if (quest->GetQuestId() == KairozdormuTrail::PowerUnleashed && !KhadgarTask::HasUpgradeObjectives(*this))
+    {
+        if (GetQuestStatus(KairozdormuTrail::PowerUnleashed) == QUEST_STATUS_COMPLETE)
+            IncompleteQuest(KairozdormuTrail::PowerUnleashed);
+        return false;
+    }
+
     if (quest->GetQuestId() == KhadgarTask::KirinTorQuest)
     {
         if (!GetQuestObjectiveData(KhadgarTask::KirinTorQuest, KhadgarTask::KirinTorCredit))
@@ -28164,6 +28177,9 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
     // Resume the trail at the first missing objective in older complete logs.
     if (GetQuestStatus(KairozdormuTrail::DragonsTale) == QUEST_STATUS_COMPLETE && !KairozdormuTrail::FoundKairozdormu(*this))
         IncompleteQuest(KairozdormuTrail::DragonsTale);
+
+    if (GetQuestStatus(KairozdormuTrail::PowerUnleashed) == QUEST_STATUS_COMPLETE && !KhadgarTask::HasUpgradeObjectives(*this))
+        IncompleteQuest(KairozdormuTrail::PowerUnleashed);
 
     // Collecting a Forge shipment saves its criterion with the payout. The
     // objective can reload from that criterion before the delayed quest
